@@ -41,10 +41,11 @@ pub struct ToolBase {
     cell: RouterCell,
 }
 
-/// SAFETY: the cell owns its board copy, its rules, the interface and the router. It holds `Rc` and `RefCell` values
-/// (compiled rule closures, net classes, DRC caches), but each was made inside the cell, and no `Rc` clone leaves it:
-/// what `with` returns is `Send`, which an `Rc` is not, and the caller of `iface` must not keep an `Rc` past the
-/// borrow. The whole value moves to another thread at once, so no two threads touch one reference count.
+/// SAFETY: the cell owns its board copy, its rules, the interface and the router. The values that it shares by count
+/// (rule values, compiled rule closures, net classes, DRC caches) are `Arc` of `Send + Sync` types, which `pcb/drc/cache.rs`
+/// asserts at compile time, so a clone that leaves the cell races with nothing. The dependents hold references into their
+/// owner (`&BoardRules` has `RefCell` fields and is not `Sync`), which no type shows: `iface` borrows `&self`, `ToolBase`
+/// is not `Sync`, and the whole value moves to another thread at once.
 unsafe impl Send for ToolBase {}
 
 impl ToolBase {

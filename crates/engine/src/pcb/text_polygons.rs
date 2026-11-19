@@ -2,7 +2,6 @@
 // TransformShapeToPolygon) and common/eda_text.cpp (GetEffectiveTextShape).
 
 use crate::font::{get_font, Angle, Glyph, HAlign as FontHAlign, Metrics, TextAttributes, VAlign as FontVAlign};
-use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::{ErrorLoc, Shape};
 use crate::geom::shape_compound::ShapeCompound;
@@ -15,6 +14,7 @@ use crate::geom::V2;
 use super::board::Board;
 use super::footprint::Footprint;
 use super::item_polygons::geom_angle;
+use super::plot::brditems_text::rendered_text_shape;
 use super::text::{EdaText, HAlign, Text, VAlign};
 use super::text_vars::shown_text;
 use super::trigo::{rotate_point_about, EdaAngle, ANGLE_180, ANGLE_90};
@@ -72,35 +72,10 @@ fn append_outline(buffer: &mut ShapePolySet, points: &[V2]) {
     }
 }
 
-/// The text shape that `TransformTextToPolySet` draws through `CALLBACK_GAL`, before `Simplify`.
+/// The text shape that `TransformTextToPolySet` draws through `CALLBACK_GAL`, before `Simplify`. The render cache of
+/// the file is never used: KiCad's parser clears it (`pcb/plot/brditems_text.rs`).
 fn rendered_text(text: &EdaText, shown: &str, rotation: EdaAngle, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
-    let pen_width = text.effective_pen_width();
-    let mut shape = ShapePolySet::new();
-    let cache = text.render_cache.as_ref().filter(|c| text.is_outline_font() && c.text == shown && c.angle == rotation);
-    if let Some(cache) = cache {
-        for polygon in cache.glyphs.iter().flatten() {
-            if let Some(outline) = polygon.first() {
-                append_outline(&mut shape, &outline.points);
-            }
-        }
-        return shape;
-    }
-    let font = get_font(&text.font_name, text.bold, text.italic, &[]);
-    for glyph in font.draw(shown, text.pos, V2::ZERO, &attributes(text, rotation), &Metrics::DEFAULT) {
-        match &glyph {
-            Glyph::Stroke(_) => {
-                for segment in glyph.stroke_segments() {
-                    transform_oval_to_polygon(&mut shape, segment.start, segment.end, pen_width, max_error, error_loc, 0);
-                }
-            }
-            Glyph::Outline(outline) => {
-                for polygon in &outline.polygons {
-                    append_outline(&mut shape, &polygon.outline);
-                }
-            }
-        }
-    }
-    shape
+    rendered_text_shape(text, shown, rotation, max_error, error_loc)
 }
 
 /// `PCB_TEXT::TransformTextToPolySet` for text that is not a knockout, with no clearance and `ERROR_INSIDE`.

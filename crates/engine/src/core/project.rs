@@ -65,6 +65,18 @@ pub static PROJECT_OPS: &[ProjectOpDef] = &[
         run: from_template,
     },
     ProjectOpDef {
+        name: "project.import",
+        title: "Import project",
+        description: "Imports a non-KiCad project into a new project as KiCad's project manager does. Format `eagle` reads the                       .sch and the .brd of the input's name: the schematic pages, the project symbol library                       <project>-eagle-import.kicad_sym, the board, and a footprint cache <project>-import-fps.pretty that                       the schematic's footprint fields and the board's footprints point to. Both tables get their rows.                       Returns the files written and the import log.",
+        args: &[
+            ArgDef::new("format", ArgKind::Text, "The source format: eagle.").required(),
+            ArgDef::new("input", ArgKind::Text, "The .sch or .brd file of the Eagle project.").required(),
+            ArgDef::new("path", ArgKind::Text, "The project file or the path the new-project dialog gives; .kicad_pro is added.").required(),
+            ArgDef::new("create_folder", ArgKind::Json, "true puts the project in a new folder of its name.").default("false"),
+        ],
+        run: import,
+    },
+    ProjectOpDef {
         name: "project.tree",
         title: "Project tree",
         description: "Lists one folder of the project tree as KiCad's project manager shows it: the file kinds it shows, \
@@ -244,6 +256,13 @@ fn new(args: &Args) -> Result<Value, CommandError> {
     let file = new_project_file(Path::new(args.text("path")), flag(args, "create_folder")?);
     create::create_new_project(&file, true, &Environment::from_process()).map_err(refused)?;
     Ok(json!({ "project": file }))
+}
+
+fn import(args: &Args) -> Result<Value, CommandError> {
+    match args.text("format") {
+        "eagle" => super::project_import::import_eagle(Path::new(args.text("input")), Path::new(args.text("path")), flag(args, "create_folder")?),
+        other => Err(CommandError::argument("format", format!("{other:?} is not an import format; the format is eagle"))),
+    }
 }
 
 fn from_template(args: &Args) -> Result<Value, CommandError> {

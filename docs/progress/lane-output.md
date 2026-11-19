@@ -35,30 +35,14 @@ Merged in the brief's order, each with `git merge --no-ff`:
   the board's `GetMaxError()`). Callers in the zone filler, `pcb_snap.rs` and the VRML exporter pass
   `board.design.max_error`.
 
-### Duplicates left for round 1 (same KiCad function, two ports in this lane)
+### Duplicates left for round 1: all solved
 
-- `pcb/dimension_geom.rs` (fab-export) and `pcb/plot/dimension_shapes.rs` (board-plot): `updateGeometry`. Keep
-  `dimension_geom.rs`, with board-plot's all-outlines `segPolyIntersection`.
-- `pcb/textbox_geom.rs` (fab-export) and `pcb/plot/brditems_textbox.rs` (board-plot): `GetCornersInSequence`,
-  `PCB_TEXTBOX::GetDrawPos`, `GetShownText`.
-- `pcb/table_geom.rs` (fab-export) and `pcb/plot/brditems_table.rs` (board-plot): `PCB_TABLE::DrawBorders`.
-- `pcb/pad_margins.rs` (fab-export) and the pad mask and paste margins in `pcb/plot/layers.rs` and
-  `export/vrml/layer_contours.rs`.
-- `pcb/plot/brditems_text.rs::text_to_poly_set` (board-plot, with the render-cache flag) and
-  `text_polygons::text_to_poly_set`.
+Checked on 2026-11-19 19:40 against `5af62b89`. `dimension_geom.rs`, `textbox_geom.rs`, `table_geom.rs` and `pad_margins.rs` are the only ports; the board-plot copies are gone (the plotter files `brditems_*.rs` call them). `PCB_TEXT::TransformTextToPolySet` is one port (see "One port of `PCB_TEXT::TransformTextToPolySet`" under Reports). The VRML copy of `PAD::GetSolderMaskExpansion` and `GetSolderPasteMargin` is gone (see "One port of the pad margins" under Reports).
 
 Outside the lane, for the orchestrator: `item_bbox.rs` (board lane) and `drc/geometry.rs` (checks lane) have further
 copies of `FOOTPRINT::GetBoundingBox` and `PCB_TEXT::GetBoundingBox`; `connectivity/items.rs` and `drc/geometry.rs`
-have copies of `zone_bbox`.
-
-Not merged with the other copy, because it changes zone-fill and DRC output: `PCB_TEXT::TransformTextToPolySet`
-draws the render cache when the text has one (`pcb_text.cpp` line 662). Only board-plot's
-`plot/brditems_text.rs::text_to_poly_set` does that; `text_polygons::text_to_poly_set`, which zones, DRC, VRML,
-IPC-2581 and ODB++ call, always renders fresh glyphs. One port with the cache is the fix; it needs the zone and DRC
-gates of the board and checks lanes.
-
-Outside the lane: `export/vrml/layer_contours.rs` (views lane) has a third copy of `PAD::GetSolderMaskExpansion` and
-`GetSolderPasteMargin`; `Pad::solder_mask_expansion` and `solder_paste_margin` in `pcb/pad_margins.rs` are the lane's.
+have copies of `zone_bbox`; `pcb/drc/solder_mask.rs::solder_mask_expansion` is the DRC's own function (rules and
+tracks).
 
 ## Build directory cleanup (orchestrator, 2026-11-19 04:37)
 
@@ -204,22 +188,13 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1, Specctra slice (orchestrator 04:42, 05:10, 06:16). DSN export done (`51f83ce2`, `81c41347`):
-`specctra/export.rs` and `export_image.rs` port `specctra_export.cpp`; the query `board.export_specctra_dsn` exposes
-it. Gate `cargo xtask specctra-compare`: 26 equal, 0 different, 0 failed (17 demos, 9 QA boards; six QA oracle files
-added today, one KiCad process each). The `openair-max` oracle file was stale: KiCad's `static const LSET all_cu` in
-`makePADSTACK` kept the copper count of the first board of the oracle process; a fresh process writes what Kelvin
-writes (`specctra.md`, "Board to DSN conversion").
+Round 2. The scopes `plot-2`, `fab-export`, `board-plot`, `barcode`, `cli-jobs`, `font-hinting` and the Specctra slice have each had a slice; the open items are in each scope's progress file ("Not done" and "Remaining"). The scope in work: `cli-jobs`, jobs behind the exporters that the lane merged.
 
 ## Next three steps
 
-1. SES import: port `specctra_import.cpp` (`makeTRACK`, `makeARC`, `makeVIA`, `FromSESSION`,
-   `ImportSpecctraSession`) into `crates/engine/src/specctra/`.
-2. A gate: a session built from each oracle DSN (placement and wiring as a router returns them), imported by KiCad's
-   Python (`pcbnew.ImportSpecctraSES`, private copy, timeout) and by Kelvin; the saved boards compared with new item
-   uuids masked.
-3. Then the small Gerber drill writer (`pcb/export/plotter_gerber.rs`) replaced by the full plotter of
-   `plot/gerber.rs`, with the drill gate (581 equal) as the proof.
+1. `cli-jobs`: the open items of "Not done" in `docs/progress/cli-jobs.md` have no KiCad oracle or no corpus case (checked 2026-11-19: the rule-area flags and the `-D` overrides of the BOM and netlist jobs). Look for a gate that is not at its target.
+2. `plot-2`, `board-plot`: the files that still differ in the gates of the last reports (`plot.md`, `board-plot.md`).
+3. `fab-export`: `Rule areas` flags for the BOM and the other items in "Not done".
 
 ## Last report
 
@@ -249,6 +224,24 @@ passed; plot-2 slice, head `bf000b86`.
 ## Reports
 
 Newest first.
+
+### One port of the pad margins, 2026-11-19 19:55
+
+`export/vrml/layer_contours.rs` had `pad_solder_mask_expansion` and `pad_solder_paste_margin`, a second port of `PAD::GetSolderMaskExpansion` and `GetSolderPasteMargin`. The VRML export and the 3D viewer (`model3d/viewer/brd_items.rs`) now call `Pad::solder_mask_expansion` and `Pad::solder_paste_margin` of `pcb/pad_margins.rs`. The two ports return the same values: `PADSTACK::CopperLayer` takes the front copper properties for `F_Paste` and `F_Cu` alike, and the same for the back. Commit `5d617ec3`. Before the change, after `git merge dev-next` (`5af62b89`): `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` 1,409 engine tests passed, 0 failed, 2 ignored; cli 18, xtask 1, all others passed, 0 failed. After the change, on the release build: `model3d-compare vrml` 10 boards, 10 equal in geometry, 10 byte-identical, 0 failed (`D:/kelvin/output/model3d-vrml.log`); `render3d-compare` 60 pictures, 60 within 2 % coverage, largest colour difference 31.3, 0 failed (`D:/kelvin/output/render3d.log`). Both are the numbers from before the change. `cargo check -j 4 -p kelvin-engine --all-targets`: no warning from this change.
+
+### One port of `PCB_TEXT::TransformTextToPolySet`, 2026-11-19 18:45
+
+`pcb/text_polygons.rs` had a second port that KiCad's behaviour does not match: it drew the render cache of the file (KiCad's parser always clears it) and appended only the outline of each glyph polygon, so the inside of an "O" was filled. It now calls `pcb/plot/brditems_text.rs::rendered_text_shape`, the plotter's port (fresh glyphs, one outline per triangle of the triangulation, `Simplify` after). The callers are the zone-free paths of DRC (`solder_mask`), IPC-2581, ODB++, VRML, the footprint hull, the 3D viewer and the point selection. Gates on the release build of this commit, all as before the change: `drc-compare` 301 equal, 0 different, 6 without oracle, 0 errors (24,029 markers; `D:/kelvin/output/drc-compare.log`); `fab-export-compare` IPC-2581 130 equal, 0 different, ODB++ 129 equal, 0 different (`D:/kelvin/output/compare-ipc2581.log`, `compare-odb.log`); `model3d-compare vrml` 10 of 10 equal and byte-identical; `render3d-compare` 60 pictures, 60 within 2 %, largest colour difference 31.3. No gate number moved, so the gates do not prove the glyph-hole fix; the proof is the source (`pcb_text.cpp` 654 to 660: one triangle per callback) and the board-plot gate, which has used this code since round 1.
+
+### Specctra slice, 2026-11-19 18:10
+
+Model `claude-sonnet-5-5`, branch `t3/specctra-ses-import`. Head: this commit; code `3bbe372d` (merged into `dev-next` by the orchestrator at 17:5x; `dev-next` `93777af8` merged back by fast-forward, no conflict, `Cargo.lock` unchanged).
+
+- SES import: `specctra/import.rs` checked against `specctra_import.cpp`, plus the command `board.import_specctra_session` (`core/pcb_specctra.rs`, unit test `import_specctra_session_moves_the_footprint_and_replaces_the_tracks`). Gate `cargo xtask specctra-ses-compare` (KiCad `ImportSpecctraSES` and `SaveBoard` as oracle, one board per process, 26 boards): 23 equal, 0 different, 0 failed, 3 without oracle (`jetson`, `microwave`, `openair-max`: KiCad does not return in 420 s). 51,648 tracks and vias, 0 skipped. The first run was 12 equal, 11 different; the causes are in `specctra.md`, "Session to board conversion": `BuildConnectivity` at the end of the import (net propagation of free vias), the project's net class drill for a via without a drill, the layer flip of footprint points, and the gate's masks (new uuids, zone order). Two of the causes are in code that other lanes own, and I changed them by the smallest edit: `pcb/text_vars.rs::set_project` and `pcb/legacy_settings.rs` (the via drill of the project net class, read by every `Via::drill_value` caller), and `pcb/footprint_flip.rs` (the layer of a footprint point flips, as `PCB_POINT::Flip` does; `board.flip` already did).
+- Gerber drill writer: `pcb/export/plotter_gerber.rs` is gone. `gendrill_gerber_writer.rs` uses `plot/gerber.rs` (`GerberPlotter`) and `plot/gerber_metadata.rs`; `gbr_make_project_guid_from_string` moved to `gerber_metadata.rs`. Drill gate (`fab-export-compare drill` on the debug build, 44 boards, one process per board): 581 equal, 0 different, 0 KiCad failed (log `D:/kelvin/output/compare-drill.log`).
+- `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `93777af8` with this commit's docs: 1,532 passed, 0 failed, 2 ignored (engine library 1,407; CLI 18 + 1 + 1; xtask 5; the engine integration tests). `cargo check -j 4 -p kelvin-engine -p kelvin-cli -p xtask --all-targets`: no error. `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing.
+- Ledger: `02-actions-pcb.md` rows 158 and 159 and `08-formats.md` rows 68 and 69 are `done`.
+- Scope `specctra` is finished for lane `output`: both converters are ported and gated.
 
 ### Takeover, 2026-11-19 16:48
 

@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_rtree.h.
 
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
@@ -22,8 +22,8 @@ use super::item_props::zone_of;
 /// The effective shape that `ITEM_WITH_SHAPE::parentShape` keeps alive.
 #[derive(Clone)]
 pub enum ParentShape {
-    Shape(Rc<Shape>),
-    Poly(Rc<ShapePolySet>),
+    Shape(Arc<Shape>),
+    Poly(Arc<ShapePolySet>),
 }
 
 impl ParentShape {
@@ -107,9 +107,9 @@ pub fn effective_parent_shape(board: &ExprBoard, item: ItemId, layer: PcbLayerId
         if zone.fills.contains_key(&layer) {
             return ParentShape::Poly(board.zone_fill(item, layer));
         }
-        return ParentShape::Shape(Rc::new(Shape::Null));
+        return ParentShape::Shape(Arc::new(Shape::Null));
     }
-    ParentShape::Shape(Rc::new(board.effective_shape(item, layer)))
+    ParentShape::Shape(Arc::new(board.effective_shape(item, layer)))
 }
 
 /// `BOARD_ITEM::HasHole` of a pad: a drill in both directions.

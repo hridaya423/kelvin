@@ -1,0 +1,118 @@
+use std::path::Path;
+
+use rune::TextEdit;
+
+use super::{TreeRow, super::{State, View, open}};
+
+const PIC: &str = "D:/kelvin/symbol-editor/ui/pic_programmer/pic_programmer.kicad_pro";
+
+fn editor() -> Option<State> {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return None;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    s.show_symbol_editor();
+    Some(s)
+}
+
+#[test]
+fn a_symbol_opens_with_its_units_and_steps_through_them_in_a_ring() {
+    let Some(mut s) = editor() else { return };
+    assert_eq!(s.ui.view, View::Symbol);
+    assert!(matches!(s.symbol_editor.rows.first(), Some(TreeRow::Library { matches: None, .. })));
+    s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+    let editor = &s.symbol_editor;
+    assert_eq!((editor.units, editor.unit, editor.body_styles, editor.drawn), (3, 1, 1, true));
+    s.step_symbol_unit(1);
+    assert_eq!(s.symbol_editor.unit, 2);
+    s.step_symbol_unit(-1);
+    s.step_symbol_unit(-1);
+    assert_eq!(s.symbol_editor.unit, 3);
+    s.step_symbol_body_style(1);
+    assert_eq!(s.symbol_editor.body_style, 1);
+    assert!(s.symbol_editor.extent.is_some());
+}
+
+#[test]
+fn a_filter_lists_the_libraries_that_hold_a_match_and_an_unknown_symbol_does_not_open() {
+    let Some(mut s) = editor() else { return };
+    s.symbol_editor.filter = TextEdit::new("lm358");
+    s.symbol_rows();
+    assert!(matches!(s.symbol_editor.rows.first(), Some(TreeRow::Library { nickname, matches: Some(_) }) if nickname == "Amplifier_Operational"));
+    s.open_library_symbol("Amplifier_Operational:NoSuchSymbol".into(), false);
+    assert_eq!(s.symbol_editor.open, None);
+    assert_eq!(s.symbol_editor.problem.as_ref().map(|(title, _)| title.as_str()), Some("Amplifier_Operational:NoSuchSymbol did not open"));
+}
+
+#[test]
+fn the_best_match_waits_under_the_cursor_and_enter_opens_it_and_leaves_for_the_view_it_came_from() {
+    let Some(mut s) = editor() else { return };
+    let back = s.symbol_editor.back;
+    s.symbol_editor.filter = TextEdit::new("lm358");
+    s.symbol_filter_changed();
+    assert!(matches!(s.symbol_editor.rows[s.symbol_editor.cursor], TreeRow::Symbol { .. }));
+    s.activate_symbol_row();
+    assert!(s.symbol_editor.open.as_deref().is_some_and(|lib_id| lib_id.ends_with(":LM358")));
+    assert!(s.clear_symbol_filter());
+    assert!(!s.clear_symbol_filter());
+    assert!(matches!(s.symbol_editor.rows[s.symbol_editor.cursor], TreeRow::Symbol { .. }));
+    s.show_symbol_editor();
+    assert_eq!(Some(s.ui.view), back);
+}
+
+#[test]
+fn edit_library_symbol_opens_the_library_symbol_of_the_selected_schematic_symbol() {
+    let Some(mut s) = editor() else { return };
+    s.show_symbol_editor();
+    s.set_view(View::Schematic);
+    assert_eq!(s.selected_library_symbol(), None);
+    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+    let symbol = schematic
+        .screens
+        .iter()
+        .flat_map(|loaded| &loaded.screen.items)
+        .find_map(|item| match item {
+            kelvin_engine::sch::screen::SchItem::Symbol(symbol) if symbol.lib_id.is_valid() && !symbol.lib_id.lib_nickname.is_empty() => Some((symbol.uuid, symbol.lib_id.format())),
+            _ => None,
+        })
+        .unwrap();
+    s.selected.insert(symbol.0);
+    s.edit_library_symbol();
+    assert_eq!(s.ui.view, View::Symbol);
+    assert_eq!(s.symbol_editor.open.as_deref(), Some(symbol.1.as_str()));
+    assert!(s.selected.is_empty());
+    s.show_symbol_editor();
+    assert_eq!(s.ui.view, View::Schematic);
+}
+
+#[test]
+fn a_field_edit_commits_through_lib_field_set_and_a_refusal_keeps_the_typed_text() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), false);
+    assert!(s.symbol_editor.fields.iter().any(|row| row.name == "Reference" && row.text == "R"));
+    assert!(!s.symbol_editor.edited);
+    s.symbol_editor.field_text = TextEdit::new("https://example.com/r.pdf");
+    s.symbol_editor.edit = Some(super::FieldEdit { name: "Datasheet".into(), error: None, armed: true });
+    assert!(s.commit_symbol_field());
+    assert!(s.symbol_editor.edit.is_none());
+    assert!(s.symbol_editor.fields.iter().any(|row| row.name == "Datasheet" && row.text == "https://example.com/r.pdf"));
+    assert!(s.symbol_editor.edited);
+    s.symbol_editor.field_text = TextEdit::new("123");
+    s.symbol_editor.edit = Some(super::FieldEdit { name: "Reference".into(), error: None, armed: true });
+    assert!(!s.commit_symbol_field());
+    assert_eq!(s.symbol_editor.field_text.text, "123");
+    assert!(s.symbol_editor.edit.as_ref().is_some_and(|edit| edit.error.is_some()));
+}
+
+#[test]
+fn the_pins_of_the_shown_unit_are_listed_in_number_order() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM358".into(), false);
+    let numbers: Vec<&str> = s.symbol_editor.pin_rows.iter().map(|pin| pin.number.as_str()).collect();
+    assert_eq!(numbers, ["1", "2", "3"]);
+    s.step_symbol_unit(1);
+    let numbers: Vec<&str> = s.symbol_editor.pin_rows.iter().map(|pin| pin.number.as_str()).collect();
+    assert_eq!(numbers, ["5", "6", "7"]);
+}

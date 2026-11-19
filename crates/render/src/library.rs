@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::connectivity::build_connectivity;
 use kelvin_engine::geom::box2::Box2I;
@@ -29,6 +30,50 @@ pub struct Preview {
 /// The symbol at the origin with the fields of the library symbol, as `SCH_SYMBOL( const LIB_SYMBOL&, ... )` copies
 /// them, without a drawing sheet, framed as `fitOnDrawArea` frames it. `None` when the unit and body style draw nothing.
 pub fn symbol_preview(lib: &LibSymbol, unit: i32, body_style: i32, size: (u32, u32)) -> Option<Preview> {
+    let mut camera = None;
+    let drawn = symbol_scene(lib, unit, body_style, |_| {}, |min, max| {
+        let mut fitted = Camera::fit(min, max, size, 0.0);
+        fitted.pixels_per_nm /= 1.2;
+        camera = Some(fitted);
+        1.0 / fitted.pixels_per_nm
+    })?;
+    Some(Preview { scene: drawn.scene, camera: camera? })
+}
+
+/// The scene of the symbol editor's canvas and the box of its drawing, in schematic internal units.
+pub struct SymbolScene {
+    pub scene: Scene,
+    pub min: V2,
+    pub max: V2,
+}
+
+const EDITOR_FIT_PIXELS: f64 = 700.0;
+
+/// The symbol at the origin as the symbol editor draws it: the preview's schematic, without a drawing sheet. `None` when
+/// the unit and body style draw nothing.
+pub fn symbol_editor_scene(lib: &LibSymbol, unit: i32, body_style: i32, style: impl FnOnce(&mut SchRenderSettings)) -> Option<SymbolScene> {
+    symbol_scene(lib, unit, body_style, style, |min, max| f64::from((max.x - min.x).max(max.y - min.y)) / EDITOR_FIT_PIXELS)
+}
+
+/// Builds the scene twice: the first pass finds the box of the drawing, the second draws with the world size of a pixel
+/// that `world_per_pixel` gives for the box.
+fn symbol_scene(lib: &LibSymbol, unit: i32, body_style: i32, style: impl FnOnce(&mut SchRenderSettings), world_per_pixel: impl FnOnce(V2, V2) -> f64) -> Option<SymbolScene> {
+    let schematic = symbol_schematic(lib, unit, body_style);
+    let mut context = SheetContext::new(&schematic, 0, &[]);
+    context.drawing_sheet = DrawingSheet::empty_sheet();
+    let schematic_settings = SchematicSettings::default();
+    let connectivity = Connectivity::defaults(&schematic_settings);
+    let mut settings = SchRenderSettings::editor(&schematic_settings);
+    style(&mut settings);
+    settings.show_page_limits = false;
+    let first = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity);
+    let (min, max) = first.bounds?;
+    settings.world_per_pixel = world_per_pixel(min, max);
+    let scene = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity).scene;
+    Some(SymbolScene { scene, min, max })
+}
+
+fn symbol_schematic(lib: &LibSymbol, unit: i32, body_style: i32) -> Schematic {
     let mut symbol = Symbol::new();
     symbol.lib_id = lib.lib_id.clone();
     symbol.unit = unit;
@@ -59,19 +104,7 @@ pub fn symbol_preview(lib: &LibSymbol, unit: i32, body_style: i32, size: (u32, u
         variants: Default::default(),
     };
     schematic.refresh_hierarchy();
-    let mut context = SheetContext::new(&schematic, 0, &[]);
-    context.drawing_sheet = DrawingSheet::empty_sheet();
-    let schematic_settings = SchematicSettings::default();
-    let connectivity = Connectivity::defaults(&schematic_settings);
-    let mut settings = SchRenderSettings::editor(&schematic_settings);
-    settings.show_page_limits = false;
-    let first = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity);
-    let (min, max) = first.bounds?;
-    let mut camera = Camera::fit(min, max, size, 0.0);
-    camera.pixels_per_nm /= 1.2;
-    settings.world_per_pixel = 1.0 / camera.pixels_per_nm;
-    let scene = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity).scene;
-    Some(Preview { scene, camera })
+    schematic
 }
 
 /// The footprint alone on an empty board, every layer shown, framed as `fitToCurrentFootprint` frames it: the box

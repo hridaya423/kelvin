@@ -13,6 +13,7 @@ mod measure;
 mod route;
 mod select;
 mod sheet;
+mod symbol;
 
 use kelvin_app::canvas::Canvas;
 use kelvin_engine::geom::V2;
@@ -28,6 +29,7 @@ pub use filter::Row;
 pub use grid::Anchor;
 pub use select::{Area, Modifiers, Picked};
 pub use sheet::SheetEditor;
+pub use symbol::SymbolEditor;
 
 /// What a canvas gives the tools. The board and the schematic implement it; an editor that hosts the tools on its
 /// own canvas implements it too, and `editor` returns it while its view shows.
@@ -68,6 +70,7 @@ pub fn editor(s: &State) -> &'static dyn Editor {
         View::Board | View::Board3d | View::Gerber => &BoardEditor(BOARD),
         View::Footprint => &BoardEditor(FOOTPRINT),
         View::Schematic => &SheetEditor,
+        View::Symbol => &SymbolEditor,
     }
 }
 
@@ -183,6 +186,7 @@ pub fn cancel(s: &mut State) {
         Some(Active::Draw(_)) => draw::cancel(s),
         Some(_) => s.tools.active = None,
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
+        None if s.sheets.as_ref().is_some_and(|x| x.entered.is_some()) => s.leave_group(false),
         None => s.set_net(None),
     }
 }
@@ -345,7 +349,8 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,
         Some(Active::Route(_)) => Action::RouteSingleTrack,
-        Some(Active::Draw(_)) | None => return None,
+        Some(Active::Draw(_)) => return None,
+        None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
     };
     let name = s.keymap.binding(action).name.clone();
     Some(match &s.tools.active {

@@ -368,9 +368,8 @@ pub struct GridRow {
     pub symbols: Vec<GridSymbol>,
 }
 
-/// `SCH_REFERENCE` of a row: the screen and the identifier of the symbol, its reference and unit, and the sheet.
+/// `SCH_REFERENCE` of a row: the identifier of the symbol, its reference and unit, and the sheet.
 pub struct GridSymbol {
-    pub screen: usize,
     pub id: crate::kiid::Kiid,
     pub reference: String,
     pub unit: i32,
@@ -861,9 +860,8 @@ impl<'n, 'a> DataModel<'n, 'a> {
                     .map(|&index| {
                         let reference = &self.references[index];
                         GridSymbol {
-                            screen: reference.screen,
                             id: reference.symbol.uuid,
-                            reference: reference.reference.clone(),
+                            reference: reference.ref_and_number(),
                             unit: reference.unit,
                             sheet: reference.sheet,
                         }

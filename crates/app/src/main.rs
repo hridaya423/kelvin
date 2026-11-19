@@ -1,4 +1,5 @@
 mod dialogs;
+mod fields_table;
 mod calculator;
 mod setup;
 mod project_manager;

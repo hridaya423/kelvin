@@ -7,7 +7,7 @@ Stream: import-eagle. Branch: `t3/import-eagle`. Brief: `docs/briefs/wave5.md`, 
 Slice 1 (board) is done and merged into `dev-next` (`64fe198`). Slice 1b (footprint libraries `.lbr` through
 `kicad-cli fp upgrade`, and the wxLog messages) is done: see the gate numbers below. Slice 2 (the schematic import,
 `LoadSchematicFile`) is done in lane `interchange` (branch `t3/interchange-lane-port`): see "Slice 2" below. Slice 3
-(project import as an engine command) follows.
+(project import as an engine command, `project.import`) is done: see "Slice 3" below.
 
 ## Slice 2: the schematic import (2026-11-18, lane interchange)
 
@@ -169,11 +169,11 @@ Decision: the brief names `xtask/src/import_eagle.rs`. The harness serves all im
 
 ## Remaining
 
-1. Slice 2 follow-up: module instances (`loadModuleInstance`), when a corpus file has one; the import as an engine
-   command that writes the pages, the library, and the library table.
-2. Slice 3: the project import (`kicad/import_proj.cpp`, `import_project.cpp`) as an engine command. Waits for
-   lane `shell` (decision of 2026-11-19, below).
-3. The GUI rows above.
+1. Module instances (`loadModuleInstance`), when a corpus file has one.
+2. The GUI rows above: the project manager's "Import Eagle Project Files" and the editors' File > Import entries call
+   `project.import` and the loaders; no menu code is in this lane.
+3. The project file: `.kicad_pro` keeps the stock file's settings. KiCad's editors write their settings into it on save
+   (net classes, design rules of the Eagle board, `meta.filename`); the engine has no writer for them (see Slice 3).
 
 ## The project import: what it needs (2026-11-19, lane round 2)
 
@@ -199,7 +199,7 @@ The KiCad flow, for every importer:
 5. Nothing is saved: the user saves each editor, and the save writes the board and schematic settings into the
    `.kicad_pro` (`SaveProjectSettings`).
 
-Decision: the project import waits. Steps 1 and 5 write the project file from KiCad's defaults (`CreateNewProject`,
+Decision of 2026-11-19 (superseded by Slice 3, below): the project import waits. Steps 1 and 5 write the project file from KiCad's defaults (`CreateNewProject`,
 `PROJECT_FILE` and the editors' `SaveProjectSettings`), and the engine has no writer for a new project file: it reads
 and re-writes existing ones only (`project/project_file.rs`). New Project belongs to lane `shell`
 (`05-actions-apps.md` row 51). The need is in the lane report. The reconcilers are not ported ahead of it, because
@@ -208,3 +208,54 @@ written file re-saves byte-identical through `kicad-cli`, every board footprint 
 resolves through the project tables, and `kicad-cli pcb drc --schematic-parity` finds no footprint link issue.
 
 Module instances (`loadModuleInstance`) stay unported: no corpus file has one.
+
+## Slice 3: the project import (2026-11-19, lane interchange)
+
+`project.import` (`core/project_import.rs`, entry in `PROJECT_OPS`; arguments `format` = `eagle`, `input`, `path`,
+`create_folder`) ports `ImportNonKiCadProject` and `IMPORT_PROJ_HELPER` for Eagle, with `importFile` of both editors and
+both reconcilers. `create_new_project( file, false )` makes the project, the cache nickname is
+`FixIllegalChars( <project>-import-fps )`, and the sch and brd files of the input's name import.
+
+Decisions:
+- KiCad saves nothing at import: the editors hold the result and the user saves. The command writes what the saves leave:
+  the pages, `<project>.kicad_pcb`, the project library, both tables, and `schematic.top_level_sheets` in the `.kicad_pro`.
+  The `.kicad_pro` keeps the stock file otherwise: no writer exists for the editor settings, so the net classes and design
+  rules of the Eagle board are not stored (the same decision as the CADSTAR import).
+- The first top-level sheet is renamed `<project>.kicad_sch`; the other pages keep `<stem>_<n>.kicad_sch`. `clean_up`
+  (`SCHEMATIC::CleanUp`, the `GLOBAL_CLEANUP` of `RecalculateConnections`) runs on every screen of the hierarchy through a
+  `Commit` on a `Design` made for the schematic.
+- Every Eagle footprint has an empty library nickname (`LIB_ID::Parse( package )`, with `:` already replaced) and the
+  Eagle import has no source libraries, so `resolveSource` finds nothing and every named footprint is bound to the cache.
+  The reconciler's source-library lookup is therefore not ported.
+- The definitions are the package templates (`GetImportedCachedLibraryFootprints`, new accessor
+  `load_board_with_templates`). A footprint without a template (an Eagle hole, `dummyfp<n>`) keeps its first placed copy.
+  The warning for same-name placed copies that differ (`placedSignature`) is not ported: it reaches no file.
+- `BuildListOfNets`, `repairBoard` and `rehatchShapes` are not ported: the Eagle loader gives each footprint a new
+  identifier and builds the nets itself, and the three change no saved text.
+- The board file is copied to `<project>.brd` for the time of the load, as KiCad copies it into the target folder, so that
+  a `.kicad_dru` lands at `<project>.kicad_dru`.
+- With no board, the schematic's footprint fields still point to the cache nickname, as KiCad's reconciler makes them (it
+  only tests that the nickname is not empty). The cache library does not exist then.
+
+Surprises, with evidence:
+- KiCad's own import output is not a fixed point of its reload. `kicad-cli pcb import` of `eagle-import-testfile.brd`,
+  then `pcb upgrade --force`, changes the order of the tracks and the nets of two of them. `kicad-cli pcb import` of the
+  Adafruit board writes 16 items on the layer `UNDEFINED` (a source layer that is not active), which `kicad-cli` refuses
+  to read ("found on undefined layers"); the GUI offers to rescue them to `Cmts.User`. Both are KiCad's behaviour and are
+  kept. The gate therefore compares the board with `kicad-cli pcb import`, not with a re-save.
+- A closed polygon of a cache footprint loses its last point when KiCad (and Kelvin) reload it, so `fp upgrade --force`
+  changes 6 of the 6 footprint files of `test_eagle`. This is information in the gate, not a check.
+- The Eagle sample project's schematic and board do not agree (4 extra footprints, 9 value and 3 field mismatches, 30
+  net conflicts by DRC parity): the source files differ, not the import.
+
+Gate: `cargo xtask import-eagle project` (`xtask/src/import_eagle_project.rs`), the five projects of the corpus, run on
+the import of this commit: **5 pass, 0 failed.**
+- Schematic pages and the project library re-save byte-identical through `kicad-cli sch|sym upgrade --force`.
+- The board equals the board of `kicad-cli pcb import --format eagle` as a multiset of its children, uuids masked and the
+  cache nickname removed: 4 of 4 boards.
+- Every board footprint (20, 19, 2, 13) and every footprint assignment (20, 22, 1) resolves through the project's
+  `fp-lib-table` to a file of the cache folder. Kelvin opens each project with no load error (the `UNDEFINED` boards give
+  their expected error).
+- `kicad-cli pcb drc --schematic-parity` on `eagle-import-testfile`: no `lib_footprint_issues` and no
+  `footprint_link_issues`. The other boards hold items on `UNDEFINED`, which `kicad-cli` refuses.
+- `cargo xtask import-compare eagle`: equal 8 of 8 (unchanged by `load_board_with_templates`).

@@ -12,7 +12,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::{B_CU, F_CU, PCB_LAYER_ID_COUNT, PcbLayerId};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::trigo::EdaAngle;
-use crate::properties::{self, Choices, Cx, ItemMut, ItemRef, Kind, Listed, Value, ValueKind};
+use crate::properties::{self, Choices, Cx, ItemMut, ItemRef, Kind, LayerLimit, Listed, Value, ValueKind};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -149,12 +149,28 @@ fn top_item(design: &super::design::Design, id: Kiid) -> Result<BoardItem, Comma
 }
 
 fn context(board: &Board, in_footprint: bool) -> Cx<'_> {
-    Cx { nets: &board.nets, has_board: true, legacy_teardrops: board.legacy_teardrops, in_footprint, ..Cx::default() }
+    Cx {
+        nets: &board.nets,
+        has_board: true,
+        legacy_teardrops: board.legacy_teardrops,
+        in_footprint,
+        copper_layer_count: board.copper_layer_count,
+        enabled_layers: board.enabled_layers,
+        ..Cx::default()
+    }
 }
 
 /// The property as `set` resolves it: the first of that name that the item offers.
 fn listed(cx: &Cx, item: &ItemRef, name: &str) -> Option<Listed> {
     properties::available(cx, item).into_iter().find(|listed| listed.prop.name.eq_ignore_ascii_case(name))
+}
+
+fn within_limit(board: &Board, limit: Option<LayerLimit>, layer: PcbLayerId) -> bool {
+    match limit {
+        None => true,
+        Some(LayerLimit::Enabled) => board.is_layer_enabled(layer),
+        Some(LayerLimit::EnabledCopper) => board.is_layer_enabled(layer) && layer.is_copper(),
+    }
 }
 
 pub(super) fn layer_by_name(board: &Board, name: &str) -> Option<PcbLayerId> {
@@ -181,7 +197,7 @@ fn kind_name(kind: ValueKind) -> &'static str {
     }
 }
 
-fn value_from_json(board: &Board, kind: ValueKind, json: &Json) -> Result<Value, String> {
+fn value_from_json(board: &Board, kind: ValueKind, limit: Option<LayerLimit>, json: &Json) -> Result<Value, String> {
     let wrong = || format!("{json} is not a value of type {}", kind_name(kind));
     let int = || json.as_i64().and_then(|value| i32::try_from(value).ok()).ok_or_else(wrong);
     let number = || json.as_f64().filter(|value| value.is_finite()).ok_or_else(wrong);
@@ -201,7 +217,7 @@ fn value_from_json(board: &Board, kind: ValueKind, json: &Json) -> Result<Value,
             let Some(text) = json.as_str() else { return Err(format!("{json} is not a name of a {}", kind_name(kind))) };
             let code = match choices {
                 Choices::Fixed(list) => list.iter().find(|(_, label)| label.eq_ignore_ascii_case(text)).map(|(code, _)| *code),
-                Choices::AllLayers => layer_by_name(board, text).map(|layer| layer.0),
+                Choices::AllLayers => layer_by_name(board, text).filter(|&layer| within_limit(board, limit, layer)).map(|layer| layer.0),
                 Choices::FootprintLayers => layer_by_name(board, text).filter(|&layer| layer == F_CU || layer == B_CU).map(|layer| layer.0),
                 Choices::Nets => board.find_net_by_name(text),
                 Choices::Dynamic => None,
@@ -322,7 +338,8 @@ pub(super) fn set_property(commit: &mut Commit, flip_context: &FlipContext, id: 
     if let Some(reason) = unported(&cx, &item.as_ref(), &listed) {
         return Err(refuse(reason));
     }
-    let value = value_from_json(board, listed.prop.kind, json).map_err(|reason| CommandError::argument("value", reason))?;
+    let limit = properties::layer_limit(listed.owner.name, listed.prop.name);
+    let value = value_from_json(board, listed.prop.kind, limit, json).map_err(|reason| CommandError::argument("value", reason))?;
     if let ("Locked", Value::Bool(lock)) = (listed.prop.name, &value) {
         return lock_item(commit, id, *lock);
     }

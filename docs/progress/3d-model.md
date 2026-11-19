@@ -167,6 +167,43 @@ Open:
   skips a model it cannot find; Kelvin checks the extension of the file name, so it also refuses a missing `.idf` file.
   A later port can gate the reader on `utils/idftools/idf_examples/test_idf2.emp`, which KiCad wrote.
 
+## Slice 3, part 2: the VRML export of the board in memory (views lane, 2026-11-19)
+
+State: done in the engine and in the board view.
+
+- `pcb/export/vrml/mod.rs`: `board_vrml_text` holds the work of `JobExportStep` with `FORMAT::VRML` that makes the text of the
+  file; `job_export_vrml` reads the board from disk and writes that text. The job output did not change.
+- Query `board.export_vrml`: `{ text, messages }`. Arguments: `units` (mm, m, tenths, in), `origin`, `include_unspecified`,
+  `include_dnp`, `variant`, `models_dir`, `relative_paths`, `path`. The query reads the design in memory, so an edit that is
+  not saved shows in the file. With `models_dir` the query also copies the model files, as `--models-dir` does.
+- File > Export > VRML in the board view (`pcbnew.EditorControl.exportVRML`): units `m`, centre origin (the first values of
+  `dialog_export_vrml.cpp`), the file `<board>.wrl` next to the board, a toast with the result. Snapshot
+  `D:/kelvin/snaps/3d-viewer/export-vrml.png` (pic_programmer, 6,392,489 bytes written).
+- Gate `cargo xtask model3d-compare` with the new formats `vrml-memory`, `vrml-inline-memory`, `vrml-models-memory`,
+  `vrml-models-relative-memory`, `vrml-nodes-filtered-memory`: they export through `Engine::open` and the query, and compare
+  with `kicad-cli`. Results: 10 of 10, 10 of 10, 5 of 5, 5 of 5 and 1 of 1 boards byte-identical, 0 failed. After the
+  refactor the eight CLI formats are still byte-identical: vrml 10 of 10, vrml-inline 10 of 10, vrml-models 5 of 5,
+  vrml-models-inline 5 of 5, vrml-models-relative 5 of 5, vrml-nodes 1 of 1, vrml-nodes-inline 1 of 1,
+  vrml-nodes-filtered 1 of 1.
+- Test `core::pcb_vrml_tests::the_vrml_export_follows_an_edit_that_is_not_saved`: a footprint moves by 5 mm, the text
+  changes, and the text equals the text of the saved board.
+
+## Slice 4, part 1: the STEP loader (views lane, 2026-11-19)
+
+State: done for the viewer and for the model data of the exports. `pcb/model3d/step/` (`mod.rs`, `colours.rs`, `assembly.rs`); `PluginManager::load_3d_model` calls it for `.stp` and `.step` files, so `ModelCache` gives STEP models to the viewer, to `kelvin pcb render` and to the VRML export. Not ported: `.stpz`, `.stp.gz`, IGES (the plugin lists them).
+
+- Reader: `truck-stepio` parses and converts the shells; `truck-meshalgo` (`robust_triangulation`) tessellates. The tolerance is 0.001 of the bounding box diameter of the shell, at least 0.0001 mm. KiCad uses OpenCASCADE's `BRepMesh_IncrementalMesh` with a linear deflection of 0.14 mm and an angle of 30 degrees; truck has one tolerance, so the triangles differ.
+- Each face is converted and tessellated by itself: a face that truck cannot convert drops out alone, and its triangles keep its colour. A face with no `STYLED_ITEM` takes the colour of its solid.
+- Colours (`colours.rs`): `STYLED_ITEM` through `PRESENTATION_STYLE_ASSIGNMENT`, `SURFACE_STYLE_USAGE`, `SURFACE_SIDE_STYLE`, `SURFACE_STYLE_FILL_AREA`, `FILL_AREA_STYLE` and `FILL_AREA_STYLE_COLOUR` to `COLOUR_RGB`; the target is an `ADVANCED_FACE`, or a `MANIFOLD_SOLID_BREP`. Not read: `OVER_RIDING_STYLED_ITEM` (31 of 143 sampled files have some), transparency.
+- Materials as `DATA::GetColor`: a face without a colour gets shininess 0.05, specular 0.04, ambient 0.1, diffuse 0.6; a coloured face shininess 0.1, specular 0.12, ambient 0.1, diffuse the colour. One shape per colour for the whole model (OpenCASCADE's plugin makes one per face). A shell that is not in a solid is drawn on both sides (`useBothSides`), with its own vertices for the reverse side, so the normals do not cancel. Normals: `S3D::CalcTriangleNormals` (`sg::calc_triangle_normals`).
+- Units: the length unit of the file (SI with a prefix, or the inch) to mm. In the 143-file sample all 192 unit entities are millimetres.
+- Assemblies (`assembly.rs`): `REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION` places a child representation in its parent by an `ITEM_DEFINED_TRANSFORMATION`, from the axis `A1` of the child to the axis `A2` of the parent: `A2 x A1^-1`. A solid that a representation holds several times is drawn at each place. 8 of 143 sampled files are assemblies. Not handled: a mirrored placement, a depth above 32.
+- The cause of the Stocko file that did not finish in 120 s (`Stocko_MKS_1668-6-0-1818_1x18_P2.50mm_Vertical.step`): edge 331 of 1,016 is a rational B-spline circle with the knot vector (-2.094, 0, 0, 2.094, 2.094, 4.189, 4.189, 6.283, 6.283, 8.378). truck evaluates it as NaN at both ends. `parameter_division` of `truck-geotrait` tests `dist2 < tol * tol`, which is false for NaN, and recurses into both halves to depth 100: 2^100 calls. The other 1,015 edges tessellate. The loader checks every vertex and each edge at both ends and in the middle before it tessellates, and a file with a non-finite point is not loaded (`StepError::NonFinite`): the model is missing, as for a file that does not exist. No timeout and no thread is left running. The same fault is in 2 of the first 143 files of the library (a 12-pin Stocko and `TDFN-8_1.4x1.6mm_P0.4mm.step` with 7 such edges). Not guarded: a surface that evaluates to NaN; another loop in truck would stop the gate `step-check` (below), and the loader has no bound against it.
+- Cache: `ModelCache` keeps the model of each file, with its modification time, and keeps a failure too, so a model is read and tessellated once per session. The 3D viewer builds on a thread that holds the cache across rebuilds.
+- Gate `cargo xtask step-check [filter [stride]]` (release build; `KICAD_CLI` names the install): loads each `.step` of the library through the plugin manager on a thread with a limit of 60 s (a longer model ends the gate), and checks the meshes: finite coordinates, one normal per position, indices in range, a bounding box diameter between 0.1 and 500 mm. Numbers: see "Gate numbers of the STEP loader" below.
+- Gate `cargo xtask render3d-compare-step` (release build): `kelvin pcb render` against `kicad-cli pcb render` on three boards whose library STEP models the install has (`complex_hierarchy` 10 of 10, `kit-dev-coldfire-xilinx_5213` 31 of 31, `video` 23 of 23), six sides each, all models kept: 18 pictures, 18 within 2 % coverage, largest colour difference 54.8, 0 failed (`D:/kelvin/oracle/3d-render-step/`). Judged by eye: `kit-dev-coldfire-xilinx_5213/compare-top.png` (the same parts at the same places: toggle switch, DB9 sockets, QFPs, electrolytic capacitors, pin headers; the barrel jack is a project VRML model and shades differently in the two renderers), `video/compare-top.png` (BNC connectors, QFP, SIMM sockets, PLCC), `complex_hierarchy/compare-front.png` (heights and colours of the parts). The largest differences are the renderers' shading (OpenGL against ray tracer) and the facets of the tessellation.
+- Test `pcb::model3d::step::tests` (a generated cube in inches with one red face: `cube.step`): the size in mm, the two materials, the red mesh, a shell that is not a solid drawn twice, assembly placements, a non-finite vertex, text that is not STEP.
+
 ## STEP reader evaluation (2026-11-19, orchestrator order of 06:18)
 
 Question: can a pure-Rust reader replace a binding to OpenCASCADE for the STEP models of KiCad's libraries? Candidate: the `truck` crates (`truck-stepio` 0.3.0 with `ruststep` 0.4.0, `truck-meshalgo` 0.4.0 for the tessellation). All are Apache-2.0, which is compatible with GPL-3.0-or-later. No dependency was added to the workspace: the scratch crate is `D:/kelvin/views/stepeval` (its own lock file and build directory, removed after the run). The harness parses the file, builds each shell, tessellates it with the tolerance of the crate's own `step-to-mesh` example (0.001 of the diameter) and prints the measures; each file runs in its own process with a limit of 120 s. Release build, the Intel UHD 770 machine (CPU only).
@@ -184,13 +221,24 @@ What the reader does not give (the work that a Kelvin loader adds):
 
 Conclusion: the pure-Rust reader is enough for the 3D viewer and for the model data of the exports, after a colour pass and a time limit. A binding to OpenCASCADE is not needed for these, and it stays an option for the byte-equal STEP export only. Next in this scope: the colour pass and the loader that gives `S3D::GetModel` a mesh per colour; then the viewer shows the library models.
 
+
+Dependency added (orchestrator decision of 17:33, 2026-11-19): `truck-stepio = "=0.3.0"` and `truck-meshalgo = "=0.4.0"` are plain dependencies of `kelvin-engine`, no cargo feature. The lock file gains 58 packages (the other packages of the scratch lock already were in the workspace); no existing package changed its version. Cost in `C:/kelvin-build/target-views`, measured with `cargo build -j 4 -p truck-stepio -p truck-meshalgo` in each profile on a build directory without these crates:
+
+| Profile | Added size on disk | Cold build time of the added crates |
+| --- | --- | --- |
+| debug | 139 MB (whole directory 3,293 to 3,432 MB) | 1 min 39 s |
+| release | 181 MB (whole directory 3,432 to 3,613 MB) | 1 min 13 s |
+| both | 320 MB | 2 min 52 s |
+
+The limits were 1.5 GB and 6 min. Cargo warns that `nom` 3.2.1 and `quick-xml` 0.22.0 contain code that a future Rust version will reject; the warning is in the build output of both profiles.
+
 ## Parity rows
 
 | File | Row | State |
 | --- | --- | --- |
-| 01-cli | `pcb export vrml` | in progress: board and VRML models done (slice 3); STEP models open (slice 4) |
+| 01-cli | `pcb export vrml` | in progress: board and VRML models done (slice 3); the STEP loader gives the exporter library models (slice 4, part 1); the VRML text of a STEP model is not comparable byte for byte (the tessellation differs from OpenCASCADE's) |
 | 01-cli | `pcb export 3dpdf`, `brep`, `glb`, `ply`, `step`, `stl`, `stpz`, `u3d`, `xao` | open (slice 4) |
-| 02-actions-pcb 169, 14-unassigned 181 | exportVRML | in progress, as the CLI row |
+| 02-actions-pcb 169, 14-unassigned 181 | exportVRML | partial: the query `board.export_vrml` and the File > Export entry of the board view (snapshot `export-vrml`); open: the options form, STEP models |
 | 02-actions-pcb 170, 14-unassigned 182 | exportIDF | partial: the query `board.export_idf` and the File > Export entry of the board view (snapshot `export-idf`); open: `.idf` models |
 | 02-actions-pcb 171 | exportSTEP | open (slice 4) |
 | 02-actions-pcb 173, 14-unassigned 184 | exportHyperlynx | done: the query `board.export_hyperlynx` and the File > Export entry of the board view (snapshot `export-hyperlynx`) |

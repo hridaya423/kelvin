@@ -1,13 +1,13 @@
 // Port of KiCad 10.0.8 include/libeval_compiler/libeval_compiler.h and common/libeval_compiler/libeval_compiler.cpp (VALUE).
 
 use std::any::Any;
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::sync::Mutex;
+use std::sync::Arc;
 
 use super::units::{EdaUnits, is_same_as_nocase, wild_compare_string};
 
 /// The `EqualTo` and `NotEqualTo` overrides of a `VALUE` subclass. `as_any` stands in for `dynamic_cast` on the other value.
-pub trait Comparison {
+pub trait Comparison: Send + Sync {
     fn equal_to(&self, value: &Value, b: &Value) -> bool;
     fn not_equal_to(&self, value: &Value, b: &Value) -> bool;
     fn as_any(&self) -> &dyn Any;
@@ -23,18 +23,18 @@ pub enum VarType {
     Null,
 }
 
-type DeferredNumber = Box<dyn FnOnce() -> f64>;
-type DeferredString = Box<dyn FnOnce() -> String>;
+type DeferredNumber = Box<dyn FnOnce() -> f64 + Send>;
+type DeferredString = Box<dyn FnOnce() -> String + Send>;
 
 pub struct Value {
     ty: VarType,
-    value_dbl: Cell<f64>,
-    value_str: RefCell<String>,
+    value_dbl: Mutex<f64>,
+    value_str: Mutex<String>,
     string_is_wildcard: bool,
-    deferred_dbl: RefCell<Option<DeferredNumber>>,
-    deferred_str: RefCell<Option<DeferredString>>,
+    deferred_dbl: Mutex<Option<DeferredNumber>>,
+    deferred_str: Mutex<Option<DeferredString>>,
     units: EdaUnits,
-    comparison: Option<Rc<dyn Comparison>>,
+    comparison: Option<Arc<dyn Comparison>>,
 }
 
 impl Default for Value {
@@ -57,17 +57,17 @@ impl Value {
     pub fn undefined() -> Value {
         Value {
             ty: VarType::Undefined,
-            value_dbl: Cell::new(0.0),
-            value_str: RefCell::new(String::new()),
+            value_dbl: Mutex::new(0.0),
+            value_str: Mutex::new(String::new()),
             string_is_wildcard: false,
-            deferred_dbl: RefCell::new(None),
-            deferred_str: RefCell::new(None),
+            deferred_dbl: Mutex::new(None),
+            deferred_str: Mutex::new(None),
             units: EdaUnits::Unscaled,
             comparison: None,
         }
     }
 
-    pub fn with_comparison(mut self, comparison: Rc<dyn Comparison>) -> Value {
+    pub fn with_comparison(mut self, comparison: Arc<dyn Comparison>) -> Value {
         self.comparison = Some(comparison);
         self
     }
@@ -81,11 +81,11 @@ impl Value {
     }
 
     pub fn from_f64(value: f64) -> Value {
-        Value { ty: VarType::Numeric, value_dbl: Cell::new(value), ..Value::undefined() }
+        Value { ty: VarType::Numeric, value_dbl: Mutex::new(value), ..Value::undefined() }
     }
 
     pub fn from_string(text: &str, is_wildcard: bool) -> Value {
-        Value { ty: VarType::String, value_str: RefCell::new(text.to_string()), string_is_wildcard: is_wildcard, ..Value::undefined() }
+        Value { ty: VarType::String, value_str: Mutex::new(text.to_string()), string_is_wildcard: is_wildcard, ..Value::undefined() }
     }
 
     pub fn var_type(&self) -> VarType {
@@ -93,20 +93,21 @@ impl Value {
     }
 
     pub fn as_double(&self) -> f64 {
-        let lambda = self.deferred_dbl.borrow_mut().take();
+        let lambda = self.deferred_dbl.lock().expect("the lock is not poisoned").take();
+        let mut value = self.value_dbl.lock().expect("the lock is not poisoned");
         if let Some(lambda) = lambda {
-            self.value_dbl.set(lambda());
+            *value = lambda();
         }
-        self.value_dbl.get()
+        *value
     }
 
     pub fn as_string(&self) -> String {
-        let lambda = self.deferred_str.borrow_mut().take();
+        let lambda = self.deferred_str.lock().expect("the lock is not poisoned").take();
+        let mut text = self.value_str.lock().expect("the lock is not poisoned");
         if let Some(lambda) = lambda {
-            let text = lambda();
-            *self.value_str.borrow_mut() = text;
+            *text = lambda();
         }
-        self.value_str.borrow().clone()
+        text.clone()
     }
 
     pub fn equal_to(&self, b: &Value) -> bool {
@@ -155,31 +156,31 @@ impl Value {
 
     pub fn set_f64(&mut self, value: f64) {
         self.ty = VarType::Numeric;
-        self.value_dbl.set(value);
+        *self.value_dbl.get_mut().expect("the lock is not poisoned") = value;
     }
 
     pub fn set_string(&mut self, text: &str) {
         self.ty = VarType::String;
-        *self.value_str.borrow_mut() = text.to_string();
+        *self.value_str.get_mut().expect("the lock is not poisoned") = text.to_string();
     }
 
-    pub fn set_deferred_f64(&mut self, lambda: impl FnOnce() -> f64 + 'static) {
+    pub fn set_deferred_f64(&mut self, lambda: impl FnOnce() -> f64 + Send + 'static) {
         self.ty = VarType::Numeric;
-        *self.deferred_dbl.borrow_mut() = Some(Box::new(lambda));
+        *self.deferred_dbl.get_mut().expect("the lock is not poisoned") = Some(Box::new(lambda));
     }
 
-    pub fn set_deferred_string(&mut self, lambda: impl FnOnce() -> String + 'static) {
+    pub fn set_deferred_string(&mut self, lambda: impl FnOnce() -> String + Send + 'static) {
         self.ty = VarType::String;
-        *self.deferred_str.borrow_mut() = Some(Box::new(lambda));
+        *self.deferred_str.get_mut().expect("the lock is not poisoned") = Some(Box::new(lambda));
     }
 
     pub fn set_from(&mut self, other: &Value) {
         self.ty = other.ty;
-        self.value_dbl.set(other.value_dbl.get());
+        *self.value_dbl.get_mut().expect("the lock is not poisoned") = *other.value_dbl.lock().expect("the lock is not poisoned");
         self.string_is_wildcard = other.string_is_wildcard;
         self.units = other.units;
         if self.ty == VarType::String {
-            *self.value_str.borrow_mut() = other.value_str.borrow().clone();
+            self.value_str.get_mut().expect("the lock is not poisoned").clone_from(&other.value_str.lock().expect("the lock is not poisoned"));
         }
     }
 

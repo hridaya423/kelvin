@@ -120,6 +120,7 @@ fn mark_look(mark: Mark, c: &Colors) -> (&'static str, &'static str, rune::Color
         Mark::Untracked => ("U", "Untracked", c.ink_muted),
         Mark::Ahead => ("\u{2191}", "Changed by a commit to push", c.ink_muted),
         Mark::Behind => ("\u{2193}", "Changed by a commit to pull", c.ink_muted),
+        Mark::Current => ("", "Unchanged", c.wire),
     }
 }
 
@@ -131,7 +132,8 @@ fn file_row(s: &State, files: &Files, i: usize) -> El {
     let strong = r.item.root_file && !dir;
     let path = r.item.path.clone();
     let menu_path = path.clone();
-    let look = mark(s, &files.project, &r.item.path).map(|m| mark_look(m, c));
+    let shown = mark(s, &files.project, &r.item.path);
+    let look = shown.map(|m| mark_look(m, c));
     let label = look.map_or_else(|| r.item.name.clone(), |(_, word, _)| format!("{}, {word}", r.item.name));
     row().key(format!("file-{}", r.item.path.display()))
         .h(space::ROW_H)
@@ -148,7 +150,9 @@ fn file_row(s: &State, files: &Files, i: usize) -> El {
         .child(icon(kind_icon(r.item.kind, r.open), 14.0).color(if strong { c.ink } else { c.ink_muted }))
         .child(text(r.item.name.clone()).font(if strong { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate().shrink())
         .child(spacer())
-        .children(look.map(|(letter, word, color)| text(letter).font(ty::LABEL_STRONG).color(color).help(word)))
+        .children(shown.zip(look).map(|(m, (letter, word, color))| {
+            if m == Mark::Current { icon(&glyphs::CHECK, 12.0).color(color).help(word) } else { text(letter).font(ty::LABEL_STRONG).color(color).help(word) }
+        }))
 }
 
 /// A button of `PANEL_KICAD_LAUNCHER` for an editor that Kelvin has.

@@ -14,6 +14,7 @@ fn corpus(project: &str) -> Option<PathBuf> {
 fn open_copy(project: &str, name: &str) -> Option<(Engine, PathBuf, String)> {
     let source = corpus(project)?;
     let dir = std::env::temp_dir().join(format!("kelvin-setup-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut pro = None;
     for entry in std::fs::read_dir(&source).unwrap() {

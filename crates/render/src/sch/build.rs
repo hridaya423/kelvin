@@ -96,9 +96,9 @@ pub const DRAWING_SHEET_ITEM: usize = usize::MAX;
 
 /// The order in which scene layers are created: bottom first, overlay layers last. A layer outside `SCH_LAYER_ORDER`
 /// keeps its layer number as its rendering order, which is deeper than every ordered layer: the net colour highlight
-/// draws under everything.
+/// draws under everything, and the group frame, whose layer number is greater, under that.
 fn draw_order() -> Vec<i32> {
-    let mut cached = vec![LAYER_NET_COLOR_HIGHLIGHT];
+    let mut cached = vec![LAYER_SCHEMATIC_ANCHOR, LAYER_NET_COLOR_HIGHLIGHT];
     cached.extend(SCH_LAYER_ORDER.iter().rev().copied().filter(|l| !OVERLAY_LAYERS.contains(l)));
     cached.extend(SCH_LAYER_ORDER.iter().rev().copied().filter(|l| OVERLAY_LAYERS.contains(l)));
     cached
@@ -200,6 +200,7 @@ impl Painter<'_> {
             SchItem::TextBox(text_box) => text_box_view_layers(text_box, LAYER_NOTES),
             SchItem::Table(_) => TABLE_LAYERS.to_vec(),
             SchItem::Bitmap(_) => vec![LAYER_DRAW_BITMAPS, LAYER_SELECTION_SHADOWS],
+            SchItem::Group(_) => vec![LAYER_SCHEMATIC_ANCHOR],
             _ => Vec::new(),
         }
     }
@@ -217,6 +218,7 @@ impl Painter<'_> {
             SchItem::TextBox(text_box) => self.draw_text_box(out, index, text_box, Owner::Page, LAYER_NOTES, layer, false, false),
             SchItem::Table(table) => self.draw_table(out, index, table, layer),
             SchItem::Bitmap(bitmap) => self.draw_bitmap(out, index, bitmap, layer),
+            SchItem::Group(group) => self.draw_group(out, index, group, layer),
             SchItem::RuleArea(area) => self.draw_shape(out, index, &area.polyline, item.uuid(), LAYER_RULE_AREAS, layer, false),
             _ => {}
         }

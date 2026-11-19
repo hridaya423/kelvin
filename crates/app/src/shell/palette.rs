@@ -1,5 +1,6 @@
 mod enable;
 pub mod form;
+mod form_export;
 pub mod hotkeys;
 pub mod menu;
 pub mod menubar;
@@ -555,11 +556,11 @@ pub fn view(s: &State, window_h: f32) -> El {
     let window_w = rune::memo::layout_size("shell").map_or(1440.0, |[w, _]| w);
     let (body, label, width, top) = match (&s.palette.hotkeys, &s.palette.form) {
         (Some(editor), _) => (hotkeys::view(s, editor, window_h), "Hotkeys", hotkeys::WIDTH, window_h * 0.08),
-        (None, Some(form)) if form.dialog.is_some() => {
+        (None, Some(form)) if form.dialog.is_some() || form.export.is_some() => {
             let top = window_h * DIALOG_TOP;
-            (form::view(s, form, window_h - top - DIALOG_CHROME_H), form.dialog.map_or(form.command.title, |d| d.title), WIDTH, top)
+            (form::view(s, form, window_h - top - DIALOG_CHROME_H), form.dialog.map_or(form.title, |d| d.title), WIDTH, top)
         }
-        (None, Some(form)) => (form::view(s, form, f32::INFINITY), form.command.title, WIDTH, (window_h * 0.12).max(window_h * 0.5 - 220.0)),
+        (None, Some(form)) => (form::view(s, form, f32::INFINITY), form.title, WIDTH, (window_h * 0.12).max(window_h * 0.5 - 220.0)),
         (None, None) => (list(s), "Command palette", WIDTH, (window_h * 0.12).max(window_h * 0.5 - 220.0)),
     };
     let sheet = col()

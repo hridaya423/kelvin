@@ -3,6 +3,7 @@ use crate::pcb::dimension::{Dimension, DimensionKind};
 use crate::pcb::footprint::Footprint;
 use crate::pcb::generator::Generator;
 use crate::pcb::group::Group as PcbGroup;
+use crate::pcb::layer::Lset;
 use crate::pcb::image::ReferenceImage;
 use crate::pcb::legacy_settings::LegacySettings;
 use crate::pcb::pad::Pad;
@@ -133,6 +134,8 @@ pub struct Cx<'a> {
     pub net_classes: &'a [String],
     /// `BoardCopperLayerCount`.
     pub copper_layer_count: i32,
+    /// `BOARD::GetEnabledLayers`.
+    pub enabled_layers: Lset,
     /// `GetParentGroup()->IsLocked()`.
     pub in_locked_group: bool,
     /// The width of the column and the height of the row of a table cell, which the parent table holds.

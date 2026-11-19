@@ -21,7 +21,7 @@ Scope sch-edit: slice 6 (Import Sheet, Draw Sheet from File, repeat of sheets an
 Scope sch-edit: slice 7 (annotation records only changed symbols and returns its messages, `schematic.replace`)
 reported at `1935be18`.
 Scope sim: `${OP:pin}` in both text resolvers reported at `763268e9` (16:48).
-Scope symbol-editor: Export Symbols, library links, Bulk Edit Symbol Fields reported at `a6a8b651` (17:44).
+Scope symbol-editor: Export Symbols, library links, Bulk Edit Symbol Fields reported at `a6a8b651` (17:43).
 Scope in work: round 2, symbol-editor UI (the symbol view of the app).
 
 
@@ -90,11 +90,65 @@ correct it or name the lane that must. Found at 04:10: `D:/kelvin/oracle/plot/ge
 "pot" and "k=0.3 r=1k" twice each. The texts are no longer the cause: run the plot comparison of that one file and read
 the difference that remains.
 
+## Open rows by scope (2026-11-19 20:20)
+
+Count of the rows of `docs/parity/*.md` that name the scope as stream and have a status other than `done`
+(`grep "| <scope> | " | grep -c "| <status> |"`); the size column counts the rows of the same scope whose columns are in the
+standard order (a few rows are not, so S+M+L is lower than the total).
+
+| Scope | Not started | In progress | Partial | Total | S / M / L |
+| --- | ---: | ---: | ---: | ---: | --- |
+| sch-edit | 35 | 72 | 58 | 165 | 26 / 30 / 8 |
+| design-blocks | 34 | 0 | 9 | 43 | 5 / 7 / 2 |
+| sim | 0 | 15 | 24 | 39 | 24 / 7 / 6 |
+| symbol-editor | 24 | 0 | 14 | 38 | 17 / 14 / 4 |
+| footprint-assignment | 32 | 0 | 1 | 33 | 11 / 1 / 0 |
+| variants | 0 | 4 | 0 | 4 | |
+| text-vars | 0 | 0 | 3 | 3 | 0 / 0 / 1 |
+| library | 0 | 0 | 2 | 2 | 0 / 0 / 2 |
+
+Order by weight: sch-edit (the schematic editing tools in the app: place, draw, wire, labels, move, properties), then
+design-blocks, sim (the simulator UI), symbol-editor (the tools of the symbol view, then viewer, chooser, rescue and
+remap), footprint-assignment. The tools of the symbol view come first because they are the same tool loop that the
+schematic tools need.
+
 ## Reports
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
-### 2026-11-19 17:44, symbol-editor round 4 (Bulk Edit Symbol Fields), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+### 2026-11-19 20:16, symbol editor UI slice 1, correction round after the orchestrator's judgement of 19:02, model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Head `e40f450f`, merged with `dev-next` (`39e7dad5`, no conflict) in `15516eb1`. Detail and the user's task text before the
+code: `docs/progress/symbol-editor.md`, "UI slice 1, correction after the orchestrator's judgement".
+1. Colours (hard fail, section 3): the symbol scene takes `sheet_colors( layer_colors, theme )` and the appearance
+   settings, the inputs of the sheet scene; one palette. The canvas is the shell's ground with the Kelvin body, pin and
+   field colours, in every state; Cycle Layer Colours rebuilds it.
+2. Zoom: the two "R" are KiCad's (`Device.kicad_sym`: Reference `(at 2.032 0 90)`, Value `(at 0 0 90)`, 1.27 mm). The fit
+   now grows the box by 1.48 as `COMMON_TOOLS::doZoomFit` does for the symbol editor; Zoom to Fit uses the same box.
+3. The card became a right panel in the place of the inspector: symbol, library, kind, unit and body style steppers,
+   Save (only when the library holds changes), Fields with edit in place (`lib_field.set`; Tab from the filter, Enter,
+   Escape, Tab and Shift+Tab between fields, leaving commits, a refusal keeps the text and shows its reason), keywords,
+   footprint filters, the pins of the shown unit, and the forms for new fields, properties and the pin table.
+4. The error states keep the form of `symbol-missing` (a title that names the thing, one line of reason and way out);
+   the broken-library block in the tree uses the same title and line.
+Snapshots judged (`D:/kelvin/symbol-editor/ui/snaps/`, 1440x900, 1x): `symbol-empty`, `symbol-open`, `symbol-units`,
+`symbol-filter`, `symbol-no-match`, `symbol-missing`, `symbol-broken`, `symbol-edited`, `symbol-field`,
+`symbol-field-error`. Faults found and corrected: the two crashes of the first panel build (a `clamp` with min above max;
+the virtual pin list without `growth`), group labels 4 px left of the rows, a wide pin number column, an empty pin name
+that read as a hole, the refusal text with "argument `text`:" in front, a red title in the failure block (now the ink
+of the `symbol-missing` title). `design-slop` audit: no finding above the Reflex tier; the one filled element is Save.
+Not judged: light theme, a symbol with body styles, a symbol of hundreds of pins, the focus ring of the field, a window
+under 900 px high.
+Tests (release profile only): `cargo test --release -j 4 -p kelvin-app -p kelvin-render`: 106 and 2 passed, 0 failed
+before the merge; 109 app tests passed on the merged tree. Engine, cli and xtask are unchanged by this round; the last
+run of them (`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`, debug, on `21f74336`): 1,534
+passed, 0 failed, 2 ignored. `cargo check --release -p kelvin-cli -p xtask --all-targets` finished clean. The ref tree
+printed nothing for `git status --short --ignored`. `C:/kelvin-build/target-schematic/debug` is deleted; no debug build
+again.
+Next: the select, move and draw tools of the symbol view on the shell's tool loop (per-item scene handles in the render
+crate), which also gives the pin and field rows a selection on the canvas.
+
+### 2026-11-19 17:43, symbol-editor round 4 (Bulk Edit Symbol Fields), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Engine head `a6a8b651`, merged with `dev-next` (`37535aad`, 43 commits, no conflict) in the merge commit after it.
 `symbol_library.fields_table` (query) and `symbol_library.apply_fields_table` port `DIALOG_LIB_FIELDS_TABLE` over

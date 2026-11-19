@@ -50,6 +50,14 @@ pub(crate) const MODEL_BOARDS: &[&str] = &[
     "video/video.kicad_pcb",
 ];
 
+/// Boards whose footprints name library STEP models that the partial KiCad install has (all of them for the first
+/// two, 31 of 35 and 23 of 27 for the others).
+pub(crate) const STEP_BOARDS: &[&str] = &[
+    "complex_hierarchy/complex_hierarchy.kicad_pcb",
+    "kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb",
+    "video/video.kicad_pcb",
+];
+
 const NODE_BOARDS: &[&str] = &["ecc83/ecc83-pp_v2.kicad_pcb"];
 
 const NODE_MODELS: &[&str] = &["nodes/nodes.wrl", "nodes/Pico.wrl", "nested/ecc83-pp_v2.wrl", "nodes/gzip.wrz", "nodes/proto.wrl"];
@@ -60,6 +68,8 @@ const NODE_FIXTURES: &[&str] = &["nodes.wrl", "nodes-inline.wrl", "gzip.wrz", "p
 pub(crate) enum Models {
     None,
     Project,
+    /// Every model of the board stays: the project's VRML files and the STEP files of KiCad's library.
+    Library,
     Nodes,
 }
 
@@ -211,9 +221,10 @@ pub(crate) fn prepare(board: &Path, work: &Path, models: Models, demos: &Path, c
     let copy = work.join(board.file_name().expect("a board has a name"));
     if !copy.exists() {
         let text = fs::read_to_string(board).expect("read the board");
-        let project = models == Models::Project;
+        let project = matches!(models, Models::Project | Models::Library);
         let board_text = match models {
             Models::Nodes => mark_footprints(&rename_models(&text, NODE_MODELS)),
+            Models::Library => text.clone(),
             _ => strip_models(&text, |block| project && project_vrml_model(block).is_some()),
         };
         if models == Models::Nodes {
@@ -665,6 +676,7 @@ pub fn compare(rest: &[&str]) -> ExitCode {
     let (directory, board_list) = match models {
         Models::None => ("3d-model", BOARDS),
         Models::Project => ("3d-model-models", MODEL_BOARDS),
+        Models::Library => ("3d-model-library", STEP_BOARDS),
         Models::Nodes => ("3d-model-nodes", NODE_BOARDS),
     };
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(directory);

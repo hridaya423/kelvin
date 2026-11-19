@@ -27,7 +27,9 @@ mod project;
 mod fab;
 mod fab_export;
 mod import_cadstar_sch;
+mod import_pads_sch;
 mod import_eagle;
+mod import_eagle_project;
 mod import_easyeda;
 mod fp_assign;
 mod fp_edit;
@@ -54,6 +56,7 @@ mod pns;
 mod model3d;
 mod hyperlynx;
 mod idf;
+mod step;
 mod render3d;
 mod router;
 mod sim;
@@ -131,14 +134,17 @@ fn main() -> ExitCode {
         ["specctra-compare", rest @ ..] if rest.len() <= 1 => specctra::compare(rest),
         ["specctra-ses-make", rest @ ..] if rest.len() <= 1 => specctra::ses_make(rest),
         ["specctra-ses-compare", rest @ ..] if rest.len() <= 1 => specctra::ses_compare(rest),
+        ["step-check", rest @ ..] if rest.len() <= 2 => step::check(rest),
         ["idf-check"] => idf::check(None),
         ["idf-check", filter] => idf::check(Some(filter)),
         ["render3d-compare", rest @ ..] if rest.len() <= 1 => render3d::compare(render3d::Gate::Plain, rest.first().copied()),
         ["render3d-compare-models", rest @ ..] if rest.len() <= 1 => render3d::compare(render3d::Gate::Models, rest.first().copied()),
+        ["render3d-compare-step", rest @ ..] if rest.len() <= 1 => render3d::compare(render3d::Gate::Step, rest.first().copied()),
         ["render3d-compare-presets", rest @ ..] if rest.len() <= 1 => render3d::compare(render3d::Gate::Presets, rest.first().copied()),
         ["render3d-bench", rest @ ..] if rest.len() <= 1 => render3d::bench(rest.first().copied()),
         ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),
         ["import-cadstar", rest @ ..] => import_cadstar_sch::run(rest),
+        ["import-pads", rest @ ..] => import_pads_sch::run(rest),
         ["import-eagle", rest @ ..] => import_eagle::run(rest),
         ["import-easyeda", rest @ ..] => import_easyeda::run(rest),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),

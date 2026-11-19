@@ -35,7 +35,7 @@ Order of the orchestrator at the stop of 2026-11-19: Altium slice 3, PADS, Eagle
 
 ## Next three steps
 
-1. The over-1,000-line files that "Remaining" lists (`archive_items.rs`, `archive_parser.rs`, `pcb_layout.rs`, `pcb_parser.rs`).
+1. Files of this lane over 1,000 lines on `a3bd237f` (the earlier list is gone; `pcb_io_eagle.rs` is split): `import/altium/parser_pcb.rs` 1,180, `import/easyeda/pcb_parser.rs` 1,053, `import/kicad_legacy/board.rs` 1,047, `import/cadstar/parts_lib_parser.rs` 1,019. Split along the record kinds when the source allows.
 2. The other importers through `project.import` (CADSTAR, PADS, Altium, EasyEDA), when the orchestrator asks.
 
 ## Orchestrator, 2026-11-19 01:12: what the next report must hold (answered in the report of 02:00, below)

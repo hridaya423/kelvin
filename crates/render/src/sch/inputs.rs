@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::common::LineStyle;
 use kelvin_engine::sch::field::FieldId;
@@ -51,6 +52,8 @@ pub struct Connectivity {
     /// The flags of single fields, by owner and field: KiCad brightens the reference and value of a highlighted power
     /// symbol, not the symbol.
     pub field_states: HashMap<(Kiid, FieldId), ItemState>,
+    /// `SCH_GROUP::GetBoundingBox` by group. A group that has no box here draws no frame.
+    pub group_boxes: HashMap<Kiid, Box2I>,
 }
 
 impl Connectivity {
@@ -70,6 +73,7 @@ impl Connectivity {
             markers: Vec::new(),
             states: HashMap::new(),
             field_states: HashMap::new(),
+            group_boxes: HashMap::new(),
         }
     }
 

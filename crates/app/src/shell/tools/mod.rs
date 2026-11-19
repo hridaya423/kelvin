@@ -181,6 +181,7 @@ pub fn cancel(s: &mut State) {
         Some(Active::Route(_)) => route::cancel(s),
         Some(_) => s.tools.active = None,
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
+        None if s.sheets.as_ref().is_some_and(|x| x.entered.is_some()) => s.leave_group(false),
         None => s.set_net(None),
     }
 }
@@ -326,7 +327,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,
         Some(Active::Route(_)) => Action::RouteSingleTrack,
-        None => return None,
+        None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
     };
     let name = s.keymap.binding(action).name.clone();
     Some(match &s.tools.active {

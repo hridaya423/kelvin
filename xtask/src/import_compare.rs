@@ -368,11 +368,11 @@ fn compare_canonical(what: &str, theirs: &[String], mine: &[String], diff_dir: &
     }
 }
 
-fn shorten(line: &str) -> String {
+pub(crate) fn shorten(line: &str) -> String {
     if line.chars().count() <= 300 { line.to_string() } else { format!("{}...", line.chars().take(300).collect::<String>()) }
 }
 
-fn multiset_difference(a: &[String], b: &[String]) -> (Vec<String>, Vec<String>) {
+pub(crate) fn multiset_difference(a: &[String], b: &[String]) -> (Vec<String>, Vec<String>) {
     let (mut a, mut b) = (a.to_vec(), b.to_vec());
     a.sort();
     b.sort();
@@ -404,7 +404,7 @@ fn multiset_difference(a: &[String], b: &[String]) -> (Vec<String>, Vec<String>)
 }
 
 /// One line per child of the file's root list, sorted; a footprint inside is one line whose children are sorted.
-fn canonical_children(text: &str) -> Vec<String> {
+pub(crate) fn canonical_children(text: &str) -> Vec<String> {
     let Ok(root) = sexpr::parse(text) else { return vec![text.to_string()] };
     let top = if root.name().is_empty() { root.children().next().unwrap_or(&root) } else { &root };
     let mut lines: Vec<String> = top.args().iter().map(canonical).collect();

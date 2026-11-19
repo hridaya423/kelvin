@@ -244,7 +244,7 @@ fn convert_library(plugin: &LibraryPlugin, old_path: &Path, new_path: &Path, rep
 /// the direction of the `editing.flip_left_right` setting, whose default is left to right. A library footprint has no
 /// board, and `PAD::Flip` calls `GetBoard()->FlipLayer`, so kicad-cli 10.0.8 crashes on the first footprint with pads
 /// that is not on `F_Cu`. Kelvin saves it flipped.
-fn saved_footprint(mut footprint: Footprint) -> Footprint {
+pub(crate) fn saved_footprint(mut footprint: Footprint) -> Footprint {
     let context = FlipContext::new(&Board::default());
     set_footprint_orientation(&mut footprint, ANGLE_0, context.max_error);
     if footprint.layer == F_CU {

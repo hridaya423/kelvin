@@ -2,17 +2,17 @@
 
 use std::borrow::Cow;
 
-use rune::{Cursor, El, GrowthSpec, Key, ScrollSpec, col, el, icon, row, spacer, text, text_input};
-use rune_kit::{Button, ButtonVariant, Checkbox, Select, SelectAppearance, TextInput};
+use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, spacer, text, text_input};
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Select, SelectAppearance, TextInput};
 
-use super::{Column, FieldsTable, Scope, TITLE, table};
-use crate::shell::chrome::{caps, group_label};
+use super::panel::{SIDE_W, controls};
+use super::{Column, FieldsTable, Scope, Step, TITLE, cell_key, row_key, table};
+use crate::shell::chrome::caps;
 use crate::shell::{State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 1120.0;
 const HEIGHT: f32 = 700.0;
-const SIDE_W: f32 = 300.0;
 const HEADER_H: f32 = 48.0;
 const FOOTER_H: f32 = 56.0;
 const TOOLBAR_H: f32 = 52.0;
@@ -24,7 +24,7 @@ fn grid_row(s: &State, i: usize) -> El {
     let c = &s.theme.c;
     let Some(t) = s.fields_table.as_ref() else { return el() };
     let Some(r) = t.rows.get(i) else { return el() };
-    let cells = t.shown().into_iter().map(|(at, column)| cell(s, t, i, at, column, r.cells.get(at).map_or("", String::as_str), c));
+    let cells = t.shown().into_iter().map(|(at, column)| cell(t, i, at, column, r.cells.get(at).map_or("", String::as_str), c));
     row().h(ROW_H).items_center().px(8.0).border_sides([0.0, 0.0, 0.5, 0.0], c.rule).children(cells)
 }
 
@@ -44,9 +44,45 @@ fn sized(e: El, column: &Column) -> El {
     }
 }
 
-fn cell(s: &State, t: &FieldsTable, row_at: usize, column_at: usize, column: &Column, shown: &str, c: &Colors) -> El {
+fn text_key(ev: &KeyEvent) -> Option<&str> {
+    match &ev.key {
+        Key::Text(t) if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt => Some(t.as_str()),
+        _ => None,
+    }
+}
+
+/// The keys of the active cell: arrows, Home, End and the Page keys move; Enter and F2 edit; typed text replaces the
+/// cell; Delete empties it; Ctrl+Z and Ctrl+Shift+Z undo and redo. Tab is not taken: it leaves the grid.
+fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let top = ev.mods.cmd || ev.mods.ctrl;
+    match &ev.key {
+        Key::Up => s.fields_table_step(-1, 0, tx),
+        Key::Down => s.fields_table_step(1, 0, tx),
+        Key::Left => s.fields_table_step(0, -1, tx),
+        Key::Right => s.fields_table_step(0, 1, tx),
+        Key::Home => s.fields_table_jump(false, !top, tx),
+        Key::End => s.fields_table_jump(true, !top, tx),
+        Key::PageUp => s.fields_table_page(false, tx),
+        Key::PageDown => s.fields_table_page(true, tx),
+        Key::Enter | Key::Function(2) => s.fields_table_enter(tx),
+        Key::Delete | Key::Backspace => s.fields_table_clear(),
+        Key::Command('z') => s.fields_table_history(ev.mods.shift),
+        Key::Command('y') => s.fields_table_history(true),
+        _ => match text_key(ev) {
+            Some(" ") => s.fields_table_enter(tx),
+            Some(typed) => {
+                let (row, column) = table(s).active;
+                s.fields_table_begin(row, column, Some(typed), tx);
+            }
+            None => return false,
+        },
+    }
+    true
+}
+
+fn cell(t: &FieldsTable, row_at: usize, column_at: usize, column: &Column, shown: &str, c: &Colors) -> El {
     let editing = t.cell == Some((row_at, column_at));
-    let key = format!("fields-cell-{row_at}-{column_at}");
+    let key = cell_key(row_at, column_at);
     if editing {
         let input = text_input(&t.edit, ty::FIGURE)
             .key(EDIT)
@@ -59,19 +95,18 @@ fn cell(s: &State, t: &FieldsTable, row_at: usize, column_at: usize, column: &Co
             .border(1.0, c.accent)
             .caret(c.accent, c.accent_wash)
             .on_edit(|s: &mut State| &mut table(s).edit)
-            .on_input_key(|s: &mut State, ev, _| match ev.key {
-                Key::Enter => {
-                    s.fields_table_commit();
-                    true
+            .on_input_key(|s: &mut State, ev, tx| {
+                match ev.key {
+                    Key::Enter => s.fields_table_commit(Step::Down, tx),
+                    Key::Tab => s.fields_table_commit(if ev.mods.shift { Step::Left } else { Step::Right }, tx),
+                    Key::Escape => s.fields_table_cancel(tx),
+                    _ => return false,
                 }
-                Key::Escape => {
-                    s.fields_table_cancel();
-                    true
-                }
-                _ => false,
+                true
             });
         return sized(input, column);
     }
+    let active = t.active == (row_at, column_at);
     let mixed = shown == "-- mixed values --";
     let ink = if mixed || column.derived() { c.ink_muted } else { c.ink };
     let label = if column.attribute() {
@@ -85,20 +120,29 @@ fn cell(s: &State, t: &FieldsTable, row_at: usize, column_at: usize, column: &Co
     };
     let face = if column.name == "Reference" || column.name.starts_with("${") && !column.attribute() { ty::FIGURE } else { ty::LABEL };
     let body = text(label.to_owned()).font(face).color(ink).truncate().help_when_truncated(label.to_owned());
-    let base = sized(row().key(key).h(ROW_H - 2.0).px(space::ROW_PAD).items_center().radius(radius::TIP).child(body), column);
-    if column.derived() {
-        return base;
-    }
-    let _ = s;
-    base.hover(c.hover).cursor(Cursor::Text).motion(motion::FAST).on_press_tx(move |s: &mut State, tx| {
-        s.fields_table_commit();
-        s.fields_table_begin(row_at, column_at, tx);
-    })
+    let flips = column.attribute();
+    sized(row().key(key).h(ROW_H - 2.0).px(space::ROW_PAD).items_center().radius(radius::TIP).child(body), column)
+        .fill(if active { c.active } else { rune::Color::TRANSPARENT })
+        .hover(c.hover)
+        .cursor(if column.derived() { Cursor::Default } else { Cursor::Text })
+        .motion(motion::FAST)
+        .focusable(active)
+        .role("button")
+        .label(format!("{}: {label}", column.label))
+        .on_press_tx(move |s: &mut State, tx| {
+            s.fields_table_commit(Step::Stay, tx);
+            if flips || table(s).active == (row_at, column_at) {
+                s.fields_table_begin(row_at, column_at, None, tx);
+            } else {
+                s.fields_table_activate(row_at, column_at, tx);
+            }
+        })
+        .on_key(cell_keys)
 }
 
 fn grid_key(s: &State, i: usize) -> Cow<'_, str> {
-    match s.fields_table.as_ref().and_then(|t| t.rows.get(i)).and_then(|r| r.members.first()) {
-        Some(first) => Cow::Owned(format!("row-{}-{i}", first.id)),
+    match s.fields_table.as_ref() {
+        Some(t) => Cow::Owned(row_key(t, i)),
         None => Cow::Borrowed("missing"),
     }
 }
@@ -129,38 +173,12 @@ fn grid(s: &State, t: &FieldsTable, c: &Colors) -> El {
         };
         return col().grow(1.0).center().gap(4.0).child(text(title).font(ty::BODY_STRONG).color(c.ink)).child(text(hint).font(ty::LABEL).color(c.ink_muted));
     }
+    if t.shown().is_empty() {
+        return col().grow(1.0).center().gap(4.0).child(text("No column is shown").font(ty::BODY_STRONG).color(c.ink)).child(text("Tick Show next to a field to see its column.").font(ty::LABEL).color(c.ink_muted));
+    }
     let rows = col().key("fields-rows").growth(GrowthSpec::default()).virtual_rows(t.rows.len(), ROW_H, grid_key, grid_row);
     let _ = s;
     col().grow(1.0).min_h(0.0).child(header(t, c)).child(col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
-}
-
-fn controls(t: &FieldsTable, c: &Colors) -> El {
-    let k = &t.kit;
-    let rows = t.columns.iter().enumerate().map(|(at, column)| {
-        let show = Checkbox::new(column.show)
-            .on_toggle(move |s: &mut State| s.fields_table_toggle(at, false))
-            .build(k)
-            .key(format!("fields-show-{at}"))
-            .label(format!("Show {}", column.label));
-        let group = Checkbox::new(column.group_by)
-            .on_toggle(move |s: &mut State| s.fields_table_toggle(at, true))
-            .build(k)
-            .key(format!("fields-group-{at}"))
-            .label(format!("Group by {}", column.label));
-        row().h(ROW_H)
-            .px(space::ROW_PAD)
-            .gap(8.0)
-            .items_center()
-            .child(show)
-            .child(text(column.label.clone()).font(ty::LABEL).color(c.ink).truncate().grow(1.0).min_w(0.0))
-            .child(group)
-    });
-    let titles = row().h(space::ROW_H).px(space::ROW_PAD).gap(8.0).items_center().child(text("Show").font(ty::MICRO).color(c.ink_muted)).child(spacer()).child(text("Group by").font(ty::MICRO).color(c.ink_muted));
-    col().w(SIDE_W)
-        .border_sides([0.0, 0.5, 0.0, 0.0], c.rule)
-        .child(group_label(c, "Fields"))
-        .child(titles)
-        .child(col().grow(1.0).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
 }
 
 fn toolbar(t: &FieldsTable, c: &Colors, layer: &mut Vec<El>) -> El {
@@ -168,11 +186,22 @@ fn toolbar(t: &FieldsTable, c: &Colors, layer: &mut Vec<El>) -> El {
     let filter = TextInput::new(&t.filter)
         .width(Some(260.0))
         .label("Filter")
-        .placeholder("Filter by reference")
+        .placeholder("Filter by reference, Down to edit")
         .on_edit(|s: &mut State| &mut table(s).filter)
         .on_change(|s: &mut State, _| s.fields_table_filter())
+        .on_key(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            let enter = matches!(ev.key, Key::Down | Key::Enter);
+            let t = table(s);
+            if enter && !t.rows.is_empty() {
+                let (row, column) = t.active;
+                tx.scroll_into_view(row_key(t, row));
+                tx.focus_when_shown(cell_key(row, column), true);
+            }
+            enter
+        })
         .build(k)
-        .key("fields-filter");
+        .key("fields-filter")
+        .autofocus();
     let names: Vec<&str> = Scope::ALL.iter().map(|scope| scope.label()).collect();
     let scope = Select::new("fields-scope", &names)
         .appearance(SelectAppearance::Field)
@@ -198,12 +227,20 @@ fn toolbar(t: &FieldsTable, c: &Colors, layer: &mut Vec<El>) -> El {
 fn footer(t: &FieldsTable, c: &Colors) -> El {
     let count = t.rows.len();
     let line = format!("{count} {}", if count == 1 { "row" } else { "rows" });
+    let (message, ink) = match &t.status {
+        Some(status) => (status.text.clone(), if status.error { c.error } else { c.ink }),
+        None => (line, c.ink_muted),
+    };
+    let undo = t.status.as_ref().is_some_and(|status| status.undo).then(|| {
+        Button::new("Undo").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).shortcut("Ctrl+Z").on_press(|s: &mut State| s.fields_table_history(false)).build(&t.kit).key("fields-undo")
+    });
     row().h(FOOTER_H)
         .px(16.0)
         .gap(12.0)
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-        .child(text(line).font(ty::LABEL).color(c.ink_muted))
+        .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
+        .children(undo)
         .child(spacer())
         .child(Button::new("Close").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.close_fields_table()).build(&t.kit))
 }
@@ -228,7 +265,7 @@ pub fn view(s: &State, t: &FieldsTable, window: [f32; 2]) -> El {
         .role("dialog")
         .label(TITLE)
         .child(title)
-        .child(row().h(room).child(controls(t, c).h(room)).child(body))
+        .child(row().h(room).child(controls(t, c).h(room).w(SIDE_W)).child(body))
         .child(footer(t, c));
     el().key("fields-table-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

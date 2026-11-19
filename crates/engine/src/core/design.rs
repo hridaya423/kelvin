@@ -215,6 +215,8 @@ pub struct Design {
     pub text_vars: BTreeMap<String, String>,
     /// The text of the board's custom rules file; None while the file does not exist.
     pub drc_rules: Option<String>,
+    /// The exclusions and rule severities of the checkers, from the project file.
+    pub checks: super::checks::CheckSettings,
     /// The project's bus aliases, which the connection graph reads with the screens' own.
     pub bus_aliases: BTreeMap<String, Vec<String>>,
     /// The schematic's drawing sheet, whose margins bound the manual field placement.
@@ -256,6 +258,7 @@ impl Design {
             text_vars: BTreeMap::new(),
             net_settings: None,
             drc_rules: None,
+            checks: Default::default(),
             bus_aliases: BTreeMap::new(),
             drawing_sheet: DrawingSheet::default_sheet(),
             libraries: Vec::new(),

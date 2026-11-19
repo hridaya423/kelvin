@@ -1,5 +1,6 @@
 pub mod args;
 pub mod calc;
+pub mod checks;
 pub mod commands;
 pub mod commit;
 mod design_block;
@@ -82,6 +83,8 @@ pub mod symbol_edit;
 pub mod sync;
 pub mod variants;
 mod vcs;
+#[cfg(test)]
+mod checks_tests;
 #[cfg(test)]
 mod pcb_connectivity_tests;
 #[cfg(test)]
@@ -313,7 +316,8 @@ pub struct Engine {
     redo: Vec<Entry>,
     revision: u64,
     modified: BTreeSet<DocId>,
-    /// The schematic variant descriptions changed since the last save; they live in the project file.
+    /// The schematic variant descriptions or the check settings changed since the last save; they live in the
+    /// project file.
     project_modified: bool,
     load_errors: Vec<String>,
     drc_rules_modified: bool,
@@ -401,6 +405,7 @@ impl Engine {
                 project.file.get("schematic.drawing.intersheets_ref_show").and_then(|value| value.as_bool()).unwrap_or(false);
             design.drawing.template_field_names = sch_fields::template_field_names(project.file.get("schematic.drawing.field_names"));
             design.text_vars = project.file.text_variables();
+            design.checks = checks::CheckSettings::load(&project.file);
             design.bus_aliases = project.file.bus_aliases();
             design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
                 .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
@@ -555,9 +560,12 @@ impl Engine {
             written.push(path);
         }
         if self.project_modified
-            && let (Some(project), Some(schematic)) = (&mut self.project, &self.design.schematic)
+            && let Some(project) = &mut self.project
         {
-            project.file.set("schematic.variants", schematic.variants.descriptions_json());
+            if let Some(schematic) = &self.design.schematic {
+                project.file.set("schematic.variants", schematic.variants.descriptions_json());
+            }
+            self.design.checks.write(&mut project.file);
             write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
             written.push(project.path.clone());
         }

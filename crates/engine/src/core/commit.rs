@@ -35,6 +35,8 @@ pub(super) enum Picker {
     PadMaster { index: usize, other: Box<crate::pcb::pad::Pad> },
     SchVariants { other: SchematicVariants },
     BoardVariants { other: (Vec<BoardVariant>, String) },
+    /// The other exclusions and rule severities of the checkers. They live in the project file.
+    Checks { other: Box<super::checks::CheckSettings> },
     /// The other file name of a symbol library that a commit created: empty while the library is not in the design.
     Library { index: usize, file: PathBuf },
 }
@@ -49,12 +51,12 @@ impl Picker {
             Picker::Screen { index, .. } => Some(DocId::Screen(*index)),
             Picker::Target { index, .. } | Picker::PadMaster { index, .. } => Some(DocId::Footprint(*index)),
             Picker::Library { index, .. } => Some(DocId::SymbolLib(*index)),
-            Picker::SchVariants { .. } | Picker::DrcRules { .. } => None,
+            Picker::SchVariants { .. } | Picker::DrcRules { .. } | Picker::Checks { .. } => None,
         }
     }
 
     pub(super) fn changes_project(&self) -> bool {
-        matches!(self, Picker::SchVariants { .. })
+        matches!(self, Picker::SchVariants { .. } | Picker::Checks { .. })
     }
 
     pub(super) fn is_drc_rules(&self) -> bool {
@@ -74,7 +76,8 @@ impl Picker {
             | Picker::PadMaster { .. }
             | Picker::SchVariants { .. }
             | Picker::Library { .. }
-            | Picker::DrcRules { .. } => None,
+            | Picker::DrcRules { .. }
+            | Picker::Checks { .. } => None,
         }
     }
 
@@ -91,7 +94,8 @@ impl Picker {
             | Picker::PadMaster { .. }
             | Picker::SchVariants { .. }
             | Picker::Library { .. }
-            | Picker::DrcRules { .. } => None,
+            | Picker::DrcRules { .. }
+            | Picker::Checks { .. } => None,
         }
     }
 
@@ -118,6 +122,7 @@ impl Picker {
             }
             Picker::SchVariants { other } => Picker::SchVariants { other: design.swap_sch_variants(other) },
             Picker::BoardVariants { other } => Picker::BoardVariants { other: design.swap_board_variants(other) },
+            Picker::Checks { other } => Picker::Checks { other: Box::new(std::mem::replace(&mut design.checks, *other)) },
             Picker::Library { index, file } => Picker::Library { index, file: design.swap_library_file(index, file) },
         }
     }
@@ -332,6 +337,18 @@ impl<'a> Commit<'a> {
         Ok(())
     }
 
+    /// Replaces the exclusions and rule severities of the checkers, which live in the project file.
+    pub fn set_checks(&mut self, checks: super::checks::CheckSettings) -> Result<(), CommandError> {
+        if self.project.is_none() {
+            return Err(CommandError::Refused("the design has no project file to hold exclusions and severities".to_string()));
+        }
+        if checks != self.design.checks {
+            let other = std::mem::replace(&mut self.design.checks, checks);
+            self.pickers.push(Picker::Checks { other: Box::new(other) });
+        }
+        Ok(())
+    }
+
     /// Replaces the schematic's variant list, descriptions, and current variant.
     pub fn set_sch_variants(&mut self, variants: SchematicVariants) {
         if variants != self.design.schematic().variants {
@@ -396,7 +413,8 @@ impl<'a> Commit<'a> {
                 | Picker::PadMaster { .. }
                 | Picker::SchVariants { .. }
                 | Picker::Library { .. }
-                | Picker::DrcRules { .. } => None,
+                | Picker::DrcRules { .. }
+                | Picker::Checks { .. } => None,
             })
             .collect()
     }

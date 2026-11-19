@@ -15,7 +15,6 @@ use kelvin_engine::plot::{FillT, Plotter, RenderSettings, USE_DEFAULT_LINE_WIDTH
 use kelvin_engine::sch::common::LineStyle;
 use kelvin_engine::settings::color4d::Color4d;
 
-/// `ReadPdfWithDecompressedStreams`: the file, then each Flate stream inflated.
 fn with_decompressed_streams(pdf: &[u8]) -> String {
     let mut out = String::from_utf8_lossy(pdf).into_owned();
     let mut at = 0;
@@ -35,7 +34,6 @@ fn find(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     haystack.get(from..)?.windows(needle.len()).position(|window| window == needle).map(|at| at + from)
 }
 
-/// `parseCirclePath`: the paint operator and radius of the first 13-point closed path.
 fn parse_circle_path(buffer: &str) -> Option<(char, f64)> {
     let is_paint = |token: &str| matches!(token, "s" | "b" | "f");
     for line in buffer.lines() {
@@ -151,7 +149,6 @@ fn set_dash_non_zero_width_keeps_dash_array() {
     assert_ne!(dash_array, "[]");
 }
 
-/// `KI_TEST::GetEeschemaTestDataDir()`, or `None` when `KELVIN_REF` is unset.
 fn eeschema_test_data() -> Option<PathBuf> {
     let Ok(reference) = std::env::var("KELVIN_REF") else {
         eprintln!("KELVIN_REF is not set: skipping");

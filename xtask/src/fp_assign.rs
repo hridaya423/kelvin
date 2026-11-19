@@ -1,8 +1,3 @@
-//! Gate of the footprint-assignment stream. `kicad-cli` has no cvpcb job, so the oracle is the corpus itself: the
-//! footprints that a corpus schematic holds are the assignments KiCad's tools gave. For each project the gate builds an
-//! equivalence file from the values that map to one footprint, clears every footprint through `symbol.assign_footprints`,
-//! runs the automatic association, and compares the result with the footprints the file held.
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;

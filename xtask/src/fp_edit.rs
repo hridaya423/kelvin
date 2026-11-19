@@ -28,13 +28,11 @@ fn stock_root() -> PathBuf {
     cli.parent().and_then(Path::parent).expect("kicad-cli sits in KiCad's bin directory").join("share/kicad/footprints")
 }
 
-/// KiCad opens its output in text mode, so the Windows build writes CRLF.
 fn read(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
 }
 
-/// Every `stride`-th footprint of each library, in name order.
 fn sample(stride: usize) -> Vec<PathBuf> {
     let mut chosen = Vec::new();
     for library in LIBRARIES {
@@ -50,7 +48,6 @@ fn call(command: &str, args: Value) -> Call {
     Call { command: command.to_string(), args }
 }
 
-/// A random edit of the open footprint `document` by one of the slice 1 commands.
 fn random_call(engine: &Engine, document: &str, rng: &mut Rng) -> Option<Call> {
     let design = engine.design();
     let footprint = design.footprint(design.document(document).ok()?);
@@ -110,17 +107,11 @@ struct Tally {
     refused: BTreeMap<String, usize>,
     unchanged: usize,
     equal: usize,
-    /// KiCad's re-save equals what the port's own reader and writer make of the saved file: a load normalizes what an
-    /// edit left, such as a text angle of -180 after two flips (`PCB_TEXT::Rotate` in the parser calls
-    /// `Normalize180`; `Flip` and the writer keep the angle). Each case is listed with its first line, to be checked
-    /// against KiCad's command: one that normalizes would hide a port difference here.
     reloaded: Vec<String>,
     different: Vec<String>,
     errors: Vec<String>,
 }
 
-/// Opens `source` in a fresh project under `dir`, runs a random sequence of edits, saves, and has KiCad re-save the
-/// library: the two files must be equal.
 fn check(source: &Path, dir: &Path, rng: &mut Rng, tally: &mut Tally) -> Result<(), String> {
     let name = source.file_stem().and_then(|stem| stem.to_str()).ok_or("a footprint file name")?.to_string();
     let _ = fs::remove_dir_all(dir);
@@ -178,8 +169,6 @@ fn check(source: &Path, dir: &Path, rng: &mut Rng, tally: &mut Tally) -> Result<
     Ok(())
 }
 
-/// The footprint-editor gate: random edits of stock footprints by the slice 1 commands, saved, against
-/// `kicad-cli fp upgrade --force` of the saved library. Arguments: the seed and the stride through each library.
 pub fn oracle(args: &[&str]) -> ExitCode {
     let numbers: Vec<u64> = args.iter().map(|arg| arg.parse().expect("seed and stride are numbers")).collect();
     let seed = numbers.first().copied().unwrap_or(1);

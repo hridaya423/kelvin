@@ -8,9 +8,6 @@ use kelvin_engine::sch::write_symbol_lib;
 
 use crate::{corpus, run_with_timeout};
 
-/// The gate of the legacy `.lib` reader: every corpus library with a legacy header loads, and its conversion equals
-/// what `kicad-cli sym upgrade` writes for a private copy. `kicad-cli` on Windows ends its lines with CRLF; the gate
-/// compares the lines.
 pub fn compare(filter: Option<&str>) -> ExitCode {
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"));
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
@@ -54,7 +51,6 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     if different.is_empty() && failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// `kicad-cli sym upgrade` of a copy of the library and its `.dcm` file.
 fn run_upgrade(library: &Path, out: &Path, work: &Path) -> bool {
     let _ = fs::remove_dir_all(work);
     fs::create_dir_all(work).expect("create work directory");

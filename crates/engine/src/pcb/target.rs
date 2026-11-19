@@ -9,7 +9,6 @@ use super::out::{iu, xy, Out};
 use super::parser::Parser;
 use super::units::mm_to_iu;
 
-/// `PCB_TARGET`: a registration mark, a plus or an x.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Target {
     pub is_x: bool,
@@ -22,7 +21,6 @@ pub struct Target {
 }
 
 impl Parser<'_> {
-    /// `parsePCB_TARGET`: the current token is `target`.
     pub fn parse_target(&mut self) -> Result<Target> {
         let mut target =
             Target { is_x: false, pos: V2::default(), size: mm_to_iu(5.0), width: mm_to_iu(0.2), layer: EDGE_CUTS, locked: false, uuid: Kiid::random() };
@@ -58,7 +56,6 @@ impl Parser<'_> {
 }
 
 impl Out<'_> {
-    /// `format( const PCB_TARGET* )`.
     pub fn format_target(&mut self, target: &Target) {
         let shape = if target.is_x { "x" } else { "plus" };
         self.print(&format!("(target {shape} (at {}) (size {})", xy(target.pos), iu(target.size)));

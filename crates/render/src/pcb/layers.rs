@@ -92,7 +92,6 @@ pub fn is_back_layer(l: i32) -> bool {
     l == B_CU || BACK_TECH.contains(&l)
 }
 
-/// `LSET::PhysicalLayersMask`: copper, mask, paste, adhesive, silk.
 pub fn is_physical_layer(l: i32) -> bool {
     is_copper_layer(l) || matches!(l, F_MASK | B_MASK | F_PASTE | B_PASTE | F_ADHES | B_ADHES | F_SILKS | B_SILKS)
 }
@@ -105,7 +104,6 @@ fn inner_copper() -> impl Iterator<Item = i32> {
     (0..30).map(|i| IN1_CU + 2 * i)
 }
 
-/// `GAL_LAYER_ORDER`: the first entry is the front-most layer.
 pub fn gal_layer_order() -> Vec<i32> {
     let mut o: Vec<i32> = (0..10).rev().map(|i| LAYER_UI_START + i).collect();
     o.extend([LAYER_GP_OVERLAY, LAYER_SELECT_OVERLAY, LAYER_CONFLICTS_SHADOW]);
@@ -144,7 +142,6 @@ pub fn gal_layer_order() -> Vec<i32> {
 
 const TOP_LAYER_MODIFIER: i32 = -(1 << 20);
 
-/// The rendering order of every view layer after `SetTopLayer( active )`. A smaller order draws in front.
 pub fn rendering_order(active: i32) -> HashMap<i32, i32> {
     let mut order: HashMap<i32, i32> = HashMap::new();
     for (i, &l) in gal_layer_order().iter().enumerate() {
@@ -198,7 +195,6 @@ pub fn rendering_order(active: i32) -> HashMap<i32, i32> {
     order
 }
 
-/// `SetHighContrastLayer`: the layers that stay in full colour.
 pub fn high_contrast_layers(active: i32) -> HashSet<i32> {
     let mut set: HashSet<i32> = HashSet::from([active]);
     if is_copper_layer(active) {
@@ -218,7 +214,6 @@ pub fn high_contrast_layers(active: i32) -> HashSet<i32> {
     set
 }
 
-/// `setDefaultLayerDeps`: the layer that must be visible for this one to draw.
 pub fn required_layer(l: i32) -> Option<i32> {
     for base in [LAYER_ZONE_START, LAYER_PAD_COPPER_START, LAYER_VIA_COPPER_START, LAYER_CLEARANCE_START, LAYER_POINT_START, LAYER_BITMAP_START] {
         if (base..base + PCB_LAYER_ID_COUNT).contains(&l) {
@@ -237,7 +232,6 @@ pub fn required_layer(l: i32) -> Option<i32> {
     }
 }
 
-/// Which board layers and which GAL element layers are shown.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Visibility {
     pub layers: Lset,
@@ -257,7 +251,6 @@ impl Visibility {
         }
     }
 
-    /// `VIEW::IsLayerVisible` with the required-layer chain.
     pub fn is_view_layer_visible(&self, l: i32) -> bool {
         self.is_layer_visible(l) && required_layer(l).is_none_or(|r| self.is_view_layer_visible(r))
     }

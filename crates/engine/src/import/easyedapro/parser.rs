@@ -10,12 +10,9 @@ use crate::import::easyeda::IoError;
 use super::import_utils::any_map_to_string_map;
 use super::json::{at, boolean, double, int, key, string, string_at};
 
-/// `EASYEDAPRO::IMPORT_POURED`.
 pub const IMPORT_POURED: bool = true;
-/// `EASYEDAPRO::IMPORT_POURED_ECOP`.
 pub const IMPORT_POURED_ECOP: bool = false;
 
-/// `json::get<int>()` of a visibility flag that is a number or a boolean.
 fn flag(json: &Value) -> Option<bool> {
     match json {
         Value::Number(_) => int(json).ok().map(|value| value != 0),
@@ -24,7 +21,6 @@ fn flag(json: &Value) -> Option<bool> {
     }
 }
 
-/// `EASYEDAPRO::PCB_ATTR`.
 #[derive(Debug, Clone, Default)]
 pub struct PcbAttr {
     pub id: String,
@@ -84,7 +80,6 @@ impl PcbAttr {
     }
 }
 
-/// `EASYEDAPRO::PRJ_DEVICE`, of which the board reads the attributes.
 #[derive(Debug, Clone, Default)]
 pub struct PrjDevice {
     pub attributes: BTreeMap<String, String>,
@@ -112,7 +107,6 @@ impl PrjDevice {
     }
 }
 
-/// `EASYEDAPRO::BLOB`.
 #[derive(Debug, Clone, Default)]
 pub struct Blob {
     pub object_id: String,
@@ -125,7 +119,6 @@ impl Blob {
     }
 }
 
-/// `EASYEDAPRO::POURED`.
 #[derive(Debug, Clone)]
 pub struct Poured {
     pub poured_id: String,
@@ -147,7 +140,6 @@ impl Poured {
     }
 }
 
-/// `std::map<wxString, PRJ_DEVICE> = json`.
 pub fn devices_map(j: &Value) -> Result<BTreeMap<String, PrjDevice>, IoError> {
     let Value::Object(map) = j else {
         return Err(IoError(format!("[json.exception.type_error.302] type must be object, but is {}", super::json::type_name(j))));

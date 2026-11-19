@@ -4,7 +4,6 @@ use std::time::Instant;
 use kelvin_engine::library::search::search;
 use kelvin_engine::library::{LibraryKind, LibraryManager};
 
-/// Loads every library of the stock tables, then asks for each again, and counts what loaded and what did not.
 pub fn load() -> ExitCode {
     let manager = LibraryManager::for_directory(None);
     let mut failed = 0;
@@ -84,7 +83,6 @@ const QUERIES: [&str; 20] = [
     "qfn-32",
 ];
 
-/// Prints the top five rows of each fixed query for symbols and for footprints, with the time of each search.
 pub fn search_cases() -> ExitCode {
     let manager = LibraryManager::for_directory(None);
     let first = Instant::now();

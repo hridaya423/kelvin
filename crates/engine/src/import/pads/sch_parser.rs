@@ -7,7 +7,6 @@ use super::common::{bytes_to_text, parse_double, parse_int};
 use super::sch_types::*;
 use super::stream::Iss;
 
-/// `PADS_SCH::PADS_SCH_PARSER`.
 #[derive(Default)]
 pub struct PadsSchParser {
     pub header: FileHeader,
@@ -25,14 +24,12 @@ pub struct PadsSchParser {
     pub(super) current_sheet: i32,
 }
 
-/// The text between the first two double quotes of `text`.
 pub(super) fn quoted_name(text: &str) -> Option<String> {
     let start = text.find('"')?;
     let end = text[start + 1..].find('"')? + start + 1;
     Some(text[start + 1..end].to_string())
 }
 
-/// `text.substr( text.find_first_not_of( " \t" ) )`, empty when the text holds nothing else.
 pub(super) fn trim_start_blank(text: &str) -> &str {
     text.trim_start_matches([' ', '\t'])
 }
@@ -41,7 +38,6 @@ pub(super) fn first_byte(text: &str) -> Option<u8> {
     text.as_bytes().first().copied()
 }
 
-/// `PADS_SCH::PADS_SCH_PARSER::CheckFileHeader`.
 pub fn check_file_header(path: &std::path::Path) -> bool {
     let Ok(bytes) = std::fs::read(path) else { return false };
     let first_line = bytes.split(|byte| *byte == b'\n').next().unwrap_or(&[]);
@@ -49,7 +45,6 @@ pub fn check_file_header(path: &std::path::Path) -> bool {
     first_line.starts_with(b"*PADS-LOGIC") || first_line.starts_with(b"*PADS-POWERLOGIC")
 }
 
-/// `PADS_SCH_PARSER::ParsePinTypeChar`.
 pub fn parse_pin_type_char(type_char: u8) -> PinType {
     match type_char.to_ascii_uppercase() {
         b'L' => PinType::Input,
@@ -60,7 +55,6 @@ pub fn parse_pin_type_char(type_char: u8) -> PinType {
     }
 }
 
-/// `PADS_SCH_PARSER::parsePinType`.
 pub(super) fn parse_pin_type(type_text: &str) -> PinType {
     match type_text.to_ascii_uppercase().as_str() {
         "I" | "IN" | "INPUT" | "L" => PinType::Input,
@@ -89,7 +83,6 @@ pub(super) fn extract_section_name(line: &str) -> String {
     }
 }
 
-/// `PADS-(POWER)?LOGIC-V(\d+\.\d+)(?:-([A-Za-z0-9]+))?`, matched against the whole tag.
 fn match_header_tag(tag: &str) -> Option<(bool, String, Option<String>)> {
     let rest = tag.strip_prefix("PADS-")?;
     let (power, rest) = match rest.strip_prefix("POWER") {
@@ -123,7 +116,6 @@ impl PadsSchParser {
         PadsSchParser::default()
     }
 
-    /// `PADS_SCH_PARSER::Parse`. The parser has no reporter in `kicad-cli`, so a failure is only the `false`.
     pub fn parse(&mut self, path: &std::path::Path) -> bool {
         *self = PadsSchParser::default();
 

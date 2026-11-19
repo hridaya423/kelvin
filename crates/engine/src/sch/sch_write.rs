@@ -22,27 +22,18 @@ use super::text::{Text, TextBox};
 use super::write::{format_bool, iu, write_color, write_effects, write_fill, write_shape, write_stroke, xy};
 use super::{GENERATOR_VERSION, SEXPR_SCHEMATIC_FILE_VERSION};
 
-/// What a save reads from the loaded schematic around the screen.
 #[derive(Debug, Clone, Default)]
 pub struct SaveContext {
-    /// `Path()` of `Hierarchy().GetOrdinalPath( screen )`.
     pub ordinal_path: Option<KiidPath>,
-    /// The top-level sheet identifiers: instances under them belong to this project.
     pub current_project_keys: Vec<Kiid>,
     pub project_name: String,
-    /// `Path()` of every sheet path in `Hierarchy()`.
     pub sheet_paths: Vec<KiidPath>,
-    /// The page of the saved sheet's root instance.
     pub root_page: Option<String>,
-    /// The schematic's embedded fonts flag and files, when the screen belongs to the first top-level sheet.
     pub embedded: Option<(bool, EmbeddedFiles)>,
-    /// `aForClipboard` with `aRelativePath`: a copy keeps the orphaned instances, writes instance paths relative to
-    /// this sheet path, and takes a symbol's unit and reference from its instance on this path.
     pub clipboard: Option<KiidPath>,
 }
 
 impl SaveContext {
-    /// The screen saved as the only top-level sheet of a schematic without a project file, whose project name is empty.
     pub fn root(screen: &Screen) -> SaveContext {
         let root = KiidPath(vec![screen.uuid]);
         let mut sheet_paths = vec![root.clone()];
@@ -62,12 +53,10 @@ impl SaveContext {
         self.current_project_keys.contains(&key)
     }
 
-    /// `GetSheetPathByKIIDPath( path, true )`.
     fn has_sheet_path(&self, path: &KiidPath) -> bool {
         self.sheet_paths.iter().any(|sheet| sheet == path)
     }
 
-    /// `GetSheetPathByKIIDPath( path, false )`: some sheet path has this parent.
     fn has_parent_path(&self, path: &KiidPath) -> bool {
         self.sheet_paths.iter().any(|sheet| sheet.0.split_last().is_some_and(|(_, parent)| parent == path.0.as_slice()))
     }
@@ -77,7 +66,6 @@ pub fn write_schematic(screen: &Screen) -> String {
     write_screen(screen, &SaveContext::root(screen))
 }
 
-/// `SCH_IO_KICAD_SEXPR::Format( SCH_SHEET* )`.
 pub fn write_screen(screen: &Screen, ctx: &SaveContext) -> String {
     let mut w = Writer::new();
     w.open("kicad_sch");
@@ -120,8 +108,6 @@ pub fn write_screen(screen: &Screen, ctx: &SaveContext) -> String {
     w.finish(FormatMode::Normal)
 }
 
-/// `SCH_IO_KICAD_SEXPR::Format` of a selection, as `doCopy` prettifies it: the cached library symbols of the selected
-/// symbols by name, then the items in selection order.
 pub fn write_selection(items: &[&SchItem], lib_symbols: &BTreeMap<String, LibSymbol>, ctx: &SaveContext) -> String {
     let mut used: BTreeMap<String, &LibSymbol> = BTreeMap::new();
     for item in items {
@@ -146,8 +132,6 @@ pub fn write_selection(items: &[&SchItem], lib_symbols: &BTreeMap<String, LibSym
     w.finish(FormatMode::CompactTextProperties)
 }
 
-/// One item as `write_screen` writes it inside the file, without the file's indentation. Empty for a group without
-/// members, which a save leaves out.
 pub fn write_item(item: &SchItem, ctx: &SaveContext) -> String {
     let mut w = Writer::new();
     w.open("kicad_sch");
@@ -229,7 +213,6 @@ fn save_title_block(w: &mut Writer, title_block: &TitleBlock) {
     w.close();
 }
 
-/// `saveSymbol`.
 fn save_sch_symbol(w: &mut Writer, symbol: &Symbol, ctx: &SaveContext) {
     let orientation = symbol.transform.orientation();
     let angle = match orientation & !(SYM_MIRROR_X | SYM_MIRROR_Y) {
@@ -372,7 +355,6 @@ fn save_variant_fields(w: &mut Writer, fields: &std::collections::BTreeMap<Strin
     }
 }
 
-/// `saveField`.
 fn save_field(w: &mut Writer, field: &Field, parent: FieldParent) {
     w.open("property");
     if field.private {
@@ -392,7 +374,6 @@ fn save_field(w: &mut Writer, field: &Field, parent: FieldParent) {
     w.close();
 }
 
-/// `saveBitmap`.
 fn save_bitmap(w: &mut Writer, bitmap: &Bitmap) {
     w.open("image");
     at(w, bitmap.position, None);
@@ -423,7 +404,6 @@ pub fn label_shape_token(shape: LabelShape) -> &'static str {
     }
 }
 
-/// `EscapedUTF8`, which escapes only quotes and backslashes.
 fn escaped_utf8(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
@@ -437,7 +417,6 @@ fn escaped_utf8(text: &str) -> String {
     out
 }
 
-/// `saveSheet`.
 fn save_sheet(w: &mut Writer, sheet: &Sheet, ctx: &SaveContext) {
     w.open("sheet");
     at(w, sheet.position, None);
@@ -631,7 +610,6 @@ fn save_label(w: &mut Writer, label: &Label) {
     w.close();
 }
 
-/// `saveTextBox` for a text box or a table cell.
 fn save_text_box(w: &mut Writer, text_box: &TextBox, cell: bool) {
     w.open(if cell { "table_cell" } else { "text_box" }).string(&text_box.text.text);
     format_bool(w, "exclude_from_sim", text_box.excluded_from_sim);

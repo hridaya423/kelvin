@@ -87,7 +87,6 @@ impl Row {
         Row { name: name.into(), label: label.into(), group: group.into(), kind, unit: unit.into(), choices: Vec::new(), value, writable: true }
     }
 
-    /// The text that a text field shows for the row's value.
     fn shown(&self) -> String {
         match (&self.kind, &self.value) {
             (Kind::Text, Value::String(text)) => text.clone(),
@@ -143,7 +142,6 @@ fn parse(row: &Row, text: &str) -> Result<Value, String> {
 pub struct Field {
     pub row: Row,
     pub edit: TextEdit,
-    /// What the field showed when the engine last gave the value: a field whose text differs holds an edit that is not applied yet.
     pub shown: String,
     pub was_focused: bool,
 }
@@ -155,7 +153,6 @@ pub struct Rows {
 }
 
 impl Rows {
-    /// Shows the rows. Fields that are the same rows stay as they are, so a focused field keeps its caret.
     pub fn sync(&mut self, item: Option<usize>, rows: Vec<Row>) {
         let same = self.item == item && self.fields.len() == rows.len() && self.fields.iter().zip(&rows).all(|(f, r)| f.row.name == r.name);
         if !same {
@@ -216,7 +213,6 @@ pub fn preview_rows(engine: &Engine) -> Vec<Row> {
     rows
 }
 
-/// The command call that sets the named property of the rows' target.
 fn call_for(tab: Tab, item: Option<usize>, name: &str, value: Value) -> super::Call {
     match (tab, item) {
         (Tab::Item, Some(index)) => super::call("ds_item.set", json!({ "index": index, "property": name, "value": value })),
@@ -232,7 +228,6 @@ fn rows_mut(s: &mut State, tab: Tab) -> &mut Rows {
     &mut s.ds.as_mut().expect("the panel shows in the editor").rows[tab as usize]
 }
 
-/// Applies the text of the field, as `PROPERTIES_FRAME::OnAcceptPrms` applies the panel.
 pub fn commit(s: &mut State, tab: Tab, i: usize) {
     let rows = rows_mut(s, tab);
     let item = rows.item;
@@ -266,7 +261,6 @@ fn set_value(s: &mut State, tab: Tab, i: usize, value: Value) {
     super::apply(s, vec![call_for(tab, item, &name, value)], Some((tab, &name)));
 }
 
-/// Applies each field whose focus went away since the last frame.
 pub fn commit_blurred(s: &mut State) -> bool {
     let Some(ed) = s.ds.as_mut() else { return false };
     let mut blurred = Vec::new();
@@ -486,7 +480,6 @@ pub fn collapsed(s: &State, key: &'static str, glyph: &'static Icon, label: Stri
         )
 }
 
-/// The panel in at most `room` points of height: its rows scroll when they are longer.
 pub fn view(s: &State, room: f32) -> Option<El> {
     let ed = s.ds.as_ref()?;
     let c = &s.theme.c;
@@ -576,7 +569,6 @@ fn mode_row(s: &State) -> El {
         )
 }
 
-/// `PANEL_PL_EDITOR_COLOR_SETTINGS`: the list of colour themes of the page.
 fn theme_row(s: &State) -> El {
     let c = &s.theme.c;
     let themes = LayerPalette::ALL.map(|palette| {

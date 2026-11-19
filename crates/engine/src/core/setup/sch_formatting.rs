@@ -15,11 +15,9 @@ use super::super::CommandError;
 
 const SCHEMATIC: &str = "schematic";
 const MILS: f64 = 254.0;
-/// `MIN_CONNECTION_GRID_MILS` and the upper bound of `TransferDataFromWindow`.
 const CONNECTION_GRID_MILS: (f64, f64) = (25.0, 10_000.0);
 pub const JUNCTION_SIZES: [&str; 6] = ["None", "Smallest", "Small", "Default", "Large", "Largest"];
 pub const HOP_OVER_SIZES: [&str; 6] = ["None", "Smallest", "Small", "Medium", "Large", "Largest"];
-/// The range choices of the operating-point overlay; the first, Auto, is stored as `~V` and `~A`.
 pub const VOLTAGE_RANGES: [&str; 12] = ["~V", "fV", "pV", "nV", "uV", "mV", "V", "KV", "MV", "GV", "TV", "PV"];
 pub const CURRENT_RANGES: [&str; 12] = ["~A", "fA", "pA", "nA", "uA", "mA", "A", "KA", "MA", "GA", "TA", "PA"];
 
@@ -28,7 +26,6 @@ fn scaled(key: &str, default_mils: i32, min_mils: i32, max_mils: i32) -> ParamSc
     ParamScaled::new(key, iu(default_mils), 1.0 / MILS).limits(iu(min_mils), iu(max_mils))
 }
 
-/// The lengths of the page, in schematic internal units, with their parameters.
 fn lengths() -> [(&'static str, ParamScaled); 4] {
     [
         ("default_text_size", scaled("drawing.default_text_size", 50, 5, 1000)),
@@ -84,7 +81,6 @@ fn loaded<S: Spec>(spec: &S, document: &Value) -> S::Value {
     value
 }
 
-/// The Formatting page of Schematic Setup: lengths in schematic internal units (100 nm), ratios as fractions.
 pub fn read_schematic_formatting(file: &ProjectFile) -> Value {
     let schematic = file.get(SCHEMATIC).cloned().unwrap_or(Value::Null);
     let document = &schematic;
@@ -143,7 +139,6 @@ pub const SCHEMATIC_FORMATTING: CommandDef = CommandDef {
     run: schematic_formatting_set,
 };
 
-/// `UNIT_BINDER::Validate( MIN_CONNECTION_GRID_MILS, 10000, EDA_UNITS::MILS )` with the field in mils.
 fn check_connection_grid(value: i64) -> Result<(), CommandError> {
     let bound = |mils: f64| string_from_value(&SCH_IU_SCALE, EdaUnits::Mils, mils * MILS, true, EdaDataType::Distance);
     let (min, max) = CONNECTION_GRID_MILS;

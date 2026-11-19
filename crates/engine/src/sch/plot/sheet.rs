@@ -14,12 +14,10 @@ use super::resolve::FieldOwner;
 use super::symbol::plot_dnp_cross;
 use super::{PlotContext, color4d, effective_pen_width};
 
-/// `SCH_SHEET::GetPenWidth`.
 pub fn sheet_pen_width(sheet: &Sheet, ctx: &PlotContext) -> i32 {
     if sheet.border_width > 0 { sheet.border_width } else { ctx.settings.default_line_width }
 }
 
-/// `SCH_SHEET::GetDNP` for the current sheet path and variant.
 fn sheet_dnp(sheet: &Sheet, ctx: &PlotContext) -> bool {
     if ctx.variant().is_empty() {
         return sheet.dnp;
@@ -32,7 +30,6 @@ fn sheet_dnp(sheet: &Sheet, ctx: &PlotContext) -> bool {
         .map_or(sheet.dnp, |variant| variant.dnp)
 }
 
-/// `SCH_SHEET::Plot`.
 pub fn plot_sheet(plotter: &mut dyn Plotter, sheet: &Sheet, background: bool, ctx: &PlotContext) {
     if background && !plotter.color_mode() {
         return;

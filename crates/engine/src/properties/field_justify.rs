@@ -13,13 +13,11 @@ fn is_vertical(angle: f64) -> bool {
     (normalized - 90.0).abs() < 1e-9
 }
 
-/// `SCH_FIELD::GetDrawRotation().IsVertical()`.
 fn draw_rotation_is_vertical(field: &Field, owner: &Owner) -> bool {
     let vertical = is_vertical(field.text.angle);
     if owner.transform.y1 != 0 { !vertical } else { vertical }
 }
 
-/// The centre of `SCH_FIELD::GetBoundingBox` and `SCH_FIELD::GetPosition`.
 fn center_and_position(field: &Field, owner: &Owner) -> (V2, V2) {
     let mut text = field.text.clone();
     text.pos = transform_coordinate(&inverse_transform(&owner.transform), field.text.pos - owner.position) + owner.position;
@@ -63,7 +61,6 @@ pub fn vert_flipped(field: &Field, owner: &Owner) -> bool {
     }
 }
 
-/// `SCH_FIELD::GetEffectiveHorizJustify`.
 pub fn effective_horiz(field: &Field, owner: &Owner) -> HAlign {
     match field.text.h_align {
         HAlign::Left => if horiz_flipped(field, owner) { HAlign::Right } else { HAlign::Left },
@@ -72,7 +69,6 @@ pub fn effective_horiz(field: &Field, owner: &Owner) -> HAlign {
     }
 }
 
-/// `SCH_FIELD::GetEffectiveVertJustify`.
 pub fn effective_vert(field: &Field, owner: &Owner) -> VAlign {
     match field.text.v_align {
         VAlign::Top => if vert_flipped(field, owner) { VAlign::Bottom } else { VAlign::Top },
@@ -97,7 +93,6 @@ fn opposite_v(align: VAlign) -> VAlign {
     }
 }
 
-/// `SCH_FIELD::SetEffectiveHorizJustify`.
 pub fn set_effective_horiz(field: &mut Field, owner: &Owner, align: HAlign) {
     field.text.h_align = align;
     if horiz_flipped(field, owner) {
@@ -105,7 +100,6 @@ pub fn set_effective_horiz(field: &mut Field, owner: &Owner, align: HAlign) {
     }
 }
 
-/// `SCH_FIELD::SetEffectiveVertJustify`.
 pub fn set_effective_vert(field: &mut Field, owner: &Owner, align: VAlign) {
     field.text.v_align = align;
     if vert_flipped(field, owner) {

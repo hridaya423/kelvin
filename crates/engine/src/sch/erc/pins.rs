@@ -20,7 +20,6 @@ fn driving(kind: PinType, power_net: bool) -> bool {
     }
 }
 
-/// An `ERC_SCH_PIN_CONTEXT`: a pin item on a sheet.
 #[derive(Clone, Copy)]
 struct PinContext {
     pin: ItemId,
@@ -28,7 +27,6 @@ struct PinContext {
 }
 
 impl Erc<'_, '_> {
-    /// `ERC_TESTER::TestPinToPin`.
     pub(super) fn test_pin_to_pin(&mut self) {
         let graph = &self.netlist.graph;
         let design = self.netlist.design;

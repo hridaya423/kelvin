@@ -20,7 +20,6 @@ use crate::scene::{Corners, Emphasis, Handle, LayerId, LayerStyle, Scene, Shape}
 use paint::gal::Prim;
 use paint::{deps, view_scale, PaintState, Painter};
 
-/// How the board is viewed: the inputs of every repaint besides the board and zoom.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ViewOptions {
     pub display: DisplayOptions,
@@ -30,7 +29,6 @@ pub struct ViewOptions {
     pub flipped: bool,
     pub palette: Palette,
     pub opacity: Opacities,
-    /// A user's colour theme, which replaces the palette's colours and keeps its painter rules.
     pub theme: Option<std::sync::Arc<HashMap<i32, Color4d>>>,
 }
 
@@ -55,7 +53,6 @@ struct Entry {
     lods: (f64, f64),
 }
 
-/// A board drawn into a `Scene`: one scene layer per KiCad view layer and colour, with the handles of each item.
 pub struct BoardScene {
     pub scene: Scene,
     view: ViewOptions,
@@ -71,7 +68,6 @@ fn rgb(c: &Color4d) -> [f32; 3] {
     [c.r as f32, c.g as f32, c.b as f32]
 }
 
-/// The shape mirrored about the y axis, as a flipped GAL draws it.
 pub fn mirror(shape: &Shape) -> Shape {
     let m = |p: V2| V2::new(-p.x, p.y);
     let swap_lr = |c: Corners| {
@@ -176,12 +172,10 @@ impl BoardScene {
         self.pixels_per_nm
     }
 
-    /// The extent of everything drawn, in drawn (possibly flipped) coordinates.
     pub fn bounds(&self) -> Option<(V2, V2)> {
         self.bounds
     }
 
-    /// Every scene layer with the view layer and paint it holds.
     pub fn layers(&self) -> impl Iterator<Item = (i32, Paint, LayerId)> + '_ {
         self.layers.iter().map(|(&(l, p), &id)| (l, p, id))
     }
@@ -190,7 +184,6 @@ impl BoardScene {
         self.items.get(&item).map_or(&[], |e| e.handles.as_slice())
     }
 
-    /// The item that painted `handle`.
     pub fn item_of(&self, handle: Handle) -> Option<ItemId> {
         self.owners.get(handle.0 as usize).copied().flatten()
     }
@@ -232,7 +225,6 @@ impl BoardScene {
         LayerStyle { color: rgb(&c), opacity: c.a as f32, visible: c.a > 0.0 && self.view.visibility.is_view_layer_visible(view_layer) }
     }
 
-    /// Paints one item again, replacing its primitives.
     pub fn update_item(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
         if let Some(old) = self.items.remove(&item) {
             for h in old.handles {
@@ -283,7 +275,6 @@ impl BoardScene {
         }
     }
 
-    /// Restyles every scene layer and applies KiCad's rendering order for the active layer.
     fn restyle(&mut self) {
         let keys: Vec<((i32, Paint), LayerId)> = self.layers.iter().map(|(&k, &v)| (k, v)).collect();
         for &((view_layer, paint), id) in &keys {
@@ -337,15 +328,12 @@ impl BoardScene {
         self.restyle();
     }
 
-    /// The per-type opacities of `PCB_DISPLAY_OPTIONS`, which change only the layer colours.
     pub fn set_opacity(&mut self, opacity: Opacities) {
         self.view.opacity = opacity;
         self.settings.opacity = opacity;
         self.restyle();
     }
 
-    /// `PCB_CONTROL::LayerAlphaInc` and `LayerAlphaDec` (pcbnew/tools/pcb_control.cpp): the alpha of the layer's colour in
-    /// steps of 0.05 between 0.2 and 1. False when the alpha is at its limit, where KiCad rings the bell.
     pub fn step_layer_alpha(&mut self, layer: i32, up: bool) -> bool {
         const ALPHA_MIN: f64 = 0.20;
         const ALPHA_MAX: f64 = 1.00;
@@ -362,7 +350,6 @@ impl BoardScene {
         true
     }
 
-    /// Display options and flip change geometry everywhere, so they rebuild the scene.
     pub fn set_view(&mut self, board: &Board, inputs: &Inputs, view: ViewOptions) {
         *self = BoardScene::build(board, inputs, view, self.pixels_per_nm);
     }

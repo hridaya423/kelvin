@@ -11,7 +11,6 @@ use super::sch_symbol_builder::PadsSchSymbolBuilder;
 
 pub const FORMAT_NAME: &str = "PADS Logic";
 
-/// `SCH_IO_PADS::checkFileHeader`: the first line holds the tag anywhere.
 pub fn check_file_header(path: &Path) -> bool {
     let Ok(bytes) = std::fs::read(path) else { return false };
     let first_line = bytes.split(|byte| *byte == b'\n').next().unwrap_or(&[]);
@@ -23,23 +22,18 @@ fn has_file_extension(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("asc") || ext.eq_ignore_ascii_case("txt"))
 }
 
-/// `SCH_IO_PADS::CanReadSchematicFile`.
 pub fn can_read_schematic_file(path: &Path) -> bool {
     has_file_extension(path) && check_file_header(path)
 }
 
-/// `SCH_IO_PADS::CanReadLibrary`.
 pub fn can_read_library(path: &Path) -> bool {
     has_file_extension(path) && check_file_header(path)
 }
 
-/// `SCH_IO_PADS::EnumerateSymbolLib` without properties: `ensureLoadedLibrary` keeps one symbol of each name, in name
-/// order.
 pub fn enumerate_symbol_lib(library_path: &Path) -> Result<Vec<LibSymbol>, String> {
     Ok(ensure_loaded_library(library_path)?.into_values().collect())
 }
 
-/// `SCH_IO_PADS::ensureLoadedLibrary`.
 pub fn ensure_loaded_library(library_path: &Path) -> Result<BTreeMap<String, LibSymbol>, String> {
     let shown = library_path.display();
     if !check_file_header(library_path) {

@@ -96,7 +96,6 @@ fn info<T>(attribute: T, title: &'static str) -> InfoEntry<T> {
     InfoEntry { attribute, title, quantity: 0 }
 }
 
-/// `InitializeBoardStatisticsData`.
 fn initialize_board_statistics_data() -> BoardStatisticsData {
     let fp = |mask, value, title| FpEntry { attribute_mask: mask, attribute_value: value, title, front_count: 0, back_count: 0 };
     BoardStatisticsData {
@@ -141,7 +140,6 @@ fn has_hole(pad: &Pad) -> bool {
     size.x > 0 && size.y > 0
 }
 
-/// `PAD::TransformHoleToPolygon`.
 fn pad_hole_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc) {
     if !has_hole(pad) {
         return;
@@ -150,7 +148,6 @@ fn pad_hole_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, clearance: i32, err
     transform_oval_to_polygon(buffer, hole.get_start(), hole.get_end(), hole.width() + 2 * clearance, error, error_loc, 0);
 }
 
-/// `CollectDrillLineItems`.
 fn collect_drill_line_items(board: &Board) -> Vec<DrillLineItem> {
     let mut out: Vec<DrillLineItem> = Vec::new();
     let mut add_or_increment = |item: DrillLineItem| {
@@ -228,12 +225,10 @@ impl TrackShape {
     }
 }
 
-/// `PCB_VIA::GetEffectiveShape( aLayer )` on a layer that the via flashes.
 fn via_shape(via: &Via, layer: PcbLayerId) -> ShapeCircle {
     ShapeCircle::new(via.pos, via.padstack.copper_layer(layer).shape.size.x / 2)
 }
 
-/// `PCB_TRACK::GetEffectiveShape( track->GetLayer() )`.
 fn track_shape(track: &BoardTrack) -> TrackShape {
     match track {
         BoardTrack::Track(t) => match t.mid {
@@ -257,8 +252,6 @@ fn bbox_gap(a: &Box2I, b: &Box2I) -> i64 {
     dx.max(dy)
 }
 
-/// The track-to-track loop of `ComputeBoardStatistics`. The minimum over all pairs does not depend on the
-/// order of the pairs, so pairs whose bounding boxes lie farther apart than the current minimum are skipped.
 fn min_track_clearance(board: &Board) -> i32 {
     let mut minimum = i32::MAX;
     let items: Vec<(PcbLayerId, i32, TrackShape, Box2I)> = board
@@ -291,8 +284,6 @@ fn min_track_clearance(board: &Board) -> i32 {
     minimum
 }
 
-/// `BOARD_CONNECTED_ITEM::GetOwnClearance` for a pad without the DRC engine: the pad's or the footprint's
-/// local clearance, else the default net class clearance.
 fn pad_own_clearance(pad: &Pad, footprint: &Footprint, layer: PcbLayerId, default_clearance: i32) -> i32 {
     pad.padstack.copper_layer(layer).clearance.or(footprint.clearance).unwrap_or(default_clearance)
 }
@@ -501,7 +492,6 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
     data
 }
 
-/// `printf( "%.3e" )`.
 fn exponent3(value: f64) -> String {
     let text = format!("{value:.3e}");
     let (mantissa, exp) = text.split_once('e').expect("exponent form");
@@ -509,7 +499,6 @@ fn exponent3(value: f64) -> String {
     format!("{mantissa}e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs())
 }
 
-/// `UNITS_PROVIDER::MessageTextFromValue` for the board IU scale.
 fn message_text_from_value(units: Units, value: f64, data_type: DataType) -> String {
     let short_form = data_type == DataType::Area;
     let to_user = |v: f64| match units {
@@ -696,7 +685,6 @@ fn json_string(text: &str, out: &mut String) {
     out.push('"');
 }
 
-/// `nlohmann::ordered_json::dump( 2 )`.
 fn dump(value: &Json, indent: usize, out: &mut String) {
     match value {
         Json::Null => out.push_str("null"),
@@ -829,7 +817,6 @@ fn format_json(data: &BoardStatisticsData, board: &Board, units: Units, project_
     out
 }
 
-/// `ComputeBoardStatistics` then `FormatBoardStatisticsJson` or `FormatBoardStatisticsReport`.
 pub fn board_statistics(
     board: &Board,
     options: &BoardStatisticsOptions,

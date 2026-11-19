@@ -11,7 +11,6 @@ use super::{Body, Fault, body_mut};
 use crate::shell::{State, icons};
 use crate::theme::text as ty;
 
-/// The three grids of the page, with their argument, title, and columns.
 const GRIDS: [(&str, &str, &[(&str, &str)]); 3] = [
     ("track_widths", "Tracks", &[("width", "Width")]),
     ("via_dimensions", "Vias", &[("diameter", "Diameter"), ("drill", "Hole")]),
@@ -47,7 +46,6 @@ impl Draft {
         Draft { grids }
     }
 
-    /// `Validate` and then `TransferDataFromWindow`: a row whose first cell is empty is left out.
     pub fn args(&self, units: EdaUnits) -> Result<Value, (String, String)> {
         let rows = |grid: usize| self.grids[grid].iter().enumerate().filter(|(_, cells)| !cells[0].edit.text.trim().is_empty());
         let tracks: Vec<Value> = rows(0).map(|(_, cells)| json!(cells[0].get(units))).collect();

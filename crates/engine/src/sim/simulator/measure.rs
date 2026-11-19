@@ -9,8 +9,6 @@ use crate::sim::spice_value::{SpiceValue, SpiceValueFormat};
 
 use super::{SimType, type_to_name};
 
-/// What a run does besides the analysis: the user-defined signals by id, the measurements by row, the tuned values
-/// by symbol reference, and Fourier analyses as (signal, fundamental frequency).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RunExtras {
     pub user_defined_signals: BTreeMap<i32, String>,
@@ -19,7 +17,6 @@ pub struct RunExtras {
     pub fourier: Vec<(String, String)>,
 }
 
-/// `measureParamsRegEx` of `UpdateMeasurement`: `^ *([a-zA-Z_]+) +([a-zA-Z]*)\(([^\)]+)\)`.
 fn measure_params(text: &str) -> Option<(&str, &str, &str)> {
     let rest = text.trim_start_matches(' ');
     let func_len = rest.find(|c: char| !(c.is_ascii_alphabetic() || c == '_')).unwrap_or(rest.len());
@@ -41,14 +38,10 @@ fn measure_params(text: &str) -> Option<(&str, &str, &str)> {
     Some((func, signal_type, &inside[..device_len]))
 }
 
-/// `meas_result_<row>`: the vector that a measurement leaves in the plot.
 pub fn measurement_result_name(row: usize) -> String {
     format!("meas_result_{row}")
 }
 
-/// `SIMULATOR_FRAME_UI::UpdateMeasurement` before the run: the text that ngspice measures and the unit of the
-/// result, which goes into the measurement's format. Text that is not a measurement goes to ngspice as it is, and
-/// its format keeps its unit.
 pub fn parse_measurement(sim_type: SimType, text: &str) -> (String, Option<String>) {
     let Some((func, signal_type, device_name)) = measure_params(text) else {
         return (text.to_string(), None);
@@ -79,13 +72,11 @@ pub fn parse_measurement(sim_type: SimType, text: &str) -> (String, Option<Strin
     (text, Some(units))
 }
 
-/// The commands of `UpdateMeasurement` after the run: the echo for the console, then the measurement.
 pub fn measure_commands(sim_type: SimType, row: usize, text: &str) -> [String; 2] {
     let cmd = format!("meas {} {} {text}", type_to_name(sim_type, true), measurement_result_name(row));
     [format!("echo {cmd}"), cmd]
 }
 
-/// `SIMULATOR_FRAME_UI::UpdateMeasurement` after the run: the result in its format, or "?".
 pub fn measurement_text(result: Option<f64>, format: &SpiceValueFormat) -> String {
     match result {
         Some(value) => SpiceValue::new(value, crate::sim::spice_value::PFX_NONE).to_formatted_string(format),
@@ -97,8 +88,6 @@ fn is_netname_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '/' | '+' | '-' | '~' | '.')
 }
 
-/// The `quoteNetNames` lambda of `applyUserDefinedSignals`: each net name, extended by the net-name characters
-/// after it, goes in double quotes.
 pub fn quote_net_names(expression: &str, netnames: &[String]) -> String {
     let chars: Vec<char> = expression.chars().collect();
     let mut mask = vec![false; chars.len()];
@@ -147,7 +136,6 @@ pub fn quote_net_names(expression: &str, netnames: &[String]) -> String {
     quoted
 }
 
-/// `SIMULATOR_FRAME_UI::applyUserDefinedSignals`: `let user<id> = ...` for each signal, after an echo of it.
 pub fn user_signal_commands(signals: &BTreeMap<i32, String>, netnames: &[String]) -> Vec<String> {
     signals
         .iter()
@@ -155,8 +143,6 @@ pub fn user_signal_commands(signals: &BTreeMap<i32, String>, netnames: &[String]
         .collect()
 }
 
-/// `SIMULATOR_FRAME_UI::applyTuners`: the commands that set the tuned values, and a message for each symbol that is
-/// missing or has no tunable parameter.
 pub fn tuner_commands(exporter: &SpiceExporter, tuners: &[(String, f64)]) -> (Vec<String>, Vec<String>) {
     let (mut commands, mut messages) = (Vec::new(), Vec::new());
     for (reference, value) in tuners {
@@ -169,7 +155,6 @@ pub fn tuner_commands(exporter: &SpiceExporter, tuners: &[(String, f64)]) -> (Ve
     (commands, messages)
 }
 
-/// `SIMULATOR_FRAME_UI::DoFourier`.
 pub fn fourier_command(signal: &str, fundamental: &str) -> String {
     format!("fourier {} {signal}", SpiceValue::parse(fundamental).to_spice_string())
 }

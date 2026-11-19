@@ -109,7 +109,6 @@ impl PdfOutlineFontSubset {
         self.widths.len() > 1
     }
 
-    /// The advance comes from `FT_Load_Glyph( FT_LOAD_NO_SCALE )`, in font units, which KiCad still divides by 64.
     fn ensure_glyph(&mut self, glyph_index: u32, unicode: Vec<char>) -> u16 {
         if glyph_index == 0 {
             return 0;
@@ -170,7 +169,6 @@ pub struct PdfOutlineFontRun {
     pub cids: Vec<u16>,
 }
 
-/// KiCad orders subsets by font pointer, then italic, then bold. The order a font is first used stands in for its pointer.
 pub type SubsetKey = (usize, bool, bool);
 
 #[derive(Default)]

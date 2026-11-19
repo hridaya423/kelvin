@@ -27,14 +27,12 @@ pub fn param_infos(model_type: Type) -> Vec<Arc<ParamInfo>> {
     vec![Arc::new(info)]
 }
 
-/// `SPICE_GENERATOR_IDEAL::ItemLine`.
 pub fn item_line(generator: &SpiceGenerator, item: &SpiceItem) -> String {
     let mut item = item.clone();
     item.model_name = value::to_spice(&generator.model.get_param(0).value);
     if item.model_name.is_empty() { String::new() } else { generator.base_item_line(&item) }
 }
 
-/// `SPICE_GENERATOR_IDEAL::TunerCommand`.
 pub fn tuner_command(generator: &SpiceGenerator, item: &SpiceItem, value: f64) -> String {
     format!("alter @{}={}", generator.item_name(item), value::format_g(value))
 }

@@ -16,8 +16,6 @@ use super::design::{BoardSettings, Design, DocId, DsState, Item, LibraryFootprin
 use super::pcb_item::BoardItem;
 use super::{CommandError, Diff, ItemChange};
 
-/// One change of a commit or an undo entry: KiCad's `ITEM_PICKER` with its status. `New` and `Deleted` turn into each
-/// other on undo; `Changed`, `LibSymbol` and `Nets` hold the other state of what they name.
 #[derive(Debug)]
 pub(super) enum Picker {
     New { doc: DocId, slot: Slot, id: Kiid, kind: &'static str },
@@ -26,25 +24,18 @@ pub(super) enum Picker {
     LibSymbol { doc: DocId, name: String, other: Option<LibSymbol> },
     Nets { other: Vec<String> },
     DrawingSheet { other: DsState },
-    /// The other file name of a screen that a commit created: empty while the screen is not in the design.
     Screen { index: usize, file: PathBuf },
     Project { other: ProjectFile },
     BoardSettings { other: BoardSettings },
-    /// The other text of the board's custom rules file. The file is not the board file, so `doc` does not count it.
     DrcRules { other: Option<String> },
-    /// The other library target of a library footprint document.
     Target { index: usize, other: LibraryTarget },
-    /// The other master pad of the footprint editor, from a command on the library footprint `index`.
     PadMaster { index: usize, other: Box<crate::pcb::pad::Pad> },
     SchVariants { other: SchematicVariants },
     BoardVariants { other: (Vec<BoardVariant>, String) },
-    /// The other file name of a symbol library that a commit created: empty while the library is not in the design.
     Library { index: usize, file: PathBuf },
 }
 
 impl Picker {
-    /// The document that a save writes again; the project settings and the schematic variant list live in the project
-    /// file.
     pub(super) fn doc(&self) -> Option<DocId> {
         match self {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => Some(*doc),
@@ -136,19 +127,15 @@ impl Picker {
     }
 }
 
-/// The changes of one transaction. Each method changes the design at once and records how to undo it, as KiCad's
-/// `COMMIT` does for changes staged with `CHT_DONE`.
 pub struct Commit<'a> {
     design: &'a mut Design,
     project: Option<&'a Project>,
-    /// The project file as this commit's commands changed it. The engine puts it in place when the batch succeeds.
     edited: Option<ProjectFile>,
     pickers: Vec<Picker>,
     outputs: Vec<serde_json::Value>,
     files: Vec<FileOp>,
 }
 
-/// What a finished commit hands to the engine.
 pub(super) struct Finished {
     pub pickers: Vec<Picker>,
     pub edited: Option<ProjectFile>,
@@ -161,7 +148,6 @@ impl<'a> Commit<'a> {
         Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new() }
     }
 
-    /// The `.kicad_pro` of the design with this commit's changes. A schematic or a board opened without one has none.
     pub fn project_file(&self) -> Result<&ProjectFile, CommandError> {
         match (&self.edited, self.project) {
             (Some(file), _) => Ok(file),
@@ -170,7 +156,6 @@ impl<'a> Commit<'a> {
         }
     }
 
-    /// Changes the project file. A change that leaves the file as it was records nothing.
     pub fn edit_project(&mut self, change: impl FnOnce(&mut ProjectFile) -> Result<(), CommandError>) -> Result<(), CommandError> {
         let current = self.project_file()?;
         let mut edited = current.clone();
@@ -181,7 +166,6 @@ impl<'a> Commit<'a> {
         Ok(())
     }
 
-    /// Data that a command returns besides its changes, such as the report of an update.
     pub fn output(&mut self, value: serde_json::Value) {
         self.outputs.push(value);
     }
@@ -190,8 +174,6 @@ impl<'a> Commit<'a> {
         self.design
     }
 
-    /// Changes the board's layer table and `setup` section. The first change of a commit keeps the settings before
-    /// it; a change that leaves them as they were records nothing.
     pub fn edit_board_settings(&mut self, change: impl FnOnce(&mut BoardSettings) -> Result<(), CommandError>) -> Result<(), CommandError> {
         if self.design.board.is_none() {
             return Err(CommandError::Refused("the design has no board".to_string()));
@@ -208,27 +190,22 @@ impl<'a> Commit<'a> {
         Ok(())
     }
 
-    /// The project that the design was opened with, for its settings.
     pub fn project(&self) -> Option<&'a Project> {
         self.project
     }
 
-    /// A symbol library of the project's tables. Reading a library changes nothing that undo restores.
     pub fn symbol_library(&self, nickname: &str) -> Result<std::sync::Arc<crate::library::SymbolLibrary>, CommandError> {
         self.design.symbol_library(nickname)
     }
 
-    /// Stores the designator tracker after an annotation. Undo leaves it, as KiCad's undo leaves `REFDES_TRACKER`.
     pub fn set_refdes_tracker(&mut self, tracker: crate::sch::refdes_tracker::RefDesTracker) {
         self.design.refdes_tracker = tracker;
     }
 
-    /// The document that holds the item. An identifier held twice does not name one item and is refused.
     pub fn find(&self, id: Kiid) -> Result<DocId, CommandError> {
         self.design.find_one(id).map(|(doc, _)| doc)
     }
 
-    /// The items and every member below each group among them, each once, members after their group.
     pub fn expand_groups(&self, ids: &[Kiid]) -> Result<Vec<(DocId, Kiid)>, CommandError> {
         let mut out: Vec<(DocId, Kiid)> = Vec::new();
         let mut pending: Vec<(Option<DocId>, Kiid)> = ids.iter().rev().map(|&id| (None, id)).collect();
@@ -248,8 +225,6 @@ impl<'a> Commit<'a> {
         Ok(out)
     }
 
-    /// Appends an item to its list. Its identifiers must be new to the document, and its own identifier new to the
-    /// design.
     pub fn add(&mut self, doc: DocId, item: Item) -> Result<(), CommandError> {
         let id = item.uuid();
         let new_ids = item.ids();
@@ -274,8 +249,6 @@ impl<'a> Commit<'a> {
         Ok(())
     }
 
-    /// Removes an item. Its group loses it first, as in `SCH_COMMIT::pushSchEdit` and `BOARD_COMMIT::Push`, and a
-    /// cached library symbol that no symbol uses any more goes, as in `SCH_SCREEN::Remove`.
     pub fn remove(&mut self, doc: DocId, id: Kiid) -> Result<(), CommandError> {
         if let Some(group) = self.design.parent_group(doc, id) {
             self.modify(doc, group, |item| {
@@ -298,8 +271,6 @@ impl<'a> Commit<'a> {
         Ok(())
     }
 
-    /// Changes an item in place. The first change of an item in a commit keeps a copy of it; an item that this commit
-    /// added needs none. The change keeps the item's identifier and kind.
     pub fn modify(&mut self, doc: DocId, id: Kiid, change: impl FnOnce(&mut Item)) -> Result<(), CommandError> {
         let slot = self.design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
         let mut item = self.design.get(doc, slot);
@@ -338,8 +309,6 @@ impl<'a> Commit<'a> {
         Ok(())
     }
 
-    /// Adds a library symbol to the screen's cache. An equal entry stays. A different entry of the same name is
-    /// refused: KiCad would rename the new one (`SCH_SCREEN::Append`), which is not ported.
     pub fn insert_lib_symbol(&mut self, doc: DocId, name: &str, symbol: LibSymbol) -> Result<(), CommandError> {
         match self.design.lib_symbol(doc, name) {
             Some(existing) if *existing == symbol => Ok(()),
@@ -352,7 +321,6 @@ impl<'a> Commit<'a> {
         }
     }
 
-    /// Changes the drawing sheet, its page, or its title block. A change that leaves the state as it was records nothing.
     pub fn edit_drawing_sheet(&mut self, change: impl FnOnce(&mut DsState) -> Result<(), CommandError>) -> Result<(), CommandError> {
         let mut state = self.design.drawing_sheet_doc().state.clone();
         change(&mut state)?;
@@ -363,14 +331,12 @@ impl<'a> Commit<'a> {
         Ok(())
     }
 
-    /// Replaces an entry of the screen's cache with a changed library symbol.
     pub fn replace_lib_symbol(&mut self, doc: DocId, name: &str, symbol: LibSymbol) {
         if let Some(old) = self.design.swap_lib_symbol(doc, name, Some(symbol)) {
             self.pickers.push(Picker::LibSymbol { doc, name: name.to_string(), other: Some(old) });
         }
     }
 
-    /// Replaces the board's net list with one that starts with it, as reading item text inside the board gives.
     pub fn set_nets(&mut self, nets: Vec<String>) {
         if nets.as_slice() != self.design.nets() {
             let other = self.design.swap_nets(nets);
@@ -378,7 +344,6 @@ impl<'a> Commit<'a> {
         }
     }
 
-    /// Replaces the text of the board's custom rules file. The first change of a commit keeps the text before it.
     pub fn set_drc_rules(&mut self, text: Option<String>) -> Result<(), CommandError> {
         if self.design.board.is_none() {
             return Err(CommandError::Refused("the design has no board, so it has no design rules file".to_string()));
@@ -393,7 +358,6 @@ impl<'a> Commit<'a> {
         Ok(())
     }
 
-    /// Replaces the schematic's variant list, descriptions, and current variant.
     pub fn set_sch_variants(&mut self, variants: SchematicVariants) {
         if variants != self.design.schematic().variants {
             let other = self.design.swap_sch_variants(variants);
@@ -401,7 +365,6 @@ impl<'a> Commit<'a> {
         }
     }
 
-    /// Replaces the board's variant list and its current variant.
     pub fn set_board_variants(&mut self, variants: Vec<BoardVariant>, current: String) {
         let board = self.design.pcb();
         if variants != board.variants || current != board.current_variant {
@@ -410,7 +373,6 @@ impl<'a> Commit<'a> {
         }
     }
 
-    /// A symbol needs its library symbol in the cache; a sheet needs a loaded file that keeps the hierarchy a tree.
     fn check_links(&mut self, doc: DocId, item: &Item) -> Result<(), CommandError> {
         match item {
             Item::Sch(SchItem::Symbol(symbol)) => {
@@ -438,8 +400,6 @@ impl<'a> Commit<'a> {
         }
     }
 
-    /// Each item that a picker records, in picker order: its document, its state before the commit if it was there,
-    /// and its state now if it is there.
     pub(super) fn touched(&self) -> Vec<(DocId, Option<Item>, Option<Item>)> {
         let now = |doc: DocId, id: Kiid| self.design.locate(doc, id).map(|slot| self.design.get(doc, slot));
         self.pickers
@@ -464,7 +424,6 @@ impl<'a> Commit<'a> {
             .collect()
     }
 
-    /// Opens a library footprint as a new document. Undo closes the document again.
     pub fn open_library_footprint(&mut self, target: LibraryTarget, footprint: Footprint, on_disk: Option<(PathBuf, Footprint)>) -> Result<DocId, CommandError> {
         let index = self.design.push_library_footprint(LibraryFootprint { target, footprint: None, on_disk });
         let doc = DocId::Footprint(index);
@@ -472,7 +431,6 @@ impl<'a> Commit<'a> {
         Ok(doc)
     }
 
-    /// Sets the footprint editor's master pad from a command on the library footprint `doc`.
     pub fn set_pad_master(&mut self, doc: DocId, pad: crate::pcb::pad::Pad) {
         let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
         if self.design.footprint_editor.pad_master != pad {
@@ -481,7 +439,6 @@ impl<'a> Commit<'a> {
         }
     }
 
-    /// Gives a library footprint document another library, name or library presence.
     pub fn set_library_target(&mut self, doc: DocId, target: LibraryTarget) {
         let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
         if self.design.library_footprints[index].target != target {
@@ -490,14 +447,10 @@ impl<'a> Commit<'a> {
         }
     }
 
-    /// The edit buffer of a symbol library by nickname, read on first use.
     pub fn open_library(&mut self, nickname: &str) -> Result<DocId, CommandError> {
         self.design.open_library(nickname)
     }
 
-    /// Puts a library symbol into a symbol library under `name`, or takes the symbol of that name out with `None`. The
-    /// first change of a name in a commit keeps the symbol as it was, as `SaveCopyInUndoList` keeps a copy of the whole
-    /// symbol.
     pub fn set_library_symbol(&mut self, doc: DocId, name: &str, symbol: Option<LibSymbol>) {
         let old = self.design.swap_lib_symbol(doc, name, symbol);
         let captured = self.pickers.iter().any(|picker| matches!(picker, Picker::LibSymbol { doc: d, name: n, .. } if *d == doc && n == name));
@@ -506,8 +459,6 @@ impl<'a> Commit<'a> {
         }
     }
 
-    /// Adds the edit buffer of a new symbol library; a save writes its file. Undo takes the library out of the design
-    /// again.
     pub fn new_library(&mut self, nickname: &str, file: PathBuf, lib: crate::sch::SymbolLib, table_row: Option<PathBuf>) -> DocId {
         let index = self.design.push_library(nickname, lib, table_row);
         let other = self.design.swap_library_file(index, file);
@@ -515,8 +466,6 @@ impl<'a> Commit<'a> {
         DocId::SymbolLib(index)
     }
 
-    /// Adds an empty screen for a sheet file that the schematic does not hold yet, as `SCH_EDIT_FRAME::InitSheet`
-    /// does. Undo takes the screen out of the design again.
     pub fn new_screen(&mut self, file: PathBuf, screen: crate::sch::Screen) -> DocId {
         let index = self.design.push_screen(screen);
         let other = self.design.swap_screen_file(index, file);
@@ -524,14 +473,10 @@ impl<'a> Commit<'a> {
         DocId::Screen(index)
     }
 
-    /// Stages changes of library files. They are written when the transaction applies, and undo leaves them, as
-    /// KiCad's undo leaves a saved design block.
     pub fn stage_files(&mut self, ops: Vec<FileOp>) {
         self.files.extend(ops);
     }
 
-    /// The pickers of the commit, the project file that its commands made, the data that they returned, and the
-    /// library files that they staged.
     pub(super) fn finish(mut self) -> Finished {
         super::pcb_commit::recalculate(self.design, &mut self.pickers);
         Finished { pickers: self.pickers, edited: self.edited, outputs: self.outputs, files: self.files }
@@ -553,8 +498,6 @@ fn lib_name(item: &Item) -> Option<String> {
     }
 }
 
-/// `PutDataInPreviousState` followed by `ReversePickersListOrder`: the pickers are undone from the last to the first
-/// and each turns into its inverse, so the returned list undoes this call in the same way.
 pub(super) fn put_data_in_previous_state(design: &mut Design, mut project: Option<&mut ProjectFile>, pickers: Vec<Picker>) -> Vec<Picker> {
     let inverted: Vec<Picker> = pickers.into_iter().rev().map(|picker| picker.invert(design, project.as_deref_mut())).collect();
     if inverted.iter().any(|picker| picker.kind() == Some("sheet")) {
@@ -566,8 +509,6 @@ pub(super) fn put_data_in_previous_state(design: &mut Design, mut project: Optio
     inverted
 }
 
-/// The library symbols of symbol libraries that the pickers changed, and their draw items by identifier. A symbol
-/// shows as kind `lib_symbol` with its name as the identifier.
 fn library_diff(design: &Design, pickers: &[Picker], diff: &mut Diff) {
     let mut seen: Vec<(DocId, &str)> = Vec::new();
     for picker in pickers {
@@ -600,8 +541,6 @@ fn library_diff(design: &Design, pickers: &[Picker], diff: &mut Diff) {
     }
 }
 
-/// The net effect of pickers in the order they ran. An item present before and after is modified; an item that the
-/// pickers added and removed again does not appear.
 pub(super) fn diff(design: &Design, project: Option<(&str, &ProjectFile)>, pickers: &[Picker]) -> Diff {
     let mut states: BTreeMap<(String, Kiid), (bool, bool, &'static str)> = BTreeMap::new();
     for picker in pickers {
@@ -655,8 +594,6 @@ pub(super) fn diff(design: &Design, project: Option<(&str, &ProjectFile)>, picke
 }
 
 impl Commit<'_> {
-    /// Puts a library symbol into the screen's cache under a name, or takes the entry away, as `SCH_SCREEN::Append` and
-    /// `SCH_SCREEN::Remove` do when a symbol's library symbol is replaced.
     pub fn set_lib_symbol(&mut self, doc: DocId, name: &str, symbol: Option<LibSymbol>) {
         if self.design.lib_symbol(doc, name) != symbol.as_ref() {
             let other = self.design.swap_lib_symbol(doc, name, symbol);

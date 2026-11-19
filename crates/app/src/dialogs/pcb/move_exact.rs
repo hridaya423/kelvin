@@ -48,7 +48,6 @@ fn polar(values: &Values) -> bool {
     values.get("polar") == Some(&Value::Bool(true))
 }
 
-/// `GetTranslationInIU`: a distance and an angle give the offset `r cos q, r sin q`.
 fn offset(values: &Values) -> (i64, i64) {
     if polar(values) {
         let (r, q) = (number(values, "distance"), EdaAngle::degrees(number(values, "theta")));
@@ -79,8 +78,6 @@ fn shown(values: &Values, name: &str) -> bool {
     }
 }
 
-/// The first anchor is the item's own for one item and the selection's centre for several, as `EDIT_TOOL::MoveExact`
-/// gives it. `OnPolarChanged` turns the offset into the other coordinates.
 fn changed(form: &mut Form, name: &str) {
     match name {
         "" => form.choose("anchor", if form.ids.len() > 1 { "selection_center" } else { "item" }),
@@ -102,7 +99,6 @@ fn changed(form: &mut Form, name: &str) {
     }
 }
 
-/// KiCad's `m_hash_key`: one state for a single item and another for a selection, both in the board editor.
 fn key(form: &Form) -> String {
     let with_selection = if form.ids.len() > 1 { "|with_selection" } else { "" };
     format!("{}{with_selection}|pcb_editor", MOVE_EXACT.title)

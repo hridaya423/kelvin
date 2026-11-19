@@ -187,9 +187,6 @@ fn corpus(extensions: &[&str]) -> Vec<PathBuf> {
     files
 }
 
-/// `kelvin_cli::cli::execute` on a design of the reference tree. A job that loads a project saves the default
-/// `.kicad_prl` beside it when it has none, as `SETTINGS_MANAGER::LoadProject` does; this removes the files that the run
-/// created, so that the reference tree stays as KiCad's repository has it.
 fn execute_in_reference(argv: &[String]) -> thread::Result<kelvin_cli::cli::Outcome> {
     let created: Vec<PathBuf> = argv
         .iter()
@@ -205,8 +202,6 @@ fn execute_in_reference(argv: &[String]) -> thread::Result<kelvin_cli::cli::Outc
     outcome
 }
 
-/// Checks that parsing a file and formatting it again gives the same bytes.
-/// A file that KiCad 9 or later did not write is counted as legacy and is not a failure.
 fn roundtrip(filter: Option<&str>) -> ExitCode {
     let (mut identical, mut legacy, mut failed) = (0, 0, Vec::new());
     for path in corpus(&DESIGN_EXTENSIONS) {
@@ -235,9 +230,6 @@ fn roundtrip(filter: Option<&str>) -> ExitCode {
     if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// Stores what KiCad reports for every corpus file, as the expected result for our checks.
-/// Each run works on a private copy of the project directory: two KiCad processes that open
-/// the same project wait on its lock file forever.
 fn oracle(kind: &str) -> ExitCode {
     let out_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"));
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");

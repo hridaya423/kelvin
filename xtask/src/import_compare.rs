@@ -1,26 +1,3 @@
-//! `cargo xtask import-compare <format> [filter]`: imports every corpus file that the format's plugins read, with
-//! kicad-cli and with Kelvin, and compares the results. The hand-written inputs in `xtask/fixtures/import` join the
-//! corpus, for code that no corpus file reaches. A board goes through `pcb import`: the comparison covers the
-//! saved board, the JSON report, the console output, the exit code, and the design rules file that an import may write
-//! next to its input. A footprint library goes through `fp upgrade --output <dir>.pretty`: the comparison covers the
-//! console output, the exit code, and every footprint file of the new library. A symbol library goes through
-//! `sym upgrade --output <file>.kicad_sym`: the comparison covers the console output, the exit code, and the new library
-//! file, byte for byte. A footprint library's results are kept under its path with `.fp` appended and a symbol
-//! library's with `.sym`, because one file can be a board and a library.
-//!
-//! KiCad gives every imported item a random uuid, and the board writer orders footprints, zones, and graphics by uuid.
-//! The comparison therefore masks uuids and compares the children of the board and of each footprint as multisets.
-//! The console of kicad-cli on Windows ends its lines with CR LF; the comparison reads them as LF. A `wxLog` message
-//! starts with the time of the run, which the comparison masks.
-//! A random (version 4) uuid inside a string is masked; a uuid that an importer derives from its source is compared.
-//! Group members are sorted. Render caches come from two font rasterisers: the comparison keeps their text, angle
-//! and polygon sizes, and their points must agree within `RENDER_CACHE_TOLERANCE` millimetres.
-//! A plugin is named by its letters and digits (`eagle`, `easyedajlcedastd`) or by its `--format` value; one that
-//! `kicad-cli` reaches only by detection runs with `--format auto`.
-//! A case where kicad-cli dies of an access violation counts apart: its exit code is not compared, and Kelvin's library
-//! must hold every footprint file that kicad-cli wrote before it died, equal.
-//! KiCad's output is cached under `$KELVIN_ORACLE/import-<format>`; delete a file's directory there to refresh it.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
@@ -33,7 +10,6 @@ use kelvin_engine::sexpr::{self, List, Node};
 use serde_json::Value;
 
 const CONSOLE: [&str; 3] = ["stdout.txt", "stderr.txt", "code.txt"];
-/// The exit code of kicad-cli on Windows when it dies of an access violation (0xC0000005).
 const KICAD_CRASH: &str = "-1073741819";
 const BOARD: &str = "board.kicad_pcb";
 const REPORT: &str = "report.json";
@@ -143,7 +119,6 @@ pub fn compare(args: &[&str]) -> ExitCode {
     if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// A plugin name as a command argument and a directory name: its letters and digits, in lower case.
 fn slug(name: &str) -> String {
     name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
 }
@@ -165,9 +140,6 @@ fn corpus_files(ref_root: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// Copies the input into an empty work directory, so that the rules file an import writes beside it can be found. A
-/// symbol library takes the `.csa` files of its folder along: a CADSTAR parts library reads the schematic archive
-/// beside it (`SCH_IO_CADSTAR_ARCHIVE::ensureLoadedLibrary`).
 fn stage_input(kind: Kind, input: &Path, work: &Path) -> PathBuf {
     let _ = fs::remove_dir_all(work);
     fs::create_dir_all(work).expect("create work directory");
@@ -209,7 +181,6 @@ fn cli_args(format: &str, kind: Kind, input: &Path, out: &Path) -> Vec<String> {
     args
 }
 
-/// Replaces the run's paths, as either tool prints them, with fixed tokens.
 fn mask_paths(text: &str, input: &Path, output: &Path) -> String {
     let mut text = text.to_string();
     for (path, token) in [(output, OUTPUT_TOKEN), (input, INPUT_TOKEN)] {
@@ -279,7 +250,6 @@ fn run_kelvin(format: &str, kind: Kind, input: &Path, out: &Path, work: &Path) {
     let _ = fs::remove_dir_all(work);
 }
 
-/// Replaces the local time that wxLog writes in front of each line, `HH:MM:SS: `, with a fixed token.
 fn mask_clock(text: &str) -> String {
     text.split_inclusive('\n')
         .map(|line| {
@@ -403,7 +373,6 @@ pub(crate) fn multiset_difference(a: &[String], b: &[String]) -> (Vec<String>, V
     (only_a, only_b)
 }
 
-/// One line per child of the file's root list, sorted; a footprint inside is one line whose children are sorted.
 pub(crate) fn canonical_children(text: &str) -> Vec<String> {
     let Ok(root) = sexpr::parse(text) else { return vec![text.to_string()] };
     let top = if root.name().is_empty() { root.children().next().unwrap_or(&root) } else { &root };
@@ -432,8 +401,6 @@ fn canonical(node: &Node) -> String {
     }
 }
 
-/// Masks each random (version 4) uuid inside a string, such as the first part of a footprint path or a generator
-/// member. A uuid that an importer derives from its source keeps its value.
 fn mask_uuid4(text: &str) -> String {
     let is_uuid4 = |w: &[u8]| {
         w.iter().enumerate().all(|(i, &b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() })
@@ -483,8 +450,6 @@ fn collect_render_caches(list: &List, caches: &mut Vec<RenderCache>) {
     }
 }
 
-/// The render caches of both boards, paired in the order of their text, angle and first point, must agree within
-/// `RENDER_CACHE_TOLERANCE`. The board comparison has already checked their text and polygon sizes.
 fn render_cache_differences(theirs: &str, mine: &str) -> Vec<String> {
     let caches = |text: &str| {
         let mut caches = Vec::new();

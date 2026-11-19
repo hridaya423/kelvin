@@ -50,13 +50,11 @@ fn is_directive(line: &str, directive: &str) -> bool {
     line == directive || line.starts_with(&format!("{directive} "))
 }
 
-/// `NETLIST_EXPORTER_SPICE_MODEL::PORT_INFO`.
 struct PortInfo {
     name: String,
     shape: LabelShape,
 }
 
-/// `NETLIST_EXPORTER_SPICE` and, with ports, `NETLIST_EXPORTER_SPICE_MODEL`.
 pub struct SpiceExporter<'n, 'a> {
     n: &'n Netlist<'a>,
     lib_mgr: SimLibMgr,
@@ -69,7 +67,6 @@ pub struct SpiceExporter<'n, 'a> {
     pub reporter: Reporter,
 }
 
-/// `PATHS::GetUserCachePath()`: `KICAD_CACHE_HOME` or the platform's cache directory, then `KiCad/10.0`.
 fn user_cache_path() -> PathBuf {
     let home = || PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let base = match std::env::var_os("KICAD_CACHE_HOME").filter(|dir| !dir.is_empty()) {
@@ -81,8 +78,6 @@ fn user_cache_path() -> PathBuf {
     base.join(if cfg!(any(windows, target_os = "macos")) { "KiCad" } else { "kicad" }).join("10.0")
 }
 
-/// The IBIS cache directory of `ReadSchematicAndLibraries`, made if missing and emptied of `*.cache` files; `None`
-/// when it cannot be made.
 fn prepare_ibis_cache() -> Option<PathBuf> {
     let cache_dir = user_cache_path().join("ibis");
     if !cache_dir.is_dir() {
@@ -96,7 +91,6 @@ fn prepare_ibis_cache() -> Option<PathBuf> {
     Some(cache_dir)
 }
 
-/// `NETLIST_EXPORTER_SPICE::ConvertToSpiceMarkup`.
 pub fn convert_to_spice_markup(net_name: &str) -> String {
     fn convert(node: &markup::Node, out: &mut String) {
         if !node.is_root() {
@@ -126,8 +120,6 @@ pub fn convert_to_spice_markup(net_name: &str) -> String {
     name
 }
 
-/// The input of `SIM_LIB_MGR::CreateModel( aSheetPath, aSymbol, ... )` without merged pins: the reference on `sheet`, the
-/// Value and `Sim.*` fields with their shown text on `sheet`, and the pin numbers of `current_sheet`.
 pub fn symbol_model_input<'s>(d: &Design, screen: usize, symbol: &'s Symbol, sheet: usize, current_sheet: usize) -> SymbolModelInput<'s> {
     let fields = symbol
         .ordered_fields()
@@ -148,8 +140,6 @@ pub fn symbol_model_input<'s>(d: &Design, screen: usize, symbol: &'s Symbol, she
     SymbolModelInput { fields, prefix: &symbol.prefix, unit_pin_numbers, lib_pin_numbers }
 }
 
-/// The pin numbers that `SIM_LIB_MGR::CreateModel` reads: `SCH_SYMBOL::GetPins( nullptr )` for `unit`, and
-/// `GetAllLibPins()`.
 pub fn model_pin_numbers(symbol: &Symbol, lib: &LibSymbol, unit: i32) -> (Vec<String>, Vec<String>) {
     let lib_pin_unit = |pin: &crate::sch::symbol::SymbolPin| match pin.lib_pin.and_then(|i| lib.items.get(i)) {
         Some(LibItem::Pin(lib_pin)) => lib_pin.unit,
@@ -194,24 +184,19 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         }
     }
 
-    /// `NETLIST_EXPORTER_SPICE::BuildSheetList`: the hierarchy without the sheets excluded from simulation.
     fn sheet_list(&self) -> Vec<usize> {
         self.n.hierarchy().filter(|&sheet| !self.n.design.excluded_from_sim(sheet)).collect()
     }
 
-    /// `SCH_SCREEN::Items()` with each item's index.
     fn screen_items(&self, screen: usize) -> Vec<(usize, &'a SchItem)> {
         let items = &self.n.design.screen(screen).items;
         self.n.graph.item_orders[screen].iter().map(|&index| (index, &items[index])).collect()
     }
 
-    /// `NETLIST_EXPORTER_SPICE::WriteNetlist`: the netlist that an export writes.
     pub fn write_netlist(&mut self, options: u32) -> String {
         self.do_write_netlist(None, options)
     }
 
-    /// `SPICE_CIRCUIT_MODEL::GetNetlist`: the netlist that the simulator loads, with `sim_command` in place of the
-    /// schematic's simulation command when it is not empty.
     pub fn circuit_netlist(&mut self, sim_command: &str, options: u32) -> String {
         self.do_write_netlist(Some(sim_command), options)
     }
@@ -224,12 +209,10 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         &self.directives
     }
 
-    /// `NETLIST_EXPORTER_SPICE::GetNets`.
     pub fn nets(&self) -> &BTreeSet<String> {
         &self.nets
     }
 
-    /// `NETLIST_EXPORTER_SPICE::DoWriteNetlist`, with `circuit_command` set when `SPICE_CIRCUIT_MODEL` calls it.
     fn do_write_netlist(&mut self, circuit_command: Option<&str>, options: u32) -> String {
         self.raw_includes.clear();
         self.read_schematic_and_libraries();
@@ -279,7 +262,6 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         out.push_str("\n\n");
     }
 
-    /// `NETLIST_EXPORTER_SPICE_MODEL::readPorts`.
     fn read_ports(&mut self) {
         let Some(mut ports) = self.ports.take() else { return };
         let d = self.n.design;
@@ -301,7 +283,6 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         self.ports = Some(ports);
     }
 
-    /// `NETLIST_EXPORTER_SPICE::ReadSchematicAndLibraries`.
     pub fn read_schematic_and_libraries(&mut self) {
         self.read_ports();
         self.read_directives();
@@ -402,7 +383,6 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         Ok(())
     }
 
-    /// `NAME_GENERATOR::Generate`.
     fn generate_name(&mut self, proposed: &str) -> String {
         let mut name = proposed.to_string();
         let mut ii = 1;
@@ -413,7 +393,6 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         name
     }
 
-    /// `NETLIST_EXPORTER_SPICE::collectMergedSimPins`: the `Sim.Pins` of every unit of a multi-unit symbol.
     fn collect_merged_sim_pins(&self, s: SymbolRef<'a>, lib: &LibSymbol, sheet: usize) -> String {
         if lib.unit_count <= 1 {
             return String::new();
@@ -450,7 +429,6 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         pin_list.iter().map(|(number, model_pin)| format!("{number}={model_pin}")).collect::<Vec<_>>().join(" ")
     }
 
-    /// `NETLIST_EXPORTER_SPICE::GenerateItemPinNetName` and its `NETLIST_EXPORTER_SPICE_MODEL` override.
     fn generate_item_pin_net_name(&self, net_name: &str, nc_counter: &mut i32) -> String {
         let net_name = match self.ports.as_ref().and_then(|ports| ports.get(net_name)) {
             Some(port) => port.name.as_str(),
@@ -465,7 +443,6 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         name
     }
 
-    /// `NETLIST_EXPORTER_SPICE::ReadDirectives`: the texts that hold a SPICE directive or a coupling line.
     pub fn read_directives(&mut self) {
         let d = self.n.design;
         self.directives.clear();
@@ -485,7 +462,6 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         }
     }
 
-    /// `NETLIST_EXPORTER_SPICE::writeIncludes` and `writeInclude`.
     fn write_includes(&self, out: &mut String, options: u32) {
         let paths = self
             .lib_mgr
@@ -508,7 +484,6 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         }
     }
 
-    /// `SPICE_CIRCUIT_MODEL::WriteDirectives`: an FFT command goes into a control block.
     fn write_circuit_directives(&self, out: &mut String, sim_command: &str, mut options: u32) {
         if sim_command.is_empty() {
             options |= OPTION_SIM_COMMAND;
@@ -523,7 +498,6 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         }
     }
 
-    /// `NETLIST_EXPORTER_SPICE::WriteDirectives`.
     fn write_directives(&self, out: &mut String, options: u32) {
         if options & OPTION_SAVE_ALL_VOLTAGES != 0 {
             out.push_str(".save all\n");
@@ -569,7 +543,6 @@ fn holds_directive(text: &str) -> bool {
     false
 }
 
-/// `SCH_TEXTBOX::GetShownText( nullptr, aPath, false )`: the text, broken into lines that fit the box.
 fn text_box_shown_text(d: &crate::sch::connectivity::design::Design, text_box: &crate::sch::text::TextBox, sheet: usize) -> String {
     let t = &text_box.text;
     let text = d.field_shown_text(&unescape_string(&t.text), sheet);
@@ -586,8 +559,6 @@ fn text_box_shown_text(d: &crate::sch::connectivity::design::Design, text_box: &
     font.linebreak_text(&text, column_width, t.size, pen_width, t.bold, t.italic)
 }
 
-/// `NETLIST_EXPORTER_SPICE::getNodePattern` and `readNodePattern`: the `Sim.NodesFormat` field places each net
-/// name in a pattern.
 fn read_node_pattern(item: &mut SpiceItem) -> Result<(), SimError> {
     let input = get_field_value(Some(&item.fields), SIM_NODES_FORMAT_FIELD, Some(&|text: &str, _| unescape_string(text)), 0);
     if input.is_empty() {

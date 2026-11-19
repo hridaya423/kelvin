@@ -23,7 +23,6 @@ use crate::pcb::expr::{PcbExpr, PcbExprHost};
 pub type Rule = DrcRule<PcbExpr>;
 pub type Constraint = DrcConstraint<PcbExpr>;
 
-/// `DRC_RULES_PARSER::Parse` without a reporter: the first error ends the parse.
 pub fn parse_rules_text(text: &str, source_description: &str) -> Result<Vec<Rule>, DsnParseError> {
     DrcRulesParser::new(text, source_description, &PcbExprHost).parse(None)
 }

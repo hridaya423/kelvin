@@ -42,8 +42,6 @@ fn is_winding_inside(rule: WindingRule, n: i32) -> bool {
     }
 }
 
-/// `__gl_computeInterior`: the planar arrangement of the contours, split into monotone regions marked inside or
-/// outside by the winding rule. Each combine request is appended to `combined`.
 pub fn compute_interior(mesh: &mut Mesh, winding_rule: WindingRule, combined: &mut Vec<Combine>) {
     let mut sweep = Sweep { mesh, winding_rule, dict: Dict::new(), pq: PriorityQ::new(), regions: Vec::new(), event: NONE, combined };
     sweep.remove_degenerate_edges();
@@ -101,7 +99,6 @@ impl Sweep<'_> {
         self.mesh.ed_mut(sym(e_dst)).winding += w_sym;
     }
 
-    /// `EdgeLeq` on the upper edges of two regions.
     fn edge_leq(&self, e1: EId, e2: EId) -> bool {
         let event = self.event;
         let m = &*self.mesh;

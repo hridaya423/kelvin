@@ -67,7 +67,6 @@ impl PageInfo {
         PageInfo { page_type, width_mils: w, height_mils: h, portrait: h > w }
     }
 
-    /// `PAGE_INFO::SetType( wxString )`: the enum name, ignoring case.
     pub fn from_name(name: &str) -> Option<PageInfo> {
         PAGE_SIZE_TYPES.iter().find(|p| p.1.eq_ignore_ascii_case(name)).map(|p| PageInfo::of_type(p.0))
     }
@@ -114,7 +113,6 @@ pub struct TitleBlock {
 }
 
 impl Parser<'_> {
-    /// `parsePAGE_INFO`: the current token is `paper`, or `page` in an old file.
     pub fn parse_page_info(&mut self) -> Result<PageInfo> {
         self.lx.need_symbol()?;
         let mut page = PageInfo::from_name(self.lx.text())

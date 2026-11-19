@@ -10,7 +10,6 @@ use super::parser::Parser;
 
 const DEFAULT_VARIANT_NAME: &str = "< Default >";
 
-/// `FOOTPRINT_VARIANT`: the flags and field values of a footprint in one board variant.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FootprintVariant {
     pub name: String,
@@ -20,15 +19,12 @@ pub struct FootprintVariant {
     pub fields: BTreeMap<String, String>,
 }
 
-/// `wxString::CmpNoCase`.
 pub fn cmp_no_case(a: &str, b: &str) -> Ordering {
     let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
     a.chars().map(lower).cmp(b.chars().map(lower))
 }
 
 impl Footprint {
-    /// `AddVariant`. The variants stay sorted by name without case, as KiCad's `CASE_INSENSITIVE_MAP` keeps them, and a
-    /// new variant starts with the footprint's flags.
     pub fn add_variant(&mut self, name: &str) -> Option<&mut FootprintVariant> {
         if name.is_empty() || cmp_no_case(name, DEFAULT_VARIANT_NAME) == Ordering::Equal {
             return None;
@@ -52,7 +48,6 @@ impl Footprint {
 }
 
 impl Parser<'_> {
-    /// `parseFootprintVariant`: the current token is `variant`.
     pub fn parse_footprint_variant(&mut self, fp: &mut Footprint) -> Result<()> {
         let mut name = String::new();
         let (mut dnp, mut excluded_from_bom, mut excluded_from_pos_files) = (None, None, None);
@@ -110,7 +105,6 @@ impl Parser<'_> {
 }
 
 impl Out<'_> {
-    /// The variants of `format( const FOOTPRINT* )`: each one holds only what differs from the footprint.
     pub fn format_footprint_variants(&mut self, fp: &Footprint) {
         for variant in &fp.variants {
             self.print(&format!("(variant (name {})", quote(&variant.name)));

@@ -47,7 +47,6 @@ pub struct Canvas {
     fit: Option<(V2, V2, Insets)>,
 }
 
-/// The parts of the canvas that floating panels cover, in points: left, top, right, bottom.
 pub type Insets = [f64; 4];
 
 impl Canvas {
@@ -67,7 +66,6 @@ impl Canvas {
         }
     }
 
-    /// Shows the box `min`..`max` at once, or on the first frame that sizes the canvas.
     pub fn fit(&mut self, min: V2, max: V2, insets: Insets) {
         if self.viewport[0] > 0.0 {
             self.jump_to(self.framing(min, max, insets));
@@ -95,7 +93,6 @@ impl Canvas {
         if self.scene.mirror { -1.0 } else { 1.0 }
     }
 
-    /// The world point under a point of the canvas element.
     pub fn world_at(&self, point: [f64; 2]) -> [f64; 2] {
         [
             self.center[0] + self.mirror_x() * (point[0] - self.viewport[0] / 2.0) / self.points_per_nm,
@@ -103,15 +100,12 @@ impl Canvas {
         ]
     }
 
-    /// The camera that shows the box `min`..`max` inside the viewport less `insets`, with `FIT_MARGIN` points around it.
     pub fn framing(&self, min: V2, max: V2, insets: Insets) -> ([f64; 2], f64) {
         let [left, top, right, bottom] = insets;
         let zoom = fit_scale(min, max, [self.viewport[0] - left - right, self.viewport[1] - top - bottom], FIT_MARGIN);
         (self.centring(min, max, insets, zoom), zoom)
     }
 
-    /// The camera centre at `zoom` that puts the middle of the box `min`..`max` in the middle of the viewport less
-    /// `insets`.
     pub fn centring(&self, min: V2, max: V2, insets: Insets, zoom: f64) -> [f64; 2] {
         let [left, top, right, bottom] = insets;
         [
@@ -127,7 +121,6 @@ impl Canvas {
         self.points_per_nm = points_per_nm;
     }
 
-    /// Travels to the camera on `spring`. The zoom moves in log space, so a far zoom does not rush its last part.
     pub fn fly_to(&mut self, (center, points_per_nm): ([f64; 2], f64), spring: Spring) {
         self.velocity = [0.0; 2];
         self.flight = Some(Flight { spring, from: (self.center, self.points_per_nm), to: (center, points_per_nm), started: None });
@@ -176,7 +169,6 @@ impl Canvas {
         }
     }
 
-    /// Advances inertia and camera travel; true while either still moves.
     pub(crate) fn step(&mut self, clock: f64) -> bool {
         let flying = self.fly(clock);
         self.coast(clock) || flying
@@ -216,15 +208,12 @@ impl Canvas {
     }
 }
 
-/// The zoom in points per nm that shows the box `min`..`max` inside `viewport` with `margin` points around it.
 pub fn fit_scale(min: V2, max: V2, viewport: [f64; 2], margin: f64) -> f64 {
     let size = [f64::from(max.x) - f64::from(min.x), f64::from(max.y) - f64::from(min.y)];
     let room = [(viewport[0] - 2.0 * margin).max(1.0), (viewport[1] - 2.0 * margin).max(1.0)];
     (room[0] / size[0].max(1.0)).min(room[1] / size[1].max(1.0)).clamp(MIN_POINTS_PER_NM, MAX_POINTS_PER_NM)
 }
 
-/// The element that shows canvas `index` of the slice that `access` returns. The wheel zooms about the pointer (a
-/// trackpad pans, and pinches zoom), the middle button pans with inertia, and the primary button goes to `primary`.
 pub fn slot<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canvas], primary: fn(&mut S, &Drag, &mut Tx)) -> El {
     rune::effect(CANVAS_MARK + index as u32)
         .w_full()

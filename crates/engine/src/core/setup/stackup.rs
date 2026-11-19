@@ -17,8 +17,6 @@ use super::super::commit::Commit;
 use super::super::CommandError;
 use super::layers::{MANDATORY, removed_layers_with_items, through_hole_pads_on_inner_layers};
 
-/// `copperFinishType`: the names that the board file and the `.gbrjob` file use. The last entry stands for any other
-/// name.
 pub const FINISHES: [&str; 14] = [
     NOT_SPECIFIED_PRM,
     "ENIG",
@@ -36,7 +34,6 @@ pub const FINISHES: [&str; 14] = [
     "User defined",
 ];
 
-/// `BS_EDGE_CONNECTOR_CONSTRAINTS` by the keyword the board file writes.
 pub const EDGE_CONNECTORS: [&str; 3] = ["none", "yes", "bevelled"];
 
 fn type_key(item_type: StackupItemType) -> &'static str {
@@ -49,19 +46,14 @@ fn type_key(item_type: StackupItemType) -> &'static str {
     }
 }
 
-/// `updateCopperLayerCount`: the enabled layers with the copper layers of a board of `copper_count` layers.
 fn with_copper(enabled: Lset, copper_count: i32) -> Lset {
     enabled.without(Lset::all_cu()).or(Lset::all_cu_mask(copper_count))
 }
 
-/// `showOnlyActiveLayers`: a dielectric shows while its number is below the copper count, another item while its
-/// layer is enabled.
 fn item_enabled(item: &StackupItem, enabled: Lset, copper_count: i32) -> bool {
     if item.item_type == StackupItemType::Dielectric { item.dielectric_layer_id < copper_count } else { enabled.contains(item.layer) }
 }
 
-/// `buildLayerStackPanel( true )`: KiCad's stackup of 32 copper layers, holding the board's item where the board has
-/// one.
 fn panel_items(board: &Board) -> Vec<StackupItem> {
     let current = board_stackup(board);
     let mut items = panel_stackup_items(board.copper_layer_count);
@@ -117,7 +109,6 @@ pub fn read_stackup(board: Option<&Board>) -> Value {
     })
 }
 
-/// The position of a copper layer in `CuStack` order: F.Cu is 0, In1.Cu to In30.Cu are 1 to 30, B.Cu is 31.
 fn board_copper_index(layer: PcbLayerId) -> usize {
     Lset::all_cu().cu_stack().iter().position(|&l| l == layer).unwrap_or(0)
 }
@@ -160,7 +151,6 @@ fn number(value: &Value, field: &str, arg: &str) -> Result<Option<f64>, CommandE
     }
 }
 
-/// One entry of `items`: the fields that the page's controls of the item hold.
 fn apply_entry(item: &mut StackupItem, entry: &Value, arg: &str) -> Result<(), CommandError> {
     if let Some(name) = entry.get("type_name").and_then(Value::as_str)
         && name != item.type_name
@@ -218,7 +208,6 @@ fn apply_entry(item: &mut StackupItem, entry: &Value, arg: &str) -> Result<(), C
     Ok(())
 }
 
-/// `transferDataFromUIToStackup`: KiCad's messages for each sublayer, joined as KiCad joins them.
 fn check_items(items: &[StackupItem]) -> Result<(), CommandError> {
     let mut error_msg = String::new();
     for item in items {
@@ -325,8 +314,6 @@ pub const FINISH: CommandDef = CommandDef {
     run: finish_set,
 };
 
-/// `PANEL_SETUP_BOARD_FINISH::TransferDataFromWindow`. A board without a stackup section gets the stackup that KiCad
-/// holds for it, so that the board file keeps the finish.
 fn finish_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board = commit.design().pcb();
     let mut stackup = board_stackup(board);

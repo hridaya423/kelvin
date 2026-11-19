@@ -22,14 +22,12 @@ fn mils(value: i32) -> i32 {
     mils_to_iu(f64::from(value))
 }
 
-/// Two `parseInt` calls read as a point in mils with the Y axis flipped.
 fn parse_point<'a>(reader: &LineReader, line: &'a [u8]) -> R<(V2, &'a [u8])> {
     let (x, line) = parse_int(reader, line)?;
     let (y, line) = parse_int(reader, line)?;
     Ok((V2::new(mils(x), -mils(y)), line))
 }
 
-/// `loadDrawEntries`.
 pub fn load_draw_entries(symbol: &mut LibSymbol, reader: &mut LineReader, major: i32, minor: i32) -> R<()> {
     if str_compare("DRAW", reader.line()).is_none() {
         return Ok(());
@@ -62,7 +60,6 @@ pub fn load_draw_entries(symbol: &mut LibSymbol, reader: &mut LineReader, major:
     reader.error("File ended prematurely loading symbol draw element.", &[])
 }
 
-/// `parseFillMode`.
 fn parse_fill_mode<'a>(reader: &LineReader, line: &'a [u8]) -> R<(Fill, &'a [u8])> {
     let (c, rest) = parse_char(reader, line)?;
     let kind = match c {
@@ -74,7 +71,6 @@ fn parse_fill_mode<'a>(reader: &LineReader, line: &'a [u8]) -> R<(Fill, &'a [u8]
     Ok((Fill { kind, ..Fill::default() }, rest))
 }
 
-/// `NORMALIZE_ANGLE_POS` on tenths of a degree.
 fn normalize_angle_pos(angle: &mut i32) {
     while *angle < 0 {
         *angle += 3600;
@@ -84,7 +80,6 @@ fn normalize_angle_pos(angle: &mut i32) {
     }
 }
 
-/// `MapAnglesV6`.
 fn map_angles_v6(angle1: &mut i32, angle2: &mut i32) -> bool {
     let decideg2rad = |deg: f64| deg * PI / 1800.0;
     let rad2decideg = |rad: f64| rad * 1800.0 / PI;
@@ -121,7 +116,6 @@ fn map_angles_v6(angle1: &mut i32, angle2: &mut i32) -> bool {
     swap
 }
 
-/// The unit, body style and stroke width that follow the geometry of a shape.
 fn parse_unit_style_stroke<'a>(reader: &LineReader, line: &'a [u8], shape: &mut Shape) -> R<&'a [u8]> {
     let (unit, line) = parse_int(reader, line)?;
     let (body_style, line) = parse_int(reader, line)?;
@@ -132,7 +126,6 @@ fn parse_unit_style_stroke<'a>(reader: &LineReader, line: &'a [u8], shape: &mut 
     Ok(line)
 }
 
-/// `loadArc`.
 fn load_arc(reader: &LineReader) -> R<Option<Shape>> {
     let Some(line) = str_compare("A", reader.line()) else { return Ok(None) };
     let mut arc = Shape::new(ShapeKind::Arc, Kiid::NIL);
@@ -173,7 +166,6 @@ fn load_arc(reader: &LineReader) -> R<Option<Shape>> {
     Ok(Some(arc))
 }
 
-/// `loadCircle`.
 fn load_circle(reader: &LineReader) -> R<Option<Shape>> {
     let Some(line) = str_compare("C", reader.line()) else { return Ok(None) };
     let mut circle = Shape::new(ShapeKind::Circle, Kiid::NIL);
@@ -193,7 +185,6 @@ enum TextItem {
     Field(Field),
 }
 
-/// `loadText`: a hidden text becomes a user field without text.
 fn load_text(reader: &LineReader, major: i32, minor: i32) -> R<Option<TextItem>> {
     let Some(line) = str_compare("T", reader.line()) else { return Ok(None) };
     let (angle_in_tenths, line) = parse_int(reader, line)?;
@@ -266,7 +257,6 @@ fn load_text(reader: &LineReader, major: i32, minor: i32) -> R<Option<TextItem>>
     Ok(Some(item))
 }
 
-/// `loadRect`.
 fn load_rect(reader: &LineReader) -> R<Option<Shape>> {
     let Some(line) = str_compare("S", reader.line()) else { return Ok(None) };
     let mut rectangle = Shape::new(ShapeKind::Rectangle, Kiid::NIL);
@@ -281,7 +271,6 @@ fn load_rect(reader: &LineReader) -> R<Option<Shape>> {
     Ok(Some(rectangle))
 }
 
-/// `loadPin`.
 fn load_pin(reader: &LineReader) -> R<Option<Pin>> {
     let Some(line) = str_compare("X", reader.line()) else { return Ok(None) };
     let utf8_line = String::from_utf8(line.to_vec()).unwrap_or_default();
@@ -385,7 +374,6 @@ fn load_pin(reader: &LineReader) -> R<Option<Pin>> {
     Ok(Some(pin))
 }
 
-/// `loadPolyLine`.
 fn load_poly_line(reader: &LineReader) -> R<Option<Shape>> {
     let Some(line) = str_compare("P", reader.line()) else { return Ok(None) };
     let mut poly_line = Shape::new(ShapeKind::Poly, Kiid::NIL);
@@ -402,7 +390,6 @@ fn load_poly_line(reader: &LineReader) -> R<Option<Shape>> {
     Ok(Some(poly_line))
 }
 
-/// `loadBezier`. A curve without four points is dropped, as `wxCHECK_MSG` returns no item.
 fn load_bezier(reader: &LineReader) -> R<Option<Shape>> {
     let Some(line) = str_compare("B", reader.line()) else { return Ok(None) };
     let (points, line) = parse_int(reader, line)?;

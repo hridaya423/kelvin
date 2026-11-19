@@ -60,7 +60,6 @@ pub enum VAlign {
     Bottom,
 }
 
-/// A text colour as KiCad stores it: channels 0 to 255 and an alpha from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Color {
     pub r: u8,
@@ -182,7 +181,6 @@ impl Default for DrawingSheet {
 }
 
 impl DrawingSheet {
-    /// The sheet that KiCad uses when a project names no drawing sheet file.
     pub fn default_sheet() -> DrawingSheet {
         DrawingSheet::parse(DEFAULT_DRAWING_SHEET).expect("the built-in drawing sheet is valid")
     }

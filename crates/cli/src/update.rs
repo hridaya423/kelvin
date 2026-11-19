@@ -9,7 +9,6 @@ const USAGE: &str = "usage: kelvin pcb update BOARD [--dry-run] [--relink-footpr
                      [--delete-extra-footprints] [--override-locks] [--no-update-fields] [--remove-extra-fields] \
                      [--transfer-groups]";
 
-/// The flags and the `board.update_from_schematic` options that they set.
 const FLAGS: [(&str, &str, bool); 8] = [
     ("--dry-run", "dry_run", true),
     ("--relink-footprints", "relink_footprints", true),
@@ -25,8 +24,6 @@ fn failure(code: i32, message: String) -> Outcome {
     Outcome { code, stdout: String::new(), stderr: format!("{message}\n") }
 }
 
-/// `kelvin pcb update`: Update PCB from Schematic on the board's project. Unless `--dry-run`, the board is saved in
-/// place, as pcbnew saves it after the update; the schematic is not written.
 pub fn run(args: &[String]) -> Outcome {
     let mut board = None;
     let mut options = Map::new();

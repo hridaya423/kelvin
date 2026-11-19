@@ -35,7 +35,6 @@ pub enum NodeType {
     Virtual,
 }
 
-/// `GRAPH_NODE`. `node_conns` orders connections by creation, where KiCad orders them by address.
 #[derive(Debug, Clone)]
 pub struct GraphNode {
     pub parent: Option<usize>,
@@ -46,7 +45,6 @@ pub struct GraphNode {
     pub ty: NodeType,
 }
 
-/// `GRAPH_CONNECTION`.
 #[derive(Debug, Clone, Copy)]
 pub struct GraphConnection {
     pub n1: usize,
@@ -54,7 +52,6 @@ pub struct GraphConnection {
     pub path: PathConnection,
 }
 
-/// The `BOARD_ITEM` that a creepage shape comes from: a board edge or a copper item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Owner {
     Edge(usize),
@@ -67,14 +64,12 @@ pub struct CreepShape {
     pub parent: Owner,
 }
 
-/// A `PCB_SHAPE` on Edge.Cuts, or one that the provider builds for the outline of an NPTH hole.
 #[derive(Debug, Clone)]
 pub struct BoardEdge {
     pub shape: EdaShape,
     pub item: Option<ItemId>,
 }
 
-/// `CREEPAGE_GRAPH`.
 pub struct CreepageGraph<'g> {
     pub board: &'g ExprBoard<'g>,
     pub board_edge: Vec<BoardEdge>,
@@ -91,7 +86,6 @@ fn poly_points(shape: &EdaShape) -> Vec<V2> {
     shape.poly.iter().filter_map(|polygon| polygon.first()).flat_map(|outline| outline.points.iter().copied()).collect()
 }
 
-/// `SegmentIntersectsBoard`: false when the segment crosses a board edge.
 fn segment_intersects_board(p1: V2, p2: V2, edges: &[BoardEdge], max_error: i32) -> bool {
     for edge in edges {
         let d = &edge.shape;
@@ -163,8 +157,6 @@ fn segment_intersects_board(p1: V2, p2: V2, edges: &[BoardEdge], max_error: i32)
     true
 }
 
-/// A Max-heap `std::priority_queue` as MSVC's `push_heap` and `pop_heap` build it. The comparator reads the live
-/// distances, so an entry whose distance falls after it was pushed sits where the old distance put it.
 struct DijkstraQueue {
     heap: Vec<usize>,
 }
@@ -240,7 +232,6 @@ impl<'g> CreepageGraph<'g> {
         self.board.design.max_error
     }
 
-    /// `TransformEdgeToCreepShapes`.
     pub fn transform_edge_to_creep_shapes(&mut self) {
         let max_error = self.max_error();
         let cutouts: Vec<Box2I> = self
@@ -324,7 +315,6 @@ impl<'g> CreepageGraph<'g> {
         self.shape_collection.extend(shapes);
     }
 
-    /// `RemoveDuplicatedShapes`: of equivalent shapes, the last one in sorted order stays.
     pub fn remove_duplicated_shapes(&mut self) {
         self.shape_collection.sort_by_key(|shape| super::creepage_shapes::compare_key(&shape.geom));
         let mut kept: Vec<CreepShape> = Vec::new();
@@ -337,7 +327,6 @@ impl<'g> CreepageGraph<'g> {
         self.shape_collection = kept;
     }
 
-    /// `TransformCreepShapesToNodes`.
     pub fn transform_creep_shapes_to_nodes(&mut self) {
         for index in 0..self.shape_collection.len() {
             let geom = self.shape_collection[index].geom;
@@ -382,13 +371,11 @@ impl<'g> CreepageGraph<'g> {
         connection
     }
 
-    /// `AddConnection( aN1, aN2 )`: a zero-weight connection, which the marker path does not show.
     fn add_hidden_connection(&mut self, n1: usize, n2: usize) {
         let path = PathConnection { a1: self.nodes[n1].pos.to_v2d(), a2: self.nodes[n2].pos.to_v2d(), weight: 0.0 };
         self.add_connection(n1, n2, path);
     }
 
-    /// Drops the nodes, connections and shapes that the per-net-pair test added after the board edges.
     pub fn truncate(&mut self, node_count: usize, connection_count: usize, shape_count: usize) {
         for index in connection_count..self.connections.len() {
             let GraphConnection { n1, n2, .. } = self.connections[index];
@@ -407,7 +394,6 @@ impl<'g> CreepageGraph<'g> {
             .collect();
     }
 
-    /// `Addshape`.
     pub fn add_shape(&mut self, shape: &Shape, connect_to: usize, parent: Owner) {
         let segment = |a: V2, b: V2| Shape::Segment(ShapeSegment::new(a, b, 0));
         let (geom, ty) = match shape {
@@ -498,7 +484,6 @@ impl<'g> CreepageGraph<'g> {
         self.add_hidden_connection(node, connect_to);
     }
 
-    /// `AddNetElements`.
     pub fn add_net_elements(&mut self, net_code: i32, layer: PcbLayerId) -> usize {
         let virtual_node = self.add_node_virtual();
         self.nodes[virtual_node].net = net_code;
@@ -540,7 +525,6 @@ impl<'g> CreepageGraph<'g> {
         virtual_node
     }
 
-    /// `PATH_CONNECTION::isValid`.
     fn is_valid(&self, pc: &PathConnection, layer: PcbLayerId, tracks: &[Seg]) -> bool {
         let Some(outline) = &self.board_outline else { return true };
         let (a1, a2) = (pc.a1.to_v2(), pc.a2.to_v2());
@@ -561,7 +545,6 @@ impl<'g> CreepageGraph<'g> {
         true
     }
 
-    /// `GeneratePaths`. The parent pairs and the work items run in one thread, in the order the parents were met.
     pub fn generate_paths(&mut self, max_weight: f64, layer: PcbLayerId) {
         let board = self.board;
         let pcb = board.board;
@@ -703,7 +686,6 @@ impl<'g> CreepageGraph<'g> {
         }
     }
 
-    /// `CREEP_SHAPE::ConnectChildren` and its `BE_SHAPE_CIRCLE` and `BE_SHAPE_ARC` overrides.
     pub fn connect_children(&mut self, a1: usize, a2: usize) {
         let geom = self.shape_collection[self.nodes[a1].parent.expect("a child node has a parent")].geom;
         let (p1, p2) = (self.nodes[a1].pos, self.nodes[a2].pos);
@@ -749,7 +731,6 @@ impl<'g> CreepageGraph<'g> {
         self.add_connection(a1, a2, PathConnection { a1: p1.to_v2d(), a2: p2.to_v2d(), weight, ..PathConnection::default() });
     }
 
-    /// The overlapping-cutout test of `ConnectChildren`: nine samples of the arc must lie inside the outline.
     fn arc_inside_board(&self, center: V2, radius: i32, start: f64, delta: f64) -> bool {
         let Some(outline) = self.board_outline.as_ref().filter(|_| self.has_overlapping_cutouts) else { return true };
         let tol = self.max_error() + 1000;
@@ -763,7 +744,6 @@ impl<'g> CreepageGraph<'g> {
         })
     }
 
-    /// `Solve`: Dijkstra from `from` to `to`; the path runs from `to` back to `from`.
     pub fn solve(&self, from: usize, to: usize) -> (f64, Vec<usize>) {
         if from == to {
             return (0.0, Vec::new());

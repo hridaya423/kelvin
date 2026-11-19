@@ -86,7 +86,6 @@ fn placement_corner_d(array: &mut [i32], nr: i32, nc: i32, p: i32) {
     placement_bit(array, nr, nc, 1, nc - 1, p, 0);
 }
 
-/// `dm_placement`: the Annex F placement algorithm.
 fn placement(array: &mut [i32], nr: i32, nc: i32) {
     let mut p = 1;
     let mut r = 4;
@@ -145,7 +144,6 @@ fn placement(array: &mut [i32], nr: i32, nc: i32) {
     }
 }
 
-/// `dm_ecc`: calculate and append the ECC codewords, and interleave.
 fn ecc(binary: &mut [u8], bytes: usize, datablock: usize, rsblock: usize, skew: bool) {
     let blocks = (bytes + 2) / datablock;
     let rsblocks = rsblock * blocks;
@@ -201,7 +199,6 @@ fn is_edifact(input: u8) -> bool {
     (b' '..=b'^').contains(&input)
 }
 
-/// `dm_get_symbolsize` with `option_2` and `option_3` unset.
 fn get_symbolsize(minimum: usize) -> usize {
     if minimum > 1304 {
         return if minimum <= 1558 { DMSIZESCOUNT - 1 } else { 0 };
@@ -216,13 +213,11 @@ fn get_symbolsize(minimum: usize) -> usize {
     i
 }
 
-/// `dm_codewords_remaining`: may be negative.
 fn codewords_remaining(tp: usize, process_p: usize) -> i32 {
     let symbolsize = get_symbolsize(tp + process_p);
     DM_MATRIXBYTES[symbolsize] as i32 - tp as i32
 }
 
-/// `dm_c40text_cnt`.
 fn c40text_cnt(current_mode: u8, input: u8) -> i32 {
     let mut cnt = 1;
     let mut input = input;
@@ -314,7 +309,6 @@ struct Edge {
     previous: u16,
 }
 
-/// `dm_last_ascii`.
 fn last_ascii(source: &[u8], from: usize) -> i32 {
     let length = source.len();
     if length - from.min(length) > 4 || from >= length {
@@ -350,7 +344,6 @@ fn last_ascii(source: &[u8], from: usize) -> i32 {
     }
 }
 
-/// `dm_getEndMode`.
 fn get_end_mode(source: &[u8], mode: u8, from: usize, len: usize, size: i32) -> u8 {
     if mode == DM_EDIFACT {
         if len < 4 {
@@ -367,7 +360,6 @@ fn get_end_mode(source: &[u8], mode: u8, from: usize, len: usize, size: i32) -> 
     mode
 }
 
-/// `dm_getNumberOfC40Words`: returns the codeword count and the number of characters encoded.
 fn number_of_c40_words(source: &[u8], from: usize, mode: u8) -> (i32, usize) {
     let length = source.len();
     let mut thirds_count = 0;
@@ -390,7 +382,6 @@ fn number_of_c40_words(source: &[u8], from: usize, mode: u8) -> (i32, usize) {
     (0, 0)
 }
 
-/// `dm_new_Edge`.
 fn new_edge(source: &[u8], edges: &[Edge], mode: u8, from: usize, len: usize, previous: Option<usize>, cwds: i32) -> Edge {
     let length = source.len();
     let mut edge = Edge { mode, end_mode: mode, len: len as u16, bytes: 0, ..Edge::default() };
@@ -478,7 +469,6 @@ fn new_edge(source: &[u8], edges: &[Edge], mode: u8, from: usize, len: usize, pr
     edge
 }
 
-/// `dm_addEdge`.
 fn add_edge(source: &[u8], edges: &mut [Edge], mode: u8, from: usize, len: usize, previous: Option<usize>, cwds: i32) {
     let edge = new_edge(source, edges, mode, from, len, previous, cwds);
     let vertex_index = from + len;
@@ -488,7 +478,6 @@ fn add_edge(source: &[u8], edges: &mut [Edge], mode: u8, from: usize, len: usize
     }
 }
 
-/// `dm_addEdges`.
 fn add_edges(source: &[u8], edges: &mut [Edge], from: usize, previous: Option<usize>) {
     let length = source.len();
     if previous.map_or(true, |p| edges[p].end_mode != DM_EDIFACT) {
@@ -522,7 +511,6 @@ fn add_edges(source: &[u8], edges: &mut [Edge], from: usize, previous: Option<us
     }
 }
 
-/// `dm_define_mode`: calculate optimized encoding modes.
 fn define_mode(source: &[u8]) -> Vec<u8> {
     let length = source.len();
     let mut edges = vec![Edge::default(); (length + 1) * DM_NUM_MODES];
@@ -573,7 +561,6 @@ struct Encoder {
 }
 
 impl Encoder {
-    /// `dm_minimalenc`.
     fn minimalenc(&mut self, source: &[u8]) -> Result<(), ZintError> {
         let length = source.len();
         if length == 0 {
@@ -697,7 +684,6 @@ impl Encoder {
         Ok(())
     }
 
-    /// `dm_encode`.
     fn encode(&mut self, source: &[u8], eci: i32) -> Result<(), ZintError> {
         let length = source.len();
         if eci > 0 {
@@ -804,7 +790,6 @@ impl Encoder {
     }
 }
 
-/// `dm_encode_segs` for one segment without Structured Append, GS1, or Reader Initialisation.
 fn encode_segs(source: &[u8], eci: i32) -> Result<Vec<u8>, ZintError> {
     if source.len() > 3116 {
         return Err(error(719, format!("Input length {} too long (maximum 3116)", source.len())));
@@ -827,7 +812,6 @@ fn encode_segs(source: &[u8], eci: i32) -> Result<Vec<u8>, ZintError> {
     Ok(encoder.target)
 }
 
-/// `dm_add_tail`: add pad codewords.
 fn add_tail(binary: &mut [u8], tp: usize, tail_length: usize) {
     let mut tp = tp;
     binary[tp] = 129;
@@ -840,7 +824,6 @@ fn add_tail(binary: &mut [u8], tp: usize, tail_length: usize) {
     }
 }
 
-/// `dm_ecc200` and `datamatrix`.
 pub fn datamatrix(symbol: &mut Symbol, source: &[u8]) -> Result<(), ZintError> {
     let data = encode_segs(source, symbol.eci)?;
     let binlen = data.len();

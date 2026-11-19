@@ -58,7 +58,6 @@ pub fn parse_symbol_lib(source: &str) -> Result<SymbolLib, SchError> {
     Ok(lib)
 }
 
-/// `aSymbolLibMap[ symbol->GetName() ] = symbol`: a later symbol of the same name replaces the earlier one.
 pub fn insert_symbol(symbols: &mut Vec<LibSymbol>, symbol: LibSymbol) {
     match symbols.iter_mut().find(|existing| existing.name == symbol.name) {
         Some(existing) => *existing = symbol,
@@ -204,7 +203,6 @@ fn parse_pin_numbers(list: &List<'_>, symbol: &mut LibSymbol) -> R<()> {
     Ok(())
 }
 
-/// The arguments after an optional leading `private` keyword.
 fn private_prefix<'b, 'a>(args: &'b [Node<'a>], private: &mut bool) -> &'b [Node<'a>] {
     match args.first() {
         Some(node) if token(node) == Some("private") => {
@@ -350,7 +348,6 @@ pub fn xy_inv(list: &List<'_>, index: usize) -> R<V2> {
     Ok(V2::new(point.x, -point.y))
 }
 
-/// The `stroke` and `fill` children every library shape shares.
 fn parse_shape_style(child: &List<'_>, shape: &mut Shape, stroke: &mut Stroke) -> R<bool> {
     match child.name() {
         "stroke" => {
@@ -498,7 +495,6 @@ fn parse_symbol_poly_line(list: &List<'_>) -> R<Shape> {
     Ok(poly)
 }
 
-/// `EDA_SHAPE::SetPosition` of a rectangle: a move of both corners.
 pub fn move_rectangle_to(shape: &mut Shape, position: V2) {
     let delta = position - shape.start;
     shape.start = position;
@@ -569,7 +565,6 @@ fn pin_shape(node: Option<&Node<'_>>, offset: usize) -> R<PinShape> {
     })
 }
 
-/// A pin name or number: `~` is empty before 20250318, and the overbar notation changed at 20210606.
 fn pin_text(r: &Reader, list: &List<'_>) -> R<String> {
     if r.version < 20250318 && raw_arg(list, 0)? == "~" {
         Ok(String::new())
@@ -639,7 +634,6 @@ fn parse_symbol_pin(r: &Reader, list: &List<'_>) -> R<Pin> {
     Ok(pin)
 }
 
-/// A hidden library text is no longer supported; KiCad turns it into an empty user field, which is `None` here.
 fn parse_symbol_text(r: &Reader, list: &List<'_>) -> R<Option<Text>> {
     let mut text = Text::new(Kiid::NIL);
     let args = private_prefix(list.args(), &mut text.private);

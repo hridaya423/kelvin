@@ -7,8 +7,6 @@ use super::stream::Iss;
 
 const M_PI: f64 = std::f64::consts::PI;
 
-/// The arc of a polyline point that `x y ab aa ax1 ay1 ax2 ay2` describes: the start point and the end point with
-/// the arc, both shifted by `(xloc, yloc)`.
 fn bbox_arc_points(xloc: f64, yloc: f64, start_angle_tenths: i32, delta_angle_tenths: i32, bbox: [f64; 4]) -> [ArcPoint; 2] {
     let [bbox_min_x, bbox_min_y, bbox_max_x, bbox_max_y] = bbox;
     let cx = (bbox_min_x + bbox_max_x) / 2.0;

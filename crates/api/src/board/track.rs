@@ -34,7 +34,6 @@ fn unpack_solder_mask(overrides: Option<&bt::SolderMaskOverrides>) -> (bool, Opt
     }
 }
 
-/// `PCB_TRACK::Serialize`.
 pub fn pack_track(ctx: &BoardCtx, track: &Track) -> bt::Track {
     bt::Track {
         id: pack_kiid(track.uuid),
@@ -49,7 +48,6 @@ pub fn pack_track(ctx: &BoardCtx, track: &Track) -> bt::Track {
     }
 }
 
-/// `PCB_TRACK::Deserialize` into a new track.
 pub fn unpack_track(msg: &bt::Track, nets: &mut Nets) -> Track {
     let (has_solder_mask, local_solder_mask_margin) = unpack_solder_mask(msg.solder_mask.as_ref());
     Track {
@@ -66,7 +64,6 @@ pub fn unpack_track(msg: &bt::Track, nets: &mut Nets) -> Track {
     }
 }
 
-/// `PCB_ARC::Serialize`. An arc is a track with a `mid`.
 pub fn pack_arc(ctx: &BoardCtx, arc: &Track) -> bt::Arc {
     bt::Arc {
         id: pack_kiid(arc.uuid),
@@ -82,7 +79,6 @@ pub fn pack_arc(ctx: &BoardCtx, arc: &Track) -> bt::Arc {
     }
 }
 
-/// `PCB_ARC::Deserialize` into a new arc.
 pub fn unpack_arc(msg: &bt::Arc, nets: &mut Nets) -> Track {
     let (has_solder_mask, local_solder_mask_margin) = unpack_solder_mask(msg.solder_mask.as_ref());
     Track {
@@ -99,7 +95,6 @@ pub fn unpack_arc(msg: &bt::Arc, nets: &mut Nets) -> Track {
     }
 }
 
-/// `PCB_VIA::Serialize`: the padstack's layer set, which vias do not use, gives way to `GetLayerSet`.
 pub fn pack_via(ctx: &BoardCtx, via: &Via) -> bt::Via {
     let mut pad_stack = pack_padstack(ctx, &via.padstack, None);
     let design = &ctx.board.design;
@@ -118,7 +113,6 @@ pub fn pack_via(ctx: &BoardCtx, via: &Via) -> bt::Via {
     }
 }
 
-/// `PCB_VIA::Deserialize` over `via`, a new via. `None` when the padstack does not unpack.
 pub fn unpack_via(msg: &bt::Via, mut via: Via, nets: &mut Nets) -> Option<Via> {
     via.uuid = unpack_kiid(msg.id.as_ref());
     via.pos = unpack_vector2(msg.position.as_ref());
@@ -139,7 +133,6 @@ pub fn unpack_via(msg: &bt::Via, mut via: Via, nets: &mut Nets) -> Option<Via> {
     Some(via)
 }
 
-/// `unpackOptional`: the true value, the false value, or anything else for "not set".
 fn unpack_optional(value: i32, (true_value, false_value): (i32, i32)) -> Option<bool> {
     if value == true_value {
         Some(true)
@@ -202,7 +195,6 @@ fn pack_post_machining(props: &PostMachining) -> bt::PostMachiningProperties {
     bt::PostMachiningProperties { mode, size: props.size, depth: props.depth, angle: props.angle }
 }
 
-/// The model has no "not post-machined" mode: the file format writes nothing for it, so it reads as none.
 fn unpack_post_machining(props: &mut PostMachining, proto: &bt::PostMachiningProperties) {
     props.mode = match proto.mode() {
         bt::ViaDrillPostMachiningMode::VdpmCounterbore => Some(PostMachiningMode::Counterbore),
@@ -239,7 +231,6 @@ fn pack_copper_layer(ctx: &BoardCtx, padstack: &Padstack, layer: PcbLayerId, foo
     }
 }
 
-/// `PADSTACK::Serialize( PadStack& )`. `footprint` is the pad's parent footprint, the parent of its custom shapes.
 pub fn pack_padstack(ctx: &BoardCtx, padstack: &Padstack, footprint: Option<Kiid>) -> bt::PadStack {
     let mut proto = bt::PadStack {
         r#type: padstack_mode_to_proto(padstack.mode) as i32,
@@ -314,7 +305,6 @@ fn thermals(settings: &mut Option<bt::ZoneConnectionSettings>) -> &mut bt::Therm
     settings.get_or_insert_with(Default::default).thermal_spokes.get_or_insert_with(Default::default)
 }
 
-/// `PADSTACK::unpackCopperLayer`: `false` for a layer that the padstack's mode has no entry for.
 fn unpack_copper_layer(padstack: &mut Padstack, proto: &bt::PadStackLayer, nets: &mut Nets) -> bool {
     let layer = layer_from_proto(proto.layer);
     if padstack.mode == PadstackMode::Normal && layer != F_CU {
@@ -350,8 +340,6 @@ fn unpack_copper_layer(padstack: &mut Padstack, proto: &bt::PadStackLayer, nets:
     true
 }
 
-/// `PADSTACK::Deserialize( const PadStack& )`. `false` when a copper layer does not fit the mode; what came before
-/// stays unpacked, as in KiCad.
 pub fn unpack_padstack(padstack: &mut Padstack, proto: &bt::PadStack, nets: &mut Nets) -> bool {
     padstack.mode = padstack_mode_from_proto(proto.r#type());
     padstack.layer_set = unpack_layer_set(&proto.layers);

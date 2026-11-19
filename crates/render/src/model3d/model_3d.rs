@@ -7,7 +7,6 @@ use kelvin_engine::pcb::model3d::viewer::board_adapter::Bbox3d;
 
 use super::grid::LineSegment;
 
-/// `MATERIAL_MODE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MaterialMode {
     Normal,
@@ -25,8 +24,6 @@ impl MaterialMode {
     }
 }
 
-/// `MODEL_3D::VERTEX` with the one colour that the material mode draws: `m_cad_color` in the CAD mode, `m_color`
-/// otherwise. The normal is scaled to bytes, as KiCad gives it to `glNormalPointer`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct ModelVertex {
@@ -35,7 +32,6 @@ pub struct ModelVertex {
     pub color: [u8; 4],
 }
 
-/// `MODEL_3D::MATERIAL`: the material with the index range of its triangles and the box of its meshes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ModelMaterial {
     pub material: SMaterial,
@@ -50,21 +46,18 @@ impl ModelMaterial {
     }
 }
 
-/// `MODEL_3D`: the meshes grouped by material in one vertex and one index list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model3d {
     pub materials: Vec<ModelMaterial>,
     pub vertices: Vec<ModelVertex>,
     pub indices: Vec<u32>,
     pub model_bbox: Bbox3d,
-    /// The lines of `DrawBboxes`: the box of each mesh in the colour of its material or the mean of its vertex colours.
     pub mesh_bbox_lines: Vec<LineSegment>,
     pub have_opaque_meshes: bool,
     pub have_transparent_meshes: bool,
     pub material_mode: MaterialMode,
 }
 
-/// The empty `BBOX_3D` of `Reset`.
 pub const EMPTY_BBOX: Bbox3d = Bbox3d { min: [f32::MAX; 3], max: [-f32::MAX; 3] };
 
 pub fn bbox_is_initialized(bbox: &Bbox3d) -> bool {
@@ -82,7 +75,6 @@ pub fn bbox_center(bbox: &Bbox3d) -> [f32; 3] {
     std::array::from_fn(|axis| (bbox.max[axis] + bbox.min[axis]) * 0.5)
 }
 
-/// `BBOX_3D::Inside( const BBOX_3D& )`: both corners of `other` are in `bbox`.
 pub fn bbox_inside(bbox: &Bbox3d, other: &Bbox3d) -> bool {
     let inside = |p: &[f32; 3]| (0..3).all(|axis| p[axis] >= bbox.min[axis] && p[axis] <= bbox.max[axis]);
     inside(&other.min) && inside(&other.max)
@@ -92,14 +84,12 @@ fn rgb_to_gray(color: [f32; 3]) -> f32 {
     color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722
 }
 
-/// `MaterialDiffuseToColorCAD`: a grey of four steps with an eighth of the colour.
 pub fn material_diffuse_to_color_cad(diffuse: [f32; 3]) -> [f32; 3] {
     let luminance = ((((4.0 * rgb_to_gray(diffuse)) as u32) as f32 + 0.5) / 4.0 * 1.0).min(1.0);
     let max_value = diffuse[0].max(diffuse[1]).max(diffuse[2]).max(f32::EPSILON);
     diffuse.map(|c| c / max_value * 0.125 + luminance * 0.875)
 }
 
-/// `MODEL_3D::MakeBbox`: the twelve edges of the box, in the colour as the vertex buffer stores it (bytes).
 pub fn make_bbox(bbox: &Bbox3d, color: [f32; 4]) -> Vec<LineSegment> {
     let (min, max) = (bbox.min, bbox.max);
     let corners = [
@@ -129,8 +119,6 @@ struct MeshGroup {
 }
 
 impl Model3d {
-    /// `MODEL_3D::MODEL_3D`: a mesh with a material index out of range or no geometry is left out, a triangle with a
-    /// vertex index out of range is skipped.
     pub fn new(model: &S3dModel, material_mode: MaterialMode) -> Model3d {
         let mut materials: Vec<ModelMaterial> = model
             .materials

@@ -8,8 +8,6 @@ use kelvin_engine::sch::erc::describe::Units;
 
 use crate::{corpus, run_with_timeout};
 
-/// `cargo xtask import-misc kicad_legacy_sch [filter]`. The boards of this stream's importers go through
-/// `cargo xtask import-compare <format>`.
 pub fn compare(args: &[&str]) -> ExitCode {
     if args.first() != Some(&LEGACY_SCHEMATIC) {
         eprintln!("usage: cargo xtask import-misc {LEGACY_SCHEMATIC} [filter]");
@@ -20,10 +18,8 @@ pub fn compare(args: &[&str]) -> ExitCode {
 
 const LEGACY_SCHEMATIC: &str = "kicad_legacy_sch";
 
-/// Files of a project directory that neither program reads for a schematic; the private copy leaves them out.
 const UNREAD_EXTENSIONS: [&str; 12] = ["brd", "kicad_pcb", "step", "wrl", "gbr", "drl", "png", "pdf", "svg", "zip", "ps", "dxf"];
 
-/// The legacy schematic files of the corpus that no other legacy file of their directory names as a sheet.
 fn legacy_schematic_roots() -> Vec<PathBuf> {
     let files: Vec<(PathBuf, Vec<u8>)> = corpus(&["sch"])
         .into_iter()
@@ -41,7 +37,6 @@ fn legacy_schematic_roots() -> Vec<PathBuf> {
     files.iter().map(|(path, _)| path.clone()).filter(|path| !named_as_sheet(path)).collect()
 }
 
-/// A private copy of the files of the root's directory, without its subdirectories.
 fn copy_project(root: &Path, work: &Path) -> PathBuf {
     let _ = fs::remove_dir_all(work);
     fs::create_dir_all(work).expect("create work directory");
@@ -62,10 +57,6 @@ fn kicad_cli(args: &[&str], out: &Path, file: &Path) -> bool {
     run_with_timeout(&mut command, Duration::from_secs(600))
 }
 
-/// One ERC violation without uuids, which a legacy file does not store: sheet path, type, severity, description, and
-/// the description and position of each item. A violation of a type whose items KiCad picks by heap address keeps
-/// only the number of its items. A violation of a type whose items KiCad picks by the lowest uuid among the items of
-/// one name (`TestSameLocalGlobalLabel`) keeps no position: the legacy reader gives each label and pin a random uuid.
 type Violation = (String, String, String, String, Vec<(String, String, String)>);
 
 const LOWEST_UUID_TYPES: [&str; 1] = ["same_local_global_label"];
@@ -96,10 +87,6 @@ fn violations(report: &str) -> Vec<Violation> {
     out
 }
 
-/// `cargo xtask import-misc kicad_legacy_sch [filter]`: each legacy schematic root, loaded by Kelvin, against
-/// `kicad-cli` on a private copy of its directory. `sch upgrade` cannot convert a legacy file in KiCad 10 (it loads
-/// the file a second time with the S-expression reader), so the gate compares what reads the loaded schematic: the
-/// SVG plot of every sheet and the ERC report, as a set.
 fn compare_legacy_schematics(filter: Option<&str>) -> ExitCode {
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("import-misc").join(LEGACY_SCHEMATIC);
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");

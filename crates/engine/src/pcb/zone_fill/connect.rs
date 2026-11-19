@@ -7,13 +7,10 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::vertex_set::VertexSet;
 use crate::geom::V2;
 
-/// `ADVANCED_CFG::m_TriangulateSimplificationLevel`.
 const TRIANGULATE_SIMPLIFICATION_LEVEL: i32 = 50;
 
-/// `RESULTS`: outline 1, outline 2, vertex 1, vertex 2, in the order of `RESULTS::operator<`.
 type Connection = (i32, i32, i32, i32);
 
-/// `VERTEX_CONNECTOR`: every outline in one vertex list, each vertex tagged with its outline.
 struct VertexConnector {
     set: VertexSet,
     results: BTreeSet<Connection>,
@@ -44,8 +41,6 @@ impl VertexConnector {
         VertexConnector { set, results: BTreeSet::new(), outline_distances, dist }
     }
 
-    /// `VERTEX_CONNECTOR::getPoint`: the nearest convex vertex closer than the distance that is not a near neighbour
-    /// along its own contour.
     fn get_point(&self, pt: usize) -> Option<usize> {
         let set = &self.set;
         let a = set.v(pt);
@@ -91,7 +86,6 @@ impl VertexConnector {
         retval
     }
 
-    /// `VERTEX_CONNECTOR::FindResults`.
     fn find_results(&mut self) {
         if self.set.vertices.is_empty() {
             return;
@@ -127,8 +121,6 @@ impl VertexConnector {
     }
 }
 
-/// `ZONE_FILLER::connect_nearby_polys`: outlines that come closer than `distance` get a zero-width link, so that
-/// the re-inflation joins them.
 pub(super) fn connect_nearby_polys(polys: &mut ShapePolySet, distance: i32) {
     if polys.outline_count() < 1 {
         return;

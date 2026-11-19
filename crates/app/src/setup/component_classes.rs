@@ -9,7 +9,6 @@ use super::{Body, Fault, body_mut, dialog, toggle_menu};
 use crate::shell::{State, icons};
 use crate::theme::{Colors, radius, text as ty};
 
-/// The condition types in the order of the add menu, with the menu label, the row title, and the second field's title.
 const TYPES: [(&str, &str, &str, Option<&str>); 7] = [
     ("REFERENCE", "Add Reference Condition", "Reference:", None),
     ("FOOTPRINT", "Add Footprint Condition", "Footprint:", None),

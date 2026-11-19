@@ -14,10 +14,8 @@ use crate::sch::wires;
 use super::super::{sch_edit, sch_item};
 use super::{Drag, ENDPOINT, IS_NEW, Kind, Mode, Node, SELECTED_BY_DRAG, STARTPOINT, line_angle, mid_point, new_line, sheet_border_arc};
 
-/// The rank of `SCH_SHEET_PIN_T` among the item types that `SchItem::type_rank` numbers.
 const SHEET_PIN_RANK: u8 = 21;
 
-/// `sheetBorderPos`: the point and the edge at a distance along a sheet border, clockwise from the top-left corner.
 fn sheet_border_pos(sheet: &Sheet, arc: i64) -> (V2, SheetSide) {
     let (left, top) = (i64::from(sheet.position.x), i64::from(sheet.position.y));
     let (w, h) = (i64::from(sheet.size.x), i64::from(sheet.size.y));
@@ -40,9 +38,6 @@ fn sheet_border_pos(sheet: &Sheet, arc: i64) -> (V2, SheetSide) {
 }
 
 impl Drag<'_> {
-    /// `SCH_MOVE_TOOL::performItemMove` for the first motion of a drag, which starts at a zero offset: the X part of
-    /// the offset, then the Y part, each over the selection sorted by type and position. Only the DRAG mode bends
-    /// lines.
     pub(super) fn perform_item_move(&mut self, delta: V2) {
         let (mut x_bends, mut y_bends) = (1, 1);
         for split in [V2::new(delta.x, 0), V2::new(0, delta.y)] {
@@ -88,7 +83,6 @@ impl Drag<'_> {
         }
     }
 
-    /// `SELECTION::GetItemsSortedByTypeAndXY`.
     fn sorted_selection(&self, left_before_right: bool, top_before_bottom: bool) -> Vec<Node> {
         let mut sorted = self.selection.clone();
         sorted.sort_by(|&a, &b| {
@@ -103,7 +97,6 @@ impl Drag<'_> {
         sorted
     }
 
-    /// `SCH_MOVE_TOOL::moveItem` in DRAG mode, with `MoveSchematicItem` for lines and sheet pins.
     pub(super) fn move_item(&mut self, node: Node, delta: V2) {
         match node {
             Node::Item(index) => match self.kind(node) {
@@ -142,7 +135,6 @@ impl Drag<'_> {
         sch_item::move_item(&mut self.items[label], delta);
     }
 
-    /// The loop of `performItemMove` that sets the dragged end of each line on a sheet pin to the pin's position.
     fn pull_lines_to_sheet_pins(&mut self) {
         let pins: Vec<(Node, usize, bool)> = self.special_case_sheet_pins.iter().map(|(&pin, &(line, at_start))| (pin, line, at_start)).collect();
         for (pin, line, at_start) in pins {
@@ -157,7 +149,6 @@ impl Drag<'_> {
         }
     }
 
-    /// The loop of `performItemMove` that keeps each label on the line it was attached to.
     fn follow_special_case_labels(&mut self, split: V2) {
         let labels: Vec<usize> = self.special_case_labels.keys().copied().collect();
         for label in labels {
@@ -200,7 +191,6 @@ impl Drag<'_> {
         self.stored_angle.get(&line).copied().unwrap_or(EdaAngle::degrees(0.0))
     }
 
-    /// `SCH_MOVE_TOOL::orthoLineDrag` in the 90-degree line mode.
     fn ortho_line_drag(&mut self, line: usize, split: V2, x_bends: &mut i32, y_bends: &mut i32) {
         let split_angle = EdaAngle::from_vector(split);
         let current = self.line(line).clone();
@@ -257,8 +247,6 @@ impl Drag<'_> {
         }
     }
 
-    /// The branch of `orthoLineDrag` that lengthens or shortens a connected line in the direction of the move, and
-    /// merges the bend lines again when they come back to zero length.
     fn drag_found_line(&mut self, line: usize, found: usize, split: V2, start_drags: bool, unselected_end: V2) {
         let found_node = Node::Item(found);
         if !self.has(found_node, IS_NEW) && !self.is_selected(found_node) && !self.changed_drag_lines.contains(&found) {
@@ -310,7 +298,6 @@ impl Drag<'_> {
         }
     }
 
-    /// The branch of `orthoLineDrag` that adds two lines, a bend, between the unselected end and the place it left.
     fn add_bend(&mut self, line: usize, current: &crate::sch::items::Line, split: V2, ends: (V2, V2), bends: (&mut i32, &mut i32)) {
         let (selected_end, unselected_end) = ends;
         let (x_bends, y_bends) = bends;
@@ -357,7 +344,6 @@ impl Drag<'_> {
         self.line_connection_cache.insert(line, vec![Node::Item(b)]);
     }
 
-    /// `SCH_MOVE_TOOL::spreadMovingSheetPinGroups`.
     fn spread_moving_sheet_pin_groups(&mut self) {
         let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
         for &node in &self.selection {

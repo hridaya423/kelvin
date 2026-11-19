@@ -16,7 +16,6 @@ use crate::settings::color4d::Color4d;
 
 use super::{Connectivity, NetClassStyle, NetInfo, line_style_of};
 
-/// `NETCLASS::GetHumanReadableName` of the net class made of `constituents`.
 fn human_readable_name(constituents: &[String]) -> String {
     match constituents {
         [one] => one.clone(),
@@ -27,9 +26,6 @@ fn human_readable_name(constituents: &[String]) -> String {
     }
 }
 
-/// The style of `NET_SETTINGS::GetEffectiveNetClass`: one class as it is, or a composite that takes each parameter from
-/// the highest-priority constituent that has it and the missing widths from `Default`. `default` is the `Default`
-/// class, which has every parameter and no schematic colour.
 fn effective_style(constituents: &[String], classes: &[NetClass], default: &NetClassStyle) -> NetClassStyle {
     let mils = |value: f64| crate::geom::util::ki_round(value * super::MILS as f64);
     let mut style = NetClassStyle { wire_width: default.wire_width, bus_width: default.bus_width, color: Color4d::UNSPECIFIED, line_style: line_style_of(0) };
@@ -58,14 +54,11 @@ fn effective_style(constituents: &[String], classes: &[NetClass], default: &NetC
     style
 }
 
-/// The project's `Default` net class. `GetSchematicColor` of the default class is unspecified.
 pub fn default_net_class_style(settings: &NetSettings) -> NetClassStyle {
     let style = settings.classes.iter().find(|class| class.name == DEFAULT).map_or_else(NetClassStyle::default, NetClassStyle::from_net_class);
     NetClassStyle { color: Color4d::UNSPECIFIED, ..style }
 }
 
-/// The connection of each connectable item on each sheet, by sheet index of `SCHEMATIC::Hierarchy()` (the order of
-/// `loaded.hierarchy`) and item UUID, from the connection graph that `LoadSchematic` leaves.
 pub fn plot_connectivity(loaded: &LoadedSchematic) -> Connectivity {
     let design = new_design(loaded);
     let table = build_items(&design, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);

@@ -5,8 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Repo, VcsError};
 
-/// `CommitDetails`: one commit of the log. `date` is the author time in seconds since 1970; `date_text` formats it as
-/// KiCad does (`%Y-%b-%d %H:%M:%S`) in UTC. KiCad prints local time on Windows and UTC elsewhere.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitDetails {
     pub sha: String,
@@ -17,8 +15,6 @@ pub struct CommitDetails {
     pub date_text: String,
 }
 
-/// `KIGIT_COMMON::GetDifferentFiles`: files that changed only in the local commits, and files that changed only in
-/// the commits of the upstream branch.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DifferentFiles {
     pub ahead: BTreeSet<String>,
@@ -38,7 +34,6 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (year, month, day)
 }
 
-/// `getFormattedCommitDate` in UTC.
 pub fn format_commit_date(seconds: i64) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let (year, month, day) = civil_from_days(seconds.div_euclid(86_400));
@@ -51,8 +46,6 @@ fn first_line(message: &str) -> &str {
 }
 
 impl Repo {
-    /// The commits that are reachable from `rev`, newest commit time first, at most `limit` of them. A branch without
-    /// a commit has an empty log.
     pub fn log(&self, rev: &str, limit: usize) -> Result<Vec<CommitDetails>, VcsError> {
         if rev.starts_with('-') {
             return Err(VcsError::Git { command: "log".to_string(), code: None, message: "a revision does not start with a hyphen".to_string() });
@@ -84,9 +77,6 @@ impl Repo {
             .collect())
     }
 
-    /// `KIGIT_COMMON::GetBranchNames`: the current branch first, then the others from the newest tip to the oldest.
-    /// A branch whose tip has the commit time of another branch that the loop met first is left out, as in KiCad's
-    /// map keyed by commit time.
     pub fn branch_names(&self) -> Vec<String> {
         let Some(list) = self.git().try_run(&["for-each-ref", "--format=%(refname)%09%(committerdate:unix)%09%(HEAD)", "refs/heads"]) else {
             return Vec::new();
@@ -106,7 +96,6 @@ impl Repo {
         current.into_iter().chain(by_time.into_values().rev()).collect()
     }
 
-    /// `KIGIT_COMMON::GetProjectDirs`: the project files of the tree of HEAD, the fewest directories first.
     pub fn project_dirs(&self) -> Vec<String> {
         if self.git().head_is_unborn() {
             return Vec::new();
@@ -133,8 +122,6 @@ impl Repo {
         list.split('\0').filter(|path| !path.is_empty()).map(str::to_string).collect()
     }
 
-    /// `KIGIT_COMMON::GetDifferentFiles`. Both sets are empty when the branch has no upstream branch or the two
-    /// histories share no commit.
     pub fn different_files(&self) -> DifferentFiles {
         let Some(head) = self.git().try_run(&["rev-parse", "--verify", "-q", "HEAD"]).map(|oid| oid.trim().to_string()) else {
             return DifferentFiles::default();
@@ -148,8 +135,6 @@ impl Repo {
         DifferentFiles { ahead: keep(self.changed_paths(&base, &head)), behind: keep(self.changed_paths(&base, &remote)) }
     }
 
-    /// `KIGIT_COMMON::HasLocalCommits`: true when the branch has no upstream branch, and otherwise when HEAD has a
-    /// commit that the upstream branch lacks.
     pub fn has_local_commits(&self) -> bool {
         if self.git().head_is_unborn() {
             return false;
@@ -160,13 +145,10 @@ impl Repo {
         self.git().try_run(&["rev-list", "-1", "HEAD", "^@{upstream}"]).is_some_and(|output| !output.trim().is_empty())
     }
 
-    /// `KIGIT_COMMON::HasPushAndPullRemote`: the repository has a remote with an address.
     pub fn has_push_and_pull_remote(&self) -> bool {
         self.git().try_run(&["remote"]).is_some_and(|list| !list.trim().is_empty())
     }
 
-    /// `KIGIT_COMMON::GetRemotename`: the remote of the upstream branch of the current branch. Without an upstream
-    /// branch, the only remote, or `origin` when there are several; empty when neither applies.
     pub fn remote_name(&self) -> String {
         if self.git().head_is_unborn() {
             return String::new();
@@ -189,14 +171,11 @@ impl Repo {
         }
     }
 
-    /// `KIGIT_COMMON::GetRemoteNameOrDefault`.
     pub fn remote_name_or_default(&self) -> String {
         let name = self.remote_name();
         if name.is_empty() { "origin".to_string() } else { name }
     }
 
-    /// `KIGIT_COMMON::GetUpstreamShorthand`: the upstream branch such as `origin/main`; for a branch without one, the
-    /// name that the first push and the pull fallback use. Empty when HEAD has no commit or is detached.
     pub fn upstream_shorthand(&self) -> String {
         if self.git().head_is_unborn() {
             return String::new();
@@ -210,9 +189,6 @@ impl Repo {
 }
 
 impl Repo {
-    /// The changes between two states of the project files: `from` and `to` are revisions. With neither, the working
-    /// directory against the index; with `staged`, the index against HEAD; with `from` only, the working directory
-    /// against `from`. Returns each changed path with its change letter (`A`, `M`, `D`, `T`, `U`) and the patch.
     pub fn diff(&self, from: Option<&str>, to: Option<&str>, staged: bool, paths: &[String]) -> Result<(Vec<(String, String)>, String), VcsError> {
         let mut revisions: Vec<&str> = Vec::new();
         if staged {

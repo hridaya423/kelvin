@@ -6,10 +6,8 @@ use crate::project::drawing_sheet::{CornerAnchor, DrawingSheet, DsItem, DsItemKi
 
 const MILS_TO_MM: f64 = 25.4 / 1000.0;
 
-/// `DS_DATA_MODEL::m_WSunits2Iu` in the editor: one internal unit is one micrometre.
 pub const WS_UNITS_TO_IU: f64 = 1000.0;
 
-/// `m_LT_Corner` and `m_RB_Corner`: the page corners inside the margins, in millimetres.
 #[derive(Debug, Clone, Copy)]
 pub struct Corners {
     pub left_top: Xy,
@@ -24,7 +22,6 @@ impl Corners {
         }
     }
 
-    /// The page position of a point that is given from a corner.
     fn on_page(self, anchor: CornerAnchor, from_corner: Xy) -> Xy {
         let (lt, rb) = (self.left_top, self.right_bottom);
         match anchor {
@@ -35,7 +32,6 @@ impl Corners {
         }
     }
 
-    /// The distances from a corner of a page position.
     fn from_corner(self, anchor: CornerAnchor, position: Xy) -> Xy {
         let (lt, rb) = (self.left_top, self.right_bottom);
         match anchor {
@@ -59,7 +55,6 @@ pub fn end_pos(item: &DsItem, index: i32, corners: Corners) -> Xy {
     corners.on_page(item.end.anchor, pos)
 }
 
-/// `GetStartPosIU`: the start in micrometres.
 pub fn start_pos_iu(item: &DsItem, index: i32, corners: Corners) -> (i32, i32) {
     let pos = start_pos(item, index, corners);
     (ki_round(pos.x * WS_UNITS_TO_IU), ki_round(pos.y * WS_UNITS_TO_IU))
@@ -69,7 +64,6 @@ pub fn move_start_point_to(item: &mut DsItem, position: Xy, corners: Corners) {
     item.pos.pos = corners.from_corner(item.pos.anchor, position);
 }
 
-/// Only a line and a rectangle have an end point.
 pub fn move_end_point_to(item: &mut DsItem, position: Xy, corners: Corners) {
     let from_corner = corners.from_corner(item.end.anchor, position);
     if matches!(item.kind, DsItemKind::Segment | DsItemKind::Rect) {
@@ -85,12 +79,10 @@ pub fn move_to(item: &mut DsItem, position: Xy, corners: Corners) {
     move_end_point_to(item, end, corners);
 }
 
-/// `MoveToIU`: the position in micrometres.
 pub fn move_to_iu(item: &mut DsItem, position: (i32, i32), corners: Corners) {
     move_to(item, Xy { x: f64::from(position.0) / WS_UNITS_TO_IU, y: f64::from(position.1) / WS_UNITS_TO_IU }, corners);
 }
 
-/// A length as the properties panel stores it: a whole number of micrometres (`UNIT_BINDER::GetIntValue`, then `toMM`).
 pub fn quantize(millimetres: f64) -> f64 {
     f64::from(ki_round(millimetres * WS_UNITS_TO_IU)) / WS_UNITS_TO_IU
 }

@@ -28,8 +28,6 @@ fn names(paths: &[PathBuf]) -> String {
 }
 
 impl Form {
-    /// The form of an export: the arguments of its query or job with KiCad's first values, and the output beside the
-    /// board or in the project. `None` when the project lacks the document that the export needs.
     pub fn of_export(s: &State, spec: &'static ExportSpec) -> Option<Form> {
         let engine = s.engine.as_ref()?;
         let (name, title, args, output, notice) = match spec.job {
@@ -100,8 +98,6 @@ impl Form {
     }
 }
 
-/// The verdict of the form without running the export: a required argument or the output file that is empty, else what
-/// Enter writes.
 pub fn check(form: &mut Form) {
     for field in &mut form.fields {
         field.error = None;
@@ -128,9 +124,6 @@ pub fn check(form: &mut Form) {
     };
 }
 
-/// Enter: the query runs and its files are written. A file that exists outside the board's directory is replaced at the
-/// second Enter, because the engine cannot undo a write there. A refusal or a failed write leaves the form open with its
-/// input and says what failed in the footer.
 pub fn run(s: &mut State) {
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_ref()) else { return };
     check(form);

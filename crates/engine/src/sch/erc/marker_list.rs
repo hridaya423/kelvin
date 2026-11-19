@@ -12,7 +12,6 @@ use super::label_text::LabelText;
 use super::report::{item_map, mapped, marker_severity, provider, serialize};
 use super::settings::ErcSettings;
 
-/// The dialog after a run: the violations page, the badges, and the ignored tests.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ErcLists {
     pub violations: Page,
@@ -23,13 +22,8 @@ pub struct ErcLists {
     pub ignored: Vec<(ErcCode, String)>,
 }
 
-/// One `SCH_MARKER` of a run: its tree node, its code, its position, the hierarchy path of the sheet that selecting
-/// it shows, and the paths of the sheets that draw it, in page order. A screen's items show on each sheet of that
-/// screen, and `SCH_MARKER::ViewGetLayers` hides a sheet-specific marker on the other sheets. Selecting a marker
-/// shows the sheet of its main item when the marker shows there, else the first of its sheets.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ErcMarker {
-    /// The place of the marker in the list that the run returned.
     pub raw: usize,
     pub node: MarkerNode,
     pub code: ErcCode,
@@ -38,8 +32,6 @@ pub struct ErcMarker {
     pub sheets: Vec<String>,
 }
 
-/// The dialog after a run, for any severity filter: the markers with an error, warning or exclusion severity in the
-/// order of the tree (errors, then warnings, then exclusions), the badges and the ignored tests.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ErcMarkers {
     pub markers: Vec<ErcMarker>,
@@ -50,7 +42,6 @@ pub struct ErcMarkers {
 }
 
 impl ErcMarkers {
-    /// Item descriptions are those of the item's sheet, in `units`.
     pub fn new(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker], units: Units) -> ErcMarkers {
         let (listed, [errors, warnings, exclusions]) =
             provider(netlist, settings, markers, RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING | RPT_SEVERITY_EXCLUSION);
@@ -82,10 +73,6 @@ impl ErcMarkers {
         ErcMarkers { markers: listed, errors, warnings, exclusions, ignored: ignored_tests(settings) }
     }
 
-    /// The dialog after the user changed the exclusions or the severities of tests, as the context menu of the
-    /// dialog changes them: a marker that an exclusion covers takes the exclusion, a marker of a test that is now
-    /// ignored leaves the lists, and the badges and the ignored tests follow. A test that is no longer ignored
-    /// brings no marker back before the next run. True when anything changed.
     pub fn apply_settings(&mut self, settings: &ErcSettings) -> bool {
         let before = self.clone();
         self.markers.retain_mut(|marker| {
@@ -108,7 +95,6 @@ impl ErcMarkers {
         (self.errors, self.warnings, self.exclusions) = (total(RPT_SEVERITY_ERROR), total(RPT_SEVERITY_WARNING), total(RPT_SEVERITY_EXCLUSION));
     }
 
-    /// `DIALOG_ERC::OnDeleteOneClick`: the marker leaves the dialog.
     pub fn delete(&mut self, index: usize) {
         if index < self.markers.len() {
             self.markers.remove(index);
@@ -116,13 +102,11 @@ impl ErcMarkers {
         }
     }
 
-    /// `DIALOG_ERC::deleteAllMarkers`: the markers leave the dialog, the exclusions too when `with_exclusions`.
     pub fn delete_all(&mut self, with_exclusions: bool) {
         self.markers.retain(|marker| !with_exclusions && marker.node.severity == RPT_SEVERITY_EXCLUSION);
         self.recount();
     }
 
-    /// The markers that the tree shows with the severity filter: at most `TREE_LIMIT`.
     pub fn shown(&self, severities: i32) -> impl Iterator<Item = &ErcMarker> {
         self.filtered(severities).take(TREE_LIMIT)
     }
@@ -131,7 +115,6 @@ impl ErcMarkers {
         self.markers.iter().filter(move |marker| marker.node.severity & severities != 0)
     }
 
-    /// The count of the page title: the markers that the filter shows.
     pub fn count(&self, severities: i32) -> usize {
         self.filtered(severities).count()
     }
@@ -156,7 +139,6 @@ impl ErcMarkers {
     }
 }
 
-/// The ignored tests list: each test with a severity that the settings ignore.
 fn ignored_tests(settings: &ErcSettings) -> Vec<(ErcCode, String)> {
     ErcCode::WITH_SEVERITIES
         .iter()
@@ -166,7 +148,6 @@ fn ignored_tests(settings: &ErcSettings) -> Vec<(ErcCode, String)> {
         .collect()
 }
 
-/// The lists of the dialog after a run with the severities of its filter.
 pub fn erc_lists(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker], severities: i32, units: Units) -> ErcLists {
     ErcMarkers::new(netlist, settings, markers, units).lists(severities)
 }

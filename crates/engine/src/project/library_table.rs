@@ -73,7 +73,6 @@ impl fmt::Display for LibraryTableError {
 impl std::error::Error for LibraryTableError {}
 
 impl LibraryTable {
-    /// Reads a table file. KiCad treats a file of at most one byte as an empty table of the expected type.
     pub fn read(path: &Path, expected: LibraryTableType) -> Result<LibraryTable, LibraryTableError> {
         let text = std::fs::read_to_string(path).map_err(|error| LibraryTableError::Io(format!("{}: {error}", path.display())))?;
         if text.len() <= 1 {
@@ -102,7 +101,6 @@ impl LibraryTable {
         Ok(table)
     }
 
-    /// Writes the table as KiCad 10 does. The version is always 7 and a URI uses forward slashes.
     pub fn write(&self) -> String {
         let mut writer = sexpr::Writer::new();
         writer.open(self.table_type.keyword());
@@ -155,7 +153,6 @@ impl LibraryTableRow {
         parse_options(&self.options)
     }
 
-    /// Expands variables in the URI and makes it absolute against `base_dir`, the folder of the table.
     pub fn resolved_uri(&self, environment: &Environment, base_dir: &Path) -> PathBuf {
         let expanded = environment.expand(&self.uri, true);
         normalize(&base_dir.join(expanded))

@@ -8,7 +8,6 @@ use serde::Serialize;
 
 use crate::plot::fmt::general;
 
-/// A node that a parent owns (`AddChildNode`) or only refers to (`AddRefNode`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Link {
     Child(usize),
@@ -41,7 +40,6 @@ fn children(links: &[Link]) -> impl Iterator<Item = usize> + '_ {
     links.iter().filter_map(|l| l.child())
 }
 
-/// The order in which `SCENEGRAPH::WriteVRML` writes a node list: the owned nodes, then the referenced ones.
 pub(super) fn owned_then_referenced(links: &[Link]) -> impl Iterator<Item = usize> + '_ {
     let referenced = links.iter().filter_map(|l| match l {
         Link::Ref(i) => Some(*i),
@@ -50,7 +48,6 @@ pub(super) fn owned_then_referenced(links: &[Link]) -> impl Iterator<Item = usiz
     children(links).chain(referenced)
 }
 
-/// `SCENEGRAPH`: a VRML `Transform` node. Coordinates are in mm.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Transform {
     pub center: [f64; 3],
@@ -80,14 +77,12 @@ impl Default for Transform {
     }
 }
 
-/// `SGSHAPE`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Shape {
     pub appearance: Option<Link>,
     pub face_set: Option<Link>,
 }
 
-/// `SGAPPEARANCE`: colours are `SGCOLOR` floats.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Appearance {
     pub ambient: [f32; 3],
@@ -111,7 +106,6 @@ impl Default for Appearance {
     }
 }
 
-/// `SGFACESET`: an indexed triangle set with per-vertex normals and, from a model file, per-vertex colours.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FaceSet {
     pub coords: Option<Link>,
@@ -120,7 +114,6 @@ pub struct FaceSet {
     pub colors: Option<Link>,
 }
 
-/// The scene graph: every node lives in the list of its type, and `transforms[0]` is the top node.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Scene {
     pub transforms: Vec<Transform>,
@@ -133,7 +126,6 @@ pub struct Scene {
     pub colors: Vec<Vec<[f32; 3]>>,
 }
 
-/// `SGVECTOR`: normalised on construction, (0, 0, 1) when too short.
 pub fn sg_vector(x: f64, y: f64, z: f64) -> [f64; 3] {
     let (dx, dy, dz) = (x * x, y * y, z * z);
     let dv2 = (dx + dy + dz).sqrt();
@@ -151,7 +143,6 @@ fn degenerate(pts: &[[f64; 3]; 3]) -> bool {
     d2(pts[0], pts[1]) < 1e-15 || d2(pts[0], pts[2]) < 1e-15 || d2(pts[1], pts[2]) < 1e-15
 }
 
-/// `S3D::CalcTriNorm`.
 pub fn calc_tri_norm(p1: [f64; 3], p2: [f64; 3], p3: [f64; 3]) -> [f64; 3] {
     let pts = [p1, p2, p3];
     if degenerate(&pts) {
@@ -162,9 +153,6 @@ pub fn calc_tri_norm(p1: [f64; 3], p2: [f64; 3], p3: [f64; 3]) -> [f64; 3] {
     sg_vector(a[1] * b[2] - b[1] * a[2], a[2] * b[0] - b[2] * a[0], a[0] * b[1] - b[0] * a[1])
 }
 
-/// `S3D::CalcTriangleNormals`: the normal of each coordinate is the sum of the area-weighted normals of the triangles that
-/// use it, normalised; a coordinate that no triangle uses gets (0, 0, 1). `None` for fewer than 3 coordinates, an index
-/// list that is empty or not whole triangles, or an index out of range.
 pub fn calc_triangle_normals(coords: &[[f64; 3]], index: &[i32]) -> Option<Vec<[f64; 3]>> {
     if coords.len() < 3 || index.is_empty() || index.len() % 3 != 0 {
         return None;
@@ -191,7 +179,6 @@ pub fn calc_triangle_normals(coords: &[[f64; 3]], index: &[i32]) -> Option<Vec<[
     Some(sums.into_iter().map(|[x, y, z]| sg_vector(x, y, z)).collect())
 }
 
-/// `S3D::FormatFloat`: eight significant digits, and 0 for a magnitude below 1e-8.
 pub fn format_float(value: f64) -> String {
     if value < 1e-8 && value > -1e-8 {
         return "0".to_string();
@@ -228,7 +215,6 @@ const NORM: usize = 5;
 const COL: usize = 6;
 const PREFIXES: [&str; 7] = ["TXFM", "SHAPE", "APP", "FACE", "COORD", "NORM", "COL"];
 
-/// The node names of `ReNameNodes` and `GetName`: one counter per node type, as `node_counts`.
 struct Names {
     names: [Vec<String>; 7],
     counts: [usize; 7],
@@ -240,7 +226,6 @@ impl Names {
         self.names[kind][index] = format!("{}_{}", PREFIXES[kind], self.counts[kind]);
     }
 
-    /// `GetName`: a node that no rename reached takes the next name when it is written.
     fn get(&mut self, kind: usize, index: usize) -> String {
         if self.names[kind][index].is_empty() {
             self.rename(kind, index);
@@ -257,7 +242,6 @@ struct Writer<'a> {
 }
 
 impl Writer<'_> {
-    /// `ReNameNodes` from the top node, with `ResetNodeIndex` before it: the owned shapes, then the owned transforms.
     fn rename_transform(&mut self, t: usize) {
         self.names.rename(TXFM, t);
         let transform = &self.scene.transforms[t];
@@ -290,7 +274,6 @@ impl Writer<'_> {
         }
     }
 
-    /// Returns true when the node is written for the first time.
     fn first_write(&mut self, kind: usize, index: usize) -> bool {
         !std::mem::replace(&mut self.written[kind][index], true)
     }
@@ -397,7 +380,6 @@ impl Writer<'_> {
         self.out.push_str("}\n");
     }
 
-    /// `SGCOORDS::WriteVRML`, `SGNORMALS::WriteVRML` and `SGCOLORS::WriteVRML`: two values per line.
     fn write_list(&mut self, kind: usize, index: usize, values: &[String], field: &str, node: &str) {
         if values.is_empty() {
             return;
@@ -422,7 +404,6 @@ impl Writer<'_> {
         self.out.push_str("] }\n");
     }
 
-    /// `SGINDEX::writeCoordIndex`.
     fn write_coord_index(&mut self, index: usize) {
         let indices = &self.scene.coord_indices[index];
         if indices.is_empty() {
@@ -452,7 +433,6 @@ impl Writer<'_> {
 }
 
 impl Scene {
-    /// `S3D::WriteVRML( file, true, top, true, true )`: the text of the file, with nodes renamed and reused.
     pub fn write_vrml(&self) -> String {
         let sizes = [
             self.transforms.len(),
@@ -471,7 +451,6 @@ impl Scene {
         writer.out
     }
 
-    /// Appends the nodes of another scene graph and returns the index of its top transform here.
     pub fn graft(&mut self, other: Scene) -> usize {
         let top = self.transforms.len();
         let (shapes, appearances, face_sets) = (self.shapes.len(), self.appearances.len(), self.face_sets.len());

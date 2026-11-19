@@ -26,8 +26,6 @@ use crate::sch::{LibSymbol, Schematic, SymbolLib};
 use super::pcb_item::{self, BoardItem, BoardRef};
 use super::{CommandError, pcb_commit, sch_item};
 
-/// What Board Setup changes in the board file: the layer table, the enabled layers, and the `setup` section with its
-/// plot parameters.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoardSettings {
     pub layers: Vec<LayerDescr>,
@@ -42,14 +40,10 @@ pub enum DocId {
     Screen(usize),
     Board,
     DrawingSheet,
-    /// A footprint of a library, open in the footprint editor: `Design::library_footprints[index]`.
     Footprint(usize),
-    /// A symbol library that the symbol editor edits, by its index in `Design::libraries`.
     SymbolLib(usize),
 }
 
-/// What the drawing sheet editor holds besides the file: the page and the title block that the preview shows
-/// (`PL_EDITOR_FRAME::GetPageSettings`, `GetTitleBlock`). A change of the state is one undo step.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DsState {
     pub sheet: DrawingSheet,
@@ -63,15 +57,10 @@ pub struct DsDocument {
     pub state: DsState,
 }
 
-/// A library footprint open for editing. The footprint is the document's one item, as KiCad's footprint editor holds
-/// one footprint on its board and stages the whole footprint for every change of a child. Without a footprint the
-/// document is closed and out of `documents`.
 #[derive(Debug, Clone)]
 pub struct LibraryFootprint {
     pub target: LibraryTarget,
     pub footprint: Option<Footprint>,
-    /// The file that holds the footprint on disk and the footprint as it was read or last saved. A save writes the
-    /// footprint when it differs, and removes the file when the footprint left the library or was renamed.
     pub on_disk: Option<(PathBuf, Footprint)>,
 }
 
@@ -85,8 +74,6 @@ impl LibraryFootprint {
     }
 }
 
-/// Where a library footprint document saves: the library nickname, the footprint name, the library directory, and
-/// whether the footprint stays in the library (false after a delete from the library).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LibraryTarget {
     pub nickname: String,
@@ -95,18 +82,14 @@ pub struct LibraryTarget {
     pub in_library: bool,
 }
 
-/// The edit buffer of one symbol library (KiCad's `LIB_BUFFER`): the whole library in memory, written on save. A
-/// library that a commit created has an empty file name while it is not in the design.
 #[derive(Debug, Clone)]
 pub struct LibraryDoc {
     pub nickname: String,
     pub file: PathBuf,
     pub lib: SymbolLib,
-    /// The library table file that gets a row for this library at its first save.
     pub table_row: Option<PathBuf>,
 }
 
-/// The list of a document that holds an item. A screen has one list; a board has one per item family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum List {
     Screen,
@@ -119,7 +102,6 @@ pub enum List {
     Generators,
 }
 
-/// Where an item sits in its document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Slot {
     pub list: List,
@@ -167,7 +149,6 @@ impl Item {
         }
     }
 
-    /// The item's own identifier, then those of the items inside it.
     pub fn ids(&self) -> Vec<Kiid> {
         match self {
             Item::Sch(item) => sch_item::reader_ids(item),
@@ -175,7 +156,6 @@ impl Item {
         }
     }
 
-    /// The members of a group, or of a generator, which KiCad makes a kind of group.
     pub fn members(&self) -> Option<&Vec<Kiid>> {
         match self {
             Item::Sch(SchItem::Group(group)) => Some(&group.members),
@@ -200,8 +180,6 @@ struct SheetLink {
     file_name: String,
 }
 
-/// The documents of one project. `sheet_links` gives the screen of each sheet that was ever in the design, so that undo
-/// and redo find it again.
 #[derive(Debug)]
 pub struct Design {
     pub dir: PathBuf,
@@ -209,37 +187,22 @@ pub struct Design {
     pub board: Option<(PathBuf, Board)>,
     pub drawing_sheet_doc: Option<DsDocument>,
     sheet_links: BTreeMap<SheetLink, usize>,
-    /// The net classes and their assignments from the project file, when the design has a project.
     pub net_settings: Option<crate::project::project_file::NetSettings>,
     connectivity: Option<ConnectivityData>,
-    /// The library footprints that were opened for editing. An entry stays when its footprint goes, so that undo
-    /// finds it again.
     pub library_footprints: Vec<LibraryFootprint>,
-    /// The footprint editor's settings and master pad. Undo leaves them, as KiCad's undo leaves the frame's.
     pub footprint_editor: crate::pcb::footprint_editor::EditorState,
-    /// The library tables of the project and of the user, and the libraries read so far. Undo leaves them.
     pub library_manager: LibraryManager,
-    /// The project's annotation settings.
     pub annotation: AnnotationSettings,
-    /// The designators that annotation handed out. KiCad does not undo it, so it is not part of the design either.
     pub refdes_tracker: RefDesTracker,
-    /// The project's `schematic.drawing` settings that geometry and field placement read.
     pub drawing: DrawingSettings,
-    /// The project's text variables, which shown texts resolve.
     pub text_vars: BTreeMap<String, String>,
-    /// The text of the board's custom rules file; None while the file does not exist.
     pub drc_rules: Option<String>,
-    /// The project's bus aliases, which the connection graph reads with the screens' own.
     pub bus_aliases: BTreeMap<String, Vec<String>>,
-    /// The schematic's drawing sheet, whose margins bound the manual field placement.
     pub drawing_sheet: DrawingSheet,
-    /// The symbol libraries that the symbol editor has opened, in the order it opened them.
     pub libraries: Vec<LibraryDoc>,
 }
 
 impl Design {
-    /// The board's connectivity is built here, as `BOARD::BuildConnectivity` after a load, and net propagation may
-    /// change the nets of its tracks and vias.
     pub fn new(dir: PathBuf, schematic: Option<Schematic>, mut board: Option<(PathBuf, Board)>, library_manager: LibraryManager) -> Design {
         let mut sheet_links = BTreeMap::new();
         if let Some(schematic) = &schematic {
@@ -276,12 +239,10 @@ impl Design {
         }
     }
 
-    /// `PCB_EDIT_FRAME::GetDesignRulesPath`: the board file name with the rules extension, in the board's folder.
     pub fn drc_rules_file(&self) -> Option<PathBuf> {
         self.board.as_ref().map(|(path, _)| path.with_extension("kicad_dru"))
     }
 
-    /// The symbol library of a nickname, read on first use and again when its file changed.
     pub(super) fn symbol_library(&self, nickname: &str) -> Result<Arc<SymbolLibrary>, CommandError> {
         self.library_manager.symbol_library(nickname).map_err(|error| CommandError::Refused(error.to_string()))
     }
@@ -291,8 +252,6 @@ impl Design {
         Ok(row.path.clone())
     }
 
-    /// The edit buffer of a library by nickname: one that is open, or the library of the project's tables, read now.
-    /// Reading a library changes nothing that undo restores.
     pub(super) fn open_library(&mut self, nickname: &str) -> Result<DocId, CommandError> {
         if let Some(doc) = self.library(nickname) {
             return Ok(doc);
@@ -303,13 +262,11 @@ impl Design {
         Ok(DocId::SymbolLib(self.libraries.len() - 1))
     }
 
-    /// The open edit buffer of a library by nickname.
     pub fn library(&self, nickname: &str) -> Option<DocId> {
         let open = self.libraries.iter().position(|doc| doc.nickname == nickname && !doc.file.as_os_str().is_empty());
         open.map(DocId::SymbolLib)
     }
 
-    /// The library of a nickname as the symbol editor sees it: its edit buffer, or the file of the tables, read now.
     pub fn library_view(&self, nickname: &str) -> Result<std::borrow::Cow<'_, SymbolLib>, CommandError> {
         if let Some(doc) = self.library(nickname) {
             return Ok(std::borrow::Cow::Borrowed(self.lib(doc)));
@@ -324,8 +281,6 @@ impl Design {
         }
     }
 
-    /// Adds the edit buffer of a library that does not exist yet, without a file name, which keeps it out of the
-    /// design until `swap_library_file` gives it one.
     pub(super) fn push_library(&mut self, nickname: &str, lib: SymbolLib, table_row: Option<PathBuf>) -> usize {
         self.libraries.push(LibraryDoc { nickname: nickname.to_string(), file: PathBuf::new(), lib, table_row });
         self.libraries.len() - 1
@@ -335,7 +290,6 @@ impl Design {
         std::mem::replace(&mut self.libraries[index].file, file)
     }
 
-    /// Puts a symbol in the library under its name, or takes the symbol of that name out, and returns what was there.
     fn swap_library_symbol(&mut self, index: usize, name: &str, symbol: Option<LibSymbol>) -> Option<LibSymbol> {
         let symbols = &mut self.libraries[index].lib.symbols;
         let at = symbols.iter().position(|existing| existing.name == name);
@@ -375,8 +329,6 @@ impl Design {
         }
     }
 
-    /// The document's file relative to the project directory, with `/` between the parts; a library footprint by its
-    /// library identifier, `Nickname:Name`.
     pub fn name(&self, doc: DocId) -> String {
         if let DocId::Footprint(index) = doc {
             return self.library_footprints[index].lib_id();
@@ -389,7 +341,6 @@ impl Design {
         self.documents().into_iter().find(|&doc| self.name(doc) == name).ok_or_else(|| CommandError::UnknownDocument(name.to_string()))
     }
 
-    /// The text that a save writes for the document.
     pub fn render(&self, doc: DocId) -> String {
         match doc {
             DocId::Screen(index) => {
@@ -410,26 +361,19 @@ impl Design {
         }
     }
 
-    /// The footprint of a library footprint document.
     pub fn footprint(&self, doc: DocId) -> &Footprint {
         self.library_footprint(doc).footprint.as_ref().expect("an open library footprint document holds its footprint")
     }
 
-    /// Adds an entry for a library footprint without its footprint, which keeps it out of `documents` until a commit
-    /// adds the footprint.
     pub(super) fn push_library_footprint(&mut self, entry: LibraryFootprint) -> usize {
         self.library_footprints.push(entry);
         self.library_footprints.len() - 1
     }
 
-    /// Gives a library footprint document another target, and returns the one it had.
     pub(super) fn swap_library_target(&mut self, index: usize, target: LibraryTarget) -> LibraryTarget {
         std::mem::replace(&mut self.library_footprints[index].target, target)
     }
 
-    /// The save of a library footprint document: `FP_CACHE::Save` of its file when the footprint differs from the
-    /// file on disk, and the removal of the file that it was read from when it was renamed or left the library.
-    /// Returns the files written.
     pub(super) fn save_library_footprint(&mut self, index: usize) -> std::io::Result<Vec<PathBuf>> {
         let entry = &self.library_footprints[index];
         let target = entry.file();
@@ -499,7 +443,6 @@ impl Design {
         }
     }
 
-    /// The board's items, list by list in file order.
     pub fn board_items(&self) -> impl Iterator<Item = (Slot, BoardRef<'_>)> {
         let board = self.pcb();
         let slots = |list, len| (0..len).map(move |index| Slot { list, index });
@@ -513,7 +456,6 @@ impl Design {
         footprints.chain(drawings).chain(tracks).chain(zones).chain(points).chain(groups).chain(generators)
     }
 
-    /// The identifier, the kind, and the slot of each item of the document, in file order.
     pub fn entries(&self, doc: DocId) -> Vec<(Slot, Kiid, &'static str)> {
         match doc {
             DocId::Screen(_) => self
@@ -530,8 +472,6 @@ impl Design {
         }
     }
 
-    /// Every place that holds an item with this identifier. Like KiCad's item cache it covers the whole design; it scans
-    /// the lists, because a change moves the items after it.
     pub fn find(&self, id: Kiid) -> Vec<(DocId, Slot)> {
         let mut found = Vec::new();
         for doc in self.documents() {
@@ -540,7 +480,6 @@ impl Design {
         found
     }
 
-    /// The slot and identifier of each item of the document, in file order.
     fn uuids(&self, doc: DocId) -> Box<dyn Iterator<Item = (Slot, Kiid)> + '_> {
         match doc {
             DocId::Screen(_) => {
@@ -553,8 +492,6 @@ impl Design {
         }
     }
 
-    /// The one place that holds the item. An identifier held twice does not name one item, and an identifier inside
-    /// an item names no item that a command takes.
     pub fn find_one(&self, id: Kiid) -> Result<(DocId, Slot), CommandError> {
         match self.find(id).as_slice() {
             [] => Err(match self.container(id) {
@@ -566,7 +503,6 @@ impl Design {
         }
     }
 
-    /// The item that holds `id` inside it: the symbol or sheet of a pin, the footprint of a pad, field, or graphic.
     pub(super) fn container(&self, id: Kiid) -> Option<Kiid> {
         let holder = |ids: Vec<Kiid>| ids[1..].contains(&id).then_some(ids[0]);
         self.documents().into_iter().find_map(|doc| match doc {
@@ -605,7 +541,6 @@ impl Design {
         }
     }
 
-    /// The end of the list that would hold the item.
     pub fn end_slot(&self, doc: DocId, list: List) -> Slot {
         let index = match (doc, list) {
             (DocId::Screen(_), List::Screen) => self.screen(doc).items.len(),
@@ -631,7 +566,6 @@ impl Design {
         Slot { list, index }
     }
 
-    /// The board's connectivity with the board, for the updates that follow each change of a board list.
     fn live(&mut self) -> Option<(&mut ConnectivityData, &Board)> {
         self.connectivity.as_mut().zip(self.board.as_ref().map(|(_, board)| board))
     }
@@ -640,15 +574,12 @@ impl Design {
         self.connectivity.as_ref()
     }
 
-    /// `RecalculateRatsnest` with net propagation, and each connected item whose net it changed with its net before.
     pub(super) fn recalculate_board(&mut self) -> Option<Vec<(ItemRef, i32)>> {
         let (data, board) = self.connectivity.as_mut().zip(self.board.as_mut().map(|(_, board)| board))?;
         data.recalculate_ratsnest(board);
         Some(std::mem::take(&mut data.algo.net_changes))
     }
 
-    /// `RecalculateRatsnest` after an undo, a redo, or a revert. They give back nets that the board held before, so
-    /// no net changes: neither propagation nor the net that a via takes from a zone.
     pub(super) fn refresh_board(&mut self) {
         if let Some((data, board)) = self.connectivity.as_mut().zip(self.board.as_mut().map(|(_, board)| board)) {
             data.algo.keep_nets = true;
@@ -715,7 +646,6 @@ impl Design {
         }
     }
 
-    /// Puts the item in the slot, which holds an item of the same list, and returns the item that was there.
     pub(super) fn swap(&mut self, doc: DocId, slot: Slot, item: Item) -> Item {
         let index = slot.index;
         match (doc, item) {
@@ -761,7 +691,6 @@ impl Design {
         self.get(doc, slot).members().cloned().unwrap_or_default()
     }
 
-    /// The group, or the generator, that lists the item as a member.
     pub fn parent_group(&self, doc: DocId, id: Kiid) -> Option<Kiid> {
         match doc {
             DocId::Screen(_) => self.screen(doc).items.iter().find_map(|item| match item {
@@ -779,7 +708,6 @@ impl Design {
         }
     }
 
-    /// An offset in nanometres in the document's internal units: 100 nm in a schematic, 1 nm on a board.
     pub fn offset(&self, doc: DocId, dx: i64, dy: i64) -> Result<V2, CommandError> {
         let unit = match doc {
             DocId::Screen(_) | DocId::SymbolLib(_) => 100,
@@ -795,8 +723,6 @@ impl Design {
         Ok(V2::new(convert(dx, "dx")?, convert(dy, "dy")?))
     }
 
-    /// Every identifier in the document, inside items too. A new item may reuse none: the schematic reader would change
-    /// a repeated one (`parseKIID`), and the board's item cache would hold two items under it.
     pub fn reader_ids(&self, doc: DocId) -> BTreeSet<Kiid> {
         match doc {
             DocId::Screen(_) => self.screen(doc).items.iter().flat_map(sch_item::reader_ids).collect(),
@@ -809,7 +735,6 @@ impl Design {
         }
     }
 
-    /// The effective net class name of each net of the board, indexed by net code; empty without a project.
     pub fn net_class_names(&self) -> Vec<String> {
         match (&self.net_settings, &self.board) {
             (Some(settings), Some((_, board))) => crate::properties::net_class_names(&board.nets, settings),
@@ -817,7 +742,6 @@ impl Design {
         }
     }
 
-    /// Appends a screen without a file name, which keeps it out of `documents`.
     pub(super) fn push_screen(&mut self, screen: Screen) -> usize {
         let schematic = self.schematic.as_mut().expect("a new screen belongs to a loaded schematic");
         schematic.screens.push(crate::sch::hierarchy::LoadedScreen { file: PathBuf::new(), screen });
@@ -896,8 +820,6 @@ impl Design {
         }
     }
 
-    /// Records the screen of a sheet that `doc` holds, as `loadHierarchy` finds it, and refuses a sheet whose file is not
-    /// loaded or would make the hierarchy recursive (`CheckSheetForRecursion`).
     pub(super) fn link_sheet(&mut self, doc: DocId, sheet: &Sheet) -> Result<(), CommandError> {
         let DocId::Screen(parent) = doc else { panic!("a sheet belongs to a screen") };
         let key = link(parent, sheet);
@@ -934,7 +856,6 @@ impl Design {
         false
     }
 
-    /// `SCHEMATIC::RefreshHierarchy` after a change to a sheet: every sheet takes its screen from its link.
     pub(super) fn relink_sheets(&mut self) {
         let Some(schematic) = &mut self.schematic else { return };
         for (parent, loaded) in schematic.screens.iter().enumerate() {
@@ -948,7 +869,6 @@ impl Design {
     }
 }
 
-/// The slot of a library footprint document's one item.
 const FOOTPRINT_SLOT: Slot = Slot { list: List::Footprints, index: 0 };
 
 fn link(parent: usize, sheet: &Sheet) -> SheetLink {
@@ -957,8 +877,6 @@ fn link(parent: usize, sheet: &Sheet) -> SheetLink {
 
 const NO_DESIGN_ITEMS: &str = "a symbol library holds library symbols, which commit through their own pickers";
 
-/// Reads a `.kicad_sym` file for editing and gives each draw item an identifier. The file stores none, and KiCad makes
-/// random ones; these come from the symbol name and the item's place, so that two reads of one file agree.
 pub(super) fn read_library(path: &Path) -> Result<SymbolLib, CommandError> {
     let refused = |message: String| CommandError::Refused(format!("symbol library {}: {message}", path.display()));
     if path.extension().and_then(|extension| extension.to_str()) != Some("kicad_sym") {

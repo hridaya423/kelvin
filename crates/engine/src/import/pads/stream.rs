@@ -1,7 +1,5 @@
 // Port of the parts of C++ `std::istringstream`, `std::stoi` and `std::stod` that the PADS parsers rely on.
 
-/// `std::istringstream`: extraction skips white space, a failed extraction sets the fail state, and nothing is
-/// extracted while the fail state is set.
 pub struct Iss<'a> {
     text: &'a str,
     pos: usize,
@@ -18,8 +16,6 @@ impl<'a> Iss<'a> {
         Iss { text, pos: 0, fail: false, eof: false }
     }
 
-    /// `iss.tellg()`: an unformatted input function, so it fails once the end of the text was reached, and gives
-    /// `None` (`-1`) then.
     pub fn tellg(&mut self) -> Option<usize> {
         if self.eof {
             self.fail = true;
@@ -27,7 +23,6 @@ impl<'a> Iss<'a> {
         (!self.fail).then_some(self.pos)
     }
 
-    /// `iss >> std::ws`.
     pub fn ws(&mut self) {
         if self.fail || self.eof {
             self.fail = true;
@@ -42,13 +37,11 @@ impl<'a> Iss<'a> {
         }
     }
 
-    /// `iss.clear()`.
     pub fn clear(&mut self) {
         self.fail = false;
         self.eof = false;
     }
 
-    /// `iss.clear(); iss.seekg( pos )`: a position of `None` (`-1`) sets the fail state again.
     pub fn clear_and_seek(&mut self, pos: Option<usize>) {
         self.eof = false;
         match pos {
@@ -60,12 +53,10 @@ impl<'a> Iss<'a> {
         }
     }
 
-    /// `iss.fail()`.
     pub fn fail(&self) -> bool {
         self.fail
     }
 
-    /// The sentry of a formatted extraction: false when the stream cannot extract.
     fn sentry(&mut self) -> bool {
         if self.fail || self.eof {
             self.fail = true;
@@ -83,7 +74,6 @@ impl<'a> Iss<'a> {
         true
     }
 
-    /// `iss >> std::string`.
     pub fn word(&mut self, out: &mut String) {
         if !self.sentry() {
             return;
@@ -99,14 +89,12 @@ impl<'a> Iss<'a> {
         *out = self.text[start..self.pos].to_string();
     }
 
-    /// `iss >> std::string` into a fresh string, empty when the extraction fails.
     pub fn next_word(&mut self) -> String {
         let mut word = String::new();
         self.word(&mut word);
         word
     }
 
-    /// `iss >> double`.
     pub fn f64(&mut self, out: &mut f64) {
         if !self.sentry() {
             return;
@@ -156,7 +144,6 @@ impl<'a> Iss<'a> {
         })
     }
 
-    /// `iss >> int`.
     pub fn i32(&mut self, out: &mut i32) {
         let Some((value, parsed)) = self.integer() else { return };
         if !parsed {
@@ -169,7 +156,6 @@ impl<'a> Iss<'a> {
         }
     }
 
-    /// `iss >> long long`.
     pub fn i64(&mut self, out: &mut i64) {
         let Some((value, parsed)) = self.integer() else { return };
         if !parsed {
@@ -182,7 +168,6 @@ impl<'a> Iss<'a> {
         }
     }
 
-    /// `iss >> char`.
     pub fn char(&mut self, out: &mut char) {
         if !self.sentry() {
             return;
@@ -195,7 +180,6 @@ impl<'a> Iss<'a> {
         }
     }
 
-    /// `std::getline( iss, text )`: nothing once the fail state or the end of the text is set.
     pub fn rest(&mut self) -> String {
         if self.fail || self.eof {
             self.fail = true;
@@ -208,7 +192,6 @@ impl<'a> Iss<'a> {
     }
 }
 
-/// The end of the longest text at `start` that has the syntax of a decimal floating point number.
 fn float_end(bytes: &[u8], start: usize) -> usize {
     let mut end = start;
     if matches!(bytes.get(end), Some(b'+' | b'-')) {
@@ -249,7 +232,6 @@ fn skip_leading_spaces(bytes: &[u8]) -> usize {
     bytes.iter().take_while(|byte| is_space(**byte)).count()
 }
 
-/// `std::stoi( text, &pos )`: the value and the length of the text it read. `None` when `std::stoi` throws.
 pub fn stoi(text: &str) -> Option<(i32, usize)> {
     let bytes = text.as_bytes();
     let start = skip_leading_spaces(bytes);
@@ -268,7 +250,6 @@ pub fn stoi(text: &str) -> Option<(i32, usize)> {
     Some((i32::try_from(value).ok()?, end))
 }
 
-/// `std::stoi( text, &pos, 0 )`: the prefix `0x` selects hexadecimal and `0` octal.
 pub fn stoi_auto_base(text: &str) -> Option<(i32, usize)> {
     let bytes = text.as_bytes();
     let start = skip_leading_spaces(bytes);
@@ -297,7 +278,6 @@ pub fn stoi_auto_base(text: &str) -> Option<(i32, usize)> {
     Some((i32::try_from(value).ok()?, end))
 }
 
-/// `std::stod( text, &pos )`: the value and the length of the text it read. `None` when `std::stod` throws.
 pub fn stod(text: &str) -> Option<(f64, usize)> {
     let bytes = text.as_bytes();
     let start = skip_leading_spaces(bytes);

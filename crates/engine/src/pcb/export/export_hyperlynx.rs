@@ -52,7 +52,6 @@ impl HyperlynxPadStack {
         }
     }
 
-    /// `operator==`: both stacks are through (`PAD_ATTRIB::PTH`), so the drill always counts.
     fn same(&self, other: &HyperlynxPadStack) -> bool {
         self.shape == other.shape && self.drill == other.drill && self.sx == other.sx && self.sy == other.sy && self.layers == other.layers && self.angle == other.angle
     }
@@ -72,7 +71,6 @@ fn format_pad_shape(stack: &HyperlynxPadStack) -> String {
     format!("{shape_id}, {:.9}, {:.9}, {:.1}, M", iu2hyp(f64::from(stack.sx)), iu2hyp(f64::from(stack.sy)), stack.angle)
 }
 
-/// `%.Ns` of a UTF-8 string: at most `n` bytes, cut back to a whole character.
 fn at_most(text: &str, n: usize) -> &str {
     let mut end = n.min(text.len());
     while !text.is_char_boundary(end) {
@@ -81,7 +79,6 @@ fn at_most(text: &str, n: usize) -> &str {
     &text[..end]
 }
 
-/// An item of a net, with the index of its pad stack for a pad or a via.
 enum NetObject<'a> {
     Pad(&'a Pad, &'a str, usize),
     Via(&'a Via, usize),
@@ -138,7 +135,6 @@ impl<'a> HyperlynxExporter<'a> {
         self.print(0, "}\n\n");
     }
 
-    /// `writeBoardInfo`. A malformed outline leaves the block open, as KiCad's does: `Run` goes on.
     fn write_board_info(&mut self, file_name: &str, errors: &mut Vec<String>) -> bool {
         self.print(0, &format!("{{BOARD \"{file_name}\"\n"));
         let (success, outlines) = board_polygon_outlines(self.board, false);
@@ -323,7 +319,6 @@ impl<'a> HyperlynxExporter<'a> {
         self.print(1, &line);
     }
 
-    /// The `PCB_ARC` branch: `IsCCW`, `GetCenter` and `GetRadius` of pcbnew/pcb_track.cpp.
     fn write_arc(&mut self, track: &Track) {
         let mid = track.mid.expect("an arc has a mid point");
         let center = calc_arc_center(track.start, mid, track.end);
@@ -348,7 +343,6 @@ impl<'a> HyperlynxExporter<'a> {
         self.print(1, &line);
     }
 
-    /// `collectNetObjects`.
     fn collect_net_objects(&self, netcode: i32) -> Vec<NetObject<'a>> {
         let board = self.board;
         let all_cu = Lset::all_cu_mask(MAX_CU_LAYERS);
@@ -400,8 +394,6 @@ impl<'a> HyperlynxExporter<'a> {
     }
 }
 
-/// `HYPERLYNX_EXPORTER::Run`: the text of the `.hyp` file, and the errors that KiCad logs on the way.
-/// `file_name` is `BOARD::GetFileName`, the full path of the board file.
 pub fn write_hyperlynx(board: &Board, file_name: &str) -> (String, Vec<String>) {
     let mut exporter = HyperlynxExporter { board, out: String::new(), pad_stacks: Vec::new(), pad_map: Vec::new(), via_map: Vec::new(), poly_id: 1 };
     let mut errors = Vec::new();

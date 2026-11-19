@@ -13,7 +13,6 @@ use crate::geom::{V2, V2D};
 use crate::plot::render_settings::RenderSettings;
 use crate::pcb::shape::LineStyle;
 
-/// `STROKE_PARAMS::Stroke` over the shapes that `MakeEffectiveShapesForStroking` returns.
 pub fn stroke(shape: &Shape, line_style: LineStyle, width: i32, settings: &RenderSettings, stroker: &mut dyn FnMut(V2, V2)) {
     let mut strokes = [width as f64; 6];
     let wrap_around = match line_style {

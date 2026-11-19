@@ -17,7 +17,6 @@ use super::gal::{Gal, Prim};
 const PAGE_LIMITS_ITEM: usize = usize::MAX;
 const PAGE_LIMITS_WIDTH: f64 = 1500.0;
 
-/// The colours and fonts of the drawing sheet editor's view.
 pub struct DsLook {
     pub background: Color4d,
     pub line: Color4d,
@@ -25,8 +24,6 @@ pub struct DsLook {
     pub default_font: String,
 }
 
-/// The scene handles of one draw item: the data item it came from, its index in the repeat run, and its position in
-/// the draw item list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DsHandle {
     pub item: usize,
@@ -42,11 +39,9 @@ pub struct DrawingSheetScene {
     pub layers: DsLayers,
 }
 
-/// The scene layers of a drawing sheet scene, one per colour, so that items added later share them.
 #[derive(Default)]
 pub struct DsLayers(HashMap<([u32; 4], bool), LayerId>);
 
-/// The scene of `items`, which `build_draw_items` made for a page of `page_size` internal units.
 pub fn build_drawing_sheet_scene(items: &[DrawItem], sheet: &DrawingSheet, look: &DsLook, page_size: V2) -> DrawingSheetScene {
     let mut prims: Vec<Prim> = Vec::new();
     {
@@ -64,7 +59,6 @@ pub fn build_drawing_sheet_scene(items: &[DrawItem], sheet: &DrawingSheet, look:
     DrawingSheetScene { scene, handles, page_size, layers }
 }
 
-/// Adds `items`, which `build_draw_items` made from `sheet`, to a scene of `build_drawing_sheet_scene`.
 pub fn insert_drawing_sheet_items(scene: &mut Scene, layers: &mut DsLayers, items: &[DrawItem], sheet: &DrawingSheet, look: &DsLook) -> Vec<DsHandle> {
     let mut prims: Vec<Prim> = Vec::new();
     for (draw, item) in items.iter().enumerate() {

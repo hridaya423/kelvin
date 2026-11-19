@@ -15,7 +15,6 @@ fn call(command: &str, args: Value) -> Call {
     Call { command: command.to_string(), args }
 }
 
-/// A project with an empty schematic and board in a fresh folder, and a project design block library `Blocks`.
 fn project(name: &str) -> (PathBuf, Engine) {
     static OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let index = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -73,8 +72,6 @@ fn a_created_library_is_in_the_project_table() {
     assert_eq!((row["scope"].as_str(), row["blocks"].as_i64(), row["writable"].as_bool()), (Some("project"), Some(0), Some(true)));
 }
 
-/// `ShowTypeIsLocaleIndependent` and `EnumFromStrRoundTrips` of qa/tests/common/test_design_block_io.cpp: the table
-/// names the type `KiCad`, and reads it in any case.
 #[test]
 fn the_library_type_token_is_kicad_in_any_case() {
     let (dir, engine) = project("type-token");
@@ -123,8 +120,6 @@ fn saving_a_selection_writes_the_block_and_groups_the_items() {
     assert_eq!(listed["blocks"][0]["has_board"], false);
 }
 
-/// `TestMultipleDesignBlocksGroupIntegrity` and `TestDesignBlockDuplicateUuidHandling` of
-/// qa/tests/eeschema/test_design_block_duplicate.cpp, through the commands.
 #[test]
 fn placing_a_block_twice_keeps_uuids_unique_and_groups_whole() {
     let (dir, mut engine) = project("sch-place");

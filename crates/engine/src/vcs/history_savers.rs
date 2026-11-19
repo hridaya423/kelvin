@@ -16,8 +16,6 @@ use crate::sexpr::{FormatMode, prettify};
 
 const AUTOSAVE_PREFIX: &str = "_autosave-";
 
-/// `HISTORY_FILE_DATA`: one file that a saver wants in the history. `content` is the text to write, or empty with a
-/// `source_path` to copy; `prettify` formats the content as a KiCad file first.
 #[derive(Debug, Clone, Default)]
 pub struct HistoryFileData {
     pub relative_path: String,
@@ -26,18 +24,14 @@ pub struct HistoryFileData {
     pub prettify: Option<FormatMode>,
 }
 
-/// The callback of a saver: the project path in, the files out.
 pub type Saver = Box<dyn Fn(&Path, &mut Vec<HistoryFileData>) + Send>;
 
-/// `SAVER_ENTRY`: a saver and the liveness token of the document that it serialises. A saver whose token was alive at
-/// the registration is dropped when the token expires.
 struct SaverEntry {
     saver: Saver,
     lifetime: Weak<()>,
     tracked: bool,
 }
 
-/// The savers, the changed files, and the background save of one project.
 pub struct HistoryManager {
     history: LocalHistory,
     pending_files: BTreeSet<PathBuf>,
@@ -55,8 +49,6 @@ fn join_destination(root: &Path, relative: &str) -> PathBuf {
     relative.split(['/', '\\']).filter(|part| !part.is_empty()).fold(root.to_path_buf(), |path, part| path.join(part))
 }
 
-/// `resolveAutosaveDestination`: next to the original with the prefix `_autosave-` in the project directory, and
-/// under the user root with the name of the original otherwise.
 fn resolve_autosave_destination(root: &Path, relative: &str, location: BackupLocation) -> PathBuf {
     let path = join_destination(root, relative);
     match location {
@@ -68,7 +60,6 @@ fn resolve_autosave_destination(root: &Path, relative: &str, location: BackupLoc
     }
 }
 
-/// `sourceForAutosaveFile`: empty when the file is not an autosave file of its location.
 fn source_for_autosave_file(autosave: &Path, project: &Path, root: &Path, location: BackupLocation) -> Option<PathBuf> {
     match location {
         BackupLocation::ProjectDir => {
@@ -97,8 +88,6 @@ fn payload(entry: &HistoryFileData) -> Option<Vec<u8>> {
     std::fs::read(entry.source_path.as_ref()?).ok()
 }
 
-/// `DIR_LOOP_GUARD` with the CONFINE_TO_ROOT policy: a directory is entered when its canonical path lies in the
-/// canonical root and no earlier visit entered it.
 struct DirLoopGuard {
     root: PathBuf,
     visited: HashSet<PathBuf>,
@@ -118,9 +107,6 @@ impl DirLoopGuard {
     }
 }
 
-/// `LOCAL_HISTORY::CollectAutosaveFilePairs`: every (autosave file, source file) pair under the autosave root, with
-/// no filter on the times. The walk skips `.history` and `-backups` directories in the project directory, does not
-/// enter a link that leaves the root, and enters each directory once.
 pub fn collect_autosave_file_pairs(root: &Path, project: &Path, location: BackupLocation) -> Vec<(PathBuf, PathBuf)> {
     let mut results = Vec::new();
     if !root.is_dir() {
@@ -150,9 +136,6 @@ pub fn collect_autosave_file_pairs(root: &Path, project: &Path, location: Backup
 }
 
 impl LocalHistory {
-    /// `commitInBackground`: writes the files of the savers under the history directory, stages them there, and
-    /// commits when the tree changed. With no change and a title other than `Autosave`, the message of HEAD becomes
-    /// the title. A first commit that only mirrors the disk is skipped unless the save was manual.
     pub(super) fn commit_in_background(&self, title: &str, data: &[HistoryFileData], manual: bool) -> bool {
         let history = &self.history;
         if std::fs::create_dir_all(history).is_err() {
@@ -210,7 +193,6 @@ impl HistoryManager {
         &self.history.config
     }
 
-    /// `NoteFileChange`.
     pub fn note_file_change(&mut self, file: &Path) {
         if file.file_name().is_some_and(|name| name == "fp-info-cache") || !self.config().enabled {
             return;
@@ -218,25 +200,21 @@ impl HistoryManager {
         self.pending_files.insert(file.to_path_buf());
     }
 
-    /// `CommitPending`: a snapshot of the changed files with the title `Autosave`.
     pub fn commit_pending(&mut self) -> bool {
         let files: Vec<PathBuf> = std::mem::take(&mut self.pending_files).into_iter().collect();
         self.history.commit_snapshot(&files, "Autosave")
     }
 
-    /// `RegisterSaver`: a saver with an id that is registered already stays as it is.
     pub fn register_saver(&mut self, id: u64, saver: Saver, lifetime: Weak<()>) {
         let tracked = lifetime.upgrade().is_some();
         self.savers.entry(id).or_insert(SaverEntry { saver, lifetime, tracked });
     }
 
-    /// `UnregisterSaver`.
     pub fn unregister_saver(&mut self, id: u64) {
         self.wait_for_pending_save();
         self.savers.remove(&id);
     }
 
-    /// `ClearAllSavers`.
     pub fn clear_all_savers(&mut self) {
         self.wait_for_pending_save();
         self.savers.clear();
@@ -246,7 +224,6 @@ impl HistoryManager {
         self.savers.len()
     }
 
-    /// `pruneExpiredSavers`.
     fn prune_expired_savers(&mut self) {
         self.savers.retain(|_, entry| !(entry.tracked && entry.lifetime.strong_count() == 0));
     }
@@ -259,16 +236,12 @@ impl HistoryManager {
         data
     }
 
-    /// `WaitForPendingSave`.
     pub fn wait_for_pending_save(&mut self) {
         if let Some(handle) = self.pending.take() {
             let _ = handle.join();
         }
     }
 
-    /// `RunRegisteredSaversAndCommit`: collects the files of every saver and commits them on a thread of their own.
-    /// A manual save (a tag file type) waits for the commit and the tag. An autosave that finds the previous save
-    /// still running is dropped.
     pub fn run_registered_savers_and_commit(&mut self, title: &str, tag_file_type: &str) -> bool {
         if !self.config().enabled {
             return true;
@@ -314,8 +287,6 @@ impl HistoryManager {
         true
     }
 
-    /// `RunRegisteredSaversAsAutosaveFiles`: the files of the savers as autosave files, not as commits. True when a
-    /// file was written, and true when backups are off.
     pub fn run_registered_savers_as_autosave_files(&mut self) -> bool {
         if !self.config().backup_enabled {
             return true;
@@ -351,8 +322,6 @@ impl HistoryManager {
         collect_autosave_file_pairs(&autosave_root(config, &self.history.project), &self.history.project, config.location)
     }
 
-    /// `FindStaleAutosaveFiles`: the autosave files of the sources with one of the extensions (compared without case)
-    /// that are newer than their source and differ from it, or whose source is missing.
     pub fn find_stale_autosave_files(&self, extensions: &[&str]) -> Vec<(PathBuf, PathBuf)> {
         if extensions.is_empty() {
             return Vec::new();
@@ -374,14 +343,12 @@ impl HistoryManager {
             .collect()
     }
 
-    /// `RemoveAutosaveFiles` without a list: every autosave file of the project, whatever the times.
     pub fn remove_autosave_files(&self) {
         for (autosave, _) in self.autosave_pairs() {
             let _ = std::fs::remove_file(autosave);
         }
     }
 
-    /// `RemoveAutosaveFiles` with a list: only the autosave files of these sources.
     pub fn remove_autosave_files_of(&self, sources: &[PathBuf]) {
         if sources.is_empty() {
             return;

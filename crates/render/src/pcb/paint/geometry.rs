@@ -33,12 +33,10 @@ pub fn len(v: V2) -> f64 {
     f64::from(v.x).hypot(f64::from(v.y))
 }
 
-/// The direction of `v` in scene radians (from +x toward +y).
 pub fn dir(v: V2) -> f64 {
     f64::from(v.y).atan2(f64::from(v.x))
 }
 
-/// The start angle and sweep (scene radians) of the arc from `start` through `mid` to `end` about `center`.
 pub fn arc_sweep(center: V2, start: V2, mid: V2, end: V2) -> (f64, f64) {
     let a0 = dir(start - center);
     let am = dir(mid - center);
@@ -60,7 +58,6 @@ fn stack_index(layer: PcbLayerId) -> i32 {
     }
 }
 
-/// `LAYER_RANGE( start, end, copperCount )`: copper layers from one to the other in stack order.
 pub fn layer_range(start: PcbLayerId, end: PcbLayerId, copper_count: i32) -> Vec<PcbLayerId> {
     let (lo, hi) = (stack_index(start).min(stack_index(end)), stack_index(start).max(stack_index(end)));
     Lset::all_cu_mask(copper_count).cu_stack().into_iter().filter(|&l| (lo..=hi).contains(&stack_index(l))).collect()
@@ -90,7 +87,6 @@ fn via_tented(via: &Via, board: &Board, front: bool) -> bool {
     explicit.unwrap_or(if front { board.design.tent_vias_front } else { board.design.tent_vias_back })
 }
 
-/// `PCB_VIA::GetLayerSet`.
 pub fn via_layer_set(via: &Via, board: &Board) -> Lset {
     let mut set = Lset::EMPTY;
     let (start, end) = (via.padstack.drill.start, via.padstack.drill.end);
@@ -113,13 +109,11 @@ pub fn via_layer_set(via: &Via, board: &Board) -> Lset {
     set
 }
 
-/// `PCB_VIA::LayerPair`.
 pub fn via_layer_pair(via: &Via) -> (PcbLayerId, PcbLayerId) {
     let (a, b) = (via.padstack.drill.start, via.padstack.drill.end);
     if stack_index(a) <= stack_index(b) { (a, b) } else { (b, a) }
 }
 
-/// `PCB_VIA::FlashLayer`.
 pub fn via_flash_layer(via: &Via, board: &Board, inputs: &Inputs, layer: PcbLayerId) -> bool {
     if layer.0 < 0 {
         return true;
@@ -156,7 +150,6 @@ pub fn pad_is_on_layer(pad: &Pad, layer: PcbLayerId) -> bool {
     pad.padstack.layer_set.contains(layer)
 }
 
-/// `PAD::FlashLayer( int )`.
 pub fn pad_flash_layer(pad: &Pad, inputs: &Inputs, layer: i32) -> bool {
     if layer < 0 || layer > 128 {
         return true;
@@ -204,7 +197,6 @@ pub fn pad_flash_any(pad: &Pad, inputs: &Inputs, layers: Lset) -> bool {
     layers.seq().into_iter().any(|l| pad_flash_layer(pad, inputs, l.0))
 }
 
-/// `PAD::GetSolderMaskExpansion`.
 pub fn pad_mask_expansion(pad: &Pad, fp: &Footprint, board: &Board, layer: i32) -> i32 {
     let ps = &pad.padstack;
     if !ps.layer_set.copper_only().any() {
@@ -228,7 +220,6 @@ pub fn pad_mask_expansion(pad: &Pad, fp: &Footprint, board: &Board, layer: i32) 
     margin
 }
 
-/// `PAD::GetSolderPasteMargin`.
 pub fn pad_paste_margin(pad: &Pad, fp: &Footprint, board: &Board, layer: i32) -> V2 {
     let ps = &pad.padstack;
     if !ps.layer_set.copper_only().any() {
@@ -255,13 +246,11 @@ pub fn pad_paste_margin(pad: &Pad, fp: &Footprint, board: &Board, layer: i32) ->
     m
 }
 
-/// `PADSTACK::RoundRectRadius`.
 pub fn round_rect_radius(ps: &Padstack, layer: PcbLayerId) -> i32 {
     let s = &ps.copper_layer(layer).shape;
     ki_round(f64::from(s.size.x.min(s.size.y)) * s.round_rect_radius_ratio)
 }
 
-/// `PAD::GetEffectiveHoleShape`: a segment of two points and a width.
 pub fn pad_hole(pad: &Pad) -> (V2, V2, i32) {
     let ps = &pad.padstack;
     let half = V2::new(ps.drill.size.x / 2, ps.drill.size.y / 2);

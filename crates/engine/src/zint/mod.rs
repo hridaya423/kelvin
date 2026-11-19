@@ -73,8 +73,6 @@ pub(crate) fn error(id: i32, message: impl AsRef<str>) -> ZintError {
     ZintError(format!("Error {id}: {}", message.as_ref()))
 }
 
-/// `ZBarcode_Encode` and `ZBarcode_Buffer_Vector` with `input_mode = UNICODE_MODE`, `show_hrt = 0`, and `scale = 1`. `option_1` is the
-/// `symbol->option_1` that `ComputeBarcode` sets for QR Code and Micro QR Code (`None` leaves the default of -1).
 pub fn encode_vector(symbology: Symbology, option_1: Option<i32>, text: &[u8], eci: i32) -> Result<Vec<Rect>, ZintError> {
     let mut symbol = Symbol::new(symbology);
     if let Some(option_1) = option_1 {

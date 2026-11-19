@@ -80,7 +80,6 @@ pub(super) const DISTRIBUTE: CommandDef = CommandDef {
     run: distribute,
 };
 
-/// An item that moves, with the box that lines up.
 struct Entry {
     id: Kiid,
     bbox: Box2I,
@@ -90,7 +89,6 @@ pub(super) fn top_items(design: &Design) -> HashMap<Kiid, BoardRef<'_>> {
     design.board_items().map(|(_, item)| (item.uuid(), item)).collect()
 }
 
-/// `getBoundingBox`: a footprint's box leaves out its texts.
 fn bounding_box<'a>(design: &'a Design, items: &HashMap<Kiid, BoardRef<'a>>, item: BoardRef<'a>) -> Result<Box2I, CommandError> {
     let board = design.pcb();
     let bbox = match item {
@@ -100,7 +98,6 @@ fn bounding_box<'a>(design: &'a Design, items: &HashMap<Kiid, BoardRef<'a>>, ite
     bbox.ok_or_else(|| CommandError::Refused(format!("the box of {} {} is not ported", item.kind(), item.uuid())))
 }
 
-/// The footprint that holds `id` as one of its own items.
 pub(super) fn parent_footprint(design: &Design, id: Kiid) -> Option<&Footprint> {
     design.pcb().footprints.iter().find(|footprint| footprint.uuid != id && pcb_item::ids(BoardRef::Footprint(footprint)).contains(&id))
 }
@@ -113,8 +110,6 @@ fn child_refused(id: Kiid, footprint: &Footprint) -> CommandError {
     CommandError::Refused(format!("{id} is an item of footprint {}; moving it inside its footprint is not ported", footprint.uuid))
 }
 
-/// `GetSelections` in the board editor, where free pads are not allowed: the items that move and the locked items,
-/// each once, in the order of the ids; a pad stands for its footprint with the pad's box; table cells are skipped.
 fn selections(design: &Design, ids: &[Kiid]) -> Result<(Vec<Entry>, Vec<Entry>), CommandError> {
     let items = top_items(design);
     let (mut free, mut locked) = (Vec::new(), Vec::new());
@@ -140,7 +135,6 @@ fn selections(design: &Design, ids: &[Kiid]) -> Result<(Vec<Entry>, Vec<Entry>),
     Ok((free, locked))
 }
 
-/// `BOARD_ITEM::Move`; a group moves its members.
 fn move_item(commit: &mut Commit, id: Kiid, delta: V2) -> Result<(), CommandError> {
     for (doc, id) in commit.expand_groups(&[id])? {
         commit.modify(doc, id, |item| item.move_by(delta))?;
@@ -148,7 +142,6 @@ fn move_item(commit: &mut Commit, id: Kiid, delta: V2) -> Result<(), CommandErro
     Ok(())
 }
 
-/// `AlignLeft`, `AlignRight`, `AlignTop`, `AlignBottom`, `AlignCenterX` and `AlignCenterY` with `selectTarget`.
 fn align(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let edge = args.text("edge");
     let cursor = args.opt_point("cursor").map(|at| checked_point("cursor", at)).transpose()?;
@@ -181,7 +174,6 @@ fn align(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `getNestedGroup` with no entered group: the top group of the item, or of the footprint that holds it.
 fn top_level_group(design: &Design, id: Kiid) -> Option<Kiid> {
     let mut group = design.parent_group(DocId::Board, id)?;
     while let Some(parent) = design.parent_group(DocId::Board, group) {
@@ -190,20 +182,13 @@ fn top_level_group(design: &Design, id: Kiid) -> Option<Kiid> {
     Some(group)
 }
 
-/// What the selection keeps of a footprint's own item whose footprint is not named.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Children {
-    /// Refused: the command does not move an item inside its footprint.
     Refuse,
-    /// `FilterCollectorForFreePads`: a pad gives way to its footprint; any other child is refused.
     PromotePads,
-    /// Kept: the command edits the child in place.
     Keep,
 }
 
-/// `FilterCollectorForHierarchy` with multiple selection and no entered group: an item in a group gives way to its
-/// top group, which comes after the other items; a footprint's own item goes when the footprint is named, and is
-/// otherwise kept, promoted or refused as `children` says. A promoted pad's footprint comes last.
 pub(super) fn hierarchy(design: &Design, ids: &[Kiid], children: Children) -> Result<Vec<Kiid>, CommandError> {
     let (mut kept, mut groups, mut footprints) = (Vec::new(), Vec::new(), Vec::new());
     for &id in ids {
@@ -233,8 +218,6 @@ pub(super) fn hierarchy(design: &Design, ids: &[Kiid], children: Children) -> Re
     Ok(selection)
 }
 
-/// `FilterCollectorForLockedItems` in `RequestSelection`: a locked item, or a group that holds one, makes the action
-/// do nothing.
 pub(super) fn refuse_locked(commit: &Commit, ids: &[Kiid], action: &str) -> Result<(), CommandError> {
     for &id in ids {
         let members = match parent_footprint(commit.design(), id) {
@@ -250,7 +233,6 @@ pub(super) fn refuse_locked(commit: &Commit, ids: &[Kiid], action: &str) -> Resu
     Ok(())
 }
 
-/// `DistributeItems`.
 fn distribute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let ids = hierarchy(commit.design(), args.ids("ids"), Children::Refuse)?;
     refuse_locked(commit, &ids, "distributes")?;

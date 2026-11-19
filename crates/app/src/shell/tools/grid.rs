@@ -16,11 +16,8 @@ use rune::{Color, El, LineCap, Mods, Shape, canvas};
 use super::super::State;
 use super::{board, per_point, screen};
 
-/// `BestSnapAnchor`'s `snapSize`, in pixels.
 const SNAP_SIZE: f64 = 25.0;
-/// `ADVANCED_CFG::m_SnapHysteresis`, in pixels.
 const SNAP_HYSTERESIS: f64 = 5.0;
-/// `SNAP_INDICATOR`'s size, in pixels.
 const INDICATOR: f32 = 16.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +32,6 @@ impl Anchor {
     }
 }
 
-/// `GRID_HELPER::computeNearest`: the grid point nearest `p`.
 pub fn align(p: V2, grid: f64, origin: V2) -> V2 {
     if grid <= 0.0 {
         return p;
@@ -44,15 +40,11 @@ pub fn align(p: V2, grid: f64, origin: V2) -> V2 {
     V2::new(axis(p.x, origin.x), axis(p.y, origin.y))
 }
 
-/// The snap state that outlives one pointer event: `GRID_HELPER::m_snapItem`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Snapper {
     pub item: Option<Anchor>,
 }
 
-/// Where the cursor snaps: the held anchor while the cursor stays near it, else the nearest anchor in reach, else the
-/// grid. Shift turns object snapping off; Ctrl (Cmd on macOS) turns grid snapping off. Anchors come from the top-level
-/// items for which `keep` holds, as `BestSnapAnchor` skips the items that move.
 pub fn best_snap(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dyn Fn(Kiid) -> bool) -> (V2, Option<Anchor>) {
     let editor = super::editor(s);
     let use_grid = !mods.cmd;
@@ -85,7 +77,6 @@ pub fn best_snap(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dy
     }
 }
 
-/// `queryVisible` and `computeAnchors` over the drawn board items whose boxes meet `lo`..`hi`: the snappable anchors.
 pub fn board_anchors(s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> Vec<Anchor> {
     let Some(host) = board::host(s) else { return Vec::new() };
     let (pcb, b) = (host.pcb, host.board);
@@ -108,8 +99,6 @@ pub fn board_anchors(s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> 
     out
 }
 
-/// The anchors of a footprint itself: its points, its position, and the centre of its box when that lies more than a
-/// grid step from the position.
 fn footprint_anchors(s: &State, host: &board::Host, f: usize, out: &mut Vec<Anchor>) {
     let fp = &host.board.footprints[f];
     out.extend(fp.points.iter().map(|p| Anchor { pos: p.pos, types: PT_CENTER }));
@@ -137,7 +126,6 @@ fn item_anchors(b: &Board, item: ItemId, out: &mut Vec<Anchor>) {
     }
 }
 
-/// `handleShape` of `computeAnchors`.
 fn shape_anchors(shape: &EdaShape, out: &mut Vec<Anchor>) {
     let mid = |a: V2, c: V2| V2::new(a.x + (c.x - a.x) / 2, a.y + (c.y - a.y) / 2);
     let (start, end) = (shape.start, shape.end);
@@ -164,8 +152,6 @@ fn shape_anchors(shape: &EdaShape, out: &mut Vec<Anchor>) {
     }
 }
 
-/// `SNAP_INDICATOR::ViewDraw`: the circle and cross of the origin marker at the anchor, with the icon of its type to the
-/// lower right.
 pub fn indicator(s: &State, anchor: Anchor, color: Color) -> Shape {
     let p = screen(s, anchor.pos);
     let r = INDICATOR;
@@ -210,7 +196,6 @@ pub fn indicator(s: &State, anchor: Anchor, color: Color) -> Shape {
     shape
 }
 
-/// The snap marker over the canvas.
 pub fn marker(s: &State, anchor: Anchor) -> El {
     canvas(indicator(s, anchor, s.theme.c.accent)).key("snap").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
 }

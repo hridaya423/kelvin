@@ -11,8 +11,6 @@ use super::appearance::{slider_opacity, slider_percent};
 use super::colors::swatch_key;
 use crate::theme::{motion, radius, space, text as ty};
 
-/// One row of the Objects tab: label, view layer, tooltip, whether a slider sets its opacity, and whether it has an
-/// eye. `None` is KiCad's spacer row.
 pub struct ObjectSetting {
     pub label: &'static str,
     pub id: i32,
@@ -53,7 +51,6 @@ pub const OBJECT_SETTINGS: [Option<ObjectSetting>; 25] = [
     rr("Grid", LAYER_GRID, "Show the (x,y) grid dots", false, true),
 ];
 
-/// KiCad's spacer between object groups: half the font's point size.
 pub const SPACER_H: f32 = 6.0;
 const SLIDER_W: f32 = 56.0;
 const SECTION_W: f32 = 22.0;
@@ -62,7 +59,6 @@ fn to_rune(c: &Color4d) -> Color {
     Color { r: color::srgb_decode(c.r as f32), g: color::srgb_decode(c.g as f32), b: color::srgb_decode(c.b as f32), a: c.a as f32 }
 }
 
-/// The theme colour of an object, or none where the theme defines none and KiCad leaves the swatch out.
 fn object_color(s: &State, id: i32) -> Option<Color> {
     let c = s.pcb.as_ref()?.layer_color(id);
     (c.r != 0.0 || c.g != 0.0 || c.b != 0.0 || c.a != 0.0).then(|| to_rune(&c))

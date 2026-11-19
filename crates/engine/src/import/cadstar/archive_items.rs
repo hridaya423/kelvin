@@ -211,7 +211,6 @@ impl AttributeValue {
     }
 }
 
-/// `TEXT_LOCATION`: an attribute location whose default alignment is bottom left.
 #[derive(Debug, Clone)]
 pub struct TextLocation {
     pub location: AttributeLocation,

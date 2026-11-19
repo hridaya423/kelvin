@@ -95,12 +95,10 @@ pub enum VAlign {
     Bottom,
 }
 
-/// The persisted state of an `EDA_TEXT`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EdaText {
     pub text: String,
     pub pos: V2,
-    /// `x` is the width, `y` the height.
     pub size: V2,
     pub thickness: i32,
     pub bold: bool,
@@ -113,7 +111,6 @@ pub struct EdaText {
     pub multiline: bool,
     pub angle: f64,
     pub visible: bool,
-    /// The resolved font name; empty for the default font.
     pub font: String,
     pub hyperlink: String,
 }
@@ -162,7 +159,6 @@ impl EdaText {
             && self.font.is_empty()
     }
 
-    /// `EDA_TEXT::ResolveFont`: a name that starts with the stroke font name selects the stroke font.
     pub fn resolve_font(&mut self, unresolved: &str) {
         if unresolved.is_empty() {
             return;
@@ -180,7 +176,6 @@ pub struct LibId {
 }
 
 impl LibId {
-    /// `LIB_ID::Parse` without fixing: the byte offset of the first illegal character in the item name is the error.
     pub fn parse(text: &str) -> Result<LibId, usize> {
         let (nickname, item) = match text.find(':') {
             Some(at) => (&text[..at], &text[at + 1..]),
@@ -205,12 +200,10 @@ fn is_legal_char(byte: u8) -> bool {
     !matches!(byte, b':' | b'\t' | b'\n' | b'\r' | b'\\' | b'<' | b'>' | b'"')
 }
 
-/// `EscapeString( aSource, CTX_NO_SPACE )`.
 pub fn escape_no_space(text: &str) -> String {
     text.replace(' ', "{space}")
 }
 
-/// `UnescapeString`.
 pub fn unescape_string(source: &str) -> String {
     let chars: Vec<char> = source.chars().collect();
     if chars.len() <= 2 {
@@ -283,7 +276,6 @@ pub fn unescape_string(source: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct KiidPath(pub Vec<Kiid>);
 
-/// `KIID_PATH::operator<`: a shorter path sorts first.
 impl Ord for KiidPath {
     fn cmp(&self, other: &KiidPath) -> std::cmp::Ordering {
         self.0.len().cmp(&other.0.len()).then_with(|| self.0.cmp(&other.0))
@@ -305,8 +297,6 @@ impl KiidPath {
         self.0.iter().map(|step| format!("/{step}")).collect()
     }
 
-    /// `MakeRelativeTo`: the steps after `base` when the path starts with it, the path itself when it does not, and
-    /// an empty path when `base` is longer.
     pub fn make_relative_to(&self, base: &KiidPath) -> KiidPath {
         if base.0.len() > self.0.len() {
             return KiidPath::default();
@@ -318,7 +308,6 @@ impl KiidPath {
     }
 }
 
-/// `KIID( const std::string& )`: text that is not an identifier becomes a random one.
 pub fn kiid_from_string(text: &str) -> Kiid {
     Kiid::parse(text).unwrap_or_else(Kiid::random)
 }

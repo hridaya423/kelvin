@@ -155,7 +155,6 @@ impl Painter<'_> {
         }
     }
 
-    /// `renderNetNameForSegment`, with one name per segment: the scene does not clip names to a viewport.
     pub fn render_net_name_for_segment(&mut self, a: V2, b: V2, width: i32, name: &str) {
         let num_char = name.chars().count() as i64;
         let min_len = i64::from(width) * num_char;
@@ -382,7 +381,6 @@ impl Painter<'_> {
         }
     }
 
-    /// `drawBackdrillIndicator`: two half circles in the start and end layer colours.
     pub fn draw_backdrill_indicator(&mut self, center: V2, drill: i32, start: i32, end: i32) {
         let radius = f64::from(drill) / 2.0;
         let keep = (self.gal.paint, self.gal.fill, self.gal.stroke, self.gal.line_width);
@@ -405,7 +403,6 @@ pub fn gal_outline() -> f64 {
     super::gal::OUTLINE_WIDTH
 }
 
-/// `EDA_ANGLE::Normalize90` on degrees.
 pub fn normalize90(mut a: f64) -> f64 {
     while a < -90.0 {
         a += 180.0;
@@ -416,7 +413,6 @@ pub fn normalize90(mut a: f64) -> f64 {
     a
 }
 
-/// `PrintableCharCount`: characters outside the `~{...}` overbar markup.
 pub fn printable_char_count(text: &str) -> usize {
     text.chars().filter(|&c| c != '~' && c != '{' && c != '}').count()
 }

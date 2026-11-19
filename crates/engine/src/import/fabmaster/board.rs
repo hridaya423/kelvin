@@ -31,10 +31,8 @@ use crate::pcb::zone_utils::auto_assign_zone_priorities;
 
 use super::model::{wx, Component, FabmasterLayer, Fabmaster, GraphicElement, GraphicItem, GraphicShape, GraphicText, Trace};
 
-/// `NETINFO_LIST::NetsByName`.
 pub type NetsByName = HashMap<String, i32>;
 
-/// `IsPcbLayer`.
 pub fn is_pcb_layer(layer: PcbLayerId) -> bool {
     layer.0 >= F_CU.0 && layer.0 < PCB_LAYER_ID_COUNT
 }
@@ -43,12 +41,10 @@ fn is_silk(layer: PcbLayerId) -> bool {
     layer == F_SILKS || layer == B_SILKS
 }
 
-/// `isRuleAreaClass`.
 fn is_rule_area_class(class: &[u8]) -> bool {
     matches!(class, b"ROUTE KEEPOUT" | b"VIA KEEPOUT" | b"PACKAGE KEEPOUT" | b"ROUTE KEEPIN" | b"PACKAGE KEEPIN" | b"CONSTRAINT REGION")
 }
 
-/// `LSET::AllTechMask() | LSET::UserMask()`.
 fn tech_and_user_mask() -> Lset {
     Lset::of(&[
         F_ADHES, B_ADHES, F_PASTE, B_PASTE, F_SILKS, B_SILKS, F_MASK, B_MASK, F_CRTYD, B_CRTYD, F_FAB, B_FAB, DWGS_USER, CMTS_USER,
@@ -56,22 +52,18 @@ fn tech_and_user_mask() -> Lset {
     ])
 }
 
-/// `ZONE::GetLayer`: the layer of a zone on one layer.
 fn zone_layer(zone: &Zone) -> PcbLayerId {
     if zone.layers.count() == 1 { zone.first_layer() } else { UNDEFINED_LAYER }
 }
 
-/// `VECTOR2I::Format`.
 fn format_point(point: V2) -> String {
     format!("( xy {} {} )", point.x, point.y)
 }
 
-/// The stroke of a board shape: the item's width, or the layer's default line for no width.
 fn shape_stroke(width: i32, layer: PcbLayerId) -> Stroke {
     if width.max(0) == 0 { Stroke::new(line_thickness(layer), LineStyle::Default) } else { Stroke::new(width, LineStyle::Solid) }
 }
 
-/// `FABMASTER::setupText`. A mirror point places the text as the mirror image about the point's Y.
 pub fn setup_text(item: &GraphicItem, gtext: &GraphicText, layer: PcbLayerId, text: &mut Text, opposites: &Opposites, mirror_point: Option<V2>) {
     let base = &mut text.base;
     base.h_align = gtext.orient;
@@ -99,8 +91,6 @@ pub fn setup_text(item: &GraphicItem, gtext: &GraphicText, layer: PcbLayerId, te
     base.size.x = clamp_text_size(item.width);
 }
 
-/// `FABMASTER::loadShapePolySet`. KiCad never updates its `last_subseq`, so each segment of a nonzero subsequence
-/// starts a new hole.
 pub fn load_shape_poly_set(element: &GraphicElement) -> ShapePolySet {
     let mut poly = ShapePolySet::new();
     let mut hole = -1;
@@ -125,7 +115,6 @@ pub fn load_shape_poly_set(element: &GraphicElement) -> ShapePolySet {
     poly
 }
 
-/// `FABMASTER::traceIsOpen`: a trace is closed when its first subsequence ends where it starts.
 fn trace_is_open(line: &Trace) -> bool {
     let mut items = line.segment.iter();
     let Some(first) = items.next() else { return true };
@@ -150,7 +139,6 @@ fn trace_is_open(line: &Trace) -> bool {
     end != Some(V2::new(first.start_x, first.start_y))
 }
 
-/// `FABMASTER::createBoardItems`: the board items of one graphic, which a group holds when there are several.
 fn create_board_items(layer: PcbLayerId, graphic: &GraphicItem, opposites: &Opposites, max_error: i32) -> Vec<Drawing> {
     let shape = |kind: ShapeType| {
         let mut shape = Shape::new(kind);
@@ -231,7 +219,6 @@ fn create_board_items(layer: PcbLayerId, graphic: &GraphicItem, opposites: &Oppo
     items
 }
 
-/// `BOARD::Add` of the items of `createBoardItems`, with the group that holds several.
 fn add_board_items(board: &mut Board, items: Vec<Drawing>) {
     if items.len() > 1 {
         let members = items.iter().map(Drawing::uuid).collect();
@@ -240,12 +227,10 @@ fn add_board_items(board: &mut Board, items: Vec<Drawing>) {
     board.drawings.extend(items);
 }
 
-/// `ZONE::SetNetCode`: a zone off copper takes no net.
 fn set_zone_net_code(zone: &mut Zone, net: i32) {
     zone.net = if zone.is_on_copper_layer() { net } else { 0 };
 }
 
-/// A poly shape on a board layer: a silkscreen polygon is filled.
 fn board_poly(layer: PcbLayerId, poly: &ShapePolySet, stroke: Stroke) -> Shape {
     let mut shape = Shape::new(ShapeType::Poly);
     shape.set_layer(layer);
@@ -258,8 +243,6 @@ fn board_poly(layer: PcbLayerId, poly: &ShapePolySet, stroke: Stroke) -> Shape {
 }
 
 impl Fabmaster {
-    /// `FABMASTER::loadNets`: the nets in name order, after the unconnected net; a name that the board holds is the
-    /// same net.
     fn load_nets(&self, board: &mut Board) -> NetsByName {
         let mut nets: NetsByName = board.nets.iter().enumerate().map(|(code, name)| (name.clone(), code as i32)).collect();
         for net in &self.netnames {
@@ -272,7 +255,6 @@ impl Fabmaster {
         nets
     }
 
-    /// `FABMASTER::loadLayers`.
     fn load_layers(&self, board: &mut Board) {
         let mut layer_set = tech_and_user_mask();
         for layer in self.layers.values() {
@@ -286,7 +268,6 @@ impl Fabmaster {
         }
     }
 
-    /// `FABMASTER::loadVias`. A via without a padstack takes the board's minimum via size.
     fn load_vias(&self, board: &mut Board, nets: &NetsByName) {
         let mut conductive: Vec<&FabmasterLayer> = self.layers.values().filter(|layer| layer.conductive).collect();
         conductive.sort_by_key(|layer| layer.id);
@@ -327,7 +308,6 @@ impl Fabmaster {
         }
     }
 
-    /// `FABMASTER::loadEtch`: the tracks and arcs of a net; other shapes become graphics.
     fn load_etch(&mut self, board: &mut Board, line: &Trace, nets: &NetsByName, opposites: &Opposites) {
         let net = nets.get(&wx(&line.netname)).copied().unwrap_or(0);
         for seg in line.segment.iter() {
@@ -362,7 +342,6 @@ impl Fabmaster {
         }
     }
 
-    /// `FABMASTER::loadPolygon`: an open trace as graphics, a closed one as one polygon.
     fn load_polygon(&self, board: &mut Board, line: &Trace, opposites: &Opposites) {
         let Some(first) = line.segment.first() else { return };
         let new_layer = self.get_layer(&line.layer);
@@ -382,8 +361,6 @@ impl Fabmaster {
         board.drawings.push(Drawing::Shape(board_poly(layer, &poly, stroke)));
     }
 
-    /// `FABMASTER::loadZone`: a copper zone or a rule area. The outline of each zone in `outlines` follows the board's
-    /// zones.
     fn load_zone(&mut self, board: &mut Board, line: &Trace, nets: &NetsByName, outlines: &mut Vec<ShapeLineChain>) {
         if line.segment.len() < 3 {
             return;
@@ -487,7 +464,6 @@ impl Fabmaster {
         }
     }
 
-    /// `FABMASTER::loadOutline`.
     fn load_outline(&self, board: &mut Board, line: &Trace, opposites: &Opposites) {
         let layer = if line.lclass == b"BOARD GEOMETRY" && line.layer != b"DIMENSION" {
             EDGE_CUTS
@@ -501,8 +477,6 @@ impl Fabmaster {
         }
     }
 
-    /// `FABMASTER::loadZones`, then the net of each unnetted zone outline: the net of the fills whose outlines share
-    /// the most points with it. The matched fills are removed.
     fn load_zones(&mut self, board: &mut Board, nets: &NetsByName, opposites: &Opposites) {
         let zones = std::mem::take(&mut self.zones);
         let mut outlines = Vec::new();
@@ -564,7 +538,6 @@ impl Fabmaster {
         });
     }
 
-    /// `FABMASTER::loadGraphics`: a graphic whose first element has no width is also a polygon outline.
     fn load_graphics(&self, board: &mut Board, opposites: &Opposites) {
         for geom in &self.board_graphics {
             if geom.subclass == b"PIN_NUMBER" {
@@ -588,8 +561,6 @@ impl Fabmaster {
         }
     }
 
-    /// `FABMASTER::createComponentsFromOrphanPins`: a component at the centre of the pins of each pin key that names no
-    /// component.
     fn create_components_from_orphan_pins(&mut self) {
         for (key, pins) in &self.pins {
             let Some(first) = pins.values().next() else { continue };
@@ -613,7 +584,6 @@ impl Fabmaster {
         }
     }
 
-    /// `FABMASTER::LoadBoard`.
     pub fn load_board(&mut self, board: &mut Board) {
         let nets = self.load_nets(board);
         self.load_layers(board);

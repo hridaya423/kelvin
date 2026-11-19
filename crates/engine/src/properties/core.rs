@@ -14,23 +14,17 @@ pub const HIDE_LIBRARY_EDITORS: u8 = 2;
 pub const HIDE_DESIGN_EDITORS: u8 = 4;
 pub const HIDE_RULES_EDITOR: u8 = 8;
 
-/// One `PROPERTY_BASE`. The class that registers it owns it; a derived class lists it through `Class::bases`.
 pub struct Property {
     pub name: &'static str,
     pub group: &'static str,
     pub display: Display,
     pub coord: CoordType,
     pub kind: ValueKind,
-    /// `SetIsHiddenFrom...`: the `HIDE_*` bits.
     pub hidden: u8,
-    /// The class that defines the member function (the `Base` template argument); empty means the owner.
     pub base: &'static str,
-    /// `SetAvailableFunc`.
     pub avail: Option<PredFn>,
-    /// `SetWriteableFunc`.
     pub writable: Option<PredFn>,
     pub validator: Option<Validator>,
-    /// KiCad registers `NO_SETTER`.
     pub read_only: bool,
 }
 
@@ -55,12 +49,10 @@ impl Property {
     }
 }
 
-/// One `CLASS_DESC` with the registrations of its `*_DESC` struct.
 pub struct Class {
     pub name: &'static str,
     pub bases: &'static [&'static str],
     pub props: &'static [Property],
-    /// `(class that registered the old property, name)`.
     pub replaced: &'static [(&'static str, &'static str)],
     pub masked: &'static [(&'static str, &'static str, )],
     pub avail_overrides: &'static [(&'static str, &'static str, PredFn)],
@@ -79,7 +71,6 @@ impl Class {
     };
 }
 
-/// A property as one class lists it.
 #[derive(Clone, Copy)]
 pub struct Listed {
     pub prop: &'static Property,
@@ -109,7 +100,6 @@ fn collect(class: &'static Class, result: &mut Vec<(Listed, i32)>, replaced: &mu
     }
 }
 
-/// `GetProperties` in the order of `GetDisplayOrder`: base class properties first, own properties last.
 pub fn listed_properties(class: &'static Class) -> Vec<Listed> {
     let mut result = Vec::new();
     collect(class, &mut result, &mut BTreeSet::new(), &mut BTreeSet::new());
@@ -117,7 +107,6 @@ pub fn listed_properties(class: &'static Class) -> Vec<Listed> {
     result.into_iter().map(|(listed, _)| listed).collect()
 }
 
-/// `GetGroupDisplayOrder`: a class' own groups first, then those of its bases in declaration order.
 pub fn group_display_order(class: &'static Class) -> Vec<&'static str> {
     fn walk(class: &'static Class, seen: &mut BTreeSet<&'static str>, out: &mut Vec<&'static str>) {
         for prop in class.props {
@@ -136,7 +125,6 @@ pub fn group_display_order(class: &'static Class) -> Vec<&'static str> {
     out
 }
 
-/// `PROPERTY_MANAGER::IsAvailableFor`: the item's own class holds the overrides.
 pub fn is_available(class: &'static Class, listed: &Listed, cx: &Cx, item: &ItemRef) -> bool {
     let prop = listed.prop;
     if let Some(avail) = prop.avail {
@@ -151,7 +139,6 @@ pub fn is_available(class: &'static Class, listed: &Listed, cx: &Cx, item: &Item
     }
 }
 
-/// `PROPERTY_MANAGER::IsWriteableFor`.
 pub fn is_writable(class: &'static Class, listed: &Listed, cx: &Cx, item: &ItemRef) -> bool {
     let prop = listed.prop;
     if prop.read_only || accessor_of(listed).is_none_or(|a| a.set.is_none()) {
@@ -169,13 +156,10 @@ pub fn is_writable(class: &'static Class, listed: &Listed, cx: &Cx, item: &ItemR
     }
 }
 
-/// The getter and setter of one property, written against Kelvin's model.
 #[derive(Clone, Copy)]
 pub struct Accessor {
     pub get: GetFn,
-    /// `None` when the setter is not written.
     pub set: Option<SetFn>,
-    /// Empty when the getter and the setter are complete; otherwise what is missing.
     pub incomplete: &'static str,
 }
 

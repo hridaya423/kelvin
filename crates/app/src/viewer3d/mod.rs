@@ -41,11 +41,8 @@ const DELTA_MOVE_STEP_FACTOR: f32 = 0.7;
 const WHEEL_ZOOM: f32 = 1.1;
 const ZOOM_STEP: f32 = 1.26;
 
-/// The status messages of `BOARD_ADAPTER::InitSettings` and `RENDER_3D_OPENGL::reload` at the steps that the build
-/// reports.
 const STAGES: [&str; 4] = ["Build board outline", "Load OpenGL: board", "Loading 3D models...", "Load OpenGL: layers"];
 
-/// The board's 3D settings and display lists, built on a thread of their own.
 pub struct Built {
     pub adapter: BoardAdapter,
     pub lists: SceneLists,
@@ -64,23 +61,14 @@ pub struct Viewer3d {
     pub failed: Option<String>,
     running: Option<Running>,
     stale: bool,
-    /// Counts the builds, so that the GPU side uploads each new one once.
     pub generation: u64,
-    /// `m_mouse_is_moving`: a drag or a wheel moved the camera since the last button press.
     mouse_is_moving: bool,
-    /// Device pixels per point, from the last frame.
     pub scale: f32,
-    /// The project's `S3D_CACHE`, kept across builds, with the board directory that it resolves from.
     model_cache: Option<(PathBuf, Arc<Mutex<ModelCache>>)>,
-    /// The viewer's `EDA_3D_VIEWER_SETTINGS`, kept across builds; the display actions change it.
     pub cfg: Eda3dViewerSettings,
-    /// The navigator of `RENDER_3D_OPENGL`, which keeps the colour of the last sphere clicked.
     pub gizmo: SpheresGizmo,
-    /// The colour theme that `SetLayerColors` changes; the build gives it to the adapter.
     pub color_settings: ColorSettings,
-    /// The settings file is read when the view first shows, so that opening the app reads nothing.
     settings_loaded: bool,
-    /// The name field of the appearance manager's `Save preset`, and whether its preset list is open.
     pub preset_name: rune::TextEdit,
     pub presets_open: bool,
 }
@@ -107,12 +95,10 @@ impl Default for Viewer3d {
     }
 }
 
-/// The settings before the user's file is read: the defaults of `EDA_3D_VIEWER_SETTINGS`, with the OpenGL renderer.
 fn viewer_settings() -> Eda3dViewerSettings {
     Eda3dViewerSettings::default()
 }
 
-/// `EDA_3D_VIEWER_FRAME::NewDisplay`: `BOARD_ADAPTER::InitSettings` and `RENDER_3D_OPENGL::reload`.
 fn build(board: Board, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
     let started = Instant::now();
     let (board, connectivity) = loaded_board(&board, project.as_ref());
@@ -133,8 +119,6 @@ fn build(board: Board, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, c
     Ok(Built { adapter, lists, warning, seconds: started.elapsed().as_secs_f64() })
 }
 
-/// `BBOX_3D::Intersect( const RAY&, float* )`: the distance along the ray to the box. A slab test, which gives the
-/// same distance as KiCad's ray slopes for a ray that starts outside the box.
 fn intersect(min: Vec3, max: Vec3, origin: Vec3, direction: Vec3) -> Option<f32> {
     let (mut near, mut far) = (f32::NEG_INFINITY, f32::INFINITY);
     for axis in 0..3 {
@@ -159,17 +143,14 @@ impl Viewer3d {
         self.stale = true;
     }
 
-    /// `delta_move` of `SetView3D` and `OnMouseWheelCamera`.
     fn delta_move(&self) -> f32 {
         DELTA_MOVE_STEP_FACTOR * self.camera.zoom
     }
 
-    /// `request_start_moving_camera` with the animation off: the keys of the viewer move the camera at once.
     fn finish_move(&mut self) {
         self.camera.interpolate(1.0);
     }
 
-    /// `EDA_3D_CANVAS::SetView3D` for the views and the flip.
     fn view(&mut self, view: View3dType) {
         self.camera.interpolation_mode = CameraInterpolation::Bezier;
         self.camera.set_t0_and_t1_current_t();
@@ -177,7 +158,6 @@ impl Viewer3d {
         self.finish_move();
     }
 
-    /// `EDA_3D_CANVAS::SetView3D` for `VIEW3D_PAN_*`.
     fn pan_by(&mut self, delta: Vec3) {
         self.camera.interpolation_mode = CameraInterpolation::Linear;
         self.camera.set_t0_and_t1_current_t();
@@ -185,7 +165,6 @@ impl Viewer3d {
         self.finish_move();
     }
 
-    /// `EDA_3D_CANVAS::SetView3D` for `VIEW3D_FIT_SCREEN`.
     fn fit_screen(&mut self) {
         self.camera.interpolation_mode = CameraInterpolation::Bezier;
         self.camera.set_t0_and_t1_current_t();
@@ -193,7 +172,6 @@ impl Viewer3d {
         self.finish_move();
     }
 
-    /// `EDA_3D_CANVAS::SetView3D` for `VIEW3D_ZOOM_IN` and `VIEW3D_ZOOM_OUT`.
     fn zoom_step(&mut self, factor: f32) {
         self.camera.interpolation_mode = CameraInterpolation::Bezier;
         self.camera.set_t0_and_t1_current_t();
@@ -202,7 +180,6 @@ impl Viewer3d {
         }
     }
 
-    /// `EDA_3D_CANVAS::move_pivot_based_on_cur_mouse_position`.
     fn move_pivot(&mut self) {
         let Some(built) = &self.built else { return };
         let Some((origin, direction)) = self.camera.make_ray_at_current_mouse_position() else { return };
@@ -215,8 +192,6 @@ impl Viewer3d {
         self.finish_move();
     }
 
-    /// The navigator part of `EDA_3D_CANVAS::OnLeftUp` and the end of `DoRePaint`: a click on a sphere turns the
-    /// camera to the view of that sphere.
     fn click_navigator(&mut self, native: [i32; 2]) {
         if !self.cfg.render_show_navigator {
             return;
@@ -230,8 +205,6 @@ impl Viewer3d {
         self.gizmo.reset_selected_gizmo_sphere();
     }
 
-    /// `CAMERA::Zoom` about the pointer: the camera pans so that the point under the pointer stays there.
-    /// A change of the settings that the next frame draws, as `Request_refresh` after the change.
     fn set_cfg(&mut self, change: impl Fn(&mut Eda3dViewerSettings)) {
         change(&mut self.cfg);
         if let Some(built) = &mut self.built {
@@ -259,7 +232,6 @@ impl Viewer3d {
 }
 
 impl State {
-    /// Starts a build of the 3D view when the board changed since the last one.
     pub fn start_3d_build(&mut self, force: bool) {
         let viewer = &mut self.viewer3d;
         if viewer.running.is_some() || !(force || viewer.stale) {
@@ -296,8 +268,6 @@ impl State {
         viewer.running = Some(Running { result, stage });
     }
 
-    /// Shows the 3D view once its thread has built it. A headless run waits for it from `HEADLESS_OPEN_AT` on, so that
-    /// an earlier snapshot shows the build in progress.
     pub fn take_3d_build(&mut self, now: f64) -> bool {
         let viewer = &mut self.viewer3d;
         let Some(running) = &viewer.running else { return false };
@@ -329,7 +299,6 @@ impl State {
         true
     }
 
-    /// Leaves a first build that has not finished; the thread's result is dropped when it arrives.
     fn cancel_3d_build(&mut self) {
         self.viewer3d.running = None;
         self.viewer3d.stale = true;
@@ -338,7 +307,6 @@ impl State {
         }
     }
 
-    /// `EDA_3D_VIEWER_FRAME::NewDisplay( true )`: a new build with the viewer's settings, in place of one that runs.
     fn new_3d_display(&mut self) {
         self.viewer3d.running = None;
         self.start_3d_build(true);
@@ -349,7 +317,6 @@ impl State {
         self.start_3d_build(false);
     }
 
-    /// `EDA_3D_CANVAS::DisplayStatus` into the status strip.
     pub fn read_3d_status(&mut self) {
         let camera = &self.viewer3d.camera;
         let shown = self.viewer3d.built.is_some();
@@ -357,8 +324,6 @@ impl State {
         self.zoom.set(if shown { format!("{:3.2}", 1.0 / camera.zoom) } else { String::new() });
     }
 
-    /// The actions of `EDA_3D_CONTROLLER` and the common zoom actions in the 3D view. False for an action that the
-    /// 3D view leaves to the shell.
     pub fn run_3d(&mut self, action: Action) -> bool {
         if action == Action::ClearSelection && self.viewer3d.running.is_some() {
             self.cancel_3d_build();
@@ -407,10 +372,6 @@ impl State {
         true
     }
 
-    /// `EDA_3D_CONTROLLER::On3DGridSelection`, `SetMaterial` and `ToggleVisibility`. A model layer gets the fast
-    /// refresh of `OnLayerVisibilityChanged`, which loads the models only when the build loaded none. The boxes and
-    /// the navigator get `NewDisplay( true )` in KiCad; the build already holds what they draw, so the next frame
-    /// shows them.
     fn run_3d_display(&mut self, action: Action) -> bool {
         let viewer = &mut self.viewer3d;
         if let Some(grid_type) = grid_type_of(action) {
@@ -431,7 +392,6 @@ impl State {
         true
     }
 
-    /// The check marks of `EDA_3D_VIEWER_FRAME::setupUIConditions`.
     pub fn viewer3d_checked(&self, action: Action) -> Option<bool> {
         let cfg = &self.viewer3d.cfg;
         if let Some(grid_type) = grid_type_of(action) {
@@ -447,7 +407,6 @@ impl State {
     }
 }
 
-/// The `GRID3D_TYPE` parameter of a grid action.
 fn grid_type_of(action: Action) -> Option<i32> {
     let grid_type = match action {
         Action::V3dNoGrid => 0,
@@ -460,7 +419,6 @@ fn grid_type_of(action: Action) -> Option<i32> {
     Some(grid_type)
 }
 
-/// The `MATERIAL_MODE` parameter of a material action.
 fn material_mode_of(action: Action) -> Option<i32> {
     match action {
         Action::V3dMaterialNormal => Some(0),
@@ -470,7 +428,6 @@ fn material_mode_of(action: Action) -> Option<i32> {
     }
 }
 
-/// The setting that `BOARD_ADAPTER::GetVisibleLayers` reads for the layer of a `ToggleVisibility` action.
 fn layer_shown(cfg: &Eda3dViewerSettings, action: Action) -> Option<bool> {
     Some(match action {
         Action::V3dShowTht => cfg.render_show_footprints_normal,
@@ -484,7 +441,6 @@ fn layer_shown(cfg: &Eda3dViewerSettings, action: Action) -> Option<bool> {
     })
 }
 
-/// `BOARD_ADAPTER::SetVisibleLayers` for the layer of a `ToggleVisibility` action.
 fn set_layer_shown(cfg: &mut Eda3dViewerSettings, action: Action, shown: bool) {
     match action {
         Action::V3dShowTht => cfg.render_show_footprints_normal = shown,

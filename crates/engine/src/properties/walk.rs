@@ -29,7 +29,6 @@ pub fn drawing<'a>(drawing: &'a mut Drawing) -> ItemMut<'a> {
     }
 }
 
-/// A drawing item; a table's cells come first, each with the column width and row height that the table holds, and the width or height that a cell sets goes to the table.
 pub fn walk_drawing(item: &mut Drawing, cx: &Cx, visit: &mut impl FnMut(ItemMut, &Cx)) {
     if let Drawing::Table(table) = item {
         let columns = usize::try_from(table.col_count).unwrap_or(0).max(1);
@@ -53,7 +52,6 @@ pub fn walk_drawing(item: &mut Drawing, cx: &Cx, visit: &mut impl FnMut(ItemMut,
     visit(drawing(item), cx);
 }
 
-/// The identifiers of the items whose parent group is locked: the members of a locked group, and the members of those that are groups.
 pub(super) fn locked_by_group(groups: &[Group], others: &[Group]) -> HashSet<Kiid> {
     let mut locked: HashSet<Kiid> = HashSet::new();
     let all = || groups.iter().chain(others);
@@ -70,7 +68,6 @@ pub(super) fn locked_by_group(groups: &[Group], others: &[Group]) -> HashSet<Kii
     }
 }
 
-/// The tracks and vias of a board by identifier, for the generators that own them.
 pub(super) fn member_tracks(board: &Board) -> HashMap<Kiid, (Option<MemberTrack>, i32)> {
     board
         .tracks
@@ -142,17 +139,14 @@ fn footprint(board: &BoardCx, footprint: &mut Footprint, visit: &mut impl FnMut(
     { let cx = board.of(footprint.uuid); visit(ItemMut::Footprint(footprint), &cx) };
 }
 
-/// The children of a footprint and the footprint itself, each with its context; `locked` holds the items whose parent group is locked.
 pub fn walk_footprint(cx: &Cx, locked: &HashSet<Kiid>, item: &mut Footprint, visit: &mut impl FnMut(ItemMut, &Cx)) {
     footprint(&BoardCx { cx: *cx, locked: locked.clone() }, item, visit);
 }
 
-/// Every item of a board, children before the item that holds them, each with its context.
 pub fn walk_board(board: &mut Board, visit: impl FnMut(ItemMut, &Cx)) {
     walk_board_with(board, &[], visit);
 }
 
-/// `walk_board` with the effective net class name of each net, indexed by net code.
 pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: impl FnMut(ItemMut, &Cx)) {
     let nets = board.nets.clone();
     let legacy = board.legacy.clone();
@@ -213,7 +207,6 @@ pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: imp
     }
 }
 
-/// A cached or library symbol with its fields, drawing items, and pins, in the library editor's context.
 pub fn walk_lib_symbol(symbol: &mut LibSymbol, cx: &Cx, visit: &mut impl FnMut(ItemMut, &Cx)) {
     let view = SymbolView::of(symbol);
     let library_cx = Cx {
@@ -238,7 +231,6 @@ pub fn walk_lib_symbol(symbol: &mut LibSymbol, cx: &Cx, visit: &mut impl FnMut(I
     visit(ItemMut::LibSymbol(symbol), &library_cx);
 }
 
-/// Every symbol of a `.kicad_sym` file.
 pub fn walk_symbol_lib(lib: &mut SymbolLib, mut visit: impl FnMut(ItemMut, &Cx)) {
     let cx = Cx::default();
     for symbol in &mut lib.symbols {
@@ -246,7 +238,6 @@ pub fn walk_symbol_lib(lib: &mut SymbolLib, mut visit: impl FnMut(ItemMut, &Cx))
     }
 }
 
-/// The item of a schematic screen and the items it holds, with their contexts. `lib` is the cached library symbol of a symbol.
 pub fn walk_sch_item(item: &mut SchItem, lib: Option<&LibSymbol>, cx: &Cx, visit: &mut impl FnMut(ItemMut, &Cx)) {
     match item {
         SchItem::Symbol(symbol) => {
@@ -326,12 +317,10 @@ pub fn walk_sch_item(item: &mut SchItem, lib: Option<&LibSymbol>, cx: &Cx, visit
     }
 }
 
-/// Every item of a schematic screen and of its cached library symbols; what a setter changes in other items of the screen is applied after it returns.
 pub fn walk_screen(screen: &mut Screen, sheet_path: &KiidPath, visit: impl FnMut(ItemMut, &Cx)) {
     walk_screen_styled(screen, sheet_path, &HashMap::new(), visit);
 }
 
-/// `walk_screen` for a caller that has run the connection graph: `styles` holds the net class values of the connectable items it resolved.
 pub fn walk_screen_styled(screen: &mut Screen, sheet_path: &KiidPath, styles: &HashMap<Kiid, NetStyle>, mut visit: impl FnMut(ItemMut, &Cx)) {
     let sink = Sink::default();
     let cx = Cx { has_board: false, sheet_path: Some(sheet_path), effects: Some(&sink), ..Cx::default() };

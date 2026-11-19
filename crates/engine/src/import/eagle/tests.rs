@@ -23,7 +23,6 @@ fn test_data(relative: &str) -> PathBuf {
     Path::new(&reference).join("kicad/qa/data/pcbnew/plugins/eagle").join(relative)
 }
 
-/// Loads a private copy, so that a rules file the import writes stays out of the reference tree.
 fn load_copy(relative: &str, work: &str) -> (Board, PathBuf) {
     let source = test_data(relative);
     let dir = std::env::temp_dir().join(format!("kelvin-eagle-{work}-{}", std::process::id()));
@@ -78,8 +77,6 @@ fn text_justification() {
     let _ = fs::remove_dir_all(copy.parent().unwrap());
 }
 
-/// `KI_TEST::CheckFootprint`: the footprint attributes, the counts of each kind of child, and the pads and shapes,
-/// each compared as a sorted list.
 fn check_footprint(expected: &Footprint, fp: &Footprint) {
     assert_eq!(expected.pos, fp.pos);
     assert_eq!(expected.orient, fp.orient);

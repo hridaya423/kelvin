@@ -30,7 +30,6 @@ pub fn rect_to_polygon(p0: V2, width: i32, height: i32) -> PolySet {
     vec![vec![outline]]
 }
 
-/// `ROUNDRECT( SHAPE_RECT( p0, width, height ), radius ).TransformToPolygon( poly, max_error )`.
 pub fn rounded_rect_to_polygon(p0: V2, width: i32, height: i32, radius: i32, max_error: i32) -> PolySet {
     if radius <= 0 {
         return rect_to_polygon(p0, width, height);

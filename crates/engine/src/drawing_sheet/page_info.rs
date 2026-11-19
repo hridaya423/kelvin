@@ -73,7 +73,6 @@ impl PageSizeType {
     }
 }
 
-/// `EDA_UNIT_UTILS::Mm2mils`: the standard sizes are whole mils.
 fn mm_to_mils(mm: f64) -> f64 {
     (mm * 1000.0 / 25.4).round()
 }
@@ -93,8 +92,6 @@ fn clamp_size(mils: f64) -> f64 {
 }
 
 impl PageInfo {
-    /// `PAGE_INFO( aType, aIsPortrait )`. KiCad keeps the size of a `User` page in a static;
-    /// here the caller passes it.
     pub fn new(page_type: PageSizeType, portrait: bool, user_size_mils: (f64, f64)) -> PageInfo {
         let (width_mils, height_mils) = page_type.landscape_size_mils().unwrap_or(user_size_mils);
         let mut page = PageInfo { page_type, width_mils, height_mils, portrait: height_mils > width_mils };

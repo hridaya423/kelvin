@@ -19,13 +19,11 @@ const EXTENDED_ERROR_LIMIT: usize = 499;
 pub(super) type Point = (i64, i64);
 pub(super) type Anchors = HashMap<String, Vec<Point>>;
 
-/// An item of a DRC report: its uuid and `GetPosition`.
 pub(super) struct Theirs {
     pub pos: Point,
     pub uuid: String,
 }
 
-/// An end of our edge: the item's uuid and `GetPosition`, and the anchor where the edge ends.
 pub(super) struct Ours {
     pub pos: Point,
     pub uuid: String,
@@ -40,8 +38,6 @@ struct Report {
     ties: usize,
 }
 
-/// Compares the missing connections of each corpus board with the `unconnected_items` of the stored kicad-cli DRC report.
-/// It runs what kicad-cli runs: the load builds connectivity and propagates nets, then DRC builds it again. Neither refills zones.
 pub fn compare(filter: Option<&str>) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("drc");
@@ -112,7 +108,6 @@ pub(crate) fn ignored(oracle: &Value) -> bool {
     oracle["ignored_checks"].as_array().is_some_and(|checks| checks.iter().any(|c| c["key"] == "unconnected_items"))
 }
 
-/// Our unconnected edges, and the anchor positions of every item in connectivity by uuid.
 fn unconnected(board: &mut Board, oracle: &Value) -> (Vec<(Ours, Ours)>, Anchors) {
     build_connectivity(board);
     let data = ConnectivityData::build(board);
@@ -123,7 +118,6 @@ fn unconnected(board: &mut Board, oracle: &Value) -> (Vec<(Ours, Ours)>, Anchors
     (edges, anchors)
 }
 
-/// The unconnected edges of `data` as DRC reports them, and the anchor positions of every item by uuid.
 pub(crate) fn edges_of(board: &Board, data: &ConnectivityData) -> (Vec<(Ours, Ours)>, Anchors) {
     let anchors = anchors(board, data);
     let end = |board: &Board, item: ItemRef, anchor: V2| {
@@ -139,7 +133,6 @@ pub(crate) fn edges_of(board: &Board, data: &ConnectivityData) -> (Vec<(Ours, Ou
     (edges, anchors)
 }
 
-/// The anchor positions of every item in connectivity, by uuid.
 pub(super) fn anchors(board: &Board, data: &ConnectivityData) -> Anchors {
     let mut anchors: Anchors = HashMap::new();
     for item in data.algo.list.items.iter().filter(|i| i.valid()) {
@@ -174,8 +167,6 @@ pub(super) enum Match {
     Tie,
 }
 
-/// How KiCad's end matches ours. A tie: KiCad names another item with an anchor where our edge ends. KiCad orders co-located
-/// anchors by heap address. A uuid that the board does not have (a legacy board without stored uuids) matches by position.
 pub(super) fn end_match(theirs: &Theirs, ours: &Ours, anchors: &Anchors) -> Option<Match> {
     if theirs.uuid == ours.uuid && theirs.pos == ours.pos {
         return Some(Match::Exact);
@@ -187,13 +178,10 @@ pub(super) fn end_match(theirs: &Theirs, ours: &Ours, anchors: &Anchors) -> Opti
     }
 }
 
-/// The edges that only one side has, and the number of ties. Exact matches pair first, then ties.
 pub(crate) fn differences(expected: &[(Theirs, Theirs)], ours: &[(Ours, Ours)], anchors: &Anchors) -> (Vec<String>, usize) {
     matched_differences(expected, ours, anchors, false)
 }
 
-/// `differences` where an edge may run either way: the edges that connectivity keeps between commits run in the
-/// order of its incremental updates, and KiCad's DRC loads the board afresh.
 pub(crate) fn differences_either_way(expected: &[(Theirs, Theirs)], ours: &[(Ours, Ours)], anchors: &Anchors) -> (Vec<String>, usize) {
     matched_differences(expected, ours, anchors, true)
 }
@@ -229,8 +217,6 @@ fn matched_differences(expected: &[(Theirs, Theirs)], ours: &[(Ours, Ours)], anc
 
 const D356_TIMEOUT: Duration = Duration::from_secs(900);
 
-/// Compares the net of each pad and via after the load with the IPC-D-356 netlist that `kicad-cli pcb export ipcd356`
-/// writes. A record is its signal name, reference, pin and position, as KiCad formats them in columns 4-32 and 42-57.
 pub fn ipc356_compare(filter: Option<&str>) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("connectivity");
@@ -288,7 +274,6 @@ pub fn ipc356_compare(filter: Option<&str>) -> ExitCode {
     if different.is_empty() && errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// The netlist that kicad-cli writes for a private copy of the board, cached next to the copy. A `.fail` file holds a failure.
 fn d356_oracle(board: &std::path::Path, copy: &std::path::Path) -> Result<Vec<u8>, String> {
     let (out, fail) = (copy.with_extension("d356"), copy.with_extension("d356.fail"));
     if let Ok(text) = fs::read(&out) {
@@ -320,7 +305,6 @@ fn d356_oracle(board: &std::path::Path, copy: &std::path::Path) -> Result<Vec<u8
     }
 }
 
-/// The test records of a D-356 file. 027 continuation records repeat their parent and are skipped.
 fn d356_records(text: &[u8]) -> Vec<String> {
     text.split(|&b| b == b'\n')
         .filter(|l| l.len() >= 57 && [b"317", b"327", b"307", b"367"].iter().any(|t| l.starts_with(*t)))
@@ -328,14 +312,12 @@ fn d356_records(text: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// `printf( "%-W.Ws" )`: the first W bytes, padded with spaces to W bytes.
 fn printf_field(text: &str, width: usize) -> String {
     let mut bytes = text.as_bytes()[..text.len().min(width)].to_vec();
     bytes.resize(width, b' ');
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-/// `sanitize_d356_name` in pcbnew/exporters/export_d356.cpp.
 fn sanitize_d356_name(name: &str, upper: bool) -> String {
     name.chars()
         .map(|c| match c {
@@ -346,8 +328,6 @@ fn sanitize_d356_name(name: &str, upper: bool) -> String {
         .collect()
 }
 
-/// The signal names of `IPC356D_WRITER::write_D356_records`: the sanitized net name, or an `M` alias for a long or
-/// colliding one.
 fn d356_signal_names(names: &BTreeSet<String>) -> HashMap<String, String> {
     const NC: &str = "N/C";
     let mut canon_count: BTreeMap<String, usize> = BTreeMap::new();
@@ -382,7 +362,6 @@ fn d356_signal_names(names: &BTreeSet<String>) -> HashMap<String, String> {
     signals
 }
 
-/// Our D-356 test records: vias and the pads that have copper, from `build_via_testpoints` and `build_pad_testpoints`.
 fn our_d356_records(board: &Board) -> Vec<String> {
     let net_name = |net: i32| usize::try_from(net).ok().and_then(|n| board.nets.get(n)).cloned().unwrap_or_default();
     let mut raw: Vec<(String, &str, &str, V2)> = Vec::new();

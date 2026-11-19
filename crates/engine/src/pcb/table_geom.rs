@@ -7,7 +7,6 @@ use super::shape::Stroke;
 use super::table::Table;
 use super::textbox_geom::corners_in_sequence;
 
-/// `PCB_TABLE::DrawBorders`: each line with its stroke.
 pub fn draw_borders(board: &Board, table: &Table) -> Vec<(V2, V2, Stroke)> {
     let (rows, cols) = (table.row_count(), table.col_count.max(0) as usize);
     let mut lines = Vec::new();

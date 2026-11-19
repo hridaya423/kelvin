@@ -183,8 +183,6 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
         (condition, ok)
     }
 
-    /// Parses `aRules` out of the whole source. With a reporter, errors go to the reporter and parsing continues; without one,
-    /// the first error is returned.
     pub fn parse(&mut self, reporter: Option<&Reporter>) -> Fallible<Vec<DrcRule<F>>> {
         let mut rules = Vec::new();
         let mut have_version = false;

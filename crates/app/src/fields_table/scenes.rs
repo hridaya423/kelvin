@@ -28,7 +28,6 @@ pub fn filter(s: &mut State) {
     s.fields_table_filter();
 }
 
-/// The Value cell of the first row in its editor.
 pub fn edit(s: &mut State) {
     open_on_sheet(s);
     let Some(column) = s.fields_table.as_ref().and_then(|t| t.shown().into_iter().find(|(_, c)| c.name == "Value").map(|(at, _)| at)) else { return };
@@ -36,7 +35,6 @@ pub fn edit(s: &mut State) {
     s.fields_table_begin(0, column, None, &mut tx);
 }
 
-/// An edit that committed with Enter: the footer says what changed and offers Undo, and the next row is active.
 pub fn edited(s: &mut State) {
     open_on_sheet(s);
     let Some(column) = s.fields_table.as_ref().and_then(|t| t.shown().into_iter().find(|(_, c)| c.name == "Value").map(|(at, _)| at)) else { return };
@@ -45,7 +43,6 @@ pub fn edited(s: &mut State) {
     s.fields_table_commit(Step::Down, &mut tx);
 }
 
-/// A user field added and open in the field list, and a second Add that the table refuses.
 pub fn field(s: &mut State) {
     open_on_sheet(s);
     if s.fields_table.is_none() {
@@ -60,7 +57,6 @@ pub fn field(s: &mut State) {
     s.fields_table_add_field(&mut tx);
 }
 
-/// A mandatory field open: its name and its removal are disabled with the reason.
 pub fn mandatory(s: &mut State) {
     open_on_sheet(s);
     let Some(at) = s.fields_table.as_ref().and_then(|t| t.columns.iter().position(|c| c.name == "Footprint")) else { return };

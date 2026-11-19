@@ -15,7 +15,6 @@ use super::context::Owner;
 use super::settings::{DEFAULT_LINE_WIDTH_MILS, EXCLUDE_FROM_SIMULATION_LINE_WIDTH_MILS};
 use super::text::{is_fields_layer, FieldOwner};
 
-/// `SCH_SHEET::ViewGetLayers`.
 pub const SHEET_LAYERS: [i32; 8] = [
     LAYER_DANGLING,
     LAYER_HIERLABEL,
@@ -28,12 +27,10 @@ pub const SHEET_LAYERS: [i32; 8] = [
 ];
 
 impl Painter<'_> {
-    /// `SCH_SHEET::GetPenWidth`.
     fn sheet_pen_width(&self, sheet: &Sheet) -> i32 {
         if sheet.border_width > 0 { sheet.border_width } else { self.schematic.default_line_width }
     }
 
-    /// `draw( SCH_SHEET )`.
     pub fn draw_sheet(&self, out: &mut Vec<Prim>, item: usize, sheet: &Sheet, layer: i32) {
         let shadows = layer == LAYER_SELECTION_SHADOWS;
         let dnp = sheet.dnp;

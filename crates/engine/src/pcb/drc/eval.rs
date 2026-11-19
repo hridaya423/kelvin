@@ -29,7 +29,6 @@ use super::dp_suffix::match_dp_suffix;
 use super::engine::{Constraint, DrcEngine, EngineConstraint};
 use super::item_props::*;
 
-/// `MAXIMUM_CLEARANCE`.
 pub(crate) fn maximum_clearance() -> i32 {
     mm_to_iu(500.0)
 }
@@ -42,7 +41,6 @@ fn is_clearance_type(ty: DrcConstraintType) -> bool {
     )
 }
 
-/// `DRC_CLEARANCE_BATCH`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ClearanceBatch {
     pub clearance: i32,
@@ -52,7 +50,6 @@ pub struct ClearanceBatch {
     pub physical_clearance: i32,
 }
 
-/// `REPORT( s )` of `EvalRules`: the text is built only when a reporter listens.
 macro_rules! report {
     ($sink:expr, $($line:tt)*) => {
         if let Some(sink) = $sink.as_deref_mut() {
@@ -61,7 +58,6 @@ macro_rules! report {
     };
 }
 
-/// One `EvalRules` call: the items, the layer and the constraint that the rules build.
 struct Eval<'e, 'b, 'r> {
     engine: &'e DrcEngine,
     board: &'b ExprBoard<'b>,
@@ -82,7 +78,6 @@ impl<'e> Eval<'e, '_, '_> {
         item_description(self.board.board, item.expect("a report names an item"), EdaUnits::Mm)
     }
 
-    /// `checkCondition`: with a reporter nothing is cached and the errors of the expression are reported.
     fn check_condition(&mut self, c: &'e EngineConstraint, reporting: bool) -> bool {
         let Some(condition) = self.engine.condition(c) else { return true };
         let ty = self.engine.source_constraint(c).ty as i32;
@@ -100,7 +95,6 @@ impl<'e> Eval<'e, '_, '_> {
         matched
     }
 
-    /// `testAssertion` of `EvalRules`.
     fn test_assertion(&mut self, c: &'e EngineConstraint) {
         let test = self.engine.source_constraint(c).test.as_ref().expect("an assertion has a test");
         report!(self.report, "Checking assertion '{}'.", escape_html(test.expression()));
@@ -135,7 +129,6 @@ impl<'e> Eval<'e, '_, '_> {
         self.constraint.options = source.options();
     }
 
-    /// The `DISALLOW_CONSTRAINT` tests of `processConstraint`: false when the rule cannot apply to `a`.
     fn disallow_applies(&mut self, c: &EngineConstraint, a: ItemId) -> bool {
         let board = self.board.board;
         let implicit = self.engine.rules[c.rule].is_implicit();
@@ -193,7 +186,6 @@ impl<'e> Eval<'e, '_, '_> {
         true
     }
 
-    /// `processConstraint` of `EvalRules`.
     fn process_constraint(&mut self, c: &'e EngineConstraint) {
         let rule = &self.engine.rules[c.rule];
         let source_ty = self.engine.source_constraint(c).ty;
@@ -302,7 +294,6 @@ impl<'e> Eval<'e, '_, '_> {
 }
 
 impl DrcEngine {
-    /// `DRC_ENGINE::EvalRules` for `a` and `b` on `layer`.
     pub fn eval_rules(
         &self,
         board: &ExprBoard,
@@ -314,7 +305,6 @@ impl DrcEngine {
         self.eval(board, ty, a, b, layer, None, None)
     }
 
-    /// `DRC_ENGINE::EvalRules` with a reporter: `report` receives the lines of the evaluation.
     pub fn eval_rules_reporting(
         &self,
         board: &ExprBoard,
@@ -327,7 +317,6 @@ impl DrcEngine {
         self.eval(board, ty, a, b, layer, None, Some(report))
     }
 
-    /// `DRC_ENGINE::EvalRules` for `a` while it carries the `HOLE_PROXY` flag, as the disallow test sets it.
     pub fn eval_hole_proxy_rules(&self, board: &ExprBoard, ty: DrcConstraintType, a: ItemId, layer: PcbLayerId) -> Constraint {
         self.eval(board, ty, Some(a), None, layer, Some(a), None)
     }
@@ -665,12 +654,10 @@ impl DrcEngine {
         eval.constraint
     }
 
-    /// `DRC_ENGINE::EvalZoneConnection`.
     pub fn eval_zone_connection(&self, board: &ExprBoard, a: ItemId, b: ItemId, layer: PcbLayerId) -> Constraint {
         self.eval_zone_connection_with(board, a, b, layer, None)
     }
 
-    /// `DRC_ENGINE::EvalZoneConnection` with a reporter.
     pub fn eval_zone_connection_reporting(&self, board: &ExprBoard, a: ItemId, b: ItemId, layer: PcbLayerId, report: &mut Vec<String>) -> Constraint {
         self.eval_zone_connection_with(board, a, b, layer, Some(report))
     }
@@ -690,7 +677,6 @@ impl DrcEngine {
         constraint
     }
 
-    /// `DRC_ENGINE::EvalClearanceBatch`.
     pub fn eval_clearance_batch(&self, board: &ExprBoard, a: ItemId, b: ItemId, layer: PcbLayerId) -> ClearanceBatch {
         let min = |ty| {
             let c = self.eval_rules(board, ty, Some(a), Some(b), layer);
@@ -706,8 +692,6 @@ impl DrcEngine {
         }
     }
 
-    /// `DRC_ENGINE::ProcessAssertions`. KiCad reports a layer mismatch of the rule but still tests the assertion; the
-    /// port keeps that.
     pub fn process_assertions(&self, board: &ExprBoard, a: ItemId, mut failure: impl FnMut(&Constraint)) {
         let layer = a.layer(board.board);
         let ty = DrcConstraintType::Assertion as i32;
@@ -723,7 +707,6 @@ impl DrcEngine {
         }
     }
 
-    /// `DRC_ENGINE::ProcessAssertions` with a reporter.
     pub fn process_assertions_reporting(&self, board: &ExprBoard, a: ItemId, report: &mut Vec<String>) {
         let layer = a.layer(board.board);
         let ty = DrcConstraintType::Assertion as i32;
@@ -760,8 +743,6 @@ impl DrcEngine {
         }
     }
 
-    /// `DRC_ENGINE::GetCachedOwnClearance`: the clearance rules give `item` alone on `layer`, the hole clearance for
-    /// an NPTH pad.
     pub fn cached_own_clearance(&self, board: &ExprBoard, item: ItemId, layer: PcbLayerId) -> i32 {
         let key = (item.uuid(board.board), layer);
         if let Some(&clearance) = self.own_clearance_cache.borrow().get(&key) {
@@ -776,7 +757,6 @@ impl DrcEngine {
     }
 }
 
-/// `DRC_ENGINE::IsNetADiffPair`: the positive and the negative net code of the pair that `net` belongs to.
 pub fn is_net_a_diff_pair(board: &ExprBoard, net: i32) -> Option<(i32, i32)> {
     let nets = &board.board.nets;
     let (polarity, coupled, _) = match_dp_suffix(nets.get(net as usize)?);
@@ -787,8 +767,6 @@ pub fn is_net_a_diff_pair(board: &ExprBoard, net: i32) -> Option<(i32, i32)> {
     Some(if polarity > 0 { (net, coupled) } else { (coupled, net) })
 }
 
-/// `DRC_ENGINE::IsNetTieExclusion`: whether a collision at `position` of a track of `track_net` on `layer` with
-/// `colliding` lies where the track enters a net-tie pad of the same net.
 pub fn is_net_tie_exclusion(board: &ExprBoard, track_net: i32, layer: PcbLayerId, position: V2, colliding: ItemId) -> bool {
     let Some(footprint) = colliding.parent_footprint() else { return false };
     let fp = &board.board.footprints[footprint];

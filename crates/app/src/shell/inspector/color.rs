@@ -57,7 +57,6 @@ fn normalize_to_int(value: f64, scale: f64) -> i32 {
     (value * scale + 0.5) as i32
 }
 
-/// The control that opened the dialog: an inspector row, or the swatch of a layer of the user's colour theme.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Host {
     Inspector,
@@ -65,8 +64,6 @@ pub enum Host {
     Viewer3d(i32),
 }
 
-/// The dialog's state: the colour it opened with, the new one, the default that the reset button takes, and the text
-/// of each control.
 pub struct Picker {
     pub host: Host,
     previous: Color4d,
@@ -108,7 +105,6 @@ impl Picker {
         field.focused = focused;
     }
 
-    /// `SetEditVals`: every control but the one the user changed shows the new colour.
     fn set_edit_vals(&mut self, changed: Option<Channel>, check_transparency: bool) {
         if check_transparency && self.new.a == 0.0 {
             self.new.a = 1.0;
@@ -135,7 +131,6 @@ impl Picker {
         }
     }
 
-    /// The handlers of the spin controls, the sliders and the colour text.
     pub fn edited(&mut self, channel: Channel) {
         let typed = self.fields[channel as usize].text.trim().to_owned();
         if channel == Channel::Hex {
@@ -163,7 +158,6 @@ impl Picker {
         self.set_edit_vals(Some(channel), channel != Channel::Opacity);
     }
 
-    /// `buttColorClick` and `OnResetButton`.
     fn take(&mut self, color: Color4d) {
         self.new = color;
         (self.hue, self.sat, self.val) = self.new.to_hsv(true);
@@ -171,7 +165,6 @@ impl Picker {
     }
 }
 
-/// `initDefinedColors`: the colour table in a grid of seven rows and five columns, filled down each column.
 fn defined_colors() -> impl Iterator<Item = (usize, Color4d)> {
     let columns = NBCOLORS as usize / TABLE_ROW_COUNT;
     (0..TABLE_ROW_COUNT).flat_map(move |grid_row| (0..columns).map(move |grid_col| grid_row + grid_col * TABLE_ROW_COUNT)).map(|ii| {
@@ -270,7 +263,6 @@ fn button(label: &str, key: &str, strong: bool, c: &Colors) -> El {
         .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(if strong { c.accent_ink } else { c.ink }))
 }
 
-/// The dialog's controls in the look of the shell: the preview, the channels, the defined colours, the buttons.
 pub fn view(picker: &Picker, c: &Colors) -> El {
     let host = picker.host;
     let preview = row()

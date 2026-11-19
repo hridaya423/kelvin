@@ -14,13 +14,9 @@ use super::shape::Shape;
 use super::track::{BoardTrack, Track, Via};
 use super::zone::Zone;
 
-/// `NETINFO_LIST::ORPHANED`, and the `GetNetCode` of an item whose code the board does not have.
 pub const ORPHANED: i32 = -1;
-/// `NETINFO_LIST::UNCONNECTED`.
 pub const UNCONNECTED: i32 = 0;
 
-/// A `BOARD_CONNECTED_ITEM` of a board: indices into `Board::footprints`, `Board::tracks`, `Board::zones` and `Board::drawings`.
-/// The order of the variants and fields stands in for KiCad's pointer order where an algorithm sorts by pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ItemRef {
     Pad { footprint: u32, pad: u32 },
@@ -29,7 +25,6 @@ pub enum ItemRef {
     Shape(u32),
 }
 
-/// A borrowed board item behind an `ItemRef`.
 #[derive(Debug, Clone, Copy)]
 pub enum Item<'a> {
     Pad(&'a Pad),
@@ -40,12 +35,10 @@ pub enum Item<'a> {
 }
 
 impl Board {
-    /// `NETINFO_LIST::GetNetCount`.
     pub fn net_count(&self) -> usize {
         self.nets.len()
     }
 
-    /// `BOARD::FindNet( const wxString& )`.
     pub fn find_net_by_name(&self, name: &str) -> Option<i32> {
         self.nets.iter().position(|n| n == name).map(|i| i as i32)
     }
@@ -65,7 +58,6 @@ impl Board {
         }
     }
 
-    /// `BOARD_CONNECTED_ITEM::GetNetCode`.
     pub fn item_net(&self, item: ItemRef) -> i32 {
         match self.item(item) {
             Item::Pad(pad) => pad.net,
@@ -76,8 +68,6 @@ impl Board {
         }
     }
 
-    /// `BOARD_CONNECTED_ITEM::SetNetCode`: off copper the code is 0, a negative code gives the orphaned item of code 0,
-    /// and a code the board does not have leaves no net info.
     pub fn set_item_net(&mut self, item: ItemRef, code: i32) {
         let on_copper = self.item_is_on_copper(item);
         let code = if on_copper { code } else { UNCONNECTED };
@@ -103,7 +93,6 @@ impl Board {
         }
     }
 
-    /// `IsOnCopperLayer` of the item.
     pub fn item_is_on_copper(&self, item: ItemRef) -> bool {
         match self.item(item) {
             Item::Pad(pad) => pad.is_on_copper_layer(),
@@ -114,7 +103,6 @@ impl Board {
         }
     }
 
-    /// `Type()` of the item.
     pub fn item_type(&self, item: ItemRef) -> i32 {
         match self.item(item) {
             Item::Pad(_) => PCB_PAD_T,
@@ -126,7 +114,6 @@ impl Board {
         }
     }
 
-    /// `GetLayerSet` of the item.
     pub fn item_layer_set(&self, item: ItemRef) -> Lset {
         match self.item(item) {
             Item::Pad(pad) => pad.padstack.layer_set,
@@ -137,7 +124,6 @@ impl Board {
         }
     }
 
-    /// `IsOnLayer` of the item.
     pub fn item_is_on_layer(&self, item: ItemRef, layer: PcbLayerId) -> bool {
         match self.item(item) {
             Item::Pad(pad) => pad.is_on_layer(layer),
@@ -163,7 +149,6 @@ impl Board {
         }
     }
 
-    /// `GetPosition` of the item.
     pub fn item_position(&self, item: ItemRef) -> V2 {
         match self.item(item) {
             Item::Pad(pad) => pad.pos,
@@ -183,7 +168,6 @@ impl Board {
         }
     }
 
-    /// The item's footprint, for a pad.
     pub fn item_footprint(&self, item: ItemRef) -> Option<usize> {
         match item {
             ItemRef::Pad { footprint, .. } => Some(footprint as usize),
@@ -191,7 +175,6 @@ impl Board {
         }
     }
 
-    /// `HitTest( aPosition, aAccuracy )` of an item that is not a zone. A copper shape tests its effective shape.
     pub fn item_hit_test(&self, item: ItemRef, position: V2, accuracy: i32) -> bool {
         match self.item(item) {
             Item::Pad(pad) => pad.hit_test(position, accuracy, self.design.max_error),
@@ -206,7 +189,6 @@ impl Board {
 }
 
 impl Zone {
-    /// `ZONE::GetFilledPolysList( aLayer )`: each filled polygon of the file is one outline.
     pub fn fill_poly_set(&self, layer: PcbLayerId) -> ShapePolySet {
         let mut poly = ShapePolySet::new();
         for outline in self.fills.get(&layer).into_iter().flat_map(|f| f.outlines.iter()) {
@@ -217,7 +199,6 @@ impl Zone {
         poly
     }
 
-    /// `ZONE::HitTestFilledArea` for a zone that is not a rule area.
     pub fn hit_test_filled_area(&self, layer: PcbLayerId, position: V2, accuracy: i32) -> bool {
         self.fills.contains_key(&layer) && self.fill_poly_set(layer).contains(position, -1, accuracy, false)
     }

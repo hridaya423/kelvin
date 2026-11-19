@@ -115,7 +115,6 @@ pub(super) const ADD_BEZIER: CommandDef = CommandDef {
 
 const COORDS_PADDING: i64 = 20_000_000;
 
-/// The cursor that `GetClampedCoords( ..., COORDS_PADDING )` leaves alone: a point outside it is refused.
 pub(super) fn checked_point(name: &str, [x, y]: [i64; 2]) -> Result<V2, CommandError> {
     let limit = i64::from(i32::MAX) - COORDS_PADDING;
     if x.abs() > limit || y.abs() > limit {
@@ -128,7 +127,6 @@ pub(super) fn point(args: &Args, name: &str) -> Result<V2, CommandError> {
     checked_point(name, args.point(name))
 }
 
-/// `getClampedDifferenceEnd`.
 fn clamped_difference_end(origin: V2, end: V2) -> V2 {
     let max_diff = i64::from(i32::MAX) - 1;
     let x_diff = (i64::from(end.x) - i64::from(origin.x)).clamp(-max_diff, max_diff);
@@ -136,7 +134,6 @@ fn clamped_difference_end(origin: V2, end: V2) -> V2 {
     origin + V2::new(x_diff as i32, y_diff as i32)
 }
 
-/// `getClampedRadiusEnd`.
 fn clamped_radius_end(origin: V2, end: V2) -> V2 {
     let (mut x_diff, mut y_diff) = (i64::from(end.x) - i64::from(origin.x), i64::from(end.y) - i64::from(origin.y));
     let max_radius = f64::from(i32::MAX / 2 - 10);
@@ -153,8 +150,6 @@ fn ki_round(value: f64) -> i32 {
     if value < 0.0 { (value - 0.5) as i32 } else { (value + 0.5) as i32 }
 }
 
-/// `BOARD_DESIGN_SETTINGS::GetLineThickness`: the `defaults` line width of the layer's class in the project, read as
-/// `PARAM_SCALED` reads it, or KiCad's default.
 pub fn line_thickness(project: Option<&Project>, layer: PcbLayerId) -> i32 {
     let (key, default_mm) = if layer == F_SILKS || layer == B_SILKS {
         ("silk_line_width", 0.1)
@@ -177,7 +172,6 @@ pub fn line_thickness(project: Option<&Project>, layer: PcbLayerId) -> i32 {
     value
 }
 
-/// The active layer: a layer of the board that is enabled.
 pub(super) fn drawing_layer(commit: &Commit, args: &Args) -> Result<PcbLayerId, CommandError> {
     let board = commit.design().pcb();
     let name = args.text("layer");
@@ -186,7 +180,6 @@ pub(super) fn drawing_layer(commit: &Commit, args: &Args) -> Result<PcbLayerId, 
         .ok_or_else(|| CommandError::argument("layer", format!("{name:?} is not an enabled layer of the board")))
 }
 
-/// A new graphic of `drawShape` or `drawArc`: not filled, the stroke of the layer, on the layer.
 pub(super) fn new_shape(commit: &Commit, args: &Args, shape: ShapeType) -> Result<Shape, CommandError> {
     let layer = drawing_layer(commit, args)?;
     let width = match args.opt_int("width") {
@@ -241,7 +234,6 @@ fn add_circle(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(circle))))
 }
 
-/// `ARC_GEOM_MANAGER::setStart` and `setEnd` normalise an angle to 0 to 360 degrees.
 fn positive(mut angle: EdaAngle) -> EdaAngle {
     while angle < ANGLE_0 {
         angle = angle + ANGLE_360;
@@ -249,8 +241,6 @@ fn positive(mut angle: EdaAngle) -> EdaAngle {
     angle
 }
 
-/// The arc of `ARC_GEOM_MANAGER` after its three points, with the posture set (`SetClockwise`, which locks the
-/// direction) and without angle snapping, as `updateArcFromConstructionMgr` writes it: start, end, centre.
 pub fn arc_geometry(origin: V2, start: V2, end: V2, manager_clockwise: bool) -> Result<(V2, V2), CommandError> {
     let rad_vec = start - origin;
     let radius = f64::from(rad_vec.euclidean_norm());
@@ -285,8 +275,6 @@ fn add_arc(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(arc))))
 }
 
-/// `drawOneBezier` when `BEZIER_GEOM_MANAGER` is complete. The control point of the end is the stored `C2`, which
-/// the tool takes as the reflection of the cursor over the end.
 fn add_bezier(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (start, c1, c2, end) = (point(args, "start")?, point(args, "c1")?, point(args, "c2")?, point(args, "end")?);
     if end == start {

@@ -4,20 +4,16 @@ use std::collections::BTreeMap;
 
 use crate::sim::{Reporter, Severity};
 
-/// `nan( NAN_NA )`: the quiet NaN with payload 1 that marks a value the file gives as `NA`.
 pub const NAN_NA: f64 = f64::from_bits(0x7FF8_0000_0000_0001);
-/// `nan( NAN_INVALID )`: the quiet NaN with payload 0 that marks a value that could not be read.
 pub const NAN_INVALID: f64 = f64::from_bits(0x7FF8_0000_0000_0000);
 
 pub const IBIS_MAX_VERSION: f64 = 7.0;
 pub const IBIS_MAX_LINE_LENGTH: usize = 2048;
 
-/// `isNumberNA`.
 pub fn is_number_na(number: f64) -> bool {
     number.to_bits() == NAN_NA.to_bits()
 }
 
-/// `IBIS_BASE::doubleToString`: an `std::ostream` in scientific notation, as C's `%e`.
 pub fn double_to_string(number: f64) -> String {
     if number.is_nan() {
         return "nan".to_string();
@@ -76,7 +72,6 @@ impl IbisMatrix {
     }
 }
 
-/// The `if( status ) Report( message, ACTION ); Report( error, ERROR ); status = false;` of the checks.
 fn fail(status: &mut bool, reporter: &mut Reporter, message: &str, error: &str) {
     if *status {
         reporter.report(message, Severity::Action);
@@ -276,7 +271,6 @@ impl Default for IbisDiffPinEntry {
     }
 }
 
-/// One row of a `[Series Pin Mapping]` table (IBIS 4.1 and later).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct IbisComponentSeriesPinMapping {
     pub pin1: String,
@@ -360,8 +354,6 @@ impl IvTable {
         true
     }
 
-    /// `IVtable::Spice`: an XSPICE `pwl` element `a<n>` between two ports and its model, over the entries whose
-    /// current at `corner` is not NA.
     pub fn spice(&self, n: i32, port1: &str, port2: &str, negate_i: bool, model_name: &str, corner: IbisCorner) -> String {
         if self.entries.is_empty() {
             return String::new();
@@ -394,8 +386,6 @@ pub struct VtTable {
     pub entries: Vec<VtTableEntry>,
 }
 
-/// `IBIS_MODEL_TYPE`: Input, Output, I/O, 3-state, Open_drain, I/O_open_drain, Open_sink, I/O_open_sink, Open_source,
-/// I/O_open_source, Input_ECL, Output_ECL, I/O_ECL, 3-state_ECL, Terminator, Series and Series_switch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum IbisModelType {
     #[default]
@@ -449,7 +439,6 @@ impl DvdtTypMinMax {
         self.value[corner as usize]
     }
 
-    /// `dvdtTypMinMax::Check`, which checks the min corner twice and never the max corner.
     pub fn check(&self) -> bool {
         let (typ, min) = (self.value[IbisCorner::Typ as usize], self.value[IbisCorner::Min as usize]);
         let invalid = |value: f64| value.is_nan() && !is_number_na(value);
@@ -526,7 +515,6 @@ pub enum IbisSubmodelMode {
     NonDriving,
 }
 
-/// `IbisSubmodelMode`: a submodel that `[Add Submodel]` names, with its mode.
 #[derive(Debug, Clone, PartialEq)]
 pub struct IbisAddedSubmodel {
     pub name: String,

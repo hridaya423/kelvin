@@ -147,7 +147,6 @@ pub(in super::super) const REVERT: CommandDef = CommandDef {
     run: revert,
 };
 
-/// The directory of a KiCad footprint library of the library tables.
 fn library_dir(design: &Design, nickname: &str) -> Result<PathBuf, CommandError> {
     let Some(row) = design.library_manager.rows(LibraryKind::Footprint).iter().find(|row| !row.disabled && row.nickname == nickname) else {
         return Err(CommandError::Refused(format!("no footprint library table names the library {nickname:?}")));
@@ -162,7 +161,6 @@ fn file_in(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}.kicad_mod"))
 }
 
-/// The open document of a library footprint.
 fn open_document(design: &Design, nickname: &str, name: &str) -> Option<DocId> {
     design.documents().into_iter().find(|&doc| {
         let DocId::Footprint(index) = doc else { return false };
@@ -171,8 +169,6 @@ fn open_document(design: &Design, nickname: &str, name: &str) -> Option<DocId> {
     })
 }
 
-/// `FOOTPRINT_LIBRARY_ADAPTER::FootprintExists` as the library will be after a save: an open document of that name,
-/// or a file that no document deletes or renames away.
 fn footprint_exists(design: &Design, nickname: &str, dir: &Path, name: &str) -> bool {
     if open_document(design, nickname, name).is_some() {
         return true;
@@ -195,7 +191,6 @@ fn check_name(name: &str) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `FP_CACHE::Load` of one footprint file, with the library nickname in its identifier.
 fn read_footprint(file: &Path, nickname: &str, name: &str) -> Result<Footprint, CommandError> {
     let source = std::fs::read(file).map_err(|error| CommandError::Refused(format!("footprint {}: {error}", file.display())))?;
     let mut footprint = crate::pcb::parse_footprint(&String::from_utf8_lossy(&source))
@@ -210,7 +205,6 @@ fn set_field_text(footprint: &mut Footprint, id: FieldId, text: &str) {
     }
 }
 
-/// `LIB_ID::Parse` of a `Nickname:Name` argument.
 fn lib_id(design: &Design, text: &str) -> Result<(String, PathBuf, String), CommandError> {
     let id = LibId::parse(text);
     if id.library.is_empty() || id.item.is_empty() {
@@ -219,8 +213,6 @@ fn lib_id(design: &Design, text: &str) -> Result<(String, PathBuf, String), Comm
     Ok((id.library.clone(), library_dir(design, &id.library)?, id.item))
 }
 
-/// The library footprint's open document, or a new document with the footprint as `LoadFootprintFromLibrary`
-/// leaves it.
 fn open_or_load(commit: &mut Commit, nickname: &str, dir: &Path, name: &str) -> Result<DocId, CommandError> {
     if let Some(doc) = open_document(commit.design(), nickname, name) {
         return Ok(doc);
@@ -241,14 +233,12 @@ fn open_or_load(commit: &mut Commit, nickname: &str, dir: &Path, name: &str) -> 
     commit.open_library_footprint(target, footprint, Some((file, saved)))
 }
 
-/// Opens a footprint that no file holds yet as a new document of the library.
 fn open_new(commit: &mut Commit, nickname: &str, dir: &Path, name: &str, mut footprint: Footprint) -> Result<DocId, CommandError> {
     footprint.fpid = LibId { library: nickname.to_string(), item: name.to_string() };
     let target = LibraryTarget { nickname: nickname.to_string(), name: name.to_string(), dir: dir.to_path_buf(), in_library: true };
     commit.open_library_footprint(target, footprint, None)
 }
 
-/// `PCB_BASE_FRAME::CreateNewFootprint` with `NewFootprint`'s library.
 fn new_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let nickname = args.text("library");
     let dir = library_dir(commit.design(), nickname)?;
@@ -274,7 +264,6 @@ fn new_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `GetFootprintNames( aLibName, true )`: the footprint files of the library, sorted by name.
 fn library_names(_design: &Design, _nickname: &str, dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .map(|entries| {
@@ -305,7 +294,6 @@ fn close_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     commit.remove(doc, id)
 }
 
-/// The value follows the name when it was the old name, as Save As, Rename and Duplicate do.
 fn retarget(footprint: &mut Footprint, nickname: &str, old_name: &str, new_name: &str) {
     footprint.fpid = LibId { library: nickname.to_string(), item: new_name.to_string() };
     if footprint.value() == old_name {
@@ -313,7 +301,6 @@ fn retarget(footprint: &mut Footprint, nickname: &str, old_name: &str, new_name:
     }
 }
 
-/// Refuses a target name that the library holds, or removes the footprint that it names when `overwrite` is set.
 fn make_room(commit: &mut Commit, nickname: &str, dir: &Path, name: &str, overwrite: bool, except: Option<DocId>) -> Result<(), CommandError> {
     if !footprint_exists(commit.design(), nickname, dir, name) {
         return Ok(());
@@ -328,7 +315,6 @@ fn make_room(commit: &mut Commit, nickname: &str, dir: &Path, name: &str, overwr
     Ok(())
 }
 
-/// Closes the document and marks its footprint as deleted from the library.
 fn leave_library(commit: &mut Commit, doc: DocId) -> Result<(), CommandError> {
     let id = commit.design().footprint(doc).uuid;
     commit.remove(doc, id)?;
@@ -338,7 +324,6 @@ fn leave_library(commit: &mut Commit, doc: DocId) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `FOOTPRINT_EDIT_FRAME::SaveFootprintAs` after the dialog.
 fn save_as(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = footprint_document(commit.design(), args.text("document"))?;
     let (nickname, name) = (args.text("library"), args.text("name"));
@@ -357,7 +342,6 @@ fn save_as(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `FOOTPRINT_EDITOR_CONTROL::RenameFootprint` after the dialog.
 fn rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (nickname, dir, old_name) = lib_id(commit.design(), args.text("footprint"))?;
     let name = args.text("name");
@@ -377,7 +361,6 @@ fn rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `FOOTPRINT_EDIT_FRAME::DuplicateFootprint`.
 fn duplicate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (nickname, dir, name) = lib_id(commit.design(), args.text("footprint"))?;
     let source = open_document(commit.design(), &nickname, &name);
@@ -402,14 +385,12 @@ fn duplicate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `FOOTPRINT_EDIT_FRAME::DeleteFootprintFromLibrary`, then `Clear_Pcb` when the footprint was loaded.
 fn delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (nickname, dir, name) = lib_id(commit.design(), args.text("footprint"))?;
     let doc = open_or_load(commit, &nickname, &dir, &name)?;
     leave_library(commit, doc)
 }
 
-/// `FOOTPRINT_EDITOR_CONTROL::PasteFootprint`.
 fn paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let nickname = args.text("library");
     let dir = library_dir(commit.design(), nickname)?;
@@ -423,7 +404,6 @@ fn paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `FOOTPRINT_EDIT_FRAME::ImportFootprint` for the KiCad format, saved into the library.
 fn import(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let nickname = args.text("library");
     let dir = library_dir(commit.design(), nickname)?;
@@ -443,7 +423,6 @@ fn import(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `FOOTPRINT_EDIT_FRAME::RevertFootprint`.
 fn revert(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = footprint_document(commit.design(), args.text("document"))?;
     let Some((_, saved)) = commit.design().library_footprint(doc).on_disk.clone() else {

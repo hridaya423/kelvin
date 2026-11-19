@@ -35,12 +35,10 @@ pub(in crate::core) const LIB_PIN_EXPLODE_STACKED: CommandDef = CommandDef {
     run: lib_pin_explode_stacked,
 };
 
-/// `wxString::ToLong` in base 10.
 fn to_long(text: &str) -> Option<i64> {
     text.trim_start_matches(|c: char| c.is_ascii_whitespace()).parse().ok()
 }
 
-/// The order of `ConvertStackedPins`: numbers by value, before every other text, which sort as texts.
 fn convert_order(a: &str, b: &str) -> Ordering {
     match (to_long(a), to_long(b)) {
         (Some(a), Some(b)) => a.cmp(&b),
@@ -50,8 +48,6 @@ fn convert_order(a: &str, b: &str) -> Ordering {
     }
 }
 
-/// The `collapseRanges` lambda of `ConvertStackedPins`: the numbers grouped by the text before their last digits, each
-/// group's runs of three or more as a range, then the numbers without such digits.
 fn collapse_ranges(numbers: &[&str]) -> String {
     let mut prefix_groups: BTreeMap<&str, Vec<i64>> = BTreeMap::new();
     let mut non_numeric_pins: Vec<&str> = Vec::new();
@@ -147,7 +143,6 @@ fn lib_pin_convert_stacked(commit: &mut Commit, args: &Args) -> Result<(), Comma
     Ok(())
 }
 
-/// The order of `ExplodeStackedPin`: two numbers by value, any other pair as texts.
 fn explode_less(a: &str, b: &str) -> bool {
     match (to_long(a), to_long(b)) {
         (Some(a), Some(b)) => a < b,
@@ -155,9 +150,6 @@ fn explode_less(a: &str, b: &str) -> bool {
     }
 }
 
-/// `std::sort` of a short list as the standard libraries of GCC and MSVC do it: an insertion sort that moves an element
-/// to the front when it is less than the first. The order of `explode_less` is not transitive when numbers and other
-/// texts mix, so the algorithm decides the result.
 fn insertion_sort(numbers: &mut [String]) {
     for i in 1..numbers.len() {
         if explode_less(&numbers[i], &numbers[0]) {
@@ -211,8 +203,6 @@ fn lib_pin_explode_stacked(commit: &mut Commit, args: &Args) -> Result<(), Comma
 mod tests {
     use super::collapse_ranges;
 
-    /// The range collapsing of `TestRangeCollapsingConversion` and `TestAlphanumericRangeCollapsing`
-    /// (qa/tests/eeschema/test_stacked_pin_conversion.cpp), on the full `collapseRanges` of the tool.
     #[test]
     fn collapse_ranges_writes_runs_of_three_as_ranges_by_prefix() {
         let cases: [(&[&str], &str); 7] = [

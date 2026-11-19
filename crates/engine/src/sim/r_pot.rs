@@ -26,7 +26,6 @@ pub fn param_infos() -> Vec<Arc<ParamInfo>> {
     vec![Arc::new(r), Arc::new(pos)]
 }
 
-/// `SPICE_GENERATOR_R_POT::ModelLine`.
 pub fn model_line(generator: &SpiceGenerator, item: &SpiceItem) -> String {
     let model = generator.model;
     let r = model.find_param("r").map_or("0".to_string(), |p| value::to_spice(&p.value));
@@ -38,7 +37,6 @@ pub fn model_line(generator: &SpiceGenerator, item: &SpiceItem) -> String {
     }
 }
 
-/// `SPICE_GENERATOR_R_POT::TunerCommand`.
 pub fn tuner_command(generator: &SpiceGenerator, item: &SpiceItem, value: f64) -> String {
     format!("altermod @{}[position]={}", generator.item_name(item), value::format_g(value))
 }

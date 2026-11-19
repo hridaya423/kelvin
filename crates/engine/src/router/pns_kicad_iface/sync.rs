@@ -62,7 +62,6 @@ fn post_machining(mode: Option<PostMachiningMode>) -> Option<PadDrillPostMachini
     })
 }
 
-/// The `PCB_SHAPE` side of a board shape or a text box, as `syncGraphicalItem` reads it.
 struct Graphic<'a> {
     base: &'a crate::pcb::shape::EdaShape,
     layer: PcbLayerId,
@@ -88,7 +87,6 @@ impl KicadIface<'_> {
         self.generator_members.contains(&uuid)
     }
 
-    /// `PCB_VIA::GetDrillValue`: the via's own drill, else the drill of its effective net class.
     pub(super) fn via_drill_value(&self, via: &PcbVia) -> i32 {
         if via.padstack.drill.size.x > 0 {
             return via.padstack.drill.size.x;

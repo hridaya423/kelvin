@@ -34,7 +34,6 @@ impl Mmh3Hash {
         }
     }
 
-    /// `addData`.
     pub fn add_data(&mut self, data: &[u8]) {
         let mut chunks = data.chunks_exact(16);
         for chunk in &mut chunks {

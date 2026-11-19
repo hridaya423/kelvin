@@ -22,24 +22,18 @@ use super::sg::{calc_triangle_normals, Appearance, FaceSet, Link, Scene, Shape, 
 use assembly::{apply, Placements};
 use colours::{Colours, Rgb};
 
-/// Why a STEP file gives no model. A file that ends in one of these is reported as a model that is missing.
 #[derive(Debug, PartialEq, Eq)]
 pub enum StepError {
     Unreadable,
     Syntax,
-    /// An edge or a vertex has a coordinate that is not a finite number. truck-meshalgo divides such an edge without end:
-    /// `parameter_division` tests `dist2 < tol * tol`, which is false for NaN, and recurses into both halves to depth 100.
     NonFinite,
-    /// truck panicked on the file.
     Geometry,
     NoGeometry,
 }
 
-/// The tessellation tolerance of a shell as a fraction of the diameter of its bounding box, and its smallest value in mm.
 const TOLERANCE_PER_DIAMETER: f64 = 0.001;
 const MINIMUM_TOLERANCE: f64 = 1e-4;
 
-/// `S3D_PLUGIN_OCC::Load` for a STEP file: one shape per colour under the top transform, in mm.
 pub fn load_step(path: &Path) -> Result<Scene, StepError> {
     let bytes = std::fs::read(path).map_err(|_| StepError::Unreadable)?;
     load_text(&String::from_utf8_lossy(&bytes))
@@ -65,9 +59,6 @@ fn build(text: &str) -> Result<Scene, StepError> {
     meshes.into_scene()
 }
 
-/// The factor from the file's length unit to mm. KiCad's reader converts to mm; the units that occur are SI with a
-/// prefix, and the inch. A conversion-based unit is the file's unit and the SI unit that it refers to is its base, so the
-/// conversion comes first.
 fn length_unit_scale(entities: &[EntityInstance]) -> f64 {
     let mut si = None;
     for instance in entities {
@@ -115,7 +106,6 @@ impl Meshes {
         self.by_colour.entry(colour.map(|rgb| rgb.map(f32::to_bits))).or_insert_with(|| Mesh { colour, coords: Vec::new(), index: Vec::new() })
     }
 
-    /// `GetColor`: a face without a colour gets the default material; a coloured one gets the colour as diffuse.
     fn into_scene(self) -> Result<Scene, StepError> {
         let mut scene = Scene { transforms: vec![Transform::default()], ..Scene::default() };
         for mesh in self.by_colour.into_values() {
@@ -146,7 +136,6 @@ fn finite(point: Point3) -> bool {
     point.x.is_finite() && point.y.is_finite() && point.z.is_finite()
 }
 
-/// A shell whose vertices and edges have finite coordinates at both ends and in the middle of each edge.
 fn check_finite(shell: &Compressed) -> Result<(), StepError> {
     if !shell.vertices.iter().all(|vertex| finite(*vertex)) {
         return Err(StepError::NonFinite);
@@ -173,7 +162,6 @@ fn tolerance(shell: &Compressed) -> f64 {
     (diameter * TOLERANCE_PER_DIAMETER).max(MINIMUM_TOLERANCE)
 }
 
-/// The entity of the ADVANCED_FACE that a face entry of a shell stands for.
 fn face_entity(table: &Table, entry: &PlaceHolder<truck_stepio::r#in::FaceAnyHolder>) -> Option<u64> {
     let PlaceHolder::Ref(Name::Entity(id)) = entry else { return None };
     match table.oriented_face.get(id) {
@@ -185,9 +173,6 @@ fn face_entity(table: &Table, entry: &PlaceHolder<truck_stepio::r#in::FaceAnyHol
     }
 }
 
-/// `processFace` for each face of a shell. Each face is converted and tessellated by itself, so that a face that truck
-/// cannot convert drops out alone and each triangle keeps its face's colour; the edges that two faces share are
-/// tessellated by both with the same tolerance, so their points agree.
 fn add_shell(table: &Table, colours: &Colours, placements: &Placements, shell_id: u64, shell: &ShellHolder, scale: f64, meshes: &mut Meshes) -> Result<(), StepError> {
     let Ok(whole) = table.to_compressed_shell(shell) else { return Ok(()) };
     check_finite(&whole)?;

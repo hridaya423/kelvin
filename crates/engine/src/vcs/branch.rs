@@ -6,7 +6,6 @@ use std::fmt;
 
 use super::{Repo, VcsError};
 
-/// A branch switch that did not succeed, as `BranchResult` names it, with KiCad's message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SwitchError {
     BranchNotFound(String),
@@ -23,7 +22,6 @@ impl fmt::Display for SwitchError {
 
 impl std::error::Error for SwitchError {}
 
-/// A branch of the switch dialog: the message and the commit time of its tip, and whether it is a remote branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BranchData {
     pub commit_string: String,
@@ -39,9 +37,6 @@ fn detail(error: &VcsError) -> String {
 }
 
 impl Repo {
-    /// `lookup_branch_reference`: the full name of the reference that `name` selects, by the order of
-    /// `git_reference_dwim`: the name itself, then under `refs/`, `refs/tags/`, `refs/heads/`, `refs/remotes/`, and
-    /// the `HEAD` of a remote.
     fn lookup_branch_reference(&self, name: &str) -> Option<String> {
         if name.is_empty() || name.starts_with('-') {
             return None;
@@ -50,8 +45,6 @@ impl Repo {
         Some(full.trim().to_string()).filter(|full| !full.is_empty())
     }
 
-    /// `DIALOG_GIT_SWITCH::GetBranches`: the local and remote branches by short name, each with the message and the
-    /// commit time of its tip. A symbolic reference, such as the `HEAD` of a remote, has no target and is left out.
     pub fn switch_branches(&self) -> BTreeMap<String, BranchData> {
         let format = "--format=%(refname)%00%(symref)%00%(objecttype)%00%(committerdate:unix)%00%(contents)%00";
         let Some(list) = self.git().try_run(&["for-each-ref", format, "refs/heads", "refs/remotes"]) else {
@@ -76,19 +69,14 @@ impl Repo {
             .collect()
     }
 
-    /// `LIBGIT_BACKEND::BranchExists`.
     pub fn branch_exists(&self, name: &str) -> bool {
         self.lookup_branch_reference(name).is_some()
     }
 
-    /// `LIBGIT_BACKEND::CreateBranch`: a branch at HEAD. HEAD stays where it is.
     pub fn create_branch(&self, name: &str) -> Result<(), VcsError> {
         self.git().run(&["branch", "--no-track", "--", name, "HEAD"]).map(drop)
     }
 
-    /// `LIBGIT_BACKEND::SwitchToBranch`: checks out the tree of the reference without overwriting local changes, then
-    /// points HEAD at it. A remote branch gets a local branch of the same name without the remote's name, created at
-    /// the remote's tip with the remote branch as its upstream when no such local branch exists. A tag detaches HEAD.
     pub fn switch_to_branch(&self, name: &str) -> Result<(), SwitchError> {
         let Some(reference) = self.lookup_branch_reference(name) else {
             return Err(SwitchError::BranchNotFound(format!("Failed to lookup branch '{name}': the reference does not exist")));

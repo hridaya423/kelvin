@@ -103,15 +103,12 @@ fn normalized_buffer(text: &str) -> Vec<char> {
     wx_strip(text).chars().map(|c| if c == ',' { '.' } else { c }).collect()
 }
 
-/// Port of `EDA_UNIT_UTILS::UI::DoubleValueFromString( const wxString& )`; the locale decimal point is `.`.
 pub fn double_value_from_string(text: &str) -> f64 {
     let buf = normalized_buffer(text);
     let brk = numeric_prefix_len(&buf, false);
     wx_to_double(&buf[..brk].iter().collect::<String>())
 }
 
-/// Port of `EDA_UNIT_UTILS::UI::DoubleValueFromString( aIuScale, aTextValue, aDoubleValue )`: a number with an
-/// optional unit, or `None` when the text is not one.
 pub fn try_double_value_from_string(scale: &IuScale, text: &str) -> Option<f64> {
     let buf = normalized_buffer(text);
     let brk = numeric_prefix_len(&buf, false);
@@ -149,7 +146,6 @@ fn left_lower(rest: &[char], count: usize) -> String {
     trimmed.chars().take(count).collect::<String>().to_lowercase()
 }
 
-/// Port of `EDA_UNIT_UTILS::UI::DoubleValueFromString( aIuScale, aUnits, aTextValue, aType )`.
 pub fn double_value_from_string_units(scale: &IuScale, units: EdaUnits, text: &str, data_type: EdaDataType) -> f64 {
     let buf = normalized_buffer(text);
     let brk = numeric_prefix_len(&buf, false);
@@ -231,7 +227,6 @@ pub fn is_same_as_nocase(a: &str, b: &str) -> bool {
     a.chars().map(fold).eq(b.chars().map(fold))
 }
 
-/// Port of `WildCompareString`.
 pub fn wild_compare_string(pattern: &str, string_to_test: &str, case_sensitive: bool) -> bool {
     let (pattern, subject) = if case_sensitive {
         (pattern.to_string(), string_to_test.to_string())
@@ -277,7 +272,6 @@ pub fn wild_compare_string(pattern: &str, string_to_test: &str, case_sensitive: 
     at(&wild, w).is_none()
 }
 
-/// Matches `printf( "%.*g" )` for finite values.
 pub fn format_g(value: f64, precision: usize) -> String {
     if value == 0.0 {
         return if value.is_sign_negative() { "-0".into() } else { "0".into() };
@@ -300,7 +294,6 @@ pub fn format_g(value: f64, precision: usize) -> String {
     }
 }
 
-/// Port of `UIDouble2Str`.
 pub fn ui_double_2_str(value: f64) -> String {
     if value != 0.0 && value.abs() <= 0.0001 {
         let text = format!("{value:.16}");
@@ -328,12 +321,10 @@ pub trait UnitResolver {
     }
 }
 
-/// Port of `UNIT_RESOLVER`, the base class: no units.
 pub struct NoUnits;
 
 impl UnitResolver for NoUnits {}
 
-/// Port of `PCBEXPR_UNIT_RESOLVER` from pcbnew/pcbexpr_evaluator.cpp.
 pub struct PcbUnitResolver;
 
 impl UnitResolver for PcbUnitResolver {
@@ -362,7 +353,6 @@ impl UnitResolver for PcbUnitResolver {
     }
 }
 
-/// Port of `PCBEXPR_UNITLESS_RESOLVER` from pcbnew/pcbexpr_evaluator.cpp.
 pub struct PcbUnitlessResolver;
 
 impl UnitResolver for PcbUnitlessResolver {

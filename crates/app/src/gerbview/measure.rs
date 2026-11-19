@@ -43,7 +43,6 @@ impl State {
         self.update_ruler();
     }
 
-    /// `IsCancelInteractive`: the first cancel drops the ruler, the second leaves the tool.
     pub fn cancel_measure(&mut self) -> bool {
         let Some(m) = self.gerbview.measure.as_mut() else { return false };
         if m.origin.take().is_some() {

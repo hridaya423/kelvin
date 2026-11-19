@@ -43,7 +43,6 @@ pub struct Board {
     pub plot_params: PlotParams,
     pub properties: BTreeMap<String, String>,
     pub variants: Vec<BoardVariant>,
-    /// `m_currentVariant`: empty for the default variant. No file stores it.
     pub current_variant: String,
     pub nets: Vec<String>,
     pub footprints: Vec<Footprint>,
@@ -116,7 +115,6 @@ impl Board {
         self.enabled_layers.contains(layer)
     }
 
-    /// `BOARD_DESIGN_SETTINGS::SetEnabledLayers`.
     pub fn set_enabled_layers(&mut self, mask: Lset) {
         let mut enabled = mask;
         for layer in [B_CU, F_CU, B_CRTYD, F_CRTYD, EDGE_CUTS, MARGIN] {
@@ -126,7 +124,6 @@ impl Board {
         self.copper_layer_count = mask.copper_only().count() as i32;
     }
 
-    /// `BOARD_DESIGN_SETTINGS::SetCopperLayerCount`.
     pub fn set_copper_layer_count(&mut self, count: i32) {
         self.copper_layer_count = count;
         self.enabled_layers = self.enabled_layers.without(Lset::all_cu());
@@ -162,7 +159,6 @@ impl Board {
         usize::try_from(code).ok().and_then(|c| self.nets.get(c)).map(String::as_str).unwrap_or("")
     }
 
-    /// The uuid and layer set of each board-level item that a board group can hold, groups aside.
     fn child_items(&self) -> impl Iterator<Item = (Kiid, Lset)> + '_ {
         let (count, front, back) = (self.copper_layer_count, self.design.tent_vias_front, self.design.tent_vias_back);
         let footprints = self.footprints.iter().map(|f| (f.uuid, Lset::of(&[f.layer])));
@@ -173,7 +169,6 @@ impl Board {
         footprints.chain(drawings).chain(tracks).chain(zones).chain(points)
     }
 
-    /// `BOARD::FixupEmbeddedData`: a footprint's file takes the data of the board's file of the same name.
     fn fixup_embedded_data(&mut self) {
         for footprint in &mut self.footprints {
             for (name, file) in &mut footprint.embedded_files {
@@ -185,7 +180,6 @@ impl Board {
         }
     }
 
-    /// `BOARD::AddVariant` and `SetVariantDescription`: names compare without case.
     fn read_variant(&mut self, name: String, description: String) {
         if name.is_empty() || name.to_lowercase() == DEFAULT_VARIANT_NAME.to_lowercase() {
             return;
@@ -215,7 +209,6 @@ pub struct BoardVariant {
     pub description: String,
 }
 
-/// `createOldLayerMapping`: names that Italian, Polish and French builds of KiCad 3 wrote.
 const V3_LAYER_NAMES: [(&str, &str); 36] = [
     ("Adesivo.Retro", "B.Adhes"),
     ("Adesivo.Fronte", "F.Adhes"),
@@ -261,8 +254,6 @@ struct ParsedLayer {
 }
 
 impl Parser<'_> {
-    /// `PCB_IO_KICAD_SEXPR_PARSER::Parse` for a board, after `(kicad_pcb`. The file's sections fill `board`, which is
-    /// `Board::default()` for a whole file.
     pub fn parse_board_file(&mut self, board: Board) -> Result<Board> {
         self.net_index = board.nets.iter().enumerate().map(|(code, name)| (name.clone(), code as i32)).collect();
         self.board = Some(board);
@@ -446,7 +437,6 @@ impl Parser<'_> {
         Ok(board)
     }
 
-    /// `parseHeader`: the current token is `kicad_pcb`.
     fn parse_board_header(&mut self) -> Result<()> {
         self.need_left()?;
         self.next()?;
@@ -491,7 +481,6 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// `parseLayer`: the current token is the `(` of one layer entry.
     fn parse_layer(&mut self) -> Result<ParsedLayer> {
         if self.lx.cur_tok() != Tok::Left {
             return Err(self.lx.expecting("("));
@@ -604,7 +593,6 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// `parseNETINFO_ITEM`: a `(net N "name")` entry of a file older than 20240107.
     fn parse_netinfo_item(&mut self) -> Result<()> {
         let code = self.parse_int("net number")?;
         self.lx.need_symbol_or_number()?;
@@ -620,8 +608,6 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// `parseNETCLASS`: legacy net classes move to the project when the board is loaded, so the writer keeps nothing
-    /// of them.
     fn parse_net_class(&mut self, seen: &mut BTreeSet<String>) -> Result<()> {
         self.lx.need_symbol_or_number()?;
         let name = self.text();
@@ -669,7 +655,6 @@ impl Parser<'_> {
     }
 }
 
-/// `BOARD_ITEM::ptr_cmp` for single-layer items. Equal keys keep file order, where KiCad compares pointers.
 fn ptr_cmp_footprints(a: &&Footprint, b: &&Footprint) -> bool {
     if a.layer != b.layer {
         return a.layer < b.layer;
@@ -677,7 +662,6 @@ fn ptr_cmp_footprints(a: &&Footprint, b: &&Footprint) -> bool {
     a.uuid < b.uuid
 }
 
-/// `BOARD::cmp_drawings`.
 fn cmp_drawings(a: &&Drawing, b: &&Drawing) -> bool {
     if a.kicad_type() != b.kicad_type() {
         return a.kicad_type() < b.kicad_type();
@@ -699,7 +683,6 @@ fn cmp_drawings(a: &&Drawing, b: &&Drawing) -> bool {
 }
 
 impl Out<'_> {
-    /// `FormatBoardToFormatter` and `format( const BOARD* )`.
     pub fn format_board(&mut self, board: &Board) {
         let mut footprints: Vec<&Footprint> = board.footprints.iter().collect();
         stable_sort_by_less(&mut footprints, &ptr_cmp_footprints);
@@ -758,7 +741,6 @@ impl Out<'_> {
         self.print(")");
     }
 
-    /// The start of `format_board` up to the board's properties: the sections that the reader needs before items.
     pub fn format_board_header(&mut self, board: &Board) {
         self.print(&format!(
             "(kicad_pcb (version {SEXPR_BOARD_FILE_VERSION}) (generator \"pcbnew\") (generator_version {})",

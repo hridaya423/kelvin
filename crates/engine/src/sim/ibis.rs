@@ -25,7 +25,6 @@ fn info(name: &str, value_type: ValueType, unit: &str, category: Category, defau
     })
 }
 
-/// `SIM_MODEL_IBIS::makeParamInfos`.
 fn param_infos(model_type: Type) -> Vec<Arc<ParamInfo>> {
     let corners = ["typ", "min", "max"];
     let string = ValueType::String;
@@ -55,7 +54,6 @@ fn param_infos(model_type: Type) -> Vec<Arc<ParamInfo>> {
     infos
 }
 
-/// `SIM_MODEL_IBIS( aType )`.
 pub fn create(model_type: Type) -> SimModel {
     let data = IbisData { enable_diff: false, source_model: None, ibis_models: Vec::new(), ibis_pins: Vec::new(), component_name: String::new() };
     let mut model = SimModel::with_kind(Kind::Ibis(Box::new(data)), model_type, param_infos(model_type));
@@ -63,7 +61,6 @@ pub fn create(model_type: Type) -> SimModel {
     model
 }
 
-/// `SIM_MODEL_IBIS::SwitchSingleEndedDiff`.
 pub fn switch_single_ended_diff(model: &mut SimModel, diff: bool) {
     model.clear_pins();
     if diff {
@@ -76,9 +73,6 @@ pub fn switch_single_ended_diff(model: &mut SimModel, diff: bool) {
     }
 }
 
-/// `SIM_LIBRARY_IBIS::ReadFile`: a device model per component, with the component's pins (`InitModel`). The
-/// library keeps no KIBIS and no list of differential pins: only the model dialog reads them (`ChangePin`,
-/// `isPinDiff`).
 pub fn read_library(library: &mut SimLibrary, reporter: &mut Reporter) {
     let kibis = Kibis::new(&library.file_path, reporter);
     if !kibis.valid {
@@ -98,8 +92,6 @@ pub fn read_library(library: &mut SimLibrary, reporter: &mut Reporter) {
     }
 }
 
-/// `SPICE_GENERATOR_IBIS::IbisDevice`: the subcircuit of an IBIS symbol, generated from its library file. The
-/// messages of the pin go nowhere, as KiCad's KIBIS here has no reporter; the waveform's go to `reporter`.
 pub fn ibis_device(model: &SimModel, item: &SpiceItem, lib_mgr: &SimLibMgr, cache_dir: &str, reporter: &mut Reporter) -> Result<String, SimError> {
     let field = |name: &str| get_field_value(Some(&item.fields), name, None, 0);
     let ibis_lib_filename = field(LIBRARY_FIELD);

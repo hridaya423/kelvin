@@ -28,7 +28,6 @@ pub enum SimType {
     Fft,
 }
 
-/// `SIM_TRACE_TYPE`: the y axis in the low byte, the x axis in the high byte.
 pub mod trace {
     pub const VOLTAGE: u32 = 0x0001;
     pub const CURRENT: u32 = 0x0002;
@@ -45,7 +44,6 @@ pub mod trace {
     pub const UNKNOWN: u32 = 0x0000;
 }
 
-/// `MagnitudeToDb`: no dB value for a magnitude that is not above zero.
 pub fn magnitude_to_db(magnitude: f64) -> f64 {
     if !(magnitude > 0.0) {
         return f64::NAN;
@@ -53,7 +51,6 @@ pub fn magnitude_to_db(magnitude: f64) -> f64 {
     20.0 * magnitude.log10()
 }
 
-/// `SPICE_SIMULATOR::TypeToName`.
 pub fn type_to_name(sim_type: SimType, short_name: bool) -> &'static str {
     let (short, long) = match sim_type {
         SimType::Op => ("OP", "DC Operating Point"),
@@ -72,7 +69,6 @@ pub fn type_to_name(sim_type: SimType, short_name: bool) -> &'static str {
     if short_name { short } else { long }
 }
 
-/// `SIM_TAB::IsPlottable`.
 pub fn is_plottable(sim_type: SimType) -> bool {
     matches!(sim_type, SimType::Ac | SimType::Dc | SimType::Sp | SimType::Tran | SimType::Noise | SimType::Fft)
 }

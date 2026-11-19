@@ -301,7 +301,6 @@ pub fn key_code_from_key_name(keyname: &str) -> i32 {
         .map_or(KEY_NON_FOUND, |(_, code)| code + modifier)
 }
 
-/// wxStringTokenizer in wxTOKEN_STRTOK mode: runs of delimiters collapse and empty tokens are skipped.
 struct Tokenizer<'a> {
     rest: &'a str,
     delimiters: &'a [char],

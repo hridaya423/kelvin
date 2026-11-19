@@ -46,8 +46,6 @@ pub static ANNOTATE: Dialog = Dialog {
     closed,
 };
 
-/// `GetScope` with the recursion and the editor's current sheet and selection, which Annotate and Clear Annotation
-/// share.
 fn scope_args(values: &Values, form: &Form) -> Values {
     let scope = text(values, "scope");
     let mut args = Values::new();
@@ -62,7 +60,6 @@ fn scope_args(values: &Values, form: &Form) -> Values {
     args
 }
 
-/// `OnAnnotateClick`: units regroup only when the annotation resets.
 fn args(values: &Values, form: &Form) -> Values {
     let reset = text(values, "options") == "reset";
     let mut args = scope_args(values, form);
@@ -76,12 +73,10 @@ fn args(values: &Values, form: &Form) -> Values {
     args
 }
 
-/// `OnOptionChanged` enables Regroup symbol units only with Reset existing annotations.
 fn shown(values: &Values, name: &str) -> bool {
     name != "regroup_units" || text(values, "options") == "reset"
 }
 
-/// `OnClearAnnotationClick`: the dialog stays open.
 fn clear(s: &mut State) {
     let Some(form) = s.palette.form.as_ref() else { return };
     let call = Call { command: "annotation.clear".into(), args: Value::Object(scope_args(&form.values(), form)) };
@@ -102,8 +97,6 @@ fn method(method: &str) -> i32 {
     }
 }
 
-/// `TransferDataToWindow`: the scope, the options and the regrouping from the editor's settings, the order, the
-/// numbering and the first number from the project's.
 fn load(s: &State, form: &mut Form) {
     let cfg = &s.ui.eeschema;
     form.choose(
@@ -131,8 +124,6 @@ fn load(s: &State, form: &mut Form) {
     form.fill("start_number", &annotation.start_number.to_string());
 }
 
-/// `~DIALOG_ANNOTATE`: the editor's settings take the scope and the options, and the project takes the order, the
-/// numbering and the first number that differ from its own.
 fn closed(s: &mut State, values: &Values) {
     let scope = text(values, "scope");
     let cfg = &mut s.ui.eeschema;

@@ -22,11 +22,9 @@ use super::super::zone::ZoneFillMode;
 use super::copper::drop_sub_resolution_outlines;
 use super::{Filler, FillKey, EXTRA_CLEARANCE};
 
-/// `SMOOTH_MIN_VAL_MM` and `SMOOTH_SMALL_VAL_MM`.
 const SMOOTH_MIN_VAL_MM: f64 = 0.02;
 const SMOOTH_SMALL_VAL_MM: f64 = 0.04;
 
-/// The seed of the refill result hash.
 const REFILL_HASH_SEED: u32 = 0xA9917E5D;
 
 fn add_hash(hash: &mut Mmh3Hash, poly: &ShapePolySet) {
@@ -37,8 +35,6 @@ fn add_hash(hash: &mut Mmh3Hash, poly: &ShapePolySet) {
 }
 
 impl Filler<'_, '_> {
-    /// `ZONE_FILLER::buildHatchZoneThermalRings`: a ring of spoke width around each thermally connected pad or via of
-    /// a hatched zone, which the webbing connects to.
     pub(super) fn build_hatch_zone_thermal_rings(
         &self,
         zone: usize,
@@ -98,7 +94,6 @@ impl Filler<'_, '_> {
         }
     }
 
-    /// `ZONE_FILLER::addHatchFillTypeOnZone`: the grid of holes cut into the deflated fill.
     pub(super) fn add_hatch_fill_type_on_zone(&self, zone: usize, layer: PcbLayerId, fill: &mut ShapePolySet, thermal_rings: &ShapePolySet) {
         let z = self.zones[zone].zone;
         let thickness = z.hatch_thickness.max(z.min_thickness + mm_to_iu(0.001));
@@ -224,8 +219,6 @@ impl Filler<'_, '_> {
         fill.boolean_subtract(&holes);
     }
 
-    /// `ZONE_FILLER::refillZoneFromCache` with a snapshot: the fill before the zone knockouts, less the fills of the
-    /// higher-priority zones as the snapshot holds them. `None` when the first pass cached no fill.
     pub(super) fn refill_zone_from_cache(&mut self, zone: usize, layer: PcbLayerId, snapshot: &HashMap<FillKey, ShapePolySet>) -> Option<ShapePolySet> {
         let key = (zone, layer);
         let mut fill = self.state.pre_knockout_fill.get(&key)?.clone();

@@ -19,7 +19,6 @@ pub fn mils_to_iu(mils: f64) -> i32 {
     ki_round(mils * IU_PER_MILS)
 }
 
-/// `fmt::format( "{:.<precision>g}", value )`.
 pub fn format_g(value: f64, precision: usize) -> String {
     if value.is_nan() {
         return "nan".into();
@@ -61,8 +60,6 @@ fn format_fixed_trimmed(value: f64, digits: usize) -> String {
     buf
 }
 
-/// `FormatInternalUnits`. A nanometre count has at most ten significant digits in millimetres, so KiCad's
-/// `{:.10g}` and `{:.10f}` of the correctly rounded quotient print its exact decimal, which integer arithmetic gives.
 pub fn format_internal_units(value: i32) -> String {
     let magnitude = value.unsigned_abs();
     let (whole, fraction) = (magnitude / 1_000_000, magnitude % 1_000_000);

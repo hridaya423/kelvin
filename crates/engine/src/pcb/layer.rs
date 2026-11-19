@@ -79,7 +79,6 @@ impl PcbLayerId {
         fixed.to_string()
     }
 
-    /// `LayerName`: the English name that `BOARD::GetLayerName` falls back to.
     pub fn standard_name(self) -> String {
         let fixed = match self {
             B_ADHES => "B.Adhesive",
@@ -118,7 +117,6 @@ impl PcbLayerId {
     }
 }
 
-/// `LAYER_RANGE( F_Cu, B_Cu, aCount )`: the copper stack from the front to the back.
 pub fn copper_stack(copper_layer_count: i32) -> Vec<PcbLayerId> {
     let count = copper_layer_count.max(2);
     let mut layers = vec![F_CU];
@@ -127,7 +125,6 @@ pub fn copper_stack(copper_layer_count: i32) -> Vec<PcbLayerId> {
     layers
 }
 
-/// `IsCopperLayerLowerThan`.
 pub fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
     if a == b {
         false
@@ -226,7 +223,6 @@ impl Lset {
         order.iter().copied().filter(|l| self.contains(*l)).collect()
     }
 
-    /// The copper layers in stack order: F.Cu, In1.Cu .. In30.Cu, B.Cu.
     pub fn cu_stack(self) -> Vec<PcbLayerId> {
         let mut layers = Vec::new();
         if self.contains(F_CU) {
@@ -260,7 +256,6 @@ impl Lset {
         layers
     }
 
-    /// `LSET::UIOrder`: the copper stack, then the technical and user layers.
     pub fn ui_order(self) -> Vec<PcbLayerId> {
         let mut layers = self.cu_stack();
         layers.extend(self.tech_and_user_ui_order());
@@ -275,12 +270,10 @@ impl Lset {
         Lset::of(&[B_SILKS, B_MASK, B_ADHES, B_PASTE, B_CRTYD, B_FAB, B_CU])
     }
 
-    /// The first set layer, or `UNDEFINED_LAYER`.
     pub fn first(self) -> PcbLayerId {
         if self.0 == 0 { UNDEFINED_LAYER } else { PcbLayerId(self.0.trailing_zeros() as i32) }
     }
 
-    /// `BASE_SET::FmtHex`: nibbles from the highest down, with `_` between groups of eight.
     pub fn fmt_hex(self) -> String {
         let nibbles = (PCB_LAYER_ID_COUNT as usize).div_ceil(4);
         let mut text = String::new();
@@ -294,8 +287,6 @@ impl Lset {
     }
 }
 
-/// `BASE_SET::ParseHex` for a set of `bit_count` bits: reads from the last character back, skips `_` and stops at
-/// the first other non-hex character. Returns `None` for an empty text, the one case where the caller keeps its set.
 pub fn parse_hex_bits(text: &str, bit_count: u32) -> Option<u128> {
     if text.is_empty() {
         return None;

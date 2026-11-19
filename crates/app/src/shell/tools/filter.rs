@@ -15,10 +15,8 @@ use super::board;
 use crate::theme::{motion, radius, space, text as ty};
 
 pub const FILTER_W: f32 = 200.0;
-/// How long the rows that rejected a click stay marked, in seconds.
 const FLASH: f64 = 1.5;
 
-/// One check box of a selection filter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Row {
     Locked,
@@ -67,7 +65,6 @@ impl Row {
     }
 }
 
-/// The kind of a board item, as `itemPassesFilter` sorts it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoardKind {
     Footprint,
@@ -84,7 +81,6 @@ pub enum BoardKind {
     Other,
 }
 
-/// The filter of each canvas: the rows that are off, and the rows that rejected the last click.
 #[derive(Default)]
 pub struct Filters {
     off: HashMap<usize, HashSet<Row>>,
@@ -96,12 +92,10 @@ impl Filters {
         self.off.get(&canvas).is_some_and(|off| off.contains(&row))
     }
 
-    /// `HighlightSelectionFilter`: marks the rows that rejected the click.
     pub fn flash(&mut self, canvas: usize, rows: Vec<Row>, now: f64) {
         self.flashed = Some((canvas, rows, now + FLASH));
     }
 
-    /// The row that rejects a board item, or `None` when the item passes: `PCB_SELECTION_TOOL::itemPassesFilter`.
     pub fn board_rejects(&self, canvas: usize, b: &Board, item: ItemId, multi_select: bool) -> Option<Row> {
         let off = |row: Row| self.is_off(canvas, row);
         if off(Row::Locked) && canvas != FOOTPRINT && board::locked(b, item) && (multi_select || !matches!(item, ItemId::Pad { .. })) {
@@ -129,7 +123,6 @@ impl Filters {
     }
 }
 
-/// `PANEL_SELECTION_FILTER::OnFilterChanged`: "All items" sets every row; any other box sets its own.
 fn toggle(s: &mut State, row: Option<Row>) {
     let editor = super::editor(s);
     let rows = editor.filter_rows();
@@ -171,7 +164,6 @@ fn check_row(s: &State, key: String, label: &str, on: bool, marked: bool, target
         .child(text(label.to_owned()).font(ty::LABEL).color(c.ink))
 }
 
-/// The selection filter of the shown view, as a floating card.
 pub fn view(s: &State, now: f64) -> El {
     let c = &s.theme.c;
     let editor = super::editor(s);
@@ -193,7 +185,6 @@ pub fn view(s: &State, now: f64) -> El {
         .child(col().children(rows.iter().map(|&r| check_row(s, format!("filter-{r:?}"), r.label(), !filter.is_off(canvas, r), marked.contains(&r), Some(r)))))
 }
 
-/// Whether a flash still shows at `now`.
 pub fn flashing(s: &State, now: f64) -> Option<f64> {
     s.tools.select.filter.flashed.as_ref().map(|f| f.2).filter(|&until| now < until)
 }

@@ -16,8 +16,6 @@ use super::{PlotContext, color4d, effective_lib_pen_width, effective_pen_width, 
 
 const SCH_MAX_ERROR: i32 = 200;
 
-/// Where a shape is plotted: a schematic shape has the identity transform, no offset and `LAYER_NOTES`; a library
-/// shape has its symbol's transform and position and `LAYER_DEVICE`.
 #[derive(Debug, Clone, Copy)]
 pub struct Frame {
     pub transform: Transform,
@@ -53,7 +51,6 @@ pub fn fill_t(kind: FillType) -> FillT {
     }
 }
 
-/// `EDA_SHAPE::buildBezierToSegmentsPointsList` with the schematic's maximum error.
 pub fn bezier_points(start: V2, c1: V2, c2: V2, end: V2) -> Vec<V2> {
     let points = [start, c1, c2, end].map(|v| font::V2D::new(v.x as f64, v.y as f64)).to_vec();
     font::bezier::flatten(points, SCH_MAX_ERROR as f64).iter().map(|v| V2::new(ki_round(v.x), ki_round(v.y))).collect()
@@ -65,7 +62,6 @@ pub fn dim(color: &mut Color4d, ctx: &PlotContext, color_mode: bool) {
     *color = color.mix(&bg, 0.5f32 as f64);
 }
 
-/// `SCH_SHAPE::Plot`. `body_style` is `aBodyStyle`: `-1` plots the fill only.
 pub fn plot_shape(plotter: &mut dyn Plotter, shape: &Shape, background: bool, ctx: &PlotContext, frame: &Frame, body_style: i32) {
     if shape.private {
         return;
@@ -145,12 +141,10 @@ pub fn plot_shape(plotter: &mut dyn Plotter, shape: &Shape, background: bool, ct
     plotter.set_dash(pen_size, LineStyle::Solid);
 }
 
-/// A shape on a schematic sheet.
 pub fn plot_sch_shape(plotter: &mut dyn Plotter, shape: &Shape, background: bool, ctx: &PlotContext) {
     plot_shape(plotter, shape, background, ctx, &Frame::schematic(LAYER_NOTES), 0);
 }
 
-/// `SCH_RULE_AREA::Plot`.
 pub fn plot_rule_area(plotter: &mut dyn Plotter, area: &RuleArea, background: bool, ctx: &PlotContext) {
     let shape = &area.polyline;
     if shape.private {

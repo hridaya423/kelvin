@@ -73,7 +73,6 @@ fn strip_comments(text: &str) -> String {
     out
 }
 
-/// The text between the matching delimiters that start at `open` (the index of the opening one).
 fn balanced(text: &str, open: usize, open_ch: u8, close_ch: u8) -> Option<(&str, usize)> {
     let bytes = text.as_bytes();
     let mut depth = 0;

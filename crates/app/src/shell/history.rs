@@ -29,7 +29,6 @@ fn entries(s: &State) -> Option<(Vec<Entry>, usize)> {
 }
 
 impl State {
-    /// Undoes or redoes until `applied` steps of the history are in the design.
     fn scrub_to(&mut self, applied: usize) {
         let Some(engine) = self.engine.as_mut() else { return };
         let mut diffs = Vec::new();

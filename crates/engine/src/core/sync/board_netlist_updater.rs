@@ -22,7 +22,6 @@ use super::super::pcb_edit::reset_uuids;
 use super::super::pcb_item::{BoardItem, move_item};
 use super::exchange::{exchange_footprint, fix_up_pads_for_board};
 
-/// `RPT_SEVERITY` of a report line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
@@ -32,7 +31,6 @@ pub enum Severity {
     Error,
 }
 
-/// One line of the report of `DIALOG_UPDATE_PCB`, with what it is about as data.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ReportRow {
     pub severity: Severity,
@@ -71,7 +69,6 @@ impl ReportRow {
     }
 }
 
-/// The check boxes of `DIALOG_UPDATE_PCB`. `Default` is the dialog's first state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UpdateOptions {
     pub lookup_by_timestamp: bool,
@@ -97,8 +94,6 @@ impl Default for UpdateOptions {
     }
 }
 
-/// A footprint that the updater works on: one of the board, one it added, or one that replaced a board footprint.
-/// Adds and replacements are staged, as `BOARD_COMMIT::Add` stages them, until `push`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum Fp {
     Board(usize),
@@ -106,7 +101,6 @@ pub(super) enum Fp {
     Exchanged(usize),
 }
 
-/// `BOARD_NETLIST_UPDATER` on a copy of the board.
 pub(super) struct Updater<'a> {
     pub(super) design: &'a Design,
     pub(super) options: UpdateOptions,
@@ -122,7 +116,6 @@ pub(super) struct Updater<'a> {
     pub(super) schematic_net_names: BTreeSet<String>,
     pub(super) zone_connections: BTreeMap<usize, Vec<(usize, usize)>>,
     pub(super) current: Vec<bool>,
-    /// The path of each footprint of the board, as `GetPath` gives it.
     pub(super) paths: Vec<KiidPath>,
     pub(super) rows: Vec<ReportRow>,
     pub(super) warning_count: i32,
@@ -130,7 +123,6 @@ pub(super) struct Updater<'a> {
     text_style: &'a dyn Fn(crate::pcb::layer::PcbLayerId) -> crate::core::pcb_text::TextDefaults,
 }
 
-/// `BOARD_NETLIST_UPDATER::fpidsEquivalent`.
 pub(super) fn fpids_equivalent(board_fpid: &LibId, schematic_fpid: &LibId) -> bool {
     if is_legacy(schematic_fpid) {
         return board_fpid.item == schematic_fpid.item;
@@ -138,12 +130,10 @@ pub(super) fn fpids_equivalent(board_fpid: &LibId, schematic_fpid: &LibId) -> bo
     board_fpid == schematic_fpid
 }
 
-/// `LIB_ID::IsLegacy`.
 fn is_legacy(id: &LibId) -> bool {
     id.library.is_empty() && !id.item.is_empty()
 }
 
-/// `LIB_ID::empty`.
 pub(super) fn lib_id_empty(id: &LibId) -> bool {
     id.library.is_empty() && id.item.is_empty()
 }
@@ -208,7 +198,6 @@ impl<'a> Updater<'a> {
         self.rows.push(row);
     }
 
-    /// The text of the first of two messages in a dry run, of the second otherwise.
     pub(super) fn verb(&self, dry: String, done: String) -> String {
         if self.dry_run { dry } else { done }
     }
@@ -217,12 +206,10 @@ impl<'a> Updater<'a> {
         usize::try_from(net).ok().and_then(|code| self.board.nets.get(code)).map_or("", String::as_str)
     }
 
-    /// `BOARD::FindNet` by name.
     pub(super) fn find_net(&self, name: &str) -> Option<i32> {
         self.board.nets.iter().position(|net| net == name).map(|code| code as i32)
     }
 
-    /// `estimateFootprintInsertionPosition`.
     fn estimate_footprint_insertion_position(&self) -> crate::geom::V2 {
         let board = &self.board;
         let empty = board.drawings.is_empty() && board.footprints.is_empty() && board.tracks.is_empty() && board.zones.is_empty() && board.points.is_empty();
@@ -237,7 +224,6 @@ impl<'a> Updater<'a> {
         crate::geom::V2::new(ki_round(board.page.width_mils * mils) / 2, ki_round(board.page.height_mils * mils) / 2)
     }
 
-    /// `PCB_BASE_FRAME::LoadFootprint`: the library footprint with new identifiers and no nets, or `None`.
     fn load_footprint(&self, id: &LibId) -> Option<Footprint> {
         let footprint = load_footprint(self.design, id).ok()?;
         let mut item = BoardItem::Footprint(footprint);
@@ -249,7 +235,6 @@ impl<'a> Updater<'a> {
         Some(footprint)
     }
 
-    /// `addNewFootprint( aComponent, aFootprintId )`.
     fn add_new_footprint(&mut self, component: &Component, id: &LibId) -> Option<Fp> {
         if lib_id_empty(id) {
             let message = format!("Cannot add {} (no footprint assigned).", component.reference);
@@ -282,7 +267,6 @@ impl<'a> Updater<'a> {
         added
     }
 
-    /// `updateComponentClass`.
     fn update_component_class(&mut self, fp: Fp, component: &Component) -> bool {
         let footprint = self.fp(fp);
         let current = ComponentClass::of(footprint.component_classes.iter().map(String::as_str));
@@ -308,7 +292,6 @@ impl<'a> Updater<'a> {
         true
     }
 
-    /// `replaceFootprint`: the footprint that replaced `fp`, or `None` when nothing replaced it.
     fn replace_footprint(&mut self, fp: Fp, component: &Component) -> Option<Fp> {
         if lib_id_empty(&component.fpid) {
             let message = format!("Cannot update {} (no footprint assigned).", component.reference);
@@ -345,12 +328,10 @@ impl<'a> Updater<'a> {
         Some(Fp::Exchanged(self.exchanged.len() - 1))
     }
 
-    /// The group that holds the footprint.
     fn parent_group(&self, id: Kiid) -> Option<usize> {
         self.board.groups.iter().position(|group| group.members.contains(&id))
     }
 
-    /// `updateFootprintGroup`.
     fn update_footprint_group(&mut self, fp: Fp, component: &Component, netlist: &Netlist) -> bool {
         if !self.options.transfer_groups {
             return false;
@@ -404,7 +385,6 @@ impl<'a> Updater<'a> {
         changed
     }
 
-    /// `updateComponentUnits`.
     fn update_component_units(&mut self, fp: Fp, component: &Component) -> bool {
         let units: Vec<UnitInfo> = component.units.iter().map(|unit| UnitInfo { name: unit.unit_name.clone(), pins: unit.pins.clone() }).collect();
         let footprint = self.fp(fp);
@@ -422,7 +402,6 @@ impl<'a> Updater<'a> {
         true
     }
 
-    /// `updateGroups`.
     fn update_groups(&mut self, netlist: &Netlist) {
         if !self.options.transfer_groups {
             return;
@@ -477,8 +456,6 @@ impl<'a> Updater<'a> {
         }
     }
 
-    /// `UpdateNetlist`, up to and with `BOARD_COMMIT::Push`. Returns the footprints that `addNewFootprint` added, as
-    /// indices into the board after the push.
     pub(super) fn update_netlist(&mut self, netlist: &Netlist) -> Vec<usize> {
         let mut used: BTreeSet<Fp> = BTreeSet::new();
         let mut footprint_map: Vec<Option<Fp>> = vec![None; netlist.components.len()];
@@ -664,8 +641,6 @@ impl<'a> Updater<'a> {
         self.push()
     }
 
-    /// The staged changes of `BOARD_COMMIT::Push`: replacements take their footprint's place, removed footprints and
-    /// groups leave, and new footprints join at the end.
     fn push(&mut self) -> Vec<usize> {
         let replaced: Vec<usize> = self.exchanged.iter().map(|(index, _)| *index).collect();
         for (index, footprint) in std::mem::take(&mut self.exchanged) {
@@ -687,7 +662,6 @@ impl<'a> Updater<'a> {
         (first..self.board.footprints.len()).collect()
     }
 
-    /// The tail of the report.
     pub(super) fn finish(&mut self) {
         self.rows.push(ReportRow::new(Severity::Action, "blank", String::new()));
         self.rows.push(ReportRow::new(Severity::Action, "blank", String::new()));

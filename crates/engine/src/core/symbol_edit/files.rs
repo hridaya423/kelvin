@@ -96,7 +96,6 @@ fn empty_library() -> SymbolLib {
     SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: GENERATOR_VERSION.to_string(), symbols: Vec::new() }
 }
 
-/// The library in `path` with `symbols` saved into it, as the plugin's `SaveSymbol` does into its cache of the file.
 fn merged_file(path: &Path, symbols: Vec<LibSymbol>) -> Result<String, CommandError> {
     let mut lib = if path.is_file() {
         parse_symbol_lib(&read_file(path)?).map_err(|error| CommandError::Refused(format!("{}: {error}", path.display())))?
@@ -112,7 +111,6 @@ fn merged_file(path: &Path, symbols: Vec<LibSymbol>) -> Result<String, CommandEr
     Ok(write_symbol_lib(&lib))
 }
 
-/// `backupFile( fn, "bak" )`: a copy of an existing file with the extension `bak`.
 fn backup(path: &Path) -> Result<Option<FileOp>, CommandError> {
     if !path.is_file() {
         return Ok(None);
@@ -120,8 +118,6 @@ fn backup(path: &Path) -> Result<Option<FileOp>, CommandError> {
     Ok(Some(FileOp::Write { path: path.with_extension("bak"), text: read_file(path)? }))
 }
 
-/// `SYMBOL_EDIT_FRAME::addLibTableEntry` for the project or the global table: the nickname is the file name, or the
-/// first free name with a number after it.
 fn added_table_entry(commit: &Commit, file: &Path, global: bool) -> Result<FileOp, CommandError> {
     let design = commit.design();
     let (table_path, table_dir) = if global {
@@ -171,7 +167,6 @@ fn read_table(path: &Path) -> Result<LibraryTable, CommandError> {
     }
 }
 
-/// `SYMBOL_EDIT_FRAME::replaceLibTableEntry`: the row of the library points at the new file and has the type KiCad.
 fn replaced_table_entry(commit: &Commit, nickname: &str, file: &Path) -> Result<FileOp, CommandError> {
     let row = commit
         .design()
@@ -237,7 +232,6 @@ fn lib_symbol_export(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     Ok(())
 }
 
-/// The symbols of a library file that `GuessPluginTypeFromLibPath` finds a reader for.
 fn import_source(path: &Path) -> Result<SymbolLib, CommandError> {
     let unreadable = || CommandError::Refused(format!("Unable to find a reader for '{}'.", path.display()));
     match path.extension().and_then(|extension| extension.to_str()) {

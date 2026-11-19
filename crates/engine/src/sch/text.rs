@@ -23,7 +23,6 @@ impl Text {
         Text { text: EdaText::new(""), excluded_from_sim: false, private: false, unit: 0, body_style: 0, uuid }
     }
 
-    /// `SCH_TEXT::operator<`, which compares neither unit nor body style.
     pub fn less(&self, other: &Text) -> bool {
         if self.text.pos.x != other.text.pos.x {
             return self.text.pos.x < other.text.pos.x;
@@ -58,7 +57,6 @@ pub struct TextBox {
     pub body_style: i32,
     pub uuid: Kiid,
     pub layer: TextBoxLayer,
-    /// Column and row span; only a table cell has one.
     pub span: Option<(i32, i32)>,
 }
 
@@ -99,7 +97,6 @@ impl TextBox {
         }
     }
 
-    /// `SCH_TEXTBOX::operator<`.
     pub fn less(&self, other: &TextBox) -> bool {
         let keys = |b: &TextBox| [b.start.x, b.start.y, b.margins[0], b.margins[1], b.margins[2], b.margins[3]];
         match keys(self).cmp(&keys(other)) {

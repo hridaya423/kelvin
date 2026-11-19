@@ -22,7 +22,6 @@ pub struct Viewer3dGpu {
 }
 
 impl Viewer3dGpu {
-    /// Draws the board into the texture of the 3D view, when the view shows.
     pub fn render(&mut self, f: &mut Frame<'_, State>) {
         let Some(rect) = slot_rect(&f.rt.instances, MARK) else { return };
         let key = f.device_key();
@@ -44,7 +43,6 @@ impl Viewer3dGpu {
         gpu.canvas.render(device, queue, f.encoder, &built.adapter, &built.lists, &viewer.camera, &viewer.gizmo, size);
     }
 
-    /// Puts the picture into the slot of the 3D view. False for another slot.
     pub fn composite(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, site: &EffectSite<'_>) -> bool {
         if site.mark != MARK {
             return false;

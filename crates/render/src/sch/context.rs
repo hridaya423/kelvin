@@ -21,7 +21,6 @@ pub struct SheetContext<'a> {
     pub schematic: &'a Schematic,
     pub path: &'a SheetPath,
     pub screen: &'a Screen,
-    /// The sheet item that the path ends with, when the path has a parent.
     pub sheet: Option<&'a Sheet>,
     pub sheet_names: Vec<String>,
     pub project: ProjectVars,
@@ -64,7 +63,6 @@ impl<'a> SheetContext<'a> {
         }
     }
 
-    /// The screen's `PAGE_INFO`, with the standard size of its paper type.
     pub fn page_info(&self) -> PageInfo {
         let page = &self.screen.page;
         let kind = PageSizeType::from_name(page.kind.name()).unwrap_or(PageSizeType::A4);
@@ -84,7 +82,6 @@ impl<'a> SheetContext<'a> {
         self.schematic.hierarchy.len()
     }
 
-    /// `SCH_SHEET_PATH::PathHumanReadable`.
     pub fn path_human_readable(&self) -> String {
         let mut out = String::from("/");
         for name in &self.sheet_names {
@@ -110,7 +107,6 @@ impl<'a> SheetContext<'a> {
         }
     }
 
-    /// `SCHEMATIC::ResolveTextVar` with the title block and project fallbacks.
     fn resolve_schematic_var(&self, token: &mut String) -> bool {
         let value = match token.as_str() {
             "#" => Some(self.page_number().to_string()),
@@ -135,7 +131,6 @@ impl<'a> SheetContext<'a> {
         self.project.text_var_resolver(token, &self.clock)
     }
 
-    /// `SCH_SHEET::ResolveTextVar`: the fields of `sheet`, then the page.
     fn resolve_sheet_var(&self, sheet: Option<&Sheet>, token: &mut String, depth: i32) -> bool {
         if let Some(sheet) = sheet {
             for field in &sheet.fields {
@@ -149,8 +144,6 @@ impl<'a> SheetContext<'a> {
         self.resolve_schematic_var(token)
     }
 
-    /// `SCH_GLOBALLABEL::ResolveTextVar` and `SCH_LABEL_BASE::ResolveTextVar` without the cross-references and the
-    /// rule-area tokens, then the page. An operating point without simulation results is "--", or empty on ground.
     fn resolve_label_var(&self, label: &Label, vars: LabelVars, token: &mut String, depth: i32) -> bool {
         let net = vars.net;
         let value = match token.as_str() {
@@ -179,7 +172,6 @@ impl<'a> SheetContext<'a> {
         self.resolve_sheet_var(self.sheet, token, depth)
     }
 
-    /// `SCH_SYMBOL::ResolveTextVar`, the cases that need no simulator or connection graph, then the page.
     fn resolve_symbol_var(&self, symbol: &Symbol, lib: Option<&LibSymbol>, token: &mut String, depth: i32) -> bool {
         for field in &symbol.fields {
             let name = if field.id.is_mandatory() { field.id.canonical_name() } else { field.name.clone() };
@@ -218,7 +210,6 @@ impl<'a> SheetContext<'a> {
         self.resolve_sheet_var(self.sheet, token, depth)
     }
 
-    /// `SCH_ITEM::ResolveText`: text variable expansion for an item of this page.
     pub fn expand(&self, text: &str, owner: Owner, depth: i32) -> String {
         if !text.contains("${") || depth > MAX_DEPTH {
             return text.to_string();
@@ -235,12 +226,10 @@ impl<'a> SheetContext<'a> {
         expanded.replace("<<<ESC_DOLLAR:", "${").replace("<<<ESC_AT:", "@{")
     }
 
-    /// `SCH_SYMBOL::GetUnitSelection`.
     pub fn unit_selection(&self, symbol: &Symbol) -> i32 {
         symbol.instance(&self.path.path).map_or(symbol.unit, |instance| instance.unit)
     }
 
-    /// `SCH_SYMBOL::GetRef`.
     pub fn reference(&self, symbol: &Symbol, lib: Option<&LibSymbol>, include_unit: bool) -> String {
         let mut reference = match symbol.instance(&self.path.path) {
             Some(instance) if !instance.reference.is_empty() => instance.reference.clone(),
@@ -255,7 +244,6 @@ impl<'a> SheetContext<'a> {
         reference
     }
 
-    /// `SCH_FIELD::GetShownText` on this sheet path.
     pub fn field_text(&self, field: &Field, owner: Owner, allow_extra_text: bool, depth: i32) -> String {
         let mut text = unescape_string(&field.text.text);
         if let (Owner::Symbol(symbol, lib), FieldId::Reference) = (owner, field.id) {
@@ -273,7 +261,6 @@ impl<'a> SheetContext<'a> {
         text.replace("<<<ESC_DOLLAR:", "${").replace("<<<ESC_AT:", "@{")
     }
 
-    /// `SCH_TEXT::GetShownText`.
     pub fn text_shown(&self, text: &str, owner: Owner) -> String {
         let shown = unescape_string(text);
         if shown.contains("${") { self.expand(&shown, owner, 0) } else { shown }
@@ -284,12 +271,10 @@ impl<'a> SheetContext<'a> {
     }
 }
 
-/// `SCHEMATIC_SETTINGS::SubReference` with the default settings: no separator, units lettered from `A`.
 pub fn sub_reference(unit: i32) -> String {
     letter_sub_reference(unit, 'A')
 }
 
-/// `LIB_SYMBOL::LetterSubReference`.
 pub fn letter_sub_reference(unit: i32, first_id: char) -> String {
     let mut suffix = String::new();
     let base = 26;
@@ -305,7 +290,6 @@ pub fn letter_sub_reference(unit: i32, first_id: char) -> String {
     suffix
 }
 
-/// The item whose text is shown, for `ResolveTextVar`.
 #[derive(Clone, Copy)]
 pub enum Owner<'s> {
     Page,
@@ -314,14 +298,12 @@ pub enum Owner<'s> {
     Label(&'s Label, LabelVars<'s>),
 }
 
-/// What the connection graph gives the text variables of a label.
 #[derive(Clone, Copy, Default)]
 pub struct LabelVars<'s> {
     pub net: Option<&'s LabelNet>,
     pub intersheet_refs: Option<&'s str>,
 }
 
-/// `^OP(.([0-9])?([a-zA-Z]*))?$`.
 fn is_operating_point(token: &str) -> bool {
     let Some(rest) = token.strip_prefix("OP") else { return false };
     let mut chars = rest.chars();
@@ -333,7 +315,6 @@ fn is_operating_point(token: &str) -> bool {
     rest.chars().all(|c| c.is_ascii_alphabetic())
 }
 
-/// `getElectricalTypeLabel`.
 fn electrical_type_label(shape: LabelShape) -> String {
     match shape {
         LabelShape::Input => "Input",

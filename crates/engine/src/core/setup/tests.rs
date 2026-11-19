@@ -10,7 +10,6 @@ fn corpus(project: &str) -> Option<PathBuf> {
     dir.is_dir().then_some(dir)
 }
 
-/// A private copy of the files of a corpus project directory, opened by its project file.
 fn open_copy(project: &str, name: &str) -> Option<(Engine, PathBuf, String)> {
     let source = corpus(project)?;
     let dir = std::env::temp_dir().join(format!("kelvin-setup-{name}-{}", std::process::id()));
@@ -42,7 +41,6 @@ fn saved(engine: &mut Engine, pro: &Path) -> String {
     std::fs::read_to_string(pro).unwrap()
 }
 
-/// Replaces the first `old` after `anchor`.
 fn replace_after(text: &str, anchor: &str, old: &str, new: &str) -> String {
     let start = text.find(anchor).unwrap_or_else(|| panic!("{anchor} is in the file"));
     let at = start + text[start..].find(old).unwrap_or_else(|| panic!("{old} follows {anchor}"));
@@ -284,9 +282,6 @@ fn board_layers_rename_retype_enable_and_check_names_as_kicad_does() {
     assert_eq!(std::fs::read_to_string(&pcb).unwrap(), before);
 }
 
-/// Each page's own values written back through its command leave the project file byte-identical, except the leading
-/// "use netclass" entry of each size list, which `TransferDataFromWindow` writes as zero. Severities are left out:
-/// their map follows the rules of KiCad 10, and these files were written by older versions.
 #[test]
 fn board_defaults_write_kicad_keys_and_refuse_with_every_message_of_a_row() {
     let Some((mut engine, pro, before)) = open_copy("pic_programmer", "defaults") else { return };

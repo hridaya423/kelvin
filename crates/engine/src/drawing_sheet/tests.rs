@@ -22,7 +22,6 @@ fn texts(items: &[DrawItem]) -> Vec<&DrawText> {
     items.iter().filter_map(|item| if let DrawItem::Text(text) = item { Some(text) } else { None }).collect()
 }
 
-/// The coordinates are what `kicad-cli sch export svg` writes for the built-in sheet on an A4 page.
 #[test]
 fn default_sheet_on_a4_matches_the_kicad_svg() {
     let items = build_draw_items(&DrawingSheet::default_sheet(), &a4(), &TitleBlock::default(), &schematic_context());

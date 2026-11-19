@@ -8,10 +8,6 @@ use kelvin_engine::pcb;
 use kelvin_engine::properties::{self, Cx, ItemMut, PropError, walk};
 use kelvin_engine::sch;
 
-/// KiCad's own getter and setter do not round-trip these: `EDA_TEXT::GetTextThicknessProperty` returns the effective pen width of an automatic thickness (stored as 0), and `SetTextThickness` stores that width.
-/// `EDA_SHAPE::SetLineStyle` writes `solid` over a stored `default`; `SetRadius` moves the end of a circle onto the x axis; `SetArcAngle` re-derives the end by rotation; `PAD::SetRoundRectCornerRadius` stores the ratio of the integer radius; `PAD::SetSizeX` mirrors a circular pad; `ZONE::SetLayer` leaves one layer.
-/// `EDA_SHAPE::SetFillModeProp` reads every filled mode as solid and `SCH_SHAPE::SetFilled(true)` writes the outline fill of a symbol or the colour fill; `LIB_SYMBOL::SetPowerSymbolProp(true)` writes a global power symbol over a local one; `SCH_LINE::GetLineStyle` reads the default style of a graphic line as solid; `SetSchTextSize` makes a non-square text size square; `ChangeOverrideText` enables the override; `SetNetCode` of an item that is not on a copper layer gives the unconnected net 0 in place of the orphaned net -1; `SetTargetLength`, `SetTargetLengthDelay`, `SetTargetSkew`, and `SetTargetSkewDelay` recompute the minimum and maximum from the default tolerance.
-/// `PCB_BARCODE::SetBarcodeWidth` and `SetBarcodeHeight` make a QR code, micro QR code, or Data Matrix square (`KeepSquare`), so a non-square one in the file changes.
 const KNOWN_CHANGES: &[(&str, &str)] = &[
     ("PCB_BARCODE", "Width"),
     ("PCB_BARCODE", "Height"),
@@ -38,8 +34,6 @@ const KNOWN_CHANGES: &[(&str, &str)] = &[
     ("PCB_TUNING_PATTERN", "Net"),
 ];
 
-/// `SCH_SYMBOL::SetRef` and `SetUnitSelection` add an instance for the sheet path when the symbol has none. The sweep loads a sheet alone, so a symbol often has no instance for its path.
-/// The setters of `EDA_TEXT` call `ClearRenderCache`, so a saved render cache goes.
 const KNOWN_WITH_RENDER_CACHE: &[(&str, &str)] = &[
     ("EDA_TEXT", "Bold"),
     ("EDA_TEXT", "Font"),
@@ -234,7 +228,6 @@ fn name_of(path: &Path, ref_root: &Path) -> String {
     path.strip_prefix(ref_root).unwrap_or(path).to_string_lossy().replace('\\', "/")
 }
 
-/// The project file that sits beside a board, with the board's name.
 fn net_classes_of(path: &Path, nets: &[String]) -> Vec<String> {
     let Ok(text) = fs::read_to_string(path.with_extension("kicad_pro")) else { return Vec::new() };
     let Ok(project) = kelvin_engine::project::project_file::ProjectFile::parse(&text) else { return Vec::new() };
@@ -340,8 +333,6 @@ fn report(label: &str, subjects: &[Subject], failed: &mut bool) {
     *failed |= !all.is_empty() || unported > 0;
 }
 
-/// Reads every property of every item of every board, schematic, and symbol library of the corpus and sets each complete writable property to the value it read; the saved bytes must not change.
-/// Set `KELVIN_SWEEP_ONLY` to a substring of the path to run one file, `KELVIN_SWEEP_MAX_BYTES` to skip large files, and `KELVIN_SWEEP_SKIP` and `KELVIN_SWEEP_TAKE` to run a range of the files.
 pub fn sweep_all() -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let mut failed = false;

@@ -22,7 +22,6 @@ mod vbic;
 pub use crate::sim::model::{Category, Dir};
 pub use crate::sim::value::ValueType;
 
-/// `SIM_MODEL_NGSPICE::MODEL_TYPE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ModelType {
     None,
@@ -55,8 +54,6 @@ pub enum ModelType {
     Hisimhv2,
 }
 
-/// The arguments of a `SIM_MODEL::PARAM::INFO` constructor call in the tables: name, id, direction, type, unit,
-/// category, default value, the unused legacy value, description and `isSpiceInstanceParam`.
 pub struct P(
     pub &'static str,
     pub u32,
@@ -70,7 +67,6 @@ pub struct P(
     pub bool,
 );
 
-/// One `MODEL_INFO` of the tables.
 pub struct ModelData {
     pub model_type: ModelType,
     pub name: &'static str,
@@ -82,7 +78,6 @@ pub struct ModelData {
     pub instance_params: &'static [P],
 }
 
-/// The `MODEL_INFO` of each model type, in the order `NGSPICE_MODEL_INFO_MAP` adds them.
 pub const MODELS: [&ModelData; 27] = [
     &bjt::BJT,
     &bsim1::BSIM1,

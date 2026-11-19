@@ -86,7 +86,6 @@ enum Routine {
     Extend,
 }
 
-/// A line of the routine: a selected segment (with its id) or an edge of a decomposed rectangle or polygon.
 struct Line {
     id: Option<Kiid>,
     shape: Shape,
@@ -119,7 +118,6 @@ fn seg(line: &Line) -> Seg {
 }
 
 impl Run {
-    /// `ModifyLineOrDeleteIfZeroLength`.
     fn modify_or_delete(&mut self, line: usize, seg: Option<Seg>) {
         let line = &mut self.lines[line];
         match seg.filter(|seg| seg.length() != 0) {
@@ -154,8 +152,6 @@ impl Run {
         }
     }
 
-    /// `LINE_FILLET_ROUTINE::ProcessLinePair`. A new end that lands on the other line is written to that line's
-    /// shared end, and the line whose end no arc point reaches gets (0, 0), as in KiCad.
     fn fillet(&mut self, a: usize, b: usize, mut seg_a: Seg, mut seg_b: Seg, radius: i32) {
         let Some((a_end, b_end)) = shared_endpoints(&seg_a, &seg_b) else { return };
         if seg_a.angle(&seg_b).is_horizontal() {
@@ -183,9 +179,6 @@ impl Run {
         self.successes += 1;
     }
 
-    /// `DOGBONE_CORNER_ROUTINE::ProcessLinePair`. KiCad adds a line from each arc end to the far end of its updated
-    /// line; when a line is used up its updated line is empty and KiCad reads an empty `std::optional`, so the port
-    /// adds no line there.
     fn dogbone(&mut self, a: usize, b: usize, seg_a: Seg, seg_b: Seg, radius: i32, add_slots: bool) {
         if shared_endpoints(&seg_a, &seg_b).is_none() || seg_a.angle(&seg_b).is_horizontal() {
             return;
@@ -207,7 +200,6 @@ impl Run {
         self.successes += 1;
     }
 
-    /// `LINE_EXTENSION_ROUTINE::ProcessLinePair`.
     fn extend(&mut self, a: usize, b: usize, seg_a: Seg, seg_b: Seg) {
         if seg_a.intersects(&seg_b) {
             return;
@@ -228,7 +220,6 @@ impl Run {
     }
 }
 
-/// `GetSharedEndpoints`: which end of each segment (0 for A, 1 for B) they share, the first match in KiCad's order.
 fn shared_endpoints(seg_a: &Seg, seg_b: &Seg) -> Option<(usize, usize)> {
     if seg_a.a == seg_b.a {
         Some((0, 0))
@@ -251,8 +242,6 @@ fn set_seg_end(segment: &mut Seg, end: usize, point: V2) {
     }
 }
 
-/// The board's graphic shape `id`. A footprint's shape is refused: KiCad edits it in its footprint and adds the new
-/// shapes to the board, which the port does not do.
 fn board_shape(commit: &Commit, id: Kiid) -> Result<Option<Shape>, CommandError> {
     let board = commit.design().pcb();
     if let Some(drawing) = board.drawings.iter().find(|drawing| drawing.uuid() == id) {
@@ -268,9 +257,6 @@ fn board_shape(commit: &Commit, id: Kiid) -> Result<Option<Shape>, CommandError>
     Ok(None)
 }
 
-/// The selection of `ModifyLines` with rectangles and polygons decomposed: the selected segments in the order of
-/// the ids, then the new edges in the order they are made, which stands for KiCad's pointer order. Returns the lines
-/// and the decomposed shapes. KiCad commits the decomposition even when the routine changes nothing.
 fn selection(commit: &Commit, ids: &[Kiid]) -> Result<(Vec<Line>, Vec<Kiid>), CommandError> {
     let mut selected: Vec<(Kiid, Shape)> = Vec::new();
     for &id in ids {

@@ -20,8 +20,6 @@ fn line_chain(points: &[V2]) -> LineChain {
     chain
 }
 
-/// The polygons that `formatRenderCache` writes: the outline glyphs of `GetLinesAsGlyphs`, each fractured when it
-/// has holes, and an oval of the text thickness for each segment of a stroke glyph (overbars and underlines).
 pub fn render_cache_polygons(text: &EdaText, shown: &str, draw_rotation: EdaAngle) -> Vec<LineChain> {
     let font = get_font(&text.font_name, text.bold, text.italic, &[]);
     let mut polygons = Vec::new();

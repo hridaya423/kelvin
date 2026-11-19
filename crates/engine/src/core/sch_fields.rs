@@ -156,8 +156,6 @@ fn symbol_set_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     Ok(())
 }
 
-/// The body of `ApplyData`'s loop for one field of one symbol. A column that the user added creates its field
-/// without a value.
 fn apply_data(design: &Design, symbol: &mut Symbol, name: &str, value: &str, user_added: bool) {
     let enable = value == "1";
     match name {
@@ -187,8 +185,6 @@ fn apply_data(design: &Design, symbol: &mut Symbol, name: &str, value: &str, use
     }
 }
 
-/// The field that `ApplyData` creates: at the symbol's position, at the angle of the reference, hidden unless a field
-/// name template shows it.
 fn new_field(design: &Design, symbol: &Symbol, name: &str) -> Field {
     let mut field = Field::new(FieldId::User, name, symbol.next_field_ordinal());
     let size = design.drawing.default_text_size;
@@ -200,7 +196,6 @@ fn new_field(design: &Design, symbol: &Symbol, name: &str) -> Field {
     field
 }
 
-/// `FieldNamesAreDuplicates`: equal names, or two spellings of a mandatory field's name.
 fn field_names_are_duplicates(lhs: &str, rhs: &str) -> bool {
     lhs == rhs
         || (lhs.to_lowercase() == rhs.to_lowercase() && MANDATORY_FIELDS.iter().any(|id| id.canonical_name().to_lowercase() == lhs.to_lowercase()))
@@ -210,8 +205,6 @@ fn is_mandatory_name(name: &str) -> bool {
     MANDATORY_FIELDS.iter().any(|id| field_names_are_duplicates(name, &id.canonical_name()))
 }
 
-/// The columns of `DIALOG_SYMBOL_FIELDS_TABLE::LoadFieldNames`: the mandatory fields, the quantity and the item number,
-/// the public user fields of the table's symbols, and the field name templates.
 fn columns(design: &Design, symbols: &[(usize, Kiid)]) -> Vec<String> {
     let mut names: Vec<String> = MANDATORY_FIELDS.iter().map(|id| id.canonical_name()).collect();
     names.push("${QUANTITY}".to_string());
@@ -232,7 +225,6 @@ fn table_symbol(design: &Design, screen: usize, id: Kiid) -> &Symbol {
     symbol
 }
 
-/// Each symbol of the table once, in table order.
 fn table_symbols(design: &Design) -> Vec<(usize, Kiid)> {
     let mut symbols = Vec::new();
     for row in symbol_list(design) {
@@ -243,7 +235,6 @@ fn table_symbols(design: &Design) -> Vec<(usize, Kiid)> {
     symbols
 }
 
-/// Applies `edit` to every symbol of the table, as `ApplyData` after a column change.
 fn apply_columns(commit: &mut Commit, edit: impl Fn(&Design, &mut Symbol)) -> Result<(), CommandError> {
     for (screen, id) in table_symbols(commit.design()) {
         let design = commit.design();
@@ -277,7 +268,6 @@ fn new_column(design: &Design, arg: &str, name: &str) -> Result<(), CommandError
     Ok(())
 }
 
-/// `updateDataStoreSymbolField` for a column that is not an attribute: the text that the table holds for the symbol.
 fn store_value(symbol: &Symbol, name: &str) -> String {
     match symbol.fields.iter().find(|field| field.display_name() == name) {
         Some(field) if field.private => String::new(),
@@ -287,7 +277,6 @@ fn store_value(symbol: &Symbol, name: &str) -> String {
     }
 }
 
-/// `OnAddField`, `AddColumn` with a column that the user added, and `ApplyData`.
 fn symbol_add_field(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let name = args.text("name");
     new_column(commit.design(), "name", name)?;
@@ -297,8 +286,6 @@ fn symbol_add_field(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     })
 }
 
-/// `OnRenameField`, `RenameColumn`, and `ApplyData`: the column's text moves to the new name, and the fields of the
-/// old name go.
 fn symbol_rename_field(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (from, to) = (args.text("from"), args.text("to"));
     existing_column(commit.design(), "from", from)?;
@@ -314,7 +301,6 @@ fn symbol_rename_field(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     })
 }
 
-/// `OnRemoveField`, `RemoveColumn`, and `ApplyData`: the public fields of the name go.
 fn symbol_remove_field(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let name = args.text("name");
     existing_column(commit.design(), "name", name)?;

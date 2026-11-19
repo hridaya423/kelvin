@@ -14,7 +14,6 @@ use crate::sch::legacy_lib::LegacyLibCache;
 
 use super::{FpUpgrade, Job, PcbUpgrade, SchUpgrade, SymUpgrade};
 
-/// Runs an upgrade job. `None` for a job of another kind.
 pub fn run(job: &Job) -> Option<JobOutcome> {
     let mut reporter = Reporter::default();
     let code = match job {
@@ -27,7 +26,6 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     Some(JobOutcome { code, reporter })
 }
 
-/// A text file as the C runtime of the platform writes it with the mode `"wt"`.
 pub fn text_mode(text: &str) -> String {
     if cfg!(windows) { text.replace('\n', "\r\n") } else { text.to_string() }
 }
@@ -52,10 +50,6 @@ fn stem(path: &Path) -> String {
     path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// The saved text of a schematic: `EESCHEMA_HELPERS::LoadSchematic` loads the file's project, every top-level sheet
-/// when the project lists several and the file is one of them, else the file alone. The saved screen is a second,
-/// fresh load of the file, which is in no sheet path, so it has no ordinal path and writes no embedded data.
-/// The version is the one of the root screen.
 fn upgraded_schematic(path: &Path) -> Result<(i32, String), String> {
     let source = fs::read_to_string(path).map_err(|error| error.to_string())?.replace("\r\n", "\n");
     let pro = path.with_extension("kicad_pro");
@@ -107,12 +101,10 @@ fn sch_upgrade(job: &SchUpgrade, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-/// `IO_BASE::CanReadLibrary` of the KiCad footprint plugin: a directory that holds a `.kicad_mod` file.
 fn is_footprint_library(path: &Path) -> bool {
     footprint_files(path).is_some_and(|files| !files.is_empty())
 }
 
-/// The files of `*.kicad_mod` in a directory, in directory order.
 fn footprint_files(directory: &Path) -> Option<Vec<PathBuf>> {
     let mut files: Vec<PathBuf> = fs::read_dir(directory)
         .ok()?
@@ -158,7 +150,6 @@ fn fp_upgrade(job: &FpUpgrade, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-/// `FP_CACHE::Load`: every footprint of the library, or `None` when one cannot be read.
 fn load_footprints(library: &Path) -> Option<Vec<(String, crate::pcb::footprint::Footprint)>> {
     let mut footprints = Vec::new();
     for file in footprint_files(library)? {
@@ -172,7 +163,6 @@ fn load_footprints(library: &Path) -> Option<Vec<(String, crate::pcb::footprint:
     Some(footprints)
 }
 
-/// `FP_CACHE::Save`: the directory is made with `Mkdir`, one level.
 fn save_footprints(footprints: &[(String, crate::pcb::footprint::Footprint)], directory: &Path) -> std::io::Result<()> {
     if !directory.is_dir() {
         fs::create_dir(directory)?;
@@ -189,7 +179,6 @@ enum SymbolLibraryKind {
     Other,
 }
 
-/// `SCH_IO_MGR::GuessPluginTypeFromLibPath` for the plugins that Kelvin reads.
 fn symbol_library_kind(path: &Path) -> SymbolLibraryKind {
     let extension = path.extension().map(|ext| ext.to_string_lossy().to_lowercase()).unwrap_or_default();
     if extension == "kicad_sym" {

@@ -15,7 +15,6 @@ const SCH_MILS_1000: f64 = 254_000.0;
 const PCB_MILS_1000: f64 = 25_400_000.0;
 const DEFAULT_PPI: f64 = 300.0;
 
-/// `REFERENCE_IMAGE` with the pixel geometry that `BITMAP_BASE` holds.
 struct Image {
     pos: V2,
     offset: V2,
@@ -46,13 +45,11 @@ impl Image {
         Image { pos: image.pos, offset: image.transform_origin_offset, scale: image.scale, width_px, height_px, pixel_size_iu: PCB_MILS_1000 / ppi }
     }
 
-    /// `BITMAP_BASE::GetSize`.
     fn size(&self) -> V2 {
         let factor = self.pixel_size_iu * self.scale;
         V2 { x: ki_round(self.width_px * factor), y: ki_round(self.height_px * factor) }
     }
 
-    /// `REFERENCE_IMAGE::scaleBy`.
     fn scale_by(&mut self, ratio: f64) {
         if ratio <= 0.0 {
             return;
@@ -105,7 +102,6 @@ fn image_of(item: &ItemRef) -> Image {
     }
 }
 
-/// Applies an edit to the image geometry of the item and stores the result back.
 fn edit(item: &mut ItemMut, change: impl FnOnce(&mut Image)) {
     let mut image = image_of(&item.as_ref());
     change(&mut image);
@@ -124,7 +120,6 @@ fn edit(item: &mut ItemMut, change: impl FnOnce(&mut Image)) {
     }
 }
 
-/// The properties that `SCH_BITMAP` and `PCB_REFERENCE_IMAGE` share through `REFERENCE_IMAGE`.
 pub fn image(name: &str) -> Option<Accessor> {
     match name {
         "Scale" => read_write(|_, i| Ok(Value::Double(image_of(i).scale)), |_, i, v| {

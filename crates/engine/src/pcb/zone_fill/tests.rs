@@ -9,7 +9,6 @@ use super::super::expr::item::ItemId;
 use super::super::layer::{F_CU, IN1_CU};
 use super::super::units::mm_to_iu;
 
-/// `KI_TEST::LoadBoard`: a board of `qa/data/pcbnew` with its project.
 fn qa_board(name: &str) -> DrcBoard {
     let root = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml"));
     let path = root.join("kicad/qa/data/pcbnew").join(format!("{name}.kicad_pcb"));

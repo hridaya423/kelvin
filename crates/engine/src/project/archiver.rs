@@ -19,13 +19,11 @@ const EXTRA_EXTENSIONS: &[&str] = &[
     "cir", "sub", "model", "ibs", "pkg", "cad",
 ];
 
-/// `FILEEXT::GerberFileExtensionsRegex`, searched (not anchored) in a lower-case extension.
 pub fn gerber_extensions() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"(gbr|gko|pho|(g[tb][alops])|(gm?\d\d*)|(gp[tb]))").expect("the Gerber pattern compiles"))
 }
 
-/// One line of the archiver's report, with the severity KiCad gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Report {
     Info(String),
@@ -55,8 +53,6 @@ impl fmt::Display for ArchiveError {
 
 impl std::error::Error for ArchiveError {}
 
-/// The files under `dir` in `wxDir::Traverse` order with `wxDIR_FILES | wxDIR_DIRS`: each folder's subfolders first,
-/// depth first, then its files; hidden entries are left out.
 fn traverse(dir: &Path, files: &mut Vec<PathBuf>) {
     let entries = dir_entries(dir);
     for sub in entries.iter().filter(|p| p.is_dir()) {
@@ -85,7 +81,6 @@ fn entry_name(path: &Path, base: &Path) -> String {
     relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/")
 }
 
-/// The files that `PROJECT_ARCHIVER::Archive` puts into the archive, in its order, as names relative to `src_dir`.
 pub fn files_to_archive(src_dir: &Path, include_extra: bool) -> Vec<(String, PathBuf)> {
     let mut files = Vec::new();
     traverse(src_dir, &mut files);
@@ -105,7 +100,6 @@ fn report_size(size: u64) -> String {
     }
 }
 
-/// `PROJECT_ARCHIVER::Archive`. A file that cannot be read is reported and left out, as KiCad does.
 pub fn archive(src_dir: &Path, dest_file: &Path, verbose: bool, include_extra: bool) -> Result<Vec<Report>, ArchiveError> {
     if !src_dir.is_dir() {
         return Err(ArchiveError::OpenDir(src_dir.to_path_buf()));
@@ -139,7 +133,6 @@ pub fn archive(src_dir: &Path, dest_file: &Path, verbose: bool, include_extra: b
     Ok(reports)
 }
 
-/// `PROJECT_ARCHIVER::AreZipArchivesIdentical`: the two archives hold the same set of entry checksums.
 pub fn are_zip_archives_identical(a: &Path, b: &Path) -> bool {
     let crcs = |path: &Path| -> Option<BTreeSet<u32>> {
         let bytes = std::fs::read(path).ok()?;
@@ -148,14 +141,12 @@ pub fn are_zip_archives_identical(a: &Path, b: &Path) -> bool {
     matches!((crcs(a), crcs(b)), (Some(x), Some(y)) if x == y)
 }
 
-/// `WX_FILENAME::ResolveArchiveEntryPath`: the entry's path under `dest_dir`, or `None` if it could leave it.
 fn resolve_entry(dest_dir: &Path, name: &str) -> Option<PathBuf> {
     let mut target = dest_dir.to_path_buf();
     target.extend(super::pcm::split_archive_entry_name(name)?);
     Some(target)
 }
 
-/// `PROJECT_ARCHIVER::Unarchive`: extracts every entry and gives it the entry's time.
 pub fn unarchive(src_file: &Path, dest_dir: &Path) -> Result<Vec<Report>, ArchiveError> {
     let read_error = |error| ArchiveError::Read { path: src_file.to_path_buf(), error };
     let bytes = std::fs::read(src_file).map_err(|_| read_error(ZipError::NotAZip))?;

@@ -36,7 +36,6 @@ pub(super) const UNGROUP: CommandDef = CommandDef {
     run: ungroup,
 };
 
-/// The top-level board item `id`, or `None` for a footprint child.
 fn top_level(commit: &Commit, id: Kiid) -> Result<Option<BoardItem>, CommandError> {
     let design = commit.design();
     if let Some(slot) = design.locate(DocId::Board, id) {
@@ -51,7 +50,6 @@ fn top_level(commit: &Commit, id: Kiid) -> Result<Option<BoardItem>, CommandErro
     Err(CommandError::UnknownItem(id))
 }
 
-/// `PCB_GROUP_TOOL::Group` in the board editor.
 fn group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut members = Vec::new();
     for &id in args.ids("ids") {
@@ -82,7 +80,6 @@ fn group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     commit.add(DocId::Board, Item::Board(BoardItem::Group(group)))
 }
 
-/// `GROUP_TOOL::Ungroup`: each group goes; its members stay.
 fn ungroup(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     for &id in args.ids("ids") {
         if matches!(top_level(commit, id)?, Some(BoardItem::Group(_) | BoardItem::Generator(_))) {

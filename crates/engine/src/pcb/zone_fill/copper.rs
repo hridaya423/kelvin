@@ -29,16 +29,12 @@ use super::connect::connect_nearby_polys;
 use super::items::pad_can_flash_layer;
 use super::{higher_priority, Filler, EXTRA_CLEARANCE};
 
-/// `PAD_KNOCKOUT_KEY`: position, effective size, shape, orientation (as its bits) and net.
 type PadKnockoutKey = (V2, V2, i32, u64, i32);
 
-/// `VIA_KNOCKOUT_KEY`: position, the larger of drill and width, and net.
 type ViaKnockoutKey = (V2, i32, i32);
 
-/// `TRACK_KNOCKOUT_KEY`: the end points in canonical order and the width.
 type TrackKnockoutKey = (V2, V2, i32);
 
-/// The key of a pad that is not custom: a circle takes the larger of its size and its drill.
 fn pad_knockout_key(pad: &Pad, layer: PcbLayerId) -> Option<PadKnockoutKey> {
     let shape = &pad.padstack.copper_layer(layer).shape;
     if shape.shape == PadShape::Custom {
@@ -63,7 +59,6 @@ fn track_knockout_key(start: V2, end: V2, width: i32) -> TrackKnockoutKey {
     }
 }
 
-/// The larger of the post-machining sizes and the secondary drill size, which a backdrilled layer knocks out.
 fn backdrill_knockout_size(padstack: &Padstack) -> i32 {
     let mut pm_size = 0;
     for pm in [&padstack.front_post_machining, &padstack.back_post_machining] {
@@ -76,14 +71,12 @@ fn backdrill_knockout_size(padstack: &Padstack) -> i32 {
     pm_size.max(bd_size)
 }
 
-/// `appendZoneOutlineWithoutArcs` into a new set.
 pub(super) fn outline_without_arcs(outline: &ShapePolySet) -> ShapePolySet {
     let mut poly = outline.clone_drop_triangulation();
     poly.clear_arcs();
     poly
 }
 
-/// `dropSubResolutionOutlines`: contours smaller than the square of the maximum error.
 pub(super) fn drop_sub_resolution_outlines(polys: &mut ShapePolySet, max_error: i32) {
     let noise_area = max_error as f64 * max_error as f64;
     for ii in (0..polys.outline_count()).rev() {
@@ -93,8 +86,6 @@ pub(super) fn drop_sub_resolution_outlines(polys: &mut ShapePolySet, max_error: 
     }
 }
 
-/// The island test of the min-width pruning: an island whose outline spans less than the minimum width on both
-/// axes is a blob, not a web.
 fn delete_blobs(polys: &mut ShapePolySet, min_thickness: i32) {
     for ii in (0..polys.outline_count()).rev() {
         let mut island_extents = Box2I::default();
@@ -114,13 +105,11 @@ fn is_inner_copper(layer: PcbLayerId) -> bool {
     layer.is_copper() && !layer.is_external_copper()
 }
 
-/// `isZoneFillKeepout`.
 fn is_zone_fill_keepout(info: &super::ZoneInfo, layer: PcbLayerId, bbox: &Box2I) -> bool {
     let zone = info.zone;
     zone.is_rule_area && zone.has_keepout_parameters_set() && zone.do_not_allow_zone_fills && zone.layers.contains(layer) && info.bbox.intersects(bbox)
 }
 
-/// The items that `knockoutThermalReliefs` sorts out for the later steps.
 #[derive(Default)]
 struct Connections {
     thermal: Vec<ItemId>,
@@ -129,7 +118,6 @@ struct Connections {
 }
 
 impl Filler<'_, '_> {
-    /// The lambda `evalRulesForItems`: the minimum of the constraint, or -1 when no rule gives one.
     pub(super) fn eval_rules_for_items(&self, ty: DrcConstraintType, a: ItemId, b: ItemId, layer: PcbLayerId) -> i32 {
         let constraint = self.engine.eval_rules(self.expr, ty, Some(a), Some(b), layer);
         if constraint.is_null() { -1 } else { constraint.value.min() }
@@ -139,7 +127,6 @@ impl Filler<'_, '_> {
         self.engine.eval_rules(self.expr, ty, Some(a), Some(b), layer).value.min()
     }
 
-    /// `aFill.Collide( pad->GetEffectiveShape( aLayer, FLASHING::ALWAYS_FLASHED ), 0 )`.
     fn fill_collides_with_flashed_pad(&self, fill: &ShapePolySet, item: ItemId, pad: &Pad, layer: PcbLayerId) -> bool {
         let ItemId::Pad { footprint, pad: index } = item else { unreachable!("a pad item names a pad") };
         let shapes = self.expr.pad_shapes(footprint, index);
@@ -151,7 +138,6 @@ impl Filler<'_, '_> {
         }
     }
 
-    /// `ZONE_FILLER::knockoutThermalReliefs`: the thermal gaps around the pads that connect to the zone.
     fn knockout_thermal_reliefs(&self, zone: usize, layer: PcbLayerId, fill: &mut ShapePolySet, connections: &mut Connections) {
         let board = self.board();
         let info = &self.zones[zone];
@@ -261,7 +247,6 @@ impl Filler<'_, '_> {
         fill.boolean_subtract(&holes);
     }
 
-    /// The lambda `knockoutPadClearance` of `buildCopperItemClearances`.
     fn knockout_pad_clearance(&self, zone: ItemId, item: ItemId, pad: &Pad, layer: PcbLayerId, holes: &mut ShapePolySet) {
         let init_gap = self.eval_rules_for_items(DrcConstraintType::PhysicalClearance, zone, item, layer);
         let mut gap = init_gap;
@@ -296,7 +281,6 @@ impl Filler<'_, '_> {
         }
     }
 
-    /// The lambda `knockoutTrackClearance` of `buildCopperItemClearances`.
     fn knockout_track_clearance(&self, zone: usize, item: ItemId, layer: PcbLayerId, zone_boundingbox: &Box2I, holes: &mut ShapePolySet) {
         let board = self.board();
         let info = &self.zones[zone];
@@ -346,8 +330,6 @@ impl Filler<'_, '_> {
         }
     }
 
-    /// The lambda `knockoutGraphicClearance` of `buildCopperItemClearances`. An item on the board edge or the
-    /// margin layer counts as on every layer.
     fn knockout_graphic_clearance(&self, zone: usize, item: ItemId, layer: PcbLayerId, zone_boundingbox: &Box2I, holes: &mut ShapePolySet) {
         let board = self.board();
         let info = &self.zones[zone];
@@ -381,7 +363,6 @@ impl Filler<'_, '_> {
         }
     }
 
-    /// The pads of a net-tie footprint that tie the zone's net on the layer.
     fn allowed_net_tie_pads(&self, zone: usize, footprint: usize, layer: PcbLayerId) -> BTreeSet<usize> {
         let z = self.zones[zone].zone;
         let fp = &self.board().footprints[footprint];
@@ -413,7 +394,6 @@ impl Filler<'_, '_> {
         allowed
     }
 
-    /// `ZONE_FILLER::buildCopperItemClearances` without the zone clearances, which the iterative refill builds apart.
     fn build_copper_item_clearances(&self, zone: usize, layer: PcbLayerId, no_connection_pads: &[ItemId], holes: &mut ShapePolySet) {
         let board = self.board();
         let info = &self.zones[zone];
@@ -492,8 +472,6 @@ impl Filler<'_, '_> {
         holes.simplify();
     }
 
-    /// `ZONE_FILLER::buildDifferentNetZoneClearances`: the fills of the higher-priority zones of other nets, grown
-    /// by their clearance.
     fn build_different_net_zone_clearances(&self, zone: usize, layer: PcbLayerId, holes: &mut ShapePolySet) {
         let info = &self.zones[zone];
         for knockout in 0..self.zones.len() {
@@ -513,7 +491,6 @@ impl Filler<'_, '_> {
         holes.simplify();
     }
 
-    /// `ZONE_FILLER::subtractHigherPriorityZones`: the outlines of the same-net zones of strictly higher priority.
     fn subtract_higher_priority_zones(&self, zone: usize, layer: PcbLayerId, raw_fill: &mut ShapePolySet) {
         let info = &self.zones[zone];
         let mut knockouts = ShapePolySet::new();
@@ -528,7 +505,6 @@ impl Filler<'_, '_> {
         }
     }
 
-    /// `ZONE_FILLER::postKnockoutMinWidthPrune`.
     pub(super) fn post_knockout_min_width_prune(&self, zone: usize, fill: &mut ShapePolySet, same_net_apron: &ShapePolySet) {
         let min_thickness = self.zones[zone].zone.min_thickness;
         let half_min_width = min_thickness / 2;
@@ -550,7 +526,6 @@ impl Filler<'_, '_> {
         fill.boolean_intersection(&pre_deflate);
     }
 
-    /// `ZONE_FILLER::fillCopperZone` with the iterative refill on, as `ADVANCED_CFG` has it.
     pub(super) fn fill_copper_zone(&mut self, zone: usize, layer: PcbLayerId, smoothed_outline: &ShapePolySet, max_extents: &ShapePolySet) -> ShapePolySet {
         let z = self.zones[zone].zone;
         let half_min_width = z.min_thickness / 2;
@@ -682,7 +657,6 @@ impl Filler<'_, '_> {
         fill
     }
 
-    /// `ZONE_FILLER::fillNonCopperZone`: the smoothed outline less the knockout texts and graphics and the keepouts.
     pub(super) fn fill_non_copper_zone(&self, zone: usize, layer: PcbLayerId, smoothed_outline: &ShapePolySet) -> ShapePolySet {
         let board = self.board();
         let info = &self.zones[zone];
@@ -734,7 +708,6 @@ impl Filler<'_, '_> {
         fill
     }
 
-    /// `BOARD_ITEM::IsKnockout`: the texts, text boxes and barcodes that the file marks as knockout.
     fn is_knockout(&self, item: ItemId) -> bool {
         match item.view(self.board()) {
             ItemRef::PcbText(text) => text.knockout,

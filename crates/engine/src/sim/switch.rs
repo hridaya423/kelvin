@@ -36,7 +36,6 @@ pub fn param_infos(model_type: Type) -> Vec<Arc<ParamInfo>> {
     ]
 }
 
-/// `SPICE_GENERATOR_SWITCH::GetPins`.
 pub fn pins<'a>(generator: &SpiceGenerator<'a>) -> Vec<&'a SimModelPin> {
     let model = generator.model;
     match model.get_type() {
@@ -45,7 +44,6 @@ pub fn pins<'a>(generator: &SpiceGenerator<'a>) -> Vec<&'a SimModelPin> {
     }
 }
 
-/// `SPICE_GENERATOR_SWITCH::ItemLine`.
 pub fn item_line(generator: &SpiceGenerator, item: &SpiceItem) -> String {
     match generator.model.get_type() {
         Type::SwV => generator.base_item_line(item),
@@ -63,7 +61,6 @@ pub fn item_line(generator: &SpiceGenerator, item: &SpiceItem) -> String {
     }
 }
 
-/// `SPICE_GENERATOR_SWITCH::ItemParams`: the initial state is positional.
 pub fn item_params(generator: &SpiceGenerator) -> String {
     let model = generator.model;
     let mut result = String::new();

@@ -32,7 +32,6 @@ fn color_in_range(c: [f32; 3]) -> bool {
 }
 
 impl Translator<'_> {
-    /// `addNode` of the parent: a transform for a transform or a shape, a shape for an appearance or a face set.
     fn add_node(&mut self, parent: usize, node: SgNode, is_child: bool) -> bool {
         let link = |i: usize| if is_child { Link::Child(i) } else { Link::Ref(i) };
         match node {
@@ -72,7 +71,6 @@ impl Translator<'_> {
         }
     }
 
-    /// The reuse of a node that an earlier `TranslateToSG` made: a child of its first parent, a reference elsewhere.
     fn reuse(&mut self, node: SgNode, parent: usize) -> Option<SgNode> {
         match self.parent.get(&node).copied() {
             None => {
@@ -106,7 +104,6 @@ impl Translator<'_> {
         s
     }
 
-    /// `Destroy` of a node: its parent lets it go. The node stays in its list, unreachable.
     fn destroy(&mut self, node: SgNode) {
         let Some(parent) = self.parent.remove(&node) else {
             return;
@@ -119,8 +116,6 @@ impl Translator<'_> {
         }
     }
 
-    /// A face set with its coordinates, coordinate index, normals and colours as children (`IFSG_FACESET` and the
-    /// node wrappers that `SHAPE::CalcShape` and `WRL2BOX::TranslateToSG` fill).
     fn new_face_set(&mut self, shape: usize, coords: Vec<[f64; 3]>, index: Vec<i32>, normals: Vec<[f64; 3]>, colors: Vec<[f32; 3]>) -> SgNode {
         self.scene.coords.push(coords);
         self.scene.coord_indices.push(index);
@@ -154,7 +149,6 @@ impl Translator<'_> {
         }
     }
 
-    /// `WRL2INLINE::TranslateToSG`: the scene graph of the first url, a child at its first use and a reference after.
     fn translate_inline(&mut self, node: usize, parent: usize) -> Option<SgNode> {
         let Data::Inline(url) = &self.wrl.nodes[node].data else { unreachable!("an inline node") };
         let top = SgNode::Transform(self.inline_data(url.first()?)?);
@@ -162,8 +156,6 @@ impl Translator<'_> {
         self.add_node(parent, top, is_child).then_some(top)
     }
 
-    /// `WRL2BASE::GetInlineData`: each url is loaded once, without its own `Inline` nodes and with the unit conversion
-    /// of this file. Environment variables in the url are not expanded.
     fn inline_data(&mut self, name: &str) -> Option<usize> {
         if name.is_empty() {
             return None;
@@ -395,8 +387,6 @@ impl Translator<'_> {
     }
 }
 
-/// `WRL2BASE::TranslateToSG( nullptr )`: the model's scene graph with its top transform at `transforms[0]`, or `None`
-/// when no node gives geometry. `dir` is the directory of the file, where relative `Inline` urls start.
 pub fn translate(wrl: &Wrl2, dir: &Path) -> Option<Scene> {
     let base = &wrl.nodes[0];
     if base.children.is_empty() {

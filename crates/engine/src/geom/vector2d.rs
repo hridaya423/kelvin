@@ -5,7 +5,6 @@ use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
 use super::util::{ki_round, ki_round_l, rescale_l, sign};
 
-/// A point or a vector in KiCad internal units: 1 nm on a board, 100 nm in a schematic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord)]
 pub struct V2 {
     pub x: i32,
@@ -123,7 +122,6 @@ impl V2 {
         V2::new(ki_round(self.x as f64 + s), ki_round(self.y as f64 + s))
     }
 
-    /// KiCad's `VECTOR2::operator<`, which compares squared lengths.
     pub fn norm_less(self, v: V2) -> bool {
         self.dot(self) < v.dot(v)
     }
@@ -293,12 +291,10 @@ impl V2D {
         V2D { x, y }
     }
 
-    /// KiCad's `VECTOR2I( VECTOR2D )` conversion: clamp, then truncate.
     pub fn to_v2(self) -> V2 {
         V2::new(self.x as i32, self.y as i32)
     }
 
-    /// KiCad's `KiROUND( VECTOR2D )`.
     pub fn round(self) -> V2 {
         V2::new(ki_round(self.x), ki_round(self.y))
     }

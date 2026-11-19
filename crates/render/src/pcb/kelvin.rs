@@ -11,7 +11,6 @@ const COPPER_L: f64 = 0.72;
 const COPPER_C: f64 = 0.13;
 const INNER_HUES: [f64; 6] = [180.0, 305.0, 145.0, 215.0, 340.0, 105.0];
 pub const ZONE_FILL_MIX: f64 = 0.28;
-/// Text shorter on screen than this many points draws at `FAINT_TEXT_ALPHA` of its layer's alpha.
 pub const READABLE_TEXT_POINTS: f64 = 5.0;
 pub const FAINT_TEXT_ALPHA: f64 = 0.35;
 
@@ -70,7 +69,6 @@ fn board_layer(layer: i32) -> Color4d {
     }
 }
 
-/// The Kelvin theme: KiCad's default theme with Kelvin's board layers, ground, holes, and marks.
 pub fn theme() -> HashMap<i32, Color4d> {
     let mut theme: HashMap<i32, Color4d> = default_theme().into_iter().collect();
     for l in 0..PCB_LAYER_ID_COUNT {

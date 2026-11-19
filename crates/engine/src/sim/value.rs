@@ -30,7 +30,6 @@ struct ParseResult {
     unit_prefix_exponent: Option<i32>,
 }
 
-/// The parts that `SIM_VALUE_GRAMMAR::number` matches, as byte ranges.
 #[derive(Debug, Default, Clone)]
 pub struct NumberMatch {
     pub end: usize,
@@ -74,7 +73,6 @@ fn unit_prefix(s: &[u8], at: usize, value_type: ValueType, notation: Notation) -
     }
 }
 
-/// `SIM_VALUE_GRAMMAR::number<ValueType, Notation>`, which always matches.
 pub fn match_number(s: &[u8], at: usize, value_type: ValueType, notation: Notation) -> NumberMatch {
     let mut m = NumberMatch::default();
     let mut p = at;
@@ -136,18 +134,15 @@ pub fn match_number(s: &[u8], at: usize, value_type: ValueType, notation: Notati
     m
 }
 
-/// `SIM_VALUE_GRAMMAR::IsValid`.
 pub fn is_valid(text: &str, value_type: ValueType, notation: Notation) -> bool {
     let value_type = if value_type == ValueType::Int { ValueType::Int } else { ValueType::Float };
     match_number(text.as_bytes(), 0, value_type, notation).end == text.len()
 }
 
-/// `std::stoi` and `std::stoll` on a string of an optional sign and digits.
 fn sto<T: std::str::FromStr>(text: &str) -> Option<T> {
     text.parse::<T>().ok()
 }
 
-/// `SIM_VALUE_PARSER::Parse`.
 fn parse(text: &str, notation: Notation) -> ParseResult {
     let s = text.as_bytes();
     let m = match_number(s, 0, ValueType::Float, notation);
@@ -192,7 +187,6 @@ fn parse(text: &str, notation: Notation) -> ParseResult {
     result
 }
 
-/// `SIM_VALUE_PARSER::UnitPrefixToExponent`.
 pub fn unit_prefix_to_exponent(prefix: &str, notation: Notation) -> i32 {
     match notation {
         Notation::Si => match prefix.as_bytes().first() {
@@ -227,7 +221,6 @@ pub fn unit_prefix_to_exponent(prefix: &str, notation: Notation) -> i32 {
     }
 }
 
-/// `SIM_VALUE_PARSER::ExponentToUnitPrefix`: the prefix and the exponent it stands for.
 pub fn exponent_to_unit_prefix(exponent: f64, notation: Notation) -> (&'static str, i32) {
     let si = notation == Notation::Si;
     if si && (-18.0..=-15.0).contains(&exponent) {
@@ -261,7 +254,6 @@ pub fn exponent_to_unit_prefix(exponent: f64, notation: Notation) -> (&'static s
     }
 }
 
-/// `fast_float::from_chars` with `skip_white_space | allow_leading_plus`; 0 when nothing parses.
 fn significand_value(text: &str) -> f64 {
     text.trim_start().parse::<f64>().unwrap_or(0.0)
 }
@@ -270,7 +262,6 @@ pub fn pow10(exponent: i32) -> f64 {
     10f64.powf(f64::from(exponent))
 }
 
-/// `SIM_VALUE::ConvertNotation`.
 pub fn convert_notation(text: &str, from: Notation, to: Notation) -> String {
     let buf = text.replace(',', ".");
     let result = parse(&buf, from);
@@ -284,7 +275,6 @@ pub fn convert_notation(text: &str, from: Notation, to: Notation) -> String {
     text.to_string()
 }
 
-/// `SIM_VALUE::Normalize`.
 pub fn normalize(value: f64) -> String {
     let exponent = value.abs().log10();
     let (prefix, reduction) = exponent_to_unit_prefix(exponent, Notation::Si);
@@ -295,12 +285,10 @@ fn plain_number(text: &str) -> bool {
     text.bytes().all(|c| c == b'.' || c.is_ascii_digit())
 }
 
-/// `SIM_VALUE::ToSpice`.
 pub fn to_spice(text: &str) -> String {
     if plain_number(text) { text.to_string() } else { convert_notation(text, Notation::Si, Notation::Spice) }
 }
 
-/// `SIM_VALUE::ToDouble`.
 pub fn to_double(text: &str, default: f64) -> f64 {
     let result = parse(text, Notation::Si);
     if result.is_ok && !result.is_empty && !result.significand.is_empty() {
@@ -310,7 +298,6 @@ pub fn to_double(text: &str, default: f64) -> f64 {
     default
 }
 
-/// `SIM_VALUE::ToInt`.
 pub fn to_int(text: &str, default: i32) -> i32 {
     let result = parse(text, Notation::Si);
     if result.is_ok && !result.is_empty && result.int_part.is_some() && result.frac_part.is_none_or(|f| f == 0) {
@@ -323,17 +310,14 @@ pub fn to_int(text: &str, default: i32) -> i32 {
     default
 }
 
-/// `SIM_VALUE::Equal`.
 pub fn equal(lhs: f64, rhs: &str) -> bool {
     (lhs - to_double(rhs, f64::NAN)).abs() <= f64::EPSILON
 }
 
-/// `fmt::format( "{:g}", aValue )`: printf `%g` with precision 6.
 pub fn format_g(value: f64) -> String {
     format_g_precision(value, 6)
 }
 
-/// printf `%.<precision>g`.
 pub fn format_g_precision(value: f64, precision: usize) -> String {
     if value.is_nan() {
         return if value.is_sign_negative() { "-nan".to_string() } else { "nan".to_string() };

@@ -41,7 +41,6 @@ impl Dict {
         self.nodes[DICT_HEAD as usize].next
     }
 
-    /// `dictInsertBefore`: `leq(a, b)` is the dictionary order of two keys.
     pub fn insert_before(&mut self, mut node: NodeId, key: RId, leq: impl Fn(RId, RId) -> bool) -> NodeId {
         loop {
             node = self.nodes[node as usize].prev;
@@ -64,7 +63,6 @@ impl Dict {
         self.nodes[prev as usize].next = next;
     }
 
-    /// `dictSearch`: the first node whose key `k` satisfies `key_leq(k)`, that is `leq(key, k)`.
     pub fn search(&self, key_leq: impl Fn(RId) -> bool) -> NodeId {
         let mut node = DICT_HEAD;
         loop {

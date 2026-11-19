@@ -2,7 +2,6 @@
 
 use super::peg::{Matched, Node, ParseError, Peg};
 
-/// The rules that a parse tree selector of the SPICE grammar can keep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
     ModelUnit,
@@ -374,14 +373,12 @@ fn spice_unit(p: &mut P) -> Matched {
         || p.attempt(unknown_line)?)
 }
 
-/// `parse_tree::parse< spiceUnitGrammar, aSelector >`.
 pub fn parse_unit(input: &str, source: &str, select: fn(Rule) -> bool) -> Result<Vec<Node<Rule>>, ParseError> {
     let mut p = Peg::with_selector(input, source, select);
     p.must(spice_unit, SPICE_UNIT)?;
     Ok(p.into_nodes())
 }
 
-/// `parse_tree::parse< spiceSourceGrammar, aSelector >`.
 pub fn parse_source(input: &str, source: &str, select: fn(Rule) -> bool) -> Result<Vec<Node<Rule>>, ParseError> {
     let mut p = Peg::with_selector(input, source, select);
     p.star(spice_unit)?;

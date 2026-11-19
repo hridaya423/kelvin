@@ -32,7 +32,6 @@ use super::eda::FeatureIdType;
 use super::features::FeaturesManager;
 use super::{Item, Odb};
 
-/// The mask or paste margin that `AddPadShape` adds on `layer`.
 pub(super) fn pad_expansion(odb: &Odb, pad: &Pad, footprint: Option<&Footprint>, layer: PcbLayerId) -> V2 {
     if layer == F_MASK || layer == B_MASK {
         let margin = pad.solder_mask_expansion(odb.board, footprint, layer);
@@ -44,7 +43,6 @@ pub(super) fn pad_expansion(odb: &Odb, pad: &Pad, footprint: Option<&Footprint>,
     V2::ZERO
 }
 
-/// The `PAD( nullptr )` that `AddVia` draws: the via's padstack, at the via, on no board.
 fn via_pad(odb: &Odb, via: &Via) -> Pad {
     let mut pad = Pad::new(V2::ZERO, odb.board.copper_layer_count);
     pad.padstack = via.padstack.clone();
@@ -52,7 +50,6 @@ fn via_pad(odb: &Odb, via: &Via) -> Pad {
     pad
 }
 
-/// `GetSolderMaskExpansion` of a pad on no board, without a parent footprint.
 fn boardless_mask_expansion(pad: &Pad, layer: PcbLayerId) -> V2 {
     if layer != F_MASK && layer != B_MASK || !pad.padstack.layer_set.and(Lset::all_cu()).any() {
         return V2::ZERO;
@@ -140,7 +137,6 @@ impl Odb<'_> {
         }
     }
 
-    /// `plot_text` of `add_text`: one line of text as line and surface features with the text as attribute.
     fn plot_text(&self, features: &mut FeaturesManager, pos: V2, line: &str, base: &EdaText, rotation: crate::pcb::trigo::EdaAngle) {
         let font = get_font(&base.font_name, base.bold, base.italic, &[]);
         let mut attrs = attributes(base, rotation);
@@ -219,7 +215,6 @@ impl Odb<'_> {
         }
     }
 
-    /// `add_text` for a `PCB_TEXT` or `PCB_FIELD`.
     fn add_text(&self, features: &mut FeaturesManager, footprint: Option<&Footprint>, text: &Text) {
         let shown = shown_text(self.board, footprint, text, 0);
         if !text.base.visible || shown.is_empty() {
@@ -246,7 +241,6 @@ impl Odb<'_> {
         }
     }
 
-    /// `add_text` for a `PCB_TEXTBOX`, whose text always takes the multiline branch.
     fn add_textbox_text(&self, features: &mut FeaturesManager, textbox: &TextBox, shown: String) {
         if !textbox.text.visible || shown.is_empty() {
             return;
@@ -301,7 +295,6 @@ impl Odb<'_> {
         }
     }
 
-    /// `InitFeatureList`.
     pub(super) fn init_feature_list(&mut self, features: &mut FeaturesManager, layer: PcbLayerId, items: &[Item]) {
         let board = self.board;
         for &item in items {
@@ -322,7 +315,6 @@ impl Odb<'_> {
         }
     }
 
-    /// The drawing cases of `InitFeatureList`.
     fn add_drawing(&self, features: &mut FeaturesManager, layer: PcbLayerId, footprint: Option<&Footprint>, drawing: &Drawing) {
         match drawing {
             Drawing::Shape(shape) => features.add_shape(self.board, &shape.base, layer),

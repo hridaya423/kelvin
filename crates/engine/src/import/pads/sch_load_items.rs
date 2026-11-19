@@ -33,7 +33,6 @@ fn mils(value: i32) -> i32 {
     mils_to_iu(f64::from(value))
 }
 
-/// `createSchText`.
 fn create_sch_text(text: &TextItem, pos: V2) -> Text {
     let mut sch_text = Text::new(Kiid::random());
     sch_text.text.text = from_utf8(&text.content);
@@ -73,7 +72,6 @@ fn create_sch_text(text: &TextItem, pos: V2) -> Text {
     sch_text
 }
 
-/// `computePowerOrientation`: the symbol body faces away from the wire at the off-page connector.
 fn compute_power_orientation(loader: &Loader, opc_id: &str, signals: &[SchSignal], opc_pos: V2, pin_up: bool) -> i32 {
     let opc_ref = format!("@@@O{opc_id}");
     let mut adj_pos = opc_pos;
@@ -134,7 +132,6 @@ impl Loader<'_> {
         label
     }
 
-    /// The wires, the connector labels, the tied dots, the net labels and the power symbols of each sheet.
     pub(super) fn place_wires_and_connectors(
         &mut self,
         sch_builder: &PadsSchSchematicBuilder,
@@ -286,7 +283,6 @@ impl Loader<'_> {
         }
     }
 
-    /// The free texts of the `TEXT` section and the graphic lines of the `LINES` section.
     pub(super) fn place_texts_and_lines(&mut self) {
         let parser = self.parser;
         if self.contexts.is_empty() {

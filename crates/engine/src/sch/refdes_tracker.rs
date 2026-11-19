@@ -4,8 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::annotate::Reference;
 
-/// `REFDES_TRACKER`: the reference designators that annotation has handed out, so that a project that does not
-/// reuse designators skips them. KiCad stores it in the project file as `schematic.used_designators`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RefDesTracker {
     pub reuse_ref_des: bool,
@@ -19,14 +17,12 @@ impl Default for RefDesTracker {
     }
 }
 
-/// `areUnitsAvailable`.
 pub fn units_available(target: &Reference, users: &[&Reference], required: &[i32]) -> bool {
     !required.iter().any(|&unit| {
         users.iter().any(|reference| reference.compare_lib_name(target) != 0 || reference.compare_value(target) != 0 || reference.unit == unit)
     })
 }
 
-/// `parseRefDes`: the prefix and the trailing number, or the whole text and 0.
 fn parse_ref_des(ref_des: &str) -> (String, i32) {
     let digits = ref_des.bytes().rev().take_while(u8::is_ascii_digit).count();
     let pos = ref_des.len() - digits;
@@ -66,7 +62,6 @@ fn unescape(text: &str) -> String {
     out
 }
 
-/// `splitString`: splits on unescaped delimiters and keeps the escapes.
 fn split_string(text: &str, delimiter: char) -> Vec<String> {
     let mut parts = Vec::new();
     let mut current = String::new();
@@ -90,12 +85,10 @@ fn split_string(text: &str, delimiter: char) -> Vec<String> {
     parts
 }
 
-/// `parsePositiveInt`.
 fn positive_int(digits: &str) -> Option<i32> {
     digits.parse::<i32>().ok().filter(|&value| value > 0)
 }
 
-/// The length of the trailing run of ASCII digits.
 fn trailing_digits(text: &str) -> usize {
     text.bytes().rev().take_while(u8::is_ascii_digit).count()
 }
@@ -127,8 +120,6 @@ impl RefDesTracker {
         self.all_ref_des.clear();
     }
 
-    /// `GetNextRefDesForUnits`: the first number from `min_value` that is free, or whose users leave the required units
-    /// free; a free number that the tracker has seen is skipped unless designators are reused.
     pub fn next_ref_des_for_units(&mut self, target: &Reference, by_number: &BTreeMap<i32, Vec<&Reference>>, required_units: &[i32], min_value: i32) -> i32 {
         let required: Vec<i32> = required_units.iter().copied().filter(|&unit| unit >= 0).collect();
         let mut candidate = min_value;
@@ -193,8 +184,6 @@ impl RefDesTracker {
         out
     }
 
-    /// `Deserialize`, with the patterns `^(.*\D)(\d+)-(\d+)$`, `^(.*\D)(\d+)$` and `^(.+)$` matched by hand. A malformed
-    /// entry clears the tracker and returns false.
     pub fn deserialize(&mut self, data: &str) -> bool {
         self.clear();
         for part in split_string(data, ',') {

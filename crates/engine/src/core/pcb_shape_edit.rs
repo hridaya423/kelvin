@@ -33,7 +33,6 @@ pub(super) const HEAL_SHAPES: CommandDef = CommandDef {
     run: heal_shapes,
 };
 
-/// A graphic shape and the top-level item that holds it: itself, or its footprint.
 pub(super) fn find_shape(design: &Design, id: Kiid) -> Option<(Kiid, &EdaShape)> {
     fn in_drawings(drawings: &[Drawing], id: Kiid) -> Option<&EdaShape> {
         drawings.iter().find_map(|drawing| match drawing {
@@ -66,8 +65,6 @@ pub(super) fn set_shape(commit: &mut Commit, owner: Kiid, id: Kiid, base: EdaSha
     })
 }
 
-/// `EDIT_TOOL::HealShapes` after the tolerance dialog's OK. The selection filter keeps segments, arcs and beziers;
-/// the ids keep their order, which stands for both the selection order and KiCad's pointer order.
 fn heal_shapes(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let tolerance = positive_tolerance(args)?;
     let mut found: Vec<(Kiid, Kiid, EdaShape)> = Vec::new();
@@ -117,14 +114,12 @@ fn positive_tolerance(args: &Args) -> Result<i32, CommandError> {
         .ok_or_else(|| CommandError::argument("tolerance", "KiCad does nothing unless the tolerance is positive".to_string()))
 }
 
-/// `SHAPE_LINE_CHAIN::Simplify( int aTolerance )`.
 fn simplify_chain(chain: &mut LineChain, tolerance: i32) {
     if chain.point_count() >= 3 {
         (chain.points, chain.shapes) = simplify_points(&chain.points, &chain.shapes, chain.closed, tolerance);
     }
 }
 
-/// A zone that is not a teardrop, and the top-level item that holds it: itself, or its footprint.
 pub(super) fn find_zone(design: &Design, id: Kiid) -> Option<(Kiid, &Zone)> {
     let board = design.pcb();
     let wanted = |zone: &&Zone| zone.uuid == id && zone.teardrop_type == TeardropType::None;
@@ -147,8 +142,6 @@ pub(super) fn modify_zone(commit: &mut Commit, owner: Kiid, id: Kiid, change: im
     })
 }
 
-/// `EDIT_TOOL::SimplifyPolygons` after the tolerance dialog's OK. `SimplifyOutlines` simplifies every chain of the
-/// polygon; `HatchBorder` draws the zone's border hatch, which the file does not hold.
 fn simplify_polygons(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let tolerance = positive_tolerance(args)?;
     let mut found: Vec<(Kiid, Kiid, Option<EdaShape>)> = Vec::new();

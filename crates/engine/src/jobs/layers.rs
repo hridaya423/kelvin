@@ -8,7 +8,6 @@ use crate::pcb::layer::*;
 use super::params::LayerRef;
 
 impl LayerRef {
-    /// `JOB_PARAM_LSEQ::FromJson`: a name goes through `LSET::NameToLayer`; a layer that is `UNDEFINED_LAYER` is dropped.
     pub fn layer(&self) -> Option<PcbLayerId> {
         match self {
             LayerRef::Name(name) => PcbLayerId::name_to_layer(name),
@@ -17,12 +16,10 @@ impl LayerRef {
     }
 }
 
-/// The layer sequence that a job's `layers` list gives.
 pub fn resolve_layers(references: &[LayerRef]) -> Vec<PcbLayerId> {
     references.iter().filter_map(LayerRef::layer).collect()
 }
 
-/// `JOB_PARAM_LSEQ::ToJson`: a sequence is written by layer name.
 pub fn layer_refs(layers: &[PcbLayerId]) -> Vec<LayerRef> {
     layers.iter().map(|layer| LayerRef::Name(layer.name())).collect()
 }
@@ -35,8 +32,6 @@ fn all_layers_mask() -> Lset {
     set
 }
 
-/// `convertLayerArg`: the layers of a comma separated list of names, and the names that no layer table knows. A name
-/// is looked up as the board's own layer name, then as the name in a file, then as the name in the editor.
 pub fn convert_layer_arg(text: &str, board: Option<&Board>) -> (Vec<PcbLayerId>, Vec<String>) {
     let all = all_layers_mask();
     let mut user_masks: BTreeMap<String, Lset> = BTreeMap::new();

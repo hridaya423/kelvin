@@ -10,7 +10,6 @@ use serde::Serialize;
 
 use super::platform::is_hidden;
 
-/// `TREE_FILE_TYPE`, in KiCad's order: the first kind whose extension matches names a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileKind {
@@ -140,7 +139,6 @@ fn patterns() -> &'static Patterns {
     })
 }
 
-/// The kind of a file the tree lists, or `None` when no filter of the tree admits it.
 pub fn file_kind(path: &Path) -> Option<FileKind> {
     let name = path.to_string_lossy();
     let p = patterns();
@@ -155,7 +153,6 @@ pub struct TreeItem {
     pub name: String,
     pub path: PathBuf,
     pub kind: FileKind,
-    /// A file named like the project, or `<project>-…`: KiCad sorts these first.
     pub root_file: bool,
 }
 
@@ -167,20 +164,15 @@ fn stem_of(path: &Path) -> String {
     path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// `getProjects`: the names of the project files in a folder.
 fn projects_in(entries: &[PathBuf]) -> Vec<String> {
     entries.iter().filter(|p| p.extension().is_some_and(|e| e == "pro" || e == "kicad_pro")).map(|p| stem_of(p)).collect()
 }
 
-/// `PROJECT_TREE::OnCompareItems`: folders, then the project's own files, then the full path without case.
 fn compare(a: &TreeItem, b: &TreeItem) -> Ordering {
     let dir = |i: &TreeItem| i.kind != FileKind::Directory;
     dir(a).cmp(&dir(b)).then((!a.root_file).cmp(&!b.root_file)).then_with(|| a.path.to_string_lossy().to_lowercase().cmp(&b.path.to_string_lossy().to_lowercase()))
 }
 
-/// The items of one folder of the tree, as `addItemToProjectTree` adds them (for the project folder from
-/// `ReCreateTreePrj`, for a subfolder from `onExpand`) and `SortChildren` orders them. `show_all_schematics` is set
-/// when the project is in a Git repository; otherwise a schematic shows only if a project of its name is beside it.
 pub fn list_dir(dir: &Path, project_file: &Path, show_all_schematics: bool) -> Vec<TreeItem> {
     let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut entries: Vec<PathBuf> = read.flatten().map(|e| e.path()).collect();
@@ -227,12 +219,10 @@ pub fn list_dir(dir: &Path, project_file: &Path, show_all_schematics: bool) -> V
     items
 }
 
-/// `KIGIT::PROJECT_GIT_UTILS::GetRepositoryForFile`: whether a folder at or above the project holds `.git`.
 pub fn in_git_repository(project_file: &Path) -> bool {
     project_file.ancestors().skip(1).any(|dir| dir.join(".git").exists())
 }
 
-/// `ReCreateTreePrj`: the root names the project file; an absent project file shows "Empty project".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProjectTree {
     pub root: String,

@@ -7,9 +7,7 @@ use kelvin_engine::geom::V2;
 use crate::encode::{self, GpuPrim, GpuTri, KIND_ARC, KIND_EDGE, KIND_SEGMENT};
 use crate::hit::{self, HitIndex, join};
 
-/// The number of primitives, or of triangles, in one entry of the hit index.
 const CHUNK: usize = 32;
-/// The bit of a chunk number that names the handle's triangles instead of its primitives.
 const TRIS: u32 = 1 << 31;
 
 pub type Rgb = [f32; 3];
@@ -39,9 +37,7 @@ pub enum Emphasis {
     Normal,
     Highlight,
     Dim,
-    /// Drawn as `Normal` even while `Scene::dim_normal` dims the rest.
     Keep,
-    /// Drawn with no opacity: an item that a preview replaces (the items that the router shoves).
     Hidden,
 }
 
@@ -80,7 +76,6 @@ pub enum Shape {
     Image { min: V2, max: V2, image: Arc<Image> },
 }
 
-/// Straight-alpha RGBA pixels, rows from the top. A layer that holds images takes its colour from them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Image {
     pub width: u32,
@@ -150,19 +145,14 @@ impl Scene {
         LayerId(self.layers.len() as u32 - 1)
     }
 
-    /// Layers that follow each other in the draw order with the same group compose as one mask in the colour of the
-    /// group's dark layers: a clear layer removes the coverage of the group's layers drawn before it, and leaves the
-    /// layers under the group as they are.
     pub fn set_layer_knockout(&mut self, layer: LayerId, knockout: Option<Knockout>) {
         self.layers[layer.0 as usize].knockout = knockout;
     }
 
-    /// A difference layer composes as the absolute difference of its colour and the picture under it.
     pub fn set_layer_diff(&mut self, layer: LayerId, diff: bool) {
         self.layers[layer.0 as usize].diff = diff;
     }
 
-    /// Bottom to top. Layers left out of the list draw after it, in creation order.
     pub fn set_layer_order(&mut self, order: &[LayerId]) {
         self.order = order.iter().map(|l| l.0).collect();
     }
@@ -241,8 +231,6 @@ impl Scene {
         self.place_box(handle.0);
     }
 
-    /// Records the box of the handle's new primitives and adds their chunks to the index; the index is dropped, to be
-    /// built again, once its stale entries outnumber the entries it was built with.
     fn place_box(&mut self, id: u32) {
         let (prims, tris) = self.elements(id);
         self.slots[id as usize].bounds = prims.iter().map(hit::prim_bounds).chain(tris.iter().map(hit::tri_bounds)).reduce(join);
@@ -263,7 +251,6 @@ impl Scene {
         (&layer.prims.items[slot.prims.start as usize..slot.prims.end as usize], &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize])
     }
 
-    /// Each chunk of the handle's primitives and of its triangles, with the box that it covers.
     fn chunk_boxes(&self, id: u32) -> Vec<(u32, (V2, V2))> {
         let (prims, tris) = self.elements(id);
         let prims = prims.chunks(CHUNK).enumerate().filter_map(|(k, c)| Some((k as u32, c.iter().map(hit::prim_bounds).reduce(join)?)));
@@ -271,8 +258,6 @@ impl Scene {
         prims.chain(tris).collect()
     }
 
-    /// The primitives or the triangles of one chunk of the handle; none for a chunk that a change of the handle left
-    /// behind.
     fn chunk(&self, id: u32, chunk: u32) -> (&[GpuPrim], &[GpuTri]) {
         let (prims, tris) = self.elements(id);
         let part = |len: usize, k: u32| {
@@ -297,7 +282,6 @@ impl Scene {
         self.write_emphasis(handle.0, emphasis);
     }
 
-    /// Shifts the handle's primitives by `by`, as an interactive move shows items before the edit that moves them.
     pub fn translate(&mut self, handle: Handle, by: V2) {
         let slot = self.slots[handle.0 as usize].clone();
         let layer = &mut self.layers[slot.layer as usize];
@@ -333,13 +317,10 @@ impl Scene {
         self.index.get_or_init(|| HitIndex::build((0..self.slots.len() as u32).flat_map(|id| self.chunk_boxes(id).into_iter().map(move |(chunk, b)| ((id, chunk), b))).collect()))
     }
 
-    /// Builds the hit index now, so that the first hit test after a load does not wait for it.
     pub fn build_hit_index(&self) {
         self.index();
     }
 
-    /// The handles on visible layers whose primitives cover `at` or pass within `slop` of it, each with the distance
-    /// from `at` to the area that its primitives cover: 0 inside it.
     pub fn hit_test(&self, at: V2, slop: i32) -> Vec<(Handle, f64)> {
         let reach = (f64::from(slop) * std::f64::consts::SQRT_2).ceil() as i32;
         let (lo, hi) = (V2::new(at.x.saturating_sub(reach), at.y.saturating_sub(reach)), V2::new(at.x.saturating_add(reach), at.y.saturating_add(reach)));
@@ -360,7 +341,6 @@ impl Scene {
         found
     }
 
-    /// The handles on visible layers whose boxes meet `lo`..`hi`.
     pub fn query(&self, lo: V2, hi: V2) -> Vec<Handle> {
         let meets = |id: u32| {
             let visible = self.layers[self.slots[id as usize].layer as usize].style.visible;
@@ -371,7 +351,6 @@ impl Scene {
         ids.into_iter().filter(|&id| meets(id)).map(Handle).collect()
     }
 
-    /// The box that the handle's primitives cover, or `None` for a handle without primitives.
     pub fn bounds(&self, handle: Handle) -> Option<(V2, V2)> {
         self.slots[handle.0 as usize].bounds
     }

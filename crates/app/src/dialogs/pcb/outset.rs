@@ -60,7 +60,6 @@ fn shown(values: &Values, name: &str) -> bool {
     }
 }
 
-/// `TransferDataFromWindow`.
 fn check(values: &Values) -> Option<(&'static str, String)> {
     let width = values.get("width").and_then(Value::as_i64)?;
     (width <= 0).then(|| ("width", "Line width must be a positive value.".to_owned()))

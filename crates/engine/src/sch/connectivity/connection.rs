@@ -16,7 +16,6 @@ pub enum ConnectionType {
     BusGroup,
 }
 
-/// What `recacheName` needs to know about a connection's driver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DriverKind {
     #[default]
@@ -25,7 +24,6 @@ pub enum DriverKind {
     Pin { local_power: bool },
 }
 
-/// A `SCH_CONNECTION`. `parent` and `driver` are graph item ids. Members are connections in the same arena.
 #[derive(Debug, Clone, Default)]
 pub struct Connection {
     pub parent: Option<usize>,
@@ -52,7 +50,6 @@ pub struct Connection {
     pub members: Vec<ConnId>,
 }
 
-/// Every connection of one graph. `sheet_paths[s]` is `PathHumanReadable( true, false, true )` of sheet `s`.
 #[derive(Debug, Default)]
 pub struct Connections {
     pub list: Vec<Connection>,
@@ -65,13 +62,11 @@ impl Connections {
         &self.list[id]
     }
 
-    /// `SCH_CONNECTION( aParent, aPath )`.
     pub fn create(&mut self, parent: Option<usize>, sheet: usize) -> ConnId {
         self.list.push(Connection { parent, sheet, local_sheet: sheet, ..Connection::default() });
         self.list.len() - 1
     }
 
-    /// The copy constructor: no parent, no driver, then `Clone`.
     pub fn copy(&mut self, other: ConnId) -> ConnId {
         let id = self.create(None, 0);
         self.clone_from(id, other);
@@ -151,7 +146,6 @@ impl Connections {
         }
     }
 
-    /// `SCH_CONNECTION::ConfigureFromLabel`.
     pub fn configure_from_label(&mut self, id: ConnId, label: &str) {
         let c = &mut self.list[id];
         c.members.clear();
@@ -202,7 +196,6 @@ impl Connections {
         self.recache_name(id);
     }
 
-    /// `SCH_CONNECTION::Clone`.
     pub fn clone_from(&mut self, id: ConnId, other: ConnId) {
         let o = self.list[other].clone();
         let c = &mut self.list[id];
@@ -278,7 +271,6 @@ impl Connections {
         c.cached_name_with_path = with_path;
     }
 
-    /// `SCH_CONNECTION::IsSubsetOf`.
     pub fn is_subset_of(&self, id: ConnId, other: ConnId) -> bool {
         if !self.is_bus(other) {
             return false;
@@ -291,7 +283,6 @@ impl Connections {
     }
 }
 
-/// `EscapeString( aSource, CTX_NETNAME )`.
 pub fn escape_net_name(source: &str) -> String {
     let mut out = String::with_capacity(source.len());
     for c in source.chars() {
@@ -304,7 +295,6 @@ pub fn escape_net_name(source: &str) -> String {
     out
 }
 
-/// `SCH_CONNECTION::IsBusLabel`.
 pub fn is_bus_label(label: &str) -> bool {
     let unescaped = unescape_string(label);
     parse_bus_vector(&unescaped).is_some() || parse_bus_group(&unescaped).is_some()
@@ -318,12 +308,10 @@ fn is_escaped(s: &[char], pos: usize) -> bool {
     s[..pos].iter().rev().take_while(|&&c| c == '\\').count() % 2 == 1
 }
 
-/// `wxString::ToLong` of a run of decimal digits, which fails on overflow and leaves the value at 0.
 fn to_long(digits: &str) -> i64 {
     digits.parse::<i32>().map(i64::from).unwrap_or(0)
 }
 
-/// `NET_SETTINGS::ParseBusVector`: the prefix and the member names.
 pub fn parse_bus_vector(bus: &str) -> Option<(String, Vec<String>)> {
     let s: Vec<char> = bus.chars().collect();
     let len = s.len();
@@ -445,7 +433,6 @@ pub fn parse_bus_vector(bus: &str) -> Option<(String, Vec<String>)> {
     Some((prefix, members))
 }
 
-/// `NET_SETTINGS::ParseBusGroup`: the group name and the member names.
 pub fn parse_bus_group(group: &str) -> Option<(String, Vec<String>)> {
     let s: Vec<char> = group.chars().collect();
     let len = s.len();

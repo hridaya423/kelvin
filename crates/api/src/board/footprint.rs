@@ -40,7 +40,6 @@ const PIN_TYPES: [(&str, ct::ElectricalPinType); 12] = [
     ("no_connect", ct::ElectricalPinType::EptNoConnect),
 ];
 
-/// `parsePinType`: the netlister writes a pin type as `<canonical_name>[+no_connect]`.
 fn parse_pin_type(pin_type: &str) -> Option<(ct::ElectricalPinType, bool)> {
     let no_connect = pin_type.ends_with("+no_connect");
     let name = pin_type.split('+').next().unwrap_or("");
@@ -85,7 +84,6 @@ fn pad_prop_from_proto(value: bt::PadFabricationProperty) -> PadProp {
     PAD_PROPS.iter().find(|(_, proto)| *proto == value).map_or(PadProp::None, |(prop, _)| *prop)
 }
 
-/// `PAD::Serialize`. A pad is locked when its footprint is: the model keeps no lock of its own for a pad.
 pub fn pack_pad(ctx: &BoardCtx, pad: &Pad, footprint: &Footprint) -> bt::Pad {
     let mut symbol_pin = bt::SymbolPinInfo { name: pad.pin_function.clone(), ..Default::default() };
     if let Some((pin_type, no_connect)) = parse_pin_type(&pad.pin_type) {
@@ -112,7 +110,6 @@ pub fn pack_pad(ctx: &BoardCtx, pad: &Pad, footprint: &Footprint) -> bt::Pad {
     }
 }
 
-/// `PAD::Deserialize` over `pad`, a new pad. The pad's own lock has no place in the model and is dropped.
 pub fn unpack_pad(msg: &bt::Pad, mut pad: Pad, nets: &mut Nets) -> Pad {
     pad.uuid = unpack_kiid(msg.id.as_ref());
     pad.pos = unpack_vector2(msg.position.as_ref());
@@ -151,7 +148,6 @@ fn unpack_vector3(v: Option<&ct::Vector3D>) -> [f64; 3] {
     v.map_or([0.0; 3], |v| [v.x_nm, v.y_nm, v.z_nm])
 }
 
-/// `PackSheetPath` of the `KIID_PATH` that the model keeps as its text.
 fn pack_sheet_path(path: &str) -> ct::SheetPath {
     ct::SheetPath { path_human_readable: String::new(), path: path.split('/').filter(|entry| !entry.is_empty()).map(|entry| ct::Kiid { value: entry.to_string() }).collect() }
 }
@@ -168,7 +164,6 @@ fn field_mut(footprint: &mut Footprint, id: FieldId) -> &mut Field {
     footprint.fields.iter_mut().find(|field| field.id == id).expect("mandatory fields exist")
 }
 
-/// `FOOTPRINT::Serialize`.
 pub fn pack_footprint(ctx: &BoardCtx, footprint: &Footprint) -> bt::FootprintInstance {
     let uuid = footprint.uuid;
     let attributes = footprint.attributes;
@@ -287,7 +282,6 @@ fn set_attribute(attributes: &mut i32, flag: i32, set: bool) {
     }
 }
 
-/// `FOOTPRINT::Deserialize` into a new footprint. `None` when the embedded files do not unpack.
 pub fn unpack_footprint(msg: &bt::FootprintInstance, copper_layer_count: i32, nets: &mut Nets) -> Option<Footprint> {
     let mut footprint = Footprint::new();
     footprint.uuid = unpack_kiid(msg.id.as_ref());

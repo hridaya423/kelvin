@@ -63,10 +63,19 @@ Release `core-fuzz` at `ba4a5804` (the fix included), whole corpus: schematics 4
 
 `properties-sweep` of schematics and symbol libraries at `bff28d24`: 422 + 44 files, 0 failures (`properties-2.md`).
 
+## Round 4
+
+Orchestrator, 03:40: work every row of the lane's scopes that is not `done` (06-drc, 07-erc, 10-properties, the rule functions of 13-core, component classes in 12-programs, `pcb drc` and `sch erc` in 01-cli), then the engine side of ui-checks; report after each slice.
+
+Merged dev-next `72dbd027` (fast-forward); tests: engine library 1,265 passed, 0 failed, 2 ignored, every other binary passed.
+
+Slice 1, gate `drc-rules` (`drc-misc.md`, section "Gate drc-rules"): 18 fixtures, equal 18. It proves every rule function with items that match, the providers and constraints that no corpus board reaches (track angle, segment length, via count, micro via drill), the checks that KiCad ignores by default, and a hand-written board for crossing tracks, disabled layers, PTH pads without holes and holes in courtyards. Ledger: 06-drc 16 rows `done`, 2 `partial` (paste margins); 13-core 23 rule function rows `done`, `enclosedByArea` `partial`; 12-programs component classes `done`.
+
 Next steps:
 
-1. ui-checks when the orchestrator says that slice 2 of app-wire is on dev-next.
-2. Merge dev-next each time it moves; run the tests again.
+1. Slice 2: `kicad-cli pcb drc` and `sch erc` options against kicad-cli (formats, units, severities, exit codes, `--refill-zones`, `--save-board`, `-D`).
+2. Slice 3: the engine side of ui-checks (marker list model).
+3. Slice 4: the ports that remain (CheckNetTies, effective shapes of text boxes, tables and dimensions, `FootprintNeedsUpdate`, mask expansion of tracks, `enclosedByArea` margins, rule file text variables and layer names, ERC rows, the 6 property rows).
 
 ## Last report
 

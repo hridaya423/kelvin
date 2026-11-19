@@ -230,18 +230,9 @@ pub fn selection_tool(s: &mut State) {
     s.tools.active = None;
 }
 
-/// The scenes of the routing tool: the board with the router in `mode` ("shove", "highlight" or "walkaround"), and with
-/// `pushed` the tool as a menu pushes it, waiting for the first click.
-pub fn route_scene(s: &mut State, mode: &str, pushed: bool) {
-    s.ui.view = View::Board;
-    s.tools.router_mode = match mode {
-        "shove" => route::Mode::Shove,
-        "highlight" => route::Mode::MarkObstacles,
-        _ => route::Mode::Walkaround,
-    };
-    if pushed {
-        s.tools.active = Some(Active::Route(route::Route::default()));
-    }
+/// The scenes of the routing tool.
+pub fn route_scene(s: &mut State, kind: &str) {
+    route::scene(s, kind);
 }
 
 /// Whether a route is in progress.
@@ -321,6 +312,7 @@ pub fn status(s: &State) -> Option<String> {
     let action = match &s.tools.active {
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::Move(_)) => Action::Move,
+        Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,
         Some(Active::Route(_)) => Action::RouteSingleTrack,
         None => return None,

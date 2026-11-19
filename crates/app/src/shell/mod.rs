@@ -1224,9 +1224,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
-    ("route-tool", |s| tools::route_scene(s, "walkaround", true)),
-    ("route-shove", |s| tools::route_scene(s, "shove", false)),
-    ("route-highlight", |s| tools::route_scene(s, "highlight", false)),
+    ("route-tool-idle", |s| tools::route_scene(s, "idle")),
+    ("route-tool", |s| tools::route_scene(s, "head")),
+    ("route-shove", |s| tools::route_scene(s, "shove")),
+    ("route-highlight", |s| tools::route_scene(s, "highlight")),
+    ("route-drag", |s| tools::route_scene(s, "drag")),
+    ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
     ("technical", |s| {
         s.ui.view = View::Board;
         s.ui.technical_open = true;
@@ -1558,6 +1561,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-edited", |s| footprint_editor::scene(s, "edited")),
     ("footprint-menu", |s| footprint_editor::scene(s, "menu")),
     ("footprint-menu-file", |s| footprint_editor::scene(s, "menu-file")),
+    ("footprint-edit-library", |s| footprint_editor::scene(s, "edit-library")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

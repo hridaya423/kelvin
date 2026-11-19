@@ -6,6 +6,7 @@ use super::Target;
 fn has_elements(s: &State) -> bool {
     match (s.ui.view, &s.sheets, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
         (View::Schematic, Some(sheets), _) => !sheets.items.is_empty(),
+        (View::Symbol, ..) => !s.symbol_editor.parts.is_empty(),
         (View::Board, _, Some((_, b))) => !(b.footprints.is_empty() && b.drawings.is_empty() && b.tracks.is_empty() && b.zones.is_empty() && b.points.is_empty()),
         _ => false,
     }
@@ -44,6 +45,10 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         | Action::RouteAttemptFinish
         | Action::RouteContinueFromEnd
         | Action::RouteFinish
+        | Action::RouteWidthNext
+        | Action::RouteWidthPrev
+        | Action::RouteViaSizeNext
+        | Action::RouteViaSizePrev
         | Action::RouteModeShove
         | Action::RouteModeWalkaround
         | Action::RouteModeHighlight
@@ -55,6 +60,14 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::DrawArcPosture | Action::DrawWidthUp | Action::DrawWidthDown | Action::DrawDeleteLastPoint if !super::super::tools::drawing_tool(s) => Some("Start a drawing tool first."),
         Action::EditLibFpInFpEditor if s.ui.view == View::Footprint => Some("The open footprint is a library footprint."),
         Action::EditLibFpInFpEditor if s.selected_footprint().is_none() => Some("Select a footprint first."),
+        Action::PlacePin | Action::SymbolLines | Action::PlaceText if s.ui.view != View::Symbol => Some("The symbol editor draws this."),
+        Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc if !matches!(s.ui.view, View::Symbol | View::Schematic) => Some("The schematic and symbol editors draw this."),
+        Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if !matches!(s.ui.view, View::Symbol | View::Schematic) => Some("The schematic and symbol editors do this."),
+        Action::DrawWires | Action::DrawBuses | Action::DrawGraphicLines | Action::PlaceJunction | Action::PlaceNoConnect | Action::PlaceLabel | Action::PlaceGlobalLabel | Action::PlaceHierLabel | Action::PlaceSymbol | Action::PlacePower | Action::PlaceSchText | Action::DrawSheet | Action::PlaceBusEntry if s.ui.view != View::Schematic => Some("The schematic editor draws this."),
+        Action::SheetUndoSegment | Action::SheetPosture if !super::super::tools::sheet_drawing(s) => Some("Start the wire tool first."),
+        Action::PlacePin | Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc | Action::SymbolLines | Action::PlaceText if s.ui.view == View::Symbol && s.symbol_editor.open.is_none() => Some("Open a symbol first."),
+        Action::PlacePin | Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc | Action::SymbolLines | Action::PlaceText if s.ui.view == View::Symbol && s.symbol_drawing_locked().is_some() => Some("The open symbol derives from another; its drawing is the parent's."),
+        Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if s.shown_selection().is_empty() => Some("Select something first."),
         Action::EditLibSymbol if s.ui.view == View::Symbol => Some("The open symbol is a library symbol."),
         Action::EditLibSymbol if s.selected_library_symbol().is_none() => Some("Select a symbol first."),
         Action::GroupEnter if s.selected_group().is_none() => Some("Select one group first."),

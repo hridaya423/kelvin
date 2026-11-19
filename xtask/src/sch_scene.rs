@@ -253,9 +253,10 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     let reference = PathBuf::from("D:/kelvin/ref/kicad");
     let root = PathBuf::from(env::var("SCH_SCENE_ORACLE").unwrap_or_else(|_| "D:/kelvin/oracle/sch-scene".to_string()));
     let target = env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".to_string());
-    let snap = Path::new(&target).join("debug").join("examples").join("sch_snap.exe");
+    let example = |profile: &str| Path::new(&target).join(profile).join("examples").join("sch_snap.exe");
+    let snap = if example("release").is_file() { example("release") } else { example("debug") };
     if !snap.is_file() {
-        eprintln!("{} is missing: build it with `cargo build -p kelvin-render --example sch_snap`", snap.display());
+        eprintln!("{} is missing: build it with `cargo build --release -p kelvin-render --example sch_snap`", snap.display());
         return ExitCode::FAILURE;
     }
     let script = root.join("raster.ps1");

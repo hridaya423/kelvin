@@ -1,15 +1,22 @@
 // Port of KiCad 10.0.8 eeschema/symbol_edit_frame.cpp (the symbol editor: the library tree beside a canvas that shows
 // the symbol) and common/lib_tree_model_adapter.cpp (UpdateSearchString: the rows of the tree under its filter).
 
+mod edit;
+mod parts;
 mod side;
+mod strip;
 mod tree;
 
+use std::collections::{HashMap, HashSet};
+
 use kelvin_engine::geom::V2;
+use kelvin_engine::kiid::Kiid;
 use kelvin_engine::properties::symbol_view::SymbolView;
 use kelvin_engine::core::Call;
 use kelvin_engine::library::symbol::pin_type_name;
 use kelvin_engine::sch::lib_symbol::{LibItem, LibSymbol, Pin, PowerKind, str_num_cmp_ignore_case};
 use kelvin_engine::sch::screen::SchItem;
+use kelvin_render::Handle;
 use kelvin_render::library::symbol_editor_scene;
 use rune::{El, TextEdit, Tx, el};
 use serde_json::json;
@@ -17,12 +24,15 @@ use serde_json::json;
 use super::chrome::hovered;
 use crate::theme::schematic::sheet_colors;
 use super::stage::{notice, slot};
+use super::tools::{self, SymbolDrawKind as DrawKind};
 use super::{List, SYMBOL, State, View};
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
+pub use parts::{Part, emphasize};
 pub use side::side;
+pub use strip::row_of as tool_strip;
 pub use tree::{TreeRow, panel};
 
 pub const WIDTH: f32 = 300.0;
@@ -55,9 +65,14 @@ pub struct SymbolEditor {
     pub keywords: String,
     pub filters: String,
     pub pin_rows: Vec<PinRow>,
+    pub number_width: f32,
+    pub next_pin: String,
     pub edited: bool,
     pub edit: Option<FieldEdit>,
     pub field_text: TextEdit,
+    pub parts: Vec<Part>,
+    pub owner: HashMap<Handle, usize>,
+    pub backgrounds: HashSet<Handle>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -69,6 +84,7 @@ pub struct FieldRow {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PinRow {
+    pub id: Kiid,
     pub number: String,
     pub name: String,
     pub kind: String,
@@ -406,7 +422,12 @@ impl State {
             _ => None,
         }).collect();
         pins.sort_by(|a, b| str_num_cmp_ignore_case(&a.number, &b.number));
-        editor.pin_rows = pins.into_iter().map(|pin| PinRow { number: pin.number.clone(), name: if pin.name == "~" { String::new() } else { pin.name.clone() }, kind: pin_type_name(pin.kind).replace('_', " ") }).collect();
+        editor.pin_rows = pins.into_iter().map(|pin| PinRow { id: pin.uuid, number: pin.number.clone(), name: if pin.name == "~" { String::new() } else { pin.name.clone() }, kind: pin_type_name(pin.kind).replace('_', " ") }).collect();
+        editor.number_width = (editor.pin_rows.iter().map(|row| row.number.chars().count()).max().unwrap_or(0) as f32 * 7.5 + 4.0).clamp(28.0, 80.0);
+        editor.next_pin = symbol.items.iter().filter_map(|item| match item {
+            LibItem::Pin(pin) => pin.number.parse::<u32>().ok(),
+            _ => None,
+        }).max().map_or(1, |largest| largest + 1).to_string();
         let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);
         let appearance = &self.ui.eeschema;
         let shown = symbol_editor_scene(&symbol, unit, body_style, |render| {
@@ -414,6 +435,9 @@ impl State {
             render.layer_colors = colors.into_iter().collect();
         });
         let editor = &mut self.symbol_editor;
+        editor.parts = shown.as_ref().map(|shown| parts::parts(&symbol, &shown.parts)).unwrap_or_default();
+        editor.owner = editor.parts.iter().enumerate().flat_map(|(k, part)| part.handles.iter().map(move |&h| (h, k))).collect();
+        editor.backgrounds = shown.as_ref().map(|shown| shown.backgrounds.clone()).unwrap_or_default();
         editor.drawn = shown.is_some();
         editor.extent = shown.as_ref().map(|shown| zoom_fit_box(shown.min, shown.max));
         let insets = self.panel_insets(View::Symbol);
@@ -427,6 +451,11 @@ impl State {
             let (min, max) = zoom_fit_box(shown.min, shown.max);
             canvas.fit(min, max, insets);
         }
+        if self.ui.view == View::Symbol {
+            let known: HashSet<Kiid> = self.symbol_editor.parts.iter().map(|part| part.id).collect();
+            self.selected.retain(|id| known.contains(id));
+        }
+        self.emphasize();
     }
 }
 
@@ -493,6 +522,43 @@ pub fn scene(s: &mut State, name: &str) {
             }
             s.refresh(false);
         }
+        "selected" | "selected-field" | "selected-all" | "tool-pin" | "tool-rectangle" | "tool-circle" | "tool-arc" | "tool-lines" => {
+            s.open_library_symbol("Device:R".into(), true);
+            stage_tool(s, name);
+        }
+        "de-morgan" => {
+            s.open_library_symbol_at("74xx:74LS00".into(), 1, 2, true);
+        }
+        "derived" => {
+            s.open_library_symbol("74xx:7400".into(), true);
+            s.run(super::keymap::Action::PlacePin);
+        }
+        "many-pins" => s.open_library_symbol("FPGA_Xilinx_Virtex7:XC7VX1140T-FLG1930".into(), true),
         _ => {}
+    }
+}
+
+fn stage_tool(s: &mut State, name: &str) {
+    let part = |s: &State, label: &str| s.symbol_editor.parts.iter().find(|p| p.label.starts_with(label)).map(|p| p.id);
+    match name {
+        "selected" => {
+            if let Some(id) = part(s, "Pin 1") {
+                s.select_symbol_part(id);
+            }
+        }
+        "selected-field" => {
+            if let Some(id) = part(s, "Field Reference") {
+                s.select_symbol_part(id);
+            }
+        }
+        "selected-all" => {
+            let ids = s.symbol_editor.parts.iter().map(|p| p.id).collect();
+            s.set_selection(ids);
+        }
+        "tool-pin" => tools::symbol_draw_scene(s, DrawKind::Pin, &[], (-30480, 0)),
+        "tool-rectangle" => tools::symbol_draw_scene(s, DrawKind::Rectangle, &[(15240, -12700)], (35560, 12700)),
+        "tool-circle" => tools::symbol_draw_scene(s, DrawKind::Circle, &[(25400, 0)], (38100, 0)),
+        "tool-arc" => tools::symbol_draw_scene(s, DrawKind::Arc, &[(20320, -12700), (30480, 0)], (20320, 12700)),
+        _ => tools::symbol_draw_scene(s, DrawKind::Polyline, &[(20320, -12700), (30480, -5080), (20320, 5080)], (30480, 15240)),
     }
 }

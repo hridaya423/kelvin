@@ -6,7 +6,7 @@ use super::{TreeRow, super::{State, View, open}};
 
 const PIC: &str = "D:/kelvin/symbol-editor/ui/pic_programmer/pic_programmer.kicad_pro";
 
-fn editor() -> Option<State> {
+pub(in crate::shell) fn editor() -> Option<State> {
     let path = Path::new(PIC);
     if !path.is_file() {
         return None;

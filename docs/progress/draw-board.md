@@ -5,17 +5,43 @@ Lane `board`, branch `t3/footprint-editor-tools`, build directory `C:/kelvin-bui
 ## UX decisions (written before the code; rule of 2026-11-19 18:05)
 
 - Who and how often: a board designer who draws the board outline, silkscreen, fab and courtyard graphics: a few dozen shapes per board, in bursts. The shortest path is the hotkey, one click per point, no dialog. Nothing may sit between the hotkey and the first point.
-- The mistake that costs most is a shape on the wrong layer. The layer and the line width are therefore always in the status strip ("Draw Lines · Edge.Cuts · 0.05 mm"), and the preview draws in the colour of the active layer. The layer keys keep working during a draw, and a shape commits on the layer that is active at the second click (KiCad commits the layer of the tool's item at the time of the click).
+- The mistake that costs most is a shape on the wrong layer. The layer (left of the strip) and the line width (in the tool text, "Draw Lines · 0.05 mm") are therefore always in the status strip, and the preview draws in the colour of the active layer. The layer keys keep working during a draw, and a shape commits on the layer that is active at the second click (KiCad commits the layer of the tool's item at the time of the click).
 - Before the first click the strip says what to click ("click the first point"); after it, what the next click does ("click the next point · double-click or Esc to finish").
 - Readout next to the cursor as `TWO_POINT_ASSISTANT` shows it: line length and angle, rectangle width and height, circle radius; the same card as the ruler.
 - Cancel works as in KiCad: Esc with a shape started drops that shape, a second Esc leaves the tool. Backspace removes the last point of a line chain.
-- Keyboard flow complete: Ctrl+Shift+L, Ctrl+Shift+C, Ctrl+Shift+A for line, circle, arc (KiCad's keys; rectangle has none in KiCad and gets the palette and menu); Shift while moving disables the grid snap (as everywhere); Ctrl while moving limits the angle to 45° for rectangle and circle. For a line and an arc the angle limit follows `editing.pcb_angle_snap_mode`, whose default is direct (no limit), and Ctrl turns it off (`drawShape`, `drawArc`). Shift+plus and Shift+minus change the line width, `/` switches the arc posture, Backspace removes the last point.
+- Keyboard flow complete: Ctrl+Shift+L, Ctrl+Shift+C, Ctrl+Shift+A for line, circle, arc (KiCad's keys; rectangle has none in KiCad and gets the palette and menu); Shift while moving disables the grid snap (as everywhere); Ctrl while moving limits the angle to 45° for rectangle and circle. For a line and an arc the angle limit follows `editing.pcb_angle_snap_mode`, whose default is direct (no limit), and Ctrl turns it off (`drawShape`, `drawArc`). `]` and `[` change the line width (KiCad: Ctrl+plus and Ctrl+minus), `/` switches the arc posture, Backspace removes the last point.
 - Result is one undo step per shape with the toast that every committed change gets.
 
 ## States
 
-Written with the code; each state has a scene and a judged snapshot (see Reports in `lane-board.md`).
+Snapshots in `D:/kelvin/snaps/board/`, all judged by eye (2026-11-19):
 
-## Status
+- Waiting (`draw-idle`): the strip reads "Draw Lines · 0.381 mm · click the first point" (the layer is at the left of the strip).
+- Line chain (`draw-line`), rectangle (`draw-rectangle`), circle (`draw-circle`): the preview in the colour of the active layer over a dark halo, the readout card by the cursor (length and angle; x and y; radius).
+- Arc, three steps: radius guide circle and the radius line while the start is set (`draw-arc-radius`, readout radius and angle), then the arc with both radius lines (`draw-arc`, readout sweep and angle).
+- Committed (`draw-line-commit`, `draw-rectangle-commit`, `draw-arc-commit`): the shape stays, the toast "Draw a rectangle · 1 item changed" with Undo, the history row, the strip back to "click the first point".
+- Live runs from the keyboard (scripts `draw_chain`, `draw_finish`, `draw_back`, `draw_key` in `D:/kelvin/board-ui/scripts`; snapshot `draw-live-sheet.png`): two segments committed and the rubber band for the third; a double click ends the chain; Backspace takes the last segment back (the history row shows the undone step hollow); Ctrl+Shift+C starts the circle tool and the first click places the centre.
 
-Not started in code at the time of writing this file.
+## Faults found and corrected
+
+- The first snapshots drew the preview on the copper layer and it vanished among the tracks: the scene looked for `F.SilkS`, which this project calls `F.Silkscreen`. Corrected, and the preview has a dark halo so that it reads over copper of its own colour.
+- The readout showed an empty box for theta: the embedded mono font has no Greek letters. The label is "angle" (and "sweep" for the arc's delta theta), in the drawing tools and in the measure tool, which had the same fault.
+- The key scripts did not start the tool (the script format takes modifiers as flags and `Backspace` as a capitalised name); the scripts, not the tool, were wrong.
+
+## Decisions
+
+- Keys: KiCad's keys for line, circle and arc in both presets. Width keys: KiCad's are Ctrl+plus and Ctrl+minus, which Kelvin's zoom keys take in the Kelvin preset, so the Kelvin preset uses `]` and `[`. Backspace and `/` are shared with the routing tool; the active tool decides, as `ACTION_MANAGER::RunHotKey` does.
+- The preview draws in the colour of the active layer at 0.8 opacity, as the router's preview does.
+- Not read yet: `editing.pcb_angle_snap_mode` (the app treats it as direct, KiCad's default) and the clamp of far points (`getClampedCoords`).
+- Open in this slice: Draw Bezier, Polygons (graphic), Text and Text Box, Vias, Zones, Rule Areas, Dimensions, Place Point, the footprint editor's own drawing (its commands are `footprint_item.*`), the right-click menu of the tool, the properties dialog during a draw (`E`).
+
+## design-slop audit (audit mode, 2026-11-19)
+
+Checked on the `draw-*` snapshots and the live sheet. The surface is a dense desktop tool with no marketing parts, so the checks were: invented decoration, a card where a plain label does, colour outside the theme, state that the picture hides.
+
+- No gradient, glow, blob, icon card, pill or emoji. The only new surface is the readout card, which is the ruler's card (same surface, same mono type, same placement rule away from the origin).
+- Colour: the shape takes the layer colour, the guides take the theme's accent at 0.6, the halo takes the theme's ground. No colour literal.
+- State: tool, layer, width and the next click are in the strip; the shape and the numbers are at the cursor. Nothing hides the state.
+- Faults found and corrected: preview lost over same-colour copper (halo); empty glyph box for theta (label words).
+- Fault found at 900 px width and half-corrected: the strip line ran off the right edge. The layer name left the tool text (the strip shows the active layer at its left already) and the hints are shorter ("click the next point · Esc ends"). At 900 px the right edge still cuts "Kelvin keys" and "Edited" while a tool shows its text: the right cluster of `hud.rs` does not shrink, and the routing tool's text has the same fault. Left open: a shrinking, clipped tool text in the strip (a change of the status strip, outside this slice).
+- Faults left: the first point of a line has no marker of its own until the rubber band leaves it; KiCad shows none either.

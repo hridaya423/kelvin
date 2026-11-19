@@ -13,7 +13,9 @@ mod measure;
 mod route;
 mod select;
 mod sheet;
+mod sheet_draw;
 mod symbol;
+mod symbol_draw;
 
 use kelvin_app::canvas::Canvas;
 use kelvin_engine::geom::V2;
@@ -25,6 +27,8 @@ use super::keymap::Action;
 use super::{BOARD, FOOTPRINT, State, View};
 
 pub use board::{BoardEditor, description, engine_item};
+pub use sheet_draw::Kind as SheetDrawKind;
+pub use symbol_draw::Kind as SymbolDrawKind;
 pub use filter::Row;
 pub use grid::Anchor;
 pub use select::{Area, Modifiers, Picked};
@@ -60,10 +64,12 @@ pub fn editor(s: &State) -> &'static dyn Editor {
 }
 
 fn editing(s: &State) -> bool {
-    matches!(s.ui.view, View::Board | View::Schematic | View::Footprint)
+    matches!(s.ui.view, View::Board | View::Schematic | View::Footprint | View::Symbol)
 }
 
 pub enum Active {
+    SymbolDraw(symbol_draw::Draw),
+    SheetDraw(sheet_draw::Draw),
     Measure(measure::Measure),
     Move(edit::Move),
     Route(route::Route),
@@ -112,6 +118,8 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         return;
     }
     match s.tools.active {
+        Some(Active::SymbolDraw(_)) => symbol_draw::primary(s, d, tx),
+        Some(Active::SheetDraw(_)) => sheet_draw::primary(s, d, tx),
         Some(Active::Measure(_)) => measure::primary(s, d, tx.mods()),
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
@@ -135,6 +143,8 @@ pub fn secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
 pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
     s.ui.pointer = Some(point);
     let changed = match s.tools.active {
+        Some(Active::SymbolDraw(_)) => symbol_draw::moved(s, point, tx.mods()),
+        Some(Active::SheetDraw(_)) => sheet_draw::moved(s, point, tx.mods()),
         Some(Active::Measure(_)) => measure::moved(s, point, tx.mods()),
         Some(Active::Move(_)) => edit::moved(s, point, tx.mods()),
         Some(Active::Route(_)) => route::moved(s, point, tx.mods()),
@@ -153,6 +163,8 @@ pub fn cancel(s: &mut State) {
         return;
     }
     match &mut s.tools.active {
+        Some(Active::SymbolDraw(_)) => symbol_draw::cancel(s),
+        Some(Active::SheetDraw(_)) => sheet_draw::cancel(s),
         Some(Active::Measure(m)) if m.measuring() => m.cancel(),
         Some(Active::Move(_)) => edit::cancel(s),
         Some(Active::Route(_)) => route::cancel(s),
@@ -176,7 +188,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.tools.select.lasso.is_some() {
         return select::lasso_key(s, ev);
     }
-    false
+    symbol_draw::on_key(s, &ev.key, tx) || sheet_draw::on_key(s, &ev.key)
 }
 
 pub fn start_measure(s: &mut State) {
@@ -193,6 +205,55 @@ pub fn start_move(s: &mut State) {
     {
         s.tools.select.cancel();
         edit::start(s, point, false);
+    }
+}
+
+pub fn start_symbol_draw(s: &mut State, kind: SymbolDrawKind) {
+    symbol_draw::start(s, kind);
+}
+
+pub fn symbol_draw_scene(s: &mut State, kind: SymbolDrawKind, points: &[(i32, i32)], cursor: (i32, i32)) {
+    let to = |&(x, y): &(i32, i32)| V2::new(x, y);
+    s.tools.active = Some(Active::SymbolDraw(symbol_draw::Draw::rigged(kind, points.iter().map(to).collect(), to(&cursor))));
+}
+
+pub fn start_sheet_draw(s: &mut State, kind: SheetDrawKind) {
+    sheet_draw::start(s, kind);
+}
+
+pub fn start_symbol_place(s: &mut State, lib_id: String, power: bool) {
+    sheet_draw::start_placing(s, lib_id, power);
+}
+
+pub fn sheet_draw_scene_cursor(s: &mut State, at: (i32, i32)) {
+    sheet_draw::put_cursor(s, V2::new(at.0, at.1));
+}
+
+pub fn sheet_draw_action(s: &mut State, a: Action) -> bool {
+    sheet_draw::action(s, a)
+}
+
+pub fn sheet_drawing(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::SheetDraw(d)) if d.drawing())
+}
+
+pub fn sheet_drawing_kind(s: &State) -> Option<SheetDrawKind> {
+    match &s.tools.active {
+        Some(Active::SheetDraw(d)) => Some(d.kind()),
+        _ => None,
+    }
+}
+
+pub fn sheet_draw_scene(s: &mut State, kind: SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
+    let to = |&(x, y): &(i32, i32)| V2::new(x, y);
+    let points: Vec<V2> = points.iter().map(to).collect();
+    s.tools.active = Some(Active::SheetDraw(sheet_draw::Draw::rigged(kind, &points, to(&cursor), anchored)));
+}
+
+pub fn drawing(s: &State) -> Option<SymbolDrawKind> {
+    match &s.tools.active {
+        Some(Active::SymbolDraw(d)) => Some(d.kind()),
+        _ => None,
     }
 }
 
@@ -274,6 +335,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 
 pub fn overlay(s: &State) -> Vec<El> {
     match &s.tools.active {
+        Some(Active::SymbolDraw(d)) => symbol_draw::overlay(s, d),
+        Some(Active::SheetDraw(d)) => sheet_draw::overlay(s, d),
         Some(Active::Measure(m)) => measure::overlay(s, m),
         Some(Active::Move(m)) => edit::overlay(s, m),
         Some(Active::Route(r)) => route::overlay(s, r),
@@ -298,6 +361,8 @@ pub fn status(s: &State) -> Option<String> {
         return Some(draw::status(s, d));
     }
     let action = match &s.tools.active {
+        Some(Active::SymbolDraw(d)) => d.kind().action(),
+        Some(Active::SheetDraw(d)) => d.kind().action(),
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
@@ -310,6 +375,8 @@ pub fn status(s: &State) -> Option<String> {
     Some(match &s.tools.active {
         Some(Active::Route(r)) if r.routing() => format!("{name} · {}", s.tools.router_mode.label()),
         Some(Active::Route(_)) => format!("{name} · {} · click a pad, via or track to start", s.tools.router_mode.label()),
+        Some(Active::SymbolDraw(d)) => format!("{name} · {}", d.hint()),
+        Some(Active::SheetDraw(d)) => format!("{name} · {}", d.hint()),
         _ => name,
     })
 }

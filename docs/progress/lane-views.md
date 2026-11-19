@@ -188,6 +188,11 @@ Newest first (rule 17 of `docs/briefs/lanes.md`).
 
 ## For the orchestrator
 
+2026-11-19 21:50: colour check of the 3D view against `kicad-cli pcb render` (open question of 17:54). The bright green bodies come from the models' own materials and `kicad-cli` draws them the same way (`D:/kelvin/oracle/3d-render-models/pic_programmer/compare-top.png`); the copper differs in brightness only, (255,255,70) in Kelvin against (245,215,35) in `kicad-cli`, because Kelvin follows the OpenGL renderer and `kicad-cli` the ray tracer.
+No change needed; the scene is the gate's state ("Follow plot settings", stackup colours off).
+
+2026-11-19 21:50: STEP hang, one more case. `DVI-D_Molex_74320-4004_Horizontal.step` stalls for over 60 s in `to_compressed_shell` of one shell (the meshing of all faces printed before it takes 0.000 s each). Cause is being found; no limit is added until it is known.
+
 2026-11-19 17:14: STEP reader. Evidence is in `docs/progress/3d-model.md`. I propose the `truck` crates (`truck-stepio`, `truck-meshalgo`; Apache-2.0; 135 packages with their dependencies, two of them old: `nom` 3.2.1, `quick-xml` 0.22.0) plus a colour pass of our own, and no OpenCASCADE binding for now. I add no dependency to the workspace until you answer; the next slices of this lane do not need it (VRML export of the board in memory; scopes 3 to 5).
 
 Answered at 07:14: the IDF palette counter per model cache is accepted (the difference from KiCad's GUI is in the note

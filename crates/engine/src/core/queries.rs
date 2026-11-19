@@ -9,7 +9,7 @@ use super::design::DocId;
 use crate::sim::simulator::queries as sim;
 use super::{
     CommandError, Engine, calc, drawing_sheet, drc_rules, item_properties, library, listing, pcb_item, pcb_property, sch_annotate, sch_cvpcb,
-    sch_fields, sch_fields_table, sch_find, sch_grid, sch_item, variants,
+    sch_fields, sch_fields_table, sch_find, sch_grid, sch_item, sch_terminal, variants,
 };
 
 pub struct QueryDef {
@@ -107,6 +107,7 @@ pub static QUERIES: &[QueryDef] = &[
     sch_annotate::ANNOTATION_CHECK,
     crate::pcb::model3d::BOARD_MODEL3D,
     sch_grid::GRID_SNAP,
+    sch_terminal::TERMINAL_POINT,
     sch_fields::SYMBOL_FIELDS,
     sch_fields_table::SYMBOL_FIELDS_TABLE,
     sch_find::SCHEMATIC_FIND,
@@ -118,6 +119,8 @@ pub static QUERIES: &[QueryDef] = &[
     super::inspection::INSPECT_CLEARANCE,
     super::inspection::INSPECT_CONSTRAINTS,
     super::inspection::INSPECT_VIOLATION,
+    super::inspection::DIFF_FOOTPRINT,
+    super::sch_inspection::DIFF_SYMBOL,
     sch_cvpcb::FOOTPRINT_ASSIGNMENTS,
     sch_cvpcb::FOOTPRINT_CANDIDATES,
     sch_cvpcb::FOOTPRINT_AUTO_ASSOCIATE,

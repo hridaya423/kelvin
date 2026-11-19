@@ -2,6 +2,50 @@
 
 Branch `t3/schematic-edit-commands`. Build directory `C:/kelvin-build/target-sch-edit` since 19:08 on 2026-11-17 (the old one, `D:/kelvin/target-sch-edit`, stays for the orchestrator to remove). Every cargo command uses `-j 4`, `TMP=D:/kelvin/tmp`, `TEMP=D:/kelvin/tmp`, `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`, and builds `-p kelvin-engine -p kelvin-cli -p xtask`. Oracle work goes to `D:/kelvin/oracle/sch-edit/`. Keep edits to `core/args.rs`, `commands.rs`, `commit.rs`, `design.rs`, `mod.rs`, `queries.rs`, and `xtask/src/core.rs` append-only: pcb-edit merges on top.
 
+## App tools slice 1 (2026-11-19 22:30, lane `schematic`): the schematic view's drawing tools
+
+Who: someone who draws a schematic. How often: wires, labels, junctions many times a minute; the rest less. Shortest path:
+the KiCad key (W, B, I, J, Q, L, Ctrl+L, H), click, click, double-click, Enter or a pin ends the chain; the tool stays.
+
+Built: `shell/tools/sheet_draw.rs` (wire, bus, graphic line in the 90-degree mode of `computeBreakPoint`; `/` turns the
+corner; Backspace undoes a segment; junction and no-connect flags place on one click; labels open the `label.add` form
+with kind and place filled), `shell/sheet_strip.rs` (the tool strip below the tab bar), actions `DrawWires`, `DrawBuses`,
+`DrawGraphicLines`, `PlaceJunction`, `PlaceNoConnect`, `PlaceLabel`, `PlaceGlobalLabel`, `PlaceHierLabel`,
+`SheetUndoSegment`, `SheetPosture`; Rotate and Mirror (R, Shift+R, X, Y) act on the sheet selection through `item.rotate`
+and `item.mirror`; Delete already worked. The keymap got `Scope::Sheet`, `Scope::Symbol` and `Area::Symbol`, so the sheet's
+P (power symbol, later) and the symbol editor's P (pin) do not share a scope. Engine: the query `terminal.point`
+(`SCH_SCREEN::IsTerminalPoint`), which the wire tool asks when a click may end the chain; `grid.snap` gives the cursor.
+
+Open in this slice: place symbol and power symbol (A, P), text, sheets, sheet pins, bus entries, shapes, the free and 45
+degree line modes, the sheet-pin forced horizontal leg of `computeBreakPoint`, the second click of a label (KiCad opens the
+form, then the label follows the cursor; here the form places it at the first click), the properties dialog on double click.
+
+Snapshots judged (`D:/kelvin/symbol-editor/ui/snaps/`): `sheet-tool-wire-start`, `sheet-tool-wire`, `sheet-tool-wire-bent`,
+`sheet-tool-junction`, `sheet-tool-no-connect`. Fault found and corrected: the strip touched the tab bar at 1440 px (it sits
+below the tabs now). Tests: 5 in `sheet_draw` (corner posture, click, posture key, undo segment, one wire command and one
+undo step with a terminal point, rotate and undo on pic_programmer), 2 in `sch_terminal`, the keymap conflict test.
+
+### Text, sheets, bus entries and shapes on the sheet (2026-11-19 23:40)
+
+`sheet_draw.rs` grew Text (T, the `text.add` form with the place filled), Draw Hierarchical Sheets (S; two corners, then the `sheet.add` form with
+`at` and `size` filled), Place Wire to Bus Entries (Z; R, Shift+R, X, Y turn the entry through the four diagonals), and Draw Rectangles, Circles and
+Arcs (`shape.add`; rectangle and circle also by drag). The three shape actions are the symbol editor's actions: one row each, in both views.
+The strip groups its 16 tools: symbols, wiring, labels and sheet, graphics. Snapshots judged: `sheet-tool-rectangle`, `sheet-tool-arc`,
+`sheet-tool-sheet`, `sheet-tool-bus-entry`; fault corrected: the 16 tools ran on without a gap (dividers between the groups). Test:
+`a_rectangle_and_a_bus_entry_are_one_command_each`. Open: sheet pins (the click over a sheet, `sheet_pin.add`), Bezier, text boxes, tables, images,
+rule areas, the second click of text and labels; Properties on double click.
+
+### Place Symbols and Place Power Symbols (2026-11-19 23:10)
+
+`shell/chooser.rs`: the symbol chooser (A, P; P starts with the filter `power `). The filter runs the engine's `library_search` on every edit
+(first search 0.6 s while the libraries load); Up and Down move, Enter or a press picks. The picked symbol becomes the placement tool
+(`Kind::Symbol`, `Kind::Power` in `sheet_draw.rs`): the canvas shows the engine's own preview of `symbol.place` at the snapped cursor
+(the scene of `preview_batch_with`, the changed items highlighted), R and Shift+R turn it, X and Y mirror it, a click places it with
+annotation and the tool stays, Esc leaves and restores the scene. Snapshots judged: `sheet-chooser`, `sheet-chooser-power`,
+`sheet-chooser-empty`, `sheet-chooser-none`, `sheet-tool-symbol`; faults corrected: library column cut ("Amplifier_Operati..."), "1 pins".
+Open: a symbol preview and the footprint, fields and unit choices of KiCad's chooser; recent and favourite symbols; mirror about both axes;
+a larger filter history. Test: `the_chooser_finds_a_symbol_and_the_placement_tool_places_it_turned`.
+
 ## Slice 7 (2026-11-19, lane `schematic`, round 2): annotation records and messages, single replace
 
 The three items of the orchestrator's 06:12 order, from lane shell's Annotate and Find dialogs. Done in slice 7

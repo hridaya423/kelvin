@@ -258,6 +258,10 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::RouteAttemptFinish => ("route.attempt_finish", json!({})),
         Action::RouteContinueFromEnd => ("route.continue_from_end", json!({})),
         Action::RouteFinish => ("route.finish", json!({})),
+        Action::RouteWidthNext => ("route.set_sizes", json!({ "choice": "track_width_next" })),
+        Action::RouteWidthPrev => ("route.set_sizes", json!({ "choice": "track_width_prev" })),
+        Action::RouteViaSizeNext => ("route.set_sizes", json!({ "choice": "via_size_next" })),
+        Action::RouteViaSizePrev => ("route.set_sizes", json!({ "choice": "via_size_prev" })),
         Action::RouteModeShove | Action::RouteModeWalkaround | Action::RouteModeHighlight | Action::RouteModeCycle => {
             let mode = match a {
                 Action::RouteModeShove => Mode::Shove,

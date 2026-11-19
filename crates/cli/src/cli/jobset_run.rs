@@ -59,7 +59,7 @@ pub fn run(job: &JobsetRun, out: &mut Outcome) -> i32 {
         return ERR_INVALID_INPUT_FILE;
     }
     let jobset = fs::read_to_string(&job.jobset_file).ok().and_then(|text| Jobset::parse(&text).ok()).unwrap_or_else(|| Jobset::new(Vec::new(), Vec::new()));
-    let variables = project_path_variables(&project);
+    let variables = project_path_variables(&project, &Default::default());
     let mut runner = Runner { project, variables, bail: job.stop_on_error, out, schematic_plots: Vec::new() };
     let mut code = EXIT_OK;
     if job.output_key.is_empty() {

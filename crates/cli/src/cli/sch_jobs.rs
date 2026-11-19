@@ -64,7 +64,7 @@ pub fn erc(job: &SchErc, out: &mut Outcome) -> Result<i32, CliError> {
     };
     let json = job.rc.format == RcFormat::Json;
     let file = Path::new(&job.rc.filename);
-    let Ok((report, violations)) = erc::report_file(file, job.rc.severity, units, json) else {
+    let Ok((report, violations)) = erc::report_file(file, job.rc.severity, units, json, &job.base.var_overrides) else {
         out.err("Failed to load schematic");
         return Ok(ERR_INVALID_INPUT_FILE);
     };

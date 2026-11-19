@@ -232,8 +232,8 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
         output_file: String::new(),
         variant,
     };
-    let sheet_list = sheet_list(&schematic, plot);
     let earlier_sheet_lists = job.earlier_plots.iter().map(|earlier| sheet_list(&schematic, earlier)).collect();
+    let sheet_list = sheet_list(&schematic, plot);
     SchPlotSession {
         schematic,
         sheet_list,

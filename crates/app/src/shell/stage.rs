@@ -150,6 +150,24 @@ impl State {
         }
     }
 
+    /// `EDA_DRAW_FRAME::FocusOnLocation` at the middle of the selection: the view centres it when it is outside the
+    /// viewport less a tenth of its width at each edge.
+    pub fn focus_on_selection(&mut self) {
+        let Some((lo, hi)) = self.selection_bounds() else { return };
+        let insets = self.panel_insets(self.ui.view);
+        let canvas = &mut self.canvases[index_of(self.ui.view)];
+        let viewport = canvas.viewport();
+        let (a, b) = (canvas.world_at([0.0, 0.0]), canvas.world_at(viewport));
+        let (x0, x1, y0, y1) = (a[0].min(b[0]), a[0].max(b[0]), a[1].min(b[1]), a[1].max(b[1]));
+        let margin = (x1 - x0) / 10.0;
+        let at = [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0];
+        let inside = at[0] >= x0 + margin && at[0] <= x1 - margin && at[1] >= y0 + margin && at[1] <= y1 - margin;
+        if !inside {
+            let scale = canvas.points_per_nm;
+            canvas.jump_to((canvas.centring(lo, hi, insets, scale), scale));
+        }
+    }
+
     /// Centres the selection and zooms as KiCad's cross-probe does, so a small part shows with the circuit around it.
     pub fn cross_probe(&mut self, animate: bool) {
         if let Some((lo, hi)) = self.selection_bounds() {

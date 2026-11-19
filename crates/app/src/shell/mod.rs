@@ -181,6 +181,7 @@ pub struct State {
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: viewer3d::Viewer3d,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
+    pub find: crate::dialogs::sch::find::Tool,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -299,6 +300,7 @@ impl State {
             ds: None,
             viewer3d: viewer3d::Viewer3d::default(),
             rule_editor: None,
+            find: crate::dialogs::sch::find::Tool::default(),
         }
     }
 }
@@ -713,7 +715,7 @@ impl State {
         }
     }
 
-    fn engine_call(&mut self, call: Call) {
+    pub(crate) fn engine_call(&mut self, call: Call) {
         let Some(engine) = self.engine.as_mut() else { return };
         match engine.apply_batch(&[call]) {
             Ok(applied) if applied.diff.is_empty() => {}
@@ -775,6 +777,7 @@ impl State {
                 self.ui.palette_open = !self.ui.palette_open || a == Action::Find;
                 self.ui.query = TextEdit::new(if a == Action::Find { "@" } else { "" });
                 self.ui.palette_index = 0;
+                crate::dialogs::remember(self);
                 self.palette.form = None;
             }
             Action::TogglePanels => self.ui.panels = !self.ui.panels,
@@ -909,6 +912,11 @@ impl State {
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
+            Action::Annotate => crate::dialogs::open(self, &crate::dialogs::sch::ANNOTATE),
+            Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
+            Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
+            Action::FindNext => crate::dialogs::sch::find::next(self, false),
+            Action::FindPrevious => crate::dialogs::sch::find::next(self, true),
             Action::SchematicSetup => self.open_setup(crate::setup::Kind::Schematic),
             Action::DsInspector | Action::DsPreviewSettings | Action::DsNormalMode | Action::DsEditMode | Action::DsAppend => {}
             Action::ShowCalculator => {

@@ -280,10 +280,11 @@ fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tal
                 tally.steps += 1;
                 tally.set_steps += calls.iter().filter(|call| call.command == "item.set").count();
             }
-            Err(_) => {
+            Err(error) => {
                 tally.rejected += 1;
-                if render(engine) != before {
-                    tally.failures.push(format!("{name}: refused {calls:?} changed the design"));
+                let after = render(engine);
+                if after != before {
+                    tally.failures.push(format!("{name}: refused {calls:?} ({error}) changed the design: {}", first_difference(&before, &after)));
                     return false;
                 }
             }

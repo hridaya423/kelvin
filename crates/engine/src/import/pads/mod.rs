@@ -15,3 +15,6 @@ mod pcb_io_pads_routes;
 pub mod sch_parser;
 mod sch_parser_parts;
 pub mod sch_types;
+pub mod sch_symbol_builder;
+pub mod sch_symbol_power;
+pub mod sch_io;

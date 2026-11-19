@@ -29,12 +29,12 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 2, scope: import-easyeda (the Std and Pro footprint libraries through `fp upgrade`; code on `cca6d4ce`, building).
+Round 2, scope: import-cadstar-pads, part C2 (`loadLibPart` and `loadSymdef` of `cadstar_sch_archive_loader.cpp`).
 
 ## Next three steps
 
-1. import-easyeda: build `cca6d4ce`; gates `cargo xtask import-compare easyedajlcedastd` and `easyedajlcedapro`, now with the footprint libraries (Std: the 2 board `.json` files and the backup `.zip`; Pro: every corpus `.zip`, `.epro` and `.elibz`, first plugin wins); `eagle` 8 of 8 again (its library oracle moves to `<path>.fp`). Then the progress file and the parity rows of the Std and Pro rows.
-2. import-cadstar-pads: part C2 (`loadSymdef` and its helpers, plan in `docs/progress/import-cadstar-pads.md`), then C3 (the schematic load).
+1. import-cadstar-pads C2: port the rest of `loadLibPart`, then `loadSymdef` with `loadLibrarySymbolShapeVertices`, `SHAPE::ConvertToPolySet`, `fixUpLibraryPins`, `applyTextSettings`, `applyTextCodeIfExists`, `applyToLibraryFieldAttribute`, `FixTextPositionNoAlignment` for schematic text, `addNewFieldToSymbol`, `setFootprintOnSymbol` and the getters, into `import/cadstar/sch_loader*.rs`. The engine has the schematic text and symbol bounding boxes (`sch/bounding_box.rs`).
+2. The C2 oracle: a private `.csa` with a `LIBRARY` section of hand-written symbol definitions (figures of each shape type, terminals, texts, attribute locations), beside a copy of a parts library that names them, through `sym upgrade`; gate `import-compare cadstarschematicarchive`.
 3. ipc-api round 2 (GetConnectedItems and the next unported handlers, `docs/progress/ipc-api.md`), then vcs: the UI under `crates/app/src/vcs/` (rule 13).
 
 ## Orchestrator, 2026-11-19 01:12: what the next report must hold (answered in the report of 02:00, below)
@@ -50,6 +50,12 @@ Round 2, scope: import-easyeda (the Std and Pro footprint libraries through `fp 
 Two tool descriptions outside this lane lost their line continuations, as two vcs ones did (fixed here in `core/vcs.rs`): `item.set` in `crates/engine/src/core/commands.rs:118` and `item.properties` in `crates/engine/src/core/queries.rs:143` hold runs of 23 spaces inside the text. The MCP server sends them to agents as they are.
 
 ## Last report
+
+Report of 2026-11-19, 03:00 (two slices; `dev-next` is still `8ec3e9ef`, already merged):
+
+- import-easyeda slice 3 (the Std and Pro footprint libraries through `fp upgrade`), code `ddae4e24`, head `aef5804e`. `import-compare easyedajlcedastd` equal 3 of 6: the 3 boards; on the 3 libraries kicad-cli 10.0.8 crashes (0xC0000005) in `PAD::Flip`, which calls `GetBoard()->FlipLayer` on a library footprint that has no board, at the first bottom-side footprint; Kelvin's library holds every footprint file kicad-cli wrote before the crash, equal (40 footprints), and saves the flipped rest. `import-compare easyedajlcedapro` equal 10 of 11: 4 boards, 6 libraries (the 4 Pro projects, 230 footprints; 2 foreign `.zip` files that both tools refuse); the eleventh is the Std crash case. Gate exit 0 for both. Harness: a library case is kept under `<path>.fp`; a kicad-cli crash counts apart and must hold what kicad-cli wrote. Found the cause of the earlier `sym upgrade` stdout surprise: `REPORTER::Report( const char*, SEVERITY )` drops the severity; `fp upgrade` prints "Unable to convert library" on stdout for the same reason. Parity: EasyEDA Std board and library, Pro project: done.
+- import-cadstar-pads (the CADSTAR PCB archive as a footprint library), head `8644c69b`. `import-compare cadstar` equal 6 of 6 (3 boards, 3 libraries: 1 footprint, and 2 board archives that both tools refuse). `import-qa-cadstar` 0 failures. `eagle` 8 of 8. Parity: the CADSTAR PCB note now names the libraries.
+- Tests on `8644c69b`: 1,317 passed, 0 failed, 2 ignored, in 19 binaries.
 
 Report of 2026-11-19, 02:00 (two slices, and the answers to the orchestrator's message of 01:12):
 

@@ -151,7 +151,7 @@ fn read_schematic(file: &Path) -> Result<String, CommandError> {
 /// sheet drawn from a file loads into the new sheet, whose uuid no legacy instance path holds, and skips the library
 /// checks.
 fn load_sheet_from_file(commit: &mut Commit, file: &Path, text: &str, current: &KiidPath, source: Source, contents: bool) -> Result<Screen, CommandError> {
-    let mut screen =
+    let screen =
         crate::sch::parse_schematic(text).map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", file.display())))?;
     let symbols = || {
         screen.items.iter().filter_map(|item| match item {

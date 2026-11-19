@@ -351,8 +351,8 @@ impl EdaShape {
 
     fn arc_angles(&self) -> (EdaAngle, EdaAngle) {
         let c = self.shape_center_simple();
-        let start = EdaAngle::from_vector((self.start.x - c.x) as f64, (self.start.y - c.y) as f64);
-        let mut end = EdaAngle::from_vector((self.end.x - c.x) as f64, (self.end.y - c.y) as f64);
+        let start = EdaAngle::from_vector(self.start.x.wrapping_sub(c.x) as f64, self.start.y.wrapping_sub(c.y) as f64);
+        let mut end = EdaAngle::from_vector(self.end.x.wrapping_sub(c.x) as f64, self.end.y.wrapping_sub(c.y) as f64);
         if end == start {
             end = start + super::trigo::ANGLE_360;
         }

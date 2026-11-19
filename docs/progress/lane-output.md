@@ -114,6 +114,22 @@ engine library 1,007, engine integration 12 + 12 + 6 + 3 + 13, xtask 3).
   `done` now in `08-formats.md` (239 and 0); kicadsexpr too (238 and 1: `nested_groups`, where KiCad orders group
   members by heap address).
 - cli-jobs: the interf_u PNG bytes stay open; the decision is in `plot.md`, "Bitmaps".
+- plot-2 tree order (`511aea3e`, `31386219`, `fed5c628`): the R-tree replay inserts a parsed text with the variables
+  of the placeholder sheet of `CreateDefaultScreens`, a symbol of an old file with its parsed fields until the second
+  `UpdateLocalLibSymbolLinks`, and a wire, bus or bus entry with the default net class width (a clean new item; -1
+  for a class without one). `4127cc9b`: a PNG keeps its alpha channel only when a pixel is not opaque (wxImage), so
+  the `issue19646` PDF has no `/SMask`. Gates on `fed5c628` (`qa/data/eeschema`): SVG 225 equal, 2 in pixels, 1
+  different; PDF 112 and 1; PS and DXF 227 and 1; the one file is `legacy_pot` (schematic lane). Demos unchanged.
+  netlist-compare on `fed5c628`: spice and spicemodel 229 equal, 5 different (the legacy SPICE roots), was 226 and 8;
+  `a008064b` gives the netlist's load trees the parsed symbols too (not yet measured). Details: `plot.md`, "Output
+  lane, round 1: parse-time boxes in the tree replay".
+- `dev-next` `72dbd027` merged (`b365d95f`, fix `4dd2b4b0`). Decisions: the netlist job keeps `load_with_variant` and
+  `ERR_UNKNOWN` for a failed write (`JobExportNetlist`), with dev-next's annotation and sheet-name warnings before the
+  write; the board outline keeps the lane's inferred outline (`ComputeBoundingBox`) and takes dev-next's error
+  handler, so the DRC outline and creepage callers lose their footprint-box argument and the outline marker centre is
+  `compute_bounding_box( false, true )`; dev-next's wrapping arc box moved to `EdaShape::compute_arc_bbox`; dev-next's
+  creepage graph, outline checks and matched length call `EdaShape::bounding_box`, `EdaShape::radius` and the pad
+  polygon with the board max error.
 
 Outside the lane, for the orchestrator:
 
@@ -159,17 +175,15 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1. Reported on 2026-11-19: the plot-2 slice (text box cache, plot oracle inputs) and the font-hinting slice
-(gates on the merged head, `0d167fa1`). Since then: the footprint report, the `.cmp` file and the BOM from the board
-(`bba61058`, `6e5321b3`, unit tests); the netlist, Specctra, plugin-script and PNG rows have notes. `dev-next` was
-`8ec3e9ef`, merged.
+Round 1. `dev-next` `72dbd027` merged on 2026-11-19 (orchestrator, 03:40). The plot-2 tree order is solved on
+`fed5c628`; `a008064b` (parsed symbols in the netlist's load trees) is built but not measured.
 
 ## Next three steps
 
-1. fab-export: merge `dev-next`, run the tests and `fab-export-compare pos` once on a release build (the `Side` header
-   literal moved into the format string), then report the slice.
-2. plot-2 tree order: the text-box-cache lead is excluded on reading (`plot.md`). The next measurement is the one
-   `plot.md` names: each item's parse-time box against the order `plot-order` reads from KiCad's `RESOLVER` page.
+1. After "continue": build `a008064b` or later in release, run `netlist-compare` (spice and spicemodel should reach 234
+   equal) and the four plot gates once, and `erc-compare` once (the load trees changed).
+2. Set the parity rows of the plot-2 slice with the new numbers (`08-formats` 70 to 73, 85, 92, 93; `01-cli` 40, 42,
+   43, 44, 46; `13-core` 108; `03-actions-sch` 160) and report the plot-2 slice.
 3. Open rows of the lane's scopes: each has a status and a written reason; check again after the merge.
 
 ## Last report

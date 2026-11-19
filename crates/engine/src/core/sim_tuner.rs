@@ -125,15 +125,19 @@ mod tests {
     const R1: &str = "dddddddd-0000-4000-8000-000000000001";
     const V1: &str = "dddddddd-0000-4000-8000-000000000002";
     const U1: &str = "dddddddd-0000-4000-8000-000000000003";
-    const V2: &str = "dddddddd-0000-4000-8000-000000000004";
+    const RV1: &str = "dddddddd-0000-4000-8000-000000000004";
     const FONT: &str = "(effects (font (size 1.27 1.27)))";
 
-    fn lib_symbol(name: &str, prefix: &str) -> String {
+    fn lib_symbol(name: &str, prefix: &str, pins: usize) -> String {
+        let pins: String = [(0.0, 3.81, 270), (0.0, -3.81, 90), (2.54, 0.0, 180)][..pins]
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y, angle))| format!("(pin passive line (at {x} {y} {angle}) (length 1.27) (name \"~\" {FONT}) (number \"{}\" {FONT}))", i + 1))
+            .collect();
         format!(
             "(symbol \"Lib:{name}\" (exclude_from_sim no) (in_bom yes) (on_board yes) \
              (property \"Reference\" \"{prefix}\" (at 2.032 0 90) {FONT}) (property \"Value\" \"{name}\" (at 0 0 90) {FONT}) \
-             (symbol \"{name}_1_1\" (pin passive line (at 0 3.81 270) (length 1.27) (name \"~\" {FONT}) (number \"1\" {FONT})) \
-             (pin passive line (at 0 -3.81 90) (length 1.27) (name \"~\" {FONT}) (number \"2\" {FONT}))))"
+             (symbol \"{name}_1_1\" {pins}))"
         )
     }
 
@@ -154,17 +158,18 @@ mod tests {
         let items = [
             symbol("R", R1, "R1", "1k", 25.4, &[]),
             symbol("V", V1, "V1", "5", 50.8, &[("Sim.Device", "V"), ("Sim.Type", "DC")]),
-            symbol("V", V2, "V2", "SIN", 63.5, &[("Sim.Device", "V"), ("Sim.Type", "SIN"), ("Sim.Params", "dc=0 ampl=1 f=1k")]),
+            symbol("RV", RV1, "RV1", "10k", 63.5, &[("Sim.Device", "R"), ("Sim.Type", "POT"), ("Sim.Params", "r=10k pos=0.5")]),
             symbol("U", U1, "U1", "D", 76.2, &[("Sim.Device", "D")]),
         ];
         std::fs::write(
             &file,
             format!(
                 "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") \
-                 (paper \"A4\") (lib_symbols {} {} {}) {} (embedded_fonts no))\n",
-                lib_symbol("R", "R"),
-                lib_symbol("V", "V"),
-                lib_symbol("U", "U"),
+                 (paper \"A4\") (lib_symbols {} {} {} {}) {} (embedded_fonts no))\n",
+                lib_symbol("R", "R", 2),
+                lib_symbol("V", "V", 2),
+                lib_symbol("RV", "RV", 3),
+                lib_symbol("U", "U", 2),
                 items.join(" ")
             ),
         )
@@ -212,13 +217,13 @@ mod tests {
         assert_eq!(field(&dc, "Value").map(|(_, text, _)| text.as_str()), Some("3.3"), "a DC source with a value is kept in the value");
         assert!(field(&dc, "Sim.Params").is_none(), "{dc:?}");
 
-        tune(&mut engine, V2, "0.5").unwrap();
-        let source = fields(&engine, V2);
-        assert_eq!(field(&source, "Sim.Params").map(|(_, text, _)| text.as_str()), Some("dc=0.5 ampl=1 f=1k"), "{source:?}");
-        assert_eq!(field(&source, "Value").map(|(_, text, _)| text.as_str()), Some("SIN"));
+        tune(&mut engine, RV1, "0.3").unwrap();
+        let pot = fields(&engine, RV1);
+        assert_eq!(field(&pot, "Sim.Params").map(|(_, text, _)| text.as_str()), Some("r=10k pos=0.3"), "{pot:?}");
+        assert_eq!(field(&pot, "Value").map(|(_, text, _)| text.as_str()), Some("10k"));
 
         assert_eq!(tune(&mut engine, U1, "1").unwrap_err(), "Could not apply tuned value(s): U1 is not tunable");
         engine.undo().unwrap();
-        assert_eq!(field(&fields(&engine, V2), "Sim.Params").map(|(_, text, _)| text.as_str()), Some("dc=0 ampl=1 f=1k"));
+        assert_eq!(field(&fields(&engine, RV1), "Sim.Params").map(|(_, text, _)| text.as_str()), Some("r=10k pos=0.5"));
     }
 }

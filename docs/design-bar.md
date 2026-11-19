@@ -59,21 +59,33 @@ Load `design-engineering` first for every interface task. Then load `product-des
 - A preview is the real result: a route preview is the track that the router will place, with live clearance.
 - An agent's change arrives as a ghost that the user accepts or rejects.
 
-## 5. The polish gate
+## 5. The first pass and the owner's phase
 
-1. Each interface change writes `--snap` PNG files at scale 1.0 and 2.0 for each state that it touches, and a frame strip for each new transition.
-2. The agent opens the files and judges them against this file. It lists the faults and corrects them before it reports.
-3. The orchestrator judges the same files again at the merge.
-4. Polish passes start when the product is built (the owner, 2026-11-18: "like ofc let the product be built. and then we'll polish"). Until then the rules of sections 1 to 4 apply to interface code as it is written, because they cost nothing extra at that time. Items 1 to 3 and 5 of this gate start with the polish phase; until then the snapshot check of gate 4 in `AGENTS.md` applies.
-5. Before each release: a `design-slop` audit of all snapshot scenes, and a keyboard-only pass through the main flows.
+The owner, 2026-11-19: "the starting point should still be the best the model can do by its own with the skills, like thinking of really deep UX and stuff like that, about the user, and most conviencnce and beauty to user. and then ill be using it hard, and giving you full direction to do the high bar."
+
+"Polish later" does not permit a weak first pass. Each interface slice is the best that its agent can make on its own, on the first pass. The owner's later phase raises a high start to the top bar. It does not repair a mess.
+
+For each slice that touches `crates/app` or a render scene, the agent does these steps in this order:
+
+1. **Skills.** Load `design-engineering` first, then `product-design` for the interaction decision, and `emil-design-eng` for motion and detail.
+2. **The user's task, before the code.** Write in a few lines in the progress file of the scope: who does this task, how often, and what the shortest path is. KiCad's dialog layout is the list of functions. It is not the model of the interface.
+3. **The build.** Meet all of sections 1 to 4. Design every state that the user can reach (empty, loading, error, disabled, selected, edited, long text, many rows). Make the flow complete with the keyboard.
+4. **The look.** Write `--snap` PNG files for each state that the slice touches, open them, list the faults against this file, and correct them.
+5. **The audit.** Run `design-slop` in audit mode on the snapshots before the report. The report lists the snapshot files and the faults that were corrected.
+
+At the merge the orchestrator judges the snapshots of each interface slice against this file. It sends a slice back when the slice is a copy of KiCad's dialog with no thought about the user's task, or when it shows a hard fail of section 3.
+
+One honest best pass for each slice, then the next slice. Parity speed is the priority between slices, not inside a slice.
+
+These items wait for the owner's phase, which starts after full parity and which the owner directs in person: repeated polish loops on finished slices, the reference collection of section 6, the wordmark, and the intro film of section 7. At parity the orchestrator reports and waits. Before each release: a `design-slop` audit of all snapshot scenes, and a keyboard-only pass through the main flows.
 
 ## 6. References
 
-This collection waits for the polish phase. The app lane collects three to six references with one named takeaway each before its first polish pass, and records them here. Candidates that are not checked yet: Linear, Raycast, Figma, Zed, the Blender 4 viewport, Rive, Flux, Horizon EDA.
+This collection waits for the owner's phase (section 5). The app lane collects three to six references with one named takeaway each when the owner starts that phase, and records them here. Candidates that are not checked yet: Linear, Raycast, Figma, Zed, the Blender 4 viewport, Rive, Flux, Horizon EDA.
 
 ## 7. Intro film (late item)
 
-Kelvin gets a cinematic intro for the first run after the editor is complete; the work is part of the polish phase. The owner's direction: a blueprint look, futuristic, built around the Kelvin wordmark. The reference for the level is the onboarding film of the owner's project `slashy-local`. The film plays one time, the user can skip it, and its last frame becomes the first-run screen. Load `video` for this work.
+Kelvin gets a cinematic intro for the first run after the editor is complete; the work is part of the owner's phase (section 5). The owner's direction: a blueprint look, futuristic, built around the Kelvin wordmark. The reference for the level is the onboarding film of the owner's project `slashy-local`. The film plays one time, the user can skip it, and its last frame becomes the first-run screen. Load `video` for this work.
 
 ### What the reference film does (study of 2026-11-18)
 

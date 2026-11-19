@@ -71,6 +71,7 @@ pub mod sch_swap;
 pub mod sch_swap_labels;
 pub mod sch_symbol;
 pub mod sch_wire;
+mod sim_tuner;
 pub mod symbol_edit;
 pub mod sync;
 pub mod variants;

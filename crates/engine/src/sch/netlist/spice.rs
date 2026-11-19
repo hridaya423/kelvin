@@ -112,6 +112,28 @@ pub fn convert_to_spice_markup(net_name: &str) -> String {
     name
 }
 
+/// The input of `SIM_LIB_MGR::CreateModel( aSheetPath, aSymbol, ... )` without merged pins: the reference on `sheet`, the
+/// Value and `Sim.*` fields with their shown text on `sheet`, and the pin numbers of `current_sheet`.
+pub fn symbol_model_input<'s>(d: &Design, screen: usize, symbol: &'s Symbol, sheet: usize, current_sheet: usize) -> SymbolModelInput<'s> {
+    let fields = symbol
+        .ordered_fields()
+        .into_iter()
+        .filter_map(|field| {
+            let name = field.display_name();
+            if field.id == FieldId::Reference {
+                Some(SimField::new(&name, &d.symbol_ref(screen, symbol, sheet, false)))
+            } else if field.id == FieldId::Value || name.starts_with("Sim.") {
+                Some(SimField::new(&name, &d.symbol_field_text(screen, symbol, field, sheet)))
+            } else {
+                None
+            }
+        })
+        .collect();
+    let (unit_pin_numbers, lib_pin_numbers) =
+        d.lib_symbol(screen, symbol).map_or((Vec::new(), Vec::new()), |lib| model_pin_numbers(d, symbol, lib, current_sheet));
+    SymbolModelInput { fields, prefix: &symbol.prefix, unit_pin_numbers, lib_pin_numbers }
+}
+
 /// The pin numbers that `SIM_LIB_MGR::CreateModel` reads: `SCH_SYMBOL::GetPins( nullptr )` for the unit of
 /// `current_sheet`, and `GetAllLibPins()`.
 pub fn model_pin_numbers(d: &Design, symbol: &Symbol, lib: &LibSymbol, current_sheet: usize) -> (Vec<String>, Vec<String>) {

@@ -1,0 +1,217 @@
+// Port of KiCad 10.0.8 eeschema/sim/simulator_frame_ui.cpp (SIMULATOR_FRAME_UI::UpdateTunerValue).
+
+use crate::geom::V2;
+use crate::sch::common::{KiidPath, unescape_string};
+use crate::sch::eeschema_helpers::load_schematic_with;
+use crate::sch::erc::describe::current_sheet;
+use crate::sch::field::{Field, FieldId, next_field_ordinal};
+use crate::sch::netlist::new_design;
+use crate::sch::netlist::spice::symbol_model_input;
+use crate::sch::screen::SchItem;
+use crate::sch::symbol::Symbol;
+use crate::sim::Reporter;
+use crate::sim::lib_mgr::{SimLibMgr, sim_environment};
+use crate::sim::model::SimField;
+use crate::sim::value::Notation;
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::design::{Design, Item};
+use super::{CommandError, variants};
+
+pub(super) const SIM_UPDATE_TUNER_VALUE: CommandDef = CommandDef {
+    name: "sim.update_tuner_value",
+    title: "Save tuned value",
+    description: "Writes a tuned value into a symbol, as the Save button of the simulator's tuner does: the symbol's \
+                  simulation model takes the value for its tuner parameter (the value of a resistor, capacitor, \
+                  inductor, or V or I source; the position of a potentiometer), and the model writes its fields back \
+                  (Sim.Device, Sim.Type, Sim.Pins, Sim.Params, and the Value of a model kept in the value).",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The symbol.").required(),
+        ArgDef::new("value", ArgKind::Text, "The tuned value, such as 4.7k.").required(),
+        ArgDef::new("sheet_path", ArgKind::Text, "The sheet path of the instance, such as /uuid/uuid; the first path that shows the symbol's sheet by default."),
+    ],
+    kicad_actions: &[],
+    run: update_tuner_value,
+};
+
+fn update_tuner_value(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let doc = commit.find(id)?;
+    let design = commit.design();
+    let slot = design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
+    let Item::Sch(SchItem::Symbol(mut symbol)) = design.get(doc, slot) else {
+        return Err(CommandError::argument("id", format!("{id} is not a symbol")));
+    };
+    if !design.schematic().variants.get_current_variant().is_empty() {
+        return Err(CommandError::Refused("a tuned value for a design variant is not ported: the simulator reads no variant".to_string()));
+    }
+    let path = variants::instance_path(design, doc, args)?;
+    let fields = tuned_fields(design, &path, &symbol, args.text("value"))?;
+    write_fields(&mut symbol, fields, design.drawing.default_text_size);
+    commit.modify(doc, id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))
+}
+
+/// `SIM_LIB_MGR::CreateModel` for the instance at `path`, `GetTunerParam`, `SetParamValue`, and `WriteFields` into the
+/// symbol's fields.
+fn tuned_fields(design: &Design, path: &KiidPath, symbol: &Symbol, value: &str) -> Result<Vec<SimField>, CommandError> {
+    let schematic = design.schematic();
+    let root_file = schematic.screens[schematic.top_levels[0].screen].file.clone();
+    let loaded = load_schematic_with(&root_file, |_, _| Ok(schematic.clone())).map_err(|error| CommandError::Text(error.to_string()))?;
+    let d = new_design(&loaded);
+    let sheet = d.sheets.iter().position(|info| info.path == *path).expect("the instance path is a sheet of the hierarchy");
+    let screen = d.sheets[sheet].screen;
+    let loaded_symbol = loaded.schematic.screens[screen]
+        .screen
+        .items
+        .iter()
+        .find_map(|item| match item {
+            SchItem::Symbol(candidate) if candidate.uuid == symbol.uuid => Some(candidate),
+            _ => None,
+        })
+        .expect("the loaded copy holds the symbol");
+    let current = current_sheet(&d);
+    let reference = d.symbol_ref(screen, loaded_symbol, sheet, false);
+    let project_dir = loaded.project.as_ref().map(|_| loaded.project_dir.clone());
+    let text_variables = loaded.project.as_ref().map(|project| project.text_variables()).unwrap_or_default();
+    let mut lib_mgr = SimLibMgr::new(project_dir.clone(), sim_environment(&text_variables, project_dir.as_deref()));
+    let input = symbol_model_input(&d, screen, loaded_symbol, sheet, current);
+    let resolve = |text: &str, depth: i32| d.symbol_text(screen, loaded_symbol, &unescape_string(text), current, depth);
+    let not_applied = |reason: String| CommandError::Refused(format!("Could not apply tuned value(s): {reason}"));
+    let mut model = lib_mgr.create_symbol_model(input, Some(&resolve), 0, &mut Reporter::default()).map_err(|error| not_applied(error.0))?.model;
+    let Some(param) = model.get_tuner_param() else {
+        return Err(not_applied(format!("{reference} is not tunable")));
+    };
+    let name = param.info.name.clone();
+    model.set_param_value_by_name(&name, value, Notation::Si).map_err(|error| not_applied(error.0))?;
+    let mut fields: Vec<SimField> = symbol.fields.iter().map(|field| SimField::new(&field.name, &field.text.text)).collect();
+    model.write_fields(&mut fields);
+    Ok(fields)
+}
+
+/// The symbol's fields after `WriteFields`: a field that stays keeps its look, and a new field is an invisible user
+/// field as `SetFieldValue` adds it.
+fn write_fields(symbol: &mut Symbol, fields: Vec<SimField>, text_size: i32) {
+    let mut old = std::mem::take(&mut symbol.fields);
+    for written in fields {
+        match old.iter().position(|field| field.name == written.name) {
+            Some(at) => {
+                let mut field = old.remove(at);
+                field.set_text(&written.text);
+                symbol.fields.push(field);
+            }
+            None => {
+                let ordinal = next_field_ordinal(&symbol.fields).max(next_field_ordinal(&old));
+                let mut field = Field::new(FieldId::User, &written.name, ordinal);
+                field.text.size = V2::new(text_size, text_size);
+                field.text.text = written.text;
+                field.text.visible = false;
+                symbol.fields.push(field);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::sch::screen::SchItem;
+
+    use super::super::{Call, Engine};
+
+    const ROOT: &str = "dddddddd-0000-4000-8000-0000000000ff";
+    const R1: &str = "dddddddd-0000-4000-8000-000000000001";
+    const V1: &str = "dddddddd-0000-4000-8000-000000000002";
+    const U1: &str = "dddddddd-0000-4000-8000-000000000003";
+    const FONT: &str = "(effects (font (size 1.27 1.27)))";
+
+    fn lib_symbol(name: &str, prefix: &str) -> String {
+        format!(
+            "(symbol \"Lib:{name}\" (exclude_from_sim no) (in_bom yes) (on_board yes) \
+             (property \"Reference\" \"{prefix}\" (at 2.032 0 90) {FONT}) (property \"Value\" \"{name}\" (at 0 0 90) {FONT}) \
+             (symbol \"{name}_1_1\" (pin passive line (at 0 3.81 270) (length 1.27) (name \"~\" {FONT}) (number \"1\" {FONT})) \
+             (pin passive line (at 0 -3.81 90) (length 1.27) (name \"~\" {FONT}) (number \"2\" {FONT}))))"
+        )
+    }
+
+    fn symbol(lib: &str, id: &str, reference: &str, value: &str, x: f64, sim: &[(&str, &str)]) -> String {
+        let sim: String = sim.iter().map(|(name, text)| format!("(property \"{name}\" \"{text}\" (at {x} 25.4 0) (hide yes) {FONT})")).collect();
+        format!(
+            "(symbol (lib_id \"Lib:{lib}\") (at {x} 25.4 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
+             (uuid \"{id}\") (property \"Reference\" \"{reference}\" (at {x} 25.4 0) {FONT}) \
+             (property \"Value\" \"{value}\" (at {x} 25.4 0) {FONT}) {sim} \
+             (instances (project \"t\" (path \"/{ROOT}\" (reference \"{reference}\") (unit 1)))))"
+        )
+    }
+
+    fn engine() -> Engine {
+        let dir = std::env::temp_dir().join(format!("kelvin-sim-tuner-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t.kicad_sch");
+        let items = [
+            symbol("R", R1, "R1", "1k", 25.4, &[]),
+            symbol("V", V1, "V1", "5", 50.8, &[("Sim.Device", "V"), ("Sim.Type", "DC"), ("Sim.Params", "dc=5")]),
+            symbol("U", U1, "U1", "D", 76.2, &[("Sim.Device", "D")]),
+        ];
+        std::fs::write(
+            &file,
+            format!(
+                "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") \
+                 (paper \"A4\") (lib_symbols {} {} {}) {} (embedded_fonts no))\n",
+                lib_symbol("R", "R"),
+                lib_symbol("V", "V"),
+                lib_symbol("U", "U"),
+                items.join(" ")
+            ),
+        )
+        .unwrap();
+        Engine::open(&file).unwrap()
+    }
+
+    fn fields(engine: &Engine, id: &str) -> Vec<(String, String, bool)> {
+        let design = engine.design();
+        let doc = design.documents()[0];
+        design
+            .screen(doc)
+            .items
+            .iter()
+            .find_map(|item| match item {
+                SchItem::Symbol(symbol) if symbol.uuid.to_string() == id => {
+                    Some(symbol.fields.iter().map(|field| (field.name.clone(), field.text.text.clone(), field.text.visible)).collect())
+                }
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    fn tune(engine: &mut Engine, id: &str, value: &str) -> Result<(), String> {
+        let call = Call { command: "sim.update_tuner_value".to_string(), args: json!({ "id": id, "value": value }) };
+        engine.apply_batch(&[call]).map(|_| ()).map_err(|error| error.error.to_string())
+    }
+
+    fn field<'f>(fields: &'f [(String, String, bool)], name: &str) -> Option<&'f (String, String, bool)> {
+        fields.iter().find(|(field, _, _)| field == name)
+    }
+
+    #[test]
+    fn a_tuned_value_is_written_into_the_model_fields() {
+        let mut engine = engine();
+        tune(&mut engine, R1, "4.7k").unwrap();
+        let resistor = fields(&engine, R1);
+        assert_eq!(field(&resistor, "Value").map(|(_, text, _)| text.as_str()), Some("4.7k"));
+        assert_eq!(field(&resistor, "Sim.Device"), Some(&("Sim.Device".to_string(), "R".to_string(), false)));
+        assert_eq!(field(&resistor, "Sim.Pins").map(|(_, text, visible)| (text.as_str(), *visible)), Some(("1=+ 2=-", false)));
+        assert!(field(&resistor, "Sim.Params").is_none(), "a model kept in the value writes no parameters");
+
+        tune(&mut engine, V1, "3.3").unwrap();
+        let source = fields(&engine, V1);
+        assert_eq!(field(&source, "Sim.Params").map(|(_, text, _)| text.as_str()), Some("dc=3.3"));
+        assert_eq!(field(&source, "Value").map(|(_, text, _)| text.as_str()), Some("5"));
+
+        assert_eq!(tune(&mut engine, U1, "1").unwrap_err(), "Could not apply tuned value(s): U1 is not tunable");
+        engine.undo().unwrap();
+        assert_eq!(field(&fields(&engine, V1), "Sim.Params").map(|(_, text, _)| text.as_str()), Some("dc=5"));
+    }
+}

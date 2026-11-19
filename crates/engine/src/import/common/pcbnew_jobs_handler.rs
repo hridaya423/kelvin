@@ -156,6 +156,18 @@ pub struct LibraryPlugin {
 
 pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
     LibraryPlugin {
+        name: cadstar::pcb_io::FORMAT_NAME,
+        can_read_library: cadstar::pcb_io::can_read_board,
+        footprint_enumerate: |path, log| {
+            let footprints = cadstar::pcb_io::load_library(path, log).map_err(|error| error.0)?;
+            Ok(footprints.into_iter().map(|footprint| footprint.fpid.item).collect())
+        },
+        footprint_load: |path, name| {
+            let footprints = cadstar::pcb_io::load_library(path, &mut WxLog::default()).map_err(|error| error.0)?;
+            Ok(footprints.into_iter().find(|footprint| footprint.fpid.item == name))
+        },
+    },
+    LibraryPlugin {
         name: "Eagle",
         can_read_library: eagle::pcb_io_eagle_library::can_read_library,
         footprint_enumerate: |path, log| Ok(eagle::pcb_io_eagle_library::footprint_enumerate(path, log)),

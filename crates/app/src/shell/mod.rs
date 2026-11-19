@@ -785,6 +785,7 @@ impl State {
             Action::SymbolArc => tools::start_symbol_draw(self, tools::SymbolDrawKind::Arc),
             Action::SymbolLines => tools::start_symbol_draw(self, tools::SymbolDrawKind::Polyline),
             Action::PlaceText => tools::start_symbol_draw(self, tools::SymbolDrawKind::Text),
+            Action::DragKeep => tools::start_drag(self),
             Action::PlaceSymbol => chooser::open(self, false),
             Action::PlaceSchText => tools::start_sheet_draw(self, tools::SheetDrawKind::Text),
             Action::DrawSheet => tools::start_sheet_draw(self, tools::SheetDrawKind::Sheet),

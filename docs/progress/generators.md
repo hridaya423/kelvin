@@ -108,7 +108,18 @@ Fields that differ, in patterns: members 331, last_status 146, initial_side 23, 
 
 The time is the cost of a new `ToolBase` (a copy of the board and its rules, and a world sync) for each pattern: 6.7 s a pattern on jetson.
 
-One-Air-Max, pattern `d5087ea6` (/USB_D-), with the details of the built binary: the rebuild tunes to 39.223383 mm, too long, so it leaves a straight line; the file has 25 meander members and 38.2213 mm, tuned. By hand from the file's tracks: the file's length is the path from the pad of C72 to the via fork, 34.032 mm straight plus 4.189 mm of meanders (38.221 mm). KiCad 10's `walkTuningPath` continues through in-line pads and via forks (KiCad's QA test `test_pns_tuning_path_through_pad.cpp`: the old code "stopped at TP2"), so its path also holds the R62 to C72 part (1.805 mm) and the longer USB branch (2.320 mm): 38.157 mm of tracks. Kelvin's 39.223 mm is 1.066 mm more than that; the via's height through the 1.2 mm stackup and the clipping in the end pads and the via are the open terms. Open: whether KiCad 10 gives the same 39.223 mm.
+One-Air-Max, pattern `d5087ea6` (/USB_D-): the rebuild tunes to 39.223383 mm, too long, so it leaves a straight line; the file has 25 meander members and 38.2213 mm, tuned. The file's length is KiCad 9's path, from the pad of C72 to the via fork: 38.221 mm of tracks with the meanders. KiCad 10's `walkTuningPath` continues through in-line pads and via forks (KiCad's QA test `test_pns_tuning_path_through_pad.cpp`: the old code "stopped at TP2"), so its path runs from the pad of R62 through C72 and the via to the pad of B7. A temporary test (2026-11-19, commits `e1a9d57d` and `4b72dcf2`, then removed) printed Kelvin's path on the file's tracks: 3 lines and the via, 43.412721 mm routed. The terms, each from KiCad 10's code:
+
+| Term | Length (mm) |
+| --- | --- |
+| Tracks of the 3 lines in the file: R62 to C72 1.804924, C72 to the via 38.220968, the via to B7 2.319533 | 42.345425 |
+| Clipping in `AssembleTuningPath` (`pns_topology.cpp`): the end pad R62 (`processPad`) | -0.004250 |
+| Clipping in the intermediate pad C72 (`processPad` of each pad at a line end) | -0.023589 |
+| Clipping in the via on B.Cu ("Clip in-VIA portions"); the clippings in B7 and in the via on F.Cu fall on straight segments and remove nothing | -0.085216 |
+| Via height F.Cu to B.Cu (`BOARD_STACKUP::GetLayerDistance`, `use_height_for_length_calcs` true) | 1.180000 |
+| Sum | 43.412370 |
+
+Kelvin's 43.412721 mm is 0.35 µm more; the difference is in the 12 arcs (the exact arc length of the file's points against KiCad's arc with an integer centre) and was not traced further. The rebuild replaces the 4.189338 mm of the file's meanders by the straight base line: 43.412721 - 4.189338 = 39.223383 mm. So the rebuild follows KiCad 10's path and clipping, and the difference to the file is KiCad 9's shorter path. KiCad 10 itself cannot confirm the number: no `kicad-cli` command regenerates a pattern.
 
 Other differences examined with the details of the built binary (`KELVIN_REF=D:/kelvin/ref C:/kelvin-build/target-board/release/xtask.exe generators-compare <part of the path>`):
 
@@ -119,7 +130,7 @@ Other differences examined with the details of the built binary (`KELVIN_REF=D:/
 
 ## Remains
 
-1. The rebuild differences of the gate: jetson 150 of 167 patterns, CM5 5 of 15, One-Air-Max 1 of 2. Next: One-Air-Max (0.4 s a run), then CM5, then jetson. All three are files of KiCad 9, so a difference can come from KiCad 9's router as well as from the port.
+1. The rebuild differences of the gate: jetson 150 of 167 patterns, CM5 5 of 15, One-Air-Max 1 of 2 (explained above: KiCad 10's longer path). Next: issue18045 `a715d456`, then CM5, then jetson. All three are files of KiCad 9, so a difference can come from KiCad 9's router as well as from the port.
 2. drc_skew `8dbb7323`: skew 13 nm in the file, -18 nm after the rebuild; one corner differs by 86 nm. The file is from KiCad 10.0, not 10.0.8; no oracle rebuilds a pattern, so the cause is open.
 3. The time-domain tuning (`CanCalculateLengthForDelay`, the delay targets), when a file or test shows it.
 4. KiCad's QA tests of tuning in `qa/tests/pcbnew`: `test_tuning_pattern_layer.cpp` is ported (both cases, slice 2); `test_pns_tuning_path_through_pad.cpp` and `test_pns_diff_pair_tuning_width.cpp` are ported in `router/tests/kicad_tuning.rs` (router-board). `test_generator_load_save.cpp` checks the uuid, lock, name and member count of the two `tuning_generators_load_save` boards after a load; the `pcb-roundtrip` gate covers the load and save of both (`pcb-io.md`). `test_meander_corner_radius.cpp` checks the defaults of `MEANDER_SETTINGS()`, which the placement test reads, and arithmetic of its own; no port is planned.

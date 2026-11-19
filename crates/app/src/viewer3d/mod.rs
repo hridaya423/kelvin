@@ -211,7 +211,7 @@ impl Viewer3d {
 
 impl State {
     /// Starts a build of the 3D view when the board changed since the last one.
-    fn start_3d_build(&mut self, force: bool) {
+    pub fn start_3d_build(&mut self, force: bool) {
         let viewer = &mut self.viewer3d;
         if viewer.running.is_some() || !(force || viewer.stale) {
             return;
@@ -253,7 +253,11 @@ impl State {
                 eprintln!("kelvin: 3D view built in {:.0} ms, {} triangles", built.seconds * 1000.0, built.lists.vertices.len() / 3);
                 viewer.camera.set_board_look_at_pos(built.adapter.board_center);
                 viewer.generation += 1;
+                let warning = built.warning.clone();
                 viewer.built = Some(built);
+                if let Some(warning) = warning {
+                    self.toast("3D view", warning, false);
+                }
             }
             Err(message) => viewer.failed = Some(message),
         }

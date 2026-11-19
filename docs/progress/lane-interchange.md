@@ -1,6 +1,6 @@
 # Lane interchange
 
-Brief: `docs/briefs/lane-interchange.md`. Branch `t3/interchange-lane-port`. Build directory `C:/kelvin-build/target-interchange`.
+Brief: `docs/briefs/lane-interchange.md`. Branch `t3/altium-footprint-import` (it took over `t3/interchange-lane-port` on 2026-11-19; the old branch stays as it was). Build directory `C:/kelvin-build/target-interchange`.
 
 Scopes, in round order: import-eagle, import-misc, import-altium, import-easyeda, import-cadstar-pads, ipc-api, vcs. Each scope keeps its own progress file `docs/progress/<scope>.md`.
 
@@ -29,15 +29,15 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 3, import-altium slice 3: the footprint libraries `.PcbLib` and `.IntLib` (`FootprintEnumerate`, `FootprintLoad`, `ALTIUM_PCB::ParseFootprint`), with `import-compare altium` on the 4 corpus libraries.
+Round 3, import-cadstar-pads: PADS (`pcbnew/pcb_io/pads/`, 10.8k lines of C++; then `eeschema/sch_io/pads/`, 6.5k). Altium slice 3 (the footprint libraries) is done: `import-compare altium` 12 of 12.
 
-Decision of 2026-11-19 06:20, by the orchestrator's note 2 (order by ledger weight): round 3 runs CADSTAR C3 first (it completes the XL row `08-formats` 55), then Altium slice 3 (`.PcbLib` and `.IntLib`, the rest of XL row 37), then PADS (XL), then import-eagle. The open Eagle items weigh less: the project import is M (row 49), and module instances have no corpus file. `create_new_project` of lane shell (`crates/engine/src/project/create.rs`) now exists, so the Eagle project import is no longer blocked.
+Order of the orchestrator at the stop of 2026-11-19: Altium slice 3, PADS, Eagle project import, the list of the 65 `api-compare` failures (it is written below, under "Earlier notes for the orchestrator"), the four vcs items.
 
 ## Next three steps
 
-1. Round 3, import-altium slice 3 (`.PcbLib`, `.IntLib`), which also gives the two dead-code warnings of `pcb_board.rs` their caller.
-2. Round 3, import-cadstar-pads: PADS (board, then the PADS Logic schematic).
-3. Round 3, import-eagle (project import through `create_new_project`); ipc-api waits for the typed item add and replace of lane `board`. vcs: lane shell calls `tree_entry` and `run_menu` now (`dev` `734b928a`); the four items of the orchestrator's message of 06:58 are in `docs/progress/vcs.md` ("Remaining") for the next vcs round.
+1. PADS board, slice A: the ASCII parser (`pads_parser.cpp`) and the plugin (`pcb_io_pads.cpp`), with `import-compare pads` on the corpus files of `qa/data/pcbnew/plugins/pads/`.
+2. import-eagle: the project import through `create_new_project` (`crates/engine/src/project/create.rs`).
+3. vcs: the four items of `docs/progress/vcs.md` ("Remaining"). ipc-api waits for the typed item add and replace of lane `board`.
 
 ## Orchestrator, 2026-11-19 01:12: what the next report must hold (answered in the report of 02:00, below)
 
@@ -75,6 +75,14 @@ Rule 16 check (orchestrator's message of 06:11), on `a998254a`: both direct call
 Two tool descriptions outside this lane lost their line continuations, as two vcs ones did (fixed here in `core/vcs.rs`): `item.set` in `crates/engine/src/core/commands.rs:118` and `item.properties` in `crates/engine/src/core/queries.rs:143` hold runs of 23 spaces inside the text. The MCP server sends them to agents as they are.
 
 ## Reports
+
+Report of 2026-11-19 16:50 (first report of the agent that took over the lane; branch `t3/altium-footprint-import`, head `3e85ceae`; model `claude-sonnet-5-5`):
+
+- Takeover: `git merge --no-ff t3/interchange-lane-port` (head `2c1bf687`) merged clean (two docs files); `dev-next` `c235bd5f` merged clean (docs only).
+- The 7 uncommitted files of the old worktree (rule 18): `pcb_library.rs` (new, `ALTIUM_PCB::ParseFootprint`) and visibility changes in `pcb_board.rs`, `pcb_compound_file.rs`, `pcb_fold.rs`, `pcb_pads.rs`, `pcb_texts.rs`, plus `mod.rs`. All kept. I read `pcb_library.rs` against `altium_pcb.cpp` lines 954 to 1367: no difference. Together with `FootprintEnumerate`, `FootprintLoad` and `loadAltiumLibrary` (new in `designer.rs`) and a library row in `LIBRARY_PLUGINS`, it compiled at the first build and passed the gate. The old worktree is untouched.
+- import-altium slice 3 (the footprint libraries `.PcbLib` and `.IntLib`): `cargo xtask import-compare altium` equal 12 of 12 (7 boards, 5 footprint libraries, 29 footprints; the corpus has no `.IntLib`, so the fifth library is a hand-built `.IntLib` fixture, `xtask/fixtures/import/altium/Espressif.IntLib`). `git -C D:/kelvin/ref/kicad status --short --ignored` printed nothing afterwards. Shared edit: `LibraryPlugin::footprint_load` takes the `WxLog` (`import/common/pcbnew_jobs_handler.rs`; the four other rows ignore it). Parity: `08-formats.md` row 37 done.
+- Tests, before the fixture and the records (`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p kelvin-api -p xtask`, debug): 1,511 passed, 0 failed, 2 ignored, in 20 binaries (`kelvin-engine` lib 1,386 and 2 ignored; `kelvin-cli` lib 18; `kelvin` 1; `mcp` 1; `kelvin-api` 0; engine integration tests 101; `xtask` 5). `cargo check -j 4 -p kelvin-engine --all-targets`: no warning; the two dead-code warnings of `pcb_board.rs` are gone.
+- Next: PADS.
 
 Report of 2026-11-19 07:11 (one slice; `dev-next` `734b928a` merged, clean, Cargo.lock unchanged; head `9073faa0`):
 

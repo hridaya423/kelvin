@@ -19,6 +19,7 @@ mod design_blocks;
 mod drawing_sheet;
 mod erc;
 mod import_misc;
+mod import_altium_sch;
 mod import_compare;
 mod import_qa_cadstar;
 mod legacy_lib;
@@ -145,6 +146,7 @@ fn main() -> ExitCode {
         ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),
         ["import-cadstar", rest @ ..] => import_cadstar_sch::run(rest),
         ["import-pads", rest @ ..] => import_pads_sch::run(rest),
+        ["import-altium", rest @ ..] => import_altium_sch::run(rest),
         ["import-eagle", rest @ ..] => import_eagle::run(rest),
         ["import-easyeda", rest @ ..] => import_easyeda::run(rest),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),

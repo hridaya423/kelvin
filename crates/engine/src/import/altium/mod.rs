@@ -24,9 +24,11 @@ pub mod rule_transformer;
 pub mod sch_helpers;
 pub mod sch_lib;
 pub mod sch_loader;
+pub mod sch_post;
 pub mod sch_ports;
 pub mod sch_records;
 pub mod sch_shapes;
+pub mod sch_file;
 pub mod sch_sheet;
 pub mod solidworks;
 #[cfg(test)]

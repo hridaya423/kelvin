@@ -146,6 +146,10 @@ pub(crate) fn check_import(schematic: &Schematic, library_name: &str, library: &
     let mut counts = Vec::new();
     for (index, loaded) in schematic.screens.iter().enumerate() {
         let page_name = loaded.file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        if page_name.is_empty() {
+            counts.push(screen_counts(&loaded.screen));
+            continue;
+        }
         let context = schematic.save_context(index);
         let text = write_screen(&loaded.screen, &context);
         match parse_schematic(&text) {

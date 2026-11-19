@@ -7,7 +7,6 @@ mod optimizer;
 mod placers;
 mod pns_basics;
 mod topology;
-mod trace_skew;
 mod tuning_path;
 mod tuning_placers;
 mod walkaround_arcs;

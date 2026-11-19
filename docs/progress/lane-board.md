@@ -37,7 +37,7 @@ The merged head built at once: no compile error and no warning, so no merge fix 
 
 ## Next three steps
 
-1. generators: issue18045 `a715d456` (skew 1.012 mm, a KiCad 8 file; KiCad 10's QA test `drc/test_drc_tuner_agreement.cpp` uses this board), then CM5 (5 of 15, a 9.99 file). One-Air-Max is explained in `generators.md`. Details: `KELVIN_REF=D:/kelvin/ref C:/kelvin-build/target-board/release/xtask.exe generators-compare <part of the path>` (the binary is of `946abec9`; rebuild it after a router change).
+1. generators: CM5 (5 of 15 patterns differ, a 9.99 file). One-Air-Max and issue18045 `a715d456` are explained in `generators.md` (KiCad 10's longer path). Details: `KELVIN_REF=D:/kelvin/ref C:/kelvin-build/target-board/release/xtask.exe generators-compare <part of the path>` (the binary is of `946abec9`; rebuild it after a router change).
 2. generators: tests of `board.place_tuning_pattern` in modes `single` and `diff_pair_skew`; the cost of a new `ToolBase` for each pattern (6.7 s a pattern on jetson).
 3. pcb-edit: `teardrop_arc_anchor` #349 (an unconnected edge only Kelvin has, for a fresh build too).
 

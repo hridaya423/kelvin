@@ -105,6 +105,8 @@ Decisions:
 | tuning_generators_load_save_v20231212 | 7.99 | 1 of 1 | 49 to 51 | 0, 0 | 0.0 s |
 | qa vme-wren | 8.99 | 1 of 89 | 31,024 to 28,854 | 3,106, 1,124 | 163.2 s |
 
+Rerun on 2026-11-19 (03:19 to 03:55) with the release binary of `e19a45ac`, which has the same rebuild code and adds the file measure (below): the same counts of boards, patterns and fields, 2,133.2 s (jetson 1,093.6 s). File values measured by the tuning path: reproduced 81, not reproduced 280, and 268 of these 280 patterns differ after the rebuild. 18 patterns have no measured value (a `last_netname` that is no net of the board, or no member track on the net). So 268 of the 341 differing patterns hold a stored value that KiCad 10's path does not give on the file's own tracks; the other 73 have a reproduced value or none. That binary prints no count for each board; the head's (`398b3cd5`) does.
+
 Fields that differ, in patterns: members 331, last_status 146, initial_side 23, last_netname 15, target_delay 5, target_length 4, origin 2, base_line 1, end 1, last_tuning_length 1.
 
 The time is the cost of a new `ToolBase` (a copy of the board and its rules, and a world sync) for each pattern: 6.7 s a pattern on jetson.

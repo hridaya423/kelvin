@@ -22,15 +22,17 @@ use kelvin_api::server::ApiServer;
 use kelvin_api::utils::{pack_any, pack_vector2, unpack_any};
 use kelvin_engine::core::design::DocId;
 use kelvin_engine::core::Engine;
+use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::board_connected_item::ItemRef as ConnectedRef;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::{Drawing, PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
-use kelvin_engine::pcb::layer::{Lset, PcbLayerId, PCB_LAYER_ID_COUNT, RESCUE, UNDEFINED_LAYER};
+use kelvin_engine::pcb::layer::{Lset, PcbLayerId, F_CU, PCB_LAYER_ID_COUNT, RESCUE, UNDEFINED_LAYER};
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::netclass::NetClass;
-use kelvin_engine::pcb::polyline::LineChain;
+use kelvin_engine::pcb::padstack::{CopperLayerProps, PadShape};
+use kelvin_engine::pcb::polyline::{LineChain, ShapeArc};
 use kelvin_engine::pcb::shape::{poly_set_vertices, EdaShape, ShapeType};
 use kelvin_engine::pcb::textbox::TextBox;
 use kelvin_engine::pcb::track::{BoardTrack, Via};
@@ -140,7 +142,8 @@ fn decoded_difference<M: prost::Name + Default + PartialEq + std::fmt::Debug>(a:
 }
 
 /// The board as KiCad's unpack of each item gives it back:
-/// - `UnpackPolyLine` ends with `SetClosed`, which merges a last point that repeats the first.
+/// - `UnpackPolyLine` builds each chain again: `Append` drops a point that repeats the one before, an arc is
+///   approximated again from its start, mid and end, and `SetClosed` merges a last point that repeats the first.
 /// - `SetArcGeometry` takes the arc centre from the start, `GetArcMid` and the end, so the centre that a footprint's
 ///   rotation rounded is computed again.
 /// - A shape's or a zone's orphaned net (-1) packs as the name "", which `FindNet` gives as the unconnected net 0
@@ -149,9 +152,12 @@ fn decoded_difference<M: prost::Name + Default + PartialEq + std::fmt::Debug>(a:
 ///   It packs a polygon as its first corner and its end, and `Deserialize` makes a rectangle of them.
 /// - `ZONE::Deserialize` does not read the lock, and reads the copper settings only for a copper zone, so a rule area
 ///   keeps those of a new zone. A zone that a footprint holds starts as a rule area (`ZONE::ZONE`). The islands of
-///   the fill are not packed.
+///   the fill and the hatch smoothing level are not packed, and a zone that is not filled is unfilled (`UnFill`).
 /// - `FOOTPRINT::Serialize` splits each net tie group at commas and white space, and `Deserialize` joins the pad
-///   numbers with ", ".
+///   numbers with ", ". `FOOTPRINT::Deserialize` does not read the component classes.
+/// - `PADSTACK::Serialize` packs the shape and the custom shapes of each copper layer, the zone settings of the
+///   default layer only, and the trapezoid delta of a trapezoid only. `PCB_SHAPE::Serialize` does not pack the proxy
+///   flag of a custom shape.
 ///
 /// One difference is Kelvin's: prost does not encode a double that equals 0.0, so a -0.0 of a 3D model comes back
 /// as 0.0, where KiCad's protobuf keeps the sign.
@@ -165,8 +171,19 @@ fn deserialized(board: &Board) -> Board {
         for group in &mut footprint.net_tie_pad_groups {
             *group = group.split([',', ' ', '\t', '\r', '\n']).filter(|pad| !pad.is_empty()).collect::<Vec<_>>().join(", ");
         }
-        for props in footprint.pads.iter_mut().flat_map(|pad| pad.padstack.copper_props.values_mut()) {
-            props.custom_shapes.iter_mut().for_each(|primitive| deserialized_shape(&mut primitive.shape.base));
+        footprint.component_classes.clear();
+        for (layer, props) in footprint.pads.iter_mut().flat_map(|pad| pad.padstack.copper_props.iter_mut()) {
+            if *layer != F_CU {
+                *props = CopperLayerProps { shape: props.shape.clone(), custom_shapes: std::mem::take(&mut props.custom_shapes), ..CopperLayerProps::default() };
+            }
+            if props.shape.shape != PadShape::Trapezoid {
+                props.shape.trapezoid_delta_size = V2::default();
+            }
+            for primitive in &mut props.custom_shapes {
+                primitive.proxy = false;
+                primitive.shape.net = primitive.shape.net.max(0);
+                deserialized_shape(&mut primitive.shape.base);
+            }
         }
         for value in footprint.models.iter_mut().flat_map(|model| model.offset.iter_mut().chain(&mut model.rotation).chain(&mut model.scale)) {
             if *value == 0.0 {
@@ -200,7 +217,7 @@ fn deserialized_text_box(textbox: &mut TextBox) {
 }
 
 fn deserialized_shape(shape: &mut EdaShape) {
-    shape.poly.iter_mut().flatten().for_each(merge_closed_chain);
+    shape.poly.iter_mut().flatten().for_each(deserialized_chain);
     if shape.shape == ShapeType::Arc {
         shape.set_arc_geometry(shape.start, shape.arc_mid(), shape.end);
     }
@@ -210,9 +227,13 @@ fn deserialized_zone(zone: &mut Zone, in_footprint: bool) {
     zone.locked = false;
     zone.net = zone.net.max(0);
     zone.is_rule_area |= in_footprint;
-    zone.outline.iter_mut().for_each(merge_closed_chain);
+    zone.hatch_smoothing_level = Zone::new().hatch_smoothing_level;
+    zone.outline.iter_mut().for_each(deserialized_chain);
+    if !zone.is_filled {
+        zone.fills.clear();
+    }
     for fill in zone.fills.values_mut() {
-        fill.outlines.iter_mut().for_each(merge_closed_chain);
+        fill.outlines.iter_mut().for_each(deserialized_chain);
         fill.islands.clear();
     }
     if zone.is_rule_area {
@@ -241,8 +262,18 @@ fn deserialized_zone(zone: &mut Zone, in_footprint: bool) {
     }
 }
 
-fn merge_closed_chain(chain: &mut LineChain) {
-    chain.set_closed(chain.closed);
+fn deserialized_chain(chain: &mut LineChain) {
+    let mut new = LineChain::default();
+    for vertex in 0..chain.point_count() {
+        if chain.is_arc_start(vertex) {
+            let arc = &chain.arcs[chain.arc_index(vertex) as usize];
+            new.append_arc(ShapeArc::new(arc.start, arc.mid, arc.end));
+        } else if !chain.is_arc_segment(vertex) {
+            new.append(chain.points[vertex]);
+        }
+    }
+    new.set_closed(chain.closed);
+    *chain = new;
 }
 
 /// The text render caches, which no message packs, cleared.

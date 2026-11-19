@@ -12,7 +12,7 @@ use kelvin_render::Handle;
 use rune::{Drag, El, Mods, Phase};
 use serde_json::json;
 
-use super::super::State;
+use super::super::{State, View};
 use super::grid::{self, Anchor, Snapper};
 use super::select::{self, Modifiers};
 use super::{Active, editor, per_point, world};
@@ -161,7 +161,8 @@ fn commit(s: &mut State) {
         let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
         let moved = editor(s).mirror(s, m.shown);
         let (dx, dy) = ((f64::from(moved.x) * nm).round() as i64, (f64::from(moved.y) * nm).round() as i64);
-        s.engine_call(Call { command: "item.move".into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) });
+        let command = if s.ui.view == View::Footprint { "footprint_item.move" } else { "item.move" };
+        s.engine_call(Call { command: command.into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) });
     }
     if m.hover {
         s.set_selection(HashSet::new());

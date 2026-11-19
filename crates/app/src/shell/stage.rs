@@ -60,6 +60,10 @@ impl State {
         if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
             pcb.emphasize(&mut self.canvases[BOARD].scene, board, &self.selected, self.net);
         }
+        let fe = &mut self.footprint_editor;
+        if let (Some(pcb), Some(board)) = (fe.pcb.as_mut(), fe.board.as_ref()) {
+            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, board, &self.selected, None);
+        }
     }
 
     pub fn set_net(&mut self, net: Option<i32>) {
@@ -101,6 +105,7 @@ impl State {
         match (self.ui.view, &self.sheets, &self.pcb) {
             (View::Schematic, Some(sheets), _) => sheets.items.iter().map(|i| i.uuid).filter(|id| self.selected.contains(id)).collect(),
             (View::Board, _, Some(pcb)) => pcb.on_board(&self.selected),
+            (View::Footprint, _, _) => self.footprint_editor.pcb.as_ref().map(|pcb| pcb.on_board(&self.selected)).unwrap_or_default(),
             _ => Vec::new(),
         }
     }

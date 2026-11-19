@@ -836,7 +836,8 @@ impl State {
                 let ids: Vec<String> = self.shown_selection().iter().map(Kiid::to_string).collect();
                 if !ids.is_empty() {
                     self.selected.clear();
-                    self.engine_call(Call { command: "item.delete".into(), args: json!({ "ids": ids }) });
+                    let command = if self.ui.view == View::Footprint { "footprint_item.delete" } else { "item.delete" };
+                    self.engine_call(Call { command: command.into(), args: json!({ "ids": ids }) });
                 }
             }
             Action::Undo if tools::moving(self) => tools::cancel(self),

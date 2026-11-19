@@ -7,10 +7,13 @@ Branch `t3/schematic-edit-commands`. Build directory `C:/kelvin-build/target-sch
 The three items of the orchestrator's 06:12 order, from lane shell's Annotate and Find dialogs. Done in slice 7
 (tests in `core/sch_annotate/tests.rs` and `core/sch_find/tests.rs`, because `kicad-cli` runs none of these actions):
 
-- `schematic.annotate`, `annotation.clear` and `annotation.increment` record a symbol only when its change alters it
-  (`modify_symbol` in `core/sch_annotate.rs`), so a preview of an annotation on an annotated schematic changes nothing
-  and the shell's count is the true one. The rule is the one that `Commit::edit_project` and `edit_board_settings`
-  already follow.
+- `schematic.annotate`, `annotation.clear` and `annotation.increment` return `changed`, the number of symbols whose
+  reference or unit differs after the command (shown reference, unit, and the reference and unit of each instance,
+  compared with the state before it), so that a preview shows the true count. The commit records what KiCad's does
+  (orchestrator's answer of 07:14, after `5cd8df18` recorded only the changed symbols): annotate every symbol of its
+  reference list, clear every symbol that it visits (`clearSymbolAnnotation` calls `commit.Modify` before its
+  `IsAnnotated` test; before, the engine skipped the unannotated ones), increment the references that it renumbers.
+  An annotation that changes nothing makes an undo entry and marks the schematic modified, as in KiCad.
 - `schematic.annotate` returns the messages of `AnnotateSymbols`' `REPORTER` as `messages`, each with its severity:
   "Annotated %s as %s." or "Updated %s from %s to %s." (with "(unit %s)" for a symbol of more than one unit) for each
   reference that `mapExistingAnnotation` did not hold or that changed, the errors of `CheckAnnotate` on the scope, and
@@ -25,15 +28,16 @@ The three items of the orchestrator's 06:12 order, from lane shell's Annotate an
   `DeleteAnnotation` iterates `selection.Items()`: the symbols of a selected group stay annotated, where
   `AnnotateSymbols` and `CheckAnnotate` take them (`getInferredSymbols`). Before, the clear took them too.
 
-Gate numbers of slice 7 (release xtask at `5cd8df18`; `a9e719c2` adds the clear fix and its test):
+Gate numbers of slice 7 (release xtask at `5cd8df18`, which recorded only the changed symbols; `a9e719c2` adds the
+clear fix and `5b997156` the commit of KiCad and `changed`, with their tests):
 
 - `cargo xtask core-fuzz qa/data/eeschema`: 27 schematics, 1,350 steps (141 of them `item.set`), 87 rejected batches,
   168 previews, 0 failures; boards 7 files, 350 steps, 0 failures.
 - `cargo xtask core-fuzz demos`: 13 schematics, 650 steps (67 of them `item.set`), 46 rejected batches, 78 previews,
   0 failures; boards 14 files, 700 steps, 0 failures.
-- The fuzz counts moved from slice 6 (qa: 69 rejected batches, 172 previews) because the fuzz counts no batch with
-  an empty diff as a step (`xtask/src/core.rs`) and draws more batches: an annotation that changes nothing has an
-  empty diff now.
+- The fuzz counts of `5cd8df18` moved from slice 6 (qa: 69 rejected batches, 172 previews) because the fuzz counts
+  no batch with an empty diff as a step (`xtask/src/core.rs`) and draws more batches: there an annotation that changed
+  nothing had an empty diff. `5b997156` gives such an annotation its diff again.
 - `cargo xtask sch-build`: 44 calls, 50 items, 2 files; the port's annotation check 0 errors; netlist equal to
   `kicad-cli`'s; 5 of 5 nets; `kicad-cli sch erc` 0 violations; both upgrades equal.
 - `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing after the gates.
@@ -44,11 +48,8 @@ Decisions:
 
 - KiCad's `SCH_COMMIT::Push` keeps every modified item in the undo list, also an unchanged one: its comparison
   `*itemCopy == *schItem` is inside `#if 0` (sch_commit.cpp, the `CHT_MODIFY` case), because KiCad's `operator==` of
-  the items is not exact. The orchestrator's order named KiCad's commit as the model for recording only changes; KiCad
-  does not do that. The engine's derived equality is exact, so the annotation commands record only changed symbols,
-  as the engine's commit already does for the project file and the board settings. The effect: an annotation that
-  changes nothing makes no undo entry, where KiCad makes one and marks the schematic modified.
-- `IncrementAnnotations` modifies only the references that it renumbers, as the engine did before.
+  the items is not exact. The order of 06:12 named KiCad's commit as the model for recording only changes; KiCad does
+  not do that, and the orchestrator decided at 07:14 to port KiCad's commit and to give the true count as `changed`.
 - The repair of duplicate time stamps (`aRepairTimestamps`, "%d duplicate time stamps were found and replaced.") is
   not ported: the engine's commit cannot change an identifier, and no corpus file or test holds two symbols or sheets
   with one uuid.

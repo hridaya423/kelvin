@@ -13,7 +13,10 @@ CARGO_TARGET_DIR=C:/kelvin-build/target-board TMP=D:/kelvin/tmp TEMP=D:/kelvin/t
 - zones slice and sync slice reported (2026-11-18, head `9bb0adf`). The swap commands `board.swap_pad_nets` and `board.swap_gate_nets` (`core/pcb_swap_nets.rs`) are in and tested. The kept-connectivity class of `issue25521_zone_names` is KiCad's own anchor asymmetry, not a defect (`pcb-edit.md`).
 - footprint-editor slice reported (2026-11-18, head `c8bf574`): `fp-edit-oracle` seeds 1 and 2, 0 different.
 - pcb-io-2 has no workable item this round: item 3 waits for the `cleanup` scope, item 6 needs FreeType hinting, and the stock-library upgrade run is too long for a slice (`pcb-io-2.md`).
-- generators: started (slice 1 below).
+- generators: slice 1 in progress (`docs/progress/generators.md`): the rebuild of tuning patterns and the gate `generators-compare`.
+- 2026-11-19: the orchestrator merged head `e643a174` into `dev-next`; `dev` and `dev-next` are at `8ec3e9ef`, and the lane branch fast-forwarded to it. The orchestrator's three changes in lane code: `unsafe impl Send for ToolBase` (`router/pns_tool_base.rs`), `library_dir` in `core/footprint_edit/library.rs` reads `design.library_manager`, and `DocId::Footprint(_)` arms in three schematic files. Every footprint library lookup goes through `design.library_manager`.
+- `ToolBase: Send`: the cell holds `Rc` values (the compiled rule closures of `DrcEngine`, `Rc<NetClass>`, `Rc<ComponentClass>`, `Rc<LayerChoices>` and the zone outline caches of `ExprState`), so "it holds no `Rc`" is false. The impl is still sound while every `Rc` in the cell is made inside it (`BoardRules::new` builds from a board clone and loaded settings) and no clone leaves the `Engine`; the engine has no `thread_local!`. To keep `Engine: Send`: no public function of `ToolBase`, `RouterTool`, `KicadIface` or `BoardRules` may hand an `Rc` (or a value that holds one, such as a `libeval` `Value`) to a caller that keeps it outside the engine, and no `thread_local!` cache may share an `Rc` with the rule engine.
+- Rule 14 (parity ledger): rows set with each report from now on.
 
 ## Step 0
 

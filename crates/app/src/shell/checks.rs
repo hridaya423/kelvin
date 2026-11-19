@@ -583,16 +583,19 @@ pub fn view(s: &State) -> El {
         note("Not checked yet", format!("Run {} to show the {} markers here and on the canvas.", shown.short(), shown.name()), c)
     } else {
         let rows = (!s.checks.rows.is_empty()).then(|| list(s, c));
-        col().shrink().child(page_tabs(s, c)).children(rows).children(status(s, &k, c))
+        col().shrink().min_h(0.0).child(page_tabs(s, c)).children(rows).children(status(s, &k, c))
     };
-    let face = face(col(), "checks-face").shrink().child(header(s, &k, c)).child(filter(s, &k, c));
+    let face = face(col(), "checks-face").shrink().min_h(0.0).child(header(s, &k, c)).child(filter(s, &k, c));
     let face = if shown == Checker::Design && available == Some(true) { face.child(options(s, &k)) } else { face };
+    let (detail, inspection) = (selected.map(|v| detail(s, v, &k, c)), inspection(s, &k, c));
+    let lower = (detail.is_some() || inspection.is_some())
+        .then(|| col().key("checks-lower").shrink().min_h(160.0).scroll(ScrollSpec { stick_bottom: false }).children(detail).children(inspection));
     surface(c)
         .key("checks")
         .w(super::inspector::WIDTH)
-        .shrink()
+        .shrink().min_h(0.0)
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
         .child(face.child(body))
-        .child(col().key("checks-lower").shrink().scroll(ScrollSpec { stick_bottom: false }).children(selected.map(|v| detail(s, v, &k, c))).children(inspection(s, &k, c)))
+        .children(lower)
 }

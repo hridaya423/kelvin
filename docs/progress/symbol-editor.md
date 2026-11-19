@@ -12,7 +12,17 @@ of the gate: `D:/kelvin/symbol-editor/gate`.
 
 ## Gate numbers
 
-GATE_NUMBERS
+`cargo xtask symbol-edit` (2026-11-19, release, head 4d19f9dd): 7 cases, 9 files equal, 0 different, 0 cases failed,
+3 s. Each case runs scripted engine commands on a private copy of a corpus library and saves it; the oracle is
+`kicad-cli sym upgrade --force` of Kelvin's saved file, so the file must equal what KiCad's writer makes of the same
+symbols. KiCad writes CRLF on Windows; the gate compares with LF line ends. Cases: `new_symbol` (an empty library),
+`properties` and `import` and `drawing` (`demos/pic_programmer/pic_programmer.kicad_sym`), `fields`, `update_fields`
+and `library` (`demos/kit-dev-coldfire-xilinx_5213/kit-coldfire_schlib.kicad_sym`; `library` also checks
+`exported.kicad_sym` and `saved_as.kicad_sym`). Work folders: `D:/kelvin/symbol-editor/gate/{kelvin,kicad}/<case>`.
+
+The symbol checker (`lib_symbol.check`) has no `kicad-cli` command; its unit tests port
+`TestDuplicatePinDetectionWithStackedNotation` of `qa/tests/eeschema/test_stacked_pin_conversion.cpp` and pin the message
+text and order of `symbol_checker.cpp`.
 
 ## Commands of slice 1
 

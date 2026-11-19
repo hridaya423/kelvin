@@ -29,15 +29,21 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 1, scope: vcs.
+Round 2, scope: import-eagle.
 
 ## Next three steps
 
-1. vcs: run `cargo xtask vcs` on the lane head, fix what fails, and bring `docs/progress/vcs.md` up to the code that compiled first at the lane base (savers, size limit, settings paths, secret store, board merge). Then the UI under `crates/app/src/vcs/` (rule 13).
-2. Round 2, from import-eagle; import-cadstar-pads continues with slice 2 parts C2 (`loadSymdef`, the rest of `loadLibPart`) and C3 (the schematic `Load`), then PADS (plan in `docs/progress/import-cadstar-pads.md`, "Slice 2").
-3. ipc-api round 2: put the kept KiCad behaviours and the model gaps into the `api-compare` comparison, then fix the rest of the 2,049 baseline failures (causes in `docs/progress/ipc-api.md`, "Remaining").
+1. import-eagle slice 3: the schematic import as an engine command that writes the pages, the project library and the library table (`SCH_EDIT_FRAME::importFile` of `eeschema/files-io.cpp`), then the project import (`kicad/import_proj.cpp`).
+2. import-misc: the next open row of `docs/progress/import-misc.md`.
+3. import-altium slice 2 (plan in `docs/progress/import-altium.md`).
+
+## Note for the orchestrator
+
+Two tool descriptions outside this lane lost their line continuations, as two vcs ones did (fixed here in `core/vcs.rs`): `item.set` in `crates/engine/src/core/commands.rs:118` and `item.properties` in `crates/engine/src/core/queries.rs:143` hold runs of 23 spaces inside the text. The MCP server sends them to agents as they are.
 
 ## Last report
+
+vcs slice 1 of the lane, head `9daf16f4`, 2026-11-19. `cargo xtask vcs` 21 of 21 against real `git` on the lane head (the savers, the size limit and the board merge compiled first at the lane base). Parity: local history core and board merge are done; the Git core stays partial (the secret store is ported, and its two tests write to the Windows Credential Manager, so they are ignored here). The descriptions of `vcs.pcb_merge` and `vcs.remove` had lost their line continuations; fixed. Tests 1,242 passed, 0 failed, 2 ignored; 75 of them are vcs tests. Open: the UI under `crates/app/src/vcs/` (rule 13); details in `docs/progress/vcs.md`.
 
 ipc-api slice (the board queries), head `0fef0670`, 2026-11-19. GetNets lists the nets in name order (it listed them in code order) and filters by net class; GetItemsByNetClass is new. `api-compare` on 295 boards: every response of the request script equal, the 13 new board query requests included; 41,316 responses, 41,088 equal; 2,049 failures, all in the round trip and the commit script from before the lane, now written down with their causes. Tests 1,242 passed, 0 failed, 2 ignored. Open: GetNetClassForNets (the engine net class has no colors), GetConnectedItems, the other unported handlers, the baseline failures; details in `docs/progress/ipc-api.md`.
 

@@ -123,13 +123,13 @@ engine library 1,007, engine integration 12 + 12 + 6 + 3 + 13, xtask 3).
   netlist-compare on `fed5c628`: spice and spicemodel 229 equal, 5 different (the legacy SPICE roots), was 226 and 8;
   `a008064b` gives the netlist's load trees the parsed symbols too (not yet measured). Details: `plot.md`, "Output
   lane, round 1: parse-time boxes in the tree replay".
-- `dev-next` `72dbd027` merged (`b365d95f`, fix `4dd2b4b0`). Decisions: the netlist job keeps `load_with_variant` and
+- `dev-next` `72dbd027` merged (`b365d95f`, fixes `4dd2b4b0` and `6aaeb82c`). Decisions: the netlist job keeps `load_with_variant` and
   `ERR_UNKNOWN` for a failed write (`JobExportNetlist`), with dev-next's annotation and sheet-name warnings before the
   write; the board outline keeps the lane's inferred outline (`ComputeBoundingBox`) and takes dev-next's error
   handler, so the DRC outline and creepage callers lose their footprint-box argument and the outline marker centre is
   `compute_bounding_box( false, true )`; dev-next's wrapping arc box moved to `EdaShape::compute_arc_bbox`; dev-next's
   creepage graph, outline checks and matched length call `EdaShape::bounding_box`, `EdaShape::radius` and the pad
-  polygon with the board max error.
+  polygon with the board max error; `EdaShape::arc_angles` wraps like `calc_arc_angles` (`false_negative_regressions`).
 
 Outside the lane, for the orchestrator:
 
@@ -188,10 +188,10 @@ Round 1. `dev-next` `72dbd027` merged on 2026-11-19 (orchestrator, 03:40). The p
 
 ## Last report
 
-"plot-2: text box cache and oracle inputs", 2026-11-19: head `f9133d18` (code), docs to the report head.
-`qa/data/eeschema`: PDF 103 of 113 equal, SVG, PS and DXF 207 of 228; demos PDF 34 of 34, SVG 132 and 20 in pixels,
-PS and DXF 152 of 152. fab-export on `c4ab849e`: IPC-2581 130 and 0, ODB++ 129 and 0. `cargo test -j 4
---no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `785df030`: 1,327 passed, 0 failed, 2 ignored.
+"merged dev-next", 2026-11-19: `dev-next` `72dbd027` merged (`b365d95f`, fixes `4dd2b4b0` and `6aaeb82c`). `cargo test
+-j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `6aaeb82c`: 1,404 passed, 0 failed, 2 ignored.
 
-Earlier: "merged dev-next", head `91736241` (code tested at `9b518a94`: 1,327 passed, 0 failed, 2 ignored), with the
-cli-jobs slice; board-plot and fab-export slices, head `70aa5037`, 1,209 tests passed; plot-2 slice, head `bf000b86`.
+Earlier: "plot-2: text box cache and oracle inputs", head `f9133d18` (code): `qa/data/eeschema` PDF 103 of 113 equal,
+SVG, PS and DXF 207 of 228; `cargo test` on `785df030`: 1,327 passed, 0 failed, 2 ignored. "merged dev-next", head
+`91736241` (1,327 passed), with the cli-jobs slice; board-plot and fab-export slices, head `70aa5037`, 1,209 tests
+passed; plot-2 slice, head `bf000b86`.

@@ -56,8 +56,6 @@ fn adler32(data: &[u8]) -> u32 {
     (b << 16) | a
 }
 
-/// `deflateInit2( level 6, Z_DEFLATED, window_bits, 8, Z_FILTERED )` and one `deflate( Z_FINISH )` call over `data`:
-/// the zlib stream that libpng writes for an image whose filtered rows are `data`.
 pub fn compress_filtered(data: &[u8], window_bits: u32) -> Vec<u8> {
     let w_size = 1usize << window_bits;
     let mut state = Deflate {
@@ -303,8 +301,7 @@ mod tests {
         assert_eq!((out.len(), crc32(&out)), (length, crc), "{name}");
     }
 
-    // The expected values are the output of zlib 1.3.1 (`zlib1.dll` of KiCad 10.0.8) with deflateInit2( 6, Z_DEFLATED,
-    // window_bits, 8, Z_FILTERED ).
+    // Forced by zlib 1.3.1 (zlib1.dll of KiCad 10.0.8): the expected values are its output for deflateInit2( 6, Z_DEFLATED, window_bits, 8, Z_FILTERED ).
     #[test]
     fn the_stream_equals_that_of_zlib_1_3_1() {
         check("empty", b"", 15, 8, 0xc36c0b3c);

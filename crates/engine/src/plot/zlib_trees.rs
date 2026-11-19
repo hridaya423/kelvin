@@ -25,7 +25,6 @@ const EXTRA_DBITS: [u8; D_CODES] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6,
 const EXTRA_BLBITS: [u8; BL_CODES] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 7];
 const BL_ORDER: [usize; BL_CODES] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
-/// `ct_data`: `fc` is `Freq` or `Code`, `dl` is `Dad` or `Len`.
 #[derive(Clone, Copy, Default)]
 struct Ct {
     fc: u16,
@@ -202,7 +201,6 @@ fn pqdownheap(heap: &mut [usize; HEAP_SIZE], heap_len: usize, tree: &[Ct], depth
     heap[k] = v;
 }
 
-/// The bit writer of deflate, least significant bit first.
 #[derive(Default)]
 pub struct Bits {
     pub out: Vec<u8>,
@@ -230,7 +228,6 @@ impl Bits {
     }
 }
 
-/// The block state of `deflate_state` that `trees.c` owns.
 pub struct Trees {
     ltree: Vec<Ct>,
     dtree: Vec<Ct>,
@@ -252,7 +249,6 @@ pub struct Trees {
 }
 
 impl Trees {
-    /// `_tr_init` and `init_block`, for `lit_bufsize` symbols per block.
     pub fn new(lit_bufsize: usize) -> Trees {
         let mut trees = Trees {
             ltree: vec![Ct::default(); HEAP_SIZE],
@@ -293,14 +289,12 @@ impl Trees {
         self.sym.clear();
     }
 
-    /// `_tr_tally_lit`: true when the block is full.
     pub fn tally_literal(&mut self, c: u8) -> bool {
         self.sym.extend_from_slice(&[0, 0, c]);
         self.ltree[c as usize].fc += 1;
         self.sym.len() == self.sym_end
     }
 
-    /// `_tr_tally_dist`: `distance` is the match distance and `length` the match length minus `MIN_MATCH`.
     pub fn tally_distance(&mut self, distance: usize, length: usize) -> bool {
         self.sym.extend_from_slice(&[distance as u8, (distance >> 8) as u8, length as u8]);
         let t = self.tables;
@@ -609,7 +603,6 @@ impl Trees {
         Self::send_code(&mut self.bits, END_BLOCK, ltree);
     }
 
-    /// `_tr_flush_block`: `buf` is the block's input when it is still in the window.
     pub fn flush_block(&mut self, buf: Option<&[u8]>, stored_len: usize, last: bool) {
         self.build_tree(Kind::Literal);
         self.build_tree(Kind::Distance);

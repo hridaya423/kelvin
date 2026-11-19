@@ -226,10 +226,6 @@ fn filtered_row(filter: u8, row: &[u8], previous: &[u8], bpp: usize) -> Vec<u8> 
         .collect()
 }
 
-/// `png_write_find_filter` of libpng 1.6 with all filters allowed: the filter with the smallest sum of absolute
-/// values, the earlier filter on a tie, and the row prefixed with its filter byte. The first row has an all-zero
-/// previous row. A one-pixel-wide image tries no Sub, Average or Paeth filter, and a one-row image no Up, Average or
-/// Paeth filter (`png_write_start_row`).
 fn filter_rows(pixels: &[u8], row_bytes: usize, bpp: usize, width: usize, height: usize) -> Vec<u8> {
     let mut allowed = vec![FILTER_NONE, FILTER_SUB, FILTER_UP, FILTER_AVG, FILTER_PAETH];
     if height == 1 {
@@ -257,7 +253,6 @@ fn filter_rows(pixels: &[u8], row_bytes: usize, bpp: usize, width: usize, height
     out
 }
 
-/// `png_deflate_claim`: libpng shrinks the zlib window for an image of at most 16,384 bytes of filtered rows.
 fn window_bits(data_size: usize) -> u32 {
     let mut bits = 15;
     if data_size <= 16384 {
@@ -270,9 +265,6 @@ fn window_bits(data_size: usize) -> u32 {
     bits
 }
 
-/// `wxImage::SaveFile( ..., wxBITMAP_TYPE_PNG )`: RGB, or RGBA when the image has alpha. The chunks are IHDR, sBIT, IDAT
-/// chunks of 8,192 bytes and IEND. The rows go through libpng's adaptive filter, and zlib 1.3.1 compresses them at
-/// level 6 with `Z_FILTERED`.
 pub fn encode_rgba(image: &PlotImage) -> Vec<u8> {
     let channels = if image.has_alpha { 4 } else { 3 };
     let (width, height) = (image.width as usize, image.height as usize);

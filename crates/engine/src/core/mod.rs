@@ -1,5 +1,6 @@
 pub mod args;
 pub mod calc;
+pub mod checks;
 pub mod commands;
 pub mod commit;
 mod design_block;
@@ -87,6 +88,8 @@ pub mod variants;
 mod vcs;
 #[cfg(test)]
 mod pcb_connectivity_tests;
+#[cfg(test)]
+mod checks_tests;
 #[cfg(test)]
 mod pcb_snap_tests;
 #[cfg(test)]

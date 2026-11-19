@@ -7,14 +7,16 @@
 mod gpu;
 mod stage;
 
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
 
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::export::vrml::loaded_board;
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
+use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, FOLLOW_PLOT_SETTINGS, RANGE_SCALE_3D};
 use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
@@ -37,7 +39,7 @@ const ZOOM_STEP: f32 = 1.26;
 
 /// The status messages of `BOARD_ADAPTER::InitSettings` and `RENDER_3D_OPENGL::reload` at the steps that the build
 /// reports.
-const STAGES: [&str; 3] = ["Build board outline", "Load OpenGL: board", "Load OpenGL: layers"];
+const STAGES: [&str; 4] = ["Build board outline", "Load OpenGL: board", "Loading 3D models...", "Load OpenGL: layers"];
 
 /// The board's 3D settings and display lists, built on a thread of their own.
 pub struct Built {
@@ -64,6 +66,8 @@ pub struct Viewer3d {
     mouse_is_moving: bool,
     /// Device pixels per point, from the last frame.
     pub scale: f32,
+    /// The project's `S3D_CACHE`, kept across builds, with the board directory that it resolves from.
+    model_cache: Option<(PathBuf, Arc<Mutex<ModelCache>>)>,
 }
 
 impl Default for Viewer3d {
@@ -77,6 +81,7 @@ impl Default for Viewer3d {
             generation: 0,
             mouse_is_moving: false,
             scale: 1.0,
+            model_cache: None,
         }
     }
 }
@@ -91,7 +96,7 @@ fn viewer_settings() -> Eda3dViewerSettings {
 }
 
 /// `EDA_3D_VIEWER_FRAME::NewDisplay`: `BOARD_ADAPTER::InitSettings` and `RENDER_3D_OPENGL::reload`.
-fn build(board: Board, project: Option<ProjectFile>, stage: &AtomicU8) -> Result<Built, String> {
+fn build(board: Board, project: Option<ProjectFile>, cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
     let started = Instant::now();
     let (board, connectivity) = loaded_board(&board, project.as_ref());
     let board = Arc::new(board);
@@ -101,8 +106,11 @@ fn build(board: Board, project: Option<ProjectFile>, stage: &AtomicU8) -> Result
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
     let warning = adapter.init_settings(&footprint_box).map_err(|error| error.message)?;
     stage.store(1, Ordering::Relaxed);
-    let scene = create_scene::reload(&adapter, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
+    let mut scene = create_scene::reload(&adapter, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
     stage.store(2, Ordering::Relaxed);
+    let mut cache = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    scene.models = create_scene::load_3d_models(&adapter, &mut cache);
+    stage.store(3, Ordering::Relaxed);
     let lists = SceneLists::new(&scene);
     Ok(Built { adapter, lists, warning, seconds: started.elapsed().as_secs_f64() })
 }
@@ -217,7 +225,13 @@ impl State {
             return;
         }
         let Some(engine) = &self.engine else { return };
-        let Some((_, board)) = engine.design().board.as_ref() else { return };
+        let Some((path, board)) = engine.design().board.as_ref() else { return };
+        let board_dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
+        if viewer.model_cache.as_ref().is_none_or(|(dir, _)| *dir != board_dir) {
+            let cache = ModelCache::new(engine.project.as_ref(), &board_dir);
+            viewer.model_cache = Some((board_dir, Arc::new(Mutex::new(cache))));
+        }
+        let cache = viewer.model_cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");
         let (board, project) = (board.clone(), engine.project.as_ref().map(|project| project.file.clone()));
         let (send, result) = channel();
         let stage = Arc::new(AtomicU8::new(0));
@@ -226,7 +240,7 @@ impl State {
         std::thread::Builder::new()
             .name("kelvin-3d-view".into())
             .spawn(move || {
-                let _ = send.send(build(board, project, &reported));
+                let _ = send.send(build(board, project, &cache, &reported));
                 if let Some(waker) = waker {
                     waker();
                 }

@@ -1,7 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_rule_parser.cpp and pcbnew/drc/drc_rule_parser.h.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use super::compiler::Compiler;
 use super::dsn::{DsnLexer, DsnParseError, Kw, Tok};
@@ -640,7 +639,7 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
     }
 
     fn parse_value_with_units(&mut self, offset: i32, expr: &str, unitless: bool) -> Fallible<(i32, EdaUnits)> {
-        let failure: Rc<RefCell<Option<DsnParseError>>> = Rc::default();
+        let failure: Arc<Mutex<Option<DsnParseError>>> = Arc::default();
         let reporter = self.reporter.clone();
         let line_number = self.lexer.cur_line_number();
         let throw_offset = self.lexer.cur_offset() + offset;
@@ -652,7 +651,7 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
             match &reporter {
                 Some(reporter) => reporter.report(&format!("ERROR: <a href='{}:{}'>{}</a>{}", line_number, offset + error_offset, first, rest), Severity::Error),
                 None => {
-                    sink.borrow_mut().get_or_insert(DsnParseError { message: format!("ERROR: {first}{rest}"), ..template.clone() });
+                    sink.lock().expect("the lock is not poisoned").get_or_insert(DsnParseError { message: format!("ERROR: {first}{rest}"), ..template.clone() });
                 }
             }
         });
@@ -662,7 +661,7 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
         evaluator.set_error_callback(callback);
 
         let ok = evaluator.evaluate(expr, self.host);
-        if let Some(error) = failure.borrow_mut().take() {
+        if let Some(error) = failure.lock().expect("the lock is not poisoned").take() {
             return Err(error);
         }
 

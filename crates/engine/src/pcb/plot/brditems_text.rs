@@ -106,9 +106,8 @@ fn outline_glyphs(text: &EdaText, font: &Font, shown: &str, rotation: EdaAngle) 
         .collect()
 }
 
-/// `PCB_TEXT::TransformTextToPolySet` with no clearance.
-pub fn text_to_poly_set(text: &Text, shown: &str, rotation: EdaAngle, clearance: i32, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
-    let eda = &text.base;
+/// The text shape that `PCB_TEXT::TransformTextToPolySet` draws through `CALLBACK_GAL`, before `Simplify`.
+pub fn rendered_text_shape(eda: &EdaText, shown: &str, rotation: EdaAngle, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
     let font = draw_font(eda);
     let pen_width = eda.effective_pen_width();
     let mut text_shape = ShapePolySet::new();
@@ -142,6 +141,14 @@ pub fn text_to_poly_set(text: &Text, shown: &str, rotation: EdaAngle, clearance:
             }
         }
     }
+    text_shape
+}
+
+/// `PCB_TEXT::TransformTextToPolySet` with no clearance.
+pub fn text_to_poly_set(text: &Text, shown: &str, rotation: EdaAngle, clearance: i32, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
+    let eda = &text.base;
+    let pen_width = eda.effective_pen_width();
+    let mut text_shape = rendered_text_shape(eda, shown, rotation, max_error, error_loc);
     text_shape.simplify();
     if text.knockout {
         let margin = ki_round(pen_width as f64 / 2.0).max(ki_round(eda.size.y as f64 / 9.0));

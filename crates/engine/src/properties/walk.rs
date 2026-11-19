@@ -173,6 +173,7 @@ pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: imp
             parent: &parent,
             net_classes,
             copper_layer_count: board.copper_layer_count,
+            enabled_layers: board.enabled_layers,
             ..Cx::default()
         },
         locked,

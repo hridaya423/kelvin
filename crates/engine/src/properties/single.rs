@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::layer::Lset;
 use crate::pcb::legacy_settings::LegacySettings;
 use crate::sch::common::KiidPath;
 use crate::sch::lib_symbol::LibSymbol;
@@ -20,6 +21,7 @@ pub struct Surroundings {
     has_board: bool,
     legacy_teardrops: bool,
     copper_layer_count: i32,
+    enabled_layers: Lset,
     in_locked_group: bool,
     locked: HashSet<Kiid>,
     generator: GeneratorView,
@@ -51,6 +53,7 @@ impl Surroundings {
             has_board: true,
             legacy_teardrops: board.legacy_teardrops,
             copper_layer_count: board.copper_layer_count,
+            enabled_layers: board.enabled_layers,
             in_locked_group: locked.contains(&id),
             locked,
             generator,
@@ -95,6 +98,7 @@ impl Surroundings {
             parent: &self.parent,
             net_classes: &self.net_classes,
             copper_layer_count: self.copper_layer_count,
+            enabled_layers: self.enabled_layers,
             in_locked_group: self.in_locked_group,
             generator: self.generator,
             symbol: self.view.as_ref(),

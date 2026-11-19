@@ -165,6 +165,24 @@ Decisions of round 2:
 - A derived symbol created by the dialog is a copy of its parent (fields, flags, keywords) with the parent set, the
   new name as its value, and no draw items of its own.
 
+## UI slice 1: the symbol view (2026-11-19)
+
+The user's task, before the code (design bar section 5, step 2). Who: a hardware engineer who has a part in front of
+them, either a symbol in the schematic that is wrong (a pin name, a footprint filter, a field) or a part that the
+libraries lack. How often: several times a week, in bursts; each burst is one symbol, looked at for seconds and edited
+for minutes. Shortest path: from the schematic, select the symbol and press the key of "Edit Library Symbol" (the
+symbol is open at once, nothing to find); from anywhere else, open the view and type: the filter has the keyboard, the
+best match is under the cursor, Enter opens it. Reading comes first, so the canvas shows the symbol framed, with its
+name, description, pin count and units in one strip, and the units and body styles one key away. KiCad's tree of 224
+libraries is not the entry: the filter is. Edits in this slice go through the palette commands (`lib_*`, which take
+the open symbol as their `library` and `symbol`), and Save writes the library alone; the tools that edit on the canvas
+(select, place pin, draw) are the next slice and use the same commands.
+States designed: no project; libraries loading; library that fails to load (the row names the file and the cause);
+symbol that the library lacks (names it, says how to add the library); symbol without draw items for a unit; filter
+with no match (not an empty list); long names and descriptions; many rows (virtual); unit and body style rings;
+edited and saved.
+
+
 ## Remaining
 
 - The pin table's grid (grouping by name, the unit, body style and selection filters, "Export only shown pins", the

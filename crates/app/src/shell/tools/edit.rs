@@ -45,18 +45,40 @@ pub fn grips(s: &State, point: [f32; 2]) -> bool {
     s.canvases[editor(s).canvas()].scene.hit_test(world(s, point), margin).iter().any(|(h, _)| moving.contains(h))
 }
 
+/// `zoneFilledAreaFilter`: a drag does not start on the filled area of a zone that is not selected.
+pub fn drag_candidate(s: &State, c: &select::Candidate) -> bool {
+    !s.engine.as_ref().and_then(|e| e.design().board.as_ref()).is_some_and(|(_, b)| b.zones.iter().any(|z| z.uuid == c.id))
+}
+
+/// `PCB_SELECTION_TOOL::Main`: a drag that starts on an item while nothing is selected takes that item.
+pub fn hovers(s: &State, point: [f32; 2]) -> bool {
+    s.shown_selection().is_empty()
+        && editor(s)
+            .point(s, world(s, point), select::ACCURACY_PIXELS * per_point(s), Modifiers::default())
+            .kept
+            .iter()
+            .any(|c| drag_candidate(s, c))
+}
+
 /// Starts the move tool: `RequestSelection` takes the item under the pointer when nothing is selected, and drops what
 /// the move cannot take.
 pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
     let hover = s.shown_selection().is_empty();
     if hover {
-        select::select_point(s, point, Modifiers::default());
+        select::select_point_where(s, point, Modifiers::default(), |s, c| !from_drag || drag_candidate(s, c));
         if s.tools.select.clarify.is_some() {
             return;
         }
     }
     let ed = editor(s);
     let moving = ed.moving(s);
+    if from_drag && s.ui.view == View::Board && super::route::routable(s, &moving.ids) {
+        if hover {
+            s.set_selection(HashSet::new());
+        }
+        super::route::drag(s, point, false);
+        return;
+    }
     if moving.locked > 0 {
         s.toast("Locked items", "Selection contains locked items.", false);
     }

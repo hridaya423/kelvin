@@ -10,13 +10,16 @@ use crate::geom::direction45::CornerMode;
 use crate::geom::seg::Seg;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
+use crate::kiid::Kiid;
 use crate::libeval::drc_rule::DrcConstraintType;
 use crate::pcb::board::Board;
 use crate::pcb::layer::{Lset, PcbLayerId, B_CU, F_CU};
 use crate::pcb::track::ViaType as BoardViaType;
 use crate::project::project_file::ProjectFile;
 
-use super::pns_item::{BoardItemRef, ItemId, ItemKey, ItemRef, NetHandle, ANY_T};
+use super::pns_router::{DM_ANY, DM_FREE_ANGLE};
+use super::pns_item::{BoardItemRef, ItemId, ItemKey, ItemRef, NetHandle, ANY_T, ARC_T, SEGMENT_T, VIA_T};
+use super::pns_itemset::ItemSet;
 use super::pns_kicad_iface::{net_code, BoardChange, KicadIface, KicadIfaceError, Preview, SizeChoice, ToolItem};
 use super::pns_layerset::PnsLayerRange;
 use super::pns_router::{Router, RouterIface};
@@ -183,6 +186,66 @@ impl RouterTool {
             }
             Ok(())
         })
+    }
+
+    /// `ROUTER_TOOL::InlineDrag` up to its event loop, for the track segments, arcs and vias named by `items`: the
+    /// router starts dragging at the point of the dragged items that is nearest `at`, snapped to that item. The
+    /// motion, the end and the cancel are those of a route (`move_to`, `fix_drag`, `cancel`).
+    pub fn start_drag(&mut self, at: V2, items: &[Kiid], free_angle: bool) -> Result<(), RouteFailure> {
+        self.with(|iface, router, state| {
+            let mut to_drag = ItemSet::new();
+            for uuid in items {
+                for id in router.get_world().find_items_by_uuid(super::pns_node::World::ROOT, *uuid) {
+                    if router.get_world().item(id).of_kind(SEGMENT_T | VIA_T | ARC_T) {
+                        to_drag.add(id);
+                    }
+                }
+            }
+            if to_drag.empty() {
+                return Err(RouteFailure::new("Nothing to drag.", at));
+            }
+
+            let layer = iface.get_pns_layer_from_board_layer(state.active_layer.0);
+            let closest = to_drag
+                .items
+                .iter()
+                .filter_map(|entry| {
+                    let item = entry.get(router.get_world());
+                    item.shape(layer).map(|shape| (shape.squared_distance(at, false), entry.stored()))
+                })
+                .min_by_key(|(distance, _)| *distance)
+                .and_then(|(_, id)| id);
+            let mut start = at;
+            state.start_item = closest;
+            if closest.is_some() {
+                start = snap_to_item(router, closest, at);
+            }
+
+            state.mouse = at;
+            let mode = if free_angle { DM_ANY | DM_FREE_ANGLE } else { DM_ANY };
+            if !router.start_dragging_set(start, to_drag, mode) {
+                state.start_item = None;
+                return Err(RouteFailure::new(router.failure_reason(), start));
+            }
+            router.move_to(start, None);
+            Ok(())
+        })
+    }
+
+    /// The release of a drag, or a click: `FixRoute` at the end point, then the tool commits what the drag made. When
+    /// the dragged track violates the rules the router refuses it, unless `force_commit` (a Ctrl click) says so;
+    /// the result is whether it was committed.
+    pub fn fix_drag(&mut self, at: V2, force_commit: bool) -> bool {
+        let fixed = self.with(|iface, router, state| {
+            if !router.routing_in_progress() {
+                return false;
+            }
+            state.mouse = at;
+            update_end_item(iface, router, state);
+            router.fix_route(state.end_snap, state.end_item, false, force_commit)
+        });
+        self.commit_and_finish();
+        fixed
     }
 
     /// A mouse motion while routing: `updateEndItem` and `ROUTER::Move`.

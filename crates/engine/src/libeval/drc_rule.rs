@@ -1,7 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_rule.h, pcbnew/drc/drc_rule.cpp, pcbnew/drc/drc_rule_condition.cpp, libs/core/include/core/minoptmax.h, include/widgets/report_severity.h, and the evaluator parts of pcbnew/pcbexpr_evaluator.cpp (PCBEXPR_EVALUATOR, PCBEXPR_COMPILER).
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use super::compiler::Compiler;
 use super::layers::LayerSet;
@@ -191,19 +190,19 @@ pub trait ExprHost<F: EnvFamily> {
 }
 
 #[derive(Clone, Default)]
-pub struct Reporter(Rc<RefCell<Vec<(Severity, String)>>>);
+pub struct Reporter(Arc<Mutex<Vec<(Severity, String)>>>);
 
 impl Reporter {
     pub fn report(&self, message: &str, severity: Severity) {
-        self.0.borrow_mut().push((severity, message.to_string()));
+        self.0.lock().expect("the lock is not poisoned").push((severity, message.to_string()));
     }
 
     pub fn has_message(&self) -> bool {
-        !self.0.borrow().is_empty()
+        !self.0.lock().expect("the lock is not poisoned").is_empty()
     }
 
     pub fn messages(&self) -> Vec<(Severity, String)> {
-        self.0.borrow().clone()
+        self.0.lock().expect("the lock is not poisoned").clone()
     }
 }
 

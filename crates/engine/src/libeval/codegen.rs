@@ -1,8 +1,7 @@
 // Port of KiCad 10.0.8 common/libeval_compiler/libeval_compiler.cpp (prepareTree, squashParamList, COMPILER::generateUCode).
 
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use super::compiler::{
     CompilationStage, Compiler, TR_ARG_LIST, TR_IDENTIFIER, TR_NULL, TR_NUMBER, TR_STRING, TR_STRUCT_REF, TR_UNIT,
@@ -153,18 +152,18 @@ impl<F: EnvFamily> Compiler<F> {
                                     for &param_node in &params {
                                         let mut param = Value::undefined();
                                         param.set_string(&self.text_of(param_node));
-                                        preflight.push(Rc::new(param));
+                                        preflight.push(Arc::new(param));
                                     }
 
-                                    let sink: Rc<RefCell<Vec<String>>> = Rc::default();
+                                    let sink: Arc<Mutex<Vec<String>>> = Arc::default();
                                     let writer = sink.clone();
-                                    preflight.set_error_callback(Box::new(move |message, _| writer.borrow_mut().push(message.to_string())));
+                                    preflight.set_error_callback(Box::new(move |message, _| writer.lock().expect("the lock is not poisoned").push(message.to_string())));
 
                                     func(preflight, vref.as_deref());
                                     preflight.pop();
 
                                     let loc = self.nodes[args_node].src_pos;
-                                    for message in sink.take() {
+                                    for message in std::mem::take(&mut *sink.lock().expect("the lock is not poisoned")) {
                                         self.report_error(CompilationStage::Codegen, &message, Some(loc - 1));
                                     }
                                 }

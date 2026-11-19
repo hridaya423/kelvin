@@ -336,6 +336,10 @@ impl World<'_> {
         list.iter().copied().find(|id| self.item(*id).parent().is_some_and(|p| p.uuid == parent.uuid))
     }
 
+    pub fn find_items_by_uuid(&self, node: NodeId, uuid: crate::kiid::Kiid) -> Vec<ItemId> {
+        self.node(node).index.iter().filter(|id| self.item(*id).parent().is_some_and(|p| p.uuid == uuid)).collect()
+    }
+
     pub fn find_items_by_parent(&self, node: NodeId, parent: Option<&BoardItemRef>) -> Vec<ItemId> {
         self.node(node)
             .index

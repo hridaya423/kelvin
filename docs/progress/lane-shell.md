@@ -48,6 +48,8 @@ On `728124bc` (project-manager slice 2; `dev-next` `8ec3e9ef` already merged): 1
 
 On `9bc51726` (`dev-next` `72dbd027` merged in `865e8274`; dialogs-pcb slice 1): 1,479 passed, 0 failed, 2 ignored (engine 1,313 lib and 100 integration, app 48, render 2, cli 16).
 
+On `999b39f8` (`dev-next` `0eed52e5` merged, with lanes output and views): engine 1,362 lib and 100 integration, render 2, cli 19 passed; app 77 passed, 1 failed (the palette reachability test tried three of the six key areas). On `0bed5360` the test tries every area: app 78 passed. Together: 1,561 passed, 0 failed, 2 ignored. Gate 4 of the merged shell (judged): `D:/kelvin/snaps/shell-views/merged-3d.png`, `merged-gerber.png`, `merged-gerber-palette.png`, `merged-drawing-sheet.png`, `merged-calculator.png`, `merged-board.png`, `merged-checks-sheet.png` and `merged-sheet-markers-errors.png` (the ERC warning markers draw, and hide with Show ERC Warnings off); script `D:/kelvin/shell/views-snaps.sh`.
+
 ## Next three steps
 
 1. After the orchestrator's "continue": dialogs-sch slice 1. Annotate Schematic on `schematic.annotate` (KiCad keeps its scope, recursion, reset and regroup in `eeschema.json` `annotation.*` and its order, numbering and first number in the project; a press of Annotate also sets the project's values in the same undo step; Clear Annotation runs `annotation.clear` with the same scope), Increment Annotations on `annotation.increment`, Find and Replace on `schematic.replace_all` with Find Next and Find Previous over `schematic.find` (F3, Shift+F3; the match is selected on its sheet). The `Dialog` needs the current sheet's document and page for the sheet scope.

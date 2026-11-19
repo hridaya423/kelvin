@@ -193,6 +193,11 @@ The baseline before lane `output`; the numbers on the lane head are in the last 
 
 State after round 1 of lane `output` (numbers in the last section):
 
+- The drill map is not ported: `--generate-map` is parsed into `ExportPcbDrill::generate_map` and `map_format`, and
+  Kelvin writes no map file. KiCad's `CreateMapFilesSet`, `genDrillMapFile` and `plotDrillMarks`
+  (`gendrill_writer_base.cpp` 568 to 619, 742 to 1111, 1259 to 1283) plot it with the PDF, Gerber X2, PS, DXF or SVG
+  plotter. No case of the drill gate sets `--generate-map`, so the gate does not show it. Next in lane `output`.
+
 - The footprint report and the `.cmp` file are ported (see the last section); no command or dialog runs them yet,
   because the board editor has no export menu. `pcbnew.InspectionTool.ShowFootprintAssociations` is a dialog
   (`DIALOG_FOOTPRINT_ASSOCIATIONS`: the library row and footprint descriptions, and the symbol path named by the
@@ -301,3 +306,22 @@ drill` 23 and 0 (`docs/progress/cli-jobs.md`).
   `D:/kelvin/fab-export/compare-o6-pos.log`): `pos` 269 equal, 0 different, 0 KiCad failed (the `Side` header literal
   moved into the format string). `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on
   `6f26eeac`: 1,331 passed, 0 failed, 2 ignored.
+
+### Gates on the lane head (`e692abcb`, 2026-11-19)
+
+`compare-lane.sh D:/kelvin/fab-export/xtask-o7.exe o7 drill pos ipcd356 gencad stats ipc2581 odb` on the release
+build of `e692abcb` (`dev-next` `72dbd027` and `6678ba50` merged). Logs `D:/kelvin/fab-export/compare-o7-*.log`,
+totals `compare-o7-summary.txt`. 42 boards; IPC-2581 and ODB++ skip jetson and tinytapeout, as before:
+
+| Command | Equal | Different | KiCad failed |
+| --- | --- | --- | --- |
+| drill | 317 | 0 | 0 |
+| pos | 269 | 0 | 0 |
+| ipcd356 | 46 | 0 | 0 |
+| gencad | 90 | 0 | 0 |
+| stats | 91 | 0 | 0 |
+| ipc2581 | 130 | 0 | 0 |
+| odb | 129 | 0 | 0 |
+
+Gate 3 (the second comparison): `fab-export-compare` compares each drill tree hole by hole with `fab::compare` after
+the byte comparison; it found no difference on any of the 317 drill cases.

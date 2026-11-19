@@ -42,7 +42,7 @@ pub(crate) const BOARDS: &[&str] = &[
     "multichannel/multichannel_mixer.kicad_pcb",
 ];
 
-const MODEL_BOARDS: &[&str] = &[
+pub(crate) const MODEL_BOARDS: &[&str] = &[
     "ecc83/ecc83-pp_v2.kicad_pcb",
     "ecc83/ecc83-pp.kicad_pcb",
     "kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb",

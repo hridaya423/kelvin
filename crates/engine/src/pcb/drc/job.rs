@@ -285,7 +285,7 @@ fn read_schematic_from_file(file: &Path) -> Result<LoadedSchematic, LoadError> {
 
 /// The drawing sheet that `LoadBoard` loads into `DS_DATA_MODEL`: the project's board drawing sheet, or KiCad's
 /// default one when the project names none or the file does not load.
-fn board_drawing_sheet(board: &Path, project: Option<&ProjectFile>, reporter: &mut Reporter) -> DrawingSheet {
+pub fn board_drawing_sheet(board: &Path, project: Option<&ProjectFile>, reporter: &mut Reporter) -> DrawingSheet {
     let name = project.map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
     if name.is_empty() {
         return DrawingSheet::default_sheet();

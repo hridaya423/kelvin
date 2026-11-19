@@ -15,10 +15,11 @@ use crate::pcb::board_stackup::board_stackup;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::footprint::{Footprint, Model3d, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::layer::*;
+use crate::pcb::model3d::load_3d_model;
 use crate::pcb::model3d::placement::{model_offset, model_rotation};
 use crate::pcb::model3d::resolver::FilenameResolver;
 use crate::pcb::model3d::sg::{calc_tri_norm, sg_vector, Appearance, FaceSet, Link, Scene, Shape, Transform};
-use crate::pcb::model3d::vrml::{gunzip, load_vrml};
+use crate::pcb::model3d::vrml::gunzip;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::DrillShape;
 use crate::pcb::setup::StackupItemType;
@@ -102,12 +103,6 @@ pub struct ModelOptions {
     pub variant: String,
     pub subdir: PathBuf,
     pub relative_paths: bool,
-}
-
-/// `S3D_PLUGIN_MANAGER::Load3DModel` with the plugins that are ported: the VRML plugin for `.wrl` and `.wrz` files.
-fn load_3d_model(path: &Path) -> Option<Scene> {
-    let ext = path.extension()?.to_string_lossy().to_lowercase();
-    if ext == "wrl" || ext == "wrz" { load_vrml(path) } else { None }
 }
 
 fn modified(path: &Path) -> Option<std::time::SystemTime> {

@@ -232,3 +232,33 @@ fn a_template_field_that_the_symbol_lacks_is_empty() {
     let mut token = "supplier".to_string();
     assert!(!ctx.resolve_symbol_token(symbol, &mut token, 0));
 }
+
+pub(crate) const OPERATING_POINT_CASES: [(&str, &str, &str); 18] = [
+    ("Q1", "OP:C", "--"),
+    ("Q1", "OP:c", "--"),
+    ("Q1", "OP:b", "--"),
+    ("Q1", "OP:2", "--"),
+    ("Q1", "OP:3", "--"),
+    ("Q1", "OP:4", "--"),
+    ("Q1", "OP:substrat", "--"),
+    ("Q1", "OP:x", "?"),
+    ("Q1", "OP:power", "--"),
+    ("Q1", "OP", "--"),
+    ("Q1", "OP.2m", "--"),
+    ("Q1", "OP:C.2m", "--"),
+    ("Q1", "OP:", "?"),
+    ("C1", "OP:1", "--"),
+    ("C1", "OP:2", "--"),
+    ("C1", "OP:3", "?"),
+    ("C1", "OP:power", "--"),
+    ("C1", "OP", "--"),
+];
+
+#[test]
+fn operating_point_pins_follow_the_simulation_model() {
+    let session = session("spice_netlists/npn_ce_amp/npn_ce_amp.kicad_sch");
+    let ctx = session.context(0);
+    for (reference, token, expected) in OPERATING_POINT_CASES {
+        assert_eq!(symbol_token(&ctx, placed(&ctx, reference, 1), token), expected, "{reference} ${{{token}}}");
+    }
+}

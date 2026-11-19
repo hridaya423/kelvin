@@ -128,3 +128,26 @@ fn issue25086_unannotated_net_names() {
         assert!(expected.contains(name), "unexpected net name {name}");
     }
 }
+
+#[test]
+fn operating_point_pins_follow_the_simulation_model() {
+    use crate::sch::plot::xref_tests::OPERATING_POINT_CASES;
+    let loaded = load("spice_netlists/npn_ce_amp/npn_ce_amp.kicad_sch");
+    let design = Design::new(&loaded.schematic, loaded.top_names.clone(), BTreeMap::new());
+    let sheet = loaded.hierarchy[0];
+    let screen = design.sheets[sheet].screen;
+    for (reference, token, expected) in OPERATING_POINT_CASES {
+        let symbol = loaded.schematic.screens[screen]
+            .screen
+            .items
+            .iter()
+            .find_map(|item| match item {
+                SchItem::Symbol(symbol) if design.symbol_ref(screen, symbol, sheet, false) == reference => Some(symbol),
+                _ => None,
+            })
+            .expect("the schematic places the symbol");
+        let mut token_text = token.to_string();
+        assert!(design.resolve_symbol_var(screen, symbol, sheet, &mut token_text, 0));
+        assert_eq!(token_text, expected, "{reference} ${{{token}}}");
+    }
+}

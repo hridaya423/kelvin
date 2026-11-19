@@ -27,6 +27,7 @@ pub mod line_hop;
 pub mod plot;
 mod lib_write;
 pub mod netlist;
+pub mod operating_point;
 pub mod refdes_tracker;
 mod read;
 mod sch_read;

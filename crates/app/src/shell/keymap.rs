@@ -77,6 +77,9 @@ pub enum Action {
     BrowseProject,
     EditSchematic,
     EditPcb,
+    MoveExact,
+    CreateArray,
+    OutsetItems,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -205,6 +208,9 @@ const ROWS: &[Row] = &[
     Row(Action::BrowseProject, "kicad.Control.OpenProjectDirectory", "", "File", Scope::Everywhere, ""),
     Row(Action::EditSchematic, "kicad.Control.editSchematic", "", "File", Scope::Manager, "mod+e"),
     Row(Action::EditPcb, "kicad.Control.editPCB", "", "File", Scope::Manager, "mod+p"),
+    Row(Action::MoveExact, "pcbnew.InteractiveEdit.moveExact", "", "Edit", Scope::Board, "shift+m"),
+    Row(Action::CreateArray, "pcbnew.Array.createArray", "", "Edit", Scope::Board, "mod+t"),
+    Row(Action::OutsetItems, "pcbnew.Convert.outsetItems", "", "Edit", Scope::Board, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

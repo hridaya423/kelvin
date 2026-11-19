@@ -1,5 +1,5 @@
 use kelvin_engine::core::args::schema;
-use kelvin_engine::core::{ArgDef, Call, CommandDef, CommandError, Diff, DocId};
+use kelvin_engine::core::{ArgDef, Call, CommandDef, CommandError, Diff, DocId, find_command};
 use kelvin_engine::libeval::numeric::NumericEvaluator;
 use kelvin_engine::libeval::units::EdaUnits;
 use rune::{Color, Cursor, El, Key, TextEdit, col, edit_access, el, row, spacer, text, text_input};
@@ -8,9 +8,12 @@ use serde_json::{Map, Value};
 use super::super::chrome::caps;
 use super::super::model::{Units, length};
 use super::super::{State, View};
+use crate::dialogs::{Dialog, Values};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const FIELD_H: f32 = 32.0;
+const DIALOG_LABEL_W: f32 = 190.0;
+const DIALOG_INPUT_W: f32 = 180.0;
 
 pub enum Input {
     Text(TextEdit),
@@ -23,6 +26,8 @@ pub struct Field {
     schema: Value,
     pub input: Input,
     pub error: Option<String>,
+    pub label: &'static str,
+    choice_labels: &'static [&'static str],
 }
 
 pub enum Outcome {
@@ -32,15 +37,31 @@ pub enum Outcome {
     Failed(String),
 }
 
-/// A command's arguments as the user fills them in, with the engine's verdict on the current values.
+/// A command's arguments as the user fills them in, with the engine's verdict on the current values. A form of a
+/// KiCad dialog holds the dialog's controls, which give the arguments for the selected items.
 pub struct Form {
     pub command: &'static CommandDef,
     pub fields: Vec<Field>,
     pub units: Units,
     pub outcome: Outcome,
+    pub dialog: Option<&'static Dialog>,
+    pub ids: Vec<String>,
 }
 
 impl Field {
+    fn new(def: &'static ArgDef, schema: Value) -> Field {
+        let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[] };
+        field.input = if field.kind() == Some("boolean") {
+            Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
+        } else if !field.choices().is_empty() {
+            Input::Choice(default.and_then(|d| field.choices().iter().position(|c| *c == d)))
+        } else {
+            Input::Text(TextEdit::new(""))
+        };
+        field
+    }
+
     fn kind(&self) -> Option<&str> {
         self.schema.get("type").and_then(Value::as_str)
     }
@@ -63,7 +84,17 @@ impl Field {
     }
 
     pub fn unit(&self, units: Units) -> Option<&'static str> {
-        (self.is_length() || self.holds_points()).then(|| length(0, units).1)
+        if self.is_length() || self.holds_points() {
+            Some(length(0, units).1)
+        } else if self.kind() == Some("number") && self.def.description.contains("degrees") {
+            Some("deg")
+        } else {
+            None
+        }
+    }
+
+    fn is_number(&self) -> bool {
+        matches!(self.kind(), Some("integer" | "number"))
     }
 
     /// The argument's description, with the unit that the field takes in place of the engine's nanometres.
@@ -181,26 +212,102 @@ impl Form {
             .args
             .iter()
             .map(|def| {
-                let schema = properties[def.name].clone();
-                let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-                let mut field = Field { def, schema, input: Input::Toggle(None), error: None };
-                field.input = if field.kind() == Some("boolean") {
-                    Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
-                } else if !field.choices().is_empty() {
-                    Input::Choice(default.and_then(|d| field.choices().iter().position(|c| *c == d)))
-                } else {
-                    let prefill = match (def.name, field.kind(), field.holds_ids()) {
-                        (_, Some("array"), true) => selected.join(", "),
-                        (_, Some("string"), _) if field.schema.get("format").is_some() && selected.len() == 1 => selected[0].clone(),
-                        ("document", Some("string"), _) => current_document(s).unwrap_or_default(),
-                        _ => String::new(),
-                    };
-                    Input::Text(TextEdit::new(&prefill))
+                let mut field = Field::new(def, properties[def.name].clone());
+                let prefill = match (def.name, field.kind(), field.holds_ids()) {
+                    (_, Some("array"), true) => selected.join(", "),
+                    (_, Some("string"), _) if field.schema.get("format").is_some() && selected.len() == 1 => selected[0].clone(),
+                    ("document", Some("string"), _) => current_document(s).unwrap_or_default(),
+                    _ => String::new(),
                 };
+                if let Input::Text(edit) = &mut field.input {
+                    *edit = TextEdit::new(&prefill);
+                }
                 field
             })
             .collect();
-        Form { command, fields, units, outcome: Outcome::Missing(Vec::new()) }
+        Form { command, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: None, ids: Vec::new() }
+    }
+
+    /// The form of a KiCad dialog for the items that the view shows selected: each control holds KiCad's first value.
+    pub fn of_dialog(s: &State, dialog: &'static Dialog) -> Option<Form> {
+        let command = find_command(dialog.command)?;
+        let units = s.doc.cursor.units;
+        let fields = dialog
+            .controls
+            .iter()
+            .map(|control| {
+                let schema = schema(std::slice::from_ref(&control.def))["properties"][control.def.name].clone();
+                let mut field = Field::new(&control.def, schema);
+                field.label = control.label;
+                field.choice_labels = control.choices;
+                let first = if control.def.default.is_some() { field.placeholder(units) } else { String::new() };
+                if let Input::Text(edit) = &mut field.input {
+                    *edit = TextEdit::new(&first);
+                }
+                field
+            })
+            .collect();
+        let ids = s.shown_selection().iter().map(ToString::to_string).collect();
+        Some(Form { command, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids })
+    }
+
+    /// The value of each field by name; an empty field gives its first value.
+    pub fn values(&self) -> Values {
+        let first = |f: &Field| f.def.default.and_then(|d| serde_json::from_str(d).ok());
+        self.fields.iter().filter_map(|f| Some((f.def.name.to_owned(), f.value(self.units).or_else(|| first(f))?))).collect()
+    }
+
+    /// The values that `DIALOG_SHIM::SaveControlState` keeps: a length in nanometres, as `UNIT_BINDER` stores it, other
+    /// text as typed, a switch as its state, a choice as its index.
+    pub fn saved(&self) -> Values {
+        let saved = |f: &Field| match &f.input {
+            Input::Text(edit) if f.is_length() => length_nm(edit.text.trim(), self.units).map(Value::from),
+            Input::Text(edit) => Some(Value::String(edit.text.clone())),
+            Input::Toggle(on) => on.map(Value::Bool),
+            Input::Choice(index) => index.map(Value::from),
+        };
+        self.fields.iter().filter_map(|f| Some((f.def.name.to_owned(), saved(f)?))).collect()
+    }
+
+    /// `DIALOG_SHIM::LoadControlState`: a saved value of another kind leaves its field as it is.
+    pub fn restore(&mut self, saved: &Values) {
+        let units = self.units;
+        for f in &mut self.fields {
+            let (is_length, choices) = (f.is_length(), f.choices().len());
+            match (&mut f.input, saved.get(f.def.name)) {
+                (Input::Text(edit), Some(Value::Number(n))) if is_length => {
+                    if let Some(nm) = n.as_i64() {
+                        *edit = TextEdit::new(&trim_zeros(&length(nm, units).0));
+                    }
+                }
+                (Input::Text(edit), Some(Value::String(text))) if !is_length => *edit = TextEdit::new(text),
+                (Input::Toggle(on), Some(Value::Bool(saved))) => *on = Some(*saved),
+                (Input::Choice(index), Some(Value::Number(n))) => {
+                    if let Some(i) = n.as_u64().map(|i| i as usize).filter(|&i| i < choices) {
+                        *index = Some(i);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub fn fill_length(&mut self, name: &str, nm: i64) {
+        let text = trim_zeros(&length(nm, self.units).0);
+        self.fill(name, &text);
+    }
+
+    pub fn fill_number(&mut self, name: &str, value: f64) {
+        self.fill(name, &trim_zeros(&format!("{value:.4}")));
+    }
+
+    pub fn choose(&mut self, name: &str, value: &str) {
+        if let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) {
+            let at = field.choices().iter().position(|c| c.as_str() == Some(value));
+            if let (Input::Choice(index), Some(at)) = (&mut field.input, at) {
+                *index = Some(at);
+            }
+        }
     }
 
     /// Sets a text field to `text` as the user would type it, in the form's units; `false` when no text field has
@@ -216,13 +323,26 @@ impl Form {
     }
 
     pub fn call(&self) -> Call {
-        let mut args = Map::new();
-        for field in &self.fields {
-            if let Some(value) = field.value(self.units) {
-                args.insert(field.def.name.to_owned(), value);
-            }
-        }
+        let args: Map<String, Value> = match self.dialog {
+            Some(dialog) => (dialog.args)(&self.values(), &self.ids),
+            None => self.fields.iter().filter_map(|f| Some((f.def.name.to_owned(), f.value(self.units)?))).collect(),
+        };
         Call { command: self.command.name.to_owned(), args: Value::Object(args) }
+    }
+
+    /// A shown control of a dialog whose text does not convert to its number, else the dialog's own refusal.
+    fn refusal(&self) -> Option<(usize, String)> {
+        let dialog = self.dialog?;
+        let values = self.values();
+        let unreadable = self.fields.iter().position(|f| {
+            (dialog.shown)(&values, f.def.name) && f.is_number() && matches!(f.value(self.units), Some(Value::String(_)))
+        });
+        if let Some(i) = unreadable {
+            let what = if self.fields[i].is_length() { "The text is not a length." } else { "The text is not a number." };
+            return Some((i, what.to_owned()));
+        }
+        let (control, message) = (dialog.check)(&values)?;
+        Some((self.fields.iter().position(|f| f.def.name == control)?, message))
     }
 
     /// The text field that takes focus when the form opens: the first required one that is empty, else the first.
@@ -263,17 +383,29 @@ pub fn check(s: &mut State) {
         form.outcome = Outcome::Missing(missing);
         return;
     }
+    if let Some((i, message)) = form.refusal() {
+        form.fields[i].error = Some(message);
+        form.outcome = Outcome::Invalid;
+        return;
+    }
     form.outcome = match engine.preview_batch(&[form.call()]) {
         Ok(diff) => Outcome::Preview(diff),
-        Err(failure) => match failure.error {
-            CommandError::Argument { name, reason } if form.fields.iter().any(|f| f.def.name == name) => {
-                if let Some(field) = form.fields.iter_mut().find(|f| f.def.name == name) {
-                    field.error = Some(reason);
+        Err(failure) => {
+            let at = match &failure.error {
+                CommandError::Argument { name, .. } => {
+                    let control = form.dialog.map_or(Some(name.as_str()), |d| d.control(name));
+                    control.and_then(|c| form.fields.iter().position(|f| f.def.name == c))
                 }
-                Outcome::Invalid
+                _ => None,
+            };
+            match (at, failure.error) {
+                (Some(i), CommandError::Argument { reason, .. }) => {
+                    form.fields[i].error = Some(reason);
+                    Outcome::Invalid
+                }
+                (_, error) => Outcome::Failed(error.to_string()),
             }
-            error => Outcome::Failed(error.to_string()),
-        },
+        }
     };
 }
 
@@ -285,14 +417,28 @@ pub fn apply(s: &mut State) {
     }
     let call = form.call();
     let target = super::Target::Engine(form.command.name);
+    crate::dialogs::remember(s);
     s.palette.form = None;
     s.ui.palette_open = false;
     s.palette.remember(target);
     s.engine_call(call);
 }
 
-fn close(s: &mut State) {
-    s.palette.form = None;
+/// Escape: the form of a command goes back to the list; a dialog closes with the palette.
+pub fn close(s: &mut State) {
+    crate::dialogs::remember(s);
+    if s.palette.form.take().is_some_and(|f| f.dialog.is_some()) {
+        s.ui.palette_open = false;
+    }
+}
+
+fn changed(s: &mut State, name: &'static str) {
+    if let Some(form) = s.palette.form.as_mut()
+        && let Some(dialog) = form.dialog
+    {
+        (dialog.changed)(form, name);
+    }
+    check(s);
 }
 
 fn summary(diff: &Diff) -> String {
@@ -314,7 +460,7 @@ fn summary(diff: &Diff) -> String {
 fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Colors) -> El {
     let input = text_input(edit, ty::BODY)
         .key(format!("arg-{}", field.def.name))
-        .label(field.def.name)
+        .label(field.label)
         .description(field.def.description)
         .invalid(field.error.is_some())
         .single_line()
@@ -374,17 +520,18 @@ fn chip(key: String, label: String, on: bool, c: &Colors) -> El {
 }
 
 fn choice_field(field: &Field, index: usize, chosen: Option<usize>, c: &Colors) -> El {
-    let required = field.def.required;
+    let required = field.def.required || !field.choice_labels.is_empty();
+    let name = field.def.name;
     let chips = field.choices().iter().enumerate().map(|(i, value)| {
-        let label = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
-        chip(format!("arg-{}-{i}", field.def.name), label, chosen == Some(i), c).on_press(move |s: &mut State| {
+        let label = field.choice_labels.get(i).map_or_else(|| value.as_str().map_or_else(|| value.to_string(), str::to_owned), |l| (*l).to_owned());
+        chip(format!("arg-{name}-{i}"), label, chosen == Some(i), c).on_press(move |s: &mut State| {
             if let Some(Input::Choice(chosen)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
                 *chosen = if *chosen == Some(i) && !required { None } else { Some(i) };
             }
-            check(s);
+            changed(s, name);
         })
     });
-    row().role("radiogroup").label(field.def.name).flex_wrap().gap(6.0).children(chips)
+    row().role("radiogroup").label(field.label).flex_wrap().gap(6.0).children(chips)
 }
 
 fn toggle_field(field: &Field, index: usize, on: Option<bool>, c: &Colors) -> El {
@@ -396,20 +543,21 @@ fn toggle_field(field: &Field, index: usize, on: Option<bool>, c: &Colors) -> El
         Some(false) => "Off",
         None => "Default",
     };
-    row().key(format!("arg-{}", field.def.name))
+    let name = field.def.name;
+    row().key(format!("arg-{name}"))
         .h(28.0)
         .gap(8.0)
         .items_center()
         .cursor(Cursor::Pointer)
         .focusable(true)
         .role("switch")
-        .label(field.def.name)
+        .label(field.label)
         .checked(lit)
         .on_press(move |s: &mut State| {
             if let Some(Input::Toggle(on)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
                 *on = Some(!on.unwrap_or(false));
             }
-            check(s);
+            changed(s, name);
         })
         .child(track)
         .child(text(words).font(ty::LABEL).color(c.ink_muted))
@@ -432,6 +580,46 @@ fn field_view(form: &Form, index: usize, c: &Colors) -> El {
         None => text(field.note(form.units)).font(ty::LABEL).color(c.ink_muted).wrap(),
     };
     col().key(format!("field-{}", field.def.name)).gap(6.0).w_full().child(head).child(control).child(note)
+}
+
+/// A control of a KiCad dialog: its label beside it, the error or KiCad's tooltip under it.
+fn dialog_row(form: &Form, index: usize, help: &'static str, c: &Colors) -> El {
+    let field = &form.fields[index];
+    let control = match &field.input {
+        Input::Text(edit) => text_field(field, index, edit, form.units, c).w(DIALOG_INPUT_W),
+        Input::Choice(chosen) => choice_field(field, index, *chosen, c).grow(1.0).min_w(0.0),
+        Input::Toggle(on) => toggle_field(field, index, *on, c),
+    };
+    let line = row().gap(12.0).items_center().child(text(field.label).font(ty::LABEL).color(c.ink).w(DIALOG_LABEL_W).wrap()).child(control);
+    let note = match &field.error {
+        Some(error) => Some(text(error.clone()).font(ty::LABEL).color(c.error).wrap()),
+        None => (!help.is_empty()).then(|| text(help).font(ty::LABEL).color(c.ink_muted).wrap()),
+    };
+    col().key(format!("field-{}", field.def.name))
+        .gap(4.0)
+        .w_full()
+        .child(line)
+        .children(note.map(|note| row().pl(DIALOG_LABEL_W + 12.0).child(note)))
+}
+
+/// The controls that the dialog shows now, under the titles of KiCad's static boxes.
+fn dialog_fields(form: &Form, dialog: &Dialog, c: &Colors) -> El {
+    let values = form.values();
+    let mut fields = col().key("arg-fields").px(12.0).py(10.0).gap(10.0);
+    let mut section = "";
+    for (i, control) in dialog.controls.iter().enumerate() {
+        if !(dialog.shown)(&values, control.def.name) {
+            continue;
+        }
+        if control.section != section {
+            section = control.section;
+            if !section.is_empty() {
+                fields = fields.child(text(section).font(ty::LABEL_STRONG).color(c.ink_muted).pt(6.0));
+            }
+        }
+        fields = fields.child(dialog_row(form, i, control.help, c));
+    }
+    fields
 }
 
 fn footer(form: &Form, c: &Colors) -> El {
@@ -465,17 +653,20 @@ pub fn view(s: &State, form: &Form) -> El {
         .px(12.0)
         .gap(12.0)
         .items_center()
-        .child(text(form.command.title).font(ty::BODY_STRONG).color(c.ink))
+        .child(text(form.dialog.map_or(form.command.title, |d| d.title)).font(ty::BODY_STRONG).color(c.ink))
         .child(text(form.command.name).font(ty::MONO).color(c.ink_muted))
         .child(spacer())
         .child(caps(c, &["Esc".into()]));
-    let about = el().w_full().px(12.0).pb(8.0).child(text(form.command.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3));
-    let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children((0..form.fields.len()).map(|i| field_view(form, i, c)));
+    let about = form.dialog.is_none().then(|| el().w_full().px(12.0).pb(8.0).child(text(form.command.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
+    let fields = match form.dialog {
+        Some(dialog) => dialog_fields(form, dialog, c),
+        None => col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children((0..form.fields.len()).map(|i| field_view(form, i, c))),
+    };
     let empty = form.fields.is_empty().then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
     col().key("arg-form")
         .w_full()
         .child(header)
-        .child(about)
+        .children(about)
         .child(el().h(0.5).fill(c.rule))
         .child(fields)
         .children(empty)
@@ -571,7 +762,8 @@ mod tests {
         let properties = schema(&EVERY_KIND)["properties"].clone();
         let mut args = Map::new();
         for (def, raw) in EVERY_KIND.iter().zip(texts) {
-            let mut field = Field { def, schema: properties[def.name].clone(), input: Input::Text(TextEdit::new(&raw)), error: None };
+            let mut field = Field::new(def, properties[def.name].clone());
+            field.input = Input::Text(TextEdit::new(&raw));
             match def.kind {
                 ArgKind::Bool => field.input = Input::Toggle(Some(true)),
                 ArgKind::Angle | ArgKind::Text if !field.choices().is_empty() => field.input = Input::Choice(Some(1)),

@@ -11,6 +11,7 @@ use super::chrome::caps;
 use super::keymap::{Action, Binding, Preset, Scope, command_scope, kicad_caps};
 use super::model::{ComponentEntry, Place};
 use super::{List, State, View, checks, icons};
+use crate::dialogs::Dialog;
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub use enable::disabled;
@@ -50,7 +51,8 @@ pub struct Hit {
     pub disabled: Option<&'static str>,
 }
 
-/// The palette's own state: the argument form of the command being filled in, and the commands run last.
+/// The palette's own state: the argument form of the command being filled in, the commands run last, and the
+/// remembered control values of each dialog, read from the settings when a dialog first opens.
 #[derive(Default)]
 pub struct Session {
     pub form: Option<form::Form>,
@@ -58,6 +60,7 @@ pub struct Session {
     pub spare: TextEdit,
     pub hotkeys: Option<super::keymap::editor::Editor>,
     pub menu: Option<menu::Menu>,
+    pub dialogs: Option<std::collections::HashMap<String, crate::dialogs::Values>>,
 }
 
 impl Session {
@@ -80,7 +83,7 @@ struct Runnable {
 fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
     let meta = |b: &Binding| b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
     let actions = s.keymap.binds.iter().filter(|b| in_view(b.scope)).map(|b| Runnable { target: Target::Command(b.action), label: b.name.clone(), name: None, meta: meta(b) });
-    let commands = COMMANDS.iter().filter(|def| in_view(command_scope(def))).map(|def: &'static CommandDef| Runnable {
+    let commands = COMMANDS.iter().filter(|def| in_view(command_scope(def)) && Dialog::of_command(def.name).is_none()).map(|def: &'static CommandDef| Runnable {
         target: Target::Engine(def.name),
         label: def.title.to_owned(),
         name: Some(def.name),
@@ -359,6 +362,10 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
 }
 
 pub fn open_form(s: &mut State, name: &str) {
+    if let Some(dialog) = Dialog::of_command(name) {
+        crate::dialogs::open(s, dialog);
+        return;
+    }
     let Some(command) = find_command(name) else { return };
     s.palette.form = Some(form::Form::new(s, command));
     form::check(s);
@@ -559,7 +566,11 @@ pub fn view(s: &State, window_h: f32) -> El {
                 editor.capture = None;
                 return;
             }
-            if s.palette.hotkeys.take().is_some() || s.palette.form.take().is_none() {
+            if s.palette.hotkeys.take().is_some() {
+                s.ui.palette_open = false;
+            } else if s.palette.form.is_some() {
+                form::close(s);
+            } else {
                 s.ui.palette_open = false;
             }
         })

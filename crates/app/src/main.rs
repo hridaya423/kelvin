@@ -1,3 +1,4 @@
+mod dialogs;
 mod setup;
 mod project_manager;
 mod shell;

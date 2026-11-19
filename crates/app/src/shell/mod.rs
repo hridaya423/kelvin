@@ -10,6 +10,8 @@ mod inspector;
 pub mod keymap;
 mod layers_panel;
 #[cfg(test)]
+mod dialog_tests;
+#[cfg(test)]
 mod manager_tests;
 pub mod model;
 pub mod open;
@@ -814,6 +816,9 @@ impl State {
             Action::HighContrastCycle => self.cycle_high_contrast(),
             Action::FlipBoard => self.flip_board(),
             Action::BoardSetup => self.open_setup(crate::setup::Kind::Board),
+            Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
+            Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
+            Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::SchematicSetup => self.open_setup(crate::setup::Kind::Schematic),
         }
     }
@@ -1001,6 +1006,35 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(crate::project_manager::prompt(s))
 }
 
+/// Shows the board with the footprints of the references selected.
+fn select_footprints(s: &mut State, references: &[&str]) {
+    s.set_view(View::Board);
+    let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+    s.selected = board.footprints.iter().filter(|f| references.contains(&f.reference())).map(|f| f.uuid).collect();
+}
+
+/// A dialog of the board editor over U1 and U2 of the board, with text typed into its controls and its switches set.
+fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
+    select_footprints(s, &["U1", "U2"]);
+    s.run(action);
+    let Some(form) = s.palette.form.as_mut() else { return };
+    for (name, text) in typed {
+        form.fill(name, text);
+    }
+    for name in switched {
+        if let Some(field) = form.fields.iter_mut().find(|f| f.def.name == *name) {
+            match &mut field.input {
+                palette::form::Input::Toggle(on) => *on = Some(true),
+                palette::form::Input::Choice(index) => *index = Some(1),
+                palette::form::Input::Text(_) => {}
+            }
+            let dialog = form.dialog.expect("a dialog form");
+            (dialog.changed)(form, name);
+        }
+    }
+    palette::form::check(s);
+}
+
 fn select_first_component(s: &mut State) {
     let current = s.sheets.as_ref().map_or(0, |x| x.current);
     let found = s.doc.components.iter().position(|c| c.symbols.iter().any(|r| r.sheet == current));
@@ -1034,6 +1068,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_index = 1;
     }),
     ("selection", select_first_component),
+    ("move-exact", |s| dialog_scene(s, Action::MoveExact, &[("x", "2.54"), ("rotate", "90")], &[])),
+    ("move-exact-polar", |s| dialog_scene(s, Action::MoveExact, &[("x", "1"), ("y", "2")], &["polar"])),
+    ("move-exact-error", |s| dialog_scene(s, Action::MoveExact, &[("x", "2.54 +"), ("y", "-1")], &[])),
+    ("create-array", |s| dialog_scene(s, Action::CreateArray, &[], &[])),
+    ("create-array-circular", |s| dialog_scene(s, Action::CreateArray, &[("centre_x", "100"), ("centre_y", "80")], &["kind", "full_circle"])),
+    ("create-array-error", |s| dialog_scene(s, Action::CreateArray, &[("nx", "five")], &[])),
+    ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
+    ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
     ("proposal", propose_move),
     ("collapsed", |s| {
         s.ui.hierarchy_open = false;

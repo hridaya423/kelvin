@@ -244,11 +244,14 @@ fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tal
                         tally.failures.push(format!("{name}: a preview changed the design: {}", first_difference(&before, &render(engine))));
                         return false;
                     }
+                    let revision = engine.revision();
                     if let Ok(done) = engine.apply_batch(&calls) {
                         if masked(&done.diff, &calls) != masked(&diff, &calls) {
                             tally.failures.push(format!("{name}: preview diff {diff:?} and apply diff {:?} differ for {calls:?}", done.diff));
                         }
-                        engine.undo();
+                        if done.revision != revision {
+                            engine.undo();
+                        }
                     }
                 }
                 Err(_) if render(engine) != before => {

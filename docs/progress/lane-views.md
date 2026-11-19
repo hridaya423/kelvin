@@ -96,7 +96,11 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
 
 ## Last report
 
-"3d-model slice 2", 2026-11-19, head of the commit that holds this line (code at `bbf84d2a`, dev-next `bf7520a5`
+"3d-viewer slice 2", 2026-11-19, head of the commit that holds this line (code at `ff244eaf`, dev-next `6b9754c3`
+merged at `a06caf17`): `cargo check --all-targets` on engine, render, CLI, xtask and app passes (2 engine warnings from the
+Altium importer of dev-next); engine, CLI and xtask 1,501 passed, 0 failed, 2 ignored; app 80 passed, 0 failed;
+`render3d-compare-models` 30 of 30 within 2 % coverage, largest colour difference 132.9, 0 failed; 14 snapshots judged.
+Before it: "3d-model slice 2", 2026-11-19, head of the commit that holds this line (code at `bbf84d2a`, dev-next `bf7520a5`
 merged): engine, CLI and xtask 1,426 passed, 0 failed, 2 ignored; app 36 passed, 0 failed; `hyperlynx-check` 304 boards, 0 failed; `idf-check` 304 boards
 in mm and thou, 0 failed; `render3d-compare` 60 pictures unchanged. Before it: "merged dev-next", 2026-11-19, head of the commit that holds this line (dev-next `72dbd027` merged at `43bf1729`):
 engine, CLI and xtask 1,404 passed, 0 failed, 2 ignored; app 36 passed, 0 failed. Before it: "calculator-ui slice 2", 2026-11-19, head of the commit that holds this line (code at `d85c2b48`, dev-next `8ec3e9ef`

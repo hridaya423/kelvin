@@ -1616,6 +1616,32 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::Palette);
         s.ui.query = TextEdit::new(">sketch");
     }),
+    ("gerber-page-limits", |s| s.run(Action::GerbPageLimits)),
+    ("gerber-page-sheet", |s| s.run(Action::GerbBorderTitleBlock)),
+    ("gerber-page-both", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+    }),
+    ("gerber-page-a4", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+        s.run(Action::GerbPageA4);
+    }),
+    ("gerber-page-a3", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageA3);
+    }),
+    ("gerber-page-flip", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+        s.run(Action::GerbPageA4);
+        s.run(Action::GerbFlipView);
+    }),
+    ("gerber-page-palette", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::Palette);
+        s.ui.query = TextEdit::new(">page");
+    }),
     ("gerber-opacity", |s| s.run(Action::GerbForceOpacity)),
     ("gerber-kicad", |s| s.run(Action::CycleLayerColors)),
     ("gerber-palette", |s| {

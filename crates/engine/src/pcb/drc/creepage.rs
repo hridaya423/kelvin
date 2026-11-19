@@ -14,7 +14,7 @@ use super::super::layer::{PcbLayerId, EDGE_CUTS};
 use super::super::pad::PadAttrib;
 use super::super::shape::{EdaShape, ShapeType};
 use super::super::units::mm_to_iu;
-use super::annular_width::transform_hole_to_polygon;
+use super::super::footprint_hull::transform_hole_to_polygon;
 use super::code::DrcCode;
 use super::creepage_graph::{BoardEdge, CreepageGraph, NodeType, Owner};
 use super::engine::Constraint;

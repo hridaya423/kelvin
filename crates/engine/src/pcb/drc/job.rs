@@ -29,7 +29,7 @@ use super::super::export::jobs::{absolute, ensure_path_exists, full_output_path,
 use super::super::export::{BoardFile, DateTime, Reporter, Severity};
 use super::super::expr::ExprBoard;
 use super::super::layer::{parse_hex_bits, Lset};
-use super::super::length_delay::length_delay_calculation::{LengthBoard, LengthDelayCalculation};
+use super::super::length_delay::length_delay_calculation::LengthDelayCalculation;
 use super::super::length_delay::tuning_profiles::read_tuning_profiles;
 use crate::router::pns_kicad_iface::length_board;
 use super::super::lexer::PcbError;
@@ -163,17 +163,7 @@ impl DrcBoard {
         let connectivity = build_connectivity(&mut board);
         let footprint_libraries = FootprintLibraries::load(full.parent().unwrap_or(Path::new("")));
         let profiles = project.as_ref().map(read_tuning_profiles).unwrap_or_default();
-        let mut length_calculation = LengthDelayCalculation::new(match &project {
-            Some(project) => length_board(&board, project),
-            None => LengthBoard {
-                use_height_for_length_calcs: true,
-                has_stackup: board.design.has_stackup,
-                stackup: board.design.stackup.clone(),
-                enabled_layers: board.enabled_layers,
-                copper_layer_count: board.copper_layer_count,
-                board_thickness: board.design.board_thickness,
-            },
-        });
+        let mut length_calculation = LengthDelayCalculation::new(length_board(&board, &design));
         length_calculation.synchronize_tuning_profile_properties(&profiles);
         let tuning_profile_names = profiles.into_iter().map(|profile| profile.profile_name).filter(|name| !name.is_empty()).collect();
         let state = BoardState {
@@ -195,7 +185,17 @@ impl DrcBoard {
         let design = BoardDesignSettings::load(None, &board);
         let net_settings = NetSettings::load(None, &board.legacy);
         let connectivity = build_connectivity(&mut board);
-        let state = BoardState { isolated_islands: BTreeMap::new(), unconnected: Vec::new(), visible_layers: Lset(u128::MAX) };
+        let state = BoardState {
+            isolated_islands: BTreeMap::new(),
+            unconnected: Vec::new(),
+            visible_layers: Lset(u128::MAX),
+            netlist: None,
+            footprint_libraries: FootprintLibraries::default(),
+            tuning_profile_names: Default::default(),
+            board_uuid: Kiid::random(),
+            length_calculation: LengthDelayCalculation::new(length_board(&board, &design)),
+            drawing_sheet: None,
+        };
         DrcBoard { path: PathBuf::new(), board, project: None, design, net_settings, connectivity, state }
     }
 

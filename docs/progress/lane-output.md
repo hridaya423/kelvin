@@ -60,6 +60,19 @@ gates of the board and checks lanes.
 Outside the lane: `export/vrml/layer_contours.rs` (views lane) has a third copy of `PAD::GetSolderMaskExpansion` and
 `GetSolderPasteMargin`; `Pad::solder_mask_expansion` and `solder_paste_margin` in `pcb/pad_margins.rs` are the lane's.
 
+## Build directory cleanup (orchestrator, 2026-11-19 04:37)
+
+When no cargo process of the lane runs, after each `dev-next` merge that changes `Cargo.lock`, and at the start of
+each slice, run in Git Bash:
+
+```
+cd C:/kelvin-build/target-output && find debug/deps release/deps debug/examples release/examples -maxdepth 1 -type f ! -newermt "$(date -d '3 hours ago' '+%Y-%m-%d %H:%M')" \( -name '*.exe' -o -name '*.pdb' -o -name '*kelvin*' -o -name '*xtask*' \) -delete
+```
+
+Delete a `release` test binary that no gate uses. Delete nothing outside `C:/kelvin-build/target-output`. Run on
+2026-11-19 at 04:38: 574 files, 1.86 GB; drive C went from 45 GB to 47 GB free. `release` keeps only `kelvin.exe`
+and `xtask.exe`.
+
 ## Lane base
 
 Head `12e766a0` (tested code at `4504b787`, the merge of `dev-next` `b9de0b4f`; `12e766a0` adds progress files only).

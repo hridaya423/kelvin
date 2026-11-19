@@ -206,7 +206,7 @@ fn violation_row(s: &State, v: &Violation, detail: &str, c: &Colors) -> El {
         .on_secondary_press(move |s: &mut State, at, _| edit::marker_menu(s, id, [at.x, at.y]))
         .help(v.message.clone())
         .child(el().size(10.0, 10.0).center().child(severity_mark(v.severity, c)))
-        .child(text(subject(s, v)).font(ty::LABEL_STRONG).color(if v.severity == Severity::Exclusion { c.ink_muted } else { c.ink }).truncate().max_w(96.0))
+        .child(text(subject(s, v)).font(ty::LABEL_STRONG).color(if v.severity == Severity::Exclusion { c.ink_muted } else { c.ink }).truncate().w(44.0))
         .child(text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).truncate().shrink())
 }
 
@@ -405,6 +405,12 @@ pub fn scene(s: &mut State, name: &str) {
             s.show_page(Section::Ignored);
         }
         "detail" | "comment" | "excluded" | "menu" => marked(s, name),
+        "drc" => {
+            s.set_view(super::View::Board);
+            s.run(Action::RunDrc);
+            s.wait_for_check();
+            s.ui.selected_violation = s.doc.violations.first().map(|v| v.id);
+        }
         _ => {}
     }
 }

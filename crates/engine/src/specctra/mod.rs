@@ -3,6 +3,7 @@
 pub mod error;
 pub mod export;
 mod export_image;
+pub mod import;
 pub mod lexer;
 pub mod library;
 pub mod model;

@@ -15,7 +15,7 @@ use super::padstack::{PadShape, Padstack, PadstackMode, Teardrop, UnconnectedLay
 use super::parser::Parser;
 use super::units::{format_double2str, mm_to_iu};
 
-const UNDEFINED_DRILL_DIAMETER: i32 = -1;
+pub const UNDEFINED_DRILL_DIAMETER: i32 = -1;
 pub const DEFAULT_VIA_DRILL: i32 = 300_000;
 pub const DEFAULT_UVIA_DRILL: i32 = 100_000;
 

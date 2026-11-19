@@ -191,16 +191,19 @@ fn component_ids(footprints: &[Footprint]) -> Vec<String> {
         .collect()
 }
 
-/// The items that `BOARD_ITEM::IsLocked` sees as locked through a locked parent group, at any depth.
-fn locked_by_group(board: &Board) -> HashSet<Kiid> {
+/// The items that `BOARD_ITEM::IsLocked` sees as locked through a locked parent group or generator, at any depth.
+pub(super) fn locked_by_group(board: &Board) -> HashSet<Kiid> {
+    let groups = board.groups.iter().map(|group| (group.uuid, group.locked, &group.members));
+    let generators = board.generators.iter().map(|generator| (generator.uuid, generator.locked, &generator.members));
+    let parents: Vec<_> = groups.chain(generators).collect();
     let mut locked = HashSet::new();
-    let mut pending: Vec<_> = board.groups.iter().filter(|group| group.locked).collect();
-    while let Some(group) = pending.pop() {
-        for member in &group.members {
+    let mut pending: Vec<_> = parents.iter().filter(|(_, is_locked, _)| *is_locked).collect();
+    while let Some((_, _, members)) = pending.pop() {
+        for member in *members {
             if locked.insert(*member)
-                && let Some(subgroup) = board.groups.iter().find(|other| other.uuid == *member)
+                && let Some(parent) = parents.iter().find(|(uuid, _, _)| uuid == member)
             {
-                pending.push(subgroup);
+                pending.push(parent);
             }
         }
     }

@@ -500,3 +500,26 @@ fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
     assert!(text.lines().count() > 3, "the BOM lists the groups of the design");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn replace_changes_the_current_match_then_finds_the_next_one() {
+    let Some(mut s) = schematic() else { return };
+    crate::dialogs::sch::find::next(&mut s, false);
+    fill(&mut s, "find", "BAT43");
+    fill(&mut s, "replace", "BAT54");
+    s.ui.eeschema.base.params.find_replace_find_string = "BAT43".into();
+    s.ui.eeschema.base.params.find_replace_replace_string = "BAT54".into();
+    let count = |s: &State, text: &str| s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": text })).unwrap()["matches"].as_array().unwrap().len();
+    let total = count(&s, "BAT43");
+    assert!(total > 2);
+    crate::dialogs::sch::find::replace_and_find_next(&mut s);
+    assert_eq!(count(&s, "BAT43"), total, "without a current match nothing is replaced");
+    form::enter(&mut s);
+    let first = s.find_after_item();
+    crate::dialogs::sch::find::replace_and_find_next(&mut s);
+    assert_eq!((count(&s, "BAT43"), count(&s, "BAT54")), (total - 1, 1), "one match is replaced");
+    assert_ne!(s.find_after_item(), first, "Find Next moves to the next match");
+    crate::dialogs::sch::find::replace_and_find_next(&mut s);
+    assert_eq!(count(&s, "BAT43"), total - 2, "the next Replace changes the match that Find Next selected");
+    assert!(s.engine.as_ref().unwrap().can_undo());
+}

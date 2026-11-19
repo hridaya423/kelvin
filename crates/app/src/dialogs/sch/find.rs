@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use kelvin_engine::core::{ArgDef, ArgKind};
+use kelvin_engine::core::{ArgDef, ArgKind, Call};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use rune::{KeyEvent, Tx};
@@ -31,7 +31,7 @@ static CONTROLS: [Control; 8] = [
     Control::new(ArgDef::new("replace_references", ArgKind::Bool, "").default("false"), "Replace matches in reference designators", ""),
 ];
 
-static BUTTONS: [Button; 1] = [Button { label: "Find", press: find }];
+static BUTTONS: [Button; 2] = [Button { label: "Find", press: find }, Button { label: "Replace", press: replace }];
 
 pub static FIND_REPLACE: Dialog = Dialog {
     title: "Find and Replace",
@@ -115,6 +115,54 @@ fn find(s: &mut State) {
         store(s, &values);
     }
     next(s, false);
+}
+
+/// `OnReplace`: the dialog's values are the search data, then the current match is replaced.
+fn replace(s: &mut State) {
+    if let Some(values) = s.palette.form.as_ref().map(Form::values) {
+        store(s, &values);
+    }
+    replace_and_find_next(s);
+}
+
+/// `SCH_FIND_REPLACE_TOOL::ReplaceAndFindNext`: the match that Find selected is replaced while it still matches, then
+/// Find Next runs. Without a current match nothing is replaced and nothing is found, as KiCad's does.
+pub fn replace_and_find_next(s: &mut State) {
+    if s.ui.eeschema.base.params.find_replace_find_string.is_empty() {
+        crate::dialogs::open(s, &FIND_REPLACE);
+        return;
+    }
+    let Some(hit) = s.find.after.clone() else { return };
+    let mut args = query(&s.ui.eeschema);
+    if let Some(fields) = args.as_object_mut() {
+        fields.remove("search_all_pins");
+    }
+    args["replace"] = json!(s.ui.eeschema.base.params.find_replace_replace_string);
+    args["replace_references"] = json!(s.ui.eeschema.find_replace_replace_references);
+    for key in ["document", "sheet", "item"] {
+        args[key] = hit[key].clone();
+    }
+    if hit["kind"] == "field" {
+        args["field"] = hit["name"].clone();
+    }
+    let before = matches_now(s);
+    let call = Call { command: "schematic.replace".into(), args };
+    if let Err(error) = s.engine_apply(call) {
+        s.toast("Replace", error, false);
+        return;
+    }
+    let after = matches_now(s);
+    let at = before.iter().position(|m| *m == hit).unwrap_or(0);
+    s.find.after = before[..at].iter().rev().find(|m| after.contains(m)).cloned();
+    next(s, false);
+}
+
+fn matches_now(s: &State) -> Vec<Value> {
+    let Some(engine) = s.engine.as_ref() else { return Vec::new() };
+    match engine.query("schematic.find", &query(&s.ui.eeschema)) {
+        Ok(mut answer) => answer["matches"].as_array_mut().map(|list| list.drain(..).map(found).collect()).unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
 }
 
 /// `DIALOG_SCH_FIND::OnCharHook`: the keys of Find Next and Find Previous search with the dialog's values.
@@ -235,5 +283,12 @@ pub fn next(s: &mut State, reversed: bool) {
     }
     if wrapped {
         s.toast("Find", if all_sheets { "Reached end of schematic." } else { "Reached end of sheet." }, false);
+    }
+}
+
+#[cfg(test)]
+impl State {
+    pub fn find_after_item(&self) -> Option<String> {
+        self.find.after.as_ref().and_then(|hit| hit["item"].as_str()).map(str::to_owned)
     }
 }

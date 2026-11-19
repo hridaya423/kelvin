@@ -24,7 +24,7 @@ use kelvin_render::model3d::render_3d_opengl::SceneLists;
 use kelvin_render::model3d::{create_scene, dimension_shapes};
 
 use super::keymap::Action;
-use super::{State, View};
+use super::{HEADLESS_OPEN_AT, State, View};
 
 pub use gpu::Viewer3dGpu;
 pub use stage::{stage, status};
@@ -237,11 +237,16 @@ impl State {
         viewer.running = Some(Running { result, stage });
     }
 
-    /// Shows the 3D view once its thread has built it; a headless run waits for it.
-    pub fn take_3d_build(&mut self) -> bool {
+    /// Shows the 3D view once its thread has built it. A headless run waits for it from `HEADLESS_OPEN_AT` on, so that
+    /// an earlier snapshot shows the build in progress.
+    pub fn take_3d_build(&mut self, now: f64) -> bool {
         let viewer = &mut self.viewer3d;
         let Some(running) = &viewer.running else { return false };
-        let received = if rune::is_headless() { running.result.recv().map_err(|_| TryRecvError::Disconnected) } else { running.result.try_recv() };
+        let received = match (rune::is_headless(), now >= HEADLESS_OPEN_AT) {
+            (true, false) => return false,
+            (true, true) => running.result.recv().map_err(|_| TryRecvError::Disconnected),
+            (false, _) => running.result.try_recv(),
+        };
         let result = match received {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => Err("The 3D view stopped before it finished.".to_owned()),

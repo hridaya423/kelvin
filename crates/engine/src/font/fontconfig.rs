@@ -15,6 +15,7 @@ pub enum FindResult {
 pub struct FoundFont {
     pub file: PathBuf,
     pub face_index: u32,
+    pub name: String,
     pub result: FindResult,
 }
 
@@ -181,14 +182,23 @@ pub fn find_font(font_name: &str, bold: bool, italic: bool, embedded_files: &[Pa
             (false, false) => FindResult::Ok,
         };
     }
-    if result == FindResult::Substitute {
-        let family = face.families.first().map(|(name, _)| name.as_str()).unwrap_or_default();
-        let full_name = if style.is_empty() { family.to_string() } else { format!("{family} {}", style.replace(' ', " ")) };
-        if full_name.to_lowercase() == lower_name {
-            result = FindResult::Ok;
-        }
+    let family = face.families.first().map(|(name, _)| name.as_str()).unwrap_or_default();
+    let name = if style.is_empty() { family.to_string() } else { format!("{family} {style}") };
+    if result == FindResult::Substitute && name.to_lowercase() == lower_name {
+        result = FindResult::Ok;
     }
-    Some(FoundFont { file, face_index: face.index, result })
+    Some(FoundFont { file, face_index: face.index, name, result })
+}
+
+/// The message that `FindFont` gives `s_reporter` for a font that it does not find as named.
+pub fn find_font_report(font_name: &str, bold: bool, italic: bool) -> Option<String> {
+    match find_font(font_name, bold, italic, &[]) {
+        None => Some(format!("Error loading font '{font_name}'.")),
+        Some(found) if found.result == FindResult::Substitute => {
+            Some(format!("Font '{font_name}' not found; substituting '{}'.", found.name))
+        }
+        Some(_) => None,
+    }
 }
 
 /// `FONTCONFIG::ListFonts`: one family name per family, in byte order, without the names that start with a dot.

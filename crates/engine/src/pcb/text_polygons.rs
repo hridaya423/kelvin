@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_text.cpp (GetDrawRotation, TransformTextToPolySet, buildBoundingHull,
-// TransformShapeToPolygon).
+// TransformShapeToPolygon) and common/eda_text.cpp (GetEffectiveTextShape).
 
 use crate::font::{get_font, Angle, Glyph, HAlign as FontHAlign, Metrics, TextAttributes, VAlign as FontVAlign};
 use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
@@ -63,6 +63,9 @@ pub fn attributes(text: &EdaText, rotation: EdaAngle) -> TextAttributes {
 }
 
 fn append_outline(buffer: &mut ShapePolySet, points: &[V2]) {
+    if points.len() < 3 {
+        return;
+    }
     let outline = buffer.new_outline();
     for &p in points {
         buffer.append(p, outline, -1);

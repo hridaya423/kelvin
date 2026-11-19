@@ -389,9 +389,10 @@ fn inherit(flat: &mut LibSymbol, derived: &LibSymbol) {
 pub(super) fn cached_lib_symbol(commit: &mut Commit, lib_id: &LibId) -> Result<LibSymbol, CommandError> {
     let library = commit.symbol_library(&lib_id.lib_nickname)?;
     let symbol = library
+        .lib
         .symbol(&lib_id.item_name)
         .ok_or_else(|| CommandError::Refused(format!("library {} has no symbol {:?}", lib_id.lib_nickname, lib_id.item_name)))?;
-    let mut flat = flatten(library, symbol);
+    let mut flat = flatten(&library.lib, symbol);
     flat.lib_id = lib_id.clone();
     read_back(&lib_id.format(), flat)
 }
@@ -793,32 +794,35 @@ fn sheet_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let DocId::Screen(parent) = doc else { unreachable!("screen_document returns a screen") };
     let parent_dir = design.schematic().screens[parent].file.parent().map(Path::to_path_buf).unwrap_or_default();
     let absolute: PathBuf = crate::sch::hierarchy::normalize(&parent_dir.join(&file_name));
-    let loaded = design.schematic().screens.iter().any(|screen| screen.file == absolute);
-    if !loaded {
-        if absolute.exists() {
-            return Err(CommandError::Refused(format!(
-                "{} exists but is not part of this schematic; loading an existing file as a new sheet is not supported",
-                absolute.display()
-            )));
-        }
-        let mut screen = Screen::new();
-        screen.version = SEXPR_SCHEMATIC_FILE_VERSION;
-        screen.generator_version = GENERATOR_VERSION.to_string();
-        commit.new_screen(absolute, screen);
-    }
-    let design = commit.design();
-    let mut sheet = Sheet::new();
+    sheet_file_screen(commit, absolute)?;
+    let mut sheet = new_sheet(commit.design(), doc, args.text("name"), &file_name, position, size, &[]);
     sheet.uuid = new_id(args);
+    let id = sheet.uuid;
+    commit.add(doc, Item::Sch(SchItem::Sheet(sheet)))?;
+    add_new_symbol_instances(commit, id)
+}
+
+/// The sheet that the sheet tool draws: its name and file, the default border, hidden user fields with the given
+/// values, the fields placed, and an instance with the next free page number on each sheet path of the document.
+pub(super) fn new_sheet(design: &Design, doc: DocId, name: &str, file_name: &str, position: V2, size: V2, user_fields: &[(String, String)]) -> Sheet {
+    let mut sheet = Sheet::new();
     sheet.position = position;
     sheet.size = size;
     sheet.border_width = crate::sch::common::default_line_width();
     let mut fields = sheet.fields.clone();
     for field in &mut fields {
         match field.id {
-            FieldId::SheetName => field.set_text(args.text("name")),
-            FieldId::SheetFilename => field.set_text(&file_name),
+            FieldId::SheetName => field.set_text(name),
+            FieldId::SheetFilename => field.set_text(file_name),
             _ => {}
         }
+    }
+    for (field_name, value) in user_fields {
+        let mut field = Field::new(FieldId::User, field_name, crate::sch::field::next_field_ordinal(&fields));
+        field.text.size = V2::new(design.drawing.default_text_size, design.drawing.default_text_size);
+        field.set_text(value);
+        field.text.visible = false;
+        fields.push(field);
     }
     sheet.set_fields(fields);
     crate::sch::transform::sheet_autoplace_fields(&mut sheet, &design.drawing);
@@ -827,9 +831,26 @@ fn sheet_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     for path in sheet_paths(design, doc) {
         sheet.instances.push(SheetInstance { path, page_number: page.clone(), project_name: project_name.clone(), variants: Default::default() });
     }
-    let id = sheet.uuid;
-    commit.add(doc, Item::Sch(SchItem::Sheet(sheet)))?;
-    add_new_symbol_instances(commit, id)
+    sheet
+}
+
+/// The screen of a sheet file: the schematic's screen of that file, else a new empty screen as
+/// `SCH_EDIT_FRAME::InitSheet` makes it for a file that does not exist.
+pub(super) fn sheet_file_screen(commit: &mut Commit, absolute: PathBuf) -> Result<usize, CommandError> {
+    if let Some(found) = commit.design().schematic().screens.iter().position(|screen| screen.file == absolute) {
+        return Ok(found);
+    }
+    if absolute.exists() {
+        return Err(CommandError::Refused(format!(
+            "{} exists but is not part of this schematic; loading an existing file as a new sheet is not supported",
+            absolute.display()
+        )));
+    }
+    let mut screen = Screen::new();
+    screen.version = SEXPR_SCHEMATIC_FILE_VERSION;
+    screen.generator_version = GENERATOR_VERSION.to_string();
+    let DocId::Screen(index) = commit.new_screen(absolute, screen) else { unreachable!("new_screen returns a screen") };
+    Ok(index)
 }
 
 /// `SCH_SHEET_LIST::AddNewSymbolInstances` for a sheet that a document just got, as `SCH_EDIT_FRAME::ChangeSheetFile`

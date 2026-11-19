@@ -12,7 +12,7 @@ use crate::sch::field::FieldId;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::symbol::Symbol;
 
-use crate::sch::plot::PlotContext;
+use crate::sch::plot::{PlotContext, SchPlotOpts};
 use crate::sch::bbox::{SCH_SYMBOL_T, item_bbox, kicad_type, load_pen_width};
 
 const FULL_MIN: [i32; 3] = [i32::MIN; 3];
@@ -155,9 +155,12 @@ impl ScreenTree {
     }
 
     /// The tree of the screen of `ctx` when `LoadSchematic` returns: the parser appends the items in file order, links
-    /// the library symbols and resolves the fonts; `LoadSchematic` links them again and updates the references of every
-    /// sheet while the root is the current sheet.
+    /// the library symbols and resolves the fonts (the legacy reader, which leaves the version 0, does neither);
+    /// `LoadSchematic` links them again and updates the references of every sheet while the root is the current sheet.
+    /// The job selects its variant after the load, so these steps measure the default variant's texts.
     pub fn at_load(ctx: &PlotContext) -> ScreenTree {
+        let opts = SchPlotOpts { variant: String::new(), ..ctx.opts.clone() };
+        let ctx = &PlotContext { opts: &opts, ..*ctx };
         let screen = ctx.screen();
         let screen_index = ctx.sheet().screen;
         let mut tree = ScreenTree { tree: RTree::new(), symbols: HashMap::new() };
@@ -172,8 +175,10 @@ impl ScreenTree {
                 parsed_item => tree.insert(index, parsed_item, false, ctx),
             }
         }
-        tree.update_local_lib_symbol_links(screen, false, ctx);
-        tree.fixup_embedded_data(screen, ctx);
+        if screen.version != 0 {
+            tree.update_local_lib_symbol_links(screen, false, ctx);
+            tree.fixup_embedded_data(screen, ctx);
+        }
         tree.update_local_lib_symbol_links(screen, true, ctx);
         for sheet in 0..ctx.schematic.hierarchy.len() {
             if ctx.schematic.hierarchy[sheet].screen == screen_index {

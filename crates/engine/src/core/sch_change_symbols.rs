@@ -266,7 +266,7 @@ fn update_fields(symbol: &mut Symbol, lib: &LibSymbol, names: &BTreeSet<String>,
 
 /// `SCH_SCREEN::Append` for a symbol with a new library symbol: the entry of its library name if there is none or it
 /// is equal, else an equal entry of a numbered name, else a new numbered entry, which the symbol then names.
-fn append_lib_symbol(commit: &mut Commit, doc: DocId, symbol: &mut Symbol, lib: LibSymbol) -> Result<LibSymbol, CommandError> {
+pub(super) fn append_lib_symbol(commit: &mut Commit, doc: DocId, symbol: &mut Symbol, lib: LibSymbol) -> Result<LibSymbol, CommandError> {
     let name = symbol.sch_symbol_library_name();
     let cache = &commit.design().screen(doc).lib_symbols;
     let Some(found) = cache.get(&name) else {

@@ -5,7 +5,6 @@ use kelvin_render::render_png;
 use crate::cli::Outcome;
 
 const USAGE: &str = "usage: kelvin render (--symbol LIB_ID [--unit N] [--body-style N] | --footprint LIB_ID) --snap OUT.png [--size WxH]";
-const MARGIN_PX: f64 = 16.0;
 
 struct Request {
     symbol: Option<String>,
@@ -46,11 +45,11 @@ fn draw(request: &Request) -> Result<Preview, String> {
     let preview = match (&request.symbol, &request.footprint) {
         (Some(lib_id), _) => {
             let symbol = libraries.symbol(lib_id).map_err(|error| error.to_string())?;
-            symbol_preview(&symbol, request.unit, request.body_style, request.size, MARGIN_PX)
+            symbol_preview(&symbol, request.unit, request.body_style, request.size)
         }
         (_, Some(lib_id)) => {
             let footprint = libraries.footprint(lib_id).map_err(|error| error.to_string())?;
-            footprint_preview(&footprint, request.size, MARGIN_PX)
+            footprint_preview(&footprint, request.size)
         }
         _ => unreachable!("parse needs exactly one of the two"),
     };

@@ -17,7 +17,26 @@ Brief: `docs/briefs/wave6.md`, section `text-vars`.
 Slice 1 is done: commits a7fdd5d, b21a4d4, 17e9251, 8a09c79. Tests on 8a09c79 (before the merge of `dev-next`):
 `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 804 passed, 0 failed.
 
-Slice 2 is in progress.
+Slice 2 is done in lane `schematic` (branch `t3/schematic-lane-port`, build directory
+`C:/kelvin-build/target-schematic`), round 1, 2026-11-18. Gate numbers below. Slice 3 is in progress: the label
+tokens are done; cross-references, pin functions, the directive label attributes, and the ERC and DRC markers remain.
+
+## Gate numbers (2026-11-18, release xtask after the label tokens)
+
+- `cargo xtask text-vars sch`: 433 files, 0 failed; 104,492 KiCad texts, 104,496 Kelvin texts, 104,492 matched,
+  0 KiCad only, 4 Kelvin only; 46 s. The 4:
+  - `qa/data/eeschema/spice_netlists/legacy_pot`: "pot" and "k=0.3 r=1k", the legacy `Spice_*` fields that KiCad
+    migrates on load (`SCH_SCREENS::MigrateSimModels`). Open with scope sim.
+  - `qa/data/eeschema/schematic_object_tests/shared_by_multiple_projects/project_b`, page of the shared sheet
+    `../project_a/project_a.kicad_sch` (a KiCad 8 file, version 20231120): "R" and "R201". KiCad's plot of that page
+    draws neither the resistor's body nor its fields, though KiCad's netlist of the same project holds R201 with its
+    pins. `SCH_SCREEN::Plot` filters nothing that explains it. A plot difference, not a text variable one; for the
+    plot owner.
+  Before the label tokens: 8 KiCad only ("--" of `${OP}` on labels) and 12 Kelvin only.
+- `cargo xtask text-vars pcb-oracle`: 35 of 35 boards plotted by `kicad-cli` (20 QA boards added; the jetson board,
+  which failed on 2026-11-17 with a lock file left behind, plots in 21 s).
+- `cargo xtask text-vars pcb`: 35 files, 0 failed; 11,299 KiCad texts, 11,299 Kelvin texts, 11,299 matched, 0 KiCad
+  only, 0 Kelvin only; 25 s. Before the gate fixes: 34 files, 2 KiCad only, 11 Kelvin only.
 
 ## Done
 
@@ -40,11 +59,24 @@ Slice 2 is in progress.
   - `pcb-oracle`: `kicad-cli pcb export svg --mode-single --exclude-drawing-sheet --layers <enabled layers>` on a private
     copy of each board of `D:/kelvin/oracle/text-vars/pcb_boards.txt`.
   - `pcb`: the shown text of every text item that `BRDITEMS_PLOTTER` plots, against the `<desc>` texts.
+- Lane `schematic`, round 1: `SCH_LABEL_BASE::ResolveTextVar` in the plotter's resolver (`sch::plot::resolve`): label
+  operating points (`--` without simulation results, empty for a `gnd` or `0` net, `?` without a connection, as
+  `SCHEMATIC::GetOperatingPoint` gives them), `CONNECTION_TYPE` of global and hierarchical labels, `SHORT_NET_NAME`,
+  `NET_NAME`, `NET_CLASS` (`NETCLASS::GetName`, the constituents joined by commas). The plot's `NetInfo` has the
+  connection's local name and the effective net class name. Test:
+  `sch::plot::text_vars_tests::label_net_tokens_resolve_from_the_label_connection` (no corpus label uses the net
+  tokens).
+- Gate fixes: board texts split into lines as `wxStringSplit` does (no empty last line after a final newline); a
+  footprint's dimension text counts twice, because `PlotFootprintTextItems` takes a dimension as a `PCB_TEXT`; the board
+  gate writes Kelvin's texts to `kelvin-texts.txt` beside each oracle SVG.
 
 ## Remains
 
-- Gate numbers.
-- Schematic resolvers: cross-references, pin functions, net names, operating points, ERC markers.
+- Schematic resolvers: cross-references (`SCHEMATIC::ResolveCrossReference`, `${REF:FIELD}` and `${UUID:FIELD}`), pin
+  functions of `SCH_SYMBOL::ResolveTextVar` (`${pin:NET_NAME}` and the others), the rule area attributes of directive
+  labels (`EXCLUDE_FROM_BOM`, `EXCLUDE_FROM_BOARD`, `EXCLUDE_FROM_SIM`, `DNP` through `GetConnectedRuleAreas`), the
+  ERC markers. No corpus text uses them: they need source-derived tests.
+- `test_variant_field_text_vars.cpp` goes with scope variants.
 - The text variable tests of `qa/tests/eeschema` and `qa/tests/pcbnew`.
 - `test_text_eval_render.cpp` (GRTextWidth).
 - Rows of `docs/parity/14-unassigned.md`.

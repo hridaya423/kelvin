@@ -210,9 +210,18 @@ fn set_property_edits_as_the_properties_panel() {
     set(&mut engine, TRACK, "Width", json!(400_000)).unwrap();
     let BoardTrack::Track(segment) = &engine.design().pcb().tracks[0] else { panic!("a segment") };
     assert_eq!(segment.width, 400_000);
-    for (name, value) in [("Position X", json!(1_000_000)), ("Orientation", json!(90.0)), ("Layer", json!("B.Cu"))] {
-        assert!(set(&mut engine, FOOTPRINT, name, value).is_err(), "item.set refuses a footprint's {name} until its setter moves the children");
-    }
+    set(&mut engine, PAD, "Position X", json!(0)).unwrap();
+    assert_eq!(the_footprint(&engine).pos, V2::new(1_000_000, 10_000_000));
+    assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(0, 10_000_000));
+    set(&mut engine, FOOTPRINT, "Orientation", json!(90.0)).unwrap();
+    assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(1_000_000, 11_000_000));
+    set(&mut engine, FOOTPRINT, "Layer", json!("B.Cu")).unwrap();
+    assert_eq!(the_footprint(&engine).layer, crate::pcb::layer::B_CU);
+    assert_eq!(the_footprint(&engine).pads[0].pos, V2::new(1_000_000, 11_000_000));
+    assert!(set(&mut engine, FOOTPRINT, "Layer", json!("F.SilkS")).is_err());
+    let listed = engine.query("item.properties", &json!({ "id": FOOTPRINT })).unwrap();
+    let writable = |name: &str| listed["properties"].as_array().unwrap().iter().any(|property| property["name"] == name && property["writable"] == true);
+    assert!(writable("Position X") && writable("Orientation") && writable("Layer"));
     set(&mut engine, TRACK, "Net", json!("")).unwrap();
     let properties = engine.query("item.properties", &json!({ "id": TRACK })).unwrap();
     let net = properties["properties"].as_array().unwrap().iter().find(|property| property["name"] == "Net").unwrap();
@@ -309,7 +318,7 @@ fn ids(result: &Value) -> Vec<String> {
 #[test]
 fn expansion_stays_inside_entered_group() {
     let engine = chain();
-    let result = engine.query("board.expand_connection", &json!({ "ids": [SEGMENTS[1]], "entered_group": GROUP })).unwrap();
+    let result = engine.query("board.expand_connection", &json!({ "ids": [SEGMENTS[1]], "pixel": 1000.0, "entered_group": GROUP })).unwrap();
     assert_eq!(ids(&result), [SEGMENTS[1]]);
 }
 
@@ -317,8 +326,23 @@ fn expansion_stays_inside_entered_group() {
 #[test]
 fn expansion_from_outside_leaves_group_intact() {
     let engine = chain();
-    let result = engine.query("board.expand_connection", &json!({ "ids": [SEGMENTS[0]] })).unwrap();
+    let result = engine.query("board.expand_connection", &json!({ "ids": [SEGMENTS[0]], "pixel": 1000.0 })).unwrap();
     assert_eq!(ids(&result), [SEGMENTS[0], SEGMENTS[2]]);
+}
+
+#[test]
+fn expansion_follows_touching_graphic_lines_of_one_layer() {
+    let fp_line = "(fp_line (start 20 -10) (end 25 -10) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") \
+                   (uuid \"dddddddd-0000-4000-8000-000000000006\"))";
+    let fab = "(gr_line (start 0 0) (end 0 10) (stroke (width 0.2) (type solid)) (layer \"F.Fab\") \
+               (uuid \"dddddddd-0000-4000-8000-000000000005\"))";
+    let rect = "(gr_rect (start 0 0) (end -5 -5) (stroke (width 0.2) (type solid)) (fill no) (layer \"F.SilkS\") \
+                (uuid \"dddddddd-0000-4000-8000-000000000007\"))";
+    let lines = [line(1, 0.0, 10.0, 0.0), line(2, 10.0, 20.0, 0.0), line(3, 20.0, 30.0, 0.0), line(4, 40.0, 50.0, 0.0)];
+    let engine = board("expand-graphics", &format!("{}\n{fab}\n{rect}\n{}", lines.join("\n"), footprint(fp_line)));
+    let expand = |id: String| engine.query("board.expand_connection", &json!({ "ids": [id], "pixel": 1000.0 }));
+    assert_eq!(ids(&expand(line_id(1)).unwrap()), [line_id(1), line_id(2), line_id(3), line_id(6)]);
+    assert!(expand(line_id(7)).is_err(), "a rectangle does not expand");
 }
 
 #[test]
@@ -340,6 +364,28 @@ fn box_selection_promotes_and_filters() {
     assert_eq!(select(json!({ "box": everything })), [TRACK, FOOTPRINT, GROUP]);
     assert_eq!(select(json!({ "box": everything, "entered_group": GROUP })), [SHAPE]);
     assert_eq!(select(json!({ "box": everything, "filter": { "tracks": false } })), [FOOTPRINT, GROUP]);
+}
+
+#[test]
+fn lasso_selection_takes_its_mode_from_the_winding() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let shape = format!("(gr_line (start 20 20) (end 22 20) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"{SHAPE}\"))");
+    let group = format!("(group \"\" (uuid \"{GROUP}\") (members \"{SHAPE}\"))");
+    let engine = board("lasso", &format!("{}
+{}
+{shape}
+{group}", footprint(&pad), track()));
+    let mm = |x: f64, y: f64| json!([(x * 1e6).round() as i64, (y * 1e6).round() as i64]);
+    let lasso = |points: Vec<Value>| engine.query("board.select_lasso", &json!({ "points": points })).unwrap();
+    let mode = |result: &Value| result["mode"].as_str().unwrap().to_string();
+    let around = vec![mm(-1.0, -1.0), mm(30.0, -1.0), mm(30.0, 30.0), mm(-1.0, 30.0)];
+    let inside = lasso(around.clone());
+    assert_eq!((ids(&inside), mode(&inside)), (vec![TRACK.to_string(), FOOTPRINT.to_string(), GROUP.to_string()], "inside".to_string()));
+    let touching = lasso(around.into_iter().rev().collect());
+    assert_eq!((ids(&touching), mode(&touching)), (vec![TRACK.to_string(), FOOTPRINT.to_string(), GROUP.to_string()], "touching".to_string()));
+    let on_pad_edge = vec![mm(9.4, 9.9), mm(9.7, 9.9), mm(9.7, 10.1)];
+    assert!(ids(&lasso(on_pad_edge.clone())).is_empty());
+    assert_eq!(ids(&lasso(on_pad_edge.into_iter().rev().collect())), [FOOTPRINT]);
 }
 
 #[test]
@@ -882,4 +928,33 @@ fn a_locked_group_saves_its_members_locked() {
     assert_eq!(engine.design().render(DocId::Board).matches("(locked yes)").count(), 3);
     engine.apply_batch(&[call("board_item.ungroup", json!({ "ids": [engine.design().pcb().groups[0].uuid.to_string()] }))]).unwrap();
     assert_eq!(engine.design().render(DocId::Board).matches("(locked yes)").count(), 1);
+}
+
+#[test]
+fn locking_a_group_locks_its_members() {
+    let lines = [line(1, 0.0, 2.0, 0.0), line(2, 0.0, 2.0, 4.0)].concat();
+    let mut engine = board("group-members-lock", &lines);
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
+    let group = engine.design().pcb().groups[0].uuid.to_string();
+    let locks = |engine: &Engine| {
+        let pcb = engine.design().pcb();
+        let shapes = pcb.drawings.iter().map(|drawing| matches!(drawing, Drawing::Shape(shape) if shape.locked));
+        (pcb.groups[0].locked, shapes.collect::<Vec<_>>())
+    };
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [group], "mode": "lock" }))]).unwrap();
+    assert_eq!(locks(&engine), (true, vec![true, true]));
+    engine.apply_batch(&[call("item.set", json!({ "id": group, "property": "Locked", "value": false }))]).unwrap();
+    assert_eq!(locks(&engine), (false, vec![false, false]));
+    engine.undo().unwrap();
+    assert_eq!(locks(&engine), (true, vec![true, true]));
+}
+
+#[test]
+fn item_properties_lists_a_footprint_child() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let engine = board("child-properties", &footprint(&pad));
+    let listed = engine.query("item.properties", &json!({ "id": PAD })).unwrap();
+    assert_eq!(listed["kind"], json!("pad"));
+    let property = |name: &str| listed["properties"].as_array().unwrap().iter().find(|property| property["name"] == name).cloned().unwrap();
+    assert_eq!((property("Position X")["value"].clone(), property("Position X")["writable"].clone()), (json!(9_000_000), json!(true)));
 }

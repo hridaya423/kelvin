@@ -69,7 +69,7 @@ fn arguments_parse_once_and_errors_name_the_argument() {
 
     let items = find_query("items").unwrap().args;
     assert!(Args::parse(items, &json!({ "document": "t.kicad_sch", "kind": "wire", "box": [0, 0, 10, 10] })).is_ok());
-    assert!(matches!(Args::parse(items, &json!({ "document": "x", "kind": "pad" })), Err(CommandError::Argument { name, .. }) if name == "kind"));
+    assert!(matches!(Args::parse(items, &json!({ "document": "x", "kind": "pads" })), Err(CommandError::Argument { name, .. }) if name == "kind"));
     assert!(matches!(Args::parse(items, &json!({ "document": "x", "box": [0, 0, 10] })), Err(CommandError::Argument { name, .. }) if name == "box"));
 }
 
@@ -262,7 +262,7 @@ fn a_track_on_a_new_net_adds_the_net_and_undo_takes_it_away() {
 
 #[test]
 fn item_kinds_hold_each_kind_of_both_documents_once() {
-    let union: BTreeSet<&str> = sch_item::KINDS.iter().chain(pcb_item::KINDS).copied().collect();
+    let union: BTreeSet<&str> = sch_item::KINDS.iter().chain(pcb_item::KINDS).chain(footprint_edit::CHILD_KINDS).copied().collect();
     let listed: BTreeSet<&str> = queries::ITEM_KINDS.iter().copied().collect();
     assert_eq!(listed, union);
     assert_eq!(listed.len(), queries::ITEM_KINDS.len());

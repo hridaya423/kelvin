@@ -481,6 +481,14 @@ fn by_ref_and_value(a: &Reference, b: &Reference) -> bool {
     if ii == 0 { a.symbol < b.symbol } else { ii < 0 }
 }
 
+/// `SortByReferenceOnly`.
+pub fn sort_by_reference_only(list: &mut [Reference]) {
+    std_sort::sort_by(list, |a, b| match crate::sch::lib_symbol::str_num_cmp(&a.reference, &b.reference).then(a.unit.cmp(&b.unit)) {
+        Ordering::Equal => a.symbol < b.symbol,
+        other => other.is_lt(),
+    });
+}
+
 /// `SplitReferences`.
 pub fn split_references(list: &mut [Reference]) {
     for reference in list {

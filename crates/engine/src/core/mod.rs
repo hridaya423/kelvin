@@ -3,6 +3,7 @@ pub mod commands;
 pub mod commit;
 mod design_block;
 pub mod design;
+pub mod footprint_edit;
 mod drc_rules;
 mod item_effects;
 mod item_properties;
@@ -15,6 +16,8 @@ mod pcb_edit_attributes;
 mod pcb_group;
 mod pcb_property;
 mod pcb_select;
+mod pcb_select_point;
+mod pcb_corner;
 mod pcb_snap;
 mod pcb_inspect;
 mod pcb_shape_edit;
@@ -26,6 +29,7 @@ mod pcb_outset;
 mod pcb_array;
 mod pcb_pack;
 mod pcb_swap;
+mod pcb_swap_nets;
 mod pcb_expand;
 mod pcb_net_query;
 mod pcb_create;
@@ -35,13 +39,18 @@ mod pcb_draw;
 mod pcb_text;
 mod pcb_track;
 mod pcb_zone_create;
+mod pcb_zone_manager;
 pub mod pcb_item;
+mod pcb_generators;
+mod pcb_route;
+mod route_steps;
 pub mod pcb_transform;
 pub mod queries;
 pub mod sch_align;
 pub mod sch_annotate;
 pub mod sch_bus;
 pub mod sch_change_symbols;
+pub mod sch_clipboard;
 pub mod sch_connection;
 pub mod sch_create;
 pub mod sch_cvpcb;
@@ -52,16 +61,20 @@ pub mod sch_edit;
 pub mod sch_fields;
 pub mod sch_find;
 pub mod sch_grid;
+pub mod sch_increment;
 pub mod sch_item;
+pub mod sch_justify;
 pub mod sch_label;
 pub mod sch_point_editor;
 pub mod sch_properties;
 pub mod sch_repeat;
 pub mod sch_sheet;
 pub mod sch_swap;
+pub mod sch_swap_labels;
 pub mod sch_symbol;
 pub mod sch_wire;
 pub mod symbol_edit;
+pub mod sync;
 pub mod variants;
 mod vcs;
 #[cfg(test)]
@@ -75,8 +88,16 @@ mod pcb_delete_tests;
 #[cfg(test)]
 mod pcb_array_tests;
 #[cfg(test)]
+mod pcb_select_point_tests;
+#[cfg(test)]
+mod pcb_corner_tests;
+#[cfg(test)]
 mod pcb_tests;
 #[cfg(test)]
+mod route_tests;
+#[cfg(test)]
+mod sch_clipboard_tests;
+mod sch_text_tests;
 mod tests;
 #[cfg(test)]
 mod variant_tests;
@@ -86,7 +107,6 @@ mod vcs_tests;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -103,6 +123,7 @@ pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use design::{Design, DocId, Item};
 pub use queries::{QUERIES, QueryDef, find_query};
+pub use route_steps::{ROUTE_STEPS, RouteStep, StepDef, find_route_step};
 pub use vcs::{VCS_COMMANDS, VCS_QUERIES, VcsCommandDef, find_vcs_command, vcs_command};
 
 use commit::{Picker, diff, put_data_in_previous_state};
@@ -156,6 +177,9 @@ pub struct Applied {
     pub revision: u64,
     pub description: String,
     pub diff: Diff,
+    /// What the calls returned besides their changes, in call order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub output: Vec<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -265,11 +289,12 @@ struct Entry {
     pickers: Vec<Picker>,
 }
 
-/// One open project. Every change goes through `apply_batch`, `undo`, or `redo`.
+/// One open project. Every change goes through `apply_batch`, `undo`, `redo`, or a routing session step.
 #[derive(Debug)]
 pub struct Engine {
     design: Design,
     pub project: Option<Project>,
+    route: route_steps::RouteSession,
     undo: Vec<Entry>,
     redo: Vec<Entry>,
     revision: u64,
@@ -278,7 +303,6 @@ pub struct Engine {
     project_modified: bool,
     load_errors: Vec<String>,
     drc_rules_modified: bool,
-    libraries: OnceLock<LibraryManager>,
 }
 
 impl Engine {
@@ -329,9 +353,13 @@ impl Engine {
         } else {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         };
-        let mut design = Design::new(dir, schematic, board);
+        let library_manager = match &project {
+            Some(project) => LibraryManager::for_project(project),
+            None => LibraryManager::for_directory(Some(&dir)),
+        };
+        load_errors.extend(library_manager.problems().iter().map(|problem| format!("{}: {}", problem.table.display(), problem.message)));
+        let mut design = Design::new(dir, schematic, board, library_manager);
         design.net_settings = project.as_ref().map(|project| project.file.net_settings());
-        design.footprint_libraries = footprint_libraries(project.as_ref(), &mut load_errors);
         design.drc_rules = design.drc_rules_file().and_then(|file| std::fs::read_to_string(file).ok());
         if let Some(project) = &project {
             design.annotation = sch::annotate::AnnotationSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_i64()));
@@ -340,18 +368,17 @@ impl Engine {
                 project.file.get("schematic.drawing.intersheets_ref_show").and_then(|value| value.as_bool()).unwrap_or(false);
             design.drawing.template_field_names = sch_fields::template_field_names(project.file.get("schematic.drawing.field_names"));
             design.text_vars = project.file.text_variables();
+            design.bus_aliases = project.file.bus_aliases();
+            design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
+                .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
             let tracker = &mut design.refdes_tracker;
             tracker.reuse_ref_des = project.file.get("schematic.reuse_designators").and_then(|value| value.as_bool()).unwrap_or(true);
             tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
-            for library in project.symbol_libraries().into_iter().filter(|library| !library.disabled) {
-                if !design.symbol_libraries.iter().any(|(nickname, _)| *nickname == library.nickname) {
-                    design.symbol_libraries.push((library.nickname, library.path));
-                }
-            }
         }
         Ok(Engine {
             design,
             project,
+            route: route_steps::RouteSession::default(),
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
@@ -359,7 +386,6 @@ impl Engine {
             project_modified: false,
             load_errors,
             drc_rules_modified: false,
-            libraries: OnceLock::new(),
         })
     }
 
@@ -373,12 +399,9 @@ impl Engine {
         &self.design
     }
 
-    /// The library tables and libraries of this project. They load on first use.
+    /// The library tables and libraries of this project. A library loads on first use.
     pub fn libraries(&self) -> &LibraryManager {
-        self.libraries.get_or_init(|| match &self.project {
-            Some(project) => LibraryManager::for_project(project),
-            None => LibraryManager::for_directory(Some(&self.design.dir)),
-        })
+        &self.design.library_manager
     }
 
     pub fn revision(&self) -> u64 {
@@ -403,23 +426,31 @@ impl Engine {
         self.apply(Transaction { label: describe(calls), author: Author::Human, calls: calls.to_vec() })
     }
 
-    /// Runs the transaction's calls as one undo entry. If a call fails, the design is as before.
+    /// Runs the transaction's calls as one undo entry. If a call fails, the design is as before. A route in progress
+    /// ends first, as an edit tool that activates ends KiCad's routing tool: its fixed part is committed.
     pub fn apply(&mut self, tx: Transaction) -> Result<Applied, BatchError> {
-        let (pickers, files) = self.run(&tx.calls)?;
+        self.end_route();
+        let (pickers, output, files) = self.run(&tx.calls)?;
         if let Err(error) = crate::design_block::apply(&files) {
             put_data_in_previous_state(&mut self.design, pickers);
             let index = tx.calls.len().saturating_sub(1);
             let command = tx.calls.last().map_or(String::new(), |call| call.command.clone());
             return Err(BatchError { index, command, error: CommandError::Refused(error.0) });
         }
+        let table_written = |op: &crate::design_block::FileOp| {
+            matches!(op, crate::design_block::FileOp::Write { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table"))
+        };
+        if files.iter().any(table_written) {
+            self.design.library_manager.reload_tables();
+        }
         if pickers.is_empty() {
-            return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default() });
+            return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default(), output });
         }
         let diff = diff(&self.design, &pickers);
         self.record(&pickers);
         self.undo.push(Entry { label: tx.label.clone(), author: tx.author, pickers });
         self.redo.clear();
-        Ok(Applied { revision: self.revision, description: tx.label, diff })
+        Ok(Applied { revision: self.revision, description: tx.label, diff, output })
     }
 
     /// The diff that `apply_batch` would return. The design is unchanged afterwards.
@@ -429,7 +460,7 @@ impl Engine {
 
     /// `preview_batch`, with `look` run on the changed design before it is put back, so a caller can draw the result.
     pub fn preview_batch_with<R>(&mut self, calls: &[Call], look: impl FnOnce(&Design, &Diff) -> R) -> Result<(Diff, R), BatchError> {
-        let (pickers, _) = self.run(calls)?;
+        let (pickers, _, _) = self.run(calls)?;
         let diff = diff(&self.design, &pickers);
         let seen = look(&self.design, &diff);
         put_data_in_previous_state(&mut self.design, pickers);
@@ -437,12 +468,14 @@ impl Engine {
     }
 
     pub fn undo(&mut self) -> Option<Applied> {
+        self.end_route();
         let entry = self.undo.pop()?;
         let applied = self.restore(entry, "Undo", false);
         Some(applied)
     }
 
     pub fn redo(&mut self) -> Option<Applied> {
+        self.end_route();
         let entry = self.redo.pop()?;
         let applied = self.restore(entry, "Redo", true);
         Some(applied)
@@ -459,6 +492,12 @@ impl Engine {
         }
         let mut written = Vec::new();
         while let Some(&doc) = self.modified.first() {
+            if let DocId::Footprint(index) = doc {
+                let path = self.design.library_footprints[index].file();
+                written.extend(self.design.save_library_footprint(index).map_err(|error| SaveError { path, error })?);
+                self.modified.remove(&doc);
+                continue;
+            }
             let path = self.design.file(doc).to_path_buf();
             if path.as_os_str().is_empty() {
                 self.modified.remove(&doc);
@@ -498,12 +537,66 @@ impl Engine {
         self.drc_rules_modified
     }
 
+    /// Runs one step of the routing session. The session holds the routing tool over the board; a step that ends a
+    /// route commits the route as one undo entry, labelled as KiCad labels it.
+    pub fn route_step(&mut self, name: &str, args: &Value) -> Result<RouteStep, CommandError> {
+        let def = find_route_step(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
+        let args = Args::parse(def.args, args)?;
+        if self.route.tool.is_none() {
+            self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone())?);
+        }
+        let tool = self.route.tool.as_mut().expect("the tool was made above");
+        let note = (def.run)(tool, self.design.pcb(), &args)?;
+        let status = tool.status();
+        let changes = tool.take_changes();
+        let applied = if changes.is_empty() { None } else { Some(self.commit_route(changes)?) };
+        Ok(RouteStep {
+            applied,
+            routing: status.routing,
+            layer: self.design.pcb().layer_name(status.active_layer).to_string(),
+            start: [status.start.x, status.start.y],
+            end: [status.end.x, status.end.y],
+            note,
+        })
+    }
+
+    /// Ends a route in progress as `route.cancel` does, and drops the routing tool, whose board is about to change.
+    fn end_route(&mut self) {
+        let Some(tool) = self.route.tool.as_mut() else { return };
+        if tool.routing_in_progress() {
+            tool.cancel();
+        }
+        let changes = tool.take_changes();
+        self.route.drop_tool();
+        if !changes.is_empty() {
+            self.commit_route(changes).expect("the router's changes name items of the board it was made from");
+        }
+    }
+
+    /// `PNS_KICAD_IFACE::Commit`: the router's changes as one undo entry. The board changes, so the routing tool
+    /// goes, as KiCad syncs its world after `TA_MODEL_CHANGE`.
+    fn commit_route(&mut self, changes: Vec<crate::router::pns_kicad_iface::BoardChange>) -> Result<Applied, CommandError> {
+        self.route.drop_tool();
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref());
+        if let Err(error) = pcb_route::apply(&mut commit, changes) {
+            commit.revert();
+            return Err(error);
+        }
+        let (pickers, output, _) = commit.finish();
+        let label = "Routing".to_string();
+        let diff = diff(&self.design, &pickers);
+        self.record(&pickers);
+        self.undo.push(Entry { label: label.clone(), author: Author::Human, pickers });
+        self.redo.clear();
+        Ok(Applied { revision: self.revision, description: label, diff, output })
+    }
+
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, CommandError> {
         let def = find_query(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
         (def.run)(self, &Args::parse(def.args, args)?)
     }
 
-    fn run(&mut self, calls: &[Call]) -> Result<(Vec<Picker>, Vec<crate::design_block::FileOp>), BatchError> {
+    fn run(&mut self, calls: &[Call]) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         for (index, call) in calls.iter().enumerate() {
             let result = match find_command(&call.command) {
@@ -530,7 +623,7 @@ impl Engine {
         let description = format!("{verb} {}", entry.label);
         let entry = Entry { label: entry.label, author: entry.author, pickers };
         if redo { self.undo.push(entry) } else { self.redo.push(entry) }
-        Applied { revision: self.revision, description, diff }
+        Applied { revision: self.revision, description, diff, output: Vec::new() }
     }
 
     fn record(&mut self, pickers: &[Picker]) {
@@ -554,38 +647,6 @@ fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {
         Ok(board) => Ok((path, board)),
         Err(error) => Err(OpenError::Board { path, error }),
     }
-}
-
-/// The enabled footprint libraries of the project's tables, or of the global table when no project is open, as
-/// `PROJECT_PCB::FootprintLibAdapter` reads them: a nickname of the project table hides the same nickname of the
-/// global table. A global table that does not read is a load error.
-fn footprint_libraries(project: Option<&Project>, load_errors: &mut Vec<String>) -> Vec<(String, String, PathBuf)> {
-    use crate::project::library_table::{LibraryTable, LibraryTableType};
-    let libraries = match project {
-        Some(project) => project.footprint_libraries(),
-        None => {
-            let user = crate::project::user_settings_dir().map(|dir| dir.join("fp-lib-table"));
-            let stock = crate::project::env_vars::stock_data_dir().map(|dir| dir.join("template").join("fp-lib-table"));
-            match [user, stock].into_iter().flatten().find(|path| path.is_file()) {
-                Some(path) => match LibraryTable::read(&path, LibraryTableType::Footprint) {
-                    Ok(table) => crate::project::LoadedTable { path, scope: crate::project::LibraryScope::Global, table }
-                        .resolve(&crate::project::env_vars::Environment::from_process()),
-                    Err(error) => {
-                        load_errors.push(format!("{}: {error}", path.display()));
-                        Vec::new()
-                    }
-                },
-                None => Vec::new(),
-            }
-        }
-    };
-    let mut list: Vec<(String, String, PathBuf)> = Vec::new();
-    for library in libraries.into_iter().filter(|library| !library.disabled) {
-        if !list.iter().any(|(nickname, _, _)| *nickname == library.nickname) {
-            list.push((library.nickname, library.library_type, library.path));
-        }
-    }
-    list
 }
 
 pub fn describe(calls: &[Call]) -> String {

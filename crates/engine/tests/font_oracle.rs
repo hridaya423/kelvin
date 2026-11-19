@@ -490,7 +490,7 @@ fn our_rings(case: &Case, index: usize) -> Vec<Ring> {
     for glyph in item_for(case, index, 1.0).plot_glyphs(0, V2::ZERO, &Metrics::DEFAULT) {
         if let kelvin_engine::font::Glyph::Outline(outline) = glyph {
             for polygon in outline.polygons {
-                for ring in std::iter::once(polygon.outline).chain(polygon.holes) {
+                for ring in std::iter::once(polygon.outline).chain(polygon.holes).filter(|ring| ring.len() >= 3) {
                     rings.push(ring.iter().map(|p| (p.x as i64, -(p.y as i64))).collect());
                 }
             }

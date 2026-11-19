@@ -265,7 +265,24 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
     let call = |command: &str, args: Value| Call { command: command.to_string(), args };
     let symbols: Vec<String> =
         screen.items.iter().filter(|item| matches!(item, SchItem::Symbol(_))).map(|item| item.uuid().to_string()).collect();
-    let calls = match below(22) {
+    let calls = match below(24) {
+        23 => {
+            let delta = [1, -1, 2][below(3)];
+            let part = ["primary", "secondary"][below(2)];
+            vec![call("text.increment", json!({ "ids": some, "delta": delta, "part": part }))]
+        }
+        22 => {
+            let at = if below(2) == 0 { point(below) } else { Value::Null };
+            let copied = engine.query("clipboard.copy", &json!({ "ids": some })).ok().and_then(|copy| copy["text"].as_str().map(str::to_string));
+            match (below(3), copied) {
+                (0, Some(text)) => {
+                    let mode = [Value::Null, json!("unique"), json!("keep"), json!("remove")][below(4)].clone();
+                    vec![call("clipboard.paste", json!({ "document": document, "text": text, "mode": mode, "auto_annotate": below(2) == 0, "at": at }))]
+                }
+                (1, _) => vec![call("clipboard.paste", json!({ "document": document, "text": "FUZZ text", "at": at }))],
+                _ => vec![call("item.duplicate", json!({ "ids": some, "auto_annotate": below(2) == 0, "at": at }))],
+            }
+        }
         21 => {
             let dx = (below(5) as i64 - 2) * GRID_NM;
             let dy = (below(5) as i64 - 2) * GRID_NM;
@@ -385,18 +402,49 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
             let dy = (below(5) as i64 - 2) * GRID_NM;
             vec![call("item.repeat", json!({ "ids": some, "dx": dx, "dy": dy, "increment": below(3) as i64 - 1 }))]
         }
-        15 => vec![call("item.swap", json!({ "ids": some }))],
-        14 => {
-            let edge = ["left", "center_x", "right", "top", "center_y", "bottom"][below(6)];
-            vec![call("item.align", json!({ "ids": some, "edge": edge }))]
-        }
+        15 => match below(4) {
+            0 => {
+                let pins: Vec<String> = screen
+                    .items
+                    .iter()
+                    .filter_map(|item| match item {
+                        SchItem::Symbol(symbol) => Some(symbol.pins.iter().map(|pin| pin.uuid.to_string())),
+                        _ => None,
+                    })
+                    .flatten()
+                    .collect();
+                if pins.is_empty() {
+                    return None;
+                }
+                let some_pins: Vec<&String> = (0..2 + below(2)).map(|_| &pins[below(pins.len())]).collect();
+                vec![call("pin.swap_labels", json!({ "pins": some_pins }))]
+            }
+            1 => vec![call("symbol.swap_unit_labels", json!({ "ids": some }))],
+            _ => vec![call("item.swap", json!({ "ids": some }))],
+        },
+        14 => match below(4) {
+            0 => vec![call("item.autoplace_fields", json!({ "ids": some }))],
+            1 => {
+                let justify = ["left", "center", "right"][below(3)];
+                let field = [Value::Null, json!("Reference"), json!("Value")][below(3)].clone();
+                vec![call("text.justify", json!({ "ids": some, "justify": justify, "field": field }))]
+            }
+            _ => {
+                let edge = ["left", "center_x", "right", "top", "center_y", "bottom"][below(6)];
+                vec![call("item.align", json!({ "ids": some, "edge": edge }))]
+            }
+        },
         13 => {
-            let labels: Vec<String> =
-                screen.items.iter().filter(|item| matches!(item, SchItem::Label(_))).map(|item| item.uuid().to_string()).collect();
+            let labels: Vec<String> = screen
+                .items
+                .iter()
+                .filter(|item| matches!(item, SchItem::Label(_) | SchItem::Text(_) | SchItem::TextBox(_)))
+                .map(|item| item.uuid().to_string())
+                .collect();
             if labels.is_empty() {
                 return None;
             }
-            let kind = ["label", "global_label", "hierarchical_label", "netclass_flag"][below(4)];
+            let kind = ["label", "global_label", "hierarchical_label", "netclass_flag", "text", "text_box"][below(6)];
             let mut some_labels: Vec<&String> = (0..1 + below(2)).map(|_| &labels[below(labels.len())]).collect();
             some_labels.dedup();
             vec![call("label.convert", json!({ "ids": some_labels, "kind": kind }))]
@@ -418,10 +466,10 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
             match below(3) {
                 0 if !sheets.is_empty() => {
                     let sheet = &sheets[below(sheets.len())];
-                    if below(2) == 0 {
-                        vec![call("sheet.set_page_number", json!({ "id": sheet, "page": format!("{}", 2 + below(20)) }))]
-                    } else {
-                        vec![call("sheet.cleanup_pins", json!({ "id": sheet }))]
+                    match below(3) {
+                        0 => vec![call("sheet.set_page_number", json!({ "id": sheet, "page": format!("{}", 2 + below(20)) }))],
+                        1 => vec![call("sheet.cleanup_pins", json!({ "id": sheet }))],
+                        _ => vec![call("sheet.autoplace_pins", json!({ "id": sheet }))],
                     }
                 }
                 1 if below(2) == 0 => {

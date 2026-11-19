@@ -72,20 +72,25 @@ fn connection_expand(engine: &Engine, args: &Args) -> Result<Value, CommandError
         .iter()
         .position(|path| path.screen == screen_index && page.is_none_or(|page| path.page_number == page))
         .ok_or_else(|| CommandError::argument("page", "no sheet of the document has that page number".to_string()))?;
-    let mut aliases: HashMap<String, Vec<String>> =
-        engine.project.as_ref().map(|project| project.file.bus_aliases().into_iter().collect()).unwrap_or_default();
+    let resolver = Resolver::new(schematic, Vec::new(), design.text_vars.clone());
+    let graph = recalculate(design, &resolver);
+    let expansion = Expansion { design, doc, screen: design.screen(doc), screen_index, sheet, graph };
+    let (stop, selected) = expansion.select_connection(&selection);
+    Ok(expansion.report(stop, &selected))
+}
+
+/// `CONNECTION_GRAPH::Recalculate` over the design's sheets, with the project's and the screens' bus aliases.
+pub(super) fn recalculate<'a>(design: &Design, resolver: &'a Resolver<'a>) -> ConnectionGraph<'a> {
+    let schematic = design.schematic();
+    let mut aliases: HashMap<String, Vec<String>> = design.bus_aliases.clone().into_iter().collect();
     for loaded in &schematic.screens {
         for alias in &loaded.screen.bus_aliases {
             aliases.insert(alias.name.clone(), alias.members.clone());
         }
     }
-    let resolver = Resolver::new(schematic, Vec::new(), design.text_vars.clone());
-    let table = build_items(&resolver, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);
+    let table = build_items(resolver, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);
     let orders = schematic.screens.iter().map(|loaded| (0..loaded.screen.items.len()).collect()).collect();
-    let graph = ConnectionGraph::recalculate(&resolver, table, aliases, orders);
-    let expansion = Expansion { design, doc, screen: design.screen(doc), screen_index, sheet, graph };
-    let (stop, selected) = expansion.select_connection(&selection);
-    Ok(expansion.report(stop, &selected))
+    ConnectionGraph::recalculate(resolver, table, aliases, orders)
 }
 
 /// The selection as nodes of one screen. `RequestSelection( expandConnectionGraphTypes )` drops the other kinds.
@@ -424,8 +429,8 @@ mod tests {
         format!("({kind} (pts (xy {} {}) (xy {} {})) {style} (uuid \"{id}\"))", start.0, start.1, end.0, end.1)
     }
 
-    fn engine() -> Engine {
-        let dir = std::env::temp_dir().join(format!("kelvin-sch-connection-{}", std::process::id()));
+    fn engine(name: &str) -> Engine {
+        let dir = std::env::temp_dir().join(format!("kelvin-sch-connection-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("t.kicad_sch");
         let items = [
@@ -458,14 +463,14 @@ mod tests {
 
     #[test]
     fn a_junction_ends_the_first_stage_and_the_pin_stage_passes_it() {
-        let engine = engine();
+        let engine = engine("junction");
         assert_eq!(expand(&engine, &[W1]), (json!("pin"), vec![W1.to_string(), W2.to_string(), W3.to_string(), JUNCTION.to_string()]));
         assert_eq!(expand(&engine, &[W1, W2, W3, JUNCTION]).1.len(), 4);
     }
 
     #[test]
     fn graphic_lines_follow_the_ends_that_touch() {
-        let engine = engine();
+        let engine = engine("lines");
         assert_eq!(expand(&engine, &[L2]), (json!(null), vec![L1.to_string(), L2.to_string()]));
     }
 }

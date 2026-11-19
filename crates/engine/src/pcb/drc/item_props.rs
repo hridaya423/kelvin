@@ -137,6 +137,7 @@ pub fn zone_connection_of(value: i32) -> ZoneConnection {
 /// `ZONE::GetPadConnection`.
 pub fn zone_pad_connection(zone: &Zone) -> ZoneConnection {
     match zone.pad_connection {
+        ZoneZoneConnection::Inherited => ZoneConnection::Inherited,
         ZoneZoneConnection::None => ZoneConnection::None,
         ZoneZoneConnection::Thermal => ZoneConnection::Thermal,
         ZoneZoneConnection::Full => ZoneConnection::Full,

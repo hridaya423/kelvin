@@ -7,13 +7,14 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::{env, fs};
 
-use kelvin_engine::router::pns_kicad_iface::KicadIface;
+use kelvin_engine::router::pns_kicad_iface::{BoardRules, KicadIface};
 
 use pns_log_file::PnsLogFile;
 use pns_log_player::Comparison;
 
 fn replay_and_compare(log: &PnsLogFile) -> Comparison {
-    let iface = match KicadIface::new(&log.board, &log.project) {
+    let rules = BoardRules::new(&log.board, Some(&log.project), None);
+    let iface = match KicadIface::new(&log.board, &rules, Some(&log.project), true) {
         Ok(iface) => iface,
         Err(e) => return Comparison { kicad: Err(e.to_string()), strict: Err(e.to_string()) },
     };

@@ -7,7 +7,10 @@ use crate::geom::V2;
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
 use crate::sim::simulator::queries as sim;
-use super::{CommandError, Engine, drc_rules, item_properties, library, listing, pcb_item, sch_annotate, sch_cvpcb, sch_fields, sch_find, sch_grid, sch_item, variants};
+use super::{
+    CommandError, Engine, drc_rules, item_properties, library, listing, pcb_item, pcb_property, sch_annotate, sch_cvpcb,
+    sch_fields, sch_find, sch_grid, sch_item, variants,
+};
 
 pub struct QueryDef {
     pub name: &'static str,
@@ -17,7 +20,7 @@ pub struct QueryDef {
     pub run: fn(&Engine, &Args) -> Result<Value, CommandError>,
 }
 
-/// The kinds of schematic and board item, each once.
+/// The kinds of schematic and board item and of library footprint child, each once.
 pub const ITEM_KINDS: &[&str] = &[
     "symbol",
     "sheet",
@@ -58,6 +61,16 @@ pub const ITEM_KINDS: &[&str] = &[
     "via",
     "zone",
     "generated",
+    "property",
+    "pad",
+    "fp_line",
+    "fp_rect",
+    "fp_arc",
+    "fp_circle",
+    "fp_poly",
+    "fp_curve",
+    "fp_text",
+    "fp_text_box",
 ];
 
 pub static QUERIES: &[QueryDef] = &[
@@ -101,6 +114,7 @@ pub static QUERIES: &[QueryDef] = &[
     sch_cvpcb::FOOTPRINT_ASSIGNMENTS,
     sch_cvpcb::FOOTPRINT_CANDIDATES,
     sch_cvpcb::FOOTPRINT_AUTO_ASSOCIATE,
+    sch_cvpcb::FOOTPRINT_LEGACY,
     QueryDef {
         name: "library.list",
         title: "List libraries",
@@ -217,6 +231,8 @@ pub static QUERIES: &[QueryDef] = &[
         run: listing::history,
     },
     super::sch_connection::CONNECTION_EXPAND,
+    super::sch_sheet::SHEET_PIN_SYNC,
+    super::sch_clipboard::CLIPBOARD_COPY,
     QueryDef {
         name: "variants",
         title: "Show design variants",
@@ -239,6 +255,9 @@ pub static QUERIES: &[QueryDef] = &[
         run: variants::variant_item,
     },
     super::pcb_select::SELECT_BOX,
+    super::pcb_select::SELECT_LASSO,
+    super::pcb_select_point::SELECT_POINT,
+    super::pcb_corner::EDIT_POINTS,
     super::pcb_select::SELECT_NET,
     super::pcb_select::SELECT_SHEET,
     super::pcb_snap::SNAP,
@@ -248,8 +267,10 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_net_query::NETS,
     super::pcb_net_query::NET_ITEMS,
     super::pcb_net_query::RATSNEST,
+    super::footprint_edit::CHECK,
     super::symbol_edit::LIB_SYMBOL_TEXT,
     super::symbol_edit::LIB_SYMBOL_ITEMS,
+    super::symbol_edit::LIB_SYMBOL_CHECK,
     super::design_block::LIBRARIES,
     super::design_block::LIST,
     super::design_block::INFO,
@@ -263,7 +284,7 @@ pub fn find_query(name: &str) -> Option<&'static QueryDef> {
 fn nanometres(doc: DocId, at: V2) -> (i64, i64) {
     let unit = match doc {
         DocId::Screen(_) => 100,
-        DocId::Board | DocId::SymbolLib(_) => 1,
+        DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => 1,
     };
     (i64::from(at.x) * unit, i64::from(at.y) * unit)
 }
@@ -280,7 +301,7 @@ fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
             }
             json!({
                 "document": design.name(doc),
-                "kind": if doc == DocId::Board { "board" } else { "schematic" },
+                "kind": match doc { DocId::Board => "board", DocId::Footprint(_) => "footprint", DocId::Screen(_) => "schematic", DocId::SymbolLib(_) => unreachable!("documents lists no symbol library") },
                 "items": design.item_count(doc),
                 "counts": counts,
                 "modified": engine.modified.contains(&doc),
@@ -339,6 +360,13 @@ fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
                 label: pcb_item::label(item, design.pcb()),
             })
             .collect(),
+        DocId::Footprint(_) => super::footprint_edit::children(design.footprint(doc))
+            .into_iter()
+            .map(|(id, child)| {
+                let (position, label) = super::footprint_edit::child_position_and_label(child);
+                Listed { id: id.to_string(), kind: super::footprint_edit::child_kind(child), position, label }
+            })
+            .collect(),
         DocId::SymbolLib(_) => unreachable!("a symbol library is not a document that a name gives"),
     };
     let kind = args.opt_text("kind");
@@ -391,6 +419,7 @@ fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             let text = pcb_item::write_item(design.pcb(), item);
             (item.kind(), text, pcb_item::label(item, design.pcb()), pcb_item::position(item))
         }
+        DocId::Footprint(_) => ("footprint", design.render(doc), design.name(doc), Some(design.footprint(doc).pos)),
         DocId::SymbolLib(_) => unreachable!("find_one finds only items of screens and the board"),
     };
     let mut entry = json!({ "document": design.name(doc), "id": id.to_string(), "kind": kind, "label": label, "text": text });
@@ -409,10 +438,15 @@ fn item_properties_query(engine: &Engine, args: &Args) -> Result<Value, CommandE
     let item = design.get(doc, slot);
     let target = item_properties::Target { id, field: args.opt_text("field") };
     let project = engine.project.as_ref().map(|project| &project.file);
-    let (kind, listed) = item_properties::describe(design, project, doc, &item, target).ok_or_else(|| match target.field {
+    let (variant, listed) = item_properties::describe(design, project, doc, &item, target).ok_or_else(|| match target.field {
         Some(name) => CommandError::argument("field", format!("the item has no field {name:?}")),
         None => CommandError::UnknownItem(id),
     })?;
+    let kind = match (doc, holder == id && target.field.is_none()) {
+        (_, true) => item.kind(),
+        (DocId::Board, false) => pcb_property::child_kind_of(design, id)?,
+        (_, false) => variant,
+    };
     Ok(json!({
         "document": design.name(doc),
         "id": id.to_string(),

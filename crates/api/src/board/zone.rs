@@ -1,0 +1,298 @@
+// Port of KiCad 10.0.8 the protobuf Serialize and Deserialize methods of pcbnew/zone.cpp, with the zone enum
+// conversions of pcbnew/api/api_pcb_enums.cpp.
+
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::layer::Lset;
+use kelvin_engine::pcb::polyline::LineChain;
+use kelvin_engine::pcb::trigo::EdaAngle;
+use kelvin_engine::pcb::zone::{CornerSmoothing, HatchStyle, IslandRemovalMode, PlacementSource, TeardropType, Zone, ZoneConnection, ZoneFill, ZoneFillMode};
+
+use super::{pack_layer_set, unpack_layer_set, BoardCtx, Nets};
+use crate::enums::{layer_from_proto, layer_to_proto};
+use crate::kiapi::board::types as bt;
+use crate::kiapi::common::types as ct;
+use crate::utils::*;
+
+fn zone_connection_to_proto(value: ZoneConnection) -> bt::ZoneConnectionStyle {
+    match value {
+        ZoneConnection::Inherited => bt::ZoneConnectionStyle::ZcsInherited,
+        ZoneConnection::None => bt::ZoneConnectionStyle::ZcsNone,
+        ZoneConnection::Thermal => bt::ZoneConnectionStyle::ZcsThermal,
+        ZoneConnection::Full => bt::ZoneConnectionStyle::ZcsFull,
+        ZoneConnection::ThtThermal => bt::ZoneConnectionStyle::ZcsPthThermal,
+    }
+}
+
+fn zone_connection_from_proto(value: bt::ZoneConnectionStyle) -> ZoneConnection {
+    match value {
+        bt::ZoneConnectionStyle::ZcsUnknown | bt::ZoneConnectionStyle::ZcsInherited => ZoneConnection::Inherited,
+        bt::ZoneConnectionStyle::ZcsNone => ZoneConnection::None,
+        bt::ZoneConnectionStyle::ZcsThermal => ZoneConnection::Thermal,
+        bt::ZoneConnectionStyle::ZcsFull => ZoneConnection::Full,
+        bt::ZoneConnectionStyle::ZcsPthThermal => ZoneConnection::ThtThermal,
+    }
+}
+
+fn island_mode_to_proto(value: IslandRemovalMode) -> bt::IslandRemovalMode {
+    match value {
+        IslandRemovalMode::Always => bt::IslandRemovalMode::IrmAlways,
+        IslandRemovalMode::Never => bt::IslandRemovalMode::IrmNever,
+        IslandRemovalMode::Area => bt::IslandRemovalMode::IrmArea,
+    }
+}
+
+fn island_mode_from_proto(value: bt::IslandRemovalMode) -> IslandRemovalMode {
+    match value {
+        bt::IslandRemovalMode::IrmNever => IslandRemovalMode::Never,
+        bt::IslandRemovalMode::IrmArea => IslandRemovalMode::Area,
+        _ => IslandRemovalMode::Always,
+    }
+}
+
+fn corner_smoothing_to_proto(value: CornerSmoothing) -> bt::ZoneCornerSmoothingMode {
+    match value {
+        CornerSmoothing::None => bt::ZoneCornerSmoothingMode::ZcsmNone,
+        CornerSmoothing::Chamfer => bt::ZoneCornerSmoothingMode::ZcsmChamfer,
+        CornerSmoothing::Fillet => bt::ZoneCornerSmoothingMode::ZcsmFillet,
+    }
+}
+
+fn corner_smoothing_from_proto(value: bt::ZoneCornerSmoothingMode) -> CornerSmoothing {
+    match value {
+        bt::ZoneCornerSmoothingMode::ZcsmChamfer => CornerSmoothing::Chamfer,
+        bt::ZoneCornerSmoothingMode::ZcsmFillet => CornerSmoothing::Fillet,
+        _ => CornerSmoothing::None,
+    }
+}
+
+/// The model has no invisible border style: the file format has none either.
+fn border_style_to_proto(value: HatchStyle) -> bt::ZoneBorderStyle {
+    match value {
+        HatchStyle::NoHatch => bt::ZoneBorderStyle::ZbsSolid,
+        HatchStyle::DiagonalFull => bt::ZoneBorderStyle::ZbsDiagonalFull,
+        HatchStyle::DiagonalEdge => bt::ZoneBorderStyle::ZbsDiagonalEdge,
+    }
+}
+
+fn border_style_from_proto(value: bt::ZoneBorderStyle) -> HatchStyle {
+    match value {
+        bt::ZoneBorderStyle::ZbsSolid | bt::ZoneBorderStyle::ZbsInvisible => HatchStyle::NoHatch,
+        bt::ZoneBorderStyle::ZbsDiagonalFull => HatchStyle::DiagonalFull,
+        _ => HatchStyle::DiagonalEdge,
+    }
+}
+
+/// The model has no design block source; it reads as a group, the nearest source the file format holds.
+fn placement_source_to_proto(value: PlacementSource) -> bt::PlacementRuleSourceType {
+    match value {
+        PlacementSource::Sheetname => bt::PlacementRuleSourceType::PrstSheetName,
+        PlacementSource::ComponentClass => bt::PlacementRuleSourceType::PrstComponentClass,
+        PlacementSource::GroupPlacement => bt::PlacementRuleSourceType::PrstGroup,
+    }
+}
+
+fn placement_source_from_proto(value: bt::PlacementRuleSourceType) -> PlacementSource {
+    match value {
+        bt::PlacementRuleSourceType::PrstComponentClass => PlacementSource::ComponentClass,
+        bt::PlacementRuleSourceType::PrstGroup | bt::PlacementRuleSourceType::PrstDesignBlock => PlacementSource::GroupPlacement,
+        _ => PlacementSource::Sheetname,
+    }
+}
+
+/// The model has no unspecified teardrop type; it reads as none.
+fn teardrop_type_to_proto(value: TeardropType) -> bt::ZoneTeardropType {
+    match value {
+        TeardropType::None => bt::ZoneTeardropType::ZtdtNone,
+        TeardropType::ViaPad => bt::ZoneTeardropType::ZtdtViaPad,
+        TeardropType::TrackEnd => bt::ZoneTeardropType::ZtdtTrackEnd,
+    }
+}
+
+fn teardrop_type_from_proto(value: bt::ZoneTeardropType) -> TeardropType {
+    match value {
+        bt::ZoneTeardropType::ZtdtViaPad => TeardropType::ViaPad,
+        bt::ZoneTeardropType::ZtdtTrackEnd => TeardropType::TrackEnd,
+        _ => TeardropType::None,
+    }
+}
+
+/// The outline as `ZONE::AddPolygon` builds it from the file: the first chain is the outline, the rest are its holes.
+fn pack_outline(chains: &[LineChain]) -> ct::PolySet {
+    pack_poly_set(&if chains.is_empty() { Vec::new() } else { vec![chains.to_vec()] })
+}
+
+/// The outline in the file's order: each polygon's outline, then its holes.
+fn unpack_outline(poly: &ct::PolySet) -> Vec<LineChain> {
+    unpack_poly_set(poly).into_iter().flatten().collect()
+}
+
+/// `ZONE::Serialize`. Every layer of the zone has a fill entry, as `ZONE::SetLayerSet` makes one for each.
+pub fn pack_zone(ctx: &BoardCtx, zone: &Zone, footprint: Option<Kiid>) -> bt::Zone {
+    let zone_type = if zone.is_rule_area {
+        bt::ZoneType::ZtRuleArea
+    } else if zone.teardrop_type != TeardropType::None {
+        bt::ZoneType::ZtTeardrop
+    } else if zone.layers.seq().iter().any(|layer| layer.is_copper()) {
+        bt::ZoneType::ZtCopper
+    } else {
+        bt::ZoneType::ZtGraphical
+    };
+    let settings = if zone.is_rule_area {
+        bt::zone::Settings::RuleAreaSettings(bt::RuleAreaSettings {
+            keepout_copper: zone.do_not_allow_zone_fills,
+            keepout_vias: zone.do_not_allow_vias,
+            keepout_tracks: zone.do_not_allow_tracks,
+            keepout_pads: zone.do_not_allow_pads,
+            keepout_footprints: zone.do_not_allow_footprints,
+            placement_enabled: zone.placement_enabled,
+            placement_source_type: placement_source_to_proto(zone.placement_source_type) as i32,
+            placement_source: zone.placement_source.clone(),
+        })
+    } else {
+        let border_mode = if zone.hatch_border_algorithm == 1 {
+            bt::ZoneHatchFillBorderMode::ZhfbmUseHatchThickness
+        } else {
+            bt::ZoneHatchFillBorderMode::ZhfbmUseMinZoneThickness
+        };
+        bt::zone::Settings::CopperSettings(bt::CopperZoneSettings {
+            connection: Some(bt::ZoneConnectionSettings {
+                zone_connection: zone_connection_to_proto(zone.pad_connection) as i32,
+                thermal_spokes: Some(bt::ThermalSpokeSettings {
+                    width: pack_distance(zone.thermal_spoke_width),
+                    angle: None,
+                    gap: pack_distance(zone.thermal_gap),
+                }),
+            }),
+            clearance: pack_distance(zone.clearance),
+            min_thickness: pack_distance(zone.min_thickness),
+            island_mode: island_mode_to_proto(zone.island_removal_mode) as i32,
+            min_island_area: zone.min_island_area as u64,
+            fill_mode: match zone.fill_mode {
+                ZoneFillMode::Polygons => bt::ZoneFillMode::ZfmSolid,
+                ZoneFillMode::HatchPattern => bt::ZoneFillMode::ZfmHatched,
+            } as i32,
+            hatch_settings: Some(bt::HatchFillSettings {
+                thickness: pack_distance(zone.hatch_thickness),
+                gap: pack_distance(zone.hatch_gap),
+                orientation: pack_angle(EdaAngle(zone.hatch_orientation)),
+                hatch_smoothing_ratio: zone.hatch_smoothing_value,
+                hatch_hole_min_area_ratio: zone.hatch_hole_min_area,
+                border_mode: border_mode as i32,
+            }),
+            net: ctx.pack_net(zone.net),
+            teardrop: Some(bt::ZoneTeardropSettings { r#type: teardrop_type_to_proto(zone.teardrop_type) as i32 }),
+            corner_smoothing: corner_smoothing_to_proto(zone.corner_smoothing) as i32,
+            corner_radius: if zone.corner_radius != 0 { pack_distance(zone.corner_radius) } else { None },
+        })
+    };
+    let mut fill_layers = zone.layers;
+    for layer in zone.fills.keys() {
+        fill_layers.set(*layer);
+    }
+    let filled_polygons = fill_layers
+        .seq()
+        .into_iter()
+        .map(|layer| {
+            let outlines = zone.fills.get(&layer).map_or(Vec::new(), |fill| fill.outlines.iter().map(|chain| vec![chain.clone()]).collect());
+            bt::ZoneFilledPolygons { layer: layer_to_proto(layer), shapes: Some(pack_poly_set(&outlines)) }
+        })
+        .collect();
+    bt::Zone {
+        id: pack_kiid(zone.uuid),
+        r#type: zone_type as i32,
+        layers: pack_layer_set(zone.layers),
+        outline: Some(pack_outline(&zone.outline)),
+        name: zone.name.clone(),
+        priority: zone.priority,
+        filled: zone.is_filled,
+        filled_polygons,
+        border: Some(bt::ZoneBorderSettings { style: border_style_to_proto(zone.hatch_style) as i32, pitch: pack_distance(zone.hatch_pitch) }),
+        locked: locked_state(ctx.is_locked(zone.uuid, zone.locked)),
+        layer_properties: zone
+            .layer_properties
+            .iter()
+            .map(|(layer, offset)| bt::ZoneLayerProperties { layer: layer_to_proto(*layer), hatching_offset: offset.and_then(pack_vector2) })
+            .collect(),
+        parent: footprint.map_or_else(|| ctx.board_parent(), pack_kiid),
+        settings: Some(settings),
+    }
+}
+
+/// `ZONE::Deserialize` over `zone`, a new zone. `None` for a zone without an outline. The zone's lock is not read,
+/// as in KiCad.
+pub fn unpack_zone(msg: &bt::Zone, mut zone: Zone, nets: &mut Nets) -> Option<Zone> {
+    zone.uuid = unpack_kiid(msg.id.as_ref());
+    let layers = unpack_layer_set(&msg.layers);
+    if layers != Lset::EMPTY && layers != zone.layers {
+        zone.fills.clear();
+        zone.is_filled = false;
+        zone.layer_properties.retain(|layer, _| layers.contains(*layer));
+        zone.layers = layers;
+    }
+    zone.priority = msg.priority;
+    zone.name = msg.name.clone();
+    if msg.r#type() == bt::ZoneType::ZtRuleArea {
+        zone.is_rule_area = true;
+    }
+    zone.outline = unpack_outline(&msg.outline.clone().unwrap_or_default());
+    if zone.outline.is_empty() {
+        return None;
+    }
+    if zone.is_rule_area {
+        let rule_area = match &msg.settings {
+            Some(bt::zone::Settings::RuleAreaSettings(settings)) => settings.clone(),
+            _ => bt::RuleAreaSettings::default(),
+        };
+        zone.do_not_allow_zone_fills = rule_area.keepout_copper;
+        zone.do_not_allow_footprints = rule_area.keepout_footprints;
+        zone.do_not_allow_pads = rule_area.keepout_pads;
+        zone.do_not_allow_tracks = rule_area.keepout_tracks;
+        zone.do_not_allow_vias = rule_area.keepout_vias;
+        zone.placement_enabled = rule_area.placement_enabled;
+        zone.placement_source = rule_area.placement_source.clone();
+        zone.placement_source_type = placement_source_from_proto(rule_area.placement_source_type());
+    } else {
+        let copper = match &msg.settings {
+            Some(bt::zone::Settings::CopperSettings(settings)) => settings.clone(),
+            _ => bt::CopperZoneSettings::default(),
+        };
+        let connection = copper.connection.clone().unwrap_or_default();
+        let thermals = connection.thermal_spokes.clone().unwrap_or_default();
+        zone.pad_connection = zone_connection_from_proto(connection.zone_connection());
+        zone.thermal_spoke_width = unpack_distance(thermals.width.as_ref());
+        zone.thermal_gap = unpack_distance(thermals.gap.as_ref());
+        zone.clearance = unpack_distance(copper.clearance.as_ref());
+        zone.min_thickness = unpack_distance(copper.min_thickness.as_ref());
+        zone.island_removal_mode = island_mode_from_proto(copper.island_mode());
+        zone.min_island_area = copper.min_island_area as i64;
+        zone.fill_mode = if copper.fill_mode() == bt::ZoneFillMode::ZfmHatched { ZoneFillMode::HatchPattern } else { ZoneFillMode::Polygons };
+        zone.corner_smoothing = corner_smoothing_from_proto(copper.corner_smoothing());
+        zone.corner_radius = copper.corner_radius.as_ref().map_or(0, |radius| unpack_distance(Some(radius)));
+        let hatch = copper.hatch_settings.clone().unwrap_or_default();
+        zone.hatch_thickness = unpack_distance(hatch.thickness.as_ref());
+        zone.hatch_gap = unpack_distance(hatch.gap.as_ref());
+        zone.hatch_orientation = unpack_angle(hatch.orientation.as_ref()).degrees();
+        zone.hatch_smoothing_value = hatch.hatch_smoothing_ratio;
+        zone.hatch_hole_min_area = hatch.hatch_hole_min_area_ratio;
+        zone.hatch_border_algorithm = if hatch.border_mode() == bt::ZoneHatchFillBorderMode::ZhfbmUseHatchThickness { 1 } else { 0 };
+        zone.net = nets.unpack(copper.net.as_ref());
+        zone.teardrop_type = teardrop_type_from_proto(copper.teardrop.unwrap_or_default().r#type());
+        for properties in &msg.layer_properties {
+            zone.layer_properties.insert(layer_from_proto(properties.layer), properties.hatching_offset.as_ref().map(|offset| unpack_vector2(Some(offset))));
+        }
+    }
+    let border = msg.border.clone().unwrap_or_default();
+    zone.hatch_style = border_style_from_proto(border.style());
+    zone.hatch_pitch = unpack_distance(border.pitch.as_ref());
+    if msg.filled {
+        zone.is_filled = true;
+        for fill in &msg.filled_polygons {
+            let outlines = unpack_poly_set(&fill.shapes.clone().unwrap_or_default()).into_iter().flatten().collect();
+            zone.fills.insert(layer_from_proto(fill.layer), ZoneFill { outlines, ..ZoneFill::default() });
+        }
+    } else {
+        zone.is_filled = false;
+        zone.fills.clear();
+    }
+    Some(zone)
+}

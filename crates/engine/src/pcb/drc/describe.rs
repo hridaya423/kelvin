@@ -65,7 +65,7 @@ fn netname_msg(board: &Board, net: i32) -> String {
 const TECH_LAYERS: [PcbLayerId; 12] = [F_ADHES, B_ADHES, F_PASTE, B_PASTE, F_SILKS, B_SILKS, F_MASK, B_MASK, F_CRTYD, B_CRTYD, F_FAB, B_FAB];
 
 /// `BOARD_ITEM::LayerMaskDescribe`.
-fn layer_mask_describe(board: &Board, layers: Lset) -> String {
+pub(crate) fn layer_mask_describe(board: &Board, layers: Lset) -> String {
     let layers = layers.and(board.enabled_layers);
     let copper = layers.and(Lset::all_cu());
     let tech = layers.and(Lset::of(&TECH_LAYERS));

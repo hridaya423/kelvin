@@ -20,6 +20,7 @@ use crate::properties::{self, Choices, Cx, Display, ItemMut, ItemRef, PropError,
 use crate::sch::screen::SchItem;
 
 use super::pcb_item::BoardItem;
+use super::pcb_property;
 use super::{CommandError, Design, DocId, Item};
 
 /// The document and the top-level item that holds `id`: the item itself, or the item that it is inside.
@@ -40,6 +41,10 @@ fn surroundings(design: &Design, doc: DocId, item: &Item) -> Surroundings {
                 _ => None,
             };
             Surroundings::of_screen(part, path)
+        }
+        (DocId::Footprint(_), item) => {
+            let board = crate::pcb::footprint_editor::holder_board(design.footprint(doc), None, &design.footprint_editor.settings);
+            Surroundings::of_board(&board, Vec::new(), item.uuid())
         }
         (_, item) => Surroundings::of_board(design.pcb(), design.net_class_names(), item.uuid()),
     }
@@ -106,7 +111,7 @@ fn with_target<R>(item: &mut Item, target: Target, around: &Surroundings, sink: 
 fn unit(doc: DocId) -> i64 {
     match doc {
         DocId::Screen(_) => 100,
-        DocId::Board | DocId::SymbolLib(_) => 1,
+        DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => 1,
     }
 }
 
@@ -295,8 +300,8 @@ pub fn set_property(design: &Design, doc: DocId, item: &mut Item, target: Target
 /// `FOOTPRINT::GetComponentClassAsString` of a board footprint after `BOARD::SynchronizeComponentClasses`, which the
 /// board editor runs at load: its static classes and the classes of the project's assignment rules that match it.
 /// None when the project has no rule, so that the static classes stand.
-fn component_class(design: &Design, project: Option<&ProjectFile>, item: &Item) -> Option<String> {
-    let Item::Board(BoardItem::Footprint(footprint)) = item else { return None };
+fn component_class(design: &Design, project: Option<&ProjectFile>, doc: DocId, item: &Item) -> Option<String> {
+    let (DocId::Board, Item::Board(BoardItem::Footprint(footprint))) = (doc, item) else { return None };
     let board = design.pcb();
     let settings = ComponentClassSettings::load(project);
     if settings.all_assignments(&board.footprints).is_empty() {
@@ -311,48 +316,50 @@ fn component_class(design: &Design, project: Option<&ProjectFile>, item: &Item) 
 
 /// Every property that is available for the item, with its group, type, unit, choices, value, and whether `item.set` takes it.
 pub fn describe(design: &Design, project: Option<&ProjectFile>, doc: DocId, item: &Item, target: Target) -> Option<(&'static str, Vec<Json>)> {
-    let around = surroundings(design, doc, item).with_component_class(component_class(design, project, item));
+    let around = surroundings(design, doc, item).with_component_class(component_class(design, project, doc, item));
     let mut item = item.clone();
-    with_target(&mut item, target, &around, &Sink::default(), |item, cx| {
-        let view = item.as_ref();
-        let class = properties::class_of(view.kind());
-        let kind = view.variant_name();
-        let listed = properties::available(cx, &view)
-            .into_iter()
-            .map(|listed| {
-                let prop = listed.prop;
-                let accessor = properties::core::accessor_of(&listed);
-                let incomplete = accessor.map(|a| a.incomplete).filter(|reason| !reason.is_empty());
-                let writable = !prop.read_only
-                    && class.is_some_and(|class| properties::core::is_writable(class, &listed, cx, &view))
-                    && accessor.is_some_and(|a| a.set.is_some())
-                    && incomplete.is_none();
-                let mut entry = json!({
-                    "name": prop.name,
-                    "group": prop.group,
-                    "type": type_name(prop.kind),
-                    "writable": writable,
-                });
-                if !unit_name(prop.display).is_empty() {
-                    entry["unit"] = json!(unit_name(prop.display));
-                }
-                if matches!(prop.kind, ValueKind::Enum(_)) {
-                    let offered: Vec<Json> = choices(prop.kind, cx).into_iter().map(|(value, name)| json!({ "value": value, "name": name })).collect();
-                    entry["choices"] = json!(offered);
-                }
-                if prop.name == "Font" {
-                    entry["choices"] = json!(crate::font::font_choices(matches!(doc, DocId::Screen(_))));
-                }
-                match properties::get(cx, &view, prop.name) {
-                    Ok(value) => entry["value"] = value_to_json(prop, &value, doc, cx),
-                    Err(error) => entry["error"] = json!(error.to_string()),
-                }
-                if let Some(reason) = incomplete {
-                    entry["incomplete"] = json!(reason);
-                }
-                entry
-            })
-            .collect::<Vec<Json>>();
-        (kind, listed)
-    })
+    with_target(&mut item, target, &around, &Sink::default(), |item, cx| (item.as_ref().variant_name(), describe_view(doc, item, cx)))
+}
+
+/// `describe` of the registry's view of an item.
+fn describe_view(doc: DocId, item: &ItemMut, cx: &Cx) -> Vec<Json> {
+    let view = item.as_ref();
+    let class = properties::class_of(view.kind());
+    properties::available(cx, &view)
+        .into_iter()
+        .map(|listed| {
+            let prop = listed.prop;
+            let accessor = properties::core::accessor_of(&listed);
+            let completed = doc == DocId::Board && pcb_property::completed(view.kind(), prop.name);
+            let incomplete = accessor.map(|a| a.incomplete).filter(|reason| !reason.is_empty() && !completed);
+            let writable = !prop.read_only
+                && class.is_some_and(|class| properties::core::is_writable(class, &listed, cx, &view))
+                && accessor.is_some_and(|a| a.set.is_some())
+                && incomplete.is_none();
+            let mut entry = json!({
+                "name": prop.name,
+                "group": prop.group,
+                "type": type_name(prop.kind),
+                "writable": writable,
+            });
+            if !unit_name(prop.display).is_empty() {
+                entry["unit"] = json!(unit_name(prop.display));
+            }
+            if matches!(prop.kind, ValueKind::Enum(_)) {
+                let offered: Vec<Json> = choices(prop.kind, cx).into_iter().map(|(value, name)| json!({ "value": value, "name": name })).collect();
+                entry["choices"] = json!(offered);
+            }
+            if prop.name == "Font" {
+                entry["choices"] = json!(crate::font::font_choices(matches!(doc, DocId::Screen(_))));
+            }
+            match properties::get(cx, &view, prop.name) {
+                Ok(value) => entry["value"] = value_to_json(prop, &value, doc, cx),
+                Err(error) => entry["error"] = json!(error.to_string()),
+            }
+            if let Some(reason) = incomplete {
+                entry["incomplete"] = json!(reason);
+            }
+            entry
+        })
+        .collect()
 }

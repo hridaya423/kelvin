@@ -515,7 +515,7 @@ pub fn text_offset(text: &EdaText, settings: &DrawingSettings) -> i32 {
 }
 
 /// `SCH_LABEL_BASE::GetLabelBoxExpansion`.
-fn label_box_expansion(text: &EdaText, settings: &DrawingSettings) -> i32 {
+pub fn label_box_expansion(text: &EdaText, settings: &DrawingSettings) -> i32 {
     ki_round(settings.label_size_ratio * text.size.y as f64)
 }
 

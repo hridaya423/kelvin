@@ -1,0 +1,440 @@
+// Port of KiCad 10.0.8 pcbnew/tools/pcb_point_editor.cpp (addCorner, removeCorner, chamferCorner, movePoint,
+// updateItem, makePoints, CanAddCorner, CanRemoveCorner, CanChamferCorner, findVertex) with the SHAPE_POLY_SET index
+// walk of libs/kimath/src/geometry/shape_poly_set.cpp (InsertVertex, RemoveVertex, RemoveContour,
+// GetNeighbourIndexes).
+
+use serde_json::{Value, json};
+
+use crate::geom::V2;
+use crate::geom::corner_operations::{ChamferParams, compute_chamfer_points};
+use crate::geom::seg::Seg;
+use crate::geom::shape_arc::ShapeArc;
+use crate::kiid::Kiid;
+use crate::pcb::item::Drawing;
+use crate::pcb::point_editor::{
+    ArcEditMode, EditPoints, Edited, build_for_poly_outline, make_shape_points, update_outline_from_points, update_shape,
+};
+use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
+use crate::pcb::shape::{PolySet, ShapeType};
+use crate::pcb::units::mm_to_iu;
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::design::{DocId, Item};
+use super::pcb_edit::{modify_board, reset_uuids};
+use super::pcb_item::BoardItem;
+use super::pcb_property::is_locked;
+use super::queries::QueryDef;
+use super::{CommandError, Engine};
+
+pub(super) const ADD_CORNER: CommandDef = CommandDef {
+    name: "board_item.add_corner",
+    title: "Add a corner",
+    description: "KiCad's Create Corner in the point editor. On a zone or a graphic polygon: a corner on the side \
+                  nearest to at, at the point of the side nearest to at, or at the middle of the side when that \
+                  point is a corner. On a graphic line or arc: a split at the point nearest to at, the second part a \
+                  new item in the same group. A locked item, and an item of a footprint, are not point-edited in the \
+                  board editor.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The zone, polygon, line or arc of the board.").required(),
+        ArgDef::new("at", ArgKind::Point, "The cursor [x, y] in nanometres.").required(),
+    ],
+    kicad_actions: &["pcbnew.PointEditor.addCorner"],
+    run: add_corner,
+};
+
+pub(super) const REMOVE_CORNER: CommandDef = CommandDef {
+    name: "board_item.remove_corner",
+    title: "Remove a corner",
+    description: "KiCad's Remove Corner in the point editor, on a zone or a graphic polygon: the first corner at \
+                  exactly corner, in the order of the outlines and their holes. An outline keeps at least three \
+                  corners. A hole of three corners goes whole; KiCad takes the hole of that number from the last \
+                  outline.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The zone or polygon of the board.").required(),
+        ArgDef::new("corner", ArgKind::Point, "The corner [x, y] in nanometres.").required(),
+    ],
+    kicad_actions: &["pcbnew.PointEditor.removeCorner"],
+    run: remove_corner,
+};
+
+pub(super) const CHAMFER_CORNER: CommandDef = CommandDef {
+    name: "board_item.chamfer_corner",
+    title: "Chamfer a corner",
+    description: "KiCad's Chamfer Corner in the point editor, on a zone or a graphic polygon: the corner nearest to \
+                  at becomes two corners, set back by the least of 5 mm and a quarter of each side.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The zone or polygon of the board.").required(),
+        ArgDef::new("at", ArgKind::Point, "The cursor [x, y] in nanometres.").required(),
+    ],
+    kicad_actions: &["pcbnew.PointEditor.chamferCorner"],
+    run: chamfer_corner,
+};
+
+const ARC_MODES: &[&str] = &["keep_center_adjust_angle_radius", "keep_center_ends_adjust_angle", "keep_endpoints_or_start_direction"];
+
+pub(super) const MOVE_POINT: CommandDef = CommandDef {
+    name: "board_item.move_point",
+    title: "Move a corner or a midpoint",
+    description: "KiCad's Move Corner To and Move Midpoint To of the point editor, and one step of a point drag: the \
+                  edit point, or the centre of the side, goes to `to`, and the item follows as the point editor updates \
+                  it. A side's centre moves both its ends. board_item.edit_points lists the points and the sides. \
+                  Graphic shapes and zones; a moved point of a polygon or zone outline turns its arcs into corners, \
+                  as KiCad does, and a zone loses its fill. A locked item, and an item of a footprint, are not \
+                  point-edited in the board editor.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The graphic shape or the zone of the board.").required(),
+        ArgDef::new("point", ArgKind::Integer, "The index of the edit point; give point or line."),
+        ArgDef::new("line", ArgKind::Integer, "The index of the side whose centre moves; give point or line."),
+        ArgDef::new("to", ArgKind::Point, "The new position [x, y] in nanometres; an arc edit also takes it as the cursor.").required(),
+        ArgDef::new("arc_mode", ArgKind::Text, "How an arc follows its points, as KiCad's arc edit mode.")
+            .default("\"keep_center_adjust_angle_radius\"")
+            .values(ARC_MODES),
+    ],
+    kicad_actions: &["pcbnew.InteractiveEdit.moveCorner", "pcbnew.InteractiveEdit.moveMidpoint"],
+    run: move_point,
+};
+
+pub(super) const EDIT_POINTS: QueryDef = QueryDef {
+    name: "board_item.edit_points",
+    title: "Edit points",
+    description: "The handles of KiCad's point editor on a graphic shape or a zone of the board: the points, and the \
+                  sides, each with its two points and the centre that board_item.move_point moves. An indicator side \
+                  (an arc's radius, a Bezier's control arm) has no centre. The indices are those of \
+                  board_item.move_point.",
+    args: &[ArgDef::new("id", ArgKind::Id, "The graphic shape or the zone of the board.").required()],
+    run: edit_points,
+};
+
+fn point(args: &Args, name: &str) -> Result<V2, CommandError> {
+    let [x, y] = args.point(name);
+    let coordinate = |value: i64| i32::try_from(value).map_err(|_| CommandError::argument(name, format!("{value} is outside the board's coordinate range")));
+    Ok(V2::new(coordinate(x)?, coordinate(y)?))
+}
+
+/// The board item that the point editor edits: a top-level item that is not locked.
+fn edited_item(commit: &Commit, id: Kiid) -> Result<BoardItem, CommandError> {
+    let design = commit.design();
+    let (doc, slot) = design.find_one(id)?;
+    if doc != DocId::Board {
+        return Err(CommandError::Refused(format!("{id} is not a board item")));
+    }
+    if is_locked(design, id)? {
+        return Err(CommandError::Refused(format!("{id} is locked, and KiCad's point editor does not edit it")));
+    }
+    match design.get(doc, slot) {
+        super::design::Item::Board(item) => Ok(item),
+        super::design::Item::Sch(_) => unreachable!("a board slot holds a board item"),
+    }
+}
+
+/// The outline that the corner actions edit: a zone's outline as polygon 0 with its holes, or a graphic polygon.
+fn outline_mut(item: &mut BoardItem) -> Option<OutlineMut<'_>> {
+    match item {
+        BoardItem::Zone(zone) => Some(OutlineMut::Zone(&mut zone.outline)),
+        BoardItem::Drawing(Drawing::Shape(shape)) if shape.base.shape == ShapeType::Poly => Some(OutlineMut::Poly(&mut shape.base.poly)),
+        _ => None,
+    }
+}
+
+enum OutlineMut<'a> {
+    Zone(&'a mut Vec<LineChain>),
+    Poly(&'a mut PolySet),
+}
+
+impl OutlineMut<'_> {
+    /// The contours in `SHAPE_POLY_SET` order: each polygon's outline, then its holes.
+    fn contours(&mut self) -> Vec<(usize, usize, &mut LineChain)> {
+        match self {
+            OutlineMut::Zone(chains) => chains.iter_mut().enumerate().map(|(contour, chain)| (0, contour, chain)).collect(),
+            OutlineMut::Poly(polygons) => polygons
+                .iter_mut()
+                .enumerate()
+                .flat_map(|(polygon, contours)| contours.iter_mut().enumerate().map(move |(contour, chain)| (polygon, contour, chain)))
+                .collect(),
+        }
+    }
+
+    fn vertices(&mut self) -> Vec<V2> {
+        self.contours().into_iter().flat_map(|(_, _, chain)| chain.points.clone()).collect()
+    }
+
+    /// `GetRelativeIndices`: the polygon, contour and vertex of a global index.
+    fn relative(&mut self, global: usize) -> Option<(usize, usize, usize)> {
+        let mut offset = 0;
+        for (polygon, contour, chain) in self.contours() {
+            if global < offset + chain.points.len() {
+                return Some((polygon, contour, global - offset));
+            }
+            offset += chain.points.len();
+        }
+        None
+    }
+
+    fn chain(&mut self, polygon: usize, contour: usize) -> &mut LineChain {
+        match self {
+            OutlineMut::Zone(chains) => &mut chains[contour],
+            OutlineMut::Poly(polygons) => &mut polygons[polygon][contour],
+        }
+    }
+
+    fn refuse_arcs(&mut self) -> Result<(), CommandError> {
+        if self.contours().iter().any(|(_, _, chain)| !chain.arcs.is_empty()) {
+            return Err(CommandError::Refused("the outline holds arcs, whose corner edits are not ported".to_string()));
+        }
+        Ok(())
+    }
+
+    /// `SHAPE_POLY_SET::InsertVertex`. Past the last vertex it is `Append`: to the outer contour of the last polygon,
+    /// and nothing when that contour already ends at the vertex.
+    fn insert_vertex(&mut self, global: usize, vertex: V2) {
+        let Some((polygon, contour, index)) = self.relative(global) else {
+            let outer = match self {
+                OutlineMut::Zone(chains) => &mut chains[0],
+                OutlineMut::Poly(polygons) => &mut polygons.last_mut().expect("a set with a vertex has a polygon")[0],
+            };
+            if outer.points.last() != Some(&vertex) {
+                outer.points.push(vertex);
+                outer.shapes.push((SHAPE_IS_PT, SHAPE_IS_PT));
+            }
+            return;
+        };
+        let chain = self.chain(polygon, contour);
+        chain.points.insert(index, vertex);
+        chain.shapes.insert(index, (SHAPE_IS_PT, SHAPE_IS_PT));
+    }
+
+    /// `SHAPE_POLY_SET::RemoveVertex`.
+    fn remove_vertex(&mut self, global: usize) {
+        let (polygon, contour, index) = self.relative(global).expect("the index of a vertex of the set");
+        let chain = self.chain(polygon, contour);
+        chain.points.remove(index);
+        chain.shapes.remove(index);
+    }
+
+    /// `SHAPE_POLY_SET::RemoveContour( aContourIdx )`: the contour of that number in the last polygon.
+    fn remove_contour_of_last_polygon(&mut self, contour: usize) -> Result<(), CommandError> {
+        let contours = match self {
+            OutlineMut::Zone(chains) => chains,
+            OutlineMut::Poly(polygons) => polygons.last_mut().expect("a set with a vertex has a polygon"),
+        };
+        if contour >= contours.len() {
+            return Err(CommandError::Refused(format!("the last outline has no hole {contour}, which KiCad would remove")));
+        }
+        contours.remove(contour);
+        Ok(())
+    }
+}
+
+fn store(commit: &mut Commit, id: Kiid, item: BoardItem) -> Result<(), CommandError> {
+    modify_board(commit, id, |slot| *slot = item)
+}
+
+/// `PCB_POINT_EDITOR::addCorner`.
+fn add_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let cursor = point(args, "at")?;
+    let mut item = edited_item(commit, id)?;
+    if let Some(mut outline) = outline_mut(&mut item) {
+        outline.refuse_arcs()?;
+        let mut nearest = (u32::MAX, 0, 0);
+        let mut offset = 0;
+        let chains: Vec<usize> = outline.contours().iter().map(|(_, _, chain)| chain.points.len()).collect();
+        let vertices = outline.vertices();
+        for count in chains {
+            for vertex in 0..count {
+                let current = offset + vertex;
+                let next = if vertex + 1 == count { offset } else { current + 1 };
+                let distance = Seg::new(vertices[current], vertices[next]).distance(cursor) as u32;
+                if distance < nearest.0 {
+                    nearest = (distance, current, next);
+                }
+            }
+            offset += count;
+        }
+        if vertices.is_empty() {
+            return Err(CommandError::Refused(format!("{id} has no corner")));
+        }
+        let (side_origin, side_end) = (vertices[nearest.1], vertices[nearest.2]);
+        let mut nearest_point = Seg::new(side_origin, side_end).nearest_point(cursor);
+        if nearest_point == side_origin || nearest_point == side_end {
+            nearest_point = (side_origin + side_end) / 2.0;
+        }
+        outline.insert_vertex(nearest.2, nearest_point);
+        return store(commit, id, item);
+    }
+    let BoardItem::Drawing(Drawing::Shape(shape)) = &mut item else {
+        return Err(CommandError::Refused(format!("{id} is not a zone, a polygon, a line or an arc")));
+    };
+    let mut second = shape.clone();
+    let base = &mut shape.base;
+    match base.shape {
+        ShapeType::Segment => {
+            let seg = Seg::new(base.start, base.end);
+            let nearest_point = seg.nearest_point(cursor);
+            base.end = nearest_point;
+            second.base.start = nearest_point;
+            second.base.end = seg.b;
+        }
+        ShapeType::Arc => {
+            let arc = ShapeArc::new(base.start, base.arc_mid(), base.end, 0);
+            let nearest_point = arc.nearest_point(cursor);
+            base.end = nearest_point;
+            second.base.end = arc.p1();
+            second.base.start = nearest_point;
+        }
+        _ => return Err(CommandError::Refused(format!("{id} is a shape that KiCad does not split"))),
+    }
+    let mut copy = BoardItem::Drawing(Drawing::Shape(second));
+    reset_uuids(&mut copy);
+    let copy_id = copy.as_ref().uuid();
+    store(commit, id, item)?;
+    commit.add(DocId::Board, super::design::Item::Board(copy))?;
+    if let Some(group) = commit.design().parent_group(DocId::Board, id) {
+        modify_board(commit, group, |group| group.members_mut().expect("a parent group has members").push(copy_id))?;
+    }
+    Ok(())
+}
+
+/// `PCB_POINT_EDITOR::removeCorner` behind `CanRemoveCorner`.
+fn remove_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let corner = point(args, "corner")?;
+    let mut item = edited_item(commit, id)?;
+    let Some(mut outline) = outline_mut(&mut item) else {
+        return Err(CommandError::Refused(format!("{id} is not a zone or a polygon")));
+    };
+    outline.refuse_arcs()?;
+    let global = outline.vertices().iter().position(|&vertex| vertex == corner).ok_or_else(|| CommandError::argument("corner", format!("{id} has no corner at {corner:?}")))?;
+    let (polygon, contour, _) = outline.relative(global).expect("a found vertex has indices");
+    let count = outline.chain(polygon, contour).points.len();
+    if contour == 0 && count <= 3 {
+        return Err(CommandError::Refused("an outline keeps at least three corners".to_string()));
+    }
+    if count > 3 {
+        outline.remove_vertex(global);
+    } else {
+        outline.remove_contour_of_last_polygon(contour)?;
+    }
+    store(commit, id, item)
+}
+
+/// `PCB_POINT_EDITOR::chamferCorner`.
+fn chamfer_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let cursor = point(args, "at")?;
+    let mut item = edited_item(commit, id)?;
+    let Some(mut outline) = outline_mut(&mut item) else {
+        return Err(CommandError::Refused(format!("{id} is not a zone or a polygon")));
+    };
+    outline.refuse_arcs()?;
+    let vertices = outline.vertices();
+    let mut nearest = (u32::MAX, 0);
+    for (index, vertex) in vertices.iter().enumerate() {
+        let distance = vertex.distance(cursor) as u32;
+        if distance < nearest.0 {
+            nearest = (distance, index);
+        }
+    }
+    let nearest = nearest.1;
+    let (polygon, contour, vertex) = outline.relative(nearest).ok_or_else(|| CommandError::Refused(format!("{id} has no corner")))?;
+    let points = &outline.chain(polygon, contour).points;
+    let count = points.len();
+    if count < 2 {
+        return Err(CommandError::Refused(format!("the corner of {id} has no neighbours")));
+    }
+    let (previous, next) = (points[(vertex + count - 1) % count], points[(vertex + 1) % count]);
+    let corner = vertices[nearest];
+    let seg_a = Seg::new(previous, corner);
+    let seg_b = Seg::new(next, corner);
+    let setback = mm_to_iu(5.0).min((f64::from(seg_a.length()) * 0.25) as i32).min((f64::from(seg_b.length()) * 0.25) as i32);
+    let params = ChamferParams { chamfer_setback_a: setback, chamfer_setback_b: setback };
+    let Some(result) = compute_chamfer_points(&seg_a, &seg_b, &params) else {
+        return Err(CommandError::Refused("KiCad finds no chamfer for this corner".to_string()));
+    };
+    let (Some(updated_a), Some(updated_b)) = (result.updated_seg_a, result.updated_seg_b) else {
+        return Err(CommandError::Refused("KiCad finds no chamfer for this corner".to_string()));
+    };
+    outline.remove_vertex(nearest);
+    outline.insert_vertex(nearest, updated_b.b);
+    outline.insert_vertex(nearest, updated_a.b);
+    store(commit, id, item)
+}
+
+/// `PCB_POINT_EDITOR::makePoints` for the kinds whose behaviour is ported: graphic shapes and zones.
+fn make_points(item: &BoardItem, max_error: i32) -> Option<EditPoints> {
+    match item {
+        BoardItem::Drawing(Drawing::Shape(shape)) => Some(make_shape_points(&shape.base, max_error)),
+        BoardItem::Zone(zone) => Some(build_for_poly_outline(zone.outline.iter())),
+        _ => None,
+    }
+}
+
+fn arc_mode(name: &str) -> ArcEditMode {
+    match name {
+        "keep_center_ends_adjust_angle" => ArcEditMode::KeepCenterEndsAdjustAngle,
+        "keep_endpoints_or_start_direction" => ArcEditMode::KeepEndpointsOrStartDirection,
+        _ => ArcEditMode::KeepCenterAdjustAngleRadius,
+    }
+}
+
+fn edited_handle(args: &Args) -> Result<Edited, CommandError> {
+    let index = |name: &str, value: i64| usize::try_from(value).map_err(|_| CommandError::argument(name, format!("{value} is not an index")));
+    match (args.opt_int("point"), args.opt_int("line")) {
+        (Some(point), None) => Ok(Edited::Point(index("point", point)?)),
+        (None, Some(line)) => Ok(Edited::Line(index("line", line)?)),
+        _ => Err(CommandError::argument("point", "give exactly one of point and line".to_string())),
+    }
+}
+
+/// `PCB_POINT_EDITOR::movePoint`: the position goes to the edited handle, then `updateItem` runs the behaviour. A
+/// zone's behaviour unfills it first.
+fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let to = point(args, "to")?;
+    let edited = edited_handle(args)?;
+    let mut item = edited_item(commit, id)?;
+    let max_error = commit.design().pcb().design.max_error;
+    let Some(mut points) = make_points(&item, max_error) else {
+        return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
+    };
+    if !points.has(edited) {
+        return Err(CommandError::argument("point", format!("{id} has no movable handle {edited:?}")));
+    }
+    points.set_position(edited, to);
+    match &mut item {
+        BoardItem::Drawing(Drawing::Shape(shape)) => update_shape(&mut shape.base, edited, &mut points, to, arc_mode(args.text("arc_mode")), max_error),
+        BoardItem::Zone(zone) => {
+            zone.un_fill();
+            update_outline_from_points(zone.outline.iter_mut(), &points);
+        }
+        _ => unreachable!("make_points has a behaviour for the item"),
+    }
+    store(commit, id, item)
+}
+
+fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let id = args.id("id");
+    let design = engine.design();
+    let (doc, slot) = design.find_one(id)?;
+    let Item::Board(item) = design.get(doc, slot) else {
+        return Err(CommandError::Refused(format!("{id} is not a board item")));
+    };
+    if doc != DocId::Board {
+        return Err(CommandError::Refused(format!("{id} is not a board item")));
+    }
+    let Some(points) = make_points(&item, design.pcb().design.max_error) else {
+        return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
+    };
+    let lines: Vec<Value> = points
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let center = line.has_center_point.then(|| points.position(Edited::Line(index))).map(|c| [c.x, c.y]);
+            json!({ "origin": line.origin, "end": line.end, "center": center })
+        })
+        .collect();
+    Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": lines }))
+}

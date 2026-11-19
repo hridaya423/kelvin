@@ -9,6 +9,7 @@ name = "kelvin"
 path = "src/main.rs"
 
 [dependencies]
+kelvin-api.workspace = true
 kelvin-engine.workspace = true
 kelvin-render.workspace = true
 serde.workspace = true

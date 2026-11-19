@@ -1,5 +1,5 @@
 use std::ops::Range;
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
 const PORT_LINE: &str = "// Port of ";
@@ -14,7 +14,8 @@ pub fn run(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let top = Command::new("git").args(["rev-parse", "--show-toplevel"]).output().expect("git names the worktree of the current directory");
+    let root = PathBuf::from(String::from_utf8(top.stdout).expect("git prints a UTF-8 path").trim_end());
     let listed = Command::new("git")
         .current_dir(&root)
         .args(["ls-files", "--cached", "--others", "--exclude-standard", "--", "*.rs"])

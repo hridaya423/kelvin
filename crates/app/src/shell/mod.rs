@@ -6,6 +6,8 @@ mod checks;
 pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
 mod gerbview;
+#[path = "../footprint_editor/mod.rs"]
+mod footprint_editor;
 mod hierarchy;
 mod history;
 mod hud;
@@ -66,6 +68,7 @@ use crate::theme::{LayerPalette, Theme, motion, radius, space, text as ty};
 pub const BOARD: usize = 0;
 pub const SHEET: usize = 1;
 pub const GERBER: usize = 2;
+pub const FOOTPRINT: usize = 3;
 const HEADLESS_OPEN_AT: f64 = 0.3;
 const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
@@ -82,6 +85,7 @@ pub enum View {
     Schematic,
     Gerber,
     Board3d,
+    Footprint,
 }
 
 impl View {
@@ -91,6 +95,7 @@ impl View {
             View::Schematic => "schematic",
             View::Gerber => "Gerber",
             View::Board3d => "3D",
+            View::Footprint => "footprint",
         }
     }
 
@@ -99,6 +104,7 @@ impl View {
             View::Board | View::Board3d => BOARD,
             View::Schematic => SHEET,
             View::Gerber => GERBER,
+            View::Footprint => FOOTPRINT,
         }
     }
 }
@@ -115,6 +121,7 @@ pub enum List {
     Files,
     Gerbers,
     RuleEditor,
+    Footprints,
 }
 
 pub struct Ui {
@@ -178,6 +185,7 @@ pub struct State {
     pub setup: Option<crate::setup::Dialog>,
     pub manager: crate::project_manager::Manager,
     pub gerbview: gerbview::Gerbview,
+    pub footprint_editor: footprint_editor::FootprintEditor,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: viewer3d::Viewer3d,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
@@ -276,7 +284,7 @@ impl State {
             engine: None,
             sheets: None,
             pcb: None,
-            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas()],
+            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
@@ -297,6 +305,7 @@ impl State {
             setup: None,
             manager: crate::project_manager::Manager::default(),
             gerbview: gerbview::Gerbview::default(),
+            footprint_editor: footprint_editor::FootprintEditor::default(),
             ds: None,
             viewer3d: viewer3d::Viewer3d::default(),
             rule_editor: None,
@@ -573,6 +582,7 @@ impl State {
         doc.violations = std::mem::take(&mut self.doc.violations);
         self.doc = doc;
         self.rebuild_sheet();
+        self.rebuild_footprint(false);
         let ids = std::mem::take(&mut self.selected);
         self.set_selection(ids);
     }
@@ -696,6 +706,7 @@ impl State {
             View::Schematic => keymap::Area::Schematic,
             View::Gerber => keymap::Area::Gerber,
             View::Board3d => keymap::Area::Viewer3d,
+            View::Footprint => keymap::Area::Board,
         }
     }
 
@@ -803,6 +814,7 @@ impl State {
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
+            Action::FootprintEditor => self.show_footprint_editor(),
             Action::ClearSelection => tools::cancel(self),
             Action::Measure => tools::start_measure(self),
             Action::SelectionTool => tools::selection_tool(self),
@@ -946,6 +958,7 @@ impl State {
             View::Board | View::Board3d => (BOARD, 1.0),
             View::Schematic => (SHEET, 100.0),
             View::Gerber => (GERBER, 10.0),
+            View::Footprint => (FOOTPRINT, 1.0),
         };
         let canvas = &self.canvases[index];
         let units = self.doc.cursor.units;
@@ -964,7 +977,7 @@ impl State {
     }
 
     pub fn grid(&self) -> i64 {
-        let index = if self.ui.view == View::Board { BOARD } else { SHEET };
+        let index = if matches!(self.ui.view, View::Board | View::Footprint) { BOARD } else { SHEET };
         self.ui.grids[index].get(self.ui.grid[index]).copied().unwrap_or(0)
     }
 }
@@ -1032,6 +1045,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         _ => false,
     };
     let inspected = s.commit_blurred(tx);
+    s.reveal_footprint(tx);
     opened || connected || checked || versioned || asked || built || called || ticked || detailed || tooled || gerbers || before != s.ui.toasts.len() || inspected
 }
 
@@ -1079,6 +1093,9 @@ fn left(s: &State, room: f32) -> Option<El> {
     if s.ui.view == View::Gerber {
         return (s.gerbview.loaded() > 0).then(|| if s.ui.layers_open { gerbview::panel(s, room) } else { gerbview::collapsed(s) });
     }
+    if s.ui.view == View::Footprint {
+        return s.engine.is_some().then(|| footprint_editor::panel(s, room));
+    }
     if !matches!(s.opening, Opening::Ready) {
         return None;
     }
@@ -1096,7 +1113,7 @@ fn right(s: &State, room: f32) -> El {
     if s.ui.view == View::Gerber {
         return gerbview::right(s, room - toasts::LANE, column);
     }
-    if s.ui.view == View::Board3d {
+    if matches!(s.ui.view, View::Board3d | View::Footprint) {
         return column;
     }
     if let Some(sel) = s.doc.selection.as_ref() {
@@ -1531,6 +1548,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("vcs-none", crate::vcs::scenes::none),
     ("vcs-error", crate::vcs::scenes::error),
     ("vcs-dirty", crate::vcs::scenes::dirty),
+    ("footprint-empty", |s| footprint_editor::scene(s, "empty")),
+    ("footprint-open", |s| footprint_editor::scene(s, "open")),
+    ("footprint-filter", |s| footprint_editor::scene(s, "filter")),
+    ("footprint-no-match", |s| footprint_editor::scene(s, "no-match")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

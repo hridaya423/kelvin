@@ -42,6 +42,19 @@ Shape, decided from the code of the shell (`docs/progress/app-wire.md` "Director
 
 Order: (A) view, canvas, panel, open, scene, snapshots; (B) selection, move, delete through the tools; (C) inspector and save. Each step commits after a release build and the app tests.
 
+### Part A (the view), 2026-11-19
+
+- Engine: `footprint_edit::editor_board` (`137ebe48`), the board that the editor shows: `FOOTPRINT_EDIT_FRAME::AddFootprintToBoard` and `updateEnabledLayers` (technical and user layers, the footprint's stackup layers, In1_Cu named "Inner layers" in the expand-inner-layers mode, the children's user-defined layers, the first four user-defined layers of `FOOTPRINT_EDITOR_SETTINGS`).
+- App: `crates/app/src/footprint_editor/mod.rs` (owned), wired with `#[path]`. Shared files took one arm or one row each: `View::Footprint`, `FOOTPRINT = 3` and a fourth canvas, `List::Footprints`, `Action::FootprintEditor` with the row `common.Control.showFootprintEditor` (scope everywhere, no key; the Tools menu of the menubar lists it already), a fifth segment "Footprint" in the view switch of `hud.rs`, `rebuild_footprint(false)` in `refresh`, and the view arms of `stage.rs`, the status readouts, `grid()` and `grid_label`.
+- Decisions:
+  - The tree's filter is the engine's port of the lib tree search (`library::search`, `LIB_TREE_NODE_ITEM::UpdateScore`), with the best-match sort of `UpdateSearchString`: libraries with an exact match, then by their best score, then by name; each open on its matches. The first filtered keystroke loads every library (`LibraryManager::load_all`), as KiCad reads the footprint list when the tree is built.
+  - Without a filter the libraries come in the order of `chooser_rows` (the tables' order), and a library loads when it is opened.
+  - The view routes keys to `Area::Board`: KiCad's footprint editor registers the same `PCB_ACTIONS`. Until part B, `tools::editing` is false in the view, so the pointer tools, Move and Delete do nothing there, and entering the view drops the board's selection.
+  - Opening a footprint is quiet (no toast); it expands the footprint's library and scrolls the tree to its row (`SyncLibraryTree`), through `Tx::scroll_into_view_in` from `poll`.
+- Finding for part C: `footprint.edit` marks the opened document modified. `Engine::record` adds the document of every picker, and the open is a `Picker::New`. The app's identity pill therefore shows the unsaved dot and the status bar shows "Edited" right after an open. KiCad clears the modified flag when it loads a footprint. Part C (save) settles the engine's modified set for footprint documents.
+- Gate 4, judged by eye at scale 1 and 2 (`D:/kelvin/snaps/footprint-editor/<scene>-<scale>x.png`, made with `D:/kelvin/footprint-editor/snap.sh` on a copy of pic_programmer): `footprint-empty` (156 stock libraries, chevrons, the notice), `footprint-open` (`Package_SO:SOIC-8_3.9x4.9mm_P1.27mm` on its own canvas, its row centred and filled with `accent_wash`), `footprint-filter` ("soic-8 3.9x4.9": Package_SO with 21 matches), `footprint-no-match` ("qwzx": the empty state in the panel). `cargo test -j 4 --release -p kelvin-app`: 80 passed, 0 failed.
+- Snapshots, scale 1, first batch: `footprint-empty` printed no GPU line and was killed by the 300 s timeout without a file; `footprint-open` drew its first full frame 90 s after start (engine open 80 ms, GPU init 0.2 s). Re-runs took 7 to 8 s each. Cause not found; the next batches watch for it.
+
 ## Remaining, in order
 
 1. The edits that slice 1 does not cover: every pad stack mode, custom pad primitives, the pad array (`DIALOG_CREATE_ARRAY` in the footprint editor), zones and groups in footprints, 3D model rows. Each needs a check against the code first: some may already pass through `footprint_item.add` and `footprint_item.replace`.

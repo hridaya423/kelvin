@@ -63,7 +63,7 @@ pub struct Moving {
 /// The editor of the shown view.
 pub fn editor(s: &State) -> &'static dyn Editor {
     match s.ui.view {
-        View::Board | View::Board3d | View::Gerber => &BoardEditor,
+        View::Board | View::Board3d | View::Gerber | View::Footprint => &BoardEditor,
         View::Schematic => &SheetEditor,
     }
 }

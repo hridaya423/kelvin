@@ -651,5 +651,5 @@ The `project_b` numbers come from `plot-compare <format> default
 qa/data/eeschema/schematic_object_tests/shared_by_multiple_projects` after its oracle was made again (SVG, PS and DXF 3
 of 3 equal, PDF 2 of 2); the rows above add them to the `o5` runs. Left: the tree order on 9 roots (SVG `Order` or
 `Style`, PS and DXF `Order`, PDF `Different`: `issue19646`, `complex_hierarchy`, `test_hier_renaming`, `video`, and the
-five legacy SPICE roots above) and `legacy_pot`. Demos on the same build: PDF 34 of 34 equal, SVG 132 equal and 20 equal
-in pixels.
+five legacy SPICE roots above) and `legacy_pot`. Demos on the same build (`o4-*-demos.txt`, `o5-*-demos.txt`): PDF
+34 of 34 equal; SVG 132 equal and 20 equal in pixels; PS and DXF 152 of 152 equal.

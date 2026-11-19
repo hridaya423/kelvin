@@ -12,8 +12,6 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::{B_CU, F_CU, PCB_LAYER_ID_COUNT, PcbLayerId};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::trigo::EdaAngle;
-use crate::properties::single::Surroundings;
-use crate::properties::symbol_view::Owner;
 use crate::properties::{self, Choices, Cx, ItemMut, ItemRef, Kind, Listed, Value, ValueKind};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -22,7 +20,7 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::{self, BoardItem};
 use super::pcb_transform::{self, FlipContext};
-use super::{CommandError, item_properties};
+use super::CommandError;
 
 pub(super) const LOCK: CommandDef = CommandDef {
     name: "board_item.lock",
@@ -331,14 +329,6 @@ pub(super) fn set_property(commit: &mut Commit, flip_context: &FlipContext, id: 
     commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(new))
 }
 
-/// Whether `id` is a footprint child or a table cell of the board, which the generic `item.*` commands do not reach.
-pub(super) fn is_board_child(design: &super::design::Design, id: Kiid) -> bool {
-    match design.find_one(id) {
-        Err(CommandError::InsideItem { parent, .. }) => design.find_one(parent).is_ok_and(|(doc, _)| doc == DocId::Board),
-        _ => false,
-    }
-}
-
 /// The keyword of the child `id` in the board file: a graphic of a footprint is an `fp_` item.
 fn child_kind(owner: &BoardItem, id: Kiid) -> &'static str {
     let BoardItem::Footprint(footprint) = owner else { return "table_cell" };
@@ -371,14 +361,9 @@ fn child_kind(owner: &BoardItem, id: Kiid) -> &'static str {
     }
 }
 
-/// The kind of a footprint child or a table cell of the board, and `item_properties::describe` of it.
-pub(super) fn describe_child(design: &super::design::Design, id: Kiid) -> Result<(&'static str, Vec<Json>), CommandError> {
-    let mut owner = top_item(design, owner(design, id)?)?;
-    let kind = child_kind(&owner, id);
-    let (item, in_footprint) = view(&mut owner, id).ok_or(CommandError::UnknownItem(id))?;
-    let around = Surroundings::of_board(design.pcb(), Vec::new(), id);
-    let cx = Cx { in_footprint, ..around.cx(Owner::default()) };
-    Ok((kind, item_properties::describe_view(DocId::Board, &item, &cx)))
+/// The keyword in the board file of `id`, a footprint child or a table cell of the board.
+pub(super) fn child_kind_of(design: &super::design::Design, id: Kiid) -> Result<&'static str, CommandError> {
+    Ok(child_kind(&top_item(design, owner(design, id)?)?, id))
 }
 
 /// The registry's getter of the property `name` of `id`, as JSON.

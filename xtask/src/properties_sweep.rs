@@ -11,7 +11,10 @@ use kelvin_engine::sch;
 /// KiCad's own getter and setter do not round-trip these: `EDA_TEXT::GetTextThicknessProperty` returns the effective pen width of an automatic thickness (stored as 0), and `SetTextThickness` stores that width.
 /// `EDA_SHAPE::SetLineStyle` writes `solid` over a stored `default`; `SetRadius` moves the end of a circle onto the x axis; `SetArcAngle` re-derives the end by rotation; `PAD::SetRoundRectCornerRadius` stores the ratio of the integer radius; `PAD::SetSizeX` mirrors a circular pad; `ZONE::SetLayer` leaves one layer.
 /// `EDA_SHAPE::SetFillModeProp` reads every filled mode as solid and `SCH_SHAPE::SetFilled(true)` writes the outline fill of a symbol or the colour fill; `LIB_SYMBOL::SetPowerSymbolProp(true)` writes a global power symbol over a local one; `SCH_LINE::GetLineStyle` reads the default style of a graphic line as solid; `SetSchTextSize` makes a non-square text size square; `ChangeOverrideText` enables the override; `SetNetCode` of an item that is not on a copper layer gives the unconnected net 0 in place of the orphaned net -1; `SetTargetLength`, `SetTargetLengthDelay`, `SetTargetSkew`, and `SetTargetSkewDelay` recompute the minimum and maximum from the default tolerance.
+/// `PCB_BARCODE::SetBarcodeWidth` and `SetBarcodeHeight` make a QR code, micro QR code, or Data Matrix square (`KeepSquare`), so a non-square one in the file changes.
 const KNOWN_CHANGES: &[(&str, &str)] = &[
+    ("PCB_BARCODE", "Width"),
+    ("PCB_BARCODE", "Height"),
     ("EDA_TEXT", "Thickness"),
     ("EDA_SHAPE", "Fill"),
     ("LIB_SYMBOL", "Define as Power Symbol"),
@@ -30,12 +33,16 @@ const KNOWN_CHANGES: &[(&str, &str)] = &[
     ("PAD", "Corner Radius Size"),
     ("PAD", "Size X"),
     ("ZONE", "Layer"),
+    ("SCH_BUS_ENTRY_BASE", "Line Width"),
+    ("SCH_LABEL_BASE", "Shape"),
+    ("PCB_TUNING_PATTERN", "Net"),
 ];
 
 /// `SCH_SYMBOL::SetRef` and `SetUnitSelection` add an instance for the sheet path when the symbol has none. The sweep loads a sheet alone, so a symbol often has no instance for its path.
 /// The setters of `EDA_TEXT` call `ClearRenderCache`, so a saved render cache goes.
 const KNOWN_WITH_RENDER_CACHE: &[(&str, &str)] = &[
     ("EDA_TEXT", "Bold"),
+    ("EDA_TEXT", "Font"),
     ("EDA_TEXT", "Height"),
     ("EDA_TEXT", "Horizontal Justification"),
     ("EDA_TEXT", "Italic"),
@@ -182,6 +189,7 @@ fn sweep(subject: &Subject, tally: &mut Tally) {
                     }
                 }
                 Err(PropError::ReadOnly | PropError::NotAvailable) => {}
+                Err(PropError::SetterIncomplete(_)) => tally.partial_skipped += 1,
                 Err(e @ (PropError::TooLarge { .. } | PropError::TooSmall { .. } | PropError::Invalid(_))) => {
                     tally.rejected.push(format!("{} {kind:?} {}: {e}", subject.name, prop.name));
                 }

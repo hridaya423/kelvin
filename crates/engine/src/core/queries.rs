@@ -8,8 +8,8 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
 use crate::sim::simulator::queries as sim;
 use super::{
-    CommandError, Engine, item_properties, library, listing, pcb_item, pcb_property, sch_annotate, sch_cvpcb, sch_fields,
-    sch_find, sch_grid, sch_item, variants,
+    CommandError, Engine, drc_rules, item_properties, library, listing, pcb_item, pcb_property, sch_annotate, sch_cvpcb,
+    sch_fields, sch_find, sch_grid, sch_item, variants,
 };
 
 pub struct QueryDef {
@@ -110,6 +110,7 @@ pub static QUERIES: &[QueryDef] = &[
     sch_grid::GRID_SNAP,
     sch_fields::SYMBOL_FIELDS,
     sch_find::SCHEMATIC_FIND,
+    drc_rules::DRC_RULES,
     sch_cvpcb::FOOTPRINT_ASSIGNMENTS,
     sch_cvpcb::FOOTPRINT_CANDIDATES,
     sch_cvpcb::FOOTPRINT_AUTO_ASSOCIATE,
@@ -154,8 +155,13 @@ pub static QUERIES: &[QueryDef] = &[
     QueryDef {
         name: "item.properties",
         title: "Show properties",
-        description: "Returns every property that is available for one item, in the order of KiCad's properties panel: name,                       group, type, unit (lengths are in nanometres), choices for an enum, the value, and whether item.set                       takes it. A property whose setter is not complete says why.",
-        args: &[ArgDef::new("id", ArgKind::Id, "The item.").required()],
+        description: "Returns every property that is available for one item, in the order of KiCad's properties panel: name, \
+                      group, type, unit (lengths are in nanometres), choices for an enum, the value, and whether item.set \
+                      takes it. A property whose setter is not complete says why.",
+        args: &[
+            ArgDef::new("id", ArgKind::Id, "The item, or an item that it holds: a pad, a footprint field, a symbol pin, a sheet pin, a table cell.").required(),
+            ArgDef::new("field", ArgKind::Text, "The name of a field of the item (a symbol, sheet, or label) when the properties are the field's."),
+        ],
         run: item_properties_query,
     },
     QueryDef {
@@ -429,16 +435,25 @@ fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 fn item_properties_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let id = args.id("id");
     let design = engine.design();
-    if pcb_property::is_board_child(design, id) {
-        let (kind, properties) = pcb_property::describe_child(design, id)?;
-        return Ok(json!({ "document": design.name(DocId::Board), "id": id.to_string(), "kind": kind, "properties": properties }));
-    }
-    let (doc, slot) = design.find_one(id)?;
+    let (doc, holder) = item_properties::holder(design, id)?;
+    let slot = design.locate(doc, holder).ok_or(CommandError::UnknownItem(id))?;
     let item = design.get(doc, slot);
+    let target = item_properties::Target { id, field: args.opt_text("field") };
+    let project = engine.project.as_ref().map(|project| &project.file);
+    let (variant, listed) = item_properties::describe(design, project, doc, &item, target).ok_or_else(|| match target.field {
+        Some(name) => CommandError::argument("field", format!("the item has no field {name:?}")),
+        None => CommandError::UnknownItem(id),
+    })?;
+    let kind = match (doc, holder == id && target.field.is_none()) {
+        (_, true) => item.kind(),
+        (DocId::Board, false) => pcb_property::child_kind_of(design, id)?,
+        (_, false) => variant,
+    };
     Ok(json!({
         "document": design.name(doc),
         "id": id.to_string(),
-        "kind": item.kind(),
-        "properties": item_properties::describe(design, doc, &item),
+        "kind": kind,
+        "holder": holder.to_string(),
+        "properties": listed,
     }))
 }

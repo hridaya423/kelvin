@@ -86,10 +86,6 @@ pub fn partial(get: GetFn, set: SetFn, incomplete: &'static str) -> Option<Acces
     Some(Accessor { get, set: Some(set), incomplete })
 }
 
-pub fn partial_read_only(get: GetFn, incomplete: &'static str) -> Option<Accessor> {
-    Some(Accessor { get, set: None, incomplete })
-}
-
 /// The accessor of `name` as the class `class` registers it.
 pub fn accessor(class: &str, name: &str) -> Option<Accessor> {
     super::acc_eda::accessor(class, name)

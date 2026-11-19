@@ -14,7 +14,7 @@ use super::item::{ErcCode, ErcItem, ItemRef};
 use super::screens::SCH_SYMBOL_T;
 
 /// An `SCH_REFERENCE` of a multi-unit symbol.
-struct Reference {
+pub(super) struct Reference {
     screen: usize,
     index: usize,
     sheet: usize,
@@ -29,7 +29,7 @@ impl Erc<'_, '_> {
     }
 
     /// `SCH_SHEET_LIST::GetMultiUnitSymbols( aRefList, SYMBOL_FILTER_ALL )` over the sheets sorted by page number.
-    fn multi_unit_symbols(&self) -> BTreeMap<String, Vec<Reference>> {
+    pub(super) fn multi_unit_symbols(&self) -> BTreeMap<String, Vec<Reference>> {
         let design = self.netlist.design;
         let mut map: BTreeMap<String, Vec<Reference>> = BTreeMap::new();
         for &sheet in &self.netlist.loaded.hierarchy {
@@ -61,7 +61,7 @@ impl Erc<'_, '_> {
     pub(super) fn test_multiunit_footprints(&mut self) {
         let design = self.netlist.design;
         let mut markers = Vec::new();
-        for references in self.multi_unit_symbols().values() {
+        for references in self.ref_map.values() {
             let name = |r: &Reference| design.symbol_ref(r.screen, design.symbol(r.screen, r.index), r.sheet, true);
             let Some(unit) = references.iter().find(|r| !r.footprint.is_empty()) else { continue };
             let unit_name = name(unit);
@@ -84,7 +84,7 @@ impl Erc<'_, '_> {
     pub(super) fn test_missing_units(&mut self) {
         let design = self.netlist.design;
         let mut markers = Vec::new();
-        for (reference, references) in self.multi_unit_symbols() {
+        for (reference, references) in &self.ref_map {
             let base = &references[0];
             let symbol = design.symbol(base.screen, base.index);
             let lib = design.lib_symbol(base.screen, symbol).expect("a multi-unit symbol has its library symbol");
@@ -107,7 +107,7 @@ impl Erc<'_, '_> {
                 let keep = text.chars().count().saturating_sub(2);
                 let mut text: String = text.chars().take(keep).collect();
                 text.push_str(" ]");
-                let message = template.replacen("%s", &reference, 1).replacen("%s", &text, 1);
+                let message = template.replacen("%s", reference, 1).replacen("%s", &text, 1);
                 let item = ErcItem::new(code)
                     .message(message)
                     .item(ItemRef::whole(base.screen, base.index))

@@ -4,77 +4,107 @@ use crate::pcb::layer::{
     B_ADHES, B_CRTYD, B_CU, B_FAB, B_MASK, B_PASTE, B_SILKS, CMTS_USER, DWGS_USER, ECO1_USER, ECO2_USER, EDGE_CUTS, F_ADHES, F_CRTYD, F_CU,
     F_FAB, F_MASK, F_PASTE, F_SILKS, MARGIN, PcbLayerId, USER_1, copper_stack,
 };
+use crate::pcb::component_class::{ComponentClassSettings, combined_component_classes};
+use crate::pcb::design_settings::BoardDesignSettings;
+use crate::pcb::expr::ExprBoard;
+use crate::pcb::net_settings::NetSettings;
 use crate::pcb::track::BoardTrack;
+use crate::project::project_file::ProjectFile;
+use crate::properties::effects::{Effect, Sink};
 use crate::properties::single::Surroundings;
 use crate::properties::symbol_view::Owner;
 use crate::properties::value::Rgba;
-use crate::properties::walk::drawing;
-use crate::properties::{self, Choices, Cx, Display, ItemMut, PropError, Property, Value, ValueKind};
+use crate::kiid::Kiid;
+use crate::properties::walk::{walk_drawing, walk_footprint, walk_sch_item};
+use crate::properties::{self, Choices, Cx, Display, ItemMut, ItemRef, PropError, Property, Value, ValueKind};
 use crate::sch::screen::SchItem;
 
 use super::pcb_item::BoardItem;
 use super::pcb_property;
 use super::{CommandError, Design, DocId, Item};
 
+/// The document and the top-level item that holds `id`: the item itself, or the item that it is inside.
+pub fn holder(design: &Design, id: Kiid) -> Result<(DocId, Kiid), CommandError> {
+    match design.find_one(id) {
+        Ok((doc, _)) => Ok((doc, id)),
+        Err(CommandError::InsideItem { parent, .. }) => design.find_one(parent).map(|(doc, _)| (doc, parent)),
+        Err(error) => Err(error),
+    }
+}
+
 fn surroundings(design: &Design, doc: DocId, item: &Item) -> Surroundings {
     match (doc, item) {
-        (DocId::Screen(index), Item::Sch(sch_item)) => {
-            let part = match sch_item {
-                SchItem::Symbol(symbol) => design.lib_symbol(doc, &symbol.sch_symbol_library_name()),
+        (DocId::Screen(index), Item::Sch(_)) => {
+            let path = design.schematic().hierarchy.iter().find(|path| path.screen == index).map(|path| path.path.clone()).unwrap_or_default();
+            let part = match item {
+                Item::Sch(SchItem::Symbol(symbol)) => design.lib_symbol(doc, &symbol.sch_symbol_library_name()),
                 _ => None,
             };
-            let path = design.schematic().hierarchy.iter().find(|path| path.screen == index).map(|path| path.path.clone()).unwrap_or_default();
             Surroundings::of_screen(part, path)
         }
         (DocId::Footprint(_), item) => {
             let board = crate::pcb::footprint_editor::holder_board(design.footprint(doc), None, &design.footprint_editor.settings);
             Surroundings::of_board(&board, Vec::new(), item.uuid())
         }
-        (_, item) => Surroundings::of_board(design.pcb(), Vec::new(), item.uuid()),
+        (_, item) => Surroundings::of_board(design.pcb(), design.net_class_names(), item.uuid()),
     }
 }
 
-fn with_item<R>(item: &mut Item, surroundings: &Surroundings, run: impl FnOnce(&mut ItemMut, &Cx) -> R) -> R {
+/// Which part of an item a call names: the item, an item it holds by identifier, or a schematic field by name.
+#[derive(Debug, Clone, Copy)]
+pub struct Target<'a> {
+    pub id: Kiid,
+    pub field: Option<&'a str>,
+}
+
+impl Target<'_> {
+    fn hits(&self, item: &ItemRef) -> bool {
+        match (self.field, item) {
+            (Some(name), ItemRef::SchField(field)) => field.display_name().eq_ignore_ascii_case(name),
+            (Some(_), _) => false,
+            (None, item) => item.uuid() == Some(self.id),
+        }
+    }
+}
+
+/// Runs `run` on the target inside `item` with the context the walkers give it; none when `item` holds no such target.
+fn with_target<R>(item: &mut Item, target: Target, around: &Surroundings, sink: &Sink, run: impl FnOnce(&mut ItemMut, &Cx) -> R) -> Option<R> {
+    let cx_of = || Cx { effects: Some(sink), ..around.cx(Owner::default()) };
+    let mut run = Some(run);
+    let mut result = None;
+    let mut visit = |mut found: ItemMut, cx: &Cx| {
+        if result.is_none() && target.hits(&found.as_ref()) {
+            result = run.take().map(|run| run(&mut found, cx));
+        }
+    };
     match item {
+        Item::Board(BoardItem::Footprint(footprint)) => {
+            let cx = cx_of();
+            walk_footprint(&cx, around.locked(), footprint, &mut visit);
+        }
+        Item::Board(BoardItem::Drawing(item)) => {
+            let cx = cx_of();
+            walk_drawing(item, &cx, &mut visit);
+        }
         Item::Board(board_item) => {
-            let cx = surroundings.cx(Owner::default());
-            let mut item = match board_item {
-                BoardItem::Footprint(i) => ItemMut::Footprint(i),
-                BoardItem::Drawing(i) => drawing(i),
+            let cx = cx_of();
+            let found = match board_item {
                 BoardItem::Track(BoardTrack::Track(i)) => ItemMut::Track(i),
                 BoardItem::Track(BoardTrack::Via(i)) => ItemMut::Via(i),
                 BoardItem::Zone(i) => ItemMut::Zone(i),
                 BoardItem::Point(i) => ItemMut::Point(i),
                 BoardItem::Group(i) => ItemMut::PcbGroup(i),
                 BoardItem::Generator(i) => ItemMut::TuningPattern(i),
+                BoardItem::Footprint(_) | BoardItem::Drawing(_) => unreachable!("matched above"),
             };
-            run(&mut item, &cx)
+            visit(found, &cx);
         }
         Item::Sch(sch_item) => {
-            let owner = match sch_item {
-                SchItem::Symbol(symbol) => Owner { position: symbol.position, transform: symbol.transform },
-                _ => Owner::default(),
-            };
-            let cx = surroundings.cx(owner);
-            let mut item = match sch_item {
-                SchItem::Symbol(i) => ItemMut::SchSymbol(i),
-                SchItem::Bitmap(i) => ItemMut::SchBitmap(i),
-                SchItem::Sheet(i) => ItemMut::SchSheet(i),
-                SchItem::Junction(i) => ItemMut::SchJunction(i),
-                SchItem::NoConnect(i) => ItemMut::SchNoConnect(i),
-                SchItem::BusEntry(i) => ItemMut::SchBusEntry(i),
-                SchItem::Line(i) => ItemMut::SchLine(i),
-                SchItem::Shape(i) => ItemMut::SchShape(i),
-                SchItem::RuleArea(i) => ItemMut::SchRuleArea(i),
-                SchItem::Text(i) => ItemMut::SchText(i),
-                SchItem::Label(i) => ItemMut::SchLabel(i),
-                SchItem::TextBox(i) => ItemMut::SchTextBox(i),
-                SchItem::Table(i) => ItemMut::SchTable(i),
-                SchItem::Group(i) => ItemMut::SchGroup(i),
-            };
-            run(&mut item, &cx)
+            let cx = cx_of();
+            walk_sch_item(sch_item, around.part(), &cx, &mut visit);
         }
     }
+    result
 }
 
 /// Nanometres in one internal unit of the document.
@@ -242,9 +272,10 @@ fn refused(name: &str, error: PropError) -> CommandError {
 }
 
 /// The new state of `item` with the property set, or the reason it is not set.
-pub fn set_property(design: &Design, doc: DocId, item: &mut Item, name: &str, json: &Json) -> Result<(), CommandError> {
+pub fn set_property(design: &Design, doc: DocId, item: &mut Item, target: Target, name: &str, json: &Json) -> Result<Vec<Effect>, CommandError> {
     let around = surroundings(design, doc, item);
-    with_item(item, &around, |item, cx| {
+    let sink = Sink::default();
+    with_target(item, target, &around, &sink, |item, cx| {
         let view = item.as_ref();
         let listed = properties::find_for(cx, &view, name).ok_or_else(|| CommandError::UnknownProperty(name.to_string()))?;
         let class = properties::class_of(view.kind()).expect("a listed property has a class");
@@ -262,17 +293,36 @@ pub fn set_property(design: &Design, doc: DocId, item: &mut Item, name: &str, js
         let value = json_to_value(prop, json, doc, cx).map_err(|reason| CommandError::argument("value", reason))?;
         properties::set(cx, item, prop.name, value).map_err(|error| refused(prop.name, error))
     })
+    .unwrap_or(Err(CommandError::UnknownItem(target.id)))?;
+    Ok(sink.take())
+}
+
+/// `FOOTPRINT::GetComponentClassAsString` of a board footprint after `BOARD::SynchronizeComponentClasses`, which the
+/// board editor runs at load: its static classes and the classes of the project's assignment rules that match it.
+/// None when the project has no rule, so that the static classes stand.
+fn component_class(design: &Design, project: Option<&ProjectFile>, doc: DocId, item: &Item) -> Option<String> {
+    let (DocId::Board, Item::Board(BoardItem::Footprint(footprint))) = (doc, item) else { return None };
+    let board = design.pcb();
+    let settings = ComponentClassSettings::load(project);
+    if settings.all_assignments(&board.footprints).is_empty() {
+        return None;
+    }
+    let index = board.footprints.iter().position(|candidate| candidate.uuid == footprint.uuid)?;
+    let net_settings = NetSettings::load(project, &board.legacy);
+    let board_settings = BoardDesignSettings::load(project, board);
+    let expr_board = ExprBoard::new(board, &board_settings, &net_settings, design.connectivity()?);
+    Some(combined_component_classes(&expr_board, &settings).swap_remove(index).name())
 }
 
 /// Every property that is available for the item, with its group, type, unit, choices, value, and whether `item.set` takes it.
-pub fn describe(design: &Design, doc: DocId, item: &Item) -> Vec<Json> {
-    let around = surroundings(design, doc, item);
+pub fn describe(design: &Design, project: Option<&ProjectFile>, doc: DocId, item: &Item, target: Target) -> Option<(&'static str, Vec<Json>)> {
+    let around = surroundings(design, doc, item).with_component_class(component_class(design, project, doc, item));
     let mut item = item.clone();
-    with_item(&mut item, &around, |item, cx| describe_view(doc, item, cx))
+    with_target(&mut item, target, &around, &Sink::default(), |item, cx| (item.as_ref().variant_name(), describe_view(doc, item, cx)))
 }
 
 /// `describe` of the registry's view of an item.
-pub(super) fn describe_view(doc: DocId, item: &ItemMut, cx: &Cx) -> Vec<Json> {
+fn describe_view(doc: DocId, item: &ItemMut, cx: &Cx) -> Vec<Json> {
     let view = item.as_ref();
     let class = properties::class_of(view.kind());
     properties::available(cx, &view)
@@ -298,6 +348,9 @@ pub(super) fn describe_view(doc: DocId, item: &ItemMut, cx: &Cx) -> Vec<Json> {
             if matches!(prop.kind, ValueKind::Enum(_)) {
                 let offered: Vec<Json> = choices(prop.kind, cx).into_iter().map(|(value, name)| json!({ "value": value, "name": name })).collect();
                 entry["choices"] = json!(offered);
+            }
+            if prop.name == "Font" {
+                entry["choices"] = json!(crate::font::font_choices(matches!(doc, DocId::Screen(_))));
             }
             match properties::get(cx, &view, prop.name) {
                 Ok(value) => entry["value"] = value_to_json(prop, &value, doc, cx),

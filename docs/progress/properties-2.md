@@ -2,19 +2,55 @@
 
 Stream `properties-2`, branch `t3/port-properties-2`. Brief: `docs/briefs/properties-2.md`.
 
-## State
+## State (lane checks, round 2)
 
-Incomplete getters and setters (`cargo xtask properties-check`, 375 registrations, 0 missing, 0 extra): 216 at the start, 163 after the padstack group, 84 after tables, text box, tuning pattern and dimensions, 26 after the schematic symbol, pin, library symbol, image, label, bus entry, line, shape and field groups.
+Incomplete getters and setters (`cargo xtask properties-check`, 375 registrations, 0 missing, 0 extra): 216 at the start, 26 after slice 1, 8 after slice 2, 7 now. Each of the 7 is listed under "Blocked by another stream".
 
-Full sweep, release build, files up to 8,000,000 bytes (`properties-sweep`; the sweep reloads the document once per touched property, so the four boards over 8 MB are skipped: `jetson-agx-thor-baseboard` and three more):
+Gate numbers of slice 2 were not recorded on the branch. The checks lane records them from round 2 on, in section "Gates".
 
-- Schematics: 422 files (2 do not load: `qa/data/pcbnew/issue24543` and `issue24544` are format 20260508, newer than KiCad 10.0.8), 287,197 items, 3,694,887 reads, 2,831,665 sets, 0 get or set errors, 0 read-back differences, 0 byte differences, 0 not-ported reads, 655 known KiCad non-identity sets, 1,239 validator rejections of the value read (the `SchShape` corner radius of a rectangle with a negative width, as KiCad's validator does).
-- Symbol libraries: 44 files, 27,616 items, 370,280 reads, 314,838 sets, 0 errors, 0 differences, 81 known sets, 481 validator rejections (same cause).
-- Boards (run in 7 chunks of 50 with `KELVIN_SWEEP_SKIP` and `KELVIN_SWEEP_TAKE`): 299 files (4 do not load: `ZoneFill-4.0.7` has the KiCad 5 dimension format, `issue24201` and `issue24201_label` are format 20260410, `fakeboard` is not a board), 188,956 items, 4,551,542 reads, 2,864,268 sets, 0 get or set errors, 0 byte differences, 0 not-ported reads, 555 known KiCad non-identity sets, 2,187 validator rejections of the value read (the `PcbShape` corner radius of a rectangle with a negative width, and via diameter, hole, and layer limits). The only failures were 4 read-back differences of `PcbTextBox` Net (`SetNetCode` off copper writes net 0 over net -1), which is now a known change; the 4 files (`api_kitchen_sink`, `issue21739`, `issue24442`, `keepout_no_clearance`) were re-run on the merged head with 0 failures. The four boards over 8 MB are not swept (`jetson-agx-thor-baseboard` and three more): the sweep reloads the document once per touched property.
+## Gates
 
-Gates on the head that merges `dev` (0f7cb5a plus this file): `cargo xtask properties-check` 375 registrations, 0 missing, 0 extra, 26 incomplete; `cargo test -j 4 -p kelvin-engine -p kelvin-cli -p xtask` all pass (703 engine library tests, 0 failed); `core-fuzz demos/` 26 files, 1,300 steps (188 of them `item.set`), 0 failures; `sch-roundtrip` 689 identical, 0 different; `pcb-roundtrip` 592 identical, 47 equal to the `kicad-cli` re-save, 3 rejected by both, 8 different (the 8 that `dev` lists), 1 error (`ZoneFill-4.0.7`). The roundtrips and the fuzz ran before the merge of `dev`.
+- `properties-check` at `ed34eafa` (dev-next `8ec3e9ef` merged): KiCad 375, Kelvin 375; 0 missing, 0 extra; 0 Mask/Override/Replace/Inherits differences; 7 incomplete.
+- Tests at `ed34eafa`: engine library 1,233 passed, 0 failed, 2 ignored; every other test binary of `kelvin-engine`, `kelvin-cli` and `xtask` passed.
+- `properties-sweep`, boards, at `ed34eafa` with `KELVIN_SWEEP_MAX_BYTES=10000000`: files 300, not loaded 3 (`issue24201` twice, `fakeboard`: not boards KiCad 10 loads), items 189,692, properties read 4,568,574, not readable 0, set 2,945,775, partial setters skipped 467,558, known KiCad non-identity sets 550, validator rejections 2,187; failures: get or set errors 0, read-back differs 0, saved bytes differ 2. The 2 were `PCB_BARCODE` Width and Height on `api_kitchen_sink`: its QR code is 42 × 44, and `SetBarcodeWidth` and `SetBarcodeHeight` make a QR code square (`KeepSquare`), so they are known KiCad non-identity sets now (`xtask/src/properties_sweep.rs`); the rerun on that board gives 0.
+- The sweep skips the two boards over 10 MB (jetson 85 MB, vme-wren 70 MB). Earlier sweeps saw 25,759 board items in all, so they did not hold these boards either. A run that held the jetson board did not leave it in 3 minutes, and the first run of this round (`3382b70e`) was stopped after 50 minutes with no output.
+- `properties-sweep`, schematics (`KELVIN_SWEEP_ONLY=.kicad_sch`), at `bff28d24` with `KELVIN_SWEEP_MAX_BYTES=10000000`: files 422, not loaded 2 (`issue24543` and `issue24544` under `qa/data/pcbnew`: formats 20260508 and 20260512, newer than KiCad 10.0.8), items 287,197, properties read 3,694,887, not readable 0, set 3,034,782, partial setters skipped 0, known KiCad non-identity sets 744, validator rejections 1,239 (all `SchShape.Corner Radius`); failures: get or set errors 0, read-back differs 0, saved bytes differ 0. 47 minutes.
+- `properties-sweep`, symbol libraries (`KELVIN_SWEEP_ONLY=.kicad_sym`), same head: files 44, not loaded 0, items 27,616, properties read 370,280, not readable 0, set 324,661, partial setters skipped 0, known KiCad non-identity sets 81, validator rejections 481 (all `SchShape.Corner Radius`); failures 0, 0, 0.
+- Parity ledger (rule 14): `docs/parity/10-properties.md` has 354 rows done and 6 partial (the `PCB_GROUP` position, the rotated PCB table cells, and the two footprint editor proxy rows).
 
-## Done
+## Round 2 (lane checks): what changed
+
+- Barcode setters (`pcb/barcode.rs`, from `pcbnew/pcb_barcode.cpp`, commit `de09740d`): `SetBarcodeWidth` and `SetBarcodeHeight` keep a QR code, micro QR code, or Data Matrix square (`KeepSquare`); `SetMarginX` and `SetMarginY` clamp to 1 mm; `SetKind` and `SetErrorCorrection` store Q for H on a micro QR code; `SetOrientation` rotates about the barcode's own position by the difference (`Rotate`). One test each in `properties/tests.rs`. `AssembleBarcode` has no port of its own: the engine assembles the geometry when it is read (`pcb/barcode_geom.rs`).
+- `FOOTPRINT.Component Class` is complete. The getter is `GetComponentClassAsString`: the name of the combined class (`COMPONENT_CLASS_MANAGER::GetCombinedComponentClass`, names sorted by `wxString::Cmp` and joined with commas). The caller gives the combined class through `Cx::component_class` (`Surroundings::with_component_class`). Without it, the getter reads the footprint's static classes (`GetEffectiveStaticComponentClass`), which is what KiCad reads when the project has no assignment rule. `item.properties` gives it: `core/item_properties.rs` runs `combined_component_classes` on the board with the project's rules, as `BOARD::SynchronizeComponentClasses` does when the board editor opens a board, and skips the work when the project has no rule. `describe` takes the project file for this. The app's inspector (`crates/app/src/shell/props.rs`, lane shell) builds its own `Cx` and reads the static classes; to show the rule classes, it calls `Surroundings::with_component_class` with the name from `pcb::component_class::combined_component_classes`.
+
+## Slice 2: what changed
+
+- Effects list in `Cx` (`properties/effects.rs`): a setter that changes items other than its own sends `Effect` values through `cx.emit`. The walkers apply them (`walk_drawing`, `walk_sch_item` for table cells; `walk_screen` for the part flags and the label shape; `walk_board_with` for the tuning pattern members), and `item.set` applies them as commit changes (`core/item_effects.rs`, `Commit::replace_lib_symbol`), also across screens for the label shape (`Schematic::sheet_screens`). A setter without a sink returns `SetterIncomplete`.
+- Table cells: `SCH_TABLE::Normalize` and `PCB_TABLE::Normalize` are ported (`sch/items.rs`, `pcb/table.rs`). The PCB port covers cells with text angle 0; a PCB cell with another angle makes the setter return `SetterIncomplete` (`ROTATED_CELLS`: Normalize rotates every cell about the first). The corpus has no such table in the sweep.
+- Symbol pin flags (`SYMBOL` Show Pin Number, Show Pin Name, Pin numbers, Pin names): the setter of a placed symbol writes the cached library symbol of the screen (`m_part`), as `SCH_SYMBOL::SetShowPinNumbers` does, and does nothing without one.
+- Label shape: `SetLabelShape` for a hierarchical label (same-text hierarchical labels of the screen and the sheet pins of every client sheet) and for a sheet pin (same-text pins of the sheet and hierarchical labels of the sheet's screen).
+- Tuning pattern Layer, Net, Soldermask, Soldermask Margin Override: set on the member tracks and vias.
+- Bus entry Line Width and Color: the setters were complete. The getters read the last resolved values (6 mil, unspecified) as KiCad does when the connection graph is dirty or absent, and read the net class values when the caller gives `Cx::net_style` (`NetStyle`; `walk_screen_styled`, `Surroundings::with_net_style`). The engine itself does not run the connection graph on `item.properties` (a graph run needs the load trees and the effective net class parameters, which the core does not hold); the app has the per-item net styles in `render::sch::Connectivity` and can pass them. Decision recorded; no remaining reason on the accessor.
+- `SCH_SYMBOL` Position X and Y: `Symbol::move_by` (`SCH_SYMBOL::Move`), shared with `item.move`. It became possible when sch-edit slice 1 merged into `dev-next`.
+- `EDA_TEXT.Font`: complete. The choices come from `font::fontconfig::list_fonts` (fontdb system fonts, one family per family, byte order, names that start with a dot left out) behind "Default Font" (schematic) and "KiCad Font"; `item.properties` lists them. The setter follows `EDA_TEXT::SetFontProp`: "Default Font" (schematic) or "KiCad Font" (board) clears the font; any other name goes through `font::get_font`, which keeps the name when an outline font loads and stores "KiCad Font" when none does (`FONT::GetFont` falls back to the default font). Setting a font clears the render cache. This machine lists 232 families (`docs/progress/properties-2-fonts.md`).
+  What stays different from fontconfig: (1) fontdb reads TrueType and OpenType files of the Windows font directories and the user directory; fontconfig also reads Type 1 and its configuration directories and applies its configuration rules, so the list can differ on another machine or on Linux. (2) KiCad picks the family name by the language tag of the program (`Pgm().GetLanguageTag()`); the engine picks the English (United States) name, else the first. (3) `FcFontMatch` substitutes by the rules of its configuration (aliases such as Helvetica to Nimbus Sans, language and coverage scoring); `find_font` matches the family by lower case without spaces, then falls back to the sans-serif list of 60-latin.conf. A name that no installed face matches loads a different face than fontconfig would pick, but the stored name stays the asked name, as in KiCad. (4) A font that fontdb cannot parse is not offered, and KiCad would offer it.
+- `item.set` and `item.properties` address a child by identifier (pads, PCB fields, symbol pins, sheet pins, table cells: `Target`) and a schematic field by its name through the `field` argument (a schematic field has no identifier). `item.properties` returns the variant name of the addressed item as `kind` (`Pad`, `SchField`) and the `holder`.
+- The core knows the net classes: `Design::net_settings` is read at open, `Design::net_class_names` feeds `Net Class`.
+- `core-fuzz` draws `item.set` on top-level items for 4 of 24 rolls.
+
+## Sweep triage added in slice 2
+
+- `SCH_BUS_ENTRY_BASE.Line Width`: a width of 0 reads as the default 6 mil and `SetPenWidth` stores it. Known change (KiCad does the same).
+- `SCH_LABEL_BASE.Shape`: setting the shape of one hierarchical label changes the same-text labels that have another shape (`qa/data/eeschema/netlists/video/graphic.kicad_sch` has `RD-` and `WR-` with two shapes). Known change.
+- `EDA_TEXT.Font`: counted with the render cache changes.
+
+## Blocked by another stream (7)
+
+- `BOARD_ITEM.Position X/Y`, `BOARD_ITEM.Locked` for `PCB_GROUP`: group members are board items, which the group's setter cannot reach. Blocked by pcb-edit: `core/pcb_property.rs` owns the completions of partial setters. On `t3/pcb-edit-commands` (`6fab8af2`, not on `dev-next` at `ad61fa49`), `item.set` completes the group lock (`lock_item`, which locks the members too); the group position stays refused there (`completed` leaves out `PcbGroup`).
+- `FOOTPRINT.Layer`, `FOOTPRINT.Orientation`: the children turn and flip with the footprint. Blocked by pcb-edit: `complete` in `core/pcb_property.rs` does it with `pcb_transform::set_footprint_orientation` and `flip_item`, and `t3/pcb-edit-commands` (`6fab8af2`) wires it into `item.set`. The registry setters stay partial, because the transforms are in the core.
+- `PCB_SHAPE` Number Box and Thermal Spoke Template: the pad that the footprint editor has entered. They are never available outside the footprint editor, so no engine caller reaches the setter. Not blocked by a stream: the engine has no footprint editor.
+
+## Done in slice 1
 
 - `properties-check` lists each incomplete accessor with its reason.
 - Setters take the context (`SetFn = fn(&Cx, &mut ItemMut, Value)`); `Validator::Item` reads the item.
@@ -34,22 +70,3 @@ Gates on the head that merges `dev` (0f7cb5a plus this file): `cargo xtask prope
 - `SCH_TEXT.Text Size`, `SCH_FIELD.Text Size`: `SetSchTextSize` makes the size square. Known change.
 - `SCH_SYMBOL.Reference` and `Unit`: a symbol with no instance for the sheet path gets one (`SetRef`, `SetUnitSelection`). The sweep loads a sheet alone, so this happens often. Known only when the saved text gains a `(path` line.
 - `SchShape Corner Radius`: counted as rejections.
-
-## Blocked by another stream
-
-- `BOARD_ITEM.Position X/Y`, `BOARD_ITEM.Locked` for PCB_GROUP: group members are board items (pcb-edit).
-- `FOOTPRINT.Layer`, `FOOTPRINT.Orientation`: footprint flip and rotate of children (pcb-edit).
-- `SCH_SYMBOL.Position X/Y`: Move of the symbol, its fields and pins (sch-edit).
-
-## Remaining, incomplete accessors (26 in all, 7 above; 19 below)
-
-- `EDA_TEXT.Font`: fontconfig and system fonts (environment-dependent in KiCad itself).
-- `SYMBOL` Show Pin Number, Show Pin Name, Pin numbers, Pin names (4): the setter writes the cached `m_part` library symbol of the screen, not the placed item.
-- `SCH_BUS_ENTRY_BASE` Line Width and Color (2): net-class resolution through the connectivity graph.
-- `SCH_LABEL_BASE.Shape`: `SetLabelShape` updates same-text labels and sheet pins of the screen.
-- `SCH_TABLECELL` and `PCB_TABLECELL` Column Width and Row Height (4): the parent table.
-- `FOOTPRINT.Component Class`: the board's component-class rules.
-- `PCB_TUNING_PATTERN` Layer, Net, Soldermask, Soldermask Margin Override (4): the member tracks.
-- `PCB_SHAPE` Number Box and Thermal Spoke Template (2): the entered pad of the footprint editor.
-
-The user withdrew the deferral at 17:20: these 19 resume after the merge. `SCH_TABLECELL` and `PCB_TABLECELL` also need the port of `Normalize` of the parent table (KiCad calls it in the setter). An effects list in `Cx` that the walker and `item.set` apply after the setter would complete the table cells, the part pin flags, the label shape and the tuning pattern members (11 of the 19 above).

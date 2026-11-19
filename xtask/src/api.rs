@@ -136,7 +136,8 @@ fn any_difference(a: &Any, b: &Any) -> String {
 /// - `PCB_TEXTBOX::Serialize` does not pack the stroke, so a text box and a table cell keep the stroke of a new one.
 ///   It packs a polygon as its first corner and its end, and `Deserialize` makes a rectangle of them.
 /// - `ZONE::Deserialize` does not read the lock, and reads the copper settings only for a copper zone, so a rule area
-///   keeps those of a new zone. A zone that a footprint holds starts as a rule area (`ZONE::ZONE`).
+///   keeps those of a new zone. A zone that a footprint holds starts as a rule area (`ZONE::ZONE`). The islands of
+///   the fill are not packed.
 /// - `FOOTPRINT::Serialize` splits each net tie group at commas and white space, and `Deserialize` joins the pad
 ///   numbers with ", ".
 ///
@@ -198,7 +199,10 @@ fn deserialized_zone(zone: &mut Zone, in_footprint: bool) {
     zone.net = zone.net.max(0);
     zone.is_rule_area |= in_footprint;
     zone.outline.iter_mut().for_each(merge_closed_chain);
-    zone.fills.values_mut().flat_map(|fill| fill.outlines.iter_mut()).for_each(merge_closed_chain);
+    for fill in zone.fills.values_mut() {
+        fill.outlines.iter_mut().for_each(merge_closed_chain);
+        fill.islands.clear();
+    }
     if zone.is_rule_area {
         let new = Zone::new();
         *zone = Zone {

@@ -101,7 +101,10 @@ pub static VCS_QUERIES: &[QueryDef] = &[
     QueryDef {
         name: "vcs.pcb_merge",
         title: "Board merge conflicts",
-        description: "Compares the ancestor, our, and their version of a conflicted board file by item UUID and lists the                       items that we modified and they deleted, that they modified and we deleted, and that both modified.                       KiCad stops the comparison when one board has no more items, so the items after that point are not                       compared.",
+        description: "Compares the ancestor, our, and their version of a conflicted board file by item UUID and lists the \
+                      items that we modified and they deleted, that they modified and we deleted, and that both modified. \
+                      KiCad stops the comparison when one board has no more items, so the items after that point are not \
+                      compared.",
         args: &[ArgDef::new("path", ArgKind::Text, "The board file from the root of the repository.").required()],
         run: pcb_merge,
     },
@@ -119,7 +122,8 @@ pub static VCS_COMMANDS: &[VcsCommandDef] = &[
     VcsCommandDef {
         name: "vcs.remove",
         title: "Remove repository",
-        description: "Deletes the .git directory of the project, with all its history, and keeps the files. With                       delete_history false it changes nothing.",
+        description: "Deletes the .git directory of the project, with all its history, and keeps the files. With \
+                      delete_history false it changes nothing.",
         args: &[ArgDef::new("delete_history", ArgKind::Json, "true to delete the .git directory.").default("false")],
         run: remove,
     },

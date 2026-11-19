@@ -299,8 +299,9 @@ impl State {
         };
         viewer.running = None;
         match result {
-            Ok(built) => {
+            Ok(mut built) => {
                 eprintln!("kelvin: 3D view built in {:.0} ms, {} triangles", built.seconds * 1000.0, built.lists.vertices.len() / 3);
+                built.adapter.cfg = viewer.cfg.clone();
                 viewer.camera.set_board_look_at_pos(built.adapter.board_center);
                 viewer.generation += 1;
                 let warning = built.warning.clone();

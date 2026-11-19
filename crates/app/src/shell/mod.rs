@@ -1413,7 +1413,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("3d-bboxes", |s| turned_3d(s, &[Action::V3dShowBboxes])),
     ("3d-cad", |s| turned_3d(s, &[Action::V3dMaterialCad])),
     ("3d-diffuse", |s| turned_3d(s, &[Action::V3dMaterialDiffuse])),
-    ("3d-tht-only", |s| turned_3d(s, &[Action::V3dShowSmd, Action::V3dShowVirtual])),
+    ("3d-no-tht", |s| turned_3d(s, &[Action::V3dShowTht])),
     ("3d-no-navigator", |s| turned_3d(s, &[Action::V3dShowNavigator])),
     ("3d-menu", |s| {
         s.run(Action::View3d);

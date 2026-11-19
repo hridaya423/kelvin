@@ -168,7 +168,7 @@ Status, stream and note: set by the ledger run of 2026-11-17 and updated at 20:1
 | `common.InteractivePicker.pickerTool` (internal event, no label) | common/tool/actions.cpp | app-tools | M | app | none | in progress |  |
 | `common.InteractivePicker.pickerSubTool` (internal event, no label) | common/tool/actions.cpp | app-tools | S | app | none | in progress |  |
 | Switch to Project Manager (`common.Control.showProjectManager`; Show project window) | common/tool/actions.cpp | app-wire | S | app | none | in progress | was `shell` (merged) |
-| 3D Viewer (`common.Control.show3DViewer`; key Alt+3; Show 3D viewer window) | common/tool/actions.cpp | 3d-viewer | S | app | none | not started |  |
+| 3D Viewer (`common.Control.show3DViewer`; key Alt+3; Show 3D viewer window) | common/tool/actions.cpp | 3d-viewer | S | app | none | done | 3d-viewer.md: the 3D view of the app, Alt+3 and the 3D segment; background build with progress and Cancel; snapshots judged in D:/kelvin/snaps/3d-viewer/ (pic-3d, pic-3d-building, no-board-3d) |
 | Symbol Library Browser (`common.Control.showSymbolBrowser`) | common/tool/actions.cpp | app-wire | S | app | none | in progress | was `shell` (merged) |
 | Symbol Editor (`common.Control.showSymbolEditor`; Create, delete and edit schematic symbols) | common/tool/actions.cpp | symbol-editor | S | engine | none | not started |  |
 | Footprint Library Browser (`common.Control.showFootprintBrowser`) | common/tool/actions.cpp | app-wire | S | app | none | in progress | was `shell` (merged) |

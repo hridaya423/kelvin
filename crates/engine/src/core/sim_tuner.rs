@@ -125,6 +125,7 @@ mod tests {
     const R1: &str = "dddddddd-0000-4000-8000-000000000001";
     const V1: &str = "dddddddd-0000-4000-8000-000000000002";
     const U1: &str = "dddddddd-0000-4000-8000-000000000003";
+    const V2: &str = "dddddddd-0000-4000-8000-000000000004";
     const FONT: &str = "(effects (font (size 1.27 1.27)))";
 
     fn lib_symbol(name: &str, prefix: &str) -> String {
@@ -152,7 +153,8 @@ mod tests {
         let file = dir.join("t.kicad_sch");
         let items = [
             symbol("R", R1, "R1", "1k", 25.4, &[]),
-            symbol("V", V1, "V1", "5", 50.8, &[("Sim.Device", "V"), ("Sim.Type", "DC"), ("Sim.Params", "dc=5")]),
+            symbol("V", V1, "V1", "5", 50.8, &[("Sim.Device", "V"), ("Sim.Type", "DC")]),
+            symbol("V", V2, "V2", "SIN", 63.5, &[("Sim.Device", "V"), ("Sim.Type", "SIN"), ("Sim.Params", "dc=0 ampl=1 f=1k")]),
             symbol("U", U1, "U1", "D", 76.2, &[("Sim.Device", "D")]),
         ];
         std::fs::write(
@@ -206,12 +208,17 @@ mod tests {
         assert!(field(&resistor, "Sim.Params").is_none(), "a model kept in the value writes no parameters");
 
         tune(&mut engine, V1, "3.3").unwrap();
-        let source = fields(&engine, V1);
-        assert_eq!(field(&source, "Sim.Params").map(|(_, text, _)| text.as_str()), Some("dc=3.3"), "{source:?}");
-        assert_eq!(field(&source, "Value").map(|(_, text, _)| text.as_str()), Some("5"));
+        let dc = fields(&engine, V1);
+        assert_eq!(field(&dc, "Value").map(|(_, text, _)| text.as_str()), Some("3.3"), "a DC source with a value is kept in the value");
+        assert!(field(&dc, "Sim.Params").is_none(), "{dc:?}");
+
+        tune(&mut engine, V2, "0.5").unwrap();
+        let source = fields(&engine, V2);
+        assert_eq!(field(&source, "Sim.Params").map(|(_, text, _)| text.as_str()), Some("dc=0.5 ampl=1 f=1k"), "{source:?}");
+        assert_eq!(field(&source, "Value").map(|(_, text, _)| text.as_str()), Some("SIN"));
 
         assert_eq!(tune(&mut engine, U1, "1").unwrap_err(), "Could not apply tuned value(s): U1 is not tunable");
         engine.undo().unwrap();
-        assert_eq!(field(&fields(&engine, V1), "Sim.Params").map(|(_, text, _)| text.as_str()), Some("dc=5"));
+        assert_eq!(field(&fields(&engine, V2), "Sim.Params").map(|(_, text, _)| text.as_str()), Some("dc=0 ampl=1 f=1k"));
     }
 }

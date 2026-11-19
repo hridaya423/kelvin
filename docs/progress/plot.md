@@ -659,3 +659,57 @@ of 3 equal, PDF 2 of 2); the rows above add them to the `o5` runs. Left: the tre
 `Style`, PS and DXF `Order`, PDF `Different`: `issue19646`, `complex_hierarchy`, `test_hier_renaming`, `video`, and the
 five legacy SPICE roots above) and `legacy_pot`. Demos on the same build (`o4-*-demos.txt`, `o5-*-demos.txt`): PDF
 34 of 34 equal; SVG 132 equal and 20 equal in pixels; PS and DXF 152 of 152 equal.
+
+### Output lane, round 1: parse-time boxes in the tree replay (`511aea3e`, `31386219`)
+
+The R-tree replay (`sch/tree.rs`) inserts each item with the box that KiCad's `EE_RTREE::insert` sees at that moment.
+Two inserts used boxes that KiCad computes later.
+
+- A text inserted by the parser. `EESCHEMA_HELPERS::LoadSchematic` calls `SCHEMATIC::CreateDefaultScreens` before the
+  parse, so the current sheet is then an unnamed placeholder top-level sheet (screen file `untitled.kicad_sch`, page
+  "1", empty title block). `SCH_TEXT::GetShownText` resolves `${SHEETNAME}` to "" there, and `EDA_TEXT::GetTextBox`
+  keeps that box until the plot's `ClearCaches`. `PlotContext::text_shown_text_while_loading` resolves the sheet's
+  mandatory fields to "" and the title block variables on an empty title block; `ScreenTree::insert_parsed` uses it
+  for the parse insert and for `FixupEmbeddedData`. Evidence: ddmin (`D:/kelvin/oracle/plot-2/tools/reduce2.py`) cut
+  the `issue19646` `RESOLVER` sheet to 9 items (6 texts and 3 labels, `red19646-min.kicad_sch`), one of them the text
+  `${SHEETNAME}`. A probe that moved each item's box by up to 60 mm found no single box that gave KiCad's order; the
+  text `${SHEETNAME}` measured as "" gave it. `10a2be60`, which left the variables unresolved at parse time, is
+  replaced by `511aea3e`. Not ported, because no corpus file shows one: the other tokens (`#`, `##`, `SHEETPATH`,
+  project variables) at parse time; they stay unresolved.
+- A symbol of a file older than version 20221002. `LoadSchematic` changes fields after both
+  `UpdateLocalLibSymbolLinks` passes, without a re-insert: `SCH_SHEET_LIST::UpdateSymbolInstanceData` (reference,
+  value and footprint from `symbol_instances`), `FixLegacyPowerSymbolMismatches` and `MigrateSimModels`. So the parse
+  insert, the first `UpdateLocalLibSymbolLinks`, `FixupEmbeddedData` and the second `UpdateLocalLibSymbolLinks` see
+  the fields as the parser read them, and `UpdateAllScreenReferences` sees the final ones. `SchPlotSession` keeps a
+  copy of each symbol whose fields or prefix the fix-ups changed (`parsed_symbols`, from `load_schematic_with`), and
+  `ScreenTree::at_load` inserts that copy until the second link. Evidence: ddmin cut `legacy_rectifier` to 9 items
+  (a wire, a text, a label and 6 symbols, `redrect-min.kicad_sch`), and the SPICE sources there have a `Value` of ""
+  in the file and "SINE(0 1.5 1k 0 0 0 0)" in `symbol_instances`.
+
+Gates on the release build of `31386219` (`D:/kelvin/oracle/plot-2/xtask-o9.exe`, outputs
+`D:/kelvin/oracle/plot-2/gates/o9-*.txt`), `qa/data/eeschema` (113 roots); `o8` is `511aea3e`:
+
+| Format | Build | Equal | Pixels | Order | Style | Different |
+| --- | --- | --- | --- | --- | --- | --- |
+| SVG | f9133d18 | 207 | - | 5 | 15 | 1 |
+| SVG | 511aea3e | 209 | 1 | 5 | 12 | 1 |
+| SVG | 31386219 | 213 | 2 | 3 | 9 | 1 |
+| PDF | f9133d18 | 103 | - | - | - | 10 |
+| PDF | 31386219 | 108 | - | - | - | 5 |
+| PS | 511aea3e | 210 | - | 17 | - | 1 |
+| PS | 31386219 | 215 | - | 12 | - | 1 |
+| DXF | 31386219 | 215 | - | 12 | - | 1 |
+
+`issue19646` and the five legacy SPICE roots (`legacy_laser_driver`, `legacy_rectifier`, `legacy_sallen_key`,
+`legacy_sources`, `sources`) plot in KiCad's order in SVG, PS and DXF. The two SVG `Pixels` pages hold images
+(`issue19646` `OSC, RESET AND DEBUG`, `legacy_sources`). Demos: as before (SVG 132 equal and 20 in pixels, PDF 34, PS
+and DXF 152). Left: the tree order of `video`, `complex_hierarchy` and `test_hier_renaming` (files of versions
+20200512 and 20201015; SVG 3 `Order` and 9 `Style`, PS and DXF 12 `Order`, PDF 3 `Different`), `legacy_pot` (lane
+`schematic`), and the `issue19646` PDF (next paragraph).
+
+The `issue19646` PDF differed by one `/SMask` object. Its image is an RGBA PNG whose 568,192 pixels are all opaque.
+wxImage's PNG handler reads every PNG with an alpha channel and keeps the channel only when a pixel is not opaque, and
+`PDF_PLOTTER` writes an `/SMask` only for `HasAlpha()` or `HasMask()`. `png::decode` sets `has_alpha` the same way
+now (`4127cc9b`). Not ported, because no corpus image has it: an image whose alpha values are only 0 and 255, which
+wxImage turns into a mask colour (`HasMask()`) instead of an alpha channel. The corpus images are RGB, RGBA with
+partial alpha (the `jetson-agx-thor-baseboard` logos), or the `issue19646` image.

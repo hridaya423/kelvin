@@ -230,6 +230,28 @@ fn set_property_edits_as_the_properties_panel() {
     assert_eq!(net["value"]["name"], json!(""));
 }
 
+#[test]
+fn layer_properties_take_the_layers_that_the_properties_panel_offers() {
+    let mut engine = board("layer-limits", &format!("{}
+{}", track(), "(gr_line (start 1 2) (end 3 4) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"cccccccc-0000-4000-8000-000000000030\"))"));
+    let set = |engine: &mut Engine, id: &str, value: Value| engine.apply_batch(&[call("item.set", json!({ "id": id, "property": "Layer", "value": value }))]);
+    let offered = |engine: &Engine, id: &str| -> Vec<String> {
+        let listed = engine.query("item.properties", &json!({ "id": id })).unwrap();
+        let layer = listed["properties"].as_array().unwrap().iter().find(|property| property["name"] == "Layer").unwrap();
+        layer["choices"].as_array().unwrap().iter().map(|choice| choice["name"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(offered(&engine, TRACK), ["F.Cu", "B.Cu"]);
+    assert!(set(&mut engine, TRACK, json!("B.SilkS")).is_err());
+    assert!(set(&mut engine, TRACK, json!("In1.Cu")).is_err());
+    set(&mut engine, TRACK, json!("B.Cu")).unwrap();
+    let shape = "cccccccc-0000-4000-8000-000000000030";
+    let shape_layers = offered(&engine, shape);
+    assert!(shape_layers.contains(&"F.SilkS".to_string()) && shape_layers.contains(&"F.Cu".to_string()));
+    assert!(!shape_layers.contains(&"In1.Cu".to_string()));
+    assert!(set(&mut engine, shape, json!("In1.Cu")).is_err());
+    set(&mut engine, shape, json!("B.SilkS")).unwrap();
+}
+
 const SHAPE: &str = "cccccccc-0000-4000-8000-000000000020";
 const GROUP: &str = "cccccccc-0000-4000-8000-000000000021";
 const DIMENSION: &str = "cccccccc-0000-4000-8000-000000000022";

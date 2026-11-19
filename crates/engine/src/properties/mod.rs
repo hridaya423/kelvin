@@ -39,6 +39,25 @@ pub(crate) mod prelude {
     pub const D: Property = Property::DEFAULT;
 }
 
+/// The layers that `PCB_PROPERTIES_PANEL::updateLists` offers for a layer property: the board's enabled layers, or its
+/// enabled copper layers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerLimit {
+    Enabled,
+    EnabledCopper,
+}
+
+/// `PCB_PROPERTIES_PANEL::updateLists`: the property of the class that has its choices set to the enabled layers.
+pub fn layer_limit(owner: &str, name: &str) -> Option<LayerLimit> {
+    match (owner, name) {
+        ("BOARD_ITEM" | "PCB_SHAPE", "Layer") => Some(LayerLimit::Enabled),
+        ("BOARD_CONNECTED_ITEM" | "PCB_TUNING_PATTERN", "Layer")
+        | ("PAD" | "PCB_VIA", "Bottom Backdrill Must-Cut" | "Top Backdrill Must-Cut")
+        | ("PCB_VIA", "Layer Top" | "Layer Bottom") => Some(LayerLimit::EnabledCopper),
+        _ => None,
+    }
+}
+
 /// Every registered class, as `REGISTER_TYPE` creates it.
 pub fn all_classes() -> &'static [&'static Class] {
     tables::ALL

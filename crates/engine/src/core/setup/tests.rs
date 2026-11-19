@@ -401,6 +401,7 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         ("field_name_templates", "field_name_templates.set"),
         ("pin_map", "pin_map.set"),
         ("bus_aliases", "bus_aliases.set"),
+        ("bom_presets", "bom_presets.set"),
     ];
     for project in ["pic_programmer", "video", "complex_hierarchy"] {
         let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };
@@ -613,4 +614,24 @@ fn bus_aliases_split_member_words_keep_name_order_and_refuse_a_repeated_name() {
     assert_eq!(error.error.to_string(), "argument `aliases[1].name`: Alias name 'ADDR' already in use.");
     engine.undo().unwrap();
     assert!(engine.design().bus_aliases.is_empty());
+}
+
+#[test]
+fn bom_presets_write_kicads_preset_form_and_keep_an_absent_list() {
+    use crate::settings::bom_settings::{BomFmtPreset, BomPreset};
+    use crate::settings::params::ParamValue;
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "bom-presets") else { return };
+    let mut preset = BomPreset::grouped_by_value().to_json();
+    preset["name"] = json!("Assembly");
+    let mut format = BomFmtPreset::csv().to_json();
+    format["name"] = json!("Supplier CSV");
+    apply(&mut engine, "bom_presets.set", json!({ "bom_presets": [preset.clone()], "bom_fmt_presets": [format] }));
+    apply(&mut engine, "bom_presets.set", json!({ "bom_fmt_presets": [] }));
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    assert_eq!(file["schematic"]["bom_presets"], json!([preset]));
+    assert_eq!(file["schematic"]["bom_fmt_presets"], json!([]));
+    let page = engine.query("setup", &json!({ "page": "bom_presets" })).unwrap();
+    assert_eq!(page["bom_presets"][0]["name"], "Assembly");
+    let error = engine.apply_batch(&[Call { command: "bom_presets.set".into(), args: json!({ "bom_presets": [{ "name": "Half" }] }) }]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `bom_presets`: the list holds presets in the form that the setup query returns");
 }

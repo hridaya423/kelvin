@@ -14,6 +14,8 @@ use crate::shell::State;
 use crate::theme::{radius, text as ty};
 
 const WIDTH: f32 = 520.0;
+/// `m_BomFmtPresetsOpt`: the second import option of the BOM Presets page.
+const BOM_FORMATS: &str = "BOM format presets";
 
 pub struct Import {
     pub path: TextEdit,
@@ -52,6 +54,9 @@ fn options(d: &Dialog) -> Vec<&'static str> {
     for page in &d.pages {
         if !page.import.is_empty() && !out.contains(&page.import) {
             out.push(page.import);
+            if matches!(page.body, Body::BomPresets(_)) {
+                out.push(BOM_FORMATS);
+            }
         }
     }
     if matches!(d.kind, Kind::Board) {
@@ -111,11 +116,14 @@ fn run(s: &mut State) {
     let chosen: Vec<&'static str> = offered.into_iter().zip(&import.chosen).filter(|(_, on)| **on).map(|(o, _)| o).collect();
     let (kind, units) = (d.kind, d.units);
     for page in &mut d.pages {
-        if chosen.contains(&page.import)
+        let presets = chosen.contains(&page.import);
+        let formats = matches!(page.body, Body::BomPresets(_)) && chosen.contains(&BOM_FORMATS);
+        if (presets || formats)
             && let Some(value) = read_page(page.query, &file, board.as_ref().map(|board| (path.as_ref(), board)))
         {
             match &mut page.body {
                 Body::SchFormatting(draft) => draft.import(&value),
+                Body::BomPresets(draft) => draft.import(&value, presets, formats),
                 body => *body = fill(kind, page.query, &value, units),
             }
         }

@@ -1115,6 +1115,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         crate::setup::scene_field_names(s);
     }),
     ("schematic-setup-pinmap", |s| setup_page(s, Action::SchematicSetup, "Pin Conflicts Map")),
+    ("schematic-setup-bom", |s| {
+        setup_page(s, Action::SchematicSetup, "BOM Presets");
+        crate::setup::scene_bom_presets(s);
+    }),
     ("schematic-setup-buses", |s| {
         setup_page(s, Action::SchematicSetup, "Bus Alias Definitions");
         crate::setup::scene_buses(s);

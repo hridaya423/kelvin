@@ -155,8 +155,12 @@ impl Sheets {
         box_of(scene, &self.items[item].handles)
     }
 
+    /// The box of the items in `ids`, and of the frame of the entered group, whose name tab lies above its members.
     pub fn bounds(&self, scene: &Scene, ids: &HashSet<Kiid>) -> Option<(V2, V2)> {
-        (0..self.items.len()).filter(|&k| ids.contains(&self.items[k].uuid)).filter_map(|k| self.bounds_of(scene, k)).reduce(join)
+        (0..self.items.len())
+            .filter(|&k| ids.contains(&self.items[k].uuid) || (!ids.is_empty() && self.entered == Some(self.items[k].uuid)))
+            .filter_map(|k| self.bounds_of(scene, k))
+            .reduce(join)
     }
 
     /// Selected items draw bright and the rest dims; with no selection everything draws as usual. A selected item's fill

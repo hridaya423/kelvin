@@ -1423,6 +1423,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         s.set_view(View::Schematic);
     }),
+    ("sheet-plain", |s| s.set_view(View::Schematic)),
+    ("sheet-group-selected", |s| groups::scene(s, false, false)),
+    ("sheet-group-entered", |s| groups::scene(s, false, true)),
+    ("sheet-group-inner", |s| groups::scene(s, true, false)),
     ("sheet-directive", |s| sheets::show_sheet_with(s, sheets::directive_label)),
     ("sheet-directive-hidden", |s| {
         sheets::show_sheet_with(s, sheets::directive_label);

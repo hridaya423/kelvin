@@ -9,10 +9,38 @@ use rune::{Color, Drag, El, LineCap, Mods, Phase, Shape, canvas};
 use serde_json::{Value, json};
 
 use super::super::keymap::Action;
-use super::super::State;
+use super::super::{BOARD, State};
 use super::super::model::LayerId;
 use super::grid::{self, Anchor, Snapper};
 use super::{Active, editor, screen, world};
+
+/// `PNS::ROUTING_MODE` as the mode actions of the routing tool choose it.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Mode {
+    MarkObstacles,
+    Shove,
+    #[default]
+    Walkaround,
+}
+
+impl Mode {
+    fn name(self) -> &'static str {
+        match self {
+            Mode::MarkObstacles => "mark_obstacles",
+            Mode::Shove => "shove",
+            Mode::Walkaround => "walkaround",
+        }
+    }
+
+    /// `ROUTER_TOOL::CycleRouterMode`: mark obstacles, shove, walkaround, and again.
+    fn next(self) -> Mode {
+        match self {
+            Mode::MarkObstacles => Mode::Shove,
+            Mode::Shove => Mode::Walkaround,
+            Mode::Walkaround => Mode::MarkObstacles,
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct Route {
@@ -82,6 +110,19 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::RouteAttemptFinish => ("route.attempt_finish", json!({})),
         Action::RouteContinueFromEnd => ("route.continue_from_end", json!({})),
         Action::RouteFinish => ("route.finish", json!({})),
+        Action::RouteModeShove | Action::RouteModeWalkaround | Action::RouteModeHighlight | Action::RouteModeCycle => {
+            let mode = match a {
+                Action::RouteModeShove => Mode::Shove,
+                Action::RouteModeWalkaround => Mode::Walkaround,
+                Action::RouteModeHighlight => Mode::MarkObstacles,
+                _ => s.tools.router_mode.next(),
+            };
+            s.tools.router_mode = mode;
+            if !routing {
+                return true;
+            }
+            ("route.set_mode", json!({ "mode": mode.name() }))
+        }
         Action::LayerNext if routing => ("route.switch_layer", json!({ "direction": "next" })),
         Action::LayerPrev if routing => ("route.switch_layer", json!({ "direction": "prev" })),
         Action::LayerTop if routing => ("route.switch_layer", json!({ "layer": "F.Cu" })),
@@ -114,6 +155,9 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
     let Some(engine) = s.engine.as_mut() else { return false };
     let result = engine.route_step(name, &args);
     let preview = engine.route_preview().unwrap_or_default();
+    if let Some(pcb) = s.pcb.as_mut() {
+        pcb.hide(&mut s.canvases[BOARD].scene, &preview.hidden);
+    }
     match result {
         Ok(step) => {
             if let Some(row) = s.doc.layers.iter().find(|l| l.name == step.layer) {
@@ -148,7 +192,8 @@ fn begin(s: &mut State) {
     let Some(&(cursor, _)) = route(s).and_then(|r| r.cursor.as_ref()) else { return };
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
     let via = route(s).is_some_and(|r| std::mem::take(&mut r.start_with_via));
-    step(s, "route.start", json!({ "at": at(s, cursor), "layer": layer, "via": via }));
+    let mode = s.tools.router_mode.name();
+    step(s, "route.start", json!({ "at": at(s, cursor), "layer": layer, "via": via, "mode": mode }));
 }
 
 /// The pointer over the canvas: the cursor snaps, and the head follows it.

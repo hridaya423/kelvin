@@ -12,7 +12,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::settings::color4d::Color4d;
 
-pub use color::{HighContrastMode, ItemClass, Paint, Palette, RenderSettings};
+pub use color::{HighContrastMode, ItemClass, Opacities, Paint, Palette, RenderSettings};
 pub use layers::Visibility;
 pub use paint::{board_items, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
 
@@ -29,6 +29,9 @@ pub struct ViewOptions {
     pub high_contrast: HighContrastMode,
     pub flipped: bool,
     pub palette: Palette,
+    pub opacity: Opacities,
+    /// A user's colour theme, which replaces the palette's colours and keeps its painter rules.
+    pub theme: Option<std::sync::Arc<HashMap<i32, Color4d>>>,
 }
 
 impl Default for ViewOptions {
@@ -40,6 +43,8 @@ impl Default for ViewOptions {
             high_contrast: HighContrastMode::Normal,
             flipped: false,
             palette: Palette::Kelvin,
+            opacity: Opacities::default(),
+            theme: None,
         }
     }
 }
@@ -58,6 +63,7 @@ pub struct BoardScene {
     pixels_per_nm: f64,
     layers: HashMap<(i32, Paint), LayerId>,
     items: HashMap<ItemId, Entry>,
+    owners: Vec<Option<ItemId>>,
     bounds: Option<(V2, V2)>,
 }
 
@@ -138,6 +144,7 @@ impl BoardScene {
             pixels_per_nm,
             layers: HashMap::new(),
             items: HashMap::new(),
+            owners: Vec::new(),
             bounds: None,
         };
         for item in board_items(board) {
@@ -148,8 +155,12 @@ impl BoardScene {
     }
 
     fn settings_for(view: &ViewOptions) -> RenderSettings {
-        let mut s = RenderSettings::new(view.palette);
+        let mut s = match &view.theme {
+            Some(theme) => RenderSettings::load(view.palette, theme),
+            None => RenderSettings::new(view.palette),
+        };
         s.set_active_layer(view.active_layer, view.high_contrast);
+        s.opacity = view.opacity;
         s
     }
 
@@ -177,6 +188,11 @@ impl BoardScene {
 
     pub fn handles(&self, item: ItemId) -> &[Handle] {
         self.items.get(&item).map_or(&[], |e| e.handles.as_slice())
+    }
+
+    /// The item that painted `handle`.
+    pub fn item_of(&self, handle: Handle) -> Option<ItemId> {
+        self.owners.get(handle.0 as usize).copied().flatten()
     }
 
     pub fn set_emphasis(&mut self, item: ItemId, emphasis: Emphasis) {
@@ -221,6 +237,7 @@ impl BoardScene {
         if let Some(old) = self.items.remove(&item) {
             for h in old.handles {
                 self.scene.remove(h);
+                self.owners[h.0 as usize] = None;
             }
         }
         self.paint(board, inputs, item);
@@ -248,7 +265,12 @@ impl BoardScene {
                 Some((lo, hi)) => (V2::new(lo.x.min(b.0.x), lo.y.min(b.0.y)), V2::new(hi.x.max(b.1.x), hi.y.max(b.1.y))),
             });
             let id = self.layer_for(layer, paint);
-            handles.push(self.scene.insert(id, &shape));
+            let handle = self.scene.insert(id, &shape);
+            if self.owners.len() <= handle.0 as usize {
+                self.owners.resize(handle.0 as usize + 1, None);
+            }
+            self.owners[handle.0 as usize] = Some(item);
+            handles.push(handle);
         }
         let lod_deps = if lods.1 > 0.0 { deps::ZOOM } else { 0 };
         self.items.insert(item, Entry { handles, deps: item_deps | lod_deps, lods });
@@ -308,9 +330,17 @@ impl BoardScene {
         self.restyle();
     }
 
-    pub fn set_palette(&mut self, palette: Palette) {
+    pub fn set_palette(&mut self, palette: Palette, theme: Option<std::sync::Arc<HashMap<i32, Color4d>>>) {
         self.view.palette = palette;
+        self.view.theme = theme;
         self.settings = BoardScene::settings_for(&self.view);
+        self.restyle();
+    }
+
+    /// The per-type opacities of `PCB_DISPLAY_OPTIONS`, which change only the layer colours.
+    pub fn set_opacity(&mut self, opacity: Opacities) {
+        self.view.opacity = opacity;
+        self.settings.opacity = opacity;
         self.restyle();
     }
 

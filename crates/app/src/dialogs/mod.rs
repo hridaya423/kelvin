@@ -1,0 +1,140 @@
+// Port of KiCad 10.0.8 common/dialog_shim.cpp (SaveControlState, LoadControlState) for the dialogs that set the
+// arguments of one engine command.
+
+pub mod pcb;
+
+use std::collections::HashMap;
+
+use kelvin_engine::core::ArgDef;
+use kelvin_engine::project::user_settings_dir;
+use kelvin_engine::settings::common_settings::new_common_settings;
+use serde_json::{Map, Value};
+
+use crate::shell::State;
+use crate::shell::palette::form::{self, Form};
+
+pub type Values = Map<String, Value>;
+
+/// One control of a KiCad dialog. `def` gives its kind, its unit (a length when the description names nanometres,
+/// degrees when it names degrees) and KiCad's first value.
+pub struct Control {
+    pub def: ArgDef,
+    pub label: &'static str,
+    pub section: &'static str,
+    pub help: &'static str,
+    pub choices: &'static [&'static str],
+}
+
+impl Control {
+    pub const fn new(def: ArgDef, label: &'static str, section: &'static str) -> Control {
+        Control { def, label, section, help: "", choices: &[] }
+    }
+
+    pub const fn help(self, help: &'static str) -> Control {
+        Control { help, ..self }
+    }
+
+    pub const fn choices(self, choices: &'static [&'static str]) -> Control {
+        Control { choices, ..self }
+    }
+}
+
+/// A KiCad dialog that sets the arguments of one engine command.
+pub struct Dialog {
+    pub title: &'static str,
+    pub command: &'static str,
+    pub controls: &'static [Control],
+    /// The command's arguments from the control values and the selected items.
+    pub args: fn(&Values, &[String]) -> Values,
+    /// Engine arguments whose errors show at a control of another name.
+    pub renamed: &'static [(&'static str, &'static str)],
+    pub shown: fn(&Values, &str) -> bool,
+    /// Runs after a switch or a choice changes, and with an empty name when the dialog opens.
+    pub changed: fn(&mut Form, &str),
+    /// The key of the remembered state: KiCad's `m_hash_key`, else the title.
+    pub key: fn(&Form) -> String,
+    /// The dialog's own refusal of the values, at a control.
+    pub check: fn(&Values) -> Option<(&'static str, String)>,
+}
+
+impl Dialog {
+    pub fn control(&self, arg: &str) -> Option<&'static str> {
+        let renamed = self.renamed.iter().find(|(from, _)| *from == arg).map(|(_, to)| *to);
+        renamed.or_else(|| self.controls.iter().find(|c| c.def.name == arg).map(|c| c.def.name))
+    }
+
+    pub fn of_command(command: &str) -> Option<&'static Dialog> {
+        pcb::DIALOGS.iter().copied().find(|d| d.command == command)
+    }
+}
+
+pub fn unchanged(_: &mut Form, _: &str) {}
+
+pub fn no_check(_: &Values) -> Option<(&'static str, String)> {
+    None
+}
+
+pub fn title_key(form: &Form) -> String {
+    form.dialog.map_or_else(String::new, |d| d.title.to_owned())
+}
+
+/// Opens the dialog over the view for the items that the view shows selected, with the values it had when it closed.
+pub fn open(s: &mut State, dialog: &'static Dialog) {
+    let Some(mut form) = Form::of_dialog(s, dialog) else { return };
+    if form.ids.is_empty() {
+        s.toast(dialog.title, "Select the items first.", false);
+        return;
+    }
+    (dialog.changed)(&mut form, "");
+    let key = (dialog.key)(&form);
+    if let Some(saved) = memory(s).get(&key) {
+        form.restore(saved);
+    }
+    s.ui.palette_open = true;
+    s.palette.form = Some(form);
+    form::check(s);
+}
+
+/// `DIALOG_SHIM::SaveControlState`, which runs whenever a dialog closes: the values go to the session and to
+/// `kicad_common.json`.
+pub fn remember(s: &mut State) {
+    let Some((dialog, form)) = s.palette.form.as_ref().and_then(|f| Some((f.dialog?, f))) else { return };
+    let key = (dialog.key)(form);
+    let saved = form.saved();
+    if !rune::is_headless() && !cfg!(test) {
+        write_settings(&key, &saved);
+    }
+    memory(s).entry(key).or_default().extend(saved);
+}
+
+fn memory(s: &mut State) -> &mut HashMap<String, Values> {
+    s.palette.dialogs.get_or_insert_with(|| if rune::is_headless() || cfg!(test) { HashMap::new() } else { read_settings() })
+}
+
+fn read_settings() -> HashMap<String, Values> {
+    let mut common = new_common_settings();
+    let _ = common.load_from_file(user_settings_dir().as_deref());
+    let Value::Object(dialogs) = common.values.dialog_controls else { return HashMap::new() };
+    dialogs.into_iter().filter_map(|(key, value)| Some((key, value.as_object()?.clone()))).collect()
+}
+
+fn write_settings(key: &str, saved: &Values) {
+    let Some(dir) = user_settings_dir() else { return };
+    let mut common = new_common_settings();
+    let _ = common.load_from_file(Some(&dir));
+    merge(&mut common.values.dialog_controls, key, saved);
+    common.save_to_file(Some(&dir), false);
+}
+
+/// `dialog.controls` keeps the controls of each dialog under its key; a save replaces the controls it names.
+pub(crate) fn merge(controls: &mut Value, key: &str, saved: &Values) {
+    if !controls.is_object() {
+        *controls = Value::Object(Map::new());
+    }
+    let dialogs = controls.as_object_mut().expect("controls is an object");
+    let entry = dialogs.entry(key).or_insert_with(|| Value::Object(Map::new()));
+    if !entry.is_object() {
+        *entry = Value::Object(Map::new());
+    }
+    entry.as_object_mut().expect("the entry is an object").extend(saved.clone());
+}

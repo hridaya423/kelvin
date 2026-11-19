@@ -5,6 +5,7 @@ pub enum LayerPalette {
     Kelvin,
     KiCad,
     KiCadClassic,
+    User,
 }
 
 impl LayerPalette {
@@ -15,13 +16,14 @@ impl LayerPalette {
             LayerPalette::Kelvin => "Kelvin",
             LayerPalette::KiCad => "KiCad",
             LayerPalette::KiCadClassic => "KiCad Classic",
+            LayerPalette::User => "User",
         }
     }
 
     pub fn board(self) -> Palette {
         match self {
             LayerPalette::Kelvin => Palette::Kelvin,
-            LayerPalette::KiCad => Palette::KiCad,
+            LayerPalette::KiCad | LayerPalette::User => Palette::KiCad,
             LayerPalette::KiCadClassic => Palette::KiCadClassic,
         }
     }

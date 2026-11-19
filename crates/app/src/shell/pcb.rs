@@ -4,25 +4,35 @@ use std::time::Instant;
 
 use kelvin_app::canvas::fit_scale;
 use kelvin_engine::geom::V2;
+use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::connectivity::{ConnectivityData, UnconnectedEdge};
 use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::settings::color4d::Color4d;
-use kelvin_engine::settings::layer_ids::LAYER_RATSNEST;
+use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
-use kelvin_render::pcb::{BoardScene, Inputs, ItemId, Palette, ViewOptions, board_items};
-use kelvin_render::{Emphasis, LayerId, LayerStyle, Scene, Shape};
+use kelvin_render::pcb::{BoardScene, HighContrastMode, Inputs, ItemId, Opacities, Palette, ViewOptions, Visibility, board_items};
+use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
 use rune::Waker;
 
-use super::model::LayerRow;
+use super::POINTS_PER_INCH;
+use super::layers_panel::colors::Theme;
+use super::model::{LayerRow, Severity};
 use super::sheets::{box_of, join};
+use super::tools::engine_item;
 
 const REPAINT_ZOOM_STEP: f64 = 0.05;
 /// `CROSS_SIZE` of pcbnew/ratsnest/ratsnest_view_item.cpp: the half size of the cross for an edge of zero length.
 const CROSS_SIZE: i32 = 200_000;
+/// `MarkerShapeCorners` of common/marker_base.cpp, in units of the marker scale.
+pub(super) const MARKER_SHAPE: [(i32, i32); 9] = [(0, 0), (8, 1), (4, 3), (13, 8), (9, 9), (8, 13), (3, 4), (1, 8), (0, 0)];
+/// `SCALING_FACTOR` of pcbnew/pcb_marker.cpp: 0.1625 mm.
+const MARKER_SCALE_NM: f64 = 162_500.0;
+const MARKER_LAYERS: [i32; 3] = [LAYER_MARKER_SHADOWS, LAYER_DRC_WARNING, LAYER_DRC_ERROR];
 
 /// The board view: KiCad's board painter as an incremental scene. The board canvas holds the scene; each change hands it
 /// back to the builder for the call.
@@ -31,8 +41,18 @@ pub struct Pcb {
     inputs: Inputs,
     highlighted: Vec<(ItemId, Emphasis)>,
     ratsnest: LayerId,
+    edges: Vec<UnconnectedEdge>,
+    /// The scene layers of `MARKER_LAYERS`.
+    marker_layers: [LayerId; 3],
+    markers: Vec<(V2, Severity)>,
+    marker_shapes: Vec<Handle>,
     /// The box that zoom-to-fit frames: the board outline, else everything drawn.
     pub extent: (V2, V2),
+    /// Each footprint's `GetBoundingBox( false )` and `GetBoundingBox( true )` in board coordinates, as `FOOTPRINT`
+    /// caches them.
+    footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
+    /// Each id that a selection can hold, with its place in board order and the painted items that it lights.
+    picks: HashMap<Kiid, (usize, Vec<ItemId>)>,
 }
 
 /// What the board view takes from connectivity: the pads and vias without copper on their unconnected layers, and the
@@ -50,7 +70,7 @@ pub fn spawn_connectivity(mut board: Board, waker: Option<Waker>) -> Receiver<Co
         .name("kelvin-connectivity".into())
         .spawn(move || {
             let started = Instant::now();
-            let mut connectivity = ConnectivityData::build(&mut board);
+            let connectivity = ConnectivityData::build(&mut board);
             let inputs = Inputs::from_connectivity(&board, &connectivity);
             let edges = connectivity.unconnected_edges();
             eprintln!("kelvin: connectivity {:.0} ms, {} ratsnest lines", started.elapsed().as_secs_f64() * 1000.0, edges.len());
@@ -69,11 +89,59 @@ impl Pcb {
         let inputs = Inputs::default();
         let outline = outline_box(board);
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, margin));
+        let outline = outline.map(|(lo, hi)| if view.flipped { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) });
         let mut builder = BoardScene::build(board, &inputs, view, zoom);
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
-        let ratsnest = scene.add_layer(ratsnest_style(&builder));
-        (Pcb { builder, inputs, highlighted: Vec::new(), ratsnest, extent }, scene)
+        let (ratsnest, marker_layers) = add_view_layers(&builder, &mut scene);
+        scene.build_hit_index();
+        let pcb = Pcb {
+            builder,
+            inputs,
+            highlighted: Vec::new(),
+            ratsnest,
+            edges: Vec::new(),
+            marker_layers,
+            markers: Vec::new(),
+            marker_shapes: Vec::new(),
+            extent,
+            footprint_boxes: board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false), footprint_bbox(board, fp, true))).collect(),
+            picks: picks(board),
+        };
+        (pcb, scene)
+    }
+
+    /// Shows `markers`, the DRC violations with their severity, instead of the ones before.
+    pub fn mark(&mut self, scene: &mut Scene, markers: Vec<(V2, Severity)>) {
+        self.markers = markers;
+        self.draw_markers(scene);
+    }
+
+    /// `PCB_PAINTER::draw( PCB_MARKER* )`: the marker shape filled on its severity's layer and stroked on the shadow
+    /// layer, at the scale that `PCB_MARKER::SetZoom( 1 / sqrt( zoom ) )` gives it.
+    fn draw_markers(&mut self, scene: &mut Scene) {
+        for handle in self.marker_shapes.drain(..) {
+            scene.remove(handle);
+        }
+        let zoom = self.builder.pixels_per_nm() * 25.4e6 / POINTS_PER_INCH;
+        let scale = (MARKER_SCALE_NM / zoom.sqrt()) as i32;
+        let [shadow, warning, error] = self.marker_layers;
+        let side = self.side();
+        for &(at, severity) in &self.markers {
+            let outline: Vec<V2> = MARKER_SHAPE.iter().map(|&(x, y)| side(at + V2::new(x * scale, y * scale))).collect();
+            let fill = if severity == Severity::Error { error } else { warning };
+            self.marker_shapes.push(scene.insert(shadow, &Shape::Polyline { points: outline.clone(), width: scale }));
+            self.marker_shapes.push(scene.insert(fill, &Shape::Polygon { outline, holes: Vec::new() }));
+        }
+        for &handle in &self.marker_shapes {
+            scene.set_emphasis(handle, Emphasis::Keep);
+        }
+    }
+
+    /// A board point as the scene draws it: mirrored about the y axis while the board view is flipped.
+    pub(super) fn side(&self) -> impl Fn(V2) -> V2 + use<> {
+        let flipped = self.builder.view().flipped;
+        move |p: V2| if flipped { V2::new(-p.x, p.y) } else { p }
     }
 
     /// Paints the pads and vias that lose copper on unconnected layers again, and draws the ratsnest.
@@ -86,8 +154,14 @@ impl Pcb {
                 b.update_item(board, inputs, item);
             }
         });
-        for edge in connected.edges.iter().filter(|e| e.visible) {
-            draw_ratsnest_edge(scene, self.ratsnest, edge.source_pos, edge.target_pos);
+        self.edges = connected.edges;
+        self.draw_ratsnest(scene);
+    }
+
+    fn draw_ratsnest(&self, scene: &mut Scene) {
+        let side = self.side();
+        for edge in self.edges.iter().filter(|e| e.visible) {
+            draw_ratsnest_edge(scene, self.ratsnest, side(edge.source_pos), side(edge.target_pos));
         }
     }
 
@@ -108,20 +182,65 @@ impl Pcb {
             return false;
         }
         self.with(scene, |b, inputs| b.set_zoom(board, inputs, points_per_nm));
+        self.draw_markers(scene);
         true
     }
 
-    pub fn show(&mut self, scene: &mut Scene, board: &Board, layers: Lset, active: i32, palette: Palette) {
+    pub fn show(&mut self, scene: &mut Scene, board: &Board, layers: Lset, active: i32, palette: Palette, theme: Option<Theme>) {
         self.with(scene, |b, inputs| {
             let mut visibility = b.view().visibility.clone();
             visibility.layers = layers;
             b.set_visibility(board, inputs, visibility);
             b.set_active_layer(board, inputs, active, b.view().high_contrast);
-            if b.view().palette != palette {
-                b.set_palette(palette);
+            if b.view().palette != palette || b.view().theme != theme {
+                b.set_palette(palette, theme);
             }
         });
-        scene.set_layer_style(self.ratsnest, ratsnest_style(&self.builder));
+        self.style_view_layers(scene);
+    }
+
+    fn style_view_layers(&self, scene: &mut Scene) {
+        scene.set_layer_style(self.ratsnest, view_layer_style(&self.builder, LAYER_RATSNEST));
+        for (id, layer) in self.marker_layers.into_iter().zip(MARKER_LAYERS) {
+            scene.set_layer_style(id, view_layer_style(&self.builder, layer));
+        }
+    }
+
+    /// The layers panel's options: hidden objects, per-type opacity, and how inactive layers draw.
+    pub fn appear(&mut self, scene: &mut Scene, board: &Board, hidden: &HashSet<i32>, opacity: Opacities, mode: HighContrastMode) {
+        self.with(scene, |b, inputs| {
+            let visibility = Visibility { hidden_elements: hidden.clone(), ..b.view().visibility.clone() };
+            b.set_visibility(board, inputs, visibility);
+            b.set_active_layer(board, inputs, b.view().active_layer, mode);
+            if b.view().opacity != opacity {
+                b.set_opacity(opacity);
+            }
+        });
+        self.style_view_layers(scene);
+    }
+
+    /// `PCB_BASE_FRAME::SetDisplayOptions` with `m_FlipBoardView` changed: the scene and the ratsnest drawn mirrored.
+    pub fn flip(&mut self, scene: &mut Scene, board: &Board, flipped: bool) {
+        let view = ViewOptions { flipped, ..self.builder.view().clone() };
+        let dim = scene.dim_normal;
+        self.with(scene, |b, inputs| b.set_view(board, inputs, view));
+        scene.dim_normal = dim;
+        let (lo, hi) = self.extent;
+        self.extent = (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y));
+        (self.ratsnest, self.marker_layers) = add_view_layers(&self.builder, scene);
+        self.marker_shapes.clear();
+        self.draw_ratsnest(scene);
+        self.draw_markers(scene);
+        scene.build_hit_index();
+    }
+
+    /// `FOOTPRINT::GetBoundingBox( include_text )` of footprint `f`, in scene coordinates.
+    pub fn footprint_box(&self, f: usize, include_text: bool) -> Option<(V2, V2)> {
+        let (body, all) = self.footprint_boxes[f];
+        let b = if include_text { all } else { body }?;
+        let side = self.side();
+        let (a, c) = (side(V2::new(b.left(), b.top())), side(V2::new(b.right(), b.bottom())));
+        Some((V2::new(a.x.min(c.x), a.y.min(c.y)), V2::new(a.x.max(c.x), a.y.max(c.y))))
     }
 
     pub fn step_layer_alpha(&mut self, scene: &mut Scene, layer: i32, up: bool) -> bool {
@@ -134,18 +253,26 @@ impl Pcb {
         self.builder.settings().layer_color(layer)
     }
 
-    /// The selected item under `at`: the smallest one whose primitives pass within `slop`. A footprint's pads, graphics
-    /// and fields select the footprint.
-    pub fn item_at(&self, scene: &Scene, board: &Board, at: V2, slop: i32) -> Option<Kiid> {
-        self.smallest_at(scene, board, at, slop, |item| owner(board, item))
+    /// Whether the view shows the element layer `layer`, such as `LAYER_FOOTPRINTS_BK`.
+    pub fn element_visible(&self, layer: i32) -> bool {
+        self.builder.view().visibility.is_view_layer_visible(layer)
+    }
+
+    pub fn item_of(&self, handle: Handle) -> Option<ItemId> {
+        self.builder.item_of(handle)
+    }
+
+    pub fn handles(&self, item: ItemId) -> &[Handle] {
+        self.builder.handles(item)
     }
 
     /// What `of` gives for the smallest item, among those it gives a value for, whose primitives pass within `slop`.
-    fn smallest_at<T>(&self, scene: &Scene, board: &Board, at: V2, slop: i32, of: impl Fn(ItemId) -> Option<T>) -> Option<T> {
-        let hits: HashSet<_> = scene.hit_test(at, slop).into_iter().collect();
-        board_items(board)
+    fn smallest_at<T>(&self, scene: &Scene, at: V2, slop: i32, of: impl Fn(ItemId) -> Option<T>) -> Option<T> {
+        let mut items: Vec<ItemId> = scene.hit_test(at, slop).into_iter().filter_map(|(h, _)| self.builder.item_of(h)).collect();
+        items.sort();
+        items.dedup();
+        items
             .into_iter()
-            .filter(|&item| self.builder.handles(item).iter().any(|h| hits.contains(h)))
             .filter_map(|item| {
                 let (lo, hi) = box_of(scene, self.builder.handles(item))?;
                 Some((i128::from(hi.x - lo.x) * i128::from(hi.y - lo.y), of(item)?))
@@ -154,33 +281,29 @@ impl Pcb {
             .map(|(_, value)| value)
     }
 
-    /// The items whose boxes lie inside `lo`..`hi`, or touch it when `touching`.
-    pub fn items_in(&self, scene: &Scene, board: &Board, lo: V2, hi: V2, touching: bool) -> Vec<Kiid> {
-        let mut boxes: HashMap<Kiid, (V2, V2)> = HashMap::new();
-        for item in board_items(board) {
-            let (Some(id), Some(b)) = (owner(board, item), box_of(scene, self.builder.handles(item))) else { continue };
-            boxes.entry(id).and_modify(|a| *a = join(*a, b)).or_insert(b);
-        }
-        boxes
-            .into_iter()
-            .filter(|&(_, (a, b))| {
-                if touching { a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y } else { a.x >= lo.x && b.x <= hi.x && a.y >= lo.y && b.y <= hi.y }
-            })
-            .map(|(id, _)| id)
-            .collect()
+    /// The painted items that a selection of `id` lights.
+    pub fn painted(&self, id: &Kiid) -> &[ItemId] {
+        self.picks.get(id).map_or(&[], |(_, items)| items)
     }
 
-    pub fn bounds(&self, scene: &Scene, board: &Board, ids: &HashSet<Kiid>) -> Option<(V2, V2)> {
-        board_items(board)
-            .into_iter()
-            .filter(|&item| owner(board, item).is_some_and(|id| ids.contains(&id)))
-            .filter_map(|item| box_of(scene, self.builder.handles(item)))
-            .reduce(join)
+    fn picked<'a>(&'a self, ids: &'a HashSet<Kiid>) -> impl Iterator<Item = ItemId> + 'a {
+        ids.iter().filter_map(|id| self.picks.get(id)).flat_map(|(_, items)| items.iter().copied())
+    }
+
+    pub fn bounds(&self, scene: &Scene, ids: &HashSet<Kiid>) -> Option<(V2, V2)> {
+        self.picked(ids).filter_map(|item| box_of(scene, self.builder.handles(item))).reduce(join)
+    }
+
+    /// The ids among `ids` that name items on the board, in board order.
+    pub fn on_board(&self, ids: &HashSet<Kiid>) -> Vec<Kiid> {
+        let mut found: Vec<(usize, Kiid)> = ids.iter().filter_map(|&id| Some((self.picks.get(&id)?.0, id))).collect();
+        found.sort_unstable();
+        found.into_iter().map(|(_, id)| id).collect()
     }
 
     /// The net under `at`: the net of the smallest pad, track, via, or zone whose primitives pass within `slop`.
     pub fn net_at(&self, scene: &Scene, board: &Board, at: V2, slop: i32) -> Option<i32> {
-        self.smallest_at(scene, board, at, slop, |item| net_of(board, item).filter(|&n| n > 0))
+        self.smallest_at(scene, at, slop, |item| net_of(board, item).filter(|&n| n > 0))
     }
 
     /// The box around the items of net `code`.
@@ -191,18 +314,12 @@ impl Pcb {
     /// Selected items and the items of the highlighted net draw bright and the rest dims; with neither, everything draws
     /// as usual. The zones of the highlighted net keep their colour, so that a plane does not turn into a pale slab.
     pub fn emphasize(&mut self, scene: &mut Scene, board: &Board, selected: &HashSet<Kiid>, net: Option<i32>) {
-        let lit: Vec<(ItemId, Emphasis)> = board_items(board)
-            .into_iter()
-            .filter_map(|item| {
-                if owner(board, item).is_some_and(|id| selected.contains(&id)) {
-                    Some((item, Emphasis::Highlight))
-                } else if net.is_some() && net_of(board, item) == net {
-                    Some((item, if matches!(item, ItemId::Zone(_) | ItemId::FpZone(..)) { Emphasis::Keep } else { Emphasis::Highlight }))
-                } else {
-                    None
-                }
-            })
-            .collect();
+        let mut lit: Vec<(ItemId, Emphasis)> = self.picked(selected).map(|item| (item, Emphasis::Highlight)).collect();
+        if net.is_some() {
+            let picked: HashSet<ItemId> = lit.iter().map(|&(item, _)| item).collect();
+            let on_net = board_items(board).into_iter().filter(|item| !picked.contains(item) && net_of(board, *item) == net);
+            lit.extend(on_net.map(|item| (item, if matches!(item, ItemId::Zone(_) | ItemId::FpZone(..)) { Emphasis::Keep } else { Emphasis::Highlight })));
+        }
         let any = !lit.is_empty();
         let dark = std::mem::replace(&mut self.highlighted, lit);
         self.with(scene, |b, _| {
@@ -214,11 +331,18 @@ impl Pcb {
     }
 }
 
-/// `RATSNEST_VIEW_ITEM::ViewDraw`'s colour for a net without its own: `LAYER_RATSNEST`.
-fn ratsnest_style(builder: &BoardScene) -> LayerStyle {
-    let c = builder.settings().layer_color(LAYER_RATSNEST);
-    let visible = builder.view().visibility.is_view_layer_visible(LAYER_RATSNEST);
+/// The colour and visibility of a view layer that the app draws on the board scene: the ratsnest (the colour of a net
+/// without its own) and the markers.
+fn view_layer_style(builder: &BoardScene, layer: i32) -> LayerStyle {
+    let c = builder.settings().layer_color(layer);
+    let visible = builder.view().visibility.is_view_layer_visible(layer);
     LayerStyle { color: [c.r as f32, c.g as f32, c.b as f32], opacity: c.a as f32, visible }
+}
+
+/// The view layers that the app draws above the board items: the ratsnest, then `MARKER_LAYERS`.
+fn add_view_layers(builder: &BoardScene, scene: &mut Scene) -> (LayerId, [LayerId; 3]) {
+    let ratsnest = scene.add_layer(view_layer_style(builder, LAYER_RATSNEST));
+    (ratsnest, MARKER_LAYERS.map(|layer| scene.add_layer(view_layer_style(builder, layer))))
 }
 
 /// One line of the static ratsnest, or `drawCross` where the two ends meet.
@@ -272,6 +396,32 @@ fn owner(board: &Board, item: ItemId) -> Option<Kiid> {
     }
 }
 
+/// The ids that select each painted item, its own and that of the footprint that owns it, in `on_board`'s order: the
+/// footprints, drawings, tracks, zones and points, then the footprint children.
+fn picks(board: &Board) -> HashMap<Kiid, (usize, Vec<ItemId>)> {
+    let mut picks: HashMap<Kiid, (usize, Vec<ItemId>)> = HashMap::new();
+    let mut add = |id: Kiid, item: Option<ItemId>| {
+        let next = picks.len();
+        picks.entry(id).or_insert_with(|| (next, Vec::new())).1.extend(item);
+    };
+    let footprints = board.footprints.iter().map(|f| f.uuid);
+    let drawings = board.drawings.iter().map(Drawing::uuid);
+    let tracks = board.tracks.iter().map(BoardTrack::uuid);
+    let zones = board.zones.iter().map(|z| z.uuid);
+    let points = board.points.iter().map(|p| p.uuid);
+    for id in footprints.chain(drawings).chain(tracks).chain(zones).chain(points) {
+        add(id, None);
+    }
+    for item in board_items(board) {
+        let own = engine_item(item).map(|i| i.uuid(board));
+        let by = owner(board, item);
+        for id in by.into_iter().chain(own.filter(|&id| Some(id) != by)) {
+            add(id, Some(item));
+        }
+    }
+    picks
+}
+
 fn outline_box(board: &Board) -> Option<(V2, V2)> {
     board_outline_loops(board, board.design.max_error).into_iter().flatten().map(|p| (p, p)).reduce(join)
 }
@@ -281,12 +431,3 @@ pub fn visible_layers(rows: &[LayerRow]) -> Lset {
     Lset::of(&rows.iter().filter(|l| l.visible).map(|l| PcbLayerId(i32::from(l.id.0))).collect::<Vec<_>>())
 }
 
-/// The ids among `ids` that name items on the board, in board order.
-pub fn on_board(board: &Board, ids: &HashSet<Kiid>) -> Vec<Kiid> {
-    let footprints = board.footprints.iter().map(|f| f.uuid);
-    let drawings = board.drawings.iter().map(Drawing::uuid);
-    let tracks = board.tracks.iter().map(BoardTrack::uuid);
-    let zones = board.zones.iter().map(|z| z.uuid);
-    let points = board.points.iter().map(|p| p.uuid);
-    footprints.chain(drawings).chain(tracks).chain(zones).chain(points).filter(|id| ids.contains(id)).collect()
-}

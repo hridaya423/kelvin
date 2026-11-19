@@ -1,0 +1,55 @@
+# Lane `shell`
+
+Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build directory `C:/kelvin-build/target-shell`, release profile only. Snapshots: `D:/kelvin/snaps/<scope>/`. Scripts: `D:/kelvin/shell/` (`snap.sh`, `strip.sh`, `gate_move.py`, `scripts/*.json`); private project copies: `D:/kelvin/shell/projects/`.
+
+## State
+
+Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo), ui-layers slice 1b (layer colour edit), setup-panels slice 3 (Schematic Setup: every page except Embedded Files, with Import Settings and Reset to Defaults), project-manager slice 2 (Manager key area, Schematic Editor and PCB Editor launchers, Unarchive on the start screen). dialogs-pcb slice 1 is built (`docs/progress/dialogs-pcb.md`): the palette dialog form, Move Item, Create Array, Outset Items. `dev-next` `72dbd027` is merged (`865e8274`).
+
+| Scope | Branch | Head merged | WIP commit |
+| --- | --- | --- | --- |
+| app-wire | `t3/kelvin-app-wire` | `39f8e58` | progress file only (slice 2 attach run, timing notes): kept |
+| ui-palette | `t3/ui-palette-implementation` | `f95aec6` | none |
+| app-tools | `t3/implement-app-tools` | `e44a252` | none |
+| ui-inspector | `t3/ui-inspector-slice` | `1896f94` | progress file only: kept |
+| ui-layers | `t3/ui-layer-visibility` | `03e22ba` | `layers_panel/colors.rs` (layer colour edit, slice 1b) and the progress file: the file stays in the tree without a `mod` line; slice 1b wires it in |
+| setup-panels | `t3/implement-setup-panels` | `1e63ede` | engine `custom_rules.set`, `custom_rules.check`, `board_layers.set` and their commit model: finished and tested; app pages `setup/layers.rs`, `setup/rules.rs`: in the tree without a `mod` line, slice 2 wires them in |
+| project-manager | `t3/project-manager-start-screen` | `f80b633` | none |
+
+## Merge decisions
+
+- Right click on the canvas: Rune keeps one secondary-press handler per element, so the palette's context menu replaced the selection tool's handler. Now `tools::secondary` selects the item under the pointer (an empty selection only, as `PCB_SELECTION_TOOL::Main` does) and then opens `palette::menu::open` at the window point. The menu opens only while no interactive tool is active; an active tool keeps its own right-click behaviour.
+- `shell/stage.rs`: the old click and box selection (`select_at`, `select_box`) are gone; selection is the tools' (`tools::select`).
+- The inspector keeps app-wire's one-pass flex layout of the right column (the list shrinks to three rows, no height reads that feed back) and ui-inspector's `virtual_rows` list with editable rows.
+- Board flip (ui-layers) rebuilds the scene; the ratsnest and the DRC marker layers (app-wire) are added again, and the markers mirror with the board as the ratsnest does.
+- Keys: the canvas tools, the shell keymap, and the palette take no key while the setup dialog or a project-manager prompt is open.
+- `icons::NEW` (project-manager) and `icons::ADD` (setup-panels) had the same glyph; `ADD` stays.
+- `State::switch_project` keeps the palette session (recent commands) across projects, as it keeps the keymap.
+- `Action::RunDrc` has the palette's disabled reasons: "Open a project first." and "The project has no board."
+- Merge of `dev-next` (the schematic lane base): the commit model keeps both sides. `Picker` has the setup arms (`Project`, `BoardSettings`, `Rules`) and dev-next's arms (`SchVariants`, `BoardVariants`, `Library`); `Commit::finish` gives the pickers, the edited project file, the rules text and the staged library files. `Engine::apply` writes the rules file first and the design-block files second; a failure of either puts the design and the project file back. A save of the project file writes the schematic variant list too, as KiCad writes every project parameter on each save.
+- Merge of `dev-next` `9685d547` (lanes board, interchange, schematic) in `f81bc5ea`: the registries keep both sides. `Picker` gains dev-next's `Target` and `PadMaster`. `Commit::finish` returns a `Finished` struct (pickers, edited project file, rules text, command outputs, staged files) in place of a tuple of five. `Engine::run` returns the rules file and the outputs. `Engine::apply` ends a route first, then writes the rules file, the design-block files, and reloads the library tables. The route commit uses `Engine::diff`, so its diff lists project changes as every other diff does.
+
+- Merge of `dev-next` `72dbd027` (lanes checks, board, schematic, interchange) in `865e8274`: registries keep both sides (`Action::DrcRuleEditor` and the rule editor overlay beside the setup dialog and the manager; the rule editor is modal for keys as the setup dialog is). `DrcBoard::load` keeps the split into `load` and `new` (the app's DRC builds from the board in memory) with lane checks' `text_vars::set_project` and its fuller `BoardState`. The custom rules file had two models: lane shell wrote it at commit (`Picker::Rules`), lane checks keeps the text in `Design::drc_rules` and writes it at save (`Picker::DrcRules`). Lane checks owns `pcb/drc` and the rule editor, so `custom_rules.set` now uses `Commit::set_drc_rules`, and `Picker::Rules` is gone: one text for both editors. Ledger conflicts: lane shell's app rows where its note has the evidence; lane checks' and the board lane's rows otherwise (Lock, Unlock, DRC Rule Editor, Increment Annotations, Paste), and the orchestrator's audit of Highlight Net and Switch to Schematic Editor (partial: no test covers them).
+
+- Merge of `dev-next` `2cbb712b` (lanes output and views) in `cb1f576d`, fixes in the two commits after it. One keymap for every view: `keymap::Area` has Board, Schematic, Manager, Gerber, DrawingSheet and Viewer3d; `Scope::applies(area)` chooses the rows; `State::area()` gives the drawing sheet editor first (it covers the window), then the project manager, then the view. `Keymap::action` lets a view's own row take a key before a row of every view (each KiCad frame has its own hotkeys: Ctrl+O opens Gerber files in the Gerber view and a project elsewhere); the conflict test checks all six areas and skips only that pair. `View::scope` and the drawing sheet editor's own key handler are gone: its keys go through `shell::on_key` and `State::run`, which hands them to the editor first. ERC markers: lane views' `ScreenMarker` (the render crate draws them with the schematic editor's show toggles, warnings, errors and exclusions) replaces the shell's marker overlay (`Sheets::mark`); the check thread returns the markers with the violations, and only an electrical rules check replaces them. Clicks in the Gerber view go through the selection tool to `select_gerber_at`; the board and schematic tools (move, context menu) do nothing in the Gerber and 3D views. Ledger rows: the side that changed against the base (no row changed on both sides).
+
+## Lane base results
+
+- Tests after the `dev-next` merge: 1,258 passed, 1 failed (the setup no-change gate, fixed). On `4ef9af15`: 1,259 passed, 1 failed (the menu bar check test, fixed in the same commit). App and render tests on the app-tools head: 36 and 2 passed.
+- Snapshots of every scene of the merged shell (before the `dev-next` merge, judged by eye, no merge fault): 72 files in `D:/kelvin/snaps/shell-base/`. Pre-existing notes: the setup dialog's scrim hides the board; under a flipped board the tools' scene coordinates are mirrored, which app-tools checks for the move tool.
+
+## Tests
+
+On `f81bc5ea` (dev-next `9685d547` merged): 1,391 passed, 0 failed, 2 ignored (engine 1,234 lib and 100 integration, app 39, render 2, cli 16). Reported as "merged dev-next" with head `59924af5`, together with ui-layers 1b, setup-panels slice 2 and the ledger rows of rule 14 (62 rows: 52 done, 10 partial).
+
+On `8d8cd46d` (setup-panels slice 3: Field Name Templates, Pin Conflicts Map, Bus Alias Definitions, Reset to Defaults; `dev-next` `8ec3e9ef` merged): 1,400 passed, 0 failed, 2 ignored (engine 1,239 lib and 100 integration, app 43, render 2, cli 16).
+
+On `728124bc` (project-manager slice 2; `dev-next` `8ec3e9ef` already merged): 1,401 passed, 1 failed, 2 ignored. The failure is `geom::tests::test_poly_triangulation::performance_regression`, a timing test (time ratio 150 at size 100 under the load of other streams); it passes alone on the same head.
+
+On `9bc51726` (`dev-next` `72dbd027` merged in `865e8274`; dialogs-pcb slice 1): 1,479 passed, 0 failed, 2 ignored (engine 1,313 lib and 100 integration, app 48, render 2, cli 16).
+
+## Next three steps
+
+1. After the orchestrator's "continue": dialogs-sch slice 1. Annotate Schematic on `schematic.annotate` (KiCad keeps its scope, recursion, reset and regroup in `eeschema.json` `annotation.*` and its order, numbering and first number in the project; a press of Annotate also sets the project's values in the same undo step; Clear Annotation runs `annotation.clear` with the same scope), Increment Annotations on `annotation.increment`, Find and Replace on `schematic.replace_all` with Find Next and Find Previous over `schematic.find` (F3, Shift+F3; the match is selected on its sheet). The `Dialog` needs the current sheet's document and page for the sheet scope.
+2. project-manager: `kicad.Control.showCalculator` opens lane views' calculator from the project manager (row in `05-actions-apps.md`; the orchestrator gave it to this lane on 2026-11-19 04:08).
+3. Round 2: setup-panels Embedded Files (`panel_embedded_files`), the zone part of Defaults, the Net Classes profile choice. Tell the orchestrator that row `dialog_sch_import_settings` (11-dialogs.md) has stream `import-eagle`.

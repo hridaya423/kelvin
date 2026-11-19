@@ -56,6 +56,11 @@ pub(crate) fn tri_hit(tri: &GpuTri, at: V2) -> bool {
     !((d1 < 0.0 || d2 < 0.0 || d3 < 0.0) && (d1 > 0.0 || d2 > 0.0 || d3 > 0.0))
 }
 
+/// The box that holds both boxes.
+pub(crate) fn join((a0, a1): (V2, V2), (b0, b1): (V2, V2)) -> (V2, V2) {
+    (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y)))
+}
+
 /// The box that the primitive covers.
 pub(crate) fn prim_bounds(prim: &GpuPrim) -> (V2, V2) {
     let grow = |a: [i32; 2], b: [i32; 2], r: i32| {
@@ -80,4 +85,118 @@ pub(crate) fn tri_bounds(tri: &GpuTri) -> (V2, V2) {
     let xs = tri.v.map(|v| v[0]);
     let ys = tri.v.map(|v| v[1]);
     (V2::new(xs.into_iter().min().unwrap_or(0), ys.into_iter().min().unwrap_or(0)), V2::new(xs.into_iter().max().unwrap_or(0), ys.into_iter().max().unwrap_or(0)))
+}
+
+/// The distance from `at` to the area that the primitive covers: 0 inside it.
+pub(crate) fn prim_distance(prim: &GpuPrim, at: V2) -> f64 {
+    let p = [f64::from(at.x), f64::from(at.y)];
+    match prim.kind & 0xFF {
+        KIND_SEGMENT => (distance_to_segment(p, point(prim.p0), point(prim.p1)) - f64::from(prim.i0) / 2.0).max(0.0),
+        KIND_EDGE => distance_to_segment(p, point(prim.p0), point(prim.p1)),
+        KIND_DISC => {
+            let d = (p[0] - f64::from(prim.p0[0])).hypot(p[1] - f64::from(prim.p0[1]));
+            (d - f64::from(prim.i0)).max(f64::from(prim.i1) - d).max(0.0)
+        }
+        KIND_ARC => {
+            let (s, e, c) = (point(prim.p0), point(prim.p1), point(prim.p2));
+            let half = f64::from(prim.i0) / 2.0;
+            let caps = (p[0] - s[0]).hypot(p[1] - s[1]).min((p[0] - e[0]).hypot(p[1] - e[1]));
+            let ring = if on_sweep(p, c, s, e) { ((p[0] - c[0]).hypot(p[1] - c[1]) - f64::from(prim.i1)).abs() } else { f64::INFINITY };
+            (ring.min(caps) - half).max(0.0)
+        }
+        KIND_RECT => {
+            let (dx, dy) = (p[0] - f64::from(prim.p0[0]), p[1] - f64::from(prim.p0[1]));
+            let (cos, sin) = (f64::from(prim.f0), f64::from(prim.f1));
+            let local = [dx * cos + dy * sin, -dx * sin + dy * cos];
+            let outside = [(local[0].abs() - f64::from(prim.p1[0])).max(0.0), (local[1].abs() - f64::from(prim.p1[1])).max(0.0)];
+            outside[0].hypot(outside[1])
+        }
+        _ => f64::INFINITY,
+    }
+}
+
+pub(crate) fn tri_distance(tri: &GpuTri, at: V2) -> f64 {
+    if tri_hit(tri, at) {
+        return 0.0;
+    }
+    let p = [f64::from(at.x), f64::from(at.y)];
+    let [a, b, c] = tri.v.map(point);
+    distance_to_segment(p, a, b).min(distance_to_segment(p, b, c)).min(distance_to_segment(p, c, a))
+}
+
+const MAX_CELLS_PER_SIDE: i64 = 512;
+const BIG_ITEM_CELLS: i64 = 256;
+
+/// One entry of the hit index: a handle and the number of one chunk of its primitives or triangles.
+pub(crate) type Entry = (u32, u32);
+
+/// A uniform grid over the boxes of the chunks of a scene's handles, so that a point query tests only the primitives
+/// that lie near it, also inside a large zone fill. Entries can be stale after a handle changes; the exact test of the
+/// primitives decides.
+pub(crate) struct HitIndex {
+    origin: [i64; 2],
+    cell: i64,
+    dims: [i64; 2],
+    cells: Vec<Vec<Entry>>,
+    /// The entries whose boxes span more than `BIG_ITEM_CELLS` cells, with their boxes.
+    big: Vec<(Entry, (V2, V2))>,
+    built: usize,
+    added: usize,
+}
+
+impl HitIndex {
+    pub(crate) fn build(boxes: Vec<(Entry, (V2, V2))>) -> HitIndex {
+        let (lo, hi) = boxes.iter().map(|&(_, b)| b).reduce(join).unwrap_or((V2::ZERO, V2::ZERO));
+        let span = (i64::from(hi.x) - i64::from(lo.x)).max(i64::from(hi.y) - i64::from(lo.y)).max(1);
+        let side = ((boxes.len() as f64).sqrt().ceil() as i64).clamp(1, MAX_CELLS_PER_SIDE);
+        let cell = (span / side).max(1) + 1;
+        let dims = [(i64::from(hi.x) - i64::from(lo.x)) / cell + 1, (i64::from(hi.y) - i64::from(lo.y)) / cell + 1];
+        let cells = vec![Vec::new(); (dims[0] * dims[1]) as usize];
+        let mut index = HitIndex { origin: [i64::from(lo.x), i64::from(lo.y)], cell, dims, cells, big: Vec::new(), built: boxes.len(), added: 0 };
+        for (entry, b) in boxes {
+            index.place(entry, b);
+        }
+        index
+    }
+
+    fn range(&self, lo: V2, hi: V2) -> ([i64; 2], [i64; 2]) {
+        let at = |v: i32, axis: usize| ((i64::from(v) - self.origin[axis]) / self.cell).clamp(0, self.dims[axis] - 1);
+        ([at(lo.x, 0), at(lo.y, 1)], [at(hi.x, 0), at(hi.y, 1)])
+    }
+
+    /// Adds a box after the build; false once the added boxes outnumber the built ones, so that the caller builds the
+    /// index again without the stale entries.
+    pub(crate) fn add(&mut self, entry: Entry, b: (V2, V2)) -> bool {
+        self.place(entry, b);
+        self.added += 1;
+        self.added <= self.built.max(1024)
+    }
+
+    fn place(&mut self, entry: Entry, (lo, hi): (V2, V2)) {
+        let (a, b) = self.range(lo, hi);
+        if (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > BIG_ITEM_CELLS {
+            self.big.push((entry, (lo, hi)));
+            return;
+        }
+        for y in a[1]..=b[1] {
+            for x in a[0]..=b[0] {
+                self.cells[(y * self.dims[0] + x) as usize].push(entry);
+            }
+        }
+    }
+
+    /// The entries whose boxes may meet `lo`..`hi`, each once, in order.
+    pub(crate) fn query(&self, lo: V2, hi: V2) -> Vec<Entry> {
+        let (a, b) = self.range(lo, hi);
+        let meets = |&&(_, (a, b)): &&(Entry, (V2, V2))| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y;
+        let mut out: Vec<Entry> = self.big.iter().filter(meets).map(|&(entry, _)| entry).collect();
+        for y in a[1]..=b[1] {
+            for x in a[0]..=b[0] {
+                out.extend_from_slice(&self.cells[(y * self.dims[0] + x) as usize]);
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
 }

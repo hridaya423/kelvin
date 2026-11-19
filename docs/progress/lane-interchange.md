@@ -29,15 +29,17 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 1, scope: ipc-api.
+Round 1, scope: vcs.
 
 ## Next three steps
 
-1. ipc-api: the next open row of `docs/progress/ipc-api.md`.
-2. vcs: the next open row of `docs/progress/vcs.md` (UI under rule 13).
-3. Round 2, from import-eagle; import-cadstar-pads continues with slice 2 parts C2 (`loadSymdef`, the rest of `loadLibPart`) and C3 (the schematic `Load`), then PADS (plan in `docs/progress/import-cadstar-pads.md`, "Slice 2").
+1. vcs: run `cargo xtask vcs` on the lane head, fix what fails, and bring `docs/progress/vcs.md` up to the code that compiled first at the lane base (savers, size limit, settings paths, secret store, board merge). Then the UI under `crates/app/src/vcs/` (rule 13).
+2. Round 2, from import-eagle; import-cadstar-pads continues with slice 2 parts C2 (`loadSymdef`, the rest of `loadLibPart`) and C3 (the schematic `Load`), then PADS (plan in `docs/progress/import-cadstar-pads.md`, "Slice 2").
+3. ipc-api round 2: put the kept KiCad behaviours and the model gaps into the `api-compare` comparison, then fix the rest of the 2,049 baseline failures (causes in `docs/progress/ipc-api.md`, "Remaining").
 
 ## Last report
+
+ipc-api slice (the board queries), head `0fef0670`, 2026-11-19. GetNets lists the nets in name order (it listed them in code order) and filters by net class; GetItemsByNetClass is new. `api-compare` on 295 boards: every response of the request script equal, the 13 new board query requests included; 41,316 responses, 41,088 equal; 2,049 failures, all in the round trip and the commit script from before the lane, now written down with their causes. Tests 1,242 passed, 0 failed, 2 ignored. Open: GetNetClassForNets (the engine net class has no colors), GetConnectedItems, the other unported handlers, the baseline failures; details in `docs/progress/ipc-api.md`.
 
 import-cadstar-pads slice 2, parts A, B and C1 (the CADSTAR parts-library parser, the schematic archive parser, the parts-library route of `sym upgrade`), head `ecdc6c83`, 2026-11-18. `import-compare cadstarschematicarchive` 12 of 12 (2 parts libraries; 10 SPICE `.lib` files that both tools refuse). `import-compare cadstar` 3 of 3, `import-qa-cadstar` 0 failures, `import-compare eagle` 8 of 8 after the shared changes (`check_no_next_nodes`, `wx_log_lines`, the stdout report of a failed conversion). Tests 1,242 passed, 0 failed, 2 ignored (the lane suite plus `ParseConnectionWithArc` and the three parts-library tests). Open: parts C2 (`loadSymdef`) and C3 (the schematic load), then PADS; details in `docs/progress/import-cadstar-pads.md`.
 

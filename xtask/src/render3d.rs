@@ -15,7 +15,7 @@
 //! kicad-cli always draws with the ray tracer and Kelvin with the OpenGL renderer of the 3D viewer, so the shading
 //! differs. The gate measures two things per picture. Coverage: the pixels with an alpha of 128 or more in one picture
 //! and no such pixel in their 3 x 3 neighbourhood in the other picture, as a fraction of the pixels with an alpha of
-//! 128 or more in either picture. The neighbourhood absorbs edges that the two kinds of anti-aliasing put one pixel
+//! 128 or more in either picture (1 or more in the models compare: `MODELS_COVERAGE_ALPHA`). The neighbourhood absorbs edges that the two kinds of anti-aliasing put one pixel
 //! apart, such as the copper on the board edge, 0.6 pixels thick in a side view. Colour: the mean absolute
 //! difference of the alpha-premultiplied RGBA channels (0 to 255) over the pixels that either picture covers. A picture
 //! fails when an output is missing, the sizes differ, or the coverage differs by more than `COVERAGE_TOLERANCE`. The
@@ -34,6 +34,13 @@ use crate::model3d::{prepare, Models, BOARDS, MODEL_BOARDS};
 const SIDES: [&str; 6] = ["top", "bottom", "left", "right", "front", "back"];
 
 const COVERAGE_TOLERANCE: f64 = 0.02;
+
+const COVERAGE_ALPHA: u8 = 128;
+
+/// The models compare counts every pixel with some alpha as covered. The OpenGL renderer blends a transparent material
+/// (the glass of a valve) into the alpha channel, so a pixel with glass alone keeps a low alpha; the ray tracer gives
+/// every pixel that a ray hits the full alpha.
+const MODELS_COVERAGE_ALPHA: u8 = 1;
 
 const TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -60,8 +67,9 @@ fn premultiplied(pixel: &[u8]) -> [f64; 4] {
     [f64::from(pixel[0]) * alpha, f64::from(pixel[1]) * alpha, f64::from(pixel[2]) * alpha, f64::from(pixel[3])]
 }
 
-fn coverage(picture: &Picture) -> Vec<bool> {
-    picture.rgba.chunks_exact(4).map(|pixel| pixel[3] >= 128).collect()
+/// The pixels with an alpha of at least `threshold`.
+fn coverage(picture: &Picture, threshold: u8) -> Vec<bool> {
+    picture.rgba.chunks_exact(4).map(|pixel| pixel[3] >= threshold).collect()
 }
 
 /// The pixels with a covered pixel in their 3 x 3 neighbourhood.
@@ -75,8 +83,8 @@ fn near(covered: &[bool], (width, height): (usize, usize)) -> Vec<bool> {
 }
 
 /// The coverage difference and the colour difference of two pictures of the same size.
-fn difference(ours: &Picture, theirs: &Picture) -> (f64, f64) {
-    let (covered_ours, covered_theirs) = (coverage(ours), coverage(theirs));
+fn difference(ours: &Picture, theirs: &Picture, threshold: u8) -> (f64, f64) {
+    let (covered_ours, covered_theirs) = (coverage(ours, threshold), coverage(theirs, threshold));
     let (near_ours, near_theirs) = (near(&covered_ours, ours.size), near(&covered_theirs, theirs.size));
     let (mut either, mut one, mut sum) = (0usize, 0usize, 0.0);
     for (i, (a, b)) in ours.rgba.chunks_exact(4).zip(theirs.rgba.chunks_exact(4)).enumerate() {
@@ -226,7 +234,7 @@ pub fn compare(models: bool, filter: Option<&str>) -> ExitCode {
                 continue;
             }
             write_comparison(&ours, &theirs, &work.join(format!("compare-{side}.png")));
-            let (coverage, colour) = difference(&ours, &theirs);
+            let (coverage, colour) = difference(&ours, &theirs, if models { MODELS_COVERAGE_ALPHA } else { COVERAGE_ALPHA });
             largest = largest.max(colour);
             println!("{name}: coverage differs in {:.2} %, colour difference {colour:.1} (Kelvin {seconds:.1} s)", coverage * 100.0);
             if coverage > COVERAGE_TOLERANCE {

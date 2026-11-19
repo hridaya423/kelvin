@@ -46,6 +46,8 @@ Gate of 2026-11-18 on the checks lane, head `2db36af4`: `drc-compare` (release, 
 | solder_mask | `solder_mask.rs` | solder_mask_bridge 703 |
 | zone_connections | `zone_connections.rs` | starved_thermal 64 |
 
+Time on `demos/jetson-agx-thor-baseboard` (release, 2026-11-19, `KELVIN_DRC_TRACE=1`, one thread): `copper_clearance` 8.16 s (`test_track_clearances` 7.35 s, `test_pad_clearances` 0.63 s, `test_zones_to_zones` 0.15 s), the whole engine run 30.46 s; the board is equal to the oracle. KiCad has no time per provider: kicad-cli on a private copy takes 50.7 s for the whole run with its thread pool (32 hardware threads) and 125.4 s with `MaximumThreads=1` (`D:/kelvin/tmp/kcfg1`); both runs give the same 578 markers, 357 of them clearance. The kicad-cli times include the process start and the library load.
+
 Gate command (release; one run lasts about 30 minutes):
 
 ```
@@ -70,7 +72,6 @@ Fixes that these tests found:
 - `drc_interactive_courtyard_clearance`: not started; no gate reaches it.
 - Effective shapes of text boxes, tables and dimensions: still `SHAPE_NULL`.
 - `solder_mask`: `GetSolderMaskExpansion` with custom `solder_mask_expansion` rules is evaluated for the clearance terms, but track effective shapes on mask layers still use the expansion without rules.
-- copper_clearance time on `demos/jetson-agx-thor-baseboard` in release: not measured yet.
 - KiCad tests not ported yet: `test_drc_courtyard_invalid.cpp` and `test_drc_courtyard_overlap.cpp` (boards built in code), `test_footprint_courtyard_chaining.cpp`, `test_footprint_courtyard_index.cpp`, `test_drc_solder_mask_expansion.cpp`, `test_solder_mask_bridge_all_tracks.cpp`, `test_solder_mask_track_to_pad.cpp`, `test_drc_silk_rule_area_issue24177.cpp` (board built in code). `test_drc_violation_layers_issue24941.cpp` tests `DRC_ITEM::GetViolationLayers`, which only the DRC dialog calls: it belongs to ui-checks.
 
 ## Shared code touched

@@ -63,3 +63,28 @@ Needs of lane schematic (engine): (1) a command that sets the alternate of a pla
 Tests (`shell/dialog_tests.rs`): `a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog`; engine `sch::pin_numbers::tests::compare_gives_the_results_of_kicads_qa_cases` (the cases of `qa/tests/eeschema/test_pin_numbers.cpp`).
 
 Snapshots (`D:/kelvin/snaps/dialogs-sch/`, judged): `s2-inspect-symbol.png`, `s2-2x-inspect-symbol.png` (the two buttons below the list), `strip-s2-pins.png` (the list scrolls to the Pins group; script `D:/kelvin/shell/scripts/symbol_pins.json`).
+
+## Slice 3: Symbol Fields Table (`dialog_symbol_fields_table`, `eeschema.EditorControl.editSymbolFields`)
+
+Decision: the table is a task with its own flow (a spreadsheet of every symbol), so it stays a panel of its own, as the rule editor does: an overlay over the schematic view (`crates/app/src/fields_table/`). A cell edit is one undo step through `symbol.set_fields` at once, and the table is never "applied": KiCad's OK and Apply, Save Schematic & Continue and the unsaved-changes question have no place, because history holds every edit. The engine side is `symbol.fields_table` (`core/sch_fields_table.rs`) on `jobs::bom_model::DataModel`, which gained KiCad's scope (`SetPath`, `SetScope`) and `GetValue` for the grid.
+
+| Function of KiCad's dialog (Edit tab) | State |
+| --- | --- |
+| View controls: Show and Group by of each field; the quantity and the item number refuse Group by with KiCad's messages | done |
+| Filter (`OnFilterText`, `EDA_COMBINED_MATCHER`), Scope (Entire Project, Current Sheet Only, Current Sheet and Down), Group symbols | done |
+| Grid: column sort (same column inverts, another starts up; the item number is not sorted by), unresolved cell text, `-- mixed values --`, a group's references as a range | done |
+| Grid: edit of a text cell for every symbol of the row; a flip of an attribute cell (`${DNP}` and the exclusions); the reference, the quantity and the item number are computed and not edited | done |
+| The effective sort column when the project's preset has none: the reference, as the model falls back | done |
+| Add Field, Rename Field, Remove Field (`symbol.add_field`, `symbol.rename_field`, `symbol.remove_field` exist in the engine) | open: slice 4 |
+| Column label edit, column move (drag) | open |
+| BOM view presets (choice, `savePresetsToSchematic`), the preset kept in the project's `schematic.bom_settings` | open |
+| Variants panel (add, rename, copy, edit description, delete; the current variant) | open |
+| Export tab: delimiters, keep tabs and line breaks, format presets, output file, preview, Export | open |
+| Attribute cells inherited from the sheet read-only (`rowAttributeInheritedFromSheet`) | open |
+| Selection sync with the canvas (`OnTableRangeSelected`, `OnSchItemsChanged`), the row of the selected symbol on opening | open |
+| Menu: the "Refresh" button and the `m_bMenu` menu (Export, Import, Reset?) | open |
+
+Tests: engine `core::sch_fields_table_tests` (2); app `the_fields_table_sorts_filters_and_edits_a_cell_of_every_symbol_of_a_row`.
+Snapshots (`D:/kelvin/snaps/fields-table/`, judged): `s3-symbol-fields-table.png`, `s3-2x-symbol-fields-table.png`, `s3-symbol-fields-table-filter.png`, `s3-symbol-fields-table-edit.png`.
+
+Faults found by looking and fixed: the checkbox labels showed beside the boxes and cluttered the field list (now the accessible label only); the sort arrow was missing for a preset without a sort field.

@@ -43,13 +43,19 @@ Merge of dev-next `9685d547` and `8ec3e9ef` at `ed34eafa`. Decisions:
 - `#[cfg(test)]` is back on `mod sch_text_tests` and `mod tests` in `core/mod.rs`.
 - The descriptions of `item.set` and `item.properties` keep their line continuations.
 
+Open in drc-clearance and drc-misc (written down with reasons in the scope files): effective shapes of text boxes, tables and dimensions; solder mask rules on track shapes on mask layers; the interactive courtyard provider; the KiCad tests not yet ported.
+
+## Round 3
+
+Scope done: erc pass 4 (`erc.md`, section "Pass 4"). Gate 11 at `a51bba83`: `erc-compare` equal 360, pointer order 58, different 4, no oracle 2 (record before: 357, 56, 9). Fixes: `RunERC` re-resolves drivers before the bus checks (`issue25406`); `ERC_TESTER` builds `m_refMap` in its constructor (4 multi-unit files); the gate masks every `kicad-cli` work directory; the interrupted pass-3 `erc-oracle` run is completed (83 files). New test of `erc::run_dialog`. Ledger `07-erc.md`: 71 done, 8 partial.
+
+Other gates at `d2aaaf0d`: tests engine library 1,234 passed, 0 failed, 2 ignored, all other binaries passed; `sch-roundtrip` 689 identical, 0 different, 0 errors, 2 rejected as newer; `cargo xtask rule-editor` 54 files, KiCad as loaded 50 / 4, every rule edited 43 / 11, Kelvin as loaded 53 / 1.
+
 Next steps:
 
-1. `drc-compare` on the merged head; then `core-fuzz`, `pcb-roundtrip`, `sch-roundtrip`; update the `06-drc.md` notes if the numbers are equal.
-2. The `properties-sweep` numbers in `properties-2.md`.
-3. erc pass 3, items a to e.
-
-Open in drc-clearance and drc-misc (written down with reasons in the scope files): effective shapes of text boxes, tables and dimensions; solder mask rules on track shapes on mask layers; the interactive courtyard provider; the KiCad tests not yet ported.
+1. `properties-sweep` result (running, files up to 10 MB) into `properties-2.md`.
+2. Release build; `drc-compare` on the merged head, `pcb-roundtrip`, `core-fuzz`; the `06-drc.md` notes if the numbers are equal.
+3. drc-rule-editor slice 2: one judged `--snap` PNG of the dialog, the ledger rows of the dialog and panels, report.
 
 ## Last report
 

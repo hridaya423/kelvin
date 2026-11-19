@@ -13,24 +13,24 @@ State of the row files on 2026-11-19, computed by `cargo xtask parity 2026-11-19
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1496 | 3189 | 53.9 % | 65.7 % | 64.3 % |
-| app | 803 | 1951 | 16.3 % | 31.1 % | 23.0 % |
-| **both** | 2299 | 5140 | 39.6 % | 52.6 % | 49.9 % |
+| engine | 1496 | 3189 | 54.1 % | 65.9 % | 64.6 % |
+| app | 803 | 1951 | 16.5 % | 31.9 % | 23.2 % |
+| **both** | 2299 | 5140 | 39.8 % | 53.0 % | 50.1 % |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 42 | 126 | 31.0 % | 53.6 % | 31.0 % |
-| Actions: PCB editor and footprint editor | 353 | 590 | 19.0 % | 31.9 % | 22.7 % |
+| Actions: PCB editor and footprint editor | 353 | 590 | 18.8 % | 32.2 % | 22.4 % |
 | Actions: schematic editor, symbol editor and simulator | 226 | 343 | 30.9 % | 53.5 % | 41.6 % |
-| Actions: shared framework | 189 | 218 | 13.3 % | 20.0 % | 13.2 % |
-| Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 60.4 % | 63.8 % | 57.3 % |
+| Actions: shared framework | 189 | 218 | 13.8 % | 20.9 % | 13.8 % |
+| Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 62.7 % | 66.0 % | 59.7 % |
 | Design rule checks | 186 | 275 | 69.8 % | 83.1 % | 76.3 % |
 | Electrical rule checks | 79 | 135 | 88.1 % | 94.1 % | 89.9 % |
 | File formats, importers, exporters, plotters, netlists | 96 | 694 | 36.0 % | 54.8 % | 43.8 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 98.3 % | 99.2 % | 98.3 % |
-| Dialogs and panels | 258 | 763 | 15.6 % | 19.5 % | 18.2 % |
-| Other programs and services | 190 | 637 | 25.1 % | 39.2 % | 36.8 % |
+| Dialogs and panels | 258 | 763 | 15.6 % | 20.5 % | 18.2 % |
+| Other programs and services | 190 | 637 | 25.7 % | 40.4 % | 37.9 % |
 | Core libraries and engines | 137 | 653 | 43.8 % | 67.8 % | 62.8 % |
 <!-- weighted:end -->
 

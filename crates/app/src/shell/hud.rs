@@ -50,6 +50,7 @@ pub fn identity(s: &State) -> El {
         .child(icon(&icons::MARK, 16.0).color(c.ink))
         .child(text(if s.doc.project.is_empty() { "Kelvin".to_owned() } else { s.doc.project.clone() }).font(ty::LABEL_STRONG).color(c.ink))
         .children(s.doc.dirty.then(|| el().size(6.0, 6.0).radius(3.0).fill(c.ink_muted).help("Unsaved changes").help_keys(s.keymap.caps(Action::Save))))
+        .children(crate::vcs::branch_pill(s))
         .child(el().size(0.5, 16.0).fill(c.rule))
         .child(switch(s, c))
 }

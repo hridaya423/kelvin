@@ -192,6 +192,24 @@ fn branch_names_list_the_current_branch_first_and_drop_equal_times() {
 }
 
 #[test]
+fn the_switch_list_names_every_local_and_remote_branch() {
+    let temp = Temp::new();
+    let repo = repository(temp.path(), &[("a.txt", "a\n")]);
+    git_in(temp.path(), &["branch", "same-tip", "main"]);
+    git_in(temp.path(), &["branch", "also-same", "main"]);
+    git_in(temp.path(), &["update-ref", "refs/remotes/origin/main", "main"]);
+    git_in(temp.path(), &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+    let branches = repo.switch_branches();
+    let names: Vec<&str> = branches.keys().map(String::as_str).collect();
+    assert_eq!(names, ["also-same", "main", "origin/main", "same-tip"]);
+    let time: i64 = git_in(temp.path(), &["log", "-1", "--format=%ct"]).trim().parse().unwrap();
+    let raw = git_in(temp.path(), &["cat-file", "commit", "main"]);
+    let message = raw.split_once("\n\n").unwrap().1.to_string();
+    assert_eq!(branches["origin/main"], BranchData { commit_string: message, last_updated: time, is_remote: true });
+    assert!(!branches["main"].is_remote);
+}
+
+#[test]
 fn log_agrees_with_plain_git() {
     let temp = Temp::new();
     let repo = repository(temp.path(), &[("a.txt", "a\n")]);
@@ -512,6 +530,8 @@ fn commit_candidates_leave_out_lock_backup_and_outside_files() {
     write(&project, "foo-bak.kicad_pcb", "");
     write(&project, "proj-backups/old.zip", "");
     write(&project, "p.kicad_prl", "{}");
+    write(&project, ".history/README.txt", "h\n");
+    git_in(&project.join(".history"), &["init", "-q"]);
     write(temp.path(), "outside.txt", "changed\n");
     let repo_in_project = Repo::discover(&project).unwrap();
     let listed = repo_in_project.commit_candidates("proj", false).unwrap();

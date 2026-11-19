@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -16,7 +16,21 @@ pub struct VcsCommandDef {
     pub title: &'static str,
     pub description: &'static str,
     pub args: &'static [ArgDef],
-    pub run: fn(Option<&Engine>, &Args) -> Result<Value, CommandError>,
+    pub run: fn(Option<&VcsProject>, &Args) -> Result<Value, CommandError>,
+}
+
+/// What the Git commands and queries read of an open project: its directory and its name. A caller that runs them
+/// on another thread takes it from the engine first.
+#[derive(Clone, Debug)]
+pub struct VcsProject {
+    pub dir: PathBuf,
+    pub name: String,
+}
+
+impl VcsProject {
+    pub fn of(engine: &Engine) -> VcsProject {
+        VcsProject { dir: engine.design().dir.clone(), name: engine.project.as_ref().map_or_else(String::new, |project| project.name.clone()) }
+    }
 }
 
 const PATHS: ArgDef = ArgDef::new("paths", ArgKind::Texts, "Paths from the root of the repository, with `/` as the separator.");
@@ -34,7 +48,7 @@ pub static VCS_QUERIES: &[QueryDef] = &[
                       commits that the upstream branch lacks, the hash of HEAD, the author of the Git configuration, and \
                       the project files in the tree of HEAD.",
         args: &[],
-        run: repository,
+        run: |engine, args| repository(&VcsProject::of(engine), args),
     },
     QueryDef {
         name: "vcs.status",
@@ -45,18 +59,18 @@ pub static VCS_QUERIES: &[QueryDef] = &[
         args: &[ArgDef::new("scope", ArgKind::Text, "`project` lists the project directory; `repository` lists every file.")
             .values(&["project", "repository"])
             .default("\"project\"")],
-        run: status,
+        run: |engine, args| status(&VcsProject::of(engine), args),
     },
     QueryDef {
         name: "vcs.log",
         title: "Git log",
-        description: "Lists the commits that a revision reaches, newest first, with hash, first line of the message, author, \
-                      and author time as seconds and as KiCad prints it (UTC).",
+        description: "Lists the commits that a revision reaches, newest first, with hash, first line of the message, the \
+                      whole message, author, and author time as seconds and as KiCad prints it (UTC).",
         args: &[
             ArgDef::new("rev", ArgKind::Text, "The branch, tag, or hash to start from.").default("\"HEAD\""),
             ArgDef::new("limit", ArgKind::Integer, "The largest number of commits to list.").default("50"),
         ],
-        run: log,
+        run: |engine, args| log(&VcsProject::of(engine), args),
     },
     QueryDef {
         name: "vcs.diff",
@@ -70,15 +84,17 @@ pub static VCS_QUERIES: &[QueryDef] = &[
             ArgDef::new("to", ArgKind::Text, "The newer revision."),
             ArgDef::new("paths", ArgKind::Texts, "Only these paths, from the root of the repository."),
         ],
-        run: diff,
+        run: |engine, args| diff(&VcsProject::of(engine), args),
     },
     QueryDef {
         name: "vcs.branches",
         title: "Branches",
         description: "Lists the local branches as the branch menu of the project tree does: the current branch first, then \
-                      the others from the newest tip to the oldest. A branch with the tip time of an earlier one is left out.",
+                      the others from the newest tip to the oldest. A branch with the tip time of an earlier one is left out. \
+                      `all` lists every local and remote branch by name as the switch dialog does, with the message, the \
+                      commit time and the KiCad date of its tip.",
         args: &[],
-        run: branches,
+        run: |engine, args| branches(&VcsProject::of(engine), args),
     },
     QueryDef {
         name: "vcs.changes",
@@ -87,7 +103,7 @@ pub static VCS_QUERIES: &[QueryDef] = &[
                       changed files of the project without lock, backup, and ignored files. With `amend`, the files of \
                       the last commit join the list.",
         args: &[ArgDef::new("amend", ArgKind::Json, "true for the amend dialog.").default("false")],
-        run: changes,
+        run: |engine, args| changes(&VcsProject::of(engine), args),
     },
     QueryDef {
         name: "vcs.history",
@@ -96,7 +112,7 @@ pub static VCS_QUERIES: &[QueryDef] = &[
                       time, title, the count of changed files, and one line for each changed file with the number of lines \
                       added, deleted, and changed.",
         args: &[],
-        run: history,
+        run: |engine, args| history(&VcsProject::of(engine), args),
     },
     QueryDef {
         name: "vcs.pcb_merge",
@@ -106,7 +122,7 @@ pub static VCS_QUERIES: &[QueryDef] = &[
                       KiCad stops the comparison when one board has no more items, so the items after that point are not \
                       compared.",
         args: &[ArgDef::new("path", ArgKind::Text, "The board file from the root of the repository.").required()],
-        run: pcb_merge,
+        run: |engine, args| pcb_merge(&VcsProject::of(engine), args),
     },
 ];
 
@@ -280,8 +296,8 @@ fn refused(error: impl std::fmt::Display) -> CommandError {
     CommandError::Refused(error.to_string())
 }
 
-fn repo(engine: &Engine) -> Result<Repo, CommandError> {
-    Repo::discover(&engine.design().dir).map_err(|error| match error {
+fn repo(project: &VcsProject) -> Result<Repo, CommandError> {
+    Repo::discover(&project.dir).map_err(|error| match error {
         VcsError::NotRepository(_) => CommandError::Refused("the project directory is not in a Git repository; vcs.init creates one".to_string()),
         other => refused(other),
     })
@@ -298,9 +314,9 @@ fn file_json(path: &str, status: &str, flags: u32) -> Value {
     json!({ "path": path, "status": status, "flags": flags })
 }
 
-fn repository(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
-    let Ok(repo) = Repo::discover(&engine.design().dir) else {
-        return Ok(json!({ "repository": false, "directory": engine.design().dir.to_string_lossy() }));
+fn repository(project: &VcsProject, _: &Args) -> Result<Value, CommandError> {
+    let Ok(repo) = Repo::discover(&project.dir) else {
+        return Ok(json!({ "repository": false, "directory": project.dir.to_string_lossy() }));
     };
     let user = repo.user_config();
     let remote = repo.remote_name();
@@ -322,8 +338,8 @@ fn repository(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
     }))
 }
 
-fn status(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(engine)?;
+fn status(project: &VcsProject, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project)?;
     let pathspec = if args.text("scope") == "project" { repo.prefix() } else { "" };
     let mut files = repo.file_status(pathspec).map_err(refused)?;
     let different = repo.different_files();
@@ -332,45 +348,54 @@ fn status(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     Ok(json!({ "branch": repo.current_branch_name(), "upstream": repo.upstream_shorthand(), "files": files }))
 }
 
-fn log(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(engine)?;
+fn log(project: &VcsProject, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project)?;
     let limit = args.int("limit").max(0) as usize;
     let commits = repo.log(args.text("rev"), limit).map_err(refused)?;
     let commits: Vec<Value> = commits
         .iter()
-        .map(|commit| json!({ "hash": commit.sha, "first_line": commit.first_line, "author": commit.author, "date": commit.date, "date_text": commit.date_text }))
+        .map(|commit| {
+            json!({ "hash": commit.sha, "first_line": commit.first_line, "message": commit.message, "author": commit.author, "date": commit.date, "date_text": commit.date_text })
+        })
         .collect();
     Ok(json!({ "commits": commits }))
 }
 
-fn diff(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(engine)?;
+fn diff(project: &VcsProject, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project)?;
     let (files, patch) = repo.diff(args.opt_text("from"), args.opt_text("to"), flag(args, "staged")?, args.texts("paths")).map_err(refused)?;
     let files: Vec<Value> = files.iter().map(|(path, change)| json!({ "path": path, "change": change })).collect();
     Ok(json!({ "files": files, "patch": patch }))
 }
 
-fn branches(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
-    let repo = repo(engine)?;
-    Ok(json!({ "current": repo.current_branch_name(), "branches": repo.branch_names() }))
+fn branches(project: &VcsProject, _: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project)?;
+    let all: Vec<Value> = repo
+        .switch_branches()
+        .into_iter()
+        .map(|(name, data)| {
+            let date_text = vcs::format_commit_date(data.last_updated);
+            json!({ "name": name, "message": data.commit_string, "date": data.last_updated, "date_text": date_text, "remote": data.is_remote })
+        })
+        .collect();
+    Ok(json!({ "current": repo.current_branch_name(), "branches": repo.branch_names(), "all": all }))
 }
 
-fn changes(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(engine)?;
-    let name = engine.project.as_ref().map_or("", |project| project.name.as_str());
-    let files = repo.commit_candidates(name, flag(args, "amend")?).map_err(refused)?;
+fn changes(project: &VcsProject, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project)?;
+    let files = repo.commit_candidates(&project.name, flag(args, "amend")?).map_err(refused)?;
     let files: Vec<Value> = files.iter().map(|(path, flags)| file_json(path, vcs::convert_status(*flags).name(), *flags)).collect();
     Ok(json!({ "files": files }))
 }
 
-fn init(engine: Option<&Engine>, _: &Args) -> Result<Value, CommandError> {
-    let result = vcs::initialize_repository(&project(engine)?.design().dir).map_err(refused)?;
+fn init(project: Option<&VcsProject>, _: &Args) -> Result<Value, CommandError> {
+    let result = vcs::initialize_repository(&project_of(project)?.dir).map_err(refused)?;
     Ok(json!({ "result": result.name(), "success": result == InitResult::Success }))
 }
 
-fn remove(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+fn remove(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
     let delete = flag(args, "delete_history")?;
-    vcs::remove_vcs(&project(engine)?.design().dir, delete).map_err(refused)?;
+    vcs::remove_vcs(&project_of(project)?.dir, delete).map_err(refused)?;
     Ok(json!({ "deleted": delete }))
 }
 
@@ -378,12 +403,12 @@ fn index_change(change: vcs::IndexChange) -> Value {
     json!({ "done": change.done, "skipped": change.skipped, "failed": change.failed })
 }
 
-fn add(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
-    Ok(index_change(repo(project(engine)?)?.add_to_index(args.texts("paths"))))
+fn add(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
+    Ok(index_change(repo(project_of(project)?)?.add_to_index(args.texts("paths"))))
 }
 
-fn remove_from_index(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
-    Ok(index_change(repo(project(engine)?)?.remove_from_index(args.texts("paths"))))
+fn remove_from_index(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
+    Ok(index_change(repo(project_of(project)?)?.remove_from_index(args.texts("paths"))))
 }
 
 fn author(repo: &Repo, args: &Args) -> (String, String) {
@@ -396,39 +421,39 @@ fn committed(repo: &Repo) -> Value {
     json!({ "head": repo.current_hash(false), "branch": repo.current_branch_name() })
 }
 
-fn commit(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(project(engine)?)?;
+fn commit(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project_of(project)?)?;
     let (name, email) = author(&repo, args);
     repo.commit(args.texts("paths"), args.text("message"), &name, &email).map_err(refused)?;
     Ok(committed(&repo))
 }
 
-fn amend(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(project(engine)?)?;
+fn amend(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project_of(project)?)?;
     let (name, email) = author(&repo, args);
     repo.amend(args.texts("paths"), args.text("message"), &name, &email).map_err(refused)?;
     Ok(committed(&repo))
 }
 
-fn branch(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(project(engine)?)?;
+fn branch(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project_of(project)?)?;
     repo.create_branch(args.text("name")).map_err(refused)?;
     Ok(json!({ "branch": args.text("name") }))
 }
 
-fn switch(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(project(engine)?)?;
+fn switch(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project_of(project)?)?;
     repo.switch_to_branch(args.text("name")).map_err(refused)?;
     Ok(json!({ "branch": repo.current_branch_name(), "head": repo.current_hash(false) }))
 }
 
-fn revert(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
-    repo(project(engine)?)?.revert(args.texts("paths")).map_err(refused)?;
+fn revert(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
+    repo(project_of(project)?)?.revert(args.texts("paths")).map_err(refused)?;
     Ok(json!({}))
 }
 
-fn project(engine: Option<&Engine>) -> Result<&Engine, CommandError> {
-    engine.ok_or_else(|| CommandError::Refused("no project is open; call open first".to_string()))
+fn project_of(project: Option<&VcsProject>) -> Result<&VcsProject, CommandError> {
+    project.ok_or_else(|| CommandError::Refused("no project is open; call open first".to_string()))
 }
 
 fn limit(args: &Args) -> Duration {
@@ -447,8 +472,8 @@ fn outcome(repo: &Repo, outcome: vcs::PullOutcome) -> Value {
     json!({ "result": outcome.result.name(), "success": outcome.result.is_success(), "message": outcome.message, "fetched": fetched, "head": repo.current_hash(false) })
 }
 
-fn remote(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(project(engine)?)?;
+fn remote(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project_of(project)?)?;
     let url = args.text("url");
     let conn_type = args.opt_text("type").and_then(vcs::ConnType::from_name).unwrap_or_else(|| vcs::conn_type(url));
     let full = vcs::remote_url(url, args.opt_text("username").unwrap_or_default(), conn_type);
@@ -456,36 +481,36 @@ fn remote(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
     Ok(json!({ "origin": full }))
 }
 
-fn fetch(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(project(engine)?)?;
+fn fetch(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project_of(project)?)?;
     repo.fetch(limit(args)).map_err(refused)?;
     Ok(json!({ "remote": repo.remote_name_or_default() }))
 }
 
-fn pull(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(project(engine)?)?;
+fn pull(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project_of(project)?)?;
     Ok(outcome(&repo, repo.pull(limit(args))))
 }
 
-fn push(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
-    let repo = repo(project(engine)?)?;
+fn push(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project_of(project)?)?;
     let (result, message) = repo.push(flag(args, "force")?, limit(args));
     Ok(json!({ "result": result.name(), "success": result == vcs::PushResult::Success, "message": message, "upstream": repo.upstream_shorthand() }))
 }
 
-fn reset_to_upstream(engine: Option<&Engine>, _: &Args) -> Result<Value, CommandError> {
-    let repo = repo(project(engine)?)?;
+fn reset_to_upstream(project: Option<&VcsProject>, _: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project_of(project)?)?;
     repo.reset_to_upstream().map_err(refused)?;
     Ok(json!({ "head": repo.current_hash(false) }))
 }
 
-fn rebase(engine: Option<&Engine>, _: &Args) -> Result<Value, CommandError> {
-    let repo = repo(project(engine)?)?;
+fn rebase(project: Option<&VcsProject>, _: &Args) -> Result<Value, CommandError> {
+    let repo = repo(project_of(project)?)?;
     Ok(outcome(&repo, repo.rebase_onto_upstream()))
 }
 
-fn pcb_merge(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let merge = repo(engine)?.pcb_merge(args.text("path")).map_err(refused)?;
+fn pcb_merge(project: &VcsProject, args: &Args) -> Result<Value, CommandError> {
+    let merge = repo(project)?.pcb_merge(args.text("path")).map_err(refused)?;
     let list = |set: &std::collections::BTreeSet<crate::kiid::Kiid>| set.iter().map(|uuid| uuid.to_string()).collect::<Vec<_>>();
     Ok(json!({
         "we_modified_they_deleted": list(&merge.we_modified_they_deleted),
@@ -494,8 +519,8 @@ fn pcb_merge(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     }))
 }
 
-fn history(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
-    let snapshots: Vec<Value> = LocalHistory::new(&engine.design().dir)
+fn history(project: &VcsProject, _: &Args) -> Result<Value, CommandError> {
+    let snapshots: Vec<Value> = LocalHistory::new(&project.dir)
         .snapshots()
         .iter()
         .map(|snapshot| {
@@ -512,23 +537,23 @@ fn history(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
     Ok(json!({ "snapshots": snapshots }))
 }
 
-fn history_snapshot(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
-    let history = LocalHistory::new(&project(engine)?.design().dir);
+fn history_snapshot(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
+    let history = LocalHistory::new(&project_of(project)?.dir);
     Ok(json!({ "committed": history.commit_full_project_snapshot(args.text("title")), "head": history.head_hash() }))
 }
 
-fn history_restore(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
-    let history = LocalHistory::new(&project(engine)?.design().dir);
+fn history_restore(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
+    let history = LocalHistory::new(&project_of(project)?.dir);
     history.restore_commit(args.text("hash")).map_err(refused)?;
     Ok(json!({ "head": history.head_hash() }))
 }
 
-fn history_tag_save(engine: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
-    let tagged = LocalHistory::new(&project(engine)?.design().dir).tag_save(args.text("type"));
+fn history_tag_save(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
+    let tagged = LocalHistory::new(&project_of(project)?.dir).tag_save(args.text("type"));
     Ok(json!({ "tagged": tagged }))
 }
 
-fn clone(_: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
+fn clone(_: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
     vcs::clone_repository(args.text("url"), Path::new(args.text("path")), limit(args)).map_err(refused)?;
     Ok(json!({ "path": args.text("path") }))
 }
@@ -536,6 +561,27 @@ fn clone(_: Option<&Engine>, args: &Args) -> Result<Value, CommandError> {
 /// Runs a command of the Git repository of the project (`VCS_COMMANDS`). It changes the repository, not the design.
 /// `vcs.clone` runs without a project.
 pub fn vcs_command(engine: Option<&Engine>, name: &str, args: &Value) -> Result<Value, CommandError> {
-    let def = find_vcs_command(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
-    (def.run)(engine, &Args::parse(def.args, args)?)
+    vcs_call(engine.map(VcsProject::of).as_ref(), name, args)
+}
+
+/// Runs a Git command (`VCS_COMMANDS`) or query (`VCS_QUERIES`) on a project without its engine, so that a caller can
+/// run it on another thread.
+pub fn vcs_call(project: Option<&VcsProject>, name: &str, args: &Value) -> Result<Value, CommandError> {
+    if let Some(def) = find_vcs_command(name) {
+        return (def.run)(project, &Args::parse(def.args, args)?);
+    }
+    let def = VCS_QUERIES.iter().find(|def| def.name == name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
+    let args = Args::parse(def.args, args)?;
+    let project = project_of(project)?;
+    match name {
+        "vcs.repository" => repository(project, &args),
+        "vcs.status" => status(project, &args),
+        "vcs.log" => log(project, &args),
+        "vcs.diff" => diff(project, &args),
+        "vcs.branches" => branches(project, &args),
+        "vcs.changes" => changes(project, &args),
+        "vcs.history" => history(project, &args),
+        "vcs.pcb_merge" => pcb_merge(project, &args),
+        _ => unreachable!("every query of VCS_QUERIES has a body"),
+    }
 }

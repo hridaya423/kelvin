@@ -56,8 +56,8 @@ impl<'a> GerberWriter<'a> {
         format!("{stem}-drl.gbr")
     }
 
-    /// `CreateDrillandMapFilesSet` without the map files, which need a plotter.
-    pub fn create_drill_files(&mut self, plot_directory: &Path, gen_tenting: bool, reporter: &mut Reporter) -> bool {
+    /// `CreateDrillandMapFilesSet`, which always writes the drill files.
+    pub fn create_drilland_map_files_set(&mut self, plot_directory: &Path, gen_map: bool, gen_tenting: bool, reporter: &mut Reporter) -> bool {
         let mut success = true;
         self.base.merge_pth_npth = false;
         let mut hole_sets = self.base.get_unique_layer_pairs();
@@ -107,6 +107,9 @@ impl<'a> GerberWriter<'a> {
                     reporter.report(format!("Created file '{}'.", native(&full_filename)), Severity::Action);
                 }
             }
+        }
+        if gen_map {
+            success &= self.base.create_map_files_set(plot_directory, reporter);
         }
         reporter.report("Done.", Severity::Info);
         success

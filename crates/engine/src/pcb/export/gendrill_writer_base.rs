@@ -14,6 +14,7 @@ use crate::pcb::setup::Stackup;
 use crate::pcb::track::{BoardTrack, Via};
 use crate::pcb::trigo::{EdaAngle, ANGLE_0};
 use crate::pcb::units::{IU_PER_MILS, IU_PER_MM};
+use crate::plot::PlotFormat;
 
 use super::{BoardFile, DateTime};
 
@@ -289,6 +290,7 @@ pub struct GendrillWriterBase<'a> {
     pub conversion_units: f64,
     pub offset: V2,
     pub merge_pth_npth: bool,
+    pub map_file_fmt: PlotFormat,
     pub hole_list_buffer: Vec<HoleInfo>,
     pub tool_list_buffer: Vec<DrillTool>,
     stackup: Stackup,
@@ -306,6 +308,7 @@ impl<'a> GendrillWriterBase<'a> {
             conversion_units: 1.0,
             offset: V2::default(),
             merge_pth_npth: false,
+            map_file_fmt: PlotFormat::Pdf,
             hole_list_buffer: Vec::new(),
             tool_list_buffer: Vec::new(),
             stackup: board_stackup(pcb),

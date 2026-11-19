@@ -172,13 +172,11 @@ fn selection_case(rel: &str, selection: &str, root: &Path, tally: &mut Tally) ->
     let out = kicad_dir.join("block.kicad_pcb");
     let mut command = Command::new(kicad_python()?);
     command.arg(&script).arg(&copy).arg(selection).arg(&out);
-    let log = kicad_dir.join("oracle.log");
-    match run_captured(&mut command, &log, Duration::from_secs(600)) {
-        Some((true, _)) => {}
+    let output = match run_captured(&mut command, &kicad_dir.join("oracle.log"), Duration::from_secs(600)) {
+        Some((true, output)) => output,
         Some((false, output)) => return Err(format!("the pcbnew oracle failed: {}", output.trim())),
         None => return Err("the pcbnew oracle did not finish in 600 s".to_string()),
-    }
-    let output = fs::read_to_string(&log).map_err(|error| error.to_string())?;
+    };
     let ids: Vec<&str> = output.lines().map(str::trim).filter(|line| is_id(line)).collect();
     if ids.is_empty() {
         tally.skipped += 1;

@@ -213,8 +213,8 @@ impl KicadIface<'_> {
         Some(new_item)
     }
 
-    /// The parent that `AddItem` gives the router item: the new board item.
-    fn created_parent(&self, new_item: &BoardTrack) -> BoardItemRef {
+    /// The parent of a router item that stands for the board track: what `AddItem` gives the item it made a track for.
+    pub fn track_parent(&self, new_item: &BoardTrack) -> BoardItemRef {
         match new_item {
             BoardTrack::Track(track) => {
                 let mut parent = self.parent_ref(track.uuid, BoardItemKind::Other, track.layer, Some(track.net));
@@ -229,7 +229,7 @@ impl KicadIface<'_> {
     /// `PNS_KICAD_IFACE::AddItem`, or `PNS_KICAD_IFACE_GENERATOR::AddItem`, which keeps the item out of the commit.
     pub(super) fn record_add(&self, item: ItemRef<'_>) -> Option<BoardItemRef> {
         let new_item = self.create_board_item(item)?;
-        let parent = self.created_parent(&new_item);
+        let parent = self.track_parent(&new_item);
         if let Some(generator) = &self.generator {
             let mut generator = generator.borrow_mut();
             let uuid = track_uuid(&new_item);

@@ -312,6 +312,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_zone_manager::AUTO_ASSIGN_PRIORITIES,
     super::pcb_swap_nets::SWAP_PAD_NETS,
     super::pcb_swap_nets::SWAP_GATE_NETS,
+    super::pcb_generators::REGENERATE,
     sync::UPDATE_FROM_SCHEMATIC,
     super::footprint_edit::NEW,
     super::footprint_edit::EDIT,

@@ -400,6 +400,7 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         ("schematic_annotation", "schematic_annotation.set"),
         ("field_name_templates", "field_name_templates.set"),
         ("pin_map", "pin_map.set"),
+        ("bus_aliases", "bus_aliases.set"),
     ];
     for project in ["pic_programmer", "video", "complex_hierarchy"] {
         let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };
@@ -590,4 +591,26 @@ fn pin_map_writes_both_cells_of_a_pair_and_refuses_a_map_of_the_wrong_shape() {
     assert_eq!(error.error.to_string(), "argument `pin_map`: the map is 12 rows of 12 levels from 0 to 3");
     engine.undo().unwrap();
     assert_eq!(engine.query("setup", &json!({ "page": "pin_map" })).unwrap()["pin_map"][0][1], 0);
+}
+
+#[test]
+fn bus_aliases_split_member_words_keep_name_order_and_refuse_a_repeated_name() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "bus-aliases") else { return };
+    let aliases = json!([
+        { "name": "data", "members": ["D0 D1", "", "D2"] },
+        { "name": "ADDR", "members": ["A0", "  A1 "] },
+    ]);
+    apply(&mut engine, "bus_aliases.set", json!({ "aliases": aliases }));
+    let expected = json!({ "ADDR": ["A0", "A1"], "data": ["D0", "D1", "D2"] });
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    assert_eq!(file["schematic"]["bus_aliases"], expected);
+    assert_eq!(engine.design().bus_aliases.get("data"), Some(&vec!["D0".to_string(), "D1".to_string(), "D2".to_string()]));
+    let page = engine.query("setup", &json!({ "page": "bus_aliases" })).unwrap();
+    assert_eq!(page["aliases"][0]["name"], "ADDR");
+    assert_eq!(page["aliases"][1], json!({ "name": "data", "members": ["D0", "D1", "D2"] }));
+    let repeated = json!({ "aliases": [{ "name": "ADDR", "members": [] }, { "name": "ADDR", "members": ["A0"] }] });
+    let error = engine.apply_batch(&[Call { command: "bus_aliases.set".into(), args: repeated }]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `aliases[1].name`: Alias name 'ADDR' already in use.");
+    engine.undo().unwrap();
+    assert!(engine.design().bus_aliases.is_empty());
 }

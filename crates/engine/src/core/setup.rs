@@ -8,6 +8,7 @@ mod defaults;
 mod hatch;
 mod layers;
 mod net_classes;
+mod buses;
 mod field_names;
 mod pin_map;
 mod rules;
@@ -46,6 +47,7 @@ pub use stackup::{EDGE_CONNECTORS, FINISH, FINISHES, STACKUP};
 pub use tuning::{CALCULATE as TUNING_CALCULATE, TUNING_PROFILES};
 pub use rules::{CHECK_RULES, CUSTOM_RULES};
 pub use field_names::FIELD_NAME_TEMPLATES;
+pub use buses::{BUS_ALIASES_SET, check_bus_aliases};
 pub use pin_map::PIN_MAP_SET;
 pub use sch_annotation::{SCHEMATIC_ANNOTATION, UNIT_NOTATIONS};
 pub use sch_formatting::{CURRENT_RANGES, HOP_OVER_SIZES, JUNCTION_SIZES, SCHEMATIC_FORMATTING, VOLTAGE_RANGES};
@@ -271,6 +273,7 @@ pub const PAGES: &[&str] = &[
     "schematic_annotation",
     "field_name_templates",
     "pin_map",
+    "bus_aliases",
 ];
 
 pub const SETUP_QUERY: QueryDef = QueryDef {
@@ -319,6 +322,7 @@ pub fn read_page(page: &str, file: &ProjectFile, board_file: Option<(&Path, &Boa
         "schematic_annotation" => sch_annotation::read_schematic_annotation(file),
         "field_name_templates" => field_names::read_field_name_templates(file),
         "pin_map" => pin_map::read_pin_map(file),
+        "bus_aliases" => buses::read_bus_aliases(file),
         "custom_rules" => rules::read_custom_rules(board_file.map(|(path, _)| path.with_extension("kicad_dru")).as_deref()),
         _ => return None,
     })

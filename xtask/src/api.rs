@@ -154,7 +154,8 @@ fn decoded_difference<M: prost::Name + Default + PartialEq + std::fmt::Debug>(a:
 ///   keeps those of a new zone. A zone that a footprint holds starts as a rule area (`ZONE::ZONE`). The islands of
 ///   the fill and the hatch smoothing level are not packed, and a zone that is not filled is unfilled (`UnFill`).
 /// - `FOOTPRINT::Serialize` splits each net tie group at commas and white space, and `Deserialize` joins the pad
-///   numbers with ", ". `FOOTPRINT::Deserialize` does not read the component classes.
+///   numbers with ", ". `FOOTPRINT::Deserialize` does not read the component classes, the groups or the file format
+///   version at load, and `PackEmbeddedFiles` leaves out a file without data.
 /// - `PADSTACK::Serialize` packs the shape and the custom shapes of each copper layer, the zone settings of the
 ///   default layer only, and the trapezoid delta of a trapezoid only. `PCB_SHAPE::Serialize` does not pack the proxy
 ///   flag of a custom shape.
@@ -172,6 +173,9 @@ fn deserialized(board: &Board) -> Board {
             *group = group.split([',', ' ', '\t', '\r', '\n']).filter(|pad| !pad.is_empty()).collect::<Vec<_>>().join(", ");
         }
         footprint.component_classes.clear();
+        footprint.groups.clear();
+        footprint.file_format_version_at_load = 0;
+        footprint.embedded_files.retain(|_, file| !file.compressed_encoded_data.is_empty());
         for (layer, props) in footprint.pads.iter_mut().flat_map(|pad| pad.padstack.copper_props.iter_mut()) {
             if *layer != F_CU {
                 *props = CopperLayerProps { shape: props.shape.clone(), custom_shapes: std::mem::take(&mut props.custom_shapes), ..CopperLayerProps::default() };
@@ -828,6 +832,36 @@ fn with_server<R>(shared: &Mutex<Option<ApiServer>>, look: impl FnOnce(&ApiServe
     look(guard.as_ref().expect("a server is set"))
 }
 
+/// The uuids that several items of the board share, a footprint's own items included. KiCad's lookup by id answers
+/// one of them, and the engine's `item.replace` refuses such an id or replaces another item, so the commit script
+/// leaves these items out, as the request script leaves them out of `GetItemsById`.
+fn shared_uuids(board: &Board, ctx: &BoardCtx) -> BTreeSet<Kiid> {
+    let mut ids: Vec<Kiid> = top_level_items(board, ctx).into_iter().map(|(id, _)| id).collect();
+    ids.extend(board.generators.iter().map(|generator| generator.uuid));
+    for footprint in &board.footprints {
+        ids.extend(footprint.pads.iter().map(|pad| pad.uuid));
+        ids.extend(footprint.fields.iter().map(|field| field.text.uuid));
+        ids.extend(footprint.drawings.iter().map(|drawing| drawing.uuid()));
+        ids.extend(footprint.zones.iter().map(|zone| zone.uuid));
+        ids.extend(footprint.groups.iter().map(|group| group.uuid));
+        ids.extend(footprint.points.iter().map(|point| point.uuid));
+    }
+    let mut uses: BTreeMap<Kiid, usize> = BTreeMap::new();
+    for id in ids {
+        *uses.entry(id).or_default() += 1;
+    }
+    uses.into_iter().filter(|(_, count)| *count > 1).map(|(id, _)| id).collect()
+}
+
+/// An item whose uuid another item shares is not updated, so the expected board keeps it as loaded.
+fn keep_shared<T: Clone>(kept: &mut [T], loaded: &[T], uuid: impl Fn(&T) -> Kiid, shared: &BTreeSet<Kiid>) {
+    for (kept, loaded) in kept.iter_mut().zip(loaded) {
+        if shared.contains(&uuid(loaded)) {
+            kept.clone_from(loaded);
+        }
+    }
+}
+
 /// Every item that `GetItems` lists at the top of the board, packed, in the order of the lists.
 fn top_level_items(board: &Board, ctx: &BoardCtx) -> Vec<(Kiid, Any)> {
     let mut items: Vec<(Kiid, Any)> = board.footprints.iter().map(|fp| (fp.uuid, ItemRef::Footprint(fp).pack(ctx))).collect();
@@ -916,9 +950,34 @@ fn run_commit_script(
     let end = session.end(Some(wrong), cmd::CommitAction::CmaCommit, "");
     session.send(tally, "EndCommit of another id", end, Some(mismatch));
 
-    let all = top_level_items(board, &ctx);
-    let kept_board = deserialized(board);
-    let kept_all = top_level_items(&kept_board, &ctx);
+    let shared_ids = shared_uuids(board, &ctx);
+    let mut kept_board = deserialized(board);
+    keep_shared(&mut kept_board.footprints, &board.footprints, |footprint| footprint.uuid, &shared_ids);
+    keep_shared(&mut kept_board.tracks, &board.tracks, |track| track.uuid(), &shared_ids);
+    keep_shared(&mut kept_board.drawings, &board.drawings, |drawing| drawing.uuid(), &shared_ids);
+    keep_shared(&mut kept_board.zones, &board.zones, |zone| zone.uuid, &shared_ids);
+    keep_shared(&mut kept_board.groups, &board.groups, |group| group.uuid, &shared_ids);
+    keep_shared(&mut kept_board.points, &board.points, |point| point.uuid, &shared_ids);
+    let unshared = |items: Vec<(Kiid, Any)>| -> Vec<(Kiid, Any)> { items.into_iter().filter(|(id, _)| !shared_ids.contains(id)).collect() };
+    let all = unshared(top_level_items(board, &ctx));
+    let kept_all = unshared(top_level_items(&kept_board, &ctx));
+    let server_items = || -> BTreeMap<Kiid, Any> {
+        with_server(shared, |api| {
+            let (_, board) = api.engine.design().board.as_ref().expect("the server holds a board");
+            top_level_items(board, &BoardCtx::new(board, board_uuid)).into_iter().filter(|(id, _)| !shared_ids.contains(id)).collect()
+        })
+    };
+    let check_items = |tally: &mut Tally, label: &str| {
+        let after = server_items();
+        let changed = kept_all.iter().find(|(id, item)| after.get(id) != Some(item));
+        tally.check(name, label, changed.is_none() && after.len() == kept_all.len(), || match changed {
+            Some((id, item)) => match after.get(id) {
+                Some(new) => format!("{id} {}: {}", item.type_url, any_difference(new, item)),
+                None => format!("{id} {} is missing", item.type_url),
+            },
+            None => format!("{} items before, {} after", kept_all.len(), after.len()),
+        });
+    };
     for range in request_chunks(&all) {
         let update = cmd::UpdateItems { header: header.clone(), items: all[range.clone()].iter().map(|(_, item)| item.clone()).collect() };
         let expected = ok(token, &updated(kept_all[range].iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
@@ -929,6 +988,7 @@ fn run_commit_script(
     let updated_board = saved();
     let expected_board = write_board(&kept_board);
     tally.check(name, "board after the update of every item", updated_board == expected_board, || first_line_difference(&expected_board, &updated_board));
+    check_items(tally, "items after the update of every item");
 
     let Some(id) = session.begin(tally) else { return };
     let footprints: Vec<ct::Kiid> = board.footprints.iter().map(|fp| ct::Kiid { value: fp.uuid.to_string() }).collect();
@@ -962,18 +1022,7 @@ fn run_commit_script(
             let expected = ok(token, &created(chunk.iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
             session.send(tally, "CreateItems of the deleted items", request(token, &create), Some(expected));
         }
-        let after: BTreeMap<Kiid, Any> = with_server(shared, |api| {
-            let (_, board) = api.engine.design().board.as_ref().expect("the server holds a board");
-            top_level_items(board, &BoardCtx::new(board, board_uuid)).into_iter().collect()
-        });
-        let changed = kept_all.iter().find(|(id, item)| after.get(id) != Some(item));
-        tally.check(name, "items after the delete and the create", changed.is_none() && after.len() == kept_all.len(), || match changed {
-            Some((id, item)) => match after.get(id) {
-                Some(new) => format!("{id} {}: {}", item.type_url, any_difference(new, item)),
-                None => format!("{id} {} is missing", item.type_url),
-            },
-            None => format!("{} items before, {} after", kept_all.len(), after.len()),
-        });
+        check_items(tally, "items after the delete and the create");
     }
 
     if let Some((id, existing)) = all.first() {

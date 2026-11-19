@@ -292,7 +292,7 @@ fn job_import(job: &PcbImport, reporter: &mut Reporter) -> i32 {
     if let Err(LoadError::Unhandled(exception)) = &loaded {
         log.error(&format!("Unhandled exception class: {}  what: {}", exception.class, exception.what));
     }
-    report_log(log, reporter);
+    report_log(&mut log, reporter);
     let board = match loaded {
         Ok(board) => board,
         Err(LoadError::Io(error)) => {

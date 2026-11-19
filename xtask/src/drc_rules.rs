@@ -11,9 +11,9 @@ use super::drc::{drop_capped_threaded, markers, one_sided, pair_co_located_ties,
 
 const FIXTURES: &str = "xtask/fixtures/drc-rules";
 
-/// A corpus board with a rule file and rule severities of its own. The file `<name>.kicad_dru` under `FIXTURES` names
-/// the board in a `# board:` line and each changed severity in a `# severity: <type> <severity>` line; its other lines
-/// are the rule file.
+/// A board with a rule file and rule severities of its own. The file `<name>.kicad_dru` under `FIXTURES` names the
+/// board in a `# board:` line, a corpus path or a path under `FIXTURES`, and each changed severity in a
+/// `# severity: <type> <severity>` line; its other lines are the rule file.
 struct Fixture {
     name: String,
     text: String,
@@ -28,7 +28,8 @@ impl Fixture {
         let (mut board, mut severities, mut rules) = (None, Vec::new(), String::new());
         for line in text.lines() {
             if let Some(rest) = line.strip_prefix("# board: ") {
-                board = Some(ref_root.join(rest.trim()));
+                let rest = rest.trim();
+                board = Some(if rest.starts_with(FIXTURES) { PathBuf::from(rest) } else { ref_root.join(rest) });
             } else if let Some(rest) = line.strip_prefix("# severity: ") {
                 let (key, value) = rest.trim().split_once(' ').expect("a severity line names a type and a severity");
                 severities.push((key.to_string(), value.to_string()));

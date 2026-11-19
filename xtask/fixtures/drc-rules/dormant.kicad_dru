@@ -1,0 +1,6 @@
+# board: xtask/fixtures/drc-rules/boards/dormant.kicad_pcb
+# severity: missing_courtyard error
+# severity: pth_inside_courtyard error
+# severity: npth_inside_courtyard error
+# severity: track_not_centered_on_via error
+(version 1)

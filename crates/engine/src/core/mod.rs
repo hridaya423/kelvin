@@ -101,6 +101,8 @@ mod pcb_vrml_tests;
 #[cfg(test)]
 mod checks_tests;
 #[cfg(test)]
+mod inspection_tests;
+#[cfg(test)]
 mod pcb_snap_tests;
 #[cfg(test)]
 mod pcb_shape_edit_tests;

@@ -39,7 +39,8 @@ Round 2, scope: import-misc (the Fabmaster board importer, `pcbnew/pcb_io/fabmas
 
 ## Orchestrator, 2026-11-19 01:12: what the next report must hold
 
-- `git merge dev-next` first (dev-next `9685d547` holds this lane's `c0f5f90f` and lanes board and schematic).
+- `git merge dev-next` first (dev-next `9685d547` holds this lane's `c0f5f90f` and lanes board and schematic; the orchestrator's message of 00:57 gives `dev` and `dev-next` at `8ec3e9ef`, with this lane on `dev`: 1,313 passed, 0 failed, 2 ignored).
+- Rule 14 of `lanes.md` (00:57): each slice report sets the Status and Note of its rows in `docs/parity/` (`done` needs a gate number or a test in the note); do not change the columns Size and Surface; do not edit `docs/parity.md`. The note on `item.set` and `item.properties` went to lane checks.
 - `api-compare` on the merged head: say whether a response changed. The orchestrator changed `crates/api/src/board/zone.rs` (`zone_connection_to_proto` and `zone_connection_from_proto` follow `api_pcb_enums.cpp`: `ZCS_UNKNOWN` and `ZCS_INHERITED` give `ZoneConnection::Inherited`) and added `unsafe impl Send for ToolBase {}` in `router/pns_tool_base.rs`, so that `Engine` stays `Send` for the API server and `xtask/src/api.rs`. Keep the server's need for `Engine: Send`.
 - On dev-next, `Design::footprint_libraries` and `Design::symbol_libraries` are gone (use `design.library_manager`), and `DocId::Footprint(_)` is a new variant.
 - One line per slice reported between 21:00 and 01:12, with its head and gate numbers (the orchestrator's session was down and did not get them): import-eagle slice 2, import-misc slice 1, import-altium slice 1, import-easyeda slice 2 part 1, import-cadstar-pads slice 2 parts A to C1, ipc-api board queries, vcs slice 1, import-eagle project-import plan.

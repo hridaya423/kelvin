@@ -138,9 +138,7 @@ fn save_symbol_as(engine: &mut Engine) -> Result<(), String> {
 fn pin_table(engine: &mut Engine) -> Result<(), String> {
     let exported = engine.query("lib_symbol.pin_table", &json!({ "library": "Lib", "symbol": "74LS125", "units": "mm" })).map_err(|error| error.to_string())?;
     apply(engine, "lib_pin.import_table", json!({ "symbol": "74LS125", "text": exported["csv"], "units": "mm" }))?;
-    let table = "Number	Name	Electrical Type	X Position	Y Position	Orientation
-3	K2	Passive	0	-200	Up
-";
+    let table = "Number\tName\tElectrical Type\tX Position\tY Position\tOrientation\n3\tK2\tPassive\t0\t-200\tUp\n";
     apply(engine, "lib_pin.import_table", json!({ "symbol": "D", "text": table, "mode": "append" }))
 }
 

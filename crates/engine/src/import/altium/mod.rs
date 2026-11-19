@@ -12,6 +12,7 @@ pub mod pcb_board;
 pub mod pcb_compound_file;
 pub mod pcb_dimensions;
 pub mod pcb_fold;
+pub mod pcb_library;
 pub mod pcb_pads;
 pub mod pcb_primitives;
 pub mod pcb_regions;

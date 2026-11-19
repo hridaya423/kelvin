@@ -12,6 +12,7 @@ use kelvin_engine::sexpr::{self, FormatMode};
 
 mod cli;
 mod core;
+mod design_blocks;
 mod drawing_sheet;
 mod erc;
 mod import_misc;
@@ -47,6 +48,7 @@ mod pns;
 mod model3d;
 mod router;
 mod sim;
+mod symbol_edit;
 mod rule_editor;
 mod vcs;
 mod text_vars;
@@ -94,6 +96,8 @@ fn main() -> ExitCode {
         ["sch-build"] => sch_edit::build(),
         ["fp-assign-gate", rest @ ..] => fp_assign::gate(rest),
         ["fp-edit-oracle", rest @ ..] if rest.len() <= 2 => fp_edit::oracle(rest),
+        ["symbol-edit"] => symbol_edit::gate(),
+        ["design-blocks"] => design_blocks::gate(),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),

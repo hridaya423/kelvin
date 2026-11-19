@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::kiid::Kiid;
+use crate::library::LibraryKind;
 use crate::pcb::footprint::{FP_SMD, Footprint, LibId};
 use crate::pcb::footprint_editor::create_new_footprint;
 use crate::pcb::text::FieldId;
@@ -148,13 +149,13 @@ pub(in super::super) const REVERT: CommandDef = CommandDef {
 
 /// The directory of a KiCad footprint library of the library tables.
 fn library_dir(design: &Design, nickname: &str) -> Result<PathBuf, CommandError> {
-    let Some((_, kind, dir)) = design.footprint_libraries.iter().find(|(library, _, _)| library == nickname) else {
+    let Some(row) = design.library_manager.rows(LibraryKind::Footprint).iter().find(|row| !row.disabled && row.nickname == nickname) else {
         return Err(CommandError::Refused(format!("no footprint library table names the library {nickname:?}")));
     };
-    if kind != "KiCad" {
-        return Err(CommandError::Refused(format!("library {nickname:?} is of type {kind}; only KiCad .pretty libraries are ported")));
+    if row.library_type != "KiCad" {
+        return Err(CommandError::Refused(format!("library {nickname:?} is of type {}; only KiCad .pretty libraries are ported", row.library_type)));
     }
-    Ok(dir.clone())
+    Ok(row.path.clone())
 }
 
 fn file_in(dir: &Path, name: &str) -> PathBuf {

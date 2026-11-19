@@ -73,6 +73,20 @@ fn a_created_library_is_in_the_project_table() {
     assert_eq!((row["scope"].as_str(), row["blocks"].as_i64(), row["writable"].as_bool()), (Some("project"), Some(0), Some(true)));
 }
 
+/// `ShowTypeIsLocaleIndependent` and `EnumFromStrRoundTrips` of qa/tests/common/test_design_block_io.cpp: the table
+/// names the type `KiCad`, and reads it in any case.
+#[test]
+fn the_library_type_token_is_kicad_in_any_case() {
+    let (dir, engine) = project("type-token");
+    let table_file = dir.join("design-block-lib-table");
+    let table = std::fs::read_to_string(&table_file).unwrap();
+    assert!(table.contains("(type \"KiCad\")"), "{table}");
+    std::fs::write(&table_file, table.replace("(type \"KiCad\")", "(type \"kicad\")")).unwrap();
+    let listed = engine.query("design_block.libraries", &json!({})).unwrap();
+    assert!(listed["libraries"].as_array().unwrap().iter().any(|row| row["nickname"] == "Blocks"), "{listed}");
+    assert!(!listed["errors"].to_string().contains("Blocks"), "{listed}");
+}
+
 #[test]
 fn saving_a_selection_writes_the_block_and_groups_the_items() {
     let (dir, mut engine) = project("sch-save");
@@ -151,6 +165,65 @@ fn placing_a_block_twice_keeps_uuids_unique_and_groups_whole() {
     let reopened_groups = groups(&reopened);
     assert_eq!(reopened_groups.len(), 3);
     assert!(reopened_groups.iter().all(|group| group.members.len() == 2));
+}
+
+#[test]
+fn a_block_drawn_as_a_sheet_copies_its_schematic_into_the_project() {
+    let (dir, mut engine) = project("sch-sheet");
+    let ids: Vec<String> = schematic_with_resistor(&mut engine).iter().map(Kiid::to_string).collect();
+    let save = json!({ "ids": ids, "library": "Blocks", "name": "divider", "fields": [["Datasheet", "~"]] });
+    engine.apply_batch(&[call("design_block.save_selection", save)]).unwrap();
+    let draw = json!({ "block": "Blocks:divider", "document": "p.kicad_sch", "at": [101_600_000, 25_400_000], "size": [25_400_000, 12_700_000] });
+    engine.apply_batch(&[call("design_block.place_as_sheet", draw.clone())]).unwrap();
+
+    let root = engine.design().documents()[0];
+    let sheets: Vec<crate::sch::sheet::Sheet> = engine.design().screen(root).sheets().cloned().collect();
+    assert_eq!(sheets.len(), 1);
+    let sheet = &sheets[0];
+    assert_eq!((sheet.name(), sheet.file_name()), ("divider", "divider.kicad_sch"));
+    let user: Vec<(&str, &str, bool)> = sheet
+        .fields
+        .iter()
+        .filter(|field| field.id == crate::sch::field::FieldId::User)
+        .map(|field| (field.name.as_str(), field.text.text.as_str(), field.text.visible))
+        .collect();
+    assert_eq!(user, [("Datasheet", "~", false)]);
+    assert!(dir.join("divider.kicad_sch").is_file(), "the block's schematic is copied next to the root");
+    let group = groups(&engine).into_iter().find(|group| group.members == [sheet.uuid]).unwrap();
+    assert_eq!((group.name.as_str(), group.design_block.as_ref().map(|id| id.format())), ("divider1", Some("Blocks:divider".to_string())));
+
+    let child = engine.design().document("divider.kicad_sch").unwrap();
+    let mut seen = BTreeSet::new();
+    for doc in [root, child] {
+        for item in &engine.design().screen(doc).items {
+            for id in super::super::sch_item::reader_ids(item) {
+                assert!(seen.insert(id), "uuid {id} is held twice");
+            }
+        }
+    }
+    let references: Vec<String> = engine
+        .design()
+        .screen(child)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(super::super::sch_create::shown_reference(engine.design(), child, symbol)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(references, ["R2"]);
+
+    let again = engine.apply_batch(&[call("design_block.place_as_sheet", draw.clone())]).unwrap_err();
+    assert_eq!(again.error.to_string(), "'divider.kicad_sch' already exists.");
+    let mut other = draw;
+    other["file"] = json!("second.kicad_sch");
+    engine.apply_batch(&[call("design_block.place_as_sheet", other)]).unwrap();
+    let names: Vec<String> = engine.design().screen(root).sheets().map(|sheet| sheet.name().to_string()).collect();
+    assert_eq!(names, ["divider", "divider1"]);
+
+    engine.save().unwrap();
+    let reopened = Engine::open(&dir.join("p.kicad_pro")).unwrap();
+    assert_eq!(reopened.design().schematic().hierarchy.len(), 3);
 }
 
 #[test]

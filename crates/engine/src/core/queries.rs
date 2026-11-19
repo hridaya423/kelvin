@@ -113,6 +113,7 @@ pub static QUERIES: &[QueryDef] = &[
     sch_cvpcb::FOOTPRINT_ASSIGNMENTS,
     sch_cvpcb::FOOTPRINT_CANDIDATES,
     sch_cvpcb::FOOTPRINT_AUTO_ASSOCIATE,
+    sch_cvpcb::FOOTPRINT_LEGACY,
     QueryDef {
         name: "library.list",
         title: "List libraries",
@@ -226,6 +227,8 @@ pub static QUERIES: &[QueryDef] = &[
         run: listing::history,
     },
     super::sch_connection::CONNECTION_EXPAND,
+    super::sch_sheet::SHEET_PIN_SYNC,
+    super::sch_clipboard::CLIPBOARD_COPY,
     QueryDef {
         name: "variants",
         title: "Show design variants",
@@ -263,6 +266,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::footprint_edit::CHECK,
     super::symbol_edit::LIB_SYMBOL_TEXT,
     super::symbol_edit::LIB_SYMBOL_ITEMS,
+    super::symbol_edit::LIB_SYMBOL_CHECK,
     super::design_block::LIBRARIES,
     super::design_block::LIST,
     super::design_block::INFO,

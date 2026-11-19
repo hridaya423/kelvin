@@ -42,8 +42,8 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
     }
     let shown = |path: &Path| path.to_string_lossy().replace('\\', "/");
     let mut selected: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
-    let mut identical_files: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
-    let mut sch_skipped = 0;
+    let mut saved: HashMap<PathBuf, BTreeMap<PathBuf, Option<String>>> = HashMap::new();
+    let mut sch_skipped = Vec::new();
     for path in super::corpus(&["kicad_sch"]) {
         if filter.is_some_and(|f| !shown(&path).contains(f)) {
             continue;
@@ -56,12 +56,15 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
         if !path.with_extension("kicad_pro").exists() {
             owners.push(path.clone());
         }
-        let owner = owners.into_iter().find(|owner| {
-            identical_files.entry(owner.clone()).or_insert_with(|| identical_schematics(owner)).contains(&path)
-        });
-        match owner {
-            Some(owner) => selected.entry(owner).or_default().push(path),
-            None => sch_skipped += 1,
+        for owner in &owners {
+            saved.entry(owner.clone()).or_insert_with(|| save_differences(owner));
+        }
+        match owners.iter().find(|owner| saved[*owner].get(&path) == Some(&None)) {
+            Some(owner) => selected.entry(owner.clone()).or_default().push(path),
+            None => {
+                let difference = owners.iter().find_map(|owner| saved[owner].get(&path).cloned().flatten());
+                sch_skipped.push(format!("{}: {}", shown(&path), difference.unwrap_or_else(|| "no owner opens it".to_string())));
+            }
         }
     }
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
@@ -114,7 +117,7 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
     }
 
     for (kind, tally, not_fuzzed) in [
-        ("schematics", &schematics, format!("{sch_skipped} current-format files not saved identical")),
+        ("schematics", &schematics, format!("{} current-format files not saved identical", sch_skipped.len())),
         ("boards", &boards, format!("{} not identical in pcb-roundtrip, {too_large} over {BOARD_SIZE_LIMIT} bytes", board_skipped.len())),
     ] {
         println!(
@@ -132,7 +135,7 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
     for name in &order_dependent {
         println!("ORDER {name}");
     }
-    for path in &board_skipped {
+    for path in sch_skipped.iter().chain(&board_skipped) {
         println!("SKIP {path}");
     }
     let failures: Vec<&String> = schematics.failures.iter().chain(&boards.failures).collect();
@@ -142,14 +145,17 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
     if failures.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// The schematic files of the owner that a save writes as they are on disk.
-fn identical_schematics(owner: &Path) -> Vec<PathBuf> {
-    let Ok(engine) = Engine::open(owner) else { return Vec::new() };
+/// The schematic files of the owner, each with the first line that a save writes differently from the file on disk.
+fn save_differences(owner: &Path) -> BTreeMap<PathBuf, Option<String>> {
+    let Ok(engine) = Engine::open(owner) else { return BTreeMap::new() };
     let design = engine.design();
     let screens = design.documents().into_iter().filter(|doc| *doc != DocId::Board);
     screens
-        .filter(|&doc| fs::read_to_string(design.file(doc)).is_ok_and(|source| source.replace("\r\n", "\n") == design.render(doc)))
-        .map(|doc| design.file(doc).to_path_buf())
+        .map(|doc| {
+            let source = fs::read_to_string(design.file(doc)).unwrap_or_default().replace("\r\n", "\n");
+            let written = design.render(doc);
+            (design.file(doc).to_path_buf(), (source != written).then(|| first_difference(&[source], &[written])))
+        })
         .collect()
 }
 

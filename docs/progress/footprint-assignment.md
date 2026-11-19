@@ -1,8 +1,26 @@
 # Stream footprint-assignment
 
-Branch `t3/footprint-assignment-slice1`. Build directory `C:/kelvin-build/target-footprint-assignment` (debug, `-p kelvin-engine -p kelvin-cli -p xtask`). Scratch and oracle data: `D:/kelvin/footprint-assignment`.
+Lane `schematic` (branch `t3/schematic-lane-port`, build directory `C:/kelvin-build/target-schematic`) since
+2026-11-18; before it, branch `t3/footprint-assignment-slice1`. Scratch and oracle data: `D:/kelvin/footprint-assignment`.
 
-Resume lines: (1) slice 1 code is written in `crates/engine/src/sch/cvpcb/` and `crates/engine/src/core/sch_cvpcb.rs`; (2) run the unit tests, then the gate in "Gate" below; (3) merge `dev-next`, write the numbers here, report.
+## State
+
+Round 1 of lane `schematic`: slice 1 (engine) is done with the gate below. Slice 2 (the three-pane tool) waits for
+`app-tools`.
+
+## Gate numbers
+
+`cargo xtask fp-assign-gate` (2026-11-19, release, head ca4adbb1, the footprint list on the library crate): 10
+projects, 546 components compared, 0 projects with a difference, about 8 minutes. Per project (components,
+equivalences, compared): CM5_MINIMA_3 84, 37, 74; complex_hierarchy 68, 22, 64; ecc83-pp 15, 11, 15; ecc83-pp_v2 15, 11,
+15; interf_u 24, 17, 23; kit-dev-coldfire-xilinx_5213 160, 50, 158; multichannel_mixer 114, 6, 21; pic_programmer 63,
+36, 61; RoyalBlue54L-Feather 71, 31, 53; Q17ng 84, 42, 62.
+
+`kicad-cli` has no cvpcb job, so the oracle is the corpus: for each project the gate writes an equivalence file from
+the values that map to one footprint, clears every footprint, runs the automatic association, and compares the result
+with the footprints that the schematic held; the preview query must equal the applied result, and two undos must give
+back the footprints. Each project reads every enabled stock footprint library through the library crate, as cvpcb
+reads them at start; that read is most of the run time.
 
 ## Slice 1: engine
 
@@ -15,9 +33,22 @@ Done (committed, build result below):
 - `sch/cvpcb/associate.rs`: `CVPCB_ASSOCIATION`, `AssociateFootprint` (all components that share the first identifier), undo and redo, `AutomaticFootprintMatching`.
 - `core/sch_cvpcb.rs`: commands `symbol.assign_footprints` (`AssignFootprints`), `symbol.auto_assign_footprints`, `symbol.import_footprint_assignments` (`.cmp`, `ImportFPAssignments`); queries `footprint.assignments`, `footprint.candidates`, `footprint.auto_associate`.
 
-## Library access (for the `library` stream)
+- Round 1 of lane `schematic`: the footprint list reads the libraries through the library crate
+  (`LibraryManager::footprint_library`, `library::footprint::FootprintLibrary`), as cvpcb reads them through the
+  footprint library adapter; the temporary listing (`list_library`, `load_details`) is gone. A footprint file that does
+  not read is an error of the list, as `FOOTPRINT_LIST::GetErrorCount` counts it, and is not listed.
+- `symbol.convert_legacy_footprints` and the query `footprint.legacy`: the conversion that cvpcb offers at start for
+  footprints without a library nickname (`readNetListAndFpFiles`, `guessNickname`). Test:
+  `sch::cvpcb::associate::library_tests::a_footprint_filter_chooses_among_equivalent_footprints`.
 
-Footprint libraries are read behind two functions in `sch/cvpcb/footprints.rs`: `list_library` (the names of a library) and `load_details` (pad counts, keywords, description of one footprint). They read `design.footprint_libraries` (the enabled rows of the project's `fp-lib-table`) and the `.kicad_mod` files. When `library` is on `dev-next`, replace the two bodies with its adapter and keep the signatures.
+## Remaining
+
+- Slice 2: the three-pane tool, the footprint viewer with 3D preview, focus changes, next and previous unassigned
+  symbol, the filter buttons, the equivalence file table dialog (`DIALOG_CONFIG_EQUFILES`: the project's
+  `cvpcb.equivalence_files` list), `Save to Schematic` and `Save to Schematic and File` (the engine applies each
+  assignment to the schematic at once; the save is `Engine::save`).
+- `DIALOG_FP_CONFLICT_ASSIGNMENT_SELECTOR` is not reached in KiCad 10: cvpcb reads the netlist without a `.cmp` file, so
+  no component has an alternative footprint. Nothing to port.
 
 ## Decisions
 

@@ -450,7 +450,7 @@ fn annotation_clear(commit: &mut Commit, args: &Args) -> Result<(), CommandError
 
 /// `SCH_SHEET_PATH::UpdateAllScreenReferences` for the symbols of the current sheet: the field shows the sheet's
 /// reference and the symbol takes the sheet's unit.
-fn update_all_screen_references(commit: &mut Commit, current: &SheetPath) -> Result<(), CommandError> {
+pub(super) fn update_all_screen_references(commit: &mut Commit, current: &SheetPath) -> Result<(), CommandError> {
     let screen = &commit.design().schematic().screens[current.screen].screen;
     let changes: Vec<(Kiid, String, i32)> = screen
         .items

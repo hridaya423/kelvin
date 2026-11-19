@@ -48,6 +48,7 @@ pub mod sch_align;
 pub mod sch_annotate;
 pub mod sch_bus;
 pub mod sch_change_symbols;
+pub mod sch_clipboard;
 pub mod sch_connection;
 pub mod sch_create;
 pub mod sch_cvpcb;
@@ -58,13 +59,16 @@ pub mod sch_edit;
 pub mod sch_fields;
 pub mod sch_find;
 pub mod sch_grid;
+pub mod sch_increment;
 pub mod sch_item;
+pub mod sch_justify;
 pub mod sch_label;
 pub mod sch_point_editor;
 pub mod sch_properties;
 pub mod sch_repeat;
 pub mod sch_sheet;
 pub mod sch_swap;
+pub mod sch_swap_labels;
 pub mod sch_symbol;
 pub mod sch_wire;
 pub mod symbol_edit;
@@ -90,6 +94,8 @@ mod pcb_tests;
 #[cfg(test)]
 mod route_tests;
 #[cfg(test)]
+mod sch_clipboard_tests;
+mod sch_text_tests;
 mod tests;
 #[cfg(test)]
 mod variant_tests;
@@ -99,7 +105,6 @@ mod vcs_tests;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -295,7 +300,6 @@ pub struct Engine {
     /// The schematic variant descriptions changed since the last save; they live in the project file.
     project_modified: bool,
     load_errors: Vec<String>,
-    libraries: OnceLock<LibraryManager>,
 }
 
 impl Engine {
@@ -346,8 +350,12 @@ impl Engine {
         } else {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         };
-        let mut design = Design::new(dir, schematic, board);
-        design.footprint_libraries = footprint_libraries(project.as_ref(), &mut load_errors);
+        let library_manager = match &project {
+            Some(project) => LibraryManager::for_project(project),
+            None => LibraryManager::for_directory(Some(&dir)),
+        };
+        load_errors.extend(library_manager.problems().iter().map(|problem| format!("{}: {}", problem.table.display(), problem.message)));
+        let mut design = Design::new(dir, schematic, board, library_manager);
         if let Some(project) = &project {
             design.annotation = sch::annotate::AnnotationSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_i64()));
             design.drawing = sch::bounding_box::DrawingSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_f64()));
@@ -355,14 +363,12 @@ impl Engine {
                 project.file.get("schematic.drawing.intersheets_ref_show").and_then(|value| value.as_bool()).unwrap_or(false);
             design.drawing.template_field_names = sch_fields::template_field_names(project.file.get("schematic.drawing.field_names"));
             design.text_vars = project.file.text_variables();
+            design.bus_aliases = project.file.bus_aliases();
+            design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
+                .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
             let tracker = &mut design.refdes_tracker;
             tracker.reuse_ref_des = project.file.get("schematic.reuse_designators").and_then(|value| value.as_bool()).unwrap_or(true);
             tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
-            for library in project.symbol_libraries().into_iter().filter(|library| !library.disabled) {
-                if !design.symbol_libraries.iter().any(|(nickname, _)| *nickname == library.nickname) {
-                    design.symbol_libraries.push((library.nickname, library.path));
-                }
-            }
         }
         Ok(Engine {
             design,
@@ -374,7 +380,6 @@ impl Engine {
             modified: BTreeSet::new(),
             project_modified: false,
             load_errors,
-            libraries: OnceLock::new(),
         })
     }
 
@@ -388,12 +393,9 @@ impl Engine {
         &self.design
     }
 
-    /// The library tables and libraries of this project. They load on first use.
+    /// The library tables and libraries of this project. A library loads on first use.
     pub fn libraries(&self) -> &LibraryManager {
-        self.libraries.get_or_init(|| match &self.project {
-            Some(project) => LibraryManager::for_project(project),
-            None => LibraryManager::for_directory(Some(&self.design.dir)),
-        })
+        &self.design.library_manager
     }
 
     pub fn revision(&self) -> u64 {
@@ -428,6 +430,12 @@ impl Engine {
             let index = tx.calls.len().saturating_sub(1);
             let command = tx.calls.last().map_or(String::new(), |call| call.command.clone());
             return Err(BatchError { index, command, error: CommandError::Refused(error.0) });
+        }
+        let table_written = |op: &crate::design_block::FileOp| {
+            matches!(op, crate::design_block::FileOp::Write { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table"))
+        };
+        if files.iter().any(table_written) {
+            self.design.library_manager.reload_tables();
         }
         if pickers.is_empty() {
             return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default(), output });
@@ -617,38 +625,6 @@ fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {
         Ok(board) => Ok((path, board)),
         Err(error) => Err(OpenError::Board { path, error }),
     }
-}
-
-/// The enabled footprint libraries of the project's tables, or of the global table when no project is open, as
-/// `PROJECT_PCB::FootprintLibAdapter` reads them: a nickname of the project table hides the same nickname of the
-/// global table. A global table that does not read is a load error.
-fn footprint_libraries(project: Option<&Project>, load_errors: &mut Vec<String>) -> Vec<(String, String, PathBuf)> {
-    use crate::project::library_table::{LibraryTable, LibraryTableType};
-    let libraries = match project {
-        Some(project) => project.footprint_libraries(),
-        None => {
-            let user = crate::project::user_settings_dir().map(|dir| dir.join("fp-lib-table"));
-            let stock = crate::project::env_vars::stock_data_dir().map(|dir| dir.join("template").join("fp-lib-table"));
-            match [user, stock].into_iter().flatten().find(|path| path.is_file()) {
-                Some(path) => match LibraryTable::read(&path, LibraryTableType::Footprint) {
-                    Ok(table) => crate::project::LoadedTable { path, scope: crate::project::LibraryScope::Global, table }
-                        .resolve(&crate::project::env_vars::Environment::from_process()),
-                    Err(error) => {
-                        load_errors.push(format!("{}: {error}", path.display()));
-                        Vec::new()
-                    }
-                },
-                None => Vec::new(),
-            }
-        }
-    };
-    let mut list: Vec<(String, String, PathBuf)> = Vec::new();
-    for library in libraries.into_iter().filter(|library| !library.disabled) {
-        if !list.iter().any(|(nickname, _, _)| *nickname == library.nickname) {
-            list.push((library.nickname, library.library_type, library.path));
-        }
-    }
-    list
 }
 
 pub fn describe(calls: &[Call]) -> String {

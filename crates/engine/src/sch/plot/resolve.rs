@@ -1,7 +1,8 @@
 // Port of KiCad 10.0.8 eeschema/sch_symbol.cpp (ResolveTextVar, GetRef, SubReference, GetUnitSelection, GetDNP),
-// eeschema/sch_sheet.cpp (ResolveTextVar), eeschema/schematic.cpp (ResolveTextVar), eeschema/sch_label.cpp
-// (ResolveTextVar), eeschema/sch_field.cpp (GetShownText), eeschema/sch_item.cpp (ResolveText),
-// eeschema/sch_sheet_path.cpp (PathHumanReadable) and common/title_block.cpp (TextVarResolver).
+// eeschema/sch_sheet.cpp (ResolveTextVar), eeschema/schematic.cpp (ResolveTextVar, GetOperatingPoint),
+// eeschema/sch_label.cpp (ResolveTextVar, getElectricalTypeLabel), eeschema/sch_field.cpp (GetShownText),
+// eeschema/sch_item.cpp (ResolveText), eeschema/sch_sheet_path.cpp (PathHumanReadable) and common/title_block.cpp
+// (TextVarResolver).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -9,8 +10,9 @@ use std::path::PathBuf;
 use crate::font::strings::{ExpandFlags, expand_text_vars, resolve_text_vars, restore_escaped_markers, unescape_string};
 use crate::sch::common::KiidPath;
 use crate::sch::field::{Field, FieldId};
-use crate::sch::label::{Label, LabelKind};
+use crate::sch::label::{Label, LabelKind, LabelShape};
 use crate::sch::lib_symbol::LibSymbol;
+use crate::sch::netlist::spice::convert_to_spice_markup;
 use crate::sch::screen::{SchItem, TitleBlock};
 use crate::sch::sheet::Sheet;
 use crate::sch::symbol::Symbol;
@@ -72,6 +74,36 @@ fn operating_point_pin(token: &str) -> Option<&str> {
     let rest = chars.as_str();
     let rest = rest.strip_prefix(|c: char| c.is_ascii_digit()).unwrap_or(rest);
     rest.chars().all(|c| c.is_ascii_alphabetic()).then_some(pin)
+}
+
+/// `^OP(.([0-9])?([a-zA-Z]*))?$`, the operating point token of `SCH_LABEL_BASE::ResolveTextVar`.
+fn is_label_operating_point(token: &str) -> bool {
+    let Some(rest) = token.strip_prefix("OP") else { return false };
+    let mut chars = rest.chars();
+    if chars.next().is_none() {
+        return true;
+    }
+    let rest = chars.as_str();
+    let rest = rest.strip_prefix(|c: char| c.is_ascii_digit()).unwrap_or(rest);
+    rest.chars().all(|c| c.is_ascii_alphabetic())
+}
+
+/// `SCHEMATIC::GetOperatingPoint` without simulation results.
+fn operating_point(net_name: &str) -> String {
+    let spice_net_name = convert_to_spice_markup(&net_name.to_lowercase());
+    if spice_net_name == "gnd" || spice_net_name == "0" { String::new() } else { "--".to_string() }
+}
+
+/// `getElectricalTypeLabel`.
+fn electrical_type_label(shape: LabelShape) -> &'static str {
+    match shape {
+        LabelShape::Input => "Input",
+        LabelShape::Output => "Output",
+        LabelShape::Bidi => "Bidirectional",
+        LabelShape::TriState => "Tri-State",
+        LabelShape::Unspecified => "Passive",
+        LabelShape::Dot | LabelShape::Round | LabelShape::Diamond | LabelShape::Rectangle => "???",
+    }
 }
 
 /// `LIB_SYMBOL::LetterSubReference`.
@@ -393,11 +425,30 @@ impl PlotContext<'_> {
         true
     }
 
-    /// `SCH_GLOBALLABEL::ResolveTextVar` and `SCH_LABEL_BASE::ResolveTextVar`, without operating points, cross
-    /// references and net names.
+    /// `SCH_GLOBALLABEL::ResolveTextVar` and `SCH_LABEL_BASE::ResolveTextVar`, without cross references and the rule
+    /// area attributes of a directive label.
     pub fn resolve_label_token(&self, label: &Label, token: &mut String, depth: i32) -> bool {
         if label.kind == LabelKind::Global && token == "INTERSHEET_REFS" {
             *token = self.intersheet_refs(label, depth);
+            return true;
+        }
+        let connection = self.net(label.uuid).filter(|info| info.net.is_some());
+        if is_label_operating_point(token) {
+            *token = connection.and_then(|info| info.net.as_deref()).map_or_else(|| "?".to_string(), operating_point);
+            return true;
+        }
+        if matches!(label.kind, LabelKind::Global | LabelKind::Hierarchical) && token == "CONNECTION_TYPE" {
+            *token = electrical_type_label(label.shape).to_string();
+            return true;
+        }
+        let net_value = match token.as_str() {
+            "SHORT_NET_NAME" => Some(connection.map(|info| info.local_name.clone())),
+            "NET_NAME" => Some(connection.and_then(|info| info.net.clone())),
+            "NET_CLASS" => Some(connection.map(|info| info.net_class_name.clone())),
+            _ => None,
+        };
+        if let Some(value) = net_value {
+            *token = value.unwrap_or_default();
             return true;
         }
         for field in &label.fields {

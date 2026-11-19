@@ -1,4 +1,5 @@
-// Port of KiCad 10.0.8 eeschema/tools/sch_edit_tool.cpp (Rotate, Mirror), with EDA_DRAW_FRAME::GetNearestHalfGridPosition
+// Port of KiCad 10.0.8 eeschema/tools/sch_edit_tool.cpp (Rotate, Mirror, AutoplaceFields), with
+// AUTOPLACER::getDrawableArea and getPossibleCollisions (eeschema/autoplace_fields.cpp), with EDA_DRAW_FRAME::GetNearestHalfGridPosition
 // (common/eda_draw_frame.cpp), SELECTION::GetCenter and GetBoundingBox (common/tool/selection.cpp), SCH_GROUP::Rotate,
 // MirrorHorizontally, MirrorVertically, Move and GetBoundingBox (eeschema/sch_group.cpp), SCH_TABLE::GetCenter and Move
 // (eeschema/sch_table.cpp), and SCH_SHEET::GetNoConnects and GetRotationCenter (eeschema/sch_sheet.cpp).
@@ -10,12 +11,13 @@ use crate::geom::util::ki_round;
 use crate::geom::V2L;
 use crate::kiid::Kiid;
 use crate::sch::LibSymbol;
-use crate::sch::autoplace_fields::{AutoplaceAlgo, autoplace_fields};
+use crate::drawing_sheet::{PageInfo, PageSizeType};
+use crate::sch::autoplace_fields::{AutoplaceAlgo, ScreenItemBox, autoplace_fields};
 use crate::sch::bounding_box::{self as bbox, DrawingSettings};
 use crate::sch::common::unescape_string;
 use crate::sch::connectivity::design::Design as TextResolver;
 use crate::sch::field::Field;
-use crate::sch::format::mils_to_iu;
+use crate::sch::format::{IU_PER_MILS, IU_PER_MM, mils_to_iu};
 use crate::sch::items::{NoConnect, Table};
 use crate::sch::label::Label;
 use crate::sch::screen::{SchItem, Screen};
@@ -63,6 +65,15 @@ pub(super) const ITEM_MIRROR: CommandDef = CommandDef {
     ],
     kicad_actions: &["eeschema.InteractiveEdit.mirrorH", "eeschema.InteractiveEdit.mirrorV"],
     run: item_mirror,
+};
+
+pub(super) const ITEM_AUTOPLACE_FIELDS: CommandDef = CommandDef {
+    name: "item.autoplace_fields",
+    title: "Autoplace fields",
+    description: "Places the fields of symbols, sheets, and labels again, as KiCad's Autoplace Fields command (key O)                   does. A symbol's fields go to the side of its body that collides with no item of the sheet and stays                   inside the drawing sheet's border, else to the side with the fewest pins, and fit between horizontal                   wires; a sheet's name goes above it and its file name below; a label's fields go along it. A sheet                   pin stands for its sheet. Other items are ignored. The fields stay autoplaced after later edits.",
+    args: &[ArgDef::new("ids", ArgKind::Ids, "The symbols, sheets, labels, and sheet pins, all on one sheet.").required()],
+    kicad_actions: &["eeschema.InteractiveEdit.autoplaceFields"],
+    run: item_autoplace_fields,
 };
 
 /// The default schematic grid of KiCad's settings: 50 mils.
@@ -434,13 +445,13 @@ fn autoplace_symbol(work: &mut Work, id: Kiid) {
     if !symbol.fields_autoplaced {
         return;
     }
-    autoplace(work, &mut symbol);
+    autoplace(work, &mut symbol, AutoplaceAlgo::Auto);
     work.put(SchItem::Symbol(symbol));
 }
 
 /// The `AutoplaceFields( screen, AUTOPLACE_AUTO )` that `PlaceSymbol` runs on a new symbol.
 pub(super) fn autoplace_placed_symbol(design: &Design, doc: DocId, symbol: &mut Symbol) {
-    autoplace(&Work::new(design, doc), symbol);
+    autoplace(&Work::new(design, doc), symbol, AutoplaceAlgo::Auto);
 }
 
 /// The `AutoplaceFields( screen, AUTOPLACE_AUTO )` that `TwoClickPlace` runs on a new label.
@@ -450,7 +461,49 @@ pub(super) fn autoplace_placed_label(design: &Design, doc: DocId, label: &mut La
     tf::label_autoplace_fields(label, &shown, work.settings());
 }
 
-fn autoplace(work: &Work, symbol: &mut Symbol) {
+/// `AUTOPLACER::getDrawableArea`: the page inside the margins of the schematic's drawing sheet.
+fn drawable_area(work: &Work) -> Box2I {
+    let page = &work.screen().page;
+    let kind = PageSizeType::from_name(page.kind.name()).unwrap_or(PageSizeType::A4);
+    let page = PageInfo::new(kind, page.portrait, (page.width_mils, page.height_mils));
+    let sheet = &work.design.drawing_sheet;
+    let mm = |value: f64| ki_round(value * IU_PER_MM);
+    let mut area = Box2I::default();
+    area.set_origin(V2::new(mm(sheet.left_margin), mm(sheet.top_margin)));
+    area.set_end(V2::new((page.width_mils * IU_PER_MILS) as i32 - mm(sheet.right_margin), (page.height_mils * IU_PER_MILS) as i32 - mm(sheet.bottom_margin)));
+    area
+}
+
+/// The items of the screen that `getPossibleCollisions` may pick for `symbol`, as the R-tree holds them.
+fn possible_colliders(work: &Work, symbol: &Symbol) -> Vec<ScreenItemBox> {
+    let max_error = work.settings().max_error;
+    work.screen()
+        .items
+        .iter()
+        .filter(|item| item.uuid() != symbol.uuid)
+        .filter_map(|item| work.get(item.uuid()))
+        .map(|item| {
+            let bbox = work.bbox(&item);
+            match &item {
+                SchItem::Symbol(other) => ScreenItemBox {
+                    bbox,
+                    collision_box: bbox::symbol_body_bbox(other, work.lib(other), true, max_error),
+                    line: None,
+                    field_boxes: other
+                        .fields
+                        .iter()
+                        .filter(|field| field.text.visible && !field.text.text.is_empty())
+                        .map(|field| bbox::symbol_field_bbox(other, field, &work.symbol_field(other, field)))
+                        .collect(),
+                },
+                SchItem::Line(line) => ScreenItemBox { bbox, collision_box: bbox, line: Some((line.start, line.end)), field_boxes: Vec::new() },
+                _ => ScreenItemBox { bbox, collision_box: bbox, line: None, field_boxes: Vec::new() },
+            }
+        })
+        .collect()
+}
+
+fn autoplace(work: &Work, symbol: &mut Symbol, algo: AutoplaceAlgo) {
     let shown: Vec<(Field, String)> = symbol.fields.iter().map(|field| (field.clone(), work.symbol_field(symbol, field))).collect();
     let lookup = |field: &Field| {
         shown.iter().find(|(known, _)| known.id == field.id && known.name == field.name).map_or_else(String::new, |(_, text)| text.clone())
@@ -458,7 +511,41 @@ fn autoplace(work: &Work, symbol: &mut Symbol) {
     let is_power = sch_create::shown_reference(work.design, work.doc, symbol).starts_with('#');
     let lib = work.lib(symbol);
     let unit = symbol.unit;
-    autoplace_fields(symbol, lib, unit, is_power, AutoplaceAlgo::Auto, &lookup, &[], Box2I::default(), work.settings());
+    let (screen, area) = match algo {
+        AutoplaceAlgo::Manual => (possible_colliders(work, symbol), drawable_area(work)),
+        AutoplaceAlgo::Auto => (Vec::new(), Box2I::default()),
+    };
+    autoplace_fields(symbol, lib, unit, is_power, algo, &lookup, &screen, area, work.settings());
+}
+
+/// `SCH_EDIT_TOOL::AutoplaceFields`: the selected field owners, and the owners of selected sheet pins.
+fn item_autoplace_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let (doc, targets) = selection(commit, args.ids("ids"))?;
+    let mut work = Work::new(commit.design(), doc);
+    for target in targets {
+        let id = match target {
+            Target::Item(id) => id,
+            Target::SheetPin { sheet, .. } => sheet,
+        };
+        match work.get(id) {
+            Some(SchItem::Symbol(mut symbol)) => {
+                autoplace(&work, &mut symbol, AutoplaceAlgo::Manual);
+                work.put(SchItem::Symbol(symbol));
+            }
+            Some(SchItem::Sheet(mut sheet)) => {
+                tf::sheet_autoplace_fields(&mut sheet, work.settings());
+                work.put(SchItem::Sheet(sheet));
+            }
+            Some(SchItem::Label(mut label)) => {
+                let shown = work.text(&label.text.text);
+                tf::label_autoplace_fields(&mut label, &shown, work.settings());
+                work.put(SchItem::Label(label));
+            }
+            _ => {}
+        }
+    }
+    let edited = std::mem::take(&mut work.edited);
+    apply(commit, doc, edited)
 }
 
 /// Writes the edited items through the commit, in the order the edit changed them first.

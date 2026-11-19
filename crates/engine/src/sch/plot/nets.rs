@@ -74,7 +74,7 @@ pub fn plot_connectivity(loaded: &LoadedSchematic) -> Connectivity {
     let net_settings = loaded.project.as_ref().map(|project| project.net_settings()).unwrap_or_default();
     let default_net_class = default_net_class_style(&net_settings);
     let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
-    let mut styles: HashMap<String, (String, NetClassStyle)> = HashMap::new();
+    let mut styles: HashMap<String, (String, String, NetClassStyle)> = HashMap::new();
     let mut items = HashMap::new();
     for (plot_sheet, &sheet) in loaded.hierarchy.iter().enumerate() {
         let screen_index = design.sheets[sheet].screen;
@@ -89,21 +89,24 @@ pub fn plot_connectivity(loaded: &LoadedSchematic) -> Connectivity {
             };
             let connection = graph.connection(id, sheet);
             let net = connection.map(|conn| graph.conns.name(conn, false).to_string());
-            let (net_class, style) = styles
+            let (net_class, net_class_name, style) = styles
                 .entry(net.clone().unwrap_or_default())
                 .or_insert_with(|| {
                     let constituents = match &net {
                         Some(net) => net_classes.effective_constituents(net),
                         None => vec![DEFAULT.to_string()],
                     };
-                    (human_readable_name(&constituents), effective_style(&constituents, &net_settings.classes, &default_net_class))
+                    let style = effective_style(&constituents, &net_settings.classes, &default_net_class);
+                    (human_readable_name(&constituents), constituents.join(","), style)
                 })
                 .clone();
+            let local_name = connection.map(|conn| graph.conns.get(conn).local_name.clone()).unwrap_or_default();
             let bus = connection.is_some_and(|conn| graph.conns.is_bus(conn));
             let members = connection
                 .map(|conn| graph.conns.members(conn).into_iter().map(|member| graph.conns.name(member, false).to_string()).collect())
                 .unwrap_or_default();
-            items.insert((plot_sheet, uuid), NetInfo { net, bus, members, net_class, style, bus_junction: item.bus_junction });
+            let info = NetInfo { net, local_name, bus, members, net_class, net_class_name, style, bus_junction: item.bus_junction };
+            items.insert((plot_sheet, uuid), info);
         }
     }
     Connectivity { default_net_class, items }

@@ -302,7 +302,14 @@ impl State {
         let mut calls = Vec::new();
         let mut pages = Vec::new();
         let mut failed = None;
-        for (index, page) in d.pages.iter().enumerate() {
+        let mut asked = None;
+        for (index, page) in d.pages.iter_mut().enumerate() {
+            if let Body::FieldNames(draft) = &mut page.body
+                && draft.ask()
+            {
+                asked = Some(index);
+                break;
+            }
             match page.call(d.units) {
                 Ok(Some(call)) => {
                     calls.push(call);
@@ -314,6 +321,11 @@ impl State {
                     break;
                 }
             }
+        }
+        if let Some(index) = asked {
+            d.current = index;
+            d.menu = None;
+            return;
         }
         if let Some((index, (field, message))) = failed {
             if let Body::Defaults(draft) = &mut d.pages[index].body {
@@ -381,12 +393,18 @@ pub fn scene_component_classes(s: &mut State) {
     d.pages[d.current].body = Body::ComponentClasses(component_classes::Draft::load(&value));
 }
 
-/// The Tuning Profiles page with a differential profile whose first track width is calculated from the stackup.
 /// Rows on the Field Name Templates page, which the scene opened.
 pub fn scene_field_names(s: &mut State) {
     field_names::scene(s);
 }
 
+/// OK on those rows with a space after a name: KiCad's question.
+pub fn scene_field_names_space(s: &mut State) {
+    field_names::scene_space(s);
+    s.apply_setup();
+}
+
+/// The Tuning Profiles page with a differential profile whose first track width is calculated from the stackup.
 pub fn scene_tuning_profiles(s: &mut State) {
     s.open_setup(Kind::Board);
     let Some(d) = s.setup.as_mut() else { return };
@@ -561,5 +579,6 @@ pub fn view(s: &State, d: &Dialog, window: [f32; 2]) -> El {
         .center()
         .child(sheet)
         .children(layer)
+        .children(field_names::prompt(s, d))
         .children(d.import.as_ref().map(|import| import::view(s, d, import)))
 }

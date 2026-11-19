@@ -5,7 +5,7 @@ use kelvin_engine::libeval::units::EdaUnits;
 use rune::TextEdit;
 use serde_json::json;
 
-use super::{Body, Kind, Page, constraints, layout};
+use super::{Body, Kind, Page, constraints, field_names, layout};
 
 fn project(name: &str) -> Option<PathBuf> {
     let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
@@ -106,4 +106,12 @@ fn a_formatting_import_takes_kicads_fields_and_swaps_the_format() {
         (call.command.as_str(), call.args),
         ("schematic_formatting.set", json!({ "default_text_size": 15_240, "intersheets_ref_short": true }))
     );
+}
+
+#[test]
+fn ok_asks_about_a_template_name_with_white_space_at_an_end() {
+    let names = |list: &[&str]| field_names::Draft::load(&json!({ "templates": list.iter().map(|name| json!({ "name": name })).collect::<Vec<_>>() }));
+    assert!(names(&["MPN", "Supplier Link "]).ask());
+    assert!(names(&["\tMPN"]).ask());
+    assert!(!names(&["MPN", "", "Supplier Link"]).ask());
 }

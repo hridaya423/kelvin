@@ -1114,6 +1114,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         setup_page(s, Action::SchematicSetup, "Field Name Templates");
         crate::setup::scene_field_names(s);
     }),
+    ("schematic-setup-fieldnames-space", |s| {
+        setup_page(s, Action::SchematicSetup, "Field Name Templates");
+        crate::setup::scene_field_names_space(s);
+    }),
     ("manager", |s| crate::project_manager::scene(s, "manager")),
     ("manager-files", |s| crate::project_manager::scene(s, "files")),
     ("manager-locked", |s| crate::project_manager::scene(s, "locked")),

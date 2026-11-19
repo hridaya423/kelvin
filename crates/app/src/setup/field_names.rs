@@ -1,27 +1,37 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/panel_template_fieldnames.cpp for the project templates.
 
-use rune::{Color, El, Icon, TextEdit, col, row, text};
-use rune_kit::{Checkbox, IconButton, IconButtonVariant, Kit};
+use rune::{Color, El, Icon, TextEdit, col, el, row, text};
+use rune_kit::{Button, ButtonVariant, Checkbox, IconButton, IconButtonVariant, Kit};
 use serde_json::{Value, json};
 
 use super::fields::input;
-use super::{Body, body_mut};
+use super::{Body, Dialog, body_mut};
 use crate::shell::{State, icons};
 use crate::theme::{radius, text as ty};
 
 const NAME_W: f32 = 260.0;
 const FLAG_W: f32 = 64.0;
 const ROW_W: f32 = NAME_W + 2.0 * FLAG_W + 2.0 * 8.0 + 4.0;
+const PROMPT_W: f32 = 440.0;
+const EXTENDED: &str = "This may result in what appears to be duplicate field names but are actually unique names differing only by \
+                        white space characters.  Removing the white space characters will have no effect on existing symbol field names.";
 
 pub struct Row {
     name: TextEdit,
     visible: bool,
     url: bool,
+    kept: bool,
 }
 
 pub struct Draft {
     rows: Vec<Row>,
     selected: Option<usize>,
+    asking: Option<usize>,
+}
+
+/// `wxString::Trim` on both ends: the characters of C's `isspace`.
+fn trimmed(name: &str) -> &str {
+    name.trim_matches(|ch: char| ch.is_ascii_whitespace() || ch == '\x0b')
 }
 
 fn draft(s: &mut State) -> &mut Draft {
@@ -41,10 +51,18 @@ impl Draft {
                 name: TextEdit::new(entry["name"].as_str().unwrap_or_default()),
                 visible: entry["visible"].as_bool().unwrap_or(false),
                 url: entry["url"].as_bool().unwrap_or(false),
+                kept: false,
             })
             .collect();
         let selected = (!rows.is_empty()).then_some(0);
-        Draft { rows, selected }
+        Draft { rows, selected, asking: None }
+    }
+
+    /// `TransferDataFromWindow`: the first name with white space at an end that the user has not answered for becomes
+    /// the question, and OK waits for it.
+    pub fn ask(&mut self) -> bool {
+        self.asking = self.rows.iter().position(|r| !r.kept && !r.name.text.is_empty() && trimmed(&r.name.text) != r.name.text);
+        self.asking.is_some()
     }
 
     pub fn args(&self) -> Value {
@@ -108,14 +126,19 @@ impl Draft {
 pub(super) fn scene(s: &mut State) {
     let d = draft(s);
     for (name, visible, url) in [("Manufacturer", true, false), ("MPN", false, false), ("Supplier Link", false, true)] {
-        d.rows.push(Row { name: TextEdit::new(name), visible, url });
+        d.rows.push(Row { name: TextEdit::new(name), visible, url, kept: false });
     }
     d.selected = Some(1);
 }
 
+pub(super) fn scene_space(s: &mut State) {
+    scene(s);
+    draft(s).rows[2].name = TextEdit::new("Supplier Link ");
+}
+
 /// `OnAddButtonClick`: an "Untitled Field", not visible, at the end.
 fn add(d: &mut Draft) {
-    d.rows.push(Row { name: TextEdit::new("Untitled Field"), visible: false, url: false });
+    d.rows.push(Row { name: TextEdit::new("Untitled Field"), visible: false, url: false, kept: false });
     d.selected = Some(d.rows.len() - 1);
 }
 
@@ -139,4 +162,60 @@ fn delete(d: &mut Draft) {
         d.rows.remove(i);
         d.selected = if d.rows.is_empty() { None } else { Some(i.min(d.rows.len() - 1)) };
     }
+}
+
+/// "Remove White Space" trims the name, "Keep White Space" keeps it; then OK goes on.
+fn answer(s: &mut State, remove: bool) {
+    let d = draft(s);
+    if let Some(at) = d.asking.take() {
+        let row = &mut d.rows[at];
+        if remove {
+            row.name = TextEdit::new(trimmed(&row.name.text).to_owned());
+        } else {
+            row.kept = true;
+        }
+    }
+    s.apply_setup();
+}
+
+/// KiCad's warning for a name with white space at an end. Closing it is "Keep White Space", as `wxID_CANCEL` is.
+pub fn prompt(s: &State, d: &Dialog) -> Option<El> {
+    let Body::FieldNames(draft) = &d.pages[d.current].body else { return None };
+    let at = draft.asking?;
+    let c = &s.theme.c;
+    let k = &d.kit;
+    let message = format!("The field name '{}' contains trailing and/or leading white space.", draft.rows[at].name.text);
+    let card = col()
+        .key("fieldname-space")
+        .w(PROMPT_W)
+        .padding(20.0)
+        .gap(12.0)
+        .fill(c.overlay)
+        .radius(radius::SHEET)
+        .border(0.5, c.edge)
+        .shadow(24.0, 64.0, c.shadow)
+        .role("alertdialog")
+        .label("Warning")
+        .child(text("Warning").font(ty::BODY_STRONG).color(c.ink))
+        .child(text(message).font(ty::BODY).color(c.ink).wrap())
+        .child(text(EXTENDED).font(ty::LABEL).color(c.ink_muted).wrap())
+        .child(
+            row()
+                .mt(8.0)
+                .gap(8.0)
+                .justify_end()
+                .child(Button::new("Keep White Space").variant(ButtonVariant::Ghost).on_press(|s: &mut State| answer(s, false)).build(k))
+                .child(Button::new("Remove White Space").variant(ButtonVariant::Submit).on_press(|s: &mut State| answer(s, true)).build(k)),
+        );
+    Some(
+        el().key("fieldname-space-scrim")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .fill(c.scrim)
+            .modal_tx(false, |s: &mut State, tx| {
+                tx.instant();
+                answer(s, false);
+            })
+            .center()
+            .child(card),
+    )
 }

@@ -11,6 +11,8 @@ use super::parts_lib_parser::check_file_header;
 use super::sch_loader::load_parts_lib;
 
 pub const FORMAT_NAME: &str = "CADSTAR Schematic Archive";
+/// The footprint library of `ensureLoadedLibrary` when no `fplib` property names one.
+const FP_LIB_NAME: &str = "cadstarpcblib";
 
 /// `CanReadLibrary`: the extension `lib` and the header of a CADSTAR parts library.
 pub fn can_read_library(path: &Path) -> bool {
@@ -22,7 +24,7 @@ pub fn can_read_library(path: &Path) -> bool {
 pub fn enumerate_symbol_lib(library_path: &Path, log: &mut WxLog) -> Result<Vec<LibSymbol>> {
     let csafn = find_csa_file(library_path)?;
     let mut lib_cache = BTreeMap::new();
-    for sym in load_parts_lib(&csafn, library_path, log)? {
+    for sym in load_parts_lib(&csafn, library_path, FP_LIB_NAME, log)? {
         lib_cache.entry(sym.name.clone()).or_insert(sym);
     }
     Ok(lib_cache.into_values().collect())

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::import::common::render_cache::{fill_footprint_render_caches, fill_render_caches};
+use crate::import::common::render_cache::fill_render_caches;
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
@@ -48,17 +48,16 @@ pub fn load_board(path: &Path, wx_log: &mut WxLog) -> std::result::Result<Board,
     Ok(board)
 }
 
-/// `ensureLoadedLibrary` and `FootprintLoad`: the footprints of a library archive, by name.
-pub fn load_library(path: &Path) -> Result<Vec<Footprint>> {
+/// `ensureLoadedLibrary`: the footprints of a library archive, by name, as `FootprintEnumerate` lists them. The
+/// loader's wxLog messages go to `wx_log`.
+pub fn load_library(path: &Path, wx_log: &mut WxLog) -> Result<Vec<Footprint>> {
     let bytes = std::fs::read(path).map_err(|e| IoError(format!("Failed to open file '{}': {e}", path.display())))?;
     let archive = CadstarPcbArchive::parse(&bytes, true)?;
     let mut loader = CadstarPcbArchiveLoader::new(archive, default_layer_mapping_callback, false);
-    let mut footprints = loader.load_library()?;
+    let loaded = loader.load_library();
+    wx_log_lines(&loader.a.context.log, wx_log);
+    let mut footprints = loaded?;
     footprints.sort_by(|a, b| a.fpid.item.cmp(&b.fpid.item));
     footprints.dedup_by(|a, b| a.fpid.item == b.fpid.item);
-    let board = std::mem::take(&mut loader.board);
-    for footprint in &mut footprints {
-        fill_footprint_render_caches(&board, footprint);
-    }
     Ok(footprints)
 }

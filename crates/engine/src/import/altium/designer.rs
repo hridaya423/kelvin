@@ -41,18 +41,29 @@ pub fn designer_mapping() -> BTreeMap<AltiumPcbDir, &'static str> {
     ])
 }
 
-/// `PCB_IO_ALTIUM_DESIGNER::LoadBoard` with no properties, as `kicad-cli pcb import` calls it. The messages go to
-/// `reporter` also when the load fails.
-pub fn load_board(path: &Path, reporter: &mut Reporter) -> Result<Board, AltiumError> {
+/// `LoadBoard` of an Altium board plugin with no properties, as `kicad-cli pcb import` calls it: the plugins differ in
+/// their stream directories, and in their reporter (`has_reporter` is false for a null `m_reporter`). The messages go
+/// to `reporter` also when the load fails.
+pub fn load_board_with(
+    path: &Path,
+    mapping: &BTreeMap<AltiumPcbDir, &str>,
+    has_reporter: bool,
+    reporter: &mut Reporter,
+) -> Result<Board, AltiumError> {
     let mut board = Board::default();
     let mut file = AltiumPcbCompoundFile::open(path)?;
-    let mapping = designer_mapping();
     let mut pcb = AltiumPcb::new(&mut board, true, "", "");
-    let result = pcb.parse(&mut file, &mapping);
+    pcb.has_reporter = has_reporter;
+    let result = pcb.parse(&mut file, mapping);
     reporter.messages.append(&mut pcb.reporter.messages);
     result?;
     fill_render_caches(&mut board);
     Ok(board)
+}
+
+/// `PCB_IO_ALTIUM_DESIGNER::LoadBoard`.
+pub fn load_board(path: &Path, reporter: &mut Reporter) -> Result<Board, AltiumError> {
+    load_board_with(path, &designer_mapping(), true, reporter)
 }
 
 /// `IO_UTILS::fileHasBinaryHeader` with `IO_UTILS::COMPOUND_FILE_HEADER`.
@@ -62,18 +73,33 @@ fn check_file_header(path: &Path) -> bool {
         && header == super::pcb_board::COMPOUND_FILE_HEADER
 }
 
-/// `PCB_IO_ALTIUM_DESIGNER::CanReadBoard`.
-pub fn can_read_board(path: &Path) -> bool {
-    let extension = path.extension().map(|ext| ext.to_string_lossy().to_lowercase()).unwrap_or_default();
-    extension == "pcbdoc" && check_file_header(path)
+/// `CanReadBoard` of an Altium board plugin: its file extension, in any case, and the compound file header.
+pub fn can_read_board_with(path: &Path, extension: &str) -> bool {
+    path.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case(extension)) && check_file_header(path)
 }
 
-/// `load_board` as `JobImport` calls it: the plugin reports to `WXLOG_REPORTER`, and the error is the `IO_ERROR` text.
-pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, String> {
+/// `PCB_IO_ALTIUM_DESIGNER::CanReadBoard`.
+pub fn can_read_board(path: &Path) -> bool {
+    can_read_board_with(path, "PcbDoc")
+}
+
+/// `load_board_with` as `JobImport` calls it: a plugin with a reporter reports to `WXLOG_REPORTER`, and the error is
+/// the `IO_ERROR` text.
+pub fn load_board_for_job_with(
+    path: &Path,
+    log: &mut WxLog,
+    mapping: &BTreeMap<AltiumPcbDir, &str>,
+    has_reporter: bool,
+) -> Result<Board, String> {
     let mut reporter = Reporter::default();
-    let result = load_board(path, &mut reporter);
+    let result = load_board_with(path, mapping, has_reporter, &mut reporter);
     for (severity, message) in &reporter.messages {
         log.report(message, *severity);
     }
     result.map_err(|error| error.0)
+}
+
+/// `PCB_IO_ALTIUM_DESIGNER::LoadBoard` as `JobImport` calls it.
+pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, String> {
+    load_board_for_job_with(path, log, &designer_mapping(), true)
 }

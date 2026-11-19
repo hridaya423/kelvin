@@ -55,6 +55,25 @@ Open, each in the code of another lane:
 - `electric.sch` ERC (lane `checks`, `sch/erc/report.rs`). The file gives two groups of symbols the same timestamp (`4162F2EE`: ED32 and ED13; `4162F2D8`: ED33, ED31 and ED14). KiCad's report names each item through `SCH_SHEET_LIST::FillItemMap`. That function iterates `SCH_SCREEN::Items()` in R-tree order, after the ERC markers are appended, so the last symbol in R-tree order names all violations of that uuid: ED32 and ED33. Kelvin's `item_map` iterates the items in file order and names ED13 and ED14. Five `footprint_link_issues` violations differ only in the symbol that they name.
 - `complex_hierarchy.sch` SVG Order on all 3 pages (the plot model of a screen that two sheets show, `sch/tree.rs`). On the root page KiCad plots sheet `ampli_ht_horizontal` before `ampli_ht_vertical`, and Kelvin plots them in the reverse order. The sub-pages differ in item order. The S-expression copy of the same project fails the plot gate too (`plot-compare svg default qa/data/eeschema/netlists/complex_hierarchy/`: Style 3; `demos/complex_hierarchy`: Order 2).
 
+### Fabmaster
+
+`crates/engine/src/import/fabmaster/` ports `pcbnew/pcb_io/fabmaster/pcb_io_fabmaster.cpp` (`mod.rs`) and `import_fabmaster.cpp` / `.h`: `model.rs` (the header's types), `read.rs` (`Read`, `detectType`, `Process` and the number readers), `layers.rs` (the padstack and layer sections, `assignLayers`), `graphics.rs` (`processGraphic` and its shapes), `sections.rs` (the other section readers), `board.rs` (`LoadBoard` and its loaders), `footprints.rs` (`loadFootprints`). `orderZones` calls `pcb::zone_utils::auto_assign_zone_priorities`, which came with `dev-next`. The plugin row sits after EasyEDA Pro and before P-Cad, as in KiCad's registry.
+
+`cargo xtask import-compare fabmaster` on `b25e1413` (2026-11-19): equal 4 of 4 (the 4 boards of `qa/data/pcbnew/plugins/fabmaster`: board, report, stdout, stderr, exit code). `cds2f_14066-20316FBRD.txt` writes the 16 warnings `No user layer to put layer ...` in both tools. Tests: the 6 cases of `qa/tests/pcbnew/pcb_io/fabmaster/test_fabmaster_import.cpp` (`import::fabmaster::tests`, `KELVIN_REF=D:/kelvin/ref`) pass.
+
+Decisions:
+- A cell is bytes, as `std::string` holds it; `Read` uppercases ASCII only. Every string that reaches the board or a log goes through `model::wx`: UTF-8 is kept and invalid UTF-8 gives an empty string, as the `std::string` to `wxString` conversion does. The oracle shows it: 8 `gr_text` items of `cds2f_14066-20316FBRD.txt` hold Latin-1 bytes and come out empty in both tools.
+- The fields that KiCad reads from a row and never uses (part numbers, test points, component classes and others) are not stored.
+- Kept KiCad bugs: `loadShapePolySet` and the custom pad outline never update `last_subseq`, so each segment of a nonzero subsequence starts a new hole; `processLayers` keys a layer with a subclass by an empty name.
+- `processPolygon`: the centre becomes integer by truncation, as `VECTOR2I( VECTOR2D )` converts it (KiCad's `KiROUND` is not called there). The first gate run differed by 1 nm on an octagon until this was fixed.
+- A zone's name for the hole message is the board name of `F_Cu`: `BOARD_ITEM::GetLayerName` reads `m_layer`, which a `ZONE` leaves at `F_Cu`.
+- Unconnected vias, tracks and zones get net 0, as KiCad's orphaned net item has code 0; `AutoAssignZonePriorities` compares net codes.
+
+Shared edits of this slice (all in this lane's scopes):
+- `import/common/board.rs` (new): `set_layer_name` (`BOARD::SetLayerName`) and `line_thickness` (`GetLineThickness` with the default values). The copies in `easyeda/pcb.rs`, `easyedapro/pcb_board.rs` and `eagle/pcb_io_eagle.rs` are gone.
+- `import/common/wx_log.rs`: a message that ends with a line feed gets no second one (`wxMessageOutputStderr`). No caller passed one before; Fabmaster's `Unable to locate padstack` message does.
+- After these edits: `import-compare` altium 7 of 7, cadstar 3 of 3, eagle 8 of 8, easyedajlcedastd 3 of 3, easyedajlcedapro 4 of 4, legacy 10 of 10, pcad 1 of 1.
+
 ## Decisions
 
 - A via without a drill in the file (`-1`) gets the drill of the default net class (the `ViaDrill` / `MicroViaDrill` of `$SETUP`) at load. KiCad keeps the drill undefined and writes `GetDrillValue()`, which reads the same default net class; the saved file is the same.
@@ -68,6 +87,7 @@ Open, each in the code of another lane:
 - Legacy board reader: all sections of `pcb_io_kicad_legacy.cpp` (`$GENERAL`, `$SHEETDESCR`, `$SETUP`, `$EQUIPOT`, `$CLASS`, `$MODULE` with pads, shapes, texts and 3D, `$DRAWSEGMENT`, `$TEXTPCB`, `$TRACK`, `$ZONE`, `$CZONE_OUTLINE`, `$COTATION`, `$PCB_TARGET`). Gate passes on 10 of 10 files.
 - Legacy schematic reader: `sch_io_kicad_legacy.cpp` (load side). Gate: SVG Equal 26 of 29 and ERC equal 13 of 14. The 4 differences are in the plot and ERC code of other lanes (see "Legacy schematics").
 - P-CAD board importer: `import-compare pcad` 1 of 1.
+- Fabmaster board importer: `import-compare fabmaster` 4 of 4, and the 6 QA tests (see "Fabmaster").
 
 ## Remaining
 
@@ -76,6 +96,6 @@ Open, each in the code of another lane:
 - Legacy hierarchy: KiCad's legacy reader has no ancestor check (a sheet that names an ancestor's file reuses that screen); Kelvin's shared loader reports the recursion. No corpus file shows it.
 - Bus-to-bus entries (`Entry Bus Bus`) load as wire entries: Kelvin's model has one bus entry kind. No corpus file has one.
 - Legacy footprint library (`.mod`, `LP_CACHE`): not yet ported.
-- fabmaster, allegro, geda, ltspice, ipc2581, odbpp, database, http_lib.
+- allegro, geda, ltspice, ipc2581, odbpp, database, http_lib.
 - `pcb import` CLI job (shared with the eagle and altium streams).
 - Parity rows: 08-formats.md rows 25–28, 44, 45, 48, 56, 58; 12-programs.md rows 186, 196; 14-unassigned.md rows 349, 538–542, 606, 607, 610, 613, 615. All open until each format lands. Done: 08-formats.md row 46 and 14-unassigned.md row 608 (P-CAD).

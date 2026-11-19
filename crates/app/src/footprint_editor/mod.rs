@@ -100,7 +100,9 @@ impl State {
         let mut rows = Vec::new();
         for nickname in nicknames {
             rows.push(TreeRow::Library { nickname: nickname.clone(), matches: None });
-            if let (true, Ok(loaded)) = (fe.expanded.contains(nickname), libraries.footprint_library(nickname)) {
+            if fe.expanded.contains(nickname)
+                && let Ok(loaded) = libraries.footprint_library(nickname)
+            {
                 rows.extend(loaded.infos.iter().map(|info| TreeRow::Footprint { nickname: nickname.clone(), name: info.name.clone() }));
             }
         }

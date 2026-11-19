@@ -155,7 +155,9 @@ pub static QUERIES: &[QueryDef] = &[
     QueryDef {
         name: "item.properties",
         title: "Show properties",
-        description: "Returns every property that is available for one item, in the order of KiCad's properties panel: name,                       group, type, unit (lengths are in nanometres), choices for an enum, the value, and whether item.set                       takes it. A property whose setter is not complete says why.",
+        description: "Returns every property that is available for one item, in the order of KiCad's properties panel: name, \
+                      group, type, unit (lengths are in nanometres), choices for an enum, the value, and whether item.set \
+                      takes it. A property whose setter is not complete says why.",
         args: &[
             ArgDef::new("id", ArgKind::Id, "The item, or an item that it holds: a pad, a footprint field, a symbol pin, a sheet pin, a table cell.").required(),
             ArgDef::new("field", ArgKind::Text, "The name of a field of the item (a symbol, sheet, or label) when the properties are the field's."),

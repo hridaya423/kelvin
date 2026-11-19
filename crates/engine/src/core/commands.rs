@@ -128,7 +128,10 @@ pub static COMMANDS: &[CommandDef] = &[
     CommandDef {
         name: "item.set",
         title: "Set property",
-        description: "Sets one property of an item as the properties panel does, with the side effects of KiCad's setter.                       The item.properties query lists the properties with type, unit, choices, and whether they are writable.                       A length is in nanometres (a multiple of 100 in a schematic), an angle in degrees, a choice by name or                       number, a colour as {r, g, b, a} between 0 and 1, an optional value as null or a number.",
+        description: "Sets one property of an item as the properties panel does, with the side effects of KiCad's setter. \
+                      The item.properties query lists the properties with type, unit, choices, and whether they are writable. \
+                      A length is in nanometres (a multiple of 100 in a schematic), an angle in degrees, a choice by name or \
+                      number, a colour as {r, g, b, a} between 0 and 1, an optional value as null or a number.",
         args: &[
             ArgDef::new("id", ArgKind::Id, "The item, or an item that it holds: a pad, a footprint field, a symbol pin, a sheet pin, a table cell.").required(),
             ArgDef::new("field", ArgKind::Text, "The name of a field of the item (a symbol, sheet, or label) when the property is the field's; id names the item that holds it."),

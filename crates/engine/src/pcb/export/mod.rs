@@ -2,6 +2,7 @@
 
 pub mod archive;
 pub mod board_statistics_report;
+pub mod build_bom_from_board;
 pub mod export_d356;
 pub mod export_footprint_associations;
 pub mod export_gencad_writer;

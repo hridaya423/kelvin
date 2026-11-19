@@ -249,12 +249,7 @@ impl<'a> PlaceFileExporter<'a> {
         let mut sorted_footprints: Vec<&Footprint> = self.board.footprints.iter().collect();
         stl_sort::sort_by(&mut sorted_footprints, |a, b| str_num_cmp_ignore_case(a.reference(), b.reference()).is_lt());
         for footprint in sorted_footprints {
-            let reference = footprint
-                .fields
-                .iter()
-                .find(|field| field.id == FieldId::Reference)
-                .map(|field| field_shown_text(self.board, footprint, field, 0))
-                .unwrap_or_default();
+            let reference = field_shown_text(self.board, footprint, footprint.field(FieldId::Reference), 0);
             let value = unescape_string(&footprint.field_value_for_variant(&self.variant, "Value"));
             let _ = writeln!(buffer, "$MODULE {reference}");
             let _ = writeln!(buffer, "reference {reference}");

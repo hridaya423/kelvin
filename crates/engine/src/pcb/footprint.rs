@@ -201,6 +201,11 @@ impl Footprint {
         self.fields.iter().position(|f| f.id == id).expect("mandatory fields exist")
     }
 
+    /// The mandatory field `id`.
+    pub fn field(&self, id: FieldId) -> &Field {
+        &self.fields[self.field_index(id)]
+    }
+
     pub fn reference(&self) -> &str {
         &self.fields[self.field_index(FieldId::Reference)].text.base.text
     }

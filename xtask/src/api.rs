@@ -31,7 +31,8 @@ use kelvin_engine::pcb::layer::{Lset, PcbLayerId, PCB_LAYER_ID_COUNT, RESCUE, UN
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::netclass::NetClass;
 use kelvin_engine::pcb::polyline::LineChain;
-use kelvin_engine::pcb::shape::PolySet;
+use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
+use kelvin_engine::pcb::textbox::TextBox;
 use kelvin_engine::pcb::track::{BoardTrack, Via};
 use kelvin_engine::pcb::write_board;
 use kelvin_engine::pcb::zone::Zone;
@@ -111,7 +112,11 @@ fn items_difference(got: &ApiResponse, expected: &ApiResponse) -> Option<String>
     let got = unpack_any::<cmd::GetItemsResponse>(got.message.as_ref()?)?;
     let expected = unpack_any::<cmd::GetItemsResponse>(expected.message.as_ref()?)?;
     let at = got.items.iter().zip(&expected.items).position(|(a, b)| a != b)?;
-    let (a, b) = (&got.items[at], &expected.items[at]);
+    Some(format!("; item {at}: {}", any_difference(&got.items[at], &expected.items[at])))
+}
+
+/// Where two messages differ: decoded for a footprint or a pad, else as bytes.
+fn any_difference(a: &Any, b: &Any) -> String {
     let detail = match unpack_any::<bt::FootprintInstance>(a).zip(unpack_any::<bt::FootprintInstance>(b)) {
         Some((a, b)) => difference(&a, &b),
         None => match unpack_any::<bt::Pad>(a).zip(unpack_any::<bt::Pad>(b)) {
@@ -119,41 +124,90 @@ fn items_difference(got: &ApiResponse, expected: &ApiResponse) -> Option<String>
             None => Some(first_difference(a, b)),
         },
     };
-    Some(format!("; item {at}: {}", detail.unwrap_or_default()))
+    detail.unwrap_or_default()
 }
 
-/// The board as KiCad's unpack of each item gives it back. `UnpackPolyLine` ends with `SetClosed`, which merges a
-/// last point that repeats the first; `ZONE::Deserialize` does not read the lock; a shape's orphaned net (-1) packs
-/// as the name "", which `FindNet` gives as the unconnected net 0 (`PCB_SHAPE::operator==` does not compare nets).
+/// The board as KiCad's unpack of each item gives it back:
+/// - `UnpackPolyLine` ends with `SetClosed`, which merges a last point that repeats the first.
+/// - `SetArcGeometry` takes the arc centre from the start, `GetArcMid` and the end, so the centre that a footprint's
+///   rotation rounded is computed again.
+/// - A shape's orphaned net (-1) packs as the name "", which `FindNet` gives as the unconnected net 0
+///   (`PCB_SHAPE::operator==` does not compare nets).
+/// - `PCB_TEXTBOX::Serialize` does not pack the stroke, so a text box and a table cell keep the stroke of a new one.
+/// - `ZONE::Deserialize` does not read the lock, and reads the copper settings only for a copper zone, so a rule area
+///   keeps those of a new zone. A zone that a footprint holds starts as a rule area (`ZONE::ZONE`).
+///
+/// One difference is Kelvin's: prost does not encode a double that equals 0.0, so a -0.0 of a 3D model comes back
+/// as 0.0, where KiCad's protobuf keeps the sign.
 fn deserialized(board: &Board) -> Board {
     let mut board = board.clone();
     board.drawings.iter_mut().for_each(deserialized_drawing);
-    board.zones.iter_mut().for_each(deserialized_zone);
+    board.zones.iter_mut().for_each(|zone| deserialized_zone(zone, false));
     for footprint in &mut board.footprints {
         footprint.drawings.iter_mut().for_each(deserialized_drawing);
-        footprint.zones.iter_mut().for_each(deserialized_zone);
+        footprint.zones.iter_mut().for_each(|zone| deserialized_zone(zone, true));
         for props in footprint.pads.iter_mut().flat_map(|pad| pad.padstack.copper_props.values_mut()) {
-            props.custom_shapes.iter_mut().for_each(|primitive| merge_closed_chains(&mut primitive.shape.base.poly));
+            props.custom_shapes.iter_mut().for_each(|primitive| deserialized_shape(&mut primitive.shape.base));
+        }
+        for value in footprint.models.iter_mut().flat_map(|model| model.offset.iter_mut().chain(&mut model.rotation).chain(&mut model.scale)) {
+            if *value == 0.0 {
+                *value = 0.0;
+            }
         }
     }
     board
 }
 
 fn deserialized_drawing(drawing: &mut Drawing) {
-    if let Drawing::Shape(shape) = drawing {
-        shape.net = shape.net.max(0);
-        merge_closed_chains(&mut shape.base.poly);
+    let new_stroke = || TextBox::default().shape.stroke;
+    match drawing {
+        Drawing::Shape(shape) => {
+            shape.net = shape.net.max(0);
+            deserialized_shape(&mut shape.base);
+        }
+        Drawing::TextBox(textbox) => textbox.shape.stroke = new_stroke(),
+        Drawing::Table(table) => table.cells.iter_mut().for_each(|cell| cell.textbox.shape.stroke = new_stroke()),
+        _ => {}
     }
 }
 
-fn deserialized_zone(zone: &mut Zone) {
-    zone.locked = false;
-    zone.outline.iter_mut().for_each(merge_closed_chain);
-    zone.fills.values_mut().flat_map(|fill| fill.outlines.iter_mut()).for_each(merge_closed_chain);
+fn deserialized_shape(shape: &mut EdaShape) {
+    shape.poly.iter_mut().flatten().for_each(merge_closed_chain);
+    if shape.shape == ShapeType::Arc {
+        shape.set_arc_geometry(shape.start, shape.arc_mid(), shape.end);
+    }
 }
 
-fn merge_closed_chains(poly: &mut PolySet) {
-    poly.iter_mut().flatten().for_each(merge_closed_chain);
+fn deserialized_zone(zone: &mut Zone, in_footprint: bool) {
+    zone.locked = false;
+    zone.is_rule_area |= in_footprint;
+    zone.outline.iter_mut().for_each(merge_closed_chain);
+    zone.fills.values_mut().flat_map(|fill| fill.outlines.iter_mut()).for_each(merge_closed_chain);
+    if zone.is_rule_area {
+        let new = Zone { net: 0, ..Zone::new() };
+        *zone = Zone {
+            net: new.net,
+            pad_connection: new.pad_connection,
+            thermal_spoke_width: new.thermal_spoke_width,
+            thermal_gap: new.thermal_gap,
+            clearance: new.clearance,
+            min_thickness: new.min_thickness,
+            island_removal_mode: new.island_removal_mode,
+            min_island_area: new.min_island_area,
+            fill_mode: new.fill_mode,
+            corner_smoothing: new.corner_smoothing,
+            corner_radius: new.corner_radius,
+            hatch_thickness: new.hatch_thickness,
+            hatch_gap: new.hatch_gap,
+            hatch_orientation: new.hatch_orientation,
+            hatch_smoothing_value: new.hatch_smoothing_value,
+            hatch_hole_min_area: new.hatch_hole_min_area,
+            hatch_border_algorithm: new.hatch_border_algorithm,
+            teardrop_type: new.teardrop_type,
+            layer_properties: new.layer_properties,
+            ..zone.clone()
+        };
+    }
 }
 
 fn merge_closed_chain(chain: &mut LineChain) {
@@ -336,7 +390,7 @@ fn round_trip_board(tally: &mut Tally, name: &str, board: &Board) {
     }
     for (zone, kept) in board.zones.iter().zip(&kept.zones) {
         let second = unpack_any::<bt::Zone>(&pack_any(&pack_zone(&ctx, zone, None)))
-            .and_then(|msg| unpack_zone(&msg, &mut Nets(&mut nets)))
+            .and_then(|msg| unpack_zone(&msg, false, &mut Nets(&mut nets)))
             .map(|new| (pack_any(&pack_zone(&ctx, &new, None)), difference(&new, kept)));
         tally.round_trip(name, "zone", pack_any(&pack_zone(&ctx, kept, None)), second);
     }
@@ -850,7 +904,7 @@ fn run_commit_script(
         let changed = kept_all.iter().find(|(id, item)| after.get(id) != Some(item));
         tally.check(name, "items after the delete and the create", changed.is_none() && after.len() == kept_all.len(), || match changed {
             Some((id, item)) => match after.get(id) {
-                Some(new) => format!("{id} {}: {}", item.type_url, first_difference(item, new)),
+                Some(new) => format!("{id} {}: {}", item.type_url, any_difference(new, item)),
                 None => format!("{id} {} is missing", item.type_url),
             },
             None => format!("{} items before, {} after", kept_all.len(), after.len()),

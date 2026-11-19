@@ -218,10 +218,11 @@ pub fn pack_zone(ctx: &BoardCtx, zone: &Zone, footprint: Option<Kiid>) -> bt::Zo
     }
 }
 
-/// `new ZONE` and `ZONE::Deserialize`. `None` for a zone without an outline. The new zone has the net of
-/// `NETINFO_LIST::OrphanedItem`, code 0, which a rule area keeps. The zone's lock is not read, as in KiCad.
-pub fn unpack_zone(msg: &bt::Zone, nets: &mut Nets) -> Option<Zone> {
-    let mut zone = Zone { net: 0, ..Zone::new() };
+/// `new ZONE( parent )` and `ZONE::Deserialize`. `None` for a zone without an outline. The new zone has the net of
+/// `NETINFO_LIST::OrphanedItem`, code 0, which a rule area keeps, and a zone in a footprint starts as a rule area.
+/// The zone's lock is not read, as in KiCad.
+pub fn unpack_zone(msg: &bt::Zone, in_footprint: bool, nets: &mut Nets) -> Option<Zone> {
+    let mut zone = Zone { net: 0, is_rule_area: in_footprint, ..Zone::new() };
     zone.uuid = unpack_kiid(msg.id.as_ref());
     let layers = unpack_layer_set(&msg.layers);
     if layers != Lset::EMPTY && layers != zone.layers {

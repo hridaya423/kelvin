@@ -314,7 +314,7 @@ pub fn unpack_footprint_item(footprint: &mut Footprint, any: &Any, nets: &mut Ne
     if let Some(msg) = unpack_any::<bt::ReferencePoint>(any) {
         footprint.points.push(unpack_point(&msg));
     } else if let Some(msg) = unpack_any::<bt::Zone>(any) {
-        if let Some(zone) = unpack_zone(&msg, nets) {
+        if let Some(zone) = unpack_zone(&msg, true, nets) {
             footprint.zones.push(zone);
         }
     } else if let Some(drawing) = unpack_drawing(any, Some((footprint.pos, footprint.layer)), nets) {

@@ -230,7 +230,7 @@ fn deserialize(kind: KicadT, any: &Any, container: Container, board: &Board, boa
         KicadT::PcbArc => NewItem::Track(BoardTrack::Track(unpack_arc(&unpack_any::<bt::Arc>(any)?, nets))),
         KicadT::PcbVia => NewItem::Track(BoardTrack::Via(unpack_via(&unpack_any::<bt::Via>(any)?, Via::new(), nets)?)),
         KicadT::PcbPoint => NewItem::Point(unpack_point(&unpack_any::<bt::ReferencePoint>(any)?)),
-        KicadT::PcbZone => NewItem::Zone(unpack_zone(&unpack_any::<bt::Zone>(any)?, nets)?),
+        KicadT::PcbZone => NewItem::Zone(unpack_zone(&unpack_any::<bt::Zone>(any)?, frame.is_some(), nets)?),
         KicadT::PcbGroup => {
             let msg = unpack_any::<bt::Group>(any)?;
             NewItem::Group(unpack_group(&msg, |id| resolve_item(board, board_uuid, id).is_some()))

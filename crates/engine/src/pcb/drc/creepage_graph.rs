@@ -14,7 +14,6 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::vector2d::V2;
 
-use super::super::board_bbox::shape_bbox;
 use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
 use super::super::item::PCB_TRACE_T;
@@ -248,7 +247,7 @@ impl<'g> CreepageGraph<'g> {
             .board_edge
             .iter()
             .filter(|edge| matches!(edge.shape.shape, ShapeType::Rectangle | ShapeType::Circle | ShapeType::Poly))
-            .map(|edge| shape_bbox(&edge.shape, max_error))
+            .map(|edge| edge.shape.bounding_box(max_error))
             .collect();
         'outer: for i in 0..cutouts.len() {
             for j in i + 1..cutouts.len() {
@@ -605,7 +604,7 @@ impl<'g> CreepageGraph<'g> {
         let bboxes: Vec<Box2I> = groups
             .iter()
             .map(|(owner, _)| match *owner {
-                Owner::Edge(index) => shape_bbox(&self.board_edge[index].shape, max_error),
+                Owner::Edge(index) => self.board_edge[index].shape.bounding_box(max_error),
                 Owner::Item(item) => board.bounding_box(item),
             })
             .collect();

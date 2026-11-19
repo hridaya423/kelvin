@@ -8,10 +8,10 @@ use super::lexer::{Result, Tok};
 use super::out::{iu, quote, xy, Out};
 use super::parser::{FpFrame, Parser};
 use super::text::Text;
-use super::trigo::{euclidean_norm, rotate_point, EdaAngle, ANGLE_180, ANGLE_270, ANGLE_360, ANGLE_90};
+use super::trigo::{euclidean_norm, rotate_point, rotate_point_about, EdaAngle, ANGLE_180, ANGLE_270, ANGLE_360, ANGLE_90};
 use super::units::{ki_round, mils_to_iu, mm_to_iu, IU_PER_MILS, IU_PER_MM};
 
-const ARROW_ANGLE_DEGREES: f64 = 27.5;
+pub(super) const ARROW_ANGLE_DEGREES: f64 = 27.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DimUnits {
@@ -199,6 +199,57 @@ impl Dimension {
         }
     }
 
+    /// `PCB_DIMENSION_BASE::Rotate`, with the orientation and height changes of `PCB_DIM_ORTHOGONAL::Rotate`.
+    pub fn rotate(&mut self, centre: V2, angle: EdaAngle) {
+        let mut angle = angle;
+        if let DimensionKind::Orthogonal { height, vertical, .. } = &mut self.kind {
+            angle.normalize180();
+            let (a45, a135) = (EdaAngle(45.0), EdaAngle(135.0));
+            if angle > a45 && angle <= a135 {
+                if !*vertical {
+                    *vertical = true;
+                } else {
+                    *vertical = false;
+                    *height = -*height;
+                }
+            } else if angle < -a45 && angle >= -a135 {
+                if !*vertical {
+                    *vertical = true;
+                    *height = -*height;
+                } else {
+                    *vertical = false;
+                }
+            } else if angle > a135 || angle < -a135 {
+                *height = -*height;
+            }
+        }
+        let new_angle = (self.text.base.angle + angle).normalized();
+        self.set_text_angle(new_angle);
+        self.text.base.pos = rotate_point_about(self.text.base.pos, centre, angle);
+        self.start = rotate_point_about(self.start, centre, angle);
+        self.end = rotate_point_about(self.end, centre, angle);
+        self.update();
+    }
+
+    /// `PCB_DIMENSION_BASE::Mirror( aCentre, FLIP_DIRECTION::TOP_BOTTOM )`, with the height changes of the aligned
+    /// and orthogonal dimensions. `side_specific` is `IsSideSpecific()`.
+    pub fn mirror_top_bottom(&mut self, centre: V2, side_specific: bool) {
+        match &mut self.kind {
+            DimensionKind::Aligned { height, .. } => *height = -*height,
+            DimensionKind::Orthogonal { height, vertical: false, .. } => *height = -*height,
+            _ => {}
+        }
+        let mirror = |p: V2| V2 { x: p.x, y: -(p.y - centre.y) + centre.y };
+        self.text.base.pos = mirror(self.text.base.pos);
+        self.set_text_angle(-self.text.base.angle);
+        self.start = mirror(self.start);
+        self.end = mirror(self.end);
+        if side_specific {
+            self.text.base.mirrored = !self.text.base.mirrored;
+        }
+        self.update();
+    }
+
     /// `PCB_DIM_ALIGNED::updateText`. `PCB_DIM_ORTHOGONAL::updateText` ends in this call, which overwrites the
     /// position and angle that it sets, so the orthogonal dimension uses it directly.
     fn update_aligned_text(&mut self, crossbar_start: V2, crossbar_end: V2, measured: i32) {
@@ -311,11 +362,11 @@ fn fetch_units_from_string(text: &str) -> std::result::Result<(DimUnits, bool), 
 }
 
 /// `VECTOR2I::EuclideanNorm`.
-fn vector_norm(v: V2) -> i32 {
+pub(super) fn vector_norm(v: V2) -> i32 {
     ki_round(euclidean_norm(v.x as f64, v.y as f64))
 }
 
-fn scale(v: V2, factor: i32) -> V2 {
+pub(super) fn scale(v: V2, factor: i32) -> V2 {
     V2 { x: v.x * factor, y: v.y * factor }
 }
 
@@ -328,7 +379,7 @@ fn rescale(numerator: i64, value: i64, denominator: i64) -> i64 {
 }
 
 /// `VECTOR2I::Resize`.
-fn resize(v: V2, length: i32) -> V2 {
+pub(super) fn resize(v: V2, length: i32) -> V2 {
     if v.x == 0 && v.y == 0 {
         return V2::default();
     }
@@ -685,7 +736,7 @@ impl Out<'_> {
         }
         self.print(")");
         if !is_center {
-            self.format_text(&dim.text, None, false);
+            self.format_text(&dim.text, None, None, false);
         }
         self.print(")");
     }

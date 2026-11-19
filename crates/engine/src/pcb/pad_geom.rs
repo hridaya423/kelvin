@@ -192,6 +192,7 @@ impl Pad {
         mut clearance: i32,
         max_error: i32,
         error_loc: ErrorLoc,
+        board_max_error: i32,
     ) {
         const PAD_MIN_SEG_PER_CIRCLE_COUNT: i32 = 16;
         let props = &self.padstack.copper_layer(layer).shape;
@@ -238,7 +239,7 @@ impl Pad {
                 buffer.append_set(&outline);
             }
             PadShape::Custom => {
-                let mut outline = self.merge_primitives_as_polygon(layer, max_error, error_loc);
+                let mut outline = self.merge_primitives_as_polygon(layer, board_max_error, error_loc);
                 outline.rotate(orientation, V2::default());
                 outline.move_by(pos);
                 if clearance > 0 || error_loc == ErrorLoc::Outside {
@@ -256,8 +257,9 @@ impl Pad {
         }
     }
 
-    /// `PAD::MergePrimitivesAsPolygon`: the anchor shape and the primitives at the origin, unrotated.
-    fn merge_primitives_as_polygon(&self, layer: PcbLayerId, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
+    /// `PAD::MergePrimitivesAsPolygon`: the anchor shape and the primitives at the origin, unrotated. KiCad passes
+    /// the board's `GetMaxError()`.
+    pub fn merge_primitives_as_polygon(&self, layer: PcbLayerId, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
         let copper = self.padstack.copper_layer(layer);
         let pad_size = copper.shape.size;
         let mut merged = ShapePolySet::new();
@@ -283,7 +285,7 @@ impl Pad {
         let mut radius = 0;
         for layer in self.padstack.unique_layers() {
             let mut poly = ShapePolySet::new();
-            self.transform_shape_to_polygon(&mut poly, layer, 0, max_error, ErrorLoc::Outside);
+            self.transform_shape_to_polygon(&mut poly, layer, 0, max_error, ErrorLoc::Outside, max_error);
             for cnt in 0..poly.outline_count() {
                 for &pt in poly.coutline(cnt).cpoints() {
                     radius = radius.max((pt - self.pos).euclidean_norm());
@@ -305,7 +307,7 @@ impl Pad {
             return false;
         }
         let mut poly = ShapePolySet::new();
-        self.transform_shape_to_polygon(&mut poly, layer, 0, max_error, ErrorLoc::Inside);
+        self.transform_shape_to_polygon(&mut poly, layer, 0, max_error, ErrorLoc::Inside, max_error);
         poly.contains(position, -1, accuracy, false)
     }
 
@@ -318,7 +320,7 @@ impl Pad {
         }
         let contains = self.padstack.unique_layers().into_iter().any(|layer| {
             let mut poly = ShapePolySet::new();
-            self.transform_shape_to_polygon(&mut poly, layer, 0, max_error, ErrorLoc::Inside);
+            self.transform_shape_to_polygon(&mut poly, layer, 0, max_error, ErrorLoc::Inside, max_error);
             poly.contains(position, -1, accuracy, false)
         });
         contains || self.effective_hole_shape().collide_point(position, accuracy, None, None)

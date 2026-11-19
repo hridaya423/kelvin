@@ -5,7 +5,7 @@ use crate::geom::shape_compound::ShapeCompound;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::vector2d::V2;
 
-use super::super::board_bbox::board_physical_bbox;
+use super::super::footprint_bbox::{BoardVisibility, compute_bounding_box};
 use super::super::board_outline::{build_board_outlines_reporting, test_board_outlines_graphic_items, OutlineError};
 use super::super::expr::item::ItemId;
 use super::super::item::Drawing;
@@ -121,8 +121,7 @@ fn outline_marker(run: &DrcRun, shapes: &[(ItemId, &EdaShape)], error: OutlineEr
 /// The marker of an outline failure that no handler call explains, on the board itself. KiCad puts it at the
 /// centre of `BOARD::GetBoundingBox`; the port takes the box of the physical items, which only exclusions read.
 fn board_marker(run: &DrcRun, detail: &str) -> Violation {
-    let footprint_bbox = |f: usize| run.board.bounding_box(ItemId::Footprint(f as u32));
-    let center = board_physical_bbox(run.board.board, Some(&footprint_bbox)).map(|bbox| bbox.center()).unwrap_or_default();
+    let center = compute_bounding_box(run.board.board, &BoardVisibility::default(), false, true).center();
     let uuids = vec![run.state.board_uuid];
     let mut violation = Violation::new(DrcCode::InvalidOutline, uuids, center, MarkerLayer::Board(EDGE_CUTS));
     violation.set_error_detail(detail);
@@ -154,9 +153,7 @@ pub fn test_outline(run: &mut DrcRun) {
 
     let mut board_errors: Vec<OutlineError<&EdaShape>> = Vec::new();
     let mut outline = ShapePolySet::new();
-    let footprint_bbox = |f: usize| run.board.bounding_box(ItemId::Footprint(f as u32));
-    let built =
-        build_board_outlines_reporting(pcb, &mut outline, mm_to_iu(0.05), true, Some(&footprint_bbox), Some(&mut |error| board_errors.push(error)));
+    let built = build_board_outlines_reporting(pcb, &mut outline, mm_to_iu(0.05), true, Some(&mut |error| board_errors.push(error)));
     let handled = handled || !board_errors.is_empty();
     for error in board_errors {
         let index = |shape: &EdaShape| shapes.iter().position(|(_, s)| std::ptr::eq(*s, shape)).expect("an outline error names an Edge.Cuts shape");

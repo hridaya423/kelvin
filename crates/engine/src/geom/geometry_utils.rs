@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 libs/kimath/src/geometry/geometry_utils.cpp and include/geometry/geometry_utils.h.
 
+use std::cell::Cell;
 use std::f64::consts::PI;
 
 use super::box2::Box2I;
@@ -29,8 +30,29 @@ pub fn circle_to_end_segment_delta_radius(radius: i32, seg_count: i32) -> i32 {
     ki_round((radius as f64 * (1.0 - 1.0 / alpha.cos())).abs())
 }
 
+thread_local! {
+    static DISABLE_ARC_CORRECTION: Cell<bool> = const { Cell::new(false) };
+}
+
+/// `DISABLE_ARC_RADIUS_CORRECTION`: while it lives, `GetCircleToPolyCorrection` returns 0. KiCad keeps the switch in a
+/// static; here it is per thread.
+pub struct DisableArcRadiusCorrection;
+
+impl DisableArcRadiusCorrection {
+    pub fn new() -> DisableArcRadiusCorrection {
+        DISABLE_ARC_CORRECTION.with(|flag| flag.set(true));
+        DisableArcRadiusCorrection
+    }
+}
+
+impl Drop for DisableArcRadiusCorrection {
+    fn drop(&mut self) {
+        DISABLE_ARC_CORRECTION.with(|flag| flag.set(false));
+    }
+}
+
 pub fn get_circle_to_poly_correction(max_error: i32) -> i32 {
-    max_error
+    if DISABLE_ARC_CORRECTION.with(Cell::get) { 0 } else { max_error }
 }
 
 pub fn get_vector_snapped45(v: V2, only45: bool) -> V2 {

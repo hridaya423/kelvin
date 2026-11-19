@@ -42,7 +42,7 @@ fn find_bytes(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
 
 /// A PDF as text: each object in file order, with its stream inflated, the values of stream-length objects masked and the
 /// creation date masked. The cross-reference table and the trailer carry byte offsets and are dropped.
-fn pdf_text(bytes: &[u8]) -> String {
+pub(crate) fn pdf_text(bytes: &[u8]) -> String {
     let mut out = String::new();
     let mut at = 0;
     while let Some(start) = find_bytes(bytes, b" 0 obj\n", at) {
@@ -397,7 +397,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         argv.push("-o".into());
         argv.push(if format == "pdf" { out.join(format!("{stem}.pdf")) } else { out.clone() }.to_string_lossy().into_owned());
         argv.push(Path::new(REF).join(rel).to_string_lossy().into_owned());
-        let outcome = kelvin_cli::cli::execute(&argv);
+        let outcome = super::execute_in_reference(&argv).unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         if outcome.code != 0 {
             kelvin_failed += 1;
             reports.push(format!("KELVIN FAILED {rel}: exit {} {}", outcome.code, outcome.stderr.trim()));
@@ -482,7 +482,7 @@ pub fn sym_compare(args: &[&str]) -> ExitCode {
         argv.push("-o".into());
         argv.push(out.to_string_lossy().into_owned());
         argv.push(Path::new(REF).join(rel).to_string_lossy().into_owned());
-        let outcome = kelvin_cli::cli::execute(&argv);
+        let outcome = super::execute_in_reference(&argv).unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         if outcome.code != 0 {
             kelvin_failed += 1;
             reports.push(format!("KELVIN FAILED {rel}: exit {} {}", outcome.code, outcome.stderr.trim()));

@@ -110,9 +110,9 @@ fn transform_pads_to_poly_set(
             }
             let mut dummy = pad.clone();
             dummy.padstack.set_size(dummy_size, layer);
-            dummy.transform_shape_to_polygon(buffer, layer, 0, max_error, error_loc);
+            dummy.transform_shape_to_polygon(buffer, layer, 0, max_error, error_loc, board.design.max_error);
         } else {
-            pad.transform_shape_to_polygon(buffer, layer, clearance.x, max_error, error_loc);
+            pad.transform_shape_to_polygon(buffer, layer, clearance.x, max_error, error_loc, board.design.max_error);
         }
     }
 }

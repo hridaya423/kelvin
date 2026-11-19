@@ -73,14 +73,14 @@ struct Tally {
     written_types: BTreeMap<String, usize>,
 }
 
-/// Runs Kelvin's ERC on a top-level copy of each project directory, as the oracle store was made, and compares each
+/// Runs Kelvin's ERC on a copy of each project directory, as `erc-oracle` makes it, and compares each
 /// sheet's violations with what `kicad-cli sch erc --format json --severity-all` wrote, as sets.
 pub fn compare(args: &[&str]) -> ExitCode {
     let filter = args.first().copied();
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
     let work = oracle_root.join("erc-work").join("gate");
-    let masks = Masks::new(&work);
+    let masks = Masks::new(&oracle_root);
     let mut tally = Tally::default();
     let mut without_oracle = Vec::new();
     for design in super::corpus(&["kicad_sch"]) {
@@ -98,7 +98,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             tally.oracle_unreadable.push(name);
             continue;
         };
-        copy_top_level(&design, &work);
+        copy_project(&design, &work);
         let severities = RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING | RPT_SEVERITY_EXCLUSION;
         let file = work.join(design.file_name().expect("a design file has a name"));
         let written = match kelvin_engine::sch::erc::json_report_file(&file, severities, Units::Mm) {
@@ -184,7 +184,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
 /// Whether Kelvin's report equals one of the `kicad-cli` runs that `erc-proof` kept for the file. Pointer order then
 /// chose the reported items, their count or their net names, and Kelvin took one of KiCad's own choices.
 fn equals_a_proof_run(oracle_root: &Path, name: &str, written: &BTreeMap<String, Vec<Key>>, stored: &HashSet<String>) -> bool {
-    let masks = Masks::new(&oracle_root.join("erc-work").join("proof"));
+    let masks = Masks::new(oracle_root);
     let keep = oracle_root.join("erc-work").join("pointer-proof").join(name.replace('/', "_"));
     let Ok(entries) = fs::read_dir(keep) else { return false };
     entries.flatten().any(|entry| {
@@ -199,17 +199,115 @@ fn equals_a_proof_run(oracle_root: &Path, name: &str, written: &BTreeMap<String,
 const UNREAD_EXTENSIONS: [&str; 18] =
     ["kicad_pcb", "step", "stp", "wrl", "gbr", "drl", "png", "jpg", "jpeg", "pdf", "svg", "zip", "gz", "7z", "ps", "dxf", "idf", "emn"];
 
-/// The oracle ran on a copy of the project directory's files without its subdirectories.
-fn copy_top_level(design: &Path, work: &Path) {
+/// The project directory's files without those that an ERC run does not open, and each subdirectory that a top-level
+/// schematic, project file or library table names (a library, a sheet or a model below the project directory).
+fn copy_project(design: &Path, work: &Path) {
     let _ = fs::remove_dir_all(work);
     fs::create_dir_all(work).expect("create work directory");
-    for entry in fs::read_dir(design.parent().expect("a file has a directory")).expect("read project directory").flatten() {
-        let path = entry.path();
-        let unread = path.extension().and_then(|e| e.to_str()).is_some_and(|e| UNREAD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
-        if path.is_file() && !unread && !entry.file_name().to_string_lossy().starts_with('~') {
-            fs::copy(&path, work.join(entry.file_name())).expect("copy project file");
+    let project_dir = design.parent().expect("a file has a directory");
+    for entry in fs::read_dir(project_dir).expect("read project directory").flatten() {
+        if entry.path().is_file() && is_copied(&entry.path()) {
+            fs::copy(entry.path(), work.join(entry.file_name())).expect("copy project file");
         }
     }
+    for name in referenced_subdirectories(project_dir) {
+        copy_dir(&project_dir.join(&name), &work.join(&name));
+    }
+}
+
+fn is_copied(file: &Path) -> bool {
+    let unread = file.extension().and_then(|e| e.to_str()).is_some_and(|e| UNREAD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
+    !unread && !file.file_name().is_some_and(|name| name.to_string_lossy().starts_with('~'))
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).expect("create work directory");
+    for entry in fs::read_dir(from).expect("read project subdirectory").flatten() {
+        let path = entry.path();
+        if path.is_file() && is_copied(&path) {
+            fs::copy(&path, to.join(entry.file_name())).expect("copy project file");
+        } else if path.is_dir() {
+            copy_dir(&path, &to.join(entry.file_name()));
+        }
+    }
+}
+
+/// The subdirectories whose name, after or before `/` or an escaped `\`, is in a top-level `.kicad_sch`, `.kicad_pro`,
+/// `sym-lib-table` or `fp-lib-table`.
+fn referenced_subdirectories(project_dir: &Path) -> Vec<std::ffi::OsString> {
+    let entries: Vec<fs::DirEntry> = fs::read_dir(project_dir).expect("read project directory").flatten().collect();
+    let names: Vec<std::ffi::OsString> = entries.iter().filter(|e| e.path().is_dir()).map(fs::DirEntry::file_name).collect();
+    if names.is_empty() {
+        return names;
+    }
+    let texts: Vec<String> = entries
+        .iter()
+        .map(fs::DirEntry::path)
+        .filter(|path| {
+            path.is_file()
+                && (path.extension().is_some_and(|e| e == "kicad_sch" || e == "kicad_pro")
+                    || path.file_name().is_some_and(|n| n == "sym-lib-table" || n == "fp-lib-table"))
+        })
+        .filter_map(|path| fs::read_to_string(path).ok())
+        .collect();
+    names
+        .into_iter()
+        .filter(|name| {
+            let name = name.to_string_lossy();
+            let forms = [format!("{name}/"), format!("/{name}"), format!("{name}\\\\"), format!("\\\\{name}")];
+            texts.iter().any(|text| forms.iter().any(|form| text.contains(form.as_str())))
+        })
+        .collect()
+}
+
+/// Whether the copy of a project directory holds more than its top-level files.
+fn copies_subdirectories(design: &Path) -> bool {
+    !referenced_subdirectories(design.parent().expect("a file has a directory")).is_empty()
+}
+
+/// Re-makes the oracle file of each matching corpus schematic whose project copy holds subdirectories, on the copy
+/// that the gate makes. The former file, made on a copy of the top-level files only, moves to
+/// `D:/kelvin/oracle/erc-work/top-level-oracle/`.
+pub fn oracle(args: &[&str]) -> ExitCode {
+    let filter = args.first().copied();
+    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
+    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
+    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set");
+    let work = oracle_root.join("erc-work").join("oracle");
+    let (mut stored, mut failed) = (0, Vec::new());
+    for design in super::corpus(&["kicad_sch"]) {
+        let relative = design.strip_prefix(&ref_root).expect("corpus files are under the reference root");
+        let name = relative.to_string_lossy().replace('\\', "/");
+        if filter.is_some_and(|f| !name.contains(f)) || !copies_subdirectories(&design) {
+            continue;
+        }
+        let out = oracle_root.join("erc").join(relative).with_extension("json");
+        let former = oracle_root.join("erc-work").join("top-level-oracle").join(relative).with_extension("json");
+        if out.exists() && !former.exists() {
+            fs::create_dir_all(former.parent().expect("a file has a directory")).expect("create the former-oracle directory");
+            fs::rename(&out, &former).expect("move the former oracle file");
+        }
+        copy_project(&design, &work);
+        let fresh = work.join("erc.json");
+        let mut command = std::process::Command::new(&cli);
+        command.args(["sch", "erc", "--format", "json", "--severity-all", "--output"]).arg(&fresh);
+        command.arg(work.join(design.file_name().expect("a design file has a name")));
+        command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        if super::run_with_timeout(&mut command, std::time::Duration::from_secs(900)) && fresh.exists() {
+            fs::create_dir_all(out.parent().expect("a file has a directory")).expect("create the oracle directory");
+            fs::copy(&fresh, &out).expect("store the oracle file");
+            stored += 1;
+            println!("stored {name}");
+        } else {
+            failed.push(name);
+        }
+    }
+    let _ = fs::remove_dir_all(&work);
+    println!("erc-oracle: stored {stored}, failed {}", failed.len());
+    for name in &failed {
+        println!("FAIL {name}");
+    }
+    if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 struct Masks {
@@ -219,9 +317,16 @@ struct Masks {
 const ORACLE_WORK: [&str; 2] = [r"D:\kelvin\oracle\work-erc-", "D:/kelvin/oracle/work-erc-"];
 
 impl Masks {
-    fn new(work: &Path) -> Masks {
-        let display = work.display().to_string();
-        Masks { kelvin_work: vec![display.replace('/', "\\"), display.replace('\\', "/")] }
+    /// The work directories of the gate, `erc-proof` and `erc-oracle`: a report names the copy it ran on.
+    fn new(oracle_root: &Path) -> Masks {
+        let kelvin_work = ["gate", "proof", "oracle"]
+            .iter()
+            .flat_map(|dir| {
+                let display = oracle_root.join("erc-work").join(dir).display().to_string();
+                [display.replace('/', "\\"), display.replace('\\', "/")]
+            })
+            .collect();
+        Masks { kelvin_work }
     }
 
     fn apply(&self, text: &str) -> String {
@@ -244,8 +349,11 @@ impl Masks {
 fn stored_uuids(work: &Path) -> HashSet<String> {
     let mut out = HashSet::new();
     for entry in fs::read_dir(work).expect("read work directory").flatten() {
-        if entry.path().extension().is_some_and(|e| e == "kicad_sch")
-            && let Ok(text) = fs::read_to_string(entry.path())
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(stored_uuids(&path));
+        } else if path.extension().is_some_and(|e| e == "kicad_sch")
+            && let Ok(text) = fs::read_to_string(&path)
         {
             out.extend(text.split(|c: char| !(c.is_ascii_hexdigit() || c == '-')).filter(|t| is_uuid(t)).map(str::to_lowercase));
         }
@@ -324,7 +432,7 @@ fn show(v: &Key) -> String {
     format!("[{}] {} {}{} | {}", v.0, v.1, v.2, if v.3 { " (excluded)" } else { "" }, items.join(" | "))
 }
 
-/// Runs `kicad-cli sch erc` several times on a top-level copy of the first corpus schematic that matches the filter,
+/// Runs `kicad-cli sch erc` several times on a copy of the first corpus schematic that matches the filter,
 /// and prints the violation types whose reports differ between the runs. The runs stay in
 /// `D:/kelvin/oracle/erc-work/pointer-proof/<file>/`.
 pub fn proof(args: &[&str]) -> ExitCode {
@@ -343,8 +451,8 @@ pub fn proof(args: &[&str]) -> ExitCode {
     let work = oracle_root.join("erc-work").join("proof");
     let keep = oracle_root.join("erc-work").join("pointer-proof").join(name.replace('/', "_"));
     fs::create_dir_all(&keep).expect("create the proof directory");
-    copy_top_level(&design, &work);
-    let masks = Masks::new(&work);
+    copy_project(&design, &work);
+    let masks = Masks::new(&oracle_root);
     let stored = stored_uuids(&work);
     let file = work.join(design.file_name().expect("a design file has a name"));
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");

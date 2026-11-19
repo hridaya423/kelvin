@@ -316,3 +316,45 @@ fn a_board_selection_saves_and_places_with_new_uuids_and_nets() {
     assert_eq!(refused.error.to_string(), "Design block 'r' already has a layout.");
     engine.apply_batch(&[call("design_block.save_to_linked", json!({ "group": saved_group.to_string(), "overwrite": true }))]).unwrap();
 }
+
+#[test]
+fn a_linked_block_updates_from_the_selection_the_sheet_and_the_board() {
+    let (dir, mut engine) = project("updates");
+    let ids: Vec<String> = schematic_with_resistor(&mut engine).iter().map(Kiid::to_string).collect();
+    engine.apply_batch(&[call("design_block.save_selection", json!({ "ids": ids, "library": "Blocks", "name": "divider" }))]).unwrap();
+    let group = groups(&engine).pop().unwrap().uuid.to_string();
+    let added = engine
+        .apply_batch(&[call("wire.add", json!({ "document": "p.kicad_sch", "points": [[50_800_000, 20_320_000], [63_500_000, 20_320_000]] }))])
+        .unwrap();
+    let wire = added.diff.added.iter().find(|change| change.kind == "wire").unwrap().id.clone();
+    let update = json!({ "block": "Blocks:divider", "ids": [group.clone(), wire] });
+    let refused = engine.apply_batch(&[call("design_block.update_from_selection", update.clone())]).unwrap_err();
+    assert_eq!(refused.error.to_string(), "Design block 'divider' already has a schematic.");
+    let mut overwrite = update;
+    overwrite["overwrite"] = json!(true);
+    engine.apply_batch(&[call("design_block.update_from_selection", overwrite)]).unwrap();
+    let block_file = block_dir(&dir, "divider").join("divider.kicad_sch");
+    let saved = crate::sch::parse_schematic(&std::fs::read_to_string(&block_file).unwrap()).unwrap();
+    assert_eq!(saved.items.len(), 3, "the group's two members and the extra wire");
+    assert_eq!(groups(&engine).pop().unwrap().members.len(), 3, "the extra wire joins the group");
+
+    engine.apply_batch(&[call("design_block.place_linked", json!({ "group": group, "at": [101_600_000, 50_800_000] }))]).unwrap();
+    let placed: Vec<(String, usize)> = groups(&engine).into_iter().map(|group| (group.name, group.members.len())).collect();
+    assert_eq!(placed, [("divider".to_string(), 3), ("divider1".to_string(), 3)]);
+
+    let root = engine.design().schematic().hierarchy[0].path.as_string();
+    engine
+        .apply_batch(&[call("design_block.update_from_sheet", json!({ "block": "Blocks:divider", "sheet": root, "overwrite": true }))])
+        .unwrap();
+    let sheet = crate::sch::parse_schematic(&std::fs::read_to_string(&block_file).unwrap()).unwrap();
+    assert_eq!(sheet.items.len(), engine.design().screen(engine.design().documents()[0]).items.len());
+
+    engine.apply_batch(&[call("design_block.update_from_board", json!({ "block": "Blocks:divider" }))]).unwrap();
+    assert!(block_dir(&dir, "divider").join("divider.kicad_pcb").is_file());
+    let again = engine.apply_batch(&[call("design_block.update_from_board", json!({ "block": "Blocks:divider" }))]).unwrap_err();
+    assert_eq!(again.error.to_string(), "Design block 'divider' already has a layout.");
+
+    engine.apply_batch(&[call("design_block.save_board", json!({ "library": "Blocks" }))]).unwrap();
+    let board = std::fs::read_to_string(block_dir(&dir, "p").join("p.kicad_pcb")).unwrap();
+    assert_eq!(board, engine.design().render(super::super::DocId::Board));
+}

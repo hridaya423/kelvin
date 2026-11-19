@@ -1,0 +1,236 @@
+# Fonts the engine's font module finds on the machine of properties-2
+
+`font::fontconfig::list_fonts` (fontdb, system fonts of Windows) lists 232 families. `EDA_TEXT.Font` offers "Default Font" (schematic only), "KiCad Font", then these in byte order:
+
+- Agency FB
+- Aldhabi
+- Algerian
+- Andalus
+- Aparajita
+- Arabic Typesetting
+- Arial
+- Arial Nova
+- Arial Rounded MT Bold
+- Bahnschrift
+- Barlow Condensed
+- Baskerville Old Face
+- Bauhaus 93
+- Bebas Neue
+- Bell MT
+- Berlin Sans FB
+- Berlin Sans FB Demi
+- Bernard MT Condensed
+- Blackadder ITC
+- Bodoni MT
+- Book Antiqua
+- Bookman Old Style
+- Bookshelf Symbol 7
+- Bradley Hand ITC
+- Britannic Bold
+- Broadway
+- Brush Script MT
+- Calibri
+- Californian FB
+- Calisto MT
+- Cambria
+- Cambria Math
+- Candara
+- Cascadia Code
+- Cascadia Mono
+- Castellar
+- Caveat
+- Centaur
+- Century
+- Century Gothic
+- Century Schoolbook
+- Chiller
+- Colonna MT
+- Comic Sans MS
+- Consolas
+- Constantia
+- Cooper Black
+- Copperplate Gothic Bold
+- Copperplate Gothic Light
+- Corbel
+- Cormorant Infant
+- Courier New
+- Curlz MT
+- Dosis
+- Dubai
+- Ebrima
+- Edwardian Script ITC
+- Elephant
+- Engravers MT
+- Eras Bold ITC
+- Eras Demi ITC
+- Eras Light ITC
+- Eras Medium ITC
+- Felix Titling
+- Footlight MT Light
+- Forte
+- Franklin Gothic Book
+- Franklin Gothic Demi
+- Franklin Gothic Demi Cond
+- Franklin Gothic Heavy
+- Franklin Gothic Medium
+- Franklin Gothic Medium Cond
+- Freestyle Script
+- French Script MT
+- Gabriola
+- Gadugi
+- Garamond
+- Georgia
+- Georgia Pro
+- Gigi
+- Gill Sans MT
+- Gill Sans MT Condensed
+- Gill Sans MT Ext Condensed Bold
+- Gill Sans Nova
+- Gill Sans Ultra Bold
+- Gill Sans Ultra Bold Condensed
+- Gloucester MT Extra Condensed
+- Goudy Old Style
+- Goudy Stout
+- HP Simplified
+- HP Simplified Hans
+- HP Simplified Jpan
+- Haettenschweiler
+- Harlow Solid Italic
+- Harrington
+- High Tower Text
+- Impact
+- Imprint MT Shadow
+- Informal Roman
+- Ink Free
+- Javanese Text
+- Jokerman
+- Juice ITC
+- Kokila
+- Kristen ITC
+- Kunstler Script
+- Lato
+- Leelawadee UI
+- Lucida Bright
+- Lucida Calligraphy
+- Lucida Console
+- Lucida Fax
+- Lucida Handwriting
+- Lucida Sans
+- Lucida Sans Typewriter
+- Lucida Sans Unicode
+- MS Gothic
+- MS Outlook
+- MS PGothic
+- MS Reference Sans Serif
+- MS Reference Specialty
+- MS UI Gothic
+- MT Extra
+- MV Boli
+- Magneto
+- Maiandra GD
+- Malgun Gothic
+- Mangal
+- Marlett
+- Matura MT Script Capitals
+- Microsoft Himalaya
+- Microsoft JhengHei
+- Microsoft JhengHei UI
+- Microsoft New Tai Lue
+- Microsoft PhagsPa
+- Microsoft Sans Serif
+- Microsoft Tai Le
+- Microsoft Uighur
+- Microsoft YaHei
+- Microsoft YaHei UI
+- Microsoft Yi Baiti
+- MingLiU-ExtB
+- MingLiU_HKSCS-ExtB
+- MingLiU_MSCS-ExtB
+- Mistral
+- Modern No. 20
+- Mongolian Baiti
+- Monotype Corsiva
+- Montserrat
+- Myanmar Text
+- NSimSun
+- Neue Haas Grotesk Text Pro
+- Niagara Engraved
+- Niagara Solid
+- Nirmala Text
+- Nirmala UI
+- Noto Sans
+- Noto Serif
+- OCR A Extended
+- Old English Text MT
+- Onyx
+- Open Sans
+- Oswald
+- PMingLiU-ExtB
+- Palace Script MT
+- Palatino Linotype
+- Papyrus
+- Parchment
+- Perpetua
+- Perpetua Titling MT
+- Playbill
+- Poor Richard
+- Pristina
+- Rage Italic
+- Raleway
+- Ravie
+- Roboto
+- Roboto Condensed
+- Roboto Slab
+- Rockwell
+- Rockwell Condensed
+- Rockwell Extra Bold
+- Rockwell Nova
+- Sakkal Majalla
+- Sans Serif Collection
+- Sanskrit Text
+- Script MT Bold
+- Segoe Fluent Icons
+- Segoe MDL2 Assets
+- Segoe Print
+- Segoe Script
+- Segoe UI
+- Segoe UI Emoji
+- Segoe UI Historic
+- Segoe UI Symbol
+- Segoe UI Variable
+- Showcard Gothic
+- SimSun
+- SimSun-ExtB
+- SimSun-ExtG
+- Simplified Arabic
+- Simplified Arabic Fixed
+- Sitka
+- Snap ITC
+- Source Sans Pro
+- Stencil
+- Sylfaen
+- Symbol
+- Tahoma
+- Tempus Sans ITC
+- Times New Roman
+- Traditional Arabic
+- Trebuchet MS
+- Tw Cen MT
+- Tw Cen MT Condensed
+- Tw Cen MT Condensed Extra Bold
+- Unispace
+- Urdu Typesetting
+- Utsaah
+- Verdana
+- Verdana Pro
+- Viner Hand ITC
+- Vivaldi
+- Vladimir Script
+- Webdings
+- Wide Latin
+- Wingdings
+- Wingdings 2
+- Wingdings 3
+- Yu Gothic
+- Yu Gothic UI
+- Zilla Slab

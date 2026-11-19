@@ -232,3 +232,64 @@ fn legacy_workbook_loads_and_saves_as_json() {
 "#;
     assert_eq!(saved, expected);
 }
+
+#[test]
+fn a_multi_run_runs_each_step_and_combines_the_runs() {
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    use super::frame::{simulate, trace_data, vector_name_from_signal_name};
+    use super::measure::RunExtras;
+    use super::multi_run::{MultiRunTuner, calculate_multi_run_steps, new_multi_run_tuner, simulate_multi_run};
+    use super::ngspice::Ngspice;
+    use super::plot_tab::set_trace_data;
+    use crate::sch::netlist::spice::OPTION_DEFAULT_FLAGS;
+    use crate::sch::netlist::with_netlist;
+
+    let tuner = |reference: &str, min: f64, max: f64, step_count: i32| MultiRunTuner { reference: reference.to_string(), min, max, step_count };
+    let steps = calculate_multi_run_steps(&[tuner("A", 1.0, 3.0, 3), tuner("B", 10.0, 50.0, 5)]);
+    assert_eq!(steps.len(), 12);
+    assert_eq!(steps[1], [("A".to_string(), 1.0), ("B".to_string(), 20.0)]);
+    assert_eq!(steps[11], [("A".to_string(), 3.0), ("B".to_string(), 20.0)]);
+    assert_eq!(calculate_multi_run_steps(&[tuner("A", 1.0, 2.0, 1)]), [[("A".to_string(), 1.0)], [("A".to_string(), 2.0)]]);
+
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/eeschema/spice_netlists/legacy_sallen_key");
+    let dir = std::env::temp_dir().join(format!("kelvin-multi-run-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(&source).unwrap().flatten() {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    let ngspice = Ngspice::locate().unwrap();
+    let timeout = Some(Duration::from_secs(120));
+    with_netlist(&dir.join("legacy_sallen_key.kicad_sch"), |netlist| {
+        assert_eq!(new_multi_run_tuner(netlist, "R9").unwrap_err().0, "R9 not found");
+        assert!(new_multi_run_tuner(netlist, "U1").unwrap_err().0.starts_with("U1 has simulation model of type"));
+        let r1 = new_multi_run_tuner(netlist, "R1").unwrap();
+        assert_eq!(r1, tuner("R1", 500.0, 2000.0, 5));
+
+        let multi = simulate_multi_run(netlist, &ngspice, "", OPTION_DEFAULT_FLAGS, &RunExtras::default(), &[r1], timeout).unwrap();
+        assert_eq!(multi.runs.len(), 5);
+        let last = multi.last();
+        let (vector, trace_type) = vector_name_from_signal_name("V(/lowpass) (gain)", last.sim_type, &last.command, &BTreeMap::new());
+        let combined = multi.trace(&vector, trace_type).unwrap();
+        assert_eq!(combined.multi_run_labels, ["R1=500", "R1=875", "R1=1.25k", "R1=1.625k", "R1=2k"]);
+        assert_eq!((combined.sweep_count, combined.sweep_size), (5, 61));
+
+        let extras = RunExtras { tuners: vec![("R1".to_string(), 1250.0)], ..RunExtras::default() };
+        let tuned = simulate(netlist, &ngspice, "", OPTION_DEFAULT_FLAGS, &extras, timeout).unwrap();
+        let single = set_trace_data(tuned.sim_type, trace_data(&tuned, &vector, trace_type).unwrap());
+        assert!(!single.is_multi_run());
+        assert_eq!(combined.x[2 * 61..3 * 61], single.x[..]);
+        assert_eq!(combined.y[2 * 61..3 * 61], single.y[..]);
+        assert_ne!(combined.y[..61], combined.y[4 * 61..]);
+
+        let (x, y) = (&combined.x, &combined.y);
+        let at = (x[10] + x[11]) / 2.0;
+        assert_eq!(combined.cursor_y(at), y[10] + (y[11] - y[10]) / (x[11] - x[10]) * (at - x[10]));
+        Ok(())
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}

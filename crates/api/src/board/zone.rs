@@ -218,9 +218,11 @@ pub fn pack_zone(ctx: &BoardCtx, zone: &Zone, footprint: Option<Kiid>) -> bt::Zo
     }
 }
 
-/// `ZONE::Deserialize` over `zone`, a new zone. `None` for a zone without an outline. The zone's lock is not read,
-/// as in KiCad.
-pub fn unpack_zone(msg: &bt::Zone, mut zone: Zone, nets: &mut Nets) -> Option<Zone> {
+/// `new ZONE( parent )` and `ZONE::Deserialize`. `None` for a zone without an outline. The new zone has the net of
+/// `NETINFO_LIST::OrphanedItem`, code 0, which a rule area keeps, and a zone in a footprint starts as a rule area.
+/// The zone's lock is not read, as in KiCad.
+pub fn unpack_zone(msg: &bt::Zone, in_footprint: bool, nets: &mut Nets) -> Option<Zone> {
+    let mut zone = Zone { net: 0, is_rule_area: in_footprint, ..Zone::new() };
     zone.uuid = unpack_kiid(msg.id.as_ref());
     let layers = unpack_layer_set(&msg.layers);
     if layers != Lset::EMPTY && layers != zone.layers {
@@ -287,8 +289,10 @@ pub fn unpack_zone(msg: &bt::Zone, mut zone: Zone, nets: &mut Nets) -> Option<Zo
     if msg.filled {
         zone.is_filled = true;
         for fill in &msg.filled_polygons {
-            let outlines = unpack_poly_set(&fill.shapes.clone().unwrap_or_default()).into_iter().flatten().collect();
-            zone.fills.insert(layer_from_proto(fill.layer), ZoneFill { outlines, ..ZoneFill::default() });
+            let outlines: Vec<LineChain> = unpack_poly_set(&fill.shapes.clone().unwrap_or_default()).into_iter().flatten().collect();
+            if !outlines.is_empty() {
+                zone.fills.insert(layer_from_proto(fill.layer), ZoneFill { outlines, ..ZoneFill::default() });
+            }
         }
     } else {
         zone.is_filled = false;

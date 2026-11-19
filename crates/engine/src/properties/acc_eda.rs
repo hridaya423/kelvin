@@ -147,7 +147,7 @@ fn eda_text(name: &str) -> Option<Accessor> {
                 Ok(())
             },
         ),
-        "Font" => partial(
+        "Font" => read_write(
             |_, i| {
                 Ok(Value::Str(match text_ref(i) {
                     TextRef::Pcb(t) if t.font_name.is_empty() => "KiCad Font".to_string(),
@@ -159,12 +159,16 @@ fn eda_text(name: &str) -> Option<Accessor> {
             |_, i, v| {
                 let font = string(v);
                 match text_mut(i) {
-                    TextMut::Pcb(t) => t.font_name = if font == "KiCad Font" { String::new() } else { font },
-                    TextMut::Sch(t) => t.font = if font == "Default Font" { String::new() } else { font },
+                    TextMut::Pcb(t) => {
+                        t.font_name = if font == "KiCad Font" { String::new() } else { crate::font::resolved_font_name(&font, t.bold, t.italic) };
+                        t.render_cache = None;
+                    }
+                    TextMut::Sch(t) => {
+                        t.font = if font == "Default Font" { String::new() } else { crate::font::resolved_font_name(&font, t.bold, t.italic) };
+                    }
                 }
                 Ok(())
             },
-            "KIFONT::FONT::GetFont resolves a face name through the system fonts (fontconfig), which the engine does not have",
         ),
         "Auto Thickness" => read_write(
             |_, i| {

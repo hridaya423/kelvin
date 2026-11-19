@@ -31,3 +31,5 @@ glyph!(LINE, "kelvin-line", r#"<path d="M4.5 11.5L11.5 4.5"/><circle cx="3.5" cy
 glyph!(RECTANGLE, "kelvin-rectangle", r#"<rect x="2.5" y="4" width="11" height="8" rx="0.75"/>"#);
 glyph!(TEXT, "kelvin-text", r#"<path d="M3.5 4.5V3.5H12.5V4.5M8 3.5V12.5M6.25 12.5H9.75"/>"#);
 glyph!(IMAGE, "kelvin-image", r#"<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M2.5 11.25L6 8L9 10.75L10.75 9.25L13.5 11.5"/><circle cx="10.25" cy="5.75" r="1"/>"#);
+glyph!(ADD, "kelvin-add", r#"<path d="M8 3.5V12.5M3.5 8H12.5"/>"#);
+glyph!(REMOVE, "kelvin-remove", r#"<path d="M3 4.5H13M6.5 4.5V3H9.5V4.5M4.5 4.5L5.2 13H10.8L11.5 4.5"/>"#);

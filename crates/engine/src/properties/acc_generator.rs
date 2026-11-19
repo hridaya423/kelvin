@@ -8,10 +8,9 @@ use crate::pcb::layer::PcbLayerId;
 
 use super::access::*;
 use super::core::Accessor;
+use super::effects::Effect;
 use super::item::{ItemMut, ItemRef};
 use super::value::Value;
-
-const MEMBERS: &str = "the member tracks of the pattern, which are items of the board";
 
 fn generator_of<'a>(item: &'a ItemRef) -> &'a Generator {
     match item {
@@ -51,16 +50,16 @@ pub fn generator(name: &str) -> Option<Accessor> {
 
 pub fn tuning_pattern(name: &str) -> Option<Accessor> {
     match name {
-        "Layer" => partial(
+        "Layer" => read_write(
             |cx, i| Ok(Value::Enum(cx.generator.track.map_or(generator_of(i).layer, |t| t.layer).0)),
-            |_, i, v| {
+            |cx, i, v| {
+                let layer = PcbLayerId(int(v));
                 match i {
-                    ItemMut::TuningPattern(g) => g.layer = PcbLayerId(int(v)),
+                    ItemMut::TuningPattern(g) => g.layer = layer,
                     _ => wrong_item(),
                 }
-                Ok(())
+                cx.emit(Effect::MemberLayer(layer))
             },
-            MEMBERS,
         ),
         "Width" => read_write(
             |cx, i| Ok(Value::Int(cx.generator.track.map_or(pattern_of(i).track_width, |t| t.width))),
@@ -69,24 +68,21 @@ pub fn tuning_pattern(name: &str) -> Option<Accessor> {
                 Ok(())
             },
         ),
-        "Net" => partial(
+        "Net" => read_write(
             |cx, _| Ok(Value::Enum(cx.generator.net)),
             |cx, i, v| {
                 let code = int(v);
                 pattern_mut(i).last_net_name = usize::try_from(code).ok().and_then(|c| cx.nets.get(c)).cloned().unwrap_or_default();
-                Ok(())
+                cx.emit(Effect::MemberNet(code))
             },
-            MEMBERS,
         ),
-        "Soldermask" => partial(
+        "Soldermask" => read_write(
             |cx, _| Ok(Value::Bool(cx.generator.track.is_none_or(|t| t.has_solder_mask))),
-            |_, _, _| Ok(()),
-            MEMBERS,
+            |cx, _, v| cx.emit(Effect::MemberSolderMask(boolean(v))),
         ),
-        "Soldermask Margin Override" => partial(
+        "Soldermask Margin Override" => read_write(
             |cx, _| Ok(Value::OptInt(cx.generator.track.and_then(|t| t.solder_mask_margin))),
-            |_, _, _| Ok(()),
-            MEMBERS,
+            |cx, _, v| cx.emit(Effect::MemberSolderMaskMargin(opt_int(v))),
         ),
         "End X" => read_write(|_, i| Ok(Value::Int(pattern_of(i).end.x)), |_, i, v| {
             pattern_mut(i).end.x = int(v);

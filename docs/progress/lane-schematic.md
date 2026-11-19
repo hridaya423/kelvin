@@ -6,7 +6,11 @@ Brief: `docs/briefs/lane-schematic.md`. Branch `t3/schematic-lane-port`. Build d
 
 Step 0 is done (lane base, 2026-11-18). The eight old branches are merged in the brief's order: library, sch-edit, text-vars, variants, symbol-editor, footprint-assignment, design-blocks, sim; then `dev-next` (`e13d6933`, documents only). Tests at the last code commit `715fe5a`: `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,193 passed, 0 failed. The app crate was not built (the lane builds the engine, the CLI, and xtask); no app code matches `DocId` exhaustively or builds a struct that the merges changed.
 
-Round 1. Scope library: slices 1 to 3 reported at `431a00d` (gate numbers in `docs/progress/library.md`; tests 1,193 passed, 0 failed). The library no longer blocks the other scopes: its API is on the lane branch. Scope sch-edit: slices 3 (text conversions, justify, autoplace, label swaps, sheet pins, increment) and 4 (the clipboard) reported at `fd2aebd4` (gate numbers in `docs/progress/sch-edit.md`). Scope text-vars: slice 2 (the gate, 35 boards and 433 schematic roots) and the label tokens of slice 3 reported at `ccbdb8a3`. Scope variants: the gate and four fixes reported at `6251fe96` (gate numbers in `docs/progress/variants.md`). Scope symbol-editor: round 1 (symbol properties, library fields, update fields from the parent, save as, export, import, the symbol checker) reported at `13a72c19` (`cargo xtask symbol-edit`: 9 of 9 files equal). Scope in work: footprint-assignment.
+Round 1. Scope library: slices 1 to 3 reported at `431a00d` (gate numbers in `docs/progress/library.md`; tests 1,193 passed, 0 failed). The library no longer blocks the other scopes: its API is on the lane branch. Scope sch-edit: slices 3 (text conversions, justify, autoplace, label swaps, sheet pins, increment) and 4 (the clipboard) reported at `fd2aebd4` (gate numbers in `docs/progress/sch-edit.md`). Scope text-vars: slice 2 (the gate, 35 boards and 433 schematic roots) and the label tokens of slice 3 reported at `ccbdb8a3`. Scope variants: the gate and four fixes reported at `6251fe96` (gate numbers in `docs/progress/variants.md`). Scope symbol-editor: round 1 (symbol properties, library fields, update fields from the parent, save as, export, import, the symbol checker) reported at `13a72c19` (`cargo xtask symbol-edit`: 9 of 9 files equal). Scope footprint-assignment: slice 1 on the library crate reported at `ca4adbb1` (`cargo xtask fp-assign-gate`: 10 projects, 546 components, 0 differences). Scope design-blocks: round 1 (Draw Sheet from Design Block, the gate, the QA tests, two update fixes) reported at the head of the last report (`cargo xtask design-blocks`: equal 59, different 0, failed 0). The ledger rows of all seven scopes are set (rule 14, 122 rows). Scope sim: slice 2 (cursor values, `sim.workbook`,
+`sim.update_tuner_value`, the multi-run tuner) reported at `51944ea3`; slice 3 (KIBIS: the IBIS parser, the drivers
+and devices, the Ku/Kd extraction, the `<ref>.cache` files of the SPICE exporter) reported at `61b8d6fc`. The
+sim rows of the ledger are set. Round 1 is done for all eight scopes.
+Scope in work: round 2, sch-edit.
 
 
 ## Step 0: what each WIP commit held
@@ -26,20 +30,28 @@ Round 1. Scope library: slices 1 to 3 reported at `431a00d` (gate numbers in `do
 
 ## Next three steps
 
-1. footprint-assignment: build the footprint list on the library crate and the legacy conversion, run
-   `cargo xtask fp-assign-gate`, write its numbers in `docs/progress/footprint-assignment.md`; report.
-2. design-blocks: `design_block.place_as_sheet` (Draw Sheet from Design Block), the gate, the QA tests; record the
-   pcbnew Python oracle decision in `docs/progress/design-blocks.md`; report.
-3. sim: `cargo xtask sim-compare`; the `legacy_pot` text difference is an oracle artefact (see the last report); report.
+1. Round 2, sch-edit: read the Remaining list of `docs/progress/sch-edit.md` and the sch-edit rows of `docs/parity/`
+   that are open or partial; port the next engine actions in KiCad's order, with their gate cases.
+2. Round 2, text-vars: the Remaining list of `docs/progress/text-vars.md` (the label tokens left from slice 3).
+3. Round 2, symbol-editor: the Remaining list of `docs/progress/symbol-editor.md`.
 
 ## Last report
 
-Round 1, scope symbol-editor, head `13a72c19`: `cargo xtask symbol-edit`: 7 cases, 9 files equal, 0 different, 0 cases
-failed. New commands `lib_symbol.set_properties`, `lib_field.set`, `lib_field.remove`, `lib_symbol.update_fields`,
-`symbol_library.save_as`, `lib_symbol.export`, `lib_symbol.import`, and the query `lib_symbol.check`. Tests:
-`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,217 passed, 0 failed (engine library
-tests rerun after the last fix: 1,098 passed). Other lanes: the app keymap maps `eeschema.InteractiveEdit.symbolProperties`
-to `lib_symbol.set_properties` in the symbol editor; `sym export svg` stays with the plot owner.
+Round 1, scope sim, slice 3, head `61b8d6fc`. `dev-next` (`8ec3e9ef`) is merged; it has no newer commit.
+`cargo run --release -p xtask -- sim-compare` at `61b8d6fc`: KiCad QA simulation tests 19 passed (96 values), 0 failed
+(issue16223 passes); the 7 cases that KiCad disables: 4 pass, 3 fail; export checks 5 of 5; workbooks 13 of 13 saved as
+KiCad saves them; corpus 31 projects equal (481 vectors identical, 49 within 1e-9, 16 within ngspice tolerances, 6 that
+two runs of KiCad's own netlist give differently), 0 different, 1 without a plot, 3 without a KiCad netlist; 30
+projects ran every workbook tab, 2 failed (no command, no workbook); IBIS cache files 18 equal to KiCad's, 0 different
+(the IBIS demo, issue16223, and a copy of the demo on `ibis_v5_1.ibs` with two waveform pairs and a dynamic clamp
+submodel). `netlist-compare spice` and `spicemodel`: 227 equal, 8 different (order only, as before), 6 that KiCad does
+not export, 0 that Kelvin fails (was 1). Tests at `61b8d6fc`: 1,319 passed, 0 failed, 2 ignored (engine library
+1,200; `test_kibis.cpp` is 4 unit tests). KiCad 10.0.8 ships the ngspice-46 DLL; the console ngspice-46 gives Ku/Kd
+tables equal byte for byte. Ledger (rule 14): 21 sim rows set (7 done, 14 partial); the IBIS parser row and the model
+library row are done. Open in sim: the GUI rows, and the model dialog's IBIS paths (`ChangePin`, `isPinDiff`).
+
+A stray empty file `D:/kelvin<TAB>mp` (a tab in its name) was made by a shell test; the removal check blocked its
+deletion. It holds nothing.
 
 Found on the way (sim and text-vars): the `legacy_pot` texts "pot" and "k=0.3 r=1k" that Kelvin plots and KiCad does
 not come from the plot oracle, not from the migration. `D:/kelvin/oracle/plot/gen.sh` copies only `.kicad_sch`,

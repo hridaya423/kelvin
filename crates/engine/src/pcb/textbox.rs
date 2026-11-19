@@ -43,7 +43,7 @@ impl Default for TextBox {
             margin_top: 0,
             margin_right: 0,
             margin_bottom: 0,
-            net: -1,
+            net: 0,
             uuid: Kiid::random(),
         };
         textbox.set_margins(textbox.legacy_text_margin());

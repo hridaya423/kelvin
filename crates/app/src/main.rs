@@ -1,4 +1,5 @@
 mod calculator;
+mod setup;
 mod shell;
 mod theme;
 

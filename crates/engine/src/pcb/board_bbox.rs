@@ -31,10 +31,10 @@ fn arc_bbox(shape: &EdaShape, bbox: &mut Box2I) {
     let (start, end) = shape.calc_arc_angles();
     let (t1, t2) = (start.normalized(), end.normalized());
     let points = [
-        (ANGLE_0, V2::new(center.x + radius, center.y)),
-        (ANGLE_90, V2::new(center.x, center.y + radius)),
-        (ANGLE_180, V2::new(center.x - radius, center.y)),
-        (EdaAngle(270.0), V2::new(center.x, center.y - radius)),
+        (ANGLE_0, V2::new(center.x.wrapping_add(radius), center.y)),
+        (ANGLE_90, V2::new(center.x, center.y.wrapping_add(radius))),
+        (ANGLE_180, V2::new(center.x.wrapping_sub(radius), center.y)),
+        (EdaAngle(270.0), V2::new(center.x, center.y.wrapping_sub(radius))),
     ];
     for (angle, point) in points {
         let crosses = if t2 > t1 { t1 < angle && t2 > angle } else { t1 < angle || t2 > angle };

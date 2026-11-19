@@ -3,13 +3,13 @@ mod drawing_sheet_editor;
 mod agent;
 mod attach;
 mod checks;
-mod chrome;
+pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
 mod gerbview;
 mod hierarchy;
 mod history;
 mod hud;
-mod icons;
+pub(crate) mod icons;
 mod inspector;
 mod keymap;
 mod layers_panel;
@@ -114,6 +114,7 @@ pub enum List {
     Sheets,
     Palette,
     Gerbers,
+    RuleEditor,
 }
 
 pub struct Ui {
@@ -170,6 +171,7 @@ pub struct State {
     pub gerbview: gerbview::Gerbview,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: viewer3d::Viewer3d,
+    pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -271,6 +273,7 @@ impl State {
             gerbview: gerbview::Gerbview::default(),
             ds: None,
             viewer3d: viewer3d::Viewer3d::default(),
+            rule_editor: None,
         }
     }
 }
@@ -453,7 +456,7 @@ impl State {
 
     /// Reads the panels and the sheet again after the engine changed the design, and paints the board again when the
     /// change touched it.
-    fn refresh(&mut self, board_changed: bool) {
+    pub(crate) fn refresh(&mut self, board_changed: bool) {
         if board_changed {
             self.rebuild_board();
             self.viewer3d.board_changed();
@@ -548,7 +551,7 @@ impl State {
         }
     }
 
-    fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
+    pub(crate) fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;
         let title = title.into();
@@ -799,6 +802,7 @@ impl State {
             }
             Action::AcceptProposal => self.settle_proposal(true),
             Action::RejectProposal => self.settle_proposal(false),
+            Action::DrcRuleEditor => self.open_rule_editor(),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
                 self.keymap = Keymap::new(preset);
@@ -870,7 +874,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return drawing_sheet_editor::on_key(s, ev, tx);
     }
     let Some(a) = s.keymap.action(ev, tx, s.ui.view.scope()) else { return false };
-    if s.ui.palette_open && a != Action::Palette {
+    if (s.ui.palette_open && a != Action::Palette) || s.rule_editor.is_some() {
         return false;
     }
     tx.instant();
@@ -1011,6 +1015,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
         .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
+        .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
 fn select_first_component(s: &mut State) {
@@ -1227,4 +1232,25 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new(">layer");
     }),
+    ("rule-editor", crate::setup::rule_editor::scenes::open),
+    ("rule-editor-group", crate::setup::rule_editor::scenes::group),
+    ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),
+    ("rule-editor-hole-size", crate::setup::rule_editor::scenes::hole_size),
+    ("rule-editor-filter", crate::setup::rule_editor::scenes::filter),
+    ("rule-editor-error", crate::setup::rule_editor::scenes::error),
+    ("rule-editor-delete", crate::setup::rule_editor::scenes::delete),
+    ("rule-editor-unsaved", crate::setup::rule_editor::scenes::unsaved),
+    ("rule-editor-new-clearance", crate::setup::rule_editor::scenes::new_clearance),
+    ("rule-editor-new-width", crate::setup::rule_editor::scenes::new_width),
+    ("rule-editor-new-diff-pair", crate::setup::rule_editor::scenes::new_diff_pair),
+    ("rule-editor-new-via-style", crate::setup::rule_editor::scenes::new_via_style),
+    ("rule-editor-new-length", crate::setup::rule_editor::scenes::new_length),
+    ("rule-editor-new-matched-length", crate::setup::rule_editor::scenes::new_matched_length),
+    ("rule-editor-new-orientation", crate::setup::rule_editor::scenes::new_orientation),
+    ("rule-editor-new-permitted-layers", crate::setup::rule_editor::scenes::new_permitted_layers),
+    ("rule-editor-new-vias-under-smd", crate::setup::rule_editor::scenes::new_vias_under_smd),
+    ("rule-editor-new-text-height", crate::setup::rule_editor::scenes::new_text_height),
+    ("rule-editor-new-spoke-count", crate::setup::rule_editor::scenes::new_spoke_count),
+    ("rule-editor-new-custom", crate::setup::rule_editor::scenes::new_custom),
+    ("rule-editor-menu", crate::setup::rule_editor::scenes::menu),
 ];

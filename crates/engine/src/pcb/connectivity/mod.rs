@@ -24,7 +24,7 @@ use crate::pcb::pad::{PadAttrib, ZoneLayerOverride};
 use crate::pcb::padstack::{DrillShape, PadShape, UnconnectedLayerMode};
 
 use algo::{ClusterSearchMode, ConnectivityAlgo, IsolatedIslands};
-use items::ItemId;
+use items::{CnCluster, ItemId};
 use ratsnest::RnNet;
 
 /// A ratsnest edge (`CN_EDGE`) whose two anchors are clean: the parents of the anchors, and the anchors' positions.
@@ -344,12 +344,19 @@ impl ConnectivityData {
     /// `CONNECTIVITY_DATA::GetConnectedItems`: the items of the clusters that hold `item`.
     pub fn connected_items(&mut self, board: &mut Board, item: ItemRef, ignore_nets: bool, exclude_zones: bool) -> Vec<ItemRef> {
         self.remove_invalid_net_refs();
-        let (mode, net) = if ignore_nets {
-            (ClusterSearchMode::Propagate, -1)
-        } else {
-            (ClusterSearchMode::ConnectivityCheck, board.item_net(item))
-        };
+        let (mode, net) = connected_items_search(board, item, ignore_nets);
         let clusters = self.algo.search_clusters_filtered(board, mode, exclude_zones, net);
+        self.items_of_clusters_holding(&clusters, item)
+    }
+
+    /// `CONNECTIVITY_DATA::GetConnectedItems` on connections that are up to date, for a holder of shared access.
+    pub fn connected_items_clean(&self, board: &Board, item: ItemRef, ignore_nets: bool, exclude_zones: bool) -> Vec<ItemRef> {
+        let (mode, net) = connected_items_search(board, item, ignore_nets);
+        let clusters = self.algo.search_clean_clusters(board, mode, exclude_zones, net);
+        self.items_of_clusters_holding(&clusters, item)
+    }
+
+    fn items_of_clusters_holding(&self, clusters: &[CnCluster], item: ItemRef) -> Vec<ItemRef> {
         let items = &self.algo.list.items;
         clusters
             .iter()
@@ -631,6 +638,15 @@ impl ConnectivityData {
             }
             _ => None,
         }
+    }
+}
+
+/// The cluster search of `CONNECTIVITY_DATA::GetConnectedItems`: within the item's net unless nets are ignored.
+fn connected_items_search(board: &Board, item: ItemRef, ignore_nets: bool) -> (ClusterSearchMode, i32) {
+    if ignore_nets {
+        (ClusterSearchMode::Propagate, -1)
+    } else {
+        (ClusterSearchMode::ConnectivityCheck, board.item_net(item))
     }
 }
 

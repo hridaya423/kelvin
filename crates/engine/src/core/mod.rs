@@ -6,6 +6,8 @@ mod design_block;
 pub mod design;
 pub mod drawing_sheet;
 pub mod footprint_edit;
+mod drc_rules;
+mod item_effects;
 mod item_properties;
 pub mod library;
 pub mod listing;
@@ -57,6 +59,7 @@ pub mod sch_cvpcb;
 pub mod sch_delete;
 pub mod sch_drag;
 pub mod sch_draw;
+pub mod sch_place;
 pub mod sch_edit;
 pub mod sch_fields;
 pub mod sch_find;
@@ -73,6 +76,7 @@ pub mod sch_swap;
 pub mod sch_swap_labels;
 pub mod sch_symbol;
 pub mod sch_wire;
+mod sim_tuner;
 pub mod symbol_edit;
 pub mod sync;
 pub mod variants;
@@ -86,6 +90,8 @@ mod pcb_shape_edit_tests;
 #[cfg(test)]
 mod pcb_delete_tests;
 #[cfg(test)]
+mod pcb_generators_tests;
+#[cfg(test)]
 mod pcb_array_tests;
 #[cfg(test)]
 mod pcb_select_point_tests;
@@ -97,7 +103,9 @@ mod pcb_tests;
 mod route_tests;
 #[cfg(test)]
 mod sch_clipboard_tests;
+#[cfg(test)]
 mod sch_text_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod variant_tests;
@@ -305,6 +313,7 @@ pub struct Engine {
     /// The schematic variant descriptions changed since the last save; they live in the project file.
     project_modified: bool,
     load_errors: Vec<String>,
+    drc_rules_modified: bool,
 }
 
 impl Engine {
@@ -379,6 +388,8 @@ impl Engine {
         };
         load_errors.extend(library_manager.problems().iter().map(|problem| format!("{}: {}", problem.table.display(), problem.message)));
         let mut design = Design::new(dir, schematic, board, library_manager);
+        design.net_settings = project.as_ref().map(|project| project.file.net_settings());
+        design.drc_rules = design.drc_rules_file().and_then(|file| std::fs::read_to_string(file).ok());
         if let Some(project) = &project {
             design.annotation = sch::annotate::AnnotationSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_i64()));
             design.drawing = sch::bounding_box::DrawingSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_f64()));
@@ -403,6 +414,7 @@ impl Engine {
             modified: BTreeSet::new(),
             project_modified: false,
             load_errors,
+            drc_rules_modified: false,
         })
     }
 
@@ -528,6 +540,16 @@ impl Engine {
             self.modified.remove(&doc);
             written.push(path);
         }
+        if let (true, Some(path)) = (self.drc_rules_modified, self.design.drc_rules_file()) {
+            let written_rules = match &self.design.drc_rules {
+                Some(text) => write_replacing(&path, text),
+                None if path.exists() => std::fs::remove_file(&path),
+                None => Ok(()),
+            };
+            written_rules.map_err(|error| SaveError { path: path.clone(), error })?;
+            self.drc_rules_modified = false;
+            written.push(path);
+        }
         if self.project_modified
             && let (Some(project), Some(schematic)) = (&mut self.project, &self.design.schematic)
         {
@@ -537,6 +559,11 @@ impl Engine {
         }
         self.project_modified = false;
         Ok(written)
+    }
+
+    /// Whether a change touched the board's custom rules file since the last save.
+    pub fn drc_rules_modified(&self) -> bool {
+        self.drc_rules_modified
     }
 
     /// Runs one step of the routing session. The session holds the routing tool over the board; a step that ends a
@@ -631,6 +658,7 @@ impl Engine {
     fn record(&mut self, pickers: &[Picker]) {
         self.revision += 1;
         self.modified.extend(pickers.iter().filter_map(Picker::doc));
+        self.drc_rules_modified |= pickers.iter().any(Picker::is_drc_rules);
         self.project_modified |= pickers.iter().any(Picker::changes_project);
     }
 }

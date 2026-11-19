@@ -25,6 +25,8 @@ use crate::pcb::units::{ki_round, mils_to_iu, mm_to_iu};
 use crate::pcb::zone::{HatchStyle, IslandRemovalMode, Zone, ZoneConnection, ZoneFillMode};
 use crate::properties::units::string_from_value;
 
+pub(super) use crate::import::common::board::line_thickness;
+
 use super::parser::*;
 use super::pcb_io_eagle_elements::*;
 use super::xml::{parse_document, XmlNode};
@@ -854,19 +856,6 @@ pub(super) fn set_copper_layer_count(board: &mut Board, count: i32) {
     board.enabled_layers = board.enabled_layers.without(Lset::all_cu());
     if count > 0 {
         board.enabled_layers = board.enabled_layers.or(Lset::all_cu_mask(count));
-    }
-}
-
-/// `BOARD_DESIGN_SETTINGS::GetLineThickness` with the default values.
-pub(super) fn line_thickness(layer: PcbLayerId) -> i32 {
-    if layer == F_SILKS || layer == B_SILKS {
-        mm_to_iu(0.1)
-    } else if layer.is_copper() {
-        mm_to_iu(0.2)
-    } else if layer == EDGE_CUTS || layer == F_CRTYD || layer == B_CRTYD {
-        mm_to_iu(0.05)
-    } else {
-        mm_to_iu(0.1)
     }
 }
 

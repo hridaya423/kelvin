@@ -3,8 +3,10 @@ use std::process::ExitCode;
 
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::drc::rule_editor::dialog_rules::{load_existing_rules, rules_to_save};
+use kelvin_engine::pcb::drc::rule_editor::enums::Mode;
 use kelvin_engine::pcb::drc::rule_editor::rule_loader::DrcRuleLoader;
 use kelvin_engine::pcb::drc::rule_editor::rule_saver::DrcRuleSaver;
+use kelvin_engine::pcb::drc::rule_editor::rule_tree::RuleTree;
 use kelvin_engine::pcb::drc::rule_editor::{Rule, parse_rules_text};
 
 /// A rule as the DRC engine reads it: name, severity, layers, condition, and its constraints in any order.
@@ -56,6 +58,11 @@ fn dialog_save(loader: &DrcRuleLoader, text: &str, edited: bool) -> String {
     DrcRuleSaver::new().generate_rules_text(&rules_to_save(&nodes), Some(&Board::default()))
 }
 
+/// The text that Kelvin's rule editor writes after it opens the file and the user saves.
+fn kelvin_save(loader: &DrcRuleLoader, text: &str) -> String {
+    RuleTree::load(loader.load_with(text, Mode::Kelvin), Mode::Kelvin).text(Some(&Board::default()))
+}
+
 fn describe(original: &[String], saved: &[String]) -> String {
     let removed: Vec<&String> = original.iter().filter(|k| !saved.contains(k)).collect();
     let added: Vec<&String> = saved.iter().filter(|k| !original.contains(k)).collect();
@@ -73,13 +80,14 @@ fn describe(original: &[String], saved: &[String]) -> String {
 }
 
 /// Loads every corpus `.kicad_dru` into the rule editor, saves it as the dialog does, parses the saved text with the
-/// engine's parser and compares the rule lists, once as loaded and once with every rule marked edited.
+/// engine's parser and compares the rule lists: as loaded and with every rule marked edited as KiCad's dialog saves,
+/// and as loaded as Kelvin's dialog saves.
 pub fn gate() -> ExitCode {
     let loader = DrcRuleLoader::new();
     let files = super::corpus(&["kicad_dru"]);
     let (mut loaded, mut parse_errors) = (0, 0);
-    let mut same = [0usize; 2];
-    let mut differ: [Vec<String>; 2] = [Vec::new(), Vec::new()];
+    let mut same = [0usize; 3];
+    let mut differ: [Vec<String>; 3] = [Vec::new(), Vec::new(), Vec::new()];
 
     for path in &files {
         let name = path.to_string_lossy().replace('\\', "/");
@@ -102,8 +110,8 @@ pub fn gate() -> ExitCode {
         }
         loaded += 1;
 
-        for (pass, edited) in [false, true].into_iter().enumerate() {
-            let saved_text = dialog_save(&loader, &text, edited);
+        for pass in 0..3 {
+            let saved_text = if pass == 2 { kelvin_save(&loader, &text) } else { dialog_save(&loader, &text, pass == 1) };
             match parse_keys(&saved_text) {
                 Ok(saved) if saved == original => same[pass] += 1,
                 Ok(saved) => differ[pass].push(format!("  {name}\n{}", describe(&original, &saved))),
@@ -112,13 +120,21 @@ pub fn gate() -> ExitCode {
         }
     }
 
-    for (pass, label) in ["as loaded", "every rule edited"].iter().enumerate() {
+    for (pass, label) in ["as loaded", "every rule edited", "Kelvin, as loaded"].iter().enumerate() {
         println!("\n{label}: same meaning {}, different {}", same[pass], differ[pass].len());
         for line in &differ[pass] {
             println!("{line}");
         }
     }
     println!("\nfiles {}, loaded {loaded}, parse errors {parse_errors}", files.len());
-    println!("as loaded: same {}, different {}; every rule edited: same {}, different {}", same[0], differ[0].len(), same[1], differ[1].len());
+    println!(
+        "as loaded: same {}, different {}; every rule edited: same {}, different {}; Kelvin, as loaded: same {}, different {}",
+        same[0],
+        differ[0].len(),
+        same[1],
+        differ[1].len(),
+        same[2],
+        differ[2].len()
+    );
     ExitCode::SUCCESS
 }

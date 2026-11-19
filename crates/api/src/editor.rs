@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kelvin_engine::core::{Author, Call, Engine, Transaction};
+use kelvin_engine::import::common::render_cache::fill_footprint_render_caches;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::footprint::Footprint;
 
@@ -50,9 +51,10 @@ impl Commits {
         };
         let mut calls = pending.calls;
         let nets = pending.nets.unwrap_or_else(|| board_nets(engine));
-        for footprint in pending.footprints.values() {
+        for mut footprint in pending.footprints.into_values() {
             let board = &engine.design().board.as_ref().expect("a staged footprint belongs to a board").1;
-            let text = kelvin_engine::core::pcb_item::write_item_with_nets(board, &nets, kelvin_engine::core::pcb_item::BoardRef::Footprint(footprint));
+            fill_footprint_render_caches(board, &mut footprint);
+            let text = kelvin_engine::core::pcb_item::write_item_with_nets(board, &nets, kelvin_engine::core::pcb_item::BoardRef::Footprint(&footprint));
             calls.push(Call { command: "item.replace".to_string(), args: serde_json::json!({ "id": footprint.uuid.to_string(), "text": text }) });
         }
         if calls.is_empty() {

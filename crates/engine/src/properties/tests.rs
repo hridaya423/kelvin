@@ -187,3 +187,64 @@ fn net_name_comes_from_the_board_net_list() {
     pad.net = 2;
     assert_eq!(get(&cx, &ItemRef::Pad(&pad), "NetName"), Ok(Value::Str("VCC".into())));
 }
+
+fn barcode_cx() -> Cx<'static> {
+    Cx { has_board: true, ..Cx::default() }
+}
+
+#[test]
+fn a_square_barcode_keeps_its_width_and_height_equal() {
+    use crate::pcb::barcode::{Barcode, BarcodeKind};
+    let cx = barcode_cx();
+    let mut barcode = Barcode { kind: BarcodeKind::QrCode, ..Barcode::default() };
+    set(&cx, &mut ItemMut::Barcode(&mut barcode), "Width", Value::Int(10_000_000)).unwrap();
+    assert_eq!((barcode.width, barcode.height), (10_000_000, 10_000_000));
+    set(&cx, &mut ItemMut::Barcode(&mut barcode), "Height", Value::Int(6_000_000)).unwrap();
+    assert_eq!((barcode.width, barcode.height), (6_000_000, 6_000_000));
+    let mut code = Barcode { kind: BarcodeKind::Code128, width: 40_000_000, height: 8_000_000, ..Barcode::default() };
+    set(&cx, &mut ItemMut::Barcode(&mut code), "Width", Value::Int(20_000_000)).unwrap();
+    assert_eq!((code.width, code.height), (20_000_000, 8_000_000));
+}
+
+#[test]
+fn a_barcode_margin_is_at_least_one_millimetre() {
+    use crate::pcb::barcode::Barcode;
+    let cx = barcode_cx();
+    let mut barcode = Barcode { knockout: true, ..Barcode::default() };
+    set(&cx, &mut ItemMut::Barcode(&mut barcode), "Margin X", Value::Int(200_000)).unwrap();
+    set(&cx, &mut ItemMut::Barcode(&mut barcode), "Margin Y", Value::Int(3_000_000)).unwrap();
+    assert_eq!((barcode.margin.x, barcode.margin.y), (1_000_000, 3_000_000));
+}
+
+#[test]
+fn a_barcode_that_becomes_a_micro_qr_code_drops_high_error_correction_to_quartile() {
+    use crate::pcb::barcode::{Barcode, BarcodeEcc, BarcodeKind};
+    let cx = barcode_cx();
+    let mut barcode = Barcode { kind: BarcodeKind::QrCode, error_correction: BarcodeEcc::H, ..Barcode::default() };
+    set(&cx, &mut ItemMut::Barcode(&mut barcode), "Barcode Type", Value::Enum(BarcodeKind::MicroQrCode as i32)).unwrap();
+    assert_eq!((barcode.kind, barcode.error_correction), (BarcodeKind::MicroQrCode, BarcodeEcc::Q));
+}
+
+#[test]
+fn a_barcode_orientation_rotates_it_about_its_own_position_by_the_difference() {
+    use crate::pcb::barcode::Barcode;
+    let cx = barcode_cx();
+    let mut barcode = Barcode { pos: V2 { x: 5_000_000, y: 7_000_000 }, angle: EdaAngle(30.0), ..Barcode::default() };
+    set(&cx, &mut ItemMut::Barcode(&mut barcode), "Orientation", Value::Double(90.0)).unwrap();
+    assert_eq!((barcode.pos.x, barcode.pos.y, barcode.angle), (5_000_000, 7_000_000, EdaAngle(30.0) + (EdaAngle(90.0) - EdaAngle(30.0))));
+    let unchanged = barcode.clone();
+    let same = barcode.angle.degrees();
+    set(&cx, &mut ItemMut::Barcode(&mut barcode), "Orientation", Value::Double(same)).unwrap();
+    assert_eq!(barcode, unchanged);
+}
+
+#[test]
+fn a_component_class_reads_the_combined_class_else_the_static_classes_in_name_order() {
+    let mut footprint = Footprint::new();
+    footprint.component_classes = vec!["b".into(), "A".into()];
+    let alone = Cx { has_board: true, ..Cx::default() };
+    assert_eq!(get(&alone, &ItemRef::Footprint(&footprint), "Component Class"), Ok(Value::Str("A,b".into())));
+    let with_rules = Cx { has_board: true, component_class: Some("A,Rule,b"), ..Cx::default() };
+    assert_eq!(get(&with_rules, &ItemRef::Footprint(&footprint), "Component Class"), Ok(Value::Str("A,Rule,b".into())));
+    assert_eq!(get(&alone, &ItemRef::Footprint(&Footprint::new()), "Component Class"), Ok(Value::Str(String::new())));
+}

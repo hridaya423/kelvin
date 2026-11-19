@@ -27,6 +27,8 @@ pub(super) enum Picker {
     DrawingSheet { other: DsState },
     /// The other file name of a screen that a commit created: empty while the screen is not in the design.
     Screen { index: usize, file: PathBuf },
+    /// The other text of the board's custom rules file. The file is not the board file, so `doc` does not count it.
+    DrcRules { other: Option<String> },
     /// The other library target of a library footprint document.
     Target { index: usize, other: LibraryTarget },
     /// The other master pad of the footprint editor, from a command on the library footprint `index`.
@@ -47,12 +49,16 @@ impl Picker {
             Picker::Screen { index, .. } => Some(DocId::Screen(*index)),
             Picker::Target { index, .. } | Picker::PadMaster { index, .. } => Some(DocId::Footprint(*index)),
             Picker::Library { index, .. } => Some(DocId::SymbolLib(*index)),
-            Picker::SchVariants { .. } => None,
+            Picker::SchVariants { .. } | Picker::DrcRules { .. } => None,
         }
     }
 
     pub(super) fn changes_project(&self) -> bool {
         matches!(self, Picker::SchVariants { .. })
+    }
+
+    pub(super) fn is_drc_rules(&self) -> bool {
+        matches!(self, Picker::DrcRules { .. })
     }
 
     pub(super) fn target(&self) -> Option<(DocId, Kiid)> {
@@ -67,7 +73,8 @@ impl Picker {
             | Picker::Target { .. }
             | Picker::PadMaster { .. }
             | Picker::SchVariants { .. }
-            | Picker::Library { .. } => None,
+            | Picker::Library { .. }
+            | Picker::DrcRules { .. } => None,
         }
     }
 
@@ -83,7 +90,8 @@ impl Picker {
             | Picker::Target { .. }
             | Picker::PadMaster { .. }
             | Picker::SchVariants { .. }
-            | Picker::Library { .. } => None,
+            | Picker::Library { .. }
+            | Picker::DrcRules { .. } => None,
         }
     }
 
@@ -103,6 +111,7 @@ impl Picker {
             Picker::Nets { other } => Picker::Nets { other: design.swap_nets(other) },
             Picker::DrawingSheet { other } => Picker::DrawingSheet { other: design.swap_drawing_sheet(other) },
             Picker::Screen { index, file } => Picker::Screen { index, file: design.swap_screen_file(index, file) },
+            Picker::DrcRules { other } => Picker::DrcRules { other: std::mem::replace(&mut design.drc_rules, other) },
             Picker::Target { index, other } => Picker::Target { index, other: design.swap_library_target(index, other) },
             Picker::PadMaster { index, other } => {
                 Picker::PadMaster { index, other: Box::new(std::mem::replace(&mut design.footprint_editor.pad_master, *other)) }
@@ -293,12 +302,34 @@ impl<'a> Commit<'a> {
         Ok(())
     }
 
+    /// Replaces an entry of the screen's cache with a changed library symbol.
+    pub fn replace_lib_symbol(&mut self, doc: DocId, name: &str, symbol: LibSymbol) {
+        if let Some(old) = self.design.swap_lib_symbol(doc, name, Some(symbol)) {
+            self.pickers.push(Picker::LibSymbol { doc, name: name.to_string(), other: Some(old) });
+        }
+    }
+
     /// Replaces the board's net list with one that starts with it, as reading item text inside the board gives.
     pub fn set_nets(&mut self, nets: Vec<String>) {
         if nets.as_slice() != self.design.nets() {
             let other = self.design.swap_nets(nets);
             self.pickers.push(Picker::Nets { other });
         }
+    }
+
+    /// Replaces the text of the board's custom rules file. The first change of a commit keeps the text before it.
+    pub fn set_drc_rules(&mut self, text: Option<String>) -> Result<(), CommandError> {
+        if self.design.board.is_none() {
+            return Err(CommandError::Refused("the design has no board, so it has no design rules file".to_string()));
+        }
+        if text == self.design.drc_rules {
+            return Ok(());
+        }
+        let other = std::mem::replace(&mut self.design.drc_rules, text);
+        if !self.pickers.iter().any(Picker::is_drc_rules) {
+            self.pickers.push(Picker::DrcRules { other });
+        }
+        Ok(())
     }
 
     /// Replaces the schematic's variant list, descriptions, and current variant.
@@ -364,7 +395,8 @@ impl<'a> Commit<'a> {
                 | Picker::Target { .. }
                 | Picker::PadMaster { .. }
                 | Picker::SchVariants { .. }
-                | Picker::Library { .. } => None,
+                | Picker::Library { .. }
+                | Picker::DrcRules { .. } => None,
             })
             .collect()
     }
@@ -522,6 +554,10 @@ pub(super) fn diff(design: &Design, pickers: &[Picker]) -> Diff {
     if pickers.iter().any(|picker| matches!(picker, Picker::DrawingSheet { .. })) {
         let document = design.name(DocId::DrawingSheet);
         diff.modified.push(ItemChange { document, id: "drawing_sheet".to_string(), kind: "drawing_sheet" });
+    }
+    if let (true, Some(file)) = (pickers.iter().any(Picker::is_drc_rules), design.drc_rules_file()) {
+        let document = file.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        diff.modified.push(ItemChange { document, id: "rules".to_string(), kind: "drc_rules" });
     }
     super::footprint_edit::child_changes(design, pickers, &mut diff);
     library_diff(design, pickers, &mut diff);

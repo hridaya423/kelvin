@@ -3,6 +3,7 @@
 pub mod archive;
 pub mod board_statistics_report;
 pub mod export_d356;
+pub mod export_footprint_associations;
 pub mod export_gencad_writer;
 pub mod gendrill_excellon_writer;
 pub mod gendrill_gerber_writer;

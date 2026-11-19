@@ -9,13 +9,13 @@ The orchestrator uses this file to brief port streams and to report progress. Th
 The count of rows misleads: a property row and the interactive router are one row each. Since 2026-11-18 each row of the files `parity/01` to `parity/13` has a size and a surface, and `cargo xtask parity <date>` computes the table below from the row files and writes it here.
 
 <!-- weighted:begin -->
-State of the row files on 2026-11-18, computed by `cargo xtask parity 2026-11-18`.
+State of the row files on 2026-11-19, computed by `cargo xtask parity 2026-11-19`.
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1496 | 3189 | 32.5 % | 43.6 % | 39.4 % |
+| engine | 1496 | 3189 | 35.4 % | 47.3 % | 40.8 % |
 | app | 803 | 1951 | 0.0 % | 7.4 % | 0.0 % |
-| **both** | 2299 | 5140 | 20.2 % | 29.9 % | 25.7 % |
+| **both** | 2299 | 5140 | 22.0 % | 32.2 % | 26.5 % |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -26,12 +26,12 @@ State of the row files on 2026-11-18, computed by `cargo xtask parity 2026-11-18
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 0.0 % | 0.0 % | 0.0 % |
 | Design rule checks | 186 | 275 | 28.7 % | 33.6 % | 27.4 % |
 | Electrical rule checks | 79 | 135 | 77.0 % | 88.5 % | 75.9 % |
-| File formats, importers, exporters, plotters, netlists | 96 | 694 | 9.2 % | 25.6 % | 13.5 % |
+| File formats, importers, exporters, plotters, netlists | 96 | 694 | 19.0 % | 39.4 % | 17.7 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 92.5 % | 96.2 % | 92.5 % |
 | Dialogs and panels | 258 | 763 | 0.0 % | 0.0 % | 0.0 % |
-| Other programs and services | 190 | 637 | 0.0 % | 9.3 % | 0.0 % |
-| Core libraries and engines | 137 | 653 | 36.0 % | 61.9 % | 41.6 % |
+| Other programs and services | 190 | 637 | 3.5 % | 12.8 % | 7.9 % |
+| Core libraries and engines | 137 | 653 | 36.4 % | 62.1 % | 42.3 % |
 <!-- weighted:end -->
 
 - **Weight scale.** S = 1, M = 3, L = 8, XL = 20. The weight is a rough measure of the work to port the row, not of its value to a user.

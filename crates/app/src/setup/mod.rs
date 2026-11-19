@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_board_setup.cpp, eeschema/dialogs/dialog_schematic_setup.cpp,
 // common/widgets/paged_dialog.cpp and pcbnew/dialogs/dialog_import_settings.cpp.
 
+mod buses;
 mod component_classes;
 mod constraints;
 mod defaults;
@@ -85,6 +86,7 @@ pub enum Body {
     SchAnnotation(sch_annotation::Draft),
     FieldNames(field_names::Draft),
     PinMap(pin_map::Draft),
+    Buses(buses::Draft),
 }
 
 /// One page of the tree: where it sits, the setup query page that fills it, the import option that covers it, the
@@ -192,6 +194,7 @@ fn layout(kind: Kind) -> Vec<Layout> {
             ("Electrical Rules", "Violation Severity", "schematic_severities", "Violation severities", "erc_severities.set"),
             ("Electrical Rules", "Pin Conflicts Map", "pin_map", "Pin conflict map", "pin_map.set"),
             ("Project", "Net Classes", "net_classes", "Net classes", "net_classes.set"),
+            ("Project", "Bus Alias Definitions", "bus_aliases", "Bus alias definitions", "bus_aliases.set"),
             ("Project", "Text Variables", "text_variables", "Text variables", "text_variables.set"),
         ],
     }
@@ -220,6 +223,7 @@ fn fill(kind: Kind, query: &str, value: &Value, units: EdaUnits) -> Body {
         "schematic_annotation" => Body::SchAnnotation(sch_annotation::Draft::load(value)),
         "field_name_templates" => Body::FieldNames(field_names::Draft::load(value)),
         "pin_map" => Body::PinMap(pin_map::Draft::load(value)),
+        "bus_aliases" => Body::Buses(buses::Draft::load(value)),
         _ => unreachable!("a page of the layout"),
     }
 }
@@ -248,6 +252,7 @@ impl Body {
             Body::SchAnnotation(d) => Ok(d.args()),
             Body::FieldNames(d) => Ok(d.args()),
             Body::PinMap(d) => Ok(d.args()),
+            Body::Buses(d) => d.args(),
         }
     }
 }
@@ -403,6 +408,11 @@ pub fn scene_component_classes(s: &mut State) {
 /// Rows on the Field Name Templates page, which the scene opened.
 pub fn scene_field_names(s: &mut State) {
     field_names::scene(s);
+}
+
+/// Two aliases on the Bus Alias Definitions page, which the scene opened, with the second one's members.
+pub fn scene_buses(s: &mut State) {
+    buses::scene(s);
 }
 
 /// OK on those rows with a space after a name: KiCad's question.
@@ -567,6 +577,7 @@ fn page_view(s: &State, d: &Dialog, room: f32, layer: &mut Vec<El>) -> El {
         Body::SchAnnotation(draft) => draft.view(s, k, layer),
         Body::FieldNames(draft) => draft.view(s, k),
         Body::PinMap(draft) => draft.view(s),
+        Body::Buses(draft) => draft.view(s, k, fault),
     };
     col()
         .key(format!("setup-body-{}", d.current))

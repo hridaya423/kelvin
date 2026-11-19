@@ -21,9 +21,10 @@ pub fn read_bus_aliases(file: &ProjectFile) -> Value {
     json!({ "aliases": aliases.iter().map(|(name, members)| json!({ "name": name, "members": members })).collect::<Vec<_>>() })
 }
 
-/// `OnAliasesGridCellChanging`: a name that an earlier row has is refused on the later row.
+/// `OnAliasesGridCellChanging`: a typed name that an earlier row has is refused on the later row. A new row that was
+/// never typed in keeps its empty name.
 pub fn check_bus_aliases(names: &[&str]) -> Result<(), (usize, String)> {
-    match names.iter().enumerate().find(|(row, name)| names[..*row].contains(name)) {
+    match names.iter().enumerate().find(|(row, name)| !name.is_empty() && names[..*row].contains(name)) {
         Some((row, name)) => Err((row, format!("Alias name '{name}' already in use."))),
         None => Ok(()),
     }
@@ -63,7 +64,10 @@ fn bus_aliases_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     let aliases = entries.iter().map(alias).collect::<Result<Vec<_>, _>>()?;
     let names: Vec<&str> = aliases.iter().map(|(name, _)| name.as_str()).collect();
     check_bus_aliases(&names).map_err(|(row, message)| CommandError::argument(&format!("aliases[{row}].name"), message))?;
-    let written: BTreeMap<String, Vec<String>> = aliases.into_iter().collect();
+    let mut written: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (name, members) in aliases {
+        written.entry(name).or_insert(members);
+    }
     commit.edit_project(|file| {
         file.set(BUS_ALIASES, json!(written));
         Ok(())

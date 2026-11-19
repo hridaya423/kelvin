@@ -6,9 +6,9 @@ use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::sch::erc::settings::DEFAULT_PIN_MAP;
 use kelvin_engine::libeval::units::EdaUnits;
 use rune::TextEdit;
-use serde_json::json;
+use serde_json::{Value, json};
 
-use super::{Body, Kind, Page, constraints, field_names, layout, pin_map};
+use super::{Body, Kind, Page, buses, constraints, field_names, layout, pin_map};
 
 fn project(name: &str) -> Option<PathBuf> {
     let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
@@ -137,4 +137,13 @@ fn a_pin_map_press_cycles_the_cell_and_its_mirror_and_reset_gives_kicads_map() {
     let reset = pin_map::Draft::load(&read_page("pin_map", &defaults, None).unwrap());
     let kicad: Vec<Vec<u8>> = DEFAULT_PIN_MAP.iter().map(|row| row.iter().map(|&e| e as u8).collect()).collect();
     assert_eq!(reset.args()["pin_map"], json!(kicad));
+}
+
+#[test]
+fn bus_aliases_send_the_member_cells_and_a_repeated_name_names_the_later_row() {
+    let page = |aliases: Value| buses::Draft::load(&json!({ "aliases": aliases })).args();
+    let sent = page(json!([{ "name": "DATA", "members": ["D0 D1", "D2"] }])).unwrap();
+    assert_eq!(sent, json!({ "aliases": [{ "name": "DATA", "members": ["D0 D1", "D2"] }] }));
+    let repeated = page(json!([{ "name": "DATA", "members": [] }, { "name": "", "members": [] }, { "name": "DATA", "members": [] }]));
+    assert_eq!(repeated.unwrap_err(), ("aliases[2].name".to_owned(), "Alias name 'DATA' already in use.".to_owned()));
 }

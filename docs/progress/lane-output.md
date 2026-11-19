@@ -188,19 +188,25 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1, plot-2 slice done. Gates on `d44c06cc` (o11, `plot.md` "Output lane, round 1: gates on `d44c06cc`"): every
-schematic plot root equal except `legacy_pot` (lane `schematic`); netlist eight formats equal, `kicadsexpr` 238 / 1
-(`nested_groups`); ERC 360 equal, 58 pointer order, 4 different (lane `checks`). Parity rows set by rule 14:
-`01-cli` 40, 42 (done), 43, 44, 46; `03-actions-sch` 160; `08-formats` 70 to 73 (schematic part), 85, 92 and 93
-(done); `13-core` 108 (partial: `test_resolve_drivers.cpp` not ported).
+Round 1, fab-export slice. Gates on the release build o7 of `e692abcb` (`fab-export.md`, "Gates on the lane head"):
+drill 317, pos 269, ipcd356 46, gencad 90, stats 91, ipc2581 130, odb 129 equal, 0 different, 0 KiCad failed.
+Found: the drill map (`--generate-map`) is not ported and writes no file; `01-cli` 12 and `08-formats` 63 are
+`partial` with that reason. HPGL (`01-cli` 41): KiCad 10 refuses the command (`command_sch_export_plot.cpp` 129 to
+133); unit test `sch_export_hpgl_is_refused_before_the_input_is_checked`.
+
+Orchestrator 04:42: the Specctra conversion (DSN export and SES import, `pcbnew/specctra_import_export/`) is a new
+slice of this lane, after fab-export. Oracle: `D:/KiCad/bin/python.exe` with `pcbnew.ExportSpecctraDSN` and
+`pcbnew.ImportSpecctraSES`, in the gate script only, on a private copy, with a timeout, one KiCad process at a time.
 
 ## Next three steps
 
-1. After "continue": build the head in release and run `compare-lane.sh` for drill, pos, ipcd356, gencad, stats,
-   ipc2581 and odb (tag `o7`).
-2. fab-export (`docs/progress/fab-export.md`): run each gate (drill, position, IPC-2581, IPC-D-356, ODB++, GenCAD,
-   statistics, gate 3) on the lane head, then work on the open rows by size.
-3. Each open parity row of fab-export gets a status and a written reason before its slice report.
+1. Port the drill map (`CreateMapFilesSet`, `genDrillMapFile`, `plotDrillMarks`) on the board-plot plotters; add
+   `--generate-map` cases in each map format to `fab-export-compare`, run `fab-export-oracle drill`, then the gate.
+2. Specctra slice: port `specctra_export.cpp` (`ExportBoardToSpecctraFile`, `FromBOARD`, `makePADSTACK`, `makeIMAGE`,
+   `makeVia`, `fillBOUNDARY`, `exportNETCLASS`, `buildLayerMaps`) against the oracle `D:/kelvin/oracle/specctra/dsn`
+   (17 demos) and `dsn-qa` (3); then `specctra_import.cpp` with sessions built from those DSN files.
+3. Each slice: `git merge dev-next`, the cleanup of the build directory when `Cargo.lock` changed, the tests, the
+   parity rows, the report.
 
 ## Last report
 

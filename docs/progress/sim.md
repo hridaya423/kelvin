@@ -15,7 +15,13 @@ sets `KELVIN_NGSPICE` to the ngspice console build.
   `sim.update_tuner_value` (`UpdateTunerValue`, bfffc5d7 and its test commits), the multi-run tuner
   (`prepareMultiRunState`, `calculateMultiRunSteps`, the multi-run data of `updateTrace`, the multi-run cursor;
   99419e4b) with `kelvin sch sim --multi-run`.
-- Slice 3 (kibis): not started.
+- Slice 3 (kibis): in work. Plan: `crates/engine/src/sim/kibis/` with `ibis_types.rs` (`ibis_parser.h` and the
+  `Check` functions of `ibis_parser.cpp`), `ibis_parser.rs` (`IbisParser`; raw pointers of the parser become indices
+  and an enum of the table being read), `kibis.rs` and the drivers (`kibis.cpp`; the Ku/Kd extraction runs ngspice
+  through `simulator/ngspice.rs`), then `sim/ibis.rs` (`SIM_MODEL_IBIS`, `SIM_LIBRARY_IBIS`) and the exporter writes the
+  `<ref>.cache` file that the netlist includes. Oracle: `kicad-cli sch export netlist --format spice` on a private copy
+  of `demos/simulation/ibis` with `KICAD_CACHE_HOME` set to a private folder keeps KiCad's `U1.cache` to `U6.cache`
+  (each export deletes the old `*.cache` files first). Tests: `qa/tests/spice/test_kibis.cpp` as a unit test.
 
 ## ngspice
 

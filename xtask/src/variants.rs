@@ -217,7 +217,7 @@ fn board_cases(variants: &[String]) -> Vec<Case> {
         }
         let mut args: Vec<String> = ["pcb", "export", "svg", "--layers", "F.Fab,F.SilkS", "--mode-single"].into_iter().map(String::from).collect();
         args.extend(selected);
-        args.extend(["-o".to_string(), "{out}".to_string(), "{in}".to_string()]);
+        args.extend(["-o".to_string(), "{out}/board.svg".to_string(), "{in}".to_string()]);
         cases.push(Case { name: format!("{}/svg-fab", slug(variant)), args, output: Output::Dir("svg"), pending: Some("board-plot") });
     }
     cases
@@ -317,6 +317,7 @@ struct Tally {
     different: Vec<String>,
     kicad_failed: Vec<String>,
     pending: BTreeMap<&'static str, (usize, usize)>,
+    pending_different: Vec<String>,
 }
 
 /// The variant names of a schematic or a board, with the default variant and a name that the design lacks.
@@ -397,7 +398,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
             };
             match (case.pending, result) {
                 (Some(stream), Ok(())) => tally.pending.entry(stream).or_default().0 += 1,
-                (Some(stream), Err(_)) => tally.pending.entry(stream).or_default().1 += 1,
+                (Some(stream), Err(reason)) => {
+                    tally.pending.entry(stream).or_default().1 += 1;
+                    tally.pending_different.push(format!("{stream} {label}: {reason}"));
+                }
                 (None, Ok(())) => tally.equal += 1,
                 (None, Err(reason)) => tally.different.push(format!("{label}: {reason}")),
             }
@@ -408,6 +412,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
     }
     for line in &tally.kicad_failed {
         println!("  KICAD {line}");
+    }
+    for line in &tally.pending_different {
+        println!("  WAITING {line}");
     }
     println!("variants: equal {}, different {}, kicad failed {}", tally.equal, tally.different.len(), tally.kicad_failed.len());
     for (stream, (equal, different)) in &tally.pending {

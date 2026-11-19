@@ -12,3 +12,8 @@ fontdb.workspace = true
 miniz_oxide = "0.8"
 skrifa = "0.44"
 regex.workspace = true
+self_cell = "1.2"
+zstd-safe = { version = "7.2", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security_Credentials"] }

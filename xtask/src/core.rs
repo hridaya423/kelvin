@@ -42,8 +42,8 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
     }
     let shown = |path: &Path| path.to_string_lossy().replace('\\', "/");
     let mut selected: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
-    let mut identical_files: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
-    let mut sch_skipped = 0;
+    let mut saved: HashMap<PathBuf, BTreeMap<PathBuf, Option<String>>> = HashMap::new();
+    let mut sch_skipped = Vec::new();
     for path in super::corpus(&["kicad_sch"]) {
         if filter.is_some_and(|f| !shown(&path).contains(f)) {
             continue;
@@ -56,12 +56,15 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
         if !path.with_extension("kicad_pro").exists() {
             owners.push(path.clone());
         }
-        let owner = owners.into_iter().find(|owner| {
-            identical_files.entry(owner.clone()).or_insert_with(|| identical_schematics(owner)).contains(&path)
-        });
-        match owner {
-            Some(owner) => selected.entry(owner).or_default().push(path),
-            None => sch_skipped += 1,
+        for owner in &owners {
+            saved.entry(owner.clone()).or_insert_with(|| save_differences(owner));
+        }
+        match owners.iter().find(|owner| saved[*owner].get(&path) == Some(&None)) {
+            Some(owner) => selected.entry(owner.clone()).or_default().push(path),
+            None => {
+                let difference = owners.iter().find_map(|owner| saved[owner].get(&path).cloned().flatten());
+                sch_skipped.push(format!("{}: {}", shown(&path), difference.unwrap_or_else(|| "no owner opens it".to_string())));
+            }
         }
     }
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
@@ -114,7 +117,7 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
     }
 
     for (kind, tally, not_fuzzed) in [
-        ("schematics", &schematics, format!("{sch_skipped} current-format files not saved identical")),
+        ("schematics", &schematics, format!("{} current-format files not saved identical", sch_skipped.len())),
         ("boards", &boards, format!("{} not identical in pcb-roundtrip, {too_large} over {BOARD_SIZE_LIMIT} bytes", board_skipped.len())),
     ] {
         println!(
@@ -132,7 +135,7 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
     for name in &order_dependent {
         println!("ORDER {name}");
     }
-    for path in &board_skipped {
+    for path in sch_skipped.iter().chain(&board_skipped) {
         println!("SKIP {path}");
     }
     let failures: Vec<&String> = schematics.failures.iter().chain(&boards.failures).collect();
@@ -142,14 +145,17 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
     if failures.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// The schematic files of the owner that a save writes as they are on disk.
-fn identical_schematics(owner: &Path) -> Vec<PathBuf> {
-    let Ok(engine) = Engine::open(owner) else { return Vec::new() };
+/// The schematic files of the owner, each with the first line that a save writes differently from the file on disk.
+fn save_differences(owner: &Path) -> BTreeMap<PathBuf, Option<String>> {
+    let Ok(engine) = Engine::open(owner) else { return BTreeMap::new() };
     let design = engine.design();
     let screens = design.documents().into_iter().filter(|doc| *doc != DocId::Board);
     screens
-        .filter(|&doc| fs::read_to_string(design.file(doc)).is_ok_and(|source| source.replace("\r\n", "\n") == design.render(doc)))
-        .map(|doc| design.file(doc).to_path_buf())
+        .map(|doc| {
+            let source = fs::read_to_string(design.file(doc)).unwrap_or_default().replace("\r\n", "\n");
+            let written = design.render(doc);
+            (design.file(doc).to_path_buf(), (source != written).then(|| first_difference(&[source], &[written])))
+        })
         .collect()
 }
 
@@ -399,6 +405,43 @@ fn arrange_call(engine: &Engine, picked: Vec<String>, rng: &mut Rng) -> Call {
     Call { command: command.to_string(), args }
 }
 
+/// A point edit of a board graphic or zone: a moved point or side, or an added, removed or chamfered corner.
+fn point_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
+    let board = engine.design().pcb();
+    let mut ids: Vec<String> =
+        board.drawings.iter().filter(|drawing| matches!(drawing, pcb::item::Drawing::Shape(_))).map(|drawing| drawing.uuid().to_string()).collect();
+    ids.extend(board.zones.iter().map(|zone| zone.uuid.to_string()));
+    if ids.is_empty() {
+        return None;
+    }
+    let id = ids[rng.below(ids.len())].clone();
+    let listed = engine.query("board_item.edit_points", &json!({ "id": id })).ok()?;
+    let points = listed["points"].as_array()?;
+    if points.is_empty() {
+        return None;
+    }
+    let point = &points[rng.below(points.len())];
+    let at = json!([point[0].as_i64()? + (rng.below(21) as i64 - 10) * 254_000, point[1].as_i64()? + (rng.below(21) as i64 - 10) * 254_000]);
+    let (command, args) = match rng.below(5) {
+        0 => ("board_item.add_corner", json!({ "id": id, "at": at })),
+        1 => ("board_item.remove_corner", json!({ "id": id, "corner": point })),
+        2 => ("board_item.chamfer_corner", json!({ "id": id, "at": at })),
+        3 => {
+            let lines = listed["lines"].as_array()?;
+            let sides: Vec<usize> = (0..lines.len()).filter(|&index| !lines[index]["center"].is_null()).collect();
+            if sides.is_empty() {
+                return None;
+            }
+            ("board_item.move_point", json!({ "id": id, "line": sides[rng.below(sides.len())], "to": at }))
+        }
+        _ => {
+            let mode = ["keep_center_adjust_angle_radius", "keep_center_ends_adjust_angle", "keep_endpoints_or_start_direction"][rng.below(3)];
+            ("board_item.move_point", json!({ "id": id, "point": rng.below(points.len()), "to": at, "arc_mode": mode }))
+        }
+    };
+    Some(Call { command: command.to_string(), args })
+}
+
 /// A shape edit of a board graphic and up to three graphics with an end within 3 mm of its ends.
 fn shape_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
     let shapes: Vec<&pcb::shape::Shape> = engine
@@ -570,7 +613,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
             "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
         ];
-        let calls = match rng.below(16) {
+        let calls = match rng.below(17) {
             0 => vec![call("board_item.rotate", json!({ "ids": ids, "angle": angle, "center": center }))],
             1 => vec![call("board_item.flip", json!({ "ids": ids, "direction": direction, "center": center }))],
             2 => vec![call("board_item.mirror", json!({ "ids": ids, "flip": direction, "center": center }))],
@@ -589,6 +632,7 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
             12 => vec![call("board_item.delete", json!({ "ids": some(rng), "cursor": center }))],
             13 => vec![fillet_tracks_call(engine, rng)?],
             14 => vec![array_call(some(rng), rng)],
+            15 => vec![point_call(engine, rng)?],
             _ => vec![pack_call(engine, rng)?],
         };
         return Some(calls);

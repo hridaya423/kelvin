@@ -1,0 +1,61 @@
+# Lane `board`
+
+Brief: `docs/briefs/lane-board.md` (rules: `docs/briefs/lanes.md`). Branch `t3/board-lane-port`. Build directory `C:/kelvin-build/target-board`. Every cargo command:
+
+```
+CARGO_TARGET_DIR=C:/kelvin-build/target-board TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask
+```
+
+## State
+
+- Round: 1.
+- pcb-edit slice 2 is reported (point editing, graphic expansion, lasso selection, barcode hit tests, two panics fixed; the 2,000-sequence oracle). router-board slice 2 is reported; router-board no longer blocks (generators can start, and lane `shell` has the session steps).
+- zones slice and sync slice reported (2026-11-18, head `9bb0adf`). The swap commands `board.swap_pad_nets` and `board.swap_gate_nets` (`core/pcb_swap_nets.rs`) are in and tested. The kept-connectivity class of `issue25521_zone_names` is KiCad's own anchor asymmetry, not a defect (`pcb-edit.md`).
+- footprint-editor slice reported (2026-11-18, head `c8bf574`): `fp-edit-oracle` seeds 1 and 2, 0 different.
+- pcb-io-2 has no workable item this round: item 3 waits for the `cleanup` scope, item 6 needs FreeType hinting, and the stock-library upgrade run is too long for a slice (`pcb-io-2.md`).
+- generators: started (slice 1 below).
+
+## Step 0
+
+Merged into the lane branch with `git merge --no-ff`, in the brief's order:
+
+| Scope | Branch | Head | Conflicts and their resolution |
+| --- | --- | --- | --- |
+| router-board | `t3/route-board-track` | `992fbc7` | `xtask/src/main.rs`: both modules and both subcommands kept (`model3d`, `router`). `xtask/src/pns/mod.rs` merged without a conflict: router-logs' body with router-board's two constructor lines, as `docs/progress/router-logs.md` asks. |
+| pcb-edit | `t3/pcb-edit-commands` | `ebd469b` | `core/commands.rs`: both `use` lines and the union of the module list. `PAD::TransformHoleToPolygon` had two copies: pcb-edit's in `pcb/footprint_hull.rs` stays, the copy in `pcb/drc/annular_width.rs` is gone, and `zone_fill/copper.rs` and `items.rs` import the kept one. `PCB_TEXT::TransformTextToPolySet` had two copies (`text_to_poly_set`): the one with the `knockout` argument (zones, vrml) stays; `pcb_select_point.rs` and `footprint_hull.rs` pass `text.knockout`. |
+| zones | `t3/implement-zone-fill` | `b535031` | `pcb/expr/mod.rs`: router-board and zones both split `ExprBoard` into a borrowed view and its owned state (`ExprState`, `into_state`, `with_state` against `ExprCaches`, `into_caches`, `with_caches`). One copy stays, `ExprState`; `pcb/teardrop/mod.rs` uses it. |
+| sync | `t3/sync-pcb-schematic` | `3851ba8` | `core/commands.rs` (module list, the `zone.fill` row and `sync::UPDATE_FROM_SCHEMATIC` both kept), `core/mod.rs` (`pub mod sync;` beside `mod vcs;`), `kiid.rs` (zones' `increment` and `combine` beside sync's `from_name` and SHA-1). |
+| footprint-editor | `t3/footprint-editor-commands` | `b8f30e2` | `core/commands.rs` (all rows kept), `core/commit.rs` (the `Picker` arms: `BoardVariants` of sync beside `Target` and `PadMaster` of footprint-editor). |
+| pcb-io-2 | `t3/pcb-io-2-implementation` | `0fae02c` | none |
+
+The WIP commit `3851ba8` of sync ("uncommitted work at the stop of 2026-11-17") removed the write-only counter `new_footprints_count` of the netlist updater and its unused getter. Kept: nothing read the counter. KiCad reads `m_newFootprintsCount` in one place, `m_commit.Push( ..., m_newFootprintsCount ? ZONE_FILL_OP : 0 )`, to refill zones after an update that added footprints; Kelvin's `Commit` has no such flag. Recorded in `docs/progress/sync.md` under "Remains".
+
+The merged head built at once: no compile error and no warning, so no merge fix was needed.
+
+## Next three steps
+
+1. generators slice 1: `RouterIface::add_item` returns the new board item and `commit_routing` sets it as the router item's parent (`aItem->SetParent( brdItem )`); the generator variant of the interface (`PNS_KICAD_IFACE_GENERATOR`: change sets per commit, items created by the session, no lock on the members of the generator in edit).
+2. generators slice 1: `pcb/generators/pcb_tuning_pattern.rs` (`EditStart`, `Update`, `EditFinish`, the baseline functions, `getOutline`) and `GENERATOR_TOOL::RegenerateAllOfType` as a command; the gate `xtask generators-compare` (each of the 13 corpus boards with a `generated` item regenerates to the tracks it holds).
+3. pcb-edit: `teardrop_arc_anchor` #349 (an unconnected edge only Kelvin has, for a fresh build too).
+
+## Last report
+
+footprint-editor slice, 2026-11-18: tested head `c8bf574`; `dev-next` (`ad61fa4`) has nothing new to merge.
+
+- Gate (release): `fp-edit-oracle` seed 1: 273 footprints, 897 calls (0 refused), equal 265, equal after a reload 1 (a -180 text angle that KiCad's parser normalizes and its editor keeps), unchanged 7, different 0, errors 0. Seed 2: 273 footprints, 975 calls, equal 268, unchanged 5, different 0, errors 0.
+- Tests (debug): 1,236 passed, 0 failed, no warnings.
+- Remains: the edits that slice 1 does not cover (pad stack modes, custom primitives, the pad array, zones and groups in footprints, 3D rows); slices 2 and 3 wait for lane `shell`.
+
+zones and sync slices, 2026-11-18: tested head `9bb0adf`; `dev-next` (`ad61fa4`) has nothing new to merge.
+
+- Gates (release): `zones-compare`: boards 143 equal, 4 different, 12 without oracle; zones 2,062 equal, 38 different; fill 82.8 s against KiCad's 5,319.4 s; unported knockouts 0. `sync-compare` (no-op part): of 40 boards with a schematic and an empty parity list, 11 unchanged, 29 changed only where parity does not check, 0 changed where it checks, 0 failed.
+- Tests (debug): 1,236 passed, 0 failed, no warnings (engine library 1,117).
+- Remains: zones, the 4 different boards and the items of `zones.md`; sync, the repair and back-annotation parts of the gate and the items of `sync.md`.
+
+router-board slice 2, 2026-11-18: tested head `130feab` after `git merge dev-next` (`ad61fa4`, the schematic lane base; 47 conflict hunks in 12 files, two merge fixes).
+
+- Gates (release of `249b540`): `pns-regressions` 2 of 4, strict 0 of 4 (unchanged). `route-oracle 1 1`: attempted 10, completed 9, failed 0, broken 1 (`One-Air-Max` `/RX_CE`, the known zone split).
+- Tests (debug, merged head): 1,220 run, 1,219 passed, 1 failed. The failure is `core::sch_connection::tests::a_junction_ends_the_first_stage_and_the_pin_stage_passes_it` (lane `schematic`): its two tests write the same file `kelvin-sch-connection-<pid>/t.kicad_sch` from parallel threads, and one read an empty file (`NoRootList` at offset 0). Alone, the module passes 2 of 2. Before the merge: 1,072 passed, 0 failed.
+- Needs of other lanes: lane `shell`, scope `actions`: 13 router-local actions of `router_tool.cpp` are missing from `action::table` (list in `docs/progress/router-board.md`, slice 2 decisions). Lane `schematic`: the test race above.
+
+Lane base, 2026-11-18: head `43175f2` (the six merges, then `dev-next` `1ce6cb6`, documents only). `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` (debug) on `21e5673` (same code): 1,065 passed, 0 failed, 0 warnings (engine library 1,013; engine integration 12, 12, 6, 3; cli 14, 1, MCP 1; xtask 3).

@@ -10,7 +10,10 @@ use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
 use crate::sch::variants::SchematicVariants;
 
-use super::design::{BoardSettings, Design, DocId, Item, Slot};
+use crate::pcb::footprint::Footprint;
+
+use super::design::{BoardSettings, Design, DocId, Item, LibraryFootprint, LibraryTarget, Slot};
+use super::pcb_item::BoardItem;
 use super::{CommandError, Diff, ItemChange};
 
 /// One change of a commit or an undo entry: KiCad's `ITEM_PICKER` with its status. `New` and `Deleted` turn into each
@@ -29,6 +32,10 @@ pub(super) enum Picker {
     /// The custom rules file and its other text: None while the file does not exist. KiCad writes the file when Board
     /// Setup closes, so the commit and its undo write it at once.
     Rules { path: PathBuf, other: Option<String> },
+    /// The other library target of a library footprint document.
+    Target { index: usize, other: LibraryTarget },
+    /// The other master pad of the footprint editor, from a command on the library footprint `index`.
+    PadMaster { index: usize, other: Box<crate::pcb::pad::Pad> },
     SchVariants { other: SchematicVariants },
     BoardVariants { other: (Vec<BoardVariant>, String) },
     /// The other file name of a symbol library that a commit created: empty while the library is not in the design.
@@ -43,6 +50,7 @@ impl Picker {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => Some(*doc),
             Picker::Nets { .. } | Picker::BoardSettings { .. } | Picker::BoardVariants { .. } => Some(DocId::Board),
             Picker::Screen { index, .. } => Some(DocId::Screen(*index)),
+            Picker::Target { index, .. } | Picker::PadMaster { index, .. } => Some(DocId::Footprint(*index)),
             Picker::Library { index, .. } => Some(DocId::SymbolLib(*index)),
             Picker::Project { .. } | Picker::Rules { .. } | Picker::SchVariants { .. } => None,
         }
@@ -64,6 +72,8 @@ impl Picker {
             | Picker::Rules { .. }
             | Picker::SchVariants { .. }
             | Picker::BoardVariants { .. }
+            | Picker::Target { .. }
+            | Picker::PadMaster { .. }
             | Picker::Library { .. } => None,
         }
     }
@@ -80,6 +90,8 @@ impl Picker {
             | Picker::Rules { .. }
             | Picker::SchVariants { .. }
             | Picker::BoardVariants { .. }
+            | Picker::Target { .. }
+            | Picker::PadMaster { .. }
             | Picker::Library { .. } => None,
         }
     }
@@ -112,6 +124,10 @@ impl Picker {
                 };
                 Picker::Rules { path, other: if written.is_ok() { current } else { other } }
             }
+            Picker::Target { index, other } => Picker::Target { index, other: design.swap_library_target(index, other) },
+            Picker::PadMaster { index, other } => {
+                Picker::PadMaster { index, other: Box::new(std::mem::replace(&mut design.footprint_editor.pad_master, *other)) }
+            }
             Picker::SchVariants { other } => Picker::SchVariants { other: design.swap_sch_variants(other) },
             Picker::BoardVariants { other } => Picker::BoardVariants { other: design.swap_board_variants(other) },
             Picker::Library { index, file } => Picker::Library { index, file: design.swap_library_file(index, file) },
@@ -129,16 +145,22 @@ pub struct Commit<'a> {
     /// The custom rules text that this commit's commands set. The engine writes it when the batch succeeds.
     rules: Option<String>,
     pickers: Vec<Picker>,
+    outputs: Vec<serde_json::Value>,
     files: Vec<FileOp>,
 }
 
-/// What a finished commit hands to the engine: its pickers, the project file it edited, the rules text it set, and
-/// the library file changes it staged.
-pub(super) type Finished = (Vec<Picker>, Option<ProjectFile>, Option<String>, Vec<FileOp>);
+/// What a finished commit hands to the engine.
+pub(super) struct Finished {
+    pub pickers: Vec<Picker>,
+    pub edited: Option<ProjectFile>,
+    pub rules: Option<String>,
+    pub outputs: Vec<serde_json::Value>,
+    pub files: Vec<FileOp>,
+}
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, edited: None, rules: None, pickers: Vec::new(), files: Vec::new() }
+        Commit { design, project, edited: None, rules: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new() }
     }
 
     /// The custom rules file of the board: `PCB_EDIT_FRAME::GetDesignRulesPath`.
@@ -174,6 +196,11 @@ impl<'a> Commit<'a> {
         Ok(())
     }
 
+    /// Data that a command returns besides its changes, such as the report of an update.
+    pub fn output(&mut self, value: serde_json::Value) {
+        self.outputs.push(value);
+    }
+
     pub fn design(&self) -> &Design {
         self.design
     }
@@ -202,7 +229,7 @@ impl<'a> Commit<'a> {
     }
 
     /// A symbol library of the project's tables. Reading a library changes nothing that undo restores.
-    pub fn symbol_library(&mut self, nickname: &str) -> Result<&crate::sch::SymbolLib, CommandError> {
+    pub fn symbol_library(&self, nickname: &str) -> Result<std::sync::Arc<crate::library::SymbolLibrary>, CommandError> {
         self.design.symbol_library(nickname)
     }
 
@@ -411,9 +438,37 @@ impl<'a> Commit<'a> {
                 | Picker::Rules { .. }
                 | Picker::SchVariants { .. }
                 | Picker::BoardVariants { .. }
+                | Picker::Target { .. }
+                | Picker::PadMaster { .. }
                 | Picker::Library { .. } => None,
             })
             .collect()
+    }
+
+    /// Opens a library footprint as a new document. Undo closes the document again.
+    pub fn open_library_footprint(&mut self, target: LibraryTarget, footprint: Footprint, on_disk: Option<(PathBuf, Footprint)>) -> Result<DocId, CommandError> {
+        let index = self.design.push_library_footprint(LibraryFootprint { target, footprint: None, on_disk });
+        let doc = DocId::Footprint(index);
+        self.add(doc, Item::Board(BoardItem::Footprint(footprint)))?;
+        Ok(doc)
+    }
+
+    /// Sets the footprint editor's master pad from a command on the library footprint `doc`.
+    pub fn set_pad_master(&mut self, doc: DocId, pad: crate::pcb::pad::Pad) {
+        let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
+        if self.design.footprint_editor.pad_master != pad {
+            let other = Box::new(std::mem::replace(&mut self.design.footprint_editor.pad_master, pad));
+            self.pickers.push(Picker::PadMaster { index, other });
+        }
+    }
+
+    /// Gives a library footprint document another library, name or library presence.
+    pub fn set_library_target(&mut self, doc: DocId, target: LibraryTarget) {
+        let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
+        if self.design.library_footprints[index].target != target {
+            let other = self.design.swap_library_target(index, target);
+            self.pickers.push(Picker::Target { index, other });
+        }
     }
 
     /// The edit buffer of a symbol library by nickname, read on first use.
@@ -456,11 +511,11 @@ impl<'a> Commit<'a> {
         self.files.extend(ops);
     }
 
-    /// The pickers of the commit, the project file that its commands made, the rules text that they set, and the
-    /// library files that they staged.
+    /// The pickers of the commit, the project file that its commands made, the rules text that they set, the data
+    /// that they returned, and the library files that they staged.
     pub(super) fn finish(mut self) -> Finished {
         super::pcb_commit::recalculate(self.design, &mut self.pickers);
-        (self.pickers, self.edited, self.rules, self.files)
+        Finished { pickers: self.pickers, edited: self.edited, rules: self.rules, outputs: self.outputs, files: self.files }
     }
 
     pub(super) fn revert(self) {
@@ -564,6 +619,7 @@ pub(super) fn diff(design: &Design, project: Option<(&str, &ProjectFile)>, picke
             diff.modified.push(ItemChange { document, id: "rules".to_string(), kind: "settings" });
         }
     }
+    super::footprint_edit::child_changes(design, pickers, &mut diff);
     library_diff(design, pickers, &mut diff);
     for ((document, id), (before, after, kind)) in states {
         let change = ItemChange { document, id: id.to_string(), kind };

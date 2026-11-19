@@ -71,9 +71,12 @@ pub fn is_eol(c: u8) -> bool {
     c == b'\n' || c == b'\r' || c == 0
 }
 
-/// `From_UTF8`.
+/// `From_UTF8`: invalid UTF-8 falls back to an 8-bit reading, as `wxString::From8BitData` does.
 pub fn from_utf8(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(_) => bytes.iter().map(|&b| b as char).collect(),
+    }
 }
 
 /// `strCompare`: the rest of the line after the token and its spaces, if the line starts with the token in any case

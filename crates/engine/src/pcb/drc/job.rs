@@ -157,6 +157,15 @@ impl DrcBoard {
         DrcBoard { path: path.to_path_buf(), board, project, design, net_settings, connectivity, state }
     }
 
+    /// A board without a project, file or local settings, such as the footprint editor's board: every layer visible.
+    pub fn from_board(mut board: Board) -> DrcBoard {
+        let design = BoardDesignSettings::load(None, &board);
+        let net_settings = NetSettings::load(None, &board.legacy);
+        let connectivity = build_connectivity(&mut board);
+        let state = BoardState { isolated_islands: BTreeMap::new(), unconnected: Vec::new(), visible_layers: Lset(u128::MAX) };
+        DrcBoard { path: PathBuf::new(), board, project: None, design, net_settings, connectivity, state }
+    }
+
     /// The connectivity step of `DRC_CACHE_GENERATOR::Run`: a fresh build, the isolated-island map of every copper
     /// zone and layer of the board, and the unconnected edges.
     pub fn rebuild_connectivity(&mut self) {

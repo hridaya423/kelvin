@@ -1,0 +1,213 @@
+// Port of KiCad 10.0.8 pcbnew/router/pns_kicad_iface.cpp (the board's DRC engine as PNS_PCBNEW_RULE_RESOLVER reads it,
+// with m_dummyTracks, m_dummyArcs and m_dummyVias), and of the local dummyTrack, dummyTrackB and dummyVia that
+// pcbnew/router/router_tool.cpp passes to the DRC engine.
+
+use std::cell::RefCell;
+use std::path::Path;
+
+use crate::geom::V2;
+use crate::libeval::drc_rule::DrcConstraintType;
+use crate::pcb::board::Board;
+use crate::pcb::component_class::{combined_component_classes, ComponentClassSettings};
+use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::design_settings::BoardDesignSettings;
+use crate::pcb::drc::engine::{Constraint, DrcEngine};
+use crate::pcb::expr::item::ItemId;
+use crate::pcb::expr::{ExprBoard, ExprState};
+use crate::pcb::layer::{PcbLayerId, F_CU};
+use crate::pcb::net_settings::NetSettings;
+use crate::pcb::track::{BoardTrack, Track, Via, ViaType};
+use crate::project::project_file::ProjectFile;
+use crate::kiid::Kiid;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DummyKind {
+    Track,
+    Arc,
+    Via,
+}
+
+/// What `getBoardItem` and the segment evaluation of `QueryConstraint` set on one dummy before a query. Fields that
+/// a call does not set keep the value of the last call, as on KiCad's dummies.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DummyUpdate {
+    pub kind: DummyKind,
+    pub index: usize,
+    pub layer: PcbLayerId,
+    pub net: i32,
+    pub start: V2,
+    pub end: Option<V2>,
+    pub width: Option<i32>,
+}
+
+/// A fresh item of `ROUTER_TOOL` for a rule query: `PCB_TRACK dummyTrack( board() )` with a layer, a net and both ends
+/// at `pos`, or `PCB_VIA dummyVia( board() )` with a type, a layer pair and a net. A net of -1 is no net.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ToolItem {
+    Track { layer: PcbLayerId, net: i32, pos: V2 },
+    Via { via_type: ViaType, top: PcbLayerId, bottom: PcbLayerId, net: i32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RuleItem {
+    Board(ItemId),
+    Dummy(DummyUpdate),
+}
+
+/// The board and the rule state that the router reads: a copy of the board with the six dummies at the end of its
+/// track list, its design and net settings, its connectivity, and the DRC engine of `InitEngine`.
+pub struct BoardRules {
+    board: RefCell<Board>,
+    design: BoardDesignSettings,
+    net_settings: NetSettings,
+    connectivity: ConnectivityData,
+    state: RefCell<Option<ExprState>>,
+    engine: DrcEngine,
+    first_dummy: usize,
+}
+
+fn dummy_track() -> Track {
+    Track {
+        start: V2::default(),
+        mid: None,
+        end: V2::default(),
+        width: 200_000,
+        layer: F_CU,
+        has_solder_mask: false,
+        local_solder_mask_margin: None,
+        net: -1,
+        locked: false,
+        uuid: Kiid::random(),
+    }
+}
+
+fn needs_connectivity(board: &Board) -> bool {
+    let pads = board.footprints.iter().flat_map(|fp| fp.pads.iter()).any(|pad| pad.padstack.remove_unconnected());
+    let vias = board.tracks.iter().any(|track| matches!(track, BoardTrack::Via(via) if via.padstack.remove_unconnected()));
+    pads || vias
+}
+
+impl BoardRules {
+    /// `InitEngine` with the rule file at `rules_path`, over a copy of `board`. The connectivity is built only when a
+    /// pad or via removes unconnected layers, because only `FlashLayer` reads it.
+    pub fn new(board: &Board, project: Option<&ProjectFile>, rules_path: Option<&Path>) -> BoardRules {
+        let mut board = board.clone();
+        let design = BoardDesignSettings::load(project, &board);
+        let net_settings = NetSettings::load(project, &board.legacy);
+        let connectivity = if needs_connectivity(&board) { ConnectivityData::build(&mut board) } else { ConnectivityData::default() };
+        let first_dummy = board.tracks.len();
+        for _ in 0..2 {
+            board.tracks.push(BoardTrack::Track(dummy_track()));
+        }
+        for _ in 0..2 {
+            board.tracks.push(BoardTrack::Track(Track { mid: Some(V2::default()), ..dummy_track() }));
+        }
+        for _ in 0..2 {
+            board.tracks.push(BoardTrack::Via(Via::new()));
+        }
+        board.tracks.push(BoardTrack::Track(dummy_track()));
+        board.tracks.push(BoardTrack::Track(dummy_track()));
+        board.tracks.push(BoardTrack::Via(Via::new()));
+        let mut expr = ExprBoard::new(&board, &design, &net_settings, &connectivity);
+        expr.set_transient_tracks_from(first_dummy);
+        let classes = combined_component_classes(&expr, &ComponentClassSettings::load(project));
+        expr.set_component_classes(classes);
+        let (engine, _) = DrcEngine::new(&expr, rules_path);
+        let state = expr.into_state();
+        BoardRules { board: RefCell::new(board), design, net_settings, connectivity, state: RefCell::new(Some(state)), engine, first_dummy }
+    }
+
+    pub fn engine(&self) -> &DrcEngine {
+        &self.engine
+    }
+
+    pub fn design(&self) -> &BoardDesignSettings {
+        &self.design
+    }
+
+    pub fn net_settings(&self) -> &NetSettings {
+        &self.net_settings
+    }
+
+    pub fn connectivity(&self) -> &ConnectivityData {
+        &self.connectivity
+    }
+
+    /// Runs `f` on the board as rules see it. Calls do not nest.
+    pub fn with<R>(&self, f: impl FnOnce(&ExprBoard) -> R) -> R {
+        let board = self.board.borrow();
+        let state = self.state.borrow_mut().take().expect("rule queries do not nest");
+        let expr = ExprBoard::with_state(&board, &self.design, &self.net_settings, &self.connectivity, state);
+        let result = f(&expr);
+        *self.state.borrow_mut() = Some(expr.into_state());
+        result
+    }
+
+    fn dummy_slot(&self, kind: DummyKind, index: usize) -> usize {
+        let offset = match kind {
+            DummyKind::Track => 0,
+            DummyKind::Arc => 2,
+            DummyKind::Via => 4,
+        };
+        self.first_dummy + offset + index
+    }
+
+    fn resolve(&self, item: RuleItem) -> ItemId {
+        match item {
+            RuleItem::Board(id) => id,
+            RuleItem::Dummy(update) => {
+                let slot = self.dummy_slot(update.kind, update.index);
+                match &mut self.board.borrow_mut().tracks[slot] {
+                    BoardTrack::Track(track) => {
+                        track.layer = update.layer;
+                        track.net = update.net;
+                        track.start = update.start;
+                        if let Some(end) = update.end {
+                            track.end = end;
+                        }
+                        if let Some(width) = update.width {
+                            track.width = width;
+                        }
+                    }
+                    BoardTrack::Via(via) => {
+                        via.padstack.drill.start = update.layer;
+                        via.net = update.net;
+                        via.pos = update.start;
+                    }
+                }
+                ItemId::Track(slot as u32)
+            }
+        }
+    }
+
+    fn set_tool_item(&self, slot: usize, item: ToolItem) -> ItemId {
+        let slot = self.first_dummy + 6 + slot;
+        let copper_count = self.board.borrow().copper_layer_count;
+        self.board.borrow_mut().tracks[slot] = match item {
+            ToolItem::Track { layer, net, pos } => BoardTrack::Track(Track { layer, net, start: pos, end: pos, ..dummy_track() }),
+            ToolItem::Via { via_type, top, bottom, net } => {
+                let mut via = Via { via_type, net, ..Via::new() };
+                via.padstack.drill.start = top;
+                via.padstack.drill.end = bottom;
+                via.sanitize_layers(copper_count);
+                BoardTrack::Via(via)
+            }
+        };
+        ItemId::Track(slot as u32)
+    }
+
+    /// `DRC_ENGINE::EvalRules` of `ROUTER_TOOL` on its fresh dummies: `a` in the first slot of its kind, `b` in the
+    /// second track slot.
+    pub fn eval_tool(&self, ty: DrcConstraintType, a: ToolItem, b: Option<ToolItem>, layer: PcbLayerId) -> Constraint {
+        let a = self.set_tool_item(if matches!(a, ToolItem::Via { .. }) { 2 } else { 0 }, a);
+        let b = b.map(|b| self.set_tool_item(1, b));
+        self.with(|expr| self.engine.eval_rules(expr, ty, Some(a), b, layer))
+    }
+
+    /// `DRC_ENGINE::EvalRules` after the dummies among `a` and `b` take their values.
+    pub fn eval(&self, ty: DrcConstraintType, a: Option<RuleItem>, b: Option<RuleItem>, layer: PcbLayerId) -> Constraint {
+        let a = a.map(|a| self.resolve(a));
+        let b = b.map(|b| self.resolve(b));
+        self.with(|expr| self.engine.eval_rules(expr, ty, a, b, layer))
+    }
+}

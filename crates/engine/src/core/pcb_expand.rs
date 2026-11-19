@@ -1,5 +1,6 @@
-// Port of KiCad 10.0.8 pcbnew/tools/pcb_selection_tool.cpp (expandConnection, selectAllConnectedTracks, select,
-// unselect) and pcbnew/connectivity/connectivity_data.cpp (GetConnectedItems with EXCLUDE_ZONES and IGNORE_NETS).
+// Port of KiCad 10.0.8 pcbnew/tools/pcb_selection_tool.cpp (expandConnection, selectAllConnectedTracks,
+// selectAllConnectedShapes, select, unselect), pcbnew/collectors.cpp (GENERAL_COLLECTOR::Inspect for PCB_SHAPE_T) and
+// pcbnew/connectivity/connectivity_data.cpp (GetConnectedItems with EXCLUDE_ZONES and IGNORE_NETS).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
@@ -7,12 +8,15 @@ use serde_json::{Value as Json, json};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
+use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::{Item, ItemRef};
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::connectivity::items::ItemId;
 use crate::pcb::item::{Drawing, PCB_ZONE_T};
+use crate::pcb::item_hit::shape_hit_point;
 use crate::pcb::layer::Lset;
-use crate::pcb::shape::ShapeType;
+use crate::pcb::shape::{Shape, ShapeType};
+use crate::pcb::units::ki_round;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::pcb_item::BoardRef;
@@ -26,11 +30,13 @@ pub(super) const EXPAND_CONNECTION: QueryDef = QueryDef {
     description: "Returns the selection after KiCad's Select/Expand Connection on a selection of board items: the \
                   tracks, arcs, vias and copper shapes that the selection's tracks, vias, pads, footprints and tuning \
                   patterns reach, first up to a junction, a via or another pad, then, if that adds nothing, up to \
-                  another pad, then without a stop. The given ids come first. A selection with no connected item is \
-                  refused: KiCad then expands touching graphic lines through the point collector, which is not \
-                  ported, or selects at the cursor.",
+                  another pad, then without a stop. A selection with no connected item but with open graphic lines, \
+                  arcs or curves off copper grows instead by the open graphic shapes of the same layer, of the board \
+                  or of a footprint, that touch an end of a selected one within 5 screen pixels. The given ids come \
+                  first. A selection with neither is refused: KiCad then selects at the cursor.",
     args: &[
-        ArgDef::new("ids", ArgKind::Ids, "The selection: board items, or footprint fields, pads and texts.").required(),
+        ArgDef::new("ids", ArgKind::Ids, "The selection: board items, or footprint fields, pads, texts and graphic shapes.").required(),
+        ArgDef::new("pixel", ArgKind::Number, "The size of a screen pixel in nanometres, from the zoom.").required(),
         ArgDef::new("filter", ArgKind::Json, FILTER_DOC),
         ArgDef::new("entered_group", ArgKind::Id, ENTERED_DOC),
     ],
@@ -365,13 +371,20 @@ fn counts_as_connected(candidate: Candidate) -> bool {
             BoardRef::Drawing(_) | BoardRef::Point(_) | BoardRef::Group(_) => false,
         },
         Candidate::Pad(..) => true,
-        Candidate::Field(..) | Candidate::Text(..) => false,
+        Candidate::Field(..) | Candidate::FpDrawing(..) => false,
+    }
+}
+
+fn graphic_shape(candidate: Candidate<'_>) -> Option<&Shape> {
+    match candidate {
+        Candidate::Item(BoardRef::Drawing(Drawing::Shape(shape))) | Candidate::FpDrawing(_, Drawing::Shape(shape)) => Some(shape),
+        _ => None,
     }
 }
 
 /// `isExpandableGraphicShape`.
 fn expandable_graphic(candidate: Candidate) -> bool {
-    let Candidate::Item(BoardRef::Drawing(Drawing::Shape(shape))) = candidate else { return false };
+    let Some(shape) = graphic_shape(candidate) else { return false };
     match shape.base.shape {
         ShapeType::Segment | ShapeType::Arc | ShapeType::Bezier => !shape.layer.is_copper(),
         ShapeType::Poly => !shape.layer.is_copper() && !shape.base.poly.first().and_then(|outline| outline.first()).is_some_and(|chain| chain.closed),
@@ -379,25 +392,66 @@ fn expandable_graphic(candidate: Candidate) -> bool {
     }
 }
 
+/// The graphic shapes in the order of `BOARD::Visit` for `PCB_SHAPE_T`: those of each footprint, then the board's.
+fn visit_shapes(board: &Board) -> Vec<Candidate<'_>> {
+    let footprint_shapes = board.footprints.iter().flat_map(|footprint| footprint.drawings.iter().map(move |drawing| Candidate::FpDrawing(footprint, drawing)));
+    let board_shapes = board.drawings.iter().map(|drawing| Candidate::Item(BoardRef::Drawing(drawing)));
+    footprint_shapes.chain(board_shapes).filter(|candidate| graphic_shape(*candidate).is_some()).collect()
+}
+
+/// `PCB_SELECTION_TOOL::selectAllConnectedShapes`. The collector at each end of a searched shape sees only that
+/// shape's layer, so every hit is on one layer and the hits keep the visit order.
+fn select_all_connected_shapes<'a>(scope: &Scope<'a>, selection: &mut Selection, start_shapes: Vec<Candidate<'a>>, accuracy: i32) {
+    let max_error = scope.board.design.max_error;
+    let shapes = visit_shapes(scope.board);
+    let mut to_search = start_shapes;
+    let mut searched = HashSet::new();
+    while let Some(candidate) = to_search.pop() {
+        if !searched.insert(candidate.uuid()) || !scope.passes(candidate, true) {
+            continue;
+        }
+        selection.select(scope, candidate);
+        let shape = graphic_shape(candidate).expect("the search holds graphic shapes");
+        for position in [shape.base.start, shape.base.end] {
+            for &other in &shapes {
+                let hit = graphic_shape(other)
+                    .is_some_and(|other| other.layer == shape.layer && shape_hit_point(&other.base, position, accuracy, max_error));
+                if hit && expandable_graphic(other) {
+                    to_search.push(other);
+                }
+            }
+        }
+    }
+}
+
+fn ids_json(selection: &Selection) -> Json {
+    json!({ "ids": selection.ids.iter().map(|id| id.to_string()).collect::<Vec<_>>() })
+}
+
 /// `PCB_SELECTION_TOOL::expandConnection`.
 fn expand_connection(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
+    let pixel = args.number("pixel");
+    if pixel <= 0.0 {
+        return Err(CommandError::argument("pixel", format!("{pixel} is not a positive size")));
+    }
     let scope = Scope::new(engine, args, args.opt_id("entered_group"))?;
     let mut selection = Selection::default();
     let mut initial_count = 0;
-    let mut graphics = false;
+    let mut start_shapes = Vec::new();
     for &id in args.ids("ids") {
         let candidate = scope.find(id).ok_or_else(|| CommandError::argument("ids", format!("{id} is not a selectable board item")))?;
         initial_count += usize::from(counts_as_connected(candidate));
-        graphics |= expandable_graphic(candidate);
+        if expandable_graphic(candidate) {
+            start_shapes.push(candidate);
+        }
         selection.add(id);
     }
     if initial_count == 0 {
-        let reason = if graphics {
-            "expanding graphic lines needs KiCad's point collector, which is not ported"
-        } else {
-            "no item of the selection is connected, and KiCad would select at the cursor"
-        };
-        return Err(CommandError::Refused(reason.to_string()));
+        if start_shapes.is_empty() {
+            return Err(CommandError::Refused("no item of the selection is connected, and KiCad would select at the cursor".to_string()));
+        }
+        select_all_connected_shapes(&scope, &mut selection, start_shapes, ki_round(5.0 * pixel));
+        return Ok(ids_json(&selection));
     }
     let refs = connected_refs(&scope);
     let board = scope.board;
@@ -420,5 +474,5 @@ fn expand_connection(engine: &Engine, args: &Args) -> Result<Json, CommandError>
             break;
         }
     }
-    Ok(json!({ "ids": selection.ids.iter().map(|id| id.to_string()).collect::<Vec<_>>() }))
+    Ok(ids_json(&selection))
 }

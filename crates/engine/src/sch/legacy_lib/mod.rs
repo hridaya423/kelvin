@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_io/kicad_legacy/sch_io_kicad_legacy_lib_cache.cpp (Load, loadDocs, loadHeader,
 // LoadPart, loadAliases, loadField and loadFootprintFilters) and eeschema/sch_io/sch_io_mgr.cpp (ConvertLibrary).
 
-mod helpers;
+pub mod helpers;
 mod items;
 
 use std::collections::{BTreeMap, HashMap};

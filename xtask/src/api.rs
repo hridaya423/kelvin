@@ -22,24 +22,21 @@ use kelvin_api::server::ApiServer;
 use kelvin_api::utils::{pack_any, pack_vector2, unpack_any};
 use kelvin_engine::core::design::DocId;
 use kelvin_engine::core::Engine;
-use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::board_connected_item::ItemRef as ConnectedRef;
-use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::{Drawing, PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
-use kelvin_engine::pcb::layer::{Lset, PcbLayerId, F_CU, PCB_LAYER_ID_COUNT, RESCUE, UNDEFINED_LAYER};
+use kelvin_engine::pcb::layer::{Lset, PcbLayerId, PCB_LAYER_ID_COUNT, RESCUE, UNDEFINED_LAYER};
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::netclass::NetClass;
-use kelvin_engine::pcb::padstack::{CopperLayerProps, PadShape};
-use kelvin_engine::pcb::polyline::{LineChain, ShapeArc};
-use kelvin_engine::pcb::shape::{poly_set_vertices, EdaShape, ShapeType};
-use kelvin_engine::pcb::textbox::TextBox;
 use kelvin_engine::pcb::track::{BoardTrack, Via};
 use kelvin_engine::pcb::write_board;
-use kelvin_engine::pcb::zone::Zone;
 use prost::Message;
 use prost_types::Any;
+
+mod expected;
+
+use expected::{deserialized, footprint_without_render_caches, without_render_caches};
 
 const BOARD_SIZE_LIMIT: u64 = 4_000_000;
 const FAILURES_SHOWN: usize = 3;
@@ -139,161 +136,6 @@ fn any_difference(a: &Any, b: &Any) -> String {
 fn decoded_difference<M: prost::Name + Default + PartialEq + std::fmt::Debug>(a: &Any, b: &Any) -> Option<String> {
     let (a, b) = unpack_any::<M>(a).zip(unpack_any::<M>(b))?;
     Some(format!("{}: {}", M::NAME, difference(&a, &b).unwrap_or_default()))
-}
-
-/// The board as KiCad's unpack of each item gives it back:
-/// - `UnpackPolyLine` builds each chain again: `Append` drops a point that repeats the one before, an arc is
-///   approximated again from its start, mid and end, and `SetClosed` merges a last point that repeats the first.
-/// - `SetArcGeometry` takes the arc centre from the start, `GetArcMid` and the end, so the centre that a footprint's
-///   rotation rounded is computed again.
-/// - A shape's or a zone's orphaned net (-1) packs as the name "", which `FindNet` gives as the unconnected net 0
-///   (`PCB_SHAPE::operator==` does not compare nets).
-/// - `PCB_TEXTBOX::Serialize` does not pack the stroke, so a text box and a table cell keep the stroke of a new one.
-///   It packs a polygon as its first corner and its end, and `Deserialize` makes a rectangle of them.
-/// - `ZONE::Deserialize` does not read the lock, and reads the copper settings only for a copper zone, so a rule area
-///   keeps those of a new zone. A zone that a footprint holds starts as a rule area (`ZONE::ZONE`). The islands of
-///   the fill and the hatch smoothing level are not packed, and a zone that is not filled is unfilled (`UnFill`).
-/// - `FOOTPRINT::Serialize` splits each net tie group at commas and white space, and `Deserialize` joins the pad
-///   numbers with ", ". `FOOTPRINT::Deserialize` does not read the component classes.
-/// - `PADSTACK::Serialize` packs the shape and the custom shapes of each copper layer, the zone settings of the
-///   default layer only, and the trapezoid delta of a trapezoid only. `PCB_SHAPE::Serialize` does not pack the proxy
-///   flag of a custom shape.
-///
-/// One difference is Kelvin's: prost does not encode a double that equals 0.0, so a -0.0 of a 3D model comes back
-/// as 0.0, where KiCad's protobuf keeps the sign.
-fn deserialized(board: &Board) -> Board {
-    let mut board = board.clone();
-    board.drawings.iter_mut().for_each(deserialized_drawing);
-    board.zones.iter_mut().for_each(|zone| deserialized_zone(zone, false));
-    for footprint in &mut board.footprints {
-        footprint.drawings.iter_mut().for_each(deserialized_drawing);
-        footprint.zones.iter_mut().for_each(|zone| deserialized_zone(zone, true));
-        for group in &mut footprint.net_tie_pad_groups {
-            *group = group.split([',', ' ', '\t', '\r', '\n']).filter(|pad| !pad.is_empty()).collect::<Vec<_>>().join(", ");
-        }
-        footprint.component_classes.clear();
-        for (layer, props) in footprint.pads.iter_mut().flat_map(|pad| pad.padstack.copper_props.iter_mut()) {
-            if *layer != F_CU {
-                *props = CopperLayerProps { shape: props.shape.clone(), custom_shapes: std::mem::take(&mut props.custom_shapes), ..CopperLayerProps::default() };
-            }
-            if props.shape.shape != PadShape::Trapezoid {
-                props.shape.trapezoid_delta_size = V2::default();
-            }
-            for primitive in &mut props.custom_shapes {
-                primitive.proxy = false;
-                primitive.shape.net = primitive.shape.net.max(0);
-                deserialized_shape(&mut primitive.shape.base);
-            }
-        }
-        for value in footprint.models.iter_mut().flat_map(|model| model.offset.iter_mut().chain(&mut model.rotation).chain(&mut model.scale)) {
-            if *value == 0.0 {
-                *value = 0.0;
-            }
-        }
-    }
-    board
-}
-
-fn deserialized_drawing(drawing: &mut Drawing) {
-    match drawing {
-        Drawing::Shape(shape) => {
-            shape.net = shape.net.max(0);
-            deserialized_shape(&mut shape.base);
-        }
-        Drawing::TextBox(textbox) => deserialized_text_box(textbox),
-        Drawing::Table(table) => table.cells.iter_mut().for_each(|cell| deserialized_text_box(&mut cell.textbox)),
-        _ => {}
-    }
-}
-
-fn deserialized_text_box(textbox: &mut TextBox) {
-    let shape = &mut textbox.shape;
-    shape.stroke = TextBox::default().shape.stroke;
-    if shape.shape == ShapeType::Poly {
-        shape.start = poly_set_vertices(&shape.poly).next().unwrap_or_default();
-        shape.shape = ShapeType::Rectangle;
-        shape.poly.clear();
-    }
-}
-
-fn deserialized_shape(shape: &mut EdaShape) {
-    shape.poly.iter_mut().flatten().for_each(deserialized_chain);
-    if shape.shape == ShapeType::Arc {
-        shape.set_arc_geometry(shape.start, shape.arc_mid(), shape.end);
-    }
-}
-
-fn deserialized_zone(zone: &mut Zone, in_footprint: bool) {
-    zone.locked = false;
-    zone.net = zone.net.max(0);
-    zone.is_rule_area |= in_footprint;
-    zone.hatch_smoothing_level = Zone::new().hatch_smoothing_level;
-    zone.outline.iter_mut().for_each(deserialized_chain);
-    if !zone.is_filled {
-        zone.fills.clear();
-    }
-    for fill in zone.fills.values_mut() {
-        fill.outlines.iter_mut().for_each(deserialized_chain);
-        fill.islands.clear();
-    }
-    if zone.is_rule_area {
-        let new = Zone::new();
-        *zone = Zone {
-            pad_connection: new.pad_connection,
-            thermal_spoke_width: new.thermal_spoke_width,
-            thermal_gap: new.thermal_gap,
-            clearance: new.clearance,
-            min_thickness: new.min_thickness,
-            island_removal_mode: new.island_removal_mode,
-            min_island_area: new.min_island_area,
-            fill_mode: new.fill_mode,
-            corner_smoothing: new.corner_smoothing,
-            corner_radius: new.corner_radius,
-            hatch_thickness: new.hatch_thickness,
-            hatch_gap: new.hatch_gap,
-            hatch_orientation: new.hatch_orientation,
-            hatch_smoothing_value: new.hatch_smoothing_value,
-            hatch_hole_min_area: new.hatch_hole_min_area,
-            hatch_border_algorithm: new.hatch_border_algorithm,
-            teardrop_type: new.teardrop_type,
-            layer_properties: new.layer_properties,
-            ..zone.clone()
-        };
-    }
-}
-
-fn deserialized_chain(chain: &mut LineChain) {
-    let mut new = LineChain::default();
-    for vertex in 0..chain.point_count() {
-        if chain.is_arc_start(vertex) {
-            let arc = &chain.arcs[chain.arc_index(vertex) as usize];
-            new.append_arc(ShapeArc::new(arc.start, arc.mid, arc.end));
-        } else if !chain.is_arc_segment(vertex) {
-            new.append(chain.points[vertex]);
-        }
-    }
-    new.set_closed(chain.closed);
-    *chain = new;
-}
-
-/// The text render caches, which no message packs, cleared.
-fn without_render_caches(drawing: &Drawing) -> Drawing {
-    let mut drawing = drawing.clone();
-    match &mut drawing {
-        Drawing::Text(text) => text.base.render_cache = None,
-        Drawing::Dimension(dimension) => dimension.text.base.render_cache = None,
-        Drawing::TextBox(textbox) => textbox.text.render_cache = None,
-        Drawing::Table(table) => table.cells.iter_mut().for_each(|cell| cell.textbox.text.render_cache = None),
-        _ => {}
-    }
-    drawing
-}
-
-fn footprint_without_render_caches(footprint: &Footprint) -> Footprint {
-    let mut footprint = footprint.clone();
-    footprint.fields.iter_mut().for_each(|field| field.text.base.render_cache = None);
-    footprint.drawings = footprint.drawings.iter().map(without_render_caches).collect();
-    footprint
 }
 
 /// Where the Debug forms of two unequal values first differ, with some text around it.
@@ -828,6 +670,36 @@ fn with_server<R>(shared: &Mutex<Option<ApiServer>>, look: impl FnOnce(&ApiServe
     look(guard.as_ref().expect("a server is set"))
 }
 
+/// The uuids that several items of the board share, a footprint's own items included. KiCad's lookup by id answers
+/// one of them, and the engine's `item.replace` refuses such an id or replaces another item, so the commit script
+/// leaves these items out, as the request script leaves them out of `GetItemsById`.
+fn shared_uuids(board: &Board, ctx: &BoardCtx) -> BTreeSet<Kiid> {
+    let mut ids: Vec<Kiid> = top_level_items(board, ctx).into_iter().map(|(id, _)| id).collect();
+    ids.extend(board.generators.iter().map(|generator| generator.uuid));
+    for footprint in &board.footprints {
+        ids.extend(footprint.pads.iter().map(|pad| pad.uuid));
+        ids.extend(footprint.fields.iter().map(|field| field.text.uuid));
+        ids.extend(footprint.drawings.iter().map(|drawing| drawing.uuid()));
+        ids.extend(footprint.zones.iter().map(|zone| zone.uuid));
+        ids.extend(footprint.groups.iter().map(|group| group.uuid));
+        ids.extend(footprint.points.iter().map(|point| point.uuid));
+    }
+    let mut uses: BTreeMap<Kiid, usize> = BTreeMap::new();
+    for id in ids {
+        *uses.entry(id).or_default() += 1;
+    }
+    uses.into_iter().filter(|(_, count)| *count > 1).map(|(id, _)| id).collect()
+}
+
+/// An item whose uuid another item shares is not updated, so the expected board keeps it as loaded.
+fn keep_shared<T: Clone>(kept: &mut [T], loaded: &[T], uuid: impl Fn(&T) -> Kiid, shared: &BTreeSet<Kiid>) {
+    for (kept, loaded) in kept.iter_mut().zip(loaded) {
+        if shared.contains(&uuid(loaded)) {
+            kept.clone_from(loaded);
+        }
+    }
+}
+
 /// Every item that `GetItems` lists at the top of the board, packed, in the order of the lists.
 fn top_level_items(board: &Board, ctx: &BoardCtx) -> Vec<(Kiid, Any)> {
     let mut items: Vec<(Kiid, Any)> = board.footprints.iter().map(|fp| (fp.uuid, ItemRef::Footprint(fp).pack(ctx))).collect();
@@ -916,9 +788,34 @@ fn run_commit_script(
     let end = session.end(Some(wrong), cmd::CommitAction::CmaCommit, "");
     session.send(tally, "EndCommit of another id", end, Some(mismatch));
 
-    let all = top_level_items(board, &ctx);
-    let kept_board = deserialized(board);
-    let kept_all = top_level_items(&kept_board, &ctx);
+    let shared_ids = shared_uuids(board, &ctx);
+    let mut kept_board = deserialized(board);
+    keep_shared(&mut kept_board.footprints, &board.footprints, |footprint| footprint.uuid, &shared_ids);
+    keep_shared(&mut kept_board.tracks, &board.tracks, |track| track.uuid(), &shared_ids);
+    keep_shared(&mut kept_board.drawings, &board.drawings, |drawing| drawing.uuid(), &shared_ids);
+    keep_shared(&mut kept_board.zones, &board.zones, |zone| zone.uuid, &shared_ids);
+    keep_shared(&mut kept_board.groups, &board.groups, |group| group.uuid, &shared_ids);
+    keep_shared(&mut kept_board.points, &board.points, |point| point.uuid, &shared_ids);
+    let unshared = |items: Vec<(Kiid, Any)>| -> Vec<(Kiid, Any)> { items.into_iter().filter(|(id, _)| !shared_ids.contains(id)).collect() };
+    let all = unshared(top_level_items(board, &ctx));
+    let kept_all = unshared(top_level_items(&kept_board, &ctx));
+    let server_items = || -> BTreeMap<Kiid, Any> {
+        with_server(shared, |api| {
+            let (_, board) = api.engine.design().board.as_ref().expect("the server holds a board");
+            top_level_items(board, &BoardCtx::new(board, board_uuid)).into_iter().filter(|(id, _)| !shared_ids.contains(id)).collect()
+        })
+    };
+    let check_items = |tally: &mut Tally, label: &str| {
+        let after = server_items();
+        let changed = kept_all.iter().find(|(id, item)| after.get(id) != Some(item));
+        tally.check(name, label, changed.is_none() && after.len() == kept_all.len(), || match changed {
+            Some((id, item)) => match after.get(id) {
+                Some(new) => format!("{id} {}: {}", item.type_url, any_difference(new, item)),
+                None => format!("{id} {} is missing", item.type_url),
+            },
+            None => format!("{} items before, {} after", kept_all.len(), after.len()),
+        });
+    };
     for range in request_chunks(&all) {
         let update = cmd::UpdateItems { header: header.clone(), items: all[range.clone()].iter().map(|(_, item)| item.clone()).collect() };
         let expected = ok(token, &updated(kept_all[range].iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
@@ -929,6 +826,7 @@ fn run_commit_script(
     let updated_board = saved();
     let expected_board = write_board(&kept_board);
     tally.check(name, "board after the update of every item", updated_board == expected_board, || first_line_difference(&expected_board, &updated_board));
+    check_items(tally, "items after the update of every item");
 
     let Some(id) = session.begin(tally) else { return };
     let footprints: Vec<ct::Kiid> = board.footprints.iter().map(|fp| ct::Kiid { value: fp.uuid.to_string() }).collect();
@@ -962,18 +860,7 @@ fn run_commit_script(
             let expected = ok(token, &created(chunk.iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
             session.send(tally, "CreateItems of the deleted items", request(token, &create), Some(expected));
         }
-        let after: BTreeMap<Kiid, Any> = with_server(shared, |api| {
-            let (_, board) = api.engine.design().board.as_ref().expect("the server holds a board");
-            top_level_items(board, &BoardCtx::new(board, board_uuid)).into_iter().collect()
-        });
-        let changed = kept_all.iter().find(|(id, item)| after.get(id) != Some(item));
-        tally.check(name, "items after the delete and the create", changed.is_none() && after.len() == kept_all.len(), || match changed {
-            Some((id, item)) => match after.get(id) {
-                Some(new) => format!("{id} {}: {}", item.type_url, any_difference(new, item)),
-                None => format!("{id} {} is missing", item.type_url),
-            },
-            None => format!("{} items before, {} after", kept_all.len(), after.len()),
-        });
+        check_items(tally, "items after the delete and the create");
     }
 
     if let Some((id, existing)) = all.first() {

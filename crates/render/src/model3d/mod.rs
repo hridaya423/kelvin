@@ -6,7 +6,9 @@ mod circle_texture;
 pub mod create_scene;
 pub mod glm;
 pub mod gpu;
+pub mod grid;
 pub mod layer_triangles;
+pub mod model_3d;
 pub mod raytrace_buffer;
 pub mod render_3d_opengl;
 

@@ -1,8 +1,13 @@
 //! `cargo xtask render3d-compare [filter]`: Kelvin's `pcb render` pictures against `kicad-cli pcb render`.
+//! `cargo xtask render3d-compare-models [filter]`: the same with the footprint models in the project directory.
 //! `cargo xtask render3d-bench [board]`: the frame time of the 3D viewer's renderer.
 //!
 //! The compare uses the ten boards of `model3d-compare`, copied without their `(model ...)` blocks to
-//! `$KELVIN_ORACLE/3d-render/<name>/`, so the pictures show the boards without component models. Each board is drawn
+//! `$KELVIN_ORACLE/3d-render/<name>/`, so the pictures show the boards without component models. The models compare
+//! uses the five boards of `model3d-compare vrml-models` in `$KELVIN_ORACLE/3d-render-models/<name>/`: the copies keep
+//! the VRML models of their project directory and drop the models of KiCad's library, which kicad-cli takes as STEP
+//! files (a loader that Kelvin does not have yet). The report counts the dropped library models, and among them those
+//! whose STEP file is not in this machine's partial KiCad install. Each board is drawn
 //! from its six sides with the default options: 1600 x 900 pixels in the window, a transparent background. kicad-cli
 //! runs once per picture and its output is kept as `kicad-<side>.png`; Kelvin writes `kelvin-<side>.png` through the
 //! same command line.
@@ -10,7 +15,7 @@
 //! kicad-cli always draws with the ray tracer and Kelvin with the OpenGL renderer of the 3D viewer, so the shading
 //! differs. The gate measures two things per picture. Coverage: the pixels with an alpha of 128 or more in one picture
 //! and no such pixel in their 3 x 3 neighbourhood in the other picture, as a fraction of the pixels with an alpha of
-//! 128 or more in either picture. The neighbourhood absorbs edges that the two kinds of anti-aliasing put one pixel
+//! 128 or more in either picture (1 or more in the models compare: `MODELS_COVERAGE_ALPHA`). The neighbourhood absorbs edges that the two kinds of anti-aliasing put one pixel
 //! apart, such as the copper on the board edge, 0.6 pixels thick in a side view. Colour: the mean absolute
 //! difference of the alpha-premultiplied RGBA channels (0 to 255) over the pixels that either picture covers. A picture
 //! fails when an output is missing, the sizes differ, or the coverage differs by more than `COVERAGE_TOLERANCE`. The
@@ -24,11 +29,18 @@ use std::{env, fs};
 
 use kelvin_engine::jobs::Job;
 
-use crate::model3d::{prepare, Models, BOARDS};
+use crate::model3d::{prepare, Models, BOARDS, MODEL_BOARDS};
 
 const SIDES: [&str; 6] = ["top", "bottom", "left", "right", "front", "back"];
 
 const COVERAGE_TOLERANCE: f64 = 0.02;
+
+const COVERAGE_ALPHA: u8 = 128;
+
+/// The models compare counts every pixel with some alpha as covered. The OpenGL renderer blends a transparent material
+/// (the glass of a valve) into the alpha channel, so a pixel with glass alone keeps a low alpha; the ray tracer gives
+/// every pixel that a ray hits the full alpha.
+const MODELS_COVERAGE_ALPHA: u8 = 1;
 
 const TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -55,8 +67,9 @@ fn premultiplied(pixel: &[u8]) -> [f64; 4] {
     [f64::from(pixel[0]) * alpha, f64::from(pixel[1]) * alpha, f64::from(pixel[2]) * alpha, f64::from(pixel[3])]
 }
 
-fn coverage(picture: &Picture) -> Vec<bool> {
-    picture.rgba.chunks_exact(4).map(|pixel| pixel[3] >= 128).collect()
+/// The pixels with an alpha of at least `threshold`.
+fn coverage(picture: &Picture, threshold: u8) -> Vec<bool> {
+    picture.rgba.chunks_exact(4).map(|pixel| pixel[3] >= threshold).collect()
 }
 
 /// The pixels with a covered pixel in their 3 x 3 neighbourhood.
@@ -70,8 +83,8 @@ fn near(covered: &[bool], (width, height): (usize, usize)) -> Vec<bool> {
 }
 
 /// The coverage difference and the colour difference of two pictures of the same size.
-fn difference(ours: &Picture, theirs: &Picture) -> (f64, f64) {
-    let (covered_ours, covered_theirs) = (coverage(ours), coverage(theirs));
+fn difference(ours: &Picture, theirs: &Picture, threshold: u8) -> (f64, f64) {
+    let (covered_ours, covered_theirs) = (coverage(ours, threshold), coverage(theirs, threshold));
     let (near_ours, near_theirs) = (near(&covered_ours, ours.size), near(&covered_theirs, theirs.size));
     let (mut either, mut one, mut sum) = (0usize, 0usize, 0.0);
     for (i, (a, b)) in ours.rgba.chunks_exact(4).zip(theirs.rgba.chunks_exact(4)).enumerate() {
@@ -107,16 +120,90 @@ fn write_comparison(ours: &Picture, theirs: &Picture, path: &Path) {
     writer.write_image_data(&rgb).expect("comparison PNG data");
 }
 
-pub fn compare(filter: Option<&str>) -> ExitCode {
+/// The library models of a board, `${KICAD...}` names, and how many of them have no STEP file in `models_dir`, the 3D
+/// model folder of the KiCad install.
+fn library_models(board: &Path, models_dir: &Path) -> (usize, usize) {
+    let text = fs::read_to_string(board).expect("read the board");
+    let names: Vec<&str> = text
+        .match_indices("(model \"${KICAD")
+        .filter_map(|(at, found)| text[at + found.len()..].split('"').next())
+        .filter_map(|name| name.split_once("_3DMODEL_DIR}/").map(|(_, path)| path))
+        .collect();
+    let absent = names.iter().filter(|path| !models_dir.join(Path::new(path).with_extension("step")).exists()).count();
+    (names.len(), absent)
+}
+
+/// The numbers of a summary line of `compare` after `label`: pictures, pictures within the tolerance, the largest
+/// colour difference, failures.
+fn summary_numbers(line: &str, label: &str) -> Option<Vec<f64>> {
+    let rest = line.strip_prefix(label)?;
+    Some(rest.split([' ', ',']).filter_map(|word| word.parse().ok()).collect())
+}
+
+/// Runs the compare of each board in a child process of its own, so that each board's GPU device is gone before the
+/// next board starts: the lanes share one GPU, and a long run in one process ran out of GPU memory.
+fn compare_each(command: &str, boards: &[&str]) -> ExitCode {
+    let exe = env::current_exe().expect("the path of the xtask binary");
+    let (mut totals, mut failed_boards) = ([0.0f64; 6], Vec::new());
+    for relative in boards {
+        let output = Command::new(&exe).args([command, relative]).stderr(Stdio::inherit()).output().expect("start a child compare");
+        let text = String::from_utf8_lossy(&output.stdout);
+        print!("{text}");
+        let mut summarised = false;
+        for line in text.lines() {
+            if let Some(n) = summary_numbers(line, "render3d-compare: ").filter(|n| n.len() == 5) {
+                (totals[0], totals[1], totals[2], totals[3]) = (totals[0] + n[0], totals[1] + n[1], totals[2].max(n[3]), totals[3] + n[4]);
+                summarised = true;
+            }
+            if let Some(n) = summary_numbers(line, "library models dropped: ").filter(|n| n.len() == 2) {
+                (totals[4], totals[5]) = (totals[4] + n[0], totals[5] + n[1]);
+            }
+        }
+        if !summarised || !output.status.success() {
+            failed_boards.push(*relative);
+        }
+    }
+    println!(
+        "{command}, one process per board: {} pictures, {} within {:.0} % coverage, largest colour difference {:.1}, {} failed",
+        totals[0],
+        totals[1],
+        COVERAGE_TOLERANCE * 100.0,
+        totals[2],
+        totals[3]
+    );
+    if command.ends_with("models") {
+        println!("library models dropped: {}, {} of them without a STEP file in the partial KiCad install", totals[4], totals[5]);
+    }
+    for board in &failed_boards {
+        println!("FAIL {board}");
+    }
+    if failed_boards.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+/// Without a filter, each board runs in a process of its own (`compare_each`).
+pub fn compare(models: bool, filter: Option<&str>) -> ExitCode {
+    let (command, directory, boards, kind) = if models {
+        ("render3d-compare-models", "3d-render-models", MODEL_BOARDS, Models::Project)
+    } else {
+        ("render3d-compare", "3d-render", BOARDS, Models::None)
+    };
+    let Some(filter) = filter else { return compare_each(command, boards) };
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
-    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("3d-render");
+    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(directory);
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
+    let models_dir = Path::new(&cli).parent().and_then(Path::parent).map(|root| root.join("share/kicad/3dmodels")).unwrap_or_default();
     let (mut pictures, mut largest, mut failed) = (0, 0.0f64, Vec::new());
-    for relative in BOARDS.iter().filter(|b| filter.is_none_or(|f| b.contains(f))) {
+    let (mut dropped, mut absent) = (0, 0);
+    for relative in boards.iter().filter(|b| b.contains(filter)) {
         let board = demos.join(relative);
         let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
         let work = oracle.join(&stem);
-        let copy = prepare(&board, &work, Models::None, &demos, &cli);
+        let copy = prepare(&board, &work, kind, &demos, &cli);
+        if models {
+            let (board_dropped, board_absent) = library_models(&board, &models_dir);
+            println!("{stem}: {board_dropped} library models dropped, {board_absent} of them without a STEP file in the install");
+            (dropped, absent) = (dropped + board_dropped, absent + board_absent);
+        }
         for side in SIDES {
             pictures += 1;
             let name = format!("{stem} {side}");
@@ -147,7 +234,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
                 continue;
             }
             write_comparison(&ours, &theirs, &work.join(format!("compare-{side}.png")));
-            let (coverage, colour) = difference(&ours, &theirs);
+            let (coverage, colour) = difference(&ours, &theirs, if models { MODELS_COVERAGE_ALPHA } else { COVERAGE_ALPHA });
             largest = largest.max(colour);
             println!("{name}: coverage differs in {:.2} %, colour difference {colour:.1} (Kelvin {seconds:.1} s)", coverage * 100.0);
             if coverage > COVERAGE_TOLERANCE {
@@ -161,6 +248,9 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         COVERAGE_TOLERANCE * 100.0,
         failed.len()
     );
+    if models {
+        println!("library models dropped: {dropped}, {absent} of them without a STEP file in the partial KiCad install");
+    }
     for failure in &failed {
         println!("FAIL {failure}");
     }

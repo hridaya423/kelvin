@@ -14,6 +14,7 @@ use kelvin_engine::pcb::export::vrml::loaded_board;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::export::{BoardFile, Reporter, Severity};
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
+use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, FOLLOW_PCB, FOLLOW_PLOT_SETTINGS, RANGE_SCALE_3D};
 use kelvin_engine::pcb::units::mm_to_iu;
 use kelvin_engine::project::Project;
@@ -174,7 +175,9 @@ fn with_scene<R>(
     let mut camera = TrackBall::new(2.0 * RANGE_SCALE_3D);
     camera.set_projection(if job.perspective { ProjectionType::Perspective } else { ProjectionType::Ortho });
     camera.set_cur_window_size([job.width, job.height]);
-    let scene = create_scene::reload(&adapter, &mut camera);
+    let mut scene = create_scene::reload(&adapter, &mut camera);
+    let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
+    scene.models = create_scene::load_3d_models(&adapter, &mut ModelCache::new(project.as_ref(), board_dir));
     let cm_to_3d = (adapter.biu_to_3d_units * f64::from(mm_to_iu(10.0))) as f32;
     camera.view_command_t1(view_command(job.side));
     let look_at = camera.lookat_pos_t1;

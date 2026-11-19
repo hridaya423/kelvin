@@ -1,0 +1,191 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
+use serde_json::json;
+
+use super::super::super::keymap::Action;
+use super::super::super::open;
+use super::super::super::{State, View};
+use super::super::edit::{CheckPick, Level, exclude, pick_now};
+use super::{Checker, Section, Severity};
+
+const PIC: &str = "D:/kelvin/ref/kicad/demos/pic_programmer";
+
+fn copy_dir(source: &Path, target: &Path) {
+    fs::create_dir_all(target).unwrap();
+    for entry in fs::read_dir(source).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            copy_dir(&path, &target.join(entry.file_name()));
+        } else {
+            fs::copy(&path, target.join(entry.file_name())).unwrap();
+        }
+    }
+}
+
+/// A private copy of pic_programmer: the commands change its project file.
+fn opened(name: &str) -> (State, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("kelvin-checks-panel-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    copy_dir(Path::new(PIC), &dir);
+    let mut s = State::blank();
+    s.install(open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    (s, dir)
+}
+
+fn finish(s: &mut State) {
+    let result = s.checks.running.as_ref().expect("a check runs").result.recv().expect("the check thread answers");
+    s.finish_check(result);
+}
+
+fn counts(s: &State) -> [usize; 3] {
+    let badges = s.checks.badges().unwrap();
+    [badges[0].0, badges[1].0, badges[2].0]
+}
+
+fn first(s: &State) -> u32 {
+    s.doc.violations.first().expect("the run lists a violation").id
+}
+
+#[test]
+fn an_exclusion_with_a_comment_moves_the_badges_survives_undo_and_redo_and_is_in_the_project_file() {
+    let (mut s, dir) = opened("exclude");
+    s.run(Action::RunErc);
+    finish(&mut s);
+    let before = counts(&s);
+    let id = first(&s);
+    let key = s.checks.subject(id).unwrap().key;
+    let was_warning = s.doc.violations[0].severity == Severity::Warning;
+
+    exclude(&mut s, id, "checked by hand");
+    let after = counts(&s);
+    assert_eq!(after[2], before[2] + 1);
+    assert_eq!(after[0] + after[1] + 1, before[0] + before[1]);
+    assert!(s.checks.severities() & RPT_SEVERITY_EXCLUSION == 0, "the default filter hides the exclusion");
+    assert!(!s.doc.violations.iter().any(|v| v.id == id) || s.doc.violations.iter().find(|v| v.id == id).unwrap().severity != Severity::Exclusion);
+
+    s.toggle_severity(RPT_SEVERITY_EXCLUSION);
+    let marker = s.checks.erc.as_ref().unwrap().markers.markers.iter().find(|m| m.node.key == key).unwrap();
+    assert!(marker.node.is_excluded());
+    assert_eq!(marker.node.comment.as_deref(), Some("checked by hand"));
+    assert!(marker.node.text.starts_with(if was_warning { "Excluded warning: " } else { "Excluded error: " }), "{}", marker.node.text);
+    assert_eq!(s.checks.erc_screen().len(), s.checks.erc_drawn.iter().flatten().count());
+    let drawn = s.sheets.as_ref().unwrap().markers.iter().filter(|m| m.marker.layer == kelvin_engine::settings::layer_ids::LAYER_ERC_EXCLUSION).count();
+    assert_eq!(drawn, after[2], "the sheet draws each exclusion with the exclusion colour");
+
+    let project = fs::read_to_string(dir.join("pic_programmer.kicad_pro")).unwrap();
+    assert!(!project.contains("checked by hand"), "the project file changes on save");
+    s.run(Action::Save);
+    let project = fs::read_to_string(dir.join("pic_programmer.kicad_pro")).unwrap();
+    assert!(project.contains("checked by hand") && project.contains("erc_exclusions"));
+
+    s.run(Action::Undo);
+    assert_eq!(counts(&s), before);
+    let marker = s.checks.erc.as_ref().unwrap().markers.markers.iter().find(|m| m.node.key == key).unwrap();
+    assert!(!marker.node.is_excluded() && marker.node.comment.is_none());
+    s.run(Action::Redo);
+    assert_eq!(counts(&s), after);
+
+    let at = s.checks.erc.as_ref().unwrap().markers.markers.iter().position(|m| m.node.key == key).unwrap() as u32 + 1;
+    pick_now(&mut s, CheckPick::RemoveExclusion(at));
+    assert_eq!(counts(&s), before);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn ignoring_a_test_removes_its_markers_from_the_lists_and_the_sheets() {
+    let (mut s, dir) = opened("ignore");
+    s.run(Action::RunErc);
+    finish(&mut s);
+    let id = first(&s);
+    let subject = s.checks.subject(id).unwrap();
+    let of_test = s.checks.erc.as_ref().unwrap().markers.markers.iter().filter(|m| m.code.key() == subject.code).count();
+    let total = s.checks.erc.as_ref().unwrap().markers.markers.len();
+    let drawn = s.sheets.as_ref().unwrap().markers.len();
+    let ignored = s.checks.ignored().len();
+
+    pick_now(&mut s, CheckPick::Severity(subject.code.into(), Level::Ignore));
+    let f = s.checks.erc.as_ref().unwrap();
+    assert_eq!(f.markers.markers.len(), total - of_test);
+    assert_eq!(s.checks.ignored().len(), ignored + 1);
+    assert!(s.sheets.as_ref().unwrap().markers.len() < drawn);
+    assert!(s.checks.ignored_code(s.checks.ignored().len() - 1).is_some());
+
+    s.run(Action::Undo);
+    assert_eq!(s.checks.ignored().len(), ignored, "the severity goes back; the markers wait for the next run");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_severity_change_follows_the_test_in_the_lists() {
+    let (mut s, dir) = opened("severity");
+    s.run(Action::RunErc);
+    finish(&mut s);
+    let warnings = counts(&s)[1];
+    assert!(warnings > 0);
+    let id = s.doc.violations.iter().find(|v| v.severity == Severity::Warning).unwrap().id;
+    let code = s.checks.subject(id).unwrap().code;
+    let of_test = s.checks.erc.as_ref().unwrap().markers.markers.iter().filter(|m| m.code.key() == code && m.node.severity == RPT_SEVERITY_WARNING).count();
+
+    pick_now(&mut s, CheckPick::Severity(code.into(), Level::Error));
+    let after = counts(&s);
+    assert_eq!(after[1], warnings - of_test);
+    assert!(s.checks.erc.as_ref().unwrap().markers.markers.iter().filter(|m| m.code.key() == code).all(|m| m.node.severity == RPT_SEVERITY_ERROR));
+    assert!(s.doc.violations.iter().filter(|v| v.rule == s.checks.subject(v.id).unwrap().title).all(|v| v.severity != Severity::Exclusion));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_marker_and_every_marker_can_be_deleted() {
+    let (mut s, dir) = opened("delete");
+    s.run(Action::RunErc);
+    finish(&mut s);
+    let total = s.doc.violations.len();
+    let drawn = s.sheets.as_ref().unwrap().markers.len();
+    assert!(total > 1);
+    let id = first(&s);
+    pick_now(&mut s, CheckPick::Delete(id));
+    assert_eq!(s.doc.violations.len(), total - 1);
+    assert_eq!(s.sheets.as_ref().unwrap().markers.len(), drawn - 1);
+    assert_eq!(s.ui.selected_violation, None);
+
+    pick_now(&mut s, CheckPick::DeleteAll(false));
+    assert!(s.doc.violations.is_empty());
+    assert!(s.sheets.as_ref().unwrap().markers.is_empty());
+    assert_eq!(counts(&s), [0, 0, 0]);
+
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    assert!(!s.doc.violations.is_empty());
+    s.toggle_severity(RPT_SEVERITY_EXCLUSION);
+    let id = first(&s);
+    exclude(&mut s, id, "");
+    pick_now(&mut s, CheckPick::DeleteAll(false));
+    assert_eq!(s.checks.drc.as_ref().unwrap().markers.markers.iter().filter(|m| m.node.is_excluded()).count(), 1, "the exclusion stays");
+    pick_now(&mut s, CheckPick::DeleteAll(true));
+    assert!(s.checks.drc.as_ref().unwrap().markers.markers.is_empty());
+    assert_eq!(s.ui.view, View::Board);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_saved_report_is_the_report_of_the_checker_in_the_format_of_the_file() {
+    let (mut s, dir) = opened("report");
+    s.run(Action::RunErc);
+    finish(&mut s);
+    s.show_checker(Checker::Electrical);
+    let text = dir.join("ERC.rpt");
+    let json = dir.join("ERC.json");
+    s.save_report(Checker::Electrical, text.clone());
+    s.save_report(Checker::Electrical, json.clone());
+    let engine = s.engine.as_ref().unwrap();
+    let query = |format: &str| engine.query("erc.report", &json!({ "format": format, "severities": ["error", "warning"] })).unwrap()["text"].as_str().unwrap().to_owned();
+    let mask = |text: &str| text.lines().filter(|l| !l.contains("\"date\"") && !l.contains("Created on") && !l.contains("report (20")).collect::<Vec<_>>().join("\n");
+    assert_eq!(mask(&fs::read_to_string(&text).unwrap()), mask(&query("report")));
+    assert_eq!(mask(&fs::read_to_string(&json).unwrap()), mask(&query("json")));
+    s.save_report(Checker::Electrical, dir.join("ERC"));
+    assert!(dir.join("ERC.rpt").exists());
+    assert_eq!(s.checks.page(), Section::Violations);
+    let _ = fs::remove_dir_all(dir);
+}

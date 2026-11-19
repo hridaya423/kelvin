@@ -14,6 +14,7 @@ pub mod library;
 pub mod pcb;
 pub mod plot;
 pub mod project;
+pub mod progress_reporter;
 pub mod properties;
 pub mod rc_tree;
 pub mod router;

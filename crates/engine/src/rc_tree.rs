@@ -16,6 +16,12 @@ pub struct MarkerNode {
     pub text: String,
     pub items: Vec<(Kiid, String)>,
     pub comment: Option<String>,
+    message: String,
+    /// `GetSeverity( GetErrorCode() )`: the severity of the test, which the text of an excluded marker names.
+    code_severity: i32,
+    /// The severity of the marker when no exclusion of the user covers it.
+    normal: i32,
+    excluded: bool,
 }
 
 impl MarkerNode {
@@ -29,7 +35,65 @@ impl MarkerNode {
         } else {
             "Error: "
         };
-        MarkerNode { key, severity, text: one_line(&format!("{prefix}{message}")), items: Vec::new(), comment: None }
+        MarkerNode {
+            key,
+            severity,
+            text: one_line(&format!("{prefix}{message}")),
+            items: Vec::new(),
+            comment: None,
+            message: message.to_string(),
+            code_severity,
+            normal: if severity == RPT_SEVERITY_EXCLUSION { code_severity } else { severity },
+            excluded: false,
+        }
+    }
+
+    /// The severity of a marker that a rule sets differs from the one of its test.
+    pub fn with_normal_severity(mut self, normal: i32) -> MarkerNode {
+        self.normal = normal;
+        self
+    }
+
+    pub fn normal_severity(&self) -> i32 {
+        self.normal
+    }
+
+    /// `GetSeverity( GetErrorCode() )`: the severity of the test.
+    pub fn code_severity(&self) -> i32 {
+        self.code_severity
+    }
+
+    pub fn is_excluded(&self) -> bool {
+        self.excluded
+    }
+
+    /// `MARKER_BASE::SetExcluded` and the text that `GetValue` then gives: the marker takes the exclusion severity or
+    /// the one it had, and the comment node follows the exclusion. True when anything changed.
+    pub fn set_excluded(&mut self, excluded: bool, comment: &str) -> bool {
+        let comment = (excluded && !comment.is_empty()).then(|| one_line(comment));
+        if self.excluded == excluded && self.comment == comment {
+            return false;
+        }
+        self.excluded = excluded;
+        self.comment = comment;
+        self.restyle();
+        true
+    }
+
+    /// The severity of the test changed. A marker that takes its severity from the test follows it, and the text
+    /// of an excluded marker names it.
+    pub fn set_code_severity(&mut self, code_severity: i32, follows_test: bool) {
+        self.code_severity = code_severity;
+        if follows_test {
+            self.normal = code_severity;
+        }
+        self.restyle();
+    }
+
+    fn restyle(&mut self) {
+        let severity = if self.excluded { RPT_SEVERITY_EXCLUSION } else { self.normal };
+        self.severity = severity;
+        self.text = MarkerNode::new(String::new(), severity, self.code_severity, &self.message).text;
     }
 
     /// An item node: `GetItemDescription`, empty for an item that the design does not hold.
@@ -41,6 +105,7 @@ impl MarkerNode {
 
     /// The `COMMENT` node, which only an excluded marker with a comment has.
     pub fn set_comment(&mut self, excluded: bool, comment: &str) {
+        self.excluded = excluded;
         if excluded && !comment.is_empty() {
             self.comment = Some(one_line(comment));
         }
@@ -105,6 +170,18 @@ mod tests {
         assert_eq!(node(RPT_SEVERITY_WARNING, RPT_SEVERITY_WARNING), "Warning: Clearance violation (netclass)");
         assert_eq!(node(RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING), "Excluded warning: Clearance violation (netclass)");
         assert_eq!(node(RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_ERROR), "Excluded error: Clearance violation (netclass)");
+    }
+
+    #[test]
+    fn exclusion_changes_the_text_and_goes_back() {
+        let mut node = MarkerNode::new("key".into(), RPT_SEVERITY_WARNING, RPT_SEVERITY_WARNING, "Clearance violation");
+        assert!(node.set_excluded(true, "checked by hand"));
+        assert_eq!((node.severity, node.text.as_str(), node.comment.as_deref()), (RPT_SEVERITY_EXCLUSION, "Excluded warning: Clearance violation", Some("checked by hand")));
+        assert!(!node.set_excluded(true, "checked by hand"));
+        node.set_code_severity(RPT_SEVERITY_ERROR, true);
+        assert_eq!(node.text, "Excluded error: Clearance violation");
+        assert!(node.set_excluded(false, ""));
+        assert_eq!((node.severity, node.text.as_str(), node.comment.as_deref()), (RPT_SEVERITY_ERROR, "Error: Clearance violation", None));
     }
 
     #[test]

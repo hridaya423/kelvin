@@ -60,7 +60,11 @@ The sweep and the merge round use the new lane branches: `t3/footprint-editor-to
 
 To start a lane again after its agent ends: `t3_thread_send` to its thread (the model of the thread stays `claude-sonnet-5-5`), or a new `delegate_task` with the same target and a task text that names the present lane branch as the old one (rule 18).
 
-Quality record of the Sonnet 5.5 lanes (for the relay; add a line per merge round): none yet.
+Quality record of the Sonnet 5.5 lanes (for the relay; add a line per merge round):
+
+- Round 1, 17:19 on 2026-11-19, `dev` `da786d45`: seven takeover heads and four later heads. Compile check clean. 1,527 passed, 0 failed, 2 ignored; app 99 passed. One conflict (`shell/palette/enable.rs`, board and checks added arms at one place; both kept). One app test failed in the first run: a new test of lane checks compared two reports with the time to the second in the header; the lane had found and fixed it before the orchestrator saw it. The failures that lanes checks and output reported at takeover (4 to 6 tests) came from fixed scratch folders in tests of the old agents, not from Sonnet work; fixed by the orchestrator in `37535aad`. No wrong port found. Takeover reports of schematic, views and interchange state that each uncommitted file was read against the KiCad source and committed; their gates: `import-compare altium` 12 of 12 (interchange), `${OP:pin}` fixture equal to `kicad-cli` (schematic), `render3d-compare-presets` not run yet (views). Lane board wrote no takeover report in its lane file by 17:19.
+
+Open items passed on at round 1: the schematic import menu (interchange to shell); the settings write at dialog close accepted for now (shell); row 55 of `08-formats.md` done without a KiCad oracle (list for the user).
 
 ## Lanes (since 2026-11-18): read this before anything else
 

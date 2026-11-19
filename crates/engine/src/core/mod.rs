@@ -32,6 +32,7 @@ mod pcb_outset;
 mod pcb_array;
 mod pcb_pack;
 mod pcb_swap;
+mod pcb_specctra;
 mod pcb_swap_nets;
 mod pcb_expand;
 mod pcb_net_query;
@@ -90,6 +91,8 @@ pub mod variants;
 mod vcs;
 #[cfg(test)]
 mod pcb_connectivity_tests;
+#[cfg(test)]
+mod pcb_vrml_tests;
 #[cfg(test)]
 mod checks_tests;
 #[cfg(test)]
@@ -521,6 +524,15 @@ impl Engine {
         Some(applied)
     }
 
+    /// `FOOTPRINT_EDIT_FRAME::SaveFootprint`: writes the library footprint `doc` alone, and returns the files written.
+    pub fn save_footprint(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
+        let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
+        let path = self.design.library_footprints[index].file();
+        let written = self.design.save_library_footprint(index).map_err(|error| SaveError { path, error })?;
+        self.modified.remove(&doc);
+        Ok(written)
+    }
+
     /// Writes each document that a change touched since the last save, and returns the files written. A schematic
     /// whose root file has an old format saves every screen, as `SCH_EDIT_FRAME::SaveProject` does for one, so that
     /// the load's migration reaches the files.
@@ -532,10 +544,8 @@ impl Engine {
         }
         let mut written = Vec::new();
         while let Some(&doc) = self.modified.first() {
-            if let DocId::Footprint(index) = doc {
-                let path = self.design.library_footprints[index].file();
-                written.extend(self.design.save_library_footprint(index).map_err(|error| SaveError { path, error })?);
-                self.modified.remove(&doc);
+            if let DocId::Footprint(_) = doc {
+                written.extend(self.save_footprint(doc)?);
                 continue;
             }
             let path = self.design.file(doc).to_path_buf();
@@ -605,6 +615,12 @@ impl Engine {
             end: [status.end.x, status.end.y],
             note,
         })
+    }
+
+    /// What the routing tool shows now: the preview items of the head and the board items that the router hides.
+    /// `None` while no routing tool exists.
+    pub fn route_preview(&self) -> Option<crate::router::pns_kicad_iface::Preview> {
+        self.route.tool.as_ref().map(|tool| tool.preview())
     }
 
     /// Ends a route in progress as `route.cancel` does, and drops the routing tool, whose board is about to change.
@@ -692,9 +708,14 @@ impl Engine {
         Applied { revision: self.revision, description, diff, output: Vec::new() }
     }
 
+    /// Marks the documents that the pickers touch as modified, except a library footprint that a command loaded from
+    /// its file, as `FOOTPRINT_EDIT_FRAME::LoadFootprintFromLibrary` leaves the editor unmodified.
     fn record(&mut self, pickers: &[Picker]) {
         self.revision += 1;
-        self.modified.extend(pickers.iter().filter_map(Picker::doc));
+        let loaded = |picker: &&Picker| {
+            matches!(picker, Picker::New { doc: DocId::Footprint(index), .. } if self.design.library_footprints[*index].on_disk.is_some())
+        };
+        self.modified.extend(pickers.iter().filter(|picker| !loaded(picker)).filter_map(Picker::doc));
         self.drc_rules_modified |= pickers.iter().any(Picker::is_drc_rules);
         self.project_modified |= pickers.iter().any(Picker::changes_project);
     }

@@ -4,6 +4,9 @@ use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
 
 use super::palette::form::{self, Input, Outcome};
+use super::keymap::Action;
+use super::model::PropValue;
+use super::props::Edit;
 use super::{State, View, open, select_footprints};
 use crate::dialogs::pcb::{CREATE_ARRAY, MOVE_EXACT, OUTSET};
 use crate::dialogs::sch::{ANNOTATE, FIND_REPLACE, INCREMENT};
@@ -247,3 +250,53 @@ fn a_dialog_sends_the_found_item_to_the_middle_of_the_largest_free_part_of_the_c
     assert_eq!(super::stage::unobscured_centre(screen, &[[0.0, 72.0, 1440.0, 476.0]]), [720.0, 688.0], "below the dialog's band");
 }
 
+#[test]
+fn properties_opens_the_inspector_and_a_field_row_of_a_symbol_sets_the_field_as_kicads_panel_does() {
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = schematic() else { return };
+    let symbol = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen.items.iter().find(|item| matches!(item, SchItem::Symbol(sym) if !sym.prefix.starts_with('#'))).map(SchItem::uuid).unwrap()
+    };
+    s.ui.inspector_open = false;
+    s.run(Action::Properties);
+    assert!(!s.ui.inspector_open, "Properties needs a selection");
+    s.set_selection(std::collections::HashSet::from([symbol]));
+    s.run(Action::Properties);
+    assert!(s.ui.inspector_open && s.ui.focus_properties, "Properties shows the inspector and gives it the keyboard");
+    assert_eq!(s.inspected("Footprint").map(|p| p.edit.clone()), Some(Edit::Field));
+    let mut tx = rune::Tx::default();
+    s.begin_edit("Footprint", &mut tx);
+    s.ui.inspect.field = rune::TextEdit::new("Package_DIP:DIP-8_W7.62mm");
+    s.ui.inspect.field.focused = true;
+    assert!(s.commit_edit(&mut tx), "{:?}", s.ui.inspect.error);
+    assert_eq!(s.inspected("Footprint").map(|p| p.value.clone()), Some(PropValue::Text("Package_DIP:DIP-8_W7.62mm".into())));
+    assert!(s.engine.as_ref().unwrap().can_undo(), "the edit is one undo step");
+}
+
+#[test]
+fn a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog() {
+    use kelvin_engine::sch::screen::SchItem;
+    use super::model::SymbolAction;
+    let Some(mut s) = schematic() else { return };
+    let symbol = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen.items.iter().find(|item| matches!(item, SchItem::Symbol(sym) if sym.fields.iter().any(|f| f.text.text == "DB9-FEMAL"))).map(SchItem::uuid).unwrap()
+    };
+    s.set_selection(std::collections::HashSet::from([symbol]));
+    let selection = s.doc.selection.clone().expect("the symbol is described");
+    assert_eq!(selection.actions, [SymbolAction::UpdateFromLibrary, SymbolAction::Change]);
+    let pins = selection.groups.iter().find(|g| g.title == "Pins").expect("a Pins group");
+    let numbers: Vec<&str> = pins.props.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(numbers, ["Pin 1", "Pin 2", "Pin 3", "Pin 4", "Pin 5", "Pin 6", "Pin 7", "Pin 8", "Pin 9"]);
+    assert!(pins.props.iter().all(|p| matches!(p.edit, Edit::ReadOnly(Some(_)))), "the electrical type is the reason of a read-only row");
+
+    s.symbol_action(SymbolAction::Change);
+    let form = s.palette.form.as_ref().expect("Change symbol opens the form of symbol.update");
+    assert_eq!(form.command.name, "symbol.update");
+    assert_eq!(form.call().args["ids"], json!([symbol.to_string()]));
+    s.set_selection(std::collections::HashSet::new());
+    assert!(s.doc.selection.is_none());
+}

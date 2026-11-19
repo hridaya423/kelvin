@@ -150,7 +150,7 @@ impl<'a> DrcRun<'a> {
 
     pub fn rule_of(&self, rule: usize) -> ViolatingRule {
         let rule = &self.engine.rules[rule];
-        ViolatingRule { name: rule.name.clone(), severity: rule.severity }
+        ViolatingRule { name: rule.name.clone(), severity: rule.severity, implicit: rule.is_implicit() }
     }
 
     /// `UNITS_PROVIDER::MessageTextFromValue` for a distance.

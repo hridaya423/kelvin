@@ -12,11 +12,14 @@ use kelvin_engine::properties::single::Surroundings;
 use kelvin_engine::properties::symbol_view::Owner;
 use kelvin_engine::properties::{self, Choices, Cx, Display, ItemRef, PropError, Property as Prop, Value, ValueKind};
 use kelvin_engine::sch::common::{KiidPath, unescape_string};
+use kelvin_engine::sch::erc::describe::{pin_shape_text, pin_type_text};
 use kelvin_engine::sch::field::FieldParent;
+use kelvin_engine::sch::lib_symbol::LibItem;
+use kelvin_engine::sch::pin_numbers;
 use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::settings::color4d::Color4d;
 
-use super::model::{PropValue, Property, PropertyGroup};
+use super::model::{PropValue, Property, PropertyGroup, SymbolAction};
 
 const BASIC_PROPERTIES: &str = "Basic Properties";
 
@@ -157,6 +160,11 @@ pub fn groups(items: &[Picked], board: Option<&Board>) -> Vec<PropertyGroup> {
         group_order.push(FIELDS);
     }
     shown.extend(fields.into_iter().map(|row| (FIELDS, row)));
+    let pins = pin_rows(items);
+    if !pins.is_empty() {
+        group_order.push(PINS);
+        shown.extend(pins.into_iter().map(|row| (PINS, row)));
+    }
     group_order
         .into_iter()
         .filter_map(|group| {
@@ -168,6 +176,47 @@ pub fn groups(items: &[Picked], board: Option<&Board>) -> Vec<PropertyGroup> {
 }
 
 const FIELDS: &str = "Fields";
+const PINS: &str = "Pins";
+
+/// The buttons of `DIALOG_SYMBOL_PROPERTIES` that run a command on the symbol: Update Symbol from Library and Change
+/// Symbol, for one placed symbol.
+pub fn symbol_actions(items: &[Picked]) -> Vec<SymbolAction> {
+    match items {
+        [one] if matches!(one.item, ItemRef::SchSymbol(_)) => vec![SymbolAction::UpdateFromLibrary, SymbolAction::Change],
+        _ => Vec::new(),
+    }
+}
+
+/// `SCH_PIN_TABLE_DATA_MODEL`: one row for each pin of one placed symbol, sorted by number, with the alternate
+/// assignment where the library pin has alternates and the base name otherwise. KiCad leaves the table out for a symbol
+/// with several body styles.
+fn pin_rows(items: &[Picked]) -> Vec<Property> {
+    let [Picked { item: ItemRef::SchSymbol(symbol), .. }] = items else { return Vec::new() };
+    let Some(part) = items[0].cx().part.filter(|part| !part.is_multi_body_style()) else { return Vec::new() };
+    let mut pins: Vec<_> = symbol.pins.iter().collect();
+    pins.sort_by(|a, b| pin_numbers::compare(&a.number, &b.number).cmp(&0));
+    pins.into_iter()
+        .map(|pin| {
+            let lib_pin = pin.lib_pin.and_then(|index| match part.items.get(index) {
+                Some(LibItem::Pin(lib_pin)) => Some(lib_pin),
+                _ => None,
+            });
+            let alternates = lib_pin.filter(|lib_pin| !lib_pin.alternates.is_empty());
+            let shown = match alternates {
+                Some(lib_pin) if pin.alt.is_empty() => lib_pin.name.clone(),
+                Some(_) => pin.alt.clone(),
+                None => pin.base_name.clone(),
+            };
+            let mut reason = lib_pin.map(|lib_pin| format!("Electrical type: {}. Graphic style: {}.", pin_type_text(lib_pin.kind), pin_shape_text(lib_pin.shape)));
+            if let Some(lib_pin) = alternates {
+                let names: Vec<&str> = std::iter::once(lib_pin.name.as_str()).chain(lib_pin.alternates.keys().map(String::as_str)).collect();
+                let note = format!("Alternates: {}. Kelvin cannot set an alternate yet: no engine command sets the alternate of a placed pin.", names.join(", "));
+                reason = Some(reason.map_or(note.clone(), |reason| format!("{reason} {note}")));
+            }
+            Property { name: format!("Pin {}", pin.number), value: PropValue::Text(unescape_string(&shown)), edit: Edit::ReadOnly(reason) }
+        })
+        .collect()
+}
 
 /// The name and text of each field of a footprint, symbol or sheet, as the panels' field properties read them; none for
 /// another item. A symbol's or sheet's private fields stay out, as `SCH_PROPERTIES_PANEL::rebuildProperties` leaves them.
@@ -202,8 +251,14 @@ fn field_rows(items: &[Picked]) -> Vec<Property> {
                 Some(text) if texts.all(|t| t == Some(text)) => PropValue::Text(unescape_string(text)),
                 _ => PropValue::Mixed,
             };
-            let reason = "Kelvin cannot set this field yet: the engine has no setter for a field by name.";
-            Property { name, value, edit: Edit::ReadOnly(Some(reason.into())) }
+            let edit = if footprint {
+                Edit::ReadOnly(Some("Kelvin cannot set a footprint field by name yet: the engine has no setter for it.".into()))
+            } else if per_item.iter().any(|fields| fields.iter().all(|(n, _)| *n != name)) {
+                Edit::ReadOnly(Some("Some selected items have no field of this name; the engine adds a field to one item only through the symbol fields table.".into()))
+            } else {
+                Edit::Field
+            };
+            Property { name, value, edit }
         })
         .collect()
 }

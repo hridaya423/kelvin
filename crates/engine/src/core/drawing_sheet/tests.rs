@@ -10,7 +10,7 @@ fn call(command: &str, args: serde_json::Value) -> Call {
 }
 
 fn scratch(name: &str, text: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-ds-core-{name}"));
+    let dir = std::env::temp_dir().join(format!("kelvin-ds-core-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("sheet.kicad_wks");
     std::fs::write(&path, text).unwrap();

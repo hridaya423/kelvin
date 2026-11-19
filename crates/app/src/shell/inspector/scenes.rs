@@ -56,7 +56,7 @@ fn on_board(board: &Board, schematic: Option<&Schematic>, kind: &str) -> Vec<Kii
 
 fn on_screen(screen: &Screen, kind: &str) -> Vec<Kiid> {
     let found = screen.items.iter().find(|item| match (kind, item) {
-        ("symbol", SchItem::Symbol(s)) => !s.prefix.starts_with('#'),
+        ("symbol" | "symbol-field", SchItem::Symbol(s)) => !s.prefix.starts_with('#'),
         ("label", SchItem::Label(_)) => true,
         ("sheet", SchItem::Sheet(_)) => true,
         _ => false,
@@ -75,6 +75,7 @@ fn edited(kind: &str) -> Option<(&'static str, Option<&'static str>)> {
         "dimension" => ("Units", None),
         "text" => ("Text", None),
         "symbol" => ("Value", None),
+        "symbol-field" => ("Footprint", None),
         "label" => ("Color", None),
         "sheet" => ("Background Color", None),
         _ => return None,
@@ -83,7 +84,7 @@ fn edited(kind: &str) -> Option<(&'static str, Option<&'static str>)> {
 
 /// Selects the first item of `kind` in its view and, with `edit`, opens the editor of one of its properties.
 pub fn scene(s: &mut State, kind: &str, edit: bool) {
-    let schematic = matches!(kind, "symbol" | "label" | "sheet");
+    let schematic = matches!(kind, "symbol" | "symbol-field" | "label" | "sheet");
     s.set_view(if schematic { View::Schematic } else { View::Board });
     let ids = match (&s.engine, &s.sheets) {
         (Some(engine), Some(sheets)) if schematic => engine.design().schematic.as_ref().map(|sch| on_screen(sheets.screen(sch), kind)),

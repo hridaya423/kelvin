@@ -1,213 +1,183 @@
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, channel};
+mod edit;
+mod run;
 
-use kelvin_engine::core::Engine;
-use kelvin_engine::geom::V2;
-use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_WARNING};
-use kelvin_engine::kiid::Kiid;
-use kelvin_engine::libeval::units::EdaUnits;
-use kelvin_engine::pcb::board::Board;
-use kelvin_engine::pcb::drc::job::DrcBoard;
-use kelvin_engine::pcb::text_vars;
-use kelvin_engine::project::project_file::ProjectFile;
-use kelvin_engine::pcb::drc::provider::RunOptions;
-use kelvin_engine::pcb::drc::report::{Providers, ReportContext, SEVERITY_ERROR, SEVERITY_WARNING, effective_exclusions, resolve_exclusions};
-use kelvin_engine::pcb::drc::run::run_tests;
-use kelvin_engine::sch::eeschema_helpers::{LoadedSchematic, same_file};
-use kelvin_engine::sch::erc::describe::Units;
-use kelvin_engine::sch::erc::item::{ErcCode, Marker};
-use kelvin_engine::sch::erc::settings::ErcSettings;
-use kelvin_engine::sch::erc::{self, report};
-use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
-use kelvin_engine::sch::netlist::{Netlist, with_loaded};
-use kelvin_engine::sch::project_top_level_sheets;
-use kelvin_render::sch::ScreenMarker;
-use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, Waker, col, el, row, spacer, text};
-use serde_json::Value;
+pub use edit::{CheckPick, pick};
+pub use run::{Checker, Checks, Row, Section};
+
+use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
+use rune::{Color, Cursor, El, GrowthSpec, Icon, Key, ScrollSpec, col, el, row, spacer, text};
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, Progress, SegmentedControl, TextInput};
 
 use super::chrome::{face, glide, hovered, icon_button, surface};
 use super::keymap::Action;
-use super::model::{Place, Severity, Violation};
+use super::model::{Severity, Violation};
 use super::{List, State, icons};
-use crate::theme::{Colors, motion, radius, space, text as ty};
-
-/// The violations of a check and the markers that an electrical rules check leaves on the screens.
-pub type CheckRun = Receiver<Result<(Vec<Violation>, Vec<ScreenMarker>), String>>;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Checker {
-    Electrical,
-    Design,
-}
-
-impl Checker {
-    pub fn name(self) -> &'static str {
-        match self {
-            Checker::Electrical => "electrical rules check",
-            Checker::Design => "design rules check",
-        }
-    }
-
-    pub fn done(self) -> &'static str {
-        match self {
-            Checker::Electrical => "Electrical rules checked",
-            Checker::Design => "Design rules checked",
-        }
-    }
-}
+use crate::theme::{Colors, kit, motion, radius, space, text as ty};
 
 const VISIBLE_ROWS: f32 = 12.0;
 const MIN_ROWS: f32 = 5.0;
+const CHECKERS: [Checker; 2] = [Checker::Electrical, Checker::Design];
 
-/// The names of the top-level sheets as `EESCHEMA_HELPERS::LoadSchematic` gives them: the project's list when the
-/// schematic has several, else the project's entry for the root file, else `Root`.
-fn top_names(engine: &Engine, schematic: &Schematic) -> Vec<String> {
-    let dir = &engine.design().dir;
-    let root = &schematic.screens[schematic.top_levels[0].screen].file;
-    let sheets = engine
-        .project
-        .as_ref()
-        .filter(|p| p.file.get("meta.version").is_some_and(Value::is_number))
-        .and_then(|p| std::fs::read_to_string(&p.path).ok().map(|text| project_top_level_sheets(&text, dir, &p.name)))
-        .unwrap_or_default();
-    let named = sheets.iter().find(|info| same_file(&dir.join(&info.file_name), root));
-    if sheets.len() > 1 && named.is_some() {
-        return sheets.iter().filter(|info| dir.join(&info.file_name).exists()).map(|info| info.name.clone()).collect();
-    }
-    vec![named.map(|info| info.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| "Root".to_owned())]
-}
+static PREVIOUS: Icon = Icon {
+    name: "kelvin-marker-previous",
+    view: 16.0,
+    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10L8 6.5L11.5 10"/></g>"#,
+};
+static NEXT: Icon = Icon {
+    name: "kelvin-marker-next",
+    view: 16.0,
+    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5L8 10L11.5 6.5"/></g>"#,
+};
 
-/// The open schematic as `LoadSchematic` leaves it for the ERC, with the hierarchy in page order.
-pub fn erc_input(engine: &Engine) -> Option<LoadedSchematic> {
-    let schematic = engine.design().schematic.clone()?;
-    let top_names = top_names(engine, &schematic);
-    let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
-    hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
-    let project = engine.project.as_ref().map(|p| p.file.clone());
-    Some(LoadedSchematic { schematic, top_names, hierarchy, project, project_dir: engine.design().dir.clone() })
-}
-
-/// Runs `check` on its own thread; `waker` wakes the window when the result is ready.
-fn spawn(name: &str, waker: Option<Waker>, check: impl FnOnce() -> Result<(Vec<Violation>, Vec<ScreenMarker>), String> + Send + 'static) -> CheckRun {
-    let (send, result) = channel();
-    std::thread::Builder::new()
-        .name(name.into())
-        .spawn(move || {
-            let _ = send.send(check());
-            if let Some(waker) = waker {
-                waker();
-            }
-        })
-        .expect("the check thread starts");
-    result
-}
-
-pub fn spawn_erc(loaded: LoadedSchematic, waker: Option<Waker>) -> CheckRun {
-    spawn("kelvin-erc", waker, move || run_erc(&loaded))
-}
-
-pub fn spawn_drc(path: PathBuf, board: Board, project: Option<ProjectFile>, waker: Option<Waker>) -> CheckRun {
-    spawn("kelvin-drc", waker, move || Ok((run_drc(&path, board, project)?, Vec::new())))
-}
-
-/// One violation of a JSON report as `kicad-cli` writes it: its message and items.
-fn row_of(index: usize, v: &Value, rule: String, place: Place, at: V2, sheets: Vec<String>) -> Violation {
-    let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
-    let items: Vec<&Value> = v["items"].as_array().into_iter().flatten().collect();
-    Violation {
-        id: index as u32 + 1,
-        severity: if v["severity"] == "error" { Severity::Error } else { Severity::Warning },
-        rule,
-        message: text(&v["description"]),
-        items: items.iter().map(|item| text(&item["description"])).collect(),
-        ids: items.iter().filter_map(|item| item["uuid"].as_str().and_then(Kiid::parse)).collect(),
-        place,
-        at,
-        sheets,
-    }
-}
-
-/// Where the canvas shows one ERC marker: the sheet that a travel shows, the sheets that draw the marker, and its
-/// position.
-struct MarkerPlace {
-    travel: String,
-    sheets: Vec<String>,
-    at: V2,
-}
-
-/// The sheets of `marker` in page order: a screen's items show on each sheet of that screen, and
-/// `SCH_MARKER::ViewGetLayers` hides a sheet-specific marker on the other sheets. A travel shows the sheet of the main
-/// item when the marker shows there, else the first of them.
-fn marker_place(netlist: &Netlist, marker: &Marker) -> MarkerPlace {
-    let design = netlist.design;
-    let path = |k: usize| design.sheets[k].path.as_string();
-    let shows = |k: usize| marker.item.specific_sheet.map_or(design.sheets[k].screen == marker.screen, |specific| specific == k);
-    let sheets: Vec<String> = netlist.loaded.hierarchy.iter().copied().filter(|&k| shows(k)).map(path).collect();
-    let main = marker.item.main_sheet.filter(|&k| shows(k)).map(path);
-    let travel = main.or_else(|| sheets.first().cloned()).unwrap_or_default();
-    MarkerPlace { travel, sheets, at: marker.position }
-}
-
-/// `DIALOG_ERC` after a run: the errors and warnings in the order of the ERC report, each at its marker, and the
-/// markers that the run left on the screens.
-fn run_erc(loaded: &LoadedSchematic) -> Result<(Vec<Violation>, Vec<ScreenMarker>), String> {
-    let severities = RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING;
-    let (report, places, shown) = with_loaded(loaded, |netlist| {
-        let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
-        let markers = erc::run(netlist, &settings);
-        let ordered = report::report_sheets(netlist, &settings, &markers, severities).into_iter().flat_map(|(_, ordered)| ordered);
-        let places: Vec<MarkerPlace> = ordered.map(|m| marker_place(netlist, &markers[m])).collect();
-        let shown = markers.iter().filter_map(|marker| ScreenMarker::new(marker, &settings)).collect();
-        Ok((report::json_report(netlist, &settings, &markers, severities, Units::Mm), places, shown))
-    })?;
-    let report: Value = serde_json::from_str(&report).map_err(|error| error.to_string())?;
-    let rows = report["sheets"].as_array().into_iter().flatten().flat_map(|sheet| sheet["violations"].as_array().into_iter().flatten());
-    let mut violations = Vec::new();
-    for (v, place) in rows.zip(places) {
-        let key = v["type"].as_str().unwrap_or_default();
-        let rule = ErcCode::from_key(key).map_or(key, |code| code.title()).to_owned();
-        violations.push(row_of(violations.len(), v, rule, Place::Sheet(place.travel), place.at, place.sheets));
-    }
-    violations.sort_by_key(|v| v.severity != Severity::Error);
-    Ok((violations, shown))
-}
-
-/// `DIALOG_DRC` after `DRC_TOOL::RunTests` on the board in memory with the project settings in memory, with the
-/// options of `kicad-cli pcb drc`: the violations, which have markers, then the unconnected items, errors first.
-fn run_drc(path: &Path, mut board: Board, project: Option<ProjectFile>) -> Result<Vec<Violation>, String> {
-    text_vars::set_project(&mut board, path);
-    let mut drc = DrcBoard::new(path, board, project);
-    drc.rebuild_connectivity();
-    let expr = drc.expr_board();
-    let engine = drc.engine(&expr);
-    let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false };
-    let mut found = run_tests(&engine, &expr, &drc.state, options);
-    resolve_exclusions(&mut found, &effective_exclusions(&expr));
-    let severities = SEVERITY_ERROR | SEVERITY_WARNING;
-    let providers = Providers::new(&found, &drc.design, severities);
-    let context = ReportContext::new(&expr, EdaUnits::Mm, Kiid::random(), path.to_string_lossy().into_owned(), String::new());
-    let report: Value = serde_json::from_str(&context.json_report(&found, &providers, severities)).map_err(|error| error.to_string())?;
-    let mut violations = Vec::new();
-    for (section, list, marker) in [("violations", &providers.markers, true), ("unconnected_items", &providers.ratsnest, false)] {
-        for (v, &i) in report[section].as_array().into_iter().flatten().zip(list) {
-            violations.push(row_of(violations.len(), v, found[i].code.title().to_owned(), Place::Board { marker }, found[i].position, Vec::new()));
-        }
-    }
-    violations.sort_by_key(|v| v.severity != Severity::Error);
-    Ok(violations)
+pub fn row_key(id: u32) -> String {
+    format!("violation{id}")
 }
 
 pub fn severity_mark(severity: Severity, c: &Colors) -> El {
     match severity {
         Severity::Error => el().size(8.0, 8.0).radius(4.0).fill(c.error),
         Severity::Warning => el().size(7.0, 7.0).radius(1.5).fill(c.warning).rotate(std::f32::consts::FRAC_PI_4),
+        Severity::Exclusion => el().size(8.0, 8.0).radius(4.0).border(1.25, c.ink_muted),
     }
+}
+
+/// The panel's controls in the panel's text size.
+fn panel_kit(c: &Colors) -> Kit {
+    let mut k = kit(c);
+    k.ty.ui = ty::LABEL;
+    k.ty.ui_medium = ty::LABEL_STRONG;
+    k.ty.ui_compact = ty::LABEL;
+    k
+}
+
+fn header(s: &State, k: &Kit, c: &Colors) -> El {
+    let shown = CHECKERS.iter().position(|&checker| checker == s.checks.shown);
+    let switch = SegmentedControl::new(&CHECKERS.map(Checker::short), shown)
+        .fit()
+        .label("Checker")
+        .on_pick(|s: &mut State, i, _| s.show_checker(CHECKERS[i]))
+        .build(k)
+        .key("checks-checker");
+    let step = |key: &str, glyph: &'static Icon, action: Action| {
+        icon_button(c, key.into(), glyph, space::ROW_H, false)
+            .help(s.keymap.binding(action).name.clone())
+            .help_keys(s.keymap.caps(action))
+            .on_press(move |s: &mut State| s.run(action))
+    };
+    row().h(space::CONTROL)
+        .pl(12.0)
+        .pr(4.0)
+        .gap(4.0)
+        .items_center()
+        .child(text("Checks").font(ty::LABEL_STRONG).color(c.ink))
+        .child(spacer())
+        .child(switch)
+        .child(el().w(4.0))
+        .child(step("checks-previous", &PREVIOUS, Action::PrevMarker))
+        .child(step("checks-next", &NEXT, Action::NextMarker))
+        .child(
+            icon_button(c, "checks-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+                .help("Hide Checks")
+                .help_keys(s.keymap.caps(Action::ToggleChecks))
+                .on_press(|s: &mut State| s.run(Action::ToggleChecks)),
+        )
+}
+
+/// One severity of `OnSeverity`: its mark and badge count, pressed while the filter shows it.
+fn severity_toggle(s: &State, severity: Severity, bit: i32, (count, overflowed): (usize, bool), c: &Colors) -> El {
+    let on = s.checks.severities() & bit != 0;
+    let name = match severity {
+        Severity::Error => "errors",
+        Severity::Warning => "warnings",
+        Severity::Exclusion => "exclusions",
+    };
+    let figure = format!("{count}{}", if overflowed { "+" } else { "" });
+    row().key(format!("checks-show-{name}"))
+        .h(24.0)
+        .px(8.0)
+        .gap(6.0)
+        .items_center()
+        .radius(radius::TIP)
+        .fill(if on { c.active } else { Color::TRANSPARENT })
+        .hover(c.hover)
+        .cursor(Cursor::Pointer)
+        .motion(motion::FAST)
+        .role("checkbox")
+        .checked(on)
+        .label(format!("Show {name}"))
+        .focusable(true)
+        .help(if on { format!("Hide {name}") } else { format!("Show {name}") })
+        .on_press(move |s: &mut State| s.toggle_severity(bit))
+        .child(el().size(10.0, 10.0).center().opacity(if on { 1.0 } else { 0.45 }).child(severity_mark(severity, c)))
+        .child(text(figure).font(ty::FIGURE).color(if on { c.ink } else { c.ink_muted }))
+}
+
+fn filter(s: &State, k: &Kit, c: &Colors) -> El {
+    let available = s.engine.as_ref().is_some_and(|engine| match s.checks.shown {
+        Checker::Electrical => engine.design().schematic.is_some(),
+        Checker::Design => engine.design().board.is_some(),
+    });
+    let action = if s.checks.shown == Checker::Design { Action::RunDrc } else { Action::RunErc };
+    let run = Button::new(format!("Run {}", s.checks.shown.short()))
+        .control_size(ControlSize::Small)
+        .disabled(!available || s.checks.running.is_some())
+        .help(s.keymap.binding(action).name.clone())
+        .on_press(move |s: &mut State| s.run(action))
+        .build(k)
+        .key("checks-run");
+    let badges = s.checks.badges().unwrap_or([(0, false); 3]);
+    let marks = [(Severity::Error, RPT_SEVERITY_ERROR), (Severity::Warning, RPT_SEVERITY_WARNING), (Severity::Exclusion, RPT_SEVERITY_EXCLUSION)];
+    row().h(space::ROW_H + 4.0)
+        .px(space::ROW_PAD)
+        .gap(2.0)
+        .items_center()
+        .children(marks.into_iter().zip(badges).map(|((severity, bit), badge)| severity_toggle(s, severity, bit, badge, c)))
+        .child(spacer())
+        .child(run)
+}
+
+/// The options of the DRC window: its two check boxes and the "Report all errors for each track" item of its menu.
+fn options(s: &State, k: &Kit) -> El {
+    let busy = s.checks.running.is_some();
+    let option = |label: &str, on: bool, flip: fn(&mut State)| {
+        Checkbox::new(on).label(label).disabled(busy).on_toggle(move |s: &mut State| flip(s)).build(k)
+    };
+    col().px(space::ROW_PAD + 4.0)
+        .pb(4.0)
+        .gap(2.0)
+        .child(option("Refill all zones before performing DRC", s.checks.refill_zones, |s| s.checks.refill_zones ^= true))
+        .child(option("Test for parity between PCB and schematic", s.checks.test_footprints, |s| s.checks.test_footprints ^= true))
+        .child(option("Report all errors for each track", s.checks.report_all_track_errors, |s| s.checks.report_all_track_errors ^= true))
+}
+
+/// `DIALOG_DRC::AdvancePhase` and the gauge while a check runs, with its Cancel button.
+fn progress(s: &State, k: &Kit, c: &Colors) -> Option<El> {
+    let running = s.checks.running.as_ref()?;
+    let phase = running.progress.message();
+    let phase = if phase.is_empty() { "Starting\u{2026}".to_owned() } else { phase };
+    let cancel = Button::new(if running.progress.is_cancelled() { "Canceling\u{2026}" } else { "Cancel" })
+        .variant(ButtonVariant::Ghost)
+        .control_size(ControlSize::Small)
+        .disabled(running.progress.is_cancelled())
+        .help(s.keymap.binding(Action::CancelCheck).name.clone())
+        .on_press(|s: &mut State| s.run(Action::CancelCheck))
+        .build(k)
+        .key("checks-cancel");
+    Some(
+        col().key("checks-progress")
+            .px(12.0)
+            .pb(12.0)
+            .gap(4.0)
+            .child(text(phase).font(ty::LABEL).color(c.ink).wrap())
+            .child(row().gap(10.0).items_center().child(Progress::new(running.progress.fraction().map(|f| f as f32)).build(k).label(format!("{} progress", running.checker.short())).grow(1.0)).child(cancel)),
+    )
 }
 
 fn violation_row(s: &State, v: &Violation, c: &Colors) -> El {
     let id = v.id;
     let selected = s.ui.selected_violation == Some(id);
-    row().h(space::ROW_H)
+    row().key(row_key(id))
+        .h(space::ROW_H)
         .px(space::ROW_PAD)
         .gap(10.0)
         .items_center()
@@ -216,19 +186,127 @@ fn violation_row(s: &State, v: &Violation, c: &Colors) -> El {
         .motion(motion::FAST)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut State| s.travel_to_violation(id))
+        .on_secondary_press(move |s: &mut State, at, _| edit::marker_menu(s, id, [at.x, at.y]))
+        .help(v.message.clone())
         .child(el().size(10.0, 10.0).center().child(severity_mark(v.severity, c)))
-        .child(text(v.rule.clone()).font(ty::LABEL).color(c.ink).truncate().shrink())
+        .child(text(v.rule.clone()).font(ty::LABEL).color(if v.severity == Severity::Exclusion { c.ink_muted } else { c.ink }).truncate().shrink())
         .child(spacer())
         .child(text(subject(s, v)).font(ty::LABEL).color(c.ink_muted).truncate().max_w(120.0))
 }
 
-/// The reference of the component that the first item belongs to, else the first item's description.
+/// The reference of the symbol or footprint that the first item belongs to, else the first item's description.
 fn subject(s: &State, v: &Violation) -> String {
-    let component = v.ids.first().and_then(|id| s.doc.components.iter().find(|c| c.symbols.iter().any(|r| r.id == *id)));
-    component.map_or_else(|| v.items.first().cloned().unwrap_or_default(), |c| c.reference.clone())
+    let id = v.ids.first();
+    let component = id.and_then(|id| s.doc.components.iter().find(|c| c.symbols.iter().any(|r| r.id == *id))).map(|c| c.reference.clone());
+    let footprint = || {
+        let (id, (_, board)) = (id?, s.engine.as_ref()?.design().board.as_ref()?);
+        board.footprints.iter().find(|fp| fp.uuid == *id || fp.pads.iter().any(|pad| pad.uuid == *id)).map(|fp| fp.reference().to_owned())
+    };
+    component.or_else(footprint).unwrap_or_else(|| v.items.first().cloned().unwrap_or_default())
 }
 
-fn detail(v: &Violation, c: &Colors) -> El {
+/// KiCad's notebook pages as tabs: each names its page over the count of its title, and the shown page carries a rule.
+fn page_tabs(s: &State, c: &Colors) -> El {
+    let shown = s.checks.page();
+    let tab = |section: Section| {
+        let on = section == shown;
+        let ink = if on { c.ink } else { c.ink_muted };
+        col().key(format!("checks-page-{section:?}"))
+            .pt(4.0)
+            .gap(2.0)
+            .radius(radius::TIP)
+            .hover(c.hover)
+            .cursor(Cursor::Pointer)
+            .motion(motion::FAST)
+            .role("tab")
+            .checked(on)
+            .label(format!("{} {}", section.full_title(), s.checks.count(section)))
+            .focusable(true)
+            .help(section.full_title())
+            .on_press(move |s: &mut State| s.show_page(section))
+            .child(text(section.title()).font(ty::MICRO).color(ink).px(6.0))
+            .child(text(s.checks.count(section)).font(ty::FIGURE).color(ink).px(6.0))
+            .child(el().h(2.0).w_full().mt(2.0).radius(1.0).fill(if on { c.accent } else { Color::TRANSPARENT }).motion(motion::FAST))
+    };
+    row().key("checks-pages").px(space::ROW_PAD).pb(4.0).gap(4.0).role("tablist").children(s.checks.pages().iter().map(|&section| tab(section)))
+}
+
+fn ignored_row(s: &State, index: usize, c: &Colors) -> El {
+    let title = s.checks.ignored().get(index).map(|text| text.trim_start_matches([' ', '\u{2022}']).to_owned()).unwrap_or_default();
+    row().key(format!("checks-ignored-{index}"))
+        .h(space::ROW_H)
+        .px(space::ROW_PAD)
+        .gap(10.0)
+        .items_center()
+        .radius(radius::ROW)
+        .hover(c.hover)
+        .on_secondary_press(move |s: &mut State, at, _| edit::ignored_menu(s, index, [at.x, at.y]))
+        .help("Right-click to change the severity of this test")
+        .child(el().size(10.0, 10.0).center().child(el().size(6.0, 1.5).radius(0.75).fill(c.ink_muted)))
+        .child(text(title).font(ty::LABEL).color(c.ink_muted).truncate().shrink())
+}
+
+fn list_row(s: &State, i: usize) -> El {
+    let c = &s.theme.c;
+    match s.checks.rows[i] {
+        Row::Marker(id) => match s.doc.violations.iter().find(|v| v.id == id) {
+            Some(v) => violation_row(s, v, c),
+            None => el().h(space::ROW_H),
+        },
+        Row::Ignored(index) => ignored_row(s, index, c),
+    }
+}
+
+fn list_key(s: &State, i: usize) -> String {
+    match s.checks.rows[i] {
+        Row::Marker(id) => row_key(id),
+        Row::Ignored(index) => format!("checks-ignored-{index}"),
+    }
+}
+
+/// The exclusion comment in edit: the text field, and the buttons that keep or drop it.
+fn comment_field(s: &State, v: &Violation, k: &Kit) -> Option<El> {
+    let edit = edit::comment_of(s, v.id)?;
+    let keep = if edit.excluded { "Save comment" } else { "Exclude with comment" };
+    let field = TextInput::new(&edit.edit)
+        .placeholder("Exclusion comment")
+        .label("Exclusion comment")
+        .width(None)
+        .on_edit(|s: &mut State| &mut s.checks.comment.as_mut().expect("the comment shows while it is in edit").edit)
+        .on_submit(|s: &mut State, _| edit::commit_comment(s))
+        .on_key(|s: &mut State, ev: &rune::KeyEvent, _| {
+            let cancel = ev.key == Key::Escape && s.checks.comment.is_some();
+            if cancel {
+                s.checks.comment = None;
+            }
+            cancel
+        })
+        .build(k)
+        .key(edit::COMMENT_FIELD);
+    let keep = Button::new(keep).control_size(ControlSize::Small).on_press(|s: &mut State| edit::commit_comment(s)).build(k).key("checks-comment-keep");
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(|s: &mut State| s.checks.comment = None).build(k).key("checks-comment-cancel");
+    Some(col().gap(6.0).child(field).child(row().gap(4.0).child(keep).child(cancel)))
+}
+
+/// The actions of the marker's menu that one press does: exclusion, its comment, and delete.
+fn marker_actions(s: &State, v: &Violation, k: &Kit) -> El {
+    let id = v.id;
+    let excluded = v.severity == Severity::Exclusion;
+    let button = |key: &str, label: &str, pick: CheckPick| {
+        Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(move |s: &mut State| edit::pick_now(s, pick.clone())).build(k).key(key.to_owned())
+    };
+    let first = if excluded { button("checks-include", "Remove exclusion", CheckPick::RemoveExclusion(id)) } else { button("checks-exclude", "Exclude", CheckPick::Exclude(id)) };
+    let commented = s.checks.node(id).and_then(|node| node.comment.as_ref()).is_some();
+    row().gap(2.0)
+        .child(first)
+        .child(button("checks-comment", if commented { "Edit comment" } else { "Add comment" }, CheckPick::Comment(id)))
+        .child(spacer())
+        .child(button("checks-delete", "Delete", CheckPick::Delete(id)))
+}
+
+fn detail(s: &State, v: &Violation, k: &Kit, c: &Colors) -> El {
+    let comment = s.checks.node(v.id).and_then(|node| node.comment.clone());
+    let editing = comment_field(s, v, k);
     col().key("violation-detail")
         .mx(4.0)
         .mb(4.0)
@@ -240,67 +318,131 @@ fn detail(v: &Violation, c: &Colors) -> El {
         .child(text(v.rule.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap())
         .child(text(v.message.clone()).font(ty::LABEL).color(c.ink).wrap())
         .children(v.items.iter().map(|item| text(item.clone()).font(ty::LABEL).color(c.ink_muted).wrap()))
-}
-
-fn header(s: &State, c: &Colors) -> El {
-    let (errors, warnings) = (s.doc.errors(), s.doc.warnings());
-    let count = |n: usize, severity: Severity| row().gap(6.0).items_center().child(severity_mark(severity, c)).child(text(n.to_string()).font(ty::FIGURE).color(c.ink));
-    let ran = s.checked.is_some();
-    row().h(space::CONTROL)
-        .pl(12.0)
-        .pr(4.0)
-        .gap(12.0)
-        .items_center()
-        .child(text("Checks").font(ty::LABEL_STRONG).color(c.ink))
-        .children(ran.then(|| count(errors, Severity::Error)))
-        .children(ran.then(|| count(warnings, Severity::Warning)))
-        .child(spacer())
-        .child(
-            icon_button(c, "checks-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
-                .help("Hide Checks")
-                .help_keys(s.keymap.caps(Action::ToggleChecks))
-                .on_press(|s: &mut State| s.run(Action::ToggleChecks)),
-        )
+        .children(if editing.is_none() { comment.map(|comment| text(comment).font(ty::LABEL).color(c.ink_muted).wrap()) } else { None })
+        .children(editing.or_else(|| Some(marker_actions(s, v, k))))
 }
 
 fn note(title: &str, line: String, c: &Colors) -> El {
     col().px(12.0).pb(12.0).gap(4.0).child(text(title.to_owned()).font(ty::LABEL).color(c.ink)).child(text(line).font(ty::LABEL).color(c.ink_muted).wrap())
 }
 
-pub fn row_key(id: u32) -> String {
-    format!("violation{id}")
+/// Why the shown page lists nothing.
+fn empty_page(s: &State) -> &'static str {
+    match s.checks.page() {
+        Section::Ignored => "No test is set to ignore.",
+        Section::Parity if s.checks.drc.as_ref().is_some_and(|f| !f.markers.footprint_tests_run) => {
+            "The parity test did not run. Check \u{201c}Test for parity between PCB and schematic\u{201d} and run DRC again."
+        }
+        _ if s.checks.hides_markers() => "The filter hides the markers of this page. Press a severity above to show them.",
+        Section::Unconnected => "Every connection is routed.",
+        _ => "No errors or warnings.",
+    }
 }
 
-/// The checks panel: the list scrolls, and shrinks to `MIN_ROWS` rows when the inspector above it is tall.
+/// `m_drcStatusBar` after a run: how long it took or when it was canceled, and the reason of an empty page.
+fn status(s: &State, k: &Kit, c: &Colors) -> Option<El> {
+    let (seconds, cancelled) = s.checks.finished()?;
+    let elapsed = if seconds >= 60.0 { format!("{} min {} s", seconds as u64 / 60, seconds as u64 % 60) } else { format!("{seconds:.2} s") };
+    let line = if cancelled { format!("Canceled after {elapsed}. The lists hold what the tests found before.") } else { format!("Completed in {elapsed}.") };
+    let line = if s.checks.rows.is_empty() { format!("{} {line}", empty_page(s)) } else { line };
+    let exclusions = s.checks.badges().is_some_and(|badges| badges[2].0 > 0);
+    let action = |key: &str, label: &str, pick: CheckPick| {
+        Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(move |s: &mut State| edit::pick_now(s, pick.clone())).build(k).key(key.to_owned())
+    };
+    let actions = row()
+        .flex_wrap()
+        .gap(2.0)
+        .child(action("checks-save", "Save report", CheckPick::Save))
+        .child(action("checks-delete-all", "Delete all markers", CheckPick::DeleteAll(false)))
+        .children(exclusions.then(|| action("checks-delete-everything", "Delete exclusions too", CheckPick::DeleteAll(true))));
+    Some(col().key("checks-status").px(12.0).pt(4.0).pb(10.0).gap(4.0).child(text(line).font(ty::LABEL).color(c.ink_muted).wrap()).child(actions))
+}
+
+fn list(s: &State, c: &Colors) -> El {
+    let hover = hovered(s, List::Checks);
+    let count = s.checks.rows.len();
+    let rows = col().key("violations").growth(GrowthSpec::default()).virtual_rows(count, space::ROW_H, |s: &State, i| list_key(s, i).into(), list_row);
+    let list = col().px(4.0).pb(4.0).child(glide(List::Checks, hover, space::ROW_H, count, [rows], c));
+    let height = |n: f32| space::ROW_H * n + 4.0;
+    list.shrink().min_h(height((count as f32).min(MIN_ROWS))).max_h(height(VISIBLE_ROWS)).scroll(ScrollSpec { stick_bottom: false })
+}
+
+/// The snapshot scenes of the checks panel.
+pub fn scene(s: &mut State, name: &str) {
+    match name {
+        "not-run" => s.show_checker(Checker::Design),
+        "filtered" => {
+            s.run(Action::RunErc);
+            s.toggle_severity(RPT_SEVERITY_ERROR);
+            s.toggle_severity(RPT_SEVERITY_WARNING);
+        }
+        "parity" => {
+            s.set_view(super::View::Board);
+            s.checks.test_footprints = true;
+            s.run(Action::RunDrc);
+            s.show_page(Section::Parity);
+        }
+        "ignored" => {
+            s.run(Action::RunErc);
+            s.show_page(Section::Ignored);
+        }
+        "detail" | "comment" | "excluded" | "menu" => marked(s, name),
+        _ => {}
+    }
+}
+
+fn marked(s: &mut State, name: &str) {
+    s.run(Action::RunErc);
+    s.wait_for_check();
+    let Some(id) = s.doc.violations.first().map(|v| v.id) else { return };
+    s.ui.selected_violation = Some(id);
+    match name {
+        "comment" => edit::pick_now(s, CheckPick::Comment(id)),
+        "excluded" => {
+            s.toggle_severity(RPT_SEVERITY_EXCLUSION);
+            edit::exclude(s, id, "Checked by hand on the bench");
+        }
+        "menu" => edit::marker_menu(s, id, [40.0, 160.0]),
+        _ => {}
+    }
+}
+
+/// The checks panel: the checker, the severity filter and the Run button, KiCad's DRC options, then the progress of
+/// a run or the list of the last result in sections. The list scrolls, and shrinks to `MIN_ROWS` rows when the
+/// inspector above it is tall.
 pub fn view(s: &State) -> El {
     let c = &s.theme.c;
-    let hover = hovered(s, List::Checks);
+    let k = panel_kit(c);
+    let shown = s.checks.shown;
     let selected = s.ui.selected_violation.and_then(|id| s.doc.violations.iter().find(|v| v.id == id));
-    let body = if let Some((checker, _)) = &s.check {
-        note("Checking", format!("The {} is running.", checker.name()), c)
-    } else if s.checked.is_none() {
-        let (erc, drc) = (&s.keymap.binding(Action::RunErc).name, &s.keymap.binding(Action::RunDrc).name);
-        note("No checks have run", format!("Run \u{201c}{erc}\u{201d} or \u{201c}{drc}\u{201d} from the command palette."), c)
-    } else if let (true, Some(checker)) = (s.doc.violations.is_empty(), s.checked) {
-        note("No violations", format!("The {} found no errors or warnings.", checker.name()), c)
+    let available = s.engine.as_ref().map(|engine| match shown {
+        Checker::Electrical => engine.design().schematic.is_some(),
+        Checker::Design => engine.design().board.is_some(),
+    });
+    let body = if let Some(progress) = progress(s, &k, c) {
+        progress
+    } else if available.is_none() {
+        note("No project", "Open a project to run its checks.".to_owned(), c)
+    } else if available == Some(false) {
+        let (title, what) = match shown {
+            Checker::Electrical => ("No schematic", "The project has no schematic to check. Open a project with a schematic to run the ERC."),
+            Checker::Design => ("No board", "The project has no board to check. Open a project with a board to run the DRC."),
+        };
+        note(title, what.to_owned(), c)
+    } else if !s.checks.ran() {
+        note("Not checked yet", format!("Run {} to show the {} markers here and on the canvas.", shown.short(), shown.name()), c)
     } else {
-        let count = s.doc.violations.len();
-        let rows = col().key("violations").growth(GrowthSpec::default()).virtual_rows(
-            count,
-            space::ROW_H,
-            |s: &State, i| row_key(s.doc.violations[i].id).into(),
-            |s: &State, i| violation_row(s, &s.doc.violations[i], &s.theme.c),
-        );
-        let list = col().px(4.0).pb(4.0).child(glide(List::Checks, hover, space::ROW_H, count, [rows], c));
-        let rows = |n: f32| space::ROW_H * n + 4.0;
-        list.shrink().min_h(rows((count as f32).min(MIN_ROWS))).max_h(rows(VISIBLE_ROWS)).scroll(ScrollSpec { stick_bottom: false })
+        let rows = (!s.checks.rows.is_empty()).then(|| list(s, c));
+        col().shrink().child(page_tabs(s, c)).children(rows).children(status(s, &k, c))
     };
+    let face = face(col(), "checks-face").shrink().child(header(s, &k, c)).child(filter(s, &k, c));
+    let face = if shown == Checker::Design && available == Some(true) { face.child(options(s, &k)) } else { face };
     surface(c)
         .key("checks")
         .w(super::inspector::WIDTH)
         .shrink()
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
-        .child(face(col(), "checks-face").shrink().child(header(s, c)).child(body))
-        .children(selected.map(|v| detail(v, c)))
+        .child(face.child(body))
+        .children(selected.map(|v| detail(s, v, &k, c)))
 }

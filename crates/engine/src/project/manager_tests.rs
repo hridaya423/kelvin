@@ -12,7 +12,7 @@ use super::tree::{FileKind, list_dir};
 use super::zip;
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from("D:/kelvin/tmp/project-manager/engine").join(name);
+    let dir = std::env::temp_dir().join(format!("kelvin-project-manager-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("the scratch folder is writable");
     dir

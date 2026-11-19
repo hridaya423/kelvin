@@ -62,6 +62,7 @@ fn normalize_to_int(value: f64, scale: f64) -> i32 {
 pub enum Host {
     Inspector,
     Layer(i32),
+    Viewer3d(i32),
 }
 
 /// The dialog's state: the colour it opened with, the new one, the default that the reset button takes, and the text
@@ -185,7 +186,7 @@ fn picker_mut(s: &mut State, host: Host) -> Option<&mut Picker> {
             Some(Popup::Color(picker)) => Some(picker),
             _ => None,
         },
-        Host::Layer(_) => s.ui.layer_picker.as_mut(),
+        Host::Layer(_) | Host::Viewer3d(_) => s.ui.layer_picker.as_mut(),
     }
 }
 
@@ -193,13 +194,14 @@ fn ok(s: &mut State, host: Host, tx: &mut Tx) {
     match host {
         Host::Inspector => s.apply_color(tx),
         Host::Layer(_) => s.apply_layer_color(),
+        Host::Viewer3d(_) => s.apply_viewer3d_color(),
     }
 }
 
 fn cancel(s: &mut State, host: Host, tx: &mut Tx) {
     match host {
         Host::Inspector => s.cancel_edit(tx),
-        Host::Layer(_) => s.ui.layer_picker = None,
+        Host::Layer(_) | Host::Viewer3d(_) => s.ui.layer_picker = None,
     }
 }
 
@@ -207,7 +209,7 @@ fn shown(color: &Color4d) -> Color {
     Color { r: color::srgb_decode(color.r as f32), g: color::srgb_decode(color.g as f32), b: color::srgb_decode(color.b as f32), a: color.a as f32 }
 }
 
-fn swatch(color: &Color4d, size: f32, c: &Colors) -> El {
+pub fn swatch(color: &Color4d, size: f32, c: &Colors) -> El {
     el().size(size, size).radius(radius::KEYCAP).fill(shown(color)).border(0.5, c.edge)
 }
 
@@ -229,7 +231,7 @@ fn field(picker: &Picker, channel: Channel, c: &Colors) -> El {
                     Some(Popup::Color(picker)) => Some(picker),
                     _ => None,
                 },
-                Host::Layer(_) => s.ui.layer_picker.as_mut(),
+                Host::Layer(_) | Host::Viewer3d(_) => s.ui.layer_picker.as_mut(),
             };
             match open {
                 Some(picker) => picker.field(channel),

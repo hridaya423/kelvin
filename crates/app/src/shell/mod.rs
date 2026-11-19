@@ -41,7 +41,6 @@ use std::time::Instant;
 
 use kelvin_app::canvas::{Canvas, FIT_MARGIN};
 use kelvin_engine::core::{Call, Diff, DocId, Engine};
-use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
@@ -55,9 +54,8 @@ pub use model::LayerId;
 pub use stage::canvases;
 pub use viewer3d::Viewer3dGpu;
 
-use checks::Checker;
 use keymap::{Action, Keymap, Preset};
-use model::{Document, Place, Units, length};
+use model::{Document, Units, length};
 use open::{Look, Opened, Opening};
 use pcb::{Connected, Pcb, spawn_connectivity, visible_layers};
 use sheets::Sheets;
@@ -130,6 +128,8 @@ pub struct Ui {
     pub panels: bool,
     pub layers_open: bool,
     pub inspector_open: bool,
+    /// Properties asks for the first editable row of the inspector to take the keyboard.
+    pub focus_properties: bool,
     pub checks_open: bool,
     pub hierarchy_open: bool,
     pub technical_open: bool,
@@ -172,9 +172,7 @@ pub struct State {
     pub cursor: LiveText,
     pub zoom: LiveText,
     pub agents: attach::Agents,
-    pub check: Option<(checks::Checker, checks::CheckRun)>,
-    /// The checker whose result the checks panel shows.
-    pub checked: Option<checks::Checker>,
+    pub checks: checks::Checks,
     pub tools: tools::Tools,
     pub calculator: Option<crate::calculator::Calculator>,
     connecting: Option<Receiver<Connected>>,
@@ -262,6 +260,7 @@ impl State {
                 panels: true,
                 layers_open: true,
                 inspector_open: true,
+                focus_properties: false,
                 checks_open: true,
                 hierarchy_open: true,
                 technical_open: false,
@@ -295,8 +294,7 @@ impl State {
             cursor: LiveText::new(""),
             zoom: LiveText::new(""),
             agents: attach::Agents::default(),
-            check: None,
-            checked: None,
+            checks: checks::Checks::default(),
             tools: tools::Tools::default(),
             calculator: None,
             connecting: None,
@@ -453,102 +451,6 @@ impl State {
         true
     }
 
-    /// Starts the electrical rules check on the open schematic.
-    fn run_erc(&mut self) {
-        if self.check.is_some() {
-            return;
-        }
-        let Some(loaded) = self.engine.as_ref().and_then(checks::erc_input) else {
-            self.toast("No schematic", "The electrical rules check needs a schematic.", false);
-            return;
-        };
-        self.ui.checks_open = true;
-        self.check = Some((Checker::Electrical, checks::spawn_erc(loaded, self.waker.clone())));
-    }
-
-    /// Starts the design rules check on the open board.
-    fn run_drc(&mut self) {
-        if self.check.is_some() {
-            return;
-        }
-        let engine = self.engine.as_ref();
-        let Some((path, board)) = engine.and_then(|e| e.design().board.clone()) else {
-            self.toast("No board", "The design rules check needs a board.", false);
-            return;
-        };
-        let project = engine.and_then(|e| e.project.as_ref()).map(|p| p.file.clone());
-        self.ui.checks_open = true;
-        self.check = Some((Checker::Design, checks::spawn_drc(path, board, project, self.waker.clone())));
-    }
-
-    /// Shows the result of a finished check. A headless run waits for it, so that strips are reproducible.
-    fn take_check(&mut self) -> bool {
-        let Some((checker, run)) = &self.check else { return false };
-        let checker = *checker;
-        let received = if rune::is_headless() { run.recv().map_err(|_| TryRecvError::Disconnected) } else { run.try_recv() };
-        let result = match received {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => Err("The check stopped before it finished.".into()),
-        };
-        self.check = None;
-        match result {
-            Ok((violations, markers)) => {
-                let (errors, warnings) = violations.iter().fold((0, 0), |(e, w), v| if v.severity == model::Severity::Error { (e + 1, w) } else { (e, w + 1) });
-                self.toast(checker.done(), format!("{errors} errors, {warnings} warnings."), false);
-                self.doc.violations = violations;
-                self.ui.selected_violation = None;
-                self.checked = Some(checker);
-                self.mark_board();
-                if checker == Checker::Electrical
-                    && let Some(sheets) = self.sheets.as_mut()
-                {
-                    sheets.markers = markers;
-                }
-                self.rebuild_sheet();
-            }
-            Err(message) => self.toast("Not checked", message, false),
-        }
-        true
-    }
-
-    /// Shows a marker on the board for each DRC violation that the checks panel lists.
-    fn mark_board(&mut self) {
-        let markers: Vec<(V2, model::Severity)> =
-            self.doc.violations.iter().filter(|v| v.place == Place::Board { marker: true }).map(|v| (v.at, v.severity)).collect();
-        if let Some(pcb) = self.pcb.as_mut() {
-            pcb.mark(&mut self.canvases[BOARD].scene, markers);
-        }
-    }
-
-    /// Selects the violation, shows its sheet or the board, and frames its items, as `DIALOG_ERC` and `DIALOG_DRC`
-    /// focus a marker.
-    pub fn travel_to_violation(&mut self, id: u32) {
-        self.ui.selected_violation = Some(id);
-        self.ui.checks_open = true;
-        let Some(v) = self.doc.violations.iter().find(|v| v.id == id).cloned() else { return };
-        let reach_nm = match &v.place {
-            Place::Sheet(path) => {
-                let Some(sheet) = self.sheets.as_ref().and_then(|s| s.entries.iter().position(|e| e.path == *path)) else { return };
-                self.set_view(View::Schematic);
-                self.go_to_sheet(sheet);
-                MARKER_REACH_NM / SCH_IU_NM
-            }
-            Place::Board { .. } => {
-                self.set_view(View::Board);
-                MARKER_REACH_NM
-            }
-        };
-        self.set_selection(v.ids.iter().copied().collect());
-        match self.selection_bounds() {
-            Some((lo, hi)) => self.probe_to(lo, hi, true),
-            None => {
-                let reach = V2::new(reach_nm, reach_nm);
-                self.probe_to(v.at - reach, v.at + reach, true);
-            }
-        }
-    }
-
     /// Reads the panels and the sheet again after the engine changed the design, and paints the board again when the
     /// change touched it.
     pub(crate) fn refresh(&mut self, board_changed: bool) {
@@ -589,6 +491,7 @@ impl State {
         self.rebuild_footprint(false);
         let ids = std::mem::take(&mut self.selected);
         self.set_selection(ids);
+        self.sync_check_settings();
     }
 
     /// Builds the board scene again, because an added or removed item shifts the indices that the scene keeps.
@@ -792,6 +695,9 @@ impl State {
             return;
         }
         let view = self.ui.view.canvas();
+        if self.ui.view == View::Board && tools::route_action(self, a) {
+            return;
+        }
         if self.ui.view == View::Gerber && self.gerbview_takes(a) {
             return;
         }
@@ -812,14 +718,25 @@ impl State {
             Action::TogglePanels => self.ui.panels = !self.ui.panels,
             Action::ToggleLayers => self.ui.layers_open = !self.ui.layers_open,
             Action::ToggleInspector => self.ui.inspector_open = !self.ui.inspector_open,
+            Action::Properties => {
+                if !self.shown_selection().is_empty() {
+                    self.ui.panels = true;
+                    self.ui.inspector_open = true;
+                    self.ui.focus_properties = true;
+                }
+            }
             Action::ToggleChecks => self.ui.checks_open = !self.ui.checks_open,
             Action::RunErc => self.run_erc(),
+            Action::CancelCheck => self.cancel_check(),
+            Action::PrevMarker => self.step_marker(false),
+            Action::NextMarker => self.step_marker(true),
             Action::HighlightNet => self.highlight_net_under_pointer(),
             Action::ClearHighlight => self.set_net(None),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
+            Action::EditLibFpInFpEditor => self.edit_library_footprint(),
             Action::ClearSelection => tools::cancel(self),
             Action::Measure => tools::start_measure(self),
             Action::SelectionTool => tools::selection_tool(self),
@@ -830,7 +747,7 @@ impl State {
             Action::Move => tools::start_move(self),
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
-            Action::ExportIdf | Action::ExportHyperlynx => self.export_board(a),
+            Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).collect(),
@@ -849,6 +766,7 @@ impl State {
             Action::Undo if tools::moving(self) => tools::cancel(self),
             Action::Undo => self.history(false),
             Action::Redo => self.history(true),
+            Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save => self.save(),
             Action::ZoomFit => self.fit(self.ui.view, true),
             Action::ZoomSelection => self.zoom_to_selection(true),
@@ -1039,7 +957,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     let connected = s.take_connected();
-    let checked = s.take_check();
+    let checked = s.take_check(tx);
     let versioned = s.vcs_take();
     let asked = crate::project_manager::poll(s, tx);
     let built = s.take_3d_build(now);
@@ -1059,6 +977,11 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     };
     let inspected = s.commit_blurred(tx);
     s.reveal_footprint(tx);
+    if std::mem::take(&mut s.ui.focus_properties)
+        && let Some(first) = s.editable().into_iter().next()
+    {
+        tx.focus_when_shown(inspector::cell_key(&first), true);
+    }
     opened || connected || checked || versioned || asked || built || called || ticked || detailed || tooled || gerbers || before != s.ui.toasts.len() || inspected
 }
 
@@ -1115,6 +1038,7 @@ fn left(s: &State, room: f32) -> Option<El> {
     match (s.ui.view, &s.sheets) {
         (View::Board, _) if !s.doc.layers.is_empty() => Some(if s.ui.layers_open { layers_panel::view(s, room) } else { layers_panel::collapsed(s) }),
         (View::Schematic, Some(sheets)) => Some(if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) }),
+        (View::Board3d, _) if s.viewer3d.built.is_some() => if s.viewer3d.panel_shown() { viewer3d::appearance::view(s, room) } else { Some(viewer3d::appearance::collapsed(s)) },
         _ => None,
     }
 }
@@ -1126,7 +1050,7 @@ fn right(s: &State, room: f32) -> El {
     if s.ui.view == View::Gerber {
         return gerbview::right(s, room - toasts::LANE, column);
     }
-    if matches!(s.ui.view, View::Board3d | View::Footprint) {
+    if s.ui.view == View::Board3d {
         return column;
     }
     if let Some(sel) = s.doc.selection.as_ref() {
@@ -1136,7 +1060,7 @@ fn right(s: &State, room: f32) -> El {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
     }
-    if matches!(s.opening, Opening::Ready) {
+    if matches!(s.opening, Opening::Ready) && s.ui.view != View::Footprint {
         column = column.child(if s.ui.checks_open { checks::view(s) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
     }
     column
@@ -1178,6 +1102,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
+        .children(viewer3d::appearance::overlay(s))
         .children(s.setup.as_ref().map(|d| crate::setup::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::project_manager::prompt(s))
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -1328,6 +1253,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.set_view(View::Board);
         s.run(Action::RunDrc);
     }),
+    ("checks-not-run", |s| checks::scene(s, "not-run")),
+    ("checks-filtered", |s| checks::scene(s, "filtered")),
+    ("checks-parity", |s| checks::scene(s, "parity")),
+    ("checks-ignored", |s| checks::scene(s, "ignored")),
+    ("checks-detail", |s| checks::scene(s, "detail")),
+    ("checks-comment", |s| checks::scene(s, "comment")),
+    ("checks-excluded", |s| checks::scene(s, "excluded")),
+    ("checks-menu", |s| checks::scene(s, "menu")),
     ("palette-recent", palette::scenes::recent),
     ("palette-engine", palette::scenes::engine),
     ("palette-disabled", palette::scenes::disabled),
@@ -1358,6 +1291,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("inspect-text-edit", |s| inspector::scene(s, "text", true)),
     ("inspect-symbol", |s| inspector::scene(s, "symbol", false)),
     ("inspect-symbol-edit", |s| inspector::scene(s, "symbol", true)),
+    ("inspect-symbol-field", |s| inspector::scene(s, "symbol-field", true)),
     ("inspect-label", |s| inspector::scene(s, "label", false)),
     ("inspect-label-edit", |s| inspector::scene(s, "label", true)),
     ("inspect-sheet", |s| inspector::scene(s, "sheet", false)),
@@ -1481,6 +1415,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::V3dViewBottom);
     }),
     ("3d-turned", |s| turned_3d(s, &[])),
+    ("3d-appearance", |s| s.run(Action::View3d)),
+    ("3d-appearance-presets", |s| {
+        s.run(Action::View3d);
+        s.viewer3d.presets_open = true;
+    }),
+    ("3d-appearance-collapsed", |s| {
+        s.run(Action::View3d);
+        s.run(Action::V3dShowLayersManager);
+    }),
     ("3d-grid", |s| turned_3d(s, &[Action::V3dGrid10mm])),
     ("3d-bboxes", |s| turned_3d(s, &[Action::V3dShowBboxes])),
     ("3d-cad", |s| turned_3d(s, &[Action::V3dMaterialCad])),
@@ -1609,6 +1552,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-open", |s| footprint_editor::scene(s, "open")),
     ("footprint-filter", |s| footprint_editor::scene(s, "filter")),
     ("footprint-no-match", |s| footprint_editor::scene(s, "no-match")),
+    ("footprint-edited", |s| footprint_editor::scene(s, "edited")),
+    ("footprint-menu", |s| footprint_editor::scene(s, "menu")),
+    ("footprint-menu-file", |s| footprint_editor::scene(s, "menu-file")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

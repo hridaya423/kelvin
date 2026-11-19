@@ -899,6 +899,7 @@ impl State {
             Action::InspectClearance => self.inspect_clearance(),
             Action::InspectConstraints => self.inspect_constraints(),
             Action::DiffFootprint => self.diff_selected_footprint(),
+            Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
             Action::HighContrastToggle => self.toggle_high_contrast(),
             Action::HighContrastCycle => self.cycle_high_contrast(),

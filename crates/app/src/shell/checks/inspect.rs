@@ -3,6 +3,7 @@
 
 use kelvin_engine::pcb::drc::code::DrcCode;
 use kelvin_engine::pcb::drc::inspection::{InspectKind, Inspector};
+use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
 
 use super::super::model::Units;
@@ -131,24 +132,35 @@ pub fn pages(reply: &Value) -> Vec<InspectPage> {
         .unwrap_or_default()
 }
 
-/// What the inspection of a violation offers, by the test of the violation: `InspectDRCErrorMenuText`.
-pub fn kind_of(code: &str) -> Option<&'static str> {
+const COMPARE_FOOTPRINT: &str = "Compare Footprint with Library";
+const COMPARE_SYMBOL: &str = "Compare Symbol with Library";
+
+/// What the inspection of a violation offers, by the test of the violation: `InspectDRCErrorMenuText` and
+/// `InspectERCErrorMenuText`.
+pub fn kind_of(shown: Checker, code: &str) -> Option<&'static str> {
+    if shown == Checker::Electrical {
+        return (code == "lib_symbol_mismatch").then_some(COMPARE_SYMBOL);
+    }
     match Inspector::inspect_menu_kind(DrcCode::from_settings_key(code)?)? {
         InspectKind::Clearance => Some("Clearance Resolution"),
         InspectKind::Constraints => Some("Constraints Resolution"),
-        InspectKind::DiffFootprint => Some("Compare Footprint with Library"),
+        InspectKind::DiffFootprint => Some(COMPARE_FOOTPRINT),
     }
 }
 
 impl State {
-    fn inspect_args(&self) -> Value {
-        let layer = self.doc.layer(self.doc.active_layer).map(|l| l.name.clone()).unwrap_or_else(|| "F.Cu".to_owned());
-        json!({ "layer": layer, "units": if self.doc.cursor.units == Units::Mil { "mils" } else { "mm" } })
+    fn frame_args(&self, mut args: Value, layer: bool) -> Value {
+        let object = args.as_object_mut().expect("the arguments are an object");
+        if layer {
+            let name = self.doc.layer(self.doc.active_layer).map(|l| l.name.clone()).unwrap_or_else(|| "F.Cu".to_owned());
+            object.insert("layer".to_owned(), json!(name));
+        }
+        object.insert("units".to_owned(), json!(if self.doc.cursor.units == Units::Mil { "mils" } else { "mm" }));
+        args
     }
 
-    fn show_inspection(&mut self, title: &str, query: &str, mut args: Value, marker: Option<u32>) {
-        let (Some(engine), Some(extra)) = (self.engine.as_ref(), self.inspect_args().as_object().cloned()) else { return };
-        args.as_object_mut().expect("the arguments are an object").extend(extra);
+    fn show_inspection(&mut self, title: &str, query: &str, args: Value, marker: Option<u32>) {
+        let Some(engine) = self.engine.as_ref() else { return };
         match engine.query(query, &args) {
             Ok(reply) => {
                 let pages = pages(&reply);
@@ -159,22 +171,21 @@ impl State {
         }
     }
 
-    /// `InspectDRCError` for the violation `id` of the DRC.
+    /// `InspectDRCError` and `InspectERCError` for the violation `id`.
     pub fn inspect_violation(&mut self, id: u32) {
         let Some(subject) = self.checks.subject(id) else { return };
-        let Some(kind) = kind_of(subject.code) else { return };
-        if self.checks.shown != Checker::Design {
-            return;
-        }
+        let Some(kind) = kind_of(self.checks.shown, subject.code) else { return };
         let Some(violation) = self.doc.violations.iter().find(|v| v.id == id) else { return };
-        let items: Vec<String> = violation.ids.iter().map(|id| id.to_string()).collect();
-        if kind == "Compare Footprint with Library" {
-            if let Some(first) = violation.ids.first() {
-                self.diff_footprint(*first, Some(id));
+        let Some(first) = violation.ids.first().copied() else { return };
+        match kind {
+            COMPARE_FOOTPRINT => self.diff_footprint(first, Some(id)),
+            COMPARE_SYMBOL => self.diff_symbol(first, Some(id)),
+            _ => {
+                let items: Vec<String> = violation.ids.iter().map(|id| id.to_string()).collect();
+                let args = self.frame_args(json!({ "code": subject.code, "items": items }), true);
+                self.show_inspection(kind, "board.inspect_violation", args, Some(id));
             }
-            return;
         }
-        self.show_inspection(kind, "board.inspect_violation", json!({ "code": subject.code, "items": items }), Some(id));
     }
 
     /// `InspectClearance` for the two selected items.
@@ -187,7 +198,8 @@ impl State {
             self.toast("Clearance resolution", "Select two items, then run Clearance Resolution.", false);
             return;
         }
-        self.show_inspection("Clearance Resolution", "board.inspect_clearance", json!({ "a": ids[0], "b": ids[1] }), None);
+        let args = self.frame_args(json!({ "a": ids[0], "b": ids[1] }), true);
+        self.show_inspection("Clearance Resolution", "board.inspect_clearance", args, None);
     }
 
     /// `InspectConstraints` for the one selected item.
@@ -200,23 +212,37 @@ impl State {
             self.toast("Constraints resolution", "Select a single item, then run Constraints Resolution.", false);
             return;
         }
-        self.show_inspection("Constraints Resolution", "board.inspect_constraints", json!({ "item": ids[0] }), None);
+        let args = self.frame_args(json!({ "item": ids[0] }), false);
+        self.show_inspection("Constraints Resolution", "board.inspect_constraints", args, None);
     }
 
     /// `DiffFootprint` for the footprint `id`.
-    pub fn diff_footprint(&mut self, footprint: kelvin_engine::kiid::Kiid, marker: Option<u32>) {
-        self.show_inspection("Compare Footprint with Library", "board.diff_footprint", json!({ "item": footprint.to_string() }), marker);
+    pub fn diff_footprint(&mut self, footprint: Kiid, marker: Option<u32>) {
+        let args = self.frame_args(json!({ "item": footprint.to_string() }), false);
+        self.show_inspection(COMPARE_FOOTPRINT, "board.diff_footprint", args, marker);
     }
-}
 
-impl State {
     /// `DiffFootprint` for the one selected footprint.
     pub fn diff_selected_footprint(&mut self) {
-        let ids: Vec<kelvin_engine::kiid::Kiid> = self.selected.iter().copied().collect();
+        let ids: Vec<Kiid> = self.selected.iter().copied().collect();
         if self.ui.view != View::Board || ids.len() != 1 {
             self.toast("Compare footprint", "Select a footprint to diff with its library equivalent.", false);
             return;
         }
         self.diff_footprint(ids[0], None);
+    }
+
+    /// `DiffSymbol` for the symbol `id`.
+    pub fn diff_symbol(&mut self, symbol: Kiid, marker: Option<u32>) {
+        self.show_inspection(COMPARE_SYMBOL, "sch.diff_symbol", json!({ "item": symbol.to_string() }), marker);
+    }
+
+    /// `DiffSymbol` for the first selected symbol.
+    pub fn diff_selected_symbol(&mut self) {
+        let Some(symbol) = self.selected.iter().copied().find(|id| self.doc.components.iter().any(|c| c.symbols.iter().any(|s| s.id == *id))) else {
+            self.toast("Compare symbol", "Select a symbol to diff against its library equivalent.", false);
+            return;
+        };
+        self.diff_symbol(symbol, None);
     }
 }

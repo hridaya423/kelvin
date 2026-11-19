@@ -166,7 +166,7 @@ pub fn marker_menu(s: &mut State, id: u32, row: [f32; 4]) {
         }
     }
     rows.push(Row::Separator);
-    if let Some(kind) = (s.checks.shown == Checker::Design).then(|| super::inspect::kind_of(subject.code)).flatten() {
+    if let Some(kind) = super::inspect::kind_of(s.checks.shown, subject.code) {
         rows.push(item(kind, CheckPick::Inspect(id)));
         rows.push(Row::Separator);
     }

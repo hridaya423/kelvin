@@ -317,7 +317,7 @@ fn marker_actions(s: &State, v: &Violation, k: &Kit) -> El {
     };
     let first = if excluded { button("checks-include", "Remove exclusion", CheckPick::RemoveExclusion(id)) } else { button("checks-exclude", "Exclude", CheckPick::Exclude(id)) };
     let commented = s.checks.node(id).and_then(|node| node.comment.as_ref()).is_some();
-    let inspect = (s.checks.shown == Checker::Design).then(|| s.checks.subject(id)).flatten().and_then(|subject| inspect::kind_of(subject.code));
+    let inspect = s.checks.subject(id).and_then(|subject| inspect::kind_of(s.checks.shown, subject.code));
     row().flex_wrap()
         .gap(2.0)
         .child(first)

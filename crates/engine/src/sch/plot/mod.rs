@@ -23,6 +23,7 @@ use crate::sch::{bbox, tree};
 
 use crate::font::Metrics;
 use crate::geom::V2;
+use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::plot::{Plotter, RenderSettings};
 use crate::project::project_file::{NetClass, SchematicDrawing};
@@ -33,6 +34,7 @@ use crate::settings::layer_ids::*;
 use super::common::{Color, LineStyle};
 use super::hierarchy::{Schematic, SheetPath};
 use super::items::LineLayer;
+use super::label::Label;
 use super::screen::{SchItem, Screen};
 use super::symbol::Transform;
 
@@ -340,6 +342,9 @@ pub struct PlotContext<'a> {
     pub project: &'a ProjectInfo,
     pub sheet_list: &'a [usize],
     pub earlier_sheet_lists: &'a [Vec<usize>],
+    /// `EDA_TEXT::GetTextBox` of each label's text, by screen index and label, as the plot of the first sheet in
+    /// `sheet_list` that shows the screen caches it.
+    pub label_text_boxes: &'a BTreeMap<(usize, Kiid), Box2I>,
 }
 
 impl PlotContext<'_> {
@@ -349,6 +354,16 @@ impl PlotContext<'_> {
 
     pub fn screen(&self) -> &Screen {
         &self.schematic.screens[self.sheet().screen].screen
+    }
+
+    /// `EDA_TEXT::GetTextBox` of `label`'s text in the plot. `EESCHEMA_JOBS_HANDLER::JobExportPlot` clears the box
+    /// caches before it plots, and the cache key is the line and the draw position, so a label of a screen that several
+    /// sheets show keeps the box of the first sheet that plots it, whatever text it shows later.
+    pub fn plotted_label_text_box(&self, label: &Label, shown: &str) -> Box2I {
+        match self.label_text_boxes.get(&(self.sheet().screen, label.uuid)) {
+            Some(text_box) => *text_box,
+            None => bbox::label_text_box(label, shown, self),
+        }
     }
 
     pub fn variant(&self) -> &str {

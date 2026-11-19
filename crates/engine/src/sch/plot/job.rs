@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::drawing_sheet::{self as ds, Clock, PageSizeType, ProjectVars, SheetContext, build_draw_items};
 use crate::geom::V2;
+use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
 use crate::geom::vector2d::V2D;
 use crate::jobs::{ExportSchPlot, SchPageSize, SchPlotFormat, SchPlotLevel};
@@ -24,6 +25,8 @@ use crate::font::strings::{ExpandFlags, expand_text_vars};
 use crate::project::env_vars::Environment;
 use crate::project::{Project, user_settings_dir};
 use crate::sch::eeschema_helpers::load_schematic;
+use crate::kiid::Kiid;
+use crate::sch::bbox::label_text_box;
 use crate::sch::label::LabelKind;
 use crate::sch::common::KiidPath;
 use crate::sch::hierarchy::{LoadError, Schematic, SheetPath, compare_page_num};
@@ -78,6 +81,8 @@ pub struct SchPlotSession {
     pub sheet_list: Vec<usize>,
     /// The `sheetList` of each plot of `ExportSchPlot::earlier_plots`.
     pub earlier_sheet_lists: Vec<Vec<usize>>,
+    /// `PlotContext::label_text_boxes`.
+    pub label_text_boxes: BTreeMap<(usize, Kiid), Box2I>,
     /// Messages at error severity, which make the job fail after it plots.
     pub errors: Vec<String>,
 }
@@ -127,6 +132,7 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     let mut session = session_for(job, root_file, project, schematic, loaded.top_names);
     session.connectivity = connectivity;
     session.page_refs = session.recompute_intersheet_refs();
+    session.label_text_boxes = session.first_label_text_boxes();
     Ok(session)
 }
 
@@ -238,6 +244,7 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
         schematic,
         sheet_list,
         earlier_sheet_lists,
+        label_text_boxes: BTreeMap::new(),
         project: project_info,
         environment: project.map_or_else(Environment::from_process, |project| project.environment),
         page_refs: BTreeMap::new(),
@@ -324,7 +331,22 @@ impl SchPlotSession {
             project: &self.project,
             sheet_list: &self.sheet_list,
             earlier_sheet_lists: &self.earlier_sheet_lists,
+            label_text_boxes: &self.label_text_boxes,
         }
+    }
+
+    /// The text box of each label as the plot of the first sheet in `sheet_list` that shows its screen computes it.
+    fn first_label_text_boxes(&self) -> BTreeMap<(usize, Kiid), Box2I> {
+        let mut boxes = BTreeMap::new();
+        for &sheet in &self.sheet_list {
+            let ctx = self.context(sheet);
+            for item in &ctx.screen().items {
+                if let SchItem::Label(label) = item {
+                    boxes.entry((ctx.sheet().screen, label.uuid)).or_insert_with(|| label_text_box(label, &label_shown_text(label, &ctx), &ctx));
+                }
+            }
+        }
+        boxes
     }
 
     /// `SCHEMATIC::RecomputeIntersheetRefs`, the page references map.

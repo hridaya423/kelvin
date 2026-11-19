@@ -375,13 +375,13 @@ pub fn symbol_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, unit: i32, ctx: &Pl
     bbox
 }
 
-/// `SCH_HIERLABEL::GetBodyBoundingBox`, which a sheet pin shares.
-pub(super) fn hier_body_bbox(text: &EdaText, shown: &str, ctx: &PlotContext) -> Box2I {
+/// `SCH_HIERLABEL::GetBodyBoundingBox`, which a sheet pin shares, with `text_box` from `EDA_TEXT::GetTextBox`.
+pub(super) fn hier_body_bbox(text: &EdaText, text_box: Box2I, ctx: &PlotContext) -> Box2I {
     let pen = effective_text_pen_width(text, 0);
     let margin = ki_round(ctx.settings.text_offset_ratio * text.size.y as f64);
     let (mut x, mut y) = (text.pos.x, text.pos.y);
     let height = text.size.y + pen + margin;
-    let length = eda_text::text_box(text, shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics).width() as i32 + height;
+    let length = text_box.width() as i32 + height;
     let dangling = 12 * MILS;
     let (dx, dy) = match crate::sch::label::spin_style(text) {
         crate::sch::label::SpinStyle::Left => {
@@ -427,13 +427,23 @@ fn label_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
     bbox
 }
 
+/// `EDA_TEXT::GetTextBox` of a label's text.
+pub(crate) fn label_text_box(label: &Label, shown: &str, ctx: &PlotContext) -> Box2I {
+    eda_text::text_box(&label.text, shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics)
+}
+
 /// `GetBodyBoundingBox` of a label: the label without its fields.
-pub(super) fn label_body_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
-    let text = &label.text;
+fn label_body_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
     let shown = crate::sch::plot::label::label_shown_text(label, ctx);
+    label_body_bbox_of(label, label_text_box(label, &shown, ctx), ctx)
+}
+
+/// `GetBodyBoundingBox` of a label whose text box is `text_box`.
+pub(super) fn label_body_bbox_of(label: &Label, text_box: Box2I, ctx: &PlotContext) -> Box2I {
+    let text = &label.text;
     match label.kind {
         LabelKind::Local => {
-            let mut rect = eda_text::text_box(text, &shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics);
+            let mut rect = text_box;
             rect.offset(V2::new(0, -ki_round(ctx.settings.text_offset_ratio * text.size.y as f64)));
             let pen = effective_text_pen_width(text, 0);
             rect.inflate(pen, pen);
@@ -447,10 +457,10 @@ pub(super) fn label_body_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
             rect.merge_point(text.pos);
             rect
         }
-        LabelKind::Hierarchical => hier_body_bbox(text, &shown, ctx),
+        LabelKind::Hierarchical => hier_body_bbox(text, text_box, ctx),
         LabelKind::Global | LabelKind::Directive => {
             let mut b = Box2I::default();
-            for p in crate::sch::plot::label::label_shape_points(label, &shown, ctx) {
+            for p in crate::sch::plot::label::label_shape_points(label, text_box, ctx) {
                 b.merge_point(p);
             }
             let half = effective_text_pen_width(text, 0) / 2;

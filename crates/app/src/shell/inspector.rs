@@ -152,8 +152,8 @@ fn field(s: &State, name: &str, c: &Colors) -> El {
 fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     let d = &s.ui.inspect;
     let editing = d.row.as_deref() == Some(p.name.as_str()) && s.draft_live();
-    let name = text(p.name.clone()).font(ty::LABEL).color(c.ink_muted).w(NAME_WIDTH).truncate().help_when_truncated(p.name.clone());
-    let base = row().key(cell_key(&p.name)).h(space::ROW_H).px(space::ROW_PAD).gap(8.0).items_center().radius(radius::ROW).child(name);
+    let name = text(p.name.clone()).font(ty::LABEL).color(c.ink_muted).w(NAME_WIDTH).shrink().wrap();
+    let base = row().key(cell_key(&p.name)).min_h(space::ROW_H).px(space::ROW_PAD).py(2.0).gap(8.0).items_center().radius(radius::ROW).child(name);
     let line = match &p.edit {
         Edit::ReadOnly(reason) => {
             let shown = el().grow(1.0).min_w(0.0).child(value(s, p, c.ink_muted, c));

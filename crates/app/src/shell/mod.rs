@@ -648,30 +648,43 @@ impl State {
         }
     }
 
-    pub(crate) fn engine_call(&mut self, call: Call) {
-        let Some(engine) = self.engine.as_mut() else { return };
+    /// The call as one history step: the description of the step and the number of items it changed, or the refusal.
+    pub(crate) fn engine_apply(&mut self, call: Call) -> Result<Option<(String, usize)>, String> {
+        let Some(engine) = self.engine.as_mut() else { return Ok(None) };
         match engine.apply_batch(&[call]) {
-            Ok(applied) if applied.diff.is_empty() => {}
+            Ok(applied) if applied.diff.is_empty() => Ok(None),
             Ok(applied) => {
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 let board = self.touches_board(&applied.diff);
-                self.toast(applied.description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true);
                 self.refresh(board);
+                Ok(Some((applied.description, count)))
             }
-            Err(error) => self.toast("Not done", error.error.to_string(), false),
+            Err(error) => Err(error.error.to_string()),
         }
     }
 
-    fn history(&mut self, redo: bool) {
-        let Some(engine) = self.engine.as_mut() else { return };
+    pub(crate) fn engine_call(&mut self, call: Call) {
+        match self.engine_apply(call) {
+            Ok(Some((description, count))) => self.toast(description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true),
+            Ok(None) => {}
+            Err(error) => self.toast("Not done", error, false),
+        }
+    }
+
+    /// One step of the history back or forward: the description of the step, or why there is none.
+    pub(crate) fn history_apply(&mut self, redo: bool) -> Result<String, &'static str> {
+        let Some(engine) = self.engine.as_mut() else { return Err("No project is open.") };
         let applied = if redo { engine.redo() } else { engine.undo() };
-        match applied {
-            Some(applied) => {
-                let board = self.touches_board(&applied.diff);
-                self.toast(if redo { "Redone" } else { "Undone" }, applied.description, false);
-                self.refresh(board);
-            }
-            None => self.toast(if redo { "Nothing to redo" } else { "Nothing to undo" }, "The history has no step in that direction.", false),
+        let Some(applied) = applied else { return Err("The history has no step in that direction.") };
+        let board = self.touches_board(&applied.diff);
+        self.refresh(board);
+        Ok(applied.description)
+    }
+
+    fn history(&mut self, redo: bool) {
+        match self.history_apply(redo) {
+            Ok(description) => self.toast(if redo { "Redone" } else { "Undone" }, description, false),
+            Err(reason) => self.toast(if redo { "Nothing to redo" } else { "Nothing to undo" }, reason, false),
         }
     }
 
@@ -1526,6 +1539,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-filter", crate::fields_table::scenes::filter),
     ("symbol-fields-table-edit", crate::fields_table::scenes::edit),
+    ("symbol-fields-table-edited", crate::fields_table::scenes::edited),
+    ("symbol-fields-table-field", crate::fields_table::scenes::field),
+    ("symbol-fields-table-mandatory", crate::fields_table::scenes::mandatory),
+    ("symbol-fields-table-none", crate::fields_table::scenes::none),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-group", crate::setup::rule_editor::scenes::group),
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),

@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/menubar_pcb_editor.cpp, pcbnew/menubar_footprint_editor.cpp and eeschema/menubar.cpp, with EDA_BASE_FRAME::AddStandardHelpMenu.
+// Port of KiCad 10.0.8 pcbnew/menubar_pcb_editor.cpp, pcbnew/menubar_footprint_editor.cpp, eeschema/menubar.cpp and eeschema/symbol_editor/menubar_symbol_editor.cpp, with EDA_BASE_FRAME::AddStandardHelpMenu.
 
 use kelvin_engine::action::find_action;
 use kelvin_render::pcb::HighContrastMode;
@@ -510,6 +510,100 @@ pub const SCHEMATIC: &[Menu] = &[
 ];
 
 /// `FOOTPRINT_EDIT_FRAME::doReCreateMenuBar`.
+pub const SYMBOL: &[Menu] = &[
+    Menu(
+        "File",
+        &[
+            A("common.Control.newLibrary"),
+            A("common.Control.addLibrary"),
+            A("eeschema.SymbolLibraryControl.saveLibraryAs"),
+            A("eeschema.SymbolLibraryControl.newSymbol"),
+            A("eeschema.EditorControl.editLibSymbolWithSymbolEditor"),
+            Sep,
+            A("common.Control.save"),
+            A("eeschema.SymbolLibraryControl.saveSymbolAs"),
+            A("eeschema.SymbolLibraryControl.saveSymbolCopyAs"),
+            A("common.Control.saveAll"),
+            A("common.Control.revert"),
+            Sep,
+            S("Import", &[L("eeschema.SymbolLibraryControl.importSymbol", "Symbol..."), L("eeschema.EditorControl.importGraphics", "Graphics...")]),
+            S(
+                "Export",
+                &[
+                    L("eeschema.SymbolLibraryControl.exportSymbol", "Symbol..."),
+                    L("eeschema.SymbolLibraryControl.exportSymbolView", "View as PNG..."),
+                    L("eeschema.SymbolLibraryControl.exportSymbolAsSVG", "Symbol as SVG..."),
+                ],
+            ),
+            Sep,
+            A("eeschema.InteractiveEdit.symbolProperties"),
+            Sep,
+            Close,
+        ],
+    ),
+    Menu(
+        "Edit",
+        &[
+            A("common.Interactive.undo"),
+            A("common.Interactive.redo"),
+            Sep,
+            A("common.Interactive.cut"),
+            A("common.Interactive.copy"),
+            A("common.Interactive.copyAsText"),
+            A("common.Interactive.paste"),
+            A("common.Interactive.delete"),
+            A("common.Interactive.duplicate"),
+            Sep,
+            A("common.Interactive.selectAll"),
+            A("common.Interactive.unselectAll"),
+            Sep,
+            A("common.Interactive.find"),
+            A("common.Interactive.findAndReplace"),
+            Sep,
+            A("eeschema.InteractiveEdit.pinTable"),
+            A("eeschema.SymbolLibraryControl.updateSymbolFields"),
+        ],
+    ),
+    Menu(
+        "View",
+        &[
+            S("Panels", &[A("common.Control.showProperties"), A("common.Control.showLibraryTree")]),
+            Sep,
+            A("common.Control.showSymbolBrowser"),
+            Sep,
+            A("common.Control.zoomInCenter"),
+            A("common.Control.zoomOutCenter"),
+            A("common.Control.zoomFitScreen"),
+            A("common.Control.zoomTool"),
+            A("common.Control.zoomRedraw"),
+            Sep,
+            A("eeschema.SymbolLibraryControl.showHiddenPins"),
+            A("eeschema.SymbolLibraryControl.showHiddenFields"),
+            A("eeschema.EditorControl.togglePinAltIcons"),
+        ],
+    ),
+    Menu(
+        "Place",
+        &[
+            A("eeschema.SymbolDrawing.placeSymbolPin"),
+            A("eeschema.SymbolDrawing.placeSymbolText"),
+            A("eeschema.SymbolDrawing.drawSymbolTextBox"),
+            A("eeschema.InteractiveDrawing.drawRectangle"),
+            A("eeschema.InteractiveDrawing.drawCircle"),
+            A("eeschema.InteractiveDrawing.drawArc"),
+            A("eeschema.InteractiveDrawing.drawBezier"),
+            A("eeschema.SymbolDrawing.drawSymbolLines"),
+            A("eeschema.SymbolDrawing.drawSymbolPolygon"),
+        ],
+    ),
+    Menu("Inspect", &[A("common.Control.showDatasheet"), Sep, A("eeschema.InspectionTool.checkSymbol")]),
+    Menu(
+        "Preferences",
+        &[A("common.SuiteControl.configurePaths"), A("common.SuiteControl.showSymbolLibTable"), A("common.SuiteControl.openPreferences"), Sep, Language],
+    ),
+    HELP,
+];
+
 pub const FOOTPRINT: &[Menu] = &[
     Menu(
         "File",
@@ -754,6 +848,7 @@ pub fn bar(s: &State) -> &'static [Menu] {
         View::Board3d => VIEWER3D,
         View::Board | View::Gerber => BOARD,
         View::Footprint => FOOTPRINT,
+        View::Symbol => SYMBOL,
     }
 }
 
@@ -820,7 +915,7 @@ mod tests {
     #[test]
     fn every_check_item_is_on_a_menu_bar() {
         let mut all = Vec::new();
-        for bar in [BOARD, SCHEMATIC, VIEWER3D, FOOTPRINT] {
+        for bar in [BOARD, SCHEMATIC, VIEWER3D, FOOTPRINT, SYMBOL] {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
         }
         let missing: Vec<_> = CHECKS.iter().filter(|name| !all.contains(name)).collect();
@@ -829,7 +924,7 @@ mod tests {
 
     #[test]
     fn every_menu_item_is_a_kicad_action() {
-        for bar in [BOARD, SCHEMATIC, VIEWER3D, FOOTPRINT] {
+        for bar in [BOARD, SCHEMATIC, VIEWER3D, FOOTPRINT, SYMBOL] {
             let mut all = Vec::new();
             for menu in bar {
                 names(menu.1, &mut all);
@@ -842,6 +937,6 @@ mod tests {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
             all.len()
         };
-        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT)), (158, 126, 83));
+        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (158, 126, 83, 62));
     }
 }

@@ -7,12 +7,13 @@ use super::model::length;
 use super::{State, View, icons, viewer3d};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-const SEGMENTS: [(View, &str, &str, f32, Action); 5] = [
+const SEGMENTS: [(View, &str, &str, f32, Action); 6] = [
     (View::Board, "Board", "Show the board", 64.0, Action::ViewBoard),
     (View::Schematic, "Schematic", "Show the schematic", 88.0, Action::ViewSchematic),
     (View::Gerber, "Gerber", "Show the gerber", 68.0, Action::ViewGerber),
     (View::Board3d, "3D", "Show the board in 3D", 44.0, Action::View3d),
     (View::Footprint, "Footprint", "Edit library footprints", 84.0, Action::FootprintEditor),
+    (View::Symbol, "Symbol", "Edit library symbols", 68.0, Action::SymbolEditor),
 ];
 
 fn switch(s: &State, c: &Colors) -> El {
@@ -50,7 +51,7 @@ pub fn identity(s: &State) -> El {
         .gap(10.0)
         .child(icon(&icons::MARK, 16.0).color(c.ink))
         .child(text(if s.doc.project.is_empty() { "Kelvin".to_owned() } else { s.doc.project.clone() }).font(ty::LABEL_STRONG).color(c.ink))
-        .children(s.doc.dirty.then(|| el().size(6.0, 6.0).radius(3.0).fill(c.ink_muted).help("Unsaved changes").help_keys(s.keymap.caps(Action::Save))))
+        .children(unsaved(s).then(|| el().size(6.0, 6.0).radius(3.0).fill(c.ink_muted).help("Unsaved changes").help_keys(s.keymap.caps(Action::Save))))
         .children(crate::vcs::branch_pill(s))
         .child(el().size(0.5, 16.0).fill(c.rule))
         .child(switch(s, c))
@@ -97,6 +98,7 @@ pub fn status(s: &State) -> El {
         View::Gerber => s.gerbview.loaded() > 0,
         View::Board3d => s.viewer3d.built.is_some(),
         View::Footprint => s.footprint_editor.pcb.is_some(),
+        View::Symbol => s.symbol_editor.drawn,
     };
     let left = row()
         .gap(20.0)
@@ -121,7 +123,7 @@ pub fn status(s: &State) -> El {
         .children(sheet.map(|t| text(t).font(ty::LABEL).color(c.ink_muted)))
         .children(viewer3d::status(s))
         .child(text(s.keymap.preset.name()).font(ty::LABEL).color(c.ink_muted))
-        .children(s.engine.is_some().then(|| text(if s.doc.dirty { "Edited" } else { "Saved" }).font(ty::LABEL).color(c.ink_muted)));
+        .children(s.engine.is_some().then(|| text(if unsaved(s) { "Edited" } else { "Saved" }).font(ty::LABEL).color(c.ink_muted)));
     row().key("status")
         .h(space::STATUS_H)
         .px(space::EDGE)
@@ -133,3 +135,7 @@ pub fn status(s: &State) -> El {
         .child(right)
 }
 
+
+fn unsaved(s: &State) -> bool {
+    s.doc.dirty || s.symbol_editor.edited
+}

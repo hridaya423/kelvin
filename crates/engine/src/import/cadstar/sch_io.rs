@@ -11,16 +11,12 @@ use super::parts_lib_parser::check_file_header;
 use super::sch_loader::load_parts_lib;
 
 pub const FORMAT_NAME: &str = "CADSTAR Schematic Archive";
-/// The footprint library of `ensureLoadedLibrary` when no `fplib` property names one.
 const FP_LIB_NAME: &str = "cadstarpcblib";
 
-/// `CanReadLibrary`: the extension `lib` and the header of a CADSTAR parts library.
 pub fn can_read_library(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lib")) && check_file_header(path)
 }
 
-/// `EnumerateSymbolLib` without properties, as `SCH_IO_MGR::ConvertLibrary` calls it: `ensureLoadedLibrary` keeps one
-/// symbol of each name, in name order.
 pub fn enumerate_symbol_lib(library_path: &Path, log: &mut WxLog) -> Result<Vec<LibSymbol>> {
     let csafn = find_csa_file(library_path)?;
     let mut lib_cache = BTreeMap::new();
@@ -30,8 +26,6 @@ pub fn enumerate_symbol_lib(library_path: &Path, log: &mut WxLog) -> Result<Vec<
     Ok(lib_cache.into_values().collect())
 }
 
-/// The archive that `ensureLoadedLibrary` takes when no `csa` property names one: `<library>.csa`, else `symbol.csa`,
-/// else the first `.csa` file of the library's folder.
 fn find_csa_file(library_path: &Path) -> Result<PathBuf> {
     let same_name = library_path.with_extension("csa");
     if same_name.is_file() {
@@ -47,7 +41,6 @@ fn find_csa_file(library_path: &Path) -> Result<PathBuf> {
     })
 }
 
-/// `wxDir::FindFirst( folder, "*.csa", wxDIR_FILES | wxDIR_HIDDEN )` on NTFS, which lists names in upper-case order.
 fn find_first_csa(folder: &Path) -> Option<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(folder)
         .ok()?

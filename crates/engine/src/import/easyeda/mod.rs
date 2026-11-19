@@ -10,7 +10,6 @@ pub mod sch_parser;
 pub mod structs;
 pub mod zip;
 
-/// `IO_ERROR`: the message KiCad reports.
 #[derive(Debug, Clone, PartialEq)]
 pub struct IoError(pub String);
 

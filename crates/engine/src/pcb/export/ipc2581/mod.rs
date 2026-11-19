@@ -26,7 +26,6 @@ use xml::{NodeId, XmlDoc};
 
 use super::{DateTime, Reporter, Severity};
 
-/// The properties that `DIALOG_EXPORT_2581::GenerateFile` passes to `SaveBoard`.
 #[derive(Debug, Clone)]
 pub struct Ipc2581Options {
     pub units: Ipc2581Units,
@@ -49,7 +48,6 @@ enum AuxLayerType {
     Capping,
 }
 
-/// A board item that a pad set or a drill set holds: a via by its index in `Board::tracks`, or a pad.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HoleItem {
     Via(usize),
@@ -104,7 +102,6 @@ struct Ipc2581Writer<'a> {
     reporter: Reporter,
 }
 
-/// `wxString::FromCDouble( aVal, aPrecision )`, then `floatVal`'s trimming of trailing zeros.
 fn float_val(value: f64, sigfig: usize) -> String {
     let mut text = format!("{value:.sigfig$}");
     while text.ends_with("00") {
@@ -116,7 +113,6 @@ fn float_val(value: f64, sigfig: usize) -> String {
     text
 }
 
-/// `IPC-2581B` names allow letters, digits and `_\-.+><`.
 fn acceptable_in_version_b(c: char) -> bool {
     c.is_ascii_alphanumeric() || "_\\-.+><".contains(c)
 }
@@ -129,7 +125,6 @@ impl<'a> Ipc2581Writer<'a> {
         text.chars().map(|c| if acceptable_in_version_b(c) { c } else { '_' }).collect()
     }
 
-    /// `genString`: a unique element name for the text, the same one on every call with the same text and prefix.
     fn gen_string(&mut self, text: &str, prefix: Option<&str>) -> String {
         let key = match prefix {
             Some(prefix) => format!("{prefix}:{text}"),
@@ -184,7 +179,6 @@ impl<'a> Ipc2581Writer<'a> {
         self.doc.add_attribute(node, name, value);
     }
 
-    /// `addXY`: KiCad's y axis points down, IPC-2581's up.
     fn add_xy(&mut self, node: NodeId, point: V2, names: Option<(&str, &str)>) {
         let (x_name, y_name) = names.unwrap_or(("x", "y"));
         let x = self.float_val(self.scale * point.x as f64);
@@ -295,7 +289,6 @@ impl<'a> Ipc2581Writer<'a> {
         ecad
     }
 
-    /// `SaveBoard` up to `wxXmlDocument::Save`.
     fn save_board(&mut self) -> String {
         self.root = self.generate_xml_header();
         self.generate_content_section();
@@ -322,8 +315,6 @@ impl<'a> Ipc2581Writer<'a> {
     }
 }
 
-/// `PCB_IO_IPC2581::SaveBoard`: the XML text. `board_name` is the board file name without its extension; `now` is
-/// `wxDateTime::Now().FormatISOCombined()`. The reporter holds the messages that `Report` leaves.
 pub fn write_ipc2581(board: &Board, connectivity: &ConnectivityData, board_name: &str, options: &Ipc2581Options, now: &DateTime) -> (String, Reporter) {
     let (units_str, scale) = match options.units {
         Ipc2581Units::Mm => ("MILLIMETER", 1.0 / IU_PER_MM),

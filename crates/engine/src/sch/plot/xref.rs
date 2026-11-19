@@ -16,7 +16,6 @@ use crate::sch::symbol::{Symbol, SymbolPin, Variant};
 
 use super::PlotContext;
 
-/// The attribute that the tokens `EXCLUDE_FROM_BOM`, `EXCLUDE_FROM_BOARD`, `EXCLUDE_FROM_SIM` and `DNP` show.
 #[derive(Clone, Copy)]
 pub(super) enum Attribute {
     ExcludedFromBom,
@@ -36,7 +35,6 @@ impl Attribute {
         }
     }
 
-    /// The token's value: the attribute's name when it is set, else nothing.
     pub(super) fn shown(self, set: bool) -> String {
         if !set {
             return String::new();
@@ -68,7 +66,6 @@ impl Attribute {
         self.pick(area.excluded_from_bom, area.excluded_from_board, area.excluded_from_sim, area.dnp)
     }
 
-    /// `SCH_SYMBOL::GetExcludedFromBOM( aInstance, aVariantName )` and the others.
     fn of_symbol(self, symbol: &Symbol, instance: &[Kiid], variant: &str) -> bool {
         let own = self.pick(symbol.excluded_from_bom, symbol.excluded_from_board, symbol.excluded_from_sim, symbol.dnp);
         if variant.is_empty() {
@@ -78,7 +75,6 @@ impl Attribute {
         instance.and_then(|instance| instance.variants.get(variant)).map_or(own, |variant| self.of_variant(variant))
     }
 
-    /// `SCH_SHEET::GetExcludedFromBOM( aInstance, aVariantName )` and the others.
     fn of_sheet(self, sheet: &Sheet, instance: &[Kiid], variant: &str) -> bool {
         let own = self.pick(sheet.excluded_from_bom, sheet.excluded_from_board, sheet.excluded_from_sim, sheet.dnp);
         if variant.is_empty() {
@@ -89,7 +85,6 @@ impl Attribute {
     }
 }
 
-/// The pin functions of `SCH_SYMBOL::ResolveTextVar`, which take a pin number in parentheses.
 const PIN_FUNCTIONS: [&str; 9] = [
     "SHORT_NET_NAME(",
     "NET_NAME(",
@@ -102,7 +97,6 @@ const PIN_FUNCTIONS: [&str; 9] = [
     "UNIT(",
 ];
 
-/// `SCH_PIN::GetAlternates` of a library pin as the pin functions list them.
 fn alt_list(pin: &Pin) -> String {
     pin.alternates.keys().cloned().collect::<Vec<_>>().join(", ")
 }
@@ -115,15 +109,12 @@ fn instance_lib_pin<'l>(pin: &SymbolPin, lib: Option<&'l LibSymbol>) -> Option<&
 }
 
 impl<'a> PlotContext<'a> {
-    /// The symbols on the screen of the hierarchy sheet `index`.
     fn sheet_symbols(&self, index: usize) -> impl Iterator<Item = &'a Symbol> + use<'a> {
         let schematic = self.schematic;
         let screen = &schematic.screens[schematic.hierarchy[index].screen].screen;
         screen.items.iter().filter_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol) } else { None })
     }
 
-    /// `SCH_SHEET_LIST::ResolveItem`: the first sheet of the hierarchy whose screen holds the item, with the item, or
-    /// with `None` when the identifier is that of a pin, a sheet pin or a table cell.
     fn resolve_item(&self, uuid: Kiid) -> Option<(usize, Option<&SchItem>)> {
         for (index, entry) in self.schematic.hierarchy.iter().enumerate() {
             for item in &self.schematic.screens[entry.screen].screen.items {
@@ -144,9 +135,6 @@ impl<'a> PlotContext<'a> {
         None
     }
 
-    /// `SCHEMATIC::ResolveCrossReference`: `${REF:FIELD}` and `${REF:FIELD:VARIANT}` of a symbol named by its reference
-    /// or by its identifier path, and `${ID:TOKEN}` of a sheet. Every symbol case resolves the token, to an error text
-    /// when the symbol or its field is missing.
     pub(super) fn resolve_cross_reference(&self, token: &mut String, depth: i32) -> bool {
         let Some((reference, remainder)) = token.split_once(':').map(|(a, b)| (a.to_string(), b.to_string())) else { return false };
         let path: Vec<Option<Kiid>> = reference.split('/').filter(|step| !step.is_empty()).map(Kiid::parse).collect();
@@ -186,7 +174,6 @@ impl<'a> PlotContext<'a> {
         }
     }
 
-    /// The field or function `field_name` of a cross-referenced symbol on the current sheet.
     fn symbol_field(&self, symbol: &Symbol, field_name: &str, variant_name: &str, depth: i32) -> String {
         let mut field = field_name.to_string();
         if self.resolve_symbol_token_in_variant(symbol, &mut field, variant_name, depth + 1) {
@@ -196,8 +183,6 @@ impl<'a> PlotContext<'a> {
         }
     }
 
-    /// The reference search of `ResolveCrossReference`: the symbol whose reference is `reference`, else the last one
-    /// whose reference is `reference` and one capital letter (a unit of a multi-unit symbol).
     fn resolve_reference_designator(&self, reference: &str, field_name: &str, variant_name: &str, depth: i32) -> String {
         let mut found = None;
         'sheets: for index in 0..self.schematic.hierarchy.len() {
@@ -220,12 +205,10 @@ impl<'a> PlotContext<'a> {
         }
     }
 
-    /// The unit of an instance pin: its library pin's unit, else the symbol's.
     fn instance_pin_unit(symbol: &Symbol, lib: Option<&LibSymbol>, pin: &SymbolPin) -> i32 {
         instance_lib_pin(pin, lib).map_or(symbol.unit, |lib_pin| lib_pin.unit)
     }
 
-    /// `SCH_SYMBOL::GetPins( aPath )`: the instance pins of the unit that the current sheet shows, and the common pins.
     fn sheet_pins<'s>(&self, symbol: &'s Symbol) -> impl Iterator<Item = &'s SymbolPin> {
         let lib = self.lib_symbol(symbol);
         let unit = self.symbol_unit(symbol);
@@ -235,7 +218,6 @@ impl<'a> PlotContext<'a> {
         })
     }
 
-    /// The net functions of an instance pin on the current sheet: `SHORT_NET_NAME`, `NET_NAME` and `NET_CLASS`.
     fn pin_net_function(&self, function: &str, pin: &SymbolPin) -> String {
         let Some(info) = self.net(pin.uuid).filter(|info| info.net.is_some()) else { return String::new() };
         if function.starts_with("SHORT_NET_NAME") {
@@ -247,8 +229,6 @@ impl<'a> PlotContext<'a> {
         }
     }
 
-    /// The pin functions of `SCH_SYMBOL::ResolveTextVar`: `NET_NAME(n)`, `PIN_NAME(n)`, `REFERENCE(n)` and the others,
-    /// for the pin numbered `n`. `None` when the token is no pin function.
     pub(super) fn pin_function(&self, symbol: &Symbol, token: &str) -> Option<String> {
         if !PIN_FUNCTIONS.iter().any(|function| token.starts_with(function)) {
             return None;
@@ -309,20 +289,15 @@ impl<'a> PlotContext<'a> {
         })
     }
 
-    /// The rule areas of the current screen that hold the box: `m_rule_areas_cache` of a symbol or a sheet.
     fn rule_areas_holding(&self, min: V2, max: V2) -> Vec<RuleArea<'_>> {
         screen_rule_areas(&self.screen().items).into_iter().filter(|area| area.collides_box(min, max)).collect()
     }
 
-    /// `SCH_SHEET_PATH::GetExcludedFromBOM( variant )` and the others, for the path prefix of length `len`: a sheet of
-    /// the path has the attribute.
     pub(super) fn path_attribute(&self, attribute: Attribute, len: usize, variant: &str) -> bool {
         let path = &self.sheet().path.0;
         (2..=len).any(|prefix| self.prefix_sheet(prefix).is_some_and(|sheet| attribute.of_sheet(sheet, &path[..prefix - 1], variant)))
     }
 
-    /// `SCH_ITEM::ResolveExcludedFromBOM` and the others of the sheet that ends the path prefix of length `len`, with
-    /// the path's own attribute (`SCH_SHEET::ResolveTextVar`).
     pub(super) fn sheet_attribute(&self, attribute: Attribute, len: usize) -> bool {
         let variant = self.variant();
         if self.path_attribute(attribute, len, variant) {
@@ -339,8 +314,6 @@ impl<'a> PlotContext<'a> {
         self.with_sheet(parent).rule_areas_holding(sheet.position, max).iter().any(|area| attribute.of_rule_area(area))
     }
 
-    /// The attribute tokens of `SCH_SYMBOL::ResolveTextVar`: the path's attribute, the symbol's own one in the variant,
-    /// or that of a rule area that holds the symbol.
     pub(super) fn symbol_attribute(&self, symbol: &Symbol, attribute: Attribute, variant: &str) -> bool {
         let path = &self.sheet().path.0;
         if self.path_attribute(attribute, path.len(), variant) || attribute.of_symbol(symbol, path, variant) {
@@ -351,7 +324,6 @@ impl<'a> PlotContext<'a> {
         self.rule_areas_holding(min, max).iter().any(|area| attribute.of_rule_area(area))
     }
 
-    /// The attribute tokens of a directive label: the attribute of a rule area that the label is attached to.
     pub(super) fn directive_attribute(&self, label: &Label, attribute: Attribute) -> bool {
         let areas = screen_rule_areas(&self.screen().items);
         areas.iter().filter(|area| area.directives.iter().any(|directive| directive.uuid == label.uuid)).any(|area| attribute.of_rule_area(area))

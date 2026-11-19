@@ -23,7 +23,6 @@ use super::settings::SchematicSettings;
 
 const SCH_IU_PER_MIL: f64 = 254.0;
 
-/// What the connection graph tells the painter about the items of one sheet of the hierarchy.
 #[derive(Clone, Debug, Default)]
 pub struct SheetNets {
     pub styles: HashMap<Kiid, NetStyle>,
@@ -41,8 +40,6 @@ impl SheetNets {
     }
 }
 
-/// The `SCHEMATIC_SETTINGS` intersheet reference format. Without a project value each takes the value-initialised
-/// `EESCHEMA_SETTINGS::m_Drawing` member, which no parameter loads: false or empty.
 struct IntersheetFormat {
     list_own_page: bool,
     format_short: bool,
@@ -62,8 +59,6 @@ impl IntersheetFormat {
     }
 }
 
-/// `SCHEMATIC::RecomputeIntersheetRefs` and the `INTERSHEET_REFS` case of `SCH_GLOBALLABEL::ResolveTextVar`, with
-/// every sheet of the hierarchy as the current sheet in turn.
 fn intersheet_refs(schematic: &Schematic, settings: &SchematicSettings, format: &IntersheetFormat, out: &mut [SheetNets]) {
     let shown = |sheet: usize, label: &Label| {
         let context = SheetContext::new(schematic, sheet, &settings.text_vars);
@@ -105,7 +100,6 @@ fn intersheet_refs(schematic: &Schematic, settings: &SchematicSettings, format: 
     }
 }
 
-/// The connection graph of `schematic` after `Recalculate`, handed to `f`.
 pub(super) fn with_graph<R>(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings, f: impl FnOnce(&ConnectionGraph) -> R) -> R {
     let mut aliases: HashMap<String, Vec<String>> = project.map(|p| p.bus_aliases().into_iter().collect()).unwrap_or_default();
     for screen in &schematic.screens {
@@ -126,7 +120,6 @@ pub(super) fn with_graph<R>(schematic: &Schematic, project: Option<&ProjectFile>
     f(&ConnectionGraph::recalculate(&design, table, aliases, item_orders))
 }
 
-/// The effective net class and the bus state of every connected item, for each entry of `schematic.hierarchy`.
 pub fn sheet_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings) -> Vec<SheetNets> {
     let mut out = with_graph(schematic, project, settings, |graph| graph_nets(schematic, project, settings, graph));
     intersheet_refs(schematic, settings, &IntersheetFormat::from_project(project), &mut out);
@@ -180,7 +173,6 @@ fn line_style(style: i64) -> LineStyle {
     }
 }
 
-/// Each value comes from the first class of the priority-ordered names that has it.
 fn effective_style(names: &str, settings: &NetSettings, default: &NetStyle) -> NetStyle {
     let classes: Vec<&NetClass> = names.split(',').filter_map(|name| settings.classes.iter().find(|c| c.name == name)).collect();
     let mils = |mils: f64| (mils * SCH_IU_PER_MIL).round() as i32;

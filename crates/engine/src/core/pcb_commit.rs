@@ -11,8 +11,6 @@ use super::commit::Picker;
 use super::design::{Design, DocId, Item, List, Slot};
 use super::pcb_item::BoardItem;
 
-/// The connected items of the board item at `slot`: a footprint's pads, a track or a via, a zone, or a shape. The
-/// connectivity adds only those on copper.
 fn connected(board: &Board, slot: Slot) -> Vec<ItemRef> {
     let index = slot.index as u32;
     match slot.list {
@@ -24,8 +22,6 @@ fn connected(board: &Board, slot: Slot) -> Vec<ItemRef> {
     }
 }
 
-/// Renames the connected items of `list` at index `from` and after by `delta`, so that each `ItemRef` names the same
-/// item after an insert or a removal before it.
 fn shift(data: &mut ConnectivityData, list: List, from: usize, delta: i32) {
     if !matches!(list, List::Footprints | List::Tracks | List::Zones | List::Drawings) {
         return;
@@ -45,7 +41,6 @@ fn shift(data: &mut ConnectivityData, list: List, from: usize, delta: i32) {
     data.algo.item_map = std::mem::take(&mut data.algo.item_map).into_iter().map(|(item, ids)| (moved(item), ids)).collect();
 }
 
-/// `BOARD::Add`: the item at `slot` is new, and `len` is the length of its list with it.
 pub(super) fn inserted(data: &mut ConnectivityData, board: &Board, slot: Slot, len: usize) {
     if slot.index + 1 < len {
         shift(data, slot.list, slot.index, 1);
@@ -55,7 +50,6 @@ pub(super) fn inserted(data: &mut ConnectivityData, board: &Board, slot: Slot, l
     }
 }
 
-/// `BOARD::Remove`, before the item at `slot` leaves its list of length `len`.
 pub(super) fn removing(data: &mut ConnectivityData, board: &Board, slot: Slot, len: usize) {
     for item in connected(board, slot) {
         data.remove(board, item);
@@ -65,22 +59,18 @@ pub(super) fn removing(data: &mut ConnectivityData, board: &Board, slot: Slot, l
     }
 }
 
-/// The first half of `CONNECTIVITY_DATA::Update` for the item at `slot`, before it changes: the old item leaves and
-/// marks its net dirty, as `MarkItemNetAsDirty( boardItemCopy )` does.
 pub(super) fn changing(data: &mut ConnectivityData, board: &Board, slot: Slot) {
     for item in connected(board, slot) {
         data.remove(board, item);
     }
 }
 
-/// The second half of `CONNECTIVITY_DATA::Update`, after the item at `slot` changed.
 pub(super) fn changed(data: &mut ConnectivityData, board: &Board, slot: Slot) {
     for item in connected(board, slot) {
         data.add(board, item);
     }
 }
 
-/// The board item that holds a connected item, and its slot.
 fn holder(item: ItemRef) -> Slot {
     match item {
         ItemRef::Pad { footprint, .. } => Slot { list: List::Footprints, index: footprint as usize },
@@ -101,9 +91,6 @@ fn set_net(item: &mut BoardItem, at: ItemRef, net: i32) {
     }
 }
 
-/// `CONNECTIVITY_DATA::RecalculateRatsnest( aCommit )` at the end of `BOARD_COMMIT::Push`. Net propagation stages each
-/// item whose net it changes into the commit (`propagateConnections` calls `aCommit->Modify`): an item that `pickers`
-/// already holds needs nothing more; another one gets a `Changed` picker with its net before.
 pub(super) fn recalculate(design: &mut Design, pickers: &mut Vec<Picker>) {
     if !pickers.iter().any(|picker| picker.doc() == Some(DocId::Board)) {
         return;

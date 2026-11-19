@@ -198,7 +198,6 @@ impl Gerbview {
         list::sort_slots(&mut self.slots, |&a, &b| list::before_by_z_order(files[a].image.file_function.as_ref(), files[b].image.file_function.as_ref()));
     }
 
-    /// `RemoveImage`: the slots after the removed one move up by one.
     fn remove_slot(&mut self, slot: usize) -> Option<load::Loaded> {
         let file = self.slots[slot].take()?;
         self.slots[slot..].rotate_left(1);
@@ -220,13 +219,11 @@ impl Gerbview {
         self.cleared = None;
     }
 
-    /// Adds every file in order and returns the slot of the first one that found room.
     fn add_all(&mut self, files: Vec<load::Loaded>) -> Option<usize> {
         let slots: Vec<usize> = files.into_iter().filter_map(|f| self.add(f)).collect();
         slots.first().copied()
     }
 
-    /// `LoadListOfGerberAndDrillFiles`, `unarchiveFiles` and `LoadGerberJobFile` once their files are read.
     fn apply(&mut self, steps: Vec<load::Step>) -> Vec<load::Report> {
         let mut reports = Vec::new();
         self.cleared = None;
@@ -263,8 +260,6 @@ impl Gerbview {
         reports
     }
 
-    /// The images bottom to top: the graphic layers from the last to the first, then the active layer, as
-    /// `SetTopLayer` orders the view.
     fn draw_order(&self) -> Vec<usize> {
         let active = self.slots.get(self.active).copied().flatten();
         let mut order: Vec<usize> = self.slots.iter().rev().flatten().copied().filter(|&f| Some(f) != active).collect();
@@ -272,8 +267,6 @@ impl Gerbview {
         order
     }
 
-    /// `UpdateXORLayers`: in XOR mode every image but the last visible one composes as a difference; the active
-    /// image counts as last only when it is the only visible one.
     fn diff_layers(&self) -> Vec<bool> {
         let mut diff = vec![self.xor; self.files.len()];
         let mut last = None;
@@ -297,8 +290,6 @@ impl Gerbview {
 }
 
 impl State {
-    /// The command line's files: read at once in a headless run, so that every snapshot shows them, else on a thread
-    /// once the window can be woken.
     pub fn queue_gerbers(&mut self, paths: Vec<PathBuf>) {
         self.ui.view = View::Gerber;
         self.gerbview.remember_directory(&paths);
@@ -318,7 +309,6 @@ impl State {
         }
     }
 
-    /// The shell's commands that the Gerber view answers itself.
     pub fn gerbview_takes(&mut self, a: Action) -> bool {
         match a {
             Action::ClearSelection => {
@@ -503,7 +493,6 @@ impl State {
         self.show_gerbers();
     }
 
-    /// The Gerber view's commands, as `GERBVIEW_CONTROL` and the layer widget's menu run them.
     pub fn run_gerbview(&mut self, a: Action) {
         let loaded = self.gerbview.loaded();
         let active = self.gerbview.active;

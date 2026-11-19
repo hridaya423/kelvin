@@ -24,7 +24,6 @@ use super::pcb::{
 use super::pcb_primitives::add_primitive_poly;
 use super::AltiumError;
 
-/// `AltiumRegionKind` as the `%d` of a message prints it.
 fn region_kind_number(kind: AltiumRegionKind) -> i32 {
     match kind {
         AltiumRegionKind::Unknown => -1,
@@ -45,7 +44,6 @@ fn poly_shape(set: &ShapePolySet, filled: bool, stroke: Stroke) -> Shape {
     shape
 }
 
-/// The outline and the holes of a region; `None` when the outline has fewer than three points.
 fn region_poly_set(elem: &ARegion6) -> Option<ShapePolySet> {
     let outline = shape_line_chain_from_altium_vertices(&elem.outline);
     if outline.point_count() < 3 {
@@ -486,7 +484,6 @@ impl AltiumPcb<'_> {
     }
 }
 
-/// `IsInnerCopperLayer`.
 pub fn is_inner_copper_layer(layer: PcbLayerId) -> bool {
     layer.is_copper() && layer != F_CU && layer != B_CU
 }

@@ -292,9 +292,6 @@ impl KicadIface<'_> {
     }
 }
 
-/// The track, via and differential-pair sizes that the board editor's size choices select: the size lists of the
-/// project (`m_TrackWidthList`, `m_ViasDimensionsList`, `m_DiffPairDimensionsList`), the chosen index in each, the
-/// custom sizes, and the two width flags that `ImportSizes` reads.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SizeChoice {
     pub track_widths: Vec<i32>,
@@ -326,8 +323,6 @@ pub struct DiffPairSize {
 }
 
 impl SizeChoice {
-    /// The constructor of `BOARD_DESIGN_SETTINGS` with the project's size lists, and `m_UseConnectedTrackWidth` from
-    /// the project's local settings.
     pub fn new(project: Option<&ProjectFile>, use_connected_track_width: bool) -> SizeChoice {
         let lists = project.map(ProjectFile::board_design_settings).unwrap_or_default();
         SizeChoice {
@@ -351,8 +346,6 @@ impl SizeChoice {
         }
     }
 
-    /// `CustomTrackWidthDialog` with OK: the given custom sizes, `UseCustomTrackViaSize( true )` and
-    /// `m_TempOverrideTrackWidth`.
     pub fn use_custom_sizes(&mut self, track_width: Option<i32>, via_diameter: Option<i32>, via_drill: Option<i32>) {
         if let Some(width) = track_width {
             self.custom_track_width = width;
@@ -367,14 +360,12 @@ impl SizeChoice {
         self.use_custom_track_via = true;
     }
 
-    /// The size menu's "Use Starting Track Width" (`ID_POPUP_PCB_SELECT_AUTO_WIDTH`).
     pub fn use_auto_width(&mut self) {
         self.use_custom_track_via = false;
         self.use_connected_track_width = true;
         self.temp_override_track_width = false;
     }
 
-    /// The size menu's "Use Net Class Values" (`ID_POPUP_PCB_SELECT_USE_NETCLASS_VALUES`).
     pub fn use_net_class_values(&mut self) {
         self.use_custom_track_via = false;
         self.use_connected_track_width = false;
@@ -382,7 +373,6 @@ impl SizeChoice {
         self.set_track_width_index(0);
     }
 
-    /// A track width of the size menu (`ID_POPUP_PCB_SELECT_WIDTH1` and the next ones).
     pub fn choose_track_width(&mut self, index: usize) {
         self.use_custom_track_via = false;
         self.temp_override_track_width = true;
@@ -451,34 +441,28 @@ impl SizeChoice {
         self.set_via_size_index(index);
     }
 
-    /// `SetTrackWidthIndex`.
     fn set_track_width_index(&mut self, index: usize) {
         self.track_width_index = index.min(self.track_widths.len().saturating_sub(1));
         self.use_custom_track_via = false;
     }
 
-    /// `SetViaSizeIndex`.
     fn set_via_size_index(&mut self, index: usize) {
         self.via_size_index = index.min(self.via_dimensions.len().saturating_sub(1));
         self.use_custom_track_via = false;
     }
 
-    /// `UseNetClassTrack`.
     pub fn use_net_class_track(&self) -> bool {
         self.track_width_index == 0 && !self.use_custom_track_via
     }
 
-    /// `UseNetClassVia`.
     pub fn use_net_class_via(&self) -> bool {
         self.via_size_index == 0 && !self.use_custom_track_via
     }
 
-    /// `UseNetClassDiffPair`.
     pub fn use_net_class_diff_pair(&self) -> bool {
         self.diff_pair_index == 0 && !self.use_custom_diff_pair
     }
 
-    /// `GetCurrentTrackWidth`.
     pub fn current_track_width(&self, default: &NetClass) -> i32 {
         if self.use_custom_track_via {
             self.custom_track_width
@@ -489,7 +473,6 @@ impl SizeChoice {
         }
     }
 
-    /// `GetCurrentViaSize`.
     pub fn current_via_size(&self, default: &NetClass) -> i32 {
         if self.use_custom_track_via {
             self.custom_via_size.diameter
@@ -500,7 +483,6 @@ impl SizeChoice {
         }
     }
 
-    /// `GetCurrentViaDrill`.
     pub fn current_via_drill(&self, default: &NetClass) -> i32 {
         let drill = if self.use_custom_track_via {
             self.custom_via_size.drill
@@ -512,7 +494,6 @@ impl SizeChoice {
         if drill > 0 { drill } else { -1 }
     }
 
-    /// `GetCurrentDiffPairWidth`.
     pub fn current_diff_pair_width(&self, default: &NetClass) -> i32 {
         if self.use_custom_diff_pair {
             self.custom_diff_pair.width
@@ -523,7 +504,6 @@ impl SizeChoice {
         }
     }
 
-    /// `GetCurrentDiffPairGap`.
     pub fn current_diff_pair_gap(&self, default: &NetClass) -> i32 {
         if self.use_custom_diff_pair {
             self.custom_diff_pair.gap
@@ -534,7 +514,6 @@ impl SizeChoice {
         }
     }
 
-    /// `GetCurrentDiffPairViaGap`.
     pub fn current_diff_pair_via_gap(&self, default: &NetClass) -> i32 {
         if self.use_custom_diff_pair {
             self.custom_diff_pair.via_gap

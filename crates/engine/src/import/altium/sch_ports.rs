@@ -36,8 +36,6 @@ fn horizontal_style(style: i32) -> bool {
 }
 
 impl SchLoader<'_> {
-    /// `SCH_SCREEN::IsTerminalPoint` for the wire and bus layers. Every label of an import still carries `IS_NEW`, so a
-    /// label never counts.
     pub fn is_terminal_point(&self, screen: usize, position: V2, layer: LineLayer) -> bool {
         let items = &self.screens[screen].screen.items;
         let line_on = |wanted: LineLayer| {
@@ -68,7 +66,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParsePort`: ports wait until the sheet is parsed, and a harness port waits for the second pass.
     pub fn parse_port(&mut self, port: AschPort) {
         if !port.harness_type.is_empty() {
             self.harness_ports_current_sheet.push(port);
@@ -77,7 +74,6 @@ impl SchLoader<'_> {
         self.parse_port_helper(&port);
     }
 
-    /// `ParsePortHelper`.
     pub fn parse_port_helper(&mut self, elem: &AschPort) {
         let start = elem.location + self.sheet_offset;
         let mut end = start;
@@ -157,7 +153,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParseNoERC`.
     pub fn parse_no_erc(&mut self, elem: &AschNoErc) {
         if elem.is_active && elem.suppress_all {
             let position = elem.location + self.sheet_offset;
@@ -165,7 +160,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParseNetLabel`.
     pub fn parse_net_label(&mut self, props: &Props) {
         let elem = AschNetLabel::new(props);
         let mut label = Label::new(LabelKind::Local);
@@ -175,7 +169,6 @@ impl SchLoader<'_> {
         self.append(SchItem::Label(label));
     }
 
-    /// `ParseBus`.
     pub fn parse_bus(&mut self, props: &Props) {
         let elem = AschBus::new(props);
         let offset = self.sheet_offset;
@@ -184,7 +177,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParseWire`.
     pub fn parse_wire(&mut self, props: &Props) {
         let elem = AschBus::new(props);
         let offset = self.sheet_offset;
@@ -193,14 +185,12 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParseJunction`.
     pub fn parse_junction(&mut self, props: &Props) {
         let elem = AschJunction::new(props);
         let position = elem.location + self.sheet_offset;
         self.append(SchItem::Junction(Junction { position, diameter: 0, color: Color::UNSPECIFIED, uuid: Kiid::random() }));
     }
 
-    /// `ParseBusEntry`.
     pub fn parse_bus_entry(&mut self, props: &Props) {
         let elem = AschBusEntry::new(props);
         let mut entry = BusEntry::new();
@@ -209,7 +199,6 @@ impl SchLoader<'_> {
         self.append(SchItem::BusEntry(entry));
     }
 
-    /// `GetFileFromStorage`.
     fn file_from_storage(&self, filename: &str) -> Option<&AschStorageFile> {
         let mut non_exact = None;
         for file in &self.storage {
@@ -223,8 +212,6 @@ impl SchLoader<'_> {
         non_exact
     }
 
-    /// `ParseImage`. The reader decodes PNG files only: the size of the image is all the import needs of it, and the
-    /// file is stored as it is.
     pub fn parse_image(&mut self, props: &Props) {
         let elem = AschImage::new(props);
         if let Some(component) = self.components.get(&elem.owner.ownerindex) {
@@ -274,12 +261,10 @@ impl SchLoader<'_> {
         self.append(SchItem::Bitmap(bitmap));
     }
 
-    /// `ParseHarnessPort`.
     pub fn parse_harness_port(&mut self, port: &AschPort) {
         self.parse_port_helper(port);
     }
 
-    /// `ParseHarnessConnector`.
     pub fn parse_harness_connector(&mut self, index: i32, props: &Props) {
         let elem = AschHarnessConnector::new(props);
         if !self.should_put_item_on_sheet(elem.owner.ownerindex) {
@@ -302,7 +287,6 @@ impl SchLoader<'_> {
         harness.entry.location = location;
     }
 
-    /// `ParseHarnessEntry`.
     pub fn parse_harness_entry(&mut self, props: &Props) {
         let elem = AschHarnessEntry::new(props);
         let Some(harness) = self.harnesses.get(&self.harness_entry_parent) else {
@@ -341,7 +325,6 @@ impl SchLoader<'_> {
         self.harnesses.get_mut(&self.harness_entry_parent).expect("checked").ports.push(port);
     }
 
-    /// `ParseHarnessType`.
     pub fn parse_harness_type(&mut self, props: &Props) {
         let elem = AschHarnessType::new(props);
         let parent = self.harness_entry_parent;
@@ -352,7 +335,6 @@ impl SchLoader<'_> {
     }
 }
 
-/// The pixel size that the header of a PNG file gives.
 fn png_size(data: &[u8]) -> Option<(u32, u32)> {
     const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
     if data.len() < 24 || !data.starts_with(&SIGNATURE) || &data[12..16] != b"IHDR" {

@@ -18,7 +18,6 @@ pub(crate) enum Outcome {
     Error(String),
 }
 
-/// Re-saves every corpus board and footprint and compares the result with what KiCad 10 writes.
 pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("upgrade/pcb-io");
@@ -163,7 +162,6 @@ pub(crate) fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome
     Outcome::Different(format!("line {}: want {} got {}", line + 1, shown(&want_lines), shown(&got_lines)))
 }
 
-/// Every `.kicad_mod` under a directory, as the stock libraries are laid out.
 fn footprint_files(root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     let mut pending = vec![root.to_path_buf()];
@@ -181,10 +179,6 @@ fn footprint_files(root: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// The top-level items of a board text, each with its first line's indentation: `BOARD_ITEM::ptr_cmp` ends in a
-/// pointer compare for items with the same type, layers and uuid, and KiCad's order then follows heap addresses. The
-/// texts count as equal when they hold the same items and only footprints, zones, and tracks stand in another order. An
-/// item that the file gives no uuid gets a random one on load, which orders it at random.
 fn same_but_pointer_order(expected: &str, written: &str) -> bool {
     let blocks = |text: &str| -> Vec<String> {
         let mut blocks: Vec<String> = Vec::new();
@@ -219,7 +213,6 @@ pub(crate) fn uuids(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Replaces each UUID that the source does not contain: KiCad makes those at random while it loads.
 pub(crate) fn mask_new_uuids(text: &str, known: &HashSet<&str>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -239,9 +232,6 @@ pub(crate) fn mask_new_uuids(text: &str, known: &HashSet<&str>) -> String {
     out
 }
 
-/// What `kicad-cli pcb upgrade` or `fp upgrade` writes for the file. Every run works on a private copy, because
-/// two KiCad processes on one project wait on its lock file, and the result is cached with a `.done` marker that
-/// holds KiCad's failure, if any.
 pub(crate) fn upgraded(path: &Path, relative: &Path, oracle_root: &Path, is_board: bool) -> Result<String, String> {
     if is_board {
         let copy = oracle_root.join(relative);
@@ -271,7 +261,6 @@ pub(crate) fn upgraded(path: &Path, relative: &Path, oracle_root: &Path, is_boar
     read(&suffixed(&single, ".out").join(name))
 }
 
-/// `fp upgrade` loads a whole library and fails if one file in it fails, so a failed library is retried file by file.
 fn upgrade_library(library: &Path, footprints: &[PathBuf]) -> Result<(), String> {
     let out = suffixed(library, ".out");
     run_cached(&suffixed(library, ".done"), footprints, library, |cli| {
@@ -301,7 +290,6 @@ fn suffixed(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(text)
 }
 
-/// KiCad opens its output in text mode, so the Windows build writes CRLF where every other build writes LF.
 fn read(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))

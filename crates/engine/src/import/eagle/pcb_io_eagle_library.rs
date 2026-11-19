@@ -12,12 +12,10 @@ use super::pcb_io_eagle::{check_header, PcbIoEagle};
 use super::pcb_io_eagle_elements::duplicate_footprint;
 use super::xml::parse_document;
 
-/// `PCB_IO_EAGLE::CanReadLibrary`: an `.lbr` file with `<eagle` in its first eight lines.
 pub fn can_read_library(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lbr")) && check_header(path)
 }
 
-/// `cacheLib`. KiCad catches every error here, so a broken library keeps the packages read before the error.
 fn cache_lib(path: &Path) -> PcbIoEagle {
     let mut io = PcbIoEagle::new();
     io.library_cache = true;
@@ -35,15 +33,12 @@ fn cache_lib(path: &Path) -> PcbIoEagle {
     io
 }
 
-/// `FootprintEnumerate`: the package names in key order. It fills KiCad's cache, so it logs the library's messages.
 pub fn footprint_enumerate(path: &Path, log: &mut WxLog) -> Vec<String> {
     let mut io = cache_lib(path);
     log.lines.append(&mut io.log.lines);
     io.templates.into_keys().collect()
 }
 
-/// `FootprintLoad`: a copy of the package with new identifiers. KiCad finds the library in its cache after
-/// `FootprintEnumerate`, so the messages of this second read are not logged.
 pub fn footprint_load(path: &Path, name: &str) -> Option<Footprint> {
     cache_lib(path).templates.get(name).map(duplicate_footprint)
 }

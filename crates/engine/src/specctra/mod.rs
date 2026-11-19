@@ -50,7 +50,6 @@ impl SpecctraDb {
         Ok(())
     }
 
-    /// The text of the DSN file with `\n` line ends. KiCad opens the file in text mode, so on Windows each `\n` reaches the disk as `\r\n`.
     pub fn export_pcb(&self) -> Option<String> {
         let pcb = self.pcb.as_ref()?;
         let mut out = Out::new(self.quote_char);

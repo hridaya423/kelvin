@@ -23,7 +23,6 @@ use super::measure::{ANGLE, dimension_label, readout, units};
 use super::select::DRAG_SLOP;
 use super::{Active, editor, screen, world};
 
-/// `DRAWING_TOOL::WIDTH_STEP`: 0.1 mm.
 const WIDTH_STEP: i32 = 100_000;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -61,20 +60,15 @@ impl Kind {
     }
 }
 
-/// The state of the tool loop: the points that are placed (`twoPointMgr`'s origin, or the centre and the start of the
-/// arc), the cursor, the segments of a line chain, and the posture of `ARC_GEOM_MANAGER`.
 pub struct Draw {
     kind: Kind,
     snapper: Snapper,
     cursor: Option<(V2, Option<Anchor>)>,
     points: Vec<V2>,
-    /// The end that follows the cursor, in the document's coordinates.
     end: V2,
-    /// `aCommittedGraphics`: the segments of the chain that are committed.
     segments: Vec<(V2, V2)>,
     clockwise: bool,
     locked: bool,
-    /// `m_stroke`'s width after the width keys, for the layer that it was set on.
     width: Option<(LayerId, i32)>,
 }
 
@@ -102,8 +96,6 @@ fn draw(s: &mut State) -> Option<&mut Draw> {
     }
 }
 
-/// `PCB_ACTIONS::drawLine` and the other drawing actions: pushes the tool on the board. A drawing tool replaces the
-/// tool that is on the stack.
 pub fn start(s: &mut State, kind: Kind) {
     if s.ui.view != View::Board || s.engine.is_none() {
         return;
@@ -119,7 +111,6 @@ pub fn start(s: &mut State, kind: Kind) {
     s.tools.active = Some(Active::Draw(Draw::new(kind)));
 }
 
-/// The layer that a shape commits on, and the width that it takes: `m_layer` and `m_stroke`.
 fn layer(s: &State, d: &Draw) -> Option<(String, i32)> {
     let row = s.doc.layer(s.doc.active_layer)?;
     let base = || line_thickness(s.engine.as_ref().and_then(|e| e.project.as_ref()), PcbLayerId(i32::from(row.id.0)));
@@ -127,8 +118,6 @@ fn layer(s: &State, d: &Draw) -> Option<(String, i32)> {
     Some((row.name.clone(), width))
 }
 
-/// `drawShape`'s constraint of the end: a rectangle and a circle follow the cursor directly, and keep to 45 degrees
-/// while Ctrl is held; a line and an arc follow `GetAngleSnapMode`, whose default is direct, and Ctrl ends the limit.
 fn constrained(d: &Draw, at: V2, mods: Mods) -> V2 {
     match d.points.first() {
         Some(&origin) if matches!(d.kind, Kind::Rectangle | Kind::Circle) && mods.cmd => origin + get_vector_snapped45(at - origin, d.kind == Kind::Rectangle),
@@ -140,7 +129,6 @@ fn degrees(v: V2) -> f64 {
     EdaAngle::from_vector(f64::from(v.x), f64::from(v.y)).0.rem_euclid(360.0)
 }
 
-/// `ARC_GEOM_MANAGER::GetSubtended`.
 fn subtended(start: f64, end: f64, clockwise: bool) -> f64 {
     let mut angle = end - start;
     if end <= start {
@@ -152,7 +140,6 @@ fn subtended(start: f64, end: f64, clockwise: bool) -> f64 {
     -angle
 }
 
-/// `ARC_GEOM_MANAGER::setEnd`: the posture follows the cursor until the arc is 90 degrees wide, then it stays.
 fn follow_arc(d: &mut Draw) {
     let [origin, start] = d.points[..] else { return };
     let (start, end) = (degrees(start - origin), degrees(d.end - origin));
@@ -172,7 +159,6 @@ fn follow_arc(d: &mut Draw) {
     }
 }
 
-/// The pointer over the canvas: the cursor snaps and the end follows it.
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let mut snapper = draw(s).map(|d| d.snapper).unwrap_or_default();
     let (cursor, anchor) = grid::best_snap(s, world(s, point), mods, &mut snapper, &|_| true);
@@ -187,8 +173,6 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     true
 }
 
-/// A click places a point; the click that completes a shape commits it. Dragging does nothing, as `drawShape` takes
-/// clicks only.
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     match d.phase {
         Phase::Down => {}
@@ -205,7 +189,6 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     }
 }
 
-/// Whether an existing shape has an end at `at`: `grid.GetSnapped()` is a `PCB_SHAPE` there.
 fn on_shape_end(s: &State, at: V2) -> bool {
     let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return false };
     board.drawings.iter().any(|item| matches!(item, Drawing::Shape(shape) if shape.base.start == at || shape.base.end == at))
@@ -266,7 +249,6 @@ fn at_json(p: V2) -> Value {
     json!([p.x, p.y])
 }
 
-/// `commit.Add( graphic ); commit.Push( ... )`: one command, one undo step, on the active layer.
 fn commit(s: &mut State, mut args: Value) {
     let Some(Active::Draw(d)) = &s.tools.active else { return };
     let Some((name, width)) = layer(s, d) else { return };
@@ -279,7 +261,6 @@ fn commit(s: &mut State, mut args: Value) {
     s.engine_call(Call { command: kind.command().into(), args });
 }
 
-/// Escape: a shape that is started ends and the tool stays; a second Escape leaves the tool.
 pub fn cancel(s: &mut State) {
     match draw(s) {
         Some(d) if d.started() => d.reset(),
@@ -287,8 +268,6 @@ pub fn cancel(s: &mut State) {
     }
 }
 
-/// `deleteLastPoint`: a line chain goes back one committed segment, an arc one point; a shape with nothing to take back
-/// ends.
 fn delete_last_point(s: &mut State) {
     let Some(d) = draw(s) else { return };
     if !d.started() {
@@ -309,7 +288,6 @@ fn delete_last_point(s: &mut State) {
     }
 }
 
-/// The actions of the drawing tool. True when the tool took the action.
 pub fn action(s: &mut State, a: Action) -> bool {
     let kind = match a {
         Action::DrawLine => Kind::Line,
@@ -382,7 +360,6 @@ fn circle(center: [f32; 2], radius: f32) -> Vec<[f32; 2]> {
         .collect()
 }
 
-/// The arc that `updateArcFromConstructionMgr` writes, as document points from its start to its end.
 fn arc_points(origin: V2, start: V2, end: V2, clockwise: bool) -> Option<Vec<V2>> {
     let (arc_start, arc_end) = arc_geometry(origin, start, end, clockwise).ok()?;
     let mut shape = BoardShape::new(ShapeType::Arc);
@@ -392,7 +369,6 @@ fn arc_points(origin: V2, start: V2, end: V2, clockwise: bool) -> Option<Vec<V2>
     Some((0..=steps).map(|k| rotate_point_about(arc_start, origin, EdaAngle(-sweep * f64::from(k) / f64::from(steps)))).collect())
 }
 
-/// The preview of the shape and its readout, `TWO_POINT_ASSISTANT` and `ARC_ASSISTANT`.
 pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     let c = &s.theme.c;
     let mut out = Vec::new();
@@ -463,10 +439,6 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     out
 }
 
-/// The scenes of the drawing tools, which bring a tool to the state that the scene names, on the silkscreen layer and
-/// around the centre of the view: `idle` (pushed, waiting), `started` (a rectangle, a circle, an arc or a line chain
-/// with its points placed and the end following the cursor), `arc-radius` (centre placed, the cursor sets the start),
-/// and `commit` (the shape is committed).
 pub fn scene(s: &mut State, kind: Kind, state: &str) {
     s.ui.view = View::Board;
     if let Some(row) = s.doc.layers.iter().find(|l| l.name == "F.Silkscreen") {

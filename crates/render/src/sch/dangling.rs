@@ -40,12 +40,10 @@ pub struct Dangling {
     pins: HashSet<(Kiid, usize)>,
 }
 
-/// `TRANSFORM::TransformCoordinate`.
 pub fn transform_coordinate(t: &Transform, p: V2) -> V2 {
     V2::new(t.x1 * p.x + t.y1 * p.y, t.x2 * p.x + t.y2 * p.y)
 }
 
-/// The lib pins that `SCH_SYMBOL::UpdatePins` gives a symbol: every unit, the symbol's body style.
 pub fn symbol_pins<'l>(symbol: &Symbol, lib: &'l LibSymbol) -> impl Iterator<Item = (usize, &'l kelvin_engine::sch::lib_symbol::Pin)> + 'l {
     let body_style = symbol.body_style;
     lib.items.iter().enumerate().filter_map(move |(k, item)| match item {
@@ -158,7 +156,6 @@ impl Dangling {
     }
 }
 
-/// `SCH_LABEL_BASE::UpdateDanglingState`. Each sheet pin is its own end item, as each is its own item in KiCad.
 fn label_dangling<'e>(items: &[SchItem], mut here: impl Iterator<Item = &'e End>, me: (usize, usize), pos: V2) -> bool {
     if here.any(|end| end.item != me && matches!(end.kind, EndType::Pin | EndType::NoConnect | EndType::Label | EndType::SheetLabel)) {
         return false;

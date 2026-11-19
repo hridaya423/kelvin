@@ -23,12 +23,10 @@ pub use helpers::LegacyLibError;
 const LIBFILE_IDENT: &str = "EESchema-LIBRARY Version";
 const DOCFILE_IDENT: &str = "EESchema-DOCLIB  Version 2.0";
 
-/// `LIB_VERSION`.
 pub fn lib_version(major: i32, minor: i32) -> i32 {
     major * 100 + minor
 }
 
-/// `USE_OLD_DOC_FILE_FORMAT`.
 fn use_old_doc_file_format(major: i32, minor: i32) -> bool {
     lib_version(major, minor) <= lib_version(2, 4)
 }
@@ -37,31 +35,26 @@ fn mils(value: i32) -> i32 {
     mils_to_iu(f64::from(value))
 }
 
-/// `wxString::Trim()`.
 fn trim_end(text: &str) -> &str {
     text.trim_end_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c'])
 }
 
-/// `wxStringTokenizer( text, " \t\r\n" )`, which gives no empty token.
 fn tokens(line: &[u8]) -> Vec<String> {
     let text = String::from_utf8(line.to_vec()).unwrap_or_default();
     text.split([' ', '\t', '\r', '\n']).filter(|token| !token.is_empty()).map(str::to_string).collect()
 }
 
-/// A symbol of the cache, with the cache index of the root symbol of an alias.
 struct Cached {
     symbol: LibSymbol,
     parent: Option<usize>,
 }
 
-/// `SCH_IO_KICAD_LEGACY_LIB_CACHE`: every symbol that the load made, and `m_symbols`, the map from names to them.
 pub struct LegacyLibCache {
     symbols: Vec<Cached>,
     map: BTreeMap<String, usize>,
 }
 
 impl LegacyLibCache {
-    /// `Load`, with `loadDocs` for a library of version 2.4 or lower.
     pub fn load(path: &Path) -> R<LegacyLibCache> {
         let io_error = |message: String| LegacyLibError { message, line_number: 0, offset: 0 };
         if !path.is_file() {
@@ -111,13 +104,11 @@ impl LegacyLibCache {
         Ok(cache)
     }
 
-    /// `m_symbols[ name ] = symbol`.
     fn insert(&mut self, symbol: LibSymbol, parent: Option<usize>) {
         self.map.insert(symbol.name.clone(), self.symbols.len());
         self.symbols.push(Cached { symbol, parent });
     }
 
-    /// `loadDocs`. A `$CMP` without a symbol leaves the previous symbol current, as KiCad does.
     fn load_docs(&mut self, path: &Path) -> R<()> {
         if !path.is_file() {
             return Ok(());
@@ -171,7 +162,6 @@ impl LegacyLibCache {
         Ok(())
     }
 
-    /// `EnumerateSymbolLib`: the symbols of the map, each alias derived from its root symbol.
     pub fn symbol_lib(&self) -> SymbolLib {
         let symbols = self
             .map
@@ -189,8 +179,6 @@ impl LegacyLibCache {
         SymbolLib { symbols, ..SymbolLib::default() }
     }
 
-    /// `SCH_IO_MGR::ConvertLibrary` into a `.kicad_sym` library: the names escaped for a `LIB_ID`, the root symbols
-    /// first, then the aliases linked to the copies of their roots. A symbol replaces an earlier one of the same name.
     pub fn convert(&self) -> SymbolLib {
         let mut symbols: Vec<LibSymbol> = Vec::new();
         let mut new_names: HashMap<usize, String> = HashMap::new();
@@ -222,7 +210,6 @@ impl LegacyLibCache {
     }
 }
 
-/// `loadHeader`.
 fn load_header(reader: &mut LineReader) -> R<()> {
     while let Some(line) = reader.read_line() {
         if str_compare("$ENDHEADER", line).is_some() {
@@ -237,7 +224,6 @@ fn set_name(symbol: &mut LibSymbol, name: &str) {
     symbol.lib_id.item_name = name.to_string();
 }
 
-/// `LoadPart`: the symbol and the aliases that its `ALIAS` lines made.
 fn load_part(reader: &mut LineReader, major: i32, minor: i32) -> R<(LibSymbol, Vec<LibSymbol>)> {
     let Some(line) = str_compare("DEF", reader.line()) else { return reader.error("invalid symbol definition", reader.line()) };
     let tokens = tokens(line);
@@ -320,7 +306,6 @@ fn load_part(reader: &mut LineReader, major: i32, minor: i32) -> R<(LibSymbol, V
     reader.error("missing ENDDEF", &[])
 }
 
-/// `loadAliases`: each alias copies the mandatory fields of the symbol, with its own name as the value.
 fn load_aliases(symbol: &LibSymbol, reader: &LineReader, aliases: &mut Vec<LibSymbol>) {
     let Some(line) = str_compare("ALIAS", reader.line()) else { return };
     for name in tokens(line) {
@@ -338,7 +323,6 @@ fn load_aliases(symbol: &LibSymbol, reader: &LineReader, aliases: &mut Vec<LibSy
     }
 }
 
-/// `sscanf( text, "%d", &value ) == 1`.
 fn scan_int(text: &[u8]) -> Option<i32> {
     let text = std::str::from_utf8(text).ok()?.trim_start();
     let sign = usize::from(text.starts_with(['-', '+']));
@@ -346,7 +330,6 @@ fn scan_int(text: &[u8]) -> Option<i32> {
     (digits > 0).then(|| text[..sign + digits].parse().ok()).flatten()
 }
 
-/// `loadField`.
 fn load_field(symbol: &mut LibSymbol, reader: &LineReader) -> R<()> {
     let line = reader.line();
     if first(line) != b'F' {
@@ -451,7 +434,6 @@ fn load_field(symbol: &mut LibSymbol, reader: &LineReader) -> R<()> {
     Ok(())
 }
 
-/// `loadFootprintFilters`.
 fn load_footprint_filters(symbol: &mut LibSymbol, reader: &mut LineReader) -> R<()> {
     if str_compare("$FPLIST", reader.line()).is_none() {
         return Ok(());

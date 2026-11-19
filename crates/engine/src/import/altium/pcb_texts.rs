@@ -58,7 +58,6 @@ fn justification(elem: &AText6) -> i32 {
     if elem.is_justification_valid { elem.textbox_rect_justification } else { text_position::LEFT_BOTTOM }
 }
 
-/// `ALTIUM_PCB::ConvertTexts6ToEdaTextSettings`.
 fn convert_texts6_to_eda_text_settings(elem: &AText6, text: &mut EdaText) {
     let height = elem.height as i32;
     text.set_text_size(V2::new(height, height));
@@ -78,7 +77,6 @@ fn convert_texts6_to_eda_text_settings(elem: &AText6, text: &mut EdaText) {
     text.mirrored = elem.is_mirrored;
 }
 
-/// `ALTIUM_PCB::HelperSetTextAlignmentAndPos`. `shown` is `GetShownText( true )` of the text.
 fn helper_set_text_alignment_and_pos(elem: &AText6, text: &mut EdaText, shown: &str) {
     let mut kposition = elem.position;
     let margin = margin(elem);
@@ -156,7 +154,6 @@ fn helper_set_text_alignment_and_pos(elem: &AText6, text: &mut EdaText, shown: &
     text.angle = rotation;
 }
 
-/// `ALTIUM_PCB::HelperSetTextboxAlignmentAndPos`.
 fn helper_set_textbox_alignment_and_pos(elem: &AText6, textbox: &mut TextBox, max_error: i32) {
     let margin = margin(elem);
     textbox.border_enabled = false;

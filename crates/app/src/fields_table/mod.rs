@@ -22,7 +22,6 @@ const ATTRIBUTES: [&str; 5] = ["${DNP}", "${EXCLUDE_FROM_BOARD}", "${EXCLUDE_FRO
 const MANDATORY: [&str; 5] = ["Reference", "Value", "Footprint", "Datasheet", "Description"];
 const PAGE: isize = 10;
 
-/// `FIELDS_EDITOR_GRID_DATA_MODEL::SCOPE`, in the order of the dialog's choice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     All,
@@ -59,7 +58,6 @@ pub struct Column {
 }
 
 impl Column {
-    /// `ColIsReference`, `ColIsQuantity`, `ColIsItemNumber`: the columns that the table computes.
     pub fn derived(&self) -> bool {
         self.name == "Reference" || self.name == "${QUANTITY}" || self.name == "${ITEM_NUMBER}"
     }
@@ -72,18 +70,15 @@ impl Column {
         MANDATORY.contains(&self.name.as_str())
     }
 
-    /// A column of a variable (`${QUANTITY}`, `${DNP}`): the table shows it and does not name a field with it.
     pub fn generated(&self) -> bool {
         self.name.starts_with("${")
     }
 
-    /// The columns whose name and removal belong to the user: the user fields of the symbols.
     pub fn user_field(&self) -> bool {
         !self.mandatory() && !self.generated()
     }
 }
 
-/// One symbol of a row: its identifier, and the reference that `symbol.set_fields` takes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Member {
     pub id: String,
@@ -96,7 +91,6 @@ pub struct Row {
     pub members: Vec<Member>,
 }
 
-/// The line in the footer: the result of the last edit, or the reason that one was refused.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Status {
     pub text: String,
@@ -104,7 +98,6 @@ pub struct Status {
     pub undo: bool,
 }
 
-/// Where the active cell goes after an edit commits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Down,
@@ -116,7 +109,6 @@ pub enum Step {
 pub struct FieldsTable {
     pub columns: Vec<Column>,
     pub rows: Vec<Row>,
-    /// The preset's settings other than the fields: sort, filter, grouping, DNP and exclusion.
     pub settings: Map<String, Value>,
     pub scope: Scope,
     pub document: Option<String>,
@@ -180,7 +172,6 @@ impl FieldsTable {
         Value::Object(preset)
     }
 
-    /// The columns that the grid shows, with their index in `columns`.
     pub fn shown(&self) -> Vec<(usize, &Column)> {
         self.columns.iter().enumerate().filter(|(_, c)| c.show).collect()
     }
@@ -203,7 +194,6 @@ impl FieldsTable {
 }
 
 impl State {
-    /// `DIALOG_SYMBOL_FIELDS_TABLE`: the table of the symbols of the open schematic.
     pub fn open_fields_table(&mut self) {
         if self.engine.as_ref().is_none_or(|engine| engine.design().schematic.is_none()) {
             self.toast(TITLE, "Open a project with a schematic first.", false);
@@ -237,8 +227,6 @@ impl State {
         t.active = (0, t.shown().first().map_or(0, |(at, _)| *at));
     }
 
-    /// The grid again from the engine, for the scope, the filter and the columns that the table holds. Before the first
-    /// answer the table holds no column, and the engine takes the project's own preset.
     pub fn fields_table_load(&mut self) {
         let Some(result) = self.fields_table_query(true) else { return };
         self.fields_table_fill(&result);
@@ -310,8 +298,6 @@ impl State {
         self.fields_table = None;
     }
 
-    /// `OnColSort`: the same column inverts the order, another column starts ascending. The item number is a product of
-    /// the sort and is not sorted by.
     pub fn fields_table_sort(&mut self, column: usize) {
         let t = table(self);
         let Some(name) = t.columns.get(column).map(|c| c.name.clone()).filter(|name| name != "${ITEM_NUMBER}") else { return };
@@ -324,7 +310,6 @@ impl State {
         self.fields_table_load();
     }
 
-    /// `OnViewControlsCellChanged`: Show and Group by of a field. The quantity and the item number are not grouped by.
     pub fn fields_table_toggle(&mut self, column: usize, group: bool) {
         let t = table(self);
         let Some(c) = t.columns.get_mut(column) else { return };
@@ -347,7 +332,6 @@ impl State {
         self.fields_table_load();
     }
 
-    /// `OnGroupSymbolsToggled`.
     pub fn fields_table_group_symbols(&mut self) {
         let t = table(self);
         let on = !t.grouping();
@@ -355,8 +339,6 @@ impl State {
         self.fields_table_load();
     }
 
-    /// The items of `OnMenu` that Kelvin shows as two checkboxes: whether DNP symbols and symbols that the BOM excludes
-    /// are in the table.
     pub fn fields_table_include(&mut self, dnp: bool) {
         let t = table(self);
         if dnp {
@@ -369,7 +351,6 @@ impl State {
         self.fields_table_load();
     }
 
-    /// `OnScope`.
     pub fn fields_table_scope(&mut self, scope: Scope) {
         let t = table(self);
         t.scope = scope;
@@ -377,7 +358,6 @@ impl State {
         self.fields_table_load();
     }
 
-    /// `OnFilterText`.
     pub fn fields_table_filter(&mut self) {
         let t = table(self);
         let text = t.filter.text.clone();
@@ -385,14 +365,12 @@ impl State {
         self.fields_table_load();
     }
 
-    /// The cell becomes the active cell, and the keyboard focus goes there.
     pub fn fields_table_activate(&mut self, row: usize, column: usize, tx: &mut Tx) {
         let t = table(self);
         t.active = (row, column);
         tx.focus_when_shown(cell_key(row, column), false);
     }
 
-    /// Arrow keys move by cells and Page keys by ten rows. The row scrolls into view and takes the focus.
     pub fn fields_table_step(&mut self, rows: isize, columns: isize, tx: &mut Tx) {
         let t = table(self);
         let shown: Vec<usize> = t.shown().into_iter().map(|(at, _)| at).collect();
@@ -423,14 +401,11 @@ impl State {
         self.fields_table_step(if forward { PAGE } else { -PAGE }, 0, tx);
     }
 
-    /// Enter and F2 open the editor on the active cell with its text selected.
     pub fn fields_table_enter(&mut self, tx: &mut Tx) {
         let (row, column) = table(self).active;
         self.fields_table_begin(row, column, None, tx);
     }
 
-    /// A cell opens its editor with the text it shows, or empty when the symbols of the row differ, or with the typed text
-    /// in place of it. An attribute flips at once. A cell that the table computes says why it does not edit.
     pub fn fields_table_begin(&mut self, row: usize, column: usize, typed: Option<&str>, tx: &mut Tx) {
         let t = table(self);
         let (Some(c), Some(r)) = (t.columns.get(column).cloned(), t.rows.get(row)) else { return };
@@ -465,7 +440,6 @@ impl State {
         tx.focus_when_shown("fields-cell-edit", true);
     }
 
-    /// Delete empties the active cell, as the grid's `SetValue` with no text does.
     pub fn fields_table_clear(&mut self) {
         let t = table(self);
         let (row, column) = t.active;
@@ -476,8 +450,6 @@ impl State {
         self.fields_table_set(row, column, "");
     }
 
-    /// `SetValue`: the text goes to every symbol of the row, as one edit that history can undo. The active cell then goes
-    /// where `step` says, following the row it was on through the sort.
     pub fn fields_table_commit(&mut self, step: Step, tx: &mut Tx) {
         let t = table(self);
         let Some((row, column)) = t.cell.take() else { return };
@@ -535,8 +507,6 @@ impl State {
         self.fields_table_load();
     }
 
-    /// Undo and redo of the table's own edits: the grid reads the schematic again, and a column that no symbol has any
-    /// more (the field of an undone Add Field) leaves with it.
     pub fn fields_table_history(&mut self, redo: bool) {
         let result = self.history_apply(redo);
         let t = table(self);

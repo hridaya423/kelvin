@@ -11,7 +11,6 @@ use super::units::{ki_round, mils_to_iu};
 
 const DRAW_ARC_CENTER_MAX_ANGLE: f64 = 50.0;
 
-/// `EDIT_LINE`: a side between two edit points. An indicator line has no centre point and is not dragged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EditLine {
     pub origin: usize,
@@ -19,7 +18,6 @@ pub struct EditLine {
     pub has_center_point: bool,
 }
 
-/// `EDIT_POINTS`: the handles of one item, its sides, and the last point of each contour.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EditPoints {
     pub points: Vec<V2>,
@@ -29,14 +27,12 @@ pub struct EditPoints {
     swap_y: bool,
 }
 
-/// The handle that moves: a point, or the centre of a side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Edited {
     Point(usize),
     Line(usize),
 }
 
-/// `ARC_EDIT_MODE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArcEditMode {
     KeepCenterAdjustAngleRadius,
@@ -84,7 +80,6 @@ impl EditPoints {
         point + 1 == self.points.len()
     }
 
-    /// Whether the handle exists and can be dragged.
     pub fn has(&self, edited: Edited) -> bool {
         match edited {
             Edited::Point(index) => index < self.points.len(),
@@ -92,7 +87,6 @@ impl EditPoints {
         }
     }
 
-    /// `EDIT_POINT::GetPosition`; a side's position is its centre.
     pub fn position(&self, edited: Edited) -> V2 {
         match edited {
             Edited::Point(index) => self.points[index],
@@ -103,7 +97,6 @@ impl EditPoints {
         }
     }
 
-    /// `EDIT_POINT::SetPosition`; a side moves both its ends by the same offset.
     pub fn set_position(&mut self, edited: Edited, position: V2) {
         match edited {
             Edited::Point(index) => self.points[index] = position,
@@ -117,8 +110,6 @@ impl EditPoints {
     }
 }
 
-/// `POLYGON_POINT_EDIT_BEHAVIOR::BuildForPolyOutline`: every vertex of the contours in order, and a side from each
-/// vertex to the next one of its contour.
 pub fn build_for_poly_outline<'a>(contours: impl Iterator<Item = &'a LineChain>) -> EditPoints {
     let mut points = EditPoints::default();
     for chain in contours {
@@ -144,7 +135,6 @@ pub fn build_for_poly_outline<'a>(contours: impl Iterator<Item = &'a LineChain>)
     points
 }
 
-/// `POLYGON_POINT_EDIT_BEHAVIOR::UpdateOutlineFromPoints`: `SHAPE_POLY_SET::SetVertex` of every vertex.
 pub fn update_outline_from_points<'a>(contours: impl Iterator<Item = &'a mut LineChain>, points: &EditPoints) {
     let mut global = 0;
     for chain in contours {
@@ -155,7 +145,6 @@ pub fn update_outline_from_points<'a>(contours: impl Iterator<Item = &'a mut Lin
     }
 }
 
-/// `SHAPE_LINE_CHAIN::SetPoint`: an arc that the point belongs to becomes plain points.
 fn set_point(chain: &mut LineChain, index: usize, position: V2) {
     chain.points[index] = position;
     let first = chain.shapes[index].0;
@@ -168,7 +157,6 @@ fn set_point(chain: &mut LineChain, index: usize, position: V2) {
     }
 }
 
-/// `SHAPE_LINE_CHAIN::convertArc`.
 fn convert_arc(chain: &mut LineChain, arc: isize) {
     if arc as usize >= chain.arcs.len() {
         return;
@@ -212,7 +200,6 @@ const RECT_RIGHT: usize = 1;
 const RECT_BOT: usize = 2;
 const RECT_LEFT: usize = 3;
 
-/// `MakePoints` of the behaviour that `PCB_POINT_EDITOR::makePoints` picks for a graphic shape.
 pub fn make_shape_points(shape: &EdaShape, max_error: i32) -> EditPoints {
     let mut points = EditPoints::default();
     match shape.shape {
@@ -246,7 +233,6 @@ pub fn make_shape_points(shape: &EdaShape, max_error: i32) -> EditPoints {
     points
 }
 
-/// `RECTANGLE_POINT_EDIT_BEHAVIOR::MakePoints`.
 fn make_rectangle_points(shape: &EdaShape, max_error: i32) -> EditPoints {
     let mut points = EditPoints::default();
     let (mut top_left, mut bot_right) = (shape.start, shape.end);
@@ -271,8 +257,6 @@ fn make_rectangle_points(shape: &EdaShape, max_error: i32) -> EditPoints {
     points
 }
 
-/// `UpdateItem` of the behaviour of a graphic shape, after the edited handle moved. `cursor` is where the cursor is,
-/// which the arc behaviour reads.
 pub fn update_shape(shape: &mut EdaShape, edited: Edited, points: &mut EditPoints, cursor: V2, arc_mode: ArcEditMode, max_error: i32) {
     let p = |index: usize| points.points[index];
     match shape.shape {
@@ -303,7 +287,6 @@ pub fn update_shape(shape: &mut EdaShape, edited: Edited, points: &mut EditPoint
     }
 }
 
-/// `RECTANGLE_POINT_EDIT_BEHAVIOR::UpdateItem` with `PinEditedCorner`, for a shape whose top left is its start.
 fn update_rectangle(shape: &mut EdaShape, edited: Edited, points: &mut EditPoints, max_error: i32) {
     let (swap_x, swap_y) = (points.swap_x, points.swap_y);
     let set_left = |shape: &mut EdaShape, left: i32| if swap_x { shape.end.x = left } else { shape.start.x = left };
@@ -344,8 +327,6 @@ fn update_rectangle(shape: &mut EdaShape, edited: Edited, points: &mut EditPoint
     }
 }
 
-/// `RECTANGLE_POINT_EDIT_BEHAVIOR::PinEditedCorner` without a hole: the edited corner stays a mil inside the opposite
-/// one, and drags the corners beside it.
 fn pin_edited_corner(edited: Edited, top_left: &mut V2, top_right: &mut V2, bot_left: &mut V2, bot_right: &mut V2) {
     let min_width = mils_to_iu(1.0);
     let min_height = mils_to_iu(1.0);
@@ -382,7 +363,6 @@ fn pin_edited_corner(edited: Edited, top_left: &mut V2, top_right: &mut V2, bot_
     }
 }
 
-/// `EDA_ARC_POINT_EDIT_BEHAVIOR::UpdateItem`.
 fn update_arc(arc: &mut EdaShape, edited: Edited, [start, mid, end, center]: [V2; 4], cursor: V2, mode: ArcEditMode) {
     match edited {
         Edited::Point(ARC_CENTER) => match mode {
@@ -412,7 +392,6 @@ fn d(v: V2) -> V2D {
     V2D::new(v.x as f64, v.y as f64)
 }
 
-/// `editArcEndpointKeepTangent`: the end that moves keeps the tangent at the other end.
 fn edit_arc_endpoint_keep_tangent(arc: &mut EdaShape, center: V2, start: V2, mid: V2, end: V2) {
     let (p1, p2, p3, moving_start) = if start != arc.start {
         (end, start, mid, true)
@@ -465,8 +444,6 @@ fn edit_arc_endpoint_keep_tangent(arc: &mut EdaShape, center: V2, start: V2, mid
     }
 }
 
-/// `editArcCenterKeepEndpoints`: the centre goes to the point of the chord's perpendicular bisector that is level
-/// with it, horizontally or vertically, whichever is nearer.
 fn edit_arc_center_keep_endpoints(arc: &mut EdaShape, center: V2, start: V2, end: V2) {
     const SNAP_EPSILON_SQ: i64 = 4;
     let m = start / 2.0 + end / 2.0;
@@ -495,7 +472,6 @@ fn edit_arc_center_keep_endpoints(arc: &mut EdaShape, center: V2, start: V2, end
     }
 }
 
-/// `KI_ARC_EDIT::EditArcEndpointKeepCenter`: both ends go to the radius of the end that moved.
 fn edit_arc_endpoint_keep_center(arc: &mut EdaShape, center: V2, start: V2, end: V2) {
     let min_radius = mils_to_iu(1.0);
     let (prev_p1, mut p1, mut p2, moving_start) = if start != arc.start { (arc.start, start, end, true) } else { (arc.end, end, start, false) };
@@ -520,7 +496,6 @@ fn edit_arc_endpoint_keep_center(arc: &mut EdaShape, center: V2, start: V2, end:
     }
 }
 
-/// `editArcEndpointKeepCenterAndRadius`: the end that moved goes back to the circle.
 fn edit_arc_endpoint_keep_center_and_radius(arc: &mut EdaShape, center: V2, start: V2, end: V2) {
     let (p1, moving_start) = if start != arc.start { (start, true) } else { (end, false) };
     let p1 = center + (p1 - center).resize(arc.radius());
@@ -531,7 +506,6 @@ fn edit_arc_endpoint_keep_center_and_radius(arc: &mut EdaShape, center: V2, star
     }
 }
 
-/// `KI_ARC_EDIT::EditArcMidKeepCenter`: both ends go to the radius of the cursor.
 fn edit_arc_mid_keep_center(arc: &mut EdaShape, center: V2, start: V2, end: V2, cursor: V2) {
     let min_radius = mils_to_iu(1.0);
     let radius = ki_round(((cursor - center).euclidean_norm() as f64).max(min_radius as f64));
@@ -539,7 +513,6 @@ fn edit_arc_mid_keep_center(arc: &mut EdaShape, center: V2, start: V2, end: V2, 
     arc.end = (end - center).resize(radius) + center;
 }
 
-/// `editArcMidKeepEndpoints`: the mid point slides on the line from the chord's centre through the old mid point.
 fn edit_arc_mid_keep_endpoints(arc: &mut EdaShape, start: V2, end: V2, cursor: V2) {
     let m = (start + end) / 2.0;
     let just_off = (start - end).euclidean_norm() / 100;

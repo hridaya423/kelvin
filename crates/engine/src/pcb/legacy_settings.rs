@@ -6,8 +6,6 @@ use std::collections::HashMap;
 
 use super::track::{DEFAULT_UVIA_DRILL, DEFAULT_VIA_DRILL};
 
-/// The rule values of a legacy `(setup ...)`. KiCad writes them into the board's design settings and its default net
-/// class; `design_settings_loaded` is `m_LegacyDesignSettingsLoaded`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LegacySettings {
     pub design_settings_loaded: bool,
@@ -19,20 +17,13 @@ pub struct LegacySettings {
     pub hole_to_hole_min: Option<i32>,
     pub micro_vias_min_size: Option<i32>,
     pub micro_vias_min_drill: Option<i32>,
-    /// `(defaults (edge_clearance ...))`: `m_LegacyCopperEdgeClearanceLoaded`.
     pub copper_edge_clearance: Option<i32>,
     pub default_net_class: LegacyNetClassValues,
-    /// The `(net_class ...)` sections in file order; a non-empty list is `m_LegacyNetclassesLoaded`.
     pub net_classes: Vec<LegacyNetClass>,
-    /// The via and micro via drill of the effective net class of each net of the board and of no net (key `""`), from
-    /// the project's net settings (`set_project`): what `PCB_VIA::GetDrillValue` reads through `GetEffectiveNetClass`.
     pub project_via_drills: HashMap<String, (i32, i32)>,
 }
 
 impl LegacySettings {
-    /// The drill that `PCB_VIA::GetDrillValue` takes from the net class of a net when the via has none of its own: the
-    /// class that lists the net, then the default class, then KiCad's built-in default. A project's net settings (`project_via_drills`) come first;
-    /// without them, a board without legacy net classes gets the built-in default.
     pub fn via_drill(&self, net_name: &str, micro: bool) -> i32 {
         if let Some(&(via, uvia)) = self.project_via_drills.get(net_name) {
             return if micro { uvia } else { via };
@@ -69,6 +60,5 @@ pub struct LegacyNetClassValues {
 pub struct LegacyNetClass {
     pub name: String,
     pub values: LegacyNetClassValues,
-    /// The `add_net` names, which become pattern assignments.
     pub nets: Vec<String>,
 }

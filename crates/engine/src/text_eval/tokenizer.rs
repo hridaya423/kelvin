@@ -33,7 +33,6 @@ pub enum Token {
     Ends,
 }
 
-/// `TOKEN_TYPE::text` is a `char[256]` that `strncpy` fills: the text ends at a NUL and holds at most 255 bytes.
 fn token_text(value: String) -> String {
     let mut end = value.find('\0').unwrap_or(value.len()).min(255);
     while !value.is_char_boundary(end) {
@@ -64,7 +63,6 @@ fn is_digit(c: char) -> bool {
     c.is_ascii_digit()
 }
 
-/// `CHARACTER_CLASSIFIER::is_alpha`: an ASCII letter or any code point from 0x80 except the replacement character.
 fn is_alpha(c: char) -> bool {
     c.is_ascii_alphabetic() || (c as u32 >= 0x80 && c != '\u{fffd}')
 }
@@ -73,7 +71,6 @@ fn is_alnum(c: char) -> bool {
     is_alpha(c) || is_digit(c)
 }
 
-/// `SI_PREFIX_HANDLER::prefixes`.
 fn si_multiplier(c: char) -> Option<f64> {
     Some(match c {
         'a' => 1e-18,
@@ -225,12 +222,10 @@ impl<'e> Tokenizer<'e> {
         Token::Str(token_text(content))
     }
 
-    /// The letters and quotes from `pos`: the unit that may follow a number.
     fn potential_unit(&self) -> String {
         self.text[self.pos..].iter().take_while(|c| is_alpha(**c) || matches!(c, '"' | '\'')).collect()
     }
 
-    /// `R` and `F` carry no scale: they are RKM markers only when no letter or `_` follows.
     fn can_consume_prefix(&self, prefix: char) -> bool {
         if si_multiplier(prefix).is_none() {
             return false;
@@ -361,7 +356,6 @@ impl<'e> Tokenizer<'e> {
         token_text(text)
     }
 
-    /// `KIEVAL_TEXT_TOKENIZER::get_next_token`.
     pub fn next_token(&mut self) -> Token {
         if self.pos >= self.text.len() {
             return Token::Ends;

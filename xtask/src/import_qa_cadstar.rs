@@ -1,7 +1,3 @@
-//! `cargo xtask import-qa-cadstar`: the checks of KiCad's QA test
-//! `qa/tests/pcbnew/pcb_io/cadstar/test_cadstar_footprints.cpp`. The board comparison with `kicad-cli` is
-//! `cargo xtask import-compare cadstar`.
-
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::{env, fs};
@@ -61,8 +57,6 @@ fn shape_key(shape: &EdaShape, layers: Lset, locked: bool) -> String {
     )
 }
 
-/// The properties that `KI_TEST::CheckFootprint`, `CheckFpPad`, `CheckFpShape` and `CheckFpZone` compare, one
-/// string per item, so that two footprints pass when the strings are equal as multisets.
 fn check_footprint_keys(fp: &Footprint) -> Vec<String> {
     let mut keys = vec![format!(
         "footprint pos {:?} orient {:?} ref {:?} value {:?} descr {:?} keywords {:?} attributes {} fields {} pads {} drawings {} zones {} groups {} models {}",
@@ -111,7 +105,6 @@ fn check_footprint_keys(fp: &Footprint) -> Vec<String> {
     keys
 }
 
-/// The checks of `qa/tests/pcbnew/pcb_io/cadstar/test_cadstar_footprints.cpp`.
 fn qa_checks(ref_root: &Path) -> Vec<String> {
     let mut failures = Vec::new();
     let dir = ref_root.join("qa/data/pcbnew/plugins/cadstar");

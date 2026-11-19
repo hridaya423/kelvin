@@ -26,7 +26,6 @@ use super::parser::{
 };
 use super::sch_parser::{Edevice, Eframe, Elibrary, Epin, Esymbol};
 
-/// `EAGLE_LIBRARY`.
 #[derive(Debug, Clone, Default)]
 pub struct EagleLibrary {
     pub name: String,
@@ -35,12 +34,10 @@ pub struct EagleLibrary {
     pub package: HashMap<String, String>,
 }
 
-/// `ARC_ACCURACY`: 0.01 mm.
 pub(super) const ARC_ACCURACY: i32 = 100;
 
 const WIRE_CAP_FLAT: i32 = 0;
 
-/// `pinDirectionsMap`.
 const PIN_DIRECTIONS: [(&str, PinType); 9] = [
     ("hiz", PinType::TriState),
     ("in", PinType::Input),
@@ -53,7 +50,6 @@ const PIN_DIRECTIONS: [(&str, PinType); 9] = [
     ("sup", PinType::PowerIn),
 ];
 
-/// `extractNetName`: the pin name without its `@<tag>` linking hint.
 pub(super) fn extract_net_name(pin_name: &str) -> &str {
     pin_name.split('@').next().unwrap_or("")
 }
@@ -62,7 +58,6 @@ pub(super) fn filled_stroke(width: i32) -> Stroke {
     Stroke::new(width, LineStyle::Solid)
 }
 
-/// `EDA_TEXT::SetBold` for the stroke font.
 pub(super) fn set_bold(text: &mut EdaText, bold: bool) {
     if text.bold != bold && bold {
         text.thickness = pen_size_for_bold(text.size.x.min(text.size.y));
@@ -70,7 +65,6 @@ pub(super) fn set_bold(text: &mut EdaText, bold: bool) {
     text.bold = bold;
 }
 
-/// `EDA_TEXT::SetAttributes`: everything but the text and its visibility.
 pub(super) fn set_attributes(text: &mut EdaText, source: &EdaText, with_position: bool) {
     let (shown, visible, hyperlink, pos) = (std::mem::take(&mut text.text), text.visible, std::mem::take(&mut text.hyperlink), text.pos);
     *text = source.clone();
@@ -82,7 +76,6 @@ pub(super) fn set_attributes(text: &mut EdaText, source: &EdaText, with_position
     }
 }
 
-/// The lines of an Eagle text, each trimmed, without empty lines, as `wxStringTokenizer` on `\r\n` gives them.
 pub(super) fn adjusted_text(eagle_text: &str) -> String {
     let lines: Vec<String> = eagle_text
         .split(['\r', '\n'])
@@ -92,7 +85,6 @@ pub(super) fn adjusted_text(eagle_text: &str) -> String {
     lines.join("\n")
 }
 
-/// `eagleToKicadAlignment`.
 pub(super) fn eagle_to_kicad_alignment(text: &mut EdaText, eagle_alignment: i32, rel_degrees: i32, mirror: bool, abs_degrees: i32) {
     let mut align = eagle_alignment;
     if rel_degrees == 90 {
@@ -139,7 +131,6 @@ pub(super) fn eagle_to_kicad_alignment(text: &mut EdaText, eagle_alignment: i32,
     text.v_align = v;
 }
 
-/// `loadTextAttributes`.
 pub(super) fn load_text_attributes(text: &mut EdaText, attributes: &Etext) {
     text.set_text_size(attributes.convert_size(), true);
     if attributes.ratio.is_some_and(|ratio| ratio > 12.0) {
@@ -151,7 +142,6 @@ pub(super) fn load_text_attributes(text: &mut EdaText, attributes: &Etext) {
     eagle_to_kicad_alignment(text, align, degrees, mirror, 0);
 }
 
-/// `loadFieldAttributes`.
 fn load_field_attributes(field: &mut Field, text: &EdaText) {
     field.text.pos = text.pos;
     field.text.set_text_size(text.size, true);
@@ -162,12 +152,10 @@ fn load_field_attributes(field: &mut Field, text: &EdaText) {
     field.text.h_align = text.h_align;
 }
 
-/// `ConvertArcCenter`, whose failure KiCad throws as an `IO_ERROR`.
 pub(super) fn arc_center(start: V2, end: V2, angle: f64) -> Result<V2> {
     convert_arc_center(start, end, angle).map_err(EagleError::Io)
 }
 
-/// `EDA_SHAPE::SetArcAngleAndEnd` with the negative-angle check.
 pub(super) fn set_arc_angle_and_end(shape: &mut Shape, degrees: f64) {
     let mut end = shape.start;
     let mut normalized = degrees;
@@ -184,7 +172,6 @@ pub(super) fn set_arc_angle_and_end(shape: &mut Shape, degrees: f64) {
     }
 }
 
-/// The vertices of an Eagle polygon, with each curved edge appended as an arc approximated to `ARC_ACCURACY`.
 pub(super) fn polygon_points(polygon: &Epolygon, close: bool) -> Vec<V2> {
     let mut chain = ShapeLineChain::new();
     let mut prev_pt = V2::ZERO;
@@ -210,7 +197,6 @@ pub(super) fn polygon_points(polygon: &Epolygon, close: bool) -> Vec<V2> {
     chain.cpoints().to_vec()
 }
 
-/// `loadFrame`: the frame outline, its borders, and the row and column legends.
 pub(super) fn load_frame(frame: &Eframe) -> (Vec<Shape>, Vec<Text>) {
     let mut x_min = frame.x1.to_sch_units();
     let mut x_max = frame.x2.to_sch_units();
@@ -293,7 +279,6 @@ pub(super) fn load_frame(frame: &Eframe) -> (Vec<Shape>, Vec<Text>) {
     (shapes, texts)
 }
 
-/// `getLastSymbolFieldPosition`: the largest x and y of the field positions.
 pub(super) fn last_symbol_field_position(part: &LibSymbol) -> V2 {
     let fields = part.ordered_fields();
     let Some(first) = fields.first() else { return V2::ZERO };
@@ -305,7 +290,6 @@ pub(super) fn last_symbol_field_position(part: &LibSymbol) -> V2 {
     retv
 }
 
-/// `LIB_SYMBOL::FindFieldCaseInsensitive`.
 fn find_field_case_insensitive<'a>(symbol: &'a mut LibSymbol, name: &str) -> Option<&'a mut Field> {
     let lower = name.to_lowercase();
     symbol.fields.iter_mut().find(|field| field.display_name().to_lowercase() == lower)
@@ -326,8 +310,6 @@ fn load_symbol_circle(circle: &Ecircle, gate: i32) -> Shape {
     shape
 }
 
-/// The rectangle of `loadRectangle` and `loadSymbolRectangle`, rotated about the centre of its bounding box
-/// (`EDA_SHAPE::getCenter`).
 pub(super) fn rotated_rectangle(rectangle: &Erect) -> Shape {
     let mut shape = Shape::new(ShapeKind::Rectangle, Kiid::random());
     shape.start = V2::new(rectangle.x1.to_sch_units(), -rectangle.y1.to_sch_units());
@@ -443,7 +425,6 @@ fn load_symbol_text(etext: &Etext, gate: i32) -> Text {
     text
 }
 
-/// `loadSymbol`: the items of one gate. True for a power symbol: one pin, of direction `sup`.
 fn load_symbol(esymbol: &Esymbol, symbol: &mut LibSymbol, device: &Edevice, gate: i32, gate_name: &str) -> Result<bool> {
     let mut show_ref_des = false;
     let mut show_value = false;
@@ -532,8 +513,6 @@ fn load_symbol(esymbol: &Esymbol, symbol: &mut LibSymbol, device: &Edevice, gate
     Ok(pin_count == 1 && is_power)
 }
 
-/// The KiCad symbol library that the import writes, as the buffered `SCH_IO_KICAD_SEXPR` cache holds it: one symbol per
-/// name.
 #[derive(Debug, Clone, Default)]
 pub struct SymbolCache {
     pub symbols: BTreeMap<String, LibSymbol>,
@@ -549,8 +528,6 @@ impl SymbolCache {
     }
 }
 
-/// What `loadLibrary` reads from the plugin: the footprint library name, and the symbol cache of a schematic import
-/// (`m_pi`), which a library import does not have.
 pub(super) struct LibraryContext<'a> {
     pub footprint_lib_name: &'a str,
     pub cache: Option<&'a mut SymbolCache>,
@@ -558,7 +535,6 @@ pub(super) struct LibraryContext<'a> {
     pub reports: &'a mut Vec<String>,
 }
 
-/// `loadLibrary`.
 pub(super) fn load_library(library: &Elibrary, eagle_library: &mut EagleLibrary, mut context: LibraryContext) -> Result<()> {
     for edeviceset in library.devicesets.values() {
         let prefix = edeviceset.prefix.clone().unwrap_or_default();
@@ -673,7 +649,6 @@ pub(super) fn load_library(library: &Elibrary, eagle_library: &mut EagleLibrary,
     Ok(())
 }
 
-/// `LIB_SYMBOL::SetName`.
 fn rename(symbol: &mut LibSymbol, name: &str) {
     symbol.name = name.to_string();
     symbol.lib_id.item_name = name.to_string();

@@ -1,7 +1,6 @@
 // Port of the PEGTL 3 rule semantics that KiCad 10.0.8 eeschema/sim grammars use (tao::pegtl rules, `parse_tree`
 // node selection and `parse_error` positions).
 
-/// One selected node of a parse tree: its kind, its byte range and its selected descendants.
 #[derive(Debug, Clone)]
 pub struct Node<K> {
     pub kind: K,
@@ -20,7 +19,6 @@ impl<K: Copy + PartialEq> Node<K> {
     }
 }
 
-/// `tao::pegtl::parse_error`: the message and the position where a `must` rule failed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParseError {
     pub message: String,
@@ -30,7 +28,6 @@ pub struct ParseError {
 }
 
 impl ParseError {
-    /// `parse_error::what()`.
     pub fn what(&self) -> String {
         format!("{}:{}:{}: {}", self.source, self.line, self.column, self.message)
     }
@@ -44,7 +41,6 @@ impl std::fmt::Display for ParseError {
 
 pub type Matched = Result<bool, ParseError>;
 
-/// A `tao::pegtl::string_input` with the parse tree under construction.
 pub struct Peg<'a, K> {
     pub input: &'a [u8],
     pub pos: usize,
@@ -54,17 +50,14 @@ pub struct Peg<'a, K> {
 }
 
 impl<'a, K: Copy> Peg<'a, K> {
-    /// A parse that keeps a node for every rule `node` names.
     pub fn new(input: &'a str, source: &'a str) -> Peg<'a, K> {
         Peg::with_selector(input, source, |_| true)
     }
 
-    /// A parse that keeps a node only for the rules `select` accepts, like a `parse_tree` selector.
     pub fn with_selector(input: &'a str, source: &'a str, select: fn(K) -> bool) -> Peg<'a, K> {
         Peg { input: input.as_bytes(), pos: 0, source, frames: vec![Vec::new()], select }
     }
 
-    /// The children of the root node.
     pub fn into_nodes(mut self) -> Vec<Node<K>> {
         self.frames.pop().unwrap_or_default()
     }
@@ -84,7 +77,6 @@ impl<'a, K: Copy> Peg<'a, K> {
         self.pos >= self.input.len()
     }
 
-    /// Runs a rule; on a local failure the input and the parse tree return to where they were.
     pub fn attempt(&mut self, rule: impl FnOnce(&mut Self) -> Matched) -> Matched {
         let pos = self.pos;
         let len = self.frames.last().map_or(0, Vec::len);
@@ -98,7 +90,6 @@ impl<'a, K: Copy> Peg<'a, K> {
         Ok(matched)
     }
 
-    /// A rule that the parse tree selects.
     pub fn node(&mut self, kind: K, rule: impl FnOnce(&mut Self) -> Matched) -> Matched {
         if !(self.select)(kind) {
             return self.attempt(rule);
@@ -144,7 +135,6 @@ impl<'a, K: Copy> Peg<'a, K> {
         self.star(rule)
     }
 
-    /// `rep_min< N, R >`.
     pub fn rep_min(&mut self, count: usize, mut rule: impl FnMut(&mut Self) -> Matched) -> Matched {
         self.attempt(|p| {
             for _ in 0..count {
@@ -156,7 +146,6 @@ impl<'a, K: Copy> Peg<'a, K> {
         })
     }
 
-    /// `list< R, S >`.
     pub fn list(&mut self, mut item: impl FnMut(&mut Self) -> Matched, mut separator: impl FnMut(&mut Self) -> Matched) -> Matched {
         self.attempt(|p| {
             if !item(p)? {
@@ -181,7 +170,6 @@ impl<'a, K: Copy> Peg<'a, K> {
         Ok(!self.not_at(rule)?)
     }
 
-    /// `until< R >`: any bytes until `R` matches.
     pub fn until(&mut self, mut end: impl FnMut(&mut Self) -> Matched) -> Matched {
         self.attempt(|p| {
             loop {
@@ -196,7 +184,6 @@ impl<'a, K: Copy> Peg<'a, K> {
         })
     }
 
-    /// `until< R, S >`: `S` repeated until `R` matches.
     pub fn until_with(&mut self, mut end: impl FnMut(&mut Self) -> Matched, mut each: impl FnMut(&mut Self) -> Matched) -> Matched {
         self.attempt(|p| {
             loop {
@@ -210,7 +197,6 @@ impl<'a, K: Copy> Peg<'a, K> {
         })
     }
 
-    /// `must< R >`: a failure raises a parse error at the point of failure.
     pub fn must(&mut self, rule: impl FnOnce(&mut Self) -> Matched, message: &str) -> Matched {
         if self.attempt(rule)? { Ok(true) } else { Err(self.error(message)) }
     }
@@ -252,7 +238,6 @@ impl<'a, K: Copy> Peg<'a, K> {
         Ok(false)
     }
 
-    /// `TAO_PEGTL_ISTRING`: ASCII letters match in either case.
     pub fn istring(&mut self, text: &str) -> Matched {
         let t = text.as_bytes();
         if self.input.len() >= self.pos + t.len() && self.input[self.pos..self.pos + t.len()].eq_ignore_ascii_case(t) {
@@ -266,7 +251,6 @@ impl<'a, K: Copy> Peg<'a, K> {
         Ok(self.at_eof())
     }
 
-    /// `eol` of a `string_input`: `\n` or `\r\n`.
     pub fn eol(&mut self) -> Matched {
         if self.string("\r\n")? {
             return Ok(true);
@@ -311,12 +295,10 @@ impl<'a, K: Copy> Peg<'a, K> {
         }
     }
 
-    /// `space`: blank, tab, line feed, carriage return, vertical tab, form feed.
     pub fn space(&mut self) -> Matched {
         self.one(b" \t\n\r\x0b\x0c")
     }
 
-    /// `identifier`: a letter or `_`, then letters, digits and `_`.
     pub fn identifier(&mut self) -> Matched {
         match self.peek() {
             Some(c) if c.is_ascii_alphabetic() || c == b'_' => {

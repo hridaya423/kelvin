@@ -17,7 +17,6 @@ use crate::theme::{Colors, radius, space, text as ty};
 
 pub const NO_NET: &str = "<no net>";
 pub const INDETERMINATE_STATE: &str = "-- mixed values --";
-/// The value of the indeterminate entry, which leaves every item as it is.
 pub const KEEP: i32 = -1;
 pub const WIDTH: f32 = 240.0;
 const VISIBLE_ROWS: f32 = 12.0;
@@ -27,7 +26,6 @@ const LIST: &str = "choose-list";
 pub struct Choice {
     pub value: i32,
     pub label: String,
-    /// A board layer, shown with its colour.
     pub layer: bool,
 }
 
@@ -43,8 +41,6 @@ fn layer(board: &Board, id: PcbLayerId) -> Choice {
     Choice { value: id.0, label: board.layer_name(id), layer: true }
 }
 
-/// `getListContent`: the nets whose unescaped names match `*filter*` without case, sorted as `StrNumCmp` sorts
-/// them, `<no net>` first when it matches, and the indeterminate entry last for a mixed selection.
 fn nets(names: &[String], filter: &str, mixed: bool) -> Vec<Choice> {
     let filter = filter.to_lowercase();
     let pattern = if filter.is_empty() { filter.clone() } else { format!("*{filter}*") };
@@ -66,7 +62,6 @@ fn nets(names: &[String], filter: &str, mixed: bool) -> Vec<Choice> {
     listed
 }
 
-/// The entries the list offers for `list`, as the panel fills its choices before it shows a row.
 pub fn options(s: &State, list: ChoiceList, filter: &str, mixed: bool) -> Vec<Choice> {
     match (list, board(s)) {
         (ChoiceList::Fixed(entries), _) => entries.iter().map(|&(value, label)| Choice { value, label: label.to_owned(), layer: false }).collect(),
@@ -103,7 +98,6 @@ fn accept(s: &mut State, tx: &mut Tx) {
     }
 }
 
-/// The list's keys: Up and Down move, Page Up and Page Down move a list height, Enter chooses.
 fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let page = VISIBLE_ROWS as isize - 1;
     match ev.key {
@@ -144,7 +138,6 @@ fn option_row(s: &State, i: usize) -> El {
         .child(text(choice.label.clone()).font(ty::LABEL).color(if muted { c.ink_muted } else { c.ink }).truncate().help_when_truncated(choice.label.clone()))
 }
 
-/// The drop-down list under the row's value, with the net selector's filter field for nets.
 pub fn view(s: &State, anchor: &str, c: &Colors) -> Option<El> {
     let Some(Popup::Choice { search, options, list, .. }) = &s.ui.inspect.popup else { return None };
     let list = *list;
@@ -192,7 +185,6 @@ pub fn view(s: &State, anchor: &str, c: &Colors) -> Option<El> {
 }
 
 impl State {
-    /// The filter changed: the list is built again and the first entry is current.
     fn refilter(&mut self, tx: &mut Tx) {
         let Some(Popup::Choice { search, list, mixed, .. }) = &self.ui.inspect.popup else { return };
         let (filter, list, mixed) = (search.text.clone(), *list, *mixed);

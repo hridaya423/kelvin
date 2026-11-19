@@ -27,7 +27,6 @@ fn chains_to_poly_set(chains: &[LineChain]) -> ShapePolySet {
     set
 }
 
-/// `ZONE::AddPolygon` over the file's polygons: the first is the outline, the others are its holes.
 fn zone_outline(zone: &Zone) -> ShapePolySet {
     let mut set = ShapePolySet::new();
     for chain in &zone.outline {
@@ -41,7 +40,6 @@ fn zone_outline(zone: &Zone) -> ShapePolySet {
     set
 }
 
-/// `ZONE::HatchBorder`.
 pub fn zone_hatch_lines(zone: &Zone, outline: &ShapePolySet) -> Vec<(V2, V2)> {
     if zone.hatch_style == HatchStyle::NoHatch || zone.hatch_pitch == 0 || outline.outline_count() == 0 {
         return Vec::new();
@@ -62,7 +60,6 @@ pub fn zone_hatch_lines(zone: &Zone, outline: &ShapePolySet) -> Vec<(V2, V2)> {
     outline.generate_hatch_lines(slopes, spacing, len).into_iter().map(|s| (s.a, s.b)).collect()
 }
 
-/// `EDA_SHAPE::UpdateHatching`'s hatch lines.
 pub fn shape_hatch_lines(shape: &EdaShape, max_error: i32) -> Vec<(V2, V2)> {
     let slopes: &[f64] = match shape.fill {
         FillType::CrossHatch => &[1.0, -1.0],

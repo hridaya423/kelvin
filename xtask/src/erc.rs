@@ -7,12 +7,8 @@ use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERI
 use kelvin_engine::sch::erc::describe::Units;
 use serde_json::Value;
 
-/// One violation as the gate compares it: type, severity, description, excluded flag, and each item's description,
-/// uuid and position.
 type Key = (String, String, String, bool, Vec<(String, String, String, String)>);
 
-/// The violation types where two `kicad-cli` runs on the same file name different items, because KiCad takes them
-/// from a set ordered by heap address. The proof runs are in `D:/kelvin/oracle/erc-work/pointer-proof/<file>/`.
 pub(crate) const POINTER_ORDER_TYPES: [&str; 7] = [
     "different_unit_net",
     "no_connect_connected",
@@ -23,14 +19,12 @@ pub(crate) const POINTER_ORDER_TYPES: [&str; 7] = [
     "wire_dangling",
 ];
 
-/// A violation of a pointer-order type without the part that the pointer order chooses: its items.
 type PointerKey = (String, String, String, bool, usize);
 
 fn pointer_key(v: &Key) -> Option<PointerKey> {
     POINTER_ORDER_TYPES.contains(&v.0.as_str()).then(|| (v.0.clone(), v.1.clone(), v.2.clone(), v.3, v.4.len()))
 }
 
-/// The violations that only one side reports on a sheet.
 struct SheetDifference {
     path: String,
     one_side_only: bool,
@@ -50,9 +44,6 @@ impl SheetDifference {
     }
 }
 
-/// Every remaining violation is of a pointer-order type, and both sides agree apart from the items. The sheet is not
-/// compared: KiCad reports a pin of a screen that several sheets share on the sheet of the subgraph that pointer
-/// order picks.
 fn is_pointer_order(differences: &[SheetDifference]) -> bool {
     let keys = |side: fn(&SheetDifference) -> &Vec<Key>| -> Option<Vec<PointerKey>> {
         let mut keys = differences.iter().flat_map(side).map(pointer_key).collect::<Option<Vec<_>>>()?;
@@ -73,8 +64,6 @@ struct Tally {
     written_types: BTreeMap<String, usize>,
 }
 
-/// Runs Kelvin's ERC on a copy of each project directory, as `erc-oracle` makes it, and compares each
-/// sheet's violations with what `kicad-cli sch erc --format json --severity-all` wrote, as sets.
 pub fn compare(args: &[&str]) -> ExitCode {
     let filter = args.first().copied();
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
@@ -181,10 +170,6 @@ pub fn compare(args: &[&str]) -> ExitCode {
     if tally.different.is_empty() && tally.kelvin_failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// Whether each violation type of Kelvin's report equals that type in one of the `kicad-cli` runs that `erc-proof`
-/// kept for the file. Pointer order then chose the reported items, their count or their net names, and Kelvin took
-/// one of KiCad's own choices. The types are matched one by one: in `issue17870` 16 runs give 16 different reports,
-/// because three types choose independently.
 fn equals_a_proof_run(oracle_root: &Path, name: &str, written: &BTreeMap<String, Vec<Key>>, stored: &HashSet<String>) -> bool {
     let masks = Masks::new(oracle_root);
     let keep = oracle_root.join("erc-work").join("pointer-proof").join(name.replace('/', "_"));
@@ -203,12 +188,9 @@ fn of_type(side: &BTreeMap<String, Vec<Key>>, kind: &str) -> BTreeMap<String, Ve
     side.iter().map(|(path, violations)| (path.clone(), violations.iter().filter(|v| v.0 == kind).cloned().collect())).collect()
 }
 
-/// Files that an ERC run does not open; the gate leaves them out of the copy to save time.
 const UNREAD_EXTENSIONS: [&str; 18] =
     ["kicad_pcb", "step", "stp", "wrl", "gbr", "drl", "png", "jpg", "jpeg", "pdf", "svg", "zip", "gz", "7z", "ps", "dxf", "idf", "emn"];
 
-/// The project directory's files without those that an ERC run does not open, and each subdirectory that a top-level
-/// schematic, project file or library table names (a library, a sheet or a model below the project directory).
 fn copy_project(design: &Path, work: &Path) {
     let _ = fs::remove_dir_all(work);
     fs::create_dir_all(work).expect("create work directory");
@@ -240,8 +222,6 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// The subdirectories whose name, after or before `/` or an escaped `\`, is in a top-level `.kicad_sch`, `.kicad_pro`,
-/// `sym-lib-table` or `fp-lib-table`.
 fn referenced_subdirectories(project_dir: &Path) -> Vec<std::ffi::OsString> {
     let entries: Vec<fs::DirEntry> = fs::read_dir(project_dir).expect("read project directory").flatten().collect();
     let names: Vec<std::ffi::OsString> = entries.iter().filter(|e| e.path().is_dir()).map(fs::DirEntry::file_name).collect();
@@ -268,14 +248,10 @@ fn referenced_subdirectories(project_dir: &Path) -> Vec<std::ffi::OsString> {
         .collect()
 }
 
-/// Whether the copy of a project directory holds more than its top-level files.
 fn copies_subdirectories(design: &Path) -> bool {
     !referenced_subdirectories(design.parent().expect("a file has a directory")).is_empty()
 }
 
-/// Re-makes the oracle file of each matching corpus schematic whose project copy holds subdirectories, on the copy
-/// that the gate makes. The former file, made on a copy of the top-level files only, moves to
-/// `D:/kelvin/oracle/erc-work/top-level-oracle/`.
 pub fn oracle(args: &[&str]) -> ExitCode {
     let filter = args.first().copied();
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
@@ -325,7 +301,6 @@ struct Masks {
 const ORACLE_WORK: [&str; 2] = [r"D:\kelvin\oracle\work-erc-", "D:/kelvin/oracle/work-erc-"];
 
 impl Masks {
-    /// The work directories of the gate, `erc-proof` and `erc-oracle`: a report names the copy it ran on.
     fn new(oracle_root: &Path) -> Masks {
         let kelvin_work = ["gate", "proof", "oracle"]
             .iter()
@@ -352,8 +327,6 @@ impl Masks {
     }
 }
 
-/// The uuids that the schematic files of the copy store. A file in an older format stores none for some items, and
-/// KiCad gives each of those a random uuid at load.
 fn stored_uuids(work: &Path) -> HashSet<String> {
     let mut out = HashSet::new();
     for entry in fs::read_dir(work).expect("read work directory").flatten() {
@@ -377,7 +350,6 @@ fn mask_random(uuid: &str, stored: &HashSet<String>) -> String {
     if is_uuid(uuid) && !stored.contains(uuid) { "<RANDOM>".to_string() } else { uuid.to_string() }
 }
 
-/// The violations of each sheet, keyed by its uuid path, sorted so that two multisets compare equal.
 fn sheets(report: &Value, masks: &Masks, stored: &HashSet<String>) -> BTreeMap<String, Vec<Key>> {
     let mut out = BTreeMap::new();
     for sheet in report["sheets"].as_array().into_iter().flatten() {
@@ -411,7 +383,6 @@ fn sheets(report: &Value, masks: &Masks, stored: &HashSet<String>) -> BTreeMap<S
     out
 }
 
-/// The violations that only one side reports, sheet by sheet.
 fn differences(expected: &BTreeMap<String, Vec<Key>>, written: &BTreeMap<String, Vec<Key>>) -> Vec<SheetDifference> {
     let mut out = Vec::new();
     let empty = Vec::new();
@@ -440,9 +411,6 @@ fn show(v: &Key) -> String {
     format!("[{}] {} {}{} | {}", v.0, v.1, v.2, if v.3 { " (excluded)" } else { "" }, items.join(" | "))
 }
 
-/// Runs `kicad-cli sch erc` several times on a copy of the first corpus schematic that matches the filter,
-/// and prints the violation types whose reports differ between the runs. The runs stay in
-/// `D:/kelvin/oracle/erc-work/pointer-proof/<file>/`.
 pub fn proof(args: &[&str]) -> ExitCode {
     let Some(&filter) = args.first() else {
         eprintln!("usage: cargo xtask erc-proof <filter> [runs]");

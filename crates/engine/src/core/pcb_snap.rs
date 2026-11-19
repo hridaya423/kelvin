@@ -92,8 +92,6 @@ const SNAP_HYSTERESIS: f64 = 5.0;
 const GRID_MIN_SPACING: f64 = 10.0;
 const GRID_TICK: f64 = 5.0;
 
-/// A board item in KiCad's view: a footprint's children are view items of their own. Texts and fields have no anchor
-/// that snaps, so the walk leaves them out.
 #[derive(Clone, Copy)]
 enum View<'a> {
     Footprint(&'a Footprint),
@@ -119,8 +117,6 @@ impl<'a> View<'a> {
     }
 }
 
-/// The items of the view in the order that stands for KiCad's set of item pointers: each footprint with its pads,
-/// drawings, zones, points and groups, then the board's drawings, tracks, zones, points and groups.
 fn view_items(board: &Board) -> Vec<View<'_>> {
     let mut list = Vec::new();
     for footprint in &board.footprints {
@@ -139,7 +135,6 @@ fn view_items(board: &Board) -> Vec<View<'_>> {
     list
 }
 
-/// An anchor that snaps (`SNAPPABLE`); the others play no part in `BestSnapAnchor`. `items` index `Snapper::sources`.
 struct Anchor {
     pos: V2,
     constructed: bool,
@@ -147,7 +142,6 @@ struct Anchor {
     items: Vec<usize>,
 }
 
-/// An item that an anchor names, with its geometry for `FindSquareDistanceToItem`.
 struct Source {
     id: Kiid,
     geom: Option<IntersectableGeom>,
@@ -194,7 +188,6 @@ impl<'a> Snapper<'a> {
         }
     }
 
-    /// `GetLayerSet`.
     fn layer_set(&self, view: View<'a>, depth: usize) -> Lset {
         match view {
             View::Footprint(footprint) => Lset::of(&[footprint.layer]),
@@ -213,7 +206,6 @@ impl<'a> Snapper<'a> {
         }
     }
 
-    /// `GetBoundingBox`; `None` where the geometry is not ported.
     fn bounding_box(&self, view: View<'a>, depth: usize) -> Option<Box2I> {
         let board = self.board;
         match view {
@@ -237,8 +229,6 @@ impl<'a> Snapper<'a> {
         }
     }
 
-    /// `ViewBBox`: a shape's box grows by its width. KiCad also grows the boxes of footprints, pads and tracks by the
-    /// board's largest clearance, which needs the design rules; the port does not.
     fn view_bbox(&self, view: View<'a>) -> Option<Box2I> {
         let bbox = self.bounding_box(view, 0)?;
         Some(match view {
@@ -247,7 +237,6 @@ impl<'a> Snapper<'a> {
         })
     }
 
-    /// `computeAnchors` of one item, with every item visible.
     fn compute_anchors(&mut self, view: View<'a>, depth: usize) {
         match view {
             View::Footprint(footprint) => self.footprint_anchors(footprint, view),
@@ -325,7 +314,6 @@ impl<'a> Snapper<'a> {
         }
     }
 
-    /// `handlePadShape`.
     fn pad_shape_anchors(&mut self, pad: &'a Pad, layer: crate::pcb::layer::PcbLayerId, view: View<'a>) {
         self.anchor(pad.pos, view, PT_CENTER);
         let orientation = geom_angle(pad.padstack.orientation);
@@ -383,7 +371,6 @@ impl<'a> Snapper<'a> {
         }
     }
 
-    /// `addRectPoints` of the box `ByCorners( start, end )`, which is not normalised.
     fn rect_anchors(&mut self, start: V2, end: V2, view: View<'a>) {
         let top_right = V2::new(end.x, start.y);
         let bottom_left = V2::new(start.x, end.y);
@@ -395,7 +382,6 @@ impl<'a> Snapper<'a> {
         }
     }
 
-    /// `handleShape`.
     fn shape_anchors(&mut self, shape: &EdaShape, view: View<'a>) {
         let (start, end) = (shape.start, shape.end);
         match shape.shape {
@@ -431,8 +417,6 @@ impl<'a> Snapper<'a> {
         }
     }
 
-    /// The table's outer corners, from its first cell's draw rotation; a rotation that is not a multiple of 90
-    /// degrees needs `GetCornersInSequence` for polygon cells, which is not ported.
     fn table_anchors(&mut self, table: &'a Table, view: View<'a>) {
         let (rows, cols) = (table.row_count(), table.col_count as usize);
         if rows == 0 || cols == 0 {
@@ -450,8 +434,6 @@ impl<'a> Snapper<'a> {
         }
     }
 
-    /// `nearestAnchor( aPos, SNAPPABLE )`. An intersection is offered only when the user hovered over all its items
-    /// (`InvolvesAllGivenRealItems`); no item is, so the intersections at the nearest distance drop out.
     fn nearest_anchor(&self) -> Option<&Anchor> {
         let mut min_dist = i64::MAX;
         let mut at_min: Vec<&Anchor> = Vec::new();
@@ -488,7 +470,6 @@ impl<'a> Snapper<'a> {
     }
 }
 
-/// `GetBoardIntersectable`: the ideal geometry of a graphic line, circle, arc or rectangle, or of a track.
 fn intersectable(view: View) -> Option<IntersectableGeom> {
     match view {
         View::Drawing(_, Drawing::Shape(shape)) => {
@@ -524,7 +505,6 @@ fn squared(v: V2) -> i64 {
     i64::from(v.x) * i64::from(v.x) + i64::from(v.y) * i64::from(v.y)
 }
 
-/// `GAL::GetVisibleGridSize` with the default grid style, minimum spacing and tick.
 fn visible_grid(grid: V2, pixel: f64) -> (f64, f64) {
     let (mut x, mut y) = (f64::from(grid.x).max(100.0), f64::from(grid.y).max(100.0));
     let threshold = GRID_MIN_SPACING * pixel;
@@ -535,7 +515,6 @@ fn visible_grid(grid: V2, pixel: f64) -> (f64, f64) {
     (x, y)
 }
 
-/// `GRID_HELPER::Align`: the nearest grid point, or the aux axis where it is nearer.
 fn align(point: V2, grid: V2, origin: V2, aux_axis: Option<V2>) -> V2 {
     let nearest = |p: i32, g: i32, o: i32| ki_round(f64::from(p - o) / f64::from(g)).wrapping_mul(g).wrapping_add(o);
     let mut aligned = V2::new(nearest(point.x, grid.x, origin.x), nearest(point.y, grid.y, origin.y));
@@ -583,7 +562,6 @@ fn type_names(types: i32) -> Vec<&'static str> {
     .collect()
 }
 
-/// `PCB_GRID_HELPER::BestSnapAnchor( aOrigin, aLayers, aGrid, aSkip )`.
 fn snap(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let board = engine.design().pcb();
     let cursor = to_v2(args.point("point"), "point")?;

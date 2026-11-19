@@ -85,8 +85,6 @@ pub(super) const ADD_DIMENSION_RADIAL: CommandDef = CommandDef {
     run: add_radial,
 };
 
-/// The measurement defaults of `BOARD_DESIGN_SETTINGS`: units mode, units format, precision, suppress zeroes, text
-/// position and keep text aligned.
 struct MeasurementDefaults {
     units_mode: i32,
     units_format: i32,
@@ -122,7 +120,6 @@ fn measurement_defaults(project: Option<&Project>) -> MeasurementDefaults {
     }
 }
 
-/// `m_DimensionArrowLength` and `m_DimensionExtensionOffset`, `PARAM<int>` without limits.
 fn arrow_and_offset(project: Option<&Project>) -> (i32, i32) {
     let settings = project.and_then(|project| project.file.get("board.design_settings"));
     let value = |path: &str, default: i32| {
@@ -135,8 +132,6 @@ fn arrow_and_offset(project: Option<&Project>) -> (i32, i32) {
     (value("defaults.dimensions.arrow_length", mils_to_iu(50.0)), value("defaults.dimensions.extension_offset", mm_to_iu(0.5)))
 }
 
-/// The dimension of `SET_ORIGIN`: the measurement attributes for every kind but the center mark, the layer and its
-/// text defaults, the line width, the arrow length and the extension offset, start and end at the origin.
 fn new_dimension(commit: &Commit, layer: PcbLayerId, kind: DimensionKind, origin: V2) -> Dimension {
     let project = commit.project();
     let mut dimension = Dimension::new(kind);
@@ -162,7 +157,6 @@ fn new_dimension(commit: &Commit, layer: PcbLayerId, kind: DimensionKind, origin
     dimension
 }
 
-/// The two measured points of `SET_ORIGIN` and `SET_END`; equal points are not a dimension.
 fn measured_points(args: &Args, origin: &str) -> Result<(V2, V2), CommandError> {
     let (start, end) = (point(args, origin)?, point(args, "end")?);
     if start == end {

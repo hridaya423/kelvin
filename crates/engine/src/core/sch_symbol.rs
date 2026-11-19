@@ -84,7 +84,6 @@ fn positive(name: &str, value: i64) -> Result<i32, CommandError> {
     i32::try_from(value).ok().filter(|value| *value >= 1).ok_or_else(|| CommandError::argument(name, format!("{value} is not 1 or more")))
 }
 
-/// `FindSymbolByRefAndUnit`.
 fn find_symbol_by_ref_and_unit(design: &Design, reference: &str, unit: i32) -> Option<Reference> {
     let schematic = design.schematic();
     for path in &schematic.hierarchy {
@@ -97,7 +96,6 @@ fn find_symbol_by_ref_and_unit(design: &Design, reference: &str, unit: i32) -> O
     None
 }
 
-/// `SCH_EDIT_FRAME::SelectUnit`, where `swap` answers the dialog for a unit that is already placed.
 fn symbol_set_unit(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let mut unit = positive("unit", args.int("unit"))?;
@@ -131,7 +129,6 @@ fn symbol_set_unit(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     commit.modify(doc, id, |slot| *slot = Item::Sch(SchItem::Symbol(symbol)))
 }
 
-/// `SCH_EDIT_TOOL::CycleBodyStyle` without a body style, and `SCH_EDIT_FRAME::SelectBodyStyle`.
 fn symbol_set_body_style(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let (doc, symbol) = symbol_of(commit, id)?;
@@ -160,7 +157,6 @@ fn symbol_set_body_style(commit: &mut Commit, args: &Args) -> Result<(), Command
     })
 }
 
-/// `GetUnplacedUnitsForSymbol`: the units from 1 to the count that no symbol with the reference has on any sheet path.
 fn unplaced_units(design: &Design, symbol: &Symbol, path: &KiidPath, unit_count: i32) -> BTreeSet<i32> {
     let reference = symbol_ref(symbol, path);
     let unannotated = reference.ends_with('?');
@@ -186,7 +182,6 @@ fn unplaced_units(design: &Design, symbol: &Symbol, path: &KiidPath, unit_count:
     missing
 }
 
-/// `SCH_DRAWING_TOOLS::PlaceNextSymbolUnit`, then `PlaceSymbol` of the new unit at the anchor without annotation.
 fn symbol_place_unit(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (doc, source) = symbol_of(commit, args.id("id"))?;
     let design = commit.design();

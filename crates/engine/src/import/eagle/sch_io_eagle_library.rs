@@ -14,12 +14,10 @@ use super::sch_io_eagle_symbols::{load_library, EagleLibrary, LibraryContext};
 use super::sch_parser::EagleDoc;
 use super::xml::{parse_document, XmlNode};
 
-/// `SCH_IO_EAGLE::CanReadLibrary`: an `.lbr` file with `<eagle` in its first eight lines.
 pub fn can_read_library(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lbr")) && check_header(path)
 }
 
-/// `loadXmlDocument`. wxWidgets 3.2 logs each failed parse; KiCad retries once with an XML header prepended.
 pub(super) fn load_xml_document(path: &Path, log: &mut WxLog) -> Result<XmlNode> {
     let shown = path.display().to_string();
     let bytes = fs::read(path).map_err(|_| EagleError::Io(format!("Unable to read file '{shown}'.")))?;
@@ -43,8 +41,6 @@ pub(super) fn load_xml_document(path: &Path, log: &mut WxLog) -> Result<XmlNode>
     }
 }
 
-/// `EnumerateSymbolLib` with `ensureLoadedLibrary`: the symbols of the library, in name order. A library import has
-/// no project, so a footprint field names the library itself.
 pub fn enumerate_symbol_lib(path: &Path, log: &mut WxLog) -> Result<Vec<LibSymbol>> {
     let lib_name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let root = load_xml_document(path, log)?;

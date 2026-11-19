@@ -68,7 +68,6 @@ fn kind_name(type_: i32) -> &'static str {
     }
 }
 
-/// `GetPadCount` of every net in one pass, `GetNodeCount`, and the unconnected edges of each net.
 fn nets(engine: &Engine, _: &Args) -> Result<Json, CommandError> {
     let (board, data) = board_of(engine)?;
     let items = &data.algo.list.items;

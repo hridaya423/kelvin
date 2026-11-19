@@ -56,9 +56,7 @@ pub use sch_formatting::{CURRENT_RANGES, HOP_OVER_SIZES, JUNCTION_SIZES, SCHEMAT
 pub use net_classes::{LINE_STYLES, NetClassRow, check_net_classes};
 
 const DESIGN_SETTINGS: &str = "board.design_settings";
-/// `GEOMETRY_MIN_SIZE`.
 const GEOMETRY_MIN_SIZE: i64 = 1000;
-/// `MINIMUM_ERROR_SIZE_MM` and `MAXIMUM_ERROR_SIZE_MM`.
 const ERROR_SIZE_MM: (f64, f64) = (0.001, 0.1);
 
 pub const TEXT_VARIABLES: CommandDef = CommandDef {
@@ -113,8 +111,6 @@ pub const SCHEMATIC_SEVERITIES: CommandDef = CommandDef {
     run: schematic_severities_set,
 };
 
-/// One field of the Constraints page: its key under `board.design_settings`, KiCad's label, and the range that
-/// `TransferDataFromWindow` checks.
 pub struct Constraint {
     pub key: &'static str,
     pub label: &'static str,
@@ -141,8 +137,6 @@ const fn length(key: &'static str, label: &'static str, help: &'static str, rang
 
 const INCHES: Option<(f64, f64, EdaUnits)> = Some((0.0, 10.0, EdaUnits::Inch));
 
-/// The groups of `PANEL_SETUP_CONSTRAINTS_BASE` in its order. KiCad hides the creepage groove unless
-/// `EnableCreepageSlot` is set in the advanced configuration.
 pub static CONSTRAINTS: &[ConstraintGroup] = &[
     ConstraintGroup {
         title: "Copper",
@@ -202,7 +196,6 @@ pub static CONSTRAINTS: &[ConstraintGroup] = &[
     },
 ];
 
-/// The argument name of a constraint: its key without the `rules.` prefix.
 pub fn constraint_arg(key: &str) -> &str {
     key.strip_prefix("rules.").unwrap_or(key)
 }
@@ -303,8 +296,6 @@ fn no_project() -> CommandError {
     CommandError::Refused("the design has no project file (.kicad_pro), so it has no project settings".to_string())
 }
 
-/// The values of a page, read from a project file and its board file, as the setup query returns them. An import from
-/// another project reads its files through this too.
 pub fn read_page(page: &str, file: &ProjectFile, board_file: Option<(&Path, &Board)>) -> Option<Value> {
     let board = board_file.map(|(_, board)| board);
     Some(match page {
@@ -336,8 +327,6 @@ pub fn read_page(page: &str, file: &ProjectFile, board_file: Option<(&Path, &Boa
     })
 }
 
-/// The message of `UNIT_BINDER::Validate` for a value outside `[min, max]`, both in `bounds` units, with the bound
-/// written in `units`.
 pub fn check_range(label: &str, value: i64, (min, max, bounds): (f64, f64, EdaUnits), units: EdaUnits) -> Result<(), String> {
     let description = label.strip_suffix(':').unwrap_or(label);
     let min = from_user_unit(&PCB_IU_SCALE, bounds, min);
@@ -381,7 +370,6 @@ fn text_variables_set(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     })
 }
 
-/// One row of a Violation Severity page. A rule that starts a group carries the group's heading.
 pub fn board_severities(file: &ProjectFile, board: Option<&Board>) -> Vec<Value> {
     let fallback = Board::default();
     let settings = BoardDesignSettings::load(Some(file), board.unwrap_or(&fallback));
@@ -411,8 +399,6 @@ const DRC_HEADINGS: &[(DrcCode, &str)] = &[
 const ERC_HEADINGS: &[(ErcCode, &str)] =
     &[(ErcCode::PinNotConnected, "Connections"), (ErcCode::DuplicateReference, "Conflicts"), (ErcCode::StackedPinSyntax, "Miscellaneous")];
 
-/// The ERC rows. `pin_to_pin` takes its severity from the pin conflicts map unless it is ignored, so the page offers
-/// it apart, after the rest (`m_pinMapSpecialCase`).
 pub fn schematic_severities(file: &ProjectFile) -> Vec<Value> {
     let settings = ErcSettings::from_project(Some(file));
     let mut rows: Vec<Value> = ErcCode::WITH_SEVERITIES
@@ -428,7 +414,6 @@ pub fn schematic_severities(file: &ProjectFile) -> Vec<Value> {
     rows
 }
 
-/// `SeverityToString`.
 fn severity_name(severity: i32) -> &'static str {
     match severity {
         RPT_SEVERITY_IGNORE => "ignore",
@@ -457,7 +442,6 @@ fn given_severities(args: &Args, keys: &[&str]) -> Result<BTreeMap<String, &'sta
     Ok(out)
 }
 
-/// Writes every rule of the page, as the `rule_severities` parameter writes the whole map.
 fn write_severities(commit: &mut Commit, path: &str, rows: Vec<Value>, changes: BTreeMap<String, &'static str>) -> Result<(), CommandError> {
     let mut map = Map::new();
     for row in rows {
@@ -485,7 +469,6 @@ fn schematic_severities_set(commit: &mut Commit, args: &Args) -> Result<(), Comm
     write_severities(commit, "erc.rule_severities", rows, changes)
 }
 
-/// The constraints in nanometres, with the defaults of `BOARD_DESIGN_SETTINGS` for keys the file lacks.
 fn read_constraints(file: &ProjectFile, board: Option<&Board>) -> Value {
     let fallback = Board::default();
     let settings = BoardDesignSettings::load(Some(file), board.unwrap_or(&fallback));
@@ -588,7 +571,6 @@ fn optional_length(value: Option<&Value>, what: &str) -> Result<Option<i64>, Com
     }
 }
 
-/// `PCB_VIA::ValidateViaParameters` for a via size without layers.
 pub fn check_via(diameter: Option<i64>, drill: Option<i64>) -> Result<(), (bool, &'static str)> {
     if diameter.is_some_and(|d| d < GEOMETRY_MIN_SIZE) {
         return Err((false, "Via diameter is too small."));

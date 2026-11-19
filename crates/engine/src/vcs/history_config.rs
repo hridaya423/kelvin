@@ -12,9 +12,6 @@ pub enum BackupLocation {
     UserDir,
 }
 
-/// The `auto_backup` settings that the local history reads: `enabled` and an incremental format make `enabled`
-/// here, `location` is `auto_backup.location`, and `user_settings` is the user settings directory that the user
-/// location puts its folders in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryConfig {
     pub enabled: bool,
@@ -31,8 +28,6 @@ impl Default for HistoryConfig {
 }
 
 impl HistoryConfig {
-    /// From the values of `auto_backup.enabled`, `auto_backup.format` (0 is incremental), and `auto_backup.location`
-    /// (0 is the project directory).
     pub fn from_settings(backup_enabled: bool, format: i32, location: i32, user_settings: PathBuf) -> HistoryConfig {
         HistoryConfig {
             enabled: backup_enabled && format == 0,
@@ -43,8 +38,6 @@ impl HistoryConfig {
     }
 }
 
-/// `projectKeySuffix`: the project name and the first 12 hex digits of the SHA-256 of the full name of the project
-/// file. Empty when the directory holds no project file.
 pub fn project_key_suffix(project: &Path) -> String {
     let Some(file) = std::fs::read_dir(project).ok().and_then(|entries| {
         let mut files: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "kicad_pro")).collect();
@@ -58,7 +51,6 @@ pub fn project_key_suffix(project: &Path) -> String {
     format!("{name}-{}", &hash[..12])
 }
 
-/// `GetLocalHistoryDirForPath`.
 pub fn local_history_dir(config: &HistoryConfig, project: &Path) -> PathBuf {
     match config.location {
         BackupLocation::ProjectDir => project.join(".history"),
@@ -72,7 +64,6 @@ pub fn local_history_dir(config: &HistoryConfig, project: &Path) -> PathBuf {
     }
 }
 
-/// `GetAutosaveRootForProject`.
 pub fn autosave_root(config: &HistoryConfig, project: &Path) -> PathBuf {
     match config.location {
         BackupLocation::ProjectDir => project.to_path_buf(),

@@ -17,10 +17,8 @@ use super::super::pad::Pad;
 use super::super::track::ViaType;
 use super::super::zone::{TeardropType, Zone, ZoneConnection as ZoneZoneConnection};
 
-/// The pad's net codes and those of the pads it may short, by item: `FOOTPRINT::m_netTieCache`.
 pub type NetTieCache = HashMap<ItemId, BTreeSet<i32>>;
 
-/// The footprint and the pad of a pad item.
 pub fn pad_of(board: &Board, item: ItemId) -> Option<(&Footprint, &Pad)> {
     match item {
         ItemId::Pad { footprint, pad } => {
@@ -38,7 +36,6 @@ pub fn zone_of(board: &Board, item: ItemId) -> Option<&Zone> {
     }
 }
 
-/// `BOARD_ITEM::IsConnected`.
 pub fn is_connected(board: &Board, item: ItemId) -> bool {
     match item.view(board) {
         ItemRef::Pad(_) | ItemRef::Track(_) | ItemRef::Via(_) => true,
@@ -48,7 +45,6 @@ pub fn is_connected(board: &Board, item: ItemId) -> bool {
     }
 }
 
-/// `BOARD_ITEM::IsOnCopperLayer` with the overrides of `PAD`, `PCB_TRACK`, `ZONE`, `PCB_GROUP` and `PCB_GENERATOR`.
 pub fn is_on_copper_layer(board: &Board, item: ItemId) -> bool {
     match item.view(board) {
         ItemRef::Pad(pad) => pad.is_on_copper_layer(),
@@ -59,8 +55,6 @@ pub fn is_on_copper_layer(board: &Board, item: ItemId) -> bool {
     }
 }
 
-/// `isKeepoutZone` of drc_engine.cpp: a rule area with a keepout flag. The flag test of `aCheckFlags` repeats
-/// `ZONE::HasKeepoutParametersSet`, so both forms give the same result.
 pub fn is_keepout_zone(board: &Board, item: ItemId) -> bool {
     zone_of(board, item).is_some_and(|zone| {
         zone.is_rule_area
@@ -72,7 +66,6 @@ pub fn is_keepout_zone(board: &Board, item: ItemId) -> bool {
     })
 }
 
-/// `BOARD_ITEM::HasDrilledHole`: a round pad hole or a via that is not a micro-via.
 pub fn has_drilled_hole(board: &Board, item: ItemId) -> bool {
     match item.view(board) {
         ItemRef::Pad(pad) => {
@@ -84,7 +77,6 @@ pub fn has_drilled_hole(board: &Board, item: ItemId) -> bool {
     }
 }
 
-/// `BOARD_ITEM::HasHole`: a pad with a drill in both directions, or a via.
 pub fn has_hole(board: &Board, item: ItemId) -> bool {
     match item.view(board) {
         ItemRef::Pad(pad) => pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0,
@@ -93,17 +85,14 @@ pub fn has_hole(board: &Board, item: ItemId) -> bool {
     }
 }
 
-/// `ZONE::IsTeardropArea`.
 pub fn is_teardrop_area(board: &Board, item: ItemId) -> bool {
     zone_of(board, item).is_some_and(|zone| zone.teardrop_type != TeardropType::None)
 }
 
-/// `FOOTPRINT::GetLocalClearance( aSource )`.
 fn footprint_local_clearance(fp: &Footprint) -> Option<(i32, String)> {
     fp.clearance.map(|clearance| (clearance, format!("footprint {}", fp.reference())))
 }
 
-/// `BOARD_CONNECTED_ITEM::GetClearanceOverrides` with the override of `PAD`.
 pub fn clearance_overrides(board: &Board, item: ItemId) -> Option<(i32, String)> {
     let (fp, pad) = pad_of(board, item)?;
     match pad.padstack.copper_layer(F_CU).clearance {
@@ -112,7 +101,6 @@ pub fn clearance_overrides(board: &Board, item: ItemId) -> Option<(i32, String)>
     }
 }
 
-/// `BOARD_CONNECTED_ITEM::GetLocalClearance( aSource )` with the overrides of `PAD` and `ZONE`.
 pub fn local_clearance(board: &Board, item: ItemId) -> Option<(i32, String)> {
     if let Some((_, pad)) = pad_of(board, item) {
         return pad.padstack.copper_layer(F_CU).clearance.map(|clearance| (clearance, "pad".to_string()));
@@ -123,7 +111,6 @@ pub fn local_clearance(board: &Board, item: ItemId) -> Option<(i32, String)> {
     }
 }
 
-/// The `ZONE_CONNECTION` of a file value: -1 inherited, then none, thermal, full, THT thermal.
 pub fn zone_connection_of(value: i32) -> ZoneConnection {
     match value {
         0 => ZoneConnection::None,
@@ -134,7 +121,6 @@ pub fn zone_connection_of(value: i32) -> ZoneConnection {
     }
 }
 
-/// `ZONE::GetPadConnection`.
 pub fn zone_pad_connection(zone: &Zone) -> ZoneConnection {
     match zone.pad_connection {
         ZoneZoneConnection::Inherited => ZoneConnection::Inherited,
@@ -145,12 +131,10 @@ pub fn zone_pad_connection(zone: &Zone) -> ZoneConnection {
     }
 }
 
-/// `PAD::GetLocalZoneConnection`.
 pub fn pad_local_zone_connection(pad: &Pad) -> ZoneConnection {
     zone_connection_of(pad.padstack.copper_layer(F_CU).zone_connection.unwrap_or(-1))
 }
 
-/// `GetLocalSolderMaskMargin` of a pad, a `PCB_SHAPE` or a `PCB_TRACK`.
 pub fn local_solder_mask_margin(board: &Board, item: ItemId) -> Option<i32> {
     match item.view(board) {
         ItemRef::Pad(pad) => pad.padstack.solder_mask_margin,
@@ -160,8 +144,6 @@ pub fn local_solder_mask_margin(board: &Board, item: ItemId) -> Option<i32> {
     }
 }
 
-/// `FOOTPRINT::MapPadNumbersToNetTieGroups`. The group text splits at `,`, and `\` escapes the next character; KiCad
-/// tests the low byte of each character.
 pub fn map_pad_numbers_to_net_tie_groups(fp: &Footprint) -> BTreeMap<String, i32> {
     let mut map: BTreeMap<String, i32> = fp.pads.iter().map(|pad| (pad.number.clone(), -1)).collect();
     let mut process = |pad: &str, group: i32| {
@@ -193,7 +175,6 @@ pub fn map_pad_numbers_to_net_tie_groups(fp: &Footprint) -> BTreeMap<String, i32
     map
 }
 
-/// `FOOTPRINT::BuildNetTieCache`.
 pub fn build_net_tie_cache(board: &ExprBoard, index: u32) -> NetTieCache {
     let fp = &board.board.footprints[index as usize];
     let mut cache = NetTieCache::new();
@@ -242,7 +223,6 @@ pub fn build_net_tie_cache(board: &ExprBoard, index: u32) -> NetTieCache {
 }
 
 impl ExprBoard<'_> {
-    /// `FOOTPRINT::GetNetTieCache`, built on first use as `DRC_CACHE_GENERATOR` builds it before the tests.
     pub fn net_tie_cache(&self, footprint: usize) -> &NetTieCache {
         self.net_ties[footprint].get_or_init(|| build_net_tie_cache(self, footprint as u32))
     }

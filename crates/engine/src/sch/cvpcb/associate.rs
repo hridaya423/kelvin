@@ -9,7 +9,6 @@ use super::equ::{FootprintEquivalence, sort_by_component_value};
 use super::footprints::{FootprintFilter, FootprintInfo, FootprintList};
 use super::netlist::{Component, Netlist};
 
-/// `CVPCB_ASSOCIATION`: the footprint to give to one component, and the footprint it had.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Association {
     pub component: usize,
@@ -18,8 +17,6 @@ pub struct Association {
 }
 
 impl Association {
-    /// The constructor that takes a footprint as text: `LIB_ID::Parse` without fixing. A text that does not parse keeps
-    /// what was read before the fault, as `Parse` leaves it.
     pub fn new(component: usize, footprint: &str) -> Association {
         let parsed = |text: &str| LibId::parse(text, false).unwrap_or_else(|_| LibId { library: text.split_once(':').map_or("", |(library, _)| library).to_string(), item: String::new() });
         Association { component, new_footprint: parsed(footprint), old_footprint: LibId::default() }
@@ -30,7 +27,6 @@ impl Association {
     }
 }
 
-/// Which footprint filters apply to the list of one component (`FOOTPRINTS_LISTBOX::FP_FILTER_T`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FilterOptions {
     pub by_footprint_filters: bool,
@@ -38,7 +34,6 @@ pub struct FilterOptions {
     pub by_library: bool,
 }
 
-/// The state of the assignment tool: the component list, the footprint libraries, and the undo and redo stacks.
 pub struct Assignments {
     pub netlist: Netlist,
     pub footprints: FootprintList,
@@ -47,12 +42,10 @@ pub struct Assignments {
     pub modified: bool,
 }
 
-/// The result of `AutomaticFootprintMatching`.
 #[derive(Debug, Default, PartialEq)]
 pub struct AutoMatch {
     pub equivalences_found: usize,
     pub errors: Vec<String>,
-    /// The components whose footprint changed: the associated ones and every component that shares their identifier.
     pub associated: Vec<usize>,
 }
 
@@ -69,8 +62,6 @@ impl Assignments {
         !self.redo.is_empty()
     }
 
-    /// `AssociateFootprint`: the footprint goes to every component that shares the first identifier of the named one,
-    /// and the old footprint of the named component enters the undo list.
     pub fn associate_footprint(&mut self, association: &Association, new_entry: bool, add_undo_item: bool) -> Result<(), String> {
         if self.netlist.components.is_empty() {
             return Ok(());
@@ -101,7 +92,6 @@ impl Assignments {
         Ok(())
     }
 
-    /// `UndoAssociation`.
     pub fn undo_association(&mut self) {
         let Some(entry) = self.undo.pop() else { return };
         let mut redo_entries = Vec::new();
@@ -112,7 +102,6 @@ impl Assignments {
         self.redo.push(redo_entries);
     }
 
-    /// `RedoAssociation`.
     pub fn redo_association(&mut self) {
         let Some(entry) = self.redo.pop() else { return };
         let mut first = true;
@@ -122,8 +111,6 @@ impl Assignments {
         }
     }
 
-    /// The footprint list of one component for the filters that are on, the library, and the search text
-    /// (`FOOTPRINTS_LISTBOX::SetFootprints`).
     pub fn candidates(&self, component: Option<&Component>, library: &str, text: &str, options: FilterOptions) -> Vec<&FootprintInfo> {
         let mut filter = FootprintFilter::new();
         if let Some(component) = component {
@@ -143,8 +130,6 @@ impl Assignments {
         filter.apply(&self.footprints)
     }
 
-    /// `AutomaticFootprintMatching`: each component without a footprint gets one from the equivalence list, which is
-    /// sorted by value here, as KiCad sorts it. The associations form one undo entry.
     pub fn automatic_footprint_matching(&mut self, mut equivalences: Vec<FootprintEquivalence>) -> AutoMatch {
         let mut result = AutoMatch::default();
         if self.netlist.components.is_empty() {
@@ -205,7 +190,6 @@ impl Assignments {
         result
     }
 
-    /// The components whose footprint is not in any library, as `AppendWarning` marks them in the symbol list.
     pub fn missing_footprints(&self) -> Vec<usize> {
         let missing = |component: &Component| self.footprints.footprint_info(&component.fpid.format()).is_none();
         (0..self.netlist.components.len()).filter(|&index| missing(&self.netlist.components[index])).collect()

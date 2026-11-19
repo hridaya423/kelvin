@@ -15,10 +15,8 @@ use crate::scene::Image;
 use super::gal::{Gal, Prim};
 use super::painter::{ColorKey, Painter};
 
-/// Schematic internal units per inch, the inverse of `SCH_WORLD_UNIT`.
 const IU_PER_INCH: f64 = 254_000.0;
 
-/// The pixels of a PNG as straight-alpha RGBA. In black and white they go through `wxImage::ConvertToGreyscale`.
 pub(super) fn decode_png(data: &[u8], greyscale: bool) -> Option<Image> {
     let mut decoder = png::Decoder::new(Cursor::new(data));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
@@ -48,14 +46,12 @@ pub(super) fn decode_png(data: &[u8], greyscale: bool) -> Option<Image> {
     Some(Image { width: info.width, height: info.height, rgba })
 }
 
-/// `DrawBitmap`: the image centred on `center`, each pixel `scaling` world units wide.
 pub(super) fn draw_centred(gal: &mut Gal, center: V2D, scaling: f64, image: Image) {
     let half = V2D::new(f64::from(image.width) * scaling / 2.0, f64::from(image.height) * scaling / 2.0);
     gal.draw_bitmap(center - half, center + half, image);
 }
 
 impl Painter<'_> {
-    /// `draw( SCH_BITMAP )`.
     pub fn draw_bitmap(&self, out: &mut Vec<Prim>, item: usize, bitmap: &Bitmap, layer: i32) {
         let scaling = IU_PER_INCH / f64::from(bitmap.ppi) * bitmap.scale;
         let center = V2D::from(bitmap.position);
@@ -76,7 +72,6 @@ impl Painter<'_> {
         }
     }
 
-    /// `draw( DS_DRAW_ITEM_BITMAP )`.
     pub fn draw_drawing_sheet_bitmap(&self, gal: &mut Gal, bitmap: &DrawBitmap) {
         let DsItemKind::Bitmap(data) = &self.sheet.drawing_sheet.items[bitmap.peer.item].kind else { return };
         let Some(image) = decode_png(&data.image, self.settings.print_black_and_white) else { return };

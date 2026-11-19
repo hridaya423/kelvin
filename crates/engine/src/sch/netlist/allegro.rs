@@ -11,11 +11,9 @@ use crate::sch::std_sort;
 use super::Netlist;
 use super::base::{SymbolRef, field_text};
 
-/// A symbol and the sheet it is exported on.
 type SymbolSheet<'a> = (SymbolRef<'a>, usize);
 
 impl<'a> Netlist<'a> {
-    /// `NETLIST_EXPORTER_ALLEGRO::WriteNetlist`.
     pub fn write_allegro(&self) -> String {
         let mut out = format!("(NETLIST)\n(Source: {})\n(Date: {})\n", self.source_file(), self.date);
         let (package_properties, ordered_symbols_sheetpath) = self.extract_components_info();
@@ -26,9 +24,6 @@ impl<'a> Netlist<'a> {
         out
     }
 
-    /// The symbol part of `NETLIST_EXPORTER_ALLEGRO::extractComponentsInfo`: the room and reference of each exported
-    /// symbol, and the symbols in reference order per sheet. Of the units that share a reference on a sheet, the one
-    /// with the lowest identifier stands for the symbol.
     fn extract_components_info(&self) -> (Vec<(String, String)>, Vec<SymbolSheet<'a>>) {
         let mut references_found = HashSet::new();
         let mut package_properties = Vec::new();
@@ -66,8 +61,6 @@ impl<'a> Netlist<'a> {
         (package_properties, ordered_symbols_sheetpath)
     }
 
-    /// `NETLIST_EXPORTER_ALLEGRO::toAllegroPackages`: symbols with one value, one footprint and one reference prefix
-    /// form a group, and the groups are written by device type.
     fn to_allegro_packages(&self, out: &mut String, mut ordered_symbols_sheetpath: Vec<SymbolSheet<'a>>) {
         let raw = |(s, _): SymbolSheet<'a>, id: FieldId| field_text(s.2, id).to_string();
         let mut component_groups: Vec<Vec<SymbolSheet<'a>>> = Vec::new();
@@ -117,8 +110,6 @@ impl<'a> Netlist<'a> {
         }
     }
 
-    /// `NETLIST_EXPORTER_ALLEGRO::getGroupField`: the first non-empty field of the names, sanitized, from the group's
-    /// symbols and then from their library symbols.
     fn get_group_field(&self, group: &[SymbolSheet<'a>], names: &[&str]) -> String {
         for &(s, sheet) in group {
             for name in names {
@@ -145,7 +136,6 @@ impl<'a> Netlist<'a> {
         String::new()
     }
 
-    /// `NETLIST_EXPORTER_ALLEGRO::formatRoom`: the sheet path, or the root file name, in room name characters.
     fn format_room(&self, sheet: usize) -> String {
         let mut path = self.design.path_human_readable(sheet, false, false);
         if path == "/" {
@@ -163,7 +153,6 @@ impl<'a> Netlist<'a> {
             .collect()
     }
 
-    /// `NETLIST_EXPORTER_ALLEGRO::toAllegroNets`, with the net part of `extractComponentsInfo`.
     fn to_allegro_nets(&self, out: &mut String) {
         out.push_str("$NETS\n");
         for (net_name, nodes) in self.sorted_net_pins(str::to_string, |symbol| !symbol.excluded_from_board) {
@@ -180,7 +169,6 @@ impl<'a> Netlist<'a> {
     }
 }
 
-/// `NETLIST_EXPORTER_ALLEGRO::toAllegroPackageProperties`: the references of each room.
 fn to_allegro_package_properties(out: &mut String, package_properties: Vec<(String, String)>) {
     out.push_str("$A_PROPERTIES\n");
     let mut rest = package_properties.as_slice();
@@ -198,7 +186,6 @@ fn to_allegro_package_properties(out: &mut String, package_properties: Vec<(Stri
     }
 }
 
-/// `NET_NODE::operator<`: by reference, then by pin number, as numbers when both are.
 fn net_node_less(a: &(String, String), b: &(String, String)) -> bool {
     if a.0 != b.0 {
         return compare_symbol_ref(&a.0, &b.0);
@@ -209,7 +196,6 @@ fn net_node_less(a: &(String, String), b: &(String, String)) -> bool {
     }
 }
 
-/// `NETLIST_EXPORTER_ALLEGRO::CompareSymbolRef`.
 fn compare_symbol_ref(a: &str, b: &str) -> bool {
     if remove_tail_digits(a) == remove_tail_digits(b) {
         return extract_tail_number(a) < extract_tail_number(b);
@@ -221,14 +207,11 @@ fn remove_tail_digits(text: &str) -> &str {
     text.trim_end_matches(|c: char| c.is_ascii_digit())
 }
 
-/// `NETLIST_EXPORTER_ALLEGRO::extractTailNumber`, with `wxString::ToULong` on a 32-bit `unsigned long`.
 fn extract_tail_number(text: &str) -> u32 {
     let digits = &text[remove_tail_digits(text).len()..];
     if digits.is_empty() { 0 } else { digits.parse().unwrap_or(u32::MAX) }
 }
 
-/// `NETLIST_EXPORTER_ALLEGRO::formatText`. The regular expressions run on the UTF-8 bytes, so each byte of a
-/// character outside printable ASCII becomes one `?`.
 fn format_text(text: &str) -> String {
     if text.is_empty() {
         return String::new();
@@ -244,7 +227,6 @@ fn format_text(text: &str) -> String {
     if processed.chars().any(|c| !(c.is_ascii_alphanumeric() || c == '_' || c == '/')) { format!("'{processed}'") } else { processed }
 }
 
-/// `NETLIST_EXPORTER_ALLEGRO::formatDevice`: lower case, and `_` for each byte outside `[a-z0-9_-]`.
 fn format_device(text: &str) -> String {
     let mut out = String::new();
     for c in text.chars().map(|c| c.to_ascii_lowercase()) {

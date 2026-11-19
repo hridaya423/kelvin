@@ -28,7 +28,6 @@ pub enum BarcodeEcc {
     H = 4,
 }
 
-/// `PCB_BARCODE`: the parameters that the file holds. The position is absolute, also in a footprint.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Barcode {
     pub pos: V2,
@@ -48,7 +47,6 @@ pub struct Barcode {
 }
 
 impl Default for Barcode {
-    /// `PCB_BARCODE::PCB_BARCODE`.
     fn default() -> Barcode {
         Barcode {
             pos: V2::default(),
@@ -70,7 +68,6 @@ impl Default for Barcode {
 }
 
 impl Barcode {
-    /// `SetKind`: a micro QR code has no high error correction.
     pub fn set_kind(&mut self, kind: BarcodeKind) {
         self.kind = kind;
         if kind == BarcodeKind::MicroQrCode && self.error_correction == BarcodeEcc::H {
@@ -82,12 +79,10 @@ impl Barcode {
         self.error_correction = if self.kind == BarcodeKind::MicroQrCode && ecc == BarcodeEcc::H { BarcodeEcc::Q } else { ecc };
     }
 
-    /// `PCB_BARCODE::KeepSquare`.
     pub fn keep_square(&self) -> bool {
         matches!(self.kind, BarcodeKind::QrCode | BarcodeKind::MicroQrCode | BarcodeKind::DataMatrix)
     }
 
-    /// `PCB_BARCODE::SetBarcodeWidth`.
     pub fn set_barcode_width(&mut self, width: i32) {
         self.width = width;
         if self.keep_square() {
@@ -95,7 +90,6 @@ impl Barcode {
         }
     }
 
-    /// `PCB_BARCODE::SetBarcodeHeight`.
     pub fn set_barcode_height(&mut self, height: i32) {
         self.height = height;
         if self.keep_square() {
@@ -103,22 +97,18 @@ impl Barcode {
         }
     }
 
-    /// `PCB_BARCODE::SetTextSize`.
     pub fn set_text_size(&mut self, size: i32) {
         self.text_size = size.max(1);
     }
 
-    /// `PCB_BARCODE::SetMarginX`: a margin is at least 1 mm.
     pub fn set_margin_x(&mut self, margin: i32) {
         self.margin.x = margin.max(mm_to_iu(1.0));
     }
 
-    /// `PCB_BARCODE::SetMarginY`.
     pub fn set_margin_y(&mut self, margin: i32) {
         self.margin.y = margin.max(mm_to_iu(1.0));
     }
 
-    /// `PCB_BARCODE::SetOrientation`: a different angle rotates the barcode about its own position by the difference.
     pub fn set_orientation(&mut self, degrees: f64) {
         let new_angle = EdaAngle(degrees);
         if new_angle != self.angle {
@@ -126,7 +116,6 @@ impl Barcode {
         }
     }
 
-    /// `PCB_BARCODE::Compare`.
     pub fn compare(&self, other: &Barcode) -> i32 {
         let diffs = [
             self.pos.x.wrapping_sub(other.pos.x),
@@ -144,7 +133,6 @@ impl Barcode {
 }
 
 impl Parser<'_> {
-    /// `parsePCB_BARCODE`: the current token is `barcode`.
     pub fn parse_barcode(&mut self) -> Result<Barcode> {
         let mut barcode = Barcode::default();
         while self.next()? != Tok::Right {
@@ -236,7 +224,6 @@ impl Parser<'_> {
 }
 
 impl Barcode {
-    /// The size that `PCB_BARCODE::SetRect` stores at the end of `AssembleBarcode`.
     pub fn normalize_size(&mut self) {
         self.width = (self.width / 2).wrapping_mul(2).max(mm_to_iu(0.01).max(1));
         self.height = (self.height / 2).wrapping_mul(2).max(mm_to_iu(0.01).max(1));
@@ -244,7 +231,6 @@ impl Barcode {
 }
 
 impl Out<'_> {
-    /// `format( const PCB_BARCODE* )`.
     pub fn format_barcode(&mut self, barcode: &Barcode) {
         self.print("(barcode");
         if barcode.locked || self.group_locked.contains(&barcode.uuid) {

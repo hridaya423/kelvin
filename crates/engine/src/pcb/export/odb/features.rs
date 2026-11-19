@@ -22,7 +22,6 @@ use super::util::{CheckOnce, Units};
 
 const RECT_CHAMFER_ALL: i32 = RECT_CHAMFER_TOP_LEFT | RECT_CHAMFER_TOP_RIGHT | RECT_CHAMFER_BOTTOM_LEFT | RECT_CHAMFER_BOTTOM_RIGHT;
 
-/// `ODB_SURFACE_DATA`: each contour starts with its last point, as the record's start.
 pub struct SurfaceData {
     polygons: Vec<Vec<V2>>,
 }
@@ -35,7 +34,6 @@ fn closed_contour(points: &[V2]) -> Vec<V2> {
 }
 
 impl SurfaceData {
-    /// `ODB_SURFACE` and `OUTLINE_CONTOUR`: `None` for an outline of fewer than three points.
     pub fn new(polygon: &Polygon, fill: FillType) -> Option<SurfaceData> {
         if polygon.is_empty() || polygon[0].point_count() < 3 {
             return None;
@@ -84,7 +82,6 @@ struct Feature {
     attributes: RecordAttributes,
 }
 
-/// `FEATURES_MANAGER`.
 pub struct FeaturesManager {
     pub units: Units,
     pub layer_name: String,
@@ -110,7 +107,6 @@ impl FeaturesManager {
         self.features.len()
     }
 
-    /// `AddSystemAttribute( *m_featuresList.back(), aAttr )`, when there is a feature.
     pub fn add_attribute_to_last(&mut self, attr: Attr) {
         if let Some(feature) = self.features.last_mut() {
             self.attributes.add_system_attribute(&mut feature.attributes, attr);
@@ -179,7 +175,6 @@ impl FeaturesManager {
         }
     }
 
-    /// `AddShape( const PCB_SHAPE&, aLayer )`.
     pub fn add_shape(&mut self, board: &Board, shape: &EdaShape, layer: PcbLayerId) {
         let stroke_width = shape.width();
         match shape.shape {
@@ -263,8 +258,6 @@ impl FeaturesManager {
         }
     }
 
-    /// `AddPadShape`. `expansion` is the mask or paste margin of `layer`, which the caller takes from the pad, or from
-    /// the board-less pad that a via becomes.
     pub fn add_pad_shape(&mut self, board: &Board, pad: &Pad, flipped: bool, layer: PcbLayerId, expansion: V2) {
         let orientation = pad.padstack.orientation;
         let mirror = orientation != ANGLE_0 && flipped;

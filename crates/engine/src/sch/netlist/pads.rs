@@ -4,13 +4,11 @@ use std::collections::HashSet;
 
 use super::Netlist;
 
-/// `wxString::Trim` on both ends: ASCII white space only.
 fn wx_trim(text: &str) -> &str {
     text.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'))
 }
 
 impl Netlist<'_> {
-    /// `NETLIST_EXPORTER_PADS::WriteNetlist`.
     pub fn write_pads(&self) -> String {
         let mut out = String::from("*PADS-PCB*\n*PART*\n");
         let mut references_found = HashSet::new();
@@ -31,7 +29,6 @@ impl Netlist<'_> {
         out
     }
 
-    /// `NETLIST_EXPORTER_PADS::writeListOfNets`: the nets with two pins or more, six connections and a seventh per line.
     fn write_list_of_nets_pads(&self, out: &mut String) {
         out.push_str("*NET*\n");
         for (net_name, pins) in self.sorted_net_pins(str::to_string, |_| true) {

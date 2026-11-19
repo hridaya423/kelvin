@@ -14,8 +14,6 @@ use kelvin_engine::pcb::zone_fill::fill_board_zones;
 
 const ORACLE_TIMEOUT: Duration = Duration::from_secs(1800);
 
-/// The vertices of one side that the distance measure takes at most, spread over all vertices that the other
-/// side lacks.
 const DISTANCE_SAMPLES: usize = 2000;
 
 fn ref_root() -> PathBuf {
@@ -26,7 +24,6 @@ fn oracle_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("zones")
 }
 
-/// The corpus boards that hold a zone, smallest first, with their path relative to the reference root.
 fn zone_boards(filter: Option<&str>) -> Vec<(PathBuf, String)> {
     let root = ref_root();
     let mut boards: Vec<(u64, PathBuf, String)> = Vec::new();
@@ -44,7 +41,6 @@ fn zone_boards(filter: Option<&str>) -> Vec<(PathBuf, String)> {
     boards.into_iter().map(|(_, path, shown)| (path, shown)).collect()
 }
 
-/// The private copy of a corpus board under the oracle root.
 fn oracle_copy(shown: &str) -> PathBuf {
     oracle_root().join(shown)
 }
@@ -55,8 +51,6 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// `kicad-cli pcb drc --refill-zones --save-board` on a private copy of each board. The saved copy is the oracle
-/// board, `.json` its DRC report, `.time` the wall time of the run; `.fail` records a failure.
 pub fn oracle(rest: &[&str]) -> ExitCode {
     let (mut done, mut cached, mut failed) = (0, 0, 0);
     for (path, shown) in zone_boards(rest.first().copied()) {
@@ -80,7 +74,6 @@ pub fn oracle(rest: &[&str]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The exit code of `command`, or `None` when it does not start or runs past `limit` and is killed.
 fn exit_code_with_timeout(command: &mut Command, limit: Duration) -> Option<i32> {
     let mut child = command.spawn().ok()?;
     let started = Instant::now();
@@ -147,8 +140,6 @@ fn read_board(path: &Path) -> Result<Board, String> {
     kelvin_engine::pcb::parse_board(&text).map_err(|e| format!("line {}: {}", e.line, e.message))
 }
 
-/// How one fill layer of a zone differs from KiCad's: the area of the symmetric difference in square nanometres
-/// and the largest distance, in nanometres, from a vertex that one side lacks to the other side's outlines.
 #[derive(Default)]
 struct LayerDiff {
     xor_area: f64,
@@ -159,7 +150,6 @@ fn fill_points(zone: &Zone, layer: PcbLayerId) -> Vec<&[V2]> {
     zone.fills.get(&layer).map(|fill| fill.outlines.iter().map(|o| o.points.as_slice()).collect()).unwrap_or_default()
 }
 
-/// The largest distance from a vertex of `from` that `to` lacks to the outlines of `to`, over a spread sample.
 fn max_vertex_distance(from: &ShapePolySet, to: &ShapePolySet) -> f64 {
     let theirs: HashSet<V2> = to.cpolygons().iter().flatten().flat_map(|chain| chain.cpoints().iter().copied()).collect();
     let lacking: Vec<V2> =
@@ -181,8 +171,6 @@ fn compare_layer(ours: &Zone, theirs: &Zone, layer: PcbLayerId) -> Option<LayerD
     Some(LayerDiff { xor_area: xor.area(), max_distance: max_vertex_distance(&a, &b).max(max_vertex_distance(&b, &a)) })
 }
 
-/// Our zones paired with KiCad's: a pour by uuid, a teardrop by place. KiCad saves a teardrop without its uuid, sorted
-/// by layer set and uuid, so our teardrops in that order meet KiCad's in file order.
 fn zone_pairs<'a>(ours: &'a Board, theirs: &'a Board) -> Vec<(usize, &'a Zone, &'a Zone)> {
     let kicad_pours: HashMap<_, &Zone> = theirs.zones.iter().filter(|zone| !zone.is_teardrop_area()).map(|zone| (zone.uuid, zone)).collect();
     let mut pairs: Vec<(usize, &Zone, &Zone)> = ours
@@ -209,7 +197,6 @@ fn zone_pairs<'a>(ours: &'a Board, theirs: &'a Board) -> Vec<(usize, &'a Zone, &
     pairs
 }
 
-/// Fills each corpus board that has an oracle with the port and compares every zone's fill with KiCad's.
 pub fn compare(rest: &[&str]) -> ExitCode {
     let (mut boards_equal, mut boards_different, mut without_oracle) = (0, 0, 0);
     let (mut zones_equal, mut zones_different) = (0, 0);

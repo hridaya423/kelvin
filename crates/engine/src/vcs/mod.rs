@@ -65,8 +65,6 @@ impl fmt::Display for VcsError {
 
 impl std::error::Error for VcsError {}
 
-/// The `git` program run in one directory. Every call sets the environment so that git never prompts, never writes
-/// the index for a read, and treats a path argument as a literal path, as libgit2 does.
 #[derive(Debug, Clone)]
 pub struct Git {
     dir: PathBuf,
@@ -78,7 +76,6 @@ impl Git {
         Git { dir: dir.to_path_buf(), git_dir: None }
     }
 
-    /// A repository whose Git directory is not inside its working directory, as the local history of a project is.
     pub fn with_git_dir(git_dir: &Path, work_tree: &Path) -> Git {
         Git { dir: work_tree.to_path_buf(), git_dir: Some(git_dir.to_path_buf()) }
     }
@@ -102,17 +99,14 @@ impl Git {
         command
     }
 
-    /// Runs git and returns its output whatever the exit code is.
     pub(crate) fn output(&self, args: &[&str]) -> Result<Output, VcsError> {
         self.command(args).output().map_err(VcsError::Launch)
     }
 
-    /// Runs git and returns standard output as text. A non-zero exit code is an error that carries standard error.
     pub fn run(&self, args: &[&str]) -> Result<String, VcsError> {
         self.run_with(args, &[], b"", None)
     }
 
-    /// `run` with more environment variables, text on standard input, and a time limit after which git is killed.
     pub(crate) fn run_with(&self, args: &[&str], env: &[(&str, &str)], input: &[u8], limit: Option<Duration>) -> Result<String, VcsError> {
         use std::io::{Read, Write};
         let mut command = self.command(args);
@@ -155,7 +149,6 @@ impl Git {
         self.output(args).is_ok_and(|output| output.status.success())
     }
 
-    /// Standard output of a command that may fail; `None` when it fails.
     pub(crate) fn try_run(&self, args: &[&str]) -> Option<String> {
         let output = self.output(args).ok().filter(|output| output.status.success())?;
         Some(String::from_utf8_lossy(&output.stdout).into_owned())
@@ -174,7 +167,6 @@ fn checked(args: &[&str], output: Output) -> Result<Output, VcsError> {
     Err(VcsError::Git { command: args.first().copied().unwrap_or_default().to_string(), code: output.status.code(), message })
 }
 
-/// A repository found from a project directory, as `PROJECT_GIT_UTILS::GetRepositoryForFile` finds it.
 #[derive(Debug, Clone)]
 pub struct Repo {
     git: Git,
@@ -183,7 +175,6 @@ pub struct Repo {
 }
 
 impl Repo {
-    /// Finds the repository that holds `dir`, searching the parent directories.
     pub fn discover(dir: &Path) -> Result<Repo, VcsError> {
         let here = Git::new(dir);
         let top = here.try_run(&["rev-parse", "--show-toplevel"]).ok_or_else(|| VcsError::NotRepository(dir.to_path_buf()))?;
@@ -192,13 +183,10 @@ impl Repo {
         Ok(Repo { git: Git::new(&workdir), workdir, prefix })
     }
 
-    /// The directory that `discover` was given, from the working directory, with a trailing `/`; empty at the root.
-    /// It is the pathspec of the project status of the project tree.
     pub fn prefix(&self) -> &str {
         &self.prefix
     }
 
-    /// The working directory of the repository (`KIGIT_COMMON::GetGitRootDirectory`).
     pub fn workdir(&self) -> &Path {
         &self.workdir
     }
@@ -207,7 +195,6 @@ impl Repo {
         &self.git
     }
 
-    /// `PROJECT_GIT_UTILS::GetCurrentHash`: the hash of HEAD, `short` for nine characters minus the terminator.
     pub fn current_hash(&self, short: bool) -> String {
         let hash = self.git.try_run(&["rev-parse", "--verify", "-q", "HEAD"]).unwrap_or_default();
         let hash = hash.trim();
@@ -218,7 +205,6 @@ impl Repo {
     }
 }
 
-/// `PROJECT_GIT_UTILS::IsWithinProjectPath`.
 pub fn is_within_project_path(abs_path: &str, project_path: &str) -> bool {
     if project_path.is_empty() {
         return false;

@@ -39,8 +39,6 @@ pub enum ComboCtrlState {
     NothingSelected,
 }
 
-/// A number that C's `strtod` reads at the start of a text: its value, the bytes it used, and whether it is out of
-/// range (`ERANGE`). `None` when no number starts the text.
 fn c_strtod(text: &str) -> Option<(f64, usize, bool)> {
     let bytes = text.as_bytes();
     let mut pos = bytes.iter().take_while(|b| wx_is_space(**b as char)).count();
@@ -89,7 +87,6 @@ fn c_strtod(text: &str) -> Option<(f64, usize, bool)> {
     Some((value, pos, out_of_range))
 }
 
-/// A number that C's `strtol` reads at the start of a text in base 10 into a 32-bit `long`.
 fn c_strtol(text: &str) -> Option<(i64, usize, bool)> {
     let bytes = text.as_bytes();
     let mut pos = bytes.iter().take_while(|b| wx_is_space(**b as char)).count();
@@ -107,7 +104,6 @@ fn c_strtol(text: &str) -> Option<(i64, usize, bool)> {
     Some((value.clamp(i128::from(i32::MIN), i128::from(i32::MAX)) as i64, pos, out_of_range))
 }
 
-/// `wxString::ToDouble`: the value of the number at the start of the text, and whether the whole text is that number.
 pub fn wx_to_double(text: &str) -> (f64, bool) {
     match c_strtod(text) {
         Some((value, end, out_of_range)) => (value, end == text.len() && !out_of_range),
@@ -122,7 +118,6 @@ pub fn wx_to_long(text: &str) -> Option<i64> {
     }
 }
 
-/// `VALIDATOR_NUMERIC_CTRL::Validate`.
 pub fn validate_numeric_text(text: &str, can_be_zero: bool, integer_only: bool) -> NumericCtrlState {
     let value = text.trim_matches(wx_is_space);
     if value.is_empty() {
@@ -151,14 +146,12 @@ pub fn validate_numeric_text(text: &str, can_be_zero: bool, integer_only: bool) 
     NumericCtrlState::Valid
 }
 
-/// `VALIDATE_MIN_MAX_CTRL::Validate`.
 pub fn validate_min_max_text(min_text: &str, max_text: &str) -> MinMaxState {
     let (min_value, _) = wx_to_double(min_text);
     let (max_value, _) = wx_to_double(max_text);
     if min_value > max_value { MinMaxState::MinGreaterThanMax } else { MinMaxState::Valid }
 }
 
-/// `VALIDATE_MIN_PREFERRED_MAX_CTRL::Validate`.
 pub fn validate_min_preferred_max_text(min_text: &str, preferred_text: &str, max_text: &str) -> MinPreferredMaxState {
     let (min_value, _) = wx_to_double(min_text);
     let (preferred_value, _) = wx_to_double(preferred_text);
@@ -174,12 +167,10 @@ pub fn validate_min_preferred_max_text(min_text: &str, preferred_text: &str, max
     }
 }
 
-/// `VALIDATE_CHECKBOX_LIST::Validate`.
 pub fn validate_checkbox_list(checked: &[bool]) -> CheckboxListState {
     if checked.iter().any(|&c| c) { CheckboxListState::Valid } else { CheckboxListState::NotSelected }
 }
 
-/// `VALIDATOR_COMBO_CTRL::Validate`; `wxNOT_FOUND` is -1.
 pub fn validate_combo_selection(selection: i32) -> ComboCtrlState {
     if selection == -1 { ComboCtrlState::NothingSelected } else { ComboCtrlState::Valid }
 }
@@ -190,7 +181,6 @@ fn add_numbered(error_count: &mut i32, validation_message: &mut String, message:
     false
 }
 
-/// `DRC_RULE_EDITOR_UTILS::ValidateNumericCtrl`.
 pub fn validate_numeric_ctrl(text: &str, label: &str, can_be_zero: bool, error_count: &mut i32, validation_message: &mut String) -> bool {
     match validate_numeric_text(text, can_be_zero, false) {
         NumericCtrlState::Empty => add_numbered(error_count, validation_message, &format!("{label} should not be empty.")),
@@ -204,7 +194,6 @@ pub fn validate_numeric_ctrl(text: &str, label: &str, can_be_zero: bool, error_c
     }
 }
 
-/// `DRC_RULE_EDITOR_UTILS::ValidateIntegerCtrl`.
 pub fn validate_integer_ctrl(text: &str, label: &str, can_be_zero: bool, error_count: &mut i32, validation_message: &mut String) -> bool {
     match validate_numeric_text(text, can_be_zero, true) {
         NumericCtrlState::Empty => add_numbered(error_count, validation_message, &format!("{label} should not be empty.")),
@@ -218,7 +207,6 @@ pub fn validate_integer_ctrl(text: &str, label: &str, can_be_zero: bool, error_c
     }
 }
 
-/// `DRC_RULE_EDITOR_UTILS::ValidateComboCtrl`.
 pub fn validate_combo_ctrl(selection: i32, label: &str, error_count: &mut i32, validation_message: &mut String) -> bool {
     match validate_combo_selection(selection) {
         ComboCtrlState::NothingSelected => add_numbered(error_count, validation_message, &format!("Please choose {label}.")),
@@ -226,7 +214,6 @@ pub fn validate_combo_ctrl(selection: i32, label: &str, error_count: &mut i32, v
     }
 }
 
-/// `DRC_RULE_EDITOR_UTILS::ValidateMinMaxCtrl`.
 pub fn validate_min_max_ctrl(
     min_text: &str,
     max_text: &str,
@@ -243,7 +230,6 @@ pub fn validate_min_max_ctrl(
     }
 }
 
-/// `DRC_RULE_EDITOR_UTILS::ValidateMinPreferredMaxCtrl`.
 #[allow(clippy::too_many_arguments)]
 pub fn validate_min_preferred_max_ctrl(
     min_text: &str,
@@ -264,7 +250,6 @@ pub fn validate_min_preferred_max_ctrl(
     add_numbered(error_count, validation_message, &format!("{first} value cannot be greater than {second} value."))
 }
 
-/// `DRC_RULE_EDITOR_UTILS::ValidateCheckBoxCtrls`.
 pub fn validate_check_box_ctrls(checked: &[bool], label: &str, error_count: &mut i32, validation_message: &mut String) -> bool {
     match validate_checkbox_list(checked) {
         CheckboxListState::NotSelected => {
@@ -282,8 +267,6 @@ pub fn validate_numeric_value(value: f64, can_be_zero: bool, label: &str, result
     true
 }
 
-/// `ValidateNumericString`: `std::stol` and `std::stod`, which skip leading white space and reject a number out of
-/// range.
 pub fn validate_numeric_string(value_str: &str, can_be_zero: bool, integer_only: bool, label: &str, result: &mut ValidationResult) -> bool {
     if value_str.is_empty() {
         result.add_error(&format!("{label} should not be empty."));

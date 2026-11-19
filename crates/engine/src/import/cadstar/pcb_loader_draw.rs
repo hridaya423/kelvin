@@ -23,8 +23,6 @@ use super::archive_parser::{Alignment, Point, Shape as CadstarShape, ShapeType a
 use super::archive_items::Text as CadstarText;
 use super::pcb_loader::{all_board_tech_mask, CadstarPcbArchiveLoader};
 
-/// The optional transform of the drawing helpers: a move, a rotation in tenths of a degree, a scale and a mirror
-/// about a centre.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Transform {
     pub move_vector: V2,
@@ -38,14 +36,12 @@ impl Transform {
     pub const NONE: Transform = Transform { move_vector: V2 { x: 0, y: 0 }, rotation_angle: 0.0, scaling_factor: 1.0, centre: V2 { x: 0, y: 0 }, mirror_invert: false };
 }
 
-/// A `PCB_SHAPE` that `getShapeFromVertex` made, with its `EndsSwapped` flag.
 #[derive(Debug, Clone)]
 pub(super) struct VertexShape {
     pub shape: Shape,
     pub ends_swapped: bool,
 }
 
-/// `EDA_ANGLE::NormalizeNegative`.
 pub(super) fn normalize_negative(angle: EdaAngle) -> EdaAngle {
     let mut value = angle.0;
     while value <= -360.0 {
@@ -61,7 +57,6 @@ fn mirror_x(point: V2, centre_x: i32) -> V2 {
     V2::new(-(point.x - centre_x) + centre_x, point.y)
 }
 
-/// `EDA_SHAPE::flip` with `FLIP_DIRECTION::LEFT_RIGHT`.
 pub(super) fn flip_eda_shape_left_right(shape: &mut EdaShape, centre: V2) {
     match shape.shape {
         ShapeType::Segment | ShapeType::Rectangle | ShapeType::Circle => {
@@ -90,7 +85,6 @@ pub(super) fn flip_eda_shape_left_right(shape: &mut EdaShape, centre: V2) {
     }
 }
 
-/// `EDA_SHAPE::scale` for the shapes that the vertex helpers make.
 fn scale_eda_shape(shape: &mut EdaShape, scale: f64) {
     let scale_pt = |pt: &mut V2| *pt = V2::new(ki_round(pt.x as f64 * scale), ki_round(pt.y as f64 * scale));
     if shape.shape == ShapeType::Arc {
@@ -100,7 +94,6 @@ fn scale_eda_shape(shape: &mut EdaShape, scale: f64) {
     scale_pt(&mut shape.end);
 }
 
-/// A kimath chain as the model's polyline, points only.
 pub(super) fn model_chain(chain: &ShapeLineChain) -> LineChain {
     let mut out = LineChain::default();
     for i in 0..chain.point_count() {
@@ -110,12 +103,10 @@ pub(super) fn model_chain(chain: &ShapeLineChain) -> LineChain {
     out
 }
 
-/// A fractured kimath polygon set as the model's polygon set: one polygon per outline.
 pub(super) fn model_poly_set(poly: &ShapePolySet) -> PolySet {
     (0..poly.outline_count()).map(|i| vec![model_chain(poly.coutline(i))]).collect()
 }
 
-/// `MIRRORVAL`-based `PCB_TEXT::Flip` with `FLIP_DIRECTION::LEFT_RIGHT`.
 pub(super) fn flip_text_left_right(board: &crate::pcb::board::Board, text: &mut Text, centre: V2) {
     text.base.pos.x = -(text.base.pos.x - centre.x) + centre.x;
     text.base.set_text_angle(-text.base.angle);
@@ -125,12 +116,10 @@ pub(super) fn flip_text_left_right(board: &crate::pcb::board::Board, text: &mut 
     }
 }
 
-/// `BOARD_ITEM::IsSideSpecific` for one layer.
 pub(super) fn is_side_specific(layer: PcbLayerId) -> bool {
     all_board_tech_mask().or(Lset::all_cu()).contains(layer)
 }
 
-/// `EDA_TEXT::Offset`.
 pub(super) fn offset_text(text: &mut EdaText, offset: V2) {
     if offset == V2::new(0, 0) {
         return;
@@ -139,7 +128,6 @@ pub(super) fn offset_text(text: &mut EdaText, offset: V2) {
     text.render_cache = None;
 }
 
-/// `CADSTAR_ARCHIVE_PARSER::FixTextPositionNoAlignment`.
 pub(super) fn fix_text_position_no_alignment(text: &mut EdaText) {
     if text.text.is_empty() {
         return;
@@ -156,7 +144,6 @@ pub(super) fn fix_text_position_no_alignment(text: &mut EdaText) {
     offset_text(text, position_offset);
 }
 
-/// `SetVertJustify` and `SetHorizJustify` of a CADSTAR alignment, `NO_ALIGNMENT` reading as bottom left.
 pub(super) fn apply_alignment(text: &mut EdaText, alignment: Alignment) {
     let (v, h) = match alignment {
         Alignment::NoAlignment | Alignment::BottomLeft => (VAlign::Bottom, HAlign::Left),
@@ -174,7 +161,6 @@ pub(super) fn apply_alignment(text: &mut EdaText, alignment: Alignment) {
 }
 
 impl CadstarPcbArchiveLoader {
-    /// `KIFONT::FONT::GetFont` for an outline font: the first request of a face reports a substitution.
     fn request_font(&mut self, name: &str, bold: bool, italic: bool) {
         if name.is_empty() || name.starts_with(crate::font::KICAD_FONT_NAME) {
             return;
@@ -189,7 +175,6 @@ impl CadstarPcbArchiveLoader {
         }
     }
 
-    /// `applyTextCode`.
     pub(super) fn apply_text_code(&mut self, text: &mut EdaText, text_code_id: &str) {
         let tc = self.get_text_code(text_code_id);
         text.stroke_width = self.get_kicad_length(tc.line_width);
@@ -226,7 +211,6 @@ impl CadstarPcbArchiveLoader {
         text.render_cache = None;
     }
 
-    /// `getShapeFromVertex`.
     pub(super) fn get_shape_from_vertex(&self, cadstar_start_point: Point, vertex: &Vertex, t: &Transform) -> VertexShape {
         let start_point = self.get_kicad_point(cadstar_start_point.v2());
         let end_point = self.get_kicad_point(vertex.end.v2());
@@ -276,7 +260,6 @@ impl CadstarPcbArchiveLoader {
         VertexShape { shape, ends_swapped }
     }
 
-    /// `getShapesFromVertices`.
     pub(super) fn get_shapes_from_vertices(&self, vertices: &[Vertex], t: &Transform) -> Vec<VertexShape> {
         if vertices.len() < 2 {
             return Vec::new();
@@ -290,7 +273,6 @@ impl CadstarPcbArchiveLoader {
         shapes
     }
 
-    /// `getPolySetFromCadstarShape`.
     pub(super) fn get_poly_set_from_cadstar_shape(&self, shape: &CadstarShape, line_thickness: i32, t: &Transform) -> ShapePolySet {
         let mut poly_set = ShapePolySet::new();
         poly_set.add_outline(&get_line_chain_from_shapes(&self.get_shapes_from_vertices(&shape.vertices, t)));
@@ -304,7 +286,6 @@ impl CadstarPcbArchiveLoader {
         poly_set
     }
 
-    /// `getZoneFromCadstarShape`.
     pub(super) fn get_zone_from_cadstar_shape(&self, shape: &CadstarShape, line_thickness: i32) -> Zone {
         let mut zone = Zone::new();
         if shape.type_ == CadstarShapeType::Hatched {
@@ -323,7 +304,6 @@ impl CadstarPcbArchiveLoader {
         zone
     }
 
-    /// `drawCadstarVerticesAsShapes`: the shapes, with their stroke and layer.
     fn draw_cadstar_vertices_as_shapes(&self, vertices: &[Vertex], layer: PcbLayerId, line_thickness: i32, t: &Transform) -> Vec<Shape> {
         self.get_shapes_from_vertices(vertices, t)
             .into_iter()
@@ -336,7 +316,6 @@ impl CadstarPcbArchiveLoader {
             .collect()
     }
 
-    /// `drawCadstarShape`: the shapes it adds to its container, in order.
     pub(super) fn draw_cadstar_shape(&mut self, shape: &CadstarShape, layer: PcbLayerId, line_thickness: i32, t: &Transform) -> Vec<Shape> {
         let draw_as_outline = |this: &Self| {
             let mut shapes = this.draw_cadstar_vertices_as_shapes(&shape.vertices, layer, line_thickness, t);
@@ -364,7 +343,6 @@ impl CadstarPcbArchiveLoader {
         vec![poly_shape]
     }
 
-    /// Adds shapes to the board and to a CADSTAR group.
     pub(super) fn add_shapes_to_board(&mut self, shapes: Vec<Shape>, group_id: &str) {
         for shape in shapes {
             if !group_id.is_empty() {
@@ -374,7 +352,6 @@ impl CadstarPcbArchiveLoader {
         }
     }
 
-    /// `addToGroup`.
     pub(super) fn add_to_group(&mut self, group_id: &str, uuid: Kiid) {
         if let Some(&index) = self.group_map.get(group_id) {
             let members = &mut self.board.groups[index].members;
@@ -384,7 +361,6 @@ impl CadstarPcbArchiveLoader {
         }
     }
 
-    /// `drawCadstarText`, always on the board.
     pub(super) fn draw_cadstar_text(&mut self, cadstar_text: &CadstarText, group_id: &str, layer_override: &str, t: &Transform) {
         let mut txt = Text::new_on_board();
         txt.base.text = cadstar_text.text.clone();
@@ -435,7 +411,6 @@ impl CadstarPcbArchiveLoader {
     }
 }
 
-/// `getLineChainFromShapes`.
 pub(super) fn get_line_chain_from_shapes(shapes: &[VertexShape]) -> ShapeLineChain {
     let mut line_chain = ShapeLineChain::new();
     for vs in shapes {

@@ -351,8 +351,6 @@ fn pin_id(engine: &Engine, symbol: &str, number: &str) -> Value {
     listed["items"].as_array().unwrap().iter().find(|item| item["number"] == number).expect("the pin exists")["id"].clone()
 }
 
-/// `TestRoundTripConversion` and `TestExplodePowerInputDemotesToPassive` of
-/// qa/tests/eeschema/test_stacked_pin_conversion.cpp, through the tool's commands.
 #[test]
 fn stacked_pins_convert_to_one_pin_and_explode_back_to_hidden_copies() {
     let mut engine = Engine::open(&project("stacked")).unwrap();

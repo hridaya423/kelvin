@@ -52,7 +52,6 @@ pub(in crate::core) const SYMBOL_LIBRARY_LINKS: QueryDef = QueryDef {
     run: symbol_library_links,
 };
 
-/// `SYMBOL_CANDIDATE`.
 struct Candidate {
     screen: usize,
     symbol: Kiid,
@@ -62,12 +61,10 @@ struct Candidate {
     row: usize,
 }
 
-/// `GetUniStringLibId`: the nickname and the name, as they are.
 fn uni_string(id: &LibId) -> String {
     if id.lib_nickname.is_empty() { id.item_name.clone() } else { format!("{}:{}", id.lib_nickname, id.item_name) }
 }
 
-/// The candidates of `initDlg` sorted by `sort_by_libid`, with the grid row of each.
 fn candidates(design: &Design) -> (Vec<Candidate>, Vec<(String, String, bool)>) {
     let schematic = design.schematic();
     let mut references = Vec::new();
@@ -119,7 +116,6 @@ fn candidates(design: &Design) -> (Vec<Candidate>, Vec<(String, String, bool)>) 
     (symbols, rows)
 }
 
-/// `onClickOrphansButton`: the libraries that hold a symbol of the orphan's name.
 fn orphan_candidates(design: &Design, orphan: &str) -> Vec<String> {
     let name = LibId::parse(orphan).map(|id| id.item_name).unwrap_or_else(|_| orphan.to_string());
     let mut libraries: Vec<&str> = design
@@ -151,7 +147,6 @@ fn symbol_library_links(engine: &Engine, _args: &Args) -> Result<Value, CommandE
     Ok(json!({ "rows": rows }))
 }
 
-/// `SCH_SYMBOL::UpdateFields( nullptr, false, false, false, false, true )`.
 fn reset_other_fields(symbol: &mut Symbol, lib: &LibSymbol) {
     let position = symbol.position;
     for lib_field in lib.ordered_fields() {

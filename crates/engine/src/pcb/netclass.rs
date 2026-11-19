@@ -10,8 +10,6 @@ pub fn default_clearance() -> i32 {
     mm_to_iu(0.2)
 }
 
-/// One parameter of a net class with the class that supplies it: `SetClearance` and `SetClearanceParent`. For a
-/// class read from the project the parent is the class itself; for a composite class it is the constituent that won.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Param {
     pub value: Option<i32>,
@@ -51,12 +49,10 @@ pub struct NetClass {
     pub wire_width: Param,
     pub bus_width: Param,
     pub line_style: Param,
-    /// `m_constituents` by name. A class read from the project holds only itself.
     constituents: Vec<String>,
 }
 
 impl NetClass {
-    /// `NETCLASS( aName, aInitWithDefaults )`.
     pub fn new(name: &str, init_with_defaults: bool) -> NetClass {
         let mut nc = NetClass {
             name: name.to_string(),
@@ -95,7 +91,6 @@ impl NetClass {
         nc
     }
 
-    /// `NETCLASS::ResetParents`.
     pub fn reset_parents(&mut self) {
         let name = self.name.clone();
         for param in self.params_mut() {
@@ -133,17 +128,14 @@ impl NetClass {
         &self.constituents
     }
 
-    /// `NETCLASS::SetConstituentOwners`.
     pub fn set_constituents(&mut self, names: Vec<String>) {
         self.constituents = names;
     }
 
-    /// `NETCLASS::GetName`: a composite class joins its constituents with commas.
     pub fn name(&self) -> String {
         if self.constituents.len() == 1 { self.name.clone() } else { self.constituents.join(",") }
     }
 
-    /// `NETCLASS::GetHumanReadableName`.
     pub fn human_readable_name(&self) -> String {
         let c = &self.constituents;
         match c.len() {
@@ -154,17 +146,14 @@ impl NetClass {
         }
     }
 
-    /// `NETCLASS::ContainsNetclassWithName`: `wxString::Matches` of each constituent name.
     pub fn contains_netclass_with_name(&self, pattern: &str) -> bool {
         self.constituents.iter().any(|name| wild_compare_string(pattern, name, true))
     }
 
-    /// `NETCLASS::operator==`: the same constituents.
     pub fn same_as(&self, other: &NetClass) -> bool {
         self.constituents == other.constituents
     }
 
-    /// The step of `NET_SETTINGS::makeEffectiveNetclass` that copies the parameters `nc` sets.
     pub fn take_set_parameters(&mut self, nc: &NetClass) {
         let parent = nc.name.clone();
         let source = [
@@ -192,7 +181,6 @@ impl NetClass {
         }
     }
 
-    /// `NET_SETTINGS::addMissingDefaults`: returns true when a parameter came from `default`.
     pub fn add_missing_defaults(&mut self, default: &NetClass) -> bool {
         let parent = default.name.clone();
         let mut added = false;

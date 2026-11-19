@@ -18,17 +18,13 @@ use super::color::{Host, Picker};
 use super::value::{self, Doc};
 use super::{cell_key, row_key};
 
-/// The label of the undo entry that `valueChanged` pushes.
 pub const LABEL: &str = "Edit Properties";
 
-/// The row being edited and what it holds until it commits.
 #[derive(Default)]
 pub struct Draft {
     pub row: Option<String>,
-    /// The items the edit writes, fixed when it starts.
     pub ids: Vec<Kiid>,
     pub field: TextEdit,
-    /// KiCad's message for the value that `row` refused.
     pub error: Option<String>,
     pub popup: Option<Popup>,
 }
@@ -38,13 +34,11 @@ pub enum Popup {
     Color(Picker),
 }
 
-/// `item.set` on each item as one transaction by the user, as `valueChanged` pushes one commit.
 pub fn transaction(property: &str, ids: &[Kiid], value: &Json) -> Transaction {
     let calls = ids.iter().map(|id| Call { command: "item.set".into(), args: json!({ "id": id.to_string(), "property": property, "value": value }) }).collect();
     Transaction { label: LABEL.into(), author: Author::Human, calls }
 }
 
-/// The engine's refusal in the panel's `"%s: %s"` form.
 fn refused(error: &CommandError) -> String {
     match error {
         CommandError::PropertyOutOfRange { name, reason } => format!("{name}: {reason}"),
@@ -52,8 +46,6 @@ fn refused(error: &CommandError) -> String {
     }
 }
 
-/// The transaction that sets `name` of `items` to the value `make` gives, after the validator of the first item, as
-/// `valueChanging` checks the front item; none when every item holds the value already.
 pub fn prepare(items: &[Picked], ids: &[Kiid], name: &str, doc: Doc, make: impl FnOnce(&'static Prop) -> Result<Value, String>) -> Result<Option<Transaction>, String> {
     let Some(front) = items.first() else { return Ok(None) };
     let cx = front.cx();
@@ -94,22 +86,18 @@ impl State {
         self.doc.selection.as_ref()?.groups.iter().flat_map(|g| &g.props).find(|p| p.name == name)
     }
 
-    /// The value of `name` on the first of the edited items.
     pub fn front_value(&self, name: &str) -> Option<Value> {
         let picked = self.picked(&self.ui.inspect.ids);
         let front = picked.first()?;
         properties::get(&front.cx(), &front.item, name).ok()
     }
 
-    /// Sets the property on the items as one transaction and shows the result; the message when it is refused.
     fn write(&mut self, name: &str, ids: &[Kiid], make: impl FnOnce(&'static Prop) -> Result<Value, String>) -> Result<(), String> {
         let doc = self.doc_kind();
         let Some(tx) = prepare(&self.picked(ids), ids, name, doc, make)? else { return Ok(()) };
         self.send(tx)
     }
 
-    /// `SCH_SYMBOL_FIELD_PROPERTY::setter` and `SCH_SHEET_FIELD_PROPERTY::setter`: a row of the Fields group that no
-    /// property of the item names sets the field's text through `field.set`, escaped as `PGPROPERTY_STRING` does.
     fn write_field(&mut self, name: &str, ids: &[Kiid], text: &str) -> Result<(), String> {
         if self.inspected(name).is_some_and(|p| p.value == PropValue::Text(text.to_owned())) {
             return Ok(());
@@ -133,7 +121,6 @@ impl State {
         Ok(())
     }
 
-    /// Ends the edit, or keeps it open with the refusal under the row and the row in view.
     fn settle(&mut self, name: &str, result: Result<(), String>, tx: &mut Tx) -> bool {
         match result {
             Ok(()) => {
@@ -150,7 +137,6 @@ impl State {
         }
     }
 
-    /// Opens the row's editor: a field with its text selected, a list, or the colour picker; a toggle flips at once.
     pub fn begin_edit(&mut self, name: &str, tx: &mut Tx) {
         if self.ui.inspect.row.as_deref() == Some(name) && self.ui.inspect.popup.is_none() && self.ui.inspect.field.focused {
             return;
@@ -203,8 +189,6 @@ impl State {
         }
     }
 
-    /// Writes the open field, as the grid commits its editor; false when the value is refused and the field stays open.
-    /// A refused value that the user left is dropped.
     pub fn commit_edit(&mut self, tx: &mut Tx) -> bool {
         let d = &self.ui.inspect;
         let Some(name) = d.row.clone() else { return true };
@@ -225,7 +209,6 @@ impl State {
         self.settle(&name, result, tx)
     }
 
-    /// Escape: the row shows its value again.
     pub fn cancel_edit(&mut self, tx: &mut Tx) {
         if let Some(name) = self.ui.inspect.row.take() {
             tx.focus(cell_key(&name), true);
@@ -255,13 +238,11 @@ impl State {
         tx.focus(cell_key(&name), tx.by_keys());
     }
 
-    /// The editable rows in the panel's order.
     pub fn editable(&self) -> Vec<String> {
         let Some(sel) = &self.doc.selection else { return Vec::new() };
         sel.groups.iter().flat_map(|g| &g.props).filter(|p| !matches!(p.edit, Edit::ReadOnly(_))).map(|p| p.name.clone()).collect()
     }
 
-    /// Tab and Shift+Tab: commit, then the next or previous editable row, wrapping at the ends (`onCharHook`).
     pub fn travel(&mut self, from: &str, forward: bool, tx: &mut Tx) {
         if !self.commit_edit(tx) {
             return;
@@ -286,13 +267,10 @@ impl State {
         }
     }
 
-    /// Whether the edited items are still selected.
     pub fn draft_live(&self) -> bool {
         self.ui.inspect.ids.iter().all(|id| self.selected.contains(id))
     }
 
-    /// A field that lost focus to a press elsewhere commits, as the grid commits on focus loss; an edit whose items
-    /// are no longer selected ends.
     pub fn commit_blurred(&mut self, tx: &mut Tx) -> bool {
         let d = &self.ui.inspect;
         let Some(name) = d.row.as_deref() else { return false };

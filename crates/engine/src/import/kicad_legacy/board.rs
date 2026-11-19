@@ -42,20 +42,17 @@ const ZONE_BORDER_HATCH_DIST: i32 = 500_000;
 const ZONE_BORDER_HATCH_MIN: i32 = 100_000;
 const ZONE_BORDER_HATCH_MAX: i32 = 2_000_000;
 
-/// `PCB_IO_KICAD_LEGACY::CanReadBoard`: a `.brd` file whose first line gives a legacy board version.
 pub fn can_read_board(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("brd"))
         && fs::read(path).is_ok_and(|bytes| get_version(&mut LineReader::new(&bytes), "").is_ok())
 }
 
-/// `PCB_IO_KICAD_LEGACY::LoadBoard` on a file.
 pub fn load_board_file(path: &Path, log: &mut WxLog) -> Result<Board, String> {
     let source = path.display().to_string();
     let bytes = fs::read(path).map_err(|_| format!("Unable to open file '{source}'"))?;
     load_board(&source, &bytes, log).map_err(|error| error.0)
 }
 
-/// `PCB_IO_KICAD_LEGACY::LoadBoard`. `source` names the file in messages.
 pub fn load_board(source: &str, bytes: &[u8], log: &mut WxLog) -> Result<Board, IoError> {
     let mut reader = LineReader::new(bytes);
     let version = get_version(&mut reader, source)?;
@@ -93,7 +90,6 @@ pub fn load_board(source: &str, bytes: &[u8], log: &mut WxLog) -> Result<Board, 
     Ok(legacy.board)
 }
 
-/// `getVersion`: the format version of the first line, or an error for a file that is not a legacy board.
 pub fn get_version(reader: &mut LineReader, source: &str) -> Result<i32, IoError> {
     let line = reader.read_line().unwrap_or_else(|| CLine::new(b""));
     if !line.testline("PCBNEW-BOARD") {
@@ -117,7 +113,6 @@ pub fn get_version(reader: &mut LineReader, source: &str) -> Result<i32, IoError
     Ok(version)
 }
 
-/// `BoardLayerFromLegacyId`.
 fn board_layer_from_legacy_id(legacy: i32) -> PcbLayerId {
     match legacy {
         0 => F_CU,
@@ -141,7 +136,6 @@ fn board_layer_from_legacy_id(legacy: i32) -> PcbLayerId {
     }
 }
 
-/// `leg_layer2new`.
 pub fn leg_layer2new(cu_count: i32, layer_num: i32) -> PcbLayerId {
     let old = layer_num as u32;
     if old <= LAYER_N_FRONT as u32 {
@@ -173,7 +167,6 @@ pub fn leg_layer2new(cu_count: i32, layer_num: i32) -> PcbLayerId {
     }
 }
 
-/// `leg_mask2new`.
 pub fn leg_mask2new(cu_count: i32, mask: u32) -> Lset {
     let mut ret = Lset::EMPTY;
     let mut mask = mask;
@@ -192,7 +185,6 @@ pub fn leg_mask2new(cu_count: i32, mask: u32) -> Lset {
     ret
 }
 
-/// `is_leg_copperlayer_valid`.
 pub fn is_leg_copperlayer_valid(cu_count: i32, legacy_layer_num: i32) -> bool {
     legacy_layer_num == LAYER_N_FRONT || legacy_layer_num < cu_count
 }
@@ -254,7 +246,6 @@ impl LegacyBoard {
         ))
     }
 
-    /// `biuParse`.
     pub fn biu_parse(&self, line: &CLine, pos: usize) -> Result<(i32, usize), IoError> {
         let (value, end) = line.float_parse(pos).ok_or_else(|| self.float_error("Invalid", pos))?;
         if end == pos {
@@ -263,13 +254,11 @@ impl LegacyBoard {
         Ok((ki_round(value * self.disk_to_biu), end))
     }
 
-    /// `degParse`.
     pub fn deg_parse(&self, line: &CLine, pos: usize) -> Result<(EdaAngle, usize), IoError> {
         let (value, end) = line.float_parse(pos).ok_or_else(|| self.float_error("Invalid", pos))?;
         Ok((EdaAngle(value / 10.0), end))
     }
 
-    /// `getNetCode`.
     pub fn get_net_code(&self, code: i32) -> i32 {
         if (code as u32 as usize) < self.net_codes.len() {
             self.net_codes[code as usize]
@@ -278,7 +267,6 @@ impl LegacyBoard {
         }
     }
 
-    /// `BOARD::FindNet` followed by `BOARD_CONNECTED_ITEM::SetNetCode`: 0 off copper, -1 for a code without a net.
     pub fn connected_net(&self, code: i32, on_copper: bool) -> i32 {
         let code = if on_copper { code } else { 0 };
         if code >= 0 && (code as usize) < self.board.nets.len() { code } else { -1 }
@@ -507,7 +495,6 @@ impl LegacyBoard {
         Err(IoError("Missing '$EndSETUP'".into()))
     }
 
-    /// `BOARD::SetLayerName`.
     fn set_layer_name(&mut self, layer: PcbLayerId, name: &str) {
         if name.is_empty() {
             self.board.layers[layer.0 as usize].user_name.clear();
@@ -660,7 +647,6 @@ impl LegacyBoard {
         result
     }
 
-    /// `loadTrackList`: tracks and vias for `$TRACK`, and the discarded segment fills of `$ZONE`.
     fn load_track_list(&mut self, keep: bool) -> Result<(), IoError> {
         while let Some(mut line) = self.read_line() {
             if line.at(0) == b'$' {
@@ -735,7 +721,6 @@ impl LegacyBoard {
         Err(IoError("Missing '$EndTRACK'".into()))
     }
 
-    /// `PCB_VIA::SetLayerPair`.
     fn set_via_layer_pair(&self, via: &mut Via, top: PcbLayerId, bottom: PcbLayerId) {
         via.padstack.drill.start = top;
         via.padstack.drill.end = bottom;
@@ -1036,7 +1021,6 @@ impl LegacyBoard {
     }
 }
 
-/// `atof`.
 pub fn atof(line: &CLine, pos: usize) -> f64 {
     let mut start = pos;
     while matches!(line.at(start), b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {

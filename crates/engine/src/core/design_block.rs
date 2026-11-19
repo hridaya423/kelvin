@@ -197,7 +197,6 @@ pub(super) fn libraries_of(commit: &Commit) -> Libraries {
     library::libraries(commit.project())
 }
 
-/// A full `Library:Name` identifier.
 pub(super) fn parse_block_id(args: &Args, name: &str) -> Result<LibId, CommandError> {
     let text = args.text(name);
     let id = LibId::parse(text).map_err(|_| CommandError::argument(name, format!("{text:?} is not a design block identifier")))?;
@@ -207,7 +206,6 @@ pub(super) fn parse_block_id(args: &Args, name: &str) -> Result<LibId, CommandEr
     Ok(id)
 }
 
-/// `DIALOG_DESIGN_BLOCK_PROPERTIES::TransferDataFromWindow` with the arguments as the dialog's entries.
 pub(super) fn apply_properties(block: &mut DesignBlock, args: &Args) -> Result<(), CommandError> {
     if let Some(name) = args.opt_text("name") {
         io::check_name(name).map_err(refused)?;
@@ -216,7 +214,6 @@ pub(super) fn apply_properties(block: &mut DesignBlock, args: &Args) -> Result<(
     apply_details(block, args)
 }
 
-/// The entries of `DIALOG_DESIGN_BLOCK_PROPERTIES` besides the name, which the dialog of an update disables.
 pub(super) fn apply_details(block: &mut DesignBlock, args: &Args) -> Result<(), CommandError> {
     if let Some(description) = args.opt_text("description") {
         block.lib_description = description.to_string();
@@ -242,7 +239,6 @@ fn field_rows(value: &Value) -> Result<Vec<(String, String)>, CommandError> {
         .collect()
 }
 
-/// Stages a block save into its library: `SaveDesignBlock` after the overwrite question of `checkOverwriteDb`.
 pub(super) fn stage_new_block(
     commit: &mut Commit,
     block: &DesignBlock,
@@ -264,7 +260,6 @@ pub(super) fn stage_new_block(
     Ok(())
 }
 
-/// Stages a save of an existing block whose schematic or layout changes.
 pub(super) fn stage_block_update(commit: &mut Commit, block: &DesignBlock, schematic: Option<String>, board: Option<String>) -> Result<(), CommandError> {
     let libraries = libraries_of(commit);
     let library = libraries.find(&block.lib_id.lib_nickname).map_err(refused)?;
@@ -273,7 +268,6 @@ pub(super) fn stage_block_update(commit: &mut Commit, block: &DesignBlock, schem
     Ok(())
 }
 
-/// The block of a group's link, loaded from the libraries, as `GetDesignBlock( libId, true, true )` loads it.
 pub(super) fn linked_block(commit: &Commit, lib_id: &LibId) -> Result<DesignBlock, CommandError> {
     libraries_of(commit)
         .load(&lib_id.lib_nickname, &lib_id.item_name)
@@ -297,7 +291,6 @@ fn writable_library<'a>(libraries: &'a Libraries, nickname: &str) -> Result<&'a 
     Ok(library)
 }
 
-/// `DESIGN_BLOCK_PANE::DeleteDesignBlockFromLibrary` without the confirmation.
 fn delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = parse_block_id(args, "block")?;
     let libraries = libraries_of(commit);
@@ -307,7 +300,6 @@ fn delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `DESIGN_BLOCK_PANE::EditDesignBlockProperties`: a renamed block is saved under the new name, then the old folder goes.
 fn set_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = parse_block_id(args, "block")?;
     let libraries = libraries_of(commit);
@@ -328,7 +320,6 @@ fn set_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     Ok(())
 }
 
-/// The document of the first item; every item must be in it.
 fn selection_document(commit: &Commit, ids: &[Kiid]) -> Result<DocId, CommandError> {
     let Some(&first) = ids.first() else {
         return Err(CommandError::Refused("Please select some items to save as a design block.".to_string()));
@@ -361,7 +352,6 @@ fn update_from_selection(commit: &mut Commit, args: &Args) -> Result<(), Command
     }
 }
 
-/// The link of a group: `HasDesignBlockLink` and `GetDesignBlockLibId`.
 fn group_link(commit: &Commit, group: Kiid) -> Result<(DocId, LibId), CommandError> {
     let (doc, slot) = commit.design().find_one(group)?;
     let link = match commit.design().get(doc, slot) {
@@ -377,7 +367,6 @@ fn group_link(commit: &Commit, group: Kiid) -> Result<(DocId, LibId), CommandErr
     }
 }
 
-/// `SaveToLinkedDesignBlock` of both editors: Update Design Block from Selection on the group alone.
 fn save_to_linked(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let group = args.id("group");
     let (doc, link) = group_link(commit, group)?;
@@ -388,7 +377,6 @@ fn save_to_linked(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     }
 }
 
-/// Where a placement puts the block: the document and the target of the anchor.
 pub(super) struct Placement {
     pub doc: DocId,
     pub page: Option<String>,
@@ -420,7 +408,6 @@ fn place(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
 }
 
-/// `PlaceLinkedDesignBlock` of both editors: the group's block placed in the group's document.
 fn place_linked(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (doc, link) = group_link(commit, args.id("group"))?;
     let block = linked_block(commit, &link)?;
@@ -479,8 +466,6 @@ fn libraries_query(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
     Ok(json!({ "libraries": rows, "errors": found.errors }))
 }
 
-/// `DESIGN_BLOCK_LIBRARY_ADAPTER::GetDesignBlocks` for each library: blocks that do not read are left out, as KiCad
-/// logs and skips them.
 fn list_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let found = library::libraries(engine.project.as_ref());
     let only = args.opt_text("library");

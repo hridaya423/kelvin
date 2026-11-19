@@ -440,7 +440,6 @@ fn to_file_format(path: &str) -> String {
     path.replace('\\', "/")
 }
 
-/// On Windows, KiCad reads `/` as `\` unless the string is a URL.
 fn from_file_format(path: &str) -> String {
     if cfg!(windows) && !path.contains("://") { path.replace('/', "\\") } else { path.to_string() }
 }

@@ -4,7 +4,6 @@ use crate::kiid::Kiid;
 
 const NAMESPACE: [u8; 16] = [0x6f, 0x96, 0x19, 0xff, 0x8b, 0x86, 0xd0, 0x11, 0xb4, 0x2d, 0x00, 0xcf, 0x4f, 0xc9, 0x64, 0xff];
 
-/// `AltiumUniqueIdToKiid`: `boost::uuids::name_generator_sha1` over the fixed namespace and the UTF-8 id.
 pub fn altium_unique_id_to_kiid(unique_id: &str) -> Kiid {
     let mut message = NAMESPACE.to_vec();
     message.extend_from_slice(unique_id.as_bytes());

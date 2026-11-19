@@ -22,7 +22,6 @@ pub fn is_background_layer(layer: i32) -> bool {
     matches!(layer, LAYER_DEVICE_BACKGROUND | LAYER_NOTES_BACKGROUND | LAYER_SHAPES_BACKGROUND | LAYER_SHEET_BACKGROUND)
 }
 
-/// The type cases of `getRenderColor`: what an item says about its own colour.
 pub enum ColorKey {
     Plain,
     Line(Color4d),
@@ -56,7 +55,6 @@ impl<'a> Painter<'a> {
         (self.settings.world_per_pixel * f64::from(mils)).abs() + f64::from(mils_to_iu(f64::from(mils)))
     }
 
-    /// `getRenderColor`.
     pub fn render_color(&self, key: &ColorKey, layer: i32, state: ItemState, shadows: bool, dimmed: bool, ignore_nets: bool) -> Color4d {
         let s = self.settings;
         let mut color = s.layer_color(layer);
@@ -146,7 +144,6 @@ impl<'a> Painter<'a> {
         color
     }
 
-    /// `getLineWidth` for an item whose `GetEffectivePenWidth` is `pen`.
     pub fn line_width(&self, pen: i32, state: ItemState, shadows: bool) -> f64 {
         let mut width = f64::from(pen);
         if (state.brightened || state.selected) && shadows {
@@ -155,7 +152,6 @@ impl<'a> Painter<'a> {
         width
     }
 
-    /// `SCH_ITEM::GetEffectivePenWidth` for an item whose `GetPenWidth` is `pen`.
     pub fn effective_pen_width(&self, pen: i32, symbol_child: bool) -> i32 {
         if pen < 0 {
             0
@@ -166,7 +162,6 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// `getFont`: the item's font, else the default font.
     pub fn font(&self, text: &EdaText) -> Font {
         let name = if text.font.is_empty() { self.settings.default_font.as_str() } else { text.font.as_str() };
         font::get_font(name, text.bold, text.italic, &[])

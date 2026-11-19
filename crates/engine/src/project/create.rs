@@ -34,8 +34,6 @@ impl fmt::Display for CreateError {
 
 impl std::error::Error for CreateError {}
 
-/// The project file that a path from the new-project dialog names: an extension other than `.kicad_pro` stays part
-/// of the name, and "Create a new folder for the project" adds a folder of the project's name.
 pub fn new_project_file(chosen: &Path, create_new_dir: bool) -> PathBuf {
     let name = chosen.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let name = name.strip_suffix(".kicad_pro").unwrap_or(&name).to_string();
@@ -44,7 +42,6 @@ pub fn new_project_file(chosen: &Path, create_new_dir: bool) -> PathBuf {
     dir.join(format!("{name}.kicad_pro"))
 }
 
-/// `wxDir::HasFiles` on the folder of a new project: KiCad asks before it creates a project in a folder with files.
 pub fn folder_has_files(project_file: &Path) -> bool {
     let Some(dir) = project_file.parent() else { return false };
     std::fs::read_dir(dir).is_ok_and(|entries| entries.flatten().any(|e| e.path().is_file()))
@@ -61,7 +58,6 @@ fn ensure_folder(project_file: &Path) -> Result<(), CreateError> {
     Ok(())
 }
 
-/// The minimal schematic that `CreateNewProject` writes when the project has none.
 pub fn stub_schematic(uuid: Kiid) -> String {
     format!(
         "(kicad_sch\n\t(version {SEXPR_SCHEMATIC_FILE_VERSION})\n\t(generator \"eeschema\")\n\t(generator_version \"{GENERATOR_VERSION}\")\n\
@@ -70,19 +66,15 @@ pub fn stub_schematic(uuid: Kiid) -> String {
     )
 }
 
-/// The minimal board that `CreateNewProject` writes when the project has none.
 pub fn stub_board() -> String {
     format!("(kicad_pcb (version {SEXPR_BOARD_FILE_VERSION}) (generator \"pcbnew\") (generator_version \"{GENERATOR_VERSION}\")\n)")
 }
 
-/// `sys_search().FindValidPath( "kicad.kicad_pro" )`: the stock project file of the template folder.
 pub fn stock_project_file(environment: &Environment) -> Option<PathBuf> {
     let dir = environment.get(&versioned_env_var_name("TEMPLATE_DIR"))?;
     Some(PathBuf::from(dir).join("kicad.kicad_pro")).filter(|p| p.is_file())
 }
 
-/// `KICAD_MANAGER_FRAME::CreateNewProject`: the project file from the stock template (or `{}` when there is none),
-/// and, with `stubs`, an empty schematic and board of the project's name when they are missing.
 pub fn create_new_project(project_file: &Path, stubs: bool, environment: &Environment) -> Result<(), CreateError> {
     ensure_folder(project_file)?;
     let write = |path: &Path, text: &str| std::fs::write(path, text).map_err(|_| CreateError::Write(path.to_path_buf()));
@@ -105,12 +97,10 @@ pub fn create_new_project(project_file: &Path, stubs: bool, environment: &Enviro
     Ok(())
 }
 
-/// The template's files that already exist where the new project goes, by name, for the overwrite question.
 pub fn overwritten_files(template: &ProjectTemplate, project_file: &Path) -> Vec<PathBuf> {
     template.destination_files(project_file).into_iter().filter(|f| f.is_file()).collect()
 }
 
-/// `NewProject` with a chosen template: the folder, the template's files, then `CreateNewProject`.
 pub fn create_from_template(template: &ProjectTemplate, project_file: &Path, environment: &Environment) -> Result<(), CreateError> {
     ensure_folder(project_file)?;
     let errors = template.create_project(project_file);

@@ -59,7 +59,6 @@ fn read(name: String, bytes: &[u8], excellon: bool, reports: &mut Vec<Report>) -
     Loaded { name, image, excellon, visible: true }
 }
 
-/// `LoadListOfGerberAndDrillFiles` for the file reading: each file with its kind, the not-found and job-file errors.
 fn read_list(entries: &[(PathBuf, Kind)], room: &mut usize, reports: &mut Vec<Report>) -> Vec<Loaded> {
     let mut problems = Vec::new();
     let mut files = Vec::new();
@@ -103,7 +102,6 @@ fn read_list(entries: &[(PathBuf, Kind)], room: &mut usize, reports: &mut Vec<Re
     files
 }
 
-/// `unarchiveFiles`: the plot and drill files of a zip archive, by name and content.
 fn read_zip(path: &Path, room: &mut usize, reports: &mut Vec<Report>) -> Vec<Loaded> {
     let mut messages = Vec::new();
     let entries = match std::fs::read(path).map_err(gerber::GerberError::from).and_then(|bytes| gerber::zip_entries(&bytes)) {
@@ -148,7 +146,6 @@ fn read_zip(path: &Path, room: &mut usize, reports: &mut Vec<Report>) -> Vec<Loa
     files
 }
 
-/// `LoadGerberJobFile`: the plot files that the job names, read as Gerber files from the job's directory.
 fn read_job(path: &Path, reports: &mut Vec<Report>) -> Option<Vec<Loaded>> {
     let text = std::fs::read_to_string(path).ok()?;
     match gerber::read_job_file(&text) {
@@ -166,7 +163,6 @@ fn read_job(path: &Path, reports: &mut Vec<Report>) -> Option<Vec<Loaded>> {
     }
 }
 
-/// `GERBVIEW_FRAME::OpenProjectFiles`: each argument by its extension, at most as many as there are graphic layers.
 pub fn open_files(paths: &[PathBuf], room: usize) -> Vec<Step> {
     let mut room = room;
     let mut steps = Vec::new();
@@ -194,7 +190,6 @@ pub fn open_files(paths: &[PathBuf], room: usize) -> Vec<Step> {
     steps
 }
 
-/// The files of a dialog, read as one list of the given kind, as `LoadFileOrShowDialog` does.
 pub fn open_list(paths: &[PathBuf], kind: Kind, room: usize) -> Vec<Step> {
     let mut room = room;
     let mut reports = Vec::new();
@@ -205,7 +200,6 @@ pub fn open_list(paths: &[PathBuf], kind: Kind, room: usize) -> Vec<Step> {
     steps
 }
 
-/// `GERBVIEW_CONTROL::ReloadAllLayers`: the files again from their names, in slot order and without a sort.
 pub fn reload(entries: &[(PathBuf, Kind)]) -> Vec<Step> {
     let mut room = super::GERBER_DRAWLAYERS_COUNT;
     let mut reports = Vec::new();

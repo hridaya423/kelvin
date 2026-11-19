@@ -155,7 +155,6 @@ impl Heap {
     }
 }
 
-/// The sorted-array priority queue of `priorityq.c` with the heap for keys inserted after `init`.
 #[derive(Debug, Clone)]
 pub struct PriorityQ {
     heap: Heap,
@@ -175,8 +174,6 @@ impl PriorityQ {
         self.keys[self.order[index as usize]]
     }
 
-    /// `pqInit`: sorts the keys in descending order with KiCad's randomised quicksort. `unsigned long` is 32 bits on
-    /// Windows, where KiCad runs `glu32.dll`.
     pub fn init(&mut self, v: &[Vertex]) {
         let mut seed: u32 = 2016473283;
         self.order = (0..self.size as usize).collect();
@@ -236,7 +233,6 @@ impl PriorityQ {
         self.heap.init(v);
     }
 
-    /// `pqInsert`: a negative handle indexes the sorted array, a positive one the heap.
     pub fn insert(&mut self, v: &[Vertex], key_new: VId) -> i64 {
         if self.initialized {
             return self.heap.insert(v, key_new);

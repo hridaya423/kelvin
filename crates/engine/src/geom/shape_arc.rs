@@ -348,7 +348,6 @@ impl ShapeArc {
         }
     }
 
-    /// Returns the nearest point on this arc, the nearest point on the circle, and their squared distance.
     pub fn nearest_points_circle(&self, circle: &ShapeCircle) -> (V2, V2, i64) {
         if self.center() == circle.center() && self.radius() == circle.radius() as f64 {
             return (self.p0(), self.p0(), 0);

@@ -41,7 +41,6 @@ pub struct PinData {
     pub electrical: PinType,
     pub visible: bool,
     pub unit: i32,
-    /// `GetShownNumber`: the schematic pin's own number.
     pub number: String,
     pub shown_name: String,
     pub lib: Option<LibPinData>,
@@ -51,7 +50,6 @@ pub struct PinData {
 }
 
 impl PinData {
-    /// `SCH_PIN::IsGlobalPower`.
     pub fn is_global_power(&self) -> bool {
         if self.electrical != PinType::PowerIn {
             return false;
@@ -73,7 +71,6 @@ impl PinData {
         self.is_local_power() || self.is_global_power()
     }
 
-    /// `GetLibPin()->GetParentSymbol()->IsGlobalPower()`.
     pub fn lib_parent_global_power(&self) -> bool {
         self.lib.is_some() && self.parent_global_power
     }
@@ -87,13 +84,11 @@ impl PinData {
     }
 }
 
-/// One `SCH_ITEM` of a screen that takes part in connectivity. A screen used by several sheets has its items once.
 #[derive(Debug, Clone)]
 pub struct GraphItem {
     pub ty: ItemType,
     pub screen: usize,
     pub index: usize,
-    /// The pin index in the symbol or the sheet, for pins.
     pub sub: usize,
     pub start: V2,
     pub end: V2,
@@ -101,7 +96,6 @@ pub struct GraphItem {
     pub bus_junction: bool,
     pub pin: Option<PinData>,
     pub label_shape: LabelShape,
-    /// The raw text of a label or a sheet pin.
     pub text: String,
 }
 
@@ -118,7 +112,6 @@ impl GraphItem {
         self.ty == ItemType::Bus
     }
 
-    /// `SCH_CONNECTION::IsDriver` of the item's connection.
     pub fn is_driver(&self) -> bool {
         matches!(
             self.ty,
@@ -134,7 +127,6 @@ impl GraphItem {
         }
     }
 
-    /// `ConnectionPropagatesTo` of each item type.
     pub fn connection_propagates_to(&self, other: &GraphItem) -> bool {
         match self.ty {
             ItemType::Wire | ItemType::Bus => match other.ty {
@@ -153,7 +145,6 @@ impl GraphItem {
         }
     }
 
-    /// `SCH_LINE::HitTest( aPosition, aAccuracy )`.
     pub fn line_hit_test(&self, position: V2, accuracy: i32) -> bool {
         if position == self.start || position == self.end {
             return true;
@@ -167,7 +158,6 @@ impl GraphItem {
     }
 }
 
-/// `TestSegmentHit`.
 pub fn test_segment_hit(point: V2, start: V2, end: V2, dist: i32) -> bool {
     let (xmin, xmax) = (start.x.min(end.x), start.x.max(end.x));
     let (ymin, ymax) = (start.y.min(end.y), start.y.max(end.y));
@@ -187,7 +177,6 @@ pub fn test_segment_hit(point: V2, start: V2, end: V2, dist: i32) -> bool {
     seg_squared_distance(start, end, point) < (dist64 + 1) * (dist64 + 1)
 }
 
-/// `SEG::SquaredDistance` from a point.
 pub fn seg_squared_distance(a: V2, b: V2, p: V2) -> i64 {
     let ab = (i64::from(b.x) - i64::from(a.x), i64::from(b.y) - i64::from(a.y));
     let ap = (i64::from(p.x) - i64::from(a.x), i64::from(p.y) - i64::from(a.y));
@@ -204,14 +193,12 @@ pub fn seg_squared_distance(a: V2, b: V2, p: V2) -> i64 {
     if g < 0.0 || g > i64::MAX as f64 { 0 } else { g.round() as i64 }
 }
 
-/// `IsPointOnSegment`.
 pub fn is_point_on_segment(start: V2, end: V2, point: V2) -> bool {
     let (sx, sy) = (i64::from(end.x) - i64::from(start.x), i64::from(end.y) - i64::from(start.y));
     let (cx, cy) = (i64::from(point.x) - i64::from(start.x), i64::from(point.y) - i64::from(start.y));
     sx * cy - sy * cx == 0 && sx * cx + sy * cy >= cx * cx + cy * cy
 }
 
-/// `ExpandStackedPinNotation`: the pin numbers and whether the notation was valid.
 pub fn expand_stacked_pin_notation(pin_name: &str) -> (Vec<String>, bool) {
     let has_brackets = pin_name.contains('[') || pin_name.contains(']');
     let bracketed = pin_name.starts_with('[') && pin_name.ends_with(']');
@@ -262,11 +249,8 @@ pub fn transform_coordinate(t: &Transform, p: V2) -> V2 {
     V2::new(t.x1 * p.x + t.y1 * p.y, t.x2 * p.x + t.y2 * p.y)
 }
 
-/// Every connectable item of every screen, in file order, with the pins of a symbol or a sheet after it. Item ids
-/// stand in for KiCad's heap addresses in its pointer-ordered sets.
 pub struct ItemTable {
     pub items: Vec<GraphItem>,
-    /// `first[screen][index]`: the id of the item, or of its first pin.
     pub first: Vec<Vec<Option<ItemId>>>,
 }
 
@@ -370,13 +354,11 @@ pub fn build_items(d: &Design, wire_width: i32, bus_width: i32) -> ItemTable {
     ItemTable { items, first }
 }
 
-/// `SCH_PIN::GetEffectivePadNumber`.
 pub fn effective_pad_number(number: &str) -> String {
     let (numbers, valid) = expand_stacked_pin_notation(number);
     if valid && !numbers.is_empty() { numbers[0].clone() } else { number.to_string() }
 }
 
-/// `SCH_SYMBOL::GetPins( aSheet )`: the pin items of the unit that the sheet shows.
 pub fn symbol_pins(table: &ItemTable, d: &Design, screen: usize, index: usize, symbol: &Symbol, sheet: usize) -> Vec<ItemId> {
     let Some(first) = table.first[screen][index] else { return Vec::new() };
     let unit = d.unit_selection(symbol, sheet);
@@ -388,7 +370,6 @@ pub fn symbol_pins(table: &ItemTable, d: &Design, screen: usize, index: usize, s
         .collect()
 }
 
-/// `SCH_PIN::GetDefaultNetName`.
 pub fn default_net_name(table: &ItemTable, d: &Design, pin_id: ItemId, sheet: usize, force_no_connect: bool) -> String {
     let item = &table.items[pin_id];
     let pin = item.pin.as_ref().expect("a pin item has pin data");
@@ -435,7 +416,6 @@ pub fn default_net_name(table: &ItemTable, d: &Design, pin_id: ItemId, sheet: us
     name
 }
 
-/// `boost::uuids::hash_value` of Boost 1.86 and later, with the mixing functions of boost/uuid/detail/hash_mix.hpp.
 pub fn kiid_hash(id: &Kiid) -> u64 {
     let hash_mix_mx = |x: u64| {
         let x = x.wrapping_mul(0xD96A_AA55);

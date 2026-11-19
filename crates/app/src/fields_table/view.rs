@@ -51,8 +51,6 @@ fn text_key(ev: &KeyEvent) -> Option<&str> {
     }
 }
 
-/// The keys of the active cell: arrows, Home, End and the Page keys move; Enter and F2 edit; typed text replaces the
-/// cell; Delete empties it; Ctrl+Z and Ctrl+Shift+Z undo and redo. Tab is not taken: it leaves the grid.
 fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let top = ev.mods.cmd || ev.mods.ctrl;
     match &ev.key {

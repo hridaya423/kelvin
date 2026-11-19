@@ -22,8 +22,6 @@ fn path(file: &str) -> PathBuf {
     [reference.as_str(), "kicad/qa/data/eeschema", &format!("{file}.kicad_sch")].iter().collect()
 }
 
-/// `KI_TEST::LoadSchematic`, the severities that every fixture sets, `configure`, then `tests` on an `ERC_TESTER`;
-/// `inspect` sees the markers that the tests left.
 fn erc<T>(
     file: &str,
     configure: impl FnOnce(&mut ErcSettings),
@@ -43,7 +41,6 @@ fn erc<T>(
     .unwrap_or_else(|error| panic!("{file} loads: {error}"))
 }
 
-/// The codes of the markers that `SHEETLIST_ERC_ITEMS_PROVIDER` shows with `RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING`.
 fn shown(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]) -> Vec<ErcCode> {
     report::provider(netlist, settings, markers, SHOWN).0.into_iter().map(|m| markers[m].item.code).collect()
 }
@@ -56,7 +53,6 @@ fn count_of(codes: &[ErcCode], code: ErcCode) -> usize {
     codes.iter().filter(|&&c| c == code).count()
 }
 
-/// `RunERC` and the five tests that most of KiCad's ERC tests run.
 fn standard(tester: &mut Erc) {
     tester.run_graph_erc();
     tester.test_mult_unit_pin_conflicts();

@@ -9,7 +9,6 @@ use kelvin_engine::pcb::out::quote;
 use kelvin_engine::pcb::parse_board;
 
 const KICAD_CLI_TIMEOUT: Duration = Duration::from_secs(900);
-/// KiCad takes minutes to build the text polygon of a line of this many characters, so the cases that set one run without a text line.
 const LONG_TEXT: usize = 500;
 
 struct Case {
@@ -185,8 +184,6 @@ fn read(path: &Path) -> String {
     String::from_utf8_lossy(&fs::read(path).unwrap_or_default()).replace("\r\n", "\n")
 }
 
-/// Runs `kicad-cli pcb upgrade --force` on a private copy; true when the board comes back byte for byte, except that the odd sizes of
-/// the variant boards come back even (`SetRect` drops 1 nm of an odd width).
 fn upgrade_unchanged(case: &Case, directory: &Path) -> bool {
     let marker = directory.join("upgrade.txt");
     if let Ok(result) = fs::read_to_string(&marker) {
@@ -205,7 +202,6 @@ fn upgrade_unchanged(case: &Case, directory: &Path) -> bool {
     same
 }
 
-/// Runs `kicad-cli pcb export gerbers` on a private copy and returns the polygons of the layer file, or `None` when it failed.
 fn kicad_regions(case: &Case, directory: &Path) -> Option<Vec<Vec<(i64, i64)>>> {
     let output = directory.join("gerber");
     if !output.join("done").exists() {
@@ -308,8 +304,6 @@ struct Tally {
     kicad_failed: usize,
 }
 
-/// `cargo xtask barcode-compare [filter]`: generates one board per case under `KELVIN_ORACLE/barcode`, and compares the polygons
-/// of the barcode in the port, fractured again as `BRDITEMS_PLOTTER::PlotShape` does, with the Gerber regions that `kicad-cli pcb export gerbers` writes for the barcode layer.
 pub fn compare(args: &[&str]) -> ExitCode {
     let root = root();
     let mut tally: BTreeMap<&'static str, Tally> = BTreeMap::new();

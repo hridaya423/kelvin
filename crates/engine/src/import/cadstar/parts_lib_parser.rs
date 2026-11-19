@@ -12,14 +12,12 @@ use super::parts_lib_model::*;
 type Match = Result<bool, ParseError>;
 type Exclusion = fn(&mut Parser) -> Match;
 
-/// A PEGTL `parse_error`: its message and the byte offset of its position.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParseError {
     pub message: String,
     pub position: usize,
 }
 
-/// `CADSTAR_LIB_PARSER_STATE`.
 #[derive(Default)]
 struct State {
     current_string: String,
@@ -46,7 +44,6 @@ struct Parser {
     s: State,
 }
 
-/// `helperStringToLong`: a `long` of MSVC, which `operator>>` sets to `LONG_MAX` on overflow.
 fn helper_string_to_long(digits: &str) -> i64 {
     let max = i64::from(i32::MAX);
     digits.parse::<i64>().map_or(max, |value| value.min(max))
@@ -119,7 +116,6 @@ impl Parser {
         self.pos == self.input.len()
     }
 
-    /// `eol` of PEGTL, `lf_crlf`.
     fn eol(&mut self) -> bool {
         if self.peek() == Some(b'\n') {
             self.pos += 1;
@@ -181,7 +177,6 @@ impl Parser {
         })
     }
 
-    /// A rule with an action: the action runs after the rule matches, with the offset where the match began.
     fn rule(
         &mut self,
         body: impl FnOnce(&mut Parser) -> Match,
@@ -381,7 +376,6 @@ impl Parser {
         )
     }
 
-    /// `DEFINE_STRING_ACTION`: a rule whose action moves the current string into the part.
     fn string_rule(
         &mut self,
         body: impl FnOnce(&mut Parser) -> Match,
@@ -434,7 +428,6 @@ impl Parser {
         })
     }
 
-    /// `DECLARE_SINGLE_MATCH_RULE`: a line that a part may have once.
     fn single_match_rule(
         &mut self,
         name: &'static str,
@@ -450,7 +443,6 @@ impl Parser {
         })
     }
 
-    /// `bol`, the keyword, `plus<WHITESPACE>`, a value line stored by `store`, `opt<eol>`.
     fn keyword_value_line(&mut self, keyword: &str, store: fn(&mut State, String)) -> Match {
         if !(self.bol() && self.istring(keyword) && self.plus_whitespace()) {
             return Ok(false);
@@ -739,7 +731,6 @@ impl Parser {
         )
     }
 
-    /// `GENERIC_ATTRIBUTE` with `DEFINE_ATTRIBUTE_ACTION`.
     fn generic_attribute(
         &mut self,
         start_token: u8,
@@ -946,7 +937,6 @@ impl Parser {
         )
     }
 
-    /// `GRAMMAR`.
     fn grammar(&mut self) -> Result<(), ParseError> {
         self.opt(Parser::format)?;
         self.star(|p| Ok(p.star(Parser::empty_line)? && p.hierarchy_node_entry()?))?;
@@ -973,12 +963,10 @@ impl Parser {
         self.must(|p| Ok(p.eof()), "tao::pegtl::eof")
     }
 
-    /// `VALID_HEADER`.
     fn valid_header(&mut self) -> Match {
         Ok(self.format()? || self.attempt(|p| Ok(p.rep_min_max(0, 5, Parser::empty_line)? && p.part_header()?))?)
     }
 
-    /// What `readCadstarHelper` prints on `std::cerr` for a parse error.
     fn error_report(&self, error: &ParseError) -> String {
         let line_start = self.input[..error.position].iter().rposition(|&c| c == b'\n').map_or(0, |i| i + 1);
         let line = 1 + self.input[..error.position].iter().filter(|&&c| c == b'\n').count();
@@ -995,25 +983,20 @@ impl Parser {
     }
 }
 
-/// `CADSTAR_PARTS_LIB_PARSER::CheckContentHeader`.
 pub fn check_content_header(source: &[u8]) -> bool {
     Parser::new(source.to_vec(), false).valid_header().unwrap_or(false)
 }
 
-/// `CADSTAR_PARTS_LIB_PARSER::CheckFileHeader`.
 pub fn check_file_header(path: &Path) -> bool {
     std::fs::read(path).is_ok_and(|bytes| check_content_header(&bytes))
 }
 
-/// `CADSTAR_PARTS_LIB_PARSER::ReadContent`: the model, which holds the parts read before a parse error, and the text
-/// that KiCad prints on `std::cerr` for that error.
 pub fn read_content(source: &[u8]) -> (CadstarPartsLibModel, Option<String>) {
     let mut parser = Parser::new(source.to_vec(), true);
     let report = parser.grammar().err().map(|error| parser.error_report(&error));
     (parser.s.parsed_model, report)
 }
 
-/// `CADSTAR_PARTS_LIB_PARSER::ReadFile`. A file that cannot be read is an empty input.
 pub fn read_file(path: &Path) -> (CadstarPartsLibModel, Option<String>) {
     read_content(&std::fs::read(path).unwrap_or_default())
 }

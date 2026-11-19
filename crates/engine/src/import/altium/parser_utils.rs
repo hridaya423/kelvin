@@ -49,12 +49,10 @@ pub fn altium_property_to_kicad_string(text: &str) -> String {
     output
 }
 
-/// `wxString::Trim( true ).Trim( false )`.
 pub fn wx_trim(text: &str) -> &str {
     text.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'))
 }
 
-/// `wxString::Trim( true )`.
 pub fn wx_trim_end(text: &str) -> &str {
     text.trim_end_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'))
 }

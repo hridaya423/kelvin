@@ -44,7 +44,6 @@ fn strip_one_space(mut text: String) -> String {
     text
 }
 
-/// A naming scheme of a reuse instance: `PREFIX x`, `SUFFIX x`, `START n`, `INCREMENT n` or `NEXT`.
 fn read_naming(ss: &mut Iss, next_token: &mut String, naming: &mut String, read_next: bool) {
     match next_token.as_str() {
         "PREFIX" | "SUFFIX" | "START" | "INCREMENT" => {

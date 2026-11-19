@@ -43,7 +43,6 @@ impl<'a> PlacefileGerberWriter<'a> {
         self.variant = variant.to_string();
     }
 
-    /// `CreatePlaceFile`: the count of footprints, or `None` if the file cannot be written.
     pub fn create_place_file(&mut self, full_filename: &Path, layer: PcbLayerId, include_brd_edges: bool, exclude_dnp: bool, exclude_bom: bool, date: &DateTime) -> Option<usize> {
         let board = self.board;
         self.layer = layer;
@@ -190,7 +189,6 @@ impl<'a> PlacefileGerberWriter<'a> {
     }
 }
 
-/// `GetPlaceFileName`.
 pub fn place_file_name(full_base_filename: &Path, layer: PcbLayerId) -> PathBuf {
     let stem = full_base_filename.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let side = if layer == B_CU { "bottom" } else { "top" };
@@ -210,7 +208,6 @@ fn map_rotation_angle(angle: f64, is_flipped: bool) -> f64 {
     angle
 }
 
-/// `GBR_CMP_PNP_METADATA::FormatCmpPnPMetadata` for the fields that the place file sets.
 fn format_cmp_pnp_metadata(footprint: &str, value: &str, library_name: &str, mount_type: usize, orientation: f64) -> String {
     let mut text = String::new();
     if !footprint.is_empty() {
@@ -227,7 +224,6 @@ fn format_cmp_pnp_metadata(footprint: &str, value: &str, library_name: &str, mou
     text
 }
 
-/// `FOOTPRINT::GetFpPadsLocalBbox`: the pads' box with the footprint at the origin, unrotated and on the front.
 fn fp_pads_local_bbox(board: &Board, footprint: &Footprint) -> Box2I {
     let mut bbox = Box2I::default();
     for pad in &footprint.pads {

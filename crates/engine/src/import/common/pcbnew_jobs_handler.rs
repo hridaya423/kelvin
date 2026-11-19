@@ -26,41 +26,30 @@ use super::render_cache::fill_footprint_render_caches;
 use super::string_utils::replace_illegal_file_name_chars;
 use super::wx_log::WxLog;
 
-/// A `PCB_IO` plugin that reads a foreign board. `load_board` sends the plugin's `wxLog` messages to its log.
 pub struct ImportPlugin {
-    /// The `--format` that selects the plugin; `Auto` for a plugin that `kicad-cli` reaches only by detection.
     pub format: ImportFormat,
     pub name: &'static str,
     pub can_read_board: fn(&Path) -> bool,
     pub load_board: fn(&Path, &mut WxLog) -> Result<Board, LoadError>,
 }
 
-/// How `LoadBoard` ends without a board.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LoadError {
-    /// An `IO_ERROR`, which `JobImport` reports.
     Io(String),
-    /// `LoadBoard` returns `nullptr`.
     NoBoard,
-    /// A `std::exception` that leaves `JobImport`: `PGM_BASE::HandleException` logs it, and `kicad-cli` exits with -1.
     Unhandled(UnhandledException),
 }
 
-/// The `typeid( e ).name()` and `e.what()` of a `std::exception`, as MSVC names them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UnhandledException {
     pub class: &'static str,
     pub what: &'static str,
 }
 
-/// What `KICAD_CLI_APP::OnRun` returns after `HandleException`.
 const EXIT_UNHANDLED_EXCEPTION: i32 = -1;
 
-/// `PCB_IO_MGR::FILE_TYPE_NONE`, which `FindPluginTypeFromBoardPath` returns when no plugin reads the file. `JobImport`
-/// tests for `PCB_FILE_UNKNOWN` instead, so the job reaches `FindPlugin` and reports the type by its number.
 const FILE_TYPE_NONE: i32 = 18;
 
-/// A plugin that the CLI's `--format` cannot name has the format `Auto`: only the detection of `auto` reaches it.
 pub const PLUGINS: &[ImportPlugin] = &[
     ImportPlugin {
         format: ImportFormat::Auto,
@@ -136,7 +125,6 @@ pub const PLUGINS: &[ImportPlugin] = &[
     },
 ];
 
-/// Runs a `pcb import` job whose format has a ported plugin. `None` for any other job.
 pub fn run(job: &Job) -> Option<JobOutcome> {
     let mut reporter = Reporter::default();
     let code = match job {
@@ -152,7 +140,6 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     Some(JobOutcome { code, reporter })
 }
 
-/// A `PCB_IO` plugin that reads a foreign footprint library. An error is the text of the exception that KiCad throws.
 pub struct LibraryPlugin {
     pub name: &'static str,
     pub can_read_library: fn(&Path) -> bool,
@@ -199,8 +186,6 @@ pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
     },
 ];
 
-/// `JobExportFpUpgrade` for a library that a ported foreign plugin reads. "Unable to convert library" goes to stdout:
-/// the job passes a `const char*`, and `REPORTER::Report( const char*, SEVERITY )` drops the severity.
 fn job_export_fp_upgrade(job: &FpUpgrade, plugin: &LibraryPlugin, reporter: &mut Reporter) -> i32 {
     let output = Path::new(&job.output_library_path);
     if job.output_library_path.is_empty() {
@@ -218,8 +203,6 @@ fn job_export_fp_upgrade(job: &FpUpgrade, plugin: &LibraryPlugin, reporter: &mut
     OK
 }
 
-/// `PCB_IO_MGR::ConvertLibrary`, with `FootprintSave` of each footprint into the new `.pretty` directory.
-/// `JobExportFpUpgrade` passes no reporter, so a plugin error only makes the conversion fail.
 fn convert_library(plugin: &LibraryPlugin, old_path: &Path, new_path: &Path, reporter: &mut Reporter) -> bool {
     if fs::create_dir(new_path).is_err() && !new_path.is_dir() {
         return false;
@@ -240,10 +223,6 @@ fn convert_library(plugin: &LibraryPlugin, old_path: &Path, new_path: &Path, rep
     true
 }
 
-/// `PCB_IO_KICAD_SEXPR::FootprintSave` stores a footprint at orientation 0 on the front layer. kicad-cli flips it in
-/// the direction of the `editing.flip_left_right` setting, whose default is left to right. A library footprint has no
-/// board, and `PAD::Flip` calls `GetBoard()->FlipLayer`, so kicad-cli 10.0.8 crashes on the first footprint with pads
-/// that is not on `F_Cu`. Kelvin saves it flipped.
 pub(crate) fn saved_footprint(mut footprint: Footprint) -> Footprint {
     let context = FlipContext::new(&Board::default());
     set_footprint_orientation(&mut footprint, ANGLE_0, context.max_error);
@@ -257,7 +236,6 @@ pub(crate) fn saved_footprint(mut footprint: Footprint) -> Footprint {
     flipped
 }
 
-/// kicad-cli's `wxLogStderr` writes every logged line to stderr, the channel of `Severity::Error`.
 fn report_log(log: &mut WxLog, reporter: &mut Reporter) {
     for line in log.lines.drain(..) {
         reporter.report(line, Severity::Error);
@@ -272,7 +250,6 @@ fn file_name(path: &str) -> String {
     Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// `PCBNEW_JOBS_HANDLER::JobImport`. The plugin's `wxLog` messages leave `kicad-cli` on the error stream.
 fn job_import(job: &PcbImport, reporter: &mut Reporter) -> i32 {
     let plugin = if job.format == ImportFormat::Auto {
         PLUGINS.iter().find(|p| (p.can_read_board)(Path::new(&job.input_file)))

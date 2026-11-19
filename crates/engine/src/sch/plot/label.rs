@@ -38,7 +38,6 @@ const TEMPLATE_BIDI_HI: &[i32] = &[5, 0, 0, 1, -1, 2, 0, 1, 1, 0, 0];
 const TEMPLATE_BIDI_UP: &[i32] = &[5, 0, 0, -1, -1, 0, -2, 1, -1, 0, 0];
 const TEMPLATE_BIDI_BOTTOM: &[i32] = &[5, 0, 0, -1, 1, 0, 2, 1, 1, 0, 0];
 
-/// `TemplateShape[shape][spin]`.
 fn template_shape(shape: LabelShape, spin: SpinStyle) -> &'static [i32] {
     let row: [&'static [i32]; 4] = match shape {
         LabelShape::Input => [TEMPLATE_IN_HN, TEMPLATE_IN_UP, TEMPLATE_IN_HI, TEMPLATE_IN_BOTTOM],
@@ -63,18 +62,15 @@ pub fn label_layer(kind: LabelKind) -> i32 {
     }
 }
 
-/// `SCH_TEXT::GetPenWidth`, and `SCH_DIRECTIVE_LABEL::GetPenWidth`.
 pub fn label_pen_width(label: &Label, ctx: &PlotContext) -> i32 {
     let default = if label.kind == LabelKind::Directive { ctx.settings.default_line_width } else { 0 };
     effective_text_pen_width(&label.text, default)
 }
 
-/// `SCH_TEXT::GetTextOffset`.
 fn text_offset(text: &EdaText, ctx: &PlotContext) -> i32 {
     ki_round(ctx.render.text_offset_ratio * text.size.y as f64)
 }
 
-/// `SCH_LABEL_BASE::GetLabelBoxExpansion`.
 fn label_box_expansion(text: &EdaText, ctx: &PlotContext) -> i32 {
     ki_round(ctx.render.label_size_ratio * text.size.y as f64)
 }
@@ -88,12 +84,10 @@ fn rotate_for_spin(point: V2, spin: SpinStyle) -> V2 {
     }
 }
 
-/// `SCH_LABEL_BASE::GetShownText`.
 pub fn label_shown_text(label: &Label, ctx: &PlotContext) -> String {
     label_shown_text_at(label, ctx, 0)
 }
 
-/// `SCH_LABEL_BASE::GetShownText` at recursion depth `depth`.
 pub fn label_shown_text_at(label: &Label, ctx: &PlotContext, depth: i32) -> String {
     let mut text = crate::font::strings::unescape_string(&label.text.text);
     if text.contains("${") || text.contains("@{") {
@@ -103,7 +97,6 @@ pub fn label_shown_text_at(label: &Label, ctx: &PlotContext, depth: i32) -> Stri
     crate::font::strings::restore_escaped_markers(&text)
 }
 
-/// `SCH_GLOBALLABEL::GetSchematicTextOffset` and the other label kinds' offsets.
 pub fn schematic_text_offset(label: &Label, ctx: &PlotContext) -> V2 {
     let text = &label.text;
     let spin = spin_style(text);
@@ -132,7 +125,6 @@ pub fn schematic_text_offset(label: &Label, ctx: &PlotContext) -> V2 {
     }
 }
 
-/// `SCH_HIERLABEL::GetSchematicTextOffset`.
 fn hier_text_offset(text: &EdaText, ctx: &PlotContext) -> V2 {
     let dist = text_offset(text, ctx) + text.size.x;
     match spin_style(text) {
@@ -143,7 +135,6 @@ fn hier_text_offset(text: &EdaText, ctx: &PlotContext) -> V2 {
     }
 }
 
-/// `SCH_HIERLABEL::CreateGraphicShape( ..., aShape )`.
 fn hier_shape(text: &EdaText, shape: LabelShape) -> Vec<V2> {
     let template = template_shape(shape, spin_style(text));
     let half_size = text.size.y / 2;
@@ -151,7 +142,6 @@ fn hier_shape(text: &EdaText, shape: LabelShape) -> Vec<V2> {
     (0..template[0] as usize).map(|i| V2::new(half_size * template[1 + 2 * i] + pos.x, half_size * template[2 + 2 * i] + pos.y)).collect()
 }
 
-/// `SCH_GLOBALLABEL::CreateGraphicShape`, with `text_box` from `EDA_TEXT::GetTextBox`.
 fn global_shape(label: &Label, text_box: Box2I, ctx: &PlotContext) -> Vec<V2> {
     let text = &label.text;
     let margin = label_box_expansion(text, ctx);
@@ -184,7 +174,6 @@ fn global_shape(label: &Label, text_box: Box2I, ctx: &PlotContext) -> Vec<V2> {
     points
 }
 
-/// `SCH_DIRECTIVE_LABEL::CreateGraphicShape`.
 fn directive_shape(label: &Label) -> Vec<V2> {
     let pin_length = label.pin_length;
     let mut symbol_size = DIRECTIVE_SYMBOL_SIZE;
@@ -230,7 +219,6 @@ fn directive_shape(label: &Label) -> Vec<V2> {
     points.into_iter().map(|point| rotate_for_spin(point, spin) + label.text.pos).collect()
 }
 
-/// `CreateGraphicShape` of a label at its text position.
 pub fn label_shape_points(label: &Label, text_box: Box2I, ctx: &PlotContext) -> Vec<V2> {
     match label.kind {
         LabelKind::Local => Vec::new(),
@@ -240,7 +228,6 @@ pub fn label_shape_points(label: &Label, text_box: Box2I, ctx: &PlotContext) -> 
     }
 }
 
-/// The `!Net = ...` and `!Resolved netclass = ...` entries of a PDF property menu for an item with a connection.
 pub fn net_menu_entries(net: Option<&NetInfo>) -> Vec<String> {
     match net {
         Some(NetInfo { net: Some(name), net_class, .. }) => vec![format!("!Net = {name}"), format!("!Resolved netclass = {net_class}")],
@@ -248,11 +235,9 @@ pub fn net_menu_entries(net: Option<&NetInfo>) -> Vec<String> {
     }
 }
 
-/// What `SCH_LABEL_BASE::Plot` needs from a label or a sheet pin.
 struct LabelPlot<'a> {
     text: &'a EdaText,
     shown: String,
-    /// The connection is a bus.
     bus: bool,
     layer: i32,
     shape: LabelShape,
@@ -319,13 +304,11 @@ fn plot_label_body(plotter: &mut dyn Plotter, label: &LabelPlot, dimmed: bool, c
     }
 }
 
-/// The line width that `SCH_LABEL_BASE::Plot` sets in both passes, before it tests for the background pass.
 fn set_label_pen_width(plotter: &mut dyn Plotter, text: &EdaText, ctx: &PlotContext) {
     let pen_width = effective_text_pen_width(text, ctx.render.default_pen_width()).max(ctx.render.min_pen_width());
     plotter.set_current_line_width(pen_width, None);
 }
 
-/// `SCH_LABEL_BASE::Plot`.
 pub fn plot_label(plotter: &mut dyn Plotter, label: &Label, background: bool, ctx: &PlotContext) {
     set_label_pen_width(plotter, &label.text, ctx);
     if !background {
@@ -376,7 +359,6 @@ pub fn plot_label(plotter: &mut dyn Plotter, label: &Label, background: bool, ct
     }
 }
 
-/// `SCH_LABEL_BASE::GetDefaultFieldName( name, true )`.
 fn label_field_name(name: &str) -> &str {
     match name {
         "Intersheetrefs" => "Sheet References",
@@ -386,8 +368,6 @@ fn label_field_name(name: &str) -> &str {
     }
 }
 
-/// `SCH_SHEET_PIN::GetShownText` on the current sheet: the pin's own sheet `sheet`, on the path extended by it,
-/// resolves its variables.
 pub fn sheet_pin_shown_text(pin: &SheetPin, sheet: Kiid, ctx: &PlotContext) -> String {
     let mut shown = crate::font::strings::unescape_string(&pin.text.text);
     if shown.contains("${") || shown.contains("@{") {
@@ -398,8 +378,6 @@ pub fn sheet_pin_shown_text(pin: &SheetPin, sheet: Kiid, ctx: &PlotContext) -> S
     crate::font::strings::restore_escaped_markers(&shown)
 }
 
-/// `SCH_SHEET_PIN::Plot`, which is `SCH_LABEL_BASE::Plot` with the sheet pin's shape. `child_page` is the page
-/// number of the pin's sheet.
 pub fn plot_sheet_pin(plotter: &mut dyn Plotter, pin: &SheetPin, sheet: Kiid, background: bool, dimmed: bool, child_page: &str, ctx: &PlotContext) {
     set_label_pen_width(plotter, &pin.text, ctx);
     if background {

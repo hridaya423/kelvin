@@ -51,7 +51,6 @@ pub struct Contact {
     pub contact: StringMap,
 }
 
-/// `PACKAGE_VERSION`. `parsed_version` and `compatible` are worked out by `PLUGIN_CONTENT_MANAGER::preparePackage`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackageVersion {
     pub version: String,
@@ -159,7 +158,6 @@ pub struct ResourceReference {
     pub update_timestamp: u64,
 }
 
-/// `PCM_REPOSITORY`: the repository file; `package_list` comes from the packages file it names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Repository {
     pub name: String,
@@ -193,7 +191,6 @@ pub struct InstallationEntry {
     pub update_available: bool,
 }
 
-/// nlohmann's `dump(4)`: keys sorted, four spaces of indent.
 pub fn dump(value: &impl Serialize) -> String {
     let value = serde_json::to_value(value).expect("PCM data serializes");
     let mut out = Vec::new();

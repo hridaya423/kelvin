@@ -42,46 +42,32 @@ use super::sch_io_eagle_symbols::{
 };
 use super::sch_parser::{EagleDoc, Edrawing, Einstance, Elibrary, Epart, Eschematic, Esheet, Esymbol};
 
-/// A schematic that `LoadSchematicFile` imported: each Eagle page is a top-level sheet, and the symbols go to one
-/// project library.
 pub struct EagleSchematic {
     pub schematic: Schematic,
-    /// The name of each top-level sheet, in the order of `schematic.top_levels`.
     pub sheet_names: Vec<String>,
     pub library_name: String,
-    /// `<library_name>.kicad_sym` as `SaveLibrary` writes it and the library table reads it back.
     pub library: SymbolLib,
-    /// The `ERCE_BUS_ENTRY_NEEDED` markers: the index of the screen and the position.
     pub bus_entry_needed: Vec<(usize, V2)>,
 }
 
-/// `SCH_IO_EAGLE::CanReadSchematicFile`: a `.sch` file with `<eagle` in its first eight lines.
 pub fn can_read_schematic_file(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("sch")) && check_header(path)
 }
 
-/// An item at a connection point: `m_connPoints` holds wires and the library pins of placed symbols, by item index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum ConnItem {
     Wire(usize),
     Pin(usize, usize),
 }
 
-/// The page in work, with what the R-tree of its screen and the loader keep about its items.
 #[derive(Default)]
 pub(super) struct Page {
     pub screen: Screen,
-    /// The bounding box of each label when it was appended. The R-tree keeps it until the item is updated, and
-    /// `moveLabels` searches the tree.
     pub appended_bbox: HashMap<usize, Box2I>,
-    /// The flattened library symbol of each placed symbol (`SetLibSymbol`), by item index.
     pub parts: HashMap<usize, LibSymbol>,
     pub markers: Vec<V2>,
     pub segments: Vec<SegDesc>,
-    /// `m_wireIntersections` as squared norms: `VECTOR2I::operator<` compares squared norms, so the binary search
-    /// finds any point of the same norm.
     pub wire_intersections: BTreeSet<i64>,
-    /// `m_connPoints`: a `std::map` keyed by `VECTOR2I`, which merges the points of one squared norm.
     pub conn_points: BTreeMap<i64, BTreeSet<ConnItem>>,
 }
 
@@ -97,7 +83,6 @@ pub(super) struct Loader<'a> {
     lib_name: String,
     eagle_libs: BTreeMap<String, EagleLibrary>,
     cache: SymbolCache,
-    /// The project library as `m_pi` holds it after the libraries are loaded.
     library: SymbolLib,
     user_value: HashMap<String, bool>,
     sheet_index: i32,
@@ -109,7 +94,6 @@ pub(super) struct Loader<'a> {
     log: &'a mut WxLog,
 }
 
-/// `LoadSchematicFile` into a new schematic of the project `<project_dir>/<project_name>.kicad_pro`.
 pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, log: &mut WxLog) -> Result<EagleSchematic> {
     let root = load_xml_document(path, log)?;
     let doc = EagleDoc::parse(&root)?;
@@ -159,13 +143,11 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
     Ok(imported)
 }
 
-/// `getLibName`: the project name, `noname` without one, with `-eagle-import` appended.
 fn lib_name(project_name: &str) -> String {
     let name = if project_name.is_empty() { "noname" } else { project_name };
     fix_illegal_library_name_chars(&format!("{name}-eagle-import"))
 }
 
-/// The symbols of the buffered library cache as one library.
 fn cache_library(cache: &SymbolCache) -> SymbolLib {
     SymbolLib {
         version: crate::sch::SEXPR_SYMBOL_LIB_FILE_VERSION,
@@ -174,8 +156,6 @@ fn cache_library(cache: &SymbolCache) -> SymbolLib {
     }
 }
 
-/// `SCH_SCREENS::UpdateSymbolLinks` after the library is saved and reloaded: each screen caches the flattened
-/// library symbol of each of its symbols, and the pins follow it. A symbol of another library keeps its link.
 fn update_symbol_links(imported: &mut EagleSchematic) {
     for loaded in &mut imported.schematic.screens {
         let screen = &mut loaded.screen;
@@ -198,7 +178,6 @@ fn update_symbol_links(imported: &mut EagleSchematic) {
 }
 
 impl Loader<'_> {
-    /// `loadDrawing`.
     fn load_drawing(&mut self, drawing: &Edrawing, imported: &mut EagleSchematic) -> Result<()> {
         self.load_layer_defs(drawing);
         if let Some(library) = &drawing.library {
@@ -211,7 +190,6 @@ impl Loader<'_> {
         Ok(())
     }
 
-    /// `loadLayerDefs`.
     fn load_layer_defs(&mut self, drawing: &Edrawing) {
         for layer in &drawing.layers {
             let kicad_layer = match layer.number {
@@ -224,7 +202,6 @@ impl Loader<'_> {
         }
     }
 
-    /// `kiCadLayer`.
     pub(super) fn kicad_layer(&self, eagle_layer: i32) -> LineLayer {
         self.layer_map.get(&eagle_layer).copied().unwrap_or(LineLayer::Notes)
     }
@@ -247,7 +224,6 @@ impl Loader<'_> {
         loaded
     }
 
-    /// `countNets`, with the sheets of the modules.
     fn count_nets(&mut self, schematic: &Eschematic) {
         let sheets = schematic.sheets.iter().chain(schematic.modules.values().flat_map(|module| &module.sheets));
         for sheet in sheets {
@@ -257,8 +233,6 @@ impl Loader<'_> {
         }
     }
 
-    /// `loadSchematic`. The instantiation of missing units at its end never runs in KiCad: `addImplicitConnections`
-    /// marks no unit for it (`emplace` on a present key changes nothing), so the port has none.
     fn load_schematic(&mut self, schematic: &Eschematic, imported: &mut EagleSchematic) -> Result<()> {
         if schematic.sheets.is_empty() {
             return Ok(());
@@ -293,8 +267,6 @@ impl Loader<'_> {
         Ok(())
     }
 
-    /// `loadSheet` for a page: its name and its file name. The page is a top-level sheet, whose fields no file
-    /// stores, so the autoplacement of its fields has no port. No file of the corpus has a module instance.
     fn load_sheet(&mut self, esheet: &Esheet, schematic: &Eschematic, sheet_path: &KiidPath) -> Result<(String, String)> {
         let file_stem = format!("{}_{}", self.file_stem, self.sheet_index);
         let name = esheet.description.as_ref().map_or_else(|| file_stem.clone(), |description| description.text.clone());
@@ -378,7 +350,6 @@ impl Loader<'_> {
         Ok((name, file_name))
     }
 
-    /// `SCH_SCREEN::Append`. A label keeps the bounding box that the R-tree stores for it.
     pub(super) fn append(&mut self, item: SchItem) -> usize {
         let index = self.page.screen.items.len();
         if matches!(item, SchItem::Label(_)) {
@@ -389,7 +360,6 @@ impl Loader<'_> {
         index
     }
 
-    /// `getSheetBbox`: every item of the screen, the markers included.
     fn sheet_bbox(&self) -> Box2I {
         let mut bbox = Box2I::default();
         for (index, item) in self.page.screen.items.iter().enumerate() {
@@ -417,8 +387,6 @@ impl Loader<'_> {
         }
     }
 
-    /// `loadInstance`. The model keeps a field's drawn position: `SetPosition` stores it as it is, and `SetTextPos`
-    /// goes through the symbol transform.
     fn load_instance(&mut self, instance: &Einstance, parts: &BTreeMap<String, Epart>, sheet_path: &KiidPath) -> Result<()> {
         let Some(epart) = parts.get(&instance.part) else {
             self.log.error(&format!(
@@ -611,7 +579,6 @@ impl Loader<'_> {
         Ok(())
     }
 
-    /// The attributes of a variant's technology, after the lookups that `loadInstance` reports.
     fn technology_attributes(&mut self, epart: &Epart, technology: &str) -> Option<Vec<(String, String)>> {
         let schematic = self.doc.drawing.as_ref()?.schematic.as_ref()?;
         let Some(library) = schematic.libraries.get(&epart.library) else {
@@ -639,7 +606,6 @@ impl Loader<'_> {
         Some(found.attributes.iter().map(|attr| (attr.name.clone(), attr.value.clone().unwrap_or_default())).collect())
     }
 
-    /// `getEagleSymbol`.
     fn eagle_symbol(&self, instance: &Einstance) -> Option<&Esymbol> {
         let schematic = self.doc.drawing.as_ref()?.schematic.as_ref()?;
         let epart = schematic.parts.get(&instance.part)?;
@@ -651,7 +617,6 @@ impl Loader<'_> {
         library.symbols.get(&gate.symbol)
     }
 
-    /// `getEagleSymbolFieldAttributes`.
     fn eagle_symbol_field_attributes(&self, instance: &Einstance, eagle_field_name: &str, symbol: &mut Symbol, id: FieldId) {
         let Some(esymbol) = self.eagle_symbol(instance) else { return };
         for text in esymbol.texts.iter().filter(|text| text.text == eagle_field_name) {
@@ -667,14 +632,11 @@ impl Loader<'_> {
         }
     }
 
-    /// `checkConnections`.
     fn check_connections(&self, symbol_index: usize, pin_index: usize, position: V2) -> bool {
         let Some(items) = self.page.conn_points.get(&norm_key(position)) else { return false };
         items.contains(&ConnItem::Pin(symbol_index, pin_index)) && items.len() > 1
     }
 
-    /// `addImplicitConnections` for a symbol of the page: a global label on each power input pin of the symbol's unit
-    /// that nothing else touches. The bookkeeping of missing units has no effect in KiCad (see `load_schematic`).
     fn add_implicit_connections(&mut self, symbol_index: usize) {
         let SchItem::Symbol(symbol) = &self.page.screen.items[symbol_index] else { return };
         let Some(part) = self.page.parts.get(&symbol_index) else { return };
@@ -709,8 +671,6 @@ impl Loader<'_> {
     }
 }
 
-/// `SCH_FIELD::ImportValues`: the text attributes with the position, the visibility, the name flag and the
-/// autoplace flag.
 fn import_values(field: &mut Field, source: &Field) {
     set_attributes(&mut field.text, &source.text, true);
     field.text.visible = source.text.visible;
@@ -718,7 +678,6 @@ fn import_values(field: &mut Field, source: &Field) {
     field.can_autoplace = source.can_autoplace;
 }
 
-/// `SCH_SYMBOL::SetPosition`: the fields move with the symbol.
 fn set_symbol_position(symbol: &mut Symbol, position: V2) {
     let delta = position - symbol.position;
     symbol.position = position;
@@ -727,7 +686,6 @@ fn set_symbol_position(symbol: &mut Symbol, position: V2) {
     }
 }
 
-/// `SCH_LABEL_BASE::SetPosition`: the fields move with the text.
 pub(super) fn set_label_position(label: &mut Label, position: V2) {
     let delta = position - label.text.pos;
     label.text.pos = position;
@@ -736,7 +694,6 @@ pub(super) fn set_label_position(label: &mut Label, position: V2) {
     }
 }
 
-/// `kiCadComponentRotation`, whose parameter is a `float`.
 fn kicad_component_rotation(eagle_degrees: f64) -> i32 {
     match eagle_degrees as f32 as i32 {
         90 => SYM_ORIENT_90,
@@ -746,9 +703,6 @@ fn kicad_component_rotation(eagle_degrees: f64) -> i32 {
     }
 }
 
-/// `translateEagleBusName`: a bus vector stays; a list of members becomes a group `{a b c}`, each member with an odd
-/// number of overbar markers closed by one more. `wxStringTokenizer` returns the empty members, but not one after a
-/// trailing comma.
 fn translate_eagle_bus_name(eagle_name: &str) -> String {
     if parse_bus_vector(eagle_name).is_some() {
         return eagle_name.to_string();
@@ -771,7 +725,6 @@ fn translate_eagle_bus_name(eagle_name: &str) -> String {
     ret
 }
 
-/// `LIB_SYMBOL::GetGraphicalPins( aUnit, aBodyStyle )`: the pins with their item indices.
 fn graphical_pins(part: &LibSymbol, unit: i32, body_style: i32) -> Vec<(usize, &Pin)> {
     part.items
         .iter()
@@ -782,17 +735,14 @@ fn graphical_pins(part: &LibSymbol, unit: i32, body_style: i32) -> Vec<(usize, &
         .collect()
 }
 
-/// `SCH_SYMBOL::GetPinPhysicalPosition`.
 fn pin_physical_position(symbol: &Symbol, pin: &Pin) -> V2 {
     let t = &symbol.transform;
     V2::new(t.x1 * pin.position.x + t.y1 * pin.position.y, t.x2 * pin.position.x + t.y2 * pin.position.y) + symbol.position
 }
 
-/// `SCH_MARKER`'s `SCALING_FACTOR`, 0.15 mm, and the extent of `MarkerShapeCorners` in those units.
 const MARKER_SCALING_FACTOR: i32 = 1500;
 const MARKER_SHAPE_SIZE: i64 = 13;
 
-/// `PAGE_INFO::GetSizeIU( IU_PER_MILS )`, which truncates.
 fn page_size_iu(screen: &Screen) -> V2 {
     let (width, height) = page_size_mils(screen);
     V2::new((width * IU_PER_MILS) as i32, (height * IU_PER_MILS) as i32)
@@ -806,7 +756,6 @@ fn page_size_mils(screen: &Screen) -> (f64, f64) {
     }
 }
 
-/// `SetWidthMils` and `SetHeightMils`: a changed size makes the page a user page, at least 10 mils each way.
 fn set_page_size_mils(screen: &mut Screen, width: Option<i32>, height: Option<i32>) {
     let (mut width_mils, mut height_mils) = page_size_mils(screen);
     let mut user = screen.page.kind == PageType::User;
@@ -826,7 +775,6 @@ fn set_page_size_mils(screen: &mut Screen, width: Option<i32>, height: Option<i3
     }
 }
 
-/// `EDA_IU_SCALE::IUToMils`.
 fn iu_to_mils(iu: i32) -> i32 {
     let mils = f64::from(iu) / IU_PER_MILS;
     (if mils < 0.0 { mils - 0.5 } else { mils + 0.5 }) as i32

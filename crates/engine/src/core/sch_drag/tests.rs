@@ -1,6 +1,3 @@
-// Cases for SCH_MOVE_TOOL's DRAG mode, derived from eeschema/tools/sch_move_tool.cpp of KiCad 10.0.8, which no gate
-// reaches because kicad-cli has no drag.
-
 use serde_json::json;
 
 use crate::geom::V2;
@@ -56,7 +53,6 @@ fn items(engine: &Engine) -> Vec<SchItem> {
     design.screen(design.documents()[0]).items.clone()
 }
 
-/// The wires in grid units, each with its ends in order, sorted.
 fn wires(engine: &Engine) -> Vec<((i32, i32), (i32, i32))> {
     let grid = |p: V2| (p.x / G, p.y / G);
     let mut found: Vec<_> = items(engine)

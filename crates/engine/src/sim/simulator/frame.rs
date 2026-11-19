@@ -25,7 +25,6 @@ use super::measure::{
 use super::ngspice::{CompatibilityMode, Ngspice, Session, SimResults};
 use super::{SimType, is_plottable, trace};
 
-/// A finished simulation: the command, the netlist that ngspice ran, the signals the circuit offers, and the results.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Simulation {
     pub command: String,
@@ -34,15 +33,11 @@ pub struct Simulation {
     pub netlist: String,
     pub signals: Vec<String>,
     pub results: SimResults,
-    /// The integrated noise values that a noise analysis reports, by vector.
     pub integrated_noise: Vec<(String, f64)>,
-    /// The result of each measurement row, if ngspice gave one.
     pub measurements: Vec<Option<f64>>,
-    /// The tuners that could not be applied.
     pub tuner_messages: Vec<String>,
 }
 
-/// One trace: x and y values with KiCad's trace type, and the sweep shape of a two-source DC sweep.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Trace {
     pub vector: String,
@@ -53,7 +48,6 @@ pub struct Trace {
     pub sweep_size: usize,
 }
 
-/// One line of the operating-point report.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpPoint {
     pub vector: String,
@@ -62,7 +56,6 @@ pub struct OpPoint {
     pub value: f64,
 }
 
-/// The ngspice settings of a project file (`schematic.ngspice.model_mode`, default LT_PSPICE).
 pub fn project_compatibility_mode(netlist: &Netlist) -> CompatibilityMode {
     netlist
         .loaded
@@ -74,10 +67,6 @@ pub fn project_compatibility_mode(netlist: &Netlist) -> CompatibilityMode {
         .unwrap_or(CompatibilityMode::LtPspice)
 }
 
-/// `SIMULATOR_FRAME::LoadSimulator` and `StartSimulation`, with `OnSimUpdate` (the tuners) before the run and the
-/// final `OnSimRefresh` (user-defined signals, measurements) after it: exports the circuit with `command` (the
-/// schematic's simulation directives when empty) and runs it. An FFT command runs on the transient analysis of the
-/// schematic. A noise analysis measures on its spectral-density plot, as KiCad does after `setplot noise<N-1>`.
 pub fn simulate(
     netlist: &Netlist,
     ngspice: &Ngspice,
@@ -158,7 +147,6 @@ pub fn simulate(
     Ok(Simulation { command, sim_type, options, netlist: text, signals, results, integrated_noise, measurements, tuner_messages })
 }
 
-/// The net names of `rebuildSignalsList` (`m_netnames`), which `applyUserDefinedSignals` quotes.
 fn net_names(exporter: &SpiceExporter, sim_type: SimType, options: u32) -> Vec<String> {
     let sim_type = if sim_type == SimType::Unknown { SimType::Tran } else { sim_type };
     if options & OPTION_SAVE_ALL_VOLTAGES == 0 || !matches!(sim_type, SimType::Tran | SimType::Dc | SimType::Ac | SimType::Fft) {
@@ -173,7 +161,6 @@ fn net_names(exporter: &SpiceExporter, sim_type: SimType, options: u32) -> Vec<S
         .collect()
 }
 
-/// `sortSignals`: voltages first, then natural order without case.
 pub fn sort_signals(signals: &mut [String]) {
     std_sort::sort_by(signals, |lhs, rhs| {
         let (l, r) = (lhs.to_uppercase().starts_with('V'), rhs.to_uppercase().starts_with('V'));
@@ -184,7 +171,6 @@ pub fn sort_signals(signals: &mut [String]) {
     });
 }
 
-/// `SIMULATOR_FRAME_UI::rebuildSignalsList`.
 pub fn signals(exporter: &SpiceExporter, sim_type: SimType, options: u32) -> Vec<String> {
     let sim_type = if sim_type == SimType::Unknown { SimType::Tran } else { sim_type };
     let mut signals = Vec::new();
@@ -249,7 +235,6 @@ pub fn signals(exporter: &SpiceExporter, sim_type: SimType, options: u32) -> Vec
     signals
 }
 
-/// `SIMULATOR_FRAME_UI::getXAxisType`.
 pub fn x_axis_type(sim_type: SimType) -> u32 {
     match sim_type {
         SimType::Ac | SimType::Sp | SimType::Fft | SimType::Noise => trace::LIN_FREQUENCY,
@@ -259,19 +244,15 @@ pub fn x_axis_type(sim_type: SimType) -> u32 {
     }
 }
 
-/// `SIMULATOR_FRAME_UI::getNoiseSource`.
 pub fn noise_source(command: &str) -> String {
     parse_noise_command(command).map(|noise| noise.source).unwrap_or_default()
 }
 
-/// The `looksLikePower` lambda of `vectorNameFromSignalName`.
 fn looks_like_power(expression: &str) -> bool {
     let upper = expression.to_uppercase();
     upper.contains(":POWER") || (upper.contains('*') && upper.contains("V(") && upper.contains("I("))
 }
 
-/// `SIMULATOR_FRAME_UI::vectorNameFromSignalName`: the vector and the trace type. A user-defined signal is the
-/// vector `user<id>`.
 pub fn vector_name_from_signal_name(
     signal: &str,
     sim_type: SimType,
@@ -306,7 +287,6 @@ pub fn vector_name_from_signal_name(
     (name.to_string(), trace_type)
 }
 
-/// `SIMULATOR_FRAME_UI::updateTrace` without multi-run data: the trace of `vector` in the current plot.
 pub fn trace_data(simulation: &Simulation, vector: &str, trace_type: u32) -> Result<Trace, SimError> {
     let sim_type = command_to_sim_type(&simulation.command);
     let trace_type = (trace_type & trace::Y_AXIS_MASK) | x_axis_type(sim_type);
@@ -348,7 +328,6 @@ pub fn trace_data(simulation: &Simulation, vector: &str, trace_type: u32) -> Res
     Ok(Trace { vector: vector.to_string(), trace_type, x, y, sweep_count, sweep_size })
 }
 
-/// The operating-point report of `SIMULATOR_FRAME_UI::OnSimRefresh`.
 pub fn op_points(results: &SimResults) -> Vec<OpPoint> {
     let mut points = Vec::new();
     for vector in results.all_vectors() {
@@ -359,7 +338,6 @@ pub fn op_points(results: &SimResults) -> Vec<OpPoint> {
     points
 }
 
-/// The value column of the operating-point report: `SPICE_VALUE::ToSpiceString` and the unit.
 pub fn op_point_text(point: &OpPoint) -> String {
     let unit = match point.trace_type {
         trace::VOLTAGE => "V",

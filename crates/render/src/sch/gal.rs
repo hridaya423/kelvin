@@ -203,7 +203,6 @@ impl<'a> Gal<'a> {
         self.draw_polygon(&output);
     }
 
-    /// `DrawGlyph` strokes a stroke glyph and fills an outline glyph whatever the stroke and fill flags are.
     pub fn draw_glyphs(&mut self, glyphs: &[Glyph]) {
         for glyph in glyphs {
             match glyph {

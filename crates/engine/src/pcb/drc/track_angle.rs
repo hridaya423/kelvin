@@ -13,7 +13,6 @@ use super::super::layer::Lset;
 use super::code::DrcCode;
 use super::provider::{cn_item, item_of, DrcRun};
 
-/// `BOARD::GetPad( aPosition, aLayerSet )`. `FOOTPRINT::HitTest` only boxes the pads that the pad test reaches.
 fn pad_at(board: &Board, position: V2, layers: Lset, max_error: i32) -> bool {
     board.footprints.iter().any(|fp| fp.pads.iter().any(|pad| pad.padstack.layer_set.and(layers).any() && pad.hit_test(position, 0, max_error)))
 }

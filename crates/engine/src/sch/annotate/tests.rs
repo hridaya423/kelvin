@@ -26,7 +26,6 @@ fn settings(loaded: &LoadedSchematic) -> AnnotationSettings {
     AnnotationSettings::from_project(|key| loaded.project.as_ref().and_then(|project| project.get(key)).and_then(|value| value.as_i64()))
 }
 
-/// `SCHEMATIC::ResolveItem`: the first sheet path whose screen holds the symbol.
 fn find(schematic: &Schematic, kiid: &str) -> (SheetPath, Symbol) {
     let id = Kiid::parse(kiid).expect("a test identifier parses");
     for path in &schematic.hierarchy {
@@ -41,7 +40,6 @@ fn find(schematic: &Schematic, kiid: &str) -> (SheetPath, Symbol) {
     panic!("symbol {kiid} is in the test schematic");
 }
 
-/// `SCH_SYMBOL::GetRef( aSheet, true )`.
 fn full_ref(schematic: &Schematic, settings: &AnnotationSettings, kiid: &str) -> String {
     let (path, symbol) = find(schematic, kiid);
     let lib = schematic.screens[path.screen].screen.lib_symbols.get(&symbol.sch_symbol_library_name());
@@ -67,7 +65,6 @@ fn apply(schematic: &mut Schematic, references: &[Reference]) {
     }
 }
 
-/// `loadTestCase`: the references and the locked units of the symbols that the case selects.
 fn selected(loaded: &LoadedSchematic, settings: &AnnotationSettings, cases: &[Reannotated]) -> (Vec<Reference>, MultiUnitMap) {
     let schematic = &loaded.schematic;
     let mut references = Vec::new();
@@ -83,7 +80,6 @@ fn selected(loaded: &LoadedSchematic, settings: &AnnotationSettings, cases: &[Re
     (references, locked)
 }
 
-/// `getAdditionalRefs`.
 fn additional(loaded: &LoadedSchematic, references: &[Reference]) -> Vec<Reference> {
     let schematic = &loaded.schematic;
     let mut all = Vec::new();

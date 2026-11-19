@@ -11,10 +11,8 @@ use serde_json::{Value as Json, json};
 
 use super::super::props::trimmed;
 
-/// What wxPropertyGrid says when the text does not convert to the property's type.
 pub const NOT_A_VALUE: &str = "You have entered invalid value. Press ESC to cancel editing.";
 
-/// The document a property belongs to, and the user's units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Doc {
     pub schematic: bool,
@@ -26,7 +24,6 @@ impl Doc {
         if self.schematic { &SCH_IU_SCALE } else { &PCB_IU_SCALE }
     }
 
-    /// Nanometres in one internal unit, which `item.set` takes lengths in.
     fn nm(self) -> i64 {
         if self.schematic { 100 } else { 1 }
     }
@@ -46,7 +43,6 @@ fn data_type(display: Display) -> EdaDataType {
     if display == Display::Area { EdaDataType::Area } else { EdaDataType::Distance }
 }
 
-/// `UNIT_BINDER::ChangeValue( const wxString& )` with `m_unitsInValue`: the number, a space, and the unit label.
 fn with_label(figure: String, units: EdaUnits, data: EdaDataType) -> String {
     if figure.is_empty() {
         return figure;
@@ -60,7 +56,6 @@ fn decidegrees(display: Display) -> f64 {
     if display == Display::Decidegree { 10.0 } else { 1.0 }
 }
 
-/// The text the property's editor opens with (`UpdateControl` of its editor).
 pub fn field_text(prop: &Prop, value: &Value, doc: Doc) -> String {
     let Some(n) = number(value) else {
         return match value {
@@ -86,8 +81,6 @@ pub fn field_text(prop: &Prop, value: &Value, doc: Doc) -> String {
     }
 }
 
-/// The text after `NUMERIC_EVALUATOR`, as `UNIT_BINDER::GetValue` reads it: the result when the expression evaluates,
-/// else the text as typed.
 fn evaluated(text: &str, units: EdaUnits) -> String {
     let mut eval = NumericEvaluator::new(units);
     if !text.is_empty() && eval.process(text) { eval.result().to_owned() } else { text.to_owned() }
@@ -97,7 +90,6 @@ fn optional(kind: ValueKind) -> bool {
     matches!(kind, ValueKind::OptInt | ValueKind::OptDouble)
 }
 
-/// The value of an integer-typed property from a whole number of internal units; a C++ narrowing for `int`.
 fn integer(kind: ValueKind, iu: i64) -> Value {
     match kind {
         ValueKind::Long => Value::Long(iu),
@@ -113,8 +105,6 @@ fn empty(kind: ValueKind) -> Value {
     if kind == ValueKind::OptDouble { Value::OptDouble(None) } else { Value::OptInt(None) }
 }
 
-/// The value that the property's editor reads from the typed text (`GetValueFromControl`), or wxPropertyGrid's
-/// message when the text is not one.
 pub fn parse(prop: &Prop, text: &str, doc: Doc) -> Result<Value, String> {
     let kind = prop.kind;
     if optional(kind) && text.trim().is_empty() {
@@ -139,7 +129,6 @@ pub fn parse(prop: &Prop, text: &str, doc: Doc) -> Result<Value, String> {
     }
 }
 
-/// `wxString::ToDouble`, `ToLongLong` and `ToULongLong` of the wx property for the type.
 fn plain(kind: ValueKind, text: &str) -> Result<Value, String> {
     fn bad<E>(_: E) -> String {
         NOT_A_VALUE.to_owned()
@@ -158,7 +147,6 @@ fn plain(kind: ValueKind, text: &str) -> Result<Value, String> {
     }
 }
 
-/// The value in the units of `item.set`: lengths in nanometres, areas in square nanometres, angles in degrees.
 pub fn to_json(prop: &Prop, value: &Value, doc: Doc) -> Json {
     let per = match prop.display {
         Display::Size | Display::Coord => doc.nm(),
@@ -179,8 +167,6 @@ pub fn to_json(prop: &Prop, value: &Value, doc: Doc) -> Json {
     }
 }
 
-/// `"%s: %s"` of the property name and `VALIDATION_ERROR::Format`, which writes a limit as a distance in the user's
-/// units, with the unit unless the value has none (the ratio validator).
 pub fn refusal(prop: &Prop, value: &Value, error: &PropError, doc: Doc) -> String {
     let unit = !matches!(value, Value::Double(_) | Value::OptDouble(_));
     let limit = |text: &str| match text.parse::<f64>() {

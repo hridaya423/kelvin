@@ -15,7 +15,6 @@ use rune::TextEdit;
 
 pub const CUSTOM_RULE_PLACEHOLDER: &str = "   (constraint clearance (min 0.2mm))";
 
-/// A length or time field: the text the user sees in the user's units.
 #[derive(Clone)]
 pub struct Value {
     pub edit: TextEdit,
@@ -31,7 +30,6 @@ impl Value {
         Value { edit: TextEdit::new(&string_from_value(&PCB_IU_SCALE, EdaUnits::Ps, ps * PCB_IU_SCALE.iu_per_ps, false, EdaDataType::Time)) }
     }
 
-    /// `UNIT_BINDER::GetDoubleValue` in millimetres.
     fn mm(&self, units: EdaUnits) -> f64 {
         double_value_from_string_units(&PCB_IU_SCALE, units, &self.edit.text, EdaDataType::Distance) / PCB_IU_SCALE.iu_per_mm
     }
@@ -41,7 +39,6 @@ impl Value {
     }
 }
 
-/// The fields of one overlay panel.
 #[derive(Clone)]
 pub enum Fields {
     Numeric { value: TextEdit, integer: bool },
@@ -58,7 +55,6 @@ pub enum Fields {
     Bool { value: bool },
 }
 
-/// One condition row while it is edited.
 #[derive(Clone)]
 pub struct RowDraft {
     pub op: BoolOperator,
@@ -67,7 +63,6 @@ pub struct RowDraft {
     pub value: TextEdit,
 }
 
-/// The panel of one rule: `PANEL_DRC_RULE_EDITOR` with its constraint panel.
 #[derive(Clone)]
 pub struct Draft {
     pub id: usize,
@@ -85,7 +80,6 @@ pub struct Draft {
 }
 
 impl Draft {
-    /// `TransferDataToWindow` of the panel and of its constraint panel.
     pub fn load(id: usize, panel: ConstraintName, title: &str, data: &ConstraintData, board: &Board, units: EdaUnits, read_only: bool) -> Draft {
         let base = &data.base;
         let selector = LayerSelector::new(board, panel);
@@ -114,7 +108,6 @@ impl Draft {
         self.rows.iter().map(|row| ConditionRow { op: row.op, target: row.target, kind: row.kind, value: row.value.text.clone() }).collect()
     }
 
-    /// `TransferDataFromWindow`: the edited values into the rule's data, with the rule text it generates.
     pub fn apply(&self, data: &mut ConstraintData, board: &Board, units: EdaUnits) {
         apply_fields(&self.fields, &mut data.kind, units);
         let custom = matches!(data.kind, ConstraintKind::CustomRule(_));
@@ -135,8 +128,6 @@ impl Draft {
         data.base.generated_rule = if custom { custom_rule_text(&context, &self.fields) } else { data.generate_rule(&context) };
     }
 
-    /// `onSaveButtonClicked`'s checks: the unique name, then the constraint panel's `ValidateInputs`. Returns KiCad's
-    /// numbered message when a check fails.
     pub fn validate(&self, name_unique: bool, data: &ConstraintData, board: &Board, units: EdaUnits) -> Option<String> {
         let mut message = String::new();
         let mut error_count = 0;
@@ -169,7 +160,6 @@ impl Draft {
     }
 }
 
-/// `DRC_RE_CUSTOM_RULE_PANEL::GenerateRule`.
 fn custom_rule_text(context: &RuleGenerationContext, fields: &Fields) -> String {
     let Fields::Custom { text } = fields else { return String::new() };
     if text.text.trim_end().is_empty() {
@@ -300,8 +290,6 @@ fn apply_fields(fields: &Fields, kind: &mut ConstraintKind, units: EdaUnits) {
     }
 }
 
-/// The time-domain switch of the absolute length panel converts the shown values: `TransferDataFromWindow` in the old
-/// domain, then `TransferDataToWindow` in the new one.
 pub fn switch_time_domain(fields: &mut Fields, units: EdaUnits) {
     let Fields::AbsoluteLength { opt, tolerance, time_domain } = fields else { return };
     let read = |v: &Value| if *time_domain { v.ps() } else { v.mm(units) };

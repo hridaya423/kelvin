@@ -27,22 +27,17 @@ use super::archive_parser::{
 };
 use super::sch_loader::{add_new_field_to_symbol, CadstarSchArchiveLoader, PART_NAME_FIELD_NAME};
 
-/// `ARC_ACCURACY`: 0.01 mm.
 pub(super) const ARC_ACCURACY: i32 = (IU_PER_MM * 0.01) as i32;
-/// The text code of a field that has no location of its own.
 const DEFAULT_TEXT_CODE: &str = "TC1";
 
-/// The item type that `applyTextSettings` tells apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TextKind {
     Field,
     Text,
-    /// A label, and whether it keeps its text centred vertically.
     Label(bool),
 }
 
 impl CadstarSchArchiveLoader {
-    /// `loadSymdef`: the library symbol of a symbol definition, on unit 1, and the terminal of each pin number.
     pub(super) fn load_symdef(&self, symdef_id: &str) -> Result<(LibSymbol, BTreeMap<String, i64>)> {
         let cs_sym = &self.a.library.symbol_definitions[symdef_id];
         let origin = cs_sym.base.origin.v2();
@@ -161,8 +156,6 @@ impl CadstarSchArchiveLoader {
         Ok((ki_sym, pin_num_to_terminals))
     }
 
-    /// `loadLibrarySymbolShapeVertices`: a line or an arc for each vertex after the first. `std::vector::at` throws
-    /// on a shape without vertices.
     fn load_library_symbol_shape_vertices(&self, vertices: &[Vertex], symbol_origin: V2, symbol: &mut LibSymbol, gate_number: i32, line_thickness: i32) -> Result<()> {
         let mut prev = vertices.first().ok_or_else(|| IoError("invalid vector subscript".to_string()))?;
         for cur in &vertices[1..] {
@@ -196,13 +189,11 @@ impl CadstarSchArchiveLoader {
         Ok(())
     }
 
-    /// `applyToLibraryFieldAttribute`.
     pub(super) fn apply_to_library_field_attribute(&self, location: &AttributeLocation, symbol_origin: V2, field: &mut Field) {
         field.text.pos = self.get_kicad_library_point(location.position.v2(), symbol_origin);
         self.apply_text_settings(&mut field.text, TextKind::Field, &location.text_code_id, location.alignment, location.orient_angle, location.mirror);
     }
 
-    /// `applyTextCodeIfExists`: converts the CADSTAR overbar, then takes the size and style of the text code.
     pub(super) fn apply_text_code_if_exists(&self, text: &mut EdaText, text_code_id: &str) {
         text.text = handle_text_overbar(&text.text);
         let Some(text_code) = self.a.assignments.codedefs.base.text_codes.get(text_code_id) else {
@@ -221,9 +212,6 @@ impl CadstarSchArchiveLoader {
         text.italic = text_code.font.italic;
     }
 
-    /// `applyTextSettings`. The justification is not used, as in KiCad. A field keeps its position and takes an angle
-    /// of 0 or 90 degrees; a text moves so that its box stays where the CADSTAR anchor put it; a label keeps its position,
-    /// which its connection needs, and takes the spin style.
     pub(super) fn apply_text_settings(&self, text: &mut EdaText, kind: TextKind, text_code_id: &str, alignment: Alignment, orient_angle: i64, mirrored: bool) {
         self.apply_text_code_if_exists(text, text_code_id);
         text.angle = self.get_angle(orient_angle).as_degrees();
@@ -260,7 +248,6 @@ impl CadstarSchArchiveLoader {
         }
     }
 
-    /// `getSpinStyle( long long, bool )`: a mirrored text turns by 180 degrees.
     pub(super) fn get_spin_style(&self, cadstar_orientation: i64, mirror: bool) -> SpinStyle {
         let spin_style = spin_style_of(self.get_angle(cadstar_orientation));
         if mirror { rotate_ccw(rotate_ccw(spin_style)) } else { spin_style }
@@ -271,8 +258,6 @@ fn reference_field(symbol: &mut LibSymbol) -> &mut Field {
     symbol.field_mut(FieldId::Reference).expect("a library symbol has a reference field")
 }
 
-/// `fixUpLibraryPins`: a pin at the end of a horizontal or vertical two-point line of its unit takes the line's length
-/// and direction.
 fn fix_up_library_pins(symbol: &mut LibSymbol, gate_number: i32) {
     let mut unique_segments: BTreeMap<(i32, i32), [V2; 2]> = BTreeMap::new();
     for item in &symbol.items {
@@ -309,8 +294,6 @@ fn fix_up_library_pins(symbol: &mut LibSymbol, gate_number: i32) {
     }
 }
 
-/// The `setAlignment` lambda of `applyTextSettings`. CADSTAR's bottom left of the first line has no KiCad equivalent,
-/// so the text moves to the last line first.
 fn set_alignment(text: &mut EdaText, alignment: Alignment) {
     if alignment == Alignment::NoAlignment {
         fix_text_position_no_alignment(text);
@@ -328,7 +311,6 @@ fn set_alignment(text: &mut EdaText, alignment: Alignment) {
     };
 }
 
-/// `CADSTAR_ARCHIVE_PARSER::FixTextPositionNoAlignment` for a schematic text.
 fn fix_text_position_no_alignment(text: &mut EdaText) {
     if text.text.is_empty() {
         return;
@@ -342,7 +324,6 @@ fn fix_text_position_no_alignment(text: &mut EdaText) {
     text.pos = text.pos + position_offset * num_extra_lines;
 }
 
-/// `getSpinStyle( const EDA_ANGLE& )`.
 pub(super) fn spin_style_of(orientation: EdaAngle) -> SpinStyle {
     let degrees = orientation.normalized180().as_degrees();
     if (-45.0..=45.0).contains(&degrees) {
@@ -356,7 +337,6 @@ pub(super) fn spin_style_of(orientation: EdaAngle) -> SpinStyle {
     }
 }
 
-/// `SPIN_STYLE::RotateCCW`.
 fn rotate_ccw(spin_style: SpinStyle) -> SpinStyle {
     match spin_style {
         SpinStyle::Left => SpinStyle::Bottom,
@@ -366,7 +346,6 @@ fn rotate_ccw(spin_style: SpinStyle) -> SpinStyle {
     }
 }
 
-/// `mirrorX`: left and right change places.
 pub(super) fn mirror_x(alignment: Alignment) -> Alignment {
     match alignment {
         Alignment::NoAlignment | Alignment::BottomLeft => Alignment::BottomRight,
@@ -379,7 +358,6 @@ pub(super) fn mirror_x(alignment: Alignment) -> Alignment {
     }
 }
 
-/// `rotate180`.
 pub(super) fn rotate180(alignment: Alignment) -> Alignment {
     match alignment {
         Alignment::NoAlignment | Alignment::BottomLeft => Alignment::TopRight,

@@ -72,7 +72,6 @@ pub struct Pin {
     pub alternates: BTreeMap<String, PinAlt>,
     pub unit: i32,
     pub body_style: i32,
-    /// An identifier in memory only: a library file stores none, so the reader gives `Kiid::NIL`.
     pub uuid: Kiid,
 }
 
@@ -104,7 +103,6 @@ impl Pin {
         self.number = number.replace(' ', "_");
     }
 
-    /// `SCH_PIN::compare` for a pin in a library symbol.
     fn compare(&self, other: &Pin) -> Ordering {
         if self.number != other.number {
             return str_num_cmp(&self.number, &other.number);
@@ -136,12 +134,10 @@ impl Default for Pin {
     }
 }
 
-/// `StrNumCmp` without case folding, including its skip of the character after a number.
 pub fn str_num_cmp(a: &str, b: &str) -> Ordering {
     str_num_compare(a, b, false)
 }
 
-/// `StrNumCmp( a, b, true )`.
 pub fn str_num_cmp_ignore_case(a: &str, b: &str) -> Ordering {
     str_num_compare(a, b, true)
 }
@@ -198,7 +194,6 @@ fn str_num_compare(a: &str, b: &str, ignore_case: bool) -> Ordering {
     }
 }
 
-/// `wxToupper`: a character whose upper case is one character.
 fn to_upper(c: char) -> char {
     let mut upper = c.to_uppercase();
     match (upper.next(), upper.next()) {
@@ -225,7 +220,6 @@ impl LibItem {
         }
     }
 
-    /// `SCH_ITEM::Duplicate` with the unit changed, as `LIB_SYMBOL::SetUnitCount` copies draw items.
     fn duplicate_for_unit(&self, unit: i32) -> LibItem {
         let mut item = self.clone();
         match &mut item {
@@ -312,7 +306,6 @@ impl LibItem {
         }
     }
 
-    /// `SCH_ITEM::operator<` and its overrides, as the library writer orders draw items.
     pub fn less(&self, other: &LibItem) -> bool {
         if self.type_rank() != other.type_rank() {
             return self.type_rank() < other.type_rank();
@@ -366,12 +359,10 @@ pub struct LibSymbol {
     pub units_locked: bool,
     pub unit_count: i32,
     pub unit_display_names: BTreeMap<i32, String>,
-    /// Mandatory fields first, then the user fields in ordinal order.
     pub fields: Vec<Field>,
     pub items: Vec<LibItem>,
     pub embedded_fonts: bool,
     pub embedded_files: EmbeddedFiles,
-    /// The file declared `extends`, and the library resolved it to a parent.
     pub is_derived: bool,
 }
 
@@ -430,14 +421,12 @@ impl LibSymbol {
         next_field_ordinal(&self.fields)
     }
 
-    /// `LIB_SYMBOL::GetFields`: ordered by ordinal.
     pub fn ordered_fields(&self) -> Vec<&Field> {
         let mut fields: Vec<&Field> = self.fields.iter().collect();
         fields.sort_by_key(|field| field.ordinal());
         fields
     }
 
-    /// `LIB_SYMBOL::SetUnitCount`: the caller has checked that the count is at least 1.
     pub fn set_unit_count(&mut self, count: i32, duplicate_draw_items: bool) {
         if self.unit_count == count {
             return;
@@ -461,8 +450,6 @@ impl LibSymbol {
         self.unit_count = count;
     }
 
-    /// `LIB_SYMBOL::SetBodyStyleCount` with `PruneBodyStyleDrawItems`: the caller has checked that the count is at
-    /// least 1.
     pub fn set_body_style_count(&mut self, count: i32, duplicate_draw_items: bool, duplicate_pins: bool) {
         let previous = self.body_style_count();
         if previous < count && (duplicate_draw_items || duplicate_pins) {
@@ -498,7 +485,6 @@ impl LibSymbol {
         self.items.iter().any(|item| item.body_style() > 1)
     }
 
-    /// `m_drawings.sort()`: the type buckets in order, each sorted by `operator<`.
     pub fn sort_items(&mut self) {
         self.items.sort_by(|a, b| {
             if a.less(b) {
@@ -511,7 +497,6 @@ impl LibSymbol {
         });
     }
 
-    /// `LIB_SYMBOL::GetUnitDrawItems`, sorted by unit and body style.
     pub fn unit_draw_items(&self) -> Vec<((i32, i32), Vec<&LibItem>)> {
         let mut units: Vec<((i32, i32), Vec<&LibItem>)> = Vec::new();
         for item in &self.items {
@@ -526,12 +511,10 @@ impl LibSymbol {
     }
 }
 
-/// A `.kicad_sym` file.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SymbolLib {
     pub version: i32,
     pub generator_version: String,
-    /// One symbol per name, in file order.
     pub symbols: Vec<LibSymbol>,
 }
 
@@ -540,7 +523,6 @@ impl SymbolLib {
         self.symbols.iter().find(|symbol| symbol.name == name)
     }
 
-    /// `LIB_SYMBOL::GetInheritanceDepth`.
     pub fn inheritance_depth(&self, symbol: &LibSymbol) -> u32 {
         let mut depth = 0;
         let mut visited = vec![symbol.name.as_str()];
@@ -557,7 +539,6 @@ impl SymbolLib {
         depth
     }
 
-    /// The root of a derived symbol, as `GetSafeRootSymbol` finds it.
     pub fn root<'a>(&'a self, symbol: &'a LibSymbol) -> &'a LibSymbol {
         let mut visited = vec![symbol.name.as_str()];
         let mut current = symbol;
@@ -572,8 +553,6 @@ impl SymbolLib {
         current
     }
 
-    /// `LIB_SYMBOL::Flatten`: the root's items with the fields, keywords and filters of each derived symbol down to
-    /// `symbol`.
     pub fn flatten(&self, symbol: &LibSymbol) -> LibSymbol {
         if !symbol.is_derived {
             return symbol.clone();

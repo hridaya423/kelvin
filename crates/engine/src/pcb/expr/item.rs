@@ -13,8 +13,6 @@ use super::super::pad::{Pad, PadAttrib};
 use super::super::table::Table;
 use super::super::track::BoardTrack;
 
-/// A board item: indices into the board's lists and the lists of its footprints. The variant order stands in for
-/// the order in which `BOARD` holds its items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ItemId {
     Track(u32),
@@ -35,7 +33,6 @@ pub enum ItemId {
 }
 
 impl ItemId {
-    /// `BOARD_ITEM::GetParentFootprint`.
     pub fn parent_footprint(self) -> Option<usize> {
         match self {
             ItemId::Field { footprint, .. }
@@ -49,7 +46,6 @@ impl ItemId {
         }
     }
 
-    /// The property-table view of the item, `ItemRef` of the properties module.
     pub fn view(self, board: &Board) -> ItemRef<'_> {
         let fp = |i: u32| &board.footprints[i as usize];
         match self {
@@ -76,7 +72,6 @@ impl ItemId {
         }
     }
 
-    /// The context that the property getters of the item read.
     pub fn property_cx(self, board: &Board) -> Cx<'_> {
         Cx {
             nets: &board.nets,
@@ -90,7 +85,6 @@ impl ItemId {
         }
     }
 
-    /// `Type()`, in the constants of `item.rs`.
     pub fn kicad_type(self, board: &Board) -> i32 {
         match self.view(board) {
             ItemRef::Footprint(_) => PCB_FOOTPRINT_T,
@@ -116,7 +110,6 @@ impl ItemId {
         }
     }
 
-    /// `GetLayer`.
     pub fn layer(self, board: &Board) -> PcbLayerId {
         match self.view(board) {
             ItemRef::Footprint(fp) => fp.layer,
@@ -141,7 +134,6 @@ impl ItemId {
         }
     }
 
-    /// `GetLayerSet`.
     pub fn layer_set(self, board: &Board) -> Lset {
         match self.view(board) {
             ItemRef::Pad(pad) => pad.padstack.layer_set,
@@ -160,7 +152,6 @@ impl ItemId {
         }
     }
 
-    /// `IsOnLayer`.
     pub fn is_on_layer(self, board: &Board, layer: PcbLayerId) -> bool {
         match self.view(board) {
             ItemRef::Pad(pad) => pad.is_on_layer(layer),
@@ -209,7 +200,6 @@ impl ItemId {
         }
     }
 
-    /// `BOARD_CONNECTED_ITEM::GetNetCode` for a connected item; `None` for an item that is not one.
     pub fn net(self, board: &Board) -> Option<i32> {
         match self.view(board) {
             ItemRef::Pad(pad) => Some(pad.net),
@@ -221,7 +211,6 @@ impl ItemId {
         }
     }
 
-    /// `BOARD_CONNECTED_ITEM::GetNetname`.
     pub fn net_name(self, board: &Board) -> String {
         match self.net(board) {
             Some(code) if code >= 0 => board.nets.get(code as usize).cloned().unwrap_or_default(),
@@ -229,12 +218,10 @@ impl ItemId {
         }
     }
 
-    /// Whether the item is a `BOARD_CONNECTED_ITEM`, the `dynamic_cast` that rule properties make.
     pub fn is_connected_item(self, board: &Board) -> bool {
         self.net(board).is_some()
     }
 
-    /// `PCB_GROUP` that lists the item, `GetParentGroup`.
     pub fn parent_group(self, board: &Board) -> Option<ItemId> {
         let uuid = self.uuid(board);
         if let Some(footprint) = self.parent_footprint() {
@@ -250,7 +237,6 @@ impl ItemId {
     }
 }
 
-/// `PAD::GetPrincipalLayer`: a surface pad is on the copper side it has; a hole pad on its first layer.
 fn pad_principal_layer(pad: &Pad) -> PcbLayerId {
     let layers = pad.padstack.layer_set;
     match pad.attribute {
@@ -281,7 +267,6 @@ fn table_of(drawings: &[Drawing], index: u32) -> &Table {
     }
 }
 
-/// The children of a footprint in the order `FOOTPRINT::IsOnLayer` visits them: pads, zones, fields, drawings.
 pub fn footprint_children(fp: &Footprint, index: u32) -> Vec<ItemId> {
     let mut children = Vec::new();
     children.extend((0..fp.pads.len() as u32).map(|pad| ItemId::Pad { footprint: index, pad }));
@@ -291,13 +276,10 @@ pub fn footprint_children(fp: &Footprint, index: u32) -> Vec<ItemId> {
     children
 }
 
-/// The item with `uuid` among the members that a group can hold.
 pub fn find_by_uuid(board: &Board, uuid: &Kiid) -> Option<ItemId> {
     all_items(board).into_iter().find(|item| item.uuid(board) == *uuid)
 }
 
-/// Every item of the board: tracks, drawings and their table cells, zones, footprints with their children, groups,
-/// generators and points.
 pub fn all_items(board: &Board) -> Vec<ItemId> {
     let mut items: Vec<ItemId> = (0..board.tracks.len() as u32).map(ItemId::Track).collect();
     for (i, drawing) in board.drawings.iter().enumerate() {

@@ -20,8 +20,6 @@ use super::symbol::Variant;
 
 pub const DEFAULT_VARIANT_NAME: &str = "< Default >";
 
-/// The flags that a symbol or sheet variant overrides. KiCad has one getter and one setter per flag; they differ
-/// only in the member they touch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Attribute {
     Dnp,
@@ -35,7 +33,6 @@ impl Attribute {
     pub const ALL: [Attribute; 5] =
         [Attribute::Dnp, Attribute::ExcludedFromBom, Attribute::ExcludedFromSim, Attribute::ExcludedFromBoard, Attribute::ExcludedFromPosFiles];
 
-    /// The token of the attribute in the file and in `${...}` field names.
     pub fn name(self) -> &'static str {
         match self {
             Attribute::Dnp => "dnp",
@@ -73,7 +70,6 @@ impl Variant {
     }
 }
 
-/// `SortVariantNames`: the default name first, the others in `StrNumCmp` order.
 pub fn sort_variant_names(a: &str, b: &str) -> Ordering {
     match (a == DEFAULT_VARIANT_NAME, b == DEFAULT_VARIANT_NAME) {
         (true, false) => Ordering::Less,
@@ -82,7 +78,6 @@ pub fn sort_variant_names(a: &str, b: &str) -> Ordering {
     }
 }
 
-/// The variant state of `SCHEMATIC` and the `m_VariantDescriptions` of its project settings.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SchematicVariants {
     pub names: BTreeSet<String>,
@@ -91,36 +86,30 @@ pub struct SchematicVariants {
 }
 
 impl SchematicVariants {
-    /// `GetVariantNamesForUI`.
     pub fn get_variant_names_for_ui(&self) -> Vec<String> {
         let mut names: Vec<String> = std::iter::once(DEFAULT_VARIANT_NAME.to_string()).chain(self.names.iter().cloned()).collect();
         names.sort_by(|a, b| sort_variant_names(a, b));
         names
     }
 
-    /// `GetCurrentVariant`: empty for the default variant.
     pub fn get_current_variant(&self) -> &str {
         if self.current == DEFAULT_VARIANT_NAME { "" } else { &self.current }
     }
 
-    /// `SetCurrentVariant`: an unknown name selects the default variant.
     pub fn set_current_variant(&mut self, name: &str) {
         self.current = if name != DEFAULT_VARIANT_NAME && self.names.contains(name) { name.to_string() } else { String::new() };
     }
 
-    /// `AddVariant`.
     pub fn add_variant(&mut self, name: &str) {
         self.names.insert(name.to_string());
         self.descriptions.entry(name.to_string()).or_default();
     }
 
-    /// The list part of `DeleteVariant`; the screens lose the variant through `delete_item_variant`.
     pub fn delete_variant(&mut self, name: &str) {
         self.names.remove(name);
         self.descriptions.remove(name);
     }
 
-    /// The list part of `RenameVariant`. False where KiCad's `wxCHECK` returns early.
     pub fn rename_variant(&mut self, old: &str, new: &str) -> bool {
         if old.is_empty() || new.is_empty() || !self.names.contains(old) {
             return false;
@@ -136,7 +125,6 @@ impl SchematicVariants {
         true
     }
 
-    /// The list part of `CopyVariant`. False where KiCad's `wxCHECK` returns early.
     pub fn copy_variant(&mut self, source: &str, new: &str) -> bool {
         if source.is_empty() || new.is_empty() || !self.names.contains(source) || self.names.contains(new) {
             return false;
@@ -148,12 +136,10 @@ impl SchematicVariants {
         true
     }
 
-    /// `GetVariantDescription`.
     pub fn get_variant_description(&self, name: &str) -> &str {
         self.descriptions.get(name).map_or("", String::as_str)
     }
 
-    /// `SetVariantDescription`: an empty description removes the entry.
     pub fn set_variant_description(&mut self, name: &str, description: &str) {
         if description.is_empty() {
             self.descriptions.remove(name);
@@ -162,7 +148,6 @@ impl SchematicVariants {
         }
     }
 
-    /// The `schematic.variants` parameter of the project file, as `SCHEMATIC_SETTINGS` writes it.
     pub fn descriptions_json(&self) -> Value {
         Value::Array(
             self.descriptions
@@ -173,7 +158,6 @@ impl SchematicVariants {
     }
 }
 
-/// The `schematic.variants` parameter as `SCHEMATIC_SETTINGS` reads it: entries without a name are skipped.
 pub fn descriptions_from_json(value: Option<&Value>) -> BTreeMap<String, String> {
     let Some(Value::Array(entries)) = value else { return BTreeMap::new() };
     entries
@@ -185,7 +169,6 @@ pub fn descriptions_from_json(value: Option<&Value>) -> BTreeMap<String, String>
         .collect()
 }
 
-/// `SCH_SCREEN::GetVariantNames`.
 pub fn screen_variant_names(screen: &Screen) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     for item in &screen.items {
@@ -198,8 +181,6 @@ pub fn screen_variant_names(screen: &Screen) -> BTreeSet<String> {
     names
 }
 
-/// The per-item body of `SCH_SCREEN::DeleteVariant`: every instance that holds the variant loses it. True when the
-/// item changed.
 pub fn delete_item_variant(item: &mut SchItem, name: &str) -> bool {
     match item {
         SchItem::Symbol(symbol) => {
@@ -216,7 +197,6 @@ pub fn delete_item_variant(item: &mut SchItem, name: &str) -> bool {
     }
 }
 
-/// The per-item body of `SCH_SCREEN::RenameVariant`.
 pub fn rename_item_variant(item: &mut SchItem, old: &str, new: &str) -> bool {
     match item {
         SchItem::Symbol(symbol) => {
@@ -233,7 +213,6 @@ pub fn rename_item_variant(item: &mut SchItem, old: &str, new: &str) -> bool {
     }
 }
 
-/// The per-item body of `SCH_SCREEN::CopyVariant`.
 pub fn copy_item_variant(item: &mut SchItem, source: &str, new: &str) -> bool {
     match item {
         SchItem::Symbol(symbol) => {
@@ -251,13 +230,10 @@ pub fn copy_item_variant(item: &mut SchItem, source: &str, new: &str) -> bool {
 }
 
 impl Schematic {
-    /// `SCH_SCREENS::GetVariantNames`.
     pub fn screen_variant_names(&self) -> BTreeSet<String> {
         self.screens.iter().flat_map(|loaded| screen_variant_names(&loaded.screen)).collect()
     }
 
-    /// `LoadVariants`, with the project's `schematic.variants` descriptions: the names of the screens join the list
-    /// and the descriptions, and every described name joins the list.
     pub fn load_variants(&mut self, descriptions: BTreeMap<String, String>) {
         let names = self.screen_variant_names();
         self.variants.descriptions = descriptions;
@@ -268,7 +244,6 @@ impl Schematic {
         self.variants.names.extend(self.variants.descriptions.keys().cloned());
     }
 
-    /// `SCHEMATIC::DeleteVariant`.
     pub fn delete_variant(&mut self, name: &str) {
         if name.is_empty() {
             return;
@@ -281,7 +256,6 @@ impl Schematic {
         self.variants.delete_variant(name);
     }
 
-    /// `SCHEMATIC::RenameVariant`.
     pub fn rename_variant(&mut self, old: &str, new: &str) {
         if !self.variants.rename_variant(old, new) {
             return;
@@ -293,7 +267,6 @@ impl Schematic {
         }
     }
 
-    /// `SCHEMATIC::CopyVariant`.
     pub fn copy_variant(&mut self, source: &str, new: &str) {
         if !self.variants.copy_variant(source, new) {
             return;
@@ -305,7 +278,6 @@ impl Schematic {
         }
     }
 
-    /// The sheet items of a sheet path below its top-level sheet, each with the path of its parent.
     pub fn path_sheets(&self, path: &KiidPath) -> Vec<(&Sheet, KiidPath)> {
         let Some(top) = path.0.first().and_then(|uuid| self.top_levels.iter().find(|top| top.uuid == *uuid)) else {
             return Vec::new();
@@ -324,9 +296,6 @@ impl Schematic {
         sheets
     }
 
-    /// `SCH_SHEET_PATH::GetDNP( aVariantName )` and the exclusions: some sheet of the path sets the flag. Without a
-    /// variant each sheet's own flag counts; with one, each sheet answers for its instance at its parent's path. A sheet
-    /// path has no position-file exclusion.
     pub fn sheet_path_attribute(&self, path: &KiidPath, attribute: Attribute, variant: &str) -> bool {
         if attribute == Attribute::ExcludedFromPosFiles {
             return false;

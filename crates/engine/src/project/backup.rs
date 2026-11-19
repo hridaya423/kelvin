@@ -27,8 +27,6 @@ pub enum BackupLocation {
     UserDir,
 }
 
-/// `COMMON_SETTINGS::AUTO_BACKUP`. KiCad 10.0.8 registers no setting for `min_interval`, `limit_total_files` and
-/// `limit_daily_files` and value-initializes the struct, so all three are 0: no interval and no count limits.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AutoBackup {
     pub enabled: bool,
@@ -41,7 +39,6 @@ pub struct AutoBackup {
 }
 
 impl AutoBackup {
-    /// The `auto_backup` settings of `kicad_common.json` in the user settings folder.
     pub fn load() -> AutoBackup {
         let mut common = new_common_settings();
         let _ = common.load_from_file(user_settings_dir().as_deref());
@@ -105,13 +102,11 @@ fn project_name(project_file: &Path) -> String {
     project_file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// `SETTINGS_MANAGER::projectKeySuffix`: the project name and the first 12 hex digits of the SHA-256 of its full path.
 pub fn project_key_suffix(project_file: &Path) -> String {
     let hash = sha256_hex(project_file.to_string_lossy().as_bytes());
     format!("{}-{}", project_name(project_file), &hash[..12])
 }
 
-/// `SETTINGS_MANAGER::GetBackupRootForProject`.
 pub fn backup_root(project_file: &Path, location: BackupLocation) -> Option<PathBuf> {
     match location {
         BackupLocation::ProjectDir => {
@@ -122,7 +117,6 @@ pub fn backup_root(project_file: &Path, location: BackupLocation) -> Option<Path
     }
 }
 
-/// `SETTINGS_MANAGER::BackupProject`: `<root>/<project>-<YYYY-MM-DD_HHMMSS>.zip`, archived without the extra files.
 pub fn backup_project(project_file: &Path, root: &Path, now: LocalTime) -> Result<PathBuf, ArchiveError> {
     let target = root.join(format!("{}-{}.zip", project_name(project_file), now.backup_stamp()));
     std::fs::create_dir_all(root).map_err(|error| ArchiveError::Create { path: root.to_path_buf(), error })?;
@@ -131,7 +125,6 @@ pub fn backup_project(project_file: &Path, root: &Path, now: LocalTime) -> Resul
     Ok(target)
 }
 
-/// What `TriggerBackupIfNeeded` did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum BackupOutcome {
@@ -142,8 +135,6 @@ pub enum BackupOutcome {
     Written { file: PathBuf, removed: Vec<PathBuf> },
 }
 
-/// `SETTINGS_MANAGER::TriggerBackupIfNeeded`: a new archive unless the newest one is too recent or holds the same
-/// files, then the retention limits, newest first.
 pub fn trigger_backup_if_needed(project_file: &Path, settings: &AutoBackup, now: LocalTime) -> Result<BackupOutcome, ArchiveError> {
     if !settings.enabled {
         return Ok(BackupOutcome::Disabled);

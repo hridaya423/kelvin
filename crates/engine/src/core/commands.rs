@@ -484,8 +484,6 @@ fn parse_text(commit: &Commit, doc: DocId, text: &str) -> Result<ParsedText, Com
     }
 }
 
-/// Stages what the items need besides themselves: the library symbol of each symbol that the document's cache lacks,
-/// and the board's net list with the new nets of the text.
 fn stage(commit: &mut Commit, doc: DocId, parsed: &ParsedText) -> Result<(), CommandError> {
     if let Some(nets) = &parsed.nets {
         commit.set_nets(nets.clone());
@@ -493,7 +491,6 @@ fn stage(commit: &mut Commit, doc: DocId, parsed: &ParsedText) -> Result<(), Com
     stage_lib_symbols(commit, doc, &parsed.items, &parsed.lib_symbols)
 }
 
-/// Puts the library symbol of each symbol into the document's cache when the cache lacks it.
 fn stage_lib_symbols(commit: &mut Commit, doc: DocId, items: &[Item], lib_symbols: &BTreeMap<String, LibSymbol>) -> Result<(), CommandError> {
     for item in items {
         let Item::Sch(SchItem::Symbol(symbol)) = item else { continue };
@@ -585,7 +582,6 @@ fn item_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     item_effects::apply(commit, doc, holder, effects)
 }
 
-/// Fills a copy of the board and stages each zone, via and footprint whose fill or pad flashing changed.
 fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
     let Some((path, board)) = &commit.design().board else {
         return Err(CommandError::Refused("the project has no board".to_string()));

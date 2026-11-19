@@ -29,8 +29,6 @@ use crate::kiapi::board::types as bt;
 use crate::kiapi::common::types as ct;
 use crate::utils::{pack_distance, pack_kiid, unpack_distance};
 
-/// What an item's `Serialize` reads through its parent pointers: the board's identifier, its nets, and the groups
-/// whose lock locks their members.
 pub struct BoardCtx<'a> {
     pub board: &'a Board,
     pub board_uuid: Kiid,
@@ -59,7 +57,6 @@ impl<'a> BoardCtx<'a> {
         BoardCtx { board, board_uuid, parent_group, group_locked }
     }
 
-    /// `BOARD_ITEM::IsLocked`: an item is locked when it or a group above it is.
     pub fn is_locked(&self, uuid: Kiid, own: bool) -> bool {
         let mut current = uuid;
         for _ in 0..=self.group_locked.len() {
@@ -80,13 +77,11 @@ impl<'a> BoardCtx<'a> {
         pack_kiid(self.board_uuid)
     }
 
-    /// `BOARD_CONNECTED_ITEM::PackNet`.
     pub fn pack_net(&self, code: i32) -> Option<bt::Net> {
         Some(bt::Net { code: None, name: self.board.net_name(code).to_string() })
     }
 }
 
-/// The board's net list while items deserialize: `BOARD_CONNECTED_ITEM::UnpackNet` finds a net by name or adds it.
 pub struct Nets<'a>(pub &'a mut Vec<String>);
 
 impl Nets<'_> {
@@ -100,12 +95,10 @@ impl Nets<'_> {
     }
 }
 
-/// `kiapi::board::PackLayerSet`: the layers in the order of `LSET::Seq`.
 pub fn pack_layer_set(set: Lset) -> Vec<i32> {
     set.seq().into_iter().map(layer_to_proto).collect()
 }
 
-/// `kiapi::board::UnpackLayerSet`. Values outside the layer range are skipped, as the `wxCHECK2` does.
 pub fn unpack_layer_set(layers: &[i32]) -> Lset {
     let mut set = Lset::EMPTY;
     for &value in layers {
@@ -192,7 +185,6 @@ fn embedded_file_type_from_proto(value: ct::EmbeddedFileType) -> EmbeddedFileTyp
     }
 }
 
-/// `kiapi::board::PackEmbeddedFiles`: a file without data is left out.
 pub fn pack_embedded_files(files: &EmbeddedFiles) -> ct::EmbeddedFiles {
     let files = files
         .iter()
@@ -207,7 +199,6 @@ pub fn pack_embedded_files(files: &EmbeddedFiles) -> ct::EmbeddedFiles {
     ct::EmbeddedFiles { files }
 }
 
-/// `kiapi::board::UnpackEmbeddedFiles`. `None` when a file's data is not text, which `DecompressAndDecode` rejects.
 pub fn unpack_embedded_files(proto: &ct::EmbeddedFiles) -> Option<EmbeddedFiles> {
     let mut files = EmbeddedFiles::new();
     for file in &proto.files {

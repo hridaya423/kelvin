@@ -39,22 +39,18 @@ impl TreeRow {
     }
 }
 
-/// The footprint editor's state: the library tree and the footprint document that the canvas shows.
 #[derive(Default)]
 pub struct FootprintEditor {
     pub filter: TextEdit,
     pub expanded: Vec<String>,
     pub rows: Vec<TreeRow>,
     pub open: Option<String>,
-    /// The open footprint's row is to be scrolled into view.
     pub reveal: bool,
     pub board: Option<Board>,
     pub pcb: Option<Pcb>,
 }
 
 impl State {
-    /// `common.Control.showFootprintEditor`: shows the footprint editor, or the board again from it. The board's
-    /// selection is dropped, as the footprint editor is another frame in KiCad.
     pub fn show_footprint_editor(&mut self) {
         if self.ui.view == View::Footprint {
             self.set_view(View::Board);
@@ -65,10 +61,6 @@ impl State {
         self.footprint_rows();
     }
 
-    /// `pcbnew.EditorControl.EditLibFpInFpEditor` on the board (`BOARD_EDITOR_CONTROL::EditFpInFpEditor`): opens the
-    /// library footprint of the first selected footprint (`LoadFootprintFromLibrary( fp->GetFPID() )`). In the footprint
-    /// editor the action works on a footprint loaded from the board only (`EditLibraryFootprint` beeps otherwise), and
-    /// this editor holds library footprints alone, so it does nothing there.
     pub fn edit_library_footprint(&mut self) {
         if self.ui.view != View::Board {
             return;
@@ -78,14 +70,11 @@ impl State {
         self.open_library_footprint(lib_id, true);
     }
 
-    /// The first footprint of the board that the selection holds (`FirstOfKind<FOOTPRINT>` under `FootprintFilter`).
     pub fn selected_footprint(&self) -> Option<&Footprint> {
         let (_, board) = self.engine.as_ref()?.design().board.as_ref()?;
         board.footprints.iter().find(|fp| self.selected.contains(&fp.uuid))
     }
 
-    /// The rows of the tree: the libraries that a chooser lists in natural name order (`AssignIntrinsicRanks`), each
-    /// open library with its footprints in natural order; under a filter, the matches of the lib tree search.
     pub fn footprint_rows(&mut self) {
         let Some(engine) = &self.engine else { return };
         let libraries = engine.libraries();
@@ -123,15 +112,11 @@ impl State {
         self.footprint_rows();
     }
 
-    /// The open footprint document named `Nickname:Name`.
     fn footprint_document(&self, lib_id: &str) -> Option<DocId> {
         let design = self.engine.as_ref()?.design();
         design.documents().into_iter().find(|&doc| matches!(doc, DocId::Footprint(_)) && design.name(doc) == lib_id)
     }
 
-    /// `FOOTPRINT_EDIT_FRAME::LoadFootprintFromLibrary`: opens the footprint with `footprint.edit` unless it is open
-    /// already, shows it, and selects it in the tree; `reveal` centres its row there (`SyncLibraryTree`), for an open
-    /// from outside the tree.
     pub fn open_library_footprint(&mut self, lib_id: String, reveal: bool) {
         if self.footprint_document(&lib_id).is_none() {
             let Some(engine) = self.engine.as_mut() else { return };
@@ -153,7 +138,6 @@ impl State {
         self.rebuild_footprint(true);
     }
 
-    /// `FOOTPRINT_EDIT_FRAME::SaveFootprint`: Save in the footprint view writes the open footprint to its library alone.
     pub fn save_open_footprint(&mut self) {
         let doc = self.footprint_editor.open.as_deref().and_then(|lib_id| self.footprint_document(lib_id));
         let (Some(doc), Some(engine)) = (doc, self.engine.as_mut()) else {
@@ -171,7 +155,6 @@ impl State {
         }
     }
 
-    /// Centres the open footprint's row in the tree once after it opens.
     pub fn reveal_footprint(&mut self, tx: &mut Tx) {
         let fe = &mut self.footprint_editor;
         if std::mem::take(&mut fe.reveal)
@@ -181,7 +164,6 @@ impl State {
         }
     }
 
-    /// Builds the board of the open footprint and its scene again, after each change of the design.
     pub fn rebuild_footprint(&mut self, fit: bool) {
         let doc = self.footprint_editor.open.as_deref().and_then(|lib_id| self.footprint_document(lib_id));
         let (Some(doc), Some(engine)) = (doc, &self.engine) else {
@@ -205,8 +187,6 @@ impl State {
     }
 }
 
-/// `UpdateSearchString` with the best-match sort: the libraries that hold a match, open, ordered by an exact match,
-/// then by the best score of their footprints, then by name; the footprints of each in the order of the search.
 fn filtered_rows(libraries: &LibraryManager, filter: &str) -> Vec<TreeRow> {
     let found = search(libraries, LibraryKind::Footprint, filter, usize::MAX, None);
     let mut groups: Vec<(&str, bool, i32, Vec<&str>)> = Vec::new();
@@ -293,7 +273,6 @@ fn empty(s: &State) -> El {
     col().key("fp-empty").px(12.0).py(8.0).gap(4.0).child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(text(detail).font(ty::LABEL).color(c.ink_muted).wrap())
 }
 
-/// The library tree.
 pub fn panel(s: &State, room: f32) -> El {
     let c = &s.theme.c;
     let fe = &s.footprint_editor;
@@ -323,7 +302,6 @@ pub fn panel(s: &State, room: f32) -> El {
         .child(face(col(), "fp-tree-face").gap(4.0).child(header).child(filter_field(s)).child(body))
 }
 
-/// The canvas of the open footprint, or the notice that stands for it.
 pub fn stage(s: &State) -> El {
     if s.footprint_editor.pcb.is_some() {
         return slot(FOOTPRINT);
@@ -332,7 +310,6 @@ pub fn stage(s: &State) -> El {
     el().key("fp-stage").w_full().h_full().center().child(notice)
 }
 
-/// The snapshot scenes of the footprint editor.
 pub fn scene(s: &mut State, name: &str) {
     s.show_footprint_editor();
     match name {

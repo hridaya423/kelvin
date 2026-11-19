@@ -86,7 +86,6 @@ fn host_type(ty: ConstraintType) -> DrcConstraintType {
     }
 }
 
-/// `pickSmallerConstraint`: true when the best value cannot get more permissive.
 fn pick_smaller_constraint(best: &mut Option<DrcConstraint>, candidate: DrcConstraint) -> bool {
     if candidate.is_null() {
         return false;
@@ -137,7 +136,6 @@ impl<'b> PcbnewRuleResolver<'b> {
         parent.and_then(|p| self.item_of(p.uuid))
     }
 
-    /// The board item with `uuid`, the first in board order, as `BOARD::GetItemByIdCache` finds it.
     pub fn item_of(&self, uuid: Kiid) -> Option<BoardId> {
         self.items.get(&uuid).copied()
     }
@@ -158,8 +156,6 @@ impl<'b> PcbnewRuleResolver<'b> {
         self.board.nets.iter().position(|n| n == name).map_or(NetHandle::NULL, |code| super::net_handle(code as i32))
     }
 
-    /// `isCopper`. A parent that the board does not hold is a track or via that `AddItem` made in this session, on
-    /// its copper layer.
     fn is_copper(&self, item: Option<ItemRef<'_>>) -> bool {
         let Some(item) = item else { return false };
         match item.parent() {
@@ -182,7 +178,6 @@ impl<'b> PcbnewRuleResolver<'b> {
         self.board_id(parent)
     }
 
-    /// `getBoardItem`: the dummy of the item's kind with the item's net and anchors.
     fn get_board_item(item: ItemRef<'_>, layer: PcbLayerId, index: usize) -> Option<RuleItem> {
         let kind = match item.kind() {
             ARC_T => DummyKind::Arc,

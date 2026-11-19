@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Repo, VcsError};
 
-/// The bits of libgit2's `git_status_t`.
 pub mod flags {
     pub const INDEX_NEW: u32 = 1 << 0;
     pub const INDEX_MODIFIED: u32 = 1 << 1;
@@ -18,7 +17,6 @@ pub mod flags {
     pub const CONFLICTED: u32 = 1 << 15;
 }
 
-/// `KIGIT_COMMON::GIT_STATUS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GitStatus {
     Untracked,
@@ -48,7 +46,6 @@ impl GitStatus {
     }
 }
 
-/// One file of the status: its path from the working directory, KiCad's status, and the raw libgit2 bits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileStatus {
     pub path: String,
@@ -56,7 +53,6 @@ pub struct FileStatus {
     pub flags: u32,
 }
 
-/// `GIT_STATUS_HANDLER::ConvertStatus`. A file that is only untracked converts to `Added`, as in KiCad.
 pub fn convert_status(git_status: u32) -> GitStatus {
     use flags::*;
     if git_status & IGNORED != 0 {
@@ -93,7 +89,6 @@ fn worktree_flag(code: u8) -> u32 {
     }
 }
 
-/// Reads `git status --porcelain=v2 -z --no-renames`: one `(path, bits)` per record.
 fn parse_porcelain(output: &[u8]) -> Vec<(String, u32)> {
     let text = String::from_utf8_lossy(output);
     let mut entries = Vec::new();
@@ -118,14 +113,10 @@ fn parse_porcelain(output: &[u8]) -> Vec<(String, u32)> {
 }
 
 impl Repo {
-    /// `GIT_STATUS_HANDLER::HasChangedFiles`: any change in the index, any change in the working directory, or any
-    /// untracked file that is not ignored.
     pub fn has_changed_files(&self) -> bool {
         self.git().try_run(&["status", "--porcelain=v2", "-z", "--no-renames"]).is_some_and(|output| !output.is_empty())
     }
 
-    /// `GIT_STATUS_HANDLER::GetFileStatus`: every tracked file, every changed file, and every untracked file under
-    /// `pathspec` (a path from the working directory; empty for all), with unmodified files as `Current`.
     pub fn file_status(&self, pathspec: &str) -> Result<BTreeMap<String, FileStatus>, VcsError> {
         let mut status_args = vec!["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"];
         let mut list_args = vec!["ls-files", "-z", "--cached"];
@@ -150,8 +141,6 @@ impl Repo {
             .collect())
     }
 
-    /// `GIT_STATUS_HANDLER::GetCurrentBranchName`: the short name of HEAD, `HEAD` when it is detached, and an empty
-    /// string when the branch has no commit.
     pub fn current_branch_name(&self) -> String {
         if self.git().head_is_unborn() {
             return String::new();
@@ -163,8 +152,6 @@ impl Repo {
     }
 }
 
-/// `LIBGIT_BACKEND::UpdateRemoteStatus`: a current file that changed only in the local commits is ahead, and one that
-/// changed only in the remote commits is behind.
 pub fn update_remote_status(local_changes: &BTreeSet<String>, remote_changes: &BTreeSet<String>, files: &mut BTreeMap<String, FileStatus>) {
     for (path, file) in files.iter_mut().filter(|(_, file)| file.status == GitStatus::Current) {
         if local_changes.contains(path) {

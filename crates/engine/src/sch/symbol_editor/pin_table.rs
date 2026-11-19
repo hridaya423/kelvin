@@ -131,7 +131,6 @@ fn value_of<T: Copy>(names: &[(T, &'static str)], text: &str) -> Option<T> {
     names.iter().find(|(_, name)| name.to_lowercase() == text.to_lowercase()).map(|(value, _)| *value)
 }
 
-/// `LIB_SYMBOL::GetUnitDisplayName`.
 fn get_unit_display_name(symbol: &LibSymbol, unit: i32, label: bool) -> String {
     match symbol.unit_display_names.get(&unit) {
         Some(name) => name.clone(),
@@ -140,7 +139,6 @@ fn get_unit_display_name(symbol: &LibSymbol, unit: i32, label: bool) -> String {
     }
 }
 
-/// `LIB_SYMBOL::GetBodyStyleDescription`.
 fn get_body_style_description(symbol: &LibSymbol, body_style: i32) -> String {
     if symbol.demorgan {
         match body_style {
@@ -154,7 +152,6 @@ fn get_body_style_description(symbol: &LibSymbol, body_style: i32) -> String {
     "?".to_string()
 }
 
-/// `PIN_INFO_FORMATTER` without unit labels and with booleans as True and False, as the export and the import make it.
 struct PinInfoFormatter<'a> {
     symbol: &'a LibSymbol,
     units: EdaUnits,
@@ -191,7 +188,6 @@ impl PinInfoFormatter<'_> {
         }
     }
 
-    /// `UpdatePin`; a message for a value that is no boolean.
     fn update_pin(&self, pin: &mut Pin, value: &str, field: ColOrder, messages: &mut Vec<String>) {
         match field {
             ColOrder::Number => pin.set_number(value),
@@ -245,7 +241,6 @@ fn bool_from_string(value: &str, messages: &mut Vec<String>) -> bool {
     false
 }
 
-/// `CSV_WRITER::WriteLines`: every cell quoted, a quote doubled, rows ended by a line feed.
 fn write_lines(rows: &[Vec<String>]) -> String {
     let mut text = String::new();
     for row in rows {
@@ -256,8 +251,6 @@ fn write_lines(rows: &[Vec<String>]) -> String {
     text
 }
 
-/// `PIN_TABLE_EXPORT::ExportData`: the header row and one row for each pin, as Export writes them to a file or to the
-/// clipboard.
 pub fn export_data(symbol: &LibSymbol, pins: &[&Pin], units: EdaUnits) -> String {
     let formatter = PinInfoFormatter { symbol, units };
     let mut export_table: Vec<Vec<String>> = vec![EXPORT_COLS.iter().map(|&col| get_pin_table_col_label(col).to_string()).collect()];
@@ -285,8 +278,6 @@ fn unquote(cell: &[u8]) -> Vec<u8> {
     cell.to_vec()
 }
 
-/// `rapidcsv::Document::ParseCsv` with the parameters of `AutoDecodeCSV`: trimmed cells, `#` comment lines and empty
-/// lines skipped, no line breaks in quoted text.
 fn parse_csv(input: &[u8], separator: u8) -> Vec<Vec<String>> {
     let input = input.strip_prefix(b"\xef\xbb\xbf").unwrap_or(input);
     let mut data: Vec<Vec<String>> = Vec::new();
@@ -331,8 +322,6 @@ fn parse_csv(input: &[u8], separator: u8) -> Vec<Vec<String>> {
     data
 }
 
-/// `AutoDecodeCSV`: a text with a tab is tab separated, any other comma separated; every row has the cell count of
-/// the first row. `None` when the first row has no cell.
 fn auto_decode_csv(input: &str) -> Option<Vec<Vec<String>>> {
     let separator = if input.contains('\t') { b'\t' } else { b',' };
     let rows = parse_csv(input.as_bytes(), separator);
@@ -347,8 +336,6 @@ fn auto_decode_csv(input: &str) -> Option<Vec<Vec<String>>> {
     (!data.is_empty() && col_count > 0).then_some(data)
 }
 
-/// The pins that `PIN_TABLE_IMPORT::ImportData` makes of a CSV or TSV text, with the messages that the import
-/// reports. A text without a row gives no pins.
 pub fn import_data(symbol: &LibSymbol, text: &str, units: EdaUnits) -> (Vec<Pin>, Vec<String>) {
     let mut messages = Vec::new();
     let Some(csv_data) = auto_decode_csv(text) else { return (Vec::new(), messages) };

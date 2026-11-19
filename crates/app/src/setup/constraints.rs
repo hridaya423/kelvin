@@ -11,9 +11,7 @@ use super::{Body, Fault, body_mut};
 use crate::shell::{State, icons};
 use crate::theme::text as ty;
 
-/// The creepage groove row shows only with `EnableCreepageSlot` in the advanced configuration, which is off.
 const HIDDEN: &str = "rules.min_groove_width";
-/// The range of `m_minResolvedSpokeCountCtrl`.
 const SPOKES: (i64, i64) = (0, 10);
 
 pub enum Field {
@@ -56,7 +54,6 @@ impl Draft {
         Draft { fields }
     }
 
-    /// `TransferDataFromWindow`: the range check of each length, in the order of the page.
     pub fn args(&self, units: EdaUnits) -> Result<Value, (String, String)> {
         let mut out = Map::new();
         for (field, value) in all().zip(&self.fields) {

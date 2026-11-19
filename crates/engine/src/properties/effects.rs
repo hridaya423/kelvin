@@ -1,5 +1,3 @@
-// The changes that a setter makes to items other than the one it is called on, which the walker or the command core applies after the setter returns.
-
 use std::cell::RefCell;
 
 use crate::kiid::Kiid;
@@ -85,7 +83,6 @@ pub fn set_sheet_pins(screen: &mut Screen, text: &str, shape: LabelShape, only: 
     }
 }
 
-/// The cached library symbol that the effect changes.
 pub fn part_name(effect: &Effect) -> Option<&str> {
     match effect {
         Effect::PartShowPinNumbers { lib_name, .. } | Effect::PartShowPinNames { lib_name, .. } => Some(lib_name),
@@ -101,7 +98,6 @@ pub fn apply_to_lib_symbol(part: &mut LibSymbol, effect: &Effect) {
     }
 }
 
-/// The effects of a setter on the screen that holds the item: the cached library symbol, and the labels and sheet pins of the screen.
 pub fn apply_to_screen(screen: &mut Screen, effects: &[Effect]) {
     for effect in effects {
         match effect {
@@ -117,7 +113,6 @@ pub fn apply_to_screen(screen: &mut Screen, effects: &[Effect]) {
     }
 }
 
-/// `PCB_TUNING_PATTERN::SetLayer`, `SetNetCode`, `SetHasSolderMask` and `SetLocalSolderMaskMargin` on one member item.
 pub fn apply_to_member(track: &mut BoardTrack, effect: &Effect, net_count: usize) {
     match (effect, track) {
         (Effect::MemberLayer(layer), BoardTrack::Track(t)) => t.layer = *layer,

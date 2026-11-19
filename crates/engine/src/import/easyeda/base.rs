@@ -11,7 +11,6 @@ use crate::pcb::trigo::{rotate_point, EdaAngle};
 
 use super::IoError;
 
-/// `wxString::ToCDouble`: the whole string, after leading white space, is one C-locale number.
 pub fn to_c_double(value: &str) -> Option<f64> {
     let text = value.trim_start();
     if text.is_empty() || text.ends_with(char::is_whitespace) {
@@ -20,12 +19,10 @@ pub fn to_c_double(value: &str) -> Option<f64> {
     text.parse::<f64>().ok()
 }
 
-/// `EASYEDA_PARSER_BASE::Convert`.
 pub fn convert(value: &str) -> Result<f64, IoError> {
     to_c_double(value).ok_or_else(|| IoError(format!("Failed to parse number from '{value}'")))
 }
 
-/// `wxAtoi`: the leading decimal digits, 0 when there are none.
 pub fn wx_atoi(value: &str) -> i32 {
     let text = value.trim_start();
     let (negative, digits) = match text.as_bytes().first() {
@@ -40,7 +37,6 @@ pub fn wx_atoi(value: &str) -> i32 {
     (if negative { -result } else { result }) as i32
 }
 
-/// `wxSplit( aStr, aSep, '\0' )`: an empty string gives no parts.
 pub fn wx_split(text: &str, separator: char) -> Vec<String> {
     if text.is_empty() {
         return Vec::new();
@@ -48,12 +44,10 @@ pub fn wx_split(text: &str, separator: char) -> Vec<String> {
     text.split(separator).map(str::to_string).collect()
 }
 
-/// `wxArrayString::operator[]`, reading past the end as an empty string.
 pub fn at(parts: &[String], index: usize) -> &str {
     parts.get(index).map(String::as_str).unwrap_or("")
 }
 
-/// The state of `EASYEDA_PARSER_BASE`: the relative origin and the `ScaleSize` of the subclass.
 #[derive(Debug, Clone, Copy)]
 pub struct ParserBase {
     pub rel_origin: V2D,
@@ -93,12 +87,10 @@ impl ParserBase {
         self.scale_pos(V2D::new(value.x - self.rel_origin.x, value.y - self.rel_origin.y))
     }
 
-    /// `RelPos` of a double vector converted to `VECTOR2I`.
     pub fn rel_pos_i(&self, value: V2D) -> V2 {
         to_v2(self.rel_pos(value))
     }
 
-    /// `ParseLineChains`.
     pub fn parse_line_chains(&self, data: &str, max_error: i32, force_closed: bool) -> Result<Vec<ShapeLineChain>, IoError> {
         let data: Vec<char> = data.chars().collect();
         let char_at = |pos: usize| data.get(pos).copied().unwrap_or('\0');
@@ -228,7 +220,6 @@ impl ParserBase {
     }
 }
 
-/// The centre of an SVG arc of radius `rad.x` from `start` to `end`, as the EasyEDA parsers compute it.
 pub fn arc_center(start: V2D, end: V2D, rad: V2D, is_far: bool, cw: bool) -> V2D {
     let delta = V2D::new(end.x - start.x, end.y - start.y);
     let d = delta.euclidean_norm();
@@ -237,17 +228,14 @@ pub fn arc_center(start: V2D, end: V2D, rad: V2D, is_far: bool, cw: bool) -> V2D
     V2D::new(start.x + delta.x / 2.0 + offset.x, start.y + delta.y / 2.0 + offset.y)
 }
 
-/// The conversion of `VECTOR2D` to `VECTOR2I`.
 pub fn to_v2(value: V2D) -> V2 {
     V2::new(ki_round(value.x), ki_round(value.y))
 }
 
-/// `TransformTextToBaseline`.
 pub fn transform_text_to_baseline(text: &mut EdaText, baseline_align: &str) {
     text.pos = text.pos + baseline_offset(text.size.y, text.angle, baseline_align);
 }
 
-/// The move of `TransformTextToBaseline` for a text of height `size_y` at `angle`.
 pub fn baseline_offset(size_y: i32, angle: EdaAngle, baseline_align: &str) -> V2 {
     let up_offset = match baseline_align {
         "" | "auto" | "use-script" | "no-change" | "reset-size" | "alphabetic" | "inherit" => size_y,

@@ -35,12 +35,10 @@ impl SymbolView {
         self.body_style_count > 1
     }
 
-    /// `LIB_SYMBOL::GetUnitDisplayName` with `aLabel` false.
     pub fn unit_display_name(&self, unit: i32) -> String {
         self.unit_display_names.get(&unit).cloned().unwrap_or_else(|| letter_sub_reference(unit, u32::from(b'A')))
     }
 
-    /// `LIB_SYMBOL::GetBodyStyleDescription` with `aLabel` false.
     pub fn body_style_description(&self, body_style: i32) -> String {
         if self.demorgan {
             match body_style {
@@ -55,7 +53,6 @@ impl SymbolView {
     }
 }
 
-/// The position and transform of the item that owns a field, for `SCH_FIELD::GetBoundingBox`.
 #[derive(Debug, Clone, Copy)]
 pub struct Owner {
     pub position: V2,

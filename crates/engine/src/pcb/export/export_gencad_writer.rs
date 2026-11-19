@@ -43,7 +43,6 @@ pub struct GencadOptions {
     pub offset: V2,
 }
 
-/// `fmt::format( "{}", double )`: the shortest round-trip digits, in exponent form below 1e-4 and from 1e16.
 pub fn fmt_double(value: f64) -> String {
     if value == 0.0 {
         return if value.is_sign_negative() { "-0" } else { "0" }.to_string();
@@ -82,7 +81,6 @@ fn scaled(value: i32) -> String {
     d(value as f64 / SCALE_FACTOR)
 }
 
-/// `genCADLayerName`.
 fn gencad_layer_name(cu_count: i32, id: PcbLayerId) -> String {
     if id.is_copper() {
         return if id == F_CU {
@@ -119,7 +117,6 @@ fn gencad_layer_name(cu_count: i32, id: PcbLayerId) -> String {
     .to_string()
 }
 
-/// `genCADLayerNameFlipped`.
 fn gencad_layer_name_flipped(cu_count: i32, id: PcbLayerId) -> String {
     if (1..=14).contains(&id.0) {
         return format!("INNER{}", 14 - id.0);
@@ -131,7 +128,6 @@ fn escape_string(text: &str) -> String {
     text.replace('"', "\\\"")
 }
 
-/// `fmt_mask`: the copper bits of the set, highest layer first, without leading zeros.
 fn fmt_mask(set: Lset) -> String {
     let bits = set.and(Lset::all_cu()).0;
     if bits == 0 { String::new() } else { format!("{bits:b}") }
@@ -147,7 +143,6 @@ fn via_width(via: &Via) -> i32 {
 
 const HASH_FLAGS: i32 = HASH_POS | REL_COORD | HASH_ROT | HASH_LAYER;
 
-/// `hashFootprint`: KiCad sums the item hashes, so the key is the sorted list of the item keys that are not 0.
 fn footprint_key(board: &Board, connectivity: &ConnectivityData, index: usize) -> Vec<String> {
     let footprint = &board.footprints[index];
     let mut keys: Vec<String> = footprint
@@ -164,7 +159,6 @@ fn footprint_key(board: &Board, connectivity: &ConnectivityData, index: usize) -
     keys
 }
 
-/// `viaSort`.
 fn via_sort(board: &Board, a: &Via, b: &Via) -> bool {
     if via_width(a) != via_width(b) {
         return via_width(a) < via_width(b);
@@ -743,9 +737,6 @@ fn write_outline_lines(out: &mut String, outline: &ShapePolySet, off: V2) {
     }
 }
 
-/// `GENCAD_EXPORTER::WriteFile`, returning the file text. Bottom footprints stay flipped: KiCad flips them back
-/// after the write. `connectivity` is the board's before the flip, as in KiCad, where the flip does not update it.
-/// `file_name` is `BOARD::GetFileName`: the path that the board was loaded from, as given.
 pub fn write_gencad(board: &mut Board, connectivity: &ConnectivityData, file_name: &str, options: &GencadOptions) -> String {
     let mut footprints = std::mem::take(&mut board.footprints);
     let mut flipped = Vec::with_capacity(footprints.len());

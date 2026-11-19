@@ -33,9 +33,6 @@ fn label(item: &SchItem) -> String {
     }
 }
 
-/// `cargo xtask plot-order <root.kicad_sch> <kicad page.svg>`: for the sheet that the SVG file plots, each item type's
-/// order in KiCad's SVG beside Kelvin's plot order, and the first index where they differ. KiCad's position of an item
-/// is the place in its SVG of the first element that the item plots and that occurs once in that SVG.
 pub fn run(args: &[&str]) -> ExitCode {
     let [schematic, svg] = args else {
         eprintln!("usage: cargo xtask plot-order <root.kicad_sch> <kicad page.svg>");

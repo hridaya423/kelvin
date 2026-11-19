@@ -68,7 +68,6 @@ pub struct Line {
     pub uuid: Kiid,
 }
 
-/// The rule area's identifier is its polyline's.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RuleArea {
     pub polyline: Shape,
@@ -83,15 +82,12 @@ pub struct Bitmap {
     pub position: V2,
     pub scale: f64,
     pub uuid: Kiid,
-    /// The image file as stored; a save writes these bytes again.
     pub data: Vec<u8>,
     pub ppi: i32,
-    /// `REFERENCE_IMAGE::m_transformOriginOffset`: the editor keeps it; no file stores it.
     pub transform_origin_offset: V2,
 }
 
 impl Bitmap {
-    /// `REFERENCE_IMAGE::SetImageScale`: the scale changes by a ratio, as KiCad computes it.
     pub fn set_image_scale(&mut self, scale: f64) {
         if scale <= 0.0 {
             return;
@@ -103,7 +99,6 @@ impl Bitmap {
     }
 }
 
-/// `BITMAP_BASE::updatePPI` after wxWidgets read a PNG `pHYs` chunk. Other image types keep 300 PPI.
 pub fn png_ppi(data: &[u8]) -> i32 {
     const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
     if !data.starts_with(&SIGNATURE) {
@@ -175,7 +170,6 @@ impl Table {
         self.row_heights.get(&row).copied().unwrap_or(0)
     }
 
-    /// `SCH_TABLE::Normalize`: lay every cell out from the position of the first cell.
     pub fn normalize(&mut self) {
         let origin = self.cells.first().map_or(V2::new(0, 0), |cell| cell.start);
         let mut y = origin.y;
@@ -209,7 +203,6 @@ pub struct Group {
     pub name: String,
     pub uuid: Kiid,
     pub design_block: Option<LibId>,
-    /// The identifiers of the items in this group, resolved against the screen.
     pub members: Vec<Kiid>,
 }
 
@@ -237,7 +230,6 @@ pub fn base64_encode(data: &[u8]) -> String {
     out
 }
 
-/// `wxBase64Decode` in strict mode: `None` for a character outside the alphabet or misplaced padding.
 pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
     let bytes = text.as_bytes();
     if !bytes.len().is_multiple_of(4) {

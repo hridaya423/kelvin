@@ -20,7 +20,6 @@ use super::util::{gen_legal_entity_name, TextWriter};
 use super::{Item, Odb, OdbTree};
 
 impl Odb<'_> {
-    /// `MakeLayerEntity`: the board items sorted into layers and nets, and a layer entity for each matrix layer.
     pub(super) fn make_layer_entity(&mut self) -> BTreeMap<String, LayerEntity> {
         let board = self.board;
         let layers = board.enabled_layers.seq();
@@ -93,7 +92,6 @@ impl Odb<'_> {
         entities
     }
 
-    /// `InitEdaData`.
     pub(super) fn init_eda_data(&mut self, layers: &mut BTreeMap<String, LayerEntity>) {
         let board = self.board;
         let units = self.units;
@@ -147,7 +145,6 @@ impl Odb<'_> {
         }
     }
 
-    /// `ODB_STEP_ENTITY::GenerateFiles`.
     pub(super) fn generate_step_files(&mut self, tree: &mut OdbTree, layers: &BTreeMap<String, LayerEntity>, now: &DateTime) {
         tree.directory("steps/pcb/layers");
         for (name, entity) in layers {

@@ -22,7 +22,6 @@ pub fn parse(text: &str) -> Result<Value, JsonError> {
     serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(text)).map_err(JsonError)
 }
 
-/// Writes what `nlohmann::json::dump(2) + '\n'` writes. The map type of `serde_json` sorts keys the way `std::map` does.
 pub fn dump(value: &Value) -> String {
     let mut out = String::new();
     dump_value(value, 0, &mut out);
@@ -97,7 +96,6 @@ fn dump_number(number: &Number, out: &mut String) {
     }
 }
 
-/// nlohmann prints the shortest digits that read back exactly, then lays them out by `format_buffer`.
 fn dump_float(value: f64, out: &mut String) {
     if !value.is_finite() {
         out.push_str("null");
@@ -139,8 +137,6 @@ fn dump_float(value: f64, out: &mut String) {
     }
 }
 
-/// Looks up a value by KiCad's dotted JSON path, such as `schematic.drawing.default_text_size`. A number indexes an
-/// array, as in nlohmann's `json_pointer`.
 pub fn at<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
     path.split('.').try_fold(root, |node, key| match node {
         Value::Array(items) => key.parse::<usize>().ok().and_then(|index| items.get(index)),
@@ -148,9 +144,6 @@ pub fn at<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
     })
 }
 
-/// Sets a value at a dotted path as nlohmann's `json_pointer` does: a missing node becomes an array for the key "0"
-/// and an object for any other key, and a number indexes an array and extends it. A node of another type is replaced
-/// by an object.
 pub fn set(root: &mut Value, path: &str, value: Value) {
     let mut node = root;
     for key in path.split('.') {

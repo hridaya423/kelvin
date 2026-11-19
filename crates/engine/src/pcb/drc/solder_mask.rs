@@ -42,7 +42,6 @@ fn net_of(board: &ExprBoard, item: ItemId) -> i32 {
     if is_connected(board.board, item) { item.net(board.board).unwrap_or(0) } else { -1 }
 }
 
-/// `GetSolderMaskExpansion` of a pad (on `layer`), a via, a track or a `PCB_SHAPE`; 0 for other items.
 pub(super) fn solder_mask_expansion(run: &DrcRun, item: ItemId, layer: PcbLayerId) -> i32 {
     let board = run.board;
     let pcb = board.board;
@@ -106,8 +105,6 @@ pub(super) fn solder_mask_expansion(run: &DrcRun, item: ItemId, layer: PcbLayerI
     }
 }
 
-/// The expansion that `testItemAgainstItems` and `testMaskItemAgainstZones` add for a pad, an untented via or a
-/// shape.
 fn aperture_expansion(run: &DrcRun, item: ItemId, layer: PcbLayerId) -> i32 {
     match item.view(run.board.board) {
         ItemRef::Pad(_) => solder_mask_expansion(run, item, layer),
@@ -117,7 +114,6 @@ fn aperture_expansion(run: &DrcRun, item: ItemId, layer: PcbLayerId) -> i32 {
     }
 }
 
-/// `PAD::IsNPTHWithNoCopper`.
 fn is_npth_with_no_copper(pad: &Pad) -> bool {
     if pad.attribute != PadAttrib::Npth {
         return false;
@@ -138,7 +134,6 @@ fn is_npth_pad_with_no_copper(board: &ExprBoard, item: ItemId) -> bool {
     pad_of(board.board, item).is_some_and(|(_, pad)| is_npth_with_no_copper(pad))
 }
 
-/// `isMaskAperture`: a free pad, or an item on a mask layer and on no copper layer.
 fn is_mask_aperture(board: &ExprBoard, item: ItemId) -> bool {
     let pcb = board.board;
     if let Some((_, pad)) = pad_of(pcb, item) {
@@ -151,7 +146,6 @@ fn is_mask_aperture(board: &ExprBoard, item: ItemId) -> bool {
     layers.and(saved).any() && !layers.without(saved).and(Lset::all_cu()).any()
 }
 
-/// `PAD::SameLogicalPadAs` or `PAD::SharesNetTieGroup`.
 fn same_pad_or_net_tie(board: &ExprBoard, a: ItemId, b: ItemId) -> bool {
     let pcb = board.board;
     let (Some((fp, pad_a)), Some((_, pad_b))) = (pad_of(pcb, a), pad_of(pcb, b)) else { return false };
@@ -169,7 +163,6 @@ fn same_pad_or_net_tie(board: &ExprBoard, a: ItemId, b: ItemId) -> bool {
     group_a >= 0 && group_a == groups.get(&pad_b.number).copied().unwrap_or(0)
 }
 
-/// `FOOTPRINT::GetNetTieCache( aItem )` holds `net`.
 fn net_tie_allows(board: &ExprBoard, item: ItemId, net: i32) -> bool {
     let Some(fp) = item.parent_footprint() else { return false };
     board.net_tie_cache(fp).get(&item).is_some_and(|nets| nets.contains(&net))
@@ -273,7 +266,6 @@ impl SolderMask<'_, '_> {
         self.checked_pairs.borrow_mut().clear();
     }
 
-    /// `m_fullSolderMaskRTree->QueryColliding( aBox, aRefShape, aLayer, aClearance, &actual, &pos )`.
     fn full_mask_colliding(&self, bbox: &Box2I, shape: ShapeRef, mask_layer: PcbLayerId, clearance: i32) -> Option<(i32, V2)> {
         let fill = &self.full_mask[usize::from(mask_layer != F_MASK)];
         let mut bbox = *bbox;

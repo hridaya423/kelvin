@@ -244,7 +244,6 @@ impl KicadIface<'_> {
     }
 }
 
-/// `LENGTH_DELAY_CALCULATION::GetLengthCalculationItem`.
 pub fn length_calculation_item<'a>(
     board: &Board,
     items: &'a TuningBoardItems,

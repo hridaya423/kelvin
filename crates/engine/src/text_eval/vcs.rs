@@ -6,7 +6,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// The output of a successful `git` run in `dir`, without the final line break.
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
     let output = Command::new("git").arg("-C").arg(dir).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     if !output.status.success() {
@@ -19,8 +18,6 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
     Some(text)
 }
 
-/// `ResolveEffectivePath`: the directory to run `git` in. `git` itself finds the repository above it, as
-/// `git_repository_discover` does, and fails outside one.
 fn open_repo(context: &Path, path: &str) -> Option<PathBuf> {
     let effective = if path.is_empty() || path == "." { context.to_path_buf() } else { PathBuf::from(path) };
     if !effective.exists() {
@@ -33,7 +30,6 @@ fn open_repo(context: &Path, path: &str) -> Option<PathBuf> {
     })
 }
 
-/// The `.git` directory of the repository that holds `dir`, and the common directory of its refs.
 fn git_dirs(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     let dir = std::fs::canonicalize(dir).ok()?;
     for ancestor in dir.ancestors() {
@@ -54,7 +50,6 @@ fn git_dirs(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     None
 }
 
-/// The commit id that HEAD names, from the files of the `.git` directory: `git_reference_name_to_id( "HEAD" )`.
 fn head_oid(dir: &Path) -> Option<String> {
     let (git_dir, common) = git_dirs(dir)?;
     let mut target = std::fs::read_to_string(git_dir.join("HEAD")).ok()?.trim().to_string();
@@ -74,8 +69,6 @@ fn head_oid(dir: &Path) -> Option<String> {
     None
 }
 
-/// `GetFileCommit`: HEAD for the repository, else the oldest commit of the newest run in which `path` holds the
-/// blob it holds first, on the commit-time walk from HEAD.
 fn file_commit(repo: &Path, path: &str) -> Option<String> {
     let head = head_oid(repo)?;
     if path.is_empty() || path == "." {
@@ -101,7 +94,6 @@ fn file_commit(repo: &Path, path: &str) -> Option<String> {
     result
 }
 
-/// `git cat-file --batch-check` of each object name: its id, or `None` for a missing object.
 fn batch_check(repo: &Path, names: impl Iterator<Item = String>) -> Option<Vec<Option<String>>> {
     let mut child = Command::new("git")
         .arg("-C")
@@ -123,7 +115,6 @@ fn batch_check(repo: &Path, names: impl Iterator<Item = String>) -> Option<Vec<O
     Some(text.lines().map(|line| if line.ends_with(" missing") { None } else { Some(line.to_string()) }).collect())
 }
 
-/// `GetDescribeInfo`: the nearest tag on the topological walk from HEAD and the count of commits before it.
 fn describe(context: &Path, pattern: &str, any_tags: bool) -> (String, i32) {
     let Some(repo) = open_repo(context, ".") else { return (String::new(), 0) };
     let pattern = if pattern.is_empty() { "*" } else { pattern };
@@ -152,8 +143,6 @@ fn describe(context: &Path, pattern: &str, any_tags: bool) -> (String, i32) {
     (String::new(), 0)
 }
 
-/// `PROJECT_GIT_UTILS::GetCurrentHash` of common/git/project_git_utils.cpp: HEAD of the repository that holds the
-/// project file, in 8 characters when short.
 pub fn current_hash(project_file: &Path, short: bool) -> String {
     let dir = project_file.parent().unwrap_or(Path::new("."));
     match head_oid(dir) {
@@ -163,25 +152,20 @@ pub fn current_hash(project_file: &Path, short: bool) -> String {
     }
 }
 
-/// `TEXT_EVAL_VCS::GetCommitHash`.
 pub fn commit_hash(context: &Path, path: &str, length: i32) -> String {
     let Some(oid) = open_repo(context, path).and_then(|repo| file_commit(&repo, path)) else { return String::new() };
     let length = length.clamp(4, 40) as usize;
     oid[..length.min(oid.len())].to_string()
 }
 
-/// `TEXT_EVAL_VCS::GetNearestTag`.
 pub fn nearest_tag(context: &Path, pattern: &str, any_tags: bool) -> String {
     describe(context, pattern, any_tags).0
 }
 
-/// `TEXT_EVAL_VCS::GetDistanceFromTag`.
 pub fn distance_from_tag(context: &Path, pattern: &str, any_tags: bool) -> i32 {
     describe(context, pattern, any_tags).1
 }
 
-/// `TEXT_EVAL_VCS::IsDirty`: any change in the index or the work tree; untracked files only on request, and then
-/// with the submodules.
 pub fn is_dirty(context: &Path, include_untracked: bool) -> bool {
     let Some(repo) = open_repo(context, ".") else { return false };
     let args: &[&str] = if include_untracked {
@@ -192,7 +176,6 @@ pub fn is_dirty(context: &Path, include_untracked: bool) -> bool {
     git(&repo, args).is_some_and(|status| !status.is_empty())
 }
 
-/// `GetCommitSignatureField`: the author or committer name or e-mail of the commit of `path`.
 pub fn signature(context: &Path, path: &str, committer: bool, email: bool) -> String {
     let Some(repo) = open_repo(context, path) else { return String::new() };
     let Some(oid) = file_commit(&repo, path) else { return String::new() };
@@ -205,12 +188,10 @@ pub fn signature(context: &Path, path: &str, committer: bool, email: bool) -> St
     git(&repo, &["show", "-s", format, &oid]).unwrap_or_default()
 }
 
-/// `TEXT_EVAL_VCS::GetBranch`: the short name of the branch that HEAD names.
 pub fn branch(context: &Path) -> String {
     open_repo(context, ".").and_then(|repo| git(&repo, &["symbolic-ref", "--short", "-q", "HEAD"])).unwrap_or_default()
 }
 
-/// `TEXT_EVAL_VCS::GetCommitTimestamp`: the commit time in seconds, or 0.
 pub fn commit_timestamp(context: &Path, path: &str) -> i64 {
     let Some(repo) = open_repo(context, path) else { return 0 };
     let Some(oid) = file_commit(&repo, path) else { return 0 };

@@ -7,7 +7,6 @@ use super::value::{PropError, Value};
 
 pub type Done = Result<(), PropError>;
 
-/// The property was applied to an item that its class does not describe: the table is wrong.
 pub fn wrong_item() -> ! {
     panic!("a property was applied to an item of another class")
 }
@@ -40,7 +39,6 @@ pub fn double(value: Value) -> f64 {
     }
 }
 
-/// The text size limits of `EDA_TEXT::SetTextWidth`, `SetTextHeight` and `SetTextSize` with the schematic internal units.
 pub fn clamp_sch_text_size(size: i32) -> i32 {
     size.clamp(10, 2_500_000)
 }
@@ -81,12 +79,10 @@ pub fn read_write(get: GetFn, set: SetFn) -> Option<Accessor> {
     Some(Accessor { get, set: Some(set), incomplete: "" })
 }
 
-/// A getter and setter that read and write the model but leave out what the note names.
 pub fn partial(get: GetFn, set: SetFn, incomplete: &'static str) -> Option<Accessor> {
     Some(Accessor { get, set: Some(set), incomplete })
 }
 
-/// The accessor of `name` as the class `class` registers it.
 pub fn accessor(class: &str, name: &str) -> Option<Accessor> {
     super::acc_eda::accessor(class, name)
         .or_else(|| super::acc_board::accessor(class, name))
@@ -94,7 +90,6 @@ pub fn accessor(class: &str, name: &str) -> Option<Accessor> {
         .or_else(|| super::acc_sch::accessor(class, name))
 }
 
-/// The two kinds of `EDA_TEXT` in the model.
 pub enum TextRef<'a> {
     Pcb(&'a PcbEdaText),
     Sch(&'a SchEdaText),

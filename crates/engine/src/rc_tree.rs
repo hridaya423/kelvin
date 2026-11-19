@@ -3,30 +3,22 @@
 use crate::jobs::{RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use crate::kiid::Kiid;
 
-/// `rebuildTree` puts at most this many items of a provider in the tree.
 pub const TREE_LIMIT: usize = 1000;
 
-/// A `MARKER` node with its children: one item node for each item id that is not nil (`MAIN_ITEM` to `AUX_ITEM3`)
-/// and the `COMMENT` node of an excluded marker with a comment. The texts are those of `GetValue`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MarkerNode {
-    /// `SerializeToString` of the marker, the key of its exclusion.
     pub key: String,
     pub severity: i32,
     pub text: String,
     pub items: Vec<(Kiid, String)>,
     pub comment: Option<String>,
     message: String,
-    /// `GetSeverity( GetErrorCode() )`: the severity of the test, which the text of an excluded marker names.
     code_severity: i32,
-    /// The severity of the marker when no exclusion of the user covers it.
     normal: i32,
     excluded: bool,
 }
 
 impl MarkerNode {
-    /// `GetValue` of the marker node: the severity of the marker, then `GetErrorMessage`. An excluded marker names the
-    /// severity of its code.
     pub fn new(key: String, severity: i32, code_severity: i32, message: &str) -> MarkerNode {
         let prefix = if severity == RPT_SEVERITY_EXCLUSION {
             if code_severity == RPT_SEVERITY_WARNING { "Excluded warning: " } else { "Excluded error: " }
@@ -48,7 +40,6 @@ impl MarkerNode {
         }
     }
 
-    /// The severity of a marker that a rule sets differs from the one of its test.
     pub fn with_normal_severity(mut self, normal: i32) -> MarkerNode {
         self.normal = normal;
         self
@@ -58,7 +49,6 @@ impl MarkerNode {
         self.normal
     }
 
-    /// `GetSeverity( GetErrorCode() )`: the severity of the test.
     pub fn code_severity(&self) -> i32 {
         self.code_severity
     }
@@ -67,8 +57,6 @@ impl MarkerNode {
         self.excluded
     }
 
-    /// `MARKER_BASE::SetExcluded` and the text that `GetValue` then gives: the marker takes the exclusion severity or
-    /// the one it had, and the comment node follows the exclusion. True when anything changed.
     pub fn set_excluded(&mut self, excluded: bool, comment: &str) -> bool {
         let comment = (excluded && !comment.is_empty()).then(|| one_line(comment));
         if self.excluded == excluded && self.comment == comment {
@@ -80,8 +68,6 @@ impl MarkerNode {
         true
     }
 
-    /// The severity of the test changed. A marker that takes its severity from the test follows it, and the text
-    /// of an excluded marker names it.
     pub fn set_code_severity(&mut self, code_severity: i32, follows_test: bool) {
         self.code_severity = code_severity;
         if follows_test {
@@ -96,14 +82,12 @@ impl MarkerNode {
         self.text = MarkerNode::new(String::new(), severity, self.code_severity, &self.message).text;
     }
 
-    /// An item node: `GetItemDescription`, empty for an item that the design does not hold.
     pub fn add_item(&mut self, uuid: Kiid, description: &str) {
         if uuid != Kiid::NIL {
             self.items.push((uuid, one_line(description)));
         }
     }
 
-    /// The `COMMENT` node, which only an excluded marker with a comment has.
     pub fn set_comment(&mut self, excluded: bool, comment: &str) {
         self.excluded = excluded;
         if excluded && !comment.is_empty() {
@@ -112,7 +96,6 @@ impl MarkerNode {
     }
 }
 
-/// A notebook page of a checker dialog: its title and the marker nodes of its tree.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Page {
     pub title: String,
@@ -123,13 +106,11 @@ fn one_line(text: &str) -> String {
     text.replace('\n', " ")
 }
 
-/// `NextMarker`: the marker after `current`, or the first one when no marker is selected; none after the last.
 pub fn next_marker(count: usize, current: Option<usize>) -> Option<usize> {
     let next = current.map_or(0, |index| index + 1);
     (next < count).then_some(next)
 }
 
-/// `PrevMarker`: the marker before `current`, or the last one when no marker is selected; none before the first.
 pub fn prev_marker(count: usize, current: Option<usize>) -> Option<usize> {
     match current {
         Some(index) => index.checked_sub(1),
@@ -137,8 +118,6 @@ pub fn prev_marker(count: usize, current: Option<usize>) -> Option<usize> {
     }
 }
 
-/// A notebook page title of a checker dialog: the template with its count, `N+` when a test stopped at its error
-/// limit, or without the count before the first run.
 pub fn tab_title(template: &str, count: Option<usize>, overflowed: bool) -> String {
     match count {
         Some(count) => template.replace("%s", &format!("{count}{}", if overflowed { "+" } else { "" })),

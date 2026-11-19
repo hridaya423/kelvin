@@ -16,7 +16,6 @@ use super::super::model::LayerId;
 use super::grid::{self, Anchor, Snapper};
 use super::{Active, editor, screen, world};
 
-/// `PNS::ROUTING_MODE` as the mode actions of the routing tool choose it.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Mode {
     MarkObstacles,
@@ -26,7 +25,6 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// The names of the router's mode buttons in the board editor's toolbar.
     pub fn label(self) -> &'static str {
         match self {
             Mode::MarkObstacles => "Highlight collisions",
@@ -43,7 +41,6 @@ impl Mode {
         }
     }
 
-    /// `ROUTER_TOOL::CycleRouterMode`: mark obstacles, shove, walkaround, and again.
     fn next(self) -> Mode {
         match self {
             Mode::MarkObstacles => Mode::Shove,
@@ -58,16 +55,11 @@ pub struct Route {
     snapper: Snapper,
     cursor: Option<(V2, Option<Anchor>)>,
     routing: bool,
-    /// `InlineDrag`: the router drags tracks instead of routing a new one.
     dragging: bool,
-    /// The drag is `DragFreeAngle`, not `Drag45Degree`.
     free_angle: bool,
-    /// `hasMouseMoved` of `InlineDrag`: a release before any motion does not end the drag.
     moved: bool,
-    /// `m_startHighlightNetcodes`: the net that was highlighted before the route began, when it is the routed net.
     prior_net: Option<i32>,
     highlighting: bool,
-    /// `m_startWithVia`: the via key was pressed before the route started.
     start_with_via: bool,
     preview: Preview,
 }
@@ -86,8 +78,6 @@ impl Route {
     }
 }
 
-/// `PCB_ACTIONS::routeSingleTrack`: pushes the routing tool on the board. Started by a key, it starts a route at the
-/// pointer, as the event of a hotkey carries a position.
 pub fn start(s: &mut State) {
     if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() {
         return;
@@ -108,7 +98,6 @@ pub fn start(s: &mut State) {
     }
 }
 
-/// `routable` of `PCB_SELECTION_TOOL::Main`: the selection holds track segments, arcs or one via, and nothing else.
 pub fn routable(s: &State, ids: &[Kiid]) -> bool {
     let Some(board) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b) else { return false };
     let (mut tracks, mut vias) = (0, 0);
@@ -122,9 +111,6 @@ pub fn routable(s: &State, ids: &[Kiid]) -> bool {
     tracks >= 1 || vias == 1
 }
 
-/// `EDIT_TOOL::Drag`: the router drags the selected tracks and via with the pointer, at 45 degrees or, with
-/// `free_angle`, without a limit on the angle. Without a selection the item under the pointer is dragged. True when the
-/// drag started.
 pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
     if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() || s.tools.active.is_some() {
         return false;
@@ -167,11 +153,6 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
     true
 }
 
-/// The scenes of the routing tool, which bring a tool to the state that the scene names on the first pad of P1 that has
-/// a net: `idle` (the tool pushed by a menu, waiting), `head` (a route whose head is on the nearest other pad of the
-/// net), `shove` (shove mode, with the first head in reach that pushes a track away), `highlight` (highlight collisions
-/// mode, the head on the nearest pad of another net, so that it collides), `drag` and `drag-free` (a drag of the first
-/// long track of the board, by its middle or, free, by its first corner).
 pub fn scene(s: &mut State, kind: &str) {
     s.ui.view = super::super::View::Board;
     s.tools.router_mode = match kind {
@@ -197,8 +178,6 @@ pub fn scene(s: &mut State, kind: &str) {
     }
 }
 
-/// The start and head points of a scene route, nearest pair first: pads of one net, or with `across` pads of two nets,
-/// 3 mm to 40 mm apart, from pads of P1 first.
 fn scene_pairs(s: &State, across: bool) -> Vec<(V2, V2)> {
     let Some(board) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b) else { return Vec::new() };
     let pads = || board.footprints.iter().flat_map(|f| f.pads.iter().map(move |p| (f.reference() == "P1", p))).filter(|(_, p)| p.net > 0);
@@ -219,7 +198,6 @@ fn scene_pairs(s: &State, across: bool) -> Vec<(V2, V2)> {
     out.into_iter().take(60).map(|(_, _, a, b)| (a, b)).collect()
 }
 
-/// Whether the head of a route from `a` to `b` in shove mode pushes a track away, tried on the engine and cancelled.
 fn scene_shoves(s: &mut State, a: V2, b: V2, layer: &str) -> bool {
     let Some(engine) = s.engine.as_mut() else { return false };
     let started = engine.route_step("route.start", &json!({ "at": [a.x, a.y], "layer": layer, "mode": "shove" })).is_ok()
@@ -247,9 +225,6 @@ fn scene_drag(s: &mut State, free_angle: bool, mode: &str) {
     }
 }
 
-/// The actions of the routing tool, as `ROUTER_TOOL::setTransitions` binds them to its steps, and the layer actions
-/// that the tool takes over while a route is in progress (`onLayerCommand`). The via key is also the layer toggle key:
-/// without a route in progress it toggles the layer, as the global action does.
 pub fn action(s: &mut State, a: Action) -> bool {
     let routing = route(s).is_some_and(|r| r.routing);
     let (name, args) = match a {
@@ -320,14 +295,11 @@ fn route(s: &mut State) -> Option<&mut Route> {
     }
 }
 
-/// The cursor in the document's coordinates, as the engine takes a point.
 fn at(s: &State, point: V2) -> Value {
     let p = editor(s).mirror(s, point);
     json!([p.x, p.y])
 }
 
-/// Runs a step of the session. A step that ends a route changes the board: the scene is built again, and the result
-/// is the toast that every committed change gets.
 fn step(s: &mut State, name: &str, args: Value) -> bool {
     let Some(engine) = s.engine.as_mut() else { return false };
     let result = engine.route_step(name, &args);
@@ -368,8 +340,6 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
     }
 }
 
-/// `TOOL_BASE::highlightNets`: the net of the item that a route or drag started on is highlighted until it ends. The
-/// highlight before the start comes back only when it was that net; else the highlight clears.
 fn highlight(s: &mut State, nets: &[i32]) {
     let current = s.net;
     let Some(r) = route(s) else { return };
@@ -390,7 +360,6 @@ fn highlight(s: &mut State, nets: &[i32]) {
     }
 }
 
-/// `updateStartItem` and `performRouting` up to its loop: the route starts at the cursor on the active layer.
 fn begin(s: &mut State) {
     let Some(&(cursor, _)) = route(s).and_then(|r| r.cursor.as_ref()) else { return };
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
@@ -399,7 +368,6 @@ fn begin(s: &mut State) {
     step(s, "route.start", json!({ "at": at(s, cursor), "layer": layer, "via": via, "mode": mode }));
 }
 
-/// The pointer over the canvas: the cursor snaps, and the head follows it.
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let mut snapper = route(s).map(|r| r.snapper).unwrap_or_default();
     let (cursor, anchor) = grid::best_snap(s, world(s, point), mods, &mut snapper, &|_| true);
@@ -413,7 +381,6 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     true
 }
 
-/// A click starts a route, or fixes the head; the second click of a double click ends the route.
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     match d.phase {
         Phase::Down => {}
@@ -440,7 +407,6 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     }
 }
 
-/// Escape: a route in progress ends with the part that is fixed, else the tool ends.
 pub fn cancel(s: &mut State) {
     if route(s).is_some_and(|r| r.routing) {
         step(s, "route.cancel", json!({}));
@@ -472,8 +438,6 @@ fn circle(center: [f32; 2], radius: f32) -> Vec<[f32; 2]> {
         .collect()
 }
 
-/// The preview items as `ROUTER_PREVIEW_ITEM::ViewDraw` draws them: the clearance first, then the item, in the colour
-/// of its layer at 0.8 opacity. A via is a disc with its drill; an item in collision draws in green with its clearance.
 pub fn overlay(s: &State, r: &Route) -> Vec<El> {
     let c = &s.theme.c;
     let scale = super::canvas(s).points_per_nm as f32;

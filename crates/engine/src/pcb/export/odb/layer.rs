@@ -15,7 +15,6 @@ use super::features::FeaturesManager;
 use super::util::{gen_legal_entity_name, DrillTools};
 use super::{Item, Odb};
 
-/// `ODB_LAYER_ENTITY`.
 pub struct LayerEntity {
     pub items: BTreeMap<i32, Vec<Item>>,
     pub layer: PcbLayerId,
@@ -47,7 +46,6 @@ impl Odb<'_> {
         LayerEntity { items, layer, tools: None, components: None, features: FeaturesManager::new(self.units, name) }
     }
 
-    /// `ODB_LAYER_ENTITY::InitEntityData`.
     pub(super) fn init_layer_entity(&mut self, name: &str, entity: &mut LayerEntity) {
         if name.contains("drill") {
             self.init_drill_data(name, entity);
@@ -64,8 +62,6 @@ impl Odb<'_> {
         }
     }
 
-    /// `InitFeatureData`: the nets in name order, each net's items by footprint, then by type. KiCad orders the
-    /// footprints by their addresses; here they keep their order in the file.
     fn init_feature_data(&mut self, entity: &mut LayerEntity) {
         if entity.items.is_empty() {
             return;
@@ -83,7 +79,6 @@ impl Odb<'_> {
         }
     }
 
-    /// `InitDrillData`.
     fn init_drill_data(&mut self, name: &str, entity: &mut LayerEntity) {
         let board = self.board;
         entity.items.clear();
@@ -160,7 +155,6 @@ impl Odb<'_> {
         entity.tools = Some(tools);
     }
 
-    /// `InitAuxilliaryData`.
     fn init_auxilliary_data(&mut self, name: &str, entity: &mut LayerEntity) {
         entity.items.clear();
         for (&(kind, first, second), vias) in &self.auxiliary_layers {
@@ -176,7 +170,6 @@ impl Odb<'_> {
         }
     }
 
-    /// `GenAttrList`.
     pub(super) fn gen_attr_list(&self, name: &str, entity: &LayerEntity) -> String {
         let stackup = synchronize_with_board(self.board);
         let item = if entity.layer != UNDEFINED_LAYER {

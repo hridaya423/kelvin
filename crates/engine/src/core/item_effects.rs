@@ -1,5 +1,3 @@
-// The changes that a property setter makes to items other than the one it is called on (`properties::effects`), as commit changes.
-
 use std::collections::BTreeMap;
 
 use crate::kiid::Kiid;

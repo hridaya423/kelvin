@@ -32,7 +32,6 @@ pub mod types;
 pub mod value;
 pub mod xspice_parser;
 
-/// `IO_ERROR` as the simulation code throws it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimError(pub String);
 
@@ -44,7 +43,6 @@ impl std::fmt::Display for SimError {
 
 impl std::error::Error for SimError {}
 
-/// `SEVERITY` of a report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
     Undefined,
@@ -54,7 +52,6 @@ pub enum Severity {
     Error,
 }
 
-/// A `REPORTER` that keeps its messages (`WX_STRING_REPORTER`); `NULL_REPORTER` is one whose messages nobody reads.
 #[derive(Debug, Clone, Default)]
 pub struct Reporter {
     pub messages: Vec<(Severity, String)>,
@@ -69,7 +66,6 @@ impl Reporter {
         !self.messages.is_empty()
     }
 
-    /// `HasMessageOfSeverity( RPT_SEVERITY_UNDEFINED | RPT_SEVERITY_ERROR )`.
     pub fn has_error(&self) -> bool {
         self.messages.iter().any(|(severity, _)| matches!(severity, Severity::Undefined | Severity::Error))
     }

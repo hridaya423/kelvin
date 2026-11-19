@@ -103,7 +103,6 @@ pub(super) const SHEET_SAVE_COPY: CommandDef = CommandDef {
     run: sheet_save_copy,
 };
 
-/// `SCH_EDITOR_CONTROL::SaveCurrSheetCopyAs`: `EnsureFileExtension`, then `saveSchematicFile` of the sheet's screen.
 fn sheet_save_copy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let design = commit.design();
     let doc = super::sch_create::screen_document(design, args.text("document"))?;
@@ -141,8 +140,6 @@ fn current_path(design: &Design, doc: DocId) -> Result<KiidPath, CommandError> {
     current_sheet(design, doc).map(|sheet| sheet.path.clone()).ok_or_else(|| CommandError::Refused("the document is on no sheet path".to_string()))
 }
 
-/// `SCH_EDIT_TOOL::EditPageNumber` with a selected sheet: the dialog's `wxFILTER_ALPHANUMERIC`, then
-/// `SCH_SHEET_PATH::SetPageNumber` on the current sheet path with the sheet appended.
 fn sheet_set_page_number(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let page = args.text("page");
@@ -166,7 +163,6 @@ fn sheet_set_page_number(commit: &mut Commit, args: &Args) -> Result<(), Command
     })
 }
 
-/// `SCH_SHEET::GetScreen`: the schematic of the sheet under the sheet path that the document is edited on.
 fn sheet_screen<'a>(design: &'a Design, doc: DocId, id: Kiid) -> Result<&'a Screen, CommandError> {
     let mut path = current_path(design, doc)?;
     path.0.push(id);
@@ -186,7 +182,6 @@ fn hier_labels(screen: &Screen) -> impl Iterator<Item = &Label> {
     })
 }
 
-/// `PANEL_SYNC_SHEET_PINS::UpdateForms`.
 fn sheet_pin_sync(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let design = engine.design();
     let id = args.id("id");
@@ -216,7 +211,6 @@ fn sheet_pin_sync(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     Ok(json!({ "matched": matched, "labels": unmatched, "pins": pins }))
 }
 
-/// `PANEL_SYNC_SHEET_PINS::GenericSync`.
 fn sheet_sync_pin(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let (doc, sheet) = sheet_of(commit, id)?;
@@ -246,7 +240,6 @@ fn sheet_sync_pin(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     })
 }
 
-/// `SCH_DRAWING_TOOLS::AutoPlaceAllSheetPins`.
 fn sheet_autoplace_pins(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let (doc, sheet) = sheet_of(commit, id)?;
@@ -302,12 +295,10 @@ fn sheet_autoplace_pins(commit: &mut Commit, args: &Args) -> Result<(), CommandE
     commit.modify(doc, id, |item| *item = Item::Sch(SchItem::Sheet(sheet)))
 }
 
-/// `wxString::CmpNoCase( b ) == 0`.
 fn eq_no_case(a: &str, b: &str) -> bool {
     a.chars().flat_map(char::to_lowercase).eq(b.chars().flat_map(char::to_lowercase))
 }
 
-/// `SCH_EDIT_TOOL::CleanupSheetPins`: `HasUndefinedPins` matches with case, `CleanupSheet` without.
 fn sheet_cleanup_pins(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let (doc, sheet) = sheet_of(commit, id)?;

@@ -29,7 +29,6 @@ pub fn param_infos(model_type: Type) -> Vec<Arc<ParamInfo>> {
     vec![Arc::new(info)]
 }
 
-/// `SIM_MODEL_BEHAVIORAL::parseValueField`.
 pub fn parse_value_field(model: &mut SimModel, value_field: &str) -> bool {
     if !value_field.contains('=') {
         return false;
@@ -39,7 +38,6 @@ pub fn parse_value_field(model: &mut SimModel, value_field: &str) -> bool {
     true
 }
 
-/// `SPICE_GENERATOR_BEHAVIORAL::ItemLine`.
 pub fn item_line(generator: &SpiceGenerator, item: &SpiceItem) -> String {
     let mut item = item.clone();
     let expression = value::to_spice(&generator.model.get_param(0).value);

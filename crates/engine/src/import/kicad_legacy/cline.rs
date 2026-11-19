@@ -1,8 +1,6 @@
 // Port of KiCad 10.0.8 common/richio.cpp (FILE_LINE_READER) and common/string_utils.cpp (ReadDelimitedText, StrPurge,
 // ReplaceIllegalFileNameChars, From_UTF8), with the C library calls that the legacy readers make on a line buffer.
 
-/// One line of a legacy file as the C code sees it: the bytes with their line end and a terminating NUL. `strtok_r`
-/// writes NULs into it, as it does in KiCad.
 pub struct CLine(pub Vec<u8>);
 
 pub const DELIMS: &[u8] = b" \t\r\n";
@@ -22,24 +20,20 @@ impl CLine {
         self.0.get(index).copied().unwrap_or(0)
     }
 
-    /// The C string that starts at `index`.
     pub fn c_str(&self, index: usize) -> &[u8] {
         let rest = &self.0[index.min(self.0.len() - 1)..];
         &rest[..rest.iter().position(|&b| b == 0).unwrap_or(rest.len())]
     }
 
-    /// `!strncasecmp( line, x, SZ( x ) )`.
     pub fn starts_with_ci(&self, x: &str) -> bool {
         let text = self.c_str(0);
         text.len() >= x.len() && text[..x.len()].eq_ignore_ascii_case(x.as_bytes())
     }
 
-    /// `TESTLINE`: the keyword in any case, then a delimiter or the end of the string.
     pub fn testline(&self, x: &str) -> bool {
         self.starts_with_ci(x) && (self.at(x.len()) == 0 || DELIMS.contains(&self.at(x.len())))
     }
 
-    /// `strtok_r( str, delims, saveptr )`, with `start` for `str` and `None` for a null `str`.
     pub fn strtok(&mut self, start: Option<usize>, save: &mut usize) -> Option<usize> {
         let mut pos = start.unwrap_or(*save);
         while self.at(pos) != 0 && DELIMS.contains(&self.at(pos)) {
@@ -62,7 +56,6 @@ impl CLine {
         Some(token)
     }
 
-    /// `strtol( p, &end, 10 )` on a 32-bit `long`, cast to `int`.
     pub fn int_parse(&self, start: usize) -> (i32, usize) {
         let mut pos = start;
         while is_c_space(self.at(pos)) {
@@ -85,7 +78,6 @@ impl CLine {
         (value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32, pos)
     }
 
-    /// `strtoul( p, &end, 16 )` on a 32-bit `unsigned long`.
     pub fn hex_parse(&self, start: usize) -> (u32, usize) {
         let mut pos = start;
         while is_c_space(self.at(pos)) {
@@ -111,7 +103,6 @@ impl CLine {
         (if negative { value.wrapping_neg() } else { value }, pos)
     }
 
-    /// `fast_float::from_chars` with `skip_white_space`: the value and the end, or `None` when no number starts there.
     pub fn float_parse(&self, start: usize) -> Option<(f64, usize)> {
         let mut pos = start;
         while is_c_space(self.at(pos)) {
@@ -161,7 +152,6 @@ impl CLine {
         Some((text.parse().expect("a validated number"), pos))
     }
 
-    /// `ReadDelimitedText( char* aDest, const char* aSource, int aDestSize )`: the text and the bytes consumed.
     pub fn read_delimited_text_limited(&self, start: usize, dest_size: usize) -> (Vec<u8>, usize) {
         let mut dest = Vec::new();
         if dest_size == 0 {
@@ -205,7 +195,6 @@ impl CLine {
         (dest, pos - start)
     }
 
-    /// `ReadDelimitedText( wxString* aDest, const char* aSource )`.
     pub fn read_delimited_text(&self, start: usize) -> (String, usize) {
         let (bytes, consumed) = self.read_delimited_text_limited(start, usize::MAX);
         (from_utf8(&bytes), consumed)
@@ -214,7 +203,6 @@ impl CLine {
 
 pub use crate::sch::legacy_lib::helpers::from_utf8;
 
-/// `StrPurge`: the C string without leading and trailing white space.
 pub fn str_purge(text: &[u8]) -> &[u8] {
     let ws = |c: &u8| matches!(*c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c | 0x0b);
     let start = text.iter().position(|c| !ws(c)).unwrap_or(text.len());
@@ -222,7 +210,6 @@ pub fn str_purge(text: &[u8]) -> &[u8] {
     &text[start..end.max(start)]
 }
 
-/// `ReplaceIllegalFileNameChars( std::string&, 0 )`: each illegal byte becomes `%xx`.
 pub fn replace_illegal_file_name_chars(name: &[u8]) -> Vec<u8> {
     let mut result = Vec::with_capacity(name.len());
     for &c in name {
@@ -235,7 +222,6 @@ pub fn replace_illegal_file_name_chars(name: &[u8]) -> Vec<u8> {
     result
 }
 
-/// `FILE_LINE_READER`: the lines of a file, each with its line end.
 pub struct LineReader {
     lines: Vec<Vec<u8>>,
     next: usize,
@@ -246,7 +232,6 @@ impl LineReader {
         LineReader { lines: source.split_inclusive(|&b| b == b'\n').map(<[u8]>::to_vec).collect(), next: 0 }
     }
 
-    /// `ReadLine`.
     pub fn read_line(&mut self) -> Option<CLine> {
         let line = self.lines.get(self.next)?;
         self.next += 1;

@@ -19,7 +19,6 @@ pub fn pack_kiid(id: Kiid) -> Option<ct::Kiid> {
     Some(ct::Kiid { value: id.to_string() })
 }
 
-/// `KIID( std::string )`: text that is no identifier gives a new random one.
 pub fn unpack_kiid(id: Option<&ct::Kiid>) -> Kiid {
     id.and_then(|id| Kiid::parse(&id.value)).unwrap_or_else(Kiid::random)
 }
@@ -28,7 +27,6 @@ pub fn pack_vector2(v: V2) -> Option<ct::Vector2> {
     Some(ct::Vector2 { x_nm: v.x as i64, y_nm: v.y as i64 })
 }
 
-/// A message that is absent reads as its default, zero, as protobuf's accessors give it.
 pub fn unpack_vector2(v: Option<&ct::Vector2>) -> V2 {
     v.map_or(V2::default(), |v| V2 { x: v.x_nm as i32, y: v.y_nm as i32 })
 }
@@ -118,12 +116,10 @@ pub fn unpack_poly_set(input: &ct::PolySet) -> PolySet {
         .collect()
 }
 
-/// `PackColor` of a stroke colour, whose components the model keeps as the integers of the file.
 pub fn pack_stroke_color(color: StrokeColor) -> ct::Color {
     ct::Color { r: color.r as f64 / 255.0, g: color.g as f64 / 255.0, b: color.b as f64 / 255.0, a: color.a }
 }
 
-/// `UnpackColor`, then the rounding of the file writer.
 pub fn unpack_stroke_color(color: &ct::Color) -> StrokeColor {
     let component = |value: f64| ki_round(value.clamp(0.0, 1.0) * 255.0);
     StrokeColor { r: component(color.r), g: component(color.g), b: component(color.b), a: color.a.clamp(0.0, 1.0) }
@@ -143,7 +139,6 @@ pub fn unpack_stroke(stroke: &mut Stroke, input: &ct::StrokeAttributes) {
     stroke.color = input.color.as_ref().map_or(StrokeColor::default(), unpack_stroke_color);
 }
 
-/// `PackTextAttributes`. The model's stroke font has no name, as KiCad's null font pointer has none.
 pub fn pack_text_attributes(text: &EdaText) -> ct::TextAttributes {
     ct::TextAttributes {
         font_name: text.font_name.clone(),
@@ -163,7 +158,6 @@ pub fn pack_text_attributes(text: &EdaText) -> ct::TextAttributes {
     }
 }
 
-/// `UnpackTextAttributes`. A font name that `FONT::GetFont` resolves to the stroke font selects the model's default.
 pub fn unpack_text_attributes(text: &mut EdaText, input: &ct::TextAttributes) {
     text.bold = input.bold;
     text.italic = input.italic;
@@ -181,7 +175,6 @@ pub fn unpack_text_attributes(text: &mut EdaText, input: &ct::TextAttributes) {
     text.v_align = v_align_from_proto(input.vertical_alignment());
 }
 
-/// `EDA_TEXT::Serialize`.
 pub fn pack_text(text: &EdaText) -> ct::Text {
     let mut attributes = pack_text_attributes(text);
     attributes.visible = true;
@@ -193,7 +186,6 @@ pub fn pack_text(text: &EdaText) -> ct::Text {
     }
 }
 
-/// `EDA_TEXT::Deserialize`.
 pub fn unpack_text(text: &mut EdaText, input: &ct::Text) {
     text.text = input.text.clone();
     text.hyperlink = input.hyperlink.clone();
@@ -203,7 +195,6 @@ pub fn unpack_text(text: &mut EdaText, input: &ct::Text) {
     }
 }
 
-/// `EDA_SHAPE::Serialize`.
 pub fn pack_shape(shape: &EdaShape) -> ct::GraphicShape {
     use ct::graphic_shape::Geometry;
     let fill_type = if shape.fill == FillType::FilledShape { ct::GraphicFillType::GftFilled } else { ct::GraphicFillType::GftUnfilled };
@@ -235,8 +226,6 @@ pub fn pack_shape(shape: &EdaShape) -> ct::GraphicShape {
     ct::GraphicShape { attributes: Some(attributes), geometry: Some(geometry) }
 }
 
-/// `EDA_SHAPE::Deserialize`: the geometry starts from zero, so that equal messages give equal shapes. A message
-/// without geometry keeps the shape's kind.
 pub fn unpack_shape(shape: &mut EdaShape, input: &ct::GraphicShape) {
     use ct::graphic_shape::Geometry;
     shape.start = V2::default();
@@ -286,12 +275,10 @@ pub fn unpack_shape(shape: &mut EdaShape, input: &ct::GraphicShape) {
     }
 }
 
-/// `google::protobuf::Any::PackFrom`.
 pub fn pack_any<M: prost::Name>(msg: &M) -> prost_types::Any {
     prost_types::Any { type_url: M::type_url(), value: msg.encode_to_vec() }
 }
 
-/// `google::protobuf::Any::UnpackTo`: the type name after the last `/` of the URL must match the message's.
 pub fn unpack_any<M: prost::Name + Default>(any: &prost_types::Any) -> Option<M> {
     let name = any.type_url.rsplit_once('/').map_or(any.type_url.as_str(), |(_, name)| name);
     if name != M::full_name() {

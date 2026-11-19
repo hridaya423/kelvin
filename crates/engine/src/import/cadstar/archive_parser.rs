@@ -44,7 +44,6 @@ pub enum TextFieldName {
     Hyperlink,
 }
 
-/// `CADSTAR_TO_KICAD_FIELDS`.
 pub fn cadstar_to_kicad_field(field: TextFieldName) -> Option<&'static str> {
     use TextFieldName::*;
     Some(match field {
@@ -422,7 +421,6 @@ impl EValue {
     }
 }
 
-/// `CADSTAR_ARCHIVE_PARSER::POINT`: a `VECTOR2I` that starts undefined.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Point {
     pub x: i32,
@@ -957,17 +955,14 @@ pub fn parse_child_e_value(node: &XNode, ctx: &mut ParserContext, value: &mut EV
     }
 }
 
-/// `CADSTAR_ARCHIVE_PARSER::EscapeFieldText`.
 pub fn escape_field_text(text: &str) -> String {
     text.replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
 }
 
-/// `CADSTAR_ARCHIVE_PARSER::HandleTextOverbar`.
 pub fn handle_text_overbar(text: &str) -> String {
     crate::pcb::overbar::convert_to_new_overbar_notation(&text.replace('\'', "~"))
 }
 
-/// `CADSTAR_ARCHIVE_PARSER::generateLibName`.
 pub fn generate_lib_name(ref_name: &str, alternate_name: &str) -> String {
     use crate::font::strings::{escape_string, EscapeContext};
     if alternate_name.is_empty() {

@@ -32,20 +32,16 @@ impl Symbol {
         self.instances.iter_mut().find(|instance| &instance.path == path)
     }
 
-    /// `SCH_SYMBOL_VARIANT( aName )` followed by `InitializeAttributes( *this )`.
     pub fn new_variant(&self, name: &str) -> Variant {
         let mut variant = Variant { name: name.to_string(), ..Variant::default() };
         Attribute::ALL.into_iter().for_each(|attribute| variant.set(attribute, self.base_attribute(attribute)));
         variant
     }
 
-    /// `SCH_SYMBOL_VARIANT::HasDifferentials`.
     pub fn has_differentials(&self, variant: &Variant) -> bool {
         Attribute::ALL.into_iter().any(|attribute| variant.get(attribute) != self.base_attribute(attribute)) || !variant.fields.is_empty()
     }
 
-    /// `GetDNP( aInstance, aVariantName )` and the four `GetExcludedFrom…`: the variant of the instance, else the
-    /// symbol's own flag.
     pub fn get_attribute(&self, attribute: Attribute, path: Option<&KiidPath>, variant: &str) -> bool {
         let Some(path) = path.filter(|_| !variant.is_empty()) else { return self.base_attribute(attribute) };
         match self.instance(path).and_then(|instance| instance.variants.get(variant)) {
@@ -54,9 +50,6 @@ impl Symbol {
         }
     }
 
-    /// `SetDNP( aEnable, aInstance, aVariantName )` and the four `SetExcludedFrom…`. A variant that the instance lacks
-    /// is created only when the value differs from the symbol's flag. False for a path without an instance, where
-    /// KiCad's `wxCHECK_MSG` returns.
     pub fn set_attribute(&mut self, attribute: Attribute, enable: bool, path: Option<&KiidPath>, variant: &str) -> bool {
         let Some(path) = path.filter(|_| !variant.is_empty()) else {
             self.set_base_attribute(attribute, enable);
@@ -74,8 +67,6 @@ impl Symbol {
         true
     }
 
-    /// `GetFieldText` for every field but the reference, which comes from the instance (`GetRef`): the variant's
-    /// value of the field, else the field's own text. None for a field the symbol lacks.
     pub fn get_field_text(&self, name: &str, path: Option<&KiidPath>, variant: &str) -> Option<String> {
         let field = &self.fields[self.field_by_name(name)?];
         if !variant.is_empty()
@@ -86,9 +77,6 @@ impl Symbol {
         Some(field.text.text.clone())
     }
 
-    /// `SetFieldText` for every field but the reference: without a variant the field takes the text when it differs;
-    /// with one, the variant holds the text only while it differs from the field's own text. False for a field the
-    /// symbol lacks or a path without an instance.
     pub fn set_field_text(&mut self, name: &str, text: &str, path: Option<&KiidPath>, variant: &str) -> bool {
         let Some(at) = self.field_by_name(name) else { return false };
         if self.fields[at].id == FieldId::Reference {
@@ -116,7 +104,6 @@ impl Symbol {
         true
     }
 
-    /// `SetValueFieldText`: with a variant, the variant always holds the value, even when it equals the field's.
     pub fn set_value_field_text(&mut self, value: &str, path: Option<&KiidPath>, variant: &str) -> bool {
         let Some(path) = path.filter(|_| !variant.is_empty()) else {
             self.field_mut(FieldId::Value).set_text(value);
@@ -137,26 +124,22 @@ impl Symbol {
         true
     }
 
-    /// `GetVariant`.
     pub fn get_variant(&self, path: &KiidPath, name: &str) -> Option<&Variant> {
         self.instance(path)?.variants.get(name)
     }
 
-    /// `AddVariant`: an existing variant of that name stays, as `std::map::insert` keeps it.
     pub fn add_variant(&mut self, path: &KiidPath, variant: Variant) {
         if let Some(instance) = self.instance_mut(path) {
             instance.variants.entry(variant.name.clone()).or_insert(variant);
         }
     }
 
-    /// `DeleteVariant`.
     pub fn delete_variant(&mut self, path: &KiidPath, name: &str) {
         if let Some(instance) = self.instance_mut(path) {
             instance.variants.remove(name);
         }
     }
 
-    /// `RenameVariant`: the old entry goes; an entry already named `new` stays.
     pub fn rename_variant(&mut self, path: &KiidPath, old: &str, new: &str) {
         let Some(instance) = self.instance_mut(path) else { return };
         let Some(mut variant) = instance.variants.remove(old) else { return };
@@ -164,7 +147,6 @@ impl Symbol {
         instance.variants.entry(new.to_string()).or_insert(variant);
     }
 
-    /// `CopyVariant`.
     pub fn copy_variant(&mut self, path: &KiidPath, source: &str, new: &str) {
         let Some(instance) = self.instance_mut(path) else { return };
         let Some(mut variant) = instance.variants.get(source).cloned() else { return };

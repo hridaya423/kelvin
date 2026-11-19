@@ -10,23 +10,19 @@ use crate::settings::kicad_settings::{KicadSettings, new_kicad_settings};
 
 use super::open::user_settings_dir;
 
-/// `MAX_FILE_HISTORY_SIZE` of `file_history.h`.
 const MAX_FILE_HISTORY_SIZE: usize = 99;
 const RECENT_TEMPLATES: usize = 5;
 
-/// The project manager's settings file with the file history and the template choices.
 pub struct ManagerSettings {
     pub dir: Option<PathBuf>,
     pub settings: JsonSettings<KicadSettings>,
     pub history_size: usize,
 }
 
-/// `wxFileHistoryBase::NormalizeFileName`: Windows compares paths without case.
 fn normalize(path: &str) -> String {
     if cfg!(windows) { path.replace('/', "\\").to_lowercase() } else { path.to_string() }
 }
 
-/// `wxFileHistory::AddFileToHistory`: the file moves to the top, and the oldest leaves a full list.
 pub fn add_file_to_history(history: &mut Vec<String>, file: &str, max_files: usize) {
     let key = normalize(file);
     if let Some(i) = history.iter().position(|f| normalize(f) == key) {
@@ -39,7 +35,6 @@ pub fn add_file_to_history(history: &mut Vec<String>, file: &str, max_files: usi
 }
 
 impl ManagerSettings {
-    /// Reads `kicad.json` and the history size of `kicad_common.json` from the user settings folder.
     pub fn load() -> ManagerSettings {
         let dir = user_settings_dir();
         let mut settings = new_kicad_settings();
@@ -59,22 +54,18 @@ impl ManagerSettings {
         self.settings.save_to_file(Some(&dir), false)
     }
 
-    /// What `KICAD_MANAGER_FRAME::LoadProject` and `CreateNewProject` do through `SaveSettings`: the project file goes
-    /// to the top of the history, and `kicad.json` is written at once.
     pub fn push_project(&mut self, project_file: &Path) -> bool {
         let size = self.history_size;
         add_file_to_history(&mut self.settings.values.base.params.system_file_history, &project_file.to_string_lossy(), size);
         self.save()
     }
 
-    /// The history's "Clear Recent Projects", or the removal that `GetFileFromHistory` offers for a missing file.
     pub fn remove_project(&mut self, project_file: &str) -> bool {
         let key = normalize(project_file);
         self.settings.values.base.params.system_file_history.retain(|f| normalize(f) != key);
         self.save()
     }
 
-    /// `NewProject` after a template created the project: the last used template and the five most recent ones.
     pub fn push_template(&mut self, template_dir: &Path) -> bool {
         let path = template_dir.to_string_lossy().into_owned();
         let values = &mut self.settings.values;

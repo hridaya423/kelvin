@@ -12,24 +12,20 @@ use super::parser::EagleError;
 use super::xml::parse_document;
 use super::pcb_io_eagle::{PcbIoEagle, set_copper_layer_count};
 
-/// `PCB_IO_EAGLE::CanReadBoard`: a `.brd` file with `<eagle` in its first eight lines.
 pub fn can_read_board(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("brd")) && check_header(path)
 }
 
-/// `checkHeader`.
 pub fn check_header(path: &Path) -> bool {
     let Ok(bytes) = fs::read(path) else { return false };
     let text = String::from_utf8_lossy(&bytes);
     text.split('\n').take(8).any(|line| line.contains("<eagle"))
 }
 
-/// `PCB_IO_EAGLE::LoadBoard`. A board with a clearance matrix writes its rules next to the input file.
 pub fn load_board(path: &Path, log: &mut WxLog) -> std::result::Result<Board, String> {
     load_board_with_templates(path, log).map(|(board, _)| board)
 }
 
-/// `LoadBoard` and then `GetImportedCachedLibraryFootprints`: the board and a copy of each package template, in key order.
 pub fn load_board_with_templates(path: &Path, log: &mut WxLog) -> std::result::Result<(Board, Vec<Footprint>), String> {
     let unreadable = || format!("Unable to read file '{}'", path.display());
     let text = fs::read(path).map_err(|_| unreadable())?;

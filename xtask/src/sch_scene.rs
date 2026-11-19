@@ -1,6 +1,3 @@
-//! `cargo xtask sch-scene-compare [filter]`: the schematic scene, rendered black on white, against the black-and-white
-//! SVG plot that `kicad-cli` writes for the same sheet, compared as rasters.
-
 use std::collections::BTreeSet;
 use std::env;
 use std::fs;
@@ -14,7 +11,6 @@ const MIN_AGREEMENT: f64 = 0.95;
 const MAX_REGION_PIXELS: usize = 2_000;
 const RASTER_SCRIPT: &str = include_str!("sch_scene_raster.ps1");
 
-/// Text that marks each item kind in a schematic file; the gate covers each kind with at least one QA file.
 const ITEM_KINDS: [&str; 26] = [
     "(symbol",
     "(wire",
@@ -130,7 +126,6 @@ fn score(ours: &Bitmap, theirs: &Bitmap, diff_bmp: &Path) -> Score {
     }
 }
 
-/// The 8-connected set of unmatched pixels with the most pixels, and its bounds.
 fn largest_region(differs: &[u8], w: usize, h: usize) -> (usize, [usize; 4]) {
     let mut seen = vec![false; w * h];
     let mut best = (0, [0; 4]);
@@ -165,7 +160,6 @@ fn largest_region(differs: &[u8], w: usize, h: usize) -> (usize, [usize; 4]) {
     best
 }
 
-/// A 24-bit BMP: matched ink grey, ink only Kelvin draws red, ink only KiCad draws blue.
 fn write_diff_bmp(path: &Path, ours: &Bitmap, theirs: &Bitmap, differs: &[u8], w: usize, h: usize) {
     let row = (w * 3).next_multiple_of(4);
     let size = 54 + row * h;
@@ -200,7 +194,6 @@ fn run(command: &mut Command, limit: Duration) -> bool {
     super::run_with_timeout(command, limit)
 }
 
-/// The root sheet of every project under `dir`.
 fn project_roots(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     let mut entries: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
@@ -214,7 +207,6 @@ fn project_roots(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The demo root sheets, and for each item kind the first QA root sheet that holds it.
 fn cases(reference: &Path, filter: Option<&str>) -> Vec<PathBuf> {
     let mut demos = Vec::new();
     project_roots(&reference.join("demos"), &mut demos);

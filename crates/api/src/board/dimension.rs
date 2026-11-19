@@ -10,8 +10,6 @@ use crate::kiapi::board::types as bt;
 use crate::kiapi::common::types as ct;
 use crate::utils::*;
 
-/// The KiCad enums that the model keeps as numbers start at zero where the protobuf enums start at one, after
-/// their "unknown" value.
 fn shifted_to_proto(value: i32) -> i32 {
     value + 1
 }
@@ -26,7 +24,6 @@ const PRECISION_V_VV: i32 = 6;
 const TEXT_POSITION_OUTSIDE: i32 = 0;
 const TEXT_BORDER_NONE: i32 = 0;
 
-/// `PCB_DIMENSION_BASE::Serialize` and the subclass's additions.
 pub fn pack_dimension(ctx: &BoardCtx, dimension: &Dimension, footprint: Option<Kiid>) -> bt::Dimension {
     use bt::dimension::DimensionStyle;
     let text = &dimension.text;
@@ -87,7 +84,6 @@ pub fn pack_dimension(ctx: &BoardCtx, dimension: &Dimension, footprint: Option<K
     }
 }
 
-/// A new dimension of the kind that the message's style names, as `CreateItemForType` makes one.
 pub fn new_dimension(msg: &bt::Dimension) -> Option<Dimension> {
     use bt::dimension::DimensionStyle;
     let kind = match msg.dimension_style.as_ref()? {
@@ -100,8 +96,6 @@ pub fn new_dimension(msg: &bt::Dimension) -> Option<Dimension> {
     Some(Dimension::new(kind))
 }
 
-/// `PCB_DIMENSION_BASE::Deserialize` and the subclass's, over `dimension`. `None` when the message's style is not
-/// the dimension's kind. An override text that is not enabled is not kept: the model holds the two as one value.
 pub fn unpack_dimension(msg: &bt::Dimension, mut dimension: Dimension) -> Option<Dimension> {
     use bt::dimension::DimensionStyle;
     dimension.text.layer = layer_from_proto(msg.layer);

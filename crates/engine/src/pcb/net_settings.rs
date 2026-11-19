@@ -33,8 +33,6 @@ impl Default for NetSettings {
 }
 
 impl NetSettings {
-    /// `NET_SETTINGS::LoadFromFile` of the `net_settings` object of a project, then the transfer that
-    /// `BOARD::SetProject` makes of the net classes a legacy board file carries.
     pub fn load(project: Option<&ProjectFile>, legacy: &LegacySettings) -> NetSettings {
         let mut settings = NetSettings::default();
         if let Some(Value::Object(json)) = project.and_then(|p| p.get("net_settings")) {
@@ -110,7 +108,6 @@ impl NetSettings {
         self.patterns = legacy_settings.patterns;
     }
 
-    /// `NET_SETTINGS::SetNetclassPatternAssignment`.
     pub fn set_netclass_pattern_assignment(&mut self, pattern: &str, netclass: &str) {
         for_each_bus_member(pattern, &mut |member| {
             if !self.patterns.iter().any(|(matcher, name)| matcher.pattern == member && name == netclass) {
@@ -131,7 +128,6 @@ impl NetSettings {
         })
     }
 
-    /// `NET_SETTINGS::GetEffectiveNetClass`.
     pub fn effective_net_class(&self, net_name: &str) -> NetClass {
         if net_name.is_empty() {
             return self.default_net_class.clone();
@@ -187,7 +183,6 @@ impl NetSettings {
         shared.filter(|nc| is_bus_pattern && all_same && nc.name() != DEFAULT)
     }
 
-    /// `NET_SETTINGS::makeEffectiveNetclass`.
     fn make_effective_net_class(&self, effective: &mut NetClass, constituents: &mut Vec<NetClass>) {
         constituents.sort_by(|a, b| a.priority.cmp(&b.priority).then_with(|| wx_cmp(&a.name(), &b.name())));
         for nc in constituents.iter().rev() {
@@ -198,7 +193,6 @@ impl NetSettings {
         }
     }
 
-    /// `BOARD::SynchronizeNetsAndNetClasses`: the effective net class of each net, by net code.
     pub fn synchronize(&self, nets: &[String]) -> Vec<NetClass> {
         nets.iter().map(|net| self.effective_net_class(net)).collect()
     }
@@ -254,7 +248,6 @@ fn apply_legacy_values(nc: &mut NetClass, values: &LegacyNetClassValues) {
     }
 }
 
-/// `NET_SETTINGS::migrateSchema0to1` through `migrateSchema4to5`, from `version`.
 fn migrate(json: &mut Map<String, Value>, version: i64) {
     let classes = |json: &mut Map<String, Value>| -> Option<Vec<Value>> {
         json.get("classes").and_then(Value::as_array).cloned()

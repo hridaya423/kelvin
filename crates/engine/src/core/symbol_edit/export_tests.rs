@@ -1,5 +1,3 @@
-// Source-derived tests of SCH_EDITOR_CONTROL::ExportSymbolsToLibrary: kicad-cli runs no such action.
-
 use serde_json::json;
 
 use crate::sch::screen::SchItem;

@@ -9,10 +9,8 @@ use crate::kiapi::common::types as ct;
 use crate::kiapi::common::{ApiRequest, ApiStatusCode};
 use crate::server::{run, status, ApiResult};
 
-/// The KiCad release whose API Kelvin serves; clients compare it with the API version they speak.
 pub const KICAD_VERSION: (u32, u32, u32) = (10, 0, 8);
 
-/// The requests that KiCad's common handler registers and that this port does not answer yet.
 const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.GetNetClasses",
     "kiapi.common.commands.SetNetClasses",
@@ -31,7 +29,6 @@ impl CommonHandler {
         CommonHandler
     }
 
-    /// `API_HANDLER::Handle` over the common handlers. `None` for a request type that it does not register.
     pub fn handle(&mut self, type_name: &str, request: &ApiRequest, _engine: &mut Engine) -> Option<ApiResult> {
         Some(match type_name {
             "kiapi.common.commands.GetVersion" => run(request, |_, _: cmd::GetVersion| Ok(handle_get_version())),
@@ -48,8 +45,6 @@ fn handle_get_version() -> cmd::GetVersionResponse {
     cmd::GetVersionResponse { version: Some(ct::KiCadVersion { major, minor, patch, full_version: format!("{major}.{minor}.{patch}") }) }
 }
 
-/// `FindKicadFile`: the file beside the running program, then in the directory that the `KICAD` variable names; on
-/// Windows the bare name, as a portable install has its files beside the program.
 fn find_kicad_file(short_name: &str) -> String {
     let beside_program = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(short_name)));
     if let Some(path) = beside_program.filter(|path| path.is_file()) {

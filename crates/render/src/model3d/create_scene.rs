@@ -22,8 +22,6 @@ use super::grid::{generate_3d_grid, grid_size_mm, LineSegment};
 use super::layer_triangles::{HoleIndex, RenderList, TriangleDisplayList};
 use super::model_3d::{MaterialMode, Model3d};
 
-/// The display lists that `RENDER_3D_OPENGL::reload` builds, and the 3D models of `load3dModels` by the file name of
-/// the footprint model.
 #[derive(Debug, Clone, Default)]
 pub struct OpenglScene {
     pub board: Option<RenderList>,
@@ -44,7 +42,6 @@ pub struct OpenglScene {
     pub via_front_cover: Option<RenderList>,
     pub via_back_cover: Option<RenderList>,
     pub models: BTreeMap<String, Model3d>,
-    /// The lines of `generate3dGrid` for each grid type from 1 mm to 10 mm.
     pub grids: Vec<Vec<LineSegment>>,
 }
 
@@ -52,7 +49,6 @@ pub(crate) fn is_physical_layer(layer: PcbLayerId) -> bool {
     layer.is_copper() || matches!(layer, F_SILKS | B_SILKS | F_MASK | B_MASK | F_ADHES | B_ADHES | F_PASTE | B_PASTE)
 }
 
-/// `RENDER_3D_OPENGL::addTopAndBottomTriangles`.
 fn add_top_and_bottom_triangles(dst: &mut TriangleDisplayList, v0: Sfvec2f, v1: Sfvec2f, v2: Sfvec2f, top: f32, bot: f32) {
     dst.layer_bot_triangles.add_triangle([v0[0], v0[1], bot], [v1[0], v1[1], bot], [v2[0], v2[1], bot]);
     dst.layer_top_triangles.add_triangle([v2[0], v2[1], top], [v1[0], v1[1], top], [v0[0], v0[1], top]);
@@ -69,7 +65,6 @@ fn add_filled_circle(dst: &mut TriangleDisplayList, center: Sfvec2f, radius: f32
     dst.layer_bot_segment_ends.add_triangle([x + f, y, z_bot], [x - f, y, z_bot], [x, y + f, z_bot]);
 }
 
-/// `RENDER_3D_OPENGL::generateRing`.
 fn generate_ring(center: Sfvec2f, inner_radius: f32, outer_radius: f32, nr_sides_per_circle: u32, invert_order: bool) -> (Vec<Sfvec2f>, Vec<Sfvec2f>) {
     let mut inner = Vec::with_capacity(nr_sides_per_circle as usize + 2);
     let mut outer = Vec::with_capacity(nr_sides_per_circle as usize + 2);
@@ -120,7 +115,6 @@ fn add_round_segment(dst: &mut TriangleDisplayList, seg: &RoundSegment2d, z_top:
     dst.layer_bot_triangles.add_quad(p(right_end, z_bot), p(left_start, z_bot), p(left_end, z_bot), p(right_start, z_bot));
 }
 
-/// `RENDER_3D_OPENGL::generateCylinder`.
 fn generate_cylinder(dst: &mut TriangleDisplayList, center: Sfvec2f, inner_radius: f32, outer_radius: f32, z_top: f32, z_bot: f32, nr_sides: u32) {
     let (inner, outer) = generate_ring(center, inner_radius, outer_radius, nr_sides, false);
     add_ring_quads(dst, &inner, &outer, z_top, z_bot);
@@ -128,7 +122,6 @@ fn generate_cylinder(dst: &mut TriangleDisplayList, center: Sfvec2f, inner_radiu
     dst.add_to_middle_contours_points(&inner, z_bot, z_top, false, None);
 }
 
-/// `RENDER_3D_OPENGL::generateDisk`.
 fn generate_disk(dst: &mut TriangleDisplayList, center: Sfvec2f, radius: f32, z: f32, nr_sides: u32, top: bool) {
     let delta = 2.0 * std::f32::consts::PI / nr_sides as f32;
     for i in 0..nr_sides {
@@ -144,7 +137,6 @@ fn generate_disk(dst: &mut TriangleDisplayList, center: Sfvec2f, radius: f32, z:
     }
 }
 
-/// `RENDER_3D_OPENGL::generateDimple`.
 fn generate_dimple(dst: &mut TriangleDisplayList, center: Sfvec2f, radius: f32, z: f32, depth: f32, nr_sides: u32, top: bool) {
     let delta = 2.0 * std::f32::consts::PI / nr_sides as f32;
     let c = [center[0], center[1], if top { z - depth } else { z + depth }];
@@ -165,7 +157,6 @@ struct SceneBuilder<'a> {
 }
 
 impl SceneBuilder<'_> {
-    /// `RENDER_3D_OPENGL::getLayerZPos`.
     fn layer_z_pos(&self, layer: PcbLayerId) -> (f32, f32) {
         let bot = self.adapter.layer_bottom_z_pos(layer);
         let top = self.adapter.layer_top_z_pos(layer);
@@ -189,7 +180,6 @@ impl SceneBuilder<'_> {
         }
     }
 
-    /// `RENDER_3D_OPENGL::generateHoles`.
     fn generate_holes(
         &self,
         holes: &[Object2d],
@@ -216,7 +206,6 @@ impl SceneBuilder<'_> {
         Some(RenderList::new(&triangles, true, z_bot, z_top))
     }
 
-    /// `RENDER_3D_OPENGL::generateLayerList`.
     fn generate_layer_list(
         &self,
         container: Option<&[Object2d]>,
@@ -236,13 +225,11 @@ impl SceneBuilder<'_> {
         Some(RenderList::new(&triangles, true, z_bot, z_top))
     }
 
-    /// `RENDER_3D_OPENGL::generateEmptyLayerList`.
     fn generate_empty_layer_list(&self, layer: PcbLayerId) -> RenderList {
         let (z_top, z_bot) = self.layer_z_pos(layer);
         RenderList::new(&TriangleDisplayList::default(), true, z_bot, z_top)
     }
 
-    /// `RENDER_3D_OPENGL::createBoard`.
     fn create_board(&self, board_poly: &ShapePolySet, through_holes: Option<&HoleIndex>) -> Option<RenderList> {
         let mut container = Vec::new();
         let mut poly = board_poly.clone();
@@ -275,7 +262,6 @@ impl SceneBuilder<'_> {
         via.drill_value(&board.legacy, board.net_name(via.net))
     }
 
-    /// `RENDER_3D_OPENGL::generateViaBarrels` for the vias that are not post-machined.
     fn generate_via_barrels(&self, plating_thickness_3d: f32, unit_scale: f32) -> Option<RenderList> {
         if self.adapter.layers.via_count == 0 || !self.adapter.cfg.render_show_plated_barrels {
             return None;
@@ -298,7 +284,6 @@ impl SceneBuilder<'_> {
         Some(RenderList::new(&triangles, false, 0.0, 0.0))
     }
 
-    /// `RENDER_3D_OPENGL::generatePlatedHoleShells`.
     fn generate_plated_hole_shells(&self, plating_thickness: i32, unit_scale: f32, anti_board_polys: &ShapePolySet) -> Option<RenderList> {
         let layers = &self.adapter.layers;
         if layers.hole_count == 0 && layers.via_count == 0 {
@@ -347,7 +332,6 @@ impl SceneBuilder<'_> {
         Some(RenderList::new(&triangles, true, layer_z_top, layer_z_top))
     }
 
-    /// `RENDER_3D_OPENGL::generateViaCovers` for the vias that are not post-machined.
     fn generate_via_covers(&self, plating_thickness_3d: f32, unit_scale: f32) -> (Option<RenderList>, Option<RenderList>) {
         if self.adapter.layers.via_count == 0 {
             return (None, None);
@@ -394,9 +378,6 @@ impl SceneBuilder<'_> {
     }
 }
 
-/// `RENDER_3D_OPENGL::reload` after `BOARD_ADAPTER::InitSettings`.
-/// `RENDER_3D_OPENGL::load3dModels`: one model per file name of a shown footprint model that the cache loads. Nothing
-/// when no kind of footprint is shown.
 pub fn load_3d_models(adapter: &BoardAdapter, cache: &mut ModelCache) -> BTreeMap<String, Model3d> {
     let mut models = BTreeMap::new();
     let render = &adapter.cfg;
@@ -418,7 +399,6 @@ pub fn load_3d_models(adapter: &BoardAdapter, cache: &mut ModelCache) -> BTreeMa
     models
 }
 
-/// `RENDER_3D_OPENGL::reload` up to the 3D models, which `load_3d_models` adds.
 pub fn reload(adapter: &BoardAdapter, camera: &mut TrackBall) -> OpenglScene {
     let builder = SceneBuilder { adapter };
     let layers = &adapter.layers;

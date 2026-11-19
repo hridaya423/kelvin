@@ -96,7 +96,6 @@ fn vertices(cache: &Cache) -> usize {
     cache.rings.iter().map(Vec::len).sum()
 }
 
-/// Compares the render caches that the board writer generates with those of `kicad-cli pcb upgrade` on the corpus boards that hold caches.
 pub fn render_cache_compare(filter: Option<&str>) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("upgrade/pcb-io");

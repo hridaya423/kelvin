@@ -40,7 +40,6 @@ fn free_end(first: &EdaShape, second: &EdaShape) -> V2 {
     if gap(first.start) <= gap(first.end) { first.end } else { first.start }
 }
 
-/// `VECTOR2::operator>`: KiCad orders vectors by their squared length.
 fn longer(a: V2, b: V2) -> bool {
     a.squared_euclidean_norm() > b.squared_euclidean_norm()
 }
@@ -96,10 +95,8 @@ fn process_closed_shape(shape: &EdaShape, contour: &mut ShapeLineChain, error_ma
     }
 }
 
-/// `shapeOwners`: the shape that made each segment of a contour, by its end points, as a shape index.
 type Owners = HashMap<(V2, V2), usize>;
 
-/// The owners that `processClosedShape` records: every segment of the contour.
 fn own_contour(contour: &ShapeLineChain, owner: usize, owners: &mut Owners) {
     for ii in 1..contour.point_count() {
         owners.insert((contour.cpoint(ii - 1), contour.cpoint(ii)), owner);
@@ -159,7 +156,6 @@ fn process_shape_segment(
     }
 }
 
-/// The two neighbours `findNeighbours` returns: the nearest unchained shape and the nearest chained one.
 fn find_neighbours(
     endpoints: &[(V2, usize)],
     shape: usize,
@@ -222,7 +218,6 @@ fn find_crossing_contours(contours: &[ShapeLineChain]) -> BTreeSet<usize> {
     crossing
 }
 
-/// One call of `OUTLINE_ERROR_HANDLER`: the message, the two shapes (as `S`), and the point.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OutlineError<S> {
     pub message: String,
@@ -313,7 +308,6 @@ fn check_self_intersections_quietly(polygons: &ShapePolySet) -> bool {
     true
 }
 
-/// `doConvertOutlineToPolygon` without an error handler; `aAllowDisjoint` acts only with one.
 pub fn convert_outline_to_polygon(
     shapes: &[&EdaShape],
     polygons: &mut ShapePolySet,
@@ -324,8 +318,6 @@ pub fn convert_outline_to_polygon(
     convert_outline_reporting(shapes, polygons, error_max, max_error, chaining_epsilon, false, None)
 }
 
-/// The `(not a closed shape)` report of an open contour end: the shape of the nearest end point and the nearest
-/// other shape among the eight nearest end points, once per pair, at the middle of their nearest points.
 fn report_gap(
     shapes: &[&EdaShape],
     endpoints: &[(V2, usize)],
@@ -353,8 +345,6 @@ fn report_gap(
     report(OutlineError { message: NOT_A_CLOSED_SHAPE.to_string(), a: Some(shape_a), b: Some(shape_b), point });
 }
 
-/// `doConvertOutlineToPolygon` with arcs not allowed in polygons. The handler names shapes by their index in
-/// `shapes`.
 pub fn convert_outline_reporting(
     shapes: &[&EdaShape],
     polygons: &mut ShapePolySet,
@@ -542,7 +532,6 @@ fn edge_shapes(drawings: &[Drawing]) -> Vec<&EdaShape> {
         .collect()
 }
 
-/// The rectangle `BuildBoardPolygonOutlines` infers when the board has no valid outline.
 fn inferred_outline(board: &Board) -> ShapePolySet {
     let mut bbox = board_edges_bbox(board);
     if bbox.width() == 0 || bbox.height() == 0 {
@@ -560,12 +549,10 @@ fn inferred_outline(board: &Board) -> ShapePolySet {
     outline
 }
 
-/// `BuildBoardPolygonOutlines` with arcs not allowed in polygons.
 pub fn build_board_polygon_outlines(board: &Board, outlines: &mut ShapePolySet, infer_outline_if_necessary: bool) -> bool {
     build_board_outlines_reporting(board, outlines, board.design.max_error, infer_outline_if_necessary, None)
 }
 
-/// `BuildBoardPolygonOutlines` with an error handler, which names shapes by reference.
 pub fn build_board_outlines_reporting<'b>(
     board: &'b Board,
     outlines: &mut ShapePolySet,
@@ -608,7 +595,6 @@ pub fn build_board_outlines_reporting<'b>(
     success
 }
 
-/// `BOARD::GetBoardPolygonOutlines`.
 pub fn board_polygon_outlines(board: &Board, infer_outline_if_necessary: bool) -> (bool, ShapePolySet) {
     let mut outlines = ShapePolySet::new();
     let success = build_board_polygon_outlines(board, &mut outlines, infer_outline_if_necessary);
@@ -616,8 +602,6 @@ pub fn board_polygon_outlines(board: &Board, infer_outline_if_necessary: bool) -
     (success, outlines)
 }
 
-/// `buildChainedClosedContour`: the closed contour that the open shapes chained from `start` make, with the first
-/// shape of the chain as its owner. The chained shapes leave `remaining` only when the chain closes.
 fn build_chained_closed_contour(
     shapes: &[&EdaShape],
     endpoints: &[(V2, usize)],
@@ -689,9 +673,6 @@ fn build_chained_closed_contour(
     Some((first, contour))
 }
 
-/// `TestBoardOutlinesGraphicItems` on the board's Edge.Cuts shapes: shapes of null or tiny size, and closed
-/// contours that cross. KiCad keeps the open shapes in a set ordered by address; the port keeps them in list order.
-/// The closed shapes' arcs are approximated before the crossing test.
 pub fn test_board_outlines_graphic_items(
     shapes: &[&EdaShape],
     min_dist: i32,

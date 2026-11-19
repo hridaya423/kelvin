@@ -30,13 +30,10 @@ use super::engine::{Constraint, DrcEngine};
 use super::library_parity::FootprintLibraries;
 use super::report::{MarkerLayer, Violation, ViolatingRule};
 
-/// `unityScale`.
 const UNITY_SCALE: IuScale = IuScale::new(1.0);
 
 pub const UNSELECTED_LAYER: PcbLayerId = PcbLayerId(-2);
 
-/// What `DRC_ENGINE::RunTests` takes besides the board: the user units, `aReportAllTrackErrors` and
-/// `aTestFootprints`.
 #[derive(Debug, Clone, Copy)]
 pub struct RunOptions {
     pub units: EdaUnits,
@@ -44,29 +41,19 @@ pub struct RunOptions {
     pub test_footprints: bool,
 }
 
-/// What providers read besides the expression board: the connectivity results that the cache generator leaves
-/// on the board (`m_ZoneIsolatedIslandsMap` by board zone index, the unconnected edges in `RunOnUnconnectedEdges`
-/// order) and the visible layers of the project's local settings.
 #[derive(Debug, Clone)]
 pub struct BoardState {
     pub isolated_islands: BTreeMap<u32, BTreeMap<PcbLayerId, IsolatedIslands>>,
     pub unconnected: Vec<UnconnectedEdge>,
     pub visible_layers: Lset,
-    /// `DRC_ENGINE::SetSchematicNetlist`.
     pub netlist: Option<Netlist>,
-    /// `PROJECT_PCB::FootprintLibAdapter` of the board's project.
     pub footprint_libraries: FootprintLibraries,
-    /// The non-empty names of the project's tuning profiles.
     pub tuning_profile_names: BTreeSet<String>,
-    /// The board's `m_Uuid`, which KiCad gives a board at each load.
     pub board_uuid: Kiid,
-    /// `BOARD::GetLengthCalculation`.
     pub length_calculation: LengthDelayCalculation,
-    /// `DRC_ENGINE::SetDrawingSheet`: the DRC job sets it, KiCad's tests do not.
     pub drawing_sheet: Option<DrawingSheet>,
 }
 
-/// One run of the providers: the engine, the board, the caches, and the markers reported so far.
 pub struct DrcRun<'a> {
     pub engine: &'a DrcEngine,
     pub board: &'a ExprBoard<'a>,
@@ -76,10 +63,8 @@ pub struct DrcRun<'a> {
     pub violations: Vec<Violation>,
 }
 
-/// A provider: `DRC_TEST_PROVIDER::Run`. False stops the run.
 pub type Provider = fn(&mut DrcRun) -> bool;
 
-/// `wxString::Format` with `%s` arguments.
 pub fn format_s(format: &str, args: &[&str]) -> String {
     let mut out = String::new();
     let mut rest = format;
@@ -93,7 +78,6 @@ pub fn format_s(format: &str, args: &[&str]) -> String {
     out
 }
 
-/// `LSET::ExtractLayer`: the one layer of the set, `UNSELECTED_LAYER` for none, `UNDEFINED_LAYER` for more.
 pub fn extract_layer(layers: Lset) -> PcbLayerId {
     match layers.count() {
         0 => UNSELECTED_LAYER,
@@ -102,7 +86,6 @@ pub fn extract_layer(layers: Lset) -> PcbLayerId {
     }
 }
 
-/// The connectivity name of a board-connected item.
 pub fn cn_item(item: ItemId) -> Option<CnItemRef> {
     match item {
         ItemId::Track(index) => Some(CnItemRef::Track(index)),
@@ -113,7 +96,6 @@ pub fn cn_item(item: ItemId) -> Option<CnItemRef> {
     }
 }
 
-/// The board item of a connectivity name.
 pub fn item_of(item: CnItemRef) -> ItemId {
     match item {
         CnItemRef::Track(index) => ItemId::Track(index),
@@ -124,26 +106,21 @@ pub fn item_of(item: CnItemRef) -> ItemId {
 }
 
 impl<'a> DrcRun<'a> {
-    /// `DRC_TEST_PROVIDER::reportViolation` and `DRC_ENGINE::ReportViolation`: the error limit of the code, then the
-    /// marker.
     pub fn report_violation(&mut self, violation: Violation) {
         if self.engine.take_error_slot(violation.code) {
             self.violations.push(violation);
         }
     }
 
-    /// `DRC_ENGINE::IsErrorLimitExceeded`.
     pub fn is_error_limit_exceeded(&self, code: DrcCode) -> bool {
         self.engine.is_error_limit_exceeded(code)
     }
 
-    /// A `DRC_ITEM` of `code` on `items`, with `SetViolatingRule` of the constraint's rule.
     pub fn item(&self, code: DrcCode, items: &[ItemId], position: V2, layer: PcbLayerId) -> Violation {
         let uuids = items.iter().map(|item| item.uuid(self.board.board)).collect();
         Violation::new(code, uuids, position, MarkerLayer::Board(layer))
     }
 
-    /// `DRC_ITEM::SetViolatingRule( aConstraint.GetParentRule() )`.
     pub fn violating_rule(&self, constraint: &Constraint) -> Option<ViolatingRule> {
         constraint.parent_rule.map(|rule| self.rule_of(rule))
     }
@@ -153,22 +130,18 @@ impl<'a> DrcRun<'a> {
         ViolatingRule { name: rule.name.clone(), severity: rule.severity, implicit: rule.is_implicit() }
     }
 
-    /// `UNITS_PROVIDER::MessageTextFromValue` for a distance.
     pub fn message_text(&self, value: f64) -> String {
         message_text_from_value(&PCB_IU_SCALE, self.options.units, value, true, EdaDataType::Distance)
     }
 
-    /// `UNITS_PROVIDER::StringFromValue( aValue, aAddUnitLabel )` for a distance.
     pub fn string_from_value(&self, value: f64, add_unit_label: bool) -> String {
         string_from_value(&PCB_IU_SCALE, self.options.units, value, add_unit_label, EdaDataType::Distance)
     }
 
-    /// `formatMsg( aFormatString, aSource, aConstraint, aActual )`.
     pub fn format_msg(&self, format: &str, source: &str, constraint: f64, actual: f64) -> String {
         self.format_msg_with(format, source, constraint, actual, None)
     }
 
-    /// `formatMsg( aFormatString, aSource, aConstraint, aActual, aAdditionalParam )` when `additional` is set.
     pub fn format_msg_with(&self, format: &str, source: &str, constraint: f64, actual: f64, additional: Option<&str>) -> String {
         let mut constraint_text = self.message_text(constraint);
         let mut actual_text = self.message_text(actual);
@@ -182,7 +155,6 @@ impl<'a> DrcRun<'a> {
         }
     }
 
-    /// `formatMsg( aFormatString, aSource, const EDA_ANGLE& aConstraint, const EDA_ANGLE& aActual )`.
     pub fn format_msg_angle(&self, format: &str, source: &str, constraint: EdaAngle, actual: EdaAngle) -> String {
         let text = |angle: EdaAngle| message_text_from_value(&UNITY_SCALE, EdaUnits::Degrees, angle.as_degrees(), true, EdaDataType::Distance);
         let mut constraint_text = text(constraint);
@@ -196,12 +168,10 @@ impl<'a> DrcRun<'a> {
         format_s(format, &[source, &constraint_text, &actual_text])
     }
 
-    /// `isInvisibleText`.
     pub fn is_invisible_text(&self, item: ItemId) -> bool {
         matches!(item.view(self.board.board), ItemRef::PcbField(field) if !field.text.base.visible)
     }
 
-    /// `PCB_VIA::GetDrillValue`: the via's drill, else the drill of its net class.
     pub fn via_drill_value(&self, via: &Via, item: ItemId) -> i32 {
         if via.padstack.drill.size.x > 0 {
             return via.padstack.drill.size.x;
@@ -210,14 +180,11 @@ impl<'a> DrcRun<'a> {
         if via.via_type == ViaType::Micro { netclass.uvia_drill.get() } else { netclass.via_drill.get() }
     }
 
-    /// `forEachGeometryItem`: the items of `types` (all types when empty) on `layers`, in board order. `func` returns
-    /// false to stop; the result is the number of items visited.
     pub fn for_each_geometry_item(&self, types: &[i32], layers: Lset, mut func: impl FnMut(ItemId) -> bool) -> i32 {
         for_each_geometry_item(self.board, types, layers, &mut func)
     }
 }
 
-/// `forEachGeometryItem` without a provider.
 pub fn for_each_geometry_item(board: &ExprBoard, types: &[i32], layers: Lset, func: &mut dyn FnMut(ItemId) -> bool) -> i32 {
     let pcb = board.board;
     let wants = |ty: i32| types.is_empty() || types.contains(&ty);

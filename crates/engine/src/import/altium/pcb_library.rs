@@ -29,7 +29,6 @@ use super::pcb_fold::{altium_make_pad_layer_custom, altium_set_footprint_stackup
 use super::props_utils::read_string;
 use super::AltiumError;
 
-/// `PADSTACK::ALL_LAYERS`, which is `F_Cu`.
 const ALL_LAYERS: PcbLayerId = F_CU;
 
 fn file_not_found(path: &[&str]) -> AltiumError {
@@ -44,8 +43,6 @@ impl AltiumPcb<'_> {
         }
     }
 
-    /// `ALTIUM_PCB::ParseFootprint`. The footprint is built in the board's footprint list, where the record converters
-    /// put their items, and taken out after the last record.
     pub fn parse_footprint(&mut self, lib_file: &mut AltiumPcbCompoundFile, footprint_name: &str) -> Result<Footprint, AltiumError> {
         let footprint = self.board.footprints.len();
         self.board.footprints.push(Footprint::new());
@@ -165,7 +162,6 @@ impl AltiumPcb<'_> {
     }
 }
 
-/// The `isRegionPad` lambda: an unnumbered custom pad with primitives, the outline half of an Altium custom pad.
 fn is_region_pad(pad: &Pad) -> bool {
     pad.number.is_empty()
         && [ALL_LAYERS, F_CU, B_CU]
@@ -173,7 +169,6 @@ fn is_region_pad(pad: &Pad) -> bool {
             .any(|layer| pad.shape(layer) == PadShape::Custom && !pad.padstack.copper_layer(layer).custom_shapes.is_empty())
 }
 
-/// The `commonCopperLayer` lambda.
 fn common_copper_layer(region_pad: &Pad, named_pad: &Pad) -> PcbLayerId {
     if region_pad.is_on_layer(F_CU) && named_pad.is_on_layer(F_CU) {
         F_CU
@@ -184,8 +179,6 @@ fn common_copper_layer(region_pad: &Pad, named_pad: &Pad) -> PcbLayerId {
     }
 }
 
-/// The `mergeRegionPadInto` lambda: the primitives of the region pad move into the named pad's frame, on the common
-/// copper layer. In a normal padstack each of the three layers reads the same primitives, so each is copied three times.
 fn merge_region_pad_into(named_pad: &mut Pad, region_pad: &Pad) {
     let layer = common_copper_layer(region_pad, named_pad);
     altium_make_pad_layer_custom(named_pad, layer, ARC_HIGH_DEF);
@@ -209,15 +202,12 @@ fn merge_region_pad_into(named_pad: &mut Pad, region_pad: &Pad) {
     named_pad.padstack.layer_set = named_pad.padstack.layer_set.or(region_pad.padstack.layer_set);
 }
 
-/// `PAD::GetEffectivePolygon( aLayer, ERROR_INSIDE )` of a pad without a board.
 fn effective_polygon(pad: &Pad, layer: PcbLayerId) -> ShapePolySet {
     let mut polygon = ShapePolySet::new();
     pad.transform_shape_to_polygon(&mut polygon, pad.padstack.effective_layer_for(layer), 0, ARC_HIGH_DEF, ErrorLoc::Inside, ARC_HIGH_DEF);
     polygon
 }
 
-/// Each region pad folds into the closest numbered pad on a shared copper layer whose position lies inside the region's
-/// outline; a numbered pad takes at most one region.
 fn fold_region_pads(footprint: &mut Footprint) {
     let region_pads: Vec<usize> = (0..footprint.pads.len()).filter(|&i| is_region_pad(&footprint.pads[i])).collect();
     let named_pads: Vec<usize> = (0..footprint.pads.len())
@@ -283,14 +273,11 @@ fn shape_ref<'a>(effective: &'a PadEffectiveShape, shapes: &'a PadShapes) -> Sha
     }
 }
 
-/// `PAD::GetEffectiveShape( aLayer )` of a pad without a board: a plated pad flashes wherever `FlashLayer` allows.
 fn effective_shape(pad: &Pad, shapes: &PadShapes, layer: PcbLayerId, board: &Board) -> PadEffectiveShape {
     let flash = pad.attribute != PadAttrib::Pth || pad_flash_layer(pad, layer, |_| true);
     pad.effective_shape(shapes, layer, flash, board)
 }
 
-/// An unnumbered pad that touches a numbered one takes its number, repeated until no pad changes, so that a chain of
-/// shapes jumpers its pads together.
 fn number_jumpered_pads(footprint: &mut Footprint, board: &Board) {
     let shapes: Vec<PadShapes> = footprint.pads.iter().map(|pad| pad.build_effective_shapes(ARC_HIGH_DEF)).collect();
     let mut changes = true;

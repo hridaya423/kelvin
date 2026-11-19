@@ -52,7 +52,6 @@ fn polygon_set(polygons: impl Iterator<Item = (Vec<V2>, Vec<Vec<V2>>)>) -> Shape
     set
 }
 
-/// `PAD::HasHole`.
 pub fn has_hole(pad: &Pad) -> bool {
     pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0
 }
@@ -85,7 +84,6 @@ impl BoardAdapter {
         }
     }
 
-    /// `BOARD_ADAPTER::addText` for a board or footprint text whose owner is the text itself.
     pub fn add_text(&self, text: &Text, footprint: Option<&Footprint>, container: &mut Vec<Object2d>) {
         let pen_width_3du = self.to_3du(text.base.effective_pen_width()) as f32;
         let shown = shown_text(&self.board, footprint, text, 0);
@@ -125,12 +123,10 @@ impl BoardAdapter {
         }
     }
 
-    /// The shapes of `dimension` for its shown text.
     pub fn dimension_shapes_of(&self, dimension: &Dimension, footprint: Option<&Footprint>) -> Vec<DimensionShape> {
         (self.dimension_shapes)(dimension, &shown_text(&self.board, footprint, &dimension.text, 0))
     }
 
-    /// `BOARD_ADAPTER::addShape` for a dimension.
     pub fn add_dimension(&self, dimension: &Dimension, footprint: Option<&Footprint>, container: &mut Vec<Object2d>) {
         self.add_text(&dimension.text, footprint, container);
         let linewidth = self.to_3du(dimension.line_thickness);
@@ -146,7 +142,6 @@ impl BoardAdapter {
         }
     }
 
-    /// `BOARD_ADAPTER::addBarCode`.
     fn add_bar_code(&self, barcode: &crate::pcb::barcode::Barcode, footprint: Option<&Footprint>, container: &mut Vec<Object2d>) {
         let mut shape = ShapePolySet::new();
         barcode.transform_shape_to_polygon(&self.board, footprint, &mut shape, barcode.layer, 0, 0, ErrorLoc::Inside);
@@ -154,7 +149,6 @@ impl BoardAdapter {
         convert_polygon_to_triangles(&mut shape, container, self.biu_to_3d_units_f32());
     }
 
-    /// `BOARD_ADAPTER::addFootprintShapes`.
     pub fn add_footprint_shapes(
         &self,
         footprint: &Footprint,
@@ -203,7 +197,6 @@ impl BoardAdapter {
         Ok(())
     }
 
-    /// `BOARD_ADAPTER::createTrackWithMargin`.
     pub fn create_track_with_margin(&self, track: &BoardTrack, container: &mut Vec<Object2d>, layer: PcbLayerId, margin: i32) {
         match track {
             BoardTrack::Via(via) => {
@@ -220,7 +213,6 @@ impl BoardAdapter {
         }
     }
 
-    /// The `PCB_ARC_T` case of `createTrackWithMargin`.
     fn create_arc_track(&self, arc: &Track, mid: V2, container: &mut Vec<Object2d>, layer: PcbLayerId, margin: i32) {
         let center = calc_arc_center(arc.start, mid, arc.end);
         let radius = center.distance(arc.start).min(f64::from(i32::MAX) / 2.0);
@@ -249,7 +241,6 @@ impl BoardAdapter {
         self.create_arc_segments(center, arc.start, arc_angle, circlesegcount, arc.width + margin * 2, container);
     }
 
-    /// `BOARD_ADAPTER::createPadWithMargin`.
     fn create_pad_with_margin(&self, fp_index: usize, pad_index: usize, container: &mut Vec<Object2d>, layer: PcbLayerId, margin: V2) {
         let pad = &self.board.footprints[fp_index].pads[pad_index];
         let max_error = self.max_error();
@@ -325,7 +316,6 @@ impl BoardAdapter {
         }
     }
 
-    /// `BOARD_ADAPTER::createPadHoleShape`.
     pub fn create_pad_hole_shape(&self, pad: &Pad, container: &mut Vec<Object2d>, inflate_value: i32) {
         if !has_hole(pad) {
             return;
@@ -339,7 +329,6 @@ impl BoardAdapter {
         );
     }
 
-    /// `BOARD_ADAPTER::addPads`.
     pub fn add_pads(&self, fp_index: usize, container: &mut Vec<Object2d>, layer: PcbLayerId) {
         let footprint = &self.board.footprints[fp_index];
         for (pad_index, pad) in footprint.pads.iter().enumerate() {
@@ -367,7 +356,6 @@ impl BoardAdapter {
         }
     }
 
-    /// `BOARD_ADAPTER::createArcSegments`.
     fn create_arc_segments(
         &self,
         centre: V2,
@@ -407,7 +395,6 @@ impl BoardAdapter {
         }
     }
 
-    /// `PCB_SHAPE::GetSolderMaskExpansion` without rules from a `.kicad_dru` file.
     fn shape_solder_mask_expansion(&self, shape: &Shape) -> i32 {
         let mut margin = shape.local_solder_mask_margin.unwrap_or(self.board.design.solder_mask_expansion);
         if margin < 0 && !shape.base.is_solid_fill() {
@@ -416,7 +403,6 @@ impl BoardAdapter {
         margin
     }
 
-    /// `BOARD_ADAPTER::addShape( const PCB_SHAPE* ... )`.
     pub fn add_shape(&self, shape: &Shape, container: &mut Vec<Object2d>, layer: PcbLayerId) -> Result<(), ViewerError> {
         let base = &shape.base;
         let mut line_style = base.stroke.style;
@@ -518,13 +504,11 @@ impl BoardAdapter {
         Ok(())
     }
 
-    /// `BOARD_ADAPTER::addSolidAreasShapes`.
     pub fn add_solid_areas_shapes(&self, zone: &Zone, container: &mut Vec<Object2d>, layer: PcbLayerId) {
         let mut fill = zone.fill_poly_set(layer);
         convert_polygon_to_triangles(&mut fill, container, self.biu_to_3d_units_f32());
     }
 
-    /// `BOARD_ADAPTER::buildPadOutlineAsSegments`.
     pub fn build_pad_outline_as_segments(&self, pad: &Pad, layer: PcbLayerId, container: &mut Vec<Object2d>, width: i32) {
         if pad.shape(layer) == PadShape::Circle {
             let center_3du = self.to_sfvec2f(pad.shape_pos(layer));

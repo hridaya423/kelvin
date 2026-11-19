@@ -30,7 +30,6 @@ fn positive(size: i32) -> Option<i32> {
     (size > 0).then_some(size)
 }
 
-/// `PCB_VIA::GetDrillValue`.
 pub(super) fn drill_value(cx: &Cx, via: &Via) -> i32 {
     let net_name = usize::try_from(via.net).ok().and_then(|code| cx.nets.get(code)).map_or("", String::as_str);
     match cx.legacy {
@@ -39,7 +38,6 @@ pub(super) fn drill_value(cx: &Cx, via: &Via) -> i32 {
     }
 }
 
-/// `BoardCopperLayerCount`: 32 for an item that has no board.
 pub(super) fn copper_layer_count(cx: &Cx) -> i32 {
     if cx.has_board { cx.copper_layer_count } else { 32 }
 }
@@ -61,7 +59,6 @@ impl Parameters {
         }
     }
 
-    /// `PCB_VIA::ValidateViaParameters`.
     fn validate(&self, copper_layer_count: i32) -> Result<(), PropError> {
         let invalid = |message: &str| Err(PropError::Invalid(message.to_string()));
         if self.diameter.is_some_and(|d| d < GEOMETRY_MIN_SIZE) {

@@ -8,7 +8,6 @@ use crate::sch::std_sort;
 use super::LibId;
 use super::pattern_match::{CombinedMatcher, SearchTerm, WildcardAnchored};
 
-/// `FOOTPRINT_INFO`: one footprint of a library as the library adapter lists it.
 pub struct FootprintInfo {
     pub nickname: String,
     pub name: String,
@@ -43,7 +42,6 @@ impl FootprintInfo {
         library == self.nickname
     }
 
-    /// `FOOTPRINT_INFO::GetSearchTerms`.
     fn search_terms(&self) -> Vec<SearchTerm> {
         let mut terms = vec![SearchTerm::new(&self.nickname, 4, false), SearchTerm::new(&self.name, 8, true), SearchTerm::new(&self.lib_id(), 16, true)];
         terms.extend(self.keywords().split([' ', '\t', '\r', '\n']).filter(|word| !word.is_empty()).map(|word| SearchTerm::new(word, 4, false)));
@@ -60,15 +58,12 @@ pub enum Guess {
     Multiple,
 }
 
-/// `FOOTPRINT_LIST`: every footprint of the enabled libraries, sorted by nickname and name.
 pub struct FootprintList {
     items: Vec<FootprintInfo>,
     pub errors: Vec<String>,
 }
 
 impl FootprintList {
-    /// `ReadFootprintFiles` over the libraries of the adapter: each library that reads gives its footprints, and each
-    /// that does not, or each footprint file that does not, gives an error.
     pub fn read(libraries: &[Result<std::sync::Arc<FootprintLibrary>, String>]) -> FootprintList {
         let mut items = Vec::new();
         let mut errors = Vec::new();
@@ -99,7 +94,6 @@ impl FootprintList {
         &self.items
     }
 
-    /// `guessNickname` (cvpcb/readwrite_dlgs.cpp): the nickname of the one library that holds a footprint of the name.
     pub fn guess_nickname(&self, name: &str) -> Guess {
         let mut nicknames = self.items.iter().filter(|info| info.name == name).map(|info| info.nickname.as_str());
         match (nicknames.next(), nicknames.next()) {
@@ -109,7 +103,6 @@ impl FootprintList {
         }
     }
 
-    /// `GetFootprintInfo( aLibNickname, aFootprintName )`.
     pub fn footprint_info_in(&self, nickname: &str, name: &str) -> Option<&FootprintInfo> {
         if name.is_empty() {
             return None;
@@ -117,14 +110,12 @@ impl FootprintList {
         self.items.iter().find(|info| info.nickname == nickname && info.name == name)
     }
 
-    /// `GetFootprintInfo( aFootprintName )`: a name that is not a valid `LIB_ID` finds nothing.
     pub fn footprint_info(&self, id: &str) -> Option<&FootprintInfo> {
         let id = LibId::parse(id, false).ok()?;
         self.footprint_info_in(&id.library, &id.item)
     }
 }
 
-/// `FOOTPRINT_FILTER`: each filter that is set narrows the list; the list keeps its order.
 #[derive(Default)]
 pub struct FootprintFilter {
     footprint_filters: Option<Vec<WildcardAnchored>>,
@@ -155,8 +146,6 @@ impl FootprintFilter {
         self.text = Some(terms.split([' ', '\t', '\r', '\n']).filter(|term| !term.is_empty()).map(CombinedMatcher::new).collect());
     }
 
-    /// `FOOTPRINT_FILTER_IT::FootprintFilterMatch`: the match is case-insensitive, and a filter with a colon sees the
-    /// library nickname too.
     fn footprint_filter_match(&self, info: &FootprintInfo) -> bool {
         let Some(filters) = self.footprint_filters.as_ref().filter(|filters| !filters.is_empty()) else { return true };
         filters.iter().any(|filter| {
@@ -169,7 +158,6 @@ impl FootprintFilter {
         })
     }
 
-    /// The footprints that pass every filter that is set.
     pub fn apply<'a>(&self, list: &'a FootprintList) -> Vec<&'a FootprintInfo> {
         list.items()
             .iter()

@@ -147,7 +147,6 @@ settings_struct! {
 }
 
 impl Eda3dViewerSettings {
-    /// `FindPreset`.
     pub fn find_preset(&self, name: &str) -> Option<&LayerPreset3d> {
         self.layer_presets.0.iter().find(|preset| preset.name == name)
     }
@@ -157,7 +156,6 @@ impl Eda3dViewerSettings {
     }
 }
 
-/// `LAYER_PRESET_3D`: a name with the visible layers and their colours.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayerPreset3d {
     pub name: String,
@@ -166,8 +164,6 @@ pub struct LayerPreset3d {
 }
 
 impl LayerPreset3d {
-    /// `LAYER_PRESET_3D( aName )`: the board layers, the through-hole and SMD models, the references, the footprint
-    /// text and the grid axes, with the default colours of `BOARD_ADAPTER`.
     pub fn new(name: &str) -> LayerPreset3d {
         let mut layers = LayerFlags::new();
         for layer in [
@@ -211,7 +207,6 @@ impl LayerPreset3d {
     }
 }
 
-/// The layer names of `PARAM_LAYER_PRESET_3D`, by layer.
 fn preset_layer_names() -> BTreeMap<i32, String> {
     let mut names: BTreeMap<i32, String> = [
         ("fp_values", LAYER_FP_VALUES),
@@ -252,8 +247,6 @@ fn preset_layer_names() -> BTreeMap<i32, String> {
     names
 }
 
-/// `m_LayerPresets` with `PARAM_LAYER_PRESET_3D`: `presetsToJson`, and `jsonToPresets`, which keeps the presets for a
-/// value that is not a list or is an empty list.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LayerPresets3d(pub Vec<LayerPreset3d>);
 
@@ -307,7 +300,6 @@ impl ParamValue for LayerPresets3d {
 macro_rules! show_user {
     ($($field:ident),*) => {
         impl Eda3dViewerSettings {
-            /// `m_Render.show_user`: the visibility of the 45 user layers.
             pub fn show_user(&self) -> [bool; 45] {
                 [$(self.$field),*]
             }

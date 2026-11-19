@@ -6,7 +6,6 @@ use crate::geom::util::ki_round;
 
 pub type Props = BTreeMap<String, String>;
 
-/// `ALTIUM_PROPS_UTILS::ConvertToKicadUnit`, with the out-of-range flag as the second value.
 pub fn convert_to_kicad_unit_checked(value: f64) -> (i32, bool) {
     let int_limit = (i32::MAX - 10) as f64 / 2.54;
     let out_of_range = !(value >= -int_limit && value <= int_limit);
@@ -18,7 +17,6 @@ pub fn convert_to_kicad_unit(value: f64) -> i32 {
     convert_to_kicad_unit_checked(value).0
 }
 
-/// `wxAtoi`: leading white space, a sign and decimal digits; 0 when nothing reads; the C library saturates.
 pub fn wx_atoi(text: &str) -> i32 {
     let bytes = text.as_bytes();
     let mut i = bytes.iter().position(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)).unwrap_or(bytes.len());
@@ -35,7 +33,6 @@ pub fn wx_atoi(text: &str) -> i32 {
     value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
-/// The longest prefix of `bytes` from `start` that `num_get` reads as a floating-point number, as an end index.
 fn float_prefix_end(bytes: &[u8], start: usize) -> Option<usize> {
     let mut i = start;
     if matches!(bytes.get(i), Some(b'-' | b'+')) {
@@ -73,7 +70,6 @@ fn float_prefix_end(bytes: &[u8], start: usize) -> Option<usize> {
     Some(i)
 }
 
-/// `std::istringstream( text ) >> double` in the classic locale: 0 when no number reads.
 pub fn stream_double(text: &str) -> f64 {
     let bytes = text.as_bytes();
     let start = bytes.iter().position(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)).unwrap_or(bytes.len());
@@ -83,7 +79,6 @@ pub fn stream_double(text: &str) -> f64 {
     }
 }
 
-/// `wxString::ToCDouble`: the whole text must be one number in range.
 pub fn to_c_double(text: &str) -> Option<f64> {
     let bytes = text.as_bytes();
     let start = bytes.iter().position(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)).unwrap_or(bytes.len());
@@ -110,7 +105,6 @@ pub fn read_bool(props: &Props, key: &str, default: bool) -> bool {
     props.get(key).map_or(default, |value| value == "T" || value == "TRUE")
 }
 
-/// `ALTIUM_PROPS_UTILS::ReadKicadUnit`, with the out-of-range flag as the second value.
 pub fn read_kicad_unit_checked(props: &Props, key: &str, default: &str) -> (i32, bool) {
     let value = read_string(props, key, default);
     let Some(prefix) = value.strip_suffix("mil") else { return (0, false) };
@@ -132,7 +126,6 @@ pub fn read_string(props: &Props, key: &str, default: &str) -> String {
     props.get(key).cloned().unwrap_or_else(|| default.to_string())
 }
 
-/// `ALTIUM_PROPS_UTILS::ReadUnicodeString`: each code is a Windows `wchar_t`, so it keeps 16 bits.
 pub fn read_unicode_string(props: &Props, key: &str, default: &str) -> String {
     if props.get("UNICODE").is_some_and(|flag| flag.contains("EXISTS")) {
         if let Some(value) = props.get(&format!("UNICODE__{key}")) {

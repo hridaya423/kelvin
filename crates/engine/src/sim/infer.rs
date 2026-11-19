@@ -10,7 +10,6 @@ use super::model::{
 };
 use super::value::Notation;
 
-/// The `Sim.*` field values that `InferSimModel` fills in.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Inferred {
     pub device_type: String,
@@ -40,7 +39,6 @@ fn convert_notation(units: &str, notation: Notation) -> String {
     }
 }
 
-/// `wxString::Capitalize`.
 fn capitalize(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
@@ -49,7 +47,6 @@ fn capitalize(text: &str) -> String {
     }
 }
 
-/// Reads `.` and `,` as decimal or thousands separators and rewrites the mantissa with a `.` decimal separator.
 fn convert_separators(mantissa: &mut String) -> bool {
     *mantissa = mantissa.replace(' ', "");
     let chars: Vec<char> = mantissa.chars().collect();
@@ -111,7 +108,6 @@ fn group<'t>(captures: &regex::Captures<'t>, index: usize) -> &'t str {
     captures.get(index).map_or("", |m| m.as_str())
 }
 
-/// The value of a numeric field: the mantissa with its fraction digits and the converted exponent prefix.
 fn number_value(captures: &regex::Captures, notation: Notation) -> Option<String> {
     let mut mantissa = group(captures, 1).to_string();
     let exponent = group(captures, 2);
@@ -130,8 +126,6 @@ fn first_char(text: &str) -> &str {
     text.char_indices().nth(1).map_or(text, |(end, _)| &text[..end])
 }
 
-/// `SIM_MODEL::InferSimModel`: the R, L, C, V or I model of a two-pin symbol without a model, or `None`.
-/// `pin_numbers` are the symbol's pins in number order.
 pub fn infer_sim_model(
     prefix: &str,
     pin_numbers: &[String],

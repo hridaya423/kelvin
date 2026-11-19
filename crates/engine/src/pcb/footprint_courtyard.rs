@@ -13,13 +13,10 @@ use super::units::mm_to_iu;
 
 const DEFAULT_COURTYARD_WIDTH_MM: f64 = 0.05;
 
-/// `FOOTPRINT::GetCourtyard( aLayer )` after `BuildCourtyardCaches`. The first outline carries the most common stroke
-/// width of the courtyard shapes, the smallest of equally common ones.
 pub fn courtyard(footprint: &Footprint, layer: PcbLayerId) -> ShapePolySet {
     courtyard_and_flag(footprint, layer).0
 }
 
-/// `FOOTPRINT::GetCourtyard` after `BuildCourtyardCaches`, or `None` when the `MALFORMED_*_COURTYARD` flag is set.
 pub fn courtyard_cache(footprint: &Footprint, layer: PcbLayerId) -> Option<ShapePolySet> {
     let (polygon, well_formed) = courtyard_and_flag(footprint, layer);
     well_formed.then_some(polygon)

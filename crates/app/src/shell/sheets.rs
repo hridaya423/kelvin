@@ -26,7 +26,6 @@ use super::keymap::Action;
 
 const FIT_PIXELS: f64 = 1400.0;
 
-/// One sheet of the hierarchy as the navigator lists it.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct SheetEntry {
     pub name: String,
@@ -35,7 +34,6 @@ pub struct SheetEntry {
     pub path: String,
 }
 
-/// The schematic view: which sheet shows, the navigation history, and the scene handles of the sheet's items.
 pub struct Sheets {
     pub settings: SchematicSettings,
     pub drawing_sheet: DrawingSheet,
@@ -45,15 +43,12 @@ pub struct Sheets {
     pub forward: Vec<usize>,
     pub items: Vec<ItemHandles>,
     pub page_size: V2,
-    /// The groups of the current sheet and the one that the user entered, as `SCH_SELECTION_TOOL::m_enteredGroup`.
     pub groups: Groups,
     pub entered: Option<Kiid>,
     owner: HashMap<u32, usize>,
     backgrounds: HashSet<Handle>,
     nets: Vec<SheetNets>,
-    /// The markers of the last electrical rules check.
     pub markers: Vec<ScreenMarker>,
-    /// `SCH_EDIT_FRAME::GetHighlightedConnection`.
     pub highlighted: String,
     highlights: Vec<NetHighlight>,
 }
@@ -95,8 +90,6 @@ impl Sheets {
         }
     }
 
-    /// Builds the scene of the current sheet in `colors`. Selection shows as scene emphasis, so the world size of a
-    /// pixel, which sizes KiCad's selection shadows, is taken at a page that fills the canvas.
     pub fn build(&mut self, design: &Design, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings) -> Scene {
         let schematic = design.schematic.as_ref().expect("a sheet scene is built for a loaded schematic");
         self.groups = Groups::of(self.screen(schematic));
@@ -113,13 +106,10 @@ impl Sheets {
         built.scene
     }
 
-    /// The current sheet of `schematic`, which may be a proposed version of the design, as a scene, with the user's
-    /// appearance settings `cfg`, the net highlight and the markers of the last check.
     pub fn scene_of(&self, schematic: &Schematic, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings) -> SheetScene {
         self.scene_with(schematic, colors, cfg, HashMap::new())
     }
 
-    /// `scene_of` with the boxes of the groups, whose frames the painter draws.
     fn scene_with(&self, schematic: &Schematic, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings, boxes: HashMap<Kiid, Box2I>) -> SheetScene {
         let mut context = SheetContext::new(schematic, self.current, &self.settings.text_vars);
         context.drawing_sheet = self.drawing_sheet.clone();
@@ -140,12 +130,10 @@ impl Sheets {
         build_sheet_scene(&context, &render, &self.settings, &connectivity)
     }
 
-    /// The index in `items` of the item that drew `handle`.
     pub fn item_of(&self, handle: Handle) -> Option<usize> {
         self.owner.get(&handle.0).copied()
     }
 
-    /// `SetHighlightedConnection` and `UpdateNetHighlighting` on every sheet; an empty name highlights nothing.
     pub fn highlight(&mut self, schematic: &Schematic, project: Option<&Project>, connection: String) {
         self.highlights = if connection.is_empty() { Vec::new() } else { net_highlights(schematic, project.map(|p| &p.file), &self.settings, &connection, false) };
         self.highlighted = connection;
@@ -155,7 +143,6 @@ impl Sheets {
         box_of(scene, &self.items[item].handles)
     }
 
-    /// The box of the items in `ids`, and of the frame of the entered group, whose name tab lies above its members.
     pub fn bounds(&self, scene: &Scene, ids: &HashSet<Kiid>) -> Option<(V2, V2)> {
         (0..self.items.len())
             .filter(|&k| ids.contains(&self.items[k].uuid) || (!ids.is_empty() && self.entered == Some(self.items[k].uuid)))
@@ -163,10 +150,6 @@ impl Sheets {
             .reduce(join)
     }
 
-    /// Selected items draw bright and the rest dims; with no selection everything draws as usual. A selected item's fill
-    /// stays as it is, as KiCad keeps it translucent, so it does not cover the item's pins and text. The frame of a
-    /// group shows while the group is selected on its own or entered (`draw( SCH_GROUP )`), and the members of a
-    /// selected group draw bright with it.
     pub fn emphasize(&self, scene: &mut Scene, selected: &HashSet<Kiid>) {
         let any = self.items.iter().any(|item| selected.contains(&item.uuid));
         scene.dim_normal = any;
@@ -214,7 +197,6 @@ impl Sheets {
         true
     }
 
-    /// The sheet that the sheet item `sheet` on the current sheet shows.
     pub fn child(&self, sheet: Kiid) -> Option<usize> {
         let path = format!("{}/{sheet}", self.entries[self.current].path);
         self.entries.iter().position(|e| e.path == path)
@@ -230,20 +212,17 @@ impl Sheets {
         screen_of(schematic, self.current)
     }
 
-    /// The current sheet when it holds one of `ids`, else the first sheet that does.
     pub fn holding(&self, schematic: &Schematic, ids: &HashSet<Kiid>) -> Option<usize> {
         let holds = |k: usize| screen_of(schematic, k).items.iter().any(|item| ids.contains(&item.uuid()));
         if holds(self.current) { Some(self.current) } else { (0..self.entries.len()).find(|&k| holds(k)) }
     }
 
-    /// The sheets in page-number order.
     pub fn page_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.entries.len()).collect();
         order.sort_by(|&a, &b| compare_page_num(&self.entries[a].page, &self.entries[b].page));
         order
     }
 
-    /// The sheet `step` places away from the current one in page-number order.
     pub fn by_page(&self, step: isize) -> Option<usize> {
         let order = self.page_order();
         let at = order.iter().position(|&k| k == self.current)? as isize + step;
@@ -263,14 +242,11 @@ fn screen_of(schematic: &Schematic, sheet: usize) -> &Screen {
     &schematic.screens[schematic.hierarchy[sheet].screen].screen
 }
 
-/// Whether the item with `id` on the current sheet is a sheet, for enter on double click.
 pub fn is_sheet(schematic: &Schematic, sheets: &Sheets, id: Kiid) -> bool {
     sheets.screen(schematic).sheets().any(|s| s.uuid == id)
 }
 
 impl State {
-    /// `SCH_EDITOR_CONTROL::ToggleHiddenPins` and the other appearance toggles of the schematic editor: the setting
-    /// flips and the sheet draws again. False for another action.
     pub fn toggle_appearance(&mut self, action: Action) -> bool {
         let cfg = &mut self.ui.eeschema;
         let flag = match action {
@@ -288,8 +264,6 @@ impl State {
         true
     }
 
-    /// The check mark of a toggle, as `SCH_EDIT_FRAME::setupUIConditions` gives it to the menu; none for an action
-    /// that is not a toggle.
     pub fn checked(&self, action: Action) -> Option<bool> {
         let cfg = &self.ui.eeschema;
         Some(match action {
@@ -304,8 +278,6 @@ impl State {
         })
     }
 
-    /// `SendCrossProbeNetName` of the board's net highlight, and the `$NET:` command that the schematic editor runs
-    /// on it: the connection of that net is highlighted on every sheet, and nothing when the board highlights no net.
     pub(super) fn cross_probe_net(&mut self) {
         let name = self.net.and_then(|code| self.doc.nets.iter().find(|n| n.code == code)).map(|n| n.name.clone()).unwrap_or_default();
         let (Some(engine), Some(sheets)) = (&self.engine, self.sheets.as_mut()) else { return };
@@ -320,7 +292,6 @@ impl State {
     }
 }
 
-/// Shows the schematic at the first sheet whose screen holds an item that `wanted` accepts, for a snapshot scene.
 pub(super) fn show_sheet_with(s: &mut State, wanted: fn(&Screen, &SchItem) -> bool) {
     s.set_view(View::Schematic);
     let schematic = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref());

@@ -142,7 +142,6 @@ pub enum Type {
     Rawspice,
 }
 
-/// `TYPE_ITERATOR`: every type in declaration order.
 pub const ALL_TYPES: [Type; 107] = [
     Type::None,
     Type::R,
@@ -305,7 +304,6 @@ pub struct SpiceInfo {
     pub version: &'static str,
 }
 
-/// `SIM_MODEL::DeviceInfo`.
 pub fn device_info(device_type: DeviceType) -> DeviceInfo {
     match device_type {
         DeviceType::None => DeviceInfo { field_value: "", description: "", show_in_menu: true },
@@ -337,7 +335,6 @@ pub fn device_info(device_type: DeviceType) -> DeviceInfo {
     }
 }
 
-/// `SIM_MODEL::TypeInfo`.
 pub fn type_info(model_type: Type) -> TypeInfo {
     match model_type {
         Type::None => TypeInfo { device_type: DeviceType::None, field_value: "", description: "" },
@@ -450,7 +447,6 @@ pub fn type_info(model_type: Type) -> TypeInfo {
     }
 }
 
-/// `SIM_MODEL::SpiceInfo`.
 pub fn spice_info(model_type: Type) -> SpiceInfo {
     match model_type {
         Type::R => SpiceInfo { item_type: "R", model_type: "", ..SpiceInfo::default() },

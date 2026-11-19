@@ -24,7 +24,6 @@ impl From<String> for Value {
     }
 }
 
-/// The operators of `BIN_OP_DATA::op`: KiCad stores `<=`, `>=`, `==` and `!=` as the codes 1 to 4.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Op {
     Add,
@@ -41,8 +40,6 @@ pub enum Op {
     Ne,
 }
 
-/// `fast_float::from_chars` over the whole string: no sign `+`, no white space, the special values `nan`, `inf` and
-/// `infinity` in any case.
 pub fn parse_double(text: &str) -> Option<f64> {
     if text.starts_with('+') || text.starts_with("-+") {
         return None;
@@ -55,7 +52,6 @@ pub fn parse_double(text: &str) -> Option<f64> {
     text.parse().ok()
 }
 
-/// `VALUE_UTILS::ToDouble`.
 pub fn to_double(value: &Value) -> Result<f64, String> {
     match value {
         Value::Number(number) => Ok(*number),
@@ -63,7 +59,6 @@ pub fn to_double(value: &Value) -> Result<f64, String> {
     }
 }
 
-/// `VALUE_UTILS::ToString`.
 pub fn to_string(value: &Value) -> String {
     match value {
         Value::Text(text) => text.clone(),
@@ -71,7 +66,6 @@ pub fn to_string(value: &Value) -> String {
     }
 }
 
-/// `VALUE_UTILS::ToString` of a number: a whole number within the tolerance without decimals, else `fmt::format( "{}" )`.
 pub fn number_to_string(num: f64) -> String {
     let rounded = num.round();
     if (num - rounded).abs() < 1e-10 && rounded.abs() < 1e15 {
@@ -80,7 +74,6 @@ pub fn number_to_string(num: f64) -> String {
     fmt_shortest(num)
 }
 
-/// `fmt::format( "{}", double )`: the shortest form that reads back, with an exponent below 1e-4 and from 1e16.
 pub fn fmt_shortest(num: f64) -> String {
     if num.is_nan() {
         return if num.is_sign_negative() { "-nan" } else { "nan" }.to_string();
@@ -97,7 +90,6 @@ pub fn fmt_shortest(num: f64) -> String {
     format!("{mantissa}e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs())
 }
 
-/// `printf( "%g" )`: six significant digits, an exponent below 1e-4 and from 1e6, no trailing zeros.
 pub fn printf_g(num: f64) -> String {
     if num.is_nan() {
         return if num.is_sign_negative() { "-nan" } else { "nan" }.to_string();
@@ -121,12 +113,10 @@ pub fn printf_g(num: f64) -> String {
     format!("{}e{}{:02}", strip(mantissa), if exp < 0 { '-' } else { '+' }, exp.abs())
 }
 
-/// `VALUE_UTILS::ToChar`: the first character of the string form, or a space.
 pub fn to_char(value: &Value) -> char {
     to_string(value).chars().next().unwrap_or(' ')
 }
 
-/// `VALUE_UTILS::IsTruthy`.
 pub fn is_truthy(value: &Value) -> bool {
     match value {
         Value::Number(number) => *number != 0.0,
@@ -134,7 +124,6 @@ pub fn is_truthy(value: &Value) -> bool {
     }
 }
 
-/// `VALUE_UTILS::ArithmeticOp`.
 pub fn arithmetic_op(left: &Value, right: &Value, op: Op) -> Result<Value, String> {
     let left = to_double(left)?;
     let right = to_double(right)?;
@@ -157,7 +146,6 @@ pub fn arithmetic_op(left: &Value, right: &Value, op: Op) -> Result<Value, Strin
     })
 }
 
-/// `VALUE_UTILS::ConcatStrings`.
 pub fn concat_strings(left: &Value, right: &Value) -> Value {
     Value::Text(to_string(left) + &to_string(right))
 }

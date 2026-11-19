@@ -17,32 +17,24 @@ use super::model::{
 use super::value::Notation;
 use super::{Reporter, Severity, SimError};
 
-/// `SIM_LIBRARY::MODEL` with its own model: the base model name and the model.
 pub struct LibModel {
     pub name: String,
     pub model: SimModel,
 }
 
-/// The symbol data that `SIM_LIB_MGR::CreateModel( aSheetPath, aSymbol, ... )` reads.
 pub struct SymbolModelInput<'a> {
-    /// The Reference, Value and `Sim.*` fields, copied as user fields with their shown text.
     pub fields: Vec<SimField>,
     pub prefix: &'a str,
-    /// `SCH_SYMBOL::GetPins( nullptr )`: the pin numbers of the unit of the current sheet.
     pub unit_pin_numbers: Vec<String>,
-    /// `SCH_SYMBOL::GetAllLibPins()`: the numbers of every library pin.
     pub lib_pin_numbers: Vec<String>,
 }
 
-/// `SIM_LIB_MGR`: the libraries that the models of one export read, by resolved path.
 pub struct SimLibMgr {
     project_dir: Option<PathBuf>,
     environment: Environment,
     pub libraries: BTreeMap<String, SimLibrary>,
 }
 
-/// The variables that `ExpandEnvVarSubstitutions( aPath, aProject )` sees: the project's text variables and
-/// `KIPRJMOD`, then the process environment.
 pub fn sim_environment(text_variables: &BTreeMap<String, String>, project_dir: Option<&Path>) -> Environment {
     let mut environment = Environment::from_process();
     for (name, value) in text_variables {
@@ -59,18 +51,14 @@ fn full_path(path: &Path) -> String {
 }
 
 impl SimLibMgr {
-    /// A manager for a project in `project_dir`; without a project, relative paths resolve against the working
-    /// directory. The environment holds the project's text variables and `KIPRJMOD`.
     pub fn new(project_dir: Option<PathBuf>, environment: Environment) -> SimLibMgr {
         SimLibMgr { project_dir, environment, libraries: BTreeMap::new() }
     }
 
-    /// `ExpandEnvVarSubstitutions( aPath, aProject )`.
     pub fn expand(&self, path: &str) -> String {
         self.environment.expand(path, false)
     }
 
-    /// `PROJECT::AbsolutePath`.
     fn project_absolute_path(&self, path: &str) -> String {
         let path = Path::new(path);
         if path.is_absolute() {
@@ -82,8 +70,6 @@ impl SimLibMgr {
         }
     }
 
-    /// `FILENAME_RESOLVER::ResolvePath( aFileName, wxEmptyString, ... )` for a project, without embedded files
-    /// and path aliases.
     fn resolve_path(&self, file_name: &str) -> String {
         if file_name.is_empty() {
             return String::new();
@@ -117,8 +103,6 @@ impl SimLibMgr {
         String::new()
     }
 
-    /// `ResolveFile( aFileName, &Pgm().GetLocalEnvVariables(), aProject )` (`common/env_paths.cpp`): an absolute
-    /// name, else the first existing file under the project directory or under a KiCad path variable, else empty.
     pub fn resolve_file(&self, file_name: &str) -> String {
         let create_file_path = |path: &str| {
             let mut path = path.to_string();
@@ -140,7 +124,6 @@ impl SimLibMgr {
             .unwrap_or_default()
     }
 
-    /// `SIM_LIB_MGR::ResolveLibraryPath`.
     pub fn resolve_library_path(&self, library_path: &str, reporter: &mut Reporter) -> String {
         let resolved = self.resolve_path(library_path);
         if !resolved.is_empty() && Path::new(&resolved).is_absolute() {
@@ -170,7 +153,6 @@ impl SimLibMgr {
         library_path.to_string()
     }
 
-    /// `SIM_LIB_MGR::ResolveEmbeddedLibraryPath`: a library that another library includes, relative to it.
     pub fn resolve_embedded_library_path(&self, lib_path: &str, relative_lib: &str, reporter: &mut Reporter) -> String {
         let mut full = lib_path.to_string();
         if !Path::new(lib_path).is_absolute() && !relative_lib.is_empty() {
@@ -184,8 +166,6 @@ impl SimLibMgr {
         self.resolve_library_path(&full, reporter)
     }
 
-    /// `SIM_LIB_MGR::CreateModel( aSheetPath, aSymbol, aResolve, aDepth, ... )`: infers an R, L, C, V or I model
-    /// when the fields name none.
     pub fn create_symbol_model(&mut self, input: SymbolModelInput, resolve: Resolve, depth: i32, reporter: &mut Reporter) -> Result<LibModel, SimError> {
         let SymbolModelInput { mut fields, prefix, mut unit_pin_numbers, mut lib_pin_numbers } = input;
         unit_pin_numbers.sort();
@@ -209,7 +189,6 @@ impl SimLibMgr {
         Ok(model)
     }
 
-    /// `SIM_LIB_MGR::CreateModel( aFields, aResolve, aDepth, aPins, aReporter )`.
     pub fn create_model_from_fields(
         &mut self,
         fields: &[SimField],
@@ -227,7 +206,6 @@ impl SimLibMgr {
         Ok(LibModel { name: base_model_name, model })
     }
 
-    /// `SIM_LIB_MGR::CreateModel( aLibraryPath, aBaseModelName, ... )`.
     #[allow(clippy::too_many_arguments)]
     pub fn create_library_model(
         &mut self,

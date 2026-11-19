@@ -19,12 +19,10 @@ pub enum Tab {
     Objects,
 }
 
-/// The board's appearance as the panel sets it and the `.kicad_prl` keeps it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Appearance {
     pub tab: Tab,
     pub options_open: bool,
-    /// The user visibility layers that are hidden.
     pub hidden: HashSet<i32>,
     pub opacity: Opacity,
     pub high_contrast: HighContrastMode,
@@ -60,18 +58,15 @@ pub fn mode_index(mode: HighContrastMode) -> i64 {
     }
 }
 
-/// The value of a 0 to 100 opacity slider as `onObjectOpacitySlider` stores it: a float.
 pub fn slider_opacity(percent: u8) -> f64 {
     f64::from(f32::from(percent) / 100.0)
 }
 
-/// What `syncObjectSettings` shows on a slider: `opacity * 100`, truncated to an integer.
 pub fn slider_percent(opacity: f64) -> u8 {
     (opacity * 100.0) as u8
 }
 
 impl Appearance {
-    /// The settings of the open project, read through the `layers` query as an agent reads them.
     pub fn from_engine(engine: &Engine) -> Appearance {
         let layers = engine.query("layers", &serde_json::json!({})).expect("the layers query answers");
         let items: Vec<String> = layers["visible_items"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
@@ -93,8 +88,6 @@ impl Appearance {
         !self.hidden.contains(&layer)
     }
 
-    /// `onObjectVisibilityChanged`: Footprint Text drags References and Values along, and showing either of those shows
-    /// Footprint Text again.
     pub fn set_visible(&mut self, layer: i32, visible: bool) {
         let mut set = |l: i32| {
             if visible {
@@ -123,7 +116,6 @@ impl Appearance {
     }
 }
 
-/// The field of `PCB_DISPLAY_OPTIONS` that an object row's slider sets.
 fn opacity_field(o: &mut Opacity, layer: i32) -> Option<&mut f64> {
     match layer {
         LAYER_TRACKS => Some(&mut o.tracks),
@@ -136,9 +128,6 @@ fn opacity_field(o: &mut Opacity, layer: i32) -> Option<&mut f64> {
     }
 }
 
-/// Writes the board keys of the `.kicad_prl` that the panel sets, as `PCB_EDIT_FRAME::SaveProjectLocalSettings` does
-/// on a save: the visible layers and objects, the active layer, the opacities and the inactive-layer mode. Returns the
-/// file when its content changed.
 pub fn save_local(engine: &mut Engine, appearance: &Appearance, layers: &[LayerRow], active: i32) -> Result<Option<PathBuf>, String> {
     let Some(project) = engine.project.as_mut() else { return Ok(None) };
     let existed = project.local_settings.is_some();

@@ -31,8 +31,6 @@ fn errors(drc: &DrcBoard, violations: &[Violation]) -> Vec<&'static str> {
     violations.iter().filter(|v| v.severity(&drc.design) == Severity::Error).map(|v| v.code.settings_key()).collect()
 }
 
-/// The regression fixture of these tests: load, refill the zones, ignore the routine checks, and count the errors
-/// of `code`. Returns a line for each board whose count differs.
 fn regression(boards: &[(&str, usize)], extra_ignores: &[DrcCode], code: DrcCode) -> Vec<String> {
     let mut failures = Vec::new();
     for &(name, expected) in boards {
@@ -131,7 +129,6 @@ fn skew() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// `runInlineSkewRule`: one `skew` rule within the diff pairs of `diff_pair_uncoupled_tuning_drc`.
 fn inline_skew_rule(min: &str, max: &str, subdir: &str) -> usize {
     let dir = std::env::temp_dir().join(subdir);
     std::fs::create_dir_all(&dir).expect("create the rule directory");

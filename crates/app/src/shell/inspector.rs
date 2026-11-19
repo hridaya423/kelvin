@@ -30,12 +30,10 @@ const VISIBLE_ROWS: f32 = 20.0;
 const MIN_ROWS: f32 = 3.0;
 const FIELD: &str = "inspector-field";
 
-/// The row of a property in the list, which a scroll request reveals.
 pub fn row_key(name: &str) -> String {
     format!("prop-{name}")
 }
 
-/// The pressable line of a property: it takes focus and anchors the list and the colour picker.
 pub fn cell_key(name: &str) -> String {
     format!("prop-cell-{name}")
 }
@@ -103,7 +101,6 @@ fn value(s: &State, p: &Property, ink: Color, c: &Colors) -> El {
     }
 }
 
-/// Enter commits and keeps the row current, Escape restores the value, Tab and Shift+Tab commit and move on.
 fn field_keys(s: &mut State, name: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match ev.key {
         Key::Enter => {
@@ -118,7 +115,6 @@ fn field_keys(s: &mut State, name: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// Enter opens the editor, Space flips a toggle or opens the editor, Tab and Shift+Tab move between editable rows.
 fn cell_keys(s: &mut State, name: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match &ev.key {
         Key::Enter => s.begin_edit(name, tx),
@@ -253,7 +249,6 @@ fn title(s: &State, sel: &Selection, c: &Colors) -> El {
         )
 }
 
-/// The inspector: the property list scrolls, and shrinks to `MIN_ROWS` rows when the right column is short.
 pub fn view(s: &State, sel: &Selection) -> El {
     let c = &s.theme.c;
     let count = entries(sel).count();
@@ -273,7 +268,6 @@ pub fn view(s: &State, sel: &Selection) -> El {
         .child(face(col(), "inspector-face").shrink().child(title(s, sel, c)).children(list).children(actions))
 }
 
-/// The open list or colour picker of the edited row, mounted at the root above the panels.
 pub fn overlay(s: &State) -> Option<El> {
     let d = &s.ui.inspect;
     let name = d.row.as_deref()?;

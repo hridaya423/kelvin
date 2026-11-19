@@ -26,7 +26,6 @@ pub struct Out<'b> {
     pub copper_layer_count: Option<i32>,
     pub board_layers: Option<Lset>,
     pub nets: &'b [String],
-    /// The board items in a locked group or tuning pattern at any depth: `BOARD_ITEM::IsLocked` holds for them.
     pub group_locked: std::collections::HashSet<Kiid>,
     pub legacy: Option<&'b super::legacy_settings::LegacySettings>,
     pub board: Option<&'b super::board::Board>,
@@ -56,7 +55,6 @@ pub fn xy(point: V2) -> String {
     format_internal_units_xy(point.x, point.y)
 }
 
-/// `formatInternalUnits( aCoord, aParentFP )`: a point relative to its footprint.
 pub fn fp_xy(point: V2, frame: Option<&FpFrame>) -> String {
     match frame {
         Some(frame) => xy(rotate_point(point - frame.pos, -frame.orient)),

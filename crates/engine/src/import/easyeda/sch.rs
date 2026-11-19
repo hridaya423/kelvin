@@ -17,15 +17,12 @@ use super::sch_parser::{lib_params, SchParser};
 use super::structs::{document_schematics, document_sym_c_para, DocType, Document};
 use super::{zip, IoError};
 
-/// What `FindSchFileInStream` found: the JSON, its document and its type.
 pub struct SchFile {
     pub json: Value,
     pub doc: Document,
     pub doc_type: DocType,
 }
 
-/// `FindSchFileInStream`: the first schematic sheet, schematic list or symbol in a `.json` file or in a `.zip`
-/// archive, searched depth first.
 pub fn find_sch_file_in_stream(name: &str, bytes: &[u8]) -> Result<Option<SchFile>, IoError> {
     let lower = name.to_lowercase();
     if lower.ends_with(".json") {
@@ -55,7 +52,6 @@ fn find_or_fail(path: &Path) -> Result<SchFile, IoError> {
     read_sch_file(path)?.ok_or_else(|| IoError(format!("Unable to find a valid schematic file in '{}'", path.display())))
 }
 
-/// `SCH_IO_EASYEDA::CanReadSchematicFile` and `CanReadLibrary`.
 pub fn can_read_schematic_file(path: &Path) -> bool {
     let lower = path.to_string_lossy().to_lowercase();
     if !lower.ends_with(".json") && !lower.ends_with(".zip") {
@@ -64,12 +60,10 @@ pub fn can_read_schematic_file(path: &Path) -> bool {
     matches!(read_sch_file(path), Ok(Some(_)))
 }
 
-/// A JSON error is a `std::exception`, which the plugin wraps; its own `IO_ERROR`s pass through.
 fn wrap_json_error(error: IoError, wrap: impl FnOnce(&str) -> String) -> IoError {
     if error.0.starts_with("[json.exception") { IoError(wrap(&error.0)) } else { error }
 }
 
-/// The schematic sheets of a schematic document, each with the document of its `dataStr`.
 fn sheet_documents(json: &Value) -> Result<Vec<(Document, Document)>, IoError> {
     let mut sheets = Vec::new();
     for sub_doc in document_schematics(json)?.unwrap_or_default() {
@@ -82,7 +76,6 @@ fn sheet_documents(json: &Value) -> Result<Vec<(Document, Document)>, IoError> {
     Ok(sheets)
 }
 
-/// The `LIB` shapes of the sheets: the first line split at `~`, and the remaining lines.
 fn lib_shapes(shapes: &[String]) -> Vec<(Vec<String>, Vec<String>)> {
     let mut libs = Vec::new();
     for shap in shapes {
@@ -103,7 +96,6 @@ fn lib_shapes(shapes: &[String]) -> Vec<(Vec<String>, Vec<String>)> {
     libs
 }
 
-/// The reference text up to its first digit, as the library import leaves it.
 fn clear_reference_number(symbol: &mut LibSymbol) {
     let field = symbol.field_mut(FieldId::Reference).expect("a library symbol has its mandatory fields");
     let reference: String = field.text.text.chars().take_while(|c| !c.is_ascii_digit()).collect();
@@ -114,7 +106,6 @@ fn symbol_c_para(file: &SchFile) -> Result<Option<BTreeMap<String, String>>, IoE
     Ok(document_sym_c_para(&file.json)?.or_else(|| file.doc.head.c_para.clone()))
 }
 
-/// `loadSymbol`.
 fn load_symbol_from(file: &SchFile, alias_name: &str) -> Result<Option<LibSymbol>, IoError> {
     let mut parser = SchParser::default();
     let mut names_counter = BTreeMap::new();
@@ -148,7 +139,6 @@ fn load_symbol_from(file: &SchFile, alias_name: &str) -> Result<Option<LibSymbol
     }
 }
 
-/// `SCH_IO_EASYEDA::LoadSymbol`.
 pub fn load_symbol(path: &Path, alias_name: &str) -> Result<Option<LibSymbol>, IoError> {
     let file = find_or_fail(path)?;
     load_symbol_from(&file, alias_name).map_err(|error| {
@@ -176,7 +166,6 @@ fn symbol_names(file: &SchFile) -> Result<Vec<String>, IoError> {
     Ok(names)
 }
 
-/// `SCH_IO_EASYEDA::EnumerateSymbolLib` for names.
 pub fn enumerate_symbol_lib(path: &Path) -> Result<Vec<String>, IoError> {
     let file = find_or_fail(path)?;
     symbol_names(&file).map_err(|error| {
@@ -184,7 +173,6 @@ pub fn enumerate_symbol_lib(path: &Path) -> Result<Vec<String>, IoError> {
     })
 }
 
-/// `SCH_IO_EASYEDA::EnumerateSymbolLib` for symbols.
 pub fn enumerate_symbols(path: &Path) -> Result<Vec<LibSymbol>, IoError> {
     let file = find_or_fail(path)?;
     let wrap = |error| wrap_json_error(error, |what| format!("Error enumerating symbol library '{}': {what}", path.display()));
@@ -197,8 +185,6 @@ pub fn enumerate_symbols(path: &Path) -> Result<Vec<LibSymbol>, IoError> {
     Ok(symbols)
 }
 
-/// `SCH_IO_EASYEDA::LoadSchematicFile` of a one-sheet schematic into a new root screen, with
-/// `UpdateAllScreenReferences` of the root sheet.
 pub fn load_schematic_file(path: &Path) -> Result<Screen, IoError> {
     let mut screen = Screen::new();
     let file = find_or_fail(path)?;

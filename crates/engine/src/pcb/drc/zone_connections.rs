@@ -20,8 +20,6 @@ use super::geometry::flash_layer;
 use super::item_props::is_teardrop_area;
 use super::provider::{cn_item, item_of, DrcRun};
 
-/// `CONNECTIVITY_DATA::GetConnectedItems( aItem, EXCLUDE_ZONES )` on the built connectivity: the cluster of the
-/// item's net that holds it, zones left out.
 fn connected_items_without_zones(run: &DrcRun, item: ItemId) -> BTreeSet<ItemId> {
     let pcb = run.board.board;
     let algo = &run.board.connectivity.algo;

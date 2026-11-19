@@ -13,27 +13,6 @@ use kelvin_engine::pcb::shape::{poly_set_vertices, EdaShape, ShapeType};
 use kelvin_engine::pcb::textbox::TextBox;
 use kelvin_engine::pcb::zone::Zone;
 
-/// The board as KiCad's unpack of each item gives it back:
-/// - `UnpackPolyLine` builds each chain again: `Append` drops a point that repeats the one before, an arc is
-///   approximated again from its start, mid and end, and `SetClosed` merges a last point that repeats the first.
-/// - `SetArcGeometry` takes the arc centre from the start, `GetArcMid` and the end, so the centre that a footprint's
-///   rotation rounded is computed again.
-/// - A shape's or a zone's orphaned net (-1) packs as the name "", which `FindNet` gives as the unconnected net 0
-///   (`PCB_SHAPE::operator==` does not compare nets).
-/// - `PCB_TEXTBOX::Serialize` does not pack the stroke, so a text box and a table cell keep the stroke of a new one.
-///   It packs a polygon as its first corner and its end, and `Deserialize` makes a rectangle of them.
-/// - `ZONE::Deserialize` does not read the lock, and reads the copper settings only for a copper zone, so a rule area
-///   keeps those of a new zone. A zone that a footprint holds starts as a rule area (`ZONE::ZONE`). The islands of
-///   the fill and the hatch smoothing level are not packed, and a zone that is not filled is unfilled (`UnFill`).
-/// - `FOOTPRINT::Serialize` splits each net tie group at commas and white space, and `Deserialize` joins the pad
-///   numbers with ", ". `FOOTPRINT::Deserialize` does not read the component classes, the groups or the file format
-///   version at load, and `PackEmbeddedFiles` leaves out a file without data.
-/// - `PADSTACK::Serialize` packs the shape and the custom shapes of each copper layer, the zone settings of the
-///   default layer only, and the trapezoid delta of a trapezoid only. `PCB_SHAPE::Serialize` does not pack the proxy
-///   flag of a custom shape.
-///
-/// One difference is Kelvin's: prost does not encode a double that equals 0.0, so a -0.0 of a 3D model comes back
-/// as 0.0, where KiCad's protobuf keeps the sign.
 pub fn deserialized(board: &Board) -> Board {
     let mut board = board.clone();
     board.drawings.iter_mut().for_each(deserialized_drawing);
@@ -152,7 +131,6 @@ fn deserialized_chain(chain: &mut LineChain) {
     *chain = new;
 }
 
-/// The text render caches, which no message packs, cleared.
 pub fn without_render_caches(drawing: &Drawing) -> Drawing {
     let mut drawing = drawing.clone();
     match &mut drawing {

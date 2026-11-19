@@ -28,13 +28,10 @@ pub const GNL_OPT_KICAD: u32 = 1 << 5;
 pub const GNL_OPT_BOM: u32 = 1 << 6;
 pub const GNL_ALL: u32 = GNL_LIBRARIES | GNL_SYMBOLS | GNL_PARTS | GNL_HEADER | GNL_NETS;
 
-/// The state of `NETLIST_EXPORTER_XML` while it builds one tree.
 pub struct XmlExporter<'n, 'a> {
     n: &'n Netlist<'a>,
     references_found: HashSet<String>,
-    /// `m_libParts`, ordered by `LIB_ID`: the screen and cache key of the first symbol seen for each.
     lib_parts: BTreeMap<(String, String), (usize, String)>,
-    /// `m_sheetComponentClasses`.
     sheet_classes: Vec<(Vec<Kiid>, Vec<String>)>,
 }
 
@@ -49,7 +46,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         &self.n.graph
     }
 
-    /// `NETLIST_EXPORTER_XML::makeRoot`.
     pub fn make_root(&mut self, ctl: u32) -> XNode {
         let mut root = XNode::new("export", "");
         root.attr("version", "E");
@@ -79,7 +75,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         root
     }
 
-    /// `NETLIST_EXPORTER_BASE::findNextSymbol` with its `m_libParts` record.
     fn find_next_symbol(&mut self, s: SymbolRef<'a>, sheet: usize) -> bool {
         let Some(lib) = self.n.find_next_symbol(&mut self.references_found, s, sheet) else { return false };
         let id = (lib.lib_id.lib_nickname.clone(), lib.lib_id.item_name.clone());
@@ -95,7 +90,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         self.n.design.symbol_text(screen, symbol, text, sheet, 0)
     }
 
-    /// `NETLIST_EXPORTER_XML::addSymbolFields`.
     fn add_symbol_fields(&self, node: &mut XNode, s: SymbolRef<'a>, sheet: usize) {
         let d = self.n.design;
         let (mut value, mut footprint, mut datasheet, mut description) = (String::new(), String::new(), String::new(), String::new());
@@ -166,7 +160,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         }
     }
 
-    /// `NETLIST_EXPORTER_XML::makeSymbols`.
     fn make_symbols(&mut self, ctl: u32) -> XNode {
         let d = self.n.design;
         let mut components = XNode::new("components", "");
@@ -376,8 +369,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         }
     }
 
-    /// `SCH_SYMBOL::GetComponentClassNames`: the classes of the symbol's fields and of the directive labels of the
-    /// rule areas that hold it.
     fn symbol_component_classes(&self, s: SymbolRef<'a>, sheet: usize) -> Vec<String> {
         let mut names: Vec<String> = s
             .2
@@ -394,8 +385,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         names
     }
 
-    /// The box of the symbol's position and pins. KiCad's `GetBoundingBox` also covers the body, the pin texts and
-    /// the fields; the two agree for a symbol that lies wholly inside or outside a rule area.
     fn symbol_box(&self, s: SymbolRef<'a>, sheet: usize) -> (V2, V2) {
         let graph = self.graph();
         let pins = symbol_pins(&graph.table, self.n.design, s.0, s.1, s.2, sheet);
@@ -414,8 +403,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             .collect()
     }
 
-    /// `NETLIST_EXPORTER_XML::getSheetComponentClasses`: the path of each sheet that a rule area holds, with the
-    /// classes of the area's directive labels. The sheet's box is its body; KiCad's also covers its fields.
     fn sheet_component_classes(&self) -> Vec<(Vec<Kiid>, Vec<String>)> {
         let d = self.n.design;
         let mut classes = Vec::new();
@@ -437,7 +424,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         classes
     }
 
-    /// `getComponentClassNamesForAllSymbolUnits`.
     fn component_class_names(&self, s: SymbolRef<'a>, sheet: usize) -> Vec<String> {
         let d = self.n.design;
         let mut names: Vec<String> = self.symbol_component_classes(s, sheet);
@@ -465,7 +451,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         names
     }
 
-    /// `NETLIST_EXPORTER_XML::makeGroups`.
     fn make_groups(&self) -> XNode {
         let d = self.n.design;
         let mut groups = XNode::new("groups", "");
@@ -509,7 +494,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         groups
     }
 
-    /// `NETLIST_EXPORTER_XML::makeVariants`.
     fn make_variants(&self) -> XNode {
         let mut variants = XNode::new("variants", "");
         for name in self.n.variant_names() {
@@ -523,7 +507,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         variants
     }
 
-    /// `NETLIST_EXPORTER_XML::makeDesignHeader`.
     fn make_design_header(&self) -> XNode {
         let d = self.n.design;
         let mut design = XNode::new("design", "");
@@ -556,7 +539,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         design
     }
 
-    /// `NETLIST_EXPORTER_XML::makeLibraries`.
     fn make_libraries(&self, libraries: &BTreeSet<String>) -> XNode {
         let mut xlibs = XNode::new("libraries", "");
         for nickname in libraries {
@@ -569,7 +551,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         xlibs
     }
 
-    /// `NETLIST_EXPORTER_XML::makeLibParts`, with the library nicknames it collects.
     fn make_lib_parts(&self) -> (XNode, BTreeSet<String>) {
         let d = self.n.design;
         let mut parts = XNode::new("libparts", "");
@@ -618,7 +599,6 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         (parts, libraries)
     }
 
-    /// `NETLIST_EXPORTER_XML::makeListOfNets`.
     fn make_list_of_nets(&self, ctl: u32) -> XNode {
         let graph = self.graph();
         let d = self.n.design;
@@ -716,13 +696,11 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
     }
 }
 
-/// Inserts after the equal keys, as `std::multiset::insert` does.
 fn insert_multi<'a>(list: &mut Vec<(String, SymbolRef<'a>)>, entry: (String, SymbolRef<'a>)) {
     let at = list.partition_point(|(r, _)| str_num_cmp_ignore_case(r, &entry.0).is_le());
     list.insert(at, entry);
 }
 
-/// `LIB_SYMBOL::GetGraphicalPins( aUnit, 0 )`.
 pub fn lib_pins(lib: &LibSymbol, unit: i32) -> Vec<&Pin> {
     lib.items
         .iter()
@@ -733,7 +711,6 @@ pub fn lib_pins(lib: &LibSymbol, unit: i32) -> Vec<&Pin> {
         .collect()
 }
 
-/// `LIB_SYMBOL::GetUnitPinInfo`: the name and the pin numbers of each unit.
 pub fn unit_pin_info(lib: &LibSymbol) -> Vec<(String, Vec<String>)> {
     (1..=lib.unit_count.max(1))
         .map(|unit| {

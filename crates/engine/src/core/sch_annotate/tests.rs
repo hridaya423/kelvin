@@ -4,7 +4,6 @@ use crate::core::Engine;
 use crate::core::sch_import_tests::{call, project, root_items, source_file};
 use crate::sch::screen::SchItem;
 
-/// The messages, the `changed` count and the number of recorded symbols of one applied command.
 fn run(engine: &mut Engine, command: &str, args: Value) -> (Vec<String>, u64, usize) {
     let applied = engine.apply_batch(&[call(command, args)]).unwrap();
     let output = &applied.output[0];

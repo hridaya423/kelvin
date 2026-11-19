@@ -121,7 +121,6 @@ fn table_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     commit.add(doc, Item::Sch(SchItem::Table(table)))
 }
 
-/// `build45DegLeader`: from the last locked point to the cursor, with a 45-degree bend.
 fn build_45_deg_leader(end_point: V2, last_points: &[V2]) -> Vec<V2> {
     let Some(&last_pt) = last_points.last() else { return Vec::new() };
     let line_vec = end_point - last_pt;
@@ -148,7 +147,6 @@ fn build_45_deg_leader(end_point: V2, last_points: &[V2]) -> Vec<V2> {
     vec![last_pt, mid, end_point]
 }
 
-/// `POLYGON_GEOM_MANAGER` in its 45-degree leader mode.
 #[derive(Default)]
 struct PolygonGeom {
     locked: Vec<V2>,
@@ -157,15 +155,12 @@ struct PolygonGeom {
 }
 
 impl PolygonGeom {
-    /// `updateTemporaryLines`.
     fn update_temporary_lines(&mut self, end_point: V2) {
         self.leader = build_45_deg_leader(end_point, &self.locked);
         let reversed: Vec<V2> = self.locked.iter().rev().copied().collect();
         self.loop_pts = build_45_deg_leader(end_point, &reversed).into_iter().rev().collect();
     }
 
-    /// `AddPoint`: the end of the leader, or the cursor for the first point. `SHAPE_LINE_CHAIN::Append` skips a point
-    /// equal to the last one.
     fn add_point(&mut self, point: V2) {
         let new_points = match self.leader[..] {
             [.., bend, end] => vec![bend, end],
@@ -179,7 +174,6 @@ impl PolygonGeom {
         self.update_temporary_lines(point);
     }
 
-    /// `RULE_AREA_CREATE_HELPER::OnComplete`: the outline of a finished polygon.
     fn outline(&self) -> Vec<V2> {
         let mut outline = ShapeLineChain::new();
         for &point in &self.locked {

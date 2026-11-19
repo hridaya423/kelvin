@@ -33,7 +33,6 @@ const STANDARD_MAPPINGS: &[(&str, &str)] = &[
     ("vendor", "Manufacturer"),
 ];
 
-/// `PADS_ATTRIBUTE_MAPPER::GetKiCadFieldName`: the importer adds no custom mapping.
 pub fn get_kicad_field_name(pads_attr: &str) -> String {
     let normalized = pads_attr.to_ascii_lowercase();
     match STANDARD_MAPPINGS.iter().find(|(name, _)| *name == normalized) {

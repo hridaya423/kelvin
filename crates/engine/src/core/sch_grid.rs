@@ -23,7 +23,6 @@ use super::sch_create::{point_iu, screen_document};
 use super::sch_edit::{Work, grid};
 use super::{CommandError, Engine};
 
-/// `SNAP_RANGE` of eeschema/default_values.h, in mils.
 const SNAP_RANGE: f64 = 55.0;
 
 pub(super) const GRID_SNAP: QueryDef = QueryDef {
@@ -54,8 +53,6 @@ pub(super) enum Grid {
     Graphics,
 }
 
-/// `EE_GRID_HELPER::GetGridSize` with the default overrides of the schematic editor: connectable items and wires
-/// on 50 mils, text on 10 mils, graphics on the current grid.
 pub(super) fn grid_size(kind: Grid) -> i32 {
     match kind {
         Grid::Connectable | Grid::Wires => mils_to_iu(50.0),
@@ -64,7 +61,6 @@ pub(super) fn grid_size(kind: Grid) -> i32 {
     }
 }
 
-/// `EE_GRID_HELPER::GetItemGrid`. A group takes its members in member order, where KiCad iterates an unordered set.
 pub(super) fn item_grid(work: &Work, item: &SchItem) -> Grid {
     match item {
         SchItem::Symbol(_) | SchItem::Sheet(_) | SchItem::NoConnect(_) | SchItem::Label(_) | SchItem::RuleArea(_) => Grid::Connectable,
@@ -89,7 +85,6 @@ pub(super) fn item_grid(work: &Work, item: &SchItem) -> Grid {
     }
 }
 
-/// `GRID_HELPER::Align` with the grid origin at zero: `computeNearest`, or the point itself without grid snapping.
 pub(super) fn align(point: V2, size: i32, use_grid: bool) -> V2 {
     if !use_grid {
         return point;
@@ -98,7 +93,6 @@ pub(super) fn align(point: V2, size: i32, use_grid: bool) -> V2 {
     V2::new(nearest(point.x), nearest(point.y))
 }
 
-/// `EE_GRID_HELPER::computeAnchors` without text: the snappable anchors of one item, each with its item.
 fn compute_anchors(
     item: &SchItem,
     work: &Work,
@@ -139,7 +133,6 @@ fn compute_anchors(
     }
 }
 
-/// `EE_GRID_HELPER::BestSnapAnchor` with snapping on and nothing skipped.
 fn grid_snap(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let design = engine.design();
     let doc = screen_document(design, args.text("document"))?;

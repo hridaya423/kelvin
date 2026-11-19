@@ -26,7 +26,6 @@ pub struct FtPath {
     pub path_items: BTreeSet<ItemRef>,
 }
 
-/// `FROM_TO_CACHE`. The caller owns it and calls `rebuild` before use.
 #[derive(Default)]
 pub struct FromToCache {
     endpoints: Vec<FtEndpoint>,
@@ -137,7 +136,6 @@ impl FromToCache {
         }
     }
 
-    /// `FROM_TO_CACHE::IsOnFromToPath`: the `fromTo()` function of DRC rule expressions.
     pub fn is_on_from_to_path(
         &mut self,
         board: &Board,

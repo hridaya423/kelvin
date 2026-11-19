@@ -26,7 +26,6 @@ use super::super::trigo::ANGLE_45;
 use super::super::units::ki_round;
 use super::Filler;
 
-/// `PAD::CanFlashLayer`: `FlashLayer( aLayer, true )`, which does not ask the connectivity.
 pub(super) fn pad_can_flash_layer(pad: &Pad, layer: PcbLayerId) -> bool {
     if !pad.is_on_layer(layer) {
         return false;
@@ -64,7 +63,6 @@ pub(super) fn pad_can_flash_layer(pad: &Pad, layer: PcbLayerId) -> bool {
 }
 
 impl Filler<'_, '_> {
-    /// `ZONE_FILLER::addKnockout( aItem, aLayer, aGap, aHoles )` for a pad or a via: the copper `aGap` larger.
     pub(super) fn add_item_knockout(&self, item: ItemId, layer: PcbLayerId, gap: i32, holes: &mut ShapePolySet) {
         match item.view(self.board()) {
             ItemRef::Pad(pad) => {
@@ -90,13 +88,10 @@ impl Filler<'_, '_> {
         }
     }
 
-    /// `ZONE_FILLER::addHoleKnockout`.
     pub(super) fn add_hole_knockout(&self, pad: &Pad, gap: i32, holes: &mut ShapePolySet) {
         transform_hole_to_polygon(pad, holes, gap, self.max_error, ErrorLoc::Outside);
     }
 
-    /// `ZONE_FILLER::addKnockout( aItem, aLayer, aGap, aIgnoreLineWidth, aHoles )` for a graphic item. Returns
-    /// `false` for a dimension, whose lines and arrows the engine does not build.
     pub(super) fn add_graphic_knockout(&self, item: ItemId, layer: PcbLayerId, gap: i32, ignore_line_width: bool, holes: &mut ShapePolySet) -> bool {
         let board = self.board();
         let max_error = self.max_error;
@@ -138,7 +133,6 @@ impl Filler<'_, '_> {
     }
 }
 
-/// `PCB_SHAPE::TransformShapeToPolygon` with `ERROR_OUTSIDE`.
 fn shape_to_polygon(shape: &EdaShape, buffer: &mut ShapePolySet, clearance: i32, max_error: i32, ignore_line_width: bool) {
     if ignore_line_width && shape.stroke.width != 0 {
         let mut base = shape.clone();
@@ -149,7 +143,6 @@ fn shape_to_polygon(shape: &EdaShape, buffer: &mut ShapePolySet, clearance: i32,
     }
 }
 
-/// `PCB_TEXTBOX::TransformShapeToPolygon` with `ERROR_OUTSIDE`: the box filled, then its border.
 fn text_box_to_polygon(text_box: &TextBox, buffer: &mut ShapePolySet, clearance: i32, max_error: i32) {
     let width = text_box.shape.width() + 2 * clearance;
     let points: Vec<V2> = match text_box.shape.shape {
@@ -172,7 +165,6 @@ fn text_box_to_polygon(text_box: &TextBox, buffer: &mut ShapePolySet, clearance:
     }
 }
 
-/// `PCB_TABLE::TransformShapeToPolygon` with `ERROR_OUTSIDE`.
 fn table_to_polygon(table: &Table, buffer: &mut ShapePolySet, clearance: i32, max_error: i32) {
     let mut gap = clearance;
     if table.stroke_columns || table.stroke_rows {
@@ -186,7 +178,6 @@ fn table_to_polygon(table: &Table, buffer: &mut ShapePolySet, clearance: i32, ma
     }
 }
 
-/// `PCB_TARGET::TransformShapeToPolygon` with `ERROR_OUTSIDE`: its two lines and its circle as graphic shapes.
 fn target_to_polygon(target: &Target, buffer: &mut ShapePolySet, clearance: i32, max_error: i32, ignore_line_width: bool) {
     let size = ki_round(if target.is_x { f64::from(target.size) / 1.5 } else { f64::from(target.size) / 2.0 });
     let radius = ki_round(if target.is_x { f64::from(target.size) / 2.0 } else { f64::from(target.size) / 3.0 });

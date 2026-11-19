@@ -43,7 +43,6 @@ fn graphical_pins(symbol: &LibSymbol) -> Vec<&Pin> {
         .collect()
 }
 
-/// `CheckDuplicatePins`.
 fn check_duplicate_pins(checker: &Checker, messages: &mut Vec<String>) {
     let pins = graphical_pins(checker.symbol);
     let mut logical: Vec<(usize, String)> = Vec::with_capacity(pins.len());
@@ -115,8 +114,6 @@ fn unit_letter(unit: i32) -> char {
     char::from_u32(u32::from(b'A') + (unit - 1) as u32).unwrap_or('?')
 }
 
-/// `CheckLibSymbol` for `symbol` with its inheritance flattened, as the editor holds it: `grid_for_pins` is the
-/// canvas grid in schematic internal units, `units` the frame's user units of the messages.
 pub fn check_lib_symbol(symbol: &LibSymbol, grid_for_pins: i32, units: EdaUnits) -> Vec<String> {
     let checker = Checker { symbol, view: SymbolView::of(symbol), units };
     let mut messages = Vec::new();
@@ -184,7 +181,6 @@ pub fn check_lib_symbol(symbol: &LibSymbol, grid_for_pins: i32, units: EdaUnits)
     messages
 }
 
-/// `CheckLibSymbolGraphics`.
 fn check_lib_symbol_graphics(checker: &Checker, messages: &mut Vec<String>) {
     for item in &checker.symbol.items {
         let LibItem::Shape(shape) = item else { continue };

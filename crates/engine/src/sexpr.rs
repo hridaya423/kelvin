@@ -18,7 +18,6 @@ pub struct List<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Atom<'a> {
-    /// The text as it stands in the file. A quoted atom keeps its escapes and drops its quotes.
     pub raw: &'a str,
     pub quoted: bool,
     pub start: usize,
@@ -140,7 +139,6 @@ impl<'a> Node<'a> {
 }
 
 impl<'a> List<'a> {
-    /// The first atom of the list: `segment` in `(segment ...)`.
     pub fn name(&self) -> &'a str {
         match self.items.first() {
             Some(Node::Atom(atom)) if !atom.quoted => atom.raw,
@@ -148,7 +146,6 @@ impl<'a> List<'a> {
         }
     }
 
-    /// The items after the name.
     pub fn args(&self) -> &[Node<'a>] {
         self.items.get(1..).unwrap_or(&[])
     }
@@ -172,7 +169,6 @@ impl<'a> Atom<'a> {
         self.start..self.start + self.raw.len() + quotes
     }
 
-    /// The value of the atom with string escapes resolved.
     pub fn text(&self) -> Cow<'a, str> {
         if !self.quoted || !self.raw.contains('\\') {
             return Cow::Borrowed(self.raw);
@@ -239,7 +235,6 @@ pub enum FormatMode {
     LibraryTable,
 }
 
-/// Builds the unformatted token stream that `prettify` turns into a KiCad file.
 #[derive(Default)]
 pub struct Writer {
     out: String,
@@ -262,7 +257,6 @@ impl Writer {
         self
     }
 
-    /// An unquoted token: a keyword or a number that the caller already formatted.
     pub fn sym(&mut self, token: &str) -> &mut Writer {
         self.separate();
         self.out.push_str(token);
@@ -285,7 +279,6 @@ impl Writer {
         self
     }
 
-    /// Source text of a node that the model did not change, copied through unchanged.
     pub fn raw(&mut self, source: &str) -> &mut Writer {
         self.separate();
         self.out.push_str(source);

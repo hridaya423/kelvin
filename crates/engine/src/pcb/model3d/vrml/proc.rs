@@ -7,7 +7,6 @@ pub enum WrlVersion {
     Invalid,
 }
 
-/// `WRLPROC`: the token reader of the VRML loaders. A reader returns `None` where KiCad returns false.
 pub struct WrlProc<'a> {
     data: &'a [u8],
     next: usize,
@@ -18,7 +17,6 @@ pub struct WrlProc<'a> {
     badchars: &'static [u8],
 }
 
-/// KiCad compares `char`, which is signed: a byte of 0x80 or more is blank like a control character.
 fn blank(byte: u8) -> bool {
     (byte as i8) <= 0x20
 }
@@ -51,7 +49,6 @@ impl<'a> WrlProc<'a> {
         self.eof
     }
 
-    /// `GETLINE`: the next line with its end-of-line characters, as `FILE_LINE_READER::ReadLine` gives it.
     fn get_line(&mut self) {
         if self.next >= self.data.len() {
             self.eof = true;
@@ -88,7 +85,6 @@ impl<'a> WrlProc<'a> {
         true
     }
 
-    /// `EatSpace`: skips blanks and comment lines; false at the end of the file.
     pub fn eat_space(&mut self) -> bool {
         if self.pos >= self.buf.len() {
             self.buf.clear();
@@ -115,7 +111,6 @@ impl<'a> WrlProc<'a> {
         self.buf[self.pos]
     }
 
-    /// The loop that every reader starts with: blanks, then whole comment lines.
     fn skip_comments(&mut self) -> bool {
         loop {
             if !self.eat_space() {
@@ -169,8 +164,6 @@ impl<'a> WrlProc<'a> {
         Some(String::from_utf8_lossy(&name).into_owned())
     }
 
-    /// `DiscardNode` (`{` ... `}`) and `DiscardList` (`[` ... `]`). KiCad's `DiscardList` returns false even after a
-    /// whole list.
     fn discard(&mut self, open: u8, close: u8, other: [u8; 2]) -> bool {
         if !self.eat_space() || self.current() != open {
             return false;
@@ -313,7 +306,6 @@ impl<'a> WrlProc<'a> {
         Some(vector)
     }
 
-    /// `EatSpace` and a `Pop` of a separating comma.
     fn pop_comma(&mut self) -> Option<()> {
         if !self.eat_space() {
             return None;
@@ -354,8 +346,6 @@ impl<'a> WrlProc<'a> {
         Some(list)
     }
 
-    /// The pattern of `ReadMFColor`, `ReadMFFloat`, `ReadMFInt`, `ReadMFRotation`, `ReadMFVec2f` and `ReadMFVec3f`:
-    /// one value, or a bracketed list with optional commas.
     fn read_mf<T>(&mut self, read: fn(&mut Self) -> Option<T>) -> Option<Vec<T>> {
         if !self.skip_comments() {
             return None;
@@ -397,7 +387,6 @@ impl<'a> WrlProc<'a> {
         self.read_mf(Self::read_sf_vec3f)
     }
 
-    /// `Peek`: the next character after blanks, or 0 at the end of the file.
     pub fn peek(&mut self) -> u8 {
         if !self.eat_space() {
             return 0;
@@ -412,7 +401,6 @@ impl<'a> WrlProc<'a> {
     }
 }
 
-/// `std::istringstream >> float` that must consume the whole text.
 fn parse_float(text: &str) -> Option<f32> {
     let valid = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b'e' | b'E'));
     if !valid {
@@ -421,7 +409,6 @@ fn parse_float(text: &str) -> Option<f32> {
     text.parse::<f32>().ok()
 }
 
-/// `std::stringstream << std::hex >> int`: the leading hexadecimal digits after `0x`, 0 when there are none.
 fn parse_hex(text: &str) -> i32 {
     let digits = text.trim_start_matches(['+', '-']);
     let digits = digits.strip_prefix("0x").or_else(|| digits.strip_prefix("0X")).unwrap_or(digits);

@@ -60,7 +60,6 @@ pub mod record {
     pub const HYPERLINK: i32 = 226;
 }
 
-/// `ASCH_RECORD_ORIENTATION`.
 pub mod orientation {
     pub const RIGHTWARDS: i32 = 0;
     pub const UPWARDS: i32 = 1;
@@ -68,7 +67,6 @@ pub mod orientation {
     pub const DOWNWARDS: i32 = 3;
 }
 
-/// `ASCH_PIN_SYMBOL::PTYPE`.
 pub mod pin_symbol {
     pub const UNKNOWN: i32 = -1;
     pub const NO_SYMBOL: i32 = 0;
@@ -94,7 +92,6 @@ pub mod pin_symbol {
     pub const LEFTRIGHT: i32 = 33;
     pub const BIDI: i32 = 34;
 
-    /// `ASCH_PIN_SYMBOL::FromInt`.
     pub fn from_int(value: i32) -> i32 {
         match value {
             0 | 1 | 2 | 3 | 4 | 5 | 6 | 8 | 9 | 10 | 11 | 12 | 13 | 17 | 22 | 23 | 24 | 25 | 30 | 32 | 33 | 34 => value,
@@ -103,7 +100,6 @@ pub mod pin_symbol {
     }
 }
 
-/// `ASCH_PIN_ELECTRICAL`.
 pub mod pin_electrical {
     pub const UNKNOWN: i32 = -1;
     pub const PIN_INPUT: i32 = 0;
@@ -116,7 +112,6 @@ pub mod pin_electrical {
     pub const POWER: i32 = 7;
 }
 
-/// `ASCH_LABEL_JUSTIFICATION`.
 pub mod justification {
     pub const UNKNOWN: i32 = -1;
     pub const BOTTOM_LEFT: i32 = 0;
@@ -130,21 +125,18 @@ pub mod justification {
     pub const TOP_RIGHT: i32 = 8;
 }
 
-/// `ASCH_TEXT_FRAME_ALIGNMENT`.
 pub mod frame_alignment {
     pub const LEFT: i32 = 1;
     pub const CENTER: i32 = 2;
     pub const RIGHT: i32 = 3;
 }
 
-/// `ASCH_PORT_ALIGNMENT`.
 pub mod port_alignment {
     pub const CENTER: i32 = 0;
     pub const RIGHT: i32 = 1;
     pub const LEFT: i32 = 2;
 }
 
-/// `ASCH_POLYLINE_LINESTYLE`.
 pub mod line_style {
     pub const SOLID: i32 = 0;
     pub const DASHED: i32 = 1;
@@ -152,7 +144,6 @@ pub mod line_style {
     pub const DASH_DOTTED: i32 = 3;
 }
 
-/// `ASCH_SHEET_ENTRY_SIDE`.
 pub mod entry_side {
     pub const LEFT: i32 = 0;
     pub const RIGHT: i32 = 1;
@@ -160,7 +151,6 @@ pub mod entry_side {
     pub const BOTTOM: i32 = 3;
 }
 
-/// `ASCH_PORT_IOTYPE`.
 pub mod port_iotype {
     pub const UNSPECIFIED: i32 = 0;
     pub const OUTPUT: i32 = 1;
@@ -168,7 +158,6 @@ pub mod port_iotype {
     pub const BIDI: i32 = 3;
 }
 
-/// `ASCH_PORT_STYLE`.
 pub mod port_style {
     pub const NONE_HORIZONTAL: i32 = 0;
     pub const LEFT: i32 = 1;
@@ -180,7 +169,6 @@ pub mod port_style {
     pub const TOP_BOTTOM: i32 = 7;
 }
 
-/// `ASCH_POWER_PORT_STYLE`.
 pub mod power_port_style {
     pub const UNKNOWN: i32 = -1;
     pub const CIRCLE: i32 = 0;
@@ -196,7 +184,6 @@ pub mod power_port_style {
     pub const GOST_BAR: i32 = 10;
 }
 
-/// `ASCH_SHEET_SIZE`.
 pub mod sheet_size {
     pub const UNKNOWN: i32 = -1;
     pub const A4: i32 = 0;
@@ -219,18 +206,15 @@ pub mod sheet_size {
     pub const ORCAD_E: i32 = 17;
 }
 
-/// `ASCH_SHEET_WORKSPACEORIENTATION`.
 pub mod workspace_orientation {
     pub const LANDSCAPE: i32 = 0;
     pub const PORTRAIT: i32 = 1;
 }
 
-/// `ReadRecord`.
 pub fn read_record(props: &Props) -> i32 {
     read_int(props, "RECORD", -1)
 }
 
-/// `Altium2KiCadUnit`: `10 * MilsToIU( val )` is an `int` product, so it wraps as it does in C++.
 pub fn altium_to_kicad_unit(val: i32, frac: i32) -> i32 {
     let int_limit = (i32::MAX - 10) as f64 / 2.54;
     let dbase = f64::from(10_i32.wrapping_mul(mils_to_iu(f64::from(val))));
@@ -238,14 +222,12 @@ pub fn altium_to_kicad_unit(val: i32, frac: i32) -> i32 {
     ki_round(((dbase + dfrac) / 10.0).clamp(-int_limit, int_limit)).wrapping_mul(10)
 }
 
-/// `ReadKiCadUnitFrac`.
 pub fn read_kicad_unit_frac(props: &Props, key: &str) -> i32 {
     let value = read_int(props, key, 0);
     let frac = read_int(props, &format!("{key}_FRAC"), 0);
     altium_to_kicad_unit(value, frac)
 }
 
-/// `ReadKiCadUnitFrac1`.
 pub fn read_kicad_unit_frac1(props: &Props, key: &str) -> i32 {
     let value = read_int(props, key, 0);
     let frac = read_int(props, &format!("{key}_FRAC1"), 0);
@@ -261,7 +243,6 @@ pub(super) fn read_corner(props: &Props) -> V2 {
     V2::new(read_kicad_unit_frac(props, "CORNER.X"), read_kicad_unit_frac(props, "CORNER.Y").wrapping_neg())
 }
 
-/// `ReadEnum`: a value outside `lower..=upper` gives the default.
 pub fn read_enum(props: &Props, key: &str, lower: i32, upper: i32, default: i32) -> i32 {
     let value = read_int(props, key, default);
     if value < lower || value > upper { default } else { value }
@@ -281,7 +262,6 @@ pub struct AschStorageFile {
 }
 
 impl AschStorageFile {
-    /// `ASCH_STORAGE_FILE( aProps )`: the data is a hex string.
     pub fn from_props(props: &Props) -> Result<AschStorageFile, AltiumError> {
         let filename = read_string(props, "NAME", "");
         let data_size = read_int(props, "DATA_LEN", 0) as usize;
@@ -307,7 +287,6 @@ impl AschStorageFile {
         Ok(AschStorageFile { filename, data })
     }
 
-    /// `ASCH_STORAGE_FILE( aReader )`.
     pub fn from_reader(reader: &mut AltiumBinaryParser) -> Result<AschStorageFile, AltiumError> {
         reader.skip(5);
         let filename = reader.read_wx_string();
@@ -384,7 +363,6 @@ pub struct AschBorder {
 }
 
 impl AschBorder {
-    /// Altium line width 0 means hairline, which KiCad draws as 1 mil.
     pub fn new(props: &Props) -> AschBorder {
         let mut line_width = read_kicad_unit_frac(props, "LINEWIDTH");
         if line_width == 0 {
@@ -430,8 +408,6 @@ impl AschSymbol {
     }
 }
 
-/// `wxString::ToCLong( &v )` with base 10: the whole text, after leading white space, is one number that fits a
-/// Windows `long`.
 fn to_c_long(text: &str) -> Option<i32> {
     let trimmed = text.trim_start_matches([' ', '\t', '\n', '\r', '\u{b}', '\u{c}']);
     let digits = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);

@@ -162,7 +162,6 @@ pub use vcs::{VCS_COMMANDS, VCS_QUERIES, VcsCommandDef, VcsProject, find_vcs_com
 
 use commit::{Finished, Picker, diff, put_data_in_previous_state};
 
-/// One command with its arguments as JSON, as every surface sends it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Call {
     pub command: String,
@@ -190,7 +189,6 @@ pub struct ItemChange {
     pub kind: &'static str,
 }
 
-/// Who made a change. The history and the proposal card show it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Author {
@@ -198,7 +196,6 @@ pub enum Author {
     Agent { name: String },
 }
 
-/// Calls that apply as one change and one undo entry, with the label that the history shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Transaction {
     pub label: String,
@@ -211,7 +208,6 @@ pub struct Applied {
     pub revision: u64,
     pub description: String,
     pub diff: Diff,
-    /// What the calls returned besides their changes, in call order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub output: Vec<Value>,
 }
@@ -263,7 +259,6 @@ impl fmt::Display for CommandError {
 
 impl std::error::Error for CommandError {}
 
-/// A batch failed: no call of it changed the design. `index` counts from 0.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BatchError {
     pub index: usize,
@@ -325,7 +320,6 @@ struct Entry {
     pickers: Vec<Picker>,
 }
 
-/// One open project. Every change goes through `apply_batch`, `undo`, `redo`, or a routing session step.
 #[derive(Debug)]
 pub struct Engine {
     design: Design,
@@ -335,14 +329,12 @@ pub struct Engine {
     redo: Vec<Entry>,
     revision: u64,
     modified: BTreeSet<DocId>,
-    /// The schematic variant descriptions changed since the last save; they live in the project file.
     project_modified: bool,
     load_errors: Vec<String>,
     drc_rules_modified: bool,
 }
 
 impl Engine {
-    /// An engine with no project and no document, for the queries that need none, such as the calculators.
     pub fn empty() -> Engine {
         Engine {
             design: Design::new(PathBuf::new(), None, None, no_libraries()),
@@ -358,11 +350,6 @@ impl Engine {
         }
     }
 
-    /// Opens a project file, or a schematic or board with the project file of the same name beside it, as
-    /// `SCH_EDIT_FRAME::OpenProjectFiles` does; a project holds its schematic and its board. A schematic or a board
-    /// without a project file opens alone, the schematic with an empty project name, as `kicad-cli` opens it. The file
-    /// that `path` names must read. A schematic or board that only the project names and that does not read is a load
-    /// error, and the project opens without it, as each KiCad editor opens without the other's file.
     pub fn open(path: &Path) -> Result<Engine, OpenError> {
         let mut load_errors = Vec::new();
         let path = std::path::absolute(path).map_err(|error| OpenError::Io { path: path.to_path_buf(), error })?;
@@ -436,7 +423,6 @@ impl Engine {
         })
     }
 
-    /// Messages for the files of the project that did not load: sub-sheets and the board.
     pub fn load_errors(&self) -> Vec<String> {
         let sheets = self.design.schematic.iter().flat_map(|schematic| schematic.errors.iter());
         sheets.chain(&self.load_errors).cloned().collect()
@@ -446,7 +432,6 @@ impl Engine {
         &self.design
     }
 
-    /// The library tables and libraries of this project. A library loads on first use.
     pub fn libraries(&self) -> &LibraryManager {
         &self.design.library_manager
     }
@@ -467,14 +452,10 @@ impl Engine {
         &self.modified
     }
 
-    /// Runs the calls as one transaction and one undo entry by a human, labelled with the command titles. If a call
-    /// fails, the design is as before.
     pub fn apply_batch(&mut self, calls: &[Call]) -> Result<Applied, BatchError> {
         self.apply(Transaction { label: describe(calls), author: Author::Human, calls: calls.to_vec() })
     }
 
-    /// Runs the transaction's calls as one undo entry. If a call fails, the design is as before. A route in progress
-    /// ends first, as an edit tool that activates ends KiCad's routing tool: its fixed part is committed.
     pub fn apply(&mut self, tx: Transaction) -> Result<Applied, BatchError> {
         self.end_route();
         let (pickers, output, files) = self.run(&tx.calls)?;
@@ -502,12 +483,10 @@ impl Engine {
         Ok(Applied { revision: self.revision, description: tx.label, diff, output })
     }
 
-    /// The diff that `apply_batch` would return. The design is unchanged afterwards.
     pub fn preview_batch(&mut self, calls: &[Call]) -> Result<Diff, BatchError> {
         self.preview_batch_with(calls, |_, _| ()).map(|(diff, ())| diff)
     }
 
-    /// `preview_batch`, with `look` run on the changed design before it is put back, so a caller can draw the result.
     pub fn preview_batch_with<R>(&mut self, calls: &[Call], look: impl FnOnce(&Design, &Diff) -> R) -> Result<(Diff, R), BatchError> {
         let (pickers, ..) = self.run(calls)?;
         let diff = self.diff(&pickers);
@@ -530,7 +509,6 @@ impl Engine {
         Some(applied)
     }
 
-    /// `FOOTPRINT_EDIT_FRAME::SaveFootprint`: writes the library footprint `doc` alone, and returns the files written.
     pub fn save_footprint(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
         let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
         let path = self.design.library_footprints[index].file();
@@ -539,7 +517,6 @@ impl Engine {
         Ok(written)
     }
 
-    /// `SYMBOL_EDIT_FRAME::SaveLibrary`: writes the library `doc` alone, if a change touched it, and returns the file written.
     pub fn save_library(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
         if self.modified.contains(&doc) { self.write_document(doc) } else { Ok(Vec::new()) }
     }
@@ -559,9 +536,6 @@ impl Engine {
         Ok(vec![path])
     }
 
-    /// Writes each document that a change touched since the last save, and returns the files written. A schematic
-    /// whose root file has an old format saves every screen, as `SCH_EDIT_FRAME::SaveProject` does for one, so that
-    /// the load's migration reaches the files.
     pub fn save(&mut self) -> Result<Vec<PathBuf>, SaveError> {
         if let Some(schematic) = &self.design.schematic
             && schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION
@@ -599,18 +573,14 @@ impl Engine {
         Ok(written)
     }
 
-    /// Whether a change touched the project file since the last save.
     pub fn project_modified(&self) -> bool {
         self.project_modified
     }
 
-    /// Whether a change touched the board's custom rules file since the last save.
     pub fn drc_rules_modified(&self) -> bool {
         self.drc_rules_modified
     }
 
-    /// Runs one step of the routing session. The session holds the routing tool over the board; a step that ends a
-    /// route commits the route as one undo entry, labelled as KiCad labels it.
     pub fn route_step(&mut self, name: &str, args: &Value) -> Result<RouteStep, CommandError> {
         let def = find_route_step(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
         let args = Args::parse(def.args, args)?;
@@ -634,13 +604,10 @@ impl Engine {
         })
     }
 
-    /// What the routing tool shows now: the preview items of the head and the board items that the router hides.
-    /// `None` while no routing tool exists.
     pub fn route_preview(&self) -> Option<crate::router::pns_kicad_iface::Preview> {
         self.route.tool.as_ref().map(|tool| tool.preview())
     }
 
-    /// Ends a route in progress as `route.cancel` does, and drops the routing tool, whose board is about to change.
     fn end_route(&mut self) {
         let Some(tool) = self.route.tool.as_mut() else { return };
         if tool.routing_in_progress() {
@@ -653,8 +620,6 @@ impl Engine {
         }
     }
 
-    /// `PNS_KICAD_IFACE::Commit`: the router's changes as one undo entry. The board changes, so the routing tool
-    /// goes, as KiCad syncs its world after `TA_MODEL_CHANGE`.
     fn commit_route(&mut self, changes: Vec<crate::router::pns_kicad_iface::BoardChange>) -> Result<Applied, CommandError> {
         self.route.drop_tool();
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
@@ -676,8 +641,6 @@ impl Engine {
         (def.run)(self, &Args::parse(def.args, args)?)
     }
 
-    /// Runs the calls in one commit: its pickers, the data that the commands returned, and the library file changes
-    /// that it staged. Only `apply` writes the files.
     fn run(&mut self, calls: &[Call]) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         for (index, call) in calls.iter().enumerate() {
@@ -703,8 +666,6 @@ impl Engine {
         Ok((pickers, outputs, files))
     }
 
-    /// Puts the design and the project file back as the pickers say. The design reads the project values again when the
-    /// project file changed.
     fn put_back(&mut self, pickers: Vec<Picker>) -> Vec<Picker> {
         let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
         if let Some(project) = &self.project
@@ -725,8 +686,6 @@ impl Engine {
         Applied { revision: self.revision, description, diff, output: Vec::new() }
     }
 
-    /// Marks the documents that the pickers touch as modified, except a library footprint that a command loaded from
-    /// its file, as `FOOTPRINT_EDIT_FRAME::LoadFootprintFromLibrary` leaves the editor unmodified.
     fn record(&mut self, pickers: &[Picker]) {
         self.revision += 1;
         let loaded = |picker: &&Picker| {
@@ -743,8 +702,6 @@ impl Engine {
     }
 }
 
-/// The project values that the open design keeps. KiCad applies them when Schematic Setup or Board Setup closes, so the
-/// design reads them again after each change of the project file, and after its undo and redo.
 fn read_project_settings(design: &mut Design, file: &crate::project::project_file::ProjectFile) {
     design.annotation = sch::annotate::AnnotationSettings::from_project(|key| file.get(key).and_then(|value| value.as_i64()));
     design.drawing = sch::bounding_box::DrawingSettings::from_project(|key| file.get(key).and_then(|value| value.as_f64()));
@@ -755,7 +712,6 @@ fn read_project_settings(design: &mut Design, file: &crate::project::project_fil
     design.refdes_tracker.reuse_ref_des = file.get("schematic.reuse_designators").and_then(|value| value.as_bool()).unwrap_or(true);
 }
 
-/// Opens a drawing sheet file alone, as the drawing sheet editor does: no project, no schematic, no board.
 fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> {
     let bytes = std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?;
     let sheet = DrawingSheet::parse(&String::from_utf8_lossy(&bytes)).map_err(|error| OpenError::DrawingSheet { path: path.clone(), message: error.to_string() })?;
@@ -775,18 +731,14 @@ fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> 
     })
 }
 
-/// A library manager that reads no table, for an engine that opens no schematic and no board.
 fn no_libraries() -> LibraryManager {
     LibraryManager::new(crate::project::env_vars::Environment::from_process(), None, None, None)
 }
 
-/// `EESCHEMA_HELPERS::LoadSchematic`: the top-level sheets with KiCad's post-load fix-ups (symbol and sheet
-/// instances, legacy power symbols, page numbers).
 fn load_fixed(root: &Path) -> Result<sch::Schematic, LoadError> {
     sch::eeschema_helpers::load_schematic(root).map(|loaded| loaded.schematic)
 }
 
-/// Reads a board file. Bytes that are not UTF-8 become U+FFFD.
 fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {
     let bytes = std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?;
     match crate::pcb::parse_board(&String::from_utf8_lossy(&bytes)) {
@@ -800,7 +752,6 @@ pub fn describe(calls: &[Call]) -> String {
     titles.join(", ")
 }
 
-/// Writes the file next to itself first, so that a failed write leaves the old file whole.
 fn write_replacing(path: &Path, text: &str) -> std::io::Result<()> {
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(".kelvin-save");

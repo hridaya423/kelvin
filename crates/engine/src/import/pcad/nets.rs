@@ -5,14 +5,12 @@ use crate::font::strings::{escape_string, EscapeContext};
 use super::common::trim;
 use super::xnode::XDoc;
 
-/// `PCAD_NET_NODE`.
 #[derive(Debug, Clone)]
 pub struct PcadNetNode {
     pub comp_ref: String,
     pub pin_ref: String,
 }
 
-/// `PCAD_NET`.
 #[derive(Debug, Clone)]
 pub struct PcadNet {
     pub name: String,
@@ -20,7 +18,6 @@ pub struct PcadNet {
     pub net_nodes: Vec<PcadNetNode>,
 }
 
-/// `ConvertNetName`: a `~` opens and the next one closes an overbar.
 pub fn convert_net_name(name: &str) -> String {
     let mut retval = String::new();
     let mut negate = false;
@@ -39,7 +36,6 @@ pub fn convert_net_name(name: &str) -> String {
 }
 
 impl PcadNet {
-    /// `PCAD_NET::Parse`: every sibling from the first `node` child on is a net node.
     pub fn parse(doc: &XDoc, node: usize, net_code: i32) -> PcadNet {
         let mut value = String::new();
         doc.attribute(node, &mut value);

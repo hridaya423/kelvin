@@ -11,7 +11,6 @@ pub struct Rs {
 }
 
 impl Rs {
-    /// `rs_init_gf` and `rs_init_code`.
     pub fn new(prime_poly: u32, nsym: usize, index: usize) -> Rs {
         let mut logt = [0u8; 256];
         let mut alog = [0u8; 510];
@@ -46,7 +45,6 @@ impl Rs {
         rs
     }
 
-    /// `rs_encode`.
     pub fn encode(&self, data: &[u8]) -> Vec<u8> {
         let nsym = self.nsym;
         let mut res = vec![0u8; nsym];

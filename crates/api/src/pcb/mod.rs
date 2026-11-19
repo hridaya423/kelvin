@@ -23,7 +23,6 @@ use crate::server::{bad_request, run, status, unhandled, ApiResult};
 pub use commit::type_name_from_any;
 pub use items::{drawing_type, resolve_item, ItemRef};
 
-/// The requests that KiCad's board handler registers and that this port does not answer yet.
 const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.RunAction",
     "kiapi.common.commands.SaveCopyOfDocument",
@@ -68,7 +67,6 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.HitTest",
 ];
 
-/// `API_HANDLER_PCB`. The board's identifier is made when the handler is, as `BOARD`'s is when KiCad loads a board.
 pub struct PcbHandler {
     pub board_uuid: Kiid,
     commits: Commits,
@@ -88,7 +86,6 @@ impl PcbHandler {
         PcbHandler { board_uuid: Kiid::random(), commits: Commits::default() }
     }
 
-    /// `API_HANDLER::Handle` over the board handlers. `None` for a request type that it does not register.
     pub fn handle(&mut self, type_name: &str, request: &ApiRequest, engine: &mut Engine) -> Option<ApiResult> {
         Some(match type_name {
             "kiapi.common.commands.GetOpenDocuments" => run(request, |_, request| handle_get_open_documents(engine, &request)),
@@ -121,7 +118,6 @@ impl PcbHandler {
         })
     }
 
-    /// `API_HANDLER_EDITOR::validateItemHeaderDocument`: the container that the header names, if any.
     fn validate_item_header_document(engine: &Engine, header: Option<&ct::ItemHeader>) -> Result<Option<Kiid>, ApiResponseStatus> {
         let header = header.cloned().unwrap_or_default();
         let Some(document) = header.document.filter(|document| document.r#type() == ct::DocumentType::DoctypePcb) else {
@@ -137,7 +133,6 @@ impl PcbHandler {
         Ok(header.container.map(|container| Kiid::parse(&container.value).unwrap_or_else(Kiid::random)))
     }
 
-    /// `API_HANDLER_EDITOR::handleBeginCommit`.
     fn handle_begin_commit(&mut self, engine: &Engine, client: &str, request: &cmd::BeginCommit) -> Result<cmd::BeginCommitResponse, ApiResponseStatus> {
         if request.header.is_none()
             && let Some(error) = reject_if_multiple_editors(engine, "BeginCommit")
@@ -150,7 +145,6 @@ impl PcbHandler {
         self.commits.begin(client)
     }
 
-    /// `API_HANDLER_EDITOR::handleEndCommit`.
     fn handle_end_commit(&mut self, engine: &mut Engine, client: &str, request: &cmd::EndCommit) -> Result<cmd::EndCommitResponse, ApiResponseStatus> {
         if request.header.is_none()
             && let Some(error) = reject_if_multiple_editors(engine, "EndCommit")
@@ -163,7 +157,6 @@ impl PcbHandler {
         self.commits.end(engine, client, request)
     }
 
-    /// `API_HANDLER_EDITOR::handleCreateItems`.
     fn handle_create_items(&mut self, engine: &mut Engine, client: &str, request: &cmd::CreateItems) -> Result<cmd::CreateItemsResponse, ApiResponseStatus> {
         Self::validate_item_header_document(engine, request.header.as_ref())?;
         let results = self.handle_create_update_items_internal(true, client, engine, request.header.as_ref(), &request.items)?;
@@ -172,7 +165,6 @@ impl PcbHandler {
         Ok(cmd::CreateItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, created_items })
     }
 
-    /// `API_HANDLER_EDITOR::handleUpdateItems`.
     fn handle_update_items(&mut self, engine: &mut Engine, client: &str, request: &cmd::UpdateItems) -> Result<cmd::UpdateItemsResponse, ApiResponseStatus> {
         Self::validate_item_header_document(engine, request.header.as_ref())?;
         let results = self.handle_create_update_items_internal(false, client, engine, request.header.as_ref(), &request.items)?;
@@ -181,7 +173,6 @@ impl PcbHandler {
         Ok(cmd::UpdateItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, updated_items })
     }
 
-    /// `API_HANDLER_EDITOR::handleDeleteItems`. The results come in the order of the identifiers.
     fn handle_delete_items(&mut self, engine: &mut Engine, client: &str, request: &cmd::DeleteItems) -> Result<cmd::DeleteItemsResponse, ApiResponseStatus> {
         if Self::validate_item_header_document(engine, request.header.as_ref()).is_err() {
             return Err(unhandled());
@@ -306,7 +297,6 @@ impl PcbHandler {
     }
 }
 
-/// `API_HANDLER_PCB::validateDocumentInternal`: a board document of the open board's file name.
 fn validate_document_internal(engine: &Engine, document: &ct::DocumentSpecifier) -> bool {
     if document.r#type() != ct::DocumentType::DoctypePcb {
         return false;
@@ -318,7 +308,6 @@ fn validate_document_internal(engine: &Engine, document: &ct::DocumentSpecifier)
     name == file_name(board(engine).0)
 }
 
-/// `PROJECT::GetProjectName`: the project file's name, or the board's when the board opened alone.
 fn project_name(engine: &Engine) -> String {
     match &engine.project {
         Some(project) => project.name.clone(),

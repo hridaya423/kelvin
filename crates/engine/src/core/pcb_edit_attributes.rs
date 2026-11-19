@@ -67,7 +67,6 @@ pub(super) const TOGGLE_FOOTPRINT_ATTRIBUTE: CommandDef = CommandDef {
     run: toggle_footprint_attribute,
 };
 
-/// Whether `id` is a `PCB_FIELD_T`, `PCB_TEXT_T` or `PCB_TEXTBOX_T`, on the board or in a footprint.
 fn is_text(design: &Design, id: Kiid) -> bool {
     let text = |drawing: &Drawing| matches!(drawing, Drawing::Text(_) | Drawing::TextBox(_)) && drawing.uuid() == id;
     design.board_items().any(|(_, item)| match item {
@@ -96,7 +95,6 @@ fn justify_text(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// The microvia diameter and drill of the via's effective net class, `GetuViaDiameter` and `GetuViaDrill`.
 fn microvia_size(commit: &Commit, net: i32) -> Result<(i32, i32), CommandError> {
     let project = commit.project().ok_or_else(|| CommandError::Refused("a microvia's sizes need the project's net classes".to_string()))?;
     let board = commit.design().pcb();
@@ -104,7 +102,6 @@ fn microvia_size(commit: &Commit, net: i32) -> Result<(i32, i32), CommandError> 
     Ok((class.uvia_diameter.get(), class.uvia_drill.get()))
 }
 
-/// `EDIT_TOOL::ChangeTrackWidth` with the track width and via size index 0.
 fn change_track_width(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let ids: Vec<Kiid> = {
         let items = top_items(commit.design());
@@ -134,7 +131,6 @@ fn change_track_width(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     Ok(())
 }
 
-/// `EDIT_TOOL::ToggleFootprintAttribute` with no current board variant.
 fn toggle_footprint_attribute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let property = match args.text("attribute") {
         "exclude_from_bom" => "Exclude From Bill of Materials",

@@ -58,7 +58,6 @@ impl LineStyle {
     }
 }
 
-/// `COLOR4D` as the stroke stores it: integer components read with `atoi`, alpha clamped to 0..1.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct StrokeColor {
     pub r: i32,
@@ -103,7 +102,6 @@ impl Stroke {
 }
 
 impl Parser<'_> {
-    /// `STROKE_PARAMS_PARSER::ParseStroke`: the current token is `stroke`.
     pub fn parse_stroke(&mut self, stroke: &mut Stroke) -> Result<()> {
         while self.next()? != Tok::Right {
             if self.lx.cur_tok() != Tok::Left {
@@ -152,7 +150,6 @@ pub struct ArcMidData {
     pub mid: V2,
 }
 
-/// `SHAPE_POLY_SET`: polygons, each an outline followed by its holes.
 pub type PolySet = Vec<Vec<LineChain>>;
 
 pub fn poly_set_total_vertices(poly: &PolySet) -> usize {
@@ -315,7 +312,6 @@ impl EdaShape {
         }
     }
 
-    /// `EDA_SHAPE::rotate`. `max_error` is `getMaxError`: the board's, or `ARC_HIGH_DEF` for a footprint alone.
     pub fn rotate(&mut self, centre: V2, angle: EdaAngle, max_error: i32) {
         let rot = |p: &mut V2| *p = rotate_point_about(*p, centre, angle);
         match self.shape {
@@ -354,7 +350,6 @@ impl EdaShape {
         }
     }
 
-    /// `PCB_SHAPE::Normalize` for a rectangle: the corners become the top left and bottom right.
     pub fn normalize_rect(&mut self) {
         if self.shape == ShapeType::Rectangle {
             let (a, b) = (self.start, self.end);
@@ -363,7 +358,6 @@ impl EdaShape {
         }
     }
 
-    /// `PCB_SHAPE::Normalize`: a rectangle takes its corners in order, and a polygon that is a rectangle becomes one.
     pub fn normalize(&mut self) {
         match self.shape {
             ShapeType::Rectangle => self.normalize_rect(),
@@ -392,7 +386,6 @@ impl EdaShape {
         }
     }
 
-    /// `EDA_SHAPE::Compare`.
     pub fn compare(&self, other: &EdaShape) -> i32 {
         const EPSILON: i32 = 2;
         macro_rules! test {
@@ -446,7 +439,6 @@ impl EdaShape {
     }
 }
 
-/// `PCB_SHAPE`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shape {
     pub base: EdaShape,
@@ -516,7 +508,6 @@ impl Parser<'_> {
         Ok((a, b))
     }
 
-    /// `parsePCB_SHAPE`: the current token is the shape keyword.
     pub fn parse_pcb_shape(&mut self, frame: Option<&FpFrame>) -> Result<Shape> {
         let keyword = self.text();
         let kind = keyword.trim_start_matches("fp_").trim_start_matches("gr_").to_string();

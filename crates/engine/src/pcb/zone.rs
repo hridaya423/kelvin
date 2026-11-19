@@ -65,7 +65,6 @@ pub enum TeardropType {
     TrackEnd,
 }
 
-/// The filled polygons of one layer, and the indices of those that are islands.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ZoneFill {
     pub outlines: Vec<LineChain>,
@@ -116,7 +115,6 @@ pub struct Zone {
 }
 
 impl Zone {
-    /// `ZONE::UnFill`: every layer keeps an empty fill.
     pub fn un_fill(&mut self) {
         for fill in self.fills.values_mut() {
             *fill = ZoneFill::default();
@@ -124,7 +122,6 @@ impl Zone {
         self.is_filled = false;
     }
 
-    /// `ZONE( aParent )` with `ZONE_SETTINGS()` exported into it, then the resets of `parseZONE`.
     pub fn new() -> Zone {
         let min_thickness = mm_to_iu(0.25);
         Zone {
@@ -174,13 +171,11 @@ impl Zone {
         self.layers.and(Lset::all_cu()).any()
     }
 
-    /// `ZONE::GetFirstLayer`: the first layer in UI order.
     pub fn first_layer(&self) -> PcbLayerId {
         let ui = self.layers.cu_stack().into_iter().chain(self.layers.tech_and_user_ui_order()).next();
         ui.unwrap_or_else(|| self.layers.first())
     }
 
-    /// `ZONE::SetLayerSet`: a new set drops the islands and the layer properties of other layers.
     pub fn set_layer_set(&mut self, layers: Lset) {
         if !layers.any() {
             return;
@@ -194,7 +189,6 @@ impl Zone {
         self.layers = layers;
     }
 
-    /// `ZONE::IsIsland`: every filled polygon of a zone without a net is an island.
     pub fn is_island(&self, layer: PcbLayerId, index: usize) -> bool {
         self.net < 1 || self.fills.get(&layer).is_some_and(|fill| fill.islands.contains(&index))
     }
@@ -212,7 +206,6 @@ impl Zone {
     }
 }
 
-/// `BOARD_ITEM::ptr_cmp` for a zone. Equal keys keep file order, where KiCad compares pointers.
 pub fn ptr_cmp_zones(a: &&Zone, b: &&Zone) -> bool {
     if a.layers != b.layers {
         return a.layers.seq() < b.layers.seq();
@@ -220,7 +213,6 @@ pub fn ptr_cmp_zones(a: &&Zone, b: &&Zone) -> bool {
     a.uuid < b.uuid
 }
 
-/// `FOOTPRINT::cmp_zones`.
 pub fn cmp_footprint_zones(a: &&Zone, b: &&Zone) -> bool {
     if a.priority != b.priority {
         return a.priority < b.priority;
@@ -243,8 +235,6 @@ pub fn cmp_footprint_zones(a: &&Zone, b: &&Zone) -> bool {
     a.uuid < b.uuid
 }
 
-/// The conversion of a stroked fill (before KiCad 6): `InflateWithLinkedHoles( thickness / 2, ROUND_ALL_CORNERS,
-/// ARC_HIGH_DEF / 2 )` on the layer's polygon set, one outline per `filled_polygon`.
 fn inflate_legacy_fill(outlines: &[LineChain], radius: i32) -> Vec<LineChain> {
     let mut set = ShapePolySet::new();
     for chain in outlines {
@@ -266,7 +256,6 @@ fn inflate_legacy_fill(outlines: &[LineChain], radius: i32) -> Vec<LineChain> {
 }
 
 impl Parser<'_> {
-    /// `parseZoneLayerProperty`: the current token is `property`. A second entry for a layer is dropped.
     pub fn parse_zone_layer_property(&mut self, properties: &mut BTreeMap<PcbLayerId, Option<V2>>) -> Result<()> {
         let mut layer = UNDEFINED_LAYER;
         let mut hatching_offset = None;
@@ -297,7 +286,6 @@ impl Parser<'_> {
         Ok(self.is("not_allowed"))
     }
 
-    /// `parseZONE`: the current token is `zone`.
     pub fn parse_zone(&mut self) -> Result<Zone> {
         let mut zone = Zone::new();
         let mut hatch_style = HatchStyle::NoHatch;
@@ -677,7 +665,6 @@ impl Parser<'_> {
 }
 
 impl Out<'_> {
-    /// `format( const ZONE* )`.
     pub fn format_zone(&mut self, zone: &Zone) {
         let board_layers = self.board_layers;
         self.print("(zone");

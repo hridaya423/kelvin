@@ -44,7 +44,6 @@ fn valign(a: VAlign) -> FVAlign {
     }
 }
 
-/// `EDA_TEXT::GetAttributes` with a draw angle.
 pub fn text_attributes(t: &EdaText, angle: EdaAngle) -> TextAttributes {
     TextAttributes {
         font_name: t.font_name.clone(),
@@ -72,7 +71,6 @@ fn layer_name(board: &kelvin_engine::pcb::board::Board, layer: PcbLayerId) -> St
         .map_or(canonical, |d| d.user_name.clone())
 }
 
-/// `GetCornersInSequence` of a rectangle or polygon shape.
 pub fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle) -> Vec<V2> {
     let a = angle.0.rem_euclid(360.0);
     let pts: Vec<V2> = match shape.shape {
@@ -112,7 +110,6 @@ pub fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle) -> Vec<V2> {
     }
 }
 
-/// `PCB_TEXTBOX::GetDrawPos( aIsFlipped )`.
 pub fn textbox_draw_pos(tb: &TextBox, flipped: bool) -> V2 {
     let angle = tb.text.angle;
     let c = corners_in_sequence(&tb.shape, angle);
@@ -161,7 +158,6 @@ fn is_side_specific(board: &kelvin_engine::pcb::board::Board, layer: PcbLayerId)
 }
 
 impl Painter<'_> {
-    /// `PCB_TEXT::GetShownText( true )` and its resolvers.
     pub fn shown_text(&self, text: &str, layer: PcbLayerId, fp: Option<&Footprint>) -> String {
         if !text.contains("${") && !text.contains("@{") {
             return text.to_string();
@@ -256,7 +252,6 @@ impl Painter<'_> {
         false
     }
 
-    /// `strokeText`, then `FONT::Draw` through the GAL.
     pub fn stroke_text(&mut self, text: &str, pos: V2, attrs: &TextAttributes) {
         let font = get_font(&attrs.font_name, attrs.bold, attrs.italic, &[]);
         let mut pos = pos;
@@ -295,7 +290,6 @@ impl Painter<'_> {
         (self.gal.fill, self.gal.stroke) = keep;
     }
 
-    /// `GAL::BitmapText`, drawn with the stroke font: centred, upright, never mirrored.
     pub fn bitmap_text(&mut self, text: &str, pos: V2, angle_deg: f64, size: f64, pen: f64, bold: bool) {
         let s = size.round() as i32;
         if s <= 0 || text.is_empty() {
@@ -382,7 +376,6 @@ impl Painter<'_> {
         rotation
     }
 
-    /// `PCB_TEXT::TransformTextToPolySet` with `ERROR_INSIDE` and no clearance.
     fn text_poly_set(&self, text: &Text, fp: Option<&Footprint>, shown: &str) -> ShapePolySet {
         let base = &text.base;
         let mut attrs = text_attributes(base, Self::text_rotation(text, fp));
@@ -448,7 +441,6 @@ impl Painter<'_> {
         )
     }
 
-    /// `PCB_TEXT::buildBoundingHull`.
     fn bounding_hull(text: &Text, fp: Option<&Footprint>, rendered: &ShapePolySet, clearance: i32) -> Vec<V2> {
         let angle = Self::text_rotation(text, fp);
         let pos = text.base.pos;
@@ -606,7 +598,6 @@ impl Painter<'_> {
         self.stroke_text(&shown, pos, &attrs);
     }
 
-    /// `PCB_TEXTBOX::GetShownText`: resolved, then wrapped to the box width.
     fn textbox_shown_text(&self, tb: &TextBox, fp: Option<&Footprint>) -> String {
         let t = &tb.text;
         let text = self.shown_text(&t.text, tb.layer, fp);
@@ -665,7 +656,6 @@ impl Painter<'_> {
     }
 }
 
-/// `PCB_TABLE::DrawBorders`.
 pub fn table_borders(table: &Table) -> Vec<(V2, V2, Stroke)> {
     let cols = table.col_count.max(1) as usize;
     let rows = table.cells.len() / cols;

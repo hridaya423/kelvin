@@ -2,7 +2,6 @@
 
 use crate::geom::V2;
 
-/// The number settings that `PCB_IO_ODBPP::SaveBoard` keeps in static members.
 #[derive(Debug, Clone, Copy)]
 pub struct Units {
     pub units_str: &'static str,
@@ -12,7 +11,6 @@ pub struct Units {
 }
 
 impl Units {
-    /// `ODB::Double2String( double )`: `wxString::FromCDouble` at the significant figures, less trailing "00" pairs.
     pub fn double2string(&self, value: f64) -> String {
         let value = if value == 0.0 { 0.0 } else { value };
         let mut text = format!("{value:.prec$}", prec = self.sigfig);
@@ -30,7 +28,6 @@ impl Units {
         self.double2string(self.scale * value)
     }
 
-    /// `ODB::AddXY`: the y axis points up.
     pub fn add_xy(&self, point: V2) -> (String, String) {
         (self.double2string(self.scale * point.x as f64), self.double2string(-self.scale * point.y as f64))
     }
@@ -62,13 +59,11 @@ pub fn gen_legal_entity_name(text: &str) -> String {
     trimmed.to_string()
 }
 
-/// `ODB::RemoveWhitespace`: trimmed, and each remaining white-space character becomes `_`.
 pub fn remove_whitespace(text: &str) -> String {
     let is_space = |c: char| matches!(c, ' ' | '\t' | '\r' | '\n' | '\x0b' | '\x0c');
     text.trim_matches(is_space).chars().map(|c| if c.is_whitespace() { '_' } else { c }).collect()
 }
 
-/// `ODB::CHECK_ONCE`: true on the first call only.
 pub struct CheckOnce(bool);
 
 impl CheckOnce {
@@ -81,7 +76,6 @@ impl CheckOnce {
     }
 }
 
-/// `ODB_TEXT_WRITER`: `name=value` lines, indented inside an array.
 pub struct TextWriter<'a> {
     out: &'a mut String,
     in_array: bool,
@@ -120,7 +114,6 @@ struct Tool {
     drill_size: String,
 }
 
-/// `ODB_DRILL_TOOLS`.
 pub struct DrillTools {
     units: &'static str,
     tools: Vec<Tool>,

@@ -44,7 +44,6 @@ impl LayerType {
     }
 }
 
-/// `ODB_MATRIX_ENTITY::MATRIX_LAYER`.
 struct MatrixLayer {
     span: Option<(String, String)>,
     backdrill: bool,
@@ -69,13 +68,11 @@ impl MatrixLayer {
     }
 }
 
-/// `ODB_MATRIX_ENTITY`.
 pub struct Matrix {
     layers: Vec<MatrixLayer>,
 }
 
 impl Matrix {
-    /// `EnsureUniqueLayerNames`.
     fn ensure_unique_layer_names(&mut self) {
         let mut name_to_indices: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for (index, layer) in self.layers.iter().enumerate() {
@@ -140,7 +137,6 @@ impl Odb<'_> {
         layers.push(matrix);
     }
 
-    /// `AddMatrixLayerField`. False when the layer is not exported, and its row number is free again.
     fn add_matrix_layer_field(&mut self, layers: &mut Vec<MatrixLayer>, mut matrix: MatrixLayer, layer: PcbLayerId) -> bool {
         matrix.layer_type = match layer {
             F_PASTE | B_PASTE => LayerType::SolderPaste,
@@ -161,7 +157,6 @@ impl Odb<'_> {
         true
     }
 
-    /// `InitMatrixLayerData`, with `AddStep( "PCB" )`.
     pub(super) fn init_matrix_layer_data(&mut self) -> Matrix {
         let board = self.board;
         let stackup = synchronize_with_board(board);
@@ -223,7 +218,6 @@ impl Odb<'_> {
         }
     }
 
-    /// `AddDrillMatrixLayer`. True when a footprint is on the back, which `m_hasBotComp` records.
     fn add_drill_matrix_layer(&mut self, layers: &mut Vec<MatrixLayer>, row: &mut u32) -> bool {
         let board = self.board;
         self.drill_layers.clear();
@@ -294,7 +288,6 @@ impl Odb<'_> {
         has_bottom_component
     }
 
-    /// The layer name of an auxiliary layer, or `None` for a single layer that is neither front nor back.
     pub(super) fn auxiliary_layer_name(&self, kind: AuxLayerType, first: PcbLayerId, second: PcbLayerId) -> Option<String> {
         let feature = match kind {
             AuxLayerType::Tenting => "tenting",

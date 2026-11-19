@@ -29,10 +29,7 @@ use super::super::{BOARD, MARKER_REACH_NM, SCH_IU_NM, State, View};
 use super::edit::CommentEdit;
 use super::row_key;
 
-/// A headless run shows a check in progress until this long after its start, then waits for it, so that snapshots
-/// are reproducible.
 const HEADLESS_WAIT: f64 = 0.25;
-/// `DIALOG_DRC::updateUI` repaints at about 10 Hz.
 const PROGRESS_REPAINT: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +75,6 @@ impl Checker {
     }
 }
 
-/// A notebook page of KiCad's checker window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Section {
     Violations,
@@ -97,7 +93,6 @@ impl Section {
         }
     }
 
-    /// The page title of KiCad's window, without its count.
     pub fn full_title(self) -> &'static str {
         match self {
             Section::Violations => "Violations",
@@ -116,7 +111,6 @@ impl Section {
     }
 }
 
-/// One row of the shown page: a marker by its id, or an ignored test by its place in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
     Marker(u32),
@@ -124,8 +118,6 @@ pub enum Row {
     Ignored(usize),
 }
 
-/// The rows of a page of markers: a header for each run of two or more markers of one rule, then the markers, each with
-/// the part of its message that the others of the run do not have.
 fn grouped(ids: &[u32], violations: &[Violation]) -> (Vec<Row>, Vec<String>) {
     let by_id: HashMap<u32, &Violation> = violations.iter().map(|v| (v.id, v)).collect();
     let listed: Vec<&Violation> = ids.iter().filter_map(|id| by_id.get(id).copied()).collect();
@@ -152,13 +144,10 @@ fn grouped(ids: &[u32], violations: &[Violation]) -> (Vec<Row>, Vec<String>) {
     (rows, texts)
 }
 
-/// The text of a marker without the severity word that its list gives it, which changes when the marker is excluded.
 fn without_severity(message: &str) -> &str {
     ["Excluded warning: ", "Excluded error: ", "Warning: ", "Error: "].iter().find_map(|prefix| message.strip_prefix(prefix)).unwrap_or(message)
 }
 
-/// Each message without the words that every message begins with, but for the word before the first difference. The
-/// cut is marked by an ellipsis. Messages that are all the same give empty texts.
 fn distinct_parts(messages: &[&str]) -> Vec<String> {
     let first = messages[0];
     if messages.iter().all(|message| *message == first) {
@@ -173,7 +162,6 @@ fn distinct_parts(messages: &[&str]) -> Vec<String> {
     messages.iter().map(|message| if cut == 0 { (*message).to_owned() } else { format!("\u{2026}{}", &message[cut..]) }).collect()
 }
 
-/// The markers of a finished run, how long it took, and whether the user cancelled it.
 pub struct Finished<T> {
     pub markers: T,
     pub seconds: f64,
@@ -182,7 +170,6 @@ pub struct Finished<T> {
 
 enum Outcome {
     Design(Finished<DrcMarkers>),
-    /// The markers, and the marker that each item of the run's list draws on its sheets.
     Electrical(Finished<ErcMarkers>, Vec<Option<ScreenMarker>>),
 }
 
@@ -193,8 +180,6 @@ pub struct Running {
     started: f64,
 }
 
-/// The checks panel: the run in progress, the last result of each checker, the checker whose result shows, the
-/// severity filter and the shown page of each checker, KiCad's options of the DRC window, and the rows of the page.
 pub struct Checks {
     pub shown: Checker,
     pub running: Option<Running>,
@@ -202,22 +187,14 @@ pub struct Checks {
     pub erc: Option<Finished<ErcMarkers>>,
     severities: [i32; 2],
     pages: [Section; 2],
-    /// `m_cbRefillZones`, checked by default.
     pub refill_zones: bool,
-    /// `m_cbTestFootprints`.
     pub test_footprints: bool,
-    /// `m_DRCDialog.report_all_track_errors` of the window's menu.
     pub report_all_track_errors: bool,
     pub rows: Vec<Row>,
-    /// The part of each marker's message that tells it from the others of its rule, by row.
     pub row_text: Vec<String>,
     scroll_to: Option<u32>,
-    /// The `SCH_MARKER` of each item of the last ERC run, as the run listed them; none for a marker that the
-    /// sheets do not draw or that was deleted.
     pub(super) erc_drawn: Vec<Option<ScreenMarker>>,
-    /// The exclusion comment in edit.
     pub comment: Option<CommentEdit>,
-    /// Save report was asked; the next frame opens the file dialog.
     pub(super) save_asked: bool,
 }
 
@@ -244,17 +221,14 @@ impl Default for Checks {
 }
 
 impl Checks {
-    /// `getSeverities` of the shown checker's window.
     pub fn severities(&self) -> i32 {
         self.severities[self.shown.index()]
     }
 
-    /// The shown page of the shown checker's window.
     pub fn page(&self) -> Section {
         self.pages[self.shown.index()]
     }
 
-    /// The pages of the shown checker's window, in KiCad's order.
     pub fn pages(&self) -> &'static [Section] {
         match self.shown {
             Checker::Electrical => &[Section::Violations, Section::Ignored],
@@ -269,7 +243,6 @@ impl Checks {
         }
     }
 
-    /// The seconds and the cancel of the shown checker's last run.
     pub fn finished(&self) -> Option<(f64, bool)> {
         match self.shown {
             Checker::Electrical => self.erc.as_ref().map(|f| (f.seconds, f.cancelled)),
@@ -277,7 +250,6 @@ impl Checks {
         }
     }
 
-    /// The error, warning and exclusion badges of the shown checker.
     pub fn badges(&self) -> Option<[(usize, bool); 3]> {
         match self.shown {
             Checker::Electrical => self.erc.as_ref().map(|f| {
@@ -291,7 +263,6 @@ impl Checks {
         }
     }
 
-    /// The count of a section header: the markers that the filter shows, as the page title counts them.
     pub fn count(&self, section: Section) -> String {
         let severities = self.severities();
         match (self.shown, section) {
@@ -312,7 +283,6 @@ impl Checks {
         }
     }
 
-    /// The tree node of a marker of the shown checker.
     pub fn node(&self, id: u32) -> Option<&MarkerNode> {
         let index = id.checked_sub(1)? as usize;
         match self.shown {
@@ -321,8 +291,6 @@ impl Checks {
         }
     }
 
-    /// The markers of the shown checker that the filter shows, by section: at most `TREE_LIMIT` in a section, as
-    /// `RC_TREE_MODEL::rebuildTree` puts them in a tree. A marker's id is its place in the run's list, plus one.
     fn sections(&self) -> Vec<(Section, Vec<u32>)> {
         let severities = self.severities();
         let shown = |node: &MarkerNode| node.severity & severities != 0;
@@ -343,7 +311,6 @@ impl Checks {
         }
     }
 
-    /// Whether the severity filter hides a marker of the shown page.
     pub fn hides_markers(&self) -> bool {
         let (severities, page) = (self.severities(), self.page());
         let hidden = |node: &MarkerNode| node.severity & severities == 0;
@@ -353,7 +320,6 @@ impl Checks {
         }
     }
 
-    /// The markers of the shown page, in the order of its tree.
     fn page_ids(&self) -> Vec<u32> {
         let page = self.page();
         self.sections().into_iter().find(|&(section, _)| section == page).map(|(_, ids)| ids).unwrap_or_default()
@@ -382,7 +348,6 @@ fn violation(id: u32, node: &MarkerNode, rule: &str, place: Place, at: V2, sheet
     }
 }
 
-/// Runs `check` on its own thread; `waker` wakes the window when the result is ready.
 fn spawn(name: &str, waker: Option<Waker>, check: impl FnOnce() -> Result<Outcome, String> + Send + 'static) -> Receiver<Result<Outcome, String>> {
     let (send, result) = channel();
     std::thread::Builder::new()
@@ -413,7 +378,6 @@ impl State {
         self.checks.comment = None;
     }
 
-    /// `DIALOG_ERC::OnRunERCClick` on the open schematic, on its own thread.
     pub(in crate::shell) fn run_erc(&mut self) {
         if self.checks.running.is_some() {
             return;
@@ -437,8 +401,6 @@ impl State {
         self.start_check(Checker::Electrical, progress, result);
     }
 
-    /// `DIALOG_DRC::OnRunDRCClick`: the zone refill as its own undoable step, then `DRC_TOOL::RunTests` on a copy of
-    /// the board, on its own thread.
     pub(in crate::shell) fn run_drc(&mut self) {
         if self.checks.running.is_some() {
             return;
@@ -466,14 +428,12 @@ impl State {
         self.start_check(Checker::Design, progress, result);
     }
 
-    /// `OnCancelClick` while a check runs: the run stops at its next phase and shows what it found.
     pub(in crate::shell) fn cancel_check(&mut self) {
         if let Some(running) = &self.checks.running {
             running.progress.cancel();
         }
     }
 
-    /// Shows the result of a finished check, and repaints the progress of a running one.
     pub(in crate::shell) fn take_check(&mut self, tx: &mut Tx) -> bool {
         if let Some(id) = self.checks.scroll_to.take() {
             tx.scroll_into_view(row_key(id));
@@ -500,14 +460,12 @@ impl State {
         true
     }
 
-    /// Waits for the running check and shows its outcome: the snapshot scenes need the lists at once.
     pub(super) fn wait_for_check(&mut self) {
         if let Some(Ok(result)) = self.checks.running.as_ref().map(|running| running.result.recv()) {
             self.finish_check(result);
         }
     }
 
-    /// Shows the outcome of the check that ran: its lists, its markers on the canvases, and a toast.
     fn finish_check(&mut self, result: Result<Outcome, String>) {
         let Some(running) = self.checks.running.take() else { return };
         let checker = running.checker;
@@ -536,8 +494,6 @@ impl State {
         self.show_markers();
     }
 
-    /// The rows of the checks list and the violations that the palette searches, after a run or a change of the
-    /// filter, the shown checker, or a collapsed section.
     pub(in crate::shell) fn sync_checks(&mut self) {
         let checks = &self.checks;
         let severities = checks.severities();
@@ -567,7 +523,6 @@ impl State {
         self.doc.violations = violations;
     }
 
-    /// The panel's checker: ERC or DRC.
     pub(in crate::shell) fn show_checker(&mut self, checker: Checker) {
         if self.checks.shown != checker {
             self.checks.shown = checker;
@@ -576,19 +531,16 @@ impl State {
         }
     }
 
-    /// `OnSeverity`: shows or hides the markers of one severity.
     pub(in crate::shell) fn toggle_severity(&mut self, severity: i32) {
         self.checks.severities[self.checks.shown.index()] ^= severity;
         self.sync_checks();
     }
 
-    /// The notebook's page change.
     pub(in crate::shell) fn show_page(&mut self, section: Section) {
         self.checks.pages[self.checks.shown.index()] = section;
         self.sync_checks();
     }
 
-    /// Shows a marker on the board for each DRC marker of the last run that has a view layer.
     pub(in crate::shell) fn mark_board(&mut self) {
         let markers: Vec<(V2, Severity)> = self
             .checks
@@ -603,7 +555,6 @@ impl State {
         }
     }
 
-    /// `RC_TREE_MODEL::NextMarker` and `PrevMarker` in the shown page, then the travel to the marker.
     pub(in crate::shell) fn step_marker(&mut self, forward: bool) {
         let ids = self.checks.page_ids();
         let current = self.ui.selected_violation.and_then(|id| ids.iter().position(|&x| x == id));
@@ -614,8 +565,6 @@ impl State {
         }
     }
 
-    /// Selects the violation, shows its sheet or the board, and frames its items, as `DIALOG_ERC` and `DIALOG_DRC`
-    /// focus a marker. The panel shows the marker's page.
     pub fn travel_to_violation(&mut self, id: u32) {
         self.ui.selected_violation = Some(id);
         self.ui.checks_open = true;

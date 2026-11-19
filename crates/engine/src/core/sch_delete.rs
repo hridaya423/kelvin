@@ -13,7 +13,6 @@ use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::{CommandError, sch_wire};
 
-/// What a schematic delete can take: an item of a screen, a pin of a sheet, or a cell of a table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Deletable {
     Item(Kiid),
@@ -21,8 +20,6 @@ enum Deletable {
     TableCell { table: Kiid, cell: Kiid },
 }
 
-/// `item.delete` for the schematic: `SCH_EDIT_TOOL::DoDelete` on each screen that holds some of the ids. Returns the
-/// ids that no screen holds, for the board's delete.
 pub(super) fn delete_schematic_items(commit: &mut Commit, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandError> {
     let mut rest = Vec::new();
     let mut screens: Vec<(DocId, Vec<Deletable>)> = Vec::new();
@@ -64,9 +61,6 @@ fn deletable(design: &Design, id: Kiid) -> Result<Option<(DocId, Deletable)>, Co
     }
 }
 
-/// `SCH_EDIT_TOOL::DoDelete`. A junction is only marked; it goes with `DeleteJunction` at the end, when it lies at a
-/// connection point of a deleted item and is marked or no longer explicit. A junction below a deleted group goes
-/// with the group either way. A member of a selected group leaves the list, as KiCad's selection holds the group.
 fn do_delete(commit: &mut Commit, doc: DocId, targets: &[Deletable]) -> Result<(), CommandError> {
     let design = commit.design();
     let in_selected_group = |mut id: Kiid| {
@@ -150,8 +144,6 @@ fn do_delete(commit: &mut Commit, doc: DocId, targets: &[Deletable]) -> Result<(
     Ok(())
 }
 
-/// `SCH_SCREEN::GetItem( aPosition, 0, SCH_JUNCTION_T )`: the first junction whose circle holds the point, in item
-/// order where KiCad visits the R-tree.
 pub(super) fn junction_at(design: &Design, doc: DocId, point: V2) -> Option<Kiid> {
     design.screen(doc).items.iter().find_map(|item| {
         let SchItem::Junction(junction) = item else { return None };

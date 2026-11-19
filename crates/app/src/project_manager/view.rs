@@ -110,7 +110,6 @@ fn kind_icon(kind: kelvin_engine::project::tree::FileKind, open: bool) -> &'stat
     }
 }
 
-/// The letter, the word and the colour of a Git status mark.
 fn mark_look(mark: Mark, c: &Colors) -> (&'static str, &'static str, rune::Color) {
     match mark {
         Mark::Modified => ("M", "Modified", c.warning),
@@ -155,7 +154,6 @@ fn file_row(s: &State, files: &Files, i: usize) -> El {
         }))
 }
 
-/// A button of `PANEL_KICAD_LAUNCHER` for an editor that Kelvin has.
 fn launcher(s: &State, action: Action, help: &str, c: &Colors) -> El {
     let binding = s.keymap.binding(action);
     let keys = s.keymap.caps(action).join(" ");
@@ -276,7 +274,6 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
         .child(card.transition(motion::rise(motion::MODERATE, motion::FAST_EXIT, 8.0)))
 }
 
-/// The project manager over the editor: actions and recent projects, then the new-project pane or the project's files.
 pub fn view(s: &State, window: [f32; 2]) -> El {
     let e = space::EDGE;
     let top = e + space::CONTROL + 8.0;
@@ -293,12 +290,10 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         .child(body)
 }
 
-/// The manager's question over the whole window.
 pub fn prompt(s: &State) -> Option<El> {
     s.manager.prompt.as_ref().map(|p| prompt_card(s, p))
 }
 
-/// The window's identity before a project opens: the mark and the name, without the editor's view switch.
 pub fn identity(s: &State) -> El {
     let c = &s.theme.c;
     pill(c).key("identity").px(12.0).gap(10.0).child(icon(&icons::MARK, 16.0).color(c.ink)).child(text("Kelvin").font(ty::LABEL_STRONG).color(c.ink))

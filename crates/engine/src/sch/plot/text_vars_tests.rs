@@ -168,7 +168,6 @@ fn resistor(reference: &str, value: &str, uuid: &str, variant: &str) -> String {
     )
 }
 
-/// The Value and Description of each symbol as the plot of `variant` shows them.
 fn variant_field_texts(variant: &str) -> Vec<(String, String, String)> {
     let dir = std::env::temp_dir().join(format!("kelvin-variant-text-vars-{}-{}", variant.len(), std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

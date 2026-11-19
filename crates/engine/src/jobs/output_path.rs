@@ -27,8 +27,6 @@ fn closing(bracket: Bracket) -> char {
     }
 }
 
-/// `KIwxExpandEnvVars`: `$NAME`, `${NAME}`, `$(NAME)` and, on Windows, `%NAME%`; the project's variables first, then the
-/// environment.
 fn expand_env_vars(text: &str, variables: &BTreeMap<String, String>, seen: Option<&mut BTreeSet<String>>, allow_escapes: bool) -> String {
     let mut local = BTreeSet::new();
     let seen = seen.unwrap_or(&mut local);
@@ -118,14 +116,10 @@ fn expand_env_vars(text: &str, variables: &BTreeMap<String, String>, seen: Optio
     result
 }
 
-/// `ExpandEnvVarSubstitutions`.
 pub fn expand_env_substitutions(text: &str, variables: &BTreeMap<String, String>) -> String {
     expand_env_vars(text, variables, None, true)
 }
 
-/// What `PROJECT::TextVarResolver` and the empty title block of a job give the path of `project`: the project name, the
-/// clock, the title block names and the text variables of the project file, after `PROJECT::ApplyTextVars` of the
-/// job's `-D` overrides.
 pub fn project_path_variables(project: &Path, overrides: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut variables = BTreeMap::new();
     let text_variables = std::fs::read_to_string(project.with_extension("kicad_pro"))
@@ -160,7 +154,6 @@ pub fn project_path_variables(project: &Path, overrides: &BTreeMap<String, Strin
     variables
 }
 
-/// `ExpandPathVariables`.
 pub fn expand_path_variables(path: &str, variables: &BTreeMap<String, String>) -> String {
     let path = path.replace("\\${", "/${").replace("\\@{", "/@{");
     let resolver = |token: &mut String| match variables.get(token.as_str()) {
@@ -183,7 +176,6 @@ fn is_absolute(path: &str) -> bool {
     path.starts_with('/') || path.starts_with('\\') || path.chars().nth(1) == Some(':')
 }
 
-/// `wxFileName::GetFullPath`: native separators and no repeated separator.
 fn native(path: &str) -> String {
     let separator = if WINDOWS { '\\' } else { '/' };
     let mut result = String::new();
@@ -198,7 +190,6 @@ fn native(path: &str) -> String {
 }
 
 impl JobBase {
-    /// `JOB::ResolveOutputPath`.
     pub fn resolve_output_path(&self, path: &str) -> String {
         let expanded = expand_path_variables(&path.replace('\\', "/"), &self.path_variables);
         if self.temp_output_directory.is_empty() {
@@ -218,7 +209,6 @@ impl JobBase {
         if is_absolute(&expanded) { native(&expanded) } else { native(&format!("{temp}/{expanded}")) }
     }
 
-    /// `JOB::GetFullOutputPath`.
     pub fn full_output_path(&self) -> String {
         let path = if self.working_output_path.is_empty() { &self.output_path } else { &self.working_output_path };
         self.resolve_output_path(path)

@@ -13,7 +13,6 @@ fn project(temp: &Temp) -> PathBuf {
     dir
 }
 
-/// Plain `git` on the history repository, the independent reference of these tests.
 pub(super) fn history_git(dir: &Path, args: &[&str]) -> String {
     let output = Command::new("git").arg("--git-dir").arg(dir.join(".history").join(".git")).arg("--work-tree").arg(dir).args(args).output().unwrap();
     assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));

@@ -9,7 +9,6 @@ use super::parser_pcb::AModel;
 use super::props_utils::{read_string, read_unicode_string};
 use super::AltiumError;
 
-/// `CASE_INSENSITIVE_MAP`: ordered by `CmpNoCase`; a key keeps the spelling it was first stored with.
 #[derive(Debug, Clone)]
 pub struct NoCaseMap<V> {
     map: BTreeMap<String, (String, V)>,
@@ -30,7 +29,6 @@ impl<V> NoCaseMap<V> {
         self.map.get(&fold_case(key)).map(|(stored, value)| (stored.as_str(), value))
     }
 
-    /// `operator[]` followed by an assignment.
     pub fn set(&mut self, key: String, value: V) {
         match self.map.entry(fold_case(&key)) {
             std::collections::btree_map::Entry::Occupied(mut slot) => slot.get_mut().1 = value,
@@ -40,7 +38,6 @@ impl<V> NoCaseMap<V> {
         }
     }
 
-    /// `emplace`: an existing key keeps its value.
     pub fn emplace(&mut self, key: String, value: V) {
         self.map.entry(fold_case(&key)).or_insert((key, value));
     }
@@ -62,7 +59,6 @@ impl<V> NoCaseMap<V> {
     }
 }
 
-/// `ALTIUM_PCB_COMPOUND_FILE`.
 pub struct AltiumPcbCompoundFile {
     pub file: AltiumCompoundFile,
     lib_footprint_name_cache: NoCaseMap<CfbEntry>,

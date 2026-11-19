@@ -6,7 +6,6 @@ use crate::pcb::units::ki_round;
 use super::model::{wx, Bytes, Component, Fabmaster, FmVia, GeomGraphic, GraphicData, GraphicElement, Pin, SingleRow, Trace};
 use super::read::{read_double, scan_ints, IoResult, NO_SECTION};
 
-/// The columns of the graphic data fields 1 to 9.
 const GRAPHIC_DATA_COLUMNS: [&str; 9] =
     ["GRAPHICDATA1", "GRAPHICDATA2", "GRAPHICDATA3", "GRAPHICDATA4", "GRAPHICDATA5", "GRAPHICDATA6", "GRAPHICDATA7", "GRAPHICDATA8", "GRAPHICDATA9"];
 
@@ -35,8 +34,6 @@ impl Fabmaster {
         Ok(cols)
     }
 
-    /// The start of every section reader: the first data row, the header length and the scale of the `J` row, or
-    /// `None` when the section cannot be read.
     fn section_start(&mut self, row: usize) -> Option<(usize, usize, f64)> {
         let rownum = row + 2;
         if rownum >= self.rows.len() {
@@ -50,7 +47,6 @@ impl Fabmaster {
         Some((rownum, header_len, scale_factor))
     }
 
-    /// The data row at `rownum`, or `None` after logging a row of the wrong size.
     fn data_row(&mut self, rownum: usize, header_len: usize) -> Option<SingleRow> {
         let cells = self.rows[rownum].clone();
         if cells.len() != header_len {
@@ -60,7 +56,6 @@ impl Fabmaster {
         Some(cells)
     }
 
-    /// `FABMASTER::processCustomPads`: the graphic elements of each `FIG_SHAPE` pad shape, in board coordinates.
     pub fn process_custom_pads(&mut self, row: usize) -> IoResult<i64> {
         let Some((mut rownum, header_len, scale_factor)) = self.section_start(row) else { return Ok(NO_SECTION) };
         let col = |name| self.get_col_from_name(row, name);
@@ -118,7 +113,6 @@ impl Fabmaster {
         Ok((rownum - row) as i64)
     }
 
-    /// `FABMASTER::processGeometry`: the board graphics, and the graphics of each component by record id.
     pub fn process_geometry(&mut self, row: usize) -> IoResult<i64> {
         let Some((mut rownum, header_len, scale_factor)) = self.section_start(row) else { return Ok(NO_SECTION) };
         let geo_name_col = self.get_col_from_name(row, "GRAPHICDATANAME")?;
@@ -161,7 +155,6 @@ impl Fabmaster {
         Ok((rownum - row) as i64)
     }
 
-    /// `FABMASTER::processVias`.
     pub fn process_vias(&mut self, row: usize) -> IoResult<i64> {
         let Some((mut rownum, header_len, scale_factor)) = self.section_start(row) else { return Ok(NO_SECTION) };
         let viax_col = self.get_col_from_name(row, "VIAX")?;
@@ -183,7 +176,6 @@ impl Fabmaster {
         Ok((rownum - row) as i64)
     }
 
-    /// `FABMASTER::processTraces`: etch, zones, reference designator texts and other drawings, grouped by record id.
     pub fn process_traces(&mut self, row: usize) -> IoResult<i64> {
         let Some((mut rownum, header_len, scale_factor)) = self.section_start(row) else { return Ok(NO_SECTION) };
         let class_col = self.get_col_from_name(row, "CLASS")?;
@@ -231,7 +223,6 @@ impl Fabmaster {
         Ok((rownum - row) as i64)
     }
 
-    /// `FABMASTER::processFootprints`: the placed components, by reference designator.
     pub fn process_footprints(&mut self, row: usize) -> IoResult<i64> {
         let Some((mut rownum, header_len, scale_factor)) = self.section_start(row) else { return Ok(NO_SECTION) };
         let mut cols = Vec::new();
@@ -270,8 +261,6 @@ impl Fabmaster {
         Ok((rownum - row) as i64)
     }
 
-    /// `FABMASTER::processPins`: the pins of each component, keyed by its reference designator, or by its symbol name
-    /// when the reference designator is empty.
     pub fn process_pins(&mut self, row: usize) -> IoResult<i64> {
         let Some((mut rownum, header_len, scale_factor)) = self.section_start(row) else { return Ok(NO_SECTION) };
         let mut cols = Vec::new();
@@ -298,7 +287,6 @@ impl Fabmaster {
         Ok((rownum - row) as i64)
     }
 
-    /// `FABMASTER::processNets`: the net of each pin, and the set of net names.
     pub fn process_nets(&mut self, row: usize) -> IoResult<i64> {
         let Some((mut rownum, header_len, _)) = self.section_start(row) else { return Ok(NO_SECTION) };
         let mut cols = Vec::new();

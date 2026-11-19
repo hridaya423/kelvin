@@ -32,20 +32,16 @@ use super::units::mm_to_iu;
 use super::zone::{HatchStyle, IslandRemovalMode, TeardropType, Zone, ZoneConnection, ZoneFill};
 use super::zone_fill::{expr_board, FillRules};
 
-/// `MAGIC_TEARDROP_ZONE_ID`: the first priority of a teardrop.
 const MAGIC_TEARDROP_ZONE_ID: u32 = 30000;
 
-/// `ZONE_BORDER_HATCH_MINDIST_MM`, the pitch that `SetBorderDisplayStyle( INVISIBLE_BORDER, 0 )` clamps to.
 const ZONE_BORDER_HATCH_MINDIST_MM: f64 = 0.1;
 
-/// The track a teardrop is built from: a board track, or the stub that stands in for a track crossing its pad or via.
 #[derive(Debug, Clone)]
 struct TdTrack {
     index: Option<u32>,
     track: Track,
 }
 
-/// `TEARDROP_MANAGER` for the full rebuild of `FillAllZones`.
 struct TeardropManager<'r> {
     rules: &'r FillRules<'r>,
     connectivity: &'r ConnectivityData,
@@ -62,8 +58,6 @@ struct TeardropManager<'r> {
     caches: Option<ExprState>,
 }
 
-/// `TEARDROP_MANAGER::UpdateTeardrops( aCommit, nullptr, nullptr, true )`, as `ZONE_FILLER_TOOL::FillAllZones` calls it:
-/// every teardrop zone is removed and the teardrops are built again. The new zones go to the end of `board.zones`.
 pub fn update_teardrops(board: &mut Board, rules: &FillRules) {
     if board.legacy_teardrops {
         return;
@@ -111,8 +105,6 @@ pub fn update_teardrops(board: &mut Board, rules: &FillRules) {
     manager.set_teardrop_priorities(board);
 }
 
-/// `TEARDROP_MANAGER::teardropUuid`: a crossing track gives two teardrops from one pair, so each takes a slot of two
-/// identifiers.
 fn teardrop_uuid(track: &Track, candidate: Kiid, slot: i32) -> Kiid {
     let mut uuid = Kiid::combine(&track.uuid, &candidate);
     for _ in 0..2 * slot {
@@ -121,15 +113,12 @@ fn teardrop_uuid(track: &Track, candidate: Kiid, slot: i32) -> Kiid {
     uuid
 }
 
-/// `TEARDROP_MANAGER::maskUuidFor`.
 fn mask_uuid_for(copper_uuid: Kiid) -> Kiid {
     let mut uuid = copper_uuid;
     uuid.increment();
     uuid
 }
 
-/// `TEARDROP_MANAGER::buildCrossingStub` without the start, which the caller sets: a segment from `track`'s layer,
-/// width, net and mask to the point of `track` nearest `crossed_pos`.
 fn build_crossing_stub(track: &Track, crossed_pos: V2) -> TdTrack {
     let end = match track.mid {
         Some(mid) => ShapeArc::new(track.start, mid, track.end, 0).nearest_point(crossed_pos),
@@ -150,12 +139,10 @@ fn build_crossing_stub(track: &Track, crossed_pos: V2) -> TdTrack {
     TdTrack { index: None, track: stub }
 }
 
-/// A closed chain of points, as a zone stores an outline or a filled polygon.
 fn line_chain(points: &[V2]) -> LineChain {
     LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points: points.to_vec(), arcs: Vec::new(), closed: true }
 }
 
-/// `SHAPE_POLY_SET::NewOutline` and `Append` of each point, which drops a point equal to the one before it.
 fn outline_of(points: &[V2]) -> ShapePolySet {
     let mut outline = ShapePolySet::new();
     outline.new_outline();
@@ -165,8 +152,6 @@ fn outline_of(points: &[V2]) -> ShapePolySet {
     outline
 }
 
-/// The zone that `createTeardrop` and `createTeardropMask` start from: `ZONE_SETTINGS::GetDefaultSettings()` exported
-/// into a new zone, then the teardrop type, the layer, `ISLAND_REMOVAL_MODE::NEVER` and an invisible border.
 fn new_teardrop_zone(uuid: Kiid, variant: TeardropType, layer: PcbLayerId) -> Zone {
     let mut zone = Zone::new();
     zone.uuid = uuid;
@@ -180,7 +165,6 @@ fn new_teardrop_zone(uuid: Kiid, variant: TeardropType, layer: PcbLayerId) -> Zo
     zone
 }
 
-/// `TEARDROP_MANAGER::createTeardrop`: the fill is the outline until the zone filler runs.
 fn create_teardrop(variant: TeardropType, points: &[V2], source: &Track, uuid: Kiid) -> Zone {
     let mut teardrop = new_teardrop_zone(uuid, variant, source.layer);
     teardrop.net = source.net;
@@ -195,7 +179,6 @@ fn create_teardrop(variant: TeardropType, points: &[V2], source: &Track, uuid: K
 }
 
 impl<'r> TeardropManager<'r> {
-    /// The rule view of `board`, with the caches of the previous view. Every call is paired with `put_back`.
     fn expr<'b>(&mut self, board: &'b Board) -> ExprBoard<'b>
     where
         'r: 'b,
@@ -208,7 +191,6 @@ impl<'r> TeardropManager<'r> {
         self.caches = Some(expr.into_state());
     }
 
-    /// The pad half of the loop of `UpdateTeardrops`.
     fn teardrops_on_pad(&mut self, board: &mut Board, index: u32, track: &Track, footprint: u32, pad: u32) {
         let other = ItemId::Pad { footprint, pad };
         let (params, position, crossing) = {
@@ -238,7 +220,6 @@ impl<'r> TeardropManager<'r> {
         self.teardrops_on_anchor(board, &params, index, track, other, position, crossing);
     }
 
-    /// The via half of the loop of `UpdateTeardrops`.
     fn teardrops_on_via(&mut self, board: &mut Board, index: u32, track: &Track, via: u32) {
         let other = ItemId::Track(via);
         let (params, position, crossing) = {
@@ -264,14 +245,12 @@ impl<'r> TeardropManager<'r> {
         self.teardrops_on_anchor(board, &params, index, track, other, position, crossing);
     }
 
-    /// A track must be narrower than the teardrop and the filter width; a maximum width of 0 sets no limit.
     fn width_allows_teardrop(&self, params: &Teardrop, track_width: i32, annular_width: i32) -> bool {
         !((params.max_width > 0 && track_width >= params.max_width)
             || track_width as f64 >= annular_width as f64 * params.best_width_ratio
             || track_width as f64 >= annular_width as f64 * params.filter_ratio)
     }
 
-    /// One teardrop per side for a track that crosses its pad or via, else one.
     #[allow(clippy::too_many_arguments)]
     fn teardrops_on_anchor(&mut self, board: &mut Board, params: &Teardrop, index: u32, track: &Track, other: ItemId, position: V2, crossing: bool) {
         let candidate = other.uuid(board);
@@ -290,7 +269,6 @@ impl<'r> TeardropManager<'r> {
         }
     }
 
-    /// `TEARDROP_MANAGER::tryCreateTrackTeardrop`.
     #[allow(clippy::too_many_arguments)]
     fn try_create_track_teardrop(
         &mut self,
@@ -311,8 +289,6 @@ impl<'r> TeardropManager<'r> {
         true
     }
 
-    /// `TEARDROP_MANAGER::createAndAddTeardropWithMask`: the copper R-tree takes the new teardrop, so that the next one
-    /// does not flare into the same gap.
     fn create_and_add_teardrop_with_mask(&mut self, board: &mut Board, variant: TeardropType, points: &[V2], source: u32, uuid: Kiid) {
         let BoardTrack::Track(source_track) = &board.tracks[source as usize] else { unreachable!("a teardrop source is a track") };
         let source_track = source_track.clone();
@@ -330,8 +306,6 @@ impl<'r> TeardropManager<'r> {
         }
     }
 
-    /// `TEARDROP_MANAGER::createTeardropMask`. KiCad's writer saves the first polygon of the outline only, so a mask
-    /// keeps the first polygon of its expanded outline.
     fn create_teardrop_mask(&self, expr: &ExprBoard, variant: TeardropType, points: &[V2], source: u32, track: &Track, uuid: Kiid) -> Zone {
         let layer = if track.layer == F_CU { F_MASK } else { B_MASK };
         let mut mask = new_teardrop_zone(mask_uuid_for(uuid), variant, layer);
@@ -353,7 +327,6 @@ impl<'r> TeardropManager<'r> {
         mask
     }
 
-    /// `PCB_TRACK::GetSolderMaskExpansion`.
     fn solder_mask_expansion(&self, expr: &ExprBoard, source: u32, track: &Track) -> i32 {
         let mut margin = if self.engine.has_rules_for_constraint_type(DrcConstraintType::SolderMaskExpansion) {
             let constraint = self.engine.eval_rules(expr, DrcConstraintType::SolderMaskExpansion, Some(ItemId::Track(source)), None, track.layer);
@@ -367,8 +340,6 @@ impl<'r> TeardropManager<'r> {
         margin
     }
 
-    /// `TEARDROP_MANAGER::setTeardropPriorities`: by layer, then by decreasing outline area, from
-    /// `MAGIC_TEARDROP_ZONE_ID`, skipping the priorities that other teardrops of the layer hold.
     fn set_teardrop_priorities(&self, board: &mut Board) {
         let mut created: Vec<(u32, f64)> =
             self.created_td_list.iter().map(|&z| (z, zone_outline_poly_set(&board.zones[z as usize]).area().abs())).collect();
@@ -408,8 +379,6 @@ impl<'r> TeardropManager<'r> {
         }
     }
 
-    /// `TEARDROP_MANAGER::AddTeardropsOnTracks` with `aForceFullUpdate`: a teardrop where a track ends on a wider track
-    /// of the same layer and net.
     fn add_teardrops_on_tracks(&mut self, board: &mut Board) {
         let mut params = self.rules.design.teardrop_track;
         let width = |board: &Board, t: u32| track_at(board, t).width;
@@ -453,7 +422,6 @@ impl<'r> TeardropManager<'r> {
         }
     }
 
-    /// Whether a pad or via connected to the track covers `position`: pads and vias take the teardrop there.
     fn pad_or_via_at(&self, board: &Board, index: u32, position: V2) -> bool {
         let (pads, vias) = self.connectivity.connected_pads_and_vias(ItemRef::Track(index));
         let on_pad = pads.iter().any(|&pad| match pad {
@@ -468,7 +436,6 @@ impl<'r> TeardropManager<'r> {
     }
 }
 
-/// The segment or arc at `index` of `board.tracks`.
 fn track_at(board: &Board, index: u32) -> &Track {
     match &board.tracks[index as usize] {
         BoardTrack::Track(track) => track,
@@ -476,11 +443,9 @@ fn track_at(board: &Board, index: u32) -> &Track {
     }
 }
 
-/// `STARTPOINT` and `ENDPOINT` of `EDA_ITEM_FLAGS`.
 const STARTPOINT: u32 = 1 << 9;
 const ENDPOINT: u32 = 1 << 10;
 
-/// `PCB_TRACK::IsPointOnEnds`.
 fn is_point_on_ends(track: &Track, point: V2, min_dist: i32) -> u32 {
     let min_dist = if min_dist < 0 { track.width / 2 } else { min_dist };
     let mut result = 0;

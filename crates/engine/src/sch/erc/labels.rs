@@ -17,12 +17,10 @@ use super::describe::{item_position, shown_text};
 use super::item::{ErcCode, ErcItem, ItemRef};
 use super::report::item_uuid;
 
-/// `std::hash<wxString>`.
 fn wx_string_hash(text: &String) -> u64 {
     hash_wstring(text)
 }
 
-/// A label or a power pin with its shown text, on a sheet.
 #[derive(Clone)]
 struct Entry {
     text: String,
@@ -41,7 +39,6 @@ impl Erc<'_, '_> {
         self.netlist.graph.table.items[item].ty == ItemType::Pin
     }
 
-    /// `ERC_TESTER::TestSameLocalGlobalLabel`.
     pub(super) fn test_same_local_global_label(&mut self) {
         let graph = &self.netlist.graph;
         let design = self.netlist.design;
@@ -103,7 +100,6 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// `ERC_TESTER::TestMissingNetclasses`.
     pub(super) fn test_missing_netclasses(&mut self) {
         let design = self.netlist.design;
         let settings = self.netlist.loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
@@ -144,7 +140,6 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// `ERC_TESTER::TestSimilarLabels`.
     pub(super) fn test_similar_labels(&mut self) {
         let graph = &self.netlist.graph;
         let design = self.netlist.design;

@@ -101,14 +101,12 @@ enum PasteMode {
     Remove,
 }
 
-/// How the selection's reference point is found before the move tool takes the pasted items.
 #[derive(Clone, Copy)]
 enum Anchor {
     TopLeft,
     Nearest(V2),
 }
 
-/// A pasted sheet path of `pastedSheets`: the path, the screen that holds the sheet item, and the sheet.
 struct PastedSheet {
     path: KiidPath,
     holder: usize,
@@ -116,7 +114,6 @@ struct PastedSheet {
     virtual_page: usize,
 }
 
-/// The current sheet: the page that `page` names among the sheets of the document, else the first of them.
 fn current_sheet(design: &Design, doc: DocId, page: Option<&str>) -> Result<SheetPath, CommandError> {
     let DocId::Screen(screen) = doc else { unreachable!("a schematic document") };
     let mut paths = design.schematic().hierarchy.iter().filter(|path| path.screen == screen);
@@ -127,7 +124,6 @@ fn current_sheet(design: &Design, doc: DocId, page: Option<&str>) -> Result<Shee
     found.cloned().ok_or_else(|| CommandError::argument("page", "no sheet of the document has that page number".to_string()))
 }
 
-/// The selection of `doCopy`: the items in file order, with every member of a selected group.
 fn copy_selection(design: &Design, ids: &[Kiid]) -> Result<(DocId, Vec<SchItem>), CommandError> {
     let Some(&first) = ids.first() else {
         return Err(CommandError::argument("ids", "the selection is empty".to_string()));
@@ -158,7 +154,6 @@ fn copy_selection(design: &Design, ids: &[Kiid]) -> Result<(DocId, Vec<SchItem>)
     Ok((doc, items))
 }
 
-/// `doCopy`: `SCH_IO_KICAD_SEXPR::Format` of the selection for the clipboard, from the current sheet.
 fn copy_text(design: &Design, ids: &[Kiid], page: Option<&str>) -> Result<(DocId, SheetPath, String), CommandError> {
     let (doc, items) = copy_selection(design, ids)?;
     let current = current_sheet(design, doc, page)?;
@@ -186,14 +181,12 @@ fn clipboard_paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     paste(commit, doc, &current, args.text("text"), special, args.bool("auto_annotate"), at.map(|at| (at, Anchor::TopLeft)))
 }
 
-/// `Duplicate`: `doCopy` into the local clipboard, then `Paste` with the reference point nearest the pointer.
 fn item_duplicate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (doc, current, text) = copy_text(commit.design(), args.ids("ids"), args.opt_text("page"))?;
     let at = args.opt_point("at").map(|at| sch_create::point_iu("at", at)).transpose()?;
     paste(commit, doc, &current, &text, None, args.bool("auto_annotate"), at.map(|at| (at, Anchor::Nearest(at))))
 }
 
-/// `updatePastedSymbol`: the instance of the clipboard path, or one from the fields, moves to the paste path.
 fn update_pasted_symbol(symbol: &mut Symbol, paste_path: &KiidPath, clip_path: &KiidPath, force_keep: bool, project_name: &str) {
     let found = symbol
         .instances
@@ -222,15 +215,12 @@ fn update_pasted_symbol(symbol: &mut Symbol, paste_path: &KiidPath, clip_path: &
     symbol.unit = unit;
 }
 
-/// What `updatePastedSheet` reads and collects: the project name, `m_pastedSymbols` of the other screens, and the
-/// references of the pasted symbols by paste path.
 struct Paste<'p> {
     project_name: String,
     touched: BTreeSet<(usize, Kiid)>,
     pasted_symbols: &'p mut BTreeMap<KiidPath, Vec<Reference>>,
 }
 
-/// `updatePastedSheet` for the sheet `sheet`, held by screen `holder`, whose screen is `screen`.
 #[allow(clippy::too_many_arguments)]
 fn update_pasted_sheet(
     commit: &mut Commit,
@@ -298,7 +288,6 @@ fn update_pasted_sheet(
     Ok(())
 }
 
-/// The files along a sheet path, from its top-level sheet down.
 fn path_files<'a>(design: &'a Design, path: &KiidPath) -> Vec<&'a Path> {
     let schematic = design.schematic();
     (1..=path.0.len())
@@ -307,7 +296,6 @@ fn path_files<'a>(design: &'a Design, path: &KiidPath) -> Vec<&'a Path> {
         .collect()
 }
 
-/// `SCH_SHEET_LIST::TestForRecursion` for a sheet without a screen, whose only file is `source`.
 fn test_for_recursion(design: &Design, source: &Path, destination: &Path) -> bool {
     let hierarchy = &design.schematic().hierarchy;
     hierarchy.iter().any(|path| {
@@ -322,7 +310,6 @@ fn test_for_recursion(design: &Design, source: &Path, destination: &Path) -> boo
     })
 }
 
-/// The name that a pasted sheet takes: its own, else its name without the trailing number and the next number free.
 fn unique_sheet_name(name: &str, existing: &BTreeSet<String>) -> String {
     let base = name.trim_end_matches(|c: char| c.is_ascii_digit());
     let number = &name[base.len()..];
@@ -335,8 +322,6 @@ fn unique_sheet_name(name: &str, existing: &BTreeSet<String>) -> String {
     candidate
 }
 
-/// `Paste` onto the screen of `doc` with `current` as the current sheet, followed by the move tool's first step when
-/// `placement` gives the pointer.
 fn paste(
     commit: &mut Commit,
     doc: DocId,
@@ -525,8 +510,6 @@ fn paste(
     Ok(())
 }
 
-/// The page numbers of `Paste` for the pasted sheets: the first free number, a virtual page past the last one when
-/// they meet, the instance of the current project only, and the sheet number of the references on the sheet.
 fn assign_pasted_pages(
     commit: &mut Commit,
     hierarchy: &[SheetPath],
@@ -565,8 +548,6 @@ fn assign_pasted_pages(
     Ok(())
 }
 
-/// The annotation step of `Paste`: per sheet path of the screen and per pasted sheet, the symbols that need it are
-/// annotated after the references that exist and those annotated before them.
 fn annotate_pasted(
     commit: &mut Commit,
     current: &SheetPath,
@@ -647,8 +628,6 @@ fn annotate_pasted(
     Ok(())
 }
 
-/// `SCH_SCREENS::PruneOrphanedSymbolInstances` and `PruneOrphanedSheetInstances`: an instance of the project whose
-/// path is not a sheet path of its screen goes.
 fn prune_orphaned_instances(commit: &mut Commit, project_name: &str) -> Result<(), CommandError> {
     let hierarchy = commit.design().schematic().hierarchy.clone();
     let valid = |screen: usize, path: &KiidPath| hierarchy.iter().any(|candidate| candidate.path == *path && candidate.screen == screen);
@@ -679,7 +658,6 @@ fn prune_orphaned_instances(commit: &mut Commit, project_name: &str) -> Result<(
     Ok(())
 }
 
-/// `FlattenGroups`: the items with the members of each group after it, depth first.
 fn flatten_groups(design: &Design, doc: DocId, ids: &[Kiid]) -> Vec<SchItem> {
     let screen = design.screen(doc);
     let mut flattened = Vec::new();
@@ -694,14 +672,12 @@ fn flatten_groups(design: &Design, doc: DocId, ids: &[Kiid]) -> Vec<SchItem> {
     flattened
 }
 
-/// `processItem` of `GetTopLeftItem`: the leftmost item, the highest of those.
 fn keep_top_left<'a>(best: &mut Option<(V2, &'a SchItem)>, item: &'a SchItem, at: V2) {
     if best.is_none_or(|(current, _)| at.x < current.x || (at.x == current.x && at.y < current.y)) {
         *best = Some((at, item));
     }
 }
 
-/// The selection's reference point after a paste: `GetTopLeftItem`, or the point nearest the pointer for Duplicate.
 fn reference_point(design: &Design, doc: DocId, selection: &[Kiid], anchor: Anchor) -> Option<V2> {
     let screen = design.screen(doc);
     let work = Work::new(design, doc);

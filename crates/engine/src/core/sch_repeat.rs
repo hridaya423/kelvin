@@ -38,8 +38,6 @@ pub(super) const ITEM_REPEAT: CommandDef = CommandDef {
     run: item_repeat,
 };
 
-/// `IncrementString`: the last run of digits steps by `increment` with its width kept; a text without digits stays
-/// as it is. `None` when the number would go below zero or does not fit the 32-bit `long` of MSVC.
 pub(super) fn increment_string(name: &str, increment: i64) -> Option<String> {
     let chars: Vec<char> = name.chars().collect();
     let suffix_start = chars.iter().rposition(|c| c.is_ascii_digit()).map_or(0, |last| last + 1);
@@ -57,8 +55,6 @@ pub(super) fn increment_string(name: &str, increment: i64) -> Option<String> {
     Some(format!("{prefix}{number:0width$}{suffix}", width = digits.len()))
 }
 
-/// `Duplicate`: a new uuid for the item. KiCad's copies of pins, sheet pins and table cells keep the source's uuids;
-/// they get new ones here, which the engine's one-owner rule for identifiers needs.
 fn set_new_uuid(item: &mut SchItem) {
     sch_item::set_uuid(item, Kiid::random());
     match item {

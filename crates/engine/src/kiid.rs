@@ -18,8 +18,6 @@ impl Kiid {
         Kiid(bytes)
     }
 
-    /// Reads a UUID or a legacy timestamp of up to eight hex digits.
-    /// KiCad replaces text it cannot read with a random identifier; the caller does the same with `Kiid::random`.
     pub fn parse(text: &str) -> Option<Kiid> {
         let is_hex = |s: &str| s.bytes().all(|b| b.is_ascii_hexdigit());
         if !text.is_empty() && text.len() <= 8 && is_hex(text) {
@@ -46,7 +44,6 @@ impl Kiid {
         u32::from_be_bytes([self.0[12], self.0[13], self.0[14], self.0[15]])
     }
 
-    /// `KIID::Increment`: adds one to the identifier as a big-endian number.
     pub fn increment(&mut self) {
         for byte in self.0.iter_mut().rev() {
             *byte = byte.wrapping_add(1);
@@ -56,12 +53,10 @@ impl Kiid {
         }
     }
 
-    /// `KIID::Combine`: the bytes of both identifiers exclusive-ored.
     pub fn combine(first: &Kiid, second: &Kiid) -> Kiid {
         Kiid(std::array::from_fn(|i| first.0[i] ^ second.0[i]))
     }
 
-    /// `KIID::FromName`: boost's `name_generator_sha1` in KiCad's fixed namespace.
     pub fn from_name(name: &str) -> Kiid {
         let namespace = Kiid::parse("8b8b58e2-3d21-4a24-9dcf-42e0f14001a2").expect("a valid namespace");
         let mut data = namespace.0.to_vec();
@@ -74,7 +69,6 @@ impl Kiid {
     }
 }
 
-/// SHA-1 (FIPS 180-4).
 fn sha1(data: &[u8]) -> [u8; 20] {
     let mut h: [u32; 5] = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476, 0xc3d2_e1f0];
     let mut message = data.to_vec();

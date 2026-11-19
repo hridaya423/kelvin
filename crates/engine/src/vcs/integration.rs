@@ -11,7 +11,6 @@ use crate::project::local_settings::LocalSettings;
 use crate::project::user_settings_dir;
 use crate::settings::common_settings::new_common_settings;
 
-/// `COMMON_SETTINGS::m_Git.enableGit`, true when no setting file says otherwise.
 pub fn git_enabled() -> bool {
     let mut common = new_common_settings();
     let _ = common.load_from_file(user_settings_dir().as_deref());
@@ -30,12 +29,10 @@ fn read_local_settings(dir: &std::path::Path, name: &str) -> LocalSettings {
         .unwrap_or_else(|| LocalSettings::new_default(&format!("{name}.kicad_prl")))
 }
 
-/// `PROJECT_LOCAL_SETTINGS::m_GitIntegrationDisabled` of the project `name` in `dir`.
 pub fn integration_disabled(dir: &std::path::Path, name: &str) -> bool {
     read_local_settings(dir, name).get("git.integration_disabled").and_then(Value::as_bool).unwrap_or(false)
 }
 
-/// `onGitRemoveVCS`: sets the preference in the `.kicad_prl`, which holds every other local setting as it was.
 pub fn set_integration_disabled(dir: &std::path::Path, name: &str, disabled: bool) -> Result<(), String> {
     let mut local = read_local_settings(dir, name);
     local.set("git.integration_disabled", Value::Bool(disabled));

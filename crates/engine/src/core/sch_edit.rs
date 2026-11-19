@@ -76,12 +76,10 @@ pub(super) const ITEM_AUTOPLACE_FIELDS: CommandDef = CommandDef {
     run: item_autoplace_fields,
 };
 
-/// The default schematic grid of KiCad's settings: 50 mils.
 pub(super) fn grid() -> i32 {
     mils_to_iu(50.0)
 }
 
-/// `EDA_DRAW_FRAME::GetNearestHalfGridPosition` with the grid origin at zero.
 fn nearest_half_grid(point: V2) -> V2 {
     let size = f64::from(grid()) / 2.0;
     let x = ki_round(f64::from(point.x) / size);
@@ -95,8 +93,6 @@ pub(super) enum Target {
     SheetPin { sheet: Kiid, pin: Kiid },
 }
 
-/// The selection: items and sheet pins of one screen. A member of a selected group leaves the selection, because a
-/// group is selected in place of its members.
 pub(super) fn selection(commit: &Commit, ids: &[Kiid]) -> Result<(DocId, Vec<Target>), CommandError> {
     let design = commit.design();
     let mut doc = None;
@@ -144,14 +140,11 @@ fn screen_item(screen: &Screen, id: Kiid) -> Option<&SchItem> {
     screen.items.iter().find(|item| item.uuid() == id)
 }
 
-/// `SCH_GROUP::GetBoundingBox` of every group of a screen: the members' boxes joined and inflated by 10 mil.
 pub fn group_boxes(design: &Design, doc: DocId) -> Vec<(Kiid, Box2I)> {
     let work = Work::new(design, doc);
     design.screen(doc).items.iter().filter(|item| matches!(item, SchItem::Group(_))).map(|group| (group.uuid(), work.bbox(group))).collect()
 }
 
-/// The screen as an edit sees it: the items it changed so far, the others as stored, and the text and geometry
-/// settings that bounding boxes read.
 pub(super) struct Work<'a> {
     design: &'a Design,
     doc: DocId,
@@ -193,7 +186,6 @@ impl<'a> Work<'a> {
         self.screen().lib_symbols.get(&symbol.sch_symbol_library_name())
     }
 
-    /// The shown text of a text, a label, or a field outside a symbol, before the field name is added.
     pub(super) fn text(&self, text: &str) -> String {
         let text = unescape_string(text);
         match self.sheet {
@@ -214,7 +206,6 @@ impl<'a> Work<'a> {
         bbox::field_shown_text(field, &resolved)
     }
 
-    /// `GetBoundingBox` of an item.
     pub(super) fn bbox(&self, item: &SchItem) -> Box2I {
         let settings = self.settings();
         let max_error = settings.max_error;
@@ -261,7 +252,6 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// `screen->Items().Overlapping( SCH_NO_CONNECT_T, aPoint )`, in item order.
     fn no_connects_at(&self, point: V2) -> Vec<Kiid> {
         let probe = Box2I::new(point, V2L::new(0, 0));
         self.screen()
@@ -274,7 +264,6 @@ impl<'a> Work<'a> {
             .collect()
     }
 
-    /// `SCH_SHEET::GetNoConnects`: for each pin, the last no-connect flag over its position.
     fn sheet_no_connects(&self, sheet: &Sheet) -> Vec<(Kiid, Kiid, Kiid)> {
         let mut found = Vec::new();
         for pin in &sheet.pins {
@@ -293,7 +282,6 @@ impl<'a> Work<'a> {
     }
 }
 
-/// `std::map< SCH_SHEET_PIN*, SCH_NO_CONNECT* >::operator[]`: one flag per pin, the last one wins.
 fn insert_no_connect(found: &mut Vec<(Kiid, Kiid, Kiid)>, entry: (Kiid, Kiid, Kiid)) {
     match found.iter_mut().find(|(_, pin, _)| *pin == entry.1) {
         Some(slot) => *slot = entry,
@@ -305,8 +293,6 @@ fn bitmap_refused() -> CommandError {
     CommandError::Refused("rotating or mirroring an image changes its pixels, which Kelvin does not port".to_string())
 }
 
-/// `SCH_ITEM::Rotate` of a screen item. A group turns its members, and a wire turns both ends, as `SCH_GROUP::Rotate`
-/// flags them.
 fn rotate(work: &mut Work, id: Kiid, centre: V2, ccw: bool) -> Result<(), CommandError> {
     let Some(mut item) = work.get(id) else { return Ok(()) };
     let settings = work.settings();
@@ -338,7 +324,6 @@ fn rotate(work: &mut Work, id: Kiid, centre: V2, ccw: bool) -> Result<(), Comman
     Ok(())
 }
 
-/// `SCH_ITEM::MirrorHorizontally` and `MirrorVertically` of a screen item.
 fn mirror(work: &mut Work, id: Kiid, centre: i32, direction: FlipDirection) -> Result<(), CommandError> {
     let Some(mut item) = work.get(id) else { return Ok(()) };
     match &mut item {
@@ -366,7 +351,6 @@ fn mirror(work: &mut Work, id: Kiid, centre: i32, direction: FlipDirection) -> R
     Ok(())
 }
 
-/// `Move` of a screen item; a group moves its members.
 pub(super) fn move_by(work: &mut Work, id: Kiid, delta: V2) {
     let Some(mut item) = work.get(id) else { return };
     if let SchItem::Group(group) = &item {
@@ -379,7 +363,6 @@ pub(super) fn move_by(work: &mut Work, id: Kiid, delta: V2) {
     work.put(item);
 }
 
-/// `SCH_TABLE::GetCenter`: the centre of the cells' corners.
 fn table_center(table: &Table) -> V2 {
     let mut bbox = Box2I::default();
     for cell in &table.cells {
@@ -403,8 +386,6 @@ fn is_text_target(work: &Work, target: Target) -> bool {
     }
 }
 
-/// `SELECTION::GetCenter`: the mean position when every item is a text or a label, else the centre of the box of the
-/// items that are not.
 fn selection_center(work: &Work, targets: &[Target]) -> V2 {
     if targets.iter().all(|&target| is_text_target(work, target)) {
         let mut sum = (0i64, 0i64);
@@ -426,7 +407,6 @@ fn selection_center(work: &Work, targets: &[Target]) -> V2 {
     bbox.center()
 }
 
-/// The symbols that a rotate autoplaces: the selected ones and those below a selected group.
 fn selected_symbols(work: &Work, targets: &[Target]) -> Vec<Kiid> {
     fn collect(work: &Work, id: Kiid, out: &mut Vec<Kiid>) {
         match work.get(id) {
@@ -444,8 +424,6 @@ fn selected_symbols(work: &Work, targets: &[Target]) -> Vec<Kiid> {
     out
 }
 
-/// `SCH_SYMBOL::AutoplaceFields` with `AUTOPLACE_AUTO`, the algorithm of every symbol whose fields the file marks as
-/// autoplaced. That algorithm reads no other item of the screen.
 fn autoplace_symbol(work: &mut Work, id: Kiid) {
     let Some(SchItem::Symbol(mut symbol)) = work.get(id) else { return };
     if !symbol.fields_autoplaced {
@@ -455,19 +433,16 @@ fn autoplace_symbol(work: &mut Work, id: Kiid) {
     work.put(SchItem::Symbol(symbol));
 }
 
-/// The `AutoplaceFields( screen, AUTOPLACE_AUTO )` that `PlaceSymbol` runs on a new symbol.
 pub(super) fn autoplace_placed_symbol(design: &Design, doc: DocId, symbol: &mut Symbol) {
     autoplace(&Work::new(design, doc), symbol, AutoplaceAlgo::Auto);
 }
 
-/// The `AutoplaceFields( screen, AUTOPLACE_AUTO )` that `TwoClickPlace` runs on a new label.
 pub(super) fn autoplace_placed_label(design: &Design, doc: DocId, label: &mut Label) {
     let work = Work::new(design, doc);
     let shown = work.text(&label.text.text);
     tf::label_autoplace_fields(label, &shown, work.settings());
 }
 
-/// `AUTOPLACER::getDrawableArea`: the page inside the margins of the schematic's drawing sheet.
 fn drawable_area(work: &Work) -> Box2I {
     let page = &work.screen().page;
     let kind = PageSizeType::from_name(page.kind.name()).unwrap_or(PageSizeType::A4);
@@ -480,7 +455,6 @@ fn drawable_area(work: &Work) -> Box2I {
     area
 }
 
-/// The items of the screen that `getPossibleCollisions` may pick for `symbol`, as the R-tree holds them.
 fn possible_colliders(work: &Work, symbol: &Symbol) -> Vec<ScreenItemBox> {
     let max_error = work.settings().max_error;
     work.screen()
@@ -524,7 +498,6 @@ fn autoplace(work: &Work, symbol: &mut Symbol, algo: AutoplaceAlgo) {
     autoplace_fields(symbol, lib, unit, is_power, algo, &lookup, &screen, area, work.settings());
 }
 
-/// `SCH_EDIT_TOOL::AutoplaceFields`: the selected field owners, and the owners of selected sheet pins.
 fn item_autoplace_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (doc, targets) = selection(commit, args.ids("ids"))?;
     let mut work = Work::new(commit.design(), doc);
@@ -554,7 +527,6 @@ fn item_autoplace_fields(commit: &mut Commit, args: &Args) -> Result<(), Command
     apply(commit, doc, edited)
 }
 
-/// Writes the edited items through the commit, in the order the edit changed them first.
 pub(super) fn apply(commit: &mut Commit, doc: DocId, edited: Vec<SchItem>) -> Result<(), CommandError> {
     for item in edited {
         let id = item.uuid();
@@ -563,7 +535,6 @@ pub(super) fn apply(commit: &mut Commit, doc: DocId, edited: Vec<SchItem>) -> Re
     Ok(())
 }
 
-/// Moves each no-connect flag onto its sheet pin's new position.
 fn follow_sheet_pins(commit: &mut Commit, doc: DocId, no_connects: &[(Kiid, Kiid, Kiid)]) -> Result<(), CommandError> {
     for &(sheet, pin, no_connect) in no_connects {
         let screen = commit.design().screen(doc);
@@ -580,7 +551,6 @@ fn follow_sheet_pins(commit: &mut Commit, doc: DocId, no_connects: &[(Kiid, Kiid
     Ok(())
 }
 
-/// `TrimOverLappingWires`, `AddJunctionsIfNeeded`, and `SCHEMATIC::CleanUp` after an edit of the selection.
 pub(super) fn clean_up_selection(commit: &mut Commit, doc: DocId, targets: &[Target]) -> Result<(), CommandError> {
     let screen = commit.design().screen(doc);
     let mut points = Vec::new();
@@ -653,8 +623,6 @@ fn item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     clean_up_selection(commit, doc, &targets)
 }
 
-/// The rotation of a sheet pin about its sheet's centre: the centre of the whole box for a pin selected alone, of the
-/// body for a pin among other items.
 fn rotate_sheet_pin(work: &mut Work, sheet_id: Kiid, pin_id: Kiid, ccw: bool, whole_box: bool) {
     let mut sheet = work.sheet(sheet_id);
     let item = SchItem::Sheet(sheet.clone());
@@ -666,7 +634,6 @@ fn rotate_sheet_pin(work: &mut Work, sheet_id: Kiid, pin_id: Kiid, ccw: bool, wh
     work.put(SchItem::Sheet(sheet));
 }
 
-/// The single-item branch of `SCH_EDIT_TOOL::Rotate`.
 fn rotate_single(work: &mut Work, target: Target, clockwise: bool, no_connects: &mut Vec<(Kiid, Kiid, Kiid)>) -> Result<(), CommandError> {
     let ccw = !clockwise;
     let id = match target {
@@ -807,7 +774,6 @@ fn item_mirror(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `SCH_SHEET_PIN::MirrorHorizontally` or `MirrorVertically` about the centre of its sheet's whole box.
 fn mirror_sheet_pin(work: &mut Work, sheet_id: Kiid, pin_id: Kiid, direction: FlipDirection, axis: impl Fn(V2) -> i32) {
     let mut sheet = work.sheet(sheet_id);
     let centre = axis(work.bbox(&SchItem::Sheet(sheet.clone())).center());

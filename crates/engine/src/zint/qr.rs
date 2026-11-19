@@ -69,7 +69,6 @@ fn in_alpha(ddata: &[u32], in_posn: usize, end: &mut usize, cost: &mut u32) -> b
     true
 }
 
-/// `qr_head_costs`.
 fn head_costs(version: i32) -> [u32; 4] {
     const HEAD: [[u32; 4]; 7] = [
         [(10 + 4) * QR_MULT, (9 + 4) * QR_MULT, (8 + 4) * QR_MULT, (8 + 4) * QR_MULT],
@@ -91,7 +90,6 @@ fn head_costs(version: i32) -> [u32; 4] {
     }
 }
 
-/// `qr_define_mode`: calculate optimized encoding modes.
 fn define_mode(ddata: &[u32], version: i32) -> Vec<u8> {
     let length = ddata.len();
     let head = head_costs(version);
@@ -197,7 +195,6 @@ fn terminator_bits(version: i32) -> usize {
     }
 }
 
-/// `qr_binary` for one segment.
 fn binary(bits: &mut Vec<bool>, version: i32, mode: &[u8], ddata: &[u32], eci: i32) {
     let length = ddata.len();
     if eci != 0 {
@@ -293,7 +290,6 @@ fn binary(bits: &mut Vec<bool>, version: i32, mode: &[u8], ddata: &[u32], eci: i
     }
 }
 
-/// `qr_binary_segs` for QR Code: terminator, padding, and pad codewords.
 fn binary_stream(version: i32, target_codewords: usize, mode: &[u8], ddata: &[u32], eci: i32) -> Vec<u8> {
     let mut bits = Vec::new();
     binary(&mut bits, version, mode, ddata, eci);
@@ -333,7 +329,6 @@ fn binary_stream(version: i32, target_codewords: usize, mode: &[u8], ddata: &[u3
     datastream
 }
 
-/// `qr_add_ecc`.
 fn add_ecc(datastream: &[u8], version: i32, data_cw: usize, blocks: usize) -> Vec<u8> {
     let ecc_cw = QR_TOTAL_CODEWORDS[version as usize - 1] as usize - data_cw;
     let short_data_block_length = data_cw / blocks;
@@ -383,7 +378,6 @@ fn place_align(grid: &mut [u8], size: usize, x: usize, y: usize) {
     }
 }
 
-/// `qr_setup_grid`.
 fn setup_grid(grid: &mut [u8], size: usize, version: i32) {
     let mut toggle = true;
     for i in 0..size {
@@ -442,7 +436,6 @@ fn cwbit(fullstream: &[u8], i: usize) -> u8 {
     (fullstream[i >> 3] & (0x80 >> (i & 0x07)) != 0) as u8
 }
 
-/// `qr_populate_grid`.
 fn populate_grid(grid: &mut [u8], size: usize, fullstream: &[u8], cw: usize) {
     let x_start = size as i32 - 2;
     let mut direction = true;
@@ -483,7 +476,6 @@ fn populate_grid(grid: &mut [u8], size: usize, fullstream: &[u8], cw: usize) {
     }
 }
 
-/// `qr_evaluate`.
 fn evaluate(local: &[u8], size: usize) -> i32 {
     const H1011101: [u8; 7] = [1, 0, 1, 1, 1, 0, 1];
     let mut result = 0;
@@ -628,7 +620,6 @@ fn evaluate(local: &[u8], size: usize) -> i32 {
     result + 10 * k
 }
 
-/// `qr_add_format_info`.
 fn add_format_info(grid: &mut [u8], size: usize, ecc_level: usize, pattern: usize) {
     let mut format = pattern;
     match ecc_level {
@@ -656,7 +647,6 @@ fn add_format_info(grid: &mut [u8], size: usize, ecc_level: usize, pattern: usiz
     grid[8 * size + 7] |= bit(8);
 }
 
-/// `qr_apply_bitmask` with no user mask and no fast encode.
 fn apply_bitmask(grid: &mut [u8], size: usize, ecc_level: usize) -> usize {
     let size_squared = size * size;
     let mut mask = vec![0u8; size_squared];
@@ -718,7 +708,6 @@ fn apply_bitmask(grid: &mut [u8], size: usize, ecc_level: usize) -> usize {
     best_pattern
 }
 
-/// `qr_add_version_info`.
 fn add_version_info(grid: &mut [u8], size: usize, version: i32) {
     let version_data = QR_ANNEX_D[version as usize - 7];
     let bit = |n: usize| ((version_data >> n) & 1) as u8;
@@ -742,7 +731,6 @@ fn block_length(start: usize, mode: &[u8]) -> usize {
     }
 }
 
-/// `qr_calc_binlen` for one segment: also sets `mode`.
 fn calc_binlen(version: i32, mode: &mut Vec<u8>, ddata: &[u32], eci: i32) -> usize {
     *mode = define_mode(ddata, version);
     let length = ddata.len();
@@ -788,7 +776,6 @@ fn calc_binlen(version: i32, mode: &mut Vec<u8>, ddata: &[u32], eci: i32) -> usi
     count
 }
 
-/// `qr_prep_data` for one segment in UNICODE_MODE: the segment's own ECI (0 converts to ISO/IEC 8859-1, any other is left as bytes), else Shift JIS.
 fn prep_data(source: &[u8], eci: i32) -> Result<Vec<u32>, ZintError> {
     if is_eci_convertible(eci) {
         if let Ok(converted) = utf8_to_eci(eci, source) {
@@ -802,7 +789,6 @@ fn prep_data(source: &[u8], eci: i32) -> Result<Vec<u32>, ZintError> {
     Ok(source.iter().map(|&b| b as u32).collect())
 }
 
-/// `qrcode`.
 pub fn qrcode(symbol: &mut Symbol, source: &[u8]) -> Result<(), ZintError> {
     let eci = symbol.eci;
     let ddata = prep_data(source, eci)?;
@@ -894,7 +880,6 @@ fn microqr_data(ecc_level: usize, version: usize, k: usize) -> usize {
     MICROQR_DATA[ecc_level * 12 + version * 3 + k] as usize
 }
 
-/// `microqr_end`: terminator, padding, and ECC; returns the bit stream.
 fn microqr_end(mut bits: Vec<bool>, ecc_level: usize, version: usize) -> Vec<bool> {
     let terminator = terminator_bits(MICROQR_VERSION + version as i32);
     let bits_total = microqr_data(ecc_level, version, 0) as i32;
@@ -1065,7 +1050,6 @@ fn microqr_apply_bitmask(grid: &mut [u8], size: usize) -> usize {
     best_pattern
 }
 
-/// `microqr`.
 pub fn microqr(symbol: &mut Symbol, source: &[u8]) -> Result<(), ZintError> {
     let length = source.len();
     if length > 35 {

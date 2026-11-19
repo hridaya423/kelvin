@@ -25,35 +25,28 @@ use super::super::units::mm_to_iu;
 use super::utils::{anchor_polygon, get_width, hit_test, is_round, pad_of};
 use super::{track_at, TdTrack, TeardropManager, STARTPOINT};
 
-/// `NormalizeVector`.
 fn normalize_vector(vector: V2) -> V2D {
     let vect = V2D::from(vector);
     vect / vect.euclidean_norm()
 }
 
-/// `VECTOR2I( double, double )`: each component converted to `int`, toward zero.
 fn truncated(x: f64, y: f64) -> V2 {
     V2::new(x as i32, y as i32)
 }
 
-/// `std::max` of two doubles: the first unless it is less than the second.
 fn std_max(a: f64, b: f64) -> f64 {
     if a < b { b } else { a }
 }
 
-/// `std::min` of two doubles: the first unless the second is less.
 fn std_min(a: f64, b: f64) -> f64 {
     if b < a { b } else { a }
 }
 
-/// `BEZIER_POLY( aStart, aCtrl1, aCtrl2, aEnd ).GetPoly( points, aMaxError )`.
 fn bezier_poly(start: V2, ctrl1: V2, ctrl2: V2, end: V2, max_error: i32) -> Vec<V2> {
     let control = [start, ctrl1, ctrl2, end].into_iter().map(BezierPoint::from).collect();
     bezier::flatten(control, max_error as f64).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect()
 }
 
-/// `computeCornerTangentControlPoint`: the control point on the tangent of a corner arc at `anchor`, in the tangent
-/// direction nearer `desired_dir`.
 fn compute_corner_tangent_control_point(anchor: V2, corner_center: V2, bias: f64, desired_dir: V2) -> V2 {
     let radial = anchor - corner_center;
     if radial.euclidean_norm() == 0 {
@@ -65,7 +58,6 @@ fn compute_corner_tangent_control_point(anchor: V2, corner_center: V2, bias: f64
     anchor + tangent.resize(ki_round(bias))
 }
 
-/// `isPointOnOvalEnd`: the centre of the semicircle that `point` lies on, if it lies on one.
 fn is_point_on_oval_end(point: V2, pad_pos: V2, pad_size: V2, rotation: EdaAngle) -> Option<V2> {
     let mut local = point - pad_pos;
     rotate_point(&mut local, rotation);
@@ -88,7 +80,6 @@ fn is_point_on_oval_end(point: V2, pad_pos: V2, pad_size: V2, rotation: EdaAngle
     Some(arc_center + pad_pos)
 }
 
-/// `isPointOnRoundedCorner`: the centre of the corner arc that `point` lies in, if it lies in one.
 fn is_point_on_rounded_corner(point: V2, pad_pos: V2, pad_size: V2, corner_radius: i32, rotation: EdaAngle) -> Option<V2> {
     let mut local = point - pad_pos;
     rotate_point(&mut local, rotation);
@@ -103,13 +94,9 @@ fn is_point_on_rounded_corner(point: V2, pad_pos: V2, pad_size: V2, corner_radiu
     Some(corner_center + pad_pos)
 }
 
-/// The anchor points of a teardrop before and after `computeAnchorPoints`: A and B on the track, C and E on the pad or
-/// via, D behind its centre.
 type Anchors = [V2; 5];
 
 impl TeardropManager<'_> {
-    /// `TEARDROP_MANAGER::computeCurvedForRoundShape`: the Bezier control points suit a round pad or via. An anchor that
-    /// the convex hull left off the circle moves onto it.
     #[allow(clippy::too_many_arguments)]
     fn compute_curved_for_round_shape(
         &self,
@@ -159,8 +146,6 @@ impl TeardropManager<'_> {
         poly.extend(bezier_poly(pts[4], tangent_e, tangent_a, pts[0], max_error));
     }
 
-    /// `TEARDROP_MANAGER::computeCurvedForRectShape`: on a rounded rectangle or an oval, a control point at an anchor on
-    /// a corner arc follows the tangent of the arc.
     #[allow(clippy::too_many_arguments)]
     fn compute_curved_for_rect_shape(&self, board: &Board, poly: &mut Vec<V2>, pts: &Anchors, intersection: V2, other: ItemId, other_pos: V2, layer: PcbLayerId) {
         let side1 = pts[2] - pts[1];
@@ -193,8 +178,6 @@ impl TeardropManager<'_> {
         poly.extend(bezier_poly(pts[4], ctrl1, ctrl2, pts[0], self.max_error));
     }
 
-    /// `TEARDROP_MANAGER::computeAnchorPoints`: C and E, the points where the convex hull of A, B and the clipped pad or
-    /// via shape leaves A and B, in the order that gives the larger polygon.
     fn compute_anchor_points(&self, board: &Board, params: &Teardrop, layer: PcbLayerId, item: ItemId, pos: V2, pts: &mut Anchors) -> bool {
         let preferred_width = ki_round(get_width(board, item, layer) as f64 * params.best_width_ratio);
         let force_clip = params.best_width_ratio < 1.0 || !is_round(board, item, layer);
@@ -261,9 +244,6 @@ impl TeardropManager<'_> {
         true
     }
 
-    /// `TEARDROP_MANAGER::findAnchorPointsOnTrack`: the segment of the track that holds the anchor points on the track,
-    /// the point where the track enters the pad or via, the track it ends on (the next one when the first is too short)
-    /// and the teardrop length along that segment.
     #[allow(clippy::too_many_arguments)]
     fn find_anchor_points_on_track(
         &self,
@@ -360,7 +340,6 @@ impl TeardropManager<'_> {
         Some((start, end, intersection, track, actual_td_len))
     }
 
-    /// `TEARDROP_MANAGER::computeTeardropPolygon`: every corner of the teardrop, or `None` when no shape can be built.
     pub(super) fn compute_teardrop_polygon(
         &self,
         board: &Board,
@@ -500,8 +479,6 @@ impl TeardropManager<'_> {
         Some(corners)
     }
 
-    /// The part of `computeTeardropPolygon` that moves C and E of a round pad or via, for a track well off its centre,
-    /// to the circle at equal distances from the track axis, so that the teardrop flares evenly.
     #[allow(clippy::too_many_arguments)]
     fn make_anchors_symmetric(
         &self,

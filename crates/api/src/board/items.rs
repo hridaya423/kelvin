@@ -33,7 +33,6 @@ fn parent(ctx: &BoardCtx, footprint: Option<Kiid>) -> Option<ct::Kiid> {
     footprint.map_or_else(|| ctx.board_parent(), pack_kiid)
 }
 
-/// `PCB_POINT::Serialize`.
 pub fn pack_point(ctx: &BoardCtx, point: &Point, footprint: Option<Kiid>) -> bt::ReferencePoint {
     bt::ReferencePoint {
         id: pack_kiid(point.uuid),
@@ -45,7 +44,6 @@ pub fn pack_point(ctx: &BoardCtx, point: &Point, footprint: Option<Kiid>) -> bt:
     }
 }
 
-/// `PCB_POINT::Deserialize` into a new point.
 pub fn unpack_point(msg: &bt::ReferencePoint) -> Point {
     Point {
         uuid: unpack_kiid(msg.id.as_ref()),
@@ -56,7 +54,6 @@ pub fn unpack_point(msg: &bt::ReferencePoint) -> Point {
     }
 }
 
-/// `PCB_GROUP::Serialize`. The members keep the file's order; KiCad's member set has no fixed order.
 pub fn pack_group(ctx: &BoardCtx, group: &Group, footprint: Option<Kiid>) -> bt::Group {
     bt::Group {
         id: pack_kiid(group.uuid),
@@ -71,7 +68,6 @@ pub fn pack_group(ctx: &BoardCtx, group: &Group, footprint: Option<Kiid>) -> bt:
     }
 }
 
-/// `PCB_GROUP::Deserialize` into a new group. `resolves` tells whether the board holds an item.
 pub fn unpack_group(msg: &bt::Group, resolves: impl Fn(Kiid) -> bool) -> Group {
     Group {
         uuid: unpack_kiid(msg.id.as_ref()),
@@ -86,7 +82,6 @@ fn table_stroke_mode(enabled: bool) -> i32 {
     if enabled { bt::TableStrokeMode::TsmEnabled as i32 } else { bt::TableStrokeMode::TsmDisabled as i32 }
 }
 
-/// `PCB_TABLE::Serialize`, with `PCB_TABLECELL::Serialize` for each cell.
 pub fn pack_table(ctx: &BoardCtx, table: &Table, footprint: Option<Kiid>) -> bt::Table {
     bt::Table {
         id: pack_kiid(table.uuid),
@@ -114,7 +109,6 @@ pub fn pack_table(ctx: &BoardCtx, table: &Table, footprint: Option<Kiid>) -> bt:
     }
 }
 
-/// `PCB_TABLE::Deserialize` into a new table. `None` for a table without columns.
 pub fn unpack_table(msg: &bt::Table) -> Option<Table> {
     if msg.column_count < 1 {
         return None;
@@ -166,7 +160,6 @@ const BARCODE_ECCS: [(BarcodeEcc, bt::BarcodeErrorCorrection); 4] = [
     (BarcodeEcc::H, bt::BarcodeErrorCorrection::BecH),
 ];
 
-/// `PCB_BARCODE::Serialize`.
 pub fn pack_barcode(ctx: &BoardCtx, barcode: &Barcode, footprint: Option<Kiid>) -> bt::Barcode {
     let kind = BARCODE_KINDS.iter().find(|(kind, _)| *kind == barcode.kind).map_or(0, |(_, proto)| *proto as i32);
     let ecc = BARCODE_ECCS.iter().find(|(ecc, _)| *ecc == barcode.error_correction).map_or(0, |(_, proto)| *proto as i32);
@@ -189,7 +182,6 @@ pub fn pack_barcode(ctx: &BoardCtx, barcode: &Barcode, footprint: Option<Kiid>) 
     }
 }
 
-/// `PCB_BARCODE::Deserialize` into a new barcode. The text's pen width is not in the model.
 pub fn unpack_barcode(msg: &bt::Barcode) -> Barcode {
     let mut barcode = Barcode {
         pos: V2::default(),
@@ -226,7 +218,6 @@ pub fn unpack_barcode(msg: &bt::Barcode) -> Barcode {
     barcode
 }
 
-/// `PCB_REFERENCE_IMAGE::Serialize`. The model keeps the image file's bytes as the file's base64 text.
 pub fn pack_reference_image(ctx: &BoardCtx, image: &ReferenceImage, footprint: Option<Kiid>) -> bt::ReferenceImage {
     bt::ReferenceImage {
         id: pack_kiid(image.uuid),
@@ -240,8 +231,6 @@ pub fn pack_reference_image(ctx: &BoardCtx, image: &ReferenceImage, footprint: O
     }
 }
 
-/// `PCB_REFERENCE_IMAGE::Deserialize` into a new image. The image data is kept as given: the model does not decode
-/// images, so data that `ReadImageFile` would reject is not refused.
 pub fn unpack_reference_image(msg: &bt::ReferenceImage) -> ReferenceImage {
     ReferenceImage {
         pos: unpack_vector2(msg.position.as_ref()),
@@ -254,7 +243,6 @@ pub fn unpack_reference_image(msg: &bt::ReferenceImage) -> ReferenceImage {
     }
 }
 
-/// `BOARD_ITEM::Serialize` of a drawing. A target has no serializer: KiCad leaves its message empty.
 pub fn pack_drawing(ctx: &BoardCtx, drawing: &Drawing, footprint: Option<Kiid>) -> Any {
     match drawing {
         Drawing::Shape(shape) => pack_any(&pack_board_shape(ctx, shape, footprint)),
@@ -268,7 +256,6 @@ pub fn pack_drawing(ctx: &BoardCtx, drawing: &Drawing, footprint: Option<Kiid>) 
     }
 }
 
-/// The definition items of `FOOTPRINT::Serialize` after the fields and pads: the drawings, the points, the zones.
 pub fn pack_footprint_item(ctx: &BoardCtx, footprint: &Footprint) -> Vec<Any> {
     let parent = Some(footprint.uuid);
     let mut items: Vec<Any> = footprint.drawings.iter().map(|drawing| pack_drawing(ctx, drawing, parent)).collect();
@@ -277,8 +264,6 @@ pub fn pack_footprint_item(ctx: &BoardCtx, footprint: &Footprint) -> Vec<Any> {
     items
 }
 
-/// `CreateItemForType` and `Deserialize` of a drawing. `frame` is the parent footprint's position and layer, which a
-/// new footprint text takes. `None` for a message that is no drawing or that does not deserialize.
 pub fn unpack_drawing(any: &Any, frame: Option<(V2, PcbLayerId)>, nets: &mut Nets) -> Option<Drawing> {
     if let Some(msg) = unpack_any::<bt::BoardGraphicShape>(any) {
         return Some(Drawing::Shape(unpack_board_shape(&msg, nets)));
@@ -308,8 +293,6 @@ pub fn unpack_drawing(any: &Any, frame: Option<(V2, PcbLayerId)>, nets: &mut Net
     None
 }
 
-/// The rest of `FOOTPRINT::Deserialize`'s item loop: drawings, points and zones join the footprint. Groups are not
-/// serialized with a footprint and other types are skipped, as in KiCad.
 pub fn unpack_footprint_item(footprint: &mut Footprint, any: &Any, nets: &mut Nets) {
     if let Some(msg) = unpack_any::<bt::ReferencePoint>(any) {
         footprint.points.push(unpack_point(&msg));

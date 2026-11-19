@@ -17,7 +17,6 @@ const TRUETYPE_THICK_PER_HEIGHT: f64 = 0.073;
 const TRUETYPE_BOLD_THICK_MUL: f64 = 1.6;
 const TRUETYPE_BOLD_MIN_WEIGHT: i64 = 700;
 
-/// The conversion that `ParseBoard` runs: `PCB` mirrors the Y axis.
 pub const PCB: &str = "PCB";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,7 +32,6 @@ pub enum TextJustify {
     Right,
 }
 
-/// `TTEXTVALUE`, as `InitTTextValue` leaves it.
 #[derive(Debug, Clone)]
 pub struct TextValue {
     pub text: String,
@@ -77,17 +75,14 @@ fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')
 }
 
-/// `wxString::Trim( false )`.
 pub fn trim_left(text: &str) -> String {
     text.trim_start_matches(is_space).to_string()
 }
 
-/// `wxString::Trim( false )` then `Trim( true )`.
 pub fn trim(text: &str) -> String {
     text.trim_matches(is_space).to_string()
 }
 
-/// `wxString::ToLong`: `value` changes only when the text starts with a number.
 pub fn to_long(text: &str, value: &mut i64) -> bool {
     let rest = text.trim_start_matches(is_space);
     let (negative, digits) = match rest.as_bytes().first() {
@@ -104,7 +99,6 @@ pub fn to_long(text: &str, value: &mut i64) -> bool {
     count == digits.len()
 }
 
-/// `strtod` in the C locale: the value and the length of the text it read, or `None` when it read nothing.
 fn strtod(text: &str) -> Option<(f64, usize)> {
     let bytes = text.as_bytes();
     let mut at = text.len() - text.trim_start_matches(is_space).len();
@@ -168,7 +162,6 @@ fn strtod(text: &str) -> Option<(f64, usize)> {
     Some((value, end))
 }
 
-/// `wxString::ToCDouble`: `value` changes only when the text starts with a number.
 pub fn to_c_double(text: &str, value: &mut f64) -> bool {
     match strtod(text) {
         Some((parsed, end)) => {
@@ -179,7 +172,6 @@ pub fn to_c_double(text: &str, value: &mut f64) -> bool {
     }
 }
 
-/// `FindPinMap`.
 pub fn find_pin_map(doc: &XDoc, node: usize) -> Option<usize> {
     doc.find(node, "attachedPattern").and_then(|pattern| doc.find(pattern, "padPinMap"))
 }
@@ -205,12 +197,10 @@ fn str_to_double_precision_units(text: &str, axe: char, actual_conversion: &str)
     if (actual_conversion == "PCB" || actual_conversion == "SCH") && axe == 'Y' { -i } else { i }
 }
 
-/// `StrToIntUnits`.
 pub fn str_to_int_units(text: &str, axe: char, actual_conversion: &str) -> i32 {
     ki_round(str_to_double_precision_units(text, axe, actual_conversion))
 }
 
-/// `GetAndCutWordWithMeasureUnits`: the first word of `text` with its unit, which it removes from `text`.
 pub fn get_and_cut_word_with_measure_units(text: &mut String, default_measurement_unit: &str) -> String {
     let mut rest: &str = text.trim_start_matches(is_space);
     let value_end = rest.find(' ').unwrap_or(rest.len());
@@ -225,42 +215,35 @@ pub fn get_and_cut_word_with_measure_units(text: &mut String, default_measuremen
     result
 }
 
-/// `StrToInt1Units`: tenths.
 pub fn str_to_int1_units(text: &str) -> i32 {
     let mut num = 0.0;
     to_c_double(text, &mut num);
     ki_round(num * 10.0)
 }
 
-/// `EDA_ANGLE( StrToInt1Units( aText ), TENTHS_OF_A_DEGREE_T )`.
 pub fn tenths_angle(text: &str) -> EdaAngle {
     EdaAngle(str_to_int1_units(text) as f64 / 10.0)
 }
 
-/// `ValidateName`.
 pub fn validate_name(name: &str) -> String {
     name.replace(' ', "_")
 }
 
-/// `ValidateReference`: a reference of digits only gets a leading dot.
 pub fn validate_reference(reference: &str) -> String {
     if !reference.is_empty() && reference.chars().all(|c| c.is_ascii_digit()) { format!(".{reference}") } else { reference.to_string() }
 }
 
-/// `SetWidth` and `SetHeight`.
 pub fn set_width(text: &str, default_measurement_unit: &str, width: &mut i32, actual_conversion: &str) {
     let mut tmp = text.to_string();
     *width = str_to_int_units(&get_and_cut_word_with_measure_units(&mut tmp, default_measurement_unit), ' ', actual_conversion);
 }
 
-/// `SetPosition`.
 pub fn set_position(text: &str, default_measurement_unit: &str, x: &mut i32, y: &mut i32, actual_conversion: &str) {
     let mut tmp = text.to_string();
     *x = str_to_int_units(&get_and_cut_word_with_measure_units(&mut tmp, default_measurement_unit), 'X', actual_conversion);
     *y = str_to_int_units(&get_and_cut_word_with_measure_units(&mut tmp, default_measurement_unit), 'Y', actual_conversion);
 }
 
-/// `SetDoublePrecisionPosition`.
 pub fn set_double_precision_position(text: &str, default_measurement_unit: &str, actual_conversion: &str) -> (f64, f64) {
     let mut tmp = text.to_string();
     let x = str_to_double_precision_units(&get_and_cut_word_with_measure_units(&mut tmp, default_measurement_unit), 'X', actual_conversion);
@@ -268,7 +251,6 @@ pub fn set_double_precision_position(text: &str, default_measurement_unit: &str,
     (x, y)
 }
 
-/// `GetJustifyIdentificator`.
 pub fn get_justify_identificator(justify: &str) -> TextJustify {
     const NAMES: [(&str, TextJustify); 8] = [
         ("LowerCenter", TextJustify::LowerCenter),
@@ -287,7 +269,6 @@ fn is_true(text: &str) -> bool {
     text.eq_ignore_ascii_case("True")
 }
 
-/// `SetTextParameters`.
 pub fn set_text_parameters(doc: &XDoc, node: usize, value: &mut TextValue, default_measurement_unit: &str, actual_conversion: &str) {
     if let Some(pt) = doc.find(node, "pt") {
         set_position(&doc.content(pt), default_measurement_unit, &mut value.text_position_x, &mut value.text_position_y, actual_conversion);
@@ -304,7 +285,6 @@ pub fn set_text_parameters(doc: &XDoc, node: usize, value: &mut TextValue, defau
     }
 }
 
-/// `SetFontProperty`: the font of the `textStyleDef` of the library that `node` names.
 pub fn set_font_property(doc: &XDoc, node: usize, value: &mut TextValue, default_measurement_unit: &str, actual_conversion: &str) {
     let mut name = String::new();
     doc.attribute(node, &mut name);
@@ -352,7 +332,6 @@ pub fn set_font_property(doc: &XDoc, node: usize, value: &mut TextValue, default
     }
 }
 
-/// `SetTextJustify`.
 pub fn set_text_justify(text: &mut EdaText, justify: TextJustify) {
     use TextJustify::*;
     text.v_align = match justify {
@@ -367,12 +346,10 @@ pub fn set_text_justify(text: &mut EdaText, justify: TextJustify) {
     };
 }
 
-/// `CalculateTextLengthSize`: the length counts UTF-16 units, as a wxString on Windows does.
 fn calculate_text_length_size(value: &TextValue) -> i32 {
     ki_round(value.text.encode_utf16().count() as f64 * value.text_height as f64 * TEXT_WIDTH_TO_SIZE_AVERAGE)
 }
 
-/// `CorrectTextPosition`.
 pub fn correct_text_position(value: &mut TextValue) {
     use TextJustify::*;
     let cm = if value.mirror { -1 } else { 1 };
@@ -394,19 +371,16 @@ pub fn correct_text_position(value: &mut TextValue) {
     value.corrected_position_y = value.text_position_y + pos.y;
 }
 
-/// `SetTextSizeFromStrokeFontHeight`.
 pub fn set_text_size_from_stroke_font_height(text: &mut EdaText, height: i32) {
     let height = height as f64;
     text.set_text_size(V2 { x: ki_round(height * STROKE_WIDTH_TO_SIZE), y: ki_round(height * STROKE_HEIGHT_TO_SIZE) });
 }
 
-/// `SetTextSizeFromTrueTypeFontHeight`.
 pub fn set_text_size_from_true_type_font_height(text: &mut EdaText, height: i32) {
     let height = height as f64;
     text.set_text_size(V2 { x: ki_round(height * TRUETYPE_WIDTH_TO_SIZE), y: ki_round(height * TRUETYPE_HEIGHT_TO_SIZE) });
 }
 
-/// The text size of a `TTEXTVALUE`, by its font kind.
 pub fn set_text_size(text: &mut EdaText, value: &TextValue) {
     if value.is_true_type {
         set_text_size_from_true_type_font_height(text, value.text_height);
@@ -415,7 +389,6 @@ pub fn set_text_size(text: &mut EdaText, value: &TextValue) {
     }
 }
 
-/// `FindNodeGetContent`.
 pub fn find_node_get_content(doc: &XDoc, node: usize, tag: &str) -> String {
     doc.find(node, tag).map(|found| trim(&doc.content(found))).unwrap_or_default()
 }

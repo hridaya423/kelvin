@@ -12,12 +12,10 @@ use super::provider::{BoardState, DrcRun, RunOptions};
 use super::registry::PROVIDERS;
 use super::report::Violation;
 
-/// The phases that `run_tests` reports: the cache generator's, then one for each provider that reports one.
 pub fn phase_count() -> i32 {
     1 + PROVIDERS.iter().filter(|provider| provider.run.is_some() && provider.phase.is_some()).count() as i32
 }
 
-/// `DRC_ENGINE::RunTests`: the error limits, the caches, then each ported provider in registration order.
 pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, options: RunOptions, progress: Option<&ProgressReporter>) -> Vec<Violation> {
     let report_phase = |message: &str| progress.is_none_or(|progress| {
         progress.advance_phase(message);

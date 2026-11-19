@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::util::{gen_legal_entity_name, CheckOnce};
 
-/// A system attribute and its value, as `ATTR_MANAGER::AddSystemAttribute` receives it.
 #[derive(Debug, Clone)]
 pub enum Attr {
     Smd,
@@ -37,10 +36,8 @@ pub enum CompMountType {
     Tht = 2,
 }
 
-/// `ATTR_RECORD_WRITER::m_ODBattributes`: attribute name numbers and their values.
 pub type RecordAttributes = BTreeMap<usize, String>;
 
-/// `ATTR_RECORD_WRITER::WriteAttributes`.
 pub fn write_record_attributes(out: &mut String, attributes: &RecordAttributes) {
     let mut once = CheckOnce::new();
     out.push(' ');
@@ -72,7 +69,6 @@ impl TextIndex {
     }
 }
 
-/// `ATTR_MANAGER`: the attribute names and text strings of one file, numbered by first use.
 #[derive(Default)]
 pub struct AttrManager {
     names: TextIndex,
@@ -95,12 +91,10 @@ impl AttrManager {
         record.entry(id).or_insert(value);
     }
 
-    /// The number of a `TextAttribute`'s value, which the attribute's constructor made a legal entity name.
     fn text_number(&mut self, text: &str) -> String {
         self.texts.index(gen_legal_entity_name(text).to_uppercase()).to_string()
     }
 
-    /// `ATTR_MANAGER::WriteAttributes`.
     pub fn write_attributes(&self, out: &mut String) {
         out.push_str("\n#\n#Feature attribute names\n#\n");
         for (n, name) in &self.names.list {

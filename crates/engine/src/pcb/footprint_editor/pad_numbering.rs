@@ -7,7 +7,6 @@ use crate::kiid::Kiid;
 
 use super::super::footprint::Footprint;
 
-/// `SEQUENTIAL_PAD_ENUMERATION_PARAMS`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SequentialPadEnumeration {
     pub start: i32,
@@ -15,9 +14,6 @@ pub struct SequentialPadEnumeration {
     pub prefix: String,
 }
 
-/// Numbers the pads in click order. A click on a pad that this enumeration numbered gives it its old number back and
-/// keeps its number for the next pad, as a second click does in KiCad. Pads that cannot have a number are skipped,
-/// and so are ids that name no pad. Returns the last pad number that `SetLastPadNumber` received.
 pub fn enumerate_pads(footprint: &mut Footprint, clicks: &[Kiid], params: &SequentialPadEnumeration) -> Option<String> {
     let mut seq = params.start;
     let mut stored: VecDeque<i32> = VecDeque::new();

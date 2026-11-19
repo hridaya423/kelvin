@@ -14,7 +14,6 @@ fn triangles(model: &S3dModel) -> usize {
     model.meshes.iter().map(|mesh| mesh.face_idx.len() / 3).sum()
 }
 
-/// The cube as a part of an assembly: the cube's representation is placed in a parent at each offset along x.
 fn assembly(offsets: &[f64]) -> String {
     let mut lines = vec![
         "#200 = AXIS2_PLACEMENT_3D('',#201,#202,#203);".to_string(),

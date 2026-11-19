@@ -98,7 +98,6 @@ fn classify(written: String, text: &str, older: Option<String>) -> Outcome {
     }
 }
 
-/// Parses and writes a file. Returns the written text and, when the file is not in KiCad 10's current format, why not.
 fn rewrite(kind: Kind, text: &str) -> Result<(String, Option<String>), String> {
     match kind {
         Kind::Project => {

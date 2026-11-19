@@ -21,10 +21,8 @@ use super::layer_triangles::{RenderList, Vertex};
 use super::model_3d::{bbox_center, bbox_inside, make_bbox, MaterialMode, ModelMaterial, ModelVertex};
 use super::spheres_gizmo::{last_sphere_normal, SpheresGizmo, RING_VERTICES};
 
-/// `UNITS3D_TO_UNITSPCB`: model units (mm) to board units.
 const UNITS3D_TO_UNITSPCB: f64 = 1e6;
 
-/// `SMATERIAL`.
 #[derive(Debug, Clone, Copy, Default)]
 struct Material {
     ambient: [f32; 3],
@@ -35,7 +33,6 @@ struct Material {
     transparency: f32,
 }
 
-/// The materials of `RENDER_3D_OPENGL::m_materials`.
 #[derive(Debug, Clone, Copy, Default)]
 struct Materials {
     paste: Material,
@@ -56,14 +53,11 @@ fn map(v: [f32; 3], f: impl Fn(f32) -> f32) -> [f32; 3] {
     [f(v[0]), f(v[1]), f(v[2])]
 }
 
-/// `mapf`.
 fn mapf(x: f32, in_min: f32, in_max: f32, out_min: f32, out_max: f32) -> f32 {
     let x = x.clamp(in_min, in_max);
     (x - in_min) * (out_max - out_min) / (in_max - in_min) + out_min
 }
 
-/// The uniform of one draw: the model matrix (the transformation of `ApplyScalePosition` for a layer, the model's
-/// world matrix for a 3D model) and its normal matrix, the material of `OglSetMaterial` and the state flags.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub struct DrawUniform {
@@ -89,7 +83,6 @@ pub struct FrameUniform {
     pub viewport: [f32; 4],
 }
 
-/// The stencil and culling state of a draw inside or outside `OPENGL_RENDER_LIST::DrawCulled`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Step {
     Plain,
@@ -99,7 +92,6 @@ pub enum Step {
     CulledSubtractMiddle,
 }
 
-/// The `glPolygonOffset` in force.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Offset {
     None,
@@ -135,21 +127,18 @@ pub enum Command {
     Draw { key: PipelineKey, uniform: u32, vertices: Range<u32>, stencil_reference: u32 },
     DrawModel { transparent: bool, uniform: u32, indices: Range<u32> },
     DrawLines { depth_write: bool, uniform: u32, lines: Range<u32> },
-    /// The viewport of the navigator, from the top left, with the frame of its camera and the depth cleared.
     Navigator { viewport: [u32; 4] },
     NavigatorSphere { uniform: u32 },
     NavigatorRing { uniform: u32, vertices: Range<u32> },
     NavigatorLines { depth_test: bool, uniform: u32, lines: Range<u32> },
 }
 
-/// The navigator's camera and the geometry that follows the camera, for the buffers of one frame.
 pub struct NavigatorFrame {
     pub uniform: FrameUniform,
     pub rings: Vec<Vertex>,
     pub lines: Vec<LineSegment>,
 }
 
-/// The vertex ranges of one `OPENGL_RENDER_LIST` in the vertex buffer.
 #[derive(Debug, Clone, Default)]
 pub struct ListRanges {
     top_segment_ends: Range<u32>,
@@ -161,7 +150,6 @@ pub struct ListRanges {
     z_top: f32,
 }
 
-/// A `MODEL_3D` in the model index array.
 #[derive(Debug, Clone)]
 struct ModelList {
     materials: Vec<ModelMaterial>,
@@ -174,8 +162,6 @@ struct ModelList {
     bbox_lines: Range<u32>,
 }
 
-/// The display lists of a scene in one vertex array, named by index, and its 3D models in one vertex and one index
-/// array, named by the file name of the footprint model (`m_3dModelMap`).
 #[derive(Debug, Clone, Default)]
 pub struct SceneLists {
     pub vertices: Vec<Vertex>,
@@ -203,7 +189,6 @@ pub struct SceneLists {
 }
 
 impl SceneLists {
-    /// `m_3dModelMap.size() > 0` of `Load3dModelsIfNeeded`.
     pub fn has_models(&self) -> bool {
         !self.models.is_empty()
     }
@@ -293,13 +278,11 @@ impl SceneLists {
     }
 }
 
-/// The GL state that `Redraw` leaves behind: the transformations that `ApplyScalePosition` set on the lists.
 #[derive(Debug, Clone, Default)]
 pub struct GlState {
     transforms: HashMap<usize, (f32, f32)>,
 }
 
-/// One frame of `RENDER_3D_OPENGL::Redraw` as draw commands.
 pub struct Frame {
     pub uniform: FrameUniform,
     pub draws: Vec<DrawUniform>,
@@ -327,7 +310,6 @@ enum Part {
 }
 
 impl Recorder<'_> {
-    /// `OglSetMaterial` with an opacity of 1.
     fn set_material(&mut self, material: Material) {
         let one = |v: [f32; 3]| [v[0], v[1], v[2], 1.0];
         self.material.ambient = one(material.ambient);
@@ -337,7 +319,6 @@ impl Recorder<'_> {
         self.material.params[0] = 128.0 * material.shininess.min(1.0);
     }
 
-    /// `OPENGL_RENDER_LIST::ApplyScalePosition`.
     fn apply_scale_position(&mut self, list: usize, z_position: f32, z_scale: f32) {
         let z_scale = if z_scale > f32::EPSILON { z_scale } else { f32::EPSILON + 1.0 };
         self.state.transforms.insert(list, (z_position, z_scale));
@@ -382,7 +363,6 @@ impl Recorder<'_> {
         self.part(list, Part::BotSegmentEnds, step, stencil_reference, false);
     }
 
-    /// Lines without lighting, blended, `width` pixels wide, in the coordinates of `model`.
     fn draw_lines(&mut self, lines: Range<u32>, model: Mat4, width: f32, depth_write: bool) {
         if lines.is_empty() {
             return;
@@ -396,14 +376,12 @@ impl Recorder<'_> {
         self.draws.len() as u32 - 1
     }
 
-    /// `OPENGL_RENDER_LIST::DrawAll`.
     fn draw_all(&mut self, list: usize) {
         for part in [Part::Middle, Part::TopTriangles, Part::BotTriangles, Part::TopSegmentEnds, Part::BotSegmentEnds] {
             self.part(list, part, Step::Plain, 0, false);
         }
     }
 
-    /// `OPENGL_RENDER_LIST::DrawCulled`.
     fn draw_culled(&mut self, list: usize, draw_middle: bool, subtracts: [Option<usize>; 4]) {
         self.commands.push(Command::ClearStencil);
         for subtract in subtracts.into_iter().flatten() {
@@ -423,7 +401,6 @@ impl Recorder<'_> {
     }
 }
 
-/// `MODELTORENDER`.
 struct ModelToRender<'a> {
     model_world_mat: Mat4,
     model: &'a ModelList,
@@ -431,13 +408,10 @@ struct ModelToRender<'a> {
     is_transparent: bool,
 }
 
-/// `glm::radians` on a float.
 pub(super) fn radians(degrees: f32) -> f32 {
     degrees * 0.017_453_292_f32
 }
 
-/// `RENDER_3D_OPENGL::get3dModelsFromFootprint`: the footprint's place, side and orientation, scaled from model units,
-/// then each model's offset, rotation (z, y, x, negated) and scale.
 fn get_3d_models_from_footprint<'a>(dst: &mut Vec<ModelToRender<'a>>, lists: &'a SceneLists, adapter: &BoardAdapter, footprint: &Footprint, render_transparent_only: bool) {
     let zpos = adapter.footprint_z_pos(footprint.is_flipped());
     let biu = adapter.biu_to_3d_units;
@@ -468,7 +442,6 @@ fn get_3d_models_from_footprint<'a>(dst: &mut Vec<ModelToRender<'a>>, lists: &'a
     }
 }
 
-/// `RENDER_3D_OPENGL::get3dModelsSelected` for the footprints that are not highlighted: the 3D view has no selection.
 fn get_3d_models<'a>(lists: &'a SceneLists, adapter: &BoardAdapter, render_transparent_only: bool) -> Vec<ModelToRender<'a>> {
     let mut list = Vec::new();
     for footprint in &adapter.board.footprints {
@@ -479,8 +452,6 @@ fn get_3d_models<'a>(lists: &'a SceneLists, adapter: &BoardAdapter, render_trans
     list
 }
 
-/// An insertion sort by `less`, which gives the order of `std::sort` for a strict weak order and never panics on
-/// another.
 fn sort_by_less<T>(items: &mut [T], less: impl Fn(&T, &T) -> bool) {
     for i in 1..items.len() {
         let mut j = i;
@@ -498,11 +469,6 @@ fn world_center(world: &Mat4, bbox: &Bbox3d) -> [f32; 3] {
 }
 
 impl Recorder<'_> {
-    /// `RENDER_3D_OPENGL::renderModel` and `MODEL_3D::Draw` without the selection colour. With the camera position,
-    /// the material groups are drawn from back to front, a group inside another first. The model draws with
-    /// `GL_COLOR_MATERIAL`: the vertex colour is the ambient and the diffuse colour, and the alpha of the transparent
-    /// pass is the vertex alpha times the opacity of the footprint model (the texture combiner of `Redraw`). With
-    /// `show_bbox`, the boxes of the meshes (1 pixel) and of the model (4 pixels) follow.
     fn render_model(&mut self, mtr: &ModelToRender, camera_world_pos: Option<[f32; 3]>, show_bbox: bool) {
         if mtr.opacity <= f32::EPSILON {
             return;
@@ -557,15 +523,12 @@ impl Recorder<'_> {
     }
 }
 
-/// `RENDER_3D_OPENGL::renderOpaqueModels`.
 fn render_opaque_models(recorder: &mut Recorder, adapter: &BoardAdapter) {
     for mtr in get_3d_models(recorder.lists, adapter, false) {
         recorder.render_model(&mtr, None, adapter.cfg.render_opengl_show_model_bbox);
     }
 }
 
-/// `RENDER_3D_OPENGL::renderTransparentModels`: the models from back to front, by the distance of the centre of their
-/// box to the camera.
 fn render_transparent_models(recorder: &mut Recorder, adapter: &BoardAdapter, camera_pos: [f32; 3]) {
     let models = get_3d_models(recorder.lists, adapter, true);
     let mut sorted: Vec<(usize, &ModelToRender, f32)> = models
@@ -579,7 +542,6 @@ fn render_transparent_models(recorder: &mut Recorder, adapter: &BoardAdapter, ca
     }
 }
 
-/// `RENDER_3D_OPENGL::setupMaterials`.
 fn setup_materials(adapter: &BoardAdapter) -> Materials {
     let mut m = Materials::default();
     let copper = rgb(adapter.copper_color);
@@ -618,7 +580,6 @@ fn set_plastic(plastic: &mut Material, diffuse: Sfvec4f) {
     plastic.emissive = [0.0; 3];
 }
 
-/// `RENDER_3D_OPENGL::setLayerMaterial`.
 fn set_layer_material(recorder: &mut Recorder, adapter: &BoardAdapter, layer: PcbLayerId) {
     let m = &mut recorder.materials;
     if adapter.cfg.render_use_board_editor_copper_colors && layer.is_copper() {
@@ -675,7 +636,6 @@ fn set_layer_material(recorder: &mut Recorder, adapter: &BoardAdapter, layer: Pc
     recorder.set_material(material);
 }
 
-/// `SphericalToCartesian`.
 fn spherical_to_cartesian(inclination: f32, azimuth: f32) -> [f32; 3] {
     let sin_inc = inclination.sin();
     [sin_inc * azimuth.cos(), sin_inc * azimuth.sin(), inclination.cos()]
@@ -685,12 +645,10 @@ fn premultiply_alpha(color: Sfvec4f) -> [f32; 4] {
     [color[0] * color[3], color[1] * color[3], color[2] * color[3], color[3]]
 }
 
-/// The depth range of OpenGL, -1 to 1, mapped to the 0 to 1 of wgpu.
 const IDENTITY_NORMAL: [[f32; 4]; 3] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
 
 const DEPTH_ZERO_TO_ONE: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.5, 0.0], [0.0, 0.0, 0.5, 1.0]];
 
-/// `RENDER_3D_OPENGL::Redraw` for a still frame.
 pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, camera: &TrackBall, navigator: Option<&SpheresGizmo>) -> Frame {
     let mut recorder = Recorder {
         lists,
@@ -828,9 +786,6 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
     Frame { uniform, draws: recorder.draws, commands: recorder.commands, navigator }
 }
 
-/// `SPHERES_GIZMO::render3dSpheresGizmo` with `setGizmoMaterial`: in a square viewport at the bottom left, on a
-/// cleared depth, each sphere blended and its ring, then the labels without depth test or lighting, then the axes
-/// lit with the normal that GL holds after the spheres. None when the window is too small for the viewport.
 fn render_navigator(recorder: &mut Recorder, gizmo: &SpheresGizmo, camera: &TrackBall, scene: &FrameUniform) -> Option<NavigatorFrame> {
     let frame = gizmo.frame(&camera.get_rotation_matrix());
     let [x, y, width, height] = frame.viewport;
@@ -864,7 +819,6 @@ fn render_navigator(recorder: &mut Recorder, gizmo: &SpheresGizmo, camera: &Trac
     Some(NavigatorFrame { uniform: navigator_uniform, rings: frame.rings, lines: [frame.labels, frame.axes].concat() })
 }
 
-/// `RENDER_3D_OPENGL::renderSolderMaskLayer` with the thickness and the holes shown.
 fn render_solder_mask_layer(recorder: &mut Recorder, adapter: &BoardAdapter, layer: PcbLayerId, z_pos: f32) {
     let lists = recorder.lists;
     let Some(board) = lists.board else { return };

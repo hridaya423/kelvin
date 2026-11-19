@@ -150,7 +150,6 @@ fn point(w: &mut Writer, name: &str, value: V2, invert_y: bool) {
     w.close();
 }
 
-/// `formatArc`, `formatCircle`, `formatRect`, `formatBezier` and `formatPoly`.
 pub fn write_shape(w: &mut Writer, shape: &Shape, invert_y: bool) {
     let open = |w: &mut Writer, name: &str| {
         w.open(name);

@@ -51,7 +51,6 @@ pub(super) fn texture(device: &wgpu::Device, label: &str, size: (u32, u32), form
     })
 }
 
-/// Records `frame` into a multisampled pass that resolves into `resolve`.
 pub(super) fn encode_frame(renderer: &Renderer3d, frame: &Frame, encoder: &mut wgpu::CommandEncoder, multisampled: &wgpu::TextureView, depth: &wgpu::TextureView, resolve: &wgpu::TextureView) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("model3d"),
@@ -117,13 +116,11 @@ impl Canvas3d {
         }
     }
 
-    /// Puts the display lists of a new scene on the GPU.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, lists: &SceneLists) {
         self.renderer.upload(device, queue, lists);
         self.state = GlState::default();
     }
 
-    /// Draws the board into the texture of the window, `size` device pixels.
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
@@ -162,7 +159,6 @@ impl Canvas3d {
         encode_frame(&self.renderer, &frame, encoder, &targets.multisampled, &targets.depth, &targets.resolved);
     }
 
-    /// Draws the last picture at `rect` (device pixels in the pass) of the window's pass.
     pub fn composite(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, target: CompositeTarget, rect: [f32; 4]) {
         let Some(targets) = &self.targets else { return };
         if !self.pipelines.iter().any(|(format, _)| *format == target.format) {

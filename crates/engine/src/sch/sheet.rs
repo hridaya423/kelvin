@@ -21,7 +21,6 @@ pub enum SheetSide {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SheetPin {
-    /// The pin name is the text.
     pub text: EdaText,
     pub shape: LabelShape,
     pub side: SheetSide,
@@ -86,7 +85,6 @@ impl Sheet {
         self.field(FieldId::SheetFilename).map_or("", |field| field.text.text.as_str())
     }
 
-    /// `SetFields`: a missing file name field is added, and the file name uses `/`.
     pub fn set_fields(&mut self, fields: Vec<Field>) {
         self.fields = fields;
         let file_name = self.file_name().replace('\\', "/");
@@ -105,18 +103,14 @@ impl Sheet {
         top_bottom > 0 && top_bottom == self.pins.len()
     }
 
-    /// `getPageNumber`: the page number of this sheet under a parent path.
     pub fn page_number(&self, parent_path: &KiidPath) -> &str {
         self.instances.iter().find(|instance| &instance.path == parent_path).map_or("", |instance| instance.page_number.as_str())
     }
 
-    /// `HasRootInstance`.
     pub fn root_instance(&self) -> Option<&SheetInstance> {
         self.instances.iter().find(|instance| instance.path.0.is_empty())
     }
 
-    /// The `SCH_SHEET_PIN` constructor: a pin starts on the left side, or on the top side of a sheet whose pins are all
-    /// on the top or bottom.
     pub fn new_pin(&self, name: &str) -> SheetPin {
         let mut pin = SheetPin { text: EdaText::new(name), shape: LabelShape::Input, side: SheetSide::Left, uuid: Kiid::random() };
         pin.text.multiline = false;
@@ -125,7 +119,6 @@ impl Sheet {
         pin
     }
 
-    /// `SCH_SHEET_PIN::SetSide`.
     pub fn set_side(&self, pin: &mut SheetPin, side: SheetSide) {
         pin.side = side;
         let spin = match side {
@@ -149,7 +142,6 @@ impl Sheet {
         set_spin_style(&mut pin.text, spin, true);
     }
 
-    /// `SCH_SHEET_PIN::ConstrainOnEdge` with edge switching, which `SetPosition` uses.
     pub fn constrain_on_edge(&self, pin: &mut SheetPin, position: V2) {
         let left = self.position.x;
         let right = self.position.x + self.size.x;
@@ -180,13 +172,11 @@ impl Default for Sheet {
     }
 }
 
-/// The two `if` tests of `ConstrainOnEdge`, which do not assume `low <= high`.
 fn clamp_edge(value: i32, low: i32, high: i32) -> i32 {
     let value = if value < low { low } else { value };
     if value > high { high } else { value }
 }
 
-/// `SEG::Distance` from a point: the integer square root of `SquaredDistance`.
 fn segment_distance(a: V2, b: V2, p: V2) -> i64 {
     let ab = (i64::from(b.x) - i64::from(a.x), i64::from(b.y) - i64::from(a.y));
     let ap = (i64::from(p.x) - i64::from(a.x), i64::from(p.y) - i64::from(a.y));

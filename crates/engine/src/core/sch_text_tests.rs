@@ -1,7 +1,3 @@
-// Cases for ChangeTextType, JustifyText, AutoplaceFields, SwapPinLabels, and SwapUnitLabels, derived from
-// eeschema/tools/sch_edit_tool.cpp of KiCad 10.0.8, and for IncrementAnnotations of eeschema/sch_edit_frame.cpp, which
-// no gate reaches: kicad-cli runs none of these actions.
-
 use serde_json::{Value, json};
 
 use crate::geom::V2;
@@ -262,7 +258,6 @@ fn autoplaced_sheet_pins_stack_below_the_pins_on_each_edge() {
     assert_eq!(sync_texts(&engine), (vec!["A".to_string(), "C".to_string()], vec![], vec!["B".to_string()]));
 }
 
-/// The texts of the matched pairs, the unmatched labels, and the unmatched pins of the sheet `A`.
 fn sync_texts(engine: &Engine) -> (Vec<String>, Vec<String>, Vec<String>) {
     let result = engine.query("sheet.pin_sync", &json!({ "id": A })).unwrap();
     let texts = |key: &str| result[key].as_array().unwrap().iter().map(|entry| entry["text"].as_str().unwrap().to_string()).collect();

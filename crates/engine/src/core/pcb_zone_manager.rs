@@ -74,7 +74,6 @@ mod tests {
         )
     }
 
-    /// Zone A from (0, 0) with side `size_a`, zone B from (5, 5) with side 10, both at priority 0, and vias.
     fn nested(name: &str, size_a: i32, nets: (&str, &str), layers: &str, vias: &[(i32, i32, &str)]) -> Engine {
         let mut items = vec![square(ZONE_A, nets.0, layers, 0, size_a, 0), square(ZONE_B, nets.1, layers, 5, 10, 0)];
         items.extend(vias.iter().enumerate().map(|(index, &point)| via(index, point)));
@@ -90,7 +89,6 @@ mod tests {
         engine.design().pcb().zones.iter().find(|zone| zone.uuid.to_string() == uuid).unwrap().priority
     }
 
-    /// `AutoPriority_NonOverlapping` (`qa/tests/pcbnew/test_zone.cpp`).
     #[test]
     fn auto_priority_non_overlapping() {
         let text = format!("{}\n{}", square(ZONE_A, "NetA", F_CU, 0, 10, 5), square(ZONE_B, "NetB", F_CU, 20, 10, 10));
@@ -99,7 +97,6 @@ mod tests {
         assert_eq!((priority(&engine, ZONE_A), priority(&engine, ZONE_B)), (5, 10));
     }
 
-    /// `AutoPriority_ItemCountWins`.
     #[test]
     fn auto_priority_item_count_wins() {
         let mut vias: Vec<(i32, i32, &str)> = (0..5).map(|i| (7 + i, 10, "NetA")).collect();
@@ -109,7 +106,6 @@ mod tests {
         assert!(priority(&engine, ZONE_A) > priority(&engine, ZONE_B));
     }
 
-    /// `AutoPriority_SimilarCountsSmallerWins`.
     #[test]
     fn auto_priority_similar_counts_smaller_wins() {
         let vias = [(8, 8, "NetA"), (12, 8, "NetA"), (8, 12, "NetB"), (12, 12, "NetB")];
@@ -118,7 +114,6 @@ mod tests {
         assert!(priority(&engine, ZONE_B) > priority(&engine, ZONE_A));
     }
 
-    /// `AutoPriority_MultiLayerAggregate`.
     #[test]
     fn auto_priority_multi_layer_aggregate() {
         let vias = [(8, 8, "NetA"), (12, 8, "NetA"), (8, 12, "NetB"), (10, 10, "NetB"), (12, 12, "NetB")];
@@ -127,7 +122,6 @@ mod tests {
         assert!(priority(&engine, ZONE_B) > priority(&engine, ZONE_A));
     }
 
-    /// `AutoPriority_SameNetSmallerWins`.
     #[test]
     fn auto_priority_same_net_smaller_wins() {
         let vias = [(8, 8, "SharedNet"), (12, 12, "SharedNet")];
@@ -136,7 +130,6 @@ mod tests {
         assert!(priority(&engine, ZONE_B) > priority(&engine, ZONE_A));
     }
 
-    /// `AutoPriority_EqualAreaNoChange`.
     #[test]
     fn auto_priority_equal_area_no_change() {
         let text = format!("{}\n{}", square(ZONE_A, "NetA", F_CU, 0, 20, 50), square(ZONE_B, "NetB", F_CU, 0, 20, 50));

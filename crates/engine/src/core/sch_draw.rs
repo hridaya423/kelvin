@@ -153,7 +153,6 @@ fn bus_entry_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     commit.add(doc, Item::Sch(SchItem::BusEntry(entry)))
 }
 
-/// The text part of `DIALOG_TEXT_PROPERTIES::TransferDataFromWindow`, on a new text that has the default text size.
 fn transfer_text(design: &Design, args: &Args, item: &mut EdaText) -> Result<(), CommandError> {
     let size = match args.opt_int("size") {
         Some(nm) if !(10_000..=1_000_000_000).contains(&nm) => {
@@ -210,7 +209,6 @@ fn text_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     commit.add(doc, Item::Sch(SchItem::Text(text)))
 }
 
-/// `SCH_TEXTBOX::GetMinSize` of the shown text, which `SCH_TEXTBOX::GetShownText` wraps to the box.
 fn text_box_min_size(design: &Design, doc: DocId, text_box: &TextBox) -> V2 {
     if text_box.text.text.is_empty() {
         return V2::ZERO;

@@ -65,7 +65,6 @@ fn corner_smoothing_from_proto(value: bt::ZoneCornerSmoothingMode) -> CornerSmoo
     }
 }
 
-/// The model has no invisible border style: the file format has none either.
 fn border_style_to_proto(value: HatchStyle) -> bt::ZoneBorderStyle {
     match value {
         HatchStyle::NoHatch => bt::ZoneBorderStyle::ZbsSolid,
@@ -82,7 +81,6 @@ fn border_style_from_proto(value: bt::ZoneBorderStyle) -> HatchStyle {
     }
 }
 
-/// The model has no design block source; it reads as a group, the nearest source the file format holds.
 fn placement_source_to_proto(value: PlacementSource) -> bt::PlacementRuleSourceType {
     match value {
         PlacementSource::Sheetname => bt::PlacementRuleSourceType::PrstSheetName,
@@ -99,7 +97,6 @@ fn placement_source_from_proto(value: bt::PlacementRuleSourceType) -> PlacementS
     }
 }
 
-/// The model has no unspecified teardrop type; it reads as none.
 fn teardrop_type_to_proto(value: TeardropType) -> bt::ZoneTeardropType {
     match value {
         TeardropType::None => bt::ZoneTeardropType::ZtdtNone,
@@ -116,17 +113,14 @@ fn teardrop_type_from_proto(value: bt::ZoneTeardropType) -> TeardropType {
     }
 }
 
-/// The outline as `ZONE::AddPolygon` builds it from the file: the first chain is the outline, the rest are its holes.
 fn pack_outline(chains: &[LineChain]) -> ct::PolySet {
     pack_poly_set(&if chains.is_empty() { Vec::new() } else { vec![chains.to_vec()] })
 }
 
-/// The outline in the file's order: each polygon's outline, then its holes.
 fn unpack_outline(poly: &ct::PolySet) -> Vec<LineChain> {
     unpack_poly_set(poly).into_iter().flatten().collect()
 }
 
-/// `ZONE::Serialize`. Every layer of the zone has a fill entry, as `ZONE::SetLayerSet` makes one for each.
 pub fn pack_zone(ctx: &BoardCtx, zone: &Zone, footprint: Option<Kiid>) -> bt::Zone {
     let zone_type = if zone.is_rule_area {
         bt::ZoneType::ZtRuleArea
@@ -218,9 +212,6 @@ pub fn pack_zone(ctx: &BoardCtx, zone: &Zone, footprint: Option<Kiid>) -> bt::Zo
     }
 }
 
-/// `new ZONE( parent )` and `ZONE::Deserialize`. `None` for a zone without an outline. The new zone has the net of
-/// `NETINFO_LIST::OrphanedItem`, code 0, which a rule area keeps, and a zone in a footprint starts as a rule area.
-/// The zone's lock is not read, as in KiCad.
 pub fn unpack_zone(msg: &bt::Zone, in_footprint: bool, nets: &mut Nets) -> Option<Zone> {
     let mut zone = Zone { net: 0, is_rule_area: in_footprint, ..Zone::new() };
     zone.uuid = unpack_kiid(msg.id.as_ref());

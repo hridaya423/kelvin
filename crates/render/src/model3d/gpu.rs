@@ -10,7 +10,6 @@ use super::spheres_gizmo::sphere_vertices;
 pub const DEPTH_STENCIL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 pub const SAMPLE_COUNT: u32 = 4;
 
-/// The wgpu state of the 3D board renderer: its pipelines, the circle texture, the vertices and the uniforms.
 pub struct Renderer3d {
     color_format: wgpu::TextureFormat,
     sample_count: u32,
@@ -34,8 +33,6 @@ pub struct Renderer3d {
     navigator: Navigator,
 }
 
-/// The navigator's camera, its pipelines, the sphere that all six draws share, and the rings and lines of the last
-/// frame.
 struct Navigator {
     frame_buffer: wgpu::Buffer,
     frame_bind_group: wgpu::BindGroup,
@@ -48,7 +45,6 @@ struct Navigator {
     lines: Option<wgpu::Buffer>,
 }
 
-/// Writes `bytes` into the buffer of `slot`, which is made again when its size differs.
 fn write_buffer(device: &wgpu::Device, queue: &wgpu::Queue, slot: &mut Option<wgpu::Buffer>, label: &str, bytes: &[u8], usage: wgpu::BufferUsages) {
     if slot.as_ref().is_none_or(|buffer| buffer.size() != bytes.len() as u64) {
         *slot = Some(device.create_buffer(&wgpu::BufferDescriptor {
@@ -61,7 +57,6 @@ fn write_buffer(device: &wgpu::Device, queue: &wgpu::Queue, slot: &mut Option<wg
     queue.write_buffer(slot.as_ref().expect("made above"), 0, bytes);
 }
 
-/// The vertices of one vertex buffer: whole triangles within the device's buffer size limit.
 fn chunk_vertices(device: &wgpu::Device) -> u32 {
     let vertices = device.limits().max_buffer_size / std::mem::size_of::<Vertex>() as u64;
     (vertices.min(u64::from(u32::MAX)) as u32) / 3 * 3
@@ -319,7 +314,6 @@ impl Renderer3d {
         })
     }
 
-    /// Writes the vertices in buffers of `chunk_vertices` vertices each: a large board passes the buffer size limit.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, lists: &SceneLists) {
         self.vertex_buffers = lists
             .vertices
@@ -355,7 +349,6 @@ impl Renderer3d {
             .then(|| buffer("model3d lines", bytemuck::cast_slice(&lists.line_segments), wgpu::BufferUsages::VERTEX));
     }
 
-    /// Writes the uniforms of `frame` and creates the pipelines that it uses.
     pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) {
         queue.write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&frame.uniform));
         let count = frame.draws.len().max(1) as u64;
@@ -469,7 +462,6 @@ impl Renderer3d {
     }
 }
 
-/// `glClear( GL_DEPTH_BUFFER_BIT )` of the navigator: a quad at the far plane that writes the depth and no colour.
 fn clear_depth_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
@@ -501,7 +493,6 @@ fn clear_depth_pipeline(
     })
 }
 
-/// The spheres and rings of the navigator: lit, blended, on the depth test with depth writes, without face culling.
 fn navigator_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
@@ -543,8 +534,6 @@ fn navigator_pipeline(
     })
 }
 
-/// Lines as quads of the line's width in pixels, one instance per line: the grid, the model boxes and the lines of the
-/// navigator, blended, with the depth comparison and depth writes given.
 fn line_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
@@ -592,8 +581,6 @@ fn line_pipeline(
     })
 }
 
-/// The state of the model passes of `Redraw`: depth test, back faces culled, no stencil and no polygon offset; the
-/// transparent pass blends and leaves the depth buffer as it is (`glDepthMask( GL_FALSE )`).
 fn model_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,

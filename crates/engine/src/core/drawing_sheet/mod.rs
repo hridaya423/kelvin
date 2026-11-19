@@ -231,7 +231,6 @@ fn item_index(args: &Args, state: &DsState) -> Result<usize, CommandError> {
         .ok_or_else(|| CommandError::argument("index", format!("the sheet has {} items; {index} is not the position of one", state.sheet.items.len())))
 }
 
-/// `PL_EDITOR_FRAME::CreateDrawingSheetItem`: a new item of `kind`, as `ds_item.add` makes it.
 pub fn new_item(kind: &str, text: Option<&str>, file: Option<&str>) -> Result<DsItem, CommandError> {
     Ok(match kind {
         "line" => DsItem::new(DsItemKind::Segment),

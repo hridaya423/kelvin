@@ -8,8 +8,6 @@ use std::time::{Duration, Instant};
 use kelvin_engine::pcb::model3d::step::{load_step, StepError};
 use kelvin_engine::project::env_vars::stock_data_dir;
 
-/// The longest that one model may take. A model that takes longer ends the gate, because a thread that truck leaves in
-/// a loop cannot be stopped.
 const LIMIT: Duration = Duration::from_secs(60);
 
 fn step_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -62,8 +60,6 @@ fn measure(path: &Path) -> Result<Measure, StepError> {
     Ok(Measure { triangles, meshes: model.meshes.len(), materials: model.materials.len(), diameter, suspect })
 }
 
-/// `cargo xtask step-check [filter [stride]]`: the STEP loader on the `.step` files of KiCad's 3D model library that
-/// `KICAD_CLI` points to, every `stride`-th file of those whose path holds `filter`.
 pub fn check(rest: &[&str]) -> ExitCode {
     let Some(stock) = stock_data_dir() else {
         eprintln!("step-check: KICAD_CLI is not set; the 3D model library is unknown");

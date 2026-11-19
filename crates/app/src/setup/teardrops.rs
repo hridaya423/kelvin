@@ -11,12 +11,10 @@ use super::{Body, body_mut};
 use crate::shell::State;
 use crate::theme::text as ty;
 
-/// The ranges of `m_spLenPercent`, `m_spWidthPercent` and `m_spTeardropHDPercent`.
 const LENGTH_PERCENT: (f64, f64) = (20.0, 100.0);
 const WIDTH_PERCENT: (f64, f64) = (60.0, 100.0);
 const FILTER_PERCENT: (f64, f64) = (0.0, 100.0);
 
-/// Each target's heading, the dimension that its percentages refer to, and the label of its two-track option.
 const TARGETS: [(&str, &str, &str); 3] = [
     ("Default Properties for Round Shapes", "d", "Allow teardrop to span two track segments"),
     ("Default Properties for Rectangular Shapes", "w", "Allow teardrop to span track segments"),

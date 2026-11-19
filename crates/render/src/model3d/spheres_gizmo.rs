@@ -15,10 +15,8 @@ const STACKS: usize = 32;
 const CIRCLE_SEGMENTS: usize = 64;
 const LABEL_SIZE: f32 = 0.30;
 
-/// The vertices of one billboard circle: its triangle strip as a list.
 pub const RING_VERTICES: u32 = (CIRCLE_SEGMENTS * 6) as u32;
 
-/// The centres and colours of `m_spheres`, in the order of `GizmoSphereSelection`: +X, -X, +Y, -Y, +Z, -Z.
 const SPHERES: [(Vec3, Vec3); 6] = [
     ([ARROW_SIZE, 0.0, 0.0], [0.9, 0.0, 0.0]),
     ([-ARROW_SIZE, 0.0, 0.0], [0.4, 0.0, 0.0]),
@@ -37,8 +35,6 @@ pub struct SpheresGizmo {
     selected: Option<usize>,
 }
 
-/// One frame of `render3dSpheresGizmo`: the viewport from the bottom left, the camera in GL's depth range, and the
-/// geometry that follows the camera.
 pub struct GizmoFrame {
     pub viewport: [i32; 4],
     pub projection: Mat4,
@@ -51,7 +47,6 @@ pub struct GizmoFrame {
 }
 
 impl Default for SpheresGizmo {
-    /// `new SPHERES_GIZMO( 4, 4 )` of `RENDER_3D_OPENGL`.
     fn default() -> SpheresGizmo {
         SpheresGizmo { gizmo_pos: [4, 4], viewport: [0; 4], ndc: [-1.0, -1.0], camera_rotation_matrix: glm::IDENTITY, colors: SPHERES.map(|(_, color)| color), selected: None }
     }
@@ -65,13 +60,11 @@ fn projection() -> Mat4 {
     glm::perspective(super::render_3d_opengl::radians(FOV), 1.0, 0.001, 2.0 * RANGE_SCALE_3D)
 }
 
-/// The normal that GL holds after `gluSphere`: the second normal of the last quad strip, at the first slice.
 pub fn last_sphere_normal() -> Vec3 {
     let angle = std::f64::consts::PI * (STACKS - 2) as f64 / STACKS as f64;
     [0.0, angle.sin() as f32, angle.cos() as f32]
 }
 
-/// The triangles of `gluSphere( m_quadric, m_sphereRadius, 32, 32 )` about the origin, in the order that GL draws them.
 pub fn sphere_vertices() -> Vec<Vertex> {
     let radius = f64::from(SPHERE_RADIUS);
     let slice_angle = |i: usize| 2.0 * std::f64::consts::PI * (i % SLICES) as f64 / SLICES as f64;
@@ -130,7 +123,6 @@ impl SpheresGizmo {
         self.ndc = if inside { [2.0 * (mouse_x - x) as f32 / size as f32 - 1.0, 2.0 * (mouse_y - y) as f32 / size as f32 - 1.0] } else { [-1.0, -1.0] };
     }
 
-    /// `updateSelection`: the nearest sphere on the ray through the pointer, which turns white.
     pub fn update_selection(&mut self, camera_rotation_matrix: &Mat4) {
         self.camera_rotation_matrix = *camera_rotation_matrix;
         let inv_vp = glm::inverse(&glm::mul(&projection(), &view_matrix(camera_rotation_matrix)));
@@ -156,7 +148,6 @@ impl SpheresGizmo {
         }
     }
 
-    /// `getSelectedGizmoSphere`: the index of `GizmoSphereSelection`, `None` for `None`.
     pub fn selected_gizmo_sphere(&self) -> Option<usize> {
         self.selected
     }
@@ -166,7 +157,6 @@ impl SpheresGizmo {
         self.ndc = [-1.0, -1.0];
     }
 
-    /// The viewport, camera and geometry of `render3dSpheresGizmo`.
     pub fn frame(&self, camera_rotation_matrix: &Mat4) -> GizmoFrame {
         let size = self.size();
         let r = camera_rotation_matrix;

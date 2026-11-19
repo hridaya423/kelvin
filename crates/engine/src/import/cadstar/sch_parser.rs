@@ -13,7 +13,6 @@ pub enum TerminalShapeType {
     Annulus,
     Box,
     Bullet,
-    /// Keyword `ROUND`.
     Circle,
     Cross,
     Diamond,
@@ -22,7 +21,6 @@ pub enum TerminalShapeType {
     Plus,
     Pointer,
     Rectangle,
-    /// Keyword `ROUNDED`.
     RoundedRect,
     Square,
     Star,
@@ -56,12 +54,9 @@ pub fn parse_term_shape_type(shape_str: &str) -> TerminalShapeType {
 pub struct TerminalShape {
     pub shape_type: TerminalShapeType,
     pub size: i64,
-    /// Can also be the total length.
     pub left_length: i64,
-    /// Can be blank.
     pub right_length: i64,
     pub internal_feature: i64,
-    /// Thousandths of a degree.
     pub orient_angle: i64,
 }
 
@@ -208,7 +203,6 @@ impl AssignmentsScm {
 pub struct Terminal {
     pub id: i64,
     pub terminal_code_id: String,
-    /// The position of the pin in the frame of the symbol.
     pub position: Point,
     pub orient_angle: i64,
 }
@@ -321,7 +315,6 @@ impl LibraryScm {
 #[derive(Debug, Clone, Default)]
 pub struct Sheets {
     pub sheet_names: BTreeMap<String, String>,
-    /// The sheet identifiers in the order of the file, which is the order of the sheet tabs in CADSTAR.
     pub sheet_order: Vec<String>,
 }
 
@@ -341,7 +334,6 @@ impl Sheets {
     }
 }
 
-/// `CADSTAR_SCH_ARCHIVE_PARSER`: the parsed archive.
 #[derive(Debug, Clone, Default)]
 pub struct CadstarSchArchive {
     pub header: Header,
@@ -352,13 +344,11 @@ pub struct CadstarSchArchive {
     pub schematic: CadstarSchematic,
     pub attr_colors: AttrColors,
     pub symbol_part_name_color: PartNameCol,
-    /// A length of the file divided by this value is a length in KiCad schematic units.
     pub kicad_unit_divider: i32,
     pub context: ParserContext,
 }
 
 impl CadstarSchArchive {
-    /// `CADSTAR_SCH_ARCHIVE_PARSER::Parse` on the bytes of a `.csa` file.
     pub fn parse(bytes: &[u8]) -> Result<CadstarSchArchive> {
         let root = load_archive_file(&decode_windows_1252(bytes), "CADSTARSCM")?;
         let mut archive = CadstarSchArchive { kicad_unit_divider: 10, ..Default::default() };

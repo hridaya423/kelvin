@@ -36,7 +36,6 @@ impl Client {
         reply["result"].clone()
     }
 
-    /// The structured result of a tool, or the error text of a failed one.
     fn call(&mut self, tool: &str, arguments: Value) -> Result<Value, String> {
         let result = self.request("tools/call", json!({ "name": tool, "arguments": arguments }));
         if result["isError"] == true {
@@ -156,7 +155,6 @@ fn reference_file(name: &str) -> PathBuf {
     PathBuf::from(std::env::var("KELVIN_REF").unwrap_or_else(|_| "D:/kelvin/ref".to_string())).join("kicad/demos/complex_hierarchy").join(name)
 }
 
-/// Nanometres as the file writes millimetres.
 fn mm(nanometres: i64) -> String {
     let text = format!("{:.6}", nanometres as f64 / 1e6);
     text.trim_end_matches('0').trim_end_matches('.').to_string()

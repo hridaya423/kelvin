@@ -546,7 +546,6 @@ pub(super) fn wx_trim_right(text: &str) -> &str {
     text.trim_end_matches(wx_is_space)
 }
 
-/// `DRC_RE_BASE_CONSTRAINT_DATA::formatRuleName`.
 pub fn format_rule_name(rule_name: &str) -> String {
     let Some(first) = rule_name.chars().next() else {
         return "\"\"".to_string();
@@ -572,7 +571,6 @@ fn trim_trailing_zeros(value: &str) -> String {
     result
 }
 
-/// `DRC_RE_BASE_CONSTRAINT_DATA::formatDouble` with the default precision of 6.
 pub fn format_double(value: f64) -> String {
     trim_trailing_zeros(&format!("{value:.6}"))
 }
@@ -585,7 +583,6 @@ fn push_comment_lines(rule: &mut String, comment: &str) {
     }
 }
 
-/// `DRC_RE_BASE_CONSTRAINT_DATA::buildRule`.
 pub fn build_rule(context: &RuleGenerationContext, constraint_clauses: &[String]) -> String {
     let mut rule = format!("(rule {}\n", format_rule_name(&context.rule_name));
     push_comment_lines(&mut rule, &context.comment);

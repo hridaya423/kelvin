@@ -6,9 +6,6 @@ use super::super::model::SymbolAction;
 use super::super::palette;
 
 impl State {
-    /// `OnUpdateSymbol` and `OnExchangeSymbol` of `DIALOG_SYMBOL_PROPERTIES`. An update takes KiCad's defaults for an
-    /// update and is one undo step, so it asks nothing; a change needs the library symbol, so it opens the form of
-    /// `symbol.update` for the selected symbol.
     pub fn symbol_action(&mut self, action: SymbolAction) {
         match action {
             SymbolAction::UpdateFromLibrary => {

@@ -24,7 +24,6 @@ pub use render_settings::RenderSettings;
 pub const DO_NOT_SET_LINE_WIDTH: i32 = -2;
 pub const USE_DEFAULT_LINE_WIDTH: i32 = -1;
 
-/// `GetDefaultPlotExtension`.
 pub fn default_plot_extension(format: PlotFormat) -> &'static str {
     match format {
         PlotFormat::Dxf => "dxf",

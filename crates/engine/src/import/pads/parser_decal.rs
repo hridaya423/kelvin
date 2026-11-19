@@ -5,7 +5,6 @@ use super::parser::Parser;
 use super::parser_types::*;
 use super::stream::Iss;
 
-/// The corner of a pad stack line: a negative corner chamfers, a positive one rounds.
 fn set_corner(layer_data: &mut PadStackLayer, corner: f64) {
     if corner < 0.0 {
         layer_data.corner_radius = -corner;

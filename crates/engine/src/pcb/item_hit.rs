@@ -35,7 +35,6 @@ use super::track::BoardTrack;
 use super::units::mm_to_iu;
 use super::zone::Zone;
 
-/// A rectangle and whether a hit needs the item inside it (`aContained`), else touching it.
 #[derive(Debug, Clone, Copy)]
 pub struct Area {
     pub rect: Box2I,
@@ -61,7 +60,6 @@ fn round_rect_polygon(shape: &EdaShape, max_error: i32) -> ShapePolySet {
     poly
 }
 
-/// `EDA_SHAPE::hitTest( const VECTOR2I&, int )`.
 pub fn shape_hit_point(shape: &EdaShape, position: V2, accuracy: i32, max_error: i32) -> bool {
     let mut max_dist = f64::from(accuracy);
     if shape.width() > 0 {
@@ -132,7 +130,6 @@ fn outline_hits(rect: &Box2I, points: &[V2], closed: bool) -> bool {
     })
 }
 
-/// `EDA_SHAPE::hitTest( const BOX2I&, bool, int )`.
 pub fn shape_hit_area(shape: &EdaShape, area: Area, accuracy: i32, max_error: i32) -> bool {
     let mut arect = area.rect;
     arect.normalize();
@@ -190,7 +187,6 @@ pub fn shape_hit_area(shape: &EdaShape, area: Area, accuracy: i32, max_error: i3
     }
 }
 
-/// `PCB_TEXT::TextHitTest( const VECTOR2I&, int )`.
 pub fn text_hit_point(board: &Board, footprint: Option<&Footprint>, text: &Text, position: V2, accuracy: i32) -> bool {
     let base = &text.base;
     let mut accuracy = accuracy;
@@ -207,12 +203,10 @@ fn box_hit(rect: &Box2I, bbox: &Box2I, area: Area, accuracy: i32) -> bool {
     if area.contained { rect.contains_box(bbox) } else { rect.intersects(bbox) }
 }
 
-/// `PCB_TEXT::TextHitTest( const BOX2I&, bool, int )`.
 pub fn text_hit_area(board: &Board, footprint: Option<&Footprint>, text: &Text, area: Area, accuracy: i32) -> bool {
     box_hit(&area.rect, &text_bbox(board, footprint, text), area, accuracy)
 }
 
-/// `HitTest` of a drawing for a point. `None` for a dimension and a reference image, whose geometry is not ported.
 pub fn drawing_hit_point(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing, position: V2, accuracy: i32) -> Option<bool> {
     let max_error = board.design.max_error;
     Some(match drawing {
@@ -228,7 +222,6 @@ pub fn drawing_hit_point(board: &Board, footprint: Option<&Footprint>, drawing: 
     })
 }
 
-/// `HitTest` of a drawing for a box. `None` for a dimension and a reference image, whose geometry is not ported.
 pub fn drawing_hit_area(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing, area: Area, accuracy: i32) -> Option<bool> {
     let max_error = board.design.max_error;
     Some(match drawing {
@@ -240,7 +233,6 @@ pub fn drawing_hit_area(board: &Board, footprint: Option<&Footprint>, drawing: &
     })
 }
 
-/// `PAD::HitTest( const VECTOR2I&, int )`.
 pub fn pad_hit_point(pad: &Pad, position: V2, accuracy: i32, max_error: i32) -> bool {
     let radius = i64::from(pad.bounding_radius(max_error) + accuracy);
     let delta = position - pad.pos;
@@ -253,7 +245,6 @@ pub fn pad_hit_point(pad: &Pad, position: V2, accuracy: i32, max_error: i32) -> 
         .any(|layer| pad_effective_polygon(pad, layer, max_error, ErrorLoc::Inside).contains(position, -1, accuracy, false))
 }
 
-/// `PAD::HitTest( const BOX2I&, bool, int )`.
 pub fn pad_hit_area(pad: &Pad, area: Area, accuracy: i32, max_error: i32) -> bool {
     let mut arect = area.rect;
     arect.normalize();
@@ -273,7 +264,6 @@ pub fn pad_hit_area(pad: &Pad, area: Area, accuracy: i32, max_error: i32) -> boo
     })
 }
 
-/// `PCB_TRACK::HitTest`, `PCB_ARC::HitTest` and `PCB_VIA::HitTest` for a point.
 pub fn track_hit_point(track: &BoardTrack, position: V2, accuracy: i32) -> bool {
     match track {
         BoardTrack::Track(track) => track.hit_test(position, accuracy),
@@ -281,7 +271,6 @@ pub fn track_hit_point(track: &BoardTrack, position: V2, accuracy: i32) -> bool 
     }
 }
 
-/// `PCB_TRACK::HitTest`, `PCB_ARC::HitTest` and `PCB_VIA::HitTest` for a box.
 pub fn track_hit_area(track: &BoardTrack, area: Area, accuracy: i32) -> bool {
     let arect = area.rect.inflated_by(accuracy);
     match track {
@@ -307,7 +296,6 @@ pub fn track_hit_area(track: &BoardTrack, area: Area, accuracy: i32) -> bool {
     }
 }
 
-/// `ZONE::HitTestForCorner`: a corner of the outline or a hole within `accuracy`.
 pub fn zone_hit_for_corner(zone: &Zone, position: V2, accuracy: i32) -> bool {
     let corner = Seg::square(accuracy);
     zone.outline.iter().flat_map(|chain| &chain.points).any(|&point| {
@@ -316,7 +304,6 @@ pub fn zone_hit_for_corner(zone: &Zone, position: V2, accuracy: i32) -> bool {
     })
 }
 
-/// `ZONE::HitTestForEdge`: a side of the outline or a hole within `accuracy`.
 pub fn zone_hit_for_edge(zone: &Zone, position: V2, accuracy: i32) -> bool {
     let edge = Seg::square(accuracy);
     zone.outline.iter().any(|chain| {
@@ -325,14 +312,11 @@ pub fn zone_hit_for_edge(zone: &Zone, position: V2, accuracy: i32) -> bool {
     })
 }
 
-/// `ZONE::HitTest( const VECTOR2I&, int )`: a corner within twice the accuracy or an edge within it, with an
-/// accuracy of at least 0.1 mm.
 pub fn zone_hit_point(zone: &Zone, position: V2, accuracy: i32) -> bool {
     let accuracy = accuracy.max(mm_to_iu(0.1));
     zone_hit_for_corner(zone, position, accuracy * 2) || zone_hit_for_edge(zone, position, accuracy)
 }
 
-/// `ZONE::HitTest( const BOX2I&, bool, int )`. KiCad walks every vertex of every outline and hole as one ring.
 pub fn zone_hit_area(zone: &Zone, area: Area, accuracy: i32) -> bool {
     let mut bbox = super::connectivity::items::zone_bbox(zone);
     bbox.normalize();
@@ -350,7 +334,6 @@ pub fn zone_hit_area(zone: &Zone, area: Area, accuracy: i32) -> bool {
     (0..count).any(|ii| arect.contains(vertices[ii]) || arect.intersects_segment(vertices[ii], vertices[(ii + 1) % count]))
 }
 
-/// `PCB_POINT::HitTest( const VECTOR2I&, int )`: the bars of the X and the circle.
 pub fn point_hit_point(point: &Point, position: V2, accuracy: i32) -> bool {
     let size = point.size / 2;
     let at = Seg::new(position, position);
@@ -359,17 +342,14 @@ pub fn point_hit_point(point: &Point, position: V2, accuracy: i32) -> bool {
     bar1.collide(&at, accuracy, None) || bar2.collide(&at, accuracy, None) || ShapeCircle::new(point.pos, size / 2).collide_seg(&at, accuracy, None, None)
 }
 
-/// `PCB_POINT::HitTest( const BOX2I&, bool, int )`.
 pub fn point_hit_area(point: &Point, area: Area, accuracy: i32) -> bool {
     box_hit(&area.rect, &point_bbox(point), area, accuracy)
 }
 
-/// `FOOTPRINT::HitTest( const VECTOR2I&, int )`: the box without text.
 pub fn footprint_hit_point(board: &Board, footprint: &Footprint, position: V2, accuracy: i32) -> Option<bool> {
     Some(footprint_bbox(board, footprint, false)?.inflated_by(accuracy).contains(position))
 }
 
-/// `FOOTPRINT::HitTest( const BOX2I&, bool, int )`.
 pub fn footprint_hit_area(board: &Board, footprint: &Footprint, area: Area, accuracy: i32) -> Option<bool> {
     let arect = area.rect.inflated_by(accuracy);
     let bbox = footprint_bbox(board, footprint, false)?;
@@ -398,13 +378,11 @@ pub fn footprint_hit_area(board: &Board, footprint: &Footprint, area: Area, accu
     Some(false)
 }
 
-/// `EDA_SHAPE::hitTest( const SHAPE_LINE_CHAIN&, bool )`, also `PCB_TEXTBOX::HitTest` for a polygon.
 pub fn shape_hit_poly(shape: &EdaShape, poly: &ShapeLineChain, contained: bool, max_error: i32) -> bool {
     let compound = ShapeCompound::from_shapes(shape.make_effective_shapes(false, false, max_error));
     shape_hit_test(poly, ShapeRef::Compound(&compound), contained)
 }
 
-/// `PCB_TEXT::TextHitTest( const SHAPE_LINE_CHAIN&, bool )`.
 pub fn text_hit_poly(board: &Board, footprint: Option<&Footprint>, text: &Text, poly: &ShapeLineChain, contained: bool) -> bool {
     let base = &text.base;
     let mut rect = text_box(board, footprint, text);
@@ -414,8 +392,6 @@ pub fn text_hit_poly(board: &Board, footprint: Option<&Footprint>, text: &Text, 
     box_hit_test_poly_rotated(poly, &rect, geom_angle(draw_rotation(base, footprint.is_some())), base.pos, contained)
 }
 
-/// `HitTest` of a drawing for a polygon. Targets and barcodes have no polygon hit test in KiCad and are never hit.
-/// `None` for a table, a dimension and a reference image, whose geometry is not ported.
 pub fn drawing_hit_poly(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing, poly: &ShapeLineChain, contained: bool) -> Option<bool> {
     let max_error = board.design.max_error;
     Some(match drawing {
@@ -427,8 +403,6 @@ pub fn drawing_hit_poly(board: &Board, footprint: Option<&Footprint>, drawing: &
     })
 }
 
-/// `PAD::HitTest( const SHAPE_LINE_CHAIN&, bool )`: the shapes of every unique layer and the hole. `flash` is
-/// `FlashLayer` of the pad.
 pub fn pad_hit_poly(board: &Board, pad: &Pad, poly: &ShapeLineChain, contained: bool, flash: &dyn Fn(PcbLayerId) -> bool) -> bool {
     let shapes = pad.build_effective_shapes(board.design.max_error);
     let mut compound = ShapeCompound::new();
@@ -445,8 +419,6 @@ pub fn pad_hit_poly(board: &Board, pad: &Pad, poly: &ShapeLineChain, contained: 
     shape_hit_test(poly, ShapeRef::Compound(&compound), contained)
 }
 
-/// `PCB_TRACK::HitTest( const SHAPE_LINE_CHAIN&, bool )` with the effective shape of a track, an arc or a via on
-/// `UNDEFINED_LAYER`.
 pub fn track_hit_poly(board: &Board, track: &BoardTrack, poly: &ShapeLineChain, contained: bool) -> bool {
     match track {
         BoardTrack::Track(track) => shape_hit_test(poly, track.effective_shape(UNDEFINED_LAYER, board).as_ref(), contained),
@@ -461,8 +433,6 @@ fn closed_segments(chains: &[LineChain]) -> impl Iterator<Item = Seg> + '_ {
     })
 }
 
-/// `ZONE::HitTest( const SHAPE_LINE_CHAIN&, bool )`: contained when the first corner is inside and no side of the
-/// outline crosses the polygon; touching when a side of the outline or a hole starts inside or crosses it.
 pub fn zone_hit_poly(zone: &Zone, poly: &ShapeLineChain, contained: bool) -> bool {
     if contained {
         let Some(&first) = zone.outline.first().and_then(|chain| chain.points.first()) else { return false };
@@ -471,8 +441,6 @@ pub fn zone_hit_poly(zone: &Zone, poly: &ShapeLineChain, contained: bool) -> boo
     closed_segments(&zone.outline).any(|seg| poly.point_inside(seg.a, 0, false) || poly.intersects_seg(&seg))
 }
 
-/// `FOOTPRINT::HitTest( const SHAPE_LINE_CHAIN&, bool )`: every drawing other than text, pad and zone inside, or
-/// any of them touching; a footprint without them by its box with text. `pad_hit` is `pad_hit_poly` of a pad.
 pub fn footprint_hit_poly(
     board: &Board,
     footprint: &Footprint,

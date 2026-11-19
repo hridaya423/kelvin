@@ -12,8 +12,6 @@ use crate::connectivity::{differences, differences_either_way, edges_of, expecte
 use crate::core::{Rng, hash, random_calls};
 use crate::pcb::{Outcome, check, mask_new_uuids, run_with_timeout, uuids};
 
-/// The boards of `pcb-edit-oracle`: corpus boards that pcb-roundtrip saves identical or as KiCad re-saves them, from small test
-/// boards with teardrops, zones, keepouts, backdrills and tuning patterns to the kitchen sink and two demos.
 const BOARDS: [&str; 30] = [
     "qa/data/pcbnew/teardrop_close_via.kicad_pcb",
     "qa/data/pcbnew/issue24649.kicad_pcb",
@@ -65,7 +63,6 @@ fn kicad_cli() -> Command {
     Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"))
 }
 
-/// KiCad opens its output in text mode, so the Windows build writes CRLF.
 fn read(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
@@ -81,26 +78,10 @@ fn first_line_difference(want: &str, got: &str) -> Option<String> {
     Some(format!("line {}: kicad {} kelvin {}", line + 1, shown(&want), shown(&got)))
 }
 
-/// What `kicad-cli pcb upgrade --force` wrote for a saved board.
 enum Resaved {
     Same,
-    /// KiCad's re-save differs from the saved file only in line order, and equals what the port's own reader and
-    /// writer make of the saved file: KiCad numbers nets in the order they first appear in the file and writes tracks
-    /// sorted by net code, so a reload after a delete can reorder tracks. Or the two files differ only in where the
-    /// zones that KiCad writes without a uuid (teardrops) stand: each load gives such a zone a new uuid, and zones are
-    /// written sorted by uuid.
     ReloadOrder,
-    /// KiCad's re-save equals what the port's own reader and writer make of the saved file, with other lines: a load
-    /// normalizes what an edit left, such as a board rectangle whose corners a mirror swapped (`Normalize` in the
-    /// parser) or a zone fill point that a rotation rounded onto its neighbour (`SHAPE_LINE_CHAIN::Append` skips it),
-    /// up to where the zones without a uuid stand. Each case is listed with its first different line and the lines
-    /// that differ beyond order, to be checked against KiCad's command: one that normalizes would hide a port
-    /// difference here.
     Reloaded(String),
-    /// The saved board has a tuning pattern whose track members are on more than one layer. KiCad's loader gives the
-    /// pattern and every member the layer of one track member, the first of an `unordered_set` (`resolveGroups` and
-    /// `PCB_TUNING_PATTERN::SetLayer`), so neither its re-save nor its DRC of the file is deterministic. KiCad's GUI
-    /// cannot make the state: `FilterCollectorForHierarchy` promotes a member to its pattern before an edit.
     MixedPatternLayers,
     Different(String),
 }
@@ -152,8 +133,6 @@ fn reload_order(saved: &str, theirs: &str) -> bool {
         && kelvin_engine::pcb::parse_board(saved).is_ok_and(|board| kelvin_engine::pcb::write_board(&board) == theirs)
 }
 
-/// The top-level blocks of a board file, each from a line that opens with one tab and a parenthesis, and the zones
-/// without a uuid line apart, sorted.
 fn uuidless_zones_apart(text: &str) -> (Vec<String>, Vec<String>) {
     let mut blocks: Vec<String> = Vec::new();
     for line in text.split('\n') {
@@ -171,8 +150,6 @@ fn uuidless_zones_apart(text: &str) -> (Vec<String>, Vec<String>) {
     (kept, loose)
 }
 
-/// Writes the engine's board over `board`; with `drc`, the differences between the engine's unconnected edges and the
-/// `unconnected_items` of `kicad-cli pcb drc` on that file; then how `kicad-cli pcb upgrade --force` writes the file.
 fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<String>, usize), String>>, Result<Resaved, String>) {
     let text = engine.design().render(DocId::Board);
     if let Err(e) = fs::write(board, &text) {
@@ -225,7 +202,6 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<
     (unconnected, upgraded)
 }
 
-/// A selection query on a random box, and a command on the ids it returns.
 fn selection_calls(engine: &Engine, rng: &mut Rng) -> Option<Vec<Call>> {
     let corner = |rng: &mut Rng| rng.below(250_000_000) as i64 - 25_000_000;
     let (x, y) = (corner(rng), corner(rng));
@@ -241,7 +217,6 @@ fn selection_calls(engine: &Engine, rng: &mut Rng) -> Option<Vec<Call>> {
     }])
 }
 
-/// Applies one to five random batches that change the board; returns them in order.
 fn random_sequence(engine: &mut Engine, rng: &mut Rng) -> Vec<Vec<Call>> {
     let length = 1 + rng.below(5);
     let mut done = Vec::new();
@@ -258,7 +233,6 @@ fn random_sequence(engine: &mut Engine, rng: &mut Rng) -> Vec<Vec<Call>> {
     done
 }
 
-/// The first batch of the sequence after which KiCad writes the saved board differently, replayed from the start.
 fn culprit(engine: &mut Engine, board: &Path, sequence: &[Vec<Call>]) -> String {
     while engine.undo().is_some() {}
     for (step, calls) in sequence.iter().enumerate() {
@@ -272,10 +246,6 @@ fn culprit(engine: &mut Engine, board: &Path, sequence: &[Vec<Call>]) -> String 
     "no single prefix differs".to_string()
 }
 
-/// `cargo xtask pcb-edit-oracle [seed] [count] [--drc-every n] [--board part]`: on private copies of `BOARDS`, random
-/// sequences of valid commands, each saved and re-saved with `kicad-cli pcb upgrade --force`, which must write the same
-/// bytes; and on every n-th saved file, the engine's unconnected edges against `kicad-cli pcb drc`. `--board` runs only
-/// the boards whose path holds `part`, with the sequence numbers of the full run.
 pub fn oracle(args: &[&str]) -> ExitCode {
     let mut numbers = Vec::new();
     let mut drc_every = 1;
@@ -412,8 +382,6 @@ pub fn oracle(args: &[&str]) -> ExitCode {
 
 type Edge = (i32, (i32, i32), (i32, i32));
 
-/// The unconnected edges as a sorted list of net and end positions, the smaller end first, so that two builds that
-/// order co-located anchors differently compare equal.
 fn edge_set(data: &ConnectivityData) -> Vec<Edge> {
     let mut edges: Vec<Edge> = data
         .unconnected_edges()
@@ -433,8 +401,6 @@ fn report(name: &str, times: &mut [Duration]) {
     println!("{name}: {} runs, median {:.2} ms, max {:.2} ms", times.len(), ms(times[times.len() / 2]), ms(times[times.len() - 1]));
 }
 
-/// Opens a board through `Engine`, moves single footprints with undo after each, and checks that the connectivity
-/// that the commits kept equals a fresh build of the board.
 pub fn bench(path: &str) -> ExitCode {
     let started = Instant::now();
     let mut engine = match Engine::open(Path::new(path)) {
@@ -479,7 +445,6 @@ pub fn bench(path: &str) -> ExitCode {
     }
 }
 
-/// The queries that answer a KiCad action: selection is a query that returns ids.
 const QUERY_ACTIONS: &[(&str, &str)] = &[
     ("board.expand_connection", "pcbnew.InteractiveSelection.SelectConnection"),
     ("board.select_net", "pcbnew.InteractiveSelection.SelectNet"),
@@ -494,8 +459,6 @@ const SIZE_LISTS: &str = "the toolbar's track and via size lists are frame state
 const LATER: &str = "not ported yet";
 const DRC: &str = "runs the DRC engine's rule resolution; the drc stream is not on dev";
 
-/// Why a board action that pcb-edit owns, or is nearest to, has no command. The first entry whose name is a prefix
-/// of the action's name gives the reason.
 const REASONS: &[(&str, &str)] = &[
     ("pcbnew.InteractiveDrawing.incWidth", INTERACTIVE),
     ("pcbnew.InteractiveDrawing.decWidth", INTERACTIVE),
@@ -542,7 +505,6 @@ const REASONS: &[(&str, &str)] = &[
     ("pcbnew.", LATER),
 ];
 
-/// The reason column of `parity`: another stream's work, or the pcb-edit reason.
 fn parity_reason(action: &str, owner: &str) -> String {
     if !matches!(owner, "pcb-edit" | "unassigned (nearest: pcb-edit)" | "not in docs/parity") {
         return format!("work of `{owner}`");
@@ -550,8 +512,6 @@ fn parity_reason(action: &str, owner: &str) -> String {
     REASONS.iter().find(|(prefix, _)| action.starts_with(prefix)).map_or(LATER, |(_, reason)| reason).to_string()
 }
 
-/// `cargo xtask pcb-edit-parity`: the board editor's KiCad actions per tool, and which engine command or query
-/// does each, as Markdown for `docs/progress/pcb-edit.md`.
 pub fn parity() -> ExitCode {
     use kelvin_engine::action::table::ACTIONS;
     use kelvin_engine::action::tool_action::ActionSource;
@@ -597,8 +557,6 @@ pub fn parity() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The stream of each board action in `docs/parity/02-actions-pcb.md`; for an unassigned one, the nearest stream of
-/// `docs/parity/14-unassigned.md`.
 fn parity_owners() -> std::collections::BTreeMap<String, String> {
     let parity = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../docs/parity");
     let rows = |file: &str, column: usize| -> Vec<(String, String)> {

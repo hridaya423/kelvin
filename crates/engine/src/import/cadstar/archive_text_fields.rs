@@ -25,7 +25,6 @@ const TXT_TOKENS: [(TextFieldName, &str); 20] = [
     (TextFieldName::Hyperlink, "HYPERLINK"),
 ];
 
-/// `wxString::SubString( from, to )` on a vector of chars: inclusive, clamped.
 fn sub_string(chars: &[char], from: usize, to: isize) -> String {
     if to < 0 || from >= chars.len() {
         return String::new();
@@ -42,7 +41,6 @@ fn find(chars: &[char], pattern: &str) -> Option<usize> {
     chars.windows(pattern.len()).position(|w| w == pattern.as_slice())
 }
 
-/// `CADSTAR_ARCHIVE_PARSER::ParseTextFields`.
 pub fn parse_text_fields(text: &str, ctx: &mut ParserContext) -> String {
     let mut remaining: Vec<char> = text.chars().collect();
     let mut result = String::new();
@@ -130,7 +128,6 @@ pub fn parse_text_fields(text: &str, ctx: &mut ParserContext) -> String {
     result
 }
 
-/// `wxFileName( path ).GetName()` and `GetExt()` with Windows separators.
 fn file_name_and_ext(path: &str) -> (String, String) {
     let file = path.rsplit(['\\', '/']).next().unwrap_or("");
     match file.rfind('.') {

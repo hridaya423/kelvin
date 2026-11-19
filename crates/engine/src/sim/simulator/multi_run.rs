@@ -16,10 +16,8 @@ use super::measure::RunExtras;
 use super::ngspice::Ngspice;
 use super::plot_tab::{PlotTrace, set_trace_data};
 
-/// `ADVANCED_CFG::m_SimulatorMultiRunCombinationLimit`.
 const SIMULATOR_MULTI_RUN_COMBINATION_LIMIT: usize = 12;
 
-/// A `TUNER_SLIDER` in `RUN_MODE::MULTI`: its symbol, its range, and its step count.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MultiRunTuner {
     pub reference: String,
@@ -28,8 +26,6 @@ pub struct MultiRunTuner {
     pub step_count: i32,
 }
 
-/// `TUNER_SLIDER::TUNER_SLIDER`: a new tuner of `reference` with its 5 steps, over 0 to 1 for a potentiometer and over
-/// half to twice the tuned value otherwise.
 pub fn new_multi_run_tuner(netlist: &Netlist, reference: &str) -> Result<MultiRunTuner, SimError> {
     let mut exporter = SpiceExporter::new(netlist, false);
     exporter.read_schematic_and_libraries();
@@ -54,8 +50,6 @@ pub fn new_multi_run_tuner(netlist: &Netlist, reference: &str) -> Result<MultiRu
     Ok(MultiRunTuner { reference: reference.to_string(), min: min.to_double(), max: max.to_double(), step_count: 5 })
 }
 
-/// `SIMULATOR_FRAME_UI::calculateMultiRunSteps`: each combination of the tuners' values, the last tuner changing
-/// fastest, up to the combination limit. A step holds the value of each tuner by reference.
 pub fn calculate_multi_run_steps(tuners: &[MultiRunTuner]) -> Vec<Vec<(String, f64)>> {
     let tuner_values: Vec<Vec<f64>> = tuners
         .iter()
@@ -88,8 +82,6 @@ fn generate(tuners: &[MultiRunTuner], tuner_values: &[Vec<f64>], depth: usize, c
     }
 }
 
-/// The runs of one Run Simulation: with multi-run tuners, one run per step with the step's values over the tuned
-/// values (`m_tunerOverrides`), as `OnSimFinished` queues them; else one run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MultiRun {
     pub steps: Vec<Vec<(String, f64)>>,
@@ -119,14 +111,10 @@ pub fn simulate_multi_run(
 }
 
 impl MultiRun {
-    /// The run whose results the console, the measurements and the operating points show.
     pub fn last(&self) -> &Simulation {
         self.runs.last().expect("a multi-run holds a run")
     }
 
-    /// `SIMULATOR_FRAME_UI::updateTrace` after the last step: the data of every step whose x axis has as many points
-    /// as the first recorded step's, one sweep per step on the first step's x values, each labelled with the values of
-    /// the step of its index; without steps, the trace of the one run.
     pub fn trace(&self, vector: &str, trace_type: u32) -> Result<PlotTrace, SimError> {
         let last = self.last();
         if self.steps.is_empty() {
@@ -161,7 +149,6 @@ impl MultiRun {
     }
 }
 
-/// The label of a step's sweep: `REF=value` for each tuner, in the order of the tuners.
 fn step_label(step: &[(String, f64)]) -> String {
     step.iter().map(|(reference, value)| format!("{reference}={}", SpiceValue::new(*value, PFX_NONE).to_spice_string())).collect::<Vec<_>>().join(", ")
 }

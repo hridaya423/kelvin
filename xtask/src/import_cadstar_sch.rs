@@ -1,7 +1,3 @@
-// The schematic gate of the CADSTAR plugin. `kicad-cli` imports no CADSTAR schematic, so each import gets the checks
-// of the Eagle schematic gate (`import_eagle::check_import`) and item counts from its archive. With `pdf`,
-// `kicad-cli sch export pdf` draws each private copy for a look.
-
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,7 +24,6 @@ fn work_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("import-cadstar-sch")
 }
 
-/// The `.csa` files of the corpus directory and of the fixtures.
 fn corpus() -> Vec<PathBuf> {
     let reference = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join(CORPUS_DIR);
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import/cadstar");
@@ -53,9 +48,6 @@ pub fn run(args: &[&str]) -> ExitCode {
     }
 }
 
-/// The least counts that an archive gives, over all sheets: the symbols (each component and global signal, the
-/// masters of variants only), a wire for each connection and a bus line for each bus, each `JPT` junction, and a
-/// label for each bus, signal reference, parent block terminal, bus terminal and dangler.
 fn source_counts(file: &Path) -> Result<ItemCounts, String> {
     let archive = CadstarSchArchive::parse(&fs::read(file).map_err(|error| error.to_string())?).map_err(|error| error.0)?;
     let schematic = &archive.schematic;
@@ -74,7 +66,6 @@ fn source_counts(file: &Path) -> Result<ItemCounts, String> {
     Ok([symbols, lines, junctions, schematic.buses.len() + signal_refs + parent_terminals + net_labels])
 }
 
-/// `kicad-cli sch export pdf` of the root page in `private`.
 pub(crate) fn export_pdf(private: &Path, root_page: &str) -> Option<String> {
     let pdf = private.join(format!("{root_page}.pdf"));
     let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
@@ -90,8 +81,6 @@ pub(crate) fn export_pdf(private: &Path, root_page: &str) -> Option<String> {
     None
 }
 
-/// The schematic gate: `check_import` on each import, total counts at least the counts of the archive with the
-/// symbols equal, and the refusals of `EXPECTED_ERRORS` with their messages.
 fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
     let (mut passed, mut refused, mut failed) = (0, 0, 0);
     for file in corpus() {

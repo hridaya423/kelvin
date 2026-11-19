@@ -28,14 +28,11 @@ fn drawing(board: &Board, wanted: fn(&Drawing) -> bool) -> Option<Kiid> {
     board.drawings.iter().find(|d| wanted(d)).map(Drawing::uuid)
 }
 
-/// The first footprint whose id no schematic item shares: KiCad 5 gave a footprint its symbol's time stamp, and the
-/// engine refuses such an id as ambiguous.
 pub fn lone_footprint(board: &Board, schematic: Option<&Schematic>) -> Option<Kiid> {
     let on_sheets: HashSet<Kiid> = schematic.into_iter().flat_map(|s| &s.screens).flat_map(|s| &s.screen.items).map(SchItem::uuid).collect();
     board.footprints.iter().map(|f| f.uuid).find(|id| !on_sheets.contains(id))
 }
 
-/// The first item of `kind` on the board; for "mixed", two tracks of different widths.
 fn on_board(board: &Board, schematic: Option<&Schematic>, kind: &str) -> Vec<Kiid> {
     let first = tracks(board).next();
     match kind {
@@ -64,7 +61,6 @@ fn on_screen(screen: &Screen, kind: &str) -> Vec<Kiid> {
     found.map(SchItem::uuid).into_iter().collect()
 }
 
-/// The property each scene edits, and the text an error scene types into it.
 fn edited(kind: &str) -> Option<(&'static str, Option<&'static str>)> {
     Some(match kind {
         "track" | "mixed" => ("Width", None),
@@ -82,7 +78,6 @@ fn edited(kind: &str) -> Option<(&'static str, Option<&'static str>)> {
     })
 }
 
-/// Selects the first item of `kind` in its view and, with `edit`, opens the editor of one of its properties.
 pub fn scene(s: &mut State, kind: &str, edit: bool) {
     let schematic = matches!(kind, "symbol" | "symbol-field" | "label" | "sheet");
     s.set_view(if schematic { View::Schematic } else { View::Board });

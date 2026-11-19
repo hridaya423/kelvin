@@ -35,7 +35,6 @@ pub(super) fn write(path: &Path, text: &str) -> Result<(), CommandError> {
     fs::write(path, text).map_err(|_| CommandError::Refused(format!("Cannot write file '{}'.", path.display())))
 }
 
-/// `IMPORT_PROJ_PROPS::MakeCacheNickname`: the footprint cache of the project.
 fn cache_nickname(project_name: &str) -> String {
     fix_illegal_library_name_chars(&format!("{project_name}-import-fps"))
 }
@@ -75,8 +74,6 @@ fn report(reports: &mut Vec<Value>, severity: &str, message: String) {
     reports.push(json!({ "severity": severity, "message": message }));
 }
 
-/// `FOOTPRINT_IMPORT_RECONCILER::writeAndRegisterCache`: the definitions go to a temporary `.pretty` folder that
-/// replaces the final one, and the project footprint table gets the row. Returns whether the cache is registered.
 fn write_and_register_cache(dir: &Path, cache: &str, definitions: &BTreeMap<String, Footprint>, reports: &mut Vec<Value>) -> Result<Option<PathBuf>, CommandError> {
     let final_dir = dir.join(format!("{cache}.pretty"));
     let temporary = dir.join(format!("{cache}.pretty.tmp"));
@@ -122,9 +119,6 @@ fn write_and_register_cache(dir: &Path, cache: &str, definitions: &BTreeMap<Stri
     Ok(Some(final_dir))
 }
 
-/// The board editor's `importFile` and `FOOTPRINT_IMPORT_RECONCILER::Reconcile`. An Eagle footprint has no library
-/// nickname, and the Eagle project has no source libraries, so every footprint with a name is bound to the cache. The
-/// definitions are the package templates; a footprint without a template (an Eagle hole) keeps its first placed copy.
 fn import_board(input: &Path, project_file: &Path, project_name: &str, cache: &str) -> Result<BoardResult, CommandError> {
     let dir = project_file.parent().unwrap_or(Path::new(""));
     let source = dir.join(format!("{project_name}.brd"));

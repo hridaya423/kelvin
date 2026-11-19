@@ -27,12 +27,10 @@ impl XmlNode {
         XmlNode { kind, name: name.to_string(), attributes: Vec::new(), content: String::new(), children: Vec::new(), line }
     }
 
-    /// `wxXmlNode::GetAttribute( name, &value )`.
     pub fn attribute(&self, name: &str) -> Option<&str> {
         self.attributes.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
 
-    /// `wxXmlNode::GetAttribute( name )`: empty when absent.
     pub fn attr(&self, name: &str) -> &str {
         self.attribute(name).unwrap_or("")
     }
@@ -41,7 +39,6 @@ impl XmlNode {
         self.attribute(name).is_some()
     }
 
-    /// `wxXmlNode::GetNodeContent`: the content of the first text or CDATA child.
     pub fn node_content(&self) -> String {
         self.children
             .iter()
@@ -54,7 +51,6 @@ impl XmlNode {
         self.children.iter().find(|child| child.name == name)
     }
 
-    /// `MapChildren( node )[name]`: the last child of that name.
     pub fn mapped_child(&self, name: &str) -> Option<&XmlNode> {
         self.children.iter().rev().find(|child| child.name == name)
     }
@@ -314,7 +310,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// `wxXmlDocument::Load` followed by `GetRoot`.
 pub fn parse_document(text: &str) -> Result<XmlNode, XmlError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut reader = Reader { text, pos: 0, line: 1 };

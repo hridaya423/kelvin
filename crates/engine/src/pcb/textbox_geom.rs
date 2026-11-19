@@ -12,7 +12,6 @@ use super::text::{HAlign, VAlign};
 use super::textbox::TextBox;
 use super::trigo::{rotate_point, EdaAngle, ANGLE_180, ANGLE_270, ANGLE_90};
 
-/// `EDA_SHAPE::GetCornersInSequence`.
 pub fn corners_in_sequence(shape: &EdaShape, max_error: i32, angle: EdaAngle) -> [V2; 4] {
     let angle = angle.normalized();
     let bbox = shape.bounding_box(max_error);
@@ -61,7 +60,6 @@ fn mid(a: V2, b: V2) -> V2 {
     V2::new((a.x + b.x) / 2, (a.y + b.y) / 2)
 }
 
-/// `PCB_TEXTBOX::GetDrawPos( aIsFlipped )`.
 pub fn textbox_draw_pos(board: &Board, textbox: &TextBox, is_flipped: bool) -> V2 {
     let text = &textbox.text;
     let corners = corners_in_sequence(&textbox.shape, board.design.max_error, text.angle);
@@ -102,7 +100,6 @@ pub fn textbox_draw_pos(board: &Board, textbox: &TextBox, is_flipped: bool) -> V
     anchor + rotate_point(offset, text.angle)
 }
 
-/// `PCB_TEXTBOX::TransformShapeToPolygon`: the box as a filled shape, with the border strokes when the border is on.
 pub fn textbox_shape_to_polygon(textbox: &TextBox, buffer: &mut ShapePolySet, clearance: i32, max_error: i32, error_loc: ErrorLoc) {
     let width = textbox.shape.width() + 2 * clearance;
     let (points, closed) = match textbox.shape.shape {

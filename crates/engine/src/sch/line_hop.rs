@@ -10,7 +10,6 @@ use crate::geom::V2;
 
 use super::items::{Line, LineLayer};
 
-/// A `VECTOR3I` of `BuildWireWithHopShape`: `z` is the arc flag.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WireShapePoint {
     pub pos: V2,
@@ -31,7 +30,6 @@ fn is_end_point(line: &Line, point: V2) -> bool {
     point == line.start || point == line.end
 }
 
-/// `SCH_LINE::ShouldHopOver`.
 pub fn should_hop_over(line: &Line, candidate: &Line) -> bool {
     let is_me_vertical = line.end.x == line.start.x;
     let is_candidate_vertical = candidate.end.x == candidate.start.x;
@@ -49,8 +47,6 @@ pub fn should_hop_over(line: &Line, candidate: &Line) -> bool {
     slope_me.abs() < slope_candidate.abs()
 }
 
-/// `SCH_LINE::BuildWireWithHopShape`. `overlapping` yields the lines of `Items().Overlapping( SCH_LINE_T,
-/// GetBoundingBox() )` in the order of the screen's R-tree.
 pub fn build_wire_with_hop_shape<'a>(line: &Line, overlapping: impl IntoIterator<Item = &'a Line>, arc_radius: f64) -> Vec<WireShapePoint> {
     let point = |pos: V2, arc: bool| WireShapePoint { pos, arc };
     if !is_wire_or_bus(line) {
@@ -106,7 +102,6 @@ pub fn build_wire_with_hop_shape<'a>(line: &Line, overlapping: impl IntoIterator
     wire_shape
 }
 
-/// The pieces that `SCH_SCREEN::Plot` and `SCH_PAINTER::draw( SCH_LINE )` draw from a wire shape, in order.
 pub fn wire_pieces(wire_shape: &[WireShapePoint]) -> Vec<WirePiece> {
     let mut pieces = Vec::new();
     let mut ii = 1;

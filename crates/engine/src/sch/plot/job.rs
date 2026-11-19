@@ -65,28 +65,20 @@ impl fmt::Display for SchPlotError {
     }
 }
 
-/// What a plot run reads: the schematic, its project and settings, and the render settings of the job.
 pub struct SchPlotSession {
     pub schematic: Schematic,
     pub project: ProjectInfo,
-    /// The variables that `ExpandEnvVarSubstitutions` reads.
     pub environment: Environment,
-    /// `SCHEMATIC::GetPageRefsMap`: the virtual page numbers on which each global label's shown text occurs.
     pub page_refs: BTreeMap<String, BTreeSet<usize>>,
     pub settings: SchematicSettings,
     pub render: SchRenderSettings,
     pub connectivity: Connectivity,
     pub drawing_sheet: DrawingSheet,
     pub opts: SchPlotOpts,
-    /// The `sheetList` of the plot function, as indices into `schematic.hierarchy`.
     pub sheet_list: Vec<usize>,
-    /// The `sheetList` of each plot of `ExportSchPlot::earlier_plots`.
     pub earlier_sheet_lists: Vec<Vec<usize>>,
-    /// `PlotContext::label_text_boxes`.
     pub label_text_boxes: BTreeMap<(usize, Kiid), Box2I>,
-    /// `PlotContext::parsed_symbols`.
     pub parsed_symbols: BTreeMap<(usize, usize), Symbol>,
-    /// Messages at error severity, which make the job fail after it plots.
     pub errors: Vec<String>,
 }
 
@@ -117,7 +109,6 @@ pub(super) fn eeschema_defaults(settings_dir: Option<&Path>) -> (EeschemaDrawing
     (defaults, values.appearance_default_font.clone())
 }
 
-/// `EESCHEMA_JOBS_HANDLER::JobExportPlot` up to `SCH_PLOTTER::Plot`: load the schematic and build the settings.
 pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError> {
     let plot = &job.plot;
     let root_file = std::path::absolute(&plot.filename).unwrap_or_else(|_| PathBuf::from(&plot.filename));
@@ -147,9 +138,6 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     Ok(session)
 }
 
-/// The symbols of `parsed` whose fields or prefix the fix-ups of `LoadSchematic` changed in `loaded`, by screen and
-/// item index. A symbol pairs only with the one of the same identifier, since an editor's `loaded` can differ from
-/// its files.
 fn changed_symbols(parsed: &Schematic, loaded: &Schematic) -> BTreeMap<(usize, usize), Symbol> {
     let mut symbols = BTreeMap::new();
     for (screen, (before, after)) in parsed.screens.iter().zip(&loaded.screens).enumerate() {
@@ -165,9 +153,6 @@ fn changed_symbols(parsed: &Schematic, loaded: &Schematic) -> BTreeMap<(usize, u
     symbols
 }
 
-/// The R-tree of each screen when `LoadSchematic` returns, by screen index of `schematic`; `SCH_SCREEN::Items()`
-/// iterates it, and the data are item indices. A screen that no sheet shows gets an empty tree. `file` is the root
-/// schematic file, for the project. The top-level sheet files are read again for the symbols as the parser left them.
 pub fn screen_load_trees(file: &Path, schematic: &Schematic, top_level_names: Vec<String>) -> Vec<RTree<usize, i32, 3>> {
     let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
     job.plot.filename = file.to_string_lossy().into_owned();
@@ -295,8 +280,6 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
     }
 }
 
-/// The `sheetList` that `createPDFFile` (`pdf`) or `createSVGFiles`, `createPSFiles` and `createDXFFiles` plot. Without
-/// `plot_all`, the non-PDF plotters plot the current sheet, the first top-level sheet, even when `--pages` names others.
 fn sheet_list(schematic: &Schematic, plot: &SchPlotLevel) -> Vec<usize> {
     let pdf = plot.plot_format == SchPlotFormat::Pdf;
     let all = plot.plot_all || (pdf && !plot.plot_pages.is_empty());
@@ -314,8 +297,6 @@ fn sheet_list(schematic: &Schematic, plot: &SchPlotLevel) -> Vec<usize> {
     list
 }
 
-/// The comparison of `SCH_SHEET_LIST::SortByHierarchicalPageNumbers`: a parent before its children, siblings by the
-/// page number of the sheets where the paths diverge, then by virtual page number.
 fn compare_hierarchical(schematic: &Schematic, a: usize, b: usize) -> std::cmp::Ordering {
     let (sheet_a, sheet_b) = (&schematic.hierarchy[a], &schematic.hierarchy[b]);
     let (path_a, path_b) = (&sheet_a.path.0, &sheet_b.path.0);
@@ -330,7 +311,6 @@ fn compare_hierarchical(schematic: &Schematic, a: usize, b: usize) -> std::cmp::
         .then(sheet_a.virtual_page_number.cmp(&sheet_b.virtual_page_number))
 }
 
-/// `SCH_SCREEN::GetPageSettings` as the drawing sheet's `PAGE_INFO`.
 fn screen_page(screen: &Screen) -> ds::PageInfo {
     let page = &screen.page;
     let page_type = PageSizeType::from_name(page.kind.name()).unwrap_or(PageSizeType::A4);
@@ -374,7 +354,6 @@ impl SchPlotSession {
         }
     }
 
-    /// The text box of each label as the plot of the first sheet in `sheet_list` that shows its screen computes it.
     fn first_label_text_boxes(&self) -> BTreeMap<(usize, Kiid), Box2I> {
         let mut boxes = BTreeMap::new();
         for &sheet in &self.sheet_list {
@@ -388,7 +367,6 @@ impl SchPlotSession {
         boxes
     }
 
-    /// `SCHEMATIC::RecomputeIntersheetRefs`, the page references map.
     fn recompute_intersheet_refs(&self) -> BTreeMap<String, BTreeSet<usize>> {
         let mut page_refs: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
         for sheet in 0..self.schematic.hierarchy.len() {
@@ -404,7 +382,6 @@ impl SchPlotSession {
         page_refs
     }
 
-    /// `ResolveUriByEnvVars` with the schematic's project.
     fn uri_resolver(&self) -> Box<dyn Fn(&str) -> String> {
         let project = self.project.clone();
         let environment = self.environment.clone();
@@ -419,7 +396,6 @@ impl SchPlotSession {
         self.sheet_list.clone()
     }
 
-    /// `SCHEMATIC::GetUniqueFilenameForCurrentSheet`, with the separators replaced as `createSVGFiles` does.
     pub fn unique_file_name(&self, sheet_index: usize) -> String {
         let ctx = self.context(sheet_index);
         let path = &ctx.sheet().path.0;
@@ -434,7 +410,6 @@ impl SchPlotSession {
         name.replace(['/', '\\'], "_")
     }
 
-    /// `PlotDrawingSheet` for the current sheet of `ctx`.
     fn plot_sheet_frame(&self, plotter: &mut dyn Plotter, ctx: &PlotContext, page: &ds::PageInfo) {
         let screen = ctx.screen();
         let sheet = ctx.sheet();
@@ -460,7 +435,6 @@ impl SchPlotSession {
         plot_drawing_sheet(plotter, &self.drawing_sheet, &items, &color);
     }
 
-    /// The page that `m_pageSizeSelect` selects for a schematic page, and the scale from one to the other.
     fn plot_page(&self, actual_page: &ds::PageInfo) -> (ds::PageInfo, f64) {
         let plot_page = match self.opts.page_size_select {
             PageSizeSelect::Auto => *actual_page,
@@ -471,7 +445,6 @@ impl SchPlotSession {
         (plot_page, scale)
     }
 
-    /// The part of `plotOneSheetSVG` and `plotOneSheetPS` after `StartPlot`: background, drawing sheet, screen.
     fn plot_sheet_content(&self, plotter: &mut dyn Plotter, ctx: &PlotContext, actual_page: &ds::PageInfo) {
         if self.opts.use_background_color && plotter.color_mode() {
             plotter.set_color(&self.render.layer_color(LAYER_SCHEMATIC_BACKGROUND));
@@ -485,7 +458,6 @@ impl SchPlotSession {
         plotter.end_plot();
     }
 
-    /// The plotter of `plotOneSheetSVG` after `StartPlot`.
     fn svg_plotter(&self, ctx: &PlotContext, file: &Path) -> SvgPlotter {
         let actual_page = screen_page(ctx.screen());
         let (plot_page, scale) = self.plot_page(&actual_page);
@@ -502,7 +474,6 @@ impl SchPlotSession {
         plotter
     }
 
-    /// `SCH_PLOTTER::plotOneSheetSVG`, returning the file contents.
     pub fn plot_one_sheet_svg(&self, sheet_index: usize, file: &Path) -> Vec<u8> {
         let ctx = self.context(sheet_index);
         let mut plotter = self.svg_plotter(&ctx, file);
@@ -510,8 +481,6 @@ impl SchPlotSession {
         std::mem::take(&mut plotter.base.out)
     }
 
-    /// The plot order of a sheet, and the SVG that each screen item writes in the background and in the foreground
-    /// pass of `SCH_SCREEN::Plot`, by item index.
     pub fn svg_item_passes(&self, sheet_index: usize) -> (PlotOrder, Vec<[String; 2]>) {
         let ctx = self.context(sheet_index);
         let mut plotter = self.svg_plotter(&ctx, Path::new(""));
@@ -530,8 +499,6 @@ impl SchPlotSession {
         (plot_order(&ctx, &crate::sch::tree::ScreenTree::at_plot(&ctx)), passes)
     }
 
-    /// `SCH_PLOTTER::plotOneSheetPS`, returning the file contents. The plotter gets the schematic's page; the
-    /// selected page only sets the scale.
     pub fn plot_one_sheet_ps(&self, sheet_index: usize, file: &Path) -> Vec<u8> {
         let ctx = self.context(sheet_index);
         let actual_page = screen_page(ctx.screen());
@@ -551,7 +518,6 @@ impl SchPlotSession {
 }
 
 impl SchPlotSession {
-    /// `SCH_PLOTTER::plotOneSheetDXF`, returning the file contents. The caller has set the default pen width to 0.
     pub fn plot_one_sheet_dxf(&self, sheet_index: usize, file: &Path) -> Vec<u8> {
         let ctx = self.context(sheet_index);
         let page = screen_page(ctx.screen());
@@ -573,7 +539,6 @@ impl SchPlotSession {
     }
 }
 
-/// The shown text of the `SHEET_NAME` field of the sheet that ends the path prefix of length `len`.
 fn sheet_shown_name(ctx: &PlotContext, len: usize) -> String {
     match ctx.prefix_sheet(len) {
         Some(sheet) => sheet
@@ -593,7 +558,6 @@ impl SchPlotSession {
         plotter.set_viewport(V2::ZERO, IU_PER_MILS / 10.0, scale, false);
     }
 
-    /// `SCH_PLOTTER::createPDFFile`, returning the file contents.
     pub fn plot_pdf(&self, file: &Path) -> Vec<u8> {
         let mut plotter = PdfPlotter::new();
         plotter.set_render_settings(self.render.base.clone());
@@ -642,7 +606,6 @@ impl SchPlotSession {
     }
 }
 
-/// `fmt::format( "D:{:%Y:%m:%d:%H:%M:%S}", tm )`, in UTC.
 fn pdf_date(seconds: i64) -> String {
     let days = seconds.div_euclid(86_400);
     let second_of_day = seconds.rem_euclid(86_400);
@@ -654,7 +617,6 @@ fn unix_seconds() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
-/// KiCad opens text plot files with mode `"wt"`, so on Windows every line feed is written as CR LF.
 pub(super) fn text_mode(data: Vec<u8>) -> Vec<u8> {
     if !cfg!(windows) {
         return data;
@@ -669,8 +631,6 @@ pub(super) fn text_mode(data: Vec<u8>) -> Vec<u8> {
     out
 }
 
-/// `EESCHEMA_JOBS_HANDLER::JobExportPlot` with `SCH_PLOTTER::Plot`: writes the files and returns each plotted path as
-/// the plotter reports it, with the session's error messages.
 pub fn run_export(job: &ExportSchPlot) -> Result<(Vec<String>, Vec<String>), SchPlotError> {
     let mut session = open_session(job)?;
     if job.plot.plot_format == SchPlotFormat::Pdf {

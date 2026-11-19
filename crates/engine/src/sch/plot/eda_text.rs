@@ -27,7 +27,6 @@ pub fn text_angle(text: &EdaText) -> EdaAngle {
     EdaAngle::degrees(text.angle)
 }
 
-/// `EDA_TEXT::GetEffectiveTextPenWidth`.
 pub fn effective_text_pen_width(text: &EdaText, default_pen_width: i32) -> i32 {
     let mut pen_width = text.thickness;
     if pen_width <= 1 {
@@ -41,17 +40,14 @@ pub fn effective_text_pen_width(text: &EdaText, default_pen_width: i32) -> i32 {
     font::text::clamp_text_pen_size(pen_width, text.size)
 }
 
-/// The font name that `GetDrawFont` resolves: the text's own font, else the default font.
 pub fn font_name<'a>(text: &'a EdaText, default_font: &'a str) -> &'a str {
     if text.font.is_empty() { default_font } else { &text.font }
 }
 
-/// `EDA_TEXT::GetDrawFont`, and `SCH_FIELD::GetDrawFont` with the same default font.
 pub fn draw_font(text: &EdaText, default_font: &str) -> Font {
     font::get_font(font_name(text, default_font), text.bold, text.italic, &[])
 }
 
-/// `EDA_TEXT::GetAttributes` with the font name that `GetDrawFont` resolves.
 pub fn attributes(text: &EdaText, default_font: &str) -> TextAttributes {
     TextAttributes {
         font_name: font_name(text, default_font).to_string(),
@@ -78,7 +74,6 @@ pub fn to_box(b: font::Box2I) -> Box2I {
     Box2I::new(b.pos, V2L::new(b.width, b.height))
 }
 
-/// `EDA_TEXT::GetTextBox` for line `line` (`-1` for all lines).
 pub fn text_box(text: &EdaText, shown: &str, default_font: &str, line: i32, metrics: &font::Metrics) -> Box2I {
     let mut item = text_item(text, shown, default_font);
     item.attributes.stroke_width = text.thickness;

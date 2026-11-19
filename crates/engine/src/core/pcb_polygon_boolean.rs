@@ -64,7 +64,6 @@ enum Operation {
     Intersect,
 }
 
-/// The outcome of one run of the routine: the shapes it deletes and the polygons it adds.
 struct Outcome {
     deleted: Vec<Kiid>,
     added: Vec<Shape>,
@@ -79,7 +78,6 @@ fn poly_set(poly: &PolySet) -> ShapePolySet {
 }
 
 
-/// The polygon that `ProcessShape` makes of a shape, without arcs.
 fn shape_polygon(shape: &Shape) -> Option<ShapePolySet> {
     let mut poly = ShapePolySet::new();
     match shape.base.shape {
@@ -102,7 +100,6 @@ fn shape_polygon(shape: &Shape) -> Option<ShapePolySet> {
     Some(poly)
 }
 
-/// `ProcessSubsequentPolygon`: false when the shape is skipped.
 fn process_subsequent(operation: Operation, working: &mut ShapePolySet, poly: &ShapePolySet) -> bool {
     match operation {
         Operation::Merge => working.boolean_add(poly),
@@ -119,7 +116,6 @@ fn process_subsequent(operation: Operation, working: &mut ShapePolySet, poly: &S
     true
 }
 
-/// `ProcessShape` for each shape, then `Finalize`.
 fn run(operation: Operation, shapes: &[(Kiid, Shape)]) -> Outcome {
     let mut outcome = Outcome { deleted: Vec::new(), added: Vec::new() };
     let mut first: Option<(&Shape, ShapePolySet)> = None;
@@ -153,8 +149,6 @@ fn run(operation: Operation, shapes: &[(Kiid, Shape)]) -> Outcome {
     outcome
 }
 
-/// The selection after the filter, in the order of `items_to_process`: the ids in their order (a stand-in for
-/// KiCad's pointer order), with the last id swapped to the front as `GetLastAddedItem`.
 fn selection(commit: &Commit, ids: &[Kiid]) -> Result<Vec<(Kiid, Shape)>, CommandError> {
     let board = commit.design().pcb();
     let mut shapes: Vec<(Kiid, Shape)> = Vec::new();

@@ -76,7 +76,6 @@ fn solderpaste_layer_thickness() -> i32 {
     mm_to_iu(0.04)
 }
 
-/// `std::bitset<LAYER_3D_END>`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayerFlags(Vec<bool>);
 
@@ -100,7 +99,6 @@ impl Default for LayerFlags {
     }
 }
 
-/// What `BOARD::IsLayerVisible` and `BOARD::IsElementVisible` read from the project's local settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PcbVisibility {
     pub layers: Lset,
@@ -115,23 +113,18 @@ impl Default for PcbVisibility {
     }
 }
 
-/// `BBOX_3D`.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Bbox3d {
     pub min: [f32; 3],
     pub max: [f32; 3],
 }
 
-/// `BOARD_ADAPTER`: the board in the units of the 3D viewer, with the settings of one render.
-/// A shape of `PCB_DIMENSION_BASE::GetShapes`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DimensionShape {
     Segment(V2, V2),
     Circle(V2, i32),
 }
 
-/// `PCB_DIMENSION_BASE::GetShapes` for the dimension's shown text. The geometry of the dimensions (`updateGeometry`)
-/// is ported in the 2D painter of the render crate, which supplies this function.
 pub type DimensionShapes = fn(&Dimension, &str) -> Vec<DimensionShape>;
 
 pub struct BoardAdapter {
@@ -139,7 +132,6 @@ pub struct BoardAdapter {
     pub connectivity: Arc<ConnectivityData>,
     pub dimension_shapes: DimensionShapes,
     pub cfg: Eda3dViewerSettings,
-    /// The colours of the `user` theme (`DEFAULT_THEME`), which `SetLayerColors` changes.
     pub color_settings: ColorSettings,
     pub pcb_visibility: PcbVisibility,
     pub is_board_view: bool,
@@ -184,7 +176,6 @@ fn to_sfvec4f(color: &Color4d) -> Sfvec4f {
 }
 
 impl BoardAdapter {
-    /// `BOARD_ADAPTER()` with `SetBoard` and `m_Cfg`.
     pub fn new(board: Arc<Board>, connectivity: Arc<ConnectivityData>, dimension_shapes: DimensionShapes, cfg: Eda3dViewerSettings) -> BoardAdapter {
         BoardAdapter {
             board,
@@ -231,24 +222,20 @@ impl BoardAdapter {
         }
     }
 
-    /// `BOARD_ADAPTER::ReloadColorSettings` with the default theme.
     fn reload_color_settings() -> Vec<Sfvec4f> {
         let settings = create_builtin_color_settings().remove(0).values;
         (0..PCB_LAYER_ID_COUNT).map(|layer| to_sfvec4f(&settings.get_color(layer))).collect()
     }
 
-    /// `BOARD_ADAPTER::GetLayerColor`.
     pub fn layer_color(&self, layer: i32) -> Sfvec4f {
         let layer = if (LAYER_3D_USER_1..=LAYER_3D_USER_45).contains(&layer) { map_3d_layer_to_pcb_layer(layer) } else { layer };
         self.board_editor_colors[layer as usize]
     }
 
-    /// `BOARD_ADAPTER::GetLayerTopZPos`.
     pub fn layer_top_z_pos(&self, layer: PcbLayerId) -> f32 {
         self.layer_zcoord_top.get(&layer).copied().unwrap_or(-(self.board_body_thickness_3du / 2.0))
     }
 
-    /// `BOARD_ADAPTER::GetLayerBottomZPos`.
     pub fn layer_bottom_z_pos(&self, layer: PcbLayerId) -> f32 {
         self.layer_zcoord_bottom
             .get(&layer)
@@ -260,7 +247,6 @@ impl BoardAdapter {
         self.board.design.max_error
     }
 
-    /// `BOARD_ADAPTER::Is3dLayerEnabled`.
     pub fn is_3d_layer_enabled(&self, layer: PcbLayerId, flags: &LayerFlags) -> bool {
         if !self.board.is_layer_enabled(layer) {
             return false;
@@ -288,17 +274,14 @@ impl BoardAdapter {
         }
     }
 
-    /// `BOARD::IsLayerVisible`.
     fn is_layer_visible(&self, layer: PcbLayerId) -> bool {
         self.board.is_layer_enabled(layer) && self.pcb_visibility.layers.contains(layer)
     }
 
-    /// `BOARD::IsBackLayer`.
     fn board_is_back_layer(&self, layer: PcbLayerId) -> bool {
         layer.is_back() || self.board.layer_type(layer) == LayerType::Back
     }
 
-    /// `BOARD_ADAPTER::IsFootprintShown`.
     pub fn is_footprint_shown(&self, footprint: &Footprint) -> bool {
         let render = &self.cfg;
         let variant = &self.board.current_variant;
@@ -319,22 +302,18 @@ impl BoardAdapter {
         render.render_show_footprints_virtual
     }
 
-    /// `BOARD_ADAPTER::GetHolePlatingThickness`.
     pub fn hole_plating_thickness(&self) -> i32 {
         mm_to_iu(HOLE_WALL_THICKNESS_MM)
     }
 
-    /// `BOARD_ADAPTER::GetCircleSegmentCount( float aDiameter3DU )`.
     pub fn circle_segment_count_3du(&self, diameter_3du: f32) -> u32 {
         self.circle_segment_count((f64::from(diameter_3du) / self.biu_to_3d_units) as i32)
     }
 
-    /// `BOARD_ADAPTER::GetCircleSegmentCount( int aDiameterBIU )`.
     pub fn circle_segment_count(&self, diameter_biu: i32) -> u32 {
         get_arc_to_segment_count(diameter_biu / 2, self.max_error(), FULL_CIRCLE) as u32
     }
 
-    /// `BOARD_ADAPTER::DifferentiatePlatedCopper` of the render settings.
     pub fn differentiate_plated_copper(&self) -> bool {
         if self.cfg.render_engine == 0 && self.cfg.render_use_board_editor_copper_colors {
             return false;
@@ -342,7 +321,6 @@ impl BoardAdapter {
         self.cfg.render_plated_and_bare_copper
     }
 
-    /// `BOARD_ADAPTER::InitSettings`. The warning is the message of a missing or malformed outline.
     pub fn init_settings(&mut self, footprint_bbox: &dyn Fn(usize) -> crate::geom::box2::Box2I) -> Result<Option<String>, ViewerError> {
         let have_outline = self.create_board_polygon();
         let warning = (!have_outline).then(|| "Board outline is missing or malformed. Run DRC for a full analysis.".to_string());
@@ -479,7 +457,6 @@ impl BoardAdapter {
         Ok(warning)
     }
 
-    /// `BOARD_ADAPTER::GetDefaultColors`, with the user layers from the theme `color_settings`.
     pub fn default_colors(color_settings: &ColorSettings) -> BTreeMap<i32, Color4d> {
         let colors = [
             (LAYER_3D_BACKGROUND_TOP, DEFAULT_BACKGROUND_TOP),
@@ -504,7 +481,6 @@ impl BoardAdapter {
         colors
     }
 
-    /// `BOARD_ADAPTER::GetLayerColors`.
     pub fn layer_colors(&self) -> BTreeMap<i32, Color4d> {
         let mut colors = match self.cfg.find_preset(&self.cfg.current_layer_preset) {
             Some(preset) => preset.colors.clone(),
@@ -572,8 +548,6 @@ impl BoardAdapter {
         colors
     }
 
-    /// `BOARD_ADAPTER::SetLayerColors`: the colours go into the theme. KiCad saves the theme's `3d_viewer` colours to
-    /// its file; Kelvin keeps them in memory.
     pub fn set_layer_colors(&mut self, colors: &BTreeMap<i32, Color4d>) {
         for (layer, color) in colors {
             self.color_settings.set_color(*layer, color.clone());
@@ -583,7 +557,6 @@ impl BoardAdapter {
         }
     }
 
-    /// `BOARD_ADAPTER::SetVisibleLayers`.
     pub fn set_visible_layers(&mut self, layers: &LayerFlags) {
         let render = &mut self.cfg;
         render.render_show_board_body = layers.test(LAYER_3D_BOARD);
@@ -616,7 +589,6 @@ impl BoardAdapter {
         render.render_show_navigator = layers.test(LAYER_3D_NAVIGATOR);
     }
 
-    /// `BOARD_ADAPTER::GetVisibleLayers` for the board view.
     pub fn visible_layers(&self) -> LayerFlags {
         let render = &self.cfg;
         let mut ret = LayerFlags::new();
@@ -697,7 +669,6 @@ impl BoardAdapter {
         ret
     }
 
-    /// `BOARD_ADAPTER::GetDefaultVisibleLayers`.
     pub fn default_visible_layers() -> LayerFlags {
         let mut ret = LayerFlags::new();
         for layer in [
@@ -724,8 +695,6 @@ impl BoardAdapter {
         ret
     }
 
-    /// `BOARD_ADAPTER::createBoardPolygon` for a board: `GetBoardPolygonOutlines( m_board_poly, true, nullptr, false,
-    /// true )`, which subtracts the NPTH pad holes.
     fn create_board_polygon(&mut self) -> bool {
         let (success, mut outlines) = board_polygon_outlines(&self.board, true);
         for footprint in &self.board.footprints {
@@ -745,7 +714,6 @@ impl BoardAdapter {
         success
     }
 
-    /// `BOARD_ADAPTER::GetFootprintZPos`.
     pub fn footprint_z_pos(&self, is_flipped: bool) -> f32 {
         if is_flipped {
             self.layer_zcoord_bottom.get(&B_PASTE).copied().unwrap_or(0.0)

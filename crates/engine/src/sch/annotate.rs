@@ -46,7 +46,6 @@ pub enum SymbolFilter {
     All,
 }
 
-/// The project's annotation settings (`SCHEMATIC_SETTINGS`), with KiCad's defaults.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AnnotationSettings {
     pub subpart_id_separator: u32,
@@ -69,7 +68,6 @@ impl Default for AnnotationSettings {
 }
 
 impl AnnotationSettings {
-    /// `SCHEMATIC_SETTINGS` as `PARAM<int>` loads it: a value outside its range takes the default.
     pub fn from_project(get: impl Fn(&str) -> Option<i64>) -> AnnotationSettings {
         let ranged = |key: &str, default: i64, min: i64, max: i64| {
             get(key).filter(|value| (min..=max).contains(value)).unwrap_or(default)
@@ -92,7 +90,6 @@ impl AnnotationSettings {
     }
 }
 
-/// What a reference needs of its library symbol: `GetLibPart()`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LibPart {
     pub item_name: String,
@@ -112,7 +109,6 @@ impl LibPart {
     }
 }
 
-/// `SCH_REFERENCE`. A symbol is its screen and its uuid, which stand for KiCad's symbol pointer.
 #[derive(Debug, Clone, Default)]
 pub struct Reference {
     pub screen: usize,
@@ -130,7 +126,6 @@ pub struct Reference {
     pub lib: Option<LibPart>,
 }
 
-/// `SCH_SYMBOL::GetRef( aSheet, false )`.
 pub fn symbol_ref(symbol: &Symbol, path: &KiidPath) -> String {
     let mut reference = symbol.instance(path).map(|instance| instance.reference.clone()).unwrap_or_default();
     if reference.is_empty() {
@@ -142,13 +137,10 @@ pub fn symbol_ref(symbol: &Symbol, path: &KiidPath) -> String {
     reference
 }
 
-/// `UTIL::GetRefDesUnannotated`.
 pub fn ref_des_unannotated(source: &str) -> String {
     format!("{}?", ref_des_prefix(source))
 }
 
-/// `SCH_SYMBOL::SetRef` for a sheet path. `current` says whether the path is the editor's current sheet, whose
-/// reference the field shows.
 pub fn set_ref(symbol: &mut Symbol, path: &KiidPath, reference: &str, current: bool) {
     match symbol.instances.iter_mut().find(|instance| &instance.path == path) {
         Some(instance) => instance.reference = reference.to_string(),
@@ -161,7 +153,6 @@ pub fn set_ref(symbol: &mut Symbol, path: &KiidPath, reference: &str, current: b
     symbol.prefix = if prefix.is_empty() { "U".to_string() } else { prefix.to_string() };
 }
 
-/// `SCH_SYMBOL::AddHierarchicalReference( aPath, aRef, aUnit )`.
 fn add_hierarchical_reference(symbol: &mut Symbol, path: &KiidPath, reference: &str, unit: i32) {
     let mut instance = SymbolInstance::new(path.clone());
     instance.reference = reference.to_string();
@@ -169,7 +160,6 @@ fn add_hierarchical_reference(symbol: &mut Symbol, path: &KiidPath, reference: &
     symbol.add_hierarchical_reference(instance);
 }
 
-/// `SCH_SYMBOL::SetUnitSelection( aSheet, aUnit )`.
 pub fn set_unit_selection(symbol: &mut Symbol, path: &KiidPath, unit: i32) {
     match symbol.instances.iter_mut().find(|instance| &instance.path == path) {
         Some(instance) => instance.unit = unit,
@@ -180,7 +170,6 @@ pub fn set_unit_selection(symbol: &mut Symbol, path: &KiidPath, unit: i32) {
     }
 }
 
-/// `SCH_SYMBOL::ClearAnnotation`; `path` `None` clears every instance and the field.
 pub fn clear_annotation(symbol: &mut Symbol, path: Option<&KiidPath>, reset_prefix: bool) {
     let prefix = symbol.prefix.clone();
     for instance in symbol.instances.iter_mut().filter(|instance| path.is_none_or(|path| &instance.path == path)) {
@@ -198,7 +187,6 @@ pub fn clear_annotation(symbol: &mut Symbol, path: Option<&KiidPath>, reset_pref
     }
 }
 
-/// `SCH_SYMBOL::SubReference`.
 pub fn sub_reference(lib: Option<&LibPart>, unit: i32, add_separator: bool, settings: &AnnotationSettings) -> String {
     let mut sub = String::new();
     if let Some(name) = lib.and_then(|lib| lib.unit_display_names.get(&unit)).filter(|name| !name.is_empty()) {
@@ -222,7 +210,6 @@ pub fn sub_reference(lib: Option<&LibPart>, unit: i32, add_separator: bool, sett
     sub
 }
 
-/// `wxString::CmpNoCase`.
 fn cmp_no_case(a: &str, b: &str) -> Ordering {
     let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
     a.chars().map(lower).cmp(b.chars().map(lower))
@@ -237,7 +224,6 @@ fn sign(ordering: Ordering) -> i32 {
 }
 
 impl Reference {
-    /// The `SCH_REFERENCE` constructor, for a symbol that has an instance on the path or that the caller gives one.
     pub fn new(screen: usize, symbol: &Symbol, lib: Option<&LibSymbol>, path: &KiidPath, sheet_num: i32) -> Reference {
         let value = symbol.fields.iter().find(|field| field.id == FieldId::Value).map(|field| field.text.text.clone()).unwrap_or_default();
         Reference {
@@ -278,12 +264,10 @@ impl Reference {
         sign(name(self).as_bytes().cmp(name(other).as_bytes()))
     }
 
-    /// `GetRefNumber`.
     pub fn ref_number(&self) -> String {
         if self.num_ref < 0 { "?".to_string() } else { self.num_ref_str.clone() }
     }
 
-    /// `GetFullRef`.
     pub fn full_ref(&self, include_unit: bool, settings: &AnnotationSettings) -> String {
         let number = if self.num_ref_str.is_empty() { self.num_ref.to_string() } else { self.num_ref_str.clone() };
         if include_unit && self.unit_count() > 1 {
@@ -293,7 +277,6 @@ impl Reference {
         }
     }
 
-    /// `formatRefStr`: power symbols number as 0nnn.
     fn format_ref_str(&self, number: i32) -> String {
         if self.lib.as_ref().is_some_and(|lib| lib.is_power) { format!("0{number}") } else { number.to_string() }
     }
@@ -303,12 +286,10 @@ impl Reference {
         self.num_ref_str = self.format_ref_str(number);
     }
 
-    /// `AlwaysAnnotate`: power symbols and pseudo-symbols.
     pub fn always_annotate(&self) -> bool {
         self.lib.as_ref().is_some_and(|lib| lib.is_power) || self.reference.starts_with('#')
     }
 
-    /// `Split`: `IC12` becomes `IC` and 12.
     pub fn split(&mut self) {
         let mut text: Vec<u8> = self.reference.as_bytes().to_vec();
         self.num_ref = -1;
@@ -347,7 +328,6 @@ impl Reference {
         self.reference.as_bytes().last().is_some_and(|&last| last == b'?' || last.is_ascii_digit())
     }
 
-    /// The reference that `Annotate` gives the symbol on its path.
     pub fn annotate(&mut self) {
         if self.num_ref < 0 {
             self.reference.push('?');
@@ -356,7 +336,6 @@ impl Reference {
         }
     }
 
-    /// The symbol side of `Annotate`: `SetRef`, `SetUnit` and `SetUnitSelection` on the reference's path.
     pub fn apply(&self, symbol: &mut Symbol, current: bool) {
         set_ref(symbol, &self.sheet_path, &self.reference, current);
         symbol.unit = self.unit;
@@ -364,7 +343,6 @@ impl Reference {
     }
 }
 
-/// `atoi`: leading digits, with C's wrap on overflow left out because a reference number never has ten digits.
 pub(crate) fn atoi(digits: &[u8]) -> i32 {
     let mut value: i32 = 0;
     for &c in digits.iter().take_while(|c| c.is_ascii_digit()) {
@@ -373,7 +351,6 @@ pub(crate) fn atoi(digits: &[u8]) -> i32 {
     value
 }
 
-/// `SCH_MULTI_UNIT_REFERENCE_MAP`.
 pub type MultiUnitMap = BTreeMap<String, Vec<Reference>>;
 
 fn matches_filter(reference: &str, filter: SymbolFilter) -> bool {
@@ -385,12 +362,10 @@ fn matches_filter(reference: &str, filter: SymbolFilter) -> bool {
     }
 }
 
-/// `SCH_SHEET_PATH::GetPageNumberAsInt`.
 pub fn page_number_as_int(path: &SheetPath) -> i32 {
     to_long(&path.page_number).unwrap_or(path.virtual_page_number as i32)
 }
 
-/// `SCH_SHEET_PATH::AppendSymbol`.
 pub fn append_symbol(list: &mut Vec<Reference>, schematic: &Schematic, sheet: &SheetPath, symbol: &Symbol, filter: SymbolFilter, force_orphans: bool) {
     if !matches_filter(&symbol_ref(symbol, &sheet.path), filter) {
         return;
@@ -401,7 +376,6 @@ pub fn append_symbol(list: &mut Vec<Reference>, schematic: &Schematic, sheet: &S
     }
 }
 
-/// `SCH_SHEET_PATH::GetSymbols`.
 pub fn sheet_symbols(list: &mut Vec<Reference>, schematic: &Schematic, sheet: &SheetPath, filter: SymbolFilter, force_orphans: bool) {
     for item in &schematic.screens[sheet.screen].screen.items {
         if let SchItem::Symbol(symbol) = item {
@@ -410,7 +384,6 @@ pub fn sheet_symbols(list: &mut Vec<Reference>, schematic: &Schematic, sheet: &S
     }
 }
 
-/// `SCH_SHEET_PATH::AppendMultiUnitSymbol`.
 pub fn append_multi_unit_symbol(map: &mut MultiUnitMap, schematic: &Schematic, sheet: &SheetPath, symbol: &Symbol, filter: SymbolFilter) {
     if !matches_filter(&symbol_ref(symbol, &sheet.path), filter) {
         return;
@@ -424,7 +397,6 @@ pub fn append_multi_unit_symbol(map: &mut MultiUnitMap, schematic: &Schematic, s
     map.entry(reference.reference.clone()).or_default().push(reference);
 }
 
-/// `SCH_SHEET_PATH::GetMultiUnitSymbols`.
 pub fn sheet_multi_unit_symbols(map: &mut MultiUnitMap, schematic: &Schematic, sheet: &SheetPath, filter: SymbolFilter) {
     for item in &schematic.screens[sheet.screen].screen.items {
         if let SchItem::Symbol(symbol) = item {
@@ -481,7 +453,6 @@ fn by_ref_and_value(a: &Reference, b: &Reference) -> bool {
     if ii == 0 { a.symbol < b.symbol } else { ii < 0 }
 }
 
-/// `SortByReferenceOnly`.
 pub fn sort_by_reference_only(list: &mut [Reference]) {
     std_sort::sort_by(list, |a, b| match crate::sch::lib_symbol::str_num_cmp(&a.reference, &b.reference).then(a.unit.cmp(&b.unit)) {
         Ordering::Equal => a.symbol < b.symbol,
@@ -489,21 +460,18 @@ pub fn sort_by_reference_only(list: &mut [Reference]) {
     });
 }
 
-/// `SplitReferences`.
 pub fn split_references(list: &mut [Reference]) {
     for reference in list {
         reference.split();
     }
 }
 
-/// `RemoveAnnotation`.
 pub fn remove_annotation(list: &mut [Reference]) {
     for reference in list {
         reference.is_new = true;
     }
 }
 
-/// `UpdateAnnotation` on the references only; the caller applies each to its symbol.
 pub fn update_annotation(list: &mut [Reference]) {
     for reference in list {
         reference.annotate();
@@ -514,7 +482,6 @@ fn build_full_reference(item: &Reference, unit: Option<i32>) -> String {
     format!("{}{}..{}", item.reference, item.ref_number(), unit.unwrap_or(item.unit))
 }
 
-/// `GetUnitsMatchingRef` on a locked list.
 fn units_matching_ref(locked: &[Reference], target: &Reference) -> Vec<i32> {
     let mut units = vec![target.unit];
     for reference in locked {
@@ -535,7 +502,6 @@ fn units_matching_ref(locked: &[Reference], target: &Reference) -> Vec<i32> {
     units
 }
 
-/// `FindFirstUnusedReference`.
 fn find_first_unused_reference(list: &[Reference], target: &Reference, min_value: i32, required_units: &[i32], tracker: &mut RefDesTracker) -> i32 {
     let mut by_number: BTreeMap<i32, Vec<&Reference>> = BTreeMap::new();
     for reference in list.iter().filter(|reference| reference.compare_ref(target) == 0 && !reference.is_new) {
@@ -544,8 +510,6 @@ fn find_first_unused_reference(list: &[Reference], target: &Reference, min_value
     tracker.next_ref_des_for_units(target, &by_number, required_units, min_value)
 }
 
-/// `SCH_REFERENCE_LIST::Annotate`. Returns false where KiCad's `wxCHECK` on a missing library symbol returns early;
-/// then the additional references stay in the list, as they do in KiCad.
 #[allow(clippy::too_many_arguments)]
 pub fn annotate(
     list: &mut Vec<Reference>,
@@ -641,7 +605,6 @@ pub fn annotate(
     true
 }
 
-/// `AnnotateByOptions`.
 #[allow(clippy::too_many_arguments)]
 pub fn annotate_by_options(
     list: &mut Vec<Reference>,
@@ -665,8 +628,6 @@ pub fn annotate_by_options(
     annotate(list, use_sheet_num, step, start_number, locked_units, additional, start_at_current, tracker)
 }
 
-/// `ReannotateByOptions`. `sheet_numbers` gives the page number of a sheet path in the full hierarchy, as
-/// `aHierarchy->FindSheetForPath` does; `None` keeps the references' sheet numbers.
 #[allow(clippy::too_many_arguments)]
 pub fn reannotate_by_options(
     list: &mut Vec<Reference>,
@@ -698,7 +659,6 @@ pub fn reannotate_by_options(
     annotate_by_options(list, order, algo, start_number, &locked, additional, start_at_current, tracker)
 }
 
-/// The ERC code of an annotation error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnnotationErrorKind {
     Unannotated,
@@ -715,7 +675,6 @@ pub struct AnnotationError {
     pub second: Option<Reference>,
 }
 
-/// `CheckAnnotation`. Sorts and splits the list as KiCad does.
 pub fn check_annotation(list: &mut [Reference], settings: &AnnotationSettings) -> Vec<AnnotationError> {
     let mut errors = Vec::new();
     std_sort::sort_by(list, by_ref_and_value);

@@ -106,8 +106,6 @@ fn write_escaped(out: &mut String, text: &str) {
     out.push('"');
 }
 
-/// `nlohmann::detail::to_chars`: the shortest digits that round-trip, laid out by `format_buffer` with
-/// exponent limits -4 and 15.
 fn format_double(value: f64) -> String {
     let mut out = String::new();
     let mut value = value;

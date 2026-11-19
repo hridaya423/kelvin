@@ -11,7 +11,6 @@ use super::describe::current_sheet;
 use super::item::{ErcCode, ErcItem, ItemRef};
 
 impl Erc<'_, '_> {
-    /// `ERC_TESTER::TestSimModelIssues`.
     pub(super) fn test_sim_model_issues(&mut self) {
         let design = self.netlist.design;
         let loaded = self.netlist.loaded;

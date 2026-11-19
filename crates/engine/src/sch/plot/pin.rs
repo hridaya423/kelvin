@@ -16,8 +16,6 @@ use super::{MILS, PlotContext, effective_lib_pen_width, transform_coordinate};
 const PIN_TEXT_MARGIN_MILS: i32 = 4;
 const TARGET_PIN_RADIUS: i32 = 15 * MILS;
 
-/// A library pin as `SCH_SYMBOL::Plot` hands it to `SCH_PIN::Plot`, with the name, type and shape copied from the
-/// symbol's pin.
 pub struct PlotPin<'a> {
     pub pin: &'a Pin,
     pub name: String,
@@ -25,7 +23,6 @@ pub struct PlotPin<'a> {
     pub shape: PinShape,
 }
 
-/// `SCH_PIN::PinDrawOrient`.
 pub fn pin_draw_orient(orientation: PinOrientation, transform: &Transform) -> PinOrientation {
     let end = match orientation {
         PinOrientation::Right => V2::new(1, 0),
@@ -57,7 +54,6 @@ fn external_pin_deco_size(pin: &Pin, ctx: &PlotContext) -> i32 {
     pin.number_text_size / 2
 }
 
-/// `SCH_PIN::Plot`.
 pub fn plot_pin(plotter: &mut dyn Plotter, pin: &PlotPin, symbol: &LibSymbol, transform: &Transform, offset: V2, dimmed: bool, ctx: &PlotContext) {
     if !pin.pin.visible && !ctx.render.show_hidden_pins {
         return;
@@ -68,7 +64,6 @@ pub fn plot_pin(plotter: &mut dyn Plotter, pin: &PlotPin, symbol: &LibSymbol, tr
     plot_pin_texts(plotter, pin, pos, orient, symbol.pin_name_offset, symbol.show_pin_numbers, symbol.show_pin_names, transform, dimmed, ctx);
 }
 
-/// `SCH_PIN::PlotPinType`.
 fn plot_pin_type(plotter: &mut dyn Plotter, plot_pin: &PlotPin, position: V2, orientation: PinOrientation, dimmed: bool, ctx: &PlotContext) {
     let pin = plot_pin.pin;
     let mut color = ctx.render.layer_color(LAYER_PIN);
@@ -173,7 +168,6 @@ fn plot_pin_type(plotter: &mut dyn Plotter, plot_pin: &PlotPin, position: V2, or
     }
 }
 
-/// `wxStringSplit`: a trailing empty piece is dropped.
 pub fn wx_string_split(text: &str, splitter: char) -> Vec<String> {
     let mut parts: Vec<String> = text.split(splitter).map(String::from).collect();
     if parts.last().is_some_and(String::is_empty) {
@@ -182,7 +176,6 @@ pub fn wx_string_split(text: &str, splitter: char) -> Vec<String> {
     parts
 }
 
-/// `FormatStackedPinForDisplay`.
 pub(crate) fn format_stacked_pin_for_display(number: &str, pin_length: i32, text_size: i32, font: &Font, metrics: &font::Metrics) -> String {
     if !number.starts_with('[') || !number.ends_with(']') {
         return number.to_string();
@@ -202,7 +195,6 @@ pub(crate) fn format_stacked_pin_for_display(number: &str, pin_length: i32, text
     format!("[{}]", lines.join("\n"))
 }
 
-/// `SCH_PIN::StackedTextSideFlipped`.
 fn stacked_text_side_flipped(orientation: PinOrientation, transform: &Transform) -> bool {
     let rule_side = |orient: PinOrientation| -> V2 {
         if matches!(orient, PinOrientation::Up | PinOrientation::Down) { V2::new(-1, 0) } else { V2::new(0, -1) }
@@ -233,7 +225,6 @@ impl TextPlot<'_> {
     }
 }
 
-/// `SCH_PIN::PlotPinTexts`.
 #[allow(clippy::too_many_arguments)]
 fn plot_pin_texts(
     plotter: &mut dyn Plotter,

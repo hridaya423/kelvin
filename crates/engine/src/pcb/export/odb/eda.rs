@@ -53,14 +53,12 @@ struct Net {
     subnets: Vec<Subnet>,
 }
 
-/// A subnet by its net's position in `EdaData::nets` and its index in the net.
 #[derive(Debug, Clone, Copy)]
 pub struct SubnetRef {
     net: usize,
     subnet: usize,
 }
 
-/// `OUTLINE_CONTOUR`, the only package outline that the exporter makes.
 pub struct Outline(Option<SurfaceData>);
 
 impl Outline {
@@ -94,7 +92,6 @@ pub struct Package {
     pub pins: Vec<Pin>,
 }
 
-/// `EDA_DATA`.
 pub struct EdaData {
     nets_map: BTreeMap<i32, usize>,
     nets: Vec<Net>,
@@ -106,7 +103,6 @@ pub struct EdaData {
     attributes: AttrManager,
 }
 
-/// `PAD::GetEffectivePolygon( PADSTACK::ALL_LAYERS, ERROR_INSIDE )`.
 fn effective_polygon(board: &Board, pad: &Pad) -> ShapePolySet {
     let mut set = ShapePolySet::new();
     let layer = pad.padstack.effective_layer_for(F_CU);
@@ -115,7 +111,6 @@ fn effective_polygon(board: &Board, pad: &Pad) -> ShapePolySet {
     set
 }
 
-/// The pin of `PACKAGE::AddPin`.
 fn make_pin(board: &Board, fp: &Footprint, pad: &Pad, index: usize, units: &Units) -> Pin {
     let mut name = remove_whitespace(&pad.number);
     if pad.attribute == PadAttrib::Npth {
@@ -177,7 +172,6 @@ impl EdaData {
         self.nets.push(Net { index, name: remove_whitespace(name), attributes: RecordAttributes::new(), subnets: Vec::new() });
     }
 
-    /// The number of the `NET` record of a net code.
     pub fn net_index(&self, code: i32) -> usize {
         self.nets[self.nets_map[&code]].index
     }
@@ -209,12 +203,10 @@ impl EdaData {
         self.nets[subnet.net].subnets[subnet.subnet].feature_ids.push((kind, layer, feature_id));
     }
 
-    /// The package of the board footprint with the given index, by the key of its clone.
     pub fn package_of(&self, footprint: usize) -> &Package {
         &self.packages[self.packages_map[&self.eda_footprint_keys[footprint]]]
     }
 
-    /// `AddPackage`.
     pub fn add_package(&mut self, board: &Board, footprint: &Footprint, units: &Units) {
         let mut fp = footprint.clone();
         let delta = V2::ZERO - fp.pos;

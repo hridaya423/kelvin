@@ -22,8 +22,6 @@ use super::jobs::{ensure_path_exists, full_output_path, get_board, ERR_INVALID_I
 use super::{ExportError, Reporter, Severity};
 use exporter_vrml::{BoardScene, ExporterPcbVrml, ModelOptions, VrmlOptions};
 
-/// The board as `getBoard` loads it, with its connectivity: `BOARD::SetProject` takes the maximum arc error from the
-/// project.
 pub fn loaded_board(board: &Board, project: Option<&ProjectFile>) -> (Board, ConnectivityData) {
     let mut board = board.clone();
     board.design.max_error = BoardDesignSettings::load(project, &board).max_error;
@@ -31,8 +29,6 @@ pub fn loaded_board(board: &Board, project: Option<&ProjectFile>) -> (Board, Con
     (board, connectivity)
 }
 
-/// `EXPORTER_PCB_VRML::ExportVRML_File` without `--models-dir`. Without `origin_mm`, the origin is the centre of the
-/// board-edge box.
 pub fn export_board_scene(
     board: &Board,
     project: Option<&ProjectFile>,
@@ -45,9 +41,6 @@ pub fn export_board_scene(
     ExporterPcbVrml::new(&board, &connectivity).export(&VrmlOptions { mm_to_wrml_unit, x_ref, y_ref }, reporter)
 }
 
-/// `JobExportStep` with `FORMAT::VRML` for a board that is already loaded: the text of the VRML file that the job writes
-/// to `out_path`, from the options of the job. A linked export (`vrml_model_dir`) also copies the model files into that
-/// directory. `None` when the model directory cannot be made.
 pub fn board_vrml_text(
     board: &Board,
     board_path: &Path,
@@ -89,7 +82,6 @@ pub fn board_vrml_text(
     }
 }
 
-/// `JobExportStep` with `FORMAT::VRML`.
 pub fn job_export_vrml(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
     let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let mut base = job.base.clone();

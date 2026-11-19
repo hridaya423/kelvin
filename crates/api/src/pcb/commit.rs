@@ -53,12 +53,10 @@ const TYPE_URLS: &[(&str, KicadT)] = &[
     ("type.googleapis.com/kiapi.board.types.FootprintInstance", KicadT::PcbFootprint),
 ];
 
-/// `TypeNameFromAny`: the type that the message's URL names, compared whole.
 pub fn type_name_from_any(any: &Any) -> Option<KicadT> {
     TYPE_URLS.iter().find(|(url, _)| *url == any.type_url).map(|(_, kind)| *kind)
 }
 
-/// `magic_enum::enum_name` of the types that `CreateItemForType` leaves unhandled.
 fn kicad_t_name(kind: KicadT) -> &'static str {
     match kind {
         KicadT::PcbTablecell => "PCB_TABLECELL_T",
@@ -70,7 +68,6 @@ fn kicad_t_name(kind: KicadT) -> &'static str {
     }
 }
 
-/// The `BOARD_ITEM_CONTAINER` that an item header names.
 #[derive(Clone, Copy)]
 enum Container<'a> {
     Board,
@@ -79,7 +76,6 @@ enum Container<'a> {
 }
 
 impl Container<'_> {
-    /// `GetFriendlyName`. `BOARD` has no entry in the type map, which answers "UNDEFINED".
     fn friendly_name(self) -> &'static str {
         match self {
             Container::Board => "UNDEFINED",
@@ -89,7 +85,6 @@ impl Container<'_> {
     }
 }
 
-/// An item that `CreateItemForType` made and `Deserialize` filled.
 enum NewItem {
     Track(BoardTrack),
     Drawing(Drawing),
@@ -115,7 +110,6 @@ impl NewItem {
         }
     }
 
-    /// `GetLayerSet` of the item's class.
     fn layer_set(&self, board: &Board) -> Lset {
         match self {
             NewItem::Track(track) => track.layer_set(board.copper_layer_count, board.design.tent_vias_front, board.design.tent_vias_back),
@@ -161,7 +155,6 @@ fn single_layer(layer: PcbLayerId) -> Lset {
     if layer == UNDEFINED_LAYER { Lset::EMPTY } else { Lset::of(&[layer]) }
 }
 
-/// `API_HANDLER_PCB::createItemForType` and the null returns of `CreateItemForType`.
 fn create_item_for_type(kind: KicadT, container: Container) -> Result<(), String> {
     match (kind, container) {
         (KicadT::PcbPad, Container::Footprint(_)) | (KicadT::PcbField, Container::Footprint(_)) | (KicadT::PcbFootprint, Container::Board) => Ok(()),
@@ -192,7 +185,6 @@ fn create_item_for_type(kind: KicadT, container: Container) -> Result<(), String
     }
 }
 
-/// `GetClass` of the new item, for the message of a failed `Deserialize`.
 fn class_name(kind: KicadT) -> &'static str {
     match kind {
         KicadT::PcbTrace => "PCB_TRACK",
@@ -219,7 +211,6 @@ fn class_name(kind: KicadT) -> &'static str {
     }
 }
 
-/// `Deserialize` of the class that `CreateItemForType` makes for `kind` in `container`.
 fn deserialize(kind: KicadT, any: &Any, container: Container, board: &Board, board_uuid: Kiid, nets: &mut Nets) -> Option<NewItem> {
     let frame = match container {
         Container::Footprint(footprint) => Some((footprint.pos, footprint.layer)),
@@ -269,7 +260,6 @@ fn set_drawing_uuid(drawing: &mut Drawing) {
     }
 }
 
-/// `RunOnChildren( ResetUuid, RECURSE )` of a new footprint.
 fn reset_child_uuids(footprint: &mut Footprint) {
     for field in &mut footprint.fields {
         field.text.uuid = Kiid::random();
@@ -289,8 +279,6 @@ fn reset_child_uuids(footprint: &mut Footprint) {
     }
 }
 
-/// The child of a footprint copy that has `id`, replaced by `item` when both are of one kind, or removed when `item`
-/// is `None`. A removed field is hidden instead, as `BOARD_COMMIT::Push` hides it.
 fn edit_child(footprint: &mut Footprint, id: Kiid, item: Option<NewItem>) {
     match item {
         None => {
@@ -319,7 +307,6 @@ fn replace_where<T>(items: &mut [T], item: T, matches: impl Fn(&T) -> bool) {
     }
 }
 
-/// `FOOTPRINT::Add` of a new child. A track or a footprint is not a footprint child: KiCad's `Add` drops it.
 fn add_child(footprint: &mut Footprint, item: NewItem) {
     match item {
         NewItem::Pad(pad) => footprint.pads.push(pad),
@@ -344,9 +331,6 @@ fn call(command: &str, args: serde_json::Value) -> Call {
     Call { command: command.to_string(), args }
 }
 
-/// The text of a board item for `item.add` and `item.replace`, with the render caches that KiCad's writer builds as
-/// it saves. KiCad's writer leaves out the uuid of a teardrop zone, and the engine finds the item by the uuid of the
-/// text, so the text of a teardrop zone gets its uuid back.
 fn item_text(board: &Board, nets: &[String], item: &mut NewItem) -> Option<String> {
     match item {
         NewItem::Drawing(drawing) => fill_drawing_render_cache(board, drawing),
@@ -361,7 +345,6 @@ fn item_text(board: &Board, nets: &[String], item: &mut NewItem) -> Option<Strin
 }
 
 impl PcbHandler {
-    /// `handleCreateUpdateItemsInternal`: the status and the message of each item, in request order.
     pub(super) fn handle_create_update_items_internal(
         &mut self,
         create: bool,
@@ -497,8 +480,6 @@ impl PcbHandler {
         Ok(results)
     }
 
-    /// `deleteItemsInternal`: each found item is removed in one commit. A footprint's own item leaves the footprint,
-    /// and a field is hidden; a group or a generator goes without its members.
     pub(super) fn delete_items_internal(
         &mut self,
         engine: &mut Engine,

@@ -24,7 +24,6 @@ fn copy_dir(source: &Path, target: &Path) {
     }
 }
 
-/// A private copy of pic_programmer: the commands change its project file.
 fn opened(name: &str) -> (State, PathBuf) {
     let dir = std::env::temp_dir().join(format!("kelvin-checks-panel-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

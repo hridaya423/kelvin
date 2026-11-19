@@ -72,8 +72,6 @@ pub enum FillRule {
     Negative,
 }
 
-/// The x86-64 `cvttsd2si` conversion that MSVC emits for `static_cast<int64_t>(double)`:
-/// truncation, with the "integer indefinite" value for NaN and out-of-range input.
 #[inline]
 pub fn trunc_i64(value: f64) -> i64 {
     if value >= -9_223_372_036_854_775_808.0 && value < 9_223_372_036_854_775_808.0 {
@@ -83,7 +81,6 @@ pub fn trunc_i64(value: f64) -> i64 {
     }
 }
 
-/// `static_cast<int>(double)` on x86-64.
 #[inline]
 pub fn trunc_i32(value: f64) -> i32 {
     if value > -2_147_483_649.0 && value < 2_147_483_648.0 {
@@ -93,13 +90,11 @@ pub fn trunc_i32(value: f64) -> i32 {
     }
 }
 
-/// `nearbyint` in the default rounding mode, converted to `int64_t` as x86-64 does.
 #[inline]
 pub fn nearbyint_i64(value: f64) -> i64 {
     trunc_i64(value.round_ties_even())
 }
 
-/// `static_cast<int64_t>(std::round(value))`.
 #[inline]
 pub fn round_i64(value: f64) -> i64 {
     trunc_i64(value.round())

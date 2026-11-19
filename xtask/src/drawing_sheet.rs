@@ -84,9 +84,6 @@ struct SheetSource {
     text: Option<String>,
 }
 
-/// Features that no corpus file uses: bounding boxes, rotation, italic, multi-line text, label steps,
-/// markup, every anchor and an item that runs off the page.
-/// Outline fonts: the SVG holds filled glyph polygons, so only their extents are compared.
 const OUTLINE_SHEET: &str = r#"(kicad_wks (version 20231118) (generator "pl_editor") (generator_version "10.0")
 (setup (textsize 1.5 1.5)(linewidth 0.15)(textlinewidth 0.2)
 (left_margin 12)(right_margin 8)(top_margin 10)(bottom_margin 14))
@@ -129,7 +126,6 @@ const FEATURES_SHEET: &str = r#"(kicad_wks (version 20231118) (generator "pl_edi
 )
 "#;
 
-/// A drawing sheet with three bitmaps of a PNG from the KiCad sources, written by our own writer.
 fn bitmap_sheet() -> Option<String> {
     let png = fs::read(PathBuf::from(env::var("KELVIN_REF").ok()?).join("kicad/resources/bitmaps_png/png/about_32.png")).ok()?;
     let mut sheet = DrawingSheet::default();

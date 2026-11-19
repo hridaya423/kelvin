@@ -28,7 +28,6 @@ pub fn geom_angle(angle: EdaAngle) -> GeomAngle {
     GeomAngle::degrees(angle.degrees())
 }
 
-/// `PCB_SHAPE::GetWidth`.
 pub fn shape_width(shape: &EdaShape) -> i32 {
     shape.stroke.width.max(0)
 }
@@ -45,7 +44,6 @@ fn distance(a: V2, b: V2) -> f64 {
     ((a.x as f64 - b.x as f64).powi(2) + (a.y as f64 - b.y as f64).powi(2)).sqrt()
 }
 
-/// `EDA_SHAPE::GetRadius`.
 pub fn shape_radius(shape: &EdaShape) -> i32 {
     let radius = match shape.shape {
         ShapeType::Arc => distance(shape.arc_center, shape.start),
@@ -54,18 +52,15 @@ pub fn shape_radius(shape: &EdaShape) -> i32 {
     ki_round(radius.min(i32::MAX as f64 / 2.0)).max(1)
 }
 
-/// `EDA_SHAPE::getCenter` for circles and arcs.
 pub fn shape_center(shape: &EdaShape) -> V2 {
     if shape.shape == ShapeType::Arc { shape.arc_center } else { shape.start }
 }
 
-/// `EDA_SHAPE::GetRectCorners`.
 pub fn rect_corners(shape: &EdaShape) -> [V2; 4] {
     let (top_left, bot_right) = (shape.start, shape.end);
     [top_left, V2::new(bot_right.x, top_left.y), bot_right, V2::new(top_left.x, bot_right.y)]
 }
 
-/// `EDA_SHAPE::buildBezierToSegmentsPointsList`.
 pub fn bezier_points(shape: &EdaShape, max_error: i32) -> Vec<V2> {
     let control = [shape.start, shape.bezier_c1, shape.bezier_c2, shape.end]
         .iter()
@@ -74,7 +69,6 @@ pub fn bezier_points(shape: &EdaShape, max_error: i32) -> Vec<V2> {
     flatten(control, max_error as f64).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect()
 }
 
-/// The outlines of `GetPolyShape()`, without holes.
 pub fn poly_outlines(shape: &EdaShape) -> Vec<ShapeLineChain> {
     shape
         .poly
@@ -91,7 +85,6 @@ pub fn poly_outlines(shape: &EdaShape) -> Vec<ShapeLineChain> {
         .collect()
 }
 
-/// `EDA_SHAPE::TransformShapeToPolygon` with `ignoreLineWidth` and `includeFill` false.
 pub fn shape_to_polygon(shape: &EdaShape, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc, proxy: bool) {
     let solid_fill = is_solid_fill(shape) || is_hatched_fill(shape) || proxy;
     let width = shape_width(shape) + 2 * clearance;
@@ -197,7 +190,6 @@ pub fn shape_to_polygon(shape: &EdaShape, buffer: &mut ShapePolySet, clearance: 
     }
 }
 
-/// `PAD::ShapePos`.
 pub fn pad_shape_pos(pad: &Pad, layer: PcbLayerId) -> V2 {
     let offset = pad.padstack.copper_layer(layer).shape.offset;
     if offset.x == 0 && offset.y == 0 {
@@ -206,13 +198,11 @@ pub fn pad_shape_pos(pad: &Pad, layer: PcbLayerId) -> V2 {
     pad.pos + rotate_point(offset, pad.padstack.orientation)
 }
 
-/// `PAD::GetRoundRectCornerRadius`.
 pub fn pad_round_rect_corner_radius(pad: &Pad, layer: PcbLayerId) -> i32 {
     let shape = &pad.padstack.copper_layer(layer).shape;
     ki_round(shape.size.x.min(shape.size.y) as f64 * shape.round_rect_radius_ratio)
 }
 
-/// `PAD::MergePrimitivesAsPolygon`.
 pub fn merge_primitives_as_polygon(pad: &Pad, layer: PcbLayerId, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
     let props = pad.padstack.copper_layer(layer);
     let size = props.shape.size;
@@ -237,7 +227,6 @@ pub fn merge_primitives_as_polygon(pad: &Pad, layer: PcbLayerId, max_error: i32,
     merged
 }
 
-/// `PAD::TransformShapeToPolygon`. `board_max_error` is `GetMaxError()`, which custom pad primitives use.
 pub fn pad_to_polygon(
     pad: &Pad,
     buffer: &mut ShapePolySet,
@@ -308,7 +297,6 @@ pub fn pad_to_polygon(
     }
 }
 
-/// `PAD::GetEffectivePolygon`.
 pub fn pad_effective_polygon(pad: &Pad, layer: PcbLayerId, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
     let mut polygon = ShapePolySet::new();
     pad_to_polygon(pad, &mut polygon, layer, 0, max_error, error_loc, max_error);

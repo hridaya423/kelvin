@@ -47,8 +47,6 @@ impl State {
         true
     }
 
-    /// `VIEW::SetMirror` keeps the view centre; the Gerber view keeps the middle of the canvas that the panels leave
-    /// free.
     fn mirror_about_free_middle(&mut self, mirror: bool) {
         let [left, _, right, _] = self.panel_insets(View::Gerber);
         let canvas = &mut self.canvases[GERBER];
@@ -59,7 +57,6 @@ impl State {
         canvas.center[0] += kept[0] - moved[0];
     }
 
-    /// The D code labels that the zoom of the Gerber view shows; true when one came or went.
     pub fn repaint_gerber_detail(&mut self) -> bool {
         let g = &mut self.gerbview;
         let Some(drawn) = g.drawn.as_mut() else { return false };

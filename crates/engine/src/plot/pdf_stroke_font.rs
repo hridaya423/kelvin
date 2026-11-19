@@ -57,7 +57,6 @@ pub struct PdfStrokeFontSubset {
     aspect_ratio: f64,
 }
 
-/// A run of text in one subset: the subset's index in `PdfStrokeFontManager::all_subsets` order and its codes.
 pub struct PdfStrokeFontRun {
     pub subset: SubsetId,
     pub bytes: Vec<u8>,
@@ -253,7 +252,6 @@ impl PdfStrokeFontSubset {
     }
 }
 
-/// `PDF_STROKE_FONT_MANAGER`: the subsets of each style, in `std::map` key order.
 #[derive(Default)]
 pub struct PdfStrokeFontManager {
     style_groups: BTreeMap<StyleKey, Vec<PdfStrokeFontSubset>>,
@@ -273,7 +271,6 @@ impl PdfStrokeFontManager {
         (bold, italic, stroke_width, font_width, font_height)
     }
 
-    /// `PDF_STROKE_FONT_MANAGER::EncodeString`. `text` is a sequence of UTF-16 code units, as `wxString` holds it.
     pub fn encode_string(&mut self, text: &[u16], stroke_width: i32, font_width: i32, font_height: i32, bold: bool, italic: bool) -> Vec<PdfStrokeFontRun> {
         let mut runs = Vec::new();
         let mut current: Option<SubsetId> = None;
@@ -338,7 +335,6 @@ impl PdfStrokeFontManager {
         &mut self.style_groups.get_mut(&id.key).expect("the subset's style group exists")[id.index]
     }
 
-    /// `AllSubsets`, in style-key order.
     pub fn all_subsets_mut(&mut self) -> impl Iterator<Item = &mut PdfStrokeFontSubset> {
         self.style_groups.values_mut().flatten()
     }

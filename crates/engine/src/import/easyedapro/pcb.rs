@@ -21,15 +21,10 @@ use super::parser::{Blob, PcbAttr, Poured, IMPORT_POURED_ECOP};
 use super::pcb_board::{auto_position_fields, parse_board};
 use super::pcb_parser::{parse_footprint, reference_field, value_field, FontLog};
 
-/// How `LoadBoard` ends without a board.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LoadFailure {
-    /// An `IO_ERROR`.
     Io(IoError),
-    /// `LoadBoard` returns `nullptr`.
     NoBoard,
-    /// The project has several boards: `LoadBoard` calls `m_choose_project_handler`, which `kicad-cli` leaves empty,
-    /// and the call throws `std::bad_function_call`.
     ChooserNotSet,
 }
 
@@ -43,7 +38,6 @@ fn lower_name(path: &Path) -> String {
     path.to_string_lossy().to_lowercase()
 }
 
-/// `PCB_IO_EASYEDAPRO::CanReadBoard`.
 pub fn can_read_board(path: &Path) -> bool {
     let name = lower_name(path);
     if name.ends_with(".epro") {
@@ -57,7 +51,6 @@ pub fn can_read_board(path: &Path) -> bool {
     false
 }
 
-/// `PRJ_DATA`: the footprints, blobs and pours of a project.
 #[derive(Debug, Default)]
 pub struct ProjectData {
     pub footprints: BTreeMap<String, Footprint>,
@@ -65,8 +58,6 @@ pub struct ProjectData {
     pub poured: BTreeMap<String, Vec<(String, Poured)>>,
 }
 
-/// The catch blocks of `EASYEDAPRO::IterateZipFiles` around its callback. The entry name is `wxZipEntry::GetName`
-/// in the native form.
 fn entry_error(name: &str, error: IoError) -> IoError {
     let name = if cfg!(windows) { name.replace('/', "\\") } else { name.to_string() };
     if error.0.starts_with("[json.exception") {
@@ -76,7 +67,6 @@ fn entry_error(name: &str, error: IoError) -> IoError {
     }
 }
 
-/// `PCB_IO_EASYEDAPRO::LoadAllDataFromProject`.
 pub fn load_all_data_from_project(project_path: &Path, project: &Value, log: &mut Vec<String>) -> Result<ProjectData, IoError> {
     let mut data = ProjectData::default();
     let stem = project_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -117,7 +107,6 @@ pub fn load_all_data_from_project(project_path: &Path, project: &Value, log: &mu
     Ok(data)
 }
 
-/// The `DOCTYPE` and `HEAD` of a block of an `.epcb` file.
 fn block_head(block: &[Value]) -> Result<(String, Value), IoError> {
     let mut doc_type = String::new();
     let mut head = Value::Null;
@@ -143,7 +132,6 @@ fn block_head(block: &[Value]) -> Result<(String, Value), IoError> {
     Ok((doc_type, head))
 }
 
-/// `wxBase64Encode` of UTF-8 text.
 fn base64(text: &str) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
@@ -161,8 +149,6 @@ fn base64(text: &str) -> String {
     out
 }
 
-/// `PCB_IO_EASYEDAPRO::LoadBoard` as `JobImport` calls it. The messages of the `LOAD_INFO_REPORTER` scope reach
-/// `wxLogMessage` with their severity prefix.
 pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, LoadError> {
     let mut load_info = Vec::new();
     let result = load_board(path, &mut load_info);
@@ -178,7 +164,6 @@ pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, LoadErr
 
 const BAD_FUNCTION_CALL: UnhandledException = UnhandledException { class: "class std::bad_function_call", what: "bad function call" };
 
-/// `PCB_IO_EASYEDAPRO::LoadBoard`. `load_info` receives what the `LOAD_INFO_REPORTER` scope and `wxLog` print.
 pub fn load_board(path: &Path, load_info: &mut Vec<String>) -> Result<Board, LoadFailure> {
     let mut board = Board::default();
     let mut fonts = FontLog::default();
@@ -247,7 +232,6 @@ fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     path.extension().is_some_and(|e| extensions.contains(&e.to_string_lossy().as_ref()))
 }
 
-/// The title of a footprint of a project: its `display_title`, else its `title`.
 fn footprint_title(data: &Value) -> Result<String, IoError> {
     match data.get("display_title") {
         Some(title) => string(title),
@@ -255,12 +239,10 @@ fn footprint_title(data: &Value) -> Result<String, IoError> {
     }
 }
 
-/// `IO_BASE::CanReadLibrary` with `GetLibraryDesc`: an `.elibz`, `.epro` or `.zip` file.
 pub fn can_read_library(path: &Path) -> bool {
     path.extension().is_some_and(|extension| ["elibz", "epro", "zip"].iter().any(|known| extension.eq_ignore_ascii_case(known)))
 }
 
-/// `PCB_IO_EASYEDAPRO::FootprintEnumerate`.
 pub fn footprint_enumerate(library_path: &Path) -> Result<Vec<String>, IoError> {
     let mut names = Vec::new();
     if has_extension(library_path, &["efoo"]) {
@@ -285,7 +267,6 @@ pub fn footprint_enumerate(library_path: &Path) -> Result<Vec<String>, IoError> 
     Ok(names)
 }
 
-/// `PCB_IO_EASYEDAPRO::FootprintLoad`. `None` when the library holds no footprint of that name.
 pub fn footprint_load(library_path: &Path, footprint_name: &str) -> Result<Option<Footprint>, IoError> {
     let finish = |mut footprint: Footprint| {
         footprint.fpid = to_kicad_lib_id("", footprint_name);

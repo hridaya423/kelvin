@@ -12,8 +12,6 @@ fn compact_1_by_1(x: u32) -> u32 {
     (x ^ (x >> 8)) & 0x0000_ffff
 }
 
-/// The ray tracer's picture in a window: its size and its offset from the bottom left corner. `None` for a window
-/// so small that `initializeBlockPositions` never ends.
 pub fn real_buffer(window: (u32, u32)) -> Option<((u32, u32), (u32, u32))> {
     let margin = 4 * RAYPACKET_DIM + 4;
     if window.0 <= margin || window.1 <= margin {

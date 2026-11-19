@@ -19,7 +19,6 @@ use super::super::item::{PCB_FIELD_T, PCB_PAD_T};
 use super::super::layer::{PcbLayerId, PCB_LAYER_ID_COUNT, UNDEFINED_LAYER};
 use super::item_props::zone_of;
 
-/// The effective shape that `ITEM_WITH_SHAPE::parentShape` keeps alive.
 #[derive(Clone)]
 pub enum ParentShape {
     Shape(Arc<Shape>),
@@ -35,7 +34,6 @@ impl ParentShape {
     }
 }
 
-/// Which part of the parent shape an entry indexes.
 #[derive(Clone)]
 enum Subshape {
     Whole,
@@ -44,7 +42,6 @@ enum Subshape {
     Hole(ShapeSegment),
 }
 
-/// `DRC_RTREE::ITEM_WITH_SHAPE`.
 #[derive(Clone)]
 pub struct ItemWithShape {
     pub parent: ItemId,
@@ -53,7 +50,6 @@ pub struct ItemWithShape {
 }
 
 impl ItemWithShape {
-    /// `ITEM_WITH_SHAPE::shape`.
     pub fn shape(&self) -> ShapeRef<'_> {
         match &self.subshape {
             Subshape::Whole => self.parent_shape.as_ref(),
@@ -72,16 +68,13 @@ impl ItemWithShape {
         }
     }
 
-    /// `ITEM_WITH_SHAPE::parentShape`.
     pub fn parent_shape(&self) -> ShapeRef<'_> {
         self.parent_shape.as_ref()
     }
 }
 
-/// `DRC_RTREE::LAYER_PAIR`.
 pub type LayerPair = (PcbLayerId, PcbLayerId);
 
-/// `DRC_RTREE`: one R-tree per layer over the subshapes of board items.
 pub struct DrcRtree {
     trees: Vec<RTree<u32, i32>>,
     items: Vec<ItemWithShape>,
@@ -93,12 +86,10 @@ impl Default for DrcRtree {
     }
 }
 
-/// The search rectangle of a box: `GetX`, `GetY`, `GetRight`, `GetBottom`.
 fn rect(bbox: &Box2I) -> ([i32; 2], [i32; 2]) {
     ([bbox.x(), bbox.y()], [bbox.right(), bbox.bottom()])
 }
 
-/// The effective shape that `Insert` indexes. A zone shares the cached fill or rule-area outline.
 pub fn effective_parent_shape(board: &ExprBoard, item: ItemId, layer: PcbLayerId) -> ParentShape {
     if let Some(zone) = zone_of(board.board, item) {
         if zone.is_rule_area {
@@ -112,7 +103,6 @@ pub fn effective_parent_shape(board: &ExprBoard, item: ItemId, layer: PcbLayerId
     ParentShape::Shape(Arc::new(board.effective_shape(item, layer)))
 }
 
-/// `BOARD_ITEM::HasHole` of a pad: a drill in both directions.
 fn pad_has_hole(board: &ExprBoard, item: ItemId) -> bool {
     match item.view(board.board) {
         ItemRef::Pad(pad) => pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0,
@@ -136,12 +126,10 @@ impl DrcRtree {
         self.trees[layer.0 as usize].insert(min, max, index);
     }
 
-    /// `Insert( aItem, aLayer, aWorstClearance, aAtomicTables )`.
     pub fn insert(&mut self, board: &ExprBoard, item: ItemId, layer: PcbLayerId, worst_clearance: i32, atomic_tables: bool) {
         self.insert_on(board, item, layer, layer, worst_clearance, atomic_tables);
     }
 
-    /// `Insert( aItem, aRefLayer, aTargetLayer, aWorstClearance, aAtomicTables )`.
     pub fn insert_on(
         &mut self,
         board: &ExprBoard,
@@ -192,7 +180,6 @@ impl DrcRtree {
         }
     }
 
-    /// `clear`.
     pub fn clear(&mut self) {
         *self = DrcRtree::new();
     }
@@ -203,7 +190,6 @@ impl DrcRtree {
         }
     }
 
-    /// `CheckColliding( aRefShape, aTargetLayer, aClearance, aFilter )`.
     pub fn check_colliding(&self, ref_shape: ShapeRef, layer: PcbLayerId, clearance: i32, filter: Option<&dyn Fn(ItemId) -> bool>) -> bool {
         let mut bbox = ref_shape.bbox(0);
         bbox.inflate_by(clearance);
@@ -222,8 +208,6 @@ impl DrcRtree {
         count > 0
     }
 
-    /// `CheckColliding( aRefShape, aTargetLayer, aMaxClearance, aClearanceResolver )`: `resolver` gives `None` to
-    /// skip an item, else the clearance it is owed.
     pub fn check_colliding_resolved(
         &self,
         ref_shape: ShapeRef,
@@ -248,8 +232,6 @@ impl DrcRtree {
         collision
     }
 
-    /// `QueryColliding( aRefItem, aRefLayer, aTargetLayer, aFilter, aVisitor, aClearance )`: the number of items
-    /// that collide; `visitor` returns false to stop.
     #[allow(clippy::too_many_arguments)]
     pub fn query_colliding(
         &self,
@@ -290,8 +272,6 @@ impl DrcRtree {
         count
     }
 
-    /// `QueryColliding( aBox, aRefShape, aLayer, aClearance, aActual, aPos )`: the smallest distance and its position
-    /// over the entries whose boxes meet `bbox`.
     pub fn query_colliding_actual(&self, bbox: &Box2I, ref_shape: ShapeRef, layer: PcbLayerId, clearance: i32) -> Option<(i32, V2)> {
         let mut bbox = *bbox;
         bbox.inflate_by(clearance);
@@ -317,8 +297,6 @@ impl DrcRtree {
         collision.then_some((actual.max(0), pos))
     }
 
-    /// `QueryColliding( aBox, aRefShape, aLayer )`: a single outline without holes is tested segment by segment
-    /// against the triangles.
     pub fn query_colliding_box(&self, bbox: &Box2I, ref_shape: ShapeRef, layer: PcbLayerId) -> bool {
         let (min, max) = rect(bbox);
         let mut collision = false;
@@ -355,7 +333,6 @@ impl DrcRtree {
         collision
     }
 
-    /// `GetObjectsAt`.
     pub fn objects_at(&self, point: V2, layer: PcbLayerId, clearance: i32) -> HashSet<ItemId> {
         let mut found = HashSet::new();
         self.search(layer, [point.x - clearance, point.y - clearance], [point.x + clearance, point.y + clearance], |entry| {
@@ -365,9 +342,6 @@ impl DrcRtree {
         found
     }
 
-    /// `QueryCollidingPairs`: every pair of an entry of `ref_tree` and an entry of this tree of another item whose
-    /// boxes meet, by layer pair; `visitor` sets its last argument on a collision and returns false to stop. A pair of
-    /// items that collided is not visited again.
     pub fn query_colliding_pairs(
         &self,
         ref_tree: &DrcRtree,
@@ -415,12 +389,10 @@ impl DrcRtree {
         }
     }
 
-    /// `size`.
     pub fn size(&self) -> usize {
         self.items.len()
     }
 
-    /// `empty`.
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -429,12 +401,10 @@ impl DrcRtree {
         self.tree(layer).map(RTree::items).unwrap_or_default()
     }
 
-    /// `OnLayer`: the entries of `layer` in iterator order.
     pub fn on_layer(&self, layer: PcbLayerId) -> impl Iterator<Item = &ItemWithShape> {
         self.on_layer_indices(layer).into_iter().map(|index| &self.items[index as usize])
     }
 
-    /// `Overlapping( aLayer, aRect )`: the entries of `layer` whose boxes meet `bbox`, in iterator order.
     pub fn overlapping(&self, layer: PcbLayerId, bbox: &Box2I) -> Vec<&ItemWithShape> {
         let (min, max) = rect(bbox);
         let mut found = Vec::new();
@@ -445,7 +415,6 @@ impl DrcRtree {
         found
     }
 
-    /// `Overlapping( aLayer, aPoint, aAccuracy )`.
     pub fn overlapping_point(&self, layer: PcbLayerId, point: V2, accuracy: i32) -> Vec<&ItemWithShape> {
         let mut bbox = Box2I::from_size(point, V2::ZERO);
         bbox.inflate_by(accuracy);

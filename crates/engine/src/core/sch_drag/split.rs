@@ -55,7 +55,6 @@ fn wire_slice(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     split(commit, args, Mode::Slice)
 }
 
-/// `preprocessBreakOrSliceSelection` for lines that were not broken before, then the motion of the new ends.
 fn split(commit: &mut Commit, args: &Args, mode: Mode) -> Result<(), CommandError> {
     let (doc, targets) = sch_edit::selection(commit, args.ids("ids"))?;
     let at = args.opt_point("at").map(|point| sch_create::point_iu("at", point)).transpose()?;

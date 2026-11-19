@@ -65,7 +65,6 @@ pub enum ZoneLayerOverride {
 }
 
 impl Pad {
-    /// `PAD( FOOTPRINT* )`.
     pub fn new(fp_pos: V2, board_copper_layers: i32) -> Pad {
         let mut padstack = Padstack::new();
         padstack.copper_layer_mut(F_CU).shape.size = V2 { x: mils_to_iu(60.0), y: mils_to_iu(60.0) };
@@ -116,7 +115,6 @@ impl Pad {
         !self.is_aperture_pad() && self.attribute != PadAttrib::Npth
     }
 
-    /// `PAD::SetAttribute`.
     pub fn set_attribute(&mut self, attribute: PadAttrib) {
         if self.attribute == attribute {
             return;
@@ -160,7 +158,6 @@ impl Pad {
         }
     }
 
-    /// `PAD::SetNetCode` with KiCad's rule that an item off copper has net 0.
     fn set_net_code(&mut self, code: i32, net_count: usize) -> bool {
         let code = if self.padstack.layer_set.and(Lset::all_cu()).any() { code } else { 0 };
         if code < 0 || net_count == 0 {
@@ -222,7 +219,6 @@ impl Parser<'_> {
         Ok(primitives)
     }
 
-    /// `parsePAD`: the current token is `pad`.
     pub fn parse_pad(&mut self, frame: &FpFrame) -> Result<Pad> {
         let copper_count = self.board.as_ref().map(|b| b.copper_layer_count).unwrap_or(MAX_CU_LAYERS);
         let mut pad = Pad::new(frame.pos, copper_count);
@@ -823,7 +819,6 @@ impl Out<'_> {
         }
     }
 
-    /// `format( const PAD* )`; `board_cu_stack` is the enabled copper of the board, absent in a library.
     pub fn format_pad(&mut self, pad: &Pad, frame: Option<&FpFrame>, board_cu_stack: Option<&[PcbLayerId]>) {
         let ps = &pad.padstack;
         let all = ps.copper_layer(F_CU);

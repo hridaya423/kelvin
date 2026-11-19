@@ -35,8 +35,6 @@ use super::super::track_geom::is_solder_mask_layer;
 use super::super::units::mm_to_iu;
 use super::super::zone::Zone;
 
-/// The courtyard polygons of a footprint, as `FOOTPRINT_COURTYARD_CACHE_DATA` holds them, and the
-/// `MALFORMED_COURTYARDS` flags.
 #[derive(Debug, Clone, Default)]
 pub struct Courtyard {
     pub front: ShapePolySet,
@@ -57,7 +55,6 @@ fn courtyard_shapes(footprint: &Footprint, layer: PcbLayerId) -> Vec<&EdaShape> 
 }
 
 impl Courtyard {
-    /// `FOOTPRINT::BuildCourtyardCaches`.
     pub fn build(footprint: &Footprint, board_max_error: i32) -> Courtyard {
         let mut courtyard = Courtyard::default();
         let front = courtyard_shapes(footprint, F_CRTYD);
@@ -81,7 +78,6 @@ impl Courtyard {
         courtyard
     }
 
-    /// `FOOTPRINT::GetCachedCourtyard`: the back courtyard for a back layer, else the front one.
     pub fn on(&self, layer: PcbLayerId) -> &ShapePolySet {
         if layer.is_back() { &self.back } else { &self.front }
     }
@@ -90,8 +86,6 @@ impl Courtyard {
         self.malformed_front || self.malformed_back
     }
 
-    /// The reports of `FOOTPRINT::BuildCourtyardCaches( aErrorHandler )`, front then back. A conversion that fails
-    /// without a handler fails with one too, so the courtyard stays as `build` made it.
     pub fn outline_errors(footprint: &Footprint, board_max_error: i32) -> Vec<OutlineError<usize>> {
         let mut errors = Vec::new();
         let mut report = |error: OutlineError<usize>| errors.push(error);
@@ -104,8 +98,6 @@ impl Courtyard {
     }
 }
 
-/// `ZONE::Outline`: the first polygon of the file is the outline and the others are its holes, as
-/// `ZONE::AddPolygon` builds them.
 pub fn zone_outline_poly_set(zone: &Zone) -> ShapePolySet {
     let mut poly = ShapePolySet::new();
     for chain in &zone.outline {
@@ -120,7 +112,6 @@ pub fn zone_outline_poly_set(zone: &Zone) -> ShapePolySet {
     poly
 }
 
-/// `ZONE::GetBoundingBox`: the box of the outline.
 pub fn zone_bbox(zone: &Zone) -> Box2I {
     let mut bbox = Box2I::default();
     for p in zone.outline.iter().flat_map(|chain| chain.points.iter()) {
@@ -144,7 +135,6 @@ fn conn_ref(item: ItemId) -> Option<ConnRef> {
     }
 }
 
-/// `PAD::FlashLayer( aLayer )` and `PCB_VIA::FlashLayer( aLayer )`.
 pub fn flash_layer(board: &ExprBoard, item: ItemId, layer: PcbLayerId) -> bool {
     match conn_ref(item) {
         Some(conn) => board.connectivity.flash_layer(board.board, conn, layer),
@@ -152,7 +142,6 @@ pub fn flash_layer(board: &ExprBoard, item: ItemId, layer: PcbLayerId) -> bool {
     }
 }
 
-/// `PCB_TEXT::GetBoundingBox`.
 pub fn text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) -> Box2I {
     let base = &text.base;
     let rotation = draw_rotation(base, footprint.is_some());
@@ -168,19 +157,16 @@ pub fn text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) -> B
     rect.bounding_box_rotated(base.pos, geom_angle(rotation))
 }
 
-/// `PCB_VIA::GetEffectiveHoleShape`.
 fn via_hole(via: &Via, board: &Board) -> ShapeSegment {
     ShapeSegment::new(via.pos, via.pos, via.drill_value(&board.legacy, board.net_name(via.net)))
 }
 
 impl ExprBoard<'_> {
-    /// `PAD::BuildEffectiveShapes`, once per pad.
     pub fn pad_shapes(&self, footprint: u32, pad: u32) -> &PadShapes {
         self.pad_shapes[footprint as usize][pad as usize]
             .get_or_init(|| self.board.footprints[footprint as usize].pads[pad as usize].build_effective_shapes(self.design.max_error))
     }
 
-    /// `ZONE::Outline`, triangulated as `ZONE::CacheTriangulation` leaves it.
     pub fn zone_outline(&self, item: ItemId) -> std::sync::Arc<ShapePolySet> {
         if let Some(outline) = self.zone_outlines.borrow().get(&item) {
             return outline.clone();
@@ -193,8 +179,6 @@ impl ExprBoard<'_> {
         poly
     }
 
-    /// `getDeflatedZoneOutline` of `pcbexpr_functions.cpp`: the outline less the DRC epsilon, so that a touching
-    /// item does not collide.
     pub fn deflated_zone_outline(&self, item: ItemId) -> std::sync::Arc<ShapePolySet> {
         if let Some(outline) = self.deflated_outlines.borrow().get(&item) {
             return outline.clone();
@@ -209,7 +193,6 @@ impl ExprBoard<'_> {
         poly
     }
 
-    /// The zone fill on `layer`, triangulated as `BOARD::CacheTriangulation` leaves it.
     pub fn zone_fill(&self, item: ItemId, layer: PcbLayerId) -> std::sync::Arc<ShapePolySet> {
         if let Some(fill) = self.zone_fills.borrow().get(&(item, layer)) {
             return fill.clone();
@@ -222,12 +205,10 @@ impl ExprBoard<'_> {
         poly
     }
 
-    /// `FOOTPRINT::GetCourtyard`.
     pub fn courtyard(&self, footprint: usize, layer: PcbLayerId) -> &ShapePolySet {
         self.courtyards[footprint].on(layer)
     }
 
-    /// `GetBoundingBox`.
     pub fn bounding_box(&self, item: ItemId) -> Box2I {
         let board = self.board;
         match item {
@@ -252,12 +233,10 @@ impl ExprBoard<'_> {
         }
     }
 
-    /// `FOOTPRINT::GetCenter`: the centre of `GetBoundingBox( false )`.
     pub fn footprint_center(&self, index: usize) -> V2 {
         self.footprint_bbox(index, false).center()
     }
 
-    /// `FOOTPRINT::GetBoundingBox( aIncludeText )`, with every layer visible.
     fn footprint_bbox(&self, index: usize, include_text: bool) -> Box2I {
         let board = self.board;
         let fp = &board.footprints[index];
@@ -322,8 +301,6 @@ impl ExprBoard<'_> {
         bbox
     }
 
-    /// `GetEffectiveShape( aLayer )` with `FLASHING::DEFAULT`. Text boxes, tables and dimensions give `SHAPE_NULL`:
-    /// their effective shapes are not ported.
     pub fn effective_shape(&self, item: ItemId, layer: PcbLayerId) -> Shape {
         let board = self.board;
         match item {
@@ -371,7 +348,6 @@ impl ExprBoard<'_> {
         }
     }
 
-    /// `FOOTPRINT::GetEffectiveShape`: the courtyard on a courtyard layer, else the pads and graphic shapes.
     fn footprint_effective_shape(&self, index: usize, layer: PcbLayerId) -> Shape {
         let mut compound = ShapeCompound::new();
         if layer == F_CRTYD || layer == B_CRTYD {
@@ -393,7 +369,6 @@ impl ExprBoard<'_> {
         Shape::Compound(compound)
     }
 
-    /// `GetEffectiveHoleShape` of a pad or a via.
     pub fn effective_hole_shape(&self, item: ItemId) -> Option<ShapeSegment> {
         match item.view(self.board) {
             ItemRef::Pad(_) => {
@@ -405,8 +380,6 @@ impl ExprBoard<'_> {
         }
     }
 
-    /// `TransformShapeToPolygon( aBuffer, aLayer, aClearance, aError, aErrorLoc )` of a pad, a track, a via, a
-    /// shape or a zone.
     pub fn transform_shape_to_polygon(&self, item: ItemId, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, error: i32, error_loc: ErrorLoc) {
         let board = self.board;
         match item.view(board) {
@@ -438,8 +411,6 @@ impl ExprBoard<'_> {
         }
     }
 
-    /// The `DRC_RTREE` that `collidesWithArea` builds for a zone's fill on `layer`: whether a fill triangle whose box
-    /// meets `area_bbox` collides with `area_outline`.
     pub fn zone_fill_collides(&self, item: ItemId, layer: PcbLayerId, area_bbox: &Box2I, area_outline: &ShapePolySet) -> bool {
         let fill = self.zone_fill(item, layer);
         for index in 0..fill.triangulated_poly_count() {
@@ -457,7 +428,6 @@ impl ExprBoard<'_> {
         false
     }
 
-    /// The zones of the board and then of its footprints whose name matches `pattern`.
     pub fn zones_named(&self, pattern: &str) -> Vec<ItemId> {
         let board = self.board;
         let matches = |zone: &Zone| crate::libeval::units::wild_compare_string(pattern, &zone.name, true);

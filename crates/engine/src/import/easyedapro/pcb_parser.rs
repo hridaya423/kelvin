@@ -42,7 +42,6 @@ const QUERY_MODEL_UUID_KEY: &str = "JLC_3DModel_Q";
 const MODEL_SIZE_KEY: &str = "JLC_3D_Size";
 const DEFAULT_COURTYARD_WIDTH_MM: f64 = 0.05;
 
-/// `PCB_IO_EASYEDAPRO_PARSER::ScaleSize`.
 pub fn scale_size(value: f64) -> f64 {
     f64::from(ki_round(value * 25400.0 / 500.0)) * 500.0
 }
@@ -51,12 +50,10 @@ pub fn scale_size_v(value: V2D) -> V2D {
     V2D::new(scale_size(value.x), scale_size(value.y))
 }
 
-/// `PCB_IO_EASYEDAPRO_PARSER::ScalePos`.
 pub fn scale_pos(value: V2D) -> V2D {
     V2D::new(scale_size(value.x), -scale_size(value.y))
 }
 
-/// `PCB_IO_EASYEDAPRO_PARSER::Convert`.
 pub fn convert(value: &str) -> Result<f64, IoError> {
     crate::import::easyeda::base::to_c_double(value).ok_or_else(|| IoError(format!("Failed to parse value: '{value}'")))
 }
@@ -65,7 +62,6 @@ fn user_layer(n: i32) -> PcbLayerId {
     PcbLayerId(USER_1.0 + 2 * (n - 1))
 }
 
-/// `PCB_IO_EASYEDAPRO_PARSER::LayerToKi`.
 pub fn layer_to_ki(layer: i32) -> PcbLayerId {
     match layer {
         1 => F_CU,
@@ -91,7 +87,6 @@ pub fn layer_to_ki(layer: i32) -> PcbLayerId {
     }
 }
 
-/// `AlignText`.
 pub fn align_text(text: &mut EdaText, align: i32) {
     let (v, h) = match align {
         1 => (VAlign::Top, HAlign::Left),
@@ -125,26 +120,22 @@ pub fn new_group() -> Group {
     Group { name: String::new(), uuid: Kiid::random(), locked: false, lib_id: None, members: Vec::new() }
 }
 
-/// `ZONE::SetLayer`.
 pub fn set_zone_layer(zone: &mut Zone, layer: PcbLayerId) {
     zone.set_layer_set(Lset::of(&[layer]));
 }
 
-/// `ZONE::Outline()->Append( SHAPE_POLY_SET )`: every outline and hole, in order.
 pub fn append_zone_outline(zone: &mut Zone, set: &ShapePolySet) {
     for polygon in set.cpolygons() {
         zone.outline.extend(polygon.iter().map(line_chain));
     }
 }
 
-/// `ZONE::SetFilledPolysList`.
 pub fn set_filled_polys(zone: &mut Zone, layer: PcbLayerId, fill: &ShapePolySet) {
     let entry = zone.fills.entry(layer).or_default();
     entry.outlines = (0..fill.outline_count()).map(|index| line_chain(fill.coutline(index))).collect();
     entry.islands.clear();
 }
 
-/// The rule area that a `REGION` makes, with the keep-outs of its flags.
 pub fn rule_area(flags: &BTreeSet<i32>, layer: PcbLayerId) -> Zone {
     let mut zone = Zone::new();
     zone.net = 0;
@@ -158,7 +149,6 @@ pub fn rule_area(flags: &BTreeSet<i32>, layer: PcbLayerId) -> Zone {
     zone
 }
 
-/// `std::set<int> = json`.
 pub fn int_set(json: &Value) -> Result<BTreeSet<i32>, IoError> {
     match json {
         Value::Array(items) => items.iter().map(int).collect(),
@@ -166,7 +156,6 @@ pub fn int_set(json: &Value) -> Result<BTreeSet<i32>, IoError> {
     }
 }
 
-/// The centre of the arc from `start` to `end` that turns `angle` degrees.
 fn arc_center(start: V2D, end: V2D, angle: f64) -> V2D {
     let delta = end - start;
     let mid = start + V2D::new(delta.x / 2.0, delta.y / 2.0);
@@ -193,7 +182,6 @@ fn rotate_shape(shape: &mut Shape, centre: V2D, angle: f64) {
     shape.base.rotate(to_v2(centre), EdaAngle(angle), ARC_HIGH_DEF);
 }
 
-/// `ParsePoly`.
 pub fn parse_poly(poly_data: &Value, closed: bool, in_fill: bool) -> Result<Vec<Shape>, IoError> {
     let mut results = Vec::new();
     let mut prev_pt = V2D::new(0.0, 0.0);
@@ -309,7 +297,6 @@ pub fn parse_poly(poly_data: &Value, closed: bool, in_fill: bool) -> Result<Vec<
     Ok(results)
 }
 
-/// `ParseContour`.
 pub fn parse_contour(poly_data: &Value, in_fill: bool, max_error: i32) -> Result<ShapeLineChain, IoError> {
     let mut result = ShapeLineChain::new();
     let mut prev_pt = V2D::new(0.0, 0.0);
@@ -402,12 +389,10 @@ pub fn parse_contour(poly_data: &Value, in_fill: bool, max_error: i32) -> Result
     Ok(result)
 }
 
-/// `ParseContour` with its default `aMaxError`, `SHAPE_ARC::DefaultAccuracyForPCB()`.
 pub fn parse_contour_default(poly_data: &Value, in_fill: bool) -> Result<ShapeLineChain, IoError> {
     parse_contour(poly_data, in_fill, ShapeArc::default_accuracy_for_pcb())
 }
 
-/// The fonts that `KIFONT::FONT::GetFont` loads during one import, and the reports of `FindFont` about them.
 #[derive(Debug, Default)]
 pub struct FontLog {
     pub loaded: Vec<String>,
@@ -415,7 +400,6 @@ pub struct FontLog {
 }
 
 impl FontLog {
-    /// `KIFONT::FONT::GetFont( aName )`.
     pub fn get_font(&mut self, name: &str) {
         if name.is_empty() || name.starts_with(KICAD_FONT_NAME) || self.loaded.iter().any(|loaded| loaded == name) {
             return;
@@ -425,7 +409,6 @@ impl FontLog {
     }
 }
 
-/// `createPAD`.
 pub fn create_pad(fp_pos: V2, copper_layers: i32, line: &Value) -> Result<Pad, IoError> {
     string_at(line, 1)?;
     let klayer = layer_to_ki(int_at(line, 4)?);
@@ -527,12 +510,10 @@ fn size_of(json: &Value) -> usize {
     size(json)
 }
 
-/// `GetField( aName )` of a user field.
 fn has_field(footprint: &Footprint, name: &str) -> bool {
     footprint.fields.iter().any(|field| field.id == FieldId::User && field.name == name)
 }
 
-/// `new PCB_FIELD( footprint, FIELD_T::USER, aName )` on `Cmts.User`, hidden, added with `footprint->Add`.
 fn add_hidden_user_field(footprint: &mut Footprint, name: &str, value: &str) {
     let mut text = Text::new_in_footprint(footprint.pos, footprint.layer);
     text.layer = CMTS_USER;
@@ -546,7 +527,6 @@ fn iu_to_mm(value: f64) -> f64 {
     value / 1_000_000.0
 }
 
-/// `fillFootprintModelInfo`.
 pub fn fill_footprint_model_info(footprint: &mut Footprint, model_uuid: &str, model_title: &str, model_transform: &str) -> Result<(), IoError> {
     let kicad_model_prefix = "${KIPRJMOD}/EASYEDA_MODELS/";
     let mut offset = [0.0f64; 3];
@@ -585,12 +565,10 @@ pub fn fill_footprint_model_info(footprint: &mut Footprint, model_uuid: &str, mo
     Ok(())
 }
 
-/// `get_def( map, key, default )`.
 fn get_def<'a>(map: &'a std::collections::BTreeMap<String, String>, key: &str, default: &'a str) -> &'a str {
     map.get(key).map(String::as_str).unwrap_or(default)
 }
 
-/// The shapes of a `FILL`: its contours, with holes rebuilt, one filled polygon each, grouped when there are several.
 pub fn fill_shapes(poly_data_list: &Value, layer: PcbLayerId, in_fill: bool) -> Result<(Vec<Shape>, Option<Group>), IoError> {
     let wrapped;
     let list = if at(poly_data_list, 0)?.is_array() {
@@ -622,7 +600,6 @@ pub fn fill_shapes(poly_data_list: &Value, layer: PcbLayerId, in_fill: bool) -> 
     Ok((shapes, group))
 }
 
-/// `ParseFootprint`.
 pub fn parse_footprint(project: &Value, fp_uuid: &str, lines: &[Value]) -> Result<Footprint, IoError> {
     let mut footprint = Footprint::new();
     let copper_layers = 32;

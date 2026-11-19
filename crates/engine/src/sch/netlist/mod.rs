@@ -28,13 +28,11 @@ use crate::geom::rtree::RTree;
 
 use xml::{GNL_ALL, GNL_OPT_BOM, GNL_OPT_KICAD, XmlExporter};
 
-/// `wxT( "Eeschema " ) + GetBuildVersion()`.
 pub const EESCHEMA_TOOL: &str = "Eeschema 10.0.8";
 
 pub const DEFAULT_WIRE_WIDTH: i32 = 6 * 254;
 pub const DEFAULT_BUS_WIDTH: i32 = 12 * 254;
 
-/// A loaded schematic with its connection graph, as the netlist exporters read it.
 pub struct Netlist<'a> {
     pub loaded: &'a LoadedSchematic,
     pub design: &'a Design<'a>,
@@ -42,11 +40,9 @@ pub struct Netlist<'a> {
     pub date: String,
     lib_table: Option<LibraryTable>,
     net_classes: NetClasses,
-    /// The rule areas of each screen, as `SCH_RULE_AREA::UpdateRuleAreasInScreens` leaves them.
     pub rule_areas: Vec<Vec<RuleArea<'a>>>,
 }
 
-/// The schematic of `JobExportNetlist`: the first variant name, unless it is `all`, becomes the current variant.
 pub fn load_with_variant(file: &Path, variant_names: &[String]) -> Result<LoadedSchematic, String> {
     let mut loaded = load_schematic(file).map_err(|error| error.to_string())?;
     if let Some(variant) = variant_names.first().filter(|name| *name != "all") {
@@ -55,12 +51,10 @@ pub fn load_with_variant(file: &Path, variant_names: &[String]) -> Result<Loaded
     Ok(loaded)
 }
 
-/// `kicad-cli sch export netlist`: the netlist text of a schematic file.
 pub fn export_file(file: &Path, format: SchNetlistFormat, variant_names: &[String]) -> Result<String, String> {
     export_loaded(&load_with_variant(file, variant_names)?, format)
 }
 
-/// `JobExportNetlist`: the schematic of `load_with_variant` with its netlist handed to `use_netlist`.
 pub fn with_variant_netlist<T>(
     file: &Path,
     variant_names: &[String],
@@ -69,34 +63,28 @@ pub fn with_variant_netlist<T>(
     with_loaded(&load_with_variant(file, variant_names)?, use_netlist)
 }
 
-/// `kicad-cli sch export python-bom` (`JobExportPythonBom`): the XML netlist without the symbols excluded from the BOM.
 pub fn export_python_bom(file: &Path) -> Result<String, String> {
     with_netlist(file, python_bom)
 }
 
-/// The XML netlist that `JobExportPythonBom` writes.
 pub fn python_bom(netlist: &mut Netlist) -> Result<String, String> {
     Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM).to_xml())
 }
 
-/// The netlist text of a schematic that `LoadSchematic` left in memory.
 pub fn export_loaded(loaded: &LoadedSchematic, format: SchNetlistFormat) -> Result<String, String> {
     with_loaded(loaded, |netlist| netlist.write(format))
 }
 
-/// Loads a schematic file as `kicad-cli` does and hands its netlist with the connection graph to `use_netlist`.
 pub fn with_netlist<T>(file: &Path, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>) -> Result<T, String> {
     let loaded = load_schematic(file).map_err(|error| error.to_string())?;
     with_loaded(&loaded, use_netlist)
 }
 
-/// Hands the netlist of a loaded schematic, with its connection graph, to `use_netlist`.
 pub fn with_loaded<T>(loaded: &LoadedSchematic, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>) -> Result<T, String> {
     let design = new_design(loaded);
     use_netlist(&mut Netlist::new(loaded, &design))
 }
 
-/// The design of a loaded schematic with the project's text variables and unit reference settings.
 pub fn new_design(loaded: &LoadedSchematic) -> Design<'_> {
     let project = loaded.project.as_ref();
     let text_vars = project.map(|p| p.text_variables()).unwrap_or_default();
@@ -119,8 +107,6 @@ fn load_trees(loaded: &LoadedSchematic) -> Vec<RTree<usize, i32, 3>> {
     screen_load_trees(root_file, schematic, loaded.top_names.clone())
 }
 
-/// The order in which `SCH_SCREEN::Items()` visits the items of each screen when `LoadSchematic` returns; file order
-/// for a screen that no sheet shows.
 pub fn load_item_orders(loaded: &LoadedSchematic) -> Vec<Vec<usize>> {
     load_trees(loaded)
         .iter()
@@ -143,7 +129,6 @@ impl<'a> Netlist<'a> {
         Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas }
     }
 
-    /// The R-tree of each screen as `LoadSchematic` leaves it; `SCH_SCREEN::Items()` iterates it.
     pub fn load_trees(&self) -> Vec<RTree<usize, i32, 3>> {
         load_trees(self.loaded)
     }
@@ -165,12 +150,10 @@ impl<'a> Netlist<'a> {
         }
     }
 
-    /// `SCHEMATIC::Hierarchy()`: the sheet indices in the order the exporters visit them.
     pub fn hierarchy(&self) -> impl Iterator<Item = usize> + '_ {
         self.loaded.hierarchy.iter().copied()
     }
 
-    /// `SCHEMATIC::GetFileName`: the file of the first top-level sheet.
     pub fn source_file(&self) -> String {
         let top = self.loaded.schematic.top_levels[0].screen;
         self.loaded.schematic.screens[top].file.to_string_lossy().into_owned()
@@ -180,9 +163,6 @@ impl<'a> Netlist<'a> {
         self.loaded.schematic.screens[screen].file.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())
     }
 
-    /// The canonical name and text of each field of the last sheet of a path. A top-level sheet has its name and its
-    /// file name relative to the project, which stays absolute without a project because `kicad-cli` then relates it
-    /// to a working directory on another drive. `SCH_SHEET::SetFileName` writes it with forward slashes.
     pub fn sheet_fields(&self, sheet: usize) -> Vec<(String, String)> {
         let d = self.design;
         match d.last_sheet(sheet) {
@@ -200,7 +180,6 @@ impl<'a> Netlist<'a> {
         }
     }
 
-    /// `SCH_SHEET_PATH::GetDNP( aVariantName )` and its siblings: a sheet of the path sets the flag for the variant.
     pub fn sheet_flag(&self, sheet: usize, variant: &str, of_variant: impl Fn(&Variant) -> bool, of_sheet: impl Fn(&crate::sch::sheet::Sheet) -> bool) -> bool {
         let d = self.design;
         let path = &d.sheets[sheet].path.0;
@@ -214,28 +193,23 @@ impl<'a> Netlist<'a> {
         })
     }
 
-    /// `SCHEMATIC::GetVariantNames` after `LoadVariants`.
     pub fn variant_names(&self) -> &BTreeSet<String> {
         &self.loaded.schematic.variants.names
     }
 
-    /// `SCHEMATIC::GetVariantDescription`.
     pub fn variant_description(&self, name: &str) -> &str {
         self.loaded.schematic.variants.get_variant_description(name)
     }
 
-    /// `LIBRARY_MANAGER::GetFullURI` without substitution, from the project's symbol library table.
     pub fn library_uri(&self, nickname: &str) -> Option<String> {
         self.lib_table.as_ref()?.row(nickname).map(|row| row.uri.clone())
     }
 
-    /// `NET_SETTINGS::GetEffectiveNetClass( aNetName )->GetName()`.
     pub fn net_class(&self, net_name: &str) -> String {
         self.net_classes.effective_name(net_name)
     }
 }
 
-/// `SCHEMATIC::GetAllBusAliases` by name: the project's aliases, then each screen's, a later one replacing an earlier.
 pub fn bus_aliases(loaded: &LoadedSchematic) -> HashMap<String, Vec<String>> {
     let mut aliases: HashMap<String, Vec<String>> = loaded.project.as_ref().map(|p| p.bus_aliases().into_iter().collect()).unwrap_or_default();
     for screen in &loaded.schematic.screens {
@@ -246,7 +220,6 @@ pub fn bus_aliases(loaded: &LoadedSchematic) -> HashMap<String, Vec<String>> {
     aliases
 }
 
-/// `GetISO8601CurrentDateTime`, in UTC.
 fn iso8601_now() -> String {
     let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));

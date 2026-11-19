@@ -11,7 +11,6 @@ use super::board_netlist_updater::{Fp, ReportRow, Severity, Updater};
 use super::similarity::is_mandatory;
 
 impl Updater<'_> {
-    /// The fields of the footprint by name, without the reference, the value and the component class.
     fn footprint_fields(&self, fp: Fp) -> Vec<(String, String)> {
         let mut fields = Vec::new();
         for field in &self.fp(fp).fields {
@@ -23,7 +22,6 @@ impl Updater<'_> {
         fields
     }
 
-    /// One fabrication attribute: `property` of the netlist, or the variant's flag when it has one.
     fn update_attribute(&mut self, fp: Fp, flag: i32, target: bool, name: &str, kind: &'static str) {
         let footprint = self.fp(fp);
         if !self.options.update_fields || target == (footprint.attributes & flag > 0) {
@@ -48,7 +46,6 @@ impl Updater<'_> {
         self.report(row);
     }
 
-    /// `updateFootprintParameters`.
     pub(super) fn update_footprint_parameters(&mut self, fp: Fp, component: &Component) {
         let footprint = self.fp(fp);
         let mut first_associated_variant: Option<&ComponentVariant> = None;
@@ -177,7 +174,6 @@ impl Updater<'_> {
         }
     }
 
-    /// The field part of `updateFootprintParameters`.
     fn update_fields(&mut self, fp: Fp, component: &Component, first_associated_variant: Option<&ComponentVariant>) {
         let fp_fields = self.footprint_fields(fp);
         let mut comp_fields: Vec<(String, String)> =

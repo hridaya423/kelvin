@@ -158,7 +158,6 @@ pub fn circle_to_end_segment_delta_radius(radius: i32, seg_count: i32) -> i32 {
     ki_round((radius as f64 * (1.0 - 1.0 / alpha.cos())).abs())
 }
 
-/// The polygons of `set` as the file stores them: closed chains of points, the outline first, then the holes.
 pub fn file_poly(set: &ShapePolySet) -> PolySet {
     set.cpolygons()
         .iter()
@@ -320,7 +319,6 @@ impl LineChain {
         }
     }
 
-    /// The point indices that `formatPolyPts` writes: a point, or the first point of an arc.
     pub fn segments(&self) -> Vec<PolySegment<'_>> {
         let mut out = Vec::new();
         let mut ii = 0;

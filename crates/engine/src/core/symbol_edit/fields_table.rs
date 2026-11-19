@@ -105,7 +105,6 @@ fn set_power_kind(lib: &mut SymbolLib, name: &str, kind: PowerKind) {
     }
 }
 
-/// `LIB_SYMBOL::GetKeyWords`: a derived symbol without keywords shows its parent's.
 fn keywords(lib: &SymbolLib, symbol: &LibSymbol) -> String {
     let mut shown = symbol;
     let mut depth = 0;
@@ -123,7 +122,6 @@ fn flag(value: bool) -> String {
     if value { "1" } else { "0" }.to_string()
 }
 
-/// `getAttributeValue`.
 fn attribute_value(lib: &SymbolLib, symbol: &LibSymbol, name: &str) -> String {
     match name {
         EXCLUDE_FROM_BOARD => flag(symbol.excluded_from_board),
@@ -135,7 +133,6 @@ fn attribute_value(lib: &SymbolLib, symbol: &LibSymbol, name: &str) -> String {
     }
 }
 
-/// `setAttributeValue`.
 fn set_attribute_value(lib: &mut SymbolLib, index: usize, name: &str, value: &str) {
     let on = value == "1";
     let symbol_name = lib.symbols[index].name.clone();
@@ -150,7 +147,6 @@ fn set_attribute_value(lib: &mut SymbolLib, index: usize, name: &str, value: &st
 }
 
 impl Model {
-    /// `setScope`, `loadSymbols` and `UpdateFieldList`.
     fn new(lib: SymbolLib, related_to: Option<&str>) -> Result<Model, CommandError> {
         let names: Vec<String> = match related_to {
             Some(name) => {
@@ -204,7 +200,6 @@ impl Model {
         self.columns.iter().position(|column| field_names_are_duplicates(&column.name, name))
     }
 
-    /// `updateDataStoreSymbolField`.
     fn cell_of(&self, symbol: &LibSymbol, name: &str) -> String {
         let column = self.column_of(name);
         if column.is_some_and(|column| self.columns[column].check) {
@@ -277,7 +272,6 @@ impl Model {
         Ok(())
     }
 
-    /// `CreateDerivedSymbolImmediate` and `createActualDerivedSymbol`.
     fn derive(&mut self, parent: &str, new_name: &str) -> Result<(), CommandError> {
         let Some(parent_symbol) = self.names.iter().any(|name| name == parent).then(|| self.lib.symbol(parent)).flatten() else {
             return Err(CommandError::argument("derive", format!("the table has no symbol {parent:?}")));
@@ -306,7 +300,6 @@ impl Model {
         Ok(())
     }
 
-    /// `SetValue`.
     fn set_value(&mut self, symbol: &str, column: &str, value: &Value) -> Result<(), CommandError> {
         let Some(index) = self.column_of(column) else {
             return Err(CommandError::argument("values", format!("the table has no column {column:?}")));
@@ -329,7 +322,6 @@ impl Model {
         Ok(())
     }
 
-    /// `ApplyData`: the symbols of the table, in order, take their cells.
     fn apply(&mut self) {
         for name in self.names.clone() {
             let Some(index) = self.lib.symbols.iter().position(|symbol| symbol.name == name) else { continue };

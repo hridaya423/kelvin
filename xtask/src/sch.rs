@@ -15,8 +15,6 @@ enum Outcome {
     Rejected,
 }
 
-/// Writes every corpus and stock schematic and symbol library again and compares the result with the file, or with
-/// what `kicad-cli ... upgrade` writes for a file in an older format.
 pub fn roundtrip(filter: Option<&str>) -> ExitCode {
     let mut files = super::corpus(&["kicad_sch", "kicad_sym"]);
     files.extend(stock_libraries());
@@ -79,8 +77,6 @@ pub fn roundtrip(filter: Option<&str>) -> ExitCode {
     if different.is_empty() && errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// Prints one schematic as the gate writes it: a current-format file as the editor saves it, an older one as
-/// `kicad-cli sch upgrade` saves it.
 pub fn write_one(path: &Path) -> ExitCode {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let written = fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|source| {
@@ -103,7 +99,6 @@ pub fn write_one(path: &Path) -> ExitCode {
     }
 }
 
-/// The time to read the files once and to write them once, with the file contents already in memory.
 fn time_libraries(files: &[PathBuf]) -> (Duration, Duration) {
     let sources: Vec<String> = files.iter().filter_map(|path| fs::read_to_string(path).ok()).collect();
     let start = Instant::now();
@@ -145,21 +140,15 @@ fn check_library(path: &Path, source: &str) -> Outcome {
     compare(&written, &expected)
 }
 
-/// Loaded projects by project file, so that each project loads once.
 #[derive(Default)]
 struct Projects(HashMap<PathBuf, Option<sch::Schematic>>);
 
 #[derive(Default)]
 struct Tally {
-    /// Files compared with generated identifiers masked.
     masked: usize,
-    /// Current-format files that KiCad 10.0.8 does not save unchanged, which matched its re-save instead.
     resaved: usize,
 }
 
-/// A file in the current format must equal its save from the editor. When KiCad 10.0.8 itself would change the file,
-/// it must equal what `kicad-cli sch upgrade --force` writes. A file in an older format must equal what `kicad-cli sch
-/// upgrade` writes.
 fn check_schematic(path: &Path, source: &str, projects: &mut Projects, tally: &mut Tally) -> Outcome {
     let version = match file_version(source) {
         Ok(version) => version,
@@ -203,8 +192,6 @@ pub(crate) fn stem(path: &Path) -> String {
     path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// The file as the editor saves it: from the first project in its directory or the parent directory whose hierarchy
-/// reaches the file, its own project first, or else from the file opened alone.
 fn editor_written(path: &Path, projects: &mut Projects) -> Result<String, String> {
     for pro in project_candidates(path) {
         let schematic = projects.0.entry(pro.clone()).or_insert_with(|| editor_project(&pro));
@@ -218,8 +205,6 @@ fn editor_written(path: &Path, projects: &mut Projects) -> Result<String, String
     Ok(sch::write_screen(&schematic.screens[0].screen, &schematic.save_context(0)))
 }
 
-/// The project files that may own a schematic, in the order the gate tries them: its own, then those in its directory
-/// and in the parent directory.
 pub(crate) fn project_candidates(path: &Path) -> Vec<PathBuf> {
     let own = path.with_extension("kicad_pro");
     let mut candidates = Vec::new();
@@ -242,7 +227,6 @@ pub(crate) fn project_candidates(path: &Path) -> Vec<PathBuf> {
     candidates
 }
 
-/// `SCH_EDIT_FRAME::OpenProjectFiles`: every top-level sheet that the project file lists, with the identifier it gives.
 pub(crate) fn editor_project(pro: &Path) -> Option<sch::Schematic> {
     let dir = pro.parent()?;
     let name = stem(pro);
@@ -255,9 +239,6 @@ pub(crate) fn editor_project(pro: &Path) -> Option<sch::Schematic> {
     sch::load_top_level_sheets(&files, &name).ok()
 }
 
-/// What `kicad-cli sch upgrade` writes. `EESCHEMA_HELPERS::LoadSchematic` loads the file's project: every top-level
-/// sheet when the project lists several and the file is one of them, else the file alone. The saved screen is a
-/// second, fresh load of the file, which is in no sheet path, so it has no ordinal path and writes no embedded data.
 pub(crate) fn upgrade_written(path: &Path, source: &str) -> Result<String, String> {
     let pro = path.with_extension("kicad_pro");
     let dir = path.parent().ok_or("a file has a directory")?;
@@ -285,9 +266,6 @@ pub(crate) fn upgrade_written(path: &Path, source: &str) -> Result<String, Strin
     Ok(sch::write_screen(&screen, &context))
 }
 
-/// Identifiers that a load generates, for items an old file stored without one, differ from KiCad's on every run, and
-/// the save orders items by identifier. Such a file is compared with those identifiers masked and with its top-level
-/// items as an unordered set.
 fn compare_upgraded(written: &str, expected: &str, source: &str, tally: &mut Tally) -> Outcome {
     if written == expected {
         return Outcome::Identical;
@@ -345,8 +323,6 @@ fn mask_generated_uuids(text: &str, source: &str) -> (String, usize) {
     (out, count)
 }
 
-/// The top-level items of a written file. KiCad orders the pins that a load creates for a symbol by heap address, so
-/// within an item the runs of pins with generated identifiers are sorted.
 fn top_level_items(text: &str) -> Vec<String> {
     let mut items: Vec<Vec<String>> = Vec::new();
     for line in text.lines() {
@@ -376,7 +352,6 @@ fn top_level_items(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Loads each demo project and compares its sheet count with the `sheets` list of its project file.
 fn demo_sheet_counts() -> Vec<(String, String)> {
     let mut failures = Vec::new();
     let (mut checked, mut matched) = (0, 0);
@@ -400,7 +375,6 @@ fn demo_sheet_counts() -> Vec<(String, String)> {
     failures
 }
 
-/// The number of entries in the `"sheets"` list of a project file.
 fn project_sheet_count(text: &str) -> Option<usize> {
     let start = text.find("\"sheets\": [")? + "\"sheets\": [".len();
     let (mut depth, mut count) = (1, 0);
@@ -462,13 +436,10 @@ fn compare(written: &str, expected: &str) -> Outcome {
     }
 }
 
-/// The cached output of `kicad-cli <kind> upgrade` for a corpus file, made in a copy under `KELVIN_ORACLE/upgrade`.
 pub(crate) fn ref_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad")
 }
 
-/// A stock library is stored under `stock/`. Its forced re-save is the reference, because the installed files were not
-/// written by KiCad's library save: they list derived symbols among the roots.
 fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("upgrade");
     let relative = match path.strip_prefix(ref_root()) {
@@ -499,9 +470,6 @@ fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
     Ok(text.replace("\r\n", "\n"))
 }
 
-/// `kicad-cli sch upgrade` rewrites the file in place and reads the sub-sheets and the project file next to it. It runs
-/// on a mirror of the corpus schematics and project files under `KELVIN_ORACLE/upgrade/work`, and each upgraded file is
-/// restored from the corpus after its result is stored.
 fn upgraded_schematic(path: &Path) -> Result<String, String> {
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("upgrade");
     let relative = path.strip_prefix(ref_root()).map_err(|_| "not a corpus file".to_string())?;

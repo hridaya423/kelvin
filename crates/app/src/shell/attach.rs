@@ -18,13 +18,11 @@ use crate::theme::schematic::sheet_colors;
 pub const DEFAULT_PORT: u16 = 47913;
 const SUMMARY_COMMANDS: usize = 4;
 
-/// An agent's edit that waits for the user.
 pub struct Pending {
     pub session: u64,
     pub author: String,
     pub calls: Vec<Call>,
     pub changed: HashSet<Kiid>,
-    /// The box of the changed items on the shown sheet of the proposed design.
     pub bounds: Option<(V2, V2)>,
     reply: Sender<Result<Value, String>>,
 }
@@ -42,18 +40,12 @@ pub enum Event {
     Disconnected { session: u64 },
 }
 
-/// Names the port that agents attach on. A window always listens; a headless run listens only when it is set, for the
-/// end-to-end check of `kelvin mcp --attach`.
 pub const PORT_VAR: &str = "KELVIN_ATTACH_PORT";
 
-/// The port that `kelvin mcp --attach` connects to: `PORT_VAR`, else the default.
 pub fn port() -> u16 {
     std::env::var(PORT_VAR).ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
 }
 
-/// Accepts agent connections on the loopback interface. Each connection sends one JSON line per tool call,
-/// `{"tool": name, "args": {...}}`, after a `{"hello": name}` line, and gets one line back per call: `{"ok": value}` or
-/// `{"error": message}`. The UI thread answers each call.
 pub fn listen(port: u16, waker: Waker) -> std::io::Result<Receiver<Event>> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
     let (send, events) = channel();
@@ -114,7 +106,6 @@ fn to_value(applied: Applied) -> Value {
 }
 
 impl State {
-    /// Answers the agents' messages; true when the view must change.
     pub fn agent_events(&mut self) -> bool {
         let Some(events) = &self.agents.events else { return false };
         let events: Vec<Event> = events.try_iter().collect();
@@ -158,8 +149,6 @@ impl State {
         }
     }
 
-    /// Runs one tool call. An edit becomes the pending proposal and gets its answer on accept or reject; every other
-    /// call is answered at once.
     fn agent_call(&mut self, session: u64, tool: &str, args: &Value, reply: Sender<Result<Value, String>>) {
         let Some(engine) = self.engine.as_mut() else {
             let _ = reply.send(Err("the app has no project open".into()));
@@ -246,7 +235,6 @@ impl State {
         }
     }
 
-    /// Shows the pending proposal on the canvas: the changed design, its added and changed items bright, the rest dim.
     pub fn ghost(&mut self) -> bool {
         let (Some(pending), Some(engine), Some(sheets)) = (&self.agents.pending, self.engine.as_mut(), &self.sheets) else { return false };
         let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);

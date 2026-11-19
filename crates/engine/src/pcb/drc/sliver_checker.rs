@@ -17,7 +17,6 @@ const SLIVER_WIDTH_TOLERANCE: i64 = 80_000;
 const SLIVER_MINIMUM_LENGTH: i32 = 800;
 const SLIVER_ANGLE_TOLERANCE: f64 = 20.0;
 
-/// `build_layer_polys`: the copper of every basic item on `layer`, simplified.
 fn layer_poly(run: &DrcRun, layer: PcbLayerId) -> ShapePolySet {
     let pcb = run.board.board;
     let mut poly = ShapePolySet::new();
@@ -46,7 +45,6 @@ fn area(p: V2, q: V2, r: V2) -> i64 {
     (q.y as i64 - p.y as i64) * (r.x as i64 - q.x as i64) - (q.x as i64 - p.x as i64) * (r.y as i64 - q.y as i64)
 }
 
-/// The sliver points of one outline.
 fn slivers(pts: &[V2]) -> Vec<V2> {
     let squared_width = SLIVER_WIDTH_TOLERANCE * SLIVER_WIDTH_TOLERANCE;
     let cos_angle_tol = 2.0 * deg2rad(SLIVER_ANGLE_TOLERANCE).cos();
@@ -106,7 +104,6 @@ fn slivers(pts: &[V2]) -> Vec<V2> {
     found
 }
 
-/// `DRC_TEST_PROVIDER_SLIVER_CHECKER::Run`.
 pub fn run(run: &mut DrcRun) -> bool {
     if run.is_error_limit_exceeded(DrcCode::CopperSliver) {
         return true;

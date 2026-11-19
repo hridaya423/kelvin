@@ -10,7 +10,6 @@ use super::Erc;
 use super::item::{ErcCode, ErcItem};
 use super::screens::{SCH_LABEL_T, SCH_LINE_T};
 
-/// A `std::map<VECTOR2I, std::vector<SCH_ITEM*>>`, which `std::less<VECTOR2I>` orders by x, then y.
 struct PointMap {
     entries: BTreeMap<(i32, i32), Vec<ItemId>>,
 }
@@ -34,7 +33,6 @@ impl PointMap {
 }
 
 impl Erc<'_, '_> {
-    /// The graph items of a screen in `Items()` order, the pins of a symbol or a sheet in order.
     fn screen_items_in_order(&self, screen: usize) -> Vec<ItemId> {
         let graph = &self.netlist.graph;
         let mut ids = Vec::new();
@@ -49,7 +47,6 @@ impl Erc<'_, '_> {
         ids
     }
 
-    /// `ERC_TESTER::TestLabelMultipleWires`.
     pub(super) fn test_label_multiple_wires(&mut self) {
         let design = self.netlist.design;
         for &sheet in &self.netlist.loaded.hierarchy {
@@ -82,7 +79,6 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// `ERC_TESTER::TestFourWayJunction`.
     pub(super) fn test_four_way_junction(&mut self) {
         let graph = &self.netlist.graph;
         let design = self.netlist.design;
@@ -131,7 +127,6 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// `ERC_TESTER::TestNoConnectPins`.
     pub(super) fn test_no_connect_pins(&mut self) {
         let graph = &self.netlist.graph;
         let design = self.netlist.design;

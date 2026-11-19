@@ -9,8 +9,6 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
-/// A command on the Git repository of the project. It changes the repository and not the design, so it has no undo
-/// and no diff, and a design change that a save has not written is not part of it.
 pub struct VcsCommandDef {
     pub name: &'static str,
     pub title: &'static str,
@@ -19,8 +17,6 @@ pub struct VcsCommandDef {
     pub run: fn(Option<&VcsProject>, &Args) -> Result<Value, CommandError>,
 }
 
-/// What the Git commands and queries read of an open project: its directory and its name. A caller that runs them
-/// on another thread takes it from the engine first.
 #[derive(Clone, Debug)]
 pub struct VcsProject {
     pub dir: PathBuf,
@@ -558,14 +554,10 @@ fn clone(_: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
     Ok(json!({ "path": args.text("path") }))
 }
 
-/// Runs a command of the Git repository of the project (`VCS_COMMANDS`). It changes the repository, not the design.
-/// `vcs.clone` runs without a project.
 pub fn vcs_command(engine: Option<&Engine>, name: &str, args: &Value) -> Result<Value, CommandError> {
     vcs_call(engine.map(VcsProject::of).as_ref(), name, args)
 }
 
-/// Runs a Git command (`VCS_COMMANDS`) or query (`VCS_QUERIES`) on a project without its engine, so that a caller can
-/// run it on another thread.
 pub fn vcs_call(project: Option<&VcsProject>, name: &str, args: &Value) -> Result<Value, CommandError> {
     if let Some(def) = find_vcs_command(name) {
         return (def.run)(project, &Args::parse(def.args, args)?);

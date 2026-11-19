@@ -3,16 +3,11 @@
 
 const ISORT_MAX: usize = 32;
 
-/// `std::sort( first, last, pred )` with `less` as the predicate.
 pub fn sort_by<T>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
     let len = v.len();
     sort_unchecked(v, 0, len, len as isize, &less);
 }
 
-/// `std::stable_sort( first, last, pred )`: an insertion sort up to 32 elements; else each half is merge-sorted from
-/// 32-element insertion-sorted chunks and the halves are merged. The final merge is a plain stable merge, where
-/// Microsoft's skips the sorted prefix and suffix first; the two differ only for a predicate that is not a strict
-/// weak order.
 pub fn stable_sort_by<T: Clone>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
     let len = v.len();
     if len <= ISORT_MAX {
@@ -26,7 +21,6 @@ pub fn stable_sort_by<T: Clone>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
     v.clone_from_slice(&merged);
 }
 
-/// `_Buffered_merge_sort_unchecked`.
 fn buffered_merge_sort<T: Clone>(v: &mut [T], less: &impl Fn(&T, &T) -> bool) {
     let len = v.len();
     for start in (0..len).step_by(ISORT_MAX) {
@@ -44,7 +38,6 @@ fn buffered_merge_sort<T: Clone>(v: &mut [T], less: &impl Fn(&T, &T) -> bool) {
     }
 }
 
-/// `_Merge_move`: a right element goes first only when it is less than the left one.
 fn merge_move<T: Clone>(left: &[T], right: &[T], less: &impl Fn(&T, &T) -> bool) -> Vec<T> {
     let mut out = Vec::with_capacity(left.len() + right.len());
     let (mut i, mut j) = (0, 0);

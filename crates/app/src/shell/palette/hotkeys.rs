@@ -29,7 +29,6 @@ fn user_file() -> Option<PathBuf> {
     user_settings_dir().map(|dir| dir.join("user.hotkeys"))
 }
 
-/// `PANEL_HOTKEYS_EDITOR::TransferDataFromWindow`, then the keymap reads the file again.
 fn save(s: &mut State) {
     let Some(file) = user_file() else {
         s.toast("Not saved", "No user settings folder for KiCad's hotkeys.", false);

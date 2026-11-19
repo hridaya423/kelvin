@@ -44,14 +44,10 @@ use super::zone::{CornerSmoothing, IslandRemovalMode, Zone};
 
 pub use zone_geom::higher_priority;
 
-/// `ADVANCED_CFG::m_ExtraClearance`, 0.0005 mm.
 const EXTRA_CLEARANCE: i32 = 500;
 
-/// The passes of the iterative refill before `Fill` warns that it did not converge.
 pub const MAX_REFILL_ITERATIONS: usize = 8;
 
-/// What the zone filler reads besides the board: the design rules as `LoadBoard` and `InitEngine` set them up, and
-/// `m_PrototypeZoneFill` of the project's local settings.
 pub struct FillRules<'a> {
     pub design: &'a BoardDesignSettings,
     pub net_settings: &'a NetSettings,
@@ -60,29 +56,22 @@ pub struct FillRules<'a> {
     pub prototype_zone_fill: bool,
 }
 
-/// What a fill reports besides the new fills. `refill_converged` is `false` when the iterative refill stopped at its
-/// pass limit, where KiCad warns "Zone fills may be incorrect". `unported_knockouts` counts the knockouts of
-/// dimensions, whose lines and arrows the engine does not build, that the port leaves out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FillReport {
     pub refill_converged: bool,
     pub unported_knockouts: usize,
 }
 
-/// `ZONE_FILLER_TOOL::FillAllZones`: the teardrops built again, then every zone of the board, not the footprint zones.
 pub fn fill_all_zones(board: &mut Board, rules: &FillRules) -> FillReport {
     update_teardrops(board, rules);
     let zones: Vec<u32> = (0..board.zones.len() as u32).collect();
     fill(board, rules, &zones)
 }
 
-/// `FillAllZones` of the board at `path`, with the rules that `LoadBoard` reads next to it: the project file, the
-/// rule file and the local settings.
 pub fn fill_board_zones(board: &mut Board, path: &Path) -> FillReport {
     with_board_rules(board, path, fill_all_zones)
 }
 
-/// `run` with the fill rules that `LoadBoard` reads next to the board at `path`.
 pub(crate) fn with_board_rules(board: &mut Board, path: &Path, run: impl FnOnce(&mut Board, &FillRules) -> FillReport) -> FillReport {
     let read = |extension: &str| std::fs::read_to_string(path.with_extension(extension)).ok();
     let project = read("kicad_pro").and_then(|text| ProjectFile::parse(&text).ok());
@@ -100,7 +89,6 @@ pub(crate) fn with_board_rules(board: &mut Board, path: &Path, run: impl FnOnce(
     run(board, &rules)
 }
 
-/// A zone of the board (`index < board.zones.len()`) or of a footprint, in `forEachBoardAndFootprintZone` order.
 pub(crate) struct ZoneInfo<'a> {
     pub item: ItemId,
     pub zone: &'a Zone,
@@ -109,7 +97,6 @@ pub(crate) struct ZoneInfo<'a> {
 }
 
 impl ZoneInfo<'_> {
-    /// `ZONE::Outline`, triangulated for collision tests as `SHAPE_POLY_SET::Collide` caches it.
     pub fn outline(&self) -> &ShapePolySet {
         self.outline.get_or_init(|| {
             let mut poly = zone_outline_poly_set(self.zone);
@@ -133,10 +120,8 @@ fn zone_infos(board: &Board) -> Vec<ZoneInfo<'_>> {
     zones
 }
 
-/// A fill item: a zone by its `zone_infos` index, and a layer.
 type FillKey = (usize, PcbLayerId);
 
-/// The caches of `ZONE_FILLER` that live for one `Fill`, and the fills it builds.
 #[derive(Default)]
 struct FillState {
     worst_clearance: i32,
@@ -145,7 +130,6 @@ struct FillState {
     unported_knockouts: Cell<usize>,
     board_outline_valid: bool,
     board_outline: ShapePolySet,
-    /// The fills of the zones that this fill unfilled; other zones keep the fill of the board.
     fills: HashMap<FillKey, ShapePolySet>,
     pre_knockout_fill: HashMap<FillKey, ShapePolySet>,
     same_net_apron: HashMap<FillKey, ShapePolySet>,
@@ -153,7 +137,6 @@ struct FillState {
     refill_results: HashMap<FillKey, (u128, ShapePolySet)>,
 }
 
-/// `ZONE_FILLER` while a pass reads the board: the rule engine and the zones.
 struct Filler<'a, 's> {
     expr: &'a ExprBoard<'a>,
     engine: &'a DrcEngine,
@@ -175,7 +158,6 @@ impl<'a, 's> Filler<'a, 's> {
         self.expr.board
     }
 
-    /// `GetBoundingBox`, which KiCad's items cache.
     fn item_bbox(&self, item: ItemId) -> Box2I {
         if let Some(bbox) = self.bboxes.borrow().get(&item) {
             return *bbox;
@@ -185,8 +167,6 @@ impl<'a, 's> Filler<'a, 's> {
         bbox
     }
 
-    /// The fill of a zone on a layer as other fills read it, or `None` where the zone has no fill list for the
-    /// layer: the new fill of a zone that this fill unfilled, else the fill of the board.
     fn live_fill(&self, zone: usize, layer: PcbLayerId) -> Option<ShapePolySet> {
         if let Some(fill) = self.state.fills.get(&(zone, layer)) {
             return Some(fill.clone());
@@ -195,7 +175,6 @@ impl<'a, 's> Filler<'a, 's> {
         info.zone.layers.contains(layer).then(|| info.zone.fill_poly_set(layer))
     }
 
-    /// `ZONE_FILLER::zoneKnockoutMayInteract`.
     fn zone_knockout_may_interact(&self, zone: usize, knockout: usize) -> bool {
         let (a, b) = (&self.zones[zone], &self.zones[knockout]);
         let mut reach = self.state.worst_clearance + self.zone_knockout_slack + a.zone.min_thickness;
@@ -214,7 +193,6 @@ impl<'a, 's> Filler<'a, 's> {
         a.outline().collide_shape(ShapeRef::PolySet(b.outline()), reach, None, None)
     }
 
-    /// `ZONE_FILLER::fillSingleZone`.
     fn fill_single_zone(&mut self, zone: usize, layer: PcbLayerId) -> Option<ShapePolySet> {
         let board_outline = self.state.board_outline_valid.then(|| self.state.board_outline.clone());
         let (max_extents, smoothed) = self.build_smoothed_poly(zone, layer, board_outline.as_ref(), true)?;
@@ -226,9 +204,6 @@ impl<'a, 's> Filler<'a, 's> {
         }
     }
 
-    /// An order of the fill items in which every item comes after the items it depends on (`fill_item_dependency`).
-    /// A fill reads only the published fills of its dependencies, so any such order gives the result of KiCad's
-    /// dependency walk on its thread pool. A dependency has a higher priority, so `ZONE::HigherPriority` orders them.
     fn fill_order(&self, to_fill: &[FillKey]) -> Vec<FillKey> {
         let mut order = to_fill.to_vec();
         order.sort_by(|a, b| {
@@ -245,13 +220,11 @@ impl<'a, 's> Filler<'a, 's> {
     }
 }
 
-/// `SHAPE_POLY_SET::GetHash` as one value.
 fn hash_of(poly: &ShapePolySet) -> u128 {
     let hash = poly.get_hash();
     (hash.value64[0] as u128) | ((hash.value64[1] as u128) << 64)
 }
 
-/// The rule view of the board that the filler evaluates its constraints with.
 pub(crate) fn expr_board<'a>(board: &'a Board, rules: &'a FillRules, connectivity: &'a ConnectivityData) -> ExprBoard<'a> {
     let mut expr = ExprBoard::new(board, rules.design, rules.net_settings, connectivity);
     let classes = combined_component_classes(&expr, &ComponentClassSettings::load(rules.project));
@@ -259,7 +232,6 @@ pub(crate) fn expr_board<'a>(board: &'a Board, rules: &'a FillRules, connectivit
     expr
 }
 
-/// `ZONE_FILLER::Fill( aZones, false )` on board zones, by index.
 pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
     let mut connectivity = ConnectivityData::build(board);
     let board_cu = Lset::all_cu_mask(board.copper_layer_count);
@@ -342,7 +314,6 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
     FillReport { refill_converged, unported_knockouts: state.unported_knockouts.get() }
 }
 
-/// `ZONE::SetFilledPolysList` for every fill item: the islands of the layer stay.
 fn publish_fills(board: &mut Board, state: &FillState, items: &[FillKey]) {
     for &(z, layer) in items {
         let fill = &state.fills[&(z, layer)];
@@ -356,8 +327,6 @@ fn publish_fills(board: &mut Board, state: &FillState, items: &[FillKey]) {
     }
 }
 
-/// The first step of `CN_CONNECTIVITY_ALGO::FillIsolatedIslandsMap` without `aConnectivityAlreadyRebuilt`: each zone
-/// is removed and added again, so that its items hold the new fill.
 fn refresh_zones_in_connectivity(connectivity: &mut ConnectivityData, board: &Board, zones: impl Iterator<Item = u32>) {
     for z in zones {
         connectivity.remove(board, ItemRef::Zone(z));
@@ -365,8 +334,6 @@ fn refresh_zones_in_connectivity(connectivity: &mut ConnectivityData, board: &Bo
     }
 }
 
-/// The island removal of `Fill`, by the zone's mode, from the last island to the first. An island that stays is
-/// marked with its index before the deletions that follow it, as KiCad marks it. Returns whether one was deleted.
 fn remove_islands(zone: &mut Zone, layer: PcbLayerId, poly: &mut ShapePolySet, isolated: &[i32]) -> bool {
     let mut islands = isolated.to_vec();
     stl_sort::sort_by(&mut islands, |a, b| a > b);
@@ -387,8 +354,6 @@ fn remove_islands(zone: &mut Zone, layer: PcbLayerId, poly: &mut ShapePolySet, i
     removed
 }
 
-/// The flashing pass of `Fill` before the fills: each conditionally flashed layer of a via or pad flashes when the
-/// highest-priority zone that reaches it has its net.
 fn set_conditional_flashing(board: &mut Board, board_cu: Lset, max_error: i32) {
     let zones: Vec<(usize, ShapePolySet, Box2I)> =
         board.zones.iter().enumerate().map(|(i, zone)| (i, zone_outline_poly_set(zone), zone_bbox(zone))).collect();
@@ -497,7 +462,6 @@ fn set_conditional_flashing(board: &mut Board, board_cu: Lset, max_error: i32) {
     }
 }
 
-/// The second flashing pass of `Fill`: a forced flash stays only where a fill of the net reaches the via or pad.
 fn reevaluate_flashing(board: &mut Board, board_cu: Lset) {
     let mut filled: HashMap<(i32, PcbLayerId), Vec<(Box2I, PolyContainmentIndex)>> = HashMap::new();
     for zone in &board.zones {
@@ -560,8 +524,6 @@ fn reevaluate_flashing(board: &mut Board, board_cu: Lset) {
     }
 }
 
-/// The island check of `Fill` after the refill: an island of at least three times the squared minimum width whose
-/// area lies less than half inside the board outline is deleted. The island marks keep their indices.
 fn remove_islands_outside_board(board: &Board, zones: &[u32], state: &mut FillState) {
     let board_cu = Lset::all_cu_mask(board.copper_layer_count);
     let outline = state.board_outline.clone();
@@ -588,7 +550,6 @@ fn remove_islands_outside_board(board: &Board, zones: &[u32], state: &mut FillSt
     }
 }
 
-/// The iterative refill of `Fill`: when islands go, the zones that they knocked out reclaim the space.
 struct Refill<'r> {
     board: &'r mut Board,
     rules: &'r FillRules<'r>,
@@ -599,7 +560,6 @@ struct Refill<'r> {
 }
 
 impl Refill<'_> {
-    /// Returns `false` when the passes did not converge.
     fn run(&mut self, removed_island_layers: &BTreeSet<(u32, PcbLayerId)>, initially_fully_isolated: &BTreeSet<(u32, PcbLayerId)>) -> bool {
         let seeds = self.same_net_overlap_seeds();
         if removed_island_layers.is_empty() && seeds.is_empty() {
@@ -631,8 +591,6 @@ impl Refill<'_> {
         true
     }
 
-    /// The fill items of lower zones that a higher-priority zone of their net overlaps: the initial fill subtracts
-    /// the higher zone's outline, the refill its fill (issue 23790).
     fn same_net_overlap_seeds(&self) -> BTreeSet<(u32, PcbLayerId)> {
         let board = &*self.board;
         let board_cu = Lset::all_cu_mask(board.copper_layer_count);
@@ -664,8 +622,6 @@ impl Refill<'_> {
         seeds
     }
 
-    /// The (zone, layer) pairs that a change can affect: a lower-priority zone that the changed zone knocks out, or a
-    /// zone of its net.
     fn candidates(&mut self, changed: &BTreeSet<(u32, PcbLayerId)>) -> Vec<(u32, PcbLayerId)> {
         let connectivity: &ConnectivityData = self.connectivity;
         let expr = expr_board(self.board, self.rules, connectivity);
@@ -700,7 +656,6 @@ impl Refill<'_> {
         list
     }
 
-    /// One wave: every item refills from its cache against a snapshot of the fills before the wave.
     fn refill_wave(&mut self, items: &[(u32, PcbLayerId)]) {
         let board_cu = Lset::all_cu_mask(self.board.copper_layer_count);
         let mut snapshot_layers = Lset::EMPTY;
@@ -733,8 +688,6 @@ impl Refill<'_> {
         publish_fills(self.board, self.state, &keys);
     }
 
-    /// The island removal after a wave, on the refilled items only. A layer whose outlines were all islands in the
-    /// first pass keeps them while they all still are.
     fn remove_refill_islands(&mut self, items: &[(u32, PcbLayerId)], initially_fully_isolated: &BTreeSet<(u32, PcbLayerId)>) {
         let mut map: BTreeMap<u32, BTreeMap<PcbLayerId, IsolatedIslands>> = BTreeMap::new();
         for &(z, layer) in items {

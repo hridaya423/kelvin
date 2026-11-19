@@ -34,7 +34,6 @@ fn missing_key() -> IoError {
 }
 
 impl SchLoad<'_> {
-    /// `loadPartsLibrary`: one library symbol for each part, with a unit for each gate.
     pub(super) fn load_parts_library(&mut self) -> Result<()> {
         let parts: Vec<(String, Part)> = self.l.a.parts.part_definitions.iter().map(|(id, part)| (id.clone(), part.clone())).collect();
         for (part_id, part) in parts {
@@ -68,8 +67,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// `loadSymbolGateAndPartFields`: the gate's unit takes the items and fields of the symbol definition, with the pin
-    /// numbers, names and types of the part, and then the part's attributes.
     fn load_symbol_gate_and_part_fields(&mut self, symdef_id: &str, part: &Part, gate_id: &str, symbol: &mut LibSymbol) -> Result<()> {
         if !self.l.a.library.symbol_definitions.contains_key(symdef_id) {
             return Ok(());
@@ -154,8 +151,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// `loadSchematicSymbolInstances`: components, power symbols (global signals) and global labels (signal
-    /// references). Only the master of a variant is loaded.
     pub(super) fn load_schematic_symbol_instances(&mut self) -> Result<()> {
         let symbols: Vec<CadstarSymbol> = self.l.a.schematic.symbols.values().cloned().collect();
         for mut sym in symbols {
@@ -326,9 +321,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// `loadSchematicSymbol`: the placed symbol on its sheet, turned to the nearest multiple of 90 degrees, with the pin
-    /// numbers that the instance swaps. `m_sheetMap.at` throws for an unknown sheet before the check that would report
-    /// it, so the report is not ported.
     fn load_schematic_symbol(&mut self, cadstar_symbol: &CadstarSymbol, ki_cad_part: &LibSymbol, component_orientation: &mut EdaAngle) -> Result<ItemRef> {
         let lib_name = create_lib_name(&self.l.footprint_lib_name);
         let lib_id = LibId { lib_nickname: lib_name, item_name: ki_cad_part.name.clone() };
@@ -391,9 +383,6 @@ impl SchLoad<'_> {
         Ok(ItemRef { screen: ki_sheet.screen, item: screen.items.len() - 1 })
     }
 
-    /// `loadSymbolFieldAttribute` on field `index` of a placed symbol: the field at the attribute's position, shown,
-    /// with an alignment that keeps CADSTAR's anchor when the symbol is mirrored. The model holds a symbol field's
-    /// drawn position, and the text settings move the untransformed one.
     fn load_symbol_field_attribute(&mut self, at: ItemRef, index: usize, location: &AttributeLocation, component_orientation: EdaAngle, is_mirrored: bool) {
         let position = self.l.get_kicad_point(location.position.v2());
         let mut alignment = location.alignment;
@@ -421,12 +410,10 @@ impl SchLoad<'_> {
         symbol
     }
 
-    /// `isAttributeVisible`: CADSTAR's visibility setting of the attribute, hidden without one.
     pub(super) fn is_attribute_visible(&self, attribute_id: &str) -> bool {
         self.l.a.attr_colors.attribute_colors.get(attribute_id).is_some_and(|color| color.is_visible)
     }
 
-    /// `getPart`: the default part when the archive does not define the identifier.
     fn get_part(&self, part_id: &str) -> Part {
         self.l.a.parts.part_definitions.get(part_id).cloned().unwrap_or_default()
     }
@@ -436,7 +423,6 @@ pub(super) fn field_index(symbol: &Symbol, id: FieldId) -> usize {
     symbol.fields.iter().position(|field| field.id == id).expect("a symbol has its mandatory fields")
 }
 
-/// `GetField( aName )`, or `AddField( SCH_FIELD( symbol, FIELD_T::USER, aName ) )` when the symbol has none.
 fn user_field_index(symbol: &mut Symbol, name: &str) -> usize {
     if let Some(index) = symbol.field_by_name(name) {
         return index;
@@ -446,7 +432,6 @@ fn user_field_index(symbol: &mut Symbol, name: &str) -> usize {
     symbol.fields.len() - 1
 }
 
-/// `SCH_LABEL_BASE::SetPosition`: the fields move with the label.
 pub(super) fn set_label_position(label: &mut Label, position: V2) {
     let offset = position - label.text.pos;
     label.text.pos = position;
@@ -455,12 +440,10 @@ pub(super) fn set_label_position(label: &mut Label, position: V2) {
     }
 }
 
-/// `getPartDefinitionPin`: the part's pin of a terminal of a gate, else a default pin.
 fn get_part_definition_pin(part: &Part, gate_id: &str, terminal_id: i64) -> DefinitionPin {
     part.definition.pins.values().find(|pin| pin.terminal_gate == gate_id && pin.terminal_pin == terminal_id).cloned().unwrap_or_default()
 }
 
-/// `getKiCadUnitNumberFromGate`: gate A is unit 1.
 pub(super) fn get_kicad_unit_number_from_gate(gate_id: &str) -> i32 {
     match gate_id.chars().next() {
         None => 1,
@@ -468,7 +451,6 @@ pub(super) fn get_kicad_unit_number_from_gate(gate_id: &str) -> i32 {
     }
 }
 
-/// `getComponentOrientation`: the nearest multiple of 90 degrees.
 pub(super) fn get_component_orientation(orient_angle: EdaAngle, returned_orientation: &mut EdaAngle) -> i32 {
     let o_deg = orient_angle.normalized180().as_degrees();
     let (orientation, angle) = if (-45.0..=45.0).contains(&o_deg) {
@@ -484,7 +466,6 @@ pub(super) fn get_component_orientation(orient_angle: EdaAngle, returned_orienta
     orientation
 }
 
-/// `getScaledLibPart`: a copy with the shapes, pins and texts scaled by `numerator / denominator`.
 fn get_scaled_lib_part(symbol: &LibSymbol, numerator: i64, denominator: i64) -> LibSymbol {
     let mut retval = symbol.clone();
     if numerator == denominator {

@@ -21,7 +21,6 @@ fn edges(data: &ConnectivityData) -> Vec<Edge> {
     edges
 }
 
-/// An engine on a private copy of a corpus board, one copy per call, since tests on the same board run in parallel.
 pub(super) fn corpus_board(relative: &str) -> Engine {
     static COPIES: AtomicUsize = AtomicUsize::new(0);
     let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
@@ -71,11 +70,6 @@ fn a_zone_moved_off_a_pad_leaves_it_unconnected() {
     assert_kept_equals_fresh(&engine);
 }
 
-/// `pcb-edit-oracle` #1005: the zone `bigger` alone, moved off pad 2 of C1 so that its fill overlaps the zones
-/// `smaller` and the board-wide one. `CN_LIST::Add( ZONE* )` gives the re-added zone its outline points as anchors,
-/// and `CN_CONNECTIVITY_ALGO::Build` gives a loaded zone none. So the kept ratsnest line of the pad ends at the
-/// nearest vertex of a zone that the moved zone touches, and a load's line goes to pad 2 of C2 and ends at the
-/// nearest vertex of `smaller`.
 #[test]
 fn a_zone_moved_by_an_edit_keeps_anchors_that_a_load_does_not_give() {
     let mut engine = corpus_board("qa/data/pcbnew/issue25521_zone_names.kicad_pcb");

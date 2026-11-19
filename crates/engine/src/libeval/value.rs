@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use super::units::{EdaUnits, is_same_as_nocase, wild_compare_string};
 
-/// The `EqualTo` and `NotEqualTo` overrides of a `VALUE` subclass. `as_any` stands in for `dynamic_cast` on the other value.
 pub trait Comparison: Send + Sync {
     fn equal_to(&self, value: &Value, b: &Value) -> bool;
     fn not_equal_to(&self, value: &Value, b: &Value) -> bool;
@@ -124,7 +123,6 @@ impl Value {
         }
     }
 
-    /// `VALUE::EqualTo` of the base class.
     pub fn base_equal_to(&self, b: &Value) -> bool {
         if self.ty == VarType::Undefined || b.ty == VarType::Undefined {
             return false;
@@ -145,8 +143,6 @@ impl Value {
         false
     }
 
-    /// `VALUE::NotEqualTo` of the base class, which calls the overridden `EqualTo`. Not the inverse of `equal_to`: both
-    /// return false for undefined values.
     pub fn base_not_equal_to(&self, b: &Value) -> bool {
         if self.ty == VarType::Undefined || b.ty == VarType::Undefined {
             return false;

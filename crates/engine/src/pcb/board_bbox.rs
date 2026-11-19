@@ -9,7 +9,6 @@ use super::layer::EDGE_CUTS;
 use super::shape::EdaShape;
 use super::zone::Zone;
 
-/// `ZONE::GetBoundingBox`: the box of the outlines.
 pub fn zone_bbox(zone: &Zone) -> Box2I {
     let mut bbox = Box2I::default();
     for chain in &zone.outline {
@@ -27,7 +26,6 @@ fn edge_shapes(drawings: &[Drawing]) -> impl Iterator<Item = &EdaShape> {
     })
 }
 
-/// `BOARD::ComputeBoundingBox( true )`: the box of the board edges.
 pub fn board_edges_bbox(board: &Board) -> Box2I {
     let max_error = board.design.max_error;
     let mut bbox = Box2I::default();

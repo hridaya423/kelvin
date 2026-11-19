@@ -56,7 +56,6 @@ fn draw(request: &Request) -> Result<Preview, String> {
     preview.ok_or_else(|| "the item draws nothing".to_string())
 }
 
-/// `kelvin render`: a PNG of one library symbol or footprint.
 pub fn run(args: &[String]) -> Outcome {
     let result = parse(args).and_then(|request| {
         let preview = draw(&request)?;

@@ -9,7 +9,6 @@ use super::select::{Modifiers, Picked, apply};
 use crate::theme::{motion, radius, space, text as ty};
 use kelvin_render::Emphasis;
 
-/// `doSelectionMenu`'s `limit`.
 const MAX_ITEMS: usize = 100;
 const MENU_W: f32 = 320.0;
 const VISIBLE_ROWS: f32 = 14.0;
@@ -38,7 +37,6 @@ impl Menu {
     }
 }
 
-/// `TA_CHOICE_MENU_UPDATE`: the pointed item, or every item for "Select All", draws brightened.
 fn point_at(s: &mut State, choice: Option<Choice>) {
     let Some(menu) = s.tools.select.clarify.as_mut() else { return };
     if menu.pointed == choice {
@@ -63,7 +61,6 @@ fn point_at(s: &mut State, choice: Option<Choice>) {
     scene.dim_normal = true;
 }
 
-/// `TA_CHOICE_MENU_CHOICE`.
 fn choose(s: &mut State, choice: Choice) {
     let Some(menu) = s.tools.select.clarify.as_mut() else { return };
     match choice {
@@ -84,7 +81,6 @@ fn choose(s: &mut State, choice: Choice) {
     }
 }
 
-/// The keys of the open menu: the numbers, A, M, the arrows, Enter, and Escape to close it.
 pub fn on_key(s: &mut State, ev: &KeyEvent) -> bool {
     let Some(menu) = &s.tools.select.clarify else { return false };
     let count = menu.count();
@@ -145,7 +141,6 @@ fn entry(s: &State, choice: Choice, label: String, cap: Option<String>) -> El {
         .children(cap.map(|k| caps(c, &[k])))
 }
 
-/// The menu, opened at the press and kept inside the canvas.
 pub fn view(s: &State, menu: &Menu) -> El {
     let c = &s.theme.c;
     let count = menu.count();

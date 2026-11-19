@@ -8,7 +8,6 @@ use crate::sch::field::{Field, MANDATORY_FIELDS};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, SymbolLib};
 use crate::sch::shape::Shape;
 
-/// `LIB_SYMBOL::Flatten` of a symbol of `lib`.
 pub fn flatten(lib: &SymbolLib, symbol: &LibSymbol) -> LibSymbol {
     if !symbol.is_derived {
         return symbol.clone();
@@ -47,7 +46,6 @@ pub fn flatten(lib: &SymbolLib, symbol: &LibSymbol) -> LibSymbol {
     out
 }
 
-/// The fields, keywords and footprint filters that a derived symbol sets over its parent.
 fn inherit(out: &mut LibSymbol, derived: &LibSymbol) {
     for id in MANDATORY_FIELDS {
         if let Some(field) = derived.field(id)
@@ -72,7 +70,6 @@ fn inherit(out: &mut LibSymbol, derived: &LibSymbol) {
     }
 }
 
-/// `SCH_SHAPE::compare( aOther, EQUALITY )`, the order of `SCH_ITEM::cmp_items`.
 fn shape_cmp(a: &Shape, b: &Shape) -> Ordering {
     a.unit
         .cmp(&b.unit)
@@ -83,7 +80,6 @@ fn shape_cmp(a: &Shape, b: &Shape) -> Ordering {
         .then_with(|| a.compare_geometry(b))
 }
 
-/// The shapes of a symbol in a `std::set<const SCH_ITEM*, SCH_ITEM::cmp_items>`: sorted, one of each equal group.
 fn shape_set(symbol: &LibSymbol) -> Vec<&Shape> {
     let mut set: Vec<&Shape> = Vec::new();
     for item in &symbol.items {
@@ -103,7 +99,6 @@ fn pins(symbol: &LibSymbol) -> impl Iterator<Item = &Pin> {
     })
 }
 
-/// `LIB_SYMBOL::GetPin( aNumber, aUnit, aBodyStyle )`.
 fn get_pin<'s>(symbol: &'s LibSymbol, number: &str, unit: i32, body_style: i32) -> Option<&'s Pin> {
     pins(symbol).find(|pin| {
         (unit == 0 || pin.unit == 0 || pin.unit == unit)
@@ -112,12 +107,10 @@ fn get_pin<'s>(symbol: &'s LibSymbol, number: &str, unit: i32, body_style: i32) 
     })
 }
 
-/// `LIB_SYMBOL::GetField` by id for a mandatory field, else by name.
 fn matching_field<'s>(symbol: &'s LibSymbol, field: &Field) -> Option<&'s Field> {
     if field.id.is_mandatory() { symbol.field(field.id) } else { symbol.field_by_name(&field.display_name()) }
 }
 
-/// `aFlattened.Compare( aSchematic, EQUALITY | ERC ) == 0`.
 pub fn matches(flattened: &LibSymbol, schematic: &LibSymbol) -> bool {
     if flattened.power != schematic.power || flattened.unit_count != schematic.unit_count {
         return false;
@@ -146,7 +139,6 @@ pub fn matches(flattened: &LibSymbol, schematic: &LibSymbol) -> bool {
         && flattened.body_style_names == schematic.body_style_names
 }
 
-/// Whether `CheckDuplicatePins` reports a pin number that two pins of the symbol share.
 pub fn has_duplicate_pins(symbol: &LibSymbol) -> bool {
     let pins: Vec<&Pin> = pins(symbol).collect();
     let mut logical: Vec<(usize, String)> = Vec::new();

@@ -19,7 +19,6 @@ use super::super::layer::{PcbLayerId, F_CU, PCB_LAYER_ID_COUNT, UNDEFINED_LAYER}
 use super::code::DrcCode;
 use super::describe::{item_description, item_map, item_position};
 
-/// `MARKER_BASE::MARKER_T`, with the values that `SerializeToString` prints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MarkerType {
     Drc = 2,
@@ -28,27 +27,22 @@ pub enum MarkerType {
     Parity = 5,
 }
 
-/// The layer that a test gives `ReportViolation`: a board layer, or `LAYER_DRAWINGSHEET`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MarkerLayer {
     Board(PcbLayerId),
     DrawingSheet,
 }
 
-/// The rule that a violation breaks: `DRC_ITEM::m_violatingRule`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViolatingRule {
     pub name: String,
     pub severity: Severity,
-    /// `DRC_RULE::IsImplicit`.
     pub implicit: bool,
 }
 
-/// A `DRC_ITEM` with its `PCB_MARKER`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Violation {
     pub code: DrcCode,
-    /// `m_errorMessage`; empty for the title of the code.
     pub message: String,
     pub items: Vec<Kiid>,
     pub rule: Option<ViolatingRule>,
@@ -59,17 +53,14 @@ pub struct Violation {
 }
 
 impl Violation {
-    /// `DRC_ITEM::Create` and `PCB_MARKER( aItem, aPosition, aLayer )`.
     pub fn new(code: DrcCode, items: Vec<Kiid>, position: V2, layer: MarkerLayer) -> Violation {
         Violation { code, message: String::new(), items, rule: None, position, layer, excluded: false, comment: String::new() }
     }
 
-    /// `RC_ITEM::SetErrorDetail`: the title, a space, and the detail.
     pub fn set_error_detail(&mut self, detail: &str) {
         self.message = format!("{} {detail}", self.code.title());
     }
 
-    /// `RC_ITEM::GetErrorMessage`.
     pub fn error_message(&self) -> &str {
         if self.message.is_empty() { self.code.title() } else { &self.message }
     }
@@ -82,7 +73,6 @@ impl Violation {
         self.items.get(1).copied().unwrap_or(Kiid::NIL)
     }
 
-    /// The marker type that the `PCB_MARKER` constructor gives.
     pub fn marker_type(&self) -> MarkerType {
         use DrcCode::*;
         match (self.layer, self.code) {
@@ -95,7 +85,6 @@ impl Violation {
         }
     }
 
-    /// `PCB_MARKER::m_layer`: the test's layer, F.Cu for a drawing sheet marker.
     fn marker_layer(&self) -> PcbLayerId {
         match self.layer {
             MarkerLayer::Board(layer) => layer,
@@ -103,7 +92,6 @@ impl Violation {
         }
     }
 
-    /// `PCB_MARKER::GetSeverity`.
     pub fn severity(&self, design: &BoardDesignSettings) -> Severity {
         if self.excluded {
             return Severity::Exclusion;
@@ -118,12 +106,10 @@ impl Violation {
         }
     }
 
-    /// `MARKER_BASE::IsTreatedAsExcluded`: excluded by the user, or by a rule of severity `exclusion`.
     pub fn is_treated_as_excluded(&self, design: &BoardDesignSettings) -> bool {
         self.excluded || self.severity(design) == Severity::Exclusion
     }
 
-    /// `DRC_ITEM::GetViolatingRuleDesc( false )`.
     pub fn violating_rule_desc(&self) -> String {
         match &self.rule {
             Some(rule) => format!("Rule: {}", rule.name),
@@ -131,7 +117,6 @@ impl Violation {
         }
     }
 
-    /// `PCB_MARKER::SerializeToString`.
     pub fn serialize(&self) -> String {
         use DrcCode::*;
         let key = self.code.settings_key();
@@ -152,7 +137,6 @@ impl Violation {
         }
     }
 
-    /// `PCB_MARKER::DeserializeFromString`; `None` for an unknown settings key.
     pub fn deserialize(data: &str) -> Option<Violation> {
         use DrcCode::*;
         let props = wx_split(data, '|');
@@ -184,7 +168,6 @@ impl Violation {
     }
 }
 
-/// `LayerName`: the canonical name, "undefined" for no layer.
 fn layer_name(layer: PcbLayerId) -> String {
     if layer == UNDEFINED_LAYER { "undefined".to_string() } else { layer.name() }
 }
@@ -193,7 +176,6 @@ fn marker_layer_named(name: &str) -> PcbLayerId {
     (0..PCB_LAYER_ID_COUNT).map(PcbLayerId).find(|&layer| layer.name() == name).unwrap_or(F_CU)
 }
 
-/// `strtol( text, nullptr, 10 )` cast to `int`.
 fn strtol(text: &str) -> i32 {
     let text = text.trim_start();
     let (sign, digits) = match text.as_bytes().first() {
@@ -208,7 +190,6 @@ fn strtol(text: &str) -> i32 {
     (sign * value) as i32
 }
 
-/// `wxSplit( aStr, aSep )` with its default escape character `\`.
 fn wx_split(text: &str, separator: char) -> Vec<String> {
     let mut parts = Vec::new();
     let mut current = String::new();
@@ -234,9 +215,6 @@ fn wx_split(text: &str, separator: char) -> Vec<String> {
     parts
 }
 
-/// The exclusions that kicad-cli applies, with their comments: `ResolveDRCExclusions( true )` of `LoadBoard`
-/// makes a marker for each project exclusion whose items exist, and `RecordDRCExclusions` of the DRC job
-/// serializes those markers again.
 pub fn effective_exclusions(board: &ExprBoard) -> BTreeMap<String, String> {
     let design = board.design;
     let mut recorded = BTreeMap::new();
@@ -251,7 +229,6 @@ pub fn effective_exclusions(board: &ExprBoard) -> BTreeMap<String, String> {
     recorded
 }
 
-/// `BOARD::ResolveDRCExclusions( false )` on the markers of a run.
 pub fn resolve_exclusions(violations: &mut [Violation], exclusions: &BTreeMap<String, String>) {
     let mut unconnected: BTreeSet<&String> = exclusions.keys().collect();
     for violation in violations.iter_mut() {
@@ -262,8 +239,6 @@ pub fn resolve_exclusions(violations: &mut [Violation], exclusions: &BTreeMap<St
     }
 }
 
-/// The exclusion of a marker by its serialized text. An unconnected items marker matches the first exclusion that
-/// starts with its first three fields, and each such exclusion serves one marker (`unconnected` holds the ones left).
 pub fn matching_exclusion<'a>(serialized: &str, exclusions: &'a BTreeMap<String, String>, unconnected: &mut BTreeSet<&'a String>) -> Option<&'a String> {
     if !serialized.contains("unconnected_items") {
         return exclusions.get_key_value(serialized).map(|(key, _)| key);
@@ -276,7 +251,6 @@ pub fn matching_exclusion<'a>(serialized: &str, exclusions: &'a BTreeMap<String,
     found
 }
 
-/// The search prefix of `FindByFirstNFields`.
 fn first_fields(text: &str, delimiter: char, n: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut count = 0;
@@ -290,12 +264,10 @@ fn first_fields(text: &str, delimiter: char, n: usize) -> String {
     if count == n { chars[..pos - 1].iter().collect() } else { text.to_string() }
 }
 
-/// `RPT_SEVERITY_*` bits that a report includes.
 pub const SEVERITY_ERROR: i32 = Severity::Error as i32;
 pub const SEVERITY_WARNING: i32 = Severity::Warning as i32;
 pub const SEVERITY_EXCLUSION: i32 = Severity::Exclusion as i32;
 
-/// The three `DRC_ITEMS_PROVIDER`s of the DRC job, after `SetSeverities`: indices into the run's violations.
 pub struct Providers {
     pub markers: Vec<usize>,
     pub ratsnest: Vec<usize>,
@@ -319,7 +291,6 @@ impl Providers {
     }
 }
 
-/// `RC_ITEM::getSeverityString`.
 fn severity_string(severity: Severity) -> &'static str {
     match severity {
         Severity::Error => "error",
@@ -332,7 +303,6 @@ fn severity_string(severity: Severity) -> &'static str {
     }
 }
 
-/// `formatSeverities`.
 fn format_severities(severities: i32) -> String {
     let names: Vec<&str> = [(SEVERITY_ERROR, "Errors"), (SEVERITY_WARNING, "Warnings"), (SEVERITY_EXCLUSION, "Exclusions")]
         .into_iter()
@@ -342,7 +312,6 @@ fn format_severities(severities: i32) -> String {
     if names.is_empty() { "None".to_string() } else { names.join(", ") }
 }
 
-/// What the writers of `DRC_REPORT` read: the board, its item map, the board's own uuid, and the report units.
 pub struct ReportContext<'a> {
     pub board: &'a ExprBoard<'a>,
     pub units: EdaUnits,
@@ -352,7 +321,6 @@ pub struct ReportContext<'a> {
     items: HashMap<Kiid, ItemId>,
 }
 
-/// An item that a report line names.
 enum Named {
     Board,
     Item(ItemId),
@@ -377,8 +345,6 @@ impl<'a> ReportContext<'a> {
         }
     }
 
-    /// `ResolveItem` and `GetItemDescription( frame, true )` of a marker list: empty for an item that the board does
-    /// not hold.
     pub fn item_text(&self, uuid: Kiid) -> String {
         self.lookup(uuid).map(|named| self.description(&named)).unwrap_or_default()
     }
@@ -394,7 +360,6 @@ impl<'a> ReportContext<'a> {
         message_text_from_value(&PCB_IU_SCALE, self.units, value as f64, true, EdaDataType::Distance)
     }
 
-    /// `RC_ITEM::ShowReport`.
     fn show_report(&self, violation: &Violation, severity: Severity) -> String {
         let excluded = violation.is_treated_as_excluded(self.board.design);
         let mut severity = severity_string(severity).to_string();
@@ -420,7 +385,6 @@ impl<'a> ReportContext<'a> {
         msg
     }
 
-    /// `DRC_REPORT::WriteTextReport`.
     pub fn text_report(&self, violations: &[Violation], providers: &Providers, severities: i32) -> String {
         let design = self.board.design;
         let mut out = String::new();
@@ -456,7 +420,6 @@ impl<'a> ReportContext<'a> {
         out
     }
 
-    /// `RC_ITEM::GetJsonViolation`.
     fn json_violation(&self, out: &mut Json, violation: &Violation, severity: Severity) {
         let excluded = violation.is_treated_as_excluded(self.board.design);
         out.open('{');
@@ -502,7 +465,6 @@ impl<'a> ReportContext<'a> {
         out.close('}');
     }
 
-    /// `DRC_REPORT::WriteJsonReport`: nlohmann's object keys are sorted, and the indent is four spaces.
     pub fn json_report(&self, violations: &[Violation], providers: &Providers, severities: i32) -> String {
         let design = self.board.design;
         let mut out = Json::default();
@@ -563,7 +525,6 @@ impl<'a> ReportContext<'a> {
     }
 }
 
-/// `EDA_UNIT_UTILS::GetLabel`.
 fn units_label(units: EdaUnits) -> &'static str {
     match units {
         EdaUnits::Inch => "in",
@@ -572,12 +533,10 @@ fn units_label(units: EdaUnits) -> &'static str {
     }
 }
 
-/// `nlohmann::json::dump( 4 )` as the report writer drives it: one value per line, empty arrays as `[]`.
 #[derive(Default)]
 struct Json {
     text: String,
     depth: usize,
-    /// Whether the open container has a member yet.
     filled: Vec<bool>,
 }
 
@@ -627,7 +586,6 @@ impl Json {
         self.text.push_str(text);
     }
 
-    /// `serializer::dump_escaped` without `ensure_ascii`.
     fn string(&mut self, value: &str) {
         self.text.push('"');
         for c in value.chars() {
@@ -649,7 +607,6 @@ impl Json {
     }
 }
 
-/// `serializer::dump_float`: the shortest digits, then `format_buffer` with exponents from -4 to 15.
 pub fn json_number(value: f64) -> String {
     if !value.is_finite() {
         return "null".to_string();

@@ -38,7 +38,6 @@ pub enum PcadLayerType {
     Plane,
 }
 
-/// `TLAYER`.
 #[derive(Debug, Clone)]
 pub struct Layer {
     pub kicad_layer: PcbLayerId,
@@ -47,7 +46,6 @@ pub struct Layer {
     pub has_content: bool,
 }
 
-/// `PCAD_CALLBACKS`, which `PCAD_PCB` implements: its layer map and its net list.
 pub struct Callbacks<'a> {
     pub layers: &'a BTreeMap<i64, Layer>,
     pub nets: &'a [PcadNet],
@@ -70,13 +68,11 @@ impl Callbacks<'_> {
         Ok(self.layer(pcad_layer)?.net_name_ref.clone())
     }
 
-    /// `PCAD_PCB::GetNetCode`.
     pub fn net_code(&self, name: &str) -> i32 {
         self.nets.iter().find(|net| net.name == name).map_or(0, |net| net.net_code)
     }
 }
 
-/// What every parse reads besides its node: the document, the callbacks, the default unit and the conversion.
 pub struct Ctx<'a> {
     pub doc: &'a XDoc,
     pub cb: Callbacks<'a>,
@@ -92,7 +88,6 @@ impl Ctx<'_> {
         set_width(&self.doc.content(node), self.units, width, PCB);
     }
 
-    /// The trimmed name attribute of a `netNameRef` child, and its net code.
     pub fn net_name_ref(&self, node: usize, base: &mut Base) {
         if let Some(net) = self.doc.find(node, "netNameRef") {
             let mut value = String::new();
@@ -103,7 +98,6 @@ impl Ctx<'_> {
     }
 }
 
-/// `PCAD_PCB_COMPONENT`.
 #[derive(Debug, Clone)]
 pub struct Base {
     pub obj_type: char,
@@ -142,7 +136,6 @@ impl Base {
     }
 }
 
-/// `PCAD_LINE`.
 #[derive(Debug, Clone)]
 pub struct PcadLine {
     pub base: Base,
@@ -219,7 +212,6 @@ impl PcadLine {
     }
 }
 
-/// `PCAD_ARC`.
 #[derive(Debug, Clone)]
 pub struct PcadArc {
     pub base: Base,
@@ -293,8 +285,6 @@ impl PcadArc {
         self.base.kicad_layer = flip_layer(board, self.base.kicad_layer);
     }
 
-    /// `PCAD_ARC::AddToBoard`. Kept KiCad bug: `SetCenter` of a circle sets its start, which `SetStart` then
-    /// overwrites, so a full circle has no radius.
     fn add_to_board(&self, board: &mut Board, footprint: Option<&mut Footprint>) {
         let is_circle = self.angle == ANGLE_360;
         let mut arc = Shape::new(if is_circle { ShapeType::Circle } else { ShapeType::Arc });
@@ -319,7 +309,6 @@ impl PcadArc {
     }
 }
 
-/// `PCAD_TEXT`.
 #[derive(Debug, Clone)]
 pub struct PcadText {
     pub base: Base,
@@ -347,8 +336,6 @@ impl PcadText {
         Ok(PcadText { base })
     }
 
-    /// `PCAD_TEXT::AddToBoard`. Kept KiCad behaviour: the text goes to the board even inside a footprint, at its
-    /// position in the footprint.
     fn add_to_board(&self, board: &mut Board) {
         let name = &self.base.name;
         let mut text = Text::new_on_board();
@@ -375,7 +362,6 @@ pub enum PolygonKind {
     Keepout,
 }
 
-/// `PCAD_POLYGON` and its kinds.
 #[derive(Debug, Clone)]
 pub struct PcadPolygon {
     pub base: Base,
@@ -410,7 +396,6 @@ impl PcadPolygon {
         }
     }
 
-    /// `FormPolygon`: the `pt` children of `node`.
     pub fn form_polygon(ctx: &Ctx, node: usize, polygon: &mut Vec<(f64, f64)>) {
         let doc = ctx.doc;
         let mut at = doc.find(node, "pt");
@@ -429,7 +414,6 @@ impl PcadPolygon {
         }
     }
 
-    /// The `Parse` of each kind; `false` where KiCad drops the item.
     pub fn parse(&mut self, ctx: &Ctx, node: usize, kind: PolygonKind) -> bool {
         let doc = ctx.doc;
         match kind {
@@ -535,13 +519,11 @@ impl PcadPolygon {
     }
 }
 
-/// `BOARD_CONNECTED_ITEM::SetNetCode` on a board item: net 0 off copper, -1 for a code without a net.
 pub fn connected_net(board: &Board, code: i32, on_copper: bool) -> i32 {
     let code = if on_copper { code } else { 0 };
     if code >= 0 && (code as usize) < board.nets.len() { code } else { -1 }
 }
 
-/// An item of `PCAD_COMPONENTS_ARRAY`.
 #[derive(Debug, Clone)]
 pub enum Component {
     Footprint(Box<PcadFootprint>),
@@ -586,7 +568,6 @@ impl Component {
         }
     }
 
-    /// `AddToBoard`, with the footprint that a footprint's item goes into.
     pub fn add_to_board(&mut self, board: &mut Board, footprint: Option<&mut Footprint>) {
         match self {
             Component::Line(line) => line.add_to_board(board, footprint.as_deref()),

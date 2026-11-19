@@ -11,7 +11,6 @@ fn is_default_variant(name: &str) -> bool {
 }
 
 impl Footprint {
-    /// `GetField( name )->GetText()`, with the canonical names of the mandatory fields.
     pub fn field_text(&self, name: &str) -> Option<&str> {
         self.fields.iter().find(|f| f.name() == name).map(|f| f.text.base.text.as_str())
     }
@@ -20,7 +19,6 @@ impl Footprint {
         self.layer == B_CU
     }
 
-    /// `GetSide` on a board that is not a footprint holder.
     pub fn side(&self) -> PcbLayerId {
         let side_specific = Lset::of(&[
             B_SILKS, B_MASK, B_ADHES, B_PASTE, B_CRTYD, B_FAB, F_SILKS, F_MASK, F_ADHES, F_PASTE, F_CRTYD, F_FAB,
@@ -44,7 +42,6 @@ impl Footprint {
         self.attributes & FP_EXCLUDE_FROM_POS_FILES != 0
     }
 
-    /// `GetVariant`: the map compares names without case.
     pub fn variant(&self, name: &str) -> Option<&FootprintVariant> {
         let lower = name.to_lowercase();
         self.variants.iter().find(|v| v.name.to_lowercase() == lower)
@@ -71,7 +68,6 @@ impl Footprint {
         self.variant(variant).map_or(self.is_excluded_from_pos_files(), |v| v.excluded_from_pos_files)
     }
 
-    /// `GetFieldValueForVariant`.
     pub fn field_value_for_variant(&self, variant: &str, field: &str) -> String {
         if !is_default_variant(variant) {
             if let Some(value) = self.variant(variant).and_then(|v| v.fields.get(field)) {

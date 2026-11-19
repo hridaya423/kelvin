@@ -40,7 +40,6 @@ pub const SCH_SHEET_T: i32 = 73;
 const DEFAULT_NOCONNECT_SIZE: i32 = 48 * MILS;
 const TARGET_PIN_RADIUS: i32 = 15 * MILS;
 
-/// `int( aItem->Type() )`, the first coordinate of the screen's R-tree.
 pub fn kicad_type(item: &SchItem) -> i32 {
     SCH_SHAPE_T + item.type_rank() as i32
 }
@@ -53,7 +52,6 @@ fn point_box(p: V2) -> Box2I {
     Box2I::new(p, V2L::new(0, 0))
 }
 
-/// `EDA_SHAPE::getBoundingBox` for a shape in its own coordinates.
 pub fn shape_bbox(shape: &Shape) -> Box2I {
     let mut bbox = Box2I::default();
     match shape.kind {
@@ -132,7 +130,6 @@ pub(super) fn text_box_bbox(text_box: &TextBox) -> Box2I {
     shape_bbox(&shape)
 }
 
-/// `SCH_TEXT::GetBoundingBox`.
 pub(super) fn text_bbox(text: &EdaText, shown: &str, ctx: &PlotContext, metrics: &crate::font::Metrics) -> Box2I {
     let mut bbox = eda_text::text_box(text, shown, ctx.render.default_font(), -1, metrics);
     if text.angle != 0.0 {
@@ -145,7 +142,6 @@ pub(super) fn text_bbox(text: &EdaText, shown: &str, ctx: &PlotContext, metrics:
     bbox
 }
 
-/// `PIN_LAYOUT_CACHE::recomputeExtentsCache`.
 fn pin_text_extents(text: &str, size: i32, font: &Font) -> V2 {
     let measure = |text: &str| {
         font.string_boundary_limits(text, V2::new(size, size), pen_size_for_normal(size), false, false, &Metrics::DEFAULT)
@@ -163,7 +159,6 @@ fn pin_text_extents(text: &str, size: i32, font: &Font) -> V2 {
     measure(text)
 }
 
-/// The name and number boxes of `GetPinBoundingBox` for a pin outside a schematic, before the pin orientation.
 fn pin_text_boxes(pin: &Pin, lib: &LibSymbol, font: &Font) -> Vec<Box2I> {
     let mut boxes = Vec::new();
     if !pin.visible {
@@ -195,8 +190,6 @@ fn pin_text_boxes(pin: &Pin, lib: &LibSymbol, font: &Font) -> Vec<Box2I> {
     boxes
 }
 
-/// `PIN_LAYOUT_CACHE::GetPinBoundingBox( false, aIncludeNameAndNumber, false )` of a library pin, which is dangling.
-/// `texts` holds the parent symbol and the font of the name and number when they count.
 fn pin_bbox(pin: &Pin, texts: Option<(&LibSymbol, &Font)>) -> Box2I {
     let deco_size = pin.number_text_size / 2;
     let int_deco_size = if pin.name_text_size != 0 { pin.name_text_size / 2 } else { pin.number_text_size / 2 };
@@ -262,8 +255,6 @@ fn lib_item_selected(unit: i32, body_style: i32, item_unit: i32, item_body_style
     !(item_unit > 0 && unit > 0 && unit != item_unit) && !(item_body_style > 0 && body_style > 0 && body_style != item_body_style)
 }
 
-/// `LIB_SYMBOL::GetBodyBoundingBox( aUnit, aBodyStyle, true, false )`.
-/// `SCH_PIN::GetPinRoot` of a library pin.
 fn pin_root(pin: &Pin) -> V2 {
     match pin.orientation {
         PinOrientation::Right => pin.position + V2::new(pin.length, 0),
@@ -273,7 +264,6 @@ fn pin_root(pin: &Pin) -> V2 {
     }
 }
 
-/// `LIB_SYMBOL::GetBodyBoundingBox` without private items.
 pub fn lib_body_bbox(lib: &LibSymbol, unit: i32, body_style: i32, include_pins: bool, ctx: &PlotContext) -> Box2I {
     let mut bbox = Box2I::default();
     let metrics = crate::font::Metrics::DEFAULT;
@@ -305,8 +295,6 @@ pub fn lib_body_bbox(lib: &LibSymbol, unit: i32, body_style: i32, include_pins: 
     bbox
 }
 
-/// `LIB_SYMBOL::GetUnitBoundingBox( aUnit, aBodyStyle, aIgnoreHiddenFields, true )` of a symbol that is not derived,
-/// outside a schematic. `font` is the font that measures pin names and numbers.
 pub fn lib_unit_bbox(lib: &LibSymbol, unit: i32, body_style: i32, ignore_hidden_fields: bool, font: &Font, ctx: &PlotContext) -> Box2I {
     let mut bbox = Box2I::default();
     for field in &lib.fields {
@@ -334,7 +322,6 @@ pub fn lib_unit_bbox(lib: &LibSymbol, unit: i32, body_style: i32, ignore_hidden_
     bbox
 }
 
-/// `LIB_SYMBOL::GetDummy()->GetBodyBoundingBox`: a 400 mil square and the text `??`.
 fn dummy_body_bbox(ctx: &PlotContext) -> Box2I {
     let mut square = Shape::new(ShapeKind::Rectangle, crate::kiid::Kiid::NIL);
     square.start = V2::new(-200 * MILS, 200 * MILS);
@@ -346,8 +333,6 @@ fn dummy_body_bbox(ctx: &PlotContext) -> Box2I {
     bbox
 }
 
-/// `SCH_SYMBOL::doGetBoundingBox( aIncludePins, false )`. `lib` is `m_part`: `None` before the screen links library
-/// symbols.
 pub fn symbol_body_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, unit: i32, include_pins: bool, ctx: &PlotContext) -> Box2I {
     let body = match lib {
         Some(lib) => lib_body_bbox(lib, unit, symbol.body_style, include_pins, ctx),
@@ -361,7 +346,6 @@ pub fn symbol_body_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, unit: i32, inc
     bbox
 }
 
-/// `SCH_SYMBOL::GetBoundingBox`.
 pub fn symbol_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, unit: i32, ctx: &PlotContext) -> Box2I {
     let mut bbox = symbol_body_bbox(symbol, lib, unit, true, ctx);
     for field in &symbol.fields {
@@ -373,7 +357,6 @@ pub fn symbol_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, unit: i32, ctx: &Pl
     bbox
 }
 
-/// `SCH_HIERLABEL::GetBodyBoundingBox`, which a sheet pin shares, with `text_box` from `EDA_TEXT::GetTextBox`.
 pub(super) fn hier_body_bbox(text: &EdaText, text_box: Box2I, ctx: &PlotContext) -> Box2I {
     let pen = effective_text_pen_width(text, 0);
     let margin = ki_round(ctx.settings.text_offset_ratio * text.size.y as f64);
@@ -408,7 +391,6 @@ pub(super) fn hier_body_bbox(text: &EdaText, text_box: Box2I, ctx: &PlotContext)
     b
 }
 
-/// `SCH_LABEL_BASE::GetBoundingBox`.
 fn label_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
     let mut bbox = label_body_bbox(label, ctx);
     for field in &label.fields {
@@ -425,18 +407,15 @@ fn label_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
     bbox
 }
 
-/// `EDA_TEXT::GetTextBox` of a label's text.
 pub(crate) fn label_text_box(label: &Label, shown: &str, ctx: &PlotContext) -> Box2I {
     eda_text::text_box(&label.text, shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics)
 }
 
-/// `GetBodyBoundingBox` of a label: the label without its fields.
 fn label_body_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
     let shown = crate::sch::plot::label::label_shown_text(label, ctx);
     label_body_bbox_of(label, label_text_box(label, &shown, ctx), ctx)
 }
 
-/// `GetBodyBoundingBox` of a label whose text box is `text_box`.
 pub(super) fn label_body_bbox_of(label: &Label, text_box: Box2I, ctx: &PlotContext) -> Box2I {
     let text = &label.text;
     match label.kind {
@@ -469,7 +448,6 @@ pub(super) fn label_body_bbox_of(label: &Label, text_box: Box2I, ctx: &PlotConte
     }
 }
 
-/// `SCH_SHEET::GetBodyBoundingBox`.
 pub(super) fn sheet_body_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
     let mut bbox = Box2I::new(sheet.position, V2L::new(sheet.size.x as i64, sheet.size.y as i64));
     bbox.set_end(sheet.position + V2::new(sheet.size.x.max(0), sheet.size.y));
@@ -478,7 +456,6 @@ pub(super) fn sheet_body_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
     bbox
 }
 
-/// `SCH_SHEET::GetBoundingBox`.
 pub(super) fn sheet_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
     let mut bbox = sheet_body_bbox(sheet, ctx);
     for field in &sheet.fields {
@@ -488,9 +465,6 @@ pub(super) fn sheet_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
     bbox
 }
 
-/// `SCH_ITEM::GetPenWidth` when the parser appends the item. A new item's connectivity is clean and it has no
-/// connection yet, so a wire, bus or bus entry without a stroke width takes the width of the default net class, -1 when
-/// that class has none.
 pub fn load_pen_width(item: &SchItem, ctx: &PlotContext) -> i32 {
     match item {
         SchItem::Line(line) => {
@@ -522,8 +496,6 @@ pub fn load_pen_width(item: &SchItem, ctx: &PlotContext) -> i32 {
     }
 }
 
-/// `GetBoundingBox` of a screen item. `linked` is false while symbols have no library symbol, as when the parser
-/// appends them.
 pub fn item_bbox(item: &SchItem, linked: bool, ctx: &PlotContext) -> Box2I {
     match item {
         SchItem::Line(line) => {

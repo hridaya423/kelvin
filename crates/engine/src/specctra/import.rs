@@ -31,7 +31,6 @@ use super::{ParseError, SpecctraDb};
 pub enum SessionError {
     Parse(ParseError),
     MissingSection(&'static str),
-    /// `FOOTPRINT::SetOrientation` of a footprint that holds a graphic whose rotation is not ported.
     UnportedRotation(String),
 }
 
@@ -47,10 +46,6 @@ impl fmt::Display for SessionError {
 
 impl std::error::Error for SessionError {}
 
-/// `DSN::ImportSpecctraSession`: the session's placement and routes replace the board's footprint positions and its
-/// unlocked tracks and vias. The board's connectivity is built at the end, as KiCad does (`BuildConnectivity`), which gives a free via and the tracks
-/// that it joins the net of the zone or pad that they touch. Returns the number of skipped session items, which KiCad reports as "%d session item(s)
-/// were skipped due to unresolved reference, layer, or padstack.".
 pub fn import_specctra_session(board: &mut Board, project: Option<&ProjectFile>, text: &str) -> Result<usize, SessionError> {
     let mut db = SpecctraDb::default();
     db.load_session(text).map_err(SessionError::Parse)?;
@@ -60,7 +55,6 @@ pub fn import_specctra_session(board: &mut Board, project: Option<&ProjectFile>,
     Ok(skipped)
 }
 
-/// `scale`: a session distance in units of `resolution` to internal units.
 fn scale(distance: f64, resolution: &UnitRes) -> i32 {
     let factor = match resolution.units {
         T::mil => 25.4e3,
@@ -72,12 +66,10 @@ fn scale(distance: f64, resolution: &UnitRes) -> i32 {
     ki_round(factor * distance / f64::from(resolution.value))
 }
 
-/// `mapPt`: y grows downwards on the board.
 fn map_pt(point: Point, resolution: &UnitRes) -> V2 {
     V2::new(scale(point.x, resolution), -scale(point.y, resolution))
 }
 
-/// The session layer of an item is unknown: `THROW_IO_ERROR`, which `skipOnError` counts.
 struct SkippedItem;
 
 struct SessionImporter<'a> {
@@ -88,12 +80,10 @@ struct SessionImporter<'a> {
 }
 
 impl SessionImporter<'_> {
-    /// `SPECCTRA_DB::findLayerName`.
     fn find_layer_name(&self, layer_name: &str) -> Result<usize, SkippedItem> {
         self.layer_ids.iter().position(|name| name == layer_name).ok_or(SkippedItem)
     }
 
-    /// `SPECCTRA_DB::makeTRACK`.
     fn make_track(&self, wire: &Wire, path: &Path, point_index: usize, net_code: i32) -> Result<BoardTrack, SkippedItem> {
         let layer_ndx = self.find_layer_name(&path.layer_id)?;
         Ok(BoardTrack::Track(Track {
@@ -110,7 +100,6 @@ impl SessionImporter<'_> {
         }))
     }
 
-    /// `SPECCTRA_DB::makeARC`: the third vertex is the centre.
     fn make_arc(&self, wire: &Wire, qarc: &Qarc, net_code: i32) -> Result<BoardTrack, SkippedItem> {
         let layer_ndx = self.find_layer_name(&qarc.layer_id)?;
         let start = map_pt(qarc.vertex[0], self.route_resolution);
@@ -129,8 +118,6 @@ impl SessionImporter<'_> {
         }))
     }
 
-    /// `SPECCTRA_DB::makeVIA`. The drill sits in the padstack name between the colon and the last `_`, as the DSN
-    /// export writes it; a drill equal to the default net class drill becomes the undefined drill.
     fn make_via(&self, wire_via: &WireVia, padstack: &Padstack, point: Point, net_code: i32, via_drill_default: i32) -> Result<BoardTrack, SkippedItem> {
         let padstack_id = &padstack.padstack_id;
         let mut drill_diam_iu = -1;
@@ -191,7 +178,6 @@ impl SessionImporter<'_> {
     }
 }
 
-/// `fast_float::from_chars` with `skip_white_space`: the number at the start of `text`, or 0 when there is none.
 fn leading_float(text: &str) -> f64 {
     let text = text.trim_start();
     let bytes = text.as_bytes();
@@ -219,7 +205,6 @@ fn leading_float(text: &str) -> f64 {
     text[..end].parse().unwrap_or(0.0)
 }
 
-/// `BOARD::FindNet( aNetName )`: the net code, or 0 when the board has no such net.
 fn find_net(board: &Board, net_name: &str) -> i32 {
     board.nets.iter().position(|name| name == net_name).map_or(0, |code| code as i32)
 }
@@ -232,8 +217,6 @@ fn is_locked(track: &BoardTrack, locked_by_group: &HashSet<Kiid>) -> bool {
     own || locked_by_group.contains(&track.uuid())
 }
 
-/// `SPECCTRA_DB::FromSESSION`. A wire or via whose layer or padstack does not resolve, and a place whose reference
-/// names no footprint, are skipped and counted.
 fn from_session(board: &mut Board, project: Option<&ProjectFile>, session: &Session) -> Result<usize, SessionError> {
     let route = session.route.as_ref().ok_or(SessionError::MissingSection("routes"))?;
     let library = route.library.as_ref().ok_or(SessionError::MissingSection("library_out"))?;

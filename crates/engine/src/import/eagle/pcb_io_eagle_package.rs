@@ -27,7 +27,6 @@ const RECT_CHAMFER_ALL: i32 = 15;
 const ZONE_CONNECTION_FULL: i32 = 2;
 
 impl PcbIoEagle {
-    /// `makeFootprint`.
     pub(super) fn make_footprint(&mut self, package: &XmlNode, pkg_name: &str) -> Result<Footprint> {
         let mut footprint = Footprint::new();
         footprint.fpid = LibId::parse(pkg_name);
@@ -313,7 +312,6 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    /// `packageHole`. With `center`, the footprint moves onto the hole.
     pub(super) fn package_hole(&mut self, footprint: &mut Footprint, tree: &XmlNode, center: bool) -> Result<()> {
         let e = Ehole::parse(tree)?;
         if e.drill.value == 0 {
@@ -390,12 +388,10 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    /// The copper layers a new pad sees: the board's, or all of them for a footprint alone.
     fn pad_copper_layers(&self) -> i32 {
         if self.library_cache { MAX_CU_LAYERS } else { self.board.copper_layer_count }
     }
 
-    /// `transferPad`. The mask margin reads the pad size before the caller sets it.
     fn transfer_pad(&self, eagle_pad: &EpadCommon, pad: &mut Pad, footprint: &Footprint) {
         let rules = &self.rules;
         pad.number = eagle_pad.name.clone();
@@ -410,7 +406,6 @@ impl PcbIoEagle {
     }
 }
 
-/// `packageWire` without a board: KiCad's default line widths.
 fn library_line_width(layer: PcbLayerId) -> i32 {
     match layer {
         EDGE_CUTS => mm_to_iu(0.05),
@@ -437,7 +432,6 @@ fn closed_chain(points: &[V2]) -> LineChain {
     chain
 }
 
-/// `Rotate( { 0, 0 }, aFootprint->GetOrientation() )` and `Move( aFootprint->GetPosition() )`.
 fn place_in_footprint(shape: &mut Shape, footprint: &Footprint) {
     shape.base.rotate(V2::default(), footprint.orient, ARC_HIGH_DEF);
     shape.base.move_by(footprint.pos);

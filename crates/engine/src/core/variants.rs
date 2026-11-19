@@ -40,7 +40,6 @@ fn is_default(name: &str) -> bool {
     name.is_empty() || cmp_no_case(name, DEFAULT_VARIANT_NAME).is_eq()
 }
 
-/// The variant names of the editor, without the default variant.
 fn names(design: &Design, editor: Editor) -> Vec<String> {
     match editor {
         Editor::Schematic => design.schematic().variants.names.iter().cloned().collect(),
@@ -48,13 +47,10 @@ fn names(design: &Design, editor: Editor) -> Vec<String> {
     }
 }
 
-/// The existing name that equals `name` without case.
 fn existing(design: &Design, editor: Editor, name: &str) -> Option<String> {
     names(design, editor).into_iter().find(|known| cmp_no_case(known, name).is_eq())
 }
 
-/// The editor's spelling of a known variant name; a name that only differs in case names it on the board, where KiCad
-/// compares without case.
 fn known(design: &Design, editor: Editor, arg: &str, name: &str) -> Result<String, CommandError> {
     let found = match editor {
         Editor::Schematic => design.schematic().variants.names.contains(name).then(|| name.to_string()),
@@ -70,7 +66,6 @@ fn label(editor: Editor) -> &'static str {
     }
 }
 
-/// The checks of the new-variant dialog: a name, not the reserved one, not one that exists without case.
 fn new_name(design: &Design, editor: Editor, arg: &str, name: &str, renamed: Option<&str>) -> Result<String, CommandError> {
     let name = strip_whitespace(name).to_string();
     if name.is_empty() {
@@ -85,7 +80,6 @@ fn new_name(design: &Design, editor: Editor, arg: &str, name: &str, renamed: Opt
     Ok(name)
 }
 
-/// A board holding only the variant list and the current variant, for the list operations of `BOARD`.
 fn board_list(design: &Design) -> Board {
     let board = design.pcb();
     Board { variants: board.variants.clone(), current_variant: board.current_variant.clone(), ..Board::default() }
@@ -99,7 +93,6 @@ fn schematic_list(design: &Design) -> SchematicVariants {
     design.schematic().variants.clone()
 }
 
-/// Every symbol and sheet of every screen to which `change` does something, changed through the commit.
 fn change_sch_items(commit: &mut Commit, change: impl Fn(&mut SchItem) -> bool) -> Result<(), CommandError> {
     let mut targets = Vec::new();
     for doc in commit.design().documents() {
@@ -122,7 +115,6 @@ fn change_sch_items(commit: &mut Commit, change: impl Fn(&mut SchItem) -> bool) 
     Ok(())
 }
 
-/// Every footprint to which `change` does something, changed through the commit.
 fn change_footprints(commit: &mut Commit, change: impl Fn(&mut Footprint) -> bool) -> Result<(), CommandError> {
     let targets: Vec<_> = commit
         .design()
@@ -290,8 +282,6 @@ pub fn variant_set_current(commit: &mut Commit, args: &Args) -> Result<(), Comma
     Ok(())
 }
 
-/// The variant argument: empty or the default name for the item's own values, else a known variant of the item's
-/// editor.
 fn item_variant(design: &Design, doc: DocId, args: &Args) -> Result<String, CommandError> {
     let requested = args.opt_text("variant").unwrap_or_default();
     if is_default(requested) {
@@ -301,7 +291,6 @@ fn item_variant(design: &Design, doc: DocId, args: &Args) -> Result<String, Comm
     known(design, editor, "variant", requested)
 }
 
-/// The sheet path of the item's instance: the argument, else the first sheet path that shows the item's screen.
 pub(super) fn instance_path(design: &Design, doc: DocId, args: &Args) -> Result<KiidPath, CommandError> {
     let DocId::Screen(screen) = doc else { unreachable!("a board item has no sheet path") };
     let schematic = design.schematic();

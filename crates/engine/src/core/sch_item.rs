@@ -14,7 +14,6 @@ use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::text::TextBox;
 use crate::sch::{self, GENERATOR_VERSION, LibSymbol, SEXPR_SCHEMATIC_FILE_VERSION, SchError};
 
-/// The kinds of schematic item, by the token that starts the item in the file.
 pub const KINDS: &[&str] = &[
     "symbol",
     "sheet",
@@ -40,8 +39,6 @@ pub const KINDS: &[&str] = &[
     "group",
 ];
 
-/// Lists that item text may hold besides items: library symbols for the added symbols, and the reader's other name
-/// for a directive label.
 const OTHER_LISTS: &[&str] = &["lib_symbols", "directive_label"];
 
 pub fn kind(item: &SchItem) -> &'static str {
@@ -78,7 +75,6 @@ pub fn kind(item: &SchItem) -> &'static str {
     }
 }
 
-/// `SCH_ITEM::Move` of each item kind. A group's members are items of their own; the caller moves them.
 pub fn move_item(item: &mut SchItem, delta: V2) {
     match item {
         SchItem::Symbol(symbol) => symbol.move_by(delta),
@@ -131,7 +127,6 @@ pub(crate) fn move_text_box(text_box: &mut TextBox, delta: V2) {
     offset(&mut text_box.text, delta);
 }
 
-/// `EDA_SHAPE::move`.
 fn move_shape(shape: &mut Shape, delta: V2) {
     match shape.kind {
         ShapeKind::Arc => {
@@ -163,7 +158,6 @@ fn move_shape(shape: &mut Shape, delta: V2) {
     }
 }
 
-/// `GetPosition`. A group has none: KiCad takes the centre of its bounding box, which is not ported.
 pub fn position(item: &SchItem) -> Option<V2> {
     match item {
         SchItem::Symbol(symbol) => Some(symbol.position),
@@ -183,7 +177,6 @@ pub fn position(item: &SchItem) -> Option<V2> {
     }
 }
 
-/// Sets the item's own uuid; the uuids of its pins and cells stay.
 pub fn set_uuid(item: &mut SchItem, id: Kiid) {
     match item {
         SchItem::Symbol(item) => item.uuid = id,
@@ -203,7 +196,6 @@ pub fn set_uuid(item: &mut SchItem, id: Kiid) {
     }
 }
 
-/// `EDA_SHAPE::getPosition`.
 fn shape_position(shape: &Shape) -> Option<V2> {
     match shape.kind {
         ShapeKind::Arc => Some(shape.arc_center),
@@ -212,7 +204,6 @@ fn shape_position(shape: &Shape) -> Option<V2> {
     }
 }
 
-/// A short text that names the item for a person: a symbol's reference and value, a sheet's name, a text's text.
 pub fn label(item: &SchItem, ordinal_path: Option<&KiidPath>) -> String {
     let text = match item {
         SchItem::Symbol(symbol) => {
@@ -234,7 +225,6 @@ pub fn label(item: &SchItem, ordinal_path: Option<&KiidPath>) -> String {
     }
 }
 
-/// The identifiers in an item that the reader makes unique on load (`parseKIID`), with the item's own.
 pub fn reader_ids(item: &SchItem) -> Vec<Kiid> {
     let mut ids = vec![item.uuid()];
     match item {
@@ -245,7 +235,6 @@ pub fn reader_ids(item: &SchItem) -> Vec<Kiid> {
     ids
 }
 
-/// Items and library symbols from S-expression text, read as the file reader reads the body of a schematic.
 pub fn parse_text(text: &str) -> Result<(Vec<SchItem>, BTreeMap<String, LibSymbol>), String> {
     let header =
         format!("(kicad_sch (version {SEXPR_SCHEMATIC_FILE_VERSION}) (generator \"eeschema\") (generator_version \"{GENERATOR_VERSION}\")\n");

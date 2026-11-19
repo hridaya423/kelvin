@@ -81,7 +81,6 @@ impl Default for SchSelectionFilter {
     }
 }
 
-/// The `board` object of a `.kicad_prl`. `visible_layers` is the layer set as KiCad prints it: hex groups of 32 bits.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BoardLocalSettings {
     pub active_layer: i64,
@@ -99,8 +98,6 @@ pub struct BoardLocalSettings {
     pub prototype_zone_fills: bool,
 }
 
-/// The user visibility layers that `board.visible_items` shows, as the setter of `PROJECT_LOCAL_SETTINGS` reads them:
-/// a missing or empty list, or one without a known name and without `"none"`, shows every one.
 pub fn visible_user_layers(items: &[String]) -> BTreeSet<i32> {
     let all = || VISIBILITY_LAYERS.iter().map(|&(_, layer)| layer).collect();
     if items.is_empty() {
@@ -110,8 +107,6 @@ pub fn visible_user_layers(items: &[String]) -> BTreeSet<i32> {
     if visible.is_empty() && !items.iter().any(|item| item == "none") { all() } else { visible }
 }
 
-/// `board.visible_items` as its getter writes it: the names of the visible user visibility layers in layer order, or
-/// `"none"`.
 pub fn visible_items_names(visible: &BTreeSet<i32>) -> Vec<String> {
     let mut layers: Vec<(i32, &str)> = VISIBILITY_LAYERS.iter().map(|&(name, layer)| (layer, name)).filter(|(layer, _)| visible.contains(layer)).collect();
     layers.sort();
@@ -120,7 +115,6 @@ pub fn visible_items_names(visible: &BTreeSet<i32>) -> Vec<String> {
 }
 
 impl LocalSettings {
-    /// What `PROJECT_LOCAL_SETTINGS` writes for a project that has no `.kicad_prl`: every parameter at its default.
     pub fn new_default(file_name: &str) -> LocalSettings {
         let visible_items: Vec<&str> = {
             let mut layers: Vec<(i32, &str)> = VISIBILITY_LAYERS.iter().map(|&(name, layer)| (layer, name)).collect();
@@ -186,7 +180,6 @@ impl LocalSettings {
         json::set(&mut self.document, path, value);
     }
 
-    /// Keys that the file lacks keep the value KiCad gives them.
     pub fn board(&self) -> BoardLocalSettings {
         let get = |path: &str| self.get(&format!("board.{path}"));
         let text = |path: &str| get(path).and_then(Value::as_str).map(String::from);
@@ -212,7 +205,6 @@ impl LocalSettings {
         }
     }
 
-    /// Writes every `board` key that KiCad owns and keeps the others.
     pub fn set_board(&mut self, board: &BoardLocalSettings) {
         let Value::Object(members) = serde_json::to_value(board).expect("board settings are JSON") else {
             unreachable!("a struct serializes to an object")

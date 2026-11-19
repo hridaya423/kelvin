@@ -12,7 +12,6 @@ use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 
 const SCHEMATIC: &str = "schematic";
-/// The choices of "Symbol unit notation", each with its `m_SubpartFirstId` and `m_SubpartIdSeparator`.
 pub const UNIT_NOTATIONS: [(&str, u8, u8); 7] =
     [("A", b'A', 0), (".A", b'A', b'.'), ("-A", b'A', b'-'), ("_A", b'A', b'_'), (".1", b'1', b'.'), ("-1", b'1', b'-'), ("_1", b'1', b'_')];
 
@@ -46,7 +45,6 @@ fn loaded<S: Spec>(spec: &S, document: &Value) -> S::Value {
     value
 }
 
-/// `loadEEschemaSettings`: a separator that no choice of the first id has shows the first choice of that id.
 fn unit_notation(first_id: i32, separator: i32) -> usize {
     let first = if first_id == i32::from(b'A') { b'A' } else { b'1' };
     UNIT_NOTATIONS
@@ -55,7 +53,6 @@ fn unit_notation(first_id: i32, separator: i32) -> usize {
         .unwrap_or(if first == b'A' { 0 } else { 4 })
 }
 
-/// The Annotation page of Schematic Setup.
 pub fn read_schematic_annotation(file: &ProjectFile) -> Value {
     let schematic = file.get(SCHEMATIC).cloned().unwrap_or(Value::Null);
     json!({

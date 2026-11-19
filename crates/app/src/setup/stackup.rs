@@ -31,7 +31,6 @@ const SUBSTRATES: [(&str, f64, f64); 10] = [
 ];
 const SOLDER_MASKS: [(&str, f64, f64); 4] = [(NOT_SPECIFIED, 3.3, 0.0), ("Epoxy", 3.3, 0.0), ("Liquid Ink", 3.3, 0.0), ("Dry Film", 3.3, 0.0)];
 const SILKSCREENS: [(&str, f64, f64); 3] = [(NOT_SPECIFIED, 1.0, 0.0), ("Liquid Photo", 1.0, 0.0), ("Direct Printing", 1.0, 0.0)];
-/// `gbrjobColors` and `dielectricColors`: the names, and the colour of "User defined" as `ToHexString` writes it.
 const FAB_COLORS: [&str; 9] = [NOT_SPECIFIED, "Green", "Red", "Blue", "Purple", "Black", "White", "Yellow", "User defined"];
 const DIELECTRIC_COLORS: [&str; 7] = [NOT_SPECIFIED, "FR4 natural", "PTFE natural", "Polyimide", "Phenolic natural", "Aluminum", "User defined"];
 const PREPREG_DEFAULT: i64 = 100_000;
@@ -97,7 +96,6 @@ impl Item {
         if self.dielectric() { &DIELECTRIC_COLORS } else { &FAB_COLORS }
     }
 
-    /// `GetDefaultUserColor` as `ToHexString` writes it: the soldermask colour has `DEFAULT_SOLDERMASK_OPACITY`.
     fn default_user_color(&self) -> &'static str {
         match self.kind.as_str() {
             "dielectric" => "#808080D4",
@@ -167,8 +165,6 @@ impl Draft {
         }
     }
 
-    /// `onMaterialChange`: KiCad's list for the item's type, then each material of that type that the stackup uses
-    /// with other values. A used name that is already listed shows its values after it.
     fn materials(&self, kind: &str) -> Vec<(String, String, f64, f64)> {
         let Some(first) = self.items.iter().find(|item| item.kind == kind) else { return Vec::new() };
         let mut list: Vec<(String, String, f64, f64)> =
@@ -188,7 +184,6 @@ impl Draft {
         list
     }
 
-    /// `showOnlyActiveLayers` for the copper count of the page.
     fn shown(&self, item: &Item) -> bool {
         if item.dielectric() {
             item.dielectric_id < self.copper
@@ -199,12 +194,10 @@ impl Draft {
         }
     }
 
-    /// `computeBoardThickness`.
     fn thickness(&self, units: EdaUnits) -> i64 {
         self.items.iter().filter(|item| self.shown(item) && item.thickness_editable()).flat_map(|item| &item.subs).map(|sub| sub.thickness.get(units).unwrap_or(0)).sum()
     }
 
-    /// `transferDataFromUIToStackup` and the page's arguments: every item, the hidden ones with their values too.
     pub fn args(&self, units: EdaUnits) -> Result<Value, (String, String)> {
         let mut error_msg = String::new();
         let mut first = None;
@@ -257,7 +250,6 @@ impl Draft {
         Ok(json!({ "copper_layers": self.copper, "impedance_controlled": self.impedance, "items": items }))
     }
 
-    /// `setDefaultLayerWidths`: prepreg layers of 0.1 mm, cores sharing the rest, a locked layer kept.
     fn set_default_layer_widths(&mut self, target: i64, units: EdaUnits) {
         let copper = self.copper;
         let dielectric_count = copper - 1;
@@ -445,7 +437,6 @@ impl Draft {
             .children(self.notice.clone().map(|notice| text(notice).font(ty::LABEL).color(c.warning)))
     }
 
-    /// The title of `onAdjustDielectricThickness`'s text entry dialog.
     fn adjust_title(&self, units: EdaUnits) -> String {
         let min = self.locked_thickness(units);
         if min == 0 {
@@ -455,7 +446,6 @@ impl Draft {
         }
     }
 
-    /// The thickness of the shown items that `onAdjustDielectricThickness` cannot change, and whether any can change.
     fn locked_thickness(&self, units: EdaUnits) -> i64 {
         self.items
             .iter()
@@ -598,12 +588,10 @@ impl Draft {
     }
 }
 
-/// One column of the grid: a fixed width that the row does not shrink.
 fn cell(width: f32, content: El) -> El {
     row().w(width).min_w(width).items_center().child(content)
 }
 
-/// `DIELECTRIC_PRMS()` as `AddDielectricPrms` inserts it.
 fn empty_sub(units: EdaUnits) -> Sub {
     Sub {
         material: TextEdit::new(NOT_SPECIFIED),
@@ -615,7 +603,6 @@ fn empty_sub(units: EdaUnits) -> Sub {
     }
 }
 
-/// `onMaterialChange` after the dialog: the material, its epsilon R and loss tangent, and a dielectric's colour.
 fn choose_material(d: &mut Draft, i: usize, j: usize, name: &str, epsilon: f64, loss: f64) {
     let item = &mut d.items[i];
     let dielectric = item.dielectric();
@@ -643,7 +630,6 @@ fn open_adjust(s: &mut State) {
     d.adjust = Some(TextEdit::new(""));
 }
 
-/// `onAdjustDielectricThickness` after the text entry dialog.
 fn apply_adjust(s: &mut State) {
     let units = dialog(s).units;
     let d = draft(s);
@@ -664,7 +650,6 @@ fn apply_adjust(s: &mut State) {
     }
 }
 
-/// `getColorIconItem`: KiCad's fixed colours for copper, dielectric and paste; the chosen colour for mask and silk.
 fn swatch(item: &Item, sub: &Sub) -> Color {
     let rgb = |r: u8, g: u8, b: u8| Color4d::new(f64::from(r) / 255.0, f64::from(g) / 255.0, f64::from(b) / 255.0, 1.0);
     let chosen = || match sub.color.as_str() {

@@ -30,7 +30,6 @@ use super::pcb_plotter::{plot, plot_job_to_plot_opts, PlotJob, PlotNames};
 use super::pcbplot::{build_plot_file_name, gerber_protel_extension};
 use super::start::{start_plot_board, PlotPage};
 
-/// Runs a board plot job. `None` for a job that another module handles.
 pub fn run(job: &Job) -> Option<JobOutcome> {
     let mut reporter = Reporter::default();
     let code = match job {
@@ -46,7 +45,6 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     Some(JobOutcome { code, reporter })
 }
 
-/// A loaded board with its project, its drawing sheet, and the connectivity that `LoadBoard` builds.
 pub struct LoadedBoard {
     pub board: Board,
     pub file: BoardFile,
@@ -71,12 +69,10 @@ impl LoadedBoard {
         }
     }
 
-    /// `ZONE_FILLER_TOOL::FillAllZones` in headless mode, which ends with `BuildConnectivity`.
     fn fill_all_zones(&mut self, reporter: &mut Reporter) {
         self.connectivity = fill_all_zones(&mut self.board, &self.file.path, reporter);
     }
 
-    /// `loadOverrideDrawingSheet`.
     pub fn load_override_drawing_sheet(&mut self, sheet_path: &str, reporter: &mut Reporter) {
         if sheet_path.is_empty() {
             return;
@@ -88,14 +84,12 @@ impl LoadedBoard {
     }
 }
 
-/// A drawing sheet file named in a project: absolute, or relative to the board's directory.
 fn load_drawing_sheet(board_path: &Path, name: &str) -> Option<DrawingSheet> {
     let path = Path::new(name);
     let path = if path.is_absolute() { path.to_path_buf() } else { board_path.parent().unwrap_or(Path::new("")).join(path) };
     fs::read_to_string(path).ok().and_then(|text| DrawingSheet::parse(&text).ok())
 }
 
-/// `getBoard` with `LoadBoard`'s project load and `BuildConnectivity`.
 pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
     let file = Path::new(path);
     let loaded = fs::read(file)
@@ -131,7 +125,6 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
     }
 }
 
-/// `rules.max_error` of the project's board design settings, read as `PARAM_SCALED` reads it.
 fn project_max_error(project: &ProjectFile) -> i32 {
     const ARC_HIGH_DEF: i32 = 5000;
     let Some(mm) = project.get("board.design_settings.rules.max_error").and_then(|v| v.as_f64()) else {
@@ -141,13 +134,11 @@ fn project_max_error(project: &ProjectFile) -> i32 {
     if !(100..=1_000_000).contains(&value) { ARC_HIGH_DEF } else { value }
 }
 
-/// `m_LineThickness[ LAYER_CLASS_FAB ]` of the project's board design settings.
 fn project_fab_line_width(project: Option<&ProjectFile>) -> i32 {
     let width = project.and_then(|file| file.get("board.design_settings.defaults.fab_line_width").and_then(|v| v.as_f64()));
     mm_to_iu(width.unwrap_or(0.1))
 }
 
-/// `convertLayerArg`.
 pub fn convert_layer_arg(layer_string: &str, board: &Board, reporter: &mut Reporter) -> Vec<PcbLayerId> {
     let all_layers = all_layers_mask();
     let mut layer_user_masks: BTreeMap<String, Lset> = BTreeMap::new();
@@ -185,7 +176,6 @@ pub fn convert_layer_arg(layer_string: &str, board: &Board, reporter: &mut Repor
     layer_mask
 }
 
-/// `LSET::AllLayersMask`.
 pub fn all_layers_mask() -> Lset {
     let mut set = Lset::EMPTY;
     for id in 0..PCB_LAYER_ID_COUNT {
@@ -194,7 +184,6 @@ pub fn all_layers_mask() -> Lset {
     set
 }
 
-/// A job file layer list: canonical names or layer numbers.
 pub fn resolve_layer_refs(refs: &[LayerRef]) -> Vec<PcbLayerId> {
     refs.iter()
         .filter_map(|r| match r {
@@ -204,7 +193,6 @@ pub fn resolve_layer_refs(refs: &[LayerRef]) -> Vec<PcbLayerId> {
         .collect()
 }
 
-/// The Gerber part of `JobExportPos`.
 fn job_export_pos_gerber(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
     let Some(loaded) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let out_path = output_file_path(&job.base, &loaded.file, "gbr");
@@ -233,7 +221,6 @@ fn job_export_pos_gerber(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
 
 const ERR_ARGS: i32 = 1;
 
-/// The layer arguments of a plot job: its layer list and its common layers.
 fn job_plot_layers(plot: &PcbPlot, board: &Board, reporter: &mut Reporter) -> (Vec<PcbLayerId>, Vec<PcbLayerId>) {
     let mut plot_layer_sequence = resolve_layer_refs(&plot.plot_layer_sequence);
     let mut plot_on_all_layers_sequence = resolve_layer_refs(&plot.plot_on_all_layers_sequence);
@@ -246,7 +233,6 @@ fn job_plot_layers(plot: &PcbPlot, board: &Board, reporter: &mut Reporter) -> (V
     (plot_layer_sequence, plot_on_all_layers_sequence)
 }
 
-/// The output path of a plot job: a single file defaults to the board name with `ext`.
 fn job_plot_output_path(base: &JobBase, loaded: &mut LoadedBoard, drawing_sheet: &str, single: bool, ext: &str, reporter: &mut Reporter) -> PathBuf {
     let mut base = base.clone();
     if single && base.output_path.is_empty() {
@@ -266,7 +252,6 @@ fn output_directory_failed(reporter: &mut Reporter) -> i32 {
     ERR_INVALID_OUTPUT_CONFLICT
 }
 
-/// `JobExportSvg`.
 fn job_export_svg(job: &ExportPcbSvg, reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let single = job.gen_mode == SvgGenMode::Single;
@@ -290,7 +275,6 @@ fn job_export_svg(job: &ExportPcbSvg, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-/// `JobExportDxf`.
 fn job_export_dxf(job: &ExportPcbDxf, reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
@@ -314,7 +298,6 @@ fn job_export_dxf(job: &ExportPcbDxf, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-/// `JobExportPdf`.
 fn job_export_pdf(job: &ExportPcbPdf, reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
@@ -339,7 +322,6 @@ fn job_export_pdf(job: &ExportPcbPdf, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-/// `JobExportPs`.
 fn job_export_ps(job: &ExportPcbPs, reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
@@ -363,7 +345,6 @@ fn job_export_ps(job: &ExportPcbPs, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-/// `JobExportGerbers`.
 fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     loaded.load_override_drawing_sheet(&job.plot.drawing_sheet, reporter);
@@ -449,7 +430,6 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     exit_code
 }
 
-/// `FP_CACHE::Load`: the footprints of a `.pretty` directory by name.
 fn load_footprint_library(library_path: &Path) -> Result<BTreeMap<String, Footprint>, String> {
     let entries = fs::read_dir(library_path).map_err(|_| format!("Footprint library '{}' not found.", native(library_path)))?;
     let mut footprints = BTreeMap::new();
@@ -479,7 +459,6 @@ fn load_footprint_library(library_path: &Path) -> Result<BTreeMap<String, Footpr
     if cache_error.is_empty() { Ok(footprints) } else { Err(cache_error) }
 }
 
-/// `JobExportFpSvg`.
 fn job_export_fp_svg(job: &FpExportSvg, reporter: &mut Reporter) -> i32 {
     let mut layers = resolve_layer_refs(&job.plot.plot_layer_sequence);
     if let Some(arg_layers) = &job.plot.arg_layers {
@@ -515,7 +494,6 @@ fn job_export_fp_svg(job: &FpExportSvg, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-/// `doFpExportSvg`: the footprint alone on an empty board, plotted to one SVG file.
 fn do_fp_export_svg(job: &FpExportSvg, footprint: &Footprint, out_path: &Path, layers: &[PcbLayerId], reporter: &mut Reporter) -> i32 {
     let mut board = Board::default();
     let mut fp = footprint.clone();

@@ -4,7 +4,6 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-/// One searchable text of a library item with its weight (`SEARCH_TERM`). `is_name` marks the item's own name or id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchTerm {
     pub text: String,
@@ -12,8 +11,6 @@ pub struct SearchTerm {
     pub is_name: bool,
 }
 
-/// `ScoreTerms` lower-cases a term, trims it, and cuts it to 1,000 characters before it matches. A term built with
-/// `SearchTerm::new` is already in that form.
 const MAX_TERM_LENGTH: usize = 1000;
 
 impl SearchTerm {
@@ -24,7 +21,6 @@ impl SearchTerm {
     }
 }
 
-/// The match `start` of a candidate, as a byte offset. Only whether it is 0 matters to a score.
 type Found = Option<usize>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +67,6 @@ fn unit_factor(unit: &str) -> Option<f64> {
 }
 
 impl PatternMatch {
-    /// `EDA_PATTERN_MATCH_REGEX::SetPattern`: a regular expression must be explicit, `^...$` or `/.../`.
     pub fn regex(pattern: &str) -> Option<PatternMatch> {
         let expression = if pattern.starts_with('^') && pattern.ends_with('$') {
             pattern
@@ -83,13 +78,10 @@ impl PatternMatch {
         Regex::new(&format!("(?s){expression}")).ok().map(PatternMatch::Regex)
     }
 
-    /// `EDA_PATTERN_MATCH_WILDCARD::SetPattern`: `?` is one character, `*` is any run, the rest is literal. A pattern
-    /// without a wildcard is a substring test, which is what KiCad's expression reduces to.
     pub fn wildcard(pattern: &str) -> PatternMatch {
         PatternMatch::wildcard_expression(pattern, false)
     }
 
-    /// `EDA_PATTERN_MATCH_WILDCARD_ANCHORED::SetPattern`: the wildcard pattern must match the whole candidate.
     pub fn wildcard_anchored(pattern: &str) -> PatternMatch {
         PatternMatch::wildcard_expression(pattern, true)
     }
@@ -117,7 +109,6 @@ impl PatternMatch {
         PatternMatch::Regex(Regex::new(&expression).expect("an escaped wildcard pattern is a valid expression"))
     }
 
-    /// `EDA_PATTERN_MATCH_RELATIONAL::SetPattern`, as in `res<10k`.
     pub fn relational(pattern: &str) -> Option<PatternMatch> {
         let captures = RELATIONAL_PATTERN.captures(pattern)?;
         let key = captures[1].to_lowercase();
@@ -177,7 +168,6 @@ fn find_one(key: &str, relation: Relation, value: f64, token: &str) -> Found {
     matches.then_some(start)
 }
 
-/// `EDA_COMBINED_MATCHER` in the `CTX_LIBITEM` context: whatever syntax a user prefers is matched.
 #[derive(Debug, Clone)]
 pub struct CombinedMatcher {
     pattern: String,
@@ -202,13 +192,10 @@ impl CombinedMatcher {
         &self.pattern
     }
 
-    /// The least start among the matchers that found the candidate (`EDA_COMBINED_MATCHER::Find`).
     pub fn find(&self, candidate: &str) -> Found {
         self.matchers.iter().filter_map(|matcher| matcher.find(candidate)).min()
     }
 
-    /// `EDA_COMBINED_MATCHER::ScoreTerms`: 8 times the weight for a term equal to the pattern, 2 times for a match at
-    /// the start, 1 times for any other match. The flag tells whether the item's own name equals the pattern.
     pub fn score_terms(&self, terms: &[SearchTerm]) -> (i32, bool) {
         let mut score = 0;
         let mut exact = false;

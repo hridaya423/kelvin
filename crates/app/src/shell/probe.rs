@@ -3,8 +3,6 @@
 
 use kelvin_engine::geom::V2;
 
-/// One editor's constants: the default text height in its internal units, and the table that bends the zoom ratio by
-/// the size of the part against that height.
 pub struct CrossProbe {
     text_size: f64,
     lut: &'static [(f64, f64)],
@@ -24,8 +22,6 @@ pub const BOARD: CrossProbe = CrossProbe {
 };
 
 impl CrossProbe {
-    /// The factor that divides the view scale so that a cross-probed box shows with the circuit around it, given the
-    /// world size of the visible screen. None when the box has no width, or when the scale is close enough already.
     pub fn ratio(&self, lo: V2, hi: V2, screen: [f64; 2]) -> Option<f64> {
         let width = hi.x - lo.x;
         if width == 0 {

@@ -20,7 +20,6 @@ use super::{Connectivity, PlotContext, color4d, effective_pen_width};
 
 const DEFAULT_NOCONNECT_SIZE_MILS: i32 = 48;
 
-/// `SCH_LINE::GetPenWidth`.
 pub fn line_pen_width(line: &Line, ctx: &PlotContext) -> i32 {
     match line.layer {
         LineLayer::Notes => {
@@ -43,7 +42,6 @@ fn line_layer(line: &Line) -> i32 {
     }
 }
 
-/// `SCH_LINE::GetLineColor`.
 fn line_color(line: &Line, ctx: &PlotContext) -> Color4d {
     let stroke = color4d(line.stroke.color);
     if stroke != Color4d::UNSPECIFIED {
@@ -55,7 +53,6 @@ fn line_color(line: &Line, ctx: &PlotContext) -> Color4d {
     }
 }
 
-/// `SCH_LINE::GetEffectiveLineStyle`.
 fn line_style(line: &Line, ctx: &PlotContext) -> LineStyle {
     if line.stroke.style != LineStyle::Default {
         line.stroke.style
@@ -66,7 +63,6 @@ fn line_style(line: &Line, ctx: &PlotContext) -> LineStyle {
     }
 }
 
-/// `SCH_LINE::GetBoundingBox`.
 pub fn line_bbox(line: &Line, ctx: &PlotContext) -> Box2I {
     let width = line_pen_width(line, ctx) / 2;
     let min = V2::new(line.start.x.min(line.end.x) - width, line.start.y.min(line.end.y) - width);
@@ -74,7 +70,6 @@ pub fn line_bbox(line: &Line, ctx: &PlotContext) -> Box2I {
     Box2I::new(min, V2L::new((max.x - min.x) as i64, (max.y - min.y) as i64))
 }
 
-/// The wire and bus branch of the foreground loop of `SCH_SCREEN::Plot` with `m_plotHopOver`.
 pub fn plot_line_with_hops<'a>(plotter: &mut dyn Plotter, line: &Line, overlapping: impl IntoIterator<Item = &'a Line>, ctx: &PlotContext) {
     let line_width = effective_pen_width(line_pen_width(line, ctx), ctx.render);
     plotter.set_current_line_width(line_width, None);
@@ -101,7 +96,6 @@ pub fn plot_line_with_hops<'a>(plotter: &mut dyn Plotter, line: &Line, overlappi
     }
 }
 
-/// `SCH_LINE::Plot`.
 pub fn plot_line(plotter: &mut dyn Plotter, line: &Line, background: bool, ctx: &PlotContext) {
     if background {
         return;
@@ -133,7 +127,6 @@ pub fn plot_line(plotter: &mut dyn Plotter, line: &Line, background: bool, ctx: 
     }
 }
 
-/// `SCH_JUNCTION::getEffectiveShape().GetRadius() * 2`.
 fn junction_diameter(junction: &Junction, ctx: &PlotContext) -> i32 {
     let net_class = ctx.net_class(junction.uuid);
     let mut diameter =
@@ -144,7 +137,6 @@ fn junction_diameter(junction: &Junction, ctx: &PlotContext) -> i32 {
     (diameter / 2).max(1) * 2
 }
 
-/// `SCH_JUNCTION::Plot`.
 pub fn plot_junction(plotter: &mut dyn Plotter, junction: &Junction, background: bool, ctx: &PlotContext) {
     if background {
         return;
@@ -159,7 +151,6 @@ pub fn plot_junction(plotter: &mut dyn Plotter, junction: &Junction, background:
     plotter.circle(junction.position, junction_diameter(junction, ctx), FillT::FilledShape, 0);
 }
 
-/// `SCH_NO_CONNECT::Plot`.
 pub fn plot_no_connect(plotter: &mut dyn Plotter, no_connect: &NoConnect, background: bool, ctx: &PlotContext) {
     if background {
         return;
@@ -175,12 +166,10 @@ pub fn plot_no_connect(plotter: &mut dyn Plotter, no_connect: &NoConnect, backgr
     plotter.finish_to(V2::new(x - delta, y + delta));
 }
 
-/// `SCH_BUS_WIRE_ENTRY::GetPenWidth`.
 pub fn bus_entry_pen_width(entry: &BusEntry, ctx: &PlotContext) -> i32 {
     if entry.stroke.width > 0 { entry.stroke.width } else { ctx.net_class(entry.uuid).wire_width }
 }
 
-/// `SCH_BUS_ENTRY_BASE::Plot` of a wire entry.
 pub fn plot_bus_entry(plotter: &mut dyn Plotter, entry: &BusEntry, background: bool, ctx: &PlotContext) {
     if background {
         return;
@@ -200,7 +189,6 @@ pub fn plot_bus_entry(plotter: &mut dyn Plotter, entry: &BusEntry, background: b
     plotter.set_dash(pen_width, LineStyle::Solid);
 }
 
-/// `SCH_BITMAP::Plot`: the image is plotted in the background pass.
 pub fn plot_bitmap(plotter: &mut dyn Plotter, bitmap: &Bitmap, background: bool, ctx: &PlotContext) {
     if !background {
         return;

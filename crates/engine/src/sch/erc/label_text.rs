@@ -14,8 +14,6 @@ use super::describe::label_field_name;
 
 const RESOLVE_TEXT_RECURSION_DEPTH: i32 = 6;
 
-/// The settings of `SCHEMATIC_SETTINGS` that intersheet references use. Without a project value each takes the
-/// `EESCHEMA_SETTINGS` member that `kicad-cli` never loads: an empty string or false.
 struct IntersheetRefs {
     list_own_page: bool,
     format_short: bool,
@@ -23,7 +21,6 @@ struct IntersheetRefs {
     suffix: String,
 }
 
-/// The shown text of labels, with the page map that `RecomputeIntersheetRefs` builds at load.
 pub struct LabelText<'g, 'a> {
     pub graph: &'g ConnectionGraph<'a>,
     hierarchy: Vec<usize>,
@@ -64,8 +61,6 @@ impl<'g, 'a> LabelText<'g, 'a> {
         }
     }
 
-    /// `SCH_LABEL_BASE::GetShownText( aPath, false, aDepth )` of the label's own text, or `SCH_FIELD::GetShownText` of
-    /// one of its fields, whose resolver is the label's.
     pub fn shown_text(&self, screen: usize, index: usize, text: &str, sheet: usize, depth: i32) -> String {
         let text = unescape_string(text);
         if !(text.contains("${") || text.contains("@{")) {
@@ -76,8 +71,6 @@ impl<'g, 'a> LabelText<'g, 'a> {
         restore_escaped_markers(&resolve_text_vars(&text, Some(&resolver), &mut passes))
     }
 
-    /// `SCH_GLOBALLABEL::ResolveTextVar` and `SCH_LABEL_BASE::ResolveTextVar` without the cross-references, the net
-    /// tokens and the rule-area tokens, which no corpus file uses.
     fn resolve_var(&self, screen: usize, index: usize, sheet: usize, token: &mut String, depth: i32) -> bool {
         let label = self.label(screen, index);
         if label.kind == LabelKind::Global && token == "INTERSHEET_REFS" {
@@ -119,8 +112,6 @@ impl<'g, 'a> LabelText<'g, 'a> {
         format!("{}{reference}{}", self.settings.prefix, self.settings.suffix)
     }
 
-    /// The operating point of the label's net without simulation results: `SCH_ITEM::Connection()` is the
-    /// connection on the current sheet.
     fn operating_point(&self, screen: usize, index: usize) -> String {
         let graph = self.graph;
         let connection = graph.table.first[screen][index].and_then(|id| graph.connection(id, self.current));
@@ -134,7 +125,6 @@ impl<'g, 'a> LabelText<'g, 'a> {
     }
 }
 
-/// `^OP(.([0-9])?([a-zA-Z]*))?$`.
 fn is_operating_point(token: &str) -> bool {
     let Some(rest) = token.strip_prefix("OP") else { return false };
     let mut chars = rest.chars();

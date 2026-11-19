@@ -27,7 +27,6 @@ use gal::{Gal, Prim};
 
 pub use geometry::pcb_iu_per_mm;
 
-/// `ZONE_DISPLAY_MODE`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum ZoneDisplayMode {
     #[default]
@@ -37,7 +36,6 @@ pub enum ZoneDisplayMode {
     ShowTriangulation,
 }
 
-/// `TRACK_CLEARANCE_MODE`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum TrackClearanceMode {
     DoNotShow,
@@ -48,7 +46,6 @@ pub enum TrackClearanceMode {
     ShowWithViaAlways,
 }
 
-/// The board editor's display options (`PCBNEW_SETTINGS::DISPLAY_OPTIONS`, `PCB_DISPLAY_OPTIONS`, the viewers' options).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DisplayOptions {
     pub net_names: i32,
@@ -86,19 +83,14 @@ impl Default for DisplayOptions {
     }
 }
 
-/// Data that comes from connectivity and design rules, which the board file does not hold.
 #[derive(Clone, Debug, Default)]
 pub struct Inputs {
-    /// Pads and vias whose copper on a layer is removed as unconnected (`IsConnectedOnLayer` false).
     pub unconnected: HashSet<(Kiid, PcbLayerId)>,
-    /// `GetOwnClearance` per item and copper layer; items not listed use their local clearance.
     pub clearance: HashMap<(Kiid, PcbLayerId), i32>,
-    /// `GetDisplayNetname` by net code; codes not listed use the file's net name.
     pub net_names: HashMap<i32, String>,
 }
 
 impl Inputs {
-    /// The copper layers on which a pad or via does not flash (`FlashLayer` false), from the board's connectivity.
     pub fn from_connectivity(board: &Board, connectivity: &ConnectivityData) -> Inputs {
         let mut unconnected = HashSet::new();
         let copper = Lset::all_cu().cu_stack();
@@ -123,7 +115,6 @@ impl Inputs {
     }
 }
 
-/// Everything the painter reads besides the board.
 #[derive(Clone, Debug)]
 pub struct PaintState<'a> {
     pub board: &'a Board,
@@ -136,14 +127,12 @@ pub struct PaintState<'a> {
     pub flipped: bool,
 }
 
-/// What a repaint of an item depends on beyond its own data.
 pub mod deps {
     pub const ACTIVE_LAYER: u8 = 1;
     pub const VISIBILITY: u8 = 2;
     pub const ZOOM: u8 = 4;
 }
 
-/// `VIEW::m_scale`: GAL zoom with KiCad's default 91 DPI and 1 nm world units.
 pub fn view_scale(pixels_per_nm: f64) -> f64 {
     pixels_per_nm / (91.0 * 1e-9 / 0.0254)
 }
@@ -186,7 +175,6 @@ impl<'a> Painter<'a> {
         (std::mem::take(&mut self.gal.out), deps)
     }
 
-    /// Selects the view layer, the colour (`GetColor( item, aLayer )`), and the item's LOD for the following calls.
     pub fn on(&mut self, layer: i32, color_layer: i32, lod: f64) {
         self.gal.layer = layer;
         self.gal.paint = Paint { layer: color_layer, class: self.class, inactive: false, opaque: false, faint: false };
@@ -194,8 +182,6 @@ impl<'a> Painter<'a> {
         self.gal.fade = 0.0;
     }
 
-    /// Marks the following text of glyph height `height` as faint when it is shorter on screen than the Kelvin palette
-    /// reads, and records the zoom at which that flips.
     pub fn fade_text(&mut self, height: i32) {
         let height = f64::from(height.abs());
         if height > 0.0 {
@@ -228,7 +214,6 @@ impl<'a> Painter<'a> {
         usize::try_from(net).ok().and_then(|n| self.st.board.nets.get(n)).cloned().unwrap_or_default()
     }
 
-    /// `PCB_PAINTER::Draw`'s private-layer filter for footprint children.
     pub fn private_layer_hides(&self, footprint: Option<&Footprint>, layers: Lset, view_layer: i32) -> bool {
         let Some(fp) = footprint else { return false };
         if layers.count() > 1 {
@@ -243,7 +228,6 @@ impl<'a> Painter<'a> {
 
 pub use misc::{board_outline_loops, nest_loops, paint_item};
 
-/// One drawable board item, as KiCad's VIEW holds them: footprint children are items of their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ItemId {
     Track(usize),

@@ -23,7 +23,6 @@ use crate::pcb::zone::Zone;
 
 use super::{Repo, VcsError};
 
-/// `BOARD_ITEM` of the set that `BOARD::GetItemSet` returns.
 #[derive(Clone, Copy)]
 enum Item<'a> {
     Track(&'a BoardTrack),
@@ -49,8 +48,6 @@ impl Item<'_> {
     }
 }
 
-/// `BOARD::GetItemSet`: the items ordered by `CompareByUuid`. Items of one UUID keep the order in which the set
-/// receives them, where KiCad orders them by pointer.
 fn item_set(board: &Board) -> Vec<Item<'_>> {
     let mut items: Vec<Item> = Vec::new();
     items.extend(board.tracks.iter().map(Item::Track));
@@ -64,7 +61,6 @@ fn item_set(board: &Board) -> Vec<Item<'_>> {
     items
 }
 
-/// `EDA_TEXT::operator==`: `Compare` is zero.
 fn text_equal(a: &EdaText, b: &EdaText) -> bool {
     a.font_name == b.font_name
         && a.size == b.size
@@ -83,8 +79,6 @@ fn text_equal(a: &EdaText, b: &EdaText) -> bool {
         && a.text == b.text
 }
 
-/// `EDA_SHAPE::operator==`. KiCad walks the vertices of the first shape and reads the same index in the second;
-/// a second shape with fewer vertices is read out of range there, and is different here.
 fn eda_shape_equal(a: &EdaShape, b: &EdaShape) -> bool {
     a.shape == b.shape
         && a.fill == b.fill
@@ -153,7 +147,6 @@ fn table_equal(a: &Table, b: &Table) -> bool {
         && a.cells.iter().zip(&b.cells).all(|(x, y)| cell_equal(x, y))
 }
 
-/// The value that `Update` stores in `m_measuredValue`.
 fn measured_value(dimension: &Dimension) -> i32 {
     match dimension.kind {
         DimensionKind::Aligned { .. } | DimensionKind::Radial { .. } => (dimension.end - dimension.start).euclidean_norm(),
@@ -184,7 +177,6 @@ fn text_item_equal(a: &Text, b: &Text) -> bool {
     text_equal(&a.base, &b.base)
 }
 
-/// The `operator==` of the items that a board or a footprint holds in `m_drawings`.
 fn drawing_equal(a: &Drawing, b: &Drawing) -> bool {
     match (a, b) {
         (Drawing::Shape(x), Drawing::Shape(y)) => shape_equal(x, y),
@@ -214,15 +206,12 @@ fn field_equal(a: &Field, b: &Field) -> bool {
         && text_equal(&a.text.base, &b.text.base)
 }
 
-/// `FOOTPRINT::GetFields` with all fields: sorted by ordinal.
 fn fields_by_ordinal(footprint: &Footprint) -> Vec<&Field> {
     let mut fields: Vec<&Field> = footprint.fields.iter().collect();
     fields.sort_by_key(|field| field.ordinal);
     fields
 }
 
-/// `FOOTPRINT::operator==`: pads, drawings, and zones in order, the number of points, and the fields by ordinal. It
-/// compares no position, orientation, or layer: a moved footprint differs through its pads.
 fn footprint_equal(a: &Footprint, b: &Footprint) -> bool {
     if a.pads.len() != b.pads.len() || !a.pads.iter().zip(&b.pads).all(|(x, y)| pad_equal(x, y)) {
         return false;
@@ -240,7 +229,6 @@ fn footprint_equal(a: &Footprint, b: &Footprint) -> bool {
     fields.len() == other_fields.len() && fields.iter().zip(&other_fields).all(|(x, y)| field_equal(x, y))
 }
 
-/// `ZONE::operator==`: what the zone does and its outline, not its layers, net, fill, or name.
 fn zone_equal(a: &Zone, b: &Zone) -> bool {
     if a.is_rule_area != b.is_rule_area {
         return false;
@@ -274,7 +262,6 @@ fn group_equal(a: &[Kiid], b: &[Kiid]) -> bool {
     a.len() == b.len() && sorted(a) == sorted(b)
 }
 
-/// `BOARD_ITEM::operator==` of two items of the set: false for two types.
 fn items_equal(a: Item, b: Item) -> bool {
     match (a, b) {
         (Item::Track(x), Item::Track(y)) => track_equal(x, y),
@@ -288,8 +275,6 @@ fn items_equal(a: Item, b: Item) -> bool {
     }
 }
 
-/// `KIGIT_PCB_MERGE_DIFFERENCES`: the UUIDs of the items of the other board that the ancestor lacks (`added`), of the
-/// ancestor items that the other board lacks (`removed`), and of the ancestor items that it changed (`changed`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PcbDifferences {
     pub added: Vec<Kiid>,
@@ -297,8 +282,6 @@ pub struct PcbDifferences {
     pub changed: Vec<Kiid>,
 }
 
-/// `KIGIT_PCB_MERGE::findSetDifferences`: a walk over the two sets that stops when one of them ends, as KiCad's loop
-/// does, so the items of the longer set after that point are not reported.
 fn find_set_differences(ancestor: &[Item], other: &[Item]) -> PcbDifferences {
     let mut differences = PcbDifferences::default();
     let (mut first, mut second) = (0, 0);
@@ -321,14 +304,10 @@ fn find_set_differences(ancestor: &[Item], other: &[Item]) -> PcbDifferences {
     differences
 }
 
-/// `KIGIT_PCB_MERGE::compareBoards`.
 pub fn compare_boards(ancestor: &Board, other: &Board) -> PcbDifferences {
     find_set_differences(&item_set(ancestor), &item_set(other))
 }
 
-/// What `KIGIT_PCB_MERGE::Merge` finds: the items that conflict between our board and theirs, by UUID. KiCad
-/// intersects vectors of pointers into the ancestor board that are not sorted by pointer, which leaves the result to
-/// the heap layout; this port intersects by UUID, which is what the call means.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PcbMerge {
     pub we_modified_they_deleted: BTreeSet<Kiid>,
@@ -347,7 +326,6 @@ pub fn merge_boards(ancestor: &Board, ours: &Board, theirs: &Board) -> PcbMerge 
     }
 }
 
-/// A board that cannot be read, or a blob that the repository lacks: `GIT_EUSER` and `GIT_ENOTFOUND` of `Merge`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PcbMergeError {
     NotFound(String),
@@ -365,15 +343,12 @@ impl std::fmt::Display for PcbMergeError {
 
 impl std::error::Error for PcbMergeError {}
 
-/// `KIGIT_PCB_MERGE::Merge` on the text of three boards.
 pub fn merge_pcb_text(ancestor: &str, ours: &str, theirs: &str) -> Result<PcbMerge, PcbMergeError> {
     let parse = |text: &str| crate::pcb::parse_board(text).map_err(|error| PcbMergeError::Parse(error.to_string()));
     Ok(merge_boards(&parse(ancestor)?, &parse(ours)?, &parse(theirs)?))
 }
 
 impl Repo {
-    /// `KIGIT_PCB_MERGE::Merge` for a conflicted board file: the three stages of the index entry are the ancestor,
-    /// ours, and theirs.
     pub fn pcb_merge(&self, path: &str) -> Result<PcbMerge, PcbMergeError> {
         let listing = self.git().run(&["ls-files", "--unmerged", "-z", "--", path]).map_err(|error: VcsError| PcbMergeError::NotFound(error.to_string()))?;
         let mut blobs: [Option<String>; 3] = [None, None, None];

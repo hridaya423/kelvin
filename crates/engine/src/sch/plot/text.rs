@@ -36,7 +36,6 @@ fn line_positions(text: &EdaText, shown: &str, draw_pos: V2, count: usize, ctx: 
     item.line_positions(count as i32, metrics)
 }
 
-/// `SCH_TEXT::GetOffsetToMatchSCH_FIELD`.
 fn offset_to_match_field(text: &EdaText, shown: &str, ctx: &PlotContext) -> V2 {
     if !eda_text::draw_font(text, ctx.render.default_font()).is_outline() {
         return V2::ZERO;
@@ -47,7 +46,6 @@ fn offset_to_match_field(text: &EdaText, shown: &str, ctx: &PlotContext) -> V2 {
     rotate_point(V2::new(0, -adjust), V2::ZERO, text_angle(text))
 }
 
-/// `SCH_TEXT::Plot` of a text on a sheet.
 pub fn plot_text(plotter: &mut dyn Plotter, text: &Text, background: bool, ctx: &PlotContext) {
     if background || text.private {
         return;
@@ -71,8 +69,6 @@ pub fn plot_text(plotter: &mut dyn Plotter, text: &Text, background: bool, ctx: 
     }
 }
 
-/// The text of a body item, resolved as `SCH_SYMBOL::Plot` does through a dummy field of the symbol, or through the
-/// library symbol `lib` when no schematic symbol owns it.
 fn body_text(raw: &str, symbol: Option<&Symbol>, lib: &LibSymbol, ctx: &PlotContext) -> String {
     match symbol {
         Some(symbol) => ctx.text_shown_text(raw, Some(symbol)),
@@ -80,7 +76,6 @@ fn body_text(raw: &str, symbol: Option<&Symbol>, lib: &LibSymbol, ctx: &PlotCont
     }
 }
 
-/// `SCH_TEXT::Plot` of a text in a library symbol (`LAYER_DEVICE`).
 #[allow(clippy::too_many_arguments)]
 pub fn plot_lib_text(plotter: &mut dyn Plotter, text: &Text, background: bool, frame: &Frame, symbol: Option<&Symbol>, lib: &LibSymbol, ctx: &PlotContext) {
     if background || text.private {
@@ -170,7 +165,6 @@ fn text_box_shape(text_box: &TextBox) -> Shape {
     shape
 }
 
-/// `SCH_TEXTBOX::GetDrawPos` for the box `start`..`end`.
 fn text_box_draw_pos(text: &EdaText, start: V2, end: V2, margins: [i32; 4]) -> V2 {
     let [margin_left, margin_top, margin_right, margin_bottom] = margins;
     let (left, right) = (start.x.min(end.x), start.x.max(end.x));
@@ -202,7 +196,6 @@ fn text_box_draw_pos(text: &EdaText, start: V2, end: V2, margins: [i32; 4]) -> V
     pos
 }
 
-/// `SCH_TEXTBOX::GetShownText( aSettings, ... )`: the resolved text, line-broken to the box width.
 fn text_box_shown_text(text_box: &TextBox, resolved: &str, ctx: &PlotContext) -> String {
     let text = &text_box.text;
     let size = text_box.end - text_box.start;
@@ -219,7 +212,6 @@ fn text_box_shown_text(text_box: &TextBox, resolved: &str, ctx: &PlotContext) ->
     )
 }
 
-/// `SCH_TEXTBOX::Plot`.
 fn plot_text_box_in(plotter: &mut dyn Plotter, text_box: &TextBox, background: bool, frame: &Frame, body_style: i32, resolved: &str, ctx: &PlotContext) {
     if text_box.private {
         return;
@@ -269,13 +261,11 @@ fn text_box_layer(text_box: &TextBox) -> i32 {
     }
 }
 
-/// A text box on a sheet.
 pub fn plot_text_box(plotter: &mut dyn Plotter, text_box: &TextBox, background: bool, ctx: &PlotContext) {
     let resolved = ctx.text_shown_text(&text_box.text.text, None);
     plot_text_box_in(plotter, text_box, background, &Frame::schematic(text_box_layer(text_box)), 0, &resolved, ctx);
 }
 
-/// A text box in a library symbol.
 #[allow(clippy::too_many_arguments)]
 pub fn plot_lib_text_box(
     plotter: &mut dyn Plotter,
@@ -290,7 +280,6 @@ pub fn plot_lib_text_box(
     plot_text_box_in(plotter, text_box, background, frame, 0, &resolved, ctx);
 }
 
-/// `EDA_SHAPE::GetCornersInSequence` of a cell for a cardinal angle.
 fn corners_in_sequence(cell: &TextBox, angle: EdaAngle) -> [V2; 4] {
     let (left, right) = (cell.start.x.min(cell.end.x), cell.start.x.max(cell.end.x));
     let (top, bottom) = (cell.start.y.min(cell.end.y), cell.start.y.max(cell.end.y));
@@ -303,7 +292,6 @@ fn corners_in_sequence(cell: &TextBox, angle: EdaAngle) -> [V2; 4] {
     }
 }
 
-/// `SCH_TABLE::Plot`.
 pub fn plot_table(plotter: &mut dyn Plotter, table: &Table, background: bool, ctx: &PlotContext) {
     for cell in &table.cells {
         let (col_span, row_span) = cell.span.unwrap_or((1, 1));

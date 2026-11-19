@@ -48,7 +48,6 @@ impl<'a> GerberJobfileWriter<'a> {
         self.layer_id.push(layer);
     }
 
-    /// `CreateJobFile` without a reporter, as `JobExportGerbers` calls it.
     pub fn create_job_file(&self, full_filename: &Path, date: &DateTime) -> bool {
         let mut json = Json::object();
         json.set("Header", self.json_header(date));
@@ -355,7 +354,6 @@ impl<'a> GerberJobfileWriter<'a> {
     }
 }
 
-/// `mapValue`: millimetres rounded to four decimals, as `"%.4f"` then `"%Lg"`.
 fn map_value(ui_value: f64) -> f64 {
     let text = format!("{:.4}", ui_value * (1.0 / IU_PER_MM));
     text.parse().expect("a formatted number parses")
@@ -365,8 +363,6 @@ fn is_user_layer(layer: PcbLayerId) -> bool {
     layer == DWGS_USER || layer == CMTS_USER || layer == ECO1_USER || layer == ECO2_USER || (layer >= USER_1 && !layer.is_copper())
 }
 
-/// The `.gbrjob` color name of a stackup color: `R<r>G<g>B<b>` for a user color or a color without a
-/// normalized name.
 fn gbrjob_color_name(color_name: &str, item_type: StackupItemType) -> String {
     if let Some(hex) = color_name.strip_prefix('#') {
         let channel = |index: usize| hex.get(index..index + 2).and_then(|digits| u8::from_str_radix(digits, 16).ok()).unwrap_or(0);
@@ -415,8 +411,6 @@ fn is_color_name_normalized(name: &str) -> bool {
     ["Green", "Red", "Blue", "Black", "White", "Yellow"].iter().any(|candidate| candidate.eq_ignore_ascii_case(name))
 }
 
-/// `BOARD_STACKUP::SynchronizeWithBoard`: the default stackup of the enabled layers with the items of
-/// `stackup` that it keeps, and whether a layer was added or removed.
 fn synchronize_with_board(stackup: &Stackup, board: &Board) -> (Stackup, bool) {
     let mut synced = build_default_stackup_list(board);
     let same_slot = |a: &crate::pcb::setup::StackupItem, b: &crate::pcb::setup::StackupItem| {
@@ -436,7 +430,6 @@ fn synchronize_with_board(stackup: &Stackup, board: &Board) -> (Stackup, bool) {
     (synced, change)
 }
 
-/// The clearance of the default net class and of each other net class of `NET_SETTINGS`, -1 for a class that sets none.
 fn class_clearances(project: Option<&ProjectFile>) -> (i32, Vec<i32>) {
     let settings = project.map(ProjectFile::net_settings).unwrap_or_default();
     let mut default_class_clearance = mm_to_iu(0.2);

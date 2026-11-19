@@ -102,8 +102,6 @@ fn a_cross_reference_to_a_sheet_resolves_on_its_path() {
     }
 }
 
-/// The pin functions on the units of an LM2903 whose pins connect to nothing. The net names are those of KiCad's
-/// netlist of the file; U2 has no unit B.
 #[test]
 fn pin_functions_name_the_pins_and_their_nets_across_units() {
     let session = session("netlists/test_multiunit_reannotate/test_multiunit_reannotate.kicad_sch");
@@ -151,7 +149,6 @@ fn mm(value: i32) -> i32 {
     value * 10_000
 }
 
-/// A rule area that excludes from the BOM and does not populate, with corners at the points in millimetres.
 fn rule_area(corners: [(i32, i32); 4]) -> SchItem {
     let mut polyline = Shape::new(ShapeKind::Poly, Kiid::random());
     polyline.points = corners.iter().map(|&(x, y)| V2::new(mm(x), mm(y))).collect();
@@ -165,7 +162,6 @@ fn directive_label(at: (i32, i32)) -> Label {
     label
 }
 
-/// R1 lies at (110.49, 88.9) mm.
 fn attribute_texts(area: [(i32, i32); 4], label_at: (i32, i32)) -> Vec<String> {
     let mut session = session("variant_test/variant_test.kicad_sch");
     let screen = session.schematic.hierarchy[0].screen;

@@ -55,7 +55,6 @@ pub struct EdaText {
     pub multiline: bool,
     pub keep_upright: bool,
     pub visible: bool,
-    /// `EDA_TEXT::m_attributes.m_Color` and `m_hyperlink`: the board file stores neither.
     pub color: crate::sch::common::Color,
     pub hyperlink: String,
     pub render_cache: Option<RenderCache>,
@@ -87,7 +86,6 @@ impl Default for EdaText {
     }
 }
 
-/// The text size limits of `EDA_TEXT::SetTextSize`.
 pub fn clamp_text_size(size: i32) -> i32 {
     size.clamp(mm_to_iu(0.001), mm_to_iu(250.0))
 }
@@ -110,7 +108,6 @@ impl EdaText {
         self.render_cache = None;
     }
 
-    /// `GetEffectiveTextPenWidth` with no default width, clipped as `ClampTextPenSize` does.
     pub fn effective_pen_width(&self) -> i32 {
         let mut pen = self.stroke_width;
         if pen <= 1 {
@@ -120,12 +117,10 @@ impl EdaText {
         pen.min(ki_round(size as f64 * 0.25))
     }
 
-    /// True when `ResolveFont` gives an outline font: a face other than the KiCad stroke font.
     pub fn is_outline_font(&self) -> bool {
         !self.font_name.is_empty() && self.font_name != "KiCad Font"
     }
 
-    /// `EDA_TEXT::Compare`, with `TEXT_ATTRIBUTES::Compare` first.
     pub fn compare(&self, other: &EdaText) -> i32 {
         if self.font_name != other.font_name {
             return ordering_to_int(self.font_name.cmp(&other.font_name));
@@ -158,7 +153,6 @@ impl EdaText {
         ordering_to_int(self.text.cmp(&other.text))
     }
 
-    /// `EDA_TEXT::Format` with `CTL_OMIT_COLOR | CTL_OMIT_HYPERLINK`.
     pub fn format(&self, out: &mut Out) {
         out.print("(effects");
         out.print("(font");
@@ -196,7 +190,6 @@ impl EdaText {
     }
 }
 
-/// `PCB_TEXT`: free text on a board or in a footprint.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Text {
     pub base: EdaText,
@@ -211,7 +204,6 @@ impl Text {
         Text { base: EdaText::default(), layer: F_CU, knockout: false, locked: false, uuid: Kiid::random() }
     }
 
-    /// `PCB_TEXT( FOOTPRINT* )`.
     pub fn new_in_footprint(fp_pos: V2, fp_layer: PcbLayerId) -> Text {
         let mut text = Text::new_on_board();
         text.base.keep_upright = true;
@@ -225,7 +217,6 @@ impl Text {
         self.base.set_text_angle((self.base.angle + angle).normalized());
     }
 
-    /// `PCB_TEXT::GetDrawRotation`.
     pub fn draw_rotation(&self, frame: Option<&FpFrame>) -> EdaAngle {
         super::text_polygons::draw_rotation(&self.base, frame.is_some())
     }
@@ -241,7 +232,6 @@ pub enum FieldId {
     Description = 5,
 }
 
-/// `PCB_FIELD`: a footprint property.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Field {
     pub text: Text,
@@ -255,7 +245,6 @@ impl Field {
         self.id != FieldId::User
     }
 
-    /// `PCB_FIELD::GetName( false )`.
     pub fn name(&self) -> String {
         match self.id {
             FieldId::Reference => "Reference".into(),
@@ -269,14 +258,12 @@ impl Field {
     }
 }
 
-/// What `parsePCB_TEXT` returns inside a footprint.
 pub enum FpText {
     Text(Text),
     Field(Field),
 }
 
 impl Parser<'_> {
-    /// `parseEDA_TEXT`: the current token is `effects`.
     pub fn parse_eda_text(&mut self, text: &mut EdaText) -> Result<()> {
         text.h_align = HAlign::Center;
         text.v_align = VAlign::Center;
@@ -345,7 +332,6 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// `parseRenderCache`: the current token is `render_cache`.
     pub fn parse_render_cache(&mut self, text: &mut EdaText) -> Result<()> {
         self.lx.need_symbol_or_number()?;
         let cache_text = self.text();
@@ -381,7 +367,6 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// `parsePCB_TEXT_effects`.
     pub fn parse_pcb_text_effects(&mut self, text: &mut Text, frame: Option<&FpFrame>, is_dimension: bool) -> Result<()> {
         let mut has_angle = false;
         let mut has_pos = false;
@@ -461,7 +446,6 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// `parsePCB_TEXT` for board text: the current token is `gr_text`.
     pub fn parse_board_text(&mut self) -> Result<Text> {
         let mut text = Text::new_on_board();
         self.parse_text_value_and_effects(&mut text, None)?;
@@ -469,7 +453,6 @@ impl Parser<'_> {
         Ok(text)
     }
 
-    /// `parsePCB_TEXT` inside a footprint: the current token is `fp_text`.
     pub fn parse_footprint_text(&mut self, frame: &FpFrame, fp_layer: PcbLayerId, field_count: usize) -> Result<FpText> {
         self.next()?;
         let field_id = if self.is("reference") {
@@ -509,7 +492,6 @@ impl Parser<'_> {
 }
 
 impl Out<'_> {
-    /// `format( const PCB_TEXT* )`: the body only when `field` is true.
     pub fn format_text(&mut self, text: &Text, frame: Option<&FpFrame>, footprint: Option<&Footprint>, field: bool) {
         let mut pos = text.base.pos;
         let prefix = if let Some(frame) = frame {
@@ -549,7 +531,6 @@ impl Out<'_> {
         }
     }
 
-    /// `formatRenderCache` after `GetRenderCache` has rebuilt the glyphs, as every save through `kicad-cli` does.
     pub fn format_generated_render_cache(&mut self, text: &EdaText, shown: &str, draw_rotation: EdaAngle) {
         self.print(&format!("(render_cache {} {}", quote(shown), format_angle(draw_rotation.0)));
         for polygon in render_cache_polygons(text, shown, draw_rotation) {

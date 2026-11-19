@@ -49,12 +49,10 @@ pub struct BoardDesignSettings {
     drc_severities: BTreeMap<DrcCode, Severity>,
     pub drc_exclusions: BTreeSet<String>,
     pub drc_exclusion_comments: BTreeMap<String, String>,
-    /// `m_TeardropParamsList.GetParameters( TARGET_TRACK )`: the teardrops between tracks of different widths.
     pub teardrop_track: Teardrop,
 }
 
 impl BoardDesignSettings {
-    /// The constructor, then the board-file values that `PCB_IO_KICAD_SEXPR_PARSER::parseSetup` writes into it.
     fn from_board(board: &Board) -> BoardDesignSettings {
         let mut drc_severities: BTreeMap<DrcCode, Severity> = DrcCode::ALL.into_iter().map(|c| (c, Severity::Error)).collect();
         use DrcCode::*;
@@ -127,9 +125,6 @@ impl BoardDesignSettings {
         }
     }
 
-    /// The design settings of `board` after `BOARD::SetProject`: a board file of KiCad 5 or older keeps its own rule
-    /// values, any other board loads them from the project; `m_resetParamsIfMissing` is false, so a missing one keeps its
-    /// constructor value.
     pub fn load(project: Option<&ProjectFile>, board: &Board) -> BoardDesignSettings {
         let mut bds = BoardDesignSettings::from_board(board);
         let legacy = &board.legacy;
@@ -256,8 +251,6 @@ impl BoardDesignSettings {
         }
     }
 
-    /// The `teardrop_options` and `teardrop_parameters` entries, for the `td_track_end` target that the teardrop
-    /// rebuild reads.
     fn read_teardrop_settings(&mut self, json: &Map<String, Value>) {
         let td = &mut self.teardrop_track;
         let entries = |key: &str| -> Vec<&Map<String, Value>> {
@@ -313,23 +306,19 @@ impl BoardDesignSettings {
         }
     }
 
-    /// `BOARD_DESIGN_SETTINGS::GetSeverity`.
     pub fn severity(&self, code: DrcCode) -> Severity {
         self.drc_severities.get(&code).copied().unwrap_or(Severity::Error)
     }
 
-    /// `BOARD_DESIGN_SETTINGS::Ignore`.
     pub fn ignore(&self, code: DrcCode) -> bool {
         self.severity(code) == Severity::Ignore
     }
 
-    /// `m_DRCSeverities[ aCode ] = aSeverity`.
     pub fn set_severity(&mut self, code: DrcCode, severity: Severity) {
         self.drc_severities.insert(code, severity);
     }
 }
 
-/// `SeverityFromString`.
 fn severity_from_string(value: &Value) -> Severity {
     match value.as_str() {
         Some("warning") => Severity::Warning,
@@ -338,8 +327,6 @@ fn severity_from_string(value: &Value) -> Severity {
     }
 }
 
-/// The step of `BOARD_DESIGN_SETTINGS::LoadFromFile` that turns the two boolean severities of KiCad 5 projects into
-/// severity names.
 fn migrate_legacy_severities(json: &mut Map<String, Value>) {
     let Some(Value::Object(severities)) = json.get_mut("rule_severities") else { return };
     for (legacy, code) in

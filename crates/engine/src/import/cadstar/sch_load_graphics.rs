@@ -18,7 +18,6 @@ use super::archive_parser::{Vertex, VertexType};
 use super::sch_load::SchLoad;
 use super::sch_loader_symdef::TextKind;
 
-/// The transform of a documentation symbol: `applyTransform`'s arguments.
 #[derive(Clone, Copy)]
 struct Placement {
     move_vector: V2,
@@ -32,7 +31,6 @@ const IDENTITY: Placement =
     Placement { move_vector: V2::ZERO, rotation: ANGLE_0, scaling_factor: 1.0, transform_centre: V2::ZERO, mirror_invert: false };
 
 impl SchLoad<'_> {
-    /// `loadFigures`.
     pub(super) fn load_figures(&mut self) -> Result<()> {
         let figures: Vec<Figure> = self.l.a.schematic.figures.values().cloned().collect();
         for fig in &figures {
@@ -41,7 +39,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// `loadTexts`.
     pub(super) fn load_texts(&mut self) -> Result<()> {
         let texts: Vec<Text> = self.l.a.schematic.texts.values().cloned().collect();
         for txt in &texts {
@@ -51,8 +48,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// `loadDocumentationSymbols`: the figures and texts of each documentation symbol's definition, placed as the
-    /// symbol is.
     pub(super) fn load_documentation_symbols(&mut self) -> Result<()> {
         let doc_syms: Vec<_> = self.l.a.schematic.documentation_symbols.values().cloned().collect();
         for doc_sym in doc_syms {
@@ -93,7 +88,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// `loadFigure`: the outline, then each cutout, on the notes layer.
     fn load_figure(&mut self, figure: &Figure, cadstar_sheet_id_override: &str, placement: Placement) -> Result<()> {
         self.load_shape_vertices(&figure.shape.vertices, &figure.line_code_id, cadstar_sheet_id_override, placement)?;
         for cutout in &figure.shape.cutouts {
@@ -102,8 +96,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// `loadShapeVertices`: a graphic line or an arc for each vertex after the first. An arc takes the line width but
-    /// not the line style, as in KiCad. `std::vector::at` throws on a shape without vertices.
     fn load_shape_vertices(&mut self, vertices: &[Vertex], line_code_id: &str, cadstar_sheet_id: &str, placement: Placement) -> Result<()> {
         let line_width = ki_round(self.l.get_line_thickness(line_code_id) as f64 * placement.scaling_factor);
         let line_style = self.l.get_line_style(line_code_id);
@@ -133,7 +125,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// `getKiCadSchText`.
     fn get_kicad_sch_text(&self, cadstar_text_element: &Text) -> SchText {
         let mut ki_txt = SchText::new(Kiid::random());
         ki_txt.text.pos = self.l.get_kicad_point(cadstar_text_element.position.v2());
@@ -150,7 +141,6 @@ impl SchLoad<'_> {
     }
 }
 
-/// `applyTransform`: scale about the centre, mirror about its x, rotate about it, then move.
 fn apply_transform(point: V2, placement: Placement) -> V2 {
     let mut ret_val = point;
     let centre = placement.transform_centre;

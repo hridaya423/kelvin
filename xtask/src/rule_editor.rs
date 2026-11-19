@@ -9,7 +9,6 @@ use kelvin_engine::pcb::drc::rule_editor::rule_saver::DrcRuleSaver;
 use kelvin_engine::pcb::drc::rule_editor::rule_tree::RuleTree;
 use kelvin_engine::pcb::drc::rule_editor::{Rule, parse_rules_text};
 
-/// A rule as the DRC engine reads it: name, severity, layers, condition, and its constraints in any order.
 fn rule_key(rule: &Rule) -> String {
     let mut constraints: Vec<String> = rule
         .constraints
@@ -46,8 +45,6 @@ fn parse_keys(text: &str) -> Result<Vec<String>, String> {
     parse_rules_text(&source, "rule-editor gate").map(|rules| rules.iter().map(rule_key).collect()).map_err(|e| e.to_string())
 }
 
-/// The text that the rule editor dialog writes after it opens the file and the user presses OK, with every rule
-/// marked edited when `edited` is set.
 fn dialog_save(loader: &DrcRuleLoader, text: &str, edited: bool) -> String {
     let mut nodes = load_existing_rules(loader.load_from_string(text));
     if edited {
@@ -58,7 +55,6 @@ fn dialog_save(loader: &DrcRuleLoader, text: &str, edited: bool) -> String {
     DrcRuleSaver::new().generate_rules_text(&rules_to_save(&nodes), Some(&Board::default()))
 }
 
-/// The text that Kelvin's rule editor writes after it opens the file and the user saves.
 fn kelvin_save(loader: &DrcRuleLoader, text: &str) -> String {
     RuleTree::load(loader.load_with(text, Mode::Kelvin), Mode::Kelvin).text(Some(&Board::default()))
 }
@@ -79,9 +75,6 @@ fn describe(original: &[String], saved: &[String]) -> String {
     lines.join("\n")
 }
 
-/// Loads every corpus `.kicad_dru` into the rule editor, saves it as the dialog does, parses the saved text with the
-/// engine's parser and compares the rule lists: as loaded and with every rule marked edited as KiCad's dialog saves,
-/// and as loaded as Kelvin's dialog saves.
 pub fn gate() -> ExitCode {
     let loader = DrcRuleLoader::new();
     let files = super::corpus(&["kicad_dru"]);

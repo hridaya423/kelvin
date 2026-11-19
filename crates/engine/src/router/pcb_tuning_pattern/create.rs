@@ -26,8 +26,6 @@ use crate::router::pns_tool_base::ToolBase;
 
 use super::{pick_segment, snap_to_nearest_track, track_net, PatternChange, PcbTuningPattern, Regenerated};
 
-/// `read_settings` of one entry of `tuning_pattern_settings`: the settings of `MEANDER_SETTINGS()` with the entry's
-/// values over them.
 fn read_settings(entry: &Value) -> MeanderSettings {
     let mut settings = MeanderSettings::default();
     let mm = |key: &str| entry.get(key).and_then(Value::as_f64).map(mm_to_iu);
@@ -53,8 +51,6 @@ fn read_settings(entry: &Value) -> MeanderSettings {
     settings
 }
 
-/// `m_SingleTrackMeanderSettings`, `m_DiffPairMeanderSettings` or `m_SkewMeanderSettings` of the board design
-/// settings: the defaults with a spacing of 0.6 mm (1 mm for a pair), or the project's entry for the mode.
 fn meander_defaults(project: Option<&ProjectFile>, mode: TuningMode) -> MeanderSettings {
     let (key, spacing_mm) = match mode {
         TuningMode::Single => ("single_track_defaults", 0.6),
@@ -68,8 +64,6 @@ fn meander_defaults(project: Option<&ProjectFile>, mode: TuningMode) -> MeanderS
     }
 }
 
-/// `initBaseLine`: the ends snap to the nearest tracks of `net`, and the base line is the part between the segments
-/// picked there of the line through the first.
 fn init_base_line(router: &Router<'_>, pns_layer: i32, board: &Board, start: &mut V2, end: &mut V2, net: i32) -> Option<ShapeLineChain> {
     *start = snap_to_nearest_track(*start, board, Some(net)).0;
     *end = snap_to_nearest_track(*end, board, Some(net)).0;
@@ -84,9 +78,6 @@ fn init_base_line(router: &Router<'_>, pns_layer: i32, board: &Board, start: &mu
 }
 
 impl PcbTuningPattern {
-    /// `PCB_TUNING_PATTERN( board, layer, mode )` with the settings that `applyCommonSettings` gives it: the board's
-    /// defaults for the mode. `CreateNew` sets a target from the start item's rule first, which those defaults
-    /// replace.
     fn create_new(project: Option<&ProjectFile>, track: &Track, mode: TuningMode) -> PcbTuningPattern {
         PcbTuningPattern {
             layer: track.layer,
@@ -106,9 +97,6 @@ impl PcbTuningPattern {
         }
     }
 
-    /// `initBaseLines`: the origin snaps to the nearest track, and the base line runs on that track's net from the
-    /// origin to the end; a pair also gets the coupled base line on the coupled net. False when a base line is not
-    /// made.
     pub(super) fn init_base_lines(&mut self, board: &Board, router: &Router<'_>, pns_layer: i32) -> bool {
         self.base_line_coupled = None;
 
@@ -138,8 +126,6 @@ impl PcbTuningPattern {
         true
     }
 
-    /// The `m_updateSideFromEnd` branch of `EditStart`: the meanders go to the side of the end's last base segment
-    /// (moved to the centre line of a pair) that the end lies on, left for a negative side.
     pub(super) fn update_side(&mut self) {
         let centerline_offset_end = match (&self.base_line, &self.base_line_coupled) {
             (Some(base_line), Some(coupled)) if self.tuning_mode == TuningMode::DiffPair && coupled.segment_count() > 0 => {
@@ -162,11 +148,6 @@ impl PcbTuningPattern {
     }
 }
 
-/// `DRAWING_TOOL::PlaceTuningPattern` from the first click to the second, on a router whose world is synced from
-/// `board` at each `EditStart`. The first click at `at` on `track` makes the pattern, with its origin and end at the
-/// nearest point of the track. The cursor's last two motion events are at `to`: each sets the end there with
-/// `UpdateSideFromEnd`, then runs `EditStart` and `Update` for the preview, which makes the base lines and sets the
-/// side. The second click runs `EditStart`, `Update` and `EditFinish`. The result's generator has a new uuid.
 #[allow(clippy::too_many_arguments)]
 pub fn place(
     board: &Board,

@@ -86,6 +86,8 @@ mod pcb_shape_edit_tests;
 #[cfg(test)]
 mod pcb_delete_tests;
 #[cfg(test)]
+mod pcb_generators_tests;
+#[cfg(test)]
 mod pcb_array_tests;
 #[cfg(test)]
 mod pcb_select_point_tests;

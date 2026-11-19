@@ -93,7 +93,8 @@ enum Resaved {
     /// KiCad's re-save equals what the port's own reader and writer make of the saved file, with other lines: a load
     /// normalizes what an edit left, such as a board rectangle whose corners a mirror swapped (`Normalize` in the
     /// parser) or a zone fill point that a rotation rounded onto its neighbour (`SHAPE_LINE_CHAIN::Append` skips it).
-    /// Each case is listed with its first line, to be checked against KiCad's command: one that normalizes would
+    /// Each case is listed with its first different line and the lines that differ beyond order, to be checked
+    /// against KiCad's command: one that normalizes would
     /// hide a port difference here.
     Reloaded(String),
     /// The saved board has a tuning pattern whose track members are on more than one layer. KiCad's loader gives the
@@ -119,6 +120,31 @@ fn sorted_lines(text: &str) -> Vec<&str> {
     let mut lines: Vec<&str> = text.split('\n').collect();
     lines.sort_unstable();
     lines
+}
+
+fn lines_apart(want: &str, got: &str) -> String {
+    let (want, got) = (sorted_lines(want), sorted_lines(got));
+    let (mut only_want, mut only_got) = (Vec::new(), Vec::new());
+    let (mut i, mut j) = (0, 0);
+    while i < want.len() || j < got.len() {
+        match (want.get(i), got.get(j)) {
+            (Some(a), Some(b)) if a == b => {
+                i += 1;
+                j += 1;
+            }
+            (Some(a), b) if b.is_none_or(|b| a < b) => {
+                only_want.push(a.trim());
+                i += 1;
+            }
+            (_, Some(b)) => {
+                only_got.push(b.trim());
+                j += 1;
+            }
+            (None, None) => unreachable!(),
+        }
+    }
+    let shown = |lines: &[&str]| format!("{} {:?}", lines.len(), &lines[..lines.len().min(6)]);
+    format!("lines only in kicad {}, only in kelvin {}", shown(&only_want), shown(&only_got))
 }
 
 fn reload_order(saved: &str, theirs: &str) -> bool {
@@ -187,7 +213,7 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<
             return Resaved::ReloadOrder;
         }
         if kelvin_engine::pcb::parse_board(&text).is_ok_and(|board| kelvin_engine::pcb::write_board(&board) == theirs) {
-            return Resaved::Reloaded(difference);
+            return Resaved::Reloaded(format!("{difference}; {}", lines_apart(&theirs, &text)));
         }
         let _ = fs::write(board.with_extension("kicad"), &theirs);
         let _ = fs::write(board.with_extension("kelvin"), &text);

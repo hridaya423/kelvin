@@ -41,9 +41,10 @@ pub(super) const LOCK: CommandDef = CommandDef {
 /// connectivity update, and validators of design rules that the board does not hold here.
 const ACCEPTED: &[&str] = &["Net", "Diameter", "Layer Top", "Layer Bottom", "Locked", "Knockout"];
 
-/// Whether the edit of a partial registry setter is complete for this item kind, here, in `complete`, or in
-/// `lock_item`: a position of any item but a tuning pattern or a group, the orientation of a footprint, and the layer
-/// of an item whose `SetLayer` is `BOARD_ITEM::SetLayer`, `PCB_SHAPE::SetLayer`, or `FOOTPRINT::SetLayerAndFlip`.
+/// Whether the edit of a partial registry setter is complete for this item kind, here, in `complete`, in
+/// `set_members_layer`, or in `lock_item`: a position of any item but a tuning pattern or a group, the orientation of a
+/// footprint, and the layer of an item whose `SetLayer` is `BOARD_ITEM::SetLayer`, `PCB_SHAPE::SetLayer`,
+/// `FOOTPRINT::SetLayerAndFlip`, or `PCB_TUNING_PATTERN::SetLayer`.
 pub(super) fn completed(kind: Kind, name: &str) -> bool {
     match name {
         "Position X" | "Position Y" => !matches!(kind, Kind::TuningPattern | Kind::PcbGroup),
@@ -65,6 +66,7 @@ pub(super) fn completed(kind: Kind, name: &str) -> bool {
                 | Kind::DimRadial
                 | Kind::DimLeader
                 | Kind::DimCenter
+                | Kind::TuningPattern
         ),
         _ => ACCEPTED.contains(&name),
     }
@@ -326,7 +328,29 @@ pub(super) fn set_property(commit: &mut Commit, flip_context: &FlipContext, id: 
     }
     properties::set(&cx, &mut item, listed.prop.name, value.clone()).map_err(|error| CommandError::argument("value", error.to_string()))?;
     let new = if complete(&mut owner, id, listed.prop.name, &value, flip_context) { owner } else { changed };
-    commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(new))
+    let members = match (&new, listed.prop.name, &value) {
+        (BoardItem::Generator(generator), "Layer", Value::Enum(layer)) => Some((generator.members.clone(), PcbLayerId(*layer))),
+        _ => None,
+    };
+    commit.modify(DocId::Board, owner_id, |slot| *slot = Item::Board(new))?;
+    if let Some((members, layer)) = members {
+        set_members_layer(commit, &members, layer)?;
+    }
+    Ok(())
+}
+
+/// The member loop of `PCB_TUNING_PATTERN::SetLayer`: `PCB_TRACK::SetLayer` of each member track, and
+/// `PCB_VIA::SetLayer`, which sets the drill's start layer.
+fn set_members_layer(commit: &mut Commit, members: &[Kiid], layer: PcbLayerId) -> Result<(), CommandError> {
+    let on_board: Vec<Kiid> = members.iter().copied().filter(|&member| commit.design().locate(DocId::Board, member).is_some()).collect();
+    for member in on_board {
+        commit.modify(DocId::Board, member, |slot| match slot {
+            Item::Board(BoardItem::Track(BoardTrack::Track(track))) => track.layer = layer,
+            Item::Board(BoardItem::Track(BoardTrack::Via(via))) => via.padstack.drill.start = layer,
+            _ => {}
+        })?;
+    }
+    Ok(())
 }
 
 /// The keyword of the child `id` in the board file: a graphic of a footprint is an `fp_` item.

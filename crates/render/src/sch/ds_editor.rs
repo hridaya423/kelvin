@@ -9,7 +9,7 @@ use kelvin_engine::geom::{V2, V2D};
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::settings::color4d::Color4d;
 
-use crate::scene::{Handle, LayerId, LayerStyle, Scene};
+use crate::scene::{Handle, Image, LayerId, LayerStyle, Scene, Shape};
 
 use super::bitmaps::{decode_png, draw_centred};
 use super::gal::{Gal, Prim};
@@ -42,6 +42,14 @@ pub struct DrawingSheetScene {
 #[derive(Default)]
 pub struct DsLayers(HashMap<([u32; 4], bool), LayerId>);
 
+impl DsLayers {
+    pub fn ids(&self) -> Vec<LayerId> {
+        let mut ids: Vec<LayerId> = self.0.values().copied().collect();
+        ids.sort();
+        ids
+    }
+}
+
 pub fn build_drawing_sheet_scene(items: &[DrawItem], sheet: &DrawingSheet, look: &DsLook, page_size: V2) -> DrawingSheetScene {
     let mut prims: Vec<Prim> = Vec::new();
     {
@@ -60,12 +68,39 @@ pub fn build_drawing_sheet_scene(items: &[DrawItem], sheet: &DrawingSheet, look:
 }
 
 pub fn insert_drawing_sheet_items(scene: &mut Scene, layers: &mut DsLayers, items: &[DrawItem], sheet: &DrawingSheet, look: &DsLook) -> Vec<DsHandle> {
+    insert_drawing_sheet_items_mirrored(scene, layers, items, sheet, look, None)
+}
+
+pub fn insert_drawing_sheet_items_mirrored(scene: &mut Scene, layers: &mut DsLayers, items: &[DrawItem], sheet: &DrawingSheet, look: &DsLook, page_width: Option<i32>) -> Vec<DsHandle> {
     let mut prims: Vec<Prim> = Vec::new();
     for (draw, item) in items.iter().enumerate() {
         draw_item(&mut prims, draw, item, sheet, look);
     }
+    if let Some(width) = page_width {
+        for prim in &mut prims {
+            prim.shape = mirrored_about_page(&prim.shape, width);
+        }
+    }
     let peers: Vec<(usize, i32)> = items.iter().map(peer).collect();
     insert_prims(scene, layers, &prims, &peers)
+}
+
+fn mirrored_about_page(shape: &Shape, width: i32) -> Shape {
+    let at = |p: &V2| V2::new(width - p.x, p.y);
+    match shape {
+        Shape::Segment { a, b, width: line } => Shape::Segment { a: at(a), b: at(b), width: *line },
+        Shape::Arc { center, radius, start, end, width: line } => Shape::Arc { center: at(center), radius: *radius, start: at(end), end: at(start), width: *line },
+        Shape::Circle { center, radius } => Shape::Circle { center: at(center), radius: *radius },
+        Shape::Ring { center, radius, width: line } => Shape::Ring { center: at(center), radius: *radius, width: *line },
+        Shape::Polygon { outline, holes } => Shape::Polygon { outline: outline.iter().map(at).collect(), holes: holes.iter().map(|hole| hole.iter().map(at).collect()).collect() },
+        Shape::Polyline { points, width: line } => Shape::Polyline { points: points.iter().map(at).collect(), width: *line },
+        Shape::Image { min, max, image } => {
+            let row = image.width as usize * 4;
+            let rgba = image.rgba.chunks(row).flat_map(|line| line.chunks(4).rev().flatten().copied().collect::<Vec<u8>>()).collect();
+            Shape::Image { min: V2::new(width - max.x, min.y), max: V2::new(width - min.x, max.y), image: std::sync::Arc::new(Image { width: image.width, height: image.height, rgba }) }
+        }
+        other => other.clone(),
+    }
 }
 
 fn insert_prims(scene: &mut Scene, layers: &mut DsLayers, prims: &[Prim], peers: &[(usize, i32)]) -> Vec<DsHandle> {

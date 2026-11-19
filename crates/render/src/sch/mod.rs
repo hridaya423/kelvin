@@ -29,7 +29,7 @@ mod textboxes;
 pub use build::{build_sheet_scene, ItemHandles, PartHandles, SheetScene, SCH_LAYER_ORDER};
 pub use context::SheetContext;
 pub use dangling::Dangling;
-pub use ds_editor::{DrawingSheetScene, DsHandle, DsLayers, DsLook, build_drawing_sheet_scene, insert_drawing_sheet_items};
+pub use ds_editor::{DrawingSheetScene, DsHandle, DsLayers, DsLook, build_drawing_sheet_scene, insert_drawing_sheet_items, insert_drawing_sheet_items_mirrored};
 pub use highlight::{cross_probe_connection, net_highlights, NetHighlight};
 pub use inputs::{Connectivity, ItemState, LabelNet, NetStyle};
 pub use markers::{ErcMarker, ScreenMarker};

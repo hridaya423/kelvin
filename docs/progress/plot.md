@@ -131,6 +131,9 @@ plotted again by hand from a copy of both project directories. The replaced orac
   data into IDAT chunks of 8,192 bytes, chooses a filter per row with its adaptive heuristic (interf_u: filters 1, 2 and 4),
   and compresses with zlib (stream header `78 9c`). Equal bytes need ports of the libpng filter choice and of zlib's
   deflate. (Lane `output`, round 1: the only difference of `sch export svg` in `cli-jobs-compare`, 2 of 30 cases.)
+  Decision (lane `output`, round 1): not done. Equal bytes need zlib's own deflate (its match finder and block
+  splitting, not `miniz_oxide`'s) and libpng's filter heuristic, as a port of several thousand lines of C or as a C
+  dependency. Both cases already have equal decoded pixels, so the gate keeps comparing pixels.
 - Plot order in a jobset: a jobset run keeps one loaded schematic, so each plot starts from the tree that the earlier
   plots left (`ExportSchPlot::earlier_plots`, `ScreenTree::at_plot`: each earlier plot updates the references of its
   sheets, then `restoreEnvironment` those of the root). Not modelled: other schematic jobs of the run (ERC, netlist, BOM)

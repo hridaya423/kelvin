@@ -107,8 +107,20 @@ engine library 1,007, engine integration 12 + 12 + 6 + 3 + 13, xtask 3).
   copies `*.lib` and `*.mod`; 7 legacy SPICE roots and `project_b` were plotted again. `qa/data/eeschema`: PDF 103 of
   113 equal (was 95), SVG, PS and DXF 207 of 228 (was 204). Details: `docs/progress/plot.md`, "Output lane, round 1:
   text box cache and oracle inputs".
+- fab-export (`bba61058`, `6e5321b3`): the footprint report (`GenReportData`), the `.cmp` file (`RecreateCmpFile`) and
+  the BOM from the board (`GenBOMFileFromBoard`), each with a unit test; no `kicad-cli` command writes them, and the
+  app does not connect their actions. `Footprint::field( id )` returns a mandatory field.
+- netlist-compare on `f9133d18` (`D:/kelvin/oracle/plot-2/gates/o5-netlist.txt`): as on `675b4b9f`. kicadxml is
+  `done` now in `08-formats.md` (239 and 0); kicadsexpr too (238 and 1: `nested_groups`, where KiCad orders group
+  members by heap address).
+- cli-jobs: the interf_u PNG bytes stay open; the decision is in `plot.md`, "Bitmaps".
 
 Outside the lane, for the orchestrator:
+
+- Specctra: rows 158 and 159 of `02-actions-pcb.md` name `fab-export`, but the specctra stream
+  (`docs/progress/specctra.md`, `crates/engine/src/specctra/`) is in no lane brief, and `fab-export.md` does not list it.
+  The DSN and SES model and file I/O are ported; the board conversion (`specctra_export.cpp`, `specctra_import.cpp`,
+  2,431 lines, GUI only, no `kicad-cli` oracle) is not. Not started in this lane: it is the specctra stream's directory.
 
 - `erc-compare` copies only the top-level files of a project, so project footprint libraries are missing; since the
   ERC oracle was made again on 2026-11-17 (21:36 to 22:56), 11 demo files differ for that reason (checks lane,
@@ -148,16 +160,17 @@ Outside the lane, for the orchestrator:
 ## Now
 
 Round 1. Reported on 2026-11-19: the plot-2 slice (text box cache, plot oracle inputs) and the font-hinting slice
-(gates on the merged head, `0d167fa1`). Since then: the footprint report and the `.cmp` file (`bba61058`, unit tests;
-rows in `02-actions-pcb.md` and `08-formats.md`). `dev-next` is `8ec3e9ef`, merged.
+(gates on the merged head, `0d167fa1`). Since then: the footprint report, the `.cmp` file and the BOM from the board
+(`bba61058`, `6e5321b3`, unit tests); the netlist, Specctra, plugin-script and PNG rows have notes. `dev-next` was
+`8ec3e9ef`, merged.
 
 ## Next three steps
 
-1. plot-2 tree order: the text-box-cache lead is excluded on reading (`plot.md`). The next measurement is the one
+1. fab-export: merge `dev-next`, run the tests and `fab-export-compare pos` once on a release build (the `Side` header
+   literal moved into the format string), then report the slice.
+2. plot-2 tree order: the text-box-cache lead is excluded on reading (`plot.md`). The next measurement is the one
    `plot.md` names: each item's parse-time box against the order `plot-order` reads from KiCad's `RESOLVER` page.
-2. fab-export: report the slice (footprint report and `.cmp`) with the next merge of `dev-next` and the tests; run
-   `fab-export-compare pos` once on the next release build (the `Side` header literal moved into the format string).
-3. cli-jobs: the interf_u PNG bytes (libpng filter choice and zlib deflate), or record why they stay open.
+3. Open rows of the lane's scopes: each has a status and a written reason; check again after the merge.
 
 ## Last report
 

@@ -284,3 +284,16 @@ drill` 23 and 0 (`docs/progress/cli-jobs.md`).
   `qa/data/pcbnew/custom_fields.kicad_pcb` (a rotated through-hole connector and an SMD resistor), with the expected
   text written from KiCad's code. The report's board corner comes from `compute_bounding_box`, which the plot gates
   check.
+
+### BOM from the board
+
+- `pcb/export/build_bom_from_board.rs::gen_bom_file_from_board` ports `BOARD_EDITOR_CONTROL::GenBOMFileFromBoard`
+  (`pcbnew/build_BOM_from_board.cpp`), the CSV of the PCB editor's "Bill of Materials..." action. It skips footprints
+  with `FP_EXCLUDE_FROM_BOM`, groups them by the raw value and the FPID, keeps the shown value of the first footprint
+  of a group, sorts the references and then the groups by `StrNumCmp( first reference, true )`, and writes the FPID's
+  item name. With no footprints it returns `None`, where KiCad shows "Cannot export BOM: there are no footprints on
+  the PCB."
+- No `kicad-cli` command writes the file. The unit test `bom_of_issue2528` checks the text for
+  `qa/data/pcbnew/issue2528.kicad_pcb` (five resistors in four groups and a transistor), with the expected text
+  written from KiCad's code.
+- Not connected: the action `pcbnew.EditorControl.generateBOM` and its file dialog (app).

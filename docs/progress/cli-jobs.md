@@ -49,8 +49,11 @@ Results are in the section "Numbers" of this file.
 
 ## Not done, with the reason
 
-- The BOM from the board (`pcbnew/build_BOM_from_board.cpp`, `pcbnew.EditorControl.generateBOM`): not ported. No
-  `kicad-cli` command writes it.
+- `sch export svg` of interf_u (2 of 30 cases): the bytes of the embedded PNG differ; the decoded pixels are equal. Equal
+  bytes need zlib's deflate and libpng's filter heuristic; `plot.md`, "Bitmaps", records the decision.
+- The BOM from the board (`pcbnew/build_BOM_from_board.cpp`): the text is ported
+  (`pcb::export::build_bom_from_board`, test `bom_of_issue2528`; see `fab-export.md`). No `kicad-cli` command writes it,
+  and the action `pcbnew.EditorControl.generateBOM` with its file dialog is not connected in the app.
 - Library formats other than KiCad's for `fp upgrade` and `sym upgrade` (legacy `.mod`, Altium, Eagle and others): the job answers "Unable to convert library".
 - `pcb upgrade` on a file that fails to load: KiCad dereferences a null board there and crashes. Kelvin answers with the load error and exit code 3.
 - Rule areas that mark symbols DNP or excluded from the BOM: the engine keeps no flags of a rule area, so the BOM ignores them.

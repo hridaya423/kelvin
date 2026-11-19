@@ -17,7 +17,7 @@ use crate::pcb::track::ViaType as BoardViaType;
 use crate::project::project_file::ProjectFile;
 
 use super::pns_item::{BoardItemRef, ItemId, ItemKey, ItemRef, NetHandle, ANY_T};
-use super::pns_kicad_iface::{net_code, BoardChange, KicadIface, KicadIfaceError, SizeChoice, ToolItem};
+use super::pns_kicad_iface::{net_code, BoardChange, KicadIface, KicadIfaceError, Preview, SizeChoice, ToolItem};
 use super::pns_layerset::PnsLayerRange;
 use super::pns_router::{Router, RouterIface};
 use super::pns_routing_settings::PnsMode;
@@ -132,6 +132,11 @@ impl RouterTool {
     /// The board editor's size choice, to keep for the next tool.
     pub fn size_choice(&self) -> SizeChoice {
         self.iface().size_choice().clone()
+    }
+
+    /// What the router displays: the head and the items that the move shoves, and the board items it hides.
+    pub fn preview(&self) -> Preview {
+        self.iface().preview()
     }
 
     pub fn routing_in_progress(&mut self) -> bool {

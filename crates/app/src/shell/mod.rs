@@ -820,6 +820,7 @@ impl State {
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
+            Action::EditLibFpInFpEditor => self.edit_library_footprint(),
             Action::ClearSelection => tools::cancel(self),
             Action::Measure => tools::start_measure(self),
             Action::SelectionTool => tools::selection_tool(self),

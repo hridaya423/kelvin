@@ -30,6 +30,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::SelectAll | Action::Delete if !has_elements(s) => Some("The document has no items."),
         Action::RunErc if engine.is_none_or(|e| e.design().schematic.is_none()) => Some("The project has no schematic."),
         Action::RunDrc if engine.is_none_or(|e| e.design().board.is_none()) => Some("The project has no board."),
+        Action::EditLibFpInFpEditor if s.ui.view == View::Footprint => Some("The open footprint is a library footprint."),
+        Action::EditLibFpInFpEditor if s.selected_footprint().is_none() => Some("Select a footprint first."),
         Action::ViewBoard if !s.board_drawn() => Some("The project has no board."),
         Action::ViewSchematic if sheets.is_none() => Some("The project has no schematic."),
         Action::LeaveSheet | Action::SheetUp if sheets.and_then(|x| x.parent()).is_none() => Some("The root sheet has no parent sheet."),

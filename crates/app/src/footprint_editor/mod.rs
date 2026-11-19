@@ -7,6 +7,7 @@ use kelvin_engine::core::{Call, DocId};
 use kelvin_engine::library::search::search;
 use kelvin_engine::library::{LibraryKind, LibraryManager};
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::footprint_editor::holder_board;
 use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
 use kelvin_render::pcb::ViewOptions;
@@ -62,6 +63,25 @@ impl State {
         self.selected.clear();
         self.set_view(View::Footprint);
         self.footprint_rows();
+    }
+
+    /// `pcbnew.EditorControl.EditLibFpInFpEditor` on the board (`BOARD_EDITOR_CONTROL::EditFpInFpEditor`): opens the
+    /// library footprint of the first selected footprint (`LoadFootprintFromLibrary( fp->GetFPID() )`). In the footprint
+    /// editor the action works on a footprint loaded from the board only (`EditLibraryFootprint` beeps otherwise), and
+    /// this editor holds library footprints alone, so it does nothing there.
+    pub fn edit_library_footprint(&mut self) {
+        if self.ui.view != View::Board {
+            return;
+        }
+        let Some(lib_id) = self.selected_footprint().map(|fp| fp.fpid.format()) else { return };
+        self.show_footprint_editor();
+        self.open_library_footprint(lib_id, true);
+    }
+
+    /// The first footprint of the board that the selection holds (`FirstOfKind<FOOTPRINT>` under `FootprintFilter`).
+    pub fn selected_footprint(&self) -> Option<&Footprint> {
+        let (_, board) = self.engine.as_ref()?.design().board.as_ref()?;
+        board.footprints.iter().find(|fp| self.selected.contains(&fp.uuid))
     }
 
     /// The rows of the tree: the libraries that a chooser lists in natural name order (`AssignIntrinsicRanks`), each

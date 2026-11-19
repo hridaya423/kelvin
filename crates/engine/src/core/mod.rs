@@ -614,6 +614,12 @@ impl Engine {
         })
     }
 
+    /// What the routing tool shows now: the preview items of the head and the board items that the router hides.
+    /// `None` while no routing tool exists.
+    pub fn route_preview(&self) -> Option<crate::router::pns_kicad_iface::Preview> {
+        self.route.tool.as_ref().map(|tool| tool.preview())
+    }
+
     /// Ends a route in progress as `route.cancel` does, and drops the routing tool, whose board is about to change.
     fn end_route(&mut self) {
         let Some(tool) = self.route.tool.as_mut() else { return };

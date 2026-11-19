@@ -60,6 +60,26 @@ The three EasyEDA Pro projects with more than one board fail inside KiCad: `PCB_
 
 The draft of the old stream (`import/easyedapro/`, 2,195 lines) built after two borrow fixes in `pcb_board.rs`. The QA test `test_easyedapro_import.cpp` (`PolygonPadImport`) is ported in `easyedapro/tests.rs` and passes.
 
+### Footprint libraries (slice 3)
+
+`kicad-cli fp upgrade <lib> --output <dir>` converts a foreign library through `PCB_IO_MGR::ConvertLibrary`: `GuessPluginTypeFromLibPath` takes the first plugin of the registry whose `CanReadLibrary` accepts the file, then `FootprintEnumerate`, `FootprintLoad` and `FootprintSave` of each name. Kelvin's rows in `LIBRARY_PLUGINS` (`import/common/pcbnew_jobs_handler.rs`) follow the registry order. Std: `pcb.rs` ports `FootprintEnumerate` and `FootprintLoad` (`LibShape` reads the `LIB` shapes of a board or module document; `component_package` reads a component document), and `CanReadLibrary` is `CanReadBoard`. Pro: `can_read_library` (the extensions of `GetLibraryDesc`: `.elibz`, `.epro`, `.zip`) and the `footprint_enumerate` and `footprint_load` that slice 2 ported.
+
+Gate on `ddae4e24` (2026-11-19), the shared harness with the library cases:
+- `cargo xtask import-compare easyedajlcedastd`: equal 3 of 6 (the 3 boards). On the 3 libraries kicad-cli crashes; Kelvin's library holds every footprint file that kicad-cli wrote before the crash, equal (22 of the ESP32 watch `.json`, 18 of the USB meter `.json`, none of the backup `.zip`). Gate exit 0.
+- `cargo xtask import-compare easyedajlcedapro`: equal 10 of 11 (4 boards, 7 libraries). The 4 Pro projects give 74, 73, 73 and 10 footprints, all equal. Two foreign `.zip` files of the demos (`openair-max/Libraries/type-c-31-m-12-1.snapshot.5.zip`, a JLCPCB Gerber archive) reach the Pro plugin by their extension; `ReadProjectOrDeviceFile` throws, and both tools print "Unable to convert library" on stdout and exit with 2. The Std backup `.zip` goes to the Std plugin first and is the one crash case. Gate exit 0.
+- `cargo xtask import-compare eagle` on `cca6d4ce`: 8 of 8, with its 2 libraries under the new `.fp` oracle path.
+
+The crash: `FootprintSave` flips a footprint that is not on `F_Cu` (`footprint->Flip`), and `PAD::Flip` calls `GetBoard()->FlipLayer` (`pad.cpp` line 1550). A library footprint has no board, so kicad-cli 10.0.8 dies with 0xC0000005 at the first bottom-side footprint with pads (`MOTOR_1020` of the watch, `ANT-SMD_L3.1-W1.6` of the USB meter; the backup's inner document lists `MOTOR_1020` first). Every footprint written before it is equal.
+
+Decisions:
+- A footprint that is not on `F_Cu` is saved flipped, as `FootprintSave` means to do, in the direction of `editing.flip_left_right`. That setting's stored default `false` is `FLIP_DIRECTION::LEFT_RIGHT` (value 0, written through `reinterpret_cast<bool*>`), which is also what this machine's `pcbnew.json` holds. No oracle shows the flipped result, because kicad-cli crashes first.
+- When `FootprintLoad` gives no footprint (a component document without `c_para`), KiCad passes a null pointer to `FootprintSave`; Kelvin skips the name. No corpus file shows it.
+- A JSON error gets the message of the plugin's `catch` ("Error enumerating footprints in library ..." or "Error reading footprint ..."). An `IO_ERROR` of `Convert` or of the parser leaves with its own text, as in KiCad, where it passes the `catch` clauses. `JobExportFpUpgrade` passes no reporter to `ConvertLibrary`, so none of these texts is printed.
+- `DOCUMENT_PCB::c_para` is parsed before `layers`, as `from_json` does, and a null value reads as absent (KiCad's `std::optional` serializer in `json_serializers.h`); `document_sym_c_para` follows the same rule now.
+- `ConvertLibrary` fills the render caches of each footprint as it is saved, with no board, as the writer of a detached footprint does.
+
+Shared edits: `import/common/pcbnew_jobs_handler.rs` (`LibraryPlugin` returns the plugin's error; `convert_library` stops on it; `saved_footprint`; the render caches; "Unable to convert library" on stdout, because `REPORTER::Report( const char*, SEVERITY )` drops the severity), `xtask/src/import_compare.rs` (a library case is kept under `<path>.fp`, because an EasyEDA file is both a board and a library; a case where kicad-cli crashes counts apart and must hold what kicad-cli wrote).
+
 ## Done
 
 - `crates/engine/src/import/easyeda/base.rs`: `EASYEDA_PARSER_BASE` (`Convert`, `RelPos*`, `ParseLineChains` with SVG arcs and Beziers, `TransformTextToBaseline`), `wxSplit`, `wxAtoi`, `ToCDouble`.
@@ -74,8 +94,8 @@ The draft of the old stream (`import/easyedapro/`, 2,195 lines) built after two 
 ## Remaining
 
 - Slice 1: EasyEDA Std schematic and symbol import (`eeschema/sch_io/easyeda/`).
-- Slice 2, rest: the EasyEDA Pro footprint library (`FootprintEnumerate`, `FootprintLoad` and `GetImportedCachedLibraryFootprints` are ported in `easyedapro/pcb.rs`, but no `LIBRARY_PLUGINS` row exists yet), schematic and symbol library (`eeschema/sch_io/easyedapro/`). The library rows of Std and Pro come together: `GuessPluginTypeFromLibPath` asks the plugins in registry order, Std's `GetLibraryDesc` takes every `.json` and `.zip`, so a `.zip` library goes to Std first; Pro's takes `.elibz`, `.epro` and `.zip`; `.efoo` is only in Pro's `GetLibraryFileDesc`, which `CanReadLibrary` does not read. The oracle is `kicad-cli fp upgrade <lib> --output <dir>` (`PCB_IO_MGR::ConvertLibrary`).
-- `PCB_IO_EASYEDA::FootprintEnumerate`, `FootprintLoad` (needs `FOOTPRINT::AutoPositionFields` and `GetBoundingBox( false )`), `GetImportedCachedLibraryFootprints`.
+- Slice 2, rest: the EasyEDA Pro schematic and symbol library (`eeschema/sch_io/easyedapro/`).
+- `GetImportedCachedLibraryFootprints` of Std and Pro: the board import dialog of pcbnew calls it to save the board's footprints into a library. kicad-cli never calls it.
 - The `pcb import` job of the `kelvin` binary: its `AUTO` format walks every importer, so it waits until the importer streams are on `dev-next`.
 - Net classes from `DRCRULE`: `LoadBoard` sets the default net class, which lives in the project file; `kicad-cli pcb import` writes only the board. Not ported until a project write needs it.
 
@@ -92,11 +112,11 @@ The scope is now part of lane interchange (`docs/progress/lane-interchange.md`).
 
 | Row | State |
 | --- | --- |
-| 08-formats: Import EasyEDA Std board and library | partial: board 3 of 3 (`import-compare easyedajlcedastd`); library functions open |
-| 08-formats: Import EasyEDA Pro project | partial: board 4 of 4 (`import-compare easyedajlcedapro`); library open |
+| 08-formats: Import EasyEDA Std board and library | done: boards 3 of 3; libraries hold all that kicad-cli writes before its crash (see "Footprint libraries") |
+| 08-formats: Import EasyEDA Pro project | done: 10 of 11 (4 boards, 6 libraries; the eleventh is the Std crash case) |
 | 08-formats: Import EasyEDA Std schematic | open (slice 1) |
 | 08-formats: Import EasyEDA Pro schematic and library | open (slice 2) |
-| 14-unassigned 603: EasyEDA Pro project | partial: board 4 of 4; library open |
+| 14-unassigned 603: EasyEDA Pro project | done: as the 08-formats row |
 | 14-unassigned 611: EasyEDA Pro schematic and library | open (slice 2) |
 
 The row of 08-formats says that `kicad-cli pcb import` has no EasyEDA format. It has none by name, but `--format auto` finds both EasyEDA plugins through `CanReadBoard`.

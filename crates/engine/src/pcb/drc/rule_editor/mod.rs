@@ -1,11 +1,14 @@
 // Port of KiCad 10.0.8 pcbnew/drc/rule_editor/: the rule model of the DRC rule editor, its loader, saver and validators.
 
+pub mod condition;
 pub mod constraint_data;
 pub mod dialog_rules;
 pub mod enums;
+pub mod layer_choice;
 pub mod panel_matcher;
 pub mod rule_loader;
 pub mod rule_saver;
+pub mod rule_tree;
 pub mod utils;
 pub mod validators;
 

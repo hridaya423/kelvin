@@ -321,8 +321,10 @@ impl<'a> Parser<'a> {
         if tok == Tok::Number {
             let code = if on_copper { self.get_net_code(self.lx.parse_int_cur()).max(0) } else { 0 };
             self.need_right()?;
-            let valid = self.board.as_ref().is_some_and(|b| (code as usize) < b.nets.len());
-            return Ok(if valid { Some(code) } else { None });
+            return Ok(match &self.board {
+                Some(board) => ((code as usize) < board.nets.len()).then_some(code),
+                None => Some(0),
+            });
         }
         if !Lexer::is_symbol(tok) {
             return Err(self.lx.expecting("net name"));
@@ -331,9 +333,9 @@ impl<'a> Parser<'a> {
         if self.required_version < 20210606 {
             name = super::overbar::convert_to_new_overbar_notation(&name);
         }
-        let code = self.board.is_some().then(|| self.find_or_add_net(&name));
+        let code = if self.board.is_some() { self.find_or_add_net(&name) } else { 0 };
         self.need_right()?;
-        Ok(code)
+        Ok(Some(code))
     }
 
     /// `NETINFO_LIST::FindNet( name )` followed by `AppendNet` for a new name.

@@ -85,7 +85,7 @@ impl Pad {
             attribute: PadAttrib::Pth,
             property: PadProp::None,
             padstack,
-            net: -1,
+            net: 0,
             pin_function: String::new(),
             pin_type: String::new(),
             pad_to_die_length: 0,
@@ -163,7 +163,10 @@ impl Pad {
     /// `PAD::SetNetCode` with KiCad's rule that an item off copper has net 0.
     fn set_net_code(&mut self, code: i32, net_count: usize) -> bool {
         let code = if self.padstack.layer_set.and(Lset::all_cu()).any() { code } else { 0 };
-        if code >= 0 && (code as usize) < net_count {
+        if code < 0 || net_count == 0 {
+            self.net = 0;
+            true
+        } else if (code as usize) < net_count {
             self.net = code;
             true
         } else {
@@ -335,7 +338,7 @@ impl Parser<'_> {
                     if let Some(board) = &self.board {
                         if found_netcode {
                             if board.net_name(pad.net) != name {
-                                pad.net = -1;
+                                pad.net = 0;
                             }
                         } else {
                             pad.net = self.find_or_add_net(&name);

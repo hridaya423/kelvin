@@ -9,14 +9,20 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
+use crate::core::pcb_item::BoardItem;
+use crate::core::pcb_transform::{flip_item, set_footprint_orientation, FlipContext};
+use crate::geom::shape::FlipDirection;
 use crate::jobs::{FpUpgrade, ImportFormat, ImportReportFormat, Job, PcbImport};
 use crate::pcb::board::Board;
 use crate::pcb::export::jobs::{JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use crate::pcb::footprint::Footprint;
+use crate::pcb::layer::F_CU;
+use crate::pcb::trigo::ANGLE_0;
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
-use super::super::{altium, cadstar, eagle, easyeda, easyedapro, kicad_legacy, pcad};
+use super::super::{altium, cadstar, eagle, easyeda, easyedapro, fabmaster, kicad_legacy, pcad};
+use super::render_cache::fill_footprint_render_caches;
 use super::string_utils::replace_illegal_file_name_chars;
 use super::wx_log::WxLog;
 
@@ -63,6 +69,18 @@ pub const PLUGINS: &[ImportPlugin] = &[
         load_board: |path, log| kicad_legacy::board::load_board_file(path, log).map_err(LoadError::Io),
     },
     ImportPlugin {
+        format: ImportFormat::Auto,
+        name: "Altium Circuit Maker",
+        can_read_board: altium::circuit_maker::can_read_board,
+        load_board: |path, log| altium::circuit_maker::load_board_for_job(path, log).map_err(LoadError::Io),
+    },
+    ImportPlugin {
+        format: ImportFormat::Auto,
+        name: "Altium Circuit Studio",
+        can_read_board: altium::circuit_studio::can_read_board,
+        load_board: |path, log| altium::circuit_studio::load_board_for_job(path, log).map_err(LoadError::Io),
+    },
+    ImportPlugin {
         format: ImportFormat::Altium,
         name: "Altium Designer",
         can_read_board: altium::designer::can_read_board,
@@ -93,10 +111,22 @@ pub const PLUGINS: &[ImportPlugin] = &[
         load_board: easyedapro::pcb::load_board_for_job,
     },
     ImportPlugin {
+        format: ImportFormat::Fabmaster,
+        name: "Fabmaster",
+        can_read_board: fabmaster::can_read_board,
+        load_board: |path, log| fabmaster::load_board(path, log).map_err(LoadError::Io),
+    },
+    ImportPlugin {
         format: ImportFormat::Pcad,
         name: "P-Cad",
         can_read_board: pcad::can_read_board,
         load_board: |path, log| pcad::load_board_file(path, log).map_err(LoadError::Io),
+    },
+    ImportPlugin {
+        format: ImportFormat::Solidworks,
+        name: "Solidworks PCB",
+        can_read_board: altium::solidworks::can_read_board,
+        load_board: |path, log| altium::solidworks::load_board_for_job(path, log).map_err(LoadError::Io),
     },
 ];
 
@@ -116,22 +146,49 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     Some(JobOutcome { code, reporter })
 }
 
-/// A `PCB_IO` plugin that reads a foreign footprint library.
+/// A `PCB_IO` plugin that reads a foreign footprint library. An error is the text of the exception that KiCad throws.
 pub struct LibraryPlugin {
     pub name: &'static str,
     pub can_read_library: fn(&Path) -> bool,
-    pub footprint_enumerate: fn(&Path, &mut WxLog) -> Vec<String>,
-    pub footprint_load: fn(&Path, &str) -> Option<Footprint>,
+    pub footprint_enumerate: fn(&Path, &mut WxLog) -> Result<Vec<String>, String>,
+    pub footprint_load: fn(&Path, &str) -> Result<Option<Footprint>, String>,
 }
 
-pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[LibraryPlugin {
-    name: "Eagle",
-    can_read_library: eagle::pcb_io_eagle_library::can_read_library,
-    footprint_enumerate: eagle::pcb_io_eagle_library::footprint_enumerate,
-    footprint_load: eagle::pcb_io_eagle_library::footprint_load,
-}];
+pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
+    LibraryPlugin {
+        name: cadstar::pcb_io::FORMAT_NAME,
+        can_read_library: cadstar::pcb_io::can_read_board,
+        footprint_enumerate: |path, log| {
+            let footprints = cadstar::pcb_io::load_library(path, log).map_err(|error| error.0)?;
+            Ok(footprints.into_iter().map(|footprint| footprint.fpid.item).collect())
+        },
+        footprint_load: |path, name| {
+            let footprints = cadstar::pcb_io::load_library(path, &mut WxLog::default()).map_err(|error| error.0)?;
+            Ok(footprints.into_iter().find(|footprint| footprint.fpid.item == name))
+        },
+    },
+    LibraryPlugin {
+        name: "Eagle",
+        can_read_library: eagle::pcb_io_eagle_library::can_read_library,
+        footprint_enumerate: |path, log| Ok(eagle::pcb_io_eagle_library::footprint_enumerate(path, log)),
+        footprint_load: |path, name| Ok(eagle::pcb_io_eagle_library::footprint_load(path, name)),
+    },
+    LibraryPlugin {
+        name: "EasyEDA / JLCEDA Std",
+        can_read_library: easyeda::pcb::can_read_board,
+        footprint_enumerate: |path, _| easyeda::pcb::footprint_enumerate(path).map_err(|error| error.0),
+        footprint_load: |path, name| easyeda::pcb::footprint_load(path, name).map_err(|error| error.0),
+    },
+    LibraryPlugin {
+        name: "EasyEDA / JLCEDA Pro",
+        can_read_library: easyedapro::pcb::can_read_library,
+        footprint_enumerate: |path, _| easyedapro::pcb::footprint_enumerate(path).map_err(|error| error.0),
+        footprint_load: |path, name| easyedapro::pcb::footprint_load(path, name).map_err(|error| error.0),
+    },
+];
 
-/// `JobExportFpUpgrade` for a library that a ported foreign plugin reads.
+/// `JobExportFpUpgrade` for a library that a ported foreign plugin reads. "Unable to convert library" goes to stdout:
+/// the job passes a `const char*`, and `REPORTER::Report( const char*, SEVERITY )` drops the severity.
 fn job_export_fp_upgrade(job: &FpUpgrade, plugin: &LibraryPlugin, reporter: &mut Reporter) -> i32 {
     let output = Path::new(&job.output_library_path);
     if job.output_library_path.is_empty() {
@@ -143,13 +200,14 @@ fn job_export_fp_upgrade(job: &FpUpgrade, plugin: &LibraryPlugin, reporter: &mut
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
     if !convert_library(plugin, Path::new(&job.library_path), output, reporter) {
-        reporter.report("Unable to convert library\n".to_string(), Severity::Error);
+        reporter.report("Unable to convert library\n".to_string(), Severity::Info);
         return ERR_UNKNOWN;
     }
     OK
 }
 
 /// `PCB_IO_MGR::ConvertLibrary`, with `FootprintSave` of each footprint into the new `.pretty` directory.
+/// `JobExportFpUpgrade` passes no reporter, so a plugin error only makes the conversion fail.
 fn convert_library(plugin: &LibraryPlugin, old_path: &Path, new_path: &Path, reporter: &mut Reporter) -> bool {
     if fs::create_dir(new_path).is_err() && !new_path.is_dir() {
         return false;
@@ -157,12 +215,32 @@ fn convert_library(plugin: &LibraryPlugin, old_path: &Path, new_path: &Path, rep
     let mut log = WxLog::default();
     let names = (plugin.footprint_enumerate)(old_path, &mut log);
     report_log(log, reporter);
+    let Ok(names) = names else { return false };
     for name in names {
-        let Some(footprint) = (plugin.footprint_load)(old_path, &name) else { continue };
+        let Ok(footprint) = (plugin.footprint_load)(old_path, &name) else { return false };
+        let Some(mut footprint) = footprint.map(saved_footprint) else { continue };
+        fill_footprint_render_caches(&Board::default(), &mut footprint);
         let file = format!("{}.kicad_mod", replace_illegal_file_name_chars(&footprint.fpid.item, '_'));
         let _ = fs::write(new_path.join(file), crate::pcb::write_footprint(&footprint));
     }
     true
+}
+
+/// `PCB_IO_KICAD_SEXPR::FootprintSave` stores a footprint at orientation 0 on the front layer. kicad-cli flips it in
+/// the direction of the `editing.flip_left_right` setting, whose default is left to right. A library footprint has no
+/// board, and `PAD::Flip` calls `GetBoard()->FlipLayer`, so kicad-cli 10.0.8 crashes on the first footprint with pads
+/// that is not on `F_Cu`. Kelvin saves it flipped.
+fn saved_footprint(mut footprint: Footprint) -> Footprint {
+    let context = FlipContext::new(&Board::default());
+    set_footprint_orientation(&mut footprint, ANGLE_0, context.max_error);
+    if footprint.layer == F_CU {
+        return footprint;
+    }
+    let pos = footprint.pos;
+    let mut item = BoardItem::Footprint(footprint);
+    flip_item(&mut item, pos, FlipDirection::LeftRight, &context);
+    let BoardItem::Footprint(flipped) = item else { unreachable!("a flip keeps the item kind") };
+    flipped
 }
 
 /// kicad-cli's `wxLogStderr` writes every logged line to stderr, the channel of `Severity::Error`.

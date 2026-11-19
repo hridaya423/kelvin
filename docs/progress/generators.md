@@ -20,12 +20,133 @@ Decisions:
 - Not ported, refused with a reason: a pattern without a valid base line (`initBaseLines`, `initBaseLine`), a pattern that tunes in the time domain (`CanCalculateLengthForDelay`, `SetTargetLengthDelay` from a time-domain constraint). No corpus board has either: all 382 patterns have base lines, none is in the time domain, and no net class of the 13 projects has a tuning profile. `m_updateSideFromEnd` is false after a load and stays out.
 - A base line read from a file keeps its points only (`geom_chain`); no corpus base line holds an arc. The rebuilt base line is written with its arcs.
 
+## Slice 2: delete and layer of a tuning pattern
+
+Done (tests pass on `0295aa5b`):
+
+- `router/pcb_tuning_pattern.rs`: `removeToBaseline` (the line through the base line's ends gives way, in the root world, to the line with the base line in place; the interface hears of each old link as removed and each new link as added), `Remove` (both base lines for a pair; `recoverBaseline` when no line passes the ends) and `recoverBaseline` (the segments and arcs within the outline give way to the base lines at the narrowest width that the outline touches, 0.1 mm without one). `pub fn remove` gives the board changes of every change set, unfiltered, as `Remove` stages them.
+- `core/pcb_generators.rs`: `remove_generators`, the generator-only branch of `EDIT_TOOL::DeleteItems`: for each generator in turn, `genRemove` on the board that the previous one left, then the generator goes. `board_item.delete` calls it when only tuning patterns are named, in place of the refusal; the action `pcbnew.Generator.genRemove` maps to `board_item.delete`.
+- `core/pcb_property.rs`: the Layer of a tuning pattern is complete: `PCB_TUNING_PATTERN::SetLayer` sets the layer of each member (`PCB_TRACK::SetLayer`; `PCB_VIA::SetLayer` sets the drill's start layer).
+- Tests: `core/pcb_generators_tests.rs` (`set_layer_propagates_to_member_tracks`, the port of QA `SetLayerPropagatesToMemberTracks`; `deleting_only_a_tuning_pattern_puts_back_its_base_lines`, with undo) and `router/pcb_tuning_pattern.rs` (`recover_baseline_follows_moved_layer`, the port of QA `RecoverBaselineFollowsMovedLayer`), on `qa/data/pcbnew/issue17971`.
+
+Decisions:
+
+- A pattern without valid base lines is not refused by delete: KiCad's `Remove` then removes the generator only and leaves its tracks.
+- A pattern in the time domain is not refused by delete: `Remove` does not tune.
+
+## Slice 3: move of a lone tuning pattern
+
+Done (tests pass on `0295aa5b`):
+
+- `router/pcb_tuning_pattern.rs`: `regenerate` takes a movement: `EditStart`, then `PCB_TUNING_PATTERN::Move` under `IN_EDIT` (origin and end move; tracks and base lines stay), `Update` and `EditFinish`. The rebuild passes no movement.
+- `core/pcb_generators.rs`: `board.move_tuning_pattern` (`id`, `dx`, `dy`), the lone-generator branch of `EDIT_TOOL::doMoveSelection` (`genStartEdit`, `Move`, `genUpdateEdit`, `genFinishEdit`, one commit). A locked pattern is refused, as the move tool moves nothing. The per-generator commit code is shared with the rebuild (`edit`).
+- Test: `moving_a_lone_tuning_pattern_slides_it_along_its_line` in `core/pcb_generators_tests.rs` (issue17971, 0.5 mm along the line, with undo).
+
+Decisions:
+
+- One move step. KiCad's interactive drag runs `Move` and `genUpdateEdit` for each mouse motion, and each `Update` starts from the base line that the previous one left; an agent gives the final offset once. The app's drag loop can call the command per step if it wants KiCad's intermediate states.
+- `item.move` (engine-core's raw move) of a generator stays a rigid move of the pattern and its members, as `board_item.move_exact` is in KiCad (`PCB_TUNING_PATTERN::Move` without `IN_EDIT`).
+
+## Slice 4: the generators manager
+
+Done (tests pass on `0295aa5b`):
+
+- `core/pcb_generators.rs`: the query `board.generators`, the table of `DIALOG_GENERATORS::RebuildModels`: one table per generator name in name order (`std::map<wxString, ...>`), one row per generator in uuid order (`std::map<KIID, ...>`, byte order), with the net (`m_lastNetName`) and the tuning text (`m_tuningInfo` as `SetProperties` makes it from the loaded length and status: `MessageTextFromValue` in mm, or ps in the time domain, then the status; empty for a length of 0). The dialog's buttons are `board.regenerate_generators` with and without ids.
+- Test: `the_generators_query_lists_the_manager_table` (issue17971, a KiCad 8 file without a tuned length: empty text; diff_pair_uncoupled_tuning_drc: "42.7173 mm (tuned)").
+
+Decisions:
+
+- The empty column that `PCB_GENERATOR::GetRowData` adds (`{ {} }` without `GENERATOR_ORDER`) is left out: it has no name and no value. The UUID column, hidden in the dialog, is the row's `id`.
+- After a rebuild in the session, KiCad's text uses the user's units (`Update`); the engine has no user units, so the query always gives the loaded form.
+
+## Slice 5: the point editor on a tuning pattern
+
+Done (tests pass on `0295aa5b`):
+
+- `router/pcb_tuning_pattern.rs`: `MakeEditPoints` (origin, end, amplitude handle, spacing handle; on the centre line of a pair) and `UpdateFromEditPoints` (the origin and the end from their points; the active amplitude handle sets the maximum amplitude and the side, the active spacing handle the spacing, both truncated to 0.01 mm by KiCad's integer division `value / mmToIU( 0.01 )`), with `SetMaxAmplitude`'s clamps. `regenerate` takes a `PatternEdit` (`Rebuild`, `Move`, `MovePoint`); the points are made before `EditStart`, as the point editor makes them on selection.
+- `core/pcb_corner.rs`: `board_item.edit_points` lists the four points of a tuning pattern, and `board_item.move_point` with `point` 0 to 3 runs `genStartEdit`, `UpdateFromEditPoints`, `genUpdateEdit` and `genFinishEdit` in one commit (`pcb_generators::move_point`).
+- Test: `the_point_editor_sets_the_amplitude_of_a_tuning_pattern` (issue17971: the four points as `MakeEditPoints` gives them, worked by hand; the amplitude handle 0.5 mm farther out gives 1.5 mm, left side; undo).
+
+## Slice 6: creation of a tuning pattern
+
+Done (the generator tests, 8 of 8, pass on `af36b189`; the full run on `0295aa5b` passed all others):
+
+- `router/pcb_tuning_pattern/` is a directory now: `mod.rs` (the former file), `create.rs`, and `tests.rs` (the module's tests, which reach its private items).
+- `create.rs`: `CreateNew` and the constructor (the mode's meander defaults of the board design settings: the project's `board.design_settings.tuning_pattern_settings` entry as `read_settings` reads it, from `MEANDER_SETTINGS()`; without the entry, a spacing of 0.6 mm, 1 mm for a pair), `initBaseLine`, `initBaseLines` (the coupled line in both pair modes, on `DpCoupledNet`), the `m_updateSideFromEnd` branch of `EditStart`, and `place`, the clicks of `DRAWING_TOOL::PlaceTuningPattern`.
+- `mod.rs`: `EditStart` makes the base lines when they are not valid, then runs the side branch. `Update` makes them when they are not valid, else resets the lines to them, and returns false without a base line (`wxCHECK`). `regenerate` no longer refuses a pattern without valid base lines.
+- `core/pcb_generators.rs`: the command `board.place_tuning_pattern` (`track`, `at`, `to`, `mode`; kicad_actions `TuneSingleTrack`, `TuneDiffPair`, `TuneDiffPairSkew`). A member track of a generator is refused with KiCad's message. The rebuild, the move, the point editor, the delete and the placement share `stage_changes` and `tuning_entry`.
+- Test: `placing_a_tuning_pattern_where_one_was_deleted_rebuilds_it` (issue17971). A track inside the pattern is refused. After the delete, a diff-pair pattern from the old origin to a cursor 0.5 mm right of the old end must give the old ends, base lines, side (left), width, gap and length (28,929,494 nm), and the same tracks as a rebuild of the old pattern. Its status is tuned where the rebuild's is too short: a new pattern's target band runs from 0 to unconstrained (`SetTargetLength( LENGTH_UNCONSTRAINED )`), and the KiCad 8 file's from 999,999.9 to 1,000,000.1 mm. Undo restores the board.
+- Tests `a_placed_single_track_pattern_regenerates_to_the_same_tracks` (`tuning_generators_load_save`, mode `single`) and `a_placed_skew_pattern_regenerates_to_the_same_tracks` (`drc_skew` pattern `4f688789`, mode `diff_pair_skew`, among two other patterns). After the delete, a pattern placed from the old origin to a cursor 0.5 mm beside the old end, on the side of the old pattern, is tuned, keeps the old ends, base line and side, takes the default spacing of 0.6 mm (the test boards come without their project), and has more than one member; the skew pattern names `/net3_P`. A rebuild of only the new pattern gives the same pattern and the same tracks. The settings of the corpus patterns are not the defaults (amplitude 1.26 or 2 mm, spacing 0.52 mm, corner radius 100 %), so these tests cannot compare the tracks with the file's.
+
+Decisions:
+
+- `CreateNew` sets a target from the start item's length or skew rule. `applyCommonSettings` then replaces all the settings with the tool's `meanderSettings`, the design settings' defaults, and restores a target only when the default's is null, which `MEANDER_SETTINGS()` never leaves it. So the port takes the defaults and does not query the rule in `CreateNew`; `EditStart` queries it.
+- The command runs two motion events at `to` before the second click. Each sets the end there with `UpdateSideFromEnd` and runs `EditStart` and `Update` with no commit, as `updateTuningPattern` does. The first makes the base lines; its end snaps to the track before the side test, so the side test gives right. The second sets the side from `to` against the base line that the first made, as the last motion events of a real cursor do. The second click runs `EditStart`, `Update` and `EditFinish`. Each `EditStart` runs `SyncWorld`.
+- Not ported: the spacing and amplitude keys and the settings dialog during the placement (they change the tool's settings, app state), and the hover preview (`updateHoverStatus`, which changes no board item).
+- From reading the code, not tested: in a pair mode on a net without a coupled net, `initBaseLines` fails, the placer does not start, and the pattern joins the board with no tracks. The port does the same.
+
 ## Gate numbers
 
-(pending the first run)
+`cargo run --release -j 4 -p xtask -- generators-compare` on head `946abec9` (slices 1 to 3; slices 4 to 6 change no rebuild of these boards: no corpus pattern lacks a base line), 13 boards, 2,082.9 s: boards equal 4, different 9, failed 0, strictly equal tracks 0; patterns 379, equal 38. Per board (the version of KiCad that wrote it; patterns equal of all; tracks before and after; joined missing and extra):
+
+| Board | Written by | Patterns equal | Tracks | Joined missing, extra | Time |
+| --- | --- | --- | --- | --- | --- |
+| CM5_MINIMA_3 | 9.99 | 10 of 15 | 2,528 to 2,514 | 38, 22 | 1.1 s |
+| jetson-agx-thor-baseboard | 9.0 | 17 of 167 | 25,386 to 26,048 | 3,517, 3,552 | 1,118.6 s |
+| One-Air-Max | 9.0 | 1 of 2 | 2,064 to 2,040 | 25, 1 | 0.4 s |
+| demos vme-wren | 9.0 | 1 of 89 | 31,024 to 28,761 | 3,109, 1,037 | 798.1 s |
+| diff_pair_uncoupled_tuning_drc | 10.0.2 | 1 of 1 | 56 to 70 | 0, 0 | 0.0 s |
+| drc_skew | 10.0 | 2 of 3 | 140 to 140 | 5, 5 | 0.0 s |
+| issue17971 | 8.0 | 1 of 1 | 74 to 80 | 0, 0 | 0.0 s |
+| issue18045 | 8.0 | 1 of 3 | 171 to 139 | 94, 59 | 0.1 s |
+| issue22536 | 9.0 | 0 of 4 | 559 to 559 | 307, 307 | 0.2 s |
+| issue23550 | 9.0 | 1 of 3 | 104 to 100 | 14, 9 | 0.0 s |
+| tuning_generators_load_save | 7.99 | 1 of 1 | 49 to 51 | 0, 0 | 0.0 s |
+| tuning_generators_load_save_v20231212 | 7.99 | 1 of 1 | 49 to 51 | 0, 0 | 0.0 s |
+| qa vme-wren | 8.99 | 1 of 89 | 31,024 to 28,854 | 3,106, 1,124 | 163.2 s |
+
+Fields that differ, in patterns: members 331, last_status 146, initial_side 23, last_netname 15, target_delay 5, target_length 4, origin 2, base_line 1, end 1, last_tuning_length 1.
+
+The time is the cost of a new `ToolBase` (a copy of the board and its rules, and a world sync) for each pattern: 6.7 s a pattern on jetson.
+
+One-Air-Max, pattern `d5087ea6` (/USB_D-): the rebuild tunes to 39.223383 mm, too long, so it leaves a straight line; the file has 25 meander members and 38.2213 mm, tuned. The file's length is KiCad 9's path, from the pad of C72 to the via fork: 38.221 mm of tracks with the meanders. KiCad 10's `walkTuningPath` continues through in-line pads and via forks (KiCad's QA test `test_pns_tuning_path_through_pad.cpp`: the old code "stopped at TP2"), so its path runs from the pad of R62 through C72 and the via to the pad of B7. A temporary test (2026-11-19, commits `e1a9d57d` and `4b72dcf2`, then removed) printed Kelvin's path on the file's tracks: 3 lines and the via, 43.412721 mm routed. The terms, each from KiCad 10's code:
+
+| Term | Length (mm) |
+| --- | --- |
+| Tracks of the 3 lines in the file: R62 to C72 1.804924, C72 to the via 38.220968, the via to B7 2.319533 | 42.345425 |
+| Clipping in `AssembleTuningPath` (`pns_topology.cpp`): the end pad R62 (`processPad`) | -0.004250 |
+| Clipping in the intermediate pad C72 (`processPad` of each pad at a line end) | -0.023589 |
+| Clipping in the via on B.Cu ("Clip in-VIA portions"); the clippings in B7 and in the via on F.Cu fall on straight segments and remove nothing | -0.085216 |
+| Via height F.Cu to B.Cu (`BOARD_STACKUP::GetLayerDistance`, `use_height_for_length_calcs` true) | 1.180000 |
+| Sum | 43.412370 |
+
+Kelvin's 43.412721 mm is 0.35 µm more. The difference is in the 12 quarter arcs: KiCad's `CalcArcCenter` (`trigo.cpp`) moves an arc's centre to the 100 nm grid when the grid point lies within the rounding uncertainty of the three points, and Kelvin's port does the same. The arcs then measure 377,011.7 to 377,038.7 nm against 376,992 nm for the exact circle through the file's points (the temporary test printed each arc, commit `e43615a5`); the 12 arcs together give 357 nm. The rebuild replaces the 4.189338 mm of the file's meanders by the straight base line: 43.412721 - 4.189338 = 39.223383 mm. So the rebuild follows KiCad 10's path and clipping, and the difference to the file is KiCad 9's shorter path. KiCad 10 itself cannot confirm the number: no `kicad-cli` command regenerates a pattern.
+
+The gate also measures each pattern's stored value on the file's own tracks (`file_tunings` in `xtask/src/generators.rs`, since `f13a8d01`): the tuning path from a member track of the pattern's net, and its routed length with the pad-to-die lengths; in a pair the longer of the two nets (from a member track of each), for a skew the base net's length less the coupled net's (from the track under the first point of `base_line_coupled`). It compares that with the stored value: `last_tuning_length` in a KiCad 10 file, else the `last_tuning` text, within half a step of the text's last digit. A pattern whose stored value this does not reproduce was measured by other rules, so its rebuild cannot be expected to equal the file. Limits of the measure:
+
+- A path's length depends on the direction in which `AssembleLine` walks it: an arc taken backwards is `SHAPE_ARC::Reversed()`, whose `CalcArcCenter` sees the points in the other order and can snap the centre differently. On issue18045 the /TEST1_N path (26 arcs) measures 49.136453 mm from track `d0898958` and 49.135797 mm from the members of `d12c57e5`, which assemble the same line the other way. KiCad's own measure has the same dependence.
+- In a pair the placer's length is `dp_len` less the longer tuned base plus the longer meandered line, which equals the longer whole path only when the same net is the longer one in all three.
+
+On the two KiCad 10 boards, 3 of 4 stored values are reproduced (`4a627028` 42,717,282 against 42,717,283 nm; `4f688789` 11 nm; `608c0bc4` 16 nm). `8dbb7323` is not: on the file's tracks Kelvin measures /net2_P 20.946026 mm and /net2_N 20.946179 mm from every start track tried, a skew of -153 nm, where the file stores 13 nm and the rebuild gives -18 nm. The cause of these 166 nm is open; the file is from KiCad 10.0, not 10.0.8.
+
+CM5 (a 9.99 file, 15 patterns, 10 equal after the rebuild), classified with the measure on 2026-11-19:
+
+- 7 stored values are reproduced: the skew patterns `0f1dcf32`, `238a40ad`, `44e26117`, `49a0d7e1`, `58a3893b`, `a1d35e5f` and `ee5ffd28` (stored 0 or -0.0001 mm, measured -67 to +22 nm). Five of them rebuild equal. `0f1dcf32` (/CM5/HDMI_PI.D0_N) and `ee5ffd28` (/CM5/PCIE_PI.RX_P) rebuild with the same member count and status, but two meander tracks lie 17 nm (each axis) and 8 nm from the file's: a skew of -19 and +7 nm against the measured 5 and 22 nm. The cause of these shifts is open; they are within the noise of the arc measure.
+- 5 stored values are not reproduced, and the rebuild still equals the file: the pair patterns `069f5e80`, `67bcc959` and `e97ef10d` (ETH TRD0 to TRD2; Kelvin measures 1.553 to 1.572 mm more than stored) and `cc29ec5c` and `fd7bb262` (PCIe RX and TX; 30 µm more). Their target is the default 1,000,000 mm, so the placer fills the base line with meanders whatever the path length, and the path does not change the result. These differences are not itemized.
+- 3 stored values are not reproduced, and the rebuild differs: `87627b8b` (above), `a984da9c` and `f61e4418`. The last two are skews of the ETH pairs TRD1 and TRD3 on B.Cu (stored -0.0001 and 0 mm, measured -0.170808 and -0.170757 mm). Each net runs from J1 on F.Cu over a 0.45 mm via to Module301 on B.Cu, and on B.Cu it passes through two pads of U401 or U402 (a TPD4E02B04 ESD array in a flow-through USON-10; the tracks have nodes at the pad centres). KiCad 10's `walkTuningPath` continues through these in-line pads, so its path is the whole net. Kelvin's skew of TRD1, term by term from the file's coordinates: the tracks of P are 0.132581 mm shorter than those of N, and 0.132548 mm of this lies between the via and pad 7 of U401; on B.Cu, P leaves the via with a 0.163 mm stub and then 45°, so 0.241031 mm of P lies inside the via against 0.225 mm of N (-0.016031 mm); P leaves pad 7 on a bend, which `OptimiseTraceInPad` replaces with a straight line from the pad centre to the edge (about -0.0222 mm; the edge is a corner of the roundrect; N leaves straight). The sum is about -0.17081 mm, Kelvin's measure. Beyond pad 7 the tracks of P and N differ by 33 nm. Whether KiCad 9 measured only that part or the file holds a value from before an edit cannot be told: the reference holds only KiCad 10.0.8. The rebuild gives a skew of -8 nm for TRD1 (tuned; its meanders lie 85 µm from the file's) and -127,834 nm for TRD3 (below the target's -0.1 mm, so too short).
+
+Other differences examined with the details of the built binary (`KELVIN_REF=D:/kelvin/ref C:/kelvin-build/target-board/release/xtask.exe generators-compare <part of the path>`):
+
+- issue23550 `431db857` (skew): `last_netname` is `/V_N` in the file, but every track under its base line is on `/Va_N`; the net was renamed after the tuning, and the rebuild names `/Va_N`. A stale file value, not a port difference. The rebuilt skew is -16 nm.
+- issue23550 `8cde7d14`: the file's origin (123.634999, 62.256865) and end lie about 250 mm from its base lines (345.634999, 185.150615 to 183.95). The rebuild moves the ends and leaves a straight line (members 6 to 1). The file itself is not consistent.
+- issue22536, all 4 patterns: the rebuild tunes to 76.2 mm, as the file. The target range differs: the rule gives 2,997 to 3,003 mil, and KiCad 10's `SetTargetLength( MINOPTMAX )` keeps that range, where the KiCad 9 file holds 76.1746 to 76.2254 mm. The delay target differs because KiCad 10's `EditStart` resets it. Three patterns have other meanders with the same member count.
+- issue18045 `a715d456` (skew on /TEST1_N, KiCad 8 file): the rebuild measures a skew of +1.012134 mm, above the maximum of the board's rule (`test_proj.kicad_dru`: skew -1 to 1 mm), so the status is too long and the line stays straight; the file holds 0 mm with 23 members. A temporary test (2026-11-19, commit `f2fdf827`, then removed) printed Kelvin's paths on the file's tracks: each net is one line from pad to pad across its 0.3 mm and 0.2 mm parts, /TEST1_N 49.136453 mm and /TEST1_P 45.000007 mm. KiCad 10's `AssembleLine` follows a width change (`aAllowSegmentSizeMismatch` is true by default). The file's skew of 0 mm cannot hold for whole paths: on the file's tracks the whole paths differ by 4.136446 mm. So KiCad 8 measured a part of a path. The board is the fixture of KiCad's issue 18045, where the tuner and DRC gave different lengths at a width change (KiCad 10's QA test `drc/test_drc_tuner_agreement.cpp`). The rebuild of `d12c57e5` gives 44.999981 mm, tuned, with 85 members against 95. The difference is KiCad's fix of issue 18045, not a port difference; KiCad 8's code was not read (the reference holds only 10.0.8).
+- CM5 `87627b8b` (skew on /USB_C.D_N, a 9.99 file): the file holds -1.1484 mm, too short; the rebuild measures +5.583713 mm, too long, and leaves the line straight. Kelvin's /USB_C.D_N path on the file's tracks runs from the pad of D101 over two vias to the module pad: 26.317713 mm; /USB_C.D_P 18.943136 mm. The path holds the stub to pad B7 of J101 and then the B.Cu track from the via at (85.8, 52.4): KiCad 10's `walkTuningPath` continues through an in-line pad with the tracks that `NODE::HitTest` finds at the pad's centre, and `HitTest` ignores the layer (`HIT_VISITOR` tests `Shape( -1 )`). The B.Cu track at x 86.452 passes 0.048 mm from the centre of B7 (86.5, 49.85), within its half width of 0.07 mm, so the walk crosses from F.Cu to B.Cu there. The longest of the walks is this one. Kelvin's port does what KiCad 10's code does; the 9.99 file was measured before this walk existed.
 
 ## Remains
 
-1. The generator life cycle beyond the rebuild: create (`DRAWING_TOOL::PlaceTuningPattern`, `CreateNew`), the point editor (`MakeEditPoints`, `UpdateFromEditPoints`, `UpdateEditPoints`), remove (`Remove`, `removeToBaseline`), properties (`SetProperties` with a rebuild, `ShowPropertiesDialog`), the manager dialog.
-2. `initBaseLines` and the time-domain tuning, when a file or test shows them.
-3. The QA tests of the brief (`qa/tests/pcbnew/test_tuning_*` that rebuild patterns).
+1. The rebuild differences of the gate: jetson 150 of 167 patterns and the two vme-wren boards (88 of 89 each). CM5 (Kelvin's measure of the 3 not reproduced is KiCad 10's whole path, term by term; 2 meander shifts of 8 and 17 nm open), One-Air-Max 1 of 2 and issue18045 `a715d456` are classified above. Next: jetson and vme-wren with the file measure. All three are files of KiCad 9, so a difference can come from KiCad 9's router as well as from the port.
+2. drc_skew `8dbb7323`: skew 13 nm in the file, -18 nm after the rebuild; one corner differs by 86 nm. The file is from KiCad 10.0, not 10.0.8; no oracle rebuilds a pattern, so the cause is open. The file measure gives -153 nm. The pattern's 4 meander arcs (quarter arcs of 0.24 mm radius) measure 117.7 nm less than the exact circles in the orientation the file stores and 146.1 nm more when reversed, from `CalcArcCenter`'s snap (a Python copy of the port, which reproduces One-Air-Max's 12 arcs to 0.1 nm: `scratchpad/arc_snap.py` of the session, not kept). The 166 nm between the file's value and the measure are of that size; which orientation KiCad 10.0's placer measured cannot be told from the file.
+3. The time-domain tuning (`CanCalculateLengthForDelay`, the delay targets), when a file or test shows it.
+4. KiCad's QA tests of tuning in `qa/tests/pcbnew`: `test_tuning_pattern_layer.cpp` is ported (both cases, slice 2); `test_pns_tuning_path_through_pad.cpp` and `test_pns_diff_pair_tuning_width.cpp` are ported in `router/tests/kicad_tuning.rs` (router-board). `test_generator_load_save.cpp` checks the uuid, lock, name and member count of the two `tuning_generators_load_save` boards after a load; the `pcb-roundtrip` gate covers the load and save of both (`pcb-io.md`). `test_meander_corner_radius.cpp` checks the defaults of `MEANDER_SETTINGS()`, which the placement test reads, and arithmetic of its own; no port is planned.
+5. The interactive tools in the app (the tuning tools, the point editor, the move tool), lane `shell`.

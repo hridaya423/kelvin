@@ -1,3 +1,4 @@
+pub mod board;
 pub mod chain;
 pub mod eeschema_jobs_handler;
 pub mod embedded_files;

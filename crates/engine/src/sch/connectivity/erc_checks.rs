@@ -50,6 +50,7 @@ impl ConnectionGraph<'_> {
             if run.enabled(ErcCode::DriverConflict) {
                 self.erc_check_multiple_drivers(sg, &mut run);
             }
+            self.resolve_drivers(sg);
             if run.enabled(ErcCode::BusToNetConflict) {
                 self.erc_check_bus_to_net_conflicts(sg, &mut run);
             }

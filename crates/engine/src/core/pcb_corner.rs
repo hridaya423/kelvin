@@ -17,6 +17,7 @@ use crate::pcb::point_editor::{
 use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
 use crate::pcb::shape::{PolySet, ShapeType};
 use crate::pcb::units::mm_to_iu;
+use crate::router::pcb_tuning_pattern;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -81,10 +82,12 @@ pub(super) const MOVE_POINT: CommandDef = CommandDef {
                   edit point, or the centre of the side, goes to `to`, and the item follows as the point editor updates \
                   it. A side's centre moves both its ends. board_item.edit_points lists the points and the sides. \
                   Graphic shapes and zones; a moved point of a polygon or zone outline turns its arcs into corners, \
-                  as KiCad does, and a zone loses its fill. A locked item, and an item of a footprint, are not \
+                  as KiCad does, and a zone loses its fill. On a tuning pattern, point 0 moves the origin and 1 the \
+                  end along the line, 2 sets the maximum amplitude and the side and 3 the spacing (in steps of \
+                  0.01 mm), and the router tunes the line again. A locked item, and an item of a footprint, are not \
                   point-edited in the board editor.",
     args: &[
-        ArgDef::new("id", ArgKind::Id, "The graphic shape or the zone of the board.").required(),
+        ArgDef::new("id", ArgKind::Id, "The graphic shape, the zone or the tuning pattern of the board.").required(),
         ArgDef::new("point", ArgKind::Integer, "The index of the edit point; give point or line."),
         ArgDef::new("line", ArgKind::Integer, "The index of the side whose centre moves; give point or line."),
         ArgDef::new("to", ArgKind::Point, "The new position [x, y] in nanometres; an arc edit also takes it as the cursor.").required(),
@@ -99,11 +102,12 @@ pub(super) const MOVE_POINT: CommandDef = CommandDef {
 pub(super) const EDIT_POINTS: QueryDef = QueryDef {
     name: "board_item.edit_points",
     title: "Edit points",
-    description: "The handles of KiCad's point editor on a graphic shape or a zone of the board: the points, and the \
-                  sides, each with its two points and the centre that board_item.move_point moves. An indicator side \
-                  (an arc's radius, a Bezier's control arm) has no centre. The indices are those of \
+    description: "The handles of KiCad's point editor on a graphic shape, a zone or a tuning pattern of the board: the \
+                  points, and the sides, each with its two points and the centre that board_item.move_point moves. An \
+                  indicator side (an arc's radius, a Bezier's control arm) has no centre. A tuning pattern has four \
+                  points (origin, end, amplitude handle, spacing handle) and no side. The indices are those of \
                   board_item.move_point.",
-    args: &[ArgDef::new("id", ArgKind::Id, "The graphic shape or the zone of the board.").required()],
+    args: &[ArgDef::new("id", ArgKind::Id, "The graphic shape, the zone or the tuning pattern of the board.").required()],
     run: edit_points,
 };
 
@@ -395,6 +399,12 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let to = point(args, "to")?;
     let edited = edited_handle(args)?;
     let mut item = edited_item(commit, id)?;
+    if let BoardItem::Generator(_) = item {
+        return match edited {
+            Edited::Point(index) if index < 4 => super::pcb_generators::move_point(commit, id, index, to),
+            _ => Err(CommandError::argument("point", format!("{id} is a tuning pattern, whose edit points are 0 to 3"))),
+        };
+    }
     let max_error = commit.design().pcb().design.max_error;
     let Some(mut points) = make_points(&item, max_error) else {
         return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
@@ -423,6 +433,10 @@ fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     };
     if doc != DocId::Board {
         return Err(CommandError::Refused(format!("{id} is not a board item")));
+    }
+    if let BoardItem::Generator(generator) = &item {
+        let points = pcb_tuning_pattern::edit_points(generator);
+        return Ok(json!({ "points": points.map(|p| [p.x, p.y]), "lines": [] }));
     }
     let Some(points) = make_points(&item, design.pcb().design.max_error) else {
         return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));

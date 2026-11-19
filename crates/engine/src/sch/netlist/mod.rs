@@ -47,18 +47,32 @@ pub struct Netlist<'a> {
 }
 
 /// `kicad-cli sch export netlist`: the netlist text of a schematic file.
-/// `JobExportNetlist`: the first variant name, unless it is `all`, becomes the current variant.
 pub fn export_file(file: &Path, format: SchNetlistFormat, variant_names: &[String]) -> Result<String, String> {
+    with_variant_netlist(file, variant_names, |netlist| netlist.write(format))
+}
+
+/// `JobExportNetlist`: loads a schematic as `kicad-cli` does, makes the first variant name the current variant unless
+/// it is `all`, and hands its netlist to `use_netlist`.
+pub fn with_variant_netlist<T>(
+    file: &Path,
+    variant_names: &[String],
+    use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>,
+) -> Result<T, String> {
     let mut loaded = load_schematic(file).map_err(|error| error.to_string())?;
     if let Some(variant) = variant_names.first().filter(|name| *name != "all") {
         loaded.schematic.variants.set_current_variant(variant);
     }
-    with_loaded(&loaded, |netlist| netlist.write(format))
+    with_loaded(&loaded, use_netlist)
 }
 
 /// `kicad-cli sch export python-bom` (`JobExportPythonBom`): the XML netlist without the symbols excluded from the BOM.
 pub fn export_python_bom(file: &Path) -> Result<String, String> {
-    with_netlist(file, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM).to_xml()))
+    with_netlist(file, python_bom)
+}
+
+/// The XML netlist that `JobExportPythonBom` writes.
+pub fn python_bom(netlist: &mut Netlist) -> Result<String, String> {
+    Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM).to_xml())
 }
 
 /// The netlist text of a schematic that `LoadSchematic` left in memory.

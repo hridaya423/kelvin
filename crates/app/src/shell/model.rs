@@ -254,7 +254,7 @@ impl Document {
             active_layer: LayerId(layer_info["active"].as_u64().unwrap_or(0) as u8),
             nets,
             components,
-            dirty: summary["documents"].as_array().into_iter().flatten().any(|d| d["modified"].as_bool() == Some(true)),
+            dirty: summary["documents"].as_array().into_iter().flatten().any(|d| d["modified"].as_bool() == Some(true)) || engine.drc_rules_modified(),
             ..Document::default()
         }
     }

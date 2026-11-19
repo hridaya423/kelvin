@@ -118,7 +118,7 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
-- 2026-11-19 17:15, "3d-viewer slice 2, part 3 (presets and the appearance manager)", branch `t3/resume-views-lane`.
+- 2026-11-19 17:08, "3d-viewer slice 2, part 3 (presets and the appearance manager)", branch `t3/resume-views-lane`.
   Checks: `cargo check --all-targets` passes for engine, CLI, xtask (debug), render and app (release). Tests: engine,
   CLI and xtask (debug) 1,512 passed, 0 failed, 2 ignored; app (release) 90 passed, 0 failed. Gate
   `render3d-compare-presets`: 18 pictures, 18 within 2 % coverage (at most 0.36 %), largest colour difference 25.6, 0

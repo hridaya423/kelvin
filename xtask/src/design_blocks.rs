@@ -205,8 +205,8 @@ fn sheet_case(rel: &str, root: &Path, tally: &mut Tally) -> Result<(), String> {
     let schematic = copy_project(&source, &root.join("kelvin").join(&stem).join("sheet"))?;
     let mut engine = open_with_library(&schematic)?;
     let summary = engine.query("summary", &json!({})).map_err(|error| error.to_string())?;
-    let root = summary["sheets"][0]["path"].as_str().ok_or("the schematic has no sheet")?.to_string();
-    apply(&mut engine, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": "sheet" }))?;
+    let sheet = summary["sheets"][0]["path"].as_str().ok_or("the schematic has no sheet")?.to_string();
+    apply(&mut engine, "design_block.save_sheet", json!({ "sheet": sheet, "library": "Blocks", "name": "sheet" }))?;
     let kelvin = read(&block_file(&schematic, "sheet", "kicad_sch"))?;
     let expected = copy_project(&source, &root.join("kicad").join(&stem).join("sheet"))?;
     kicad_cli(&["sch", "upgrade", "--force"], &expected)?;

@@ -119,7 +119,15 @@ DXF nosheet (demos). Kelvin output goes to `D:/kelvin/plot-out/<variant>/<format
 - Plot order: KiCad iterates `EE_RTREE`. `tree.rs` replays the parser inserts, both `UpdateLocalLibSymbolLinks` passes,
   `UpdateAllScreenReferences` per sheet, and the plotter's updates. A removal tries the item's current box, then the whole tree.
 - Symbol field positions: the file stores `GetPosition()`; the text position is the inverse symbol transform of it.
-- Bitmaps: wxImage's PNG bytes are not reproducible; the gate must compare decoded pixels.
+- Bitmaps: the gate compares decoded pixels, because Kelvin's PNG encoder (`png.rs`, `miniz_oxide`) writes other bytes
+  than wxImage. The bytes are deterministic in KiCad: wxPNGHandler writes an `sBIT` chunk after `IHDR`, libpng splits the
+  data into IDAT chunks of 8,192 bytes, chooses a filter per row with its adaptive heuristic (interf_u: filters 1, 2 and 4),
+  and compresses with zlib (stream header `78 9c`). Equal bytes need ports of the libpng filter choice and of zlib's
+  deflate. (Lane `output`, round 1: the only difference of `sch export svg` in `cli-jobs-compare`, 2 of 30 cases.)
+- Plot order in a jobset: a jobset run keeps one loaded schematic, so each plot starts from the tree that the earlier
+  plots left (`ExportSchPlot::earlier_plots`, `ScreenTree::at_plot`: each earlier plot updates the references of its
+  sheets, then `restoreEnvironment` those of the root). Not modelled: other schematic jobs of the run (ERC, netlist, BOM)
+  that may re-insert items before a plot; no gate case has one.
 - Times: the PS `ctime` and the PDF CreationDate are in UTC.
 - Not ported: DXF sketch mode; the PS image mask; PDF outline-font embedding and its phantom text (outline text draws nothing in
   PDF); the PDF `@{` expression evaluator; image mask and background handling in PDF.

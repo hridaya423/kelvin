@@ -103,6 +103,18 @@ Outside the lane, for the orchestrator:
   glyphs, one outline per triangle of `OUTLINE_GLYPH::Triangulate`, then `Simplify`), checked by the board-plot gate.
   One port needs the zone-fill and DRC gates of the board and checks lanes. This corrects the step-0 note above, which
   said the plotter's copy was the one that used the cache.
+- `pcb drc` in `cli-jobs-compare` (checks lane; numbers and logs in `docs/progress/cli-jobs.md`, "Numbers"): 2 of 23
+  cases equal. KiCad finds more violations on 9 of 10 demo boards (`lib_footprint_issues`, `drill_out_of_range`,
+  `text_thickness`, `text_height`, `shorting_items`, `clearance`, the silk checks, `solder_mask_bridge`, `padstack`).
+  A missing board: `drc/job.rs` reads the file itself, so the message is the OS text and no `.kicad_prl` is written;
+  `pcb::export::jobs::get_board` has KiCad's text and `LoadBoard`'s project load. The report header prints the path as
+  given; KiCad prints `wxFileName::GetFullName()` (`drc_report.cpp` line 72), which differs in a jobset, where the path
+  is absolute. In a jobset, KiCad's parity check reads `drcJob->m_filename`, which a jobset leaves empty, so it reports
+  "Failed to fetch schematic netlist for parity tests.", the job fails and the run answers 6; Kelvin's
+  `fill_input_file` gives the job the board path, so Kelvin runs the parity check.
+- `sch erc --format json --units mils` (checks lane): KiCad describes a wire as "Vertical Wire, length 50 mils",
+  Kelvin as "1.27 mm" (openair-max, RoyalBlue54L-Feather). The ERC report of openair-max in a jobset lists two items
+  in another order.
 
 ## Now
 

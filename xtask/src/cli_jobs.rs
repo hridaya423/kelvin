@@ -143,6 +143,14 @@ const JOBS: &[JobSpec] = &[
         ],
     },
     JobSpec {
+        words: &["pcb", "render"],
+        source: Source::Pcb,
+        sets: &[
+            ("default", &["--width", "400", "--height", "300", "-o", "out/render.png"]),
+            ("missing-input", &["--width", "400", "--height", "300", "-o", "out/render.png"]),
+        ],
+    },
+    JobSpec {
         words: &["pcb", "export", "pdf"],
         source: Source::Pcb,
         sets: &[
@@ -383,6 +391,7 @@ fn every_job(has_schematic: bool) -> Vec<serde_json::Value> {
         ("pcb_export_ipcd356", json!({ "output_filename": "net/${PROJECTNAME}.d356" })),
         ("pcb_export_ipc2581", json!({ "output_filename": "ipc/${PROJECTNAME}.xml" })),
         ("pcb_export_odb", json!({ "output_filename": "odb/${PROJECTNAME}-odb.zip" })),
+        ("pcb_render", json!({ "output_filename": "render/${PROJECTNAME}.png", "width": 400, "height": 300 })),
     ];
     if has_schematic {
         settings.extend([
@@ -684,6 +693,11 @@ fn normalized(path: &str, bytes: &[u8], masks: &mut Masks) -> Vec<u8> {
             listing.push(b'\n');
         }
         return listing;
+    }
+    if path.ends_with(".png")
+        && let Ok(image) = kelvin_engine::plot::png::decode(bytes)
+    {
+        return format!("PNG {}x{}", image.width, image.height).into_bytes();
     }
     let pdf;
     let bytes = if path.ends_with(".pdf") {

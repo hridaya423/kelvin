@@ -42,7 +42,7 @@ Status, stream and note: set by the ledger run of 2026-11-17 and updated at 20:1
 | Import: Solidworks PCB `.SWPcbDoc` | pcbnew/pcb_io/altium/pcb_io_solidworks.cpp | import-altium | M | engine | kicad-cli pcb import --format solidworks | in progress |  |
 | Import: CADSTAR PCB archive `.cpa` | pcbnew/pcb_io/cadstar/pcb_io_cadstar_archive.cpp | import-cadstar-pads | XL | engine | kicad-cli pcb import --format cadstar | done | import-cadstar-pads.md: import-compare cadstar equal 3 of 3 (board, report, stdout, stderr, exit code); import-qa-cadstar 0 failures |
 | Import: Allegro `.brd` | pcbnew/pcb_io/allegro/pcb_io_allegro.cpp | import-misc | XL | engine | none | in progress |  |
-| Import: Fabmaster `.txt`, `.fab` | pcbnew/pcb_io/fabmaster/pcb_io_fabmaster.cpp | import-misc | L | engine | kicad-cli pcb import --format fabmaster | in progress |  |
+| Import: Fabmaster `.txt`, `.fab` | pcbnew/pcb_io/fabmaster/pcb_io_fabmaster.cpp | import-misc | L | engine | kicad-cli pcb import --format fabmaster | done | import-misc.md: `import-compare fabmaster` equal 4 of 4 (board, report, stdout, stderr, exit code); the 6 tests of `test_fabmaster_import.cpp` pass |
 | Import: P-CAD 200x ASCII `.pcb` | pcbnew/pcb_io/pcad/pcb_io_pcad.cpp | import-misc | L | engine | kicad-cli pcb import --format pcad | done | import-misc.md: `import-compare pcad` equal 1 of 1 (the only P-CAD file of the corpus: board, report, stdout, stderr) |
 | Import: PADS ASCII and binary `.pcb` | pcbnew/pcb_io/pads/pcb_io_pads.cpp, pcb_io_pads_binary.cpp | import-cadstar-pads | XL | engine | kicad-cli pcb import --format pads | in progress |  |
 | Import: gEDA / Lepton PCB `.pcb` and footprint `.fp` | pcbnew/pcb_io/geda/pcb_io_geda.cpp | import-misc | M | engine | none | in progress |  |

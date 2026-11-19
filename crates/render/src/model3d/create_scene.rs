@@ -7,7 +7,7 @@ use kelvin_engine::geom::convert_basic_shapes_to_polygon::transform_circle_to_po
 use kelvin_engine::geom::shape::ErrorLoc;
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::geom::V2;
-use kelvin_engine::pcb::drc::annular_width::transform_hole_to_polygon;
+use kelvin_engine::pcb::footprint_hull::transform_hole_to_polygon;
 use kelvin_engine::pcb::layer::*;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 use kelvin_engine::pcb::model3d::viewer::brd_items::has_hole;

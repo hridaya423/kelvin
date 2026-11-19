@@ -193,9 +193,10 @@ The baseline before lane `output`; the numbers on the lane head are in the last 
 
 State after round 1 of lane `output` (numbers in the last section):
 
-- Not ported, with parity rows open: the footprint report `.rpt` (`GenFootprintsReport`, `pcbnew.EditorControl.generateReportFile`),
-  the footprint association `.cmp` file (`export_footprint_associations.cpp`) and the action that shows the associations.
-  No `kicad-cli` command writes them, so they need a gate of their own.
+- The footprint report and the `.cmp` file are ported (see the last section); no command or dialog runs them yet,
+  because the board editor has no export menu. `pcbnew.InspectionTool.ShowFootprintAssociations` is a dialog
+  (`DIALOG_FOOTPRINT_ASSOCIATIONS`: the library row and footprint descriptions, and the symbol path named by the
+  schematic editor) and waits for the board editor UI.
 - Since the merge of `dev-next` `9685d547`: IPC-2581 and ODB++ write no hull outline for a footprint without a courtyard
   whose hull holds a text box, table, barcode or target (`footprint_hull::bounding_hull` returns `None` there). No
   gate board shows a difference from it: on the merged head (`c4ab849e`) IPC-2581 is 130 equal and 0 different,
@@ -270,3 +271,16 @@ merged; `footprint_bbox.rs` takes `table_bbox` and `target_bbox` from `item_bbox
 `D:/kelvin/fab-export/compare-merge-*.log`: IPC-2581 130 equal, 0 different, 0 KiCad failed; ODB++ 129, 0, 0. These
 are the numbers of round 1. `cli-jobs-compare` on the same build: `pcb export gencad` 23 equal, 0 different; `pcb export
 drill` 23 and 0 (`docs/progress/cli-jobs.md`).
+
+### Footprint report and footprint associations
+
+- `PlaceFileExporter::gen_report_data( visibility )` ports `PLACE_FILE_EXPORTER::GenReportData`, which
+  `GenFootprintsReport` writes to `<board>.rpt`: the board's upper-left corner (`ComputeBoundingBox( false, true )`),
+  then each footprint by `StrNumCmp( reference, true )` with its pads by `StrNumCmp( number, true )`, at board
+  coordinates (`m_place_Offset` is zero). `pcb/export/export_footprint_associations.rs::recreate_cmp_file` ports
+  `RecreateCmpFile`.
+- No `kicad-cli` command writes either file, and the corpus `.cmp` files are Cvpcb's 2008 format. The unit tests
+  `footprint_report_of_custom_fields` and `cmp_file_of_custom_fields` check the text for
+  `qa/data/pcbnew/custom_fields.kicad_pcb` (a rotated through-hole connector and an SMD resistor), with the expected
+  text written from KiCad's code. The report's board corner comes from `compute_bounding_box`, which the plot gates
+  check.

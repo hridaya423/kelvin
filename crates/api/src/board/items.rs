@@ -17,7 +17,6 @@ use kelvin_engine::pcb::text::Text;
 use kelvin_engine::pcb::textbox::TextBox;
 use kelvin_engine::pcb::trigo::{EdaAngle, ANGLE_0};
 use kelvin_engine::pcb::units::{mils_to_iu, mm_to_iu};
-use kelvin_engine::pcb::zone::Zone;
 use kelvin_engine::sch::items::{base64_decode, base64_encode};
 use prost_types::Any;
 
@@ -315,7 +314,7 @@ pub fn unpack_footprint_item(footprint: &mut Footprint, any: &Any, nets: &mut Ne
     if let Some(msg) = unpack_any::<bt::ReferencePoint>(any) {
         footprint.points.push(unpack_point(&msg));
     } else if let Some(msg) = unpack_any::<bt::Zone>(any) {
-        if let Some(zone) = unpack_zone(&msg, Zone::new(), nets) {
+        if let Some(zone) = unpack_zone(&msg, nets) {
             footprint.zones.push(zone);
         }
     } else if let Some(drawing) = unpack_drawing(any, Some((footprint.pos, footprint.layer)), nets) {

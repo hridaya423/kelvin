@@ -2,6 +2,7 @@
 // board as KiCad 10 saved it, with a fixed request script sent to the API server through its socket.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
@@ -29,7 +30,10 @@ use kelvin_engine::pcb::item::{Drawing, PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_T
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId, PCB_LAYER_ID_COUNT, RESCUE, UNDEFINED_LAYER};
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::netclass::NetClass;
+use kelvin_engine::pcb::polyline::LineChain;
+use kelvin_engine::pcb::shape::PolySet;
 use kelvin_engine::pcb::track::{BoardTrack, Via};
+use kelvin_engine::pcb::write_board;
 use kelvin_engine::pcb::zone::Zone;
 use prost::Message;
 use prost_types::Any;
@@ -54,7 +58,8 @@ struct Tally {
 
 impl Tally {
     /// `testProtoFromKiCadObject`: the message of the item, unpacked into a new item and packed again, must give
-    /// the same bytes, and the new item must equal the old one.
+    /// the bytes of `first`, the message of the item as KiCad's unpack gives it back (`deserialized`), and the new
+    /// item must equal that item.
     fn round_trip(&mut self, board: &str, kind: &'static str, first: Any, second: Option<(Any, Option<String>)>) {
         let entry = self.kinds.entry(kind).or_default();
         entry.items += 1;
@@ -117,21 +122,61 @@ fn items_difference(got: &ApiResponse, expected: &ApiResponse) -> Option<String>
     Some(format!("; item {at}: {}", detail.unwrap_or_default()))
 }
 
-/// The shape as `PCB_SHAPE::Deserialize` leaves it: an orphaned net (-1) packs as the name "", which `FindNet` gives
-/// as the unconnected net 0. `PCB_SHAPE::operator==` does not compare nets.
-fn unconnected_drawing(drawing: &Drawing) -> Drawing {
+/// The board as KiCad's unpack of each item gives it back. `UnpackPolyLine` ends with `SetClosed`, which merges a
+/// last point that repeats the first; `ZONE::Deserialize` does not read the lock; a shape's orphaned net (-1) packs
+/// as the name "", which `FindNet` gives as the unconnected net 0 (`PCB_SHAPE::operator==` does not compare nets).
+fn deserialized(board: &Board) -> Board {
+    let mut board = board.clone();
+    board.drawings.iter_mut().for_each(deserialized_drawing);
+    board.zones.iter_mut().for_each(deserialized_zone);
+    for footprint in &mut board.footprints {
+        footprint.drawings.iter_mut().for_each(deserialized_drawing);
+        footprint.zones.iter_mut().for_each(deserialized_zone);
+        for props in footprint.pads.iter_mut().flat_map(|pad| pad.padstack.copper_props.values_mut()) {
+            props.custom_shapes.iter_mut().for_each(|primitive| merge_closed_chains(&mut primitive.shape.base.poly));
+        }
+    }
+    board
+}
+
+fn deserialized_drawing(drawing: &mut Drawing) {
+    if let Drawing::Shape(shape) = drawing {
+        shape.net = shape.net.max(0);
+        merge_closed_chains(&mut shape.base.poly);
+    }
+}
+
+fn deserialized_zone(zone: &mut Zone) {
+    zone.locked = false;
+    zone.outline.iter_mut().for_each(merge_closed_chain);
+    zone.fills.values_mut().flat_map(|fill| fill.outlines.iter_mut()).for_each(merge_closed_chain);
+}
+
+fn merge_closed_chains(poly: &mut PolySet) {
+    poly.iter_mut().flatten().for_each(merge_closed_chain);
+}
+
+fn merge_closed_chain(chain: &mut LineChain) {
+    chain.set_closed(chain.closed);
+}
+
+/// The text render caches, which no message packs, cleared.
+fn without_render_caches(drawing: &Drawing) -> Drawing {
     let mut drawing = drawing.clone();
-    if let Drawing::Shape(shape) = &mut drawing
-        && shape.net < 0
-    {
-        shape.net = 0;
+    match &mut drawing {
+        Drawing::Text(text) => text.base.render_cache = None,
+        Drawing::Dimension(dimension) => dimension.text.base.render_cache = None,
+        Drawing::TextBox(textbox) => textbox.text.render_cache = None,
+        Drawing::Table(table) => table.cells.iter_mut().for_each(|cell| cell.textbox.text.render_cache = None),
+        _ => {}
     }
     drawing
 }
 
-fn unconnected_footprint(footprint: &Footprint) -> Footprint {
+fn footprint_without_render_caches(footprint: &Footprint) -> Footprint {
     let mut footprint = footprint.clone();
-    footprint.drawings = footprint.drawings.iter().map(unconnected_drawing).collect();
+    footprint.fields.iter_mut().for_each(|field| field.text.base.render_cache = None);
+    footprint.drawings = footprint.drawings.iter().map(without_render_caches).collect();
     footprint
 }
 
@@ -281,21 +326,21 @@ fn round_trip_board(tally: &mut Tally, name: &str, board: &Board) {
             }
         }
     }
-    for footprint in &board.footprints {
-        let first = pack_any(&pack_footprint(&ctx, footprint));
-        let second = unpack_any::<bt::FootprintInstance>(&first)
+    let kept = deserialized(board);
+    for (footprint, kept) in board.footprints.iter().zip(&kept.footprints) {
+        let kept = footprint_without_render_caches(kept);
+        let second = unpack_any::<bt::FootprintInstance>(&pack_any(&pack_footprint(&ctx, footprint)))
             .and_then(|msg| unpack_footprint(&msg, board.copper_layer_count, &mut Nets(&mut nets)))
-            .map(|new| (pack_any(&pack_footprint(&ctx, &new)), difference(&new, &unconnected_footprint(footprint))));
-        tally.round_trip(name, "footprint", first, second);
+            .map(|new| (pack_any(&pack_footprint(&ctx, &new)), difference(&new, &kept)));
+        tally.round_trip(name, "footprint", pack_any(&pack_footprint(&ctx, &kept)), second);
     }
-    for zone in &board.zones {
-        let first = pack_any(&pack_zone(&ctx, zone, None));
-        let second = unpack_any::<bt::Zone>(&first)
-            .and_then(|msg| unpack_zone(&msg, Zone::new(), &mut Nets(&mut nets)))
-            .map(|new| (pack_any(&pack_zone(&ctx, &new, None)), difference(&new, zone)));
-        tally.round_trip(name, "zone", first, second);
+    for (zone, kept) in board.zones.iter().zip(&kept.zones) {
+        let second = unpack_any::<bt::Zone>(&pack_any(&pack_zone(&ctx, zone, None)))
+            .and_then(|msg| unpack_zone(&msg, &mut Nets(&mut nets)))
+            .map(|new| (pack_any(&pack_zone(&ctx, &new, None)), difference(&new, kept)));
+        tally.round_trip(name, "zone", pack_any(&pack_zone(&ctx, kept, None)), second);
     }
-    for drawing in &board.drawings {
+    for (drawing, kept) in board.drawings.iter().zip(&kept.drawings) {
         if matches!(drawing, Drawing::Target(_)) {
             continue;
         }
@@ -308,9 +353,9 @@ fn round_trip_board(tally: &mut Tally, name: &str, board: &Board) {
             KicadT::PcbReferenceImage => "reference image",
             _ => "dimension",
         };
-        let first = pack_drawing(&ctx, drawing, None);
-        let second = unpack_drawing(&first, None, &mut Nets(&mut nets)).map(|new| (pack_drawing(&ctx, &new, None), difference(&new, &unconnected_drawing(drawing))));
-        tally.round_trip(name, kind, first, second);
+        let kept = without_render_caches(kept);
+        let second = unpack_drawing(&pack_drawing(&ctx, drawing, None), None, &mut Nets(&mut nets)).map(|new| (pack_drawing(&ctx, &new, None), difference(&new, &kept)));
+        tally.round_trip(name, kind, pack_drawing(&ctx, &kept, None), second);
     }
 }
 
@@ -382,7 +427,6 @@ struct Snapshot {
     board: Board,
     project_name: String,
     dir: PathBuf,
-    render: String,
     net_items: Vec<Vec<ConnectedRef>>,
     net_settings: NetSettings,
 }
@@ -394,12 +438,11 @@ impl Snapshot {
             Some(project) => project.name.clone(),
             None => path.file_stem().expect("a board file").to_string_lossy().into_owned(),
         };
-        let render = engine.design().render(DocId::Board);
         let connectivity = engine.design().connectivity().expect("a loaded board has connectivity data");
         let types = [PCB_PAD_T, PCB_VIA_T, PCB_TRACE_T, PCB_ARC_T, PCB_SHAPE_T, PCB_ZONE_T];
         let net_items = (0..board.nets.len() as i32).map(|code| connectivity.net_items(code, &types)).collect();
         let net_settings = NetSettings::load(engine.project.as_ref().map(|project| &project.file), &board.legacy);
-        Snapshot { path, board, project_name, dir: engine.design().dir.clone(), render, net_items, net_settings }
+        Snapshot { path, board, project_name, dir: engine.design().dir.clone(), net_items, net_settings }
     }
 }
 
@@ -718,8 +761,8 @@ impl Session<'_> {
 }
 
 /// The commit requests of `API_HANDLER_EDITOR`: an update of every item in one commit must leave the saved board as
-/// it was, a dropped commit must change nothing, and the items that no group holds must come back unchanged after a
-/// delete and a create. Then the per-item and request errors.
+/// KiCad's unpack of each item gives it back (`deserialized`), a dropped commit must change nothing, and the items
+/// that no group holds must come back unchanged after a delete and a create. Then the per-item and request errors.
 #[allow(clippy::too_many_arguments)]
 fn run_commit_script(
     tally: &mut Tally,
@@ -741,7 +784,6 @@ fn run_commit_script(
     };
     let header = Some(ct::ItemHeader { document: Some(document), container: None, field_mask: None });
     let mut session = Session { client, socket, name, token, header: header.clone() };
-    let original = snapshot.render.clone();
     let saved = || with_server(shared, |api| api.engine.design().render(DocId::Board));
 
     let none = error(token, ApiStatusCode::AsBadRequest, "the client api-compare does not has a commit in progress");
@@ -756,15 +798,18 @@ fn run_commit_script(
     session.send(tally, "EndCommit of another id", end, Some(mismatch));
 
     let all = top_level_items(board, &ctx);
-    for chunk in request_chunks(&all) {
-        let update = cmd::UpdateItems { header: header.clone(), items: chunk.iter().map(|(_, item)| item.clone()).collect() };
-        let expected = ok(token, &updated(chunk.iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
+    let kept_board = deserialized(board);
+    let kept_all = top_level_items(&kept_board, &ctx);
+    for range in request_chunks(&all) {
+        let update = cmd::UpdateItems { header: header.clone(), items: all[range.clone()].iter().map(|(_, item)| item.clone()).collect() };
+        let expected = ok(token, &updated(kept_all[range].iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
         session.send(tally, "UpdateItems of every item", request(token, &update), Some(expected));
     }
     let end = session.end(Some(id), cmd::CommitAction::CmaCommit, "api-compare: update every item");
     session.send(tally, "EndCommit", end, Some(ok(token, &cmd::EndCommitResponse {})));
-    let after = saved();
-    tally.check(name, "board after the update of every item", after == original, || first_line_difference(&original, &after));
+    let updated_board = saved();
+    let expected_board = write_board(&kept_board);
+    tally.check(name, "board after the update of every item", updated_board == expected_board, || first_line_difference(&expected_board, &updated_board));
 
     let Some(id) = session.begin(tally) else { return };
     let footprints: Vec<ct::Kiid> = board.footprints.iter().map(|fp| ct::Kiid { value: fp.uuid.to_string() }).collect();
@@ -774,13 +819,13 @@ fn run_commit_script(
     let end = session.end(Some(id), cmd::CommitAction::CmaDrop, "");
     session.send(tally, "EndCommit drop", end, Some(ok(token, &cmd::EndCommitResponse {})));
     let after = saved();
-    tally.check(name, "board after a dropped commit", after == original, || first_line_difference(&original, &after));
+    tally.check(name, "board after a dropped commit", after == updated_board, || first_line_difference(&updated_board, &after));
 
     let mut kept: BTreeSet<Kiid> = board.groups.iter().flat_map(|g| g.members.iter().copied()).collect();
     kept.extend(board.generators.iter().flat_map(|g| g.members.iter().copied()));
     kept.extend(board.footprints.iter().map(|fp| fp.uuid));
     kept.extend(board.groups.iter().map(|g| g.uuid));
-    let movable: Vec<(Kiid, Any)> = all.iter().filter(|(id, _)| !kept.contains(id)).cloned().collect();
+    let movable: Vec<(Kiid, Any)> = kept_all.iter().filter(|(id, _)| !kept.contains(id)).cloned().collect();
     if !movable.is_empty() {
         for chunk in movable.chunks(IDS_PER_REQUEST) {
             let ids: BTreeSet<Kiid> = chunk.iter().map(|(id, _)| *id).collect();
@@ -792,7 +837,8 @@ fn run_commit_script(
             let expected = ok(token, &cmd::DeleteItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, deleted_items });
             session.send(tally, "DeleteItems of the ungrouped items", request(token, &delete), Some(expected));
         }
-        for chunk in request_chunks(&movable) {
+        for range in request_chunks(&movable) {
+            let chunk = &movable[range];
             let create = cmd::CreateItems { header: header.clone(), items: chunk.iter().map(|(_, item)| item.clone()).collect(), container: None };
             let expected = ok(token, &created(chunk.iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
             session.send(tally, "CreateItems of the deleted items", request(token, &create), Some(expected));
@@ -801,13 +847,13 @@ fn run_commit_script(
             let (_, board) = api.engine.design().board.as_ref().expect("the server holds a board");
             top_level_items(board, &BoardCtx::new(board, board_uuid)).into_iter().collect()
         });
-        let changed = all.iter().find(|(id, item)| after.get(id) != Some(item));
-        tally.check(name, "items after the delete and the create", changed.is_none() && after.len() == all.len(), || match changed {
+        let changed = kept_all.iter().find(|(id, item)| after.get(id) != Some(item));
+        tally.check(name, "items after the delete and the create", changed.is_none() && after.len() == kept_all.len(), || match changed {
             Some((id, item)) => match after.get(id) {
                 Some(new) => format!("{id} {}: {}", item.type_url, first_difference(item, new)),
                 None => format!("{id} {} is missing", item.type_url),
             },
-            None => format!("{} items before, {} after", all.len(), after.len()),
+            None => format!("{} items before, {} after", kept_all.len(), after.len()),
         });
     }
 
@@ -847,19 +893,19 @@ const REQUEST_BYTES: usize = 900_000;
 
 /// The items in runs whose messages stay under the server's receive limit, `NNG_OPT_RECVMAXSZ` of 1 MiB, which
 /// KiCad's server keeps at NNG's default. An item over the limit goes alone, and the server refuses it.
-fn request_chunks(items: &[(Kiid, Any)]) -> Vec<&[(Kiid, Any)]> {
+fn request_chunks(items: &[(Kiid, Any)]) -> Vec<Range<usize>> {
     let mut chunks = Vec::new();
     let (mut start, mut bytes) = (0, 0);
     for (at, (_, item)) in items.iter().enumerate() {
         let size = item.encoded_len() + 8;
         if at > start && bytes + size > REQUEST_BYTES {
-            chunks.push(&items[start..at]);
+            chunks.push(start..at);
             (start, bytes) = (at, 0);
         }
         bytes += size;
     }
     if start < items.len() {
-        chunks.push(&items[start..]);
+        chunks.push(start..items.len());
     }
     chunks
 }

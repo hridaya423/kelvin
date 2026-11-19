@@ -31,6 +31,7 @@ pub(crate) mod palette;
 mod pcb;
 mod probe;
 mod props;
+mod sheet_strip;
 mod sheets;
 mod stage;
 mod toasts;
@@ -631,7 +632,7 @@ impl State {
             View::Gerber => keymap::Area::Gerber,
             View::Board3d => keymap::Area::Viewer3d,
             View::Footprint => keymap::Area::Board,
-            View::Symbol => keymap::Area::Schematic,
+            View::Symbol => keymap::Area::Symbol,
         }
     }
 
@@ -730,6 +731,9 @@ impl State {
         if self.ui.view == View::Board && (tools::draw_action(self, a) || tools::route_action(self, a)) {
             return;
         }
+        if self.ui.view == View::Schematic && tools::sheet_draw_action(self, a) {
+            return;
+        }
         if self.ui.view == View::Gerber && self.gerbview_takes(a) {
             return;
         }
@@ -787,6 +791,30 @@ impl State {
             Action::SymbolArc => tools::start_symbol_draw(self, tools::SymbolDrawKind::Arc),
             Action::SymbolLines => tools::start_symbol_draw(self, tools::SymbolDrawKind::Polyline),
             Action::PlaceText => tools::start_symbol_draw(self, tools::SymbolDrawKind::Text),
+            Action::DrawWires => tools::start_sheet_draw(self, tools::SheetDrawKind::Wire),
+            Action::DrawBuses => tools::start_sheet_draw(self, tools::SheetDrawKind::Bus),
+            Action::DrawGraphicLines => tools::start_sheet_draw(self, tools::SheetDrawKind::Line),
+            Action::PlaceJunction => tools::start_sheet_draw(self, tools::SheetDrawKind::Junction),
+            Action::PlaceNoConnect => tools::start_sheet_draw(self, tools::SheetDrawKind::NoConnect),
+            Action::PlaceLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::Label),
+            Action::PlaceGlobalLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::GlobalLabel),
+            Action::PlaceHierLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::HierLabel),
+            Action::SheetUndoSegment => self.run(Action::Delete),
+            Action::SheetPosture => {}
+            Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if self.ui.view == View::Schematic => {
+                let ids: Vec<String> = self.shown_selection().iter().map(Kiid::to_string).collect();
+                if !ids.is_empty() {
+                    let (command, extra) = match a {
+                        Action::Rotate => ("item.rotate", json!({ "clockwise": false })),
+                        Action::RotateCw => ("item.rotate", json!({ "clockwise": true })),
+                        Action::MirrorH => ("item.mirror", json!({ "flip": "left_right" })),
+                        _ => ("item.mirror", json!({ "flip": "top_bottom" })),
+                    };
+                    let mut args = extra;
+                    args["ids"] = json!(ids);
+                    self.engine_call(Call { command: command.into(), args });
+                }
+            }
             Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if self.ui.view == View::Symbol => {
                 let (command, extra) = match a {
                     Action::Rotate => ("lib_item.rotate", json!({ "direction": "ccw" })),
@@ -1164,6 +1192,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
     root.children(s.ui.panels.then(|| symbol_editor::tool_strip(s)).flatten())
+        .children(s.ui.panels.then(|| sheet_strip::row_of(s)).flatten())
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
@@ -1178,6 +1207,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(crate::project_manager::prompt(s))
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+}
+
+/// A snapshot scene of the schematic's drawing tool.
+fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
+    s.set_view(View::Schematic);
+    tools::sheet_draw_scene(s, kind, points, cursor, anchored);
 }
 
 /// Shows the board with the footprints of the references selected.
@@ -1468,6 +1503,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.set_view(View::Schematic);
     }),
     ("sheet-plain", |s| s.set_view(View::Schematic)),
+    ("sheet-tool-wire-start", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[], (1_905_000, 1_397_000), false)),
+    ("sheet-tool-wire", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), true)),
+    ("sheet-tool-wire-bent", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000), (1_905_000, 1_397_000)], (2_286_000, 1_905_000), false)),
+    ("sheet-tool-bus", |s| sheet_tool(s, tools::SheetDrawKind::Bus, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
+    ("sheet-tool-junction", |s| sheet_tool(s, tools::SheetDrawKind::Junction, &[], (1_905_000, 1_397_000), true)),
+    ("sheet-tool-no-connect", |s| sheet_tool(s, tools::SheetDrawKind::NoConnect, &[], (1_905_000, 1_397_000), true)),
+    ("sheet-tool-label", |s| sheet_tool(s, tools::SheetDrawKind::Label, &[], (1_905_000, 1_397_000), false)),
     ("sheet-group-selected", |s| groups::scene(s, false, false)),
     ("sheet-group-entered", |s| groups::scene(s, false, true)),
     ("sheet-group-inner", |s| groups::scene(s, true, false)),

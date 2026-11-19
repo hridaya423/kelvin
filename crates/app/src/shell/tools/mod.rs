@@ -13,6 +13,7 @@ mod measure;
 mod route;
 mod select;
 mod sheet;
+mod sheet_draw;
 mod symbol;
 mod symbol_draw;
 
@@ -26,6 +27,7 @@ use super::keymap::Action;
 use super::{BOARD, FOOTPRINT, State, View};
 
 pub use board::{BoardEditor, description, engine_item};
+pub use sheet_draw::Kind as SheetDrawKind;
 pub use symbol_draw::Kind as SymbolDrawKind;
 pub use filter::Row;
 pub use grid::Anchor;
@@ -84,6 +86,7 @@ fn editing(s: &State) -> bool {
 /// The tool on top of the selection tool.
 pub enum Active {
     SymbolDraw(symbol_draw::Draw),
+    SheetDraw(sheet_draw::Draw),
     Measure(measure::Measure),
     Move(edit::Move),
     Route(route::Route),
@@ -140,6 +143,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     }
     match s.tools.active {
         Some(Active::SymbolDraw(_)) => symbol_draw::primary(s, d, tx),
+        Some(Active::SheetDraw(_)) => sheet_draw::primary(s, d, tx),
         Some(Active::Measure(_)) => measure::primary(s, d, tx.mods()),
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
@@ -165,6 +169,7 @@ pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
     s.ui.pointer = Some(point);
     let changed = match s.tools.active {
         Some(Active::SymbolDraw(_)) => symbol_draw::moved(s, point, tx.mods()),
+        Some(Active::SheetDraw(_)) => sheet_draw::moved(s, point, tx.mods()),
         Some(Active::Measure(_)) => measure::moved(s, point, tx.mods()),
         Some(Active::Move(_)) => edit::moved(s, point, tx.mods()),
         Some(Active::Route(_)) => route::moved(s, point, tx.mods()),
@@ -186,6 +191,7 @@ pub fn cancel(s: &mut State) {
     }
     match &mut s.tools.active {
         Some(Active::SymbolDraw(_)) => symbol_draw::cancel(s),
+        Some(Active::SheetDraw(_)) => sheet_draw::cancel(s),
         Some(Active::Measure(m)) if m.measuring() => m.cancel(),
         Some(Active::Move(_)) => edit::cancel(s),
         Some(Active::Route(_)) => route::cancel(s),
@@ -211,7 +217,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.tools.select.lasso.is_some() {
         return select::lasso_key(s, ev);
     }
-    symbol_draw::on_key(s, &ev.key, tx)
+    symbol_draw::on_key(s, &ev.key, tx) || sheet_draw::on_key(s, &ev.key)
 }
 
 /// `ACTIONS::measureTool`: pushes the measure tool on the board, unless it is the current tool. The schematic editor
@@ -243,6 +249,36 @@ pub fn start_symbol_draw(s: &mut State, kind: SymbolDrawKind) {
 pub fn symbol_draw_scene(s: &mut State, kind: SymbolDrawKind, points: &[(i32, i32)], cursor: (i32, i32)) {
     let to = |&(x, y): &(i32, i32)| V2::new(x, y);
     s.tools.active = Some(Active::SymbolDraw(symbol_draw::Draw::rigged(kind, points.iter().map(to).collect(), to(&cursor))));
+}
+
+/// The drawing tools of the schematic editor: wires, buses, graphic lines, junctions, no-connect flags and labels.
+pub fn start_sheet_draw(s: &mut State, kind: SheetDrawKind) {
+    sheet_draw::start(s, kind);
+}
+
+/// The actions of the schematic's drawing tool; true when the tool took the action.
+pub fn sheet_draw_action(s: &mut State, a: Action) -> bool {
+    sheet_draw::action(s, a)
+}
+
+/// Whether the wire, bus or line tool has a chain under way, or runs at all.
+pub fn sheet_drawing(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::SheetDraw(d)) if d.drawing())
+}
+
+/// The kind of the schematic's drawing tool that runs, if one does.
+pub fn sheet_drawing_kind(s: &State) -> Option<SheetDrawKind> {
+    match &s.tools.active {
+        Some(Active::SheetDraw(d)) => Some(d.kind()),
+        _ => None,
+    }
+}
+
+/// A snapshot scene: the schematic's drawing tool of `kind` with the corners `points` placed and the cursor at `cursor`.
+pub fn sheet_draw_scene(s: &mut State, kind: SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
+    let to = |&(x, y): &(i32, i32)| V2::new(x, y);
+    let points: Vec<V2> = points.iter().map(to).collect();
+    s.tools.active = Some(Active::SheetDraw(sheet_draw::Draw::rigged(kind, &points, to(&cursor), anchored)));
 }
 
 /// The kind of the drawing tool that runs, if one does.
@@ -344,6 +380,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 pub fn overlay(s: &State) -> Vec<El> {
     match &s.tools.active {
         Some(Active::SymbolDraw(d)) => symbol_draw::overlay(s, d),
+        Some(Active::SheetDraw(d)) => sheet_draw::overlay(s, d),
         Some(Active::Measure(m)) => measure::overlay(s, m),
         Some(Active::Move(m)) => edit::overlay(s, m),
         Some(Active::Route(r)) => route::overlay(s, r),
@@ -371,6 +408,7 @@ pub fn status(s: &State) -> Option<String> {
     }
     let action = match &s.tools.active {
         Some(Active::SymbolDraw(d)) => d.kind().action(),
+        Some(Active::SheetDraw(d)) => d.kind().action(),
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
@@ -384,6 +422,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Route(r)) if r.routing() => format!("{name} · {}", s.tools.router_mode.label()),
         Some(Active::Route(_)) => format!("{name} · {} · click a pad, via or track to start", s.tools.router_mode.label()),
         Some(Active::SymbolDraw(d)) => format!("{name} · {}", d.hint()),
+        Some(Active::SheetDraw(d)) => format!("{name} · {}", d.hint()),
         _ => name,
     })
 }

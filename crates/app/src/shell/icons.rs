@@ -47,3 +47,10 @@ glyph!(BRANCH, "kelvin-branch", r#"<circle cx="5" cy="3.75" r="1.5"/><circle cx=
 glyph!(PUSH, "kelvin-push", r#"<path d="M8 12.5V3.5M4.5 7L8 3.5L11.5 7"/>"#);
 glyph!(PULL, "kelvin-pull", r#"<path d="M8 3.5V12.5M4.5 9L8 12.5L11.5 9"/>"#);
 glyph!(MIXED, "kelvin-mixed", r#"<path d="M4.5 8H11.5"/>"#);
+glyph!(WIRE, "kelvin-wire", r#"<path d="M3 12.5H8V3.5H13"/><circle cx="3" cy="12.5" r="1" fill="currentColor" stroke="none"/><circle cx="13" cy="3.5" r="1" fill="currentColor" stroke="none"/>"#);
+glyph!(BUS, "kelvin-bus", r#"<path d="M2.5 11.5H7.5V4.5H13.5" stroke-width="2.5"/>"#);
+glyph!(JUNCTION, "kelvin-junction", r#"<path d="M2.5 8H13.5M8 2.5V13.5"/><circle cx="8" cy="8" r="2" fill="currentColor"/>"#);
+glyph!(NO_CONNECT, "kelvin-no-connect", r#"<path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5"/>"#);
+glyph!(LABEL, "kelvin-label", r#"<path d="M2.5 8H5"/><path d="M5 5.5H12L13.5 8L12 10.5H5Z"/>"#);
+glyph!(GLOBAL_LABEL, "kelvin-global-label", r#"<path d="M2.5 8L4.5 5.5H12.5V10.5H4.5Z"/>"#);
+glyph!(HIER_LABEL, "kelvin-hier-label", r#"<path d="M2.5 5.5H10.5L13.5 8L10.5 10.5H2.5Z"/>"#);

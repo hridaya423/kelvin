@@ -456,6 +456,16 @@ impl Form {
         }
     }
 
+    /// The choice of a field that lists values, such as the kind of a label.
+    pub fn preset_choice(&mut self, name: &str, value: &str) {
+        if let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) {
+            let index = field.choices().iter().position(|c| c.as_str() == Some(value));
+            if let (Input::Choice(chosen), Some(index)) = (&mut field.input, index) {
+                *chosen = Some(index);
+            }
+        }
+    }
+
     pub fn first_focus(&self) -> Option<String> {
         let texts = || self.fields.iter().filter(|f| matches!(f.input, Input::Text(_)));
         let empty = texts().find(|f| f.def.required && f.value(self.units).is_none());

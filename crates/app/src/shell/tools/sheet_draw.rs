@@ -1,0 +1,496 @@
+// Port of KiCad 10.0.8 eeschema/tools/sch_line_wire_bus_tool.cpp (doDrawSegments, startSegments and computeBreakPoint
+// in the 90-degree line mode that KiCad starts in) and eeschema/tools/sch_drawing_tools.cpp (SingleClickPlace for
+// junctions and no-connect flags; TwoClickPlace for labels, whose first click opens the label's form). A wire, a bus and
+// a graphic line are two segments from the last click to the cursor; a click that lands on a terminal point ends the
+// chain, as a double click, Enter and End do. The tool stays after each item; Escape drops the chain, a second Escape
+// leaves the tool.
+
+use kelvin_engine::core::Call;
+use kelvin_engine::geom::V2;
+use kelvin_engine::geom::point_types::PT_END;
+use rune::{Drag, El, Key, LineCap, Mods, Phase, Shape, Tx, canvas};
+use serde_json::json;
+
+use super::super::keymap::Action;
+use super::super::palette::form::sheet_of;
+use super::super::{State, View};
+use super::grid::{self, Anchor};
+use super::{Active, screen, world};
+
+/// The default widths of the schematic, in internal units of 100 nm: a wire and a line 6 mils, a bus 12 mils; a
+/// junction 36 mils across; a no-connect flag 48 mils across.
+const WIRE_WIDTH: f64 = 1_524.0;
+const BUS_WIDTH: f64 = 3_048.0;
+const JUNCTION_DIAMETER: f64 = 9_144.0;
+const NO_CONNECT_SIZE: f64 = 12_192.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Wire,
+    Bus,
+    Line,
+    Junction,
+    NoConnect,
+    Label,
+    GlobalLabel,
+    HierLabel,
+}
+
+impl Kind {
+    pub fn action(self) -> Action {
+        match self {
+            Kind::Wire => Action::DrawWires,
+            Kind::Bus => Action::DrawBuses,
+            Kind::Line => Action::DrawGraphicLines,
+            Kind::Junction => Action::PlaceJunction,
+            Kind::NoConnect => Action::PlaceNoConnect,
+            Kind::Label => Action::PlaceLabel,
+            Kind::GlobalLabel => Action::PlaceGlobalLabel,
+            Kind::HierLabel => Action::PlaceHierLabel,
+        }
+    }
+
+    /// The layer of a chain tool, as `terminal.point` names it, and the command that ends the chain.
+    fn chain(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Kind::Wire => Some(("wire", "wire.add")),
+            Kind::Bus => Some(("bus", "bus.add")),
+            Kind::Line => Some(("notes", "line.add")),
+            _ => None,
+        }
+    }
+
+    /// `GRID_HELPER_GRIDS` of the tool: wires, buses and junctions on the wire grid, graphics on the graphics grid.
+    fn grid(self) -> &'static str {
+        match self {
+            Kind::Wire | Kind::Bus | Kind::Junction => "wires",
+            Kind::Line => "graphics",
+            _ => "connectable",
+        }
+    }
+
+    fn label(self) -> Option<&'static str> {
+        match self {
+            Kind::Label => Some("label"),
+            Kind::GlobalLabel => Some("global_label"),
+            Kind::HierLabel => Some("hierarchical_label"),
+            _ => None,
+        }
+    }
+}
+
+pub struct Draw {
+    kind: Kind,
+    /// `m_wires`: the segments of the chain, the last two being the pair that follows the cursor.
+    segments: Vec<(V2, V2)>,
+    cursor: Option<(V2, bool)>,
+}
+
+impl Draw {
+    pub fn new(kind: Kind) -> Draw {
+        Draw { kind, segments: Vec::new(), cursor: None }
+    }
+
+    /// A tool in a given state, for the snapshot scenes.
+    pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool) -> Draw {
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)) };
+        if let Some(&first) = points.first() {
+            draw.click(first);
+            for &point in &points[1..] {
+                draw.follow(point);
+                draw.click(point);
+            }
+            draw.follow(cursor);
+        }
+        draw
+    }
+
+    pub fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    pub fn drawing(&self) -> bool {
+        !self.segments.is_empty()
+    }
+
+    pub fn hint(&self) -> &'static str {
+        match (self.kind, self.drawing()) {
+            (Kind::Wire | Kind::Bus | Kind::Line, false) => "click where it starts",
+            (Kind::Wire | Kind::Bus | Kind::Line, true) => "click to bend; double-click, Enter or a pin ends it; / turns the corner",
+            (Kind::Junction, _) => "click to place a junction",
+            (Kind::NoConnect, _) => "click a pin to place a no-connect flag",
+            _ => "click where the label goes",
+        }
+    }
+
+    /// `computeBreakPoint` in the 90-degree mode: the corner between the last two segments for a cursor at `at`.
+    fn follow(&mut self, at: V2) {
+        let n = self.segments.len();
+        if n < 2 {
+            return;
+        }
+        let (start, end) = self.segments[n - 2];
+        let (dx, dy) = (at.x - start.x, at.y - start.y);
+        let (prefer_horizontal, prefer_vertical) = (end.x != start.x, end.y != start.y);
+        let vertical = V2::new(start.x, at.y);
+        let horizontal = V2::new(at.x, start.y);
+        let corner = match (prefer_vertical, prefer_horizontal) {
+            (true, _) => vertical,
+            (false, true) => horizontal,
+            _ if dx.abs() < dy.abs() => vertical,
+            _ => horizontal,
+        };
+        self.segments[n - 2].1 = corner;
+        self.segments[n - 1] = (corner, at);
+    }
+
+    /// The click of `doDrawSegments` that adds a corner, or starts the chain.
+    fn click(&mut self, at: V2) {
+        let n = self.segments.len();
+        if n == 0 {
+            self.segments = vec![(at, at), (at, at)];
+            return;
+        }
+        let null = |segment: (V2, V2)| segment.0 == segment.1;
+        if !null(self.segments[n - 1]) || !null(self.segments[n - 2]) {
+            self.segments[n - 1].1 = at;
+            self.segments.push((at, at));
+        }
+    }
+
+    /// The corners of the finished chain: `simplifyWireList` drops the segments with no length.
+    fn points(&self) -> Vec<V2> {
+        let mut points: Vec<V2> = Vec::new();
+        for &(a, b) in self.segments.iter().filter(|(a, b)| a != b) {
+            if points.last() != Some(&a) {
+                points.push(a);
+            }
+            points.push(b);
+        }
+        points
+    }
+
+    /// `SCH_ACTIONS::undoLastSegment`: the chain goes back one segment while it has more than two.
+    fn undo_last_segment(&mut self) -> bool {
+        if self.segments.len() <= 2 {
+            return false;
+        }
+        self.segments.pop();
+        let at = self.segments[self.segments.len() - 1].1;
+        self.follow(at);
+        true
+    }
+
+    /// `SCH_ACTIONS::switchSegmentPosture` in the 90-degree mode: the corner goes to the other diagonal.
+    fn switch_posture(&mut self) {
+        let n = self.segments.len();
+        if n < 2 {
+            return;
+        }
+        let (second, first) = (self.segments[n - 1], self.segments[n - 2]);
+        let (delta_first, delta_second) = (first.1 - first.0, second.1 - second.0);
+        self.segments[n - 1].0 = second.1 - delta_first;
+        self.segments[n - 2].1 = first.0 + delta_second;
+    }
+}
+
+fn nm(p: V2) -> [i64; 2] {
+    [i64::from(p.x) * 100, i64::from(p.y) * 100]
+}
+
+fn draw(s: &mut State) -> Option<&mut Draw> {
+    match s.tools.active.as_mut() {
+        Some(Active::SheetDraw(d)) => Some(d),
+        _ => None,
+    }
+}
+
+/// The tool that a key or a menu starts, in the schematic view.
+pub fn start(s: &mut State, kind: Kind) {
+    if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
+        return;
+    }
+    s.tools.select.cancel();
+    s.tools.active = Some(Active::SheetDraw(Draw::new(kind)));
+}
+
+/// `EE_GRID_HELPER::BestSnapAnchor` as the engine's `grid.snap` answers it at a canvas point: the point, and whether it
+/// snapped to a connection point. Shift keeps to the grid, Ctrl turns the grid off.
+fn snap(s: &State, kind: Kind, point: [f32; 2], mods: Mods) -> (V2, bool) {
+    let at = world(s, point);
+    let (Some(engine), (Some(document), _)) = (s.engine.as_ref(), sheet_of(s)) else { return (at, false) };
+    let reply = engine.query("grid.snap", &json!({ "document": document, "at": nm(at), "grid": kind.grid(), "snap_to_grid": !mods.cmd }));
+    let Ok(reply) = reply else { return (at, false) };
+    let [x, y] = [0, 1].map(|k| reply["at"][k].as_i64().unwrap_or(0) as i32 / 100);
+    let anchored = reply["snapped_to"] == "anchor";
+    if mods.shift && anchored {
+        let size = reply["grid"].as_f64().unwrap_or(0.0) / 100.0;
+        return (grid::align(at, size, V2::ZERO), false);
+    }
+    (V2::new(x, y), anchored)
+}
+
+fn terminal(s: &State, layer: &str, at: V2) -> bool {
+    let (Some(engine), (Some(document), _)) = (s.engine.as_ref(), sheet_of(s)) else { return false };
+    engine.query("terminal.point", &json!({ "document": document, "at": nm(at), "layer": layer })).is_ok_and(|reply| reply["terminal"] == true)
+}
+
+pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
+    let Some(kind) = draw(s).map(|d| d.kind) else { return false };
+    let (at, anchored) = snap(s, kind, point, mods);
+    if let Some(d) = draw(s) {
+        d.cursor = Some((at, anchored));
+        d.follow(at);
+    }
+    true
+}
+
+/// A press adds a corner, places an item, or opens the label's form; the release of a double click ends the chain.
+pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
+    let Some(kind) = draw(s).map(|d| d.kind) else { return };
+    let (at, anchored) = snap(s, kind, [d.x, d.y], tx.mods());
+    if let Some(draw) = draw(s) {
+        draw.cursor = Some((at, anchored));
+    }
+    match d.phase {
+        Phase::Down => press(s, kind, at, tx),
+        Phase::Up if !d.cancelled() && d.clicks >= 2 && kind.chain().is_some() => {
+            if let Some(draw) = draw(s) {
+                draw.follow(at);
+            }
+            finish(s);
+        }
+        _ => {}
+    }
+}
+
+fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
+    let Some((layer, _)) = kind.chain() else { return place(s, kind, at, tx) };
+    let ends_here = draw(s).is_some_and(|d| d.drawing()) && terminal(s, layer, at);
+    let Some(d) = draw(s) else { return };
+    if d.drawing() && ends_here {
+        if let Some(last) = d.segments.last_mut() {
+            last.1 = at;
+        }
+        finish(s);
+        return;
+    }
+    d.click(at);
+    d.follow(at);
+}
+
+/// A single click places a junction or a no-connect flag at once; a label's click opens the form with its place filled.
+fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
+    let Some(document) = sheet_of(s).0 else { return };
+    if let Some(label) = kind.label() {
+        s.open_symbol_form("label.add", tx);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.preset_choice("kind", label);
+            form.preset_point("at", nm(at));
+        }
+        return;
+    }
+    let command = if kind == Kind::Junction { "junction.add" } else { "no_connect.add" };
+    s.engine_call(Call { command: command.into(), args: json!({ "document": document, "at": nm(at) }) });
+}
+
+/// The chain becomes one command and the tool starts a new chain.
+fn finish(s: &mut State) {
+    let Some(d) = draw(s) else { return };
+    let (kind, points) = (d.kind, d.points());
+    d.segments.clear();
+    let (Some((_, command)), Some(document)) = (kind.chain(), sheet_of(s).0) else { return };
+    if points.len() < 2 {
+        return;
+    }
+    let points: Vec<[i64; 2]> = points.into_iter().map(nm).collect();
+    s.engine_call(Call { command: command.into(), args: json!({ "document": document, "points": points }) });
+}
+
+/// Enter and End end the chain.
+pub fn on_key(s: &mut State, key: &Key) -> bool {
+    let Some(d) = draw(s) else { return false };
+    if !matches!(key, Key::Enter | Key::End) || !d.drawing() {
+        return false;
+    }
+    finish(s);
+    true
+}
+
+/// Escape drops the chain, else leaves the tool.
+pub fn cancel(s: &mut State) {
+    match draw(s) {
+        Some(d) if d.drawing() => d.segments.clear(),
+        _ => s.tools.active = None,
+    }
+}
+
+/// The actions of the tool; true when it took the action.
+pub fn action(s: &mut State, a: Action) -> bool {
+    let Some(d) = draw(s) else { return false };
+    match a {
+        Action::SheetUndoSegment | Action::Delete if d.drawing() => {
+            if !d.undo_last_segment() {
+                d.segments.clear();
+            }
+        }
+        Action::Undo if d.segments.len() > 2 => {
+            d.undo_last_segment();
+        }
+        Action::SheetPosture if d.drawing() => d.switch_posture(),
+        _ => return false,
+    }
+    true
+}
+
+fn preview(s: &State, d: &Draw, cursor: V2) -> Shape {
+    let per_unit = super::canvas(s).points_per_nm;
+    let color = s.theme.c.accent.alpha(0.8);
+    let width = if d.kind == Kind::Bus { BUS_WIDTH } else { WIRE_WIDTH };
+    let width = (width * per_unit).max(2.0) as f32;
+    let mut shape = Shape::new();
+    for &(a, b) in d.segments.iter().filter(|(a, b)| a != b) {
+        shape = shape.line(screen(s, a), screen(s, b), width, LineCap::Round, color);
+    }
+    let p = screen(s, cursor);
+    match d.kind {
+        Kind::Junction => {
+            let radius = (JUNCTION_DIAMETER / 2.0 * per_unit).max(3.0) as f32;
+            let ring: Vec<[f32; 2]> = (0..32)
+                .map(|k| {
+                    let t = std::f32::consts::TAU * k as f32 / 32.0;
+                    [p[0] + radius * t.cos(), p[1] + radius * t.sin()]
+                })
+                .collect();
+            shape = shape.fill(ring, color);
+        }
+        Kind::NoConnect => {
+            let half = (NO_CONNECT_SIZE / 2.0 * per_unit).max(5.0) as f32;
+            shape = shape.line([p[0] - half, p[1] - half], [p[0] + half, p[1] + half], width, LineCap::Round, color);
+            shape = shape.line([p[0] - half, p[1] + half], [p[0] + half, p[1] - half], width, LineCap::Round, color);
+        }
+        _ => {}
+    }
+    shape
+}
+
+/// The chain so far, the item at the cursor and the snap marker; with no cursor yet, nothing.
+pub fn overlay(s: &State, draw: &Draw) -> Vec<El> {
+    let Some((cursor, anchored)) = draw.cursor else { return Vec::new() };
+    let c = &s.theme.c;
+    let p = screen(s, cursor);
+    let arm = 9.0;
+    let cross = Shape::new().line([p[0] - arm, p[1]], [p[0] + arm, p[1]], 1.0, LineCap::Butt, c.accent).line([p[0], p[1] - arm], [p[0], p[1] + arm], 1.0, LineCap::Butt, c.accent);
+    let mut out = vec![canvas(preview(s, draw, cursor)).key("draw-preview").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)), canvas(cross).key("draw-cursor").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
+    if anchored {
+        out.push(grid::marker(s, Anchor { pos: cursor, types: PT_END }));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(x: i32, y: i32) -> V2 {
+        V2::new(x, y)
+    }
+
+    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+
+    fn schematic() -> Option<State> {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return None;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        Some(s)
+    }
+
+    fn items(s: &State) -> Vec<kelvin_engine::sch::screen::SchItem> {
+        let engine = s.engine.as_ref().unwrap();
+        let design = engine.design();
+        let (document, _) = sheet_of(s);
+        let doc = design.document(&document.unwrap()).unwrap();
+        design.screen(doc).items.clone()
+    }
+
+    #[test]
+    fn a_chain_becomes_one_wire_command_and_one_undo_step_and_its_end_is_a_terminal_point() {
+        let Some(mut s) = schematic() else { return };
+        let before = items(&s).len();
+        s.run(Action::DrawWires);
+        let Some(Active::SheetDraw(d)) = s.tools.active.as_mut() else { panic!("the wire tool runs") };
+        d.click(v(50_800, 50_800));
+        d.follow(v(76_200, 76_200));
+        d.click(v(76_200, 76_200));
+        finish(&mut s);
+        assert_eq!(items(&s).len(), before + 2);
+        assert!(terminal(&s, "wire", v(76_200, 76_200)) && terminal(&s, "wire", v(76_200, 50_800)));
+        assert!(!terminal(&s, "wire", v(90_000, 90_000)) && !terminal(&s, "bus", v(76_200, 76_200)));
+        s.history_apply(false).unwrap();
+        assert_eq!(items(&s).len(), before);
+    }
+
+    #[test]
+    fn rotate_turns_the_selected_symbol_and_undo_turns_it_back() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let symbol = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        });
+        let Some(id) = symbol else { return };
+        let shown = |s: &State| items(s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.uuid == id => Some(format!("{:?}", symbol.transform)),
+            _ => None,
+        });
+        let before = shown(&s);
+        s.set_selection([id].into_iter().collect());
+        s.run(Action::Rotate);
+        assert_ne!(shown(&s), before);
+        s.history_apply(false).unwrap();
+        assert_eq!(shown(&s), before);
+    }
+
+    #[test]
+    fn the_first_corner_follows_the_longer_leg_then_keeps_its_posture() {
+        let mut d = Draw::new(Kind::Wire);
+        d.click(v(0, 0));
+        d.follow(v(100, 40));
+        assert_eq!(d.segments, vec![(v(0, 0), v(100, 0)), (v(100, 0), v(100, 40))]);
+        d.follow(v(60, 90));
+        assert_eq!(d.segments, vec![(v(0, 0), v(60, 0)), (v(60, 0), v(60, 90))]);
+        d.follow(v(30, 0));
+        assert_eq!(d.points(), vec![v(0, 0), v(30, 0)]);
+    }
+
+    #[test]
+    fn a_click_keeps_the_corner_and_the_posture_key_turns_it() {
+        let mut d = Draw::new(Kind::Wire);
+        d.click(v(0, 0));
+        d.follow(v(100, 40));
+        d.click(v(100, 40));
+        d.follow(v(100, 90));
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 0), v(100, 90)]);
+        let mut d = Draw::new(Kind::Wire);
+        d.click(v(0, 0));
+        d.follow(v(100, 40));
+        d.switch_posture();
+        assert_eq!(d.segments, vec![(v(0, 0), v(0, 40)), (v(0, 40), v(100, 40))]);
+    }
+
+    #[test]
+    fn undo_last_segment_drops_the_pending_segment_and_keeps_the_stretched_one_and_stops_at_two() {
+        let mut d = Draw::new(Kind::Wire);
+        d.click(v(0, 0));
+        d.follow(v(100, 40));
+        d.click(v(100, 40));
+        d.follow(v(100, 90));
+        assert!(d.undo_last_segment());
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 0), v(100, 90)]);
+        assert!(!d.undo_last_segment());
+    }
+}

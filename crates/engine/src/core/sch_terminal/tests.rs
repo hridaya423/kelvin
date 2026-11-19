@@ -30,7 +30,7 @@ fn a_wire_ends_on_a_wire_and_a_bus_on_a_bus_but_not_across_layers() {
     let engine = engine();
     assert!(terminal(&engine, [6_350_000, 0], "wire"));
     assert!(!terminal(&engine, [6_350_000, 1_270_000], "wire"));
-    assert!(terminal(&engine, [6_350_000, 2_540_000], "bus"));
-    assert!(!terminal(&engine, [6_350_000, 2_540_000], "wire"));
+    assert!(terminal(&engine, [6_350_000, 25_400_000], "bus"));
+    assert!(!terminal(&engine, [6_350_000, 25_400_000], "wire"));
     assert!(!terminal(&engine, [6_350_000, 0], "bus"));
 }

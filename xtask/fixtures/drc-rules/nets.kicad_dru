@@ -3,14 +3,23 @@
 
 (rule "hasExactNetclass"
 	(condition "A.Type == 'Via'")
-	(constraint assertion "!A.hasExactNetclass('DP')"))
+	(constraint assertion "!A.hasExactNetclass('DP,Default')"))
+
+(rule "hasNetclass"
+	(condition "A.Type == 'Via'")
+	(constraint assertion "!A.hasNetclass('DP')"))
 
 (rule "inDiffPair"
 	(condition "A.Type == 'Pad'")
 	(constraint assertion "!A.inDiffPair('/Va')"))
 
 (rule "fromTo"
-	(constraint assertion "!A.fromTo('R1-1', 'R3-1')"))
+	(condition "A.fromTo('R1-1', 'R2-1')")
+	(constraint length (max 1mm)))
+
+(rule "fromTo min"
+	(condition "A.fromTo('R3-2', 'R4-2')")
+	(constraint length (min 100mm)))
 
 (rule "isCoupledDiffPair"
 	(condition "A.isCoupledDiffPair()")

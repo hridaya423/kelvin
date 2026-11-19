@@ -8,7 +8,7 @@
 	(constraint assertion "!A.intersectsArea('test 2')"))
 
 (rule "enclosedByArea"
-	(constraint assertion "!A.enclosedByArea('test 3')"))
+	(constraint assertion "!A.enclosedByArea('test 1')"))
 
 (rule "intersectsKeepout"
 	(constraint assertion "!A.intersectsKeepout('test 4')"))

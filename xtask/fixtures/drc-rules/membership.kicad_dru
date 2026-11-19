@@ -7,7 +7,7 @@
 
 (rule "memberOfGroup"
 	(condition "A.Type == 'Pad'")
-	(constraint assertion "!A.memberOfGroup('test group [BC]')"))
+	(constraint assertion "!A.memberOfGroup('test group B')"))
 
 (rule "memberOfFootprint pads"
 	(condition "A.Type == 'Pad'")

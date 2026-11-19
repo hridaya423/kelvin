@@ -2,11 +2,19 @@
 (version 1)
 
 (rule "track angle"
-	(constraint track_angle (min 170deg)))
+	(constraint track_angle (min 170)))
+
+(rule "track angle max"
+	(condition "A.NetName == '/Vb_N'")
+	(constraint track_angle (max 100)))
 
 (rule "segment length"
-	(constraint track_segment_length (min 2mm)))
+	(constraint track_segment_length (min 1mm) (max 5mm)))
 
-(rule "via count"
-	(condition "A.NetName == '/Va_P'")
-	(constraint via_count (max 0)))
+(rule "via count max"
+	(condition "A.NetName == '/Vb_P'")
+	(constraint via_count (max 1)))
+
+(rule "via count min"
+	(condition "A.NetName == '/Va_N'")
+	(constraint via_count (min 3)))

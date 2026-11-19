@@ -249,6 +249,35 @@ The orchestrator sent the slice back for four points. The answers, before the co
    what to do. The broken-library state keeps its block in the tree, and also uses this form on the stage when the
    user opens a symbol of that library.
 
+Built in the correction round (`symbol_editor/side.rs` replaces the card):
+
+- Colours: `symbol_editor_scene` takes a closure over `SchRenderSettings`; the view passes `sheet_colors( ui.layer_colors,
+  theme.c )` and `apply_appearance( ui.eeschema )`, the inputs of the sheet scene. The canvas is the shell's ground with
+  the Kelvin body, pin and field colours, in the open and the missing state alike; Cycle Layer Colours rebuilds it.
+- Zoom: the box of the unit with its fields grows by 1.48 about its centre (`zoom_fit_box`, from `doZoomFit`) before
+  `Canvas::fit`; Zoom to Fit uses the same box. `Device.kicad_sym` confirms the oracle for the texts: Reference `(at 2.032 0 90)`,
+  Value `(at 0 0 90)`, 1.27 mm, so the two "R" are KiCad's.
+- Side panel (right, where the inspector is): symbol name, library and kind (derived from, power); unit and body style
+  steppers (PageUp and PageDown step the unit from the filter); a Save button with its keys, only when the library holds
+  changes; Fields (every field with its text, "Empty" and "hidden" marked, an edit in place: press the row or Tab from
+  the filter, Enter commits through `lib_field.set` and returns to the filter, Escape restores, Tab and Shift+Tab move
+  to the next and previous field and past the last return to the filter, leaving the field commits, an engine refusal
+  keeps the text and shows the reason under the row; "Add field" opens the `lib_field.set` form); Properties (keywords,
+  footprint filters, "Edit properties" opens `lib_symbol.set_properties`); Pins of the shown unit (number, name, type;
+  virtual rows; "Edit pins" opens `lib_symbol.pin_table`). The forms start with `library` and `symbol` of the open
+  symbol. The "Edited" label of the card went: the identity dot, the status bar and the Save button say it.
+- Tests: `a_field_edit_commits_through_lib_field_set_and_a_refusal_keeps_the_typed_text`,
+  `the_pins_of_the_shown_unit_are_listed_in_number_order`.
+
+Snapshots judged (`D:/kelvin/symbol-editor/ui/snaps/`, 1440x900, 1x): `symbol-empty`, `symbol-open`, `symbol-units`,
+`symbol-filter`, `symbol-no-match`, `symbol-missing`, `symbol-broken`, `symbol-edited`, `symbol-field`,
+`symbol-field-error`. Faults found and corrected in this round: a panic of the pin list height (`clamp` with min above
+max) and of the pin list without `growth`; group labels 4 px left of the rows (own label at 12 px); the pin number
+column too wide; an empty pin name read as a hole (now a dash); the refusal text began with "argument `text`:" (the
+reason alone shows). `design-slop` audit: no gradient, glow, pill, icon card or fake proof; the one filled element is
+Save. Not judged: the light theme, a symbol with body styles, a symbol of hundreds of pins, the focus ring of the
+field input (a snapshot cannot hold focus), a window under 900 px high.
+
 ## Remaining
 
 - The pin table's grid (grouping by name, the unit, body style and selection filters, "Export only shown pins", the

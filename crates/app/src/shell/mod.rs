@@ -824,6 +824,7 @@ impl State {
                 let i = palettes.iter().position(|&p| p == self.ui.layer_colors).unwrap_or(0);
                 self.ui.layer_colors = palettes[(i + 1) % palettes.len()];
                 self.rebuild_sheet();
+                self.rebuild_symbol(false);
                 self.show_layers();
                 self.show_gerbers();
                 let name = self.ui.layer_colors.name();
@@ -1071,6 +1072,9 @@ fn right(s: &State, room: f32) -> El {
     let mut column = col().key("right").max_h(room - toasts::LANE).gap(8.0).items_end();
     if s.ui.view == View::Gerber {
         return gerbview::right(s, room - toasts::LANE, column);
+    }
+    if s.ui.view == View::Symbol {
+        return symbol_editor::side(s, room - toasts::LANE, column);
     }
     if s.ui.view == View::Board3d {
         return column;
@@ -1593,6 +1597,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-missing", |s| symbol_editor::scene(s, "missing")),
     ("symbol-broken", |s| symbol_editor::scene(s, "broken")),
     ("symbol-edited", |s| symbol_editor::scene(s, "edited")),
+    ("symbol-field", |s| symbol_editor::scene(s, "field")),
+    ("symbol-field-error", |s| symbol_editor::scene(s, "field-error")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

@@ -52,7 +52,9 @@ pub(super) const ANNOTATE: CommandDef = CommandDef {
     description: "Gives reference designators to the symbols in a scope, as KiCad's Annotate Schematic dialog does. \
                   Symbols keep an existing reference unless reset is true. The order, the numbering method and the first \
                   number default to the project's annotation settings. Returns the dialog's messages: one for each \
-                  reference that changes, then the annotation errors left in the scope, or \"Annotation complete.\".",
+                  reference that changes, then the annotation errors left in the scope, or \"Annotation complete.\"; \
+                  and changed, the number of symbols whose reference or unit changed. As in KiCad, the change \
+                  records every symbol in the scope, also one that keeps its reference.",
     args: &[
         SCOPE,
         DOCUMENT,
@@ -79,7 +81,9 @@ pub(super) const ANNOTATION_CLEAR: CommandDef = CommandDef {
     title: "Clear annotation",
     description: "Makes the references in a scope unannotated (R5 becomes R?), as the Clear Annotation button of KiCad's \
                   Annotate Schematic dialog does. The selection scope takes the selected symbols and sheets, not the \
-                  symbols of a selected group. Returns the dialog's messages, one for each symbol that it clears.",
+                  symbols of a selected group. Returns the dialog's messages, one for each symbol that it clears, and \
+                  changed, the number of symbols whose reference changed. As in KiCad, the change records every \
+                  symbol in the scope.",
     args: &[SCOPE, DOCUMENT, PAGE, IDS, RECURSIVE],
     kicad_actions: &[],
     run: annotation_clear,
@@ -90,7 +94,8 @@ pub(super) const ANNOTATION_INCREMENT: CommandDef = CommandDef {
     title: "Increment annotations",
     description: "Adds an increment to the number of each reference that has the prefix of the first reference and a \
                   number at or above its number, as KiCad's Increment Annotations dialog does: on the sheet of the \
-                  document, or on every sheet. An unannotated reference counts as number 0.",
+                  document, or on every sheet. An unannotated reference counts as number 0. Returns changed, the \
+                  number of symbols whose reference changed.",
     args: &[
         ArgDef::new("first", ArgKind::Text, "The first reference to change, such as R5; its prefix and its number.").required(),
         ArgDef::new("increment", ArgKind::Integer, "The number to add, from 1 to 64.").default("1"),
@@ -124,6 +129,7 @@ fn annotation_increment(commit: &mut Commit, args: &Args) -> Result<(), CommandE
         .ok_or_else(|| CommandError::argument("increment", "the increment is 1 to 64".to_string()))?;
     let all_sheets = args.bool("all_sheets");
     let design = commit.design();
+    let before = symbol_references(design);
     let current = current_sheet(design, args, if all_sheets { AnnotateScope::All } else { AnnotateScope::CurrentSheet })?;
     let mut start = Reference { reference: first.to_string(), ..Reference::default() };
     if !start.is_split_needed() {
@@ -152,6 +158,8 @@ fn annotation_increment(commit: &mut Commit, args: &Args) -> Result<(), CommandE
         let is_current = path == current.path;
         modify_symbol(commit, screen, id, |symbol| annotate::set_ref(symbol, &path, &text, is_current))?;
     }
+    let changed = changed_symbols(commit.design(), &before);
+    commit.output(json!({ "changed": changed }));
     Ok(())
 }
 
@@ -261,8 +269,10 @@ fn parse_scope(args: &Args) -> AnnotateScope {
 
 /// `SCH_EDIT_FRAME::AnnotateSymbols` with the dialog's symbol filter, which leaves power symbols out of a selection.
 fn annotate_command(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let before = symbol_references(commit.design());
     let messages = annotate_filtered(commit, args, SymbolFilter::NonPower)?;
-    commit.output(json!({ "messages": messages }));
+    let changed = changed_symbols(commit.design(), &before);
+    commit.output(json!({ "messages": messages, "changed": changed }));
     Ok(())
 }
 
@@ -431,16 +441,55 @@ fn report(severity: &str, message: String) -> Value {
     json!({ "severity": severity, "message": message })
 }
 
-/// `commit.Modify` and the change of a symbol. A change that leaves the symbol as it was records nothing, so that a
-/// preview counts only the symbols that change.
+/// `commit.Modify` and the change of a symbol. The commit records the symbol also when the change leaves it as it
+/// was, as `SCH_COMMIT::Push` keeps every modified item (its comparison of the copy is `#if 0`).
 fn modify_symbol(commit: &mut Commit, screen: usize, id: Kiid, change: impl FnOnce(&mut Symbol)) -> Result<(), CommandError> {
-    let symbol = symbol_on(commit.design().schematic(), screen, id).ok_or(CommandError::UnknownItem(id))?;
-    let mut changed = symbol.clone();
-    change(&mut changed);
-    if changed == *symbol {
-        return Ok(());
+    commit.modify(DocId::Screen(screen), id, |item| {
+        if let Item::Sch(SchItem::Symbol(symbol)) = item {
+            change(symbol);
+        }
+    })
+}
+
+/// The reference of each symbol: its shown reference, its unit, and the reference and unit of each instance.
+fn symbol_references(design: &Design) -> Vec<((usize, Kiid), SymbolReferences)> {
+    let schematic = design.schematic();
+    let mut list = Vec::new();
+    for (screen, loaded) in schematic.screens.iter().enumerate() {
+        for item in &loaded.screen.items {
+            if let SchItem::Symbol(symbol) = item {
+                list.push(((screen, symbol.uuid), SymbolReferences::of(symbol)));
+            }
+        }
     }
-    commit.modify(DocId::Screen(screen), id, |item| *item = Item::Sch(SchItem::Symbol(changed)))
+    list
+}
+
+#[derive(PartialEq)]
+struct SymbolReferences {
+    shown: Option<String>,
+    unit: i32,
+    instances: Vec<(KiidPath, String, i32)>,
+}
+
+impl SymbolReferences {
+    fn of(symbol: &Symbol) -> SymbolReferences {
+        SymbolReferences {
+            shown: symbol.fields.iter().find(|field| field.id == FieldId::Reference).map(|field| field.text.text.clone()),
+            unit: symbol.unit,
+            instances: symbol.instances.iter().map(|instance| (instance.path.clone(), instance.reference.clone(), instance.unit)).collect(),
+        }
+    }
+}
+
+/// The number of symbols whose reference or unit differs from `before`: the true count of a preview, where the
+/// commit holds every symbol that the command visited.
+fn changed_symbols(design: &Design, before: &[((usize, Kiid), SymbolReferences)]) -> usize {
+    let schematic = design.schematic();
+    before
+        .iter()
+        .filter(|((screen, id), old)| symbol_on(schematic, *screen, *id).is_some_and(|symbol| SymbolReferences::of(symbol) != *old))
+        .count()
 }
 
 /// `SCH_SYMBOL::GetRef( aSheet, true )` of a reference: the unit follows when the symbol has more than one unit.
@@ -559,26 +608,32 @@ fn annotation_clear(commit: &mut Commit, args: &Args) -> Result<(), CommandError
             selected_sheets.iter().for_each(|path| whole_sheet(&mut targets, path));
         }
     }
+    let before = symbol_references(design);
     let texts = TextResolver::new(schematic, Vec::new(), design.text_vars.clone());
     let mut messages = Vec::new();
-    let mut cleared = Vec::new();
+    let mut visited = Vec::new();
     for (screen, id, path) in targets {
         let symbol = symbol_on(schematic, screen, id).expect("a target is a symbol of its screen");
-        if !is_annotated(symbol, &path) {
-            continue;
+        let annotated = is_annotated(symbol, &path);
+        if annotated {
+            let message = match described(design, &texts, screen, symbol, &path, symbol.unit) {
+                (value, Some(unit)) => format!("Cleared annotation for {value} (unit {unit})."),
+                (value, None) => format!("Cleared annotation for {value}."),
+            };
+            messages.push(report("action", message));
         }
-        let message = match described(design, &texts, screen, symbol, &path, symbol.unit) {
-            (value, Some(unit)) => format!("Cleared annotation for {value} (unit {unit})."),
-            (value, None) => format!("Cleared annotation for {value}."),
-        };
-        messages.push(report("action", message));
-        cleared.push((screen, id, path));
+        visited.push((screen, id, path, annotated));
     }
-    for (screen, id, path) in cleared {
-        modify_symbol(commit, screen, id, |symbol| annotate::clear_annotation(symbol, Some(&path), false))?;
+    for (screen, id, path, annotated) in visited {
+        modify_symbol(commit, screen, id, |symbol| {
+            if annotated {
+                annotate::clear_annotation(symbol, Some(&path), false);
+            }
+        })?;
     }
     update_all_screen_references(commit, &current)?;
-    commit.output(json!({ "messages": messages }));
+    let changed = changed_symbols(commit.design(), &before);
+    commit.output(json!({ "messages": messages, "changed": changed }));
     Ok(())
 }
 

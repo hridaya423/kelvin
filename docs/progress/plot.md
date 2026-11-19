@@ -488,31 +488,10 @@ The `dev-next` merges had no text conflicts and touched no schematic file. Build
 
 ### Remaining (plot-2)
 
-- Tree order on four hierarchical qa roots: `video` (7 pages), `complex_hierarchy` (3), `test_hier_renaming` (2),
-  `issue19646` (3). SVG `Order` or `Style`, PS and DXF `Order`, PDF `Different`. The cause is not found. In `issue19646`
-  the root and `MCU` pages are `Equal`, and the child pages `RESOLVER`, `OSC` and `POWER` differ. That file is version
-  20231120, so the cause is not a legacy-format step. Excluded by reading: `FixLegacyPowerSymbolMismatches` (the video
-  `RAMS` page has only `SIM4X32` symbols), `UpdateSymbolInstanceData` (the video references equal the parsed ones),
-  `SetLegacySymbolInstanceData` (it adds instances only), `loadHierarchy` (no re-insert), `SCHEMATIC::CleanUp` (no
-  schematic holder in `kicad-cli`, and the commit is never pushed), the junction size at parse time (`Prj()` is the
-  loaded project). Measured on 36c45a0 with temporary switches in `ScreenTree` (not committed): skipping or changing any
-  one load step (either `UpdateLocalLibSymbolLinks`, `FixupEmbeddedData`, the load-time `UpdateAllScreenReferences`, its
-  current sheet, the plotter's updates) leaves the `RESOLVER` order wrong: 354 to 363 mismatched positions in every
-  variant. So no single step is the cause; the item boxes or the insert sequence differ from the first insert. Also
-  checked: `SCH_SHAPE::GetPenWidth` is the stroke width, as in Kelvin; `GetRef` without an instance on the path returns
-  the field text without a unit suffix, as in Kelvin. Next step: compare each item's box at the parse-time insert with
-  KiCad's `GetBoundingBox` for the item types of `RESOLVER`, starting with the 95 symbols and their fields.
-- Tree order on the legacy SPICE roots `legacy_laser_driver`, `legacy_sallen_key` (SVG `Order`), `legacy_rectifier`,
-  `legacy_sources`, `sources` (SVG `Style`); PS and DXF `Order`, PDF `Different`. A KiCad plot of a full copy of
-  each directory equals the oracle, so the SPICE libraries are not the cause. The tree replay must insert the parsed
-  fields before `UpdateLocalLibSymbolLinks`, and the migrated fields only from `UpdateAllScreenReferences` on, because
-  `MigrateSimModels` changes fields without a re-insert. A lead for this item: `SCH_FIELD::GetBoundingBox` goes
-  through the `EDA_TEXT::GetTextBox` cache (see "Output lane, round 1: text box cache"), and
-  `UpdateAllScreenReferences` re-inserts each symbol after `SetText` of the reference field only, so the re-insert
-  takes the other field boxes from the cache. That differs from a fresh box only for a field whose shown text changes
-  between two inserts without a `SetText`, such as a field with a text variable. Excluded on reading: no field of
-  `issue19646` (1,531 properties) or of the five legacy SPICE roots holds a text variable, and the `${SIM.NAME}` that
-  `MigrateSimModel` writes into a `Value` field comes through `SetText`, which clears the cache.
+- Tree order: solved on `fed5c628` for every qa root (`issue19646`, `video`, `complex_hierarchy`,
+  `test_hier_renaming` and the five legacy SPICE roots); see "Output lane, round 1: parse-time boxes in the tree
+  replay". The netlist and the plot's connection graph build their trees with `screen_load_trees`, which has no
+  parsed-symbol snapshot (next item).
 - `legacy_pot` (`Different` in every format): `MigrateSimModel` moves the new `Sim.Params` field to the right of the
   `Sim.Name` field when the model is in a library (`sim_model.cpp` 1831 to 1849: `m_Pos.x` gets the width of the name
   field's box, then the width plus `KiROUND( 1.25 * height )` again, or minus that for a right-justified name).
@@ -685,27 +664,41 @@ Two inserts used boxes that KiCad computes later.
   `ScreenTree::at_load` inserts that copy until the second link. Evidence: ddmin cut `legacy_rectifier` to 9 items
   (a wire, a text, a label and 6 symbols, `redrect-min.kicad_sch`), and the SPICE sources there have a `Value` of ""
   in the file and "SINE(0 1.5 1k 0 0 0 0)" in `symbol_instances`.
+- A wire, bus or bus entry without a stroke width (`fed5c628`). `SCH_ITEM`'s constructor leaves the connectivity
+  clean, so when the parser appends a wire, `SCH_LINE::GetPenWidth` reads `GetEffectiveNetClass()->GetWireWidth()`
+  of the default net class (the item has no connection yet). A project net class without `wire_width` is read
+  without defaults (`readNetClass`), and `NETCLASS::GetWireWidth()` is then -1, so the box is the bare segment and
+  the insert deflates it by 1. A bus takes `GetBusWidth()` the same way. `load_pen_width` took `DEFAULT_WIRE_WIDTH`
+  and `DEFAULT_BUS_WIDTH`, the values of a dirty item. Evidence: ddmin cut the `video` `RAMS` sheet to 6 junctions,
+  2 no-connects and 5 wires (`redrams-min.kicad_sch`), and a probe found KiCad's order when the wire boxes shrink by
+  6 to 40 mil (or the junction boxes grow by as much). The qa `video` and `complex_hierarchy` projects (files of 2020)
+  have a `Default` net class with PCB fields only; the plot draws their wires with the plotter's default pen width,
+  so only the tree order showed it. `test_hier_renaming` has a `Default` class with `bus_width` 6 mil, and its
+  sheets have 17 buses each.
 
-Gates on the release build of `31386219` (`D:/kelvin/oracle/plot-2/xtask-o9.exe`, outputs
-`D:/kelvin/oracle/plot-2/gates/o9-*.txt`), `qa/data/eeschema` (113 roots); `o8` is `511aea3e`:
+Gates, `qa/data/eeschema` (113 roots): release builds of `511aea3e` (`o8`), `31386219` (`o9`) and `fed5c628`
+(`o10`, which has `4127cc9b`); `D:/kelvin/oracle/plot-2/xtask-o<n>.exe`, outputs
+`D:/kelvin/oracle/plot-2/gates/o<n>-*.txt`:
 
 | Format | Build | Equal | Pixels | Order | Style | Different |
 | --- | --- | --- | --- | --- | --- | --- |
 | SVG | f9133d18 | 207 | - | 5 | 15 | 1 |
 | SVG | 511aea3e | 209 | 1 | 5 | 12 | 1 |
 | SVG | 31386219 | 213 | 2 | 3 | 9 | 1 |
+| SVG | fed5c628 | 225 | 2 | 0 | 0 | 1 |
 | PDF | f9133d18 | 103 | - | - | - | 10 |
 | PDF | 31386219 | 108 | - | - | - | 5 |
+| PDF | fed5c628 | 112 | - | - | - | 1 |
 | PS | 511aea3e | 210 | - | 17 | - | 1 |
 | PS | 31386219 | 215 | - | 12 | - | 1 |
+| PS | fed5c628 | 227 | - | 0 | - | 1 |
 | DXF | 31386219 | 215 | - | 12 | - | 1 |
+| DXF | fed5c628 | 227 | - | 0 | - | 1 |
 
-`issue19646` and the five legacy SPICE roots (`legacy_laser_driver`, `legacy_rectifier`, `legacy_sallen_key`,
-`legacy_sources`, `sources`) plot in KiCad's order in SVG, PS and DXF. The two SVG `Pixels` pages hold images
-(`issue19646` `OSC, RESET AND DEBUG`, `legacy_sources`). Demos: as before (SVG 132 equal and 20 in pixels, PDF 34, PS
-and DXF 152). Left: the tree order of `video`, `complex_hierarchy` and `test_hier_renaming` (files of versions
-20200512 and 20201015; SVG 3 `Order` and 9 `Style`, PS and DXF 12 `Order`, PDF 3 `Different`), `legacy_pot` (lane
-`schematic`), and the `issue19646` PDF (next paragraph).
+Every page plots in KiCad's item order on `fed5c628`. The two SVG `Pixels` pages hold images that Kelvin's PNG
+encoder writes with other bytes (`issue19646` `OSC, RESET AND DEBUG`, `legacy_sources`; see "Bitmaps"). The one
+`Different` root in every format is `legacy_pot` (lane `schematic`, `sim/migrate.rs`; see "Remaining (plot-2)"). Demos
+on `fed5c628`: SVG 132 equal and 20 in pixels, PDF 34 of 34, PS and DXF 152 of 152.
 
 The `issue19646` PDF differed by one `/SMask` object. Its image is an RGBA PNG whose 568,192 pixels are all opaque.
 wxImage's PNG handler reads every PNG with an alpha channel and keeps the channel only when a pixel is not opaque, and

@@ -148,12 +148,14 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
 }
 
 /// The symbols of `parsed` whose fields or prefix the fix-ups of `LoadSchematic` changed in `loaded`, by screen and
-/// item index.
+/// item index. A symbol pairs only with the one of the same identifier, since an editor's `loaded` can differ from
+/// its files.
 fn changed_symbols(parsed: &Schematic, loaded: &Schematic) -> BTreeMap<(usize, usize), Symbol> {
     let mut symbols = BTreeMap::new();
     for (screen, (before, after)) in parsed.screens.iter().zip(&loaded.screens).enumerate() {
         for (index, (before, after)) in before.screen.items.iter().zip(&after.screen.items).enumerate() {
             if let (SchItem::Symbol(before), SchItem::Symbol(after)) = (before, after)
+                && before.uuid == after.uuid
                 && (before.fields != after.fields || before.prefix != after.prefix)
             {
                 symbols.insert((screen, index), before.clone());
@@ -165,14 +167,18 @@ fn changed_symbols(parsed: &Schematic, loaded: &Schematic) -> BTreeMap<(usize, u
 
 /// The R-tree of each screen when `LoadSchematic` returns, by screen index of `schematic`; `SCH_SCREEN::Items()`
 /// iterates it, and the data are item indices. A screen that no sheet shows gets an empty tree. `file` is the root
-/// schematic file, for the project.
+/// schematic file, for the project. The top-level sheet files are read again for the symbols as the parser left them.
 pub fn screen_load_trees(file: &Path, schematic: &Schematic, top_level_names: Vec<String>) -> Vec<RTree<usize, i32, 3>> {
     let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
     job.plot.filename = file.to_string_lossy().into_owned();
     let root_file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
     let project_file = root_file.with_extension("kicad_pro");
     let project = if project_file.exists() { Project::open(&project_file).ok() } else { None };
-    let session = session_for(&job, root_file, project, schematic.clone(), top_level_names);
+    let files: Vec<(PathBuf, Kiid)> = schematic.top_levels.iter().map(|top| (schematic.screens[top.screen].file.clone(), top.uuid)).collect();
+    let project_name = project.as_ref().map_or("", |project| project.name.as_str());
+    let parsed_symbols = load_top_level_sheets(&files, project_name).map_or_else(|_| BTreeMap::new(), |parsed| changed_symbols(&parsed, schematic));
+    let mut session = session_for(&job, root_file, project, schematic.clone(), top_level_names);
+    session.parsed_symbols = parsed_symbols;
     (0..schematic.screens.len())
         .map(|screen| {
             session.schematic.hierarchy.iter().position(|entry| entry.screen == screen).map_or_else(RTree::new, |sheet| {

@@ -16,6 +16,9 @@ mod symbol;
 mod text;
 #[cfg(test)]
 mod text_vars_tests;
+mod xref;
+#[cfg(test)]
+mod xref_tests;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

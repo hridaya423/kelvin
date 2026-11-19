@@ -111,6 +111,8 @@ mod pcb_tests;
 #[cfg(test)]
 mod pcb_barcode_tests;
 #[cfg(test)]
+mod pcb_inspect_tests;
+#[cfg(test)]
 mod route_tests;
 #[cfg(test)]
 mod sch_clipboard_tests;

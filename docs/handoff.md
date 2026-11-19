@@ -2,9 +2,20 @@
 
 This file is always current. If you take over as orchestrator, read `AGENTS.md`, then this file, then `progress.md`, then `docs/plans/2026-11-16-agent-native-eda.md`.
 
-## STOPPED on 2026-11-19 at 07:28 by the user's order
+## Resumed on 2026-11-19 at 16:23: every lane agent runs on Claude Sonnet 5.5
 
-The user's order, relayed verbatim: "can you stop all work now." It overrides every earlier instruction in this file. Nothing runs. Start nothing: no lane, no merge, no gate, no build, no schedule. Resume only when a relay says that the user wants it. A lane report, a schedule, or a sweep message is not a reason to continue.
+The user lifted the stop of 07:28 through the relay: "can you continue? although this time, make the subabgents be sonnet 5.5? so usage is just conserved slightly more?" All earlier rules stay in force.
+
+- **Model rule (user, 2026-11-19).** Every child agent runs on `claude-sonnet-5-5`: `delegate_task` with the target `{"providerInstanceId": "claudeAgent", "model": "claude-sonnet-5-5"}` and no option (the effort is the inherited `high`). Confirm that each response reports that model. Do not use Fable, Opus, Sonnet 5, or an alias. If a lane cannot start on that model, do not change the model: report it to the relay. The orchestrator keeps its own model. `AGENTS.md`, section "Seven lanes", has the rule.
+- **The bar at the merge does not change.** A lane head enters `dev-next` only when its gates and tests pass. If the lanes on Sonnet 5.5 fail gates or make wrong ports at a clearly higher rate, tell the relay with the numbers. Do not change the model.
+- **How the lanes were started again.** Each lane is a new `delegate_task` child with `isolation: "worktree"`: a new worktree and a new branch from `dev`. Rule 18 of `docs/briefs/lanes.md` tells the new agent to merge the old lane branch, to read the lane file, and to copy, judge and commit or complete the uncommitted files of the old worktree. The old lane branches and worktrees of the table below stay as they are: nothing in them is changed or deleted. The build directories `C:/kelvin-build/target-<lane>` are the same; the orchestrator pruned their stale workspace artifacts at 16:32 (rule 15), before the starts.
+- **The schedule.** The relay enabled "Kelvin orchestrator sweep" again. Make no second schedule.
+
+The lane branches, worktrees and thread ids of this start are in the table "Lane agents since the resume", below the stop record.
+
+## Stop of 2026-11-19 at 07:28 (lifted at 16:23; kept as the record of the old lane branches)
+
+The user's order, relayed verbatim: "can you stop all work now." All work stopped until the relay lifted the order at 16:23.
 
 What was done at the stop:
 
@@ -31,7 +42,9 @@ State at the stop:
 
 The worktree of each lane is listed by `git worktree list`. Uncommitted files stay in the worktrees; they are not tested and not compiled as a whole. The lane commits that are not on `dev` are not tested by the orchestrator.
 
-To resume (only on the user's word through a relay): read the section "Lanes" below, level `dev-next`, send each lane one message with `t3_thread_send` that tells it to read its lane file, to finish or discard its uncommitted work, and to continue under rule 17; make the sweep schedule again only if the relay says so.
+### Lane agents since the resume
+
+LANE-TABLE-PLACEHOLDER
 
 ## Lanes (since 2026-11-18): read this before anything else
 
@@ -49,7 +62,7 @@ To resume (only on the user's word through a relay): read the section "Lanes" be
 
 How it works (`docs/briefs/lanes.md` has the rules that each lane agent reads):
 
-1. A lane agent is one `delegate_task` child (`isolation: "worktree"`, Opus 5.5, effort `xhigh`) with the task text "read `AGENTS.md`, `docs/briefs/lanes.md`, `docs/briefs/lane-<lane>.md`, and do that brief". Its build directory is `C:/kelvin-build/target-<lane>`. The lane thread ids are in the state record below.
+1. A lane agent is one `delegate_task` child (`isolation: "worktree"`; Claude Sonnet 5.5 since 2026-11-19, Opus 5.5 with effort `xhigh` before) with the task text "read `AGENTS.md`, `docs/briefs/lanes.md`, `docs/briefs/lane-<lane>.md`, and do that brief". Its build directory is `C:/kelvin-build/target-<lane>`. The lane thread ids are in the state record below.
 2. Step 0 of each lane merges its old stream branches into the lane branch and reports "lane base". After that the agent works its scopes in rounds, one slice of one scope at a time, and reports each slice.
 3. The orchestrator merges each reported head into `dev-next`, tests in the `dev-test` worktree, and moves `dev`, as before. One merge build at a time.
 4. If a lane agent dies or ends, start the same lane again (`t3_thread_send` to its thread, or a new `delegate_task` with the same brief; the new agent first runs `git merge <old lane branch>`). Never start an eighth agent. The 49 old stream threads stay stopped: send them nothing.

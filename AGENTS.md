@@ -72,6 +72,8 @@ Report a gate result with its real numbers. If a gate fails, say so and list wha
 
 The user set this rule on 2026-11-18: at most seven child agents run at one time. The work is organized as seven lanes (`docs/briefs/lanes.md`): one agent, one branch, one worktree, and one build directory `C:/kelvin-build/target-<lane>` per lane. Never start an eighth agent, and start no helper agent from inside a lane. The orchestrator's own merge builds and gates are extra to the seven and run one at a time. A lane agent keeps the `docs/progress/<scope>.md` file of each of its scopes current.
 
+The user set this rule on 2026-11-19: every child agent runs on Claude Sonnet 5.5, to save usage. Start each lane with `delegate_task` and the target `{"providerInstanceId": "claudeAgent", "model": "claude-sonnet-5-5"}`, and confirm that the response reports `claude-sonnet-5-5`. Do not use Fable, Opus, Sonnet 5, or an alias such as `sonnet`. If a lane cannot start on that model, do not change the model: report it to the relay thread. The orchestrator keeps its own model. The bar at the merge does not change: a lane head enters `dev-next` only when its gates and tests pass.
+
 ## Orchestrator failover
 
 The user set this rule on 2026-11-16:

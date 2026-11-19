@@ -451,6 +451,12 @@ pub fn scene_import(s: &mut State) {
     }
 }
 
+/// The import sheet of Schematic Setup with its options.
+pub fn scene_import_schematic(s: &mut State) {
+    s.open_setup(Kind::Schematic);
+    import::open(s);
+}
+
 fn tree(s: &State, d: &Dialog, c: &Colors) -> El {
     let mut rows = Vec::new();
     let mut group = "";

@@ -93,13 +93,33 @@ The scope is now part of lane interchange (`docs/progress/lane-interchange.md`).
 - `test_altium_pcblib_import.cpp` (every footprint of 3 libraries against the `.pretty` reference; `CheckFootprint`) and `test_altium_custom_pad_issue23933.cpp` (pad 1 and 2 of `GW JTLMS1_CM` are single custom pads with the anchors named there) are not ported as tests: the gate compares the whole saved footprint with kicad-cli's, which includes every field that those tests check.
 - An exception of the plugin (`Footprint 'x' not found in 'path'`, `Component name not found`) goes to the job as the error of the conversion, which fails it without a message (`JobExportFpUpgrade` passes no reporter).
 
+## Slice 4: the schematic side (2026-11-19)
+
+Files, all under `crates/engine/src/import/altium/`: `parser_sch.rs` and `parser_sch_items.rs` (`altium_parser_sch`), `sch_loader.rs` (`SchLoader`, the record dispatcher), `sch_records.rs`, `sch_shapes.rs`, `sch_ports.rs`, `sch_sheet.rs`, `sch_helpers.rs` (the record handlers), `sch_post.rs` (`CreateAliases`, `PostProcessBusLabels`, sheet names, `NormalizeRepeatedSheetInstances`), `sch_file.rs` (`LoadSchematicFile`, `ParseAltiumSch`, `ParseStorage`, `ParseAdditional`, `ParseFileHeader`, `ParseASCIISchematic`, `UpdateSymbolLinks`), `sch_lib.rs` (`.SchLib` and `.IntLib`: `ParseLibFile`, `ensureLoadedLibrary`, `can_read_library`, `enumerate_symbol_lib`). The row `Altium Designer` is the first of `SYMBOL_LIBRARY_PLUGINS` in `import/common/eeschema_jobs_handler.rs`, so `kicad-cli sym upgrade` reads `.SchLib` and `.IntLib`.
+
+Gates on the lane head:
+
+- `cargo xtask import-compare altiumdesigner`: equal 1 of 1 (`mounting_holes.SchLib`, byte-identical to `kicad-cli sym upgrade --force`). The corpus has no other `.SchLib` and no `.IntLib`.
+- `cargo xtask import-altium sch` (`xtask/src/import_altium_sch.rs`): 10 pass, 0 failed (`kicad-cli` has no schematic import, so the gate is self-consistency): Kelvin's write, read, write is a fixed point; `kicad-cli sch upgrade --force` re-saves each page equal; symbol and junction counts equal the source records, wire, bus and label counts are at least the source counts (a harness adds bus lines and labels). `import-altium sch-pdf` also draws each import with `kicad-cli sch export pdf`. Drawings judged by eye (PyMuPDF renders, `D:/kelvin/tmp/altium-png/`): `it6251_core`, `3_mpcie`, `hierarchical_schematic_top` page 1, `1_cover` page 1, `harness_subscheet`. They look like KiCad imports; the Altium template title block overlaps the KiCad one, as in KiCad.
+- `cargo test -p kelvin-engine --lib import::altium`: 26 passed. `tests_sch.rs` ports the tests of `test_altium_parser_sch.cpp` and `test_altium_sch_import.cpp` (unit fractions, sheet name sanitising, extensionless detection and matching, name derivation, text orientation compensation, bus label wrapping, issue 22943, 24843, 16903, 22908). Not ported: issue 24861 (a project import) and two `GetFieldValidationErrorMessage` cases.
+
+Decisions and deviations:
+
+- A repeated sheet loads into its own screen, as in KiCad; `normalize_repeated_sheet_instances` renumbers the pages and appends `_<sheet name>` to the references. A sheet with a missing file (or a converted signal harness) gets an empty screen whose file name is empty; the gate skips such pages.
+- The root screen of a single-file import takes `<project>.kicad_sch` and the page `"#"`, as `SCH_EDIT_FRAME::importFile` leaves it.
+- Images are PNG only. `PostProcessBusLabels` and `walkBusLine` skip KiCad's bounding box prefilter and use the hit test alone (same result). Aliases go to a `Vec` (no hash order is observable).
+- Pages with a parameter named `FOOTPRINT` carry a second field whose name equals a mandatory field without case; the next read merges it, as in KiCad and Kelvin. The gate applies one read to such pages first (`aliased fields` in its report: Channel 2, Repeated_Schematic 7).
+- Harness ports in an ASCII file are parsed before the ports, so they never attach; this follows the source.
+
 ## Open
 
-- Slice 4: the schematic and its libraries (`.SchDoc`, `.SchLib`, `.IntLib`, `eeschema/sch_io/altium/`).
-- QA test `NetNamesTakeSchematicCase`: it needs the `.CSPcbDoc` (slice 2) and a schematic (slice 3).
+- `LoadSchematicProject` (`.PrjPcb`: the `sch0..` properties, the virtual nil-uuid root, removal of sub-sheets from the root, hierarchical labels to global labels on top-level sheets), `ParseAltiumProjectVariants` (the `wxFileConfig` ini reader of `common/io/altium/altium_project_variants.cpp`; no caller exists in the PCB plugins either) and its use for symbol variants, and the default net class wire and bus width (`LoadedSchematic` returns the minima; Kelvin has no project net settings writer yet). No oracle exists for them (`kicad-cli` imports no schematic) and the caller is the project import flow of lane shell (`kicad/import_proj.cpp`), which waits for a new-project writer. The loader already takes a per-file parse into a given sheet frame, so the project loop is a small addition when that flow exists.
+- QA test `NetNamesTakeSchematicCase`: it needs the `.CSPcbDoc` and a schematic; both loaders exist now, but the test runs through the project import.
+- `.IntLib` schematic libraries: no corpus file; the compressed-stream branch is shared with the footprint reader (fixture `Espressif.IntLib`).
+- `import/altium/parser_pcb.rs` is 1,180 lines (the file over 1,000 lines of the orchestrator's list; splitting it is a slice of its own).
 
 ## Parity rows
 
 - 08-formats.md, Altium Designer board `.PcbDoc` and library `.PcbLib`, `.IntLib`: done (boards 7 of 7; libraries 5 of 5, see "Slice 3").
 - 08-formats.md, CircuitMaker `.CMPcbDoc`, CircuitStudio `.CSPcbDoc`, SolidWorks `.SWPcbDoc`; 14-unassigned.md, SolidWorks: done (slice 2). CircuitMaker and SolidWorks have no corpus board: their note says so.
-- 08-formats.md, Altium schematic `.SchDoc`, `.SchLib`, `.IntLib`: in progress (slice 4).
+- 08-formats.md, Altium schematic `.SchDoc`, `.SchLib`, `.IntLib`: in progress; the single-file loader and the library loader are done (slice 4), the project import and project variants are open.

@@ -204,6 +204,16 @@ State: done for the viewer and for the model data of the exports. `pcb/model3d/s
 - Gate `cargo xtask render3d-compare-step` (release build): `kelvin pcb render` against `kicad-cli pcb render` on three boards whose library STEP models the install has (`complex_hierarchy` 10 of 10, `kit-dev-coldfire-xilinx_5213` 31 of 31, `video` 23 of 23), six sides each, all models kept: 18 pictures, 18 within 2 % coverage, largest colour difference 54.8, 0 failed (`D:/kelvin/oracle/3d-render-step/`). Judged by eye: `kit-dev-coldfire-xilinx_5213/compare-top.png` (the same parts at the same places: toggle switch, DB9 sockets, QFPs, electrolytic capacitors, pin headers; the barrel jack is a project VRML model and shades differently in the two renderers), `video/compare-top.png` (BNC connectors, QFP, SIMM sockets, PLCC), `complex_hierarchy/compare-front.png` (heights and colours of the parts). The largest differences are the renderers' shading (OpenGL against ray tracer) and the facets of the tessellation.
 - Test `pcb::model3d::step::tests` (a generated cube in inches with one red face: `cube.step`): the size in mm, the two materials, the red mesh, a shell that is not a solid drawn twice, assembly placements, a non-finite vertex, text that is not STEP.
 
+### Second hang: a hyperbola edge (2026-11-19 22:20)
+
+The full-library `step-check` (stride 1, 7,141 files) ran to file 4,074 in alphabetical order: 4,072 loaded, 2 not
+loaded (`SW_SPST_FSMSM.step`, `SW_CK_JS202011CQN_DPDT_Straight.step`, both non-finite vertices), then
+`DVI-D_Molex_74320-4004_Horizontal.step` did not finish in 60 s and the gate stopped. A re-run alone and a run of 500 s
+confirm that it does not end. Cause, found by bisecting the 917 faces of its largest shell: face 426 alone
+(`#17440`, a plane bounded by five edges, one of them an `EDGE_CURVE` on `#17452 = HYPERBOLA` with the semi axes
+7.79e-6 and 2.43e-6 mm) never leaves `Table::to_compressed_shell`; meshing is not involved. The loader calls that
+function for the whole shell first, so the thread stays in it. The remaining 3,067 files were not checked.
+
 ## STEP reader evaluation (2026-11-19, orchestrator order of 06:18)
 
 Question: can a pure-Rust reader replace a binding to OpenCASCADE for the STEP models of KiCad's libraries? Candidate: the `truck` crates (`truck-stepio` 0.3.0 with `ruststep` 0.4.0, `truck-meshalgo` 0.4.0 for the tessellation). All are Apache-2.0, which is compatible with GPL-3.0-or-later. No dependency was added to the workspace: the scratch crate is `D:/kelvin/views/stepeval` (its own lock file and build directory, removed after the run). The harness parses the file, builds each shell, tessellates it with the tolerance of the crate's own `step-to-mesh` example (0.001 of the diameter) and prints the measures; each file runs in its own process with a limit of 120 s. Release build, the Intel UHD 770 machine (CPU only).

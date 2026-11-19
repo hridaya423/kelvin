@@ -327,3 +327,125 @@ pub fn compare(args: &[&str]) -> ExitCode {
     );
     if different_boards == 0 && failed_boards == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
+
+const PCBNEW_LENGTHS: &str = include_str!("generators_pcbnew.py");
+
+fn kicad_python() -> PathBuf {
+    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
+    PathBuf::from(cli).with_file_name("python.exe")
+}
+
+fn private_copy(source: &Path, dir: &Path) -> std::io::Result<PathBuf> {
+    let _ = fs::remove_dir_all(dir);
+    fs::create_dir_all(dir)?;
+    let stem = source.file_stem().expect("a board has a name").to_string_lossy().into_owned();
+    let folder = source.parent().expect("a board has a folder");
+    for extension in ["kicad_pcb", "kicad_pro", "kicad_dru"] {
+        let from = folder.join(format!("{stem}.{extension}"));
+        if from.is_file() {
+            let to = dir.join(from.file_name().expect("a file has a name"));
+            fs::copy(&from, &to)?;
+            let mut permissions = fs::metadata(&to)?.permissions();
+            permissions.set_readonly(false);
+            fs::set_permissions(&to, permissions)?;
+        }
+    }
+    Ok(dir.join(format!("{stem}.kicad_pcb")))
+}
+
+fn pcbnew_lengths(board: &Path, script: &Path) -> Result<BTreeMap<String, i64>, String> {
+    let output = board.with_extension("lengths.json");
+    let mut command = std::process::Command::new(kicad_python());
+    command.arg("-I").arg(script).arg(board).stdout(fs::File::create(&output).map_err(|error| error.to_string())?);
+    if !super::run_with_timeout(&mut command, std::time::Duration::from_secs(300)) {
+        return Err("the pcbnew script did not finish in 300 s".to_string());
+    }
+    let text = fs::read_to_string(&output).map_err(|error| error.to_string())?;
+    let last = text.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
+    let value: serde_json::Value = serde_json::from_str(last).map_err(|error| format!("the pcbnew script wrote no JSON: {error}"))?;
+    if let Some(error) = value["error"].as_str() {
+        return Err(error.to_string());
+    }
+    Ok(value["nets"].as_object().ok_or("the pcbnew script gave no nets")?.iter().filter_map(|(name, length)| Some((name.clone(), length.as_i64()?))).collect())
+}
+
+struct Measured {
+    pattern: (usize, usize),
+    other: (usize, usize),
+    differing: Vec<String>,
+}
+
+fn measure_board(path: &Path, work: &Path, script: &Path, tolerance: i64) -> Result<Measured, String> {
+    let original = private_copy(path, &work.join("original")).map_err(|error| error.to_string())?;
+    let rebuilt = private_copy(path, &work.join("rebuilt")).map_err(|error| error.to_string())?;
+    let mut engine = Engine::open(&rebuilt).map_err(|error| format!("Kelvin does not open it: {error}"))?;
+    let tuned: Vec<String> = engine.design().pcb().generators.iter().map(|generator| generator.pattern.last_net_name.clone()).collect();
+    let call = Call { command: "board.regenerate_generators".into(), args: json!({}) };
+    engine.apply_batch(&[call]).map_err(|error| format!("Kelvin refuses the rebuild: {}", error.error))?;
+    engine.save().map_err(|error| format!("Kelvin does not save it: {error}"))?;
+    let (before, after) = (pcbnew_lengths(&original, script)?, pcbnew_lengths(&rebuilt, script)?);
+    let mut measured = Measured { pattern: (0, 0), other: (0, 0), differing: Vec::new() };
+    for name in before.keys().chain(after.keys()).collect::<std::collections::BTreeSet<_>>() {
+        let (a, b) = (before.get(name).copied().unwrap_or(0), after.get(name).copied().unwrap_or(0));
+        let same = (a - b).abs() <= tolerance;
+        let tally = if tuned.contains(name) { &mut measured.pattern } else { &mut measured.other };
+        tally.0 += 1;
+        tally.1 += usize::from(same);
+        if !same {
+            measured.differing.push(format!("{name}: {a} -> {b}"));
+        }
+    }
+    Ok(measured)
+}
+
+pub fn pcbnew_compare(args: &[&str]) -> ExitCode {
+    const TOLERANCE: i64 = 10;
+    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let mut found = Vec::new();
+    boards(&root.join("demos"), &mut found);
+    boards(&root.join("qa/data"), &mut found);
+    found.retain(|path| args.first().is_none_or(|filter| path.to_string_lossy().contains(filter)));
+    let work = env::temp_dir().join(format!("kelvin-generators-pcbnew-{}", std::process::id()));
+    let script = work.join("generators_pcbnew.py");
+    if fs::create_dir_all(&work).and_then(|()| fs::write(&script, PCBNEW_LENGTHS)).is_err() {
+        println!("generators-pcbnew: cannot write {}", script.display());
+        return ExitCode::FAILURE;
+    }
+
+    let started = Instant::now();
+    let (mut equal_boards, mut different_boards, mut failed_boards) = (0, 0, 0);
+    let (mut pattern, mut other) = ((0, 0), (0, 0));
+    for (index, path) in found.iter().enumerate() {
+        let shown = path.strip_prefix(&root).unwrap_or(path).display().to_string().replace('\\', "/");
+        match measure_board(path, &work.join(index.to_string()), &script, TOLERANCE) {
+            Ok(measured) => {
+                pattern = (pattern.0 + measured.pattern.0, pattern.1 + measured.pattern.1);
+                other = (other.0 + measured.other.0, other.1 + measured.other.1);
+                if measured.differing.is_empty() {
+                    equal_boards += 1;
+                } else {
+                    different_boards += 1;
+                }
+                println!("{shown}: pattern nets {} equal {}, other nets {} equal {}", measured.pattern.0, measured.pattern.1, measured.other.0, measured.other.1);
+                for line in &measured.differing {
+                    println!("  {line}");
+                }
+            }
+            Err(error) => {
+                failed_boards += 1;
+                println!("{shown}: {error}");
+            }
+        }
+    }
+    let _ = fs::remove_dir_all(&work);
+    println!(
+        "generators-pcbnew: boards {} (equal {equal_boards}, different {different_boards}, failed {failed_boards}); pattern nets {}, equal {}; other nets {}, equal {}; {:.1} s",
+        found.len(),
+        pattern.0,
+        pattern.1,
+        other.0,
+        other.1,
+        started.elapsed().as_secs_f64()
+    );
+    if different_boards == 0 && failed_boards == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}

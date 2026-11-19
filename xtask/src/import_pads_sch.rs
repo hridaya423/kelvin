@@ -16,7 +16,7 @@ use crate::import_eagle::{check_import, safe_name, ItemCounts};
 const CORPUS_DIR: &str = "kicad/qa/data/eeschema/plugins/pads";
 const LIBRARY_NAME: &str = "pads_import";
 
-const KICAD_REFUSES_ITS_OUTPUT: &[&str] = &["issue23420_codepage_schematic.txt"];
+pub const KICAD_REFUSES_ITS_OUTPUT: &[&str] = &["issue23420_codepage_schematic.txt"];
 
 fn work_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("import-pads-sch")

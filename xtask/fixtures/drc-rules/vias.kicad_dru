@@ -1,0 +1,25 @@
+# board: qa/data/pcbnew/padstacks.kicad_pcb
+(version 1)
+
+(rule "isBlindVia"
+	(constraint assertion "!A.isBlindVia()"))
+
+(rule "isBuriedVia"
+	(constraint assertion "!A.isBuriedVia()"))
+
+(rule "isBlindBuriedVia"
+	(constraint assertion "!A.isBlindBuriedVia()"))
+
+(rule "isMicroVia"
+	(constraint assertion "!A.isMicroVia()"))
+
+(rule "isPlated"
+	(constraint assertion "!A.isPlated()"))
+
+(rule "micro via drill"
+	(condition "A.isMicroVia()")
+	(constraint hole_size (min 1mm)))
+
+(rule "blind via diameter"
+	(condition "A.isBlindVia()")
+	(constraint via_diameter (min 5mm)))

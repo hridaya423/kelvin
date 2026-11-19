@@ -1,0 +1,8 @@
+# board: demos/pic_programmer/pic_programmer.kicad_pcb
+# severity: missing_courtyard error
+# severity: footprint_filters_mismatch error
+# severity: footprint_type_mismatch error
+# severity: pth_inside_courtyard error
+# severity: npth_inside_courtyard error
+# severity: track_not_centered_on_via error
+(version 1)

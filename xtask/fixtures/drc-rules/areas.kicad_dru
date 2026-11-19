@@ -1,0 +1,14 @@
+# board: qa/data/pcbnew/issue22316/issue22316.kicad_pcb
+(version 1)
+
+(rule "insideArea"
+	(constraint assertion "!A.insideArea('test 1')"))
+
+(rule "intersectsArea"
+	(constraint assertion "!A.intersectsArea('test 2')"))
+
+(rule "enclosedByArea"
+	(constraint assertion "!A.enclosedByArea('test 1')"))
+
+(rule "intersectsKeepout"
+	(constraint assertion "!A.intersectsKeepout('test 4')"))

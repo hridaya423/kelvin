@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::gerber::{self, Viewport};
-use kelvin_render::gerber::{Look, build};
+use kelvin_render::gerber::{DisplayOptions, Look, build};
 use kelvin_render::{Camera, render_rgba};
 
 const LONG_SIDE: f64 = 3000.0;
@@ -31,8 +31,8 @@ fn compare(path: &Path, png: Option<&Path>) -> Option<Count> {
     let view = Viewport::covering(&bounds, pitch);
     let bitmap = reference.render(&view);
     let (scene_image, size) = (&image, (view.width, view.height));
-    let (mut scene, drawn) = build(&[scene_image], [0.0; 3]);
-    drawn.show(&mut scene, &Look { colors: &[[1.0; 3]], opacity: 1.0, visible: &[true], diff: &[false], order: &[0], ghost: None });
+    let (mut scene, drawn) = build(&[scene_image], [0.0; 3], &DisplayOptions::default());
+    drawn.show(&mut scene, &Look { colors: &[[1.0; 3]], opacity: 1.0, visible: &[true], diff: &[false], order: &[0], ghost: None, dcodes: None });
     let camera = Camera { center: [view.origin_x + f64::from(size.0) * pitch / 2.0, view.origin_y + f64::from(size.1) * pitch / 2.0], pixels_per_nm: 1.0 / pitch };
     let rgba = render_rgba(&scene, &camera, size);
     let gpu = |x: u32, y: u32| rgba[((y * size.0 + x) * 4) as usize] >= 128;

@@ -81,8 +81,9 @@ State after round 1 of lane `output` (see the section at the end for the numbers
   `GenerateLayerPoly` (`EDA_SHAPE::GetHatching` is not ported anywhere; no corpus file has a hatched fill), a target on a
   silk or mask layer in `GenerateLayerPoly` (the corpus has one target, on Edge.Cuts), the DNP cross-out of a footprint
   without a courtyard (`FOOTPRINT::GetEffectiveShape`), and `fp export svg` of a library footprint off the origin.
-- The `SHEETNAME`/`SHEETPATH` overrides reach the drawing sheet; other job variable overrides do not reach the project
-  text variables yet (`project->ApplyTextVars`).
+- The `SHEETNAME`/`SHEETPATH` overrides reach the drawing sheet. Other job variable overrides need no code here: in
+  `pcbnew_jobs_handler.cpp` only the DRC job (line 2721) and `fp export svg` (line 2226) call `ApplyTextVars`; no plot job
+  does, and `sch export bom` and `sch export netlist` have no `-D` option in KiCad.
 
 ## Gate numbers before the slice
 

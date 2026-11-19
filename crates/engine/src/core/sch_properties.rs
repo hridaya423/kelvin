@@ -130,7 +130,7 @@ fn item_set_attribute(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
         let doc = commit.find(id)?;
         let item = match doc {
             DocId::Screen(_) => design.screen(doc).items.iter().find(|item| item.uuid() == id).cloned(),
-            DocId::Board | DocId::SymbolLib(_) => None,
+            DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
         };
         let Some(mut item) = item.filter(|item| matches!(item, SchItem::Symbol(_) | SchItem::Sheet(_) | SchItem::RuleArea(_))) else {
             return Err(CommandError::argument("ids", format!("{id} is not a schematic symbol, sheet, or rule area")));
@@ -339,7 +339,7 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let design = commit.design();
     let found = match doc {
         DocId::Screen(_) => design.screen(doc).items.iter().find(|item| item.uuid() == id).cloned(),
-        DocId::Board | DocId::SymbolLib(_) => None,
+        DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
     };
     let Some((mut item, parent)) = found.and_then(|item| field_parent(&item).map(|parent| (item, parent))) else {
         return Err(CommandError::argument("id", format!("{id} is not a schematic symbol, sheet, or label")));

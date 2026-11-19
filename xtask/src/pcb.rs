@@ -6,7 +6,7 @@ use std::{env, fs, thread};
 
 use kelvin_engine::pcb::{self, footprint::LibId};
 
-const CURRENT_VERSION: &str = "(version 20260206)";
+pub(crate) const CURRENT_VERSION: &str = "(version 20260206)";
 const KICAD_CLI_TIMEOUT: Duration = Duration::from_secs(600);
 
 pub(crate) enum Outcome {
@@ -26,7 +26,8 @@ pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
     let mut pointer_order = Vec::new();
     let mut seen = 0;
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/pcb");
-    let stock_only = filter.is_some_and(|f| f.starts_with("stock/"));
+    let filters: Vec<&str> = filter.map_or_else(Vec::new, |f| f.split(',').collect());
+    let stock_only = !filters.is_empty() && filters.iter().all(|f| f.starts_with("stock/"));
     let mut files = if stock_only { Vec::new() } else { super::corpus(&["kicad_pcb", "kicad_mod"]) };
     files.extend(fs::read_dir(&fixtures).into_iter().flatten().flatten().map(|entry| entry.path()));
     let libraries = env::var("KELVIN_PCB_LIBRARIES").ok().map(PathBuf::from);
@@ -42,7 +43,7 @@ pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
             },
         };
         let shown = relative.to_string_lossy().replace('\\', "/");
-        if filter.is_some_and(|f| !shown.contains(f)) {
+        if !filters.is_empty() && !filters.iter().any(|f| shown.contains(f)) {
             continue;
         }
         seen += 1;
@@ -241,7 +242,7 @@ pub(crate) fn mask_new_uuids(text: &str, known: &HashSet<&str>) -> String {
 /// What `kicad-cli pcb upgrade` or `fp upgrade` writes for the file. Every run works on a private copy, because
 /// two KiCad processes on one project wait on its lock file, and the result is cached with a `.done` marker that
 /// holds KiCad's failure, if any.
-fn upgraded(path: &Path, relative: &Path, oracle_root: &Path, is_board: bool) -> Result<String, String> {
+pub(crate) fn upgraded(path: &Path, relative: &Path, oracle_root: &Path, is_board: bool) -> Result<String, String> {
     if is_board {
         let copy = oracle_root.join(relative);
         let mut files = vec![path.to_path_buf()];

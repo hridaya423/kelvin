@@ -547,9 +547,6 @@ impl OutlineFont {
                     shape.push(vertex);
                 }
             }
-            if shape.len() < 3 {
-                continue;
-            }
             if contour_is_filled(&contour) {
                 outlines.push(shape);
             } else {

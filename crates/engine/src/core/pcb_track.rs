@@ -11,7 +11,7 @@ use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::track::{BoardTrack, Track, Via};
 use crate::pcb::units::mm_to_iu;
 use crate::project::Project;
-use crate::router::pns_kicad_iface::get_effective_net_class;
+use crate::pcb::net_settings::NetSettings;
 use crate::settings::params::{ParamScaled, Spec};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -165,14 +165,8 @@ fn inherit_track_width(board: &Board, item: Picked, layer: PcbLayerId, start: V2
 /// `GetCurrentTrackWidth` (the default net class) without a start item.
 pub(super) fn net_class_track_width(board: &Board, project: Option<&Project>, net: Option<i32>) -> Result<i32, CommandError> {
     let Some(project) = project else { return Ok(mm_to_iu(DEFAULT_TRACK_WIDTH)) };
-    let settings = project.file.net_settings();
-    let class = match net {
-        Some(net) => get_effective_net_class(&settings, board.net_name(net))
-            .map_err(|error| CommandError::argument("width", format!("{error}; give the width")))?,
-        None => "Default".to_string(),
-    };
-    let width = |name: &str| settings.classes.iter().rev().find(|nc| nc.name == name).and_then(|nc| nc.track_width);
-    Ok(width(&class).or_else(|| width("Default")).map_or(mm_to_iu(DEFAULT_TRACK_WIDTH), mm_to_iu))
+    let settings = NetSettings::load(Some(&project.file), &board.legacy);
+    Ok(settings.effective_net_class(net.map_or("", |net| board.net_name(net))).track_width.get())
 }
 
 /// `ImportSizes` for the track width, with the track width index 0 and no custom size.

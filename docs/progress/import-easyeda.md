@@ -1,0 +1,102 @@
+# import-easyeda
+
+Stream: import-easyeda. Since 2026-11-18 a scope of lane `interchange` (`docs/progress/lane-interchange.md`): branch `t3/interchange-lane-port`, build directory `C:/kelvin-build/target-interchange`. Oracle and scratch data: `D:/kelvin/oracle/import-easyeda/`; the shared harness caches under `D:/kelvin/oracle/import-easyedajlcedastd/` and `import-easyedajlcedapro/`.
+
+Brief: `docs/briefs/wave5.md`, section `import-easyeda`. Slices: (1) EasyEDA Std board and schematic, (2) EasyEDA Pro.
+
+## Schematic gate
+
+`cargo xtask import-easyeda sch [filter]`. `kicad-cli` imports no EasyEDA schematic (`sch upgrade` and every `sch` job load KiCad and legacy files only), so there is no direct oracle. Each corpus file that `CanReadSchematicFile` accepts is checked three ways:
+
+1. Kelvin's saved import reads back and re-saves byte-identical in Kelvin.
+2. Its item counts (symbols, labels, wire segments, junctions, no-connects, texts, rectangles) equal the counts of the source shapes.
+3. `kicad-cli sch upgrade --force` on a private copy loads it and re-saves it byte-identical. That re-save never writes the top-level `(embedded_fonts no)` (`sch_io_kicad_sexpr.cpp:537`, also in `docs/progress/sch-edit.md`), so that line is removed from Kelvin's text first.
+
+Result on head 1e721f5 (2026-11-17): 2 pass, 7 not a schematic, 0 failed. Both sources (`SCH_ESP32-PICO-D4 smart watch_2023-09-02.json` and the schematic inside `BackupProjects_ESP32-PICO-D4_smart_watch.zip`) give 135 symbols, 65 labels, 284 wire segments, 50 junctions, 50 no-connects, 15 texts. A PDF plot by `kicad-cli sch export pdf` of the import (`D:/kelvin/oracle/import-easyeda/sch/.../plot.pdf`) shows the sheet with its symbols, wires, labels, power flags and notes in place; the EasyEDA frame symbol overlaps KiCad's title block, as expected without the GUI's empty drawing sheet.
+
+What the gate cannot see: whether the geometry equals what KiCad's GUI import makes. A GUI oracle (eeschema, File > Import > EasyEDA) would close that; it is not run.
+
+## Board gate
+
+`cargo xtask import-easyeda oracle` runs `kicad-cli pcb import` three times on a private copy of each file of `qa/data/pcbnew/plugins/easyeda` and `easyedapro` (`.json`, `.zip`, `.epro`, `.efoo`). `cargo xtask import-easyeda [filter]` imports each file with Kelvin, saves it with `write_board`, and compares.
+
+The comparison reads both boards as s-expressions. It blanks every uuid, replaces each group member by the text of the item that owns that uuid, and sorts the children of the board and of each footprint. A board passes when it equals any one of the three KiCad runs. Reasons:
+
+- KiCad gives imported items random uuids, and its writer orders footprints, drawings, tracks and zones by uuid among equal keys. The roundtrip gates already check the writer's order.
+- KiCad's `ConnectBoardShapes` walks a `std::set<PCB_SHAPE*>`, ordered by pointer value. The order of start shapes changes between runs, and so does one board outline corner of the ESP32 watch: three runs of the same file gave `155.945242` twice and `155.945181` once, or the reverse. Kelvin walks the shapes in creation order.
+- Render caches compare by text and angle. Their glyph points come from the font engine, which the `font-hinting` stream owns; the gate prints the glyph residual apart.
+
+A file that KiCad does not import must also be refused by Kelvin.
+
+### Numbers (head after slice 1 board work)
+
+| File | Result |
+| --- | --- |
+| easyeda/BackupProjects_ESP32-PICO-D4_smart_watch.zip | equal (KiCad run 0 of 3) |
+| easyeda/PCB_PCB_ESP32-PICO-D4 smart watch_2023-09-02.json | equal (run 2 of 3) |
+| easyeda/PCB_USBMETER-PD QC修改版_2023-09-02.json | equal (run 1 of 3) |
+| easyeda/SCH_ESP32-PICO-D4 smart watch_2023-09-02.json | both refuse (a schematic) |
+| easyedapro/PDFN-8_L3.2-W3.1-P0.65-LS3.4-BL-EP2.efoo | both refuse (a footprint library) |
+| easyedapro/ProProject_Scanning Tunneling Microscope OpenSTM_2023-09-02.zip | both refuse (KiCad: `std::bad_function_call`, see below) |
+| easyedapro/ProProject_Yuzuki Chameleon_2023-09-02.epro | both refuse (same) |
+| easyedapro/ProProject_Yuzuki_Chameleon_2022-08-21.zip | both refuse (same) |
+| easyedapro/Scanning Tunneling Microscope OpenSTM ControlBoard.zip | FAIL: EasyEDA Pro is slice 2 |
+
+Total: 3 equal, 5 refused by both, 1 failed (slice 2). The Pro board is now equal; see "EasyEDA Pro boards".
+
+Glyph residual of the render caches (font engine, not this stream): watch board 12 caches with KiCad's vertex count, largest distance 0.001564 mm, 8 with another vertex count; USB meter 16 and 0.002779 mm, 4 with another count.
+
+Since the lane base the shared harness holds the board gate: `cargo xtask import-compare easyedajlcedastd` compares the render cache points within 0.025 mm. On `feaef499` (2026-11-18): equal 3 of 3. Before the font fix: equal 0 of 3. The caches "with another vertex count" were the cause. The texts use `NotoSerifCJKsc-Medium`, which both tools replace with `Noto Sans Regular`. Glyphs such as `-`, `/`, `:` and `'` of that font have contours of one point. KiCad's `OUTLINE_FONT::getTextAsGlyphs` keeps every contour and `formatRenderCache` writes it as a polygon of one point. Kelvin's font engine dropped contours of fewer than 3 points (commit `19465b1d`, made to match Gerber regions). `font/outline.rs` now keeps them (smallest edit). The plotters already drop polygons of one point, as KiCad's do. `PCB_TEXT::TransformTextToPolySet` triangulates the glyphs, which drops such outlines, so `append_outline` in `pcb/text_polygons.rs` skips them. The font oracle test keeps the old filter for its raw rings. The render caches moved to the shared `import/common/render_cache.rs`.
+
+The three EasyEDA Pro projects with more than one board fail inside KiCad: `PCB_IO_EASYEDAPRO::LoadBoard` calls the project chooser, which `kicad-cli` does not set.
+
+### EasyEDA Pro boards (slice 2)
+
+`cargo xtask import-compare easyedajlcedapro` is the shared harness with `kicad-cli pcb import --format auto`: `kicad-cli` has no EasyEDA format name, and the detection reaches the plugin through `CanReadBoard`. On `cc80c348` (2026-11-18): equal 4 of 4 (4 boards: board, report, stdout, stderr, exit code).
+
+- `Scanning Tunneling Microscope OpenSTM ControlBoard.zip`: the one project with a single board. Equal on the first run of the draft.
+- `ProProject_Scanning Tunneling Microscope OpenSTM_2023-09-02.zip`, `ProProject_Yuzuki Chameleon_2023-09-02.epro`, `ProProject_Yuzuki_Chameleon_2022-08-21.zip`: several boards. `LoadBoard` calls `m_choose_project_handler`, which `kicad-cli` leaves empty, so the call throws `std::bad_function_call`. `JobImport` catches only `IO_ERROR`; `KICAD_CLI_APP::OnRun` catches the exception, `PGM_BASE::HandleException` logs `Error: Unhandled exception class: class std::bad_function_call  what: bad function call` through wxLog, and the process exits with -1. Kelvin's job does the same: `import::common::pcbnew_jobs_handler::LoadError` tells an `IO_ERROR`, a null board ("Failed to load board", exit 1) and an escaped exception apart.
+- `PDFN-8_L3.2-W3.1-P0.65-LS3.4-BL-EP2.efoo` is a footprint library: `CanReadBoard` refuses it.
+
+The draft of the old stream (`import/easyedapro/`, 2,195 lines) built after two borrow fixes in `pcb_board.rs`. The QA test `test_easyedapro_import.cpp` (`PolygonPadImport`) is ported in `easyedapro/tests.rs` and passes.
+
+## Done
+
+- `crates/engine/src/import/easyeda/base.rs`: `EASYEDA_PARSER_BASE` (`Convert`, `RelPos*`, `ParseLineChains` with SVG arcs and Beziers, `TransformTextToBaseline`), `wxSplit`, `wxAtoi`, `ToCDouble`.
+- `structs.rs`: `easyeda_parser_structs.cpp` with nlohmann's conversion errors.
+- `zip.rs`: the archive reading of `wxZipInputStream` (stored and deflated entries, central directory order).
+- `pcb_parser.rs`: `pcb_io_easyeda_parser.cpp` complete: LIB, TRACK, CIRCLE, RECT, ARC, DIMENSION, SOLIDREGION, COPPERAREA, SVGNODE (3D model and outlines), TEXT, VIA, HOLE, PAD; `ParseFootprint` with the outline healing, the courtyard box and the `${REFERENCE}` text; `ParseBoard`.
+- `pcb.rs`: `FindBoardInStream`, `CanReadBoard`, `LoadBoard` with the layer table, the copper layer count and the centring on the page.
+- `common.rs`: `UnescapeHTML`, `FOOTPRINT::IsOnLayer`, `FOOTPRINT::GetLayerBoundingBox`, `PCB_TEXT::GetBoundingBox`, `EDA_SHAPE::SetPolyShape`, and the render caches that `formatRenderCache` writes for outline-font text.
+- `crates/engine/src/pcb/fix_board_shape.rs` and `crates/engine/src/geom/nanoflann.rs`: copied byte for byte from `t3/pcb-edit-commands`, so that the merge sees the same file.
+- `Zone::new` and `Via::new` are `pub(crate)`.
+
+## Remaining
+
+- Slice 1: EasyEDA Std schematic and symbol import (`eeschema/sch_io/easyeda/`).
+- Slice 2, rest: the EasyEDA Pro footprint library (`FootprintEnumerate`, `FootprintLoad` and `GetImportedCachedLibraryFootprints` are ported in `easyedapro/pcb.rs`, but no `LIBRARY_PLUGINS` row exists yet), schematic and symbol library (`eeschema/sch_io/easyedapro/`). The library rows of Std and Pro come together: `GuessPluginTypeFromLibPath` asks the plugins in registry order, Std's `GetLibraryDesc` takes every `.json` and `.zip`, so a `.zip` library goes to Std first; Pro's takes `.elibz`, `.epro` and `.zip`; `.efoo` is only in Pro's `GetLibraryFileDesc`, which `CanReadLibrary` does not read. The oracle is `kicad-cli fp upgrade <lib> --output <dir>` (`PCB_IO_MGR::ConvertLibrary`).
+- `PCB_IO_EASYEDA::FootprintEnumerate`, `FootprintLoad` (needs `FOOTPRINT::AutoPositionFields` and `GetBoundingBox( false )`), `GetImportedCachedLibraryFootprints`.
+- The `pcb import` job of the `kelvin` binary: its `AUTO` format walks every importer, so it waits until the importer streams are on `dev-next`.
+- Net classes from `DRCRULE`: `LoadBoard` sets the default net class, which lives in the project file; `kicad-cli pcb import` writes only the board. Not ported until a project write needs it.
+
+## Lane base (2026-11-18)
+
+The scope is now part of lane interchange (`docs/progress/lane-interchange.md`). Of the last stream commit `bab1734` ("WIP", never built), the two visibility changes (`set_footprint_orientation`, `move_board`) are kept. The EasyEDA Pro draft `import/easyedapro/` (2,195 lines) stayed out of `import/mod.rs` until slice 2 built it (2026-11-18). The board plugin row loads through `pcb::load_board_for_job`, which writes the parser's load messages to the shared `WxLog`.
+
+## Decisions
+
+- The schematic importers have no `kicad-cli` route (`sch upgrade` loads KiCad and legacy files only). Their gate is listed with slice 1.
+- `ConnectBoardShapes`: Kelvin's start order is the order of creation (see Gate).
+
+## Parity rows
+
+| Row | State |
+| --- | --- |
+| 08-formats: Import EasyEDA Std board and library | partial: board 3 of 3 (`import-compare easyedajlcedastd`); library functions open |
+| 08-formats: Import EasyEDA Pro project | partial: board 4 of 4 (`import-compare easyedajlcedapro`); library open |
+| 08-formats: Import EasyEDA Std schematic | open (slice 1) |
+| 08-formats: Import EasyEDA Pro schematic and library | open (slice 2) |
+| 14-unassigned 603: EasyEDA Pro project | partial: board 4 of 4; library open |
+| 14-unassigned 611: EasyEDA Pro schematic and library | open (slice 2) |
+
+The row of 08-formats says that `kicad-cli pcb import` has no EasyEDA format. It has none by name, but `--format auto` finds both EasyEDA plugins through `CanReadBoard`.

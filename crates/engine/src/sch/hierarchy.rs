@@ -178,12 +178,14 @@ pub fn load_top_level_sheets(files: &[(PathBuf, Kiid)], project_name: &str) -> R
         let index = match schematic.screens.iter().position(|loaded| loaded.file == file) {
             Some(existing) => existing,
             None => {
-                let source = std::fs::read_to_string(&file).map_err(|error| LoadError::Io { file: file.clone(), error })?;
-                let mut screen = parse_screen(&source, true).map_err(|error| LoadError::Parse { file: file.clone(), error })?;
+                let legacy = is_legacy_file(&file);
+                let reader = if legacy { Reader::Legacy { root_uuid: None } } else { Reader::SExpr { root: true } };
+                let mut screen = read_screen(&file, reader)?;
                 take_embedded(&mut schematic, &screen);
                 fixup_embedded_data(&mut screen, &schematic.embedded_files);
+                let legacy_root = legacy.then_some(screen.uuid);
                 let index = push_screen(&mut schematic, file, screen);
-                load_children(&mut schematic, index, &mut vec![index]);
+                load_children(&mut schematic, index, &mut vec![index], legacy_root);
                 index
             }
         };
@@ -205,12 +207,17 @@ fn take_embedded(schematic: &mut Schematic, screen: &Screen) {
 }
 
 /// The `loadHierarchy` recursion below one screen. `ancestors` holds the screens of the current sheet path.
-fn load_children(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<usize>) {
+/// `legacy_root` is the root screen's identifier when the legacy reader loads the hierarchy; it gives each sub-sheet
+/// file the extension `.sch`.
+fn load_children(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<usize>, legacy_root: Option<Kiid>) {
     let directory = schematic.screens[parent].file.parent().map(Path::to_path_buf).unwrap_or_default();
     let sheets: Vec<Sheet> = schematic.screens[parent].screen.sheets().cloned().collect();
     for sheet in sheets {
         let file_name = PathBuf::from(sheet.file_name());
-        let file = normalize(&if file_name.is_absolute() { file_name } else { directory.join(file_name) });
+        let mut file = normalize(&if file_name.is_absolute() { file_name } else { directory.join(file_name) });
+        if legacy_root.is_some() {
+            file.set_extension("sch");
+        }
         if ancestors.iter().any(|&a| schematic.screens[a].file == file) {
             schematic.errors.push(format!(
                 "Could not load sheet '{}' because it already appears as a direct ancestor in the schematic hierarchy.",
@@ -224,28 +231,60 @@ fn load_children(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<u
             schematic.sheet_screens[parent].push(existing);
             continue;
         }
-        let screen = match std::fs::read_to_string(&file) {
-            Ok(source) => match parse_screen(&source, false) {
-                Ok(mut screen) => {
-                    take_embedded(schematic, &screen);
-                    fixup_embedded_data(&mut screen, &schematic.embedded_files);
-                    screen
-                }
-                Err(error) => {
-                    schematic.errors.push(format!("{}: {error}", file.display()));
-                    Screen::new()
-                }
-            },
+        let reader = match legacy_root {
+            Some(root_uuid) => Reader::Legacy { root_uuid: Some(root_uuid) },
+            None => Reader::SExpr { root: false },
+        };
+        let screen = match read_screen(&file, reader) {
+            Ok(mut screen) => {
+                take_embedded(schematic, &screen);
+                fixup_embedded_data(&mut screen, &schematic.embedded_files);
+                screen
+            }
             Err(error) => {
-                schematic.errors.push(format!("{}: {error}", file.display()));
+                schematic.errors.push(error.to_string());
                 Screen::new()
             }
         };
         let index = push_screen(schematic, file, screen);
         schematic.sheet_screens[parent].push(index);
         ancestors.push(index);
-        load_children(schematic, index, ancestors);
+        load_children(schematic, index, ancestors, legacy_root);
         ancestors.pop();
+    }
+}
+
+/// The reader that `EESCHEMA_HELPERS::LoadSchematic` picks: the legacy reader for a root file that is not
+/// `.kicad_sch`. A file of another extension that does not start as a legacy file stays with the S-expression reader.
+fn is_legacy_file(file: &Path) -> bool {
+    if file.to_string_lossy().ends_with("kicad_sch") {
+        return false;
+    }
+    let Ok(bytes) = std::fs::read(file) else { return false };
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(256)]).into_owned();
+    head.lines().map(str::trim_start).find(|line| !line.is_empty()).is_some_and(|line| line.starts_with("EESchema"))
+}
+
+enum Reader {
+    SExpr { root: bool },
+    /// `root_uuid` is the root screen's identifier, `None` for the root file itself.
+    Legacy { root_uuid: Option<Kiid> },
+}
+
+fn read_screen(file: &Path, reader: Reader) -> Result<Screen, LoadError> {
+    let io = |error| LoadError::Io { file: file.to_path_buf(), error };
+    match reader {
+        Reader::SExpr { root } => {
+            let source = std::fs::read_to_string(file).map_err(io)?;
+            parse_screen(&source, root).map_err(|error| LoadError::Parse { file: file.to_path_buf(), error })
+        }
+        Reader::Legacy { root_uuid } => {
+            let bytes = std::fs::read(file).map_err(io)?;
+            crate::import::kicad_legacy::schematic::load_screen(&bytes, root_uuid).map_err(|error| LoadError::Parse {
+                file: file.to_path_buf(),
+                error: SchError::Parse { offset: error.offset, message: error.to_string() },
+            })
+        }
     }
 }
 

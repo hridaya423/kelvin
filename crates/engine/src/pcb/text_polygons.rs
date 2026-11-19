@@ -1,11 +1,13 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_text.cpp (GetDrawRotation, TransformTextToPolySet, buildBoundingHull,
-// TransformShapeToPolygon).
+// TransformShapeToPolygon) and common/eda_text.cpp (GetEffectiveTextShape).
 
 use crate::font::{get_font, Angle, Glyph, HAlign as FontHAlign, Metrics, TextAttributes, VAlign as FontVAlign};
 use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
 use crate::geom::corner_strategy::CornerStrategy;
-use crate::geom::shape::ErrorLoc;
+use crate::geom::shape::{ErrorLoc, Shape};
+use crate::geom::shape_compound::ShapeCompound;
 use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::V2;
 
 use super::board::Board;
@@ -59,6 +61,9 @@ pub fn attributes(text: &EdaText, rotation: EdaAngle) -> TextAttributes {
 }
 
 fn append_outline(buffer: &mut ShapePolySet, points: &[V2]) {
+    if points.len() < 3 {
+        return;
+    }
     let outline = buffer.new_outline();
     for &p in points {
         buffer.append(p, outline, -1);
@@ -100,6 +105,60 @@ fn rendered_text(text: &EdaText, shown: &str, rotation: EdaAngle, max_error: i32
 pub fn simplified_text_shape(text: &EdaText, shown: &str, rotation: EdaAngle, max_error: i32) -> ShapePolySet {
     let mut shape = rendered_text(text, shown, rotation, max_error, ErrorLoc::Inside);
     shape.simplify();
+    shape
+}
+
+fn append_polygon(buffer: &mut ShapePolySet, outline: &[V2], holes: &[&[V2]]) {
+    let index = buffer.new_outline();
+    for &point in outline {
+        buffer.append(point, index, -1);
+    }
+    for hole in holes {
+        let hole_index = buffer.new_hole(index);
+        for &point in *hole {
+            buffer.append(point, index, hole_index);
+        }
+    }
+}
+
+/// `EDA_TEXT::GetEffectiveTextShape( true )` of a board text: a segment of the pen width for each stroke, and for an
+/// outline font its polygons, which cover what KiCad's triangles cover.
+pub fn effective_text_shape(board: &Board, footprint: Option<&Footprint>, text: &Text) -> ShapeCompound {
+    let base = &text.base;
+    let shown = shown_text(board, footprint, text, 0);
+    let rotation = draw_rotation(base, footprint.is_some());
+    let pen_width = base.effective_pen_width();
+    let mut shape = ShapeCompound::new();
+    let mut outlines = ShapePolySet::new();
+    let cache = base.render_cache.as_ref().filter(|c| base.is_outline_font() && c.text == shown && c.angle == rotation);
+    if let Some(cache) = cache {
+        for polygon in cache.glyphs.iter().flatten() {
+            if let Some((outline, holes)) = polygon.split_first() {
+                let holes: Vec<&[V2]> = holes.iter().map(|hole| hole.points.as_slice()).collect();
+                append_polygon(&mut outlines, &outline.points, &holes);
+            }
+        }
+    } else {
+        let font = get_font(&base.font_name, base.bold, base.italic, &[]);
+        for glyph in font.draw(&shown, base.pos, V2::ZERO, &attributes(base, rotation), &Metrics::DEFAULT) {
+            match &glyph {
+                Glyph::Stroke(_) => {
+                    for segment in glyph.stroke_segments() {
+                        shape.add_shape(Shape::Segment(ShapeSegment::new(segment.start, segment.end, pen_width)));
+                    }
+                }
+                Glyph::Outline(outline) => {
+                    for polygon in &outline.polygons {
+                        let holes: Vec<&[V2]> = polygon.holes.iter().map(Vec::as_slice).collect();
+                        append_polygon(&mut outlines, &polygon.outline, &holes);
+                    }
+                }
+            }
+        }
+    }
+    if outlines.outline_count() > 0 {
+        shape.add_shape(Shape::PolySet(outlines));
+    }
     shape
 }
 

@@ -1,4 +1,5 @@
-// Port of KiCad 10.0.8 common/string_utils.cpp (UnescapeHTML, RemoveHTMLTags, ReplaceIllegalFileNameChars).
+// Port of KiCad 10.0.8 common/string_utils.cpp (UnescapeHTML, RemoveHTMLTags, ReplaceIllegalFileNameChars) and
+// common/lib_id.cpp (FixIllegalChars for a library name).
 
 use regex::Regex;
 
@@ -7,6 +8,24 @@ const ILLEGAL_FILE_NAME_CHARS: &str = "\\/:\"<>|*?";
 /// `ReplaceIllegalFileNameChars( aName, aReplaceChar )` with a replacement character.
 pub fn replace_illegal_file_name_chars(name: &str, replace: char) -> String {
     name.chars().map(|c| if ILLEGAL_FILE_NAME_CHARS.contains(c) { replace } else { c }).collect()
+}
+
+/// `ReplaceIllegalFileNameChars( aName )` with no replacement character: each illegal character becomes `%xx`.
+pub fn replace_illegal_file_name_chars_hex(name: &str) -> String {
+    let mut result = String::new();
+    for c in name.chars() {
+        if ILLEGAL_FILE_NAME_CHARS.contains(c) {
+            result.push_str(&format!("%{:02x}", c as u32));
+        } else {
+            result.push(c);
+        }
+    }
+    result
+}
+
+/// `LIB_ID::FixIllegalChars( aLibItemName, aLib = true )`.
+pub fn fix_illegal_library_name_chars(name: &str) -> String {
+    name.chars().map(|c| if c < ' ' || matches!(c, ':' | '\\') { '_' } else { c }).collect()
 }
 
 /// `UnescapeHTML`: numeric references and the five named entities.

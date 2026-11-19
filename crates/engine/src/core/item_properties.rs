@@ -13,6 +13,7 @@ use crate::properties::{self, Choices, Cx, Display, ItemMut, PropError, Property
 use crate::sch::screen::SchItem;
 
 use super::pcb_item::BoardItem;
+use super::pcb_property;
 use super::{CommandError, Design, DocId, Item};
 
 fn surroundings(design: &Design, doc: DocId, item: &Item) -> Surroundings {
@@ -24,6 +25,10 @@ fn surroundings(design: &Design, doc: DocId, item: &Item) -> Surroundings {
             };
             let path = design.schematic().hierarchy.iter().find(|path| path.screen == index).map(|path| path.path.clone()).unwrap_or_default();
             Surroundings::of_screen(part, path)
+        }
+        (DocId::Footprint(_), item) => {
+            let board = crate::pcb::footprint_editor::holder_board(design.footprint(doc), None, &design.footprint_editor.settings);
+            Surroundings::of_board(&board, Vec::new(), item.uuid())
         }
         (_, item) => Surroundings::of_board(design.pcb(), Vec::new(), item.uuid()),
     }
@@ -76,7 +81,7 @@ fn with_item<R>(item: &mut Item, surroundings: &Surroundings, run: impl FnOnce(&
 fn unit(doc: DocId) -> i64 {
     match doc {
         DocId::Screen(_) => 100,
-        DocId::Board | DocId::SymbolLib(_) => 1,
+        DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => 1,
     }
 }
 
@@ -263,41 +268,45 @@ pub fn set_property(design: &Design, doc: DocId, item: &mut Item, name: &str, js
 pub fn describe(design: &Design, doc: DocId, item: &Item) -> Vec<Json> {
     let around = surroundings(design, doc, item);
     let mut item = item.clone();
-    with_item(&mut item, &around, |item, cx| {
-        let view = item.as_ref();
-        let class = properties::class_of(view.kind());
-        properties::available(cx, &view)
-            .into_iter()
-            .map(|listed| {
-                let prop = listed.prop;
-                let accessor = properties::core::accessor_of(&listed);
-                let incomplete = accessor.map(|a| a.incomplete).filter(|reason| !reason.is_empty());
-                let writable = !prop.read_only
-                    && class.is_some_and(|class| properties::core::is_writable(class, &listed, cx, &view))
-                    && accessor.is_some_and(|a| a.set.is_some())
-                    && incomplete.is_none();
-                let mut entry = json!({
-                    "name": prop.name,
-                    "group": prop.group,
-                    "type": type_name(prop.kind),
-                    "writable": writable,
-                });
-                if !unit_name(prop.display).is_empty() {
-                    entry["unit"] = json!(unit_name(prop.display));
-                }
-                if matches!(prop.kind, ValueKind::Enum(_)) {
-                    let offered: Vec<Json> = choices(prop.kind, cx).into_iter().map(|(value, name)| json!({ "value": value, "name": name })).collect();
-                    entry["choices"] = json!(offered);
-                }
-                match properties::get(cx, &view, prop.name) {
-                    Ok(value) => entry["value"] = value_to_json(prop, &value, doc, cx),
-                    Err(error) => entry["error"] = json!(error.to_string()),
-                }
-                if let Some(reason) = incomplete {
-                    entry["incomplete"] = json!(reason);
-                }
-                entry
-            })
-            .collect()
-    })
+    with_item(&mut item, &around, |item, cx| describe_view(doc, item, cx))
+}
+
+/// `describe` of the registry's view of an item.
+pub(super) fn describe_view(doc: DocId, item: &ItemMut, cx: &Cx) -> Vec<Json> {
+    let view = item.as_ref();
+    let class = properties::class_of(view.kind());
+    properties::available(cx, &view)
+        .into_iter()
+        .map(|listed| {
+            let prop = listed.prop;
+            let accessor = properties::core::accessor_of(&listed);
+            let completed = doc == DocId::Board && pcb_property::completed(view.kind(), prop.name);
+            let incomplete = accessor.map(|a| a.incomplete).filter(|reason| !reason.is_empty() && !completed);
+            let writable = !prop.read_only
+                && class.is_some_and(|class| properties::core::is_writable(class, &listed, cx, &view))
+                && accessor.is_some_and(|a| a.set.is_some())
+                && incomplete.is_none();
+            let mut entry = json!({
+                "name": prop.name,
+                "group": prop.group,
+                "type": type_name(prop.kind),
+                "writable": writable,
+            });
+            if !unit_name(prop.display).is_empty() {
+                entry["unit"] = json!(unit_name(prop.display));
+            }
+            if matches!(prop.kind, ValueKind::Enum(_)) {
+                let offered: Vec<Json> = choices(prop.kind, cx).into_iter().map(|(value, name)| json!({ "value": value, "name": name })).collect();
+                entry["choices"] = json!(offered);
+            }
+            match properties::get(cx, &view, prop.name) {
+                Ok(value) => entry["value"] = value_to_json(prop, &value, doc, cx),
+                Err(error) => entry["error"] = json!(error.to_string()),
+            }
+            if let Some(reason) = incomplete {
+                entry["incomplete"] = json!(reason);
+            }
+            entry
+        })
+        .collect()
 }

@@ -46,7 +46,7 @@ fn read_footprint(design: &Design, nickname: &str, name: &str) -> Result<Option<
 /// `FOOTPRINT_LIBRARY_ADAPTER::LoadFootprintWithOptionalNickname`: without a nickname, the first library in
 /// `GetLibraryNames` order (natural name order without case) that holds the footprint. Only an enabled `.pretty`
 /// directory that holds the file can hold it, so the other libraries are not loaded.
-fn load_footprint(design: &Design, id: &LibId) -> Result<Footprint, CommandError> {
+pub(super) fn load_footprint(design: &Design, id: &LibId) -> Result<Footprint, CommandError> {
     let found = if id.library.is_empty() {
         let file = format!("{}.{FOOTPRINT_EXTENSION}", id.item);
         let mut nicknames: Vec<&str> = design

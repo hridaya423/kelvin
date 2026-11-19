@@ -56,7 +56,7 @@ fn text_increment(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
         let doc = commit.find(id)?;
         let found = match doc {
             DocId::Screen(_) => commit.design().screen(doc).items.iter().find(|item| item.uuid() == id),
-            DocId::Board | DocId::SymbolLib(_) => None,
+            DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
         };
         let Some(item) = found else { continue };
         let Some(kind) = incrementable(item) else { continue };

@@ -82,9 +82,9 @@ Slice 2, `kicad-cli pcb drc` and `sch erc` (`1bd0f0ec`, `c10f5fa3`). `cli_jobs.r
 
 Gate `cli-jobs-compare` (debug build of `c10f5fa3`, logs `D:/kelvin/tmp/checks-clijobs-*.txt`): `pcb drc` 48 equal, 25 different of 73 (before: 2 equal of 23); `sch erc` 58 equal, 2 different of 60 (before: 28 of 30). Every option set is equal on at least four projects. The differences:
 
-- microwave, 6 cases: KiCad reports `shorting_items` where Kelvin reports `clearance` (CheckNetTies is not ported).
+- microwave, 6 cases: KiCad reports `shorting_items` where Kelvin reports `clearance` (CheckNetTies is not ported). Corrected in slice 4: microwave has no net-tie footprint; the two reports hold the same violations in another order.
 - sonde_xilinx, 6 cases: KiCad's one violation is `lib_footprint_mismatch` (`FootprintNeedsUpdate` is not ported).
-- multichannel, 7 cases: 103 against 22 violations: `lib_footprint_mismatch`, clearance and other checks.
+- multichannel, 7 cases: 103 against 22 violations: `lib_footprint_mismatch`, clearance and other checks. Corrected in slice 4: the 81 extra violations are all `lib_footprint_mismatch`.
 - openair-max, 6 `pcb drc` cases: the same violations in another order. Two kicad-cli runs on the same copy give two orders (`D:/kelvin/tmp/checks-oa/run1.rpt`, `run2.rpt`), so no Kelvin order can equal KiCad's report bytes. The `--refill-zones --save-board` board also differs in the last digit of zone fill points (zone filler, board lane).
 - openair-max, 2 `sch erc` cases with all severities: one `multiple_net_names` marker names PGND power symbol #PWR091 as its driver where KiCad names #PWR066.
 
@@ -104,9 +104,20 @@ Slice 3, the engine side of ui-checks (`c10f5fa3`, `1c88de43`, and the dev-next 
 
 Decisions: the commands undo (Kelvin's command core undoes every command; KiCad's dialog does not undo an exclusion). The queries do not refill zones (KiCad's dialog option refills the board itself; `zone.fill` does that here). Deleting markers has no command: the queries run the checks again each time, and no marker is stored. "Exclude all violations of this rule" is not ported. The app's own ERC input (`crates/app/src/shell/checks.rs`, `erc_input`) duplicates `with_erc`; ui-checks moves the app to the queries.
 
+Slice 4 (`2751ea52`, `c7bcc90c`; dev-next `62f3548a` merged at `1a618484`):
+
+- The four ERC files (`erc.md`, section "Pass 5"). The cause is the same for all four: `CONNECTION_SUBGRAPH::m_items` is a `std::set<SCH_ITEM*>`, so the item order of a subgraph is the heap-address order. KiCad's own runs differ: graphic 4 runs, rams 16 runs (4 outcomes), issue17870 16 runs (16 outcomes). Kelvin's report equals a KiCad run on graphic and rams, and each of its three choices on issue17870 occurs in some run. `erc-compare` now matches a proof run type by type. Result: graphic, rams and issue17870 are "pointer order"; `erc_test_dynamic_power_symbol_subsheet` stays different (4 KiCad runs agree on the label; the choice is the heap layout of two object sizes, which no port can follow).
+- `CheckNetTies` in the DRC footprint checks (the footprint editor's port, now with a footprint index); `IsNetTie` as KiCad has it (a group that is not empty).
+- Correction of slice 2: microwave has no net-tie footprint. Its 6 `pcb drc` cases hold the same violations as KiCad in another order, and KiCad's order changes between its own runs (3 runs on `D:/kelvin/tmp/checks-mw`: runs 1 and 3 agree, run 2 swaps two). The 81 extra multichannel violations are all `lib_footprint_mismatch`.
+- `cli-jobs-compare`: a `pcb drc` report with the same violations in another order (text report: the blocks of each section; JSON: the three arrays as sets) counts as "equal apart from the violation order".
+- The reference tree holds 190 stray `.kicad_prl` files, written 04:42 to 04:44 by `xtask text-vars` (it runs `kelvin sch export svg` on `D:/kelvin/ref` through `cli::execute`; `finish` calls `open_project`, which writes the default local settings). Reported to the orchestrator with the fix; nothing deleted. Until they are gone, every `cli-jobs-compare` board case shows "file only kicad: <name>.kicad_prl", because the cached KiCad runs predate them.
+
 Next steps:
 
-1. Slice 4: the four ERC files above; the ports that remain (CheckNetTies, `FootprintNeedsUpdate`, effective shapes of text boxes, tables and dimensions, mask expansion of tracks, `enclosedByArea` margins, rule file text variables and layer names, ERC rows, the 6 property rows).
+1. ui-checks (orchestrator, 05:07): merge dev-next, build on `crates/app/src/shell/checks.rs`, move the panel to `drc.markers`, `erc.markers` and the exclusion and severity commands; markers, zoom to item, exclusion with comment and severity on the canvas and in the panel; `cargo test -j 4 -p kelvin-app` and judged `--snap` snapshots.
+2. `FootprintNeedsUpdate` (`drc_test_provider_library_parity.cpp` lines 124 to 1060 with `FOOTPRINT::cmp_drawings`, `cmp_pads`, `cmp_zones` and `NormalizeForCompare`): closes sonde_xilinx 6 and multichannel 6 of `pcb drc`.
+3. Properties (orchestrator, 05:20): the layer choices of `PCB_TRACK` layer, `PCB_VIA` top and bottom layers and backdrill must-cut layers are the board's enabled copper layers (`pcb_track.cpp` property registrations); `item.set` must refuse others; add the case to `properties-sweep`; then the board lane's `Properties...` row goes back to done.
+4. The other open rows: effective shapes of text boxes, tables and dimensions; mask expansion of tracks; `enclosedByArea` margins; rule file text variables and layer names; ERC rows; the 6 property rows.
 
 ## Last report
 

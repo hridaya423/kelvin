@@ -15,6 +15,57 @@ Snapshots `D:/kelvin/snaps/gerbview-ui/base-*.png` (pic_programmer X2 set, its j
 written and judged on the lane head. The job file on the command line clears the layers that were loaded before it and
 loads its own list, so the list shows 21 layers.
 
+Slice 2 on lane `views` (2026-11-19) added the display commands, the D code labels on the canvas, the flipped view, the
+job and zip open commands, Show Source and an undoable clear, and fixed `%TD*%` in the reader. Details and the judged
+snapshots are in the section "Slice 2" below.
+
+## Slice 2 (lane views, 2026-11-19)
+
+- Sketch modes (`GERBVIEW_CONTROL::DisplayControl`, keys L, F and P): `DisplayOptions` of the scene builder
+  (`m_DisplayLinesFill`, `m_DisplayFlashedItemsFill`, `m_DisplayPolygonsFill`). An outline is drawn in one-pixel lines as
+  the OpenGL GAL strokes it: a track as two side lines and two half circles, an arc as its outer and inner arcs and two
+  half circles, a flash as its circle, rectangle, oval or polygon outline, a region and a macro as the outlines of their
+  fractured polygons (`render/src/gerber/shapes.rs`, `outline`).
+- D codes on the canvas (`dcodeDisplay`, key D): `GetTextD_CodePrms` (position, size, `Normalize90` orientation) and the
+  D code layer of `ViewGetLOD` (`lodScaleForThreshold` with 3 mm). Each image has a D code layer above its own runs, in
+  the theme's `LAYER_DCODES` colour. The labels that the zoom passes are added and removed as the zoom changes
+  (`Gerbers::show_dcodes`, called each frame like the board's level of detail).
+- Flip Gerber View: `VIEW::SetMirror(true, false)` as a scene flag that the compositor reads (`Scene::mirror`, the
+  `mirror` field of the composite placement); the canvas maps pointer, pan and zoom through the same mirror, so picks,
+  the ruler and the cursor readout keep board coordinates. D code labels mirror back, as `BitmapText` does in a mirrored
+  view.
+- Open Gerber Job File and Open Zip File: the commands, with KiCad's dialog titles and filters (see Remaining for the
+  dialog).
+- Show Source (`GERBVIEW_INSPECTION_TOOL::ShowSource`): runs the `EDITOR` program on the active layer's file, with
+  KiCad's messages for a missing file and an empty layer.
+- Clear Current Layer and Clear All Layers are undoable: the toast names the layer and the file, and Ctrl+Z in the
+  Gerber view restores the files, the slots and the active layer.
+- The command search shows each display toggle's state, as KiCad's menu shows its check (`setupUIConditions`).
+- Reader fix: `%TD*%` without a name now clears every object attribute (`GBR_NETLIST_METADATA::ClearAttribute`). Before,
+  a track after a pad kept the pad's component and pad name, and Highlight Component lit every later track and region.
+  Test `gerber::x2::tests::td_without_a_name_clears_the_pad_component_of_later_tracks`.
+
+Snapshots judged on the slice head (`D:/kelvin/snaps/gerbview-ui/`, script `D:/kelvin/views/gv2-snaps.sh`; `v2-ch-*` load
+the complex_hierarchy top and bottom copper, edge cuts and PTH drill files from `D:/kelvin/oracle/fab`):
+
+| Snapshot | Shows |
+| --- | --- |
+| `v2-ch-default` | the four layers, the drill file active |
+| `v2-ch-gerber-sketch-lines`, `-sketch-flashed`, `-sketch-polygons`, `-sketch-all` | each sketch mode alone and all three |
+| `v2-ch-gerber-dcode-text`, `v2-ch-gerber-dcode-text-zoom` | D code labels at fit (large pads only) and at 830 % (track labels along the tracks) |
+| `v2-ch-gerber-flip`, `-flip-dcode-text`, `-flip-dcode-text-zoom` | the mirrored board in the free canvas area; labels read normally |
+| `v2-ch-gerber-cleared`, `-cleared-undo`, `-cleared-all`, `-cleared-all-undo` | the clears with their toasts, and the restore |
+| `v2-ch-gerber-show-source` | Show Source without an `EDITOR` |
+| `v2-ch-gerber-view-palette` | `>sketch`: the three toggles with their state |
+| `v2-ch-gerber-collapsed`, `v2-ch-gerber-empty-layers` | the layer list collapsed; the layer keys (`layers.json`: PageDown, -, +, PageUp, Alt+L twice) |
+| `v2-ch-gerber-active`, `-moved`, `-hidden`, `-reload` | active layer, move up, hidden layers, reload |
+| `v2-ch-gerber-select`, `-dcodes`, `-highlight`, `-highlight-cleared`, `-highlight-component`, `-highlight-attribute`, `-dcode` | item panel, D code list, the four highlights and their clear |
+| `v2-ch-gerber-xor`, `-opacity`, `-export`, `-measure` | XOR, forced opacity, the export panel, the ruler |
+| `v2-clear-default`, `v2-clear-gerber-ghost` | `qa/data/gerbview/clear_polarity_plane.gbr`: the clear stripe, and in ghost grey |
+| `v2-zip-default` | the RoyalBlue54L NFC antenna production zip: 12 layers and the skipped-files message |
+| `v2-job-default` | complex_hierarchy's job file: 15 layers in X2 order |
+| `v2-none-gerber-empty-drop` | four pic_programmer files dropped on the empty view (`drop.json`) |
+
 ## Code map
 
 | Path | Content |
@@ -30,6 +81,7 @@ loads its own list, so the list shows 21 layers.
 | `crates/engine/src/gerber/archive.rs` | Zip reader (stored and deflate entries). |
 | `crates/engine/src/gerber/job.rs` | `.gbrjob` reader (`ReadGerberJobFile`). |
 | `crates/app/src/gerbview/inspect.rs` | Port of `GetMsgPanelInfo`, `ShowGBRShape` and `ShowDCodes`: the item panel and the D code list in the right column. |
+| `crates/app/src/gerbview/display.rs` | Port of `DisplayControl`, the display checks of `setupUIConditions`, `ShowSource`, and the undoable clears. |
 | `crates/app/src/gerbview/export.rs` | Port of `ExportToPcbnew` and the layer map and layer select dialogs, as one right-column panel. |
 | `crates/engine/src/gerber/export_to_pcbnew.rs` | Port of `GBR_TO_PCB_EXPORTER`: the board file text. |
 | `crates/engine/src/gerber/layer_map.rs` | Port of `findKnownGerbersLoaded` (X2 file function, KiCad file-name suffixes, Altium extensions) and the copper count. |
@@ -46,6 +98,19 @@ Shared edits (smallest): `shell/mod.rs` (`View::Gerber`, `GERBER` canvas, `List:
 - Colours: `GERBVIEW_LAYER_ID_START + slot` from KiCad's default theme in every palette. The background is the Kelvin ground in the Kelvin palette and `LAYER_GERBVIEW_BACKGROUND` in the KiCad palettes.
 - Draw order follows `SetTopLayer`: the last graphic layer at the bottom, the first at the top, the active layer above all.
 - Highlight: net, component, aperture function, and D code from the selected item, as `HighlightControl`; matching items draw with scene emphasis (KiCad brightens them).
+- Sketch outlines are one pixel wide: `m_outlineWidth` is 1 internal unit, which the OpenGL GAL draws as its minimum
+  line.
+- A flash with a round or rectangular hole shows only its outer outline in sketch mode (`drawFlashedShape` draws the
+  circle, rectangle or oval without the hole); a polygon aperture with a hole and a macro show their fractured outlines.
+- D code text uses the stroke font in place of the GAL's bitmap font, as the board painter's `bitmap_text` does.
+- A macro flash's level of detail takes the width of the macro's polygon as if `ConvertShapeToPolygon` had run. In
+  KiCad that polygon is empty until something converts it, so macro labels can stay hidden there.
+- Flip Gerber View keeps the middle of the free canvas area (the canvas less the floating panels) in place;
+  `VIEW::SetMirror` keeps the view centre, which in Kelvin lies under the layer panel's side.
+- Clear Current Layer asks no question: the design bar forbids a confirmation for a reversible action, so the clear is
+  undoable (one step, until the next load). KiCad asks "Clear layer %d?".
+- Show Source reads the editor from the `EDITOR` environment variable only. KiCad's `m_text_editor` lives in its common
+  settings, and Kelvin has no preferences page yet; without `EDITOR` the toast says how to set one.
 - Pick: KiCad shows a disambiguation menu when several items are under the cursor; Kelvin picks the topmost item in draw order (see Remaining).
 - Files open from the command line, from a file drop on the Gerber view, and from the open commands. The open commands use Rune's file dialog, which needs Rune's `native-file-dialog` feature and the `rfd` crate; neither is in the build and `rfd` is not in the local registry, so these commands show a toast that points to the drop.
 - Long layer names: `GetDisplayName` shortens a name of more than 30 characters to its first 2 and last 25 characters around "..."; the item panel uses the name-only form.
@@ -58,7 +123,14 @@ Shared edits (smallest): `shell/mod.rs` (`View::Gerber`, `GERBER` canvas, `List:
 ## Remaining
 
 - Print and plot: no print path exists in Rune or on this machine's agent session.
-- Display options: the sketch modes for flashes, lines and polygons, D code text on the canvas, and Flip Gerber View (the render camera has no mirror).
+- Display options panel: Show page limits and the page size (`panel_gerbview_display_options`); the sketch modes and
+  D codes are done as commands.
+- The file dialogs of the open commands: Rune's dialog needs its `native-file-dialog` feature and `rfd`, which is not in
+  the local registry. Files open from the command line, a drop and the job and zip loaders.
+- Show Source's editor launch is not run in a headless snapshot (it would open a window).
+- The layer settings dialog (`dialog_draw_layers_settings`: offset and rotation of a layer).
+- The Excellon settings panel (`panel_gerbview_excellon_settings`).
+- The export gate against GerbView's own export on 5 sets needs a machine with a desktop session.
 - Storing and reading back the layer map (`Store`/`Get` of the map dialog).
 - D codes that are in use but not defined: the engine reader creates no aperture entry for them, so the list omits them.
 - The disambiguation menu of `selectPoint`.

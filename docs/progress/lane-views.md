@@ -4,7 +4,7 @@ Brief: `docs/briefs/lane-views.md`. Branch `t3/views-lane-implementation`. Build
 
 ## Round
 
-Round 0 (step 0) is done and reported as "lane base". Round 1 is in work: `3d-model` slice 3, `3d-viewer` slice 1 and `sch-scene-2` slice 2 are done; `gerbview-ui` is next.
+Round 0 (step 0) is done and reported as "lane base". Round 1 is in work: `3d-model` slice 3, `3d-viewer` slice 1, `sch-scene-2` slice 2 and `gerbview-ui` slice 2 are done; `drawing-sheet-editor` is next.
 
 ## Lane base (2026-11-18)
 
@@ -52,12 +52,15 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
 - `sch-scene-2` slice 2: done. The seven view toggles of the schematic editor, ERC markers on the sheet, the board net
   cross-probe to the schematic. Gate `sch-scene-compare` 48 passed, 0 failed, rows equal to the lane base. 19 snapshots
   judged (`docs/progress/sch-scene-2.md`).
+- `gerbview-ui` slice 2: done. Sketch modes, D code labels with KiCad's level of detail, Flip Gerber View (a compositor
+  mirror), job and zip open commands, Show Source, undoable clears, the display checks in the search, and the reader's
+  `%TD*%` fix. 38 snapshots judged (`docs/progress/gerbview-ui.md`, section "Slice 2").
 
 ## Next three steps
 
-1. `gerbview-ui`: the remaining items of slice 2.
-2. `drawing-sheet-editor` slice 2.
-3. `calculator-ui`; round 2 starts with `3d-model` and `3d-viewer` slice 2 (models).
+1. `drawing-sheet-editor` slice 2.
+2. `calculator-ui`.
+3. Round 2: `3d-model` and `3d-viewer` slice 2 (models), then `sch-scene-2` group boxes and `gerbview-ui` page limits.
 
 ## Last report
 

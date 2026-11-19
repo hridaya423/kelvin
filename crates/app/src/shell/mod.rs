@@ -1215,7 +1215,6 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::Undo);
     }),
     ("gerber-show-source", |s| s.run(Action::GerbShowSource)),
-    ("gerber-open-job", |s| s.run(Action::GerbOpenJob)),
     ("gerber-view-palette", |s| {
         s.run(Action::GerbSketchFlashed);
         s.run(Action::GerbDcodeDisplay);

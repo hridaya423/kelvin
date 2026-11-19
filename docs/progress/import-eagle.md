@@ -171,5 +171,40 @@ Decision: the brief names `xtask/src/import_eagle.rs`. The harness serves all im
 
 1. Slice 2 follow-up: module instances (`loadModuleInstance`), when a corpus file has one; the import as an engine
    command that writes the pages, the library, and the library table.
-2. Slice 3: the project import (`kicad/import_proj.cpp`, `import_project.cpp`) as an engine command.
+2. Slice 3: the project import (`kicad/import_proj.cpp`, `import_project.cpp`) as an engine command. Waits for
+   lane `shell` (decision of 2026-11-19, below).
 3. The GUI rows above.
+
+## The project import: what it needs (2026-11-19, lane round 2)
+
+Read for the plan: `kicad/import_project.cpp` (`ImportNonKiCadProject`), `kicad/import_proj.cpp`
+(`IMPORT_PROJ_HELPER`), `include/import_proj_properties.h`, `eeschema/files-io.cpp` (`SCH_EDIT_FRAME::importFile`),
+`pcbnew/files.cpp` (`OpenProjectFiles` with `KICTL_NONKICAD_ONLY | KICTL_IMPORT_LIB`, `importFile`,
+`reconcileImportedFootprintLibraries`), `pcbnew/footprint_import_reconciler.cpp` (400 lines),
+`eeschema/sch_footprint_field_reconciler.cpp` (92 lines), `pcbnew/tools/board_editor_control.cpp` (`RepairBoard`).
+
+The KiCad flow, for every importer:
+1. `ImportNonKiCadProject` picks the target folder (a fresh `<name>_N` folder when the chosen one has files and the
+   user agrees) and calls `CreateNewProject( path, false )`, which writes the default `.kicad_pro`.
+2. `ImportFiles` sets the property `import_fp_cache_nickname` = `LIB_ID::FixIllegalChars( <stem>-import-fps )`,
+   copies the source files into the target folder for the time of the import, and mails each editor
+   `MAIL_IMPORT_FILE`.
+3. The schematic editor (`importFile`) loads with the plugin, re-links each symbol's Footprint field to the cache
+   nickname (`SCH_FOOTPRINT_FIELD_RECONCILER`), sets an empty drawing sheet (`empty.kicad_wks`), names the first
+   top-level sheet `<project>.kicad_sch`, and recalculates connections.
+4. The board editor loads with the plugin, takes the plugin's cached library footprints, runs `BuildListOfNets`,
+   `repairBoard` (new random uuids for duplicates, orphaned nets) and `rehatchShapes`, then
+   `FOOTPRINT_IMPORT_RECONCILER` writes the footprints that no source library holds into `<cache>.pretty`, adds a
+   project `fp-lib-table` row with the option `kicad_import_cache=1`, and re-points each footprint's library nickname.
+5. Nothing is saved: the user saves each editor, and the save writes the board and schematic settings into the
+   `.kicad_pro` (`SaveProjectSettings`).
+
+Decision: the project import waits. Steps 1 and 5 write the project file from KiCad's defaults (`CreateNewProject`,
+`PROJECT_FILE` and the editors' `SaveProjectSettings`), and the engine has no writer for a new project file: it reads
+and re-writes existing ones only (`project/project_file.rs`). New Project belongs to lane `shell`
+(`05-actions-apps.md` row 51). The need is in the lane report. The reconcilers are not ported ahead of it, because
+nothing else calls them. No `kicad-cli` command runs the project import, so its gate will be self-consistency: each
+written file re-saves byte-identical through `kicad-cli`, every board footprint and every symbol Footprint field
+resolves through the project tables, and `kicad-cli pcb drc --schematic-parity` finds no footprint link issue.
+
+Module instances (`loadModuleInstance`) stay unported: no corpus file has one.

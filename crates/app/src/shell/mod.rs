@@ -1,5 +1,6 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
+mod export;
 mod agent;
 mod attach;
 mod checks;
@@ -797,6 +798,7 @@ impl State {
             Action::Move => tools::start_move(self),
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
+            Action::ExportIdf | Action::ExportHyperlynx => self.export_board(a),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).collect(),
@@ -1183,6 +1185,17 @@ fn propose_move(s: &mut State) {
     s.agent_status("item move".into());
 }
 
+/// The 3D view turned as in the scene `3d-turned`, after `actions`.
+fn turned_3d(s: &mut State, actions: &[Action]) {
+    s.run(Action::View3d);
+    for &action in actions {
+        s.run(action);
+    }
+    for action in [Action::V3dRotateXccw, Action::V3dRotateXccw, Action::V3dRotateXccw, Action::V3dRotateZccw, Action::V3dRotateZccw] {
+        s.run(action);
+    }
+}
+
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}),
     ("palette", |s| {
@@ -1395,11 +1408,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::View3d);
         s.run(Action::V3dViewBottom);
     }),
-    ("3d-turned", |s| {
+    ("3d-turned", |s| turned_3d(s, &[])),
+    ("3d-grid", |s| turned_3d(s, &[Action::V3dGrid10mm])),
+    ("3d-bboxes", |s| turned_3d(s, &[Action::V3dShowBboxes])),
+    ("3d-cad", |s| turned_3d(s, &[Action::V3dMaterialCad])),
+    ("3d-diffuse", |s| turned_3d(s, &[Action::V3dMaterialDiffuse])),
+    ("3d-tht-only", |s| turned_3d(s, &[Action::V3dShowSmd, Action::V3dShowVirtual])),
+    ("3d-no-navigator", |s| turned_3d(s, &[Action::V3dShowNavigator])),
+    ("3d-menu", |s| {
         s.run(Action::View3d);
-        for action in [Action::V3dRotateXccw, Action::V3dRotateXccw, Action::V3dRotateXccw, Action::V3dRotateZccw, Action::V3dRotateZccw] {
-            s.run(action);
-        }
+        s.run(Action::V3dGrid5mm);
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new("/grid");
     }),
     ("3d-ortho", |s| {
         s.run(Action::View3d);

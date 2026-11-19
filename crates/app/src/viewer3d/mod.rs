@@ -1,7 +1,8 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_canvas/eda_3d_canvas.cpp (SetView3D, the mouse handlers, DisplayStatus),
 // common/gal/hidpi_gl_3D_canvas.cpp (OnMouseMoveCamera, OnMouseWheelCamera), 3d-viewer/3d_viewer/tools/
 // eda_3d_controller.cpp (the actions of the 3D viewer), 3d-viewer/3d_viewer/eda_3d_viewer_frame.cpp (LoadSettings,
-// NewDisplay) and 3d-viewer/3d_rendering/raytracing/shapes3D/bbox_3d_ray.cpp (BBOX_3D::Intersect): the 3D view of
+// NewDisplay, setupUIConditions), 3d-viewer/dialogs/appearance_controls_3D.cpp (OnLayerVisibilityChanged for the
+// model layers) and 3d-viewer/3d_rendering/raytracing/shapes3D/bbox_3d_ray.cpp (BBOX_3D::Intersect): the 3D view of
 // the open board.
 
 mod gpu;
@@ -23,6 +24,7 @@ use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use kelvin_render::model3d::camera::{CameraInterpolation, ProjectionType, TrackBall, View3dType};
 use kelvin_render::model3d::glm::{self, Vec3};
 use kelvin_render::model3d::render_3d_opengl::SceneLists;
+use kelvin_render::model3d::spheres_gizmo::SpheresGizmo;
 use kelvin_render::model3d::{create_scene, dimension_shapes};
 
 use super::keymap::Action;
@@ -68,6 +70,10 @@ pub struct Viewer3d {
     pub scale: f32,
     /// The project's `S3D_CACHE`, kept across builds, with the board directory that it resolves from.
     model_cache: Option<(PathBuf, Arc<Mutex<ModelCache>>)>,
+    /// The viewer's `EDA_3D_VIEWER_SETTINGS`, kept across builds; the display actions change it.
+    pub cfg: Eda3dViewerSettings,
+    /// The navigator of `RENDER_3D_OPENGL`, which keeps the colour of the last sphere clicked.
+    pub gizmo: SpheresGizmo,
 }
 
 impl Default for Viewer3d {
@@ -82,6 +88,8 @@ impl Default for Viewer3d {
             mouse_is_moving: false,
             scale: 1.0,
             model_cache: None,
+            cfg: viewer_settings(),
+            gizmo: SpheresGizmo::default(),
         }
     }
 }
@@ -96,11 +104,11 @@ fn viewer_settings() -> Eda3dViewerSettings {
 }
 
 /// `EDA_3D_VIEWER_FRAME::NewDisplay`: `BOARD_ADAPTER::InitSettings` and `RENDER_3D_OPENGL::reload`.
-fn build(board: Board, project: Option<ProjectFile>, cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
+fn build(board: Board, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
     let started = Instant::now();
     let (board, connectivity) = loaded_board(&board, project.as_ref());
     let board = Arc::new(board);
-    let mut adapter = BoardAdapter::new(board.clone(), Arc::new(connectivity), dimension_shapes, viewer_settings());
+    let mut adapter = BoardAdapter::new(board.clone(), Arc::new(connectivity), dimension_shapes, cfg);
     let visible = adapter.visible_layers();
     adapter.set_visible_layers(&visible);
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
@@ -197,7 +205,30 @@ impl Viewer3d {
         self.finish_move();
     }
 
+    /// The navigator part of `EDA_3D_CANVAS::OnLeftUp` and the end of `DoRePaint`: a click on a sphere turns the
+    /// camera to the view of that sphere.
+    fn click_navigator(&mut self, native: [i32; 2]) {
+        if !self.cfg.render_show_navigator {
+            return;
+        }
+        const VIEW_TABLE: [View3dType; 6] = [View3dType::Right, View3dType::Left, View3dType::Back, View3dType::Front, View3dType::Top, View3dType::Bottom];
+        self.gizmo.handle_mouse_input(native[0], self.camera.window_size[1] - native[1]);
+        self.gizmo.update_selection(&self.camera.get_rotation_matrix());
+        if let Some(index) = self.gizmo.selected_gizmo_sphere() {
+            self.view(VIEW_TABLE[index]);
+        }
+        self.gizmo.reset_selected_gizmo_sphere();
+    }
+
     /// `CAMERA::Zoom` about the pointer: the camera pans so that the point under the pointer stays there.
+    /// A change of the settings that the next frame draws, as `Request_refresh` after the change.
+    fn set_cfg(&mut self, change: impl Fn(&mut Eda3dViewerSettings)) {
+        change(&mut self.cfg);
+        if let Some(built) = &mut self.built {
+            change(&mut built.adapter.cfg);
+        }
+    }
+
     fn zoom_about(&mut self, native: [f32; 2], factor: f32) -> bool {
         let camera = &mut self.camera;
         let [width, height] = camera.window_size.map(|size| size as f32);
@@ -232,7 +263,7 @@ impl State {
             viewer.model_cache = Some((board_dir, Arc::new(Mutex::new(cache))));
         }
         let cache = viewer.model_cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");
-        let (board, project) = (board.clone(), engine.project.as_ref().map(|project| project.file.clone()));
+        let (board, project, cfg) = (board.clone(), engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone());
         let (send, result) = channel();
         let stage = Arc::new(AtomicU8::new(0));
         let waker = self.waker.clone();
@@ -240,7 +271,7 @@ impl State {
         std::thread::Builder::new()
             .name("kelvin-3d-view".into())
             .spawn(move || {
-                let _ = send.send(build(board, project, &cache, &reported));
+                let _ = send.send(build(board, project, cfg, &cache, &reported));
                 if let Some(waker) = waker {
                     waker();
                 }
@@ -292,6 +323,12 @@ impl State {
         }
     }
 
+    /// `EDA_3D_VIEWER_FRAME::NewDisplay( true )`: a new build with the viewer's settings, in place of one that runs.
+    fn new_3d_display(&mut self) {
+        self.viewer3d.running = None;
+        self.start_3d_build(true);
+    }
+
     pub fn show_3d_view(&mut self) {
         self.set_view(View::Board3d);
         self.start_3d_build(false);
@@ -314,6 +351,9 @@ impl State {
         }
         if action == Action::V3dReload {
             self.start_3d_build(true);
+            return true;
+        }
+        if self.run_3d_display(action) {
             return true;
         }
         let viewer = &mut self.viewer3d;
@@ -340,11 +380,98 @@ impl State {
             Action::V3dRotateZcw => viewer.camera.rotate_z(-rotation),
             Action::V3dRotateZccw => viewer.camera.rotate_z(rotation),
             Action::V3dToggleOrtho => viewer.camera.toggle_projection(),
-            Action::ZoomIn => viewer.zoom_step(ZOOM_STEP),
-            Action::ZoomOut => viewer.zoom_step(1.0 / ZOOM_STEP),
-            Action::ZoomSelection | Action::SelectAll | Action::Delete => {}
+            Action::ZoomIn | Action::V3dZoomInCenter => viewer.zoom_step(ZOOM_STEP),
+            Action::ZoomOut | Action::V3dZoomOutCenter => viewer.zoom_step(1.0 / ZOOM_STEP),
+            Action::ZoomSelection | Action::SelectAll | Action::Delete | Action::V3dZoomRedraw => {}
             _ => return false,
         }
         true
+    }
+
+    /// `EDA_3D_CONTROLLER::On3DGridSelection`, `SetMaterial` and `ToggleVisibility`. A model layer gets the fast
+    /// refresh of `OnLayerVisibilityChanged`, which loads the models only when the build loaded none. The boxes and
+    /// the navigator get `NewDisplay( true )` in KiCad; the build already holds what they draw, so the next frame
+    /// shows them.
+    fn run_3d_display(&mut self, action: Action) -> bool {
+        let viewer = &mut self.viewer3d;
+        if let Some(grid_type) = grid_type_of(action) {
+            viewer.set_cfg(|cfg| cfg.render_grid_type = grid_type);
+            return true;
+        }
+        if let Some(mode) = material_mode_of(action) {
+            viewer.cfg.render_material_mode = mode;
+            self.new_3d_display();
+            return true;
+        }
+        let Some(shown) = layer_shown(&viewer.cfg, action) else { return false };
+        viewer.set_cfg(|cfg| set_layer_shown(cfg, action, !shown));
+        let model_layer = !matches!(action, Action::V3dShowBboxes | Action::V3dShowNavigator);
+        if model_layer && viewer.built.as_ref().is_some_and(|built| !built.lists.has_models()) {
+            self.new_3d_display();
+        }
+        true
+    }
+
+    /// The check marks of `EDA_3D_VIEWER_FRAME::setupUIConditions`.
+    pub fn viewer3d_checked(&self, action: Action) -> Option<bool> {
+        let cfg = &self.viewer3d.cfg;
+        if let Some(grid_type) = grid_type_of(action) {
+            return Some(cfg.render_grid_type == grid_type);
+        }
+        if action == Action::V3dToggleOrtho {
+            return Some(self.viewer3d.camera.projection_type == ProjectionType::Ortho);
+        }
+        layer_shown(cfg, action)
+    }
+}
+
+/// The `GRID3D_TYPE` parameter of a grid action.
+fn grid_type_of(action: Action) -> Option<i32> {
+    let grid_type = match action {
+        Action::V3dNoGrid => 0,
+        Action::V3dGrid1mm => 1,
+        Action::V3dGrid2p5mm => 2,
+        Action::V3dGrid5mm => 3,
+        Action::V3dGrid10mm => 4,
+        _ => return None,
+    };
+    Some(grid_type)
+}
+
+/// The `MATERIAL_MODE` parameter of a material action.
+fn material_mode_of(action: Action) -> Option<i32> {
+    match action {
+        Action::V3dMaterialNormal => Some(0),
+        Action::V3dMaterialDiffuse => Some(1),
+        Action::V3dMaterialCad => Some(2),
+        _ => None,
+    }
+}
+
+/// The setting that `BOARD_ADAPTER::GetVisibleLayers` reads for the layer of a `ToggleVisibility` action.
+fn layer_shown(cfg: &Eda3dViewerSettings, action: Action) -> Option<bool> {
+    Some(match action {
+        Action::V3dShowTht => cfg.render_show_footprints_normal,
+        Action::V3dShowSmd => cfg.render_show_footprints_insert,
+        Action::V3dShowVirtual => cfg.render_show_footprints_virtual,
+        Action::V3dShowNotInPosFile => cfg.render_show_footprints_not_in_posfile,
+        Action::V3dShowDnp => cfg.render_show_footprints_dnp,
+        Action::V3dShowBboxes => cfg.render_opengl_show_model_bbox,
+        Action::V3dShowNavigator => cfg.render_show_navigator,
+        _ => return None,
+    })
+}
+
+/// `BOARD_ADAPTER::SetVisibleLayers` for the layer of a `ToggleVisibility` action.
+fn set_layer_shown(cfg: &mut Eda3dViewerSettings, action: Action, shown: bool) {
+    match action {
+        Action::V3dShowTht => cfg.render_show_footprints_normal = shown,
+        Action::V3dShowSmd => cfg.render_show_footprints_insert = shown,
+        Action::V3dShowVirtual => cfg.render_show_footprints_virtual = shown,
+        Action::V3dShowNotInPosFile => cfg.render_show_footprints_not_in_posfile = shown,
+        Action::V3dShowDnp => cfg.render_show_footprints_dnp = shown,
+        Action::V3dShowBboxes => cfg.render_opengl_show_model_bbox = shown,
+        Action::V3dShowNavigator => cfg.render_show_navigator = shown,
+        _ => unreachable!("{action:?} is not a layer action"),
     }
 }

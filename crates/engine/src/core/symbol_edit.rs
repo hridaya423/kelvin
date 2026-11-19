@@ -7,6 +7,7 @@ mod draw;
 mod edit;
 mod files;
 mod items;
+mod pin_table;
 mod props;
 mod save_as;
 mod stacked;
@@ -41,6 +42,7 @@ pub(super) use draw::{LIB_PIN_ADD, LIB_PIN_REPEAT, LIB_PIN_SET, LIB_SHAPE_ADD, L
 pub(super) use files::{LIB_SYMBOL_EXPORT, LIB_SYMBOL_IMPORT, SYMBOL_LIBRARY_SAVE_AS};
 pub(super) use props::{LIB_FIELD_REMOVE, LIB_FIELD_SET, LIB_SYMBOL_SET_PROPERTIES, LIB_SYMBOL_UPDATE_FIELDS};
 pub(super) use edit::{LIB_ITEM_DELETE, LIB_ITEM_MIRROR, LIB_ITEM_MOVE, LIB_ITEM_ROTATE, LIB_ITEM_SWAP, LIB_PIN_PUSH, LIB_SYMBOL_MOVE_ANCHOR};
+pub(super) use pin_table::{LIB_PIN_IMPORT_TABLE, LIB_SYMBOL_PIN_TABLE};
 pub(super) use save_as::LIB_SYMBOL_SAVE_AS;
 pub(super) use stacked::{LIB_PIN_CONVERT_STACKED, LIB_PIN_EXPLODE_STACKED};
 

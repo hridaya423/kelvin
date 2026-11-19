@@ -199,6 +199,10 @@ pub enum Action {
     RouteAttemptFinish,
     RouteContinueFromEnd,
     RouteFinish,
+    RouteModeShove,
+    RouteModeWalkaround,
+    RouteModeHighlight,
+    RouteModeCycle,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -308,6 +312,10 @@ const ROWS: &[Row] = &[
     Row(Action::RouteAttemptFinish, "pcbnew.InteractiveRouter.AttemptFinish", "", "Route", Scope::Board, "f"),
     Row(Action::RouteContinueFromEnd, "pcbnew.InteractiveRouter.ContinueFromEnd", "", "Route", Scope::Board, "mod+e"),
     Row(Action::RouteFinish, "common.Interactive.finish", "", "Route", Scope::Board, "end"),
+    Row(Action::RouteModeShove, "pcbnew.InteractiveRouter.ShoveMode", "", "Route", Scope::Board, ""),
+    Row(Action::RouteModeWalkaround, "pcbnew.InteractiveRouter.WalkaroundMode", "", "Route", Scope::Board, ""),
+    Row(Action::RouteModeHighlight, "pcbnew.InteractiveRouter.HighlightMode", "", "Route", Scope::Board, ""),
+    Row(Action::RouteModeCycle, "pcbnew.InteractiveRouter.CycleRouterMode", "", "Route", Scope::Board, "shift+r"),
     Row(Action::LayerNext, "pcbnew.Control.layerNext", "", "Layers", Scope::Board, "plus"),
     Row(Action::LayerPrev, "pcbnew.Control.layerPrev", "", "Layers", Scope::Board, "minus"),
     Row(Action::LayerTop, "pcbnew.Control.layerTop", "", "Layers", Scope::Board, "pageup"),

@@ -43,6 +43,10 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         | Action::RouteAttemptFinish
         | Action::RouteContinueFromEnd
         | Action::RouteFinish
+        | Action::RouteModeShove
+        | Action::RouteModeWalkaround
+        | Action::RouteModeHighlight
+        | Action::RouteModeCycle
             if !super::super::tools::routing_tool(s) =>
         {
             Some("Start the routing tool first.")

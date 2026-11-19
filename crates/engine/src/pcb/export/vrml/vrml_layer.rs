@@ -190,7 +190,8 @@ impl VrmlLayer {
         }
     }
 
-    fn append_circle(&mut self, x: f64, y: f64, radius: f64, contour: usize, hole: bool) {
+    /// `AppendCircle`.
+    pub fn append_circle(&mut self, x: f64, y: f64, radius: f64, contour: usize, hole: bool) {
         let mut nsides = (PI * 2.0 * radius / self.min_seg_length) as i32;
         if nsides > self.max_arc_seg {
             if nsides > 2 * self.max_arc_seg {
@@ -252,6 +253,27 @@ impl VrmlLayer {
         }
         let ang = angle + first;
         self.add_vertex(pad, capx + slot_width * ang.cos(), capy + slot_width * ang.sin());
+    }
+
+    /// `AppendArc`: the start angle and the included angle in degrees; the arc's end point is not added.
+    pub fn append_arc(&mut self, center_x: f64, center_y: f64, radius: f64, start_angle: f64, angle: f64, contour: usize) {
+        let angle = angle / 180.0 * PI;
+        let start_angle = start_angle / 180.0 * PI;
+        let nsides = self.calc_n_sides(radius, angle);
+        let da = angle / f64::from(nsides);
+        let end = angle + start_angle;
+        let mut ang = start_angle;
+        if angle > 0.0 {
+            while ang < end {
+                self.add_vertex(contour, center_x + radius * ang.cos(), center_y + radius * ang.sin());
+                ang += da;
+            }
+        } else {
+            while ang > end {
+                self.add_vertex(contour, center_x + radius * ang.cos(), center_y + radius * ang.sin());
+                ang += da;
+            }
+        }
     }
 
     /// `SetVertexOffsets`.

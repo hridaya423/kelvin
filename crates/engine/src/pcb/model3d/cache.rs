@@ -10,7 +10,7 @@ use crate::pcb::footprint::Footprint;
 use crate::project::env_vars::Environment;
 use crate::project::Project;
 
-use super::load_3d_model;
+use super::PluginManager;
 use super::resolver::FilenameResolver;
 use super::s3d_model::S3dModel;
 
@@ -23,6 +23,7 @@ struct CacheEntry {
 /// entry per resolved model file.
 pub struct ModelCache {
     resolver: FilenameResolver,
+    plugins: PluginManager,
     footprint_libraries: Vec<(String, PathBuf)>,
     entries: HashMap<PathBuf, CacheEntry>,
 }
@@ -39,7 +40,7 @@ impl ModelCache {
         let footprint_libraries = project
             .map(|project| project.footprint_libraries().into_iter().map(|library| (library.nickname, library.path)).collect())
             .unwrap_or_default();
-        ModelCache { resolver: FilenameResolver::new(environment, Some(board_dir)), footprint_libraries, entries: HashMap::new() }
+        ModelCache { resolver: FilenameResolver::new(environment, Some(board_dir)), plugins: PluginManager::default(), footprint_libraries, entries: HashMap::new() }
     }
 
     /// `BOARD_ADAPTER::GetFootprintLibraryPath`: the path of the footprint's library, or empty.
@@ -58,7 +59,7 @@ impl ModelCache {
         let mod_time = modified(&full);
         let stale = self.entries.get(&full).is_none_or(|entry| entry.mod_time != mod_time);
         if stale {
-            let model = load_3d_model(&full).and_then(|mut scene| {
+            let model = self.plugins.load_3d_model(&full).and_then(|mut scene| {
                 scene.swap_parents_as_cached();
                 scene.get_model()
             });

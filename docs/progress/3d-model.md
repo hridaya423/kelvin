@@ -190,6 +190,6 @@ Open:
 
 ## Remaining
 
-- Slice 2, open: `.idf` component outlines in the IDF export (no corpus board has one); the Export IDFv3 dialog. The File > Export entries for HyperLynx and IDF run the queries with the first values of KiCad's dialogs and write next to the board (3d-viewer slice 2, 2026-11-19). A form for the settings needs a palette form that runs queries (lane shell).
+- Slice 2, open: `.idf` component outlines in the IDF export. The reader exists since 3d-viewer slice 2, part 2 (`pcb/model3d/idf_outlines.rs`), with the fixture board `xtask/fixtures/render3d/idf`; the export still needs `IDF3_COMP_OUTLINE::writeData` and the PLACEMENT records; the Export IDFv3 dialog. The File > Export entries for HyperLynx and IDF run the queries with the first values of KiCad's dialogs and write next to the board (3d-viewer slice 2, 2026-11-19). A form for the settings needs a palette form that runs queries (lane shell).
 - Slice 3, open: `collect3DModels` (libzstd); STEP substitution of a missing VRML file (slice 4).
 - Slice 4: STEP, BREP, GLB, STL, PLY, XAO, U3D, STPZ exports.

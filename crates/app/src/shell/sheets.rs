@@ -273,7 +273,7 @@ impl State {
             Action::SchShowErcErrors => cfg.appearance_show_erc_errors,
             Action::SchShowErcExclusions => cfg.appearance_show_erc_exclusions,
             Action::SchShowPinAltIcons => cfg.appearance_show_pin_alt_icons,
-            _ => return None,
+            _ => return self.gerbview_checked(action),
         })
     }
 

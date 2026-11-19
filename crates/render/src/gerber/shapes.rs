@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 gerbview/gerbview_painter.cpp (drawFlashedShape, the GBR_ARC and GBR_SEGMENT cases) onto Kelvin scene shapes.
+// Port of KiCad 10.0.8 gerbview/gerbview_painter.cpp (drawFlashedShape, drawPolygon, drawApertureMacro, the GBR_ARC and GBR_SEGMENT cases) and common/gal/opengl/opengl_gal.cpp (the stroked DrawSegment, DrawArcSegment and DrawCircle) onto Kelvin scene shapes.
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
@@ -51,6 +51,70 @@ pub fn of(geo: &Geo, out: &mut Vec<Shape>) {
             }
         }
     }
+}
+
+pub fn outline(geo: &Geo, polygon_aperture: bool, out: &mut Vec<Shape>) {
+    match geo {
+        Geo::Disc { c, r } => circle(*c, *r, out),
+        Geo::Capsule { a, b, r } => stroked_segment(*a, *b, *r, out),
+        Geo::Polygon(points) => closed(points.iter().map(|p| point(*p)).collect(), out),
+        Geo::Arc { c, r, half_width, start, sweep } => stroked_arc(*c, *r, *half_width, *start, *sweep, out),
+        Geo::Holed(shape, _) if !polygon_aperture => outline(shape, false, out),
+        Geo::Holed(..) | Geo::Compound(_) | Geo::Annulus { .. } => {
+            let mut set = poly_set(geo);
+            set.fracture(true);
+            for index in 0..set.outline_count() {
+                closed(set.coutline(index).cpoints().to_vec(), out);
+            }
+        }
+    }
+}
+
+fn closed(points: Vec<V2>, out: &mut Vec<Shape>) {
+    let Some(&last) = points.last() else { return };
+    let mut from = last;
+    for &to in &points {
+        out.push(Shape::Hairline { a: from, b: to });
+        from = to;
+    }
+}
+
+fn hairline_arc(c: [f64; 2], r: f64, start: f64, sweep: f64, out: &mut Vec<Shape>) {
+    let pieces = (sweep / 120.0).ceil().max(1.0);
+    let step = sweep / pieces;
+    for k in 0..pieces as usize {
+        let from = start + step * k as f64;
+        out.push(Shape::HairlineArc { center: point(c), radius: r.abs().round() as i32, start: point(on_circle(c, r, from)), end: point(on_circle(c, r, from + step)) });
+    }
+}
+
+fn circle(c: [f64; 2], r: f64, out: &mut Vec<Shape>) {
+    hairline_arc(c, r, 0.0, 360.0, out);
+}
+
+fn stroked_segment(a: [f64; 2], b: [f64; 2], r: f64, out: &mut Vec<Shape>) {
+    if point(a) == point(b) {
+        circle(a, r, out);
+        return;
+    }
+    let heading = (b[1] - a[1]).atan2(b[0] - a[0]).to_degrees();
+    for side in [90.0, -90.0] {
+        out.push(Shape::Hairline { a: point(on_circle(a, r, heading + side)), b: point(on_circle(b, r, heading + side)) });
+    }
+    hairline_arc(a, r, heading + 90.0, 180.0, out);
+    hairline_arc(b, r, heading - 90.0, 180.0, out);
+}
+
+fn stroked_arc(c: [f64; 2], r: f64, half_width: f64, start: f64, sweep: f64, out: &mut Vec<Shape>) {
+    if r <= 0.0 {
+        circle(c, half_width, out);
+        return;
+    }
+    let end = start + sweep;
+    hairline_arc(on_circle(c, r, start), half_width, start - 180.0, 180.0, out);
+    hairline_arc(on_circle(c, r, end), half_width, end, 180.0, out);
+    hairline_arc(c, r + half_width, start, sweep, out);
+    hairline_arc(c, r - half_width, start, sweep, out);
 }
 
 fn ring(c: [f64; 2], r: f64) -> Vec<V2> {

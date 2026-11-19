@@ -92,6 +92,7 @@ pub(crate) struct PlacedImage {
 pub struct Scene {
     pub background: Rgb,
     pub dim_normal: bool,
+    pub mirror: bool,
     pub(crate) layers: Vec<Layer>,
     order: Vec<u32>,
     slots: Vec<Slot>,
@@ -123,6 +124,7 @@ impl Scene {
         Scene {
             background,
             dim_normal: false,
+            mirror: false,
             layers: Vec::new(),
             order: Vec::new(),
             slots: Vec::new(),

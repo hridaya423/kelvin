@@ -895,7 +895,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
-    let detailed = s.repaint_board_detail();
+    let detailed = s.repaint_board_detail() | s.repaint_gerber_detail();
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
         (Some(session), Some(last)) => {
             let elapsed = (now - last.2).max(0.0) as u32;
@@ -1183,6 +1183,38 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::GerbShowDCodes);
     }),
     ("gerber-xor", |s| s.run(Action::GerbXor)),
+    ("gerber-sketch-lines", |s| s.run(Action::GerbSketchLines)),
+    ("gerber-sketch-flashed", |s| s.run(Action::GerbSketchFlashed)),
+    ("gerber-sketch-polygons", |s| s.run(Action::GerbSketchPolygons)),
+    ("gerber-sketch-all", |s| {
+        s.run(Action::GerbSketchLines);
+        s.run(Action::GerbSketchFlashed);
+        s.run(Action::GerbSketchPolygons);
+    }),
+    ("gerber-dcode-text", |s| s.run(Action::GerbDcodeDisplay)),
+    ("gerber-flip", |s| s.run(Action::GerbFlipView)),
+    ("gerber-flip-dcode-text", |s| {
+        s.run(Action::GerbFlipView);
+        s.run(Action::GerbDcodeDisplay);
+    }),
+    ("gerber-cleared", |s| s.run(Action::GerbClearLayer)),
+    ("gerber-cleared-undo", |s| {
+        s.run(Action::GerbClearLayer);
+        s.run(Action::Undo);
+    }),
+    ("gerber-cleared-all", |s| s.run(Action::GerbClearAll)),
+    ("gerber-cleared-all-undo", |s| {
+        s.run(Action::GerbClearAll);
+        s.run(Action::Undo);
+    }),
+    ("gerber-show-source", |s| s.run(Action::GerbShowSource)),
+    ("gerber-open-job", |s| s.run(Action::GerbOpenJob)),
+    ("gerber-view-palette", |s| {
+        s.run(Action::GerbSketchFlashed);
+        s.run(Action::GerbDcodeDisplay);
+        s.run(Action::Palette);
+        s.ui.query = TextEdit::new(">sketch");
+    }),
     ("gerber-opacity", |s| s.run(Action::GerbForceOpacity)),
     ("gerber-kicad", |s| s.run(Action::CycleLayerColors)),
     ("gerber-palette", |s| {

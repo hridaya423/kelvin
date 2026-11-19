@@ -1,5 +1,6 @@
-// Port of KiCad 10.0.8 gerbview/gerbview_frame.cpp (the layer list, the active layer, RemapLayers), gerbview/tools/gerbview_control.cpp (HighlightControl, LayerNext, MoveLayerUp, ClearLayer) and gerbview/tools/gerbview_selection_tool.cpp (selectable).
+// Port of KiCad 10.0.8 gerbview/gerbview_frame.cpp (the layer list, the active layer, RemapLayers), gerbview/tools/gerbview_control.cpp (HighlightControl, LayerNext, MoveLayerUp) and gerbview/tools/gerbview_selection_tool.cpp (selectable).
 
+mod display;
 mod export;
 mod inspect;
 mod list;
@@ -16,7 +17,7 @@ use kelvin_engine::gerber::{DrawItem, GerberImage, Shape};
 use kelvin_engine::settings::builtin_color_themes::default_theme;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::{GERBVIEW_LAYER_ID_START, LAYER_GERBVIEW_BACKGROUND, LAYER_NEGATIVE_OBJECTS};
-use kelvin_render::gerber::{Gerbers, Look};
+use kelvin_render::gerber::{DisplayOptions, Gerbers, Look};
 use kelvin_render::pcb::kelvin::ground;
 use kelvin_render::{Rgb, Scene};
 use rune::{FileDialogOptions, Tx};
@@ -42,6 +43,13 @@ pub struct Highlight {
     pub dcode: i32,
 }
 
+#[derive(Clone, Copy)]
+enum Dialog {
+    List(Kind),
+    Job,
+    Zip,
+}
+
 pub struct Gerbview {
     pub files: Vec<load::Loaded>,
     pub slots: Vec<Option<usize>>,
@@ -51,6 +59,9 @@ pub struct Gerbview {
     pub ghost: bool,
     pub xor: bool,
     pub force_opacity: bool,
+    pub display: DisplayOptions,
+    pub show_dcodes: bool,
+    pub flip: bool,
     pub selected: Option<(usize, usize)>,
     pub measure: Option<Measure>,
     pub dcodes_open: bool,
@@ -59,8 +70,9 @@ pub struct Gerbview {
     pub mru: PathBuf,
     ruler: Option<measure::Ruler>,
     loading: Option<Receiver<Vec<load::Step>>>,
-    dialog: Option<Kind>,
+    dialog: Option<Dialog>,
     queued: Vec<PathBuf>,
+    cleared: Option<display::Cleared>,
 }
 
 impl Default for Gerbview {
@@ -74,6 +86,9 @@ impl Default for Gerbview {
             ghost: false,
             xor: false,
             force_opacity: false,
+            display: DisplayOptions::default(),
+            show_dcodes: false,
+            flip: false,
             selected: None,
             measure: None,
             dcodes_open: false,
@@ -84,6 +99,7 @@ impl Default for Gerbview {
             loading: None,
             dialog: None,
             queued: Vec::new(),
+            cleared: None,
         }
     }
 }
@@ -183,17 +199,17 @@ impl Gerbview {
     }
 
     /// `RemoveImage`: the slots after the removed one move up by one.
-    fn remove_slot(&mut self, slot: usize) -> bool {
-        let Some(file) = self.slots[slot].take() else { return false };
+    fn remove_slot(&mut self, slot: usize) -> Option<load::Loaded> {
+        let file = self.slots[slot].take()?;
         self.slots[slot..].rotate_left(1);
-        self.files.remove(file);
+        let removed = self.files.remove(file);
         for s in self.slots.iter_mut().flatten() {
             if *s > file {
                 *s -= 1;
             }
         }
         self.selected = None;
-        true
+        Some(removed)
     }
 
     fn clear_all(&mut self) {
@@ -201,6 +217,7 @@ impl Gerbview {
         self.slots = vec![None; GERBER_DRAWLAYERS_COUNT];
         self.active = 0;
         self.selected = None;
+        self.cleared = None;
     }
 
     /// Adds every file in order and returns the slot of the first one that found room.
@@ -212,6 +229,7 @@ impl Gerbview {
     /// `LoadListOfGerberAndDrillFiles`, `unarchiveFiles` and `LoadGerberJobFile` once their files are read.
     fn apply(&mut self, steps: Vec<load::Step>) -> Vec<load::Report> {
         let mut reports = Vec::new();
+        self.cleared = None;
         for step in steps {
             match step {
                 load::Step::Files { files, sort_if_first } => {
@@ -312,6 +330,10 @@ impl State {
                 }
                 true
             }
+            Action::Undo => {
+                self.undo_clear();
+                true
+            }
             Action::SelectAll | Action::Delete => true,
             _ => false,
         }
@@ -343,14 +365,19 @@ impl State {
     }
 
     pub fn take_gerbers(&mut self, tx: &mut Tx) -> bool {
-        if let Some(kind) = self.gerbview.dialog.take() {
-            let options = match kind {
-                Kind::Gerber => FileDialogOptions { title: "Open Gerber File(s)".into(), ..FileDialogOptions::default() }.filter("Gerber files", &["gbr", "gtl", "gbl", "gto", "gbo", "gts", "gbs", "gtp", "gbp", "gko", "gm1", "pho"]),
-                Kind::Excellon => FileDialogOptions { title: "Open NC (Excellon) Drill File(s)".into(), ..FileDialogOptions::default() }.filter("Drill files", &["drl", "xln", "exc", "nc"]),
-                Kind::Detect => FileDialogOptions { title: "Open Autodetected File(s)".into(), ..FileDialogOptions::default() },
+        if let Some(dialog) = self.gerbview.dialog.take() {
+            let options = match dialog {
+                Dialog::List(Kind::Gerber) => FileDialogOptions { title: "Open Gerber File(s)".into(), ..FileDialogOptions::default() }.filter("Gerber files", &["gbr", "gtl", "gbl", "gto", "gbo", "gts", "gbs", "gtp", "gbp", "gko", "gm1", "pho"]),
+                Dialog::List(Kind::Excellon) => FileDialogOptions { title: "Open NC (Excellon) Drill File(s)".into(), ..FileDialogOptions::default() }.filter("Drill files", &["drl", "xln", "exc", "nc"]),
+                Dialog::List(Kind::Detect) => FileDialogOptions { title: "Open Autodetected File(s)".into(), ..FileDialogOptions::default() },
+                Dialog::Job => FileDialogOptions { title: "Open Gerber Job File".into(), ..FileDialogOptions::default() }.filter("Gerber job file", &["gbrjob"]),
+                Dialog::Zip => FileDialogOptions { title: "Open Zip File".into(), ..FileDialogOptions::default() }.filter("Zip file", &["zip"]),
             };
             tx.open_file(options, move |s: &mut State, result, _| match result {
-                Ok(Some(path)) => s.open_gerber_list(vec![path], kind),
+                Ok(Some(path)) => match dialog {
+                    Dialog::List(kind) => s.open_gerber_list(vec![path], kind),
+                    Dialog::Job | Dialog::Zip => s.drop_gerbers(&[path]),
+                },
                 Ok(None) => {}
                 Err(error) => s.toast("No file dialog", format!("{error}. Drop the files on the Gerber view instead."), false),
             });
@@ -381,7 +408,8 @@ impl State {
 
     pub fn rebuild_gerbers(&mut self) {
         let images: Vec<&GerberImage> = self.gerbview.files.iter().map(|f| &f.image).collect();
-        let (scene, drawn) = kelvin_render::gerber::build(&images, background(self.ui.layer_colors));
+        let (mut scene, drawn) = kelvin_render::gerber::build(&images, background(self.ui.layer_colors), &self.gerbview.display);
+        scene.mirror = self.gerbview.flip;
         self.canvases[GERBER].scene = scene;
         self.gerbview.drawn = Some(drawn);
         self.gerbview.ruler = None;
@@ -389,6 +417,7 @@ impl State {
             m.origin = None;
         }
         self.show_gerbers();
+        self.repaint_gerber_detail();
     }
 
     pub fn show_gerbers(&mut self) {
@@ -403,11 +432,12 @@ impl State {
         let visible: Vec<bool> = g.files.iter().map(|f| f.visible).collect();
         let order = g.draw_order();
         let ghost = g.ghost.then(|| to_rgb(&theme()[&LAYER_NEGATIVE_OBJECTS]));
+        let dcodes = g.show_dcodes.then(display::dcode_color);
         let scene: &mut Scene = &mut self.canvases[GERBER].scene;
         scene.background = background(self.ui.layer_colors);
         let diff = g.diff_layers();
         let opacity = if g.force_opacity { OPACITY_MODE_ALPHA } else { 1.0 };
-        drawn.show(scene, &Look { colors: &colors, opacity, visible: &visible, diff: &diff, order: &order, ghost });
+        drawn.show(scene, &Look { colors: &colors, opacity, visible: &visible, diff: &diff, order: &order, ghost, dcodes });
         let selected = g.selected;
         drawn.emphasize(scene, |file, item| selected == Some((file, item)) || bright(&g.highlight, &g.files[file].image, &g.files[file].image.items[item]));
     }
@@ -424,7 +454,7 @@ impl State {
         let Some(drawn) = &g.drawn else { return };
         let order = g.draw_order();
         let rank = |file: usize| order.iter().position(|&f| f == file).unwrap_or(0);
-        let hit = canvas.scene.hit_test(at, slop).into_iter().map(|h| drawn.owner(h)).filter(|&(f, i)| g.selectable(f, i)).max_by_key(|&(f, i)| (rank(f), i));
+        let hit = canvas.scene.hit_test(at, slop).into_iter().filter_map(|h| drawn.owner(h)).filter(|&(f, i)| g.selectable(f, i)).max_by_key(|&(f, i)| (rank(f), i));
         self.gerbview.selected = hit;
         self.show_gerbers();
     }
@@ -482,9 +512,12 @@ impl State {
                 self.ui.view = View::Gerber;
                 self.ui.marquee = None;
             }
-            Action::GerbOpenAutodetected => self.gerbview.dialog = Some(Kind::Detect),
-            Action::GerbOpenGerber => self.gerbview.dialog = Some(Kind::Gerber),
-            Action::GerbOpenDrill => self.gerbview.dialog = Some(Kind::Excellon),
+            Action::GerbOpenAutodetected => self.gerbview.dialog = Some(Dialog::List(Kind::Detect)),
+            Action::GerbOpenGerber => self.gerbview.dialog = Some(Dialog::List(Kind::Gerber)),
+            Action::GerbOpenDrill => self.gerbview.dialog = Some(Dialog::List(Kind::Excellon)),
+            Action::GerbOpenJob => self.gerbview.dialog = Some(Dialog::Job),
+            Action::GerbOpenZip => self.gerbview.dialog = Some(Dialog::Zip),
+            Action::GerbShowSource => self.show_source(),
             Action::GerbToggleLayers => self.ui.layers_open = !self.ui.layers_open,
             Action::GerbLayerNext if active + 1 < loaded => self.set_active_gerber(active + 1),
             Action::GerbLayerPrev if active > 0 => self.set_active_gerber(active - 1),
@@ -504,16 +537,8 @@ impl State {
                 self.gerbview.sort_by_extension();
                 self.show_gerbers();
             }
-            Action::GerbClearLayer => {
-                if self.gerbview.remove_slot(active) {
-                    self.rebuild_gerbers();
-                }
-            }
-            Action::GerbClearAll => {
-                self.gerbview.clear_all();
-                self.gerbview.highlight = Highlight { dcode: -1, ..Highlight::default() };
-                self.rebuild_gerbers();
-            }
+            Action::GerbClearLayer => self.clear_current_layer(),
+            Action::GerbClearAll => self.clear_all_layers(),
             Action::GerbReload => {
                 let files: Vec<(PathBuf, Kind)> = self.gerbview.slots.iter().flatten().map(|&f| (PathBuf::from(&self.gerbview.files[f].name), if self.gerbview.files[f].excellon { Kind::Excellon } else { Kind::Gerber })).collect();
                 self.gerbview.clear_all();
@@ -537,7 +562,9 @@ impl State {
             Action::GerbShowDCodes => self.gerbview.dcodes_open = !self.gerbview.dcodes_open,
             Action::GerbExportToPcbnew => self.open_export(),
             Action::GerbHighlightClear | Action::GerbHighlightNet | Action::GerbHighlightComponent | Action::GerbHighlightAttribute | Action::GerbHighlightDCode => self.highlight_from_selection(a),
-            _ => {}
+            _ => {
+                self.display_control(a);
+            }
         }
     }
 

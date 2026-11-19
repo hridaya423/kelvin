@@ -42,6 +42,7 @@ pub struct Renderer {
     composite_bind: Option<wgpu::BindGroup>,
     visible: u32,
     background: [f32; 3],
+    mirror: bool,
 }
 
 struct Grown {
@@ -96,6 +97,8 @@ struct Placement {
     linear_out: u32,
     layer_count: u32,
     background: [f32; 4],
+    mirror: u32,
+    pad: [u32; 3],
 }
 
 impl Renderer {
@@ -227,6 +230,7 @@ impl Renderer {
             composite_bind: None,
             visible: 0,
             background: [0.0; 3],
+            mirror: false,
         }
     }
 
@@ -377,6 +381,7 @@ impl Renderer {
         }
         self.visible = visible.len() as u32;
         self.background = scene.background;
+        self.mirror = scene.mirror;
         self.placement_cursor = 0;
         if self.shared.is_none() {
             self.shared = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -485,6 +490,8 @@ impl Renderer {
             linear_out: u32::from(target.linear),
             layer_count: self.visible,
             background: [r, g, b, 1.0],
+            mirror: u32::from(self.mirror),
+            pad: [0; 3],
         };
         let offset = u64::from(self.placement_cursor % PLACEMENTS) * PLACEMENT_STRIDE;
         self.placement_cursor += 1;

@@ -552,7 +552,7 @@ impl GerberImage {
         }
     }
 
-    fn prepare_flash(&self, aperture: &Aperture, position: V2, map: &dyn Fn(V2) -> P) -> Option<Geo> {
+    pub fn prepare_flash(&self, aperture: &Aperture, position: V2, map: &dyn Fn(V2) -> P) -> Option<Geo> {
         let half = V2::new(aperture.size.x / 2, aperture.size.y / 2);
         let hole = |rotation: f64| -> Option<Geo> {
             match aperture.hole {

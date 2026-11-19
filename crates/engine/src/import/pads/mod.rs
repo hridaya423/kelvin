@@ -12,3 +12,6 @@ pub mod layer_mapper;
 pub mod pcb_io_pads;
 mod pcb_io_pads_footprints;
 mod pcb_io_pads_routes;
+pub mod sch_parser;
+mod sch_parser_parts;
+pub mod sch_types;

@@ -706,6 +706,9 @@ impl State {
             return;
         }
         let view = self.ui.view.canvas();
+        if self.ui.view == View::Board && tools::route_action(self, a) {
+            return;
+        }
         if self.ui.view == View::Gerber && self.gerbview_takes(a) {
             return;
         }
@@ -757,7 +760,7 @@ impl State {
             Action::Move => tools::start_move(self),
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
-            Action::ExportIdf | Action::ExportHyperlynx => self.export_board(a),
+            Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).collect(),
@@ -1273,6 +1276,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("checks-filtered", |s| checks::scene(s, "filtered")),
     ("checks-parity", |s| checks::scene(s, "parity")),
     ("checks-ignored", |s| checks::scene(s, "ignored")),
+    ("checks-detail", |s| checks::scene(s, "detail")),
+    ("checks-comment", |s| checks::scene(s, "comment")),
+    ("checks-excluded", |s| checks::scene(s, "excluded")),
+    ("checks-menu", |s| checks::scene(s, "menu")),
     ("palette-recent", palette::scenes::recent),
     ("palette-engine", palette::scenes::engine),
     ("palette-disabled", palette::scenes::disabled),
@@ -1573,6 +1580,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-missing", |s| symbol_editor::scene(s, "missing")),
     ("symbol-broken", |s| symbol_editor::scene(s, "broken")),
     ("symbol-edited", |s| symbol_editor::scene(s, "edited")),
+    ("footprint-menu", |s| footprint_editor::scene(s, "menu")),
+    ("footprint-menu-file", |s| footprint_editor::scene(s, "menu-file")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

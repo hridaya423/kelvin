@@ -90,6 +90,15 @@ Decisions of part A:
 - The shared importer table (`import/common/pcbnew_jobs_handler.rs`) has a CADSTAR row. `ImportPlugin::load_board` now also takes a sink for wxLog lines, which the job prints on stderr as kicad-cli does. The Eagle row passes through `load_eagle`, which logs nothing.
 - `FoundFont::name` in `font/fontconfig.rs`, for the substitution message.
 
+## Slice 3, part A: PADS board (2026-11-19)
+
+- Files in `crates/engine/src/import/pads/`: the ASCII parser (`parser*.rs`, `parser_types.rs`, with the `istringstream` emulation in `stream.rs`), `unit_converter.rs`, `layer_mapper.rs`, `common.rs`, and the plugin (`pcb_io_pads.rs`, `pcb_io_pads_footprints.rs`, `pcb_io_pads_routes.rs`). The PLUGINS row `PADS` is last in `import/common/pcbnew_jobs_handler.rs`, as in `PCB_IO_MGR`.
+- Gate: `cargo xtask import-compare pads`: equal 35 of 35 (the 35 boards of `qa/data/pcbnew/plugins/pads`). `cargo check -j 4 -p kelvin-engine -p xtask --all-targets` is clean.
+- Decision: `pcb_io_pads_binary.cpp` and `pads_binary_parser.cpp` are not ported. `PCB_IO_PADS_BINARY` is not in `PCB_IO_MGR` (QA tests only), so `kicad-cli` cannot reach it.
+- In `kicad-cli` a plugin has no reporter (`io_base.h:228`), so every `if( m_reporter )` report of `pcb_io_pads.cpp` is a no-op. Only the parser's wxLog warnings appear.
+- Board design settings (minimum clearance, net classes, via lists) live in the project. A board file holds only the solder mask expansion and the stackup, and those are ported.
+- Surprise: `SHAPE_LINE_CHAIN::SetClosed` merges a repeated first and last point, but `Append` on an already closed chain keeps it. A PADS pour repeats its first point, so KiCad's zone outline keeps the duplicate. `model_chain` therefore sets the closed flag before it copies the points.
+
 ## Public API
 
 - `kelvin_engine::import::cadstar::pcb_io::{FORMAT_NAME, can_read_board, load_board, load_library}`.
@@ -99,7 +108,7 @@ Decisions of part A:
 
 - Split the files over 1,000 lines: `archive_items.rs`, `archive_parser.rs`, `pcb_layout.rs`, `pcb_parser.rs`.
 - Slice 2: CADSTAR schematic archive, part C3: `Load` and the schematic (see "Slice 2").
-- Slice 3: PADS board, ASCII and binary (`pcbnew/pcb_io/pads/`, 10.8k lines), and PADS Logic schematic (`eeschema/sch_io/pads/`, 6.5k lines).
+- Slice 3, part B: PADS Logic schematic (`eeschema/sch_io/pads/`, 6.5k lines). The PADS board is done (part A).
 
 ## Decisions
 

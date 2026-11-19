@@ -68,6 +68,9 @@ pub mod sch_draw;
 pub mod sch_place;
 pub mod sch_edit;
 pub mod sch_fields;
+pub mod sch_fields_table;
+#[cfg(test)]
+mod sch_fields_table_tests;
 pub mod sch_find;
 pub mod sch_import;
 pub mod sch_grid;
@@ -91,6 +94,8 @@ pub mod variants;
 mod vcs;
 #[cfg(test)]
 mod pcb_connectivity_tests;
+#[cfg(test)]
+mod pcb_vrml_tests;
 #[cfg(test)]
 mod checks_tests;
 #[cfg(test)]

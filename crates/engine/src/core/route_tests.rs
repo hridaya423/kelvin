@@ -140,6 +140,18 @@ fn a_custom_width_applies_to_the_route() {
 }
 
 #[test]
+fn a_mode_change_applies_to_the_route_in_progress() {
+    let mut engine = board("route-mode", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "mode": "shove" }));
+    let set = step(&mut engine, "route.set_mode", json!({ "mode": "mark_obstacles" }));
+    assert!(set.routing);
+    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+    step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+    assert_eq!(tracks(&engine).1, 0);
+    assert!(tracks(&engine).0 > 0);
+}
+
+#[test]
 fn route_steps_are_well_formed() {
     let mut names = std::collections::BTreeSet::new();
     for def in ROUTE_STEPS {
@@ -147,4 +159,28 @@ fn route_steps_are_well_formed() {
         assert!(find_command(def.name).is_none() && find_query(def.name).is_none(), "{} is also a command or query", def.name);
         assert!(names.insert(def.name), "{} twice", def.name);
     }
+}
+
+#[test]
+fn the_preview_holds_the_head_and_its_via_and_ends_with_the_route() {
+    use crate::router::pns_kicad_iface::PreviewShape;
+
+    let mut engine = board("route-preview", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_BACK)));
+    assert!(engine.route_preview().is_none(), "no tool before the first step");
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
+    let preview = engine.route_preview().expect("the tool exists");
+    let head: Vec<_> = preview.items.iter().filter(|item| item.head).collect();
+    assert!(!head.is_empty() && head.iter().all(|item| matches!(item.shape, PreviewShape::Chain { .. })), "{preview:?}");
+    let PreviewShape::Chain { points, width } = &head[0].shape else { unreachable!() };
+    assert_eq!(points.first().map(|p| (p.x, p.y)), Some((10_000_000, 10_000_000)));
+    assert_eq!(points.last().map(|p| (p.x, p.y)), Some((20_000_000, 10_000_000)));
+    assert!(*width > 0 && head[0].clearance > 0, "the head shows its width and its clearance");
+
+    step(&mut engine, "route.place_via", json!({}));
+    let preview = engine.route_preview().expect("the tool exists");
+    assert!(preview.items.iter().any(|item| item.head && matches!(item.shape, PreviewShape::Via { .. })), "{preview:?}");
+
+    step(&mut engine, "route.cancel", json!({}));
+    assert!(engine.route_preview().is_none_or(|preview| preview.items.is_empty()));
 }

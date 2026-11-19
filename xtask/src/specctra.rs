@@ -245,26 +245,52 @@ pub fn ses_make(rest: &[&str]) -> ExitCode {
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// A saved board as lines without its tracks and vias, and those items as a sorted list of blocks with their uuid
+/// The uuids that a board text holds.
+fn uuids_of(text: &str) -> std::collections::HashSet<&str> {
+    text.split("(uuid \"").skip(1).filter_map(|rest| rest.split('"').next()).collect()
+}
+
+/// A line with the value of its `(uuid "...")` removed when `known` lacks it: KiCad and Kelvin both give an item that
+/// the source board does not hold (an imported track, a mandatory field of a footprint) a new random uuid.
+fn mask_new_uuid<'a>(line: &'a str, known: &std::collections::HashSet<&str>) -> std::borrow::Cow<'a, str> {
+    match line.split_once("(uuid \"") {
+        Some((before, rest)) => match rest.split_once('"') {
+            Some((id, after)) if !known.contains(id) => format!("{before}(uuid{after}").into(),
+            _ => line.into(),
+        },
+        None => line.into(),
+    }
+}
+
+/// A saved board as lines without its tracks and vias, and those items as a sorted list of blocks, with each new uuid
 /// masked: the import gives new items random uuids, and the writer orders items of one net, layer and type by uuid.
-fn canonical_board(text: &str) -> (Vec<String>, Vec<String>) {
+/// The zones are sorted too: KiCad writes them in no stable order (a plain `LoadBoard` and `SaveBoard` of
+/// `complex_hierarchy` wrote an order that is neither the file's nor the import run's).
+fn canonical_board(text: &str, source: &str) -> (Vec<String>, Vec<String>) {
+    let known = uuids_of(source);
     let mut rest = Vec::new();
     let mut tracks = Vec::new();
-    let mut block: Option<Vec<&str>> = None;
+    let mut zones = Vec::new();
+    let mut block: Option<(Vec<String>, bool)> = None;
     for line in text.lines().map(|line| line.trim_end_matches('\r')) {
-        if let Some(lines) = &mut block {
-            lines.push(if line.starts_with("\t\t(uuid ") { "\t\t(uuid)" } else { line });
+        let masked = mask_new_uuid(line, &known).into_owned();
+        if let Some((lines, is_zone)) = &mut block {
+            lines.push(masked);
             if line == "\t)" {
-                tracks.push(lines.join("\n"));
+                (if *is_zone { &mut zones } else { &mut tracks }).push(lines.join("\n"));
                 block = None;
             }
+        } else if line == "\t(zone" {
+            block = Some((vec![masked], true));
         } else if ["\t(segment", "\t(arc", "\t(via"].contains(&line) {
-            block = Some(vec![line]);
+            block = Some((vec![masked], false));
         } else {
-            rest.push(line.to_string());
+            rest.push(masked);
         }
     }
     tracks.sort();
+    zones.sort();
+    rest.extend(zones);
     (rest, tracks)
 }
 
@@ -300,8 +326,12 @@ pub fn ses_compare(rest: &[&str]) -> ExitCode {
             }
         };
         let seconds = started.elapsed().as_secs_f64();
-        let (expected_rest, expected_tracks) = canonical_board(&expected);
-        let (actual_rest, actual_tracks) = canonical_board(&written);
+        if let Some(dir) = std::env::var_os("SPECCTRA_SES_DUMP") {
+            let _ = fs::write(Path::new(&dir).join(format!("{}.kicad_pcb", case.stem)), &written);
+        }
+        let source = fs::read_to_string(&case.board).unwrap_or_default();
+        let (expected_rest, expected_tracks) = canonical_board(&expected, &source);
+        let (actual_rest, actual_tracks) = canonical_board(&written, &source);
         if expected_rest == actual_rest && expected_tracks == actual_tracks {
             println!("equal {} ({} tracks and vias, {skipped} skipped, {seconds:.1} s)", case.stem, expected_tracks.len());
             equal += 1;

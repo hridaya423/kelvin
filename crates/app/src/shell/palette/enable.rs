@@ -33,6 +33,27 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::RunErc | Action::RunDrc if s.checks.running.is_some() => Some("A check is running. Cancel it or wait for it."),
         Action::CancelCheck if s.checks.running.is_none() => Some("No check is running."),
         Action::PrevMarker | Action::NextMarker if s.doc.violations.is_empty() => Some("The checks panel lists no marker. Run ERC or DRC first."),
+        Action::RoutePlaceVia
+        | Action::RoutePlaceBlindVia
+        | Action::RoutePlaceMicroVia
+        | Action::RouteSwitchPosture
+        | Action::RouteCornerNext
+        | Action::RouteCorner45
+        | Action::RouteCorner90
+        | Action::RouteCornerArc45
+        | Action::RouteCornerArc90
+        | Action::RouteUndoSegment
+        | Action::RouteAttemptFinish
+        | Action::RouteContinueFromEnd
+        | Action::RouteFinish
+        | Action::RouteModeShove
+        | Action::RouteModeWalkaround
+        | Action::RouteModeHighlight
+        | Action::RouteModeCycle
+            if !super::super::tools::routing_tool(s) =>
+        {
+            Some("Start the routing tool first.")
+        }
         Action::EditLibFpInFpEditor if s.ui.view == View::Footprint => Some("The open footprint is a library footprint."),
         Action::EditLibFpInFpEditor if s.selected_footprint().is_none() => Some("Select a footprint first."),
         Action::EditLibSymbol if s.ui.view == View::Symbol => Some("The open symbol is a library symbol."),

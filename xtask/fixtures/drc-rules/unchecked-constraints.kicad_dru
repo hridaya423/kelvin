@@ -1,0 +1,21 @@
+# board: qa/data/pcbnew/issue23550/issue23550.kicad_pcb
+(version 1)
+
+(rule "intra skew"
+	(condition "A.inDiffPair('*')")
+	(constraint diff_pair_intra_skew (max 0.001mm)))
+
+(rule "mask sliver"
+	(constraint solder_mask_sliver (min 5mm)))
+
+(rule "paste abs"
+	(condition "A.Type == 'Pad'")
+	(constraint solder_paste_abs_margin (opt 1mm)))
+
+(rule "paste rel"
+	(condition "A.Type == 'Pad'")
+	(constraint solder_paste_rel_margin (opt 50)))
+
+(rule "the file loaded"
+	(condition "A.Type == 'Via'")
+	(constraint assertion "!A.hasNetclass('DP')"))

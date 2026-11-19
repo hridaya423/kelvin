@@ -153,9 +153,7 @@ fn kicad_resave(file: &Path, out: &Path) -> Result<String, String> {
     let mut command = Command::new(cli);
     command.args(["sym", "upgrade", "--force", "-o"]).arg(out).arg(file);
     match run_captured(&mut command, &out.with_extension("log"), Duration::from_secs(300)) {
-        Some((true, _)) => fs::read_to_string(out).map(|text| text.replace("
-", "
-")).map_err(|error| format!("{}: {error}", out.display())),
+        Some((true, _)) => fs::read_to_string(out).map(|text| text.replace("\r\n", "\n")).map_err(|error| format!("{}: {error}", out.display())),
         Some((false, log)) => Err(format!("kicad-cli failed: {}", log.trim())),
         None => Err("kicad-cli did not finish in 300 s".to_string()),
     }

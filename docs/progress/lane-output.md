@@ -147,22 +147,25 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1, after the report "merged dev-next" (head `91736241`, code tested at `9b518a94`). Then: the cli-jobs slice is
-reported with it (numbers in `cli-jobs.md`); next scope font-hinting, then plot-2.
+Round 1, after the plot-2 slice report of 2026-11-19 (label text box cache, corrected plot oracle; head `f9133d18` for
+the code). `dev-next` is `8ec3e9ef`, merged.
 
 ## Next three steps
 
-1. Apply `D:/kelvin/tmp/lane-tools/footprint-bbox-dedupe.patch` (`footprint_bbox.rs` uses `item_bbox::{table_bbox,
-   target_bbox}` of lane board, identical functions); build; `fab-export-compare ipc2581` and `odb` on the merged head
-   (the hull is now `None` for footprints with a text box, table, barcode or target); record in `fab-export.md`.
-2. plot-2: `plot-compare` on `qa/data/eeschema` PDF to check `2f20e792` (test_global_promotion); update `plot.md`.
-3. font-hinting report (numbers in `font-hinting.md`); plot-2 remainders (tree order, legacy SPICE field order, `/FitR`).
+1. font-hinting: `render-cache-compare` (`cargo xtask render-cache-compare`) on the release build of the head and the
+   `font_oracle` test; record in `font-hinting.md`; report the slice with its parity rows (`13-core.md`).
+2. plot-2 tree order: measure the lead in `plot.md` (a symbol re-insert takes the non-reference field boxes from the
+   `EDA_TEXT::GetTextBox` cache) on `issue19646` `RESOLVER` with `cargo xtask plot-order`.
+3. fab-export: port the footprint report (`GenFootprintsReport`) and the `.cmp` file
+   (`export_footprint_associations.cpp`), each with a gate against a GUI-free source of truth or a unit test from
+   KiCad's QA, and set their parity rows.
 
 ## Last report
 
-"merged dev-next", 2026-11-19: `dev-next` `9685d547` merged in `85499125` (fixes `9b518a94`), then `8ec3e9ef`
-(documents only) in `91736241`. `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on
-`9b518a94`: 1,327 passed, 0 failed, 2 ignored (engine library 1,205). With it the cli-jobs slice: `cli-jobs.md`,
-"Numbers".
+"plot-2: text box cache and oracle inputs", 2026-11-19: head `f9133d18` (code), docs to the report head.
+`qa/data/eeschema`: PDF 103 of 113 equal, SVG, PS and DXF 207 of 228; demos PDF 34 of 34, SVG 132 and 20 in pixels,
+PS and DXF 152 of 152. fab-export on `c4ab849e`: IPC-2581 130 and 0, ODB++ 129 and 0. `cargo test -j 4
+--no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `785df030`: 1,327 passed, 0 failed, 2 ignored.
 
-Earlier: board-plot and fab-export slices, head `70aa5037`, 1,209 tests passed; plot-2 slice, head `bf000b86`.
+Earlier: "merged dev-next", head `91736241` (code tested at `9b518a94`: 1,327 passed, 0 failed, 2 ignored), with the
+cli-jobs slice; board-plot and fab-export slices, head `70aa5037`, 1,209 tests passed; plot-2 slice, head `bf000b86`.

@@ -156,7 +156,7 @@ fn sch(filter: Option<&str>) -> ExitCode {
             .map(String::from)
             .chain([out.to_string_lossy().into_owned(), Path::new(REF).join(rel).to_string_lossy().into_owned()])
             .collect();
-        let outcome = kelvin_cli::cli::execute(&argv);
+        let outcome = super::execute_in_reference(&argv).unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         if outcome.code != 0 {
             failed.push(format!("KELVIN FAILED {rel}: exit {} {}", outcome.code, outcome.stderr.trim()));
             continue;

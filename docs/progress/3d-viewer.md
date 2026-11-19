@@ -136,6 +136,31 @@ Unit tests: `pcb::model3d::tests::get_model_keeps_the_used_vertices_in_first_use
 
 Snapshots judged, in `D:/kelvin/snaps/3d-viewer/` (script `D:/kelvin/views/3d-snaps-2.sh`): `models-pic-3d`, `models-pic-3d-turned`, `models-pic-3d-grid` (10 mm), `models-pic-3d-bboxes`, `models-pic-3d-cad`, `models-pic-3d-diffuse`, `models-pic-3d-no-tht`, `models-pic-3d-no-navigator`, `models-pic-3d-menu` (5 mm grid behind the board, the 5 mm item checked in the search), `models-pic-navigator-click` (a click on +X gives the Right view), `models-ecc83-3d-turned`, `models-ecc83-3d-front`, `export-idf`, `export-hyperlynx`. The model-type filters S, V, P and D have no snapshot: every project model of the corpus is through-hole, and KiCad 10's library models are STEP files only, which load once lane 3d-model has the STEP loader. The unit test covers them.
 
+## Slice 2, part 2: IDF component outlines (`.idf`)
+
+### Gate
+
+`cargo xtask render3d-compare-models idf`: the fixture board `xtask/fixtures/render3d/idf/idf.kicad_pcb` with six outlines cut from KiCad's `utils/idftools/idf_examples` (THOU and MM, a polygon with properties, a rectangle, a chamfered square as `.MECHANICAL`, a full circle, arcs of both signs on a loop with the index 1) and one outline placed twice, once turned by 30 degrees. 6 pictures, 6 within 2 % coverage (0.00 % each), largest colour difference 42.6, 0 failed. Judged by eye: `compare-top.png` and `compare-front.png` in `D:/kelvin/oracle/3d-render-models/idf/`. Shapes, heights, placement and the palette order match kicad-cli. The orange of `plcc_20` shows as yellow in Kelvin's picture and stays orange in kicad-cli's. Kelvin follows KiCad's OpenGL renderer, not the ray tracer: `MODEL_3D::Draw` in the normal material mode calls `OglSetMaterial` (`common_ogl/ogl_utils.cpp`) with the model's specular colour and a shininess of 128 x 0.3, `GL_COLOR_MATERIAL` takes the ambient and diffuse colours from the vertex colour, and `init_lights` (`render_3d_opengl.cpp`) sets three lights; `model3d.wgsl` has the same three. For the top face seen from the top, KiCad's OpenGL formula gives green = ambient 3 x 0.084 x 0.44 + diffuse (0.3 + 0.7 x 0.996) x 0.44 + specular (0.5 + 0.7 x 0.958) x 0.44 = 1.07, clamped to 1; red is clamped to 1 and blue is 0: yellow, as Kelvin's pixel (255, 255, 0). kicad-cli draws with the ray tracer, which keeps (254, 156, 0). The ray tracer's model materials are an item of the ray tracer slice (slice 3).
+
+Unit test: `pcb::model3d::tests::idf_outlines_load_as_extrusions_with_the_palette_in_load_order` (extents in mm, a negative height, the palette order, `.Idf` and a library file give no model).
+
+The VRML export loads through the new `PluginManager`; `model3d-compare` stays byte-identical: vrml 10 of 10, vrml-inline 10 of 10, vrml-models 5 of 5, vrml-models-inline 5 of 5, vrml-models-relative 5 of 5, vrml-nodes 1 of 1. After the gates, `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing.
+
+### Done
+
+- `crates/engine/src/pcb/model3d/idf_outlines.rs`: `IDF3_BOARD::GetComponentOutline` for one file, `IDF3_COMP_OUTLINE::readData` and `readProperties`, `BOARD_OUTLINE::readOutlines` for a component outline, `FetchIDFLine` and `GetIDFString`.
+- `crates/engine/src/pcb/model3d/idf.rs`: the `.idf` path of `s3d_plugin_idf.cpp` (`loadIDFOutline`, `addOutline`, `getOutlineModel`, `addSegment`, `vrmlToSG`, `getColor`).
+- `VRML_LAYER::AppendArc`; `AppendCircle` is public.
+- `PluginManager` (`S3D_PLUGIN_MANAGER::Load3DModel`) replaces `load_3d_model`: the model cache and the VRML export each own one.
+
+### Decisions
+
+- KiCad's IDF plugin keeps the palette index of the next outline in a static counter (1 to 6, magenta, red, orange, yellow, blue, violet). Kelvin keeps it in the `PluginManager` of the model cache, so a kicad-cli run and a Kelvin run give the same colours. In KiCad's GUI the counter runs on across boards for the life of the process; Kelvin's starts again with each new cache.
+- The extension is matched without case, as the plugin manager does on Windows; the IDF plugin's `Load` then takes only `idf` and `IDF`, so `x.Idf` gives no model, as in KiCad.
+- A field is read as `std::istream >>` reads it: the longest number at its start. KiCad reads the fields through one string stream, so the fraction of a loop index such as `1.5` would prefix the X value; no file has one, and Kelvin reads each field alone.
+- The `.idf` models now also reach the inline VRML export (`exporter_vrml`), as in KiCad, where `S3D_CACHE::Load` loads every format. Open: the linked VRML export (`--models-dir`) writes a non-VRML model with `S3D::WriteVRML`; the port copies only `.wrl` and `.wrz` files.
+- Open: the `.emn` path of the plugin (`loadIDFBoard`: an IDF board file as a model), which needs `IDF3_BOARD::ReadFile` with the `.emp` library reader of `idf_parser.cpp` (about 4,400 lines). No corpus board uses it.
+
 ### Parity rows of the scope (59)
 
 Done in slice 1 (24): `common.Control.show3DViewer`; in `05-actions-apps.md` the internal `3DViewer.Control`, Set Pivot, the six rotations, the four moves, Home View, Flip Board, Toggle Orthographic Projection and the six views. In part: `kicad-cli pcb render` and "3D render to PNG or JPEG" (the OpenGL picture; the ray tracer is slice 3); the programs "OpenGL renderer" (without models), "Board 3D geometry builder", "Camera" (without the space mouse) and "3D viewer settings" (the defaults).
@@ -152,3 +177,4 @@ Open, with the slice that takes them:
 
 - Slice 2: component models (VRML, X3D, STEP once 3d-model has it) with the cache, appearance presets and the appearance manager, render settings, the grid, the navigator, bounding boxes, the material modes, the model attribute filters (T, S, V, P, D).
 - Slice 3: the GPU path tracer for the ray-traced mode, which removes the renderer differences of the gate.
+- Slice 3: the model materials of the ray tracer (`RENDER_3D_RAYTRACE_BASE::load3DModels` in `raytracing/create_scene.cpp`, `BLINN_PHONG_MATERIAL`): the IDF fixture's orange `plcc_20` must stay orange, as kicad-cli draws it.

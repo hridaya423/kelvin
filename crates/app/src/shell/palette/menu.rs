@@ -158,6 +158,7 @@ fn below_root_sheet(s: &State) -> bool {
 pub enum Pick {
     Run(Target),
     Grid(usize),
+    Tree(crate::project_manager::files::TreePick),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -184,7 +185,7 @@ pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
 
 fn grid_label(s: &State, nm: i64) -> String {
     let (scale, value) = match s.ui.view {
-        View::Board | View::Board3d | View::Gerber => (&PCB_IU_SCALE, nm as f64),
+        View::Board | View::Board3d | View::Gerber | View::Footprint => (&PCB_IU_SCALE, nm as f64),
         View::Schematic => (&SCH_IU_SCALE, nm as f64 / 100.0),
     };
     let (primary, secondary) = match s.doc.cursor.units {
@@ -271,6 +272,7 @@ fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
             let view = if s.ui.view == View::Board { BOARD } else { SHEET };
             s.ui.grid[view] = *i;
         }
+        Pick::Tree(choice) => crate::project_manager::files::pick(s, choice),
     }
 }
 

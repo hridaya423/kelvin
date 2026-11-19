@@ -182,9 +182,11 @@ pub enum Action {
     FindAndReplace,
     FindNext,
     FindPrevious,
+    ManagerCalculator,
     VersionControl,
     LocalHistory,
     RestoreLocalHistory,
+    FootprintEditor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -325,6 +327,7 @@ const ROWS: &[Row] = &[
     Row(Action::BrowseProject, "kicad.Control.OpenProjectDirectory", "", "File", Scope::Everywhere, ""),
     Row(Action::EditSchematic, "kicad.Control.editSchematic", "", "File", Scope::Manager, "mod+e"),
     Row(Action::EditPcb, "kicad.Control.editPCB", "", "File", Scope::Manager, "mod+p"),
+    Row(Action::ManagerCalculator, "kicad.Control.showCalculator", "", "Tools", Scope::Manager, ""),
     Row(Action::MoveExact, "pcbnew.InteractiveEdit.moveExact", "", "Edit", Scope::Board, "shift+m"),
     Row(Action::CreateArray, "pcbnew.Array.createArray", "", "Edit", Scope::Board, "mod+t"),
     Row(Action::OutsetItems, "pcbnew.Convert.outsetItems", "", "Edit", Scope::Board, ""),
@@ -430,6 +433,7 @@ const ROWS: &[Row] = &[
     Row(Action::VersionControl, "kelvin.Shell.versionControl", "Version control", "File", Scope::Everywhere, ""),
     Row(Action::LocalHistory, "kicad.Control.showLocalHistory", "", "File", Scope::Everywhere, ""),
     Row(Action::RestoreLocalHistory, "kicad.Control.restoreLocalHistory", "", "File", Scope::Everywhere, ""),
+    Row(Action::FootprintEditor, "common.Control.showFootprintEditor", "", "View", Scope::Everywhere, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

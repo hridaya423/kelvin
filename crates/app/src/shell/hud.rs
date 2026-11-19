@@ -7,11 +7,12 @@ use super::model::length;
 use super::{State, View, icons, viewer3d};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-const SEGMENTS: [(View, &str, &str, f32, Action); 4] = [
+const SEGMENTS: [(View, &str, &str, f32, Action); 5] = [
     (View::Board, "Board", "Show the board", 64.0, Action::ViewBoard),
     (View::Schematic, "Schematic", "Show the schematic", 88.0, Action::ViewSchematic),
     (View::Gerber, "Gerber", "Show the gerber", 68.0, Action::ViewGerber),
     (View::Board3d, "3D", "Show the board in 3D", 44.0, Action::View3d),
+    (View::Footprint, "Footprint", "Edit library footprints", 84.0, Action::FootprintEditor),
 ];
 
 fn switch(s: &State, c: &Colors) -> El {
@@ -95,6 +96,7 @@ pub fn status(s: &State) -> El {
         View::Schematic => s.sheets.is_some(),
         View::Gerber => s.gerbview.loaded() > 0,
         View::Board3d => s.viewer3d.built.is_some(),
+        View::Footprint => s.footprint_editor.pcb.is_some(),
     };
     let left = row()
         .gap(20.0)

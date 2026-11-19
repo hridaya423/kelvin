@@ -1,3 +1,5 @@
+use rune_kit::{Kit, PaletteFocus, PaletteSeed};
+
 mod colors;
 mod layers;
 pub mod motion;
@@ -34,4 +36,23 @@ impl Theme {
     pub fn cold() -> Theme {
         Theme { c: Colors::cold() }
     }
+}
+
+pub fn kit(c: &Colors) -> Kit {
+    let mut kit = Kit::from_palette_focus(PaletteSeed { bg: c.raised, fg: c.ink, accent: c.accent }, PaletteFocus::Accent);
+    kit.c.submit_fg = c.accent_ink;
+    kit.c.submit_icon = c.accent_ink;
+    kit.c.text_muted = c.ink_muted;
+    kit.c.icon_muted = c.ink_muted;
+    kit.radius = rune_kit::Radius { xs: radius::KEYCAP, sm: radius::TIP, md: radius::ROW, lg: radius::PANEL, xl: radius::SHEET };
+    kit.motion = rune_kit::Motion { control: motion::FAST, overlay: motion::MODERATE, disclosure: motion::MODERATE };
+    kit.ty.ui = text::BODY;
+    kit.ty.ui_medium = text::BODY_STRONG;
+    kit.ty.ui_compact = text::BODY;
+    kit.ty.small = text::MICRO;
+    kit.ty.small_medium = text::MICRO;
+    kit.ty.text_small = text::LABEL;
+    kit.ty.text_small_medium = text::LABEL_STRONG;
+    kit.ty.mono = text::MONO;
+    kit
 }

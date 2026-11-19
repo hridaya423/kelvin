@@ -102,6 +102,12 @@ Snapshots judged by eye against `docs/design-bar.md` (2026-11-19, build of `e815
 
 ## Remaining, with reasons
 
+- Next vcs round, from the orchestrator's message of 2026-11-19 06:58 (lane shell now shows the marks of `tree_entry` and runs `run_menu` from the project tree, on `dev` `734b928a`; it added `vcs::Info::prefix`):
+  1. The labels of `tree_entry` must be KiCad's strings exactly (`kicad/project_tree_pane.cpp`: "Add Project to Version Control...", "Other...").
+  2. `Mark` needs the unchanged state (`KIGIT_COMMON::GIT_STATUS::GIT_STATUS_CURRENT`), which KiCad shows as a check mark.
+  3. The menu needs the "Disable Git Integration" row, and the `git.enableGit` setting (`COMMON_SETTINGS::m_Git`) must be read.
+  4. Row 140 of `12-programs.md`: its open item "status marks in the project tree" is done; update the row with the next merge.
+
 - UI, after slice 1: "Disable Git Integration" (KiCad keeps it in the project's local settings, which the engine does not read yet); KiCad's periodic status timer and fetch; the password and SSH key fields of the repository and credentials dialogs; a cancel for a remote command (the time-out of 120 s stops it now); revert of a file from the panel; the conflict resolver and the diff view, which are a stub and a commented-out row in KiCad 10.0.8. The project tree itself belongs to lane `shell`.
 - Credential storage: the secret store is ported (`secrets.rs`) and a stored HTTPS login answers Git; its two tests do not run on this machine (see "Lane base"). The key paths of `GIT_CONFIG_HANDLER` belong to the repository dialogs of the UI. `is_private_key_encrypted` is ported for the UI to use.
 - Periodic status and remote update (`panel_git_repos` interval, `GIT_SYNC_HANDLER`): the handler is a stub in KiCad and the timer belongs to the UI.

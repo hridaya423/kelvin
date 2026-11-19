@@ -58,6 +58,7 @@ pub mod sch_bus;
 pub mod sch_change_symbols;
 pub mod sch_clipboard;
 pub mod sch_connection;
+pub mod sch_copy_text;
 pub mod sch_create;
 pub mod sch_cvpcb;
 pub mod sch_delete;
@@ -67,6 +68,7 @@ pub mod sch_place;
 pub mod sch_edit;
 pub mod sch_fields;
 pub mod sch_find;
+pub mod sch_import;
 pub mod sch_grid;
 pub mod sch_increment;
 pub mod sch_item;
@@ -109,9 +111,13 @@ mod pcb_tests;
 #[cfg(test)]
 mod pcb_barcode_tests;
 #[cfg(test)]
+mod pcb_inspect_tests;
+#[cfg(test)]
 mod route_tests;
 #[cfg(test)]
 mod sch_clipboard_tests;
+#[cfg(test)]
+mod sch_import_tests;
 #[cfg(test)]
 mod sch_text_tests;
 #[cfg(test)]

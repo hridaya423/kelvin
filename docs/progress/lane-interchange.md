@@ -29,13 +29,15 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 3, from import-eagle. The vcs panel slice of round 2 is reported (below); the orchestrator merges this lane after the report "merged dev-next" of 2026-11-19.
+Round 3, CADSTAR part C3: the schematic load (`CADSTAR_SCH_ARCHIVE_LOADER::Load` and `SCH_IO_CADSTAR_ARCHIVE::LoadSchematicFile`).
+
+Decision of 2026-11-19 06:20, by the orchestrator's note 2 (order by ledger weight): round 3 runs CADSTAR C3 first (it completes the XL row `08-formats` 55), then Altium slice 3 (`.PcbLib` and `.IntLib`, the rest of XL row 37), then PADS (XL), then import-eagle. The open Eagle items weigh less: the project import is M (row 49), and module instances have no corpus file. `create_new_project` of lane shell (`crates/engine/src/project/create.rs`) now exists, so the Eagle project import is no longer blocked.
 
 ## Next three steps
 
-1. Round 3, import-eagle: the next slice (`docs/progress/import-eagle.md`, "Open").
-2. Round 3, import-cadstar-pads: part C3 (`Load`, the CADSTAR schematic), then PADS; import-altium slice 3 (`.PcbLib`, `.IntLib`), which also gives the two dead-code warnings of `pcb_board.rs` their caller.
-3. Round 3, ipc-api waits for the typed item add and replace of lane `board`; vcs waits for lane `shell` to call `vcs::tree_entry` and `vcs::run_menu` from the project tree.
+1. Round 3, import-cadstar-pads: part C3, then a schematic gate on `qa/data/eeschema/io/cadstar` (private copies, rule 16), then row 55.
+2. Round 3, import-altium slice 3 (`.PcbLib`, `.IntLib`), which also gives the two dead-code warnings of `pcb_board.rs` their caller; then PADS.
+3. Round 3, import-eagle (project import through `create_new_project`); ipc-api waits for the typed item add and replace of lane `board`. vcs: lane shell calls `tree_entry` and `run_menu` now (`dev` `734b928a`); the four items of the orchestrator's message of 06:58 are in `docs/progress/vcs.md` ("Remaining") for the next vcs round.
 
 ## Orchestrator, 2026-11-19 01:12: what the next report must hold (answered in the report of 02:00, below)
 
@@ -46,6 +48,23 @@ Round 3, from import-eagle. The vcs panel slice of round 2 is reported (below); 
 - One line per slice reported between 21:00 and 01:12, with its head and gate numbers (the orchestrator's session was down and did not get them): import-eagle slice 2, import-misc slice 1, import-altium slice 1, import-easyeda slice 2 part 1, import-cadstar-pads slice 2 parts A to C1, ipc-api board queries, vcs slice 1, import-eagle project-import plan.
 
 ## Note for the orchestrator
+
+The 65 `api-compare` failures on `32f66a0b`, by item type (orchestrator's message of 06:14, note 1). Log: `D:/kelvin/tmp/api-compare-32f66a0b.log`. Each one is in the commit script: an UpdateItems or a delete-and-create, followed by a read back. The API's commit path stages `item.replace` and `item.add` with the item written as board text. The engine then parses that text, and the parse loses what a board file does not hold. In every case the writer and the parser do what KiCad's do: these are not writer or parser faults, and none is in this lane's code. The single fix is an engine add and replace from the typed item, the need of lane `board` (owner of `item.add` and `item.replace` in `core/commands.rs`). The API then calls it in place of the text, as KiCad adds or replaces the deserialized item.
+
+| Item type | Loss | Failures | Boards | Why the text loses it | Where the fix goes |
+| --- | --- | --- | --- | --- | --- |
+| FootprintInstance (its pads) | the uuid of each custom-shape primitive of a pad | 42 (21 update, 21 delete and create) | 21 | board files hold no uuid for a pad's custom-shape primitive; the parse makes a new one, as KiCad's does | lane `board`: typed add and replace |
+| FootprintInstance (its drawings) | the order of the footprint's drawings | 14 (7, 7) | 7 hand-edited boards | the writer sorts drawings with `FOOTPRINT::cmp_drawings`, as KiCad's does; these boards hold another order | lane `board` |
+| FootprintInstance | the data of its embedded files | 4 (2, 2) | 2 | the writer writes a footprint's embedded files without data, as KiCad's does; only a whole-board load fills them in (`BOARD::FixupEmbeddedData`) | lane `board` |
+| Board text after the update of every item | the same embedded file data, seen in the saved board | 2 | the same 2 | as above | lane `board` |
+| Zone | the hatch smoothing ratio | 2 (1, 1) | 1 | the writer leaves it out at smoothing level 0, as KiCad's does; the parse reads the default 0.1 | lane `board` |
+| FootprintInstance (its zones) | a rule area's layers outside the board's enabled layers | 1 (update) | 1 | the writer masks a zone's layers with the enabled layers (`format( const ZONE* )`), as KiCad's does | lane `board` |
+
+Rule 16 check (orchestrator's message of 06:11), on `a998254a`: both direct calls of `kelvin_cli::cli::execute` in this lane run on private copies only, so neither needs `execute_in_reference`.
+
+- `xtask/src/import_compare.rs:275` (`run_kelvin`): the argv names the file that `stage_input` copied into `$KELVIN_ORACLE/import-<format>/work-kelvin/`, with the `.csa` files of a CADSTAR symbol library folder beside it. The work directory is deleted after the run. `run_kicad` does the same in `work/`.
+- `xtask/src/import_misc.rs:126` (`compare_legacy_schematics`): the argv names the root that `copy_project` copied, with its directory, into `$KELVIN_ORACLE/import-misc/kicad_legacy_sch/work/`. `kicad_cli` runs on the same copy.
+- `git -C D:/kelvin/ref/kicad status --short --ignored` printed nothing at 06:11. That was after this lane's last gate runs (`api-compare` and `cargo xtask vcs` on `32f66a0b`, 05:13 to 05:35). `api-compare` loads its boards through the engine from copies under `$KELVIN_ORACLE/ipc-api`. `cargo xtask vcs` builds its repositories under `D:/kelvin/tmp`.
 
 Two tool descriptions outside this lane lost their line continuations, as two vcs ones did (fixed here in `core/vcs.rs`): `item.set` in `crates/engine/src/core/commands.rs:118` and `item.properties` in `crates/engine/src/core/queries.rs:143` hold runs of 23 spaces inside the text. The MCP server sends them to agents as they are.
 

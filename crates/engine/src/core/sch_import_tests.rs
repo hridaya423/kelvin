@@ -1,0 +1,228 @@
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+
+use crate::kiid::Kiid;
+use crate::sch::screen::SchItem;
+
+use super::{Call, Engine};
+
+pub(super) fn call(command: &str, args: Value) -> Call {
+    Call { command: command.to_string(), args }
+}
+
+/// A project with an empty schematic in a fresh folder.
+pub(super) fn project(name: &str) -> (PathBuf, Engine) {
+    let dir = std::env::temp_dir().join(format!("kelvin-import-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
+    std::fs::write(
+        dir.join("p.kicad_sch"),
+        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+         (uuid \"eeeeeeee-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",
+    )
+    .unwrap();
+    let engine = Engine::open(&dir.join("p.kicad_pro")).unwrap();
+    (dir, engine)
+}
+
+/// A resistor with a wire and a label, saved, and the root file copied to `other/src.kicad_sch`.
+pub(super) fn source_file(dir: &std::path::Path, engine: &mut Engine) -> PathBuf {
+    engine
+        .apply_batch(&[
+            call("symbol.place", json!({ "document": "p.kicad_sch", "lib_id": "Device:R", "at": [25_400_000, 25_400_000] })),
+            call("wire.add", json!({ "document": "p.kicad_sch", "points": [[25_400_000, 20_320_000], [12_700_000, 20_320_000]] })),
+            call("label.add", json!({ "document": "p.kicad_sch", "text": "IN", "at": [12_700_000, 20_320_000] })),
+        ])
+        .unwrap();
+    engine.save().unwrap();
+    let other = dir.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let source = other.join("src.kicad_sch");
+    std::fs::copy(dir.join("p.kicad_sch"), &source).unwrap();
+    source
+}
+
+pub(super) fn root_items(engine: &Engine) -> Vec<SchItem> {
+    engine.design().screen(engine.design().documents()[0]).items.clone()
+}
+
+fn references(engine: &Engine) -> Vec<String> {
+    let doc = engine.design().documents()[0];
+    root_items(engine)
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(super::sch_create::shown_reference(engine.design(), doc, symbol)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn unique_ids(engine: &Engine) {
+    let mut seen = BTreeSet::new();
+    for doc in engine.design().documents().into_iter().filter(|doc| matches!(doc, super::design::DocId::Screen(_))) {
+        for item in &engine.design().screen(doc).items {
+            for id in super::sch_item::reader_ids(item) {
+                assert!(seen.insert(id), "uuid {id} is held twice");
+            }
+        }
+    }
+}
+
+#[test]
+fn importing_a_sheet_asks_about_another_project_then_adds_the_items_in_a_group() {
+    let (dir, mut engine) = project("contents");
+    let source = source_file(&dir, &mut engine);
+    let import = json!({ "document": "p.kicad_sch", "file": source.to_string_lossy(), "at": [50_800_000, 50_800_000] });
+    let refused = engine.apply_batch(&[call("sheet.import", import.clone())]).unwrap_err();
+    assert!(refused.error.to_string().starts_with("The selected file was created as part of a different project."), "{}", refused.error);
+
+    let mut answered = import;
+    answered["continue_load"] = json!(true);
+    engine.apply_batch(&[call("sheet.import", answered)]).unwrap();
+    let items = root_items(&engine);
+    let group = items
+        .iter()
+        .find_map(|item| match item {
+            SchItem::Group(group) => Some(group.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!((group.name.as_str(), group.design_block.is_none(), group.members.len()), ("src", true, 3));
+    unique_ids(&engine);
+    let mut refs = references(&engine);
+    refs.sort();
+    assert_eq!(refs, ["R1", "R2"]);
+    let labels: Vec<crate::geom::V2> = items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Label(label) => Some(label.text.pos),
+            _ => None,
+        })
+        .collect();
+    assert!(labels.contains(&crate::geom::V2::new(508_000, 508_000)), "the anchor, the label's point, lands on `at`: {labels:?}");
+
+    let beside = dir.join("beside.kicad_sch");
+    std::fs::copy(&source, &beside).unwrap();
+    let keep = json!({ "document": "p.kicad_sch", "file": "beside.kicad_sch", "place_as_group": false, "keep_annotations": true });
+    engine.apply_batch(&[call("sheet.import", keep)]).unwrap();
+    let mut refs = references(&engine);
+    refs.sort();
+    assert_eq!(refs, ["R1", "R1", "R2"], "a file beside the project needs no answer, and kept references stay");
+}
+
+#[test]
+fn a_sheet_drawn_from_a_file_copies_it_and_a_file_with_sheets_is_refused() {
+    let (dir, mut engine) = project("draw");
+    let source = source_file(&dir, &mut engine);
+    let draw = json!({
+        "document": "p.kicad_sch", "source": source.to_string_lossy(), "at": [101_600_000, 25_400_000], "size": [25_400_000, 12_700_000]
+    });
+    engine.apply_batch(&[call("sheet.add_from_file", draw.clone())]).unwrap();
+    let root = engine.design().documents()[0];
+    let sheets: Vec<crate::sch::sheet::Sheet> = engine.design().screen(root).sheets().cloned().collect();
+    assert_eq!(sheets.iter().map(|sheet| (sheet.name(), sheet.file_name())).collect::<Vec<_>>(), [("src", "src.kicad_sch")]);
+    assert_eq!(std::fs::read(dir.join("src.kicad_sch")).unwrap(), std::fs::read(&source).unwrap(), "the copy has the source's bytes");
+    unique_ids(&engine);
+    let child = engine.design().document("src.kicad_sch").unwrap();
+    let child_refs: Vec<String> = engine
+        .design()
+        .screen(child)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(super::sch_create::shown_reference(engine.design(), child, symbol)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(child_refs, ["R2"]);
+    let again = engine.apply_batch(&[call("sheet.add_from_file", draw)]).unwrap_err();
+    assert_eq!(again.error.to_string(), "'src.kicad_sch' already exists.");
+
+    engine.save().unwrap();
+    let nested = json!({
+        "document": "p.kicad_sch", "source": dir.join("p.kicad_sch").to_string_lossy(), "file": "copy.kicad_sch",
+        "at": [101_600_000, 50_800_000], "size": [25_400_000, 12_700_000]
+    });
+    let refused = engine.apply_batch(&[call("sheet.add_from_file", nested)]).unwrap_err();
+    assert_eq!(refused.error.to_string(), "The file has hierarchical sheets; importing a schematic with sheets is not supported.");
+    let reopened = Engine::open(&dir.join("p.kicad_pro")).unwrap();
+    assert_eq!(reopened.design().schematic().hierarchy.len(), 2);
+}
+
+#[test]
+fn repeat_copies_sheets_and_tables_with_new_uuids_and_refuses_groups() {
+    let (_dir, mut engine) = project("repeat");
+    engine
+        .apply_batch(&[
+            call("sheet.add", json!({ "document": "p.kicad_sch", "name": "S", "file": "s.kicad_sch", "at": [25_400_000, 25_400_000], "size": [25_400_000, 12_700_000] })),
+            call("table.add", json!({ "document": "p.kicad_sch", "start": [76_200_000, 25_400_000], "end": [120_000_000, 40_000_000], "cells": ["a", "b"] })),
+        ])
+        .unwrap();
+    let items = root_items(&engine);
+    let sheet = items.iter().find(|item| matches!(item, SchItem::Sheet(_))).unwrap().uuid();
+    let table = items.iter().find(|item| matches!(item, SchItem::Table(_))).unwrap().uuid();
+    engine.apply_batch(&[call("sheet_pin.add", json!({ "sheet": sheet.to_string(), "name": "P" }))]).unwrap_or_else(|_| panic!("a sheet pin"));
+    engine.apply_batch(&[call("item.repeat", json!({ "ids": [sheet.to_string(), table.to_string()] }))]).unwrap();
+    let items = root_items(&engine);
+    let sheets: Vec<&crate::sch::sheet::Sheet> = items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Sheet(sheet) => Some(sheet),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sheets.len(), 2);
+    assert_eq!(sheets[1].file_name(), "s.kicad_sch");
+    assert_eq!(sheets[1].position, crate::geom::V2::new(254_000, 254_000 + 25_400));
+    assert_eq!(engine.design().schematic().hierarchy.len(), 3, "the copy is a second path to the same file");
+    assert_eq!(items.iter().filter(|item| matches!(item, SchItem::Table(_))).count(), 2);
+    unique_ids(&engine);
+
+    std::fs::write(
+        _dir.join("g.kicad_sch"),
+        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+         (uuid \"eeeeeeee-0000-4000-8000-0000000000fe\") (paper \"A4\") (lib_symbols) \
+         (label \"G\" (at 10.16 10.16 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid \"eeeeeeee-0000-4000-8000-000000000011\")) \
+         (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",
+    )
+    .unwrap();
+    engine.apply_batch(&[call("sheet.import", json!({ "document": "p.kicad_sch", "file": "g.kicad_sch" }))]).unwrap();
+    let group = root_items(&engine)
+        .iter()
+        .find_map(|item| match item {
+            SchItem::Group(group) => Some(group.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(group.name, "g");
+    let refused = engine.apply_batch(&[call("item.repeat", json!({ "ids": [group.uuid.to_string()] }))]).unwrap_err();
+    assert!(refused.error.to_string().contains("does not repeat"), "{}", refused.error);
+}
+
+#[test]
+fn copy_as_text_joins_the_shown_texts_in_order() {
+    let (_dir, mut engine) = project("text");
+    engine
+        .apply_batch(&[
+            call("label.add", json!({ "document": "p.kicad_sch", "text": "NET1", "at": [25_400_000, 25_400_000] })),
+            call("text.add", json!({ "document": "p.kicad_sch", "text": "  hello ${PROJECTNAME}  ", "at": [25_400_000, 50_800_000] })),
+            call("table.add", json!({ "document": "p.kicad_sch", "start": [76_200_000, 25_400_000], "end": [120_000_000, 40_000_000], "cells": ["a", "b", "c"] })),
+            call("shape.add", json!({ "document": "p.kicad_sch", "kind": "circle", "points": [[0, 0], [2_540_000, 0]] })),
+        ])
+        .unwrap();
+    let ids: Vec<Kiid> = root_items(&engine).iter().map(SchItem::uuid).collect();
+    let ordered: Vec<String> = [1, 0, 3, 2].iter().filter_map(|&index| ids.get(index)).map(Kiid::to_string).collect();
+    let text = engine.query("clipboard.copy_as_text", &json!({ "ids": ordered })).unwrap();
+    let SchItem::Table(table) = &root_items(&engine)[2] else { panic!("the third item is the table") };
+    let columns = table.column_count as usize;
+    let mut cells = vec![String::new(); table.cells.len()];
+    for (index, value) in ["a", "b", "c"].iter().enumerate() {
+        cells[index] = value.to_string();
+    }
+    let rows: Vec<String> = cells.chunks(columns).map(|row| row.join("\t")).collect();
+    let expected = format!("hello p\nNET1\n{}", rows.join("\n").trim());
+    assert_eq!(text["text"], json!(expected));
+}

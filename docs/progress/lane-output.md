@@ -73,6 +73,22 @@ Delete a `release` test binary that no gate uses. Delete nothing outside `C:/kel
 2026-11-19 at 04:38: 574 files, 1.86 GB; drive C went from 45 GB to 47 GB free. `release` keeps only `kelvin.exe`
 and `xtask.exe`.
 
+## Rule 16 check (orchestrator, 2026-11-19 06:11)
+
+The lane's direct calls of `kelvin_cli::cli::execute`, checked on `0ccb18d2`:
+
+| Call | Input | Result |
+| --- | --- | --- |
+| `xtask/src/board_plot.rs` 183 | `fab_export::private_copy(board)`: `D:/kelvin/oracle/fab-export/work/<board>/` | private copy only |
+| `xtask/src/fab_export.rs` 352 | `input_of`: the same private copy, or `missing.kicad_pcb` next to it | private copy only |
+| `xtask/src/fp_svg.rs` 75 | `private_library`: a copy of an installed library under `D:/kelvin/fp-svg-src` | private copy only, never `D:/kelvin/ref` |
+| `xtask/src/cli.rs` 69 | `our_help`: the command words and `--help`, no design | loads no file |
+
+The engine writes a default `.kicad_prl` only in `jobs::project_files::open_project` (called from `cli/mod.rs` 308) and
+`load_project` (called from `pcb/export/jobs.rs` 68 and `pcb/drc/job.rs` 307). The schematic gates of plot-2
+(`plot-compare`, `netlist-compare`, `erc-compare`) call the engine directly and reach none of them. After the drill
+gate o8: `git -C D:/kelvin/ref/kicad status --short --ignored` printed nothing.
+
 ## Lane base
 
 Head `12e766a0` (tested code at `4504b787`, the merge of `dev-next` `b9de0b4f`; `12e766a0` adds progress files only).
@@ -188,22 +204,22 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1, drill map slice (`aa76b1bd`): `pcb/export/gendrill_map.rs` ports `CreateMapFilesSet`, `genDrillMapFile` and
-`plotDrillMarks`. Drill gate on the release build o8: 581 equal, 0 different, 0 KiCad failed on 44 boards; the six map
-cases are 44 of 44 each (`fab-export.md`, "Drill map"). `01-cli` 12 and `08-formats` 63 are `done`.
-
-Orchestrator 04:42 and 05:10: the Specctra conversion (DSN export, then SES import, `pcbnew/specctra_import_export/`)
-is the next slice. Oracle: `D:/KiCad/bin/python.exe` with `pcbnew.ExportSpecctraDSN` and `pcbnew.ImportSpecctraSES`,
-in the gate script only, on a private copy, with a timeout, one KiCad process at a time.
+Round 1, Specctra slice (orchestrator 04:42, 05:10, 06:16). DSN export done (`51f83ce2`, `81c41347`):
+`specctra/export.rs` and `export_image.rs` port `specctra_export.cpp`; the query `board.export_specctra_dsn` exposes
+it. Gate `cargo xtask specctra-compare`: 26 equal, 0 different, 0 failed (17 demos, 9 QA boards; six QA oracle files
+added today, one KiCad process each). The `openair-max` oracle file was stale: KiCad's `static const LSET all_cu` in
+`makePADSTACK` kept the copper count of the first board of the oracle process; a fresh process writes what Kelvin
+writes (`specctra.md`, "Board to DSN conversion").
 
 ## Next three steps
 
-1. Specctra DSN export: port `specctra_export.cpp` (`ExportBoardToSpecctraFile`, `FromBOARD`, `makePADSTACK`,
-   `makeIMAGE`, `makeVia`, `fillBOUNDARY`, `exportNETCLASS`, `FlipFOOTPRINTs`) and `buildLayerMaps` into
-   `crates/engine/src/specctra/`, against the oracle `D:/kelvin/oracle/specctra/dsn` (17 demos) and `dsn-qa` (3).
-2. A gate `cargo xtask specctra-compare` (export every oracle board, compare with the `pcb` path line masked).
-3. SES import (`specctra_import.cpp`): sessions built from the oracle DSN files, imported by KiCad's Python and by
-   Kelvin, saved boards compared.
+1. SES import: port `specctra_import.cpp` (`makeTRACK`, `makeARC`, `makeVIA`, `FromSESSION`,
+   `ImportSpecctraSession`) into `crates/engine/src/specctra/`.
+2. A gate: a session built from each oracle DSN (placement and wiring as a router returns them), imported by KiCad's
+   Python (`pcbnew.ImportSpecctraSES`, private copy, timeout) and by Kelvin; the saved boards compared with new item
+   uuids masked.
+3. Then the small Gerber drill writer (`pcb/export/plotter_gerber.rs`) replaced by the full plotter of
+   `plot/gerber.rs`, with the drill gate (581 equal) as the proof.
 
 ## Last report
 

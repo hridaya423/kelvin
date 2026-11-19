@@ -15,7 +15,7 @@ use crate::pcb::board_stackup::board_stackup;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::footprint::{Footprint, Model3d, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::layer::*;
-use crate::pcb::model3d::load_3d_model;
+use crate::pcb::model3d::PluginManager;
 use crate::pcb::model3d::placement::{model_offset, model_rotation};
 use crate::pcb::model3d::resolver::FilenameResolver;
 use crate::pcb::model3d::sg::{calc_tri_norm, sg_vector, Appearance, FaceSet, Link, Scene, Shape, Transform};
@@ -277,6 +277,7 @@ pub struct ExporterPcbVrml<'a> {
     tx: f64,
     ty: f64,
     models: Option<&'a ModelOptions>,
+    plugins: PluginManager,
     model_cache: HashMap<PathBuf, Option<usize>>,
     attached: HashSet<usize>,
 }
@@ -308,6 +309,7 @@ impl<'a> ExporterPcbVrml<'a> {
             tx: 0.0,
             ty: 0.0,
             models: None,
+            plugins: PluginManager::default(),
             model_cache: HashMap::new(),
             attached: HashSet::new(),
         }
@@ -577,7 +579,7 @@ impl<'a> ExporterPcbVrml<'a> {
         if let Some(&cached) = self.model_cache.get(&full) {
             return cached;
         }
-        let top = load_3d_model(&full).map(|mut scene| {
+        let top = self.plugins.load_3d_model(&full).map(|mut scene| {
             scene.swap_parents_as_cached();
             self.output.scene.graft(scene)
         });

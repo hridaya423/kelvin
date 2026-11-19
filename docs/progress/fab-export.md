@@ -338,7 +338,8 @@ The drill gate has six map cases now: `map-pdf` (the default format), `map-gerbe
 the Gerber map uses as its offset), `map-ps-separate`, `map-dxf`, `map-dxf-inch`, and `map-svg-gerber` (the Gerber
 drill writer). The compare reads a PDF as the dump of its objects (`plot::pdf_text`) and masks the PostScript
 `%%CreationDate:` line. Gate 3 rasterizes each Gerber drill map with `kelvin_engine::gerber` at 20 µm and requires 0
-differing pixels.
+differing pixels. The PDF, SVG, PS and DXF maps have no second comparison: the engine has no reader for any of these
+formats (lane `views` renders schematics and boards, not plot files), so the byte comparison is their only gate.
 
 Gate on the release build o8 of `aa76b1bd` (`fab-export-oracle drill` ran the 264 new KiCad cases; log
 `D:/kelvin/fab-export/compare-o8-drill.log`): drill 581 equal, 0 different, 0 KiCad failed, on 44 boards. Each of the

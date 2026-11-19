@@ -81,3 +81,71 @@ fn get_model_keeps_the_used_vertices_in_first_use_order_and_appearances_after_th
     assert_eq!(rounded(&mesh.positions), [[9.0, 0.0, 0.0], [10.0, 1.0, 0.0], [10.0, 0.0, 1.0]]);
     assert_eq!(rounded(&mesh.normals), [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
 }
+
+#[test]
+fn is_footprint_shown_hides_each_model_type_by_its_setting() {
+    use std::sync::Arc;
+
+    use crate::pcb::board::Board;
+    use crate::pcb::connectivity::ConnectivityData;
+    use crate::pcb::footprint::{Footprint, FP_DNP, FP_EXCLUDE_FROM_POS_FILES, FP_SMD, FP_THROUGH_HOLE};
+    use crate::pcb::model3d::viewer::board_adapter::BoardAdapter;
+    use crate::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
+
+    let kinds = [FP_THROUGH_HOLE, FP_SMD, 0, FP_SMD | FP_EXCLUDE_FROM_POS_FILES, FP_THROUGH_HOLE | FP_DNP];
+    let footprints: Vec<Footprint> = kinds.iter().map(|&attributes| Footprint { attributes, ..Footprint::default() }).collect();
+    let toggles: [(fn(&mut Eda3dViewerSettings), [bool; 5]); 6] = [
+        (|_| {}, [true, true, true, true, false]),
+        (|cfg| cfg.render_show_footprints_normal = false, [false, true, true, true, false]),
+        (|cfg| cfg.render_show_footprints_insert = false, [true, false, true, false, false]),
+        (|cfg| cfg.render_show_footprints_virtual = false, [true, true, false, true, false]),
+        (|cfg| cfg.render_show_footprints_not_in_posfile = false, [true, true, true, false, false]),
+        (|cfg| cfg.render_show_footprints_dnp = true, [true, true, true, true, true]),
+    ];
+    for (toggle, expected) in toggles {
+        let mut cfg = Eda3dViewerSettings::default();
+        toggle(&mut cfg);
+        let adapter = BoardAdapter::new(Arc::new(Board::default()), Arc::new(ConnectivityData::default()), |_, _| Vec::new(), cfg);
+        let shown: Vec<bool> = footprints.iter().map(|footprint| adapter.is_footprint_shown(footprint)).collect();
+        assert_eq!(shown, expected);
+    }
+}
+
+#[test]
+fn idf_outlines_load_as_extrusions_with_the_palette_in_load_order() {
+    use crate::pcb::model3d::PluginManager;
+
+    let dir = std::env::temp_dir().join(format!("kelvin-idf-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let rect = ".ELECTRICAL\ncc1210 pn-cc1210 THOU 67.0\n0 -40.0 56.0 0.0\n0 -40.0 -56.0 0.0\n0 182.0 -56.0 0.0\n0 182.0 56.0 0.0\n\
+                0 -40.0 56.0 0.0\nPROP CAPACITANCE 0.1\n.END_ELECTRICAL\n";
+    let circle = "# a comment line\n.MECHANICAL\n\"CYL\" \"\" MM -2.0\n0 0 0 0\n0 1.5 0 360\n.END_MECHANICAL\n";
+    let library = ".HEADER\nLIBRARY_FILE 3.0 \"x\" 2014/02/01.15:09:15 1\n.END_HEADER\n";
+    for (name, text) in [("rect.idf", rect), ("rect.Idf", rect), ("circle.IDF", circle), ("library.idf", library)] {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let range = |points: &[[f64; 3]], axis: usize| {
+        let values = points.iter().map(|p| p[axis]);
+        (values.clone().fold(f64::MAX, f64::min), values.fold(f64::MIN, f64::max))
+    };
+    let mut plugins = PluginManager::default();
+
+    let rect = plugins.load_3d_model(&dir.join("rect.idf")).unwrap();
+    assert_eq!(rect.appearances[0].diffuse, [0.6, 0.0, 0.6]);
+    assert_eq!(rect.shapes[1].appearance, Some(crate::pcb::model3d::sg::Link::Ref(0)));
+    let (x, z) = (range(&rect.coords[0], 0), range(&rect.coords[0], 2));
+    assert!((x.0 + 1.016).abs() < 1e-9 && (x.1 - 4.6228).abs() < 1e-9, "{x:?}");
+    assert!(z.0.abs() < 1e-9 && (z.1 - 1.7018).abs() < 1e-9, "{z:?}");
+    assert_eq!(rect.coord_indices[0].len(), 12);
+    assert_eq!(rect.coords[1].len(), 24);
+    assert!(rect.normals[0][..rect.coords[0].len() / 2].iter().all(|n| *n == [0.0, 0.0, 1.0]));
+
+    let circle = plugins.load_3d_model(&dir.join("circle.IDF")).unwrap();
+    assert_eq!(circle.appearances[0].diffuse, [0.69, 0.14, 0.14]);
+    let (x, z) = (range(&circle.coords[0], 0), range(&circle.coords[0], 2));
+    assert!((x.0 + 1.5).abs() < 1e-9 && (x.1 - 1.5).abs() < 1e-9, "{x:?}");
+    assert!((z.0 + 2.0).abs() < 1e-9 && z.1.abs() < 1e-9, "{z:?}");
+
+    assert!(plugins.load_3d_model(&dir.join("rect.Idf")).is_none());
+    assert!(plugins.load_3d_model(&dir.join("library.idf")).is_none());
+}

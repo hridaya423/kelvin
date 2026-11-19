@@ -1300,6 +1300,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("checks-comment", |s| checks::scene(s, "comment")),
     ("checks-excluded", |s| checks::scene(s, "excluded")),
     ("checks-menu", |s| checks::scene(s, "menu")),
+    ("checks-drc", |s| checks::scene(s, "drc")),
     ("palette-recent", palette::scenes::recent),
     ("palette-engine", palette::scenes::engine),
     ("palette-disabled", palette::scenes::disabled),

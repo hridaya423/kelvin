@@ -17,6 +17,7 @@ pub mod dp_suffix;
 pub mod edge_clearance;
 pub mod engine;
 pub mod eval;
+mod eval_report;
 pub mod footprint_checks;
 pub mod footprint_needs_update;
 pub mod geometry;

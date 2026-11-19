@@ -18,7 +18,9 @@ symbol-editor: stacked pins, Save Symbol As, the pin table's export and import r
 Scope sim: the `legacy_pot` placement of `Sim.Params` fixed at `be305c81` (numbers in `docs/progress/sim.md`).
 Scope sch-edit: slice 6 (Import Sheet, Draw Sheet from File, repeat of sheets and tables, Copy as Text) reported at
 `a2d645c4` (gate numbers in `docs/progress/sch-edit.md`).
-Scope in work: round 2, sch-edit slice 7.
+Scope sch-edit: slice 7 (annotation records only changed symbols and returns its messages, `schematic.replace`)
+reported at `1935be18`.
+Scope in work: round 2, sim `${OP:pin}`.
 
 
 ## Step 0: what each WIP commit held
@@ -38,12 +40,14 @@ Scope in work: round 2, sch-edit slice 7.
 
 ## Next three steps
 
-1. Round 2, sch-edit slice 7 (in work): the three items of 06:12 (annotate records only changed symbols, single
-   replace, annotate messages). The code is written in the session scratchpad and goes into the tree after slice 6.
-2. Round 2, sim: `${OP:pin}` (the pins of a simulation model, `SIM_LIB_MGR::CreateModel` and `SIM_MODEL::GetPins`
-   in `SCH_SYMBOL::ResolveTextVar`; without results a matching pin gives "--", another gives "?").
-3. Round 2, symbol-editor: the Remaining list of `docs/progress/symbol-editor.md` (Export Symbols to a library,
+1. Round 2, sim (in work): `${OP:pin}` (the pins of a simulation model, `SIM_LIB_MGR::CreateModel` and `SIM_MODEL::GetPins`
+   in `SCH_SYMBOL::ResolveTextVar`; without results a matching pin gives "--", another gives "?"). Two resolvers
+   need it: `sch/plot/resolve.rs` (the text-vars gate) has `${OP}` and `${OP:power}`, and
+   `sch/connectivity/text_vars.rs` (commands, netlists) has no `OP` token. No corpus file uses `${OP:pin}`: a fixture
+   with `kicad-cli sch export svg` as the oracle.
+2. Round 2, symbol-editor: the Remaining list of `docs/progress/symbol-editor.md` (Export Symbols to a library,
    library links, the library fields table, compare with the library), then the editor UI (order of 05:07).
+3. Round 2, the open items of footprint-assignment, design-blocks and sim in their progress files.
 
 Orchestrator order of 04:37 on 2026-11-19 (drive C under 40 GB): when no cargo process of the lane runs, after each
 `dev-next` merge that changes `Cargo.lock`, and at the start of each slice, delete the stale workspace artifacts of
@@ -90,7 +94,15 @@ the difference that remains.
 
 ## Last report
 
-Round 2, scope sch-edit, slice 6, at `a2d645c4` (`dev-next` `58b74277` merged, clean, no `Cargo.lock` change).
+Round 2, scope sch-edit, slice 7, at `1935be18` (`dev-next` `734b928a` merged, clean, no `Cargo.lock` change). The
+three items of 06:12: `schematic.annotate`, `annotation.clear` and `annotation.increment` record only the symbols that
+change; annotate and clear return their `REPORTER` messages; `schematic.replace` (`ReplaceAndFindNext`). Also
+`annotation.clear` with the selection scope skips a selected group's symbols, as `DeleteAnnotation` does. KiCad's
+own commit keeps unchanged items (its comparison is `#if 0`). `core-fuzz` 0 failures (qa 1,350 steps, demos 650);
+`sch-build` passed; reference tree clean. Tests: 1,510 passed, 0 failed, 2 ignored (engine library 1,385). Ledger:
+row 148 of `03-actions-sch.md` done, row 93 of `04-actions-common.md` partial (the app's Replace button is open).
+
+Before that: round 2, scope sch-edit, slice 6, at `a2d645c4` (`dev-next` `58b74277` merged, clean, no `Cargo.lock` change).
 `sheet.import`, `sheet.add_from_file`, `item.repeat` of sheets and tables, query `clipboard.copy_as_text`, one
 `LoadSheetFromFile` port shared with the design block placements. `core-fuzz` 0 failures (qa 1,350 steps, demos 650);
 `design-blocks` equal 59, different 0; `text-vars sch` 104,496 of 104,496 matched, reference tree clean. Tests: 1,506

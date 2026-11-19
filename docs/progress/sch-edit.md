@@ -37,7 +37,8 @@ Gate numbers of slice 7 (release xtask at `5cd8df18`; `a9e719c2` adds the clear 
 - `cargo xtask sch-build`: 44 calls, 50 items, 2 files; the port's annotation check 0 errors; netlist equal to
   `kicad-cli`'s; 5 of 5 nets; `kicad-cli sch erc` 0 violations; both upgrades equal.
 - `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing after the gates.
-- Tests: TESTS
+- Tests at `1935be18` (slice 7 with `dev-next` `734b928a` merged): `cargo test -j 4 --no-fail-fast -p kelvin-engine
+  -p kelvin-cli -p xtask`: 1,510 passed, 0 failed, 2 ignored (engine library 1,385).
 
 Decisions:
 

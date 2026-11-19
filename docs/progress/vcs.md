@@ -102,7 +102,7 @@ Snapshots judged by eye against `docs/design-bar.md` (2026-11-19, build of `e815
 
 ## Remaining, with reasons
 
-- Next vcs round, from the orchestrator's message of 2026-11-19 06:58 (lane shell now shows the marks of `tree_entry` and runs `run_menu` from the project tree, on `dev` `734b928a`; it added `vcs::Info::prefix`):
+- Next vcs round, from the orchestrator's message of 2026-11-19 06:58 (lane shell now shows the marks of `tree_entry` and runs `run_menu` from the project tree, on `dev` `734b928a`; it added `vcs::Info::prefix`). All four items are done (2026-11-19, lane interchange, see "Round 3: the project tree" below); the text stays for the record:
   1. The labels of `tree_entry` must be KiCad's strings exactly (`kicad/project_tree_pane.cpp`: "Add Project to Version Control...", "Other...").
   2. `Mark` needs the unchanged state (`KIGIT_COMMON::GIT_STATUS::GIT_STATUS_CURRENT`), which KiCad shows as a check mark.
   3. The menu needs the "Disable Git Integration" row, and the `git.enableGit` setting (`COMMON_SETTINGS::m_Git`) must be read.
@@ -137,3 +137,37 @@ The vcs share of the 984 engine tests: 54 (`vcs::tests` 27, `vcs::tests_remote` 
 
 History of the run: three earlier runs found test-expectation errors only (a wrong leap-day timestamp, a file count, a message split, CRLF from the global `core.autocrlf=true` of this machine, a bare repository HEAD, a 60 s limit on a clone). One code change followed from them: the history repository sets `core.autocrlf=false`, so a restore returns the bytes that a snapshot took.
 
+
+## Round 3: the project tree (2026-11-19)
+
+Source: `kicad/project_tree_pane.cpp` (`onRight`, `onGitRemoveVCS`), `kicad/project_tree.cpp` (the status images),
+`common/git/git_status_handler.cpp` (`ConvertStatus`).
+
+1. Labels of `tree_entry` are KiCad's: "Add Project to Version Control...", "Configure Default Remote...", "Commit
+   Project...", "Amend Last Commit...", "Push <branch> to <upstream>", "Pull from <upstream>", "Commit File...", the
+   branch names, "Other...", and "Disable Git Integration" / "Enable Git Integration". The test
+   `the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicads_version_control_rows` lists them.
+2. `Mark::Current` (`GIT_STATUS_CURRENT`, from the engine's `current`) shows as KiCad's check mark in the tree, in the
+   green of the theme (`c.wire`), with the help "Unchanged". Test `a_file_that_git_reports_unchanged_shows_the_check_mark`.
+3. The menu follows both settings. New engine functions `vcs::git_enabled` (`COMMON_SETTINGS::m_Git.enableGit`, key
+   `git.enableGit`), `vcs::integration_disabled` and `vcs::set_integration_disabled` (`m_GitIntegrationDisabled`, key
+   `git.integration_disabled` of the project's `.kicad_prl`, other local settings kept; test
+   `vcs::integration::tests::the_preference_is_stored_in_the_local_settings_and_nothing_else_changes`). With `enableGit`
+   off the panel binds no repository (`Info::git_off`), the tree has no mark and no Version Control submenu, and a file with
+   no other row pops up no menu (KiCad pops up only a menu that has items). With the integration disabled, `Info` is empty
+   as KiCad's released repository is: Add Project is on, the rest is off, and the last row reads "Enable Git Integration"
+   and is on (`vcs_can_remove = has_repo || disabled`). The row flips the preference and reads the repository again
+   (`State::vcs_toggle_integration`). Test `the_version_control_menu_follows_the_git_settings`.
+4. Row 140 of `12-programs.md` (and its twin in `14-unassigned.md`) is updated.
+
+Kept deviation: KiCad nests the branches in a "Switch to Branch" submenu; the shell's menu has one level, so the branches
+stand in the list after Commit File, as before. The help text of a branch row is the generic one ("Switch to a different
+branch"), not "Switch to branch <name>": the menu shows a help text only for a row that is off, and a branch row is never off.
+
+Gate: `cargo test --release -p kelvin-app -- manager_tests vcs`: 7 passed, 0 failed. `cargo test -p kelvin-engine --lib
+vcs::`: 75 passed, 0 failed, 2 ignored (the two secret-store tests). Snapshots, judged
+(`D:/kelvin/snaps/interchange-vcs/`, scripts `D:/kelvin/tmp/ic-vcs-snaps.sh` and `ic-vcs-fixture.sh`, copies of lane
+shell's with this lane's paths): `vcs-manager-files.png` (M on the board and on `pic_sockets.kicad_sch`, the arrow up on the
+schematic, A on `assembly.md`, the green check on `pic_programmer.kicad_sym`, all aligned in one column) and
+`vcs-manager-vcs-menu.png` (KiCad's labels, the separators of `onRight`, "Disable Git Integration" last). No fault against
+`docs/design-bar.md` found.

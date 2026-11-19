@@ -68,7 +68,7 @@ fn write_empty_project(dir: &Path, name: &str, symbols: &[String], footprints: &
 /// The text that `kicad-cli sch upgrade` writes for a file that Kelvin wrote. The upgrade job saves a sheet that it
 /// loads again outside the schematic's top-level sheets, so it never writes the top-level `(embedded_fonts ...)`
 /// token that `SCH_IO_KICAD_SEXPR::Format` anchors to the first top-level sheet.
-fn upgrade_view(text: &str) -> String {
+pub(crate) fn upgrade_view(text: &str) -> String {
     text.lines().filter(|line| *line != "\t(embedded_fonts no)").map(|line| format!("{line}\n")).collect()
 }
 

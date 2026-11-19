@@ -35,6 +35,13 @@ Scope in work: round 2, sch-edit.
 2. Round 2, text-vars: the Remaining list of `docs/progress/text-vars.md` (the label tokens left from slice 3).
 3. Round 2, symbol-editor: the Remaining list of `docs/progress/symbol-editor.md`.
 
+Orchestrator task for the round 2 sim slice (04:01 on 2026-11-19): settle the `legacy_pot` plot difference (the one
+different file of each schematic plot format in lane output's gates), state which side is wrong with the evidence, and
+correct it or name the lane that must. Found at 04:10: `D:/kelvin/oracle/plot/gen.sh` copies `*.lib` and `*.mod` since
+01:29, and the `default` oracle of all four formats was written again at 01:31 to 01:33; the oracle SVG now holds
+"pot" and "k=0.3 r=1k" twice each. The texts are no longer the cause: run the plot comparison of that one file and read
+the difference that remains.
+
 ## Last report
 
 Round 1, scope sim, slice 3, head `61b8d6fc`. `dev-next` (`8ec3e9ef`) is merged; it has no newer commit.

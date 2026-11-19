@@ -105,7 +105,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     true
 }
 
-fn units(s: &State) -> EdaUnits {
+pub(super) fn units(s: &State) -> EdaUnits {
     match s.doc.cursor.units {
         Units::Mm => EdaUnits::Mm,
         Units::Mil => EdaUnits::Mils,
@@ -208,14 +208,13 @@ pub fn overlay(s: &State, m: &Measure) -> Vec<El> {
     for (k, (label, at)) in labels.into_iter().enumerate() {
         out.push(text(label).key(format!("tick{k}")).font(ty::MICRO).color(color).pin(Some(at[0] - 2.0), Some(at[1] - 7.0), None, None));
     }
-    out.push(readout(s, origin, end, e));
+    out.push(readout(s, dimension_strings(origin, end, units).to_vec(), origin, end, e));
     out
 }
 
 /// `DrawTextNextToCursor` in the quadrant that `RULER_ITEM::ViewDraw` picks: away from the origin, and on the screen.
-fn readout(s: &State, origin: V2, end: V2, at: [f32; 2]) -> El {
+pub(super) fn readout(s: &State, strings: Vec<String>, origin: V2, end: V2, at: [f32; 2]) -> El {
     let c = &s.theme.c;
-    let strings = dimension_strings(origin, end, units(s));
     let width = 132.0;
     let height = LINE_PITCH * strings.len() as f32 + 8.0;
     let pref = [if end.y < origin.y { -1 } else { 1 }, if end.x < origin.x { 1 } else { -1 }];

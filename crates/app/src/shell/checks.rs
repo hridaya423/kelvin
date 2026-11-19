@@ -173,7 +173,22 @@ fn progress(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     )
 }
 
-fn violation_row(s: &State, v: &Violation, c: &Colors) -> El {
+fn group_row(s: &State, first: u32, count: u32, c: &Colors) -> El {
+    let title = s.doc.violations.iter().find(|v| v.id == first).map(|v| v.rule.clone()).unwrap_or_default();
+    row().key(format!("checks-group-{first}"))
+        .h(space::ROW_H)
+        .px(space::ROW_PAD)
+        .gap(10.0)
+        .items_end()
+        .pb(2.0)
+        .role("heading")
+        .label(format!("{title}, {count}"))
+        .child(text(title).font(ty::LABEL_STRONG).color(c.ink).truncate().shrink())
+        .child(spacer())
+        .child(text(count.to_string()).font(ty::FIGURE).color(c.ink_muted))
+}
+
+fn violation_row(s: &State, v: &Violation, detail: &str, c: &Colors) -> El {
     let id = v.id;
     let selected = s.ui.selected_violation == Some(id);
     row().key(row_key(id))
@@ -185,13 +200,14 @@ fn violation_row(s: &State, v: &Violation, c: &Colors) -> El {
         .fill(if selected { c.accent_wash } else { Color::TRANSPARENT })
         .motion(motion::FAST)
         .cursor(Cursor::Pointer)
+        .focusable(true)
+        .label(format!("{}, {}", v.rule, subject(s, v)))
         .on_press(move |s: &mut State| s.travel_to_violation(id))
         .on_secondary_press(move |s: &mut State, at, _| edit::marker_menu(s, id, [at.x, at.y]))
         .help(v.message.clone())
         .child(el().size(10.0, 10.0).center().child(severity_mark(v.severity, c)))
-        .child(text(v.rule.clone()).font(ty::LABEL).color(if v.severity == Severity::Exclusion { c.ink_muted } else { c.ink }).truncate().shrink())
-        .child(spacer())
-        .child(text(subject(s, v)).font(ty::LABEL).color(c.ink_muted).truncate().max_w(120.0))
+        .child(text(subject(s, v)).font(ty::LABEL_STRONG).color(if v.severity == Severity::Exclusion { c.ink_muted } else { c.ink }).truncate().w(54.0))
+        .child(text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).truncate().shrink())
 }
 
 /// The reference of the symbol or footprint that the first item belongs to, else the first item's description.
@@ -250,9 +266,10 @@ fn list_row(s: &State, i: usize) -> El {
     let c = &s.theme.c;
     match s.checks.rows[i] {
         Row::Marker(id) => match s.doc.violations.iter().find(|v| v.id == id) {
-            Some(v) => violation_row(s, v, c),
+            Some(v) => violation_row(s, v, s.checks.row_text.get(i).map_or("", String::as_str), c),
             None => el().h(space::ROW_H),
         },
+        Row::Group { first, count } => group_row(s, first, count, c),
         Row::Ignored(index) => ignored_row(s, index, c),
     }
 }
@@ -260,6 +277,7 @@ fn list_row(s: &State, i: usize) -> El {
 fn list_key(s: &State, i: usize) -> String {
     match s.checks.rows[i] {
         Row::Marker(id) => row_key(id),
+        Row::Group { first, .. } => format!("checks-group-{first}"),
         Row::Ignored(index) => format!("checks-ignored-{index}"),
     }
 }
@@ -387,6 +405,12 @@ pub fn scene(s: &mut State, name: &str) {
             s.show_page(Section::Ignored);
         }
         "detail" | "comment" | "excluded" | "menu" => marked(s, name),
+        "drc" => {
+            s.set_view(super::View::Board);
+            s.run(Action::RunDrc);
+            s.wait_for_check();
+            s.ui.selected_violation = s.doc.violations.first().map(|v| v.id);
+        }
         _ => {}
     }
 }
@@ -402,7 +426,7 @@ fn marked(s: &mut State, name: &str) {
             s.toggle_severity(RPT_SEVERITY_EXCLUSION);
             edit::exclude(s, id, "Checked by hand on the bench");
         }
-        "menu" => edit::marker_menu(s, id, [40.0, 160.0]),
+        "menu" => edit::marker_menu(s, id, [1190.0, 190.0]),
         _ => {}
     }
 }

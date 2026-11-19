@@ -31,7 +31,7 @@ pub struct Preview {
 /// them, without a drawing sheet, framed as `fitOnDrawArea` frames it. `None` when the unit and body style draw nothing.
 pub fn symbol_preview(lib: &LibSymbol, unit: i32, body_style: i32, size: (u32, u32)) -> Option<Preview> {
     let mut camera = None;
-    let drawn = symbol_scene(lib, unit, body_style, |min, max| {
+    let drawn = symbol_scene(lib, unit, body_style, |_| {}, |min, max| {
         let mut fitted = Camera::fit(min, max, size, 0.0);
         fitted.pixels_per_nm /= 1.2;
         camera = Some(fitted);
@@ -51,19 +51,20 @@ const EDITOR_FIT_PIXELS: f64 = 700.0;
 
 /// The symbol at the origin as the symbol editor draws it: the preview's schematic, without a drawing sheet. `None` when
 /// the unit and body style draw nothing.
-pub fn symbol_editor_scene(lib: &LibSymbol, unit: i32, body_style: i32) -> Option<SymbolScene> {
-    symbol_scene(lib, unit, body_style, |min, max| f64::from((max.x - min.x).max(max.y - min.y)) / EDITOR_FIT_PIXELS)
+pub fn symbol_editor_scene(lib: &LibSymbol, unit: i32, body_style: i32, style: impl FnOnce(&mut SchRenderSettings)) -> Option<SymbolScene> {
+    symbol_scene(lib, unit, body_style, style, |min, max| f64::from((max.x - min.x).max(max.y - min.y)) / EDITOR_FIT_PIXELS)
 }
 
 /// Builds the scene twice: the first pass finds the box of the drawing, the second draws with the world size of a pixel
 /// that `world_per_pixel` gives for the box.
-fn symbol_scene(lib: &LibSymbol, unit: i32, body_style: i32, world_per_pixel: impl FnOnce(V2, V2) -> f64) -> Option<SymbolScene> {
+fn symbol_scene(lib: &LibSymbol, unit: i32, body_style: i32, style: impl FnOnce(&mut SchRenderSettings), world_per_pixel: impl FnOnce(V2, V2) -> f64) -> Option<SymbolScene> {
     let schematic = symbol_schematic(lib, unit, body_style);
     let mut context = SheetContext::new(&schematic, 0, &[]);
     context.drawing_sheet = DrawingSheet::empty_sheet();
     let schematic_settings = SchematicSettings::default();
     let connectivity = Connectivity::defaults(&schematic_settings);
     let mut settings = SchRenderSettings::editor(&schematic_settings);
+    style(&mut settings);
     settings.show_page_limits = false;
     let first = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity);
     let (min, max) = first.bounds?;

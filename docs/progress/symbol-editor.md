@@ -249,6 +249,71 @@ The orchestrator sent the slice back for four points. The answers, before the co
    what to do. The broken-library state keeps its block in the tree, and also uses this form on the stage when the
    user opens a symbol of that library.
 
+Built in the correction round (`symbol_editor/side.rs` replaces the card):
+
+- Colours: `symbol_editor_scene` takes a closure over `SchRenderSettings`; the view passes `sheet_colors( ui.layer_colors,
+  theme.c )` and `apply_appearance( ui.eeschema )`, the inputs of the sheet scene. The canvas is the shell's ground with
+  the Kelvin body, pin and field colours, in the open and the missing state alike; Cycle Layer Colours rebuilds it.
+- Zoom: the box of the unit with its fields grows by 1.48 about its centre (`zoom_fit_box`, from `doZoomFit`) before
+  `Canvas::fit`; Zoom to Fit uses the same box. `Device.kicad_sym` confirms the oracle for the texts: Reference `(at 2.032 0 90)`,
+  Value `(at 0 0 90)`, 1.27 mm, so the two "R" are KiCad's.
+- Side panel (right, where the inspector is): symbol name, library and kind (derived from, power); unit and body style
+  steppers (PageUp and PageDown step the unit from the filter); a Save button with its keys, only when the library holds
+  changes; Fields (every field with its text, "Empty" and "hidden" marked, an edit in place: press the row or Tab from
+  the filter, Enter commits through `lib_field.set` and returns to the filter, Escape restores, Tab and Shift+Tab move
+  to the next and previous field and past the last return to the filter, leaving the field commits, an engine refusal
+  keeps the text and shows the reason under the row; "Add field" opens the `lib_field.set` form); Properties (keywords,
+  footprint filters, "Edit properties" opens `lib_symbol.set_properties`); Pins of the shown unit (number, name, type;
+  virtual rows; "Edit pins" opens `lib_symbol.pin_table`). The forms start with `library` and `symbol` of the open
+  symbol. The "Edited" label of the card went: the identity dot, the status bar and the Save button say it.
+- Tests: `a_field_edit_commits_through_lib_field_set_and_a_refusal_keeps_the_typed_text`,
+  `the_pins_of_the_shown_unit_are_listed_in_number_order`.
+
+Snapshots judged (`D:/kelvin/symbol-editor/ui/snaps/`, 1440x900, 1x): `symbol-empty`, `symbol-open`, `symbol-units`,
+`symbol-filter`, `symbol-no-match`, `symbol-missing`, `symbol-broken`, `symbol-edited`, `symbol-field`,
+`symbol-field-error`. Faults found and corrected in this round: a panic of the pin list height (`clamp` with min above
+max) and of the pin list without `growth`; group labels 4 px left of the rows (own label at 12 px); the pin number
+column too wide; an empty pin name read as a hole (now a dash); the refusal text began with "argument `text`:" (the
+reason alone shows). `design-slop` audit: no gradient, glow, pill, icon card or fake proof; the one filled element is
+Save. Not judged: the light theme, a symbol with body styles, a symbol of hundreds of pins, the focus ring of the
+field input (a snapshot cannot hold focus), a window under 900 px high.
+
+### Oracle check of the picture (2026-11-19 20:25)
+
+`kicad-cli sym export svg` on a private copy of `Device.kicad_sym` (`D:/kelvin/symbol-editor/oracle/out-R`, `out-LM358`;
+the copy of `Amplifier_Operational.kicad_sym` for `LM358`) gives the picture KiCad draws:
+
+- `R`: the page is 5.0292 x 10.0584 mm, the unit with its fields (the KiCad box of `GetUnitBoundingBox`); the body is a
+  rectangle 2.032 x 5.08 mm at x 0.5433, y 2.4892, stroke 0.254 mm; the two pins are 1.27 mm long, stroke 0.1524 mm;
+  the Reference text is vertical (`rotate(-90 ...)`) at x 3.5913 with font-size 1.6933 (a 1.27 mm text at KiCad's 4/3
+  SVG scale). So the two "R" are as large as the body is wide, in KiCad too. The ratio of the Reference text height
+  to the body width is 1.27 : 2.032 in the oracle and in Kelvin.
+- `LM358`: the three unit files (`LM358_unit1..3.svg`) hold the same ordering of fields as Kelvin's unit 1 and 2 views;
+  unit 3 (power) shows its two pins only.
+
+Kelvin's picture matches on the sizes and positions of body, pins and fields; the colours differ on purpose (one
+palette for the whole app, see the correction above).
+
+### UI slice 2: select, move and draw tools of the symbol view (2026-11-19 20:30)
+
+The user's task: after the user opened a symbol and read it, change the drawing. Who: a hardware engineer who fixes a
+symbol that does not match a datasheet (a moved pin, a body too small, a missing label, a new pin), mostly in a symbol
+of a user library or a copy of a stock symbol. How often: the field edit of slice 1 is the common edit; shape edits
+come a few times per symbol, and pin edits (add, move, rename) are the largest part of them. Shortest path: point at
+an item and it highlights; press to select it; drag to move it (the grid snaps the move); Delete removes it; R rotates
+and X mirrors the selection. To add: press the tool key (P pin, R rectangle, C circle, A arc, L polyline, T text),
+press on the canvas, and the item appears at the grid point; Escape leaves the tool. Every edit is one engine command
+(`lib_item.move`, `lib_item.rotate`, `lib_item.mirror`, `lib_item.delete`, `lib_pin.add`, `lib_shape.add`,
+`lib_text.add`), so Undo and the Save button already work; the pin list of the side panel follows the selection and
+the selection follows the pin list.
+
+States to design: nothing selected (side panel as in slice 1, hint line in the status bar), item hovered (highlight),
+item selected (the highlight, and the side panel names the item: "Pin 3 · IN+", "Rectangle", "Text"), several selected
+(count), moving (the items follow the pointer; the status bar shows the offset), a draw tool active (cursor and a
+status hint that names the next press), a refusal of the engine (the reason in the status bar, the drawing unchanged),
+the library symbol read-only (a derived symbol or a locked library: the tools stay off and the status bar names why),
+a symbol with 500 pins (hit test and highlight stay fast).
+
 ## Remaining
 
 - The pin table's grid (grouping by name, the unit, body style and selection filters, "Export only shown pins", the

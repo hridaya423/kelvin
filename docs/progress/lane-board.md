@@ -71,6 +71,17 @@ lane takeover, 2026-11-19 16:52: session model `claude-sonnet-5-5`, branch `t3/f
 - Tests on `de45f251` (merged `dev-next` `69b5ac05`): engine, cli and xtask debug 1,531 passed, 0 failed, 2 ignored (engine library 1,406 in 124.8 s); app release 99 passed, 0 failed.
 - Next, in order: the drawing tools (the app has none: line, arc, circle, rectangle, text, dimension, zone, via, footprint), then router leftovers (size menu, layer pair, differential pairs, settings dialog, break track), then (c) the `pcbnew` Python oracle for rebuilt tuning patterns.
 
+Report, 2026-11-19 20:40, head `2913d883` (merge of `dev-next` at `e5620ea4`, then one commit):
+
+- Tests, release only (disk rule of 19:26): engine, cli and xtask `cargo test -j 4 --release --no-fail-fast`: 1,534 passed, 0 failed (engine library 1,409 in 114.9 s, including `the_net_of_the_start_item_is_highlighted_until_the_route_ends`); app `cargo test -j 4 --release -p kelvin-app`: 99 passed, 0 failed.
+- Net highlight: `TOOL_BASE::highlightNets` was missing from the port. Added (`RouterTool::highlight`, `RouteStep.nets`); the app sets the highlighted net during a route or drag and restores the earlier one only when it was the same net.
+- Preview: marked solids (`PreviewShape::Solid`); collisions use the theme's warning colour, because the error colour looked like the top copper layer in the first snapshot.
+- Scenes: `route-tool`, `route-shove`, `route-highlight`, `route-drag`, `route-drag-free`, `footprint-edit-library` each reach their state under the plain `--snap --scene` command. Judged: `D:/kelvin/snaps/board/route-tool-1x.png`, `route-shove-1x.png`, `route-highlight-1x.png`, `route-drag-1x.png`, `route-drag-free-1x.png`, `footprint-edit-library-1x.png`. Faults corrected: highlight scene showed no collision (now ends on a pad of another net); shove scene showed only loop removal (now searches for a head that pushes a track). Fault left: no snapshot shows a pushed track of a real shove on this board.
+- Zone refill: KiCad refills only when `m_AutoRefillZones` is on and its default is off; Kelvin equals the default, so the old track keeps a clearance hole in the GND zone after a drag. Written in `router-board.md`.
+- `footprint-menu-file` and `footprint-edited`: 10 of 10 and 10 of 10 wrote their PNG within 120 s in release (one at a time). The debug hang of 4 of 4 runs is not reproduced and its cause is unknown: the debug profile is out of use (disk floor), so I could not run it again. The scene differs from `footprint-menu` only in its query. I record this as open, not as fixed.
+- Disk: `C:/kelvin-build/target-board/debug` deleted; drive C 55 GB free at 20:35.
+- Next: the drawing tools (`docs/progress/draw-board.md` has the UX notes; the code is not written yet), then the router leftovers, then the `pcbnew` oracle.
+
 ## Earlier reports
 
 generators and pcb-edit, 2026-11-19 06:10: `dev-next` `6b9754c3` merged at `3d56ade0` (no conflict, `Cargo.lock` unchanged); tested head `3d56ade0`.

@@ -65,7 +65,7 @@ pub fn open(path: &Path, look: Look, waker: Option<Waker>) -> Result<Opened, Str
     let parse_ms = started.elapsed().as_secs_f64() * 1000.0;
     let started = Instant::now();
     let sheet_scene = match (engine.design().schematic.as_ref(), sheets.as_mut()) {
-        (Some(schematic), Some(sheets)) => Some(sheets.build(schematic, look.sheet_colors, &look.eeschema)),
+        (Some(_), Some(sheets)) => Some(sheets.build(engine.design(), look.sheet_colors, &look.eeschema)),
         _ => None,
     };
     let scene_ms = started.elapsed().as_secs_f64() * 1000.0;

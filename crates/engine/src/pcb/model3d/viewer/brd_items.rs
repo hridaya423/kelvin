@@ -14,7 +14,6 @@ use crate::geom::trigo::{calc_arc_center, rotate_point_around};
 use crate::geom::V2;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::dimension::Dimension;
-use crate::pcb::export::vrml::layer_contours::{pad_solder_mask_expansion, pad_solder_paste_margin};
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_polygons::pad_effective_polygon;
@@ -358,10 +357,10 @@ impl BoardAdapter {
             }
             let margin = match layer {
                 F_MASK | B_MASK => {
-                    let expansion = pad_solder_mask_expansion(&self.board, footprint, pad, layer);
+                    let expansion = pad.solder_mask_expansion(&self.board, Some(footprint), layer);
                     V2::new(expansion, expansion)
                 }
-                F_PASTE | B_PASTE => pad_solder_paste_margin(&self.board, footprint, pad, layer),
+                F_PASTE | B_PASTE => pad.solder_paste_margin(&self.board, Some(footprint), layer),
                 _ => V2::new(0, 0),
             };
             self.create_pad_with_margin(fp_index, pad_index, container, layer, margin);

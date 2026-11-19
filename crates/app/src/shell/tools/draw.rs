@@ -1,314 +1,524 @@
-// Port of KiCad 10.0.8 eeschema/tools/symbol_editor_drawing_tools.cpp (DrawShape: a rectangle and a circle take two
-// points, an arc three, lines as many as the user clicks, a double click or Enter ends them; PlacePin and PlaceText
-// place one item at the snapped cursor), with the preview items that those tools show. The tool stays after each item,
-// as KiCad's does; Escape drops the points, and a second Escape leaves it.
+// Port of KiCad 10.0.8 pcbnew/tools/drawing_tool.cpp (DrawLine, DrawRectangle, DrawCircle, DrawArc, drawShape and
+// drawArc: the clicks, the cancel and delete-last-point steps, the width keys, the 45-degree limit of a rectangle and
+// a circle), common/preview_items/two_point_assistant.cpp (the readout) and common/preview_items/arc_geom_manager.cpp
+// (the arc posture), over the `board.add_*` commands of the engine.
 
+use kelvin_engine::core::Call;
+use kelvin_engine::core::pcb_draw::{arc_geometry, line_thickness};
 use kelvin_engine::geom::V2;
-use kelvin_engine::kiid::Kiid;
-use rune::{Drag, El, Key, LineCap, Phase, Shape, Tx, canvas};
-use serde_json::json;
+use kelvin_engine::geom::geometry_utils::get_vector_snapped45;
+use kelvin_engine::libeval::units::EdaUnits;
+use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::pcb::layer::PcbLayerId;
+use kelvin_engine::pcb::shape::{Shape as BoardShape, ShapeType};
+use kelvin_engine::pcb::trigo::{EdaAngle, rotate_point_about};
+use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas};
+use serde_json::{Value, json};
 
 use super::super::keymap::Action;
+use super::super::model::LayerId;
 use super::super::{State, View};
 use super::grid::{self, Anchor, Snapper};
-use super::{Active, screen, world};
+use super::measure::{dimension_label, readout, units};
+use super::select::DRAG_SLOP;
+use super::{Active, editor, screen, world};
 
-const DRAG_SLOP: f32 = 4.0;
-/// The length of a new pin, 100 mils, in internal units, and the default line width, 10 mils, that the preview draws.
-const PIN_LENGTH: i32 = 25_400;
-const ARC_STEPS: usize = 48;
-const LINE_WIDTH: f64 = 2_540.0;
+/// `DRAWING_TOOL::WIDTH_STEP`: 0.1 mm.
+const WIDTH_STEP: i32 = 100_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
-    Pin,
+    Line,
     Rectangle,
     Circle,
     Arc,
-    Polyline,
-    Text,
 }
 
 impl Kind {
-    pub fn action(self) -> Action {
+    fn action(self) -> Action {
         match self {
-            Kind::Pin => Action::PlacePin,
+            Kind::Line => Action::DrawLine,
             Kind::Rectangle => Action::DrawRectangle,
             Kind::Circle => Action::DrawCircle,
             Kind::Arc => Action::DrawArc,
-            Kind::Polyline => Action::DrawLines,
-            Kind::Text => Action::PlaceText,
         }
     }
 
-    /// The points that end the item; a polyline has no count and ends on a double click or Enter.
-    fn points(self) -> Option<usize> {
+    fn command(self) -> &'static str {
         match self {
-            Kind::Pin | Kind::Text => Some(1),
-            Kind::Rectangle | Kind::Circle => Some(2),
-            Kind::Arc => Some(3),
-            Kind::Polyline => None,
+            Kind::Line => "board.add_line",
+            Kind::Rectangle => "board.add_rectangle",
+            Kind::Circle => "board.add_circle",
+            Kind::Arc => "board.add_arc",
+        }
+    }
+
+    fn first(self) -> &'static str {
+        match self {
+            Kind::Line | Kind::Rectangle => "click the first point",
+            Kind::Circle | Kind::Arc => "click the centre",
         }
     }
 }
 
+/// The state of the tool loop: the points that are placed (`twoPointMgr`'s origin, or the centre and the start of the
+/// arc), the cursor, the segments of a line chain, and the posture of `ARC_GEOM_MANAGER`.
 pub struct Draw {
     kind: Kind,
-    points: Vec<V2>,
-    cursor: Option<(V2, Option<Anchor>)>,
     snapper: Snapper,
+    cursor: Option<(V2, Option<Anchor>)>,
+    points: Vec<V2>,
+    /// The end that follows the cursor, in the document's coordinates.
+    end: V2,
+    /// `aCommittedGraphics`: the segments of the chain that are committed.
+    segments: Vec<(V2, V2)>,
+    clockwise: bool,
+    locked: bool,
+    /// `m_stroke`'s width after the width keys, for the layer that it was set on.
+    width: Option<(LayerId, i32)>,
 }
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, points: Vec::new(), cursor: None, snapper: Snapper::default() }
+        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, segments: Vec::new(), clockwise: false, locked: false, width: None }
     }
 
-    /// A tool in a given state, for the snapshot scenes.
-    pub fn rigged(kind: Kind, points: Vec<V2>, cursor: V2) -> Draw {
-        Draw { kind, points, cursor: Some((cursor, None)), snapper: Snapper::default() }
-    }
-
-    pub fn kind(&self) -> Kind {
-        self.kind
-    }
-
-    /// Whether an item is under way, so that Escape drops it before it leaves the tool.
-    pub fn drawing(&self) -> bool {
+    pub fn started(&self) -> bool {
         !self.points.is_empty()
     }
 
-    /// What the next click does, for the status strip.
-    pub fn hint(&self) -> &'static str {
-        match (self.kind, self.points.len()) {
-            (Kind::Pin, _) => "click to place a pin; it faces the body",
-            (Kind::Text, _) => "click where the text goes",
-            (Kind::Rectangle, 0) => "click the first corner",
-            (Kind::Rectangle, _) => "click the opposite corner",
-            (Kind::Circle, 0) => "click the centre",
-            (Kind::Circle, _) => "click a point on the circle",
-            (Kind::Arc, 0) => "click the start",
-            (Kind::Arc, 1) => "click a point on the arc",
-            (Kind::Arc, _) => "click the end",
-            (Kind::Polyline, 0) => "click the first point",
-            (Kind::Polyline, _) => "click the next point; double-click or press Enter to end",
-        }
+    fn reset(&mut self) {
+        self.points.clear();
+        self.segments.clear();
+        self.clockwise = false;
+        self.locked = false;
     }
 }
 
-/// The tool that the key or the menu starts, in the symbol view with a symbol that has a drawing to change.
+fn draw(s: &mut State) -> Option<&mut Draw> {
+    match &mut s.tools.active {
+        Some(Active::Draw(d)) => Some(d),
+        _ => None,
+    }
+}
+
+/// `PCB_ACTIONS::drawLine` and the other drawing actions: pushes the tool on the board. A drawing tool replaces the
+/// tool that is on the stack.
 pub fn start(s: &mut State, kind: Kind) {
-    if s.ui.view != View::Symbol || s.symbol_editor.open.is_none() {
+    if s.ui.view != View::Board || s.engine.is_none() {
         return;
     }
-    if let Some(reason) = s.symbol_drawing_locked() {
-        s.toast("The drawing is not editable", reason, false);
+    if let Some(d) = draw(s) {
+        if d.kind != kind {
+            *d = Draw::new(kind);
+        }
         return;
     }
+    super::selection_tool(s);
     s.tools.select.cancel();
     s.tools.active = Some(Active::Draw(Draw::new(kind)));
 }
 
-fn snap(s: &mut State, point: [f32; 2], mods: rune::Mods) -> V2 {
-    let at = world(s, point);
-    let Some(Active::Draw(d)) = s.tools.active.as_mut() else { return at };
-    let mut snapper = d.snapper;
-    let (pos, anchor) = grid::best_snap(s, at, mods, &mut snapper, &|_| true);
-    if let Some(Active::Draw(d)) = s.tools.active.as_mut() {
-        d.snapper = snapper;
-        d.cursor = Some((pos, anchor));
-    }
-    pos
+/// The layer that a shape commits on, and the width that it takes: `m_layer` and `m_stroke`.
+fn layer(s: &State, d: &Draw) -> Option<(String, i32)> {
+    let row = s.doc.layer(s.doc.active_layer)?;
+    let base = || line_thickness(s.engine.as_ref().and_then(|e| e.project.as_ref()), PcbLayerId(i32::from(row.id.0)));
+    let width = d.width.filter(|(id, _)| *id == row.id).map_or_else(base, |(_, width)| width);
+    Some((row.name.clone(), width))
 }
 
-pub fn moved(s: &mut State, point: [f32; 2], mods: rune::Mods) -> bool {
-    snap(s, point, mods);
+/// `drawShape`'s constraint of the end: a rectangle and a circle follow the cursor directly, and keep to 45 degrees
+/// while Ctrl is held; a line and an arc follow `GetAngleSnapMode`, whose default is direct, and Ctrl ends the limit.
+fn constrained(d: &Draw, at: V2, mods: Mods) -> V2 {
+    match d.points.first() {
+        Some(&origin) if matches!(d.kind, Kind::Rectangle | Kind::Circle) && mods.cmd => origin + get_vector_snapped45(at - origin, d.kind == Kind::Rectangle),
+        _ => at,
+    }
+}
+
+fn degrees(v: V2) -> f64 {
+    EdaAngle::from_vector(f64::from(v.x), f64::from(v.y)).0.rem_euclid(360.0)
+}
+
+/// `ARC_GEOM_MANAGER::GetSubtended`.
+fn subtended(start: f64, end: f64, clockwise: bool) -> f64 {
+    let mut angle = end - start;
+    if end <= start {
+        angle += 360.0;
+    }
+    if clockwise {
+        angle -= 360.0;
+    }
+    -angle
+}
+
+/// `ARC_GEOM_MANAGER::setEnd`: the posture follows the cursor until the arc is 90 degrees wide, then it stays.
+fn follow_arc(d: &mut Draw) {
+    let [origin, start] = d.points[..] else { return };
+    let (start, end) = (degrees(start - origin), degrees(d.end - origin));
+    if !d.locked {
+        let mut ccw = end - start;
+        if end <= start {
+            ccw += 360.0;
+        }
+        let cw = (ccw - 360.0).abs();
+        if ccw.min(cw) >= 90.0 {
+            d.locked = true;
+        } else {
+            d.clockwise = cw < ccw;
+        }
+    } else if subtended(start, end, d.clockwise).abs() < 90.0 {
+        d.locked = false;
+    }
+}
+
+/// The pointer over the canvas: the cursor snaps and the end follows it.
+pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
+    let mut snapper = draw(s).map(|d| d.snapper).unwrap_or_default();
+    let (cursor, anchor) = grid::best_snap(s, world(s, point), mods, &mut snapper, &|_| true);
+    let at = editor(s).mirror(s, cursor);
+    let Some(d) = draw(s) else { return false };
+    d.snapper = snapper;
+    d.cursor = Some((cursor, anchor));
+    d.end = constrained(d, at, mods);
+    if d.kind == Kind::Arc {
+        follow_arc(d);
+    }
     true
 }
 
-/// A click adds a point; a press and a drag of a rectangle or a circle ends it on the release. A double click ends lines.
-pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
-    let at = snap(s, [d.x, d.y], tx.mods());
-    let Some(Active::Draw(draw)) = s.tools.active.as_mut() else { return };
-    let dragged = d.dx.hypot(d.dy) > DRAG_SLOP;
-    let two_point = draw.kind.points() == Some(2);
+/// A click places a point; the click that completes a shape commits it. Dragging does nothing, as `drawShape` takes
+/// clicks only.
+pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     match d.phase {
-        Phase::Down => {
-            if draw.points.last() != Some(&at) {
-                draw.points.push(at);
+        Phase::Down => {}
+        Phase::Move => {
+            moved(s, [d.x, d.y], mods);
+        }
+        Phase::Up if d.cancelled() => {}
+        Phase::Up => {
+            moved(s, [d.x, d.y], mods);
+            if d.dx.hypot(d.dy) <= DRAG_SLOP {
+                click(s, d.clicks >= 2);
             }
         }
-        Phase::Move => {}
-        Phase::Up if d.cancelled() => {}
-        Phase::Up if two_point && dragged && draw.points.len() == 1 => draw.points.push(at),
-        Phase::Up if draw.kind == Kind::Polyline && d.clicks >= 2 => {
-            finish(s, tx);
-            return;
+    }
+}
+
+/// Whether an existing shape has an end at `at`: `grid.GetSnapped()` is a `PCB_SHAPE` there.
+fn on_shape_end(s: &State, at: V2) -> bool {
+    let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return false };
+    board.drawings.iter().any(|item| matches!(item, Drawing::Shape(shape) if shape.base.start == at || shape.base.end == at))
+}
+
+fn click(s: &mut State, double: bool) {
+    let Some(d) = draw(s) else { return };
+    let (kind, end) = (d.kind, d.end);
+    let snapped = d.cursor.is_some_and(|(_, anchor)| anchor.is_some());
+    let Some(&origin) = d.points.first() else {
+        d.points.push(end);
+        return;
+    };
+    match kind {
+        Kind::Line => {
+            if end == origin || double {
+                d.reset();
+                return;
+            }
+            let closing = snapped && on_shape_end(s, end);
+            commit(s, json!({ "start": at_json(origin), "end": at_json(end) }));
+            let Some(d) = draw(s) else { return };
+            d.segments.push((origin, end));
+            if closing {
+                d.reset();
+            } else {
+                d.points = vec![end];
+            }
         }
-        Phase::Up => return,
-    }
-    if draw.kind.points() == Some(draw.points.len()) {
-        finish(s, tx);
+        Kind::Rectangle | Kind::Circle => {
+            if end == origin {
+                d.reset();
+                return;
+            }
+            let args = if kind == Kind::Rectangle { json!({ "start": at_json(origin), "end": at_json(end) }) } else { json!({ "center": at_json(origin), "point": at_json(end) }) };
+            d.reset();
+            commit(s, args);
+        }
+        Kind::Arc if d.points.len() == 1 => {
+            if end != origin {
+                d.points.push(end);
+                d.locked = false;
+            }
+        }
+        Kind::Arc => {
+            let start = d.points[1];
+            if degrees(end - origin) == degrees(start - origin) {
+                return;
+            }
+            let args = json!({ "center": at_json(origin), "start": at_json(start), "end": at_json(end), "clockwise": !d.clockwise });
+            d.reset();
+            commit(s, args);
+        }
     }
 }
 
-/// Enter ends lines.
-pub fn on_key(s: &mut State, key: &Key, tx: &mut Tx) -> bool {
-    let Some(Active::Draw(draw)) = &s.tools.active else { return false };
-    if *key != Key::Enter || draw.kind != Kind::Polyline {
-        return false;
-    }
-    finish(s, tx);
-    true
+fn at_json(p: V2) -> Value {
+    json!([p.x, p.y])
 }
 
-/// Escape drops the points of the item under way, else leaves the tool.
+/// `commit.Add( graphic ); commit.Push( ... )`: one command, one undo step, on the active layer.
+fn commit(s: &mut State, mut args: Value) {
+    let Some(Active::Draw(d)) = &s.tools.active else { return };
+    let Some((name, width)) = layer(s, d) else { return };
+    let kind = d.kind;
+    let overridden = d.width.is_some_and(|(id, _)| id == s.doc.active_layer);
+    args["layer"] = json!(name);
+    if overridden {
+        args["width"] = json!(width);
+    }
+    s.engine_call(Call { command: kind.command().into(), args });
+}
+
+/// Escape: a shape that is started ends and the tool stays; a second Escape leaves the tool.
 pub fn cancel(s: &mut State) {
-    match s.tools.active.as_mut() {
-        Some(Active::Draw(draw)) if draw.drawing() => draw.points.clear(),
+    match draw(s) {
+        Some(d) if d.started() => d.reset(),
         _ => s.tools.active = None,
     }
 }
 
-fn library(p: V2) -> [i64; 2] {
-    [i64::from(p.x) * 100, i64::from(p.y) * 100]
-}
-
-/// The direction from the connection point of a new pin to the body: toward the middle of the drawing.
-fn facing(s: &State, at: V2) -> &'static str {
-    let Some((lo, hi)) = s.symbol_editor.extent else { return "right" };
-    let (dx, dy) = (at.x - (lo.x + hi.x) / 2, at.y - (lo.y + hi.y) / 2);
-    match (dx.abs() >= dy.abs(), dx < 0, dy < 0) {
-        (true, true, _) => "right",
-        (true, false, _) => "left",
-        (false, _, true) => "down",
-        (false, _, false) => "up",
-    }
-}
-
-/// The points collected so far become one engine command; the tool keeps running.
-fn finish(s: &mut State, tx: &mut Tx) {
-    let Some(Active::Draw(draw)) = s.tools.active.as_mut() else { return };
-    let (kind, points) = (draw.kind, std::mem::take(&mut draw.points));
-    if kind != Kind::Text {
-        commit(s, kind, points);
+/// `deleteLastPoint`: a line chain goes back one committed segment, an arc one point; a shape with nothing to take back
+/// ends.
+fn delete_last_point(s: &mut State) {
+    let Some(d) = draw(s) else { return };
+    if !d.started() {
         return;
     }
-    if let Some(&at) = points.first() {
-        s.open_symbol_form("lib_text.add", tx);
-        if let Some(form) = s.palette.form.as_mut() {
-            form.preset_point("at", library(at));
+    match d.kind {
+        Kind::Line if d.segments.last().is_some() => {
+            let (origin, end) = d.segments.pop().expect("a segment was just seen");
+            d.points = vec![origin];
+            d.end = end;
+            s.history(false);
         }
+        Kind::Arc if d.points.len() > 1 => {
+            d.points.pop();
+            d.locked = false;
+        }
+        _ => d.reset(),
     }
 }
 
-/// Adds the item that `points` describe to the open symbol and selects it.
-pub(super) fn commit(s: &mut State, kind: Kind, mut points: Vec<V2>) {
-    if kind == Kind::Polyline {
-        points.dedup();
-    }
-    if points.len() < 2 && !matches!(kind, Kind::Pin | Kind::Text) {
-        return;
-    }
-    let id = Kiid::random();
-    let nm: Vec<[i64; 2]> = points.iter().map(|&p| library(p)).collect();
-    let done = match kind {
-        Kind::Pin => {
-            let (unit, body_style) = (s.symbol_editor.unit, s.symbol_editor.body_style);
-            let number = s.symbol_editor.next_pin.clone();
-            let orientation = facing(s, points[0]);
-            s.symbol_call("lib_pin.add", json!({ "id": id.to_string(), "at": nm[0], "number": number, "orientation": orientation, "unit": unit, "body_style": body_style }))
-        }
-        Kind::Text => false,
-        shape => {
-            let name = match shape {
-                Kind::Rectangle => "rectangle",
-                Kind::Circle => "circle",
-                Kind::Arc => "arc",
-                _ => "polyline",
-            };
-            s.symbol_call("lib_shape.add", json!({ "id": id.to_string(), "kind": name, "points": nm }))
-        }
+/// The actions of the drawing tool. True when the tool took the action.
+pub fn action(s: &mut State, a: Action) -> bool {
+    let kind = match a {
+        Action::DrawLine => Kind::Line,
+        Action::DrawRectangle => Kind::Rectangle,
+        Action::DrawCircle => Kind::Circle,
+        Action::DrawArc => Kind::Arc,
+        _ => return tool_action(s, a),
     };
-    if done {
-        s.select_symbol_part(id);
-    }
+    start(s, kind);
+    true
 }
 
-fn arc(a: V2, m: V2, b: V2) -> Vec<[f64; 2]> {
-    let (ax, ay, mx, my, bx, by) = (f64::from(a.x), f64::from(a.y), f64::from(m.x), f64::from(m.y), f64::from(b.x), f64::from(b.y));
-    let d = 2.0 * (ax * (my - by) + mx * (by - ay) + bx * (ay - my));
-    if d.abs() < 1e-6 {
-        return vec![[ax, ay], [mx, my], [bx, by]];
-    }
-    let (a2, m2, b2) = (ax * ax + ay * ay, mx * mx + my * my, bx * bx + by * by);
-    let cx = (a2 * (my - by) + m2 * (by - ay) + b2 * (ay - my)) / d;
-    let cy = (a2 * (bx - mx) + m2 * (ax - bx) + b2 * (mx - ax)) / d;
-    let radius = (ax - cx).hypot(ay - cy);
-    let angle = |x: f64, y: f64| (y - cy).atan2(x - cx);
-    let norm = |t: f64| t.rem_euclid(std::f64::consts::TAU);
-    let start = angle(ax, ay);
-    let to_end = norm(angle(bx, by) - start);
-    let sweep = if norm(angle(mx, my) - start) <= to_end { to_end } else { to_end - std::f64::consts::TAU };
-    (0..=ARC_STEPS).map(|k| {
-        let t = start + sweep * k as f64 / ARC_STEPS as f64;
-        [cx + radius * t.cos(), cy + radius * t.sin()]
-    }).collect()
-}
-
-/// The item under way as the preview shows it, in canvas points.
-fn preview(s: &State, draw: &Draw, cursor: V2) -> Shape {
-    let c = &s.theme.c;
-    let width = (LINE_WIDTH * super::canvas(s).points_per_nm).max(2.0) as f32;
-    let color = c.accent.alpha(0.8);
-    let line = |shape: Shape, a: V2, b: V2| shape.line(screen(s, a), screen(s, b), width, LineCap::Round, color);
-    let world = |p: [f64; 2]| screen(s, V2::new(p[0].round() as i32, p[1].round() as i32));
-    let mut shape = Shape::new();
-    let mut points = draw.points.clone();
-    points.push(cursor);
-    match (draw.kind, draw.points.as_slice()) {
-        (Kind::Rectangle, [first]) => {
-            let corners = [*first, V2::new(cursor.x, first.y), cursor, V2::new(first.x, cursor.y)];
-            shape = shape.stroke_with(corners.iter().map(|&p| screen(s, p)).collect::<Vec<_>>(), true, width, LineCap::Round, color);
+fn tool_action(s: &mut State, a: Action) -> bool {
+    let Some(d) = draw(s) else { return false };
+    let (started, arc) = (d.started(), d.kind == Kind::Arc);
+    match a {
+        Action::DrawDeleteLastPoint | Action::RouteUndoSegment => delete_last_point(s),
+        Action::Undo if started => d.reset(),
+        Action::DrawArcPosture | Action::RouteSwitchPosture if arc => {
+            d.clockwise = !d.clockwise;
+            d.locked = true;
         }
-        (Kind::Circle, [centre]) => {
-            let radius = f64::from(centre.x - cursor.x).hypot(f64::from(centre.y - cursor.y));
-            let ring: Vec<[f32; 2]> = (0..=ARC_STEPS).map(|k| {
-                let t = std::f64::consts::TAU * k as f64 / ARC_STEPS as f64;
-                world([f64::from(centre.x) + radius * t.cos(), f64::from(centre.y) + radius * t.sin()])
-            }).collect();
-            shape = shape.stroke_with(ring, false, width, LineCap::Round, color);
-        }
-        (Kind::Arc, [start, mid]) => {
-            shape = shape.stroke_with(arc(*start, *mid, cursor).into_iter().map(world).collect::<Vec<_>>(), false, width, LineCap::Round, color);
-        }
-        (Kind::Arc | Kind::Polyline, [_, ..]) => {
-            for pair in points.windows(2) {
-                shape = line(shape, pair[0], pair[1]);
+        Action::DrawArcPosture | Action::RouteSwitchPosture => {}
+        Action::DrawWidthUp | Action::DrawWidthDown => {
+            let id = s.doc.active_layer;
+            if let Some(Active::Draw(d)) = &s.tools.active
+                && let Some((_, width)) = layer(s, d)
+            {
+                let next = if a == Action::DrawWidthUp { width + WIDTH_STEP } else { width - WIDTH_STEP };
+                if next > 0 && (a == Action::DrawWidthUp || width > WIDTH_STEP) {
+                    if let Some(d) = draw(s) {
+                        d.width = Some((id, next));
+                    }
+                }
             }
         }
-        (Kind::Pin, _) => {
-            let reach = match facing(s, cursor) {
-                "right" => V2::new(PIN_LENGTH, 0),
-                "left" => V2::new(-PIN_LENGTH, 0),
-                "down" => V2::new(0, PIN_LENGTH),
-                _ => V2::new(0, -PIN_LENGTH),
-            };
-            shape = line(shape, cursor, cursor + reach);
-        }
-        _ => {}
+        _ => return false,
     }
-    shape
+    true
 }
 
-/// The preview and the snap marker; with no cursor yet, nothing.
-pub fn overlay(s: &State, draw: &Draw) -> Vec<El> {
-    let Some((cursor, anchor)) = draw.cursor else { return Vec::new() };
+/// The tool name and what the next click does, for the status strip: the layer and the width are always in it.
+pub fn status(s: &State, d: &Draw) -> String {
+    let name = s.keymap.binding(d.kind.action()).name.clone();
+    let Some((layer, width)) = self::layer(s, d) else { return name };
+    let width = dimension_label("", f64::from(width), units(s), true);
+    let next = match (d.kind, d.points.len()) {
+        (_, 0) => d.kind.first(),
+        (Kind::Line, _) => "click the next point · double-click or Esc to finish",
+        (Kind::Rectangle, _) => "click the opposite corner",
+        (Kind::Circle, _) => "click a point on the circle",
+        (Kind::Arc, 1) => "click the start of the arc",
+        (Kind::Arc, _) => "click the end of the arc · / switches the direction",
+    };
+    format!("{name} · {layer} · {width} · {next}")
+}
+
+fn circle(center: [f32; 2], radius: f32) -> Vec<[f32; 2]> {
+    let n = (radius.sqrt() * 8.0).clamp(32.0, 256.0) as usize;
+    (0..n)
+        .map(|k| {
+            let a = k as f32 / n as f32 * std::f32::consts::TAU;
+            [center[0] + radius * a.cos(), center[1] + radius * a.sin()]
+        })
+        .collect()
+}
+
+/// The arc that `updateArcFromConstructionMgr` writes, as document points from its start to its end.
+fn arc_points(origin: V2, start: V2, end: V2, clockwise: bool) -> Option<Vec<V2>> {
+    let (arc_start, arc_end) = arc_geometry(origin, start, end, clockwise).ok()?;
+    let mut shape = BoardShape::new(ShapeType::Arc);
+    (shape.base.arc_center, shape.base.start, shape.base.end) = (origin, arc_start, arc_end);
+    let sweep = shape.base.arc_angle().0;
+    let steps = 96;
+    Some((0..=steps).map(|k| rotate_point_about(arc_start, origin, EdaAngle(-sweep * f64::from(k) / f64::from(steps)))).collect())
+}
+
+/// The preview of the shape and its readout, `TWO_POINT_ASSISTANT` and `ARC_ASSISTANT`.
+pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     let c = &s.theme.c;
-    let p = screen(s, cursor);
-    let arm = 9.0;
-    let cross = Shape::new().line([p[0] - arm, p[1]], [p[0] + arm, p[1]], 1.0, LineCap::Butt, c.accent).line([p[0], p[1] - arm], [p[0], p[1] + arm], 1.0, LineCap::Butt, c.accent);
-    let mut out = vec![canvas(preview(s, draw, cursor)).key("draw-preview").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)), canvas(cross).key("draw-cursor").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
-    out.extend(anchor.map(|a| grid::marker(s, a)));
+    let mut out = Vec::new();
+    if let Some((_, Some(anchor))) = d.cursor {
+        out.push(grid::marker(s, anchor));
+    }
+    let Some(&origin) = d.points.first() else { return out };
+    let scale = super::canvas(s).points_per_nm as f32;
+    let to_screen = |p: V2| screen(s, editor(s).mirror(s, p));
+    let Some((_, width)) = layer(s, d) else { return out };
+    let ink = rune::Color { a: 0.8, ..s.layer_color(s.doc.active_layer) };
+    let stroke = (width as f32 * scale).max(1.0);
+    let guide = rune::Color { a: 0.6, ..c.accent };
+    let end = d.end;
+    let mut shape = Shape::new();
+    let strings: Vec<String>;
+    let vector = end - origin;
+    let (dx, dy) = (f64::from(vector.x), f64::from(vector.y));
+    match d.kind {
+        Kind::Line => {
+            shape = shape.stroke_with(vec![to_screen(origin), to_screen(end)], false, stroke, LineCap::Round, ink);
+            let angle = -dy.atan2(dx).to_degrees();
+            strings = vec![dimension_label("l", dx.hypot(dy), units(s), true), dimension_label("\u{3b8}", angle, EdaUnits::Degrees, true)];
+        }
+        Kind::Rectangle => {
+            let corners = [origin, V2::new(end.x, origin.y), end, V2::new(origin.x, end.y)].map(to_screen).to_vec();
+            shape = shape.stroke_with(corners, true, stroke, LineCap::Round, ink);
+            strings = vec![dimension_label("x", dx.abs(), units(s), true), dimension_label("y", dy.abs(), units(s), true)];
+        }
+        Kind::Circle => {
+            let radius = (dx.hypot(dy) as f32) * scale;
+            shape = shape.stroke_with(circle(to_screen(origin), radius), true, stroke, LineCap::Round, ink);
+            shape = shape.line(to_screen(origin), to_screen(end), 1.0, LineCap::Butt, guide);
+            strings = vec![dimension_label("r", dx.hypot(dy), units(s), true)];
+        }
+        Kind::Arc => {
+            shape = shape.line(to_screen(origin), to_screen(d.points.get(1).copied().unwrap_or(end)), 1.0, LineCap::Butt, guide);
+            match d.points.get(1) {
+                None => strings = vec![dimension_label("r", dx.hypot(dy), units(s), true)],
+                Some(&start) => {
+                    let radius = f64::from((start - origin).euclidean_norm());
+                    let reach = if dx == 0.0 && dy == 0.0 { 1.0 } else { radius / dx.hypot(dy) };
+                    let ray = origin + V2::new((dx * reach) as i32, (dy * reach) as i32);
+                    shape = shape.line(to_screen(origin), to_screen(ray), 1.0, LineCap::Butt, guide);
+                    if let Some(points) = arc_points(origin, start, end, d.clockwise) {
+                        shape = shape.stroke_with(points.into_iter().map(to_screen).collect::<Vec<_>>(), false, stroke, LineCap::Round, ink);
+                    }
+                    let angle = subtended(degrees(start - origin), degrees(end - origin), d.clockwise);
+                    strings = vec![dimension_label("r", radius, units(s), true), dimension_label("\u{3b8}", angle, EdaUnits::Degrees, true)];
+                }
+            }
+        }
+    }
+    out.push(canvas(shape).key("draw").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+    if vector != V2::ZERO {
+        let view = |p: V2| editor(s).mirror(s, p);
+        out.push(readout(s, strings, view(origin), view(end), to_screen(end)));
+    }
     out
+}
+
+/// The scenes of the drawing tools, which bring a tool to the state that the scene names, on the silkscreen layer and
+/// around the centre of the view: `idle` (pushed, waiting), `started` (a rectangle, a circle, an arc or a line chain
+/// with its points placed and the end following the cursor), `arc-radius` (centre placed, the cursor sets the start),
+/// and `commit` (the shape is committed).
+pub fn scene(s: &mut State, kind: Kind, state: &str) {
+    s.ui.view = View::Board;
+    if let Some(row) = s.doc.layers.iter().find(|l| l.name == "F.SilkS") {
+        s.doc.active_layer = row.id;
+    }
+    let mut d = Draw::new(kind);
+    let centre = s.canvases[super::super::BOARD].center;
+    let at = |x: f64, y: f64| V2::new((centre[0] + x * 1e6) as i32, (centre[1] + y * 1e6) as i32);
+    match (state, kind) {
+        ("idle", _) => {}
+        ("arc-radius", _) => {
+            d.points = vec![at(0.0, 0.0)];
+            d.end = at(9.0, -6.0);
+        }
+        (_, Kind::Line) if state == "commit" => {
+            d.points = vec![at(-12.0, 6.0)];
+            d.end = at(10.0, -4.0);
+        }
+        (_, Kind::Line) => {
+            d.points = vec![at(10.0, 8.0)];
+            d.segments = vec![(at(-12.0, 6.0), at(-2.0, -4.0)), (at(-2.0, -4.0), at(10.0, 8.0))];
+            d.end = at(18.0, -2.0);
+        }
+        (_, Kind::Rectangle) => {
+            d.points = vec![at(-12.0, -8.0)];
+            d.end = at(12.0, 8.0);
+        }
+        (_, Kind::Circle) => {
+            d.points = vec![at(0.0, 0.0)];
+            d.end = at(10.0, 6.0);
+        }
+        (_, Kind::Arc) => {
+            d.points = vec![at(0.0, 0.0), at(10.0, 0.0)];
+            d.end = at(-6.0, -8.0);
+            d.clockwise = false;
+        }
+    }
+    s.tools.active = Some(Active::Draw(d));
+    if state == "commit" {
+        click(s, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_arc_keeps_its_posture_until_it_is_ninety_degrees_wide() {
+        let mut d = Draw::new(Kind::Arc);
+        d.points = vec![V2::new(0, 0), V2::new(1000, 0)];
+        d.end = V2::new(0, -1000);
+        follow_arc(&mut d);
+        assert!(!d.clockwise && d.locked, "ninety degrees or more locks the posture that is set");
+        d.locked = false;
+        d.end = V2::new(1000, -300);
+        follow_arc(&mut d);
+        assert!(!d.locked);
+    }
+
+    #[test]
+    fn a_rectangle_keeps_to_the_diagonal_with_ctrl() {
+        let mut d = Draw::new(Kind::Rectangle);
+        d.points = vec![V2::new(0, 0)];
+        let mods = Mods { cmd: true, ..Mods::default() };
+        assert_eq!(constrained(&d, V2::new(1000, 400), mods), V2::new(1000, 1000));
+        assert_eq!(constrained(&d, V2::new(1000, 400), Mods::default()), V2::new(1000, 400));
+    }
 }

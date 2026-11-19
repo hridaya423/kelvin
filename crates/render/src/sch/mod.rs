@@ -8,6 +8,7 @@ mod dangling;
 mod ds;
 mod ds_editor;
 mod gal;
+mod groups;
 mod highlight;
 mod icons;
 mod inputs;

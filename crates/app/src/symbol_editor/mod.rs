@@ -24,7 +24,7 @@ use serde_json::json;
 use super::chrome::hovered;
 use crate::theme::schematic::sheet_colors;
 use super::stage::{notice, slot};
-use super::tools::{self, DrawKind};
+use super::tools::{self, SymbolDrawKind as DrawKind};
 use super::{List, SYMBOL, State, View};
 
 #[cfg(test)]
@@ -606,10 +606,10 @@ fn stage_tool(s: &mut State, name: &str) {
             let ids = s.symbol_editor.parts.iter().map(|p| p.id).collect();
             s.set_selection(ids);
         }
-        "tool-pin" => tools::draw_scene(s, DrawKind::Pin, &[], (-30480, 0)),
-        "tool-rectangle" => tools::draw_scene(s, DrawKind::Rectangle, &[(15240, -12700)], (35560, 12700)),
-        "tool-circle" => tools::draw_scene(s, DrawKind::Circle, &[(25400, 0)], (38100, 0)),
-        "tool-arc" => tools::draw_scene(s, DrawKind::Arc, &[(20320, -12700), (30480, 0)], (20320, 12700)),
-        _ => tools::draw_scene(s, DrawKind::Polyline, &[(20320, -12700), (30480, -5080), (20320, 5080)], (30480, 15240)),
+        "tool-pin" => tools::symbol_draw_scene(s, DrawKind::Pin, &[], (-30480, 0)),
+        "tool-rectangle" => tools::symbol_draw_scene(s, DrawKind::Rectangle, &[(15240, -12700)], (35560, 12700)),
+        "tool-circle" => tools::symbol_draw_scene(s, DrawKind::Circle, &[(25400, 0)], (38100, 0)),
+        "tool-arc" => tools::symbol_draw_scene(s, DrawKind::Arc, &[(20320, -12700), (30480, 0)], (20320, 12700)),
+        _ => tools::symbol_draw_scene(s, DrawKind::Polyline, &[(20320, -12700), (30480, -5080), (20320, 5080)], (30480, 15240)),
     }
 }

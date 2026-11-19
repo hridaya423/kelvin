@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/board.cpp (ConvertBrdLayerToPolygonalContours), pcbnew/footprint.cpp
-// (TransformPadsToPolySet, TransformFPShapesToPolySet), pcbnew/pad.cpp (GetSolderMaskExpansion, GetSolderPasteMargin
-// without custom rules) and pcbnew/pcb_track.cpp (PCB_TRACK::TransformShapeToPolygon).
+// (TransformPadsToPolySet, TransformFPShapesToPolySet) and pcbnew/pcb_track.cpp (PCB_TRACK::TransformShapeToPolygon).
 
 use crate::geom::convert_basic_shapes_to_polygon::{transform_arc_to_polygon, transform_circle_to_polygon, transform_oval_to_polygon};
 use crate::geom::shape::ErrorLoc;
@@ -13,69 +12,15 @@ use crate::pcb::expr::item::ItemId;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
-use crate::pcb::pad::Pad;
-use crate::pcb::padstack::{is_back_layer, is_front_layer, PadShape};
+use crate::pcb::padstack::PadShape;
 use crate::pcb::text_polygons::text_to_poly_set;
 use crate::pcb::track::BoardTrack;
 use crate::pcb::track_geom::is_solder_mask_layer;
-use crate::pcb::units::ki_round;
 
 use super::super::ExportError;
 
 fn unported(what: &str, board: &Board, layer: PcbLayerId) -> ExportError {
     ExportError { message: format!("{what} on layer {} is not ported to Kelvin's 3D export", board.layer_name(layer)) }
-}
-
-/// `PAD::GetSolderMaskExpansion` without rules from a `.kicad_dru` file.
-pub fn pad_solder_mask_expansion(board: &Board, footprint: &Footprint, pad: &Pad, layer: PcbLayerId) -> i32 {
-    if !pad.padstack.layer_set.and(Lset::all_cu()).any() {
-        return 0;
-    }
-    let layer = if is_front_layer(layer) {
-        F_MASK
-    } else if is_back_layer(layer) {
-        B_MASK
-    } else {
-        return 0;
-    };
-    let mut margin = pad.padstack.solder_mask_margin.or(footprint.solder_mask_margin).unwrap_or(board.design.solder_mask_expansion);
-    let cu_layer = if layer == B_MASK { B_CU } else { F_CU };
-    if margin < 0 {
-        let size = pad.size(cu_layer);
-        let minsize = -size.x.min(size.y) / 2;
-        if margin < minsize {
-            margin = minsize;
-        }
-    }
-    margin
-}
-
-/// `PAD::GetSolderPasteMargin` without rules from a `.kicad_dru` file.
-pub fn pad_solder_paste_margin(board: &Board, footprint: &Footprint, pad: &Pad, layer: PcbLayerId) -> V2 {
-    if !pad.padstack.layer_set.and(Lset::all_cu()).any() {
-        return V2::new(0, 0);
-    }
-    let layer = if is_front_layer(layer) {
-        F_PASTE
-    } else if is_back_layer(layer) {
-        B_PASTE
-    } else {
-        return V2::new(0, 0);
-    };
-    let margin = pad.padstack.solder_paste_margin.or(footprint.solder_paste_margin).unwrap_or(board.design.solder_paste_margin);
-    let mratio =
-        pad.padstack.solder_paste_margin_ratio.or(footprint.solder_paste_margin_ratio).unwrap_or(board.design.solder_paste_margin_ratio);
-    let cu_layer = if layer == B_PASTE { B_CU } else { F_CU };
-    let pad_size = pad.size(cu_layer);
-    let mut pad_margin = V2::new(
-        margin + ki_round(f64::from(pad_size.x) * mratio),
-        margin + ki_round(f64::from(pad_size.y) * mratio),
-    );
-    if pad.shape(layer) != PadShape::Custom {
-        pad_margin.x = pad_margin.x.max(-pad_size.x / 2);
-        pad_margin.y = pad_margin.y.max(-pad_size.y / 2);
-    }
-    pad_margin
 }
 
 /// `FOOTPRINT::TransformPadsToPolySet` for one board layer.
@@ -97,10 +42,10 @@ pub(crate) fn transform_pads_to_poly_set(
         let mut clearance = V2::new(0, 0);
         match layer {
             F_MASK | B_MASK => {
-                let expansion = pad_solder_mask_expansion(board, footprint, pad, layer);
+                let expansion = pad.solder_mask_expansion(board, Some(footprint), layer);
                 clearance = clearance + V2::new(expansion, expansion);
             }
-            F_PASTE | B_PASTE => clearance = clearance + pad_solder_paste_margin(board, footprint, pad, layer),
+            F_PASTE | B_PASTE => clearance = clearance + pad.solder_paste_margin(board, Some(footprint), layer),
             _ => {}
         }
         if (clearance.x < 0 || clearance.x != clearance.y) && pad.shape(layer) != PadShape::Custom {

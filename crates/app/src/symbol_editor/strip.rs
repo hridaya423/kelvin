@@ -3,7 +3,7 @@
 
 use rune::{El, Icon, col, row, text};
 
-use super::super::tools::{self, DrawKind};
+use super::super::tools::{self, SymbolDrawKind as DrawKind};
 use crate::shell::chrome::{icon_button, pill};
 use crate::shell::icons;
 use crate::shell::keymap::Action;

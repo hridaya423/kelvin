@@ -55,14 +55,17 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         {
             Some("Start the routing tool first.")
         }
+        Action::DrawArcPosture | Action::DrawWidthUp | Action::DrawWidthDown | Action::DrawDeleteLastPoint if !super::super::tools::drawing_tool(s) => Some("Start a drawing tool first."),
         Action::EditLibFpInFpEditor if s.ui.view == View::Footprint => Some("The open footprint is a library footprint."),
         Action::EditLibFpInFpEditor if s.selected_footprint().is_none() => Some("Select a footprint first."),
-        Action::PlacePin | Action::DrawRectangle | Action::DrawCircle | Action::DrawArc | Action::DrawLines | Action::PlaceText | Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if s.ui.view != View::Symbol => Some("The symbol editor draws this."),
-        Action::PlacePin | Action::DrawRectangle | Action::DrawCircle | Action::DrawArc | Action::DrawLines | Action::PlaceText if s.symbol_editor.open.is_none() => Some("Open a symbol first."),
-        Action::PlacePin | Action::DrawRectangle | Action::DrawCircle | Action::DrawArc | Action::DrawLines | Action::PlaceText if s.symbol_drawing_locked().is_some() => Some("The open symbol derives from another; its drawing is the parent's."),
+        Action::PlacePin | Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc | Action::SymbolLines | Action::PlaceText | Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if s.ui.view != View::Symbol => Some("The symbol editor draws this."),
+        Action::PlacePin | Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc | Action::SymbolLines | Action::PlaceText if s.symbol_editor.open.is_none() => Some("Open a symbol first."),
+        Action::PlacePin | Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc | Action::SymbolLines | Action::PlaceText if s.symbol_drawing_locked().is_some() => Some("The open symbol derives from another; its drawing is the parent's."),
         Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if s.shown_selection().is_empty() => Some("Select something first."),
         Action::EditLibSymbol if s.ui.view == View::Symbol => Some("The open symbol is a library symbol."),
         Action::EditLibSymbol if s.selected_library_symbol().is_none() => Some("Select a symbol first."),
+        Action::GroupEnter if s.selected_group().is_none() => Some("Select one group first."),
+        Action::GroupLeave if s.entered_group().is_none() => Some("No group is entered."),
         Action::ViewBoard if !s.board_drawn() => Some("The project has no board."),
         Action::ViewSchematic if sheets.is_none() => Some("The project has no schematic."),
         Action::LeaveSheet | Action::SheetUp if sheets.and_then(|x| x.parent()).is_none() => Some("The root sheet has no parent sheet."),

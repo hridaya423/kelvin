@@ -10,7 +10,7 @@ mod tests;
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use crate::libeval::drc_rule::{DrcRuleCondition, ExprHost};
 use crate::libeval::units::wild_compare_string;
@@ -333,6 +333,43 @@ pub fn evaluate_for(
     layer: PcbLayerId,
     hole_proxy: Option<ItemId>,
 ) -> bool {
+    evaluate_condition(condition, board, a, b, constraint, layer, hole_proxy, None)
+}
+
+/// `DRC_RULE_CONDITION::EvaluateFor` with a reporter: the errors of the expression go to `report`.
+pub fn evaluate_for_report(
+    condition: &DrcRuleCondition<PcbExpr>,
+    board: &ExprBoard,
+    a: Option<ItemId>,
+    b: Option<ItemId>,
+    constraint: i32,
+    layer: PcbLayerId,
+    hole_proxy: Option<ItemId>,
+    report: &mut Vec<String>,
+) -> bool {
+    if condition.expression().is_empty() {
+        return true;
+    }
+    if condition.ucode().is_none() {
+        report.push("ERROR in expression.".to_string());
+        return false;
+    }
+    let errors = Arc::new(Mutex::new(Vec::new()));
+    let matched = evaluate_condition(condition, board, a, b, constraint, layer, hole_proxy, Some(errors.clone()));
+    report.append(&mut errors.lock().expect("the lock is not poisoned"));
+    matched
+}
+
+fn evaluate_condition(
+    condition: &DrcRuleCondition<PcbExpr>,
+    board: &ExprBoard,
+    a: Option<ItemId>,
+    b: Option<ItemId>,
+    constraint: i32,
+    layer: PcbLayerId,
+    hole_proxy: Option<ItemId>,
+    errors: Option<Arc<Mutex<Vec<String>>>>,
+) -> bool {
     if condition.expression().is_empty() {
         return true;
     }
@@ -346,6 +383,9 @@ pub fn evaluate_for(
     env.items = [a, b];
     env.hole_proxy = hole_proxy;
     let mut ctx = Context::new(env);
+    if let Some(errors) = errors {
+        ctx.set_error_callback(Box::new(move |message, _| errors.lock().expect("the lock is not poisoned").push(format!("ERROR: {message}"))));
+    }
     if ucode.run(&mut ctx).as_double() != 0.0 {
         return true;
     }

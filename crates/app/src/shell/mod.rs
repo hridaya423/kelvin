@@ -1,12 +1,15 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
 mod export;
+mod import;
+mod plot;
 mod agent;
 mod attach;
 mod checks;
 pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
 mod gerbview;
+mod groups;
 #[path = "../footprint_editor/mod.rs"]
 mod footprint_editor;
 #[path = "../symbol_editor/mod.rs"]
@@ -540,8 +543,10 @@ impl State {
             return;
         }
         let (Some(engine), Some(sheets)) = (&self.engine, self.sheets.as_mut()) else { return };
-        let Some(schematic) = engine.design().schematic.as_ref() else { return };
-        self.canvases[SHEET].scene = sheets.build(schematic, sheet_colors(self.ui.layer_colors, &self.theme.c), &self.ui.eeschema);
+        if engine.design().schematic.is_none() {
+            return;
+        }
+        self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c), &self.ui.eeschema);
         self.emphasize();
     }
 
@@ -722,7 +727,7 @@ impl State {
             return;
         }
         let view = self.ui.view.canvas();
-        if self.ui.view == View::Board && tools::route_action(self, a) {
+        if self.ui.view == View::Board && (tools::draw_action(self, a) || tools::route_action(self, a)) {
             return;
         }
         if self.ui.view == View::Gerber && self.gerbview_takes(a) {
@@ -766,6 +771,8 @@ impl State {
             Action::SymbolEditor => self.show_symbol_editor(),
             Action::EditLibFpInFpEditor => self.edit_library_footprint(),
             Action::EditLibSymbol => self.edit_library_symbol(),
+            Action::GroupEnter => self.enter_group(),
+            Action::GroupLeave => self.leave_group(true),
             Action::ClearSelection => tools::cancel(self),
             Action::Measure => tools::start_measure(self),
             Action::SelectionTool => tools::selection_tool(self),
@@ -774,12 +781,12 @@ impl State {
             Action::SelectNet => tools::select_net(self),
             Action::SelectionFilter => tools::toggle_filter(self),
             Action::Move => tools::start_move(self),
-            Action::PlacePin => tools::start_draw(self, tools::DrawKind::Pin),
-            Action::DrawRectangle => tools::start_draw(self, tools::DrawKind::Rectangle),
-            Action::DrawCircle => tools::start_draw(self, tools::DrawKind::Circle),
-            Action::DrawArc => tools::start_draw(self, tools::DrawKind::Arc),
-            Action::DrawLines => tools::start_draw(self, tools::DrawKind::Polyline),
-            Action::PlaceText => tools::start_draw(self, tools::DrawKind::Text),
+            Action::PlacePin => tools::start_symbol_draw(self, tools::SymbolDrawKind::Pin),
+            Action::SymbolRectangle => tools::start_symbol_draw(self, tools::SymbolDrawKind::Rectangle),
+            Action::SymbolCircle => tools::start_symbol_draw(self, tools::SymbolDrawKind::Circle),
+            Action::SymbolArc => tools::start_symbol_draw(self, tools::SymbolDrawKind::Arc),
+            Action::SymbolLines => tools::start_symbol_draw(self, tools::SymbolDrawKind::Polyline),
+            Action::PlaceText => tools::start_symbol_draw(self, tools::SymbolDrawKind::Text),
             Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if self.ui.view == View::Symbol => {
                 let (command, extra) = match a {
                     Action::Rotate => ("lib_item.rotate", json!({ "direction": "ccw" })),
@@ -792,9 +799,11 @@ impl State {
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
+            Action::Plot => self.plot(),
+            Action::ImportNonKicadSchematic => self.import_non_kicad_schematic(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
-                    (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).collect(),
+                    (View::Schematic, Some(sheets)) => sheets.items.iter().filter_map(|i| sheets.groups.promote(i.uuid, sheets.entered)).collect(),
                     (View::Symbol, _) => self.symbol_editor.parts.iter().map(|p| p.id).collect(),
                     _ => self.doc.components.iter().filter_map(|c| c.footprint_id).collect(),
                 };
@@ -1287,9 +1296,21 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
-    ("route-tool", |s| tools::route_scene(s, "walkaround", true)),
-    ("route-shove", |s| tools::route_scene(s, "shove", false)),
-    ("route-highlight", |s| tools::route_scene(s, "highlight", false)),
+    ("route-tool-idle", |s| tools::route_scene(s, "idle")),
+    ("route-tool", |s| tools::route_scene(s, "head")),
+    ("route-shove", |s| tools::route_scene(s, "shove")),
+    ("route-highlight", |s| tools::route_scene(s, "highlight")),
+    ("route-drag", |s| tools::route_scene(s, "drag")),
+    ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
+    ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),
+    ("draw-line", |s| tools::draw_scene(s, "line", "started")),
+    ("draw-line-commit", |s| tools::draw_scene(s, "line", "commit")),
+    ("draw-rectangle", |s| tools::draw_scene(s, "rectangle", "started")),
+    ("draw-rectangle-commit", |s| tools::draw_scene(s, "rectangle", "commit")),
+    ("draw-circle", |s| tools::draw_scene(s, "circle", "started")),
+    ("draw-arc-radius", |s| tools::draw_scene(s, "arc", "arc-radius")),
+    ("draw-arc", |s| tools::draw_scene(s, "arc", "started")),
+    ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
     ("technical", |s| {
         s.ui.view = View::Board;
         s.ui.technical_open = true;
@@ -1327,6 +1348,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("checks-comment", |s| checks::scene(s, "comment")),
     ("checks-excluded", |s| checks::scene(s, "excluded")),
     ("checks-menu", |s| checks::scene(s, "menu")),
+    ("checks-drc", |s| checks::scene(s, "drc")),
     ("palette-recent", palette::scenes::recent),
     ("palette-engine", palette::scenes::engine),
     ("palette-disabled", palette::scenes::disabled),
@@ -1445,6 +1467,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         s.set_view(View::Schematic);
     }),
+    ("sheet-plain", |s| s.set_view(View::Schematic)),
+    ("sheet-group-selected", |s| groups::scene(s, false, false)),
+    ("sheet-group-entered", |s| groups::scene(s, false, true)),
+    ("sheet-group-inner", |s| groups::scene(s, true, false)),
     ("sheet-directive", |s| sheets::show_sheet_with(s, sheets::directive_label)),
     ("sheet-directive-hidden", |s| {
         sheets::show_sheet_with(s, sheets::directive_label);
@@ -1592,6 +1618,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-fields-table-field", crate::fields_table::scenes::field),
     ("symbol-fields-table-mandatory", crate::fields_table::scenes::mandatory),
     ("symbol-fields-table-none", crate::fields_table::scenes::none),
+    ("plot-schematic", plot::scenes::open),
+    ("plot-schematic-current", plot::scenes::current),
+    ("import-non-kicad", import::scenes::open),
+    ("import-non-kicad-refused", import::scenes::refused),
+    ("export-idf", export::scenes::idf),
+    ("export-vrml", export::scenes::vrml),
+    ("export-empty", export::scenes::empty),
+    ("export-failed", export::scenes::failed),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-group", crate::setup::rule_editor::scenes::group),
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),
@@ -1650,6 +1684,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-de-morgan", |s| symbol_editor::scene(s, "de-morgan")),
     ("symbol-derived", |s| symbol_editor::scene(s, "derived")),
     ("symbol-many-pins", |s| symbol_editor::scene(s, "many-pins")),
+    ("footprint-edit-library", |s| footprint_editor::scene(s, "edit-library")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

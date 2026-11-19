@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_engine.cpp (EvalRules, EvalZoneConnection, EvalClearanceBatch,
-// ProcessAssertions, IsNetADiffPair, IsNetTieExclusion, GetCachedOwnClearance). The reporter path of EvalRules
-// only writes text, so it is left out.
+// ProcessAssertions, IsNetADiffPair, IsNetTieExclusion, GetCachedOwnClearance). The reporter of EvalRules,
+// EvalZoneConnection and ProcessAssertions is a list of the HTML lines that `REPORTER::Report` receives.
 
 use std::collections::HashMap;
 
@@ -10,11 +10,16 @@ use crate::libeval::drc_rule::{
     DRC_DISALLOW_FOOTPRINTS, DRC_DISALLOW_GRAPHICS, DRC_DISALLOW_HOLES, DRC_DISALLOW_MICRO_VIAS, DRC_DISALLOW_PADS,
     DRC_DISALLOW_TEXTS, DRC_DISALLOW_THROUGH_VIAS, DRC_DISALLOW_TRACKS, DRC_DISALLOW_ZONES,
 };
+use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
+use crate::properties::units::message_text_from_value;
 use crate::properties::ItemRef;
 
 use super::super::expr::functions::{via_is_blind, via_is_buried};
 use super::super::expr::item::ItemId;
-use super::super::expr::{evaluate_for, ExprBoard};
+use super::super::expr::{evaluate_for, evaluate_for_report, ExprBoard};
+use super::describe::item_description;
+use super::engine::escape_html;
+use super::eval_report::{message_text, print_zone_connection};
 use super::super::item::*;
 use super::super::layer::{Lset, PcbLayerId, B_CRTYD, F_CRTYD, PCB_LAYER_ID_COUNT};
 use super::super::pad::PadAttrib;
@@ -47,8 +52,17 @@ pub struct ClearanceBatch {
     pub physical_clearance: i32,
 }
 
+/// `REPORT( s )` of `EvalRules`: the text is built only when a reporter listens.
+macro_rules! report {
+    ($sink:expr, $($line:tt)*) => {
+        if let Some(sink) = $sink.as_deref_mut() {
+            sink.push(format!($($line)*));
+        }
+    };
+}
+
 /// One `EvalRules` call: the items, the layer and the constraint that the rules build.
-struct Eval<'e, 'b> {
+struct Eval<'e, 'b, 'r> {
     engine: &'e DrcEngine,
     board: &'b ExprBoard<'b>,
     ty: DrcConstraintType,
@@ -60,19 +74,43 @@ struct Eval<'e, 'b> {
     b_is_non_copper: bool,
     condition_cache: HashMap<&'e str, bool>,
     constraint: Constraint,
+    report: Option<&'r mut Vec<String>>,
 }
 
-impl<'e> Eval<'e, '_> {
-    fn check_condition(&mut self, c: &'e EngineConstraint) -> bool {
+impl<'e> Eval<'e, '_, '_> {
+    fn describe(&self, item: Option<ItemId>) -> String {
+        item_description(self.board.board, item.expect("a report names an item"), EdaUnits::Mm)
+    }
+
+    /// `checkCondition`: with a reporter nothing is cached and the errors of the expression are reported.
+    fn check_condition(&mut self, c: &'e EngineConstraint, reporting: bool) -> bool {
         let Some(condition) = self.engine.condition(c) else { return true };
+        let ty = self.engine.source_constraint(c).ty as i32;
+        if reporting {
+            if let Some(sink) = self.report.as_deref_mut() {
+                return evaluate_for_report(condition, self.board, self.a, self.b, ty, self.layer, self.hole_proxy, sink);
+            }
+        }
         let expression = condition.expression();
         if let Some(&matched) = self.condition_cache.get(expression) {
             return matched;
         }
-        let ty = self.engine.source_constraint(c).ty as i32;
         let matched = evaluate_for(condition, self.board, self.a, self.b, ty, self.layer, self.hole_proxy);
         self.condition_cache.insert(expression, matched);
         matched
+    }
+
+    /// `testAssertion` of `EvalRules`.
+    fn test_assertion(&mut self, c: &'e EngineConstraint) {
+        let test = self.engine.source_constraint(c).test.as_ref().expect("an assertion has a test");
+        report!(self.report, "Checking assertion '{}'.", escape_html(test.expression()));
+        let ty = self.engine.source_constraint(c).ty as i32;
+        let Some(sink) = self.report.as_deref_mut() else { return };
+        if evaluate_for_report(test, self.board, self.a, self.b, ty, self.layer, self.hole_proxy, sink) {
+            sink.push("Assertion passed.".to_string());
+        } else {
+            sink.push(escape_html("--> Assertion failed. <--"));
+        }
     }
 
     fn apply_constraint(&mut self, c: &EngineConstraint) {
@@ -98,10 +136,12 @@ impl<'e> Eval<'e, '_> {
     }
 
     /// The `DISALLOW_CONSTRAINT` tests of `processConstraint`: false when the rule cannot apply to `a`.
-    fn disallow_applies(&self, c: &EngineConstraint, a: ItemId) -> bool {
+    fn disallow_applies(&mut self, c: &EngineConstraint, a: ItemId) -> bool {
         let board = self.board.board;
+        let implicit = self.engine.rules[c.rule].is_implicit();
         if let Some(zone) = c.implicit_keepout_zone {
             if zone.parent_footprint().map(|fp| ItemId::Footprint(fp as u32)) == Some(a) {
+                report!(self.report, "Keepout belongs to the footprint under test; constraint ignored.");
                 return false;
             }
         }
@@ -130,6 +170,7 @@ impl<'e> Eval<'e, '_> {
             }
         };
         if self.engine.source_constraint(c).disallow_flags & mask == 0 {
+            report!(self.report, "{}", if implicit { "Keepout constraint not met." } else { "Disallow constraint not met." });
             return false;
         }
         let mut item_layers = a.layer_set(board);
@@ -141,24 +182,39 @@ impl<'e> Eval<'e, '_> {
                 item_layers = item_layers.or(Lset::back_mask());
             }
         }
-        c.layer_test.and(item_layers).any()
+        if !c.layer_test.and(item_layers).any() {
+            if implicit {
+                report!(self.report, "Keepout layer(s) not matched.");
+            } else {
+                report!(self.report, "Rule layer '{}' not matched; rule ignored.", escape_html(&self.engine.rules[c.rule].layer_source));
+            }
+            return false;
+        }
+        true
     }
 
     /// `processConstraint` of `EvalRules`.
     fn process_constraint(&mut self, c: &'e EngineConstraint) {
         let rule = &self.engine.rules[c.rule];
         let source_ty = self.engine.source_constraint(c).ty;
+        let implicit = rule.is_implicit();
         let net_class_rule = rule.implicit_source == DrcImplicitSource::NetClass;
         if net_class_rule {
             if source_ty == DrcConstraintType::Clearance && (self.a_is_non_copper || self.b_is_non_copper) {
+                self.report_constraint_header(c);
+                report!(self.report, "Netclass clearances apply only between copper items.");
                 return;
             }
-            if !self.check_condition(c) {
+            if !self.check_condition(c, false) {
                 return;
             }
         }
+        self.report_constraint_header(c);
         if source_ty == DrcConstraintType::Clearance {
             if self.a_is_non_copper || self.b_is_non_copper {
+                let item = if self.a_is_non_copper { self.a } else { self.b };
+                let text = escape_html(&self.describe(item));
+                report!(self.report, "{text} contains no copper.  Constraint ignored.");
                 return;
             }
         } else if source_ty == DrcConstraintType::Disallow {
@@ -170,16 +226,60 @@ impl<'e> Eval<'e, '_> {
         let board = self.board.board;
         let is_pcb_layer = self.layer.0 >= 0 && self.layer.0 < PCB_LAYER_ID_COUNT;
         if (is_pcb_layer && !c.layer_test.contains(self.layer)) || board.enabled_layers.and(c.layer_test).count() == 0 {
+            if implicit {
+                report!(self.report, "Constraint layer not matched.");
+            } else {
+                report!(self.report, "Rule layer '{}' not matched; rule ignored.", escape_html(&self.engine.rules[c.rule].layer_source));
+            }
             return;
         }
         if source_ty == DrcConstraintType::HoleToHole {
             let drilled = |item: Option<ItemId>| item.is_some_and(|item| has_drilled_hole(board, item));
             if !drilled(self.a) && !drilled(self.b) {
+                let text = self.describe(self.a);
+                report!(self.report, "{text} is not a drilled hole; rule ignored.");
                 return;
             }
         }
-        if self.engine.condition(c).is_none() || net_class_rule || self.check_condition(c) {
+        if self.engine.condition(c).is_none() {
+            if self.report.is_some() {
+                if implicit {
+                    report!(self.report, "Unconditional constraint applied.");
+                } else if self.ty == DrcConstraintType::Assertion {
+                    report!(self.report, "Unconditional rule applied.");
+                    self.test_assertion(c);
+                } else {
+                    report!(self.report, "Unconditional rule applied; overrides previous constraints.");
+                }
+            }
             self.apply_constraint(c);
+            return;
+        }
+        if !implicit {
+            let expression = self.engine.condition(c).expect("a condition").expression();
+            report!(self.report, "Checking rule condition '{}'.", escape_html(expression));
+        }
+        let matched = net_class_rule || self.check_condition(c, true);
+        if matched {
+            if self.report.is_some() {
+                if implicit {
+                    report!(self.report, "Constraint applied.");
+                } else if self.ty == DrcConstraintType::Assertion {
+                    report!(self.report, "Rule applied.");
+                    self.test_assertion(c);
+                } else {
+                    report!(self.report, "Rule applied; overrides previous constraints.");
+                }
+            }
+            self.apply_constraint(c);
+        } else {
+            report!(self.report, "{}", if implicit { "Membership not satisfied; constraint ignored." } else { "Condition not satisfied; rule ignored." });
+        }
+    }
+
+    fn report_constraint_header(&mut self, c: &EngineConstraint) {
+        if let Some(sink) = self.report.as_deref_mut() {
+            sink.append(&mut self.engine.constraint_header(c));
         }
     }
 
@@ -211,12 +311,25 @@ impl DrcEngine {
         b: Option<ItemId>,
         layer: PcbLayerId,
     ) -> Constraint {
-        self.eval(board, ty, a, b, layer, None)
+        self.eval(board, ty, a, b, layer, None, None)
+    }
+
+    /// `DRC_ENGINE::EvalRules` with a reporter: `report` receives the lines of the evaluation.
+    pub fn eval_rules_reporting(
+        &self,
+        board: &ExprBoard,
+        ty: DrcConstraintType,
+        a: Option<ItemId>,
+        b: Option<ItemId>,
+        layer: PcbLayerId,
+        report: &mut Vec<String>,
+    ) -> Constraint {
+        self.eval(board, ty, a, b, layer, None, Some(report))
     }
 
     /// `DRC_ENGINE::EvalRules` for `a` while it carries the `HOLE_PROXY` flag, as the disallow test sets it.
     pub fn eval_hole_proxy_rules(&self, board: &ExprBoard, ty: DrcConstraintType, a: ItemId, layer: PcbLayerId) -> Constraint {
-        self.eval(board, ty, Some(a), None, layer, Some(a))
+        self.eval(board, ty, Some(a), None, layer, Some(a), None)
     }
 
     fn eval(
@@ -227,8 +340,11 @@ impl DrcEngine {
         b: Option<ItemId>,
         layer: PcbLayerId,
         hole_proxy: Option<ItemId>,
+        mut report: Option<&mut Vec<String>>,
     ) -> Constraint {
         use DrcConstraintType::*;
+        let describe = |item: Option<ItemId>| escape_html(&item_description(board.board, item.expect("a report names an item"), EdaUnits::Mm));
+        let msg = message_text;
         let bb = board.board;
         let bds = board.design;
         let ac = a.filter(|&a| is_connected(bb, a));
@@ -268,6 +384,8 @@ impl DrcEngine {
                 let (Some(footprint), Some(child), Some(alternate)) = (footprints[ii], children[ii], alternates[ii]) else { continue };
                 let net = alternate.net(bb).expect("a connected item has a net");
                 if board.net_tie_cache(footprint).get(&child).is_some_and(|nets| nets.contains(&net)) {
+                    report!(report, "");
+                    report!(report, "Net tie on {}; clearance: 0.", describe(Some(ItemId::Footprint(footprint as u32))));
                     constraint.name = "net tie".to_string();
                     constraint.value.set_min(0);
                     return constraint;
@@ -280,29 +398,39 @@ impl DrcEngine {
                 let override_a = ac.filter(|_| !b_is_non_copper).and_then(|a| clearance_overrides(bb, a));
                 let override_b = bc.filter(|_| !a_is_non_copper).and_then(|b| clearance_overrides(bb, b));
                 if override_a.is_some() || override_b.is_some() {
-                    let (mut override_val, mut msg) = override_a.unwrap_or((0, String::new()));
+                    let (mut override_val, mut source_name) = override_a.clone().unwrap_or((0, String::new()));
+                    for (value, item) in [(override_a.as_ref(), a), (override_b.as_ref(), b)].into_iter().filter_map(|(o, i)| Some((o?.0, i))) {
+                        report!(report, "");
+                        report!(report, "Local override on {}; clearance: {}.", describe(item), msg(value));
+                    }
                     if let Some((value, source)) = override_b.filter(|&(value, _)| value > override_val) {
                         override_val = value;
-                        msg = source;
+                        source_name = source;
                     }
                     if override_val != 0 {
                         if ty == Clearance && override_val < bds.min_clearance {
                             override_val = bds.min_clearance;
-                            msg = "board minimum".to_string();
+                            source_name = "board minimum".to_string();
+                            report!(report, "");
+                            report!(report, "Board minimum clearance: {}.", msg(override_val));
                         } else if ty == HoleClearance && override_val < bds.hole_clearance {
                             override_val = bds.hole_clearance;
-                            msg = "board minimum hole".to_string();
+                            source_name = "board minimum hole".to_string();
+                            report!(report, "");
+                            report!(report, "Board minimum hole clearance: {}.", msg(override_val));
                         }
-                        constraint.name = msg;
+                        constraint.name = source_name;
                         constraint.value.set_min(override_val);
                         return constraint;
                     }
                 }
             }
             ZoneConnection => {
-                if let Some((_, pad)) = pad_data {
-                    let local = pad_local_zone_connection(pad);
+                if let Some((_, pad_shape)) = pad_data {
+                    let local = pad_local_zone_connection(pad_shape);
                     if local != crate::libeval::drc_rule::ZoneConnection::Inherited {
+                        report!(report, "");
+                        report!(report, "Local override on {}; zone connection: {}.", describe(pad), print_zone_connection(local));
                         constraint.name = "pad".to_string();
                         constraint.zone_connection = local;
                         return constraint;
@@ -312,6 +440,8 @@ impl DrcEngine {
             ThermalReliefGap => {
                 if let Some(gap) = pad_data.and_then(|(_, pad)| pad.padstack.copper_layer(super::super::layer::F_CU).thermal_gap) {
                     if gap > 0 {
+                        report!(report, "");
+                        report!(report, "Local override on {}; thermal relief gap: {}.", describe(pad), msg(gap));
                         constraint.name = "pad".to_string();
                         constraint.value.set_min(gap);
                         return constraint;
@@ -321,8 +451,12 @@ impl DrcEngine {
             ThermalSpokeWidth => {
                 let spoke = pad_data.and_then(|(_, pad)| pad.padstack.copper_layer(super::super::layer::F_CU).thermal_spoke_width);
                 if let Some(mut spoke) = spoke.filter(|&spoke| spoke > 0) {
-                    if let Some(zone) = zone_data.filter(|zone| zone.min_thickness > spoke) {
-                        spoke = zone.min_thickness;
+                    report!(report, "");
+                    report!(report, "Local override on {}; thermal spoke width: {}.", describe(pad), msg(spoke));
+                    if let Some(zone_data) = zone_data.filter(|zone| zone.min_thickness > spoke) {
+                        spoke = zone_data.min_thickness;
+                        report!(report, "");
+                        report!(report, "{} min thickness: {}.", describe(zone), msg(spoke));
                     }
                     constraint.name = "pad".to_string();
                     constraint.value.set_min(spoke);
@@ -334,24 +468,36 @@ impl DrcEngine {
                     Some(pad) => local_solder_mask_margin(bb, pad),
                     None => a.and_then(|a| local_solder_mask_margin(bb, a)),
                 };
+                let mut margin_item = a;
                 if margin.is_none() {
                     margin = pad_data.and_then(|(fp, _)| fp.solder_mask_margin);
+                    margin_item = parent_footprint.map(|fp| ItemId::Footprint(fp as u32));
                 }
                 if let Some(margin) = margin {
+                    report!(report, "");
+                    report!(report, "Local override on {}; solder mask expansion: {}.", describe(margin_item), msg(margin));
                     constraint.value.set_opt(margin);
                     return constraint;
                 }
             }
             SolderPasteAbsMargin => {
-                let margin = pad_data.and_then(|(fp, pad)| pad.padstack.solder_paste_margin.or(fp.solder_paste_margin));
+                let local = pad_data.and_then(|(_, pad)| pad.padstack.solder_paste_margin);
+                let margin = local.or(pad_data.and_then(|(fp, _)| fp.solder_paste_margin));
                 if let Some(margin) = margin {
+                    let margin_item = if local.is_some() { a } else { parent_footprint.map(|fp| ItemId::Footprint(fp as u32)) };
+                    report!(report, "");
+                    report!(report, "Local override on {}; solder paste absolute clearance: {}.", describe(margin_item), msg(margin));
                     constraint.value.set_opt(margin);
                     return constraint;
                 }
             }
             SolderPasteRelMargin => {
-                let ratio = pad_data.and_then(|(fp, pad)| pad.padstack.solder_paste_margin_ratio.or(fp.solder_paste_margin_ratio));
+                let local = pad_data.and_then(|(_, pad)| pad.padstack.solder_paste_margin_ratio);
+                let ratio = local.or(pad_data.and_then(|(fp, _)| fp.solder_paste_margin_ratio));
                 if let Some(ratio) = ratio {
+                    let margin_item = if local.is_some() { a } else { parent_footprint.map(|fp| ItemId::Footprint(fp as u32)) };
+                    report!(report, "");
+                    report!(report, "Local override on {}; solder paste relative clearance: {}.", describe(margin_item), message_text_from_value(&PCB_IU_SCALE, EdaUnits::Mm, ratio * 100.0, true, EdaDataType::Distance));
                     constraint.value.set_opt(ki_round(ratio * 1000.0));
                     return constraint;
                 }
@@ -371,11 +517,13 @@ impl DrcEngine {
             b_is_non_copper,
             condition_cache: HashMap::new(),
             constraint,
+            report,
         };
 
         if ty == Clearance
             && !self.has_explicit_clearance_rules
             && !self.has_diff_pair_clearance_overrides
+            && eval.report.is_none()
             && !a_is_non_copper
             && !b_is_non_copper
         {
@@ -400,6 +548,8 @@ impl DrcEngine {
 
         if let (Some(pad), Some(footprint)) = (pad, parent_footprint) {
             let footprint = ItemId::Footprint(footprint as u32);
+            report!(eval.report, "");
+            report!(eval.report, "Inheriting from parent: {}.", describe(Some(footprint)));
             if eval.a == Some(pad) {
                 eval.a = Some(footprint);
             } else {
@@ -429,20 +579,35 @@ impl DrcEngine {
         match ty {
             Clearance => {
                 let mut clearance = eval.constraint.value.min();
-                for item in [ac, bc].into_iter().flatten() {
+                let mut need_blank_line = true;
+                for (item, listed) in [(ac, a), (bc, b)] {
+                    let Some(item) = item else { continue };
                     if let Some((local, source)) = local_clearance(bb, item) {
+                        if need_blank_line {
+                            report!(eval.report, "");
+                            need_blank_line = false;
+                        }
+                        report!(eval.report, "Local clearance on {}: {}.", describe(listed), msg(local));
                         if local > clearance {
                             clearance = local;
                             eval.set_local(&source, clearance);
                         }
                     }
                 }
-                if !a_is_non_copper && !b_is_non_copper && clearance < bds.min_clearance {
-                    eval.set_local("board minimum", bds.min_clearance);
+                if !a_is_non_copper && !b_is_non_copper {
+                    if need_blank_line {
+                        report!(eval.report, "");
+                    }
+                    report!(eval.report, "Board minimum clearance: {}.", msg(bds.min_clearance));
+                    if clearance < bds.min_clearance {
+                        eval.set_local("board minimum", bds.min_clearance);
+                    }
                 }
                 return eval.constraint;
             }
             DiffPairGap => {
+                report!(eval.report, "");
+                report!(eval.report, "Board minimum clearance: {}.", msg(bds.min_clearance));
                 if eval.constraint.value.min() < bds.min_clearance {
                     eval.set_local("board minimum", bds.min_clearance);
                 }
@@ -452,22 +617,40 @@ impl DrcEngine {
                 if let Some((fp, _)) = pad_data {
                     let local = zone_connection_of(fp.zone_connection);
                     if local != crate::libeval::drc_rule::ZoneConnection::Inherited {
+                        report!(eval.report, "");
+                        report!(
+                            eval.report,
+                            "{} zone connection: {}.",
+                            describe(parent_footprint.map(|fp| ItemId::Footprint(fp as u32))),
+                            print_zone_connection(local)
+                        );
                         eval.constraint.parent_rule = None;
                         eval.constraint.name = "footprint".to_string();
                         eval.constraint.zone_connection = local;
                         return eval.constraint;
                     }
                 }
-                if let Some(zone) = zone_data {
+                if let Some(zone_item) = zone_data {
+                    let local = zone_pad_connection(zone_item);
+                    report!(eval.report, "");
+                    report!(eval.report, "{} pad connection: {}.", describe(zone), print_zone_connection(local));
                     eval.constraint.parent_rule = None;
                     eval.constraint.name = "zone".to_string();
-                    eval.constraint.zone_connection = zone_pad_connection(zone);
+                    eval.constraint.zone_connection = local;
                     return eval.constraint;
                 }
             }
             ThermalReliefGap | ThermalSpokeWidth => {
-                if let Some(zone) = zone_data {
-                    let local = if ty == ThermalReliefGap { zone.thermal_gap } else { zone.thermal_spoke_width };
+                if let Some(zone_item) = zone_data {
+                    let local = if ty == ThermalReliefGap { zone_item.thermal_gap } else { zone_item.thermal_spoke_width };
+                    report!(eval.report, "");
+                    report!(
+                        eval.report,
+                        "{} {}: {}.",
+                        describe(zone),
+                        if ty == ThermalReliefGap { "thermal relief gap" } else { "thermal spoke width" },
+                        msg(local)
+                    );
                     eval.set_local("zone", local);
                     return eval.constraint;
                 }
@@ -484,10 +667,24 @@ impl DrcEngine {
 
     /// `DRC_ENGINE::EvalZoneConnection`.
     pub fn eval_zone_connection(&self, board: &ExprBoard, a: ItemId, b: ItemId, layer: PcbLayerId) -> Constraint {
-        let mut constraint = self.eval_rules(board, DrcConstraintType::ZoneConnection, Some(a), Some(b), layer);
+        self.eval_zone_connection_with(board, a, b, layer, None)
+    }
+
+    /// `DRC_ENGINE::EvalZoneConnection` with a reporter.
+    pub fn eval_zone_connection_reporting(&self, board: &ExprBoard, a: ItemId, b: ItemId, layer: PcbLayerId, report: &mut Vec<String>) -> Constraint {
+        self.eval_zone_connection_with(board, a, b, layer, Some(report))
+    }
+
+    fn eval_zone_connection_with(&self, board: &ExprBoard, a: ItemId, b: ItemId, layer: PcbLayerId, mut report: Option<&mut Vec<String>>) -> Constraint {
+        let mut constraint = self.eval(board, DrcConstraintType::ZoneConnection, Some(a), Some(b), layer, None, report.as_deref_mut());
+        report!(report, "");
+        report!(report, "Resolved zone connection type: {}.", print_zone_connection(constraint.zone_connection));
         if constraint.zone_connection == ZoneConnection::ThtThermal {
             let pad = [a, b].into_iter().find(|item| item.kicad_type(board.board) == PCB_PAD_T);
             let pth = pad.and_then(|pad| pad_of(board.board, pad)).is_some_and(|(_, pad)| pad.attribute == PadAttrib::Pth);
+            if !pth {
+                report!(report, "Pad is not a through hole pad; connection will be: {}.", print_zone_connection(ZoneConnection::Full));
+            }
             constraint.zone_connection = if pth { ZoneConnection::Thermal } else { ZoneConnection::Full };
         }
         constraint
@@ -522,6 +719,43 @@ impl DrcEngine {
             let test = self.source_constraint(c).test.as_ref().expect("an assertion has a test");
             if !evaluate_for(test, board, Some(a), None, ty, layer, None) {
                 failure(&self.constraint_of(c));
+            }
+        }
+    }
+
+    /// `DRC_ENGINE::ProcessAssertions` with a reporter.
+    pub fn process_assertions_reporting(&self, board: &ExprBoard, a: ItemId, report: &mut Vec<String>) {
+        let layer = a.layer(board.board);
+        let ty = DrcConstraintType::Assertion as i32;
+        for c in self.constraints(DrcConstraintType::Assertion) {
+            report.push(String::new());
+            report.push(format!("Checking {}.", self.rules[c.rule].constraint_name()));
+            if !a.layer_set(board.board).and(c.layer_test).any() {
+                report.push(format!("Rule layer '{}' not matched; rule ignored.", escape_html(&self.rules[c.rule].layer_source)));
+            }
+            let test = self.source_constraint(c).test.as_ref().expect("an assertion has a test");
+            let test_assertion = |report: &mut Vec<String>| {
+                report.push(format!("Checking rule assertion '{}'.", escape_html(test.expression())));
+                if evaluate_for_report(test, board, Some(a), None, ty, layer, None, report) {
+                    report.push("Assertion passed.".to_string());
+                } else {
+                    report.push(escape_html("--> Assertion failed. <--"));
+                }
+            };
+            match self.condition(c) {
+                None => {
+                    report.push("Unconditional rule applied.".to_string());
+                    test_assertion(report);
+                }
+                Some(condition) => {
+                    report.push(format!("Checking rule condition '{}'.", escape_html(condition.expression())));
+                    if evaluate_for_report(condition, board, Some(a), None, ty, layer, None, report) {
+                        report.push("Rule applied.".to_string());
+                        test_assertion(report);
+                    } else {
+                        report.push("Condition not satisfied; rule ignored.".to_string());
+                    }
+                }
             }
         }
     }

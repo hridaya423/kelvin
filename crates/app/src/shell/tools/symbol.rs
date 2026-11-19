@@ -85,7 +85,7 @@ mod tests {
     use kelvin_engine::sch::lib_symbol::{LibItem, PinOrientation};
     use rune::Mods;
 
-    use super::super::draw::{self, Kind};
+    use super::super::symbol_draw::{self as draw, Kind};
     use super::super::select::{self, Modifiers};
     use super::super::{edit, screen};
     use super::*;

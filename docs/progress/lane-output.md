@@ -106,14 +106,18 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1: board-plot and fab-export slices reported (`70aa5037`). Next scope: barcode.
+Round 1: cli-jobs slice. barcode is finished (`05154802`). The full `cli-jobs-compare` ran on the build of `43f77806`
+(logs `D:/kelvin/cli-jobs/full-*.txt`); its faults are fixed in `525fa57d`, and the failing filters run again on that
+build (`D:/kelvin/cli-jobs/r2-*.txt`, script `D:/kelvin/cli-jobs/run-filters.sh`).
 
 ## Next three steps
 
-1. barcode: `pcb-roundtrip` and `render-cache-compare` on the build of `d78c1418`; `cargo test --release -p kelvin-render`
-   (builds the release `pcb_snap` example); `pcb-scene-compare api_kitchen_sink` and `issue24525`; judge the snapshots.
-2. cli-jobs: `cli-jobs-compare` on the board plot jobs (`39a98778`) and on the jobs with no oracle yet.
-3. font-hinting: report `render-cache-compare`; plot-2 remainders (tree order on 8 qa roots, legacy SPICE fields).
+1. cli-jobs: read `r2-*.txt`; fix what remains in the lane; record the numbers in `cli-jobs.md`, section "Numbers"; set
+   the parity rows (`12-programs` 143-176, `01-cli` 37, 39, 45, `08-formats` 19, 98-100); `git merge dev-next`; tests;
+   report.
+2. plot-2: `plot-compare` on `qa/data/eeschema` PDF, to check `2f20e792` (test_global_promotion intersheet defaults);
+   update `plot.md`.
+3. font-hinting report (numbers in `font-hinting.md`); plot-2 remainders (tree order, legacy SPICE field order, `/FitR`).
 
 ## Last report
 

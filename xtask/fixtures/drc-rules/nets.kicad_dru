@@ -1,0 +1,21 @@
+# board: qa/data/pcbnew/issue23550/issue23550.kicad_pcb
+(version 1)
+
+(rule "hasExactNetclass"
+	(condition "A.Type == 'Via'")
+	(constraint assertion "!A.hasExactNetclass('DP')"))
+
+(rule "inDiffPair"
+	(condition "A.Type == 'Pad'")
+	(constraint assertion "!A.inDiffPair('/Va')"))
+
+(rule "fromTo"
+	(constraint assertion "!A.fromTo('R1-1', 'R3-1')"))
+
+(rule "isCoupledDiffPair"
+	(condition "A.isCoupledDiffPair()")
+	(constraint clearance (min 2mm)))
+
+(rule "getField"
+	(condition "A.getField('Reference') == 'R1' || B.getField('Reference') == 'R1'")
+	(constraint courtyard_clearance (min 30mm)))

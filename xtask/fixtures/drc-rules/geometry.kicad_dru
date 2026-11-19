@@ -1,0 +1,12 @@
+# board: qa/data/pcbnew/issue23550/issue23550.kicad_pcb
+(version 1)
+
+(rule "track angle"
+	(constraint track_angle (min 170deg)))
+
+(rule "segment length"
+	(constraint track_segment_length (min 2mm)))
+
+(rule "via count"
+	(condition "A.NetName == '/Va_P'")
+	(constraint via_count (max 0)))

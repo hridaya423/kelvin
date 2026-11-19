@@ -1,0 +1,29 @@
+# board: qa/data/pcbnew/issue22316/issue22316.kicad_pcb
+(version 1)
+
+(rule "memberOf"
+	(condition "A.Type == 'Pad'")
+	(constraint assertion "!A.memberOf('test group A')"))
+
+(rule "memberOfGroup"
+	(condition "A.Type == 'Pad'")
+	(constraint assertion "!A.memberOfGroup('test group [BC]')"))
+
+(rule "memberOfFootprint pads"
+	(condition "A.Type == 'Pad'")
+	(constraint assertion "!A.memberOfFootprint('R4*')"))
+
+(rule "memberOfFootprint all"
+	(constraint assertion "!A.memberOfFootprint('Q101')"))
+
+(rule "memberOfSheet"
+	(condition "A.Type == 'Pad'")
+	(constraint assertion "!A.memberOfSheet('/test sheet 2/')"))
+
+(rule "memberOfSheet root"
+	(condition "A.Type == 'Pad'")
+	(constraint assertion "!A.memberOfSheet('/')"))
+
+(rule "memberOfSheetOrChildren"
+	(condition "A.Type == 'Pad'")
+	(constraint assertion "!A.memberOfSheetOrChildren('/test sheet 3')"))

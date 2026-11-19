@@ -82,6 +82,23 @@ impl Draft {
         }
     }
 
+    /// `ImportSettingsFrom`: the lengths, the inter-sheet reference options, the label ratios and the dash ratios. KiCad
+    /// sets the format radio buttons the other way round.
+    pub fn import(&mut self, value: &Value) {
+        let other = Draft::load(value);
+        let [_, text_offset, label_size] = other.percents;
+        self.lengths = other.lengths;
+        self.percents[1] = text_offset;
+        self.percents[2] = label_size;
+        self.dash = other.dash;
+        self.gap = other.gap;
+        self.show = other.show;
+        self.own_page = other.own_page;
+        self.short = !other.short;
+        self.prefix = other.prefix;
+        self.suffix = other.suffix;
+    }
+
     pub fn args(&self) -> Value {
         let mut out = json!({
             "dashed_lines_dash_length_ratio": self.dash.get(),
@@ -164,7 +181,11 @@ impl Draft {
                 col()
                     .pl(24.0)
                     .gap(8.0)
-                    .child(Checkbox::new(self.own_page).label("Show own page reference").disabled(!enabled).on_toggle(|s: &mut State| toggle(s, |d| &mut d.own_page)).build(k))
+                    .child(
+                        row()
+                            .opacity(if enabled { 1.0 } else { 0.5 })
+                            .child(Checkbox::new(self.own_page).label("Show own page reference").disabled(!enabled).on_toggle(|s: &mut State| toggle(s, |d| &mut d.own_page)).build(k)),
+                    )
                     .child(
                         RadioGroup::new()
                             .label("Format")

@@ -88,3 +88,22 @@ fn a_page_error_names_the_field_with_kicads_message() {
     let error = pages[at].call(EdaUnits::Mm).unwrap_err();
     assert_eq!(error, ("classes[1].name".to_owned(), "Netclass name already in use.".to_owned()));
 }
+
+#[test]
+fn a_formatting_import_takes_kicads_fields_and_swaps_the_format() {
+    let Some(path) = project("pic_programmer") else { return };
+    let engine = Engine::open(&path).unwrap();
+    let mut pages = pages(&engine, Kind::Schematic, EdaUnits::Mils);
+    let at = index(&pages, "Formatting");
+    let mut other = engine.query("setup", &json!({ "page": "schematic_formatting" })).unwrap();
+    other["default_text_size"] = json!(15_240);
+    other["junction_size_choice"] = json!(5);
+    other["overbar_offset_ratio"] = json!(2.0);
+    let Body::SchFormatting(draft) = &mut pages[at].body else { panic!() };
+    draft.import(&other);
+    let call = pages[at].call(EdaUnits::Mils).unwrap().unwrap();
+    assert_eq!(
+        (call.command.as_str(), call.args),
+        ("schematic_formatting.set", json!({ "default_text_size": 15_240, "intersheets_ref_short": true }))
+    );
+}

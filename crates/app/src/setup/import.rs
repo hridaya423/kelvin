@@ -9,7 +9,7 @@ use kelvin_engine::project::project_file::ProjectFile;
 use rune::{El, TextEdit, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, TextInput};
 
-use super::{Dialog, Kind, dialog, fill};
+use super::{Body, Dialog, Kind, dialog, fill};
 use crate::shell::State;
 use crate::theme::{radius, text as ty};
 
@@ -114,7 +114,10 @@ fn run(s: &mut State) {
         if chosen.contains(&page.import)
             && let Some(value) = read_page(page.query, &file, board.as_ref().map(|board| (path.as_ref(), board)))
         {
-            page.body = fill(kind, page.query, &value, units);
+            match &mut page.body {
+                Body::SchFormatting(draft) => draft.import(&value),
+                body => *body = fill(kind, page.query, &value, units),
+            }
         }
     }
     d.fault = None;

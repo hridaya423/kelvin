@@ -19,7 +19,6 @@ const BOARDS: &[&str] = &[
     "demos/multichannel/multichannel_mixer.kicad_pcb",
     "demos/stickhub/StickHub.kicad_pcb",
     "demos/cm5_minima/CM5_MINIMA_3.kicad_pcb",
-    "demos/tiny_tapeout/tinytapeout-demo.kicad_pcb",
     "demos/microwave/microwave.kicad_pcb",
 ];
 

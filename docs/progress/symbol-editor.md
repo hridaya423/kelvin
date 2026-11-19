@@ -316,6 +316,47 @@ status hint that names the next press), a refusal of the engine (the reason in t
 the library symbol read-only (a derived symbol: the strip dims its tools and names why, and the engine refuses edits of draw items),
 a symbol with 500 pins (hit test and highlight stay fast).
 
+### UI slice 2, built (2026-11-19 21:45)
+
+- Render (lane `views` owns `crates/render/src/sch/`; the smallest edit): `Prim.part` (`NO_PART` for none), `tag_part`
+  in `gal.rs`; `SchRenderSettings.tag_parts` (off by default; the symbol editor's scene sets it); `draw_symbol` tags the
+  primitives of each draw item (its index in the library symbol) and each field (item count plus its index);
+  `SheetScene.parts: Vec<PartHandles { item, part, handles }>`; `SymbolScene` adds `parts` and `backgrounds`.
+  `SheetContext::library_field_text`: the fields of a library symbol show their plain text (KiCad
+  `SCH_FIELD::getUnescapedText` adds the unit letter only for a `SCH_SYMBOL_T` parent), so LM358 unit A reads `U`.
+  Test `a_library_symbols_reference_shows_without_the_unit_letter_that_a_placed_symbol_gets`.
+- App: `symbol_editor/parts.rs` (one `Part` per draw item and field: id, label, handles, snap anchors; a field has no
+  uuid, so `field_id` hashes its name), `symbol_editor/edit.rs` (one engine command per edit; a refusal is a toast),
+  `symbol_editor/strip.rs` (the tool strip, as the drawing sheet editor has: Select, Draw Pins, Rectangles, Circles, Arcs,
+  Lines, Text; the strip dims on a derived symbol and says why), `shell/tools/symbol.rs` (the `Editor` of the view:
+  the closest part wins, the smallest at a tie; box and lasso; anchors; move set), `shell/tools/symbol_draw.rs` (the
+  drawing tool: pin, rectangle, circle, arc, lines, text; the preview draws at the width of the real item; the tool stays
+  after each item; Escape drops the item, a second Escape leaves). Move, Delete, Rotate (R, Shift+R), Mirror (X, Y)
+  use `lib_item.*`; draw uses `lib_pin.add` (next free number, facing the body, the shown unit and body style),
+  `lib_shape.add`; Text opens the `lib_text.add` form with the point filled in. Library coordinates are the canvas's
+  (the engine holds y down, as KiCad's reader leaves it), so no flip.
+- Actions `PlacePin` (P, KiCad's only default key here), `SymbolRectangle`, `SymbolCircle`, `SymbolArc`, `SymbolLines`,
+  `PlaceText`, `Rotate`, `RotateCw`, `MirrorH`, `MirrorV` (keys of the schematic scope: they act in the symbol view only;
+  the palette says "The symbol editor draws this." elsewhere). Select All, Delete and Undo work in the view; a view
+  change ends the running tool.
+- Side panel: a selection card (what is selected, Move, Rotate, Delete with their keys); a pressed pin row selects the
+  pin on the canvas, and the pin and field rows of the selection are tinted; the pin number column fits the longest
+  number (BGA numbers were cut); the pin list takes the room that is left.
+- Focus: the field being edited has an accent border (a focused input had only the darker well).
+
+Snapshots judged (`D:/kelvin/symbol-editor/ui/snaps/`, 1440x900 unless named): `symbol-selected`, `symbol-selected-field`,
+`symbol-selected-all`, `symbol-tool-pin`, `symbol-tool-rectangle`, `symbol-tool-circle`, `symbol-tool-arc`,
+`symbol-tool-lines`, `symbol-de-morgan` (74LS00, body style "Alternate 2 of 2"), `symbol-derived` (7400, tools dimmed
+with the reason), `symbol-many-pins` (1924-pin FPGA symbol, 113 pins in unit A), `symbol-many-pins-700` (1440x700),
+`symbol-field-2x` (focus ring). Faults found and corrected: the pin ghost had a length of 0.1 mm (it was drawn in
+the wrong unit); the preview lines were 2 px at 1484% zoom, while the items are 14 px (now the real width); the number
+column cut BGA numbers ("AH..."); the pin list stopped at five rows on a 900 px window (the estimate of the other
+sections was 100 px too large); "Delete" showed twice in the selection card (the key reads "Del"); the derived hint wrapped
+into two lines; the Reference read `UA`. Not judged: the light theme (waits).
+
+Numbers (release): the many-pins symbol opens in 0.50 s and a pick takes 0.23 ms (test
+`a_symbol_of_hundreds_of_pins_opens_and_picks_within_a_second_each`).
+
 ## Remaining
 
 - The pin table's grid (grouping by name, the unit, body style and selection filters, "Export only shown pins", the

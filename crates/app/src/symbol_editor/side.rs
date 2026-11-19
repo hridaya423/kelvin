@@ -163,7 +163,7 @@ fn field_row(s: &State, field: &FieldRow) -> El {
             .child(el().grow(1.0).min_w(0.0).child(shown.truncate()))
             .children((!field.visible).then(|| text("hidden").font(ty::FIGURE).color(c.ink_muted)));
     };
-    let line = base.fill(c.well).child(field_input(s, &field.name));
+    let line = base.fill(c.well).mx(6.0).px(6.0).radius(radius::ROW).border(1.0, c.accent.alpha(0.7)).child(field_input(s, &field.name));
     match &edit.error {
         Some(message) => col().key(format!("sym-field-edit:{}", field.name)).child(line).child(text(message.clone()).font(ty::LABEL).color(c.error).wrap().px(12.0).pb(4.0)),
         None => line,

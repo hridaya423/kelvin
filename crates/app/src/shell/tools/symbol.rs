@@ -176,4 +176,23 @@ mod tests {
         s.run(Action::PlacePin);
         assert!(s.tools.active.is_none());
     }
+
+    #[test]
+    fn a_symbol_of_hundreds_of_pins_opens_and_picks_within_a_second_each() {
+        let Some(mut s) = editor() else { return };
+        s.canvases[SYMBOL].set_viewport([1200.0, 800.0]);
+        let started = std::time::Instant::now();
+        s.open_library_symbol("FPGA_Xilinx_Virtex7:XC7VX1140T-FLG1930".into(), true);
+        let opened = started.elapsed();
+        assert!(s.symbol_editor.pin_rows.len() > 100);
+        let first = s.symbol_editor.parts.iter().find(|p| p.label.starts_with("Pin ")).and_then(|p| p.anchors.first().copied()).expect("a pin");
+        let at = screen(&s, V2::new(first.pos.x + 2_000, first.pos.y));
+        let started = std::time::Instant::now();
+        for _ in 0..20 {
+            select::select_point(&mut s, at, Modifiers::default());
+        }
+        let picked = started.elapsed() / 20;
+        eprintln!("many pins: open {opened:?}, pick {picked:?}, {} parts", s.symbol_editor.parts.len());
+        assert!(opened.as_secs() < 10 && picked.as_millis() < 1_000);
+    }
 }

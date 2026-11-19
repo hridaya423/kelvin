@@ -81,6 +81,13 @@ Two tool descriptions outside this lane lost their line continuations, as two vc
 
 ## Reports
 
+Report of 2026-11-19, import-altium slice 4 (the schematic side; branch `t3/altium-footprint-import`, code `bef01f67`):
+
+- Altium `.SchDoc` loader (records, hierarchy descent, repeated sheets, harness aliases, symbol links) and `.SchLib`/`.IntLib` library loader, with the library as a `sym upgrade` source. `import-compare altiumdesigner` equal 1 of 1 (`mounting_holes.SchLib`, byte-identical to `kicad-cli sym upgrade --force`). `cargo xtask import-altium sch` 10 pass, 0 failed (self-consistency: write/read/write fixed point, `kicad-cli sch upgrade --force` equal, item counts against the source records). Drawings judged by eye (`D:/kelvin/tmp/altium-png/`: `it6251_core`, `3_mpcie`, `hierarchical_schematic_top`, `1_cover`, `harness_subscheet`).
+- Tests on `bef01f67` (`cargo test --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`): 1,552 passed, 0 failed, 2 ignored, in 24 binaries (26 of them `import::altium`, with the ported QA tests of `test_altium_parser_sch.cpp` and `test_altium_sch_import.cpp`). One earlier run of the same head showed 1 failure that I could not reproduce in two further runs; the log of the failing run was not kept.
+- Open in this scope: the `.PrjPcb` project import and the project variants (no oracle, and the caller is the project import flow of lane shell); details in `docs/progress/import-altium.md`, "Open". `parser_pcb.rs` is still 1,180 lines.
+- Parity: 08-formats.md Altium schematic row stays in progress with the numbers above.
+
 Report of 2026-11-19 16:50 (first report of the agent that took over the lane; branch `t3/altium-footprint-import`, head `3e85ceae`; model `claude-sonnet-5-5`):
 
 - Takeover: `git merge --no-ff t3/interchange-lane-port` (head `2c1bf687`) merged clean (two docs files); `dev-next` `c235bd5f` merged clean (docs only).

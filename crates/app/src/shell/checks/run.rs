@@ -3,6 +3,7 @@
 // (OnSeverity, getSeverities), the selection of a marker (OnDRCItemSelected, OnERCItemSelected) and
 // RC_TREE_MODEL::PrevMarker and NextMarker of common/rc_item.cpp.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -119,7 +120,57 @@ impl Section {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
     Marker(u32),
+    Group { first: u32, count: u32 },
     Ignored(usize),
+}
+
+/// The rows of a page of markers: a header for each run of two or more markers of one rule, then the markers, each with
+/// the part of its message that the others of the run do not have.
+fn grouped(ids: &[u32], violations: &[Violation]) -> (Vec<Row>, Vec<String>) {
+    let by_id: HashMap<u32, &Violation> = violations.iter().map(|v| (v.id, v)).collect();
+    let listed: Vec<&Violation> = ids.iter().filter_map(|id| by_id.get(id).copied()).collect();
+    let (mut rows, mut texts) = (Vec::new(), Vec::new());
+    let mut start = 0;
+    while start < listed.len() {
+        let rule = &listed[start].rule;
+        let end = listed[start..].iter().position(|v| &v.rule != rule).map_or(listed.len(), |n| start + n);
+        let run = &listed[start..end];
+        if run.len() == 1 {
+            rows.push(Row::Marker(run[0].id));
+            texts.push(run[0].rule.clone());
+        } else {
+            rows.push(Row::Group { first: run[0].id, count: run.len() as u32 });
+            texts.push(String::new());
+            let messages: Vec<&str> = run.iter().map(|v| without_severity(&v.message)).collect();
+            for (v, text) in run.iter().zip(distinct_parts(&messages)) {
+                rows.push(Row::Marker(v.id));
+                texts.push(text);
+            }
+        }
+        start = end;
+    }
+    (rows, texts)
+}
+
+/// The text of a marker without the severity word that its list gives it, which changes when the marker is excluded.
+fn without_severity(message: &str) -> &str {
+    ["Excluded warning: ", "Excluded error: ", "Warning: ", "Error: "].iter().find_map(|prefix| message.strip_prefix(prefix)).unwrap_or(message)
+}
+
+/// Each message without the words that every message begins with, but for the word before the first difference. The
+/// cut is marked by an ellipsis. Messages that are all the same give empty texts.
+fn distinct_parts(messages: &[&str]) -> Vec<String> {
+    let first = messages[0];
+    if messages.iter().all(|message| *message == first) {
+        return vec![String::new(); messages.len()];
+    }
+    let common = messages.iter().skip(1).fold(first.len(), |len, message| {
+        let same = first.chars().zip(message.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum::<usize>();
+        len.min(same)
+    });
+    let shared = &first[..common];
+    let cut = shared.rfind(' ').and_then(|last| shared[..last].rfind(' ')).map_or(0, |previous| previous + 1);
+    messages.iter().map(|message| if cut == 0 { (*message).to_owned() } else { format!("\u{2026}{}", &message[cut..]) }).collect()
 }
 
 /// The markers of a finished run, how long it took, and whether the user cancelled it.
@@ -158,6 +209,8 @@ pub struct Checks {
     /// `m_DRCDialog.report_all_track_errors` of the window's menu.
     pub report_all_track_errors: bool,
     pub rows: Vec<Row>,
+    /// The part of each marker's message that tells it from the others of its rule, by row.
+    pub row_text: Vec<String>,
     scroll_to: Option<u32>,
     /// The `SCH_MARKER` of each item of the last ERC run, as the run listed them; none for a marker that the
     /// sheets do not draw or that was deleted.
@@ -181,6 +234,7 @@ impl Default for Checks {
             test_footprints: false,
             report_all_track_errors: false,
             rows: Vec::new(),
+            row_text: Vec::new(),
             scroll_to: None,
             erc_drawn: Vec::new(),
             comment: None,
@@ -501,14 +555,15 @@ impl State {
                 }
             }
         }
-        let rows = match checks.page() {
-            Section::Ignored => (0..checks.ignored().len()).map(Row::Ignored).collect(),
-            _ => checks.page_ids().into_iter().map(Row::Marker).collect(),
+        let (rows, row_text) = match checks.page() {
+            Section::Ignored => ((0..checks.ignored().len()).map(Row::Ignored).collect(), Vec::new()),
+            _ => grouped(&checks.page_ids(), &violations),
         };
         if self.ui.selected_violation.is_some_and(|id| !violations.iter().any(|v| v.id == id)) {
             self.ui.selected_violation = None;
         }
         self.checks.rows = rows;
+        self.checks.row_text = row_text;
         self.doc.violations = violations;
     }
 

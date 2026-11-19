@@ -151,6 +151,7 @@ fn footer(s: &State) -> String {
     match &s.palette.form.as_ref().unwrap().outcome {
         Outcome::Missing(names) => format!("missing {}", names.join(", ")),
         Outcome::Preview(diff) => format!("{} changed", diff.modified.len()),
+        Outcome::Ready(words) => words.clone(),
         Outcome::Invalid => "invalid".into(),
         Outcome::Failed(message) => message.clone(),
     }
@@ -295,7 +296,7 @@ fn a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog(
 
     s.symbol_action(SymbolAction::Change);
     let form = s.palette.form.as_ref().expect("Change symbol opens the form of symbol.update");
-    assert_eq!(form.command.name, "symbol.update");
+    assert_eq!(form.name, "symbol.update");
     assert_eq!(form.call().args["ids"], json!([symbol.to_string()]));
     s.set_selection(std::collections::HashSet::new());
     assert!(s.doc.selection.is_none());
@@ -396,4 +397,57 @@ fn the_fields_table_edits_down_a_column_by_keyboard_and_adds_renames_and_removes
     s.fields_table_select_field(reference);
     s.fields_table_remove_field();
     assert!(table(&mut s).columns.iter().any(|c| c.name == "Reference"), "a mandatory field is not removed");
+}
+
+#[test]
+fn an_export_form_writes_the_files_of_its_query_to_the_chosen_path_and_names_a_failure() {
+    use super::keymap::Action;
+    let Some(mut s) = board() else { return };
+    s.export_board(Action::ExportIdf);
+    let form = s.palette.form.as_ref().expect("the export opens its form");
+    assert!(form.export.is_some() && matches!(form.outcome, Outcome::Ready(_)), "the first values of KiCad's dialog are ready to write");
+    let set = |s: &mut State, path: &std::path::Path| {
+        s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(path.to_string_lossy().as_ref());
+        form::check(s);
+    };
+    set(&mut s, std::path::Path::new(""));
+    assert_eq!(footer(&s), "missing Output file");
+    let directory = std::env::temp_dir().join("kelvin-export-form-test");
+    std::fs::create_dir_all(&directory).unwrap();
+    set(&mut s, &directory.join("missing").join("board.emn"));
+    form::apply(&mut s);
+    assert!(footer(&s).starts_with("Failed to create file"), "a write that fails names the file: {}", footer(&s));
+    assert!(s.palette.form.is_some(), "the form stays open with its input");
+    set(&mut s, &directory.join("board.emn"));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "a written export closes the form");
+    assert!(directory.join("board.emn").exists() && directory.join("board.emp").exists(), "IDF writes the board and the library");
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
+fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_the_current_one() {
+    let Some(mut s) = schematic() else { return };
+    s.plot();
+    let form = s.palette.form.as_ref().expect("File > Plot opens its form on the schematic view");
+    assert_eq!(form.name, "sch.plot");
+    assert!(matches!(form.outcome, Outcome::Ready(_)));
+    let directory = std::env::temp_dir().join("kelvin-plot-form-test");
+    let _ = std::fs::remove_dir_all(&directory);
+    let set = |s: &mut State, path: &std::path::Path| {
+        s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(path.to_string_lossy().as_ref());
+        form::check(s);
+    };
+    set(&mut s, &directory);
+    choose(&mut s, "format", "svg");
+    s.palette.form.as_mut().unwrap().toggle("plot_all", false);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "a plot that wrote closes the form: {:?}", s.palette.form.as_ref().map(|_| footer(&s)));
+    let svg: Vec<_> = std::fs::read_dir(&directory).unwrap().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|x| x == "svg")).collect();
+    assert_eq!(svg.len(), 1, "the current page is one file");
+    s.plot();
+    set(&mut s, &directory);
+    form::apply(&mut s);
+    assert!(directory.join("pic_programmer.pdf").exists(), "a PDF takes the name of the project");
+    std::fs::remove_dir_all(&directory).unwrap();
 }

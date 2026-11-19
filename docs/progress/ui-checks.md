@@ -52,3 +52,43 @@ Evidence (2026-11-19 17:20): `cargo test -j 4 --release -p kelvin-app` after the
 
 The saved report is `DrcInput::report` and `erc_report_file`, the code behind `drc.report` and `erc.report`; the `cli-jobs-compare` gate compares that code with `kicad-cli` (see lane-checks.md for its numbers).
 
+
+## Slice 2b: triage (2026-11-19 18:40)
+
+Orchestrator review of the slice 2 snapshots (`s11-checks-menu.png`, `s11-checks-detail.png`): the menu scene opened at the top left over the Layers panel; two menu labels were cut off; the rows of one rule differ only by the reference at the right.
+
+Who, how often, shortest path. The user is an engineer who has just run ERC or DRC and must decide, marker by marker, what to fix, what to exclude, and which test to loosen. A run lists 40 to 1,000 markers of one to ten rules; the same rule fills most of the list. The task repeats at every design session and at every release check. The shortest path is the keyboard loop: F8 to the next marker (the canvas travels to it), read one line that says what is different about this marker, then act on it (the buttons of the detail, or the menu) and press F8 again. The pointer path is a click on a row, and a right-click for the menu. KiCad's dialog is a flat tree of rows that all read the same; it is the list of functions, not the model.
+
+Decisions:
+
+- Rows: the reference (`C2`, `R14`) leads, in the strong weight, because it is what the user scans for; the muted text after it is the part of the message that the other markers of the rule do not share. The cut keeps the word before the first difference and shows an ellipsis (`…library 'Capacitor_THT'`, `actual 0.2296 mm)`). A rule that has a run of two or more markers gets a header row with its title and the count. A single marker of a rule shows the rule title as its text, with no header. The order of the markers stays KiCad's, so F8 and Shift+F8 walk the list in the order that the dialog uses; a header never breaks that order.
+- The menu takes the width of its longest label, 280 to 440 points. Labels are shorter than KiCad's: `Make ‘rule’ an error`, `Ignore ‘rule’`, `Exclude every ‘rule’ violation`. The full rule title stays in the detail of the marker.
+- The menu opens at the pointer (a right-click) or at the bottom left of the focused row (the Menu key or Shift+F10, which Rune routes to the row's secondary press). Marker rows are focusable for this. The snapshot scene opens the menu at the first row, as the pointer would.
+
+### Slice 2b: states, snapshots, design-slop audit (2026-11-19)
+
+States designed and snapshotted (`D:/kelvin/snaps/checks/`, 1x and 2x): `s2b-detail` (selected marker with its actions), `s2b-comment` (inline comment field), `s2b-excluded` (excluded row, comment line, remove exclusion), `s2b-menu` (menu at the row), `s2b-drc` (DRC grouped list); the slice 1 files `pic-checks-not-run`, `pic-running-drc`, `pic-checks-filtered`, `pic-checks-parity`, `pic-checks-ignored` cover not run, running, filtered, parity and ignored. Long text: rows truncate with an ellipsis, the detail wraps. Many rows: the list scrolls and each rule has a header. Keyboard: F8 and Shift+F8 walk the list; rows are focusable; the Menu key opens the menu at the row.
+
+design-slop audit (audit mode) of the s2b files. No decorative stacking, no card repetition, no fake proof, no copy tics. The panel uses one surface, one accent colour and the severity marks that KiCad's lists use.
+
+| Priority | Class | Finding | Evidence | Result |
+| --- | --- | --- | --- | --- |
+| P1 | Quality defect | Menu opened over the Layers panel; two labels cut off | `s11-checks-menu.png` | Fixed: menu at the row, width from the longest label, shorter labels |
+| P1 | Quality defect | Rows of one rule read the same | slice 2 `s2-detail` | Fixed: header per rule, reference first, text that tells the markers apart |
+| P2 | Quality defect | "Delete exclusions too" cut off at the right | `s2-excluded` | Fixed: the action row wraps |
+| P2 | Quality defect | Reference column ragged, `R14` cut off | `s2b-excluded` before the fix | Fixed: reference column 54 points wide |
+| P3 | Finish | Gap of about 50 points between a two-character reference and the muted text | `s2b-excluded-1x` | Kept: the column aligns the text of all rows; a narrower column cuts `R14` and `C100` |
+
+Largest remaining fault: none that blocks the task. Not done: the context menu is not tested with the keyboard in a snapshot (the scene opens it at the first row as a pointer would).
+
+## Slice 3: resolution reports and library compare (2026-11-19, started)
+
+Sources: `pcbnew/tools/board_inspection_tool.cpp` (`InspectDRCError`, `InspectClearance`, `reportClearance`, `InspectConstraints`, `DiffFootprint`), `DRC_ENGINE::EvalRules` with a reporter (`drc_engine.cpp`), `eeschema/tools/sch_inspection_tool.cpp` (`DiffSymbol`).
+
+Who, how often, shortest path. The user is an engineer who has a violation they do not accept ("why is the clearance 0.3 mm here? which rule won?"), or who edits a custom rule and wants to see which items it reaches. Per session the user opens a report a few times; each time the user wants one answer: the resolved value and the rule that set it. The shortest path from a marker is one key: a marker is shown, the user presses the key for "Inspect violation" (or picks it in the marker menu), and the report for that violation appears under the marker detail in the panel, with the answer line first. From the canvas the path is the selection: one or two items selected, then Inspect > Clearance Resolution or Constraints Resolution (KiCad keymap names), the same report shows in the panel. KiCad opens a separate dialog with one tab for each page; Kelvin shows the pages as tabs inside the checks panel (inline before modal), because the user compares the report with the list and the canvas at the same time.
+
+Decisions:
+
+- One engine path. `EvalRules` gets KiCad's reporter path (a list of HTML lines, as `REPORTER::Report` receives them) and the inspection tool's reports are engine queries, so the app and the agent API show the same text. The app turns the small HTML subset (`h7`, `ul`, `li`, `i`, `b`, `a`, `&nbsp;`) into structured rows; it keeps no HTML.
+- Units: the engine's own messages use millimetres, as `DRC_ENGINE` (`UNITS_PROVIDER( pcbIUScale, EDA_UNITS::MM )`); the tool's lines use the frame's units, which a query parameter sets.
+- Delivery order: (a) engine reporter path of `EvalRules`, `EvalZoneConnection` and `ProcessAssertions`; (b) the three inspection reports as queries; (c) the panel: Inspect violation in the marker menu and the detail, Inspect actions on the selection; (d) `FootprintNeedsUpdate` with a reporter for the footprint compare, and its panel page; (e) the symbol compare. Each step is committed when it compiles.

@@ -1,6 +1,7 @@
 pub mod args;
 pub mod calc;
 pub mod checks;
+mod inspection;
 pub mod commands;
 pub mod commit;
 mod design_block;

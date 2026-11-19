@@ -1,6 +1,7 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
 mod export;
+mod plot;
 mod agent;
 mod attach;
 mod checks;
@@ -781,6 +782,7 @@ impl State {
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
+            Action::Plot => self.plot(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().filter_map(|i| sheets.groups.promote(i.uuid, sheets.entered)).collect(),
@@ -842,6 +844,7 @@ impl State {
                 let i = palettes.iter().position(|&p| p == self.ui.layer_colors).unwrap_or(0);
                 self.ui.layer_colors = palettes[(i + 1) % palettes.len()];
                 self.rebuild_sheet();
+                self.rebuild_symbol(false);
                 self.show_layers();
                 self.show_gerbers();
                 let name = self.ui.layer_colors.name();
@@ -1090,6 +1093,9 @@ fn right(s: &State, room: f32) -> El {
     if s.ui.view == View::Gerber {
         return gerbview::right(s, room - toasts::LANE, column);
     }
+    if s.ui.view == View::Symbol {
+        return symbol_editor::side(s, room - toasts::LANE, column);
+    }
     if s.ui.view == View::Board3d {
         return column;
     }
@@ -1305,6 +1311,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("checks-comment", |s| checks::scene(s, "comment")),
     ("checks-excluded", |s| checks::scene(s, "excluded")),
     ("checks-menu", |s| checks::scene(s, "menu")),
+    ("checks-drc", |s| checks::scene(s, "drc")),
     ("palette-recent", palette::scenes::recent),
     ("palette-engine", palette::scenes::engine),
     ("palette-disabled", palette::scenes::disabled),
@@ -1574,6 +1581,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-fields-table-field", crate::fields_table::scenes::field),
     ("symbol-fields-table-mandatory", crate::fields_table::scenes::mandatory),
     ("symbol-fields-table-none", crate::fields_table::scenes::none),
+    ("plot-schematic", plot::scenes::open),
+    ("plot-schematic-current", plot::scenes::current),
+    ("export-idf", export::scenes::idf),
+    ("export-vrml", export::scenes::vrml),
+    ("export-empty", export::scenes::empty),
+    ("export-failed", export::scenes::failed),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-group", crate::setup::rule_editor::scenes::group),
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),
@@ -1619,6 +1632,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-missing", |s| symbol_editor::scene(s, "missing")),
     ("symbol-broken", |s| symbol_editor::scene(s, "broken")),
     ("symbol-edited", |s| symbol_editor::scene(s, "edited")),
+    ("symbol-field", |s| symbol_editor::scene(s, "field")),
+    ("symbol-field-error", |s| symbol_editor::scene(s, "field-error")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

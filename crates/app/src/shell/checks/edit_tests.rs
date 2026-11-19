@@ -189,3 +189,30 @@ fn a_saved_report_is_the_report_of_the_checker_in_the_format_of_the_file() {
     assert_eq!(s.checks.page(), Section::Violations);
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_run_of_one_rule_shows_what_tells_its_markers_apart() {
+    use super::{distinct_parts, without_severity};
+    let library = [
+        "The current configuration does not include the footprint library 'Capacitor_THT'",
+        "The current configuration does not include the footprint library 'Resistor_THT'",
+    ];
+    assert_eq!(distinct_parts(&library), ["\u{2026}library 'Capacitor_THT'", "\u{2026}library 'Resistor_THT'"]);
+    let clearance = ["Clearance violation (board minimum clearance 0.3000 mm; actual 0.2000 mm)", "Clearance violation (board minimum clearance 0.3000 mm; actual 0.2296 mm)"];
+    assert_eq!(distinct_parts(&clearance), ["\u{2026}actual 0.2000 mm)", "\u{2026}actual 0.2296 mm)"]);
+    assert_eq!(distinct_parts(&["Same", "Same"]), ["", ""]);
+    assert_eq!(without_severity("Excluded warning: A"), without_severity("Warning: A"));
+}
+
+#[test]
+fn the_rows_of_a_page_have_a_header_for_each_run_of_a_rule() {
+    let (mut s, dir) = opened("groups");
+    s.run(Action::RunErc);
+    finish(&mut s);
+    let groups: Vec<u32> = s.checks.rows.iter().filter_map(|row| if let super::Row::Group { count, .. } = row { Some(*count) } else { None }).collect();
+    let markers = s.checks.rows.iter().filter(|row| matches!(row, super::Row::Marker(_))).count();
+    assert_eq!(s.checks.row_text.len(), s.checks.rows.len());
+    assert!(groups.iter().all(|&count| count >= 2));
+    assert_eq!(s.checks.page_ids().len(), markers);
+    let _ = fs::remove_dir_all(dir);
+}

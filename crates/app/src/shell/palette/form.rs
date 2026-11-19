@@ -1,10 +1,13 @@
 use kelvin_engine::core::args::schema;
-use kelvin_engine::core::{ArgDef, Call, CommandDef, CommandError, Diff, DocId, find_command};
+use std::path::Path;
+
+use kelvin_engine::core::{ArgDef, Call, CommandDef, CommandError, Diff, DocId, Engine, find_command};
 use kelvin_engine::libeval::numeric::NumericEvaluator;
 use kelvin_engine::libeval::units::EdaUnits;
 use rune::{Color, Cursor, El, Key, TextEdit, col, edit_access, el, row, spacer, text, text_input};
 use serde_json::{Map, Value};
 
+use super::form_export;
 use super::super::chrome::caps;
 use super::super::model::{Units, length};
 use super::super::{State, View};
@@ -27,12 +30,14 @@ pub struct Field {
     pub input: Input,
     pub error: Option<String>,
     pub label: &'static str,
-    choice_labels: &'static [&'static str],
+    pub(super) choice_labels: &'static [&'static str],
 }
 
 pub enum Outcome {
     Missing(Vec<&'static str>),
     Preview(Diff),
+    /// An export form with its arguments in order: what Enter writes.
+    Ready(String),
     Invalid,
     Failed(String),
 }
@@ -40,7 +45,9 @@ pub enum Outcome {
 /// A command's arguments as the user fills them in, with the engine's verdict on the current values. A form of a
 /// KiCad dialog holds the dialog's controls, which give the arguments for the selected items.
 pub struct Form {
-    pub command: &'static CommandDef,
+    pub name: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
     pub fields: Vec<Field>,
     pub units: Units,
     pub outcome: Outcome,
@@ -49,10 +56,60 @@ pub struct Form {
     /// The schematic document and the page number of the sheet that the schematic view shows.
     pub document: Option<String>,
     pub page: Option<String>,
+    pub export: Option<Export>,
+}
+
+/// An engine query that writes files: the form of its arguments with the output file as one more field.
+pub struct Export {
+    pub spec: &'static ExportSpec,
+    pub path: TextEdit,
+    /// The user was told that the file exists outside the project; the next Enter replaces it.
+    pub replace: bool,
+    /// What the form says before the write, such as changes that the written file will not have.
+    pub notice: Option<String>,
+}
+
+/// An export that is an engine job and not a query: the arguments carry the job's parameter names.
+pub struct JobSpec {
+    pub title: &'static str,
+    pub name: &'static str,
+    pub args: &'static [ArgDef],
+    /// The label of the output field, what it names, and its first value.
+    pub output: &'static str,
+    pub output_note: &'static str,
+    pub default_output: fn(&Engine) -> Option<String>,
+    /// Something that the written files will not have, or `None`.
+    pub notice: fn(&Engine) -> Option<String>,
+    /// Runs the job with the arguments (and `current_page`, the page of the sheet shown) and writes into the output; the
+    /// files written and the job's messages.
+    pub run: fn(&Engine, &Value, &Path) -> Result<(Vec<String>, Vec<String>), String>,
+}
+
+/// Whether an argument shows for the values that the form holds now.
+pub type Shown = fn(&Value, &str) -> bool;
+
+pub fn always(_: &Value, _: &str) -> bool {
+    true
+}
+
+pub struct ExportSpec {
+    pub shown: Shown,
+    pub job: Option<&'static JobSpec>,
+    pub query: &'static str,
+    /// The extension of each file and the field of the query's answer that holds its text. The first file is the one that
+    /// the output path names; the others take its name with their extension.
+    pub files: &'static [(&'static str, &'static str)],
+    /// The values that KiCad's dialog opens with where they differ from the argument's default.
+    pub initial: &'static [(&'static str, &'static str)],
+    /// What the form says about the export, in KiCad's words for the File > Export item.
+    pub about: &'static str,
+    /// The label of each argument as KiCad's dialog names the control, and the labels of the choices of an argument.
+    pub labels: &'static [(&'static str, &'static str)],
+    pub choices: &'static [(&'static str, &'static [&'static str])],
 }
 
 impl Field {
-    fn new(def: &'static ArgDef, schema: Value) -> Field {
+    pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
         let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[] };
         field.input = if field.kind() == Some("boolean") {
@@ -138,7 +195,7 @@ impl Field {
 
     /// The JSON value of the field, or `None` when it is empty. Text that does not convert goes to the engine as a
     /// string, so the field shows the engine's own message.
-    fn value(&self, units: Units) -> Option<Value> {
+    pub(super) fn value(&self, units: Units) -> Option<Value> {
         match &self.input {
             Input::Toggle(on) => on.map(Value::Bool),
             Input::Choice(index) => index.map(|i| self.choices()[i].clone()),
@@ -239,7 +296,19 @@ impl Form {
                 field
             })
             .collect();
-        Form { command, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: None, ids: Vec::new(), document: None, page: None }
+        Form {
+            name: command.name,
+            title: command.title,
+            description: command.description,
+            fields,
+            units,
+            outcome: Outcome::Missing(Vec::new()),
+            dialog: None,
+            ids: Vec::new(),
+            document: None,
+            page: None,
+            export: None,
+        }
     }
 
     /// The form of a KiCad dialog for the items that the view shows selected: each control holds KiCad's first value.
@@ -263,7 +332,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { command, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page })
+        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None })
     }
 
     /// The value of each field by name; an empty field gives its first value.
@@ -348,7 +417,7 @@ impl Form {
             Some(dialog) => (dialog.args)(&self.values(), self),
             None => self.fields.iter().filter_map(|f| Some((f.def.name.to_owned(), f.value(self.units)?))).collect(),
         };
-        Call { command: self.command.name.to_owned(), args: Value::Object(args) }
+        Call { command: self.name.to_owned(), args: Value::Object(args) }
     }
 
     /// A shown control of a dialog whose text does not convert to its number, else the dialog's own refusal.
@@ -370,10 +439,13 @@ impl Form {
     pub fn first_focus(&self) -> Option<String> {
         let texts = || self.fields.iter().filter(|f| matches!(f.input, Input::Text(_)));
         let empty = texts().find(|f| f.def.required && f.value(self.units).is_none());
-        empty.or_else(|| texts().next()).map(|f| format!("arg-{}", f.def.name))
+        match (empty, &self.export) {
+            (None, Some(_)) => Some("arg-output".to_owned()),
+            (empty, _) => empty.or_else(|| texts().next()).map(|f| format!("arg-{}", f.def.name)),
+        }
     }
 
-    fn missing(&self) -> Vec<&'static str> {
+    pub(super) fn missing(&self) -> Vec<&'static str> {
         self.fields.iter().filter(|f| f.def.required && f.value(self.units).is_none()).map(|f| f.label).collect()
     }
 }
@@ -404,6 +476,10 @@ pub fn sheet_of(s: &State) -> (Option<String>, Option<String>) {
 /// error at the field it names.
 pub fn check(s: &mut State) {
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_mut()) else { return };
+    if form.export.is_some() {
+        form_export::check(form);
+        return;
+    }
     for field in &mut form.fields {
         field.error = None;
     }
@@ -440,13 +516,17 @@ pub fn check(s: &mut State) {
 
 /// Runs the form's call. A modal dialog closes first; a modeless one stays open and checks its values again.
 pub fn apply(s: &mut State) {
+    if s.palette.form.as_ref().is_some_and(|f| f.export.is_some()) {
+        form_export::run(s);
+        return;
+    }
     check(s);
     let Some(form) = s.palette.form.as_ref() else { return };
     if !matches!(form.outcome, Outcome::Preview(_)) {
         return;
     }
     let call = form.call();
-    let target = super::Target::Engine(form.command.name);
+    let target = super::Target::Engine(form.name);
     let modeless = form.dialog.is_some_and(|d| d.modeless);
     if !modeless {
         crate::dialogs::remember(s);
@@ -609,6 +689,16 @@ fn toggle_field(field: &Field, index: usize, on: Option<bool>, c: &Colors) -> El
 
 fn field_view(form: &Form, index: usize, c: &Colors) -> El {
     let field = &form.fields[index];
+    if let (Some(_), Input::Toggle(on)) = (&form.export, &field.input) {
+        return row()
+            .key(format!("field-{}", field.def.name))
+            .gap(10.0)
+            .items_center()
+            .w_full()
+            .help(field.def.description)
+            .child(toggle_field(field, index, *on, c))
+            .child(text(field.label).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap());
+    }
     let control = match &field.input {
         Input::Text(edit) => text_field(field, index, edit, form.units, c),
         Input::Choice(chosen) => choice_field(field, index, *chosen, c),
@@ -617,7 +707,7 @@ fn field_view(form: &Form, index: usize, c: &Colors) -> El {
     let head = row()
         .gap(6.0)
         .items_center()
-        .child(text(field.def.name).font(ty::LABEL_STRONG).color(c.ink))
+        .child(text(field.label).font(ty::LABEL_STRONG).color(c.ink))
         .children(field.def.required.then(|| text("required").font(ty::LABEL).color(c.ink_muted)));
     let note = match &field.error {
         Some(error) => text(error.clone()).font(ty::LABEL).color(c.error).wrap(),
@@ -669,12 +759,13 @@ fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
 fn footer(form: &Form, c: &Colors) -> El {
     let (words, color) = match &form.outcome {
         Outcome::Missing(names) if names.is_empty() => (String::new(), c.ink_muted),
-        Outcome::Missing(names) => (format!("Fill {} to preview.", names.join(", ")), c.ink_muted),
+        Outcome::Missing(names) => (format!("Fill {} to {}.", names.join(", "), if form.export.is_some() { "export" } else { "preview" }), c.ink_muted),
         Outcome::Preview(diff) => (summary(diff), c.ink),
+        Outcome::Ready(words) => (words.clone(), c.ink),
         Outcome::Invalid => ("Correct the marked field.".into(), c.error),
         Outcome::Failed(message) => (message.clone(), c.error),
     };
-    let ready = matches!(form.outcome, Outcome::Preview(_));
+    let ready = matches!(form.outcome, Outcome::Preview(_) | Outcome::Ready(_)) || (form.export.is_some() && matches!(form.outcome, Outcome::Failed(_)));
     let bar = row().h(space::CONTROL)
         .px(12.0)
         .gap(12.0)
@@ -687,7 +778,7 @@ fn footer(form: &Form, c: &Colors) -> El {
                 .items_center()
                 .opacity(if ready { 1.0 } else { 0.4 })
                 .child(caps(c, &["\u{21b5}".into()]))
-                .child(text("Apply").font(ty::LABEL).color(c.ink_muted)),
+                .child(text(if form.export.is_some() { "Export" } else { "Apply" }).font(ty::LABEL).color(c.ink_muted)),
         );
     };
     let enter_cap = || caps(c, &["\u{21b5}".into()]);
@@ -712,16 +803,19 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         .px(12.0)
         .gap(12.0)
         .items_center()
-        .child(text(form.dialog.map_or(form.command.title, |d| d.title)).font(ty::BODY_STRONG).color(c.ink))
-        .child(text(form.command.name).font(ty::MONO).color(c.ink_muted))
+        .child(text(form.dialog.map_or(form.title, |d| d.title)).font(ty::BODY_STRONG).color(c.ink))
+        .child(text(form.name).font(ty::MONO).color(c.ink_muted))
         .child(spacer())
         .child(caps(c, &["Esc".into()]));
-    let about = form.dialog.is_none().then(|| el().w_full().px(12.0).pb(8.0).child(text(form.command.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
+    let about = form.dialog.is_none().then(|| el().w_full().px(12.0).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
     let fields = match form.dialog {
         Some(dialog) => dialog_fields(form, dialog, room, c),
-        None => col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children((0..form.fields.len()).map(|i| field_view(form, i, c))),
+        None => {
+            let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).filter(|&i| form.export.as_ref().is_none_or(|e| (e.spec.shown)(&Value::Object(form.values()), form.fields[i].def.name))).map(|i| field_view(form, i, c)));
+            if form.export.is_some() { fields.max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }) } else { fields }
+        }
     };
-    let empty = form.fields.is_empty().then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
+    let empty = (form.fields.is_empty() && form.export.is_none()).then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
     col().key("arg-form")
         .w_full()
         .child(header)

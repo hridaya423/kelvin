@@ -35,30 +35,14 @@ Merged in the brief's order, each with `git merge --no-ff`:
   the board's `GetMaxError()`). Callers in the zone filler, `pcb_snap.rs` and the VRML exporter pass
   `board.design.max_error`.
 
-### Duplicates left for round 1 (same KiCad function, two ports in this lane; the text one is solved, see "One port of `PCB_TEXT::TransformTextToPolySet`" under Reports)
+### Duplicates left for round 1: all solved
 
-- `pcb/dimension_geom.rs` (fab-export) and `pcb/plot/dimension_shapes.rs` (board-plot): `updateGeometry`. Keep
-  `dimension_geom.rs`, with board-plot's all-outlines `segPolyIntersection`.
-- `pcb/textbox_geom.rs` (fab-export) and `pcb/plot/brditems_textbox.rs` (board-plot): `GetCornersInSequence`,
-  `PCB_TEXTBOX::GetDrawPos`, `GetShownText`.
-- `pcb/table_geom.rs` (fab-export) and `pcb/plot/brditems_table.rs` (board-plot): `PCB_TABLE::DrawBorders`.
-- `pcb/pad_margins.rs` (fab-export) and the pad mask and paste margins in `pcb/plot/layers.rs` and
-  `export/vrml/layer_contours.rs`.
-- `pcb/plot/brditems_text.rs::text_to_poly_set` (board-plot, with the render-cache flag) and
-  `text_polygons::text_to_poly_set`.
+Checked on 2026-11-19 19:40 against `5af62b89`. `dimension_geom.rs`, `textbox_geom.rs`, `table_geom.rs` and `pad_margins.rs` are the only ports; the board-plot copies are gone (the plotter files `brditems_*.rs` call them). `PCB_TEXT::TransformTextToPolySet` is one port (see "One port of `PCB_TEXT::TransformTextToPolySet`" under Reports). The VRML copy of `PAD::GetSolderMaskExpansion` and `GetSolderPasteMargin` is gone (see "One port of the pad margins" under Reports).
 
 Outside the lane, for the orchestrator: `item_bbox.rs` (board lane) and `drc/geometry.rs` (checks lane) have further
 copies of `FOOTPRINT::GetBoundingBox` and `PCB_TEXT::GetBoundingBox`; `connectivity/items.rs` and `drc/geometry.rs`
-have copies of `zone_bbox`.
-
-Not merged with the other copy, because it changes zone-fill and DRC output: `PCB_TEXT::TransformTextToPolySet`
-draws the render cache when the text has one (`pcb_text.cpp` line 662). Only board-plot's
-`plot/brditems_text.rs::text_to_poly_set` does that; `text_polygons::text_to_poly_set`, which zones, DRC, VRML,
-IPC-2581 and ODB++ call, always renders fresh glyphs. One port with the cache is the fix; it needs the zone and DRC
-gates of the board and checks lanes.
-
-Outside the lane: `export/vrml/layer_contours.rs` (views lane) has a third copy of `PAD::GetSolderMaskExpansion` and
-`GetSolderPasteMargin`; `Pad::solder_mask_expansion` and `solder_paste_margin` in `pcb/pad_margins.rs` are the lane's.
+have copies of `zone_bbox`; `pcb/drc/solder_mask.rs::solder_mask_expansion` is the DRC's own function (rules and
+tracks).
 
 ## Build directory cleanup (orchestrator, 2026-11-19 04:37)
 
@@ -240,6 +224,10 @@ passed; plot-2 slice, head `bf000b86`.
 ## Reports
 
 Newest first.
+
+### One port of the pad margins, 2026-11-19 19:55
+
+`export/vrml/layer_contours.rs` had `pad_solder_mask_expansion` and `pad_solder_paste_margin`, a second port of `PAD::GetSolderMaskExpansion` and `GetSolderPasteMargin`. The VRML export and the 3D viewer (`model3d/viewer/brd_items.rs`) now call `Pad::solder_mask_expansion` and `Pad::solder_paste_margin` of `pcb/pad_margins.rs`. The two ports return the same values: `PADSTACK::CopperLayer` takes the front copper properties for `F_Paste` and `F_Cu` alike, and the same for the back. Commit `5d617ec3`. Before the change, after `git merge dev-next` (`5af62b89`): `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` 1,409 engine tests passed, 0 failed, 2 ignored; cli 18, xtask 1, all others passed, 0 failed. After the change, on the release build: `model3d-compare vrml` 10 boards, 10 equal in geometry, 10 byte-identical, 0 failed (`D:/kelvin/output/model3d-vrml.log`); `render3d-compare` 60 pictures, 60 within 2 % coverage, largest colour difference 31.3, 0 failed (`D:/kelvin/output/render3d.log`). Both are the numbers from before the change. `cargo check -j 4 -p kelvin-engine --all-targets`: no warning from this change.
 
 ### One port of `PCB_TEXT::TransformTextToPolySet`, 2026-11-19 18:45
 

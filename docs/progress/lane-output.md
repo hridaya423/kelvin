@@ -100,6 +100,14 @@ engine library 1,007, engine integration 12 + 12 + 6 + 3 + 13, xtask 3).
     `board_bbox::shape_bbox` (removed in step 0) is `EdaShape::bounding_box`.
   - `core/mod.rs`: `sch_text_tests` and `tests` had lost `#[cfg(test)]` in `dev-next`; restored.
 
+- fab-export on the merged head (`c4ab849e`, `footprint_bbox.rs` takes `table_bbox` and `target_bbox` from
+  `item_bbox.rs`): IPC-2581 130 equal, 0 different; ODB++ 129, 0 (`docs/progress/fab-export.md`).
+- plot-2 (`f9133d18`): a label keeps the text box of the first sheet that plots it (`EDA_TEXT::GetTextBox` cache,
+  cleared once by the plot job); `2f20e792` confirmed. The plot oracle mirror (`D:/kelvin/oracle/plot/gen.sh`) now
+  copies `*.lib` and `*.mod`; 7 legacy SPICE roots and `project_b` were plotted again. `qa/data/eeschema`: PDF 103 of
+  113 equal (was 95), SVG, PS and DXF 207 of 228 (was 204). Details: `docs/progress/plot.md`, "Output lane, round 1:
+  text box cache and oracle inputs".
+
 Outside the lane, for the orchestrator:
 
 - `erc-compare` copies only the top-level files of a project, so project footprint libraries are missing; since the
@@ -128,6 +136,11 @@ Outside the lane, for the orchestrator:
   is absolute. In a jobset, KiCad's parity check reads `drcJob->m_filename`, which a jobset leaves empty, so it reports
   "Failed to fetch schematic netlist for parity tests.", the job fails and the run answers 6; Kelvin's
   `fill_input_file` gives the job the board path, so Kelvin runs the parity check.
+- `sim/migrate.rs` (schematic lane), lines 266 to 269: `MigrateSimModel` of a library model moves the new
+  `Sim.Params` field to the right of `Sim.Name` (`sim_model.cpp` 1831 to 1849: `m_Pos.x` gains the name field's box
+  width, then that width plus `KiROUND( 1.25 * height )`, or loses it for a right-justified name). Kelvin keeps the
+  position of `Sim.Name`. `legacy_pot` plots "k=0.3 r=1k" 9.05 mm to the left in every format; it is the only
+  `Different` file of the schematic plot gates that is not the tree order.
 - `sch erc --format json --units mils` (checks lane): KiCad describes a wire as "Vertical Wire, length 50 mils",
   Kelvin as "1.27 mm" (openair-max, RoyalBlue54L-Feather). The ERC report of openair-max in a jobset lists two items
   in another order.

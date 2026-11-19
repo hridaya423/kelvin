@@ -110,6 +110,13 @@ schematic (192 roots listed in `D:/kelvin/oracle/plot_roots.txt`; 34 under `demo
 `bw` (`--black-and-white`), `nosheet` (`--exclude-drawing-sheet`). Done: SVG default (192 roots, 190 OK, 2 exit 3); SVG, PS,
 DXF nosheet (demos). Kelvin output goes to `D:/kelvin/plot-out/<variant>/<format>/...`.
 
+Since 2026-11-19 `gen.sh` also copies `*.lib` and `*.mod` files: `MigrateSimModels` reads the SPICE library that a
+legacy `Spice_Lib_File` field names, and without it KiCad writes a raw SPICE model (`Sim.Device = SPICE`). The seven
+roots with such fields were plotted again (see "Output lane, round 1: text box cache"). The mirror holds only the
+root's directory, so `shared_by_multiple_projects/project_b`, whose sheet is `../project_a/project_a.kicad_sch`, was
+plotted again by hand from a copy of both project directories. The replaced oracle entries are in
+`D:/kelvin/oracle/plot-2/old-spice-lib/`.
+
 ## Decisions
 
 - Plotters write into `PlotterBase.out`; the caller writes the file. The PDF plotter's `base.out` is the current stream; the
@@ -492,19 +499,19 @@ The `dev-next` merges had no text conflicts and touched no schematic file. Build
   checked: `SCH_SHAPE::GetPenWidth` is the stroke width, as in Kelvin; `GetRef` without an instance on the path returns
   the field text without a unit suffix, as in Kelvin. Next step: compare each item's box at the parse-time insert with
   KiCad's `GetBoundingBox` for the item types of `RESOLVER`, starting with the 95 symbols and their fields.
-- Legacy SPICE fields: `MigrateSimModels` came with `dev` (`crates/engine/src/sim/migrate.rs`), and the 8 kicadsexpr
-  netlist differences of these files are closed at 012f5b5. The plots are not measured on the merged head. Files:
-  `issue13112`, `issue13431`, `issue13591`, `legacy_pot`, `legacy_sources`, `potentiometers` (`Different` at 3cdea26),
-  `legacy_laser_driver`, `legacy_sallen_key` (`Order`), `legacy_rectifier`, `sources` (`Style`). The tree replay must
-  insert the parsed fields before `UpdateLocalLibSymbolLinks`, and the migrated fields only from
-  `UpdateAllScreenReferences` on, because `MigrateSimModels` changes fields without a re-insert.
-- Shown text: `ERC_dynamic_power_symbol_test` (a field text of another length), `issue24044` (a text one glyph longer in
-  Kelvin), `test_global_promotion_2` (a text 0.095 mm to the right). Not analysed.
-- `project_b` of `shared_by_multiple_projects`: the page of the shared sheet has 64 elements only in Kelvin (`<desc>R`).
-  Not analysed.
-- PDF `Streams` (annotation objects only): `issue23962` (a `/FitR` link box 3 units wider), `issue24360_project` (KiCad
-  takes the bookmark title from the project's top-level sheet name "Custom Display Name"; Kelvin writes "Root"),
-  `test_global_promotion` (the `Sheet References` menu entry: KiCad writes it empty, Kelvin writes `[1]`).
+- Tree order on the legacy SPICE roots `legacy_laser_driver`, `legacy_sallen_key` (SVG `Order`), `legacy_rectifier`,
+  `legacy_sources`, `sources` (SVG `Style`); PS and DXF `Order`, PDF `Different`. A KiCad plot of a full copy of
+  each directory equals the oracle, so the SPICE libraries are not the cause. The tree replay must insert the parsed
+  fields before `UpdateLocalLibSymbolLinks`, and the migrated fields only from `UpdateAllScreenReferences` on, because
+  `MigrateSimModels` changes fields without a re-insert. A lead for this item and the one above, not yet measured:
+  `SCH_FIELD::GetBoundingBox` goes through the `EDA_TEXT::GetTextBox` cache (see "Output lane, round 1: text box
+  cache"), and `UpdateAllScreenReferences` re-inserts each symbol after `SetText` of the reference field only, so the
+  re-insert takes the other field boxes from the cache.
+- `legacy_pot` (`Different` in every format): `MigrateSimModel` moves the new `Sim.Params` field to the right of the
+  `Sim.Name` field when the model is in a library (`sim_model.cpp` 1831 to 1849: `m_Pos.x` gets the width of the name
+  field's box, then the width plus `KiROUND( 1.25 * height )` again, or minus that for a right-justified name).
+  `sim/migrate.rs` (lane `schematic`) keeps the position of `Sim.Name`, so the text "k=0.3 r=1k" is plotted 9.05 mm to
+  the left. Reported to the orchestrator.
 - Netlist: `nested_groups` (the group member order follows heap addresses) and the orcadpcb2 suffix above. The other
   formats, `spice` and `spicemodel` included, are not measured on the merged head.
 - Hop-overs in the painter (lane `views`): the plot has them since `675b4b9f`; `sch/line_hop.rs` is the shared part.
@@ -608,3 +615,41 @@ Release `xtask` of `87cf1e71` (`D:/kelvin/oracle/plot-2/xtask-o2.exe`), outputs 
 - `sch-roundtrip`: 689 identical, 0 different, 0 errors, 2 rejected.
 - `erc-compare`: 345, 54, 20, 0, 0, 5 (as on `675b4b9f`).
 - No `.kicad_prl` is left in `D:/kelvin/ref` after the run.
+
+### Output lane, round 1: text box cache and oracle inputs (`f9133d18`)
+
+- `2f20e792` (intersheet reference defaults) is confirmed: `test_global_promotion` and `test_global_promotion_2` are
+  equal in every format. `issue24360_project` is equal on the merged head (`c4ab849e`): the page and bookmark title is
+  the project's top-level sheet name.
+- `EDA_TEXT::GetTextBox` caches its box by line and draw position, and `EESCHEMA_JOBS_HANDLER::JobExportPlot` clears
+  the caches once, before it plots. So a label on a screen that several sheets show keeps the text box of the first
+  sheet that plots it, whatever text it shows on later sheets. `SchPlotSession::label_text_boxes` holds that box per
+  screen and label (`first_label_text_boxes`, in `sheet_list` order), and `plot_label` takes it for the shape, the
+  PDF link and menu boxes and the bookmark. The R-tree replay keeps its own boxes. Files that show it: `issue23962`
+  (hierarchical labels `Out@{(${#}-2)*8+0}`: "Out0" and "Out8" on pages 2 and 3, "Out16" and "Out24" on 4 and 5, all
+  with the box of "Out0") and `ERC_dynamic_power_symbol_test` (a hierarchical label `${param}`). Both PDFs are equal
+  now.
+- Plot oracle inputs (see "Oracle"): `issue13112` and `issue13591` differed only because the oracle mirror had no
+  SPICE library, so KiCad wrote `Sim.Device = SPICE` where Kelvin, which reads the corpus directory, wrote
+  `Sim.Library`. A KiCad plot of a full copy equals Kelvin's PDF apart from stream lengths and offsets. `project_b`
+  differed because the mirror had no `project_a`; with both, KiCad and Kelvin are equal in the four formats.
+
+Gates on the release build of `f9133d18` (`D:/kelvin/oracle/plot-2/xtask-o4.exe`; outputs
+`D:/kelvin/oracle/plot-2/gates/o4-*.txt` and, with the corrected oracle, `o5-*.txt`), `qa/data/eeschema` (113 roots):
+
+| Format | Build | Equal | Streams | Order | Style | Different |
+| --- | --- | --- | --- | --- | --- | --- |
+| PDF | 87cf1e71 | 95 | 5 | - | - | 13 |
+| PDF | c4ab849e | 98 | 4 | - | - | 11 |
+| PDF | f9133d18, corrected oracle | 103 | 0 | - | - | 10 |
+| SVG | 87cf1e71 | 204 | - | 5 | 15 | 4 |
+| SVG | f9133d18, corrected oracle | 207 | - | 5 | 15 | 1 |
+| PS | f9133d18, corrected oracle | 207 | - | 20 | - | 1 |
+| DXF | f9133d18, corrected oracle | 207 | - | 20 | - | 1 |
+
+The `project_b` numbers come from `plot-compare <format> default
+qa/data/eeschema/schematic_object_tests/shared_by_multiple_projects` after its oracle was made again (SVG, PS and DXF 3
+of 3 equal, PDF 2 of 2); the rows above add them to the `o5` runs. Left: the tree order on 9 roots (SVG `Order` or
+`Style`, PS and DXF `Order`, PDF `Different`: `issue19646`, `complex_hierarchy`, `test_hier_renaming`, `video`, and the
+five legacy SPICE roots above) and `legacy_pot`. Demos on the same build: PDF 34 of 34 equal, SVG 132 equal and 20 equal
+in pixels.

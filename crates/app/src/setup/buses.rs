@@ -11,7 +11,8 @@ use crate::shell::{State, icons};
 use crate::theme::{Colors, radius, text as ty};
 
 const NAME_W: f32 = 260.0;
-const ROW_W: f32 = NAME_W + 4.0;
+const BAND: f32 = 6.0;
+const ROW_W: f32 = NAME_W + 2.0 * BAND;
 
 struct Alias {
     name: TextEdit,
@@ -32,14 +33,15 @@ fn draft(s: &mut State) -> &mut Draft {
 }
 
 fn head(c: &Colors, label: &'static str) -> El {
-    row().px(2.0).child(text(label).font(ty::MICRO).color(c.ink_muted).pl(10.0))
+    row().px(BAND).child(text(label).font(ty::MICRO).color(c.ink_muted).pl(10.0))
 }
 
 fn line(key: String, selected: bool, c: &Colors, field: El, press: impl Fn(&mut State) + 'static) -> El {
     row()
         .key(key)
         .w(ROW_W)
-        .padding(2.0)
+        .px(BAND)
+        .py(3.0)
         .items_center()
         .radius(radius::ROW)
         .fill(if selected { c.active } else { Color::TRANSPARENT })

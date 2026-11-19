@@ -13,7 +13,8 @@ use kelvin_engine::import::eagle::sch_io_eagle::{can_read_schematic_file, load_s
 use kelvin_engine::import::eagle::xml::{parse_document, XmlNode};
 use kelvin_engine::sch::items::LineLayer;
 use kelvin_engine::sch::screen::SchItem;
-use kelvin_engine::sch::{parse_schematic, parse_symbol_lib, write_screen, write_symbol_lib, Screen};
+use kelvin_engine::sch::hierarchy::Schematic;
+use kelvin_engine::sch::{parse_schematic, parse_symbol_lib, write_screen, write_symbol_lib, Screen, SymbolLib};
 
 use crate::import_easyeda::first_line_difference;
 
@@ -49,7 +50,7 @@ fn corpus() -> Vec<PathBuf> {
     files
 }
 
-fn safe_name(name: &str) -> String {
+pub(crate) fn safe_name(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect()
 }
 
@@ -64,7 +65,7 @@ pub fn run(args: &[&str]) -> ExitCode {
 }
 
 /// Symbols, wire and bus lines, junctions, and labels of one page.
-type ItemCounts = [usize; 4];
+pub(crate) type ItemCounts = [usize; 4];
 
 fn children<'a>(node: &'a XmlNode, name: &'a str) -> impl Iterator<Item = &'a XmlNode> {
     node.children.iter().filter(move |child| child.name == name)
@@ -98,7 +99,7 @@ fn source_counts(file: &Path) -> Result<Vec<ItemCounts>, String> {
     Ok(pages)
 }
 
-fn screen_counts(screen: &Screen) -> ItemCounts {
+pub(crate) fn screen_counts(screen: &Screen) -> ItemCounts {
     let mut counts = [0; 4];
     for item in &screen.items {
         match item {
@@ -133,12 +134,50 @@ fn kicad_resave(kind: &str, dir: &Path, name: &str, text: &str, expected: &str) 
         .map(|(line, ours, theirs)| format!("KiCad's re-save of {name} differs at line {line}: ours {ours:?}, KiCad {theirs:?}"))
 }
 
-/// The schematic gate. Each page is saved as the editor saves a top-level sheet; its text must read back and save
-/// byte-identical in Kelvin, and `kicad-cli sch upgrade --force` on a private copy must re-save it byte-identical. That
-/// re-save loads the page into a fresh sheet, which is not the schematic's first top-level sheet, so it writes no
-/// `(embedded_fonts ...)` (`sch_io_kicad_sexpr.cpp:537`); the line is removed from Kelvin's text first. The project
-/// library must re-save byte-identical through `kicad-cli sym upgrade --force`. The page counts must equal the counts of
-/// the Eagle sheets, with at least as many labels as the source has.
+/// The checks of an imported schematic that need no source. Each page is saved as the editor saves a top-level sheet;
+/// its text must read back and save byte-identical in Kelvin, and `kicad-cli sch upgrade --force` on a private copy must
+/// re-save it byte-identical. That re-save loads the page into a fresh sheet, which is not the schematic's first
+/// top-level sheet, so it writes no `(embedded_fonts ...)` (`sch_io_kicad_sexpr.cpp:537`); the line is removed from
+/// Kelvin's text first. The project library must re-save byte-identical through `kicad-cli sym upgrade --force`. The
+/// pages and the library are written to `private`. Returns the item counts of each page.
+pub(crate) fn check_import(schematic: &Schematic, library_name: &str, library: &SymbolLib, private: &Path, problems: &mut Vec<String>) -> Vec<ItemCounts> {
+    let mut counts = Vec::new();
+    for (index, loaded) in schematic.screens.iter().enumerate() {
+        let page_name = loaded.file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let context = schematic.save_context(index);
+        let text = write_screen(&loaded.screen, &context);
+        match parse_schematic(&text) {
+            Ok(reread) => {
+                if let Some((line, a, b)) = first_line_difference(&text, &write_screen(&reread, &context)) {
+                    problems.push(format!("Kelvin's re-save of {page_name} differs at line {line}: {a:?} / {b:?}"));
+                }
+            }
+            Err(error) => problems.push(format!("Kelvin cannot read {page_name}: {error}")),
+        }
+        fs::create_dir_all(private).expect("create a private directory");
+        fs::write(private.join(&page_name), &text).expect("write the page");
+        let expected: String =
+            text.lines().filter(|line| *line != "\t(embedded_fonts no)").map(|line| format!("{line}\n")).collect();
+        problems.extend(kicad_resave("sch", &private.join(format!("kicad-{}", index + 1)), &page_name, &text, &expected));
+        counts.push(screen_counts(&loaded.screen));
+    }
+    let library_file = format!("{library_name}.kicad_sym");
+    let library_text = write_symbol_lib(library);
+    match parse_symbol_lib(&library_text) {
+        Ok(reread) => {
+            if let Some((line, a, b)) = first_line_difference(&library_text, &write_symbol_lib(&reread)) {
+                problems.push(format!("Kelvin's re-save of {library_file} differs at line {line}: {a:?} / {b:?}"));
+            }
+        }
+        Err(error) => problems.push(format!("Kelvin cannot read {library_file}: {error}")),
+    }
+    fs::write(private.join(&library_file), &library_text).expect("write the library");
+    problems.extend(kicad_resave("sym", &private.join("kicad-lib"), &library_file, &library_text, &library_text));
+    counts
+}
+
+/// The schematic gate: `check_import` on each import, and page counts equal to the counts of the Eagle sheets, with at
+/// least as many labels as the source has.
 fn sch_compare(filter: Option<&str>) -> ExitCode {
     let (mut passed, mut refused, mut failed) = (0, 0, 0);
     for file in corpus() {
@@ -164,45 +203,18 @@ fn sch_compare(filter: Option<&str>) -> ExitCode {
             }
         };
         let mut problems = Vec::new();
-        let source = source_counts(&file);
-        let mut counts = Vec::new();
-        for (index, loaded) in imported.schematic.screens.iter().enumerate() {
-            let page_name = loaded.file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
-            let context = imported.schematic.save_context(index);
-            let text = write_screen(&loaded.screen, &context);
-            match parse_schematic(&text) {
-                Ok(reread) => {
-                    if let Some((line, a, b)) = first_line_difference(&text, &write_screen(&reread, &context)) {
-                        problems.push(format!("Kelvin's re-save of {page_name} differs at line {line}: {a:?} / {b:?}"));
+        let counts = check_import(&imported.schematic, &imported.library_name, &imported.library, &private, &mut problems);
+        match source_counts(&file) {
+            Ok(pages) => {
+                for (index, ours) in counts.iter().enumerate() {
+                    match pages.get(index) {
+                        Some(theirs) if ours[..3] == theirs[..3] && ours[3] >= theirs[3] => {}
+                        theirs => problems.push(format!("page {}: items {ours:?}, source {theirs:?}", index + 1)),
                     }
                 }
-                Err(error) => problems.push(format!("Kelvin cannot read {page_name}: {error}")),
             }
-            fs::create_dir_all(&private).expect("create a private directory");
-            fs::write(private.join(&page_name), &text).expect("write the page");
-            let expected: String =
-                text.lines().filter(|line| *line != "\t(embedded_fonts no)").map(|line| format!("{line}\n")).collect();
-            problems.extend(kicad_resave("sch", &private.join(format!("kicad-{}", index + 1)), &page_name, &text, &expected));
-            let ours = screen_counts(&loaded.screen);
-            match source.as_ref().map(|pages| pages.get(index)) {
-                Ok(Some(theirs)) if ours[..3] == theirs[..3] && ours[3] >= theirs[3] => {}
-                Ok(theirs) => problems.push(format!("{page_name}: items {ours:?}, source {theirs:?}")),
-                Err(error) => problems.push(format!("source counts: {error}")),
-            }
-            counts.push(ours);
+            Err(error) => problems.push(format!("source counts: {error}")),
         }
-        let library_name = format!("{}.kicad_sym", imported.library_name);
-        let library = write_symbol_lib(&imported.library);
-        match parse_symbol_lib(&library) {
-            Ok(reread) => {
-                if let Some((line, a, b)) = first_line_difference(&library, &write_symbol_lib(&reread)) {
-                    problems.push(format!("Kelvin's re-save of {library_name} differs at line {line}: {a:?} / {b:?}"));
-                }
-            }
-            Err(error) => problems.push(format!("Kelvin cannot read {library_name}: {error}")),
-        }
-        fs::write(private.join(&library_name), &library).expect("write the library");
-        problems.extend(kicad_resave("sym", &private.join("kicad-lib"), &library_name, &library, &library));
         let markers = imported.bus_entry_needed.len();
         if problems.is_empty() {
             passed += 1;

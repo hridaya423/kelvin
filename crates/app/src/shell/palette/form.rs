@@ -1,5 +1,7 @@
 use kelvin_engine::core::args::schema;
-use kelvin_engine::core::{ArgDef, Call, CommandDef, CommandError, Diff, DocId, find_command};
+use std::path::Path;
+
+use kelvin_engine::core::{ArgDef, Call, CommandDef, CommandError, Diff, DocId, Engine, find_command};
 use kelvin_engine::libeval::numeric::NumericEvaluator;
 use kelvin_engine::libeval::units::EdaUnits;
 use rune::{Color, Cursor, El, Key, TextEdit, col, edit_access, el, row, spacer, text, text_input};
@@ -63,9 +65,36 @@ pub struct Export {
     pub path: TextEdit,
     /// The user was told that the file exists outside the project; the next Enter replaces it.
     pub replace: bool,
+    /// What the form says before the write, such as changes that the written file will not have.
+    pub notice: Option<String>,
+}
+
+/// An export that is an engine job and not a query: the arguments carry the job's parameter names.
+pub struct JobSpec {
+    pub title: &'static str,
+    pub name: &'static str,
+    pub args: &'static [ArgDef],
+    /// The label of the output field, what it names, and its first value.
+    pub output: &'static str,
+    pub output_note: &'static str,
+    pub default_output: fn(&Engine) -> Option<String>,
+    /// Something that the written files will not have, or `None`.
+    pub notice: fn(&Engine) -> Option<String>,
+    /// Runs the job with the arguments (and `current_page`, the page of the sheet shown) and writes into the output; the
+    /// files written and the job's messages.
+    pub run: fn(&Engine, &Value, &Path) -> Result<(Vec<String>, Vec<String>), String>,
+}
+
+/// Whether an argument shows for the values that the form holds now.
+pub type Shown = fn(&Value, &str) -> bool;
+
+pub fn always(_: &Value, _: &str) -> bool {
+    true
 }
 
 pub struct ExportSpec {
+    pub shown: Shown,
+    pub job: Option<&'static JobSpec>,
     pub query: &'static str,
     /// The extension of each file and the field of the query's answer that holds its text. The first file is the one that
     /// the output path names; the others take its name with their extension.
@@ -660,6 +689,16 @@ fn toggle_field(field: &Field, index: usize, on: Option<bool>, c: &Colors) -> El
 
 fn field_view(form: &Form, index: usize, c: &Colors) -> El {
     let field = &form.fields[index];
+    if let (Some(_), Input::Toggle(on)) = (&form.export, &field.input) {
+        return row()
+            .key(format!("field-{}", field.def.name))
+            .gap(10.0)
+            .items_center()
+            .w_full()
+            .help(field.def.description)
+            .child(toggle_field(field, index, *on, c))
+            .child(text(field.label).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap());
+    }
     let control = match &field.input {
         Input::Text(edit) => text_field(field, index, edit, form.units, c),
         Input::Choice(chosen) => choice_field(field, index, *chosen, c),
@@ -772,7 +811,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
     let fields = match form.dialog {
         Some(dialog) => dialog_fields(form, dialog, room, c),
         None => {
-            let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).map(|i| field_view(form, i, c)));
+            let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).filter(|&i| form.export.as_ref().is_none_or(|e| (e.spec.shown)(&Value::Object(form.values()), form.fields[i].def.name))).map(|i| field_view(form, i, c)));
             if form.export.is_some() { fields.max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }) } else { fields }
         }
     };

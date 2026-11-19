@@ -28,14 +28,20 @@ fn names(paths: &[PathBuf]) -> String {
 }
 
 impl Form {
-    /// The form of an export query: the query's arguments with KiCad's first values, and the output file beside the board.
-    /// `None` when the project has no board.
+    /// The form of an export: the arguments of its query or job with KiCad's first values, and the output beside the
+    /// board or in the project. `None` when the project lacks the document that the export needs.
     pub fn of_export(s: &State, spec: &'static ExportSpec) -> Option<Form> {
-        let query = find_query(spec.query)?;
-        let (board, _) = s.engine.as_ref()?.design().board.as_ref()?;
-        let properties = schema(query.args)["properties"].clone();
-        let fields = query
-            .args
+        let engine = s.engine.as_ref()?;
+        let (name, title, args, output, notice) = match spec.job {
+            Some(job) => (job.name, job.title, job.args, (job.default_output)(engine)?, (job.notice)(engine)),
+            None => {
+                let query = find_query(spec.query)?;
+                let (board, _) = engine.design().board.as_ref()?;
+                (query.name, query.title, query.args, board.with_extension(spec.files[0].0).to_string_lossy().into_owned(), None)
+            }
+        };
+        let properties = schema(args)["properties"].clone();
+        let fields = args
             .iter()
             .filter(|def| def.name != "path")
             .map(|def| {
@@ -50,8 +56,8 @@ impl Form {
             })
             .collect();
         let mut form = Form {
-            name: query.name,
-            title: query.title,
+            name,
+            title,
             description: spec.about,
             fields,
             units: s.doc.cursor.units,
@@ -59,8 +65,8 @@ impl Form {
             dialog: None,
             ids: Vec::new(),
             document: None,
-            page: None,
-            export: Some(Export { spec, path: TextEdit::new(board.with_extension(spec.files[0].0).to_string_lossy().as_ref()), replace: false }),
+            page: super::form::sheet_of(s).1,
+            export: Some(Export { spec, path: TextEdit::new(&output), replace: false, notice }),
         };
         for (name, value) in spec.initial {
             if !form.fill(name, value) {
@@ -76,6 +82,9 @@ impl Form {
         if find_query(self.name).is_some_and(|query| query.args.iter().any(|def| def.name == "path")) {
             args.insert("path".into(), Value::String(first.to_string_lossy().into_owned()));
         }
+        if let Some(page) = &self.page {
+            args.insert("current_page".into(), Value::String(page.clone()));
+        }
         Value::Object(args)
     }
 }
@@ -89,10 +98,18 @@ pub fn check(form: &mut Form) {
     let Some(export) = form.export.as_ref() else { return };
     let mut missing = form.missing();
     if export.path.text.trim().is_empty() {
-        missing.push("Output file");
+        missing.push(export.spec.job.map_or("Output file", |job| job.output));
     }
     form.outcome = if missing.is_empty() {
-        Outcome::Ready(format!("Writes {}.", names(&files_of(export.spec, Path::new(export.path.text.trim())))))
+        let target = Path::new(export.path.text.trim());
+        let words = match export.spec.job {
+            Some(_) => format!("Writes into {}.", target.display()),
+            None => format!("Writes {}.", names(&files_of(export.spec, target))),
+        };
+        Outcome::Ready(match &export.notice {
+            Some(notice) => format!("{notice} {words}"),
+            None => words,
+        })
     } else {
         Outcome::Missing(missing)
     };
@@ -107,31 +124,37 @@ pub fn run(s: &mut State) {
     if !matches!(form.outcome, Outcome::Ready(_)) {
         return;
     }
-    let Some(export) = form.export.as_mut() else { return };
-    let spec = export.spec;
+    let Some(export) = form.export.as_ref() else { return };
+    let (spec, replace) = (export.spec, export.replace);
     let first = PathBuf::from(export.path.text.trim());
-    let paths = files_of(spec, &first);
-    let board_directory = engine.design().board.as_ref().and_then(|(board, _)| board.parent().map(Path::to_path_buf));
-    if !export.replace
-        && let Some(existing) = paths.iter().find(|p| p.exists() && p.parent().map(Path::to_path_buf) != board_directory)
-    {
-        export.replace = true;
-        let name = existing.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        form.outcome = Outcome::Failed(format!("{name} exists outside the project. Press Enter again to replace it."));
-        return;
-    }
     let args = form.query_args(&first);
-    let written = engine.query(spec.query, &args).map_err(|error| error.to_string()).and_then(|out| {
-        for ((_, field), path) in spec.files.iter().zip(&paths) {
-            std::fs::write(path, out[*field].as_str().unwrap_or_default()).map_err(|error| format!("Failed to create file '{}': {error}. Type another output file.", path.display()))?;
+    let title = form.title;
+    let written = match spec.job {
+        Some(job) => (job.run)(engine, &args, &first).map(|(files, notes)| (format!("Wrote {} into {}.", count(&files), first.display()), notes)),
+        None => {
+            let paths = files_of(spec, &first);
+            let board_directory = engine.design().board.as_ref().and_then(|(board, _)| board.parent().map(Path::to_path_buf));
+            if !replace
+                && let Some(existing) = paths.iter().find(|p| p.exists() && p.parent().map(Path::to_path_buf) != board_directory)
+            {
+                if let Some(export) = form.export.as_mut() {
+                    export.replace = true;
+                }
+                let name = existing.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                form.outcome = Outcome::Failed(format!("{name} exists outside the project. Press Enter again to replace it."));
+                return;
+            }
+            engine.query(spec.query, &args).map_err(|error| error.to_string()).and_then(|out| {
+                for ((_, field), path) in spec.files.iter().zip(&paths) {
+                    std::fs::write(path, out[*field].as_str().unwrap_or_default()).map_err(|error| format!("Failed to create file '{}': {error}. Type another output file.", path.display()))?;
+                }
+                let notes: Vec<String> = out["errors"].as_array().into_iter().chain(out["messages"].as_array()).flatten().filter_map(|e| e.as_str().map(str::to_owned)).collect();
+                Ok((format!("Wrote {}.", names(&paths)), notes))
+            })
         }
-        let notes: Vec<String> = out["errors"].as_array().into_iter().chain(out["messages"].as_array()).flatten().filter_map(|e| e.as_str().map(str::to_owned)).collect();
-        Ok(notes)
-    });
+    };
     match written {
-        Ok(notes) => {
-            let title = form.title;
-            let wrote = format!("Wrote {}.", names(&paths));
+        Ok((wrote, notes)) => {
             s.palette.form = None;
             s.ui.palette_open = false;
             s.toast(title, if notes.is_empty() { wrote } else { format!("{wrote} {}", notes.join(" ")) }, false);
@@ -140,12 +163,23 @@ pub fn run(s: &mut State) {
     }
 }
 
+fn count(files: &[String]) -> String {
+    match files {
+        [one] => Path::new(one).file_name().map_or_else(|| one.clone(), |n| n.to_string_lossy().into_owned()),
+        many => format!("{} files", many.len()),
+    }
+}
+
 /// The output file above the arguments.
 pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
     let export = form.export.as_ref()?;
+    let (label, about) = match export.spec.job {
+        Some(job) => (job.output, job.output_note.to_owned()),
+        None => ("Output file", String::new()),
+    };
     let input = text_input(&export.path, ty::BODY)
         .key(OUTPUT_KEY)
-        .label("Output file")
+        .label(label)
         .single_line()
         .grow(1.0)
         .min_w(0.0)
@@ -188,8 +222,10 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
         .border(0.5, c.edge)
         .focus_within_ring(1.0, -1.0, c.accent)
         .child(input);
-    let also = &export.spec.files[1..];
-    let note = if also.is_empty() { "The file that the export writes.".to_owned() } else { format!("The file that the export writes; {} take its name.", also.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(" and ")) };
-    let head = row().gap(6.0).items_center().child(text("Output file").font(ty::LABEL_STRONG).color(c.ink));
+    let also = export.spec.files.get(1..).unwrap_or_default();
+    let note = if !about.is_empty() {
+        about
+    } else if also.is_empty() { "The file that the export writes.".to_owned() } else { format!("The file that the export writes; {} take its name.", also.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(" and ")) };
+    let head = row().gap(6.0).items_center().child(text(label).font(ty::LABEL_STRONG).color(c.ink));
     Some(col().key("field-output").gap(6.0).w_full().child(head).child(boxed).child(text(note).font(ty::LABEL).color(c.ink_muted).wrap()))
 }

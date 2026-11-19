@@ -6,6 +6,14 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-19 20:14, order (d): Plot Schematic
+
+- Model `claude-sonnet-5-5`, branch `t3/shell-symbol-properties`. Task note before the code: `docs/progress/dialogs-sch.md`, "Slice 4". Skills loaded as in the 18:14 report.
+- What it is: File > Plot of the schematic view opens the export form with the job `ExportSchPlot` in place of a query (`JobSpec`): twelve arguments under the job's own names, the project directory as output, Enter plots all sheets or the current one. PDF options show for PDF only. The form warns before the write when the schematic has unsaved changes. Export forms use one-line toggle rows.
+- Gates: `cargo test -j 4 --release -p kelvin-app`: 107 passed, 0 failed. `cargo check -j 4 --release -p kelvin-app --all-targets`: no warnings from Kelvin's code (the two future-incompat notes are of `nom` and `quick-xml`).
+- Snapshots judged: `D:/kelvin/snaps/export/p-plot-schematic.png`, `p-plot-schematic-current.png`, `p-export-idf.png`. Faults corrected: see `dialogs-sch.md`, slice 4 result. `design-slop` audit: clean.
+- Open: DXF units, Open file after plot, theme chooser, in-memory plot. Next: slice 3c (BOM presets, variants, Export tab), order (e), Non-KiCad import.
+
 ### 2026-11-19 20:00, order (c): the export form (File > Export of the board view)
 
 - Model `claude-sonnet-5-5`, branch `t3/shell-symbol-properties`, `dev-next` merged. Task note before the code: `docs/progress/dialogs-pcb.md`, "Slice 2". Skills loaded as in the 18:14 report; `design-slop` audit of the snapshots: no decorative layer; the two faults found by looking are below.
@@ -150,6 +158,7 @@ The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a que
 
 Needs of other lanes, and decisions to check.
 
+- Need of lane schematic (2026-11-19, `dialog_plot_schematic`): the plot job reads the saved files, so the plot form warns when the schematic has unsaved changes. A plot from the in-memory design (as `SCH_PLOTTER` does) removes the warning. Also: a keymap action for Specctra DSN export (`pcbnew.EditorControl.exportSpecctraDSN`) has no row in `keymap.rs` of the shell; lane pcb owns it.
 - Need of lane schematic (2026-11-19, `dialog_symbol_properties`): (1) a command that sets the alternate of a placed pin (`SCH_PIN::SetAlt`, then `SyncOtherUnits`); (2) a command that adds, deletes and reorders the fields of one symbol and sets a field's text attributes (`TransferDataFromWindow`); (3) the simulation model parameters as a query and a command. Until then the inspector shows the pin table read-only and the fields' text only.
 - Order of lane interchange (the orchestrator, 2026-11-19 16:58), done after `dialog_symbol_fields_table`: File > Import > Non-KiCad Schematic through `import::cadstar::sch_load::load_schematic_file` and `import::eagle::sch_io_eagle::load_schematic_file`, as `SCH_EDIT_FRAME::importFile` does after the load.
 - Decision accepted by the orchestrator (2026-11-19 16:58): the `eeschema.json` write at dialog close stays; it moves to an exit hook when the app has one.

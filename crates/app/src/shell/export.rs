@@ -4,13 +4,15 @@
 // KiCad's dialogs open with and an output file beside the board; Enter writes the files.
 
 use super::keymap::Action;
-use super::palette::form::{ExportSpec, Form};
+use super::palette::form::{ExportSpec, Form, always};
 use super::State;
 
 const UNSPECIFIED: (&str, &str) = ("include_unspecified", "Include 'Unspecified' components");
 const DNP: (&str, &str) = ("include_dnp", "Include 'Do not populate' components");
 
 const IDF: ExportSpec = ExportSpec {
+    shown: always,
+    job: None,
     query: "board.export_idf",
     files: &[("emn", "emn"), ("emp", "emp")],
     initial: &[],
@@ -20,6 +22,8 @@ const IDF: ExportSpec = ExportSpec {
 };
 
 const HYPERLYNX: ExportSpec = ExportSpec {
+    shown: always,
+    job: None,
     query: "board.export_hyperlynx",
     files: &[("hyp", "text")],
     initial: &[],
@@ -29,6 +33,8 @@ const HYPERLYNX: ExportSpec = ExportSpec {
 };
 
 const VRML: ExportSpec = ExportSpec {
+    shown: always,
+    job: None,
     query: "board.export_vrml",
     files: &[("wrl", "text")],
     initial: &[("units", "m"), ("origin", "0, 0")],

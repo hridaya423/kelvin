@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::project::tree::{FileKind, TreeItem, in_git_repository, list_dir, project_tree};
 
 use crate::shell::keymap::Action;
-use crate::shell::{State, View};
+use crate::shell::State;
 
 pub struct Row {
     pub item: TreeItem,

@@ -162,6 +162,35 @@ pub fn calc_tri_norm(p1: [f64; 3], p2: [f64; 3], p3: [f64; 3]) -> [f64; 3] {
     sg_vector(a[1] * b[2] - b[1] * a[2], a[2] * b[0] - b[2] * a[0], a[0] * b[1] - b[0] * a[1])
 }
 
+/// `S3D::CalcTriangleNormals`: the normal of each coordinate is the sum of the area-weighted normals of the triangles that
+/// use it, normalised; a coordinate that no triangle uses gets (0, 0, 1). `None` for fewer than 3 coordinates, an index
+/// list that is empty or not whole triangles, or an index out of range.
+pub fn calc_triangle_normals(coords: &[[f64; 3]], index: &[i32]) -> Option<Vec<[f64; 3]>> {
+    if coords.len() < 3 || index.is_empty() || index.len() % 3 != 0 {
+        return None;
+    }
+    let mut sums = vec![[0.0; 3]; coords.len()];
+    for triangle in index.chunks_exact(3) {
+        let mut points = [[0.0; 3]; 3];
+        for (point, &i) in points.iter_mut().zip(triangle) {
+            *point = *coords.get(usize::try_from(i).ok()?)?;
+        }
+        let triad = if degenerate(&points) {
+            [0.0; 3]
+        } else {
+            let a = [points[1][0] - points[0][0], points[1][1] - points[0][1], points[1][2] - points[0][2]];
+            let b = [points[2][0] - points[0][0], points[2][1] - points[0][1], points[2][2] - points[0][2]];
+            [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+        };
+        for &i in triangle {
+            for (sum, component) in sums[i as usize].iter_mut().zip(triad) {
+                *sum += component;
+            }
+        }
+    }
+    Some(sums.into_iter().map(|[x, y, z]| sg_vector(x, y, z)).collect())
+}
+
 /// `S3D::FormatFloat`: eight significant digits, and 0 for a magnitude below 1e-8.
 pub fn format_float(value: f64) -> String {
     if value < 1e-8 && value > -1e-8 {

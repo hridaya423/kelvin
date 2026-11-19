@@ -175,7 +175,8 @@ pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
     },
 ];
 
-/// `JobExportFpUpgrade` for a library that a ported foreign plugin reads.
+/// `JobExportFpUpgrade` for a library that a ported foreign plugin reads. "Unable to convert library" goes to stdout:
+/// the job passes a `const char*`, and `REPORTER::Report( const char*, SEVERITY )` drops the severity.
 fn job_export_fp_upgrade(job: &FpUpgrade, plugin: &LibraryPlugin, reporter: &mut Reporter) -> i32 {
     let output = Path::new(&job.output_library_path);
     if job.output_library_path.is_empty() {
@@ -187,7 +188,7 @@ fn job_export_fp_upgrade(job: &FpUpgrade, plugin: &LibraryPlugin, reporter: &mut
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
     if !convert_library(plugin, Path::new(&job.library_path), output, reporter) {
-        reporter.report("Unable to convert library\n".to_string(), Severity::Error);
+        reporter.report("Unable to convert library\n".to_string(), Severity::Info);
         return ERR_UNKNOWN;
     }
     OK
@@ -214,7 +215,9 @@ fn convert_library(plugin: &LibraryPlugin, old_path: &Path, new_path: &Path, rep
 }
 
 /// `PCB_IO_KICAD_SEXPR::FootprintSave` stores a footprint at orientation 0 on the front layer. kicad-cli flips it in
-/// the direction of the `editing.flip_left_right` setting, whose default is left to right.
+/// the direction of the `editing.flip_left_right` setting, whose default is left to right. A library footprint has no
+/// board, and `PAD::Flip` calls `GetBoard()->FlipLayer`, so kicad-cli 10.0.8 crashes on the first footprint with pads
+/// that is not on `F_Cu`. Kelvin saves it flipped.
 fn saved_footprint(mut footprint: Footprint) -> Footprint {
     let context = FlipContext::new(&Board::default());
     set_footprint_orientation(&mut footprint, ANGLE_0, context.max_error);

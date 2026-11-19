@@ -16,6 +16,8 @@
 //! and polygon sizes, and their points must agree within `RENDER_CACHE_TOLERANCE` millimetres.
 //! A plugin is named by its letters and digits (`eagle`, `easyedajlcedastd`) or by its `--format` value; one that
 //! `kicad-cli` reaches only by detection runs with `--format auto`.
+//! A case where kicad-cli dies of an access violation counts apart: its exit code is not compared, and Kelvin's library
+//! must hold every footprint file that kicad-cli wrote before it died, equal.
 //! KiCad's output is cached under `$KELVIN_ORACLE/import-<format>`; delete a file's directory there to refresh it.
 
 use std::path::{Path, PathBuf};
@@ -30,6 +32,8 @@ use kelvin_engine::sexpr::{self, List, Node};
 use serde_json::Value;
 
 const CONSOLE: [&str; 3] = ["stdout.txt", "stderr.txt", "code.txt"];
+/// The exit code of kicad-cli on Windows when it dies of an access violation (0xC0000005).
+const KICAD_CRASH: &str = "-1073741819";
 const BOARD: &str = "board.kicad_pcb";
 const REPORT: &str = "report.json";
 const LIBRARY: &str = "lib.pretty";
@@ -86,7 +90,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             kinds
         })
         .collect();
-    let (mut equal, mut failed) = (0, Vec::new());
+    let (mut equal, mut failed, mut crashed_cases) = (0, Vec::new(), Vec::new());
     for (path, kind) in &cases {
         let mut relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root").as_os_str().to_owned();
         match kind {
@@ -103,8 +107,11 @@ pub fn compare(args: &[&str]) -> ExitCode {
         }
         let ours = root.join("kelvin").join(relative);
         run_kelvin(&cli_format, *kind, path, &ours, &root.join("work-kelvin"));
-        let differences = differences(*kind, &oracle, &ours, &root.join("diff").join(relative));
-        if differences.is_empty() {
+        let crashed = read_text(&oracle.join("code.txt")).trim() == KICAD_CRASH;
+        let differences = differences(*kind, &oracle, &ours, &root.join("diff").join(relative), crashed);
+        if differences.is_empty() && crashed {
+            crashed_cases.push(shown);
+        } else if differences.is_empty() {
             equal += 1;
         } else {
             failed.push(format!("{shown}:\n    {}", differences.join("\n    ")));
@@ -118,6 +125,12 @@ pub fn compare(args: &[&str]) -> ExitCode {
         count(Kind::Library),
         count(Kind::SymbolLibrary)
     );
+    if !crashed_cases.is_empty() {
+        println!("kicad-cli crashed on {}; Kelvin's output holds everything it wrote before:", crashed_cases.len());
+    }
+    for case in &crashed_cases {
+        println!("CRASH {case}");
+    }
     for failure in &failed {
         println!("FAIL {failure}");
     }
@@ -279,9 +292,9 @@ fn read_text(path: &Path) -> String {
     String::from_utf8_lossy(&fs::read(path).unwrap_or_default()).into_owned()
 }
 
-fn differences(kind: Kind, oracle: &Path, ours: &Path, diff_dir: &Path) -> Vec<String> {
+fn differences(kind: Kind, oracle: &Path, ours: &Path, diff_dir: &Path, crashed: bool) -> Vec<String> {
     let mut found = Vec::new();
-    for name in CONSOLE.iter().copied().chain([RULES_FILE]) {
+    for name in CONSOLE.iter().copied().chain([RULES_FILE]).filter(|&name| !(crashed && name == "code.txt")) {
         let (theirs, mine) = (mask_clock(&read_text(&oracle.join(name)).replace("\r\n", "\n")), mask_clock(&read_text(&ours.join(name))));
         if theirs != mine {
             found.push(format!("{name}: kicad {theirs:?}, kelvin {mine:?}"));
@@ -299,7 +312,8 @@ fn differences(kind: Kind, oracle: &Path, ours: &Path, diff_dir: &Path) -> Vec<S
         }
         Kind::Library => {
             let (theirs, mine) = (library_files(&oracle.join(LIBRARY)), library_files(&ours.join(LIBRARY)));
-            if theirs.keys().ne(mine.keys()) {
+            let missing = if crashed { theirs.keys().any(|name| !mine.contains_key(name)) } else { theirs.keys().ne(mine.keys()) };
+            if missing {
                 found.push(format!("footprint files: kicad {:?}, kelvin {:?}", theirs.keys().collect::<Vec<_>>(), mine.keys().collect::<Vec<_>>()));
             }
             for (name, text) in &theirs {

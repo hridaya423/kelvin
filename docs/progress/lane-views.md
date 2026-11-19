@@ -1,0 +1,91 @@
+# Lane `views`
+
+Brief: `docs/briefs/lane-views.md`. Branch `t3/views-lane-implementation`. Build directory `C:/kelvin-build/target-views`.
+
+## Round
+
+Round 0 (step 0) is done and reported as "lane base". Round 1 is done: `3d-model` slice 3, `3d-viewer` slice 1,
+`sch-scene-2` slice 2, `gerbview-ui` slice 2, `drawing-sheet-editor` slice 2 and `calculator-ui` slice 2. Round 2 is
+next.
+
+## Lane base (2026-11-18)
+
+Merged in order: `t3/sch-scene-2` (`c2b09f6`), `t3/gerbview-ui` (`e0519cc`), `t3/drawing-sheet-editor` (`5d18b92`),
+`t3/calculator-ui` (`fb25f00`), then `dev-next` (`ad61fa49`, merge `9d7a57a0`).
+
+WIP commits: `t3/sch-scene-2` ended with a WIP commit that held only its progress file (gate "running"); kept, with the
+real gate numbers. `t3/drawing-sheet-editor` ended with a WIP commit that held the edit mode (tokens unexpanded) and the
+append view; kept, it builds, scenes `ds-keywords` and `ds-append` judged. The other two branches had no WIP commit.
+
+Faults found and fixed on the merged head:
+
+- Build: the keymap scopes of the Gerber viewer and the drawing sheet editor merged into one `Scope` enum and one
+  `Keymap::action(ev, tx, scope)`; `El::p` does not exist (`.px().py()`).
+- Gerber viewer: a job file and a zip archive loaded only their first file; the D code list panicked (virtual rows
+  without growth).
+- Calculator: the pick buttons had no help text (the field `title` of `Row::Pick` was never read).
+- Gerber layer list test: the expected short name was wrong; KiCad keeps the last 25 characters.
+- VRML export: barcodes are exported (`PCB_BARCODE::TransformShapeToPolygon` came with barcode slice 1).
+- `dev-next` merge: both sides added a document kind (`DocId::DrawingSheet`, `DocId::SymbolLib`); every match keeps
+  both arms.
+
+Tests, before the `dev-next` merge: engine, CLI and xtask (debug) 1,062 passed, 0 failed; app (release) 35 passed,
+0 failed. After the `dev-next` merge: 1,210 passed, 0 failed; app 35 passed, 0 failed.
+
+Gate: `cargo xtask sch-scene-compare` on `D:/kelvin/oracle/sch-scene-2`: 48 passed, 0 failed, every row equal to the
+run before the merge.
+
+Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-empty`, `base-gerber-export`,
+`base-gerber-dcodes`, `base-gerber-highlight`, `base-gerber-measure`; `drawing-sheet-editor/base-ds-item`,
+`base-ds-keywords`, `base-ds-append`; `calculator-ui/base-regulators`, `base-transline_microstrip`, `base-via_size`;
+`sch-scene-2/lane-ch-highlight-vcc`, `lane-ch-op`, `lane-ch-markers`. Scripts: `D:/kelvin/views/base-snaps.sh`,
+`D:/kelvin/views/sch-snaps.sh`.
+
+## Round 1
+
+- `3d-model` slice 3 (footprint VRML models in the VRML export): done. Gate: eight formats of
+  `cargo xtask model3d-compare`, every board byte-identical (numbers in `docs/progress/3d-model.md`). Two slice 1
+  faults of the linked-file output fixed. Open with reasons: `collect3DModels` (libzstd), STEP substitution and STEP
+  models (slice 4), VRML 1 and X3D (no corpus file).
+- `3d-viewer` slice 1: done. The renderer, the camera, `kelvin pcb render` and the 3D view of the app. Gate
+  `cargo xtask render3d-compare`: 60 pictures, 60 within 2 % coverage, largest colour difference 31.3. Frame time on
+  jetson-agx-thor-baseboard: median 1.68 ms on the RTX 4070 Ti, 30.15 ms on the Intel UHD 770; load 27.5 s. Numbers,
+  snapshots and decisions in `docs/progress/3d-viewer.md`.
+- `sch-scene-2` slice 2: done. The seven view toggles of the schematic editor, ERC markers on the sheet, the board net
+  cross-probe to the schematic. Gate `sch-scene-compare` 48 passed, 0 failed, rows equal to the lane base. 19 snapshots
+  judged (`docs/progress/sch-scene-2.md`).
+- `gerbview-ui` slice 2: done. Sketch modes, D code labels with KiCad's level of detail, Flip Gerber View (a compositor
+  mirror), job and zip open commands, Show Source, undoable clears, the display checks in the search, and the reader's
+  `%TD*%` fix. 38 snapshots judged (`docs/progress/gerbview-ui.md`, section "Slice 2").
+- `drawing-sheet-editor` slice 2: done. Draw Lines, Draw Rectangles, Draw Text and Place Bitmaps, Move (key M and a
+  drag on the selection), the point editor of lines and rectangles, the grid snap with the page layout editor's grid
+  list, the tool strip, and the Colours list. The tools are ported in the editor because `app-tools` is not on
+  `dev-next`. Engine, CLI and xtask tests 1,331 passed, 0 failed, 2 ignored; app 36 passed. 24 snapshots judged
+  (`docs/progress/drawing-sheet-editor.md`, section "Slice 2"). Open: clipboard (needs the common actions of lanes
+  `board` and `schematic`), the launch from the project, user colour files.
+- `calculator-ui` slice 2: verified on the lane head. Every panel, the regulator data file with its Add, Edit, Remove
+  and Load dialogs, and the settings file; 48 snapshots judged (`docs/progress/calculator-ui.md`). Fixed: menu width,
+  cards that stack below 984 px of content, the calculator hidden in the drawing sheet editor. Tests: engine `calc::*`
+  94, app 36 passed, 0 failed (25 of them calculator::*). Every parity row of the scope is done except `kicad.Control.showCalculator` (the project manager's
+  launcher, lane `shell`).
+
+## Round 2
+
+- `3d-model` slice 2, HyperLynx part: the port of `export_hyperlynx.cpp` and the query `board.export_hyperlynx`.
+  `cargo xtask hyperlynx-check`: 304 boards exported, 0 failed; KiCad has no HyperLynx command in kicad-cli or Python,
+  so the gate checks the format and the board's counts (`docs/progress/3d-model.md`, section "Slice 2"). IDF is next.
+
+## Next three steps
+
+1. Round 2: `3d-model` slice 2, IDF export (`export_idf.cpp`, `utils/idftools`); then `3d-viewer` slice 2 (models).
+2. Round 2: `sch-scene-2` group boxes, `gerbview-ui` page limits.
+3. Round 2: `drawing-sheet-editor` clipboard when the common actions exist; `calculator-ui` has no open row of its own.
+
+## Last report
+
+"merged dev-next", 2026-11-19, head of the commit that holds this line (dev-next `72dbd027` merged at `43bf1729`):
+engine, CLI and xtask 1,404 passed, 0 failed, 2 ignored; app 36 passed, 0 failed. Before it: "calculator-ui slice 2", 2026-11-19, head of the commit that holds this line (code at `d85c2b48`, dev-next `8ec3e9ef`
+merged): app 36 passed, 0 failed (25 of them calculator::*); engine, CLI and xtask 1,331 passed, 0 failed, 2 ignored at `c10cc550` (no engine, CLI, render or
+xtask change after it); 48 snapshots judged. Before it: "drawing-sheet-editor slice 2", head `da46c486`;
+"gerbview-ui slice 2", head `20b9aec7`; "sch-scene-2 slice 2", head `2c986b90`; "merged dev-next", head `943305f0`; "3d-viewer slice 1",
+head `0f5d9bfb`; "3d-model slice 3", head `17ac44e7`.

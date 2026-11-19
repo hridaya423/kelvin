@@ -107,7 +107,7 @@ This confirms circles, ovals, rectangles, stroked lines and arcs, regions with h
 
 - Scenes are cheap, but a full-board 2 um render of a 9 Gpx layer still takes about 12 s. A scene identity shortcut for self-comparison and a coarse-to-fine diff would cut that; not needed for the gates.
 - Real boards with clear polarity, step and repeat, or negative image polarity are not in the corpus (only KiCad's small test files), so the pixel-level check of those paths rests on the by-eye review.
-- `.gbrjob` job files are not read.
+- `.gbrjob` job files are read by the Gerber view (`docs/progress/gerbview-ui.md`).
 - Pad-mutation diffs depend on the surrounding copper; the exact-size check is the synthetic file.
 - The `clippy` lints left in the port code (a function with 8 arguments, a collapsible `if`) mirror KiCad's structure.
 

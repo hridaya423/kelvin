@@ -3,6 +3,7 @@
 
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::geom::V2D;
+use kelvin_engine::sch::bounding_box::{sheet_bbox, sheet_body_bbox, DrawingSettings};
 use kelvin_engine::sch::format::mils_to_iu;
 use kelvin_engine::sch::sheet::Sheet;
 use kelvin_engine::settings::color4d::Color4d;
@@ -10,7 +11,8 @@ use kelvin_engine::settings::layer_ids::*;
 
 use super::gal::Prim;
 use super::painter::{color4d, ColorKey, Painter};
-use super::settings::EXCLUDE_FROM_SIMULATION_LINE_WIDTH_MILS;
+use super::context::Owner;
+use super::settings::{DEFAULT_LINE_WIDTH_MILS, EXCLUDE_FROM_SIMULATION_LINE_WIDTH_MILS};
 use super::text::{is_fields_layer, FieldOwner};
 
 /// `SCH_SHEET::ViewGetLayers`.
@@ -74,6 +76,30 @@ impl Painter<'_> {
             gal.line_width = self.line_width(self.effective_pen_width(self.sheet_pen_width(sheet), false), state, shadows);
             gal.is_fill = false;
             gal.draw_rectangle(pos, end);
+        }
+        if dnp && layer == LAYER_SHEET {
+            let drawing = DrawingSettings { default_line_width: self.schematic.default_line_width, ..DrawingSettings::default() };
+            let mut bbox = sheet_body_bbox(sheet, &drawing);
+            let fields = sheet_bbox(sheet, &drawing, &|field| self.sheet.field_text(field, Owner::Sheet(sheet), true, 0));
+            let mut margins = V2D::new(
+                f64::from((bbox.x() - fields.x()).max(fields.end().x - bbox.end().x)),
+                f64::from((bbox.y() - fields.y()).max(fields.end().y - bbox.end().y)),
+            );
+            let stroke_width = f64::from(3 * mils_to_iu(DEFAULT_LINE_WIDTH_MILS));
+            margins.x = (margins.x * 0.6).max(margins.y * 0.3);
+            margins.y = (margins.y * 0.6).max(margins.x * 0.3);
+            bbox.inflate(margins.x.round() as i32, margins.y.round() as i32);
+            let mut pt1 = V2D::from(bbox.origin());
+            let mut pt2 = V2D::from(bbox.end());
+            let color = self.settings.layer_color(LAYER_DNP_MARKER);
+            let mut gal = self.gal(out, layer, item);
+            gal.is_stroke = true;
+            gal.is_fill = true;
+            gal.stroke_color = color.clone();
+            gal.fill_color = color;
+            gal.draw_segment(pt1, pt2, stroke_width);
+            std::mem::swap(&mut pt1.x, &mut pt2.x);
+            gal.draw_segment(pt1, pt2, stroke_width);
         }
         if mark_exclusion {
             let color = self.settings.layer_color(LAYER_EXCLUDED_FROM_SIM);

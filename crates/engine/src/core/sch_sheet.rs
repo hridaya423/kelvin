@@ -93,7 +93,7 @@ fn sheet_in(design: &Design, id: Kiid) -> Result<(DocId, &Sheet), CommandError> 
     let (doc, _) = design.find_one(id)?;
     let found = match doc {
         DocId::Screen(_) => design.screen(doc).items.iter().find(|item| item.uuid() == id),
-        DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
+        DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
     };
     match found {
         Some(SchItem::Sheet(sheet)) => Ok((doc, sheet)),

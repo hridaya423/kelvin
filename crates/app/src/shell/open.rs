@@ -5,6 +5,7 @@ use std::time::Instant;
 use kelvin_app::canvas::FIT_MARGIN;
 use kelvin_engine::core::Engine;
 use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_render::Scene;
 use kelvin_render::pcb::{Palette, ViewOptions, Visibility};
 use rune::Waker;
@@ -37,6 +38,7 @@ pub struct Look {
     pub sheet_colors: Vec<(i32, Color4d)>,
     pub palette: Palette,
     pub viewport: [f64; 2],
+    pub eeschema: EeschemaSettings,
 }
 
 /// The project file that a command-line argument names: the file itself, or the one `.kicad_pro` in a directory.
@@ -62,7 +64,7 @@ pub fn open(path: &Path, look: Look, waker: Option<Waker>) -> Result<Opened, Str
     let parse_ms = started.elapsed().as_secs_f64() * 1000.0;
     let started = Instant::now();
     let sheet_scene = match (engine.design().schematic.as_ref(), sheets.as_mut()) {
-        (Some(schematic), Some(sheets)) => Some(sheets.build(schematic, look.sheet_colors)),
+        (Some(schematic), Some(sheets)) => Some(sheets.build(schematic, look.sheet_colors, &look.eeschema)),
         _ => None,
     };
     let scene_ms = started.elapsed().as_secs_f64() * 1000.0;

@@ -1,8 +1,10 @@
 mod camera;
 mod encode;
+pub mod gerber;
 mod headless;
 mod hit;
 pub mod library;
+pub mod model3d;
 pub mod pcb;
 mod renderer;
 mod scene;
@@ -11,4 +13,4 @@ pub mod sch;
 pub use camera::Camera;
 pub use headless::{render_png, render_rgba};
 pub use renderer::{CompositeTarget, Renderer};
-pub use scene::{Corners, Emphasis, Handle, Image, LayerId, LayerStyle, Rgb, Scene, Shape};
+pub use scene::{Corners, Emphasis, Handle, Image, Knockout, LayerId, LayerStyle, Rgb, Scene, Shape};

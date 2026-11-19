@@ -283,6 +283,18 @@ fn update_fields_takes_the_parent_fields_and_removes_extra_ones_on_request() {
 }
 
 #[test]
+fn save_as_with_the_replace_option_points_the_library_row_at_the_new_file() {
+    let path = project("replace");
+    let dir = path.parent().unwrap().to_path_buf();
+    let mut engine = Engine::open(&path).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Base" }));
+    apply(&mut engine, "symbol_library.save_as", json!({ "library": "Lib", "path": "Moved.kicad_sym", "table": "replace" }));
+    let table = std::fs::read_to_string(dir.join("sym-lib-table")).unwrap();
+    assert!(table.contains("(name \"Lib\")") && table.contains("${KIPRJMOD}/Moved.kicad_sym") && !table.contains("/Lib.kicad_sym"), "{table}");
+    assert!(std::fs::read_to_string(dir.join("Moved.kicad_sym")).unwrap().contains("(symbol \"Base\""));
+}
+
+#[test]
 fn save_as_export_and_import_write_and_read_library_files() {
     let path = project("files");
     let dir = path.parent().unwrap().to_path_buf();

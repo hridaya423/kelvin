@@ -126,15 +126,36 @@ Decisions of round 2:
 - `AutoDecodeCSV` converts the text with the locale's code page (`ToStdString`) and each cell back from UTF-8; on
   Windows a cell with non-ASCII text then comes back empty. The port reads UTF-8, as KiCad does on Linux and macOS.
 
+## Round 3 (2026-11-19, lane `schematic`, new agent)
+
+- `schematic.export_symbols` (`SCH_EDITOR_CONTROL::ExportSymbolsToLibrary`, `core/symbol_edit/export.rs`): the library
+  symbols of the non-power (or all, `include_power`) symbols, grouped by the library identifier of the cached symbol,
+  each flattened and put into the target library, replacing a symbol of the name (`SCH_IO_LIB_CACHE::AddSymbol`; the
+  derived symbols of a replaced root go to the first of them, which `removeSymbol` does, with `Flatten` for the new
+  root's inherited items). With `update_links` each symbol takes the new identifier and every screen links again
+  (`SCH_SCREEN::UpdateSymbolLinks`, `update_symbol_links`): its cache holds one entry per library name that its symbols
+  use, loaded from the library as the editor holds it; a symbol whose library cannot be read keeps no entry. Decision:
+  KiCad's `SaveSymbol` writes the library file at once; here the target library is an edit buffer that a save writes,
+  as for every library edit, and undo takes the export back.
+- `symbol.library_links` (query) and `symbol.set_library_links` (`DIALOG_EDIT_SYMBOLS_LIBID`, `core/symbol_edit/links.rs`):
+  the grid's rows (lib id, the references of its symbols, orphan flag with candidates by `onClickOrphansButton`) and the
+  OK button (`links`: a list of `{from, to}`; `update_fields` is the check box, `SCH_SYMBOL::UpdateFields( nullptr,
+  false, false, false, false, true )`). Decision: a new identifier that is not valid or cannot be loaded refuses the
+  whole command; KiCad shows an error and goes on with the other rows. A library is "loaded" for the candidate search
+  when its row is enabled.
+- `symbol_library.save_as` takes `table` `global` and `replace`: `addLibTableEntry` for the user's table and
+  `replaceLibTableEntry` (the row of the library, in the table that holds it, gets the new URI and type KiCad).
+- Add Symbol to Schematic is `symbol.place` (`lib_id`, `unit`, `body_style`).
+- Tests: `core/symbol_edit/export_tests.rs` (6 tests) and `save_as_with_the_replace_option_points_the_library_row_at_the_new_file`.
+
 ## Remaining
 
-- Bulk Edit Symbol Fields and Bulk Edit Related Symbol Fields (`DIALOG_LIB_FIELDS_TABLE` over `fields_data_model.cpp`).
+- Bulk Edit Symbol Fields and Bulk Edit Related Symbol Fields (`DIALOG_LIB_FIELDS_TABLE` over `fields_data_model.cpp`;
+  `TransferDataFromWindow` applies the grid to the library symbols and creates derived symbols for grouped edits).
 - The pin table's grid (grouping by name, the unit, body style and selection filters, "Export only shown pins", the
   pin count and duplicate summary): the app's part of the dialog, on `lib_pin.set` and the two table commands.
-- Export Symbols from the schematic to a library (`SCH_EDITOR_CONTROL::ExportSymbolsToLibrary`), Bulk Edit Symbol Library
-  Links (`DIALOG_EDIT_SYMBOLS_LIBID`), Edit with Symbol Editor and Edit Library Symbol (a schematic symbol edited in the
-  editor and saved back), Add Symbol to Schematic.
+- Edit with Symbol Editor and Edit Library Symbol (`SYMBOL_EDIT_FRAME::LoadSymbolFromSchematic` and
+  `SCH_EDIT_FRAME::SaveSymbolToSchematic`): a schematic symbol edited in the editor and saved back; they wait for the
+  editor view.
 - Export Symbol as SVG and Export View as PNG: the plot owner's `sym export svg` and the render crate.
-- Save Library As with the table options "Update existing library table entry" and "Add new global library table
-  entry".
 - Slice 2 (editor view) waits for `app-tools`; slice 3 (viewer, chooser, rescue and remap, compare with library).

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::design_block::FileOp;
 use crate::font::strings::{EscapeContext, escape_string};
+use crate::library::tables::LibraryScopeName;
 use crate::library::LibraryKind;
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::sch::common::LibId;
@@ -28,13 +29,14 @@ pub(in crate::core) const SYMBOL_LIBRARY_SAVE_AS: CommandDef = CommandDef {
     title: "Save library as",
     description: "Writes a symbol library, with its changes that are not saved yet, to another .kicad_sym file at once, \
                   as KiCad's Save Library As does. An existing file is copied to <name>.bak first and keeps its other \
-                  symbols. With table \"project\", the file gets a row in the project's symbol library table, named \
-                  by the file name (with a number added when the name is taken). The library itself stays modified and \
+                  symbols. With table \"project\" or \"global\", the file gets a row in the project's or the user's \
+                  symbol library table, named by the file name (with a number added when the name is taken); with \
+                  \"replace\", the row of the library points at the new file. The library itself stays modified and \
                   keeps its file. Undo leaves the written files.",
     args: &[
         LIBRARY,
         ArgDef::new("path", ArgKind::Text, "The .kicad_sym file, absolute or relative to the project directory.").required(),
-        ArgDef::new("table", ArgKind::Text, "Whether a library table gets the new file.").default("\"none\"").values(&["none", "project"]),
+        ArgDef::new("table", ArgKind::Text, "Whether a library table gets the new file.").default("\"none\"").values(&["none", "project", "global", "replace"]),
     ],
     kicad_actions: &["eeschema.SymbolLibraryControl.saveLibraryAs"],
     run: symbol_library_save_as,
@@ -118,13 +120,24 @@ fn backup(path: &Path) -> Result<Option<FileOp>, CommandError> {
     Ok(Some(FileOp::Write { path: path.with_extension("bak"), text: read_file(path)? }))
 }
 
-/// `SYMBOL_EDIT_FRAME::addLibTableEntry` for the project table: the nickname is the file name, or the first free
-/// name with a number after it.
-fn project_table_entry(commit: &Commit, file: &Path) -> Result<FileOp, CommandError> {
-    let Some(project) = commit.project() else {
-        return Err(CommandError::argument("table", "the project table needs an open project".to_string()));
-    };
+/// `SYMBOL_EDIT_FRAME::addLibTableEntry` for the project or the global table: the nickname is the file name, or the
+/// first free name with a number after it.
+fn added_table_entry(commit: &Commit, file: &Path, global: bool) -> Result<FileOp, CommandError> {
     let design = commit.design();
+    let (table_path, table_dir) = if global {
+        let path = design
+            .library_manager
+            .global_table_file(LibraryKind::Symbol)
+            .ok_or_else(|| CommandError::argument("table", "the global table needs the user's settings directory".to_string()))?;
+        (path, None)
+    } else {
+        let Some(project) = commit.project() else {
+            return Err(CommandError::argument("table", "the project table needs an open project".to_string()));
+        };
+        let path = project.path.with_file_name("sym-lib-table");
+        let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
+        (path, Some(dir))
+    };
     let stem = file.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default().to_string();
     let taken = |name: &str| design.library_manager.row(LibraryKind::Symbol, name).is_ok() || design.library(name).is_some();
     let mut nickname = stem.clone();
@@ -133,23 +146,52 @@ fn project_table_entry(commit: &Commit, file: &Path) -> Result<FileOp, CommandEr
         nickname = format!("{stem}{suffix}");
         suffix += 1;
     }
-    let table_path = project.path.with_file_name("sym-lib-table");
-    let mut table = if table_path.is_file() {
-        LibraryTable::read(&table_path, LibraryTableType::Symbol).map_err(|error| CommandError::Refused(error.to_string()))?
-    } else {
-        LibraryTable { table_type: LibraryTableType::Symbol, version: None, rows: Vec::new() }
+    let mut table = read_table(&table_path)?;
+    let uri = match &table_dir {
+        Some(dir) => normalize_path(file, dir),
+        None => file.to_string_lossy().into_owned(),
     };
-    let project_dir = table_path.parent().unwrap_or(Path::new("")).to_path_buf();
     table.rows.push(LibraryTableRow {
         nickname,
         library_type: "KiCad".to_string(),
-        uri: normalize_path(file, &project_dir),
+        uri,
         options: String::new(),
         description: String::new(),
         disabled: false,
         hidden: false,
     });
     Ok(FileOp::Write { path: table_path, text: table.write() })
+}
+
+fn read_table(path: &Path) -> Result<LibraryTable, CommandError> {
+    if path.is_file() {
+        LibraryTable::read(path, LibraryTableType::Symbol).map_err(|error| CommandError::Refused(error.to_string()))
+    } else {
+        Ok(LibraryTable { table_type: LibraryTableType::Symbol, version: None, rows: Vec::new() })
+    }
+}
+
+/// `SYMBOL_EDIT_FRAME::replaceLibTableEntry`: the row of the library points at the new file and has the type KiCad.
+fn replaced_table_entry(commit: &Commit, nickname: &str, file: &Path) -> Result<FileOp, CommandError> {
+    let row = commit
+        .design()
+        .library_manager
+        .row(LibraryKind::Symbol, nickname)
+        .map_err(|error| CommandError::Refused(error.to_string()))?;
+    let mut table = read_table(&row.table)?;
+    let project_dir = commit.project().and_then(|project| project.path.parent().map(Path::to_path_buf));
+    let uri = match (row.scope, &project_dir) {
+        (LibraryScopeName::Project, Some(dir)) => normalize_path(file, dir),
+        _ => file.to_string_lossy().into_owned(),
+    };
+    let entry = table
+        .rows
+        .iter_mut()
+        .find(|entry| entry.nickname == nickname)
+        .ok_or_else(|| CommandError::Refused(format!("the table {} has no row {nickname}", row.table.display())))?;
+    entry.uri = uri;
+    entry.library_type = "KiCad".to_string();
+    Ok(FileOp::Write { path: row.table.clone(), text: table.write() })
 }
 
 fn symbol_library_save_as(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -159,8 +201,11 @@ fn symbol_library_save_as(commit: &mut Commit, args: &Args) -> Result<(), Comman
     let symbols = commit.design().lib(doc).symbols.clone();
     let mut ops: Vec<FileOp> = backup(&file)?.into_iter().collect();
     ops.push(FileOp::Write { path: file.clone(), text: merged_file(&file, symbols)? });
-    if args.text("table") == "project" {
-        ops.push(project_table_entry(commit, &file)?);
+    match args.text("table") {
+        "project" => ops.push(added_table_entry(commit, &file, false)?),
+        "global" => ops.push(added_table_entry(commit, &file, true)?),
+        "replace" => ops.push(replaced_table_entry(commit, args.text("library"), &file)?),
+        _ => {}
     }
     commit.stage_files(ops);
     Ok(())

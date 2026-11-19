@@ -2,6 +2,8 @@ use serde_json::json;
 
 use crate::geom::V2;
 use crate::pcb::layer::{PcbLayerId, B_CU};
+use crate::pcb::board::Board;
+use crate::pcb::generator::{MeanderSide, TuningMode};
 use crate::pcb::track::{BoardTrack, Track};
 
 use super::design::DocId;
@@ -114,6 +116,69 @@ fn the_point_editor_sets_the_amplitude_of_a_tuning_pattern() {
     let pattern = &engine.design().pcb().generators[0].pattern;
     assert_eq!(pattern.max_amplitude, 1_500_000);
     assert_eq!(pattern.initial_side, crate::pcb::generator::MeanderSide::Left);
+
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+type TrackShape = (i32, i32, Option<(i32, i32)>, i32, i32, i32, i32, i32);
+
+fn track_shapes(board: &Board) -> Vec<TrackShape> {
+    let mut shapes: Vec<TrackShape> = board
+        .tracks
+        .iter()
+        .filter_map(|track| match track {
+            BoardTrack::Track(t) => Some((t.start.x, t.start.y, t.mid.map(|m| (m.x, m.y)), t.end.x, t.end.y, t.width, t.layer.0, t.net)),
+            BoardTrack::Via(_) => None,
+        })
+        .collect();
+    shapes.sort();
+    shapes
+}
+
+#[test]
+fn placing_a_tuning_pattern_where_one_was_deleted_rebuilds_it() {
+    let mut rebuilt = corpus_board(ISSUE_17971);
+    rebuilt.apply_batch(&[call("board.regenerate_generators", json!({}))]).unwrap();
+    let expected = rebuilt.design().pcb().generators[0].pattern.clone();
+
+    let mut engine = corpus_board(ISSUE_17971);
+    let member = engine.design().pcb().generators[0].members[0];
+    let inside = json!({ "track": member.to_string(), "at": [0, 0], "to": [0, 0] });
+    assert!(engine.apply_batch(&[call("board.place_tuning_pattern", inside)]).is_err());
+
+    engine.apply_batch(&[call("board_item.delete", json!({ "ids": [PATTERN] }))]).unwrap();
+    let before = engine.design().render(DocId::Board);
+    let (origin, end) = (V2::new(165_255_001, 68_678_006), V2::new(165_255_001, 74_219_129));
+    let board = engine.design().pcb();
+    let d_minus = board.nets.iter().position(|name| name == "/D-").expect("the board has /D-") as i32;
+    let track = board
+        .tracks
+        .iter()
+        .find_map(|track| match track {
+            BoardTrack::Track(t) if t.net == d_minus && t.layer == B_CU && covers(t, origin, origin) => Some(t.uuid),
+            _ => None,
+        })
+        .expect("a track of /D- runs through the origin");
+
+    let place = json!({ "track": track.to_string(), "mode": "diff_pair", "at": [origin.x, origin.y], "to": [origin.x + 500_000, end.y] });
+    engine.apply_batch(&[call("board.place_tuning_pattern", place)]).unwrap();
+
+    let board = engine.design().pcb();
+    assert_eq!(board.generators.len(), 1);
+    let placed = &board.generators[0];
+    assert!(!placed.members.is_empty());
+    let pattern = &placed.pattern;
+    assert_eq!(pattern.tuning_mode, TuningMode::DiffPair);
+    assert_eq!(pattern.initial_side, MeanderSide::Left);
+    assert_eq!((pattern.origin, pattern.end), (origin, end));
+    assert_eq!((pattern.origin, pattern.end), (expected.origin, expected.end));
+    assert_eq!(pattern.base_line, expected.base_line);
+    assert_eq!(pattern.base_line_coupled, expected.base_line_coupled);
+    assert_eq!((pattern.track_width, pattern.diff_pair_gap), (expected.track_width, expected.diff_pair_gap));
+    assert_eq!((pattern.status, pattern.tuning_length), (expected.status, expected.tuning_length));
+    assert_eq!(pattern.last_net_name, "/D-");
+    assert_eq!(track_shapes(board), track_shapes(rebuilt.design().pcb()));
 
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);

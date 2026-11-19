@@ -324,6 +324,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_swap_nets::SWAP_GATE_NETS,
     super::pcb_generators::REGENERATE,
     super::pcb_generators::MOVE,
+    super::pcb_generators::PLACE,
     sync::UPDATE_FROM_SCHEMATIC,
     super::footprint_edit::NEW,
     super::footprint_edit::EDIT,

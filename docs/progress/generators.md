@@ -67,15 +67,36 @@ Done (code, not yet built at the time of writing):
 - `core/pcb_corner.rs`: `board_item.edit_points` lists the four points of a tuning pattern, and `board_item.move_point` with `point` 0 to 3 runs `genStartEdit`, `UpdateFromEditPoints`, `genUpdateEdit` and `genFinishEdit` in one commit (`pcb_generators::move_point`).
 - Test: `the_point_editor_sets_the_amplitude_of_a_tuning_pattern` (issue17971: the four points as `MakeEditPoints` gives them, worked by hand; the amplitude handle 0.5 mm farther out gives 1.5 mm, left side; undo).
 
+## Slice 6: creation of a tuning pattern
+
+Done (code, not yet built at the time of writing):
+
+- `router/pcb_tuning_pattern/` is a directory now: `mod.rs` (the former file), `create.rs`, and `tests.rs` (the module's tests, which reach its private items).
+- `create.rs`: `CreateNew` and the constructor (the mode's meander defaults of the board design settings: the project's `board.design_settings.tuning_pattern_settings` entry as `read_settings` reads it, from `MEANDER_SETTINGS()`; without the entry, a spacing of 0.6 mm, 1 mm for a pair), `initBaseLine`, `initBaseLines` (the coupled line in both pair modes, on `DpCoupledNet`), the `m_updateSideFromEnd` branch of `EditStart`, and `place`, the clicks of `DRAWING_TOOL::PlaceTuningPattern`.
+- `mod.rs`: `EditStart` makes the base lines when they are not valid, then runs the side branch. `Update` makes them when they are not valid, else resets the lines to them, and returns false without a base line (`wxCHECK`). `regenerate` no longer refuses a pattern without valid base lines.
+- `core/pcb_generators.rs`: the command `board.place_tuning_pattern` (`track`, `at`, `to`, `mode`; kicad_actions `TuneSingleTrack`, `TuneDiffPair`, `TuneDiffPairSkew`). A member track of a generator is refused with KiCad's message. The rebuild, the move, the point editor, the delete and the placement share `stage_changes` and `tuning_entry`.
+- Test: `placing_a_tuning_pattern_where_one_was_deleted_rebuilds_it` (issue17971). A track inside the pattern is refused. After the delete, a diff-pair pattern from the old origin to a cursor 0.5 mm right of the old end must give the old ends, base lines, side (left), width, gap, status and length, and the same tracks as a rebuild of the old pattern. Undo restores the board.
+
+Decisions:
+
+- `CreateNew` sets a target from the start item's length or skew rule. `applyCommonSettings` then replaces all the settings with the tool's `meanderSettings`, the design settings' defaults, and restores a target only when the default's is null, which `MEANDER_SETTINGS()` never leaves it. So the port takes the defaults and does not query the rule in `CreateNew`; `EditStart` queries it.
+- The command runs two motion events at `to` before the second click. Each sets the end there with `UpdateSideFromEnd` and runs `EditStart` and `Update` with no commit, as `updateTuningPattern` does. The first makes the base lines; its end snaps to the track before the side test, so the side test gives right. The second sets the side from `to` against the base line that the first made, as the last motion events of a real cursor do. The second click runs `EditStart`, `Update` and `EditFinish`. Each `EditStart` runs `SyncWorld`.
+- Not ported: the spacing and amplitude keys and the settings dialog during the placement (they change the tool's settings, app state), and the hover preview (`updateHoverStatus`, which changes no board item).
+- From reading the code, not tested: in a pair mode on a net without a coupled net, `initBaseLines` fails, the placer does not start, and the pattern joins the board with no tracks. The port does the same.
+
 ## Gate numbers
 
-(pending the first run)
+`cargo run --release -j 4 -p xtask -- generators-compare` on head `946abec9` (slices 1 to 3; slices 4 and 5 change no rebuild), 13 boards. Per board: the patterns, the patterns equal to the file, the track count of the file and after the rebuild, and the track differences.
+
+- CM5_MINIMA_3 (9.99): 15 patterns, 10 equal; tracks 2,528 to 2,514; strict missing 40, extra 26; joined missing 38, extra 22; 1.1 s.
+- jetson-agx-thor-baseboard (9.0): 167 patterns, 17 equal; tracks 25,386 to 26,048; strict missing 3,878, extra 4,540; joined missing 3,517, extra 3,552; 1,118.6 s.
+- One-Air-Max (9.0): 2 patterns, 1 equal; tracks 2,064 to 2,040; strict missing 25, extra 1; joined missing 25, extra 1; 0.4 s.
+- The other boards: pending at the time of writing.
 
 ## Remains
 
-Next slice (6), creation, as `DRAWING_TOOL::PlaceTuningPattern` runs it with two clicks: a command with the mode, the track and the two points. Steps: `CreateNew` (the mode's meander defaults from `board.design_settings.tuning_pattern_settings` in the project, read through `ProjectFile::get`, each entry starting from `PNS::MEANDER_SETTINGS()`; the length or skew constraint of the track; `IS_NEW`), `applyCommonSettings`, the first click's closest point on the track's shape as origin and end, the second point as end with `UpdateSideFromEnd`, then `EditStart` with `initBaseLines` (`initBaseLine` per line, the coupled line for both pair modes) and the `m_updateSideFromEnd` branch, `Update`, `EditFinish`. Refused as KiCad refuses: a track inside another tuning pattern.
-
-
-1. The generator life cycle beyond the rebuild: create (`DRAWING_TOOL::PlaceTuningPattern`, `CreateNew`), the point editor (`MakeEditPoints`, `UpdateFromEditPoints`, `UpdateEditPoints`), remove (`Remove`, `removeToBaseline`), properties (`SetProperties` with a rebuild, `ShowPropertiesDialog`), the manager dialog.
-2. `initBaseLines` and the time-domain tuning, when a file or test shows them.
-3. The QA tests of the brief (`qa/tests/pcbnew/test_tuning_*` that rebuild patterns).
+1. The rebuild differences of the gate: jetson 150 of 167 patterns, CM5 5 of 15, One-Air-Max 1 of 2. Next: One-Air-Max (0.4 s a run), then CM5, then jetson. All three are files of KiCad 9, so a difference can come from KiCad 9's router as well as from the port.
+2. drc_skew `8dbb7323`: skew 13 nm in the file, -18 nm after the rebuild; one corner differs by 86 nm. The file is from KiCad 10.0, not 10.0.8; no oracle rebuilds a pattern, so the cause is open.
+3. The time-domain tuning (`CanCalculateLengthForDelay`, the delay targets), when a file or test shows it.
+4. KiCad's QA tests of tuning in `qa/tests/pcbnew`: `test_tuning_pattern_layer.cpp` is ported (both cases, slice 2). Open: `test_pns_diff_pair_tuning_width.cpp` (issue23550), `test_pns_tuning_path_through_pad.cpp`, `test_meander_corner_radius.cpp`, `test_generator_load_save.cpp`.
+5. The interactive tools in the app (the tuning tools, the point editor, the move tool), lane `shell`.

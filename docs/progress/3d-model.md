@@ -92,6 +92,36 @@ Decisions:
 - In a run without a GUI, `S3D_CACHE::load` loads a STEP model with the same name when the VRML file is missing. Not ported: it needs the STEP loader (slice 4). The KiCad 10 install has only STEP models, so every `${KICAD*_3DMODEL_DIR}/...wrl` name of the demos becomes a STEP model in kicad-cli; the gate drops those models.
 - `--variant`: Kelvin takes one variant name and filters with `dnp_for_variant`. No corpus board defines footprint variants, so no gate covers it.
 
+## Slice 2: HyperLynx export (views lane, 2026-11-19)
+
+State: done in the engine. IDF export is the rest of slice 2.
+
+- `crates/engine/src/pcb/export/export_hyperlynx.rs`: port of `pcbnew/exporters/export_hyperlynx.cpp` (`HYPERLYNX_EXPORTER::Run`).
+- Query `board.export_hyperlynx` (no arguments): `{ text, errors }`. `text` is the `.hyp` file; `errors` holds the messages
+  that KiCad logs, here only "Board outline is malformed. Run DRC for a full analysis.".
+- Gate `cargo xtask hyperlynx-check [filter]`, debug build, at `88258873` and after the merge of dev-next `72dbd027`:
+  304 boards exported, 3 not parsed by the engine (not counted as failures), 84 with a malformed outline, 0 failed.
+  Records: PIN 48,293, VIA 31,257, SEG 231,466, ARC 15,579, DEVICE 10,973, PADSTACK 3,016, POLYGON 6,920,
+  POLYVOID 53,740, LINE 2,887,467, PERIMETER_SEGMENT 3,762, SIGNAL 894, DIELECTRIC 1,180.
+
+The gate has no KiCad output to compare with: KiCad writes `.hyp` only from the board editor's File > Export menu, and
+neither kicad-cli nor the Python module has the function. The gate checks each file against the format and the board:
+every line is a known record in its block; braces balance; each perimeter loop and each polygon closes; polygon and void
+ids follow KiCad's numbering; every `P=` names a written pad stack; every pin names a device; the SIGNAL count equals
+the copper layer count; the PIN, VIA, SEG, ARC and DEVICE counts equal the board's items; the layers of SEG, ARC,
+POLYGON and pad shapes are copper layers of the board; every number parses.
+
+Decisions and KiCad behaviour kept:
+
+- A malformed outline leaves the `{BOARD` block open: `writeBoardInfo` returns before its closing brace, and `Run`
+  ignores the result. KiCad returns `false` also for a board without an Edge.Cuts shape (`BuildBoardPolygonOutlines`
+  starts with `success = false`); this is why 84 corpus boards count as malformed.
+- Nets are written in the order of `NETINFO_LIST`, a `std::map` on `wxString`: UTF-16 code unit order.
+- `R` of an ARC is `PCB_ARC::GetRadius`: the distance from the rounded centre to the start, clamped to `INT_MAX / 2`.
+  The gate therefore checks R against one end within 1e-8 in; the other end of a file's arc can sit up to 57 nm off that
+  circle (the file's own rounding), and the gate allows 1e-4 in there. A clamped radius (one arc of VCU118) skips the check.
+- The GUI path passes no reporter, so the exporter writes no pad shape warnings.
+
 ## Parity rows
 
 | File | Row | State |
@@ -101,10 +131,10 @@ Decisions:
 | 02-actions-pcb 169, 14-unassigned 181 | exportVRML | in progress, as the CLI row |
 | 02-actions-pcb 170, 14-unassigned 182 | exportIDF | open (slice 2) |
 | 02-actions-pcb 171 | exportSTEP | open (slice 4) |
-| 02-actions-pcb 173, 14-unassigned 184 | exportHyperlynx | open (slice 2) |
+| 02-actions-pcb 173, 14-unassigned 184 | exportHyperlynx | partial: the query `board.export_hyperlynx`; the board editor's File > Export entry is open (app) |
 | 02-actions-pcb 174, 14-unassigned 600 | collect3DModels | open: `EMBEDDED_FILES::AddFile` compresses with libzstd; a byte-equal board file needs the same compressor (a new dependency) |
 | 08-formats 79, 14-unassigned 189 | IDF export | open (slice 2) |
-| 08-formats 80, 14-unassigned 190 | Hyperlynx export | open (slice 2) |
+| 08-formats 80, 14-unassigned 190 | Hyperlynx export | done: `hyperlynx-check` 304 boards, 0 failed |
 | 08-formats 81, 14-unassigned 191 | VRML export | partial: as the CLI row; gate numbers in slice 3 |
 | 08-formats 83 | STEP and STEPZ export | open (slice 4) |
 | 08-formats 84, 14-unassigned 627 | 3D mesh and CAD exports | open (slice 4) |
@@ -115,6 +145,6 @@ Decisions:
 
 ## Remaining
 
-- Slice 2: IDF and HyperLynx exports. kicad-cli has neither command, and KiCad's Python module has neither function (it has `ExportVRML` and `ExportSpecctraDSN` only). The oracle must come from the pcbnew GUI (File > Export).
+- Slice 2: IDF export (`export_idf.cpp` and `utils/idftools`). kicad-cli has no IDF command, and KiCad's Python module has no IDF function. The gate is a read-back through the ported IDF parser plus the format rules, as for HyperLynx.
 - Slice 3, open: `collect3DModels` (libzstd); STEP substitution of a missing VRML file (slice 4).
 - Slice 4: STEP, BREP, GLB, STL, PLY, XAO, U3D, STPZ exports.

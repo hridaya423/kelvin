@@ -77,7 +77,7 @@ Status, stream and note: set by the ledger run of 2026-11-17 and updated at 20:1
 | Board report file `.rpt` | pcbnew/exporters/ (generate report in board_editor_control.cpp) | fab-export | M | engine | none | in progress |  |
 | GenCAD export | pcbnew/exporters/export_gencad.cpp, export_gencad_writer.cpp | fab-export | M | engine | kicad-cli pcb export gencad | partial | fab-export.md: GenCAD 84 equal, 4 different |
 | IDF export | pcbnew/exporters/export_idf.cpp | 3d-model | L | engine | none | in progress |  |
-| Hyperlynx export | pcbnew/exporters/export_hyperlynx.cpp | 3d-model | M | engine | none | in progress |  |
+| Hyperlynx export | pcbnew/exporters/export_hyperlynx.cpp | 3d-model | M | engine | none | done | 3d-model.md: port of export_hyperlynx.cpp; query board.export_hyperlynx; hyperlynx-check 304 boards exported, 0 failed (format rules, record counts against the board, pad stack references, closed outlines and polygons, arc radii); no KiCad oracle: kicad-cli and the Python module have no HyperLynx export |
 | VRML export | pcbnew/exporters/exporter_vrml.cpp | 3d-model | L | engine | kicad-cli pcb export vrml | partial | 3d-model.md: model3d-compare vrml 10 of 10 and vrml-inline 10 of 10 byte-identical; with VRML models vrml-models, -inline and -relative 5 of 5 each, vrml-nodes 3 of 3. Open: the STEP model that replaces a missing VRML file (slice 4) |
 | Footprint associations export | pcbnew/exporters/export_footprint_associations.cpp | fab-export | S | engine | none | in progress |  |
 | STEP and STEPZ export (OpenCASCADE) | pcbnew/exporters/step/ | 3d-model | XL | engine | kicad-cli pcb export step / stpz | in progress |  |

@@ -69,15 +69,22 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
   94, app 36 passed, 0 failed (25 of them calculator::*). Every parity row of the scope is done except `kicad.Control.showCalculator` (the project manager's
   launcher, lane `shell`).
 
+## Round 2
+
+- `3d-model` slice 2, HyperLynx part: the port of `export_hyperlynx.cpp` and the query `board.export_hyperlynx`.
+  `cargo xtask hyperlynx-check`: 304 boards exported, 0 failed; KiCad has no HyperLynx command in kicad-cli or Python,
+  so the gate checks the format and the board's counts (`docs/progress/3d-model.md`, section "Slice 2"). IDF is next.
+
 ## Next three steps
 
-1. Round 2: `3d-model` and `3d-viewer` slice 2 (models).
+1. Round 2: `3d-model` slice 2, IDF export (`export_idf.cpp`, `utils/idftools`); then `3d-viewer` slice 2 (models).
 2. Round 2: `sch-scene-2` group boxes, `gerbview-ui` page limits.
 3. Round 2: `drawing-sheet-editor` clipboard when the common actions exist; `calculator-ui` has no open row of its own.
 
 ## Last report
 
-"calculator-ui slice 2", 2026-11-19, head of the commit that holds this line (code at `d85c2b48`, dev-next `8ec3e9ef`
+"merged dev-next", 2026-11-19, head of the commit that holds this line (dev-next `72dbd027` merged at `43bf1729`):
+engine, CLI and xtask 1,404 passed, 0 failed, 2 ignored; app 36 passed, 0 failed. Before it: "calculator-ui slice 2", 2026-11-19, head of the commit that holds this line (code at `d85c2b48`, dev-next `8ec3e9ef`
 merged): app 36 passed, 0 failed (25 of them calculator::*); engine, CLI and xtask 1,331 passed, 0 failed, 2 ignored at `c10cc550` (no engine, CLI, render or
 xtask change after it); 48 snapshots judged. Before it: "drawing-sheet-editor slice 2", head `da46c486`;
 "gerbview-ui slice 2", head `20b9aec7`; "sch-scene-2 slice 2", head `2c986b90`; "merged dev-next", head `943305f0`; "3d-viewer slice 1",

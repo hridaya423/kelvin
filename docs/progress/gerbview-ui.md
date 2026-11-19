@@ -120,6 +120,21 @@ Shared edits (smallest): `shell/mod.rs` (`View::Gerber`, `GERBER` canvas, `List:
 - GerbView cannot be driven here: agent processes run in session 0, where GerbView opens no window. The export gate therefore plots each exported board with `kicad-cli pcb export gerbers` and compares every source layer with the plot of the PCB layer it was mapped to (`D:/kelvin/gerbview-ui/export-roundtrip.sh`). A byte comparison with GerbView's own export needs a machine with a desktop session (`D:/kelvin/gerbview-ui/gerbview-export.ps1` drives it through UI Automation).
 - `kicad-cli` 10.0.8 has no `gerber` command (`kicad-cli --help` lists fp, jobset, pcb, sch, sym, version). The gate therefore compares the viewer's GPU picture with the engine's rasterizer (`docs/progress/gerber.md`), which was checked against KiCad's own SVG output.
 
+## Slice 3: page limits (lane views, 2026-11-19)
+
+Task note (interface rule, written before the code):
+
+- Who: a fab or CAM reviewer who compares the extents of a Gerber set with a sheet size, or checks a plot against a
+  reference drawing sheet.
+- How often: rare, once per review at most. The setting is a preference in KiCad (`panel_gerbview_display_options`), not a
+  step of the work.
+- Shortest path: one click on a footer row of the layer panel or one command in the search, no dialog. The page size
+  needs one more click, on a chip, and shows only while the page is on.
+- KiCad's function list: `Show page limits` and `Border and Title Block` (checks), `Page Size` (Full size, A4, A3, A2, A,
+  B, C). KiCad draws the grey page limits inside the drawing sheet item, which the layer `LAYER_DRAWINGSHEET` hides. The
+  limits therefore show only while the border and title block show. The panel row for the limits says so when the
+  limits are on and the sheet is off.
+
 ## Remaining
 
 - Print and plot: no print path exists in Rune or on this machine's agent session.

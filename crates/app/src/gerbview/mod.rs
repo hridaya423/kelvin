@@ -12,12 +12,13 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
+use kelvin_engine::drawing_sheet::{PageInfo, PageSizeType};
 use kelvin_engine::geom::V2;
 use kelvin_engine::gerber::{DrawItem, GerberImage, Shape};
 use kelvin_engine::settings::builtin_color_themes::default_theme;
 use kelvin_engine::settings::color4d::Color4d;
-use kelvin_engine::settings::layer_ids::{GERBVIEW_LAYER_ID_START, LAYER_GERBVIEW_BACKGROUND, LAYER_NEGATIVE_OBJECTS};
-use kelvin_render::gerber::{DisplayOptions, Gerbers, Look};
+use kelvin_engine::settings::layer_ids::{GERBVIEW_LAYER_ID_START, LAYER_GERBVIEW_BACKGROUND, LAYER_GERBVIEW_DRAWINGSHEET, LAYER_GERBVIEW_PAGE_LIMITS, LAYER_NEGATIVE_OBJECTS};
+use kelvin_render::gerber::{DisplayOptions, Gerbers, Look, Page, PageLook};
 use kelvin_render::pcb::kelvin::ground;
 use kelvin_render::{Rgb, Scene};
 use rune::{FileDialogOptions, Tx};
@@ -25,6 +26,7 @@ use rune::{FileDialogOptions, Tx};
 use super::keymap::Action;
 use super::{GERBER, State, View};
 use crate::theme::LayerPalette;
+use crate::theme::schematic::to_color4d;
 
 pub use load::Kind;
 pub use measure::Measure;
@@ -62,6 +64,10 @@ pub struct Gerbview {
     pub display: DisplayOptions,
     pub show_dcodes: bool,
     pub flip: bool,
+    pub page_limits: bool,
+    pub page_sheet: bool,
+    pub page_size: PageSizeType,
+    page: Page,
     pub selected: Option<(usize, usize)>,
     pub measure: Option<Measure>,
     pub dcodes_open: bool,
@@ -89,6 +95,10 @@ impl Default for Gerbview {
             display: DisplayOptions::default(),
             show_dcodes: false,
             flip: false,
+            page_limits: false,
+            page_sheet: false,
+            page_size: PageSizeType::Gerber,
+            page: Page::default(),
             selected: None,
             measure: None,
             dcodes_open: false,
@@ -122,6 +132,10 @@ fn theme() -> HashMap<i32, Color4d> {
 
 pub fn layer_color(slot: usize) -> Color4d {
     theme().get(&(GERBVIEW_LAYER_ID_START + slot as i32)).cloned().unwrap_or(Color4d::new(1.0, 1.0, 1.0, 1.0))
+}
+
+fn rgba(c: &Color4d) -> [f64; 4] {
+    [c.r, c.g, c.b, c.a]
 }
 
 fn background(palette: LayerPalette) -> Rgb {
@@ -402,6 +416,7 @@ impl State {
         scene.mirror = self.gerbview.flip;
         self.canvases[GERBER].scene = scene;
         self.gerbview.drawn = Some(drawn);
+        self.gerbview.page = Page::default();
         self.gerbview.ruler = None;
         if let Some(m) = self.gerbview.measure.as_mut() {
             m.origin = None;
@@ -410,9 +425,26 @@ impl State {
         self.repaint_gerber_detail();
     }
 
+    fn page_look(&self) -> Option<PageLook> {
+        let g = &self.gerbview;
+        g.page_sheet.then(|| {
+            let (line, limits_color) = match self.ui.layer_colors {
+                LayerPalette::Kelvin => (rgba(&to_color4d(self.theme.c.ink)), rgba(&to_color4d(self.theme.c.ink_muted.alpha(0.6)))),
+                _ => (rgba(&theme()[&LAYER_GERBVIEW_DRAWINGSHEET]), rgba(&theme()[&LAYER_GERBVIEW_PAGE_LIMITS])),
+            };
+            PageLook { info: PageInfo::standard(g.page_size, false), limits: g.page_limits, mirrored: g.flip, line, limits_color }
+        })
+    }
+
     pub fn show_gerbers(&mut self) {
+        if self.gerbview.drawn.is_none() {
+            return;
+        }
+        let look = self.page_look();
+        self.gerbview.page.update(&mut self.canvases[GERBER].scene, look);
         let g = &self.gerbview;
         let Some(drawn) = &g.drawn else { return };
+        let page = g.page.layers();
         let mut colors = vec![[1.0; 3]; g.files.len()];
         for (slot, file) in g.slots.iter().enumerate() {
             if let Some(f) = file {
@@ -427,7 +459,7 @@ impl State {
         scene.background = background(self.ui.layer_colors);
         let diff = g.diff_layers();
         let opacity = if g.force_opacity { OPACITY_MODE_ALPHA } else { 1.0 };
-        drawn.show(scene, &Look { colors: &colors, opacity, visible: &visible, diff: &diff, order: &order, ghost, dcodes });
+        drawn.show(scene, &Look { colors: &colors, opacity, visible: &visible, diff: &diff, order: &order, ghost, dcodes, page: &page });
         let selected = g.selected;
         drawn.emphasize(scene, |file, item| selected == Some((file, item)) || bright(&g.highlight, &g.files[file].image, &g.files[file].image.items[item]));
     }

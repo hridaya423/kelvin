@@ -205,6 +205,17 @@ What the reader does not give (the work that a Kelvin loader adds):
 
 Conclusion: the pure-Rust reader is enough for the 3D viewer and for the model data of the exports, after a colour pass and a time limit. A binding to OpenCASCADE is not needed for these, and it stays an option for the byte-equal STEP export only. Next in this scope: the colour pass and the loader that gives `S3D::GetModel` a mesh per colour; then the viewer shows the library models.
 
+
+Dependency added (orchestrator decision of 17:33, 2026-11-19): `truck-stepio = "=0.3.0"` and `truck-meshalgo = "=0.4.0"` are plain dependencies of `kelvin-engine`, no cargo feature. The lock file gains 58 packages (the other packages of the scratch lock already were in the workspace); no existing package changed its version. Cost in `C:/kelvin-build/target-views`, measured with `cargo build -j 4 -p truck-stepio -p truck-meshalgo` in each profile on a build directory without these crates:
+
+| Profile | Added size on disk | Cold build time of the added crates |
+| --- | --- | --- |
+| debug | 139 MB (1,841 to 1,969 MB, whole directory 3,293 to 3,432 MB) | 1 min 39 s |
+| release | 181 MB (1,452 to 1,644 MB incl. rounding; whole directory 3,432 to 3,613 MB) | 1 min 13 s |
+| both | 320 MB | 2 min 52 s |
+
+The limits were 1.5 GB and 6 min. Cargo warns that `nom` 3.2.1 and `quick-xml` 0.22.0 contain code that a future Rust version will reject; the warning is in the build output of both profiles.
+
 ## Parity rows
 
 | File | Row | State |

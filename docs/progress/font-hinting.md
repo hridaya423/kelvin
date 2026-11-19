@@ -88,3 +88,16 @@ runs on the lane head in round 1.
 table above. RoyalBlue54L-Feather 72 of 72, tinytapeout-demo 4 of 4, issue14549 6 of 6, issue22475 1 of 1 identical at
 0 nm; jetson-agx-thor-baseboard 2 of 72 identical, 43618 against 43648 vertices, largest distance 6473 nm (Lato
 hinting, above). `pcb-roundtrip` on the same build: 1 file different (jetson), was 5 before this scope.
+
+### Gates on the merged head (`4b313757`, code `f9133d18`)
+
+`dev-next` `9685d547` and `8ec3e9ef` are merged. Release `xtask` `D:/kelvin/oracle/plot-2/xtask-o4.exe`:
+
+| Gate | Result |
+| --- | --- |
+| `font_oracle` (`crates/engine/tests/font_oracle.rs`, `KICAD_CLI` set) | `outline_font_matches_kicad_gerber`, `stroke_font_matches_kicad_gerber`, `stroke_font_matches_kicad_schematic_svg`: pass (no case differs) |
+| `render-cache-compare` (`D:/kelvin/font-hinting/render-cache-o9.txt`) | RoyalBlue54L-Feather 72 of 72, tinytapeout-demo 4 of 4, issue14549 6 of 6, issue22475 1 of 1 identical at 0 nm; jetson 2 of 72, 43618 against 43648 vertices, largest distance 6473 nm (Lato) |
+| `pcb-roundtrip` (`D:/kelvin/font-hinting/pcb-roundtrip-o9.txt`) | 601 identical (3 up to KiCad's heap order), 47 identical to the `kicad-cli` re-save only, 3 rejected by both, 1 different (jetson, Lato render caches), 0 errors |
+| tests on `785df030` | 1,327 passed, 0 failed, 2 ignored |
+
+The numbers equal those of round 1 on `d78c1418`. The remaining items are the table "Remaining" above.

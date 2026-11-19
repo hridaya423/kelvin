@@ -268,6 +268,11 @@ fn replay_logged_sequence() {
     for batch in spec["batches"].as_array().unwrap() {
         let calls: Vec<_> = batch.as_array().unwrap().iter().map(|c| call(c["command"].as_str().unwrap(), c["args"].clone())).collect();
         engine.apply_batch(&calls).unwrap();
+        for track in &engine.design().pcb().tracks {
+            if let BoardTrack::Track(t) = track {
+                eprintln!("after {} track {} {:?} {:?} {:?}", calls[0].command, t.uuid, t.start, t.mid, t.end);
+            }
+        }
     }
     let saved = engine.save().unwrap();
     let out = std::path::PathBuf::from(spec["out"].as_str().unwrap());

@@ -113,6 +113,14 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         run: drag,
     },
     StepDef {
+        name: "route.break_track",
+        title: "Break a track",
+        description: "Splits the track segment or arc `item` into two that meet at the point of it nearest `at`, as Break Track does, and commits the split. Nothing changes when the point lies at an end of the item.",
+        args: &[AT, ArgDef::new("item", ArgKind::Id, "The id of the track segment or arc to split.").required()],
+        kicad_actions: &["pcbnew.InteractiveRouter.BreakTrack"],
+        run: break_track,
+    },
+    StepDef {
         name: "route.drag_fix",
         title: "Drop the dragged tracks",
         description: "Ends the drag at `at` and commits it, as the release of the mouse button does. A drag that breaks                       the design rules is refused, unless `commit_anyway` is set, as with Ctrl and a click.",
@@ -333,6 +341,13 @@ fn drag(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<Stri
     tool.set_mode(mode(args.text("mode")));
     tool.set_active_layer(layer);
     tool.start_drag(at, &items, args.bool("free_angle")).map(|()| None).map_err(refusal)
+}
+
+fn break_track(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<String>, CommandError> {
+    if tool.routing_in_progress() {
+        return Err(CommandError::Refused("a route is in progress; fix, finish or cancel it first".to_string()));
+    }
+    tool.break_track(point(args, "at")?, args.id("item")).map(|()| None).map_err(refusal)
 }
 
 fn place_via(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {

@@ -230,6 +230,22 @@ impl RouterTool {
         fixed
     }
 
+    pub fn break_track(&mut self, at: V2, item: Kiid) -> Result<(), RouteFailure> {
+        self.with(|_, router, state| {
+            let found = router
+                .get_world()
+                .find_items_by_uuid(super::pns_node::World::ROOT, item)
+                .into_iter()
+                .find(|id| router.get_world().item(*id).of_kind(SEGMENT_T | ARC_T));
+            let Some(id) = found else { return Err(RouteFailure::new("Nothing to break.", at)) };
+            state.start_item = Some(id);
+            state.start_snap = snap_to_item(router, Some(id), at);
+            router.break_segment_or_arc(id, state.start_snap);
+            state.start_item = None;
+            Ok(())
+        })
+    }
+
     pub fn move_to(&mut self, to: V2) {
         self.with(|iface, router, state| {
             if !router.routing_in_progress() {

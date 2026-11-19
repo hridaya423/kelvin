@@ -266,3 +266,30 @@ fn a_continue_from_the_other_end_commits_the_fixed_part_and_keeps_routing() {
     assert!(moved.routing, "{:?}", moved.note);
     assert!(tracks(&engine).0 > 0, "the fixed part is committed");
 }
+
+#[test]
+fn a_break_splits_a_segment_at_the_pointer_and_undoes_in_one_step() {
+    let mut engine = board("route-break", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
+    step(&mut engine, "route.fix", json!({ "at": mm(20.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+    step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+    let before = tracks(&engine).0;
+    let horizontal = engine
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .find_map(|track| if let BoardTrack::Track(t) = track && t.start.y == t.end.y { Some(t.uuid) } else { None })
+        .expect("the route has a horizontal segment");
+
+    let broken = step(&mut engine, "route.break_track", json!({ "at": mm(15.0, 10.0), "item": horizontal.to_string() }));
+    assert!(broken.applied.is_some(), "{:?}", broken.note);
+    assert_eq!(tracks(&engine).0, before + 1);
+    let joint = engine.design().pcb().tracks.iter().any(|track| matches!(track, BoardTrack::Track(t) if t.end.x == 15_000_000 && t.end.y == 10_000_000));
+    assert!(joint, "a segment ends at the break point");
+
+    engine.undo().unwrap();
+    assert_eq!(tracks(&engine).0, before);
+}

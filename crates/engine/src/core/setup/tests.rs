@@ -399,6 +399,7 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         ("schematic_formatting", "schematic_formatting.set"),
         ("schematic_annotation", "schematic_annotation.set"),
         ("field_name_templates", "field_name_templates.set"),
+        ("pin_map", "pin_map.set"),
     ];
     for project in ["pic_programmer", "video", "complex_hierarchy"] {
         let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };
@@ -570,4 +571,23 @@ fn field_name_templates_drop_mandatory_and_empty_names_and_a_repeat_replaces_the
     assert_eq!(file["schematic"]["drawing"]["field_names"], page["templates"]);
     engine.undo().unwrap();
     assert!(engine.design().drawing.template_field_names.is_empty());
+}
+
+#[test]
+fn pin_map_writes_both_cells_of_a_pair_and_refuses_a_map_of_the_wrong_shape() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "pin-map") else { return };
+    let mut page = engine.query("setup", &json!({ "page": "pin_map" })).unwrap();
+    assert_eq!(page["pin_map"][1][1], 2, "output to output is an error in KiCad's default map");
+    page["pin_map"][0][1] = json!(1);
+    page["pin_map"][1][0] = json!(1);
+    apply(&mut engine, "pin_map.set", page.clone());
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    assert_eq!(file["erc"]["pin_map"], page["pin_map"]);
+    assert_eq!(engine.query("setup", &json!({ "page": "pin_map" })).unwrap(), page);
+    let mut short = page.clone();
+    short["pin_map"].as_array_mut().unwrap().pop();
+    let error = engine.apply_batch(&[Call { command: "pin_map.set".into(), args: short }]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `pin_map`: the map is 12 rows of 12 levels from 0 to 3");
+    engine.undo().unwrap();
+    assert_eq!(engine.query("setup", &json!({ "page": "pin_map" })).unwrap()["pin_map"][0][1], 0);
 }

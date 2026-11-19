@@ -130,9 +130,8 @@ pub fn stage(s: &State) -> El {
         _ if !has_board => notice(s, "viewer3d-notice", "This project has no board".into(), "Open its schematic with the switch at the top left.".into(), false),
         (Some(_), _) => canvas(),
         (None, Some(message)) => {
-            let reload = s.keymap.caps(Action::V3dReload).join(" ");
-            let hint = if reload.is_empty() { "Run Reload board from the command search to try again.".to_owned() } else { format!("Press {reload} to try again.") };
-            notice(s, "viewer3d-notice", "The 3D view was not built".into(), format!("{message} {hint}"), false)
+            let detail = if message.ends_with('.') { message.clone() } else { format!("{message}.") };
+            notice(s, "viewer3d-notice", "The 3D view was not built".into(), detail, false)
         }
         (None, None) => col()
             .key("viewer3d-building")

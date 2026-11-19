@@ -1109,6 +1109,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board-setup-profiles", |s| setup_page(s, Action::BoardSetup, "Tuning Profiles")),
     ("board-setup-tuning-profile", crate::setup::scene_tuning_profiles),
     ("schematic-setup-formatting", |s| setup_page(s, Action::SchematicSetup, "Formatting")),
+    ("schematic-setup-annotation", |s| setup_page(s, Action::SchematicSetup, "Annotation")),
     ("manager", |s| crate::project_manager::scene(s, "manager")),
     ("manager-files", |s| crate::project_manager::scene(s, "files")),
     ("manager-locked", |s| crate::project_manager::scene(s, "locked")),

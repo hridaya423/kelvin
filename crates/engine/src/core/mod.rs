@@ -364,9 +364,7 @@ impl Engine {
             read_project_settings(&mut design, &project.file);
             design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
                 .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
-            let tracker = &mut design.refdes_tracker;
-            tracker.reuse_ref_des = project.file.get("schematic.reuse_designators").and_then(|value| value.as_bool()).unwrap_or(true);
-            tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
+            design.refdes_tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
         }
         Ok(Engine {
             design,
@@ -663,6 +661,7 @@ fn read_project_settings(design: &mut Design, file: &crate::project::project_fil
     design.drawing.template_field_names = sch_fields::template_field_names(file.get("schematic.drawing.field_names"));
     design.text_vars = file.text_variables();
     design.bus_aliases = file.bus_aliases();
+    design.refdes_tracker.reuse_ref_des = file.get("schematic.reuse_designators").and_then(|value| value.as_bool()).unwrap_or(true);
 }
 
 /// `EESCHEMA_HELPERS::LoadSchematic`: the top-level sheets with KiCad's post-load fix-ups (symbol and sheet

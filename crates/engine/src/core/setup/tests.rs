@@ -397,6 +397,7 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         ("board_stackup", "board_stackup.set"),
         ("board_finish", "board_finish.set"),
         ("schematic_formatting", "schematic_formatting.set"),
+        ("schematic_annotation", "schematic_annotation.set"),
     ];
     for project in ["pic_programmer", "video", "complex_hierarchy"] {
         let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };
@@ -529,4 +530,23 @@ fn schematic_formatting_writes_the_drawing_keys_and_the_design_reads_them() {
     assert_eq!(engine.design().drawing.default_text_size, 12_700);
     let call = Call { command: "schematic_formatting.set".to_string(), args: json!({ "connection_grid_size": 2_540 }) };
     assert_eq!(engine.apply_batch(&[call]).unwrap_err().error.to_string(), "Connection grid must be at least 25 mils.");
+}
+
+#[test]
+fn schematic_annotation_writes_the_unit_notation_pair_and_undo_restores_the_design() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "sch-annotation") else { return };
+    let page = engine.query("setup", &json!({ "page": "schematic_annotation" })).unwrap();
+    assert_eq!(page, json!({ "unit_notation": 0, "sort_order": 0, "method": 0, "start_number": 0, "reuse_designators": true }));
+    apply(&mut engine, "schematic_annotation.set", json!({ "unit_notation": 5, "method": 1, "reuse_designators": false }));
+    assert_eq!((engine.design().annotation.subpart_first_id, engine.design().annotation.subpart_id_separator), (u32::from(b'1'), u32::from(b'-')));
+    assert!(!engine.design().refdes_tracker.reuse_ref_des);
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    let schematic = &file["schematic"];
+    assert_eq!(
+        (schematic["subpart_first_id"].clone(), schematic["subpart_id_separator"].clone(), schematic["annotation"]["method"].clone(), schematic["reuse_designators"].clone()),
+        (json!(49), json!(45), json!(1), json!(false))
+    );
+    engine.undo().unwrap();
+    assert_eq!(engine.design().annotation.subpart_first_id, u32::from(b'A'));
+    assert!(engine.design().refdes_tracker.reuse_ref_des);
 }

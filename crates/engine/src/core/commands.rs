@@ -338,6 +338,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::setup::HATCH_OFFSETS,
     super::setup::TUNING_PROFILES,
     super::setup::SCHEMATIC_FORMATTING,
+    super::setup::SCHEMATIC_ANNOTATION,
     super::pcb_zone_manager::AUTO_ASSIGN_PRIORITIES,
     super::pcb_swap_nets::SWAP_PAD_NETS,
     super::pcb_swap_nets::SWAP_GATE_NETS,

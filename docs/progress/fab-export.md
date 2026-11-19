@@ -197,8 +197,9 @@ State after round 1 of lane `output` (numbers in the last section):
   the footprint association `.cmp` file (`export_footprint_associations.cpp`) and the action that shows the associations.
   No `kicad-cli` command writes them, so they need a gate of their own.
 - Since the merge of `dev-next` `9685d547`: IPC-2581 and ODB++ write no hull outline for a footprint without a courtyard
-  whose hull holds a text box, table, barcode or target (`footprint_hull::bounding_hull` returns `None` there). The
-  gates are run again after the merge.
+  whose hull holds a text box, table, barcode or target (`footprint_hull::bounding_hull` returns `None` there). No
+  gate board shows a difference from it: on the merged head (`c4ab849e`) IPC-2581 is 130 equal and 0 different,
+  ODB++ 129 and 0, as before.
 - jetson-agx-thor-baseboard and tinytapeout-demo: no IPC-2581 or ODB++ oracle. `kicad-cli` times out after 900 s on
   jetson, and times out or crashes (-1073740791) on tinytapeout; the gate script skips both.
 - Not ported, and no gate board shows them: IPC-2581 text boxes inside packages (contour 0 of the compound effective
@@ -261,3 +262,11 @@ Gates on the build of `d78c1418` (`D:/kelvin/fab-export/tools/compare-lane.sh <e
 The RoyalBlue54L-Feather outline-font texts that differed by one unit now match. The likely cause is the hinting that
 step 0 merged from font-hinting; this was not traced. api_kitchen_sink's ODB++ cases match with the barcodes and the
 knockout text box.
+
+### Gates after the `dev-next` merge (`c4ab849e`)
+
+`compare-lane.sh <exe> merge ipc2581 odb` on the release build of `c4ab849e` (`dev-next` `9685d547` and `8ec3e9ef`
+merged; `footprint_bbox.rs` takes `table_bbox` and `target_bbox` from `item_bbox.rs`). Logs
+`D:/kelvin/fab-export/compare-merge-*.log`: IPC-2581 130 equal, 0 different, 0 KiCad failed; ODB++ 129, 0, 0. These
+are the numbers of round 1. `cli-jobs-compare` on the same build: `pcb export gencad` 23 equal, 0 different; `pcb export
+drill` 23 and 0 (`docs/progress/cli-jobs.md`).

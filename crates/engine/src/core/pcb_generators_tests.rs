@@ -194,11 +194,12 @@ fn on_segment(track: &Track, p: V2) -> bool {
     track.mid.is_none() && cross == 0 && within(a.x, b.x, p.x) && within(a.y, b.y, p.y)
 }
 
-fn place_where_deleted(relative: &str, pattern: &str, mode: &str) -> (Engine, Generator) {
+fn place_where_deleted(relative: &str, pattern: &str, mode: &str) -> (Engine, Generator, Kiid) {
     let mut engine = corpus_board(relative);
     let uuid = Kiid::parse(pattern).expect("a pattern uuid");
     let deleted = engine.design().pcb().generators.iter().find(|g| g.uuid == uuid).expect("the board has the pattern").clone();
     engine.apply_batch(&[call("board_item.delete", json!({ "ids": [pattern] }))]).unwrap();
+    let others: Vec<Kiid> = engine.design().pcb().generators.iter().map(|g| g.uuid).collect();
 
     let p = &deleted.pattern;
     let track = engine
@@ -219,13 +220,13 @@ fn place_where_deleted(relative: &str, pattern: &str, mode: &str) -> (Engine, Ge
 
     let place = json!({ "track": track.to_string(), "mode": mode, "at": [p.origin.x, p.origin.y], "to": [to.x, to.y] });
     engine.apply_batch(&[call("board.place_tuning_pattern", place)]).unwrap();
-    (engine, deleted)
+    let placed = engine.design().pcb().generators.iter().map(|g| g.uuid).find(|uuid| !others.contains(uuid)).expect("a new pattern");
+    (engine, deleted, placed)
 }
 
-fn assert_placed_and_stable(engine: &mut Engine, deleted: &Generator, mode: TuningMode) {
+fn assert_placed_and_stable(engine: &mut Engine, deleted: &Generator, uuid: Kiid, mode: TuningMode) -> Generator {
     let board = engine.design().pcb();
-    assert_eq!(board.generators.len(), 1);
-    let placed = board.generators[0].clone();
+    let placed = board.generators.iter().find(|g| g.uuid == uuid).expect("the placed pattern").clone();
     assert!(placed.members.len() > 1);
     assert_eq!(placed.pattern.tuning_mode, mode);
     assert_eq!(placed.pattern.status, TuningStatus::Tuned);
@@ -235,23 +236,26 @@ fn assert_placed_and_stable(engine: &mut Engine, deleted: &Generator, mode: Tuni
     assert_eq!(placed.pattern.spacing, 600_000);
     let shapes = track_shapes(board);
 
-    engine.apply_batch(&[call("board.regenerate_generators", json!({}))]).unwrap();
+    engine.apply_batch(&[call("board.regenerate_generators", json!({ "ids": [placed.uuid.to_string()] }))]).unwrap();
     let board = engine.design().pcb();
-    assert_eq!(board.generators[0].pattern, placed.pattern);
+    assert_eq!(board.generators.iter().find(|g| g.uuid == uuid).expect("the placed pattern").pattern, placed.pattern);
     assert_eq!(track_shapes(board), shapes);
+    placed
 }
 
 #[test]
 fn a_placed_single_track_pattern_regenerates_to_the_same_tracks() {
-    let (mut engine, deleted) =
+    let (mut engine, deleted, uuid) =
         place_where_deleted("qa/data/pcbnew/tuning_generators_load_save.kicad_pcb", "4f22a815-3048-42b3-86fa-eb71720d35ae", "single");
-    assert_placed_and_stable(&mut engine, &deleted, TuningMode::Single);
+    assert_placed_and_stable(&mut engine, &deleted, uuid, TuningMode::Single);
+    assert_eq!(engine.design().pcb().generators.len(), 1);
 }
 
 #[test]
 fn a_placed_skew_pattern_regenerates_to_the_same_tracks() {
-    let (mut engine, deleted) =
+    let (mut engine, deleted, uuid) =
         place_where_deleted("qa/data/pcbnew/drc_skew/drc_skew.kicad_pcb", "4f688789-a829-400a-a4c8-42cf20536cc6", "diff_pair_skew");
-    assert_placed_and_stable(&mut engine, &deleted, TuningMode::DiffPairSkew);
-    assert_eq!(engine.design().pcb().generators[0].pattern.last_net_name, "/net3_P");
+    let placed = assert_placed_and_stable(&mut engine, &deleted, uuid, TuningMode::DiffPairSkew);
+    assert_eq!(engine.design().pcb().generators.len(), 3);
+    assert_eq!(placed.pattern.last_net_name, "/net3_P");
 }

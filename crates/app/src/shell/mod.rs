@@ -1018,6 +1018,7 @@ fn left(s: &State, room: f32) -> Option<El> {
     match (s.ui.view, &s.sheets) {
         (View::Board, _) if !s.doc.layers.is_empty() => Some(if s.ui.layers_open { layers_panel::view(s, room) } else { layers_panel::collapsed(s) }),
         (View::Schematic, Some(sheets)) => Some(if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) }),
+        (View::Board3d, _) if s.viewer3d.built.is_some() => if s.viewer3d.panel_shown() { viewer3d::appearance::view(s, room) } else { Some(viewer3d::appearance::collapsed(s)) },
         _ => None,
     }
 }
@@ -1081,6 +1082,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
+        .children(viewer3d::appearance::overlay(s))
         .children(s.setup.as_ref().map(|d| crate::setup::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::project_manager::prompt(s))
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -1388,6 +1390,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::V3dViewBottom);
     }),
     ("3d-turned", |s| turned_3d(s, &[])),
+    ("3d-appearance", |s| s.run(Action::View3d)),
+    ("3d-appearance-presets", |s| {
+        s.run(Action::View3d);
+        s.viewer3d.presets_open = true;
+    }),
+    ("3d-appearance-collapsed", |s| {
+        s.run(Action::View3d);
+        s.run(Action::V3dShowLayersManager);
+    }),
     ("3d-grid", |s| turned_3d(s, &[Action::V3dGrid10mm])),
     ("3d-bboxes", |s| turned_3d(s, &[Action::V3dShowBboxes])),
     ("3d-cad", |s| turned_3d(s, &[Action::V3dMaterialCad])),

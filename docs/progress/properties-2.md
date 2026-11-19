@@ -12,7 +12,9 @@ Gate numbers of slice 2 were not recorded on the branch. The checks lane records
 
 - `properties-check` at `ed34eafa` (dev-next `8ec3e9ef` merged): KiCad 375, Kelvin 375; 0 missing, 0 extra; 0 Mask/Override/Replace/Inherits differences; 7 incomplete.
 - Tests at `ed34eafa`: engine library 1,233 passed, 0 failed, 2 ignored; every other test binary of `kelvin-engine`, `kelvin-cli` and `xtask` passed.
-- `properties-sweep`: the run of the round 2 binary (`3382b70e`, before the merge) is in work; its numbers come here.
+- `properties-sweep`, boards, at `ed34eafa` with `KELVIN_SWEEP_MAX_BYTES=10000000`: files 300, not loaded 3 (`issue24201` twice, `fakeboard`: not boards KiCad 10 loads), items 189,692, properties read 4,568,574, not readable 0, set 2,945,775, partial setters skipped 467,558, known KiCad non-identity sets 550, validator rejections 2,187; failures: get or set errors 0, read-back differs 0, saved bytes differ 2. The 2 were `PCB_BARCODE` Width and Height on `api_kitchen_sink`: its QR code is 42 × 44, and `SetBarcodeWidth` and `SetBarcodeHeight` make a QR code square (`KeepSquare`), so they are known KiCad non-identity sets now (`xtask/src/properties_sweep.rs`); the rerun on that board gives 0.
+- The sweep skips the two boards over 10 MB (jetson 85 MB, vme-wren 70 MB). Earlier sweeps saw 25,759 board items in all, so they did not hold these boards either. A run that held the jetson board did not leave it in 3 minutes, and the first run of this round (`3382b70e`) was stopped after 50 minutes with no output.
+- Schematics and symbol libraries: running.
 - Parity ledger (rule 14): `docs/parity/10-properties.md` has 354 rows done and 6 partial (the `PCB_GROUP` position, the rotated PCB table cells, and the two footprint editor proxy rows).
 
 ## Round 2 (lane checks): what changed

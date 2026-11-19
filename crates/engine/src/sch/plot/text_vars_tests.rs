@@ -14,7 +14,7 @@ use super::job::{open_session, SchPlotSession};
 use super::label::{label_shown_text, sheet_pin_shown_text};
 use super::resolve::FieldOwner;
 
-fn session(file: &str) -> SchPlotSession {
+pub(super) fn session(file: &str) -> SchPlotSession {
     let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
     let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
     job.plot.filename = PathBuf::from(reference).join("kicad/qa/data/eeschema").join(file).to_string_lossy().into_owned();

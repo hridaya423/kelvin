@@ -114,7 +114,14 @@ fn instance_lib_pin<'l>(pin: &SymbolPin, lib: Option<&'l LibSymbol>) -> Option<&
     }
 }
 
-impl PlotContext<'_> {
+impl<'a> PlotContext<'a> {
+    /// The symbols on the screen of the hierarchy sheet `index`.
+    fn sheet_symbols(&self, index: usize) -> impl Iterator<Item = &'a Symbol> + use<'a> {
+        let schematic = self.schematic;
+        let screen = &schematic.screens[schematic.hierarchy[index].screen].screen;
+        screen.items.iter().filter_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol) } else { None })
+    }
+
     /// `SCH_SHEET_LIST::ResolveItem`: the first sheet of the hierarchy whose screen holds the item, with the item, or
     /// with `None` when the identifier is that of a pin, a sheet pin or a table cell.
     fn resolve_item(&self, uuid: Kiid) -> Option<(usize, Option<&SchItem>)> {
@@ -195,7 +202,7 @@ impl PlotContext<'_> {
         let mut found = None;
         'sheets: for index in 0..self.schematic.hierarchy.len() {
             let ctx = self.with_sheet(index);
-            for symbol in ctx.symbols().filter(|symbol| ctx.lib_symbol(symbol).is_some()) {
+            for symbol in self.sheet_symbols(index).filter(|symbol| ctx.lib_symbol(symbol).is_some()) {
                 let symbol_ref = ctx.symbol_ref(symbol, false);
                 if symbol_ref == reference {
                     found = Some((index, symbol));
@@ -287,12 +294,13 @@ impl PlotContext<'_> {
         let reference = self.symbol_ref(symbol, false);
         let target = (0..self.schematic.hierarchy.len()).find_map(|index| {
             let ctx = self.with_sheet(index);
-            let target = ctx.symbols().find(|other| ctx.symbol_ref(other, false) == reference && ctx.symbol_unit(other) == lib_pin.unit);
-            target.map(|target| (ctx, target))
+            let target = self.sheet_symbols(index).find(|other| ctx.symbol_ref(other, false) == reference && ctx.symbol_unit(other) == lib_pin.unit);
+            target.map(|target| (index, target))
         });
-        let Some((ctx, target)) = target else {
+        let Some((index, target)) = target else {
             return Some(format!("<Unit {} not placed>", self.sub_reference(symbol, lib_pin.unit, false)));
         };
+        let ctx = self.with_sheet(index);
         let Some(pin) = ctx.sheet_pins(target).find(|pin| pin.number == number) else { return Some(String::new()) };
         Some(if token.starts_with("PIN_NAME") {
             if pin.alt.is_empty() { pin.base_name.clone() } else { pin.alt.clone() }

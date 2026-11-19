@@ -329,16 +329,9 @@ fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Op
     }
 }
 
-/// The layer properties that `PCB_PROPERTIES_PANEL::updateLists` gives the copper layers only.
 fn copper_only(prop: &'static Prop) -> bool {
     let owner = properties::all_classes().iter().find(|class| class.props.iter().any(|p| std::ptr::eq(p, prop))).map_or("", |class| class.name);
-    matches!(
-        (owner, prop.name),
-        ("BOARD_CONNECTED_ITEM", "Layer")
-            | ("PAD" | "PCB_VIA", "Bottom Backdrill Must-Cut" | "Top Backdrill Must-Cut")
-            | ("PCB_VIA", "Layer Top" | "Layer Bottom")
-            | ("PCB_TUNING_PATTERN", "Layer")
-    )
+    properties::layer_limit(owner, prop.name) == Some(properties::LayerLimit::EnabledCopper)
 }
 
 fn number(value: &Value) -> Option<f64> {

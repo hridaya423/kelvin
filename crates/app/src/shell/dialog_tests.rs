@@ -477,5 +477,6 @@ fn the_import_form_makes_a_project_beside_an_eagle_schematic_and_refuses_another
     set(&mut s, &copy);
     form::apply(&mut s);
     assert!(directory.join("eagle-test.kicad_pro").exists() && directory.join("eagle-test.kicad_sch").exists(), "the import writes the project and its schematic");
+    let _ = kelvin_engine::core::project_op("project.forget", &serde_json::json!({ "project": directory.join("eagle-test.kicad_pro") }));
     let _ = std::fs::remove_dir_all(&directory);
 }

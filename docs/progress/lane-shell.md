@@ -6,6 +6,15 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-19 21:36, order (e): the project tree's file rows
+
+- Model `claude-sonnet-5-5`, `dev-next` (`8e2020d1`) merged at 21:20 with no conflict. Details and task note: `docs/progress/project-manager.md`, "The tree's file rows". The orchestrator's note 1 is done: `props.rs` `copper_only` calls `properties::layer_limit`; the copy of the table is gone.
+- What it is: New Directory, Edit in a Text Editor, Rename File and Delete in the tree's right-click menu with KiCad's flags per file kind, and the name question inline (Enter, Esc, error under the input). Run Jobs is open.
+- Gates: `cargo test -j 4 --release -p kelvin-app`: 120 passed, 0 failed (new: the tree rows test; two manager tests follow the new first row of a file's menu). `cargo check --all-targets`: no warnings. One failure seen once was two test runs of mine at the same time on one temp folder; it passed alone.
+- Fault of my own test found and fixed: the import form test opened a project, and opening records it in the user's recent projects; the test forgets it now.
+- Snapshots judged: `t-manager-tree-menu.png`, `t-manager-tree-rename.png`, `t-manager-tree-folder.png` in `D:/kelvin/snaps/project-manager/`.
+- Next: slice 3c of the fields table, then the Annotate messages panel and single Replace.
+
 ### 2026-11-19 20:48, File > Import > Non-KiCad Schematic
 
 - Model `claude-sonnet-5-5`, branch `t3/shell-symbol-properties`, `dev-next` merged at 20:14 (app compiles). Who/how often/shortest path: the engineer who moves a design from Eagle, once per project; File > Import, type the .sch path, Enter; the new project opens.

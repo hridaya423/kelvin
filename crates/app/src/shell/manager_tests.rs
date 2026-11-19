@@ -146,7 +146,7 @@ fn the_version_control_menu_follows_the_git_settings() {
 
     s.vcs.info = Some(Info { git_off: true, ..Info::default() });
     context_menu(&mut s, &sch, [10.0, 10.0]);
-    assert!(s.palette.menu.is_none(), "enableGit off: a file has no row, and KiCad pops up no empty menu");
+    assert_eq!(labels(&s.palette.menu.as_ref().expect("a file has the text editor row").rows), ["Edit in a Text Editor"], "enableGit off: a file has no Version Control row");
 
     s.vcs.info = Some(Info { integration_disabled: true, ..Info::default() });
     context_menu(&mut s, &sch, [10.0, 10.0]);
@@ -182,6 +182,7 @@ fn the_project_tree_menu_offers_the_rows_that_kicad_allows_for_each_kind_and_ren
     std::fs::write(directory.join("plot.pdf"), "a").unwrap();
     let project = directory.join("demo.kicad_pro");
     let mut s = State::blank();
+    s.vcs.info = Some(Info { git_off: true, ..Info::default() });
     s.manager.files = Some(Files::load(&project));
     let delete = if cfg!(target_os = "windows") { "Delete" } else { "Move to Trash" };
     let words = |s: &mut State, name: &str| {

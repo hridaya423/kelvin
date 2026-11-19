@@ -1,6 +1,6 @@
 pub mod files;
 mod new;
-mod tree_ops;
+pub mod tree_ops;
 mod view;
 
 use std::path::{Path, PathBuf};
@@ -421,6 +421,21 @@ pub fn scene(s: &mut State, name: &str) {
             }
             if let Some(menu) = s.palette.menu.as_mut() {
                 menu.open = menu.rows.iter().position(|r| matches!(r, crate::shell::palette::menu::Row::Submenu { .. }));
+            }
+        }
+        "tree-menu" | "tree-rename" | "tree-folder" => {
+            s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
+            let wanted = |kind| if name == "tree-folder" { kind == kelvin_engine::project::tree::FileKind::Directory } else { tree_ops::can_change(kind) };
+            let row = s.manager.files.as_ref().and_then(|f| f.rows.iter().find(|r| wanted(r.item.kind)).map(|r| r.item.path.clone()));
+            if let Some(path) = row {
+                match name {
+                    "tree-rename" => tree_ops::ask_rename(s, &path),
+                    "tree-folder" => {
+                        tree_ops::ask_new_directory(s, &path);
+                        s.manager.entry = TextEdit::new("svg");
+                    }
+                    _ => files::context_menu(s, &path, [560.0, 280.0]),
+                }
             }
         }
         _ => {}

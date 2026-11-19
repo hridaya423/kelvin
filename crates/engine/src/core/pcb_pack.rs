@@ -1,8 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/tools/edit_tool_move_fct.cpp (PackAndMoveFootprints) and
-// pcbnew/autorouter/spread_footprints.cpp (SpreadFootprints without grouping by sheet, spreadRectangles and
-// compareFootprintsbyRef) with GetTrailingInt (common/string_utils.cpp) as a command.
+// pcbnew/autorouter/spread_footprints.cpp (SpreadFootprints, spreadRectangles and compareFootprintsbyRef) with
+// GetTrailingInt (common/string_utils.cpp) as a command.
 
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
@@ -107,26 +108,53 @@ struct Block {
     footprints: Vec<usize>,
 }
 
-/// `SpreadFootprints( aFootprints, aTargetBoxPosition, false )` with the default gaps: the offset of each footprint,
-/// from its reference and its box without text.
-fn spread_footprints(footprints: &[(String, Box2I)], target_box_position: V2) -> Vec<V2> {
+/// `SpreadFootprints( aFootprints, aTargetBoxPosition, aGroupBySheet )` with the default gaps: the offset of each
+/// footprint, from its sheet (the same for all when the footprints are not grouped by sheet), its reference and its
+/// box without text.
+pub(super) fn spread_footprints(footprints: &[(String, String, Box2I)], target_box_position: V2) -> Vec<V2> {
     let mut offsets = vec![V2::default(); footprints.len()];
-    let moved = |index: usize, offsets: &[V2]| {
-        let mut bbox = footprints[index].1;
-        bbox.move_by(offsets[index]);
-        bbox
-    };
-    let mut blocks: Vec<Block> = Vec::new();
-    for (index, (_, bbox)) in footprints.iter().enumerate() {
+    let mut sheets: BTreeMap<&str, (Box2I, Vec<Block>)> = BTreeMap::new();
+    for (index, (sheet, _, bbox)) in footprints.iter().enumerate() {
         let size = bbox.size();
         let size = V2::new(size.x as i32 + COMPONENT_GAP, size.y as i32 + COMPONENT_GAP);
+        let blocks = &mut sheets.entry(sheet.as_str()).or_insert_with(|| (Box2I::default(), Vec::new())).1;
         match blocks.iter_mut().find(|block| squared_length(block.fp_size) == squared_length(size)) {
             Some(block) => block.footprints.push(index),
             None => blocks.push(Block { fp_size: size, bbox: Box2I::default(), footprints: vec![index] }),
         }
     }
+    for (sheet_bbox, blocks) in sheets.values_mut() {
+        spread_sheet(footprints, &mut offsets, sheet_bbox, blocks);
+    }
+    let mut sheet_rects: Vec<RectXywhf> = sheets
+        .values()
+        .map(|(sheet_bbox, _)| {
+            let mut rect = *sheet_bbox;
+            rect.inflate_by(GROUP_GAP);
+            packed_rect(&rect)
+        })
+        .collect();
+    let sheets_area: i64 = sheets.values().map(|(sheet_bbox, _)| sheet_bbox.area()).sum();
+    let area_side = (sheets_area as f64).sqrt() as i32;
+    spread_rectangles(&mut sheet_rects, area_side, area_side);
+    for ((sheet_bbox, blocks), rect) in sheets.values().zip(&sheet_rects) {
+        let target_pos = packed_target(*rect, target_box_position);
+        for &index in blocks.iter().flat_map(|block| &block.footprints) {
+            offsets[index] = offsets[index] + (target_pos - sheet_bbox.position());
+        }
+    }
+    offsets
+}
+
+/// The blocks of one sheet of `SpreadFootprints`: each block in rows or columns, then the blocks packed.
+fn spread_sheet(footprints: &[(String, String, Box2I)], offsets: &mut [V2], sheet_bbox: &mut Box2I, blocks: &mut Vec<Block>) {
+    let moved = |index: usize, offsets: &[V2]| {
+        let mut bbox = footprints[index].2;
+        bbox.move_by(offsets[index]);
+        bbox
+    };
     blocks.sort_by_key(|block| squared_length(block.fp_size));
-    for block in &mut blocks {
+    for block in blocks.iter_mut() {
         let fp_size = block.fp_size;
         let count = block.footprints.len();
         let initial_side = (f64::from(fp_size.x) * f64::from(fp_size.y) * count as f64).sqrt();
@@ -150,7 +178,7 @@ fn spread_footprints(footprints: &[(String, Box2I)], target_box_position: V2) ->
                 }
             }
         }
-        block.footprints.sort_by(|&a, &b| compare_by_ref(&footprints[a].0, &footprints[b].0));
+        block.footprints.sort_by(|&a, &b| compare_by_ref(&footprints[a].1, &footprints[b].1));
         let per_line = optimal_count_per_line as usize;
         for (i, &index) in block.footprints.iter().enumerate() {
             let mut position = fp_size / 2.0;
@@ -172,24 +200,13 @@ fn spread_footprints(footprints: &[(String, Box2I)], target_box_position: V2) ->
     let blocks_area: i64 = blocks.iter().map(|block| block.bbox.area()).sum();
     let area_side = ki_round((blocks_area as f64).sqrt());
     spread_rectangles(&mut block_rects, area_side, area_side);
-    let mut sheet_bbox = Box2I::default();
     for (block, rect) in blocks.iter().zip(&block_rects) {
         let target_pos = packed_target(*rect, V2::default());
         for &index in &block.footprints {
             offsets[index] = offsets[index] + (target_pos - block.bbox.position());
-            sheet_bbox.merge(&moved(index, &offsets));
+            sheet_bbox.merge(&moved(index, offsets));
         }
     }
-    let mut rect = sheet_bbox;
-    rect.inflate_by(GROUP_GAP);
-    let mut sheet_rects = vec![packed_rect(&rect)];
-    let area_side = (sheet_bbox.area() as f64).sqrt() as i32;
-    spread_rectangles(&mut sheet_rects, area_side, area_side);
-    let target_pos = packed_target(sheet_rects[0], target_box_position);
-    for offset in &mut offsets {
-        *offset = *offset + (target_pos - sheet_bbox.position());
-    }
-    offsets
 }
 
 /// `EDIT_TOOL::PackAndMoveFootprints`, with the move that follows by `dx` and `dy`. The selection filters are the
@@ -223,7 +240,7 @@ fn pack_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
         let bbox = footprint_bbox(board, footprint, false)
             .ok_or_else(|| CommandError::Refused(format!("the box of footprint {id} is not ported")))?;
         footprints_bbox.merge(&bbox);
-        items.push((footprint.reference().to_string(), bbox));
+        items.push((String::new(), footprint.reference().to_string(), bbox));
     }
     let offsets = spread_footprints(&items, footprints_bbox.normalize().origin());
     let delta = commit.design().offset(DocId::Board, args.int("dx"), args.int("dy"))?;
@@ -248,9 +265,9 @@ mod tests {
     #[test]
     fn wide_footprints_of_one_size_stack_in_reference_order() {
         let bbox = |x: i32| Box2I::new(V2::new(x, 0), crate::geom::vector2d::V2L::new(2_000_000, 1_000_000));
-        let items = vec![("R2".to_string(), bbox(50_000_000)), ("R1".to_string(), bbox(0))];
+        let items = vec![(String::new(), "R2".to_string(), bbox(50_000_000)), (String::new(), "R1".to_string(), bbox(0))];
         let offsets = spread_footprints(&items, V2::new(0, 0));
-        let placed: Vec<V2> = items.iter().zip(&offsets).map(|((_, bbox), offset)| bbox.position() + *offset).collect();
+        let placed: Vec<V2> = items.iter().zip(&offsets).map(|((_, _, bbox), offset)| bbox.position() + *offset).collect();
         assert_eq!(placed[0].x, placed[1].x, "{placed:?}");
         assert_eq!(placed[0].y - placed[1].y, 2_000_000, "{placed:?}");
     }

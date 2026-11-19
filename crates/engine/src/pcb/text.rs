@@ -232,6 +232,8 @@ impl Text {
             while rotation <= -ANGLE_90 {
                 rotation = rotation + ANGLE_180;
             }
+        } else {
+            rotation = rotation.normalized();
         }
         rotation
     }

@@ -238,10 +238,19 @@ fn plotted_lines(board: &Board, text: &EdaText, knockout: bool, shown: String, o
         return;
     }
     if text.multiline {
-        out.extend(shown.split('\n').map(String::from));
+        out.extend(wx_string_split(&shown));
     } else {
         out.push(shown);
     }
+}
+
+/// `wxStringSplit( aText, aStrings, '\n' )`: a text that ends with the splitter gives no empty last line.
+fn wx_string_split(text: &str) -> Vec<String> {
+    let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
+    if lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
+    lines
 }
 
 fn plotted(board: &Board, layer: PcbLayerId) -> bool {
@@ -269,7 +278,8 @@ fn drawing_texts(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing
     }
 }
 
-/// The plotted texts of a board in the order of `PlotStandardLayer`, as a multiset.
+/// The plotted texts of a board in the order of `PlotStandardLayer`, as a multiset. A footprint's dimension is a
+/// `PCB_TEXT`, so `PlotFootprintTextItems` plots its text once more after `PlotFootprintGraphicItems`.
 fn board_texts(board: &Board) -> Vec<String> {
     let mut out = Vec::new();
     for drawing in &board.drawings {
@@ -290,6 +300,14 @@ fn board_texts(board: &Board) -> Vec<String> {
         for drawing in &footprint.drawings {
             if !footprint.private_layers.contains(drawing.layer()) {
                 drawing_texts(board, Some(footprint), drawing, &mut out);
+            }
+        }
+        for drawing in &footprint.drawings {
+            let Drawing::Dimension(dimension) = drawing else { continue };
+            let layer = dimension.text.layer;
+            if layer != EDGE_CUTS && plotted(board, layer) && !footprint.private_layers.contains(layer) {
+                let shown = text_vars::shown_text(board, Some(footprint), &dimension.text, 0);
+                plotted_lines(board, &dimension.text.base, dimension.text.knockout, shown, &mut out);
             }
         }
     }
@@ -315,7 +333,9 @@ fn pcb(filter: Option<&str>) -> ExitCode {
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let kicad = descs(&fs::read_to_string(work.join("board.svg")).unwrap_or_default());
-        tally.compare(&rel, &kicad, &board_texts(&board));
+        let kelvin = board_texts(&board);
+        let _ = fs::write(work.join("kelvin-texts.txt"), kelvin.iter().map(|text| format!("{text:?}\n")).collect::<String>());
+        tally.compare(&rel, &kicad, &kelvin);
     }
     tally.print("pcb", &failed)
 }

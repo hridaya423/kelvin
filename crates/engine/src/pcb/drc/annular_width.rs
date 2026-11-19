@@ -1,7 +1,5 @@
-// Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_annular_width.cpp, with PAD::TransformHoleToPolygon and
-// FOOTPRINT::GetPads.
+// Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_annular_width.cpp, with FOOTPRINT::GetPads.
 
-use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
 use crate::geom::shape::{ErrorLoc, ShapeRef};
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::trigo::rotate_point_around;
@@ -11,6 +9,7 @@ use crate::libeval::drc_rule::{DrcConstraintType, Severity};
 use crate::properties::ItemRef;
 
 use super::super::expr::item::ItemId;
+use super::super::footprint_hull::transform_hole_to_polygon;
 use super::super::layer::{PcbLayerId, B_CU, F_CU};
 use super::super::pad::{Pad, PadAttrib};
 use super::super::padstack::{PadShape, PadstackMode};
@@ -21,16 +20,6 @@ use super::provider::DrcRun;
 
 fn has_hole(pad: &Pad) -> bool {
     pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0
-}
-
-/// `PAD::TransformHoleToPolygon`.
-pub fn transform_hole_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc) {
-    if !has_hole(pad) {
-        return;
-    }
-    let slot = pad.effective_hole_shape();
-    let seg = slot.get_seg();
-    transform_oval_to_polygon(buffer, seg.a, seg.b, slot.width() + clearance * 2, error, error_loc, 0);
 }
 
 fn pad_annulus_pts(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, constraint: &Constraint, same_num_pads: &[u32]) -> (V2, V2) {

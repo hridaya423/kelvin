@@ -1,61 +1,42 @@
-// Port of KiCad 10.0.8 common/footprint_info.cpp, pcbnew/footprint_info_impl.cpp (FOOTPRINT_INFO_IMPL::load) and
-// common/footprint_filter.cpp.
+// Port of KiCad 10.0.8 common/footprint_info.cpp (FOOTPRINT_LIST, FOOTPRINT_INFO::GetSearchTerms),
+// pcbnew/footprint_info_impl.cpp (ReadFootprintFiles over the library adapter) and common/footprint_filter.cpp.
 
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-
-use crate::pcb::layer::Lset;
-use crate::pcb::pad::PadAttrib;
+use crate::library::footprint::FootprintLibrary;
 use crate::sch::lib_symbol::str_num_cmp;
 use crate::sch::std_sort;
 
 use super::LibId;
 use super::pattern_match::{CombinedMatcher, SearchTerm, WildcardAnchored};
 
-struct Details {
+/// `FOOTPRINT_INFO`: one footprint of a library as the library adapter lists it.
+pub struct FootprintInfo {
+    pub nickname: String,
+    pub name: String,
     pad_count: u32,
     unique_pad_count: u32,
     keywords: String,
     description: String,
 }
 
-/// `FOOTPRINT_INFO`: the nickname and the name come from the library listing; the pad counts, the keywords, and the
-/// description load on first use, as `ensure_loaded` does.
-pub struct FootprintInfo {
-    pub nickname: String,
-    pub name: String,
-    file: PathBuf,
-    details: OnceLock<Details>,
-}
-
 impl FootprintInfo {
-    fn new(nickname: &str, name: &str, file: PathBuf) -> FootprintInfo {
-        FootprintInfo { nickname: nickname.to_string(), name: name.to_string(), file, details: OnceLock::new() }
-    }
-
-    fn details(&self) -> &Details {
-        self.details.get_or_init(|| load_details(&self.file))
-    }
-
     pub fn lib_id(&self) -> String {
         format!("{}:{}", self.nickname, self.name)
     }
 
     pub fn pad_count(&self) -> u32 {
-        self.details().pad_count
+        self.pad_count
     }
 
     pub fn unique_pad_count(&self) -> u32 {
-        self.details().unique_pad_count
+        self.unique_pad_count
     }
 
     pub fn keywords(&self) -> &str {
-        &self.details().keywords
+        &self.keywords
     }
 
     pub fn description(&self) -> &str {
-        &self.details().description
+        &self.description
     }
 
     pub fn in_library(&self, library: &str) -> bool {
@@ -72,37 +53,11 @@ impl FootprintInfo {
     }
 }
 
-/// `FOOTPRINT_INFO_IMPL::load`: a footprint that does not read counts no pads.
-fn load_details(file: &Path) -> Details {
-    let footprint = std::fs::read_to_string(file).ok().and_then(|text| crate::pcb::parse_footprint(&text).ok());
-    let Some(footprint) = footprint else { return Details { pad_count: 0, unique_pad_count: 0, keywords: String::new(), description: String::new() } };
-    let pad_count = footprint.pads.iter().filter(|pad| pad.attribute != PadAttrib::Npth).count() as u32;
-    let unique: BTreeSet<&str> = footprint
-        .pads
-        .iter()
-        .filter(|pad| pad.padstack.layer_set.and(Lset::all_cu()).any() && !pad.number.is_empty() && pad.attribute != PadAttrib::Npth)
-        .map(|pad| pad.number.as_str())
-        .collect();
-    Details { pad_count, unique_pad_count: unique.len() as u32, keywords: footprint.keywords, description: footprint.lib_description }
-}
-
-/// The footprints of one library, from the files of its folder (`FP_CACHE::Load` names a footprint by its file). The
-/// `library` stream owns the library adapter; this is the one function that its API replaces, with `load_details`.
-fn list_library(nickname: &str, library_type: &str, dir: &Path) -> Result<Vec<FootprintInfo>, String> {
-    if library_type != "KiCad" {
-        return Err(format!("library {nickname:?} is of type {library_type}; only KiCad .pretty libraries are ported"));
-    }
-    let entries = std::fs::read_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-    let mut infos = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().is_some_and(|extension| extension == "kicad_mod")
-            && let Some(name) = path.file_stem().and_then(|stem| stem.to_str())
-        {
-            infos.push(FootprintInfo::new(nickname, name, path.clone()));
-        }
-    }
-    Ok(infos)
+#[derive(Debug, PartialEq, Eq)]
+pub enum Guess {
+    Found(String),
+    NotFound,
+    Multiple,
 }
 
 /// `FOOTPRINT_LIST`: every footprint of the enabled libraries, sorted by nickname and name.
@@ -112,14 +67,25 @@ pub struct FootprintList {
 }
 
 impl FootprintList {
-    /// `ReadFootprintFiles` over the nickname, type, and folder of each library.
-    pub fn read(libraries: &[(String, String, PathBuf)]) -> FootprintList {
+    /// `ReadFootprintFiles` over the libraries of the adapter: each library that reads gives its footprints, and each
+    /// that does not, or each footprint file that does not, gives an error.
+    pub fn read(libraries: &[Result<std::sync::Arc<FootprintLibrary>, String>]) -> FootprintList {
         let mut items = Vec::new();
         let mut errors = Vec::new();
-        for (nickname, library_type, dir) in libraries {
-            match list_library(nickname, library_type, dir) {
-                Ok(infos) => items.extend(infos),
-                Err(error) => errors.push(error),
+        for library in libraries {
+            match library {
+                Ok(library) => {
+                    items.extend(library.infos.iter().map(|info| FootprintInfo {
+                        nickname: library.nickname.clone(),
+                        name: info.name.clone(),
+                        pad_count: info.pad_count as u32,
+                        unique_pad_count: info.unique_pad_count as u32,
+                        keywords: info.keywords.clone(),
+                        description: info.description.clone(),
+                    }));
+                    errors.extend(library.errors.iter().map(|error| format!("{}:{}: {}", library.nickname, error.name, error.message)));
+                }
+                Err(error) => errors.push(error.clone()),
             }
         }
         std_sort::sort_by(&mut items, |a, b| match str_num_cmp(&a.nickname, &b.nickname) {
@@ -131,6 +97,16 @@ impl FootprintList {
 
     pub fn items(&self) -> &[FootprintInfo] {
         &self.items
+    }
+
+    /// `guessNickname` (cvpcb/readwrite_dlgs.cpp): the nickname of the one library that holds a footprint of the name.
+    pub fn guess_nickname(&self, name: &str) -> Guess {
+        let mut nicknames = self.items.iter().filter(|info| info.name == name).map(|info| info.nickname.as_str());
+        match (nicknames.next(), nicknames.next()) {
+            (None, _) => Guess::NotFound,
+            (Some(nickname), None) => Guess::Found(nickname.to_string()),
+            (Some(_), Some(_)) => Guess::Multiple,
+        }
     }
 
     /// `GetFootprintInfo( aLibNickname, aFootprintName )`.

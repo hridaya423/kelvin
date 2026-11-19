@@ -1,5 +1,8 @@
-// Port of KiCad 10.0.8 eeschema/sch_io/kicad_sexpr/sch_io_kicad_sexpr.cpp (Format and the save functions),
+// Port of KiCad 10.0.8 eeschema/sch_io/kicad_sexpr/sch_io_kicad_sexpr.cpp (Format, Format of a selection, and the save
+// functions),
 // common/page_info.cpp (PAGE_INFO::Format) and common/title_block.cpp (TITLE_BLOCK::Format).
+
+use std::collections::BTreeMap;
 
 use crate::kiid::Kiid;
 use crate::sexpr::{FormatMode, Writer};
@@ -10,6 +13,7 @@ use super::field::{Field, FieldId, FieldParent};
 use super::format::{format_angle, format_double, format_g};
 use super::items::{Bitmap, BusEntry, Group, Junction, Line, LineLayer, NoConnect, RuleArea, Table, base64_encode};
 use super::label::{Label, LabelKind, LabelShape, SpinStyle, spin_style};
+use super::lib_symbol::LibSymbol;
 use super::lib_write::save_symbol;
 use super::screen::{PageInfo, PageType, SchItem, Screen, TitleBlock};
 use super::sheet::{Sheet, SheetSide};
@@ -32,6 +36,9 @@ pub struct SaveContext {
     pub root_page: Option<String>,
     /// The schematic's embedded fonts flag and files, when the screen belongs to the first top-level sheet.
     pub embedded: Option<(bool, EmbeddedFiles)>,
+    /// `aForClipboard` with `aRelativePath`: a copy keeps the orphaned instances, writes instance paths relative to
+    /// this sheet path, and takes a symbol's unit and reference from its instance on this path.
+    pub clipboard: Option<KiidPath>,
 }
 
 impl SaveContext {
@@ -47,6 +54,7 @@ impl SaveContext {
             sheet_paths,
             root_page: screen.root_page.clone(),
             embedded: Some((screen.embedded_fonts.unwrap_or(false), screen.embedded_files.clone())),
+            clipboard: None,
         }
     }
 
@@ -110,6 +118,32 @@ pub fn write_screen(screen: &Screen, ctx: &SaveContext) -> String {
     }
     w.close();
     w.finish(FormatMode::Normal)
+}
+
+/// `SCH_IO_KICAD_SEXPR::Format` of a selection, as `doCopy` prettifies it: the cached library symbols of the selected
+/// symbols by name, then the items in selection order.
+pub fn write_selection(items: &[&SchItem], lib_symbols: &BTreeMap<String, LibSymbol>, ctx: &SaveContext) -> String {
+    let mut used: BTreeMap<String, &LibSymbol> = BTreeMap::new();
+    for item in items {
+        if let SchItem::Symbol(symbol) = item {
+            let name = symbol.sch_symbol_library_name();
+            if let Some(lib_symbol) = lib_symbols.get(&name) {
+                used.insert(name, lib_symbol);
+            }
+        }
+    }
+    let mut w = Writer::new();
+    if !used.is_empty() {
+        w.open("lib_symbols");
+        for (name, symbol) in used {
+            save_symbol(&mut w, symbol, Some(&name), None);
+        }
+        w.close();
+    }
+    for item in items {
+        save_item(&mut w, item, ctx);
+    }
+    w.finish(FormatMode::CompactTextProperties)
 }
 
 /// One item as `write_screen` writes it inside the file, without the file's indentation. Empty for a group without
@@ -230,7 +264,8 @@ fn save_sch_symbol(w: &mut Writer, symbol: &Symbol, ctx: &SaveContext) {
             }
         }
     }
-    w.open("unit").sym(&ordinal.unit.to_string()).close();
+    let unit = ctx.clipboard.as_ref().and_then(|relative| symbol.instance(relative)).map_or(ordinal.unit, |instance| instance.unit);
+    w.open("unit").sym(&unit.to_string()).close();
     w.open("body_style").sym(&symbol.body_style.to_string()).close();
     format_bool(w, "exclude_from_sim", symbol.excluded_from_sim);
     format_bool(w, "in_bom", !symbol.excluded_from_bom);
@@ -243,12 +278,18 @@ fn save_sch_symbol(w: &mut Writer, symbol: &Symbol, ctx: &SaveContext) {
     uuid(w, symbol.uuid);
 
     for field in symbol.ordered_fields() {
-        if field.id == FieldId::Reference && !symbol.instances.is_empty() {
-            let mut field = field.clone();
-            field.set_text(&ordinal.reference);
-            save_field(w, &field, FieldParent::Symbol);
-        } else {
-            save_field(w, field, FieldParent::Symbol);
+        let reference = match &ctx.clipboard {
+            _ if field.id != FieldId::Reference || symbol.instances.is_empty() => None,
+            None => Some(&ordinal.reference),
+            Some(relative) => symbol.instance(relative).map(|instance| &instance.reference),
+        };
+        match reference {
+            Some(reference) => {
+                let mut field = field.clone();
+                field.set_text(reference);
+                save_field(w, &field, FieldParent::Symbol);
+            }
+            None => save_field(w, field, FieldParent::Symbol),
         }
     }
 
@@ -266,7 +307,7 @@ fn save_sch_symbol(w: &mut Writer, symbol: &Symbol, ctx: &SaveContext) {
         let mut projects: std::collections::BTreeMap<Kiid, Vec<&SymbolInstance>> = std::collections::BTreeMap::new();
         for instance in &symbol.instances {
             let Some(&key) = instance.path.0.first() else { continue };
-            if ctx.is_current_project(key) && !ctx.has_sheet_path(&instance.path) {
+            if ctx.clipboard.is_none() && ctx.is_current_project(key) && !ctx.has_sheet_path(&instance.path) {
                 continue;
             }
             projects.entry(key).or_default().push(instance);
@@ -276,7 +317,11 @@ fn save_sch_symbol(w: &mut Writer, symbol: &Symbol, ctx: &SaveContext) {
             let project_name = if ctx.is_current_project(key) { &ctx.project_name } else { &instances[0].project_name };
             w.open("project").string(project_name);
             for instance in instances {
-                w.open("path").string(&instance.path.as_string());
+                let path = match &ctx.clipboard {
+                    Some(relative) => instance.path.make_relative_to(relative),
+                    None => instance.path.clone(),
+                };
+                w.open("path").string(&path.as_string());
                 w.open("reference").string(&instance.reference).close();
                 w.open("unit").sym(&instance.unit.to_string()).close();
                 for (name, variant) in &instance.variants {
@@ -364,7 +409,7 @@ fn save_bitmap(w: &mut Writer, bitmap: &Bitmap) {
     w.close();
 }
 
-fn label_shape_token(shape: LabelShape) -> &'static str {
+pub fn label_shape_token(shape: LabelShape) -> &'static str {
     match shape {
         LabelShape::Input => "input",
         LabelShape::Output => "output",

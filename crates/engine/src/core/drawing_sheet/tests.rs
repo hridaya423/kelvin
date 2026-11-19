@@ -42,9 +42,9 @@ fn error_of(engine: &mut Engine, command: &str, args: serde_json::Value) -> Comm
 fn a_line_added_by_the_tool_ends_where_the_pointer_went_and_undo_removes_it() {
     let mut engine = engine("add");
     let before = rendered(&engine);
-    let count = engine.design().drawing_sheet().state.sheet.items.len();
+    let count = engine.design().drawing_sheet_doc().state.sheet.items.len();
     apply(&mut engine, "ds_item.add", json!({ "kind": "line", "x": 50.0, "y": 60.0, "end_x": 80.0, "end_y": 60.0 }));
-    let state = &engine.design().drawing_sheet().state;
+    let state = &engine.design().drawing_sheet_doc().state;
     let item = &state.sheet.items[count];
     assert!(matches!(item.kind, DsItemKind::Segment));
     assert_near((item.pos.pos.x, item.pos.pos.y), (297.0 - 10.0 - 50.0, 210.0 - 10.0 - 60.0));
@@ -52,7 +52,7 @@ fn a_line_added_by_the_tool_ends_where_the_pointer_went_and_undo_removes_it() {
     engine.undo().unwrap();
     assert_eq!(rendered(&engine), before);
     engine.redo().unwrap();
-    assert_eq!(engine.design().drawing_sheet().state.sheet.items.len(), count + 1);
+    assert_eq!(engine.design().drawing_sheet_doc().state.sheet.items.len(), count + 1);
 }
 
 #[test]
@@ -66,15 +66,15 @@ fn a_move_by_zero_and_a_set_to_the_same_value_record_nothing() {
 }
 
 fn engine_info(engine: &Engine, index: usize) -> String {
-    engine.design().drawing_sheet().state.sheet.items[index].info.clone()
+    engine.design().drawing_sheet_doc().state.sheet.items[index].info.clone()
 }
 
 #[test]
 fn a_move_keeps_each_anchor() {
     let mut engine = engine("move");
-    let before = engine.design().drawing_sheet().state.sheet.items[0].clone();
+    let before = engine.design().drawing_sheet_doc().state.sheet.items[0].clone();
     apply(&mut engine, "ds_item.move", json!({ "indexes": [0], "dx": 3.0, "dy": -2.0 }));
-    let after = &engine.design().drawing_sheet().state.sheet.items[0];
+    let after = &engine.design().drawing_sheet_doc().state.sheet.items[0];
     assert_eq!(after.pos.anchor, before.pos.anchor);
     assert_near((after.pos.pos.x, after.pos.pos.y), (before.pos.pos.x - 3.0, before.pos.pos.y + 2.0));
 }
@@ -94,15 +94,15 @@ fn a_property_that_is_out_of_range_says_so_as_the_panel_does() {
 fn lengths_are_whole_micrometres() {
     let mut engine = engine("quantize");
     apply(&mut engine, "ds_item.set", json!({ "index": 3, "property": "x", "value": 12.3456 }));
-    assert_eq!(engine.design().drawing_sheet().state.sheet.items[3].pos.pos.x, 12.346);
+    assert_eq!(engine.design().drawing_sheet_doc().state.sheet.items[3].pos.pos.x, 12.346);
 }
 
 #[test]
 fn deleting_items_keeps_the_others_in_order() {
     let mut engine = engine("delete");
-    let names: Vec<String> = engine.design().drawing_sheet().state.sheet.items.iter().map(|item| item.info.clone()).collect();
+    let names: Vec<String> = engine.design().drawing_sheet_doc().state.sheet.items.iter().map(|item| item.info.clone()).collect();
     apply(&mut engine, "ds_item.delete", json!({ "indexes": [0, 2] }));
-    let left: Vec<String> = engine.design().drawing_sheet().state.sheet.items.iter().map(|item| item.info.clone()).collect();
+    let left: Vec<String> = engine.design().drawing_sheet_doc().state.sheet.items.iter().map(|item| item.info.clone()).collect();
     let expected: Vec<String> = names.iter().enumerate().filter(|(index, _)| ![0, 2].contains(index)).map(|(_, name)| name.clone()).collect();
     assert_eq!(left, expected);
 }
@@ -112,7 +112,7 @@ fn the_preview_data_changes_the_page_and_not_the_file() {
     let mut engine = engine("preview");
     let before = rendered(&engine);
     apply(&mut engine, "ds_preview.set", json!({ "page": "A3", "title": "T", "comments": { "2": "second" } }));
-    let state = &engine.design().drawing_sheet().state;
+    let state = &engine.design().drawing_sheet_doc().state;
     assert_eq!((state.page.type_as_string(), state.title_block.title.as_str(), state.title_block.comments[1].as_str()), ("A3", "T", "second"));
     assert_eq!(rendered(&engine), before);
 }
@@ -144,7 +144,7 @@ fn every_corpus_sheet_opens_and_a_no_change_edit_writes_what_the_writer_writes()
         let Some(text) = corpus(relative) else { continue };
         let mut engine = Engine::open(&scratch("corpus", &text)).unwrap();
         let expected = DrawingSheet::parse(&text).unwrap().write();
-        let margin = engine.design().drawing_sheet().state.sheet.left_margin;
+        let margin = engine.design().drawing_sheet_doc().state.sheet.left_margin;
         apply(&mut engine, "ds_settings.set", json!({ "property": "left_margin", "value": margin }));
         assert!(engine.save().unwrap().is_empty(), "{relative}");
         assert_eq!(rendered(&engine), expected, "{relative}");
@@ -206,10 +206,10 @@ fn every_scripted_change_of_every_sheet_writes_a_stable_file_and_undo_gives_back
 fn appending_a_file_adds_its_items_and_undo_removes_them() {
     let mut engine = engine("append");
     let before = rendered(&engine);
-    let count = engine.design().drawing_sheet().state.sheet.items.len();
+    let count = engine.design().drawing_sheet_doc().state.sheet.items.len();
     let source = scratch("append-source", DEFAULT_DRAWING_SHEET);
     apply(&mut engine, "ds_sheet.append", json!({ "file": source.to_string_lossy() }));
-    assert_eq!(engine.design().drawing_sheet().state.sheet.items.len(), count * 2);
+    assert_eq!(engine.design().drawing_sheet_doc().state.sheet.items.len(), count * 2);
     engine.undo().unwrap();
     assert_eq!(rendered(&engine), before);
     assert!(matches!(error_of(&mut engine, "ds_sheet.append", json!({ "file": "D:/kelvin/tmp/no-such-sheet.kicad_wks" })), CommandError::Argument { .. }));

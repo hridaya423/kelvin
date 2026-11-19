@@ -168,6 +168,15 @@ impl<'a> ConnectionGraph<'a> {
         &self.table.items[id]
     }
 
+    /// `CONNECTION_GRAPH::GetSubgraphForItem`: the subgraph registered last for the item, or the one that absorbed it.
+    pub fn subgraph_for_item(&self, item: ItemId) -> Option<SgId> {
+        let mut sg = *self.item_to_subgraph.get(&item)?.last()?;
+        while self.subgraphs[sg].absorbed {
+            sg = self.subgraphs[sg].absorbed_by?;
+        }
+        Some(sg)
+    }
+
     /// `m_global_label_cache.count( aName ) || m_local_label_cache.count( { aSheet, aLocalName } )`.
     pub(super) fn label_cache_has(&self, name: &str, sheet: usize, local_name: &str) -> bool {
         self.global_label_cache.contains_key(name) || self.local_label_cache.contains_key(&(sheet, local_name.to_string()))

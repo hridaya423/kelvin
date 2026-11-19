@@ -518,7 +518,7 @@ pub fn search_trigger(s: &State) -> El {
 pub fn status(s: &State) -> El {
     let c = &s.theme.c;
     let ed = s.ds.as_ref().expect("the editor is open");
-    let state = &s.engine.as_ref().expect("the editor holds an engine").design().drawing_sheet().state;
+    let state = &s.engine.as_ref().expect("the editor holds an engine").design().drawing_sheet_doc().state;
     let live = |label: &str, sizing: &str, value: &rune::LiveText| {
         row().gap(6.0).items_center().child(text(label.to_owned()).font(ty::LABEL).color(c.ink_muted)).child(text(sizing.to_owned()).live_text(value).font(ty::FIGURE).color(c.ink))
     };

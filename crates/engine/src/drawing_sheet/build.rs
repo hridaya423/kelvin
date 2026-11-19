@@ -396,7 +396,7 @@ impl Builder<'_> {
             let peer = Peer { item: item_index, index: j };
             out.push(DrawItem::Text(self.draw_text(peer, &full_text, self.start_iu(item, j), size, pen_width, text, multilines)));
             if item.repeat_count > 1 && !multilines {
-                full_text = increment_string(&text.text_base, (j + 1) * item.increment_label).unwrap_or_else(|| text.text_base.clone());
+                full_text = increment_string(&text.text_base, (j + 1) * item.increment_label, 0).unwrap_or_else(|| text.text_base.clone());
             }
         }
     }

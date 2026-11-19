@@ -9,7 +9,10 @@ use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
 use crate::sch::variants::SchematicVariants;
 
-use super::design::{Design, DocId, DsState, Item, Slot};
+use crate::pcb::footprint::Footprint;
+
+use super::design::{Design, DocId, DsState, Item, LibraryFootprint, LibraryTarget, Slot};
+use super::pcb_item::BoardItem;
 use super::{CommandError, Diff, ItemChange};
 
 /// One change of a commit or an undo entry: KiCad's `ITEM_PICKER` with its status. `New` and `Deleted` turn into each
@@ -24,6 +27,10 @@ pub(super) enum Picker {
     DrawingSheet { other: DsState },
     /// The other file name of a screen that a commit created: empty while the screen is not in the design.
     Screen { index: usize, file: PathBuf },
+    /// The other library target of a library footprint document.
+    Target { index: usize, other: LibraryTarget },
+    /// The other master pad of the footprint editor, from a command on the library footprint `index`.
+    PadMaster { index: usize, other: Box<crate::pcb::pad::Pad> },
     SchVariants { other: SchematicVariants },
     BoardVariants { other: (Vec<BoardVariant>, String) },
     /// The other file name of a symbol library that a commit created: empty while the library is not in the design.
@@ -38,6 +45,7 @@ impl Picker {
             Picker::Nets { .. } | Picker::BoardVariants { .. } => Some(DocId::Board),
             Picker::DrawingSheet { .. } => Some(DocId::DrawingSheet),
             Picker::Screen { index, .. } => Some(DocId::Screen(*index)),
+            Picker::Target { index, .. } | Picker::PadMaster { index, .. } => Some(DocId::Footprint(*index)),
             Picker::Library { index, .. } => Some(DocId::SymbolLib(*index)),
             Picker::SchVariants { .. } => None,
         }
@@ -51,7 +59,15 @@ impl Picker {
         match self {
             Picker::New { doc, id, .. } => Some((*doc, *id)),
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::DrawingSheet { .. } | Picker::SchVariants { .. } | Picker::BoardVariants { .. } | Picker::Library { .. } => None,
+            Picker::LibSymbol { .. }
+            | Picker::Nets { .. }
+            | Picker::BoardVariants { .. }
+            | Picker::Screen { .. }
+            | Picker::DrawingSheet { .. }
+            | Picker::Target { .. }
+            | Picker::PadMaster { .. }
+            | Picker::SchVariants { .. }
+            | Picker::Library { .. } => None,
         }
     }
 
@@ -59,7 +75,15 @@ impl Picker {
         match self {
             Picker::New { kind, .. } => Some(kind),
             Picker::Deleted { item, .. } | Picker::Changed { item, .. } => Some(item.kind()),
-            Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::DrawingSheet { .. } | Picker::SchVariants { .. } | Picker::BoardVariants { .. } | Picker::Library { .. } => None,
+            Picker::LibSymbol { .. }
+            | Picker::Nets { .. }
+            | Picker::BoardVariants { .. }
+            | Picker::Screen { .. }
+            | Picker::DrawingSheet { .. }
+            | Picker::Target { .. }
+            | Picker::PadMaster { .. }
+            | Picker::SchVariants { .. }
+            | Picker::Library { .. } => None,
         }
     }
 
@@ -79,6 +103,10 @@ impl Picker {
             Picker::Nets { other } => Picker::Nets { other: design.swap_nets(other) },
             Picker::DrawingSheet { other } => Picker::DrawingSheet { other: design.swap_drawing_sheet(other) },
             Picker::Screen { index, file } => Picker::Screen { index, file: design.swap_screen_file(index, file) },
+            Picker::Target { index, other } => Picker::Target { index, other: design.swap_library_target(index, other) },
+            Picker::PadMaster { index, other } => {
+                Picker::PadMaster { index, other: Box::new(std::mem::replace(&mut design.footprint_editor.pad_master, *other)) }
+            }
             Picker::SchVariants { other } => Picker::SchVariants { other: design.swap_sch_variants(other) },
             Picker::BoardVariants { other } => Picker::BoardVariants { other: design.swap_board_variants(other) },
             Picker::Library { index, file } => Picker::Library { index, file: design.swap_library_file(index, file) },
@@ -92,12 +120,18 @@ pub struct Commit<'a> {
     design: &'a mut Design,
     project: Option<&'a Project>,
     pickers: Vec<Picker>,
+    outputs: Vec<serde_json::Value>,
     files: Vec<FileOp>,
 }
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, pickers: Vec::new(), files: Vec::new() }
+        Commit { design, project, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new() }
+    }
+
+    /// Data that a command returns besides its changes, such as the report of an update.
+    pub fn output(&mut self, value: serde_json::Value) {
+        self.outputs.push(value);
     }
 
     pub fn design(&self) -> &Design {
@@ -110,7 +144,7 @@ impl<'a> Commit<'a> {
     }
 
     /// A symbol library of the project's tables. Reading a library changes nothing that undo restores.
-    pub fn symbol_library(&mut self, nickname: &str) -> Result<&crate::sch::SymbolLib, CommandError> {
+    pub fn symbol_library(&self, nickname: &str) -> Result<std::sync::Arc<crate::library::SymbolLibrary>, CommandError> {
         self.design.symbol_library(nickname)
     }
 
@@ -250,9 +284,9 @@ impl<'a> Commit<'a> {
 
     /// Changes the drawing sheet, its page, or its title block. A change that leaves the state as it was records nothing.
     pub fn edit_drawing_sheet(&mut self, change: impl FnOnce(&mut DsState) -> Result<(), CommandError>) -> Result<(), CommandError> {
-        let mut state = self.design.drawing_sheet().state.clone();
+        let mut state = self.design.drawing_sheet_doc().state.clone();
         change(&mut state)?;
-        if state != self.design.drawing_sheet().state {
+        if state != self.design.drawing_sheet_doc().state {
             let other = self.design.swap_drawing_sheet(state);
             self.pickers.push(Picker::DrawingSheet { other });
         }
@@ -322,9 +356,43 @@ impl<'a> Commit<'a> {
                 Picker::New { doc, id, .. } => Some((*doc, None, now(*doc, *id))),
                 Picker::Deleted { doc, item, .. } => Some((*doc, Some(item.clone()), None)),
                 Picker::Changed { doc, item, .. } => Some((*doc, Some(item.clone()), now(*doc, item.uuid()))),
-                Picker::LibSymbol { .. } | Picker::Nets { .. } | Picker::Screen { .. } | Picker::DrawingSheet { .. } | Picker::SchVariants { .. } | Picker::BoardVariants { .. } | Picker::Library { .. } => None,
+                Picker::LibSymbol { .. }
+                | Picker::Nets { .. }
+                | Picker::BoardVariants { .. }
+                | Picker::Screen { .. }
+                | Picker::DrawingSheet { .. }
+                | Picker::Target { .. }
+                | Picker::PadMaster { .. }
+                | Picker::SchVariants { .. }
+                | Picker::Library { .. } => None,
             })
             .collect()
+    }
+
+    /// Opens a library footprint as a new document. Undo closes the document again.
+    pub fn open_library_footprint(&mut self, target: LibraryTarget, footprint: Footprint, on_disk: Option<(PathBuf, Footprint)>) -> Result<DocId, CommandError> {
+        let index = self.design.push_library_footprint(LibraryFootprint { target, footprint: None, on_disk });
+        let doc = DocId::Footprint(index);
+        self.add(doc, Item::Board(BoardItem::Footprint(footprint)))?;
+        Ok(doc)
+    }
+
+    /// Sets the footprint editor's master pad from a command on the library footprint `doc`.
+    pub fn set_pad_master(&mut self, doc: DocId, pad: crate::pcb::pad::Pad) {
+        let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
+        if self.design.footprint_editor.pad_master != pad {
+            let other = Box::new(std::mem::replace(&mut self.design.footprint_editor.pad_master, pad));
+            self.pickers.push(Picker::PadMaster { index, other });
+        }
+    }
+
+    /// Gives a library footprint document another library, name or library presence.
+    pub fn set_library_target(&mut self, doc: DocId, target: LibraryTarget) {
+        let DocId::Footprint(index) = doc else { panic!("{doc:?} is not a library footprint") };
+        if self.design.library_footprints[index].target != target {
+            let other = self.design.swap_library_target(index, target);
+            self.pickers.push(Picker::Target { index, other });
+        }
     }
 
     /// The edit buffer of a symbol library by nickname, read on first use.
@@ -367,9 +435,9 @@ impl<'a> Commit<'a> {
         self.files.extend(ops);
     }
 
-    pub(super) fn finish(mut self) -> (Vec<Picker>, Vec<FileOp>) {
+    pub(super) fn finish(mut self) -> (Vec<Picker>, Vec<serde_json::Value>, Vec<FileOp>) {
         super::pcb_commit::recalculate(self.design, &mut self.pickers);
-        (self.pickers, self.files)
+        (self.pickers, self.outputs, self.files)
     }
 
     pub(super) fn revert(self) {
@@ -455,6 +523,7 @@ pub(super) fn diff(design: &Design, pickers: &[Picker]) -> Diff {
         let document = design.name(DocId::DrawingSheet);
         diff.modified.push(ItemChange { document, id: "drawing_sheet".to_string(), kind: "drawing_sheet" });
     }
+    super::footprint_edit::child_changes(design, pickers, &mut diff);
     library_diff(design, pickers, &mut diff);
     for ((document, id), (before, after, kind)) in states {
         let change = ItemChange { document, id: id.to_string(), kind };

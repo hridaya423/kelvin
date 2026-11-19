@@ -6,7 +6,10 @@ license.workspace = true
 publish = false
 
 [dependencies]
+kelvin-api.workspace = true
 kelvin-engine.workspace = true
+prost = "0.14"
+prost-types = "0.14"
 kelvin-cli = { path = "../crates/cli" }
 serde_json.workspace = true
 miniz_oxide = "0.8"

@@ -9,7 +9,7 @@ use crate::kiid::Kiid;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
-use crate::pcb::zone::{Zone, ZoneFill};
+use crate::pcb::zone::Zone;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -122,10 +122,7 @@ fn remove_cutout(zone: &mut Zone, hole: usize) {
             line
         })
         .collect();
-    for fill in zone.fills.values_mut() {
-        *fill = ZoneFill::default();
-    }
-    zone.is_filled = false;
+    zone.un_fill();
 }
 
 /// `EDIT_TOOL::Remove` after its two selection requests, then `DeleteItems`.

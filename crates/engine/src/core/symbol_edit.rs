@@ -1,11 +1,13 @@
 // Port of KiCad 10.0.8 eeschema/tools/symbol_editor_control.cpp (AddSymbol, CutCopyDelete, DuplicateSymbol,
-// RenameSymbol, FlattenSymbol) with eeschema/symbol_editor/symbol_editor.cpp (CreateNewSymbol, DeleteSymbolFromLibrary,
-// CopySymbolToClipboard, DuplicateSymbol, ensureUniqueName) and SYMBOL_EDIT_FRAME::AddLibraryFile with
-// SYMBOL_LIBRARY_MANAGER::addLibrary.
+// RenameSymbol, FlattenSymbol) and eeschema/tools/sch_inspection_tool.cpp (CheckSymbol) with
+// eeschema/symbol_editor/symbol_editor.cpp (CreateNewSymbol, DeleteSymbolFromLibrary, CopySymbolToClipboard,
+// DuplicateSymbol, ensureUniqueName) and SYMBOL_EDIT_FRAME::AddLibraryFile with SYMBOL_LIBRARY_MANAGER::addLibrary.
 
 mod draw;
 mod edit;
+mod files;
 mod items;
+mod props;
 #[cfg(test)]
 mod tests;
 
@@ -14,9 +16,12 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use crate::kiid::Kiid;
+use crate::libeval::units::EdaUnits;
+use crate::library::LibraryKind;
 use crate::sch::erc::mismatch::flatten;
 use crate::sch::field::FieldId;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, SymbolLib};
+use crate::sch::symbol_editor::checker::check_lib_symbol;
 use crate::sch::symbol_editor::{
     NewSymbolProperties, create_symbol, derived_symbol_names, dialog_symbol_name, renew_ids, symbol_name_in_use, unique_name,
 };
@@ -31,6 +36,8 @@ use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
 pub(super) use draw::{LIB_PIN_ADD, LIB_PIN_REPEAT, LIB_PIN_SET, LIB_SHAPE_ADD, LIB_TEXT_ADD, LIB_TEXT_BOX_ADD};
+pub(super) use files::{LIB_SYMBOL_EXPORT, LIB_SYMBOL_IMPORT, SYMBOL_LIBRARY_SAVE_AS};
+pub(super) use props::{LIB_FIELD_REMOVE, LIB_FIELD_SET, LIB_SYMBOL_SET_PROPERTIES, LIB_SYMBOL_UPDATE_FIELDS};
 pub(super) use edit::{LIB_ITEM_DELETE, LIB_ITEM_MIRROR, LIB_ITEM_MOVE, LIB_ITEM_ROTATE, LIB_ITEM_SWAP, LIB_PIN_PUSH, LIB_SYMBOL_MOVE_ANCHOR};
 
 const LIBRARY: ArgDef = ArgDef::new("library", ArgKind::Text, "The library nickname, as the project's symbol library tables name it.").required();
@@ -150,6 +157,23 @@ pub(super) const LIB_SYMBOL_ITEMS: QueryDef = QueryDef {
     run: lib_symbol_items,
 };
 
+pub(super) const LIB_SYMBOL_CHECK: QueryDef = QueryDef {
+    name: "lib_symbol.check",
+    title: "Symbol checker",
+    description: "The messages of KiCad's symbol checker for a library symbol with its inheritance flattened, in \
+                  KiCad's order and HTML markup: an empty or numbered reference prefix, duplicate pin numbers, \
+                  power symbol rules, hidden power input pins, pins off the pin grid, and zero-size shapes. An \
+                  empty list is KiCad's message \"No symbol issues found.\".",
+    args: &[
+        LIBRARY,
+        SYMBOL,
+        ArgDef::new("grid", ArgKind::Integer, "The canvas grid in nanometres; pins must lie on it, or on 25 mils when it is finer.")
+            .default("1270000"),
+        ArgDef::new("units", ArgKind::Text, "The units of the coordinates in the messages.").default("\"mils\"").values(&["mils", "mm", "in"]),
+    ],
+    run: lib_symbol_check,
+};
+
 /// A library symbol taken out for an edit: the command changes `symbol` and stores it back with `store`.
 pub(super) struct Edit {
     pub doc: DocId,
@@ -197,7 +221,7 @@ fn symbol_library_create(commit: &mut Commit, args: &Args) -> Result<(), Command
     if nickname.is_empty() {
         return Err(CommandError::argument("path", "the file has no name".to_string()));
     }
-    if design.library(&nickname).is_some() || design.symbol_libraries.iter().any(|(name, _)| *name == nickname) {
+    if design.library(&nickname).is_some() || design.library_manager.row(LibraryKind::Symbol, &nickname).is_ok() {
         return Err(CommandError::Refused(format!("Library '{nickname}' already exists.")));
     }
     let Some(project) = commit.project() else {
@@ -247,11 +271,8 @@ pub(super) fn write_table_row(design: &mut Design, index: usize) -> std::io::Res
         hidden: false,
     });
     std::fs::write(&table_path, table.write())?;
-    let (nickname, file) = (doc.nickname.clone(), doc.file.clone());
     design.libraries[index].table_row = None;
-    if !design.symbol_libraries.iter().any(|(name, _)| *name == nickname) {
-        design.symbol_libraries.push((nickname, file));
-    }
+    design.library_manager.reload_tables();
     Ok(())
 }
 
@@ -391,6 +412,18 @@ fn lib_symbol_text(engine: &Engine, args: &Args) -> Result<Value, CommandError> 
     let mut w = Writer::new();
     crate::sch::save_symbol(&mut w, &symbol, None, None);
     Ok(json!({ "text": w.finish(FormatMode::CompactTextProperties) }))
+}
+
+fn lib_symbol_check(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let lib = engine.design().library_view(args.text("library"))?;
+    let symbol = flatten(&lib, symbol_in(&lib, args.text("symbol"))?);
+    let grid = super::sch_create::to_iu("grid", args.int("grid"))?;
+    let units = match args.text("units") {
+        "mm" => EdaUnits::Mm,
+        "in" => EdaUnits::Inch,
+        _ => EdaUnits::Mils,
+    };
+    Ok(json!({ "messages": check_lib_symbol(&symbol, grid, units) }))
 }
 
 fn nm(value: i32) -> i64 {

@@ -49,7 +49,7 @@ def selection(board, case):
 
 def save(path, board, items, out):
     if len(items) == 1 and items[0].Type() == pcbnew.PCB_GROUP_T:
-        items = [cast(child) for child in items[0].GetBoardItems()]
+        items = [cast(child) for child in items[0].GetItemsDeque()]
 
     temp = pcbnew.BOARD()
     temp.SetDesignSettings(board.GetDesignSettings())
@@ -75,7 +75,7 @@ def save(path, board, items, out):
             item.SetNet(net)
 
     def add_children(group):
-        for child in group.GetBoardItems():
+        for child in group.GetItemsDeque():
             child = cast(child)
             child.thisown = 0
             temp.AddNative(child, pcbnew.ADD_MODE_APPEND, False)

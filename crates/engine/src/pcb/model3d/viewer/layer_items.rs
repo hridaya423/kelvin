@@ -9,7 +9,7 @@ use crate::geom::convert_basic_shapes_to_polygon::{
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::pcb::board_connected_item::ItemRef;
-use crate::pcb::drc::annular_width::transform_hole_to_polygon;
+use crate::pcb::footprint_hull::transform_hole_to_polygon;
 use crate::pcb::export::vrml::layer_contours::transform_pads_to_poly_set;
 use crate::pcb::expr::item::ItemId;
 use crate::pcb::footprint::Footprint;

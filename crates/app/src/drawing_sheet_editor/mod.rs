@@ -47,7 +47,7 @@ pub struct Editor {
 /// Opens the file in the shell: the engine holds the drawing sheet document, and the scene shows it.
 pub fn open(s: &mut State, path: &Path) -> Result<(), String> {
     let engine = Engine::open(path).map_err(|error| error.to_string())?;
-    s.doc.project = engine.design().drawing_sheet().path.file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+    s.doc.project = engine.design().drawing_sheet_doc().path.file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
     s.engine = Some(engine);
     s.ds = Some(Editor {
         path: path.to_path_buf(),
@@ -96,7 +96,7 @@ fn auto_layout(s: &mut State) {
 fn rebuild(s: &mut State) {
     let built = scene::build(s);
     s.canvases[SHEET].scene = built.scene;
-    let count = engine(s).design().drawing_sheet().state.sheet.items.len();
+    let count = engine(s).design().drawing_sheet_doc().state.sheet.items.len();
     let ed = editor(s);
     ed.handles = built.handles;
     ed.page = built.page_size;
@@ -257,7 +257,7 @@ pub fn run(s: &mut State, action: Action) -> bool {
         Action::Save => save(s),
         Action::Delete => delete_selection(s),
         Action::SelectAll => {
-            let count = engine(s).design().drawing_sheet().state.sheet.items.len();
+            let count = engine(s).design().drawing_sheet_doc().state.sheet.items.len();
             select(s, (0..count).collect());
         }
         Action::ClearSelection => select(s, Vec::new()),
@@ -342,7 +342,7 @@ pub fn scene(s: &mut State, name: &str) {
             run(s, Action::CycleLayerColors);
         }
         "empty" => {
-            let count = engine(s).design().drawing_sheet().state.sheet.items.len();
+            let count = engine(s).design().drawing_sheet_doc().state.sheet.items.len();
             select(s, (0..count).collect());
             delete_selection(s);
         }

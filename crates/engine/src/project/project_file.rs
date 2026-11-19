@@ -479,8 +479,15 @@ impl ProjectFile {
         self.set(&format!("{path}.{code}"), json!(severity.json_name()));
     }
 
+    /// The `schematic.drawing` object after the migration of `SCHEMATIC_SETTINGS` from version 0, which copies
+    /// `text_offset_ratio` to `label_size_ratio`.
     pub fn schematic_drawing(&self) -> SchematicDrawing {
-        self.get_as("schematic.drawing").unwrap_or_default()
+        let mut drawing: SchematicDrawing = self.get_as("schematic.drawing").unwrap_or_default();
+        let version = self.get("schematic.meta.version").and_then(|version| version.as_i64());
+        if version == Some(0) && drawing.text_offset_ratio.is_some() {
+            drawing.label_size_ratio = drawing.text_offset_ratio;
+        }
+        drawing
     }
 
     pub fn layer_presets(&self) -> Vec<LayerPreset> {

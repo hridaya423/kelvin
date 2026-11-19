@@ -1,8 +1,13 @@
-// Port of KiCad 10.0.8 pcbnew/router/pns_kicad_iface.cpp (PNS_KICAD_IFACE_BASE::inheritTrackWidth and ImportSizes).
+// Port of KiCad 10.0.8 pcbnew/router/pns_kicad_iface.cpp (PNS_KICAD_IFACE_BASE::inheritTrackWidth and ImportSizes),
+// with the current-size choice of pcbnew/board_design_settings.cpp (UseNetClassTrack, GetCurrentTrackWidth and the
+// other current sizes).
 
 use crate::geom::seg::Seg;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
+use crate::pcb::netclass::NetClass;
+use crate::pcb::units::mm_to_iu;
+use crate::project::project_file::ProjectFile;
 use crate::router::pns_item::{Item, ItemId, ItemRef, NetHandle, ARC_T, SEGMENT_T, SOLID_T, VIA_T};
 use crate::router::pns_layerset::PnsLayerRange;
 use crate::router::pns_node::{Constraint, ConstraintType, RuleResolver, World};
@@ -104,7 +109,8 @@ impl KicadIface<'_> {
         start_item: Option<ItemRef<'_>>,
         start_position: V2D,
     ) -> bool {
-        let bds = self.design_settings().clone();
+        let bds = self.design_settings();
+        let default = &self.rules.net_settings().default_net_class;
         let mut constraint = Constraint::default();
 
         if let Some(item) = start_item {
@@ -149,7 +155,9 @@ impl KicadIface<'_> {
         let mut found = false;
         sizes.width_source = "board minimum track width".to_string();
 
-        if bds.use_connected_track_width {
+        let choice = self.size_choice.borrow();
+
+        if choice.use_connected_track_width && !choice.temp_override_track_width {
             if let Some(item) = start_item {
                 if let Some(w) = self.inherit_track_width(world, item, start_pos_int) {
                     track_width = w;
@@ -159,7 +167,7 @@ impl KicadIface<'_> {
             }
         }
 
-        if !found {
+        if !found && choice.use_net_class_track() {
             if let Some(item) = start_item {
                 let dummy = dummy_track(item.net(), item.anchor(start_anchor));
                 if self.query_dummy(ConstraintType::Width, &dummy, None, start_layer, &mut constraint) {
@@ -173,14 +181,18 @@ impl KicadIface<'_> {
         }
 
         if !found {
-            let current = self.resolver.drc.classes[0].track_width.unwrap_or(0);
+            let current = choice.current_track_width(default);
             track_width = track_width.max(current);
-            sizes.width_source = "netclass 'Default'".to_string();
+            if choice.use_net_class_track() {
+                sizes.width_source = "netclass 'Default'".to_string();
+            } else if track_width == current {
+                sizes.width_source = "user choice".to_string();
+            }
         }
 
         sizes.track_width = track_width;
         sizes.board_min_track_width = bds.track_min_width;
-        sizes.track_width_is_explicit = !bds.use_connected_track_width;
+        sizes.track_width_is_explicit = !choice.use_connected_track_width || choice.temp_override_track_width;
 
         let mut via_diameter = bds.vias_min_size;
         let mut via_drill = bds.min_through_drill;
@@ -189,7 +201,7 @@ impl KicadIface<'_> {
         let coupled_net = start_item.map_or(NetHandle::NULL, |i| self.resolver.dp_coupled_net(i.net()));
         let coupled_via = Item::Via(Via::new(V2::ZERO, PnsLayerRange::default(), 0, 0, coupled_net, ViaType::Through));
 
-        if start_item.is_some() {
+        if choice.use_net_class_via() && start_item.is_some() {
             if self.query_dummy(ConstraintType::ViaDiameter, &dummy_via, None, start_layer, &mut constraint) {
                 via_diameter = via_diameter.max(constraint.value.opt());
             }
@@ -197,9 +209,8 @@ impl KicadIface<'_> {
                 via_drill = via_drill.max(constraint.value.opt());
             }
         } else {
-            let default = &self.resolver.drc.classes[0];
-            via_diameter = default.via_diameter.unwrap_or(0);
-            via_drill = default.via_drill.unwrap_or(0);
+            via_diameter = choice.current_via_size(default);
+            via_drill = choice.current_via_drill(default);
         }
 
         sizes.via_diameter = via_diameter;
@@ -212,7 +223,7 @@ impl KicadIface<'_> {
         sizes.diff_pair_gap_source = "board minimum clearance".to_string();
         found = false;
 
-        if bds.use_connected_track_width {
+        if choice.use_connected_track_width {
             if let Some(item) = start_item {
                 if let Some(w) = self.inherit_track_width(world, item, start_pos_int) {
                     diff_pair_width = w;
@@ -221,31 +232,33 @@ impl KicadIface<'_> {
             }
         }
 
-        if let Some(item) = start_item {
-            let dummy = dummy_track(item.net(), item.anchor(0));
-            let coupled = dummy_track(coupled_net, item.anchor(0));
+        match start_item.filter(|_| choice.use_net_class_diff_pair()) {
+            Some(item) => {
+                let dummy = dummy_track(item.net(), item.anchor(0));
+                let coupled = dummy_track(coupled_net, item.anchor(0));
 
-            if !found && self.query_dummy(ConstraintType::Width, &dummy, Some(&coupled), start_layer, &mut constraint) {
-                diff_pair_width = diff_pair_width.max(constraint.value.opt());
-                if diff_pair_width == constraint.value.opt() {
-                    sizes.diff_pair_width_source = constraint.rule_name.clone();
+                if !found && self.query_dummy(ConstraintType::Width, &dummy, Some(&coupled), start_layer, &mut constraint) {
+                    diff_pair_width = diff_pair_width.max(constraint.value.opt());
+                    if diff_pair_width == constraint.value.opt() {
+                        sizes.diff_pair_width_source = constraint.rule_name.clone();
+                    }
+                }
+
+                if self.query_dummy(ConstraintType::DiffPairGap, &dummy, Some(&coupled), start_layer, &mut constraint) {
+                    diff_pair_gap = diff_pair_gap.max(constraint.value.opt());
+                    diff_pair_via_gap = diff_pair_via_gap.max(constraint.value.opt());
+                    if diff_pair_gap == constraint.value.opt() {
+                        sizes.diff_pair_gap_source = constraint.rule_name.clone();
+                    }
                 }
             }
-
-            if self.query_dummy(ConstraintType::DiffPairGap, &dummy, Some(&coupled), start_layer, &mut constraint) {
-                diff_pair_gap = diff_pair_gap.max(constraint.value.opt());
-                diff_pair_via_gap = diff_pair_via_gap.max(constraint.value.opt());
-                if diff_pair_gap == constraint.value.opt() {
-                    sizes.diff_pair_gap_source = constraint.rule_name.clone();
-                }
+            None => {
+                diff_pair_width = choice.current_diff_pair_width(default);
+                diff_pair_gap = choice.current_diff_pair_gap(default);
+                diff_pair_via_gap = choice.current_diff_pair_via_gap(default);
+                sizes.diff_pair_width_source = "user choice".to_string();
+                sizes.diff_pair_gap_source = "user choice".to_string();
             }
-        } else {
-            let default = &self.resolver.drc.classes[0];
-            diff_pair_width = default.diff_pair_width.unwrap_or(0);
-            diff_pair_gap = default.diff_pair_gap.unwrap_or(0);
-            diff_pair_via_gap = default.diff_pair_via_gap.unwrap_or(diff_pair_gap);
-            sizes.diff_pair_width_source = "user choice".to_string();
-            sizes.diff_pair_gap_source = "user choice".to_string();
         }
 
         sizes.diff_pair_width = diff_pair_width;
@@ -276,5 +289,203 @@ impl KicadIface<'_> {
         sizes.diff_pair_copper_to_hole = copper_to_hole;
 
         true
+    }
+}
+
+/// The track, via and differential-pair sizes that the board editor's size choices select: the size lists of the
+/// project (`m_TrackWidthList`, `m_ViasDimensionsList`, `m_DiffPairDimensionsList`), the chosen index in each, the
+/// custom sizes, and the two width flags that `ImportSizes` reads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SizeChoice {
+    pub track_widths: Vec<i32>,
+    pub via_dimensions: Vec<ViaSize>,
+    pub diff_pair_dimensions: Vec<DiffPairSize>,
+    pub track_width_index: usize,
+    pub via_size_index: usize,
+    pub diff_pair_index: usize,
+    pub use_custom_track_via: bool,
+    pub custom_track_width: i32,
+    pub custom_via_size: ViaSize,
+    pub use_custom_diff_pair: bool,
+    pub custom_diff_pair: DiffPairSize,
+    pub use_connected_track_width: bool,
+    pub temp_override_track_width: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViaSize {
+    pub diameter: i32,
+    pub drill: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiffPairSize {
+    pub width: i32,
+    pub gap: i32,
+    pub via_gap: i32,
+}
+
+impl SizeChoice {
+    /// The constructor of `BOARD_DESIGN_SETTINGS` with the project's size lists, and `m_UseConnectedTrackWidth` from
+    /// the project's local settings.
+    pub fn new(project: Option<&ProjectFile>, use_connected_track_width: bool) -> SizeChoice {
+        let lists = project.map(ProjectFile::board_design_settings).unwrap_or_default();
+        SizeChoice {
+            track_widths: lists.track_widths.iter().map(|&w| mm_to_iu(w)).collect(),
+            via_dimensions: lists.via_dimensions.iter().map(|v| ViaSize { diameter: mm_to_iu(v.diameter), drill: mm_to_iu(v.drill) }).collect(),
+            diff_pair_dimensions: lists
+                .diff_pair_dimensions
+                .iter()
+                .map(|d| DiffPairSize { width: mm_to_iu(d.width), gap: mm_to_iu(d.gap), via_gap: mm_to_iu(d.via_gap) })
+                .collect(),
+            track_width_index: 0,
+            via_size_index: 0,
+            diff_pair_index: 0,
+            use_custom_track_via: false,
+            custom_track_width: mm_to_iu(0.2),
+            custom_via_size: ViaSize { diameter: mm_to_iu(0.5), drill: mm_to_iu(0.3) },
+            use_custom_diff_pair: false,
+            custom_diff_pair: DiffPairSize { width: mm_to_iu(0.125), gap: mm_to_iu(0.18), via_gap: mm_to_iu(0.18) },
+            use_connected_track_width,
+            temp_override_track_width: false,
+        }
+    }
+
+    /// `CustomTrackWidthDialog` with OK: the given custom sizes, `UseCustomTrackViaSize( true )` and
+    /// `m_TempOverrideTrackWidth`.
+    pub fn use_custom_sizes(&mut self, track_width: Option<i32>, via_diameter: Option<i32>, via_drill: Option<i32>) {
+        if let Some(width) = track_width {
+            self.custom_track_width = width;
+        }
+        if let Some(diameter) = via_diameter {
+            self.custom_via_size.diameter = diameter;
+        }
+        if let Some(drill) = via_drill {
+            self.custom_via_size.drill = drill;
+        }
+        self.temp_override_track_width = true;
+        self.use_custom_track_via = true;
+    }
+
+    /// The size menu's "Use Starting Track Width" (`ID_POPUP_PCB_SELECT_AUTO_WIDTH`).
+    pub fn use_auto_width(&mut self) {
+        self.use_custom_track_via = false;
+        self.use_connected_track_width = true;
+        self.temp_override_track_width = false;
+    }
+
+    /// The size menu's "Use Net Class Values" (`ID_POPUP_PCB_SELECT_USE_NETCLASS_VALUES`).
+    pub fn use_net_class_values(&mut self) {
+        self.use_custom_track_via = false;
+        self.use_connected_track_width = false;
+        self.set_via_size_index(0);
+        self.set_track_width_index(0);
+    }
+
+    /// A track width of the size menu (`ID_POPUP_PCB_SELECT_WIDTH1` and the next ones).
+    pub fn choose_track_width(&mut self, index: usize) {
+        self.use_custom_track_via = false;
+        self.temp_override_track_width = true;
+        self.set_track_width_index(index);
+    }
+
+    /// A via size of the size menu (`ID_POPUP_PCB_SELECT_VIASIZE1` and the next ones).
+    pub fn choose_via_size(&mut self, index: usize) {
+        self.use_custom_track_via = false;
+        self.set_via_size_index(index);
+    }
+
+    /// `SetTrackWidthIndex`.
+    fn set_track_width_index(&mut self, index: usize) {
+        self.track_width_index = index.min(self.track_widths.len().saturating_sub(1));
+        self.use_custom_track_via = false;
+    }
+
+    /// `SetViaSizeIndex`.
+    fn set_via_size_index(&mut self, index: usize) {
+        self.via_size_index = index.min(self.via_dimensions.len().saturating_sub(1));
+        self.use_custom_track_via = false;
+    }
+
+    /// `UseNetClassTrack`.
+    pub fn use_net_class_track(&self) -> bool {
+        self.track_width_index == 0 && !self.use_custom_track_via
+    }
+
+    /// `UseNetClassVia`.
+    pub fn use_net_class_via(&self) -> bool {
+        self.via_size_index == 0 && !self.use_custom_track_via
+    }
+
+    /// `UseNetClassDiffPair`.
+    pub fn use_net_class_diff_pair(&self) -> bool {
+        self.diff_pair_index == 0 && !self.use_custom_diff_pair
+    }
+
+    /// `GetCurrentTrackWidth`.
+    pub fn current_track_width(&self, default: &NetClass) -> i32 {
+        if self.use_custom_track_via {
+            self.custom_track_width
+        } else if self.track_width_index == 0 || self.track_width_index >= self.track_widths.len() {
+            default.track_width.get()
+        } else {
+            self.track_widths[self.track_width_index]
+        }
+    }
+
+    /// `GetCurrentViaSize`.
+    pub fn current_via_size(&self, default: &NetClass) -> i32 {
+        if self.use_custom_track_via {
+            self.custom_via_size.diameter
+        } else if self.via_size_index == 0 || self.via_size_index >= self.via_dimensions.len() {
+            default.via_diameter.get()
+        } else {
+            self.via_dimensions[self.via_size_index].diameter
+        }
+    }
+
+    /// `GetCurrentViaDrill`.
+    pub fn current_via_drill(&self, default: &NetClass) -> i32 {
+        let drill = if self.use_custom_track_via {
+            self.custom_via_size.drill
+        } else if self.via_size_index == 0 || self.via_size_index >= self.via_dimensions.len() {
+            default.via_drill.get()
+        } else {
+            self.via_dimensions[self.via_size_index].drill
+        };
+        if drill > 0 { drill } else { -1 }
+    }
+
+    /// `GetCurrentDiffPairWidth`.
+    pub fn current_diff_pair_width(&self, default: &NetClass) -> i32 {
+        if self.use_custom_diff_pair {
+            self.custom_diff_pair.width
+        } else if self.diff_pair_index == 0 || self.diff_pair_index >= self.diff_pair_dimensions.len() {
+            if default.diff_pair_width.has() { default.diff_pair_width.get() } else { default.track_width.get() }
+        } else {
+            self.diff_pair_dimensions[self.diff_pair_index].width
+        }
+    }
+
+    /// `GetCurrentDiffPairGap`.
+    pub fn current_diff_pair_gap(&self, default: &NetClass) -> i32 {
+        if self.use_custom_diff_pair {
+            self.custom_diff_pair.gap
+        } else if self.diff_pair_index == 0 || self.diff_pair_index >= self.diff_pair_dimensions.len() {
+            if default.diff_pair_gap.has() { default.diff_pair_gap.get() } else { default.clearance.get() }
+        } else {
+            self.diff_pair_dimensions[self.diff_pair_index].gap
+        }
+    }
+
+    /// `GetCurrentDiffPairViaGap`.
+    pub fn current_diff_pair_via_gap(&self, default: &NetClass) -> i32 {
+        if self.use_custom_diff_pair {
+            self.custom_diff_pair.via_gap
+        } else if self.diff_pair_index == 0 || self.diff_pair_index >= self.diff_pair_dimensions.len() {
+            if default.diff_pair_via_gap.has() { default.diff_pair_via_gap.get() } else { self.current_diff_pair_gap(default) }
+        } else {
+            self.diff_pair_dimensions[self.diff_pair_index].via_gap
+        }
     }
 }

@@ -18,7 +18,7 @@ use crate::router::pns_component_dragger::ComponentDragger;
 use crate::router::pns_dragger::Dragger;
 use crate::router::pns_item::{Item, ItemId, ItemKey, ItemRef, NetHandle, MK_LOCKED, VIA_T};
 use crate::router::pns_itemset::ItemSet;
-use crate::router::pns_kicad_iface::KicadIface;
+use crate::router::pns_kicad_iface::{BoardRules, KicadIface};
 use crate::router::pns_layerset::PnsLayerRange;
 use crate::router::pns_line::Line;
 use crate::router::pns_node::{CollisionSearchOptions, Obstacle, World};
@@ -190,7 +190,8 @@ fn pns_segment_split_preserves_locked_state() {
 fn pns_inherit_track_width_cursor_proximity() {
     let board = Board::default();
     let project = ProjectFile::parse(r#"{"net_settings": {"classes": [{"name": "Default"}]}}"#).unwrap();
-    let kicad_iface = KicadIface::new(&board, &project).unwrap();
+    let rules = BoardRules::new(&board, Some(&project), None);
+    let kicad_iface = KicadIface::new(&board, &rules, Some(&project), true).unwrap();
     let resolver = MockRuleResolver::default();
     let iface = MockIface::new(&resolver);
     let mut world = new_world(&resolver, &iface);

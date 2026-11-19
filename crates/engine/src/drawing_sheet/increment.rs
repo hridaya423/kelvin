@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/increment.cpp (STRING_INCREMENTER with the settings that DS_DATA_ITEM_TEXT::IncrementLabel uses).
+// Port of KiCad 10.0.8 common/increment.cpp (STRING_INCREMENTER without SetSkipIOSQXZ, as the drawing sheet and the schematic editor use it).
 
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
@@ -76,30 +76,35 @@ fn increment_part(part: &str, kind: Part, delta: i32) -> Option<String> {
     }
 }
 
-/// Steps the rightmost letter or number of `text` by `delta`, carrying within its own type.
-/// `None` when nothing can be stepped.
-pub fn increment_string(text: &str, delta: i32) -> Option<String> {
+/// `STRING_INCREMENTER::Increment`: steps the letter or number part `right_index` places from the right of `text`
+/// (0 for the rightmost) by `delta`, carrying within its own type. `None` when that part does not exist or cannot be
+/// stepped.
+pub fn increment_string(text: &str, delta: i32, right_index: usize) -> Option<String> {
     let bytes = text.as_bytes();
     let mut end = bytes.len();
-    let mut skipped = Vec::new();
-    while end > 0 {
+    let mut parts = Vec::new();
+    let mut good_parts = 0;
+    while good_parts <= right_index && end > 0 {
         let (length, kind) = trailing_run(&bytes[..end]);
         let start = end - length;
-        if kind == Part::Skip {
-            skipped.push(start..end);
-            end = start;
-            continue;
+        parts.push((start..end, kind));
+        if kind != Part::Skip {
+            good_parts += 1;
         }
-        let part = std::str::from_utf8(&bytes[start..end]).expect("digits and letters are ASCII");
-        let stepped = increment_part(part, kind, delta)?;
-        let mut result = bytes[..start].to_vec();
-        result.extend_from_slice(stepped.as_bytes());
-        for range in skipped.iter().rev() {
-            result.extend_from_slice(&bytes[range.clone()]);
-        }
-        return String::from_utf8(result).ok();
+        end = start;
     }
-    None
+    if good_parts <= right_index {
+        return None;
+    }
+    let (range, kind) = parts.pop().expect("the last part is a good part");
+    let part = std::str::from_utf8(&bytes[range]).expect("digits and letters are ASCII");
+    let stepped = increment_part(part, kind, delta)?;
+    let mut result = bytes[..end].to_vec();
+    result.extend_from_slice(stepped.as_bytes());
+    for (range, _) in parts.iter().rev() {
+        result.extend_from_slice(&bytes[range.clone()]);
+    }
+    String::from_utf8(result).ok()
 }
 
 #[cfg(test)]
@@ -137,7 +142,23 @@ mod tests {
             ("A-\u{ff11}", 1, Some("B-\u{ff11}")),
         ];
         for (input, delta, expected) in cases {
-            assert_eq!(increment_string(input, delta).as_deref(), expected, "{input:?} {delta}");
+            assert_eq!(increment_string(input, delta, 0).as_deref(), expected, "{input:?} {delta}");
+        }
+    }
+
+    #[test]
+    fn steps_the_part_that_the_index_names() {
+        let cases = [
+            ("", 1, 1, None),
+            ("", -1, 1, None),
+            ("1", 1, 1, None),
+            ("A-1", 1, 1, Some("B-1")),
+            ("A12", 1, 1, Some("B12")),
+            ("A12", -1, 1, None),
+            ("1", 1, usize::MAX, None),
+        ];
+        for (input, delta, index, expected) in cases {
+            assert_eq!(increment_string(input, delta, index).as_deref(), expected, "{input:?} {delta} {index}");
         }
     }
 }

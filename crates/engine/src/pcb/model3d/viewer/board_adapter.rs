@@ -13,7 +13,7 @@ use crate::pcb::board_outline::board_polygon_outlines;
 use crate::pcb::board_stackup::board_stackup;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::dimension::Dimension;
-use crate::pcb::drc::annular_width::transform_hole_to_polygon;
+use crate::pcb::footprint_hull::transform_hole_to_polygon;
 use crate::pcb::export::vrml::exporter_vrml::{board_colors, find_color, finish_colors, mask_colors, silkscreen_colors};
 use crate::pcb::footprint::Footprint;
 use crate::pcb::layer::*;

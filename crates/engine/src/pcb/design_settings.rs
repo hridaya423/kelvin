@@ -10,6 +10,7 @@ use crate::project::project_file::ProjectFile;
 
 use super::board::Board;
 use super::drc::code::DrcCode;
+use super::padstack::Teardrop;
 use super::shape::ARC_HIGH_DEF;
 use super::units::{ki_round, mm_to_iu, IU_PER_MM};
 
@@ -48,6 +49,8 @@ pub struct BoardDesignSettings {
     drc_severities: BTreeMap<DrcCode, Severity>,
     pub drc_exclusions: BTreeSet<String>,
     pub drc_exclusion_comments: BTreeMap<String, String>,
+    /// `m_TeardropParamsList.GetParameters( TARGET_TRACK )`: the teardrops between tracks of different widths.
+    pub teardrop_track: Teardrop,
 }
 
 impl BoardDesignSettings {
@@ -120,6 +123,7 @@ impl BoardDesignSettings {
             drc_severities,
             drc_exclusions: BTreeSet::new(),
             drc_exclusion_comments: BTreeMap::new(),
+            teardrop_track: Teardrop::default(),
         }
     }
 
@@ -232,6 +236,7 @@ impl BoardDesignSettings {
                 }
             }
         }
+        self.read_teardrop_settings(json);
         self.drc_exclusions.clear();
         if let Some(Value::Array(entries)) = json.get("drc_exclusions") {
             for entry in entries {
@@ -247,6 +252,63 @@ impl BoardDesignSettings {
                     }
                     _ => {}
                 }
+            }
+        }
+    }
+
+    /// The `teardrop_options` and `teardrop_parameters` entries, for the `td_track_end` target that the teardrop
+    /// rebuild reads.
+    fn read_teardrop_settings(&mut self, json: &Map<String, Value>) {
+        let td = &mut self.teardrop_track;
+        let entries = |key: &str| -> Vec<&Map<String, Value>> {
+            match json.get(key) {
+                Some(Value::Array(list)) => list.iter().filter_map(Value::as_object).filter(|entry| !entry.is_empty()).collect(),
+                _ => Vec::new(),
+            }
+        };
+        let flag = |entry: &Map<String, Value>, key: &str| entry.get(key).and_then(Value::as_bool);
+        let curved = |entry: &Map<String, Value>| entry.get("td_curve_segcount").and_then(Value::as_f64).is_some_and(|count| count as i64 > 0);
+        for entry in entries("teardrop_options") {
+            if let Some(value) = flag(entry, "td_allow_use_two_tracks") {
+                td.allow_two_tracks = value;
+            }
+            if curved(entry) {
+                td.curved_edges = true;
+            }
+            if let Some(value) = flag(entry, "td_on_pad_in_zone") {
+                td.on_pads_in_zones = value;
+            }
+        }
+        for entry in entries("teardrop_parameters") {
+            if entry.get("td_target_name").and_then(Value::as_str) != Some("td_track_end") {
+                continue;
+            }
+            if let Some(value) = flag(entry, "td_enabled") {
+                td.enabled = value;
+            }
+            if let Some(value) = entry.get("td_maxlen").and_then(Value::as_f64) {
+                td.max_len = mm_to_iu(value);
+            }
+            if let Some(value) = entry.get("td_maxheight").and_then(Value::as_f64) {
+                td.max_width = mm_to_iu(value);
+            }
+            if let Some(value) = entry.get("td_length_ratio").and_then(Value::as_f64) {
+                td.best_length_ratio = value;
+            }
+            if let Some(value) = entry.get("td_height_ratio").and_then(Value::as_f64) {
+                td.best_width_ratio = value;
+            }
+            if curved(entry) {
+                td.curved_edges = true;
+            }
+            if let Some(value) = entry.get("td_width_to_size_filter_ratio").and_then(Value::as_f64) {
+                td.filter_ratio = value;
+            }
+            if let Some(value) = flag(entry, "td_allow_use_two_tracks") {
+                td.allow_two_tracks = value;
+            }
+            if let Some(value) = flag(entry, "td_on_pad_in_zone") {
+                td.on_pads_in_zones = value;
             }
         }
     }

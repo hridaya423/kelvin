@@ -16,7 +16,7 @@ const IU_PER_MM: f64 = 1e4;
 const DEFAULT_PEN_WIDTH: i32 = 100_000;
 
 pub fn build(s: &State) -> DrawingSheetScene {
-    let state = &s.engine.as_ref().expect("the drawing sheet editor holds an engine").design().drawing_sheet().state;
+    let state = &s.engine.as_ref().expect("the drawing sheet editor holds an engine").design().drawing_sheet_doc().state;
     let mut context = SheetContext::new(IU_PER_MM);
     context.default_pen_width = DEFAULT_PEN_WIDTH;
     context.kicad_version = Some("10.0.8".to_string());

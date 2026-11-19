@@ -1,0 +1,225 @@
+// Port of KiCad 10.0.8 pcbnew/dialogs/dialog_update_pcb.cpp (PerformUpdate), pcbnew/netlist_reader/netlist.cpp
+// (FetchNetlistFromSchematic, the spread of new footprints in OnNetlistChanged) and eeschema/sch_edit_frame.cpp
+// (ReadyToNetlist and the MAIL_SCH_GET_NETLIST request).
+
+mod board_netlist_updater;
+mod exchange;
+mod similarity;
+mod updater_nets;
+mod updater_parameters;
+mod updater_variants;
+
+use std::collections::HashMap;
+
+use serde_json::{Value, json};
+
+use crate::geom::V2;
+use crate::kiid::Kiid;
+use crate::pcb::board::Board;
+use crate::pcb::item_bbox::footprint_bbox;
+use crate::pcb::netlist_reader::Netlist;
+use crate::pcb::netlist_reader::kicad_netlist_reader::parse_netlist;
+use crate::project::Project;
+use crate::sch::annotate;
+use crate::sch::eeschema_helpers::{LoadedSchematic, same_file};
+use crate::sch::hierarchy::{Schematic, compare_page_num, project_top_level_sheets};
+use crate::sch::netlist::with_loaded;
+use crate::sch::netlist::xml::{GNL_ALL, GNL_OPT_KICAD, XmlExporter};
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::design::{Design, DocId, Item};
+use super::pcb_item::{BoardItem, move_item};
+use super::pcb_pack::spread_footprints;
+use super::pcb_text::text_defaults;
+use super::sch_annotate::all_references;
+use super::CommandError;
+
+pub use board_netlist_updater::{ReportRow, Severity, UpdateOptions};
+use board_netlist_updater::Updater;
+
+pub(super) const UPDATE_FROM_SCHEMATIC: CommandDef = CommandDef {
+    name: "board.update_from_schematic",
+    title: "Update PCB from schematic",
+    description: "Updates the board from the open schematic, as KiCad's Update PCB from Schematic dialog does: footprints \
+                  are added, replaced, renamed and reconnected, fields and attributes follow the symbols, unused nets \
+                  go, and new footprints are spread out below the board, grouped by sheet. The schematic must be fully \
+                  annotated. The output holds the dialog's report: each row has its severity (info, action, warning, \
+                  error), a kind, KiCad's message, and the footprint's reference and uuid with the old and new value \
+                  where the row has them. With dry_run the design does not change and the rows are KiCad's dry-run \
+                  rows.",
+    args: &[
+        ArgDef::new("relink_footprints", ArgKind::Bool, "Match footprints to symbols by reference instead of by symbol identifier.")
+            .default("false"),
+        ArgDef::new("replace_footprints", ArgKind::Bool, "Replace a footprint whose library footprint differs from the symbol's.")
+            .default("true"),
+        ArgDef::new("delete_extra_footprints", ArgKind::Bool, "Delete footprints that no symbol has.").default("false"),
+        ArgDef::new("override_locks", ArgKind::Bool, "Replace and delete locked footprints too.").default("false"),
+        ArgDef::new("update_fields", ArgKind::Bool, "Update footprint fields and fabrication attributes from the symbols.")
+            .default("true"),
+        ArgDef::new("remove_extra_fields", ArgKind::Bool, "Remove footprint fields that the symbol does not have.").default("false"),
+        ArgDef::new("transfer_groups", ArgKind::Bool, "Give footprints the groups of their symbols.").default("false"),
+        ArgDef::new("apply_design_block_layouts", ArgKind::Bool, "Apply the layouts of design blocks; not ported, so true is refused.")
+            .default("false"),
+        ArgDef::new("dry_run", ArgKind::Bool, "Report what the update would do and change nothing.").default("false"),
+    ],
+    kicad_actions: &["common.Control.updatePcbFromSchematic"],
+    run: update_from_schematic,
+};
+
+/// The names of the top-level sheets as `EESCHEMA_HELPERS::LoadSchematic` gives them: the project's list when the
+/// schematic has several, else the project's entry for the root file, else `Root`.
+fn top_names(design: &Design, project: Option<&Project>, schematic: &Schematic) -> Vec<String> {
+    let dir = &design.dir;
+    let root = &schematic.screens[schematic.top_levels[0].screen].file;
+    let sheets = project
+        .filter(|project| project.file.get("meta.version").is_some_and(Value::is_number))
+        .and_then(|project| std::fs::read_to_string(&project.path).ok().map(|text| project_top_level_sheets(&text, dir, &project.name)))
+        .unwrap_or_default();
+    let named = sheets.iter().find(|info| same_file(&dir.join(&info.file_name), root));
+    if sheets.len() > 1 && named.is_some() {
+        return sheets.iter().filter(|info| dir.join(&info.file_name).exists()).map(|info| info.name.clone()).collect();
+    }
+    vec![named.map(|info| info.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| "Root".to_string())]
+}
+
+/// `FetchNetlistFromSchematic`: `ReadyToNetlist`, the KiCad netlist text that `MAIL_SCH_GET_NETLIST` formats, read
+/// back by `KICAD_NETLIST_READER`, sorted by reference as `DIALOG_UPDATE_PCB` sorts it.
+pub(super) fn schematic_netlist(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {
+    let Some(schematic) = design.schematic.clone() else {
+        return Err(CommandError::Refused("the project has no schematic".to_string()));
+    };
+    let mut references = all_references(&schematic);
+    if !annotate::check_annotation(&mut references, &design.annotation).is_empty() {
+        return Err(CommandError::Refused("Updating PCB requires a fully annotated schematic.".to_string()));
+    }
+    let top_names = top_names(design, project, &schematic);
+    let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
+    hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
+    let project_file = project.map(|project| project.file.clone());
+    let loaded = LoadedSchematic { schematic, top_names, hierarchy, project: project_file, project_dir: design.dir.clone() };
+    let text = with_loaded(&loaded, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD).to_sexpr()))
+        .map_err(CommandError::Refused)?;
+    let mut netlist = parse_netlist(&text).map_err(|error| CommandError::Refused(error.to_string()))?;
+    netlist.sort_by_reference();
+    Ok(netlist)
+}
+
+fn options(args: &Args) -> UpdateOptions {
+    UpdateOptions {
+        lookup_by_timestamp: !args.bool("relink_footprints"),
+        delete_unused_footprints: args.bool("delete_extra_footprints"),
+        replace_footprints: args.bool("replace_footprints"),
+        transfer_groups: args.bool("transfer_groups"),
+        override_locks: args.bool("override_locks"),
+        update_fields: args.bool("update_fields"),
+        remove_extra_fields: args.bool("remove_extra_fields"),
+    }
+}
+
+/// `SpreadFootprints( &newFootprints, { 0, 0 }, true )` of `OnNetlistChanged`.
+fn spread_new_footprints(board: &mut Board, added: &[usize]) -> Result<(), CommandError> {
+    let mut items = Vec::new();
+    for &index in added {
+        let footprint = &board.footprints[index];
+        let bbox = footprint_bbox(board, footprint, false)
+            .ok_or_else(|| CommandError::Refused(format!("the box of footprint {} is not ported", footprint.reference())))?;
+        let sheet = footprint.path.rfind('/').map_or("", |at| &footprint.path[..at]).to_string();
+        items.push((sheet, footprint.reference().to_string(), bbox));
+    }
+    let offsets = spread_footprints(&items, V2::default());
+    for (&index, offset) in added.iter().zip(offsets) {
+        let mut item = BoardItem::Footprint(board.footprints[index].clone());
+        move_item(&mut item, offset);
+        let BoardItem::Footprint(footprint) = item else { unreachable!("the item is a footprint") };
+        board.footprints[index] = footprint;
+    }
+    Ok(())
+}
+
+/// Stages the difference between the board of the design and `updated` in the commit, by identifier.
+fn stage_board(commit: &mut Commit, updated: Board) -> Result<(), CommandError> {
+    let board = commit.design().pcb().clone();
+    commit.set_nets(updated.nets.clone());
+    let positions = |ids: &mut dyn Iterator<Item = Kiid>| -> HashMap<Kiid, usize> { ids.enumerate().map(|(index, id)| (id, index)).collect() };
+    let new_footprints = positions(&mut updated.footprints.iter().map(|footprint| footprint.uuid));
+    for footprint in &board.footprints {
+        if !new_footprints.contains_key(&footprint.uuid) {
+            commit.remove(DocId::Board, footprint.uuid)?;
+        }
+    }
+    let old_footprints = positions(&mut board.footprints.iter().map(|footprint| footprint.uuid));
+    for footprint in &updated.footprints {
+        match old_footprints.get(&footprint.uuid) {
+            Some(&index) if board.footprints[index] == *footprint => {}
+            Some(_) => {
+                let new = footprint.clone();
+                commit.modify(DocId::Board, footprint.uuid, |item| *item = Item::Board(BoardItem::Footprint(new)))?;
+            }
+            None => commit.add(DocId::Board, Item::Board(BoardItem::Footprint(footprint.clone())))?,
+        }
+    }
+    let new_groups = positions(&mut updated.groups.iter().map(|group| group.uuid));
+    for group in &board.groups {
+        if !new_groups.contains_key(&group.uuid) && commit.design().locate(DocId::Board, group.uuid).is_some() {
+            commit.remove(DocId::Board, group.uuid)?;
+        }
+    }
+    let old_groups = positions(&mut board.groups.iter().map(|group| group.uuid));
+    for group in &updated.groups {
+        match old_groups.get(&group.uuid) {
+            Some(&index) if board.groups[index] == *group => {}
+            Some(_) => {
+                let new = group.clone();
+                commit.modify(DocId::Board, group.uuid, |item| *item = Item::Board(BoardItem::Group(new)))?;
+            }
+            None => commit.add(DocId::Board, Item::Board(BoardItem::Group(group.clone())))?,
+        }
+    }
+    for (old, new) in board.tracks.iter().zip(&updated.tracks) {
+        if old != new {
+            let new = new.clone();
+            commit.modify(DocId::Board, old.uuid(), |item| *item = Item::Board(BoardItem::Track(new)))?;
+        }
+    }
+    for (old, new) in board.zones.iter().zip(&updated.zones) {
+        if old != new {
+            let new = new.clone();
+            commit.modify(DocId::Board, old.uuid, |item| *item = Item::Board(BoardItem::Zone(new)))?;
+        }
+    }
+    for (old, new) in board.drawings.iter().zip(&updated.drawings) {
+        if old != new {
+            let new = new.clone();
+            commit.modify(DocId::Board, old.uuid(), |item| *item = Item::Board(BoardItem::Drawing(new)))?;
+        }
+    }
+    commit.set_board_variants(updated.variants, updated.current_variant);
+    Ok(())
+}
+
+/// `DIALOG_UPDATE_PCB::PerformUpdate( aDryRun )`, then `OnNetlistChanged` for a real run.
+fn update_from_schematic(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    if args.bool("apply_design_block_layouts") {
+        return Err(CommandError::argument("apply_design_block_layouts", "applying design block layouts is not ported".to_string()));
+    }
+    if commit.design().board.is_none() {
+        return Err(CommandError::Refused("the project has no board".to_string()));
+    }
+    let project = commit.project();
+    let netlist = schematic_netlist(commit.design(), project)?;
+    let dry_run = args.bool("dry_run");
+    let text_style = |layer| text_defaults(project, layer);
+    let mut updater = Updater::new(commit.design(), options(args), dry_run, &text_style);
+    let added = updater.update_netlist(&netlist);
+    updater.finish();
+    let rows = std::mem::take(&mut updater.rows);
+    let mut board = std::mem::take(&mut updater.board);
+    if !dry_run {
+        spread_new_footprints(&mut board, &added)?;
+        stage_board(commit, board)?;
+    }
+    commit.output(json!({ "report": rows }));
+    Ok(())
+}

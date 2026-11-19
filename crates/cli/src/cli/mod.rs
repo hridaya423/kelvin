@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 kicad/kicad_cli.cpp (command registration and `PGM_KICAD::OnPgmRun`) and
 // kicad/cli/command_version.cpp.
 
+pub mod api;
 pub mod argparse;
 pub mod common;
 mod export3d;
@@ -292,7 +293,7 @@ pub fn execute(argv: &[String]) -> Outcome {
 }
 
 fn finish(mut out: Outcome, job: &Job) -> Outcome {
-    if let Some(result) = kelvin_engine::pcb::export::jobs::run(job).or_else(|| kelvin_engine::pcb::drc::job::run(job)).or_else(|| kelvin_engine::import::common::pcbnew_jobs_handler::run(job)).or_else(|| pcb_render::run(job)) {
+    if let Some(result) = kelvin_engine::pcb::export::jobs::run(job).or_else(|| kelvin_engine::pcb::drc::job::run(job)).or_else(|| kelvin_engine::import::common::pcbnew_jobs_handler::run(job)).or_else(|| kelvin_engine::import::common::eeschema_jobs_handler::run(job)).or_else(|| pcb_render::run(job)) {
         for (severity, message) in &result.reporter.messages {
             let target = if *severity == kelvin_engine::pcb::export::Severity::Error { &mut out.stderr } else { &mut out.stdout };
             target.push_str(message);

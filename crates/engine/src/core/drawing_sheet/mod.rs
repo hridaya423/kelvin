@@ -191,7 +191,7 @@ pub const QUERY_PREVIEW: QueryDef = QueryDef {
 };
 
 fn open_state(design: &Design) -> Result<&DsState, CommandError> {
-    design.drawing_sheet.as_ref().map(|document| &document.state).ok_or_else(|| CommandError::UnknownDocument("drawing sheet".to_string()))
+    design.drawing_sheet_doc.as_ref().map(|document| &document.state).ok_or_else(|| CommandError::UnknownDocument("drawing sheet".to_string()))
 }
 
 fn require_open(commit: &Commit) -> Result<(), CommandError> {
@@ -408,7 +408,7 @@ fn item_label(item: &DsItem) -> String {
 fn items_query(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
     let design = engine.design();
     let state = open_state(design)?;
-    let name = design.drawing_sheet().path.file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+    let name = design.drawing_sheet_doc().path.file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
     let size = (state.page.width_mm(), state.page.height_mm());
     let mut rows = vec![json!({
         "index": null,

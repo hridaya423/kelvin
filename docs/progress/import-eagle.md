@@ -4,17 +4,75 @@ Stream: import-eagle. Branch: `t3/import-eagle`. Brief: `docs/briefs/wave5.md`, 
 
 ## State
 
-Slice 1 (board) is done. Slice 2 (schematic and libraries) is not started.
+Slice 1 (board) is done and merged into `dev-next` (`64fe198`). Slice 1b (footprint libraries `.lbr` through
+`kicad-cli fp upgrade`, and the wxLog messages) is done: see the gate numbers below. Slice 2 (the schematic import,
+`LoadSchematicFile`) is done in lane `interchange` (branch `t3/interchange-lane-port`): see "Slice 2" below. Slice 3
+(project import as an engine command) follows.
 
-## Paused 2026-11-17 20:52 (orchestrator: memory limit)
+## Slice 2: the schematic import (2026-11-18, lane interchange)
 
-- Last: slice 1 committed (gate 4 of 4, 6 tests pass on `3b0a627`); `git merge dev-next` hit a conflict in `xtask/src/main.rs` (subcommand arms), and I aborted the merge.
-- Next: merge `dev-next`, keep both sides' arms in `xtask/src/main.rs`, then build, test, and run the gate on the merged head, and write the numbers here.
-- First command: `git merge dev-next`, then `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe CARGO_TARGET_DIR=C:/kelvin-build/target-import-eagle cargo test -j 4 -p kelvin-engine --lib import::`.
+Files: `sch_io_eagle.rs` (LoadSchematicFile, loadSchematic, loadSheet, loadInstance, addImplicitConnections, the
+`UpdateSymbolLinks` that ends the load), `sch_io_eagle_nets.rs` (loadSegments, the plain items, loadLabel,
+adjustNetLabels, moveLabels, addBusEntries), `tests_sch.rs` (the QA tests), `xtask/src/import_eagle.rs` (the gate).
+The entry is `load_schematic_file(path, project_dir, project_name, log) -> EagleSchematic`: the `Schematic` with one
+top-level sheet per Eagle page, the sheet names, the project library `<project>-eagle-import.kicad_sym` (saved and read
+back, as the library table reads it), and the `ERCE_BUS_ENTRY_NEEDED` markers by screen.
+
+Gate (`cargo xtask import-eagle sch`) on `7143a95d`, every Eagle schematic of the corpus: 3 pass of 3. Lane tests on the same
+head: 1,237 passed, 0 failed, 2 ignored.
+- `qa/data/eeschema/io/eagle/eagle-import-testfile.sch`: 2 pages; items per page [symbols, wire and bus lines,
+  junctions, labels] = [20, 38, 0, 34] and [4, 16, 0, 14]; 24 and 12 bus entries; no marker.
+- `qa/data/eeschema/io/eagle/issue24483_pin_tag.sch`: 1 page, [2, 0, 0, 2].
+- `qa/data/pcbnew/plugins/eagle/Adafruit-AHT20-PCB/Adafruit AHT20 Temperature & Humidity.sch`: 1 page, [36, 38, 7, 10].
+- Each page: Kelvin's text reads back and re-saves byte-identical; `kicad-cli sch upgrade --force` on a private copy
+  re-saves it byte-identical (the `(embedded_fonts no)` line removed from Kelvin's text: KiCad writes it only for the
+  first top-level sheet, and the upgrade job saves a fresh sheet); symbols, wire and bus lines, and junctions equal the
+  instances, segment wires on layers 91 and 92, and junctions of the Eagle sheet; labels are at least the explicit ones.
+- The library: Kelvin's re-save and `kicad-cli sym upgrade --force` are byte-identical.
+- The QA tests of `qa/tests/eeschema/test_eagle_plugin.cpp`: `ImportHierarchy`, `LabelsRemainGlobalForFlatNamespace`,
+  `PinNameTagStripped`, `DetachedLabelProjectsOntoWire` pass (`cargo test -p kelvin-engine --lib import::eagle`).
+  `FindPlugin` has no port: Kelvin has no plugin registry for schematics.
+- `cargo xtask import-compare eagle` on the same head: equal 8 of 8 (4 boards, 2 footprint libraries, 2 symbol
+  libraries through `kicad-cli sym upgrade`).
+- Judged by eye: `kicad-cli sch export pdf` of `eagle-import-testfile_1.kicad_sch` (in
+  `D:/kelvin/oracle/import-eagle/eagle-import-testfile.sch/view/page1.pdf`): the drawing is centred on the user page,
+  bus entries join the wires to both buses, the detached label sits on its wire.
+
+Decisions of slice 2:
+- No `kicad-cli` command imports an Eagle schematic, so no oracle compares the import itself; the gate above replaces
+  the netlist plan of "Remaining".
+- `addBusEntries` takes the wires and buses in append order; KiCad takes them in R-tree order. The two differ only when
+  one wire end touches two buses.
+- `moveLabels` searches the label boxes stored when each label was appended: `adjustNetLabels` moves labels without
+  `screen->Update`, so KiCad's R-tree keeps the old boxes. The overlap test includes the edges, as the R-tree does.
+- `m_connPoints` and `m_wireIntersections` are keyed by the squared norm of the point: `VECTOR2I::operator<` compares
+  squared norms, so KiCad's map and binary search treat points of one norm as one point.
+- The missing-unit placement at the end of `loadSchematic` and its bookkeeping in `addImplicitConnections` are not
+  ported: `entry.units.emplace( i, true )` runs only for a unit already in the map, where `emplace` changes nothing, so
+  no unit is ever marked and the placement never runs.
+- A module instance (`<moduleinst>`) returns an error: no file of the corpus has one. `loadModuleInstance`, the
+  hierarchical labels of module ports, and the module reference prefix are not ported.
+- `sheet->AutoplaceFields` is not ported: a top-level sheet's fields are not saved.
+- In the horizontal-wire case where the wire end is on a vertical bus and the wire start is to its left, KiCad tests
+  the room above twice; the room below is never tried. Kept.
+- Bounding boxes take the field, label, and text text as the shown text (unescaped); the corpus has no text variable in
+  them.
 
 ## Gate numbers
 
-Run on the head named in the last commit of this file.
+Slice 1b, run on `24e08be` (`f61ae38` merged with `dev-next` at 22:05, which brings router-logs, vcs, and zones):
+
+- `cargo xtask import-compare eagle`: equal 6 of 6 (4 boards, 2 libraries). The libraries are every Eagle `.lbr` of the
+  corpus: `qa/data/pcbnew/plugins/eagle/lbr/SparkFun-GPS.lbr` and `lbr/user-layers-test.lbr`. Each runs
+  `kicad-cli fp upgrade --output <dir>.pretty <file>.lbr` and compares stdout, stderr (with the clock time masked), the
+  exit code, the set of `.kicad_mod` files, and each footprint (uuids masked, children as a multiset).
+- The first gate run on `24e08be` stopped on a failed copy into its work directory (`os error 3`); the rerun, with no
+  change, gave 6 of 6. Cause unknown; a concurrent process may have touched `D:/kelvin/oracle/import-eagle/work`.
+- `cargo test -p kelvin-engine --lib import::`: 8 passed. New: `EagleLbrLibImport` (test_eagle_lbr_import.cpp, every
+  footprint of SparkFun-GPS.lbr against the gold `SparkFun-GPS.pretty` through a port of `KI_TEST::CheckFootprint`) and
+  `UserLayerMapping` (test_eagle_lbr_import.cpp, user-layers-test.lbr).
+
+Slice 1, run on `64fe198`, the merge of `dev-next` (as of 21:05, with pcb-edit slice 1 and drc-rule-editor slice 1) plus the `EdaShape::rotate` signature fix.
 
 - `cargo xtask import-compare eagle`: equal 4 of 4. The four files are every Eagle board of the corpus:
   `qa/data/pcbnew/plugins/eagle/Adafruit-AHT20-PCB/Adafruit AHT20 Temperature & Humidity.brd`,
@@ -51,6 +109,12 @@ Decision: the brief names `xtask/src/import_eagle.rs`. The harness serves all im
   The error string is `IO_ERROR::What()`; the handler prints `Error during import: <it>`. `run(job)` returns `None` for a
   job whose explicit format has no row, so the CLI falls through to its old path.
 - `crates/engine/src/import/common/string_utils.rs`: `ReplaceIllegalFileNameChars`, `UnescapeHTML`, `RemoveHTMLTags`.
+- The same file has `LIBRARY_PLUGINS` for `kicad-cli fp upgrade` of a foreign library (`JobExportFpUpgrade` and
+  `PCB_IO_MGR::ConvertLibrary`). A row is `can_read_library`, `footprint_enumerate(&Path, &mut WxLog)` (it fills KiCad's
+  cache, so it logs), and `footprint_load(&Path, &str)` (served from the cache in KiCad, so it does not log).
+- `crates/engine/src/import/common/wx_log.rs`: `WxLog`, the lines of `wxLogMessage` and `wxLogError` as kicad-cli prints
+  them on stderr (`HH:MM:SS: text`, `HH:MM:SS: Error: text`). `load_board` takes a `&mut WxLog`; the handler writes its
+  lines to stderr before the result of the load. The harness masks the clock time on both sides.
 - `crates/cli/src/cli/mod.rs` `finish()`: one `.or_else(...)` that calls `pcbnew_jobs_handler::run`.
 - `Zone::new` and `Via::new` are now `pub`.
 
@@ -61,6 +125,10 @@ Decision: the brief names `xtask/src/import_eagle.rs`. The harness serves all im
 - `parser.rs`: `common/io/eagle/eagle_parser.cpp` for the board elements. `xpath.rs`: `XPATH`.
 - `pcb_io_eagle.rs` (layers, plain, classes, signals, `load_board`), `pcb_io_eagle_elements.rs` (libraries, elements,
   orientation), `pcb_io_eagle_package.rs` (makeFootprint, package*, transferPad).
+- `pcb_io_eagle_library.rs`: `CanReadLibrary`, `cacheLib` (the library-cache mode of the plugin), `FootprintEnumerate`,
+  `FootprintLoad`.
+- `sch_parser.rs`: the document tree of `eagle_parser.cpp` that the schematic importer reads (`EAGLE_DOC` and below).
+  Attributes that no importer reads are still converted where KiCad converts them, so a malformed value fails as in KiCad.
 - `tests.rs`: the ported QA tests.
 
 ## Kept KiCad behaviour that looks wrong
@@ -73,13 +141,13 @@ Decision: the brief names `xtask/src/import_eagle.rs`. The harness serves all im
 - An auto-detected file that no plugin reads gives `No plugin found for file type 'UNKNOWN (18)'`, not `Unable to
   determine file format`: `FindPluginTypeFromBoardPath` returns `FILE_TYPE_NONE`, and `JobImport` tests for
   `PCB_FILE_UNKNOWN`.
+- `ESCHEMATIC` gives a duplicate library name an empty name: KiCad calls the static `wxString::Format` on an instance.
+  A third duplicate makes KiCad loop forever; Kelvin replaces the empty-named library instead.
 - `XPATH::Value` keeps a pointer to a temporary in `loadLibrary` (`pack_ref.ToUTF8()`), so KiCad's error path for a
   package can print freed memory. Kelvin prints the package name.
 
 ## Not ported, with reasons
 
-- `wxLogMessage` and `wxLogError` lines. kicad-cli prints only the error lines, with a clock time (`20:32:17: Error: XML
-  parsing error ...`), which no comparison can match. The CLI result after the line is equal.
 - Net classes, track widths, via sizes, and minimum drill from Eagle classes and rules: they go to the project file,
   which `kicad-cli pcb import` does not write. The clearance matrix is ported (the `.kicad_dru` file).
 - The progress reporter and `centerBoard` (only with properties that the CLI does not pass).
@@ -88,12 +156,12 @@ Decision: the brief names `xtask/src/import_eagle.rs`. The harness serves all im
 
 | Row | Status | Evidence or reason |
 | --- | --- | --- |
-| 08-formats.md:36 Import: Eagle 6.x XML board `.brd` and library `.lbr` | partial | Board done: import-compare 4 of 4. Library `.lbr` (FootprintEnumerate, FootprintLoad) is slice 2. |
+| 08-formats.md:36 Import: Eagle 6.x XML board `.brd` and library `.lbr` | done | import-compare 6 of 6: 4 boards (`pcb import`), 2 libraries (`fp upgrade`); the QA tests of test_eagle_board_import.cpp, test_eagle_lbr_import.cpp, test_eagle_managed_lib_naming.cpp pass. |
 | 01-cli.md:32 `kicad-cli pcb import` | partial | Command, report, and messages done for Eagle; the other formats are the streams import-altium, import-easyeda, import-cadstar-pads, import-misc. |
 | 08-formats.md:49 automatic format detection and layer mapping dialog | partial | Auto detection follows KiCad's registry order over the ported plugins; checked on an Eagle board and a non-Eagle `.brd`. KiCad's own format (`KICAD_SEXP`, `LEGACY`) as an import source is open. The dialog is GUI. |
 | 08-formats.md:50 Import report `--report-format json\|text` | done | JSON in every import-compare run; text checked by hand, equal. |
-| 08-formats.md:51 Import: Eagle schematic `.sch` and library `.lbr` | open | Slice 2. |
-| 07-erc.md:58 `bus_entry_needed` | open | Emitted by the schematic importer; slice 2. |
+| 08-formats.md:51 Import: Eagle schematic `.sch` and library `.lbr` | done | Slice 2: `import-eagle sch` 3 of 3 (each page and the library re-saved byte-identical by `kicad-cli`, item counts), the four QA tests of test_eagle_plugin.cpp; the `.lbr` symbol libraries through `import-compare eagle` (`sym upgrade`). |
+| 07-erc.md:58 `bus_entry_needed` | done | The importer emits the markers (`EagleSchematic::bus_entry_needed`); the ERC row was already done in the erc stream. No corpus file needs one. |
 | 02-actions-pcb.md:154 Import Non-KiCad Board File | open | GUI action; the engine part is `pcbnew_jobs_handler`. Needs the app stream. |
 | 03-actions-sch.md:158 Import Non-KiCad Schematic | open | GUI action; slice 2 gives the engine part. |
 | 11-dialogs.md:48, 138, 185 Import Settings, Choose Project to Import | open | GUI dialogs. |
@@ -101,8 +169,7 @@ Decision: the brief names `xtask/src/import_eagle.rs`. The harness serves all im
 
 ## Remaining
 
-1. Slice 2: `eeschema/sch_io/eagle/sch_io_eagle.cpp` (schematic and symbol libraries), the schematic structs of
-   `eagle_parser.cpp`, `bus_entry_needed`; gate against `kicad-cli sch upgrade` where the CLI reads Eagle.
-2. Footprint libraries (`.lbr`): `cacheLib`, `FootprintEnumerate`, `FootprintLoad`; port `test_eagle_lbr_import.cpp`
-   (against `qa/data/pcbnew/plugins/eagle/lbr/SparkFun-GPS.pretty`) and the `UserLayerMapping` test case.
-3. The GUI and project-import rows above.
+1. Slice 2 follow-up: module instances (`loadModuleInstance`), when a corpus file has one; the import as an engine
+   command that writes the pages, the library, and the library table.
+2. Slice 3: the project import (`kicad/import_proj.cpp`, `import_project.cpp`) as an engine command.
+3. The GUI rows above.

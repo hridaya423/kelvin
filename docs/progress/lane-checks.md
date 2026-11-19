@@ -51,11 +51,15 @@ Scope done: erc pass 4 (`erc.md`, section "Pass 4"). Gate 11 at `a51bba83`: `erc
 
 Other gates at `d2aaaf0d`: tests engine library 1,234 passed, 0 failed, 2 ignored, all other binaries passed; `sch-roundtrip` 689 identical, 0 different, 0 errors, 2 rejected as newer; `cargo xtask rule-editor` 54 files, KiCad as loaded 50 / 4, every rule edited 43 / 11, Kelvin as loaded 53 / 1.
 
+drc-rule-editor slice 2 (lane brief scope 5): `hole_size` rules show read-only and save unchanged, and the footer names rules that the save merges (both in the stream's slice 2, merged at step 0). Snapshots judged: `D:/kelvin/snaps/checks/round3-rule-editor-hole-size.png` (read-only rule text and notice), `round3-rule-editor-merge.png` (the `mains1` notice), `round3-rule-editor-group.png` (the group header table). Polish items seen: the tree does not scroll a rule that a scene selects into view; the value fields of two condition rows have different widths. Ledger: the action and the group header rows done; the dialog (Show Matches), the rule panel (syntax help) and the base dialog (move up and down) partial.
+
+`drc-compare` at `6ae3c562` (dev-next merged): 301 boards equal, 0 different, 6 without an oracle, 0 errors; every per-type count equals the `2db36af4` record. 9.2 minutes.
+
 Next steps:
 
 1. `properties-sweep` result (running, files up to 10 MB) into `properties-2.md`.
-2. Release build; `drc-compare` on the merged head, `pcb-roundtrip`, `core-fuzz`; the `06-drc.md` notes if the numbers are equal.
-3. drc-rule-editor slice 2: one judged `--snap` PNG of the dialog, the ledger rows of the dialog and panels, report.
+2. `pcb-roundtrip`, `roundtrip kicad_pcb`, `core-fuzz`, `connectivity-compare`.
+3. ui-checks when the orchestrator says that slice 2 of app-wire is on dev-next.
 
 ## Last report
 

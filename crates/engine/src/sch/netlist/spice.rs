@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/netlist_exporters/netlist_exporter_spice.cpp.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::io::Write;
 use std::path::PathBuf;
 
 use crate::font::markup;
@@ -12,6 +13,7 @@ use crate::sch::lib_symbol::{LibItem, LibSymbol};
 use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
 use crate::sim::generator::{SpiceGenerator, SpiceItem};
+use crate::sim::ibis::ibis_device;
 use crate::sim::lib_mgr::{SimLibMgr, SymbolModelInput, sim_environment};
 use crate::sim::migrate::tokenize;
 use crate::sim::model::{Kind, SIM_NODES_FORMAT_FIELD, SIM_PINS_FIELD, SimField, SimModel, get_field_value};
@@ -67,19 +69,31 @@ pub struct SpiceExporter<'n, 'a> {
     pub reporter: Reporter,
 }
 
-/// `PATHS::GetUserCachePath()`.
+/// `PATHS::GetUserCachePath()`: `KICAD_CACHE_HOME` or the platform's cache directory, then `KiCad/10.0`.
 fn user_cache_path() -> PathBuf {
-    if let Some(dir) = std::env::var_os("KICAD_CACHE_HOME") {
-        return PathBuf::from(dir);
+    let home = || PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let base = match std::env::var_os("KICAD_CACHE_HOME").filter(|dir| !dir.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None if cfg!(windows) => PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()),
+        None if cfg!(target_os = "macos") => home().join("Library/Caches"),
+        None => std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".cache")),
+    };
+    base.join(if cfg!(any(windows, target_os = "macos")) { "KiCad" } else { "kicad" }).join("10.0")
+}
+
+/// The IBIS cache directory of `ReadSchematicAndLibraries`, made if missing and emptied of `*.cache` files; `None`
+/// when it cannot be made.
+fn prepare_ibis_cache() -> Option<PathBuf> {
+    let cache_dir = user_cache_path().join("ibis");
+    if !cache_dir.is_dir() {
+        std::fs::create_dir_all(&cache_dir).ok()?;
     }
-    if cfg!(windows) {
-        PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("KiCad").join("10.0")
-    } else {
-        let base = std::env::var_os("XDG_CACHE_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache"));
-        base.join("kicad").join("10.0")
+    for entry in std::fs::read_dir(&cache_dir).ok()?.flatten() {
+        if entry.path().extension().is_some_and(|extension| extension.eq_ignore_ascii_case("cache")) {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
+    Some(cache_dir)
 }
 
 /// `NETLIST_EXPORTER_SPICE::ConvertToSpiceMarkup`.
@@ -298,6 +312,9 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         let mut ref_names = HashSet::new();
         let mut nc_counter = 1;
         let mut references_found = HashSet::new();
+        if prepare_ibis_cache().is_none() {
+            return;
+        }
         for sheet in self.sheet_list() {
             for s in self.n.sheet_symbols(sheet) {
                 let Some(lib) = self.n.find_next_symbol(&mut references_found, s, sheet) else { continue };
@@ -361,7 +378,14 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
                 }
             }
             Kind::Ibis(_) => {
-                let cache = user_cache_path().join("ibis").join(format!("{reference}.cache"));
+                let cache_dir = user_cache_path().join("ibis");
+                let cache = cache_dir.join(format!("{reference}.cache"));
+                let cache_file = std::fs::File::create(&cache);
+                let cache_filepath = format!("{}{}", cache_dir.to_string_lossy(), std::path::MAIN_SEPARATOR);
+                let model_data = ibis_device(&model, &item, &self.lib_mgr, &cache_filepath, &mut self.reporter)?;
+                if let Ok(mut cache_file) = cache_file {
+                    let _ = cache_file.write_all(model_data.as_bytes());
+                }
                 self.raw_includes.insert(cache.to_string_lossy().into_owned());
             }
             _ => {}

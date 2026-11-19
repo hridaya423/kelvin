@@ -17,7 +17,6 @@ use crate::router::pns_topology_dp::TuningBoardItems;
 pub trait RouterIface {
     fn sync_world(&self, world: &mut World<'_>, node: NodeId);
 
-    /// `AddItem`: the board item made for `item`, which `ROUTER::CommitRouting` makes its parent.
     fn add_item(&self, item: ItemRef<'_>) -> Option<BoardItemRef>;
 
     fn update_item(&self, item: ItemRef<'_>);

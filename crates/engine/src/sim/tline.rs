@@ -33,7 +33,6 @@ pub fn param_infos(model_type: Type) -> Vec<Arc<ParamInfo>> {
     }
 }
 
-/// `SPICE_GENERATOR_TLINE::ModelLine`.
 pub fn model_line(generator: &SpiceGenerator, item: &SpiceItem) -> String {
     let model = generator.model;
     let (mut r, mut l, mut g, mut c, mut len) = ("0".to_string(), "0".to_string(), "0".to_string(), "0".to_string(), "1".to_string());

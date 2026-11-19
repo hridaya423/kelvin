@@ -33,7 +33,6 @@ fn wire(id: &str, x: i32) -> String {
     format!("(wire (pts (xy {x} 0) (xy {x} 10)) (stroke (width 0) (type default)) (uuid \"{id}\"))")
 }
 
-/// An engine with two wires and a label, added as one undo entry.
 fn engine(name: &str) -> Engine {
     let mut engine = Engine::open(&scratch(name)).unwrap();
     let text = format!(
@@ -199,7 +198,6 @@ const FOOTPRINT: &str = "bbbbbbbb-0000-4000-8000-000000000001";
 const PAD: &str = "bbbbbbbb-0000-4000-8000-000000000002";
 const TRACK: &str = "bbbbbbbb-0000-4000-8000-000000000003";
 
-/// An engine on a board that holds one footprint with one pad.
 fn board(name: &str) -> Engine {
     let dir = std::env::temp_dir().join(format!("kelvin-core-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

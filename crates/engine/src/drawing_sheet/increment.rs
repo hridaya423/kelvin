@@ -23,7 +23,6 @@ fn trailing_run(text: &[u8]) -> (usize, Part) {
 
 const ALPHABET: &[u8; 26] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-/// `IndexFromAlphabetic`: A is 0, Z is 25, AA is 26.
 fn index_from_alphabetic(text: &str) -> i64 {
     let last = text.len() - 1;
     text.bytes()
@@ -35,8 +34,6 @@ fn index_from_alphabetic(text: &str) -> i64 {
         .sum()
 }
 
-/// `AlphabeticFromIndex( aN, alphabet, true )`. KiCad reads before the alphabet for an index
-/// that has a zero digit in a tens column (676 gives `ZA`); no result exists there.
 fn alphabetic_from_index(mut n: i64) -> Option<String> {
     let mut digits = Vec::new();
     let mut first_round = true;
@@ -76,9 +73,6 @@ fn increment_part(part: &str, kind: Part, delta: i32) -> Option<String> {
     }
 }
 
-/// `STRING_INCREMENTER::Increment`: steps the letter or number part `right_index` places from the right of `text`
-/// (0 for the rightmost) by `delta`, carrying within its own type. `None` when that part does not exist or cannot be
-/// stepped.
 pub fn increment_string(text: &str, delta: i32, right_index: usize) -> Option<String> {
     let bytes = text.as_bytes();
     let mut end = bytes.len();

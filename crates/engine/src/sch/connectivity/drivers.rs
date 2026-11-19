@@ -12,7 +12,6 @@ use super::graph::{ConnectionGraph, Priority, SgId, wx_less};
 use super::items::{ItemId, ItemType, default_net_name};
 
 impl<'a> ConnectionGraph<'a> {
-    /// `CONNECTION_SUBGRAPH::GetDriverPriority`.
     pub fn driver_priority(&self, driver: Option<ItemId>) -> Priority {
         let Some(driver) = driver else { return Priority::None };
         let item = &self.table.items[driver];
@@ -44,7 +43,6 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    /// `CONNECTION_SUBGRAPH::driverName`.
     fn driver_name(&self, sg: SgId, item: ItemId) -> String {
         let subgraph = &self.subgraphs[sg];
         let g = &self.table.items[item];
@@ -59,7 +57,6 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    /// `CONNECTION_SUBGRAPH::GetNameForDriver`.
     pub fn name_for_driver(&mut self, sg: SgId, item: ItemId) -> String {
         let g = &self.table.items[item];
         if g.is_label() && !g.text.contains("${") {
@@ -73,7 +70,6 @@ impl<'a> ConnectionGraph<'a> {
         name
     }
 
-    /// `CONNECTION_SUBGRAPH::ResolveDrivers`.
     pub(super) fn resolve_drivers(&mut self, sg: SgId) -> bool {
         let mut highest = Priority::Invalid;
         let mut candidates: Vec<ItemId> = Vec::new();
@@ -126,7 +122,6 @@ impl<'a> ConnectionGraph<'a> {
         self.subgraphs[sg].driver.is_some()
     }
 
-    /// `candidate_cmp` of `ResolveDrivers`. The names of all candidates are in the cache before the sort.
     fn candidate_less(&self, sg: SgId, sheet: usize, a: ItemId, b: ItemId) -> bool {
         let ac = self.connection(a, sheet).expect("a driver has a connection");
         let bc = self.connection(b, sheet).expect("a driver has a connection");
@@ -174,7 +169,6 @@ impl<'a> ConnectionGraph<'a> {
         wx_less(&a_name, &b_name)
     }
 
-    /// `CONNECTION_GRAPH::resolveAllDrivers`.
     pub(super) fn resolve_all_drivers(&mut self) {
         let dirty: Vec<SgId> = (0..self.subgraphs.len()).filter(|&sg| self.subgraphs[sg].dirty).collect();
         for sg in dirty {

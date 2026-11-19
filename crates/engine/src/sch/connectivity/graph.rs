@@ -16,7 +16,6 @@ use super::items::{GraphItem, ItemId, ItemTable, ItemType, default_net_name, is_
 
 pub type SgId = usize;
 
-/// `DANGLING_END_T`, in its order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum EndType {
     Wire,
@@ -42,7 +41,6 @@ pub enum Priority {
     Global,
 }
 
-/// A `CONNECTION_SUBGRAPH`.
 #[derive(Debug, Clone, Default)]
 pub struct Subgraph {
     pub dirty: bool,
@@ -87,7 +85,6 @@ pub fn map_entry<K: PartialEq + Copy, V: Default>(map: &mut Vec<(K, V)>, key: K)
     &mut map[at].1
 }
 
-/// The `CONNECTION_GRAPH` after `Recalculate`.
 pub struct ConnectionGraph<'a> {
     pub design: &'a Design<'a>,
     pub table: ItemTable,
@@ -106,22 +103,18 @@ pub struct ConnectionGraph<'a> {
     local_label_cache: BTreeMap<(usize, String), Vec<SgId>>,
     pub net_name_to_subgraphs: HashMap<String, Vec<SgId>>,
     item_to_subgraph: HashMap<ItemId, Vec<SgId>>,
-    /// `m_net_code_to_subgraphs_map`.
     pub net_map: StlUnorderedMap<(String, i32), Vec<SgId>>,
     last_net_code: i32,
     pub(super) last_bus_code: i32,
     last_subgraph_code: i64,
-    /// The item indices of each screen in the order of `SCH_SCREEN::Items()`.
     pub item_orders: Vec<Vec<usize>>,
 }
 
-/// `std::hash<NET_NAME_CODE_CACHE_KEY>`.
 fn net_name_code_hash(key: &(String, i32)) -> u64 {
     hash_wstring(&key.0) ^ hash_int(key.1).wrapping_mul(19937)
 }
 
 impl<'a> ConnectionGraph<'a> {
-    /// `CONNECTION_GRAPH::Recalculate( aSheetList, true )` over the design's sheets in their order.
     pub fn recalculate(
         design: &'a Design<'a>,
         table: ItemTable,
@@ -168,7 +161,6 @@ impl<'a> ConnectionGraph<'a> {
         &self.table.items[id]
     }
 
-    /// `CONNECTION_GRAPH::GetSubgraphForItem`: the subgraph registered last for the item, or the one that absorbed it.
     pub fn subgraph_for_item(&self, item: ItemId) -> Option<SgId> {
         let mut sg = *self.item_to_subgraph.get(&item)?.last()?;
         while self.subgraphs[sg].absorbed {
@@ -177,13 +169,10 @@ impl<'a> ConnectionGraph<'a> {
         Some(sg)
     }
 
-    /// `m_global_label_cache.count( aName ) || m_local_label_cache.count( { aSheet, aLocalName } )`.
     pub(super) fn label_cache_has(&self, name: &str, sheet: usize, local_name: &str) -> bool {
         self.global_label_cache.contains_key(name) || self.local_label_cache.contains_key(&(sheet, local_name.to_string()))
     }
 
-    /// A junction on a bus takes the bus junction layer in the first connectivity pass of a load, before the pass
-    /// whose result is used.
     fn mark_bus_junctions(&mut self) {
         let junctions: Vec<ItemId> = (0..self.table.items.len()).filter(|&id| self.table.items[id].ty == ItemType::Junction).collect();
         for id in junctions {
@@ -193,7 +182,6 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    /// The items of a sheet's screen in `Items()` order.
     fn sheet_items(&self, sheet: usize) -> Vec<usize> {
         let screen = self.design.sheet_screen(sheet);
         self.item_orders[self.design.sheets[sheet].screen]
@@ -219,7 +207,6 @@ impl<'a> ConnectionGraph<'a> {
         self.table.items[item].ty != ItemType::Notes
     }
 
-    /// `SCH_ITEM::InitializeConnection`.
     fn initialize_connection(&mut self, item: ItemId, sheet: usize) -> ConnId {
         let conn = match self.connection(item, sheet) {
             Some(conn) => {
@@ -267,7 +254,6 @@ impl<'a> ConnectionGraph<'a> {
         self.table.items.iter().enumerate().filter(move |(_, item)| item.screen == screen).map(|(id, _)| id)
     }
 
-    /// `SCH_SCREEN::GetBus( aPosition )`: the first bus line that the point hits, with an accuracy of one unit.
     pub(super) fn get_bus(&self, screen: usize, point: V2) -> Option<ItemId> {
         self.screen_item_ids(screen).find(|&id| {
             let item = &self.table.items[id];
@@ -275,7 +261,6 @@ impl<'a> ConnectionGraph<'a> {
         })
     }
 
-    /// `SCH_SCREEN::GetBusesAndWires( aPosition, true )`.
     fn buses_and_wires_through(&self, screen: usize, point: V2) -> Vec<ItemId> {
         self.screen_item_ids(screen)
             .filter(|&id| {
@@ -302,7 +287,6 @@ impl<'a> ConnectionGraph<'a> {
         self.conns.set_driver(conn, driver, kind);
     }
 
-    /// `CONNECTION_GRAPH::updateItemConnectivity`.
     fn update_item_connectivity(&mut self, sheet: usize, entries: &[usize]) {
         let screen_index = self.design.sheets[sheet].screen;
         let screen = self.design.screen(screen_index);
@@ -375,8 +359,6 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    /// `SCH_SCREEN::TestDanglingEnds( &aSheet )`, for the connections that `SCH_LABEL_BASE::UpdateDanglingState` adds
-    /// for labels and sheet pins.
     fn test_dangling_ends(&mut self, sheet: usize) {
         let screen_index = self.design.sheets[sheet].screen;
         let screen = self.design.screen(screen_index);
@@ -462,7 +444,6 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    /// `CONNECTION_GRAPH::updateSymbolConnectivity`.
     fn update_symbol_connectivity(
         &mut self,
         sheet: usize,
@@ -524,7 +505,6 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    /// `CONNECTION_GRAPH::updateGenericItemConnectivity`.
     fn update_generic_item_connectivity(&mut self, sheet: usize, item: ItemId, connection_map: &mut BTreeMap<V2, Vec<ItemId>>) {
         let points = self.table.items[item].connection_points();
         self.clear_connected_items(item, sheet);
@@ -541,7 +521,6 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    /// `CONNECTION_GRAPH::buildItemSubGraphs`.
     fn build_item_subgraphs(&mut self) {
         let items = self.m_items.clone();
         for item in items {
@@ -594,7 +573,6 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    /// The `get_items` filter of `buildItemSubGraphs`.
     fn get_items(&mut self, item: ItemId, sheet: usize) -> bool {
         let conn = self.get_or_init_connection(item, sheet);
         let unique = !self.candidate[item];
@@ -606,7 +584,6 @@ impl<'a> ConnectionGraph<'a> {
         unique && conn.is_some_and(|conn| self.conns.get(conn).subgraph_code == 0)
     }
 
-    /// `CONNECTION_SUBGRAPH::AddItem`.
     pub(super) fn add_item(&mut self, sg: SgId, item: ItemId) {
         let subgraph = &mut self.subgraphs[sg];
         subgraph.items.insert(item);
@@ -624,7 +601,6 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    /// `CONNECTION_GRAPH::collectAllDriverValues`.
     fn collect_all_driver_values(&mut self) {
         for sg in self.driver_subgraphs.clone() {
             let conn = self.subgraphs[sg].driver_connection.expect("a driven subgraph has a driver connection");
@@ -659,7 +635,6 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    /// `CONNECTION_GRAPH::generateGlobalPowerPinSubGraphs`.
     fn generate_global_power_pin_subgraphs(&mut self) {
         let mut pins = self.global_power_pins.clone();
         let key = |graph: &ConnectionGraph, (sheet, pin): (usize, ItemId)| {
@@ -717,12 +692,10 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    /// `m_net_code_to_subgraphs_map[ key ].push_back( aSubgraph )`.
     pub(super) fn net_map_push(&mut self, key: (String, i32), sg: SgId) {
         self.net_map.entry(key, Vec::new).push(sg);
     }
 
-    /// `CONNECTION_GRAPH::generateBusAliasMembers`.
     fn generate_bus_alias_members(&mut self) {
         let mut new_subgraphs = Vec::new();
         for sg in self.driver_subgraphs.clone() {
@@ -760,7 +733,6 @@ impl<'a> ConnectionGraph<'a> {
         self.driver_subgraphs.extend(new_subgraphs);
     }
 
-    /// `CONNECTION_SUBGRAPH::GetAllBusLabels`.
     fn all_bus_labels(&self, sg: SgId) -> Vec<ItemId> {
         let sheet = self.subgraphs[sg].sheet;
         self.subgraphs[sg]
@@ -774,7 +746,6 @@ impl<'a> ConnectionGraph<'a> {
             .collect()
     }
 
-    /// `CONNECTION_SUBGRAPH::GetNetName`.
     pub fn subgraph_net_name(&self, sg: SgId) -> String {
         let subgraph = &self.subgraphs[sg];
         let Some(driver) = subgraph.driver else { return String::new() };
@@ -829,7 +800,6 @@ impl<'a> ConnectionGraph<'a> {
     }
 }
 
-/// `wxString::operator<`: a comparison of UTF-16 code units.
 pub fn wx_less(a: &str, b: &str) -> bool {
     wx_cmp(a, b).is_lt()
 }

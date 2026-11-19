@@ -181,9 +181,6 @@ impl<T: MinOptMaxValue> MinOptMax<T> {
     }
 }
 
-/// What the caller supplies to compile an expression: the item and function resolver, and the environment of the
-/// preflight context. The board resolver of a later task implements it; `PCBEXPR_UCODE::CreateVarRef` and
-/// `CreateFuncCall` are the two methods of `Resolver`.
 pub trait ExprHost<F: EnvFamily> {
     fn resolver(&self) -> Box<dyn Resolver<F>>;
     fn preflight_env(&self) -> F::Env<'_>;
@@ -256,7 +253,6 @@ impl<F: EnvFamily> DrcRuleCondition<F> {
         }
     }
 
-    /// `DRC_RULE_CONDITION::HasGeometryDependentFunctions`.
     pub fn has_geometry_dependent_functions(&self) -> bool {
         self.ucode.as_ref().is_some_and(|ucode| ucode.resolver().has_geometry_dependent_functions())
     }
@@ -307,7 +303,6 @@ impl<F: EnvFamily> DrcConstraint<F> {
         self.options >> option as u8 & 1 == 1
     }
 
-    /// The option bits, as `DRC_CONSTRAINT::SetOptionsFromOther` copies them.
     pub fn options(&self) -> u8 {
         self.options
     }
@@ -364,7 +359,6 @@ pub fn is_component_class_selector(token: &str) -> bool {
     token.to_uppercase().starts_with("CLASS:")
 }
 
-/// Port of `PCBEXPR_EVALUATOR::Evaluate`. A compile failure leaves the result 0 and the units at `Mm`.
 pub struct ExprEvaluator<F: EnvFamily> {
     pub result: i32,
     pub units: EdaUnits,

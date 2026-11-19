@@ -26,7 +26,6 @@ impl ConnectionGraph<'_> {
         sg
     }
 
-    /// `CONNECTION_GRAPH::processSubGraphs`.
     pub(super) fn process_subgraphs(&mut self) {
         for sg in self.driver_subgraphs.clone() {
             let sheet = self.subgraphs[sg].sheet;
@@ -210,7 +209,6 @@ impl ConnectionGraph<'_> {
         }
     }
 
-    /// `CONNECTION_GRAPH::getDefaultConnection`.
     fn get_default_connection(&mut self, item: ItemId, sg: SgId) -> Option<ConnId> {
         let g = &self.table.items[item];
         let wanted = match g.ty {
@@ -228,7 +226,6 @@ impl ConnectionGraph<'_> {
         Some(c)
     }
 
-    /// `CONNECTION_SUBGRAPH::Absorb`.
     fn absorb(&mut self, sg: SgId, other: SgId) {
         let (sheet, code) = (self.subgraphs[sg].sheet, self.subgraphs[sg].code);
         for item in self.subgraphs[other].items.clone() {
@@ -266,7 +263,6 @@ impl ConnectionGraph<'_> {
         }
     }
 
-    /// `CONNECTION_SUBGRAPH::UpdateItemConnections`.
     fn update_item_connections(&mut self, sg: SgId) {
         let Some(driver_conn) = self.subgraphs[sg].driver_connection else { return };
         let sheet = self.subgraphs[sg].sheet;
@@ -279,7 +275,6 @@ impl ConnectionGraph<'_> {
         }
     }
 
-    /// The steps of `CONNECTION_GRAPH::buildConnectionGraph` after `processSubGraphs`.
     pub(super) fn finish_connection_graph(&mut self) {
         let subgraphs = &self.subgraphs;
         self.driver_subgraphs.retain(|&sg| !subgraphs[sg].absorbed);
@@ -321,8 +316,6 @@ impl ConnectionGraph<'_> {
         self.refill_net_map_as_the_second_load_pass(&keys);
     }
 
-    /// `LoadSchematic` recalculates the graph twice, and `Reset` keeps the bucket count of the map, so the map that
-    /// the ERC and the exporters read was filled with the bucket count that the first pass left.
     fn refill_net_map_as_the_second_load_pass(&mut self, keys: &[((String, i32), SgId)]) {
         for _ in 0..2 {
             self.net_map.clear();
@@ -478,7 +471,6 @@ impl ConnectionGraph<'_> {
         }
     }
 
-    /// `updateItemConnectionsTask` of `buildConnectionGraph`.
     fn update_item_connections_task(&mut self, sg: SgId) {
         let conn = self.driver_conn(sg);
         let (sheet, driver) = (self.subgraphs[sg].sheet, self.subgraphs[sg].driver);
@@ -511,7 +503,6 @@ impl ConnectionGraph<'_> {
         }
     }
 
-    /// `CONNECTION_GRAPH::recacheSubgraphName`.
     fn recache_subgraph_name(&mut self, sg: SgId, old_name: &str) {
         if let Some(list) = self.net_name_to_subgraphs.get_mut(old_name) {
             list.retain(|&s| s != sg);
@@ -520,7 +511,6 @@ impl ConnectionGraph<'_> {
         self.net_name_to_subgraphs.entry(name).or_default().push(sg);
     }
 
-    /// `CONNECTION_GRAPH::matchBusMember`.
     fn match_bus_member(&self, bus: ConnId, search: ConnId) -> Option<ConnId> {
         if !self.conns.is_bus(bus) {
             return None;
@@ -557,7 +547,6 @@ impl ConnectionGraph<'_> {
         None
     }
 
-    /// `CONNECTION_GRAPH::propagateToNeighbors`.
     pub(super) fn propagate_to_neighbors(&mut self, sg: SgId, force: bool) {
         let mut stale: Vec<ConnId> = Vec::new();
         if self.conns.is_bus(self.driver_conn(sg)) {
@@ -643,7 +632,6 @@ impl ConnectionGraph<'_> {
         best
     }
 
-    /// The `visit` step of `propagateToNeighbors`.
     fn visit(&mut self, parent: SgId, visited: &[SgId], search_list: &mut Vec<SgId>) {
         let parent_sheet = self.subgraphs[parent].sheet;
         for pin in self.subgraphs[parent].hier_pins.clone() {
@@ -693,7 +681,6 @@ impl ConnectionGraph<'_> {
         }
     }
 
-    /// The `propagate_bus_neighbors` step of `propagateToNeighbors`.
     fn propagate_bus_neighbors(&mut self, parent_graph: SgId, force: bool, stale: &mut Vec<ConnId>) {
         let mut sorted: Vec<ConnId> = self.subgraphs[parent_graph].bus_neighbors.iter().map(|(k, _)| *k).collect();
         sorted.sort_by(|&a, &b| wx_cmp(self.conns.name(a, false), self.conns.name(b, false)));

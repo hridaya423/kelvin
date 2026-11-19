@@ -1,8 +1,3 @@
-// The schematic gate of the PADS Logic plugin. `kicad-cli` imports no PADS Logic schematic, so each import gets the checks
-// of the Eagle schematic gate (`import_eagle::check_import`) and item counts from its source. The symbols are embedded in
-// the screens (library nickname `pads_import`), so the project library is empty. With `pdf`, `kicad-cli sch export pdf`
-// draws each private copy for a look.
-
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,8 +16,6 @@ use crate::import_eagle::{check_import, safe_name, ItemCounts};
 const CORPUS_DIR: &str = "kicad/qa/data/eeschema/plugins/pads";
 const LIBRARY_NAME: &str = "pads_import";
 
-/// The files whose import has a symbol with a backslash in its name. `LIB_ID` refuses that character, so KiCad's loader
-/// cannot read the page that its own importer writes: Kelvin and KiCad must both refuse it, with the same two messages.
 const KICAD_REFUSES_ITS_OUTPUT: &[&str] = &["issue23420_codepage_schematic.txt"];
 
 fn work_root() -> PathBuf {
@@ -53,8 +46,6 @@ pub fn run(args: &[&str]) -> ExitCode {
     }
 }
 
-/// The counts of each page that the source gives: the symbols whose `CAEDECAL` the part names (at least), the wire
-/// segments whose ends differ, and the tied dots. A multi-sheet file has a root page of sheet symbols first.
 fn source_counts(file: &Path) -> Result<Vec<(ItemCounts, bool)>, String> {
     let mut parser = PadsSchParser::new();
     if !parser.parse(file) {
@@ -86,10 +77,6 @@ fn round(value: f64) -> i64 {
     value.round() as i64
 }
 
-/// The loader gives each primary unit the identifier of its base reference, so two parts of one base reference share an
-/// identifier, and the readers of KiCad and Kelvin renumber the second on every read. A page with such identifiers is
-/// not a fixed point of save and read. It becomes one by one read, which the check then repeats. Returns the number of
-/// items that share an identifier.
 fn renumber_shared_identifiers(schematic: &mut Schematic) -> usize {
     let mut shared = 0;
     for index in 0..schematic.screens.len() {
@@ -105,8 +92,6 @@ fn renumber_shared_identifiers(schematic: &mut Schematic) -> usize {
     shared
 }
 
-/// The schematic gate: `check_import` on each import, line and junction counts equal to the source and symbol counts
-/// at least those of the source.
 fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
     let (mut passed, mut refused, mut failed) = (0, 0, 0);
     for file in corpus() {

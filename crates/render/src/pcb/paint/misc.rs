@@ -20,7 +20,6 @@ use super::{deps, ItemId, Painter, LOD_SHOW};
 use crate::pcb::color::ItemClass;
 use crate::pcb::layers::*;
 
-/// `PCB_PAINTER::Draw` for one view item on every one of its view layers.
 pub fn paint_item(painter: &mut Painter, item: ItemId) -> (Vec<Prim>, u8) {
     let board = painter.st.board;
     match item {
@@ -187,7 +186,6 @@ fn closed_loop(shape: &EdaShape, max_error: i32) -> Option<Vec<V2>> {
     }
 }
 
-/// Closed loops of the Edge.Cuts graphics: closed shapes as they are, open ones chained end to end within 0.02 mm.
 pub fn board_outline_loops(board: &Board, max_error: i32) -> Vec<Vec<V2>> {
     let mut shapes: Vec<&EdaShape> = Vec::new();
     for d in board.drawings.iter().chain(board.footprints.iter().flat_map(|f| f.drawings.iter())) {
@@ -244,7 +242,6 @@ fn contains(poly: &[V2], p: V2) -> bool {
     inside
 }
 
-/// Loops at even nesting depth are outlines; a loop at odd depth is a hole of the loop that holds it.
 pub fn nest_loops(loops: Vec<Vec<V2>>) -> Vec<(Vec<V2>, Vec<Vec<V2>>)> {
     let depth: Vec<usize> = loops
         .iter()

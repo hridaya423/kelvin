@@ -5,7 +5,6 @@
 const LEAF_MAX_SIZE: usize = 10;
 const DIMS: usize = 2;
 
-/// `L2_Simple_Adaptor::accum_dist`.
 fn accum_dist(a: f64, b: f64) -> f64 {
     (a - b) * (a - b)
 }
@@ -24,7 +23,6 @@ enum Node {
     Split { divfeat: usize, divlow: f64, divhigh: f64, child1: usize, child2: usize },
 }
 
-/// A k-d tree over points in the plane, searched by squared Euclidean distance.
 #[derive(Debug)]
 pub struct KdTree2 {
     points: Vec<[f64; DIMS]>,
@@ -60,7 +58,6 @@ impl KnnResultSet {
 }
 
 impl KdTree2 {
-    /// `buildIndex` with one build thread.
     pub fn new(points: Vec<[f64; DIMS]>) -> KdTree2 {
         let size = points.len();
         let mut tree = KdTree2 { v_acc: (0..size).collect(), points, nodes: Vec::new(), root: None, root_bbox: BoundingBox::default() };
@@ -227,8 +224,6 @@ impl KdTree2 {
         (lim1, left)
     }
 
-    /// `knnSearch`: up to `num_closest` points, nearest first, as (index, squared distance). Of points at one distance,
-    /// the one that the search meets first comes first.
     pub fn knn_search(&self, query: [f64; DIMS], num_closest: usize) -> Vec<(usize, f64)> {
         let mut result = KnnResultSet { indices: Vec::new(), dists: Vec::new(), capacity: num_closest };
         if let Some(root) = self.root {

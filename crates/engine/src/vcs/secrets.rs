@@ -85,22 +85,18 @@ mod platform {
     }
 }
 
-/// `KIPLATFORM::SECRETS::StoreSecret`.
 pub fn store_secret(service: &str, key: &str, secret: &str) -> bool {
     platform::store(service, key, secret)
 }
 
-/// `KIPLATFORM::SECRETS::GetSecret`.
 pub fn get_secret(service: &str, key: &str) -> Option<String> {
     platform::get(service, key)
 }
 
-/// `KIPLATFORM::SECRETS::DeleteSecret`.
 pub fn delete_secret(service: &str, key: &str) -> bool {
     platform::delete(service, key)
 }
 
-/// The user name of an address: `https://user@host/path` and `https://user:password@host/path` give `user`.
 fn user_of(url: &str) -> Option<&str> {
     let authority = url.split_once("://")?.1.split('/').next()?;
     let (userinfo, _) = authority.rsplit_once('@')?;
@@ -108,7 +104,6 @@ fn user_of(url: &str) -> Option<&str> {
     (!user.is_empty()).then_some(user)
 }
 
-/// The same address without its user information.
 fn without_user(url: &str) -> String {
     match (url.split_once("://"), user_of(url)) {
         (Some((scheme, rest)), Some(_)) => {
@@ -120,8 +115,6 @@ fn without_user(url: &str) -> String {
     }
 }
 
-/// `KIGIT_COMMON::GetPassword`: the stored secret of an HTTP address and its user name, found under the address as
-/// given and under the address without the user name. A local or SSH address has none here.
 pub(super) fn stored_login(url: &str) -> Option<(String, String)> {
     if conn_type(url) != ConnType::Https {
         return None;
@@ -131,16 +124,12 @@ pub(super) fn stored_login(url: &str) -> Option<(String, String)> {
     Some((user.to_string(), secret))
 }
 
-/// Git arguments and environment that answer the login of `url` with the stored secret: an empty `credential.helper`
-/// drops the helpers of the system, and a shell helper prints the user and the secret from the environment, so the
-/// secret is never on a command line.
 pub(super) fn login_arguments(url: &str) -> Option<(Vec<String>, Vec<(String, String)>)> {
     let (user, secret) = stored_login(url)?;
     let helper = r#"credential.helper=!f() { test "$1" = get && printf 'username=%s\npassword=%s\n' "$KELVIN_GIT_USER" "$KELVIN_GIT_SECRET"; }; f"#;
     Some((vec!["-c".into(), "credential.helper=".into(), "-c".into(), helper.into()], vec![("KELVIN_GIT_USER".into(), user), ("KELVIN_GIT_SECRET".into(), secret)]))
 }
 
-/// The address that a Git command talks to: the `clone` address, or the address of the remote that the command names.
 pub(super) fn address_of(git: &Git, args: &[&str]) -> Option<String> {
     match args {
         ["clone", "--", url, ..] => Some((*url).to_string()),

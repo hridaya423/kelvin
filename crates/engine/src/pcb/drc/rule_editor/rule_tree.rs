@@ -13,7 +13,6 @@ use super::rule_saver::DrcRuleSaver;
 use super::utils::{create_numeric_constraint_data, get_constraint_code, is_numeric_input_type};
 use crate::pcb::board::Board;
 
-/// A category or a constraint node of the tree, at its depth below the hidden root "Design Rules".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TreeNode {
     pub name: &'static str,
@@ -29,7 +28,6 @@ const fn constraint(name: &'static str, depth: usize, panel: ConstraintName) -> 
     TreeNode { name, depth, panel: Some(panel) }
 }
 
-/// `GetDefaultRuleTreeItems`, in the order the tree shows it.
 pub const DEFAULT_TREE: [TreeNode; 34] = [
     category("Electrical", 0),
     category("Clearance", 1),
@@ -67,12 +65,9 @@ pub const DEFAULT_TREE: [TreeNode; 34] = [
     constraint("Custom rule", 1, ConstraintName::CustomRule),
 ];
 
-/// Kelvin's nodes for the two panels that KiCad's tree lacks, after "Via style". They hold the loaded rules of those
-/// panels, read-only, and only when there are any.
 pub const READ_ONLY_NODES: [TreeNode; 2] =
     [constraint("Hole size", 2, ConstraintName::HoleSize), constraint("Minimum via diameter", 2, ConstraintName::MinimumViaDiameter)];
 
-/// One row of the shown tree.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TreeRow {
     pub depth: usize,
@@ -86,7 +81,6 @@ pub enum Target {
     Rule(usize),
 }
 
-/// A row of the group view (`PANEL_DRC_GROUP_HEADER`): rule type, rule name, comment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GroupRow {
     pub rule_type: &'static str,
@@ -94,7 +88,6 @@ pub struct GroupRow {
     pub comment: String,
 }
 
-/// The rules of the dialog in KiCad's node order, each with its node id.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RuleTree {
     pub mode: Mode,
@@ -106,7 +99,6 @@ pub fn is_read_only(panel: ConstraintName) -> bool {
     READ_ONLY_NODES.iter().any(|node| node.panel == Some(panel))
 }
 
-/// The data that `buildRuleTreeNode`'s factories make for a new rule of a panel.
 fn new_constraint_data(panel: ConstraintName, name: &str) -> ConstraintData {
     let kind = match panel {
         ConstraintName::ViaStyle => ConstraintKind::ViaStyle(ViaStyle::default()),
@@ -129,7 +121,6 @@ fn new_constraint_data(panel: ConstraintName, name: &str) -> ConstraintData {
 }
 
 impl RuleTree {
-    /// `LoadExistingRules`. In `Mode::Kelvin` a rule whose panel has no node of KiCad's tree stays, read-only.
     pub fn load(entries: Vec<LoadedPanelEntry>, mode: Mode) -> RuleTree {
         let nodes = match mode {
             Mode::KiCad => load_existing_rules(entries),
@@ -139,7 +130,6 @@ impl RuleTree {
         RuleTree { mode, rules: nodes.into_iter().enumerate().collect(), next_id }
     }
 
-    /// The nodes of the tree: KiCad's, and in `Mode::Kelvin` the read-only nodes that hold a rule.
     pub fn nodes(&self) -> Vec<TreeNode> {
         let mut nodes = DEFAULT_TREE.to_vec();
         let via_style = nodes.iter().position(|node| node.panel == Some(ConstraintName::ViaStyle)).expect("the tree has a via style node");
@@ -156,7 +146,6 @@ impl RuleTree {
         self.rules.iter_mut().find(|(rule_id, _)| *rule_id == id).map(|(_, rule)| rule)
     }
 
-    /// The node that holds a panel's rules.
     pub fn node_of(&self, panel: ConstraintName) -> Option<TreeNode> {
         self.nodes().into_iter().find(|node| node.panel == Some(panel))
     }
@@ -165,8 +154,6 @@ impl RuleTree {
         self.rules.iter().filter(move |(_, rule)| rule.panel_type == panel)
     }
 
-    /// The shown rows. `filterRuleTree`: with a filter, a row shows when its text holds the filter, ignoring case, or a
-    /// row below it shows.
     pub fn rows(&self, filter: &str) -> Vec<TreeRow> {
         let filter = filter.to_lowercase();
         let mut rows = Vec::new();
@@ -189,7 +176,6 @@ impl RuleTree {
         rows.into_iter().zip(keep).filter_map(|(row, kept)| kept.then_some(row)).collect()
     }
 
-    /// `collectChildRuleNodes` for the group view: the rules below a node, as rows with the name of their constraint.
     pub fn group_rows(&self, node: Option<TreeNode>) -> Vec<GroupRow> {
         let nodes = self.nodes();
         let start = node.and_then(|wanted| nodes.iter().position(|n| *n == wanted));
@@ -217,8 +203,6 @@ impl RuleTree {
         DEFAULT_TREE.iter().any(|node| node.name == name) || self.rules.iter().any(|(_, rule)| rule.data.base.rule_name == name)
     }
 
-    /// `buildRuleTreeNode`: a new rule of a panel, named after its constraint node, or after `base_name`, with the
-    /// first free number.
     pub fn add_rule(&mut self, panel: ConstraintName, base_name: Option<&str>) -> usize {
         let base = base_name.map(str::to_string).or_else(|| self.node_of(panel).map(|node| node.name.to_string())).unwrap_or_default();
         let mut name = format!("{base} 1");
@@ -233,8 +217,6 @@ impl RuleTree {
         id
     }
 
-    /// `DuplicateRule`: a new rule after the name of the source without its number, with the source's data
-    /// (`CopyFrom` keeps the new name and the new flag).
     pub fn duplicate(&mut self, id: usize) -> Option<usize> {
         let source = self.rule(id)?.clone();
         let mut base_name = source.data.base.rule_name.as_str();
@@ -252,23 +234,18 @@ impl RuleTree {
         Some(new_id)
     }
 
-    /// `deleteTreeNodeData`.
     pub fn remove(&mut self, id: usize) {
         self.rules.retain(|(rule_id, _)| *rule_id != id);
     }
 
-    /// `validateRuleName`: no other rule has the name.
     pub fn validate_rule_name(&self, id: usize, name: &str) -> bool {
         !self.rules.iter().any(|(rule_id, rule)| *rule_id != id && rule.data.base.rule_name == name)
     }
 
-    /// `collectModifiedRules`: the new rules and the edited ones.
     pub fn modified_rules(&self) -> Vec<&RuleNode> {
         self.rules.iter().map(|(_, rule)| rule).filter(|rule| rule.data.base.is_new || rule.data.base.was_edited).collect()
     }
 
-    /// `validateAllRules`: the errors of each saved rule by name, and an error for a name whose rules on the same layers
-    /// have different conditions.
     pub fn validate_all_rules(&self) -> BTreeMap<String, String> {
         let mut errors = BTreeMap::new();
         let mut rule_conditions: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
@@ -296,8 +273,6 @@ impl RuleTree {
         errors
     }
 
-    /// The names under which the saver writes rules as one that the file holds apart: entries with one name, condition
-    /// and layer scope that came from different rules of the file, or that a new rule joined.
     pub fn merged_names(&self) -> Vec<String> {
         let mut groups: BTreeMap<(&str, &str, &str), Vec<&RuleNode>> = BTreeMap::new();
         for (_, rule) in &self.rules {
@@ -316,7 +291,6 @@ impl RuleTree {
             .collect()
     }
 
-    /// `SaveRulesToFile`: the text the saver writes for the rules.
     pub fn text(&self, board: Option<&Board>) -> String {
         let nodes: Vec<RuleNode> = self.rules.iter().map(|(_, rule)| rule.clone()).collect();
         DrcRuleSaver::new().generate_rules_text(&rules_to_save(&nodes), board)

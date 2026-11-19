@@ -51,7 +51,6 @@ impl Draft {
         Draft { layers }
     }
 
-    /// `LAYER_PROPERTIES_GRID_TABLE::SetValue`: an edited cell gives the layer an offset; an untouched row keeps none.
     pub fn args(&self, units: EdaUnits) -> Value {
         let layers: Vec<Value> = self
             .layers

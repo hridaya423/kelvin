@@ -161,7 +161,6 @@ fn post_machining_compare(a: &PostMachining, b: &PostMachining) -> i32 {
     0
 }
 
-/// `PADSTACK::Compare`. A different layer set returns the `bool` of `Seq() < Seq()`, as KiCad does.
 fn padstack_compare(a: &Padstack, b: &Padstack) -> i32 {
     test!(mode_index(a.mode), mode_index(b.mode));
     if a.layer_set != b.layer_set {
@@ -208,7 +207,6 @@ fn attribute_index(attribute: PadAttrib) -> i32 {
     }
 }
 
-/// `PAD::Compare`.
 pub fn pad_compare(a: &Pad, b: &Pad) -> i32 {
     test!(attribute_index(a.attribute), attribute_index(b.attribute));
     padstack_compare(&a.padstack, &b.padstack)

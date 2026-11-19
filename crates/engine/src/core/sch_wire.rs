@@ -18,16 +18,12 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::CommandError;
 
-/// What `SCH_COMMIT::pushSchEdit` hands to `RecalculateConnections`: no cleanup, a cleanup of the edited screens, or a
-/// cleanup of every screen of the hierarchy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Cleanup {
     Local(BTreeSet<DocId>),
     Global,
 }
 
-/// The commit's part after the commands: the cleanup that `pushSchEdit` asks `RecalculateConnections` for. KiCad
-/// cleans the current screen; a command here may edit several screens, and each edited screen is cleaned.
 pub(super) fn push_hook(commit: &mut Commit) -> Result<(), CommandError> {
     let Some(scope) = cleanup_scope(commit) else { return Ok(()) };
     let docs: Vec<DocId> = match scope {
@@ -44,7 +40,6 @@ pub(super) fn push_hook(commit: &mut Commit) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `updateConnectivityFlag` over the commit's changes.
 fn cleanup_scope(commit: &Commit) -> Option<Cleanup> {
     let mut local = BTreeSet::new();
     for (doc, before, after) in commit.touched() {
@@ -73,8 +68,6 @@ fn cleanup_scope(commit: &Commit) -> Option<Cleanup> {
     (!local.is_empty()).then_some(Cleanup::Local(local))
 }
 
-/// `HasConnectivityChanges` of each item kind. A symbol counts as changed: KiCad also reports a change when any of its
-/// pins is dangling, which the commit does not track.
 fn has_connectivity_changes(old: &SchItem, new: &SchItem) -> bool {
     match (old, new) {
         (SchItem::Symbol(_), SchItem::Symbol(_)) => true,
@@ -118,9 +111,6 @@ fn screen_is_junction(commit: &Commit, doc: DocId, point: V2) -> bool {
     wires::is_junction(&screen.items, &screen.lib_symbols, point)
 }
 
-/// `SCHEMATIC::CleanUp`: junctions that no confluence allows go, a second junction or no-connect at one place goes,
-/// and wires and buses lose their null segments, their duplicates and their collinear overlaps. KiCad visits the
-/// junctions and no-connects in R-tree order; the port visits them in item order.
 pub fn clean_up(commit: &mut Commit, doc: DocId) -> Result<(), CommandError> {
     let screen = commit.design().screen(doc);
     let mut junctions = Vec::new();
@@ -224,8 +214,6 @@ pub fn clean_up(commit: &mut Commit, doc: DocId) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `SCH_LINE_WIRE_BUS_TOOL::BreakSegment`: the segment ends at the point and a duplicate with a new identifier
-/// continues from it; the duplicate joins the segment's group. Returns the duplicate.
 pub fn break_segment(commit: &mut Commit, doc: DocId, id: Kiid, point: V2) -> Result<Kiid, CommandError> {
     let slot = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
     let Item::Sch(SchItem::Line(line)) = commit.design().get(doc, slot) else {
@@ -251,7 +239,6 @@ pub fn break_segment(commit: &mut Commit, doc: DocId, id: Kiid, point: V2) -> Re
     Ok(new_id)
 }
 
-/// `SCH_LINE_WIRE_BUS_TOOL::BreakSegments`: breaks every wire and bus that passes through the point.
 pub fn break_segments(commit: &mut Commit, doc: DocId, point: V2) -> Result<bool, CommandError> {
     let items = &commit.design().screen(doc).items;
     let ids: Vec<Kiid> = wires::buses_and_wires(items, point, true).into_iter().map(|index| items[index].uuid()).collect();
@@ -261,7 +248,6 @@ pub fn break_segments(commit: &mut Commit, doc: DocId, point: V2) -> Result<bool
     Ok(!ids.is_empty())
 }
 
-/// `SCH_LINE_WIRE_BUS_TOOL::AddJunction`.
 pub fn add_junction(commit: &mut Commit, doc: DocId, point: V2) -> Result<Kiid, CommandError> {
     let junction = Junction { position: point, diameter: 0, color: Color::UNSPECIFIED, uuid: Kiid::random() };
     let id = junction.uuid;
@@ -270,10 +256,6 @@ pub fn add_junction(commit: &mut Commit, doc: DocId, point: V2) -> Result<Kiid, 
     Ok(id)
 }
 
-/// `SCH_EDIT_FRAME::DeleteJunction`: the junction goes, and of the wires and buses that end at it, an identical pair
-/// loses one line and a parallel pair merges into a copy of the first. A merged line joins the pairs that follow, as
-/// KiCad appends it to the `std::list` that `for_all_pairs` walks. KiCad collects the lines in R-tree order; the port
-/// takes them in item order.
 pub fn delete_junction(commit: &mut Commit, doc: DocId, id: Kiid) -> Result<(), CommandError> {
     let slot = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
     let Item::Sch(SchItem::Junction(junction)) = commit.design().get(doc, slot) else {
@@ -324,7 +306,6 @@ pub fn delete_junction(commit: &mut Commit, doc: DocId, id: Kiid) -> Result<(), 
     Ok(())
 }
 
-/// `SCH_EDIT_FRAME::TrimWire`: removes the part of one wire between the two points, unless that part is the whole wire.
 pub fn trim_wire(commit: &mut Commit, doc: DocId, start: V2, end: V2) -> Result<bool, CommandError> {
     if start == end {
         return Ok(false);
@@ -359,8 +340,6 @@ fn segment_contains(commit: &Commit, doc: DocId, id: Kiid, point: V2) -> bool {
     }
 }
 
-/// `SCH_LINE_WIRE_BUS_TOOL::simplifyWireList`: null segments go, and a segment that overlaps the next one merges
-/// with it into a copy of the next one.
 pub fn simplify_wire_list(mut lines: Vec<Line>) -> Vec<Line> {
     let mut index = 0;
     while index < lines.len() {
@@ -382,9 +361,6 @@ pub fn simplify_wire_list(mut lines: Vec<Line>) -> Vec<Line> {
     lines
 }
 
-/// `SCH_LINE_WIRE_BUS_TOOL::finishSegments` for lines that the caller made: the lines are added, the screen is
-/// cleaned, wires that short a two-pin symbol are trimmed, and junctions go where the new lines meet three ways.
-/// Returns the identifiers of the added lines.
 pub fn finish_segments(commit: &mut Commit, doc: DocId, lines: Vec<Line>) -> Result<Vec<Kiid>, CommandError> {
     let screen = commit.design().screen(doc);
     let connections = wires::connections(&screen.items, &screen.lib_symbols);

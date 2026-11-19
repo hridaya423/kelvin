@@ -16,7 +16,6 @@ pub fn is_prm_specified(value: &str) -> bool {
     !value.is_empty() && !value.eq_ignore_ascii_case(NOT_SPECIFIED_PRM)
 }
 
-/// The defaults for new text on one layer class, which `StyleFromSettings` applies.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextDefaults {
     pub size: V2,
@@ -47,7 +46,6 @@ pub struct DesignSettings {
     pub fill_vias: bool,
     pub aux_origin: V2,
     pub grid_origin: V2,
-    /// `m_ZoneLayerProperties`: empty after a load, filled by the Zone Hatch Offsets page.
     pub zone_layer_properties: std::collections::BTreeMap<PcbLayerId, Option<V2>>,
 }
 
@@ -189,7 +187,6 @@ impl StackupItem {
     }
 }
 
-/// `COLOR4D( "#RRGGBB" ).WithAlpha( alpha )` printed as `#RRGGBBAA`, for a stackup color written before 20210824.
 fn legacy_color_with_alpha(name: &str, alpha: f64) -> Option<String> {
     let text = name.trim();
     if text.len() < 7 || !text.starts_with('#') {
@@ -203,7 +200,6 @@ fn legacy_color_with_alpha(name: &str, alpha: f64) -> Option<String> {
 }
 
 impl Parser<'_> {
-    /// `parseSetup`: the current token is `setup`.
     pub fn parse_setup(&mut self) -> Result<()> {
         let mut design = self.board_mut().design.clone();
         design.solder_mask_min_width = 0;
@@ -346,7 +342,6 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// `parseDefaults`. Only the fab-layer text defaults reach the board file, through new footprint fields.
     fn parse_defaults(&mut self, design: &mut DesignSettings) -> Result<()> {
         while self.next()? != Tok::Right {
             if self.lx.cur_tok() != Tok::Left {
@@ -403,8 +398,6 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// `parseZoneDefaults`. The parser stores these in the default zone settings, which the board writer never
-    /// reads: it writes `m_ZoneLayerProperties`, which a load leaves empty. So they are read and dropped.
     fn parse_zone_defaults(&mut self) -> Result<()> {
         let mut dropped = std::collections::BTreeMap::new();
         while self.next()? != Tok::Right {
@@ -559,8 +552,6 @@ impl Parser<'_> {
 }
 
 impl Out<'_> {
-    /// `formatSetup`. `zone_defaults` is not written after a load, only after the Zone Hatch Offsets page; see
-    /// `parse_zone_defaults`.
     pub fn format_setup(&mut self, design: &DesignSettings, plot: &super::plot::PlotParams) {
         self.print("(setup");
         if design.has_stackup {

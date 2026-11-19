@@ -15,13 +15,11 @@ use super::painter::Painter;
 use super::pins::pin_root;
 use kelvin_engine::sch::lib_symbol::Pin;
 
-/// `GetPenSizeForDemiBold`.
 fn pen_size_for_demi_bold(text_size: i32) -> i32 {
     (f64::from(text_size) / 6.0).round() as i32
 }
 
 impl Painter<'_> {
-    /// `getOperatingPointTextSize`: 50 mils, two thirds of the way to 7 pixels.
     fn operating_point_text_size(&self) -> i32 {
         let doc_text_size = mils_to_iu(50.0);
         let screen_text_size = ((self.settings.world_per_pixel as i32) * 7).abs();
@@ -39,7 +37,6 @@ impl Painter<'_> {
         }
     }
 
-    /// The operating point voltage of a wire, on `LAYER_OP_VOLTAGES`.
     pub fn draw_line_operating_point(&self, out: &mut Vec<Prim>, item: usize, line: &Line) {
         let Some(text) = self.conn.operating_points.get(&line.uuid).filter(|t| !t.is_empty()) else { return };
         let text_size = self.operating_point_text_size();
@@ -55,7 +52,6 @@ impl Painter<'_> {
         self.knockout_text(out, item, LAYER_OP_VOLTAGES, text, pos, &attrs);
     }
 
-    /// The operating point current of a pin, on `LAYER_OP_CURRENTS`, when the pin is longer than the text is high.
     pub fn draw_pin_operating_point(&self, out: &mut Vec<Prim>, item: usize, pin: &Pin, uuid: kelvin_engine::kiid::Kiid) {
         let Some(text) = self.conn.operating_points.get(&uuid).filter(|t| !t.is_empty()) else { return };
         let text_size = self.operating_point_text_size();
@@ -77,8 +73,6 @@ impl Painter<'_> {
         self.knockout_text(out, item, LAYER_OP_CURRENTS, text, mid, &attrs);
     }
 
-    /// `knockoutText`: the text's bounding box, grown by twice the stroke width, minus the stroked glyphs, filled in
-    /// the layer colour.
     fn knockout_text(&self, out: &mut Vec<Prim>, item: usize, layer: i32, text: &str, position: V2, attrs: &TextAttributes) {
         let face = font::get_font("", attrs.bold, attrs.italic, &[]);
         let glyphs = face.draw(text, position, V2::ZERO, attrs, &Metrics::DEFAULT);

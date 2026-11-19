@@ -26,8 +26,6 @@ use super::pcb_parser::{layer_to_ki, PcbParser};
 use super::structs::{json_optional_string_map, DocType, Document};
 use super::{zip, IoError};
 
-/// `FindBoardInStream`: the first board, footprint or component document in a `.json` file or in a `.zip` archive,
-/// searched depth first.
 pub fn find_board_in_stream(name: &str, bytes: &[u8]) -> Result<Option<(Value, Document)>, IoError> {
     let lower = name.to_lowercase();
     if lower.ends_with(".json") {
@@ -47,7 +45,6 @@ pub fn find_board_in_stream(name: &str, bytes: &[u8]) -> Result<Option<(Value, D
     Ok(None)
 }
 
-/// nlohmann's parser reads a UTF-8 byte order mark as white space.
 pub fn strip_bom(bytes: &[u8]) -> &[u8] {
     bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes)
 }
@@ -56,7 +53,6 @@ fn file_name(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// `PCB_IO_EASYEDA::CanReadBoard`.
 pub fn can_read_board(path: &Path) -> bool {
     let name = file_name(path);
     let lower = name.to_lowercase();
@@ -66,7 +62,6 @@ pub fn can_read_board(path: &Path) -> bool {
     std::fs::read(path).ok().is_some_and(|bytes| matches!(find_board_in_stream(&name, &bytes), Ok(Some(_))))
 }
 
-/// The `c_para` and `layers` members of `DOCUMENT_PCB`. Its `from_json` never reads `uuid`.
 struct DocumentPcb {
     c_para: Option<BTreeMap<String, String>>,
     layers: Vec<String>,
@@ -88,14 +83,12 @@ impl DocumentPcb {
     }
 }
 
-/// `BOARD::SetCopperLayerCount`.
 fn set_copper_layer_count(board: &mut Board, count: i32) {
     let copper = Lset::all_cu();
     board.enabled_layers = board.enabled_layers.without(copper).or(Lset::all_cu_mask(count));
     board.copper_layer_count = count;
 }
 
-/// `BOARD::Move`.
 pub(crate) fn move_board(board: &mut Board, delta: V2) {
     use crate::core::pcb_item::{move_drawing, move_footprint, move_item, move_zone, BoardItem};
     for footprint in &mut board.footprints {
@@ -119,12 +112,10 @@ pub(crate) fn move_board(board: &mut Board, delta: V2) {
     }
 }
 
-/// `PCB_IO_EASYEDA::LoadBoard` as `JobImport` calls it: the error is the `IO_ERROR` text.
 pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, String> {
     load_board(path, log).map_err(|error| error.0)
 }
 
-/// `PCB_IO_EASYEDA::LoadBoard`. The messages of its `LOAD_INFO_REPORTER` scope reach `wxLogMessage`.
 pub fn load_board(path: &Path, log: &mut WxLog) -> Result<Board, IoError> {
     let name = file_name(path);
     let bytes = std::fs::read(path).map_err(|error| IoError(format!("Unable to read '{name}': {error}")))?;
@@ -180,8 +171,6 @@ pub fn load_board(path: &Path, log: &mut WxLog) -> Result<Board, IoError> {
     Ok(board)
 }
 
-/// A `LIB` shape as `FootprintEnumerate` and `FootprintLoad` read it: the fields of its first row, its package name,
-/// its parameters and its child shapes.
 struct LibShape {
     params_root: Vec<String>,
     package_name: String,
@@ -212,7 +201,6 @@ impl LibShape {
     }
 }
 
-/// The document of a footprint library file. `wrap` gives a JSON error the message of the caller's `catch`.
 fn library_document(path: &Path, wrap: impl Fn(IoError) -> IoError) -> Result<(Value, Document), IoError> {
     let name = file_name(path);
     let bytes = std::fs::read(path).unwrap_or_default();
@@ -221,15 +209,12 @@ fn library_document(path: &Path, wrap: impl Fn(IoError) -> IoError) -> Result<(V
         .ok_or_else(|| IoError(format!("Unable to find valid footprints in '{name}'")))
 }
 
-/// The package name of a `PCB_COMPONENT` document and the parameters that hold it: the document's `c_para`, else the
-/// head's.
 fn component_package(pcb_doc: DocumentPcb, doc: &Document) -> (String, Option<BTreeMap<String, String>>) {
     let c_para = pcb_doc.c_para.or_else(|| doc.head.c_para.clone());
     let package = c_para.as_ref().and_then(|c_para| c_para.get("package").cloned());
     (package.unwrap_or_else(|| "Unknown_Unknown".to_string()), c_para)
 }
 
-/// `PCB_IO_EASYEDA::FootprintEnumerate`.
 pub fn footprint_enumerate(library_path: &Path) -> Result<Vec<String>, IoError> {
     let name = file_name(library_path);
     let wrap = |error: IoError| IoError(format!("Error enumerating footprints in library '{name}': {}", error.0));
@@ -241,7 +226,6 @@ pub fn footprint_enumerate(library_path: &Path) -> Result<Vec<String>, IoError> 
     })
 }
 
-/// `PCB_IO_EASYEDA::FootprintLoad`: `None` when the library holds no footprint of that name.
 pub fn footprint_load(library_path: &Path, footprint_name: &str) -> Result<Option<Footprint>, IoError> {
     let name = file_name(library_path);
     let wrap =
@@ -281,8 +265,6 @@ pub fn footprint_load(library_path: &Path, footprint_name: &str) -> Result<Optio
     Ok(footprint.map(place_library_fields))
 }
 
-/// `FootprintLoad` moves the reference and the value to the origin, upright and visible, and `AutoPositionFields`
-/// places them.
 fn place_library_fields(mut footprint: Footprint) -> Footprint {
     for field in footprint.fields.iter_mut().filter(|field| matches!(field.id, FieldId::Reference | FieldId::Value)) {
         field.text.base.pos = V2::default();

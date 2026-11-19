@@ -6,7 +6,6 @@ use crate::geom::seg::Seg;
 use crate::geom::V2;
 use crate::sch::items::{Line, LineLayer};
 
-/// One piece of a wire drawn with hop-overs: a straight segment or a half circle through `mid`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HopPiece {
     Segment { start: V2, end: V2 },
@@ -17,7 +16,6 @@ fn is_wire_or_bus(line: &Line) -> bool {
     matches!(line.layer, LineLayer::Wire | LineLayer::Bus)
 }
 
-/// `SCH_LINE::ShouldHopOver`: a horizontal wire hops over a vertical one, else the shallower wire hops.
 pub fn should_hop_over(me: &Line, candidate: &Line) -> bool {
     let me_vertical = me.end.x == me.start.x;
     let candidate_vertical = candidate.end.x == candidate.start.x;
@@ -35,8 +33,6 @@ pub fn should_hop_over(me: &Line, candidate: &Line) -> bool {
     slope_me.abs() < slope_candidate.abs()
 }
 
-/// `SCH_LINE::BuildWireWithHopShape` for `line` among the lines of its screen, in screen order. KiCad visits the
-/// overlapping lines in R-tree order; only crossings of three or more wires at one point depend on that order.
 pub fn build_wire_with_hop_shape<'a>(line: &Line, screen_lines: impl Iterator<Item = &'a Line>, arc_radius: f64) -> Vec<HopPiece> {
     if !is_wire_or_bus(line) {
         return vec![HopPiece::Segment { start: line.start, end: line.end }];

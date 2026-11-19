@@ -24,7 +24,6 @@ fn negate(v: Vec3) -> Vec3 {
     [-v[0], -v[1], -v[2]]
 }
 
-/// `VDegenerate`: the squared distances are taken in double precision.
 fn degenerate(pts: &[Vec3; 3]) -> bool {
     let d2 = |a: Vec3, b: Vec3| {
         let dx = f64::from(b[0]) - f64::from(a[0]);
@@ -77,7 +76,6 @@ fn calc_cos_angle(p1: Vec3, p2: Vec3, p3: Vec3) -> f32 {
     }
 }
 
-/// `FACET`: one polygon of an indexed face set with its vertices, coordinate indices and colours.
 #[derive(Debug, Clone, Default)]
 pub struct Facet {
     vertices: Vec<Vec3>,
@@ -213,7 +211,6 @@ impl Facet {
         }
     }
 
-    /// `FACET::GetData` as a triangle fan, front faces for a counter-clockwise order.
     fn get_data(&self, out: &mut ShapeData, ccw: bool) {
         if self.norms.is_empty() {
             return;
@@ -239,7 +236,6 @@ impl Facet {
     }
 }
 
-/// The triangles that `SHAPE::CalcShape` gives: one vertex, normal and (when any facet has colours) colour per corner.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ShapeData {
     pub vertices: Vec<Vec3>,
@@ -247,7 +243,6 @@ pub struct ShapeData {
     pub colors: Vec<Vec3>,
 }
 
-/// `SHAPE::CalcShape` for VRML 2: the per-vertex normals of the facets with KiCad's crease limit, as triangles.
 pub fn calc_shape(facets: &mut [Facet], ccw: bool, crease_limit: f32) -> Option<ShapeData> {
     if facets.first().is_none_or(|f| !f.has_min_points()) {
         return None;

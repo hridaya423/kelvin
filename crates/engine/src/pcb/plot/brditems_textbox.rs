@@ -15,7 +15,6 @@ use super::brditems::BrdItemsPlotter;
 use super::brditems_text::text_to_poly_set;
 
 impl BrdItemsPlotter<'_> {
-    /// The `PCB_TEXTBOX_T` case: the text, then the border when it is enabled.
     pub fn plot_textbox(&mut self, textbox: &TextBox, footprint: Option<usize>) {
         self.out.p().set_text_mode(PlotTextMode::Stroke);
         let board = self.board;
@@ -30,7 +29,6 @@ impl BrdItemsPlotter<'_> {
         self.out.p().set_text_mode(self.opts.text_mode);
     }
 
-    /// `PlotText` of a text box or a table cell, with its shown text.
     pub(super) fn plot_textbox_text(&mut self, textbox: &TextBox, shown: &str) {
         let text = textbox_text(self.board, textbox);
         let knockout_box = textbox.knockout.then_some(textbox);
@@ -38,7 +36,6 @@ impl BrdItemsPlotter<'_> {
     }
 }
 
-/// The text of a text box as `font->Draw` places it: at `GetDrawPos()`, multiline.
 fn textbox_text(board: &Board, textbox: &TextBox) -> Text {
     let mut text = Text { base: textbox.text.clone(), layer: textbox.layer, knockout: false, locked: textbox.locked, uuid: textbox.uuid };
     text.base.pos = textbox_draw_pos(board, textbox, false);
@@ -46,8 +43,6 @@ fn textbox_text(board: &Board, textbox: &TextBox) -> Text {
     text
 }
 
-/// `PCB_TEXTBOX::TransformTextToPolySet` with no clearance and `ERROR_INSIDE`, for a text box or a table cell with its
-/// shown text.
 pub(crate) fn textbox_text_to_poly_set(board: &Board, textbox: &TextBox, shown: &str, max_error: i32) -> ShapePolySet {
     let text_shape = text_to_poly_set(&textbox_text(board, textbox), shown, textbox.text.angle, 0, max_error, ErrorLoc::Inside);
     if !textbox.knockout {

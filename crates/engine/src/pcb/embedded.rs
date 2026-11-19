@@ -17,7 +17,6 @@ pub enum EmbeddedFileType {
     Other,
 }
 
-/// The data stays zstd-compressed and base64-encoded, as the file holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmbeddedFile {
     pub name: String,
@@ -26,7 +25,6 @@ pub struct EmbeddedFile {
     pub data_hash: String,
 }
 
-/// Keyed by name, as KiCad's `std::map`. A second file of the same name is dropped.
 pub type EmbeddedFiles = BTreeMap<String, EmbeddedFile>;
 
 pub fn add_file(files: &mut EmbeddedFiles, file: EmbeddedFile) {
@@ -34,7 +32,6 @@ pub fn add_file(files: &mut EmbeddedFiles, file: EmbeddedFile) {
 }
 
 impl Parser<'_> {
-    /// `EMBEDDED_FILES_PARSER::ParseEmbedded`: the current token is `embedded_files`.
     pub fn parse_embedded_files(&mut self, files: &mut EmbeddedFiles) -> Result<()> {
         let knew_bar = self.lx.knows_bar();
         self.lx.set_knows_bar(true);
@@ -119,7 +116,6 @@ impl Parser<'_> {
 }
 
 impl Out<'_> {
-    /// `EMBEDDED_FILES::WriteEmbeddedFiles`.
     pub fn format_embedded_files<'f>(&mut self, files: impl Iterator<Item = &'f EmbeddedFile>, write_data: bool) {
         self.print("(embedded_files ");
         for file in files.filter(|file| !file.compressed_encoded_data.is_empty()) {

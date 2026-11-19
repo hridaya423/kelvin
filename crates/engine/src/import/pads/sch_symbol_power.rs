@@ -34,7 +34,6 @@ fn bar(start: (f64, f64), end: (f64, f64)) -> LibItem {
     LibItem::Shape(shape)
 }
 
-/// `PADS_SCH_SYMBOL_BUILDER::BuildKiCadPowerSymbol`.
 pub fn build_kicad_power_symbol(kicad_name: &str) -> LibSymbol {
     let mut sym = LibSymbol::new(&from_utf8(kicad_name));
     sym.power = PowerKind::Global;
@@ -98,7 +97,6 @@ pub fn build_kicad_power_symbol(kicad_name: &str) -> LibSymbol {
     sym
 }
 
-/// `PADS_SCH_SYMBOL_BUILDER::GetPowerStyleFromVariant`.
 pub fn get_power_style_from_variant(decal_name: &str, pin_type: &str) -> &'static str {
     let upper = decal_name.to_ascii_uppercase();
     let is_positive = upper.starts_with('+');
@@ -126,7 +124,6 @@ pub fn get_power_style_from_variant(decal_name: &str, pin_type: &str) -> &'stati
     }
 }
 
-/// `PADS_SCH_SYMBOL_BUILDER::IsPowerSymbol`.
 pub fn is_power_symbol(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     if matches!(upper.as_str(), "GND" | "AGND" | "DGND" | "PGND" | "EARTH" | "CHASSIS" | "VSS" | "0V") {
@@ -138,7 +135,6 @@ pub fn is_power_symbol(name: &str) -> bool {
     upper.len() >= 2 && (upper.starts_with('+') || upper.starts_with('-'))
 }
 
-/// `PADS_SCH_SYMBOL_BUILDER::GetKiCadPowerSymbolId`.
 pub fn get_kicad_power_symbol_id(pads_name: &str) -> Option<LibId> {
     const MAPPINGS: &[(&str, &str)] = &[
         ("GND", "GND"),

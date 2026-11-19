@@ -38,7 +38,6 @@ const DIELECTRIC_COLORS: [(&str, [u8; 3]); 7] = [
     ("User defined", [128, 128, 128]),
 ];
 
-/// `GetStandardColors`.
 fn standard_colors(item_type: StackupItemType) -> &'static [(&'static str, [u8; 3])] {
     match item_type {
         StackupItemType::Silkscreen | StackupItemType::SolderMask => &GBRJOB_COLORS,
@@ -47,20 +46,16 @@ fn standard_colors(item_type: StackupItemType) -> &'static [(&'static str, [u8; 
     }
 }
 
-/// `IsPrmSpecified`.
 fn is_prm_specified(value: &str) -> bool {
     !value.is_empty() && !value.eq_ignore_ascii_case(NOT_SPECIFIED)
 }
 
-/// The red, green and blue bytes of a `#RRGGBB` or `#RRGGBBAA` colour.
 fn html_color(text: &str) -> Option<[u8; 3]> {
     let hex = text.strip_prefix('#')?;
     let byte = |i: usize| hex.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok());
     Some([byte(0)?, byte(2)?, byte(4)?])
 }
 
-/// The IPC-6012 surface finish of `getSurfaceFinishType`, as `surfaceFinishTypeToString` writes it. `None` for no
-/// finish.
 fn surface_finish(finish: &str) -> Option<&'static str> {
     match finish.to_uppercase().as_str() {
         "" | "NONE" | "NOT SPECIFIED" | "USER DEFINED" => None,
@@ -78,7 +73,6 @@ fn surface_finish(finish: &str) -> Option<&'static str> {
     }
 }
 
-/// `isValidLayerFor2581`.
 fn is_valid_layer_for_2581(layer: PcbLayerId) -> bool {
     layer.is_copper() || (layer.0 >= 0 && !layer.is_copper() && layer.0 <= USER_1.0 + 16) || layer == UNDEFINED_LAYER
 }
@@ -435,7 +429,6 @@ impl Ipc2581Writer<'_> {
         }
     }
 
-    /// `ensureBackdrillSpecs`.
     pub(super) fn ensure_backdrill_specs(&mut self, padstack_name: &str, padstack: &Padstack) {
         if self.padstack_backdrill_specs.contains_key(padstack_name) {
             return;

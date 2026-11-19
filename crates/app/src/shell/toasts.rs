@@ -6,12 +6,9 @@ use super::keymap::Action;
 use crate::theme::{motion, space, text as ty};
 
 pub const LIFETIME: f64 = 4.0;
-/// How far the toasts sit above the status strip.
 pub const LIFT: f32 = space::CONTROL + 8.0;
 const PAD_Y: f32 = 12.0;
 const GAP: f32 = 2.0;
-/// The height above the status strip that the panels leave to the toasts: the lift and one toast with a title line and a
-/// detail line.
 pub const LANE: f32 = LIFT + PAD_Y * 2.0 + 16.0 + GAP + 16.0 + 8.0;
 
 #[derive(Clone, Debug, PartialEq)]

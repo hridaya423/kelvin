@@ -114,7 +114,6 @@ fn unconnected_mode_from(value: i32) -> UnconnectedLayerMode {
     }
 }
 
-/// `PAD::SetFrontShape`: a pad that becomes roundable gets the IPC default rounding.
 fn set_front_shape(pad: &mut Pad, shape: PadShape) {
     let roundable = |pad: &Pad| matches!(pad.shape(F_CU), PadShape::RoundRect | PadShape::ChamferedRect);
     let was_roundable = roundable(pad);
@@ -127,7 +126,6 @@ fn set_front_shape(pad: &mut Pad, shape: PadShape) {
     }
 }
 
-/// `PAD::SetFrontRoundRectRadiusRatio`.
 fn set_front_round_rect_radius_ratio(pad: &mut Pad, ratio: f64) {
     let clamped = if ratio < 0.0 { 0.0 } else if 0.5 < ratio { 0.5 } else { ratio };
     pad.padstack.copper_layer_mut(F_CU).shape.round_rect_radius_ratio = clamped;

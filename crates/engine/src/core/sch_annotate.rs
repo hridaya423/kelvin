@@ -117,7 +117,6 @@ pub(super) const ANNOTATION_CHECK: QueryDef = QueryDef {
     run: annotation_check,
 };
 
-/// `SCH_EDITOR_CONTROL::IncrementAnnotations` after the dialog.
 fn annotation_increment(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let first = args.text("first");
     if first.is_empty() {
@@ -163,12 +162,10 @@ fn annotation_increment(commit: &mut Commit, args: &Args) -> Result<(), CommandE
     Ok(())
 }
 
-/// `SCH_SHEET_PATH::IsContainedWithin`.
 fn contained_within(path: &KiidPath, base: &KiidPath) -> bool {
     path.0.starts_with(&base.0)
 }
 
-/// The sheet path that a command works on, as the editor's current sheet.
 fn current_sheet(design: &Design, args: &Args, scope: AnnotateScope) -> Result<SheetPath, CommandError> {
     let schematic = design.schematic();
     let Some(name) = args.opt_text("document") else {
@@ -186,7 +183,6 @@ fn current_sheet(design: &Design, args: &Args, scope: AnnotateScope) -> Result<S
     found.cloned().ok_or_else(|| CommandError::argument("page", format!("no sheet of {name} has that page number")))
 }
 
-/// `GetSheetsWithinPath` for each sheet of the current screen, as `AnnotateSymbols` collects the sub-sheets.
 fn sub_sheets(schematic: &Schematic, current: &SheetPath, only: Option<&[Kiid]>) -> Vec<SheetPath> {
     let mut sheets: Vec<&crate::sch::sheet::Sheet> = schematic.screens[current.screen]
         .screen
@@ -209,7 +205,6 @@ fn sub_sheets(schematic: &Schematic, current: &SheetPath, only: Option<&[Kiid]>)
     out
 }
 
-/// The selected symbols, with the symbols of selected groups, and the selected sheets (`getInferredSymbols`).
 fn selection(design: &Design, current: &SheetPath, args: &Args) -> Result<(Vec<Kiid>, Vec<Kiid>), CommandError> {
     let screen = &design.schematic().screens[current.screen].screen;
     let mut symbols = Vec::new();
@@ -267,7 +262,6 @@ fn parse_scope(args: &Args) -> AnnotateScope {
     }
 }
 
-/// `SCH_EDIT_FRAME::AnnotateSymbols` with the dialog's symbol filter, which leaves power symbols out of a selection.
 fn annotate_command(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let before = symbol_references(commit.design());
     let messages = annotate_filtered(commit, args, SymbolFilter::NonPower)?;
@@ -276,7 +270,6 @@ fn annotate_command(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     Ok(())
 }
 
-/// `annotate_command` with the symbol filter of the caller: placing a design block annotates its power symbols too.
 pub(super) fn annotate_filtered(commit: &mut Commit, args: &Args, filter: SymbolFilter) -> Result<Vec<Value>, CommandError> {
     let design = commit.design();
     let scope = parse_scope(args);
@@ -299,7 +292,6 @@ pub(super) fn annotate_filtered(commit: &mut Commit, args: &Args, filter: Symbol
     annotate_symbols(commit, &current, &selected_symbols, &selected_sheets, options)
 }
 
-/// The settings of one `SCH_EDIT_FRAME::AnnotateSymbols` call.
 pub(super) struct AnnotateOptions {
     pub(super) scope: AnnotateScope,
     pub(super) order: AnnotateOrder,
@@ -311,7 +303,6 @@ pub(super) struct AnnotateOptions {
     pub(super) filter: SymbolFilter,
 }
 
-/// `SCH_EDIT_FRAME::AnnotateSymbols` with `current` as the current sheet. Returns the messages of its `REPORTER`.
 pub(super) fn annotate_symbols(
     commit: &mut Commit,
     current: &SheetPath,
@@ -436,13 +427,10 @@ pub(super) fn annotate_symbols(
     Ok(messages)
 }
 
-/// A line of the dialog's `REPORTER`, with its `SEVERITY`.
 fn report(severity: &str, message: String) -> Value {
     json!({ "severity": severity, "message": message })
 }
 
-/// `commit.Modify` and the change of a symbol. The commit records the symbol also when the change leaves it as it
-/// was, as `SCH_COMMIT::Push` keeps every modified item (its comparison of the copy is `#if 0`).
 fn modify_symbol(commit: &mut Commit, screen: usize, id: Kiid, change: impl FnOnce(&mut Symbol)) -> Result<(), CommandError> {
     commit.modify(DocId::Screen(screen), id, |item| {
         if let Item::Sch(SchItem::Symbol(symbol)) = item {
@@ -451,7 +439,6 @@ fn modify_symbol(commit: &mut Commit, screen: usize, id: Kiid, change: impl FnOn
     })
 }
 
-/// The reference of each symbol: its shown reference, its unit, and the reference and unit of each instance.
 fn symbol_references(design: &Design) -> Vec<((usize, Kiid), SymbolReferences)> {
     let schematic = design.schematic();
     let mut list = Vec::new();
@@ -482,8 +469,6 @@ impl SymbolReferences {
     }
 }
 
-/// The number of symbols whose reference or unit differs from `before`: the true count of a preview, where the
-/// commit holds every symbol that the command visited.
 fn changed_symbols(design: &Design, before: &[((usize, Kiid), SymbolReferences)]) -> usize {
     let schematic = design.schematic();
     before
@@ -492,7 +477,6 @@ fn changed_symbols(design: &Design, before: &[((usize, Kiid), SymbolReferences)]
         .count()
 }
 
-/// `SCH_SYMBOL::GetRef( aSheet, true )` of a reference: the unit follows when the symbol has more than one unit.
 fn with_unit(reference: &Reference, settings: &AnnotationSettings) -> String {
     let mut text = reference.reference.clone();
     if reference.unit_count() > 1 {
@@ -501,7 +485,6 @@ fn with_unit(reference: &Reference, settings: &AnnotationSettings) -> String {
     text
 }
 
-/// `SCH_EDIT_FRAME::mapExistingAnnotation`: the reference of each annotated symbol on each sheet path.
 fn existing_annotation(schematic: &Schematic, settings: &AnnotationSettings) -> HashMap<(KiidPath, Kiid), String> {
     let mut map = HashMap::new();
     for reference in all_references(schematic) {
@@ -513,7 +496,6 @@ fn existing_annotation(schematic: &Schematic, settings: &AnnotationSettings) -> 
     map
 }
 
-/// `GetValue( true, aSheet, false )` of a symbol, and `SubReference( aUnit, false )` when it has more than one unit.
 fn described(design: &Design, texts: &TextResolver, screen: usize, symbol: &Symbol, path: &KiidPath, unit: i32) -> (String, Option<String>) {
     let schematic = design.schematic();
     let lib = design.screen(DocId::Screen(screen)).lib_symbols.get(&symbol.sch_symbol_library_name());
@@ -527,7 +509,6 @@ fn described(design: &Design, texts: &TextResolver, screen: usize, symbol: &Symb
     (value, unit)
 }
 
-/// `SCH_EDIT_FRAME::CheckAnnotate` on the symbols of an annotation scope.
 fn check_annotate(
     design: &Design,
     current: &SheetPath,
@@ -567,12 +548,10 @@ fn check_annotate(
     annotate::check_annotation(&mut references, &design.annotation)
 }
 
-/// `SCH_SYMBOL::IsAnnotated`.
 fn is_annotated(symbol: &Symbol, path: &KiidPath) -> bool {
     symbol.instance(path).is_some_and(|instance| !instance.reference.ends_with('?'))
 }
 
-/// `SCH_EDIT_FRAME::DeleteAnnotation`.
 fn annotation_clear(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let design = commit.design();
     let scope = parse_scope(args);
@@ -637,8 +616,6 @@ fn annotation_clear(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     Ok(())
 }
 
-/// `SCH_SHEET_PATH::UpdateAllScreenReferences` for the symbols of the current sheet: the field shows the sheet's
-/// reference and the symbol takes the sheet's unit.
 pub(super) fn update_all_screen_references(commit: &mut Commit, current: &SheetPath) -> Result<(), CommandError> {
     let screen = &commit.design().schematic().screens[current.screen].screen;
     let changes: Vec<(Kiid, String, i32)> = screen
@@ -665,7 +642,6 @@ pub(super) fn update_all_screen_references(commit: &mut Commit, current: &SheetP
     Ok(())
 }
 
-/// `SCH_EDIT_FRAME::CheckAnnotate` on the whole schematic.
 fn annotation_check(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
     let design = engine.design();
     if design.schematic.is_none() {
@@ -697,9 +673,6 @@ fn annotation_check(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
     ))
 }
 
-/// The `annotate` step of `SCH_DRAWING_TOOLS::PlaceSymbol` for a symbol that is not on its screen yet: each sheet path of
-/// the screen, in page order, gets the first free number after the existing references. Returns the designator tracker
-/// after the annotation.
 pub(super) fn annotate_placed(design: &Design, doc: DocId, symbol: &mut Symbol, lib: &LibSymbol) -> RefDesTracker {
     let mut tracker = design.refdes_tracker.clone();
     let DocId::Screen(screen) = doc else { return tracker };

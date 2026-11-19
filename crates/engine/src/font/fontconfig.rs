@@ -178,7 +178,6 @@ pub fn find_font(font_name: &str, bold: bool, italic: bool, embedded_files: &[Pa
     Some(FoundFont { file, face_index: face.index, name, result })
 }
 
-/// The message that `FindFont` gives `s_reporter` for a font that it does not find as named.
 pub fn find_font_report(font_name: &str, bold: bool, italic: bool) -> Option<String> {
     match find_font(font_name, bold, italic, &[]) {
         None => Some(format!("Error loading font '{font_name}'.")),
@@ -189,7 +188,6 @@ pub fn find_font_report(font_name: &str, bold: bool, italic: bool) -> Option<Str
     }
 }
 
-/// `FONTCONFIG::ListFonts`: one family name per family, in byte order, without the names that start with a dot.
 pub fn list_fonts(embedded_files: &[PathBuf]) -> Vec<String> {
     let database = database(embedded_files);
     let mut families = std::collections::BTreeSet::new();

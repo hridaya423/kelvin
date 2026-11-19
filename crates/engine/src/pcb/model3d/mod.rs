@@ -27,8 +27,6 @@ use crate::pcb::export::vrml::export_board_scene;
 use crate::pcb::export::{ExportError, Reporter};
 use crate::project::project_file::ProjectFile;
 
-/// `S3D_PLUGIN_MANAGER` with the plugins that are ported: VRML for `.wrl` and `.wrz` files, IDF for `.idf` component
-/// outlines, STEP for `.stp` and `.step` files (`step`: truck in place of OpenCASCADE). The IDF plugin's palette counter is a static of the plugin in KiCad; here it lives as long as the manager.
 pub struct PluginManager {
     idf_color: i32,
 }
@@ -40,8 +38,6 @@ impl Default for PluginManager {
 }
 
 impl PluginManager {
-    /// `Load3DModel`: the plugin of the file's extension, matched without case as on Windows. The IDF plugin's `Load`
-    /// takes only `idf` and `IDF`.
     pub fn load_3d_model(&mut self, path: &Path) -> Option<sg::Scene> {
         let ext = path.extension()?.to_string_lossy().into_owned();
         match ext.to_lowercase().as_str() {
@@ -53,14 +49,11 @@ impl PluginManager {
     }
 }
 
-/// The centre of `BOARD::ComputeBoundingBox( true, true )` in mm: the origin of a VRML export without a user origin.
 pub fn board_centre_mm(board: &Board) -> (f64, f64) {
     let centre = board_edges_bbox(board).centre();
     (f64::from(centre.x) / 1e6, f64::from(centre.y) / 1e6)
 }
 
-/// The board in 3D as `pcb export vrml --units mm` builds it: one transform per layer under a top node, coordinates
-/// in mm, x to the right, y up (the board's y negated), z up, and the board-edge box centred on the origin.
 pub fn board_scene(board: &Board, project: Option<&ProjectFile>, reporter: &mut Reporter) -> Result<BoardScene, ExportError> {
     export_board_scene(board, project, 1.0, None, reporter)
 }

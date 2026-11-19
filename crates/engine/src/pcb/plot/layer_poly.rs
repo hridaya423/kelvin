@@ -21,7 +21,6 @@ use super::layer_outlines::{table_graphic_items_to_poly_set, track_to_polygon, t
 use super::layers::{plot_layer, plot_poly_set, PlotBoard};
 use super::params::PlotParams;
 
-/// `TransformShapeToPolySet` of a board or footprint item other than a text, with `ERROR_OUTSIDE`.
 fn item_to_poly_set(ctx: &PlotBoard, item: &Drawing, footprint: Option<&Footprint>, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, settings: Option<&RenderSettings>) {
     let board = ctx.board;
     let max_error = board.design.max_error;
@@ -48,7 +47,6 @@ fn item_to_poly_set(ctx: &PlotBoard, item: &Drawing, footprint: Option<&Footprin
     }
 }
 
-/// `GenerateLayerPoly`.
 fn generate_layer_poly(out: &mut BoardPlotter, ctx: &PlotBoard, layer: PcbLayerId, plot_fp_text: bool, plot_references: bool, plot_values: bool) -> ShapePolySet {
     let board = ctx.board;
     let max_error = board.design.max_error;
@@ -170,7 +168,6 @@ fn generate_layer_poly(out: &mut BoardPlotter, ctx: &PlotBoard, layer: PcbLayerI
     result
 }
 
-/// `PlotSolderMaskLayer`.
 pub fn plot_solder_mask_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: Lset, plot_opt: &PlotParams) {
     if ctx.board.design.solder_mask_min_width == 0 {
         plot_layer(out, ctx, layer_mask, plot_opt);
@@ -181,7 +178,6 @@ pub fn plot_solder_mask_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mas
     plot_poly_set(out, ctx, plot_opt, &mut solder_mask, layer);
 }
 
-/// `PlotClippedSilkLayer`.
 pub fn plot_clipped_silk_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: Lset, plot_opt: &PlotParams) {
     let silk_layer = if layer_mask.contains(F_SILKS) { F_SILKS } else { B_SILKS };
     let mask_layer = if layer_mask.contains(F_SILKS) { F_MASK } else { B_MASK };

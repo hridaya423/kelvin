@@ -41,7 +41,6 @@ fn board_item(key: &mut String, layers: Lset, flags: i32) {
     }
 }
 
-/// `hash_fp_item` of a `PCB_SHAPE`.
 pub fn shape_key(shape: &Shape, footprint: Option<&Footprint>, flags: i32) -> String {
     let base = &shape.base;
     let mut key = String::from("shape");
@@ -78,7 +77,6 @@ fn eda_text_fields(key: &mut String, text: &EdaText) {
     );
 }
 
-/// `hash_fp_item` of a `PCB_TEXT`, or of a `PCB_FIELD` other than the reference and the value.
 pub fn text_key(text: &Text, footprint: Option<&Footprint>, flags: i32) -> String {
     let base = &text.base;
     let mut key = String::from("text");
@@ -94,7 +92,6 @@ pub fn text_key(text: &Text, footprint: Option<&Footprint>, flags: i32) -> Strin
     key
 }
 
-/// `hash_fp_item` of a `PCB_TEXTBOX`.
 pub fn textbox_key(textbox: &TextBox, footprint: Option<&Footprint>, flags: i32) -> String {
     let text = &textbox.text;
     let mut key = String::from("textbox");
@@ -111,7 +108,6 @@ pub fn textbox_key(textbox: &TextBox, footprint: Option<&Footprint>, flags: i32)
     key
 }
 
-/// `hash_fp_item` of a footprint graphic: `"0"` for the kinds that KiCad does not hash.
 pub fn drawing_key(drawing: &Drawing, footprint: Option<&Footprint>, flags: i32) -> String {
     match drawing {
         Drawing::Shape(shape) => shape_key(shape, footprint, flags),
@@ -149,7 +145,6 @@ pub fn drawing_key(drawing: &Drawing, footprint: Option<&Footprint>, flags: i32)
     }
 }
 
-/// `hash_fp_item` of a `PAD`. `flash_layer` answers `PAD::FlashLayer` for the pad.
 pub fn pad_key(board: &Board, pad: &Pad, footprint: Option<&Footprint>, flags: i32, flash_layer: impl Fn(PcbLayerId) -> bool) -> String {
     let mut key = format!("pad {:?}", pad.attribute);
     let all_layers_shape = pad.shape(F_CU);
@@ -197,7 +192,6 @@ pub fn pad_key(board: &Board, pad: &Pad, footprint: Option<&Footprint>, flags: i
     key
 }
 
-/// `hash_fp_item` of a `PCB_VIA`. `flash_layer` answers `PCB_VIA::FlashLayer` for the via.
 pub fn via_key(board: &Board, via: &Via, flash_layer: impl Fn(PcbLayerId) -> bool) -> String {
     let mut key = format!("via {} {} {}", via.drill_value(&board.legacy, board.net_name(via.net)), via.top_layer().0, via.bottom_layer().0);
     for layer in via.board_layer_set(board).seq() {
@@ -206,8 +200,6 @@ pub fn via_key(board: &Board, via: &Via, flash_layer: impl Fn(PcbLayerId) -> boo
     key
 }
 
-/// The hashes of a footprint's graphics and pads, sorted. `pad_flash` answers `PAD::FlashLayer` for the pad with
-/// the given index.
 pub fn footprint_item_keys(
     board: &Board,
     footprint: &Footprint,
@@ -220,7 +212,6 @@ pub fn footprint_item_keys(
     keys
 }
 
-/// `hash_fp_item` of a `FOOTPRINT`.
 pub fn footprint_key(
     board: &Board,
     footprint: &Footprint,

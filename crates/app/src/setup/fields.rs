@@ -13,8 +13,6 @@ use crate::theme::{Colors, text as ty};
 pub const LABEL_W: f32 = 220.0;
 pub const INPUT_W: f32 = 110.0;
 
-/// A length as the field shows it. Text that the user did not touch keeps the exact value it came from, so a page
-/// that is opened and applied without a change writes nothing new.
 pub struct Length {
     pub edit: TextEdit,
     shown: String,
@@ -36,12 +34,10 @@ impl Length {
         Length::of(value, units, EdaDataType::Distance)
     }
 
-    /// A value of another data type in the units of that type, as a delay in ps/cm.
     pub fn of(value: Option<i64>, units: EdaUnits, kind: EdaDataType) -> Length {
         Length::scaled(value, units, kind, &PCB_IU_SCALE)
     }
 
-    /// A schematic length, in 100 nm units.
     pub fn schematic(value: Option<i64>, units: EdaUnits) -> Length {
         Length::scaled(value, units, EdaDataType::Distance, &SCH_IU_SCALE)
     }
@@ -55,7 +51,6 @@ impl Length {
         self.edit.text != self.shown
     }
 
-    /// `UNIT_BINDER::GetValue`: the evaluated text in the user's units; None for an empty field.
     pub fn get(&self, units: EdaUnits) -> Option<i64> {
         let typed = self.edit.text.trim();
         if self.edit.text == self.shown {
@@ -70,8 +65,6 @@ impl Length {
     }
 }
 
-/// A number as a `wxSpinCtrlDouble` with no decimals, or a `UNIT_BINDER` in percent, shows it. `SetValue` clamps to
-/// the range; text that does not read keeps the last value.
 pub struct Number {
     pub edit: TextEdit,
     shown: String,
@@ -97,8 +90,6 @@ impl Number {
     }
 }
 
-/// A unitless number as `StringFromValue( unityScale, EDA_UNITS::UNSCALED, … )` writes it and
-/// `DoubleValueFromString` reads it, or a fraction in percent as `EDA_UNITS::PERCENT` writes it.
 pub struct Ratio {
     pub edit: TextEdit,
     shown: String,
@@ -128,7 +119,6 @@ impl Ratio {
     }
 }
 
-/// `MARGIN_OFFSET_BINDER`: an absolute offset, a percentage, or both in one field, as "-0.1 - 5%".
 pub struct Margin {
     pub edit: TextEdit,
     shown: String,
@@ -150,7 +140,6 @@ impl Margin {
     }
 }
 
-/// `MARGIN_OFFSET_BINDER::formatValue`.
 fn format_margin(offset: Option<i64>, ratio: Option<f64>, units: EdaUnits) -> String {
     let mut result = match offset {
         Some(offset) if offset != 0 => string_from_value(&PCB_IU_SCALE, units, offset as f64, false, EdaDataType::Distance),
@@ -169,8 +158,6 @@ fn format_margin(offset: Option<i64>, ratio: Option<f64>, units: EdaUnits) -> St
     result
 }
 
-/// `MARGIN_OFFSET_BINDER::parseInput`: a sign between terms splits them; a term ending in `%` adds to the ratio and
-/// any other term that evaluates adds to the offset.
 fn parse_margin(input: &str, units: EdaUnits) -> (Option<i64>, Option<f64>) {
     let mut normalized = String::new();
     let mut last_was_operator = true;
@@ -221,7 +208,6 @@ pub fn input(k: &Kit, edit: &TextEdit, key: String, invalid: bool, width: f32, o
     TextInput::new(edit).width(Some(width)).invalid(invalid).label(key.clone()).on_edit(on_edit).build(k).key(key)
 }
 
-/// A label, its field, and the units after it, as the rows of the Constraints page lay them out.
 pub fn labelled(c: &Colors, label: &str, field: El, units: Option<&str>) -> El {
     labelled_at(c, label, LABEL_W, field, units)
 }

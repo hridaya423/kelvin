@@ -22,12 +22,10 @@ use super::text::stroke_text;
 
 const PIN_TEXT_MARGIN_MILS: f64 = 4.0;
 
-/// `TARGET_PIN_RADIUS`.
 pub fn target_pin_radius() -> i32 {
     mils_to_iu(15.0)
 }
 
-/// A pin of the oriented copy of a library symbol, with what `draw( SCH_SYMBOL )` copies from the symbol's pin.
 pub struct PlacedPin {
     pub pin: Pin,
     pub uuid: Kiid,
@@ -37,17 +35,14 @@ pub struct PlacedPin {
     pub flip_stacked: bool,
 }
 
-/// What a pin's layout reads from its parent symbol.
 pub struct PinParent {
     pub show_pin_names: bool,
     pub show_pin_numbers: bool,
     pub pin_name_offset: i32,
     pub local_power: bool,
-    /// The largest half name size over the pins with a name, for the outside name position.
     pub max_name_half_height: i32,
 }
 
-/// `SCH_PIN::PinDrawOrient`.
 pub fn pin_draw_orient(orientation: PinOrientation, transform: &Transform) -> PinOrientation {
     let end = match orientation {
         PinOrientation::Right => V2::new(1, 0),
@@ -65,14 +60,12 @@ pub fn pin_draw_orient(orientation: PinOrientation, transform: &Transform) -> Pi
     }
 }
 
-/// `SCH_PIN::StackedTextSideFlipped`.
 pub fn stacked_text_side_flipped(orientation: PinOrientation, transform: &Transform) -> bool {
     let rule_side = |o: PinOrientation| if matches!(o, PinOrientation::Up | PinOrientation::Down) { V2::new(-1, 0) } else { V2::new(0, -1) };
     let mapped = transform_coordinate(transform, rule_side(orientation));
     mapped == V2::ZERO - rule_side(pin_draw_orient(orientation, transform))
 }
 
-/// `SCH_PIN::RotatePin` counter-clockwise about 0.
 pub fn rotate_pin_ccw(pin: &mut Pin) {
     rotate_point_around(&mut pin.position, V2::ZERO, ANGLE_90);
     pin.orientation = match pin.orientation {
@@ -83,7 +76,6 @@ pub fn rotate_pin_ccw(pin: &mut Pin) {
     };
 }
 
-/// `SCH_PIN::MirrorHorizontallyPin` when `left_right`, else `MirrorVerticallyPin`, about 0.
 pub fn mirror_pin(pin: &mut Pin, left_right: bool) {
     if left_right {
         pin.position.x = -pin.position.x;
@@ -102,7 +94,6 @@ pub fn mirror_pin(pin: &mut Pin, left_right: bool) {
     }
 }
 
-/// `SCH_PIN::GetPinRoot` for a pin of a library symbol.
 pub fn pin_root(pin: &Pin) -> V2 {
     let p = pin.position;
     match pin.orientation {
@@ -113,7 +104,6 @@ pub fn pin_root(pin: &Pin) -> V2 {
     }
 }
 
-/// `SCH_PIN::IsDangling`.
 pub fn is_pin_dangling(kind: PinType, dangling: bool) -> bool {
     !matches!(kind, PinType::Nc | PinType::Nic) && dangling
 }
@@ -126,7 +116,6 @@ fn stacked_lines(text: &str) -> Vec<&str> {
     text[1..text.len() - 1].split('\n').collect()
 }
 
-/// `FormatStackedPinForDisplay`.
 fn format_stacked_pin_for_display(number: &str, length: i32, size: i32, face: &Font) -> String {
     if !number.starts_with('[') || !number.ends_with(']') || number.len() < 2 {
         return number.to_string();
@@ -141,7 +130,6 @@ fn format_stacked_pin_for_display(number: &str, length: i32, size: i32, face: &F
     format!("[{}]", parts.join("\n"))
 }
 
-/// `PIN_LAYOUT_CACHE::recomputeExtentsCache`.
 fn text_extents(text: &str, size: i32, face: &Font) -> V2 {
     let pen = pen_size_for_normal(size);
     if is_stacked_block(text) {
@@ -166,7 +154,6 @@ fn flipped(align: font::HAlign) -> font::HAlign {
     }
 }
 
-/// `PIN_LAYOUT_CACHE::TEXT_INFO`.
 struct TextInfo {
     text: String,
     size: i32,
@@ -176,8 +163,6 @@ struct TextInfo {
     angle_vertical: bool,
 }
 
-/// `PIN_LAYOUT_CACHE` for a pin of an oriented library symbol copy, which has no schematic and so uses the default
-/// text offset ratio and the pin's own decoration sizes.
 struct PinLayout<'p> {
     pin: &'p PlacedPin,
     parent: &'p PinParent,
@@ -242,7 +227,6 @@ impl PinLayout<'_> {
         !self.pin.pin.name.is_empty() && self.parent.show_pin_names && self.parent.pin_name_offset == 0
     }
 
-    /// `GetPinNumberInfo`.
     fn number_info(&self) -> Option<TextInfo> {
         if self.pin.pin.number.is_empty() || !self.parent.show_pin_numbers {
             return None;
@@ -267,7 +251,6 @@ impl PinLayout<'_> {
         Some(TextInfo { text: self.number_text.clone(), size, thickness: self.number_thickness, position, halign: font::HAlign::Center, angle_vertical: vertical })
     }
 
-    /// `GetPinNameInfo`.
     fn name_info(&self, shadow_width: f64) -> Option<TextInfo> {
         let name = &self.pin.pin.name;
         if name.is_empty() || !self.parent.show_pin_names {
@@ -303,7 +286,6 @@ impl PinLayout<'_> {
         Some(info)
     }
 
-    /// `getUntransformedPinNameBox`.
     fn untransformed_name_box(&self) -> Box2I {
         let offset = if self.parent.show_pin_names { self.parent.pin_name_offset } else { 0 };
         let extents = text_extents(&self.pin.pin.name, self.pin.pin.name_text_size, self.face);
@@ -315,7 +297,6 @@ impl PinLayout<'_> {
         }
     }
 
-    /// `GetAltIconBBox`.
     fn alt_icon_box(&self, show_alt_icons: bool) -> Option<Box2I> {
         if self.pin.pin.alternates.is_empty() || !show_alt_icons {
             return None;
@@ -333,12 +314,10 @@ impl PinLayout<'_> {
 }
 
 impl Painter<'_> {
-    /// `externalPinDecoSize`.
     fn external_pin_deco_size(&self, pin: &Pin) -> i32 {
         if self.settings.pin_symbol_size > 0 { self.settings.pin_symbol_size } else { pin.number_text_size / 2 }
     }
 
-    /// `internalPinDecoSize`.
     fn internal_pin_deco_size(&self, pin: &Pin) -> i32 {
         if self.settings.pin_symbol_size > 0 {
             self.settings.pin_symbol_size
@@ -349,7 +328,6 @@ impl Painter<'_> {
         }
     }
 
-    /// `draw( SCH_PIN )` for a pin of an oriented library symbol copy.
     pub fn draw_pin(&self, out: &mut Vec<Prim>, item: usize, placed: &PlacedPin, parent: &PinParent, layer: i32, dimmed: bool) {
         let shadows = layer == LAYER_SELECTION_SHADOWS;
         let drawing_dangling = layer == LAYER_DANGLING;
@@ -498,7 +476,6 @@ impl Painter<'_> {
         }
     }
 
-    /// `drawPinDanglingIndicator`.
     #[allow(clippy::too_many_arguments)]
     fn draw_pin_dangling_indicator(&self, out: &mut Vec<Prim>, item: usize, layer: i32, pin: &Pin, color: &Color4d, shadows: bool, brightened: bool) {
         let mut gal = self.gal(out, layer, item);
@@ -509,7 +486,6 @@ impl Painter<'_> {
         gal.draw_circle(V2D::from(pin.position), f64::from(target_pin_radius()));
     }
 
-    /// The `drawTextInfo` lambda: stroke text, with stacked lines and braces for a multi-line number block.
     #[allow(clippy::too_many_arguments)]
     fn draw_pin_text(&self, out: &mut Vec<Prim>, item: usize, layer: i32, face: &Font, info: &TextInfo, color: &Color4d, shadow_width: f64) {
         let mut gal = self.gal(out, layer, item);
@@ -592,7 +568,6 @@ impl Painter<'_> {
     }
 }
 
-/// `sign`.
 fn sign(v: f64) -> f64 {
     if v > 0.0 {
         1.0

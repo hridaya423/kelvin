@@ -27,7 +27,6 @@ use super::rtree::effective_parent_shape;
 
 const CLEARANCE_FORMAT: &str = "(%s clearance %s; actual %s)";
 
-/// `BOARD_CONNECTED_ITEM::GetNet` of a connected item, as its net code; `None` for an item that is not connected.
 fn net_of(board: &ExprBoard, item: ItemId) -> Option<i32> {
     if is_connected(board.board, item) { item.net(board.board) } else { None }
 }
@@ -40,13 +39,11 @@ fn netname(board: &ExprBoard, net: i32) -> String {
     board.board.nets.get(net as usize).cloned().unwrap_or_default()
 }
 
-/// `(nets %s and %s)` with `<no net>` for net code 0.
 fn nets_detail(board: &ExprBoard, a: i32, b: i32) -> String {
     let name = |net: i32| if net != 0 { netname(board, net) } else { "<no net>".to_string() };
     format!("(nets {} and {})", name(a), name(b))
 }
 
-/// `NETINFO_ITEM::GetShortNetname`.
 fn short_netname(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
 }
@@ -55,7 +52,6 @@ fn has_hole(board: &ExprBoard, item: ItemId) -> bool {
     item_props::has_hole(board.board, item)
 }
 
-/// `SEG::Center`.
 fn hole_centre(hole: &ShapeSegment) -> V2 {
     let seg = hole.get_seg();
     seg.a + (seg.b - seg.a) / 2.0
@@ -809,7 +805,6 @@ impl Clearance<'_, '_> {
     }
 }
 
-/// The box of `seg` grown by `margin`, as R-tree corners.
 fn segment_box(seg: &Seg, margin: i32) -> ([i32; 2], [i32; 2]) {
     let grow = |a: i32, b: i32| (a.min(b).saturating_sub(margin), a.max(b).saturating_add(margin));
     let (x0, x1) = grow(seg.a.x, seg.b.x);
@@ -817,8 +812,6 @@ fn segment_box(seg: &Seg, margin: i32) -> ([i32; 2], [i32; 2]) {
     ([x0, y0], [x1, y1])
 }
 
-/// An index of `segments` by box. A segment farther than the clearance from the reference segment cannot stop
-/// KiCad's scan, so the scan tests only the segments that the box query returns, in KiCad's order.
 fn segment_tree(segments: &[Seg]) -> RTree<u32, i32> {
     let mut tree = RTree::new();
     for (index, seg) in segments.iter().enumerate() {

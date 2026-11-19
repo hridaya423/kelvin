@@ -7,7 +7,6 @@ use regex::Regex;
 
 use super::{Netlist, NetlistError, kicad_netlist_reader, legacy_netlist_reader};
 
-/// `NETLIST_READER::NETLIST_FILE_T`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetlistFileType {
     Unknown,
@@ -16,7 +15,6 @@ pub enum NetlistFileType {
     Kicad,
 }
 
-/// `NETLIST_READER::GuessNetlistFileType`: the first line that one of the three patterns matches decides.
 pub fn guess_netlist_file_type(text: &str) -> NetlistFileType {
     let orcad = Regex::new(r"(?i)[ ]*\([ \t]+\{+").expect("a valid pattern");
     let legacy = Regex::new(r"(?i)#[ \t]+EESchema[ \t]+Netlist[ \t]+").expect("a valid pattern");
@@ -33,8 +31,6 @@ pub fn guess_netlist_file_type(text: &str) -> NetlistFileType {
     NetlistFileType::Unknown
 }
 
-/// `GetNetlistReader( …, aFileName, wxEmptyString )` and its `LoadNetlist`: a netlist file read by the reader of its
-/// format, without a footprint link file.
 pub fn read_netlist_file(file: &Path) -> Result<Netlist, NetlistError> {
     let bytes = std::fs::read(file).map_err(|_| NetlistError(format!("Cannot open netlist file '{}'.", file.display())))?;
     let text = String::from_utf8_lossy(&bytes);

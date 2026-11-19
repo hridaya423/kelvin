@@ -84,7 +84,6 @@ pub struct Gerbers {
     labels_mirrored: bool,
 }
 
-/// The view scale of `VIEW::GetScale` for a zoom in points per Gerber internal unit.
 pub fn view_scale(points_per_iu: f64) -> f64 {
     points_per_iu / (SCREEN_DPI / IU_PER_MM / MM_PER_INCH)
 }
@@ -141,7 +140,6 @@ fn macro_bounds_size(image: &GerberImage, aperture: &Aperture) -> (f64, f64) {
     })
 }
 
-/// `D_CODE::GetShapeDim`.
 fn shape_dim(image: &GerberImage, aperture: &Aperture) -> i32 {
     match aperture.kind {
         ApertureKind::Circle => aperture.size.x,
@@ -153,7 +151,6 @@ fn shape_dim(image: &GerberImage, aperture: &Aperture) -> i32 {
     }
 }
 
-/// `EDA_ANGLE::Normalize90`.
 fn normalize90(mut degrees: f64) -> f64 {
     while degrees < -90.0 {
         degrees += 180.0;
@@ -164,7 +161,6 @@ fn normalize90(mut degrees: f64) -> f64 {
     degrees
 }
 
-/// `GERBER_DRAW_ITEM::GetTextD_CodePrms` and the D code layer of `ViewGetLOD`.
 fn label(image: &GerberImage, item: &DrawItem) -> Option<Label> {
     if item.dcode <= 0 {
         return None;
@@ -189,7 +185,6 @@ fn label(image: &GerberImage, item: &DrawItem) -> Option<Label> {
     Some(Label { lod, text: format!("D{}", item.dcode), position, size, angle })
 }
 
-/// `GAL::BitmapText` drawn with the stroke font: centred, and mirrored back when the view is mirrored.
 fn label_shapes(label: &Label, mirrored: bool) -> Vec<Shape> {
     let pen = label.size / 10;
     let attrs = TextAttributes {
@@ -249,7 +244,6 @@ impl Gerbers {
         scene.set_layer_order(&order);
     }
 
-    /// `itemLOD < m_scale` for the D code layers; true when a label came or went.
     pub fn show_dcodes(&mut self, scene: &mut Scene, scale: Option<f64>, mirrored: bool) -> bool {
         let mut changed = false;
         if mirrored != self.labels_mirrored {

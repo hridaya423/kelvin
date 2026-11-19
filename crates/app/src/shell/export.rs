@@ -61,7 +61,6 @@ fn spec_of(action: Action) -> Option<&'static ExportSpec> {
 }
 
 impl State {
-    /// Opens the form of the export that the action names, with the focus on the output file.
     pub(super) fn export_board(&mut self, action: Action) {
         let Some(spec) = spec_of(action) else { return };
         let Some(form) = Form::of_export(self, spec) else {

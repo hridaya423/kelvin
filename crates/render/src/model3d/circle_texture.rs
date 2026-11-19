@@ -87,7 +87,6 @@ impl Image {
     }
 }
 
-/// The alpha of the circle texture, row by row.
 pub fn circle_texture() -> Vec<u8> {
     let mut image = Image::new(SIZE_OF_CIRCLE_TEXTURE);
     let circle_radius = SIZE_OF_CIRCLE_TEXTURE / 2 - 4;

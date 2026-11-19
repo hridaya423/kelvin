@@ -42,7 +42,6 @@ impl Draft {
         }
     }
 
-    /// `TransferDataFromWindow`: an empty paste field is no offset and no ratio.
     pub fn args(&self, units: EdaUnits) -> Result<Value, (String, String)> {
         let (offset, ratio) = self.paste.get(units);
         let mut out = json!({

@@ -13,9 +13,6 @@ use super::drc::{drop_capped_threaded, markers, one_sided, pair_co_located_ties,
 
 const FIXTURES: &str = "xtask/fixtures/drc-rules";
 
-/// A board with a rule file and rule severities of its own. The file `<name>.kicad_dru` under `FIXTURES` names the
-/// board in a `# board:` line, a corpus path or a path under `FIXTURES`, and each changed severity in a
-/// `# severity: <type> <severity>` line; its other lines are the rule file.
 struct Fixture {
     name: String,
     text: String,
@@ -45,8 +42,6 @@ impl Fixture {
         Fixture { name, text, board, severities, rules }
     }
 
-    /// Copies the files of the board's directory to `work`, as `xtask oracle` does, and puts the fixture's rule file
-    /// and severities in. Returns the copied board.
     fn prepare(&self, work: &Path) -> PathBuf {
         let _ = fs::remove_dir_all(work);
         fs::create_dir_all(work).expect("create the work directory");
@@ -79,8 +74,6 @@ fn drc_args(output: &Path, board: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The stored kicad-cli report of a fixture. kicad-cli runs again when the fixture text or the board differs from
-/// the ones that the stored report was made from.
 fn oracle(fixture: &Fixture, oracle_dir: &Path, work: &Path) -> Result<Value, String> {
     let report = oracle_dir.join(format!("{}.json", fixture.name));
     let made_from = oracle_dir.join(format!("{}.fixture", fixture.name));
@@ -130,9 +123,6 @@ fn all_types(report: &Value) -> BTreeMap<String, usize> {
     by_type
 }
 
-/// Runs kicad-cli and the engine on each fixture of `xtask/fixtures/drc-rules` and compares the markers of the
-/// ported types as `drc-compare` does. Each fixture prints its marker count by type, so that the gate shows which
-/// types and rule functions it reaches.
 pub fn compare(args: &[&str]) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
     let oracle_dir = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("drc-rules");

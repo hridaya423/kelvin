@@ -1,8 +1,3 @@
-// Cases for DrawTable, DrawRuleArea and PlaceImage, derived from eeschema/tools/sch_drawing_tools.cpp,
-// rule_area_create_helper.cpp and common/preview_items/polygon_geom_manager.cpp of KiCad 10.0.8, and for
-// SaveCurrSheetCopyAs of eeschema/tools/sch_editor_control.cpp, which no gate reaches because kicad-cli runs none of
-// these actions.
-
 use std::path::PathBuf;
 
 use serde_json::{Value, json};

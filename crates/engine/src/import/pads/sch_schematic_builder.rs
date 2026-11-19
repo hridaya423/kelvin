@@ -37,7 +37,6 @@ fn convert_net_name(name: &str) -> String {
     }
 }
 
-/// `computeLabelOrientation`: the label text extends away from the wire.
 pub(super) fn compute_label_orientation(label_pos: V2, adjacent_pos: V2) -> SpinStyle {
     let dx = adjacent_pos.x - label_pos.x;
     let dy = adjacent_pos.y - label_pos.y;
@@ -50,8 +49,6 @@ pub(super) fn compute_label_orientation(label_pos: V2, adjacent_pos: V2) -> Spin
     }
 }
 
-/// `PADS_SCH_SCHEMATIC_BUILDER`. `CreateWires`, `CreateJunctions`, `CreateBusWires`, `CreateSheetPin`,
-/// `CreateHierLabel` and `IsGlobalSignal` have no caller in `LoadSchematicFile` and are not ported.
 pub struct PadsSchSchematicBuilder<'a> {
     params: &'a Parameters,
     page_height_iu: i32,
@@ -70,7 +67,6 @@ impl<'a> PadsSchSchematicBuilder<'a> {
         self.page_height_iu - self.to_kicad_units(pads_y)
     }
 
-    /// `CreateNetLabels`: a global label at each wire end that an off-page connector of a signal uses.
     pub fn create_net_labels(
         &self,
         signals: &[SchSignal],
@@ -120,7 +116,6 @@ impl<'a> PadsSchSchematicBuilder<'a> {
         label_count
     }
 
-    /// `CreateNetLabel`.
     fn create_net_label(&self, signal: &SchSignal, position: V2, orientation: SpinStyle) -> Label {
         let mut label = Label::new(LabelKind::Global);
         label.text.text = convert_net_name(&signal.name);
@@ -135,7 +130,6 @@ impl<'a> PadsSchSchematicBuilder<'a> {
         label
     }
 
-    /// `ApplyPartAttributes`. `current_sheet` is the schematic's current sheet path, the root.
     pub fn apply_part_attributes(&self, symbol: &mut Symbol, placement: &PartPlacement, current_sheet: &KiidPath) {
         if !placement.reference.is_empty() {
             let mut reference = placement.reference.as_str();
@@ -164,7 +158,6 @@ impl<'a> PadsSchSchematicBuilder<'a> {
         self.apply_field_settings(symbol, placement);
     }
 
-    /// `ApplyFieldSettings`: the field positions are the drawn positions.
     fn apply_field_settings(&self, symbol: &mut Symbol, placement: &PartPlacement) {
         for attr in &placement.attributes {
             let (field_id, is_ref_or_value) = if is_reference_field(&attr.name) {
@@ -211,7 +204,6 @@ impl<'a> PadsSchSchematicBuilder<'a> {
         }
     }
 
-    /// `CreateCustomFields`.
     pub fn create_custom_fields(&self, symbol: &mut Symbol, placement: &PartPlacement) -> usize {
         let mut fields_created = 0;
         let mut processed_names: BTreeSet<&str> = BTreeSet::new();
@@ -278,7 +270,6 @@ impl<'a> PadsSchSchematicBuilder<'a> {
         field
     }
 
-    /// `CreateTitleBlock`.
     pub fn create_title_block(&self) -> TitleBlock {
         let find_field = |candidates: &[&str]| -> String {
             for name in candidates {
@@ -327,8 +318,6 @@ impl<'a> PadsSchSchematicBuilder<'a> {
         title_block
     }
 
-    /// `CreateHierarchicalSheet` without the screen and the parent's item list, which the loader owns: the sheet
-    /// symbol and the name of its file.
     pub fn create_hierarchical_sheet(&self, sheet_number: i32, total_sheets: i32, base_filename: &Path) -> (Sheet, String) {
         let mut sheet = Sheet::new();
         sheet.position = self.calculate_sheet_position(sheet_number - 1, total_sheets);
@@ -347,7 +336,6 @@ impl<'a> PadsSchSchematicBuilder<'a> {
         (sheet, sheet_filename)
     }
 
-    /// `CalculateSheetPosition`: the sheet symbols lie on a grid of about as many columns as rows.
     fn calculate_sheet_position(&self, sheet_index: i32, total_sheets: i32) -> V2 {
         let (start_x, start_y) = (mils(500), mils(500));
         let (spacing_x, spacing_y) = (mils(2500), mils(2000));

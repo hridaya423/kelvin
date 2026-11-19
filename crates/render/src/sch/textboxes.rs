@@ -18,7 +18,6 @@ use super::shapes::{is_solid_fill, shape_bounding_box, stroking_shapes};
 use super::stroke::{stroke, StrokeShape};
 use super::text::{stroke_text, text_item};
 
-/// `SCH_TABLE::ViewGetLayers`.
 pub const TABLE_LAYERS: [i32; 3] = [LAYER_NOTES, LAYER_NOTES_BACKGROUND, LAYER_SELECTION_SHADOWS];
 
 fn text_box_shape(text_box: &TextBox) -> Shape {
@@ -32,7 +31,6 @@ fn text_box_shape(text_box: &TextBox) -> Shape {
     }
 }
 
-/// `SCH_TEXTBOX::GetDrawPos`.
 fn draw_pos(text_box: &TextBox) -> V2 {
     let mut bbox = Box2I::by_corners(text_box.start, text_box.end);
     bbox.normalize();
@@ -70,7 +68,6 @@ fn draw_stroked_line(gal: &mut Gal, style: LineStyle, width: i32, ratios: &super
 }
 
 impl Painter<'_> {
-    /// `draw( SCH_TEXTBOX )` for a text box whose `m_layer` is `base_layer`; `cell` for a table cell.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_text_box(&self, out: &mut Vec<Prim>, item: usize, text_box: &TextBox, owner: Owner, base_layer: i32, layer: i32, dimmed: bool, cell: bool) {
         if text_box.span.is_some_and(|(cols, rows)| cols == 0 || rows == 0) || text_box.private {
@@ -137,7 +134,6 @@ impl Painter<'_> {
         }
     }
 
-    /// The `drawText` lambda of `draw( SCH_TEXTBOX )`, with the word wrap of `SCH_TEXTBOX::GetShownText`.
     fn draw_text_box_text(&self, gal: &mut Gal, text_box: &TextBox, owner: Owner) {
         let text = &text_box.text;
         let mut shown = self.sheet.text_shown(&text.text, owner);
@@ -153,7 +149,6 @@ impl Painter<'_> {
         stroke_text(gal, &face, &shown, draw_pos(text_box), &item.attributes);
     }
 
-    /// `draw( SCH_TABLE )`.
     pub fn draw_table(&self, out: &mut Vec<Prim>, item: usize, table: &Table, layer: i32) {
         if table.cells.is_empty() {
             return;
@@ -246,7 +241,6 @@ impl Painter<'_> {
     }
 }
 
-/// `SCH_SHAPE::ViewGetLayers` of a text box whose `m_layer` is `base_layer`.
 pub fn text_box_view_layers(text_box: &TextBox, base_layer: i32) -> Vec<i32> {
     super::shapes::shape_view_layers(&text_box_shape(text_box), base_layer)
 }

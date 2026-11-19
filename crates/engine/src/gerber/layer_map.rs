@@ -137,14 +137,12 @@ fn find_num_altium_gerbers_loaded(images: &[(&str, &GerberImage)], mapping: &mut
     matches
 }
 
-/// `findKnownGerbersLoaded`: the board layer of each loaded image (file name, image) by X2 file function, KiCad file name suffix, then Altium extension, and the count of matches.
 pub fn find_known_gerbers_loaded(images: &[(&str, &GerberImage)]) -> (Vec<i32>, usize) {
     let mut mapping = vec![UNSELECTED_LAYER; images.len()];
     let count = find_num_x2_gerbers_loaded(images, &mut mapping) + find_num_kicad_gerbers_loaded(images, &mut mapping) + find_num_altium_gerbers_loaded(images, &mut mapping);
     (mapping, count)
 }
 
-/// The copper layer count that the automatic assignment sets, made even as `normalizeBrdLayersCount` does.
 pub fn export_copper_layer_count(mapping: &[i32]) -> i32 {
     let copper = (mapping.iter().filter(|&&layer| PcbLayerId(layer).is_copper()).count() as i32).max(2);
     copper + (copper & 1)

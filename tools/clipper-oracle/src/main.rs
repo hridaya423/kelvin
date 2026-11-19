@@ -1,7 +1,3 @@
-//! Differential test of the Rust Clipper2 port against the vendored C++ Clipper2 of KiCad 10.0.8.
-//!
-//! Usage: clipper-oracle [--cases N] [--seed S] [--corpus DIR | --no-corpus] [--dump DIR] [--replay FILE]
-
 mod corpus;
 mod random;
 mod wire;
@@ -61,7 +57,6 @@ fn first_difference(a: &[i64], b: &[i64]) -> usize {
     a.iter().zip(b).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()))
 }
 
-/// Runs one case through both sides. Returns (equal, rust ns, cpp ns).
 fn check(input: &[i64]) -> (bool, i64, i64, usize, Option<String>) {
     let cpp = wire::run_cpp(input);
     let rust = std::panic::catch_unwind(|| wire::run_rust(input));

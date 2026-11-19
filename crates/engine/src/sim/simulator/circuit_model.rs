@@ -5,7 +5,6 @@ use crate::sim::spice_value::SpiceValue;
 
 use super::{SimType, trace};
 
-/// `SPICE_DC_PARAMS`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DcParams {
     pub source: String,
@@ -14,7 +13,6 @@ pub struct DcParams {
     pub vincrement: SpiceValue,
 }
 
-/// The out-parameters of `ParsePZCommand`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PzCommand {
     pub transfer_function: String,
@@ -26,7 +24,6 @@ pub struct PzCommand {
     pub zeros: bool,
 }
 
-/// The out-parameters of `ParseNoiseCommand`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NoiseCommand {
     pub output: String,
@@ -43,17 +40,14 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// `wxStringTokenizer( aText, aDelims, wxTOKEN_STRTOK )`.
 fn tokens<'t>(text: &'t str, delims: &str) -> Vec<&'t str> {
     text.split(|c| delims.contains(c)).filter(|token| !token.is_empty()).collect()
 }
 
-/// `wxString::Mid( aStart )` on characters.
 fn mid(text: &str, start: usize) -> &str {
     text.char_indices().nth(start).map_or("", |(at, _)| &text[at..])
 }
 
-/// The two groups of `^@(\w*[\.\w+]*)\[(\w*)\]$`, ngspice's name of an internal device parameter.
 fn internal_dev_parameter(vector: &str) -> Option<(&str, &str)> {
     let inner = vector.strip_prefix('@')?.strip_suffix(']')?;
     let (device, param) = inner.split_once('[')?;
@@ -62,7 +56,6 @@ fn internal_dev_parameter(vector: &str) -> Option<(&str, &str)> {
     (device_ok && param_ok).then_some((device, param))
 }
 
-/// `SPICE_CIRCUIT_MODEL::VectorToSignal`: the trace type and the signal name of an ngspice vector.
 pub fn vector_to_signal(vector: &str) -> (u32, String) {
     const BRANCH: &str = "#branch";
     const POWER: &str = ":power";
@@ -88,7 +81,6 @@ pub fn vector_to_signal(vector: &str) -> (u32, String) {
     }
 }
 
-/// `SPICE_CIRCUIT_MODEL::GetSchTextSimCommand`: the schematic's simulation directives, one per line.
 pub fn sch_text_sim_command(exporter: &mut SpiceExporter) -> String {
     exporter.read_directives();
     let mut sim_cmd = String::new();
@@ -101,12 +93,10 @@ pub fn sch_text_sim_command(exporter: &mut SpiceExporter) -> String {
     sim_cmd.trim_end().to_string()
 }
 
-/// `SPICE_CIRCUIT_MODEL::IsSimCommand`.
 pub fn is_sim_command(cmd: &str) -> bool {
     command_to_sim_type(cmd) != SimType::Unknown
 }
 
-/// `SPICE_CIRCUIT_MODEL::CommandToSimType`.
 pub fn command_to_sim_type(cmd: &str) -> SimType {
     let lower = cmd.to_lowercase();
     let cmd = lower.trim_end();
@@ -137,7 +127,6 @@ pub fn command_to_sim_type(cmd: &str) -> SimType {
     }
 }
 
-/// `SPICE_CIRCUIT_MODEL::ParseDCCommand`: the first and the second source of a `.dc` command.
 pub fn parse_dc_command(cmd: &str) -> Option<(DcParams, DcParams)> {
     if !cmd.to_lowercase().starts_with(".dc") {
         return None;
@@ -157,7 +146,6 @@ pub fn parse_dc_command(cmd: &str) -> Option<(DcParams, DcParams)> {
     Some((source1, source2))
 }
 
-/// `SPICE_CIRCUIT_MODEL::ParsePZCommand`.
 pub fn parse_pz_command(cmd: &str) -> Option<PzCommand> {
     if !cmd.to_lowercase().starts_with(".pz") {
         return None;
@@ -179,7 +167,6 @@ pub fn parse_pz_command(cmd: &str) -> Option<PzCommand> {
     Some(pz)
 }
 
-/// `SPICE_CIRCUIT_MODEL::ParseNoiseCommand`.
 pub fn parse_noise_command(cmd: &str) -> Option<NoiseCommand> {
     if !cmd.to_lowercase().starts_with(".noise") {
         return None;

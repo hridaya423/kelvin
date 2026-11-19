@@ -54,7 +54,6 @@ impl Class {
     }
 }
 
-/// `EDA_COMBINED_MATCHER( pattern, CTX_NETCLASS )`: an anchored regular expression and an anchored wildcard.
 pub struct Matcher {
     pub pattern: String,
     regex: Option<Regex>,
@@ -79,7 +78,6 @@ impl Matcher {
     }
 }
 
-/// wxRegEx in advanced mode rejects a quantifier with nothing to repeat, where the regex crate repeats an anchor.
 fn quantifiers_have_operands(pattern: &str) -> bool {
     let mut chars = pattern.chars().peekable();
     let mut operand = false;
@@ -130,7 +128,6 @@ fn quantifiers_have_operands(pattern: &str) -> bool {
     true
 }
 
-/// `EDA_PATTERN_MATCH_WILDCARD_ANCHORED`: `?` is one character and `*` any run, over the whole term.
 fn wildcard_matches(pattern: &[char], term: &[char]) -> bool {
     let (mut p, mut t) = (0, 0);
     let mut star: Option<(usize, usize)> = None;
@@ -152,7 +149,6 @@ fn wildcard_matches(pattern: &[char], term: &[char]) -> bool {
     pattern[p..].iter().all(|&c| c == '*')
 }
 
-/// `NET_SETTINGS::ForEachBusMember`.
 pub fn for_each_bus_member(pattern: &str, function: &mut dyn FnMut(&str)) {
     if let Some((_, members)) = parse_bus_vector(pattern) {
         for member in &members {
@@ -167,7 +163,6 @@ pub fn for_each_bus_member(pattern: &str, function: &mut dyn FnMut(&str)) {
     }
 }
 
-/// The net classes of a project and the label assignments of a connection graph, as `NET_SETTINGS` resolves them.
 pub struct NetClasses {
     default: Class,
     classes: BTreeMap<String, Class>,
@@ -202,13 +197,10 @@ impl NetClasses {
         if name == DEFAULT { Some(&self.default) } else { self.classes.get(name) }
     }
 
-    /// `NET_SETTINGS::GetEffectiveNetClass( aNetName )->GetName()`.
     pub fn effective_name(&self, net_name: &str) -> String {
         self.effective_constituents(net_name).join(",")
     }
 
-    /// The net classes that make up `NET_SETTINGS::GetEffectiveNetClass( aNetName )`: one class, or the constituents of
-    /// the composite class by priority, with `Default` last when `addMissingDefaults` adds it.
     pub fn effective_constituents(&self, net_name: &str) -> Vec<String> {
         if net_name.is_empty() {
             return vec![self.default.name.clone()];
@@ -265,7 +257,6 @@ impl NetClasses {
     }
 }
 
-/// `NET_SETTINGS::m_netClassLabelAssignments` after `CONNECTION_GRAPH::buildConnectionGraph` with `aUnconditional`.
 pub fn label_assignments(graph: &ConnectionGraph, rule_areas: &[Vec<RuleArea>]) -> BTreeMap<String, BTreeSet<String>> {
     let mut net_name_to_subgraphs: BTreeMap<String, Vec<SgId>> = BTreeMap::new();
     for &sg in &graph.driver_subgraphs {
@@ -301,8 +292,6 @@ pub fn label_assignments(graph: &ConnectionGraph, rule_areas: &[Vec<RuleArea>]) 
     assignments
 }
 
-/// `CONNECTION_SUBGRAPH::GetNetclassesForDriver`: the shown text of each `Netclass` field of the directive labels of
-/// the rule areas that hold the item, and of the item itself.
 fn netclasses_for_driver(graph: &ConnectionGraph, rule_areas: &[Vec<RuleArea>], item: ItemId, sheet: usize) -> Vec<String> {
     let g = graph.item(item);
     let items = &graph.design.screen(g.screen).items;

@@ -37,8 +37,6 @@ struct Entry {
     order: i32,
 }
 
-/// `CONDITIONAL_MENU::addEntry`: an entry without an order takes the count of entries so far; entries keep their
-/// order, and an entry goes after every entry of a lower or equal order.
 fn add_entry(entries: &mut Vec<Entry>, mut entry: Entry) {
     if entry.order < 0 {
         entry.order = entries.len() as i32;
@@ -69,7 +67,6 @@ fn board_has_items(s: &State) -> bool {
     })
 }
 
-/// `EDIT_TOOL::Init`'s `propertiesCondition` without the drawing sheet: one item, or only tracks.
 fn board_properties(s: &State) -> bool {
     let shown = s.shown_selection();
     let Some(design) = s.engine.as_ref().map(|e| e.design()) else { return false };
@@ -86,9 +83,6 @@ fn add(entries: &mut Vec<Entry>, kind: Kind, condition: Condition, order: i32) {
     add_entry(entries, Entry { kind, condition, order });
 }
 
-/// The board canvas menu in the order the tools register it: `PCB_SELECTION_TOOL::Init` with
-/// `AddStandardSubMenus`, then `EDIT_TOOL::Init`. Entries whose action has no handler here are left out; they hide
-/// as an entry with a false condition does.
 fn board_menu() -> Vec<Entry> {
     use Kind::*;
     let mut e = Vec::new();
@@ -122,7 +116,6 @@ fn board_menu() -> Vec<Entry> {
     e
 }
 
-/// The schematic canvas menu: `SCH_SELECTION_TOOL::Init` with `AddStandardSubMenus`, then `SCH_EDIT_TOOL::Init`.
 fn schematic_menu() -> Vec<Entry> {
     use Kind::*;
     let mut e = Vec::new();
@@ -146,7 +139,6 @@ fn schematic_menu() -> Vec<Entry> {
     e
 }
 
-/// `SCH_SELECTION_TOOL::Init`'s `sheetSelection`: one item, a sheet.
 fn sheet_selection(s: &State) -> bool {
     let shown = s.shown_selection();
     shown.len() == 1 && s.sheets.as_ref().is_some_and(|sheets| sheets.child(shown[0]).is_some())
@@ -177,7 +169,6 @@ pub struct Menu {
     pub open: Option<usize>,
 }
 
-/// The palette target that runs a KiCad action here: a keymap row, else an engine command of the view.
 pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
     if let Some(b) = s.keymap.binds.iter().find(|b| b.id == name) {
         return Some(Target::Command(b.action));
@@ -199,7 +190,6 @@ fn grid_label(s: &State, nm: i64) -> String {
     format!("{} ({})", text(primary), text(secondary))
 }
 
-/// `GRID_MENU::update`, without the grid origin item, which has no handler here.
 fn grid_rows(s: &State) -> Vec<Row> {
     let view = if s.ui.view == View::Board { BOARD } else { SHEET };
     let current = s.ui.grid[view];
@@ -210,8 +200,6 @@ fn grid_rows(s: &State) -> Vec<Row> {
         .collect()
 }
 
-/// `CONDITIONAL_MENU::Evaluate`: the entries whose condition holds, a separator only after an item since the last
-/// one. A trailing separator is dropped.
 fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut count = 0;
@@ -252,8 +240,6 @@ pub fn rows(s: &State) -> Vec<Row> {
     evaluate(s, &if s.ui.view == View::Schematic { schematic_menu() } else { board_menu() })
 }
 
-/// The canvas menu at `at` in window points, after the selection tool has taken the item under the pointer
-/// (`tools::secondary`).
 pub fn open(s: &mut State, at: [f32; 2]) {
     let rows = rows(s);
     s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None });

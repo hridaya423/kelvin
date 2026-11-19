@@ -23,12 +23,9 @@ use super::model::{PropValue, Property, PropertyGroup, SymbolAction};
 
 const BASIC_PROPERTIES: &str = "Basic Properties";
 
-/// How the inspector edits a property, or why it cannot.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub enum Edit {
-    /// Read-only; the reason when Kelvin lacks what KiCad's setter does.
     ReadOnly(Option<String>),
-    /// Typed text: strings, numbers, lengths, areas, angles, times and ratios.
     Field,
     Toggle,
     Choice { list: ChoiceList, current: Option<i32> },
@@ -38,14 +35,11 @@ pub enum Edit {
 #[derive(Clone, Copy, Debug, PartialEq, Hash)]
 pub enum ChoiceList {
     Fixed(&'static [(i32, &'static str)]),
-    /// `PCB_PROPERTIES_PANEL::updateLists`: the board's enabled layers, or its copper layers only.
     Layers { copper: bool },
-    /// `FOOTPRINT_DESC`: a footprint sits on F.Cu or B.Cu.
     Sides,
     Nets,
 }
 
-/// One selected item with the context that `item.set` gives it.
 pub struct Picked<'a> {
     pub item: ItemRef<'a>,
     around: Surroundings,
@@ -58,7 +52,6 @@ impl Picked<'_> {
     }
 }
 
-/// The screen items with these ids on the sheet at `sheet_path`, as `core::item_properties::surroundings` places them.
 pub fn screen_items<'a>(screen: &'a Screen, ids: &[Kiid], sheet_path: &KiidPath) -> Vec<Picked<'a>> {
     screen
         .items
@@ -90,7 +83,6 @@ pub fn screen_items<'a>(screen: &'a Screen, ids: &[Kiid], sheet_path: &KiidPath)
         .collect()
 }
 
-/// The board's top-level items among `ids`, each with the context of `Surroundings::of_board`.
 pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>> {
     let footprints = board.footprints.iter().filter(|f| ids.contains(&f.uuid)).map(|f| (ItemRef::Footprint(f), f.uuid));
     let drawings = board.drawings.iter().filter(|d| ids.contains(&d.uuid())).map(|d| {
@@ -121,8 +113,6 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
         .collect()
 }
 
-/// What `PROPERTIES_PANEL::rebuildProperties` shows in a design editor: the properties that every selected item
-/// offers, grouped in the group display order of the first item's class.
 pub fn groups(items: &[Picked], board: Option<&Board>) -> Vec<PropertyGroup> {
     let Some(first) = items.first() else { return Vec::new() };
     let mut kinds = vec![first.item.kind()];
@@ -178,8 +168,6 @@ pub fn groups(items: &[Picked], board: Option<&Board>) -> Vec<PropertyGroup> {
 const FIELDS: &str = "Fields";
 const PINS: &str = "Pins";
 
-/// The buttons of `DIALOG_SYMBOL_PROPERTIES` that run a command on the symbol: Update Symbol from Library and Change
-/// Symbol, for one placed symbol.
 pub fn symbol_actions(items: &[Picked]) -> Vec<SymbolAction> {
     match items {
         [one] if matches!(one.item, ItemRef::SchSymbol(_)) => vec![SymbolAction::UpdateFromLibrary, SymbolAction::Change],
@@ -187,9 +175,6 @@ pub fn symbol_actions(items: &[Picked]) -> Vec<SymbolAction> {
     }
 }
 
-/// `SCH_PIN_TABLE_DATA_MODEL`: one row for each pin of one placed symbol, sorted by number, with the alternate
-/// assignment where the library pin has alternates and the base name otherwise. KiCad leaves the table out for a symbol
-/// with several body styles.
 fn pin_rows(items: &[Picked]) -> Vec<Property> {
     let [Picked { item: ItemRef::SchSymbol(symbol), .. }] = items else { return Vec::new() };
     let Some(part) = items[0].cx().part.filter(|part| !part.is_multi_body_style()) else { return Vec::new() };
@@ -218,8 +203,6 @@ fn pin_rows(items: &[Picked]) -> Vec<Property> {
         .collect()
 }
 
-/// The name and text of each field of a footprint, symbol or sheet, as the panels' field properties read them; none for
-/// another item. A symbol's or sheet's private fields stay out, as `SCH_PROPERTIES_PANEL::rebuildProperties` leaves them.
 fn fields_of(item: &ItemRef) -> Option<Vec<(String, String)>> {
     let schematic = |fields: &[kelvin_engine::sch::field::Field], parent| fields.iter().filter(|f| !f.private).map(|f| (f.canonical_name(parent), f.text.text.clone())).collect();
     Some(match item {
@@ -230,10 +213,6 @@ fn fields_of(item: &ItemRef) -> Option<Vec<(String, String)>> {
     })
 }
 
-/// `PCB_FOOTPRINT_FIELD_PROPERTY`, `SCH_SYMBOL_FIELD_PROPERTY` and `SCH_SHEET_FIELD_PROPERTY`: one "Fields" row for each
-/// field name of the selected items that their class has no property for, after a footprint's "Value", in name order.
-/// The rows exist only when every item is of one class. An item without the field reads as `MISSING_FIELD_SENTINEL`,
-/// so the row is mixed.
 fn field_rows(items: &[Picked]) -> Vec<Property> {
     let Some(first) = items.first() else { return Vec::new() };
     let kind = first.item.kind();
@@ -263,8 +242,6 @@ fn field_rows(items: &[Picked]) -> Vec<Property> {
         .collect()
 }
 
-/// `extractValueAndWritability`: none when an item does not offer the property or offers other choices, mixed when
-/// the items differ. The engine value comes with it when every item has it.
 fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>) -> Option<(PropValue, Option<Value>)> {
     let mut common: Option<Value> = None;
     for picked in items {
@@ -284,8 +261,6 @@ fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>) -> Option<
     Some((shown(prop, value.clone(), &cx, board, board.is_none()), Some(value)))
 }
 
-/// `PROPERTY_BASE::GetChoices`. A footprint's layer is the same `PCB_LAYER_ID` enum as any other layer; the panel
-/// narrows its list later, in `updateLists`.
 fn choices(prop: &Prop) -> Option<Choices> {
     match prop.kind {
         ValueKind::Enum(Choices::FootprintLayers) => Some(Choices::AllLayers),
@@ -294,8 +269,6 @@ fn choices(prop: &Prop) -> Option<Choices> {
     }
 }
 
-/// How every selected item takes a new value: read-only when one of them refuses it, as `IsWriteableFor` and the
-/// accessors of `item.set` decide.
 fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Option<Value>) -> Edit {
     if *value == PropValue::Unavailable {
         return Edit::ReadOnly(Some("Kelvin cannot read this property yet.".into()));
@@ -329,7 +302,6 @@ fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Op
     }
 }
 
-/// The layer properties that `PCB_PROPERTIES_PANEL::updateLists` gives the copper layers only.
 fn copper_only(prop: &'static Prop) -> bool {
     let owner = properties::all_classes().iter().find(|class| class.props.iter().any(|p| std::ptr::eq(p, prop))).map_or("", |class| class.name);
     matches!(
@@ -357,7 +329,6 @@ fn text(value: String) -> PropValue {
     PropValue::Text(value)
 }
 
-/// The text of `PGPropertyFactory`'s property for the display kind.
 fn shown(prop: &Prop, value: Value, cx: &Cx, board: Option<&Board>, schematic: bool) -> PropValue {
     let Some(n) = number(&value) else { return default(prop.kind, value, cx, board) };
     match prop.display {
@@ -399,7 +370,6 @@ fn default(kind: ValueKind, value: Value, cx: &Cx, board: Option<&Board>) -> Pro
     }
 }
 
-/// `wxFloatProperty` text: `%f` without trailing zeros.
 pub fn trimmed(v: f64) -> String {
     let text = format!("{v:.6}");
     text.trim_end_matches('0').trim_end_matches('.').to_owned()

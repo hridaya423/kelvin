@@ -158,7 +158,6 @@ pub type DrillLayerPair = (PcbLayerId, PcbLayerId);
 
 pub const THROUGH_PAIR: DrillLayerPair = (F_CU, B_CU);
 
-/// `IsCopperLayerLowerThan`: true when `a` is nearer the back than `b`.
 pub fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
     if a == b {
         return false;
@@ -248,7 +247,6 @@ enum ToolSummary {
     Backdrill,
 }
 
-/// `PADSTACK::IsTented`, `IsCovered` and `IsPlugged` for a via side.
 fn side_flag(front: Option<bool>, back: Option<bool>, side: PcbLayerId) -> bool {
     if is_front_layer(side) {
         front.unwrap_or(false)
@@ -279,7 +277,6 @@ pub fn diameter_in_mm(ius: f64) -> f64 {
     ius / IU_PER_MM
 }
 
-/// The state that `GENDRILL_WRITER_BASE` shares with its Excellon and Gerber writers.
 pub struct GendrillWriterBase<'a> {
     pub pcb: &'a Board,
     pub board_file: BoardFile,
@@ -554,7 +551,6 @@ impl<'a> GendrillWriterBase<'a> {
         Lset::all_cu_mask(self.pcb.copper_layer_count).cu_stack()
     }
 
-    /// `GENDRILL_WRITER_BASE::getDrillFileName`.
     pub fn base_drill_file_name(&self, span: &DrillSpan, npth: bool, merge_pth_npth: bool) -> String {
         let layer_index = |layer: PcbLayerId| -> usize {
             let order = self.cu_ui_order();
@@ -639,7 +635,6 @@ impl<'a> GendrillWriterBase<'a> {
         text
     }
 
-    /// `GENDRILL_WRITER_BASE::GenDrillReportFile`. `drill_file_name` is the writer's `getDrillFileName`.
     pub fn gen_drill_report(&mut self, drill_file_name: &dyn Fn(&Self, &DrillSpan, bool, bool) -> String) -> String {
         const SEPARATOR: &str = "    =============================================================\n";
         let mut out = String::new();
@@ -739,7 +734,6 @@ impl<'a> GendrillWriterBase<'a> {
     }
 }
 
-/// `cmpHoleSorting`.
 fn cmp_hole_sorting(a: &HoleInfo, b: &HoleInfo) -> bool {
     if a.hole_not_plated != b.hole_not_plated {
         return b.hole_not_plated;

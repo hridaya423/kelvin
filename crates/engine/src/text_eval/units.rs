@@ -20,7 +20,6 @@ pub enum Unit {
     DegreeSymbol,
 }
 
-/// `UnitRegistry::s_unitTable` without the invalid marker: the unit, its string and its factor to millimetres.
 const UNIT_TABLE: [(Unit, &str, f64); 14] = [
     (Unit::PsPerMm, "ps/mm", 1.0),
     (Unit::PsPerCm, "ps/cm", 1.0),
@@ -38,17 +37,14 @@ const UNIT_TABLE: [(Unit, &str, f64); 14] = [
     (Unit::DegreeSymbol, "°", 1.0),
 ];
 
-/// `UnitRegistry::parseUnit`.
 pub fn parse_unit(text: &str) -> Option<Unit> {
     UNIT_TABLE.iter().find(|(_, name, _)| *name == text).map(|(unit, _, _)| *unit)
 }
 
-/// `UnitRegistry::getAllUnitStrings`.
 pub fn all_unit_strings() -> impl Iterator<Item = &'static str> {
     UNIT_TABLE.iter().map(|(_, name, _)| *name)
 }
 
-/// `UnitRegistry::getConversionFactor`.
 fn conversion_factor(from: Unit, to: Unit) -> f64 {
     if from == to {
         return 1.0;
@@ -65,7 +61,6 @@ fn conversion_factor(from: Unit, to: Unit) -> f64 {
     from_to_mm * to_from_mm
 }
 
-/// `UnitRegistry::fromEdaUnits`.
 fn from_eda_units(units: EdaUnits) -> Unit {
     match units {
         EdaUnits::Mm => Unit::Mm,
@@ -83,7 +78,6 @@ fn from_eda_units(units: EdaUnits) -> Unit {
     }
 }
 
-/// `UnitRegistry::convertToEdaUnits`.
 pub fn convert_to_eda_units(value: f64, unit: &str, target: EdaUnits) -> f64 {
     match parse_unit(unit) {
         None => value,

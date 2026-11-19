@@ -8,7 +8,6 @@ pub const RPT_SEVERITY_IGNORE: i32 = 0x40;
 
 macro_rules! erc_codes {
     ($($code:ident = $value:literal, $title:literal, $key:literal;)*) => {
-        /// `ERCE_T`.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub enum ErcCode {
             $($code = $value,)*
@@ -17,14 +16,12 @@ macro_rules! erc_codes {
         impl ErcCode {
             pub const ALL: &'static [ErcCode] = &[$(ErcCode::$code,)*];
 
-            /// The title of the `ERC_ITEM` that `ERC_ITEM::Create` copies.
             pub fn title(self) -> &'static str {
                 match self {
                     $(ErcCode::$code => $title,)*
                 }
             }
 
-            /// `RC_ITEM::GetSettingsKey`.
             pub fn key(self) -> &'static str {
                 match self {
                     $(ErcCode::$code => $key,)*
@@ -89,7 +86,6 @@ erc_codes! {
 }
 
 impl ErcCode {
-    /// `ERC_ITEM::GetItemsWithSeverities`: `allItemTypes` up to `heading_internal`, without the headings.
     pub const WITH_SEVERITIES: [ErcCode; 47] = [
         ErcCode::PinNotConnected,
         ErcCode::PinNotDriven,
@@ -140,7 +136,6 @@ impl ErcCode {
         ErcCode::MissingPowerInputPin,
     ];
 
-    /// The severity that the `ERC_SETTINGS` constructor gives.
     pub fn default_severity(self) -> i32 {
         use ErcCode::*;
         match self {
@@ -160,7 +155,6 @@ impl ErcCode {
     }
 }
 
-/// `RC_ITEM::getSeverityString`.
 pub fn severity_name(severity: i32) -> &'static str {
     match severity {
         RPT_SEVERITY_ERROR => "error",
@@ -173,19 +167,14 @@ pub fn severity_name(severity: i32) -> &'static str {
     }
 }
 
-/// The part of a screen item that an ERC item names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Part {
     Whole,
-    /// A pin of a symbol, by its index in `Symbol::pins`.
     Pin(usize),
-    /// A pin of a sheet, by its index in `Sheet::pins`.
     SheetPin(usize),
-    /// A field of a symbol, a sheet or a label, by its index in the item's fields.
     Field(usize),
 }
 
-/// An `EDA_ITEM` of the schematic: item `index` of screen `screen`, or a part of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ItemRef {
     pub screen: usize,
@@ -199,8 +188,6 @@ impl ItemRef {
     }
 }
 
-/// An `ERC_ITEM`. Sheets are indices into `Design::sheets`. Only the main and the first auxiliary item are kept: the
-/// reports and the exclusion key read no other.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ErcItem {
     pub code: ErcCode,
@@ -237,20 +224,17 @@ impl ErcItem {
         self
     }
 
-    /// `SetItemsSheetPaths( aMain, aAux )`.
     pub fn sheets(mut self, main: usize, aux: Option<usize>) -> ErcItem {
         self.main_sheet = Some(main);
         self.aux_sheet = aux;
         self
     }
 
-    /// `RC_ITEM::GetErrorMessage`.
     pub fn error_message(&self) -> &str {
         self.message.as_deref().unwrap_or(self.code.title())
     }
 }
 
-/// A `SCH_MARKER` on a screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Marker {
     pub item: ErcItem,

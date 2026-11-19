@@ -28,8 +28,6 @@ use super::parser_utils::altium_to_kicad_lib_id;
 
 pub const CONNECTION_GRID_SIZE: i32 = 12700;
 
-/// The page of `ParseSheet`: `PAGE_INFO::SetType` on a default page, with the custom size that
-/// `PAGE_INFO::SetCustomWidthMils` and `SetCustomHeightMils` hold.
 fn page_for_sheet(sheet: &AschSheet) -> PageInfo {
     let portrait = sheet.sheet_orientation == workspace_orientation::PORTRAIT;
     let page = if sheet.use_custom_sheet {
@@ -74,7 +72,6 @@ fn circle(center: (f64, f64), radius: f64, width_mils: f64) -> LibItem {
     LibItem::Shape(shape)
 }
 
-/// `HelperGeneratePowerPortGraphics`: the position of the value field.
 fn generate_power_port_graphics(symbol: &mut LibSymbol, style: i32, messages: &mut Vec<(String, Sev)>) -> V2 {
     use power_port_style as style_of;
     let items = &mut symbol.items;
@@ -150,7 +147,6 @@ fn generate_power_port_graphics(symbol: &mut LibSymbol, style: i32, messages: &m
     }
 }
 
-/// `magic_enum::enum_name<ASCH_POWER_PORT_STYLE>`.
 fn power_port_style_name(style: i32) -> &'static str {
     use power_port_style as style_of;
     match style {
@@ -175,7 +171,6 @@ impl SchLoader<'_> {
         self.title_block.get_or_insert_with(TitleBlock::default)
     }
 
-    /// `SCH_SHEET_PATH::SetPageNumber` on `m_sheetPath`.
     pub fn set_page_number(&mut self, page: &str) {
         let frame = self.current_frame();
         let Some(item) = frame.item else {
@@ -205,7 +200,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParseSheet`.
     pub fn parse_sheet(&mut self, props: &Props) {
         let sheet = AschSheet::new(props);
         let page = page_for_sheet(&sheet);
@@ -216,7 +210,6 @@ impl SchLoader<'_> {
         self.altium_sheet = Some(sheet);
     }
 
-    /// `ParseSheetName`.
     pub fn parse_sheet_name(&mut self, props: &Props) {
         let elem = AschSheetName::new(props);
         let Some(&item) = self.sheets.get(&elem.owner.ownerindex) else {
@@ -246,7 +239,6 @@ impl SchLoader<'_> {
         set_text_positioning(&mut field.text, justification::BOTTOM_LEFT, elem.orientation);
     }
 
-    /// `ParseFileName`.
     pub fn parse_file_name(&mut self, props: &Props) {
         let elem: AschFileName = AschSheetName::new(props);
         let Some(&item) = self.sheets.get(&elem.owner.ownerindex) else {
@@ -262,7 +254,6 @@ impl SchLoader<'_> {
         set_text_positioning(&mut field.text, justification::BOTTOM_LEFT, elem.orientation);
     }
 
-    /// `ParseSheetSymbol`.
     pub fn parse_sheet_symbol(&mut self, index: i32, props: &Props) {
         let elem = AschSheetSymbol::new(props);
         let mut sheet = Sheet::new();
@@ -283,7 +274,6 @@ impl SchLoader<'_> {
         self.sheets.insert(index, ItemRef { screen, item: at });
     }
 
-    /// `ParseSheetEntry`.
     pub fn parse_sheet_entry(&mut self, props: &Props) {
         let elem = AschSheetEntry::new(props);
         let Some(&item) = self.sheets.get(&elem.owner.ownerindex) else {
@@ -315,7 +305,6 @@ impl SchLoader<'_> {
         sheet.pins.push(pin);
     }
 
-    /// `ParsePowerPort`.
     pub fn parse_power_port(&mut self, props: &Props) {
         let elem = AschPowerPort::new(props);
         let mut sym_name = elem.text.clone();

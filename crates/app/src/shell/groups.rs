@@ -10,12 +10,10 @@ use kelvin_engine::sch::screen::{SchItem, Screen};
 
 use super::{State, View};
 
-/// The groups of one sheet: which group holds each item, the members of each group and the box of each group.
 #[derive(Default)]
 pub struct Groups {
     parent: HashMap<Kiid, Kiid>,
     members: HashMap<Kiid, Vec<Kiid>>,
-    /// `SCH_GROUP::GetBoundingBox`, corners in internal units.
     pub boxes: HashMap<Kiid, (V2, V2)>,
 }
 
@@ -36,7 +34,6 @@ impl Groups {
         self.members.contains_key(&id)
     }
 
-    /// `getClosestGroup`: the group that holds the item.
     pub fn parent(&self, id: Kiid) -> Option<Kiid> {
         self.parent.get(&id).copied()
     }
@@ -45,7 +42,6 @@ impl Groups {
         self.members.get(&group).map_or(&[], Vec::as_slice)
     }
 
-    /// The members of a group, and the members of its member groups, without the groups themselves.
     pub fn descendants(&self, group: Kiid) -> Vec<Kiid> {
         let mut out = Vec::new();
         let mut seen = HashSet::from([group]);
@@ -65,8 +61,6 @@ impl Groups {
         out
     }
 
-    /// `getNestedGroup`: the outermost group of the item inside `scope`, none when the item is a direct member of
-    /// `scope` or of no group.
     pub fn top_level(&self, id: Kiid, scope: Option<Kiid>) -> Option<Kiid> {
         let mut group = self.parent(id)?;
         if Some(group) == scope {
@@ -81,13 +75,10 @@ impl Groups {
         Some(group)
     }
 
-    /// `SCH_GROUP::WithinScope`.
     pub fn within_scope(&self, id: Kiid, scope: Kiid) -> bool {
         self.parent(id) == Some(scope) || self.top_level(id, Some(scope)).is_some_and(|nested| self.parent(nested) == Some(scope))
     }
 
-    /// The item that a click on `id` selects: out of scope while a group is entered gives none; a member of a group gives
-    /// the outermost group that is not the entered one.
     pub fn promote(&self, id: Kiid, entered: Option<Kiid>) -> Option<Kiid> {
         if entered.is_some_and(|scope| !self.within_scope(id, scope)) {
             return None;
@@ -97,7 +88,6 @@ impl Groups {
 }
 
 impl State {
-    /// The group that is the whole selection, for `ACTIONS::groupEnter`.
     pub fn selected_group(&self) -> Option<Kiid> {
         let sheets = self.sheets.as_ref()?;
         match self.shown_selection().as_slice() {
@@ -106,8 +96,6 @@ impl State {
         }
     }
 
-    /// `SCH_SELECTION_TOOL::EnterGroup`: the group's own members become the selection and nothing outside the group can
-    /// be picked until the group is left.
     pub fn enter_group(&mut self) {
         let Some(group) = self.selected_group() else { return };
         let Some(sheets) = self.sheets.as_mut() else { return };
@@ -116,8 +104,6 @@ impl State {
         self.set_selection(members);
     }
 
-    /// `SCH_SELECTION_TOOL::ExitGroup`: `select_group` selects the group again, as the leave action does and the escape
-    /// key does not.
     pub fn leave_group(&mut self, select_group: bool) {
         let Some(group) = self.sheets.as_mut().and_then(|sheets| sheets.entered.take()) else { return };
         self.set_selection(if select_group { HashSet::from([group]) } else { HashSet::new() });
@@ -127,7 +113,6 @@ impl State {
         self.sheets.as_ref()?.entered
     }
 
-    /// The name of the entered group for the status strip, empty for a group without a name.
     pub fn entered_group_name(&self) -> Option<String> {
         let group = self.entered_group()?;
         let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
@@ -139,7 +124,6 @@ impl State {
     }
 }
 
-/// A snapshot scene: the sheet with an outer or an inner group selected, or entered, and the view framed on it.
 pub(super) fn scene(s: &mut State, inner: bool, entered: bool) {
     s.set_view(View::Schematic);
     let Some(sheets) = s.sheets.as_ref() else { return };
@@ -161,7 +145,6 @@ mod tests {
         Kiid::from_name(&n.to_string())
     }
 
-    /// Group 10 holds group 11 and item 1; group 11 holds items 2 and 3; item 4 is in no group.
     fn nested() -> Groups {
         let mut groups = Groups::default();
         for (group, members) in [(10, vec![id(11), id(1)]), (11, vec![id(2), id(3)])] {

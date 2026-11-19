@@ -22,8 +22,6 @@ fn value(symbol: &str) -> f64 {
     symbol.replacen(['v', 'V'], ".", 1).parse().unwrap_or(0.0)
 }
 
-/// `PIN_NUMBERS::Compare`: pin numbers compare symbol by symbol, a numeric symbol by value, so that 2 comes before 10.
-/// The result is -1 or 1 for neighbouring numeric values, -2 or 2 for any other difference, and 0 for equal numbers.
 pub fn compare(lhs: &str, rhs: &str) -> i32 {
     let (lhs, rhs): (Vec<char>, Vec<char>) = (lhs.chars().collect(), rhs.chars().collect());
     let (mut cursor1, mut cursor2) = (0, 0);

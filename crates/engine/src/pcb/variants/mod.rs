@@ -18,28 +18,23 @@ pub(crate) fn is_default(name: &str) -> bool {
 }
 
 impl Board {
-    /// `FindVariantNameCaseInsensitive`.
     fn find_variant_name(&self, name: &str) -> Option<usize> {
         self.variants.iter().position(|variant| same_name(&variant.name, name))
     }
 
-    /// `GetCurrentVariant`.
     pub fn get_current_variant(&self) -> &str {
         &self.current_variant
     }
 
-    /// `SetCurrentVariant`: the board's spelling of a known name, else the default variant.
     pub fn set_current_variant(&mut self, name: &str) {
         self.current_variant =
             if is_default(name) { String::new() } else { self.find_variant_name(name).map(|at| self.variants[at].name.clone()).unwrap_or_default() };
     }
 
-    /// `HasVariant`.
     pub fn has_variant(&self, name: &str) -> bool {
         self.find_variant_name(name).is_some()
     }
 
-    /// `AddVariant`.
     pub fn add_variant(&mut self, name: &str) {
         if is_default(name) || self.has_variant(name) {
             return;
@@ -47,7 +42,6 @@ impl Board {
         self.variants.push(BoardVariant { name: name.to_string(), description: String::new() });
     }
 
-    /// `DeleteVariant`: the board and every footprint lose the variant.
     pub fn delete_variant(&mut self, name: &str) {
         if is_default(name) {
             return;
@@ -60,7 +54,6 @@ impl Board {
         self.footprints.iter_mut().for_each(|fp| fp.delete_variant(&actual));
     }
 
-    /// `RenameVariant`.
     pub fn rename_variant(&mut self, old: &str, new: &str) {
         if is_default(new) {
             return;
@@ -80,7 +73,6 @@ impl Board {
         self.footprints.iter_mut().for_each(|fp| fp.rename_variant(&actual_old, new));
     }
 
-    /// `CopyVariant`: an empty description copies the source's.
     pub fn copy_variant(&mut self, old: &str, new: &str, description: &str) {
         if old.is_empty() || new.is_empty() || same_name(new, DEFAULT_VARIANT_NAME) {
             return;
@@ -101,7 +93,6 @@ impl Board {
         }
     }
 
-    /// `GetVariantDescription`.
     pub fn get_variant_description(&self, name: &str) -> &str {
         if is_default(name) {
             return "";
@@ -109,7 +100,6 @@ impl Board {
         self.find_variant_name(name).map_or("", |at| self.variants[at].description.as_str())
     }
 
-    /// `SetVariantDescription`.
     pub fn set_variant_description(&mut self, name: &str, description: &str) {
         if is_default(name) {
             return;
@@ -119,7 +109,6 @@ impl Board {
         }
     }
 
-    /// `GetVariantNamesForUI`.
     pub fn get_variant_names_for_ui(&self) -> Vec<String> {
         let mut names: Vec<String> =
             std::iter::once(DEFAULT_VARIANT_NAME.to_string()).chain(self.variants.iter().map(|variant| variant.name.clone())).collect();
@@ -133,13 +122,11 @@ impl Footprint {
         self.variants.binary_search_by(|variant| cmp_no_case(&variant.name, name))
     }
 
-    /// `GetVariant` for a change.
     pub fn variant_mut(&mut self, name: &str) -> Option<&mut FootprintVariant> {
         let at = self.variant_index(name).ok()?;
         Some(&mut self.variants[at])
     }
 
-    /// `SetVariant`: an existing variant keeps the spelling of its name.
     pub fn set_variant(&mut self, mut variant: FootprintVariant) {
         if is_default(&variant.name) {
             return;
@@ -153,14 +140,12 @@ impl Footprint {
         }
     }
 
-    /// `DeleteVariant`.
     pub fn delete_variant(&mut self, name: &str) {
         if let Ok(at) = self.variant_index(name) {
             self.variants.remove(at);
         }
     }
 
-    /// `RenameVariant`.
     pub fn rename_variant(&mut self, old: &str, new: &str) {
         if is_default(new) {
             return;
@@ -178,24 +163,20 @@ impl Footprint {
         self.variants.insert(to, variant);
     }
 
-    /// `HasVariant`.
     pub fn has_variant(&self, name: &str) -> bool {
         self.variant_index(name).is_ok()
     }
 }
 
 impl FootprintVariant {
-    /// `HasFieldValue`.
     pub fn has_field_value(&self, name: &str) -> bool {
         self.fields.contains_key(name)
     }
 
-    /// `GetFieldValue`.
     pub fn get_field_value(&self, name: &str) -> &str {
         self.fields.get(name).map_or("", String::as_str)
     }
 
-    /// `SetFieldValue`.
     pub fn set_field_value(&mut self, name: &str, value: &str) {
         self.fields.insert(name.to_string(), value.to_string());
     }

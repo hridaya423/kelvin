@@ -26,7 +26,6 @@ use super::types::{ALL_TYPES, DeviceType, device_info, spice_info, type_info};
 use super::value::Notation;
 use super::Reporter;
 
-/// `FIELD_INFO`: the text of a new field and the look it copies from an old one.
 #[derive(Clone)]
 struct FieldInfo {
     text: String,
@@ -48,7 +47,6 @@ impl FieldInfo {
         self.text.is_empty()
     }
 
-    /// `FIELD_INFO::CreateField` and `SCH_SYMBOL::AddField`.
     fn add_to(&self, symbol: &mut Symbol, name: &str) {
         let mut field = Field::new(FieldId::User, name, symbol.next_field_ordinal());
         field.text = self.look.clone();
@@ -58,7 +56,6 @@ impl FieldInfo {
     }
 }
 
-/// `SCH_SYMBOL::GetField( aFieldName )`.
 fn field<'s>(symbol: &'s Symbol, name: &str) -> Option<&'s Field> {
     symbol.field_by_name(name).map(|index| &symbol.fields[index])
 }
@@ -67,7 +64,6 @@ fn field_mut<'s>(symbol: &'s mut Symbol, name: &str) -> Option<&'s mut Field> {
     symbol.field_by_name(name).map(|index| &mut symbol.fields[index])
 }
 
-/// `SCH_SYMBOL::RemoveField( aFieldName )`.
 fn remove_field(symbol: &mut Symbol, name: &str) {
     if let Some(index) = symbol.fields.iter().position(|f| !f.id.is_mandatory() && f.name == name) {
         symbol.fields.remove(index);
@@ -78,7 +74,6 @@ fn value_field(symbol: &mut Symbol) -> Option<&mut Field> {
     symbol.fields.iter_mut().find(|f| f.id == FieldId::Value)
 }
 
-/// `wxStringTokenizer` in `wxTOKEN_STRTOK` mode, or in `wxTOKEN_RET_EMPTY` mode when `return_empty` is set.
 pub fn tokenize<'t>(text: &'t str, delimiters: &str, return_empty: bool) -> Vec<&'t str> {
     let mut tokens: Vec<&str> = text.split(|c| delimiters.contains(c)).collect();
     if return_empty {
@@ -92,7 +87,6 @@ pub fn tokenize<'t>(text: &'t str, delimiters: &str, return_empty: bool) -> Vec<
     }
 }
 
-/// `wxStringSplit`: empty pieces between splitters stay, a trailing empty piece does not.
 fn string_split(text: &str, splitter: char) -> Vec<&str> {
     let mut pieces: Vec<&str> = text.split(splitter).collect();
     if pieces.last().is_some_and(|p| p.is_empty()) {
@@ -103,7 +97,6 @@ fn string_split(text: &str, splitter: char) -> Vec<&str> {
 
 static MEG: LazyLock<Regex> = LazyLock::new(|| Regex::new("([^a-z])(M)(e|E)(g|G)($|[^a-z])").expect("the Meg pattern is valid"));
 
-/// `getSIValue`: `Meg` becomes `M`.
 fn si_value(text: &str) -> String {
     MEG.replace_all(text, "${1}${2}${5}").into_owned()
 }
@@ -112,8 +105,6 @@ fn default_pin_map(source_pins: &[String]) -> String {
     source_pins.iter().enumerate().map(|(ii, number)| format!("{number}={}", ii + 1)).collect::<Vec<_>>().join(" ")
 }
 
-/// `SCH_SCREEN::MigrateSimModels` for every screen. A symbol's pins are those of its unit on the current sheet,
-/// the first top-level sheet.
 pub fn migrate_sim_models(schematic: &mut Schematic, project_dir: Option<&Path>, environment: &Environment) {
     let current_sheet = schematic.hierarchy.first().map(|sheet| sheet.path.clone()).unwrap_or_default();
     for loaded in &mut schematic.screens {
@@ -140,8 +131,6 @@ pub fn migrate_sim_models(schematic: &mut Schematic, project_dir: Option<&Path>,
     }
 }
 
-/// `SIM_MODEL::MigrateSimModel< SCH_SYMBOL >`: rewrites the KiCad 6 `Spice_*` fields and the fields of early
-/// KiCad 7 versions as `Sim.*` fields. `source_pins` are the pin numbers of `SCH_SYMBOL::GetPins( nullptr )`.
 pub fn migrate_sim_model(symbol: &mut Symbol, mut source_pins: Vec<String>, project_dir: Option<&Path>, environment: &Environment) {
     let has = |symbol: &Symbol, name: &str| field(symbol, name).is_some();
     let existing_subtype_field = field(symbol, SIM_DEVICE_SUBTYPE_FIELD).map(|f| f.text.text.clone());
@@ -316,7 +305,6 @@ pub fn migrate_sim_model(symbol: &mut Symbol, mut source_pins: Vec<String>, proj
     }
 }
 
-/// The fixes of a symbol that already has KiCad 7 fields.
 fn migrate_current_fields(symbol: &mut Symbol, existing_subtype_field: Option<String>) {
     let mut existing_subtype = existing_subtype_field.clone().unwrap_or_default().to_uppercase();
     if existing_subtype == "POT"
@@ -358,7 +346,6 @@ fn migrate_current_fields(symbol: &mut Symbol, existing_subtype_field: Option<St
     }
 }
 
-/// The renames of the `Sim_*` fields of KiCad 7 development versions.
 fn migrate_v7_development_fields(symbol: &mut Symbol, prefix: &str, source_pins: &mut Vec<String>, sort_source_pins: &mut impl FnMut(&mut Vec<String>)) {
     if let Some(legacy_type) = field_mut(symbol, "Sim_Type") {
         legacy_type.set_name(SIM_DEVICE_SUBTYPE_FIELD);

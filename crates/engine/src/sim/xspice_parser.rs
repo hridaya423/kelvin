@@ -2,7 +2,6 @@
 
 use super::peg::{Matched, Node, ParseError, Peg};
 
-/// The rules that `spiceUnitSelector` keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
     NodeName,
@@ -158,7 +157,6 @@ fn vector_expr(p: &mut P) -> Matched {
     })
 }
 
-/// `parse_tree::parse< nodeSequenceGrammar, spiceUnitSelector >` of a `Sim.NodesFormat` field.
 pub fn parse_node_sequence(input: &str) -> Result<Vec<Node<Rule>>, ParseError> {
     let mut p = Peg::new(input, "Sim.NodesFormat field");
     p.at(|p| p.star(valid_port_types))?;

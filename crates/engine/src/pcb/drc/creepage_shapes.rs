@@ -18,7 +18,6 @@ pub enum CreepType {
     Arc,
 }
 
-/// `PATH_CONNECTION`.
 #[derive(Debug, Clone, Copy)]
 pub struct PathConnection {
     pub a1: V2D,
@@ -32,7 +31,6 @@ impl Default for PathConnection {
     }
 }
 
-/// `std::max` on doubles, which keeps the first argument when the comparison is false.
 pub fn std_max(a: f64, b: f64) -> f64 {
     if a < b { b } else { a }
 }
@@ -148,13 +146,11 @@ impl CreepGeom {
     }
 }
 
-/// `compareShapes`, made a total order so that equivalent shapes always sort next to each other.
 pub fn compare_key(shape: &CreepGeom) -> (CreepType, i64, V2, i32) {
     let radius = if shape.ty() == CreepType::Circle { shape.radius() } else { 0 };
     (shape.ty(), shape.pos().squared_euclidean_norm(), shape.pos(), radius)
 }
 
-/// `areEquivalent`.
 pub fn are_equivalent(a: &CreepGeom, b: &CreepGeom) -> bool {
     if a.ty() != b.ty() {
         return false;
@@ -166,7 +162,6 @@ pub fn are_equivalent(a: &CreepGeom, b: &CreepGeom) -> bool {
     }
 }
 
-/// `segmentIntersectsArc`.
 pub fn segment_intersects_arc(p1: V2, p2: V2, center: V2, radius: f64, start_angle: EdaAngle, end_angle: EdaAngle) -> bool {
     let segment = Seg::new(p1, p2);
     let start_point = V2::new(
@@ -179,7 +174,6 @@ pub fn segment_intersects_arc(p1: V2, p2: V2, center: V2, radius: f64, start_ang
     touching_filtered(&raw_points, p1, p2)
 }
 
-/// `segmentIntersectsCircle`.
 pub fn segment_intersects_circle(p1: V2, p2: V2, center: V2, radius: f64) -> bool {
     let segment = Seg::new(p1, p2);
     let circle = Circle::new(center, radius as i32);
@@ -194,7 +188,6 @@ fn touching_filtered(points: &[V2], p1: V2, p2: V2) -> bool {
     points.iter().any(|&ip| !coincident(ip, p1) && !coincident(ip, p2))
 }
 
-/// `segments_intersect`.
 pub fn segments_intersect(p1: V2, q1: V2, p2: V2, q2: V2) -> bool {
     if p1 == p2 || p1 == q2 || q1 == p2 || q1 == q2 {
         return false;
@@ -204,7 +197,6 @@ pub fn segments_intersect(p1: V2, q1: V2, p2: V2, q2: V2) -> bool {
     !points.is_empty()
 }
 
-/// `closestPointOnSegment`.
 fn closest_point_on_segment(a: V2, b: V2, p: V2) -> V2 {
     if a == b || a == p {
         return a;
@@ -361,7 +353,6 @@ impl BeArc {
         angle_between_start_and_end(self.pos, self.start_angle, self.end_angle, point)
     }
 
-    /// `BE_SHAPE_ARC::IsThereATangentPassingThroughPoint`.
     fn is_there_a_tangent_passing_through_point(&self, point: &BePoint) -> (bool, bool) {
         let r = self.radius as f64;
         let new_point = point.pos - self.pos;
@@ -855,7 +846,6 @@ impl BeArc {
     }
 }
 
-/// `GetPaths`: the overload that KiCad's `dynamic_cast` chain picks for the pair.
 pub fn get_paths(s1: &CreepGeom, s2: &CreepGeom, max_weight: f64) -> Vec<PathConnection> {
     use CreepGeom::*;
     let max_squared_weight = max_weight * max_weight;

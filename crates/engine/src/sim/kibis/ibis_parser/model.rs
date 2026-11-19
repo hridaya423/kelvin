@@ -2,10 +2,8 @@
 
 use super::*;
 
-/// A value of a model that a keyword sets.
 type ModelValue = fn(&mut IbisModel) -> &mut TypMinMaxValue;
 
-/// A fixture or DUT value of a waveform that a subparameter sets.
 type WaveformValue = fn(&mut IbisWaveform) -> &mut f64;
 
 impl IbisParser<'_> {
@@ -236,8 +234,6 @@ impl IbisParser<'_> {
         status
     }
 
-    /// `IbisParser::readNumericSubparam`: `name = value` at the start of the line; the cursor stays where it was when
-    /// the line holds another subparameter.
     pub(super) fn read_numeric_subparam(&mut self, subparam: &str, dest: &mut f64) -> bool {
         if subparam.len() >= self.line_length {
             return false;
@@ -272,8 +268,6 @@ impl IbisParser<'_> {
         true
     }
 
-    /// `IbisParser::readTypMinMaxValueSubparam`: `name` and a space at the start of the line, then the values. The
-    /// cursor is left at the start of the line otherwise.
     pub(super) fn read_typ_min_max_value_subparam(&mut self, subparam: &str, dest: &mut TypMinMaxValue) -> bool {
         self.line_index = 0;
         if subparam.len() >= self.line_length {
@@ -483,8 +477,6 @@ impl IbisParser<'_> {
         }
     }
 
-    /// `IbisParser::readWaveform`: a new waveform on its keyword line, then its subparameters and V-t rows. A row
-    /// on the keyword line goes to the waveform read before, as in KiCad.
     pub(super) fn read_waveform(&mut self, dest: Option<(Owner, IbisWaveformType, usize)>, waveform_type: IbisWaveformType) -> bool {
         let wf = if self.continue_ != IbisParserContinue::Waveform {
             let owner = match self.context {

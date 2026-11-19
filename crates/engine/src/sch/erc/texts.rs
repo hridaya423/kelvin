@@ -18,7 +18,6 @@ use super::library::project_environment;
 use super::item::{ErcCode, ErcItem, ItemRef, Part};
 use super::screens::{SCH_SHEET_T, SCH_SYMBOL_T};
 
-/// The next match of `(^|[^\\])\$\{<token>\s*([^}]*)\}` in `text`: the end of the whole match and the message.
 fn next_assertion(text: &str, token: &str) -> Option<(usize, String)> {
     let opening = format!("${{{token}");
     let mut from = 0;
@@ -35,13 +34,11 @@ fn next_assertion(text: &str, token: &str) -> Option<(usize, String)> {
     None
 }
 
-/// `wxString::Matches( "*${*}*" )`.
 fn has_variable(text: &str) -> bool {
     text.find("${").is_some_and(|at| text[at + 2..].contains('}'))
 }
 
 impl Erc<'_, '_> {
-    /// The `testAssertion` lambda: a marker for each `${ERC_WARNING ...}` and `${ERC_ERROR ...}` of the text.
     fn test_assertion(&mut self, item: Option<ItemRef>, sheet: usize, text: &str, position: V2) -> bool {
         let mut found = false;
         for (token, code) in [("ERC_WARNING", ErcCode::GenericWarning), ("ERC_ERROR", ErcCode::GenericError)] {
@@ -64,8 +61,6 @@ impl Erc<'_, '_> {
         self.add_marker(erc, position, self.sheet_screen(sheet));
     }
 
-    /// The field loop of `TestTextVars` for a symbol, a label or a sheet: the marker of an unresolved variable goes on
-    /// the parent.
     fn test_field_vars(&mut self, screen: usize, index: usize, field_index: usize, field: &Field, shown: String, sheet: usize, environment: &Environment) {
         let field_ref = ItemRef { screen, index, part: Part::Field(field_index) };
         if !self.test_assertion(Some(field_ref), sheet, &field.text.text, field.text.pos) && has_variable(&environment.expand(&shown, true)) {
@@ -73,9 +68,6 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// The texts of `wsItems` in `TestTextVars`: `kicad-cli` loads no drawing sheet for the ERC, so
-    /// `BuildDrawItemsList` builds the default one, for the page and the title block of the root screen and the dummy
-    /// names that `TestTextVars` sets.
     fn drawing_sheet_texts(&self) -> Vec<(String, V2)> {
         let loaded = self.netlist.loaded;
         let root = self.netlist.design.screen(self.sheet_screen(loaded.hierarchy[0]));
@@ -110,7 +102,6 @@ impl Erc<'_, '_> {
             .collect()
     }
 
-    /// `ERC_TESTER::TestTextVars`, without the text items inside library symbols.
     pub(super) fn test_text_vars(&mut self) {
         let design = self.netlist.design;
         let hierarchy = self.netlist.loaded.hierarchy.clone();
@@ -187,7 +178,6 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// `ERC_TESTER::TestDuplicateSheetNames( true )`.
     pub(super) fn test_duplicate_sheet_names(&mut self) {
         let design = self.netlist.design;
         let mut markers = Vec::new();
@@ -218,7 +208,6 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// `ERC_TESTER::TestFieldNameWhitespace`.
     pub(super) fn test_field_name_whitespace(&mut self) {
         let design = self.netlist.design;
         for &sheet in &self.netlist.loaded.hierarchy {

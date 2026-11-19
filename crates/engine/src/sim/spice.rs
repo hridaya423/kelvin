@@ -5,8 +5,6 @@ use super::library::SimLibrary;
 use super::model::{Kind, SimModel};
 
 impl SimModel {
-    /// `SIM_MODEL_SPICE::Create`: `None` when the first pass cannot type the model yet. A model that its class
-    /// cannot read falls back to raw SPICE code.
     pub fn create_spice(library: &SimLibrary, spice_code: &str, first_pass: bool) -> Result<Option<SimModel>, SimError> {
         let Some(model_type) = super::spice_model_parser::read_type(library, spice_code, first_pass)? else { return Ok(None) };
         let mut model = SimModel::create_type(model_type);

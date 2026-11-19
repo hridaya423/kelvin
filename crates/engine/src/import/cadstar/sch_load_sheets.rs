@@ -23,7 +23,6 @@ use super::sch_schematic::BlockType;
 const BUG_TEXT: &str = "YOU SHOULDN'T SEE THIS TEXT. THIS IS A BUG.";
 
 impl SchLoad<'_> {
-    /// `loadSheets`: each sheet that no block links to is a sheet of the root, or the root itself when it is the only one.
     pub(super) fn load_sheets(&mut self) -> Result<()> {
         let orphan_sheets = self.find_orphan_sheets();
         let root_path = KiidPath(vec![self.root_uuid]);
@@ -53,8 +52,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// `loadHierarchicalSheetPins`: a terminal of a parent block is a hierarchical label in the child sheet, and a
-    /// terminal of a child block is a pin of the sheet symbol.
     pub(super) fn load_hierarchical_sheet_pins(&mut self) {
         let blocks: Vec<_> = self.l.a.schematic.blocks.values().cloned().collect();
         for block in blocks {
@@ -96,8 +93,6 @@ impl SchLoad<'_> {
         }
     }
 
-    /// `loadSheetAndChildSheets`: a sheet symbol on the parent screen, with a new screen in the file
-    /// `<design>_<sheet number>.kicad_sch`.
     fn load_sheet_and_child_sheets(&mut self, cadstar_sheet_id: &str, position: V2, sheet_size: V2, parent_screen: usize, parent_path: &KiidPath) -> Result<()> {
         if self.sheet_map.contains_key(cadstar_sheet_id) {
             return Ok(());
@@ -139,8 +134,6 @@ impl SchLoad<'_> {
         self.load_child_sheets(cadstar_sheet_id, screen, &path)
     }
 
-    /// `loadChildSheets`: the sheets that the child blocks on a sheet link to. KiCad draws a sheet as a rectangle, so it
-    /// takes the extents of the block's first figure.
     fn load_child_sheets(&mut self, cadstar_sheet_id: &str, screen: usize, sheet_path: &KiidPath) -> Result<()> {
         let blocks: Vec<_> = self.l.a.schematic.blocks.values().cloned().collect();
         for block in blocks {
@@ -190,20 +183,16 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// `findOrphanSheets`: the sheets, in sheet order, that no child block links to.
     fn find_orphan_sheets(&self) -> Vec<String> {
         let child_sheets: Vec<&String> =
             self.l.a.schematic.blocks.values().filter(|block| block.type_ == BlockType::Child).map(|block| &block.assoc_layer_id).collect();
         self.l.a.sheets.sheet_order.iter().filter(|sheet_id| !child_sheets.contains(sheet_id)).cloned().collect()
     }
 
-    /// `getSheetNumber`: the position in the sheet order, from 1, or -1.
     pub(super) fn get_sheet_number(&self, cadstar_sheet_id: &str) -> i32 {
         self.l.a.sheets.sheet_order.iter().position(|sheet_id| sheet_id == cadstar_sheet_id).map_or(-1, |index| index as i32 + 1)
     }
 
-    /// `getFigureExtentsKiCad`: the top left corner and the size of the figure's outline. The loop over the cutouts
-    /// reads the outline's vertices again, as KiCad does.
     fn get_figure_extents_kicad(&self, figure: &Figure) -> (V2, V2) {
         let design_limit = &self.l.a.assignments.settings.design_limit;
         let mut upper_left = V2::new(design_limit.x as i32, 0);

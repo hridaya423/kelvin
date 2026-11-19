@@ -11,14 +11,12 @@ use crate::pcb::layer::Lset;
 use super::delaunator::{Delaunator, INVALID_INDEX};
 use super::items::{AnchorId, CnAnchor, CnCluster, CnList, ItemId};
 
-/// An end of a `CN_EDGE`: an item's anchor, or one that `OptimizeRNEdges` made on a zone outline and the net owns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeRef {
     Anchor(AnchorId),
     Made(usize),
 }
 
-/// `CN_EDGE`. An end is `None` after `RemoveInvalidRefs` drops an anchor of a removed item.
 #[derive(Debug, Clone, Copy)]
 pub struct CnEdge {
     pub source: Option<NodeRef>,
@@ -33,7 +31,6 @@ impl CnEdge {
     }
 }
 
-/// The `disjoint_set` of `RN_NET::kruskalMST`.
 struct DisjointSet {
     data: Vec<usize>,
     depth: Vec<i32>,
@@ -74,7 +71,6 @@ impl DisjointSet {
     }
 }
 
-/// `RN_NET`. `nodes` is KiCad's multiset of anchors ordered by x, then y, equal positions in insertion order.
 #[derive(Debug, Clone)]
 pub struct RnNet {
     nodes: Vec<AnchorId>,
@@ -110,12 +106,10 @@ impl RnNet {
         }
     }
 
-    /// `CN_ANCHOR::Valid`.
     fn node_valid(&self, node: NodeRef, list: &CnList) -> bool {
         self.anchor(node, list).item.is_some_and(|i| list.items[i].valid())
     }
 
-    /// `CN_ANCHOR::Dirty`.
     pub fn node_dirty(&self, node: NodeRef, list: &CnList) -> bool {
         match self.anchor(node, list).item {
             Some(i) => !list.items[i].valid() || list.items[i].dirty(),
@@ -123,7 +117,6 @@ impl RnNet {
         }
     }
 
-    /// `RN_NET::Clear`.
     pub fn clear(&mut self) {
         self.rn_edges.clear();
         self.board_edges.clear();
@@ -132,7 +125,6 @@ impl RnNet {
         self.dirty = true;
     }
 
-    /// `RN_NET::AddCluster`.
     pub fn add_cluster(&mut self, cluster: &CnCluster, list: &mut CnList) {
         let mut first_anchor: Option<AnchorId> = None;
         for &id in cluster.items() {
@@ -156,13 +148,11 @@ impl RnNet {
         }
     }
 
-    /// `RN_NET::UpdateNet`.
     pub fn update_net(&mut self, list: &mut CnList, board: &Board) {
         self.compute(list, board);
         self.dirty = false;
     }
 
-    /// `RN_NET::compute`.
     fn compute(&mut self, list: &mut CnList, board: &Board) {
         if self.nodes.len() <= 2 {
             self.rn_edges.clear();
@@ -185,7 +175,6 @@ impl RnNet {
         self.kruskal_mst(&triang_edges, list);
     }
 
-    /// `RN_NET::kruskalMST`.
     fn kruskal_mst(&mut self, edges: &[CnEdge], list: &mut CnList) {
         let mut dset = DisjointSet::new(self.nodes.len());
         self.rn_edges.clear();
@@ -204,7 +193,6 @@ impl RnNet {
         }
     }
 
-    /// `CN_ANCHOR::ConnectedItemsCount`.
     fn connected_items_count(&self, node: NodeRef, list: &CnList, board: &Board) -> usize {
         let anchor = self.anchor(node, list);
         if anchor.cluster.is_none() {
@@ -226,7 +214,6 @@ impl RnNet {
             .count()
     }
 
-    /// The `optimizeZoneAnchor` lambda of `RN_NET::OptimizeRNEdges`: the outline vertex of a zone that `anchor` meets nearest `pos`.
     fn optimize_zone_anchor(&mut self, pos: V2, layers: Lset, anchor: NodeRef, list: &CnList) -> Option<NodeRef> {
         let a = self.anchor(anchor, list);
         let item = a.item?;
@@ -259,7 +246,6 @@ impl RnNet {
         NodeRef::Made(self.made.len() - 1)
     }
 
-    /// The `optimizeZoneToZoneAnchors` lambda: the closest points of the nearest zone outlines that the two anchors meet.
     fn optimize_zone_to_zone_anchors(&mut self, a: NodeRef, b: NodeRef, list: &CnList) -> Option<(NodeRef, NodeRef)> {
         let (Some(item_a), Some(item_b)) = (self.anchor(a, list).item, self.anchor(b, list).item) else { return None };
         let connected_a = list.items[item_a].connected_items();
@@ -293,7 +279,6 @@ impl RnNet {
         Some((self.make_anchor(pa, zone_a), self.make_anchor(pb, zone_b)))
     }
 
-    /// `RN_NET::OptimizeRNEdges`.
     pub fn optimize_rn_edges(&mut self, list: &CnList, board: &Board) {
         for i in 0..self.rn_edges.len() {
             let edge = self.rn_edges[i];
@@ -322,7 +307,6 @@ impl RnNet {
         }
     }
 
-    /// `RN_NET::RemoveInvalidRefs`.
     pub fn remove_invalid_refs(&mut self, list: &CnList) {
         let mut edges = std::mem::take(&mut self.rn_edges);
         let mut board_edges = std::mem::take(&mut self.board_edges);
@@ -340,7 +324,6 @@ impl RnNet {
         self.board_edges = board_edges;
     }
 
-    /// `RN_NET::GetEdges`: the missing connections, stably sorted by source position, weight, and visibility.
     pub fn edges(&self, list: &CnList) -> Vec<CnEdge> {
         let key = |e: &CnEdge| {
             let p = self.anchor(e.source.expect("a ratsnest edge has a source"), list).pos;
@@ -351,7 +334,6 @@ impl RnNet {
         edges
     }
 
-    /// `RN_NET::NearestBicoloredPair`. `list` holds this net's anchors and `other_list` those of `other`.
     pub fn nearest_bicolored_pair(&self, list: &CnList, other: &RnNet, other_list: &CnList) -> Option<(V2, V2)> {
         let mut best: Option<(V2, V2)> = None;
         let mut dist_max_sq = i64::MAX;
@@ -393,7 +375,6 @@ impl RnNet {
     }
 }
 
-/// `RN_NET::TRIANGULATOR_STATE::areNodesColinear`.
 fn are_nodes_colinear(nodes: &[AnchorId], list: &CnList) -> bool {
     if nodes.len() <= 2 {
         return true;
@@ -403,7 +384,6 @@ fn are_nodes_colinear(nodes: &[AnchorId], list: &CnList) -> bool {
     nodes[2..].iter().all(|&n| v0.cross(V2L::from(list.anchors[n].pos - p0)) == 0)
 }
 
-/// `RN_NET::TRIANGULATOR_STATE::Triangulate`. Anchors that share a position chain in cluster order; cluster serials stand in for cluster addresses.
 fn triangulate(all_nodes: &[AnchorId], list: &CnList, board: &Board, mst_edges: &mut Vec<CnEdge>) {
     let pos = |n: AnchorId| list.anchors[n].pos;
     let mut node_pts = Vec::with_capacity(2 * all_nodes.len());

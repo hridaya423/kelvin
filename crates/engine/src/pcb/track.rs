@@ -19,7 +19,6 @@ pub const UNDEFINED_DRILL_DIAMETER: i32 = -1;
 pub const DEFAULT_VIA_DRILL: i32 = 300_000;
 pub const DEFAULT_UVIA_DRILL: i32 = 100_000;
 
-/// A segment or an arc. `mid` is set for an arc.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Track {
     pub start: V2,
@@ -77,7 +76,6 @@ impl BoardTrack {
         }
     }
 
-    /// `PCB_TRACK::GetLayerSet` and `PCB_VIA::GetLayerSet`.
     pub fn layer_set(&self, copper_count: i32, tent_front: bool, tent_back: bool) -> Lset {
         match self {
             BoardTrack::Via(via) => via.layer_set(copper_count, tent_front, tent_back),
@@ -101,7 +99,6 @@ impl BoardTrack {
 }
 
 impl Track {
-    /// `PCB_TRACK::GetLayerSet`.
     pub fn layer_set(&self) -> Lset {
         let mut layers = Lset::of(&[self.layer]);
         if self.has_solder_mask {
@@ -115,7 +112,6 @@ impl Track {
     }
 }
 
-/// `PCB_TRACK::cmp_tracks`. Equal keys keep file order, where KiCad compares pointers.
 pub fn cmp_tracks(a: &&BoardTrack, b: &&BoardTrack) -> bool {
     if a.net() != b.net() {
         return a.net() < b.net();
@@ -129,7 +125,6 @@ pub fn cmp_tracks(a: &&BoardTrack, b: &&BoardTrack) -> bool {
     a.uuid() < b.uuid()
 }
 
-/// The copper layers that `LAYER_RANGE( start, stop, copper_count )` walks, in stack order.
 fn layer_range(start: PcbLayerId, stop: PcbLayerId, copper_count: i32) -> Vec<PcbLayerId> {
     let count = copper_count.max(2);
     let last_inner = F_CU.0 + 2 * (count - 2) + 2;
@@ -167,7 +162,6 @@ fn layer_range(start: PcbLayerId, stop: PcbLayerId, copper_count: i32) -> Vec<Pc
     layers
 }
 
-/// `IsCopperLayerLowerThan`: true when `a` is nearer the back than `b`.
 pub fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
     if a == b {
         return false;
@@ -182,7 +176,6 @@ pub fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
 }
 
 impl Via {
-    /// `PCB_VIA( aParent )`.
     pub fn new() -> Via {
         let mut padstack = Padstack::new();
         padstack.drill.size = V2 { x: UNDEFINED_DRILL_DIAMETER, y: UNDEFINED_DRILL_DIAMETER };
@@ -200,7 +193,6 @@ impl Via {
         }
     }
 
-    /// `PCB_VIA::SanitizeLayers`.
     pub fn sanitize_layers(&mut self, copper_count: i32) {
         let drill = &mut self.padstack.drill;
         if self.via_type == ViaType::Through {
@@ -223,7 +215,6 @@ impl Via {
         }
     }
 
-    /// `PCB_VIA::GetLayerSet`. `tent_front` and `tent_back` are the board's via tenting defaults.
     pub fn layer_set(&self, copper_count: i32, tent_front: bool, tent_back: bool) -> Lset {
         let drill = &self.padstack.drill;
         let mut layers = Lset::EMPTY;
@@ -246,7 +237,6 @@ impl Via {
         layers
     }
 
-    /// The drill the writer saves: `GetDrill`, else `GetDrillValue`, which falls back to the default net class.
     pub fn drill_value(&self, legacy: &LegacySettings, net_name: &str) -> i32 {
         match self.padstack.drill.size.x {
             UNDEFINED_DRILL_DIAMETER => legacy.via_drill(net_name, self.via_type == ViaType::Micro),
@@ -254,7 +244,6 @@ impl Via {
         }
     }
 
-    /// `PCB_VIA::LayerPair`.
     pub fn layer_pair(&self) -> (PcbLayerId, PcbLayerId) {
         if self.via_type == ViaType::Through {
             return (F_CU, B_CU);
@@ -272,7 +261,6 @@ impl Parser<'_> {
         self.board.as_ref().map_or(MAX_CU_LAYERS, |b| b.copper_layer_count)
     }
 
-    /// `parsePCB_TRACK` and `parseARC`: the current token is `segment` or `arc`. `None` for an item off copper.
     pub fn parse_track(&mut self, is_arc: bool) -> Result<Option<Track>> {
         let mut track = Track {
             start: V2::default(),
@@ -350,7 +338,6 @@ impl Parser<'_> {
         Ok(track.layer.is_copper().then_some(track))
     }
 
-    /// `parsePCB_VIA`: the current token is `via`.
     pub fn parse_via(&mut self) -> Result<Via> {
         let copper_count = self.copper_count();
         let mut via = Via::new();
@@ -516,7 +503,6 @@ impl Parser<'_> {
 }
 
 impl Out<'_> {
-    /// `format( const PCB_TRACK* )`. `board_cu_stack` is the board's enabled copper in stack order.
     pub fn format_track(&mut self, track: &BoardTrack, board_cu_stack: &[PcbLayerId]) {
         match track {
             BoardTrack::Via(via) => self.format_via(via, board_cu_stack),

@@ -144,7 +144,6 @@ pub(in super::super) const ITEM_DUPLICATE: CommandDef = CommandDef {
     run: item_duplicate,
 };
 
-/// A child of a footprint, to change in place.
 pub(super) enum ChildMut<'a> {
     Field(&'a mut Field),
     Pad(&'a mut Pad),
@@ -173,8 +172,6 @@ pub(super) fn child_mut(footprint: &mut Footprint, id: Kiid) -> Option<ChildMut<
     footprint.groups.iter_mut().find(|group| group.uuid == id).map(ChildMut::Group)
 }
 
-/// The children of `ids` with the members of each group among them at any depth, each once, members after their
-/// group. An id that names no child is refused.
 fn expand(footprint: &Footprint, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandError> {
     let mut out: Vec<Kiid> = Vec::new();
     let mut pending: Vec<Kiid> = ids.iter().rev().copied().collect();
@@ -193,8 +190,6 @@ fn expand(footprint: &Footprint, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandError
     Ok(out)
 }
 
-/// The text of footprint children as the footprint reader reads it inside a footprint at the origin. A text of
-/// mandatory fields only gives those fields; the reader's other mandatory fields are not part of it.
 pub(super) fn parse_children(text: &str) -> Result<Footprint, CommandError> {
     const TOKENS: &[&str] = &[
         "pad", "fp_line", "fp_rect", "fp_arc", "fp_circle", "fp_poly", "fp_curve", "fp_text", "fp_text_box", "property", "zone", "group",
@@ -282,7 +277,6 @@ fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     })
 }
 
-/// Removes a child and takes it out of its group, as `BOARD_COMMIT::Push` does for a removed item.
 fn remove_child(footprint: &mut Footprint, id: Kiid) {
     footprint.pads.retain(|pad| pad.uuid != id);
     footprint.drawings.retain(|drawing| drawing.uuid() != id);
@@ -332,7 +326,6 @@ fn item_move(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     })
 }
 
-/// Runs a board transform on a drawing, zone or point child through its board item.
 fn as_board_item(child: ChildMut, run: impl FnOnce(&mut BoardItem)) {
     match child {
         ChildMut::Drawing(drawing) => {
@@ -357,7 +350,6 @@ fn as_board_item(child: ChildMut, run: impl FnOnce(&mut BoardItem)) {
     }
 }
 
-/// The `center` argument, or for one child its position: a rectangle's or polygon's center when `at_center`.
 fn centre(footprint: &Footprint, args: &Args, at_center: bool) -> Result<V2, CommandError> {
     if let Some([x, y]) = args.opt_point("center") {
         let coordinate = |value: i64| i32::try_from(value).map_err(|_| CommandError::argument("center", "the point is out of range".to_string()));
@@ -452,7 +444,6 @@ fn item_flip(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     })
 }
 
-/// `mirrorPad` of `EDIT_TOOL::Mirror`, with `PAD::FlipPrimitives` for a custom pad.
 fn mirror_pad(pad: &mut Pad, centre: V2, direction: FlipDirection) {
     let mirror = |point: &mut V2, about: V2| match direction {
         FlipDirection::LeftRight => point.x = 2 * about.x - point.x,
@@ -494,8 +485,6 @@ fn item_mirror(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     })
 }
 
-/// `FOOTPRINT::DuplicateItem` for one child that `EDIT_TOOL::Duplicate` copies, with new uuids; a group gets copies
-/// of its members, which are appended first. Returns the copy's uuid.
 fn duplicate_child(footprint: &mut Footprint, id: Kiid, delta: V2) -> Option<Kiid> {
     let copy_id = Kiid::random();
     let child = super::children(footprint).into_iter().find(|(child, _)| *child == id).map(|(_, child)| child)?;

@@ -58,7 +58,6 @@ pub enum PageSizeSelect {
     A,
 }
 
-/// `SCH_PLOT_OPTS`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SchPlotOpts {
     pub plot_all: bool,
@@ -98,8 +97,6 @@ impl Default for SchPlotOpts {
     }
 }
 
-/// The `drawing` defaults of `EESCHEMA_SETTINGS` that `SCHEMATIC_SETTINGS` starts from, in mils. The intersheet
-/// reference defaults are empty and false: `EESCHEMA_SETTINGS` registers no parameter for them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EeschemaDrawingDefaults {
     pub default_line_thickness: i32,
@@ -121,7 +118,6 @@ impl Default for EeschemaDrawingDefaults {
     }
 }
 
-/// `SCHEMATIC_SETTINGS`: the members that plotting reads.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SchematicSettings {
     pub default_line_width: i32,
@@ -139,11 +135,9 @@ pub struct SchematicSettings {
     pub dashed_line_dash_ratio: f64,
     pub dashed_line_gap_ratio: f64,
     pub font_metrics: Metrics,
-    /// The names of the project's `m_TemplateFieldNames`.
     pub template_field_names: Vec<String>,
 }
 
-/// `PARAM_SCALED<int>` in mils with a range: a value outside the range takes the default.
 fn scaled_mils(value: Option<f64>, default_mils: i32, min_mils: i32, max_mils: i32) -> i32 {
     let mils = value.unwrap_or(default_mils as f64);
     let mils = if mils > max_mils as f64 || mils < min_mils as f64 { default_mils as f64 } else { mils };
@@ -182,19 +176,16 @@ impl SchematicSettings {
         }
     }
 
-    /// `GetJunctionSize`.
     pub fn junction_size(&self, default_netclass: &NetClassStyle) -> i32 {
         let multiplier = JUNCTION_SIZE_MULT_LIST[self.junction_size_choice];
         crate::geom::util::ki_round(default_netclass.wire_width as f64 * multiplier).max(1)
     }
 
-    /// `GetHopOverScale`.
     pub fn hop_over_scale(&self) -> f64 {
         HOPOVER_SIZE_MULT_LIST[self.hop_over_size_choice]
     }
 }
 
-/// `SCH_RENDER_SETTINGS` as `EESCHEMA_JOBS_HANDLER::InitRenderSettings` sets it up.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SchRenderSettings {
     pub base: RenderSettings,
@@ -252,13 +243,11 @@ impl SchRenderSettings {
         &self.base.default_font
     }
 
-    /// The background for dimmed colours: white when unset or in black and white.
     pub fn plot_background(&self, color_mode: bool) -> Color4d {
         if self.background_color == Color4d::UNSPECIFIED || !color_mode { Color4d::WHITE } else { self.background_color.clone() }
     }
 }
 
-/// The net class values that an item's plot reads through `GetEffectiveNetClass`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NetClassStyle {
     pub wire_width: i32,
@@ -268,8 +257,6 @@ pub struct NetClassStyle {
 }
 
 impl NetClassStyle {
-    /// A project net class: widths in mils, `line_style` as `LINE_STYLE` without `DEFAULT`. `readNetClass` builds the class
-    /// without defaults, so a missing width is `GetWireWidth()`'s -1.
     pub fn from_net_class(net_class: &NetClass) -> NetClassStyle {
         let color = net_class.schematic_color.as_deref().map(Color4d::from_string).unwrap_or(Color4d::UNSPECIFIED);
         let width = |mils: Option<f64>| mils.map_or(-1, |mils| crate::geom::util::ki_round(mils * MILS as f64));
@@ -282,7 +269,6 @@ impl NetClassStyle {
     }
 }
 
-/// A net class `LINE_STYLE` value, without `DEFAULT`.
 fn line_style_of(value: i64) -> LineStyle {
     match value {
         1 => LineStyle::Dash,
@@ -299,27 +285,18 @@ impl Default for NetClassStyle {
     }
 }
 
-/// What `SCH_ITEM::Connection()` and `GetEffectiveNetClass()` give an item on one sheet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NetInfo {
-    /// `Connection()->Name()`; `None` for an item without a connection.
     pub net: Option<String>,
-    /// `Connection()->LocalName()`.
     pub local_name: String,
     pub bus: bool,
-    /// The names of the bus members.
     pub members: Vec<String>,
-    /// `GetEffectiveNetClass()->GetHumanReadableName()`.
     pub net_class: String,
-    /// `GetEffectiveNetClass()->GetName()`.
     pub net_class_name: String,
     pub style: NetClassStyle,
-    /// A junction on a bus, which `updateItemConnectivity` puts on `LAYER_BUS_JUNCTION`.
     pub bus_junction: bool,
 }
 
-/// What the connection graph gives the plot, by plotted sheet index and item UUID. An item that the graph does not hold
-/// has the project's `Default` net class.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Connectivity {
     pub default_net_class: NetClassStyle,
@@ -336,7 +313,6 @@ impl Connectivity {
     }
 }
 
-/// Everything an item's `Plot` reaches through `Schematic()` and the plotter's render settings.
 pub struct PlotContext<'a> {
     pub schematic: &'a Schematic,
     pub sheet_index: usize,
@@ -348,10 +324,7 @@ pub struct PlotContext<'a> {
     pub project: &'a ProjectInfo,
     pub sheet_list: &'a [usize],
     pub earlier_sheet_lists: &'a [Vec<usize>],
-    /// `EDA_TEXT::GetTextBox` of each label's text, by screen index and label, as the plot of the first sheet in
-    /// `sheet_list` that shows the screen caches it.
     pub label_text_boxes: &'a BTreeMap<(usize, Kiid), Box2I>,
-    /// Each symbol as the parser read it, by screen and item index, where the fix-ups of `LoadSchematic` change it.
     pub parsed_symbols: &'a BTreeMap<(usize, usize), Symbol>,
 }
 
@@ -364,9 +337,6 @@ impl PlotContext<'_> {
         &self.schematic.screens[self.sheet().screen].screen
     }
 
-    /// `EDA_TEXT::GetTextBox` of `label`'s text in the plot. `EESCHEMA_JOBS_HANDLER::JobExportPlot` clears the box
-    /// caches before it plots, and the cache key is the line and the draw position, so a label of a screen that several
-    /// sheets show keeps the box of the first sheet that plots it, whatever text it shows later.
     pub fn plotted_label_text_box(&self, label: &Label, shown: &str) -> Box2I {
         match self.label_text_boxes.get(&(self.sheet().screen, label.uuid)) {
             Some(text_box) => *text_box,
@@ -382,17 +352,14 @@ impl PlotContext<'_> {
         self.connectivity.net_class(self.sheet_index, item)
     }
 
-    /// The item's connection on the current sheet.
     pub fn net(&self, item: Kiid) -> Option<&NetInfo> {
         self.connectivity.net(self.sheet_index, item)
     }
 
-    /// The same context with another current sheet.
     pub fn with_sheet(&self, sheet_index: usize) -> Self {
         PlotContext { sheet_index, ..*self }
     }
 
-    /// The sheets that the plot function plots, in order.
     pub fn plot_sheets(&self) -> Vec<usize> {
         self.sheet_list.to_vec()
     }
@@ -402,18 +369,15 @@ pub fn color4d(color: Color) -> Color4d {
     Color4d::new(color.r, color.g, color.b, color.a)
 }
 
-/// `RENDER_SETTINGS::TransformCoordinate` with `m_Transform`.
 pub fn transform_coordinate(transform: &Transform, point: V2) -> V2 {
     V2::new(transform.x1 * point.x + transform.y1 * point.y, transform.x2 * point.x + transform.y2 * point.y)
 }
 
-/// `TRANSFORM::InverseTransform`.
 pub fn inverse_transform(transform: &Transform) -> Transform {
     let inverse = crate::geom::transform::Transform::new(transform.x1, transform.y1, transform.x2, transform.y2).inverse_transform();
     Transform { x1: inverse.x1, y1: inverse.y1, x2: inverse.x2, y2: inverse.y2 }
 }
 
-/// `SCH_ITEM::GetEffectivePenWidth` for a schematic item (not a library item).
 pub fn effective_pen_width(pen_width: i32, render: &SchRenderSettings) -> i32 {
     if pen_width < 0 {
         0
@@ -424,7 +388,6 @@ pub fn effective_pen_width(pen_width: i32, render: &SchRenderSettings) -> i32 {
     }
 }
 
-/// `SCH_ITEM::GetEffectivePenWidth` for an item whose parent is a `LIB_SYMBOL`.
 pub fn effective_lib_pen_width(pen_width: i32, render: &SchRenderSettings) -> i32 {
     if pen_width < 0 {
         0
@@ -435,7 +398,6 @@ pub fn effective_lib_pen_width(pen_width: i32, render: &SchRenderSettings) -> i3
     }
 }
 
-/// `KICAD_T` then `GetLayer()`, the keys of the plot order sort.
 fn plot_sort_key(item: &SchItem) -> (u8, i32) {
     let layer = match item {
         SchItem::Line(line) => match line.layer {
@@ -455,7 +417,6 @@ fn plot_sort_key(item: &SchItem) -> (u8, i32) {
     (item.type_rank(), layer)
 }
 
-/// `SCH_ITEM::GetPenWidth` of an item, as `SCH_SCREEN::Plot` sets it before each item.
 fn item_pen_width(item: &SchItem, ctx: &PlotContext) -> i32 {
     match item {
         SchItem::Line(line) => items::line_pen_width(line, ctx),
@@ -491,17 +452,13 @@ fn plot_item(plotter: &mut dyn Plotter, item: &SchItem, background: bool, ctx: &
     }
 }
 
-/// The screen item indices in the order that `SCH_SCREEN::Plot` plots them.
 pub struct PlotOrder {
     pub bitmaps: Vec<usize>,
-    /// Plotted twice: the background pass, then the foreground pass.
     pub other: Vec<usize>,
-    /// The symbols that overlap another symbol, plotted again on top.
     pub overlapping: Vec<usize>,
     pub junctions: Vec<usize>,
 }
 
-/// The collection and sort of `SCH_SCREEN::Plot`, over the screen's tree at plot time.
 pub fn plot_order(ctx: &PlotContext, tree: &tree::ScreenTree) -> PlotOrder {
     let screen = ctx.screen();
     let mut order = PlotOrder { bitmaps: Vec::new(), other: Vec::new(), overlapping: Vec::new(), junctions: Vec::new() };
@@ -526,13 +483,11 @@ pub fn plot_order(ctx: &PlotContext, tree: &tree::ScreenTree) -> PlotOrder {
     order
 }
 
-/// One item as `SCH_SCREEN::Plot` plots it in one pass: the line width, then the item.
 pub fn plot_screen_item(plotter: &mut dyn Plotter, item: &SchItem, background: bool, ctx: &PlotContext) {
     plotter.set_current_line_width(effective_pen_width(item_pen_width(item, ctx), ctx.render), None);
     plot_item(plotter, item, background, ctx);
 }
 
-/// `SCH_SCREEN::Plot`.
 pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
     let items = &ctx.screen().items;
     let tree = tree::ScreenTree::at_plot(ctx);

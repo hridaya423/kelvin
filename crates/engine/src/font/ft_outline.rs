@@ -8,7 +8,6 @@ enum Tag {
     Cubic,
 }
 
-/// The tagged points of an `FT_Outline`, one list per contour.
 pub(super) struct Outline {
     contours: Vec<Vec<(Pt, Tag)>>,
 }
@@ -24,8 +23,6 @@ fn quad_control(segment: &Segment) -> Option<Pt> {
     }
 }
 
-/// The points that `FT_Outline_Decompose` turns into `contour`: an on-curve point that is the middle of two conic
-/// controls is implied, so it is not a point of the outline.
 fn contour_points(contour: &RawContour) -> Vec<(Pt, Tag)> {
     let start = contour.start;
     let mut segments: &[Segment] = &contour.segments;
@@ -65,7 +62,6 @@ fn contour_points(contour: &RawContour) -> Vec<(Pt, Tag)> {
     points
 }
 
-/// `FT_Outline_Decompose` of one contour, with `shift` and `delta` 0.
 fn decompose_contour(points: &[(Pt, Tag)]) -> RawContour {
     let (first, last) = (points[0], points[points.len() - 1]);
     let mut start = first.0;
@@ -130,7 +126,6 @@ fn mul_div(a: i64, b: i64, c: i64) -> i64 {
     if negative { d.wrapping_neg() } else { d }
 }
 
-/// `FT_Vector_NormLen`: scales the vector to unit length in 16.16 and returns the old length.
 fn vector_norm_len(vector: &mut Pt) -> i64 {
     let (x_, y_) = (vector.x as i32, vector.y as i32);
     let (sx, sy) = (if x_ < 0 { -1 } else { 1 }, if y_ < 0 { -1 } else { 1 });
@@ -192,14 +187,12 @@ impl Outline {
         self.contours.iter().filter(|points| !points.is_empty()).map(|points| decompose_contour(points)).collect()
     }
 
-    /// `FT_Outline_Transform` with the matrix `[xx xy; 0 1]`.
     pub(super) fn shear(&mut self, xx: i64, xy: i64) {
         for (point, _) in self.contours.iter_mut().flatten() {
             point.x = ft_mul_fix(point.x, xx) + ft_mul_fix(point.y, xy);
         }
     }
 
-    /// `FT_Outline_Get_Orientation`; `None` is `FT_ORIENTATION_NONE`.
     pub(super) fn orientation(&self) -> Option<Orientation> {
         let mut points = self.contours.iter().flatten().map(|(point, _)| *point).peekable();
         let first = *points.peek()?;
@@ -232,7 +225,6 @@ impl Outline {
         }
     }
 
-    /// `FT_Outline_Embolden( outline, strength )`.
     pub(super) fn embolden(&mut self, strength: i64) {
         let (x_strength, y_strength) = (strength / 2, strength / 2);
         if x_strength == 0 && y_strength == 0 {

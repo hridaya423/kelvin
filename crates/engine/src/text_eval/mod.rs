@@ -19,18 +19,14 @@ pub use value::Value;
 use value::printf_g;
 pub use visitor::{EvalVisitor, VariableCallback};
 
-/// `EXPRESSION_EVALUATOR().Evaluate( aInput )`: each `@{...}` that evaluates is replaced by its value.
 pub fn evaluate(input: &str) -> String {
     ExpressionEvaluator::new().evaluate(input)
 }
 
-/// `if( text.Contains( "@{" ) ) text = evaluator.Evaluate( text )` of the plotters, `GRTextWidth` and
-/// `DS_DRAW_ITEM_LIST::BuildFullText`.
 pub fn evaluate_expressions(text: &str) -> Cow<'_, str> {
     if text.contains("@{") { Cow::Owned(evaluate(text)) } else { Cow::Borrowed(text) }
 }
 
-/// The ranges of the balanced `@{...}` of `text`, each from its `@` to after its `}`.
 fn expression_ranges(text: &[char], skip_malformed: bool) -> Vec<(usize, usize)> {
     let mut ranges = Vec::new();
     let mut pos = 0;
@@ -62,8 +58,6 @@ fn find(text: &[char], pattern: &[char], from: usize) -> Option<usize> {
     text[from..].windows(pattern.len()).position(|window| window == pattern).map(|index| from + index)
 }
 
-/// `EXPRESSION_EVALUATOR::evaluateWithFullParser`: the whole input as one document. On any error the input comes back
-/// unchanged.
 fn evaluate_with_full_parser(input: &str, callback: &VariableCallback, units: EdaUnits, vcs: &Path, errors: &mut Vec<String>) -> (String, bool) {
     if input.is_empty() {
         return (String::new(), false);
@@ -93,7 +87,6 @@ fn evaluate_with_full_parser(input: &str, callback: &VariableCallback, units: Ed
     if had_errors { (input.to_string(), true) } else { (result, false) }
 }
 
-/// `EXPRESSION_EVALUATOR::evaluateWithPartialErrorRecovery`: each `@{...}` alone, from the right; a failed one stays.
 fn evaluate_with_partial_error_recovery(
     input: &str,
     callback: &VariableCallback,
@@ -118,7 +111,6 @@ fn evaluate_with_partial_error_recovery(
     (result.into_iter().collect(), had_any_errors)
 }
 
-/// `EXPRESSION_EVALUATOR::evaluateWithParser`.
 fn evaluate_with_parser(input: &str, callback: &VariableCallback, units: EdaUnits, vcs: &Path, errors: &mut Vec<String>) -> (String, bool) {
     let (partial, had_errors) = evaluate_with_partial_error_recovery(input, callback, units, vcs, errors);
     if partial != input {
@@ -182,7 +174,6 @@ impl<'a> ExpressionEvaluator<'a> {
         self.default_units
     }
 
-    /// `TEXT_EVAL_VCS::SetContextPath`: the directory where the VCS functions look for the repository.
     pub fn set_vcs_context(&mut self, path: &Path) {
         self.vcs_context = path.to_path_buf();
     }
@@ -203,7 +194,6 @@ impl<'a> ExpressionEvaluator<'a> {
         self.variables.contains_key(name)
     }
 
-    /// `EXPRESSION_EVALUATOR::GetVariable`.
     pub fn get_variable(&self, name: &str) -> String {
         match self.variables.get(name) {
             Some(Value::Number(value)) if *value == value.floor() && value.abs() < 1e15 => format!("{value:.0}"),
@@ -221,7 +211,6 @@ impl<'a> ExpressionEvaluator<'a> {
         self.evaluate_with(input, &HashMap::new(), &HashMap::new())
     }
 
-    /// `EXPRESSION_EVALUATOR::Evaluate` with temporary variables.
     pub fn evaluate_with(&mut self, input: &str, numbers: &HashMap<String, f64>, strings: &HashMap<String, String>) -> String {
         self.last_errors.clear();
         let mut errors = std::mem::take(&mut self.last_errors);
@@ -246,7 +235,6 @@ impl<'a> ExpressionEvaluator<'a> {
         self.last_errors.len()
     }
 
-    /// `ERROR_COLLECTOR::GetAllMessages`.
     pub fn error_summary(&self) -> String {
         self.last_errors.iter().map(|error| format!("Error: {error}\n")).collect()
     }
@@ -263,7 +251,6 @@ impl<'a> ExpressionEvaluator<'a> {
         self.clear_variables_on_evaluate = enable;
     }
 
-    /// `EXPRESSION_EVALUATOR::TestExpression`: whether `@{expression}` parses.
     pub fn test_expression(&mut self, expression: &str) -> bool {
         let input = format!("@{{{expression}}}");
         let callback = |_: &str| -> Result<Value, String> { Err("Test mode - no variables available".to_string()) };
@@ -273,12 +260,10 @@ impl<'a> ExpressionEvaluator<'a> {
         !self.last_errors.iter().any(|error| error.contains("Syntax error") || error.contains("Parser failed"))
     }
 
-    /// `EXPRESSION_EVALUATOR::CountExpressions`.
     pub fn count_expressions(&self, input: &str) -> usize {
         input.matches("@{").count()
     }
 
-    /// `EXPRESSION_EVALUATOR::ExtractExpressions`: the text from each `@{` to the next `}`.
     pub fn extract_expressions(&self, input: &str) -> Vec<String> {
         let mut expressions = Vec::new();
         let mut pos = 0;
@@ -291,8 +276,6 @@ impl<'a> ExpressionEvaluator<'a> {
         expressions
     }
 
-    /// `EXPRESSION_EVALUATOR::createCombinedCallback`: the custom callback, the temporary strings and numbers, then the
-    /// stored variables.
     fn combined_callback(&self, name: &str, numbers: &HashMap<String, f64>, strings: &HashMap<String, String>) -> Result<Value, String> {
         if let Some(callback) = &self.custom_callback
             && let Ok(value) = callback(name)
@@ -314,8 +297,6 @@ impl<'a> ExpressionEvaluator<'a> {
         Err(format!("Undefined variable: {name}"))
     }
 
-    /// `EXPRESSION_EVALUATOR::expandVariablesOutsideExpressions`. The ranges of the expressions come from the input and
-    /// are not moved by the replacements, as in KiCad.
     fn expand_variables_outside_expressions(
         &self,
         input: &str,
@@ -378,7 +359,6 @@ impl<'a> ExpressionEvaluator<'a> {
     }
 }
 
-/// `NUMERIC_EVALUATOR_COMPAT`: an expression without `@{...}` and with bare variable names.
 pub struct NumericEvaluatorCompat<'a> {
     evaluator: ExpressionEvaluator<'a>,
     last_input: String,
@@ -414,7 +394,6 @@ impl<'a> NumericEvaluatorCompat<'a> {
         &self.last_input
     }
 
-    /// `NUMERIC_EVALUATOR_COMPAT::Process`.
     pub fn process(&mut self, input: &str) -> bool {
         self.last_input = input.to_string();
         self.evaluator.clear_errors();
@@ -451,7 +430,6 @@ impl<'a> NumericEvaluatorCompat<'a> {
         self.evaluator.set_variable(name, value);
     }
 
-    /// `NUMERIC_EVALUATOR_COMPAT::GetVar`.
     pub fn get_var(&self, name: &str) -> f64 {
         if !self.evaluator.has_variable(name) {
             return 0.0;

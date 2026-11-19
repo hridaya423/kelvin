@@ -49,7 +49,6 @@ const ITEM_TYPES: [i32; 13] = [
 
 const CLEARANCE_FORMAT: &str = "(%s clearance %s; actual %s)";
 
-/// `ADVANCED_CFG::m_SliverAngleTolerance`.
 const SLIVER_ANGLE_TOLERANCE: f64 = 20.0;
 
 fn courtyards() -> Lset {
@@ -64,8 +63,6 @@ fn back_board_tech() -> Lset {
     Lset::of(&[B_SILKS, B_MASK, B_ADHES, B_PASTE])
 }
 
-/// The layers that a hole pierces: the item's layers, the board tech layers and courtyard of each outer side it
-/// reaches, and every board copper layer when it reaches both.
 fn hole_layers(layers: Lset, board_copper: Lset) -> Lset {
     let mut layers = layers;
     if layers.contains(F_CU) {
@@ -80,7 +77,6 @@ fn hole_layers(layers: Lset, board_copper: Lset) -> Lset {
     layers
 }
 
-/// The table that holds a table cell.
 fn cell_parent(item: ItemId) -> Option<ItemId> {
     match item {
         ItemId::TableCell { table, .. } => Some(ItemId::Drawing(table)),
@@ -441,7 +437,6 @@ impl Physical<'_, '_> {
     }
 }
 
-/// `EDA_ANGLE( VECTOR2D ).AsRadians()`.
 fn geom_angle_of(v: V2) -> f64 {
     crate::geom::eda_angle::EdaAngle::from_vector(v).as_radians()
 }

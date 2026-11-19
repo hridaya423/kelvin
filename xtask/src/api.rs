@@ -57,9 +57,6 @@ struct Tally {
 }
 
 impl Tally {
-    /// `testProtoFromKiCadObject`: the message of the item, unpacked into a new item and packed again, must give
-    /// the bytes of `first`, the message of the item as KiCad's unpack gives it back (`deserialized`), and the new
-    /// item must equal that item.
     fn round_trip(&mut self, board: &str, kind: &'static str, first: Any, second: Option<(Any, Option<String>)>) {
         let entry = self.kinds.entry(kind).or_default();
         entry.items += 1;
@@ -106,7 +103,6 @@ fn describe(response: &ApiResponse) -> String {
     format!("status {} {:?}, message {} bytes", status.status, status.error_message, size)
 }
 
-/// The first item of two `GetItemsResponse` messages that differs, decoded.
 fn items_difference(got: &ApiResponse, expected: &ApiResponse) -> Option<String> {
     let got = unpack_any::<cmd::GetItemsResponse>(got.message.as_ref()?)?;
     let expected = unpack_any::<cmd::GetItemsResponse>(expected.message.as_ref()?)?;
@@ -114,8 +110,6 @@ fn items_difference(got: &ApiResponse, expected: &ApiResponse) -> Option<String>
     Some(format!("; item {at}: {}", any_difference(&got.items[at], &expected.items[at])))
 }
 
-/// Where two messages differ: in the first item that differs of a footprint, decoded for the board item types, else
-/// as bytes.
 fn any_difference(a: &Any, b: &Any) -> String {
     if let Some((a, b)) = unpack_any::<bt::FootprintInstance>(a).zip(unpack_any::<bt::FootprintInstance>(b)) {
         let items = |footprint: &bt::FootprintInstance| footprint.definition.clone().map_or(Vec::new(), |definition| definition.items);
@@ -138,7 +132,6 @@ fn decoded_difference<M: prost::Name + Default + PartialEq + std::fmt::Debug>(a:
     Some(format!("{}: {}", M::NAME, difference(&a, &b).unwrap_or_default()))
 }
 
-/// Where the Debug forms of two unequal values first differ, with some text around it.
 fn difference<T: PartialEq + std::fmt::Debug>(new: &T, old: &T) -> Option<String> {
     if new == old {
         return None;
@@ -240,8 +233,6 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     if tally.failures.is_empty() && unread.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// The board as KiCad 10 saves it, in a private directory: a file that KiCad 10 wrote is copied, any other is the
-/// output of `kicad-cli pcb upgrade` on a copy.
 fn saved_copy(path: &Path, relative: &Path, oracle_root: &Path) -> Result<PathBuf, String> {
     let copy = oracle_root.join(relative);
     let source = String::from_utf8_lossy(&fs::read(path).map_err(|e| e.to_string())?).into_owned();
@@ -345,7 +336,6 @@ fn items_response(items: Vec<Any>) -> cmd::GetItemsResponse {
     cmd::GetItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, items }
 }
 
-/// The board's top-level items of one kind in file order, as KiCad keeps its lists.
 fn items_of<'a>(board: &'a Board, kind: KicadT) -> Vec<ItemRef<'a>> {
     const DIMENSIONS: [KicadT; 5] = [KicadT::PcbDimAligned, KicadT::PcbDimOrthogonal, KicadT::PcbDimRadial, KicadT::PcbDimLeader, KicadT::PcbDimCenter];
     match kind {
@@ -380,9 +370,6 @@ const SCRIPT_TYPES: [KicadT; 15] = [
     KicadT::PcbPoint,
 ];
 
-/// The served board as the server loaded it. A pad without a uuid in its file gets a new one at each load, so the
-/// expected responses are made from the server's own load, with the items of each net code that `GetNetItems` gives
-/// there and the project's net settings.
 struct Snapshot {
     path: PathBuf,
     board: Board,
@@ -489,8 +476,6 @@ fn run_script(tally: &mut Tally, client: &mut RequestClient, name: &str, snapsho
     send("GetItems without types", request("", &no_types), error(token, ApiStatusCode::AsBadRequest, "none of the requested types are valid for a Board object"));
 }
 
-/// The nets in the order of `NETINFO_LIST`, a map keyed by name: `wxString` compares UTF-16 code units, and the map
-/// keeps one net for each name.
 fn nets_by_name(board: &Board) -> Vec<(i32, &str)> {
     let mut nets: Vec<(i32, &str)> = board.nets.iter().enumerate().map(|(code, name)| (code as i32, name.as_str())).collect();
     nets.sort_by(|a, b| a.1.encode_utf16().cmp(b.1.encode_utf16()));
@@ -498,8 +483,6 @@ fn nets_by_name(board: &Board) -> Vec<(i32, &str)> {
     nets
 }
 
-/// The uuid of an item that the scripts request. A board may give one uuid to several items: KiCad keeps them as
-/// loaded, `RepairDuplicateItemUuids` runs only as a user action, and a lookup by id answers one of them.
 fn item_uuid(item: &ItemRef) -> Kiid {
     match item {
         ItemRef::Footprint(fp) => fp.uuid,
@@ -528,7 +511,6 @@ fn connected_item(board: &Board, item: ConnectedRef) -> ItemRef<'_> {
     }
 }
 
-/// `BOARD::GetLayerID`: the first layer whose name or user name matches, then the standard names.
 fn layer_id(board: &Board, name: &str) -> PcbLayerId {
     match board.layers.iter().position(|layer| layer.name == name || layer.user_name == name) {
         Some(index) => PcbLayerId(index as i32),
@@ -536,8 +518,6 @@ fn layer_id(board: &Board, name: &str) -> PcbLayerId {
     }
 }
 
-/// The board queries of `API_HANDLER_PCB`: nets, net items, net classes, layers, origins, the title block and the
-/// variants, then a request for another document.
 fn run_board_queries(send: &mut impl FnMut(&str, Vec<u8>, ApiResponse), snapshot: &Snapshot, ctx: &BoardCtx, document: &ct::DocumentSpecifier, token: &str) {
     let board = &snapshot.board;
     let header = Some(ct::ItemHeader { document: Some(document.clone()), container: None, field_mask: None });
@@ -670,9 +650,6 @@ fn with_server<R>(shared: &Mutex<Option<ApiServer>>, look: impl FnOnce(&ApiServe
     look(guard.as_ref().expect("a server is set"))
 }
 
-/// The uuids that several items of the board share, a footprint's own items included. KiCad's lookup by id answers
-/// one of them, and the engine's `item.replace` refuses such an id or replaces another item, so the commit script
-/// leaves these items out, as the request script leaves them out of `GetItemsById`.
 fn shared_uuids(board: &Board, ctx: &BoardCtx) -> BTreeSet<Kiid> {
     let mut ids: Vec<Kiid> = top_level_items(board, ctx).into_iter().map(|(id, _)| id).collect();
     ids.extend(board.generators.iter().map(|generator| generator.uuid));
@@ -691,7 +668,6 @@ fn shared_uuids(board: &Board, ctx: &BoardCtx) -> BTreeSet<Kiid> {
     uses.into_iter().filter(|(_, count)| *count > 1).map(|(id, _)| id).collect()
 }
 
-/// An item whose uuid another item shares is not updated, so the expected board keeps it as loaded.
 fn keep_shared<T: Clone>(kept: &mut [T], loaded: &[T], uuid: impl Fn(&T) -> Kiid, shared: &BTreeSet<Kiid>) {
     for (kept, loaded) in kept.iter_mut().zip(loaded) {
         if shared.contains(&uuid(loaded)) {
@@ -700,7 +676,6 @@ fn keep_shared<T: Clone>(kept: &mut [T], loaded: &[T], uuid: impl Fn(&T) -> Kiid
     }
 }
 
-/// Every item that `GetItems` lists at the top of the board, packed, in the order of the lists.
 fn top_level_items(board: &Board, ctx: &BoardCtx) -> Vec<(Kiid, Any)> {
     let mut items: Vec<(Kiid, Any)> = board.footprints.iter().map(|fp| (fp.uuid, ItemRef::Footprint(fp).pack(ctx))).collect();
     items.extend(board.tracks.iter().map(|track| (track.uuid(), ItemRef::Track(track).pack(ctx))));
@@ -751,9 +726,6 @@ impl Session<'_> {
     }
 }
 
-/// The commit requests of `API_HANDLER_EDITOR`: an update of every item in one commit must leave the saved board as
-/// KiCad's unpack of each item gives it back (`deserialized`), a dropped commit must change nothing, and the items
-/// that no group holds must come back unchanged after a delete and a create. Then the per-item and request errors.
 #[allow(clippy::too_many_arguments)]
 fn run_commit_script(
     tally: &mut Tally,
@@ -897,8 +869,6 @@ fn run_commit_script(
 const IDS_PER_REQUEST: usize = 10_000;
 const REQUEST_BYTES: usize = 900_000;
 
-/// The items in runs whose messages stay under the server's receive limit, `NNG_OPT_RECVMAXSZ` of 1 MiB, which
-/// KiCad's server keeps at NNG's default. An item over the limit goes alone, and the server refuses it.
 fn request_chunks(items: &[(Kiid, Any)]) -> Vec<Range<usize>> {
     let mut chunks = Vec::new();
     let (mut start, mut bytes) = (0, 0);

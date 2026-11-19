@@ -37,7 +37,6 @@ pub const PCB_ZONE_T: i32 = 22;
 pub const PCB_GROUP_T: i32 = 25;
 pub const PCB_POINT_T: i32 = 27;
 
-/// A graphic item owned by a board or a footprint.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Drawing {
     Shape(Shape),

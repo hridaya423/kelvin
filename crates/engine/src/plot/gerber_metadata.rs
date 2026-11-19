@@ -160,13 +160,11 @@ impl GbrMetadata {
 }
 
 impl GbrApertureMetadata {
-    /// `GBR_APERTURE_METADATA::FormatAttribute( aUseX1StructuredComment )`.
     pub fn format(&self, use_x1_structured_comment: bool) -> String {
         format_aperture_attribute(self.apert_attribute, use_x1_structured_comment, &self.custom_attribute)
     }
 }
 
-/// `GBR_APERTURE_METADATA::FormatAttribute`.
 pub fn format_aperture_attribute(attribute: GbrApertureAttrib, use_x1_structured_comment: bool, custom_attribute: &str) -> String {
     use GbrApertureAttrib::*;
     let mut comment = "";
@@ -221,7 +219,6 @@ pub fn format_aperture_attribute(attribute: GbrApertureAttrib, use_x1_structured
     full
 }
 
-/// `ConvertNotAllowedCharsInGerber`. The string is read as wxString's UTF-16 units.
 pub fn convert_not_allowed_chars_in_gerber(text: &str, allow_utf8_chars: bool, quote_string: bool) -> String {
     let mut units: Vec<u16> = Vec::new();
     if quote_string {
@@ -245,13 +242,11 @@ pub fn convert_not_allowed_chars_in_gerber(text: &str, allow_utf8_chars: bool, q
 }
 
 impl GbrDataField {
-    /// `GBR_DATA_FIELD::GetGerberString`.
     pub fn gerber_string(&self) -> String {
         if self.field.is_empty() { String::new() } else { convert_not_allowed_chars_in_gerber(&self.field, self.use_utf8, self.escape_string) }
     }
 }
 
-/// `FormatStringToGerber`: a quoted string is taken as already converted.
 pub fn format_string_to_gerber(text: &str) -> String {
     if !text.is_empty() && !(text.starts_with('"') && text.ends_with('"')) {
         convert_not_allowed_chars_in_gerber(text, false, false)
@@ -260,8 +255,6 @@ pub fn format_string_to_gerber(text: &str) -> String {
     }
 }
 
-/// `FormatNetAttribute`: `None` for an idle command; otherwise the text to print and whether the previous attributes
-/// must be cleared first. `last_net_attributes` is the object attribute dictionary.
 pub fn format_net_attribute(last_net_attributes: &mut String, data: &GbrNetlistMetadata, use_x1_structured_comment: bool) -> Option<(String, bool)> {
     let (prepend, eol) = if use_x1_structured_comment { ("G04 #@! ", "*\n") } else { ("%", "*%\n") };
     if data.net_attrib_type == GBR_NETINFO_UNSPECIFIED {
@@ -321,7 +314,6 @@ pub fn format_net_attribute(last_net_attributes: &mut String, data: &GbrNetlistM
     Some((if clear_dict { full } else { short }, clear_dict))
 }
 
-/// `GbrMakeProjectGUIDfromString`.
 pub fn gbr_make_project_guid_from_string(text: &str) -> String {
     let mut name: Vec<u32> = text.chars().map(|c| c as u32).collect();
     while name.len() < 16 {

@@ -14,23 +14,15 @@ pub enum ArgKind {
     Box,
     Json,
     Bool,
-    /// `[x, y]` in nanometres.
     Point,
-    /// A list of at least two points.
     Points,
-    /// A point, or a pin named `REF:PIN` (a reference or a symbol uuid, then a pin number or name).
     Anchor,
-    /// A list of anchors.
     Anchors,
-    /// An angle in degrees: 0, 90, 180 or 270.
     Angle,
-    /// A list of objects `{ "reference", "field", "value" }`, each a string.
     FieldEdits,
-    /// A decimal number, such as an angle in degrees.
     Number,
 }
 
-/// One edit of the symbol fields table: the value of one field of the symbols with one reference.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldEdit {
     pub reference: String,
@@ -38,14 +30,12 @@ pub struct FieldEdit {
     pub value: String,
 }
 
-/// Where a command puts or connects something: a point, or a pin of a symbol.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Anchor {
     Point([i64; 2]),
     Pin { symbol: String, pin: String },
 }
 
-/// One argument of a command or a query. `default` is JSON text.
 #[derive(Debug, Clone, Copy)]
 pub struct ArgDef {
     pub name: &'static str,
@@ -92,8 +82,6 @@ enum ArgValue {
     Number(f64),
 }
 
-/// Arguments after the parse: every value has the type its definition names. A getter for a name that the table does
-/// not define, or with the wrong type, is a broken command and panics.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Args {
     values: Vec<(&'static str, Option<ArgValue>)>,
@@ -154,7 +142,6 @@ impl Args {
         }
     }
 
-    /// The strings of a list argument; empty when the argument is absent.
     pub fn texts(&self, name: &str) -> &[String] {
         match self.get(name) {
             Some(ArgValue::Texts(texts)) => texts,
@@ -374,7 +361,6 @@ fn parse_value(def: &ArgDef, value: &Value) -> Result<ArgValue, String> {
     }
 }
 
-/// The JSON Schema of an argument list, as MCP tools and the palette read it.
 pub fn schema(defs: &[ArgDef]) -> Value {
     let mut properties = Map::new();
     for def in defs {
@@ -426,7 +412,6 @@ fn anchor_schema() -> Value {
 }
 
 impl Args {
-    /// The strings of a list argument, or `None` when the argument is absent.
     pub fn opt_texts(&self, name: &str) -> Option<&[String]> {
         match self.get(name) {
             Some(ArgValue::Texts(texts)) => Some(texts),

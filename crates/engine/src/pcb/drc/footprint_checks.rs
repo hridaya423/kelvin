@@ -21,7 +21,6 @@ use super::code::DrcCode;
 use super::item_props::has_drilled_hole;
 use super::provider::DrcRun;
 
-/// `FOOTPRINT::GetLikelyAttribute`.
 pub(crate) fn likely_attribute(fp: &Footprint) -> i32 {
     let (mut smd_count, mut tht_count) = (0, 0);
     for pad in &fp.pads {
@@ -43,7 +42,6 @@ pub(crate) fn likely_attribute(fp: &Footprint) -> i32 {
     }
 }
 
-/// `FOOTPRINT::GetTypeName`.
 fn type_name(fp: &Footprint) -> &'static str {
     if fp.attributes & FP_SMD == FP_SMD {
         "SMD"
@@ -54,7 +52,6 @@ fn type_name(fp: &Footprint) -> &'static str {
     }
 }
 
-/// `FOOTPRINT::CheckFootprintAttributes`.
 pub(crate) fn check_footprint_attributes(fp: &Footprint) -> Option<String> {
     let likely = likely_attribute(fp) & (FP_SMD | FP_THROUGH_HOLE);
     let set = fp.attributes & (FP_SMD | FP_THROUGH_HOLE);
@@ -67,7 +64,6 @@ pub(crate) fn check_footprint_attributes(fp: &Footprint) -> Option<String> {
     })
 }
 
-/// `PAD::doCheckPad` with `aForPadProperties` false.
 fn do_check_pad(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, errors: &mut Vec<(DrcCode, String)>) {
     let pad = &run.board.board.footprints[footprint as usize].pads[index as usize];
     let max_error = run.board.design.max_error;
@@ -170,7 +166,6 @@ fn padstack(errors: &mut Vec<(DrcCode, String)>, msg: &str) {
     errors.push((DrcCode::Padstack, msg.to_string()));
 }
 
-/// `PAD::CheckPad` with `aForPadProperties` false.
 pub(crate) fn check_pad(run: &DrcRun, footprint: u32, index: u32) -> Vec<(DrcCode, String)> {
     let mut errors = Vec::new();
     let pad: &Pad = &run.board.board.footprints[footprint as usize].pads[index as usize];
@@ -231,8 +226,6 @@ pub(crate) fn check_pad(run: &DrcRun, footprint: u32, index: u32) -> Vec<(DrcCod
     errors
 }
 
-/// `FOOTPRINT::CheckNetTiePadGroups`. Every key of the map is a distinct pad number, so the duplicate test never
-/// fires; KiCad behaves the same.
 pub(crate) fn check_net_tie_pad_groups(fp: &Footprint) -> Vec<String> {
     let mut errors = Vec::new();
     let mut pad_numbers = BTreeSet::new();
@@ -249,9 +242,6 @@ pub(crate) fn check_net_tie_pad_groups(fp: &Footprint) -> Vec<String> {
     errors
 }
 
-/// `FOOTPRINT::CheckNetTies` for copper graphic shapes and zones: the items of each error (the shorting item, if one
-/// is hit, then the two pads) and its position. Copper texts and fields have no polygon port in the DRC geometry, so
-/// they take no part.
 pub(crate) fn check_net_ties(board: &ExprBoard, footprint: u32) -> Vec<(Vec<ItemId>, V2)> {
     let fp = &board.board.footprints[footprint as usize];
     let groups = super::item_props::map_pad_numbers_to_net_tie_groups(fp);

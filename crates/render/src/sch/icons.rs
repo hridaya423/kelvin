@@ -14,7 +14,6 @@ fn round(p: V2D) -> V2 {
 }
 
 impl Painter<'_> {
-    /// `drawLocalPowerIcon` with the shapes of `SCH_SYMBOL::BuildLocalPowerIconShape`.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_local_power_icon(&self, out: &mut Vec<Prim>, item: usize, layer: i32, pos: V2D, size: f64, rotate: bool, color: &Color4d, shadows: bool, brightened: bool) {
         let mut line_width = size / 10.0;
@@ -52,7 +51,6 @@ impl Painter<'_> {
         gal.draw_circle(center, f64::from((size / 15.0) as i32));
     }
 
-    /// `drawAltPinModesIcon`.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_alt_pin_modes_icon(&self, out: &mut Vec<Prim>, item: usize, layer: i32, pos: V2D, size: f64, base_selected: bool, rotate: bool, extra_line_width: i32, color: &Color4d) {
         let turn = if rotate { ANGLE_270 } else { ANGLE_0 };

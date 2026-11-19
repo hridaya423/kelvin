@@ -20,7 +20,6 @@ pub struct QueryDef {
     pub run: fn(&Engine, &Args) -> Result<Value, CommandError>,
 }
 
-/// The kinds of schematic and board item and of library footprint child, each once.
 pub const ITEM_KINDS: &[&str] = &[
     "symbol",
     "sheet",
@@ -427,7 +426,6 @@ pub fn find_query(name: &str) -> Option<&'static QueryDef> {
     QUERIES.iter().chain(super::vcs::VCS_QUERIES).find(|def| def.name == name)
 }
 
-/// A position in nanometres: schematic units are 100 nm, board units 1 nm.
 fn nanometres(doc: DocId, at: V2) -> (i64, i64) {
     let unit = match doc {
         DocId::Screen(_) => 100,
@@ -474,7 +472,6 @@ fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
     }))
 }
 
-/// One listed item before the filters: id, kind, position in internal units, and label.
 struct Listed {
     id: String,
     kind: &'static str,

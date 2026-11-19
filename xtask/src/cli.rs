@@ -200,7 +200,6 @@ fn jobset_roundtrip() -> usize {
             let (before, after) = (json::parse(&source).map_err(|e| e.to_string())?, json::parse(&written).map_err(|e| e.to_string())?);
             let mut delta = Delta::default();
             compare(&before, &after, "", &mut delta)?;
-// Which of output_dir and output_filename a job writes depends on its type, so neither counts as dropped.
             let registered = |key: &&String| !matches!(key.as_str(), "output_dir" | "output_filename") && sources.contains(&format!("\"{key}\""));
             if let Some(key) = delta.dropped.iter().find(registered) {
                 return Err(format!("the key \"{key}\" is dropped, but KiCad registers it"));

@@ -14,7 +14,6 @@ use super::units::{ki_round, IU_PER_MM};
 
 const INT_LIMIT: f64 = (i32::MAX - 10) as f64;
 
-/// The position and orientation of the footprint that owns the item being parsed.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FpFrame {
     pub pos: V2,
@@ -87,7 +86,6 @@ impl<'a> Parser<'a> {
         self.lx.need_right()
     }
 
-    /// Reads the next token, which must be `(`, then the keyword after it.
     pub fn need_keyword(&mut self, keyword: &str) -> Result<()> {
         self.need_left()?;
         self.next()?;
@@ -127,7 +125,6 @@ impl<'a> Parser<'a> {
         Ok(ki_round(value.clamp(-INT_LIMIT, INT_LIMIT)))
     }
 
-    /// `parseBoardUnits` on the token already read.
     pub fn parse_board_units_cur(&mut self) -> Result<i32> {
         let value = self.lx.parse_double_cur()? * IU_PER_MM;
         Ok(ki_round(value.clamp(-INT_LIMIT, INT_LIMIT)))
@@ -168,7 +165,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `parseMaybeAbsentBool`: `(hide)`, `hide` or `(hide yes)`.
     pub fn parse_maybe_absent_bool(&mut self, default: bool) -> Result<bool> {
         if self.lx.prev_tok() != Tok::Left {
             return Ok(default);
@@ -244,7 +240,6 @@ impl<'a> Parser<'a> {
         Kiid::parse(text).unwrap_or_else(Kiid::random)
     }
 
-    /// Reads the token after `uuid` or `tstamp`, then the closing parenthesis.
     pub fn parse_uuid(&mut self) -> Result<Kiid> {
         self.next()?;
         let id = self.cur_str_to_kiid();
@@ -260,7 +255,6 @@ impl<'a> Parser<'a> {
         layer
     }
 
-    /// `parseBoardItemLayer`: the current token is `layer`; leaves the closing parenthesis.
     pub fn parse_board_item_layer(&mut self) -> Result<PcbLayerId> {
         self.next()?;
         Ok(self.look_up_layer())
@@ -270,7 +264,6 @@ impl<'a> Parser<'a> {
         self.board.as_mut().expect("a board is being parsed")
     }
 
-    /// `parseBoardItemLayersAsMask`: the current token is `layers`; consumes the closing parenthesis.
     pub fn parse_board_item_layers_as_mask(&mut self) -> Result<Lset> {
         let mut mask = Lset::EMPTY;
         while self.next()? != Tok::Right {
@@ -297,7 +290,6 @@ impl<'a> Parser<'a> {
         Ok(mask)
     }
 
-    /// `getNetCode`: maps a legacy net code through the codes of the `(net N "name")` list.
     pub fn get_net_code(&self, code: i32) -> i32 {
         if code >= 0 && (code as usize) < self.net_codes.len() {
             self.net_codes[code as usize]
@@ -314,8 +306,6 @@ impl<'a> Parser<'a> {
         self.net_codes[index] = value;
     }
 
-    /// `parseNet`: returns the net code; the current token is `net`. Consumes the closing parenthesis.
-    /// A legacy net number on an item off copper becomes net 0, as `SetNetCode` does.
     pub fn parse_net(&mut self, on_copper: bool) -> Result<Option<i32>> {
         let tok = self.next()?;
         if tok == Tok::Number {
@@ -338,7 +328,6 @@ impl<'a> Parser<'a> {
         Ok(Some(code))
     }
 
-    /// `NETINFO_LIST::FindNet( name )` followed by `AppendNet` for a new name.
     pub fn find_or_add_net(&mut self, name: &str) -> i32 {
         if let Some(&code) = self.net_index.get(name) {
             return code;

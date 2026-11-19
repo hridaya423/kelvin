@@ -76,7 +76,6 @@ fn eda_text(item: &SchItem) -> &EdaText {
     }
 }
 
-/// The `getValidNetname` lambda of `ChangeTextType`.
 fn valid_netname(text: &str) -> String {
     let mut local = text.replace(['\n', '\r', '\t'], "_");
     if parse_bus_group(text).is_none() {
@@ -86,7 +85,6 @@ fn valid_netname(text: &str) -> String {
     if local.is_empty() { "<empty>".to_string() } else { local }
 }
 
-/// The text edge of a text box where a label made from it sits, and the label's spin style.
 fn text_box_anchor(design: &Design, doc: DocId, item: &SchItem, text_box: &TextBox, convert_to: TextType) -> (V2, SpinStyle) {
     let [margin_left, margin_top, margin_right, margin_bottom] = text_box.margins;
     let mut bbox = Work::new(design, doc).bbox(item);
@@ -170,7 +168,6 @@ fn new_text_box(design: &Design, doc: DocId, item: &SchItem, text: &str) -> Text
     text_box
 }
 
-/// One item of `ChangeTextType`: the new item that replaces `item`.
 fn change_text_type(design: &Design, doc: DocId, item: &SchItem, convert_to: TextType) -> SchItem {
     let mut position = eda_text(item).pos;
     let mut spin = SpinStyle::Right;

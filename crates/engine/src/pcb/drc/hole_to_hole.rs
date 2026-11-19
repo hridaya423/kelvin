@@ -15,7 +15,6 @@ use super::item_props::has_drilled_hole;
 use super::provider::DrcRun;
 use super::rtree::DrcRtree;
 
-/// `getHoleShape`: the centre and the radius of the hole.
 fn hole_shape(run: &DrcRun, item: ItemId) -> (V2, i32) {
     match item.view(run.board.board) {
         ItemRef::Via(via) => (via.pos, run.via_drill_value(via, item) / 2),

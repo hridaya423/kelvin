@@ -113,7 +113,6 @@ enum Mode {
     Wildcard,
 }
 
-/// `SCH_SEARCH_DATA`.
 struct Search {
     find: String,
     replace: String,
@@ -150,7 +149,6 @@ impl Search {
         if self.match_case { text.chars().collect() } else { upper(text) }
     }
 
-    /// `EDA_ITEM::Matches( aText, aSearchData )`.
     fn matches(&self, text: &str) -> bool {
         let (text, pattern) = (self.folded(text), self.folded(&self.find));
         match self.mode {
@@ -171,7 +169,6 @@ impl Search {
         }
     }
 
-    /// `EDA_ITEM::Replace( aSearchData, aText )` outside the regular expression mode.
     fn replace_in(&self, text: &mut String, find: &str, replacement: &str) -> bool {
         let original: Vec<char> = text.chars().collect();
         let (folded, pattern) = (self.folded(text), self.folded(find));
@@ -202,7 +199,6 @@ impl Search {
     }
 }
 
-/// `wxString::MakeUpper`: each character maps to one character.
 fn upper(text: &str) -> Vec<char> {
     text.chars()
         .map(|c| {
@@ -226,7 +222,6 @@ fn find_from(text: &[char], pattern: &[char], from: usize) -> Option<usize> {
     (from..=text.len() - pattern.len()).find(|&at| text[at..at + pattern.len()] == *pattern)
 }
 
-/// `wxString::Matches`: `*` matches any run of characters and `?` one character, over the whole text.
 fn wildcard_matches(text: &[char], pattern: &[char]) -> bool {
     let (mut t, mut p) = (0, 0);
     let mut star: Option<(usize, usize)> = None;
@@ -248,7 +243,6 @@ fn wildcard_matches(text: &[char], pattern: &[char]) -> bool {
     pattern[p..].iter().all(|&c| c == '*')
 }
 
-/// An item of `nextMatch`'s sorted list.
 #[derive(Debug, Clone, PartialEq)]
 enum Candidate {
     Field { owner: Kiid, index: usize },
@@ -258,7 +252,6 @@ enum Candidate {
 }
 
 impl Candidate {
-    /// The screen item that a replacement changes; a pin of a symbol does not change.
     fn owner(&self) -> Option<Kiid> {
         match self {
             Candidate::Field { owner, .. } => Some(*owner),
@@ -269,7 +262,6 @@ impl Candidate {
     }
 }
 
-/// `nextMatch` without a start item: the candidates of one screen in `std::sort` order by position, then identifier.
 fn candidates(items: &[SchItem], design: &Design, doc: DocId) -> Vec<Candidate> {
     let lib_symbols = &design.screen(doc).lib_symbols;
     let mut sorted: Vec<(V2, Kiid, usize, Candidate)> = Vec::new();
@@ -327,7 +319,6 @@ fn fields_of(item: &SchItem) -> &[Field] {
     }
 }
 
-/// The text that `Matches` tests for a candidate on a sheet path, and a second text for a reference with its unit.
 fn match_texts(design: &Design, doc: DocId, items: &[SchItem], candidate: &Candidate, path: &KiidPath, search: &Search) -> Vec<String> {
     let screen = design.screen(doc);
     match candidate {
@@ -475,8 +466,6 @@ fn schematic_replace_all(commit: &mut Commit, args: &Args) -> Result<(), Command
     Ok(())
 }
 
-/// `SCH_FIND_REPLACE_TOOL::ReplaceAndFindNext` up to its `FindNext`: the match is the current selection, and its sheet
-/// path is the current sheet.
 fn schematic_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let search = Search::from_args(args, true)?;
     let design = commit.design();
@@ -506,7 +495,6 @@ fn schematic_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     Ok(())
 }
 
-/// The candidate that a match of `schematic.find` names: a field of an item, a sheet pin, or an item.
 fn selected_match(items: &[SchItem], id: Kiid, field: Option<&str>) -> Result<Candidate, CommandError> {
     if let Some(item) = items.iter().find(|item| item.uuid() == id) {
         return match field {
@@ -529,7 +517,6 @@ fn selected_match(items: &[SchItem], id: Kiid, field: Option<&str>) -> Result<Ca
         .ok_or(CommandError::UnknownItem(id))
 }
 
-/// `SCH_ITEM::Replace` of one candidate.
 fn replace(search: &Search, item: &mut SchItem, candidate: &Candidate, path: &KiidPath, current: bool) {
     match (candidate, item) {
         (Candidate::Field { index, .. }, SchItem::Symbol(symbol)) if symbol.fields[*index].id == FieldId::Reference => {

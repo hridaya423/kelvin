@@ -14,18 +14,14 @@ use serde_json::{Value, json};
 use super::{Action, DRAG_SLOP, SHEET, State, apply, call, editor, engine, rebuild, scene, select};
 use crate::theme::schematic::to_color4d;
 
-/// Scene units per millimetre, and per micrometre: the editor's internal unit (`drawSheetIUScale`).
 const IU_PER_MM: f64 = 1e4;
 const IU_PER_UM: i32 = 10;
-/// `last_size_idx` of the page layout editor's window settings: 0.50 mm.
 const DEFAULT_GRID: usize = 4;
 const HANDLE: f64 = 7.0;
 const HOT_HANDLE: f64 = 9.0;
 const CROSS: f64 = 6.0;
 const GRIP_MARGIN: f64 = 20.0;
-/// `drawSheetIUScale.MilsToIU( 1 )`: the smallest side of a rectangle that the point editor leaves.
 const MIN_SIDE_UM: i32 = 25;
-/// The history step of a point drag: one step, though it sets the start and the end.
 const POINT_STEP: &str = "Move drawing sheet item point";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,21 +59,15 @@ impl Kind {
 }
 
 pub enum Tool {
-    /// `DrawShape`: a line or a rectangle from one click to the next, or along one drag.
     Draw { kind: Kind, start: Option<V2> },
-    /// `PlaceItem`: a text or a bitmap that follows the pointer until a click places it.
     Place { kind: Kind, pending: Option<DsItem> },
-    /// `PL_EDIT_TOOL::Main`: the selection follows the pointer from `grab` until a click or the end of the drag.
     Move { grab: Option<V2>, unselect: bool },
 }
 
 pub struct Tools {
     pub tool: Option<Tool>,
-    /// The edit point that a drag holds (`PL_POINT_EDITOR`).
     pub drag: Option<usize>,
-    /// The edit point under the pointer.
     pub hot: Option<usize>,
-    /// Ctrl is held: the pointer does not snap to the grid (`DisableGridSnapping`).
     pub free: bool,
     pub grid: usize,
     pub image_path: TextEdit,
@@ -111,7 +101,6 @@ impl Tools {
         }
     }
 
-    /// The scene was built again: the preview and the marks went with the old one.
     pub fn reset_scene(&mut self, layers: DsLayers) {
         self.layers = layers;
         self.preview.clear();
@@ -126,7 +115,6 @@ fn grids() -> Vec<i64> {
     super::super::grids("pl_editor")
 }
 
-/// The grid in scene units.
 fn grid(s: &State) -> i32 {
     let index = s.ds.as_ref().map_or(DEFAULT_GRID, |ed| ed.tools.grid);
     (grids().get(index).copied().unwrap_or(500_000) / 100) as i32
@@ -147,14 +135,12 @@ fn world(s: &State, point: [f32; 2]) -> [f64; 2] {
     s.canvases[SHEET].world_at([f64::from(point[0]), f64::from(point[1])])
 }
 
-/// The point of the canvas element over a scene point.
 fn screen(s: &State, at: V2) -> [f64; 2] {
     let canvas = &s.canvases[SHEET];
     let [w, h] = canvas.viewport();
     [(f64::from(at.x) - canvas.center[0]) * canvas.points_per_nm + w / 2.0, (f64::from(at.y) - canvas.center[1]) * canvas.points_per_nm + h / 2.0]
 }
 
-/// `GetCursorPosition`: the pointer on the grid, or on the nearest micrometre while Ctrl is held.
 fn snap(s: &State, point: [f32; 2]) -> V2 {
     let w = world(s, point);
     let step = if s.ds.as_ref().is_some_and(|ed| ed.tools.free) { IU_PER_UM } else { grid(s) };
@@ -175,7 +161,6 @@ fn item(s: &State, index: usize) -> &DsItem {
     &engine(s).design().drawing_sheet_doc().state.sheet.items[index]
 }
 
-/// The single selected line or rectangle, whose points the point editor drags.
 fn edited(s: &State) -> Option<usize> {
     let ed = s.ds.as_ref()?;
     match ed.selected.as_slice() {
@@ -189,7 +174,6 @@ fn start_end_um(item: &DsItem, corners: Corners) -> ((i32, i32), (i32, i32)) {
     (start_pos_iu(item, 0, corners), (ki_round(end.x * 1000.0), ki_round(end.y * 1000.0)))
 }
 
-/// `EDIT_POINTS_FACTORY::Make`: the ends of a line, or the corners of a rectangle from the top left, in scene units.
 fn edit_points(item: &DsItem, corners: Corners) -> Vec<V2> {
     let (start, end) = start_end_um(item, corners);
     let at = |(x, y): (i32, i32)| V2::new(x * IU_PER_UM, y * IU_PER_UM);
@@ -203,7 +187,6 @@ fn edit_points(item: &DsItem, corners: Corners) -> Vec<V2> {
     }
 }
 
-/// `pinEditedCorner`: the moved corner takes its two neighbours along and keeps the rectangle at least `min` wide and high.
 fn pin_edited_corner(edited: usize, min: i32, points: &mut [(i32, i32); 4]) {
     let [tl, tr, bl, br] = points;
     match edited {
@@ -234,8 +217,6 @@ fn pin_edited_corner(edited: usize, min: i32, points: &mut [(i32, i32); 4]) {
     }
 }
 
-/// `PL_POINT_EDITOR::updateItem`: the new start and end of a line or rectangle whose point `edited` is at `at`, in
-/// micrometres.
 fn dragged_ends(item: &DsItem, corners: Corners, edited: usize, at: (i32, i32)) -> ((i32, i32), (i32, i32)) {
     let (start, end) = start_end_um(item, corners);
     if matches!(item.kind, DsItemKind::Segment) {
@@ -256,7 +237,6 @@ fn xy((x, y): (i32, i32)) -> Xy {
     Xy { x: f64::from(x) / 1000.0, y: f64::from(y) / 1000.0 }
 }
 
-/// The item that `ds_item.set_point` makes of `item` with the given ends.
 fn with_ends(item: &DsItem, corners: Corners, start: (i32, i32), end: (i32, i32)) -> DsItem {
     let mut item = item.clone();
     move_start_point_to(&mut item, xy(start), corners);
@@ -264,7 +244,6 @@ fn with_ends(item: &DsItem, corners: Corners, start: (i32, i32), end: (i32, i32)
     item
 }
 
-/// The item that `ds_item.add` makes.
 fn added(template: &DsItem, corners: Corners, start: V2, end: Option<V2>) -> DsItem {
     let mut item = template.clone();
     move_to_iu(&mut item, um(start), corners);
@@ -274,7 +253,6 @@ fn added(template: &DsItem, corners: Corners, start: V2, end: Option<V2>) -> DsI
     item
 }
 
-/// `PL_EDIT_TOOL::moveItem` for each item: `MoveToIU( GetStartPosIU() + aDelta )`.
 fn moved(item: &DsItem, corners: Corners, delta: (i32, i32)) -> DsItem {
     let mut item = item.clone();
     let (x, y) = start_pos_iu(&item, 0, corners);
@@ -303,7 +281,6 @@ fn clear_preview(s: &mut State) {
     }
 }
 
-/// Draws `items` as they will be, bright, and takes the items `hide` off the page while they move.
 fn show(s: &mut State, items: Vec<DsItem>, hide: &[usize]) {
     clear_preview(s);
     if !hide.is_empty() && !editor(s).tools.hidden {
@@ -328,7 +305,6 @@ fn show(s: &mut State, items: Vec<DsItem>, hide: &[usize]) {
     tools.preview = handles;
 }
 
-/// The preview of the tool or of the point drag at the snapped pointer `at`.
 fn preview(s: &mut State, at: Option<V2>) {
     let corners = corners(s);
     if let Some(Tool::Move { grab: grab @ None, .. }) = &mut editor(s).tools.tool {
@@ -360,7 +336,6 @@ fn preview(s: &mut State, at: Option<V2>) {
     }
 }
 
-/// The edit points of the selected line or rectangle, or of its preview while a point moves.
 fn shown_points(s: &State, at: Option<V2>) -> Vec<V2> {
     let ed = s.ds.as_ref().expect("the editor is open");
     if ed.tools.tool.is_some() {
@@ -391,7 +366,6 @@ fn hot_point(s: &State, pointer: Option<[f32; 2]>) -> Option<usize> {
     })
 }
 
-/// The edit points and, while a tool or a drag runs, the grid point that the next click takes.
 fn draw_marks(s: &mut State, at: Option<V2>) {
     let handles = std::mem::take(&mut editor(s).tools.marks);
     for handle in handles {
@@ -439,7 +413,6 @@ fn draw_marks(s: &mut State, at: Option<V2>) {
     editor(s).tools.marks = marks;
 }
 
-/// Frame work: the preview and the marks follow the pointer, the zoom and the selection. True when they changed.
 pub fn track(s: &mut State) -> bool {
     if s.ds.is_none() {
         return false;
@@ -477,7 +450,6 @@ pub fn cursor(s: &State) -> Cursor {
     }
 }
 
-/// Ends a run: the page shows the sheet as it is again.
 fn restore(s: &mut State) {
     if editor(s).tools.hidden {
         rebuild(s);
@@ -487,7 +459,6 @@ fn restore(s: &mut State) {
     }
 }
 
-/// Runs the calls of a finished tool step; a step that changed nothing puts the page back.
 fn finish(s: &mut State, calls: Vec<super::Call>) -> bool {
     let done = apply(s, calls, None);
     if !done {
@@ -496,7 +467,6 @@ fn finish(s: &mut State, calls: Vec<super::Call>) -> bool {
     done
 }
 
-/// Starts the tool of `kind`, or stops it when it runs.
 pub fn start(s: &mut State, kind: Kind) {
     let running = matches!(&editor(s).tools.tool, Some(Tool::Draw { kind: k, .. } | Tool::Place { kind: k, .. }) if *k == kind);
     stop(s);
@@ -526,7 +496,6 @@ pub fn stop(s: &mut State) {
     }
 }
 
-/// Reads the PNG file that the path field names for Place Bitmaps.
 pub fn load_image(s: &mut State) {
     let path = editor(s).tools.image_path.text.trim().to_owned();
     let template = if path.is_empty() { Ok(None) } else { new_item("bitmap", None, Some(&path)).map(Some) };
@@ -543,7 +512,6 @@ pub fn load_image(s: &mut State) {
     tools.dirty = true;
 }
 
-/// `PL_EDIT_TOOL::Main`: the selection, or the item under the pointer, follows the pointer.
 pub fn start_move(s: &mut State) {
     stop(s);
     let mut unselect = false;
@@ -558,7 +526,6 @@ pub fn start_move(s: &mut State) {
     tools.dirty = true;
 }
 
-/// Escape: drops the point being placed, then the tool.
 pub fn cancel(s: &mut State) -> bool {
     let tools = &mut editor(s).tools;
     if tools.drag.take().is_some() {
@@ -576,15 +543,12 @@ pub fn cancel(s: &mut State) -> bool {
     true
 }
 
-/// Undo while a line or rectangle is half drawn drops it, as `DrawShape` rolls the new item back; undo during a move
-/// or a point drag puts the items back, as the undo of the step that `PL_EDIT_TOOL::Main` saved does.
 pub fn undo_pending(s: &mut State) -> bool {
     let tools = &editor(s).tools;
     let pending = tools.drag.is_some() || matches!(tools.tool, Some(Tool::Draw { start: Some(_), .. } | Tool::Move { .. }));
     pending && cancel(s)
 }
 
-/// `PL_SELECTION_TOOL::selectionContains`: the point lies in a selected item's box grown by the grip margin.
 fn selection_contains(s: &State, point: [f32; 2]) -> bool {
     let Some(ed) = s.ds.as_ref() else { return false };
     let at = world(s, point);
@@ -595,7 +559,6 @@ fn selection_contains(s: &State, point: [f32; 2]) -> bool {
     })
 }
 
-/// The canvas gestures of the tools, the point editor and the move by drag; false leaves the gesture to selection.
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) -> bool {
     editor(s).tools.free = tx.mods().ctrl;
     if d.phase == Phase::Move {
@@ -637,8 +600,6 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) -> bool {
     }
 }
 
-/// A click or a drag while a tool runs: `DrawShape` starts and ends a shape on clicks (a drag does both), `PlaceItem`
-/// places on a click, and the move puts the items down.
 fn tool_gesture(s: &mut State, d: &Drag) {
     if d.phase == Phase::Down || d.phase == Phase::Up && d.cancelled() {
         return;
@@ -681,7 +642,6 @@ fn tool_gesture(s: &mut State, d: &Drag) {
     }
 }
 
-/// Appends the item that the tool made and selects it, as `PlaceItem` and `DrawShape` do.
 fn place(s: &mut State, kind: Kind, at: V2, end: Option<V2>, file: Option<String>) {
     let (x, y) = um(at);
     let mut args = json!({ "kind": kind.name(), "x": f64::from(x) / 1000.0, "y": f64::from(y) / 1000.0 });
@@ -709,7 +669,6 @@ fn commit_point(s: &mut State, point: usize, at: V2) {
     }
 }
 
-/// The hint of the running tool, for the tool strip.
 pub fn hint(s: &State) -> Option<String> {
     let ed = s.ds.as_ref()?;
     Some(

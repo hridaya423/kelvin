@@ -43,9 +43,6 @@ fn library_table(kind: &str, libraries: &[String], uri: impl Fn(&str) -> String)
     table
 }
 
-/// The files of a project that KiCad's new-project command makes: the stock project template and a root schematic with
-/// no items. The project library tables name the stock libraries that the script uses, because this machine has no
-/// global tables.
 fn write_empty_project(dir: &Path, name: &str, symbols: &[String], footprints: &[String]) -> Result<(), String> {
     let template = stock_data().join("template/kicad.kicad_pro");
     let project = fs::read_to_string(&template).map_err(|error| format!("{}: {error}", template.display()))?;
@@ -65,9 +62,6 @@ fn write_empty_project(dir: &Path, name: &str, symbols: &[String], footprints: &
     fs::write(dir.join("fp-lib-table"), footprint_table).map_err(|error| error.to_string())
 }
 
-/// The text that `kicad-cli sch upgrade` writes for a file that Kelvin wrote. The upgrade job saves a sheet that it
-/// loads again outside the schematic's top-level sheets, so it never writes the top-level `(embedded_fonts ...)`
-/// token that `SCH_IO_KICAD_SEXPR::Format` anchors to the first top-level sheet.
 pub(crate) fn upgrade_view(text: &str) -> String {
     text.lines().filter(|line| *line != "\t(embedded_fonts no)").map(|line| format!("{line}\n")).collect()
 }
@@ -82,7 +76,6 @@ fn run_kicad(dir: &Path, args: &[&str], log: &str) -> Result<String, String> {
     }
 }
 
-/// The nets of a KiCad S-expression netlist: the name and the `REF:PIN` nodes of each, without power symbols.
 fn netlist_nets(text: &str) -> Result<Vec<(String, BTreeSet<String>)>, String> {
     let root = sexpr::parse(text).map_err(|error| format!("the netlist does not parse: {error:?}"))?;
     let nets = root.child("nets").ok_or("the netlist has no (nets)")?;
@@ -102,7 +95,6 @@ fn netlist_nets(text: &str) -> Result<Vec<(String, BTreeSet<String>)>, String> {
     Ok(out)
 }
 
-/// The script's expected nets that the netlist lacks, each as a message.
 fn missing_nets(nets: &[(String, BTreeSet<String>)], expected: &Value) -> Vec<String> {
     let mut missing = Vec::new();
     for want in expected.as_array().into_iter().flatten() {
@@ -137,9 +129,6 @@ fn erc_violations(report: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// `cargo xtask sch-build`: builds the design of `xtask/data/sch-build.json` from an empty project in one batch, saves
-/// it, and checks it with `kicad-cli`: the netlist equals the port's, holds the nets the script names, ERC reports
-/// nothing, and `sch upgrade --force` writes the saved bytes again.
 pub fn build() -> ExitCode {
     match run_build() {
         Ok(true) => ExitCode::SUCCESS,
@@ -240,8 +229,6 @@ fn run_build() -> Result<bool, String> {
     Ok(passed)
 }
 
-/// One random call of a schematic command for `cargo xtask core-fuzz`, on the items `ids` of the document. Points lie
-/// on the 50 mil grid near an item, and a symbol comes from the document's library cache.
 pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnMut(usize) -> usize) -> Option<Vec<Call>> {
     const GRID_NM: i64 = 1_270_000;
     let design = engine.design();
@@ -553,12 +540,8 @@ const MAX_BATCHES: usize = 6;
 const TIE: &str = "R-tree tie";
 const SAVED: &str = "netlist port: the same from the saved files";
 
-/// A corpus project that the oracle edits in private copies.
 struct OracleProject {
-    /// The project file, relative to the corpus root.
     name: String,
-    /// The files that a copy holds, relative to the project directory: the project file, every sheet file, the library
-    /// tables and the symbol libraries beside them.
     files: Vec<PathBuf>,
     screens: usize,
     sheets: usize,
@@ -571,10 +554,6 @@ struct Sequence {
     difference: Option<String>,
 }
 
-/// `cargo xtask sch-edit-oracle [seed] [count] [first]`: `count` random command sequences from index `first` on
-/// private copies of 30 corpus projects. After each sequence, `kicad-cli sch upgrade --force` must write each saved
-/// file as the port predicts the upgrade writes it, and `kicad-cli sch export netlist` on the saved project must equal
-/// the port's netlist of the schematic in memory.
 pub fn oracle(args: &[&str]) -> ExitCode {
     let seed = args.first().and_then(|text| text.parse().ok()).unwrap_or(1);
     let count = args.get(1).and_then(|text| text.parse().ok()).unwrap_or(100);
@@ -648,8 +627,6 @@ fn run_oracle(seed: u64, start: usize, count: usize) -> Result<bool, String> {
     Ok(different == 0)
 }
 
-/// The oracle's projects: those that `projects.txt` names, or else the first 30 corpus projects, hierarchical ones
-/// first, whose unedited netlist the port computes as `kicad-cli` exports it.
 fn oracle_projects(root: &Path) -> Result<Vec<OracleProject>, String> {
     let list = root.join("projects.txt");
     let names: Vec<String> = match fs::read_to_string(&list) {
@@ -737,9 +714,6 @@ fn copy_project(project: &OracleProject, dir: &Path) -> Result<PathBuf, String> 
     Ok(dir.join(&project.files[0]))
 }
 
-/// Copies the project to `dir`, applies `length` random batches, saves, and compares with `kicad-cli`: once at the
-/// end, or after each batch when `stepwise` is set. With no batch, every sheet file is written first, so that a project
-/// whose files KiCad's own save would change in a way the netlist shows is not accepted.
 fn run_sequence(project: &OracleProject, dir: &Path, rng: &mut Rng, length: usize, stepwise: bool) -> Result<Sequence, String> {
     let pro = copy_project(project, dir)?;
     let mut engine = Engine::open(&pro).map_err(|error| error.to_string())?;
@@ -779,8 +753,6 @@ fn run_sequence(project: &OracleProject, dir: &Path, rng: &mut Rng, length: usiz
     Ok(sequence)
 }
 
-/// The schematic as the save wrote it: `Engine::open` already ran the load's migrations, and an old-format root makes
-/// `Engine::save` write every screen in the current format, without the legacy instance lists.
 fn as_saved(mut schematic: sch::Schematic) -> sch::Schematic {
     let root = schematic.top_levels[0].screen;
     if schematic.screens[root].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION {
@@ -793,9 +765,6 @@ fn as_saved(mut schematic: sch::Schematic) -> sch::Schematic {
     schematic
 }
 
-/// The schematic with each screen's items in the order of its saved file, which is the order that a load gives them.
-/// The port's connectivity visits items in that order where KiCad visits its R-tree, so an edit that appends an item
-/// can break a tie otherwise than a load of the saved file does, in KiCad's editor as well as in the port.
 fn in_file_order(mut schematic: sch::Schematic) -> sch::Schematic {
     for (index, loaded) in schematic.screens.iter_mut().enumerate() {
         let before: Vec<Kiid> = loaded.screen.sheets().map(|sheet| sheet.uuid).collect();
@@ -811,8 +780,6 @@ fn in_file_order(mut schematic: sch::Schematic) -> sch::Schematic {
     schematic
 }
 
-/// The netlist as one line, with the atoms of each `(tstamps ...)` list sorted and without `(nets ...)` when
-/// `without_nets`.
 fn canonical_text(list: &sexpr::List, without_nets: bool) -> String {
     let mut parts: Vec<String> = Vec::new();
     for item in &list.items {
@@ -828,7 +795,6 @@ fn canonical_text(list: &sexpr::List, without_nets: bool) -> String {
     format!("({})", parts.join(" "))
 }
 
-/// Each net without its code and name, sorted.
 fn anonymous_nets(root: &sexpr::List) -> Vec<String> {
     let mut nets: Vec<String> = root
         .child("nets")
@@ -846,9 +812,6 @@ fn anonymous_nets(root: &sexpr::List) -> Vec<String> {
     nets
 }
 
-/// The tie that two different netlists differ in, when KiCad breaks it by the order of its R-tree: the order of a
-/// `(tstamps ...)` list (units with one reference), or the codes and names of nets that hold the same nodes (a choice
-/// among drivers of equal priority). `None` for any other difference.
 fn tie_order(ours: &str, theirs: &str) -> Option<&'static str> {
     let (Ok(ours), Ok(theirs)) = (sexpr::parse(ours), sexpr::parse(theirs)) else { return None };
     if canonical_text(&ours, false) == canonical_text(&theirs, false) {
@@ -860,9 +823,6 @@ fn tie_order(ours: &str, theirs: &str) -> Option<&'static str> {
     }
 }
 
-/// Saves the project and returns the first difference from `kicad-cli`: in the netlist, then in an upgraded file. A
-/// netlist difference in a tie of R-tree order, or one that the port's netlist of the saved files repeats, is returned
-/// only when the upgraded files are equal.
 fn compare_with_kicad(engine: &mut Engine, dir: &Path, top_names: &[String]) -> Result<Option<String>, String> {
     let written = engine.save().map_err(|error| error.to_string())?;
     let schematic = engine.design().schematic();

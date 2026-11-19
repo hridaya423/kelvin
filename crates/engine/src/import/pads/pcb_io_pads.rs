@@ -55,7 +55,6 @@ pub struct PcbIoPads<'a> {
     pub(super) min_object_size: i32,
 }
 
-/// `PCB_IO_PADS::CanReadBoard`: the file extension `asc` in any case and `!PADS-` in the first line.
 pub fn can_read_board(path: &Path) -> bool {
     if !path.extension().is_some_and(|extension| extension.to_string_lossy().eq_ignore_ascii_case("asc")) {
         return false;
@@ -65,7 +64,6 @@ pub fn can_read_board(path: &Path) -> bool {
     first_line.windows(6).any(|window| window == b"!PADS-")
 }
 
-/// `PCB_IO_PADS::LoadBoard`. An error is the text of the `IO_ERROR` that KiCad throws.
 pub fn load_board(path: &Path, log: &mut WxLog) -> Result<Board, String> {
     let mut parser = Parser::new();
     let result = match fs::read(path) {

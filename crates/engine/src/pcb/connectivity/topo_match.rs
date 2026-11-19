@@ -16,7 +16,6 @@ pub struct TopologyMismatchReason {
     pub reason: String,
 }
 
-/// `COMPONENT_MATCHES`: the index of each reference footprint in the board, mapped to the index of its match.
 pub type ComponentMatches = BTreeMap<usize, usize>;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -52,14 +51,12 @@ struct BacktrackStage {
     locked: BTreeMap<usize, usize>,
 }
 
-/// `CONNECTION_GRAPH`.
 #[derive(Default)]
 pub struct ConnectionGraph {
     components: Vec<Component>,
     external_nets: HashSet<i32>,
 }
 
-/// `UTIL::GetRefDesPrefix`.
 fn ref_des_prefix(ref_des: &str) -> &str {
     let end = ref_des.char_indices().rev().find(|&(_, c)| c != '?' && !c.is_ascii_digit()).map_or(0, |(i, c)| i + c.len_utf8());
     &ref_des[..end]
@@ -82,14 +79,12 @@ fn is_unannotated_ref(reference: &str) -> bool {
     ref_des_prefix(reference).chars().last().is_some_and(|c| c == '*' || c == '?')
 }
 
-/// The last step of the footprint's `KIID_PATH`: its symbol instance, or `None` for `niluuid`.
 fn symbol_instance_uuid(path: &str) -> Option<String> {
     let last = path.split('/').filter(|step| !step.is_empty()).last()?.to_ascii_lowercase();
     (last != NIL_UUID).then_some(last)
 }
 
 impl Component {
-    /// `COMPONENT( aFp->GetReference(), aFp )` with the pins that `CONNECTION_GRAPH::AddFootprint` adds.
     fn new(board: &Board, footprint: usize) -> Component {
         let fp = &board.footprints[footprint];
         let net_name = |code: i32| usize::try_from(code).ok().and_then(|c| board.nets.get(c)).cloned().unwrap_or_default();
@@ -196,8 +191,6 @@ fn check_candidate_net_consistency(
     true
 }
 
-/// `CONNECTION_GRAPH::breakTieBySymbolUuid` and `breakTieByValue`: moves the one candidate that shares the reference's
-/// symbol instance, or else its value, to the front.
 fn break_tie(r: &Component, matches: &mut [usize], target: &ConnectionGraph) {
     let unique = |same: &dyn Fn(&Component) -> bool| {
         let hits: Vec<usize> = (0..matches.len()).filter(|&i| same(&target.components[matches[i]])).collect();
@@ -211,12 +204,10 @@ fn break_tie(r: &Component, matches: &mut [usize], target: &ConnectionGraph) {
 }
 
 impl ConnectionGraph {
-    /// `CONNECTION_GRAPH::AddFootprint`. KiCad's offset argument is unused.
     fn add_footprint(&mut self, board: &Board, footprint: usize) {
         self.components.push(Component::new(board, footprint));
     }
 
-    /// `CONNECTION_GRAPH::BuildConnectivity`.
     fn build_connectivity(&mut self, external_nets: HashSet<i32>) {
         self.external_nets = external_nets;
         stl_sort::sort_by(&mut self.components, |a, b| {
@@ -245,8 +236,6 @@ impl ConnectionGraph {
         }
     }
 
-    /// `CONNECTION_GRAPH::BuildFromFootprintSet`. The sets hold footprint indices in `board`, in ascending order as
-    /// the stand-in for KiCad's pointer order.
     pub fn build_from_footprint_set(board: &Board, fps: &[usize], other_channel_fps: &[usize], global_nets: &HashSet<i32>) -> ConnectionGraph {
         let mut cgraph = ConnectionGraph::default();
         for &fp in fps {
@@ -274,12 +263,10 @@ impl ConnectionGraph {
         &self.components[id.component].pins[id.pin]
     }
 
-    /// `PIN::IsTopologicallySimilar`, for a pin of this graph and a pin of `other`.
     fn is_topologically_similar(&self, a: PinId, other: &ConnectionGraph, b: PinId) -> bool {
         self.components[a.component].is_same_kind(&other.components[b.component]) && self.pin(a).reference == other.pin(b).reference
     }
 
-    /// `PIN::IsIsomorphic`, for a pin of this graph and a pin of `target`.
     fn is_isomorphic(&self, a: PinId, target: &ConnectionGraph, b: PinId, reason: &mut TopologyMismatchReason) -> bool {
         let (pa, pb) = (self.pin(a), target.pin(b));
         let (ca, cb) = (&self.components[a.component], &target.components[b.component]);
@@ -315,7 +302,6 @@ impl ConnectionGraph {
         true
     }
 
-    /// `COMPONENT::MatchesWith`, for a component of this graph and a component of `target`.
     fn matches_with(&self, a: usize, target: &ConnectionGraph, b: usize, reason: &mut TopologyMismatchReason) -> bool {
         let (ca, cb) = (&self.components[a], &target.components[b]);
         if ca.pins.len() != cb.pins.len() {
@@ -339,7 +325,6 @@ impl ConnectionGraph {
         true
     }
 
-    /// `CONNECTION_GRAPH::findMatchingComponents`, called on the target graph for component `r` of `reference`.
     fn find_matching_components(
         &self,
         reference: &ConnectionGraph,
@@ -392,7 +377,6 @@ impl ConnectionGraph {
         matches
     }
 
-    /// `CONNECTION_GRAPH::FindIsomorphism`. Errors carry KiCad's mismatch reasons, which may be empty.
     pub fn find_isomorphism(&self, target: &ConnectionGraph) -> Result<ComponentMatches, Vec<TopologyMismatchReason>> {
         let failure = |reason: &str| Err(vec![TopologyMismatchReason { reason: reason.to_string(), ..Default::default() }]);
         if self.components.is_empty() || target.components.is_empty() {

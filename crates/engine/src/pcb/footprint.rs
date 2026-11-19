@@ -38,7 +38,6 @@ pub struct LibId {
 }
 
 impl LibId {
-    /// `LIB_ID::Parse( aId, true )`.
     pub fn parse(id: &str) -> LibId {
         let (library, item) = match id.find(':') {
             Some(at) => (&id[..at], &id[at + 1..]),
@@ -125,7 +124,6 @@ pub struct Footprint {
 }
 
 impl Footprint {
-    /// `FOOTPRINT( BOARD* )` with its four mandatory fields.
     pub fn new() -> Footprint {
         let field = |id, layer, visible| {
             let mut text = Text::new_in_footprint(V2::default(), F_CU);
@@ -183,7 +181,6 @@ impl Footprint {
         }
     }
 
-    /// The uuid and layer set of each child that `FOOTPRINT::RunOnChildren` visits, groups aside.
     fn child_items(&self) -> impl Iterator<Item = (Kiid, Lset)> + '_ {
         let fields = self.fields.iter().map(|f| (f.text.uuid, Lset::of(&[f.text.layer])));
         let pads = self.pads.iter().map(|p| (p.uuid, p.padstack.layer_set));
@@ -201,7 +198,6 @@ impl Footprint {
         self.fields.iter().position(|f| f.id == id).expect("mandatory fields exist")
     }
 
-    /// The mandatory field `id`.
     pub fn field(&self, id: FieldId) -> &Field {
         &self.fields[self.field_index(id)]
     }
@@ -303,7 +299,6 @@ impl Parser<'_> {
         Ok(Some(value).filter(|v| !(self.required_version <= 20240201 && *v == 0)))
     }
 
-    /// `parseFOOTPRINT_unchecked`: the current token is `footprint` or `module`.
     pub fn parse_footprint_body(&mut self, initial_comments: Vec<String>) -> Result<Footprint> {
         let mut fp = Footprint::new();
         fp.initial_comments = initial_comments;
@@ -719,7 +714,6 @@ impl Parser<'_> {
     }
 }
 
-/// `FOOTPRINT::cmp_drawings`.
 pub(crate) fn cmp_drawings(a: &Drawing, b: &Drawing) -> bool {
     if a.kicad_type() != b.kicad_type() {
         return a.kicad_type() < b.kicad_type();
@@ -802,7 +796,6 @@ pub(crate) fn cmp_drawings(a: &Drawing, b: &Drawing) -> bool {
     a.uuid() < b.uuid()
 }
 
-/// `FOOTPRINT::cmp_pads`.
 pub(crate) fn cmp_pads(a: &Pad, b: &Pad, frame: &FpFrame) -> bool {
     if a.number != b.number {
         return str_num_cmp(&a.number, &b.number) < 0;
@@ -837,7 +830,6 @@ pub(crate) fn cmp_pads(a: &Pad, b: &Pad, frame: &FpFrame) -> bool {
 }
 
 impl Out<'_> {
-    /// `format( const FOOTPRINT* )`.
     pub fn format_footprint(&mut self, fp: &Footprint, board_cu_stack: Option<&[PcbLayerId]>) {
         if self.ctl & CTL_OMIT_INITIAL_COMMENTS == 0 {
             for comment in &fp.initial_comments {

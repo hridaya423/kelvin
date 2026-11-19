@@ -54,12 +54,10 @@ pub struct PlaceFileExporter<'a> {
     variant: String,
 }
 
-/// `FOOTPRINT::HasThroughHolePads`.
 pub fn has_through_hole_pads(footprint: &Footprint) -> bool {
     footprint.pads.iter().any(|pad| pad.attribute != PadAttrib::Smd)
 }
 
-/// `PAD::ShowLegacyPadShape( PADSTACK::ALL_LAYERS )`.
 fn show_legacy_pad_shape(pad: &Pad) -> &'static str {
     match pad.padstack.copper_layer(F_CU).shape.shape {
         PadShape::Circle => "Circle",
@@ -72,7 +70,6 @@ fn show_legacy_pad_shape(pad: &Pad) -> &'static str {
     }
 }
 
-/// `printf( "%-*s" )` with the width in characters, as `wxString::Printf` counts them.
 fn left(text: &str, width: usize) -> String {
     format!("{text:<width$}")
 }
@@ -117,7 +114,6 @@ impl<'a> PlaceFileExporter<'a> {
         self.variant = variant.to_string();
     }
 
-    /// `conv_unit_mm` or `conv_unit_inch`, with `unit_text_mm` or `unit_text_inch`.
     fn units(&self) -> (f64, &'static str) {
         if self.units_mm {
             (1.0 / IU_PER_MM, "## Unit = mm, Angle = deg.\n")
@@ -233,8 +229,6 @@ impl<'a> PlaceFileExporter<'a> {
         buffer
     }
 
-    /// `GenReportData`: every footprint with its pads, at board coordinates. `visibility` holds the layers that
-    /// `BOARD::ComputeBoundingBox` measures.
     pub fn gen_report_data(&self, visibility: &BoardVisibility) -> String {
         let mut buffer = String::new();
         let (conv_unit, unit_text) = self.units();
@@ -307,7 +301,6 @@ impl<'a> PlaceFileExporter<'a> {
         buffer
     }
 
-    /// `DecorateFilename`.
     pub fn decorate_filename(base_name: &str, front: bool, back: bool) -> String {
         match (front, back) {
             (true, true) => format!("{base_name}-all"),

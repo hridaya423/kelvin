@@ -12,7 +12,6 @@ use crate::kiapi::common::types as ct;
 
 pub const UNSELECTED_LAYER: PcbLayerId = PcbLayerId(-2);
 
-/// `KICAD_T` for the kinds of object that the API names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum KicadT {
     PcbFootprint,
@@ -125,7 +124,6 @@ const OBJECT_TYPES: &[(ct::KiCadObjectType, KicadT)] = {
     ]
 };
 
-/// `FromProtoEnum<KICAD_T>`; `None` is `TYPE_NOT_INIT`.
 pub fn kicad_t_from_proto(value: i32) -> Option<KicadT> {
     OBJECT_TYPES.iter().find(|(proto, _)| *proto as i32 == value).map(|(_, kicad)| *kicad)
 }
@@ -170,7 +168,6 @@ const PROTO_USER_9: i32 = bt::BoardLayer::BlUser9 as i32;
 const PROTO_USER_10: i32 = bt::BoardLayer::BlUser10 as i32;
 const PROTO_USER_45: i32 = bt::BoardLayer::BlUser45 as i32;
 
-/// `ToProtoEnum<PCB_LAYER_ID, BoardLayer>`.
 pub fn layer_to_proto(layer: PcbLayerId) -> i32 {
     if let Some((proto, _)) = FIXED_LAYERS.iter().find(|(_, id)| *id == layer) {
         return *proto as i32;
@@ -186,7 +183,6 @@ pub fn layer_to_proto(layer: PcbLayerId) -> i32 {
     bt::BoardLayer::BlUnknown as i32
 }
 
-/// `FromProtoEnum<PCB_LAYER_ID, BoardLayer>`.
 pub fn layer_from_proto(value: i32) -> PcbLayerId {
     if let Some((_, id)) = FIXED_LAYERS.iter().find(|(proto, _)| *proto as i32 == value) {
         return *id;
@@ -207,7 +203,6 @@ pub fn h_align_to_proto(value: HAlign) -> ct::HorizontalAlignment {
     }
 }
 
-/// `HA_INDETERMINATE` is a value of the properties panel only; the model has no such alignment.
 pub fn h_align_from_proto(value: ct::HorizontalAlignment) -> HAlign {
     match value {
         ct::HorizontalAlignment::HaLeft => HAlign::Left,
@@ -328,7 +323,6 @@ pub fn via_type_from_proto(value: bt::ViaType) -> ViaType {
     }
 }
 
-/// `ZONE_CONNECTION` as the model stores it: -1 inherited, then none, thermal, full, thermal for holes only.
 pub fn zone_connection_to_proto(value: i32) -> bt::ZoneConnectionStyle {
     match value {
         -1 => bt::ZoneConnectionStyle::ZcsInherited,

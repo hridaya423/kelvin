@@ -19,7 +19,6 @@ pub const DELAY_UNCONSTRAINED: i64 = 1_000_000 * 1_000_000;
 pub const DEFAULT_DELAY_TOLERANCE: i64 = 100_000;
 pub const SKEW_UNCONSTRAINED: i32 = i32::MAX;
 
-/// A generated object. KiCad 10 registers one generator type, the tuning pattern.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Generator {
     pub uuid: Kiid,
@@ -59,7 +58,6 @@ pub struct MinOptMax<T> {
     pub max: T,
 }
 
-/// `PCB_TUNING_PATTERN` with the `MEANDER_SETTINGS` that its file properties hold.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TuningPattern {
     pub origin: V2,
@@ -87,7 +85,6 @@ pub struct TuningPattern {
     pub base_line_coupled: Option<LineChain>,
 }
 
-/// `MEANDER_SETTINGS::SetTargetLength` and its delay twin: a constrained value gets the default tolerance.
 pub fn target(opt: i64, unconstrained: i64, tolerance: i64) -> MinOptMax<i64> {
     if opt == unconstrained {
         MinOptMax { min: 0, opt, max: opt }
@@ -96,7 +93,6 @@ pub fn target(opt: i64, unconstrained: i64, tolerance: i64) -> MinOptMax<i64> {
     }
 }
 
-/// `MEANDER_SETTINGS::SetTargetSkew`. The tolerance is the length tolerance, as in KiCad.
 pub fn skew_target(opt: i32) -> MinOptMax<i32> {
     if opt == SKEW_UNCONSTRAINED {
         MinOptMax { min: 0, opt, max: opt }
@@ -136,7 +132,6 @@ impl Default for TuningPattern {
     }
 }
 
-/// A value of a generator's `STRING_ANY_MAP`, as the file gives it.
 #[derive(Debug, Clone, PartialEq)]
 enum Property {
     Bool(bool),
@@ -175,7 +170,6 @@ impl Properties {
         }
     }
 
-    /// `get_to_iu`: the number in millimetres, scaled and truncated to an integer as a C++ assignment does.
     fn iu(&self, key: &str) -> Option<f64> {
         match self.0.get(key) {
             Some(Property::Number(value)) => Some(value * IU_PER_MM),
@@ -193,8 +187,6 @@ impl Properties {
 }
 
 impl TuningPattern {
-    /// `PCB_TUNING_PATTERN::SetProperties` on a new pattern. A target read that fails leaves the previous value in
-    /// KiCad's shared variable, which the next target then takes: this keeps that order.
     fn from_properties(props: &Properties) -> TuningPattern {
         let mut pattern = TuningPattern::default();
         props.point_to("origin", &mut pattern.origin);
@@ -266,7 +258,6 @@ impl TuningPattern {
         pattern
     }
 
-    /// `PCB_TUNING_PATTERN::GetProperties`, in key order as `std::map` keeps it.
     fn properties(&self) -> Vec<(&'static str, Property)> {
         let mm = |value: f64| Property::Number(value / IU_PER_MM);
         let text = |value: &str| Property::Text(value.to_string());
@@ -331,15 +322,12 @@ impl TuningPattern {
 }
 
 impl Generator {
-    /// `PCB_GENERATOR::GetLayerSet`: the members' layers and the generator's own layer.
     pub fn layer_set(&self, items: &HashMap<Kiid, Lset>) -> Lset {
         self.members.iter().filter_map(|member| items.get(member)).fold(Lset::of(&[self.layer]), |set, layers| set.or(*layers))
     }
 }
 
 impl Parser<'_> {
-    /// `parseGENERATOR`: the current token is `generated`. A tuning pattern with no members is a ghost that older
-    /// versions saved; it is dropped, as KiCad drops it.
     pub fn parse_generator(&mut self) -> Result<Option<Generator>> {
         self.need_left()?;
         self.next()?;
@@ -432,7 +420,6 @@ impl Parser<'_> {
     }
 }
 
-/// `BOARD_ITEM::ptr_cmp` for generators. Equal keys keep file order, where KiCad compares pointers.
 fn ptr_cmp_generators(a: &(&Generator, Lset), b: &(&Generator, Lset)) -> bool {
     if a.1 != b.1 {
         return a.1.seq() < b.1.seq();
@@ -441,7 +428,6 @@ fn ptr_cmp_generators(a: &(&Generator, Lset), b: &(&Generator, Lset)) -> bool {
 }
 
 impl Out<'_> {
-    /// Writes the board's generators in `ptr_cmp` order. `items` gives the layer sets of the board's items.
     pub fn format_generators(&mut self, generators: &[Generator], items: &HashMap<Kiid, Lset>) {
         let mut sorted: Vec<(&Generator, Lset)> = generators.iter().map(|g| (g, g.layer_set(items))).collect();
         stable_sort_by_less(&mut sorted, &ptr_cmp_generators);
@@ -450,7 +436,6 @@ impl Out<'_> {
         }
     }
 
-    /// `format( const PCB_GENERATOR* )`. KiCad does not read the name back: a loaded generator has the type's display name.
     fn format_generator(&mut self, generator: &Generator) {
         if generator.members.is_empty() {
             return;

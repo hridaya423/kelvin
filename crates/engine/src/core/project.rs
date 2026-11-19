@@ -16,8 +16,6 @@ use super::CommandError;
 use super::project_pcm as pcm;
 use super::args::{ArgDef, ArgKind, Args};
 
-/// An operation of the project manager. It works on project folders and files, not on an open design, so it needs no
-/// engine and has no undo.
 pub struct ProjectOpDef {
     pub name: &'static str,
     pub title: &'static str,
@@ -209,7 +207,6 @@ pub fn find_project_op(name: &str) -> Option<&'static ProjectOpDef> {
     PROJECT_OPS.iter().find(|def| def.name == name)
 }
 
-/// Runs one project-manager operation with its arguments as JSON.
 pub fn project_op(name: &str, args: &Value) -> Result<Value, CommandError> {
     let def = find_project_op(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
     (def.run)(&Args::parse(def.args, args)?)

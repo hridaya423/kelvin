@@ -83,7 +83,6 @@ pub(super) const PLACE: CommandDef = CommandDef {
     run: place_tuning_pattern,
 };
 
-/// The board file's rules and the board editor's auto track width, which the router adapter reads.
 fn router_settings(commit: &Commit) -> (Option<PathBuf>, bool) {
     let use_connected_track_width =
         commit.project().and_then(|p| p.local_settings.as_ref()).is_none_or(|settings| settings.board().auto_track_width);
@@ -95,9 +94,6 @@ fn is_generator(commit: &Commit, id: Kiid) -> bool {
     commit.design().pcb().generators.iter().any(|generator| generator.uuid == id)
 }
 
-/// `EditStart`, the edit, `Update` and `EditFinish` of the generator `uuid` on the board as the commit holds it, and
-/// the commit's changes: the router's removals and additions, the new members and the new properties. The output
-/// entry gives the tuning status and length.
 fn run_edit(commit: &mut Commit, uuid: Kiid, edit: PatternEdit) -> Result<Json, CommandError> {
     let (rules_path, use_connected_track_width) = router_settings(commit);
     let board = commit.design().pcb();
@@ -118,7 +114,6 @@ fn run_edit(commit: &mut Commit, uuid: Kiid, edit: PatternEdit) -> Result<Json, 
     Ok(entry)
 }
 
-/// Stages the router's removals and additions of a generator edit, and gives the added tracks that join the generator.
 fn stage_changes(commit: &mut Commit, changes: Vec<PatternChange>) -> Result<Vec<Kiid>, CommandError> {
     let mut members = Vec::new();
     for change in changes {
@@ -177,16 +172,12 @@ fn move_tuning_pattern(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     Ok(())
 }
 
-/// One step of `PCB_POINT_EDITOR` on a tuning pattern: `genStartEdit`, `UpdateFromEditPoints` with the point `index`
-/// at `to`, `genUpdateEdit` and `genFinishEdit`, in one commit.
 pub(super) fn move_point(commit: &mut Commit, id: Kiid, index: usize, to: V2) -> Result<(), CommandError> {
     let entry = run_edit(commit, id, PatternEdit::MovePoint { index, to })?;
     commit.output(entry);
     Ok(())
 }
 
-/// The generator-only branch of `EDIT_TOOL::DeleteItems`: `genRemove` for each generator in turn, each on the board
-/// that the previous one left. The generator goes, and its tuned lines go back to their base lines.
 pub(super) fn remove_generators(commit: &mut Commit, ids: &[Kiid]) -> Result<(), CommandError> {
     let (rules_path, use_connected_track_width) = router_settings(commit);
 
@@ -204,8 +195,6 @@ pub(super) fn remove_generators(commit: &mut Commit, ids: &[Kiid]) -> Result<(),
     Ok(())
 }
 
-/// The second click of `PlaceTuningPattern`: the pattern joins the board with the tracks that `EditFinish` stages, as
-/// one commit.
 fn place_tuning_pattern(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("track");
     let (at, to) = (point(args, "at")?, point(args, "to")?);
@@ -250,7 +239,6 @@ pub(super) const GENERATORS: QueryDef = QueryDef {
     run: generators,
 };
 
-/// `m_tuningInfo` as `PCB_TUNING_PATTERN::SetProperties` makes it from a loaded length and status.
 fn tuning_info(pattern: &TuningPattern) -> String {
     if pattern.tuning_length == 0 {
         return String::new();

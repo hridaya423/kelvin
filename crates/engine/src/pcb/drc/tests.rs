@@ -22,20 +22,17 @@ use super::provider::RunOptions;
 use super::report::Violation;
 use super::run::run_tests;
 
-/// `KI_TEST::LoadBoard`: a board of `qa/data/pcbnew` with its project.
 pub(super) fn qa_board(name: &str) -> DrcBoard {
     let root = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml"));
     let path = root.join("kicad/qa/data/pcbnew").join(format!("{name}.kicad_pcb"));
     DrcBoard::load(&path).unwrap_or_else(|error| panic!("{name}: {error}"))
 }
 
-/// `KI_TEST::FillZones`: `ZONE_FILLER::Fill` of every board zone, without the teardrop update of the fill tool.
 pub(super) fn fill_zones(drc: &mut DrcBoard) {
     let path = std::path::absolute(&drc.path).expect("a test board path is absolute");
     with_board_rules(&mut drc.board, &path, |board, rules| fill(board, rules, &(0..board.zones.len() as u32).collect::<Vec<_>>()));
 }
 
-/// `RunTests( EDA_UNITS::MM, true, false )`: every marker that reaches the violation handler.
 pub(super) fn run(drc: &mut DrcBoard) -> Vec<Violation> {
     drc.rebuild_connectivity();
     let board = drc.expr_board();

@@ -40,7 +40,6 @@ pub(super) const ITEM_ALIGN: CommandDef = CommandDef {
     run: item_align,
 };
 
-/// `SCH_ALIGN_TOOL::adjustDeltaForGrid`: a connectable item lands on the grid point nearest its moved position.
 fn adjust_delta_for_grid(work: &Work, item: &SchItem, delta: V2) -> V2 {
     if delta == V2::ZERO || item_grid(work, item) != Grid::Connectable {
         return delta;
@@ -64,8 +63,6 @@ fn edge_value(edge: &str, bbox: &Box2I) -> i32 {
     }
 }
 
-/// `SCH_ALIGN_TOOL::AlignLeft` and its five siblings, with `GetSelections`, `selectTarget`, `moveItem`, and
-/// `doAlignCleanup`.
 fn item_align(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let edge = args.text("edge");
     let (doc, targets) = selection(commit, args.ids("ids"))?;

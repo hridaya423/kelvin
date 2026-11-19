@@ -59,7 +59,6 @@ pub(super) const OUTSET: CommandDef = CommandDef {
     run: outset,
 };
 
-/// `OUTSET_ROUTINE::PARAMETERS`.
 struct Parameters {
     outset_distance: i32,
     round_corners: bool,
@@ -76,7 +75,6 @@ enum Source {
     Shape(Shape),
 }
 
-/// `OUTSET_ROUTINE` with its counters and the shapes that it hands to the commit.
 struct Routine<'a> {
     params: &'a Parameters,
     max_error: i32,
@@ -85,7 +83,6 @@ struct Routine<'a> {
     added: Vec<Shape>,
 }
 
-/// The layer and width of the shapes that one item makes.
 struct Output<'a> {
     params: &'a Parameters,
     layer: PcbLayerId,
@@ -100,7 +97,6 @@ fn round_up(x: i32, g: i32) -> i32 {
     (if x < 0 { x } else { x + g - 1 }) / g * g
 }
 
-/// `GetRectRoundedToGridOutwards` with `KIGEOM::RoundNW` and `KIGEOM::RoundSE`.
 fn rect_rounded_to_grid_outwards(rect: &ShapeRect, grid_size: i32) -> ShapeRect {
     let (position, opposite) = (rect.get_position(), rect.get_position() + rect.get_size());
     let new_pos = V2::new(round_down(position.x, grid_size), round_down(position.y, grid_size));
@@ -108,7 +104,6 @@ fn rect_rounded_to_grid_outwards(rect: &ShapeRect, grid_size: i32) -> ShapeRect 
     ShapeRect::from_corners(new_pos, new_opposite)
 }
 
-/// `GetBoardItemWidth` for a graphic shape; a pad has no width.
 fn board_item_width(shape: &Shape) -> Option<i32> {
     let width = shape.base.width();
     (shape.base.shape == ShapeType::Segment || (width != 0 && !shape.base.is_solid_fill())).then_some(width)
@@ -188,7 +183,6 @@ impl Output<'_> {
 }
 
 impl Routine<'_> {
-    /// `OUTSET_ROUTINE::ProcessItem`.
     fn process_item(&mut self, source: &Source) {
         let params = self.params;
         let layer = match source {
@@ -328,7 +322,6 @@ impl Routine<'_> {
     }
 }
 
-/// The pads and graphic shapes among the ids, in their order, each with whether it belongs to a footprint.
 fn selection(commit: &Commit, ids: &[Kiid]) -> Vec<(Kiid, Source, bool)> {
     let board = commit.design().pcb();
     let mut found: Vec<(Kiid, Source, bool)> = Vec::new();
@@ -362,7 +355,6 @@ fn selection(commit: &Commit, ids: &[Kiid]) -> Vec<(Kiid, Source, bool)> {
     found
 }
 
-/// `CONVERT_TOOL::OutsetItems` in the board editor, after the dialog's OK.
 fn outset(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let found = selection(commit, args.ids("ids"));
     let ids: Vec<Kiid> = found.iter().map(|(id, _, _)| *id).collect();

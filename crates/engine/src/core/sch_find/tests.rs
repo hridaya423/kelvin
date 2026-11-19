@@ -52,7 +52,6 @@ fn replace_keeps_the_original_case_outside_the_matches() {
     assert_eq!(replaced("", "x", "y", Mode::Plain, true), (String::new(), false));
 }
 
-/// The arguments of `schematic.replace` for a match of `schematic.find`.
 fn replacing(found: &Value, find: &str, replacement: &str) -> Value {
     let mut args = json!({ "find": find, "replace": replacement, "document": found["document"], "sheet": found["sheet"], "item": found["item"] });
     if found["kind"] == "field" {

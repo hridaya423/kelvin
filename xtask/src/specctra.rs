@@ -17,10 +17,8 @@ use kelvin_engine::specctra::SpecctraDb;
 
 const ORACLE: &str = "D:/kelvin/oracle/specctra";
 
-/// The oracle directories and the corpus roots that `tools/export_dsn.py` walked for them.
 const SETS: [(&str, &str); 2] = [("dsn", "D:/kelvin/ref/kicad/demos"), ("dsn-qa", "D:/kelvin/ref/kicad/qa/data")];
 
-/// A board of the DSN oracle.
 struct Case {
     stem: String,
     root: &'static str,
@@ -28,8 +26,6 @@ struct Case {
     dsn: PathBuf,
 }
 
-/// The oracle file name that `tools/export_dsn.py` gives a board: its path under the root with `/` as `__` and
-/// spaces as `_`.
 fn oracle_stem(root: &Path, board: &Path) -> String {
     relative(root, board).replace('/', "__").trim_end_matches(".kicad_pcb").replace(' ', "_")
 }
@@ -50,7 +46,6 @@ fn boards_under(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// The boards that have a DSN oracle file, whose stem contains `filter`.
 fn cases(filter: Option<&str>) -> Vec<Case> {
     let mut cases = Vec::new();
     for (oracle_dir, root) in SETS {
@@ -68,7 +63,6 @@ fn cases(filter: Option<&str>) -> Vec<Case> {
     cases
 }
 
-/// The project that `SETTINGS_MANAGER::LoadProject` opens for the board: its `.kicad_pro`, else a migrated `.pro`.
 fn project_of(board: &Path) -> Option<ProjectFile> {
     match fs::read_to_string(board.with_extension("kicad_pro")) {
         Ok(text) => ProjectFile::parse(&text).ok(),
@@ -76,8 +70,6 @@ fn project_of(board: &Path) -> Option<ProjectFile> {
     }
 }
 
-/// `pcbnew.LoadBoard` without writing anything next to the board: the board, its project, and the design settings
-/// that `BOARD::SetProject` loads.
 fn load(path: &Path) -> Result<(Board, Option<ProjectFile>), String> {
     let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
     let mut board = kelvin_engine::pcb::parse_board(&text).map_err(|error| error.to_string())?;
@@ -88,7 +80,6 @@ fn load(path: &Path) -> Result<(Board, Option<ProjectFile>), String> {
     Ok((board, project))
 }
 
-/// The DSN text with `\n` line ends and the `pcb` line, which names the output path, left out.
 fn comparable(text: &str) -> Vec<String> {
     text.replace("\r\n", "\n").lines().skip(1).map(str::to_string).collect()
 }
@@ -99,8 +90,6 @@ fn first_difference(expected: &[String], actual: &[String]) {
     }
 }
 
-/// `cargo xtask specctra-compare [filter]`: export each board of the DSN oracle and compare it line by line with
-/// what `pcbnew.ExportSpecctraDSN` wrote.
 pub fn compare(rest: &[&str]) -> ExitCode {
     let (mut equal, mut different, mut failed) = (0, 0, 0);
     for case in cases(rest.first().copied()) {
@@ -142,7 +131,6 @@ fn quoted(text: &str) -> String {
     format!("\"{text}\"")
 }
 
-/// A DSN length in micrometres as session units of `(resolution um 10)`, on the integer grid a router writes.
 fn session_units(value: f64) -> i64 {
     (value * 10.0).round() as i64
 }
@@ -151,9 +139,6 @@ fn session_point(point: &Point) -> String {
     format!("{} {}", session_units(point.x), session_units(point.y))
 }
 
-/// The session that a router would return for `dsn`: the placement, with the first place moved to the other side
-/// and turned by 90 degrees, and the `route` wires and vias of the wiring, grouped by net in order of appearance.
-/// `fix` items stay out, as a router does not return them.
 fn make_session(stem: &str, dsn: &str) -> Result<String, String> {
     let mut db = SpecctraDb::default();
     db.load_pcb(dsn).map_err(|error| error.to_string())?;
@@ -216,8 +201,6 @@ fn make_session(stem: &str, dsn: &str) -> Result<String, String> {
     Ok(out)
 }
 
-/// `cargo xtask specctra-ses-make [filter]`: write `ses/<stem>.ses` for each board of the DSN oracle, and
-/// `ses/boards.txt`, the corpus root and relative board path of each, for `tools/import_ses.py`.
 pub fn ses_make(rest: &[&str]) -> ExitCode {
     let dir = Path::new(ORACLE).join("ses");
     if let Err(error) = fs::create_dir_all(&dir) {
@@ -245,13 +228,10 @@ pub fn ses_make(rest: &[&str]) -> ExitCode {
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// The uuids that a board text holds.
 fn uuids_of(text: &str) -> std::collections::HashSet<&str> {
     text.split("(uuid \"").skip(1).filter_map(|rest| rest.split('"').next()).collect()
 }
 
-/// A line with the value of its `(uuid "...")` removed when `known` lacks it: KiCad and Kelvin both give an item that
-/// the source board does not hold (an imported track, a mandatory field of a footprint) a new random uuid.
 fn mask_new_uuid<'a>(line: &'a str, known: &std::collections::HashSet<&str>) -> std::borrow::Cow<'a, str> {
     match line.split_once("(uuid \"") {
         Some((before, rest)) => match rest.split_once('"') {
@@ -262,10 +242,6 @@ fn mask_new_uuid<'a>(line: &'a str, known: &std::collections::HashSet<&str>) -> 
     }
 }
 
-/// A saved board as lines without its tracks and vias, and those items as a sorted list of blocks, with each new uuid
-/// masked: the import gives new items random uuids, and the writer orders items of one net, layer and type by uuid.
-/// The zones are sorted too: KiCad writes them in no stable order (a plain `LoadBoard` and `SaveBoard` of
-/// `complex_hierarchy` wrote an order that is neither the file's nor the import run's).
 fn canonical_board(text: &str, source: &str) -> (Vec<String>, Vec<String>) {
     let known = uuids_of(source);
     let mut rest = Vec::new();
@@ -294,8 +270,6 @@ fn canonical_board(text: &str, source: &str) -> (Vec<String>, Vec<String>) {
     (rest, tracks)
 }
 
-/// `cargo xtask specctra-ses-compare [filter]`: import each `ses/<stem>.ses` into its board and compare the written
-/// board with what `pcbnew.ImportSpecctraSES` and `pcbnew.SaveBoard` wrote (`ses-board/<stem>.kicad_pcb`).
 pub fn ses_compare(rest: &[&str]) -> ExitCode {
     let (mut equal, mut different, mut failed, mut no_oracle) = (0, 0, 0, 0);
     for case in cases(rest.first().copied()) {

@@ -28,14 +28,11 @@ pub const PART_ACCEPTANCE_FIELD_NAME: &str = "Part Acceptance";
 
 const DEFAULT_WIRE_WIDTH_MILS: f64 = 6.0;
 
-/// `CADSTAR_SCH_ARCHIVE_LOADER`: the parsed archive and the name of the footprint library that symbols link to.
 pub struct CadstarSchArchiveLoader {
     pub(super) a: CadstarSchArchive,
     pub(super) footprint_lib_name: String,
 }
 
-/// `LoadPartsLib`: parses the archive at `archive_path`, then loads each part of the parts library at `filename` with
-/// the symbol definitions of the archive. Footprints link to `footprint_lib_name`.
 pub fn load_parts_lib(archive_path: &Path, filename: &Path, footprint_lib_name: &str, log: &mut WxLog) -> Result<Vec<LibSymbol>> {
     let bytes = std::fs::read(archive_path).map_err(|_| IoError(format!("Unable to open file '{}'", archive_path.display())))?;
     let archive = CadstarSchArchive::parse(&bytes)?;
@@ -58,8 +55,6 @@ pub fn load_parts_lib(archive_path: &Path, filename: &Path, footprint_lib_name: 
 }
 
 impl CadstarSchArchiveLoader {
-    /// `loadLibPart`: one unit for each symbol of the part. `None` when a symbol is not defined in the archive or its
-    /// pins do not match the part.
     fn load_lib_part(&self, part: &CadstarPartEntry, log: &mut WxLog) -> Result<Option<LibSymbol>> {
         let escaped_part_name = escape_string(&part.name, EscapeContext::LibId);
         let mut ret_sym: Option<LibSymbol> = None;
@@ -115,8 +110,6 @@ impl CadstarSchArchiveLoader {
         Ok(ret_sym)
     }
 
-    /// The `unit == 1` branch of `loadLibPart`: the first unit becomes the part, with the part's fields and its hidden
-    /// pins.
     fn first_unit(&self, mut ret_sym: LibSymbol, part: &CadstarPartEntry, escaped_part_name: &str) -> LibSymbol {
         let unit = 1;
         ret_sym.set_unit_count(part.symbols.len() as i32, true);
@@ -180,7 +173,6 @@ impl CadstarSchArchiveLoader {
         ret_sym
     }
 
-    /// `setFootprintOnSymbol`.
     pub(super) fn set_footprint_on_symbol(&self, symbol: &mut LibSymbol, footprint_name: &str, footprint_alternate: &str) {
         let fp_name_in_library = generate_lib_name(footprint_name, footprint_alternate);
         if fp_name_in_library.is_empty() {
@@ -194,7 +186,6 @@ impl CadstarSchArchiveLoader {
         mandatory_field(symbol, FieldId::Footprint).set_text(&lib_id.format());
     }
 
-    /// `getKiCadLength`: rounds half-way cases away from zero.
     pub(super) fn get_kicad_length(&self, cadstar_length: i64) -> i32 {
         let divider = self.a.kicad_unit_divider as i64;
         let absmod = (cadstar_length % divider).abs();
@@ -202,8 +193,6 @@ impl CadstarSchArchiveLoader {
         (cadstar_length / divider + offset) as i32
     }
 
-    /// `getAngle`: CADSTAR 6 (schematic format version 8) and older store tenths of a degree, later versions
-    /// thousandths.
     pub(super) fn get_angle(&self, cadstar_angle: i64) -> EdaAngle {
         if self.a.header.format.version > 8 {
             EdaAngle::degrees(cadstar_angle as f64 / 1000.0)
@@ -212,18 +201,15 @@ impl CadstarSchArchiveLoader {
         }
     }
 
-    /// `getCadstarAngle`: the inverse of `getAngle`.
     pub(super) fn get_cadstar_angle(&self, angle: EdaAngle) -> i64 {
         let scale = if self.a.header.format.version > 8 { 1000.0 } else { 10.0 };
         i64::from(ki_round(angle.as_degrees() * scale))
     }
 
-    /// `getKiCadPoint`: a design point, with the y axis turned down. The design centre is 0, 0.
     pub(super) fn get_kicad_point(&self, cadstar_point: V2) -> V2 {
         self.get_kicad_library_point(cadstar_point, V2::ZERO)
     }
 
-    /// `getKiCadLibraryPoint`: a point of a symbol definition relative to its origin, with the y axis turned down.
     pub(super) fn get_kicad_library_point(&self, cadstar_point: V2, cadstar_centre: V2) -> V2 {
         V2::new(
             self.get_kicad_length(cadstar_point.x as i64 - cadstar_centre.x as i64),
@@ -231,7 +217,6 @@ impl CadstarSchArchiveLoader {
         )
     }
 
-    /// `getLineThickness`.
     pub(super) fn get_line_thickness(&self, line_code_id: &str) -> i32 {
         match self.a.assignments.codedefs.base.line_codes.get(line_code_id) {
             Some(line_code) => self.get_kicad_length(line_code.width),
@@ -239,7 +224,6 @@ impl CadstarSchArchiveLoader {
         }
     }
 
-    /// `getLineStyle`.
     pub(super) fn get_line_style(&self, line_code_id: &str) -> LineStyle {
         let Some(line_code) = self.a.assignments.codedefs.base.line_codes.get(line_code_id) else {
             return LineStyle::Solid;
@@ -252,17 +236,14 @@ impl CadstarSchArchiveLoader {
         }
     }
 
-    /// `getTextCode`: the default text code when the archive does not define the identifier.
     pub(super) fn get_text_code(&self, text_code_id: &str) -> TextCode {
         self.a.assignments.codedefs.base.text_codes.get(text_code_id).cloned().unwrap_or_default()
     }
 
-    /// `getTextHeightFromTextCode`.
     pub(super) fn get_text_height_from_text_code(&self, text_code_id: &str) -> i32 {
         ki_round(self.get_kicad_length(self.get_text_code(text_code_id).height) as f64 * TXT_HEIGHT_RATIO)
     }
 
-    /// `getAttributeName`: the identifier itself when the archive does not name it.
     pub(super) fn get_attribute_name(&self, attribute_id: &str) -> String {
         match self.a.assignments.codedefs.base.attribute_names.get(attribute_id) {
             Some(attribute_name) => attribute_name.name.clone(),
@@ -271,8 +252,6 @@ impl CadstarSchArchiveLoader {
     }
 }
 
-/// `LIB_SYMBOL::GetPinCount`: the pins of every unit in body style 1. A pin number of a symbol definition is a
-/// terminal number, so no pin is stacked.
 fn pin_count(symbol: &LibSymbol) -> usize {
     symbol.items.iter().filter(|item| matches!(item, LibItem::Pin(pin) if pin.body_style == 0 || pin.body_style == 1)).count()
 }
@@ -281,8 +260,6 @@ fn mandatory_field(symbol: &mut LibSymbol, id: FieldId) -> &mut Field {
     symbol.field_mut(id).expect("a library symbol has its mandatory fields")
 }
 
-/// `copySymbolItems`: replaces the draw items of `dest_unit` with copies of the items of unit 1 of `source`. With
-/// `override_fields`, each field of `source` is copied over the field of its name, which is added when missing.
 pub(super) fn copy_symbol_items(source: &LibSymbol, dest: &mut LibSymbol, dest_unit: i32, override_fields: bool) {
     dest.items.retain(|item| !(item.unit() == dest_unit && item.body_style() == 0));
     for item in source.items.iter().filter(|item| item.unit() == 1 && item.body_style() == 0) {
@@ -298,7 +275,6 @@ pub(super) fn copy_symbol_items(source: &LibSymbol, dest: &mut LibSymbol, dest_u
     }
 }
 
-/// `addNewFieldToSymbol`: the field of that name, else a new hidden user field.
 pub(super) fn add_new_field_to_symbol<'a>(field_name: &str, symbol: &'a mut LibSymbol) -> &'a mut Field {
     if let Some(index) = symbol.fields.iter().position(|field| field.display_name() == field_name) {
         return &mut symbol.fields[index];
@@ -309,7 +285,6 @@ pub(super) fn add_new_field_to_symbol<'a>(field_name: &str, symbol: &'a mut LibS
     symbol.fields.last_mut().expect("the field was just added")
 }
 
-/// `getKiCadPinType`.
 pub(super) fn get_kicad_pin_type(pin_type: CadstarPinType) -> PinType {
     match pin_type {
         CadstarPinType::Uncommitted => PinType::Passive,
@@ -325,8 +300,6 @@ pub(super) fn get_kicad_pin_type(pin_type: CadstarPinType) -> PinType {
     }
 }
 
-/// `getSymDefFromName`: the definition whose name and alternate match without case, else the first definition of the
-/// name, replaced by a later one that has no alternate. Empty when no definition has the name.
 pub fn get_sym_def_from_name(library: &LibraryScm, symdef_name: &str, symdef_alternate: &str) -> String {
     let ref_key_to_find = symdef_name.to_lowercase();
     let alt_key_to_find = symdef_alternate.to_lowercase();

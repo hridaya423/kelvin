@@ -15,7 +15,6 @@ use super::pad::ZoneLayerOverride;
 use super::padstack::UnconnectedLayerMode;
 use super::track::{Track, Via};
 
-/// `LAYER_RANGE::Contains`: B_Cu is the bottom of the copper stack.
 pub fn layer_range_contains(start: PcbLayerId, end: PcbLayerId, test: PcbLayerId) -> bool {
     let z = |l: PcbLayerId| if l == B_CU { i32::MAX } else { l.0 };
     let (mut s, mut e) = (z(start), z(end));
@@ -35,13 +34,11 @@ impl Track {
         self.mid.is_some()
     }
 
-    /// `PCB_TRACK::IsOnLayer`.
     pub fn is_on_layer(&self, layer: PcbLayerId) -> bool {
         layer == self.layer
             || (self.has_solder_mask && ((layer == F_MASK && self.layer == F_CU) || (layer == B_MASK && self.layer == B_CU)))
     }
 
-    /// `PCB_TRACK::GetSolderMaskExpansion` without custom rules.
     pub fn solder_mask_expansion(&self, board: &Board) -> i32 {
         let mut margin = self.local_solder_mask_margin.unwrap_or(board.design.solder_mask_expansion);
         if margin < 0 {
@@ -50,7 +47,6 @@ impl Track {
         margin
     }
 
-    /// `PCB_TRACK::GetEffectiveShape` and `PCB_ARC::GetEffectiveShape`.
     pub fn effective_shape(&self, layer: PcbLayerId, board: &Board) -> GeomShape {
         let mut width = self.width;
         if is_solder_mask_layer(layer) {
@@ -65,7 +61,6 @@ impl Track {
         GeomShape::Segment(ShapeSegment::new(self.start, self.end, width))
     }
 
-    /// `PCB_TRACK::GetBoundingBox` for a segment or an arc.
     pub fn bounding_box(&self, board: &Board) -> Box2I {
         let radius = (self.width + 1) / 2;
         let (mut xmin, mut ymin, mut xmax, mut ymax);
@@ -85,7 +80,6 @@ impl Track {
         box2i_safe(V2::new(xmin, ymin), V2L::new(xmax as i64 - xmin as i64 + 1, ymax as i64 - ymin as i64 + 1))
     }
 
-    /// `PCB_TRACK::HitTest` and `PCB_ARC::HitTest` for a point.
     pub fn hit_test(&self, position: V2, accuracy: i32) -> bool {
         let Some(mid) = self.mid else {
             return test_segment_hit(position, self.start, self.end, accuracy + self.width / 2);
@@ -112,7 +106,6 @@ impl Track {
     }
 }
 
-/// `BOX2ISafe`: a box whose size is clamped to the int range.
 fn box2i_safe(pos: V2, size: V2L) -> Box2I {
     let clamp = |v: i64| v.clamp(i32::MIN as i64, i32::MAX as i64);
     Box2I::new(pos, V2L::new(clamp(size.x), clamp(size.y)))
@@ -127,12 +120,10 @@ impl Via {
         self.padstack.drill.end
     }
 
-    /// `PCB_VIA::GetWidth( aLayer )`.
     pub fn width(&self, layer: PcbLayerId) -> i32 {
         self.padstack.copper_layer(layer).shape.size.x
     }
 
-    /// `PCB_VIA::IsTented`.
     pub fn is_tented(&self, layer: PcbLayerId, board: &Board) -> bool {
         if super::padstack::is_front_layer(layer) {
             self.padstack.front_mask.unwrap_or(board.design.tent_vias_front)
@@ -141,7 +132,6 @@ impl Via {
         }
     }
 
-    /// `PCB_VIA::IsOnLayer`.
     pub fn is_on_layer(&self, layer: PcbLayerId, board: &Board) -> bool {
         let drill = &self.padstack.drill;
         if layer.is_copper() && layer_range_contains(drill.start, drill.end, layer) {
@@ -156,12 +146,10 @@ impl Via {
         false
     }
 
-    /// `PCB_VIA::GetLayerSet`.
     pub fn board_layer_set(&self, board: &Board) -> Lset {
         self.layer_set(board.copper_layer_count, board.design.tent_vias_front, board.design.tent_vias_back)
     }
 
-    /// `PCB_VIA::ConditionallyFlashed`.
     pub fn conditionally_flashed(&self, layer: PcbLayerId) -> bool {
         match self.padstack.unconnected_layer_mode {
             UnconnectedLayerMode::KeepAll => false,
@@ -172,12 +160,10 @@ impl Via {
         }
     }
 
-    /// `PCB_VIA::GetZoneLayerOverride`.
     pub fn zone_layer_override(&self, layer: PcbLayerId) -> ZoneLayerOverride {
         self.zone_layer_overrides.get(&layer).copied().unwrap_or(ZoneLayerOverride::None)
     }
 
-    /// `PCB_VIA::IsBackdrilledOrPostMachined`. Post-machining needs the stackup's layer distances; no corpus via has it.
     pub fn is_backdrilled_or_post_machined(&self, layer: PcbLayerId) -> bool {
         if !layer.is_copper() {
             return false;
@@ -187,7 +173,6 @@ impl Via {
         })
     }
 
-    /// `PCB_VIA::GetEffectiveShape` for a layer whose flashing the caller has decided.
     pub fn effective_shape(&self, layer: PcbLayerId, flash: bool, board: &Board) -> ShapeCircle {
         let drill_value = self.drill_value(&board.legacy, board.net_name(self.net));
         if layer != UNDEFINED_LAYER && self.is_backdrilled_or_post_machined(layer) {
@@ -216,7 +201,6 @@ impl Via {
         ShapeCircle::new(self.pos, width)
     }
 
-    /// `PCB_VIA::GetBoundingBox`.
     pub fn bounding_box(&self) -> Box2I {
         let widest = self.padstack.unique_layers().into_iter().map(|l| self.width(l)).fold(0, i32::max);
         let radius = (widest + 1) / 2;
@@ -225,7 +209,6 @@ impl Via {
         box2i_safe(V2::new(xmin, ymin), V2L::new(xmax as i64 - xmin as i64 + 1, ymax as i64 - ymin as i64 + 1))
     }
 
-    /// `PCB_VIA::HitTest` for a point.
     pub fn hit_test(&self, position: V2, accuracy: i32) -> bool {
         self.padstack.unique_layers().into_iter().any(|l| {
             let max_dist = (accuracy + self.width(l) / 2) as f64;

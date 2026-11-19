@@ -12,7 +12,6 @@ pub const MM_TO_NM: f64 = 1_000_000.0;
 pub const INCHES_TO_NM: f64 = 25_400_000.0;
 pub const BASIC_TO_NM: f64 = MILS_TO_NM / 38100.0;
 
-/// `PADS_UNIT_CONVERTER`.
 #[derive(Debug, Clone)]
 pub struct PadsUnitConverter {
     unit_type: PadsUnitType,

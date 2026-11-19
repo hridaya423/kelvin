@@ -10,7 +10,6 @@ use super::Job;
 
 const DEFAULT_LOCAL_SETTINGS: &str = include_str!("default.kicad_prl");
 
-/// The board or schematic file that a job loads, which opens the project of that name.
 pub fn input_file(job: &Job) -> Option<&str> {
     match job {
         Job::PcbDrc(job) => Some(&job.rc.filename),
@@ -69,7 +68,6 @@ pub fn input_file_mut(job: &mut Job) -> Option<&mut String> {
     }
 }
 
-/// What a job of a jobset loads when it names no file: the board or the schematic of the project.
 pub fn fill_input_file(job: &mut Job, project: &Path) {
     let extension = match job {
         Job::SchErc(_) | Job::SchUpgrade(_) | Job::ExportSchPlot(_) | Job::ExportSchBom(_) | Job::ExportSchNetlist(_) | Job::ExportSchPythonBom(_) => {
@@ -91,8 +89,6 @@ fn write_local_settings(project: &Path) {
     let _ = fs::write(local_settings, DEFAULT_LOCAL_SETTINGS.replace("{name}", &name));
 }
 
-/// What opening the project of `input` leaves on disk: when the `.kicad_pro` exists and the `.kicad_prl` does not, the
-/// manager registers the local settings and saves their defaults.
 pub fn open_project(input: &str) {
     let project = absolute(Path::new(input)).with_extension("kicad_pro");
     if project.is_file() {
@@ -100,8 +96,6 @@ pub fn open_project(input: &str) {
     }
 }
 
-/// `SETTINGS_MANAGER::LoadProject` of a jobset run: the local settings are saved even for a project file that does not
-/// exist, and the load fails then.
 pub fn load_project(input: &str) -> bool {
     let project = absolute(Path::new(input)).with_extension("kicad_pro");
     write_local_settings(&project);

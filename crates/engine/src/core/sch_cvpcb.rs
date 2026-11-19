@@ -144,7 +144,6 @@ pub(super) const FOOTPRINT_AUTO_ASSOCIATE: QueryDef = QueryDef {
     run: footprint_auto_associate,
 };
 
-/// The netlist that eeschema sends to cvpcb, read as cvpcb reads it.
 fn component_list(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {
     let Some(schematic) = design.schematic.clone() else { return Err(CommandError::Refused("the project has no schematic".to_string())) };
     let top_names = vec!["Root".to_string(); schematic.top_levels.len()];
@@ -166,7 +165,6 @@ fn assignments_of(design: &Design, project: Option<&Project>) -> Result<Assignme
     Ok(Assignments::new(component_list(design, project)?, footprint_list(design)))
 }
 
-/// The folders of KiCad's search stack where an equivalence file is looked up: the project folder, and the stock data.
 fn search_stack(design: &Design) -> Vec<PathBuf> {
     let mut search = vec![design.dir.clone()];
     if let Some(stock) = crate::project::env_vars::stock_data_dir() {
@@ -187,7 +185,6 @@ fn equivalence_files(args: &Args, project: Option<&Project>) -> Result<Vec<Strin
     }
 }
 
-/// `AutomaticFootprintMatching` for the engine's design; the footprints are not assigned in the design.
 fn auto_match(design: &Design, project: Option<&Project>, files: &[String]) -> Result<(Assignments, crate::sch::cvpcb::associate::AutoMatch, Vec<String>), CommandError> {
     let mut assignments = assignments_of(design, project)?;
     let environment = project.map_or_else(crate::project::env_vars::Environment::from_process, |project| project.environment.clone());
@@ -245,7 +242,6 @@ fn footprint_row(info: &FootprintInfo) -> Value {
     })
 }
 
-/// `CVPCB_MAINFRAME::DisplayStatus`: the first part of the status bar.
 fn filter_status(options: FilterOptions, component: Option<&Component>, library: &str, text: &str, matching: usize) -> String {
     let mut filters = String::new();
     let add = |filters: &mut String, name: &str, detail: String| {
@@ -324,7 +320,6 @@ fn footprint_auto_associate(engine: &Engine, args: &Args) -> Result<Value, Comma
     }))
 }
 
-/// The footprint field edits of one transaction, by symbol: `visible` is the footprint field's new visibility.
 struct FieldEdits {
     symbols: Vec<((usize, Kiid), crate::sch::symbol::Symbol)>,
 }
@@ -356,7 +351,6 @@ impl FieldEdits {
     }
 }
 
-/// `Hierarchy().GetSymbols( refs, SYMBOL_FILTER_NON_POWER )`.
 fn symbol_rows(design: &Design) -> Vec<Reference> {
     let schematic = design.schematic();
     let mut list = Vec::new();
@@ -373,8 +367,6 @@ fn footprint_text(design: &Design, row: &Reference) -> String {
     }
 }
 
-/// The loop of `AssignFootprints` for one reference. The old footprint is the one of the list that the loop starts
-/// from, so a symbol that two sheet paths share is set twice, to the same text.
 fn assign(design: &Design, rows: &[Reference], edits: &mut FieldEdits, reference: &str, footprint: &str) -> bool {
     let mut found = false;
     for row in rows.iter().filter(|row| row.reference == reference) {
@@ -428,7 +420,6 @@ fn symbol_auto_assign_footprints(commit: &mut Commit, args: &Args) -> Result<(),
     edits.push(commit)
 }
 
-/// The components with a legacy footprint and the guess for each, in the order of the tool's list.
 fn legacy_guesses(assignments: &Assignments) -> Vec<(&Component, Guess)> {
     let components = assignments.netlist.components.iter().filter(|component| component.fpid.is_legacy());
     components.map(|component| (component, assignments.footprints.guess_nickname(&component.fpid.item))).collect()
@@ -474,7 +465,6 @@ fn symbol_convert_legacy_footprints(commit: &mut Commit, args: &Args) -> Result<
     edits.push(commit)
 }
 
-/// `processCmpToFootprintLinkFile`: the blocks of a `.cmp` file, each with its reference and footprint.
 fn cmp_blocks(text: &str) -> Vec<(String, String)> {
     let value = |line: &str| {
         let after = line.split_once('=').map_or("", |(_, after)| after);

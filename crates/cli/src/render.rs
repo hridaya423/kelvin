@@ -69,7 +69,6 @@ fn render_sheet(engine: &Engine, args: &Value) -> Result<ToolOutput, String> {
     Ok(out)
 }
 
-/// The board as the board editor shows it with every layer visible, F.Cu active, and the ratsnest left out.
 fn render_board(engine: &Engine, args: &Value) -> Result<ToolOutput, String> {
     let (_, board) = engine.design().board.as_ref().ok_or("the project has no board")?;
     let mut connected = board.clone();
@@ -89,7 +88,6 @@ fn render_board(engine: &Engine, args: &Value) -> Result<ToolOutput, String> {
     Ok(frame.picture(&built.scene))
 }
 
-/// The `region` argument in internal units, as the low and high corners.
 fn region(args: &Value, iu_per_mm: f64) -> Result<Option<(V2, V2)>, String> {
     let Some(region) = args["region"].as_array() else { return Ok(None) };
     let mm: Vec<f64> = region.iter().filter_map(Value::as_f64).collect();
@@ -98,7 +96,6 @@ fn region(args: &Value, iu_per_mm: f64) -> Result<Option<(V2, V2)>, String> {
     Ok(Some((V2::new(iu(x1.min(x2)), iu(y1.min(y2))), V2::new(iu(x1.max(x2)), iu(y1.max(y2))))))
 }
 
-/// The picture of the box `lo`..`hi` at the `zoom` argument, or fitted in `FIT_PIXELS`.
 struct Frame {
     lo: V2,
     hi: V2,

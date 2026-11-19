@@ -15,7 +15,6 @@ pub enum Line {
     Hotkey(usize, usize),
 }
 
-/// A key change that waits for the user to accept a conflict, as `WIDGET_HOTKEY_LIST::resolveKeyConflicts` asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Conflict {
     pub at: (usize, usize),
@@ -34,10 +33,8 @@ pub struct Editor {
     pub notice: Option<String>,
 }
 
-/// `WIDGET_HOTKEY_LIST`'s reserved keys.
 const RESERVED: [&str; 2] = ["Ctrl+Tab", "Ctrl+Shift+Tab"];
 
-/// KiCad's actions with the hotkeys of the user's `user.hotkeys`, as each KiCad frame loads them.
 pub fn bound_actions() -> Vec<BoundAction<'static>> {
     let mut bound = default_bindings();
     if let Some(dir) = user_settings_dir() {
@@ -46,14 +43,11 @@ pub fn bound_actions() -> Vec<BoundAction<'static>> {
     bound
 }
 
-/// `HOTKEY_FILTER::FilterMatches`: the friendly name or the primary key's name contains the filter, ignoring case.
 fn filter_matches(filter: &str, label: &str, keycode: i32) -> bool {
     let filter = filter.to_uppercase();
     filter.is_empty() || label.to_uppercase().contains(&filter) || key_name_from_key_code(keycode).to_uppercase().contains(&filter)
 }
 
-/// `WIDGET_HOTKEY_LIST::MapKeypressToKeycode`, from a Rune key event; `None` for Escape and for a key KiCad has no
-/// code for.
 pub fn keycode_of(ev: &KeyEvent) -> Option<i32> {
     let mut key = match &ev.key {
         Key::Escape => return None,
@@ -109,7 +103,6 @@ impl Editor {
         editor
     }
 
-    /// `WIDGET_HOTKEY_LIST::updateShownItems`: every section, with the hotkeys that match the filter.
     pub fn update_shown_items(&mut self) {
         let filter = self.filter.text.trim().to_owned();
         self.shown.clear();
@@ -131,8 +124,6 @@ impl Editor {
         &self.store.get_sections()[section].section_name
     }
 
-    /// The four columns of `WIDGET_HOTKEY_LIST::updateFromClientData`: the label (with " *" for an unsaved change),
-    /// the key, the alternate key, and the description.
     pub fn columns(&self, (i, j): (usize, usize)) -> [String; 4] {
         let hotkey = &self.store.get_sections()[i].hot_keys[j];
         let bound = &self.store.actions[hotkey.actions[0]];
@@ -153,8 +144,6 @@ impl Editor {
         self.store.get_sections()[i].hot_keys[j].actions[0]
     }
 
-    /// `WIDGET_HOTKEY_LIST::editItem` after the prompt gave `key` (0 clears): a reserved key is refused, a conflict
-    /// waits for `accept_conflict`.
     pub fn edit_item(&mut self, at: (usize, usize), key: i32, alternate: bool) {
         if let Some(name) = RESERVED.iter().find(|name| key != 0 && key_code_from_key_name(name) == key) {
             self.notice = Some(format!("'{name}' is a reserved hotkey in KiCad and cannot be assigned."));
@@ -163,8 +152,6 @@ impl Editor {
         self.change_hotkey(at, key, alternate);
     }
 
-    /// `WIDGET_HOTKEY_LIST::changeHotkey`. KiCad compares the new key with the primary key also when it sets the
-    /// alternate one; that is kept.
     fn change_hotkey(&mut self, at: (usize, usize), key: i32, alternate: bool) {
         let (_, exists) = key_name_from_key_code_found(key);
         let hotkey = &self.store.get_sections()[at.0].hot_keys[at.1];
@@ -206,27 +193,22 @@ impl Editor {
         self.conflict = None;
     }
 
-    /// `WIDGET_HOTKEY_LIST::resetItem` with `ID_RESET`: the keys the row had when the editor opened.
     pub fn undo_changes(&mut self, at: (usize, usize)) {
         let bound = self.store.actions[self.action_index(at)];
         self.change_hotkey(at, bound.hot_key, false);
         self.change_hotkey(at, bound.hot_key, true);
     }
 
-    /// `ID_DEFAULT`: the action's default keys.
     pub fn restore_defaults(&mut self, at: (usize, usize)) {
         let action = self.store.actions[self.action_index(at)].action;
         self.change_hotkey(at, action.get_default_hot_key(), false);
         self.change_hotkey(at, action.get_default_hot_key_alt(), true);
     }
 
-    /// `ID_CLEAR` and `ID_CLEAR_ALT`.
     pub fn clear(&mut self, at: (usize, usize), alternate: bool) {
         self.change_hotkey(at, 0, alternate);
     }
 
-    /// `WIDGET_HOTKEY_LIST::ResetAllHotkeys`: every hotkey, shown or not, to its default or to the keys it had when
-    /// the editor opened.
     pub fn reset_all(&mut self, to_default: bool) {
         if to_default {
             self.store.reset_all_hotkeys_to_default();
@@ -236,7 +218,6 @@ impl Editor {
         self.update_shown_items();
     }
 
-    /// `PANEL_HOTKEYS_EDITOR::ImportHotKeys`: the file's keys overlay the editor's.
     pub fn import(&mut self, file: &Path) {
         let mut imported = BTreeMap::new();
         read_hot_key_config(file, &mut imported);
@@ -253,9 +234,6 @@ impl Editor {
         self.update_shown_items();
     }
 
-    /// `PANEL_HOTKEYS_EDITOR::TransferDataFromWindow`: the editor's keys go to the actions, and `WriteHotKeyConfig`
-    /// writes them over the file's. The store's pseudo actions (gestures, platform commands) have no name and are
-    /// not in the panel's action list, so they are not written.
     pub fn write(&mut self, file: &Path) -> std::io::Result<()> {
         self.store.save_all_hotkeys();
         let actions: Vec<BoundAction> = self.store.actions.iter().filter(|b| !b.action.name.is_empty()).copied().collect();
@@ -324,8 +302,6 @@ mod tests {
         assert!(editor.shown.iter().any(|l| matches!(l, Line::Hotkey(..))));
     }
 
-    /// The file equals `WriteHotKeyConfig`'s for the same changes: every named action once, sorted by name, the
-    /// name, a tab, the key name, a tab, the alternate's name, and a newline.
     #[test]
     fn the_written_file_is_kicads() {
         let dir = std::env::temp_dir().join(format!("kelvin-hotkeys-{}", std::process::id()));

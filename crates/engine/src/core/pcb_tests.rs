@@ -27,7 +27,6 @@ pub(super) fn footprint(pads: &str) -> String {
     )
 }
 
-/// An engine on an empty board file in a fresh directory, with `text` added as one undo entry.
 pub(super) fn board(name: &str, text: &str) -> Engine {
     static OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let index = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -68,8 +67,6 @@ fn removed_footprint_child_leaves_connectivity() {
     assert_eq!(net_pads(&engine, "N1"), 1);
 }
 
-/// The top-level items of `qa/data/pcbnew/api_kitchen_sink.kicad_pcb`, which holds every board item kind, with the
-/// zones unfilled as a new zone is, and the board.
 fn kitchen_sink() -> (crate::pcb::board::Board, Vec<BoardItem>) {
     let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
     let path = std::path::Path::new(&reference).join("kicad/qa/data/pcbnew/api_kitchen_sink.kicad_pcb");
@@ -87,8 +84,6 @@ fn kitchen_sink() -> (crate::pcb::board::Board, Vec<BoardItem>) {
     (board, items)
 }
 
-/// The item as `CompareItems` sees it: without render caches, which KiCad regenerates, and with a barcode's angle
-/// normalized, as its property reads it.
 fn compared(item: &BoardItem) -> BoardItem {
     let mut item = item.clone();
     let clear_drawing = |drawing: &mut Drawing| match drawing {
@@ -109,17 +104,12 @@ fn compared(item: &BoardItem) -> BoardItem {
     item
 }
 
-/// The positions and references of `IterateOverPositionsAndReferences` (`qa/qa_utils/eda_item_test_utils.h`).
 fn positions_and_references() -> Vec<(V2, V2)> {
     let steps = |step: i32| [-step, 0, step];
     let points: Vec<V2> = steps(1_000_000).into_iter().flat_map(|x| steps(500_000).into_iter().map(move |y| V2::new(x, y))).collect();
     points.iter().flat_map(|&at| points.iter().map(move |&reference| (at, reference))).collect()
 }
 
-/// `Move`, `Rotate`, `FlipLeftRight` and `FlipUpDown` of `qa/tests/pcbnew/test_board_item.cpp`, for each item of the
-/// kitchen sink board at each position and reference: a move and its inverse, four turns of 90 degrees, and two equal
-/// flips keep the position. KiCad compares the position and the bounding box; the port compares the whole item, after
-/// one cycle, which turns a field that `KeepUpright` corrects. Tables and reference images are refused by the port.
 #[test]
 fn board_item_transforms_are_identities() {
     let (board, items) = kitchen_sink();
@@ -157,8 +147,6 @@ fn board_item_transforms_are_identities() {
     assert!(checked > 40 * 81, "{checked} checks");
 }
 
-/// `Issue23234_CustomPadstackFlip` (`test_board_item.cpp`): a pad whose custom padstack has only F.Cu flips to B.Cu,
-/// and its shape is still found for every layer.
 #[test]
 fn custom_padstack_flip_keeps_a_shape() {
     let pad = "(pad \"1\" smd circle (at 0 0) (size 0.5 0.5) (layers \"F.Cu\") (uuid \"cccccccc-0000-4000-8000-000000000002\"))";
@@ -269,7 +257,6 @@ fn the_shape(engine: &Engine) -> (V2, V2) {
     (shape.base.start, shape.base.end)
 }
 
-/// `GroupWithFootprintIsLeftIntact` (`qa/tests/pcbnew/test_group_mirror.cpp`).
 #[test]
 fn group_with_footprint_is_left_intact() {
     let engine = mirrored_group(&format!("\"{FOOTPRINT}\""), &footprint(""));
@@ -277,14 +264,12 @@ fn group_with_footprint_is_left_intact() {
     assert_eq!(the_footprint(&engine).pos, V2::new(10_000_000, 10_000_000));
 }
 
-/// `GroupWithoutFootprintStillMirrors`.
 #[test]
 fn group_without_footprint_still_mirrors() {
     let engine = mirrored_group("", "");
     assert_eq!(the_shape(&engine), (V2::new(-1_000_000, 2_000_000), V2::new(-3_000_000, 4_000_000)));
 }
 
-/// `GroupWithDimensionStillMirrors`.
 #[test]
 fn group_with_dimension_still_mirrors() {
     let dimension = format!(
@@ -302,8 +287,6 @@ fn group_with_dimension_still_mirrors() {
     assert_eq!((dimension.start, dimension.end), (V2::new(-1_000_000, 0), V2::new(-5_000_000, 0)));
 }
 
-/// `FootprintBoundingBoxWithoutMandatoryFields` (`qa/tests/pcbnew/test_footprint.cpp`): hidden reference and value
-/// fields do not count, so removing them keeps the box.
 #[test]
 fn footprint_box_without_mandatory_fields() {
     let rect = "(fp_rect (start 0 0) (end 3 3) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.Cu\") \
@@ -323,7 +306,6 @@ fn footprint_box_without_mandatory_fields() {
 const SEGMENTS: [&str; 3] =
     ["cccccccc-0000-4000-8000-000000000040", "cccccccc-0000-4000-8000-000000000041", "cccccccc-0000-4000-8000-000000000042"];
 
-/// The chain A-B-C-D of `qa/tests/pcbnew/test_issue24967.cpp`, with the middle segment in a group.
 fn chain() -> Engine {
     let segments: Vec<String> = SEGMENTS
         .iter()
@@ -338,7 +320,6 @@ fn ids(result: &Value) -> Vec<String> {
     result["ids"].as_array().unwrap().iter().map(|id| id.as_str().unwrap().to_string()).collect()
 }
 
-/// `ExpansionStaysInsideEnteredGroup` (`qa/tests/pcbnew/test_issue24967.cpp`).
 #[test]
 fn expansion_stays_inside_entered_group() {
     let engine = chain();
@@ -346,7 +327,6 @@ fn expansion_stays_inside_entered_group() {
     assert_eq!(ids(&result), [SEGMENTS[1]]);
 }
 
-/// `ExpansionFromOutsideLeavesGroupIntact`.
 #[test]
 fn expansion_from_outside_leaves_group_intact() {
     let engine = chain();
@@ -433,7 +413,6 @@ fn net_sheet_and_ratsnest_queries() {
     assert_eq!(items["items"].as_array().unwrap().len(), 2);
 }
 
-/// A project with a footprint library `Test` that holds `R`, and an empty board.
 fn project_with_library() -> Engine {
     let dir = std::env::temp_dir().join(format!("kelvin-pcb-place-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("test.pretty")).unwrap();

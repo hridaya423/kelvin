@@ -17,7 +17,6 @@ pub struct TableCell {
     pub row_span: i32,
 }
 
-/// `PCB_TABLE`. The cells are in row order, and each cell is on the table's layer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Table {
     pub col_count: i32,
@@ -36,7 +35,6 @@ pub struct Table {
 }
 
 impl Table {
-    /// `GetRowCount`. KiCad divides by the column count; a count of 0 gives no rows here.
     pub fn row_count(&self) -> usize {
         usize::try_from(self.col_count).ok().filter(|&count| count > 0).map_or(0, |count| self.cells.len() / count)
     }
@@ -61,7 +59,6 @@ impl Table {
         set_at(&mut self.row_heights, row, height);
     }
 
-    /// `PCB_TABLE::Normalize` of a table whose cells have no text angle: the cells keep the centre of the first cell.
     pub fn normalize(&mut self) {
         let Some(first) = self.cells.first() else { return };
         let (start, end) = (first.textbox.shape.start, first.textbox.shape.end);
@@ -96,7 +93,6 @@ impl Table {
         }
     }
 
-    /// `PCB_TABLE::Compare`.
     pub fn compare(&self, other: &Table) -> i32 {
         let mut diff = (self.cells.len() as i32).wrapping_sub(other.cells.len() as i32);
         if diff != 0 {
@@ -142,7 +138,6 @@ fn set_at(values: &mut Vec<i32>, index: usize, value: i32) {
 }
 
 impl Parser<'_> {
-    /// `parsePCB_TABLE` on a board: the current token is `table`.
     pub fn parse_table(&mut self, frame: Option<&FpFrame>) -> Result<Table> {
         let mut table = Table {
             col_count: 0,
@@ -265,7 +260,6 @@ impl Parser<'_> {
         Ok(table)
     }
 
-    /// `parsePCB_TABLECELL`, then `PCB_TABLE::AddCell`: the current token is `table_cell`.
     fn parse_table_cell(&mut self, table_layer: PcbLayerId, frame: Option<&FpFrame>) -> Result<TableCell> {
         let mut textbox = TextBox::default();
         textbox.text.mirrored = table_layer.is_back();
@@ -278,7 +272,6 @@ impl Parser<'_> {
 }
 
 impl Out<'_> {
-    /// `format( const PCB_TABLE* )`.
     pub fn format_table(&mut self, table: &Table, frame: Option<&FpFrame>) {
         self.print(&format!("(table (column_count {})", table.col_count));
         self.format_uuid(&table.uuid);

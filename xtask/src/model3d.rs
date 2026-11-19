@@ -1,26 +1,3 @@
-//! `cargo xtask model3d-compare <format> [filter]`: Kelvin's 3D exports against `kicad-cli`.
-//!
-//! The formats `vrml` and `vrml-inline` use demo boards whose footprint 3D models are removed, because kicad-cli
-//! spends minutes loading the stock models. Each board is copied to `$KELVIN_ORACLE/3d-model/<name>/` without its
-//! `(model ...)` blocks. The formats `vrml-models`, `vrml-models-inline` and `vrml-models-relative` use the demo boards
-//! with VRML models in their project directories: the copy in `$KELVIN_ORACLE/3d-model-models/<name>/` keeps those
-//! model blocks and the model files, and drops the other models. The formats `vrml-nodes` and `vrml-nodes-inline` use
-//! ecc83-pp_v2 with each model name replaced, in turn, by a model of `xtask/fixtures/model3d` (the VRML 2 nodes and
-//! fields that the corpus models do not use, `Inline` nodes, a `.wrz` file, a `PROTO` that stops KiCad's reader), the
-//! corpus file
-//! `tiny_tapeout/tinytapeout-kicad-libs/symbols/Pico.wrl` (line sets, `Group`), and the kicad-cli linked-file export of
-//! the board with its own models (a top-level scale, `Inline` nodes with relative urls). In the copy, the second
-//! through-hole footprint is marked "do not populate" and the third has no footprint type, for the format
-//! `vrml-nodes-filtered` (`--no-dnp --no-unspecified`). The copy is in `$KELVIN_ORACLE/3d-model-nodes/ecc83-pp_v2/`.
-//!
-//! kicad-cli runs once per board and format, and its output is kept; Kelvin runs through the same command line. The two
-//! VRML files are parsed and compared per material, with the transforms applied: the multiset of vertices that the
-//! triangles use, and the number of triangles. Two coordinates are equal when they differ by at most one unit in the
-//! eighth significant digit of the larger one, the precision of the VRML text: at most 2.54 nm for a coordinate under
-//! 100 units (254 mm). The report also counts files that are byte-identical. In a linked-file format, kicad-cli and
-//! Kelvin each start with an empty model directory; kicad-cli's directory is kept as `shapes3D-kicad`, and Kelvin's
-//! must hold the same files with the same bytes.
-
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -50,8 +27,6 @@ pub(crate) const MODEL_BOARDS: &[&str] = &[
     "video/video.kicad_pcb",
 ];
 
-/// Boards whose footprints name library STEP models that the partial KiCad install has (all of them for the first
-/// two, 31 of 35 and 23 of 27 for the others).
 pub(crate) const STEP_BOARDS: &[&str] = &[
     "complex_hierarchy/complex_hierarchy.kicad_pcb",
     "kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb",
@@ -68,7 +43,6 @@ const NODE_FIXTURES: &[&str] = &["nodes.wrl", "nodes-inline.wrl", "gzip.wrz", "p
 pub(crate) enum Models {
     None,
     Project,
-    /// Every model of the board stays: the project's VRML files and the STEP files of KiCad's library.
     Library,
     Nodes,
 }
@@ -91,7 +65,6 @@ const FORMATS: &[(&str, Models, &[&str])] = &[
     ("vrml-nodes-filtered-memory", Models::Nodes, &["--units", "mm", "--no-dnp", "--no-unspecified"]),
 ];
 
-/// The arguments of the query `board.export_vrml` that the options of `kicad-cli pcb export vrml` mean.
 fn memory_query(options: &[&str], path: &Path) -> serde_json::Value {
     let value_of = |flag: &str| options.iter().position(|option| *option == flag).and_then(|at| options.get(at + 1)).copied();
     serde_json::json!({
@@ -106,15 +79,12 @@ fn memory_query(options: &[&str], path: &Path) -> serde_json::Value {
 
 const TIMEOUT: Duration = Duration::from_secs(600);
 
-/// The file name of a model block that the models formats keep: a VRML file in the project directory.
 fn project_vrml_model(block: &str) -> Option<&str> {
     let name = block.strip_prefix("(model \"${KIPRJMOD}/")?.split('"').next()?;
     let lower = name.to_lowercase();
     (lower.ends_with(".wrl") || lower.ends_with(".wrz")).then_some(name)
 }
 
-/// The board text without the `(model ...)` blocks that `keep` refuses: each block from the start of its line to the
-/// end of the line of its closing parenthesis. `keep` receives the text from the start of the block.
 fn strip_models(text: &str, keep: impl Fn(&str) -> bool) -> String {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
@@ -158,8 +128,6 @@ fn strip_models(text: &str, keep: impl Fn(&str) -> bool) -> String {
     out
 }
 
-/// The board text with the name of its n-th `(model ...)` block replaced by `${KIPRJMOD}/` and the n-th name of
-/// `names`, in turn.
 fn rename_models(text: &str, names: &[&str]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -176,7 +144,6 @@ fn rename_models(text: &str, names: &[&str]) -> String {
     out
 }
 
-/// The board text with its second `(attr through_hole)` marked "do not populate" and its third without a footprint type.
 fn mark_footprints(text: &str) -> String {
     const ATTR: &str = "(attr through_hole)";
     let mut out = String::with_capacity(text.len());
@@ -195,8 +162,6 @@ fn mark_footprints(text: &str) -> String {
     out
 }
 
-/// The model files of the nodes formats: the fixtures, the corpus line-set model, and the kicad-cli linked-file export
-/// of the board with its project models, with relative urls.
 fn prepare_node_models(board: &Path, work: &Path, demos: &Path, cli: &str) {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/model3d");
     fs::create_dir_all(work.join("nodes")).expect("create the model directory");
@@ -213,8 +178,6 @@ fn prepare_node_models(board: &Path, work: &Path, demos: &Path, cli: &str) {
     println!("nested model: kicad-cli exit {code:?}");
 }
 
-/// Copies the board and its project files into a private directory. The copy has no models, only its project VRML
-/// models, whose files are copied too, or the models of the nodes formats. Returns the board copy.
 pub(crate) fn prepare(board: &Path, work: &Path, models: Models, demos: &Path, cli: &str) -> PathBuf {
     let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
     fs::create_dir_all(work).expect("create the work directory");
@@ -466,7 +429,6 @@ fn rotation(axis_angle: &[f64]) -> Affine {
     ]
 }
 
-/// The matrix of a VRML 2 `Transform`: T x C x R x SR x S x -SR x -C.
 fn transform_matrix(node: &Node) -> Affine {
     let get = |name: &str, default: &[f64]| field(node, name).map(numbers).filter(|v| !v.is_empty()).unwrap_or(default.to_vec());
     let center = get("center", &[0.0; 3]);
@@ -489,7 +451,6 @@ fn apply(m: &Affine, p: [f64; 3]) -> [f64; 3] {
     [0, 1, 2].map(|r| m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + m[r][3])
 }
 
-/// The geometry of a file per material key, with the material values as the key.
 fn geometry(text: &str) -> BTreeMap<String, MaterialGeometry> {
     let mut parser = Parser { tokens: tokenize(text), at: 0, nodes: Vec::new(), defs: HashMap::new() };
     let mut roots = Vec::new();
@@ -550,7 +511,6 @@ fn close(a: [f64; 3], b: [f64; 3]) -> bool {
     (0..3).all(|k| (a[k] - b[k]).abs() <= tolerance(a[k], b[k]) * 1.000001)
 }
 
-/// The number of `expected` vertices that have no partner in `actual`, matching each vertex once.
 fn unmatched(expected: &[[f64; 3]], actual: &[[f64; 3]]) -> usize {
     const CELL: f64 = 1e-4;
     let key = |p: [f64; 3]| [(p[0] / CELL).floor() as i64, (p[1] / CELL).floor() as i64, (p[2] / CELL).floor() as i64];
@@ -582,7 +542,6 @@ fn unmatched(expected: &[[f64; 3]], actual: &[[f64; 3]]) -> usize {
     missing
 }
 
-/// Compares two VRML files. Returns the differences, empty when the geometry is equal.
 fn compare_vrml(expected: &str, actual: &str) -> Vec<String> {
     let (expected, actual) = (geometry(expected), geometry(actual));
     let mut differences = Vec::new();
@@ -605,8 +564,6 @@ fn compare_vrml(expected: &str, actual: &str) -> Vec<String> {
     differences
 }
 
-/// The models of the nodes formats that Kelvin loads, or does not, against the design of the fixtures: each one gives a
-/// scene except `proto.wrl`. Without this check, a model that neither program loads would pass unseen.
 fn node_model_differences(work: &Path) -> Vec<String> {
     NODE_MODELS
         .iter()
@@ -621,7 +578,6 @@ fn file_names(dir: &Path) -> Vec<String> {
     names
 }
 
-/// The model files of the linked-file output that differ between kicad-cli's directory and Kelvin's.
 fn linked_file_differences(work: &Path) -> Vec<String> {
     let (expected, actual) = (work.join("shapes3D-kicad"), work.join("shapes3D"));
     let (expected_names, actual_names) = (file_names(&expected), file_names(&actual));
@@ -635,12 +591,10 @@ fn linked_file_differences(work: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The text without the `WorldInfo` title of the inline output, which names the output file.
 fn without_title(text: &str) -> String {
     text.lines().filter(|line| !line.starts_with("  title \"")).collect::<Vec<_>>().join("\n")
 }
 
-/// The VRML export of the design that `Engine::open` holds in memory, written like `kicad-cli` writes it.
 fn export_in_memory(board: &Path, options: &[&str], out: &Path) -> kelvin_cli::cli::Outcome {
     let engine = match kelvin_engine::core::Engine::open(board) {
         Ok(engine) => engine,

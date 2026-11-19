@@ -21,7 +21,6 @@ pub const F_TREE: i64 = 4;
 pub const F_ZCB: i64 = 8;
 pub const F_DELTA_CB: i64 = 16;
 
-/// Output of one case: elapsed nanoseconds and the result words that both sides must agree on.
 pub struct Outcome {
     pub ns: i64,
     pub words: Vec<i64>,

@@ -10,8 +10,6 @@ use crate::settings::color4d::{Color4d, EdaColor};
 use super::plotter::{FillT, Plotter, TextSpec};
 use super::png;
 
-/// `PlotDrawingSheet` after `BuildDrawItemsList`: `items` is what `build_draw_items` gives for the page, `sheet` holds
-/// the bitmap images.
 pub fn plot_drawing_sheet(plotter: &mut dyn Plotter, sheet: &DrawingSheet, items: &[DrawItem], color: &Color4d) {
     let mut plot_color = if plotter.color_mode() { color.clone() } else { Color4d::BLACK };
     let default_pen_width = plotter.render_settings().default_pen_width;

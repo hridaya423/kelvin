@@ -45,13 +45,10 @@ use super::provider::{BoardState, RunOptions};
 use super::report::{effective_exclusions, resolve_exclusions, Providers, ReportContext};
 use super::run::run_tests;
 
-/// `CLI::EXIT_CODES::ERR_RC_VIOLATIONS`.
 pub const ERR_RC_VIOLATIONS: i32 = 5;
 
-/// The exit code of `kicad-cli` when an exception leaves the job handler.
 const ERR_EXCEPTION: i32 = -1;
 
-/// Runs a DRC job. `None` for any other job.
 pub fn run(job: &Job) -> Option<JobOutcome> {
     let Job::PcbDrc(job) = job else { return None };
     let mut reporter = Reporter::default();
@@ -59,7 +56,6 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     Some(JobOutcome { code, reporter })
 }
 
-/// `FUTURE_FORMAT_ERROR::init`.
 fn future_format_text(required_version: &str, required_generator: &str) -> String {
     let head = "KiCad was unable to open this file because it was created with a more recent version than the one you are running.\n\n";
     if required_generator.is_empty() {
@@ -69,12 +65,10 @@ fn future_format_text(required_version: &str, required_generator: &str) -> Strin
     }
 }
 
-/// `DSNLEXER::GetTokenString` quotes a token's text, and the text of a parenthesis is already quoted.
 fn dsn_problem(message: &str) -> String {
     message.replace("'('", "''(''").replace("')'", "'')''")
 }
 
-/// The `generator_version` of a file header, as the parser reads it before a too-recent file fails.
 fn header_generator_version(text: &str) -> String {
     let Some(start) = text.find("(generator_version") else { return String::new() };
     let rest = text[start + "(generator_version".len()..].trim_start();
@@ -84,7 +78,6 @@ fn header_generator_version(text: &str) -> String {
     }
 }
 
-/// `IO_ERROR::What` of a failed board load.
 fn board_load_error(error: &PcbError, source: &str, text: &str) -> String {
     const NEWER: &str = "this file was written by a newer KiCad (format ";
     if let Some(rest) = error.message.strip_prefix(NEWER) {
@@ -94,14 +87,12 @@ fn board_load_error(error: &PcbError, source: &str, text: &str) -> String {
     format!("{} in '{source}', line {}, offset {}.", dsn_problem(&error.message), error.line, error.offset + 1)
 }
 
-/// `PCB_IO_MGR::Load`. The error is the message that `getBoard` prints after "Failed to load board: ".
 fn read_board(path: &Path) -> Result<Board, String> {
     let bytes = fs::read(path).map_err(|_| format!("Unable to open {} for reading.", path.display()))?;
     let text = String::from_utf8_lossy(&bytes);
     super::super::parse_board(&text).map_err(|error| board_load_error(&error, &path.to_string_lossy(), &text))
 }
 
-/// `IO_ERROR::What` of a failed schematic read.
 fn schematic_load_error(error: &LoadError) -> String {
     match error {
         LoadError::Parse { error: SchError::FutureFormat { version, generator_version }, .. } => {
@@ -119,14 +110,11 @@ fn schematic_load_error(error: &LoadError) -> String {
     }
 }
 
-/// `wxLog`'s time stamp of an error that leaves `kicad-cli`, in UTC: the port has no time zone database.
 fn log_time() -> String {
     let now = DateTime::now();
     format!("{:02}:{:02}:{:02}", now.hour, now.minute, now.second)
 }
 
-/// `BOARD::IsLayerVisible` of the project: the `.kicad_prl` layers, unless the board file marks a layer hidden,
-/// which `LoadBoard` moves into the local settings.
 fn visible_layers(board: &Board, prl: &Path) -> Lset {
     let enabled = board.enabled_layers.seq();
     if enabled.iter().any(|layer| !board.layers[layer.0 as usize].visible) {
@@ -137,8 +125,6 @@ fn visible_layers(board: &Board, prl: &Path) -> Lset {
     Lset(bits.unwrap_or(u128::MAX))
 }
 
-/// A board as `LoadBoard` leaves it and as `DRC_CACHE_GENERATOR` rebuilds its connectivity: what the DRC engine and
-/// the providers read.
 pub struct DrcBoard {
     pub path: PathBuf,
     pub board: Board,
@@ -150,8 +136,6 @@ pub struct DrcBoard {
 }
 
 impl DrcBoard {
-    /// `LoadBoard`: the board, its project settings and visible layers, and the connectivity that propagates the
-    /// nets. The error is the message of a failed load.
     pub fn load(path: &Path) -> Result<DrcBoard, String> {
         let mut board = read_board(path)?;
         text_vars::set_project(&mut board, path);
@@ -159,7 +143,6 @@ impl DrcBoard {
         Ok(DrcBoard::new(path, board, project))
     }
 
-    /// The part of `LoadBoard` after the files are read: the board of `path` with the settings of `project`.
     pub fn new(path: &Path, mut board: Board, project: Option<ProjectFile>) -> DrcBoard {
         let full = absolute(path);
         let design = BoardDesignSettings::load(project.as_ref(), &board);
@@ -185,7 +168,6 @@ impl DrcBoard {
         DrcBoard { path: path.to_path_buf(), board, project, design, net_settings, connectivity, state }
     }
 
-    /// A board without a project, file or local settings, such as the footprint editor's board: every layer visible.
     pub fn from_board(mut board: Board) -> DrcBoard {
         let design = BoardDesignSettings::load(None, &board);
         let net_settings = NetSettings::load(None, &board.legacy);
@@ -204,8 +186,6 @@ impl DrcBoard {
         DrcBoard { path: PathBuf::new(), board, project: None, design, net_settings, connectivity, state }
     }
 
-    /// The connectivity step of `DRC_CACHE_GENERATOR::Run`: a fresh build, the isolated-island map of every copper
-    /// zone and layer of the board, and the unconnected edges.
     pub fn rebuild_connectivity(&mut self) {
         let board = &mut self.board;
         let mut connectivity = ConnectivityData::build(board);
@@ -224,8 +204,6 @@ impl DrcBoard {
         self.connectivity = connectivity;
     }
 
-    /// The board as rules see it, with the component classes that `SynchronizeComponentClasses` assigns from the
-    /// project's assignment rules.
     pub fn expr_board(&self) -> ExprBoard<'_> {
         let mut board = ExprBoard::new(&self.board, &self.design, &self.net_settings, &self.connectivity);
         let classes = combined_component_classes(&board, &ComponentClassSettings::load(self.project.as_ref()));
@@ -233,19 +211,16 @@ impl DrcBoard {
         board
     }
 
-    /// `DRC_ENGINE::InitEngine` with the project's rule file, when it exists.
     pub fn engine(&self, board: &ExprBoard) -> DrcEngine {
         let rules = absolute(&self.path).with_extension("kicad_dru");
         DrcEngine::new(board, rules.exists().then_some(rules.as_path())).0
     }
 
-    /// `ZONE_FILLER_TOOL::FillAllZones` in headless mode, with the rules of the project.
     pub fn refill_zones(&mut self) -> FillReport {
         fill_board_zones(&mut self.board, &absolute(&self.path))
     }
 }
 
-/// The `wxLogWarning` of `ZONE_FILLER::Fill` when the iterative refill does not converge.
 pub fn refill_warning(max_iterations: usize) -> String {
     format!(
         "{}: Warning: Zone fills may be incorrect: iterative refill did not converge after {max_iterations} passes.\n\nThis can happen with complex overlapping zones.  Consider simplifying your zones.\n",
@@ -253,15 +228,11 @@ pub fn refill_warning(max_iterations: usize) -> String {
     )
 }
 
-/// `generateSchematicNetlist` read by `KICAD_NETLIST_READER::LoadNetlist`.
 pub fn schematic_netlist(schematic: &Path) -> Result<Netlist, String> {
     let loaded = read_schematic_from_file(schematic).map_err(|error| error.to_string())?;
     with_loaded(&loaded, |netlist| read_netlist(&XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD)).map_err(|error| error.0))
 }
 
-/// `readSchematicFromFile`: `SetTopLevelSheets( { rootSheet } )` makes the file the one top-level sheet, so the
-/// other top-level sheets that the project lists stay out of the netlist. The load fix-ups are those of
-/// `LoadSchematic`.
 fn read_schematic_from_file(file: &Path) -> Result<LoadedSchematic, LoadError> {
     let sch_file = std::path::absolute(file).map_err(|error| LoadError::Io { file: file.to_path_buf(), error })?;
     let pro = sch_file.with_extension("kicad_pro");
@@ -283,8 +254,6 @@ fn read_schematic_from_file(file: &Path) -> Result<LoadedSchematic, LoadError> {
     Ok(loaded_from(schematic, vec![top_name.unwrap_or_else(|| "Root".to_string())], &instance_project, project, project_dir))
 }
 
-/// The drawing sheet that `LoadBoard` loads into `DS_DATA_MODEL`: the project's board drawing sheet, or KiCad's
-/// default one when the project names none or the file does not load.
 pub fn board_drawing_sheet(board: &Path, project: Option<&ProjectFile>, reporter: &mut Reporter) -> DrawingSheet {
     let name = project.map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
     if name.is_empty() {

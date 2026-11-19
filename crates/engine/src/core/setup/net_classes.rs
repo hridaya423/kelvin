@@ -16,15 +16,12 @@ use super::super::args::Args;
 use super::super::commit::Commit;
 use super::super::CommandError;
 
-/// `g_lineStyleNames` after `<Not defined>`: the index is the stored `line_style`.
 pub const LINE_STYLES: [&str; 5] = ["Solid", "Dashed", "Dotted", "Dash-Dot", "Dash-Dot-Dot"];
 
-/// `MAXIMUM_CLEARANCE`, 500 mm.
 const MAXIMUM_CLEARANCE: i64 = 500_000_000;
 const NM_PER_SCH_IU: i64 = 100;
 const SCH_IU_PER_MIL: f64 = 254.0;
 
-/// One row of the net class grid. Lengths are in nanometres, `None` where the cell is empty.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct NetClassRow {
@@ -55,7 +52,6 @@ fn unspecified() -> String {
     Color4d::new(0.0, 0.0, 0.0, 0.0).to_css_string()
 }
 
-/// `COLOR4D( wxString )` then `ToCSSString`: text that does not parse is `UNSPECIFIED`.
 fn css(text: &str) -> String {
     let mut color = Color4d::new(0.0, 0.0, 0.0, 0.0);
     if color.set_from_wx_string(text) { color.to_css_string() } else { unspecified() }
@@ -65,7 +61,6 @@ fn from_mm(mm: Option<f64>) -> Option<i64> {
     mm.map(|mm| i64::from(mm_to_iu(mm)))
 }
 
-/// `getInSchUnits`: `MilsToIU` takes an int, so the stored mils truncate.
 fn from_mils(mils: Option<f64>) -> Option<i64> {
     mils.map(|mils| ((mils as i64) as f64 * SCH_IU_PER_MIL).round() as i64 * NM_PER_SCH_IU)
 }
@@ -74,7 +69,6 @@ fn to_mm(iu: Option<i64>) -> Option<f64> {
     iu.map(|iu| iu as f64 / 1e6)
 }
 
-/// `IUToMils` of the schematic value of the cell.
 fn to_mils(nm: Option<i64>) -> Option<f64> {
     nm.map(|nm| ((nm as f64 / NM_PER_SCH_IU as f64).round() / SCH_IU_PER_MIL).round())
 }
@@ -99,7 +93,6 @@ fn row_of(class: &NetClass) -> NetClassRow {
     }
 }
 
-/// The default class of `NET_SETTINGS` when the file holds none: `NETCLASS( Default, true )`.
 fn built_in_default() -> NetClass {
     let defaults = netclass::NetClass::new(netclass::DEFAULT, true);
     let mm = |param: &netclass::Param| to_mm(param.value.map(i64::from));
@@ -124,7 +117,6 @@ fn built_in_default() -> NetClass {
     }
 }
 
-/// The page as `loadNetclasses` fills the grid: the classes by priority, the default class last, then the patterns.
 pub fn read(file: &ProjectFile) -> Value {
     let settings = file.net_settings();
     let mut others: Vec<&NetClass> = settings.classes.iter().filter(|class| !class.is_default()).collect();
@@ -135,8 +127,6 @@ pub fn read(file: &ProjectFile) -> Value {
     json!({ "classes": rows, "patterns": settings.netclass_patterns })
 }
 
-/// `PANEL_SETUP_NETCLASSES::Validate` over the grid rows, the default class last. An error names the row, the column
-/// (`name` or `clearance`), and KiCad's message with lengths in `units`.
 pub fn check_net_classes(rows: &[NetClassRow], units: EdaUnits) -> Result<(), (usize, &'static str, String)> {
     for (row, class) in rows.iter().enumerate() {
         let name = class.name.trim();
@@ -155,8 +145,6 @@ pub fn check_net_classes(rows: &[NetClassRow], units: EdaUnits) -> Result<(), (u
     Ok(())
 }
 
-/// `gridRowToNetclass`. The default class keeps what the grid does not show (the via gap of its pairs) and its
-/// colours; a new class has neither.
 fn apply_row(class: &mut NetClass, row: &NetClassRow, priority: i64) {
     let default = class.is_default();
     class.priority = Some(priority);

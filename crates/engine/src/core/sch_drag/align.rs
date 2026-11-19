@@ -41,7 +41,6 @@ fn item_align_to_grid(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
 }
 
 impl Drag<'_> {
-    /// `EE_GRID_HELPER::GetSelectionGrid`: the largest grid of the selected items, the first of equal ones.
     fn selection_grid(&self) -> Grid {
         let grid_of = |node: Node| match node {
             Node::Item(index) => sch_grid::item_grid(&self.work, &self.items[index]),
@@ -57,7 +56,6 @@ impl Drag<'_> {
         grid
     }
 
-    /// The `SetStoredPos` loop of `AlignToGrid`: `MoveSchematicItem` moves a sheet pin from its stored position.
     fn store_sheet_pin_positions(&mut self) {
         for index in 0..self.items.len() {
             if self.kind(Node::Item(index)) != Kind::Sheet {
@@ -70,12 +68,10 @@ impl Drag<'_> {
         }
     }
 
-    /// `dragItem->GetParent()->IsSelected()`: a pin of a selected sheet moves with its sheet.
     fn parent_selected(&self, node: Node) -> bool {
         matches!(node, Node::Pin(sheet, _) if self.is_selected(Node::Item(sheet)))
     }
 
-    /// `AlignSchematicItemsToGrid`.
     fn align_items_to_grid(&mut self, grid: i32) {
         let align = |point: V2| sch_grid::align(point, grid, true);
         let original_wire_ends: BTreeMap<usize, (V2, V2)> = (0..self.items.len())
@@ -139,8 +135,6 @@ impl Drag<'_> {
         }
     }
 
-    /// The sheet branch of `AlignSchematicItemsToGrid`: the corners snap, then each pin follows a selected wire, keeps
-    /// its height when a wire to an unselected item would skew, or snaps; its wires follow it.
     fn align_sheet(
         &mut self,
         index: usize,
@@ -208,8 +202,6 @@ impl Drag<'_> {
         }
     }
 
-    /// The last branch of `AlignSchematicItemsToGrid`: the item moves by the grid offset that most of its connection
-    /// points share (the first to reach each count), and the items connected at those points move with it.
     fn align_by_connections(&mut self, node: Node, align: &dyn Fn(V2) -> V2) {
         let connections = self.connection_points(node);
         let mut drag_items = Vec::new();

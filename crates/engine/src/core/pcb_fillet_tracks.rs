@@ -39,7 +39,6 @@ pub(super) const FILLET_TRACKS: CommandDef = CommandDef {
 
 const BASE_CONNECTED_TYPES: [i32; 4] = [PCB_PAD_T, PCB_VIA_T, PCB_TRACE_T, PCB_ARC_T];
 
-/// `FILLET_OP`: the tracks by their index in the board's track list.
 struct FilletOp {
     t1: usize,
     t2: usize,
@@ -47,12 +46,10 @@ struct FilletOp {
     t2_start: bool,
 }
 
-/// `PCB_TRACK::IsPointOnEnds` with a distance of 0.
 fn is_point_on_ends(track: &Track, point: V2) -> bool {
     track.start == point || track.end == point
 }
 
-/// `CONNECTIVITY_DATA::GetConnectedItemsAtAnchor` with a distance of 0.
 fn connected_items_at_anchor(data: &ConnectivityData, item: ItemRef, anchor: V2) -> Vec<ItemRef> {
     let list = &data.algo.list;
     let mut found = Vec::new();
@@ -77,7 +74,6 @@ fn straight_track(board: &Board, index: usize) -> Option<&Track> {
     }
 }
 
-/// The fillet operations that `processFilletOp` collects, for the straight tracks of the selection in its order.
 fn fillet_operations(board: &Board, data: &ConnectivityData, selection: &[usize]) -> Vec<FilletOp> {
     let mut operations = Vec::new();
     let mut processed = HashSet::new();
@@ -109,7 +105,6 @@ fn fillet_operations(board: &Board, data: &ConnectivityData, selection: &[usize]
     operations
 }
 
-/// The arc of one operation and the new ends of its tracks, or None when KiCad skips it.
 fn fillet(track1: &Track, track2: &Track, radius: i32) -> Option<(ShapeArc, V2, V2)> {
     let track_on_start = is_point_on_ends(track1, track2.start);
     let track_on_end = is_point_on_ends(track1, track2.end);

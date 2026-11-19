@@ -34,7 +34,6 @@ impl Run<'_> {
 }
 
 impl ConnectionGraph<'_> {
-    /// `CONNECTION_GRAPH::RunERC`: the connectivity checks append their markers to the screens.
     pub fn run_erc(&mut self, settings: &ErcSettings, dangling: &Dangling, screens: &mut Screens) {
         let mut run = Run { settings, dangling, screens };
         let mut seen_drivers = BTreeSet::new();
@@ -84,7 +83,6 @@ impl ConnectionGraph<'_> {
         }
     }
 
-    /// The schematic item of a graph item.
     pub fn item_ref(&self, id: ItemId) -> ItemRef {
         let item = &self.table.items[id];
         let part = match item.ty {
@@ -99,7 +97,6 @@ impl ConnectionGraph<'_> {
         self.design.sheets[sheet].screen
     }
 
-    /// `CONNECTION_GRAPH::GetResolvedSubgraphName`.
     pub fn resolved_subgraph_name(&self, sg: SgId) -> String {
         self.net_name_to_subgraphs
             .iter()
@@ -170,7 +167,6 @@ impl ConnectionGraph<'_> {
         }
     }
 
-    /// `SCH_CONNECTION::ConfigureFromLabel( aName ).IsBus()`.
     fn conns_is_bus_label(&self, name: &str) -> bool {
         let name = crate::sch::common::unescape_string(name);
         super::connection::parse_bus_vector(&name).is_some() || super::connection::parse_bus_group(&name).is_some()
@@ -358,7 +354,6 @@ impl ConnectionGraph<'_> {
         }
     }
 
-    /// `SCH_PIN::IsStacked`.
     pub fn is_stacked(&self, a: ItemId, b: ItemId) -> bool {
         let (ia, ib) = (&self.table.items[a], &self.table.items[b]);
         let (pa, pb) = (ia.pin.as_ref().expect("a pin item has pin data"), ib.pin.as_ref().expect("a pin item has pin data"));
@@ -369,7 +364,6 @@ impl ConnectionGraph<'_> {
             && (pa.electrical == pb.electrical || passive_or_nic(pa.electrical) || passive_or_nic(pb.electrical))
     }
 
-    /// A symbol of the screen has a pin of its unit, of type "not connected", at the point (`SCH_SYMBOL::GetPin`).
     fn nc_pin_at(&self, screen: usize, sheet: usize, point: V2) -> bool {
         self.design.screen(screen).items.iter().enumerate().any(|(index, item)| {
             let SchItem::Symbol(symbol) = item else { return false };

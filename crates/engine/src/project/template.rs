@@ -16,7 +16,6 @@ pub const METADIR: &str = "meta";
 pub const METAFILE_INFO_HTML: &str = "info.html";
 pub const METAFILE_ICON: &str = "icon.png";
 
-/// Which folder a template came from, as the selector's filter names them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Category {
@@ -43,7 +42,6 @@ fn stem(path: &Path) -> String {
     path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// `wxMatchWild` with `*` and `?`, matching the whole name.
 fn match_wild(pattern: &str, name: &str) -> bool {
     let (p, n): (Vec<char>, Vec<char>) = (pattern.chars().collect(), name.chars().collect());
     let (mut pi, mut ni, mut star, mut mark) = (0, 0, None, 0);
@@ -66,8 +64,6 @@ fn match_wild(pattern: &str, name: &str) -> bool {
     p[pi..].iter().all(|&c| c == '*')
 }
 
-/// `FILE_TRAVERSER`: the template's files and folders, with `.gitignore` rules applied, the meta folder, `.git`,
-/// `*-backups` folders, `fp-info-cache` and lock files left out.
 struct FileTraverser {
     files: Vec<(PathBuf, bool)>,
     exclude: PathBuf,
@@ -141,7 +137,6 @@ impl FileTraverser {
     }
 }
 
-/// `wxString::Replace` of every occurrence; an empty pattern replaces nothing.
 fn replace_all(text: &str, from: &str, to: &str) -> String {
     if from.is_empty() { text.to_string() } else { text.replace(from, to) }
 }
@@ -154,7 +149,6 @@ fn with_sep(path: &Path) -> String {
     s
 }
 
-/// One copy that `CreateProject` makes: the source, the destination, and whether it is a folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TemplateCopy {
     pub from: PathBuf,
@@ -163,7 +157,6 @@ pub struct TemplateCopy {
 }
 
 impl ProjectTemplate {
-    /// `PROJECT_TEMPLATE::PROJECT_TEMPLATE`, with the title from the info file and the description the selector shows.
     pub fn new(path: &Path, category: Category) -> ProjectTemplate {
         let meta = path.join(METADIR);
         let html = meta.join(METAFILE_INFO_HTML);
@@ -190,15 +183,12 @@ impl ProjectTemplate {
         self.base_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
-    /// `PROJECT_TEMPLATE::GetFileList`.
     pub fn file_list(&self) -> Vec<(PathBuf, bool)> {
         let mut sink = FileTraverser { files: Vec::new(), exclude: self.base_path.join(METADIR), git_ignores: HashMap::new() };
         sink.traverse(&self.base_path);
         sink.files
     }
 
-    /// The template file name base: the name of the `.kicad_pro` or `.pro` file, or the folder name when the
-    /// template holds projects of different names.
     fn basename(&self, files: &[(PathBuf, bool)]) -> String {
         let mut basename = String::new();
         let mut multiple = false;
@@ -212,8 +202,6 @@ impl ProjectTemplate {
         if multiple { self.prj_dir_name() } else { basename }
     }
 
-    /// The folder of an entry with the template path and the base name replaced: the folder itself for a folder
-    /// entry, the parent folder for a file.
     fn dest_dir(&self, src: &Path, is_dir: bool, new_project: &Path, basename: &str) -> PathBuf {
         let sep = std::path::MAIN_SEPARATOR_STR;
         let new_name = stem(new_project);
@@ -224,8 +212,6 @@ impl ProjectTemplate {
         PathBuf::from(replace_all(&path, &format!("{sep}{basename}-"), &format!("{sep}{new_name}-")))
     }
 
-    /// `PROJECT_TEMPLATE::GetDestinationFiles`, which the overwrite warning reads: unlike `CreateProject`, it replaces
-    /// the base name in every file name.
     pub fn destination_files(&self, new_project: &Path) -> Vec<PathBuf> {
         let files = self.file_list();
         let basename = self.basename(&files);
@@ -243,8 +229,6 @@ impl ProjectTemplate {
             .collect()
     }
 
-    /// The copies of `PROJECT_TEMPLATE::CreateProject`, with its renaming rules: drawing sheets, project libraries and
-    /// the files inside a `.pretty` folder keep their names.
     pub fn copies(&self, new_project: &Path) -> Vec<TemplateCopy> {
         let files = self.file_list();
         let basename = self.basename(&files);
@@ -272,7 +256,6 @@ impl ProjectTemplate {
             .collect()
     }
 
-    /// `PROJECT_TEMPLATE::CreateProject`. Returns the error lines; an empty list is success.
     pub fn create_project(&self, new_project: &Path) -> Vec<String> {
         let mut errors = Vec::new();
         for copy in self.copies(new_project) {
@@ -299,7 +282,6 @@ impl ProjectTemplate {
     }
 }
 
-/// A file name split at its last dot, as `wxFileName` splits name and extension.
 fn split_name(path: &Path) -> (String, String) {
     let full = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     match path.extension() {
@@ -312,7 +294,6 @@ fn decode_entities(text: &str) -> String {
     text.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
 }
 
-/// `DIALOG_TEMPLATE_SELECTOR::ExtractDescription`.
 pub fn extract_description(html: &Path) -> String {
     static RE: OnceLock<[Regex; 5]> = OnceLock::new();
     let [meta, paragraph, body, tags, space] = RE.get_or_init(|| {
@@ -346,12 +327,10 @@ pub fn extract_description(html: &Path) -> String {
     String::new()
 }
 
-/// `wxFFile` with mode `w` writes in text mode, which ends lines with CR LF on Windows.
 fn text_mode(text: &str) -> String {
     if cfg!(windows) { text.replace('\n', "\r\n") } else { text.to_string() }
 }
 
-/// `EnsureDefaultProjectTemplate`: the `default` template in `base_dir`, written when it is missing.
 pub fn ensure_default_project_template(base_dir: &Path) -> Option<PathBuf> {
     let template = base_dir.join("default");
     let meta = template.join(METADIR);
@@ -367,7 +346,6 @@ pub fn ensure_default_project_template(base_dir: &Path) -> Option<PathBuf> {
     Some(template)
 }
 
-/// The three folders that `KICAD_MANAGER_CONTROL::NewProject` hands the selector.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct TemplateFolders {
     pub user: Option<PathBuf>,
@@ -376,8 +354,6 @@ pub struct TemplateFolders {
 }
 
 impl TemplateFolders {
-    /// The user folder from `KICAD_USER_TEMPLATE_DIR`, the system folder from `KICAD10_TEMPLATE_DIR`, and the seeded
-    /// `default` template in the user templates path unless one of the other two already scans its parent.
     pub fn resolve(environment: &Environment) -> TemplateFolders {
         let resolve = |value: &str| -> Option<PathBuf> {
             let resolved = environment.expand(value, false);
@@ -395,8 +371,6 @@ impl TemplateFolders {
         TemplateFolders { user, system, default }
     }
 
-    /// `DIALOG_TEMPLATE_SELECTOR::BuildTemplateList`: user, system, browsed, then the default; sorted by title with
-    /// "Default" first.
     pub fn templates(&self, browsed: Option<&Path>) -> Vec<ProjectTemplate> {
         let mut list = Vec::new();
         scan_directory(self.user.as_deref(), Category::User, &mut list);

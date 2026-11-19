@@ -16,7 +16,6 @@ pub const OVAL_SIDE_ENDS: u32 = 1 << 4;
 pub const OVAL_CARDINAL_EXTREMES: u32 = 1 << 5;
 pub const OVAL_ALL_KEY_POINTS: u32 = 0xFF;
 
-/// `KIGEOM::ConvertToChain( const SHAPE_SEGMENT& )`: the outline of the oval, two sides and two half circles.
 pub fn convert_to_chain(oval: &ShapeSegment) -> ShapeLineChain {
     let seg = oval.get_seg();
     let perp = get_rotated(seg.b - seg.a, ANGLE_90).resize(oval.width() / 2);

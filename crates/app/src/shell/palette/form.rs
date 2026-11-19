@@ -36,14 +36,11 @@ pub struct Field {
 pub enum Outcome {
     Missing(Vec<&'static str>),
     Preview(Diff),
-    /// An export form with its arguments in order: what Enter writes.
     Ready(String),
     Invalid,
     Failed(String),
 }
 
-/// A command's arguments as the user fills them in, with the engine's verdict on the current values. A form of a
-/// KiCad dialog holds the dialog's controls, which give the arguments for the selected items.
 pub struct Form {
     pub name: &'static str,
     pub title: &'static str,
@@ -53,19 +50,15 @@ pub struct Form {
     pub outcome: Outcome,
     pub dialog: Option<&'static Dialog>,
     pub ids: Vec<String>,
-    /// The schematic document and the page number of the sheet that the schematic view shows.
     pub document: Option<String>,
     pub page: Option<String>,
     pub export: Option<Export>,
 }
 
-/// An engine query that writes files: the form of its arguments with the output file as one more field.
 pub struct Export {
     pub spec: &'static ExportSpec,
     pub path: TextEdit,
-    /// The user was told that the file exists outside the project; the next Enter replaces it.
     pub replace: bool,
-    /// What the form says before the write, such as changes that the written file will not have.
     pub notice: Option<String>,
 }
 
@@ -75,28 +68,20 @@ impl Export {
     }
 }
 
-/// An export that is an engine job and not a query: the arguments carry the job's parameter names.
 pub struct JobSpec {
     pub title: &'static str,
     pub name: &'static str,
     pub args: &'static [ArgDef],
-    /// The label of the output field, what it names, and its first value.
     pub output: &'static str,
     pub output_note: &'static str,
     pub default_output: fn(&Engine) -> Option<String>,
-    /// Something that the written files will not have, or `None`.
     pub notice: fn(&Engine) -> Option<String>,
-    /// Runs the job with the arguments (and `current_page`, the page of the sheet shown) and writes into the output; the
-    /// files written and the job's messages.
     pub run: fn(&Engine, &Value, &Path) -> Result<(Vec<String>, Vec<String>), String>,
-    /// The first file written is a project file, and the project opens.
     pub opens: bool,
-    /// What the button and the footer call the action, and what the output field shows when it is empty.
     pub verb: &'static str,
     pub placeholder: &'static str,
 }
 
-/// Whether an argument shows for the values that the form holds now.
 pub type Shown = fn(&Value, &str) -> bool;
 
 pub fn always(_: &Value, _: &str) -> bool {
@@ -107,14 +92,9 @@ pub struct ExportSpec {
     pub shown: Shown,
     pub job: Option<&'static JobSpec>,
     pub query: &'static str,
-    /// The extension of each file and the field of the query's answer that holds its text. The first file is the one that
-    /// the output path names; the others take its name with their extension.
     pub files: &'static [(&'static str, &'static str)],
-    /// The values that KiCad's dialog opens with where they differ from the argument's default.
     pub initial: &'static [(&'static str, &'static str)],
-    /// What the form says about the export, in KiCad's words for the File > Export item.
     pub about: &'static str,
-    /// The label of each argument as KiCad's dialog names the control, and the labels of the choices of an argument.
     pub labels: &'static [(&'static str, &'static str)],
     pub choices: &'static [(&'static str, &'static [&'static str])],
 }
@@ -141,7 +121,6 @@ impl Field {
         self.schema.get("enum").and_then(Value::as_array).map_or(&[], Vec::as_slice)
     }
 
-    /// A length in nanometres, which the field takes in the user's units as `UNIT_BINDER` does.
     fn is_length(&self) -> bool {
         self.kind() == Some("integer") && self.def.description.contains("nanometre")
     }
@@ -168,7 +147,6 @@ impl Field {
         matches!(self.kind(), Some("integer" | "number"))
     }
 
-    /// The argument's description, with the unit that the field takes in place of the engine's nanometres.
     fn note(&self, units: Units) -> String {
         match self.unit(units) {
             Some(unit) => self.def.description.replace("nanometres", unit),
@@ -204,8 +182,6 @@ impl Field {
         }
     }
 
-    /// The JSON value of the field, or `None` when it is empty. Text that does not convert goes to the engine as a
-    /// string, so the field shows the engine's own message.
     pub(super) fn value(&self, units: Units) -> Option<Value> {
         match &self.input {
             Input::Toggle(on) => on.map(Value::Bool),
@@ -222,7 +198,6 @@ fn is_point_list(schema: &Value) -> bool {
     schema.get("type").and_then(Value::as_str) == Some("array") && schema.pointer("/items/type").and_then(Value::as_str) == Some("integer")
 }
 
-/// A length to the nanometre in the user's units, so that a value that the dialog computes keeps its precision.
 fn exact_length(nm: i64, units: Units) -> String {
     match units {
         Units::Mm => trim_zeros(&format!("{:.6}", nm as f64 / 1e6)),
@@ -234,7 +209,6 @@ fn trim_zeros(number: &str) -> String {
     if number.contains('.') { number.trim_end_matches('0').trim_end_matches('.').to_owned() } else { number.to_owned() }
 }
 
-/// A length in the user's units, with KiCad's expression syntax and unit suffixes, in nanometres.
 fn length_nm(raw: &str, units: Units) -> Option<i64> {
     let (eda, scale) = match units {
         Units::Mm => (EdaUnits::Mm, 1e6),
@@ -322,7 +296,6 @@ impl Form {
         }
     }
 
-    /// The form of a KiCad dialog for the items that the view shows selected: each control holds KiCad's first value.
     pub fn of_dialog(s: &State, dialog: &'static Dialog) -> Option<Form> {
         let command = find_command(dialog.command)?;
         let units = s.doc.cursor.units;
@@ -346,14 +319,11 @@ impl Form {
         Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None })
     }
 
-    /// The value of each field by name; an empty field gives its first value.
     pub fn values(&self) -> Values {
         let first = |f: &Field| f.def.default.and_then(|d| serde_json::from_str(d).ok());
         self.fields.iter().filter_map(|f| Some((f.def.name.to_owned(), f.value(self.units).or_else(|| first(f))?))).collect()
     }
 
-    /// The values that `DIALOG_SHIM::SaveControlState` keeps: a length in nanometres, as `UNIT_BINDER` stores it, other
-    /// text as typed, a switch as its state, a choice as its index.
     pub fn saved(&self) -> Values {
         let saved = |f: &Field| match &f.input {
             Input::Text(edit) if f.is_length() => length_nm(edit.text.trim(), self.units).map(Value::from),
@@ -364,7 +334,6 @@ impl Form {
         self.fields.iter().filter_map(|f| Some((f.def.name.to_owned(), saved(f)?))).collect()
     }
 
-    /// `DIALOG_SHIM::LoadControlState`: a saved value of another kind leaves its field as it is.
     pub fn restore(&mut self, saved: &Values) {
         let units = self.units;
         for f in &mut self.fields {
@@ -411,8 +380,6 @@ impl Form {
         }
     }
 
-    /// Sets a text field to `text` as the user would type it, in the form's units; `false` when no text field has
-    /// that name.
     pub fn fill(&mut self, name: &str, text: &str) -> bool {
         match self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
             Some(Input::Text(edit)) => {
@@ -431,7 +398,6 @@ impl Form {
         Call { command: self.name.to_owned(), args: Value::Object(args) }
     }
 
-    /// A shown control of a dialog whose text does not convert to its number, else the dialog's own refusal.
     fn refusal(&self) -> Option<(usize, String)> {
         let dialog = self.dialog?;
         let values = self.values();
@@ -446,7 +412,6 @@ impl Form {
         Some((self.fields.iter().position(|f| f.def.name == control)?, message))
     }
 
-    /// The text field that takes focus when the form opens: the first required one that is empty, else the first.
     pub fn first_focus(&self) -> Option<String> {
         let texts = || self.fields.iter().filter(|f| matches!(f.input, Input::Text(_)));
         let empty = texts().find(|f| f.def.required && f.value(self.units).is_none());
@@ -461,7 +426,6 @@ impl Form {
     }
 }
 
-/// The document that the current view shows, as `summary` names it.
 fn current_document(s: &State) -> Option<String> {
     let design = s.engine.as_ref()?.design();
     match (s.ui.view, &s.sheets, &design.schematic) {
@@ -475,7 +439,6 @@ fn current_document(s: &State) -> Option<String> {
     }
 }
 
-/// The schematic document and the page number of the sheet that the schematic view shows.
 pub fn sheet_of(s: &State) -> (Option<String>, Option<String>) {
     match (s.ui.view, &s.sheets) {
         (View::Schematic, Some(sheets)) => (current_document(s), Some(sheets.entries[sheets.current].page.clone())),
@@ -483,8 +446,6 @@ pub fn sheet_of(s: &State) -> (Option<String>, Option<String>) {
     }
 }
 
-/// Runs the form's call through `Engine::preview_batch` and puts the engine's verdict on the form: the diff, or the
-/// error at the field it names.
 pub fn check(s: &mut State) {
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_mut()) else { return };
     if form.export.is_some() {
@@ -525,7 +486,6 @@ pub fn check(s: &mut State) {
     };
 }
 
-/// Runs the form's call. A modal dialog closes first; a modeless one stays open and checks its values again.
 pub fn apply(s: &mut State) {
     if s.palette.form.as_ref().is_some_and(|f| f.export.is_some()) {
         form_export::run(s);
@@ -551,7 +511,6 @@ pub fn apply(s: &mut State) {
     }
 }
 
-/// Enter: the dialog's default button, else the button that runs the call.
 pub fn enter(s: &mut State) {
     match s.palette.form.as_ref().and_then(|f| f.dialog).and_then(|d| Some(&d.buttons[d.default?])) {
         Some(button) => (button.press)(s),
@@ -559,7 +518,6 @@ pub fn enter(s: &mut State) {
     }
 }
 
-/// Escape: the form of a command goes back to the list; a dialog closes with the palette.
 pub fn close(s: &mut State) {
     crate::dialogs::remember(s);
     if s.palette.form.take().is_some_and(|f| f.dialog.is_some()) {
@@ -727,7 +685,6 @@ fn field_view(form: &Form, index: usize, c: &Colors) -> El {
     col().key(format!("field-{}", field.def.name)).gap(6.0).w_full().child(head).child(control).child(note)
 }
 
-/// A control of a KiCad dialog: its label beside it with KiCad's tooltip, the error under it.
 fn dialog_row(form: &Form, index: usize, help: &'static str, c: &Colors) -> El {
     let field = &form.fields[index];
     let control = match &field.input {
@@ -747,7 +704,6 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, c: &Colors) -> El {
         .children(error)
 }
 
-/// The controls that the dialog shows now, under the titles of KiCad's static boxes.
 fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
     let values = form.values();
     let mut fields = col().key("arg-fields").w_full().max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }).px(12.0).py(10.0).gap(8.0);
@@ -806,7 +762,6 @@ fn footer(form: &Form, c: &Colors) -> El {
     bar.children(others).child(row().gap(6.0).items_center().children(primary.then(enter_cap)).child(run))
 }
 
-/// The form; `room` is the height that its fields may take before they scroll.
 pub fn view(s: &State, form: &Form, room: f32) -> El {
     let c = &s.theme.c;
     let header = row()

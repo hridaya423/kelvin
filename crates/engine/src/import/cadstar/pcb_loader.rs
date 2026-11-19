@@ -26,17 +26,14 @@ const ODD_LAYER_IDS: u128 = 0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA;
 const KEY_CORE: &str = "core";
 const KEY_PREPREG: &str = "prepreg";
 
-/// `INPUT_LAYER_DESC`: a layer that the mapping callback may move.
 pub struct InputLayerDesc {
     pub name: String,
     pub permitted_layers: Lset,
     pub auto_map_layer: PcbLayerId,
 }
 
-/// `LAYER_MAPPING_HANDLER`.
 pub type LayerMappingHandler = fn(&[InputLayerDesc]) -> BTreeMap<String, PcbLayerId>;
 
-/// `PCB_IO_CADSTAR_ARCHIVE::DefaultLayerMappingCallback`: every layer keeps its automatic mapping.
 pub fn default_layer_mapping_callback(input_layers: &[InputLayerDesc]) -> BTreeMap<String, PcbLayerId> {
     let mut retval = BTreeMap::new();
     for desc in input_layers {
@@ -45,7 +42,6 @@ pub fn default_layer_mapping_callback(input_layers: &[InputLayerDesc]) -> BTreeM
     retval
 }
 
-/// `CADSTAR_PCB_ARCHIVE_LOADER`: the archive and the state of one load.
 pub struct CadstarPcbArchiveLoader {
     pub(super) a: CadstarPcbArchive,
     pub(super) layer_mapping_handler: LayerMappingHandler,
@@ -94,22 +90,18 @@ enum LogLevel {
     Warn,
 }
 
-/// `LSET::AllBoardTechMask`.
 pub(super) fn all_board_tech_mask() -> Lset {
     Lset::of(&[B_SILKS, B_MASK, B_ADHES, B_PASTE, B_CRTYD, B_FAB, F_SILKS, F_MASK, F_ADHES, F_PASTE, F_CRTYD, F_FAB])
 }
 
-/// `LSET::UserMask`.
 fn user_mask() -> Lset {
     Lset::of(&[DWGS_USER, CMTS_USER, ECO1_USER, ECO2_USER, EDGE_CUTS, MARGIN])
 }
 
-/// `LSET::AllLayersMask`.
 fn all_layers_mask() -> Lset {
     Lset::of(&(0..PCB_LAYER_ID_COUNT).map(PcbLayerId).collect::<Vec<_>>())
 }
 
-/// `LSET::Name`.
 pub(super) fn lset_name(layer: PcbLayerId) -> String {
     layer.name()
 }
@@ -155,7 +147,6 @@ impl CadstarPcbArchiveLoader {
         self.a.context.log.message(text);
     }
 
-    /// `Load`.
     pub fn load(&mut self) -> Result<()> {
         let design_limit = self.a.assignments.technology.settings.design_limit;
         let multiplier = self.a.kicad_unit_multiplier as i64;
@@ -225,7 +216,6 @@ impl CadstarPcbArchiveLoader {
         Ok(())
     }
 
-    /// `LoadLibrary`: the footprints of the library, in the order of their symdef ids.
     pub fn load_library(&mut self) -> Result<Vec<Footprint>> {
         self.library_map.clear();
         self.board = Board::default();
@@ -258,7 +248,6 @@ impl CadstarPcbArchiveLoader {
         self.a.assignments.layerdefs.layers.get(id).cloned().ok_or_else(|| IoError(format!("map::at: layer '{id}'")))
     }
 
-    /// `initStackupItem`, returning the layer name the item takes.
     fn init_stackup_item(&self, cadstar_layer: &Layer, item_index: usize, sublayer: usize, stackup: &mut Stackup) -> Option<String> {
         let item = &mut stackup.items[item_index];
         if !cadstar_layer.material_id.is_empty() {
@@ -275,7 +264,6 @@ impl CadstarPcbArchiveLoader {
         (!cadstar_layer.name.is_empty()).then(|| cadstar_layer.name.clone())
     }
 
-    /// `loadBoardStackup`.
     fn load_board_stackup(&mut self) -> Result<()> {
         let mut cadstar_board_stackup: Vec<LayerBlock> = Vec::new();
         let mut current_block = LayerBlock::new();
@@ -461,8 +449,6 @@ impl CadstarPcbArchiveLoader {
         Ok(())
     }
 
-    /// `BOARD_DESIGN_SETTINGS::SetCopperLayerCount`. `LSET::ClearCopperLayers` clears every even layer id, the 32
-    /// copper layers and the unused ids above `In30_Cu`.
     fn set_copper_layer_count(&mut self, count: i32) {
         self.board.copper_layer_count = count;
         let mut enabled = Lset(self.board.enabled_layers.0 & ODD_LAYER_IDS);
@@ -472,7 +458,6 @@ impl CadstarPcbArchiveLoader {
         self.board.enabled_layers = enabled;
     }
 
-    /// `remapUnsureLayers`.
     fn remap_unsure_layers(&mut self) {
         let mut enabled_layers = self.board.enabled_layers;
         let valid_remapping_layers = enabled_layers.or(all_board_tech_mask()).or(user_mask()).or(Lset::user_defined_layers());
@@ -504,7 +489,6 @@ impl CadstarPcbArchiveLoader {
         self.board.set_enabled_layers(enabled_layers);
     }
 
-    /// `loadDesignRules`. Only the minimum clearance reaches the board file, through the zone clearances.
     fn load_design_rules(&mut self) {
         for id in ["T_T", "C_B", "H_H"] {
             match self.a.assignments.codedefs.spacing_codes.get(id) {
@@ -546,7 +530,6 @@ impl CadstarPcbArchiveLoader {
         self.get_angle_tenth_degree(cadstar_angle) / 10.0
     }
 
-    /// `getKiCadPoint`.
     pub(super) fn get_kicad_point(&self, cadstar_point: V2) -> V2 {
         let m = self.a.kicad_unit_multiplier;
         V2::new((cadstar_point.x - self.design_center.x) * m, -(cadstar_point.y - self.design_center.y) * m)
@@ -599,7 +582,6 @@ impl CadstarPcbArchiveLoader {
         self.a.assignments.codedefs.base.hatch_codes.get(id).cloned().unwrap_or_default()
     }
 
-    /// `getHatchCodeAngle`, in degrees.
     pub(super) fn get_hatch_code_angle(&mut self, id: &str) -> EdaAngle {
         self.check_and_log_hatch_code(id);
         let hcode = self.get_hatch_code(id);
@@ -666,7 +648,6 @@ impl CadstarPcbArchiveLoader {
         self.hatchcodes_tested.insert(id.to_string());
     }
 
-    /// `getKiCadCopperLayerID` with `aDetectMaxLayer`.
     pub(super) fn get_kicad_copper_layer_id(&self, layer_num: i64) -> PcbLayerId {
         if layer_num == self.num_copper_layers as i64 {
             return B_CU;
@@ -705,12 +686,10 @@ fn user(n: i32) -> PcbLayerId {
     PcbLayerId(USER_1.0 + 2 * (n - 1))
 }
 
-/// `BOARD_STACKUP_ITEM::AddDielectricPrms`.
 fn add_dielectric_prms(item: &mut StackupItem, index: usize) {
     item.sublayers.insert(index, DielectricPrms::default());
 }
 
-/// `BOARD_STACKUP::BuildBoardThicknessFromStackup`.
 fn build_board_thickness_from_stackup(stackup: &Stackup) -> i32 {
     stackup
         .items

@@ -19,15 +19,11 @@ use crate::theme::text as ty;
 const MAX_TICK_DENSITY: f64 = 10.0;
 const MID_TICK_LENGTH_FACTOR: f64 = 1.5;
 const MAJOR_TICK_LENGTH_FACTOR: f64 = 2.5;
-/// `minorTickLen` of `RULER_ITEM::ViewDraw`, in pixels.
 const MINOR_TICK: f64 = 5.0;
-/// The horizontal gap between the cursor and the readout, in pixels.
 const TEXT_OFFSET: f32 = 15.0;
 const LINE_PITCH: f32 = 16.0;
 const DRAG_SLOP: f32 = 4.0;
 
-/// The state of the tool loop: `originSet`, the two points of `TWO_POINT_GEOMETRY_MANAGER`, and whether the ruler
-/// shows. The ruler stays after a measurement ends, until the next one starts.
 #[derive(Default)]
 pub struct Measure {
     origin_set: bool,
@@ -43,7 +39,6 @@ impl Measure {
         self.origin_set
     }
 
-    /// `cleanup`.
     pub fn cancel(&mut self) {
         self.visible = false;
         self.origin_set = false;
@@ -69,7 +64,6 @@ fn snap(s: &mut State, point: [f32; 2], mods: Mods) -> V2 {
     pos
 }
 
-/// The motion with the origin set: the end follows the cursor, or its 45-degree projection while Shift is held.
 fn set_end(m: &mut Measure, at: V2, mods: Mods) {
     if !m.origin_set {
         return;
@@ -78,8 +72,6 @@ fn set_end(m: &mut Measure, at: V2, mods: Mods) {
     m.visible = true;
 }
 
-/// A click or the start of a drag sets the origin; the second click, or the release after a drag, ends the
-/// measurement.
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     let at = snap(s, [d.x, d.y], mods);
     let Some(super::Active::Measure(m)) = s.tools.active.as_mut() else { return };
@@ -112,7 +104,6 @@ pub(super) fn units(s: &State) -> EdaUnits {
     }
 }
 
-/// `DimensionLabel`.
 pub fn dimension_label(prefix: &str, value: f64, units: EdaUnits, include_units: bool) -> String {
     let user = to_user_unit(&PCB_IU_SCALE, units, value);
     let number = match units {
@@ -127,7 +118,6 @@ pub fn dimension_label(prefix: &str, value: f64, units: EdaUnits, include_units:
     format!("{prefix}{number}{unit}")
 }
 
-/// `RULER_ITEM::GetDimensionStrings`.
 pub fn dimension_strings(origin: V2, end: V2, units: EdaUnits) -> [String; 4] {
     let (dx, dy) = (f64::from(end.x - origin.x), f64::from(end.y - origin.y));
     let angle = -dy.atan2(dx).to_degrees();
@@ -139,7 +129,6 @@ pub fn dimension_strings(origin: V2, end: V2, units: EdaUnits) -> [String; 4] {
     ]
 }
 
-/// `getTickFormatForScale`: the tick spacing in internal units, the major step and the mid step.
 pub fn tick_format(pixels_per_iu: f64, units: EdaUnits) -> (f64, i32, i32) {
     const FORMATS: [(f64, i32, i32); 3] = [(2.0, 10, 5), (2.0, 5, 0), (2.5, 2, 0)];
     let mut space = if matches!(units, EdaUnits::Mils | EdaUnits::Inch) { 2.54 } else { 1.0 };
@@ -151,7 +140,6 @@ pub fn tick_format(pixels_per_iu: f64, units: EdaUnits) -> (f64, i32, i32) {
     (space, FORMATS[format].1, FORMATS[format].2)
 }
 
-/// The ruler, its ticks and tick labels, the readout beside the cursor, and the snap marker.
 pub fn overlay(s: &State, m: &Measure) -> Vec<El> {
     let c = &s.theme.c;
     let mut out = Vec::new();
@@ -212,7 +200,6 @@ pub fn overlay(s: &State, m: &Measure) -> Vec<El> {
     out
 }
 
-/// `DrawTextNextToCursor` in the quadrant that `RULER_ITEM::ViewDraw` picks: away from the origin, and on the screen.
 pub(super) fn readout(s: &State, strings: Vec<String>, origin: V2, end: V2, at: [f32; 2]) -> El {
     let c = &s.theme.c;
     let width = 132.0;

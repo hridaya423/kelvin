@@ -1,8 +1,3 @@
-//! Differential test of the Rust libtess port against the GLU tessellator of Windows (glu32.dll), which kicad-cli
-//! calls through utils/idftools/vrml_layer.cpp.
-//!
-//! Usage: glu-oracle [--cases N] [--first K] [--seed S] [--verbose]
-
 use std::ffi::c_void;
 
 use kelvin_engine::pcb::export::vrml::libtess::{Data, PrimitiveKind, Tesselator, WindingRule};

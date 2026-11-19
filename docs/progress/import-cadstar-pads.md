@@ -58,6 +58,7 @@ Decisions of part A:
 
 ## Done
 
+- CADSTAR PCB archive as a footprint library (lane round 2, 2026-11-19): `PCB_IO_CADSTAR_ARCHIVE` reads a `.cpa` file as a library too (`CanReadLibrary` is the extension and header check of `CanReadBoard`; `FootprintEnumerate` and `FootprintLoad` go through `ensureLoadedLibrary` and `LoadLibrary`). Its row in `LIBRARY_PLUGINS` comes before Eagle, in registry order. `pcb_io::load_library` now sends the loader's wxLog messages to a log, as `ensureLoadedLibrary` does on its first load, and no longer fills render caches: `ConvertLibrary` fills them as each footprint is saved. `cargo xtask import-compare cadstar` on `bc2fd3ad`: equal 6 of 6 (3 boards; 3 libraries: `lib/footprint-with-thermal-pad.cpa` gives its 1 footprint, and the two `route_offset` board archives fail to convert in both tools with "Unable to convert library" on stdout and exit code 2). `import-qa-cadstar` 0 failures.
 - CADSTAR PCB: the archive parser (`archive*.rs`, `pcb_parser.rs`, `pcb_layout.rs`), the board loader (`pcb_loader.rs` for the stackup, layers, rules and getters, plus `pcb_loader_draw.rs`, `pcb_loader_layout.rs`, `pcb_loader_footprints.rs`, `pcb_loader_nets.rs`), and the plugin entry `pcb_io.rs`.
 - The shared importer table (`import/common/pcbnew_jobs_handler.rs`) has a CADSTAR row. `ImportPlugin::load_board` now also takes a sink for wxLog lines, which the job prints on stderr as kicad-cli does. The Eagle row passes through `load_eagle`, which logs nothing.
 - `FoundFont::name` in `font/fontconfig.rs`, for the substitution message.

@@ -176,6 +176,7 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
         SchematicFormat::Eagle => (existing(input.with_extension("sch")), existing(input.with_extension("brd")), ".sch or .brd"),
         SchematicFormat::Cadstar => (existing(input.with_extension("csa")), None, ".csa"),
         SchematicFormat::Pads => (find_related_pads_files(input).schematic_file, None, "PADS Logic schematic"),
+        SchematicFormat::Altium => (existing(input.to_path_buf()), None, ".SchDoc"),
     };
     if schematic.is_none() && board.is_none() {
         return Err(CommandError::Refused(format!("'{}' has no {kind} file of its name.", input.display())));
@@ -191,7 +192,7 @@ pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path,
     create_new_project(&project_file, false, &Environment::from_process()).map_err(refused)?;
     let cache = cache_nickname(&project_name);
 
-    let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, &cache)).transpose()?;
+    let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, if format == SchematicFormat::Eagle { &cache } else { "" })).transpose()?;
     let board = board_input.map(|file| import_board(&file, &project_file, &project_name, &cache)).transpose()?;
 
     let mut log: Vec<String> = Vec::new();

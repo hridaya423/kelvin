@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::import::altium::sch_file as altium_load;
 use crate::import::cadstar::sch_load as cadstar_load;
 use crate::import::common::wx_log::WxLog;
 use crate::import::eagle::sch_io_eagle;
@@ -29,6 +30,7 @@ pub(super) enum SchematicFormat {
     Eagle,
     Cadstar,
     Pads,
+    Altium,
 }
 
 impl SchematicFormat {
@@ -37,6 +39,7 @@ impl SchematicFormat {
             "eagle" => Some(SchematicFormat::Eagle),
             "cadstar" => Some(SchematicFormat::Cadstar),
             "pads" => Some(SchematicFormat::Pads),
+            "altium" => Some(SchematicFormat::Altium),
             _ => None,
         }
     }
@@ -73,6 +76,17 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, l
                 library: Some((imported.library_name, imported.library)),
                 text_variables: imported.text_vars.into_iter().collect(),
                 bus_aliases: imported.bus_aliases.into_iter().collect(),
+                subpart_id_separator: None,
+            })
+        }
+        SchematicFormat::Altium => {
+            let imported = altium_load::load_schematic_file(input, dir, project_name, log)?;
+            Ok(Loaded {
+                sheet_names: vec![String::new()],
+                schematic: imported.schematic,
+                library: None,
+                text_variables: Vec::new(),
+                bus_aliases: Vec::new(),
                 subpart_id_separator: None,
             })
         }
@@ -172,6 +186,9 @@ pub(super) fn import_schematic(
 
     let mut files = Vec::new();
     for (index, loaded) in schematic.screens.iter().enumerate() {
+        if loaded.file.as_os_str().is_empty() {
+            continue;
+        }
         write(&loaded.file, &write_screen(&loaded.screen, &schematic.save_context(index)))?;
         files.push(loaded.file.clone());
     }

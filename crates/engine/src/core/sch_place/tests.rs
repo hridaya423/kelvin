@@ -1,0 +1,105 @@
+// Cases for DrawTable, DrawRuleArea and PlaceImage, derived from eeschema/tools/sch_drawing_tools.cpp,
+// rule_area_create_helper.cpp and common/preview_items/polygon_geom_manager.cpp of KiCad 10.0.8, which no gate reaches
+// because kicad-cli draws nothing.
+
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+
+use crate::geom::V2;
+use crate::sch::common::LineStyle;
+use crate::sch::screen::SchItem;
+
+use super::super::{Call, Engine};
+
+const G: i32 = 12_700;
+
+fn dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("kelvin-sch-place-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn engine(dir: &std::path::Path) -> Engine {
+    let file = dir.join("t.kicad_sch");
+    std::fs::write(
+        &file,
+        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+         (uuid \"cccccccc-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (embedded_fonts no))\n",
+    )
+    .unwrap();
+    Engine::open(&file).unwrap()
+}
+
+fn run(engine: &mut Engine, command: &str, mut args: Value) -> Result<(), String> {
+    args["document"] = json!("t.kicad_sch");
+    engine.apply_batch(&[Call { command: command.to_string(), args }]).map(|_| ()).map_err(|error| format!("{error:?}"))
+}
+
+fn nm(iu: i32) -> i64 {
+    i64::from(iu) * 100
+}
+
+fn added(engine: &Engine) -> SchItem {
+    let design = engine.design();
+    design.screen(design.documents()[0]).items.last().cloned().unwrap()
+}
+
+#[test]
+fn table_cells_follow_the_cursor_on_the_grid() {
+    let mut engine = engine(&dir("table"));
+    let end = [nm(3 * 15 * G + 1_000), nm(4 * G)];
+    run(&mut engine, "table.add", json!({ "start": [nm(G), nm(G)], "end": [nm(G) + end[0], nm(G) + end[1]], "cells": ["A", "B"] })).unwrap();
+    let SchItem::Table(table) = added(&engine) else { panic!("a table") };
+    assert_eq!((table.column_count, table.row_count()), (3, 2));
+    assert!(table.column_widths.values().all(|&width| width == 15 * G));
+    assert!(table.row_heights.values().all(|&height| height == 2 * G));
+    let texts: Vec<&str> = table.cells.iter().map(|cell| cell.text.text.as_str()).collect();
+    assert_eq!(texts, vec!["A", "B", "", "", "", ""]);
+    assert_eq!((table.cells[4].start, table.cells[4].end), (V2::new(G + 15 * G, 3 * G), V2::new(G + 30 * G, 5 * G)));
+    assert_eq!((table.border_stroke.width, table.border_stroke.style), (0, LineStyle::Solid));
+    assert_eq!(table.separators_stroke.style, LineStyle::Solid);
+    assert!(run(&mut engine, "table.add", json!({ "start": [0, 0], "end": [0, 0], "cells": ["A", "B"] })).is_err());
+}
+
+fn rule_area(name: &str, points: &[(i32, i32)]) -> Result<Vec<V2>, String> {
+    let mut engine = engine(&dir(name));
+    let points: Vec<[i64; 2]> = points.iter().map(|&(x, y)| [nm(x * G), nm(y * G)]).collect();
+    run(&mut engine, "rule_area.add", json!({ "points": points }))?;
+    let SchItem::RuleArea(area) = added(&engine) else { panic!("a rule area") };
+    assert_eq!((area.polyline.stroke.width, area.polyline.stroke.style), (0, LineStyle::Dash));
+    Ok(area.polyline.points)
+}
+
+fn grid_points(points: &[(i32, i32)]) -> Vec<V2> {
+    points.iter().map(|&(x, y)| V2::new(x * G, y * G)).collect()
+}
+
+#[test]
+fn rule_area_closes_on_its_first_corner_with_45_degree_bends() {
+    let outline = rule_area("rule-close", &[(0, 0), (10, 0), (14, 10), (0, 0)]).unwrap();
+    assert_eq!(outline, grid_points(&[(0, 0), (10, 0), (14, 4), (14, 10), (10, 10)]));
+}
+
+#[test]
+fn rule_area_ends_on_a_double_click() {
+    let outline = rule_area("rule-double", &[(0, 0), (10, 0), (10, 10)]).unwrap();
+    assert_eq!(outline, grid_points(&[(0, 0), (10, 0), (10, 10)]));
+    assert!(rule_area("rule-short", &[(0, 0), (10, 0)]).is_err());
+    assert!(rule_area("rule-after", &[(0, 0), (10, 0), (10, 10), (0, 0), (5, 5)]).is_err());
+}
+
+#[test]
+fn image_keeps_the_png_bytes() {
+    let dir = dir("image");
+    let mut engine = engine(&dir);
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
+    png.extend_from_slice(b"IHDR");
+    png.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    std::fs::write(dir.join("i.png"), &png).unwrap();
+    std::fs::write(dir.join("i.txt"), b"not an image").unwrap();
+    run(&mut engine, "image.add", json!({ "file": "i.png", "at": [nm(G), nm(2 * G)] })).unwrap();
+    let SchItem::Bitmap(bitmap) = added(&engine) else { panic!("an image") };
+    assert_eq!((bitmap.position, bitmap.data, bitmap.ppi, bitmap.scale), (V2::new(G, 2 * G), png, 300, 1.0));
+    assert!(run(&mut engine, "image.add", json!({ "file": "i.txt", "at": [0, 0] })).is_err());
+}

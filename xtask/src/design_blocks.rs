@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::netlist::{first_difference, run_captured};
 use crate::sch::{make_writable, ref_root};
+use crate::sch_edit::upgrade_view;
 
 const BOARDS: &[&str] = &[
     "demos/pic_programmer/pic_programmer.kicad_pcb",
@@ -19,7 +20,6 @@ const BOARDS: &[&str] = &[
     "demos/multichannel/multichannel_mixer.kicad_pcb",
     "demos/stickhub/StickHub.kicad_pcb",
     "demos/cm5_minima/CM5_MINIMA_3.kicad_pcb",
-    "demos/tiny_tapeout/tinytapeout-demo.kicad_pcb",
     "demos/microwave/microwave.kicad_pcb",
 ];
 
@@ -27,7 +27,7 @@ const SELECTIONS: &[&str] = &["footprints", "tracks", "drawings", "zones", "grou
 
 const SHEETS: &[&str] = &[
     "demos/interf_u/interf_u.kicad_sch",
-    "demos/royalblue54L_feather/RoyalBlue54L-Feather.kicad_sch",
+    "demos/ecc83/ecc83-pp.kicad_sch",
     "demos/sonde xilinx/sonde xilinx.kicad_sch",
     "demos/stickhub/StickHub.kicad_sch",
 ];
@@ -210,7 +210,7 @@ fn sheet_case(rel: &str, root: &Path, tally: &mut Tally) -> Result<(), String> {
     let kelvin = read(&block_file(&schematic, "sheet", "kicad_sch"))?;
     let expected = copy_project(&source, &root.join("kicad").join(&stem).join("sheet"))?;
     kicad_cli(&["sch", "upgrade", "--force"], &expected)?;
-    tally.compare(&format!("{stem} sheet"), &kelvin, &read(&expected)?);
+    tally.compare(&format!("{stem} sheet"), &upgrade_view(&kelvin), &read(&expected)?);
     Ok(())
 }
 

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 qa/tests/spice/test_netlist_exporter_spice.cpp, test_netlist_exporter_spice.h and
 // test_sim_regressions.cpp as a gate, with a corpus comparison of simulation results.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -194,13 +195,153 @@ fn ngspice() -> Ngspice {
     Ngspice::locate().unwrap_or_else(|error| panic!("{error}"))
 }
 
-/// `TEST_NETLIST_EXPORTER_FIXTURE::WriteNetlist`: the export must succeed without a message.
+/// `TEST_NETLIST_EXPORTER_FIXTURE::WriteNetlist`: the export must succeed without a message. KiCad's fixture opens a
+/// schematic that has no project file in a new project beside it; Kelvin's loader, as `kicad-cli`, resolves the
+/// paths of such a schematic against the working directory, so the export runs in the schematic's directory.
 fn write_netlist(file: &Path, options: u32) -> Result<String, String> {
-    with_netlist(file, |netlist| {
+    let previous = env::current_dir().map_err(|e| e.to_string())?;
+    if !file.with_extension("kicad_pro").exists() {
+        env::set_current_dir(file.parent().ok_or("a schematic has a directory")?).map_err(|e| e.to_string())?;
+    }
+    let result = with_netlist(file, |netlist| {
         let mut exporter = SpiceExporter::new(netlist, false);
         let text = exporter.write_netlist(options);
         if exporter.reporter.has_message() { Err(exporter.reporter.text()) } else { Ok(text) }
-    })
+    });
+    env::set_current_dir(previous).map_err(|e| e.to_string())?;
+    result
+}
+
+/// The `.include` paths of a netlist that name IBIS cache files.
+fn ibis_cache_includes(netlist: &str) -> Vec<PathBuf> {
+    netlist
+        .lines()
+        .filter_map(|line| line.strip_prefix(".include \"")?.strip_suffix('"'))
+        .map(PathBuf::from)
+        .filter(|path| path.extension().is_some_and(|e| e == "cache") && path.parent().and_then(Path::file_name).is_some_and(|d| d == "ibis"))
+        .collect()
+}
+
+fn oracle_root() -> PathBuf {
+    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"))
+}
+
+/// KiCad's IBIS cache files of a schematic: `sch export netlist --format spice` on a private copy of the schematic,
+/// its project and the IBIS files beside it, with `KICAD_CACHE_HOME` set. Made on first use under
+/// `KELVIN_ORACLE/sim/ibis-cache/<schematic path without extension>` for a corpus file, else in `kicad-cache` beside
+/// the schematic.
+fn kicad_ibis_cache(root: &Path) -> Result<PathBuf, String> {
+    let out = match root.strip_prefix(ref_root().join("kicad")) {
+        Ok(relative) => oracle_root().join("sim/ibis-cache").join(relative.with_extension("")),
+        Err(_) => root.with_file_name("kicad-cache"),
+    };
+    if out.is_dir() {
+        return Ok(out);
+    }
+    let io = |e: std::io::Error| e.to_string();
+    let work = env::temp_dir().join(format!("kelvin-ibis-oracle-{}", std::process::id()));
+    let project = work.join("project");
+    fs::create_dir_all(&project).map_err(io)?;
+    let dir = root.parent().ok_or("a schematic has a directory")?;
+    for entry in fs::read_dir(dir).map_err(io)?.flatten() {
+        let path = entry.path();
+        if path == root || path == root.with_extension("kicad_pro") || path.extension().is_some_and(|e| e == "ibs") {
+            fs::copy(&path, project.join(entry.file_name())).map_err(io)?;
+        }
+    }
+    let cache = work.join("cache");
+    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
+    let mut command = std::process::Command::new(cli);
+    command.args(["sch", "export", "netlist", "--format", "spice", "--output"]).arg(work.join("kicad.spice"));
+    command.arg(project.join(root.file_name().ok_or("a schematic has a name")?)).env("KICAD_CACHE_HOME", &cache).current_dir(&project);
+    let report = super::netlist::run_captured(&mut command, &work.join("kicad.log"), Duration::from_secs(180));
+    let produced = cache.join(if cfg!(any(windows, target_os = "macos")) { "KiCad" } else { "kicad" }).join("10.0/ibis");
+    let result = match report {
+        Some((true, _)) if produced.is_dir() => fs::create_dir_all(&out).map_err(io).and_then(|()| {
+            for entry in fs::read_dir(&produced).map_err(io)?.flatten() {
+                fs::copy(entry.path(), out.join(entry.file_name())).map_err(io)?;
+            }
+            Ok(out)
+        }),
+        other => Err(format!("kicad-cli failed: {other:?}")),
+    };
+    let _ = fs::remove_dir_all(&work);
+    result
+}
+
+/// A copy of the IBIS demo whose symbols use `ibis_v5_1.ibs`, under `KELVIN_ORACLE/sim/ibis-writers`: the drivers on
+/// pin B1 (model AC40, two waveform pairs, so the Ku and Kd extraction runs ngspice), the device on pin B2 (model
+/// DQ40_ODT40, with a dynamic clamp submodel).
+fn ibis_writers_project() -> Result<PathBuf, String> {
+    let dir = oracle_root().join("sim/ibis-writers");
+    let root = dir.join("ibis.kicad_sch");
+    if root.exists() {
+        return Ok(root);
+    }
+    let io = |e: std::io::Error| e.to_string();
+    let demo = ref_root().join("kicad/demos/simulation/ibis");
+    let mut text = fs::read_to_string(demo.join("ibis.kicad_sch")).map_err(io)?;
+    for (name, old, new) in [
+        ("Sim.Library", "ibis_v1_1.ibs", "ibis_v5_1.ibs"),
+        ("Sim.Ibis.Pin", "4", "B1"),
+        ("Sim.Ibis.Model", "Output", "AC40"),
+        ("Sim.Ibis.Pin", "3", "B2"),
+        ("Sim.Ibis.Model", "Input", "DQ40_ODT40"),
+    ] {
+        text = text.replace(&format!("(property \"{name}\" \"{old}\""), &format!("(property \"{name}\" \"{new}\""));
+    }
+    fs::create_dir_all(&dir).map_err(io)?;
+    fs::copy(demo.join("ibis.kicad_pro"), dir.join("ibis.kicad_pro")).map_err(io)?;
+    fs::copy(eeschema_data().join("ibis_v5_1.ibs"), dir.join("ibis_v5_1.ibs")).map_err(io)?;
+    fs::write(&root, text).map_err(io)?;
+    Ok(root)
+}
+
+/// KiCad's netlist with its IBIS includes moved to KiCad's own cache files.
+fn with_kicad_ibis_cache(root: &Path, netlist: &str) -> Result<String, String> {
+    if ibis_cache_includes(netlist).is_empty() {
+        return Ok(netlist.to_string());
+    }
+    let cache = kicad_ibis_cache(root)?;
+    let mut text = String::new();
+    for line in netlist.split_inclusive('\n') {
+        match ibis_cache_includes(line).first().and_then(|path| path.file_name()) {
+            Some(name) => text += &format!(".include \"{}\"\n", cache.join(name).to_string_lossy().replace('\\', "/")),
+            None => text += line,
+        }
+    }
+    Ok(text)
+}
+
+/// The IBIS cache files that Kelvin's netlists include, against KiCad's.
+#[derive(Default)]
+struct IbisTally {
+    equal: usize,
+    different: Vec<String>,
+}
+
+impl IbisTally {
+    fn compare(&mut self, root: &Path, netlist: &str) {
+        let includes = ibis_cache_includes(netlist);
+        if includes.is_empty() {
+            return;
+        }
+        let name = root.strip_prefix(ref_root().join("kicad")).unwrap_or(root).to_string_lossy().replace('\\', "/");
+        let cache = match kicad_ibis_cache(root) {
+            Ok(cache) => cache,
+            Err(error) => return self.different.push(format!("{name}: {error}")),
+        };
+        for include in includes {
+            let file_name = include.file_name().unwrap_or_default();
+            let kelvin = fs::read(&include).unwrap_or_default();
+            let kicad = fs::read(cache.join(file_name)).unwrap_or_default();
+            if kelvin == kicad && !kicad.is_empty() {
+                self.equal += 1;
+            } else {
+                self.different.push(format!("{name}: {}", file_name.to_string_lossy()));
+            }
+        }
+    }
 }
 
 /// `TEST_NETLIST_EXPORTER_SPICE_FIXTURE::CompareNetlists`: the netlist runs with KiCad's test commands.
@@ -259,8 +400,10 @@ fn test_op_point(results: &SimResults, reference: f64, name: &str, max_rel_error
     Vec::new()
 }
 
-fn run_case(ngspice: &Ngspice, case: &Case) -> Result<usize, Vec<String>> {
-    let netlist = write_netlist(&eeschema_data().join(&case.file), case.options).map_err(|e| vec![format!("export: {e}")])?;
+fn run_case(ngspice: &Ngspice, case: &Case, ibis: &mut IbisTally) -> Result<usize, Vec<String>> {
+    let file = eeschema_data().join(&case.file);
+    let netlist = write_netlist(&file, case.options).map_err(|e| vec![format!("export: {e}")])?;
+    ibis.compare(&file, &netlist);
     let results = run_test_netlist(ngspice, &netlist).map_err(|e| vec![e])?;
     let mut failures = Vec::new();
     let mut points = 0;
@@ -333,7 +476,7 @@ fn run_workbook(netlist: &Netlist, ngspice: &Ngspice) -> Result<Vec<String>, Str
     }
     let mut lines = Vec::new();
     for index in 0..workbook.tabs.len() {
-        let run = workbook.run_tab(netlist, ngspice, index, &[], &[], Some(TIMEOUT)).map_err(|error| error.0)?;
+        let run = workbook.run_tab(netlist, ngspice, index, &[], &[], &[], Some(TIMEOUT)).map_err(|error| error.0)?;
         let kept = workbook.tabs[index].plot.as_ref().map_or(0, |plot| plot.traces.len());
         let measurements: Vec<String> = workbook.tabs[index]
             .plot
@@ -489,15 +632,54 @@ struct VectorTally {
     identical: usize,
     close: usize,
     converged: usize,
+    unrepeatable: usize,
     different: Vec<String>,
+}
+
+impl VectorTally {
+    fn add(&mut self, other: VectorTally) {
+        self.identical += other.identical;
+        self.close += other.close;
+        self.converged += other.converged;
+        self.unrepeatable += other.unrepeatable;
+        self.different.extend(other.different);
+    }
+}
+
+fn flat(data: &Data) -> Vec<f64> {
+    match data {
+        Data::Real(values) => values.clone(),
+        Data::Complex(values) => values.iter().flat_map(|&(re, im)| [re, im]).collect(),
+    }
+}
+
+/// The vectors of the current plot whose values differ between two runs of one netlist. ngspice-46 seeds a TRNOISE
+/// source from the clock, whatever `setseed` and `.options seed` say, so two runs of KiCad's own netlist differ there.
+fn unrepeatable_vectors(first: &SimResults, second: &SimResults) -> BTreeSet<String> {
+    let (Some(first), Some(second)) = (first.plot(&first.current_plot), second.plot(&second.current_plot)) else {
+        return BTreeSet::new();
+    };
+    first
+        .raw
+        .vectors
+        .iter()
+        .filter(|vector| {
+            second.raw.vectors.iter().find(|other| other.name == vector.name).is_none_or(|other| {
+                let (a, b) = (flat(&vector.data), flat(&other.data));
+                a.len() != b.len() || a.iter().zip(&b).any(|(x, y)| x.to_bits() != y.to_bits())
+            })
+        })
+        .map(|vector| vector.name.clone())
+        .collect()
 }
 
 const NGSPICE_RELTOL: f64 = 1e-3;
 const NGSPICE_ABSTOL: f64 = 1e-12;
 
 /// Every vector of the current plot of two runs, compared by name: bit-identical, within 1e-9 relative, within the
-/// default convergence tolerances of ngspice (`reltol`, `abstol`), or different.
-fn compare_results(kicad: &SimResults, kelvin: &SimResults, tally: &mut VectorTally) -> bool {
+/// default convergence tolerances of ngspice (`reltol`, `abstol`), or different; a vector of `unrepeatable` is counted
+/// apart.
+fn compare_results(kicad: &SimResults, kelvin: &SimResults, unrepeatable: &BTreeSet<String>, tally: &mut VectorTally) -> bool {
     let (Some(expected), Some(actual)) = (kicad.plot(&kicad.current_plot), kelvin.plot(&kelvin.current_plot)) else {
         tally.different.push("no current plot".to_string());
         return false;
@@ -513,14 +695,10 @@ fn compare_results(kicad: &SimResults, kelvin: &SimResults, tally: &mut VectorTa
     }
     for vector in &expected.raw.vectors {
         let other = actual.raw.vectors.iter().find(|v| v.name == vector.name).expect("same names");
-        let flat = |data: &Data| -> Vec<f64> {
-            match data {
-                Data::Real(values) => values.clone(),
-                Data::Complex(values) => values.iter().flat_map(|&(re, im)| [re, im]).collect(),
-            }
-        };
         let (a, b) = (flat(&vector.data), flat(&other.data));
-        if a.len() != b.len() {
+        if unrepeatable.contains(&vector.name) {
+            tally.unrepeatable += 1;
+        } else if a.len() != b.len() {
             tally.different.push(format!("{}: {} points against {}", vector.name, a.len(), b.len()));
             same = false;
         } else if a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()) {
@@ -546,8 +724,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
 
     let (mut passed, mut failed, mut points) = (0, 0, 0);
     let (mut disabled_passed, mut disabled_failed) = (0, 0);
+    let mut ibis = IbisTally::default();
     for case in cases().iter().filter(|case| filter.is_none_or(|f| case.name.contains(f))) {
-        let outcome = run_case(&ngspice, case);
+        let outcome = run_case(&ngspice, case, &mut ibis);
         match (&outcome, case.enabled_in_kicad) {
             (Ok(count), true) => {
                 passed += 1;
@@ -622,6 +801,15 @@ pub fn compare(args: &[&str]) -> ExitCode {
             println!("DIFF {name}: Kelvin export failed: {}", kelvin.err().unwrap_or_default());
             continue;
         };
+        ibis.compare(root, &kelvin_netlist);
+        let kicad_netlist = match with_kicad_ibis_cache(root, &kicad_netlist) {
+            Ok(netlist) => netlist,
+            Err(error) => {
+                different_runs += 1;
+                println!("DIFF {name}: KiCad's IBIS cache: {error}");
+                continue;
+            }
+        };
         match full {
             Ok(lines) => {
                 simulated += 1;
@@ -632,17 +820,27 @@ pub fn compare(args: &[&str]) -> ExitCode {
             Err(error) => frame_failed.push(format!("{name}: {}", error.lines().next().unwrap_or_default())),
         }
         let expected = run_project_netlist(&ngspice, root, &kicad_netlist, compatibility.clone());
-        let actual = run_project_netlist(&ngspice, root, &kelvin_netlist, compatibility);
+        let actual = run_project_netlist(&ngspice, root, &kelvin_netlist, compatibility.clone());
         match (expected, actual) {
             (Ok(expected), Ok(actual)) if expected.plots.is_empty() && actual.plots.is_empty() => both_failed.push(name),
             (Ok(expected), Ok(actual)) => {
-                let before = tally.different.len();
-                if compare_results(&expected, &actual, &mut tally) {
+                let mut project = VectorTally::default();
+                let mut same = compare_results(&expected, &actual, &BTreeSet::new(), &mut project);
+                if !same && let Ok(again) = run_project_netlist(&ngspice, root, &kicad_netlist, compatibility) {
+                    let unrepeatable = unrepeatable_vectors(&expected, &again);
+                    if !unrepeatable.is_empty() {
+                        println!("UNREPEATABLE {name}: {}", unrepeatable.iter().cloned().collect::<Vec<_>>().join(", "));
+                        project = VectorTally::default();
+                        same = compare_results(&expected, &actual, &unrepeatable, &mut project);
+                    }
+                }
+                if same {
                     same_runs += 1;
                 } else {
                     different_runs += 1;
-                    println!("DIFF {name}: {}", tally.different[before..].join("; "));
+                    println!("DIFF {name}: {}", project.different.join("; "));
                 }
+                tally.add(project);
             }
             (Err(e), _) | (_, Err(e)) => {
                 different_runs += 1;
@@ -657,17 +855,29 @@ pub fn compare(args: &[&str]) -> ExitCode {
         println!("SIM-FAIL {line}");
     }
     println!(
-        "corpus: {same_runs} projects with equal results ({} vectors identical, {} within 1e-9, {} within ngspice tolerances), \
-         {different_runs} different, {} without a plot from either netlist, {} without a KiCad netlist ({}); simulator on \
+        "corpus: {same_runs} projects with equal results ({} vectors identical, {} within 1e-9, {} within ngspice tolerances, \
+         {} that two runs of KiCad's netlist give differently), {different_runs} different, {} without a plot from either netlist, {} without a KiCad netlist ({}); simulator on \
          the project's workbook: {simulated} ran every tab, {} failed",
         tally.identical,
         tally.close,
         tally.converged,
+        tally.unrepeatable,
         both_failed.len(),
         no_oracle.len(),
         no_oracle.join(", "),
         frame_failed.len()
     );
     gate_failed |= different_runs > 0;
+    if filter.is_none_or(|f| "ibis-writers".contains(f)) {
+        match ibis_writers_project().and_then(|root| write_netlist(&root, OPTION_SIM_COMMAND).map(|netlist| (root, netlist))) {
+            Ok((root, netlist)) => ibis.compare(&root, &netlist),
+            Err(error) => ibis.different.push(format!("ibis-writers: {error}")),
+        }
+    }
+    for line in &ibis.different {
+        println!("DIFF IBIS cache {line}");
+    }
+    println!("IBIS cache files: {} equal to KiCad's, {} different", ibis.equal, ibis.different.len());
+    gate_failed |= !ibis.different.is_empty();
     if gate_failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }

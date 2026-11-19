@@ -4,6 +4,7 @@ pub mod behavioral;
 pub mod generator;
 pub mod ibis;
 pub mod ideal;
+pub mod kibis;
 pub mod infer;
 pub mod l_mutual;
 pub mod library;
@@ -48,6 +49,7 @@ impl std::error::Error for SimError {}
 pub enum Severity {
     Undefined,
     Info,
+    Action,
     Warning,
     Error,
 }

@@ -118,6 +118,19 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-19 17:20, "lane takeover" (rule 18), model `claude-sonnet-5-5`, branch `t3/resume-views-lane`. Merge of
+  `t3/views-lane-implementation` (`332099df`): clean (docs only: `lane-views.md`, `12-programs.md`). Uncommitted work of
+  the old worktree `t3-6082f006-59bb28833962ce46`, 8 entries, all brought in and committed (`b019c0b1`) after a
+  read against `eda_3d_viewer_settings.cpp`, `appearance_controls_3D.cpp`, `board_adapter.cpp` and
+  `pcbnew_jobs_handler.cpp` (`JobExportRender`): `eda_3d_viewer_settings.rs` (`LAYER_PRESET_3D`, the layer names and
+  the JSON form of `PARAM_LAYER_PRESET_3D`, `FindPreset`), `board_adapter.rs` (`GetDefaultColors`,
+  `GetDefaultVisibleLayers`, `GetLayerColors` with presets, `SetLayerColors`, the preset branch of `GetVisibleLayers`,
+  the plot-settings text flags), `settings/tests.rs` (the preset test), `cli/pcb_render.rs` and `cli/misc.rs` (the
+  user's `3d_viewer.json` and theme, the preset in the job, `legacy colors` without stackup colours),
+  `xtask/src/render3d.rs` and `main.rs` (gate `render3d-compare-presets`; `main.rs` applied by hand: `dev` has more
+  rows) and `xtask/fixtures/render3d/presets/3d_viewer.json`. Every line matched the C++ except none needed a change.
+  Checks: `cargo check --all-targets` passes for engine, CLI, xtask (debug) and render, app (release). Tests: engine,
+  CLI and xtask (debug) 1,512 passed, 0 failed, 2 ignored. The gate `render3d-compare-presets` has not run yet.
 - 2026-11-19 06:48, "3d-viewer slice 2, part 2 (IDF models)", head `bd7621e5` (code `c320681d`, dev-next `58b74277`
   merged at `73cc48be`). Checks: `cargo check --all-targets` on engine, render, CLI, xtask and app passes (2 engine
   warnings from the Altium importer of dev-next). Tests: engine, CLI and xtask 1,503 passed, 0 failed, 2 ignored; app 84

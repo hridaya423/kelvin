@@ -1,12 +1,14 @@
 use serde_json::json;
 
 use crate::geom::V2;
+use crate::kiid::Kiid;
 use crate::pcb::layer::{PcbLayerId, B_CU};
 use crate::pcb::board::Board;
-use crate::pcb::generator::{MeanderSide, TuningMode, TuningStatus};
+use crate::pcb::generator::{Generator, MeanderSide, TuningMode, TuningStatus};
 use crate::pcb::track::{BoardTrack, Track};
 
 use super::design::DocId;
+use super::Engine;
 use super::pcb_connectivity_tests::corpus_board;
 use super::pcb_tests::call;
 
@@ -183,4 +185,73 @@ fn placing_a_tuning_pattern_where_one_was_deleted_rebuilds_it() {
 
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+fn on_segment(track: &Track, p: V2) -> bool {
+    let (a, b) = (track.start, track.end);
+    let cross = i64::from(b.x - a.x) * i64::from(p.y - a.y) - i64::from(b.y - a.y) * i64::from(p.x - a.x);
+    let within = |lo: i32, hi: i32, v: i32| lo.min(hi) <= v && v <= lo.max(hi);
+    track.mid.is_none() && cross == 0 && within(a.x, b.x, p.x) && within(a.y, b.y, p.y)
+}
+
+fn place_where_deleted(relative: &str, pattern: &str, mode: &str) -> (Engine, Generator) {
+    let mut engine = corpus_board(relative);
+    let uuid = Kiid::parse(pattern).expect("a pattern uuid");
+    let deleted = engine.design().pcb().generators.iter().find(|g| g.uuid == uuid).expect("the board has the pattern").clone();
+    engine.apply_batch(&[call("board_item.delete", json!({ "ids": [pattern] }))]).unwrap();
+
+    let p = &deleted.pattern;
+    let track = engine
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .find_map(|track| match track {
+            BoardTrack::Track(t) if t.layer == deleted.layer && on_segment(t, p.origin) => Some(t.uuid),
+            _ => None,
+        })
+        .expect("a track runs through the origin");
+    let points = &p.base_line.as_ref().expect("the pattern has a base line").points;
+    let d = points[points.len() - 1] - points[points.len() - 2];
+    let scale = 500_000.0 / f64::from(d.x).hypot(f64::from(d.y));
+    let left = V2::new((f64::from(d.y) * scale).round() as i32, (-f64::from(d.x) * scale).round() as i32);
+    let to = if p.initial_side == MeanderSide::Left { p.end + left } else { p.end - left };
+
+    let place = json!({ "track": track.to_string(), "mode": mode, "at": [p.origin.x, p.origin.y], "to": [to.x, to.y] });
+    engine.apply_batch(&[call("board.place_tuning_pattern", place)]).unwrap();
+    (engine, deleted)
+}
+
+fn assert_placed_and_stable(engine: &mut Engine, deleted: &Generator, mode: TuningMode) {
+    let board = engine.design().pcb();
+    assert_eq!(board.generators.len(), 1);
+    let placed = board.generators[0].clone();
+    assert!(placed.members.len() > 1);
+    assert_eq!(placed.pattern.tuning_mode, mode);
+    assert_eq!(placed.pattern.status, TuningStatus::Tuned);
+    assert_eq!(placed.pattern.initial_side, deleted.pattern.initial_side);
+    assert_eq!((placed.pattern.origin, placed.pattern.end), (deleted.pattern.origin, deleted.pattern.end));
+    assert_eq!(placed.pattern.base_line, deleted.pattern.base_line);
+    assert_eq!(placed.pattern.spacing, 600_000);
+    let shapes = track_shapes(board);
+
+    engine.apply_batch(&[call("board.regenerate_generators", json!({}))]).unwrap();
+    let board = engine.design().pcb();
+    assert_eq!(board.generators[0].pattern, placed.pattern);
+    assert_eq!(track_shapes(board), shapes);
+}
+
+#[test]
+fn a_placed_single_track_pattern_regenerates_to_the_same_tracks() {
+    let (mut engine, deleted) =
+        place_where_deleted("qa/data/pcbnew/tuning_generators_load_save.kicad_pcb", "4f22a815-3048-42b3-86fa-eb71720d35ae", "single");
+    assert_placed_and_stable(&mut engine, &deleted, TuningMode::Single);
+}
+
+#[test]
+fn a_placed_skew_pattern_regenerates_to_the_same_tracks() {
+    let (mut engine, deleted) =
+        place_where_deleted("qa/data/pcbnew/drc_skew/drc_skew.kicad_pcb", "4f688789-a829-400a-a4c8-42cf20536cc6", "diff_pair_skew");
+    assert_placed_and_stable(&mut engine, &deleted, TuningMode::DiffPairSkew);
+    assert_eq!(engine.design().pcb().generators[0].pattern.last_net_name, "/net3_P");
 }

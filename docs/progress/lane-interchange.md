@@ -29,13 +29,13 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 2, scope: vcs (the UI under `crates/app/src/vcs/`, rule 13: build first).
+Round 3, from import-eagle. The vcs panel slice of round 2 is reported (below); the orchestrator merges this lane after the report "merged dev-next" of 2026-11-19.
 
 ## Next three steps
 
-1. vcs: the engine half is written (`VcsProject` and `vcs_call` in `core/vcs.rs`, so that the app runs Git off the interface thread; test `a_call_without_the_engine_answers_every_query_as_the_engine_does`). Next: `crates/app/src/vcs/` with a worker thread, the version control panel from the identity pill (branch, ahead and behind, pull, push, changes with check boxes, message, commit, amend, switch and new branch, remote, local history with restore), the no-repository state, and `tree_entry` for the project tree of lane `shell`; then `--snap` scenes on a fixture repository under `D:/kelvin/snaps/vcs/`.
-2. vcs: judge every snapshot by eye against `docs/design-bar.md`, run the tests, report.
-3. Round 3, from import-eagle: the next slice of each scope; import-cadstar-pads part C3 (`Load`, the schematic) and then PADS; ipc-api waits for the typed item replace of lane `board`.
+1. Round 3, import-eagle: the next slice (`docs/progress/import-eagle.md`, "Open").
+2. Round 3, import-cadstar-pads: part C3 (`Load`, the CADSTAR schematic), then PADS; import-altium slice 3 (`.PcbLib`, `.IntLib`), which also gives the two dead-code warnings of `pcb_board.rs` their caller.
+3. Round 3, ipc-api waits for the typed item add and replace of lane `board`; vcs waits for lane `shell` to call `vcs::tree_entry` and `vcs::run_menu` from the project tree.
 
 ## Orchestrator, 2026-11-19 01:12: what the next report must hold (answered in the report of 02:00, below)
 
@@ -50,6 +50,15 @@ Round 2, scope: vcs (the UI under `crates/app/src/vcs/`, rule 13: build first).
 Two tool descriptions outside this lane lost their line continuations, as two vcs ones did (fixed here in `core/vcs.rs`): `item.set` in `crates/engine/src/core/commands.rs:118` and `item.properties` in `crates/engine/src/core/queries.rs:143` hold runs of 23 spaces inside the text. The MCP server sends them to agents as they are.
 
 ## Last report
+
+Report of 2026-11-19, merged dev-next (`dev-next` `505e56e2` merged into the lane at `32f66a0b`; conflicts in `crates/app/src/shell/mod.rs`, `shell/icons.rs` and `docs/parity/05-actions-apps.md`, resolved by keeping both sides: lane shell's project-manager hooks beside the vcs save and poll hooks, `pub mod keymap` from dev-next, and dev-next's rows with this lane's three vcs rows):
+
+- vcs round 2 (the version control panel, rule 13: build first), code `e815ae15`, records `a514c74e`. The panel takes the left slot below the identity pill (branch pill with the count of changed files; palette rows "Version control", "Local History", "Restore Project from Local History..."). Git runs on a worker thread through `vcs_call` and `VcsProject`. It holds commit with KiCad's default checks, refusals and author split; amend with the last message and the published-commit warning; switch and add over every local and remote branch (new `all` of `vcs.branches`, ported from `DIALOG_GIT_SWITCH::GetBranches`); push with KiCad's force-push question inline; pull; the default remote, filled as `DIALOG_GIT_REPOSITORY` is; local history with Restore; and the no-repository state. Engine fix: commit candidates leave out the local history directory, as `onGitCommit` does. Snapshots judged (`D:/kelvin/snaps/vcs/`): `vcs-changes`, `vcs-ready`, `vcs-clean`, `vcs-amend`, `vcs-branches`, `vcs-remote`, `vcs-none`, `vcs-error`, `vcs-dirty` at 1440x900 1x; `vcs-changes`, `vcs-error` at 2x; `vcs-changes`, `vcs-amend` at 960x640. The first build showed eight faults; all are fixed and judged again (list in `docs/progress/vcs.md`).
+- Gates on `32f66a0b`: `cargo xtask vcs` 21 of 21. `api-compare`, whole corpus: 295 boards, every round-trip message and object equal, responses 41,608 with 41,543 equal, 65 failures, the same numbers as `d62602ff`. No response changed with the merge; the zone pad connection Inherited (`fb6d220c`) was already in the `d62602ff` run.
+- Parity: done: `05-actions-apps.md` 52 (engine), 75, 76; `12-programs.md` 139; `14-unassigned.md` 356, 357, 359. Partial: `11-dialogs.md` 217, 218; `12-programs.md` 140; `14-unassigned.md` 380, 411, 412, 414. In progress, with a note: 219, 413 (the Git preferences panel).
+- Needs: lane `shell` calls `vcs::tree_entry` and `vcs::run_menu` from the project tree (status marks and KiCad's Version Control menu); the rune-kit `Kit` of `setup::rule_editor::kit` belongs in `theme`.
+- `cargo check -j 4 -p kelvin-engine -p kelvin-api -p kelvin-cli -p xtask --all-targets`: clean but for the two dead-code warnings of `import/altium/pcb_board.rs`, ported code whose KiCad caller `ParseFootprint` comes with import-altium slice 3. Tests on `32f66a0b` (`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask -p kelvin-api`): 1,497 passed, 0 failed, 2 ignored. App (`cargo test --release -j 4 -p kelvin-app`, build directory on drive D): 80 passed, 0 failed. The merged app binary renders the panel as judged: `vcs-changes`, `vcs-branches` and `vcs-error` snapped again on `32f66a0b` beside the new Gerber and 3D tabs.
+- Builds of the app go to `D:/kelvin/target-interchange-app` (drive C had less than 40 GB free at the start of the slice). After the merge, the lane build directory was pruned as the orchestrator's message of 04:37 says; drive C has 49 GB free.
 
 Report of 2026-11-19 (ipc-api round 2; `dev-next` `b95d2c48` merged, clean, head `4c7d9936`):
 

@@ -18,6 +18,7 @@ use kelvin_engine::pcb::track::{BoardTrack, ViaType};
 
 use super::camera::TrackBall;
 use super::circle_texture::SIZE_OF_CIRCLE_TEXTURE;
+use super::grid::{generate_3d_grid, grid_size_mm, LineSegment};
 use super::layer_triangles::{HoleIndex, RenderList, TriangleDisplayList};
 use super::model_3d::{MaterialMode, Model3d};
 
@@ -43,6 +44,8 @@ pub struct OpenglScene {
     pub via_front_cover: Option<RenderList>,
     pub via_back_cover: Option<RenderList>,
     pub models: BTreeMap<String, Model3d>,
+    /// The lines of `generate3dGrid` for each grid type from 1 mm to 10 mm.
+    pub grids: Vec<Vec<LineSegment>>,
 }
 
 pub(crate) fn is_physical_layer(layer: PcbLayerId) -> bool {
@@ -421,8 +424,9 @@ pub fn reload(adapter: &BoardAdapter, camera: &mut TrackBall) -> OpenglScene {
     let layers = &adapter.layers;
     let cfg = &adapter.cfg;
     camera.set_board_look_at_pos(adapter.board_center);
+    let grids = (1..=4).filter_map(grid_size_mm).map(|size| generate_3d_grid(adapter, size)).collect();
     let th_ids = HoleIndex::new(&layers.th_ids);
-    let mut scene = OpenglScene { board: builder.create_board(&adapter.board_poly, Some(&th_ids)), ..OpenglScene::default() };
+    let mut scene = OpenglScene { board: builder.create_board(&adapter.board_poly, Some(&th_ids)), grids, ..OpenglScene::default() };
     let half = i32::MAX / 2;
     let mut anti_board_polys = ShapePolySet::new();
     anti_board_polys.new_outline();

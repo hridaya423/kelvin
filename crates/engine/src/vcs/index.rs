@@ -228,5 +228,5 @@ fn offered(workdir: &str, path: &str, file: &FileStatus, project_path: &str, pro
     if directory.contains(&format!("{project_name}-backups")) {
         return false;
     }
-    true
+    !path.strip_suffix('/').is_some_and(|directory| directory.rsplit('/').next().is_some_and(|last| last.starts_with(".history")))
 }

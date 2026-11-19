@@ -210,6 +210,10 @@ slice of this lane, after fab-export. Oracle: `D:/KiCad/bin/python.exe` with `pc
 
 ## Last report
 
+"fab-export slice", 2026-11-19, head after `d4df5830` (`dev-next` `7fee934e` merged; one parity conflict in
+`08-formats.md`: the lane's GenCAD row and dev-next's IDF row). Gates as in "Now". `cargo test -j 4 --no-fail-fast
+-p kelvin-engine -p kelvin-cli -p xtask` on `d4df5830`: 1,488 passed, 0 failed, 2 ignored.
+
 "plot-2 slice", 2026-11-19, head `4d1146db` (`dev-next` `6678ba50` merged, no conflict): gates on `d44c06cc` as in
 "Now"; `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `4d1146db`: 1,424 passed, 0 failed,
 2 ignored.

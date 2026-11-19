@@ -8,7 +8,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::screen::{SchItem, Screen};
 
-use super::State;
+use super::{State, View};
 
 /// The groups of one sheet: which group holds each item, the members of each group and the box of each group.
 #[derive(Default)]
@@ -136,5 +136,67 @@ impl State {
             SchItem::Group(found) if found.uuid == group => Some(found.name.clone()),
             _ => None,
         })
+    }
+}
+
+/// A snapshot scene: the sheet with an outer or an inner group selected, or entered, and the view framed on it.
+pub(super) fn scene(s: &mut State, inner: bool, entered: bool) {
+    s.set_view(View::Schematic);
+    let Some(sheets) = s.sheets.as_ref() else { return };
+    let mut groups: Vec<Kiid> = sheets.groups.members.keys().copied().filter(|&id| sheets.groups.parent(id).is_some() == inner).collect();
+    groups.sort_by_key(|id| id.to_string());
+    let Some(&group) = groups.first() else { return };
+    s.set_selection(HashSet::from([group]));
+    if entered {
+        s.enter_group();
+    }
+    s.zoom_to_selection(false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(n: u32) -> Kiid {
+        Kiid::from_name(&n.to_string())
+    }
+
+    /// Group 10 holds group 11 and item 1; group 11 holds items 2 and 3; item 4 is in no group.
+    fn nested() -> Groups {
+        let mut groups = Groups::default();
+        for (group, members) in [(10, vec![id(11), id(1)]), (11, vec![id(2), id(3)])] {
+            for member in &members {
+                groups.parent.insert(*member, id(group));
+            }
+            groups.members.insert(id(group), members);
+        }
+        groups
+    }
+
+    #[test]
+    fn a_click_takes_the_outermost_group_that_is_not_entered() {
+        let groups = nested();
+        assert_eq!(groups.promote(id(2), None), Some(id(10)));
+        assert_eq!(groups.promote(id(1), None), Some(id(10)));
+        assert_eq!(groups.promote(id(11), None), Some(id(10)));
+        assert_eq!(groups.promote(id(4), None), Some(id(4)));
+        assert_eq!(groups.promote(id(2), Some(id(10))), Some(id(11)));
+        assert_eq!(groups.promote(id(1), Some(id(10))), Some(id(1)));
+        assert_eq!(groups.promote(id(2), Some(id(11))), Some(id(2)));
+    }
+
+    #[test]
+    fn an_entered_group_keeps_out_what_lies_outside_it() {
+        let groups = nested();
+        assert_eq!(groups.promote(id(4), Some(id(10))), None);
+        assert_eq!(groups.promote(id(1), Some(id(11))), None);
+        assert_eq!(groups.promote(id(10), Some(id(10))), None);
+    }
+
+    #[test]
+    fn a_group_lists_the_members_of_its_member_groups() {
+        let mut found = nested().descendants(id(10));
+        found.sort_by_key(|id| id.to_string());
+        assert_eq!(found, vec![id(1), id(2), id(3)]);
     }
 }

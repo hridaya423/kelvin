@@ -497,8 +497,8 @@ The `dev-next` merges had no text conflicts and touched no schematic file. Build
   field's box, then the width plus `KiROUND( 1.25 * height )` again, or minus that for a right-justified name).
   `sim/migrate.rs` (lane `schematic`) keeps the position of `Sim.Name`, so the text "k=0.3 r=1k" is plotted 9.05 mm to
   the left. Reported to the orchestrator.
-- Netlist: `nested_groups` (the group member order follows heap addresses) and the orcadpcb2 suffix above. The other
-  formats, `spice` and `spicemodel` included, are not measured on the merged head.
+- Netlist: `nested_groups` in `kicadsexpr` (the group member order follows heap addresses). The eight other formats
+  are equal on `d44c06cc` (o11 below).
 - Hop-overs in the painter (lane `views`): the plot has them since `675b4b9f`; `sch/line_hop.rs` is the shared part.
 - Not ported, because no corpus file reaches them: DXF sketch mode, the PS image mask, hatch fills. Unit tests not ported: the stroke and multilingual cases of
   `test_pdf_unicode_plot.cpp` (they need font files that the corpus does not have), `test_gerber_plotter.cpp`
@@ -706,3 +706,26 @@ wxImage's PNG handler reads every PNG with an alpha channel and keeps the channe
 now (`4127cc9b`). Not ported, because no corpus image has it: an image whose alpha values are only 0 and 255, which
 wxImage turns into a mask colour (`HasMask()`) instead of an alpha channel. The corpus images are RGB, RGBA with
 partial alpha (the `jetson-agx-thor-baseboard` logos), or the `issue19646` image.
+
+### Output lane, round 1: gates on `d44c06cc` (after the dev-next `72dbd027` merge)
+
+Release build `D:/kelvin/oracle/plot-2/xtask-o11.exe`, outputs `D:/kelvin/oracle/plot-2/gates/o11-*.txt`.
+
+| Gate | Equal | Pixels | Pointer order | Different | KiCad failed | Kelvin failed | No oracle |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| netlist kicadsexpr | 238 | - | - | 1 | 2 | 0 | - |
+| netlist kicadxml, orcadpcb2, cadstar, pads, allegro, pythonbom | 239 | - | - | 0 | 2 | 0 | - |
+| netlist spice, spicemodel | 235 | - | - | 0 | 6 | 0 | - |
+| qa SVG | 225 | 2 | - | 1 | 0 | 0 | - |
+| qa PDF | 112 | - | - | 1 | 0 | 0 | - |
+| qa PS, DXF | 227 | - | - | 1 | 0 | 0 | - |
+| demos SVG | 132 | 20 | - | 0 | 0 | 0 | - |
+| demos PDF | 34 | - | - | 0 | 0 | 0 | - |
+| demos PS, DXF | 152 | - | - | 0 | 0 | 0 | - |
+| ERC | 360 | - | 58 | 4 | - | 0 | 2 |
+
+The one different plot root is `legacy_pot` (lane `schematic`). The `kicadsexpr` difference is `nested_groups`. The
+four ERC differences were different on the baseline o2 too (345 equal, 54 pointer order, 20 different, 5 no oracle):
+`erc_test_dynamic_power_symbol_subsheet`, `issue17870`, and `video/graphic` and `video/rams`, whose
+`pin_not_connected` reports on hierarchical labels differ. They are on the R-tree list of `docs/progress/erc.md` (lane
+`checks`).

@@ -175,16 +175,18 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1. `dev-next` `72dbd027` merged on 2026-11-19 (orchestrator, 03:40). The plot-2 tree order is solved on
-`fed5c628`; `a008064b` (parsed symbols in the netlist's load trees) is built but not measured.
+Round 1, plot-2 slice done. Gates on `d44c06cc` (o11, `plot.md` "Output lane, round 1: gates on `d44c06cc`"): every
+schematic plot root equal except `legacy_pot` (lane `schematic`); netlist eight formats equal, `kicadsexpr` 238 / 1
+(`nested_groups`); ERC 360 equal, 58 pointer order, 4 different (lane `checks`). Parity rows set by rule 14:
+`01-cli` 40, 42 (done), 43, 44, 46; `03-actions-sch` 160; `08-formats` 70 to 73 (schematic part), 85, 92 and 93
+(done); `13-core` 108 (partial: `test_resolve_drivers.cpp` not ported).
 
 ## Next three steps
 
-1. After "continue": build `a008064b` or later in release, run `netlist-compare` (spice and spicemodel should reach 234
-   equal) and the four plot gates once, and `erc-compare` once (the load trees changed).
-2. Set the parity rows of the plot-2 slice with the new numbers (`08-formats` 70 to 73, 85, 92, 93; `01-cli` 40, 42,
-   43, 44, 46; `13-core` 108; `03-actions-sch` 160) and report the plot-2 slice.
-3. Open rows of the lane's scopes: each has a status and a written reason; check again after the merge.
+1. Merge `dev-next`, run the tests, report the plot-2 slice, end the turn.
+2. fab-export (`docs/progress/fab-export.md`): run each gate (drill, position, IPC-2581, IPC-D-356, ODB++, GenCAD,
+   statistics, gate 3) on the lane head, then work on the open rows by size.
+3. Each open parity row of fab-export gets a status and a written reason before its slice report.
 
 ## Last report
 

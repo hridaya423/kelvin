@@ -131,9 +131,9 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
         Phase::Move if s.ui.marquee.is_some() => s.ui.marquee = Some([d.start_x, d.start_y, d.x, d.y]),
         Phase::Move if d.dx.hypot(d.dy) > DRAG_SLOP && s.tools.select.press.take().is_some() => {
             let start = [d.start_x, d.start_y];
-            if !mods.any() && !s.shown_selection().is_empty() && edit::grips(s, start) {
+            if !mods.any() && (edit::hovers(s, start) || !s.shown_selection().is_empty() && edit::grips(s, start)) {
                 edit::start(s, start, true);
-                edit::moved(s, [d.x, d.y], tx.mods());
+                super::moved(s, [d.x, d.y], tx);
             } else {
                 start_area(s, d, mods);
             }
@@ -256,8 +256,14 @@ fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
 
 /// `selectPoint`.
 pub fn select_point(s: &mut State, point: [f32; 2], mods: Modifiers) {
+    select_point_where(s, point, mods, |_, _| true);
+}
+
+/// `selectPoint` with a collector filter, as `zoneFilledAreaFilter` is one: the candidates that `keep` refuses go.
+pub fn select_point_where(s: &mut State, point: [f32; 2], mods: Modifiers, keep: impl Fn(&State, &Candidate) -> bool) {
     let at = world(s, point);
-    let picked = editor(s).point(s, at, ACCURACY_PIXELS * per_point(s), mods);
+    let mut picked = editor(s).point(s, at, ACCURACY_PIXELS * per_point(s), mods);
+    picked.kept.retain(|c| keep(s, c));
     if picked.kept.is_empty() && !picked.rejected.is_empty() {
         let (canvas, now) = (editor(s).canvas(), s.ui.now);
         s.tools.select.filter.flash(canvas, picked.rejected, now);

@@ -18,3 +18,7 @@ pub mod sch_types;
 pub mod sch_symbol_builder;
 pub mod sch_symbol_power;
 pub mod sch_io;
+mod sch_attribute_mapper;
+mod sch_schematic_builder;
+pub mod sch_load;
+mod sch_load_items;

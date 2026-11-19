@@ -3,7 +3,7 @@
 // PCBEXPR_NET_VALUE).
 
 use std::any::Any;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::libeval::units::{is_same_as_nocase, try_double_value_from_string, wild_compare_string, PCB_IU_SCALE};
 use crate::libeval::value::{Comparison, Value, VarType};
@@ -309,7 +309,7 @@ fn layer_display_name(layer: PcbLayerId) -> String {
 
 struct LayerValue {
     layer: PcbLayerId,
-    choices: Option<Rc<LayerChoices>>,
+    choices: Option<Arc<LayerChoices>>,
 }
 
 impl Comparison for LayerValue {
@@ -326,8 +326,8 @@ impl Comparison for LayerValue {
     }
 }
 
-pub fn layer_value(layer: PcbLayerId, choices: Option<Rc<LayerChoices>>) -> Value {
-    Value::from_string(&layer_display_name(layer), false).with_comparison(Rc::new(LayerValue { layer, choices }))
+pub fn layer_value(layer: PcbLayerId, choices: Option<Arc<LayerChoices>>) -> Value {
+    Value::from_string(&layer_display_name(layer), false).with_comparison(Arc::new(LayerValue { layer, choices }))
 }
 
 struct PinTypeValue;
@@ -359,7 +359,7 @@ impl Comparison for PinTypeValue {
 }
 
 fn pin_type_value(name: &str) -> Value {
-    Value::from_string(name, false).with_comparison(Rc::new(PinTypeValue))
+    Value::from_string(name, false).with_comparison(Arc::new(PinTypeValue))
 }
 
 /// The constituent test of `PCBEXPR_NETCLASS_VALUE` and `PCBEXPR_COMPONENT_CLASS_VALUE`.
@@ -370,7 +370,7 @@ fn constituent_matches(names: &[String], b: &Value) -> bool {
     })
 }
 
-pub struct NetClassValue(pub Rc<NetClass>);
+pub struct NetClassValue(pub Arc<NetClass>);
 
 impl Comparison for NetClassValue {
     fn equal_to(&self, value: &Value, b: &Value) -> bool {
@@ -399,11 +399,11 @@ impl Comparison for NetClassValue {
     }
 }
 
-fn net_class_value(net_class: Rc<NetClass>) -> Value {
-    Value::from_string(&net_class.name(), false).with_comparison(Rc::new(NetClassValue(net_class)))
+fn net_class_value(net_class: Arc<NetClass>) -> Value {
+    Value::from_string(&net_class.name(), false).with_comparison(Arc::new(NetClassValue(net_class)))
 }
 
-pub struct ComponentClassValue(pub Rc<ComponentClass>);
+pub struct ComponentClassValue(pub Arc<ComponentClass>);
 
 impl Comparison for ComponentClassValue {
     fn equal_to(&self, value: &Value, b: &Value) -> bool {
@@ -432,8 +432,8 @@ impl Comparison for ComponentClassValue {
     }
 }
 
-fn component_class_value(class: Rc<ComponentClass>) -> Value {
-    Value::from_string(&class.name(), false).with_comparison(Rc::new(ComponentClassValue(class)))
+fn component_class_value(class: Arc<ComponentClass>) -> Value {
+    Value::from_string(&class.name(), false).with_comparison(Arc::new(ComponentClassValue(class)))
 }
 
 struct NetValue(i32);
@@ -459,5 +459,5 @@ impl Comparison for NetValue {
 }
 
 fn net_value(net: i32, name: &str) -> Value {
-    Value::from_string(name, false).with_comparison(Rc::new(NetValue(net)))
+    Value::from_string(name, false).with_comparison(Arc::new(NetValue(net)))
 }

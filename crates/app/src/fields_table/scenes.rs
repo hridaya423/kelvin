@@ -1,0 +1,37 @@
+use rune::{TextEdit, Tx};
+
+use super::table;
+use crate::shell::{State, View};
+
+fn open_on_sheet(s: &mut State) {
+    s.set_view(View::Schematic);
+    s.open_fields_table();
+}
+
+pub fn open(s: &mut State) {
+    open_on_sheet(s);
+}
+
+pub fn grouped(s: &mut State) {
+    open_on_sheet(s);
+    if s.fields_table.is_some() {
+        s.fields_table_group_symbols();
+    }
+}
+
+pub fn filter(s: &mut State) {
+    open_on_sheet(s);
+    if s.fields_table.is_none() {
+        return;
+    }
+    table(s).filter = TextEdit::new("R1*");
+    s.fields_table_filter();
+}
+
+/// The Value cell of the first row in its editor.
+pub fn edit(s: &mut State) {
+    open_on_sheet(s);
+    let Some(column) = s.fields_table.as_ref().and_then(|t| t.shown().into_iter().find(|(_, c)| c.name == "Value").map(|(at, _)| at)) else { return };
+    let mut tx = Tx::default();
+    s.fields_table_begin(0, column, &mut tx);
+}

@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::geom::box2::Box2I;
 use crate::libeval::drc_rule::DrcConstraintType;
@@ -22,6 +22,17 @@ use super::item_props::{clearance_overrides, is_on_copper_layer, zone_of};
 use super::provider::for_each_geometry_item;
 use super::rtree::DrcRtree;
 
+const _: fn() = || {
+    fn send_sync<T: Send + Sync>() {}
+    send_sync::<crate::libeval::value::Value>();
+    send_sync::<crate::libeval::vm::FuncCall<super::super::expr::PcbExpr>>();
+    send_sync::<super::super::expr::LayerChoices>();
+    send_sync::<crate::pcb::netclass::NetClass>();
+    send_sync::<crate::pcb::component_class::ComponentClass>();
+    send_sync::<crate::geom::shape_poly_set::ShapePolySet>();
+    send_sync::<DrcRtree>();
+};
+
 /// What `DRC_CACHE_GENERATOR::Run` leaves on the board: `m_DRCMaxClearance`, `m_DRCMaxPhysicalClearance`,
 /// `m_DRCZones`, `m_DRCCopperZones`, `m_CopperItemRTreeCache` and `m_CopperZoneRTreeCache`. The R-trees are built on
 /// first use; KiCad builds them here, and both give the same trees.
@@ -31,8 +42,8 @@ pub struct DrcCaches {
     pub zones: Vec<ItemId>,
     pub copper_zones: Vec<ItemId>,
     zone_bboxes: HashMap<ItemId, Box2I>,
-    copper_items: RefCell<Option<Rc<DrcRtree>>>,
-    copper_zone_trees: RefCell<HashMap<ItemId, Rc<DrcRtree>>>,
+    copper_items: RefCell<Option<Arc<DrcRtree>>>,
+    copper_zone_trees: RefCell<HashMap<ItemId, Arc<DrcRtree>>>,
 }
 
 /// The item types of the copper item R-tree.
@@ -169,7 +180,7 @@ impl DrcCaches {
 
     /// `m_CopperItemRTreeCache`: the copper items on each board copper layer, a pad with a hole on every copper
     /// layer, inflated by the largest clearance.
-    pub fn copper_item_tree(&self, board: &ExprBoard) -> Rc<DrcRtree> {
+    pub fn copper_item_tree(&self, board: &ExprBoard) -> Arc<DrcRtree> {
         if let Some(tree) = self.copper_items.borrow().as_ref() {
             return tree.clone();
         }
@@ -188,14 +199,14 @@ impl DrcCaches {
             }
             true
         });
-        let tree = Rc::new(tree);
+        let tree = Arc::new(tree);
         *self.copper_items.borrow_mut() = Some(tree.clone());
         tree
     }
 
     /// `m_CopperZoneRTreeCache[ zone ]`: the fill of a copper zone that is not a rule area, by copper layer; `None`
     /// for another zone.
-    pub fn copper_zone_tree(&self, board: &ExprBoard, zone: ItemId) -> Option<Rc<DrcRtree>> {
+    pub fn copper_zone_tree(&self, board: &ExprBoard, zone: ItemId) -> Option<Arc<DrcRtree>> {
         if let Some(tree) = self.copper_zone_trees.borrow().get(&zone) {
             return Some(tree.clone());
         }
@@ -210,7 +221,7 @@ impl DrcCaches {
                 tree.insert(board, zone, layer, 0, false);
             }
         }
-        let tree = Rc::new(tree);
+        let tree = Arc::new(tree);
         self.copper_zone_trees.borrow_mut().insert(zone, tree.clone());
         Some(tree)
     }

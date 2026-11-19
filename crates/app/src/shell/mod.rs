@@ -196,6 +196,7 @@ pub struct State {
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: viewer3d::Viewer3d,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
+    pub fields_table: Option<crate::fields_table::FieldsTable>,
     pub find: crate::dialogs::sch::find::Tool,
     pub vcs: crate::vcs::Vcs,
 }
@@ -319,6 +320,7 @@ impl State {
             ds: None,
             viewer3d: viewer3d::Viewer3d::default(),
             rule_editor: None,
+            fields_table: None,
             find: crate::dialogs::sch::find::Tool::default(),
             vcs: crate::vcs::Vcs::default(),
         }
@@ -628,7 +630,7 @@ impl State {
         }
     }
 
-    fn set_view(&mut self, view: View) {
+    pub(crate) fn set_view(&mut self, view: View) {
         if self.ui.view == view {
             return;
         }
@@ -863,6 +865,7 @@ impl State {
             | Action::EditPcb
             | Action::ManagerCalculator => crate::project_manager::run(self, a),
             Action::DrcRuleEditor => self.open_rule_editor(),
+            Action::SymbolFieldsTable => self.open_fields_table(),
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
@@ -949,7 +952,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1125,6 +1128,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.setup.as_ref().map(|d| crate::setup::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::project_manager::prompt(s))
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
 /// Shows the board with the footprints of the references selected.
@@ -1243,6 +1247,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
+    ("route-tool", |s| tools::route_scene(s, "walkaround", true)),
+    ("route-shove", |s| tools::route_scene(s, "shove", false)),
+    ("route-highlight", |s| tools::route_scene(s, "highlight", false)),
     ("technical", |s| {
         s.ui.view = View::Board;
         s.ui.technical_open = true;
@@ -1537,6 +1544,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new(">layer");
     }),
+    ("symbol-fields-table", crate::fields_table::scenes::open),
+    ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
+    ("symbol-fields-table-filter", crate::fields_table::scenes::filter),
+    ("symbol-fields-table-edit", crate::fields_table::scenes::edit),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-group", crate::setup::rule_editor::scenes::group),
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),
@@ -1572,6 +1583,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-filter", |s| footprint_editor::scene(s, "filter")),
     ("footprint-no-match", |s| footprint_editor::scene(s, "no-match")),
     ("footprint-edited", |s| footprint_editor::scene(s, "edited")),
+    ("footprint-menu", |s| footprint_editor::scene(s, "menu")),
+    ("footprint-menu-file", |s| footprint_editor::scene(s, "menu-file")),
     ("symbol-empty", |s| symbol_editor::scene(s, "empty")),
     ("symbol-open", |s| symbol_editor::scene(s, "open")),
     ("symbol-units", |s| symbol_editor::scene(s, "units")),
@@ -1580,8 +1593,6 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-missing", |s| symbol_editor::scene(s, "missing")),
     ("symbol-broken", |s| symbol_editor::scene(s, "broken")),
     ("symbol-edited", |s| symbol_editor::scene(s, "edited")),
-    ("footprint-menu", |s| footprint_editor::scene(s, "menu")),
-    ("footprint-menu-file", |s| footprint_editor::scene(s, "menu-file")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

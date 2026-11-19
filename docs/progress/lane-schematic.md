@@ -72,7 +72,8 @@ the difference that remains.
 Round 2, scope symbol-editor, gates at `394711e3`. `lib_pin.convert_stacked`, `lib_pin.explode_stacked`,
 `lib_symbol.save_as`, query `lib_symbol.pin_table`, `lib_pin.import_table`. `cargo xtask symbol-edit`: 9 cases, 12
 files equal, 0 different, 0 cases failed, 5 s. Tests: 1,492 passed, 0 failed, 2 ignored (engine library 1,368). Ledger
-(rule 14): rows 33, 34, 126, 127 and 128 of `03-actions-sch.md` done.
+(rule 14): rows 33, 34, 126, 127 and 128 of `03-actions-sch.md` done. `dev-next` `62f3548a` merged at `3c106b62`;
+tests there: 1,500 passed, 0 failed, 2 ignored (engine library 1,375).
 
 Before it: round 2, scope text-vars, slice 3, gates at `1ead06fb` (numbers in `docs/progress/text-vars.md`).
 Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `docs/progress/sch-edit.md`).

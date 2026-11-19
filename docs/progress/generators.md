@@ -73,6 +73,9 @@ Done (code, not yet built at the time of writing):
 
 ## Remains
 
+Next slice (6), creation, as `DRAWING_TOOL::PlaceTuningPattern` runs it with two clicks: a command with the mode, the track and the two points. Steps: `CreateNew` (the mode's meander defaults from `board.design_settings.tuning_pattern_settings` in the project, read through `ProjectFile::get`, each entry starting from `PNS::MEANDER_SETTINGS()`; the length or skew constraint of the track; `IS_NEW`), `applyCommonSettings`, the first click's closest point on the track's shape as origin and end, the second point as end with `UpdateSideFromEnd`, then `EditStart` with `initBaseLines` (`initBaseLine` per line, the coupled line for both pair modes) and the `m_updateSideFromEnd` branch, `Update`, `EditFinish`. Refused as KiCad refuses: a track inside another tuning pattern.
+
+
 1. The generator life cycle beyond the rebuild: create (`DRAWING_TOOL::PlaceTuningPattern`, `CreateNew`), the point editor (`MakeEditPoints`, `UpdateFromEditPoints`, `UpdateEditPoints`), remove (`Remove`, `removeToBaseline`), properties (`SetProperties` with a rebuild, `ShowPropertiesDialog`), the manager dialog.
 2. `initBaseLines` and the time-domain tuning, when a file or test shows them.
 3. The QA tests of the brief (`qa/tests/pcbnew/test_tuning_*` that rebuild patterns).

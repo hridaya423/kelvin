@@ -72,7 +72,7 @@ fn schematic_variants_follow_kicad_and_undo_restores_everything() {
     assert_eq!(listed["schematic"]["current"], json!("B"));
     assert_eq!(listed["schematic"]["descriptions"]["B"], json!("second"));
     apply(&mut engine, "variant.set_description", json!({ "editor": "schematic", "name": "B", "description": " " }));
-    assert_eq!(engine.query("variants", &json!({})).unwrap()["schematic"]["descriptions"].get("B"), None);
+    assert_eq!(engine.query("variants", &json!({})).unwrap()["schematic"]["descriptions"]["B"], json!(""));
     apply(&mut engine, "variant.set_description", json!({ "editor": "schematic", "name": "B", "description": "second " }));
 
     apply(&mut engine, "variant.set_attribute", json!({ "id": r1, "variant": "B", "attribute": "dnp", "value": true }));

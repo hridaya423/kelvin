@@ -213,6 +213,11 @@ pub(super) fn apply_properties(block: &mut DesignBlock, args: &Args) -> Result<(
         io::check_name(name).map_err(refused)?;
         block.lib_id.item_name = name.to_string();
     }
+    apply_details(block, args)
+}
+
+/// The entries of `DIALOG_DESIGN_BLOCK_PROPERTIES` besides the name, which the dialog of an update disables.
+pub(super) fn apply_details(block: &mut DesignBlock, args: &Args) -> Result<(), CommandError> {
     if let Some(description) = args.opt_text("description") {
         block.lib_description = description.to_string();
     }

@@ -2,7 +2,11 @@
 
 Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-agent-native-eda.md). Orchestration state and roadmap: [docs/handoff.md](docs/handoff.md). Each stream keeps its own file in `docs/progress/`.
 
-## Stopped on 2026-11-19 at 07:28
+## Resumed on 2026-11-19 at 16:23
+
+The user lifted the stop and set a new rule: every lane agent runs on Claude Sonnet 5.5. The seven lanes started again between 16:32 and 16:34 from `dev` `d52a61da`, each in a new worktree and on a new branch that first merges the old lane branch (`docs/handoff.md`, "Lane agents since the resume"; rule 18 of `docs/briefs/lanes.md`). All seven report `claude-sonnet-5-5`. The bar at the merge is unchanged.
+
+## Stop of 2026-11-19 at 07:28 (lifted at 16:23)
 
 The user ordered all work to stop ("can you stop all work now."). All seven lanes are stopped and nothing runs. `dev` and `dev-next` were `8523edf5` at the stop; the last tested state is 1,513 passed, 0 failed, 2 ignored (engine, render, cli, api, xtask) and 88 app tests passed. Weighted ledger: engine 54.7 % done, app 17.5 %, both 40.5 %. Each lane's branch, last commit, scope and uncommitted files are in the section "STOPPED" at the top of [docs/handoff.md](docs/handoff.md). Resume only when a relay says that the user wants it.
 

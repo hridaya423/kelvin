@@ -99,25 +99,42 @@ pub(super) const SYMBOL_FIELDS: QueryDef = QueryDef {
 
 const ATTRIBUTES: [&str; 5] = ["${DNP}", "${EXCLUDE_FROM_BOARD}", "${EXCLUDE_FROM_BOM}", "${EXCLUDE_FROM_POS_FILES}", "${EXCLUDE_FROM_SIM}"];
 
-/// The `drawing.field_names` parameter: the templates of a JSON list, each with a name, `url`, and `visible`, as
-/// `TEMPLATES::AddTemplateFieldName` keeps them.
-pub(super) fn template_field_names(json: Option<&Value>) -> Vec<(String, bool)> {
-    let mut templates: Vec<(String, bool)> = Vec::new();
+/// A project field name template: `TEMPLATE_FIELDNAME`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TemplateField {
+    pub name: String,
+    pub visible: bool,
+    pub url: bool,
+}
+
+/// `TEMPLATES::AddTemplateFieldName`: a case variant of a mandatory field name is refused, and a name already in the
+/// list replaces that template.
+pub fn add_template_field_name(templates: &mut Vec<TemplateField>, field: TemplateField) {
+    if MANDATORY_FIELDS.iter().any(|id| id.canonical_name().to_lowercase() == field.name.to_lowercase()) {
+        return;
+    }
+    match templates.iter_mut().find(|existing| existing.name == field.name) {
+        Some(template) => *template = field,
+        None => templates.push(field),
+    }
+}
+
+/// The `drawing.field_names` parameter: the templates of a JSON list, each with a name, `url`, and `visible`.
+pub fn template_fields(json: Option<&Value>) -> Vec<TemplateField> {
+    let mut templates = Vec::new();
     for entry in json.and_then(Value::as_array).into_iter().flatten() {
-        let (Some(name), Some(_), Some(visible)) =
+        let (Some(name), Some(url), Some(visible)) =
             (entry.get("name").and_then(Value::as_str), entry.get("url").and_then(Value::as_bool), entry.get("visible").and_then(Value::as_bool))
         else {
             continue;
         };
-        if MANDATORY_FIELDS.iter().any(|id| id.canonical_name().to_lowercase() == name.to_lowercase()) {
-            continue;
-        }
-        match templates.iter_mut().find(|(existing, _)| existing == name) {
-            Some(template) => template.1 = visible,
-            None => templates.push((name.to_string(), visible)),
-        }
+        add_template_field_name(&mut templates, TemplateField { name: name.to_string(), visible, url });
     }
     templates
+}
+
+pub(super) fn template_field_names(json: Option<&Value>) -> Vec<(String, bool)> {
+    template_fields(json).into_iter().map(|field| (field.name, field.visible)).collect()
 }
 
 fn symbol_list(design: &Design) -> Vec<Reference> {

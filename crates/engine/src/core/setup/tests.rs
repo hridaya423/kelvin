@@ -398,6 +398,7 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         ("board_finish", "board_finish.set"),
         ("schematic_formatting", "schematic_formatting.set"),
         ("schematic_annotation", "schematic_annotation.set"),
+        ("field_name_templates", "field_name_templates.set"),
     ];
     for project in ["pic_programmer", "video", "complex_hierarchy"] {
         let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };
@@ -549,4 +550,24 @@ fn schematic_annotation_writes_the_unit_notation_pair_and_undo_restores_the_desi
     engine.undo().unwrap();
     assert_eq!(engine.design().annotation.subpart_first_id, u32::from(b'A'));
     assert!(engine.design().refdes_tracker.reuse_ref_des);
+}
+
+#[test]
+fn field_name_templates_drop_mandatory_and_empty_names_and_a_repeat_replaces_the_first() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "field-names") else { return };
+    let templates = json!([
+        { "name": "MPN", "visible": false, "url": false },
+        { "name": "value", "visible": true, "url": false },
+        { "name": "", "visible": true, "url": true },
+        { "name": "Datasheet2", "visible": false, "url": true },
+        { "name": "MPN", "visible": true, "url": false },
+    ]);
+    apply(&mut engine, "field_name_templates.set", json!({ "templates": templates }));
+    assert_eq!(engine.design().drawing.template_field_names, vec![("MPN".to_string(), true), ("Datasheet2".to_string(), false)]);
+    let page = engine.query("setup", &json!({ "page": "field_name_templates" })).unwrap();
+    assert_eq!(page["templates"][1], json!({ "name": "Datasheet2", "visible": false, "url": true }));
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    assert_eq!(file["schematic"]["drawing"]["field_names"], page["templates"]);
+    engine.undo().unwrap();
+    assert!(engine.design().drawing.template_field_names.is_empty());
 }

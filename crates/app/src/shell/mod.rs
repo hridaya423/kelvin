@@ -849,6 +849,7 @@ impl State {
             Action::Undo if tools::moving(self) => tools::cancel(self),
             Action::Undo => self.history(false),
             Action::Redo => self.history(true),
+            Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save => self.save(),
             Action::ZoomFit => self.fit(self.ui.view, true),
             Action::ZoomSelection => self.zoom_to_selection(true),
@@ -1126,7 +1127,7 @@ fn right(s: &State, room: f32) -> El {
     if s.ui.view == View::Gerber {
         return gerbview::right(s, room - toasts::LANE, column);
     }
-    if matches!(s.ui.view, View::Board3d | View::Footprint) {
+    if s.ui.view == View::Board3d {
         return column;
     }
     if let Some(sel) = s.doc.selection.as_ref() {
@@ -1136,7 +1137,7 @@ fn right(s: &State, room: f32) -> El {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
     }
-    if matches!(s.opening, Opening::Ready) {
+    if matches!(s.opening, Opening::Ready) && s.ui.view != View::Footprint {
         column = column.child(if s.ui.checks_open { checks::view(s) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
     }
     column
@@ -1609,6 +1610,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-open", |s| footprint_editor::scene(s, "open")),
     ("footprint-filter", |s| footprint_editor::scene(s, "filter")),
     ("footprint-no-match", |s| footprint_editor::scene(s, "no-match")),
+    ("footprint-edited", |s| footprint_editor::scene(s, "edited")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

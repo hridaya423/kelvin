@@ -8,6 +8,13 @@ Incomplete getters and setters (`cargo xtask properties-check`, 375 registration
 
 Gate numbers of slice 2 were not recorded on the branch. The checks lane records them from round 2 on, in section "Gates".
 
+## Gates
+
+- `properties-check` at `ed34eafa` (dev-next `8ec3e9ef` merged): KiCad 375, Kelvin 375; 0 missing, 0 extra; 0 Mask/Override/Replace/Inherits differences; 7 incomplete.
+- Tests at `ed34eafa`: engine library 1,233 passed, 0 failed, 2 ignored; every other test binary of `kelvin-engine`, `kelvin-cli` and `xtask` passed.
+- `properties-sweep`: the run of the round 2 binary (`3382b70e`, before the merge) is in work; its numbers come here.
+- Parity ledger (rule 14): `docs/parity/10-properties.md` has 354 rows done and 6 partial (the `PCB_GROUP` position, the rotated PCB table cells, and the two footprint editor proxy rows).
+
 ## Round 2 (lane checks): what changed
 
 - Barcode setters (`pcb/barcode.rs`, from `pcbnew/pcb_barcode.cpp`, commit `de09740d`): `SetBarcodeWidth` and `SetBarcodeHeight` keep a QR code, micro QR code, or Data Matrix square (`KeepSquare`); `SetMarginX` and `SetMarginY` clamp to 1 mm; `SetKind` and `SetErrorCorrection` store Q for H on a micro QR code; `SetOrientation` rotates about the barcode's own position by the difference (`Rotate`). One test each in `properties/tests.rs`. `AssembleBarcode` has no port of its own: the engine assembles the geometry when it is read (`pcb/barcode_geom.rs`).

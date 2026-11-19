@@ -32,14 +32,25 @@ Gates at `2db36af4` (code; later commits are documents): `drc-compare` 301 equal
 
 ## Round 2
 
-Scope in work: properties-2. Next steps:
+Scope done: properties-2 (`properties-2.md`). Barcode setters, `FOOTPRINT.Component Class`, and the merge of the properties-2 target path with pcb-edit's completions in `item.set` and `item.properties`. 7 incomplete accessors remain; each one waits for another lane.
 
-1. Read `docs/progress/properties-2.md` (8 incomplete accessors after slice 2) and the barcode finding of the lane brief: `KeepSquare`, the 1 mm margin clamp, the error correction level H to Q on a kind change, `Rotate`; port them from `pcbnew/pcb_barcode.cpp` with one test each.
-2. The remaining incomplete accessors, most-read first; `properties-check` and `properties-sweep`.
-3. Then erc pass 3.
+Merge of dev-next `9685d547` and `8ec3e9ef` at `ed34eafa`. Decisions:
+
+- `item.set`: a board item whose property `pcb_property::completes` goes through `pcb_property::set_property` (footprint position, orientation and layer with the children; the group lock). Every other property goes through `item_properties::set_property` and the effects list.
+- `item.properties`: `kind` is the file keyword (`item.kind()`, or `pcb_property::child_kind_of` for a board child), and the JSON names the holder.
+- The sync lane's `pcb/netlist_reader/` replaces the file `pcb/netlist_reader.rs` of this lane.
+- DRC tests fill zones as `KI_TEST::FillZones` does (`fill_zones` in `pcb/drc/tests.rs`, through `zone_fill::with_board_rules`): the board lane's `fill_all_zones` now runs the teardrop update first, as `ZONE_FILLER_TOOL::FillAllZones` does, and KiCad's tests do not.
+- `#[cfg(test)]` is back on `mod sch_text_tests` and `mod tests` in `core/mod.rs`.
+- The descriptions of `item.set` and `item.properties` keep their line continuations.
+
+Next steps:
+
+1. `drc-compare` on the merged head; then `core-fuzz`, `pcb-roundtrip`, `sch-roundtrip`; update the `06-drc.md` notes if the numbers are equal.
+2. The `properties-sweep` numbers in `properties-2.md`.
+3. erc pass 3, items a to e.
 
 Open in drc-clearance and drc-misc (written down with reasons in the scope files): effective shapes of text boxes, tables and dimensions; solder mask rules on track shapes on mask layers; the interactive courtyard provider; the KiCad tests not yet ported.
 
 ## Last report
 
-Round 1 (drc-clearance, drc-misc), head `a77cf729` + this file.
+"merged dev-next": head `ed34eafa` + the ledger and this file. Tests: engine library 1,233 passed, 0 failed, 2 ignored; all other binaries passed.

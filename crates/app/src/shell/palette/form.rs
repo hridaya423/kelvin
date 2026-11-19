@@ -53,10 +53,7 @@ pub struct Form {
     pub document: Option<String>,
     pub page: Option<String>,
     pub export: Option<Export>,
-    /// The messages of the last run of the command: the severity and the text.
     pub messages: Vec<(String, String)>,
-    /// The symbols whose reference or unit the call really changes, when the call counts them: the diff holds every symbol
-    /// that the commit records.
     pub changed: Option<usize>,
 }
 
@@ -73,14 +70,12 @@ impl Export {
     }
 }
 
-/// The choices of one argument of a job, and the one that is chosen first. An argument without a choice leaves the form.
 pub struct JobOption {
     pub arg: &'static str,
     pub values: Vec<String>,
     pub chosen: Option<usize>,
 }
 
-/// An export that is an engine job and not a query: the arguments carry the job's parameter names.
 pub struct JobSpec {
     pub title: &'static str,
     pub name: &'static str,
@@ -91,11 +86,8 @@ pub struct JobSpec {
     pub notice: fn(&Engine) -> Option<String>,
     pub run: fn(&Engine, &Value, &Path) -> Result<(Vec<String>, Vec<String>), String>,
     pub opens: bool,
-    /// The output is one file, not a directory.
     pub file: bool,
-    /// Arguments whose choices the project or the installation sets, as `options` lists them.
     pub options: fn(&Engine) -> Vec<JobOption>,
-    /// What the button and the footer call the action, and what the output field shows when it is empty.
     pub verb: &'static str,
     pub placeholder: &'static str,
 }
@@ -131,7 +123,6 @@ impl Field {
         field
     }
 
-    /// The choices of an argument that the installation or the project sets.
     pub(super) fn set_choices(&mut self, values: &[String], chosen: Option<usize>) {
         self.schema = json!({ "type": "string", "enum": values });
         self.input = Input::Choice(chosen);
@@ -542,8 +533,6 @@ pub fn apply(s: &mut State) {
     }
 }
 
-/// The messages that the last call returned, for a dialog that has a panel for them: KiCad clears the panel before each
-/// run and shows what the run reported.
 pub fn record_messages(s: &mut State) {
     let messages: Vec<(String, String)> = s.last_output["messages"]
         .as_array()
@@ -556,7 +545,6 @@ pub fn record_messages(s: &mut State) {
     }
 }
 
-/// Enter: the dialog's default button, else the button that runs the call.
 pub fn enter(s: &mut State) {
     match s.palette.form.as_ref().and_then(|f| f.dialog).and_then(|d| Some(&d.buttons[d.default?])) {
         Some(button) => (button.press)(s),
@@ -774,8 +762,6 @@ fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
     fields
 }
 
-/// The panel of the messages of the command (`m_MessageWindow`): a line for each message, errors and warnings in their
-/// colours, and a hint while the command has not run.
 fn report_panel(form: &Form, c: &Colors) -> Option<El> {
     let title = form.dialog.map(|d| d.report).filter(|title| !title.is_empty())?;
     let lines: Vec<El> = if form.messages.is_empty() {

@@ -70,7 +70,6 @@ const SPEC: ExportSpec = ExportSpec {
     choices: &[("format", &["PDF", "SVG", "DXF", "PostScript"]), ("page_size", &["Each sheet's size", "A4", "A"])],
 };
 
-/// The colour themes that are installed, with the theme of the schematic editor chosen, and the variants of the project.
 fn options(engine: &Engine) -> Vec<JobOption> {
     let directory = user_settings_dir();
     let mut editor = new_eeschema_settings();
@@ -87,13 +86,11 @@ fn options(engine: &Engine) -> Vec<JobOption> {
     ]
 }
 
-/// The variants of the project besides the default one, which no choice stands for.
 pub(super) fn variants(engine: &Engine, arg: &'static str) -> JobOption {
     let values = engine.design().schematic.as_ref().map(|_| engine.design().schematic().variants.names.iter().cloned().collect()).unwrap_or_default();
     JobOption { arg, values, chosen: None }
 }
 
-/// The PDF options show for PDF only, as in KiCad's dialog.
 fn shown(values: &Value, name: &str) -> bool {
     !name.starts_with("pdf_") || values["format"].as_str().unwrap_or("pdf") == "pdf"
 }

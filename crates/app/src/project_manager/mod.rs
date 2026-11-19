@@ -43,7 +43,6 @@ pub enum Prompt {
     Name { kind: NameKind, path: PathBuf },
 }
 
-/// The two questions of the project tree that ask for a name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NameKind {
     NewDirectory,

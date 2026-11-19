@@ -47,7 +47,6 @@ pub struct Button {
 }
 
 pub struct Dialog {
-    /// The title of the panel for the messages that the command returns, as KiCad's Annotate has; empty for none.
     pub report: &'static str,
     pub title: &'static str,
     pub command: &'static str,

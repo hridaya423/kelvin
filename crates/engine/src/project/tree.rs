@@ -46,12 +46,10 @@ pub enum FileKind {
     JobsetFile,
 }
 
-/// `PROJECT_TREE_PANE::GetFileExt`: the extension of a kind, or `None` for a kind without one.
 pub fn kind_extension(kind: FileKind) -> Option<&'static str> {
     KIND_EXTENSIONS.iter().find(|(k, _)| *k == kind).map(|(_, extension)| *extension)
 }
 
-/// `PROJECT_TREE_PANE::GetFileExt` for the kinds that have one, in `TREE_FILE_TYPE` order.
 const KIND_EXTENSIONS: &[(FileKind, &str)] = &[
     (FileKind::LegacyProject, "pro"),
     (FileKind::JsonProject, "kicad_pro"),

@@ -197,7 +197,6 @@ pub struct State {
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
     pub fields_table: Option<crate::fields_table::FieldsTable>,
     pub find: crate::dialogs::sch::find::Tool,
-    /// The answer of the last call that `engine_apply` ran: what a command returns besides its changes.
     pub last_output: serde_json::Value,
     pub vcs: crate::vcs::Vcs,
 }

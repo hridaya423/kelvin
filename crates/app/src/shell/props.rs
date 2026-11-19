@@ -360,14 +360,12 @@ fn default(kind: ValueKind, value: Value, cx: &Cx, board: Option<&Board>) -> Pro
     }
 }
 
-/// A colour that is not set is `COLOR4D::UNSPECIFIED`, all four channels 0: it reads as the default, not as numbers.
 fn color_value(color: Color4d) -> PropValue {
     let w = color.to_colour();
     let unset = color.r == 0.0 && color.g == 0.0 && color.b == 0.0 && color.a == 0.0;
     PropValue::Color { css: if unset { "Default".to_owned() } else { color.to_css_string() }, hex: format!("#{:02x}{:02x}{:02x}{:02x}", w.red, w.green, w.blue, w.alpha) }
 }
 
-/// `wxFloatProperty` text: `%f` without trailing zeros.
 pub fn trimmed(v: f64) -> String {
     let text = format!("{v:.6}");
     text.trim_end_matches('0').trim_end_matches('.').to_owned()

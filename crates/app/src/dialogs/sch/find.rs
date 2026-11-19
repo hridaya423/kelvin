@@ -112,7 +112,6 @@ fn find(s: &mut State) {
     next(s, false);
 }
 
-/// `OnReplace`: the dialog's values are the search data, then the current match is replaced.
 fn replace(s: &mut State) {
     if let Some(values) = s.palette.form.as_ref().map(Form::values) {
         store(s, &values);
@@ -120,8 +119,6 @@ fn replace(s: &mut State) {
     replace_and_find_next(s);
 }
 
-/// `SCH_FIND_REPLACE_TOOL::ReplaceAndFindNext`: the match that Find selected is replaced while it still matches, then
-/// Find Next runs. Without a current match nothing is replaced and nothing is found, as KiCad's does.
 pub fn replace_and_find_next(s: &mut State) {
     if s.ui.eeschema.base.params.find_replace_find_string.is_empty() {
         crate::dialogs::open(s, &FIND_REPLACE);
@@ -160,7 +157,6 @@ fn matches_now(s: &State) -> Vec<Value> {
     }
 }
 
-/// `DIALOG_SCH_FIND::OnCharHook`: the keys of Find Next and Find Previous search with the dialog's values.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !s.palette.form.as_ref().and_then(|f| f.dialog).is_some_and(|d| std::ptr::eq(d, &FIND_REPLACE)) {
         return false;

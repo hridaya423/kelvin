@@ -10,7 +10,6 @@ use kelvin_engine::settings::common_settings::new_common_settings;
 use super::{NameKind, Prompt};
 use crate::shell::State;
 
-/// `PROJECT_TREE_ITEM::CanDelete`; `CanRename` is the same test.
 pub fn can_change(kind: FileKind) -> bool {
     !matches!(
         kind,
@@ -45,7 +44,6 @@ fn ask(s: &mut State, kind: NameKind, path: &Path, first: &str) {
     s.manager.prompt = Some(Prompt::Name { kind, path: path.to_path_buf() });
 }
 
-/// The words above the input, as KiCad's text entry dialog shows them.
 pub fn name_words(kind: NameKind, path: &Path) -> (&'static str, String) {
     match kind {
         NameKind::NewDirectory => ("Create New Directory", "Directory name:".to_owned()),
@@ -53,8 +51,6 @@ pub fn name_words(kind: NameKind, path: &Path) -> (&'static str, String) {
     }
 }
 
-/// OK of the name question. An empty name ends the question, as KiCad's does. A failure keeps the question open with the
-/// cause under the input.
 pub fn commit_name(s: &mut State) {
     let Some(Prompt::Name { kind, path }) = s.manager.prompt.clone() else { return };
     let name = s.manager.entry.text.trim().to_owned();
@@ -77,8 +73,6 @@ pub fn commit_name(s: &mut State) {
     }
 }
 
-/// `PROJECT_TREE_ITEM::Rename`: the new name goes in the file's folder; a name without the extension of the file's kind is
-/// asked once, as KiCad asks "Changing file extension will change file type".
 fn rename(s: &mut State, path: &Path, name: &str) -> Result<(), String> {
     let new = path.parent().map_or_else(|| PathBuf::from(name), |dir| dir.join(name));
     if new == path {
@@ -93,7 +87,6 @@ fn rename(s: &mut State, path: &Path, name: &str) -> Result<(), String> {
     std::fs::rename(path, &new).map_err(|error| format!("Unable to rename file: {error}."))
 }
 
-/// `PROJECT_TREE_ITEM::Delete`: to the recycle bin or trash.
 pub fn delete(s: &mut State, path: &Path) {
     match move_to_trash(path) {
         Ok(()) => {
@@ -108,7 +101,6 @@ pub fn delete(s: &mut State, path: &Path) {
     }
 }
 
-/// `KIPLATFORM::ENV::MoveToTrash`, through the system's own trash command.
 fn move_to_trash(path: &Path) -> Result<(), String> {
     if rune::is_headless() {
         return Err("A headless run does not move files to the trash.".to_owned());
@@ -136,8 +128,6 @@ fn move_to_trash(path: &Path) -> Result<(), String> {
     if output.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&output.stderr).trim().to_owned()) }
 }
 
-/// `PGM_BASE::GetTextEditor`: the setting, else `EDITOR`. KiCad then asks for a program; Kelvin hands the file to the
-/// system's application for it.
 fn text_editor() -> Option<String> {
     let mut common = new_common_settings();
     let _ = common.load_from_file(user_settings_dir().as_deref());

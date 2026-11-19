@@ -186,7 +186,6 @@ fn count(files: &[String]) -> String {
     }
 }
 
-/// The words of an operating system error without its code: `(os error 3)` tells a person nothing.
 fn plain(message: &str) -> String {
     let mut words = message.to_owned();
     while let Some(start) = words.find(" (os error ") {
@@ -196,7 +195,6 @@ fn plain(message: &str) -> String {
     words
 }
 
-/// The output file above the arguments.
 pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
     let export = form.export.as_ref()?;
     let (label, about) = match export.spec.job {

@@ -154,9 +154,6 @@ fn vcs_items(rows: Vec<MenuRow>) -> Vec<MenuItem> {
     items
 }
 
-/// `PROJECT_TREE_PANE::onRight` for the row at `path`: the rows that its flags allow for the kind (Switch to this
-/// Project, New Directory, Open Directory in File Explorer, Edit in a Text Editor, Rename File, Delete), then the Version
-/// Control submenu. The switch of branches is one level deep here. Run Jobs waits for a jobset runner in the app.
 pub fn context_menu(s: &mut State, path: &Path, at: [f32; 2]) {
     let Some(files) = s.manager.files.as_ref() else { return };
     let Some(row) = files.rows.iter().find(|r| r.item.path == path) else { return };

@@ -69,7 +69,6 @@ fn output_file(engine: &Engine) -> Option<String> {
     Some(root_file(engine)?.with_extension("csv").to_string_lossy().into_owned())
 }
 
-/// The BOM job reads the saved files; the dialog exports the schematic in memory.
 fn notice(engine: &Engine) -> Option<String> {
     unsaved(engine).then(|| "Unsaved changes are not in the BOM: save first.".to_owned())
 }

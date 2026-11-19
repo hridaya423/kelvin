@@ -1,14 +1,15 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_rendering/opengl/render_3d_opengl.cpp (setupMaterials, setLayerMaterial,
-// init_lights, renderBoardBody, renderSolderMaskLayer and Redraw without the 3D models, the grid and the navigator),
-// the draws of layer_triangles.cpp and 3d-viewer/common_ogl/ogl_utils.cpp (OglSetMaterial, OglDrawBackground) as
-// draw commands for wgpu.
+// init_lights, renderBoardBody, renderSolderMaskLayer, the 3D model passes and Redraw without the grid and the
+// navigator), the draws of layer_triangles.cpp, MODEL_3D::Draw of 3d_model.cpp and 3d-viewer/common_ogl/ogl_utils.cpp
+// (OglSetMaterial, OglSetDiffuseMaterial, OglDrawBackground) as draw commands for wgpu.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
+use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::layer::*;
-use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, Sfvec4f};
+use kelvin_engine::pcb::model3d::viewer::board_adapter::{Bbox3d, BoardAdapter, Sfvec4f};
 use kelvin_engine::settings::layer_id::map_pcb_layer_to_3d_layer;
 use kelvin_engine::settings::layer_ids::{LAYER_3D_BOARD, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SOLDERMASK_TOP, LAYER_3D_USER_1, LAYER_3D_USER_45};
 
@@ -16,6 +17,10 @@ use super::camera::TrackBall;
 use super::create_scene::OpenglScene;
 use super::glm::{self, Mat4};
 use super::layer_triangles::{RenderList, Vertex};
+use super::model_3d::{bbox_center, bbox_inside, MaterialMode, ModelMaterial, ModelVertex};
+
+/// `UNITS3D_TO_UNITSPCB`: model units (mm) to board units.
+const UNITS3D_TO_UNITSPCB: f64 = 1e6;
 
 /// `SMATERIAL`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -55,12 +60,13 @@ fn mapf(x: f32, in_min: f32, in_max: f32, out_min: f32, out_max: f32) -> f32 {
     (x - in_min) * (out_max - out_min) / (in_max - in_min) + out_min
 }
 
-/// The uniform of one draw: the transformation of `ApplyScalePosition`, the material of `OglSetMaterial` and the
-/// state flags.
+/// The uniform of one draw: the model matrix (the transformation of `ApplyScalePosition` for a layer, the model's
+/// world matrix for a 3D model) and its normal matrix, the material of `OglSetMaterial` and the state flags.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub struct DrawUniform {
-    transform: [f32; 4],
+    model: Mat4,
+    normal: [[f32; 4]; 3],
     ambient: [f32; 4],
     diffuse: [f32; 4],
     specular: [f32; 4],
@@ -124,6 +130,7 @@ pub enum Command {
     Background,
     ClearStencil,
     Draw { key: PipelineKey, uniform: u32, vertices: Range<u32>, stencil_reference: u32 },
+    DrawModel { transparent: bool, uniform: u32, indices: Range<u32> },
 }
 
 /// The vertex ranges of one `OPENGL_RENDER_LIST` in the vertex buffer.
@@ -138,10 +145,25 @@ pub struct ListRanges {
     z_top: f32,
 }
 
-/// The display lists of a scene in one vertex array, named by index.
+/// A `MODEL_3D` in the model index array.
+#[derive(Debug, Clone)]
+struct ModelList {
+    materials: Vec<ModelMaterial>,
+    model_bbox: Bbox3d,
+    have_opaque_meshes: bool,
+    have_transparent_meshes: bool,
+    material_mode: MaterialMode,
+    first_index: u32,
+}
+
+/// The display lists of a scene in one vertex array, named by index, and its 3D models in one vertex and one index
+/// array, named by the file name of the footprint model (`m_3dModelMap`).
 #[derive(Debug, Clone, Default)]
 pub struct SceneLists {
     pub vertices: Vec<Vertex>,
+    pub model_vertices: Vec<ModelVertex>,
+    pub model_indices: Vec<u32>,
+    models: HashMap<String, ModelList>,
     lists: Vec<ListRanges>,
     board: Option<usize>,
     anti_board: Option<usize>,
@@ -185,6 +207,21 @@ impl SceneLists {
         lists.pad_holes = lists.push_option(&scene.pad_holes);
         lists.via_front_cover = lists.push_option(&scene.via_front_cover);
         lists.via_back_cover = lists.push_option(&scene.via_back_cover);
+        for (name, model) in &scene.models {
+            let base = lists.model_vertices.len() as u32;
+            let first_index = lists.model_indices.len() as u32;
+            lists.model_vertices.extend_from_slice(&model.vertices);
+            lists.model_indices.extend(model.indices.iter().map(|index| index + base));
+            let list = ModelList {
+                materials: model.materials.clone(),
+                model_bbox: model.model_bbox,
+                have_opaque_meshes: model.have_opaque_meshes,
+                have_transparent_meshes: model.have_transparent_meshes,
+                material_mode: model.material_mode,
+                first_index,
+            };
+            lists.models.insert(name.clone(), list);
+        }
         lists
     }
 
@@ -286,7 +323,8 @@ impl Recorder<'_> {
         }
         let mut uniform = self.material;
         let (z_position, z_scale) = self.state.transforms.get(&list).copied().unwrap_or((0.0, 1.0));
-        uniform.transform = [z_position, z_scale, 0.0, 0.0];
+        uniform.model = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, z_scale, 0.0], [0.0, 0.0, z_position, 1.0]];
+        uniform.normal = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0 / z_scale, 0.0]];
         uniform.params[1] = if textured { 1.0 } else { 0.0 };
         uniform.params[2] = if two_side { 1.0 } else { 0.0 };
         self.draws.push(uniform);
@@ -328,6 +366,155 @@ impl Recorder<'_> {
                 self.part(subtract, Part::Middle, Step::CulledSubtractMiddle, 3, true);
             }
         }
+    }
+}
+
+/// `MODELTORENDER`.
+struct ModelToRender<'a> {
+    model_world_mat: Mat4,
+    model: &'a ModelList,
+    opacity: f32,
+    is_transparent: bool,
+}
+
+/// `glm::radians` on a float.
+fn radians(degrees: f32) -> f32 {
+    degrees * 0.017_453_292_f32
+}
+
+/// `RENDER_3D_OPENGL::get3dModelsFromFootprint`: the footprint's place, side and orientation, scaled from model units,
+/// then each model's offset, rotation (z, y, x, negated) and scale.
+fn get_3d_models_from_footprint<'a>(dst: &mut Vec<ModelToRender<'a>>, lists: &'a SceneLists, adapter: &BoardAdapter, footprint: &Footprint, render_transparent_only: bool) {
+    let zpos = adapter.footprint_z_pos(footprint.is_flipped());
+    let biu = adapter.biu_to_3d_units;
+    let mut fp_matrix = glm::translation([(f64::from(footprint.pos.x) * biu) as f32, (f64::from(-footprint.pos.y) * biu) as f32, zpos]);
+    if !footprint.orient.is_zero() {
+        fp_matrix = glm::rotate(&fp_matrix, footprint.orient.as_radians() as f32, [0.0, 0.0, 1.0]);
+    }
+    if footprint.is_flipped() {
+        fp_matrix = glm::rotate(&fp_matrix, std::f32::consts::PI, [0.0, 1.0, 0.0]);
+        fp_matrix = glm::rotate(&fp_matrix, std::f32::consts::PI, [0.0, 0.0, 1.0]);
+    }
+    let modelunit_to_3d_units_factor = (biu * UNITS3D_TO_UNITSPCB) as f32;
+    fp_matrix = glm::scale_matrix(&fp_matrix, [modelunit_to_3d_units_factor; 3]);
+    for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
+        let Some(list) = lists.models.get(&model.filename) else { continue };
+        let opaque = model.opacity >= 1.0;
+        if !((!render_transparent_only && list.have_opaque_meshes && opaque) || (render_transparent_only && (list.have_transparent_meshes || !opaque))) {
+            continue;
+        }
+        let [offset, rotation, scale] = [model.offset, model.rotation, model.scale].map(|v| v.map(|x| x as f32));
+        let mut mtx = glm::translation(offset);
+        mtx = glm::rotate(&mtx, radians(-rotation[2]), [0.0, 0.0, 1.0]);
+        mtx = glm::rotate(&mtx, radians(-rotation[1]), [0.0, 1.0, 0.0]);
+        mtx = glm::rotate(&mtx, radians(-rotation[0]), [1.0, 0.0, 0.0]);
+        mtx = glm::scale_matrix(&mtx, scale);
+        let opacity = if render_transparent_only { model.opacity as f32 } else { 1.0 };
+        dst.push(ModelToRender { model_world_mat: glm::mul(&fp_matrix, &mtx), model: list, opacity, is_transparent: render_transparent_only });
+    }
+}
+
+/// `RENDER_3D_OPENGL::get3dModelsSelected` for the footprints that are not highlighted: the 3D view has no selection.
+fn get_3d_models<'a>(lists: &'a SceneLists, adapter: &BoardAdapter, render_transparent_only: bool) -> Vec<ModelToRender<'a>> {
+    let mut list = Vec::new();
+    for footprint in &adapter.board.footprints {
+        if !footprint.models.is_empty() && adapter.is_footprint_shown(footprint) {
+            get_3d_models_from_footprint(&mut list, lists, adapter, footprint, render_transparent_only);
+        }
+    }
+    list
+}
+
+/// An insertion sort by `less`, which gives the order of `std::sort` for a strict weak order and never panics on
+/// another.
+fn sort_by_less<T>(items: &mut [T], less: impl Fn(&T, &T) -> bool) {
+    for i in 1..items.len() {
+        let mut j = i;
+        while j > 0 && less(&items[j], &items[j - 1]) {
+            items.swap(j, j - 1);
+            j -= 1;
+        }
+    }
+}
+
+fn world_center(world: &Mat4, bbox: &Bbox3d) -> [f32; 3] {
+    let center = bbox_center(bbox);
+    let p = glm::mul_vec4(world, [center[0], center[1], center[2], 1.0]);
+    [p[0], p[1], p[2]]
+}
+
+impl Recorder<'_> {
+    /// `RENDER_3D_OPENGL::renderModel` and `MODEL_3D::Draw` without the selection colour and the bounding boxes. With
+    /// the camera position, the material groups are drawn from back to front, a group inside another first.
+    fn render_model(&mut self, mtr: &ModelToRender, camera_world_pos: Option<[f32; 3]>) {
+        if mtr.opacity <= f32::EPSILON {
+            return;
+        }
+        let model = mtr.model;
+        let shown = |mat: &ModelMaterial| {
+            mat.render_idx_count > 0
+                && !(mat.is_transparent() != mtr.is_transparent && mtr.opacity >= 1.0 && model.material_mode != MaterialMode::DiffuseOnly)
+        };
+        let mut materials: Vec<(usize, &ModelMaterial, f32)> =
+            model.materials.iter().enumerate().filter(|(_, mat)| shown(mat)).map(|(i, mat)| (i, mat, 0.0)).collect();
+        if let Some(camera) = camera_world_pos {
+            for (_, mat, distance) in &mut materials {
+                *distance = glm::length(glm::sub(camera, world_center(&mtr.model_world_mat, &mat.bbox)));
+            }
+            sort_by_less(&mut materials, |a, b| {
+                let (a_inside_b, b_inside_a) = (bbox_inside(&a.1.bbox, &b.1.bbox), bbox_inside(&b.1.bbox, &a.1.bbox));
+                if a_inside_b != b_inside_a {
+                    return b_inside_a;
+                }
+                if a.2 != b.2 {
+                    return a.2 > b.2;
+                }
+                a.0 > b.0
+            });
+        }
+        let normal = glm::inverse_transpose3(&mtr.model_world_mat);
+        for (_, mat, _) in materials {
+            let material = &mat.material;
+            let (specular, emissive, shininess) = match model.material_mode {
+                MaterialMode::Normal => (material.specular, material.emissive, 128.0 * material.shininess.min(1.0)),
+                MaterialMode::DiffuseOnly | MaterialMode::CadMode => ([0.0; 3], [0.0; 3], 0.0),
+            };
+            let one = |v: [f32; 3]| [v[0], v[1], v[2], 1.0];
+            self.draws.push(DrawUniform {
+                model: mtr.model_world_mat,
+                normal,
+                ambient: one(material.ambient),
+                diffuse: one(material.diffuse),
+                specular: one(specular),
+                emissive: one(emissive),
+                params: [shininess, 0.0, 0.0, mtr.opacity],
+            });
+            let start = model.first_index + mat.render_idx_buffer_offset;
+            let indices = start..start + mat.render_idx_count;
+            self.commands.push(Command::DrawModel { transparent: mtr.is_transparent, uniform: self.draws.len() as u32 - 1, indices });
+        }
+    }
+}
+
+/// `RENDER_3D_OPENGL::renderOpaqueModels`.
+fn render_opaque_models(recorder: &mut Recorder, adapter: &BoardAdapter) {
+    for mtr in get_3d_models(recorder.lists, adapter, false) {
+        recorder.render_model(&mtr, None);
+    }
+}
+
+/// `RENDER_3D_OPENGL::renderTransparentModels`: the models from back to front, by the distance of the centre of their
+/// box to the camera.
+fn render_transparent_models(recorder: &mut Recorder, adapter: &BoardAdapter, camera_pos: [f32; 3]) {
+    let models = get_3d_models(recorder.lists, adapter, true);
+    let mut sorted: Vec<(usize, &ModelToRender, f32)> = models
+        .iter()
+        .enumerate()
+        .map(|(i, mtr)| (i, mtr, glm::length(glm::sub(camera_pos, world_center(&mtr.model_world_mat, &mtr.model.model_bbox)))))
+        .collect();
+    sort_by_less(&mut sorted, |a, b| if a.2 != b.2 { a.2 > b.2 } else { a.0 > b.0 });
+    for (_, mtr, _) in sorted {
+        recorder.render_model(mtr, Some(camera_pos));
     }
 }
 
@@ -541,6 +728,7 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
             recorder.offset = Offset::None;
         }
     }
+    render_opaque_models(&mut recorder, adapter);
     if layer_flags.test(LAYER_3D_BOARD) {
         recorder.offset = Offset::Board;
         let mut epoxy = recorder.materials.epoxy_board;
@@ -567,6 +755,7 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
         }
         recorder.offset = Offset::None;
     }
+    render_transparent_models(&mut recorder, adapter, camera.pos);
     Frame { uniform, draws: recorder.draws, commands: recorder.commands }
 }
 

@@ -1,14 +1,18 @@
 // Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (the board origin of JobExportStep for VRML) with the scene
 // that pcbnew/exporters/exporter_vrml.cpp builds.
 
+pub mod cache;
 pub mod placement;
 pub mod resolver;
+pub mod s3d_model;
 pub mod sg;
 mod sg_cache;
 #[cfg(test)]
 mod tests;
 pub mod viewer;
 pub mod vrml;
+
+use std::path::Path;
 
 use serde_json::{json, Value};
 
@@ -19,6 +23,12 @@ use crate::pcb::export::vrml::exporter_vrml::BoardScene;
 use crate::pcb::export::vrml::export_board_scene;
 use crate::pcb::export::{ExportError, Reporter};
 use crate::project::project_file::ProjectFile;
+
+/// `S3D_PLUGIN_MANAGER::Load3DModel` with the plugins that are ported: the VRML plugin for `.wrl` and `.wrz` files.
+pub fn load_3d_model(path: &Path) -> Option<sg::Scene> {
+    let ext = path.extension()?.to_string_lossy().to_lowercase();
+    if ext == "wrl" || ext == "wrz" { vrml::load_vrml(path) } else { None }
+}
 
 /// The centre of `BOARD::ComputeBoundingBox( true, true )` in mm: the origin of a VRML export without a user origin.
 pub fn board_centre_mm(board: &Board) -> (f64, f64) {

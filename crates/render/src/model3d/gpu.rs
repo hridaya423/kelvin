@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use super::circle_texture::{circle_texture, SIZE_OF_CIRCLE_TEXTURE};
 use super::layer_triangles::Vertex;
+use super::model_3d::ModelVertex;
 use super::render_3d_opengl::{Command, DrawUniform, Frame, FrameUniform, PipelineKey, SceneLists, Step};
 
 pub const DEPTH_STENCIL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
@@ -24,6 +25,8 @@ pub struct Renderer3d {
     draw_stride: u64,
     vertex_buffers: Vec<wgpu::Buffer>,
     chunk_vertices: u32,
+    model_pipelines: [wgpu::RenderPipeline; 2],
+    model_buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
 }
 
 /// The vertices of one vertex buffer: whole triangles within the device's buffer size limit.
@@ -174,6 +177,8 @@ impl Renderer3d {
                 cache: None,
             })
         };
+        let model_pipeline = |transparent: bool| model_pipeline(device, &layout, &shader, color_format, sample_count, transparent);
+        let model_pipelines = [model_pipeline(false), model_pipeline(true)];
         let background = quad("model3d background", stencil(wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep, 0, 0), wgpu::ColorWrites::ALL);
         let clear_stencil = quad(
             "model3d clear stencil",
@@ -196,6 +201,8 @@ impl Renderer3d {
             draw_stride,
             vertex_buffers: Vec::new(),
             chunk_vertices: chunk_vertices(device),
+            model_pipelines,
+            model_buffers: None,
         }
     }
 
@@ -260,6 +267,22 @@ impl Renderer3d {
                 buffer
             })
             .collect();
+        self.model_buffers = (!lists.model_indices.is_empty()).then(|| {
+            let buffer = |label: &str, bytes: &[u8], usage: wgpu::BufferUsages| {
+                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size: bytes.len() as u64,
+                    usage: usage | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                queue.write_buffer(&buffer, 0, bytes);
+                buffer
+            };
+            (
+                buffer("model3d model vertices", bytemuck::cast_slice(&lists.model_vertices), wgpu::BufferUsages::VERTEX),
+                buffer("model3d model indices", bytemuck::cast_slice(&lists.model_indices), wgpu::BufferUsages::INDEX),
+            )
+        });
     }
 
     /// Writes the uniforms of `frame` and creates the pipelines that it uses.
@@ -318,7 +341,64 @@ impl Renderer3d {
                         pass.draw(range, 0..1);
                     }
                 }
+                Command::DrawModel { transparent, uniform, indices } => {
+                    let Some((vertex_buffer, index_buffer)) = &self.model_buffers else { continue };
+                    pass.set_pipeline(&self.model_pipelines[usize::from(*transparent)]);
+                    pass.set_bind_group(1, &self.draw_bind_group, &[(u64::from(*uniform) * self.draw_stride) as u32]);
+                    pass.set_vertex_buffer(0, vertex_buffer.slice(..));
+                    pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(indices.clone(), 0, 0..1);
+                    bound = None;
+                }
             }
         }
     }
+}
+
+/// The state of the model passes of `Redraw`: depth test, back faces culled, no stencil and no polygon offset; the
+/// transparent pass blends and leaves the depth buffer as it is (`glDepthMask( GL_FALSE )`).
+fn model_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    color_format: wgpu::TextureFormat,
+    sample_count: u32,
+    transparent: bool,
+) -> wgpu::RenderPipeline {
+    let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4];
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("model3d model"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_model"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<ModelVertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &attributes,
+            })],
+        },
+        primitive: wgpu::PrimitiveState { front_face: wgpu::FrontFace::Ccw, cull_mode: Some(wgpu::Face::Back), ..Default::default() },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_STENCIL_FORMAT,
+            depth_write_enabled: Some(!transparent),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: stencil(wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep, 0, 0),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState { count: sample_count, ..Default::default() },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_model"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: color_format,
+                blend: transparent.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }

@@ -1,9 +1,16 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_viewer/eda_3d_viewer_settings.cpp.
 
+use std::collections::BTreeMap;
+
 use serde_json::Value;
+use crate::pcb::model3d::viewer::board_adapter::{
+    LayerFlags, DEFAULT_BACKGROUND_BOT, DEFAULT_BACKGROUND_TOP, DEFAULT_BOARD_BODY, DEFAULT_COMMENTS, DEFAULT_ECOS, DEFAULT_SILKSCREEN,
+    DEFAULT_SOLDER_MASK, DEFAULT_SOLDER_PASTE, DEFAULT_SURFACE_FINISH,
+};
 use crate::settings_struct;
 use super::color4d::Color4d;
-use super::params::{Param, ParamEnum};
+use super::layer_ids::*;
+use super::params::{Param, ParamEnum, ParamValue};
 use super::app_settings::AppSettingsBase;
 use super::json_settings::{at_mut, erase, JsonSettings, SettingsLoc};
 use crate::project::json;
@@ -135,7 +142,165 @@ settings_struct! {
         param render_show_user43: bool = Param::new("render.show_user43", false),
         param render_show_user44: bool = Param::new("render.show_user44", false),
         param render_show_user45: bool = Param::new("render.show_user45", false),
-        param layer_presets: Value = Param::new("layer_presets", serde_json::json!([])),
+        param layer_presets: LayerPresets3d = Param::new("layer_presets", LayerPresets3d::default()),
+    }
+}
+
+impl Eda3dViewerSettings {
+    /// `FindPreset`.
+    pub fn find_preset(&self, name: &str) -> Option<&LayerPreset3d> {
+        self.layer_presets.0.iter().find(|preset| preset.name == name)
+    }
+
+    pub fn find_preset_mut(&mut self, name: &str) -> Option<&mut LayerPreset3d> {
+        self.layer_presets.0.iter_mut().find(|preset| preset.name == name)
+    }
+}
+
+/// `LAYER_PRESET_3D`: a name with the visible layers and their colours.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayerPreset3d {
+    pub name: String,
+    pub layers: LayerFlags,
+    pub colors: BTreeMap<i32, Color4d>,
+}
+
+impl LayerPreset3d {
+    /// `LAYER_PRESET_3D( aName )`: the board layers, the through-hole and SMD models, the references, the footprint
+    /// text and the grid axes, with the default colours of `BOARD_ADAPTER`.
+    pub fn new(name: &str) -> LayerPreset3d {
+        let mut layers = LayerFlags::new();
+        for layer in [
+            LAYER_3D_BOARD,
+            LAYER_3D_PLATED_BARRELS,
+            LAYER_3D_COPPER_TOP,
+            LAYER_3D_COPPER_BOTTOM,
+            LAYER_3D_SILKSCREEN_TOP,
+            LAYER_3D_SILKSCREEN_BOTTOM,
+            LAYER_3D_SOLDERMASK_TOP,
+            LAYER_3D_SOLDERMASK_BOTTOM,
+            LAYER_3D_SOLDERPASTE,
+            LAYER_3D_ADHESIVE,
+            LAYER_3D_TH_MODELS,
+            LAYER_3D_SMD_MODELS,
+            LAYER_FP_REFERENCES,
+            LAYER_FP_TEXT,
+            LAYER_GRID_AXES,
+        ] {
+            layers.set(layer, true);
+        }
+        let colors = [
+            (LAYER_3D_BACKGROUND_TOP, DEFAULT_BACKGROUND_TOP),
+            (LAYER_3D_BACKGROUND_BOTTOM, DEFAULT_BACKGROUND_BOT),
+            (LAYER_3D_BOARD, DEFAULT_BOARD_BODY),
+            (LAYER_3D_PLATED_BARRELS, DEFAULT_SURFACE_FINISH),
+            (LAYER_3D_COPPER_TOP, DEFAULT_SURFACE_FINISH),
+            (LAYER_3D_COPPER_BOTTOM, DEFAULT_SURFACE_FINISH),
+            (LAYER_3D_SILKSCREEN_TOP, DEFAULT_SILKSCREEN),
+            (LAYER_3D_SILKSCREEN_BOTTOM, DEFAULT_SILKSCREEN),
+            (LAYER_3D_SOLDERMASK_TOP, DEFAULT_SOLDER_MASK),
+            (LAYER_3D_SOLDERMASK_BOTTOM, DEFAULT_SOLDER_MASK),
+            (LAYER_3D_SOLDERPASTE, DEFAULT_SOLDER_PASTE),
+            (LAYER_3D_USER_DRAWINGS, DEFAULT_COMMENTS),
+            (LAYER_3D_USER_COMMENTS, DEFAULT_COMMENTS),
+            (LAYER_3D_USER_ECO1, DEFAULT_ECOS),
+            (LAYER_3D_USER_ECO2, DEFAULT_ECOS),
+        ];
+        let colors = colors.into_iter().map(|(layer, [r, g, b, a])| (layer, Color4d::new(r, g, b, a))).collect();
+        LayerPreset3d { name: name.to_owned(), layers, colors }
+    }
+}
+
+/// The layer names of `PARAM_LAYER_PRESET_3D`, by layer.
+fn preset_layer_names() -> BTreeMap<i32, String> {
+    let mut names: BTreeMap<i32, String> = [
+        ("fp_values", LAYER_FP_VALUES),
+        ("fp_references", LAYER_FP_REFERENCES),
+        ("fp_text", LAYER_FP_TEXT),
+        ("background_bottom", LAYER_3D_BACKGROUND_BOTTOM),
+        ("background_top", LAYER_3D_BACKGROUND_TOP),
+        ("board", LAYER_3D_BOARD),
+        ("plated_barrels", LAYER_3D_PLATED_BARRELS),
+        ("copper", LAYER_3D_COPPER_TOP),
+        ("copper_bottom", LAYER_3D_COPPER_BOTTOM),
+        ("silkscreen_bottom", LAYER_3D_SILKSCREEN_BOTTOM),
+        ("silkscreen_top", LAYER_3D_SILKSCREEN_TOP),
+        ("soldermask_bottom", LAYER_3D_SOLDERMASK_BOTTOM),
+        ("soldermask_top", LAYER_3D_SOLDERMASK_TOP),
+        ("solderpaste", LAYER_3D_SOLDERPASTE),
+        ("adhesive", LAYER_3D_ADHESIVE),
+        ("user_comments", LAYER_3D_USER_COMMENTS),
+        ("user_drawings", LAYER_3D_USER_DRAWINGS),
+        ("user_eco1", LAYER_3D_USER_ECO1),
+        ("user_eco2", LAYER_3D_USER_ECO2),
+        ("3d_navigator", LAYER_3D_NAVIGATOR),
+        ("th_models", LAYER_3D_TH_MODELS),
+        ("smd_models", LAYER_3D_SMD_MODELS),
+        ("virtual_models", LAYER_3D_VIRTUAL_MODELS),
+        ("non_pos_file_models", LAYER_3D_MODELS_NOT_IN_POS),
+        ("dnp_models", LAYER_3D_MODELS_MARKED_DNP),
+        ("bounding_boxes", LAYER_3D_BOUNDING_BOXES),
+        ("off_board_silk", LAYER_3D_OFF_BOARD_SILK),
+        ("3d_axes", LAYER_GRID_AXES),
+    ]
+    .into_iter()
+    .map(|(name, layer)| (layer, name.to_owned()))
+    .collect();
+    for layer in LAYER_3D_USER_1..=LAYER_3D_USER_45 {
+        names.insert(layer, format!("user_{}", layer - LAYER_3D_USER_1 + 1));
+    }
+    names
+}
+
+/// `m_LayerPresets` with `PARAM_LAYER_PRESET_3D`: `presetsToJson`, and `jsonToPresets`, which keeps the presets for a
+/// value that is not a list or is an empty list.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LayerPresets3d(pub Vec<LayerPreset3d>);
+
+impl ParamValue for LayerPresets3d {
+    const KEEP_ON_INVALID: bool = true;
+
+    fn from_json(json: &Value) -> Option<LayerPresets3d> {
+        let presets = json.as_array().filter(|presets| !presets.is_empty())?;
+        let layers_by_name: BTreeMap<String, i32> = preset_layer_names().into_iter().map(|(layer, name)| (name, layer)).collect();
+        let mut parsed = Vec::new();
+        for preset in presets {
+            let Some(name) = preset.get("name") else { continue };
+            let mut p = LayerPreset3d::new(name.as_str().unwrap_or_default());
+            if let Some(layers) = preset.get("layers").and_then(Value::as_array) {
+                p.layers = LayerFlags::new();
+                for layer in layers.iter().filter_map(Value::as_str) {
+                    if let Some(&layer) = layers_by_name.get(layer) {
+                        p.layers.set(layer, true);
+                    }
+                }
+            }
+            if let Some(colors) = preset.get("colors").and_then(Value::as_array) {
+                for entry in colors {
+                    let (Some(layer), Some(color)) = (entry.get("layer").and_then(Value::as_str), entry.get("color")) else { continue };
+                    if let (Some(&layer), Some(color)) = (layers_by_name.get(layer), Color4d::from_json(color)) {
+                        p.colors.insert(layer, color);
+                    }
+                }
+            }
+            parsed.push(p);
+        }
+        Some(LayerPresets3d(parsed))
+    }
+
+    fn to_json(&self) -> Value {
+        let names = preset_layer_names();
+        let presets = self.0.iter().map(|preset| {
+            let layers: Vec<Value> =
+                (0..LAYER_3D_END).filter(|&layer| preset.layers.test(layer)).filter_map(|layer| names.get(&layer)).map(|name| Value::from(name.as_str())).collect();
+            let colors: Vec<Value> = preset
+                .colors
+                .iter()
+                .filter_map(|(layer, color)| names.get(layer).map(|name| serde_json::json!({ "layer": name, "color": color.to_css_string() })))
+                .collect();
+            serde_json::json!({ "name": preset.name, "layers": layers, "colors": colors })
+        });
+        Value::Array(presets.collect())
     }
 }
 

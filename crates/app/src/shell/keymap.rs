@@ -167,6 +167,7 @@ pub enum Action {
     V3dShowDnp,
     V3dShowBboxes,
     V3dShowNavigator,
+    V3dShowLayersManager,
     ExportIdf,
     ExportHyperlynx,
     SchShowHiddenPins,
@@ -183,10 +184,12 @@ pub enum Action {
     FindNext,
     FindPrevious,
     ManagerCalculator,
+    Properties,
     VersionControl,
     LocalHistory,
     RestoreLocalHistory,
     FootprintEditor,
+    EditLibFpInFpEditor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -262,6 +265,8 @@ const ROWS: &[Row] = &[
     Row(Action::TogglePanels, "kelvin.Shell.panels", "Hide or show all panels", "View", Scope::Everywhere, "mod+backslash"),
     Row(Action::ToggleLayers, "pcbnew.Control.showLayersManager", "", "View", Scope::Board, "alt+l"),
     Row(Action::ToggleInspector, "common.Control.showProperties", "", "View", Scope::Everywhere, "alt+i"),
+    Row(Action::Properties, "eeschema.InteractiveEdit.properties", "", "Edit", Scope::Schematic, "e"),
+    Row(Action::Properties, "pcbnew.InteractiveEdit.properties", "", "Edit", Scope::Board, "e"),
     Row(Action::ToggleChecks, "kelvin.Shell.checks", "Hide or show Checks", "View", Scope::Everywhere, "alt+c"),
     Row(Action::RunErc, "eeschema.InspectionTool.runERC", "", "Inspect", Scope::Everywhere, ""),
     Row(Action::CancelCheck, "kelvin.Checks.cancel", "Cancel the running check", "Inspect", Scope::Everywhere, ""),
@@ -420,6 +425,7 @@ const ROWS: &[Row] = &[
     Row(Action::V3dShowDnp, "3DViewer.Control.attribute_dnp", "", "3D", Scope::Viewer3d, "d"),
     Row(Action::V3dShowBboxes, "3DViewer.Control.showBoundingBoxes", "", "3D", Scope::Viewer3d, ""),
     Row(Action::V3dShowNavigator, "3DViewer.Control.showNavigator", "", "3D", Scope::Viewer3d, ""),
+    Row(Action::V3dShowLayersManager, "3DViewer.Control.showLayersManager", "", "3D", Scope::Viewer3d, ""),
     Row(Action::ExportIdf, "pcbnew.EditorControl.exportIDF", "", "Export", Scope::Board, ""),
     Row(Action::ExportHyperlynx, "pcbnew.EditorControl.exportHyperlynx", "", "Export", Scope::Board, ""),
     Row(Action::SchShowHiddenPins, "eeschema.EditorControl.showHiddenPins", "", "View", Scope::Schematic, ""),
@@ -434,6 +440,7 @@ const ROWS: &[Row] = &[
     Row(Action::LocalHistory, "kicad.Control.showLocalHistory", "", "File", Scope::Everywhere, ""),
     Row(Action::RestoreLocalHistory, "kicad.Control.restoreLocalHistory", "", "File", Scope::Everywhere, ""),
     Row(Action::FootprintEditor, "common.Control.showFootprintEditor", "", "View", Scope::Everywhere, ""),
+    Row(Action::EditLibFpInFpEditor, "pcbnew.EditorControl.EditLibFpInFpEditor", "", "Edit", Scope::Board, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

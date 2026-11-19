@@ -118,6 +118,19 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-19 16:49, "lane takeover" (rule 18), model `claude-sonnet-5-5`, branch `t3/resume-views-lane`. Merge of
+  `t3/views-lane-implementation` (`332099df`): clean (docs only: `lane-views.md`, `12-programs.md`). Uncommitted work of
+  the old worktree `t3-6082f006-59bb28833962ce46`, 8 entries, all brought in and committed (`b019c0b1`) after a
+  read against `eda_3d_viewer_settings.cpp`, `appearance_controls_3D.cpp`, `board_adapter.cpp` and
+  `pcbnew_jobs_handler.cpp` (`JobExportRender`): `eda_3d_viewer_settings.rs` (`LAYER_PRESET_3D`, the layer names and
+  the JSON form of `PARAM_LAYER_PRESET_3D`, `FindPreset`), `board_adapter.rs` (`GetDefaultColors`,
+  `GetDefaultVisibleLayers`, `GetLayerColors` with presets, `SetLayerColors`, the preset branch of `GetVisibleLayers`,
+  the plot-settings text flags), `settings/tests.rs` (the preset test), `cli/pcb_render.rs` and `cli/misc.rs` (the
+  user's `3d_viewer.json` and theme, the preset in the job, `legacy colors` without stackup colours),
+  `xtask/src/render3d.rs` and `main.rs` (gate `render3d-compare-presets`; `main.rs` applied by hand: `dev` has more
+  rows) and `xtask/fixtures/render3d/presets/3d_viewer.json`. Every line matched the C++ except none needed a change.
+  Checks: `cargo check --all-targets` passes for engine, CLI, xtask (debug) and render, app (release). Tests: engine,
+  CLI and xtask (debug) 1,512 passed, 0 failed, 2 ignored. The gate `render3d-compare-presets` has not run yet.
 - 2026-11-19 06:48, "3d-viewer slice 2, part 2 (IDF models)", head `bd7621e5` (code `c320681d`, dev-next `58b74277`
   merged at `73cc48be`). Checks: `cargo check --all-targets` on engine, render, CLI, xtask and app passes (2 engine
   warnings from the Altium importer of dev-next). Tests: engine, CLI and xtask 1,503 passed, 0 failed, 2 ignored; app 84
@@ -144,11 +157,6 @@ Newest first (rule 17 of `docs/briefs/lanes.md`).
 
 ## For the orchestrator
 
-- Need for lane shell (routed at 06:18): a palette form that runs queries, so that File > Export > IDFv3 and Hyperlynx
-  can take their settings. Until then the exports use the first values of KiCad's dialogs.
-- Decision to check: the IDF plugin's palette counter (a static of the plugin in KiCad) lives in the `PluginManager` of
-  each model cache, so a Kelvin run gives the colours of a kicad-cli run; in KiCad's GUI the counter runs on across
-  boards for the life of the process.
-- Note: the 2 warnings of `kelvin-engine` (`DEFAULT_BOARD_THICKNESS_MM` and `convert_component_body6_to_footprint_item`
-  never used, `crates/engine/src/import/altium/pcb_board.rs` lines 32 and 540) came in with dev-next; this lane does not
-  touch that file.
+Answered at 07:14: the IDF palette counter per model cache is accepted (the difference from KiCad's GUI is in the note
+of the 12-programs row "3D model cache and loaders"); the palette form for queries is on lane shell's list; the two
+Altium warnings are known. No open item.

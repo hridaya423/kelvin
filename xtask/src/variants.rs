@@ -390,7 +390,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             fs::create_dir_all(&ours).expect("the output directory can be made");
             let mut argv = vec!["kelvin".to_string()];
             argv.extend(expand(&case.args, &input, &ours));
-            let outcome = kelvin_cli::cli::execute(&argv);
+            let outcome = super::execute_in_reference(&argv).unwrap_or_else(|panic| std::panic::resume_unwind(panic));
             let result = if outcome.code != code {
                 Err(format!("exit code: kicad {code}, kelvin {} {}", outcome.code, outcome.stderr.trim()))
             } else {

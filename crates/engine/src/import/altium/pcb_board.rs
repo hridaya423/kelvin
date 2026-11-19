@@ -392,7 +392,7 @@ impl AltiumPcb<'_> {
         self.board.set_enabled_layers(enabled_layers);
     }
 
-    fn helper_fill_mechanical_layer_assignments(&mut self, stackup: &[ABoard6LayerStackup]) {
+    pub(super) fn helper_fill_mechanical_layer_assignments(&mut self, stackup: &[ABoard6LayerStackup]) {
         for stackup_layer in stackup {
             let alayer = stackup_layer.layer_id;
             if !((layer::MECHANICAL_1..=layer::MECHANICAL_16).contains(&alayer)
@@ -540,16 +540,18 @@ impl AltiumPcb<'_> {
     pub(super) fn convert_component_body6_to_footprint_item(
         &mut self,
         file: &AltiumPcbCompoundFile,
-        footprint: &mut crate::pcb::footprint::Footprint,
+        footprint: usize,
         elem: &AComponentBody6,
     ) {
         if !elem.model_is_embedded {
             return;
         }
         let Some((model, data)) = file.get_lib_model(&elem.model_id) else {
-            self.report(format!("Model {} not found for footprint {}", elem.model_id, footprint.reference()), Severity::Error);
+            let reference = self.board.footprints[footprint].reference().to_string();
+            self.report(format!("Model {} not found for footprint {reference}", elem.model_id), Severity::Error);
             return;
         };
+        let footprint = &mut self.board.footprints[footprint];
         let model_name = if elem.model_name.is_empty() { model.name.clone() } else { elem.model_name.clone() };
         let filename = Self::helper_embed_model(footprint, &model_name, data);
         let mut offset = [
@@ -830,11 +832,11 @@ impl AltiumPcb<'_> {
     }
 }
 
-fn field_mut(footprint: &mut crate::pcb::footprint::Footprint, id: FieldId) -> &mut crate::pcb::text::Field {
+pub(super) fn field_mut(footprint: &mut crate::pcb::footprint::Footprint, id: FieldId) -> &mut crate::pcb::text::Field {
     footprint.fields.iter_mut().find(|field| field.id == id).expect("mandatory fields exist")
 }
 
-fn set_field_text(footprint: &mut crate::pcb::footprint::Footprint, id: FieldId, text: String) {
+pub(super) fn set_field_text(footprint: &mut crate::pcb::footprint::Footprint, id: FieldId, text: String) {
     field_mut(footprint, id).text.base.text = text;
 }
 

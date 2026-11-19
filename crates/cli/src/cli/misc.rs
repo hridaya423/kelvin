@@ -8,7 +8,7 @@ use crate::cli::common::*;
 
 const FOLLOW_PCB: &str = "follow_pcb_editor";
 const FOLLOW_PLOT_SETTINGS: &str = "follow_plot_settings";
-const LEGACY_PRESET_FLAG: &str = "legacy_preset_flag";
+use kelvin_engine::pcb::model3d::viewer::board_adapter::LEGACY_PRESET_FLAG;
 
 fn names_text(names: &[&str]) -> String {
     names.join(", ")

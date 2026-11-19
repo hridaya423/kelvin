@@ -7,6 +7,8 @@ mod layers;
 mod model;
 mod read;
 mod sections;
+#[cfg(test)]
+mod tests;
 
 use std::fs::File;
 use std::io::{BufRead, BufReader};

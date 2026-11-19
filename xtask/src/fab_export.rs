@@ -53,6 +53,12 @@ const CASES: &[Case] = &[
     case("drill", "tz-mirror-plot-separate-report", &["--excellon-zeros-format", "suppresstrailing", "--excellon-mirror-y", "--drill-origin", "plot", "--excellon-separate-th", "--generate-report"], Output::Dir),
     case("drill", "inch-keep-minheader", &["-u", "in", "--excellon-zeros-format", "keep", "--excellon-min-header"], Output::Dir),
     case("drill", "gerber5-plot-tenting-report", &["--format", "gerber", "--gerber-precision", "5", "--drill-origin", "plot", "--generate-tenting", "--generate-report"], Output::Dir),
+    case("drill", "map-pdf", &["--generate-map"], Output::Dir),
+    case("drill", "map-gerberx2-plot", &["--generate-map", "--map-format", "gerberx2", "--drill-origin", "plot"], Output::Dir),
+    case("drill", "map-ps-separate", &["--generate-map", "--map-format", "ps", "--excellon-separate-th"], Output::Dir),
+    case("drill", "map-dxf", &["--generate-map", "--map-format", "dxf"], Output::Dir),
+    case("drill", "map-dxf-inch", &["--generate-map", "--map-format", "dxf", "-u", "in"], Output::Dir),
+    case("drill", "map-svg-gerber", &["--format", "gerber", "--generate-map", "--map-format", "svg"], Output::Dir),
     case("pos", "default", &[], Output::File("pos")),
     case("pos", "csv-mm-front-nodnp", &["--format", "csv", "--units", "mm", "--side", "front", "--exclude-dnp"], Output::File("csv")),
     case("pos", "back-negx-origin-smd", &["--side", "back", "--bottom-negate-x", "--use-drill-file-origin", "--smd-only", "--units", "mm"], Output::File("pos")),
@@ -416,6 +422,9 @@ fn compare_trees(expected: &Path, actual: &Path, case: &Case, paths: &[&PathBuf]
     problems
 }
 
+const DRILL_MAP_PITCH_UM: f64 = 20.0;
+
+/// Gate 3 of a drill tree: the holes of each drill file, and the raster of a Gerber drill map, read by `kelvin_engine::gerber`.
 fn compare_holes(expected: &Path, actual: &Path) -> Vec<String> {
     let (left, right) = match (compare::load(expected), compare::load(actual)) {
         (Ok(left), Ok(right)) => (left, right),
@@ -431,6 +440,13 @@ fn compare_holes(expected: &Path, actual: &Path) -> Vec<String> {
         if !missing.is_empty() || !extra.is_empty() {
             problems.push(format!("fab-compare: {key}: {} holes missing, {} extra", missing.len(), extra.len()));
         }
+        let is_drill_map = entry.image.file_function.as_ref().is_some_and(|function| function.file_type() == "Drillmap");
+        if is_drill_map {
+            let raster = compare::raster_diff(&entry.image, &other.image, DRILL_MAP_PITCH_UM);
+            if raster.diff_pixels > 0 {
+                problems.push(format!("fab-compare: {key}: {} pixels differ in {} regions", raster.diff_pixels, raster.regions));
+            }
+        }
     }
     problems
 }
@@ -445,7 +461,11 @@ pub(crate) fn compare_file(name: &str, a: &[u8], b: &[u8], paths: &[&PathBuf]) -
     if name.ends_with(".tgz") {
         return compare_archives(name, kelvin_engine::pcb::export::archive::untgz(a), kelvin_engine::pcb::export::archive::untgz(b), paths);
     }
-    let (left, right) = (normalize(a, paths), normalize(b, paths));
+    let (left, right) = if name.ends_with(".pdf") {
+        (normalize(crate::plot::pdf_text(a).as_bytes(), paths), normalize(crate::plot::pdf_text(b).as_bytes(), paths))
+    } else {
+        (normalize(a, paths), normalize(b, paths))
+    };
     if left == right {
         return None;
     }
@@ -713,6 +733,9 @@ pub(crate) fn canonical_fab_output(mut text: String) -> String {
         .map(|line| {
             if line.starts_with("- Date: ") {
                 "- Date: <DATE>\n"
+            } else if line.starts_with("%%CreationDate: ") {
+                "%%CreationDate: <DATE>
+"
             } else if line.starts_with("CREATION_DATE=") || line.starts_with("SAVE_DATE=") {
                 "ODB_DATE=<DATE>\n"
             } else if gencad && line.starts_with("PART \"") {

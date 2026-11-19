@@ -159,6 +159,9 @@ pub enum Action {
     FindAndReplace,
     FindNext,
     FindPrevious,
+    VersionControl,
+    LocalHistory,
+    RestoreLocalHistory,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -378,6 +381,9 @@ const ROWS: &[Row] = &[
     Row(Action::SchShowErcExclusions, "eeschema.EditorControl.showERCExclusions", "", "View", Scope::Schematic, ""),
     Row(Action::SchShowPinAltIcons, "eeschema.EditorControl.togglePinAltIcons", "", "View", Scope::Schematic, ""),
     Row(Action::DrcRuleEditor, "pcbnew.DRETool.drcRuleEditor", "", "Inspect", Scope::Board, ""),
+    Row(Action::VersionControl, "kelvin.Shell.versionControl", "Version control", "File", Scope::Everywhere, ""),
+    Row(Action::LocalHistory, "kicad.Control.showLocalHistory", "", "File", Scope::Everywhere, ""),
+    Row(Action::RestoreLocalHistory, "kicad.Control.restoreLocalHistory", "", "File", Scope::Everywhere, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

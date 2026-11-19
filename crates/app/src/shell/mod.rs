@@ -170,7 +170,7 @@ pub struct State {
     pub tools: tools::Tools,
     pub calculator: Option<crate::calculator::Calculator>,
     connecting: Option<Receiver<Connected>>,
-    waker: Option<Waker>,
+    pub waker: Option<Waker>,
     pending: Option<PathBuf>,
     first_frame: bool,
     pub palette: palette::Session,
@@ -182,6 +182,7 @@ pub struct State {
     pub viewer3d: viewer3d::Viewer3d,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
     pub find: crate::dialogs::sch::find::Tool,
+    pub vcs: crate::vcs::Vcs,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -301,6 +302,7 @@ impl State {
             viewer3d: viewer3d::Viewer3d::default(),
             rule_editor: None,
             find: crate::dialogs::sch::find::Tool::default(),
+            vcs: crate::vcs::Vcs::default(),
         }
     }
 }
@@ -347,6 +349,19 @@ impl State {
         self.opening = Opening::Ready;
         self.fit(View::Board, false);
         self.fit(View::Schematic, false);
+        self.vcs_refresh();
+    }
+
+    /// Reads the open project again from its files, after a Git command rewrote them.
+    pub fn reopen(&mut self) {
+        let Some(dir) = self.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
+        match self.waker.clone() {
+            Some(waker) if !rune::is_headless() => self.opening = open::spawn(dir, self.look(), waker),
+            _ => match open::open(&dir, self.look(), None) {
+                Ok(opened) => self.install(opened),
+                Err(message) => self.opening = Opening::Failed { path: dir, message },
+            },
+        }
     }
 
     fn look(&self) -> Look {
@@ -752,6 +767,7 @@ impl State {
                 let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
                 self.toast("Saved", names.join(", "), false);
                 self.doc.dirty = false;
+                self.vcs_refresh();
                 crate::project_manager::saved(self);
             }
             Err(error) => self.toast("Not saved", error.to_string(), false),
@@ -898,6 +914,7 @@ impl State {
             | Action::EditSchematic
             | Action::EditPcb => crate::project_manager::run(self, a),
             Action::DrcRuleEditor => self.open_rule_editor(),
+            Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
                 self.keymap = Keymap::new(preset);
@@ -1005,6 +1022,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     let checked = s.take_check();
+    let versioned = s.vcs_take();
     let asked = crate::project_manager::poll(s, tx);
     let built = s.take_3d_build(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
@@ -1022,7 +1040,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         _ => false,
     };
     let inspected = s.commit_blurred(tx);
-    opened || connected || checked || asked || built || called || ticked || detailed || tooled || gerbers || before != s.ui.toasts.len() || inspected
+    opened || connected || checked || versioned || asked || built || called || ticked || detailed || tooled || gerbers || before != s.ui.toasts.len() || inspected
 }
 
 fn tooltip(t: &Theme) -> HelpLook {
@@ -1125,7 +1143,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root
             .child(hud::identity(s).pin(Some(e), Some(e), None, None))
             .child(hud::search_trigger(s).pin(None, Some(e), Some(e), None))
-            .children(left(s, window_h - below_top - bottom).map(|l| l.pin(Some(e), Some(below_top), None, None)))
+            .children(crate::vcs::view(s, window_h - below_top - bottom).or_else(|| left(s, window_h - below_top - bottom)).map(|l| l.pin(Some(e), Some(below_top), None, None)))
             .child(right(s, window_h - below_top - bottom).pin(None, Some(below_top), Some(e), None))
             .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
@@ -1536,6 +1554,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("rule-editor-new-spoke-count", crate::setup::rule_editor::scenes::new_spoke_count),
     ("rule-editor-new-custom", crate::setup::rule_editor::scenes::new_custom),
     ("rule-editor-menu", crate::setup::rule_editor::scenes::menu),
+    ("vcs-changes", crate::vcs::scenes::changes),
+    ("vcs-ready", crate::vcs::scenes::ready),
+    ("vcs-clean", crate::vcs::scenes::clean),
+    ("vcs-amend", crate::vcs::scenes::amend),
+    ("vcs-branches", crate::vcs::scenes::branches),
+    ("vcs-remote", crate::vcs::scenes::remote),
+    ("vcs-none", crate::vcs::scenes::none),
+    ("vcs-error", crate::vcs::scenes::error),
+    ("vcs-dirty", crate::vcs::scenes::dirty),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

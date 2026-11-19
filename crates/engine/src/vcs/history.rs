@@ -11,6 +11,7 @@ use super::{Repo, VcsError};
 pub struct CommitDetails {
     pub sha: String,
     pub first_line: String,
+    pub message: String,
     pub author: String,
     pub date: i64,
     pub date_text: String,
@@ -71,7 +72,14 @@ impl Repo {
                 let author = fields.next().unwrap_or_default().to_string();
                 let date: i64 = fields.next().unwrap_or_default().parse().unwrap_or_default();
                 let message = fields.next().unwrap_or_default();
-                CommitDetails { sha, first_line: first_line(message).to_string(), author, date, date_text: format_commit_date(date) }
+                CommitDetails {
+                    sha,
+                    first_line: first_line(message).to_string(),
+                    message: message.trim_end_matches('\n').to_string(),
+                    author,
+                    date,
+                    date_text: format_commit_date(date),
+                }
             })
             .collect())
     }

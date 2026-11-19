@@ -10,6 +10,7 @@ pub mod export_hyperlynx;
 pub mod export_idf;
 pub mod gendrill_excellon_writer;
 pub mod gendrill_gerber_writer;
+pub mod gendrill_map;
 pub mod gendrill_writer_base;
 pub mod hash_eda;
 pub mod idf_common;

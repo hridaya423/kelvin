@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::jobs::{
-    DrillFormat, DrillOrigin, DrillUnits, Export3dFormat, ExportPcbDrill, ExportPcbGencad, ExportPcbIpc2581, ExportPcbIpcd356, ExportPcbOdb, ExportPcbPos,
+    DrillFormat, DrillMapFormat, DrillOrigin, DrillUnits, Export3dFormat, ExportPcbDrill, ExportPcbGencad, ExportPcbIpc2581, ExportPcbIpcd356, ExportPcbOdb, ExportPcbPos,
     ExportPcbStats, Job, OdbCompression, StatsFormat, StatsUnits, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
 };
 use crate::pcb::board::Board;
@@ -14,6 +14,7 @@ use crate::pcb::drc::job::refill_warning;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::zone_fill::{fill_board_zones, MAX_REFILL_ITERATIONS};
 use crate::project::project_file::ProjectFile;
+use crate::plot::PlotFormat;
 
 use super::gendrill_excellon_writer::ExcellonWriter;
 use super::gendrill_gerber_writer::GerberWriter;
@@ -118,6 +119,13 @@ fn job_export_drill(job: &ExportPcbDrill, reporter: &mut Reporter) -> i32 {
         DrillOrigin::Abs => Default::default(),
         DrillOrigin::Plot => board.design.aux_origin,
     };
+    let map_format = match job.map_format {
+        DrillMapFormat::Postscript => PlotFormat::Post,
+        DrillMapFormat::GerberX2 => PlotFormat::Gerber,
+        DrillMapFormat::Dxf => PlotFormat::Dxf,
+        DrillMapFormat::Svg => PlotFormat::Svg,
+        DrillMapFormat::Pdf => PlotFormat::Pdf,
+    };
     let report_path = if job.generate_report && job.report_path.is_empty() {
         let text = out_path.to_string_lossy();
         let dir = if text.ends_with('/') || text.ends_with('\\') { out_path.as_path() } else { out_path.parent().unwrap_or(Path::new("")) };
@@ -139,7 +147,8 @@ fn job_export_drill(job: &ExportPcbDrill, reporter: &mut Reporter) -> i32 {
             writer.set_format(metric, zero_format, lhs, rhs);
             writer.set_options(job.excellon_mirror_y, job.excellon_minimal_header, offset, job.excellon_combine_pth_npth);
             writer.set_route_mode_for_oval_holes(job.excellon_oval_drill_route);
-            if !writer.create_drill_files(&out_path, reporter) {
+            writer.base.map_file_fmt = map_format;
+            if !writer.create_drilland_map_files_set(&out_path, job.generate_map, reporter) {
                 return ERR_INVALID_OUTPUT_CONFLICT;
             }
             if job.generate_report && !writer.gen_drill_report_file(&report_path, reporter) {
@@ -150,7 +159,8 @@ fn job_export_drill(job: &ExportPcbDrill, reporter: &mut Reporter) -> i32 {
             let mut writer = GerberWriter::new(&board, board_file);
             writer.set_format(job.gerber_precision);
             writer.set_options(offset);
-            if !writer.create_drill_files(&out_path, job.generate_tenting, reporter) {
+            writer.base.map_file_fmt = map_format;
+            if !writer.create_drilland_map_files_set(&out_path, job.generate_map, job.generate_tenting, reporter) {
                 return ERR_INVALID_OUTPUT_CONFLICT;
             }
             if job.generate_report && !writer.gen_drill_report_file(&report_path, reporter) {

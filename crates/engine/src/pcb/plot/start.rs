@@ -183,28 +183,13 @@ fn unix_seconds() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
-/// `StartPlotBoard` for a plotter that writes to memory: the caller writes `take_output` to the file.
-/// `None` for HPGL, which KiCad 10 no longer plots.
-pub fn start_plot_board(
-    ctx: &PlotBoard,
-    opts: &PlotParams,
-    layer: PcbLayerId,
-    layer_name: &str,
-    full_file_name: &Path,
-    page: &PlotPage,
-    date: &DateTime,
-) -> Option<BoardPlotter> {
-    let any = match opts.plot_format() {
-        PlotFormat::Dxf => {
-            let mut dxf = DxfPlotter::new();
-            dxf.set_units(if opts.dxf_units_inch { DxfUnits::Inch } else { DxfUnits::Mm });
-            dxf.layers_to_export = opts.layers_to_export.iter().map(|(layer, name)| (layer.0, name.clone())).collect();
-            AnyPlotter::Dxf(dxf)
-        }
+/// `new` of the plotter of `format`, with the date that its `StartPlot` prints. `None` for HPGL, which KiCad 10 no
+/// longer plots.
+pub fn new_plotter(format: PlotFormat, date: &DateTime) -> Option<AnyPlotter> {
+    Some(match format {
+        PlotFormat::Dxf => AnyPlotter::Dxf(DxfPlotter::new()),
         PlotFormat::Post => {
             let mut ps = PsPlotter::new();
-            ps.plot_scale_adj_x = opts.fine_scale_adjust_x;
-            ps.plot_scale_adj_y = opts.fine_scale_adjust_y;
             ps.creation_date = ctime(unix_seconds());
             AnyPlotter::Ps(ps)
         }
@@ -220,7 +205,32 @@ pub fn start_plot_board(
             AnyPlotter::Svg(svg)
         }
         PlotFormat::Hpgl => return None,
-    };
+    })
+}
+
+/// `StartPlotBoard` for a plotter that writes to memory: the caller writes `take_output` to the file.
+/// `None` for HPGL, which KiCad 10 no longer plots.
+pub fn start_plot_board(
+    ctx: &PlotBoard,
+    opts: &PlotParams,
+    layer: PcbLayerId,
+    layer_name: &str,
+    full_file_name: &Path,
+    page: &PlotPage,
+    date: &DateTime,
+) -> Option<BoardPlotter> {
+    let mut any = new_plotter(opts.plot_format(), date)?;
+    match &mut any {
+        AnyPlotter::Dxf(dxf) => {
+            dxf.set_units(if opts.dxf_units_inch { DxfUnits::Inch } else { DxfUnits::Mm });
+            dxf.layers_to_export = opts.layers_to_export.iter().map(|(layer, name)| (layer.0, name.clone())).collect();
+        }
+        AnyPlotter::Ps(ps) => {
+            ps.plot_scale_adj_x = opts.fine_scale_adjust_x;
+            ps.plot_scale_adj_y = opts.fine_scale_adjust_y;
+        }
+        AnyPlotter::Pdf(_) | AnyPlotter::Gerber(_) | AnyPlotter::Svg(_) => {}
+    }
     let mut plotter = BoardPlotter::new(any);
     let mut render_settings = RenderSettings::default();
     render_settings.layer_colors = opts.colors.colors.iter().map(|(&layer, color)| (layer, color.clone())).collect();

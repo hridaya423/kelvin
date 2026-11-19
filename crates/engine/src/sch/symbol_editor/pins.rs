@@ -16,7 +16,7 @@ pub fn synchronized_by_default(symbol: &LibSymbol) -> bool {
     !symbol.is_derived && symbol.unit_count > 1 && !symbol.units_locked
 }
 
-/// `SCH_PIN::ChangeLength`: the end that connects stays where it is.
+/// `SCH_PIN::ChangeLength`: the end at the body stays where it is, and the connection point moves.
 pub fn change_length(pin: &mut Pin, length: i32) {
     let change = pin.length - length;
     let offset = match pin.orientation {

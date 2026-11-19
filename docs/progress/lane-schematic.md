@@ -48,6 +48,15 @@ f ! -newermt "<3 hours ago>" ( -name '*.exe' -o -name '*.pdb' -o -name '*kelvin*
 delete release test binaries that no gate uses. Nothing outside the lane's build directory. First run at 04:40: 565
 files, 2.09 GB; drive C then had 54 GB free.
 
+Orchestrator order of 05:07 on 2026-11-19: all seven lanes are on `dev` and `dev-next` (`52c6d5d9`). Lane shell's
+template field code is in `sch/field.rs` (`TemplateField`, `add_template_field_name`, `template_fields`);
+`template_field_names` is their projection. Slice 1 of `app-tools` is on `dev-next`, so the symbol editor UI (item 5
+of `docs/briefs/lane-schematic.md`, brief `ui.md` section `symbol-editor`) starts after its engine slices, on the
+shell's tool loop, keymap and view registry (`crates/app/src/shell/`) and lane views' schematic canvas, never a second
+one. Each function goes where the task needs it (rule 13 of `lanes.md`); every KiCad function stays reachable and the
+KiCad keymap works. A change in `crates/app` runs `cargo test -j 4 -p kelvin-app` and gate 4 (`--snap`, judged). The
+orchestrator names the `legacy_pot` cause: `sim/migrate.rs` places the new `Sim.Params` field wrong.
+
 Orchestrator task for the round 2 sim slice (04:01 on 2026-11-19): settle the `legacy_pot` plot difference (the one
 different file of each schematic plot format in lane output's gates), state which side is wrong with the evidence, and
 correct it or name the lane that must. Found at 04:10: `D:/kelvin/oracle/plot/gen.sh` copies `*.lib` and `*.mod` since

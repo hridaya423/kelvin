@@ -141,7 +141,7 @@ fn grouped(ids: &[u32], violations: &[Violation]) -> (Vec<Row>, Vec<String>) {
         } else {
             rows.push(Row::Group { first: run[0].id, count: run.len() as u32 });
             texts.push(String::new());
-            let messages: Vec<&str> = run.iter().map(|v| v.message.as_str()).collect();
+            let messages: Vec<&str> = run.iter().map(|v| without_severity(&v.message)).collect();
             for (v, text) in run.iter().zip(distinct_parts(&messages)) {
                 rows.push(Row::Marker(v.id));
                 texts.push(text);
@@ -150,6 +150,11 @@ fn grouped(ids: &[u32], violations: &[Violation]) -> (Vec<Row>, Vec<String>) {
         start = end;
     }
     (rows, texts)
+}
+
+/// The text of a marker without the severity word that its list gives it, which changes when the marker is excluded.
+fn without_severity(message: &str) -> &str {
+    ["Excluded warning: ", "Excluded error: ", "Warning: ", "Error: "].iter().find_map(|prefix| message.strip_prefix(prefix)).unwrap_or(message)
 }
 
 /// Each message without the words that every message begins with, but for the word before the first difference. The

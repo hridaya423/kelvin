@@ -533,5 +533,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     root.child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(panel::status(s).pin(Some(0.0), None, Some(0.0), Some(0.0)))
+        .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
 }

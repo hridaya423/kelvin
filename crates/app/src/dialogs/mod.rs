@@ -68,10 +68,6 @@ impl Dialog {
     }
 }
 
-pub fn always(_: &Values, _: &str) -> bool {
-    true
-}
-
 pub fn unchanged(_: &mut Form, _: &str) {}
 
 pub fn no_check(_: &Values) -> Option<(&'static str, String)> {

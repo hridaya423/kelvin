@@ -4,7 +4,7 @@ Brief: `docs/briefs/lane-views.md`. Branch `t3/views-lane-implementation`. Build
 
 ## Round
 
-Round 0 (step 0) is done and reported as "lane base". Round 1 is in work: `3d-model` slice 3 is done; `3d-viewer` is next.
+Round 0 (step 0) is done and reported as "lane base". Round 1 is in work: `3d-model` slice 3 is done; `3d-viewer` slice 1 is in work.
 
 ## Lane base (2026-11-18)
 
@@ -45,12 +45,14 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
   `cargo xtask model3d-compare`, every board byte-identical (numbers in `docs/progress/3d-model.md`). Two slice 1
   faults of the linked-file output fixed. Open with reasons: `collect3DModels` (libzstd), STEP substitution and STEP
   models (slice 4), VRML 1 and X3D (no corpus file).
-- `3d-viewer` slice 1: next.
+- `3d-viewer` slice 1: in work. The renderer, the camera and `kelvin pcb render` are done. Gate
+  `cargo xtask render3d-compare`: 60 pictures, 60 within 2 % coverage, largest colour difference 31.3 (numbers in
+  `docs/progress/3d-viewer.md`). Remains: the frame-time bench and the app viewer.
 
 ## Next three steps
 
-1. `3d-viewer` slice 1: read `docs/briefs` for the scope, then port the model mesh of the viewer (`S3D::GetModel`,
-   `SCENEGRAPH::Prepare`) on top of the slice 3 loader, and the board scene in the render crate.
+1. `3d-viewer` slice 1: the frame-time bench (release), then the app viewer: the `3D` view, the KiCad keys and mouse,
+   the background build, `--snap` scenes.
 2. `sch-scene-2`: its next slice from `docs/progress/sch-scene-2.md`.
 3. `gerbview-ui`: the remaining items of slice 2.
 

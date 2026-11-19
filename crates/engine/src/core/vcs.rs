@@ -548,7 +548,7 @@ fn clone(_: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
 
 /// Runs a command of the Git repository of the project (`VCS_COMMANDS`). It changes the repository, not the design.
 /// `vcs.clone` runs without a project.
-pub fn vcs_command(project: Option<&VcsProject>, name: &str, args: &Value) -> Result<Value, CommandError> {
+pub fn vcs_command(engine: Option<&Engine>, name: &str, args: &Value) -> Result<Value, CommandError> {
     vcs_call(engine.map(VcsProject::of).as_ref(), name, args)
 }
 

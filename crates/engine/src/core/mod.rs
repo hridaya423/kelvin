@@ -76,6 +76,7 @@ mod sch_fields_table_tests;
 pub mod sch_find;
 pub mod sch_import;
 pub mod sch_grid;
+pub mod sch_terminal;
 pub mod sch_increment;
 pub mod sch_item;
 pub mod sch_justify;

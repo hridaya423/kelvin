@@ -207,7 +207,7 @@ mod tests {
 
         tune(&mut engine, V1, "3.3").unwrap();
         let source = fields(&engine, V1);
-        assert_eq!(field(&source, "Sim.Params").map(|(_, text, _)| text.as_str()), Some("dc=3.3"));
+        assert_eq!(field(&source, "Sim.Params").map(|(_, text, _)| text.as_str()), Some("dc=3.3"), "{source:?}");
         assert_eq!(field(&source, "Value").map(|(_, text, _)| text.as_str()), Some("5"));
 
         assert_eq!(tune(&mut engine, U1, "1").unwrap_err(), "Could not apply tuned value(s): U1 is not tunable");

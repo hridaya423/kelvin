@@ -55,11 +55,16 @@ drc-rule-editor slice 2 (lane brief scope 5): `hole_size` rules show read-only a
 
 `drc-compare` at `6ae3c562` (dev-next merged): 301 boards equal, 0 different, 6 without an oracle, 0 errors; every per-type count equals the `2db36af4` record. 9.2 minutes.
 
+Gates at `bff28d24` (release xtask): `roundtrip kicad_pcb` 171 identical, 134 legacy, 2 failed (the same two); `pcb-roundtrip` 597 identical, 47 re-save only, 3 rejected by both, 5 different (the five render-cache files: jetson, RoyalBlue54L-Feather, tinytapeout-demo, issue14549, issue22475), 0 errors; `connectivity-compare` 181 + 120 equal, 0 different, 6 without an oracle, 0 errors. All equal the round 1 record.
+
+`core-fuzz` at `bff28d24`: boards 215 files, 10,750 steps, 0 failures; schematics 45 files, 2,208 steps, 1 failure on `issue24442.kicad_sch`. The failure is in the harness, not in the engine: the preview check applied the batch and then called `undo`, but an apply that changes nothing pushes no undo entry, so the `undo` took back the step before. Here an `item.autoplace_fields` of texts changed nothing, the `undo` removed the text that the step before added, and the next call refused that text's id. Fixed at `6e2af610`: the check undoes only when the apply advanced the revision. Also at `ae442a62`: a refused batch that changes the design now names the error and the first changed line. Debug `core-fuzz eeschema` after the fix: schematics 27 files, 1,350 steps, 0 failures; boards 7 files, 350 steps, 0 failures.
+
 Next steps:
 
-1. `properties-sweep` result (running, files up to 10 MB) into `properties-2.md`.
-2. `pcb-roundtrip`, `roundtrip kicad_pcb`, `core-fuzz`, `connectivity-compare`.
-3. ui-checks when the orchestrator says that slice 2 of app-wire is on dev-next.
+1. `properties-sweep` result for schematics and symbol libraries (running, files up to 10 MB) into `properties-2.md`.
+2. Release `core-fuzz` on the whole corpus with the fix, when the sweep has ended (the sweep holds the release binary).
+3. `cargo test --release -p kelvin-app`; merge dev-next if it moved; then the slice report.
+4. ui-checks when the orchestrator says that slice 2 of app-wire is on dev-next.
 
 ## Last report
 

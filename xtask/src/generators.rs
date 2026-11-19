@@ -118,7 +118,13 @@ fn stored_tunings(text: &str) -> HashMap<Kiid, (i64, i64)> {
     let mut stored = HashMap::new();
     for chunk in text.split("(generated").skip(1) {
         let field = |name: &str| chunk.split_once(&format!("({name} \"")).and_then(|(_, rest)| rest.split_once('"')).map(|(value, _)| value);
-        let (Some(uuid), Some(tuning)) = (field("uuid").and_then(Kiid::parse), field("last_tuning")) else { continue };
+        let Some(uuid) = field("uuid").and_then(Kiid::parse) else { continue };
+        let length = chunk.split_once("(last_tuning_length ").and_then(|(_, rest)| rest.split_once(')')).and_then(|(mm, _)| mm.parse::<f64>().ok());
+        if let Some(mm) = length {
+            stored.insert(uuid, ((mm * 1e6).round() as i64, 1));
+            continue;
+        }
+        let Some(tuning) = field("last_tuning") else { continue };
         let Some((number, unit)) = tuning.split_once(' ') else { continue };
         let scale = match unit.split(' ').next() {
             Some("mm") => 1e6,
@@ -272,8 +278,8 @@ pub fn compare(args: &[&str]) -> ExitCode {
                     b.status,
                     generator.members.len(),
                     rebuilt.members.len(),
-                    file_value.map(|(stored, _)| stored.0),
-                    file_value.map(|(_, measured)| *measured)
+                    stored.get(&generator.uuid).map(|stored| stored.0),
+                    measured.get(&generator.uuid)
                 );
             }
             for field in differing {

@@ -140,6 +140,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_drag::ITEM_DRAG,
     super::sch_drag::WIRE_BREAK,
     super::sch_drag::WIRE_SLICE,
+    super::sch_drag::ITEM_ALIGN_TO_GRID,
     super::sch_symbol::SYMBOL_PLACE_UNIT,
     super::sch_annotate::ANNOTATION_INCREMENT,
     super::sch_point_editor::SHAPE_ADD_CORNER,

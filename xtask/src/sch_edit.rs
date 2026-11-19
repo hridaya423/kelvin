@@ -294,7 +294,15 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
                 .filter(|item| matches!(item, SchItem::Line(line) if line.layer == LineLayer::Bus))
                 .map(|item| item.uuid().to_string())
                 .collect();
-            match below(4) {
+            match below(5) {
+                3 => {
+                    let off_grid = [0, 254_000, 635_000, -381_000];
+                    let mover = ["item.move", "item.drag"][below(2)];
+                    vec![
+                        call(mover, json!({ "ids": some, "dx": off_grid[below(4)], "dy": off_grid[below(4)] })),
+                        call("item.align_to_grid", json!({ "ids": some })),
+                    ]
+                }
                 0 if !lines.is_empty() => {
                     let command = ["wire.break", "wire.slice"][below(2)];
                     let id = &lines[below(lines.len())];

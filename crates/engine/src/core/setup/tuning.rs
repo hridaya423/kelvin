@@ -257,7 +257,7 @@ pub const CALCULATE: QueryDef = QueryDef {
                   layers. Returns the solved width or diff_pair_gap in nanometres, and the unit delay, as KiCad \
                   writes them into the row.",
     args: &[
-        ArgDef::new("type", ArgKind::Text, "The profile type.").default("single").values(&["single", "differential"]),
+        ArgDef::new("type", ArgKind::Text, "The profile type.").default("\"single\"").values(&["single", "differential"]),
         ArgDef::new("target_impedance", ArgKind::Number, "The target impedance in ohms.").required(),
         ArgDef::new("signal_layer", ArgKind::Text, "The signal layer, such as F.Cu.").required(),
         ArgDef::new("top_reference_layer", ArgKind::Text, "The top reference layer."),

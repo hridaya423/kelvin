@@ -8,8 +8,8 @@ Stream brief: `docs/briefs/ui.md`, section `setup-panels`. Branch `t3/implement-
 
 Slice 1 is complete and merged with `dev-next` (merge 66443bb). Slice 2 is in progress (lane `shell` since
 2026-11-18): teardrops, length-tuning patterns, solder mask and paste, formatting, component classes, Board Editor
-Layers, Physical Stackup, Board Finish, Zone Hatch Offsets, Custom Rules and the text, graphics and dimension part of
-Defaults are in the app. The zone part of Defaults, Tuning Profiles and Embedded Files are not. Slice 3 is not
+Layers, Physical Stackup, Board Finish, Zone Hatch Offsets, Tuning Profiles, Custom Rules and the text, graphics and
+dimension part of Defaults are in the app. The zone part of Defaults and Embedded Files are not. Slice 3 is not
 started.
 
 ### Done
@@ -29,7 +29,16 @@ started.
     `predefined_sizes.set`.
   - Slice 2: `teardrops.set`, `tuning_patterns.set`, `mask_paste.set`, `board_formatting.set`,
     `component_classes.set`, `custom_rules.set`, `board_layers.set`, `board_defaults.set`, `board_stackup.set`,
-    `board_finish.set`, `zone_hatch_offsets.set`; the query `custom_rules.check`.
+    `board_finish.set`, `zone_hatch_offsets.set`, `tuning_profiles.set`; the queries `custom_rules.check` and
+    `tuning_profile.calculate`.
+  - `tuning_profiles.set` (`core/setup/tuning.rs`) checks each profile as `ValidateProfile` does (name, unique name,
+    one row per signal layer), orders each via override from the front, and writes
+    `tuning_profiles.tuning_profiles_impedance_geometric` as `common/project/tuning_profiles.cpp` does. Its `renames`
+    argument changes the profile of the net classes that use an old name, as `DIALOG_BOARD_SETUP::TransferDataFromWindow`
+    does with `TakeProfileRenames`.
+  - `tuning_profile.calculate` solves the width, the diff pair gap or the unit delay of a track row from
+    `GetStackupOrDefault`, as `calculateTrackParametersForCell` does: an outer signal layer is a microstrip, an inner one
+    a stripline, with the engine's ports of `common/transline_calculations`. Errors carry KiCad's messages.
   - `zone_hatch_offsets.set` (`core/setup/hatch.rs`) fills `m_ZoneLayerProperties` for every enabled copper layer, and
     the board writer writes `zone_defaults` when it is not empty, as `formatSetup` does. A load leaves it empty, as
     KiCad's parser stores `zone_defaults` elsewhere.
@@ -51,7 +60,12 @@ started.
   `import.rs`, `fields.rs` (`UNIT_BINDER` lengths, spin numbers, `MARGIN_OFFSET_BINDER`, unitless ratios), and one
   file per page: `text_variables.rs`, `net_classes.rs`, `severities.rs`, `constraints.rs`, `sizes.rs`, `teardrops.rs`,
   `tuning.rs`, `mask_paste.rs`, `formatting.rs`, `component_classes.rs`, `layers.rs`, `rules.rs`, `defaults.rs`,
-  `stackup.rs`, `finish.rs`, `hatch.rs`.
+  `stackup.rs`, `finish.rs`, `hatch.rs`, `profiles.rs` (Tuning Profiles; `tuning.rs` is Length-tuning Patterns).
+- Tuning Profiles: one tab per profile with add and remove; name, type, target impedance, time domain tuning; the
+  Track Propagation grid (layer choices with `<None>`, width, diff pair gap for a differential profile, unit delay,
+  each value with a calculate button) and the Via Propagation part (global unit delay, the override grid). New rows
+  take KiCad's layers (`OnAddTrackRow`, `OnAddViaOverride`). Delay fields use ps/cm or ps/in and ps, as
+  `GetUnitsFromType` chooses.
 - Physical Stackup: the copper layer choice (a new count recomputes the dielectric thicknesses for the old board
   thickness, as `onCopperLayersSelCount` does), impedance control, the row grid (icon, layer, core or prepreg, material
   with KiCad's material list, thickness, lock, colour with KiCad's colour list, epsilon R, loss tangent), Add and
@@ -78,7 +92,10 @@ started.
     does not follow a copper count changed on Physical Stackup until the dialog opens again
     (`SyncCopperLayers`). The layers that a change enables are not made visible (`SetVisibleLayers`).
   - Defaults: the zone part (it embeds `PANEL_ZONE_PROPERTIES`, which dialogs-pcb ports for the zone dialog; the page
-    waits for that port). Tuning Profiles and Embedded Files.
+    waits for that port). Embedded Files.
+  - Tuning Profiles: the Net Classes page takes the profile name as text; KiCad offers the profile names in a choice
+    (`UpdateDelayProfileNames`). The page does not follow a copper count changed on Physical Stackup until the dialog
+    opens again.
   - Snapshots of the remaining slice-2 pages; the bench again.
 - Slice 1 details: a colour picker for net class colours (the swatch shows the colour), a file browser for the import
   (Rune's file dialog needs the `native-file-dialog` feature, which the app does not enable; the path is typed).
@@ -129,6 +146,12 @@ the tree without a `mod` line: they are slice 2 work, and they are wired in the 
   finish reaches the file. KiCad keeps the finish in memory only, unless the Physical Stackup page was opened in the
   same dialog (its `TransferDataFromWindow` sets `m_HasStackup`).
 - A copper count that removes a layer with items is refused, as on Board Editor Layers.
+- Zone Hatch Offsets applied as read writes an empty `(zone_defaults)`, because KiCad's `TransferDataFromWindow` gives
+  every copper layer an entry. The page is therefore not in the no-change test; its own test pins the behaviour. The
+  app sends the page only when it changed, so an unchanged dialog writes nothing.
+- The import sheet lists KiCad's options in the order of `DIALOG_IMPORT_SETTINGS_BASE`, once each.
+- Tuning Profiles removes a grid row with a remove button on the row. KiCad removes the selected row with one button
+  under the grid. A calculate error shows under the grid in the page; KiCad shows a message box.
 
 ## Gate numbers
 

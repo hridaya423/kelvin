@@ -449,6 +449,7 @@ fn tuning_profiles_write_the_project_and_rename_the_profile_of_a_net_class() {
     };
     apply(&mut engine, "tuning_profiles.set", json!({ "profiles": [profile("USB")] }));
     let mut classes = engine.query("setup", &json!({ "page": "net_classes" })).unwrap();
+    assert_eq!(classes["classes"][0]["name"], "POWER");
     classes["classes"][0]["tuning_profile"] = json!("USB");
     apply(&mut engine, "net_classes.set", classes);
     apply(&mut engine, "tuning_profiles.set", json!({ "profiles": [profile("USB 2")], "renames": { "USB": "USB 2" } }));
@@ -461,7 +462,8 @@ fn tuning_profiles_write_the_project_and_rename_the_profile_of_a_net_class() {
             "via_overrides": [{ "signal_layer_from": "F.Cu", "signal_layer_to": "B.Cu", "via_layer_from": "F.Cu", "via_layer_to": "B.Cu", "delay": 2_000 }],
         }])
     );
-    assert_eq!(file["net_settings"]["classes"][0]["tuning_profile"], "USB 2");
+    let power = file["net_settings"]["classes"].as_array().unwrap().iter().find(|class| class["name"] == "POWER").unwrap();
+    assert_eq!(power["tuning_profile"], "USB 2");
     let page = engine.query("setup", &json!({ "page": "tuning_profiles" })).unwrap();
     assert_eq!(page["profiles"][0]["tracks"][0], track);
     let refused = |engine: &mut Engine, profiles: Value| {

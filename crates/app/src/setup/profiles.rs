@@ -397,7 +397,7 @@ impl Draft {
             row().w(w).min_w(w).gap(4.0).justify_center().child(text(label).font(ty::LABEL).color(c.ink_muted)).children(unit.map(|u| text(u).font(ty::LABEL).color(c.ink_muted)))
         };
         const TITLES: [&str; 4] = ["Signal Layer From", "Signal Layer To", "Via Layer From", "Via Layer To"];
-        let header = row().gap(GAP).children(TITLES.iter().map(|title| head(title, None, LAYER_W))).child(head("Delay", Some("ps"), VALUE_W));
+        let header = row().gap(GAP).children(TITLES.into_iter().map(|title| head(title, None, LAYER_W))).child(head("Delay", Some("ps"), VALUE_W));
         let rows = profile.vias.iter().enumerate().map(|(r, via)| {
             let selects = (0..4).map(|n| {
                 self.layer_select(s, k, layer, format!("tuning-{p}-via-{r}-{n}"), TITLES[n], self.shown(Some(&via.layers[n])), false, move |d, l| {

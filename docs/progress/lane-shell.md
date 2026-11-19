@@ -4,7 +4,7 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 ## State
 
-Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo). ui-layers slice 1b (layer colour edit) is done: the theme gate passes (`docs/progress/ui-layers.md`). The scope in work is setup-panels slice 2: Board Editor Layers, Custom Rules, Defaults (text, graphics and dimensions), Physical Stackup and Board Finish are in the app; Zone Hatch Offsets is drafted (`D:/kelvin/shell/hatch_patch.py`).
+Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo). ui-layers slice 1b (layer colour edit) is done: the theme gate passes (`docs/progress/ui-layers.md`). The scope in work is setup-panels slice 2: Board Editor Layers, Custom Rules, Defaults (text, graphics and dimensions), Physical Stackup, Board Finish, Zone Hatch Offsets and Tuning Profiles are in the app (`docs/progress/setup-panels.md`).
 
 | Scope | Branch | Head merged | WIP commit |
 | --- | --- | --- | --- |
@@ -35,10 +35,10 @@ Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db5
 
 ## Tests
 
-On `39159e06` (dev-next `ad61fa49` merged): app 39 of 39, render 2 of 2. The last engine run: 1,108 engine tests and 16 CLI tests, all pass.
+On `e9900d87` (dev-next `ad61fa49` merged): engine 1,113 passed and 1 failed (the no-change test wrote the board through Zone Hatch Offsets; fixed in `fc058837` by KiCad's rule), app 39 of 39, render 2 of 2.
 
 ## Next three steps
 
-1. setup-panels slice 2: judge the snapshots `jetson-board-setup-stackup.png` and `jetson-board-setup-finish.png`; apply `D:/kelvin/shell/hatch_patch.py` (Zone Hatch Offsets: engine `zone_hatch_offsets.set`, `zone_defaults` in the board writer, app page), build, test, snapshot, report.
-2. setup-panels slice 2, rest: the stackup material menu lists the materials the stackup uses; Tuning Profiles; Embedded Files. The zone part of Defaults waits for the `PANEL_ZONE_PROPERTIES` port of dialogs-pcb.
-3. project-manager slice 2, then dialogs-pcb and dialogs-sch.
+1. setup-panels slice 2: run the engine setup tests and the app build on `fc058837` (Tuning Profiles), snapshot `board-setup-tuning` and `board-setup-tuning-profile`, judge them, merge `dev-next`, run the full tests, report ui-layers 1b and setup-panels slice 2.
+2. setup-panels slice 2, rest: Embedded Files; the profile choice on Net Classes. The zone part of Defaults waits for the `PANEL_ZONE_PROPERTIES` port of dialogs-pcb.
+3. setup-panels slice 3 (schematic setup pages, preferences), then project-manager slice 2, dialogs-pcb and dialogs-sch.

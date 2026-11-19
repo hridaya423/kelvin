@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_editor_control.cpp (SCH_EDITOR_CONTROL::UpdateNetHighlighting), with
-// eeschema/connection_graph.cpp (FindSubgraphByName, GetAllSubgraphs) and eeschema/sch_connection.cpp (AllMembers).
+// eeschema/connection_graph.cpp (FindSubgraphByName, FindFirstSubgraphByName, GetAllSubgraphs),
+// eeschema/sch_connection.cpp (AllMembers) and eeschema/cross-probing.cpp (the `$NET:` command).
 
 use std::collections::{HashMap, HashSet};
 
@@ -37,17 +38,27 @@ impl NetHighlight {
     }
 }
 
-/// `UpdateNetHighlighting` on the sheet `sheet` of the hierarchy for the highlighted connection `selected`; an empty
-/// name highlights nothing.
-pub fn net_highlight(
+/// `UpdateNetHighlighting` for the highlighted connection `selected` on each sheet of the hierarchy, in hierarchy
+/// order; an empty name highlights nothing.
+pub fn net_highlights(
     schematic: &Schematic,
     project: Option<&ProjectFile>,
     settings: &SchematicSettings,
-    sheet: usize,
     selected: &str,
     highlight_bus_members: bool,
-) -> NetHighlight {
-    with_graph(schematic, project, settings, |graph| graph_highlight(graph, sheet, selected, highlight_bus_members))
+) -> Vec<NetHighlight> {
+    with_graph(schematic, project, settings, |graph| {
+        (0..graph.design.sheets.len()).map(|sheet| graph_highlight(graph, sheet, selected, highlight_bus_members)).collect()
+    })
+}
+
+/// The `$NET:` command of `SCH_EDIT_FRAME::ExecuteRemoteCommand`: the driver connection of the first subgraph named
+/// `net_name`, which becomes the highlighted connection; empty when no subgraph has the name.
+pub fn cross_probe_connection(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings, net_name: &str) -> String {
+    with_graph(schematic, project, settings, |graph| {
+        let first = graph.net_name_to_subgraphs.get(net_name).and_then(|subgraphs| subgraphs.first());
+        first.and_then(|&sg| graph.subgraphs[sg].driver_connection).map(|conn| graph.conns.name(conn, false).to_owned()).unwrap_or_default()
+    })
 }
 
 /// `SCH_CONNECTION::AllMembers`: the members, then the members of each bus member.

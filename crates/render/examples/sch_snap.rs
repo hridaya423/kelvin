@@ -11,7 +11,7 @@ use kelvin_engine::sch::items::LineLayer;
 use kelvin_engine::sch::load_schematic;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::settings::layer_ids::{LAYER_ERC_ERR, LAYER_ERC_EXCLUSION, LAYER_ERC_WARN};
-use kelvin_render::sch::{build_sheet_scene, net_highlight, sheet_nets, Connectivity, ErcMarker, SchRenderSettings, SchematicSettings, SheetContext};
+use kelvin_render::sch::{build_sheet_scene, net_highlights, sheet_nets, Connectivity, ErcMarker, SchRenderSettings, SchematicSettings, SheetContext};
 use kelvin_render::{render_png, render_rgba, Camera};
 
 const USAGE: &str = "usage: sch_snap <file.kicad_sch> <sheet path | page number> <width>x<height> <scale> <out.png | out.pbm> [--view x0,y0,x1,y1 (mm)] [--plot-bw] [--time] \
@@ -99,7 +99,9 @@ fn connectivity(args: &Args, schematic: &Schematic, project: Option<&ProjectFile
         }
     }
     if let Some(net) = &extras.highlight {
-        net_highlight(schematic, project, settings, index, net, false).apply(&mut connectivity);
+        if let Some(highlight) = net_highlights(schematic, project, settings, net, false).get(index) {
+            highlight.apply(&mut connectivity);
+        }
     }
     let uuid = |text: &str| Kiid::parse(text).ok_or_else(|| format!("not a uuid: {text}"));
     for text in &extras.select {

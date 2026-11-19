@@ -2,7 +2,10 @@
 // GetColorLayer, SCALING_FACTOR) and common/marker_base.cpp (MarkerShapeCorners, ShapeToPolygon).
 
 use kelvin_engine::geom::{V2, V2D};
+use kelvin_engine::jobs::RPT_SEVERITY_WARNING;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::sch::erc::item::{Marker, RPT_SEVERITY_IGNORE};
+use kelvin_engine::sch::erc::settings::ErcSettings;
 use kelvin_engine::settings::layer_ids::*;
 
 use super::gal::Prim;
@@ -21,6 +24,35 @@ pub struct ErcMarker {
     pub uuid: Kiid,
     pub position: V2,
     pub layer: i32,
+}
+
+/// A `SCH_MARKER` that an ERC run left on a screen: the sheet of a sheet-specific `ERC_ITEM`, and the marker as the
+/// painter draws it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScreenMarker {
+    pub screen: usize,
+    pub specific_sheet: Option<usize>,
+    pub marker: ErcMarker,
+}
+
+impl ScreenMarker {
+    /// `ViewGetLayers` and `GetColorLayer`: an excluded marker, else the severity of its code; none for an ignored code.
+    /// A marker gets a new identifier, as `SCH_MARKER` does.
+    pub fn new(marker: &Marker, settings: &ErcSettings) -> Option<ScreenMarker> {
+        let layer = match settings.severity(marker.item.code) {
+            _ if marker.excluded => LAYER_ERC_EXCLUSION,
+            RPT_SEVERITY_IGNORE => return None,
+            RPT_SEVERITY_WARNING => LAYER_ERC_WARN,
+            _ => LAYER_ERC_ERR,
+        };
+        let drawn = ErcMarker { uuid: Kiid::random(), position: marker.position, layer };
+        Some(ScreenMarker { screen: marker.screen, specific_sheet: marker.item.specific_sheet, marker: drawn })
+    }
+
+    /// Whether `ViewGetLayers` shows the marker on the sheet `sheet` of the hierarchy, whose screen is `screen`.
+    pub fn on_sheet(&self, sheet: usize, screen: usize) -> bool {
+        self.screen == screen && self.specific_sheet.is_none_or(|specific| specific == sheet)
+    }
 }
 
 impl Painter<'_> {

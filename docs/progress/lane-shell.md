@@ -6,6 +6,17 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-19 20:00, order (c): the export form (File > Export of the board view)
+
+- Model `claude-sonnet-5-5`, branch `t3/shell-symbol-properties`, `dev-next` merged. Task note before the code: `docs/progress/dialogs-pcb.md`, "Slice 2". Skills loaded as in the 18:14 report; `design-slop` audit of the snapshots: no decorative layer; the two faults found by looking are below.
+- What it is: the palette's argument form takes a query with an output file. `ExportSpec` (query, files and the fields of the answer that hold their text, KiCad's first values, KiCad's labels and choice labels, one line about) is the whole description of an export in `shell/export.rs`; a new export query needs one row and no screen. File > Export > IDFv3, Hyperlynx and VRML open the form with the output file beside the board; Enter writes the files and the toast names them. A write that fails keeps the form and its input and names the file and the cause. A file that exists outside the board's directory needs a second Enter (the engine cannot undo a write there). `Form.command` became `name`, `title`, `description` (the form of a query has no command).
+- Faults found by looking and corrected: the first render showed the query's API names ("include_unspecified") and API text; now KiCad's labels ("Include 'Unspecified' components", "Output units: Millimeters, Mils") and one line of about text. The VRML form ran out of the window; the fields scroll now.
+- Open: Specctra DSN (`board.export_specctra_dsn`) has no keymap action in Kelvin's table yet, so its menu item stays "not yet"; lane views or the orchestrator decides whether the table takes the action. The form shows Output file and not KiCad's "Overwrite?" system prompt for a file inside the project.
+- Tests, release profile: `kelvin-app` 106 passed, 0 failed (new: `an_export_form_writes_the_files_of_its_query_to_the_chosen_path_and_names_a_failure`; 101 before, 4 more from `dev-next`). `cargo check -p kelvin-app --all-targets`: no warning.
+- Gate 4, judged, in `D:/kelvin/snaps/export/`: `e-export-idf.png`, `e-export-vrml.png`, `e-export-empty.png`, `e-export-failed.png`.
+- Ledger: the three export rows of `docs/parity/02-actions-pcb.md` name the form.
+- Next: slice 3c (BOM view presets, Export tab with the same form), then order (d) `dialog_plot_schematic`.
+
 ### 2026-11-19 19:20, dialogs-sch slice 3b: the fields table by keyboard, and the field list; the inspector labels
 
 - Model `claude-sonnet-5-5`, branch `t3/shell-symbol-properties`, `dev-next` merged at the start of the slice (no conflict). First slice under the interface rule of 18:05: the user's task is written before the code (`docs/progress/dialogs-sch.md`, "Slice 3b"); `design-engineering`, `product-design`, `emil-design-eng` loaded; `design-slop` audit run on the snapshots.

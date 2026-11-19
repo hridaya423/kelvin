@@ -1,48 +1,107 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_export_idf.cpp (BOARD_EDITOR_CONTROL::ExportIDF) and
 // pcbnew/tools/board_editor_control.cpp (BOARD_EDITOR_CONTROL::ExportHyperlynx) and pcbnew/dialogs/dialog_export_vrml.cpp
-// (BOARD_EDITOR_CONTROL::ExportVRML): File > Export with the values that KiCad's dialogs open with, written under the
-// board's name next to the board.
+// (BOARD_EDITOR_CONTROL::ExportVRML): File > Export opens the argument form of the export's query with the values that
+// KiCad's dialogs open with and an output file beside the board; Enter writes the files.
 
-use std::path::PathBuf;
-
-use serde_json::json;
-
-use super::State;
 use super::keymap::Action;
+use super::palette::form::{ExportSpec, Form};
+use super::State;
+
+const UNSPECIFIED: (&str, &str) = ("include_unspecified", "Include 'Unspecified' components");
+const DNP: (&str, &str) = ("include_dnp", "Include 'Do not populate' components");
+
+const IDF: ExportSpec = ExportSpec {
+    query: "board.export_idf",
+    files: &[("emn", "emn"), ("emp", "emp")],
+    initial: &[],
+    about: "Writes the board outline, its cutouts and the drilled holes as an IDFv3 board file, and the component outlines as the library file beside it.",
+    labels: &[("units", "Output units"), ("reference_point", "Board reference point"), UNSPECIFIED, DNP],
+    choices: &[("units", &["Millimeters", "Mils"])],
+};
+
+const HYPERLYNX: ExportSpec = ExportSpec {
+    query: "board.export_hyperlynx",
+    files: &[("hyp", "text")],
+    initial: &[],
+    about: "Writes the board outline, the stackup, the devices and the copper of each net as a HyperLynx file, in inches.",
+    labels: &[],
+    choices: &[],
+};
+
+const VRML: ExportSpec = ExportSpec {
+    query: "board.export_vrml",
+    files: &[("wrl", "text")],
+    initial: &[("units", "m"), ("origin", "0, 0")],
+    about: "Writes the board as it is now, with the edits that are not saved, and its 3D models as a VRML file.",
+    labels: &[
+        ("units", "Units"),
+        ("origin", "User defined origin"),
+        ("variant", "Design variant"),
+        ("models_dir", "Footprint 3D model path"),
+        ("relative_paths", "Use relative paths to model files in the VRML file"),
+        UNSPECIFIED,
+        DNP,
+    ],
+    choices: &[("units", &["mm", "meter", "0.1 inch", "inch"])],
+};
+
+fn spec_of(action: Action) -> Option<&'static ExportSpec> {
+    match action {
+        Action::ExportIdf => Some(&IDF),
+        Action::ExportHyperlynx => Some(&HYPERLYNX),
+        Action::ExportVrml => Some(&VRML),
+        _ => None,
+    }
+}
 
 impl State {
-    /// Runs the engine query of the export and writes its files. The queries take every setting of KiCad's dialogs
-    /// as arguments; the menu item uses their first values.
+    /// Opens the form of the export that the action names, with the focus on the output file.
     pub(super) fn export_board(&mut self, action: Action) {
-        let (title, query, files, args): (&str, &str, &[(&str, &str)], serde_json::Value) = match action {
-            Action::ExportIdf => ("IDFv3 export", "board.export_idf", &[("emn", "emn"), ("emp", "emp")], json!({})),
-            Action::ExportHyperlynx => ("Hyperlynx export", "board.export_hyperlynx", &[("hyp", "text")], json!({})),
-            Action::ExportVrml => ("VRML export", "board.export_vrml", &[("wrl", "text")], json!({ "units": "m", "origin": [0, 0] })),
-            _ => return,
-        };
-        let Some(engine) = &self.engine else { return };
-        let Some((board, _)) = engine.design().board.as_ref() else {
-            self.toast(title, "The project has no board.", false);
+        let Some(spec) = spec_of(action) else { return };
+        let Some(form) = Form::of_export(self, spec) else {
+            self.toast("Export", "The project has no board.", false);
             return;
         };
-        let written = engine.query(query, &args).map_err(|error| error.to_string()).and_then(|out| {
-            let mut paths: Vec<PathBuf> = Vec::new();
-            for (extension, field) in files {
-                let path = board.with_extension(extension);
-                std::fs::write(&path, out[field].as_str().unwrap_or_default()).map_err(|error| format!("Failed to create file '{}': {error}.", path.display()))?;
-                paths.push(path);
-            }
-            let errors: Vec<String> = out["errors"].as_array().into_iter().chain(out["messages"].as_array()).flatten().filter_map(|e| e.as_str().map(str::to_owned)).collect();
-            Ok((paths, errors))
-        });
-        let detail = match written {
-            Ok((paths, errors)) => {
-                let names: Vec<String> = paths.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
-                let wrote = format!("Wrote {} next to the board.", names.join(" and "));
-                if errors.is_empty() { wrote } else { format!("{wrote} {}", errors.join(" ")) }
-            }
-            Err(error) => error,
-        };
-        self.toast(title, detail, false);
+        self.ui.palette_open = true;
+        self.palette.form = Some(form);
+    }
+}
+
+pub mod scenes {
+    use rune::TextEdit;
+
+    use super::super::{State, View};
+    use super::super::palette::form;
+    use super::Action;
+
+    fn open(s: &mut State, action: Action) {
+        s.set_view(View::Board);
+        s.export_board(action);
+    }
+
+    fn set_path(s: &mut State, path: &str) {
+        if let Some(export) = s.palette.form.as_mut().and_then(|f| f.export.as_mut()) {
+            export.path = TextEdit::new(path);
+        }
+        form::check(s);
+    }
+
+    pub fn idf(s: &mut State) {
+        open(s, Action::ExportIdf);
+    }
+
+    pub fn vrml(s: &mut State) {
+        open(s, Action::ExportVrml);
+    }
+
+    pub fn empty(s: &mut State) {
+        open(s, Action::ExportIdf);
+        set_path(s, "");
+    }
+
+    pub fn failed(s: &mut State) {
+        open(s, Action::ExportHyperlynx);
+        set_path(s, "D:/kelvin/tmp/no-such-directory/board.hyp");
+        form::apply(s);
     }
 }

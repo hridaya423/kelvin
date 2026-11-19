@@ -4,7 +4,7 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 ## State
 
-Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo). ui-layers slice 1b (layer colour edit) is done: the theme gate passes (`docs/progress/ui-layers.md`). The scope in work is setup-panels slice 3 (Schematic Setup): Formatting, Annotation, Field Name Templates, Pin Conflicts Map and Bus Alias Definitions are in the app, with Reset to Defaults (`docs/progress/setup-panels.md`).
+Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo). ui-layers slice 1b (layer colour edit) is done: the theme gate passes (`docs/progress/ui-layers.md`). The scope in work is setup-panels slice 3 (Schematic Setup): every page except Embedded Files is in the app, with Import Settings and Reset to Defaults (`docs/progress/setup-panels.md`).
 
 | Scope | Branch | Head merged | WIP commit |
 | --- | --- | --- | --- |
@@ -42,6 +42,6 @@ On `8d8cd46d` (setup-panels slice 3: Field Name Templates, Pin Conflicts Map, Bu
 
 ## Next three steps
 
-1. Slice 3 is reported (head `8d8cd46d`, docs after it). Next report: merge `dev-next`, run the full tests, set the ledger rows.
-2. BOM Presets (`panel_bom_presets`, `11-dialogs.md` line 155, stream dialogs-sch): drafts in the scratchpad (`bom_presets_engine.rs`, `bom_presets_app.rs`); command `bom_presets.set` on the engine's `BomPreset` and `BomFmtPreset` port; the import takes "BOM presets" and "BOM format presets" as two options of one page.
-3. Embedded Files (`panel_embedded_files`, line 200) needs zstd, base64 and MMH3 (zstd-safe is on dev-next); then the remaining slice-2 items (the zone part of Defaults, the profile choice on Net Classes).
+1. Embedded Files (`panel_embedded_files`, `11-dialogs.md` line 200; Board Setup and Schematic Setup): read `common/dialogs/panel_embedded_files.cpp` and `common/embedded_files.cpp`; the engine needs the zstd, base64 and MMH3 parts of `EMBEDDED_FILES` (check whether `zstd-safe` on dev-next and the engine already hold them).
+2. The remaining slice-2 items: the zone part of Defaults (it waits for dialogs-pcb's `PANEL_ZONE_PROPERTIES` port; check dev-next), the profile choice on Net Classes (`UpdateDelayProfileNames`).
+3. Before the next report: merge `dev-next`, run the full tests, set the ledger rows (rule 14), send the report. Tell the orchestrator that row `dialog_sch_import_settings` (11-dialogs.md line 138) has stream `import-eagle`; it is the Schematic Setup import sheet.

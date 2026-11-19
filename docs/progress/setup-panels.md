@@ -10,7 +10,7 @@ Slice 1 is complete and merged with `dev-next` (merge 66443bb). Slice 2 is in pr
 2026-11-18): teardrops, length-tuning patterns, solder mask and paste, formatting, component classes, Board Editor
 Layers, Physical Stackup, Board Finish, Zone Hatch Offsets, Tuning Profiles, Custom Rules and the text, graphics and
 dimension part of Defaults are in the app. The zone part of Defaults and Embedded Files are not. Slice 3 (Schematic
-Setup pages) is in progress: Formatting, Annotation, Field Name Templates, Pin Conflicts Map and Bus Alias Definitions are in the app.
+Setup pages) is in progress: Every page of KiCad's Schematic Setup except Embedded Files is in the app.
 
 ### Done
 
@@ -126,7 +126,13 @@ Setup pages) is in progress: Formatting, Annotation, Field Name Templates, Pin C
   writes the sorted map. The design reads the aliases again after the change. Judged: `pic-schematic-setup-buses.png`.
   Tests: `bus_aliases_split_member_words_keep_name_order_and_refuse_a_repeated_name`,
   `bus_aliases_send_the_member_cells_and_a_repeated_name_names_the_later_row`, the no-change gate with the page.
-- Next: BOM Presets (stream dialogs-sch, the same lane), Embedded Files.
+- BOM Presets (`bom_presets.set`, `core/setup/bom_presets.rs`; app `setup/bom_presets.rs`): the Bill of Materials
+  Presets and Bill of Materials Formatting Presets lists, each with Delete. The query and the command use the engine's
+  port of KiCad's `BOM_PRESET` and `BOM_FMT_PRESET` JSON form; an absent list is kept. The import sheet offers "BOM
+  presets" and "BOM format presets" as two options of the page (`ImportBomPresetsFrom`, `ImportBomFmtPresetsFrom`).
+  Judged: `pic-schematic-setup-bom.png`, `pic-schematic-setup-import.png` (the ten options in KiCad's order). Test:
+  `bom_presets_write_kicads_preset_form_and_keep_an_absent_list`, the no-change gate with the page.
+- Next: Embedded Files.
 
 ### Remaining
 
@@ -146,7 +152,7 @@ Setup pages) is in progress: Formatting, Annotation, Field Name Templates, Pin C
   - Snapshots of the remaining slice-2 pages; the bench again.
 - Slice 1 details: a colour picker for net class colours (the swatch shows the colour), a file browser for the import
   (Rune's file dialog needs the `native-file-dialog` feature, which the app does not enable; the path is typed).
-- Slice 3: the schematic setup pages BOM Presets and Embedded Files; page
+- Slice 3: the Embedded Files page of both dialogs; page
   settings, preferences, paths, library tables. A template name that is only white space and is trimmed on OK is
   dropped by the command; KiCad adds a template with an empty name.
 

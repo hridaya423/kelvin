@@ -140,6 +140,18 @@ fn a_custom_width_applies_to_the_route() {
 }
 
 #[test]
+fn a_mode_change_applies_to_the_route_in_progress() {
+    let mut engine = board("route-mode", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "mode": "shove" }));
+    let set = step(&mut engine, "route.set_mode", json!({ "mode": "mark_obstacles" }));
+    assert!(set.routing);
+    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+    step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+    assert_eq!(tracks(&engine).1, 0);
+    assert!(tracks(&engine).0 > 0);
+}
+
+#[test]
 fn route_steps_are_well_formed() {
     let mut names = std::collections::BTreeSet::new();
     for def in ROUTE_STEPS {

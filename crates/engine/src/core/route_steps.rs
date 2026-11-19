@@ -85,11 +85,25 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         ],
         kicad_actions: &[
             "pcbnew.InteractiveRouter.SingleTrack",
+        ],
+        run: start,
+    },
+    StepDef {
+        name: "route.set_mode",
+        title: "Router mode",
+        description: "Sets the router mode, as the mode actions of the routing tool do. A route in progress takes it at once; \
+                      the next route starts in it.",
+        args: &[ArgDef::new("mode", ArgKind::Text, "The router mode.").required().values(&["walkaround", "shove", "mark_obstacles"])],
+        kicad_actions: &[
             "pcbnew.InteractiveRouter.WalkaroundMode",
             "pcbnew.InteractiveRouter.ShoveMode",
             "pcbnew.InteractiveRouter.HighlightMode",
+            "pcbnew.InteractiveRouter.CycleRouterMode",
         ],
-        run: start,
+        run: |tool, _, args| {
+            tool.set_mode(mode(args.text("mode")));
+            Ok(None)
+        },
     },
     StepDef {
         name: "route.move",

@@ -86,6 +86,8 @@ pub enum Active {
 pub struct Tools {
     pub active: Option<Active>,
     pub select: select::Select,
+    /// The mode of the router, which the next route starts in.
+    router_mode: route::Mode,
     /// The camera that the overlay was laid out for, so that a pan or zoom lays it out again.
     camera: Option<(usize, [f64; 2], f64)>,
     /// The selection filter marks rows, so that the view drops the marks when they end.

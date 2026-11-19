@@ -12,7 +12,7 @@ use crate::pcb::export::{Reporter, Severity};
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::{write_symbol_lib, SymbolLib, GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION};
 
-use super::super::{cadstar, eagle};
+use super::super::{cadstar, eagle, pads};
 use super::wx_log::WxLog;
 
 /// A `SCH_IO` plugin that reads a foreign symbol library. An error of `enumerate_symbol_lib` is any exception KiCad
@@ -33,6 +33,11 @@ pub const SYMBOL_LIBRARY_PLUGINS: &[SymbolLibraryPlugin] = &[
         name: "Eagle",
         can_read_library: eagle::sch_io_eagle_library::can_read_library,
         enumerate_symbol_lib: |path, log| eagle::sch_io_eagle_library::enumerate_symbol_lib(path, log).map_err(|e| e.to_string()),
+    },
+    SymbolLibraryPlugin {
+        name: pads::sch_io::FORMAT_NAME,
+        can_read_library: pads::sch_io::can_read_library,
+        enumerate_symbol_lib: |path, _log| pads::sch_io::enumerate_symbol_lib(path),
     },
 ];
 

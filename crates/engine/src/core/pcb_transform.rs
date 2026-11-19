@@ -759,31 +759,7 @@ pub fn normalize_item(item: &mut BoardItem) {
         BoardItem::Drawing(Drawing::TextBox(text_box)) => &mut text_box.shape,
         _ => return,
     };
-    match shape.shape {
-        ShapeType::Rectangle => shape.normalize_rect(),
-        ShapeType::Poly => {
-            let [outline] = shape.poly.as_slice() else { return };
-            let Some(chain) = outline.first() else { return };
-            let points = &chain.points;
-            if points.len() != 4 || !chain.closed {
-                return;
-            }
-            let seg = |i: usize| (points[i], points[(i + 1) % 4]);
-            let horizontal = |(a, b): (V2, V2)| a.y == b.y;
-            let vertical = |(a, b): (V2, V2)| a.x == b.x;
-            let (s0, s1) = (seg(0), seg(1));
-            if horizontal(s0) && vertical(s1) && horizontal(seg(2)) && vertical(seg(3)) {
-                shape.shape = ShapeType::Rectangle;
-                shape.start = V2::new(s0.0.x.min(s0.1.x), s1.0.y.min(s1.1.y));
-                shape.end = V2::new(s0.0.x.max(s0.1.x), s1.0.y.max(s1.1.y));
-            } else if vertical(s0) && horizontal(s1) && vertical(seg(2)) && horizontal(seg(3)) {
-                shape.shape = ShapeType::Rectangle;
-                shape.start = V2::new(s1.0.x.min(s1.1.x), s0.0.y.min(s0.1.y));
-                shape.end = V2::new(s1.0.x.max(s1.1.x), s0.0.y.max(s0.1.y));
-            }
-        }
-        _ => {}
-    }
+    shape.normalize();
 }
 
 /// Why the port cannot turn or flip the item, if it cannot: a reference image turns its bitmap and re-encodes it, a

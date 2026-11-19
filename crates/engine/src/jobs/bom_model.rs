@@ -354,6 +354,29 @@ struct Row {
     item_number: i32,
 }
 
+/// `FIELDS_EDITOR_GRID_DATA_MODEL::SCOPE`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    All,
+    Sheet,
+    SheetRecursive,
+}
+
+/// A row of the grid as the table shows it: the text of each column, and the symbols of the row.
+pub struct GridRow {
+    pub cells: Vec<String>,
+    pub symbols: Vec<GridSymbol>,
+}
+
+/// `SCH_REFERENCE` of a row: the screen and the identifier of the symbol, its reference and unit, and the sheet.
+pub struct GridSymbol {
+    pub screen: usize,
+    pub id: crate::kiid::Kiid,
+    pub reference: String,
+    pub unit: i32,
+    pub sheet: usize,
+}
+
 /// `FIELDS_EDITOR_GRID_DATA_MODEL` as the BOM job drives it.
 pub struct DataModel<'n, 'a> {
     netlist: &'n Netlist<'a>,
@@ -369,6 +392,8 @@ pub struct DataModel<'n, 'a> {
     grouping_enabled: bool,
     exclude_dnp: bool,
     include_excluded: bool,
+    scope: Scope,
+    path: usize,
 }
 
 impl<'n, 'a> DataModel<'n, 'a> {
@@ -389,7 +414,15 @@ impl<'n, 'a> DataModel<'n, 'a> {
             grouping_enabled: false,
             exclude_dnp: false,
             include_excluded: false,
+            scope: Scope::All,
+            path: 0,
         }
+    }
+
+    /// `SetPath` and `SetScope`; `RebuildRows` applies them.
+    pub fn set_scope(&mut self, scope: Scope, path: usize) {
+        self.scope = scope;
+        self.path = path;
     }
 
     pub fn set_current_variant(&mut self, variant: &str) {
@@ -697,6 +730,15 @@ impl<'n, 'a> DataModel<'n, 'a> {
             if !self.include_excluded && self.in_any_variant(|variant| self.excluded_from_bom(reference, variant) || self.sheet_excluded_from_bom(reference, variant)) {
                 continue;
             }
+            let sheets = &self.netlist.design.sheets;
+            let outside = match self.scope {
+                Scope::All => false,
+                Scope::Sheet => reference.sheet != self.path,
+                Scope::SheetRecursive => !sheets[reference.sheet].path.0.starts_with(&sheets[self.path].path.0),
+            };
+            if outside {
+                continue;
+            }
             if !self.grouping_enabled && reference.unit_count <= 1 {
                 rows.push(Row { refs: vec![index], item_number: 0 });
                 continue;
@@ -804,6 +846,31 @@ impl<'n, 'a> DataModel<'n, 'a> {
                 found += 1;
             }
         }
+    }
+
+    /// The rows of the grid: `GetValue` for each column of each row with the delimiters of `GetValue`'s defaults, as the
+    /// table shows them; `resolve_vars` is `GetResolvedValue`.
+    pub fn grid(&self, resolve_vars: bool) -> Vec<GridRow> {
+        self.rows
+            .iter()
+            .map(|row| GridRow {
+                cells: (0..self.columns.len()).map(|column| self.value(row, column, ", ", "-", resolve_vars, false)).collect(),
+                symbols: row
+                    .refs
+                    .iter()
+                    .map(|&index| {
+                        let reference = &self.references[index];
+                        GridSymbol {
+                            screen: reference.screen,
+                            id: reference.symbol.uuid,
+                            reference: reference.reference.clone(),
+                            unit: reference.unit,
+                            sheet: reference.sheet,
+                        }
+                    })
+                    .collect(),
+            })
+            .collect()
     }
 
     /// `Export`.

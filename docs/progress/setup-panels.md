@@ -9,8 +9,8 @@ Stream brief: `docs/briefs/ui.md`, section `setup-panels`. Branch `t3/implement-
 Slice 1 is complete and merged with `dev-next` (merge 66443bb). Slice 2 is in progress (lane `shell` since
 2026-11-18): teardrops, length-tuning patterns, solder mask and paste, formatting, component classes, Board Editor
 Layers, Physical Stackup, Board Finish, Zone Hatch Offsets, Tuning Profiles, Custom Rules and the text, graphics and
-dimension part of Defaults are in the app. The zone part of Defaults and Embedded Files are not. Slice 3 is not
-started.
+dimension part of Defaults are in the app. The zone part of Defaults and Embedded Files are not. Slice 3 (Schematic
+Setup pages) is in progress: Formatting is in the app.
 
 ### Done
 
@@ -80,6 +80,23 @@ started.
 - Shell: `Action::BoardSetup` (`pcbnew.EditorControl.boardSetup`) and `Action::SchematicSetup`
   (`eeschema.EditorControl.schematicSetup`) in `shell/keymap.rs`; scenes `board-setup*` and `schematic-setup*` in
   `shell/mod.rs`, which find a page by its title.
+
+### Slice 3: Schematic Setup
+
+- Formatting (`schematic_formatting.set`, `core/setup/sch_formatting.rs`; app `setup/sch_formatting.rs`): the page
+  reads the `schematic` section through KiCad's parameters (`PARAM_SCALED` lengths in mils, ratios, choices, inter-sheet
+  reference options, the operating-point overlay) and the command writes them back. The connection grid is checked
+  with KiCad's message ("Connection grid must be at least 25 mils."). All four lengths show mils, as
+  `TransferDataToWindow` sets them. OK sends the changed fields only.
+- The design reads the project values again (annotation, drawing settings, field name templates, text variables, bus
+  aliases) after each change of the project file, and after its undo, redo, preview and a failed batch
+  (`Engine::put_back`, `read_project_settings`). KiCad applies them when the dialog closes.
+- Import: `PANEL_SETUP_FORMATTING::ImportSettingsFrom` takes the lengths, the inter-sheet reference options, the label
+  ratios and the dash ratios, and sets the format radio buttons the other way round; the app does the same
+  (`Draft::import`, test `a_formatting_import_takes_kicads_fields_and_swaps_the_format`).
+- Judged: `D:/kelvin/snaps/setup-panels/pic-schematic-setup-formatting.png`. Tests:
+  `schematic_formatting_writes_the_drawing_keys_and_the_design_reads_them`, the no-change gate with the page.
+- Next: Annotation, Field Name Templates, BOM Presets, Pin Conflicts Map, Bus Alias Definitions, Embedded Files.
 
 ### Remaining
 

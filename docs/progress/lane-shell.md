@@ -36,10 +36,10 @@ Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db5
 
 ## Tests
 
-On `e9900d87` (dev-next `ad61fa49` merged): engine 1,113 passed and 1 failed (the no-change test wrote the board through Zone Hatch Offsets; fixed in `fc058837` by KiCad's rule), app 39 of 39, render 2 of 2.
+On `f81bc5ea` (dev-next `9685d547` merged): 1,391 passed, 0 failed, 2 ignored (engine 1,234 lib and 100 integration, app 39, render 2, cli 16). Reported as "merged dev-next" with head `59924af5`, together with ui-layers 1b, setup-panels slice 2 and the ledger rows of rule 14 (62 rows: 52 done, 10 partial).
 
 ## Next three steps
 
-1. "merged dev-next": read `D:/kelvin/shell/test-merge.log` (engine, app, render and cli tests on `f81bc5ea`), fix failures, build the app, report the head and the numbers to the orchestrator.
-2. Report ui-layers 1b and setup-panels slice 2 with the judged snapshots `D:/kelvin/snaps/setup-panels/jetson-board-setup-profiles.png`, `-tuning-profile.png`, `-severities.png` (the page tree scrolls now; the grid headers align).
-3. setup-panels slice 3: apply `D:/kelvin/shell/sch_formatting_patch.py` (Schematic Setup Formatting page, `schematic_formatting.set`, the design reads the project settings after each change and undo), test, snapshot, then the other schematic pages.
+1. setup-panels slice 3, Formatting (commit after `59924af5`): read `D:/kelvin/shell/test-engine.log` and `build-app.log`; fix failures; snapshot `schematic-setup-formatting` on pic_programmer and judge it; set the ledger row `panel_setup_formatting` (eeschema, `11-dialogs.md` line 160).
+2. setup-panels slice 3, the import merge for Formatting (KiCad imports only some fields and swaps the radio values), then Annotation, Field Name Templates, BOM presets, Pin Conflicts Map and Buses.
+3. Before each report: merge `dev-next`, run the tests, set the ledger rows (rule 14).

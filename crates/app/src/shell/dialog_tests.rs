@@ -239,3 +239,11 @@ fn find_next_walks_the_matches_in_page_order_and_wraps_and_replace_all_keeps_the
     crate::dialogs::sch::find::next(&mut s, false);
     assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("No matches found."));
 }
+
+#[test]
+fn a_dialog_sends_the_found_item_to_the_middle_of_the_largest_free_part_of_the_canvas() {
+    let screen = [0.0, 0.0, 1440.0, 900.0];
+    assert_eq!(super::stage::unobscured_centre(screen, &[]), [720.0, 450.0]);
+    let [x, y] = super::stage::unobscured_centre(screen, &[[420.0, 72.0, 1020.0, 476.0]]);
+    assert!(y > 476.0 && (x - 720.0).abs() < 50.0, "({x}, {y}) is below the dialog, in the middle");
+}

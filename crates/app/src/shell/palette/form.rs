@@ -590,7 +590,7 @@ fn field_view(form: &Form, index: usize, c: &Colors) -> El {
     col().key(format!("field-{}", field.def.name)).gap(6.0).w_full().child(head).child(control).child(note)
 }
 
-/// A control of a KiCad dialog: its label beside it, the error or KiCad's tooltip under it.
+/// A control of a KiCad dialog: its label beside it with KiCad's tooltip, the error under it.
 fn dialog_row(form: &Form, index: usize, help: &'static str, c: &Colors) -> El {
     let field = &form.fields[index];
     let control = match &field.input {
@@ -598,22 +598,22 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, c: &Colors) -> El {
         Input::Choice(chosen) => choice_field(field, index, *chosen, c).grow(1.0).min_w(0.0),
         Input::Toggle(on) => toggle_field(field, index, *on, c),
     };
-    let line = row().gap(12.0).items_center().child(text(field.label).font(ty::LABEL).color(c.ink).w(DIALOG_LABEL_W).wrap()).child(control);
-    let note = match &field.error {
-        Some(error) => Some(text(error.clone()).font(ty::LABEL).color(c.error).wrap()),
-        None => (!help.is_empty()).then(|| text(help).font(ty::LABEL).color(c.ink_muted).wrap()),
-    };
+    let mut label = el().w(DIALOG_LABEL_W).child(text(field.label).font(ty::LABEL).color(c.ink).wrap());
+    if !help.is_empty() {
+        label = label.help(help);
+    }
+    let error = field.error.as_ref().map(|error| row().pl(DIALOG_LABEL_W + 12.0).child(text(error.clone()).font(ty::LABEL).color(c.error).wrap()));
     col().key(format!("field-{}", field.def.name))
         .gap(4.0)
         .w_full()
-        .child(line)
-        .children(note.map(|note| row().pl(DIALOG_LABEL_W + 12.0).child(note)))
+        .child(row().gap(12.0).items_center().child(label).child(control))
+        .children(error)
 }
 
 /// The controls that the dialog shows now, under the titles of KiCad's static boxes.
-fn dialog_fields(form: &Form, dialog: &Dialog, c: &Colors) -> El {
+fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
     let values = form.values();
-    let mut fields = col().key("arg-fields").px(12.0).py(10.0).gap(10.0);
+    let mut fields = col().key("arg-fields").w_full().max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }).px(12.0).py(10.0).gap(8.0);
     let mut section = "";
     for (i, control) in dialog.controls.iter().enumerate() {
         if !(dialog.shown)(&values, control.def.name) {
@@ -654,7 +654,8 @@ fn footer(form: &Form, c: &Colors) -> El {
         )
 }
 
-pub fn view(s: &State, form: &Form) -> El {
+/// The form; `room` is the height that its fields may take before they scroll.
+pub fn view(s: &State, form: &Form, room: f32) -> El {
     let c = &s.theme.c;
     let header = row()
         .h(44.0)
@@ -667,7 +668,7 @@ pub fn view(s: &State, form: &Form) -> El {
         .child(caps(c, &["Esc".into()]));
     let about = form.dialog.is_none().then(|| el().w_full().px(12.0).pb(8.0).child(text(form.command.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
     let fields = match form.dialog {
-        Some(dialog) => dialog_fields(form, dialog, c),
+        Some(dialog) => dialog_fields(form, dialog, room, c),
         None => col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children((0..form.fields.len()).map(|i| field_view(form, i, c))),
     };
     let empty = form.fields.is_empty().then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));

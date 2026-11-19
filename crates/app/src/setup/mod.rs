@@ -13,6 +13,7 @@ mod import;
 mod layers;
 mod mask_paste;
 mod net_classes;
+mod pin_map;
 mod profiles;
 mod rules;
 mod sch_annotation;
@@ -26,8 +27,10 @@ mod tests;
 mod text_variables;
 mod tuning;
 
+use kelvin_engine::core::setup::read_page;
 use kelvin_engine::core::{Author, Call, Transaction};
 use kelvin_engine::libeval::units::EdaUnits;
+use kelvin_engine::project::project_file::ProjectFile;
 use rune::{Color, Cursor, El, ScrollSpec, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, PaletteFocus, PaletteSeed};
 use serde_json::{Value, json};
@@ -81,6 +84,7 @@ pub enum Body {
     SchFormatting(sch_formatting::Draft),
     SchAnnotation(sch_annotation::Draft),
     FieldNames(field_names::Draft),
+    PinMap(pin_map::Draft),
 }
 
 /// One page of the tree: where it sits, the setup query page that fills it, the import option that covers it, the
@@ -186,6 +190,7 @@ fn layout(kind: Kind) -> Vec<Layout> {
             ("General", "Annotation", "schematic_annotation", "Annotation preferences", "schematic_annotation.set"),
             ("General", "Field Name Templates", "field_name_templates", "Field name templates", "field_name_templates.set"),
             ("Electrical Rules", "Violation Severity", "schematic_severities", "Violation severities", "erc_severities.set"),
+            ("Electrical Rules", "Pin Conflicts Map", "pin_map", "Pin conflict map", "pin_map.set"),
             ("Project", "Net Classes", "net_classes", "Net classes", "net_classes.set"),
             ("Project", "Text Variables", "text_variables", "Text variables", "text_variables.set"),
         ],
@@ -214,6 +219,7 @@ fn fill(kind: Kind, query: &str, value: &Value, units: EdaUnits) -> Body {
         "schematic_formatting" => Body::SchFormatting(sch_formatting::Draft::load(value)),
         "schematic_annotation" => Body::SchAnnotation(sch_annotation::Draft::load(value)),
         "field_name_templates" => Body::FieldNames(field_names::Draft::load(value)),
+        "pin_map" => Body::PinMap(pin_map::Draft::load(value)),
         _ => unreachable!("a page of the layout"),
     }
 }
@@ -241,6 +247,7 @@ impl Body {
             Body::SchFormatting(d) => Ok(d.args()),
             Body::SchAnnotation(d) => Ok(d.args()),
             Body::FieldNames(d) => Ok(d.args()),
+            Body::PinMap(d) => Ok(d.args()),
         }
     }
 }
@@ -473,6 +480,30 @@ fn tree(s: &State, d: &Dialog, c: &Colors) -> El {
         .scroll(ScrollSpec { stick_bottom: false })
 }
 
+/// The pages of Schematic Setup that are a `RESETTABLE_PANEL`.
+const RESETTABLE: [&str; 2] = ["schematic_annotation", "pin_map"];
+
+/// `PAGED_DIALOG::onResetButton`: the page takes the values of a new project's settings.
+fn reset_page(s: &mut State) {
+    let d = dialog(s);
+    let page = &mut d.pages[d.current];
+    let defaults = ProjectFile::parse("{}").expect("an empty object is a project file");
+    let value = read_page(page.query, &defaults, None).expect("a resettable page reads from the project file");
+    page.body = fill(d.kind, page.query, &value, d.units);
+}
+
+/// `UpdateResetButton`: Schematic Setup has the button; it names the page when the page can be reset.
+fn reset_button(d: &Dialog) -> Option<El> {
+    if d.kind != Kind::Schematic {
+        return None;
+    }
+    let page = &d.pages[d.current];
+    let resettable = RESETTABLE.contains(&page.query);
+    let label = if resettable { format!("Reset {} to Defaults", page.title) } else { "Reset to Defaults".to_owned() };
+    let button = Button::new(label).variant(ButtonVariant::Ghost).disabled(!resettable).on_press(reset_page);
+    Some(if resettable { button.help("Reset all settings on this page to their default") } else { button }.build(&d.kit))
+}
+
 fn footer(d: &Dialog, c: &Colors) -> El {
     let k = &d.kit;
     let message = d.fault.as_ref().map(|f| {
@@ -492,6 +523,7 @@ fn footer(d: &Dialog, c: &Colors) -> El {
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(Button::new(import::label(d.kind)).variant(ButtonVariant::Ghost).on_press(import::open).build(k))
+        .children(reset_button(d))
         .child(spacer())
         .children(message)
         .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut State| s.setup = None).build(k))
@@ -534,6 +566,7 @@ fn page_view(s: &State, d: &Dialog, room: f32, layer: &mut Vec<El>) -> El {
         Body::SchFormatting(draft) => draft.view(s, k, layer),
         Body::SchAnnotation(draft) => draft.view(s, k, layer),
         Body::FieldNames(draft) => draft.view(s, k),
+        Body::PinMap(draft) => draft.view(s),
     };
     col()
         .key(format!("setup-body-{}", d.current))

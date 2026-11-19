@@ -1,11 +1,14 @@
 use std::path::PathBuf;
 
 use kelvin_engine::core::Engine;
+use kelvin_engine::core::setup::read_page;
+use kelvin_engine::project::project_file::ProjectFile;
+use kelvin_engine::sch::erc::settings::DEFAULT_PIN_MAP;
 use kelvin_engine::libeval::units::EdaUnits;
 use rune::TextEdit;
 use serde_json::json;
 
-use super::{Body, Kind, Page, constraints, field_names, layout};
+use super::{Body, Kind, Page, constraints, field_names, layout, pin_map};
 
 fn project(name: &str) -> Option<PathBuf> {
     let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
@@ -114,4 +117,24 @@ fn ok_asks_about_a_template_name_with_white_space_at_an_end() {
     assert!(names(&["MPN", "Supplier Link "]).ask());
     assert!(names(&["\tMPN"]).ask());
     assert!(!names(&["MPN", "", "Supplier Link"]).ask());
+}
+
+#[test]
+fn a_pin_map_press_cycles_the_cell_and_its_mirror_and_reset_gives_kicads_map() {
+    let Some(path) = project("pic_programmer") else { return };
+    let engine = Engine::open(&path).unwrap();
+    let mut pages = pages(&engine, Kind::Schematic, EdaUnits::Mils);
+    let at = index(&pages, "Pin Conflicts Map");
+    let Body::PinMap(draft) = &mut pages[at].body else { panic!() };
+    draft.cycle(3, 1);
+    let cell = |draft: &pin_map::Draft, a: usize, b: usize| draft.args()["pin_map"][a][b].clone();
+    assert_eq!((cell(draft, 3, 1), cell(draft, 1, 3)), (json!(2), json!(2)), "a warning becomes an error");
+    draft.cycle(3, 1);
+    assert_eq!((cell(draft, 3, 1), cell(draft, 1, 3)), (json!(0), json!(0)), "an error becomes no error");
+    let call = pages[at].call(EdaUnits::Mils).unwrap().unwrap();
+    assert_eq!(call.command, "pin_map.set");
+    let defaults = ProjectFile::parse("{}").unwrap();
+    let reset = pin_map::Draft::load(&read_page("pin_map", &defaults, None).unwrap());
+    let kicad: Vec<Vec<u8>> = DEFAULT_PIN_MAP.iter().map(|row| row.iter().map(|&e| e as u8).collect()).collect();
+    assert_eq!(reset.args()["pin_map"], json!(kicad));
 }

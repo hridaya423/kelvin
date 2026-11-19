@@ -1114,6 +1114,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         setup_page(s, Action::SchematicSetup, "Field Name Templates");
         crate::setup::scene_field_names(s);
     }),
+    ("schematic-setup-pinmap", |s| setup_page(s, Action::SchematicSetup, "Pin Conflicts Map")),
     ("schematic-setup-fieldnames-space", |s| {
         setup_page(s, Action::SchematicSetup, "Field Name Templates");
         crate::setup::scene_field_names_space(s);

@@ -1,4 +1,6 @@
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
@@ -77,12 +79,15 @@ fn drc_args(output: &Path, board: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The stored kicad-cli report of a fixture. kicad-cli runs again when the fixture text differs from the text that
-/// the stored report was made from.
+/// The stored kicad-cli report of a fixture. kicad-cli runs again when the fixture text or the board differs from
+/// the ones that the stored report was made from.
 fn oracle(fixture: &Fixture, oracle_dir: &Path, work: &Path) -> Result<Value, String> {
     let report = oracle_dir.join(format!("{}.json", fixture.name));
     let made_from = oracle_dir.join(format!("{}.fixture", fixture.name));
-    if fs::read_to_string(&made_from).ok().as_deref() != Some(fixture.text.as_str()) || !report.exists() {
+    let mut hasher = DefaultHasher::new();
+    fs::read(&fixture.board).map_err(|e| format!("{}: {e}", fixture.board.display()))?.hash(&mut hasher);
+    let inputs = format!("{}# board hash: {:016x}\n", fixture.text, hasher.finish());
+    if fs::read_to_string(&made_from).ok() != Some(inputs.clone()) || !report.exists() {
         let _ = fs::remove_file(&report);
         let board = fixture.prepare(work);
         let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set");
@@ -93,7 +98,7 @@ fn oracle(fixture: &Fixture, oracle_dir: &Path, work: &Path) -> Result<Value, St
         if !finished || !report.exists() {
             return Err("kicad-cli wrote no report".to_string());
         }
-        fs::write(&made_from, &fixture.text).expect("store the fixture text");
+        fs::write(&made_from, &inputs).expect("store the fixture text");
     }
     serde_json::from_str(&fs::read_to_string(&report).expect("read the stored report")).map_err(|e| e.to_string())
 }

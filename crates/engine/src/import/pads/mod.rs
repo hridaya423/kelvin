@@ -8,3 +8,7 @@ mod parser_routes;
 pub mod parser_types;
 pub mod stream;
 pub mod unit_converter;
+pub mod layer_mapper;
+pub mod pcb_io_pads;
+mod pcb_io_pads_footprints;
+mod pcb_io_pads_routes;

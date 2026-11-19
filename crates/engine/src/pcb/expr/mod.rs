@@ -10,7 +10,7 @@ mod tests;
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::libeval::drc_rule::{DrcRuleCondition, ExprHost};
 use crate::libeval::units::wild_compare_string;
@@ -80,16 +80,16 @@ pub struct ExprBoard<'a> {
     pub net_settings: &'a NetSettings,
     pub connectivity: &'a ConnectivityData,
     /// `NETINFO_ITEM::GetNetClass`, by net code.
-    pub net_classes: Vec<Rc<NetClass>>,
+    pub net_classes: Vec<Arc<NetClass>>,
     /// `FOOTPRINT::GetComponentClass`, by footprint index.
-    pub component_classes: Vec<Rc<ComponentClass>>,
-    pub layer_choices: Rc<LayerChoices>,
+    pub component_classes: Vec<Arc<ComponentClass>>,
+    pub layer_choices: Arc<LayerChoices>,
     /// `FOOTPRINT::GetCourtyard`, by footprint index.
     pub courtyards: Vec<Courtyard>,
     pub(crate) pad_shapes: Vec<Vec<OnceCell<PadShapes>>>,
-    pub(crate) zone_outlines: RefCell<HashMap<ItemId, Rc<ShapePolySet>>>,
-    pub(crate) deflated_outlines: RefCell<HashMap<ItemId, Rc<ShapePolySet>>>,
-    pub(crate) zone_fills: RefCell<HashMap<(ItemId, PcbLayerId), Rc<ShapePolySet>>>,
+    pub(crate) zone_outlines: RefCell<HashMap<ItemId, Arc<ShapePolySet>>>,
+    pub(crate) deflated_outlines: RefCell<HashMap<ItemId, Arc<ShapePolySet>>>,
+    pub(crate) zone_fills: RefCell<HashMap<(ItemId, PcbLayerId), Arc<ShapePolySet>>>,
     pub(crate) net_ties: Vec<OnceCell<NetTieCache>>,
     pub(crate) memo: RefCell<memo::FunctionMemo>,
     pub(crate) courtyard_index: OnceCell<RTree<u32, i32>>,
@@ -101,14 +101,14 @@ pub struct ExprBoard<'a> {
 }
 
 pub struct ExprState {
-    net_classes: Vec<Rc<NetClass>>,
-    component_classes: Vec<Rc<ComponentClass>>,
-    layer_choices: Rc<LayerChoices>,
+    net_classes: Vec<Arc<NetClass>>,
+    component_classes: Vec<Arc<ComponentClass>>,
+    layer_choices: Arc<LayerChoices>,
     courtyards: Vec<Courtyard>,
     pad_shapes: Vec<Vec<OnceCell<PadShapes>>>,
-    zone_outlines: RefCell<HashMap<ItemId, Rc<ShapePolySet>>>,
-    deflated_outlines: RefCell<HashMap<ItemId, Rc<ShapePolySet>>>,
-    zone_fills: RefCell<HashMap<(ItemId, PcbLayerId), Rc<ShapePolySet>>>,
+    zone_outlines: RefCell<HashMap<ItemId, Arc<ShapePolySet>>>,
+    deflated_outlines: RefCell<HashMap<ItemId, Arc<ShapePolySet>>>,
+    zone_fills: RefCell<HashMap<(ItemId, PcbLayerId), Arc<ShapePolySet>>>,
     net_ties: Vec<OnceCell<NetTieCache>>,
     memo: RefCell<memo::FunctionMemo>,
     courtyard_index: OnceCell<RTree<u32, i32>>,
@@ -124,7 +124,7 @@ impl<'a> ExprBoard<'a> {
         net_settings: &'a NetSettings,
         connectivity: &'a ConnectivityData,
     ) -> ExprBoard<'a> {
-        let net_classes = net_settings.synchronize(&board.nets).into_iter().map(Rc::new).collect();
+        let net_classes = net_settings.synchronize(&board.nets).into_iter().map(Arc::new).collect();
         ExprBoard {
             board,
             design,
@@ -134,9 +134,9 @@ impl<'a> ExprBoard<'a> {
             component_classes: board
                 .footprints
                 .iter()
-                .map(|fp| Rc::new(ComponentClass::of(fp.component_classes.iter().map(String::as_str))))
+                .map(|fp| Arc::new(ComponentClass::of(fp.component_classes.iter().map(String::as_str))))
                 .collect(),
-            layer_choices: Rc::new(LayerChoices::new(board)),
+            layer_choices: Arc::new(LayerChoices::new(board)),
             courtyards: board.footprints.iter().map(|fp| Courtyard::build(fp, design.max_error)).collect(),
             pad_shapes: board.footprints.iter().map(|fp| fp.pads.iter().map(|_| OnceCell::new()).collect()).collect(),
             zone_outlines: RefCell::default(),
@@ -242,19 +242,19 @@ impl<'a> ExprBoard<'a> {
 
     /// `BOARD_CONNECTED_ITEM::GetEffectiveNetClass`: the class of the item's net, the default class for an item
     /// without one.
-    pub fn effective_net_class(&self, item: ItemId) -> Rc<NetClass> {
+    pub fn effective_net_class(&self, item: ItemId) -> Arc<NetClass> {
         match item.net(self.board) {
             Some(code) if code >= 0 && (code as usize) < self.net_classes.len() => self.net_classes[code as usize].clone(),
-            _ => Rc::new(self.net_settings.default_net_class.clone()),
+            _ => Arc::new(self.net_settings.default_net_class.clone()),
         }
     }
 
     /// Replaces the static classes with the combined classes of `component_class::combined_component_classes`.
     pub fn set_component_classes(&mut self, classes: Vec<ComponentClass>) {
-        self.component_classes = classes.into_iter().map(Rc::new).collect();
+        self.component_classes = classes.into_iter().map(Arc::new).collect();
     }
 
-    pub fn component_class(&self, footprint: usize) -> Rc<ComponentClass> {
+    pub fn component_class(&self, footprint: usize) -> Arc<ComponentClass> {
         self.component_classes[footprint].clone()
     }
 

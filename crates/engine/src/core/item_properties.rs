@@ -16,7 +16,7 @@ use crate::properties::symbol_view::Owner;
 use crate::properties::value::Rgba;
 use crate::kiid::Kiid;
 use crate::properties::walk::{walk_drawing, walk_footprint, walk_sch_item};
-use crate::properties::{self, Choices, Cx, Display, ItemMut, ItemRef, PropError, Property, Value, ValueKind};
+use crate::properties::{self, Choices, Cx, Display, ItemMut, ItemRef, LayerLimit, PropError, Property, Value, ValueKind};
 use crate::sch::screen::SchItem;
 
 use super::pcb_item::BoardItem;
@@ -156,7 +156,7 @@ const NON_COPPER_LAYERS: [PcbLayerId; 18] = [
     F_CRTYD, B_CRTYD, F_FAB, B_FAB,
 ];
 
-fn choices(kind: ValueKind, cx: &Cx) -> Vec<(i32, String)> {
+fn choices(kind: ValueKind, limit: Option<LayerLimit>, cx: &Cx) -> Vec<(i32, String)> {
     let ValueKind::Enum(choices) = kind else { return Vec::new() };
     match choices {
         Choices::Fixed(list) => list.iter().map(|(value, name)| (*value, (*name).to_string())).collect(),
@@ -164,6 +164,11 @@ fn choices(kind: ValueKind, cx: &Cx) -> Vec<(i32, String)> {
             .into_iter()
             .chain(NON_COPPER_LAYERS)
             .chain((0..9).map(|index| PcbLayerId(USER_1.0 + 2 * index)))
+            .filter(|&layer| match limit {
+                None => true,
+                Some(LayerLimit::Enabled) => cx.enabled_layers.contains(layer),
+                Some(LayerLimit::EnabledCopper) => cx.enabled_layers.contains(layer) && layer.is_copper(),
+            })
             .map(|layer| (layer.0, layer.name()))
             .collect(),
         Choices::FootprintLayers => [F_CU, B_CU].into_iter().map(|layer| (layer.0, layer.name())).collect(),
@@ -190,7 +195,7 @@ fn value_to_json(prop: &Property, value: &Value, doc: DocId, cx: &Cx) -> Json {
         Value::Angle(v) => json!(v),
         Value::Bool(v) => json!(v),
         Value::Str(v) => json!(v),
-        Value::Enum(v) => match choices(prop.kind, cx).into_iter().find(|(choice, _)| choice == v) {
+        Value::Enum(v) => match choices(prop.kind, None, cx).into_iter().find(|(choice, _)| choice == v) {
             Some((_, name)) => json!({ "value": v, "name": name }),
             None => json!({ "value": v }),
         },
@@ -218,7 +223,7 @@ fn channel(json: &Json, name: &str) -> Result<f64, String> {
     json.get(name).and_then(Json::as_f64).ok_or_else(|| format!("a colour has the number {name:?} between 0 and 1"))
 }
 
-fn json_to_value(prop: &Property, json: &Json, doc: DocId, cx: &Cx) -> Result<Value, String> {
+fn json_to_value(prop: &Property, limit: Option<LayerLimit>, json: &Json, doc: DocId, cx: &Cx) -> Result<Value, String> {
     let per_unit = nanometres_per_unit(prop.display, doc);
     let narrow = |value: i64| i32::try_from(value).map_err(|_| format!("{value} does not fit the property"));
     match prop.kind {
@@ -233,7 +238,7 @@ fn json_to_value(prop: &Property, json: &Json, doc: DocId, cx: &Cx) -> Result<Va
         ValueKind::Bool => json.as_bool().map(Value::Bool).ok_or_else(|| format!("expected true or false, found {json}")),
         ValueKind::Str => json.as_str().map(|text| Value::Str(text.to_string())).ok_or_else(|| format!("expected a string, found {json}")),
         ValueKind::Enum(_) => {
-            let offered = choices(prop.kind, cx);
+            let offered = choices(prop.kind, limit, cx);
             let named = json.get("name").unwrap_or(json);
             let number = json.get("value").unwrap_or(json);
             if let Some(name) = named.as_str() {
@@ -243,7 +248,11 @@ fn json_to_value(prop: &Property, json: &Json, doc: DocId, cx: &Cx) -> Result<Va
                     .map(|(value, _)| Value::Enum(*value))
                     .ok_or_else(|| format!("{name:?} is not one of {}", offered.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ")));
             }
-            narrow(number.as_i64().ok_or_else(|| format!("expected a choice name or number, found {json}"))?).map(Value::Enum)
+            let number = narrow(number.as_i64().ok_or_else(|| format!("expected a choice name or number, found {json}"))?)?;
+            if limit.is_some() && !offered.iter().any(|(value, _)| *value == number) {
+                return Err(format!("{number} is not one of {}", offered.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ")));
+            }
+            Ok(Value::Enum(number))
         }
         ValueKind::Color => {
             Ok(Value::Color(Rgba { r: channel(json, "r")?, g: channel(json, "g")?, b: channel(json, "b")?, a: channel(json, "a")? }))
@@ -291,7 +300,7 @@ pub fn set_property(design: &Design, doc: DocId, item: &mut Item, target: Target
         if let Some(accessor) = accessor.filter(|a| !a.incomplete.is_empty()) {
             return Err(CommandError::Refused(format!("property {:?} is not complete: the setter needs {}", prop.name, accessor.incomplete)));
         }
-        let value = json_to_value(prop, json, doc, cx).map_err(|reason| CommandError::argument("value", reason))?;
+        let value = json_to_value(prop, properties::layer_limit(listed.owner.name, prop.name), json, doc, cx).map_err(|reason| CommandError::argument("value", reason))?;
         properties::set(cx, item, prop.name, value).map_err(|error| refused(prop.name, error))
     })
     .unwrap_or(Err(CommandError::UnknownItem(target.id)))?;
@@ -347,7 +356,7 @@ fn describe_view(doc: DocId, item: &ItemMut, cx: &Cx) -> Vec<Json> {
                 entry["unit"] = json!(unit_name(prop.display));
             }
             if matches!(prop.kind, ValueKind::Enum(_)) {
-                let offered: Vec<Json> = choices(prop.kind, cx).into_iter().map(|(value, name)| json!({ "value": value, "name": name })).collect();
+                let offered: Vec<Json> = choices(prop.kind, properties::layer_limit(listed.owner.name, prop.name), cx).into_iter().map(|(value, name)| json!({ "value": value, "name": name })).collect();
                 entry["choices"] = json!(offered);
             }
             if prop.name == "Font" {

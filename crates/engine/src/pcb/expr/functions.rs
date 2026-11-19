@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcbexpr_functions.cpp. The results that KiCad defers with SetDeferredEval are computed
 // when the function runs.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::geom::shape::{ErrorLoc, ShapeRef};
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -62,7 +62,7 @@ const FUNCTIONS: &[(&str, Func, bool)] = &[
 
 pub fn get(lower_name: &str) -> Option<FuncCall<PcbExpr>> {
     FUNCTIONS.iter().find(|(name, _, _)| *name == lower_name).map(|&(_, func, _)| {
-        Rc::new(move |ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>| func(ctx, vref)) as FuncCall<PcbExpr>
+        Arc::new(move |ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>| func(ctx, vref)) as FuncCall<PcbExpr>
     })
 }
 
@@ -71,7 +71,7 @@ pub fn is_geometry_dependent(lower_name: &str) -> bool {
 }
 
 fn push_number(ctx: &mut PcbContext, value: bool) {
-    ctx.push(Rc::new(Value::from_f64(if value { 1.0 } else { 0.0 })));
+    ctx.push(Arc::new(Value::from_f64(if value { 1.0 } else { 0.0 })));
 }
 
 /// Pops the argument; reports `message` and pushes 0 when it is empty.
@@ -675,7 +675,7 @@ fn get_field(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
         }
         _ => String::new(),
     };
-    ctx.push(Rc::new(Value::from_string(&text, false)));
+    ctx.push(Arc::new(Value::from_string(&text, false)));
 }
 
 fn has_netclass(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {

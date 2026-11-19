@@ -51,7 +51,8 @@ Gate numbers of slice 6 (release xtask at `c0ad3ff8`):
 - `cargo xtask design-blocks`: equal 59, different 0, failed 0, 8 empty selections, 83 s.
 - `cargo xtask text-vars sch` (now through `execute_in_reference`): 433 files, 0 failed; 104,496 KiCad texts,
   104,496 matched, 0 on one side only. `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing after it.
-- Tests: TESTS
+- Tests at `a2d645c4` (slice 6 with `dev-next` `58b74277` merged): `cargo test -j 4 --no-fail-fast -p kelvin-engine
+  -p kelvin-cli -p xtask`: 1,506 passed, 0 failed, 2 ignored (engine library 1,381).
 
 Decisions:
 

@@ -16,7 +16,9 @@ tokens, template field names) reported at `1ead06fb` (gate numbers in `docs/prog
 symbol-editor: stacked pins, Save Symbol As, the pin table's export and import reported at `394711e3` (gate numbers in
 `docs/progress/symbol-editor.md`).
 Scope sim: the `legacy_pot` placement of `Sim.Params` fixed at `be305c81` (numbers in `docs/progress/sim.md`).
-Scope in work: round 2, sch-edit slice 6.
+Scope sch-edit: slice 6 (Import Sheet, Draw Sheet from File, repeat of sheets and tables, Copy as Text) reported at
+`a2d645c4` (gate numbers in `docs/progress/sch-edit.md`).
+Scope in work: round 2, sch-edit slice 7.
 
 
 ## Step 0: what each WIP commit held
@@ -36,10 +38,10 @@ Scope in work: round 2, sch-edit slice 6.
 
 ## Next three steps
 
-1. Round 2, sch-edit slice 6 (in work): Draw Sheet from File and Import Sheet (`LoadSheetFromFile`), Copy as Text,
-   repeat of sheets, tables and groups.
-2. Round 2, sch-edit slice 7: the three items of 06:12 (annotate records only changed symbols, single replace,
-   annotate messages). Then sim `${OP:pin}` (the pins of a simulation model).
+1. Round 2, sch-edit slice 7 (in work): the three items of 06:12 (annotate records only changed symbols, single
+   replace, annotate messages). The code is written in the session scratchpad and goes into the tree after slice 6.
+2. Round 2, sim: `${OP:pin}` (the pins of a simulation model, `SIM_LIB_MGR::CreateModel` and `SIM_MODEL::GetPins`
+   in `SCH_SYMBOL::ResolveTextVar`; without results a matching pin gives "--", another gives "?").
 3. Round 2, symbol-editor: the Remaining list of `docs/progress/symbol-editor.md` (Export Symbols to a library,
    library links, the library fields table, compare with the library), then the editor UI (order of 05:07).
 
@@ -88,7 +90,14 @@ the difference that remains.
 
 ## Last report
 
-Round 2, scope sim, at `ff85a0a3` (`dev-next` `6b9754c3` already merged). `Sim.Params` placed as
+Round 2, scope sch-edit, slice 6, at `a2d645c4` (`dev-next` `58b74277` merged, clean, no `Cargo.lock` change).
+`sheet.import`, `sheet.add_from_file`, `item.repeat` of sheets and tables, query `clipboard.copy_as_text`, one
+`LoadSheetFromFile` port shared with the design block placements. `core-fuzz` 0 failures (qa 1,350 steps, demos 650);
+`design-blocks` equal 59, different 0; `text-vars sch` 104,496 of 104,496 matched, reference tree clean. Tests: 1,506
+passed, 0 failed, 2 ignored (engine library 1,381). Ledger: rows 77, 83, 96 of `03-actions-sch.md` and 49 of
+`04-actions-common.md` partial.
+
+Before that: round 2, scope sim, at `ff85a0a3` (`dev-next` `6b9754c3` already merged). `Sim.Params` placed as
 `SIM_MODEL::MigrateSimModel` does (`be305c81`). `plot-compare` on `legacy_pot`: equal in svg, pdf, ps and dxf;
 `spice_netlists` svg 21 equal and 1 Pixels (`legacy_sources`, embedded bitmap), dxf 22 of 22. Tests: 1,500 passed, 0
 failed, 2 ignored (engine library 1,375). Told the orchestrator: the plot stream's rows 40, 43, 44 and 46 of

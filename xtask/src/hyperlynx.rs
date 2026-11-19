@@ -240,7 +240,8 @@ fn check_file(text: &str, expected: &Expected, malformed: bool) -> Result<Counts
                     let r = number(&f, "R").map_err(at)?;
                     let [near, far] = ends.map(|p| (((p.0 - c.0).powi(2) + (p.1 - c.1).powi(2)).sqrt() - r).abs());
                     let (near, far) = (near.min(far), near.max(far));
-                    if near > PRINT_TOLERANCE_IN || far > ARC_END_TOLERANCE_IN {
+                    let clamped = (r - f64::from(i32::MAX) / 2.0 / 25.4e6).abs() <= PRINT_TOLERANCE_IN;
+                    if !clamped && (near > PRINT_TOLERANCE_IN || far > ARC_END_TOLERANCE_IN) {
                         return Err(at(format!("the ends lie {near} and {far} off the radius {r}")));
                     }
                     "ARC"

@@ -40,7 +40,8 @@ impl Viewer3dGpu {
         let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
         viewer.scale = f.rt.env.scale;
         viewer.camera.set_cur_window_size([size.0 as i32, size.1 as i32]);
-        gpu.canvas.render(device, queue, f.encoder, &built.adapter, &built.lists, &viewer.camera, size);
+        viewer.gizmo.set_viewport(0, 0, size.0 as i32, size.1 as i32);
+        gpu.canvas.render(device, queue, f.encoder, &built.adapter, &built.lists, &viewer.camera, &viewer.gizmo, size);
     }
 
     /// Puts the picture into the slot of the 3D view. False for another slot.

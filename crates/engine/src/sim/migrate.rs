@@ -6,7 +6,9 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::project::env_vars::Environment;
-use crate::sch::common::EdaText;
+use crate::geom::util::ki_round;
+use crate::sch::bounding_box::symbol_field_bbox;
+use crate::sch::common::{EdaText, HAlign};
 use crate::sch::field::{Field, FieldId};
 use crate::sch::hierarchy::Schematic;
 use crate::sch::lib_symbol::{LibItem, str_num_cmp_ignore_case};
@@ -264,8 +266,17 @@ pub fn migrate_sim_model(symbol: &mut Symbol, mut source_pins: Vec<String>, proj
         lib_info.add_to(symbol, SIM_LIBRARY_FIELD);
         model_info.add_to(symbol, SIM_NAME_FIELD);
         if !model_line_params.is_empty() {
+            let name_field = symbol.fields.last().expect("the name field was added");
+            let name_bbox = symbol_field_bbox(symbol, name_field, &name_field.text.text);
             params_info = model_info.clone();
+            params_info.look.pos.x += name_bbox.width() as i32;
             params_info.text = model_line_params;
+            let name_width = name_bbox.width() as i32 + ki_round(name_bbox.height() as f64 * 1.25);
+            if name_field.text.h_align == HAlign::Right {
+                params_info.look.pos.x -= name_width;
+            } else {
+                params_info.look.pos.x += name_width;
+            }
             params_info.add_to(symbol, SIM_PARAMS_FIELD);
         }
         if model_from_value_field && let Some(value) = value_field(symbol) {

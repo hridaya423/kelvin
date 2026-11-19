@@ -7,6 +7,7 @@ use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 use super::camera::TrackBall;
 use super::gpu::{Renderer3d, DEPTH_STENCIL_FORMAT, SAMPLE_COUNT};
 use super::render_3d_opengl::{redraw, Frame, GlState, SceneLists};
+use super::spheres_gizmo::SpheresGizmo;
 use super::TARGET_FORMAT;
 use crate::CompositeTarget;
 
@@ -123,7 +124,18 @@ impl Canvas3d {
     }
 
     /// Draws the board into the texture of the window, `size` device pixels.
-    pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, adapter: &BoardAdapter, lists: &SceneLists, camera: &TrackBall, size: (u32, u32)) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn render(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        adapter: &BoardAdapter,
+        lists: &SceneLists,
+        camera: &TrackBall,
+        navigator: &SpheresGizmo,
+        size: (u32, u32),
+    ) {
         let size = (size.0.max(1), size.1.max(1));
         if self.targets.as_ref().is_none_or(|targets| targets.size != size) {
             let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
@@ -145,7 +157,7 @@ impl Canvas3d {
             });
         }
         let targets = self.targets.as_ref().expect("made above");
-        let frame = redraw(adapter, lists, &mut self.state, camera);
+        let frame = redraw(adapter, lists, &mut self.state, camera, Some(navigator));
         self.renderer.prepare(device, queue, &frame);
         encode_frame(&self.renderer, &frame, encoder, &targets.multisampled, &targets.depth, &targets.resolved);
     }

@@ -1,17 +1,20 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_footprint_checks.cpp, with FOOTPRINT::CheckFootprintAttributes,
-// GetLikelyAttribute, GetTypeName, CheckPads, CheckNetTiePadGroups and PAD::CheckPad, doCheckPad.
+// GetLikelyAttribute, GetTypeName, CheckPads, CheckNetTies, CheckNetTiePadGroups and PAD::CheckPad, doCheckPad.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
-use crate::geom::shape::ErrorLoc;
+use crate::geom::shape::{ErrorLoc, Shape};
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2;
 
+use super::super::expr::ExprBoard;
 use super::super::expr::item::ItemId;
 use super::super::footprint::{Footprint, FP_SMD, FP_THROUGH_HOLE};
-use super::super::layer::{Lset, PcbLayerId, B_CU, B_MASK, B_PASTE, F_CU, F_MASK, F_PASTE};
+use super::super::item::Drawing;
+use super::super::item_hit::{drawing_hit_point, zone_hit_point};
+use super::super::layer::{Lset, PcbLayerId, B_CU, B_MASK, B_PASTE, F_CU, F_MASK, F_PASTE, IN1_CU};
 use super::super::pad::{Pad, PadAttrib, PadProp};
 use super::super::padstack::{DrillShape, PadShape};
 use super::code::DrcCode;
@@ -246,6 +249,68 @@ pub(crate) fn check_net_tie_pad_groups(fp: &Footprint) -> Vec<String> {
     errors
 }
 
+/// `FOOTPRINT::CheckNetTies` for copper graphic shapes and zones: the items of each error (the shorting item, if one
+/// is hit, then the two pads) and its position. Copper texts and fields have no polygon port in the DRC geometry, so
+/// they take no part.
+pub(crate) fn check_net_ties(board: &ExprBoard, footprint: u32) -> Vec<(Vec<ItemId>, V2)> {
+    let fp = &board.board.footprints[footprint as usize];
+    let groups = super::item_props::map_pad_numbers_to_net_tie_groups(fp);
+    let mut copper: Vec<ItemId> = Vec::new();
+    for (index, drawing) in fp.drawings.iter().enumerate() {
+        if matches!(drawing, Drawing::Shape(_)) && drawing.layer_set().and(Lset::all_cu()).any() {
+            copper.push(ItemId::FpDrawing { footprint, drawing: index as u32 });
+        }
+    }
+    for (index, zone) in fp.zones.iter().enumerate() {
+        if !zone.is_rule_area && zone.layers.and(Lset::all_cu()).any() {
+            copper.push(ItemId::FpZone { footprint, zone: index as u32 });
+        }
+    }
+    let pad_item = |pad: usize| ItemId::Pad { footprint, pad: pad as u32 };
+    let max_error = board.design.max_error;
+    let mut out = Vec::new();
+    for layer in [F_CU, IN1_CU, B_CU] {
+        let mut outlines = ShapePolySet::new();
+        for &item in &copper {
+            if item.is_on_layer(board.board, layer) {
+                board.transform_shape_to_polygon(item, &mut outlines, layer, 0, max_error, ErrorLoc::Outside);
+            }
+        }
+        outlines.simplify();
+        let mut by_outline: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
+        for pad in 0..fp.pads.len() {
+            let shape = board.effective_shape(pad_item(pad), layer);
+            for outline in 0..outlines.outline_count() {
+                let chain = Shape::LineChain(outlines.coutline(outline as i32).clone());
+                if shape.as_ref().collide(&chain.as_ref(), 0, None, None) {
+                    by_outline.entry(outline).or_default().push(pad);
+                }
+            }
+        }
+        for (outline, pads) in by_outline {
+            let Some((&first, rest)) = pads.split_first() else { continue };
+            let group = |pad: usize| groups.get(&fp.pads[pad].number).copied().unwrap_or(-1);
+            for &this in rest {
+                if group(this) < 0 || group(this) != group(first) {
+                    let middle = (fp.pads[first].pos + fp.pads[this].pos) / 2.0;
+                    let position = outlines.coutline(outline as i32).nearest_point(middle, false);
+                    let hit = |item: ItemId| match item {
+                        ItemId::FpDrawing { drawing, .. } => {
+                            drawing_hit_point(board.board, Some(fp), &fp.drawings[drawing as usize], position, 1).unwrap_or(false)
+                        }
+                        ItemId::FpZone { zone, .. } => zone_hit_point(&fp.zones[zone as usize], position, 1),
+                        _ => false,
+                    };
+                    let (a, b) = (pad_item(first), pad_item(this));
+                    let shorting = copper.iter().copied().find(|&item| hit(item));
+                    out.push((shorting.map_or(vec![a, b], |item| vec![item, a, b]), position));
+                }
+            }
+        }
+    }
+    out
+}
+
 fn report(run: &mut DrcRun, item: ItemId, code: DrcCode, msg: &str, position: V2, layer: PcbLayerId) {
     let mut violation = run.item(code, &[item], position, layer);
     if !msg.is_empty() {
@@ -274,7 +339,13 @@ pub fn run(run: &mut DrcRun) -> bool {
                 }
             }
         }
-        if fp.net_tie_pad_groups.iter().any(|group| !group.is_empty()) {
+        if fp.is_net_tie() {
+            if !run.is_error_limit_exceeded(DrcCode::ShortingItems) {
+                for (items, position) in check_net_ties(run.board, footprint) {
+                    let violation = run.item(DrcCode::ShortingItems, &items, position, fp.layer);
+                    run.report_violation(violation);
+                }
+            }
             for msg in check_net_tie_pad_groups(fp) {
                 report(run, fp_item, DrcCode::Footprint, &msg, fp.pos, fp.layer);
             }

@@ -109,6 +109,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_sheet::SHEET_CLEANUP_PINS,
     sch_sheet::SHEET_AUTOPLACE_PINS,
     sch_sheet::SHEET_SYNC_PIN,
+    sch_sheet::SHEET_SAVE_COPY,
     sch_label::LABEL_CONVERT,
     sch_justify::TEXT_JUSTIFY,
     sch_increment::TEXT_INCREMENT,

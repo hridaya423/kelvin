@@ -96,13 +96,55 @@ Snapshots judged (`D:/kelvin/snaps/3d-viewer/`, script `D:/kelvin/views/3d-snaps
 - A headless run waits for the build from 0.3 s on, as for the project load, so that `--at 0.1` shows the build in progress.
 - The keys of the viewer work without animation: KiCad animates camera moves unless animation is off (`request_start_moving_camera` then calls `Interpolate( 1.0f )`); the design bar removes animation from keyboard actions.
 
+## Slice 2: footprint 3D models, grid, boxes, material modes, navigator
+
+### Gate
+
+`cargo xtask render3d-compare-models` (five demo boards with project VRML models, one process per board, `D:/kelvin/oracle/3d-render-models/`): 30 pictures, 30 within 2 % coverage, largest colour difference 132.9, 0 failed. Library models dropped: 393, 0 of them without a STEP file in the partial KiCad install. Per board: ecc83-pp_v2 6/6 (132.2), ecc83-pp 6/6 (132.9), kit-dev-coldfire-xilinx_5213 6/6 (62.3), pic_programmer 6/6 (40.4), video 6/6 (48.0). The colour differences are the renderer's: kicad-cli draws with the ray tracer (slice 3), Kelvin with the OpenGL renderer.
+
+Unit tests: `pcb::model3d::tests::get_model_keeps_the_used_vertices_in_first_use_order_and_appearances_after_the_default_material` (S3D::GetModel, SGSHAPE::Prepare); `pcb::model3d::tests::is_footprint_shown_hides_each_model_type_by_its_setting` (the filters T, S, V, P, D).
+
+### Done
+
+- `S3D::GetModel` with `formatMaterial`, `SCENEGRAPH::Prepare`, `SGSHAPE::Prepare` and `GetMatIndex` (`crates/engine/src/pcb/model3d/s3d_model.rs`).
+- `S3D_CACHE` as `ModelCache` (`cache.rs`): resolves the model path, reloads a file when its time changes, swaps the parents as the cache file does.
+- `MODEL_3D` (`crates/render/src/model3d/model_3d.rs`): meshes grouped by material, the CAD colours, the mesh and model boxes (`MakeBbox`).
+- `RENDER_3D_OPENGL` model passes: opaque models after the layers, transparent models after the masks, sorted as KiCad sorts them; `get3dModelsFromFootprint` with the model offset, rotation, scale and opacity.
+- The 3D grid (`generate3dGrid`) for 1, 2.5, 5 and 10 mm, and the model bounding boxes, as screen-space line quads.
+- The navigator (`SPHERES_GIZMO`, `spheres_gizmo.rs`): the six spheres of gluSphere, the billboard rings, the X, Y and Z labels and the axes in a corner viewport; a click on a sphere turns the camera to that view (`EDA_3D_CANVAS::OnLeftUp`).
+- The app: the 3D view loads the models at the stage "Loading 3D models..."; the viewer keeps its settings across builds; the actions noGrid, show1mmGrid..show10mmGrid, materialNormal, materialDiffuse, materialCAD, attributesTHT (T), attributesSMD (S), attributesOther (V), attribute_not_in_posfile (P), attribute_dnp (D), showBoundingBoxes and showNavigator, with KiCad's check marks; the menu bar of EDA_3D_VIEWER_FRAME in the command search (`/`).
+- File > Export > IDFv3 and Hyperlynx in the board view: they run board.export_idf and board.export_hyperlynx with the first values of KiCad's dialogs and write the files next to the board.
+
+### Decisions
+
+- The cache reloads a model when its file time changes. KiCad also compares the file hash; for a model file the result is the same.
+- No STEP substitution for a missing WRL file: KiCad substitutes only without a GUI, and there is no STEP loader yet (lane 3d-model). Embedded `kicad-embed://` models are STEP files in the corpus (vme-wren, RoyalBlue54L-Feather, issue25670) and are not loaded.
+- The 3D view has no selection, so a selected footprint's model has no selection colour.
+- All four grids are built with the scene; the grid action picks one at draw time.
+- Lines are screen-space quads: wgpu has no wide lines.
+- A model vertex stores the colour of the active material mode only; a material change rebuilds the scene (`NewDisplay( true )`).
+- The world normal matrix of a model is the inverse transpose of its 3x3 matrix.
+- The bounding boxes and the navigator get `NewDisplay( true )` in KiCad. The build holds the box lines already, so the next frame shows the change.
+- A model-type toggle refreshes only (`Load3dModelsIfNeeded`), and rebuilds when the build loaded no model.
+- A build that arrives takes the viewer's present settings, so that a grid, box, navigator or model-type toggle made while the build ran stays. The first snapshots showed the fault: five scenes gave the same picture.
+- The navigator keeps the white colour of the last sphere clicked until the next click, as KiCad does (`resetSelectedGizmoSphere` resets the selection, not the colours).
+- The axes of the navigator are lit with the normal that GL holds after gluSphere: the second normal of the last quad strip at the first slice.
+- The navigator clears the depth with a quad at the far plane in its viewport: nothing draws after it, so the result equals `glClear( GL_DEPTH_BUFFER_BIT )`.
+- `kelvin pcb render` draws no navigator, because kicad-cli's ray tracer draws none.
+- The exports write next to the board without a file dialog: KiCad's dialogs open on the board's name and the first values. The queries take every setting; the palette form does not run queries yet (lane shell).
+- "Reset to Default Settings" of the Preferences menu is not in the menu bar: it has no KiCad action.
+
+Snapshots judged, in `D:/kelvin/snaps/3d-viewer/` (script `D:/kelvin/views/3d-snaps-2.sh`): `models-pic-3d`, `models-pic-3d-turned`, `models-pic-3d-grid` (10 mm), `models-pic-3d-bboxes`, `models-pic-3d-cad`, `models-pic-3d-diffuse`, `models-pic-3d-no-tht`, `models-pic-3d-no-navigator`, `models-pic-3d-menu` (5 mm grid behind the board, the 5 mm item checked in the search), `models-pic-navigator-click` (a click on +X gives the Right view), `models-ecc83-3d-turned`, `models-ecc83-3d-front`, `export-idf`, `export-hyperlynx`. The model-type filters S, V, P and D have no snapshot: every project model of the corpus is through-hole, and KiCad 10's library models are STEP files only, which load once lane 3d-model has the STEP loader. The unit test covers them.
+
 ### Parity rows of the scope (59)
 
 Done in slice 1 (24): `common.Control.show3DViewer`; in `05-actions-apps.md` the internal `3DViewer.Control`, Set Pivot, the six rotations, the four moves, Home View, Flip Board, Toggle Orthographic Projection and the six views. In part: `kicad-cli pcb render` and "3D render to PNG or JPEG" (the OpenGL picture; the ray tracer is slice 3); the programs "OpenGL renderer" (without models), "Board 3D geometry builder", "Camera" (without the space mouse) and "3D viewer settings" (the defaults).
 
+Done in slice 2 (15), all in `05-actions-apps.md`: the 3D grids (5 actions), the material modes (3), the model attribute filters T, S, V, P, D (5), the bounding boxes and the navigator. In part: the programs "OpenGL renderer" (open: the selection and hover highlight), "3D model cache and loaders" (open: STEP, IGES and `.idf`) and "3D model scene graph" (open: the substitution of a STEP file); `kicad-cli pcb render` and "3D render to PNG or JPEG" now draw the footprint models; the panel `panel_3D_opengl_options` (the box option only).
+
 Open, with the slice that takes them:
 
-- Slice 2: the 3D grids (5 actions), the material modes (3), the model attribute filters T, S, V, P, D (5), the bounding boxes, the navigator, the appearance manager and its presets, the model cache and loaders, the scene graph, the display and OpenGL option panels, Select 3D Model, Preview 3D model, the model viewer of the footprint dialog, Export Image and Copy 3D image to clipboard.
+- Slice 2, not reached: the appearance manager and its presets, the display option panel and the rest of the OpenGL option panel, Select 3D Model, Preview 3D model, the model viewer of the footprint dialog, Export Image and Copy 3D image to clipboard.
 - Slice 3: Use raytracing, the ray-tracing renderer and its option panel.
 - Space mouse and NavLib input: no device on this machine; with slice 2.
 

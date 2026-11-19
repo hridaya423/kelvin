@@ -26,6 +26,22 @@ Lane `board`, 2026-11-18, release build in `C:/kelvin-build/target-board`:
 - Fixed in the oracle on the way: the copy of a stock footprint kept the installer's read-only flag, so the save's rename failed (`Access is denied`, all 253 saves of the first run); and the random turns of several items had no centre, so the commands refused them (166 of 897 calls).
 - "Unchanged" counts the sequences after which `Engine::save` writes no file, because the footprint document is not modified; these cases are not compared.
 
+## UI slice 1 (the editor view): plan, 2026-11-19
+
+Started 06:15 after the orchestrator opened it (slice 1 of `app-tools` is on `dev-next`). App builds in release only (`cargo build -j 4 --release -p kelvin-app`, `cargo test -j 4 --release -p kelvin-app`). Snapshots under `D:/kelvin/snaps/footprint-editor/`.
+
+Shape, decided from the code of the shell (`docs/progress/app-wire.md` "Directory map", `docs/progress/app-tools.md` "Hosting the tools in another editor"):
+
+- A view of the shell, as gerbview is: `View::Footprint` (one variant, appended), a canvas `FOOTPRINT` (index 3, appended to `State::canvases`), and the module `crates/app/src/footprint_editor/` (owned), wired into `shell/mod.rs` with `#[path]` as `gerbview` is. No second tool loop, keymap or view registry.
+- Entry: the palette rows "Footprint Editor" (`common.Control.showFootprintEditor`, no key) and "Open in Footprint Editor" (`pcbnew.EditorControl.EditFpInFpEditor`, Ctrl+E, on a selected board footprint: opens its library footprint `LIB_ID`).
+- Left panel: the library tree, from the queries `library.list` and `library.items` (kind footprint): libraries in the tables' order, footprints in natural order, a filter field; virtual rows. A click opens the footprint with `footprint.edit` (`Nickname:Name`); the open document is `DocId::Footprint(index)`.
+- Canvas: a board scene of a board that holds only the open footprint, as `FOOTPRINT_EDIT_FRAME` edits a footprint on its own `BOARD`; built with `Pcb::new` again after each change of the document.
+- Tools: `tools::Editor` for the footprint view. The functions of `tools/board.rs` take the `Pcb` and the board as arguments (a smallest edit in lane `shell`'s file), with the footprint editor's rule of `PCB_SELECTION_TOOL` (`m_isFootprintEditor`): each child selects alone, the footprint itself is never a candidate. Move commits `footprint_item.move`, Delete `footprint_item.delete`.
+- Inspector: the selected children through the inspector's existing path, if the engine's `item.properties` query reads a footprint document's children; else recorded as open.
+- States: no project, no footprint library, filter with no result, no footprint open, footprint open, changed and not saved.
+
+Order: (A) view, canvas, panel, open, scene, snapshots; (B) selection, move, delete through the tools; (C) inspector and save. Each step commits after a release build and the app tests.
+
 ## Remaining, in order
 
 1. The edits that slice 1 does not cover: every pad stack mode, custom pad primitives, the pad array (`DIALOG_CREATE_ARRAY` in the footprint editor), zones and groups in footprints, 3D model rows. Each needs a check against the code first: some may already pass through `footprint_item.add` and `footprint_item.replace`.

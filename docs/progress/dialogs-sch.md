@@ -1,0 +1,37 @@
+# Scope dialogs-sch
+
+Lane `shell`, branch `t3/shell-lane-implementation`. Brief: `docs/briefs/ui.md`, section "dialogs-pcb and dialogs-sch"; `docs/briefs/lane-shell.md`. Owned: `crates/app/src/dialogs/sch/` and the rows of `docs/parity/11-dialogs.md` with stream `dialogs-sch`. The dialog form is the one of dialogs-pcb (`docs/progress/dialogs-pcb.md`), with the additions below.
+
+## Additions to the dialog form (2026-11-19)
+
+- `Dialog::args` takes the form (`fn(&Values, &Form) -> Values`): the selected ids, and the document and page number of the sheet that the schematic view shows (`Form::document`, `Form::page`, from `form::sheet_of`). A sheet or selection scope sends them.
+- `Dialog::apply` is KiCad's label of the button that runs the command ("OK", "Annotate", "Replace All"). `Dialog::buttons` are the other buttons of the dialog; each runs a function and the dialog stays open. `Dialog::default` names the button that Enter presses (KiCad's `SetDefault`); `None` is the apply button.
+- `Dialog::modeless`: KiCad shows Annotate and Find with `Show`, so the dialog stays open after its command runs and checks its values again.
+- `Dialog::selection`: the board dialogs refuse to open without a selection; the schematic dialogs open without one.
+- `Dialog::load` is `TransferDataToWindow`: it runs after the remembered values (`DIALOG_SHIM::LoadControlState` runs first, in `onInitDialog`) and sets the values that KiCad keeps in its settings.
+- `Dialog::closed` runs in `dialogs::remember`, which runs on every close (Escape, the scrim, the palette key, Apply of a modal dialog), as KiCad's destructor does.
+- The footer shows the dialog's buttons; the default button has the Enter keycap. A missing value names the control's label.
+- `Form::toggle` sets a switch; `Sheets::page_order` gives the sheets in page-number order (`by_page` uses it).
+- `State::focus_on_selection` is `EDA_DRAW_FRAME::FocusOnLocation` with `VIEW::SetCenter` and its obscuring rectangles (`stage::unobscured_centre`, the deflate search of KiCad on the engine's `ShapePolySet`). The panels are KiCad's docked panes: the viewport test and the centre use the canvas less the panels. The palette's open dialog is the obscuring window.
+
+## Slice 1
+
+- Annotate Schematic (`dialogs/sch/annotate.rs`, `eeschema.EditorControl.annotate`, no key): Scope, Recurse into subsheets, Order, Options, Regroup symbol units (shown with Reset existing annotations, where KiCad enables it), Numbering and the first number. Annotate runs `schematic.annotate`; Clear Annotation runs `annotation.clear` with the same scope. On open, the scope, recursion, options and regrouping come from the editor's settings (`s.ui.eeschema`, `annotation.*`), the order, numbering and first number from the project (`Design::annotation`). On close, the editor's settings take the first group, and the project takes the order, numbering and first number that differ from its own through `schematic_annotation.set`, as `~DIALOG_ANNOTATE` does (KiCad marks the schematic modified; Kelvin's call is an undo step).
+- Increment Annotations From (`dialogs/sch/increment.rs`, `eeschema.EditorControl.incrementAnnotations`): Start reference designator, Increment by, and Current sheet only or All sheets, on `annotation.increment`. The engine's refusals show at their controls ("U ends in neither a number nor ?", "the increment is 1 to 64").
+- Find and Replace (`dialogs/sch/find.rs`, `common.Interactive.findAndReplace`, Ctrl+Alt+F): Search for, Replace with, Match case, Whole words only, Search pin names and numbers, Include hidden fields, Search the current sheet only, Replace matches in reference designators. Find is the default button; F3 and Shift+F3 search from the dialog (`OnCharHook`). Replace All runs `schematic.replace_all` and the dialog stays open. The dialog reads and writes the search data in `s.ui.eeschema` (`find_replace.*`).
+- Find Next and Find Previous (`common.Interactive.findNext` F3, `common.Interactive.findPrevious` Shift+F3, schematic view): `SCH_FIND_REPLACE_TOOL::FindNext` over the matches of `schematic.find`: the current sheet after the last match, then the later sheets in page order, then a wrap to the first page with "Reached end of schematic." ("Reached end of sheet." with the current sheet only). The match's sheet shows, its item is selected, and the view centres it when it is near the edge or under the dialog. No text opens the dialog; no match says "No matches found.".
+- Tests (`shell/dialog_tests.rs`): `annotate_clears_and_annotates_in_one_open_dialog_and_keeps_its_options_where_kicad_does`, `increment_annotations_names_its_controls_and_shows_the_engines_errors_at_them`, `find_next_walks_the_matches_in_page_order_and_wraps_and_replace_all_keeps_the_dialog_open`, `a_dialog_sends_the_found_item_to_the_middle_of_the_largest_free_part_of_the_canvas`.
+- Snapshots (`D:/kelvin/snaps/dialogs-sch/`, judged; script `D:/kelvin/shell/sch-dialog-snaps.sh`): `s1-annotate.png`, `s1-annotate-reset.png`, `s1-annotate-error.png`, `s1-increment.png`, `s1-increment-error.png`, `s1-find-replace.png`, `s1-find-replace-found.png` (D2 selected, the inspector shows it), `s1-find-replace-none.png` (the toast "No matches found.").
+
+Decisions:
+
+- The palette dialog stays where it is; KiCad's modeless dialogs float where the user puts them. KiCad's deflate search gives the middle of the U-shaped free area beside a centred dialog, and that middle lies under the dialog. The centring treats the dialog as a band across the canvas, so the found item shows below the dialog; the scrim dims the canvas beside the dialog anyway.
+- A snapshot scene runs before the first layout, so the canvas has no size and the page fit of the first frame wins. The scene `find-replace-found` therefore shows D2 at its place under the dialog. The centring is covered by the test of `unobscured_centre`.
+- A find match on a field or a pin selects its symbol; a sheet pin match selects the pin's id, which the view does not show selected.
+- Find Next keeps its place as the match (sheet, item, kind, name). A match that no longer matches loses the place, and the search goes on with the later sheets. KiCad keeps the item and goes on after it on the same sheet.
+
+Open:
+
+- Annotate: the Annotation Messages report panel (the engine command returns no messages). `eeschema.json` is not read or written: the dialog's editor settings and the search data last for the session.
+- Find: Regular Expression, Search the current selection only and Search net names (the engine's find has no such modes); Replace of one match and `common.Interactive.replaceAndFindNext` (no engine command replaces one match); the find and replace histories; Show search panel; `common.Control.updateFind` (KiCad brightens every match of the current sheet while the dialog is open).
+- Engine observation for lane schematic: the preview of `schematic.annotate` on an annotated schematic says "124 changed": `Commit::modify` records each symbol in scope, also when it stays equal, and the diff lists every recorded item as modified.

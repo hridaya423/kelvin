@@ -108,6 +108,8 @@ Snapshots judged by eye against `docs/design-bar.md` (2026-11-19, build of `e815
 
 ## Gate numbers
 
+Head `32f66a0b` (lane round 2, the panel slice and the merge of `dev-next` `505e56e2`, 2026-11-19): `cargo xtask vcs` 21 cases, 21 passed, 0 failed (the slowest case, pull-merge, 13.3 s). `cargo test -p kelvin-engine --lib vcs` on `e815ae15`: 78 passed, 2 ignored (new: `the_switch_list_names_every_local_and_remote_branch`, `a_call_without_the_engine_answers_every_query_as_the_engine_does`; the candidates test now holds a nested `.history` repository). The lane test suite on `32f66a0b`: 1,497 passed, 0 failed, 2 ignored. App: the tests of `crates/app/src/vcs/mod.rs` (`a_snapshot_time_reads_as_the_local_history_pane_writes_it`, `the_author_field_splits_as_kicad_reads_it`) run with `cargo test --release -p kelvin-app`.
+
 Head `056d688a` (lane round 1, 2026-11-19): `cargo xtask vcs` 21 cases, 21 passed, 0 failed (the slowest case, push, 8.5 s). The lane test suite: 1,242 passed, 0 failed, 2 ignored (the two secret store tests). The vcs share: 75 passed (`vcs::tests` 27, `vcs::tests_remote` 16, `vcs::tests_savers` 13, `vcs::tests_history` 8, `vcs::tests_merge` 6, `core::vcs_tests` 3, `vcs::secrets` 2) and 2 ignored.
 
 Earlier, on the stream:

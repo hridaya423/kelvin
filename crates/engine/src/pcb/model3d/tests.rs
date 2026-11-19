@@ -81,3 +81,32 @@ fn get_model_keeps_the_used_vertices_in_first_use_order_and_appearances_after_th
     assert_eq!(rounded(&mesh.positions), [[9.0, 0.0, 0.0], [10.0, 1.0, 0.0], [10.0, 0.0, 1.0]]);
     assert_eq!(rounded(&mesh.normals), [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
 }
+
+#[test]
+fn is_footprint_shown_hides_each_model_type_by_its_setting() {
+    use std::sync::Arc;
+
+    use crate::pcb::board::Board;
+    use crate::pcb::connectivity::ConnectivityData;
+    use crate::pcb::footprint::{Footprint, FP_DNP, FP_EXCLUDE_FROM_POS_FILES, FP_SMD, FP_THROUGH_HOLE};
+    use crate::pcb::model3d::viewer::board_adapter::BoardAdapter;
+    use crate::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
+
+    let kinds = [FP_THROUGH_HOLE, FP_SMD, 0, FP_SMD | FP_EXCLUDE_FROM_POS_FILES, FP_THROUGH_HOLE | FP_DNP];
+    let footprints: Vec<Footprint> = kinds.iter().map(|&attributes| Footprint { attributes, ..Footprint::default() }).collect();
+    let toggles: [(fn(&mut Eda3dViewerSettings), [bool; 5]); 6] = [
+        (|_| {}, [true, true, true, true, false]),
+        (|cfg| cfg.render_show_footprints_normal = false, [false, true, true, true, false]),
+        (|cfg| cfg.render_show_footprints_insert = false, [true, false, true, false, false]),
+        (|cfg| cfg.render_show_footprints_virtual = false, [true, true, false, true, false]),
+        (|cfg| cfg.render_show_footprints_not_in_posfile = false, [true, true, true, false, false]),
+        (|cfg| cfg.render_show_footprints_dnp = true, [true, true, true, true, true]),
+    ];
+    for (toggle, expected) in toggles {
+        let mut cfg = Eda3dViewerSettings::default();
+        toggle(&mut cfg);
+        let adapter = BoardAdapter::new(Arc::new(Board::default()), Arc::new(ConnectivityData::default()), |_, _| Vec::new(), cfg);
+        let shown: Vec<bool> = footprints.iter().map(|footprint| adapter.is_footprint_shown(footprint)).collect();
+        assert_eq!(shown, expected);
+    }
+}

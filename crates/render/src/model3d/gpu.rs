@@ -5,6 +5,7 @@ use super::grid::LineSegment;
 use super::layer_triangles::Vertex;
 use super::model_3d::ModelVertex;
 use super::render_3d_opengl::{Command, DrawUniform, Frame, FrameUniform, PipelineKey, SceneLists, Step};
+use super::spheres_gizmo::sphere_vertices;
 
 pub const DEPTH_STENCIL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 pub const SAMPLE_COUNT: u32 = 4;
@@ -30,6 +31,34 @@ pub struct Renderer3d {
     model_buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
     line_pipelines: [wgpu::RenderPipeline; 2],
     line_buffer: Option<wgpu::Buffer>,
+    navigator: Navigator,
+}
+
+/// The navigator's camera, its pipelines, the sphere that all six draws share, and the rings and lines of the last
+/// frame.
+struct Navigator {
+    frame_buffer: wgpu::Buffer,
+    frame_bind_group: wgpu::BindGroup,
+    clear_depth: wgpu::RenderPipeline,
+    triangles: wgpu::RenderPipeline,
+    labels: wgpu::RenderPipeline,
+    sphere: wgpu::Buffer,
+    sphere_vertices: u32,
+    rings: Option<wgpu::Buffer>,
+    lines: Option<wgpu::Buffer>,
+}
+
+/// Writes `bytes` into the buffer of `slot`, which is made again when its size differs.
+fn write_buffer(device: &wgpu::Device, queue: &wgpu::Queue, slot: &mut Option<wgpu::Buffer>, label: &str, bytes: &[u8], usage: wgpu::BufferUsages) {
+    if slot.as_ref().is_none_or(|buffer| buffer.size() != bytes.len() as u64) {
+        *slot = Some(device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: bytes.len() as u64,
+            usage: usage | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }));
+    }
+    queue.write_buffer(slot.as_ref().expect("made above"), 0, bytes);
 }
 
 /// The vertices of one vertex buffer: whole triangles within the device's buffer size limit.
@@ -144,15 +173,25 @@ impl Renderer3d {
             mapped_at_creation: false,
         });
         let circle_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let frame_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("model3d frame"),
-            layout: &frame_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: frame_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&circle_view) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
-            ],
+        let frame_bind_group = |label: &str, buffer: &wgpu::Buffer| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &frame_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&circle_view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
+                ],
+            })
+        };
+        let navigator_frame_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("model3d navigator frame"),
+            size: std::mem::size_of::<FrameUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
+        let navigator_frame_bind_group = frame_bind_group("model3d navigator frame", &navigator_frame_buffer);
+        let frame_bind_group = frame_bind_group("model3d frame", &frame_buffer);
         let alignment = u64::from(device.limits().min_uniform_buffer_offset_alignment);
         let draw_stride = (std::mem::size_of::<DrawUniform>() as u64).next_multiple_of(alignment);
         let (draw_buffer, draw_bind_group) = draw_buffer(device, &draw_layout, draw_stride, 1);
@@ -182,8 +221,29 @@ impl Renderer3d {
         };
         let model_pipeline = |transparent: bool| model_pipeline(device, &layout, &shader, color_format, sample_count, transparent);
         let model_pipelines = [model_pipeline(false), model_pipeline(true)];
-        let line_pipeline = |depth_write: bool| line_pipeline(device, &layout, &shader, color_format, sample_count, depth_write);
-        let line_pipelines = [line_pipeline(false), line_pipeline(true)];
+        let line_pipeline = |compare: wgpu::CompareFunction, depth_write: bool| line_pipeline(device, &layout, &shader, color_format, sample_count, compare, depth_write);
+        let line_pipelines = [line_pipeline(wgpu::CompareFunction::Less, false), line_pipeline(wgpu::CompareFunction::Less, true)];
+        let sphere = sphere_vertices();
+        let navigator = Navigator {
+            frame_buffer: navigator_frame_buffer,
+            frame_bind_group: navigator_frame_bind_group,
+            clear_depth: clear_depth_pipeline(device, &layout, &shader, color_format, sample_count),
+            triangles: navigator_pipeline(device, &layout, &shader, color_format, sample_count),
+            labels: line_pipeline(wgpu::CompareFunction::Always, false),
+            sphere: {
+                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("model3d navigator sphere"),
+                    size: std::mem::size_of_val(sphere.as_slice()) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&sphere));
+                buffer
+            },
+            sphere_vertices: sphere.len() as u32,
+            rings: None,
+            lines: None,
+        };
         let background = quad("model3d background", stencil(wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep, 0, 0), wgpu::ColorWrites::ALL);
         let clear_stencil = quad(
             "model3d clear stencil",
@@ -210,6 +270,7 @@ impl Renderer3d {
             model_buffers: None,
             line_pipelines,
             line_buffer: None,
+            navigator,
         }
     }
 
@@ -307,6 +368,12 @@ impl Renderer3d {
             bytes[start..start + std::mem::size_of::<DrawUniform>()].copy_from_slice(bytemuck::bytes_of(draw));
         }
         queue.write_buffer(&self.draw_buffer, 0, &bytes);
+        if let Some(navigator) = &frame.navigator {
+            let n = &mut self.navigator;
+            queue.write_buffer(&n.frame_buffer, 0, bytemuck::bytes_of(&navigator.uniform));
+            write_buffer(device, queue, &mut n.rings, "model3d navigator rings", bytemuck::cast_slice(&navigator.rings), wgpu::BufferUsages::VERTEX);
+            write_buffer(device, queue, &mut n.lines, "model3d navigator lines", bytemuck::cast_slice(&navigator.lines), wgpu::BufferUsages::VERTEX);
+        }
         for command in &frame.commands {
             if let Command::Draw { key, .. } = command
                 && !self.pipelines.contains_key(key)
@@ -367,19 +434,124 @@ impl Renderer3d {
                     pass.draw(0..6, lines.clone());
                     bound = None;
                 }
+                Command::Navigator { viewport } => {
+                    let [x, y, width, height] = viewport.map(|v| v as f32);
+                    pass.set_viewport(x, y, width, height, 0.0, 1.0);
+                    pass.set_bind_group(0, &self.navigator.frame_bind_group, &[]);
+                    pass.set_pipeline(&self.navigator.clear_depth);
+                    pass.draw(0..6, 0..1);
+                }
+                Command::NavigatorSphere { uniform } => {
+                    pass.set_pipeline(&self.navigator.triangles);
+                    pass.set_bind_group(1, &self.draw_bind_group, &[(u64::from(*uniform) * self.draw_stride) as u32]);
+                    pass.set_vertex_buffer(0, self.navigator.sphere.slice(..));
+                    pass.draw(0..self.navigator.sphere_vertices, 0..1);
+                    bound = None;
+                }
+                Command::NavigatorRing { uniform, vertices } => {
+                    let Some(rings) = &self.navigator.rings else { continue };
+                    pass.set_pipeline(&self.navigator.triangles);
+                    pass.set_bind_group(1, &self.draw_bind_group, &[(u64::from(*uniform) * self.draw_stride) as u32]);
+                    pass.set_vertex_buffer(0, rings.slice(..));
+                    pass.draw(vertices.clone(), 0..1);
+                    bound = None;
+                }
+                Command::NavigatorLines { depth_test, uniform, lines } => {
+                    let Some(buffer) = &self.navigator.lines else { continue };
+                    pass.set_pipeline(if *depth_test { &self.line_pipelines[1] } else { &self.navigator.labels });
+                    pass.set_bind_group(1, &self.draw_bind_group, &[(u64::from(*uniform) * self.draw_stride) as u32]);
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.draw(0..6, lines.clone());
+                    bound = None;
+                }
             }
         }
     }
 }
 
-/// Lines as quads of the line's width in pixels, one instance per line: the grid and the model boxes, drawn without
-/// lighting and blended, on the depth test, with or without writing the depth.
+/// `glClear( GL_DEPTH_BUFFER_BIT )` of the navigator: a quad at the far plane that writes the depth and no colour.
+fn clear_depth_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    color_format: wgpu::TextureFormat,
+    sample_count: u32,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("model3d navigator clear depth"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState { module: shader, entry_point: Some("vs_clear_depth"), compilation_options: Default::default(), buffers: &[] },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_STENCIL_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: stencil(wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep, 0, 0),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState { count: sample_count, ..Default::default() },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_quad"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: None, write_mask: wgpu::ColorWrites::empty() })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The spheres and rings of the navigator: lit, blended, on the depth test with depth writes, without face culling.
+fn navigator_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    color_format: wgpu::TextureFormat,
+    sample_count: u32,
+) -> wgpu::RenderPipeline {
+    let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("model3d navigator"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Vertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &attributes,
+            })],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_STENCIL_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: stencil(wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep, 0, 0),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState { count: sample_count, ..Default::default() },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// Lines as quads of the line's width in pixels, one instance per line: the grid, the model boxes and the lines of the
+/// navigator, blended, with the depth comparison and depth writes given.
 fn line_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     color_format: wgpu::TextureFormat,
     sample_count: u32,
+    depth_compare: wgpu::CompareFunction,
     depth_write: bool,
 ) -> wgpu::RenderPipeline {
     let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4];
@@ -400,7 +572,7 @@ fn line_pipeline(
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_STENCIL_FORMAT,
             depth_write_enabled: Some(depth_write),
-            depth_compare: Some(wgpu::CompareFunction::Less),
+            depth_compare: Some(depth_compare),
             stencil: stencil(wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep, 0, 0),
             bias: wgpu::DepthBiasState::default(),
         }),

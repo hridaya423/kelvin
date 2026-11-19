@@ -544,13 +544,16 @@ fn frame(s: &State, results: El, empty: Option<El>, selected: Option<&Hit>) -> E
         .child(footer(s, selected, c).mt(2.0))
 }
 
+/// The top of a dialog, as a part of the window height.
+pub const DIALOG_TOP: f32 = 0.08;
+
 pub fn view(s: &State, window_h: f32) -> El {
     let c = &s.theme.c;
     let window_w = rune::memo::layout_size("shell").map_or(1440.0, |[w, _]| w);
     let (body, label, width, top) = match (&s.palette.hotkeys, &s.palette.form) {
         (Some(editor), _) => (hotkeys::view(s, editor, window_h), "Hotkeys", hotkeys::WIDTH, window_h * 0.08),
         (None, Some(form)) if form.dialog.is_some() => {
-            let top = window_h * 0.08;
+            let top = window_h * DIALOG_TOP;
             (form::view(s, form, window_h - top - DIALOG_CHROME_H), form.dialog.map_or(form.command.title, |d| d.title), WIDTH, top)
         }
         (None, Some(form)) => (form::view(s, form, f32::INFINITY), form.command.title, WIDTH, (window_h * 0.12).max(window_h * 0.5 - 220.0)),

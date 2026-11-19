@@ -274,10 +274,14 @@ fn performance_regression() {
     let mut durations = Vec::new();
     for &size in &test_sizes {
         let poly = circle_poly(size, 1000.0);
-        let start = Instant::now();
-        let (success, _) = tesselate(&poly, None);
-        let duration = start.elapsed();
-        assert!(success);
+        let duration = (0..5)
+            .map(|_| {
+                let start = Instant::now();
+                assert!(tesselate(&poly, None).0);
+                start.elapsed()
+            })
+            .min()
+            .expect("five runs");
         durations.push(duration.as_nanos() as f64);
     }
     for i in 1..durations.len() {

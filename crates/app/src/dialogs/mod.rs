@@ -2,6 +2,7 @@
 // arguments of one engine command.
 
 pub mod pcb;
+pub mod sch;
 
 use std::collections::HashMap;
 
@@ -39,13 +40,19 @@ impl Control {
     }
 }
 
+/// A button of a dialog beside the one that runs its command. The dialog stays open.
+pub struct Button {
+    pub label: &'static str,
+    pub press: fn(&mut State),
+}
+
 /// A KiCad dialog that sets the arguments of one engine command.
 pub struct Dialog {
     pub title: &'static str,
     pub command: &'static str,
     pub controls: &'static [Control],
-    /// The command's arguments from the control values and the selected items.
-    pub args: fn(&Values, &[String]) -> Values,
+    /// The command's arguments from the control values, the selected items and the sheet that the form shows.
+    pub args: fn(&Values, &Form) -> Values,
     /// Engine arguments whose errors show at a control of another name.
     pub renamed: &'static [(&'static str, &'static str)],
     pub shown: fn(&Values, &str) -> bool,
@@ -55,6 +62,19 @@ pub struct Dialog {
     pub key: fn(&Form) -> String,
     /// The dialog's own refusal of the values, at a control.
     pub check: fn(&Values) -> Option<(&'static str, String)>,
+    /// KiCad's label of the button that runs the command.
+    pub apply: &'static str,
+    pub buttons: &'static [Button],
+    /// The button that Enter presses, KiCad's `SetDefault`; `None` is the button that runs the command.
+    pub default: Option<usize>,
+    /// KiCad shows the dialog with `Show`, not `ShowModal`: it stays open after its command runs.
+    pub modeless: bool,
+    /// The dialog acts on the selected items and does not open without them.
+    pub selection: bool,
+    /// `TransferDataToWindow`, after the remembered values: the values that KiCad keeps in its settings.
+    pub load: fn(&State, &mut Form),
+    /// Runs when the dialog closes, with the values of its controls, as KiCad's destructor and `OnClose` do.
+    pub closed: fn(&mut State, &Values),
 }
 
 impl Dialog {
@@ -64,11 +84,15 @@ impl Dialog {
     }
 
     pub fn of_command(command: &str) -> Option<&'static Dialog> {
-        pcb::DIALOGS.iter().copied().find(|d| d.command == command)
+        pcb::DIALOGS.iter().chain(&sch::DIALOGS).copied().find(|d| d.command == command)
     }
 }
 
 pub fn unchanged(_: &mut Form, _: &str) {}
+
+pub fn no_load(_: &State, _: &mut Form) {}
+
+pub fn no_close(_: &mut State, _: &Values) {}
 
 pub fn no_check(_: &Values) -> Option<(&'static str, String)> {
     None
@@ -81,7 +105,7 @@ pub fn title_key(form: &Form) -> String {
 /// Opens the dialog over the view for the items that the view shows selected, with the values it had when it closed.
 pub fn open(s: &mut State, dialog: &'static Dialog) {
     let Some(mut form) = Form::of_dialog(s, dialog) else { return };
-    if form.ids.is_empty() {
+    if dialog.selection && form.ids.is_empty() {
         s.toast(dialog.title, "Select the items first.", false);
         return;
     }
@@ -90,21 +114,23 @@ pub fn open(s: &mut State, dialog: &'static Dialog) {
     if let Some(saved) = memory(s).get(&key) {
         form.restore(saved);
     }
+    (dialog.load)(s, &mut form);
     s.ui.palette_open = true;
     s.palette.form = Some(form);
     form::check(s);
 }
 
 /// `DIALOG_SHIM::SaveControlState`, which runs whenever a dialog closes: the values go to the session and to
-/// `kicad_common.json`.
+/// `kicad_common.json`. Then the dialog's own close.
 pub fn remember(s: &mut State) {
     let Some((dialog, form)) = s.palette.form.as_ref().and_then(|f| Some((f.dialog?, f))) else { return };
     let key = (dialog.key)(form);
-    let saved = form.saved();
+    let (saved, values) = (form.saved(), form.values());
     if !rune::is_headless() && !cfg!(test) {
         write_settings(&key, &saved);
     }
     memory(s).entry(key).or_default().extend(saved);
+    (dialog.closed)(s, &values);
 }
 
 fn memory(s: &mut State) -> &mut HashMap<String, Values> {

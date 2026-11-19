@@ -80,16 +80,41 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
   one), the app's File > Export entries and the Export IDFv3 dialog.
 - `3d-viewer`: `render3d-compare` after the merge of lane output (dev-next `2cbb712b`): 60 pictures, each with the
   same numbers as before (`docs/progress/3d-viewer.md`, run 3).
+- `3d-viewer` slice 2: footprint 3D models (VRML) with the model cache and the scene graph, the 3D grid, the model
+  boxes, the three material modes, the model-type filters T, S, V, P, D, the navigator, and the menu bar of the 3D
+  frame. `cargo xtask render3d-compare-models`: 30 pictures, 30 within 2 % coverage, largest colour difference 132.9,
+  0 failed (`docs/progress/3d-viewer.md`, section "Slice 2"). 15 rows done, 6 in part.
+- `3d-model`: File > Export > IDFv3 and Hyperlynx in the board view run `board.export_idf` and
+  `board.export_hyperlynx` with the first values of KiCad's dialogs (snapshots `export-idf`, `export-hyperlynx`).
+
+## Rule 16 check (2026-11-19, orchestrator message of 06:11)
+
+Both direct calls of `kelvin_cli::cli::execute` in this lane run on private copies only, so neither needs
+`execute_in_reference`:
+
+- `xtask/src/model3d.rs` line 668 (`model3d-compare`): the board argument is `copy`, which `prepare` writes to
+  `$KELVIN_ORACLE/<directory>/<board>/` (`D:/kelvin/oracle`), with the project files and the project models. The gate
+  only reads files in `D:/kelvin/ref`. `kicad-cli` gets the same copy.
+- `xtask/src/render3d.rs` line 226 (`render3d-compare`, `render3d-compare-models`): the board argument is `copy` from
+  the same `prepare`, under `D:/kelvin/oracle/3d-render` or `3d-render-models`. `library_models` only reads the
+  reference board.
+
+After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed nothing.
 
 ## Next three steps
 
-1. Round 2: `3d-viewer` slice 2 (footprint 3D models in the viewer, the model cache, appearance presets).
+1. Round 2: the `.idf` model loader (`plugins/3d/idf` with the outline reader of `utils/idftools`), then the
+   appearance manager and its presets in `3d-viewer`.
 2. Round 2: `sch-scene-2` group boxes, `gerbview-ui` page limits.
 3. Round 2: `drawing-sheet-editor` clipboard when the common actions exist; `calculator-ui` has no open row of its own.
 
 ## Last report
 
-"3d-model slice 2", 2026-11-19, head of the commit that holds this line (code at `bbf84d2a`, dev-next `bf7520a5`
+"3d-viewer slice 2", 2026-11-19, head of the commit that holds this line (code at `ff244eaf`, dev-next `6b9754c3`
+merged at `a06caf17`): `cargo check --all-targets` on engine, render, CLI, xtask and app passes (2 engine warnings from the
+Altium importer of dev-next); engine, CLI and xtask 1,501 passed, 0 failed, 2 ignored; app 80 passed, 0 failed;
+`render3d-compare-models` 30 of 30 within 2 % coverage, largest colour difference 132.9, 0 failed; 14 snapshots judged.
+Before it: "3d-model slice 2", 2026-11-19, head of the commit that holds this line (code at `bbf84d2a`, dev-next `bf7520a5`
 merged): engine, CLI and xtask 1,426 passed, 0 failed, 2 ignored; app 36 passed, 0 failed; `hyperlynx-check` 304 boards, 0 failed; `idf-check` 304 boards
 in mm and thou, 0 failed; `render3d-compare` 60 pictures unchanged. Before it: "merged dev-next", 2026-11-19, head of the commit that holds this line (dev-next `72dbd027` merged at `43bf1729`):
 engine, CLI and xtask 1,404 passed, 0 failed, 2 ignored; app 36 passed, 0 failed. Before it: "calculator-ui slice 2", 2026-11-19, head of the commit that holds this line (code at `d85c2b48`, dev-next `8ec3e9ef`

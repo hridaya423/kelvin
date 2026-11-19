@@ -65,6 +65,7 @@ At `6b0014ac` (debug xtask): **18 fixtures equal, 0 different, 0 errors**; every
 | dormant | `boards/dormant.kicad_pcb` | tracks_crossing, item_on_disabled_layer, through_hole_pad_without_hole, pth_inside_courtyard, npth_inside_courtyard, track_not_centered_on_via, missing_courtyard: 1 each |
 | unchecked-constraints | issue23550 | solder_mask_sliver and the two paste margins load and add no marker |
 | rejected-intra-skew, rejected-paste-ratio | issue23550 | the rule file does not load on either side |
+| net-ties (round 4 slice 4) | `boards/net-ties.kicad_pcb` | `FOOTPRINT::CheckNetTies`: NT1's copper polygon joins pads 1, 2 and 3 with only "1, 2" grouped, so 1 `shorting_items` (Polygon and Pad 1 of NT1, at 97.5, 99.7); NT2's polygon joins its grouped pads only, no marker. Also `invalid_outline` 1 and `lib_footprint_issues` 2. Equal, debug xtask at `1a618484`. |
 
 KiCad behaviour that the fixtures show, and the engine has:
 

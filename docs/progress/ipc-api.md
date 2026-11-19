@@ -33,6 +33,8 @@ Gate numbers: see "Gate results".
 
 ## Gate results
 
+Head `32f66a0b` (2026-11-19, merge of `dev-next` `505e56e2`; the zone pad connection Inherited of `fb6d220c` was already in `d62602ff`), the whole corpus: the numbers of `d62602ff` below, unchanged. 295 boards; every round-trip message and object equal; responses 41,608, equal 41,543; failures 65 (board after the update of every item 2, items after the delete and the create 31, items after the update of every item 32), all text-step losses. Log: `D:/kelvin/tmp/api-compare-32f66a0b.log`.
+
 Head `d62602ff` (2026-11-19, lane round 2), the whole corpus: 295 boards, 9 over 4 MB, the same 3 boards that `kicad-cli pcb upgrade` cannot write, 0 unreadable.
 
 - Responses: 41,608, equal 41,543. Every response of the request script is equal. Every UpdateItems answer is equal.

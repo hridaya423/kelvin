@@ -38,6 +38,9 @@ impl Viewer3d {
                 if button == PointerButton::Middle && !self.mouse_is_moving && !drag.cancelled() {
                     self.move_pivot();
                 }
+                if button == PointerButton::Primary && !drag.cancelled() {
+                    self.click_navigator(native);
+                }
                 self.mouse_is_moving = false;
             }
         }

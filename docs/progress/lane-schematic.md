@@ -34,12 +34,14 @@ Round 1. Scope library: slices 1 to 3 reported at `431a00d` (gate numbers in `do
 
 ## Last report
 
-Round 1, scope symbol-editor, head `13a72c19`: `cargo xtask symbol-edit`: 7 cases, 9 files equal, 0 different, 0 cases
-failed. New commands `lib_symbol.set_properties`, `lib_field.set`, `lib_field.remove`, `lib_symbol.update_fields`,
-`symbol_library.save_as`, `lib_symbol.export`, `lib_symbol.import`, and the query `lib_symbol.check`. Tests:
-`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,217 passed, 0 failed (engine library
-tests rerun after the last fix: 1,098 passed). Other lanes: the app keymap maps `eeschema.InteractiveEdit.symbolProperties`
-to `lib_symbol.set_properties` in the symbol editor; `sym export svg` stays with the plot owner.
+Round 1, scope design-blocks and the ledger, head `dcac6753` (the report commit follows it). `dev-next` (`8ec3e9ef`)
+is merged; it has no newer commit. `cargo xtask design-blocks`: equal 59, different 0, failed 0, 8 empty selections,
+72 s. Tests: the full run had 1,311 passed and 2 failed (two new tests); after the fix, the engine library 1,194
+passed, 0 failed, and the other suites of the full run 119 passed, 0 failed. Fixes: Update Design Block from Selection
+with a linked group saves the other selected items too (`37e91942`); Update Design Block from Current Sheet panicked on
+its undeclared `name` argument (`9b1556bc`). New tests: the linked block updates, Increment Annotations, Edit Variant
+Description. Ledger (rule 14): 126 rows set in `docs/parity/02` to `13` (80 done, 40 partial, 4 not started with a
+note, 2 in progress with a note).
 
 Found on the way (sim and text-vars): the `legacy_pot` texts "pot" and "k=0.3 r=1k" that Kelvin plots and KiCad does
 not come from the plot oracle, not from the migration. `D:/kelvin/oracle/plot/gen.sh` copies only `.kicad_sch`,

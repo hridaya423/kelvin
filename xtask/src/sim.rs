@@ -204,6 +204,104 @@ fn write_netlist(file: &Path, options: u32) -> Result<String, String> {
     })
 }
 
+/// The `.include` paths of a netlist that name IBIS cache files.
+fn ibis_cache_includes(netlist: &str) -> Vec<PathBuf> {
+    netlist
+        .lines()
+        .filter_map(|line| line.strip_prefix(".include \"")?.strip_suffix('"'))
+        .map(PathBuf::from)
+        .filter(|path| path.extension().is_some_and(|e| e == "cache") && path.parent().and_then(Path::file_name).is_some_and(|d| d == "ibis"))
+        .collect()
+}
+
+/// KiCad's IBIS cache files of a schematic: `sch export netlist --format spice` on a private copy of the schematic,
+/// its project and the IBIS files beside it, with `KICAD_CACHE_HOME` set. Made on first use under
+/// `KELVIN_ORACLE/sim/ibis-cache/<schematic path without extension>`.
+fn kicad_ibis_cache(root: &Path) -> Result<PathBuf, String> {
+    let relative = root.strip_prefix(ref_root().join("kicad")).map_err(|_| "not a corpus file".to_string())?;
+    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
+    let out = oracle.join("sim/ibis-cache").join(relative.with_extension(""));
+    if out.is_dir() {
+        return Ok(out);
+    }
+    let io = |e: std::io::Error| e.to_string();
+    let work = env::temp_dir().join(format!("kelvin-ibis-oracle-{}", std::process::id()));
+    let project = work.join("project");
+    fs::create_dir_all(&project).map_err(io)?;
+    let dir = root.parent().ok_or("a schematic has a directory")?;
+    for entry in fs::read_dir(dir).map_err(io)?.flatten() {
+        let path = entry.path();
+        if path == root || path == root.with_extension("kicad_pro") || path.extension().is_some_and(|e| e == "ibs") {
+            fs::copy(&path, project.join(entry.file_name())).map_err(io)?;
+        }
+    }
+    let cache = work.join("cache");
+    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
+    let mut command = std::process::Command::new(cli);
+    command.args(["sch", "export", "netlist", "--format", "spice", "--output"]).arg(work.join("kicad.spice"));
+    command.arg(project.join(root.file_name().ok_or("a schematic has a name")?)).env("KICAD_CACHE_HOME", &cache);
+    let report = super::netlist::run_captured(&mut command, &work.join("kicad.log"), Duration::from_secs(180));
+    let produced = cache.join(if cfg!(any(windows, target_os = "macos")) { "KiCad" } else { "kicad" }).join("10.0/ibis");
+    let result = match report {
+        Some((true, _)) if produced.is_dir() => fs::create_dir_all(&out).map_err(io).and_then(|()| {
+            for entry in fs::read_dir(&produced).map_err(io)?.flatten() {
+                fs::copy(entry.path(), out.join(entry.file_name())).map_err(io)?;
+            }
+            Ok(out)
+        }),
+        other => Err(format!("kicad-cli failed: {other:?}")),
+    };
+    let _ = fs::remove_dir_all(&work);
+    result
+}
+
+/// KiCad's netlist with its IBIS includes moved to KiCad's own cache files.
+fn with_kicad_ibis_cache(root: &Path, netlist: &str) -> Result<String, String> {
+    if ibis_cache_includes(netlist).is_empty() {
+        return Ok(netlist.to_string());
+    }
+    let cache = kicad_ibis_cache(root)?;
+    let mut text = String::new();
+    for line in netlist.split_inclusive('\n') {
+        match ibis_cache_includes(line).first().and_then(|path| path.file_name()) {
+            Some(name) => text += &format!(".include \"{}\"\n", cache.join(name).to_string_lossy().replace('\\', "/")),
+            None => text += line,
+        }
+    }
+    Ok(text)
+}
+
+/// The IBIS cache files that Kelvin's netlists include, against KiCad's.
+#[derive(Default)]
+struct IbisTally {
+    equal: usize,
+    different: Vec<String>,
+}
+
+impl IbisTally {
+    fn compare(&mut self, root: &Path, netlist: &str) {
+        let includes = ibis_cache_includes(netlist);
+        if includes.is_empty() {
+            return;
+        }
+        let name = root.strip_prefix(ref_root().join("kicad")).unwrap_or(root).to_string_lossy().replace('\\', "/");
+        let cache = match kicad_ibis_cache(root) {
+            Ok(cache) => cache,
+            Err(error) => return self.different.push(format!("{name}: {error}")),
+        };
+        for include in includes {
+            let file_name = include.file_name().unwrap_or_default();
+            let kelvin = fs::read(&include).unwrap_or_default();
+            let kicad = fs::read(cache.join(file_name)).unwrap_or_default();
+            if kelvin == kicad && !kicad.is_empty() {
+                self.equal += 1;
+            } else {
+                self.different.push(format!("{name}: {}", file_name.to_string_lossy()));
+            }
+        }
+    }
+}
+
 /// `TEST_NETLIST_EXPORTER_SPICE_FIXTURE::CompareNetlists`: the netlist runs with KiCad's test commands.
 fn run_test_netlist(ngspice: &Ngspice, netlist: &str) -> Result<SimResults, String> {
     let session = Session {
@@ -260,8 +358,10 @@ fn test_op_point(results: &SimResults, reference: f64, name: &str, max_rel_error
     Vec::new()
 }
 
-fn run_case(ngspice: &Ngspice, case: &Case) -> Result<usize, Vec<String>> {
-    let netlist = write_netlist(&eeschema_data().join(&case.file), case.options).map_err(|e| vec![format!("export: {e}")])?;
+fn run_case(ngspice: &Ngspice, case: &Case, ibis: &mut IbisTally) -> Result<usize, Vec<String>> {
+    let file = eeschema_data().join(&case.file);
+    let netlist = write_netlist(&file, case.options).map_err(|e| vec![format!("export: {e}")])?;
+    ibis.compare(&file, &netlist);
     let results = run_test_netlist(ngspice, &netlist).map_err(|e| vec![e])?;
     let mut failures = Vec::new();
     let mut points = 0;
@@ -582,8 +682,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
 
     let (mut passed, mut failed, mut points) = (0, 0, 0);
     let (mut disabled_passed, mut disabled_failed) = (0, 0);
+    let mut ibis = IbisTally::default();
     for case in cases().iter().filter(|case| filter.is_none_or(|f| case.name.contains(f))) {
-        let outcome = run_case(&ngspice, case);
+        let outcome = run_case(&ngspice, case, &mut ibis);
         match (&outcome, case.enabled_in_kicad) {
             (Ok(count), true) => {
                 passed += 1;
@@ -658,6 +759,15 @@ pub fn compare(args: &[&str]) -> ExitCode {
             println!("DIFF {name}: Kelvin export failed: {}", kelvin.err().unwrap_or_default());
             continue;
         };
+        ibis.compare(root, &kelvin_netlist);
+        let kicad_netlist = match with_kicad_ibis_cache(root, &kicad_netlist) {
+            Ok(netlist) => netlist,
+            Err(error) => {
+                different_runs += 1;
+                println!("DIFF {name}: KiCad's IBIS cache: {error}");
+                continue;
+            }
+        };
         match full {
             Ok(lines) => {
                 simulated += 1;
@@ -716,5 +826,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
         frame_failed.len()
     );
     gate_failed |= different_runs > 0;
+    for line in &ibis.different {
+        println!("DIFF IBIS cache {line}");
+    }
+    println!("IBIS cache files: {} equal to KiCad's, {} different", ibis.equal, ibis.different.len());
+    gate_failed |= !ibis.different.is_empty();
     if gate_failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }

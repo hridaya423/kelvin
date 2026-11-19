@@ -3,6 +3,7 @@
 // (LoadSchematic), eeschema/sch_sheet_path.cpp (UpdateAllScreenReferences) and eeschema/sch_plotter.cpp that insert or
 // re-insert screen items.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::geom::box2::Box2I;
@@ -130,9 +131,9 @@ impl ScreenTree {
 
     /// `SCH_SCREEN::UpdateLocalLibSymbolLinks`: every symbol is removed and inserted with its library symbol. Before
     /// `FixupEmbeddedData`, the fields still measure with the default font.
-    fn update_local_lib_symbol_links(&mut self, screen: &Screen, fonts_resolved: bool, ctx: &PlotContext) {
+    fn update_local_lib_symbol_links(&mut self, items: &[Cow<SchItem>], fonts_resolved: bool, ctx: &PlotContext) {
         for index in self.of_type(SCH_SYMBOL_T) {
-            let item = &screen.items[index];
+            let item = items[index].as_ref();
             let parsed = if fonts_resolved { None } else { as_parsed(item) };
             let SchItem::Symbol(symbol) = parsed.as_ref().unwrap_or(item) else { continue };
             self.remove(index);
@@ -142,11 +143,11 @@ impl ScreenTree {
 
     /// `SCH_SCREEN::FixupEmbeddedData`: the fonts resolve, and each item whose text or child text names a font is
     /// updated, in iteration order.
-    fn fixup_embedded_data(&mut self, screen: &Screen, ctx: &PlotContext) {
-        let resolved: Vec<usize> = self.tree.items().into_iter().filter(|&index| as_parsed(&screen.items[index]).is_some()).collect();
+    fn fixup_embedded_data(&mut self, items: &[Cow<SchItem>], ctx: &PlotContext) {
+        let resolved: Vec<usize> = self.tree.items().into_iter().filter(|&index| as_parsed(&items[index]).is_some()).collect();
         for index in resolved {
             self.remove(index);
-            match &screen.items[index] {
+            match items[index].as_ref() {
                 SchItem::Symbol(symbol) => self.insert_symbol(index, symbol, true, false, ctx),
                 item => self.insert_parsed(index, item, true, ctx),
             }
@@ -170,14 +171,26 @@ impl ScreenTree {
     /// The tree of the screen of `ctx` when `LoadSchematic` returns: the parser appends the items in file order, links
     /// the library symbols and resolves the fonts (the legacy reader, which leaves the version 0, does neither);
     /// `LoadSchematic` links them again and updates the references of every sheet while the root is the current sheet.
-    /// The job selects its variant after the load, so these steps measure the default variant's texts.
+    /// The job selects its variant after the load, so these steps measure the default variant's texts. Up to the second
+    /// link, each symbol has the fields that the parser read: `LoadSchematic` changes them afterwards, without a
+    /// re-insert, for the legacy instance data, legacy power symbols and the simulation model migration.
     pub fn at_load(ctx: &PlotContext) -> ScreenTree {
         let opts = SchPlotOpts { variant: String::new(), ..ctx.opts.clone() };
         let ctx = &PlotContext { opts: &opts, ..*ctx };
         let screen = ctx.screen();
         let screen_index = ctx.sheet().screen;
+        let loading: Vec<Cow<SchItem>> = screen
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| match ctx.parsed_symbols.get(&(screen_index, index)) {
+                Some(symbol) => Cow::Owned(SchItem::Symbol(symbol.clone())),
+                None => Cow::Borrowed(item),
+            })
+            .collect();
         let mut tree = ScreenTree { tree: RTree::new(), symbols: HashMap::new() };
-        for (index, item) in screen.items.iter().enumerate() {
+        for (index, item) in loading.iter().enumerate() {
+            let item = item.as_ref();
             let parsed = as_parsed(item);
             match parsed.as_ref().unwrap_or(item) {
                 SchItem::Symbol(symbol) => {
@@ -189,10 +202,10 @@ impl ScreenTree {
             }
         }
         if screen.version != 0 {
-            tree.update_local_lib_symbol_links(screen, false, ctx);
-            tree.fixup_embedded_data(screen, ctx);
+            tree.update_local_lib_symbol_links(&loading, false, ctx);
+            tree.fixup_embedded_data(&loading, ctx);
         }
-        tree.update_local_lib_symbol_links(screen, true, ctx);
+        tree.update_local_lib_symbol_links(&loading, true, ctx);
         for sheet in 0..ctx.schematic.hierarchy.len() {
             if ctx.schematic.hierarchy[sheet].screen == screen_index {
                 tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), 0);

@@ -24,13 +24,14 @@ use crate::project::drawing_sheet::DrawingSheet;
 use crate::font::strings::{ExpandFlags, expand_text_vars};
 use crate::project::env_vars::Environment;
 use crate::project::{Project, user_settings_dir};
-use crate::sch::eeschema_helpers::load_schematic;
+use crate::sch::eeschema_helpers::load_schematic_with;
 use crate::kiid::Kiid;
 use crate::sch::bbox::label_text_box;
 use crate::sch::label::LabelKind;
 use crate::sch::common::KiidPath;
-use crate::sch::hierarchy::{LoadError, Schematic, SheetPath, compare_page_num};
+use crate::sch::hierarchy::{LoadError, Schematic, SheetPath, compare_page_num, load_top_level_sheets};
 use crate::sch::screen::{SchItem, Screen};
+use crate::sch::symbol::Symbol;
 use crate::settings::color4d::Color4d;
 use crate::settings::eeschema_settings::new_eeschema_settings;
 use crate::settings::layer_ids::*;
@@ -83,6 +84,8 @@ pub struct SchPlotSession {
     pub earlier_sheet_lists: Vec<Vec<usize>>,
     /// `PlotContext::label_text_boxes`.
     pub label_text_boxes: BTreeMap<(usize, Kiid), Box2I>,
+    /// `PlotContext::parsed_symbols`.
+    pub parsed_symbols: BTreeMap<(usize, usize), Symbol>,
     /// Messages at error severity, which make the job fail after it plots.
     pub errors: Vec<String>,
 }
@@ -124,16 +127,40 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     } else {
         None
     };
-    let loaded = load_schematic(&root_file).map_err(SchPlotError::Load)?;
+    let mut parsed = None;
+    let loaded = load_schematic_with(&root_file, |files, project_name| {
+        let schematic = load_top_level_sheets(files, project_name)?;
+        parsed = Some(schematic.clone());
+        Ok(schematic)
+    })
+    .map_err(SchPlotError::Load)?;
+    let parsed_symbols = parsed.map(|parsed| changed_symbols(&parsed, &loaded.schematic)).unwrap_or_default();
     let connectivity = plot_connectivity(&loaded);
     let mut schematic = loaded.schematic;
     let sorted = loaded.hierarchy.iter().enumerate();
     schematic.hierarchy = sorted.map(|(index, &entry)| SheetPath { virtual_page_number: index + 1, ..schematic.hierarchy[entry].clone() }).collect();
     let mut session = session_for(job, root_file, project, schematic, loaded.top_names);
     session.connectivity = connectivity;
+    session.parsed_symbols = parsed_symbols;
     session.page_refs = session.recompute_intersheet_refs();
     session.label_text_boxes = session.first_label_text_boxes();
     Ok(session)
+}
+
+/// The symbols of `parsed` whose fields or prefix the fix-ups of `LoadSchematic` changed in `loaded`, by screen and
+/// item index.
+fn changed_symbols(parsed: &Schematic, loaded: &Schematic) -> BTreeMap<(usize, usize), Symbol> {
+    let mut symbols = BTreeMap::new();
+    for (screen, (before, after)) in parsed.screens.iter().zip(&loaded.screens).enumerate() {
+        for (index, (before, after)) in before.screen.items.iter().zip(&after.screen.items).enumerate() {
+            if let (SchItem::Symbol(before), SchItem::Symbol(after)) = (before, after)
+                && (before.fields != after.fields || before.prefix != after.prefix)
+            {
+                symbols.insert((screen, index), before.clone());
+            }
+        }
+    }
+    symbols
 }
 
 /// The R-tree of each screen when `LoadSchematic` returns, by screen index of `schematic`; `SCH_SCREEN::Items()`
@@ -245,6 +272,7 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
         sheet_list,
         earlier_sheet_lists,
         label_text_boxes: BTreeMap::new(),
+        parsed_symbols: BTreeMap::new(),
         project: project_info,
         environment: project.map_or_else(Environment::from_process, |project| project.environment),
         page_refs: BTreeMap::new(),
@@ -332,6 +360,7 @@ impl SchPlotSession {
             sheet_list: &self.sheet_list,
             earlier_sheet_lists: &self.earlier_sheet_lists,
             label_text_boxes: &self.label_text_boxes,
+            parsed_symbols: &self.parsed_symbols,
         }
     }
 

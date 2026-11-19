@@ -36,7 +36,7 @@ use super::hierarchy::{Schematic, SheetPath};
 use super::items::LineLayer;
 use super::label::Label;
 use super::screen::{SchItem, Screen};
-use super::symbol::Transform;
+use super::symbol::{Symbol, Transform};
 
 pub use resolve::ProjectInfo;
 
@@ -345,6 +345,8 @@ pub struct PlotContext<'a> {
     /// `EDA_TEXT::GetTextBox` of each label's text, by screen index and label, as the plot of the first sheet in
     /// `sheet_list` that shows the screen caches it.
     pub label_text_boxes: &'a BTreeMap<(usize, Kiid), Box2I>,
+    /// Each symbol as the parser read it, by screen and item index, where the fix-ups of `LoadSchematic` change it.
+    pub parsed_symbols: &'a BTreeMap<(usize, usize), Symbol>,
 }
 
 impl PlotContext<'_> {

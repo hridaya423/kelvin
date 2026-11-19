@@ -23,7 +23,7 @@ use crate::sch::hierarchy::{LoadedScreen, Schematic, SheetPath, TopLevel};
 use crate::sch::lib_read::parse_symbol_lib;
 use crate::sch::lib_symbol::{LibSymbol, SymbolLib};
 use crate::sch::screen::Screen;
-use crate::sch::symbol::Transform;
+use crate::sch::symbol::{Symbol, Transform};
 use crate::settings::layer_ids::LAYER_FIELDS;
 use crate::settings::settings_manager::SettingsManager;
 
@@ -71,6 +71,7 @@ struct SymPlot {
     connectivity: Connectivity,
     page_refs: BTreeMap<String, BTreeSet<usize>>,
     label_text_boxes: BTreeMap<(usize, Kiid), Box2I>,
+    parsed_symbols: BTreeMap<(usize, usize), Symbol>,
     opts: SchPlotOpts,
     project: ProjectInfo,
     sheet_list: Vec<usize>,
@@ -153,6 +154,7 @@ impl SymPlot {
             connectivity: Connectivity::default(),
             page_refs: BTreeMap::new(),
             label_text_boxes: BTreeMap::new(),
+            parsed_symbols: BTreeMap::new(),
             opts: SchPlotOpts::default(),
             project: ProjectInfo::default(),
             sheet_list: vec![0],
@@ -175,6 +177,7 @@ impl SymPlot {
             sheet_list: &self.sheet_list,
             earlier_sheet_lists: &[],
             label_text_boxes: &self.label_text_boxes,
+            parsed_symbols: &self.parsed_symbols,
         }
     }
 

@@ -13,3 +13,4 @@ pub mod rule_area;
 #[cfg(test)]
 mod tests;
 mod text_vars;
+pub use text_vars::lib_symbol_text;

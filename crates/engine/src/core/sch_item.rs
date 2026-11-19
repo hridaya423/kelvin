@@ -183,6 +183,26 @@ pub fn position(item: &SchItem) -> Option<V2> {
     }
 }
 
+/// Sets the item's own uuid; the uuids of its pins and cells stay.
+pub fn set_uuid(item: &mut SchItem, id: Kiid) {
+    match item {
+        SchItem::Symbol(item) => item.uuid = id,
+        SchItem::Bitmap(item) => item.uuid = id,
+        SchItem::Sheet(item) => item.uuid = id,
+        SchItem::Junction(item) => item.uuid = id,
+        SchItem::NoConnect(item) => item.uuid = id,
+        SchItem::BusEntry(item) => item.uuid = id,
+        SchItem::Line(item) => item.uuid = id,
+        SchItem::Shape(item) => item.uuid = id,
+        SchItem::RuleArea(item) => item.polyline.uuid = id,
+        SchItem::Text(item) => item.uuid = id,
+        SchItem::Label(item) => item.uuid = id,
+        SchItem::TextBox(item) => item.uuid = id,
+        SchItem::Table(item) => item.uuid = id,
+        SchItem::Group(item) => item.uuid = id,
+    }
+}
+
 /// `EDA_SHAPE::getPosition`.
 fn shape_position(shape: &Shape) -> Option<V2> {
     match shape.kind {

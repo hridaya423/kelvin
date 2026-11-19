@@ -21,9 +21,9 @@ fn has_text_vars(text: &str) -> bool {
 }
 
 /// `LIB_SYMBOL::ResolveTextVar` for its fields and the simulation fields.
-fn resolve_lib_symbol_var(design: &Design, lib: &LibSymbol, token: &mut String, depth: i32) -> bool {
+fn resolve_lib_symbol_var(lib: &LibSymbol, token: &mut String, depth: i32) -> bool {
     if let Some(field) = lib.fields.iter().find(|f| f.canonical_name(FieldParent::LibSymbol).to_uppercase() == *token || same_no_case(token, &f.display_name())) {
-        *token = design.lib_symbol_text(lib, &field.text.text, depth + 1);
+        *token = lib_symbol_text(lib, &field.text.text, depth + 1);
         return true;
     }
     if SIM_FIELDS.contains(&token.as_str()) {
@@ -31,6 +31,16 @@ fn resolve_lib_symbol_var(design: &Design, lib: &LibSymbol, token: &mut String, 
         return true;
     }
     false
+}
+
+/// A text of a library symbol after `LIB_SYMBOL::ResolveTextVar` resolves its variables.
+pub fn lib_symbol_text(lib: &LibSymbol, text: &str, depth: i32) -> String {
+    if !has_text_vars(text) {
+        return text.to_string();
+    }
+    let resolver = |token: &mut String| resolve_lib_symbol_var(lib, token, depth + 1);
+    let mut depth = depth;
+    resolve_text_vars(text, Some(&resolver), &mut depth)
 }
 
 impl<'a> Design<'a> {
@@ -75,12 +85,7 @@ impl<'a> Design<'a> {
 
     /// `SCH_FIELD::GetShownText( false, 0 )` for a field of a library symbol.
     pub fn lib_symbol_text(&self, lib: &LibSymbol, text: &str, depth: i32) -> String {
-        if !has_text_vars(text) {
-            return text.to_string();
-        }
-        let resolver = |token: &mut String| resolve_lib_symbol_var(self, lib, token, depth + 1);
-        let mut depth = depth;
-        resolve_text_vars(text, Some(&resolver), &mut depth)
+        lib_symbol_text(lib, text, depth)
     }
 
     /// `SCH_SYMBOL::ResolveTextVar` without operating points, cross-references, template field names and the pin

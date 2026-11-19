@@ -1,17 +1,11 @@
-// Port of KiCad 10.0.8 eeschema/sch_design_block_utils.cpp, the design block placement of
-// SCH_DRAWING_TOOLS::ImportSheet (eeschema/tools/sch_drawing_tools.cpp, with designBlockAnchor),
-// SCH_EDIT_FRAME::LoadSheetFromFile (eeschema/sheet.cpp) for a design block, SCH_SCREENS::ReplaceDuplicateTimeStamps
-// (eeschema/sch_screen.cpp), UniqueGroupName and UniqueSheetName (eeschema/tools/sch_tool_utils.cpp), and the
-// design block case of SCH_DRAWING_TOOLS::DrawSheet with SCH_EDIT_FRAME::ChangeSheetFile (eeschema/sheet.cpp).
+// Port of KiCad 10.0.8 eeschema/sch_design_block_utils.cpp, UniqueGroupName and UniqueSheetName
+// (eeschema/tools/sch_tool_utils.cpp), and the design block cases of SCH_DRAWING_TOOLS::ImportSheet and
+// SCH_DRAWING_TOOLS::DrawSheet (eeschema/tools/sch_drawing_tools.cpp), which load through core/sch_import.rs.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use serde_json::json;
-
-use crate::design_block::{DesignBlock, FileOp};
-use crate::geom::V2;
+use crate::design_block::DesignBlock;
 use crate::kiid::Kiid;
-use crate::sch::annotate::{SymbolFilter, clear_annotation};
 use crate::sch::common::{KiidPath, LibId};
 use crate::sch::field::{FieldId, FieldParent};
 use crate::sch::items::Group;
@@ -23,7 +17,8 @@ use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::design::{Design, DocId, Item};
-use super::super::{CommandError, sch_annotate, sch_item};
+use super::super::sch_import::{self, FileSheet, NESTED_BLOCK as NESTED, Source, file_stem};
+use super::super::CommandError;
 use super::{
     BLOCK, DESCRIPTION, FIELDS, KEYWORDS, LIBRARY, NAME, OVERWRITE, Placement, apply_details, apply_properties, libraries_of, parse_block_id, refused,
     stage_block_update, stage_new_block,
@@ -75,8 +70,6 @@ pub(super) const PLACE_AS_SHEET: CommandDef = CommandDef {
     run: place_as_sheet,
 };
 
-const NESTED: &str = "Design blocks with nested sheets are not supported.";
-
 /// A sheet path of the hierarchy: its screen, and the sheet item that ends it when the path is below a top-level sheet.
 struct SheetTarget {
     screen: usize,
@@ -100,15 +93,6 @@ fn sheet_target(design: &Design, path: &str) -> Result<SheetTarget, CommandError
         _ => None,
     };
     Ok(SheetTarget { screen: found.screen, sheet })
-}
-
-/// `wxFileName( wxFileNameFromPath( name ) ).GetName()`: the last path part without its extension.
-fn file_stem(name: &str) -> String {
-    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    match base.rfind('.') {
-        Some(at) if at > 0 => base[..at].to_string(),
-        _ => base.to_string(),
-    }
 }
 
 fn screen_file_stem(design: &Design, screen: usize) -> String {
@@ -430,185 +414,12 @@ pub(in crate::core) fn unique_group_name(existing: &BTreeSet<String>, base: &str
     (1..).map(|n| format!("{base}{n}")).find(|candidate| !existing.contains(candidate)).expect("an unused name")
 }
 
-/// `designBlockAnchor`: the top-left connection point of the items, else the top-left item position.
-fn design_block_anchor(items: &[SchItem], screen: &Screen) -> Option<V2> {
-    let keep_top_left = |best: &mut Option<V2>, candidate: V2| {
-        if best.is_none_or(|best| candidate.y < best.y || (candidate.y == best.y && candidate.x < best.x)) {
-            *best = Some(candidate);
-        }
-    };
-    let mut connection = None;
-    let mut position = None;
-    for item in items.iter().filter(|item| !matches!(item, SchItem::Group(_))) {
-        for point in crate::sch::wires::connection_points(item, &screen.lib_symbols) {
-            keep_top_left(&mut connection, point);
-        }
-        if let Some(at) = sch_item::position(item) {
-            keep_top_left(&mut position, at);
-        }
-    }
-    connection.or(position)
-}
-
-/// `ReplaceDuplicateTimeStamps` for the appended items: an item whose uuid the document or an earlier appended item
-/// holds gets a random one. The groups of the block follow the new uuids, and a pin or sheet pin that collides gets a
-/// new uuid too, which the engine's one-owner rule for identifiers needs.
-fn replace_duplicate_ids(items: &mut [SchItem], taken: &BTreeSet<Kiid>) {
-    let mut used = taken.clone();
-    let mut renamed: BTreeMap<Kiid, Kiid> = BTreeMap::new();
-    for item in items.iter_mut() {
-        let id = item.uuid();
-        if !used.insert(id) {
-            let fresh = Kiid::random();
-            set_uuid(item, fresh);
-            used.insert(fresh);
-            renamed.insert(id, fresh);
-        }
-        match item {
-            SchItem::Symbol(symbol) => {
-                for pin in &mut symbol.pins {
-                    if !used.insert(pin.uuid) {
-                        pin.uuid = Kiid::random();
-                        used.insert(pin.uuid);
-                    }
-                }
-            }
-            SchItem::Sheet(sheet) => {
-                for pin in &mut sheet.pins {
-                    if !used.insert(pin.uuid) {
-                        pin.uuid = Kiid::random();
-                        used.insert(pin.uuid);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    for item in items.iter_mut() {
-        if let SchItem::Group(group) = item {
-            for member in &mut group.members {
-                if let Some(fresh) = renamed.get(member) {
-                    *member = *fresh;
-                }
-            }
-        }
-    }
-}
-
-fn set_uuid(item: &mut SchItem, id: Kiid) {
-    match item {
-        SchItem::Symbol(item) => item.uuid = id,
-        SchItem::Bitmap(item) => item.uuid = id,
-        SchItem::Sheet(item) => item.uuid = id,
-        SchItem::Junction(item) => item.uuid = id,
-        SchItem::NoConnect(item) => item.uuid = id,
-        SchItem::BusEntry(item) => item.uuid = id,
-        SchItem::Line(item) => item.uuid = id,
-        SchItem::Shape(item) => item.uuid = id,
-        SchItem::RuleArea(item) => item.polyline.uuid = id,
-        SchItem::Text(item) => item.uuid = id,
-        SchItem::Label(item) => item.uuid = id,
-        SchItem::TextBox(item) => item.uuid = id,
-        SchItem::Table(item) => item.uuid = id,
-        SchItem::Group(item) => item.uuid = id,
-    }
-}
-
 /// `SCH_DRAWING_TOOLS::ImportSheet` for a design block placed as its contents.
 pub(super) fn place(commit: &mut Commit, block: &DesignBlock, placement: &Placement) -> Result<(), CommandError> {
     let Some(file) = block.schematic_file.clone().filter(|file| file.is_file()) else {
         return Err(CommandError::Refused("Design block has no schematic to place.".to_string()));
     };
-    let doc = placement.doc;
-    let text = std::fs::read_to_string(&file).map_err(|_| CommandError::Refused(format!("Error loading schematic '{}'.", file.display())))?;
-    let mut loaded =
-        crate::sch::parse_schematic(&text).map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", file.display())))?;
-    let symbols: Vec<&crate::sch::symbol::Symbol> = loaded
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            SchItem::Symbol(symbol) => Some(symbol),
-            _ => None,
-        })
-        .collect();
-    if !symbols.is_empty() && symbols.iter().all(|symbol| symbol.lib_id.lib_nickname.is_empty()) {
-        return Err(CommandError::Refused(format!(
-            "The schematic '{}' has not had its symbol library links remapped to the symbol library table.  The project this \
-             schematic belongs to must first be remapped before it can be imported into the current project.",
-            file.display()
-        )));
-    }
-    if loaded.items.iter().any(|item| matches!(item, SchItem::Sheet(_))) {
-        return Err(CommandError::Refused(NESTED.to_string()));
-    }
-    let design = commit.design();
-    let current = current_path(design, doc, placement.page.as_deref())?;
-    let taken: BTreeSet<Kiid> = design.documents().into_iter().flat_map(|other| design.reader_ids(other)).collect();
-    replace_duplicate_ids(&mut loaded.items, &taken);
-
-    let grouped: BTreeSet<Kiid> = loaded
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            SchItem::Group(group) => Some(group.members.clone()),
-            _ => None,
-        })
-        .flatten()
-        .collect();
-    let top: Vec<Kiid> = loaded.items.iter().map(SchItem::uuid).filter(|id| !grouped.contains(id)).collect();
-    if let Some(at) = placement.at {
-        let target = super::super::sch_create::point_iu("at", at)?;
-        if let Some(anchor) = design_block_anchor(&loaded.items, &loaded) {
-            let delta = V2::new(target.x - anchor.x, target.y - anchor.y);
-            for item in loaded.items.iter_mut().filter(|item| !matches!(item, SchItem::Group(_))) {
-                sch_item::move_item(item, delta);
-            }
-        }
-    }
-    let auto_annotate = !placement.keep_annotations && placement.auto_annotate;
-    if !placement.keep_annotations && !auto_annotate {
-        for item in &mut loaded.items {
-            if let SchItem::Symbol(symbol) = item {
-                clear_annotation(symbol, Some(&current), false);
-            }
-        }
-    }
-    for item in &loaded.items {
-        if let SchItem::Symbol(symbol) = item {
-            let name = symbol.sch_symbol_library_name();
-            if let Some(lib_symbol) = loaded.lib_symbols.get(&name) {
-                commit.insert_lib_symbol(doc, &name, lib_symbol.clone())?;
-            }
-        }
-    }
-    for item in std::mem::take(&mut loaded.items) {
-        commit.add(doc, Item::Sch(item))?;
-    }
-    let mut selected = top.clone();
-    if placement.place_as_group && !top.is_empty() {
-        let name = unique_group_name(&group_names(commit.design(), doc), &block.lib_id.item_name);
-        let group = Group { name, uuid: Kiid::random(), design_block: Some(block.lib_id.clone()), members: top };
-        selected = vec![group.uuid];
-        commit.add(doc, Item::Sch(SchItem::Group(group)))?;
-    }
-    if selected.is_empty() {
-        return Ok(());
-    }
-    annotate_placed(commit, doc, &current, &selected, auto_annotate)
-}
-
-/// The annotation after a placement: the new symbols numbered with reset, the non-power ones only when the automatic
-/// annotation applies.
-fn annotate_placed(commit: &mut Commit, doc: DocId, current: &KiidPath, selected: &[Kiid], auto_annotate: bool) -> Result<(), CommandError> {
-    let document = commit.design().name(doc);
-    let page = commit.design().schematic().hierarchy.iter().find(|path| path.path == *current).map(|path| path.page_number.clone());
-    let ids: Vec<String> = selected.iter().map(Kiid::to_string).collect();
-    let call = json!({ "scope": "selection", "document": document, "page": page, "ids": ids, "reset": true });
-    let args = Args::parse(sch_annotate::ANNOTATE.args, &call)?;
-    if auto_annotate {
-        sch_annotate::annotate_filtered(commit, &args, SymbolFilter::NonPower)?;
-    }
-    sch_annotate::annotate_filtered(commit, &args, SymbolFilter::Power)
+    sch_import::place_contents(commit, &file, placement, Source::Block(&block.lib_id))
 }
 
 /// `UniqueSheetName`: the base name, else the base name with the first number that no sheet of the screen uses, in
@@ -627,67 +438,27 @@ fn place_as_sheet(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     let id = parse_block_id(args, "block")?;
     let block = super::linked_block(commit, &id)?;
     let doc = commit.design().document(args.text("document"))?;
-    let DocId::Screen(parent) = doc else {
+    if !matches!(doc, DocId::Screen(_)) {
         return Err(CommandError::argument("document", "a sheet from a design block goes on a schematic document".to_string()));
-    };
+    }
     let source = block.schematic_file.clone().unwrap_or_default();
-    if !source.is_file() {
-        return Err(CommandError::Refused(format!("File '{}' does not exist.", source.display())));
-    }
     let placement = super::placement(args, doc);
-    let design = commit.design();
-    let current = current_path(design, doc, placement.page.as_deref())?;
-    let name = match args.opt_text("name") {
-        Some(name) => name.to_string(),
-        None => unique_sheet_name(design, doc, &id.item_name),
+    let sheet = FileSheet {
+        doc,
+        page: placement.page.as_deref(),
+        source_file: &source,
+        name: args.opt_text("name").map_or_else(|| unique_sheet_name(commit.design(), doc, &id.item_name), str::to_string),
+        file_name: args.opt_text("file").map_or_else(|| format!("{}.kicad_sch", file_stem(&source.to_string_lossy())), str::to_string),
+        at: args.point("at"),
+        size: args.point("size"),
+        fields: &block.fields,
     };
-    let file_name = match args.opt_text("file") {
-        Some(file) => file.replace('\\', "/"),
-        None => format!("{}.kicad_sch", file_stem(&source.to_string_lossy())),
-    };
-    if !file_name.ends_with(".kicad_sch") || file_name.trim().len() <= ".kicad_sch".len() {
-        return Err(CommandError::argument("file", format!("{file_name:?} does not end in .kicad_sch")));
-    }
-    let position = super::super::sch_create::point_iu("at", args.point("at"))?;
-    let size = super::super::sch_create::point_iu("size", args.point("size"))?;
-    if size.x <= 0 || size.y <= 0 {
-        return Err(CommandError::argument("size", "the width and the height are positive".to_string()));
-    }
-    let parent_dir = design.schematic().screens[parent].file.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-    let absolute = crate::sch::hierarchy::normalize(&parent_dir.join(&file_name));
-    if design.schematic().screens.iter().any(|screen| screen.file == absolute) || absolute.exists() {
-        return Err(CommandError::Refused(format!("'{}' already exists.", file_name.rsplit('/').next().unwrap_or(&file_name))));
-    }
-    let text = std::fs::read_to_string(&source).map_err(|_| CommandError::Refused(format!("Error loading schematic '{}'.", source.display())))?;
-    let mut loaded =
-        crate::sch::parse_schematic(&text).map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", source.display())))?;
-    if loaded.items.iter().any(|item| matches!(item, SchItem::Sheet(_))) {
-        return Err(CommandError::Refused(NESTED.to_string()));
-    }
-    let taken: BTreeSet<Kiid> = design.documents().into_iter().flat_map(|other| design.reader_ids(other)).collect();
-    replace_duplicate_ids(&mut loaded.items, &taken);
-    let sheet = super::super::sch_create::new_sheet(design, doc, &name, &file_name, position, size, &block.fields);
-    let sheet_id = sheet.uuid;
-    commit.stage_files(vec![FileOp::Write { path: absolute.clone(), text }]);
-    commit.new_screen(absolute, loaded);
-    commit.add(doc, Item::Sch(SchItem::Sheet(sheet)))?;
-    super::super::sch_create::add_new_symbol_instances(commit, sheet_id)?;
-    annotate_placed(commit, doc, &current, &[sheet_id], placement.auto_annotate && !placement.keep_annotations)?;
+    let (sheet_id, current) = sch_import::draw_sheet_from_file(commit, &sheet, Source::Block(&id))?;
+    sch_import::annotate_placed(commit, doc, &current, &[sheet_id], placement.auto_annotate && !placement.keep_annotations, true)?;
     if placement.place_as_group {
         let name = unique_group_name(&group_names(commit.design(), doc), &id.item_name);
         let group = Group { name, uuid: Kiid::random(), design_block: Some(id.clone()), members: vec![sheet_id] };
         commit.add(doc, Item::Sch(SchItem::Group(group)))?;
     }
     Ok(())
-}
-
-/// The sheet path that the placement works on: the page that `page` names, else the first sheet of the document.
-fn current_path(design: &Design, doc: DocId, page: Option<&str>) -> Result<KiidPath, CommandError> {
-    let DocId::Screen(screen) = doc else { unreachable!("a schematic document") };
-    let mut paths = design.schematic().hierarchy.iter().filter(|path| path.screen == screen);
-    let found = match page {
-        Some(page) => paths.find(|path| path.page_number == page),
-        None => paths.next(),
-    };
-    found.map(|path| path.path.clone()).ok_or_else(|| CommandError::argument("page", "no sheet of the document has that page number".to_string()))
 }

@@ -68,6 +68,12 @@ pub(super) const SYMBOL_RENAME_FIELD: CommandDef = CommandDef {
     args: &[
         ArgDef::new("from", ArgKind::Text, "The column's field name.").required(),
         ArgDef::new("to", ArgKind::Text, "The new field name.").required(),
+        ArgDef::new(
+            "keep_empty",
+            ArgKind::Bool,
+            "Give the new name to the empty fields of the old name too, as a column that the user added in the dialog does; else an empty field goes with the old name.",
+        )
+        .default("false"),
     ],
     kicad_actions: &[],
     run: symbol_rename_field,
@@ -302,7 +308,8 @@ fn symbol_rename_field(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     new_column(commit.design(), "to", to)?;
     apply_columns(commit, |design, symbol| {
         let value = store_value(symbol, from);
-        apply_data(design, symbol, to, &value, false);
+        let had_it = symbol.fields.iter().any(|field| field.display_name() == from);
+        apply_data(design, symbol, to, &value, args.bool("keep_empty") && had_it);
         symbol.fields.retain(|field| field.id.is_mandatory() || field.private || field.name != from);
     })
 }

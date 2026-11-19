@@ -35,7 +35,7 @@ Merged in the brief's order, each with `git merge --no-ff`:
   the board's `GetMaxError()`). Callers in the zone filler, `pcb_snap.rs` and the VRML exporter pass
   `board.design.max_error`.
 
-### Duplicates left for round 1 (same KiCad function, two ports in this lane)
+### Duplicates left for round 1 (same KiCad function, two ports in this lane; the text one is solved, see "One port of `PCB_TEXT::TransformTextToPolySet`" under Reports)
 
 - `pcb/dimension_geom.rs` (fab-export) and `pcb/plot/dimension_shapes.rs` (board-plot): `updateGeometry`. Keep
   `dimension_geom.rs`, with board-plot's all-outlines `segPolyIntersection`.
@@ -208,7 +208,7 @@ Round 2. The scopes `plot-2`, `fab-export`, `board-plot`, `barcode`, `cli-jobs`,
 
 ## Next three steps
 
-1. `cli-jobs`: read "Remaining" and "Not done" in `docs/progress/cli-jobs.md` and take the open item that has a KiCad oracle.
+1. `cli-jobs`: the open items of "Not done" in `docs/progress/cli-jobs.md` have no KiCad oracle or no corpus case (checked 2026-11-19: the rule-area flags and the `-D` overrides of the BOM and netlist jobs). Look for a gate that is not at its target.
 2. `plot-2`, `board-plot`: the files that still differ in the gates of the last reports (`plot.md`, `board-plot.md`).
 3. `fab-export`: `Rule areas` flags for the BOM and the other items in "Not done".
 
@@ -240,6 +240,10 @@ passed; plot-2 slice, head `bf000b86`.
 ## Reports
 
 Newest first.
+
+### One port of `PCB_TEXT::TransformTextToPolySet`, 2026-11-19 18:45
+
+`pcb/text_polygons.rs` had a second port that KiCad's behaviour does not match: it drew the render cache of the file (KiCad's parser always clears it) and appended only the outline of each glyph polygon, so the inside of an "O" was filled. It now calls `pcb/plot/brditems_text.rs::rendered_text_shape`, the plotter's port (fresh glyphs, one outline per triangle of the triangulation, `Simplify` after). The callers are the zone-free paths of DRC (`solder_mask`), IPC-2581, ODB++, VRML, the footprint hull, the 3D viewer and the point selection. Gates on the release build of this commit, all as before the change: `drc-compare` 301 equal, 0 different, 6 without oracle, 0 errors (24,029 markers; `D:/kelvin/output/drc-compare.log`); `fab-export-compare` IPC-2581 130 equal, 0 different, ODB++ 129 equal, 0 different (`D:/kelvin/output/compare-ipc2581.log`, `compare-odb.log`); `model3d-compare vrml` 10 of 10 equal and byte-identical; `render3d-compare` 60 pictures, 60 within 2 %, largest colour difference 31.3. No gate number moved, so the gates do not prove the glyph-hole fix; the proof is the source (`pcb_text.cpp` 654 to 660: one triangle per callback) and the board-plot gate, which has used this code since round 1.
 
 ### Specctra slice, 2026-11-19 18:10
 

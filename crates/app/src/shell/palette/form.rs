@@ -598,7 +598,7 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, c: &Colors) -> El {
         Input::Choice(chosen) => choice_field(field, index, *chosen, c).grow(1.0).min_w(0.0),
         Input::Toggle(on) => toggle_field(field, index, *on, c),
     };
-    let mut label = el().w(DIALOG_LABEL_W).child(text(field.label).font(ty::LABEL).color(c.ink).wrap());
+    let mut label = el().w(DIALOG_LABEL_W).child(text(field.label).font(ty::LABEL).color(c.ink).w_full().wrap());
     if !help.is_empty() {
         label = label.help(help);
     }

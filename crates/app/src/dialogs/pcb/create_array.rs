@@ -27,7 +27,7 @@ static CONTROLS: [Control; 20] = [
     Control::new(ArgDef::new("offset_y", ArgKind::Integer, LENGTH).default("0"), "Vertical offset", SPACING)
         .help("Offset added to the next column position"),
     Control::new(ArgDef::new("stagger", ArgKind::Integer, "").default("1"), "Stagger", STAGGER).help("Value -1,  0 or 1 disable this option."),
-    Control::new(ArgDef::new("stagger_along", ArgKind::Text, "").values(&["rows", "columns"]).default("\"rows\""), "Stagger", STAGGER)
+    Control::new(ArgDef::new("stagger_along", ArgKind::Text, "").values(&["rows", "columns"]).default("\"rows\""), "Stagger along", STAGGER)
         .choices(&["Rows", "Columns"]),
     Control::new(ArgDef::new("position", ArgKind::Text, "").values(&["in_place", "centred"]).default("\"centred\""), "Position", POSITION)
         .choices(&["Source items remain in place", "Centre on source items"]),

@@ -4,7 +4,7 @@ Brief: `docs/briefs/lane-views.md`. Branch `t3/views-lane-implementation`. Build
 
 ## Round
 
-Round 0 (step 0) is done and reported as "lane base". Round 1 is in work: `3d-model` slice 3, `3d-viewer` slice 1, `sch-scene-2` slice 2 and `gerbview-ui` slice 2 are done; `drawing-sheet-editor` is next.
+Round 0 (step 0) is done and reported as "lane base". Round 1 is in work: `3d-model` slice 3, `3d-viewer` slice 1, `sch-scene-2` slice 2, `gerbview-ui` slice 2 and `drawing-sheet-editor` slice 2 are done; `calculator-ui` is next.
 
 ## Lane base (2026-11-18)
 
@@ -55,16 +55,23 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
 - `gerbview-ui` slice 2: done. Sketch modes, D code labels with KiCad's level of detail, Flip Gerber View (a compositor
   mirror), job and zip open commands, Show Source, undoable clears, the display checks in the search, and the reader's
   `%TD*%` fix. 38 snapshots judged (`docs/progress/gerbview-ui.md`, section "Slice 2").
+- `drawing-sheet-editor` slice 2: done. Draw Lines, Draw Rectangles, Draw Text and Place Bitmaps, Move (key M and a
+  drag on the selection), the point editor of lines and rectangles, the grid snap with the page layout editor's grid
+  list, the tool strip, and the Colours list. The tools are ported in the editor because `app-tools` is not on
+  `dev-next`. Engine, CLI and xtask tests 1,331 passed, 0 failed, 2 ignored; app 36 passed. 24 snapshots judged (`docs/progress/drawing-sheet-editor.md`, section "Slice 2"). Open:
+  clipboard (needs the common actions of lanes `board` and `schematic`), the launch from the project, user colour
+  files.
 
 ## Next three steps
 
-1. `drawing-sheet-editor` slice 2.
-2. `calculator-ui`.
-3. Round 2: `3d-model` and `3d-viewer` slice 2 (models), then `sch-scene-2` group boxes and `gerbview-ui` page limits.
+1. `calculator-ui`: its next slice.
+2. Round 2: `3d-model` and `3d-viewer` slice 2 (models).
+3. Round 2: `sch-scene-2` group boxes, `gerbview-ui` page limits, `drawing-sheet-editor` clipboard when the common
+   actions exist.
 
 ## Last report
 
-"gerbview-ui slice 2", 2026-11-19, head of the commit that holds this line (code at `726bb437`, dev-next `8ec3e9ef`
-merged): engine, CLI and xtask tests 1331 passed, 0 failed, 2 ignored; app 35 passed; `fab-parse` 833 files, 0 messages,
-0 panics. Before it: "sch-scene-2 slice 2", head `2c986b90`; "merged dev-next", head `943305f0`; "3d-viewer slice 1",
+"drawing-sheet-editor slice 2", 2026-11-19, head of the commit that holds this line (code at `3075f158`, dev-next
+`8ec3e9ef` merged): engine, CLI and xtask tests 1,331 passed, 0 failed, 2 ignored; app 36 passed; 24 snapshots judged.
+Before it: "gerbview-ui slice 2", head `20b9aec7`; "sch-scene-2 slice 2", head `2c986b90`; "merged dev-next", head `943305f0`; "3d-viewer slice 1",
 head `0f5d9bfb`; "3d-model slice 3", head `17ac44e7`.

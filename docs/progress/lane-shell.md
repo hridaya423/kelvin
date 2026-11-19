@@ -6,6 +6,16 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-19 17:20, dialogs-sch slice 2: Symbol Properties in the inspector
+
+- Head `7407fc67`; `dev-next` `37535aad` merged in `fd5a4c21` (one conflict, `engine/src/sch/mod.rs`: both module lines kept).
+- Decision and per-function table: `docs/progress/dialogs-sch.md`, "Slice 2". No dialog: the inspector holds the functions of `dialog_symbol_properties`. New: the "Pins" group (the pin table, read-only, in `PIN_NUMBERS::Compare` order, ported in `engine/src/sch/pin_numbers.rs`), the buttons "Update from library" (`symbol.update`, no confirmation, one undo step) and "Change symbol…" (the palette form of `symbol.update`). `erc::describe::pin_shape_text` is now `pub` (one word, lane schematic's file).
+- Tests, release profile: `kelvin-app` 99 passed, 0 failed (89 before the slice, 8 more from `dev-next`'s checks work, 1 mine, 1 fixed); engine `sch::pin_numbers` 1 passed. A test of lane checks, `a_saved_report_is_the_report_of_the_checker_in_the_format_of_the_file`, failed once: the report's first line holds a time stamp that the test's mask did not cover, and the two reports straddled a second. I added `!l.starts_with("ERC report (")` to the mask in `shell/checks/edit_tests.rs`; lane checks should keep it. `cargo check -p kelvin-app --all-targets`: clean but for the two known warnings.
+- Gate 4, judged: `D:/kelvin/snaps/dialogs-sch/s2-inspect-symbol.png`, `s2-2x-inspect-symbol.png`, `strip-s2-pins.png`.
+- Ledger: `Symbol Properties` in `docs/parity/11-dialogs.md`: partial (open items in the note).
+- Needs of lane schematic: see `## For the orchestrator`.
+- Next: dialogs-sch slice 3, `dialog_symbol_fields_table` (engine query on `jobs::bom_model::DataModel` with the scope of `RebuildRows`, then the table in the app).
+
 ### 2026-11-19 16:42, takeover by a new agent (Claude Sonnet 5.5, `claude-sonnet-5-5`)
 
 - Branch `t3/shell-symbol-properties`. `git merge --no-ff t3/shell-lane-implementation` (head `24d1ba23`, 3 commits not on `dev`) in `dd2053b0`: one conflict, in `shell/mod.rs` `poll` (the footprint reveal from `dev` and the inspector focus of the old lane): both lines kept. No other conflict.
@@ -109,6 +119,10 @@ The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a que
 ## For the orchestrator
 
 Needs of other lanes, and decisions to check.
+
+- Need of lane schematic (2026-11-19, `dialog_symbol_properties`): (1) a command that sets the alternate of a placed pin (`SCH_PIN::SetAlt`, then `SyncOtherUnits`); (2) a command that adds, deletes and reorders the fields of one symbol and sets a field's text attributes (`TransferDataFromWindow`); (3) the simulation model parameters as a query and a command. Until then the inspector shows the pin table read-only and the fields' text only.
+- Order of lane interchange (the orchestrator, 2026-11-19 16:58), done after `dialog_symbol_fields_table`: File > Import > Non-KiCad Schematic through `import::cadstar::sch_load::load_schematic_file` and `import::eagle::sch_io_eagle::load_schematic_file`, as `SCH_EDIT_FRAME::importFile` does after the load.
+- Decision accepted by the orchestrator (2026-11-19 16:58): the `eeschema.json` write at dialog close stays; it moves to an exit hook when the app has one.
 
 - Decision to check (2026-11-19): Kelvin writes `eeschema.json` when the Annotate or Find dialog closes; KiCad writes it when the schematic editor closes (`SaveSettings`). Kelvin has one window and no exit hook, so a dialog's close is the moment its values are known.
 

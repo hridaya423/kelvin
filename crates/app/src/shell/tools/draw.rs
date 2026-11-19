@@ -329,7 +329,6 @@ fn tool_action(s: &mut State, a: Action) -> bool {
     true
 }
 
-/// The tool name, the line width and what the next click does, for the status strip, which shows the active layer at its left.
 pub fn status(s: &State, d: &Draw) -> String {
     let name = s.keymap.binding(d.kind.action()).name.clone();
     let Some((_, width)) = self::layer(s, d) else { return name };
@@ -345,7 +344,6 @@ pub fn status(s: &State, d: &Draw) -> String {
     format!("{name} · {width} · {next}")
 }
 
-/// A preview stroke over a dark halo, so that it reads over copper of its own colour.
 fn halo_stroke(shape: Shape, points: Vec<[f32; 2]>, closed: bool, width: f32, ink: rune::Color, halo: rune::Color) -> Shape {
     shape.stroke_with(points.clone(), closed, width + 4.0, LineCap::Round, halo).stroke_with(points, closed, width, LineCap::Round, ink)
 }

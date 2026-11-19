@@ -400,8 +400,6 @@ impl RouterTool {
         });
     }
 
-    /// `TrackWidthInc`, `TrackWidthDec`, `ViaSizeInc` and `ViaSizeDec` with the routing tool active: steps the width or
-    /// via size choice, then `onTrackViaSizeChanged`.
     pub fn step_sizes(&mut self, via: bool, forward: bool) -> String {
         self.with(|iface, router, state| {
             let routing_track = router.get_state() == RouterState::RouteTrack;
@@ -415,8 +413,6 @@ impl RouterTool {
         })
     }
 
-    /// The head as it would be fixed now: whether it reaches the last end point and, if not, where it stops and what
-    /// blocks it.
     pub fn head_failure(&mut self) -> Option<RouteFailure> {
         self.with(|_, router, state| {
             let trace = router.placer_mut()?.traces();

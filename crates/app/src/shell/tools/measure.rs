@@ -16,7 +16,6 @@ use super::grid::{self, Anchor, Snapper};
 use super::{screen, world};
 use crate::theme::text as ty;
 
-/// KiCad's label is the Greek letter theta, which the embedded mono font lacks.
 pub(super) const ANGLE: &str = "angle";
 const MAX_TICK_DENSITY: f64 = 10.0;
 const MID_TICK_LENGTH_FACTOR: f64 = 1.5;

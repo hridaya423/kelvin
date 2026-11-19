@@ -379,9 +379,6 @@ impl SizeChoice {
         self.set_track_width_index(index);
     }
 
-    /// `BOARD_EDITOR_CONTROL::TrackWidthInc` and `TrackWidthDec` with the routing tool active: the next or previous width
-    /// of the list, wrapping around. While a track is routed from a connected width that has not been overridden, the
-    /// first press only takes over the width that the route has.
     pub fn step_track_width(&mut self, forward: bool, routing_track: bool) {
         let mut index = self.track_width_index as i64;
         if routing_track && self.use_connected_track_width && !self.temp_override_track_width {
@@ -399,8 +396,6 @@ impl SizeChoice {
         self.set_track_width_index(index.max(0) as usize);
     }
 
-    /// `BOARD_EDITOR_CONTROL::ViaSizeInc` and `ViaSizeDec` with a tool on the stack: the next or previous via size of
-    /// the list, wrapping around.
     pub fn step_via_size(&mut self, forward: bool) {
         let len = self.via_dimensions.len() as i64;
         let mut index = 0;
@@ -418,8 +413,6 @@ impl SizeChoice {
         self.set_via_size_index(index as usize);
     }
 
-    /// The track width and via size that the choice names, for the message after a size key: an entry 0 of a list is
-    /// the net class value.
     pub fn describe(&self) -> String {
         let mm = |iu: i32| (f64::from(iu) / 1e6).to_string();
         let track = match self.track_widths.get(self.track_width_index) {
@@ -435,7 +428,6 @@ impl SizeChoice {
         format!("Track {track}, via {via}")
     }
 
-    /// A via size of the size menu (`ID_POPUP_PCB_SELECT_VIASIZE1` and the next ones).
     pub fn choose_via_size(&mut self, index: usize) {
         self.use_custom_track_via = false;
         self.set_via_size_index(index);

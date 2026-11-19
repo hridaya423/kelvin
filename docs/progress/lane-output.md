@@ -188,25 +188,22 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1, fab-export slice. Gates on the release build o7 of `e692abcb` (`fab-export.md`, "Gates on the lane head"):
-drill 317, pos 269, ipcd356 46, gencad 90, stats 91, ipc2581 130, odb 129 equal, 0 different, 0 KiCad failed.
-Found: the drill map (`--generate-map`) is not ported and writes no file; `01-cli` 12 and `08-formats` 63 are
-`partial` with that reason. HPGL (`01-cli` 41): KiCad 10 refuses the command (`command_sch_export_plot.cpp` 129 to
-133); unit test `sch_export_hpgl_is_refused_before_the_input_is_checked`.
+Round 1, drill map slice (`aa76b1bd`): `pcb/export/gendrill_map.rs` ports `CreateMapFilesSet`, `genDrillMapFile` and
+`plotDrillMarks`. Drill gate on the release build o8: 581 equal, 0 different, 0 KiCad failed on 44 boards; the six map
+cases are 44 of 44 each (`fab-export.md`, "Drill map"). `01-cli` 12 and `08-formats` 63 are `done`.
 
-Orchestrator 04:42: the Specctra conversion (DSN export and SES import, `pcbnew/specctra_import_export/`) is a new
-slice of this lane, after fab-export. Oracle: `D:/KiCad/bin/python.exe` with `pcbnew.ExportSpecctraDSN` and
-`pcbnew.ImportSpecctraSES`, in the gate script only, on a private copy, with a timeout, one KiCad process at a time.
+Orchestrator 04:42 and 05:10: the Specctra conversion (DSN export, then SES import, `pcbnew/specctra_import_export/`)
+is the next slice. Oracle: `D:/KiCad/bin/python.exe` with `pcbnew.ExportSpecctraDSN` and `pcbnew.ImportSpecctraSES`,
+in the gate script only, on a private copy, with a timeout, one KiCad process at a time.
 
 ## Next three steps
 
-1. Port the drill map (`CreateMapFilesSet`, `genDrillMapFile`, `plotDrillMarks`) on the board-plot plotters; add
-   `--generate-map` cases in each map format to `fab-export-compare`, run `fab-export-oracle drill`, then the gate.
-2. Specctra slice: port `specctra_export.cpp` (`ExportBoardToSpecctraFile`, `FromBOARD`, `makePADSTACK`, `makeIMAGE`,
-   `makeVia`, `fillBOUNDARY`, `exportNETCLASS`, `buildLayerMaps`) against the oracle `D:/kelvin/oracle/specctra/dsn`
-   (17 demos) and `dsn-qa` (3); then `specctra_import.cpp` with sessions built from those DSN files.
-3. Each slice: `git merge dev-next`, the cleanup of the build directory when `Cargo.lock` changed, the tests, the
-   parity rows, the report.
+1. Specctra DSN export: port `specctra_export.cpp` (`ExportBoardToSpecctraFile`, `FromBOARD`, `makePADSTACK`,
+   `makeIMAGE`, `makeVia`, `fillBOUNDARY`, `exportNETCLASS`, `FlipFOOTPRINTs`) and `buildLayerMaps` into
+   `crates/engine/src/specctra/`, against the oracle `D:/kelvin/oracle/specctra/dsn` (17 demos) and `dsn-qa` (3).
+2. A gate `cargo xtask specctra-compare` (export every oracle board, compare with the `pcb` path line masked).
+3. SES import (`specctra_import.cpp`): sessions built from the oracle DSN files, imported by KiCad's Python and by
+   Kelvin, saved boards compared.
 
 ## Last report
 

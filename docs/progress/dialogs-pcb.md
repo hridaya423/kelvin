@@ -11,6 +11,31 @@ A KiCad dialog that sets the arguments of one engine command is a palette form w
 - The palette form (`shell/palette/form.rs`) holds the controls as its fields, previews the call with `Engine::preview_batch` after each edit, shows an argument error at its control, and applies with Enter as one transaction.
 - Remembered state: `DIALOG_SHIM::SaveControlState` keeps every control value in `kicad_common.json`, key `dialog.controls`, under the dialog's title. Kelvin keeps its values there under the same title, one entry per control name (a length as its value in nanometres, as `UNIT_BINDER` stores it, so that it survives a change of units). A headless run reads and writes nothing.
 
+## Slice 1
+
+- `crates/app/src/dialogs/mod.rs` (`Dialog`, `Control`, `open`, `remember`, the `dialog.controls` merge), `dialogs/pcb.rs` and one file per dialog: `pcb/move_exact.rs`, `pcb/create_array.rs`, `pcb/outset.rs`.
+- The palette form (`shell/palette/form.rs`) has a dialog mode: `Form::of_dialog`, `values`, `saved`, `restore`, `fill_length`, `fill_number`, `choose`; KiCad's labels beside the controls, the static boxes as section titles, KiCad's tooltips as hover help, the error under its control. A tall dialog scrolls inside the window. A text that does not convert shows "The text is not a length." or "The text is not a number." at its control; the engine's argument errors show at the control that `Dialog::control` names.
+- Keys: `pcbnew.InteractiveEdit.moveExact` (shift+m), `pcbnew.Array.createArray` (mod+t), `pcbnew.Convert.outsetItems` (no key), board view only. Without a selection, a toast says "Select the items first.". The palette lists the action rows; it hides the engine row of a command that has a dialog, and the engine row opens the dialog where it is reached (context menu, agent).
+- Move Item: Move X and Move Y, or Distance and Angle with "Use polar coordinates" (`OnPolarChanged` turns the values over, `GetTranslationInIU` gives `r cos q, r sin q` with `EDA_ANGLE`'s cosine and sine), Rotate, the rotation anchor (first value by the selection count, as `EDIT_TOOL::MoveExact`), KiCad's `m_hash_key` (`Move Item|with_selection|pcb_editor`).
+- Create Array: the Grid Array and Circular Array tabs as a choice; KiCad's first values of `CREATE_ARRAY_DIALOG_ENTRIES`; Full circle sends the angle 0 (`calculateCircularArrayProperties` spreads the items over the circle); Item Source and Footprint Annotation. The pad numbering panels belong to the footprint editor and are not shown, as in the board editor.
+- Outset Items: the board editor's first values of `CONVERT_TOOL::OutsetItems`; Grid size shows while rounding is on, Layer while item layers are not copied; "Line width must be a positive value." as `TransferDataFromWindow` says it.
+- Tests (`shell/dialog_tests.rs`): `move_item_turns_polar_coordinates_into_the_offset_and_remembers_its_values`, `create_array_sends_the_open_tab_and_a_full_circle_sends_the_angle_zero`, `outset_refuses_a_line_width_that_is_not_positive_and_rounds_only_when_asked`, `a_save_keeps_the_other_dialogs_and_replaces_the_controls_it_names`.
+- Snapshots (`D:/kelvin/snaps/dialogs-pcb/`, judged): `pic-move-exact.png`, `pic-move-exact-polar.png`, `pic-move-exact-error.png`, `pic-create-array.png`, `pic-create-array-circular.png`, `pic-create-array-error.png`, `pic-outset.png` (U1 and U2 are footprints, so the engine's refusal "KiCad is unable to outset the selected items" shows in the footer), `pic-outset-error.png`.
+
+Decisions:
+
+- A dialog is the palette form, not a window of its own: one sheet, Enter applies, Escape closes, the preview shows the change before it applies. A dialog closes the palette; a command form returns to the list.
+- Labels drop KiCad's trailing colon. The rotation anchor shows all three anchors that the engine has; KiCad shows the item anchor or the selection centre, not both. The radio pairs of Create Array are choices with a label that names them.
+- A value that the dialog computes (polar conversion) keeps six decimals, so that a round trip gives the same nanometres.
+- KiCad's Reset buttons are left out: an empty field takes the first value.
+- The remembered state is kept for the session and written to `kicad_common.json` when the dialog closes, as `SaveControlState` does on every close. Tests and headless runs write nothing.
+
+Open in slice 1's dialogs:
+
+- Move Item: "Rotate around local coordinates origin" (Kelvin has no local origin yet).
+- Create Array: "Select Point..." and "Select Item..." pick the centre on the canvas.
+- Outset Items: the layer is a text field, not KiCad's layer list; "Layer Default"; the preset and recent values of the outset, width and grid fields.
+
 ## Placement of each KiCad dialog
 
 Rule of the design bar: a property changes in the inspector or in place on the canvas; a dialog is for a task with its own flow; no dialog opens above another one.

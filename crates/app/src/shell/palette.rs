@@ -674,7 +674,7 @@ mod tests {
 
     use super::super::keymap::Action;
     use super::super::{State, View};
-    use super::{COMMANDS, Target, fuzzy, hits};
+    use super::{COMMANDS, Dialog, Target, fuzzy, hits};
 
     fn finds(s: &mut State, label: &str, target: &Target) -> bool {
         s.ui.query = TextEdit::new(&format!(">{label}"));
@@ -685,7 +685,13 @@ mod tests {
     fn every_command_and_handled_action_is_reachable() {
         let mut s = State::blank();
         let rows: Vec<(String, Target)> = s.keymap.binds.iter().map(|b| (b.name.clone(), Target::Command(b.action))).collect();
-        let commands = COMMANDS.iter().flat_map(|def| [(def.title.to_owned(), Target::Engine(def.name)), (def.name.to_owned(), Target::Engine(def.name))]);
+        let commands = COMMANDS
+            .iter()
+            .filter(|def| Dialog::of_command(def.name).is_none())
+            .flat_map(|def| [(def.title.to_owned(), Target::Engine(def.name)), (def.name.to_owned(), Target::Engine(def.name))]);
+        for dialog in crate::dialogs::pcb::DIALOGS {
+            assert!(s.keymap.binds.iter().any(|b| b.command == Some(dialog.command)), "{} has no action row", dialog.title);
+        }
         for (label, target) in rows.into_iter().chain(commands) {
             let reached = [(View::Board, false), (View::Schematic, false), (View::Board, true)].into_iter().any(|(view, manager)| {
                 s.ui.view = view;

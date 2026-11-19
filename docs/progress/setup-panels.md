@@ -21,9 +21,10 @@ Setup pages) is in progress: Every page of KiCad's Schematic Setup except Embedd
   - `Picker::BoardSettings` holds the board's layer table, enabled layers, copper count, `setup` section and plot
     parameters (`design::BoardSettings`). `Commit::edit_board_settings` records the first state of a commit. The diff
     names it `ItemChange { document: <board>, id: "setup", kind: "settings" }`; save writes the board.
-  - `Picker::Rules` holds the other text of the `.kicad_dru` file. `custom_rules.set` stages the text; `Engine::apply`
-    writes the file when the transaction succeeds, as KiCad writes it when Board Setup closes, and undo and redo write
-    the other text back (or remove the file). A preview does not write it.
+  - Custom rules (since the merge of `dev-next` `72dbd027`): `custom_rules.set` changes `Design::drc_rules`, the
+    text that the DRC rule editor of lane checks edits with `drc_rules.set` (`Commit::set_drc_rules`, `Picker::DrcRules`).
+    The save writes the `.kicad_dru` file; undo and redo swap the text. The setup query reads the text in memory. KiCad
+    writes the file when Board Setup closes; Kelvin writes it at the save, so that the two editors share one text.
 - Engine commands (rows of `COMMANDS`; the query `setup {page}` returns each page in the form that its command takes):
   - Slice 1: `text_variables.set`, `net_classes.set`, `drc_severities.set`, `erc_severities.set`, `constraints.set`,
     `predefined_sizes.set`.

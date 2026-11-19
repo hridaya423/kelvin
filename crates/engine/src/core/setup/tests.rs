@@ -226,19 +226,20 @@ fn component_classes_name_repeated_conditions_and_refuse_a_rule_that_does_not_co
 }
 
 #[test]
-fn custom_rules_write_the_file_at_once_and_undo_takes_it_away() {
+fn custom_rules_change_the_rules_text_that_the_save_writes() {
     let Some((mut engine, pro, _)) = open_copy("pic_programmer", "rules") else { return };
     let dru = pro.with_extension("kicad_dru");
-    let page = engine.query("setup", &json!({ "page": "custom_rules" })).unwrap();
-    assert_eq!(page, json!({ "text": "(version 1)\n", "exists": false }));
+    let page = || json!({ "page": "custom_rules" });
+    assert_eq!(engine.query("setup", &page()).unwrap(), json!({ "text": "(version 1)\n", "exists": false }));
     let text = "(version 1)\n(rule \"wide\" (condition \"A.NetClass == 'POWER'\") (constraint track_width (min 0.4mm)))\n";
     let applied = engine.apply_batch(&[Call { command: "custom_rules.set".into(), args: json!({ "text": text }) }]).unwrap();
     assert_eq!(applied.diff.modified.iter().map(|c| (c.document.as_str(), c.id.as_str())).collect::<Vec<_>>(), [("pic_programmer.kicad_dru", "rules")]);
-    assert_eq!(std::fs::read_to_string(&dru).unwrap(), text);
-    assert!(engine.modified().is_empty());
+    assert_eq!(engine.query("setup", &page()).unwrap()["text"], text);
+    assert!(engine.drc_rules_modified() && !dru.exists());
     engine.undo().unwrap();
-    assert!(!dru.exists());
+    assert_eq!(engine.query("setup", &page()).unwrap()["exists"], false);
     engine.redo().unwrap();
+    engine.save().unwrap();
     assert_eq!(std::fs::read_to_string(&dru).unwrap(), text);
     let checked = engine.query("custom_rules.check", &json!({ "text": "(version 1)\n(rule \"x\" (constraint" })).unwrap();
     assert_eq!(checked["messages"].as_array().unwrap().last().unwrap()["severity"], "error");
@@ -248,9 +249,7 @@ fn custom_rules_write_the_file_at_once_and_undo_takes_it_away() {
 
 #[test]
 fn custom_rules_read_lines_as_wx_text_file_gives_them() {
-    let Some((engine, pro, _)) = open_copy("pic_programmer", "rules-read") else { return };
-    std::fs::write(pro.with_extension("kicad_dru"), "(version 1)\r\n(rule \u{201C}a\u{201D}\r(constraint clearance (min 1mm)))").unwrap();
-    let page = engine.query("setup", &json!({ "page": "custom_rules" })).unwrap();
+    let page = super::rules::custom_rules_page(Some("(version 1)\r\n(rule \u{201C}a\u{201D}\r(constraint clearance (min 1mm)))"));
     assert_eq!(page["text"], "(version 1)\n(rule \"a\"\n(constraint clearance (min 1mm)))\n");
 }
 

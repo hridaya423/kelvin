@@ -42,9 +42,13 @@ pub enum Event {
     Disconnected { session: u64 },
 }
 
-/// The port that `kelvin mcp --attach` connects to: `KELVIN_ATTACH_PORT`, else the default.
+/// Names the port that agents attach on. A window always listens; a headless run listens only when it is set, for the
+/// end-to-end check of `kelvin mcp --attach`.
+pub const PORT_VAR: &str = "KELVIN_ATTACH_PORT";
+
+/// The port that `kelvin mcp --attach` connects to: `PORT_VAR`, else the default.
 pub fn port() -> u16 {
-    std::env::var("KELVIN_ATTACH_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
+    std::env::var(PORT_VAR).ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
 }
 
 /// Accepts agent connections on the loopback interface. Each connection sends one JSON line per tool call,

@@ -6,9 +6,12 @@ use crate::drawing_sheet::{PageInfo, TitleBlock};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::library::{LibraryKind, LibraryManager, SymbolLibrary};
-use crate::pcb::board::{Board, BoardVariant};
+use crate::pcb::board::{Board, BoardVariant, LayerDescr};
 use crate::pcb::footprint::Footprint;
 use crate::pcb::board_connected_item::ItemRef;
+use crate::pcb::layer::Lset;
+use crate::pcb::plot::PlotParams;
+use crate::pcb::setup::DesignSettings;
 use crate::pcb::connectivity::{ConnectivityData, build_connectivity};
 use crate::sch::annotate::AnnotationSettings;
 use crate::sch::bounding_box::DrawingSettings;
@@ -22,6 +25,17 @@ use crate::sch::{LibSymbol, Schematic, SymbolLib};
 
 use super::pcb_item::{self, BoardItem, BoardRef};
 use super::{CommandError, pcb_commit, sch_item};
+
+/// What Board Setup changes in the board file: the layer table, the enabled layers, and the `setup` section with its
+/// plot parameters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoardSettings {
+    pub layers: Vec<LayerDescr>,
+    pub enabled_layers: Lset,
+    pub copper_layer_count: i32,
+    pub design: DesignSettings,
+    pub plot: PlotParams,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DocId {
@@ -215,8 +229,6 @@ pub struct Design {
     pub text_vars: BTreeMap<String, String>,
     /// The text of the board's custom rules file; None while the file does not exist.
     pub drc_rules: Option<String>,
-    /// The exclusions and rule severities of the checkers, from the project file.
-    pub checks: super::checks::CheckSettings,
     /// The project's bus aliases, which the connection graph reads with the screens' own.
     pub bus_aliases: BTreeMap<String, Vec<String>>,
     /// The schematic's drawing sheet, whose margins bound the manual field placement.
@@ -258,7 +270,6 @@ impl Design {
             text_vars: BTreeMap::new(),
             net_settings: None,
             drc_rules: None,
-            checks: Default::default(),
             bus_aliases: BTreeMap::new(),
             drawing_sheet: DrawingSheet::default_sheet(),
             libraries: Vec::new(),
@@ -825,6 +836,28 @@ impl Design {
 
     pub(super) fn swap_nets(&mut self, nets: Vec<String>) -> Vec<String> {
         std::mem::replace(&mut self.pcb_mut().nets, nets)
+    }
+
+    pub fn board_settings(&self) -> BoardSettings {
+        let board = self.pcb();
+        BoardSettings {
+            layers: board.layers.clone(),
+            enabled_layers: board.enabled_layers,
+            copper_layer_count: board.copper_layer_count,
+            design: board.design.clone(),
+            plot: board.plot_params.clone(),
+        }
+    }
+
+    pub(super) fn swap_board_settings(&mut self, settings: BoardSettings) -> BoardSettings {
+        let board = self.pcb_mut();
+        BoardSettings {
+            layers: std::mem::replace(&mut board.layers, settings.layers),
+            enabled_layers: std::mem::replace(&mut board.enabled_layers, settings.enabled_layers),
+            copper_layer_count: std::mem::replace(&mut board.copper_layer_count, settings.copper_layer_count),
+            design: std::mem::replace(&mut board.design, settings.design),
+            plot: std::mem::replace(&mut board.plot_params, settings.plot),
+        }
     }
 
     pub(super) fn swap_sch_variants(&mut self, variants: SchematicVariants) -> SchematicVariants {

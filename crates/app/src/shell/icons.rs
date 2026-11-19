@@ -32,4 +32,9 @@ glyph!(RECTANGLE, "kelvin-rectangle", r#"<rect x="2.5" y="4" width="11" height="
 glyph!(TEXT, "kelvin-text", r#"<path d="M3.5 4.5V3.5H12.5V4.5M8 3.5V12.5M6.25 12.5H9.75"/>"#);
 glyph!(IMAGE, "kelvin-image", r#"<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M2.5 11.25L6 8L9 10.75L10.75 9.25L13.5 11.5"/><circle cx="10.25" cy="5.75" r="1"/>"#);
 glyph!(ADD, "kelvin-add", r#"<path d="M8 3.5V12.5M3.5 8H12.5"/>"#);
+glyph!(REFRESH, "kelvin-refresh", r#"<path d="M12.5 8A4.5 4.5 0 1 1 11.2 4.8"/><path d="M11.6 2.4V5.2H8.8"/>"#);
+glyph!(UNARCHIVE, "kelvin-unarchive", r#"<path d="M2.5 9.5V13H13.5V9.5"/><path d="M8 10.5V3M5 5.5L8 2.5L11 5.5"/>"#);
+glyph!(MOVE_UP, "kelvin-move-up", r#"<path d="M8 12.5V3.5M4.5 7L8 3.5L11.5 7"/>"#);
+glyph!(MOVE_DOWN, "kelvin-move-down", r#"<path d="M8 3.5V12.5M4.5 9L8 12.5L11.5 9"/>"#);
 glyph!(REMOVE, "kelvin-remove", r#"<path d="M3 4.5H13M6.5 4.5V3H9.5V4.5M4.5 4.5L5.2 13H10.8L11.5 4.5"/>"#);
+glyph!(DEMO, "kelvin-demo", r#"<rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/><path d="M7 6.25L9.75 8L7 9.75Z"/>"#);

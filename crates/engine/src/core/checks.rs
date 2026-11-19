@@ -35,7 +35,7 @@ use crate::sch::project_top_level_sheets;
 
 /// The parts of the project file that the checker dialogs change: the exclusions of DRC and ERC with their comments,
 /// and the severity of each test.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CheckSettings {
     pub drc_exclusions: BTreeMap<String, String>,
     pub drc_severities: BTreeMap<DrcCode, Severity>,
@@ -94,11 +94,18 @@ fn severities_json<'a>(severities: impl Iterator<Item = (&'a str, i32)>) -> Valu
     Value::Object(severities.map(|(key, severity)| (key.to_string(), json!(name(severity)))).collect())
 }
 
-/// The project file with the check settings of the design, as the checkers read it.
 fn project_file(engine: &Engine) -> Option<ProjectFile> {
-    let mut file = engine.project.as_ref()?.file.clone();
-    engine.design().checks.write(&mut file);
-    Some(file)
+    engine.project.as_ref().map(|project| project.file.clone())
+}
+
+/// A change of the checkers' part of the project file.
+fn edit_checks(commit: &mut Commit, change: impl FnOnce(&mut CheckSettings)) -> Result<(), CommandError> {
+    commit.edit_project(|file| {
+        let mut checks = CheckSettings::load(file);
+        change(&mut checks);
+        checks.write(file);
+        Ok(())
+    })
 }
 
 const SEVERITIES: ArgDef = ArgDef::new("severities", ArgKind::Texts, "The severity filter of the dialog: any of error, warning and exclusion.")
@@ -408,17 +415,17 @@ fn severity_arg(args: &Args) -> i32 {
 /// `ID_ADD_EXCLUSION_WITH_COMMENT` of `DIALOG_DRC::OnDRCItemRClick`.
 fn drc_exclude(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let marker = drc_marker(args)?;
-    let mut checks = commit.design().checks.clone();
-    checks.drc_exclusions.insert(marker.to_string(), args.text("comment").to_string());
-    commit.set_checks(checks)
+    edit_checks(commit, |checks| {
+        checks.drc_exclusions.insert(marker.to_string(), args.text("comment").to_string());
+    })
 }
 
 /// `ID_REMOVE_EXCLUSION`.
 fn drc_include(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let marker = drc_marker(args)?;
-    let mut checks = commit.design().checks.clone();
-    checks.drc_exclusions.remove(marker);
-    commit.set_checks(checks)
+    edit_checks(commit, |checks| {
+        checks.drc_exclusions.remove(marker);
+    })
 }
 
 /// `ID_SET_SEVERITY_TO_ERROR`, `_WARNING` and `_IGNORE`, and the menu of an ignored test.
@@ -431,25 +438,25 @@ fn drc_set_severity(commit: &mut Commit, args: &Args) -> Result<(), CommandError
         RPT_SEVERITY_WARNING => Severity::Warning,
         _ => Severity::Error,
     };
-    let mut checks = commit.design().checks.clone();
-    checks.drc_severities.insert(code, severity);
-    commit.set_checks(checks)
+    edit_checks(commit, |checks| {
+        checks.drc_severities.insert(code, severity);
+    })
 }
 
 /// `ID_ADD_EXCLUSION_WITH_COMMENT` of `DIALOG_ERC::OnERCItemRClick`.
 fn erc_exclude(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let marker = erc_marker(args)?;
-    let mut checks = commit.design().checks.clone();
-    checks.erc_exclusions.insert(marker.to_string(), args.text("comment").to_string());
-    commit.set_checks(checks)
+    edit_checks(commit, |checks| {
+        checks.erc_exclusions.insert(marker.to_string(), args.text("comment").to_string());
+    })
 }
 
 /// `ID_REMOVE_EXCLUSION`.
 fn erc_include(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let marker = erc_marker(args)?;
-    let mut checks = commit.design().checks.clone();
-    checks.erc_exclusions.remove(marker);
-    commit.set_checks(checks)
+    edit_checks(commit, |checks| {
+        checks.erc_exclusions.remove(marker);
+    })
 }
 
 /// `ID_SET_SEVERITY_TO_ERROR`, `_WARNING` and `_IGNORE`, and the menu of an ignored test.
@@ -457,7 +464,7 @@ fn erc_set_severity(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     let code = ErcCode::from_key(args.text("code"))
         .filter(|code| ErcCode::WITH_SEVERITIES.contains(code))
         .ok_or_else(|| CommandError::argument("code", "not an electrical rules test with a severity".to_string()))?;
-    let mut checks = commit.design().checks.clone();
-    checks.erc_severities.insert(code, severity_arg(args));
-    commit.set_checks(checks)
+    edit_checks(commit, |checks| {
+        checks.erc_severities.insert(code, severity_arg(args));
+    })
 }

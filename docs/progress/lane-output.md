@@ -60,6 +60,19 @@ gates of the board and checks lanes.
 Outside the lane: `export/vrml/layer_contours.rs` (views lane) has a third copy of `PAD::GetSolderMaskExpansion` and
 `GetSolderPasteMargin`; `Pad::solder_mask_expansion` and `solder_paste_margin` in `pcb/pad_margins.rs` are the lane's.
 
+## Build directory cleanup (orchestrator, 2026-11-19 04:37)
+
+When no cargo process of the lane runs, after each `dev-next` merge that changes `Cargo.lock`, and at the start of
+each slice, run in Git Bash:
+
+```
+cd C:/kelvin-build/target-output && find debug/deps release/deps debug/examples release/examples -maxdepth 1 -type f ! -newermt "$(date -d '3 hours ago' '+%Y-%m-%d %H:%M')" \( -name '*.exe' -o -name '*.pdb' -o -name '*kelvin*' -o -name '*xtask*' \) -delete
+```
+
+Delete a `release` test binary that no gate uses. Delete nothing outside `C:/kelvin-build/target-output`. Run on
+2026-11-19 at 04:38: 574 files, 1.86 GB; drive C went from 45 GB to 47 GB free. `release` keeps only `kelvin.exe`
+and `xtask.exe`.
+
 ## Lane base
 
 Head `12e766a0` (tested code at `4504b787`, the merge of `dev-next` `b9de0b4f`; `12e766a0` adds progress files only).
@@ -175,18 +188,25 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1. `dev-next` `72dbd027` merged on 2026-11-19 (orchestrator, 03:40). The plot-2 tree order is solved on
-`fed5c628`; `a008064b` (parsed symbols in the netlist's load trees) is built but not measured.
+Round 1, plot-2 slice done. Gates on `d44c06cc` (o11, `plot.md` "Output lane, round 1: gates on `d44c06cc`"): every
+schematic plot root equal except `legacy_pot` (lane `schematic`); netlist eight formats equal, `kicadsexpr` 238 / 1
+(`nested_groups`); ERC 360 equal, 58 pointer order, 4 different (lane `checks`). Parity rows set by rule 14:
+`01-cli` 40, 42 (done), 43, 44, 46; `03-actions-sch` 160; `08-formats` 70 to 73 (schematic part), 85, 92 and 93
+(done); `13-core` 108 (partial: `test_resolve_drivers.cpp` not ported).
 
 ## Next three steps
 
-1. After "continue": build `a008064b` or later in release, run `netlist-compare` (spice and spicemodel should reach 234
-   equal) and the four plot gates once, and `erc-compare` once (the load trees changed).
-2. Set the parity rows of the plot-2 slice with the new numbers (`08-formats` 70 to 73, 85, 92, 93; `01-cli` 40, 42,
-   43, 44, 46; `13-core` 108; `03-actions-sch` 160) and report the plot-2 slice.
-3. Open rows of the lane's scopes: each has a status and a written reason; check again after the merge.
+1. After "continue": build the head in release and run `compare-lane.sh` for drill, pos, ipcd356, gencad, stats,
+   ipc2581 and odb (tag `o7`).
+2. fab-export (`docs/progress/fab-export.md`): run each gate (drill, position, IPC-2581, IPC-D-356, ODB++, GenCAD,
+   statistics, gate 3) on the lane head, then work on the open rows by size.
+3. Each open parity row of fab-export gets a status and a written reason before its slice report.
 
 ## Last report
+
+"plot-2 slice", 2026-11-19, head `4d1146db` (`dev-next` `6678ba50` merged, no conflict): gates on `d44c06cc` as in
+"Now"; `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `4d1146db`: 1,424 passed, 0 failed,
+2 ignored.
 
 "merged dev-next", 2026-11-19: `dev-next` `72dbd027` merged (`b365d95f`, fixes `4dd2b4b0` and `6aaeb82c`). `cargo test
 -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `6aaeb82c`: 1,404 passed, 0 failed, 2 ignored.

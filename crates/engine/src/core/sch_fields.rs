@@ -1,9 +1,8 @@
 // Port of KiCad 10.0.8 eeschema/fields_data_model.cpp (updateDataStoreSymbolField, SetValue, AddColumn,
 // RemoveColumn, RenameColumn, and ApplyData without a variant) over the list and the columns that
 // eeschema/dialogs/dialog_symbol_fields_table.cpp fills (LoadFieldNames, OnAddField, OnRemoveField, OnRenameField,
-// with SCH_SHEET_LIST::GetSymbols( SYMBOL_FILTER_NON_POWER )), FieldNamesAreDuplicates
-// (common/template_fieldnames.cpp), and the drawing.field_names parameter of
-// eeschema/schematic_settings.cpp with TEMPLATES::AddTemplateFieldName (common/template_fieldnames.cpp).
+// with SCH_SHEET_LIST::GetSymbols( SYMBOL_FILTER_NON_POWER )) and FieldNamesAreDuplicates
+// (common/template_fieldnames.cpp).
 
 use std::collections::BTreeMap;
 
@@ -98,27 +97,6 @@ pub(super) const SYMBOL_FIELDS: QueryDef = QueryDef {
 };
 
 const ATTRIBUTES: [&str; 5] = ["${DNP}", "${EXCLUDE_FROM_BOARD}", "${EXCLUDE_FROM_BOM}", "${EXCLUDE_FROM_POS_FILES}", "${EXCLUDE_FROM_SIM}"];
-
-/// The `drawing.field_names` parameter: the templates of a JSON list, each with a name, `url`, and `visible`, as
-/// `TEMPLATES::AddTemplateFieldName` keeps them.
-pub(super) fn template_field_names(json: Option<&Value>) -> Vec<(String, bool)> {
-    let mut templates: Vec<(String, bool)> = Vec::new();
-    for entry in json.and_then(Value::as_array).into_iter().flatten() {
-        let (Some(name), Some(_), Some(visible)) =
-            (entry.get("name").and_then(Value::as_str), entry.get("url").and_then(Value::as_bool), entry.get("visible").and_then(Value::as_bool))
-        else {
-            continue;
-        };
-        if MANDATORY_FIELDS.iter().any(|id| id.canonical_name().to_lowercase() == name.to_lowercase()) {
-            continue;
-        }
-        match templates.iter_mut().find(|(existing, _)| existing == name) {
-            Some(template) => template.1 = visible,
-            None => templates.push((name.to_string(), visible)),
-        }
-    }
-    templates
-}
 
 fn symbol_list(design: &Design) -> Vec<Reference> {
     let schematic = design.schematic();

@@ -13,25 +13,25 @@ State of the row files on 2026-11-19, computed by `cargo xtask parity 2026-11-19
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1496 | 3189 | 48.1 % | 60.1 % | 57.8 % |
-| app | 803 | 1951 | 0.7 % | 14.5 % | 1.6 % |
-| **both** | 2299 | 5140 | 30.1 % | 42.8 % | 38.1 % |
+| engine | 1496 | 3189 | 53.9 % | 65.7 % | 64.3 % |
+| app | 803 | 1951 | 10.9 % | 25.3 % | 15.2 % |
+| **both** | 2299 | 5140 | 37.6 % | 50.4 % | 47.2 % |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| kicad-cli commands | 42 | 126 | 4.8 % | 26.2 % | 4.8 % |
-| Actions: PCB editor and footprint editor | 353 | 590 | 17.5 % | 30.2 % | 20.1 % |
-| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 25.4 % | 47.5 % | 33.2 % |
-| Actions: shared framework | 189 | 218 | 4.6 % | 10.8 % | 5.3 % |
-| Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 5.2 % | 5.2 % | 5.6 % |
-| Design rule checks | 186 | 275 | 62.5 % | 78.7 % | 67.7 % |
+| kicad-cli commands | 42 | 126 | 31.0 % | 53.6 % | 31.0 % |
+| Actions: PCB editor and footprint editor | 353 | 590 | 17.5 % | 31.1 % | 20.1 % |
+| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 28.3 % | 52.0 % | 37.6 % |
+| Actions: shared framework | 189 | 218 | 5.5 % | 11.9 % | 6.3 % |
+| Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 56.0 % | 59.3 % | 52.4 % |
+| Design rule checks | 186 | 275 | 69.8 % | 83.1 % | 76.3 % |
 | Electrical rule checks | 79 | 135 | 88.1 % | 94.1 % | 89.9 % |
-| File formats, importers, exporters, plotters, netlists | 96 | 694 | 27.7 % | 46.0 % | 28.1 % |
+| File formats, importers, exporters, plotters, netlists | 96 | 694 | 36.0 % | 54.8 % | 43.8 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 98.3 % | 99.2 % | 98.3 % |
-| Dialogs and panels | 258 | 763 | 0.1 % | 1.6 % | 0.4 % |
-| Other programs and services | 190 | 637 | 6.4 % | 20.8 % | 9.5 % |
-| Core libraries and engines | 137 | 653 | 40.3 % | 66.1 % | 46.0 % |
+| Dialogs and panels | 258 | 763 | 7.2 % | 9.2 % | 8.1 % |
+| Other programs and services | 190 | 637 | 25.1 % | 39.2 % | 36.8 % |
+| Core libraries and engines | 137 | 653 | 43.8 % | 67.8 % | 62.8 % |
 <!-- weighted:end -->
 
 - **Weight scale.** S = 1, M = 3, L = 8, XL = 20. The weight is a rough measure of the work to port the row, not of its value to a user.

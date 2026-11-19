@@ -1,0 +1,384 @@
+// Port of KiCad 10.0.8 common/tool/conditional_menu.cpp, with the entries of the board and schematic canvas menus
+// from pcbnew/tools/pcb_selection_tool.cpp, pcbnew/tools/edit_tool.cpp, eeschema/tools/sch_selection_tool.cpp,
+// eeschema/tools/sch_edit_tool.cpp, common/tool/grid_menu.cpp and EDA_DRAW_FRAME::AddStandardSubMenus.
+
+use kelvin_engine::action::find_action;
+use kelvin_engine::core::{COMMANDS, DocId};
+use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE, SCH_IU_SCALE};
+use kelvin_engine::properties::units::message_text_from_value;
+use rune::{Color, Cursor, El, col, el, icon, row, spacer, text};
+
+use super::super::chrome::caps;
+use super::super::keymap::{Scope, command_scope};
+use super::super::model::Units;
+use super::super::{BOARD, SHEET, State, View, icons};
+use super::{Target, disabled, open_form};
+use crate::theme::{motion, radius, space, text as ty};
+
+const WIDTH: f32 = 280.0;
+const ROW_H: f32 = space::ROW_H;
+const RULE_H: f32 = 9.0;
+
+type Condition = fn(&State) -> bool;
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Action(&'static str),
+    Grid,
+    Separator,
+}
+
+#[derive(Clone, Copy)]
+struct Entry {
+    kind: Kind,
+    condition: Condition,
+    order: i32,
+}
+
+/// `CONDITIONAL_MENU::addEntry`: an entry without an order takes the count of entries so far; entries keep their
+/// order, and an entry goes after every entry of a lower or equal order.
+fn add_entry(entries: &mut Vec<Entry>, mut entry: Entry) {
+    if entry.order < 0 {
+        entry.order = entries.len() as i32;
+    }
+    let at = entries.iter().position(|e| e.order > entry.order).unwrap_or(entries.len());
+    entries.insert(at, entry);
+}
+
+fn always(_: &State) -> bool {
+    true
+}
+
+fn not_empty(s: &State) -> bool {
+    !s.shown_selection().is_empty()
+}
+
+fn more_than_one(s: &State) -> bool {
+    s.shown_selection().len() > 1
+}
+
+fn have_highlight(s: &State) -> bool {
+    s.net.is_some()
+}
+
+fn board_has_items(s: &State) -> bool {
+    s.engine.as_ref().and_then(|e| e.design().board.as_ref()).is_some_and(|(_, b)| {
+        !(b.footprints.is_empty() && b.drawings.is_empty() && b.tracks.is_empty() && b.zones.is_empty() && b.points.is_empty())
+    })
+}
+
+/// `EDIT_TOOL::Init`'s `propertiesCondition` without the drawing sheet: one item, or only tracks.
+fn board_properties(s: &State) -> bool {
+    let shown = s.shown_selection();
+    let Some(design) = s.engine.as_ref().map(|e| e.design()) else { return false };
+    shown.len() == 1
+        || (!shown.is_empty()
+            && shown.iter().all(|&id| design.locate(DocId::Board, id).is_some_and(|slot| matches!(design.get(DocId::Board, slot).kind(), "segment" | "arc" | "via"))))
+}
+
+fn one(s: &State) -> bool {
+    s.shown_selection().len() == 1
+}
+
+fn add(entries: &mut Vec<Entry>, kind: Kind, condition: Condition, order: i32) {
+    add_entry(entries, Entry { kind, condition, order });
+}
+
+/// The board canvas menu in the order the tools register it: `PCB_SELECTION_TOOL::Init` with
+/// `AddStandardSubMenus`, then `EDIT_TOOL::Init`. Entries whose action has no handler here are left out; they hide
+/// as an entry with a false condition does.
+fn board_menu() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    add(&mut e, Separator, always, 1000);
+    add(&mut e, Action("pcbnew.EditorControl.clearHighlight"), have_highlight, 1);
+    add(&mut e, Separator, have_highlight, 1);
+    add(&mut e, Separator, always, 1);
+    add(&mut e, Separator, always, 1000);
+    add(&mut e, Grid, always, 1000);
+    for (name, condition) in [
+        ("pcbnew.InteractiveMove.move", not_empty as Condition),
+        ("pcbnew.InteractiveEdit.moveIndividually", more_than_one),
+        ("pcbnew.InteractiveEdit.rotateCcw", not_empty),
+        ("pcbnew.InteractiveEdit.rotateCw", not_empty),
+        ("pcbnew.InteractiveEdit.flip", not_empty),
+        ("pcbnew.InteractiveEdit.mirrorHoriontally", not_empty),
+        ("pcbnew.InteractiveEdit.mirrorVertically", not_empty),
+        ("pcbnew.InteractiveEdit.swap", more_than_one),
+        ("pcbnew.InteractiveEdit.properties", board_properties),
+    ] {
+        add(&mut e, Action(name), condition, -1);
+    }
+    add(&mut e, Separator, always, -1);
+    add(&mut e, Separator, always, 100);
+    add(&mut e, Separator, always, 150);
+    add(&mut e, Action("common.Interactive.paste"), always, 150);
+    add(&mut e, Action("common.Interactive.duplicate"), not_empty, 150);
+    add(&mut e, Action("common.Interactive.delete"), not_empty, 150);
+    add(&mut e, Separator, always, 150);
+    add(&mut e, Action("common.Interactive.selectAll"), board_has_items, 150);
+    e
+}
+
+/// The schematic canvas menu: `SCH_SELECTION_TOOL::Init` with `AddStandardSubMenus`, then `SCH_EDIT_TOOL::Init`.
+fn schematic_menu() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    add(&mut e, Separator, always, 100);
+    add(&mut e, Separator, always, 100);
+    add(&mut e, Action("eeschema.NavigateTool.enterSheet"), sheet_selection, 150);
+    add(&mut e, Action("eeschema.NavigateTool.leaveSheet"), below_root_sheet, 150);
+    add(&mut e, Separator, always, 200);
+    add(&mut e, Separator, always, 400);
+    add(&mut e, Separator, always, 1000);
+    add(&mut e, Separator, always, 1000);
+    add(&mut e, Grid, always, 1000);
+    add(&mut e, Action("eeschema.InteractiveEdit.swap"), more_than_one, 200);
+    add(&mut e, Action("eeschema.InteractiveEdit.properties"), one, 200);
+    add(&mut e, Separator, always, 300);
+    add(&mut e, Action("common.Interactive.paste"), always, 300);
+    add(&mut e, Action("common.Interactive.delete"), not_empty, 300);
+    add(&mut e, Action("common.Interactive.duplicate"), not_empty, 300);
+    add(&mut e, Separator, always, 400);
+    add(&mut e, Action("common.Interactive.selectAll"), always, 400);
+    e
+}
+
+/// `SCH_SELECTION_TOOL::Init`'s `sheetSelection`: one item, a sheet.
+fn sheet_selection(s: &State) -> bool {
+    let shown = s.shown_selection();
+    shown.len() == 1 && s.sheets.as_ref().is_some_and(|sheets| sheets.child(shown[0]).is_some())
+}
+
+fn below_root_sheet(s: &State) -> bool {
+    s.sheets.as_ref().and_then(|x| x.parent()).is_some()
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Pick {
+    Run(Target),
+    Grid(usize),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Row {
+    Item { label: String, keys: Vec<String>, pick: Pick, disabled: Option<&'static str>, checked: Option<bool> },
+    Separator,
+    Submenu { title: &'static str, rows: Vec<Row> },
+}
+
+pub struct Menu {
+    pub at: [f32; 2],
+    pub rows: Vec<Row>,
+    pub open: Option<usize>,
+}
+
+/// The palette target that runs a KiCad action here: a keymap row, else an engine command of the view.
+pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
+    if let Some(b) = s.keymap.binds.iter().find(|b| b.id == name) {
+        return Some(Target::Command(b.action));
+    }
+    let in_view = |scope: Scope| scope.applies(s.area());
+    COMMANDS.iter().find(|def| def.kicad_actions.contains(&name) && in_view(command_scope(def))).map(|def| Target::Engine(def.name))
+}
+
+fn grid_label(s: &State, nm: i64) -> String {
+    let (scale, value) = match s.ui.view {
+        View::Board | View::Board3d | View::Gerber => (&PCB_IU_SCALE, nm as f64),
+        View::Schematic => (&SCH_IU_SCALE, nm as f64 / 100.0),
+    };
+    let (primary, secondary) = match s.doc.cursor.units {
+        Units::Mm => (EdaUnits::Mm, EdaUnits::Mils),
+        Units::Mil => (EdaUnits::Mils, EdaUnits::Mm),
+    };
+    let text = |units| message_text_from_value(scale, units, value, true, EdaDataType::Distance);
+    format!("{} ({})", text(primary), text(secondary))
+}
+
+/// `GRID_MENU::update`, without the grid origin item, which has no handler here.
+fn grid_rows(s: &State) -> Vec<Row> {
+    let view = if s.ui.view == View::Board { BOARD } else { SHEET };
+    let current = s.ui.grid[view];
+    s.ui.grids[view]
+        .iter()
+        .enumerate()
+        .map(|(i, &nm)| Row::Item { label: grid_label(s, nm), keys: Vec::new(), pick: Pick::Grid(i), disabled: None, checked: Some(i == current) })
+        .collect()
+}
+
+/// `CONDITIONAL_MENU::Evaluate`: the entries whose condition holds, a separator only after an item since the last
+/// one. A trailing separator is dropped.
+fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let mut count = 0;
+    for entry in entries {
+        if !(entry.condition)(s) {
+            continue;
+        }
+        match entry.kind {
+            Kind::Action(name) => {
+                let (Some(target), Some(action)) = (target_of(s, name), find_action(name)) else { continue };
+                let keys = match target {
+                    Target::Command(a) => s.keymap.caps(a),
+                    _ => Vec::new(),
+                };
+                let label = action.get_menu_label().to_owned();
+                rows.push(Row::Item { label, keys, disabled: disabled(s, &target), pick: Pick::Run(target), checked: None });
+                count += 1;
+            }
+            Kind::Grid => {
+                rows.push(Row::Submenu { title: "Grid", rows: grid_rows(s) });
+                count += 1;
+            }
+            Kind::Separator => {
+                if count > 0 {
+                    rows.push(Row::Separator);
+                }
+                count = 0;
+            }
+        }
+    }
+    while rows.last() == Some(&Row::Separator) {
+        rows.pop();
+    }
+    rows
+}
+
+pub fn rows(s: &State) -> Vec<Row> {
+    evaluate(s, &if s.ui.view == View::Schematic { schematic_menu() } else { board_menu() })
+}
+
+/// The canvas menu at `at` in window points, after the selection tool has taken the item under the pointer
+/// (`tools::secondary`).
+pub fn open(s: &mut State, at: [f32; 2]) {
+    let rows = rows(s);
+    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None });
+}
+
+fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
+    s.palette.menu = None;
+    match choice {
+        Pick::Run(Target::Command(a)) => s.run(*a),
+        Pick::Run(Target::Engine(name)) => {
+            s.ui.palette_open = true;
+            open_form(s, name);
+            if let Some(key) = s.palette.form.as_ref().and_then(super::form::Form::first_focus) {
+                tx.focus_when_shown(key, false);
+            }
+        }
+        Pick::Run(_) => {}
+        Pick::Grid(i) => {
+            let view = if s.ui.view == View::Board { BOARD } else { SHEET };
+            s.ui.grid[view] = *i;
+        }
+    }
+}
+
+fn height(rows: &[Row]) -> f32 {
+    rows.iter().map(|r| if *r == Row::Separator { RULE_H } else { ROW_H }).sum::<f32>() + 2.0 * radius::SHEET_INSET
+}
+
+fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>) -> El {
+    let c = &s.theme.c;
+    let items = rows.iter().enumerate().map(|(i, r)| match r {
+        Row::Separator => el().h(RULE_H).py(4.0).px(6.0).child(el().h(0.5).w_full().fill(c.rule)),
+        Row::Item { label, keys, pick: choice, disabled, checked } => {
+            let off = disabled.is_some();
+            let choice = choice.clone();
+            let mark = el().w(16.0).children(checked.filter(|on| *on).map(|_| icon(&rune_kit::glyphs::CHECK, 14.0).color(c.ink)));
+            let mut item = row().key(format!("{key}-{i}"))
+                .h(ROW_H)
+                .px(8.0)
+                .gap(8.0)
+                .items_center()
+                .radius(radius::SHEET_ROW)
+                .role("menuitem")
+                .label(label.clone())
+                .disabled(off)
+                .child(mark)
+                .child(text(label.clone()).font(ty::BODY).color(if off { c.ink_muted } else { c.ink }).max_lines(1).truncate().grow(1.0).min_w(0.0))
+                .child(caps(c, keys));
+            if let Some(reason) = disabled {
+                item = item.help(*reason);
+            } else {
+                item = item.hover(c.hover).press(c.active).cursor(Cursor::Pointer).on_press_tx(move |s: &mut State, tx| pick(s, &choice, tx));
+            }
+            item
+        }
+        Row::Submenu { title, .. } => {
+            let open = path == Some(i);
+            row().key(format!("{key}-{i}"))
+                .h(ROW_H)
+                .px(8.0)
+                .gap(8.0)
+                .items_center()
+                .radius(radius::SHEET_ROW)
+                .role("menuitem")
+                .label(*title)
+                .fill(if open { c.active } else { Color::TRANSPARENT })
+                .hover(c.hover)
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut State| {
+                    if let Some(menu) = s.palette.menu.as_mut() {
+                        menu.open = if menu.open == Some(i) { None } else { Some(i) };
+                    }
+                })
+                .child(el().w(16.0))
+                .child(text(*title).font(ty::BODY).color(c.ink))
+                .child(spacer())
+                .child(icon(&icons::FORWARD, 14.0).color(c.ink_muted))
+        }
+    }).collect::<Vec<_>>();
+    col().key(key)
+        .w(WIDTH)
+        .padding(radius::SHEET_INSET)
+        .fill(c.raised)
+        .radius(radius::SHEET)
+        .border(0.5, c.edge)
+        .shadow(12.0, 32.0, c.shadow)
+        .role("menu")
+        .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
+        .children(items)
+}
+
+pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
+    let menu = s.palette.menu.as_ref()?;
+    let h = height(&menu.rows);
+    let x = menu.at[0].min(window[0] - WIDTH - space::EDGE).max(space::EDGE);
+    let y = menu.at[1].min(window[1] - h - space::EDGE).max(space::EDGE);
+    let main = sheet(s, "context-menu".into(), &menu.rows, menu.open).pin(Some(x), Some(y), None, None);
+    let sub = menu.open.and_then(|i| match &menu.rows[i] {
+        Row::Submenu { rows, .. } => {
+            let top = y + radius::SHEET_INSET + height(&menu.rows[..i]) - 2.0 * radius::SHEET_INSET;
+            let sub_h = height(rows);
+            let right = x + WIDTH - 4.0;
+            let left = if right + WIDTH > window[0] - space::EDGE { x - WIDTH + 4.0 } else { right };
+            Some(sheet(s, "context-submenu".into(), rows, None).pin(Some(left), Some(top.min(window[1] - sub_h - space::EDGE).max(space::EDGE)), None, None))
+        }
+        _ => None,
+    });
+    Some(
+        el().key("context-scrim")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .fill(Color::TRANSPARENT)
+            .modal(true, |s: &mut State| s.palette.menu = None)
+            .on_secondary_press(|s: &mut State, _, _| s.palette.menu = None)
+            .child(main)
+            .children(sub),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entries_keep_kicads_order() {
+        let mut entries = Vec::new();
+        for order in [1000, 1, -1, 1, -1, 150] {
+            add(&mut entries, Kind::Separator, always, order);
+        }
+        let orders: Vec<i32> = entries.iter().map(|e| e.order).collect();
+        assert_eq!(orders, vec![1, 1, 2, 4, 150, 1000]);
+    }
+}

@@ -2,6 +2,76 @@
 
 Branch `t3/schematic-edit-commands`. Build directory `C:/kelvin-build/target-sch-edit` since 19:08 on 2026-11-17 (the old one, `D:/kelvin/target-sch-edit`, stays for the orchestrator to remove). Every cargo command uses `-j 4`, `TMP=D:/kelvin/tmp`, `TEMP=D:/kelvin/tmp`, `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`, and builds `-p kelvin-engine -p kelvin-cli -p xtask`. Oracle work goes to `D:/kelvin/oracle/sch-edit/`. Keep edits to `core/args.rs`, `commands.rs`, `commit.rs`, `design.rs`, `mod.rs`, `queries.rs`, and `xtask/src/core.rs` append-only: pcb-edit merges on top.
 
+## Slice 5 (2026-11-19, lane `schematic`, round 2): align to grid, tables, rule areas, images, sheet copies
+
+Done in slice 5 (source-derived tests, because `kicad-cli` runs none of these actions: 4 in `core/sch_drag/tests.rs`,
+5 in `core/sch_place/tests.rs`):
+
+- `item.align_to_grid` (`eeschema.AlignToGrid`) in `core/sch_drag/align.rs`: `SCH_MOVE_TOOL::AlignToGrid` with
+  `AlignSchematicItemsToGrid` (`eeschema/sch_item_alignment.cpp`) on the drag port. The grid is
+  `EE_GRID_HELPER::GetSelectionGrid` (the largest grid of the selected items, the first of equal ones). Each end of a
+  selected line moves to its grid point and drags what `getConnectedDragItems` finds there; a text moves its position on
+  the text grid; a sheet snaps its two corners (the size follows), then each pin follows a selected wire on it, keeps its
+  height when a wire on it ends elsewhere than on a selected sheet pin, or snaps, and the wires on the pin follow it;
+  every other item moves by the grid offset that most of its connection points share (the first offset to reach each
+  count) and drags its wires. Then `recordRedundantJunctions` (before the moves), `TrimOverLappingWires`,
+  `migrateHiddenJunctions`, `AddJunctionsIfNeeded`, `CleanUp`.
+- `table.add` (`eeschema.InteractiveDrawing.drawTable`) in `core/sch_place.rs`: `DrawTable` from the first click to
+  the cursor at the second (columns of 15 default text heights, rows of 2, cells on the current grid of at least 5 by 2
+  steps), then `DIALOG_TABLE_PROPERTIES::TransferDataFromWindow` with the cell texts given: the border and separator
+  strokes become solid lines of width 0, as the dialog's style list starts at Solid.
+- `rule_area.add` (`eeschema.InteractiveDrawing.drawRuleArea`): `DrawRuleArea` with `POLYGON_GEOM_MANAGER` in its
+  45-degree leader mode (`AddPoint`, `updateTemporaryLines`, `build45DegLeader`; a locked point equal to the last one is
+  not appended) and `RULE_AREA_CREATE_HELPER::OnComplete` (the locked points, the leader and the loop line,
+  `Simplify( true )`, which is a tolerance of 1, then the start point removed when it lies on the line between its
+  neighbours); a dashed border of width 0.
+- `image.add` (`eeschema.InteractiveDrawing.placeImage`): `PlaceImage` with `REFERENCE_IMAGE::ReadImageFile`: the
+  file's bytes, its resolution from the PNG `pHYs` chunk, scale 1, centred on the point.
+- `sheet.save_copy` (`eeschema.EditorControl.saveCurrSheetCopyAs`) in `core/sch_sheet.rs`: `SaveCurrSheetCopyAs` with
+  `EnsureFileExtension` and `saveSchematicFile` of the document's screen; the file is staged as `lib_symbol.export`
+  stages its file.
+- core-fuzz: an off-grid `item.move` or `item.drag` followed by `item.align_to_grid` of the same items (in the drag
+  arm), `table.add` and `rule_area.add` (in the text box and shape arm).
+
+Gate numbers of slice 5:
+
+- `cargo xtask core-fuzz qa/data/eeschema` (release xtask at `4077b2f5`, after the merge of `dev-next` `b95d2c48`):
+  schematics 27 files, 1,350 steps (141 of them `item.set`), 70 rejected batches, 174 previews, 0 failures; boards 7
+  files, 350 steps, 21 rejected batches, 41 previews, 0 failures; 96 s. Not fuzzed: 3 files without items, 13
+  current-format files that a save does not write identical (as before).
+- `cargo xtask core-fuzz demos` at `4077b2f5`: schematics 13 files, 650 steps (66 of them `item.set`), 45 rejected
+  batches, 79 previews, 0 failures; boards 14 files, 700 steps, 31 rejected batches, 78 previews, 0 failures; 217 s.
+- `cargo xtask sch-roundtrip qa/data/eeschema` at `4077b2f5`: identical 270, different 0, error 0; 26 s.
+- `cargo xtask sch-edit-oracle 5 100` (the slice 5 release xtask, before `c2328985` and the merge): 100 sequences, 98
+  equal, 2 different, 24 rejected batches. Both differences (5-22, a `schematic.replace_all` in
+  `weak_vector_bus_disambiguation`, and 5-42, a `clipboard.paste` of a shared sheet in `issue21184`) came from the
+  oracle: it compared KiCad's netlist of the saved files with the port's netlist of a schematic that still held the
+  legacy instance lists of an old-format root, which the load applies again. `as_saved` (`c2328985`) gives the
+  comparison the schematic as `Engine::save` writes it; `sch-edit-oracle 5 1 22` and `5 1 42` at `c2328985`: 1
+  sequence each, 1 equal.
+- `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: at `c2328985`, 1,328 passed, 0 failed (the
+  engine library 1,209); at the merge `daf5f56a`, 1,405 passed, 0 failed, 2 ignored (the engine library 1,283).
+
+Decisions:
+
+- `item.align_to_grid` treats the selection as not hovered (the command names the items), so every selected line gets
+  both end flags, as a click selection gives them. Items without connection points (shapes, text boxes, tables, images,
+  rule areas, groups) stay where they are, as in KiCad. A label on a dragged wire that `getConnectedDragItems` makes a
+  special case does not move: `moveItem` skips it and `AlignToGrid` runs no `performItemMove`.
+- `item.align_to_grid` keys the sheet pins' wires by item index where KiCad keys them by pointer, and the point sets by
+  `V2`'s order, which is `std::less<VECTOR2I>` (x, then y).
+- `table.add` takes the cursor of the second click as `end`: KiCad sizes the table on each cursor motion. The border and
+  separator settings of the dialog are `item.set` properties of the table (properties-2).
+- `rule_area.add` uses the 45-degree leader of KiCad's default line mode (90 degrees); the free line mode is a user
+  setting that the engine does not have. A click on the first corner closes the outline; otherwise the last click is a
+  double click. Fewer than three corners are refused, where KiCad drops the area without a message.
+- `image.add` accepts PNG files only and refuses others with KiCad's message "Could not load image from '%s'.": the
+  engine reads the pixel size of PNG data only (bounding boxes, plots), while wxWidgets also reads JPEG, BMP and other
+  formats. A relative file name is relative to the project folder.
+- `sheet.save_copy` writes only the sheet file. KiCad's `saveSchematicFile` also saves the open project's settings when
+  a project file lies beside the new file. The copy holds the document as the batch's earlier calls left it, before the
+  batch's cleanup hook runs.
+
 ## Slice 4 (2026-11-18, lane `schematic`, round 1): the clipboard
 
 Done in slice 4 (source-derived tests in `core/sch_clipboard_tests.rs`, 6 cases, because `kicad-cli` has no clipboard):
@@ -260,6 +330,11 @@ Counts on 2026-11-17, in slice 2: 46 commands edit a schematic (4 generic comman
 | `shape.add_corner` | core/sch_point_editor.rs | `eeschema.PointEditor.addCorner` |
 | `shape.remove_corner` | core/sch_point_editor.rs | `eeschema.PointEditor.removeCorner` |
 | `bus.unfold` | core/sch_bus.rs | `eeschema.InteractiveDrawingLineWireBus.unfoldBus` (the member by name; the unfold menu's list of members is not ported) |
+| `item.align_to_grid` | core/sch_drag/align.rs | `eeschema.AlignToGrid` (slice 5) |
+| `table.add` | core/sch_place.rs | `eeschema.InteractiveDrawing.drawTable` (slice 5) |
+| `rule_area.add` | core/sch_place.rs | `eeschema.InteractiveDrawing.drawRuleArea` (slice 5) |
+| `image.add` | core/sch_place.rs | `eeschema.InteractiveDrawing.placeImage` (slice 5; PNG files) |
+| `sheet.save_copy` | core/sch_sheet.rs | `eeschema.EditorControl.saveCurrSheetCopyAs` (slice 5) |
 
 The queries bind no action: `annotation.check` is `SCH_EDIT_FRAME::CheckAnnotate`, `grid.snap` is `EE_GRID_HELPER::BestSnapAnchor`, which every interactive tool calls on each cursor move, `symbol.fields` is the table of `DIALOG_SYMBOL_FIELDS_TABLE` without grouping, and `schematic.expand_connection` is what `eeschema.InteractiveSelection.SelectConnection` selects. `schematic.find` lists every match in `nextMatch` order; the app's find dialog (`common.Interactive.find`, `findNext`) steps through the list.
 
@@ -276,7 +351,7 @@ The 13 actions of the sch-edit rows without a command, with the reason:
 
 The 72 actions of the unassigned rows without a command, in groups:
 
-- In the brief's scope, not ported yet: `drawTable` (the table's cell grid from the drag), `placeImage` (the image file and its embedding), `drawRuleArea` (`RULE_AREA_CREATE_HELPER::OnComplete` runs `SHAPE_LINE_CHAIN::Simplify` and adds the 45-degree leader points); `swapPins` (slice 3 decision: off by default in KiCad); `AlignToGrid` (it drags the connected wires with `getConnectedDragItems`, which `core/sch_drag.rs` has now); `assignNetclass`; `editSymbolLibraryLinks`; `copyAsText`; `convertStackedPins`, `explodeStackedPin`; `drawSheetFromFile`, `importSheet`, `saveCurrSheetCopyAs`.
+- In the brief's scope, not ported yet: `swapPins` (slice 3 decision: off by default in KiCad); `assignNetclass` (waits for a project-settings command); `editSymbolLibraryLinks`; `copyAsText`; `drawSheetFromFile` and `importSheet` (both need `SCH_EDIT_FRAME::LoadSheetFromFile`). `convertStackedPins` and `explodeStackedPin` are symbol editor actions (`symbol_editor_edit_tool.cpp` binds them): scope symbol-editor ports them. `drawTable`, `placeImage`, `drawRuleArea`, `AlignToGrid` and `saveCurrSheetCopyAs` have commands since slice 5.
 - `previousUnit` and `nextUnit` (`eeschema.EditorControl`) are symbol editor actions: only `symbol_editor_control.cpp` binds them. They belong to the editors stream.
 - Design blocks, remote symbols, variants (`addVariant`, `removeVariant`, `editVariantDescription`): no stream owns the data yet.
 - Navigation, panels, and cross-probing (`NavigateTool.*`, `showHierarchy`, `showNetNavigator`, `findNetInInspector`, `nextNetItem`, `previousNetItem`, `showPcbNew`, `selectOnPCB`, `showBusSyntaxHelp`, `schematicSetup`, `editTextAndGraphics`, `pinTable`): app and shell streams.
@@ -345,8 +420,8 @@ Selected on 2026-11-17 (`D:/kelvin/oracle/sch-edit/oracle/projects.txt`), 15 of 
 
 - Annotation tests that wait for a command: `test_issue22620_group_annotation.cpp` (the two `RunOnChildren` cases go with the group commands; `Issue23519_GroupSelectionReannotatesPowerSymbols` goes with design-block placement, which runs `AnnotateSymbols` with `SYMBOL_FILTER_POWER`). `AnnotateSymbols` takes the symbol filter as an argument when paste, repeat, and design-block placement need it.
 - Not ported, with the reason: `test_issue22651_sheet_annotation.cpp` tests the refresh of KiCad's hierarchy cache; Kelvin builds the hierarchy from the model at each commit, and the scripted build annotates symbols on a sheet added in the same batch. `UnitAnnotationWithRefDesTracker` and `CachingEfficiency` in `test_annotation_units_integration.cpp` assert nothing but a time limit.
-- Creation commands not written yet: table, image, rule area, design block (reasons in the command table).
-- Edit commands not written yet: duplicate, repeat of symbols and sheets, pin and label swaps (`swapPins`, `swapPinLabels`, `swapUnitLabels`), conversion of texts and text boxes, break wire (with drag), align to grid (with drag), drag, paste with instances, field autoplace (manual), field rotate and justification (a field is not an addressable item yet), the root sheet's page number (the commit has no undo for a screen property).
+- Creation commands not written yet: Draw Sheet from File and Import Sheet (`LoadSheetFromFile`). Table, image and rule area are in slice 5; design blocks are scope design-blocks.
+- Edit commands not written yet: repeat of sheets, tables and groups; field rotate (a field is not an addressable item yet); the root sheet's page number (the commit has no undo for a screen property); Copy as Text; Assign Netclass. Duplicate, repeat of symbols, the label swaps, the text conversions, break wire, align to grid, drag, paste, manual field autoplace, and field justification (`text.justify` with `field`) are done (slices 2 to 5).
 - The oracle's 2,000 sequences (chunk 1 of seed 3 done; chunks of seeds 4 to 8, 350 sequences each, follow), the command table, parity rows.
 - For the orchestrator: the legacy-root save loss in "Surprises" is fixed in slice 2 (d40dc05), in `sch/eeschema_helpers.rs` and `Engine::save`.
 - Duplication for the orchestrator: `sch/bounding_box.rs` ports the item boxes again. The plotters branch has `sch/bbox.rs`, which needs its unmerged `sch::plot`; the render crate ports the label shapes. One of them should own the boxes after the merges.

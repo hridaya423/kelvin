@@ -1,3 +1,5 @@
+pub mod editor;
+
 use std::collections::HashMap;
 
 use kelvin_engine::action::hotkey_store::HotkeyStore;
@@ -51,6 +53,33 @@ pub enum Action {
     AcceptProposal,
     RejectProposal,
     SwitchKeymap,
+    RunDrc,
+    Hotkeys,
+    Measure,
+    SelectionTool,
+    SelectRect,
+    SelectLasso,
+    SelectNet,
+    SelectionFilter,
+    Move,
+    HighContrastToggle,
+    HighContrastCycle,
+    FlipBoard,
+    BoardSetup,
+    SchematicSetup,
+    ProjectManager,
+    NewProject,
+    OpenProject,
+    CloseProject,
+    OpenDemoProject,
+    ArchiveProject,
+    UnarchiveProject,
+    BrowseProject,
+    EditSchematic,
+    EditPcb,
+    MoveExact,
+    CreateArray,
+    OutsetItems,
     ViewGerber,
     GerbOpenAutodetected,
     GerbOpenGerber,
@@ -132,9 +161,35 @@ pub enum Scope {
     Everywhere,
     Board,
     Schematic,
+    Manager,
     Gerber,
     DrawingSheet,
     Viewer3d,
+}
+
+/// Where the keys go: the board or schematic editor, the project manager over them, or one of the other views.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Area {
+    Board,
+    Schematic,
+    Manager,
+    Gerber,
+    DrawingSheet,
+    Viewer3d,
+}
+
+impl Scope {
+    pub fn applies(self, area: Area) -> bool {
+        match self {
+            Scope::Everywhere => true,
+            Scope::Board => area == Area::Board,
+            Scope::Schematic => area == Area::Schematic,
+            Scope::Manager => area == Area::Manager,
+            Scope::Gerber => area == Area::Gerber,
+            Scope::DrawingSheet => area == Area::DrawingSheet,
+            Scope::Viewer3d => area == Area::Viewer3d,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -154,6 +209,8 @@ impl Preset {
 
 pub struct Binding {
     pub action: Action,
+    /// The KiCad action name, or the `kelvin.` name.
+    pub id: &'static str,
     /// The engine command that the action runs, if any.
     pub command: Option<&'static str>,
     pub name: String,
@@ -210,6 +267,33 @@ const ROWS: &[Row] = &[
     Row(Action::AcceptProposal, "kelvin.Agent.accept", "Accept the agent's proposal", "Agent", Scope::Everywhere, "mod+enter"),
     Row(Action::RejectProposal, "kelvin.Agent.reject", "Reject the agent's proposal", "Agent", Scope::Everywhere, "mod+backspace"),
     Row(Action::SwitchKeymap, "kelvin.Shell.keymap", "Switch between Kelvin and KiCad keys", "General", Scope::Everywhere, "alt+k"),
+    Row(Action::RunDrc, "pcbnew.DRCTool.runDRC", "", "Inspect", Scope::Everywhere, ""),
+    Row(Action::Hotkeys, "common.SuiteControl.listHotKeys", "", "General", Scope::Everywhere, "mod+f1"),
+    Row(Action::Measure, "common.Interactive.measureTool", "", "Inspect", Scope::Board, "mod+shift+m"),
+    Row(Action::SelectionTool, "common.InteractiveSelection.selectionTool", "", "Select", Scope::Everywhere, ""),
+    Row(Action::SelectRect, "common.Interactive.selectSetRect", "", "Select", Scope::Everywhere, ""),
+    Row(Action::SelectLasso, "common.Interactive.selectSetLasso", "", "Select", Scope::Everywhere, ""),
+    Row(Action::SelectNet, "pcbnew.InteractiveSelection.SelectNet", "", "Select", Scope::Board, ""),
+    Row(Action::SelectionFilter, "kelvin.Shell.selectionFilter", "Hide or show the selection filter", "Select", Scope::Everywhere, "alt+f"),
+    Row(Action::Move, "pcbnew.InteractiveMove.move", "", "Edit", Scope::Everywhere, "m"),
+    Row(Action::HighContrastToggle, "common.Control.highContrastMode", "", "Layers", Scope::Board, ""),
+    Row(Action::HighContrastCycle, "common.Control.highContrastModeCycle", "", "Layers", Scope::Board, "h"),
+    Row(Action::FlipBoard, "pcbnew.Control.flipBoard", "", "View", Scope::Board, ""),
+    Row(Action::BoardSetup, "pcbnew.EditorControl.boardSetup", "", "File", Scope::Board, ""),
+    Row(Action::SchematicSetup, "eeschema.EditorControl.schematicSetup", "", "File", Scope::Schematic, ""),
+    Row(Action::ProjectManager, "common.Control.showProjectManager", "", "File", Scope::Everywhere, "alt+m"),
+    Row(Action::NewProject, "kicad.Control.newProject", "", "File", Scope::Everywhere, "mod+n"),
+    Row(Action::OpenProject, "kicad.Control.openProject", "", "File", Scope::Everywhere, "mod+o"),
+    Row(Action::CloseProject, "kicad.Control.closeProject", "", "File", Scope::Everywhere, ""),
+    Row(Action::OpenDemoProject, "kicad.Control.openDemoProject", "", "File", Scope::Everywhere, ""),
+    Row(Action::ArchiveProject, "kicad.Control.archiveProject", "", "File", Scope::Everywhere, ""),
+    Row(Action::UnarchiveProject, "kicad.Control.unarchiveProject", "", "File", Scope::Everywhere, ""),
+    Row(Action::BrowseProject, "kicad.Control.OpenProjectDirectory", "", "File", Scope::Everywhere, ""),
+    Row(Action::EditSchematic, "kicad.Control.editSchematic", "", "File", Scope::Manager, "mod+e"),
+    Row(Action::EditPcb, "kicad.Control.editPCB", "", "File", Scope::Manager, "mod+p"),
+    Row(Action::MoveExact, "pcbnew.InteractiveEdit.moveExact", "", "Edit", Scope::Board, "shift+m"),
+    Row(Action::CreateArray, "pcbnew.Array.createArray", "", "Edit", Scope::Board, "mod+t"),
+    Row(Action::OutsetItems, "pcbnew.Convert.outsetItems", "", "Edit", Scope::Board, ""),
     Row(Action::ViewGerber, "kicad.Control.viewGerbers", "", "View", Scope::Everywhere, "mod+3"),
     Row(Action::GerbOpenAutodetected, "gerbview.Control.openAutodetected", "", "File", Scope::Gerber, "mod+o"),
     Row(Action::GerbOpenGerber, "gerbview.Control.openGerber", "", "File", Scope::Gerber, ""),
@@ -291,6 +375,19 @@ fn command_of(id: &str) -> Option<&'static str> {
     kelvin_engine::core::COMMANDS.iter().find(|def| def.kicad_actions.contains(&id)).map(|def| def.name)
 }
 
+/// The view where an engine command applies: the editor of its KiCad actions, or both when it has actions of both
+/// editors or none.
+pub fn command_scope(def: &kelvin_engine::core::CommandDef) -> Scope {
+    let all = |app: &str| !def.kicad_actions.is_empty() && def.kicad_actions.iter().all(|id| id.starts_with(app));
+    if all("pcbnew.") {
+        Scope::Board
+    } else if all("eeschema.") {
+        Scope::Schematic
+    } else {
+        Scope::Everywhere
+    }
+}
+
 /// A KiCad key code (`wxKeyCode` with the `MD_` modifier bits) as a Rune chord, or `None` for a key Rune has no name
 /// for. KiCad's Ctrl is Cmd on macOS, as Rune's `mod` is.
 pub fn kicad_chord(code: i32) -> Option<String> {
@@ -361,6 +458,13 @@ fn kicad_hotkeys() -> HashMap<&'static str, (i32, i32)> {
     keys
 }
 
+/// The keycaps of a KiCad action's default hotkey, for a menu item that has no row here.
+pub fn kicad_caps(name: &str) -> Vec<String> {
+    let platform = KeyPlatform::current();
+    let Some(chord) = find_action(name).and_then(|a| kicad_chord(a.get_default_hot_key())) else { return Vec::new() };
+    Keybind::new(&chord).chords_on(platform).first().map(|c| c.keycaps_on(platform)).unwrap_or_default()
+}
+
 pub struct Keymap {
     pub preset: Preset,
     pub binds: Vec<Binding>,
@@ -384,7 +488,7 @@ impl Keymap {
                     let spec = if chords.is_empty() { "none".to_owned() } else { chords.join(", ") };
                     keys = Keybind::new(&spec);
                 }
-                Binding { action, command: command_of(id), name, group, scope, keys }
+                Binding { action, id, command: command_of(id), name, group, scope, keys }
             })
             .collect();
         Keymap { preset, binds }
@@ -399,14 +503,12 @@ impl Keymap {
         self.binding(action).keys.chords_on(platform).first().map(|c| c.keycaps_on(platform)).unwrap_or_default()
     }
 
-    pub fn action(&self, ev: &KeyEvent, tx: &Tx, view: Scope) -> Option<Action> {
-        self.binds
-            .iter()
-            .filter(|b| b.scope == Scope::Everywhere || b.scope == view)
-            .find(|b| b.keys.matches_tx(ev, tx))
-            .map(|b| b.action)
+    /// The action of a key in `area`. A view's own action takes the key before an action of every view, as each KiCad
+    /// frame has its own hotkeys.
+    pub fn action(&self, ev: &KeyEvent, tx: &Tx, area: Area) -> Option<Action> {
+        let hits = || self.binds.iter().filter(|b| b.scope.applies(area) && b.keys.matches_tx(ev, tx));
+        hits().find(|b| b.scope != Scope::Everywhere).or_else(|| hits().next()).map(|b| b.action)
     }
-
 }
 
 #[cfg(test)]
@@ -430,5 +532,37 @@ mod tests {
             assert!(if id.starts_with("kelvin.") { !label.is_empty() } else { named && label.is_empty() }, "{id}");
         }
         Keymap::new(Preset::KiCad);
+    }
+
+    /// `HOTKEY_STORE::CheckKeyConflicts`: two rows that one view shows conflict on a shared key, unless both are
+    /// context actions of different tools, or one is the view's own row, which takes the key from a row of every view.
+    #[test]
+    fn no_two_rows_of_one_view_share_a_key() {
+        use kelvin_engine::action::ActionScope;
+        for preset in [Preset::Kelvin, Preset::KiCad] {
+            let keymap = Keymap::new(preset);
+            for platform in [KeyPlatform::Windows, KeyPlatform::Mac] {
+                for area in [Area::Board, Area::Schematic, Area::Manager, Area::Gerber, Area::DrawingSheet, Area::Viewer3d] {
+                    let shown: Vec<&Binding> = keymap.binds.iter().filter(|b| b.scope.applies(area)).collect();
+                    for (i, a) in shown.iter().enumerate() {
+                        for b in &shown[i + 1..] {
+                            let tool = |x: &Binding| ROWS.iter().find(|r| r.0 == x.action).and_then(|r| find_action(r.1)).map(|k| (k.scope, k.get_tool_name()));
+                            if let (Some((ActionScope::Context, ta)), Some((ActionScope::Context, tb))) = (tool(a), tool(b))
+                                && ta != tb
+                            {
+                                continue;
+                            }
+                            if (a.scope == Scope::Everywhere) != (b.scope == Scope::Everywhere) {
+                                continue;
+                            }
+                            for chord in a.keys.chords_on(platform) {
+                                let clash = b.keys.chords_on(platform).iter().any(|other| other.to_string() == chord.to_string());
+                                assert!(!clash, "{} and {} share {chord} ({preset:?}, {platform:?}, {area:?})", a.name, b.name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

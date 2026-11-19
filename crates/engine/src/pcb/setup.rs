@@ -47,6 +47,8 @@ pub struct DesignSettings {
     pub fill_vias: bool,
     pub aux_origin: V2,
     pub grid_origin: V2,
+    /// `m_ZoneLayerProperties`: empty after a load, filled by the Zone Hatch Offsets page.
+    pub zone_layer_properties: std::collections::BTreeMap<PcbLayerId, Option<V2>>,
 }
 
 impl Default for DesignSettings {
@@ -73,6 +75,7 @@ impl Default for DesignSettings {
             fill_vias: false,
             aux_origin: V2::default(),
             grid_origin: V2::default(),
+            zone_layer_properties: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -165,11 +168,11 @@ impl StackupItem {
         StackupItem { item_type, layer: UNDEFINED_LAYER, dielectric_layer_id: 1, type_name: type_name.into(), sublayers: vec![prms] }
     }
 
-    fn has_epsilon_r_value(&self) -> bool {
+    pub fn has_epsilon_r_value(&self) -> bool {
         matches!(self.item_type, StackupItemType::Dielectric | StackupItemType::SolderMask)
     }
 
-    fn is_material_editable(&self) -> bool {
+    pub fn is_material_editable(&self) -> bool {
         matches!(self.item_type, StackupItemType::Dielectric | StackupItemType::SolderMask | StackupItemType::Silkscreen)
     }
 
@@ -556,7 +559,8 @@ impl Parser<'_> {
 }
 
 impl Out<'_> {
-    /// `formatSetup`. `zone_defaults` is never written after a load; see `parse_zone_defaults`.
+    /// `formatSetup`. `zone_defaults` is not written after a load, only after the Zone Hatch Offsets page; see
+    /// `parse_zone_defaults`.
     pub fn format_setup(&mut self, design: &DesignSettings, plot: &super::plot::PlotParams) {
         self.print("(setup");
         if design.has_stackup {
@@ -585,6 +589,15 @@ impl Out<'_> {
         }
         self.format_bool("capping", design.cap_vias);
         self.format_bool("filling", design.fill_vias);
+        if !design.zone_layer_properties.is_empty() {
+            self.print(" (zone_defaults");
+            for (layer, offset) in &design.zone_layer_properties {
+                if let Some(offset) = offset {
+                    self.print(&format!("(property (layer {}) (hatch_position (xy {} {})))", quote(&layer.name()), iu(offset.x), iu(offset.y)));
+                }
+            }
+            self.print(")");
+        }
         if design.aux_origin != V2::default() {
             self.print(&format!("(aux_axis_origin {} {})", iu(design.aux_origin.x), iu(design.aux_origin.y)));
         }

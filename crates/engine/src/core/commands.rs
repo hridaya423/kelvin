@@ -424,6 +424,7 @@ pub static COMMANDS: &[CommandDef] = &[
     symbol_edit::LIB_PIN_PUSH,
     symbol_edit::LIB_PIN_CONVERT_STACKED,
     symbol_edit::LIB_PIN_EXPLODE_STACKED,
+    symbol_edit::LIB_PIN_IMPORT_TABLE,
     symbol_edit::LIB_SHAPE_ADD,
     symbol_edit::LIB_TEXT_ADD,
     symbol_edit::LIB_TEXT_BOX_ADD,

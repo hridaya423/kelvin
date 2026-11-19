@@ -106,7 +106,7 @@ pub(in crate::core) const LIB_PIN_ADD: CommandDef = CommandDef {
     args: &[
         LIBRARY,
         SYMBOL,
-        ArgDef::new("at", ArgKind::Point, "The connection point in nanometres.").required(),
+        ArgDef::new("at", ArgKind::Point, "The connection point in nanometres of a pin of 100 mils; another length moves it and keeps the end at the body, as the pin dialog does.").required(),
         ArgDef::new("number", ArgKind::Text, "The pin number; a space becomes an underscore.").default("\"\""),
         ArgDef::new("name", ArgKind::Text, "The pin name; a space becomes an underscore, ~ hides it.").default("\"\""),
         ArgDef::new("type", ArgKind::Text, "The electrical type.").values(PIN_TYPE_NAMES).default("\"input\""),
@@ -130,14 +130,14 @@ pub(in crate::core) const LIB_PIN_SET: CommandDef = CommandDef {
     name: "lib_pin.set",
     title: "Edit pin",
     description: "Changes a pin with the values of the pin properties dialog; an argument left out keeps its value. A \
-                  new length keeps the connection point where it is. With synchronized pins, one matching pin of each \
+                  new length keeps the end at the body where it is. With synchronized pins, one matching pin of each \
                   other unit (same place, orientation, type, visibility, and name before the edit) takes the edit, and a \
                   matching pin that the edited pin now covers goes.",
     args: &[
         LIBRARY,
         SYMBOL,
         ArgDef::new("id", ArgKind::Id, "The pin.").required(),
-        ArgDef::new("at", ArgKind::Point, "The connection point in nanometres."),
+        ArgDef::new("at", ArgKind::Point, "The connection point in nanometres, before a new length moves it."),
         ArgDef::new("number", ArgKind::Text, "The pin number."),
         ArgDef::new("name", ArgKind::Text, "The pin name."),
         ArgDef::new("type", ArgKind::Text, "The electrical type.").values(PIN_TYPE_NAMES),

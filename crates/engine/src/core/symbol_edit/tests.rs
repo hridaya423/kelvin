@@ -436,3 +436,39 @@ fn save_as_copies_a_symbol_with_its_parents_and_refuses_cycles_and_unanswered_co
         [row("C", "P", "C"), row("C_1", "P_1", "C_1"), row("F", "", "F"), row("P", "", "P"), row("P_1", "", "P_1")]
     );
 }
+
+#[test]
+fn the_pin_table_exports_csv_and_imports_it_back_by_header() {
+    let mut engine = Engine::open(&project("pin-table")).unwrap();
+    new_symbol(&mut engine, "U", 2);
+    apply(&mut engine, "lib_symbol.set_properties", json!({ "library": "Lib", "symbol": "U", "body_styles": "demorgan" }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [-2540000, 1270000], "number": "1", "name": "IN,\"A\"", "synchronized": false }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [2540000, 0], "number": "2", "name": "OUT", "orientation": "left",
+        "type": "power_out", "length": 3810000, "visible": false, "unit": 0, "body_style": 0, "synchronized": false }));
+    let table = |engine: &Engine| {
+        let exported = engine.query("lib_symbol.pin_table", &json!({ "library": "Lib", "symbol": "U", "units": "mm" })).unwrap();
+        exported["csv"].as_str().unwrap().to_string()
+    };
+    let csv = table(&engine);
+    assert_eq!(
+        csv,
+        "\"Number\",\"Name\",\"Electrical Type\",\"Graphic Style\",\"Orientation\",\"Number Text Size\",\"Name Text Size\",\"Length\",\
+         \"X Position\",\"Y Position\",\"Visible\",\"Unit\",\"Body Style\"\n\
+         \"2\",\"OUT\",\"Power output\",\"Line\",\"Left\",\"1.27\",\"1.27\",\"3.81\",\"3.81\",\"0\",\"False\",\"ALL\",\"ALL\"\n\
+         \"1\",\"IN,\"\"A\"\"\",\"Input\",\"Line\",\"Right\",\"1.27\",\"1.27\",\"2.54\",\"-2.54\",\"1.27\",\"True\",\"Unit A\",\"Standard\"\n"
+    );
+    let before = lib_text(&engine);
+    apply(&mut engine, "lib_pin.import_table", json!({ "library": "Lib", "symbol": "U", "text": csv, "units": "mm" }));
+    assert_eq!(lib_text(&engine), before);
+    assert_eq!(table(&engine), csv);
+    let tsv = "# a comment line\n\nName\tNumber\tColour\tVisible\tUnit\n VCC \t\"3\"\tred\tmaybe\tB\n";
+    let errors = refused(&mut engine, "lib_pin.import_table", json!({ "library": "Lib", "symbol": "U", "text": tsv, "mode": "append" }));
+    assert!(errors.contains("Unknown columns in data: Colour. These columns will be ignored."), "{errors}");
+    assert!(errors.contains("The value 'maybe' can't be converted to boolean correctly, it has been interpreted as 'False'"), "{errors}");
+    apply(&mut engine, "lib_pin.import_table", json!({ "library": "Lib", "symbol": "U", "text": tsv, "mode": "append", "ignore_errors": true }));
+    let listed = items(&engine, "U");
+    let added = listed["items"].as_array().unwrap().iter().find(|item| item["number"] == "3").expect("the pin of the table");
+    assert_eq!((added["name"].as_str(), added["visible"].as_bool(), added["unit"].as_i64()), (Some("VCC"), Some(false), Some(2)));
+    assert_eq!(added["type"], "unspecified");
+    assert_eq!(pins(&engine, "U").len(), 3);
+}

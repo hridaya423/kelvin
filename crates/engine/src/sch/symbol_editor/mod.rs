@@ -2,6 +2,7 @@
 // rules of eeschema/symbol_library_manager.cpp and eeschema/symbol_editor/symbol_editor.cpp.
 
 pub mod checker;
+pub mod pin_table;
 pub mod pins;
 
 use crate::font::strings::{EscapeContext, escape_string};

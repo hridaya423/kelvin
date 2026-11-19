@@ -133,7 +133,7 @@ pub use commit::Commit;
 pub use design::{Design, DocId, Item};
 pub use queries::{QUERIES, QueryDef, find_query};
 pub use route_steps::{ROUTE_STEPS, RouteStep, StepDef, find_route_step};
-pub use vcs::{VCS_COMMANDS, VCS_QUERIES, VcsCommandDef, find_vcs_command, vcs_command};
+pub use vcs::{VCS_COMMANDS, VCS_QUERIES, VcsCommandDef, VcsProject, find_vcs_command, vcs_call, vcs_command};
 
 use commit::{Picker, diff, put_data_in_previous_state};
 

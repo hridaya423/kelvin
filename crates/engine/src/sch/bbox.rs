@@ -37,8 +37,6 @@ pub const SCH_HIER_LABEL_T: i32 = 67;
 pub const SCH_DIRECTIVE_LABEL_T: i32 = 69;
 pub const SCH_SYMBOL_T: i32 = 70;
 pub const SCH_SHEET_T: i32 = 73;
-const DEFAULT_WIRE_WIDTH: i32 = 6 * MILS;
-const DEFAULT_BUS_WIDTH: i32 = 12 * MILS;
 const DEFAULT_NOCONNECT_SIZE: i32 = 48 * MILS;
 const TARGET_PIN_RADIUS: i32 = 15 * MILS;
 
@@ -490,7 +488,9 @@ pub(super) fn sheet_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
     bbox
 }
 
-/// `SCH_ITEM::GetPenWidth` while the connectivity is dirty, as when the screen loads.
+/// `SCH_ITEM::GetPenWidth` when the parser appends the item. A new item's connectivity is clean and it has no
+/// connection yet, so a wire, bus or bus entry without a stroke width takes the width of the default net class, -1 when
+/// that class has none.
 pub fn load_pen_width(item: &SchItem, ctx: &PlotContext) -> i32 {
     match item {
         SchItem::Line(line) => {
@@ -498,8 +498,8 @@ pub fn load_pen_width(item: &SchItem, ctx: &PlotContext) -> i32 {
                 return line.stroke.width;
             }
             match line.layer {
-                LineLayer::Wire => DEFAULT_WIRE_WIDTH,
-                LineLayer::Bus => DEFAULT_BUS_WIDTH,
+                LineLayer::Wire => ctx.connectivity.default_net_class.wire_width,
+                LineLayer::Bus => ctx.connectivity.default_net_class.bus_width,
                 LineLayer::Notes => ctx.settings.default_line_width,
             }
         }
@@ -507,7 +507,7 @@ pub fn load_pen_width(item: &SchItem, ctx: &PlotContext) -> i32 {
             if entry.stroke.width > 0 {
                 entry.stroke.width
             } else {
-                DEFAULT_WIRE_WIDTH
+                ctx.connectivity.default_net_class.wire_width
             }
         }
         SchItem::NoConnect(_) => ctx.settings.default_line_width.max(1),

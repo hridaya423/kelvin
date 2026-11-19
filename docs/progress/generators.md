@@ -86,17 +86,34 @@ Decisions:
 
 ## Gate numbers
 
-`cargo run --release -j 4 -p xtask -- generators-compare` on head `946abec9` (slices 1 to 3; slices 4 and 5 change no rebuild), 13 boards. Per board: the patterns, the patterns equal to the file, the track count of the file and after the rebuild, and the track differences.
+`cargo run --release -j 4 -p xtask -- generators-compare` on head `946abec9` (slices 1 to 3; slices 4 to 6 change no rebuild of these boards: no corpus pattern lacks a base line), 13 boards, 2,082.9 s: boards equal 4, different 9, failed 0, strictly equal tracks 0; patterns 379, equal 38. Per board (the version of KiCad that wrote it; patterns equal of all; tracks before and after; joined missing and extra):
 
-- CM5_MINIMA_3 (9.99): 15 patterns, 10 equal; tracks 2,528 to 2,514; strict missing 40, extra 26; joined missing 38, extra 22; 1.1 s.
-- jetson-agx-thor-baseboard (9.0): 167 patterns, 17 equal; tracks 25,386 to 26,048; strict missing 3,878, extra 4,540; joined missing 3,517, extra 3,552; 1,118.6 s.
-- One-Air-Max (9.0): 2 patterns, 1 equal; tracks 2,064 to 2,040; strict missing 25, extra 1; joined missing 25, extra 1; 0.4 s.
-- The other boards: pending at the time of writing.
+| Board | Written by | Patterns equal | Tracks | Joined missing, extra | Time |
+| --- | --- | --- | --- | --- | --- |
+| CM5_MINIMA_3 | 9.99 | 10 of 15 | 2,528 to 2,514 | 38, 22 | 1.1 s |
+| jetson-agx-thor-baseboard | 9.0 | 17 of 167 | 25,386 to 26,048 | 3,517, 3,552 | 1,118.6 s |
+| One-Air-Max | 9.0 | 1 of 2 | 2,064 to 2,040 | 25, 1 | 0.4 s |
+| demos vme-wren | 9.0 | 1 of 89 | 31,024 to 28,761 | 3,109, 1,037 | 798.1 s |
+| diff_pair_uncoupled_tuning_drc | 10.0.2 | 1 of 1 | 56 to 70 | 0, 0 | 0.0 s |
+| drc_skew | 10.0 | 2 of 3 | 140 to 140 | 5, 5 | 0.0 s |
+| issue17971 | 8.0 | 1 of 1 | 74 to 80 | 0, 0 | 0.0 s |
+| issue18045 | 8.0 | 1 of 3 | 171 to 139 | 94, 59 | 0.1 s |
+| issue22536 | 9.0 | 0 of 4 | 559 to 559 | 307, 307 | 0.2 s |
+| issue23550 | 9.0 | 1 of 3 | 104 to 100 | 14, 9 | 0.0 s |
+| tuning_generators_load_save | 7.99 | 1 of 1 | 49 to 51 | 0, 0 | 0.0 s |
+| tuning_generators_load_save_v20231212 | 7.99 | 1 of 1 | 49 to 51 | 0, 0 | 0.0 s |
+| qa vme-wren | 8.99 | 1 of 89 | 31,024 to 28,854 | 3,106, 1,124 | 163.2 s |
+
+Fields that differ, in patterns: members 331, last_status 146, initial_side 23, last_netname 15, target_delay 5, target_length 4, origin 2, base_line 1, end 1, last_tuning_length 1.
+
+The time is the cost of a new `ToolBase` (a copy of the board and its rules, and a world sync) for each pattern: 6.7 s a pattern on jetson.
+
+One-Air-Max, pattern `d5087ea6` (/USB_D-), with the details of the built binary: the rebuild tunes to 39.223383 mm, too long, so it leaves a straight line; the file has 25 meander members and 38.2213 mm, tuned. By hand from the file's tracks: the file's length is the path from the pad of C72 to the via fork, 34.032 mm straight plus 4.189 mm of meanders (38.221 mm). KiCad 10's `walkTuningPath` continues through in-line pads and via forks (KiCad's QA test `test_pns_tuning_path_through_pad.cpp`: the old code "stopped at TP2"), so its path also holds the R62 to C72 part (1.805 mm) and the longer USB branch (2.320 mm): 38.157 mm of tracks. Kelvin's 39.223 mm is 1.066 mm more than that; the via's height through the 1.2 mm stackup and the clipping in the end pads and the via are the open terms. Open: whether KiCad 10 gives the same 39.223 mm.
 
 ## Remains
 
 1. The rebuild differences of the gate: jetson 150 of 167 patterns, CM5 5 of 15, One-Air-Max 1 of 2. Next: One-Air-Max (0.4 s a run), then CM5, then jetson. All three are files of KiCad 9, so a difference can come from KiCad 9's router as well as from the port.
 2. drc_skew `8dbb7323`: skew 13 nm in the file, -18 nm after the rebuild; one corner differs by 86 nm. The file is from KiCad 10.0, not 10.0.8; no oracle rebuilds a pattern, so the cause is open.
 3. The time-domain tuning (`CanCalculateLengthForDelay`, the delay targets), when a file or test shows it.
-4. KiCad's QA tests of tuning in `qa/tests/pcbnew`: `test_tuning_pattern_layer.cpp` is ported (both cases, slice 2). Open: `test_pns_diff_pair_tuning_width.cpp` (issue23550), `test_pns_tuning_path_through_pad.cpp`, `test_meander_corner_radius.cpp`, `test_generator_load_save.cpp`.
+4. KiCad's QA tests of tuning in `qa/tests/pcbnew`: `test_tuning_pattern_layer.cpp` is ported (both cases, slice 2); `test_pns_tuning_path_through_pad.cpp` and `test_pns_diff_pair_tuning_width.cpp` are ported in `router/tests/kicad_tuning.rs` (router-board). `test_generator_load_save.cpp` checks the uuid, lock, name and member count of the two `tuning_generators_load_save` boards after a load; the `pcb-roundtrip` gate covers the load and save of both (`pcb-io.md`). `test_meander_corner_radius.cpp` checks the defaults of `MEANDER_SETTINGS()`, which the placement test reads, and arithmetic of its own; no port is planned.
 5. The interactive tools in the app (the tuning tools, the point editor, the move tool), lane `shell`.

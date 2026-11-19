@@ -72,12 +72,15 @@ impl Viewer3d {
     }
 }
 
+/// The slot of the 3D view. Off macOS, Rune turns Ctrl + wheel into a pinch for an element with `on_magnify`, so the
+/// pinch handler is on macOS only and Ctrl + wheel pans as in KiCad. Rune gives the secondary button to context menus,
+/// so the middle button alone pans by dragging.
 fn canvas() -> El {
-    rune::effect(MARK)
+    let slot = rune::effect(MARK)
         .key("viewer3d")
         .w_full()
         .h_full()
-        .pointer_buttons([PointerButton::Middle, PointerButton::Secondary])
+        .pointer_buttons([PointerButton::Middle])
         .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
             s.viewer3d.drag(d, tx.button());
             tx.live_only();
@@ -87,21 +90,24 @@ fn canvas() -> El {
             tx.live_only();
             moved
         })
-        .on_magnify(|s: &mut State, e: MagnifyEvent, tx: &mut Tx| {
-            let viewer = &mut s.viewer3d;
-            if viewer.sized() {
-                let native = viewer.native(e.x, e.y);
-                viewer.zoom_about([native[0] as f32, native[1] as f32], 1.0 + e.delta);
-            }
-            tx.live_only();
-            true
-        })
         .on_pointer_move_local(|s: &mut State, e: PointerEvent, tx: &mut Tx| {
             let native = s.viewer3d.native(e.x, e.y);
             s.viewer3d.camera.set_cur_mouse_position(native);
             tx.live_only();
         })
-        .transition(motion::fade(motion::SLOW, motion::MODERATE_EXIT))
+        .transition(motion::fade(motion::SLOW, motion::MODERATE_EXIT));
+    if !cfg!(target_os = "macos") {
+        return slot;
+    }
+    slot.on_magnify(|s: &mut State, e: MagnifyEvent, tx: &mut Tx| {
+        let viewer = &mut s.viewer3d;
+        if viewer.sized() {
+            let native = viewer.native(e.x, e.y);
+            viewer.zoom_about([native[0] as f32, native[1] as f32], 1.0 + e.delta);
+        }
+        tx.live_only();
+        true
+    })
 }
 
 fn cancel_button(s: &State) -> El {

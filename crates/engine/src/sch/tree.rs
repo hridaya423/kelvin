@@ -3,6 +3,7 @@
 // (LoadSchematic), eeschema/sch_sheet_path.cpp (UpdateAllScreenReferences) and eeschema/sch_plotter.cpp that insert or
 // re-insert screen items.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::geom::box2::Box2I;
@@ -13,7 +14,7 @@ use crate::sch::screen::{SchItem, Screen};
 use crate::sch::symbol::Symbol;
 
 use crate::sch::plot::{PlotContext, SchPlotOpts};
-use crate::sch::bbox::{SCH_SYMBOL_T, item_bbox, kicad_type, load_pen_width};
+use crate::sch::bbox::{SCH_SYMBOL_T, item_bbox, kicad_type, load_pen_width, text_bbox};
 
 const FULL_MIN: [i32; 3] = [i32::MIN; 3];
 const FULL_MAX: [i32; 3] = [i32::MAX; 3];
@@ -88,7 +89,20 @@ pub fn plotted_symbol(symbol: &Symbol, ctx: &PlotContext) -> Symbol {
 impl ScreenTree {
     /// `EE_RTREE::insert`: the bounding box, inflated by the pen width.
     fn insert(&mut self, index: usize, item: &SchItem, linked: bool, ctx: &PlotContext) {
-        let mut bbox = item_bbox(item, linked, ctx);
+        self.insert_bbox(index, item, item_bbox(item, linked, ctx), ctx);
+    }
+
+    /// `EE_RTREE::insert` while the parser loads the screen. A text resolves its variables on the placeholder sheet of
+    /// `CreateDefaultScreens`, and `EDA_TEXT::GetTextBox` keeps that box until the plot clears the caches.
+    fn insert_parsed(&mut self, index: usize, item: &SchItem, linked: bool, ctx: &PlotContext) {
+        let bbox = match item {
+            SchItem::Text(text) => text_bbox(&text.text, &ctx.text_shown_text_while_loading(&text.text.text), ctx, &ctx.settings.font_metrics),
+            _ => item_bbox(item, linked, ctx),
+        };
+        self.insert_bbox(index, item, bbox, ctx);
+    }
+
+    fn insert_bbox(&mut self, index: usize, item: &SchItem, mut bbox: Box2I, ctx: &PlotContext) {
         let pen = load_pen_width(item, ctx);
         bbox.inflate(pen, pen);
         let (min, max) = rect(item, &bbox);
@@ -117,9 +131,9 @@ impl ScreenTree {
 
     /// `SCH_SCREEN::UpdateLocalLibSymbolLinks`: every symbol is removed and inserted with its library symbol. Before
     /// `FixupEmbeddedData`, the fields still measure with the default font.
-    fn update_local_lib_symbol_links(&mut self, screen: &Screen, fonts_resolved: bool, ctx: &PlotContext) {
+    fn update_local_lib_symbol_links(&mut self, items: &[Cow<SchItem>], fonts_resolved: bool, ctx: &PlotContext) {
         for index in self.of_type(SCH_SYMBOL_T) {
-            let item = &screen.items[index];
+            let item = items[index].as_ref();
             let parsed = if fonts_resolved { None } else { as_parsed(item) };
             let SchItem::Symbol(symbol) = parsed.as_ref().unwrap_or(item) else { continue };
             self.remove(index);
@@ -129,13 +143,13 @@ impl ScreenTree {
 
     /// `SCH_SCREEN::FixupEmbeddedData`: the fonts resolve, and each item whose text or child text names a font is
     /// updated, in iteration order.
-    fn fixup_embedded_data(&mut self, screen: &Screen, ctx: &PlotContext) {
-        let resolved: Vec<usize> = self.tree.items().into_iter().filter(|&index| as_parsed(&screen.items[index]).is_some()).collect();
+    fn fixup_embedded_data(&mut self, items: &[Cow<SchItem>], ctx: &PlotContext) {
+        let resolved: Vec<usize> = self.tree.items().into_iter().filter(|&index| as_parsed(&items[index]).is_some()).collect();
         for index in resolved {
             self.remove(index);
-            match &screen.items[index] {
+            match items[index].as_ref() {
                 SchItem::Symbol(symbol) => self.insert_symbol(index, symbol, true, false, ctx),
-                item => self.insert(index, item, true, ctx),
+                item => self.insert_parsed(index, item, true, ctx),
             }
         }
     }
@@ -157,14 +171,26 @@ impl ScreenTree {
     /// The tree of the screen of `ctx` when `LoadSchematic` returns: the parser appends the items in file order, links
     /// the library symbols and resolves the fonts (the legacy reader, which leaves the version 0, does neither);
     /// `LoadSchematic` links them again and updates the references of every sheet while the root is the current sheet.
-    /// The job selects its variant after the load, so these steps measure the default variant's texts.
+    /// The job selects its variant after the load, so these steps measure the default variant's texts. Up to the second
+    /// link, each symbol has the fields that the parser read: `LoadSchematic` changes them afterwards, without a
+    /// re-insert, for the legacy instance data, legacy power symbols and the simulation model migration.
     pub fn at_load(ctx: &PlotContext) -> ScreenTree {
         let opts = SchPlotOpts { variant: String::new(), ..ctx.opts.clone() };
         let ctx = &PlotContext { opts: &opts, ..*ctx };
         let screen = ctx.screen();
         let screen_index = ctx.sheet().screen;
+        let loading: Vec<Cow<SchItem>> = screen
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| match ctx.parsed_symbols.get(&(screen_index, index)) {
+                Some(symbol) => Cow::Owned(SchItem::Symbol(symbol.clone())),
+                None => Cow::Borrowed(item),
+            })
+            .collect();
         let mut tree = ScreenTree { tree: RTree::new(), symbols: HashMap::new() };
-        for (index, item) in screen.items.iter().enumerate() {
+        for (index, item) in loading.iter().enumerate() {
+            let item = item.as_ref();
             let parsed = as_parsed(item);
             match parsed.as_ref().unwrap_or(item) {
                 SchItem::Symbol(symbol) => {
@@ -172,14 +198,14 @@ impl ScreenTree {
                     tree.symbols.insert(index, SymbolState { unit: symbol.unit, reference: reference.unwrap_or_default() });
                     tree.insert_symbol(index, symbol, false, false, ctx);
                 }
-                parsed_item => tree.insert(index, parsed_item, false, ctx),
+                parsed_item => tree.insert_parsed(index, parsed_item, false, ctx),
             }
         }
         if screen.version != 0 {
-            tree.update_local_lib_symbol_links(screen, false, ctx);
-            tree.fixup_embedded_data(screen, ctx);
+            tree.update_local_lib_symbol_links(&loading, false, ctx);
+            tree.fixup_embedded_data(&loading, ctx);
         }
-        tree.update_local_lib_symbol_links(screen, true, ctx);
+        tree.update_local_lib_symbol_links(&loading, true, ctx);
         for sheet in 0..ctx.schematic.hierarchy.len() {
             if ctx.schematic.hierarchy[sheet].screen == screen_index {
                 tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), 0);
@@ -188,12 +214,23 @@ impl ScreenTree {
         tree
     }
 
-    /// The tree of the screen of `ctx` when `SCH_PLOTTER` plots the sheet of `ctx`: the tree at load, then the plotter
-    /// updates the references of each sheet it plots, up to this one.
+    /// The tree of the screen of `ctx` when `SCH_PLOTTER` plots the sheet of `ctx`: the tree at load; each earlier plot
+    /// of the same loaded schematic updates the references of every sheet it plots, and `restoreEnvironment` those of
+    /// the root; then this plot updates the references of each sheet it plots, up to this one.
     pub fn at_plot(ctx: &PlotContext) -> ScreenTree {
         let screen = ctx.screen();
         let screen_index = ctx.sheet().screen;
         let mut tree = ScreenTree::at_load(ctx);
+        for sheet_list in ctx.earlier_sheet_lists {
+            for &sheet in sheet_list {
+                if ctx.schematic.hierarchy[sheet].screen == screen_index {
+                    tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), sheet);
+                }
+            }
+            if ctx.schematic.hierarchy[0].screen == screen_index {
+                tree.update_all_screen_references(screen, &ctx.with_sheet(0), 0);
+            }
+        }
         for sheet in ctx.plot_sheets() {
             if ctx.schematic.hierarchy[sheet].screen == screen_index {
                 tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), sheet);
@@ -215,10 +252,10 @@ impl ScreenTree {
         self.tree
     }
 
-    /// `EE_RTREE::Overlapping( SCH_SYMBOL_T, aRect )`.
-    pub fn overlapping_symbols(&self, bbox: &Box2I) -> Vec<usize> {
+    /// `EE_RTREE::Overlapping( aType, aRect )`.
+    pub fn overlapping(&self, kind: i32, bbox: &Box2I) -> Vec<usize> {
         let mut out = Vec::new();
-        self.tree.search([SCH_SYMBOL_T, bbox.x(), bbox.y()], [SCH_SYMBOL_T, bbox.right(), bbox.bottom()], |index| {
+        self.tree.search([kind, bbox.x(), bbox.y()], [kind, bbox.right(), bbox.bottom()], |index| {
             out.push(index);
             true
         });

@@ -98,7 +98,7 @@ fn altium_make_pad_layer_custom(pad: &mut Pad, layer: PcbLayerId, max_error: i32
         props.shape = PadShape::Custom;
     } else if shape != PadShape::Custom {
         let mut body = ShapePolySet::new();
-        pad.transform_shape_to_polygon(&mut body, layer, 0, max_error, ErrorLoc::Inside);
+        pad.transform_shape_to_polygon(&mut body, layer, 0, max_error, ErrorLoc::Inside, max_error);
         let size = pad.size(layer);
         let min_extent = size.x.min(size.y);
         pad.padstack.copper_layer_mut(layer).shape.anchor_shape = PadShape::Circle;

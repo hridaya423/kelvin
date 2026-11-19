@@ -176,7 +176,7 @@ impl Filler<'_, '_> {
     /// The spokes of a custom pad that has spoke template segments.
     fn build_custom_spokes(&self, spokes: &mut Vec<ShapeLineChain>, pad: &Pad, layer: PcbLayerId, gap: i32, spoke_half_w: i32, min_thickness: i32) {
         let mut thermal_poly = ShapePolySet::new();
-        pad.transform_shape_to_polygon(&mut thermal_poly, layer, gap, self.max_error, ErrorLoc::Outside);
+        pad.transform_shape_to_polygon(&mut thermal_poly, layer, gap, self.max_error, ErrorLoc::Outside, self.max_error);
         let thermal_outline = if thermal_poly.outline_count() > 0 { thermal_poly.coutline(0).clone() } else { ShapeLineChain::new() };
         let effective = pad_effective_polygon(pad, layer, self.max_error, ErrorLoc::Outside);
         let pad_outline = effective.coutline(0).clone();

@@ -21,8 +21,8 @@ struct Header {
     interlace: u8,
 }
 
-/// Decodes a PNG into RGBA pixels. `has_alpha` is set for a colour type with alpha or a `tRNS` chunk, as wxImage keeps
-/// an alpha channel then.
+/// Decodes a PNG into RGBA pixels. `has_alpha` is set when a pixel is not opaque: wxImage's PNG handler reads every
+/// image with an alpha channel and keeps the channel only then.
 pub fn decode(data: &[u8]) -> Result<PlotImage, PngError> {
     if !data.starts_with(&SIGNATURE) {
         return Err(PngError::NotPng);
@@ -118,7 +118,6 @@ pub fn decode(data: &[u8]) -> Result<PlotImage, PngError> {
             depth => (value as u32 * 255 / ((1u32 << depth) - 1)) as u8,
         }
     };
-    let mut has_alpha = matches!(header.color_type, 4 | 6) || !transparency.is_empty();
     let mut rgba = Vec::with_capacity(header.width * header.height * 4);
     for y in 0..header.height {
         let row = &rows[y * stride..(y + 1) * stride];
@@ -156,9 +155,7 @@ pub fn decode(data: &[u8]) -> Result<PlotImage, PngError> {
             rgba.extend_from_slice(&pixel);
         }
     }
-    if header.color_type == 3 && transparency.is_empty() {
-        has_alpha = false;
-    }
+    let has_alpha = rgba.chunks_exact(4).any(|pixel| pixel[3] != 0xFF);
     Ok(PlotImage { width: header.width as i32, height: header.height as i32, rgba, has_alpha })
 }
 

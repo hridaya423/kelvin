@@ -1,0 +1,197 @@
+# Lane `output`
+
+Branch `t3/output-lane-port`. Build directory `C:/kelvin-build/target-output`. Brief `docs/briefs/lane-output.md`.
+
+## Round 0: step 0 (lane base)
+
+Merged in the brief's order, each with `git merge --no-ff`:
+
+| Scope | Branch | Head | Conflicts and how they were resolved |
+| --- | --- | --- | --- |
+| plot-2 | `t3/plot-item-order` | `add5a56` | `sch/netlist/mod.rs`: `with_netlist` calls `with_loaded` (dev), which calls `new_design` (plot-2). WIP commit: progress file only (measurements of the `RESOLVER` tree order); kept as written. |
+| board-plot | `t3/board-plot-implementation` | `643b3ea` | `cli/mod.rs`: the plot jobs run after the export jobs and before DRC and the import jobs. |
+| fab-export | `t3/implement-fab-exporters` | `73dcfed` | See "Duplicates removed" below. `pcb/mod.rs`, `export/jobs.rs`: both sides kept. |
+| barcode | `t3/implement-barcode-export` | `8b99d5f` | The WIP renamed `simplified_text_shape` to `text_inside_poly_set`; the dev-next name stays. The WIP's place and edit commands (`core/pcb_barcode.rs`) and the barcode hit tests, boxes and snap anchors are kept. |
+| cli-jobs | `t3/cli-jobs` | `699283c` | `cli/mod.rs`: cli-jobs' `finish` and `run_job`, with the plot jobs in the chain. `xtask/src/main.rs`: both sides kept. |
+| font-hinting | `t3/font-hinting` | `8f065a8` | `font/outline.rs`: font-hinting's hinting (the scope that owns the font code and its gate), plus the face, style-flag and embedding-permission accessors that plot-2 added for PDF outline fonts. `xtask/src/main.rs`: both sides kept. |
+
+### Duplicates removed in step 0
+
+- Bounding boxes. board-plot, fab-export and dev each had a port of `FOOTPRINT::GetBoundingBox` and
+  `BOARD::ComputeBoundingBox`. Kept: `pcb/footprint_bbox.rs` (board-plot; the complete one, with the `.kicad_prl`
+  visibility). `board_bbox.rs` keeps `zone_bbox` and `board_edges_bbox`. The shape, track and via boxes come from
+  dev's `shape_geom.rs` and `track_geom.rs`. Barcodes, targets and reference images got their boxes in
+  `compute_bounding_box` and `footprint_bbox` (they were `todo!`). `PCB_REFERENCE_IMAGE::GetBoundingBox` is new: the
+  PNG size and PPI with `REFERENCE_IMAGE::updatePixelSizeInIU` (25 400 000 nm per inch).
+- The inferred board outline (`BuildBoardPolygonOutlines`) calls `compute_bounding_box( false, true )`, as KiCad does.
+  `board_polygon_outlines_inferred` and its footprint-box callback are gone; the zone filler calls
+  `board_polygon_outlines( board, true )` (one-line edit in `zone_fill/mod.rs`).
+- Courtyards: one port, `pcb/footprint_courtyard.rs` (fab-export's, with the outline width), with `courtyard_cache`
+  for the board plot.
+- `PCB_TEXT::TransformTextToPolySet`: fab-export's second copy in `text_polygons.rs` is gone; its callers pass
+  `text.knockout`.
+- `is_back_layer`: one copy in `padstack.rs`.
+- `Pad::transform_shape_to_polygon` takes the board max error (fab-export: KiCad's `MergePrimitivesAsPolygon` uses
+  the board's `GetMaxError()`). Callers in the zone filler, `pcb_snap.rs` and the VRML exporter pass
+  `board.design.max_error`.
+
+### Duplicates left for round 1 (same KiCad function, two ports in this lane)
+
+- `pcb/dimension_geom.rs` (fab-export) and `pcb/plot/dimension_shapes.rs` (board-plot): `updateGeometry`. Keep
+  `dimension_geom.rs`, with board-plot's all-outlines `segPolyIntersection`.
+- `pcb/textbox_geom.rs` (fab-export) and `pcb/plot/brditems_textbox.rs` (board-plot): `GetCornersInSequence`,
+  `PCB_TEXTBOX::GetDrawPos`, `GetShownText`.
+- `pcb/table_geom.rs` (fab-export) and `pcb/plot/brditems_table.rs` (board-plot): `PCB_TABLE::DrawBorders`.
+- `pcb/pad_margins.rs` (fab-export) and the pad mask and paste margins in `pcb/plot/layers.rs` and
+  `export/vrml/layer_contours.rs`.
+- `pcb/plot/brditems_text.rs::text_to_poly_set` (board-plot, with the render-cache flag) and
+  `text_polygons::text_to_poly_set`.
+
+Outside the lane, for the orchestrator: `item_bbox.rs` (board lane) and `drc/geometry.rs` (checks lane) have further
+copies of `FOOTPRINT::GetBoundingBox` and `PCB_TEXT::GetBoundingBox`; `connectivity/items.rs` and `drc/geometry.rs`
+have copies of `zone_bbox`.
+
+Not merged with the other copy, because it changes zone-fill and DRC output: `PCB_TEXT::TransformTextToPolySet`
+draws the render cache when the text has one (`pcb_text.cpp` line 662). Only board-plot's
+`plot/brditems_text.rs::text_to_poly_set` does that; `text_polygons::text_to_poly_set`, which zones, DRC, VRML,
+IPC-2581 and ODB++ call, always renders fresh glyphs. One port with the cache is the fix; it needs the zone and DRC
+gates of the board and checks lanes.
+
+Outside the lane: `export/vrml/layer_contours.rs` (views lane) has a third copy of `PAD::GetSolderMaskExpansion` and
+`GetSolderPasteMargin`; `Pad::solder_mask_expansion` and `solder_paste_margin` in `pcb/pad_margins.rs` are the lane's.
+
+## Lane base
+
+Head `12e766a0` (tested code at `4504b787`, the merge of `dev-next` `b9de0b4f`; `12e766a0` adds progress files only).
+`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,075 passed, 0 failed (CLI 17 + 1 + 1,
+engine library 1,007, engine integration 12 + 12 + 6 + 3 + 13, xtask 3).
+
+## Round 1
+
+- Dedupe in the lane (`53147484`): one port each of the dimension shapes, the text-box corners and draw position, the
+  table borders and the pad margins.
+- plot-2: hop-overs (`675b4b9f`, `sch/line_hop.rs`, shared with the painter of lane `views`). Gates on `675b4b9f`:
+  `docs/progress/plot.md`, section "Output lane, round 1".
+- Found and fixed: the in-process gates wrote `.kicad_prl` files into `D:/kelvin/ref` (cli-jobs' `open_project`, a
+  faithful port of `kicad-cli`). 147 files removed; `xtask::execute_in_reference` (`e9e69300`). Details:
+  `docs/progress/cli-jobs.md`.
+- `dev-next` `ad61fa49` merged (`87cf1e71`, the schematic lane base). Board text variables: `pcb/text_vars.rs` (text-vars
+  scope) is the one port; the lane's copies are gone, and its line break uses the lane's `GetCornersInSequence` (with
+  the border inflation of `getBoundingBox`). Both board loaders call `set_project` and `SynchronizeProperties`.
+- board-plot (`5edfbecb` to `af138e97`): `PlotBarCode`, knockout text boxes, text boxes, tables and barcodes in the
+  layer contours and `GenerateLayerPoly`, glyph-order plotting, polygon arcs, no file render cache, glyph triangles in
+  `TransformTextToPolySet`, the `.gbrjob` clearances from the DRC engine, `--check-zones`. Gate: 3,522 files equal,
+  8 different (jetson Lato hinting, and vme-wren `.gbrjob`, which the engine change then fixed). Details:
+  `docs/progress/board-plot.md`, section "Output lane, round 1".
+
+- cli-jobs (`525fa57d` to `a03f9814`): the schematic plot messages and output path, the drill message separators,
+  `LoadBoard`'s project load in `get_board`, the GenCAD file name, the jobset plot order; the gate masks and the
+  canonical fab forms. Numbers: `docs/progress/cli-jobs.md`, "Numbers"; the job-type rows of `12-programs.md`.
+- `dev-next` `9685d547` merged (`85499125`, lanes board, interchange and schematic). Decisions:
+  - `footprint_hull.rs` was added on both sides. Kept: the board lane's file (`Option` result, hit test, pad and text
+    polygons), with the dimensions that fab-export added to the hull (KiCad's `GetBoundingHull` takes every drawing but
+    fields and reference images). IPC-2581 and ODB++ write no hull outline for a footprint whose hull is `None` (a
+    text box, table, barcode or target in it); before, they wrote the hull without those items.
+  - `Pad::transform_shape_to_polygon` keeps the lane's sixth argument, the board's max error
+    (`MergePrimitivesAsPolygon`). The board and interchange calls that came in now pass it;
+    `transform_pads_to_poly_set` takes the board for it.
+  - `text_vars.rs`: the board lane's second copy of `GetCornersInSequence` is gone; `render_cache.rs` calls
+    `textbox_geom::corners_in_sequence` with max error 0, which is what the copy computed. The CADSTAR loader's
+    `board_bbox::shape_bbox` (removed in step 0) is `EdaShape::bounding_box`.
+  - `core/mod.rs`: `sch_text_tests` and `tests` had lost `#[cfg(test)]` in `dev-next`; restored.
+
+- fab-export on the merged head (`c4ab849e`, `footprint_bbox.rs` takes `table_bbox` and `target_bbox` from
+  `item_bbox.rs`): IPC-2581 130 equal, 0 different; ODB++ 129, 0 (`docs/progress/fab-export.md`).
+- plot-2 (`f9133d18`): a label keeps the text box of the first sheet that plots it (`EDA_TEXT::GetTextBox` cache,
+  cleared once by the plot job); `2f20e792` confirmed. The plot oracle mirror (`D:/kelvin/oracle/plot/gen.sh`) now
+  copies `*.lib` and `*.mod`; 7 legacy SPICE roots and `project_b` were plotted again. `qa/data/eeschema`: PDF 103 of
+  113 equal (was 95), SVG, PS and DXF 207 of 228 (was 204). Details: `docs/progress/plot.md`, "Output lane, round 1:
+  text box cache and oracle inputs".
+- fab-export (`bba61058`, `6e5321b3`): the footprint report (`GenReportData`), the `.cmp` file (`RecreateCmpFile`) and
+  the BOM from the board (`GenBOMFileFromBoard`), each with a unit test; no `kicad-cli` command writes them, and the
+  app does not connect their actions. `Footprint::field( id )` returns a mandatory field.
+- netlist-compare on `f9133d18` (`D:/kelvin/oracle/plot-2/gates/o5-netlist.txt`): as on `675b4b9f`. kicadxml is
+  `done` now in `08-formats.md` (239 and 0); kicadsexpr too (238 and 1: `nested_groups`, where KiCad orders group
+  members by heap address).
+- cli-jobs: the interf_u PNG bytes stay open; the decision is in `plot.md`, "Bitmaps".
+- plot-2 tree order (`511aea3e`, `31386219`, `fed5c628`): the R-tree replay inserts a parsed text with the variables
+  of the placeholder sheet of `CreateDefaultScreens`, a symbol of an old file with its parsed fields until the second
+  `UpdateLocalLibSymbolLinks`, and a wire, bus or bus entry with the default net class width (a clean new item; -1
+  for a class without one). `4127cc9b`: a PNG keeps its alpha channel only when a pixel is not opaque (wxImage), so
+  the `issue19646` PDF has no `/SMask`. Gates on `fed5c628` (`qa/data/eeschema`): SVG 225 equal, 2 in pixels, 1
+  different; PDF 112 and 1; PS and DXF 227 and 1; the one file is `legacy_pot` (schematic lane). Demos unchanged.
+  netlist-compare on `fed5c628`: spice and spicemodel 229 equal, 5 different (the legacy SPICE roots), was 226 and 8;
+  `a008064b` gives the netlist's load trees the parsed symbols too (not yet measured). Details: `plot.md`, "Output
+  lane, round 1: parse-time boxes in the tree replay".
+- `dev-next` `72dbd027` merged (`b365d95f`, fixes `4dd2b4b0` and `6aaeb82c`). Decisions: the netlist job keeps `load_with_variant` and
+  `ERR_UNKNOWN` for a failed write (`JobExportNetlist`), with dev-next's annotation and sheet-name warnings before the
+  write; the board outline keeps the lane's inferred outline (`ComputeBoundingBox`) and takes dev-next's error
+  handler, so the DRC outline and creepage callers lose their footprint-box argument and the outline marker centre is
+  `compute_bounding_box( false, true )`; dev-next's wrapping arc box moved to `EdaShape::compute_arc_bbox`; dev-next's
+  creepage graph, outline checks and matched length call `EdaShape::bounding_box`, `EdaShape::radius` and the pad
+  polygon with the board max error; `EdaShape::arc_angles` wraps like `calc_arc_angles` (`false_negative_regressions`).
+
+Outside the lane, for the orchestrator:
+
+- Specctra: rows 158 and 159 of `02-actions-pcb.md` name `fab-export`, but the specctra stream
+  (`docs/progress/specctra.md`, `crates/engine/src/specctra/`) is in no lane brief, and `fab-export.md` does not list it.
+  The DSN and SES model and file I/O are ported; the board conversion (`specctra_export.cpp`, `specctra_import.cpp`,
+  2,431 lines, GUI only, no `kicad-cli` oracle) is not. Not started in this lane: it is the specctra stream's directory.
+
+- `erc-compare` copies only the top-level files of a project, so project footprint libraries are missing; since the
+  ERC oracle was made again on 2026-11-17 (21:36 to 22:56), 11 demo files differ for that reason (checks lane,
+  `xtask/src/erc.rs::copy_top_level`). Evidence in `docs/progress/plot.md`.
+- `crates/render/src/pcb/paint/text.rs::textbox_shown_text` (views lane) is another copy of `PCB_TEXTBOX::GetShownText`.
+- `crates/render/src/encode.rs::simplify` (views lane) removes a collinear vertex before the slit test of `polygon`, so a
+  fracture bridge that continues along a hole edge loses its pair and draws a hairline seam (seen on QR codes; evidence
+  in `docs/progress/barcode.md`, "Output lane, round 1").
+- `item_polygons::geom_angle` and `shape_geom::geom_angle` are the same function.
+- AGENTS.md says not to run `kicad-cli` on files in `D:/kelvin/ref`; Kelvin's CLI now writes the same `.kicad_prl`.
+- `pcb/text_polygons.rs::text_to_poly_set` (zone fill, DRC, VRML; IPC-2581 and ODB++ in this lane) is a second port of
+  `PCB_TEXT::TransformTextToPolySet` that differs from KiCad twice: `rendered_text` draws the file render cache, which
+  KiCad's parser always clears (`SetVisible( true )` on board texts, `SetTextAngle` at the end of
+  `parsePCB_TEXT_effects` on footprint texts and fields), and it appends only the outline of each glyph polygon, so a
+  glyph hole (the inside of "O") is filled. The faithful port is `pcb/plot/brditems_text.rs::text_to_poly_set` (fresh
+  glyphs, one outline per triangle of `OUTLINE_GLYPH::Triangulate`, then `Simplify`), checked by the board-plot gate.
+  One port needs the zone-fill and DRC gates of the board and checks lanes. This corrects the step-0 note above, which
+  said the plotter's copy was the one that used the cache.
+- `pcb drc` in `cli-jobs-compare` (checks lane; numbers and logs in `docs/progress/cli-jobs.md`, "Numbers"): 2 of 23
+  cases equal. KiCad finds more violations on 9 of 10 demo boards (`lib_footprint_issues`, `drill_out_of_range`,
+  `text_thickness`, `text_height`, `shorting_items`, `clearance`, the silk checks, `solder_mask_bridge`, `padstack`).
+  A missing board: `drc/job.rs` reads the file itself, so the message is the OS text and no `.kicad_prl` is written;
+  `pcb::export::jobs::get_board` has KiCad's text and `LoadBoard`'s project load. The report header prints the path as
+  given; KiCad prints `wxFileName::GetFullName()` (`drc_report.cpp` line 72), which differs in a jobset, where the path
+  is absolute. In a jobset, KiCad's parity check reads `drcJob->m_filename`, which a jobset leaves empty, so it reports
+  "Failed to fetch schematic netlist for parity tests.", the job fails and the run answers 6; Kelvin's
+  `fill_input_file` gives the job the board path, so Kelvin runs the parity check.
+- `sim/migrate.rs` (schematic lane), lines 266 to 269: `MigrateSimModel` of a library model moves the new
+  `Sim.Params` field to the right of `Sim.Name` (`sim_model.cpp` 1831 to 1849: `m_Pos.x` gains the name field's box
+  width, then that width plus `KiROUND( 1.25 * height )`, or loses it for a right-justified name). Kelvin keeps the
+  position of `Sim.Name`. `legacy_pot` plots "k=0.3 r=1k" 9.05 mm to the left in every format; it is the only
+  `Different` file of the schematic plot gates that is not the tree order.
+- `sch erc --format json --units mils` (checks lane): KiCad describes a wire as "Vertical Wire, length 50 mils",
+  Kelvin as "1.27 mm" (openair-max, RoyalBlue54L-Feather). The ERC report of openair-max in a jobset lists two items
+  in another order.
+
+## Now
+
+Round 1. `dev-next` `72dbd027` merged on 2026-11-19 (orchestrator, 03:40). The plot-2 tree order is solved on
+`fed5c628`; `a008064b` (parsed symbols in the netlist's load trees) is built but not measured.
+
+## Next three steps
+
+1. After "continue": build `a008064b` or later in release, run `netlist-compare` (spice and spicemodel should reach 234
+   equal) and the four plot gates once, and `erc-compare` once (the load trees changed).
+2. Set the parity rows of the plot-2 slice with the new numbers (`08-formats` 70 to 73, 85, 92, 93; `01-cli` 40, 42,
+   43, 44, 46; `13-core` 108; `03-actions-sch` 160) and report the plot-2 slice.
+3. Open rows of the lane's scopes: each has a status and a written reason; check again after the merge.
+
+## Last report
+
+"merged dev-next", 2026-11-19: `dev-next` `72dbd027` merged (`b365d95f`, fixes `4dd2b4b0` and `6aaeb82c`). `cargo test
+-j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `6aaeb82c`: 1,404 passed, 0 failed, 2 ignored.
+
+Earlier: "plot-2: text box cache and oracle inputs", head `f9133d18` (code): `qa/data/eeschema` PDF 103 of 113 equal,
+SVG, PS and DXF 207 of 228; `cargo test` on `785df030`: 1,327 passed, 0 failed, 2 ignored. "merged dev-next", head
+`91736241` (1,327 passed), with the cli-jobs slice; board-plot and fab-export slices, head `70aa5037`, 1,209 tests
+passed; plot-2 slice, head `bf000b86`.

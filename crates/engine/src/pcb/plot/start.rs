@@ -1,0 +1,267 @@
+// Port of KiCad 10.0.8 pcbnew/plot_board_layers.cpp (initializePlotter, plotPdfBackground, StartPlotBoard,
+// setupPlotterNewPDFPage).
+
+use std::path::Path;
+
+use crate::drawing_sheet::{self as ds, build_draw_items, Clock, PageSizeType, ProjectVars, SheetContext};
+use crate::geom::{V2, V2D};
+use crate::pcb::export::{DateTime, BUILD_VERSION};
+use crate::pcb::layer::PcbLayerId;
+use crate::geom::box2::Box2I;
+use crate::pcb::footprint_bbox::compute_bounding_box;
+use crate::pcb::page::{PageInfo, PageSizeType as BoardPageSizeType};
+use crate::pcb::units::{ki_round, mm_to_iu, IU_PER_MILS};
+use crate::plot::dxf::{DxfPlotter, DxfUnits};
+use crate::plot::gerber::GerberPlotter;
+use crate::plot::pdf::PdfPlotter;
+use crate::plot::drawing_sheet::plot_drawing_sheet;
+use crate::plot::plotter::{FillT, PageSettings, Plotter};
+use crate::plot::ps::{ctime, PsPlotter};
+use crate::plot::render_settings::RenderSettings;
+use crate::plot::svg::SvgPlotter;
+use crate::plot::PlotFormat;
+use crate::settings::color4d::Color4d;
+use crate::settings::layer_ids::LAYER_DRAWINGSHEET;
+
+use super::brditems::{AnyPlotter, BoardPlotter};
+use super::layers::PlotBoard;
+use super::params::PlotParams;
+use super::pcbplot::add_gerber_x2_attribute;
+
+const KICAD_VERSION: &str = "10.0.8";
+
+/// `new GERBER_PLOTTER()`, with the build version and the date that its `StartPlot` prints.
+pub fn gerber_plotter(date: &DateTime) -> GerberPlotter {
+    let mut plotter = GerberPlotter::default();
+    plotter.build_version = BUILD_VERSION.to_string();
+    plotter.creation_date = date.date_time();
+    plotter
+}
+
+/// `FillNegativeKnockout`.
+fn fill_negative_knockout(plotter: &mut dyn Plotter, bbox: &Box2I) {
+    let margin = mm_to_iu(5.0);
+    plotter.set_negative(true);
+    plotter.set_color(&Color4d::WHITE);
+    let mut area = *bbox;
+    area.inflate_by(margin);
+    plotter.rect(area.origin(), area.end(), FillT::FilledShape, 0, 0);
+    plotter.set_color(&Color4d::BLACK);
+}
+
+/// `initializePlotter`.
+fn initialize_plotter(plotter: &mut BoardPlotter, ctx: &PlotBoard, opts: &PlotParams) {
+    let page_a4 = PageInfo::of_type(BoardPageSizeType::A4);
+    let page_info = &ctx.board.page;
+    let size_iu = |page: &PageInfo| V2::new((IU_PER_MILS * page.width_mils) as i32, (IU_PER_MILS * page.height_mils) as i32);
+    let page_size_iu = size_iu(page_info);
+    let (sheet_info, paper_size_iu, paperscale, autocenter) = if opts.a4_output {
+        let paper_size_iu = size_iu(&page_a4);
+        (&page_a4, paper_size_iu, paper_size_iu.x as f64 / page_size_iu.x as f64, true)
+    } else {
+        (page_info, page_size_iu, 1.0, opts.scale != 1.0 || opts.auto_scale)
+    };
+    let bbox = compute_bounding_box(ctx.board, ctx.visibility, false, false);
+    let board_center = bbox.centre();
+    let board_size = bbox.size();
+    let compound_scale = if opts.auto_scale && board_size.x > 0 && board_size.y > 0 {
+        let xscale = (paper_size_iu.x as f64 * 0.8) / board_size.x as f64;
+        let yscale = (paper_size_iu.y as f64 * 0.8) / board_size.y as f64;
+        xscale.min(yscale) * paperscale
+    } else {
+        opts.scale * paperscale
+    };
+    let offset = if autocenter {
+        V2::new(
+            ki_round(board_center.x as f64 - (paper_size_iu.x as f64 / 2.0) / compound_scale),
+            ki_round(board_center.y as f64 - (paper_size_iu.y as f64 / 2.0) / compound_scale),
+        )
+    } else if opts.use_aux_origin {
+        ctx.board.design.aux_origin
+    } else {
+        V2::default()
+    };
+    let p = plotter.p();
+    p.set_page_settings(PageSettings {
+        size_mils: V2D { x: sheet_info.width_mils, y: sheet_info.height_mils },
+        type_name: sheet_info.type_name().to_string(),
+        portrait: sheet_info.portrait,
+    });
+    p.set_viewport(offset, IU_PER_MILS / 10.0, compound_scale, opts.mirror);
+    p.set_gerber_coordinates_format(opts.gerber_precision, false);
+    p.set_svg_coordinates_format(opts.svg_precision as usize);
+    p.set_creator("PCBNEW");
+    p.set_color_mode(!opts.black_and_white);
+    p.set_text_mode(opts.text_mode);
+}
+
+/// The page arguments of `StartPlotBoard`.
+pub struct PlotPage<'s> {
+    pub sheet_name: &'s str,
+    pub sheet_path: &'s str,
+    pub page_name: &'s str,
+    pub page_number: &'s str,
+    pub page_count: i32,
+}
+
+/// `PlotDrawingSheet` as `StartPlotBoard` calls it.
+fn plot_board_drawing_sheet(plotter: &mut dyn Plotter, ctx: &PlotBoard, page: &PlotPage) {
+    let board = ctx.board;
+    let mut context = SheetContext::board();
+    context.default_pen_width = plotter.render_settings().default_pen_width;
+    context.page_number = page.page_number.to_string();
+    context.sheet_count = page.page_count;
+    context.file_name = ctx.board_path.to_string_lossy().into_owned();
+    context.sheet_name = page.sheet_name.to_string();
+    context.sheet_path = page.sheet_path.to_string();
+    context.sheet_layer = plotter.render_settings().layer_name.clone();
+    context.is_first_page = true;
+    context.properties = board.properties.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    context.variant_name = ctx.variant.to_string();
+    context.variant_description = board.variants.iter().find(|v| v.name == ctx.variant).map(|v| v.description.clone()).unwrap_or_default();
+    context.project = ProjectVars {
+        name: ctx.board_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+        text_vars: ctx.project.map(|p| p.text_variables().into_iter().collect()).unwrap_or_default(),
+        ..ProjectVars::default()
+    };
+    context.clock = Clock::utc_now();
+    context.kicad_version = Some(KICAD_VERSION.to_string());
+    let page_type = PageSizeType::from_name(board.page.type_name()).unwrap_or(PageSizeType::A4);
+    let page_info = if page_type == PageSizeType::User {
+        ds::PageInfo { page_type, width_mils: board.page.width_mils, height_mils: board.page.height_mils, portrait: board.page.portrait }
+    } else {
+        ds::PageInfo::standard(page_type, board.page.portrait)
+    };
+    let block = &board.title_block;
+    let title_block = ds::TitleBlock {
+        title: block.title.clone(),
+        date: block.date.clone(),
+        revision: block.revision.clone(),
+        company: block.company.clone(),
+        comments: block.comments.clone(),
+    };
+    let items = build_draw_items(ctx.drawing_sheet, &page_info, &title_block, &context);
+    let color = plotter.render_settings().layer_colors.get(&LAYER_DRAWINGSHEET).cloned().unwrap_or(Color4d::UNSPECIFIED);
+    plot_drawing_sheet(plotter, ctx.drawing_sheet, &items, &color);
+}
+
+/// `plotPdfBackground`.
+pub fn plot_pdf_background(plotter: &mut dyn Plotter, opts: &PlotParams) {
+    let base = plotter.base();
+    let plot_offset = base.plot_offset;
+    let page_size_iu = V2::new((IU_PER_MILS * base.page_info.size_mils.x) as i32, (IU_PER_MILS * base.page_info.size_mils.y) as i32);
+    if base.color_mode && opts.pdf_background_color != Color4d::UNSPECIFIED {
+        plotter.set_color(&opts.pdf_background_color);
+        plotter.rect(plot_offset, plot_offset + page_size_iu, FillT::FilledShape, 1, 0);
+    }
+}
+
+/// `setupPlotterNewPDFPage`.
+pub fn setup_plotter_new_pdf_page(plotter: &mut BoardPlotter, ctx: &PlotBoard, opts: &mut PlotParams, layer_name: &str, page: &PlotPage) {
+    plot_pdf_background(plotter.p(), opts);
+    plotter.p().base_mut().render_settings.layer_name = layer_name.to_string();
+    if opts.plot_drawing_sheet {
+        let (old_mirror, old_auto_scale, old_scale) = (opts.mirror, opts.auto_scale, opts.scale);
+        let revert_ops = old_mirror || old_auto_scale || old_scale != 1.0;
+        if revert_ops {
+            opts.mirror = false;
+            opts.scale = 1.0;
+            opts.auto_scale = false;
+            initialize_plotter(plotter, ctx, opts);
+        }
+        plot_board_drawing_sheet(plotter.p(), ctx, page);
+        if revert_ops {
+            opts.mirror = old_mirror;
+            opts.scale = old_scale;
+            opts.auto_scale = old_auto_scale;
+            initialize_plotter(plotter, ctx, opts);
+        }
+    }
+}
+
+fn unix_seconds() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64)
+}
+
+/// `StartPlotBoard` for a plotter that writes to memory: the caller writes `take_output` to the file.
+/// `None` for HPGL, which KiCad 10 no longer plots.
+pub fn start_plot_board(
+    ctx: &PlotBoard,
+    opts: &PlotParams,
+    layer: PcbLayerId,
+    layer_name: &str,
+    full_file_name: &Path,
+    page: &PlotPage,
+    date: &DateTime,
+) -> Option<BoardPlotter> {
+    let any = match opts.plot_format() {
+        PlotFormat::Dxf => {
+            let mut dxf = DxfPlotter::new();
+            dxf.set_units(if opts.dxf_units_inch { DxfUnits::Inch } else { DxfUnits::Mm });
+            dxf.layers_to_export = opts.layers_to_export.iter().map(|(layer, name)| (layer.0, name.clone())).collect();
+            AnyPlotter::Dxf(dxf)
+        }
+        PlotFormat::Post => {
+            let mut ps = PsPlotter::new();
+            ps.plot_scale_adj_x = opts.fine_scale_adjust_x;
+            ps.plot_scale_adj_y = opts.fine_scale_adjust_y;
+            ps.creation_date = ctime(unix_seconds());
+            AnyPlotter::Ps(ps)
+        }
+        PlotFormat::Pdf => {
+            let mut pdf = PdfPlotter::new();
+            pdf.creation_date = format!("D:{:04}:{:02}:{:02}:{:02}:{:02}:{:02}", date.year, date.month, date.day, date.hour, date.minute, date.second);
+            AnyPlotter::Pdf(pdf)
+        }
+        PlotFormat::Gerber => AnyPlotter::Gerber(gerber_plotter(date)),
+        PlotFormat::Svg => {
+            let mut svg = SvgPlotter::new();
+            svg.date = date.iso8601();
+            AnyPlotter::Svg(svg)
+        }
+        PlotFormat::Hpgl => return None,
+    };
+    let mut plotter = BoardPlotter::new(any);
+    let mut render_settings = RenderSettings::default();
+    render_settings.layer_colors = opts.colors.colors.iter().map(|(&layer, color)| (layer, color.clone())).collect();
+    render_settings.default_pen_width = mm_to_iu(0.0212);
+    render_settings.layer_name = layer_name.to_string();
+    render_settings.dash_length_ratio = opts.dashed_line_dash_ratio;
+    render_settings.gap_length_ratio = opts.dashed_line_gap_ratio;
+    plotter.p().set_render_settings(render_settings);
+    let mut plot_opts = opts.clone();
+    if plot_opts.plot_drawing_sheet {
+        plot_opts.mirror = false;
+        plot_opts.scale = 1.0;
+        plot_opts.auto_scale = false;
+    }
+    initialize_plotter(&mut plotter, ctx, &plot_opts);
+    plotter.p().open_file(&full_file_name.to_string_lossy());
+    if let Some(gerber) = plotter.gerber() {
+        let use_x2_mode = plot_opts.use_gerber_x2_format;
+        gerber.disable_apert_macros = plot_opts.gerber_disable_apert_macros;
+        gerber.use_x2_format = use_x2_mode;
+        gerber.use_net_attributes = plot_opts.include_gerber_netlist_info;
+        add_gerber_x2_attribute(gerber, ctx.board, ctx.board_path, layer, !use_x2_mode, date);
+    }
+    match &mut plotter.plotter {
+        AnyPlotter::Pdf(pdf) => {
+            pdf.start_plot_named(page.page_number, page.page_name);
+            plot_pdf_background(pdf, opts);
+        }
+        _ => {
+            plotter.p().start_plot(page.page_name);
+        }
+    }
+    if opts.plot_drawing_sheet {
+        plot_board_drawing_sheet(plotter.p(), ctx, page);
+        if opts.mirror || opts.scale != 1.0 || opts.auto_scale {
+            initialize_plotter(&mut plotter, ctx, opts);
+        }
+    }
+    if opts.negative {
+        let bbox = compute_bounding_box(ctx.board, ctx.visibility, false, false);
+        fill_negative_knockout(plotter.p(), &bbox);
+    }
+    Some(plotter)
+}

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/widgets/pcb_properties_panel.cpp and eeschema/widgets/sch_properties_panel.cpp (valueChanging, valueChanged) and common/widgets/properties_panel.cpp (onCharHook).
 
 use kelvin_engine::core::{Author, Call, CommandError, Transaction};
+use kelvin_engine::font::strings::{EscapeContext, escape_string};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::properties::value::Rgba;
@@ -104,6 +105,25 @@ impl State {
     fn write(&mut self, name: &str, ids: &[Kiid], make: impl FnOnce(&'static Prop) -> Result<Value, String>) -> Result<(), String> {
         let doc = self.doc_kind();
         let Some(tx) = prepare(&self.picked(ids), ids, name, doc, make)? else { return Ok(()) };
+        self.send(tx)
+    }
+
+    /// `SCH_SYMBOL_FIELD_PROPERTY::setter` and `SCH_SHEET_FIELD_PROPERTY::setter`: a row of the Fields group that no
+    /// property of the item names sets the field's text through `field.set`, escaped as `PGPROPERTY_STRING` does.
+    fn write_field(&mut self, name: &str, ids: &[Kiid], text: &str) -> Result<(), String> {
+        if self.inspected(name).is_some_and(|p| p.value == PropValue::Text(text.to_owned())) {
+            return Ok(());
+        }
+        let escaped = escape_string(text, EscapeContext::QuotedStr);
+        let calls = ids.iter().map(|id| Call { command: "field.set".into(), args: json!({ "id": id.to_string(), "field": name, "text": escaped }) }).collect();
+        self.send(Transaction { label: LABEL.into(), author: Author::Human, calls })
+    }
+
+    fn is_field_row(&self, name: &str, ids: &[Kiid]) -> bool {
+        self.picked(ids).first().is_some_and(|p| properties::find_for(&p.cx(), &p.item, name).is_none())
+    }
+
+    fn send(&mut self, tx: Transaction) -> Result<(), String> {
         let Some(engine) = self.engine.as_mut() else { return Ok(()) };
         let applied = engine.apply(tx).map_err(|error| refused(&error.error))?;
         if !applied.diff.is_empty() {
@@ -201,7 +221,7 @@ impl State {
             return true;
         }
         let doc = self.doc_kind();
-        let result = self.write(&name, &ids, |prop| value::parse(prop, &text, doc));
+        let result = if self.is_field_row(&name, &ids) { self.write_field(&name, &ids, &text) } else { self.write(&name, &ids, |prop| value::parse(prop, &text, doc)) };
         self.settle(&name, result, tx)
     }
 
@@ -236,7 +256,7 @@ impl State {
     }
 
     /// The editable rows in the panel's order.
-    fn editable(&self) -> Vec<String> {
+    pub fn editable(&self) -> Vec<String> {
         let Some(sel) = &self.doc.selection else { return Vec::new() };
         sel.groups.iter().flat_map(|g| &g.props).filter(|p| !matches!(p.edit, Edit::ReadOnly(_))).map(|p| p.name.clone()).collect()
     }

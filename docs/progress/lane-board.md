@@ -38,7 +38,7 @@ The merged head built at once: no compile error and no warning, so no merge fix 
 ## Next three steps
 
 1. generators: jetson (150 of 167 patterns differ) and the two vme-wren boards (88 of 89 each), classified with the file measure of the gate (`generators.md`). CM5, One-Air-Max and issue18045 `a715d456` are classified. Details: `KELVIN_REF=D:/kelvin/ref C:/kelvin-build/target-board/release/xtask.exe generators-compare <part of the path>` (rebuild the binary after a router change).
-2. generators: the cost of a rebuild of one pattern (6.7 s a pattern on jetson; the file measure of the gate, one setup and sync with 167 tuning-path walks, adds 39 s); not yet profiled.
+2. generators: the cost of a rebuild of one pattern (6.7 s a pattern on jetson; the file measure of the gate, one setup and sync with 167 tuning-path walks, adds 39 s); not yet profiled. Each rebuild makes a new `ToolBase` (`pcb_tuning_pattern::regenerate`): two board clones (`ToolBase::new` and `BoardRules::new`), a full `ConnectivityData::build` when a pad or via removes unused layers (466 such items on jetson; `needs_connectivity`), the rule compile of `DrcEngine::new`, and the world sync. KiCad's `EditStart` also syncs the world for each pattern; its rules read the board's live connectivity.
 3. pcb-edit: the 46 reload cases and the other unconnected differences of the 2,000-sequence oracle run (`pcb-edit.md`); #349 is explained (KiCad's address-order dependence).
 
 ## Last report

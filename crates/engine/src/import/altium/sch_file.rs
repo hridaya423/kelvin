@@ -28,8 +28,6 @@ const COMPOUND_FILE_HEADER: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A,
 const BINARY_HEADER: &str = "Protel for Windows - Schematic Capture Binary File Version 5.0";
 const ASCII_HEADER: &str = "Protel for Windows - Schematic Capture Ascii File Version 5.0";
 
-/// A schematic that `LoadSchematicFile` imported, with the smallest wire and bus width of its lines, which the loader
-/// writes to the default net class.
 pub struct LoadedSchematic {
     pub schematic: Schematic,
     pub min_wire_width: Option<i32>,
@@ -59,7 +57,6 @@ impl SchLoader<'_> {
         self.screens[screen].screen.title_block = self.title_block.take().unwrap_or_default();
     }
 
-    /// The loop that assigns each component its library symbol (`SetLibSymbol`).
     fn assign_lib_symbols(&mut self) -> Result<()> {
         let indices: Vec<i32> = self.symbols.keys().copied().collect();
         for index in indices {
@@ -85,7 +82,6 @@ impl SchLoader<'_> {
         self.lib_symbols.clear();
     }
 
-    /// `ParseStorage`.
     fn parse_storage(&mut self, file: &AltiumCompoundFile) -> Result<()> {
         let Some(entry) = file.find_stream(&["Storage"])? else { return Ok(()) };
         let mut reader = AltiumBinaryParser::from_stream(file, &entry)?;
@@ -107,7 +103,6 @@ impl SchLoader<'_> {
         Ok(())
     }
 
-    /// `ParseAdditional`.
     fn parse_additional(&mut self, file: &AltiumCompoundFile) -> Result<()> {
         let stream_name = "Additional";
         let Some(entry) = file.find_stream(&[stream_name])? else { return Ok(()) };
@@ -144,7 +139,6 @@ impl SchLoader<'_> {
         Ok(())
     }
 
-    /// `ParseFileHeader`.
     fn parse_file_header(&mut self, file: &AltiumCompoundFile) -> Result<()> {
         let stream_name = "FileHeader";
         let Some(entry) = file.find_stream(&[stream_name])? else { return Err(AltiumError("FileHeader not found".to_string())) };
@@ -181,7 +175,6 @@ impl SchLoader<'_> {
         Ok(())
     }
 
-    /// `ParseASCIISchematic`.
     fn parse_ascii_schematic(&mut self, path: &Path) -> Result<()> {
         let bytes = std::fs::read(path).map_err(|_| AltiumError(format!("Cannot open file '{}'.", path.display())))?;
         {
@@ -241,7 +234,6 @@ impl SchLoader<'_> {
         Ok(())
     }
 
-    /// `ParseAltiumSch`: one file into the current sheet, then the sheets that it holds.
     pub fn parse_altium_sch(&mut self, path: &Path) -> Result<()> {
         if self.root_file_path.is_none() {
             self.root_file_path = Some(path.to_path_buf());
@@ -338,8 +330,6 @@ impl SchLoader<'_> {
     }
 }
 
-/// `SCH_SCREEN::UpdateSymbolLinks` on every screen: the symbols leave the screen and come back in order, each with its
-/// own library symbol in the screen's cache.
 fn update_symbol_links(screens: &mut [LoadedScreen], parts: &mut HashMap<Kiid, LibSymbol>) {
     for loaded in screens {
         let screen = &mut loaded.screen;
@@ -357,7 +347,6 @@ fn update_symbol_links(screens: &mut [LoadedScreen], parts: &mut HashMap<Kiid, L
     }
 }
 
-/// The smallest width above zero of a wire and of a bus.
 fn line_widths(screens: &[LoadedScreen]) -> (Option<i32>, Option<i32>) {
     let (mut wire, mut bus): (Option<i32>, Option<i32>) = (None, None);
     for loaded in screens {
@@ -377,8 +366,6 @@ fn line_widths(screens: &[LoadedScreen]) -> (Option<i32>, Option<i32>) {
     (wire, bus)
 }
 
-/// `SCH_IO_ALTIUM::LoadSchematicFile` of one `.SchDoc` into a new schematic of the project `<project_dir>/<project_name>`.
-/// The root screen takes the project's schematic file name, as `SCH_EDIT_FRAME::importFile` sets it after the load.
 pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, log: &mut WxLog) -> std::result::Result<LoadedSchematic, String> {
     let mut root = Screen::new();
     root.root_page = Some("#".to_string());

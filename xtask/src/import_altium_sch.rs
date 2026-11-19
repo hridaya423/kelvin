@@ -1,8 +1,3 @@
-// The schematic gate of the Altium plugin. `kicad-cli` imports no `.SchDoc`, so each import gets the checks of the Eagle
-// schematic gate (`import_eagle::check_import`) and item counts from its source. The symbols are embedded in the screens
-// (library nickname `<project>-altium-import`), so the project library is empty. With `pdf`, `kicad-cli sch export pdf`
-// draws each private copy for a look.
-
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -86,8 +81,6 @@ fn source_records(file: &Path) -> Result<Vec<Props>, String> {
     Ok(records)
 }
 
-/// The counts of one file that the records give: components and power ports, wire and bus segments, junctions and net
-/// labels with ports.
 fn source_counts(file: &Path) -> Result<ItemCounts, String> {
     let mut counts = [0; 4];
     for props in source_records(file)? {
@@ -104,10 +97,6 @@ fn source_counts(file: &Path) -> Result<ItemCounts, String> {
 
 const MANDATORY: [&str; 5] = ["Reference", "Value", "Footprint", "Datasheet", "Description"];
 
-/// `ParseParameter` adds a user field for each Altium parameter, so a parameter named `FOOTPRINT` gives a symbol a second
-/// field whose name matches the mandatory one without case. The reader of KiCad and of Kelvin merges the two on the
-/// next read, so such a page is not a fixed point of save and read. It becomes one by one read, which the check then
-/// repeats. Returns the number of such fields.
 fn merge_aliased_fields(schematic: &mut Schematic) -> usize {
     let mut aliased = 0;
     for index in 0..schematic.screens.len() {
@@ -137,8 +126,6 @@ fn find_source(directory: &Path, page: &str) -> Option<PathBuf> {
     })
 }
 
-/// The schematic gate: `check_import` on each import, symbol and junction counts equal to the source and line and label
-/// counts at least those of the source (a harness adds bus lines and labels).
 fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
     let (mut passed, mut refused, mut failed) = (0, 0, 0);
     for file in corpus() {

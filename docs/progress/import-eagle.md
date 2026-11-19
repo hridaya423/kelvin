@@ -18,6 +18,8 @@ The entry is `load_schematic_file(path, project_dir, project_name, log) -> Eagle
 top-level sheet per Eagle page, the sheet names, the project library `<project>-eagle-import.kicad_sym` (saved and read
 back, as the library table reads it), and the `ERCE_BUS_ENTRY_NEEDED` markers by screen.
 
+What the schematic gates check (`import_eagle::check_import`, shared by the Eagle, CADSTAR, PADS Logic, Altium and EasyEDA schematic gates): `kicad-cli` imports no schematic, so each import is checked by Kelvin's write, read, write fixed point, by the item counts of its source, and by a `kicad-cli sch upgrade --force` re-save of each page and a `sym upgrade --force` re-save of the project library. The CADSTAR, PADS and Altium gates take `sch-pdf` to draw each import with `kicad-cli sch export pdf` for a look. The EasyEDA board importers use the shared gate `cargo xtask import-compare`. The PADS gate states that its symbols are embedded in the screens (library nickname `pads_import`), so its project library is empty. The Eagle project gate (`import-eagle project`) is described under "Slice 3".
+
 Gate (`cargo xtask import-eagle sch`) on `7143a95d`, every Eagle schematic of the corpus: 3 pass of 3. Lane tests on the same
 head: 1,237 passed, 0 failed, 2 ignored.
 - `qa/data/eeschema/io/eagle/eagle-import-testfile.sch`: 2 pages; items per page [symbols, wire and bus lines,

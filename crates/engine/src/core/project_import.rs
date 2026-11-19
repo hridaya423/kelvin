@@ -39,7 +39,6 @@ fn cache_nickname(project_name: &str) -> String {
     fix_illegal_library_name_chars(&format!("{project_name}-import-fps"))
 }
 
-/// The project table of a kind, or a new one: `ProjectTable()` of an adapter whose project has no table file.
 pub(super) fn project_table(dir: &Path, kind: LibraryTableType) -> Result<(PathBuf, LibraryTable), CommandError> {
     let file = dir.join(if kind == LibraryTableType::Symbol { "sym-lib-table" } else { "fp-lib-table" });
     let table = if file.is_file() {
@@ -162,8 +161,6 @@ fn import_board(input: &Path, project_file: &Path, project_name: &str, cache: &s
     Ok(BoardResult { file, library_dir, saved_to_cache, linked_to_cache, unresolved, reports, log: log.lines })
 }
 
-/// The files of the input that each editor imports: `ImportFiles` of `IMPORT_PROJ_HELPER` for the Eagle and CADSTAR
-/// extensions, and `ImportPadsFiles` with `FindRelatedPadsFiles` for PADS. Only Eagle has a board import here.
 fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf>, Option<PathBuf>), CommandError> {
     let existing = |path: PathBuf| path.is_file().then_some(path);
     let (schematic, board, kind) = match format {
@@ -178,7 +175,6 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
     Ok((schematic, board))
 }
 
-/// `ImportNonKiCadProject`: a new project, then the schematic and, for Eagle, the board of the input's name.
 pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path, create_folder: bool) -> Result<Value, CommandError> {
     let (schematic_input, board_input) = source_files(format, input)?;
     let project_file = new_project_file(path, create_folder);

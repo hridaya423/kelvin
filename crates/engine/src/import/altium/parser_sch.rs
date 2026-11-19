@@ -234,7 +234,6 @@ pub fn read_kicad_unit_frac1(props: &Props, key: &str) -> i32 {
     altium_to_kicad_unit(value.wrapping_mul(10), frac)
 }
 
-/// The `LOCATION.X` and `LOCATION.Y` pair with the y axis turned, which most records read.
 pub(super) fn read_location(props: &Props) -> V2 {
     V2::new(read_kicad_unit_frac(props, "LOCATION.X"), read_kicad_unit_frac(props, "LOCATION.Y").wrapping_neg())
 }

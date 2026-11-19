@@ -41,7 +41,6 @@ fn bus_line_at(items: &[SchItem], index: usize) -> &Line {
     }
 }
 
-/// `walkBusLine`: the first local label that sits on a bus line reachable from `start`.
 fn walk_bus_line(items: &[SchItem], map: &HashMap<(i32, i32), Vec<usize>>, start: V2, visited: &mut HashSet<usize>) -> Option<usize> {
     let lines = map.get(&point_key(start))?;
     for &index in lines {
@@ -70,7 +69,6 @@ fn bus_segment(start: V2, end: V2, template: &Line) -> SchItem {
     SchItem::Line(Line { layer: LineLayer::Bus, start, end, stroke, uuid: Kiid::random() })
 }
 
-/// `AltiumWrapBusLabel`.
 pub fn altium_wrap_bus_label(text: &str) -> String {
     if is_bus_label(text) {
         return text.to_string();
@@ -81,7 +79,6 @@ pub fn altium_wrap_bus_label(text: &str) -> String {
     format!("{{{text}}}")
 }
 
-/// `AltiumDeriveSheetName`.
 pub fn altium_derive_sheet_name(file_name: &str, existing_names: &BTreeSet<String>) -> String {
     let mut base_name = win_file_name(file_name).1.replace('/', "_");
     if base_name.trim().is_empty() {
@@ -109,7 +106,6 @@ fn same_name_ignoring_case(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
-/// `ResolveSheetFileName`.
 pub fn resolve_sheet_file_name(parent_path: &Path, sheet_file_name: &str) -> PathBuf {
     let load = parent_path.join(sheet_file_name);
     if is_readable_file(&load) {
@@ -141,7 +137,6 @@ pub fn resolve_sheet_file_name(parent_path: &Path, sheet_file_name: &str) -> Pat
 }
 
 impl SchLoader<'_> {
-    /// `CreateAliases`.
     pub fn create_aliases(&mut self) {
         let screen_index = self.current_screen();
         let settings = self.settings.clone();
@@ -267,7 +262,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `PostProcessBusLabels`.
     pub fn post_process_bus_labels(&mut self) {
         let screen_index = self.current_screen();
         let screen = &mut self.screens[screen_index].screen;
@@ -292,7 +286,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `EnsureSheetSymbolNames`.
     pub fn ensure_sheet_symbol_names(&mut self) {
         let screen_index = self.current_screen();
         let mut existing: BTreeSet<String> = self.screens[screen_index]
@@ -321,7 +314,6 @@ impl SchLoader<'_> {
     }
 }
 
-/// `SCH_SHEET_PATH::SetPageNumber` for a sheet below `parent`.
 pub fn set_sheet_page(sheet: &mut Sheet, parent: &KiidPath, page: &str) {
     match sheet.instances.iter_mut().find(|instance| &instance.path == parent) {
         Some(instance) => instance.page_number = page.to_string(),
@@ -340,7 +332,6 @@ fn parent_of(path: &KiidPath) -> KiidPath {
     parent
 }
 
-/// The sheet item that the last step of `path` names, as `(screen, item)`.
 fn locate_sheet(schematic: &Schematic, path: &KiidPath) -> Option<(usize, usize)> {
     let parent = schematic.hierarchy.iter().find(|entry| entry.path == parent_of(path))?;
     let last = *path.0.last()?;
@@ -362,7 +353,6 @@ fn live_page_number(schematic: &Schematic, path: &SheetPath) -> String {
     }
 }
 
-/// `SCH_SHEET_LIST::GetNextPageNumber`.
 fn next_page_number(schematic: &Schematic) -> i64 {
     let used: BTreeSet<i64> = schematic
         .hierarchy
@@ -377,7 +367,6 @@ fn next_page_number(schematic: &Schematic) -> i64 {
     next
 }
 
-/// `NormalizeRepeatedSheetInstances`.
 pub fn normalize_repeated_sheet_instances(schematic: &mut Schematic) {
     schematic.refresh_hierarchy();
     let sheet_list = schematic.hierarchy.clone();

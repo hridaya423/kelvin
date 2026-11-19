@@ -68,7 +68,6 @@ pub enum PadsFileKind {
     SchematicAscii,
 }
 
-/// `PADS_COMMON::DetectPadsFileType`: the first line of the file names the kind.
 pub fn detect_pads_file_type(path: &std::path::Path) -> PadsFileKind {
     use std::io::{BufRead, BufReader};
 
@@ -87,15 +86,12 @@ pub fn detect_pads_file_type(path: &std::path::Path) -> PadsFileKind {
     }
 }
 
-/// `PADS_COMMON::RELATED_FILES`.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct RelatedFiles {
     pub pcb_file: Option<std::path::PathBuf>,
     pub schematic_file: Option<std::path::PathBuf>,
 }
 
-/// `PADS_COMMON::FindRelatedPadsFiles`: the other half of a PADS project in the folder of the file. A file whose base
-/// name equals the source's wins; otherwise the first one found (in name order) stays.
 pub fn find_related_pads_files(source: &std::path::Path) -> RelatedFiles {
     let mut result = RelatedFiles::default();
     if !source.is_file() {

@@ -129,7 +129,6 @@ fn test_symbol(orientation: i32, mirrored: bool) -> AschSymbol {
     AschSymbol::new(&props)
 }
 
-/// The angle and justification part of `OrientAndMirrorSymbolItems` at render time.
 fn simulate_render_transform(text: &mut EdaText, altium_orientation: i32, mirrored: bool) {
     for _ in 0..altium_orientation % 4 {
         text_rotate90(text, false);

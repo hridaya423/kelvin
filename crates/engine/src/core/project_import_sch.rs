@@ -45,7 +45,6 @@ impl SchematicFormat {
     }
 }
 
-/// What a plugin's `LoadSchematicFile` leaves besides the pages.
 struct Loaded {
     schematic: Schematic,
     sheet_names: Vec<String>,
@@ -104,8 +103,6 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, l
     }
 }
 
-/// `SCH_FOOTPRINT_FIELD_RECONCILER::Reconcile` with no source libraries: a footprint assignment with a name moves to the
-/// cache library. Returns the number of assignments that moved.
 fn relink_footprint_fields(schematic: &mut Schematic, cache: &str) -> usize {
     let mut relinked = 0;
     for loaded in &mut schematic.screens {
@@ -128,7 +125,6 @@ fn relink_footprint_fields(schematic: &mut Schematic, cache: &str) -> usize {
     relinked
 }
 
-/// `RecalculateConnections( nullptr, GLOBAL_CLEANUP )`: the cleanup of every screen of the hierarchy.
 fn clean_up_hierarchy(schematic: Schematic, dir: &Path) -> Result<Schematic, CommandError> {
     let screens: BTreeSet<usize> = schematic.hierarchy.iter().map(|path| path.screen).collect();
     let mut design = Design::new(dir.to_path_buf(), Some(schematic), None, LibraryManager::for_directory(Some(dir)));
@@ -150,9 +146,6 @@ pub(super) struct SchematicResult {
     pub log: Vec<String>,
 }
 
-/// The schematic editor's `importFile` and the plugin's project library, written as a save leaves them: the pages, the
-/// symbol library and its table row, and the project's top-level sheet list, text variables, bus aliases and subpart
-/// separator. An empty `cache` is an import from the schematic editor, which has no footprint cache to point to.
 pub(super) fn import_schematic(
     format: SchematicFormat,
     input: &Path,
@@ -220,9 +213,6 @@ pub(super) fn import_schematic(
     Ok(SchematicResult { files, library_file, relinked, log: log.lines })
 }
 
-/// `project.import_schematic`: `SCH_EDIT_FRAME::importFile` into the open project. The schematic of the project is
-/// replaced by the loaded one: the root page takes `<project>.kicad_sch`, and the project's top-level sheet list is
-/// the loaded one. KiCad's save leaves other pages of the old schematic on disk, and so does this command.
 pub(super) fn import_into_project(format: SchematicFormat, input: &Path, project_file: &Path) -> Result<Value, CommandError> {
     if !input.is_file() {
         return Err(CommandError::Refused(format!("No loader can read the specified file: '{}'.", input.display())));

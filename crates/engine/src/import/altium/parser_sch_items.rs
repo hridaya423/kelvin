@@ -426,7 +426,6 @@ impl AschNetLabel {
     }
 }
 
-/// `ASCH_BUS` and `ASCH_WIRE` hold the same fields.
 #[derive(Debug, Clone, Default)]
 pub struct AschBus {
     pub owner: AschOwner,
@@ -506,7 +505,6 @@ impl AschSheetFont {
     }
 }
 
-/// `ASchSheetGetSize`, in tenths of an inch.
 pub fn asch_sheet_get_size(size: i32) -> V2 {
     match size {
         sheet_size::A3 => V2::new(1550, 1110),
@@ -554,7 +552,6 @@ impl AschSheet {
     }
 }
 
-/// `ASCH_SHEET_NAME` and `ASCH_FILE_NAME` hold the same fields.
 #[derive(Debug, Clone, Default)]
 pub struct AschSheetName {
     pub owner: AschOwner,

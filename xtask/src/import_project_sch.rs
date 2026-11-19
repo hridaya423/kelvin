@@ -1,9 +1,3 @@
-// The project gate of the CADSTAR and PADS schematic imports (`project.import`) and of the import into an open project
-// (`project.import_schematic`). `kicad-cli` imports no such project, so the gate checks the result in itself: each page
-// re-saves byte-identical through `kicad-cli sch upgrade --force`, the project lists its top-level sheets, Kelvin opens
-// it without a load error, and the import into a project made by `project.new` writes the same number of pages and the
-// same log.
-
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -65,8 +59,6 @@ fn read_text(path: &Path) -> String {
     fs::read_to_string(path).unwrap_or_default()
 }
 
-/// The PADS loader gives the units of one part the same identifier, and the readers renumber the second on every read, so
-/// KiCad's re-save of such a page differs (`import-pads sch` explains this).
 fn has_shared_identifiers(text: &str) -> bool {
     let mut seen = std::collections::BTreeSet::new();
     text.lines().filter(|line| line.trim_start().starts_with("(uuid \"")).any(|line| !seen.insert(line.trim().to_string()))

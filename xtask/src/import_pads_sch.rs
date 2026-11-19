@@ -16,8 +16,6 @@ use crate::import_eagle::{check_import, safe_name, ItemCounts};
 const CORPUS_DIR: &str = "kicad/qa/data/eeschema/plugins/pads";
 const LIBRARY_NAME: &str = "pads_import";
 
-/// The files whose import has a symbol with a backslash in its name. `LIB_ID` refuses that character, so KiCad's loader
-/// cannot read the page that its own importer writes: Kelvin and KiCad must both refuse it, with the same two messages.
 pub const KICAD_REFUSES_ITS_OUTPUT: &[&str] = &["issue23420_codepage_schematic.txt"];
 
 fn work_root() -> PathBuf {

@@ -51,7 +51,7 @@ Two tool descriptions outside this lane lost their line continuations, as two vc
 
 ## Last report
 
-Report of 2026-11-19, 03:00 (two slices; `dev-next` is still `8ec3e9ef`, already merged):
+Report of 2026-11-19, 02:13 (two slices; `dev-next` is still `8ec3e9ef`, already merged):
 
 - import-easyeda slice 3 (the Std and Pro footprint libraries through `fp upgrade`), code `ddae4e24`, head `aef5804e`. `import-compare easyedajlcedastd` equal 3 of 6: the 3 boards; on the 3 libraries kicad-cli 10.0.8 crashes (0xC0000005) in `PAD::Flip`, which calls `GetBoard()->FlipLayer` on a library footprint that has no board, at the first bottom-side footprint; Kelvin's library holds every footprint file kicad-cli wrote before the crash, equal (40 footprints), and saves the flipped rest. `import-compare easyedajlcedapro` equal 10 of 11: 4 boards, 6 libraries (the 4 Pro projects, 230 footprints; 2 foreign `.zip` files that both tools refuse); the eleventh is the Std crash case. Gate exit 0 for both. Harness: a library case is kept under `<path>.fp`; a kicad-cli crash counts apart and must hold what kicad-cli wrote. Found the cause of the earlier `sym upgrade` stdout surprise: `REPORTER::Report( const char*, SEVERITY )` drops the severity; `fp upgrade` prints "Unable to convert library" on stdout for the same reason. Parity: EasyEDA Std board and library, Pro project: done.
 - import-cadstar-pads (the CADSTAR PCB archive as a footprint library), head `8644c69b`. `import-compare cadstar` equal 6 of 6 (3 boards, 3 libraries: 1 footprint, and 2 board archives that both tools refuse). `import-qa-cadstar` 0 failures. `eagle` 8 of 8. Parity: the CADSTAR PCB note now names the libraries.

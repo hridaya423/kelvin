@@ -1186,13 +1186,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
-/// A snapshot scene of the schematic's drawing tool.
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
     s.set_view(View::Schematic);
     tools::sheet_draw_scene(s, kind, points, cursor, anchored);
 }
 
-/// Shows the board with the footprints of the references selected.
 fn select_footprints(s: &mut State, references: &[&str]) {
     s.set_view(View::Board);
     let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };

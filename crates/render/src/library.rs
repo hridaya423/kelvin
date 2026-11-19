@@ -43,7 +43,6 @@ pub struct SymbolScene {
     pub scene: Scene,
     pub min: V2,
     pub max: V2,
-    /// The handles of each draw item and field, as `PartHandles` counts them, and those on the fill layers.
     pub parts: Vec<PartHandles>,
     pub backgrounds: HashSet<Handle>,
 }

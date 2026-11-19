@@ -68,8 +68,6 @@ pub const SCH_LAYER_ORDER: [i32; 39] = [
 
 const OVERLAY_LAYERS: [i32; 5] = [LAYER_GP_OVERLAY, LAYER_SELECT_OVERLAY, LAYER_OP_VOLTAGES, LAYER_OP_CURRENTS, LAYER_SELECTION_SHADOWS];
 
-/// The scene handles of one part of a schematic item: a draw item or a field of a symbol, `part` counting the draw
-/// items of the library symbol first and its fields after them. Only a scene built with `tag_parts` has any.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PartHandles {
     pub item: usize,
@@ -77,7 +75,6 @@ pub struct PartHandles {
     pub handles: Vec<Handle>,
 }
 
-/// The scene handles of one schematic item.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ItemHandles {
     pub uuid: Kiid,

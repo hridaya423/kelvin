@@ -145,8 +145,6 @@ pub struct SchRenderSettings {
     pub show_erc_warnings: bool,
     pub show_erc_exclusions: bool,
     pub show_page_limits: bool,
-    /// The scene is the symbol editor's: the primitives of a symbol carry the draw item or field that makes them, and its
-    /// fields are those of a library symbol, whose reference shows without a unit letter.
     pub tag_parts: bool,
     pub mark_sim_exclusions: bool,
     pub draw_selected_children: bool,

@@ -88,7 +88,6 @@ fn save(s: &State) -> Option<El> {
     })
 }
 
-/// What the tools act on: the selected parts of the drawing, with the keys that act on them.
 fn selection(s: &State) -> Option<El> {
     let c = &s.theme.c;
     let shown = s.shown_selection();

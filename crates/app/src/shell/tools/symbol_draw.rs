@@ -14,7 +14,6 @@ use super::grid::{self, Anchor, Snapper};
 use super::{Active, screen, world};
 
 const DRAG_SLOP: f32 = 4.0;
-/// The length of a new pin, 100 mils, in internal units, and the default line width, 10 mils, that the preview draws.
 const PIN_LENGTH: i32 = 25_400;
 const ARC_STEPS: usize = 48;
 const LINE_WIDTH: f64 = 2_540.0;
@@ -41,7 +40,6 @@ impl Kind {
         }
     }
 
-    /// The points that end the item; a polyline has no count and ends on a double click or Enter.
     fn points(self) -> Option<usize> {
         match self {
             Kind::Pin | Kind::Text => Some(1),
@@ -64,7 +62,6 @@ impl Draw {
         Draw { kind, points: Vec::new(), cursor: None, snapper: Snapper::default() }
     }
 
-    /// A tool in a given state, for the snapshot scenes.
     pub fn rigged(kind: Kind, points: Vec<V2>, cursor: V2) -> Draw {
         Draw { kind, points, cursor: Some((cursor, None)), snapper: Snapper::default() }
     }
@@ -73,12 +70,10 @@ impl Draw {
         self.kind
     }
 
-    /// Whether an item is under way, so that Escape drops it before it leaves the tool.
     pub fn drawing(&self) -> bool {
         !self.points.is_empty()
     }
 
-    /// What the next click does, for the status strip.
     pub fn hint(&self) -> &'static str {
         match (self.kind, self.points.len()) {
             (Kind::Pin, _) => "click to place a pin; it faces the body",
@@ -96,7 +91,6 @@ impl Draw {
     }
 }
 
-/// The tool that the key or the menu starts, in the symbol view with a symbol that has a drawing to change.
 pub fn start(s: &mut State, kind: Kind) {
     if s.ui.view != View::Symbol || s.symbol_editor.open.is_none() {
         return;
@@ -126,7 +120,6 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: rune::Mods) -> bool {
     true
 }
 
-/// A click adds a point; a press and a drag of a rectangle or a circle ends it on the release. A double click ends lines.
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     let at = snap(s, [d.x, d.y], tx.mods());
     let Some(Active::SymbolDraw(draw)) = s.tools.active.as_mut() else { return };
@@ -152,7 +145,6 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     }
 }
 
-/// Enter ends lines.
 pub fn on_key(s: &mut State, key: &Key, tx: &mut Tx) -> bool {
     let Some(Active::SymbolDraw(draw)) = &s.tools.active else { return false };
     if *key != Key::Enter || draw.kind != Kind::Polyline {
@@ -162,7 +154,6 @@ pub fn on_key(s: &mut State, key: &Key, tx: &mut Tx) -> bool {
     true
 }
 
-/// Escape drops the points of the item under way, else leaves the tool.
 pub fn cancel(s: &mut State) {
     match s.tools.active.as_mut() {
         Some(Active::SymbolDraw(draw)) if draw.drawing() => draw.points.clear(),
@@ -174,7 +165,6 @@ fn library(p: V2) -> [i64; 2] {
     [i64::from(p.x) * 100, i64::from(p.y) * 100]
 }
 
-/// The direction from the connection point of a new pin to the body: toward the middle of the drawing.
 fn facing(s: &State, at: V2) -> &'static str {
     let Some((lo, hi)) = s.symbol_editor.extent else { return "right" };
     let (dx, dy) = (at.x - (lo.x + hi.x) / 2, at.y - (lo.y + hi.y) / 2);
@@ -186,7 +176,6 @@ fn facing(s: &State, at: V2) -> &'static str {
     }
 }
 
-/// The points collected so far become one engine command; the tool keeps running.
 fn finish(s: &mut State, tx: &mut Tx) {
     let Some(Active::SymbolDraw(draw)) = s.tools.active.as_mut() else { return };
     let (kind, points) = (draw.kind, std::mem::take(&mut draw.points));
@@ -202,7 +191,6 @@ fn finish(s: &mut State, tx: &mut Tx) {
     }
 }
 
-/// Adds the item that `points` describe to the open symbol and selects it.
 pub(super) fn commit(s: &mut State, kind: Kind, mut points: Vec<V2>) {
     if kind == Kind::Polyline {
         points.dedup();
@@ -256,7 +244,6 @@ fn arc(a: V2, m: V2, b: V2) -> Vec<[f64; 2]> {
     }).collect()
 }
 
-/// The item under way as the preview shows it, in canvas points.
 fn preview(s: &State, draw: &Draw, cursor: V2) -> Shape {
     let c = &s.theme.c;
     let width = (LINE_WIDTH * super::canvas(s).points_per_nm).max(2.0) as f32;
@@ -301,7 +288,6 @@ fn preview(s: &State, draw: &Draw, cursor: V2) -> Shape {
     shape
 }
 
-/// The preview and the snap marker; with no cursor yet, nothing.
 pub fn overlay(s: &State, draw: &Draw) -> Vec<El> {
     let Some((cursor, anchor)) = draw.cursor else { return Vec::new() };
     let c = &s.theme.c;

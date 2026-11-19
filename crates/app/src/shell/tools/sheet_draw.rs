@@ -17,8 +17,6 @@ use super::super::{State, View};
 use super::grid::{self, Anchor};
 use super::{Active, screen, world};
 
-/// The default widths of the schematic, in internal units of 100 nm: a wire and a line 6 mils, a bus 12 mils; a
-/// junction 36 mils across; a no-connect flag 48 mils across.
 const WIRE_WIDTH: f64 = 1_524.0;
 const BUS_WIDTH: f64 = 3_048.0;
 const JUNCTION_DIAMETER: f64 = 9_144.0;
@@ -50,7 +48,6 @@ impl Kind {
         }
     }
 
-    /// The layer of a chain tool, as `terminal.point` names it, and the command that ends the chain.
     fn chain(self) -> Option<(&'static str, &'static str)> {
         match self {
             Kind::Wire => Some(("wire", "wire.add")),
@@ -60,7 +57,6 @@ impl Kind {
         }
     }
 
-    /// `GRID_HELPER_GRIDS` of the tool: wires, buses and junctions on the wire grid, graphics on the graphics grid.
     fn grid(self) -> &'static str {
         match self {
             Kind::Wire | Kind::Bus | Kind::Junction => "wires",
@@ -81,7 +77,6 @@ impl Kind {
 
 pub struct Draw {
     kind: Kind,
-    /// `m_wires`: the segments of the chain, the last two being the pair that follows the cursor.
     segments: Vec<(V2, V2)>,
     cursor: Option<(V2, bool)>,
 }
@@ -91,7 +86,6 @@ impl Draw {
         Draw { kind, segments: Vec::new(), cursor: None }
     }
 
-    /// A tool in a given state, for the snapshot scenes.
     pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool) -> Draw {
         let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)) };
         if let Some(&first) = points.first() {
@@ -123,7 +117,6 @@ impl Draw {
         }
     }
 
-    /// `computeBreakPoint` in the 90-degree mode: the corner between the last two segments for a cursor at `at`.
     fn follow(&mut self, at: V2) {
         let n = self.segments.len();
         if n < 2 {
@@ -144,7 +137,6 @@ impl Draw {
         self.segments[n - 1] = (corner, at);
     }
 
-    /// The click of `doDrawSegments` that adds a corner, or starts the chain.
     fn click(&mut self, at: V2) {
         let n = self.segments.len();
         if n == 0 {
@@ -158,7 +150,6 @@ impl Draw {
         }
     }
 
-    /// The corners of the finished chain: `simplifyWireList` drops the segments with no length.
     fn points(&self) -> Vec<V2> {
         let mut points: Vec<V2> = Vec::new();
         for &(a, b) in self.segments.iter().filter(|(a, b)| a != b) {
@@ -170,7 +161,6 @@ impl Draw {
         points
     }
 
-    /// `SCH_ACTIONS::undoLastSegment`: the chain goes back one segment while it has more than two.
     fn undo_last_segment(&mut self) -> bool {
         if self.segments.len() <= 2 {
             return false;
@@ -181,7 +171,6 @@ impl Draw {
         true
     }
 
-    /// `SCH_ACTIONS::switchSegmentPosture` in the 90-degree mode: the corner goes to the other diagonal.
     fn switch_posture(&mut self) {
         let n = self.segments.len();
         if n < 2 {
@@ -205,7 +194,6 @@ fn draw(s: &mut State) -> Option<&mut Draw> {
     }
 }
 
-/// The tool that a key or a menu starts, in the schematic view.
 pub fn start(s: &mut State, kind: Kind) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
@@ -214,8 +202,6 @@ pub fn start(s: &mut State, kind: Kind) {
     s.tools.active = Some(Active::SheetDraw(Draw::new(kind)));
 }
 
-/// `EE_GRID_HELPER::BestSnapAnchor` as the engine's `grid.snap` answers it at a canvas point: the point, and whether it
-/// snapped to a connection point. Shift keeps to the grid, Ctrl turns the grid off.
 fn snap(s: &State, kind: Kind, point: [f32; 2], mods: Mods) -> (V2, bool) {
     let at = world(s, point);
     let (Some(engine), (Some(document), _)) = (s.engine.as_ref(), sheet_of(s)) else { return (at, false) };
@@ -245,7 +231,6 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     true
 }
 
-/// A press adds a corner, places an item, or opens the label's form; the release of a double click ends the chain.
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     let Some(kind) = draw(s).map(|d| d.kind) else { return };
     let (at, anchored) = snap(s, kind, [d.x, d.y], tx.mods());
@@ -279,7 +264,6 @@ fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     d.follow(at);
 }
 
-/// A single click places a junction or a no-connect flag at once; a label's click opens the form with its place filled.
 fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     let Some(document) = sheet_of(s).0 else { return };
     if let Some(label) = kind.label() {
@@ -294,7 +278,6 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     s.engine_call(Call { command: command.into(), args: json!({ "document": document, "at": nm(at) }) });
 }
 
-/// The chain becomes one command and the tool starts a new chain.
 fn finish(s: &mut State) {
     let Some(d) = draw(s) else { return };
     let (kind, points) = (d.kind, d.points());
@@ -307,7 +290,6 @@ fn finish(s: &mut State) {
     s.engine_call(Call { command: command.into(), args: json!({ "document": document, "points": points }) });
 }
 
-/// Enter and End end the chain.
 pub fn on_key(s: &mut State, key: &Key) -> bool {
     let Some(d) = draw(s) else { return false };
     if !matches!(key, Key::Enter | Key::End) || !d.drawing() {
@@ -317,7 +299,6 @@ pub fn on_key(s: &mut State, key: &Key) -> bool {
     true
 }
 
-/// Escape drops the chain, else leaves the tool.
 pub fn cancel(s: &mut State) {
     match draw(s) {
         Some(d) if d.drawing() => d.segments.clear(),
@@ -325,7 +306,6 @@ pub fn cancel(s: &mut State) {
     }
 }
 
-/// The actions of the tool; true when it took the action.
 pub fn action(s: &mut State, a: Action) -> bool {
     let Some(d) = draw(s) else { return false };
     match a {
@@ -374,7 +354,6 @@ fn preview(s: &State, d: &Draw, cursor: V2) -> Shape {
     shape
 }
 
-/// The chain so far, the item at the cursor and the snap marker; with no cursor yet, nothing.
 pub fn overlay(s: &State, draw: &Draw) -> Vec<El> {
     let Some((cursor, anchored)) = draw.cursor else { return Vec::new() };
     let c = &s.theme.c;

@@ -65,15 +65,11 @@ pub struct SymbolEditor {
     pub keywords: String,
     pub filters: String,
     pub pin_rows: Vec<PinRow>,
-    /// The width of the pin number column: as wide as the longest number of the shown unit.
     pub number_width: f32,
-    /// The number that the next new pin takes: one more than the largest numeric pin number of the symbol.
     pub next_pin: String,
     pub edited: bool,
     pub edit: Option<FieldEdit>,
     pub field_text: TextEdit,
-    /// The draw items and fields of the shown unit that the tools pick, the part that each scene handle draws, and the
-    /// handles on the fill layers, which a selection leaves as they are.
     pub parts: Vec<Part>,
     pub owner: HashMap<Handle, usize>,
     pub backgrounds: HashSet<Handle>,
@@ -542,7 +538,6 @@ pub fn scene(s: &mut State, name: &str) {
     }
 }
 
-/// The tool states of the snapshot scenes; the points are internal units of the canvas, 1 IU = 100 nm.
 fn stage_tool(s: &mut State, name: &str) {
     let part = |s: &State, label: &str| s.symbol_editor.parts.iter().find(|p| p.label.starts_with(label)).map(|p| p.id);
     match name {

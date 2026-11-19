@@ -158,7 +158,6 @@ fn restore(s: &mut State, m: &Move) {
     }
 }
 
-/// `aCommit->Push( _( "Move" ) )`: one `item.move` of the top-level items by the shown movement.
 pub(super) fn commit(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
     restore(s, &m);

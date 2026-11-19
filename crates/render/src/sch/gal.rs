@@ -10,7 +10,6 @@ use kelvin_engine::settings::color4d::Color4d;
 
 use crate::scene::{Image, Shape};
 
-/// The `part` of a primitive that belongs to no part of its item.
 pub const NO_PART: u32 = u32::MAX;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -22,7 +21,6 @@ pub struct Prim {
     pub shape: Shape,
 }
 
-/// Marks the primitives from `from` on as drawn by part `part` of their item.
 pub fn tag_part(out: &mut [Prim], from: usize, part: usize) {
     for prim in &mut out[from..] {
         prim.part = part as u32;

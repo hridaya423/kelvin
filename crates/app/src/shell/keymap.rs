@@ -253,9 +253,7 @@ pub enum Scope {
     Everywhere,
     Board,
     Schematic,
-    /// The schematic editor's own rows: the symbol view does not show them.
     Sheet,
-    /// The symbol editor's own rows.
     Symbol,
     Manager,
     Gerber,

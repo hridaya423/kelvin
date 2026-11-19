@@ -248,8 +248,6 @@ impl<'a> SheetContext<'a> {
         self.shown_field_text(field, owner, allow_extra_text, depth, true)
     }
 
-    /// `SCH_FIELD::getUnescapedText` of a field whose parent is a `LIB_SYMBOL`: the reference keeps its plain text, with
-    /// no unit letter.
     pub fn library_field_text(&self, field: &Field, owner: Owner, allow_extra_text: bool, depth: i32) -> String {
         self.shown_field_text(field, owner, allow_extra_text, depth, false)
     }

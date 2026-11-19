@@ -1,6 +1,3 @@
-// The tool strip of the schematic view: KiCad's right toolbar of the schematic editor (selection, wires, buses, lines,
-// junctions, no-connect flags and labels) above the sheet.
-
 use rune::{El, Icon, row};
 
 use super::tools::{self, SheetDrawKind as DrawKind};
@@ -36,7 +33,6 @@ fn glyph(kind: DrawKind) -> &'static Icon {
     }
 }
 
-/// The strip at the top of the view, while a schematic is shown.
 pub fn strip(s: &State) -> Option<El> {
     if s.ui.view != View::Schematic || s.sheets.is_none() {
         return None;
@@ -60,7 +56,6 @@ pub fn strip(s: &State) -> Option<El> {
     Some(pill(c).key("sch-tools").px(4.0).gap(2.0).child(select).children(buttons))
 }
 
-/// The strip's row over the view, centred between the window's edges like the agent's.
 pub fn row_of(s: &State) -> Option<El> {
     strip(s).map(|strip| row().key("sch-tools-row").pin(Some(0.0), Some(space::EDGE + 46.0), Some(0.0), None).justify_center().child(strip))
 }

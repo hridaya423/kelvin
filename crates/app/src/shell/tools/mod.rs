@@ -63,7 +63,6 @@ pub fn editor(s: &State) -> &'static dyn Editor {
     }
 }
 
-/// Whether the shown view is one of the editors that host the tools.
 fn editing(s: &State) -> bool {
     matches!(s.ui.view, View::Board | View::Schematic | View::Footprint | View::Symbol)
 }
@@ -209,33 +208,27 @@ pub fn start_move(s: &mut State) {
     }
 }
 
-/// The drawing tools of the symbol editor: `placeSymbolPin`, `placeSymbolText`, `drawSymbolLines` and the shape tools.
 pub fn start_symbol_draw(s: &mut State, kind: SymbolDrawKind) {
     symbol_draw::start(s, kind);
 }
 
-/// A snapshot scene: the drawing tool of `kind` with `points` placed and the cursor at `cursor`, in internal units.
 pub fn symbol_draw_scene(s: &mut State, kind: SymbolDrawKind, points: &[(i32, i32)], cursor: (i32, i32)) {
     let to = |&(x, y): &(i32, i32)| V2::new(x, y);
     s.tools.active = Some(Active::SymbolDraw(symbol_draw::Draw::rigged(kind, points.iter().map(to).collect(), to(&cursor))));
 }
 
-/// The drawing tools of the schematic editor: wires, buses, graphic lines, junctions, no-connect flags and labels.
 pub fn start_sheet_draw(s: &mut State, kind: SheetDrawKind) {
     sheet_draw::start(s, kind);
 }
 
-/// The actions of the schematic's drawing tool; true when the tool took the action.
 pub fn sheet_draw_action(s: &mut State, a: Action) -> bool {
     sheet_draw::action(s, a)
 }
 
-/// Whether the wire, bus or line tool has a chain under way, or runs at all.
 pub fn sheet_drawing(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::SheetDraw(d)) if d.drawing())
 }
 
-/// The kind of the schematic's drawing tool that runs, if one does.
 pub fn sheet_drawing_kind(s: &State) -> Option<SheetDrawKind> {
     match &s.tools.active {
         Some(Active::SheetDraw(d)) => Some(d.kind()),
@@ -243,14 +236,12 @@ pub fn sheet_drawing_kind(s: &State) -> Option<SheetDrawKind> {
     }
 }
 
-/// A snapshot scene: the schematic's drawing tool of `kind` with the corners `points` placed and the cursor at `cursor`.
 pub fn sheet_draw_scene(s: &mut State, kind: SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
     let to = |&(x, y): &(i32, i32)| V2::new(x, y);
     let points: Vec<V2> = points.iter().map(to).collect();
     s.tools.active = Some(Active::SheetDraw(sheet_draw::Draw::rigged(kind, &points, to(&cursor), anchored)));
 }
 
-/// The kind of the drawing tool that runs, if one does.
 pub fn drawing(s: &State) -> Option<SymbolDrawKind> {
     match &s.tools.active {
         Some(Active::SymbolDraw(d)) => Some(d.kind()),
@@ -258,7 +249,6 @@ pub fn drawing(s: &State) -> Option<SymbolDrawKind> {
     }
 }
 
-/// `ACTIONS::selectionTool`: leaves every tool on the stack.
 pub fn selection_tool(s: &mut State) {
     if moving(s) {
         edit::cancel(s);

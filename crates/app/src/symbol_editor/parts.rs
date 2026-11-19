@@ -1,6 +1,3 @@
-// The draw items of the open symbol as the symbol editor's tools pick them (eeschema/tools/symbol_editor_*.cpp collect
-// the items of the shown unit): one part for each library draw item and each field, with the scene handles that draw it.
-
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -18,14 +15,11 @@ use crate::shell::tools::Anchor;
 pub struct Part {
     pub id: Kiid,
     pub label: String,
-    /// The name of the field, for a field part.
     pub field: Option<String>,
     pub handles: Vec<Handle>,
-    /// The snap points of the part.
     pub anchors: Vec<Anchor>,
 }
 
-/// The id of a field: a library field has none of its own, and the selection holds ids.
 pub fn field_id(name: &str) -> Kiid {
     let half = |salt: u8| {
         let mut hasher = DefaultHasher::new();
@@ -74,8 +68,6 @@ fn item_part(item: &LibItem) -> (String, Vec<Anchor>) {
     }
 }
 
-/// The parts of `symbol` that the scene draws: `drawn` names each by its index, a draw item's index in the symbol or the
-/// count of draw items plus a field's index.
 pub fn parts(symbol: &LibSymbol, drawn: &[PartHandles]) -> Vec<Part> {
     let count = symbol.items.len();
     drawn
@@ -94,8 +86,6 @@ pub fn parts(symbol: &LibSymbol, drawn: &[PartHandles]) -> Vec<Part> {
         .collect()
 }
 
-/// Selected parts draw bright and the rest dims; with no selection everything draws as usual. A fill stays as it is, as
-/// the sheet's selection leaves it.
 pub fn emphasize(parts: &[Part], backgrounds: &HashSet<Handle>, scene: &mut Scene, selected: &HashSet<Kiid>) {
     scene.dim_normal = parts.iter().any(|part| selected.contains(&part.id));
     for part in parts {

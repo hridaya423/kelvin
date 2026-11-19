@@ -1,6 +1,3 @@
-// The tool strip of the symbol view: KiCad's right toolbar of the symbol editor (selection, Draw Pins, Draw Rectangles,
-// Draw Circles, Draw Arcs, Draw Lines, Draw Text) above the drawing, with the reason that the tools are off.
-
 use rune::{El, Icon, col, row, text};
 
 use super::super::tools::{self, SymbolDrawKind as DrawKind};
@@ -25,7 +22,6 @@ fn glyph(kind: DrawKind) -> &'static Icon {
     }
 }
 
-/// The strip at the top of the view, while a symbol is open.
 pub fn strip(s: &State) -> Option<El> {
     if s.ui.view != View::Symbol || s.symbol_editor.open.is_none() {
         return None;
@@ -53,7 +49,6 @@ pub fn strip(s: &State) -> Option<El> {
     Some(col().key("sym-strip").gap(6.0).items_center().child(pill).children(hint))
 }
 
-/// The strip's row over the view, centred between the window's edges like the agent's.
 pub fn row_of(s: &State) -> Option<El> {
     strip(s).map(|strip| row().key("sym-tools-row").pin(Some(0.0), Some(space::EDGE), Some(0.0), None).justify_center().child(strip))
 }

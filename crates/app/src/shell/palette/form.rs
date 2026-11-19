@@ -412,8 +412,6 @@ impl Form {
         Some((self.fields.iter().position(|f| f.def.name == control)?, message))
     }
 
-    /// The text field that takes focus when the form opens: the first required one that is empty, else the first.
-    /// Fills the point field `name` with `nm` (nanometres) as the user would type it in the form's units.
     pub fn preset_point(&mut self, name: &str, nm: [i64; 2]) {
         let units = self.units;
         let raw = nm.iter().map(|&v| trim_zeros(&length(v, units).0)).collect::<Vec<_>>().join(", ");
@@ -422,7 +420,6 @@ impl Form {
         }
     }
 
-    /// The choice of a field that lists values, such as the kind of a label.
     pub fn preset_choice(&mut self, name: &str, value: &str) {
         if let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) {
             let index = field.choices().iter().position(|c| c.as_str() == Some(value));

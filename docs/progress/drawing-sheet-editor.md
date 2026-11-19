@@ -24,10 +24,69 @@ Merged into lane `views`. The branch ended with a WIP commit that held the edit 
 The two scenes were judged on the lane head (`D:/kelvin/snaps/drawing-sheet-editor/base-ds-keywords.png`,
 `base-ds-append.png`).
 
+## Slice 2 (lane views, 2026-11-19)
+
+The canvas tools wait no longer for `app-tools`: that scope (lane `shell`) is not on `dev-next`, and the page layout
+editor's tools are its own (`pagelayout_editor/tools/`). They are ported in `drawing_sheet_editor/tools.rs`. A shared
+tool framework from `app-tools` can replace the event plumbing later; the tool logic stays.
+
+- Draw Lines and Draw Rectangles (`PL_DRAWING_TOOLS::DrawShape`): a click starts the shape and a second click ends it;
+  one drag does both. The tool stays on for the next shape; the new item is selected. Esc drops a half-drawn shape,
+  then stops the tool; Undo drops a half-drawn shape.
+- Draw Text and Place Bitmaps (`PlaceItem`): the item follows the pointer and a click places it; the next one follows
+  at once. Place Bitmaps takes its PNG file from a field under the tool strip (KiCad opens a file dialog on the first
+  click); a file that is not a PNG shows the engine's message there.
+- Move (`PL_EDIT_TOOL::Main`, key M): the selection, or the item under the pointer, follows the pointer by grid steps
+  from where the move started, until a click. A drag that starts on a selected item (within 20 points of its box,
+  `selectionContains`) moves the selection. Esc and Undo put the items back.
+- Point editor (`PL_POINT_EDITOR`): a single selected line shows its two ends, a rectangle its four corners. A drag
+  moves the point; a rectangle corner takes its two neighbours along and keeps 1 mil (`pinEditedCorner`).
+- Grid snap (`GetCursorPosition`): the page layout editor's grid list, 0.50 mm by default (`last_size_idx` 4), N and
+  Shift+N step it, the status bar shows it, and Ctrl frees the pointer to the micrometre (`DisableGridSnapping`). A
+  cross marks the grid point that the next click takes.
+- Each preview is the real result: the previews run the commands' own geometry (`move_to_iu`, `move_end_point_to`,
+  `move_start_point_to`, the micrometre rounding) and `build_draw_items`, and the scene draws them with the painter of
+  the page. Each finished step is one engine command (`ds_item.add`, `ds_item.move`, `ds_item.set_point`), so it undoes
+  in one step.
+- Tool strip above the page: Select and the four tools with KiCad's names, the hint of the running tool, and the
+  bitmap file field. The canvas cursor shows the tool: arrow, crosshair for the drawing tools, move, grab over an edit
+  point and grabbing while it moves.
+- Colours (`PANEL_PL_EDITOR_COLOR_SETTINGS`): a list in the Page tab picks the colour theme (Kelvin, KiCad, KiCad
+  Classic); Alt+P cycles it.
+
+Snapshots judged on the slice head (`D:/kelvin/snaps/drawing-sheet-editor/v2-*-1x.png`, script
+`D:/kelvin/views/ds2-snaps.sh`, gestures in `D:/kelvin/views/ds2/scripts/*.json` on `logo.kicad_wks`):
+
+| Snapshot | Shows |
+| --- | --- |
+| `v2-default` | the tool strip with Select on, the grid in the status bar |
+| `v2-line`, `v2-line_done`, `v2-line_esc` | the line between two clicks with the snap cross; the placed line selected with its two edit points; Esc dropped the half-drawn line and the tool stays on |
+| `v2-rect` | a rectangle drawn with one drag, selected, the tool still on |
+| `v2-rect_hover`, `v2-rect_corner_mid`, `v2-rect_corner` | the corner under the pointer grows; the corner drag with its preview; the resized rectangle and its new end in the Item tab |
+| `v2-text`, `v2-text_done` | the text that follows the pointer; the placed text selected and the next one following |
+| `v2-image`, `v2-image_bad`, `v2-image_pending`, `v2-image_done` | Place Bitmaps asks for a file; a text file refused with the engine's message; the bitmap that follows the pointer; the placed bitmap |
+| `v2-move_key`, `v2-move_key_done` | M: the logo follows the pointer and its old place is empty; put down by a click |
+| `v2-move_drag`, `v2-move_undo` | a drag on the selected logo moves it by grid steps; Ctrl+Z puts it back |
+| `v2-grid` | N steps the grid to 0.25 mm |
+| `v2-image_focus` | the file field has the caret when Place Bitmaps starts with an empty path |
+| `v2-colours_kicad` | the KiCad theme picked in the Colours list of the Page tab: the page on KiCad's light paper |
+| `v2-narrow-image_bad` | at 960 by 640 the file field stays between the collapsed design tree and the properties panel |
+| `v2-line-2x`, `v2-rect_corner-2x` | the line tool and the point editor at scale 2: sharp handles and text |
+
 ## Remains
 
-- Slice 2: place tools (line, rectangle, text, image), move and resize on the canvas, preview modes (edit mode with tokens unexpanded), append a sheet file, colours. The canvas tools wait for app-tools slice 1 on `dev-next`.
-- A corpus gate over the 36 template sheets in the KiCad install (the unit test covers the 4 corpus files).
+- Cut, Copy and Paste (`PL_EDIT_TOOL::Cut`, `Copy`, `Paste`): the keymap has no common clipboard actions yet. The rows
+  of `common.Interactive.cut`, `copy` and `paste` belong to `pcb-edit` and `sch-edit` (lanes `board` and
+  `schematic`). When the actions exist, the editor needs `ds_items` as sheet text (`DS_DATA_MODEL::SaveInString` of
+  the selection) and a paste through `ds_sheet.append` from text, then a move with the pasted items.
+- Interactive delete (`common.Interactive.deleteTool`): a common action without a row in the keymap.
+- File > New and the launch from the project (`kicad.Control.editDrawingSheet`, Ctrl+Y): the editor opens a file
+  from the command line; a new unnamed sheet needs a save-as path, and the launcher belongs to the project view.
+- Colour themes from the user's colour files: Kelvin reads none; the Colours list offers the three built-in themes.
+- During a point drag the Item tab shows the old values until the drag ends (KiCad updates the panel as the point
+  moves).
+- Cursor keys do not move the pointer by a grid step during a tool (KiCad warps the cursor); the inspector's position
+  rows move an item by keyboard.
 
 ## Parity rows (docs/parity/14-unassigned.md, nearest stream `drawing-sheet-editor`)
 
@@ -42,10 +101,23 @@ The two scenes were judged on the lane head (`D:/kelvin/snaps/drawing-sheet-edit
 - A repeat count outside 1..100 is an error. KiCad clamps it silently.
 - A bitmap comes from a PNG file only.
 - Multi-line text shows as one field with a literal `\n`.
+- The tools are a port in the editor, not a shared framework: `app-tools` (lane `shell`) is not on `dev-next`, and the
+  page layout editor's tools are its own source files.
+- A drag with a drawing tool draws the whole shape; KiCad takes only clicks. Clicks work as in KiCad.
+- A drag that starts outside the selection draws a selection box, as in slice 1; KiCad clears the selection there.
+- Place Bitmaps reads its file from a field under the tool strip, not from a file dialog on the first click: the
+  design bar puts inline before modal, and the file stays for the next placement.
+- A placed text or bitmap is followed at once by the next one, as KiCad's text tool does; KiCad's bitmap tool asks for
+  a new file on the next click.
+- The point drag is one history step named "Move drawing sheet item point", though it sets the start and the end.
 
 ## Kept KiCad behaviour
 
 - The panel quantizes every length to whole micrometres.
+- The pointer snaps to the page layout editor's grid list from the paper's upper left corner; Ctrl frees it.
+- New items keep KiCad's default corner (lower right), so a snapped point shows from that corner as KiCad shows it:
+  A4 is 11,693 by 8,268 mils, so the right margin edge lies at 287.0022 mm.
+- A rectangle keeps at least 1 mil per side while a corner moves (`pinEditedCorner`).
 
 ## Gate numbers
 
@@ -89,5 +161,4 @@ Commands `ds_item.add|delete|move|set|set_point`, `ds_settings.set|reset`, `ds_p
 
 - The editor is a child module of `shell` (`#[path]` in `shell/mod.rs`) so that it reaches the shell's private items without new `pub` exports.
 - A window narrower than 1,200 points starts with the design tree collapsed.
-- The empty sheet shows the page outline and no hint; the place tools of slice 2 bring the hint.
-- Preview of the title block shows the expanded tokens only; the edit mode is slice 2.
+- The empty sheet shows the page outline; the tool strip above it names the place tools.

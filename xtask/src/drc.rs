@@ -28,7 +28,7 @@ const POINTER_ORDERED_ITEMS: [&str; 4] =
 
 /// The uuids that a board file stores. KiCad gives the board and any item without a stored uuid a random one at each
 /// load; a board of KiCad 5 or older gets its uuids from time stamps.
-fn stored_uuids(source: &str) -> HashSet<&str> {
+pub(super) fn stored_uuids(source: &str) -> HashSet<&str> {
     let bytes = source.as_bytes();
     let is_uuid = |window: &[u8]| {
         window.iter().enumerate().all(|(i, &b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() })
@@ -72,7 +72,7 @@ fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
 }
 
 /// The markers of the compared types in a report, as a multiset by section.
-fn markers(report: &Value, types: &BTreeSet<String>, stored: &HashSet<&str>) -> BTreeMap<String, usize> {
+pub(super) fn markers(report: &Value, types: &BTreeSet<String>, stored: &HashSet<&str>) -> BTreeMap<String, usize> {
     let mut set = BTreeMap::new();
     for section in SECTIONS {
         for marker in report[section].as_array().into_iter().flatten() {
@@ -85,7 +85,7 @@ fn markers(report: &Value, types: &BTreeSet<String>, stored: &HashSet<&str>) -> 
     set
 }
 
-fn type_of(key: &str) -> String {
+pub(super) fn type_of(key: &str) -> String {
     let start = key.find("[\"").map_or(0, |i| i + 2);
     key[start..].split('"').next().unwrap_or_default().to_string()
 }
@@ -102,7 +102,7 @@ fn nm(value: &Value) -> i64 {
 }
 
 /// The markers that only one side has, as (key, count) lists: ours, then KiCad's.
-fn one_sided(ours: &BTreeMap<String, usize>, theirs: &BTreeMap<String, usize>) -> (Vec<String>, Vec<String>) {
+pub(super) fn one_sided(ours: &BTreeMap<String, usize>, theirs: &BTreeMap<String, usize>) -> (Vec<String>, Vec<String>) {
     let (mut extra, mut missing) = (Vec::new(), Vec::new());
     for key in ours.keys().chain(theirs.keys()).collect::<BTreeSet<_>>() {
         let (a, b) = (ours.get(key).copied().unwrap_or(0), theirs.get(key).copied().unwrap_or(0));
@@ -115,7 +115,7 @@ fn one_sided(ours: &BTreeMap<String, usize>, theirs: &BTreeMap<String, usize>) -
 /// Pairs our one-sided unconnected-items markers with KiCad's by the tie rule of `connectivity-compare`: an end
 /// matches when KiCad names another item with an anchor where our edge ends, because KiCad orders co-located anchors
 /// by heap address. Returns the number of paired markers.
-fn pair_co_located_ties(path: &Path, extra: &mut Vec<String>, missing: &mut Vec<String>) -> usize {
+pub(super) fn pair_co_located_ties(path: &Path, extra: &mut Vec<String>, missing: &mut Vec<String>) -> usize {
     if !extra.iter().any(|k| k.starts_with(UNCONNECTED)) || !missing.iter().any(|k| k.starts_with(UNCONNECTED)) {
         return 0;
     }
@@ -218,7 +218,7 @@ const THREADED_LIMITS: [(&str, usize); 8] = [
 
 /// Leaves out the one-sided markers of each threaded type that both reports hold at its limit; returns the number
 /// of types left out.
-fn drop_capped_threaded(
+pub(super) fn drop_capped_threaded(
     ours: &BTreeMap<String, usize>,
     theirs: &BTreeMap<String, usize>,
     extra: &mut Vec<String>,
@@ -294,7 +294,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             .chain([out.to_string_lossy().into_owned(), board.to_string_lossy().into_owned()])
             .collect();
         let started = Instant::now();
-        let outcome = std::panic::catch_unwind(|| kelvin_cli::cli::execute(&argv));
+        let outcome = super::execute_in_reference(&argv);
         let elapsed = started.elapsed().as_secs_f64();
         let ours = match (outcome, fs::read_to_string(&out)) {
             (Err(_), _) => {

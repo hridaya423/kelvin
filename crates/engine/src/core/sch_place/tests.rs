@@ -1,6 +1,7 @@
 // Cases for DrawTable, DrawRuleArea and PlaceImage, derived from eeschema/tools/sch_drawing_tools.cpp,
-// rule_area_create_helper.cpp and common/preview_items/polygon_geom_manager.cpp of KiCad 10.0.8, which no gate reaches
-// because kicad-cli draws nothing.
+// rule_area_create_helper.cpp and common/preview_items/polygon_geom_manager.cpp of KiCad 10.0.8, and for
+// SaveCurrSheetCopyAs of eeschema/tools/sch_editor_control.cpp, which no gate reaches because kicad-cli runs none of
+// these actions.
 
 use std::path::PathBuf;
 
@@ -102,4 +103,17 @@ fn image_keeps_the_png_bytes() {
     let SchItem::Bitmap(bitmap) = added(&engine) else { panic!("an image") };
     assert_eq!((bitmap.position, bitmap.data, bitmap.ppi, bitmap.scale), (V2::new(G, 2 * G), png, 300, 1.0));
     assert!(run(&mut engine, "image.add", json!({ "file": "i.txt", "at": [0, 0] })).is_err());
+}
+
+#[test]
+fn save_copy_writes_the_document_under_a_kicad_sch_name() {
+    let dir = dir("save-copy");
+    let mut engine = engine(&dir);
+    run(&mut engine, "rule_area.add", json!({ "points": [[0, 0], [nm(10 * G), 0], [nm(10 * G), nm(10 * G)]] })).unwrap();
+    for (given, written) in [("copy", "copy.kicad_sch"), ("v1.1", "v1.1.kicad_sch"), ("Upper.KICAD_SCH", "Upper.KICAD_SCH")] {
+        run(&mut engine, "sheet.save_copy", json!({ "path": given })).unwrap();
+        let design = engine.design();
+        assert_eq!(std::fs::read_to_string(dir.join(written)).unwrap(), design.render(design.documents()[0]));
+    }
+    assert!(!std::fs::read_to_string(dir.join("t.kicad_sch")).unwrap().contains("rule_area"));
 }

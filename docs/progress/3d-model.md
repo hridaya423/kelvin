@@ -44,37 +44,152 @@ Decisions:
 - KiCad behaviour kept: the plated-hole shell of the default output is never written (`create_vrml_shell` returns when the plane index list is empty); the inline output writes the plated-hole vertices but no walls (`Write3DIndices` skips plated contours); the board body is black when the dielectric colour is "Not specified"; the segment count of a round pad hole comes from the drill in whole mm (`GetArcToSegmentCount( (int) hole_drill_mm, ... )`).
 - kicad-cli does not print the messages of `ExportVRML_File`; on a failure it prints only "Error exporting VRML" (exit code 2, `ERR_UNKNOWN`). Kelvin prints the same, and before it the reason for a Kelvin-only failure (an unported item, below).
 - Pad mask and paste margins come from the pad, the footprint and the board setup. Rules from a `.kicad_dru` file are not applied (the implicit rules have no mask or paste constraint).
-- The export returns a typed error for items on exported layers that the engine cannot yet turn into polygons here: board text boxes, tables, dimensions and barcodes; footprint text boxes, barcodes and hatched footprint shapes. The gate boards have none on exported layers.
+- The export returns a typed error for items on exported layers that the engine cannot yet turn into polygons here: board text boxes, tables and dimensions; footprint text boxes and hatched footprint shapes. The gate boards have none on exported layers. Barcodes are exported since the views lane (2026-11-18): `PCB_BARCODE::TransformShapeToPolygon` came with barcode slice 1.
 
 Open in slice 1:
 
-- Footprint 3D models in both outputs (slice 3). Until then Kelvin writes the board without the models of a board that has them.
 - Where kicad-cli prints the `wxLogWarning` "Board outline is malformed. Run DRC for a full analysis.": not yet checked. Kelvin reports it as a warning.
-- `--variant`: affects only which models are exported (slice 3).
+
+## Slice 3: footprint VRML models in the VRML export (views lane, 2026-11-18)
+
+State: done for VRML 2 model files (`.wrl`, `.wrz`) in the default output and in the linked-file output (`--models-dir`, `--models-relative`), with `--no-dnp` and `--no-unspecified`. STEP models are slice 4.
+
+Gate (`cargo xtask model3d-compare <format>`, debug build, head of this commit):
+
+| Format | Boards | Equal in geometry | Byte-identical | Failed |
+| --- | --- | --- | --- | --- |
+| `vrml` (no models) | 10 | 10 | 10 | 0 |
+| `vrml-inline` (no models) | 10 | 10 | 10 | 0 |
+| `vrml-models` | 5 | 5 | 5 | 0 |
+| `vrml-models-inline` | 5 | 5 | 5 | 0 |
+| `vrml-models-relative` | 5 | 5 | 5 | 0 |
+| `vrml-nodes` | 1 | 1 | 1 | 0 |
+| `vrml-nodes-inline` | 1 | 1 | 1 | 0 |
+| `vrml-nodes-filtered` | 1 | 1 | 1 | 0 |
+
+- `vrml-models*`: the five demo boards with VRML models in their project directories (ecc83-pp_v2, ecc83-pp, kit-dev-coldfire-xilinx_5213, pic_programmer, video). The board copies keep the `${KIPRJMOD}` VRML models and drop the others; the model files are copied with them. Work directory `D:/kelvin/oracle/3d-model-models/`.
+- `vrml-nodes*`: ecc83-pp_v2 with its 11 model names replaced in turn by `xtask/fixtures/model3d/nodes.wrl` (Box, Switch, Group, DEF and USE of shapes and coordinates, a transform with centre, rotation, scale and scale orientation, colours per face and per vertex, colour indices, out-of-range material values, line sets, point sets, discarded nodes, ROUTE, `Inline` with a relative url, a `file://` url and a missing file), the corpus file `tiny_tapeout/tinytapeout-kicad-libs/symbols/Pico.wrl` (5.4 MB: 8,095 line sets, `Group`), the kicad-cli linked-file export of the same board (a top-level scale, `Inline` with relative urls), `gzip.wrz`, and `proto.wrl`. The second through-hole footprint is marked DNP and the third has no type, for `vrml-nodes-filtered` (`--no-dnp --no-unspecified`). The harness checks that each fixture loads as designed: all give a scene except `proto.wrl`. Work directory `D:/kelvin/oracle/3d-model-nodes/`.
+- In the linked-file formats, kicad-cli and Kelvin each start with an empty model directory; kicad-cli's is kept as `shapes3D-kicad`, and Kelvin's must hold the same files with the same bytes.
+- Run times (kicad-cli, then the Kelvin debug build): `vrml-models` 0.5 to 15 s and 0.3 to 28 s per board; `vrml-nodes` 8 to 54 s (Pico.wrl) and 32 to 39 s.
+- `cargo test -j 4 -p xtask model3d`: 3 passed, 0 failed.
+
+Done:
+
+- `crates/engine/src/pcb/model3d/vrml/`: `proc.rs` (`WRLPROC`), `v2.rs` (the VRML 2 node tree of `plugins/3d/vrml/v2`: DEF and USE, `FindNode`, the child and reference slots, the dangling-shape rule, one reader per node), `facet.rs` (`wrlfacet.cpp`: f32 face normals, the crease limit, triangle fans), `translate.rs` (`TranslateToSG` of each node, `Inline` with `GetInlineData`), `mod.rs` (`LoadVRML`, the gzip member of a `.wrz` file).
+- `crates/engine/src/pcb/model3d/sg.rs`: owned and referenced links, colours, one name counter per node type, `graft` of a model scene into the board scene.
+- `crates/engine/src/pcb/model3d/sg_cache.rs`: the parent swaps of `S3D::WriteCache` (below).
+- `crates/engine/src/pcb/model3d/resolver.rs`: `FILENAME_RESOLVER::ResolvePath` for the export.
+- `crates/engine/src/pcb/model3d/placement.rs`: `model_rotation` and `model_offset` split out of `model_instances`, for the exporter.
+- `crates/engine/src/pcb/export/vrml/exporter_vrml.rs`: `ExportVrmlFootprint` with models: the unspecified and DNP filters, the footprint library base path, `S3D_CACHE::Load` (one scene per resolved file; the model top is a child at its first use and a reference after), the linked-file branch (copy a `.wrl`, expand a `.wrz` when the modification times differ; the `Inline` transform text).
+- Slice 1 faults found by the new gates: the hole arc error of the linked-file output is divided by 2.54 (`ExportVrmlViaHoles`, `ExportVrmlPadHole`); the closing wall of a contour does not reset the line counter of `Write3DIndices`.
+
+Decisions:
+
+- `S3D_CACHE::checkCache` writes a `.3dc` file (in `AppData/Local/kicad/10.0/3d`) for each model that it loads from the model file, and `SCENEGRAPH::WriteCache` changes the scene graph on the way: a node that a parent refers to before its owner writes it becomes the child of that parent. The export uses the changed graph. Kelvin applies the same swaps (`Scene::swap_parents_as_cached`) and writes no cache file. A second kicad-cli run, which reads the `.3dc` file, gives the same bytes (checked on `vrml-nodes`).
+- KiCad's reader discards only the interface list of a `PROTO`; the body then stops the reader and the file gives no model. Kept (`proto.wrl`). `EXTERNPROTO` reads two names before the list, so the usual form stops the reader too.
+- The relative url of an `Inline` node in a `.wrz` file starts in the temporary directory, where KiCad expands the file. Kept. Environment variables in an `Inline` url (`wxPATH_NORM_ENV_VARS`) are not expanded: no file shows one.
+- VRML 1 and X3D model loaders: not ported. No corpus file is VRML 1 or X3D (the corpus has eight `.wrl` files, all VRML 2).
+- In a run without a GUI, `S3D_CACHE::load` loads a STEP model with the same name when the VRML file is missing. Not ported: it needs the STEP loader (slice 4). The KiCad 10 install has only STEP models, so every `${KICAD*_3DMODEL_DIR}/...wrl` name of the demos becomes a STEP model in kicad-cli; the gate drops those models.
+- `--variant`: Kelvin takes one variant name and filters with `dnp_for_variant`. No corpus board defines footprint variants, so no gate covers it.
+
+## Slice 2: HyperLynx export (views lane, 2026-11-19)
+
+State: done in the engine. The IDF export follows below.
+
+- `crates/engine/src/pcb/export/export_hyperlynx.rs`: port of `pcbnew/exporters/export_hyperlynx.cpp` (`HYPERLYNX_EXPORTER::Run`).
+- Query `board.export_hyperlynx` (no arguments): `{ text, errors }`. `text` is the `.hyp` file; `errors` holds the messages
+  that KiCad logs, here only "Board outline is malformed. Run DRC for a full analysis.".
+- Gate `cargo xtask hyperlynx-check [filter]`, debug build, at `88258873` and after the merge of dev-next `72dbd027`:
+  304 boards exported, 3 not parsed by the engine (not counted as failures), 84 with a malformed outline, 0 failed.
+  Records: PIN 48,293, VIA 31,257, SEG 231,466, ARC 15,579, DEVICE 10,973, PADSTACK 3,016, POLYGON 6,920,
+  POLYVOID 53,740, LINE 2,887,467, PERIMETER_SEGMENT 3,762, SIGNAL 894, DIELECTRIC 1,180.
+
+The gate has no KiCad output to compare with: KiCad writes `.hyp` only from the board editor's File > Export menu, and
+neither kicad-cli nor the Python module has the function. The gate checks each file against the format and the board:
+every line is a known record in its block; braces balance; each perimeter loop and each polygon closes; polygon and void
+ids follow KiCad's numbering; every `P=` names a written pad stack; every pin names a device; the SIGNAL count equals
+the copper layer count; the PIN, VIA, SEG, ARC and DEVICE counts equal the board's items; the layers of SEG, ARC,
+POLYGON and pad shapes are copper layers of the board; every number parses.
+
+Decisions and KiCad behaviour kept:
+
+- A malformed outline leaves the `{BOARD` block open: `writeBoardInfo` returns before its closing brace, and `Run`
+  ignores the result. KiCad returns `false` also for a board without an Edge.Cuts shape (`BuildBoardPolygonOutlines`
+  starts with `success = false`); this is why 84 corpus boards count as malformed.
+- Nets are written in the order of `NETINFO_LIST`, a `std::map` on `wxString`: UTF-16 code unit order.
+- `R` of an ARC is `PCB_ARC::GetRadius`: the distance from the rounded centre to the start, clamped to `INT_MAX / 2`.
+  The gate therefore checks R against one end within 1e-8 in; the other end of a file's arc can sit up to 57 nm off that
+  circle (the file's own rounding), and the gate allows 1e-4 in there. A clamped radius (one arc of VCU118) skips the check.
+- The GUI path passes no reporter, so the exporter writes no pad shape warnings.
+
+## Slice 2: IDFv3 export (views lane, 2026-11-19)
+
+State: done in the engine for every corpus board. Open: footprints with an `.idf` 3D model (below).
+
+- `crates/engine/src/pcb/export/idf_common.rs`: port of `utils/idftools/idf_common.cpp` (`IDF_POINT`, `IDF_SEGMENT`,
+  `IDF_OUTLINE`, `IDF3::GetOutline`, `IDF_DRILL_DATA`) and `CompareToken`.
+- `crates/engine/src/pcb/export/export_idf.rs`: port of `pcbnew/exporters/export_idf.cpp` with the parts of
+  `IDF3_BOARD` (`idf_parser.cpp`) and `BOARD_OUTLINE` (`idf_outlines.cpp`) that the exporter reaches: board outline
+  and cutouts, slots, drilled holes, the `.emn` and `.emp` writers.
+- Query `board.export_idf`: `units` (`mm` or `thou`), `reference_point` (nanometres; default the centre of the board
+  edges, as the dialog without "Set board reference point"), `include_unspecified`, `include_dnp`. It returns
+  `{ emn, emp }`. A failure is KiCad's "IDF Export Failed:" text.
+- Gate `cargo xtask idf-check [filter]`, debug build, at `48630ede`: 304 boards
+  exported in mm and in thou, 3 not parsed by the engine, 0 failed; 604 outline loops and 17,909 drilled holes (mm).
+- Unit tests `pcb::export::export_idf::tests` (2): a hand-traced board with a rectangle outline, a circular cutout, a
+  round PTH drill, an NPTH hole and an oval drill, in mm and in thou.
+
+As for HyperLynx, no KiCad output exists to compare with: KiCad writes IDF only from the board editor's File > Export
+menu. The gate checks each file against the format and the board: the exact header; the record grammar and decimals;
+each loop ends on the same text as its first point; loop 0 runs counterclockwise and every other loop clockwise, by a
+signed area that includes the arc segments; the last loops are the slots (five points, two half circles); the drilled
+holes equal the round drills of the pads (plating and PIN or MTG); the drill is at least 0.3 mm; the `.emp` file is the
+header alone.
+
+KiCad behaviour kept:
+
+- A `gr_rect` on Edge.Cuts is written without the y flip that every other item gets (`idf_export_outline` adds
+  `offY` to `start.y` and `end.y` directly). The bounding box used when the outline does not close is not flipped
+  either.
+- The header date prints `wxDateTime::GetMonth()`, which counts from 0, and pads only the month: 19 November 2026,
+  04:30:00 is `2026/10/19.4:30:0`. The engine has no time zone data, so the time is UTC (as `DateTime` elsewhere).
+- `IDF_DRILL_DATA` writes a drill under 0.3 mm as 0.3 mm. A footprint whose reference and value are empty or `~` owns
+  its holes as `BOARD`; one with an empty reference and a value is `NOREFDES`.
+- An oval drill becomes a board cutout (`AddSlot`); a slot narrower or shorter than 0.001 mm is dropped silently.
+- Loops are written counterclockwise for the board (index 0) and clockwise for cutouts; a loop the other way round is
+  written backwards, and the first point is copied to the last.
+
+Open:
+
+- A footprint whose shown 3D model file ends in `.idf` or `.IDF` would add a component outline (`.ELECTRICAL` in the
+  `.emp` file) and a `.PLACEMENT` section. Reading `.idf` files is not ported: no corpus board has such a model, and
+  KiCad ships none. Kelvin returns an error for such a footprint. KiCad checks the extension of the resolved path and
+  skips a model it cannot find; Kelvin checks the extension of the file name, so it also refuses a missing `.idf` file.
+  A later port can gate the reader on `utils/idftools/idf_examples/test_idf2.emp`, which KiCad wrote.
 
 ## Parity rows
 
 | File | Row | State |
 | --- | --- | --- |
-| 01-cli | `pcb export vrml` | in progress: board done, footprint models open (slice 3) |
+| 01-cli | `pcb export vrml` | in progress: board and VRML models done (slice 3); STEP models open (slice 4) |
 | 01-cli | `pcb export 3dpdf`, `brep`, `glb`, `ply`, `step`, `stl`, `stpz`, `u3d`, `xao` | open (slice 4) |
 | 02-actions-pcb 169, 14-unassigned 181 | exportVRML | in progress, as the CLI row |
-| 02-actions-pcb 170, 14-unassigned 182 | exportIDF | open (slice 2) |
+| 02-actions-pcb 170, 14-unassigned 182 | exportIDF | partial: the query `board.export_idf`; open: the File > Export entry (app) and `.idf` models |
 | 02-actions-pcb 171 | exportSTEP | open (slice 4) |
-| 02-actions-pcb 173, 14-unassigned 184 | exportHyperlynx | open (slice 2) |
-| 02-actions-pcb 174, 14-unassigned 600 | collect3DModels | open (slice 3) |
-| 08-formats 79, 14-unassigned 189 | IDF export | open (slice 2) |
-| 08-formats 80, 14-unassigned 190 | Hyperlynx export | open (slice 2) |
-| 08-formats 81, 14-unassigned 191 | VRML export | in progress, as the CLI row |
+| 02-actions-pcb 173, 14-unassigned 184 | exportHyperlynx | partial: the query `board.export_hyperlynx`; the board editor's File > Export entry is open (app) |
+| 02-actions-pcb 174, 14-unassigned 600 | collect3DModels | open: `EMBEDDED_FILES::AddFile` compresses with libzstd; a byte-equal board file needs the same compressor (a new dependency) |
+| 08-formats 79, 14-unassigned 189 | IDF export | partial: `idf-check` 304 boards, 0 failed; open: `.idf` component models |
+| 08-formats 80, 14-unassigned 190 | Hyperlynx export | done: `hyperlynx-check` 304 boards, 0 failed |
+| 08-formats 81, 14-unassigned 191 | VRML export | partial: as the CLI row; gate numbers in slice 3 |
 | 08-formats 83 | STEP and STEPZ export | open (slice 4) |
 | 08-formats 84, 14-unassigned 627 | 3D mesh and CAD exports | open (slice 4) |
-| 11-dialogs 25, 14-unassigned 186 | Export IDFv3 dialog | open (slice 2) |
+| 11-dialogs 25, 14-unassigned 186 | Export IDFv3 dialog | partial: the query takes every setting; open: the dialog (app) |
 | 11-dialogs 27, 28 | Export 3D Model, 3D Export dialogs | open (slice 4) |
 | 11-dialogs 29, 14-unassigned 187 | VRML Export Options dialog | open: the job takes every option; the dialog is the app's |
 | 14-unassigned 619 to 626 | kicad-cli 3D exports | as the 01-cli rows |
 
 ## Remaining
 
-- Slice 2: IDF and HyperLynx exports. kicad-cli has neither command, and KiCad's Python module has neither function (it has `ExportVRML` and `ExportSpecctraDSN` only). The oracle must come from the pcbnew GUI (File > Export).
-- Slice 3: VRML and X3D component models placed with their transforms.
+- Slice 2, open: `.idf` component outlines in the IDF export (no corpus board has one); the app's File > Export entries for HyperLynx and IDF and the Export IDFv3 dialog.
+- Slice 3, open: `collect3DModels` (libzstd); STEP substitution of a missing VRML file (slice 4).
 - Slice 4: STEP, BREP, GLB, STL, PLY, XAO, U3D, STPZ exports.

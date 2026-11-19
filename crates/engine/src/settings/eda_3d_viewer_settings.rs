@@ -139,6 +139,23 @@ settings_struct! {
     }
 }
 
+macro_rules! show_user {
+    ($($field:ident),*) => {
+        impl Eda3dViewerSettings {
+            /// `m_Render.show_user`: the visibility of the 45 user layers.
+            pub fn show_user(&self) -> [bool; 45] {
+                [$(self.$field),*]
+            }
+
+            pub fn show_user_mut(&mut self) -> [&mut bool; 45] {
+                [$(&mut self.$field),*]
+            }
+        }
+    };
+}
+
+show_user!(render_show_user1, render_show_user2, render_show_user3, render_show_user4, render_show_user5, render_show_user6, render_show_user7, render_show_user8, render_show_user9, render_show_user10, render_show_user11, render_show_user12, render_show_user13, render_show_user14, render_show_user15, render_show_user16, render_show_user17, render_show_user18, render_show_user19, render_show_user20, render_show_user21, render_show_user22, render_show_user23, render_show_user24, render_show_user25, render_show_user26, render_show_user27, render_show_user28, render_show_user29, render_show_user30, render_show_user31, render_show_user32, render_show_user33, render_show_user34, render_show_user35, render_show_user36, render_show_user37, render_show_user38, render_show_user39, render_show_user40, render_show_user41, render_show_user42, render_show_user43, render_show_user44, render_show_user45);
+
 pub const VIEWER_3D_SCHEMA_VERSION: i32 = 4;
 
 pub fn new_eda_3d_viewer_settings() -> JsonSettings<Eda3dViewerSettings> {

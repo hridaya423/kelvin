@@ -1,4 +1,7 @@
+mod dialogs;
+mod calculator;
 mod setup;
+mod project_manager;
 mod shell;
 mod theme;
 
@@ -8,10 +11,11 @@ use kelvin_app::canvas::CanvasCompositor;
 use rune::AppSpec;
 use rune::compose::{Compositor, Frame};
 
-use shell::State;
+use shell::{State, Viewer3dGpu};
 
 struct ShellCompositor {
     canvas: CanvasCompositor<State>,
+    viewer3d: Viewer3dGpu,
 }
 
 impl Compositor<State> for ShellCompositor {
@@ -28,7 +32,12 @@ impl Compositor<State> for ShellCompositor {
     }
 
     fn render(&mut self, f: &mut Frame<'_, State>) {
-        self.canvas.render(f);
+        self.viewer3d.render(f);
+        let (device, queue) = (f.device, f.queue);
+        let viewer3d = &mut self.viewer3d;
+        self.canvas.render_with(f, &mut |pass, site| {
+            viewer3d.composite(device, queue, pass, site);
+        });
         shell::frame_drawn(&mut f.rt.state);
     }
 }
@@ -45,5 +54,5 @@ fn main() {
         on_key: Some(shell::on_key),
         ..AppSpec::new("Kelvin", (1440.0, 900.0), shell::init, shell::view)
     };
-    rune::App::new(spec).compositor(ShellCompositor { canvas: CanvasCompositor::new(shell::canvases) }).run();
+    rune::App::new(spec).compositor(ShellCompositor { canvas: CanvasCompositor::new(shell::canvases), viewer3d: Viewer3dGpu::default() }).run();
 }

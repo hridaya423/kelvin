@@ -96,7 +96,7 @@ fn board_load_error(error: &PcbError, source: &str, text: &str) -> String {
 
 /// `PCB_IO_MGR::Load`. The error is the message that `getBoard` prints after "Failed to load board: ".
 fn read_board(path: &Path) -> Result<Board, String> {
-    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    let bytes = fs::read(path).map_err(|_| format!("Unable to open {} for reading.", path.display()))?;
     let text = String::from_utf8_lossy(&bytes);
     super::super::parse_board(&text).map_err(|error| board_load_error(&error, &path.to_string_lossy(), &text))
 }
@@ -155,8 +155,13 @@ impl DrcBoard {
     pub fn load(path: &Path) -> Result<DrcBoard, String> {
         let mut board = read_board(path)?;
         text_vars::set_project(&mut board, path);
+        let project = fs::read_to_string(absolute(path).with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+        Ok(DrcBoard::new(path, board, project))
+    }
+
+    /// The part of `LoadBoard` after the files are read: the board of `path` with the settings of `project`.
+    pub fn new(path: &Path, mut board: Board, project: Option<ProjectFile>) -> DrcBoard {
         let full = absolute(path);
-        let project = fs::read_to_string(full.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
         let design = BoardDesignSettings::load(project.as_ref(), &board);
         let net_settings = NetSettings::load(project.as_ref(), &board.legacy);
         let visible_layers = visible_layers(&board, &full.with_extension("kicad_prl"));
@@ -177,7 +182,7 @@ impl DrcBoard {
             length_calculation,
             drawing_sheet: None,
         };
-        Ok(DrcBoard { path: path.to_path_buf(), board, project, design, net_settings, connectivity, state })
+        DrcBoard { path: path.to_path_buf(), board, project, design, net_settings, connectivity, state }
     }
 
     /// A board without a project, file or local settings, such as the footprint editor's board: every layer visible.
@@ -241,7 +246,7 @@ impl DrcBoard {
 }
 
 /// The `wxLogWarning` of `ZONE_FILLER::Fill` when the iterative refill does not converge.
-fn refill_warning(max_iterations: usize) -> String {
+pub fn refill_warning(max_iterations: usize) -> String {
     format!(
         "{}: Warning: Zone fills may be incorrect: iterative refill did not converge after {max_iterations} passes.\n\nThis can happen with complex overlapping zones.  Consider simplifying your zones.\n",
         log_time()
@@ -280,7 +285,7 @@ fn read_schematic_from_file(file: &Path) -> Result<LoadedSchematic, LoadError> {
 
 /// The drawing sheet that `LoadBoard` loads into `DS_DATA_MODEL`: the project's board drawing sheet, or KiCad's
 /// default one when the project names none or the file does not load.
-fn board_drawing_sheet(board: &Path, project: Option<&ProjectFile>, reporter: &mut Reporter) -> DrawingSheet {
+pub fn board_drawing_sheet(board: &Path, project: Option<&ProjectFile>, reporter: &mut Reporter) -> DrawingSheet {
     let name = project.map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
     if name.is_empty() {
         return DrawingSheet::default_sheet();
@@ -299,6 +304,7 @@ fn board_drawing_sheet(board: &Path, project: Option<&ProjectFile>, reporter: &m
 
 fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
     let input = Path::new(&job.rc.filename);
+    crate::jobs::project_files::load_project(&job.rc.filename);
     let mut drc = match DrcBoard::load(input) {
         Ok(drc) => drc,
         Err(failure) => {
@@ -307,6 +313,9 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
         }
     };
     drc.state.drawing_sheet = Some(board_drawing_sheet(input, drc.project.as_ref(), reporter));
+    if let Some(project) = drc.board.project.as_mut() {
+        project.vars.text_vars.extend(job.base.var_overrides.iter().map(|(name, value)| (name.clone(), value.clone())));
+    }
     drc.board.synchronize_properties();
     let board_file = BoardFile::new(&absolute(input));
     let mut base = job.base.clone();
@@ -333,6 +342,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
         }
         if !schematic.exists() {
             reporter.report("Failed to fetch schematic netlist for parity tests.\n", Severity::Error);
+            reporter.report("Schematic parity tests require a fully annotated schematic.\n", Severity::Error);
             check_parity = false;
         } else {
             let project_name = if drc.project.is_some() { board_file.name() } else { String::new() };
@@ -368,7 +378,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
     if check_parity {
         reporter.report(format!("Found {} schematic parity issues\n", providers.parity.len()), Severity::Info);
     }
-    let context = ReportContext::new(&expr, units, drc.state.board_uuid,input.to_string_lossy().into_owned(), DateTime::now().iso8601());
+    let context = ReportContext::new(&expr, units, drc.state.board_uuid, board_file.full_name(), DateTime::now().iso8601());
     let report = if job.rc.format == RcFormat::Json {
         context.json_report(&violations, &providers, job.rc.severity)
     } else {

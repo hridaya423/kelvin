@@ -1,5 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/exporters/export_gencad_writer.cpp, with the hash of common/hash_eda.cpp
-// (hash_fp_item, HASH_POS | REL_COORD | HASH_ROT | HASH_LAYER) as an exact structural key.
+// Port of KiCad 10.0.8 pcbnew/exporters/export_gencad_writer.cpp.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -11,24 +10,27 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::stl_sort;
 use crate::geom::V2;
 use crate::pcb::board::Board;
+use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::board_outline::board_polygon_outlines;
+use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::footprint::{Footprint, FP_THROUGH_HOLE};
 use crate::pcb::footprint_flip::flip_footprint;
 use crate::pcb::item::Drawing;
-use crate::pcb::item_polygons::{geom_angle, merge_primitives_as_polygon, pad_effective_polygon, pad_round_rect_corner_radius, shape_radius, shape_width};
 use crate::pcb::layer::*;
-use crate::pcb::pad::{Pad, PadAttrib};
+use crate::pcb::pad::Pad;
 use crate::pcb::padstack::PadShape;
-use crate::pcb::shape::{poly_set_vertices, ShapeType};
-use crate::pcb::text::{FieldId, Text};
+use crate::pcb::shape::ShapeType;
+use crate::pcb::shape_geom::geom_angle;
+use crate::pcb::text::FieldId;
 use crate::pcb::text_polygons::attributes;
 use crate::pcb::text_vars::field_shown_text;
 use crate::pcb::track::{BoardTrack, Via};
 use crate::pcb::trigo::{calc_arc_center, rotate_point, EdaAngle, ANGLE_0};
 use crate::pcb::units::{ki_round, IU_PER_MILS};
 
-use super::pad_compare::{pad_compare, pad_flash_layer};
-use super::{BoardFile, BUILD_VERSION};
+use super::hash_eda::{drawing_key, pad_key, HASH_LAYER, HASH_POS, HASH_ROT, REL_COORD};
+use super::pad_compare::pad_compare;
+use super::BUILD_VERSION;
 
 const SCALE_FACTOR: f64 = 1000.0 * IU_PER_MILS;
 
@@ -143,131 +145,21 @@ fn via_width(via: &Via) -> i32 {
     via.padstack.copper_layer(F_CU).shape.size.x
 }
 
-fn angle_key(angle: f64) -> u64 {
-    if angle == 0.0 { 0 } else { angle.to_bits() }
-}
+const HASH_FLAGS: i32 = HASH_POS | REL_COORD | HASH_ROT | HASH_LAYER;
 
-/// The fields `hash_fp_item` hashes for one footprint item, or `None` for an item it does not hash.
-fn item_key(footprint: &Footprint, drawing: &Drawing) -> Option<String> {
-    let rel = |p: V2| fp_relative(footprint, p);
-    match drawing {
-        Drawing::Shape(shape) => {
-            let base = &shape.base;
-            let mut points = vec![base.start, base.end];
-            if base.shape == ShapeType::Circle {
-                points.push(base.start);
-            }
-            if base.shape == ShapeType::Arc {
-                points.push(base.arc_mid());
-            }
-            if base.shape == ShapeType::Poly {
-                points.extend(poly_set_vertices(&base.poly));
-            }
-            if base.shape == ShapeType::Bezier {
-                points.extend([base.bezier_c1, base.bezier_c2]);
-            }
-            let mut points: Vec<V2> = points.into_iter().map(rel).collect();
-            if points[0].x > points[1].x || points[0].y > points[1].y {
-                points.swap(0, 1);
-            }
-            let radius = if matches!(base.shape, ShapeType::Arc | ShapeType::Circle) { shape_radius(base) } else { 0 };
-            let points: Vec<(i32, i32)> = points.iter().map(|p| (p.x, p.y)).collect();
-            Some(format!(
-                "shape {:?} {:?} {} {:?} {:?} {} {:?}",
-                shape.layer_set().0,
-                base.shape,
-                shape_width(base),
-                base.fill,
-                base.stroke.style,
-                radius,
-                points
-            ))
-        }
-        Drawing::Text(text) => Some(text_key(footprint, text)),
-        Drawing::TextBox(textbox) => {
-            let text = &textbox.text;
-            let (start, end) = (rel(textbox.shape.start), rel(textbox.shape.end));
-            Some(format!(
-                "textbox {} {:?} {} {} {} {:?} {:?} {} {:?} {} {:?} {:?} {:?}",
-                Lset::of(&[textbox.layer]).0,
-                text.text,
-                text.italic,
-                text.bold,
-                text.mirrored,
-                text.size,
-                (text.h_align as i32, text.v_align as i32),
-                angle_key(text.angle.degrees()),
-                textbox.shape.shape,
-                textbox.shape.stroke.width,
-                textbox.shape.stroke.style,
-                (start.x, start.y),
-                (end.x, end.y)
-            ))
-        }
-        _ => None,
-    }
-}
-
-fn text_key(footprint: &Footprint, text: &Text) -> String {
-    let base = &text.base;
-    let pos = fp_relative(footprint, base.pos);
-    format!(
-        "text {} {:?} {} {} {} {:?} {:?} {:?} {}",
-        Lset::of(&[text.layer]).0,
-        base.text,
-        base.italic,
-        base.bold,
-        base.mirrored,
-        base.size,
-        (base.h_align as i32, base.v_align as i32),
-        (pos.x, pos.y),
-        angle_key(base.angle.degrees())
-    )
-}
-
-fn pad_key(board: &Board, footprint: &Footprint, pad: &Pad) -> String {
-    let mut key = format!("pad {:?}", pad.attribute);
-    let all_layers_shape = pad.shape(F_CU);
-    for layer in pad.padstack.unique_layers() {
-        let props = &pad.padstack.copper_layer(layer).shape;
-        let _ = write!(key, " {:?} {:?} {:?}", props.shape, props.size, props.offset);
-        match all_layers_shape {
-            PadShape::ChamferedRect => {
-                let _ = write!(key, " {} {}", props.chamfered_rect_positions, angle_key(props.chamfered_rect_ratio));
-            }
-            PadShape::RoundRect => {
-                let _ = write!(key, " {}", pad_round_rect_corner_radius(pad, layer));
-            }
-            PadShape::Trapezoid => {
-                let _ = write!(key, " {:?}", props.trapezoid_delta_size);
-            }
-            PadShape::Custom => {
-                let poly = pad_effective_polygon(pad, layer, board.design.max_error, ErrorLoc::Inside);
-                for chain in poly.cpolygons().iter().flatten() {
-                    for p in chain.cpoints() {
-                        let _ = write!(key, " {},{}", p.x - pad.pos.x, p.y - pad.pos.y);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    if matches!(pad.attribute, PadAttrib::Pth | PadAttrib::Npth) {
-        let drill = &pad.padstack.drill;
-        let _ = write!(key, " drill {:?} {:?}", drill.size, drill.shape);
-        for layer in pad.padstack.layer_set.seq() {
-            let _ = write!(key, " {}", pad_flash_layer(pad, layer));
-        }
-    }
-    let pos = fp_relative(footprint, pad.pos);
-    let _ = write!(key, " {} {:?} {}", pad.padstack.layer_set.0, (pos.x, pos.y), angle_key(pad.padstack.orientation.degrees()));
-    key
-}
-
-/// `hashFootprint`: KiCad sums the item hashes, so the key is the sorted list of item keys.
-fn footprint_key(board: &Board, footprint: &Footprint) -> Vec<String> {
-    let mut keys: Vec<String> = footprint.drawings.iter().filter_map(|drawing| item_key(footprint, drawing)).collect();
-    keys.extend(footprint.pads.iter().map(|pad| pad_key(board, footprint, pad)));
+/// `hashFootprint`: KiCad sums the item hashes, so the key is the sorted list of the item keys that are not 0.
+fn footprint_key(board: &Board, connectivity: &ConnectivityData, index: usize) -> Vec<String> {
+    let footprint = &board.footprints[index];
+    let mut keys: Vec<String> = footprint
+        .drawings
+        .iter()
+        .map(|drawing| drawing_key(drawing, Some(footprint), HASH_FLAGS))
+        .filter(|key| key != "0")
+        .collect();
+    keys.extend(footprint.pads.iter().enumerate().map(|(pi, pad)| {
+        let item = ItemRef::Pad { footprint: index as u32, pad: pi as u32 };
+        pad_key(board, pad, Some(footprint), HASH_FLAGS, |layer| connectivity.flash_layer(board, item, layer))
+    }));
     keys.sort();
     keys
 }
@@ -294,9 +186,9 @@ fn via_layer_set(board: &Board, via: &Via) -> Lset {
 
 struct GencadExporter<'a> {
     board: &'a Board,
-    board_file: &'a BoardFile,
+    file_name: &'a str,
     options: &'a GencadOptions,
-    footprints: Vec<Footprint>,
+    connectivity: &'a ConnectivityData,
     flipped: Vec<bool>,
     sub_ratsnest: BTreeMap<(usize, usize), i32>,
     component_shapes: Vec<Option<usize>>,
@@ -316,7 +208,7 @@ impl GencadExporter<'_> {
 
     fn shape_name(&self, index: usize) -> String {
         if self.options.use_individual_shapes {
-            return self.footprints[index].reference().to_string();
+            return self.board.footprints[index].reference().to_string();
         }
         self.component_shapes[index].and_then(|key| self.shape_names.get(&key)).cloned().unwrap_or_else(|| "invalid".to_string())
     }
@@ -324,11 +216,10 @@ impl GencadExporter<'_> {
     fn create_header_info_data(&mut self) {
         let block = &self.board.title_block;
         let origin = if self.options.store_origin_coords { (self.map_x_to(0), self.map_y_to(0)) } else { ("0".into(), "0".into()) };
-        let drawing = self.board_file.path.to_string_lossy();
         let _ = write!(
             self.out,
-            "$HEADER\nGENCAD 1.4\nUSER \"KiCad {BUILD_VERSION}\"\nDRAWING \"{drawing}\"\nREVISION \"{} {}\"\nUNITS INCH\nORIGIN {} {}\nINTERTRACK 0\n$ENDHEADER\n\n",
-            block.revision, block.date, origin.0, origin.1
+            "$HEADER\nGENCAD 1.4\nUSER \"KiCad {BUILD_VERSION}\"\nDRAWING \"{}\"\nREVISION \"{} {}\"\nUNITS INCH\nORIGIN {} {}\nINTERTRACK 0\n$ENDHEADER\n\n",
+            self.file_name, block.revision, block.date, origin.0, origin.1
         );
     }
 
@@ -368,7 +259,7 @@ impl GencadExporter<'_> {
                 );
             }
             shape @ (PadShape::RoundRect | PadShape::Oval) => {
-                let radius = if shape == PadShape::RoundRect { pad_round_rect_corner_radius(pad, F_CU) } else { size.x.min(size.y) / 2 };
+                let radius = if shape == PadShape::RoundRect { pad.padstack.round_rect_radius(F_CU) } else { size.x.min(size.y) / 2 };
                 let line_x = size.x / 2 - radius;
                 let line_y = size.y / 2 - radius;
                 let _ = writeln!(out, " POLYGON {drill}");
@@ -426,7 +317,7 @@ impl GencadExporter<'_> {
                     V2::default(),
                     size,
                     geom_angle(pad.padstack.orientation),
-                    pad_round_rect_corner_radius(pad, F_CU),
+                    pad.padstack.round_rect_radius(F_CU),
                     props.chamfered_rect_ratio,
                     props.chamfered_rect_positions,
                     0,
@@ -437,7 +328,7 @@ impl GencadExporter<'_> {
             }
             PadShape::Custom => {
                 let _ = writeln!(out, " POLYGON {drill}");
-                let outline = merge_primitives_as_polygon(pad, F_CU, self.board.design.max_error, ErrorLoc::Inside);
+                let outline = pad.merge_primitives_as_polygon(F_CU, self.board.design.max_error, ErrorLoc::Inside);
                 write_outline_lines(out, &outline, off);
             }
         }
@@ -450,9 +341,9 @@ impl GencadExporter<'_> {
         let cu_count = self.board.copper_layer_count;
         self.out += "$PADS\n";
         let mut pads: Vec<(usize, usize)> =
-            self.footprints.iter().enumerate().flat_map(|(fi, fp)| (0..fp.pads.len()).map(move |pi| (fi, pi))).collect();
-        let footprints = std::mem::take(&mut self.footprints);
-        let pad_at = |(fi, pi): (usize, usize)| &footprints[fi].pads[pi];
+            self.board.footprints.iter().enumerate().flat_map(|(fi, fp)| (0..fp.pads.len()).map(move |pi| (fi, pi))).collect();
+        let board = self.board;
+        let pad_at = |(fi, pi): (usize, usize)| &board.footprints[fi].pads[pi];
         stl_sort::sort_by(&mut pads, |a, b| pad_compare(pad_at(*a), pad_at(*b)) < 0);
         let mut vias: Vec<&Via> = self.board.tracks.iter().filter_map(|t| if let BoardTrack::Via(via) = t { Some(via) } else { None }).collect();
         stl_sort::sort_by(&mut vias, |a, b| via_sort(self.board, a, b));
@@ -516,11 +407,10 @@ impl GencadExporter<'_> {
             }
         }
         self.out += "$ENDPADSTACKS\n\n";
-        self.footprints = footprints;
     }
 
     fn footprint_write_shape(&mut self, index: usize, shape_name: &str) {
-        let footprint = &self.footprints[index];
+        let footprint = &self.board.footprints[index];
         let out = &mut self.out;
         let _ = write!(out, "\nSHAPE \"{}\"\n", escape_string(shape_name));
         out.push_str(if footprint.attributes & FP_THROUGH_HOLE != 0 { "INSERT TH\n" } else { "INSERT SMD\n" });
@@ -577,10 +467,10 @@ impl GencadExporter<'_> {
     fn create_shapes_section(&mut self) {
         self.out += "$SHAPES\n";
         let mut shapes: BTreeMap<String, usize> = BTreeMap::new();
-        for index in 0..self.footprints.len() {
+        for index in 0..self.board.footprints.len() {
             if !self.options.use_individual_shapes {
-                let mut shape_name = self.footprints[index].fpid.format();
-                let key = footprint_key(self.board, &self.footprints[index]);
+                let mut shape_name = self.board.footprints[index].fpid.format();
+                let key = footprint_key(self.board, self.connectivity, index);
                 let mod_hash = match self.shape_keys.iter().position(|k| *k == key) {
                     Some(found) => found,
                     None => {
@@ -612,10 +502,10 @@ impl GencadExporter<'_> {
                 shapes.insert(shape_name.clone(), mod_hash);
                 self.footprint_write_shape(index, &shape_name);
             } else {
-                let reference = self.footprints[index].reference().to_string();
+                let reference = self.board.footprints[index].reference().to_string();
                 self.footprint_write_shape(index, &reference);
             }
-            let footprint = &self.footprints[index];
+            let footprint = &self.board.footprints[index];
             let mut pins: BTreeSet<String> = BTreeSet::new();
             for (pi, pad) in footprint.pads.iter().enumerate() {
                 let mut pinname = if pad.number.is_empty() { "none".to_string() } else { pad.number.clone() };
@@ -648,8 +538,8 @@ impl GencadExporter<'_> {
     fn create_components_section(&mut self) {
         self.out += "$COMPONENTS\n";
         let cu_count = self.board.copper_layer_count;
-        for index in 0..self.footprints.len() {
-            let footprint = &self.footprints[index];
+        for index in 0..self.board.footprints.len() {
+            let footprint = &self.board.footprints[index];
             let flipped = self.flipped[index];
             let mut fp_orient = footprint.orient;
             let (mirror, flip) = if flipped {
@@ -706,7 +596,7 @@ impl GencadExporter<'_> {
             if !emitted.insert(shape_name.clone()) {
                 continue;
             }
-            let footprint = &self.footprints[index];
+            let footprint = &self.board.footprints[index];
             data.push(format!(
                 "\nDEVICE \"DEV_{}\"\nPART \"{}\"\nPACKAGE \"{}\"\n",
                 escape_string(&shape_name),
@@ -728,7 +618,7 @@ impl GencadExporter<'_> {
                 continue;
             }
             let _ = writeln!(self.out, "SIGNAL \"{}\"", escape_string(name));
-            for footprint in &self.footprints {
+            for footprint in &self.board.footprints {
                 for pad in &footprint.pads {
                     if pad.net == code as i32 {
                         let _ = writeln!(self.out, "NODE \"{}\" \"{}\"", escape_string(footprint.reference()), escape_string(&pad.number));
@@ -853,9 +743,11 @@ fn write_outline_lines(out: &mut String, outline: &ShapePolySet, off: V2) {
     }
 }
 
-/// `GENCAD_EXPORTER::WriteFile`, returning the file text. Bottom footprints are flipped on a copy.
-pub fn write_gencad(board: &Board, board_file: &BoardFile, options: &GencadOptions) -> String {
-    let mut footprints = board.footprints.clone();
+/// `GENCAD_EXPORTER::WriteFile`, returning the file text. Bottom footprints stay flipped: KiCad flips them back
+/// after the write. `connectivity` is the board's before the flip, as in KiCad, where the flip does not update it.
+/// `file_name` is `BOARD::GetFileName`: the path that the board was loaded from, as given.
+pub fn write_gencad(board: &mut Board, connectivity: &ConnectivityData, file_name: &str, options: &GencadOptions) -> String {
+    let mut footprints = std::mem::take(&mut board.footprints);
     let mut flipped = Vec::with_capacity(footprints.len());
     for footprint in &mut footprints {
         let bottom = footprint.layer == B_CU;
@@ -865,11 +757,12 @@ pub fn write_gencad(board: &Board, board_file: &BoardFile, options: &GencadOptio
         flipped.push(bottom);
     }
     let count = footprints.len();
+    board.footprints = footprints;
     let mut exporter = GencadExporter {
         board,
-        board_file,
+        file_name,
         options,
-        footprints,
+        connectivity,
         flipped,
         sub_ratsnest: BTreeMap::new(),
         component_shapes: vec![None; count],

@@ -37,8 +37,6 @@ pub const SCH_HIER_LABEL_T: i32 = 67;
 pub const SCH_DIRECTIVE_LABEL_T: i32 = 69;
 pub const SCH_SYMBOL_T: i32 = 70;
 pub const SCH_SHEET_T: i32 = 73;
-const DEFAULT_WIRE_WIDTH: i32 = 6 * MILS;
-const DEFAULT_BUS_WIDTH: i32 = 12 * MILS;
 const DEFAULT_NOCONNECT_SIZE: i32 = 48 * MILS;
 const TARGET_PIN_RADIUS: i32 = 15 * MILS;
 
@@ -375,13 +373,13 @@ pub fn symbol_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, unit: i32, ctx: &Pl
     bbox
 }
 
-/// `SCH_HIERLABEL::GetBodyBoundingBox`, which a sheet pin shares.
-pub(super) fn hier_body_bbox(text: &EdaText, shown: &str, ctx: &PlotContext) -> Box2I {
+/// `SCH_HIERLABEL::GetBodyBoundingBox`, which a sheet pin shares, with `text_box` from `EDA_TEXT::GetTextBox`.
+pub(super) fn hier_body_bbox(text: &EdaText, text_box: Box2I, ctx: &PlotContext) -> Box2I {
     let pen = effective_text_pen_width(text, 0);
     let margin = ki_round(ctx.settings.text_offset_ratio * text.size.y as f64);
     let (mut x, mut y) = (text.pos.x, text.pos.y);
     let height = text.size.y + pen + margin;
-    let length = eda_text::text_box(text, shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics).width() as i32 + height;
+    let length = text_box.width() as i32 + height;
     let dangling = 12 * MILS;
     let (dx, dy) = match crate::sch::label::spin_style(text) {
         crate::sch::label::SpinStyle::Left => {
@@ -427,13 +425,23 @@ fn label_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
     bbox
 }
 
+/// `EDA_TEXT::GetTextBox` of a label's text.
+pub(crate) fn label_text_box(label: &Label, shown: &str, ctx: &PlotContext) -> Box2I {
+    eda_text::text_box(&label.text, shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics)
+}
+
 /// `GetBodyBoundingBox` of a label: the label without its fields.
-pub(super) fn label_body_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
-    let text = &label.text;
+fn label_body_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
     let shown = crate::sch::plot::label::label_shown_text(label, ctx);
+    label_body_bbox_of(label, label_text_box(label, &shown, ctx), ctx)
+}
+
+/// `GetBodyBoundingBox` of a label whose text box is `text_box`.
+pub(super) fn label_body_bbox_of(label: &Label, text_box: Box2I, ctx: &PlotContext) -> Box2I {
+    let text = &label.text;
     match label.kind {
         LabelKind::Local => {
-            let mut rect = eda_text::text_box(text, &shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics);
+            let mut rect = text_box;
             rect.offset(V2::new(0, -ki_round(ctx.settings.text_offset_ratio * text.size.y as f64)));
             let pen = effective_text_pen_width(text, 0);
             rect.inflate(pen, pen);
@@ -447,10 +455,10 @@ pub(super) fn label_body_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
             rect.merge_point(text.pos);
             rect
         }
-        LabelKind::Hierarchical => hier_body_bbox(text, &shown, ctx),
+        LabelKind::Hierarchical => hier_body_bbox(text, text_box, ctx),
         LabelKind::Global | LabelKind::Directive => {
             let mut b = Box2I::default();
-            for p in crate::sch::plot::label::label_shape_points(label, &shown, ctx) {
+            for p in crate::sch::plot::label::label_shape_points(label, text_box, ctx) {
                 b.merge_point(p);
             }
             let half = effective_text_pen_width(text, 0) / 2;
@@ -480,7 +488,9 @@ pub(super) fn sheet_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
     bbox
 }
 
-/// `SCH_ITEM::GetPenWidth` while the connectivity is dirty, as when the screen loads.
+/// `SCH_ITEM::GetPenWidth` when the parser appends the item. A new item's connectivity is clean and it has no
+/// connection yet, so a wire, bus or bus entry without a stroke width takes the width of the default net class, -1 when
+/// that class has none.
 pub fn load_pen_width(item: &SchItem, ctx: &PlotContext) -> i32 {
     match item {
         SchItem::Line(line) => {
@@ -488,8 +498,8 @@ pub fn load_pen_width(item: &SchItem, ctx: &PlotContext) -> i32 {
                 return line.stroke.width;
             }
             match line.layer {
-                LineLayer::Wire => DEFAULT_WIRE_WIDTH,
-                LineLayer::Bus => DEFAULT_BUS_WIDTH,
+                LineLayer::Wire => ctx.connectivity.default_net_class.wire_width,
+                LineLayer::Bus => ctx.connectivity.default_net_class.bus_width,
                 LineLayer::Notes => ctx.settings.default_line_width,
             }
         }
@@ -497,7 +507,7 @@ pub fn load_pen_width(item: &SchItem, ctx: &PlotContext) -> i32 {
             if entry.stroke.width > 0 {
                 entry.stroke.width
             } else {
-                DEFAULT_WIRE_WIDTH
+                ctx.connectivity.default_net_class.wire_width
             }
         }
         SchItem::NoConnect(_) => ctx.settings.default_line_width.max(1),

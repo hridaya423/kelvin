@@ -16,6 +16,9 @@ mod symbol;
 mod text;
 #[cfg(test)]
 mod text_vars_tests;
+mod xref;
+#[cfg(test)]
+mod xref_tests;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -23,6 +26,7 @@ use crate::sch::{bbox, tree};
 
 use crate::font::Metrics;
 use crate::geom::V2;
+use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::plot::{Plotter, RenderSettings};
 use crate::project::project_file::{NetClass, SchematicDrawing};
@@ -33,8 +37,9 @@ use crate::settings::layer_ids::*;
 use super::common::{Color, LineStyle};
 use super::hierarchy::{Schematic, SheetPath};
 use super::items::LineLayer;
+use super::label::Label;
 use super::screen::{SchItem, Screen};
-use super::symbol::Transform;
+use super::symbol::{Symbol, Transform};
 
 pub use resolve::ProjectInfo;
 
@@ -93,7 +98,8 @@ impl Default for SchPlotOpts {
     }
 }
 
-/// The `drawing` defaults of `EESCHEMA_SETTINGS` that `SCHEMATIC_SETTINGS` starts from, in mils.
+/// The `drawing` defaults of `EESCHEMA_SETTINGS` that `SCHEMATIC_SETTINGS` starts from, in mils. The intersheet
+/// reference defaults are empty and false: `EESCHEMA_SETTINGS` registers no parameter for them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EeschemaDrawingDefaults {
     pub default_line_thickness: i32,
@@ -133,6 +139,8 @@ pub struct SchematicSettings {
     pub dashed_line_dash_ratio: f64,
     pub dashed_line_gap_ratio: f64,
     pub font_metrics: Metrics,
+    /// The names of the project's `m_TemplateFieldNames`.
+    pub template_field_names: Vec<String>,
 }
 
 /// `PARAM_SCALED<int>` in mils with a range: a value outside the range takes the default.
@@ -160,16 +168,17 @@ impl SchematicSettings {
             junction_size_choice: drawing.junction_size_choice.unwrap_or(app.junction_size_choice as i64).clamp(0, 5) as usize,
             hop_over_size_choice: drawing.hop_over_size_choice.unwrap_or(app.hop_over_size_choice as i64).clamp(0, 5) as usize,
             intersheet_refs_show: drawing.intersheets_ref_show.unwrap_or(false),
-            intersheet_refs_list_own_page: drawing.intersheets_ref_own_page.unwrap_or(true),
+            intersheet_refs_list_own_page: drawing.intersheets_ref_own_page.unwrap_or(false),
             intersheet_refs_format_short: drawing.intersheets_ref_short.unwrap_or(false),
-            intersheet_refs_prefix: drawing.intersheets_ref_prefix.clone().unwrap_or_else(|| "[".into()),
-            intersheet_refs_suffix: drawing.intersheets_ref_suffix.clone().unwrap_or_else(|| "]".into()),
+            intersheet_refs_prefix: drawing.intersheets_ref_prefix.clone().unwrap_or_default(),
+            intersheet_refs_suffix: drawing.intersheets_ref_suffix.clone().unwrap_or_default(),
             dashed_line_dash_ratio: drawing.dashed_lines_dash_length_ratio.unwrap_or(12.0),
             dashed_line_gap_ratio: drawing.dashed_lines_gap_length_ratio.unwrap_or(3.0),
             font_metrics: Metrics {
                 overbar_height: drawing.overbar_offset_ratio.unwrap_or(Metrics::DEFAULT.overbar_height),
                 ..Metrics::DEFAULT
             },
+            template_field_names: Vec::new(),
         }
     }
 
@@ -338,6 +347,12 @@ pub struct PlotContext<'a> {
     pub opts: &'a SchPlotOpts,
     pub project: &'a ProjectInfo,
     pub sheet_list: &'a [usize],
+    pub earlier_sheet_lists: &'a [Vec<usize>],
+    /// `EDA_TEXT::GetTextBox` of each label's text, by screen index and label, as the plot of the first sheet in
+    /// `sheet_list` that shows the screen caches it.
+    pub label_text_boxes: &'a BTreeMap<(usize, Kiid), Box2I>,
+    /// Each symbol as the parser read it, by screen and item index, where the fix-ups of `LoadSchematic` change it.
+    pub parsed_symbols: &'a BTreeMap<(usize, usize), Symbol>,
 }
 
 impl PlotContext<'_> {
@@ -347,6 +362,16 @@ impl PlotContext<'_> {
 
     pub fn screen(&self) -> &Screen {
         &self.schematic.screens[self.sheet().screen].screen
+    }
+
+    /// `EDA_TEXT::GetTextBox` of `label`'s text in the plot. `EESCHEMA_JOBS_HANDLER::JobExportPlot` clears the box
+    /// caches before it plots, and the cache key is the line and the draw position, so a label of a screen that several
+    /// sheets show keeps the box of the first sheet that plots it, whatever text it shows later.
+    pub fn plotted_label_text_box(&self, label: &Label, shown: &str) -> Box2I {
+        match self.label_text_boxes.get(&(self.sheet().screen, label.uuid)) {
+            Some(text_box) => *text_box,
+            None => bbox::label_text_box(label, shown, self),
+        }
     }
 
     pub fn variant(&self) -> &str {
@@ -476,10 +501,9 @@ pub struct PlotOrder {
     pub junctions: Vec<usize>,
 }
 
-/// The collection and sort of `SCH_SCREEN::Plot`.
-pub fn plot_order(ctx: &PlotContext) -> PlotOrder {
+/// The collection and sort of `SCH_SCREEN::Plot`, over the screen's tree at plot time.
+pub fn plot_order(ctx: &PlotContext, tree: &tree::ScreenTree) -> PlotOrder {
     let screen = ctx.screen();
-    let tree = tree::ScreenTree::at_plot(ctx);
     let mut order = PlotOrder { bitmaps: Vec::new(), other: Vec::new(), overlapping: Vec::new(), junctions: Vec::new() };
     for index in tree.items() {
         let item = &screen.items[index];
@@ -490,7 +514,7 @@ pub fn plot_order(ctx: &PlotContext) -> PlotOrder {
         }
         if let SchItem::Symbol(symbol) = item {
             let bbox = bbox::item_bbox(&SchItem::Symbol(tree::plotted_symbol(symbol, ctx)), true, ctx);
-            if tree.overlapping_symbols(&bbox).iter().any(|&other| other != index) {
+            if tree.overlapping(bbox::SCH_SYMBOL_T, &bbox).iter().any(|&other| other != index) {
                 order.overlapping.push(index);
             }
         }
@@ -511,7 +535,8 @@ pub fn plot_screen_item(plotter: &mut dyn Plotter, item: &SchItem, background: b
 /// `SCH_SCREEN::Plot`.
 pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
     let items = &ctx.screen().items;
-    let order = plot_order(ctx);
+    let tree = tree::ScreenTree::at_plot(ctx);
+    let order = plot_order(ctx, &tree);
     for &index in &order.bitmaps {
         plot_screen_item(plotter, &items[index], true, ctx);
     }
@@ -519,7 +544,16 @@ pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
         plot_screen_item(plotter, &items[index], true, ctx);
     }
     for &index in &order.other {
-        plot_screen_item(plotter, &items[index], false, ctx);
+        match &items[index] {
+            SchItem::Line(line) if line.layer != LineLayer::Notes && ctx.opts.plot_hop_over => {
+                let overlapping = tree.overlapping(bbox::SCH_LINE_T, &items::line_bbox(line, ctx)).into_iter().filter_map(|other| match &items[other] {
+                    SchItem::Line(other) => Some(other),
+                    _ => None,
+                });
+                items::plot_line_with_hops(plotter, line, overlapping, ctx);
+            }
+            item => plot_screen_item(plotter, item, false, ctx),
+        }
     }
     for &index in &order.overlapping {
         let SchItem::Symbol(symbol) = &items[index] else { unreachable!("an overlapping item is a symbol") };

@@ -46,23 +46,27 @@ pub struct Netlist<'a> {
     pub rule_areas: Vec<Vec<RuleArea<'a>>>,
 }
 
-/// `kicad-cli sch export netlist`: the netlist text of a schematic file.
-pub fn export_file(file: &Path, format: SchNetlistFormat, variant_names: &[String]) -> Result<String, String> {
-    with_variant_netlist(file, variant_names, |netlist| netlist.write(format))
+/// The schematic of `JobExportNetlist`: the first variant name, unless it is `all`, becomes the current variant.
+pub fn load_with_variant(file: &Path, variant_names: &[String]) -> Result<LoadedSchematic, String> {
+    let mut loaded = load_schematic(file).map_err(|error| error.to_string())?;
+    if let Some(variant) = variant_names.first().filter(|name| *name != "all") {
+        loaded.schematic.variants.set_current_variant(variant);
+    }
+    Ok(loaded)
 }
 
-/// `JobExportNetlist`: loads a schematic as `kicad-cli` does, makes the first variant name the current variant unless
-/// it is `all`, and hands its netlist to `use_netlist`.
+/// `kicad-cli sch export netlist`: the netlist text of a schematic file.
+pub fn export_file(file: &Path, format: SchNetlistFormat, variant_names: &[String]) -> Result<String, String> {
+    export_loaded(&load_with_variant(file, variant_names)?, format)
+}
+
+/// `JobExportNetlist`: the schematic of `load_with_variant` with its netlist handed to `use_netlist`.
 pub fn with_variant_netlist<T>(
     file: &Path,
     variant_names: &[String],
     use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>,
 ) -> Result<T, String> {
-    let mut loaded = load_schematic(file).map_err(|error| error.to_string())?;
-    if let Some(variant) = variant_names.first().filter(|name| *name != "all") {
-        loaded.schematic.variants.set_current_variant(variant);
-    }
-    with_loaded(&loaded, use_netlist)
+    with_loaded(&load_with_variant(file, variant_names)?, use_netlist)
 }
 
 /// `kicad-cli sch export python-bom` (`JobExportPythonBom`): the XML netlist without the symbols excluded from the BOM.

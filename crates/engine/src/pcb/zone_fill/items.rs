@@ -70,7 +70,7 @@ impl Filler<'_, '_> {
             ItemRef::Pad(pad) => {
                 if pad.padstack.copper_layer(layer).shape.shape == PadShape::Custom {
                     let mut poly = ShapePolySet::new();
-                    pad.transform_shape_to_polygon(&mut poly, layer, gap, self.max_error, ErrorLoc::Outside);
+                    pad.transform_shape_to_polygon(&mut poly, layer, gap, self.max_error, ErrorLoc::Outside, self.max_error);
                     if pad.padstack.custom_shape_in_zone_convexhull {
                         let mut hull = Vec::new();
                         build_convex_hull_of_poly_set(&mut hull, &poly, V2::default(), EdaAngle::degrees(0.0));
@@ -82,7 +82,7 @@ impl Filler<'_, '_> {
                         holes.append_set(&poly);
                     }
                 } else {
-                    pad.transform_shape_to_polygon(holes, layer, gap, self.max_error, ErrorLoc::Outside);
+                    pad.transform_shape_to_polygon(holes, layer, gap, self.max_error, ErrorLoc::Outside, self.max_error);
                 }
             }
             ItemRef::Via(via) => transform_circle_to_polygon(holes, via.pos, via.width(layer) / 2 + gap, self.max_error, ErrorLoc::Outside),

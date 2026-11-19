@@ -66,7 +66,7 @@ pub fn item_uuid(netlist: &Netlist, item: ItemRef) -> Kiid {
 
 /// `SCH_SHEET_LIST::FillItemMap`: each identifier names the last item or child that has it, in the order of the
 /// hierarchy. Two sheet files can hold the same identifier, and the report then shows the item of the later sheet.
-fn item_map(netlist: &Netlist) -> HashMap<Kiid, ItemRef> {
+pub(super) fn item_map(netlist: &Netlist) -> HashMap<Kiid, ItemRef> {
     let mut map = HashMap::new();
     for &sheet in &netlist.loaded.hierarchy {
         let screen = netlist.design.sheets[sheet].screen;
@@ -85,7 +85,7 @@ fn item_map(netlist: &Netlist) -> HashMap<Kiid, ItemRef> {
     map
 }
 
-fn mapped(netlist: &Netlist, map: &HashMap<Kiid, ItemRef>, part: ItemRef) -> ItemRef {
+pub(super) fn mapped(netlist: &Netlist, map: &HashMap<Kiid, ItemRef>, part: ItemRef) -> ItemRef {
     match part.part {
         Part::Field(_) => part,
         _ => map.get(&item_uuid(netlist, part)).copied().unwrap_or(part),
@@ -332,7 +332,7 @@ pub fn text_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
     let (filtered, _) = provider(netlist, settings, markers, severities);
     let hierarchy: Vec<usize> = netlist.loaded.hierarchy.clone();
     let labels = LabelText::new(&netlist.graph, &hierarchy, netlist.loaded.project.as_ref(), current_sheet(design));
-    let mut describer = Describer::new(&netlist.graph, labels);
+    let mut describer = Describer::new(&netlist.graph, labels, units);
     let map = item_map(netlist);
     let mut text = format!("ERC report ({}, Encoding UTF8)\n", netlist.date);
     text.push_str(&format!("Report includes: {}\n", format_severities(severities)));
@@ -378,18 +378,28 @@ pub fn text_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
     text
 }
 
+/// The markers of each sheet of the JSON report, in `SHEETLIST_ERC_ITEMS_PROVIDER`'s order: `ERC_REPORT::GetJsonReport`
+/// puts a marker under the sheet of its main item, or under the root sheet when the item has none.
+pub fn report_sheets(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker], severities: i32) -> Vec<(usize, Vec<usize>)> {
+    let (filtered, _) = provider(netlist, settings, markers, severities);
+    let hierarchy = &netlist.loaded.hierarchy;
+    hierarchy
+        .iter()
+        .map(|&sheet| (sheet, filtered.iter().copied().filter(|&m| markers[m].item.main_sheet.unwrap_or(hierarchy[0]) == sheet).collect()))
+        .collect()
+}
+
 /// `ERC_REPORT::WriteJsonReport`, as `nlohmann::json` prints it with an indent of 4.
 pub fn json_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker], severities: i32, units: Units) -> String {
     let design = netlist.design;
-    let (filtered, _) = provider(netlist, settings, markers, severities);
     let hierarchy: Vec<usize> = netlist.loaded.hierarchy.clone();
     let labels = LabelText::new(&netlist.graph, &hierarchy, netlist.loaded.project.as_ref(), current_sheet(design));
-    let mut describer = Describer::new(&netlist.graph, labels);
+    let mut describer = Describer::new(&netlist.graph, labels, units);
     let map = item_map(netlist);
     let mut sheets = Vec::new();
-    for &sheet in &hierarchy {
+    for (sheet, ordered) in report_sheets(netlist, settings, markers, severities) {
         let mut violations = Vec::new();
-        for &m in filtered.iter().filter(|&&m| markers[m].item.main_sheet.unwrap_or(hierarchy[0]) == sheet) {
+        for m in ordered {
             let marker = &markers[m];
             let item = &marker.item;
             let mut items = Vec::new();

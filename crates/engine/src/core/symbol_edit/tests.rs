@@ -321,3 +321,68 @@ fn save_as_export_and_import_write_and_read_library_files() {
     assert_eq!(base.field(crate::sch::field::FieldId::Value).unwrap().text.text, "Kept");
     assert!(refused(&mut engine, "lib_symbol.import", json!({ "library": "Into", "path": "t.kicad_pro" })).contains("Unable to find a reader"));
 }
+
+fn pins(engine: &Engine, symbol: &str) -> Vec<(String, String, bool, Value)> {
+    items(engine, symbol)["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["kind"] == "pin")
+        .map(|item| {
+            (item["number"].as_str().unwrap().to_string(), item["type"].as_str().unwrap().to_string(), item["visible"].as_bool().unwrap(), item["at"].clone())
+        })
+        .collect()
+}
+
+fn pin_id(engine: &Engine, symbol: &str, number: &str) -> Value {
+    let listed = items(engine, symbol);
+    listed["items"].as_array().unwrap().iter().find(|item| item["number"] == number).expect("the pin exists")["id"].clone()
+}
+
+/// `TestRoundTripConversion` and `TestExplodePowerInputDemotesToPassive` of
+/// qa/tests/eeschema/test_stacked_pin_conversion.cpp, through the tool's commands.
+#[test]
+fn stacked_pins_convert_to_one_pin_and_explode_back_to_hidden_copies() {
+    let mut engine = Engine::open(&project("stacked")).unwrap();
+    new_symbol(&mut engine, "U", 1);
+    let before = lib_text(&engine);
+    for number in ["9", "5", "B2", "7", "8"] {
+        apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [-2540000, 0], "number": number, "name": "TestPin", "type": "power_in" }));
+    }
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [2540000, 0], "number": "6", "orientation": "left" }));
+    let one = pin_id(&engine, "U", "B2");
+    apply(&mut engine, "lib_pin.convert_stacked", json!({ "library": "Lib", "symbol": "U", "ids": [one] }));
+    let converted = pins(&engine, "U");
+    assert_eq!(converted.iter().map(|pin| pin.0.as_str()).collect::<Vec<_>>(), ["[5,7-9,B2]", "6"]);
+    assert_eq!(converted[0].3, json!([-2540000, 0]));
+    let stacked = pin_id(&engine, "U", "[5,7-9,B2]");
+    apply(&mut engine, "lib_pin.explode_stacked", json!({ "library": "Lib", "symbol": "U", "id": stacked }));
+    let exploded = pins(&engine, "U");
+    let shown: Vec<(&str, &str, bool)> = exploded.iter().map(|pin| (pin.0.as_str(), pin.1.as_str(), pin.2)).collect();
+    assert_eq!(
+        shown,
+        [("5", "power_in", true), ("6", "input", true), ("7", "passive", false), ("8", "passive", false), ("9", "passive", false), ("B2", "passive", false)]
+    );
+    assert!(exploded.iter().filter(|pin| pin.0 != "6").all(|pin| pin.3 == json!([-2540000, 0])));
+    let listed = items(&engine, "U");
+    assert!(listed["items"].as_array().unwrap().iter().filter(|item| item["number"] != "6").all(|item| item["name"] == "TestPin"));
+    for _ in 0..8 {
+        engine.undo().expect("each command undoes");
+    }
+    assert_eq!(lib_text(&engine), before);
+}
+
+#[test]
+fn stacked_pin_commands_refuse_what_the_tool_refuses() {
+    let mut engine = Engine::open(&project("stacked-refused")).unwrap();
+    new_symbol(&mut engine, "U", 1);
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [-2540000, 0], "number": "1" }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [2540000, 0], "number": "2", "orientation": "left" }));
+    let (first, second) = (pin_id(&engine, "U", "1"), pin_id(&engine, "U", "2"));
+    let alone = refused(&mut engine, "lib_pin.convert_stacked", json!({ "library": "Lib", "symbol": "U", "ids": [first] }));
+    assert!(alone.contains("At least two pins are needed"), "{alone}");
+    let apart = refused(&mut engine, "lib_pin.convert_stacked", json!({ "library": "Lib", "symbol": "U", "ids": [first, second] }));
+    assert!(apart.contains("All pins must be at the same location"), "{apart}");
+    let plain = refused(&mut engine, "lib_pin.explode_stacked", json!({ "library": "Lib", "symbol": "U", "id": first }));
+    assert!(plain.contains("does not have valid stacked notation"), "{plain}");
+}

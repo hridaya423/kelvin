@@ -10,7 +10,10 @@ use std::{env, fs, thread};
 
 use kelvin_engine::sexpr::{self, FormatMode};
 
+mod board_plot;
+mod fp_svg;
 mod cli;
+mod cli_jobs;
 mod core;
 mod design_blocks;
 mod drawing_sheet;
@@ -43,9 +46,14 @@ mod properties_sweep;
 mod pcb_scene;
 mod connectivity;
 mod drc;
+mod drc_rules;
+mod font;
 mod pcb_edit;
 mod pns;
 mod model3d;
+mod hyperlynx;
+mod idf;
+mod render3d;
 mod router;
 mod sim;
 mod symbol_edit;
@@ -68,8 +76,12 @@ fn main() -> ExitCode {
         ["project-roundtrip"] => project::roundtrip(),
         ["gen-actions"] => actions::gen_actions(),
         ["cli-parity"] => cli::parity(),
+        ["board-plot-compare", rest @ ..] => board_plot::compare(rest),
+        ["fp-svg-compare", rest @ ..] => fp_svg::compare(rest),
+        ["cli-jobs-compare", rest @ ..] if rest.len() <= 2 => cli_jobs::compare_all(rest),
         ["fab-export-compare", rest @ ..] if rest.len() <= 2 => fab_export::compare_all(rest),
         ["fab-export-oracle", rest @ ..] if rest.len() <= 2 => fab_export::oracle(rest),
+        ["fab-export-canon", file] => fab_export::print_normalized(file),
         [command, rest @ ..] if command.starts_with("fab-") => fab::run(command, rest),
         ["sch-roundtrip", filter @ ..] => sch::roundtrip(filter.first().copied()),
         ["sch-write", file] => sch::write_one(file.as_ref()),
@@ -101,6 +113,7 @@ fn main() -> ExitCode {
         ["design-blocks"] => design_blocks::gate(),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
+        ["drc-rules", rest @ ..] => drc_rules::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
         ["pcb-edit-bench", board] => pcb_edit::bench(board),
@@ -110,6 +123,14 @@ fn main() -> ExitCode {
         ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),
         ["pns-regressions"] => pns::regressions(),
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),
+        ["render-cache-compare", rest @ ..] if rest.len() <= 1 => font::render_cache_compare(rest.first().copied()),
+        ["hyperlynx-check"] => hyperlynx::check(None),
+        ["hyperlynx-check", filter] => hyperlynx::check(Some(filter)),
+        ["idf-check"] => idf::check(None),
+        ["idf-check", filter] => idf::check(Some(filter)),
+        ["render3d-compare", rest @ ..] if rest.len() <= 1 => render3d::compare(false, rest.first().copied()),
+        ["render3d-compare-models", rest @ ..] if rest.len() <= 1 => render3d::compare(true, rest.first().copied()),
+        ["render3d-bench", rest @ ..] if rest.len() <= 1 => render3d::bench(rest.first().copied()),
         ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),
         ["import-eagle", rest @ ..] => import_eagle::run(rest),
         ["import-easyeda", rest @ ..] => import_easyeda::run(rest),
@@ -149,6 +170,24 @@ fn corpus(extensions: &[&str]) -> Vec<PathBuf> {
     }
     files.sort();
     files
+}
+
+/// `kelvin_cli::cli::execute` on a design of the reference tree. A job that loads a project saves the default
+/// `.kicad_prl` beside it when it has none, as `SETTINGS_MANAGER::LoadProject` does; this removes the files that the run
+/// created, so that the reference tree stays as KiCad's repository has it.
+fn execute_in_reference(argv: &[String]) -> thread::Result<kelvin_cli::cli::Outcome> {
+    let created: Vec<PathBuf> = argv
+        .iter()
+        .map(Path::new)
+        .filter(|path| path.extension().is_some_and(|extension| extension == "kicad_sch" || extension == "kicad_pcb"))
+        .map(|design| design.with_extension("kicad_prl"))
+        .filter(|local_settings| !local_settings.exists())
+        .collect();
+    let outcome = std::panic::catch_unwind(|| kelvin_cli::cli::execute(argv));
+    for local_settings in created {
+        let _ = fs::remove_file(local_settings);
+    }
+    outcome
 }
 
 /// Checks that parsing a file and formatting it again gives the same bytes.

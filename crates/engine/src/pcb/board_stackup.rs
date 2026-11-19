@@ -24,9 +24,29 @@ pub fn board_stackup(board: &Board) -> Stackup {
 
 /// `BOARD_STACKUP::BuildDefaultStackupList` with the board's design settings.
 pub fn build_default_stackup_list(board: &Board) -> Stackup {
-    let enabled = board.enabled_layers;
-    let copper_count = board.copper_layer_count;
-    let mut diel_thickness = board.design.board_thickness - copper_default_thickness() * copper_count;
+    let source = &board.design.stackup;
+    Stackup {
+        items: default_items(board.enabled_layers, board.copper_layer_count, board.design.board_thickness),
+        finish_type: source.finish_type.clone(),
+        has_dielectric_constrains: source.has_dielectric_constrains,
+        edge_connector_constraints: source.edge_connector_constraints,
+        edge_plating: source.edge_plating,
+    }
+}
+
+/// `BOARD_STACKUP::StackupAllowedBrdLayers`.
+pub fn stackup_allowed_brd_layers() -> Lset {
+    Lset::of(&[F_SILKS, F_PASTE, F_MASK, B_MASK, B_PASTE, B_SILKS]).or(Lset::all_cu())
+}
+
+/// `BuildDefaultStackupList( nullptr, aActiveCopperLayersCount )`: every allowed layer with 32 copper layers, and the
+/// dielectric thickness of a 1.6 mm board of `active_copper` copper layers.
+pub fn panel_stackup_items(active_copper: i32) -> Vec<StackupItem> {
+    default_items(stackup_allowed_brd_layers(), active_copper, mm_to_iu(1.6))
+}
+
+fn default_items(enabled: Lset, copper_count: i32, board_thickness: i32) -> Vec<StackupItem> {
+    let mut diel_thickness = board_thickness - copper_default_thickness() * copper_count;
     let sm_count = enabled.and(Lset::of(&[F_MASK, B_MASK])).count() as i32;
     diel_thickness -= mask_default_thickness() * sm_count;
     diel_thickness /= (copper_count - 1).max(1);
@@ -69,14 +89,34 @@ pub fn build_default_stackup_list(board: &Board) -> Stackup {
     if enabled.contains(B_SILKS) {
         items.push(add(StackupItemType::Silkscreen, B_SILKS, "Bottom Silk Screen"));
     }
-    let source = &board.design.stackup;
-    Stackup {
-        items,
-        finish_type: source.finish_type.clone(),
-        has_dielectric_constrains: source.has_dielectric_constrains,
-        edge_connector_constraints: source.edge_connector_constraints,
-        edge_plating: source.edge_plating,
+    items
+}
+
+/// `BOARD_STACKUP::SynchronizeWithBoard`: the default stackup of the enabled layers, with each item that the board's
+/// stackup has for the same layer, or for the same dielectric index, taken from the board's stackup.
+pub fn synchronize_with_board(board: &Board) -> Stackup {
+    let initial = board_stackup(board);
+    let mut stackup = build_default_stackup_list(board);
+    for item in &mut stackup.items {
+        let (layer, dielectric) = (item.layer, item.dielectric_layer_id);
+        let same = |other: &&StackupItem| {
+            if layer != UNDEFINED_LAYER {
+                other.layer == layer
+            } else {
+                other.layer == UNDEFINED_LAYER && other.dielectric_layer_id == dielectric
+            }
+        };
+        if let Some(found) = initial.items.iter().find(same) {
+            *item = found.clone();
+        }
     }
+    stackup
+}
+
+/// `BOARD_STACKUP::BuildBoardThicknessFromStackup`.
+pub fn build_board_thickness_from_stackup(stackup: &Stackup) -> i32 {
+    let editable = |t: StackupItemType| matches!(t, StackupItemType::Copper | StackupItemType::Dielectric | StackupItemType::SolderMask);
+    stackup.items.iter().filter(|item| editable(item.item_type)).flat_map(|item| &item.sublayers).map(|s| s.thickness).sum()
 }
 
 /// `BOARD_STACKUP::GetLayerDistance`.

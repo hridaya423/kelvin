@@ -2,7 +2,11 @@
 // draw( SCH_BUS_ENTRY_BASE ), drawDanglingIndicator and drawLine, with the pen widths, colours and line styles of
 // eeschema/sch_line.cpp, eeschema/sch_junction.cpp, eeschema/sch_no_connect.cpp and eeschema/sch_bus_entry.cpp.
 
+use kelvin_engine::geom::eda_angle::EdaAngle;
+use kelvin_engine::geom::trigo::calc_arc_center_d;
 use kelvin_engine::geom::{V2, V2D};
+use kelvin_engine::sch::hop_over::{build_wire_with_hop_shape, HopPiece};
+use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sch::common::LineStyle;
 use kelvin_engine::sch::format::mils_to_iu;
 use kelvin_engine::sch::items::{BusEntry, Junction, Line, LineLayer, NoConnect};
@@ -16,9 +20,13 @@ use super::settings::{DANGLING_SYMBOL_SIZE, DEFAULT_NOCONNECT_SIZE, UNSELECTED_E
 use super::stroke::{stroke, StrokeShape};
 
 /// The values `draw( SCH_LINE )` reads from a line, so that a bus entry can draw through a temporary line.
-struct LineDraw {
+#[derive(Clone)]
+struct LineDraw<'l> {
+    /// The line itself; a bus entry's temporary line has no schematic, so it draws no hop-overs.
+    source: Option<&'l Line>,
     start: V2,
     end: V2,
+    layer: i32,
     color: Color4d,
     width: f64,
     style: LineStyle,
@@ -76,9 +84,15 @@ impl Painter<'_> {
         let line_layer = line_layer(line.layer);
         let pen = self.effective_pen_width(self.line_pen_width(line), false);
         let (start_dangling, end_dangling) = self.dangling.line_ends(line.uuid);
+        if layer == LAYER_OP_VOLTAGES {
+            self.draw_line_operating_point(out, item, line);
+            return;
+        }
         let draw = LineDraw {
+            source: Some(line),
             start: line.start,
             end: line.end,
+            layer: line_layer,
             color: self.render_color(&ColorKey::Line(self.line_color(line)), line_layer, state, shadows, false, false),
             width: self.line_width(pen, state, shadows),
             style: self.line_style(line),
@@ -89,10 +103,16 @@ impl Painter<'_> {
         self.draw_line_draw(out, item, &draw, state, layer);
     }
 
-    fn draw_line_draw(&self, out: &mut Vec<Prim>, item: usize, line: &LineDraw, state: ItemState, layer: i32) {
+    fn draw_line_draw(&self, out: &mut Vec<Prim>, item: usize, line: &LineDraw<'_>, state: ItemState, layer: i32) {
         let shadows = layer == LAYER_SELECTION_SHADOWS;
         let drawing_dangling = layer == LAYER_DANGLING;
-        if layer == LAYER_NET_COLOR_HIGHLIGHT || layer == LAYER_OP_VOLTAGES {
+        let drawing_highlights = layer == LAYER_NET_COLOR_HIGHLIGHT;
+        let highlight_netclass_colors = self.settings.highlight_netclass_colors;
+        let wire_or_bus = matches!(line.layer, LAYER_WIRE | LAYER_BUS);
+        if layer == LAYER_OP_VOLTAGES {
+            return;
+        }
+        if drawing_highlights && (!highlight_netclass_colors || !wire_or_bus || self.settings.override_item_colors) {
             return;
         }
         if self.settings.is_printing && shadows {
@@ -101,6 +121,19 @@ impl Painter<'_> {
         if shadows && !(state.brightened || state.selected) {
             return;
         }
+        let mut owned = None;
+        if highlight_netclass_colors && matches!(layer, LAYER_WIRE | LAYER_BUS) {
+            owned = Some(LineDraw { color: self.settings.layer_color(layer), ..line.clone() });
+        }
+        if drawing_highlights {
+            if wire_or_bus && line.color == self.settings.layer_color(line.layer) {
+                return;
+            }
+            let thickness = f64::from(mils_to_iu(f64::from(self.settings.highlight_netclass_colors_thickness_mils)));
+            let color = line.color.with_alpha(line.color.a * self.settings.highlight_netclass_colors_alpha);
+            owned = Some(LineDraw { color, width: line.width + thickness, ..line.clone() });
+        }
+        let line = owned.as_ref().unwrap_or(line);
         if drawing_dangling || shadows {
             let selected_end = shadows && state.selected && !line.end_flags_set;
             for (point, dangling) in [(line.start, line.start_dangling), (line.end, line.end_dangling)] {
@@ -122,19 +155,40 @@ impl Painter<'_> {
         gal.stroke_color = line.color.clone();
         gal.line_width = line.width;
         let direct = matches!(line.style, LineStyle::Default | LineStyle::Solid) || shadows;
-        if direct {
-            gal.draw_line(V2D::from(line.start), V2D::from(line.end));
-        } else {
-            stroke(
-                &StrokeShape::Segment(line.start, line.end),
-                line.style,
-                line.width.round() as i32,
-                &self.settings.dash_ratios(),
-                &mut |a, b| {
-                    let a = if a == b { a + V2::new(1, 1) } else { a };
-                    gal.draw_line(V2D::from(a), V2D::from(b));
-                },
-            );
+        let hop_over_scale = self.schematic.hop_over_scale();
+        let pieces = match line.source {
+            Some(source) if wire_or_bus && hop_over_scale > 0.0 => {
+                let lines = self.sheet.items().iter().filter_map(|item| match item {
+                    SchItem::Line(other) => Some(other),
+                    _ => None,
+                });
+                build_wire_with_hop_shape(source, lines, f64::from(self.schematic.default_line_width) * hop_over_scale)
+            }
+            _ => vec![HopPiece::Segment { start: line.start, end: line.end }],
+        };
+        for piece in pieces {
+            match piece {
+                HopPiece::Segment { start, end } if direct => gal.draw_line(V2D::from(start), V2D::from(end)),
+                HopPiece::Segment { start, end } => stroke(
+                    &StrokeShape::Segment(start, end),
+                    line.style,
+                    line.width.round() as i32,
+                    &self.settings.dash_ratios(),
+                    &mut |a, b| {
+                        let a = if a == b { a + V2::new(1, 1) } else { a };
+                        gal.draw_line(V2D::from(a), V2D::from(b));
+                    },
+                ),
+                HopPiece::Arc { start, mid, end } => {
+                    let (start, mid, end) = (V2D::from(start), V2D::from(mid), V2D::from(end));
+                    let center = calc_arc_center_d(start, mid, end);
+                    let start_angle = EdaAngle::from_vector_d(start - center);
+                    let mid_angle = EdaAngle::from_vector_d(mid - center);
+                    let end_angle = EdaAngle::from_vector_d(end - center);
+                    let angle = (mid_angle - start_angle).normalized180() + (end_angle - mid_angle).normalized180();
+                    gal.draw_arc(center, (start - center).euclidean_norm(), start_angle, angle);
+                }
+            }
         }
     }
 
@@ -175,7 +229,11 @@ impl Painter<'_> {
         }
         let junction_layer = self.junction_layer(junction);
         let own = specified(color4d(junction.color), &self.conn.net(junction.uuid).color);
-        let color = self.render_color(&ColorKey::Line(own), junction_layer, state, shadows, false, false);
+        let color = if self.settings.highlight_netclass_colors && layer == junction_layer {
+            self.settings.layer_color(junction_layer)
+        } else {
+            self.render_color(&ColorKey::Line(own), junction_layer, state, shadows, false, false)
+        };
         let junction_size = self.junction_radius(junction) * 2 / 2;
         if junction_size > 1 {
             let pen = self.effective_pen_width(0, false);
@@ -212,7 +270,7 @@ impl Painter<'_> {
     pub fn draw_bus_entry(&self, out: &mut Vec<Prim>, item: usize, entry: &BusEntry, layer: i32) {
         let state = self.state(entry.uuid);
         let shadows = layer == LAYER_SELECTION_SHADOWS;
-        if (self.settings.is_printing && shadows) || layer == LAYER_NET_COLOR_HIGHLIGHT {
+        if self.settings.is_printing && shadows {
             return;
         }
         if shadows && !(state.brightened || state.selected) {
@@ -229,7 +287,9 @@ impl Painter<'_> {
             style => style,
         };
         let draw = LineDraw {
+            source: None,
             start: entry.position,
+            layer: LAYER_WIRE,
             end: entry.position + entry.size,
             color: self.render_color(&ColorKey::Line(color), LAYER_WIRE, line_state, shadows, false, false),
             width: self.line_width(line_pen, line_state, shadows),

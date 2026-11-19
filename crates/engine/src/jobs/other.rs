@@ -247,6 +247,9 @@ job_params! {
 pub struct ExportSchPlot {
     pub base: crate::jobs::params::JobBase,
     pub plot: SchPlotLevel,
+    /// The plots that ran before this one on the same loaded schematic: a jobset run keeps one schematic for all its
+    /// jobs (`EESCHEMA_JOBS_HANDLER::m_cliSchematic`), and each plot re-inserts the symbols of the sheets it plots.
+    pub earlier_plots: Vec<SchPlotLevel>,
 }
 
 impl ExportSchPlot {
@@ -254,7 +257,7 @@ impl ExportSchPlot {
         let output_is_directory = format != SchPlotFormat::Pdf;
         let mut plot = SchPlotLevel::default();
         plot.plot_format = format;
-        ExportSchPlot { base: crate::jobs::params::JobBase::new(output_is_directory), plot }
+        ExportSchPlot { base: crate::jobs::params::JobBase::new(output_is_directory), plot, earlier_plots: Vec::new() }
     }
 
     pub fn read_params(&mut self, settings: &serde_json::Value) -> Result<(), crate::jobs::params::JobError> {

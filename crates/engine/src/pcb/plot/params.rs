@@ -1,16 +1,33 @@
-// Port of KiCad 10.0.8 pcbnew/pcb_plot_params.cpp (the fields the board file holds).
+// Port of KiCad 10.0.8 pcbnew/pcb_plot_params.cpp and pcbnew/pcb_plot_params.h.
 
-use super::layer::*;
-use super::lexer::{from_chars, strtol, Result, Tok};
-use super::out::{quote, Out};
-use super::parser::Parser;
-use super::units::format_double2str;
+use crate::plot::{PlotFormat, PlotTextMode};
+use crate::settings::builtin_color_themes::default_theme;
+use crate::settings::color4d::Color4d;
+use crate::settings::color_settings::ColorSettings;
+
+use super::super::layer::*;
+use super::super::lexer::{from_chars, strtol, Result, Tok};
+use super::super::out::{quote, Out};
+use super::super::parser::Parser;
+use super::super::units::format_double2str;
 
 const GBR_DEFAULT_PRECISION: i32 = 6;
 const SVG_PRECISION_MIN: i32 = 3;
 const SVG_PRECISION_MAX: i32 = 6;
 const LEGACY_PCB_LAYER_ID_COUNT: u32 = 60;
 
+pub const NO_DRILL_SHAPE: i32 = 0;
+pub const SMALL_DRILL_SHAPE: i32 = 1;
+pub const FULL_DRILL_SHAPE: i32 = 2;
+
+/// `DXF_OUTLINE_MODE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DxfOutlineMode {
+    Sketch,
+    Filled,
+}
+
+/// `PCB_PLOT_PARAMS`. The fields after `legacy_plot_via_on_mask_layer` are not in the board file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlotParams {
     pub layer_selection: Lset,
@@ -48,6 +65,24 @@ pub struct PlotParams {
     pub scale_selection: i32,
     pub output_directory: String,
     pub legacy_plot_via_on_mask_layer: Option<bool>,
+    pub plot_on_all_layers_sequence: Vec<PcbLayerId>,
+    pub svg_fit_page_to_board: bool,
+    pub dxf_plot_mode: DxfOutlineMode,
+    pub dxf_export_as_multi_layered_file: bool,
+    pub plot_reference: bool,
+    pub plot_value: bool,
+    pub plot_fp_text: bool,
+    pub auto_scale: bool,
+    pub scale: f64,
+    pub fine_scale_adjust_x: f64,
+    pub fine_scale_adjust_y: f64,
+    pub width_adjust: i32,
+    pub text_mode: PlotTextMode,
+    pub pdf_background_color: Color4d,
+    pub skip_npth_pads: bool,
+    pub sketch_pad_line_width: i32,
+    pub colors: ColorSettings,
+    pub layers_to_export: Vec<(PcbLayerId, String)>,
 }
 
 impl Default for PlotParams {
@@ -88,7 +123,59 @@ impl Default for PlotParams {
             scale_selection: 1,
             output_directory: String::new(),
             legacy_plot_via_on_mask_layer: None,
+            plot_on_all_layers_sequence: Vec::new(),
+            svg_fit_page_to_board: false,
+            dxf_plot_mode: DxfOutlineMode::Filled,
+            dxf_export_as_multi_layered_file: false,
+            plot_reference: true,
+            plot_value: true,
+            plot_fp_text: true,
+            auto_scale: false,
+            scale: 1.0,
+            fine_scale_adjust_x: 1.0,
+            fine_scale_adjust_y: 1.0,
+            width_adjust: 0,
+            text_mode: PlotTextMode::Default,
+            pdf_background_color: Color4d::UNSPECIFIED,
+            skip_npth_pads: false,
+            sketch_pad_line_width: 100_000,
+            colors: ColorSettings { colors: default_theme().into_iter().collect(), ..ColorSettings::default() },
+            layers_to_export: Vec::new(),
         }
+    }
+}
+
+impl PlotParams {
+    pub fn plot_format(&self) -> PlotFormat {
+        match self.format {
+            0 => PlotFormat::Hpgl,
+            2 => PlotFormat::Post,
+            3 => PlotFormat::Dxf,
+            4 => PlotFormat::Pdf,
+            5 => PlotFormat::Svg,
+            _ => PlotFormat::Gerber,
+        }
+    }
+
+    pub fn set_format(&mut self, format: PlotFormat) {
+        self.format = match format {
+            PlotFormat::Hpgl => 0,
+            PlotFormat::Gerber => 1,
+            PlotFormat::Post => 2,
+            PlotFormat::Dxf => 3,
+            PlotFormat::Pdf => 4,
+            PlotFormat::Svg => 5,
+        };
+    }
+
+    /// `PCB_PLOT_PARAMS::SetGerberPrecision`: only 5 or 6 digits.
+    pub fn set_gerber_precision(&mut self, precision: i32) {
+        self.gerber_precision = if precision == GBR_DEFAULT_PRECISION - 1 { precision } else { GBR_DEFAULT_PRECISION };
+    }
+
+    /// `PCB_PLOT_PARAMS::SetSvgPrecision`.
+    pub fn set_svg_precision(&mut self, precision: i32) {
+        self.svg_precision = precision.clamp(SVG_PRECISION_MIN, SVG_PRECISION_MAX);
     }
 }
 

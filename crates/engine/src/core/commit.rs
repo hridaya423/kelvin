@@ -5,13 +5,14 @@ use crate::design_block::FileOp;
 use crate::kiid::Kiid;
 use crate::pcb::board::BoardVariant;
 use crate::project::Project;
+use crate::project::project_file::ProjectFile;
 use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
 use crate::sch::variants::SchematicVariants;
 
 use crate::pcb::footprint::Footprint;
 
-use super::design::{Design, DocId, Item, LibraryFootprint, LibraryTarget, Slot};
+use super::design::{BoardSettings, Design, DocId, DsState, Item, LibraryFootprint, LibraryTarget, Slot};
 use super::pcb_item::BoardItem;
 use super::{CommandError, Diff, ItemChange};
 
@@ -24,8 +25,11 @@ pub(super) enum Picker {
     Changed { doc: DocId, slot: Slot, item: Item },
     LibSymbol { doc: DocId, name: String, other: Option<LibSymbol> },
     Nets { other: Vec<String> },
+    DrawingSheet { other: DsState },
     /// The other file name of a screen that a commit created: empty while the screen is not in the design.
     Screen { index: usize, file: PathBuf },
+    Project { other: ProjectFile },
+    BoardSettings { other: BoardSettings },
     /// The other text of the board's custom rules file. The file is not the board file, so `doc` does not count it.
     DrcRules { other: Option<String> },
     /// The other library target of a library footprint document.
@@ -39,20 +43,22 @@ pub(super) enum Picker {
 }
 
 impl Picker {
-    /// The document that a save writes again; the schematic variant list lives in the project file.
+    /// The document that a save writes again; the project settings and the schematic variant list live in the project
+    /// file.
     pub(super) fn doc(&self) -> Option<DocId> {
         match self {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => Some(*doc),
-            Picker::Nets { .. } | Picker::BoardVariants { .. } => Some(DocId::Board),
+            Picker::Nets { .. } | Picker::BoardSettings { .. } | Picker::BoardVariants { .. } => Some(DocId::Board),
+            Picker::DrawingSheet { .. } => Some(DocId::DrawingSheet),
             Picker::Screen { index, .. } => Some(DocId::Screen(*index)),
             Picker::Target { index, .. } | Picker::PadMaster { index, .. } => Some(DocId::Footprint(*index)),
             Picker::Library { index, .. } => Some(DocId::SymbolLib(*index)),
-            Picker::SchVariants { .. } | Picker::DrcRules { .. } => None,
+            Picker::Project { .. } | Picker::SchVariants { .. } | Picker::DrcRules { .. } => None,
         }
     }
 
     pub(super) fn changes_project(&self) -> bool {
-        matches!(self, Picker::SchVariants { .. })
+        matches!(self, Picker::Project { .. } | Picker::SchVariants { .. })
     }
 
     pub(super) fn is_drc_rules(&self) -> bool {
@@ -65,11 +71,14 @@ impl Picker {
             Picker::Deleted { doc, item, .. } | Picker::Changed { doc, item, .. } => Some((*doc, item.uuid())),
             Picker::LibSymbol { .. }
             | Picker::Nets { .. }
-            | Picker::BoardVariants { .. }
             | Picker::Screen { .. }
+            | Picker::Project { .. }
+            | Picker::BoardSettings { .. }
+            | Picker::SchVariants { .. }
+            | Picker::BoardVariants { .. }
+            | Picker::DrawingSheet { .. }
             | Picker::Target { .. }
             | Picker::PadMaster { .. }
-            | Picker::SchVariants { .. }
             | Picker::Library { .. }
             | Picker::DrcRules { .. } => None,
         }
@@ -81,17 +90,20 @@ impl Picker {
             Picker::Deleted { item, .. } | Picker::Changed { item, .. } => Some(item.kind()),
             Picker::LibSymbol { .. }
             | Picker::Nets { .. }
-            | Picker::BoardVariants { .. }
             | Picker::Screen { .. }
+            | Picker::Project { .. }
+            | Picker::BoardSettings { .. }
+            | Picker::SchVariants { .. }
+            | Picker::BoardVariants { .. }
+            | Picker::DrawingSheet { .. }
             | Picker::Target { .. }
             | Picker::PadMaster { .. }
-            | Picker::SchVariants { .. }
             | Picker::Library { .. }
             | Picker::DrcRules { .. } => None,
         }
     }
 
-    fn invert(self, design: &mut Design) -> Picker {
+    fn invert(self, design: &mut Design, project: Option<&mut ProjectFile>) -> Picker {
         match self {
             Picker::New { doc, slot, .. } => Picker::Deleted { doc, slot, item: design.take(doc, slot) },
             Picker::Deleted { doc, slot, item } => {
@@ -105,7 +117,13 @@ impl Picker {
                 Picker::LibSymbol { doc, name, other }
             }
             Picker::Nets { other } => Picker::Nets { other: design.swap_nets(other) },
+            Picker::DrawingSheet { other } => Picker::DrawingSheet { other: design.swap_drawing_sheet(other) },
             Picker::Screen { index, file } => Picker::Screen { index, file: design.swap_screen_file(index, file) },
+            Picker::Project { other } => {
+                let file = project.expect("a project picker belongs to an engine with a project");
+                Picker::Project { other: std::mem::replace(file, other) }
+            }
+            Picker::BoardSettings { other } => Picker::BoardSettings { other: design.swap_board_settings(other) },
             Picker::DrcRules { other } => Picker::DrcRules { other: std::mem::replace(&mut design.drc_rules, other) },
             Picker::Target { index, other } => Picker::Target { index, other: design.swap_library_target(index, other) },
             Picker::PadMaster { index, other } => {
@@ -123,14 +141,44 @@ impl Picker {
 pub struct Commit<'a> {
     design: &'a mut Design,
     project: Option<&'a Project>,
+    /// The project file as this commit's commands changed it. The engine puts it in place when the batch succeeds.
+    edited: Option<ProjectFile>,
     pickers: Vec<Picker>,
     outputs: Vec<serde_json::Value>,
     files: Vec<FileOp>,
 }
 
+/// What a finished commit hands to the engine.
+pub(super) struct Finished {
+    pub pickers: Vec<Picker>,
+    pub edited: Option<ProjectFile>,
+    pub outputs: Vec<serde_json::Value>,
+    pub files: Vec<FileOp>,
+}
+
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new() }
+        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new() }
+    }
+
+    /// The `.kicad_pro` of the design with this commit's changes. A schematic or a board opened without one has none.
+    pub fn project_file(&self) -> Result<&ProjectFile, CommandError> {
+        match (&self.edited, self.project) {
+            (Some(file), _) => Ok(file),
+            (None, Some(project)) => Ok(&project.file),
+            (None, None) => Err(no_project()),
+        }
+    }
+
+    /// Changes the project file. A change that leaves the file as it was records nothing.
+    pub fn edit_project(&mut self, change: impl FnOnce(&mut ProjectFile) -> Result<(), CommandError>) -> Result<(), CommandError> {
+        let current = self.project_file()?;
+        let mut edited = current.clone();
+        change(&mut edited)?;
+        if edited != *current {
+            self.edited = Some(edited);
+        }
+        Ok(())
     }
 
     /// Data that a command returns besides its changes, such as the report of an update.
@@ -140,6 +188,24 @@ impl<'a> Commit<'a> {
 
     pub fn design(&self) -> &Design {
         self.design
+    }
+
+    /// Changes the board's layer table and `setup` section. The first change of a commit keeps the settings before
+    /// it; a change that leaves them as they were records nothing.
+    pub fn edit_board_settings(&mut self, change: impl FnOnce(&mut BoardSettings) -> Result<(), CommandError>) -> Result<(), CommandError> {
+        if self.design.board.is_none() {
+            return Err(CommandError::Refused("the design has no board".to_string()));
+        }
+        let current = self.design.board_settings();
+        let mut edited = current.clone();
+        change(&mut edited)?;
+        if edited != current {
+            let other = self.design.swap_board_settings(edited);
+            if !self.pickers.iter().any(|picker| matches!(picker, Picker::BoardSettings { .. })) {
+                self.pickers.push(Picker::BoardSettings { other });
+            }
+        }
+        Ok(())
     }
 
     /// The project that the design was opened with, for its settings.
@@ -286,6 +352,17 @@ impl<'a> Commit<'a> {
         }
     }
 
+    /// Changes the drawing sheet, its page, or its title block. A change that leaves the state as it was records nothing.
+    pub fn edit_drawing_sheet(&mut self, change: impl FnOnce(&mut DsState) -> Result<(), CommandError>) -> Result<(), CommandError> {
+        let mut state = self.design.drawing_sheet_doc().state.clone();
+        change(&mut state)?;
+        if state != self.design.drawing_sheet_doc().state {
+            let other = self.design.swap_drawing_sheet(state);
+            self.pickers.push(Picker::DrawingSheet { other });
+        }
+        Ok(())
+    }
+
     /// Replaces an entry of the screen's cache with a changed library symbol.
     pub fn replace_lib_symbol(&mut self, doc: DocId, name: &str, symbol: LibSymbol) {
         if let Some(old) = self.design.swap_lib_symbol(doc, name, Some(symbol)) {
@@ -373,11 +450,14 @@ impl<'a> Commit<'a> {
                 Picker::Changed { doc, item, .. } => Some((*doc, Some(item.clone()), now(*doc, item.uuid()))),
                 Picker::LibSymbol { .. }
                 | Picker::Nets { .. }
-                | Picker::BoardVariants { .. }
                 | Picker::Screen { .. }
+                | Picker::Project { .. }
+                | Picker::BoardSettings { .. }
+                    | Picker::SchVariants { .. }
+                | Picker::BoardVariants { .. }
+                | Picker::DrawingSheet { .. }
                 | Picker::Target { .. }
                 | Picker::PadMaster { .. }
-                | Picker::SchVariants { .. }
                 | Picker::Library { .. }
                 | Picker::DrcRules { .. } => None,
             })
@@ -450,14 +530,20 @@ impl<'a> Commit<'a> {
         self.files.extend(ops);
     }
 
-    pub(super) fn finish(mut self) -> (Vec<Picker>, Vec<serde_json::Value>, Vec<FileOp>) {
+    /// The pickers of the commit, the project file that its commands made, the data that they returned, and the
+    /// library files that they staged.
+    pub(super) fn finish(mut self) -> Finished {
         super::pcb_commit::recalculate(self.design, &mut self.pickers);
-        (self.pickers, self.outputs, self.files)
+        Finished { pickers: self.pickers, edited: self.edited, outputs: self.outputs, files: self.files }
     }
 
     pub(super) fn revert(self) {
-        put_data_in_previous_state(self.design, self.pickers);
+        put_data_in_previous_state(self.design, None, self.pickers);
     }
+}
+
+fn no_project() -> CommandError {
+    CommandError::Refused("the design has no project file (.kicad_pro), so it has no project settings".to_string())
 }
 
 fn lib_name(item: &Item) -> Option<String> {
@@ -469,8 +555,8 @@ fn lib_name(item: &Item) -> Option<String> {
 
 /// `PutDataInPreviousState` followed by `ReversePickersListOrder`: the pickers are undone from the last to the first
 /// and each turns into its inverse, so the returned list undoes this call in the same way.
-pub(super) fn put_data_in_previous_state(design: &mut Design, pickers: Vec<Picker>) -> Vec<Picker> {
-    let inverted: Vec<Picker> = pickers.into_iter().rev().map(|picker| picker.invert(design)).collect();
+pub(super) fn put_data_in_previous_state(design: &mut Design, mut project: Option<&mut ProjectFile>, pickers: Vec<Picker>) -> Vec<Picker> {
+    let inverted: Vec<Picker> = pickers.into_iter().rev().map(|picker| picker.invert(design, project.as_deref_mut())).collect();
     if inverted.iter().any(|picker| picker.kind() == Some("sheet")) {
         design.relink_sheets();
     }
@@ -516,7 +602,7 @@ fn library_diff(design: &Design, pickers: &[Picker], diff: &mut Diff) {
 
 /// The net effect of pickers in the order they ran. An item present before and after is modified; an item that the
 /// pickers added and removed again does not appear.
-pub(super) fn diff(design: &Design, pickers: &[Picker]) -> Diff {
+pub(super) fn diff(design: &Design, project: Option<(&str, &ProjectFile)>, pickers: &[Picker]) -> Diff {
     let mut states: BTreeMap<(String, Kiid), (bool, bool, &'static str)> = BTreeMap::new();
     for picker in pickers {
         let (Some((doc, id)), Some(kind)) = (picker.target(), picker.kind()) else { continue };
@@ -534,6 +620,22 @@ pub(super) fn diff(design: &Design, pickers: &[Picker]) -> Diff {
             .or_insert((before, after, kind));
     }
     let mut diff = Diff::default();
+    let before = pickers.iter().find_map(|picker| match picker {
+        Picker::Project { other } => Some(other),
+        _ => None,
+    });
+    if let (Some(before), Some((document, file))) = (before, project) {
+        for section in file.changed_sections(before) {
+            diff.modified.push(ItemChange { document: document.to_string(), id: section, kind: "settings" });
+        }
+    }
+    if pickers.iter().any(|picker| matches!(picker, Picker::BoardSettings { .. })) {
+        diff.modified.push(ItemChange { document: design.name(DocId::Board), id: "setup".to_string(), kind: "settings" });
+    }
+    if pickers.iter().any(|picker| matches!(picker, Picker::DrawingSheet { .. })) {
+        let document = design.name(DocId::DrawingSheet);
+        diff.modified.push(ItemChange { document, id: "drawing_sheet".to_string(), kind: "drawing_sheet" });
+    }
     if let (true, Some(file)) = (pickers.iter().any(Picker::is_drc_rules), design.drc_rules_file()) {
         let document = file.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         diff.modified.push(ItemChange { document, id: "rules".to_string(), kind: "drc_rules" });

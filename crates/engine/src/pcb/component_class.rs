@@ -28,15 +28,7 @@ pub enum ConditionType {
 
 impl ConditionType {
     fn from_name(name: &str) -> ConditionType {
-        match name {
-            "FOOTPRINT" => ConditionType::Footprint,
-            "SIDE" => ConditionType::Side,
-            "ROTATION" => ConditionType::Rotation,
-            "FOOTPRINT_FIELD" => ConditionType::FootprintField,
-            "CUSTOM" => ConditionType::Custom,
-            "SHEET_NAME" => ConditionType::SheetName,
-            _ => ConditionType::Reference,
-        }
+        ConditionType::from_known_name(name).unwrap_or(ConditionType::Reference)
     }
 }
 
@@ -148,7 +140,70 @@ pub fn wx_split(text: &str, separator: char) -> Vec<String> {
     parts
 }
 
+impl ConditionType {
+    pub const ALL: [ConditionType; 7] = [
+        ConditionType::Reference,
+        ConditionType::Footprint,
+        ConditionType::Side,
+        ConditionType::Rotation,
+        ConditionType::FootprintField,
+        ConditionType::Custom,
+        ConditionType::SheetName,
+    ];
+
+    /// `COMPONENT_CLASS_ASSIGNMENT_DATA::GetConditionName`.
+    pub fn name(self) -> &'static str {
+        match self {
+            ConditionType::Reference => "REFERENCE",
+            ConditionType::Footprint => "FOOTPRINT",
+            ConditionType::Side => "SIDE",
+            ConditionType::Rotation => "ROTATION",
+            ConditionType::FootprintField => "FOOTPRINT_FIELD",
+            ConditionType::Custom => "CUSTOM",
+            ConditionType::SheetName => "SHEET_NAME",
+        }
+    }
+
+    pub fn from_known_name(name: &str) -> Option<ConditionType> {
+        ConditionType::ALL.into_iter().find(|ty| ty.name() == name)
+    }
+}
+
 impl ComponentClassAssignment {
+    /// `COMPONENT_CLASS_SETTINGS::saveAssignment`. A condition without data, and an assignment without conditions,
+    /// write `null`, as an unset `nlohmann::json` does.
+    pub fn save(&self) -> Value {
+        let mut conditions = serde_json::Map::new();
+        for condition in &self.conditions {
+            let mut data = serde_json::Map::new();
+            if !condition.primary.is_empty() {
+                data.insert("primary".into(), Value::String(condition.primary.clone()));
+            }
+            if !condition.secondary.is_empty() {
+                data.insert("secondary".into(), Value::String(condition.secondary.clone()));
+            }
+            let name = condition.ty.name();
+            let mut unique = name.to_string();
+            let mut suffix = 1;
+            while conditions.contains_key(&unique) {
+                unique = format!("{name}-{suffix}");
+                suffix += 1;
+            }
+            conditions.insert(unique, if data.is_empty() { Value::Null } else { Value::Object(data) });
+        }
+        serde_json::json!({
+            "component_class": self.component_class,
+            "conditions_operator": if self.match_all { "ALL" } else { "ANY" },
+            "conditions": if conditions.is_empty() { Value::Null } else { Value::Object(conditions) },
+        })
+    }
+
+    /// Whether `COMPONENT_CLASS_MANAGER::CompileAssignmentRule` gives a rule, as `PANEL_ASSIGN_COMPONENT_CLASSES::
+    /// Validate` asks.
+    pub fn compiles(&self) -> bool {
+        compile_assignment_rule(self).is_some()
+    }
+
     /// `COMPONENT_CLASS_ASSIGNMENT_DATA::GetAssignmentInDRCLanguage`.
     pub fn assignment_in_drc_language(&self) -> String {
         if self.component_class.is_empty() {

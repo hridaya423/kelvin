@@ -1,0 +1,792 @@
+use kelvin_engine::core::args::schema;
+use kelvin_engine::core::{ArgDef, Call, CommandDef, CommandError, Diff, DocId, find_command};
+use kelvin_engine::libeval::numeric::NumericEvaluator;
+use kelvin_engine::libeval::units::EdaUnits;
+use rune::{Color, Cursor, El, Key, TextEdit, col, edit_access, el, row, spacer, text, text_input};
+use serde_json::{Map, Value};
+
+use super::super::chrome::caps;
+use super::super::model::{Units, length};
+use super::super::{State, View};
+use crate::dialogs::{Dialog, Values};
+use crate::theme::{Colors, motion, radius, space, text as ty};
+
+const FIELD_H: f32 = 32.0;
+const DIALOG_LABEL_W: f32 = 190.0;
+const DIALOG_INPUT_W: f32 = 180.0;
+
+pub enum Input {
+    Text(TextEdit),
+    Toggle(Option<bool>),
+    Choice(Option<usize>),
+}
+
+pub struct Field {
+    pub def: &'static ArgDef,
+    schema: Value,
+    pub input: Input,
+    pub error: Option<String>,
+    pub label: &'static str,
+    choice_labels: &'static [&'static str],
+}
+
+pub enum Outcome {
+    Missing(Vec<&'static str>),
+    Preview(Diff),
+    Invalid,
+    Failed(String),
+}
+
+/// A command's arguments as the user fills them in, with the engine's verdict on the current values. A form of a
+/// KiCad dialog holds the dialog's controls, which give the arguments for the selected items.
+pub struct Form {
+    pub command: &'static CommandDef,
+    pub fields: Vec<Field>,
+    pub units: Units,
+    pub outcome: Outcome,
+    pub dialog: Option<&'static Dialog>,
+    pub ids: Vec<String>,
+}
+
+impl Field {
+    fn new(def: &'static ArgDef, schema: Value) -> Field {
+        let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[] };
+        field.input = if field.kind() == Some("boolean") {
+            Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
+        } else if !field.choices().is_empty() {
+            Input::Choice(default.and_then(|d| field.choices().iter().position(|c| *c == d)))
+        } else {
+            Input::Text(TextEdit::new(""))
+        };
+        field
+    }
+
+    fn kind(&self) -> Option<&str> {
+        self.schema.get("type").and_then(Value::as_str)
+    }
+
+    fn choices(&self) -> &[Value] {
+        self.schema.get("enum").and_then(Value::as_array).map_or(&[], Vec::as_slice)
+    }
+
+    /// A length in nanometres, which the field takes in the user's units as `UNIT_BINDER` does.
+    fn is_length(&self) -> bool {
+        self.kind() == Some("integer") && self.def.description.contains("nanometre")
+    }
+
+    fn holds_ids(&self) -> bool {
+        self.schema.pointer("/items/format").and_then(Value::as_str) == Some("uuid")
+    }
+
+    fn holds_points(&self) -> bool {
+        is_point_list(&self.schema) || self.schema.get("items").is_some_and(is_point_list)
+    }
+
+    pub fn unit(&self, units: Units) -> Option<&'static str> {
+        if self.is_length() || self.holds_points() {
+            Some(length(0, units).1)
+        } else if self.kind() == Some("number") && self.def.description.contains("degrees") {
+            Some("deg")
+        } else {
+            None
+        }
+    }
+
+    fn is_number(&self) -> bool {
+        matches!(self.kind(), Some("integer" | "number"))
+    }
+
+    /// The argument's description, with the unit that the field takes in place of the engine's nanometres.
+    fn note(&self, units: Units) -> String {
+        match self.unit(units) {
+            Some(unit) => self.def.description.replace("nanometres", unit),
+            None => self.def.description.to_owned(),
+        }
+    }
+
+    fn placeholder(&self, units: Units) -> String {
+        let default: Option<Value> = self.def.default.and_then(|d| serde_json::from_str(d).ok());
+        match (default, self.is_length()) {
+            (Some(Value::Number(n)), true) => n.as_i64().map_or_else(|| n.to_string(), |nm| trim_zeros(&length(nm, units).0)),
+            (Some(Value::String(text)), _) => text,
+            (Some(Value::Null) | None, _) => self.hint().to_owned(),
+            (Some(value), _) => value.to_string(),
+        }
+    }
+
+    fn hint(&self) -> &'static str {
+        if self.holds_ids() {
+            "Ids, separated by commas"
+        } else if self.schema.pointer("/items/type").and_then(Value::as_str) == Some("string") {
+            "Separated by commas"
+        } else if self.schema.pointer("/items/items").is_some_and(is_point_list) {
+            "x, y; x, y; \u{2026}"
+        } else if is_point_list(&self.schema) && self.schema.get("maxItems") == Some(&Value::from(2)) {
+            "x, y"
+        } else if is_point_list(&self.schema) {
+            "x1, y1, x2, y2"
+        } else if self.schema.get("oneOf").is_some() {
+            "x, y or REF:PIN"
+        } else {
+            ""
+        }
+    }
+
+    /// The JSON value of the field, or `None` when it is empty. Text that does not convert goes to the engine as a
+    /// string, so the field shows the engine's own message.
+    fn value(&self, units: Units) -> Option<Value> {
+        match &self.input {
+            Input::Toggle(on) => on.map(Value::Bool),
+            Input::Choice(index) => index.map(|i| self.choices()[i].clone()),
+            Input::Text(edit) => {
+                let raw = edit.text.trim();
+                (!raw.is_empty()).then(|| convert(&self.schema, raw, self.is_length(), units))
+            }
+        }
+    }
+}
+
+fn is_point_list(schema: &Value) -> bool {
+    schema.get("type").and_then(Value::as_str) == Some("array") && schema.pointer("/items/type").and_then(Value::as_str) == Some("integer")
+}
+
+/// A length to the nanometre in the user's units, so that a value that the dialog computes keeps its precision.
+fn exact_length(nm: i64, units: Units) -> String {
+    match units {
+        Units::Mm => trim_zeros(&format!("{:.6}", nm as f64 / 1e6)),
+        Units::Mil => trim_zeros(&format!("{:.4}", nm as f64 / 25_400.0)),
+    }
+}
+
+fn trim_zeros(number: &str) -> String {
+    if number.contains('.') { number.trim_end_matches('0').trim_end_matches('.').to_owned() } else { number.to_owned() }
+}
+
+/// A length in the user's units, with KiCad's expression syntax and unit suffixes, in nanometres.
+fn length_nm(raw: &str, units: Units) -> Option<i64> {
+    let (eda, scale) = match units {
+        Units::Mm => (EdaUnits::Mm, 1e6),
+        Units::Mil => (EdaUnits::Mils, 25_400.0),
+    };
+    let mut evaluator = NumericEvaluator::new(eda);
+    if !evaluator.process(raw) {
+        return None;
+    }
+    let value: f64 = evaluator.result().parse().ok()?;
+    value.is_finite().then(|| (value * scale).round() as i64)
+}
+
+fn numbers(raw: &str, units: Units) -> Option<Value> {
+    raw.split([',', ' ']).filter(|part| !part.trim().is_empty()).map(|part| length_nm(part.trim(), units).map(Value::from)).collect::<Option<Vec<_>>>().map(Value::Array)
+}
+
+fn convert(schema: &Value, raw: &str, is_length: bool, units: Units) -> Value {
+    let text = || Value::String(raw.to_owned());
+    if let Some(alternatives) = schema.get("oneOf").and_then(Value::as_array) {
+        let as_point = alternatives.iter().any(is_point_list).then(|| numbers(raw, units)).flatten();
+        return as_point.unwrap_or_else(text);
+    }
+    match schema.get("type").and_then(Value::as_str) {
+        Some("string") => text(),
+        Some("boolean") => match raw {
+            "true" | "yes" | "on" => Value::Bool(true),
+            "false" | "no" | "off" => Value::Bool(false),
+            _ => text(),
+        },
+        Some("integer") if is_length => length_nm(raw, units).map_or_else(text, Value::from),
+        Some("integer" | "number") => serde_json::from_str::<Value>(raw).ok().filter(Value::is_number).unwrap_or_else(text),
+        Some("array") if schema.pointer("/items/format").and_then(Value::as_str) == Some("uuid") => {
+            Value::Array(raw.split([',', ' ', ';']).filter(|id| !id.is_empty()).map(|id| Value::String(id.to_owned())).collect())
+        }
+        Some("array") if schema.pointer("/items/type").and_then(Value::as_str) == Some("string") && !raw.starts_with('[') => {
+            Value::Array(raw.split(',').map(str::trim).filter(|part| !part.is_empty()).map(|part| Value::String(part.to_owned())).collect())
+        }
+        Some("array") if is_point_list(schema) => numbers(raw, units).unwrap_or_else(text),
+        Some("array") if schema.get("items").is_some_and(|items| is_point_list(items) || items.get("oneOf").is_some()) => {
+            let items = &schema["items"];
+            Value::Array(raw.split(';').filter(|part| !part.trim().is_empty()).map(|part| convert(items, part.trim(), false, units)).collect())
+        }
+        _ => serde_json::from_str(raw).unwrap_or_else(|_| text()),
+    }
+}
+
+impl Form {
+    pub fn new(s: &State, command: &'static CommandDef) -> Form {
+        let properties = schema(command.args)["properties"].clone();
+        let units = s.doc.cursor.units;
+        let selected: Vec<String> = s.shown_selection().iter().map(ToString::to_string).collect();
+        let fields = command
+            .args
+            .iter()
+            .map(|def| {
+                let mut field = Field::new(def, properties[def.name].clone());
+                let prefill = match (def.name, field.kind(), field.holds_ids()) {
+                    (_, Some("array"), true) => selected.join(", "),
+                    (_, Some("string"), _) if field.schema.get("format").is_some() && selected.len() == 1 => selected[0].clone(),
+                    ("document", Some("string"), _) => current_document(s).unwrap_or_default(),
+                    _ => String::new(),
+                };
+                if let Input::Text(edit) = &mut field.input {
+                    *edit = TextEdit::new(&prefill);
+                }
+                field
+            })
+            .collect();
+        Form { command, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: None, ids: Vec::new() }
+    }
+
+    /// The form of a KiCad dialog for the items that the view shows selected: each control holds KiCad's first value.
+    pub fn of_dialog(s: &State, dialog: &'static Dialog) -> Option<Form> {
+        let command = find_command(dialog.command)?;
+        let units = s.doc.cursor.units;
+        let fields = dialog
+            .controls
+            .iter()
+            .map(|control| {
+                let schema = schema(std::slice::from_ref(&control.def))["properties"][control.def.name].clone();
+                let mut field = Field::new(&control.def, schema);
+                field.label = control.label;
+                field.choice_labels = control.choices;
+                let first = if control.def.default.is_some() { field.placeholder(units) } else { String::new() };
+                if let Input::Text(edit) = &mut field.input {
+                    *edit = TextEdit::new(&first);
+                }
+                field
+            })
+            .collect();
+        let ids = s.shown_selection().iter().map(ToString::to_string).collect();
+        Some(Form { command, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids })
+    }
+
+    /// The value of each field by name; an empty field gives its first value.
+    pub fn values(&self) -> Values {
+        let first = |f: &Field| f.def.default.and_then(|d| serde_json::from_str(d).ok());
+        self.fields.iter().filter_map(|f| Some((f.def.name.to_owned(), f.value(self.units).or_else(|| first(f))?))).collect()
+    }
+
+    /// The values that `DIALOG_SHIM::SaveControlState` keeps: a length in nanometres, as `UNIT_BINDER` stores it, other
+    /// text as typed, a switch as its state, a choice as its index.
+    pub fn saved(&self) -> Values {
+        let saved = |f: &Field| match &f.input {
+            Input::Text(edit) if f.is_length() => length_nm(edit.text.trim(), self.units).map(Value::from),
+            Input::Text(edit) => Some(Value::String(edit.text.clone())),
+            Input::Toggle(on) => on.map(Value::Bool),
+            Input::Choice(index) => index.map(Value::from),
+        };
+        self.fields.iter().filter_map(|f| Some((f.def.name.to_owned(), saved(f)?))).collect()
+    }
+
+    /// `DIALOG_SHIM::LoadControlState`: a saved value of another kind leaves its field as it is.
+    pub fn restore(&mut self, saved: &Values) {
+        let units = self.units;
+        for f in &mut self.fields {
+            let (is_length, choices) = (f.is_length(), f.choices().len());
+            match (&mut f.input, saved.get(f.def.name)) {
+                (Input::Text(edit), Some(Value::Number(n))) if is_length => {
+                    if let Some(nm) = n.as_i64() {
+                        *edit = TextEdit::new(&exact_length(nm, units));
+                    }
+                }
+                (Input::Text(edit), Some(Value::String(text))) if !is_length => *edit = TextEdit::new(text),
+                (Input::Toggle(on), Some(Value::Bool(saved))) => *on = Some(*saved),
+                (Input::Choice(index), Some(Value::Number(n))) => {
+                    if let Some(i) = n.as_u64().map(|i| i as usize).filter(|&i| i < choices) {
+                        *index = Some(i);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub fn fill_length(&mut self, name: &str, nm: i64) {
+        let text = exact_length(nm, self.units);
+        self.fill(name, &text);
+    }
+
+    pub fn fill_number(&mut self, name: &str, value: f64) {
+        self.fill(name, &trim_zeros(&format!("{value:.6}")));
+    }
+
+    pub fn choose(&mut self, name: &str, value: &str) {
+        if let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) {
+            let at = field.choices().iter().position(|c| c.as_str() == Some(value));
+            if let (Input::Choice(index), Some(at)) = (&mut field.input, at) {
+                *index = Some(at);
+            }
+        }
+    }
+
+    /// Sets a text field to `text` as the user would type it, in the form's units; `false` when no text field has
+    /// that name.
+    pub fn fill(&mut self, name: &str, text: &str) -> bool {
+        match self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
+            Some(Input::Text(edit)) => {
+                *edit = TextEdit::new(text);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn call(&self) -> Call {
+        let args: Map<String, Value> = match self.dialog {
+            Some(dialog) => (dialog.args)(&self.values(), &self.ids),
+            None => self.fields.iter().filter_map(|f| Some((f.def.name.to_owned(), f.value(self.units)?))).collect(),
+        };
+        Call { command: self.command.name.to_owned(), args: Value::Object(args) }
+    }
+
+    /// A shown control of a dialog whose text does not convert to its number, else the dialog's own refusal.
+    fn refusal(&self) -> Option<(usize, String)> {
+        let dialog = self.dialog?;
+        let values = self.values();
+        let unreadable = self.fields.iter().position(|f| {
+            (dialog.shown)(&values, f.def.name) && f.is_number() && matches!(f.value(self.units), Some(Value::String(_)))
+        });
+        if let Some(i) = unreadable {
+            let what = if self.fields[i].is_length() { "The text is not a length." } else { "The text is not a number." };
+            return Some((i, what.to_owned()));
+        }
+        let (control, message) = (dialog.check)(&values)?;
+        Some((self.fields.iter().position(|f| f.def.name == control)?, message))
+    }
+
+    /// The text field that takes focus when the form opens: the first required one that is empty, else the first.
+    pub fn first_focus(&self) -> Option<String> {
+        let texts = || self.fields.iter().filter(|f| matches!(f.input, Input::Text(_)));
+        let empty = texts().find(|f| f.def.required && f.value(self.units).is_none());
+        empty.or_else(|| texts().next()).map(|f| format!("arg-{}", f.def.name))
+    }
+
+    fn missing(&self) -> Vec<&'static str> {
+        self.fields.iter().filter(|f| f.def.required && f.value(self.units).is_none()).map(|f| f.def.name).collect()
+    }
+}
+
+/// The document that the current view shows, as `summary` names it.
+fn current_document(s: &State) -> Option<String> {
+    let design = s.engine.as_ref()?.design();
+    match (s.ui.view, &s.sheets, &design.schematic) {
+        (View::Schematic, Some(sheets), Some(schematic)) => {
+            let screen = sheets.screen(schematic);
+            let index = schematic.screens.iter().position(|loaded| std::ptr::eq(&loaded.screen, screen))?;
+            Some(design.name(DocId::Screen(index)))
+        }
+        (View::Board, _, _) if design.board.is_some() => Some(design.name(DocId::Board)),
+        _ => None,
+    }
+}
+
+/// Runs the form's call through `Engine::preview_batch` and puts the engine's verdict on the form: the diff, or the
+/// error at the field it names.
+pub fn check(s: &mut State) {
+    let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_mut()) else { return };
+    for field in &mut form.fields {
+        field.error = None;
+    }
+    let missing = form.missing();
+    if !missing.is_empty() {
+        form.outcome = Outcome::Missing(missing);
+        return;
+    }
+    if let Some((i, message)) = form.refusal() {
+        form.fields[i].error = Some(message);
+        form.outcome = Outcome::Invalid;
+        return;
+    }
+    form.outcome = match engine.preview_batch(&[form.call()]) {
+        Ok(diff) => Outcome::Preview(diff),
+        Err(failure) => {
+            let at = match &failure.error {
+                CommandError::Argument { name, .. } => {
+                    let control = form.dialog.map_or(Some(name.as_str()), |d| d.control(name));
+                    control.and_then(|c| form.fields.iter().position(|f| f.def.name == c))
+                }
+                _ => None,
+            };
+            match (at, failure.error) {
+                (Some(i), CommandError::Argument { reason, .. }) => {
+                    form.fields[i].error = Some(reason);
+                    Outcome::Invalid
+                }
+                (_, error) => Outcome::Failed(error.to_string()),
+            }
+        }
+    };
+}
+
+pub fn apply(s: &mut State) {
+    check(s);
+    let Some(form) = s.palette.form.as_ref() else { return };
+    if !matches!(form.outcome, Outcome::Preview(_)) {
+        return;
+    }
+    let call = form.call();
+    let target = super::Target::Engine(form.command.name);
+    crate::dialogs::remember(s);
+    s.palette.form = None;
+    s.ui.palette_open = false;
+    s.palette.remember(target);
+    s.engine_call(call);
+}
+
+/// Escape: the form of a command goes back to the list; a dialog closes with the palette.
+pub fn close(s: &mut State) {
+    crate::dialogs::remember(s);
+    if s.palette.form.take().is_some_and(|f| f.dialog.is_some()) {
+        s.ui.palette_open = false;
+    }
+}
+
+fn changed(s: &mut State, name: &'static str) {
+    if let Some(form) = s.palette.form.as_mut()
+        && let Some(dialog) = form.dialog
+    {
+        (dialog.changed)(form, name);
+    }
+    check(s);
+}
+
+fn summary(diff: &Diff) -> String {
+    let (added, removed, modified) = (diff.added.len(), diff.removed.len(), diff.modified.len());
+    if added + removed + modified == 0 {
+        return "No item changes.".into();
+    }
+    let parts: Vec<String> = [(added, "added"), (removed, "removed"), (modified, "changed")]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, verb)| format!("{n} {verb}"))
+        .collect();
+    let mut kinds: Vec<&str> = diff.added.iter().chain(&diff.removed).chain(&diff.modified).map(|c| c.kind).collect();
+    kinds.dedup();
+    let kinds = if kinds.len() <= 3 { format!(" \u{b7} {}", kinds.join(", ")) } else { String::new() };
+    format!("{}{kinds}", parts.join(", "))
+}
+
+fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Colors) -> El {
+    let input = text_input(edit, ty::BODY)
+        .key(format!("arg-{}", field.def.name))
+        .label(field.label)
+        .description(field.def.description)
+        .invalid(field.error.is_some())
+        .single_line()
+        .grow(1.0)
+        .min_w(0.0)
+        .placeholder(field.placeholder(units), c.ink_muted)
+        .caret(c.accent, c.accent_wash)
+        .on_edit(edit_access(move |s: &mut State| match s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
+            Some(Input::Text(edit)) => edit,
+            _ => &mut s.palette.spare,
+        }))
+        .on_input_change(|s: &mut State, _| check(s))
+        .on_input_key(|s: &mut State, ev, tx| match ev.key {
+            Key::Enter => {
+                tx.instant();
+                apply(s);
+                true
+            }
+            Key::Escape => {
+                tx.instant();
+                close(s);
+                true
+            }
+            _ => false,
+        });
+    let edge = if field.error.is_some() { c.error } else { c.edge };
+    row().key(format!("arg-box-{}", field.def.name))
+        .h(FIELD_H)
+        .w_full()
+        .px(10.0)
+        .gap(8.0)
+        .items_center()
+        .fill(c.well)
+        .radius(radius::ROW)
+        .border(0.5, edge)
+        .focus_within_ring(1.0, -1.0, c.accent)
+        .child(input)
+        .children(field.unit(units).map(|u| text(u).font(ty::LABEL).color(c.ink_muted)))
+}
+
+fn chip(key: String, label: String, on: bool, c: &Colors) -> El {
+    el().key(key)
+        .h(28.0)
+        .px(10.0)
+        .center()
+        .radius(radius::ROW)
+        .fill(if on { c.active } else { Color::TRANSPARENT })
+        .border(0.5, if on { c.edge } else { c.rule })
+        .hover(c.hover)
+        .press(c.active)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("radio")
+        .checked(on)
+        .motion(motion::FAST)
+        .child(text(label).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }))
+}
+
+fn choice_field(field: &Field, index: usize, chosen: Option<usize>, c: &Colors) -> El {
+    let required = field.def.required || !field.choice_labels.is_empty();
+    let name = field.def.name;
+    let chips = field.choices().iter().enumerate().map(|(i, value)| {
+        let label = field.choice_labels.get(i).map_or_else(|| value.as_str().map_or_else(|| value.to_string(), str::to_owned), |l| (*l).to_owned());
+        chip(format!("arg-{name}-{i}"), label, chosen == Some(i), c).on_press(move |s: &mut State| {
+            if let Some(Input::Choice(chosen)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
+                *chosen = if *chosen == Some(i) && !required { None } else { Some(i) };
+            }
+            changed(s, name);
+        })
+    });
+    row().role("radiogroup").label(field.label).flex_wrap().gap(6.0).children(chips)
+}
+
+fn toggle_field(field: &Field, index: usize, on: Option<bool>, c: &Colors) -> El {
+    let lit = on == Some(true);
+    let knob = el().size(12.0, 12.0).radius(6.0).fill(if lit { c.accent_ink } else { c.ink_muted }).pin(Some(if lit { 14.0 } else { 2.0 }), Some(2.0), None, None).motion(motion::FAST);
+    let track = el().size(28.0, 16.0).radius(8.0).fill(if lit { c.accent } else { c.well }).border(0.5, c.edge).motion(motion::FAST).child(knob);
+    let words = match on {
+        Some(true) => "On",
+        Some(false) => "Off",
+        None => "Default",
+    };
+    let name = field.def.name;
+    row().key(format!("arg-{name}"))
+        .h(28.0)
+        .gap(8.0)
+        .items_center()
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("switch")
+        .label(field.label)
+        .checked(lit)
+        .on_press(move |s: &mut State| {
+            if let Some(Input::Toggle(on)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
+                *on = Some(!on.unwrap_or(false));
+            }
+            changed(s, name);
+        })
+        .child(track)
+        .child(text(words).font(ty::LABEL).color(c.ink_muted))
+}
+
+fn field_view(form: &Form, index: usize, c: &Colors) -> El {
+    let field = &form.fields[index];
+    let control = match &field.input {
+        Input::Text(edit) => text_field(field, index, edit, form.units, c),
+        Input::Choice(chosen) => choice_field(field, index, *chosen, c),
+        Input::Toggle(on) => toggle_field(field, index, *on, c),
+    };
+    let head = row()
+        .gap(6.0)
+        .items_center()
+        .child(text(field.def.name).font(ty::LABEL_STRONG).color(c.ink))
+        .children(field.def.required.then(|| text("required").font(ty::LABEL).color(c.ink_muted)));
+    let note = match &field.error {
+        Some(error) => text(error.clone()).font(ty::LABEL).color(c.error).wrap(),
+        None => text(field.note(form.units)).font(ty::LABEL).color(c.ink_muted).wrap(),
+    };
+    col().key(format!("field-{}", field.def.name)).gap(6.0).w_full().child(head).child(control).child(note)
+}
+
+/// A control of a KiCad dialog: its label beside it with KiCad's tooltip, the error under it.
+fn dialog_row(form: &Form, index: usize, help: &'static str, c: &Colors) -> El {
+    let field = &form.fields[index];
+    let control = match &field.input {
+        Input::Text(edit) => text_field(field, index, edit, form.units, c).w(DIALOG_INPUT_W),
+        Input::Choice(chosen) => choice_field(field, index, *chosen, c).grow(1.0).min_w(0.0),
+        Input::Toggle(on) => toggle_field(field, index, *on, c),
+    };
+    let mut label = el().w(DIALOG_LABEL_W).child(text(field.label).font(ty::LABEL).color(c.ink).w_full().wrap());
+    if !help.is_empty() {
+        label = label.help(help);
+    }
+    let error = field.error.as_ref().map(|error| row().pl(DIALOG_LABEL_W + 12.0).child(text(error.clone()).font(ty::LABEL).color(c.error).wrap()));
+    col().key(format!("field-{}", field.def.name))
+        .gap(4.0)
+        .w_full()
+        .child(row().gap(12.0).items_center().child(label).child(control))
+        .children(error)
+}
+
+/// The controls that the dialog shows now, under the titles of KiCad's static boxes.
+fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
+    let values = form.values();
+    let mut fields = col().key("arg-fields").w_full().max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }).px(12.0).py(10.0).gap(8.0);
+    let mut section = "";
+    for (i, control) in dialog.controls.iter().enumerate() {
+        if !(dialog.shown)(&values, control.def.name) {
+            continue;
+        }
+        if control.section != section {
+            section = control.section;
+            if !section.is_empty() {
+                fields = fields.child(text(section).font(ty::LABEL_STRONG).color(c.ink_muted).pt(6.0));
+            }
+        }
+        fields = fields.child(dialog_row(form, i, control.help, c));
+    }
+    fields
+}
+
+fn footer(form: &Form, c: &Colors) -> El {
+    let (words, color) = match &form.outcome {
+        Outcome::Missing(names) if names.is_empty() => (String::new(), c.ink_muted),
+        Outcome::Missing(names) => (format!("Fill {} to preview.", names.join(", ")), c.ink_muted),
+        Outcome::Preview(diff) => (summary(diff), c.ink),
+        Outcome::Invalid => ("Correct the marked field.".into(), c.error),
+        Outcome::Failed(message) => (message.clone(), c.error),
+    };
+    let ready = matches!(form.outcome, Outcome::Preview(_));
+    row().h(space::CONTROL)
+        .px(12.0)
+        .gap(12.0)
+        .items_center()
+        .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
+        .child(text(words).font(ty::LABEL).color(color).grow(1.0).min_w(0.0).max_lines(2))
+        .child(
+            row().gap(6.0)
+                .items_center()
+                .opacity(if ready { 1.0 } else { 0.4 })
+                .child(caps(c, &["\u{21b5}".into()]))
+                .child(text("Apply").font(ty::LABEL).color(c.ink_muted)),
+        )
+}
+
+/// The form; `room` is the height that its fields may take before they scroll.
+pub fn view(s: &State, form: &Form, room: f32) -> El {
+    let c = &s.theme.c;
+    let header = row()
+        .h(44.0)
+        .px(12.0)
+        .gap(12.0)
+        .items_center()
+        .child(text(form.dialog.map_or(form.command.title, |d| d.title)).font(ty::BODY_STRONG).color(c.ink))
+        .child(text(form.command.name).font(ty::MONO).color(c.ink_muted))
+        .child(spacer())
+        .child(caps(c, &["Esc".into()]));
+    let about = form.dialog.is_none().then(|| el().w_full().px(12.0).pb(8.0).child(text(form.command.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
+    let fields = match form.dialog {
+        Some(dialog) => dialog_fields(form, dialog, room, c),
+        None => col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children((0..form.fields.len()).map(|i| field_view(form, i, c))),
+    };
+    let empty = form.fields.is_empty().then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
+    col().key("arg-form")
+        .w_full()
+        .child(header)
+        .children(about)
+        .child(el().h(0.5).fill(c.rule))
+        .child(fields)
+        .children(empty)
+        .child(footer(form, c))
+        .on_key(|s: &mut State, ev, tx| match ev.key {
+            Key::Enter => {
+                tx.instant();
+                apply(s);
+                true
+            }
+            Key::Escape => {
+                tx.instant();
+                close(s);
+                true
+            }
+            _ => false,
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use kelvin_engine::core::ArgKind;
+    use kelvin_engine::core::args::Args;
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn lengths_take_the_users_units_and_kicads_expressions() {
+        assert_eq!(length_nm("2.54", Units::Mm), Some(2_540_000));
+        assert_eq!(length_nm("100mil", Units::Mm), Some(2_540_000));
+        assert_eq!(length_nm("1 + 1", Units::Mil), Some(50_800));
+        assert_eq!(length_nm("abc", Units::Mm), None);
+    }
+
+    #[test]
+    fn text_converts_by_the_argument_schema() {
+        let ids = json!({ "type": "array", "items": { "type": "string", "format": "uuid" } });
+        assert_eq!(convert(&ids, "a, b c", false, Units::Mm), json!(["a", "b", "c"]));
+        let point = json!({ "type": "array", "items": { "type": "integer" }, "maxItems": 2 });
+        assert_eq!(convert(&point, "1, 2.5", false, Units::Mm), json!([1_000_000, 2_500_000]));
+        let points = json!({ "type": "array", "items": point.clone() });
+        assert_eq!(convert(&points, "0 0; 1 0", false, Units::Mm), json!([[0, 0], [1_000_000, 0]]));
+        let anchor = json!({ "oneOf": [point.clone(), { "type": "string" }] });
+        assert_eq!(convert(&anchor, "U1:3", false, Units::Mm), json!("U1:3"));
+        assert_eq!(convert(&anchor, "1, 1", false, Units::Mm), json!([1_000_000, 1_000_000]));
+        assert_eq!(convert(&json!({ "type": "integer" }), "x", false, Units::Mm), json!("x"));
+        assert_eq!(convert(&json!({ "type": "integer" }), "2", true, Units::Mm), json!(2_000_000));
+        assert_eq!(convert(&json!({}), "{\"r\": 1}", false, Units::Mm), json!({ "r": 1 }));
+        assert_eq!(convert(&json!({}), "Hello", false, Units::Mm), json!("Hello"));
+    }
+
+    static EVERY_KIND: [ArgDef; 16] = [
+        ArgDef::new("paths", ArgKind::Texts, "Paths."),
+        ArgDef::new("rotation", ArgKind::Number, "An angle in degrees."),
+        ArgDef::new("id", ArgKind::Id, "An item."),
+        ArgDef::new("ids", ArgKind::Ids, "Items."),
+        ArgDef::new("text", ArgKind::Text, "A name."),
+        ArgDef { values: &["front", "back"], ..ArgDef::new("side", ArgKind::Text, "A side.") },
+        ArgDef::new("count", ArgKind::Integer, "A count."),
+        ArgDef::new("width", ArgKind::Integer, "A width in nanometres."),
+        ArgDef::new("area", ArgKind::Box, "A box."),
+        ArgDef::new("json", ArgKind::Json, "Anything."),
+        ArgDef::new("flag", ArgKind::Bool, "A switch."),
+        ArgDef::new("at", ArgKind::Point, "A point."),
+        ArgDef::new("path", ArgKind::Points, "Points."),
+        ArgDef::new("anchors", ArgKind::Anchors, "Anchors."),
+        ArgDef::new("angle", ArgKind::Angle, "An angle."),
+        ArgDef::new("edits", ArgKind::FieldEdits, "Field edits."),
+    ];
+
+    #[test]
+    fn every_argument_kind_takes_text_that_the_engine_parses() {
+        let id = "00000000-0000-0000-0000-000000000001";
+        let texts = [
+            "board.kicad_pcb, my sheet.kicad_sch".to_owned(),
+            "12.5".into(),
+            id.to_owned(),
+            format!("{id}, 00000000-0000-0000-0000-000000000002"),
+            "Hello".into(),
+            String::new(),
+            "7".into(),
+            "0.25".into(),
+            "0 0 10 5".into(),
+            "{\"a\": 1}".into(),
+            String::new(),
+            "1, 2".into(),
+            "0 0; 1 1".into(),
+            "U1:3; 1, 1".into(),
+            String::new(),
+            "[{\"reference\": \"R1\", \"field\": \"Value\", \"value\": \"10k\"}]".into(),
+        ];
+        let properties = schema(&EVERY_KIND)["properties"].clone();
+        let mut args = Map::new();
+        for (def, raw) in EVERY_KIND.iter().zip(texts) {
+            let mut field = Field::new(def, properties[def.name].clone());
+            field.input = Input::Text(TextEdit::new(&raw));
+            match def.kind {
+                ArgKind::Bool => field.input = Input::Toggle(Some(true)),
+                ArgKind::Angle | ArgKind::Text if !field.choices().is_empty() => field.input = Input::Choice(Some(1)),
+                _ => assert!(field.kind() != Some("boolean") && field.choices().is_empty(), "{} needs a text field", def.name),
+            }
+            args.insert(def.name.to_owned(), field.value(Units::Mm).expect(def.name));
+        }
+        let parsed = Args::parse(&EVERY_KIND, &Value::Object(args));
+        let parsed = parsed.unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(parsed.int("width"), 250_000);
+        assert_eq!(parsed.point("at"), [1_000_000, 2_000_000]);
+        assert_eq!(parsed.int("angle"), 90);
+        assert_eq!(parsed.text("side"), "back");
+        assert_eq!(parsed.texts("paths"), ["board.kicad_pcb", "my sheet.kicad_sch"]);
+        assert_eq!(parsed.number("rotation"), 12.5);
+    }
+}

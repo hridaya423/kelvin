@@ -42,9 +42,13 @@ pub enum Event {
     Disconnected { session: u64 },
 }
 
-/// The port that `kelvin mcp --attach` connects to: `KELVIN_ATTACH_PORT`, else the default.
+/// Names the port that agents attach on. A window always listens; a headless run listens only when it is set, for the
+/// end-to-end check of `kelvin mcp --attach`.
+pub const PORT_VAR: &str = "KELVIN_ATTACH_PORT";
+
+/// The port that `kelvin mcp --attach` connects to: `PORT_VAR`, else the default.
 pub fn port() -> u16 {
-    std::env::var("KELVIN_ATTACH_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
+    std::env::var(PORT_VAR).ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
 }
 
 /// Accepts agent connections on the loopback interface. Each connection sends one JSON line per tool call,
@@ -246,7 +250,7 @@ impl State {
     pub fn ghost(&mut self) -> bool {
         let (Some(pending), Some(engine), Some(sheets)) = (&self.agents.pending, self.engine.as_mut(), &self.sheets) else { return false };
         let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);
-        let built = engine.preview_batch_with(&pending.calls, |design, _| design.schematic.as_ref().map(|schematic| sheets.scene_of(schematic, colors)));
+        let built = engine.preview_batch_with(&pending.calls, |design, _| design.schematic.as_ref().map(|schematic| sheets.scene_of(schematic, colors, &self.ui.eeschema)));
         let Ok((_, Some(mut built))) = built else { return false };
         built.scene.dim_normal = true;
         let changed: Vec<Handle> = built.items.iter().filter(|item| pending.changed.contains(&item.uuid)).flat_map(|item| item.handles.iter().copied()).collect();

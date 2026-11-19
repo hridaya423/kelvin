@@ -128,6 +128,7 @@ pub struct Describer<'g, 'a> {
     labels: LabelText<'g, 'a>,
     references: Vec<usize>,
     current: usize,
+    units: Units,
 }
 
 /// `SCHEMATIC::CurrentSheet()` after `LoadSchematic`: the first top-level sheet.
@@ -136,14 +137,15 @@ pub fn current_sheet(design: &Design) -> usize {
 }
 
 impl<'g, 'a> Describer<'g, 'a> {
-    /// The state after `LoadSchematic`, whose last loop updates the references of every sheet in load order.
-    pub fn new(graph: &'g ConnectionGraph<'a>, labels: LabelText<'g, 'a>) -> Describer<'g, 'a> {
+    /// The state after `LoadSchematic`, whose last loop updates the references of every sheet in load order. A
+    /// length is written in the report's units, as `ERC_REPORT` passes its units provider.
+    pub fn new(graph: &'g ConnectionGraph<'a>, labels: LabelText<'g, 'a>, units: Units) -> Describer<'g, 'a> {
         let design = graph.design;
         let mut references = vec![0; design.schematic.screens.len()];
         for (sheet, info) in design.sheets.iter().enumerate() {
             references[info.screen] = sheet;
         }
-        Describer { graph, labels, references, current: current_sheet(design) }
+        Describer { graph, labels, references, current: current_sheet(design), units }
     }
 
     fn design(&self) -> &'g Design<'a> {
@@ -251,7 +253,7 @@ impl<'g, 'a> Describer<'g, 'a> {
                     ""
                 };
                 let length = f64::hypot(f64::from(line.end.x - line.start.x), f64::from(line.end.y - line.start.y));
-                format!("{direction}{kind}, length {}", Units::Mm.message_text(length))
+                format!("{direction}{kind}, length {}", self.units.message_text(length))
             }
             (SchItem::BusEntry(_), _) => "Bus to wire entry".to_string(),
             (SchItem::Junction(_), _) => "Junction".to_string(),

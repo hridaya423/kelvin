@@ -4,16 +4,21 @@ use rune_kit::glyphs;
 use super::chrome::{caps, pill};
 use super::keymap::Action;
 use super::model::length;
-use super::{State, View, icons};
+use super::{State, View, icons, viewer3d};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-const SEGMENTS: [(View, &str, f32, Action); 2] = [(View::Board, "Board", 64.0, Action::ViewBoard), (View::Schematic, "Schematic", 88.0, Action::ViewSchematic)];
+const SEGMENTS: [(View, &str, &str, f32, Action); 4] = [
+    (View::Board, "Board", "Show the board", 64.0, Action::ViewBoard),
+    (View::Schematic, "Schematic", "Show the schematic", 88.0, Action::ViewSchematic),
+    (View::Gerber, "Gerber", "Show the gerber", 68.0, Action::ViewGerber),
+    (View::Board3d, "3D", "Show the board in 3D", 44.0, Action::View3d),
+];
 
 fn switch(s: &State, c: &Colors) -> El {
     let mut x = 0.0;
     let mut indicator = (0.0, 0.0);
     let mut segments = Vec::new();
-    for (view, name, w, action) in SEGMENTS {
+    for (view, name, help, w, action) in SEGMENTS {
         let on = s.ui.view == view;
         if on {
             indicator = (x, w);
@@ -24,7 +29,7 @@ fn switch(s: &State, c: &Colors) -> El {
                 .size(w, space::ROW_H)
                 .center()
                 .cursor(Cursor::Pointer)
-                .help(format!("Show the {}", name.to_lowercase()))
+                .help(help)
                 .help_keys(s.keymap.caps(action))
                 .on_press(move |s: &mut State| s.run(action))
                 .child(text(name).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }).motion(motion::FAST)),
@@ -87,11 +92,13 @@ pub fn status(s: &State) -> El {
     let drawn = match s.ui.view {
         View::Board => s.board_drawn(),
         View::Schematic => s.sheets.is_some(),
+        View::Gerber => s.gerbview.loaded() > 0,
+        View::Board3d => s.viewer3d.built.is_some(),
     };
     let left = row()
         .gap(20.0)
         .items_center()
-        .child(field("Grid", format!("{grid} {unit}"), c))
+        .children((s.ui.view != View::Board3d).then(|| field("Grid", format!("{grid} {unit}"), c)))
         .children(drawn.then(|| live("Zoom", "00000%", &s.zoom, c)))
         .children(board.then(|| {
             row().gap(8.0)
@@ -107,7 +114,9 @@ pub fn status(s: &State) -> El {
     let right = row()
         .gap(20.0)
         .items_center()
+        .children(super::tools::status(s).map(|t| text(t).font(ty::LABEL).color(c.ink)))
         .children(sheet.map(|t| text(t).font(ty::LABEL).color(c.ink_muted)))
+        .children(viewer3d::status(s))
         .child(text(s.keymap.preset.name()).font(ty::LABEL).color(c.ink_muted))
         .children(s.engine.is_some().then(|| text(if s.doc.dirty { "Edited" } else { "Saved" }).font(ty::LABEL).color(c.ink_muted)));
     row().key("status")

@@ -89,6 +89,39 @@ impl FileFunction {
         &self.params[2]
     }
 
+    pub fn drill_layer_pair(&self) -> String {
+        format!("{},{}", self.params[2], self.params[3])
+    }
+
+    pub fn brd_layer_side(&self) -> &str {
+        if self.is_copper() { &self.params[3] } else { &self.params[2] }
+    }
+
+    pub fn lp_type(&self) -> &str {
+        &self.params[4]
+    }
+
+    pub fn route_type(&self) -> &str {
+        &self.params[5]
+    }
+
+    pub fn z_order(&self) -> (i32, i32) {
+        let mut order = 100;
+        let mut sub_order = 0;
+        if self.is_copper() {
+            order = 0;
+            if let Some(number) = self.layer_id().get(1..).and_then(|n| n.parse::<i64>().ok()) {
+                sub_order = -(number as i32);
+            }
+        }
+        for (kind, rank) in [("Soldermask", 1), ("Legend", 2), ("Paste", 3), ("Glue", 4)] {
+            if self.file_type().eq_ignore_ascii_case(kind) {
+                order = if self.layer_id().eq_ignore_ascii_case("Bot") { -rank } else { rank };
+            }
+        }
+        (order, sub_order)
+    }
+
     pub fn identity(&self) -> String {
         let mut end = self.params.len();
         while end > 1 && self.params[end - 1].is_empty() {
@@ -113,14 +146,25 @@ pub struct NetAttributes {
 
 impl NetAttributes {
     pub fn clear_attribute(&mut self, name: &str) {
-        if self.kind == 0 {
+        if self.kind == 0 || name.is_empty() || name == ".CN" {
             *self = NetAttributes::default();
             return;
         }
-        if name == ".P" {
-            self.kind &= !NET_PAD;
-            self.pad_name.clear();
-            self.pad_pin_function.clear();
+        match name {
+            ".C" => {
+                self.kind &= !NET_COMPONENT;
+                self.component.clear();
+            }
+            ".N" => {
+                self.kind &= !NET_NET;
+                self.net_name.clear();
+            }
+            ".P" => {
+                self.kind &= !NET_PAD;
+                self.pad_name.clear();
+                self.pad_pin_function.clear();
+            }
+            _ => {}
         }
     }
 }
@@ -156,4 +200,16 @@ pub fn format_string_from_gerber(text: &str) -> String {
         index += 1;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn td_without_a_name_clears_the_pad_component_of_later_tracks() {
+        let text = "%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,1.000000*%\n%ADD11C,0.250000*%\nD10*\n%TO.P,C102,2*%\n%TO.N,GND*%\nX1000000Y1000000D03*\n%TD*%\n%TO.N,+12V*%\nD11*\nX0Y0D02*\nX2000000Y0D01*\nM02*\n";
+        let image = super::super::read_gerber(text.as_bytes());
+        let track = image.items.last().expect("the track is read");
+        let attributes = &image.attributes[track.attributes as usize];
+        assert_eq!((attributes.net_name.as_str(), attributes.component.as_str(), attributes.pad_name.as_str()), ("+12V", "", ""));
+    }
 }

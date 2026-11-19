@@ -230,6 +230,20 @@ pub fn selection_tool(s: &mut State) {
     s.tools.active = None;
 }
 
+/// The scenes of the routing tool: the board with the router in `mode` ("shove", "highlight" or "walkaround"), and with
+/// `pushed` the tool as a menu pushes it, waiting for the first click.
+pub fn route_scene(s: &mut State, mode: &str, pushed: bool) {
+    s.ui.view = View::Board;
+    s.tools.router_mode = match mode {
+        "shove" => route::Mode::Shove,
+        "highlight" => route::Mode::MarkObstacles,
+        _ => route::Mode::Walkaround,
+    };
+    if pushed {
+        s.tools.active = Some(Active::Route(route::Route::default()));
+    }
+}
+
 /// Whether a route is in progress.
 pub fn routing(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Route(r)) if r.routing())
@@ -307,8 +321,14 @@ pub fn status(s: &State) -> Option<String> {
     let action = match &s.tools.active {
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::Move(_)) => Action::Move,
+        Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,
         Some(Active::Route(_)) => Action::RouteSingleTrack,
         None => return None,
     };
-    Some(s.keymap.binding(action).name.clone())
+    let name = s.keymap.binding(action).name.clone();
+    Some(match &s.tools.active {
+        Some(Active::Route(r)) if r.routing() => format!("{name} · {}", s.tools.router_mode.label()),
+        Some(Active::Route(_)) => format!("{name} · {} · click a pad, via or track to start", s.tools.router_mode.label()),
+        _ => name,
+    })
 }

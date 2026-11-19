@@ -4,6 +4,8 @@
 // clearance and its vias).
 
 use kelvin_engine::geom::V2;
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::router::pns_kicad_iface::{Preview, PreviewItem, PreviewShape};
 use rune::{Color, Drag, El, LineCap, Mods, Phase, Shape, canvas};
 use serde_json::{Value, json};
@@ -24,6 +26,15 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// The names of the router's mode buttons in the board editor's toolbar.
+    pub fn label(self) -> &'static str {
+        match self {
+            Mode::MarkObstacles => "Highlight collisions",
+            Mode::Shove => "Shove",
+            Mode::Walkaround => "Walk around",
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             Mode::MarkObstacles => "mark_obstacles",
@@ -47,6 +58,10 @@ pub struct Route {
     snapper: Snapper,
     cursor: Option<(V2, Option<Anchor>)>,
     routing: bool,
+    /// `InlineDrag`: the router drags tracks instead of routing a new one.
+    dragging: bool,
+    /// `hasMouseMoved` of `InlineDrag`: a release before any motion does not end the drag.
+    moved: bool,
     /// `m_startWithVia`: the via key was pressed before the route started.
     start_with_via: bool,
     preview: Preview,
@@ -55,6 +70,10 @@ pub struct Route {
 impl Route {
     pub fn routing(&self) -> bool {
         self.routing
+    }
+
+    pub fn dragging(&self) -> bool {
+        self.dragging
     }
 }
 
@@ -80,6 +99,65 @@ pub fn start(s: &mut State) {
     }
 }
 
+/// `routable` of `PCB_SELECTION_TOOL::Main`: the selection holds track segments, arcs or one via, and nothing else.
+pub fn routable(s: &State, ids: &[Kiid]) -> bool {
+    let Some(board) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b) else { return false };
+    let (mut tracks, mut vias) = (0, 0);
+    for id in ids {
+        match board.tracks.iter().find(|t| t.uuid() == *id) {
+            Some(BoardTrack::Track(_)) => tracks += 1,
+            Some(BoardTrack::Via(_)) => vias += 1,
+            None => return false,
+        }
+    }
+    tracks >= 1 || vias == 1
+}
+
+/// `EDIT_TOOL::Drag`: the router drags the selected tracks and via with the pointer, at 45 degrees or, with
+/// `free_angle`, without a limit on the angle. Without a selection the item under the pointer is dragged. True when the
+/// drag started.
+pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
+    if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() || s.tools.active.is_some() {
+        return false;
+    }
+    let hover = s.shown_selection().is_empty();
+    if hover {
+        super::select::select_point_where(s, point, super::select::Modifiers::default(), super::edit::drag_candidate);
+        if s.tools.select.clarify.is_some() {
+            return false;
+        }
+    }
+    let ids: Vec<Kiid> = s.selected.iter().copied().collect();
+    let started = routable(s, &ids) && {
+        s.tools.select.cancel();
+        s.tools.active = Some(Active::Route(Route { dragging: true, ..Route::default() }));
+        moved(s, point, Mods::default());
+        let at = route(s).and_then(|r| r.cursor).map(|(cursor, _)| cursor);
+        let layer = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone());
+        match (at, layer) {
+            (Some(at), Some(layer)) => {
+                let items: Vec<String> = ids.iter().map(Kiid::to_string).collect();
+                let mode = s.tools.router_mode.name();
+                step(s, "route.drag", json!({ "at": self::at(s, at), "items": items, "layer": layer, "free_angle": free_angle, "mode": mode }))
+            }
+            _ => false,
+        }
+    };
+    if !started {
+        if matches!(s.tools.active, Some(Active::Route(_))) {
+            s.tools.active = None;
+        }
+        if hover {
+            s.set_selection(Default::default());
+        }
+        return false;
+    }
+    if let Some(r) = route(s) {
+        r.moved = false;
+    }
+    true
+}
+
 /// The actions of the routing tool, as `ROUTER_TOOL::setTransitions` binds them to its steps, and the layer actions
 /// that the tool takes over while a route is in progress (`onLayerCommand`). The via key is also the layer toggle key:
 /// without a route in progress it toggles the layer, as the global action does.
@@ -88,6 +166,12 @@ pub fn action(s: &mut State, a: Action) -> bool {
     let (name, args) = match a {
         Action::RouteSingleTrack => {
             start(s);
+            return true;
+        }
+        Action::DragTrack45 | Action::DragTrackFree => {
+            if let Some(point) = s.ui.pointer {
+                drag(s, point, a == Action::DragTrackFree);
+            }
             return true;
         }
         Action::RoutePlaceVia if !routing => {
@@ -175,6 +259,9 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
             if let Some(note) = step.note {
                 s.toast("Routing", note, false);
             }
+            if !step.routing && route(s).is_some_and(|r| r.dragging) {
+                s.tools.active = None;
+            }
             true
         }
         Err(error) => {
@@ -203,6 +290,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let Some(r) = route(s) else { return false };
     r.snapper = snapper;
     r.cursor = Some((cursor, anchor));
+    r.moved = r.dragging;
     if r.routing {
         step(s, "route.move", json!({ "at": at(s, cursor) }));
     }
@@ -221,7 +309,11 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
             moved(s, [d.x, d.y], mods);
             let Some(r) = route(s) else { return };
             let Some(&(cursor, _)) = r.cursor.as_ref() else { return };
-            if !r.routing {
+            if r.dragging {
+                if r.moved {
+                    step(s, "route.drag_fix", json!({ "at": at(s, cursor), "commit_anyway": mods.ctrl }));
+                }
+            } else if !r.routing {
                 begin(s);
             } else if d.clicks >= 2 {
                 step(s, "route.finish", json!({}));
@@ -236,6 +328,9 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
 pub fn cancel(s: &mut State) {
     if route(s).is_some_and(|r| r.routing) {
         step(s, "route.cancel", json!({}));
+        if route(s).is_some_and(|r| r.dragging) {
+            s.tools.active = None;
+        }
     } else {
         s.tools.active = None;
     }

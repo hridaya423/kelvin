@@ -10,7 +10,7 @@ Slice 1 is complete and merged with `dev-next` (merge 66443bb). Slice 2 is in pr
 2026-11-18): teardrops, length-tuning patterns, solder mask and paste, formatting, component classes, Board Editor
 Layers, Physical Stackup, Board Finish, Zone Hatch Offsets, Tuning Profiles, Custom Rules and the text, graphics and
 dimension part of Defaults are in the app. The zone part of Defaults and Embedded Files are not. Slice 3 (Schematic
-Setup pages) is in progress: Formatting, Annotation, Field Name Templates and Pin Conflicts Map are in the app.
+Setup pages) is in progress: Formatting, Annotation, Field Name Templates, Pin Conflicts Map and Bus Alias Definitions are in the app.
 
 ### Done
 
@@ -119,7 +119,14 @@ Setup pages) is in progress: Formatting, Annotation, Field Name Templates and Pi
 - Reset to Defaults: Schematic Setup has the footer button (`PAGED_DIALOG` with `aShowReset`); Board Setup has none.
   The button names the page and is enabled on the `RESETTABLE_PANEL` pages, Annotation and Pin Conflicts Map; the page
   takes the values that a new project's settings have.
-- Next: Bus Alias Definitions, BOM Presets, Embedded Files.
+- Bus Alias Definitions (`bus_aliases.set`, `core/setup/buses.rs`; app `setup/buses.rs`): the aliases in name order
+  without case (`loadAliases`), add and delete alias, and the members of the selected alias ("Members of '%s'") with
+  add and remove. The command splits each member entry at spaces, as `updateAliasMembers` does, refuses a typed name
+  that an earlier alias has ("Alias name '%s' already in use."), keeps the first alias of a repeated empty name, and
+  writes the sorted map. The design reads the aliases again after the change. Judged: `pic-schematic-setup-buses.png`.
+  Tests: `bus_aliases_split_member_words_keep_name_order_and_refuse_a_repeated_name`,
+  `bus_aliases_send_the_member_cells_and_a_repeated_name_names_the_later_row`, the no-change gate with the page.
+- Next: BOM Presets (stream dialogs-sch, the same lane), Embedded Files.
 
 ### Remaining
 
@@ -139,7 +146,7 @@ Setup pages) is in progress: Formatting, Annotation, Field Name Templates and Pi
   - Snapshots of the remaining slice-2 pages; the bench again.
 - Slice 1 details: a colour picker for net class colours (the swatch shows the colour), a file browser for the import
   (Rune's file dialog needs the `native-file-dialog` feature, which the app does not enable; the path is typed).
-- Slice 3: the schematic setup pages Pin Conflicts Map, Bus Alias Definitions, BOM Presets and Embedded Files; page
+- Slice 3: the schematic setup pages BOM Presets and Embedded Files; page
   settings, preferences, paths, library tables. A template name that is only white space and is trimmed on OK is
   dropped by the command; KiCad adds a template with an empty name.
 
@@ -197,6 +204,9 @@ the tree without a `mod` line: they are slice 2 work, and they are wired in the 
   the next press cycles from the old level. Kelvin puts the imported map on the page, and OK writes it.
 - Pin Conflicts Map: KiCad shows the meaning of a cell in a tooltip. The page has a legend under the map, and each cell
   names its pair and level for assistive technology.
+- Bus Alias Definitions: KiCad refuses a repeated alias name and an emptied member while the cell is edited. Kelvin
+  checks the alias names on OK and names the later row. An empty member entry gives no member, as a new row that was
+  never typed in gives none in KiCad.
 - Annotation: the radio groups have no visible group labels. The section headers Units, Order and Numbering name
   them, as KiCad's static boxes do.
 - Tuning Profiles removes a grid row with a remove button on the row. KiCad removes the selected row with one button

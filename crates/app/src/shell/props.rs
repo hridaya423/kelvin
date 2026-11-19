@@ -202,8 +202,14 @@ fn field_rows(items: &[Picked]) -> Vec<Property> {
                 Some(text) if texts.all(|t| t == Some(text)) => PropValue::Text(unescape_string(text)),
                 _ => PropValue::Mixed,
             };
-            let reason = "Kelvin cannot set this field yet: the engine has no setter for a field by name.";
-            Property { name, value, edit: Edit::ReadOnly(Some(reason.into())) }
+            let edit = if footprint {
+                Edit::ReadOnly(Some("Kelvin cannot set a footprint field by name yet: the engine has no setter for it.".into()))
+            } else if per_item.iter().any(|fields| fields.iter().all(|(n, _)| *n != name)) {
+                Edit::ReadOnly(Some("Some selected items have no field of this name; the engine adds a field to one item only through the symbol fields table.".into()))
+            } else {
+                Edit::Field
+            };
+            Property { name, value, edit }
         })
         .collect()
 }

@@ -32,6 +32,6 @@ Decisions:
 
 Open:
 
-- Annotate: the Annotation Messages report panel (the engine command returns no messages). `eeschema.json` is not read or written: the dialog's editor settings and the search data last for the session.
+- Annotate: the Annotation Messages report panel (lane schematic's `schematic.annotate` returns messages from `dev-next` `ad25eb41`).
 - Find: Regular Expression, Search the current selection only and Search net names (the engine's find has no such modes); Replace of one match and `common.Interactive.replaceAndFindNext` (no engine command replaces one match); the find and replace histories; Show search panel; `common.Control.updateFind` (KiCad brightens every match of the current sheet while the dialog is open).
 - Engine observation for lane schematic: the preview of `schematic.annotate` on an annotated schematic says "124 changed": `Commit::modify` records each symbol in scope, also when it stays equal, and the diff lists every recorded item as modified.

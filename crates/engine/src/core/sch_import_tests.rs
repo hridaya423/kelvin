@@ -8,12 +8,12 @@ use crate::sch::screen::SchItem;
 
 use super::{Call, Engine};
 
-fn call(command: &str, args: Value) -> Call {
+pub(super) fn call(command: &str, args: Value) -> Call {
     Call { command: command.to_string(), args }
 }
 
 /// A project with an empty schematic in a fresh folder.
-fn project(name: &str) -> (PathBuf, Engine) {
+pub(super) fn project(name: &str) -> (PathBuf, Engine) {
     let dir = std::env::temp_dir().join(format!("kelvin-import-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

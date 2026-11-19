@@ -1,5 +1,5 @@
-// Port of KiCad 10.0.8 eeschema/tools/sch_find_replace_tool.cpp (nextMatch, and ReplaceAll for the current sheet or
-// every screen), EDA_ITEM::Matches and Replace (common/eda_item.cpp) in the plain, whole word, and wildcard modes
+// Port of KiCad 10.0.8 eeschema/tools/sch_find_replace_tool.cpp (nextMatch, ReplaceAndFindNext without its FindNext,
+// and ReplaceAll for the current sheet or every screen), EDA_ITEM::Matches and Replace (common/eda_item.cpp) in the plain, whole word, and wildcard modes
 // with wxString::Matches, EDA_TEXT::Replace (common/eda_text.cpp), and the Matches and Replace of SCH_FIELD
 // (eeschema/sch_field.cpp), SCH_LABEL_BASE (eeschema/sch_label.cpp), SCH_PIN (eeschema/sch_pin.cpp), SCH_SYMBOL
 // (eeschema/sch_symbol.cpp), SCH_TEXT, SCH_TEXTBOX, and SCH_SHEET_PIN (eeschema/sch_text.h, sch_textbox.h,
@@ -25,10 +25,20 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::queries::QueryDef;
+use super::sch_annotate::update_all_screen_references;
 use super::sch_create::{screen_document, sheet_paths};
 use super::{CommandError, Engine, sch_item};
 
 const MODES: &[&str] = &["plain", "whole_word", "wildcard"];
+const FIND: ArgDef = ArgDef::new("find", ArgKind::Text, "The text to find.").required();
+const MODE: ArgDef =
+    ArgDef::new("mode", ArgKind::Text, "How the text matches: anywhere, as a whole word, or as a wildcard pattern of the whole text with * and ?.")
+        .values(MODES)
+        .default("\"plain\"");
+const MATCH_CASE: ArgDef = ArgDef::new("match_case", ArgKind::Bool, "Match upper and lower case exactly.").default("false");
+const REPLACE: ArgDef = ArgDef::new("replace", ArgKind::Text, "The text that replaces each found text.").default("\"\"");
+const REPLACE_HIDDEN: ArgDef = ArgDef::new("search_all_fields", ArgKind::Bool, "Also replace in hidden fields.").default("false");
+const REPLACE_REFERENCES: ArgDef = ArgDef::new("replace_references", ArgKind::Bool, "Also replace in symbol references.").default("false");
 
 pub(super) const SCHEMATIC_FIND: QueryDef = QueryDef {
     name: "schematic.find",
@@ -40,11 +50,9 @@ pub(super) const SCHEMATIC_FIND: QueryDef = QueryDef {
                   a document, every sheet path is searched; with one, its first sheet path only. A match names the \
                   document, the sheet path, the item, and for a field or pin its name or number.",
     args: &[
-        ArgDef::new("find", ArgKind::Text, "The text to find.").required(),
-        ArgDef::new("mode", ArgKind::Text, "How the text matches: anywhere, as a whole word, or as a wildcard pattern of the whole text with * and ?.")
-            .values(MODES)
-            .default("\"plain\""),
-        ArgDef::new("match_case", ArgKind::Bool, "Match upper and lower case exactly.").default("false"),
+        FIND,
+        MODE,
+        MATCH_CASE,
         ArgDef::new("search_all_fields", ArgKind::Bool, "Also search hidden fields.").default("false"),
         ArgDef::new("search_all_pins", ArgKind::Bool, "Also search pin names and numbers.").default("false"),
         ArgDef::new("document", ArgKind::Text, "Search only the first sheet path of this schematic document."),
@@ -62,18 +70,40 @@ pub(super) const SCHEMATIC_REPLACE_ALL: CommandDef = CommandDef {
                   of the file name field without loading the file. In wildcard mode, the replacement looks for the \
                   pattern as plain text, as KiCad does.",
     args: &[
-        ArgDef::new("find", ArgKind::Text, "The text to find.").required(),
-        ArgDef::new("replace", ArgKind::Text, "The text that replaces each found text.").default("\"\""),
-        ArgDef::new("mode", ArgKind::Text, "How the text matches: anywhere, as a whole word, or as a wildcard pattern of the whole text with * and ?.")
-            .values(MODES)
-            .default("\"plain\""),
-        ArgDef::new("match_case", ArgKind::Bool, "Match upper and lower case exactly.").default("false"),
-        ArgDef::new("search_all_fields", ArgKind::Bool, "Also replace in hidden fields.").default("false"),
-        ArgDef::new("replace_references", ArgKind::Bool, "Also replace in symbol references.").default("false"),
+        FIND,
+        REPLACE,
+        MODE,
+        MATCH_CASE,
+        REPLACE_HIDDEN,
+        REPLACE_REFERENCES,
         ArgDef::new("document", ArgKind::Text, "Replace only on the first sheet path of this schematic document."),
     ],
     kicad_actions: &["common.Interactive.replaceAll"],
     run: schematic_replace_all,
+};
+
+pub(super) const SCHEMATIC_REPLACE: CommandDef = CommandDef {
+    name: "schematic.replace",
+    title: "Replace",
+    description: "Replaces text in one match of the find, as KiCad's Replace button (replace and find next) does: the \
+                  match that schematic.find returned, named by its document, sheet, item and, for a field, the field \
+                  name. When the match still matches, its text changes as with replace_all and the references that \
+                  the sheet shows follow. Returns replaced, false when nothing changed. The next match is a new \
+                  schematic.find.",
+    args: &[
+        FIND,
+        REPLACE,
+        MODE,
+        MATCH_CASE,
+        REPLACE_HIDDEN,
+        REPLACE_REFERENCES,
+        ArgDef::new("document", ArgKind::Text, "The schematic document of the match.").required(),
+        ArgDef::new("sheet", ArgKind::Text, "The sheet path of the match, as schematic.find gives it; left out, the first sheet path of the document."),
+        ArgDef::new("item", ArgKind::Id, "The item of the match: a label, text, text box or sheet pin, or the owner of the field.").required(),
+        ArgDef::new("field", ArgKind::Text, "The field name, for a match in a field."),
+    ],
+    kicad_actions: &["common.Interactive.replaceAndFindNext"],
+    run: schematic_replace,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -225,6 +255,18 @@ enum Candidate {
     Pin { symbol: Kiid, number: String },
     SheetPin { sheet: Kiid, index: usize },
     Item(Kiid),
+}
+
+impl Candidate {
+    /// The screen item that a replacement changes; a pin of a symbol does not change.
+    fn owner(&self) -> Option<Kiid> {
+        match self {
+            Candidate::Field { owner, .. } => Some(*owner),
+            Candidate::SheetPin { sheet, .. } => Some(*sheet),
+            Candidate::Item(id) => Some(*id),
+            Candidate::Pin { .. } => None,
+        }
+    }
 }
 
 /// `nextMatch` without a start item: the candidates of one screen in `std::sort` order by position, then identifier.
@@ -414,12 +456,7 @@ fn schematic_replace_all(commit: &mut Commit, args: &Args) -> Result<(), Command
                 if matches(design, *doc, &items, candidate, path, &search).is_none() {
                     continue;
                 }
-                let owner = match candidate {
-                    Candidate::Field { owner, .. } => *owner,
-                    Candidate::SheetPin { sheet, .. } => *sheet,
-                    Candidate::Item(id) => *id,
-                    Candidate::Pin { .. } => continue,
-                };
+                let Some(owner) = candidate.owner() else { continue };
                 let item = changed.entry((screen, owner)).or_insert_with(|| owner_item(&items, owner).clone());
                 let is_reference = matches!(candidate, Candidate::Field { owner: _, index: field } if fields_of(item)[*field].id == FieldId::Reference);
                 if index == 0 || is_reference {
@@ -436,6 +473,60 @@ fn schematic_replace_all(commit: &mut Commit, args: &Args) -> Result<(), Command
         }
     }
     Ok(())
+}
+
+/// `SCH_FIND_REPLACE_TOOL::ReplaceAndFindNext` up to its `FindNext`: the match is the current selection, and its sheet
+/// path is the current sheet.
+fn schematic_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let search = Search::from_args(args, true)?;
+    let design = commit.design();
+    let doc = screen_document(design, args.text("document"))?;
+    let DocId::Screen(screen) = doc else { unreachable!("a schematic document is a screen") };
+    let mut paths = design.schematic().hierarchy.iter().filter(|sheet| sheet.screen == screen);
+    let sheet = match args.opt_text("sheet") {
+        Some(text) => paths.find(|sheet| sheet.path.as_string() == text),
+        None => paths.next(),
+    }
+    .cloned()
+    .ok_or_else(|| CommandError::argument("sheet", "no sheet path of the document has that path".to_string()))?;
+    let items = &design.screen(doc).items;
+    let candidate = selected_match(items, args.id("item"), args.opt_text("field"))?;
+    let mut replaced = false;
+    if let (Some(owner), Some(_)) = (candidate.owner(), matches(design, doc, items, &candidate, &sheet.path, &search)) {
+        let original = owner_item(items, owner);
+        let mut item = original.clone();
+        replace(&search, &mut item, &candidate, &sheet.path, true);
+        replaced = item != *original;
+        if replaced {
+            commit.modify(doc, owner, |slot| *slot = Item::Sch(item))?;
+            update_all_screen_references(commit, &sheet)?;
+        }
+    }
+    commit.output(json!({ "replaced": replaced }));
+    Ok(())
+}
+
+/// The candidate that a match of `schematic.find` names: a field of an item, a sheet pin, or an item.
+fn selected_match(items: &[SchItem], id: Kiid, field: Option<&str>) -> Result<Candidate, CommandError> {
+    if let Some(item) = items.iter().find(|item| item.uuid() == id) {
+        return match field {
+            Some(name) => fields_of(item)
+                .iter()
+                .position(|field| field.display_name() == name)
+                .map(|index| Candidate::Field { owner: id, index })
+                .ok_or_else(|| CommandError::argument("field", format!("item {id} has no field {name:?}"))),
+            None => Ok(Candidate::Item(id)),
+        };
+    }
+    items
+        .iter()
+        .find_map(|item| match item {
+            SchItem::Sheet(sheet) => {
+                sheet.pins.iter().position(|pin| pin.uuid == id).map(|index| Candidate::SheetPin { sheet: sheet.uuid, index })
+            }
+            _ => None,
+        })
+        .ok_or(CommandError::UnknownItem(id))
 }
 
 /// `SCH_ITEM::Replace` of one candidate.

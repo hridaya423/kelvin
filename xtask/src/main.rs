@@ -12,6 +12,7 @@ use kelvin_engine::sexpr::{self, FormatMode};
 
 mod cli;
 mod core;
+mod design_blocks;
 mod drawing_sheet;
 mod erc;
 mod import_misc;
@@ -25,6 +26,8 @@ mod fab_export;
 mod import_eagle;
 mod import_easyeda;
 mod fp_assign;
+mod fp_edit;
+mod generators;
 mod plot;
 mod plot_order;
 mod netlist;
@@ -43,10 +46,13 @@ mod drc;
 mod pcb_edit;
 mod pns;
 mod model3d;
+mod router;
 mod sim;
+mod symbol_edit;
 mod rule_editor;
 mod vcs;
 mod text_vars;
+mod sync;
 mod zones;
 mod api;
 
@@ -89,6 +95,9 @@ fn main() -> ExitCode {
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),
         ["sch-build"] => sch_edit::build(),
         ["fp-assign-gate", rest @ ..] => fp_assign::gate(rest),
+        ["fp-edit-oracle", rest @ ..] if rest.len() <= 2 => fp_edit::oracle(rest),
+        ["symbol-edit"] => symbol_edit::gate(),
+        ["design-blocks"] => design_blocks::gate(),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
@@ -100,6 +109,7 @@ fn main() -> ExitCode {
         ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),
         ["pns-regressions"] => pns::regressions(),
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),
+        ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),
         ["import-eagle", rest @ ..] => import_eagle::run(rest),
         ["import-easyeda", rest @ ..] => import_easyeda::run(rest),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
@@ -109,6 +119,8 @@ fn main() -> ExitCode {
         ["vcs"] => vcs::gate(),
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
+        ["sync-compare", rest @ ..] if rest.len() <= 1 => sync::compare(rest),
+        ["generators-compare", rest @ ..] if rest.len() <= 1 => generators::compare(rest),
         ["api-compare", rest @ ..] if rest.len() <= 1 => api::compare(rest.first().copied()),
         ["library-load"] => library::load(),
         ["library-search-cases"] => library::search_cases(),

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/tools/assign_footprints.cpp (AssignFootprints, processCmpToFootprintLinkFile,
 // ImportFPAssignments) and of the commands of cvpcb/ (cvpcb_mainframe.cpp, auto_associate.cpp, footprints_listbox.cpp,
-// cvpcb_association_tool.cpp) over the netlist that eeschema sends to cvpcb (SCH_EDIT_FRAME::sendNetlistToCvpcb).
+// cvpcb_association_tool.cpp, readwrite_dlgs.cpp: guessNickname and the legacy conversion of readNetListAndFpFiles)
+// over the netlist that eeschema sends to cvpcb (SCH_EDIT_FRAME::sendNetlistToCvpcb).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -9,11 +10,12 @@ use serde_json::{Value, json};
 
 use crate::jobs::SchNetlistFormat;
 use crate::kiid::Kiid;
+use crate::library::LibraryKind;
 use crate::project::Project;
 use crate::sch::annotate::{Reference, SymbolFilter, sheet_symbols};
 use crate::sch::cvpcb::associate::{Assignments, Association, FilterOptions};
 use crate::sch::cvpcb::equ::build_equivalence_list;
-use crate::sch::cvpcb::footprints::{FootprintInfo, FootprintList};
+use crate::sch::cvpcb::footprints::{FootprintInfo, FootprintList, Guess};
 use crate::sch::cvpcb::netlist::{Component, Netlist};
 use crate::sch::eeschema_helpers::LoadedSchematic;
 use crate::sch::field::FieldId;
@@ -80,6 +82,29 @@ pub(super) const SYMBOL_IMPORT_FOOTPRINT_ASSIGNMENTS: CommandDef = CommandDef {
     run: symbol_import_footprint_assignments,
 };
 
+pub(super) const SYMBOL_CONVERT_LEGACY_FOOTPRINTS: CommandDef = CommandDef {
+    name: "symbol.convert_legacy_footprints",
+    title: "Convert legacy footprint assignments",
+    description: "Converts the footprint assignments that have no library nickname, as the footprint assignment tool \
+                  asks when it opens. With convert (KiCad's Yes), each such footprint gets the nickname of the one \
+                  enabled library that holds a footprint of its name; one that no library or several libraries hold \
+                  keeps its text, and footprint.legacy lists why. Without convert (KiCad's No), those assignments are \
+                  cleared.",
+    args: &[ArgDef::new("convert", ArgKind::Bool, "Converts the legacy assignments; false clears them.").default("true")],
+    kicad_actions: &[],
+    run: symbol_convert_legacy_footprints,
+};
+
+pub(super) const FOOTPRINT_LEGACY: QueryDef = QueryDef {
+    name: "footprint.legacy",
+    title: "Legacy footprint assignments",
+    description: "The components whose footprint has no library nickname, each with the footprint that the conversion \
+                  would give, or the problem: \"not found\" in any library or found in \"multiple\" libraries. The \
+                  messages are the lines of KiCad's error list for the conversion.",
+    args: &[],
+    run: footprint_legacy,
+};
+
 pub(super) const FOOTPRINT_ASSIGNMENTS: QueryDef = QueryDef {
     name: "footprint.assignments",
     title: "Footprint assignment list",
@@ -131,7 +156,10 @@ fn component_list(design: &Design, project: Option<&Project>) -> Result<Netlist,
 }
 
 fn footprint_list(design: &Design) -> FootprintList {
-    FootprintList::read(&design.footprint_libraries)
+    let manager = &design.library_manager;
+    let rows = manager.rows(LibraryKind::Footprint).iter().filter(|row| !row.disabled);
+    let libraries: Vec<_> = rows.map(|row| manager.footprint_library(&row.nickname).map_err(|error| error.to_string())).collect();
+    FootprintList::read(&libraries)
 }
 
 fn assignments_of(design: &Design, project: Option<&Project>) -> Result<Assignments, CommandError> {
@@ -195,7 +223,8 @@ fn footprint_assignments(engine: &Engine, _: &Args) -> Result<Value, CommandErro
     for info in assignments.footprints.items() {
         *counts.entry(info.nickname.as_str()).or_default() += 1;
     }
-    let mut nicknames: Vec<&str> = design.footprint_libraries.iter().map(|(nickname, _, _)| nickname.as_str()).collect();
+    let rows = design.library_manager.rows(LibraryKind::Footprint).iter().filter(|row| !row.disabled);
+    let mut nicknames: Vec<&str> = rows.map(|row| row.nickname.as_str()).collect();
     nicknames.sort_by(|a, b| str_num_cmp_ignore_case(a, b));
     let (pinned_libraries, other_libraries): (Vec<&str>, Vec<&str>) = nicknames.into_iter().partition(|nickname| pinned.iter().any(|name| name == nickname));
     let ordered = pinned_libraries.into_iter().map(|nickname| (nickname, true)).chain(other_libraries.into_iter().map(|nickname| (nickname, false)));
@@ -395,6 +424,52 @@ fn symbol_auto_assign_footprints(commit: &mut Commit, args: &Args) -> Result<(),
     for &index in &result.associated {
         let component = &assignments.netlist.components[index];
         assign(design, &rows, &mut edits, &component.reference, &component.fpid.format());
+    }
+    edits.push(commit)
+}
+
+/// The components with a legacy footprint and the guess for each, in the order of the tool's list.
+fn legacy_guesses(assignments: &Assignments) -> Vec<(&Component, Guess)> {
+    let components = assignments.netlist.components.iter().filter(|component| component.fpid.is_legacy());
+    components.map(|component| (component, assignments.footprints.guess_nickname(&component.fpid.item))).collect()
+}
+
+fn footprint_legacy(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
+    let assignments = assignments_of(engine.design(), engine.project.as_ref())?;
+    let mut messages = Vec::new();
+    let rows: Vec<Value> = legacy_guesses(&assignments)
+        .into_iter()
+        .map(|(component, guess)| {
+            let (reference, name) = (&component.reference, &component.fpid.item);
+            let (footprint, problem) = match guess {
+                Guess::Found(nickname) => (Some(format!("{nickname}:{name}")), None),
+                Guess::NotFound => {
+                    messages.push(format!("Component '{reference}' footprint '{name}' <b>not found</b> in any library."));
+                    (None, Some("not found"))
+                }
+                Guess::Multiple => {
+                    messages.push(format!("Component '{reference}' footprint '{name}' was found in <b>multiple</b> libraries."));
+                    (None, Some("multiple"))
+                }
+            };
+            json!({ "reference": reference, "legacy": name, "footprint": footprint, "problem": problem })
+        })
+        .collect();
+    Ok(json!({ "components": rows, "messages": messages }))
+}
+
+fn symbol_convert_legacy_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let design = commit.design();
+    let assignments = assignments_of(design, commit.project())?;
+    let rows = symbol_rows(design);
+    let mut edits = FieldEdits { symbols: Vec::new() };
+    for (component, guess) in legacy_guesses(&assignments) {
+        let footprint = match (args.bool("convert"), guess) {
+            (true, Guess::Found(nickname)) => format!("{nickname}:{}", component.fpid.item),
+            (true, _) => continue,
+            (false, _) => String::new(),
+        };
+        assign(design, &rows, &mut edits, &component.reference, &footprint);
     }
     edits.push(commit)
 }

@@ -1,0 +1,150 @@
+use serde_json::{Value, json};
+
+use crate::pcb::track::BoardTrack;
+
+use super::pcb_tests::{board, call};
+use super::*;
+
+fn footprint(index: u32, at: (f64, f64), pad: &str) -> String {
+    format!(
+        "(footprint \"P\" (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-00000000000{index}\") (at {} {}) \
+         (property \"Reference\" \"P{index}\" (at 0 -2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-00000000010{index}\") (effects (font (size 1 1) (thickness 0.15)))) \
+         {pad})",
+        at.0, at.1
+    )
+}
+
+const SMD_FRONT: &str = "(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-000000000201\"))";
+const SMD_BACK: &str = "(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"B.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-000000000202\"))";
+const THT: &str = "(pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-000000000203\"))";
+
+fn mm(x: f64, y: f64) -> Value {
+    json!([(x * 1e6) as i64, (y * 1e6) as i64])
+}
+
+fn step(engine: &mut Engine, name: &str, args: Value) -> RouteStep {
+    engine.route_step(name, &args).unwrap_or_else(|error| panic!("{name}: {error}"))
+}
+
+fn tracks(engine: &Engine) -> (usize, usize) {
+    let tracks = &engine.design().pcb().tracks;
+    let vias = tracks.iter().filter(|track| matches!(track, BoardTrack::Via(_))).count();
+    (tracks.len() - vias, vias)
+}
+
+#[test]
+fn a_route_session_commits_once_when_a_fix_reaches_the_end_pad() {
+    let mut engine = board("route-end", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    let revision = engine.revision();
+
+    let started = step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    assert!(started.routing && started.applied.is_none());
+    assert_eq!(started.layer, "F.Cu");
+    step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
+    let fixed = step(&mut engine, "route.fix", json!({ "at": mm(20.0, 10.0) }));
+    assert!(fixed.routing && fixed.applied.is_none(), "a fix short of the end changes only the session");
+    assert_eq!(engine.revision(), revision);
+
+    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+    let ended = step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+    assert!(!ended.routing);
+    let applied = ended.applied.expect("the fix on the end pad commits the route");
+    assert_eq!(applied.description, "Routing");
+    assert!(!applied.diff.added.is_empty());
+    let (segments, vias) = tracks(&engine);
+    assert!(segments >= 2 && vias == 0, "{segments} segments, {vias} vias");
+
+    engine.undo().unwrap();
+    assert_eq!(tracks(&engine), (0, 0), "the route is one undo entry");
+}
+
+#[test]
+fn a_via_takes_the_head_to_the_layer_of_the_unrouted_end() {
+    let mut engine = board("route-via", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_BACK)));
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
+    step(&mut engine, "route.place_via", json!({}));
+    let after_via = step(&mut engine, "route.fix", json!({ "at": mm(20.0, 10.0) }));
+    assert!(after_via.routing);
+    assert_eq!(after_via.layer, "B.Cu", "the via goes to the layer of the other pad");
+
+    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+    let ended = step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+    assert!(ended.applied.is_some() && !ended.routing);
+    let pcb = engine.design().pcb();
+    let layers: std::collections::BTreeSet<_> =
+        pcb.tracks.iter().filter_map(|track| if let BoardTrack::Track(t) = track { Some(pcb.layer_name(t.layer).to_string()) } else { None }).collect();
+    assert_eq!(tracks(&engine).1, 1);
+    assert!(layers.contains("F.Cu") && layers.contains("B.Cu"), "{layers:?}");
+}
+
+#[test]
+fn a_cancel_commits_the_fixed_part_and_drops_the_head() {
+    let mut engine = board("route-cancel", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
+    step(&mut engine, "route.fix", json!({ "at": mm(20.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(25.0, 15.0) }));
+    let cancelled = step(&mut engine, "route.cancel", json!({}));
+    assert!(!cancelled.routing);
+    assert!(cancelled.applied.is_some());
+    let pcb = engine.design().pcb();
+    let reach = pcb.tracks.iter().all(|track| match track {
+        BoardTrack::Track(t) => t.start.x <= 20_000_000 && t.end.x <= 20_000_000,
+        BoardTrack::Via(_) => false,
+    });
+    assert!(reach && !pcb.tracks.is_empty(), "only the fixed part up to x = 20 mm stays");
+}
+
+#[test]
+fn an_undone_segment_returns_to_the_head_and_a_cancel_then_commits_nothing() {
+    let mut engine = board("route-undo-segment", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    let revision = engine.revision();
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
+    step(&mut engine, "route.fix", json!({ "at": mm(20.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(25.0, 15.0) }));
+    let undone = step(&mut engine, "route.undo_segment", json!({}));
+    assert!(undone.routing && undone.note.is_some());
+    let cancelled = step(&mut engine, "route.cancel", json!({}));
+    assert!(cancelled.applied.is_none());
+    assert_eq!(engine.revision(), revision);
+    assert_eq!(tracks(&engine), (0, 0));
+}
+
+#[test]
+fn an_edit_during_a_route_first_commits_its_fixed_part() {
+    let mut engine = board("route-edit", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
+    step(&mut engine, "route.fix", json!({ "at": mm(20.0, 10.0) }));
+    let id = "dddddddd-0000-4000-8000-000000000002";
+    engine.apply_batch(&[call("item.move", json!({ "ids": [id], "dx": 1_000_000, "dy": 0 }))]).unwrap();
+    assert!(tracks(&engine).0 > 0, "the fixed part was committed before the move");
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(tracks(&engine), (0, 0));
+    let next = step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    assert!(next.routing, "a new tool syncs the board after the change");
+}
+
+#[test]
+fn a_custom_width_applies_to_the_route() {
+    let mut engine = board("route-width", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "width": 500_000 }));
+    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+    step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+    let widths: Vec<i32> =
+        engine.design().pcb().tracks.iter().filter_map(|track| if let BoardTrack::Track(t) = track { Some(t.width) } else { None }).collect();
+    assert!(!widths.is_empty() && widths.iter().all(|&w| w == 500_000), "{widths:?}");
+}
+
+#[test]
+fn route_steps_are_well_formed() {
+    let mut names = std::collections::BTreeSet::new();
+    for def in ROUTE_STEPS {
+        assert!(def.name.starts_with("route.") && def.description.ends_with('.'), "{}", def.name);
+        assert!(find_command(def.name).is_none() && find_query(def.name).is_none(), "{} is also a command or query", def.name);
+        assert!(names.insert(def.name), "{} twice", def.name);
+    }
+}

@@ -79,9 +79,12 @@ pub fn commit_routing(world: &mut World<'_>, node: NodeId) {
         }
     }
 
+    let mut parents = Vec::new();
     for item in &added {
         if !world.item(*item).is_virtual() {
-            iface.add_item(world.item(*item));
+            if let Some(parent) = iface.add_item(world.item(*item)) {
+                parents.push((*item, parent));
+            }
         }
     }
 
@@ -92,6 +95,9 @@ pub fn commit_routing(world: &mut World<'_>, node: NodeId) {
     }
 
     iface.commit();
+    for (item, parent) in parents {
+        world.base_mut(item).set_parent(Some(parent));
+    }
     world.commit(World::ROOT, node);
 }
 

@@ -15,6 +15,7 @@ use crate::utils::*;
 
 fn zone_connection_to_proto(value: ZoneConnection) -> bt::ZoneConnectionStyle {
     match value {
+        ZoneConnection::Inherited => bt::ZoneConnectionStyle::ZcsInherited,
         ZoneConnection::None => bt::ZoneConnectionStyle::ZcsNone,
         ZoneConnection::Thermal => bt::ZoneConnectionStyle::ZcsThermal,
         ZoneConnection::Full => bt::ZoneConnectionStyle::ZcsFull,
@@ -22,13 +23,13 @@ fn zone_connection_to_proto(value: ZoneConnection) -> bt::ZoneConnectionStyle {
     }
 }
 
-/// A zone's connection is never inherited; the model has no such value and keeps the zone default, thermal.
 fn zone_connection_from_proto(value: bt::ZoneConnectionStyle) -> ZoneConnection {
     match value {
+        bt::ZoneConnectionStyle::ZcsUnknown | bt::ZoneConnectionStyle::ZcsInherited => ZoneConnection::Inherited,
         bt::ZoneConnectionStyle::ZcsNone => ZoneConnection::None,
+        bt::ZoneConnectionStyle::ZcsThermal => ZoneConnection::Thermal,
         bt::ZoneConnectionStyle::ZcsFull => ZoneConnection::Full,
         bt::ZoneConnectionStyle::ZcsPthThermal => ZoneConnection::ThtThermal,
-        _ => ZoneConnection::Thermal,
     }
 }
 

@@ -78,7 +78,24 @@ Found with a search for `variant` over `eeschema`, `pcbnew`, `common`, `kicad/cl
 
 Tests on the merged head (dev-next at 122ecb6 merged, 77cdf6a and two fixes after it): `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,033 passed, 0 failed.
 
-Gate numbers: running.
+Gate numbers (lane `schematic`, round 1, 2026-11-18, release xtask after the fixes below), `cargo xtask variants`:
+equal 250, different 0, kicad failed 0; 19 s with KiCad's results cached. Counted apart: 14 board SVG cases wait for
+board-plot and 30 BOM cases wait for cli-jobs; in each, KiCad succeeds and Kelvin's CLI answers "not implemented yet"
+(`pcb export svg`, `sch export bom`). The run of 2026-11-17 (`gate-3.txt`) failed on a write-protected drive: 62
+equal, 10 different, 212 KiCad failures.
+
+Fixes in round 1:
+
+- The plot's load-time R-tree (`sch::tree::ScreenTree::at_load`) measured the texts of the plot's variant. KiCad's job
+  selects the variant after `LoadSchematic`, so the load steps measure the default variant's texts, and only the
+  plotter's `UpdateAllScreenReferences` measures the variant's. One SVG case differed by the plot order of a symbol whose
+  variant value changed its box (`scripted/demos/pic_programmer`, variant `Full`).
+- The gate's board SVG case passed a directory to `--mode-single`, which takes the file path: KiCad failed every board
+  SVG case. The gate now prints the reason of each pending case (`WAITING` lines).
+- `item.set_attribute` (sch-edit) reads and sets the attribute of the current variant on the current sheet path, as
+  `SCH_EDIT_TOOL::SetAttribute` does with `GetCurrentVariant`; rule areas keep their own flags. Test:
+  `core::variant_tests::attribute_toggles_change_the_current_variant`.
+- `test_variant_field_text_vars.cpp` ported: `sch::plot::text_vars_tests::variant_overrides_resolve_text_vars_and_the_own_text_still_resolves`.
 
 ## Decisions
 
@@ -100,4 +117,4 @@ Gate numbers: running.
 - SPICE netlist with a variant: sim-models owns `netlist --format spice`.
 - `SCH_ITEM::ResolveDNP` through a rule area that holds the item: rule areas are not ported in any stream.
 - Update PCB from schematic (symbol variants to footprint variants): sync stream.
-- sch-edit's `item.set_attribute` (`core/sch_properties.rs`) sets the default attribute only. KiCad's `SCH_EDIT_TOOL::SetAttribute` (`sch_edit_tool.cpp:3596`) reads and sets it for `Schematic().GetCurrentVariant()`, and the symbol properties dialog edits fields of the current variant too. The fix belongs to sch-edit: call `Symbol::set_attribute( attr, value, Some( path ), current )` and `Sheet::set_attribute` with `schematic.variants.get_current_variant()`. `variant.set_attribute` already does this for one variant named by the caller. The UI streams take the variant selector.
+- The symbol properties dialog edits the fields of the current variant (`DIALOG_SYMBOL_PROPERTIES`); `field.set` edits the symbol's own text. `item.set_attribute` takes the current variant since round 1. The UI streams take the variant selector.

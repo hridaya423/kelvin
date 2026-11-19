@@ -157,3 +157,167 @@ fn rotate_and_mirror_turn_pins_about_the_half_grid_centre() {
     assert_eq!(items(&engine, "U")["items"][0]["orientation"], "down");
     assert_eq!(items(&engine, "U")["items"][0]["at"], after["items"][0]["at"]);
 }
+
+fn refused(engine: &mut Engine, command: &str, args: Value) -> String {
+    match engine.apply_batch(&[call(command, args)]) {
+        Ok(_) => panic!("{command} was not refused"),
+        Err(error) => error.to_string(),
+    }
+}
+
+fn kinds(engine: &Engine, symbol: &str) -> Vec<(String, i64, i64)> {
+    let listed = items(engine, symbol);
+    let mut found: Vec<(String, i64, i64)> = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| (item["kind"].as_str().unwrap().to_string(), item["unit"].as_i64().unwrap(), item["body_style"].as_i64().unwrap()))
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn symbol_properties_add_and_remove_units_and_body_styles() {
+    let mut engine = Engine::open(&project("props")).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "U" }));
+    apply(&mut engine, "lib_shape.add", json!({ "library": "Lib", "symbol": "U", "kind": "rectangle", "points": [[-254000, -508000], [254000, 508000]] }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [0, 0], "number": "1" }));
+    let set = |engine: &mut Engine, args: Value| {
+        let mut args = args;
+        args["library"] = json!("Lib");
+        args["symbol"] = json!("U");
+        apply(engine, "lib_symbol.set_properties", args);
+    };
+    let unit_names = json!({ "library": "Lib", "symbol": "U", "unit_count": 2, "unit_names": ["B", ""] });
+    assert!(refused(&mut engine, "lib_symbol.set_properties", unit_names).contains("The unit name 'B' is already in use."));
+    set(&mut engine, json!({ "unit_count": 2, "units_interchangeable": false, "unit_names": ["", "PWR"], "body_styles": "demorgan" }));
+    let row = |kind: &str, unit: i64, body_style: i64| (kind.to_string(), unit, body_style);
+    assert_eq!(kinds(&engine, "U"), [row("pin", 1, 1), row("pin", 1, 2), row("pin", 2, 1), row("pin", 2, 2), row("shape", 0, 1)]);
+    let text = lib_text(&engine);
+    assert!(text.contains("(body_styles demorgan)") && text.contains("(unit_name \"PWR\")"), "{text}");
+    set(&mut engine, json!({ "body_styles": "single" }));
+    assert_eq!(kinds(&engine, "U"), [row("pin", 1, 1), row("pin", 2, 1), row("shape", 0, 1)]);
+    let custom = json!({ "library": "Lib", "symbol": "U", "body_styles": "custom", "body_style_names": ["One", ""] });
+    assert!(refused(&mut engine, "lib_symbol.set_properties", custom).contains("at least 2 entries"));
+    set(&mut engine, json!({ "body_styles": "custom", "body_style_names": ["One", "Two"], "unit_count": 1 }));
+    assert_eq!(kinds(&engine, "U"), [row("pin", 1, 1), row("pin", 1, 2), row("shape", 0, 1), row("shape", 0, 2)]);
+    let jumpers = json!({ "library": "Lib", "symbol": "U", "jumper_pin_groups": ["1, 7"] });
+    assert!(refused(&mut engine, "lib_symbol.set_properties", jumpers).contains("Pin '7' in jumper pin group 1 does not exist"));
+    set(&mut engine, json!({ "power": "global", "pin_names_inside": true, "pin_name_offset": 0 }));
+    let design = engine.design();
+    let symbol = design.lib(design.library("Lib").unwrap()).symbol("U").unwrap().clone();
+    assert_eq!(symbol.field(crate::sch::field::FieldId::Value).unwrap().text.text, "U");
+    assert_eq!(symbol.pin_name_offset, 20);
+    assert_eq!(symbol.body_style_names, ["One", "Two"]);
+    assert!(!symbol.units_locked);
+}
+
+#[test]
+fn symbol_fields_are_added_renamed_removed_and_derived_symbols_inherit_unchanged_ones() {
+    let mut engine = Engine::open(&project("fields")).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Base" }));
+    let field = |symbol: &str, args: Value| {
+        let mut args = args;
+        args["library"] = json!("Lib");
+        args["symbol"] = json!(symbol);
+        args
+    };
+    assert!(refused(&mut engine, "lib_field.set", field("Base", json!({ "field": "Reference", "text": "12" }))).contains("start with a letter"));
+    apply(&mut engine, "lib_field.set", field("Base", json!({ "field": "MPN", "text": "A1" })));
+    apply(&mut engine, "lib_field.set", field("Base", json!({ "field": "Temp", "text": "x" })));
+    apply(&mut engine, "lib_field.set", field("Base", json!({ "field": "Temp", "name": "Tolerance" })));
+    assert!(refused(&mut engine, "lib_field.remove", field("Base", json!({ "field": "Value" }))).contains("The first 5 fields are mandatory."));
+    apply(&mut engine, "lib_field.remove", field("Base", json!({ "field": "MPN" })));
+    let names = |engine: &Engine, symbol: &str| -> Vec<String> {
+        items(engine, symbol)["fields"].as_array().unwrap().iter().map(|field| field["name"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(names(&engine, "Base"), ["Reference", "Value", "Footprint", "Datasheet", "Description", "Tolerance"]);
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Child", "parent": "Base" }));
+    apply(&mut engine, "lib_field.set", field("Child", json!({ "field": "Tolerance", "visible": false })));
+    let own = |engine: &Engine| -> usize {
+        let design = engine.design();
+        design.lib(design.library("Lib").unwrap()).symbol("Child").unwrap().fields.len()
+    };
+    assert_eq!(own(&engine), 5);
+    apply(&mut engine, "lib_field.set", field("Child", json!({ "field": "Tolerance", "text": "5%" })));
+    assert_eq!(own(&engine), 6);
+    assert!(refused(&mut engine, "lib_symbol.set_properties", field("Child", json!({ "unit_count": 2 }))).contains("derives from Base"));
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Other" }));
+    apply(&mut engine, "lib_symbol.set_properties", field("Child", json!({ "parent": "Other" })));
+    assert!(lib_text(&engine).contains("(extends \"Other\")"));
+}
+
+#[test]
+fn update_fields_takes_the_parent_fields_and_removes_extra_ones_on_request() {
+    let mut engine = Engine::open(&project("update")).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Base" }));
+    let on = |symbol: &str, args: Value| {
+        let mut args = args;
+        args["library"] = json!("Lib");
+        args["symbol"] = json!(symbol);
+        args
+    };
+    apply(&mut engine, "lib_field.set", on("Base", json!({ "field": "MPN", "text": "A1", "visible": true, "at": [254000, 0] })));
+    apply(&mut engine, "lib_field.set", on("Base", json!({ "field": "Tolerance", "text": "5%" })));
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Child", "parent": "Base" }));
+    apply(&mut engine, "lib_field.set", on("Child", json!({ "field": "MPN", "text": "B2" })));
+    apply(&mut engine, "lib_field.set", on("Child", json!({ "field": "Extra", "text": "e" })));
+    assert!(refused(&mut engine, "lib_symbol.update_fields", on("Base", json!({}))).contains("no parent"));
+    apply(&mut engine, "lib_symbol.update_fields", on("Child", json!({ "fields": ["MPN", "Tolerance", "Extra"] })));
+    let fields = |engine: &Engine| -> Vec<(String, String, bool)> {
+        let mut found: Vec<(String, String, bool)> = items(engine, "Child")["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|field| !["Reference", "Value", "Footprint", "Datasheet", "Description"].contains(&field["name"].as_str().unwrap()))
+            .map(|field| (field["name"].as_str().unwrap().to_string(), field["text"].as_str().unwrap().to_string(), field["visible"].as_bool().unwrap()))
+            .collect();
+        found.sort();
+        found
+    };
+    let row = |name: &str, text: &str, visible: bool| (name.to_string(), text.to_string(), visible);
+    assert_eq!(fields(&engine), [row("Extra", "e", false), row("MPN", "A1", true), row("Tolerance", "5%", false)]);
+    apply(&mut engine, "lib_symbol.update_fields", on("Child", json!({ "remove_extra": true })));
+    assert_eq!(fields(&engine), [row("MPN", "A1", true), row("Tolerance", "5%", false)]);
+}
+
+#[test]
+fn save_as_export_and_import_write_and_read_library_files() {
+    let path = project("files");
+    let dir = path.parent().unwrap().to_path_buf();
+    let mut engine = Engine::open(&path).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Base" }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "Base", "at": [0, 0], "number": "1" }));
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Child", "parent": "Base" }));
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Other" }));
+
+    apply(&mut engine, "symbol_library.save_as", json!({ "library": "Lib", "path": "Copy.kicad_sym", "table": "project" }));
+    let copy = std::fs::read_to_string(dir.join("Copy.kicad_sym")).unwrap();
+    assert!(copy.contains("(symbol \"Child\"") && copy.contains("(extends \"Base\")"), "{copy}");
+    assert!(engine.query("lib_symbol.items", &json!({ "library": "Copy", "symbol": "Other" })).is_ok());
+    apply(&mut engine, "symbol_library.save_as", json!({ "library": "Lib", "path": "Copy.kicad_sym" }));
+    assert_eq!(std::fs::read_to_string(dir.join("Copy.bak")).unwrap(), copy);
+
+    apply(&mut engine, "lib_symbol.export", json!({ "library": "Lib", "symbol": "Child", "path": "out.kicad_sym" }));
+    apply(&mut engine, "lib_symbol.export", json!({ "library": "Lib", "symbol": "Other", "path": "out.kicad_sym" }));
+    let exported = std::fs::read_to_string(dir.join("out.kicad_sym")).unwrap();
+    assert!(exported.contains("(symbol \"Child\"") && exported.contains("(symbol \"Other\"") && !exported.contains("extends"), "{exported}");
+
+    apply(&mut engine, "symbol_library.create", json!({ "path": "Into.kicad_sym" }));
+    apply(&mut engine, "lib_symbol.import", json!({ "library": "Into", "path": "Copy.kicad_sym", "symbols": ["Child"] }));
+    let names = |engine: &Engine| -> Vec<String> {
+        let design = engine.design();
+        let mut names: Vec<String> = design.lib(design.library("Into").unwrap()).symbols.iter().map(|symbol| symbol.name.clone()).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names(&engine), ["Base", "Child"]);
+    apply(&mut engine, "lib_field.set", json!({ "library": "Into", "symbol": "Base", "field": "Value", "text": "Kept" }));
+    apply(&mut engine, "lib_symbol.import", json!({ "library": "Into", "path": "Copy.kicad_sym", "conflicts": "skip" }));
+    assert_eq!(names(&engine), ["Base", "Child", "Other"]);
+    let design = engine.design();
+    let base = design.lib(design.library("Into").unwrap()).symbol("Base").unwrap().clone();
+    assert_eq!(base.field(crate::sch::field::FieldId::Value).unwrap().text.text, "Kept");
+    assert!(refused(&mut engine, "lib_symbol.import", json!({ "library": "Into", "path": "t.kicad_pro" })).contains("Unable to find a reader"));
+}

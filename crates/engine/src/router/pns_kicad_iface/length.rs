@@ -9,15 +9,17 @@ use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::{Item as BoardItem, ItemRef as BoardItemIndex};
 use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::{PCB_ARC_T, PCB_TRACE_T};
+use crate::pcb::item_polygons::pad_effective_polygon;
 use crate::pcb::layer::{Lset, PcbLayerId, F_CU, UNDEFINED_LAYER};
 use crate::pcb::length_delay::length_delay_calculation::{LengthBoard, LengthDelayCalculation, PathOptimisations};
 use crate::pcb::length_delay::length_delay_calculation_item::{LengthDelayCalculationItem, LengthPad, LengthVia};
 use crate::pcb::length_delay::tuning_profile_parameters_user_defined::TuningProfileGeometryContext;
 use crate::pcb::pad::Pad;
 use crate::pcb::track::{BoardTrack, Via as PcbVia};
-use crate::project::project_file::{NetClass as ProjectNetClass, ProjectFile};
+use crate::project::project_file::NetClass as ProjectNetClass;
 
 use super::super::pns_item::{BoardItemRef, VIA_T};
 use super::super::pns_itemset::ItemSet;
@@ -25,16 +27,14 @@ use super::super::pns_node::World;
 use super::super::pns_router::RouterIface;
 use super::super::pns_solid::Solid;
 use super::super::pns_topology_dp::TuningBoardItems;
-use super::pad_shapes;
-use super::rule_resolver::net_code;
-use super::KicadIface;
+use super::{net_code, KicadIface};
 
 const ROUTED_PATH_OPTIMISATIONS: PathOptimisations =
     PathOptimisations { optimise_vias: false, merge_tracks: false, optimise_traces_in_pads: false, infer_via_in_pad: true };
 
-pub fn length_board(board: &Board, project: &ProjectFile) -> LengthBoard {
+pub fn length_board(board: &Board, design: &BoardDesignSettings) -> LengthBoard {
     LengthBoard {
-        use_height_for_length_calcs: project.board_design_settings().rules.use_height_for_length_calcs.unwrap_or(true),
+        use_height_for_length_calcs: design.use_height_for_length_calcs,
         has_stackup: board.design.has_stackup,
         stackup: board.design.stackup.clone(),
         enabled_layers: board.enabled_layers,
@@ -44,13 +44,13 @@ pub fn length_board(board: &Board, project: &ProjectFile) -> LengthBoard {
 }
 
 fn length_pad(board: &Board, footprint: &Footprint, pad: &Pad, max_error: i32) -> LengthPad {
-    let polygon = pad_shapes::effective_polygon(pad, F_CU, max_error, ErrorLoc::Inside);
+    let polygon = pad_effective_polygon(pad, F_CU, max_error, ErrorLoc::Inside);
     let copper = board.enabled_layers.cu_stack();
 
     LengthPad {
         position: pad.pos,
         effective_polygons: copper.iter().map(|&layer| (layer, polygon.clone())).collect(),
-        flashed_layers: Lset::of(&copper.iter().copied().filter(|&layer| pad_shapes::flash_layer(pad, layer)).collect::<Vec<_>>()),
+        flashed_layers: Lset::of(&copper.iter().copied().filter(|&layer| pad.padstack.layer_set.contains(layer)).collect::<Vec<_>>()),
         layer_set: pad.padstack.layer_set,
         attribute: pad.attribute,
         footprint_layer: footprint.layer,

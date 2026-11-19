@@ -2,7 +2,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::Path;
 
-use kelvin_engine::core::{COMMANDS, Call, Engine, QUERIES, VCS_COMMANDS, VCS_QUERIES, args, vcs_command as run_vcs_command};
+use kelvin_engine::core::{COMMANDS, Call, Engine, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES, args, vcs_command as run_vcs_command};
 use serde_json::{Value, json};
 
 use crate::mcp::{self, Tool, ToolOutput};
@@ -174,6 +174,7 @@ pub fn tools() -> Vec<Tool<Session>> {
     tools.extend(QUERIES.iter().chain(VCS_QUERIES).map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), query)));
     tools.extend(VCS_COMMANDS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), vcs_command)));
     tools.extend(COMMANDS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), command)));
+    tools.extend(ROUTE_STEPS.iter().map(|def| tool(&tool_name(def.name), def.description, args::schema(def.args), route_step)));
     tools
 }
 
@@ -242,4 +243,9 @@ fn command(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput,
 fn vcs_command(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
     let def = VCS_COMMANDS.iter().find(|def| tool_name(def.name) == tool).expect("Git command tools come from VCS_COMMANDS");
     output(run_vcs_command(session.engine.as_ref(), def.name, &args).map_err(|error| error.to_string())?)
+}
+
+fn route_step(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
+    let def = ROUTE_STEPS.iter().find(|def| tool_name(def.name) == tool).expect("route step tools come from ROUTE_STEPS");
+    output(engine(session)?.route_step(def.name, &args).map_err(|error| error.to_string())?)
 }

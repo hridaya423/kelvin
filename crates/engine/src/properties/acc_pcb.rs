@@ -293,7 +293,7 @@ fn zone_mut<'a>(item: &'a mut ItemMut) -> &'a mut Zone {
 }
 
 fn connection_from(value: i32) -> ZoneConnection {
-    [ZoneConnection::None, ZoneConnection::Thermal, ZoneConnection::Full, ZoneConnection::ThtThermal][value as usize]
+    [ZoneConnection::Inherited, ZoneConnection::None, ZoneConnection::Thermal, ZoneConnection::Full, ZoneConnection::ThtThermal][(value + 1) as usize]
 }
 
 fn zone(name: &str) -> Option<Accessor> {

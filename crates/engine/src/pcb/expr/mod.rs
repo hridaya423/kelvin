@@ -92,6 +92,24 @@ pub struct ExprBoard<'a> {
     pub(crate) memo: RefCell<memo::FunctionMemo>,
     pub(crate) courtyard_index: OnceCell<RTree<u32, i32>>,
     items_by_uuid: OnceCell<HashMap<Kiid, ItemId>>,
+    /// The first index in `board.tracks` of the items that carry `ROUTER_TRANSIENT`: the router's rule dummies.
+    transient_tracks_from: usize,
+}
+
+pub struct ExprState {
+    net_classes: Vec<Rc<NetClass>>,
+    component_classes: Vec<Rc<ComponentClass>>,
+    layer_choices: Rc<LayerChoices>,
+    courtyards: Vec<Courtyard>,
+    pad_shapes: Vec<Vec<OnceCell<PadShapes>>>,
+    zone_outlines: RefCell<HashMap<ItemId, Rc<ShapePolySet>>>,
+    deflated_outlines: RefCell<HashMap<ItemId, Rc<ShapePolySet>>>,
+    zone_fills: RefCell<HashMap<(ItemId, PcbLayerId), Rc<ShapePolySet>>>,
+    net_ties: Vec<OnceCell<NetTieCache>>,
+    memo: RefCell<memo::FunctionMemo>,
+    courtyard_index: OnceCell<RTree<u32, i32>>,
+    items_by_uuid: OnceCell<HashMap<Kiid, ItemId>>,
+    transient_tracks_from: usize,
 }
 
 impl<'a> ExprBoard<'a> {
@@ -123,6 +141,66 @@ impl<'a> ExprBoard<'a> {
             memo: RefCell::default(),
             courtyard_index: OnceCell::new(),
             items_by_uuid: OnceCell::new(),
+            transient_tracks_from: usize::MAX,
+        }
+    }
+
+    /// Marks the tracks from `index` on as `ROUTER_TRANSIENT`: the rule functions do not cache their results.
+    pub fn set_transient_tracks_from(&mut self, index: usize) {
+        self.transient_tracks_from = index;
+    }
+
+    /// `GetFlags() & ROUTER_TRANSIENT`.
+    pub fn is_transient(&self, item: ItemId) -> bool {
+        matches!(item, ItemId::Track(index) if index as usize >= self.transient_tracks_from)
+    }
+
+    /// The owned part of the board state, without its borrows, so that a caller can change items in place (the
+    /// router's dummy items) or append items (teardrop zones) and put the same caches back over the board with
+    /// `with_state`. The board must hold the items it held then, at the same indices.
+    pub fn into_state(self) -> ExprState {
+        ExprState {
+            net_classes: self.net_classes,
+            component_classes: self.component_classes,
+            layer_choices: self.layer_choices,
+            courtyards: self.courtyards,
+            pad_shapes: self.pad_shapes,
+            zone_outlines: self.zone_outlines,
+            deflated_outlines: self.deflated_outlines,
+            zone_fills: self.zone_fills,
+            net_ties: self.net_ties,
+            memo: self.memo,
+            courtyard_index: self.courtyard_index,
+            items_by_uuid: self.items_by_uuid,
+            transient_tracks_from: self.transient_tracks_from,
+        }
+    }
+
+    pub fn with_state(
+        board: &'a Board,
+        design: &'a BoardDesignSettings,
+        net_settings: &'a NetSettings,
+        connectivity: &'a ConnectivityData,
+        state: ExprState,
+    ) -> ExprBoard<'a> {
+        ExprBoard {
+            board,
+            design,
+            net_settings,
+            connectivity,
+            net_classes: state.net_classes,
+            component_classes: state.component_classes,
+            layer_choices: state.layer_choices,
+            courtyards: state.courtyards,
+            pad_shapes: state.pad_shapes,
+            zone_outlines: state.zone_outlines,
+            deflated_outlines: state.deflated_outlines,
+            zone_fills: state.zone_fills,
+            net_ties: state.net_ties,
+            memo: state.memo,
+            courtyard_index: state.courtyard_index,
+            items_by_uuid: state.items_by_uuid,
+            transient_tracks_from: state.transient_tracks_from,
         }
     }
 

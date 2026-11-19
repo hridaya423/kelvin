@@ -26,7 +26,8 @@ pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
     let mut pointer_order = Vec::new();
     let mut seen = 0;
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/pcb");
-    let stock_only = filter.is_some_and(|f| f.starts_with("stock/"));
+    let filters: Vec<&str> = filter.map_or_else(Vec::new, |f| f.split(',').collect());
+    let stock_only = !filters.is_empty() && filters.iter().all(|f| f.starts_with("stock/"));
     let mut files = if stock_only { Vec::new() } else { super::corpus(&["kicad_pcb", "kicad_mod"]) };
     files.extend(fs::read_dir(&fixtures).into_iter().flatten().flatten().map(|entry| entry.path()));
     let libraries = env::var("KELVIN_PCB_LIBRARIES").ok().map(PathBuf::from);
@@ -42,7 +43,7 @@ pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
             },
         };
         let shown = relative.to_string_lossy().replace('\\', "/");
-        if filter.is_some_and(|f| !shown.contains(f)) {
+        if !filters.is_empty() && !filters.iter().any(|f| shown.contains(f)) {
             continue;
         }
         seen += 1;

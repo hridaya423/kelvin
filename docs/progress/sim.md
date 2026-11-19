@@ -1,6 +1,7 @@
 # Stream sim: simulator (ngspice runs, workbook, measurements, kibis)
 
-Branch `t3/sim-models-port`. Build directory `C:/kelvin-build/target-sim`. Every command sets
+Branch `t3/sim-models-port` until slice 1; lane `schematic` (branch `t3/schematic-lane-port`, build directory
+`C:/kelvin-build/target-schematic`) since slice 2. Every command sets
 `TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`; cargo uses `-j 4`. `.cargo/config.toml`
 sets `KELVIN_NGSPICE` to the ngspice console build.
 
@@ -8,10 +9,12 @@ sets `KELVIN_NGSPICE` to the ngspice console build.
 
 - Slice 1 (run OP, TRAN, AC, DC, NOISE, SP, PZ, FFT; raw reader; queries `sim.run`, `sim.signals`, `sim.trace`;
   `kelvin sch sim`): done. Reported at merge `20c61a5`.
-- Slice 2 (workbook read and write, measurements, cursor data, tuning): in progress. Done: workbook JSON v7 and legacy
-  read, JSON write, `InitWorkbook`, tab runs with trace pruning and data, measurements with KiCad's units, user-defined
-  signals, tuner commands, Fourier. Open: cursor values (`CURSOR::doSetCoordX`), `UpdateTunerValue` as a command, a
-  workbook query.
+- Slice 2 (workbook read and write, measurements, cursor data, tuning): done. Workbook JSON v7 and legacy read, JSON
+  write, `InitWorkbook`, tab runs with trace pruning and data, measurements with KiCad's units, user-defined signals,
+  tuner commands, Fourier, cursor values and the cursors grid, the query `sim.workbook` (094fd3d7), the command
+  `sim.update_tuner_value` (`UpdateTunerValue`, bfffc5d7 and its test commits), the multi-run tuner
+  (`prepareMultiRunState`, `calculateMultiRunSteps`, the multi-run data of `updateTrace`, the multi-run cursor;
+  99419e4b) with `kelvin sch sim --multi-run`.
 - Slice 3 (kibis): not started.
 
 ## ngspice
@@ -56,7 +59,13 @@ models as KiCad and disables OSDI.
   `measurement_text`, `quote_net_names`, `tuner_commands`, `fourier_command`.
 - `plot_tab.rs`: `SimTab`, `PlotTab`, `TabTrace`, `generate_color`, `set_trace_data`, `export_csv`.
 - `workbook.rs`: `Workbook::{load, save, run_tab}`, `init_workbook`.
-- `queries.rs`: `sim.run`, `sim.signals`, `sim.trace` (registered in `core/queries.rs`).
+- `queries.rs`: `sim.run`, `sim.signals`, `sim.trace`, `sim.workbook` (registered in `core/queries.rs`).
+- `multi_run.rs`: `MultiRunTuner`, `new_multi_run_tuner` (the range of a new `TUNER_SLIDER`),
+  `calculate_multi_run_steps`, `simulate_multi_run -> MultiRun`, `MultiRun::trace` (the combined trace with a label
+  per run). `PlotTrace::multi_run_labels` marks a multi-run trace; `PlotTrace::cursor_y` reads its first run.
+- `core/sim_tuner.rs`: the command `sim.update_tuner_value` (id, value, sheet_path): the tuned value into the symbol's
+  model fields, with undo. `sch/netlist/spice.rs` `symbol_model_input` is the model input that ERC and the command
+  share.
 - CLI: `kelvin sch sim` (`crates/cli/src/cli/sim.rs`), dispatched before the kicad-cli table.
 
 ## Decisions
@@ -83,6 +92,15 @@ models as KiCad and disables OSDI.
 - The legacy workbook's cursor formats go to `m_cursorFormats`, which nothing reads after `CustomCursorsInit`; they
   are dropped.
 - A tuner names its symbol by reference; a reference that the exporter does not hold is reported as "not found".
+- `sim.update_tuner_value` refuses a schematic with a current design variant: this port's simulator reads no variant,
+  so a value written into a variant would not be the one that ran.
+- A multi-run labels each run with the values of its tuners in the order of `--multi-run`; KiCad orders them by the
+  addresses of the tuner sliders (`std::map<TUNER_SLIDER*, double>`). The combination limit is the default of
+  `SimulatorMultiRunCombinationLimit`, 12; the step count is clamped to the spin control's 2 to 100.
+- A multi-run of `kelvin sch sim` reports the last step, as KiCad's console after the last run (each run clears it).
+- The sim-compare gate runs KiCad's netlist a second time when a project differs, and counts apart each vector that
+  differs between those two runs. ngspice-46 seeds TRNOISE from the clock whatever `setseed 1` and `.options seed=1`
+  say (measured in `D:/kelvin/tmp/simtest`: two runs of one netlist differ); TRRANDOM repeats.
 
 ## KiCad bugs kept
 
@@ -94,11 +112,12 @@ models as KiCad and disables OSDI.
 - `custom_cursors` above the frame's count is doubled less the count on load (`2 * temp - cnt`).
 - A user-defined power signal (`vectorNameFromSignalName` with `looksLikePower`) maps to the vector `:power` in
   `updateTrace` and gets no data.
+- A multi-run trace takes the x values of the first step that gave the trace data, drops each step whose x axis has
+  another point count (a transient analysis with adaptive steps can drop runs), and labels the runs it keeps with the
+  steps of their index, so a dropped step shifts the labels.
 
 ## Remaining
 
-- Slice 2: cursor values, `UpdateTunerValue` (writes the tuned value into the symbol's fields: needs an engine
-  command), a workbook query, multi-run tuner steps (`prepareMultiRunState`).
 - Slice 3: `eeschema/sim/kibis/` (ibis_parser.cpp, kibis.cpp), `qa/tests/spice/test_kibis.cpp`, issue16223,
   `demos/simulation/ibis`.
 - issue16223 also needs the project directory of a schematic without a project file: KiCad's QA fixture loads a
@@ -113,15 +132,15 @@ Open until the slice that owns them reports; the GUI rows stay open for the app 
 | Simulator: ngspice shared-library adapter | done | sim-compare QA tests; ngspice runs as a process |
 | Simulator: Analysis commands OP, DC, AC, TRAN, NOISE, DISTO, SP, FFT | partial | OP, TRAN, AC, DC, NOISE, FFT in the QA tests and corpus; SP, PZ, DISTO run but no QA test covers them |
 | Simulator: Simulation model library, Ideal models, Sources/behavioural/switch/tline, ngspice device models, XSPICE, serialization, SPICE netlist generator | done by sim-models | netlist-compare; the simulator runs them in sim-compare |
-| Simulator: Plot tabs: traces, cursors, measurements, user-defined signals, legend, dark mode, export | partial | traces, measurements, user signals, CSV in the workbook gate and unit tests; cursor values open; PNG, clipboard, to-schematic, dark mode are GUI |
-| Simulator: Tuner and probe tools | partial | tuner commands; `UpdateTunerValue` open; probe is GUI |
+| Simulator: Plot tabs: traces, cursors, measurements, user-defined signals, legend, dark mode, export | partial | traces, measurements, user signals, cursor values, CSV and multi-run traces in sim-compare (29 workbooks ran) and unit tests; PNG, clipboard, to-schematic, legend, dark mode are GUI |
+| Simulator: Tuner and probe tools | partial | tuner commands, `sim.update_tuner_value` (test `a_tuned_value_is_written_into_the_model_fields`), multi-run (test `a_multi_run_runs_each_step_and_combines_the_runs`); the slider and the probe are GUI |
 | Simulator: settings and preferences | partial | `model_mode`, `workbook_filename` read; preferences are GUI |
 | Simulator workbook `.wbk` and legacy workbook | done | workbook gate (13 files), legacy unit test |
 | IBIS model `.ibs` parser | open | slice 3 |
 | Run Simulation, New Analysis Tab, Edit Analysis Tab, Show SPICE Netlist | done (headless) | `kelvin sch sim`, `sim.run` (netlist field) |
-| Open Workbook, Save Workbook, Save Workbook As | done (headless) | `Workbook::load`, `Workbook::save`; no query yet |
+| Open Workbook, Save Workbook, Save Workbook As | done (headless) | `Workbook::load`, `Workbook::save`, query `sim.workbook`; workbook gate 13 of 13 |
 | Export Current Plot as CSV | done (headless) | `kelvin sch sim --signal` |
 | User-defined Signals | done (headless) | workbook runs |
-| Add Tuned Value | partial | `--tune`; writing the value into the fields is open |
+| Add Tuned Value | done (headless) | `--tune`, `--multi-run`, `sim.update_tuner_value` |
 | Simulator, Mark sim exclusions, Show OP voltages and currents, Stop Simulation, Probe, PNG, clipboard, to schematic, side panel, console panel, legend, dotted, dark mode | open | GUI (app stream) |
 | Dialogs: Ibis parser, Simulation Analysis, Format, Simulation Model Editor, User-defined Signals, Simulator preferences, Simulator frame, Tuner slider | open | GUI (app stream); their data paths are listed above |

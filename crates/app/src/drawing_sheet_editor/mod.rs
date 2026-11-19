@@ -9,7 +9,7 @@ mod tree;
 
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::core::{Call, CommandError, Engine};
+use kelvin_engine::core::{Author, Call, CommandError, Engine, Transaction};
 use kelvin_engine::geom::V2;
 use kelvin_render::sch::DsHandle;
 use rune::{Cx, Drag, El, KeyEvent, Phase, TextEdit, Tx, el, row};
@@ -160,8 +160,17 @@ fn show_page(s: &mut State) {
 
 /// Runs the calls as one transaction by the human author. A refusal shows its message at the row that `row` names.
 fn apply(s: &mut State, calls: Vec<Call>, row: Option<(Tab, &str)>) -> bool {
+    apply_as(s, None, calls, row)
+}
+
+/// `apply` with the name of the history step, when the step is more than the titles of its calls.
+fn apply_as(s: &mut State, label: Option<&str>, calls: Vec<Call>, row: Option<(Tab, &str)>) -> bool {
     let Some(engine) = s.engine.as_mut() else { return false };
-    match engine.apply_batch(&calls) {
+    let result = match label {
+        Some(label) => engine.apply(Transaction { label: label.to_owned(), author: Author::Human, calls }),
+        None => engine.apply_batch(&calls),
+    };
+    match result {
         Ok(applied) if applied.diff.is_empty() => {
             refresh_panels(s);
             false
@@ -196,6 +205,7 @@ fn history(s: &mut State, redo: bool) {
     match applied {
         Some(applied) => {
             s.doc.dirty = true;
+            s.ui.toasts.retain(|t| !t.undo);
             s.toast(if redo { "Redone" } else { "Undone" }, applied.description, false);
             rebuild(s);
         }

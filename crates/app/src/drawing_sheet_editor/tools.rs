@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pagelayout_editor/tools/pl_drawing_tools.cpp (DrawShape, PlaceItem), pagelayout_editor/tools/pl_edit_tool.cpp (Main, moveItem), pagelayout_editor/tools/pl_selection_tool.cpp (selectionContains) and pagelayout_editor/tools/pl_point_editor.cpp (EDIT_POINTS_FACTORY, pinEditedCorner, updateItem).
 
+use kelvin_engine::core::CommandError;
 use kelvin_engine::core::drawing_sheet::{Corners, end_pos, move_end_point_to, move_start_point_to, move_to_iu, new_item, start_pos_iu};
 use kelvin_engine::drawing_sheet::build_draw_items;
 use kelvin_engine::font::geometry::ki_round;
@@ -24,6 +25,8 @@ const CROSS: f64 = 6.0;
 const GRIP_MARGIN: f64 = 20.0;
 /// `drawSheetIUScale.MilsToIU( 1 )`: the smallest side of a rectangle that the point editor leaves.
 const MIN_SIDE_UM: i32 = 25;
+/// The history step of a point drag: one step, though it sets the start and the end.
+const POINT_STEP: &str = "Move drawing sheet item point";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -157,10 +160,6 @@ fn snap(s: &State, point: [f32; 2]) -> V2 {
     let step = if s.ds.as_ref().is_some_and(|ed| ed.tools.free) { IU_PER_UM } else { grid(s) };
     let on = |v: f64| ((v / f64::from(step)).round() * f64::from(step)) as i32;
     V2::new(on(w[0]), on(w[1]))
-}
-
-fn mm(v: i32) -> f64 {
-    f64::from(v) / IU_PER_MM
 }
 
 fn um(v: V2) -> (i32, i32) {
@@ -514,6 +513,7 @@ pub fn start(s: &mut State, kind: Kind) {
     tools.tool = Some(tool);
     tools.dirty = true;
     if kind == Kind::Bitmap {
+        tools.image_path.focused = tools.image_path.text.trim().is_empty();
         load_image(s);
     }
 }
@@ -533,6 +533,7 @@ pub fn load_image(s: &mut State) {
     let tools = &mut editor(s).tools;
     let (pending, error) = match template {
         Ok(pending) => (pending, None),
+        Err(CommandError::Argument { reason, .. }) => (None, Some(reason)),
         Err(error) => (None, Some(error.to_string())),
     };
     tools.image_error = error;
@@ -703,7 +704,9 @@ fn commit_point(s: &mut State, point: usize, at: V2) {
     let corners = corners(s);
     let (start, end) = dragged_ends(item(s, index), corners, point, um(at));
     let set = |name: &str, (x, y): (i32, i32)| call("ds_item.set_point", json!({ "index": index, "point": name, "x": f64::from(x) / 1000.0, "y": f64::from(y) / 1000.0 }));
-    finish(s, vec![set("start", start), set("end", end)]);
+    if !super::apply_as(s, Some(POINT_STEP), vec![set("start", start), set("end", end)], None) {
+        restore(s);
+    }
 }
 
 /// The hint of the running tool, for the tool strip.
@@ -712,14 +715,14 @@ pub fn hint(s: &State) -> Option<String> {
     Some(
         match ed.tools.tool.as_ref()? {
             Tool::Draw { kind: Kind::Line, start: None, .. } => "Click the start of the line",
-            Tool::Draw { kind: Kind::Line, .. } => "Click the end of the line. Esc drops it",
+            Tool::Draw { kind: Kind::Line, .. } => "Click the end of the line, or press Esc to drop it",
             Tool::Draw { start: None, .. } => "Click a corner of the rectangle",
-            Tool::Draw { .. } => "Click the opposite corner. Esc drops it",
+            Tool::Draw { .. } => "Click the opposite corner, or press Esc to drop the rectangle",
             Tool::Place { kind: Kind::Text, .. } => "Click to place the text",
             Tool::Place { pending: None, .. } => "Type the path of a PNG file, then press Enter",
             Tool::Place { .. } => "Click to place the bitmap",
-            Tool::Move { .. } if ed.selected.len() == 1 => "Click to put the item down. Esc puts it back",
-            Tool::Move { .. } => "Click to put the items down. Esc puts them back",
+            Tool::Move { .. } if ed.selected.len() == 1 => "Click to put the item down, or press Esc to put it back",
+            Tool::Move { .. } => "Click to put the items down, or press Esc to put them back",
         }
         .to_owned(),
     )

@@ -124,8 +124,9 @@ pub fn expand_env_substitutions(text: &str, variables: &BTreeMap<String, String>
 }
 
 /// What `PROJECT::TextVarResolver` and the empty title block of a job give the path of `project`: the project name, the
-/// clock, the title block names and the text variables of the project file.
-pub fn project_path_variables(project: &Path) -> BTreeMap<String, String> {
+/// clock, the title block names and the text variables of the project file, after `PROJECT::ApplyTextVars` of the
+/// job's `-D` overrides.
+pub fn project_path_variables(project: &Path, overrides: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut variables = BTreeMap::new();
     let text_variables = std::fs::read_to_string(project.with_extension("kicad_pro"))
         .ok()
@@ -138,6 +139,7 @@ pub fn project_path_variables(project: &Path) -> BTreeMap<String, String> {
             }
         }
     }
+    variables.extend(overrides.iter().map(|(name, value)| (name.clone(), value.clone())));
     let clock = Clock::utc_now();
     let name = project.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     for (key, value) in [

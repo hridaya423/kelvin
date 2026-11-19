@@ -1,0 +1,19 @@
+# board: qa/data/pcbnew/issue10697.kicad_pcb
+(version 1)
+
+(rule "isBlindVia"
+	(constraint assertion "!A.isBlindVia()"))
+
+(rule "isBlindBuriedVia"
+	(constraint assertion "!A.isBlindBuriedVia()"))
+
+(rule "isBuriedVia"
+	(constraint assertion "!A.isBuriedVia()"))
+
+(rule "blind via diameter"
+	(condition "A.isBlindVia()")
+	(constraint via_diameter (min 5mm)))
+
+(rule "blind via annular"
+	(condition "A.isBlindVia()")
+	(constraint annular_width (min 1mm)))

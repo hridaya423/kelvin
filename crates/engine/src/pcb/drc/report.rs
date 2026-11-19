@@ -372,6 +372,12 @@ impl<'a> ReportContext<'a> {
         }
     }
 
+    /// `ResolveItem` and `GetItemDescription( frame, true )` of a marker list: empty for an item that the board does
+    /// not hold.
+    pub fn item_text(&self, uuid: Kiid) -> String {
+        self.lookup(uuid).map(|named| self.description(&named)).unwrap_or_default()
+    }
+
     fn position(&self, named: &Named) -> V2 {
         match named {
             Named::Board => V2::default(),

@@ -1,0 +1,21 @@
+# board: qa/data/pcbnew/issue22316/issue22316.kicad_pcb
+(version 1)
+
+(rule "insideCourtyard"
+	(constraint assertion "!A.insideCourtyard('L101')"))
+
+(rule "insideFrontCourtyard"
+	(constraint assertion "!A.insideFrontCourtyard('L102')"))
+
+(rule "insideBackCourtyard"
+	(constraint assertion "!A.insideBackCourtyard('Q101')"))
+
+(rule "intersectsCourtyard"
+	(condition "A.Type == 'Pad'")
+	(constraint assertion "!A.intersectsCourtyard('R2*')"))
+
+(rule "intersectsFrontCourtyard"
+	(constraint assertion "!A.intersectsFrontCourtyard('L103')"))
+
+(rule "intersectsBackCourtyard"
+	(constraint assertion "!A.intersectsBackCourtyard('R50*')"))

@@ -46,11 +46,13 @@ mod properties_sweep;
 mod pcb_scene;
 mod connectivity;
 mod drc;
+mod drc_rules;
 mod font;
 mod pcb_edit;
 mod pns;
 mod model3d;
 mod hyperlynx;
+mod idf;
 mod render3d;
 mod router;
 mod sim;
@@ -111,6 +113,7 @@ fn main() -> ExitCode {
         ["design-blocks"] => design_blocks::gate(),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
+        ["drc-rules", rest @ ..] => drc_rules::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
         ["pcb-edit-bench", board] => pcb_edit::bench(board),
@@ -123,6 +126,8 @@ fn main() -> ExitCode {
         ["render-cache-compare", rest @ ..] if rest.len() <= 1 => font::render_cache_compare(rest.first().copied()),
         ["hyperlynx-check"] => hyperlynx::check(None),
         ["hyperlynx-check", filter] => hyperlynx::check(Some(filter)),
+        ["idf-check"] => idf::check(None),
+        ["idf-check", filter] => idf::check(Some(filter)),
         ["render3d-compare", rest @ ..] if rest.len() <= 1 => render3d::compare(rest.first().copied()),
         ["render3d-bench", rest @ ..] if rest.len() <= 1 => render3d::bench(rest.first().copied()),
         ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),

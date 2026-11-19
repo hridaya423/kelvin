@@ -15,6 +15,7 @@ pub mod pcb;
 pub mod plot;
 pub mod project;
 pub mod properties;
+pub mod rc_tree;
 pub mod router;
 pub mod sch;
 pub mod settings;

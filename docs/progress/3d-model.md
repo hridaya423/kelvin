@@ -94,7 +94,7 @@ Decisions:
 
 ## Slice 2: HyperLynx export (views lane, 2026-11-19)
 
-State: done in the engine. IDF export is the rest of slice 2.
+State: done in the engine. The IDF export follows below.
 
 - `crates/engine/src/pcb/export/export_hyperlynx.rs`: port of `pcbnew/exporters/export_hyperlynx.cpp` (`HYPERLYNX_EXPORTER::Run`).
 - Query `board.export_hyperlynx` (no arguments): `{ text, errors }`. `text` is the `.hyp` file; `errors` holds the messages
@@ -122,6 +122,51 @@ Decisions and KiCad behaviour kept:
   circle (the file's own rounding), and the gate allows 1e-4 in there. A clamped radius (one arc of VCU118) skips the check.
 - The GUI path passes no reporter, so the exporter writes no pad shape warnings.
 
+## Slice 2: IDFv3 export (views lane, 2026-11-19)
+
+State: done in the engine for every corpus board. Open: footprints with an `.idf` 3D model (below).
+
+- `crates/engine/src/pcb/export/idf_common.rs`: port of `utils/idftools/idf_common.cpp` (`IDF_POINT`, `IDF_SEGMENT`,
+  `IDF_OUTLINE`, `IDF3::GetOutline`, `IDF_DRILL_DATA`) and `CompareToken`.
+- `crates/engine/src/pcb/export/export_idf.rs`: port of `pcbnew/exporters/export_idf.cpp` with the parts of
+  `IDF3_BOARD` (`idf_parser.cpp`) and `BOARD_OUTLINE` (`idf_outlines.cpp`) that the exporter reaches: board outline
+  and cutouts, slots, drilled holes, the `.emn` and `.emp` writers.
+- Query `board.export_idf`: `units` (`mm` or `thou`), `reference_point` (nanometres; default the centre of the board
+  edges, as the dialog without "Set board reference point"), `include_unspecified`, `include_dnp`. It returns
+  `{ emn, emp }`. A failure is KiCad's "IDF Export Failed:" text.
+- Gate `cargo xtask idf-check [filter]`, debug build, at `48630ede`: 304 boards
+  exported in mm and in thou, 3 not parsed by the engine, 0 failed; 604 outline loops and 17,909 drilled holes (mm).
+- Unit tests `pcb::export::export_idf::tests` (2): a hand-traced board with a rectangle outline, a circular cutout, a
+  round PTH drill, an NPTH hole and an oval drill, in mm and in thou.
+
+As for HyperLynx, no KiCad output exists to compare with: KiCad writes IDF only from the board editor's File > Export
+menu. The gate checks each file against the format and the board: the exact header; the record grammar and decimals;
+each loop ends on the same text as its first point; loop 0 runs counterclockwise and every other loop clockwise, by a
+signed area that includes the arc segments; the last loops are the slots (five points, two half circles); the drilled
+holes equal the round drills of the pads (plating and PIN or MTG); the drill is at least 0.3 mm; the `.emp` file is the
+header alone.
+
+KiCad behaviour kept:
+
+- A `gr_rect` on Edge.Cuts is written without the y flip that every other item gets (`idf_export_outline` adds
+  `offY` to `start.y` and `end.y` directly). The bounding box used when the outline does not close is not flipped
+  either.
+- The header date prints `wxDateTime::GetMonth()`, which counts from 0, and pads only the month: 19 November 2026,
+  04:30:00 is `2026/10/19.4:30:0`. The engine has no time zone data, so the time is UTC (as `DateTime` elsewhere).
+- `IDF_DRILL_DATA` writes a drill under 0.3 mm as 0.3 mm. A footprint whose reference and value are empty or `~` owns
+  its holes as `BOARD`; one with an empty reference and a value is `NOREFDES`.
+- An oval drill becomes a board cutout (`AddSlot`); a slot narrower or shorter than 0.001 mm is dropped silently.
+- Loops are written counterclockwise for the board (index 0) and clockwise for cutouts; a loop the other way round is
+  written backwards, and the first point is copied to the last.
+
+Open:
+
+- A footprint whose shown 3D model file ends in `.idf` or `.IDF` would add a component outline (`.ELECTRICAL` in the
+  `.emp` file) and a `.PLACEMENT` section. Reading `.idf` files is not ported: no corpus board has such a model, and
+  KiCad ships none. Kelvin returns an error for such a footprint. KiCad checks the extension of the resolved path and
+  skips a model it cannot find; Kelvin checks the extension of the file name, so it also refuses a missing `.idf` file.
+  A later port can gate the reader on `utils/idftools/idf_examples/test_idf2.emp`, which KiCad wrote.
+
 ## Parity rows
 
 | File | Row | State |
@@ -129,22 +174,22 @@ Decisions and KiCad behaviour kept:
 | 01-cli | `pcb export vrml` | in progress: board and VRML models done (slice 3); STEP models open (slice 4) |
 | 01-cli | `pcb export 3dpdf`, `brep`, `glb`, `ply`, `step`, `stl`, `stpz`, `u3d`, `xao` | open (slice 4) |
 | 02-actions-pcb 169, 14-unassigned 181 | exportVRML | in progress, as the CLI row |
-| 02-actions-pcb 170, 14-unassigned 182 | exportIDF | open (slice 2) |
+| 02-actions-pcb 170, 14-unassigned 182 | exportIDF | partial: the query `board.export_idf`; open: the File > Export entry (app) and `.idf` models |
 | 02-actions-pcb 171 | exportSTEP | open (slice 4) |
 | 02-actions-pcb 173, 14-unassigned 184 | exportHyperlynx | partial: the query `board.export_hyperlynx`; the board editor's File > Export entry is open (app) |
 | 02-actions-pcb 174, 14-unassigned 600 | collect3DModels | open: `EMBEDDED_FILES::AddFile` compresses with libzstd; a byte-equal board file needs the same compressor (a new dependency) |
-| 08-formats 79, 14-unassigned 189 | IDF export | open (slice 2) |
+| 08-formats 79, 14-unassigned 189 | IDF export | partial: `idf-check` 304 boards, 0 failed; open: `.idf` component models |
 | 08-formats 80, 14-unassigned 190 | Hyperlynx export | done: `hyperlynx-check` 304 boards, 0 failed |
 | 08-formats 81, 14-unassigned 191 | VRML export | partial: as the CLI row; gate numbers in slice 3 |
 | 08-formats 83 | STEP and STEPZ export | open (slice 4) |
 | 08-formats 84, 14-unassigned 627 | 3D mesh and CAD exports | open (slice 4) |
-| 11-dialogs 25, 14-unassigned 186 | Export IDFv3 dialog | open (slice 2) |
+| 11-dialogs 25, 14-unassigned 186 | Export IDFv3 dialog | partial: the query takes every setting; open: the dialog (app) |
 | 11-dialogs 27, 28 | Export 3D Model, 3D Export dialogs | open (slice 4) |
 | 11-dialogs 29, 14-unassigned 187 | VRML Export Options dialog | open: the job takes every option; the dialog is the app's |
 | 14-unassigned 619 to 626 | kicad-cli 3D exports | as the 01-cli rows |
 
 ## Remaining
 
-- Slice 2: IDF export (`export_idf.cpp` and `utils/idftools`). kicad-cli has no IDF command, and KiCad's Python module has no IDF function. The gate is a read-back through the ported IDF parser plus the format rules, as for HyperLynx.
+- Slice 2, open: `.idf` component outlines in the IDF export (no corpus board has one); the app's File > Export entries for HyperLynx and IDF and the Export IDFv3 dialog.
 - Slice 3, open: `collect3DModels` (libzstd); STEP substitution of a missing VRML file (slice 4).
 - Slice 4: STEP, BREP, GLB, STL, PLY, XAO, U3D, STPZ exports.

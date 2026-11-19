@@ -779,6 +779,20 @@ fn run_sequence(project: &OracleProject, dir: &Path, rng: &mut Rng, length: usiz
     Ok(sequence)
 }
 
+/// The schematic as the save wrote it: `Engine::open` already ran the load's migrations, and an old-format root makes
+/// `Engine::save` write every screen in the current format, without the legacy instance lists.
+fn as_saved(mut schematic: sch::Schematic) -> sch::Schematic {
+    let root = schematic.top_levels[0].screen;
+    if schematic.screens[root].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION {
+        for loaded in &mut schematic.screens {
+            loaded.screen.version = sch::SEXPR_SCHEMATIC_FILE_VERSION;
+            loaded.screen.legacy_symbol_instances.clear();
+            loaded.screen.legacy_sheet_instances.clear();
+        }
+    }
+    schematic
+}
+
 /// The schematic with each screen's items in the order of its saved file, which is the order that a load gives them.
 /// The port's connectivity visits items in that order where KiCad visits its R-tree, so an edit that appends an item
 /// can break a tie otherwise than a load of the saved file does, in KiCad's editor as well as in the port.
@@ -854,7 +868,7 @@ fn compare_with_kicad(engine: &mut Engine, dir: &Path, top_names: &[String]) -> 
     let schematic = engine.design().schematic();
     let root = schematic.screens[schematic.top_levels[0].screen].file.to_string_lossy().into_owned();
     let project = engine.project.as_ref().map(|project| project.file.clone());
-    let loaded = loaded_from(in_file_order(schematic.clone()), top_names.to_vec(), &schematic.project_name, project, dir.to_path_buf());
+    let loaded = loaded_from(as_saved(in_file_order(schematic.clone())), top_names.to_vec(), &schematic.project_name, project, dir.to_path_buf());
     let port = export_loaded(&loaded, SchNetlistFormat::KicadSexpr)?;
     if let Err(error) = run_kicad(dir, &["sch", "export", "netlist", "--format", "kicadsexpr", "--output", "kicad.net", &root], "netlist.log") {
         return Ok(Some(error));

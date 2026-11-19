@@ -7,7 +7,6 @@ use truck_stepio::r#in::ruststep::ast::{EntityInstance, Name, Parameter, Record}
 
 pub type Rgb = [f64; 3];
 
-/// The colours of a file: the one that a STYLED_ITEM gives an ADVANCED_FACE, and the one that it gives a solid's shell.
 pub struct Colours {
     face: HashMap<u64, Rgb>,
     shell: HashMap<u64, Rgb>,
@@ -108,12 +107,10 @@ impl Colours {
         Colours { face, shell, solid_shells }
     }
 
-    /// The colour of a face: its own, else the one of the shell it belongs to.
     pub fn of_face(&self, face: u64, shell: u64) -> Option<Rgb> {
         self.face.get(&face).or_else(|| self.shell.get(&shell)).copied()
     }
 
-    /// `data.hasSolid`: whether the shell belongs to a MANIFOLD_SOLID_BREP, so that only the outer side is drawn.
     pub fn is_solid(&self, shell: u64) -> bool {
         self.solid_shells.contains(&shell)
     }

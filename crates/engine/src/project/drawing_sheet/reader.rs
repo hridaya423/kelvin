@@ -36,14 +36,12 @@ fn unexpected<T>(list: &List<'_>) -> Result<T> {
 }
 
 impl DrawingSheet {
-    /// Reads a drawing sheet. A file that names no version, such as one that starts with `page_layout`, has version 0.
     pub fn parse(text: &str) -> Result<DrawingSheet> {
         let mut sheet = DrawingSheet::default();
         sheet.file_format_version_at_load = sheet.read_into(text)?;
         Ok(sheet)
     }
 
-    /// `DS_DATA_MODEL::SetPageLayout` with `aAppend`: the items of the file go after the items of the model, and the setup entries that the file names replace those of the model.
     pub fn append(&mut self, text: &str) -> Result<()> {
         self.read_into(text).map(|_| ())
     }
@@ -119,7 +117,6 @@ fn double_arg(list: &List<'_>) -> Result<f64> {
     Ok(numbers(list, 1)?[0])
 }
 
-/// KiCad reads an integer with `atoi`, which stops at the first character that is not part of the number.
 fn int_arg(list: &List<'_>) -> Result<i32> {
     let atom = expect_atoms(list, 1)?[0];
     number(atom)?;
@@ -184,7 +181,6 @@ fn parse_setup(list: &List<'_>, sheet: &mut DrawingSheet) -> Result<()> {
     Ok(())
 }
 
-/// Reads the members that every item kind shares. Returns false when the member is not one of them.
 fn parse_common(entry: &List<'_>, item: &mut DsItem) -> Result<bool> {
     match entry.name() {
         "comment" => item.info = text_arg(entry)?,
@@ -198,7 +194,6 @@ fn parse_common(entry: &List<'_>, item: &mut DsItem) -> Result<bool> {
     Ok(true)
 }
 
-/// The sub-lists of an item, after `skip` leading values. A bare atom among them is an error.
 fn members<'l, 'a>(list: &'l List<'a>, skip: usize) -> Result<impl Iterator<Item = &'l List<'a>>> {
     let rest = &list.args()[skip..];
     if let Some(atom) = rest.iter().find(|node| node.as_atom().is_some()) {
@@ -346,7 +341,6 @@ fn parse_justify(list: &List<'_>, text: &mut DsText) -> Result<()> {
     Ok(())
 }
 
-/// Replaces the `%` format symbols of version 0 files with `${...}` variables. A trailing `%` is dropped.
 fn convert_legacy_variable_refs(text: &str) -> String {
     let mut out = String::new();
     let mut chars = text.chars();
@@ -380,7 +374,6 @@ fn convert_legacy_variable_refs(text: &str) -> String {
     out
 }
 
-/// Port of ConvertToNewOverbarNotation in common/string_utils.cpp.
 fn convert_to_new_overbar_notation(old: &str) -> String {
     if old == "~" {
         return old.to_string();

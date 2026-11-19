@@ -10,7 +10,6 @@ pub fn to_color4d(c: Color) -> Color4d {
     Color4d::new(e(c.r), e(c.g), e(c.b), f64::from(c.a))
 }
 
-/// The schematic colours of a palette: KiCad's two built-in themes, or the cold Kelvin theme on the shell's ground.
 pub fn sheet_colors(palette: LayerPalette, c: &Colors) -> Vec<(i32, Color4d)> {
     match palette {
         LayerPalette::KiCad | LayerPalette::User => default_theme(),

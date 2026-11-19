@@ -26,46 +26,31 @@ use super::sheets::{box_of, join};
 use super::tools::engine_item;
 
 const REPAINT_ZOOM_STEP: f64 = 0.05;
-/// `CROSS_SIZE` of pcbnew/ratsnest/ratsnest_view_item.cpp: the half size of the cross for an edge of zero length.
 const CROSS_SIZE: i32 = 200_000;
-/// `MarkerShapeCorners` of common/marker_base.cpp, in units of the marker scale.
 pub(super) const MARKER_SHAPE: [(i32, i32); 9] = [(0, 0), (8, 1), (4, 3), (13, 8), (9, 9), (8, 13), (3, 4), (1, 8), (0, 0)];
-/// `SCALING_FACTOR` of pcbnew/pcb_marker.cpp: 0.1625 mm.
 const MARKER_SCALE_NM: f64 = 162_500.0;
 const MARKER_LAYERS: [i32; 3] = [LAYER_MARKER_SHADOWS, LAYER_DRC_WARNING, LAYER_DRC_ERROR];
 
-/// The board view: KiCad's board painter as an incremental scene. The board canvas holds the scene; each change hands it
-/// back to the builder for the call.
 pub struct Pcb {
     builder: BoardScene,
     inputs: Inputs,
     highlighted: Vec<(ItemId, Emphasis)>,
-    /// The items that a preview hides (`PNS_KICAD_IFACE::HideItem`).
     hidden: Vec<ItemId>,
     ratsnest: LayerId,
     edges: Vec<UnconnectedEdge>,
-    /// The scene layers of `MARKER_LAYERS`.
     marker_layers: [LayerId; 3],
     markers: Vec<(V2, Severity)>,
     marker_shapes: Vec<Handle>,
-    /// The box that zoom-to-fit frames: the board outline, else everything drawn.
     pub extent: (V2, V2),
-    /// Each footprint's `GetBoundingBox( false )` and `GetBoundingBox( true )` in board coordinates, as `FOOTPRINT`
-    /// caches them.
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
-    /// Each id that a selection can hold, with its place in board order and the painted items that it lights.
     picks: HashMap<Kiid, (usize, Vec<ItemId>)>,
 }
 
-/// What the board view takes from connectivity: the pads and vias without copper on their unconnected layers, and the
-/// ratsnest.
 pub struct Connected {
     inputs: Inputs,
     edges: Vec<UnconnectedEdge>,
 }
 
-/// Builds connectivity on a copy of the board, as `BOARD::BuildConnectivity` builds it after a load, on its own thread;
-/// `waker` wakes the window when it is ready.
 pub fn spawn_connectivity(mut board: Board, waker: Option<Waker>) -> Receiver<Connected> {
     let (send, result) = channel();
     std::thread::Builder::new()
@@ -86,7 +71,6 @@ pub fn spawn_connectivity(mut board: Board, waker: Option<Waker>) -> Receiver<Co
 }
 
 impl Pcb {
-    /// Builds the scene for a canvas of `viewport` points that shows the whole board, before connectivity is known.
     pub fn new(board: &Board, view: ViewOptions, viewport: [f64; 2], margin: f64) -> (Pcb, Scene) {
         let inputs = Inputs::default();
         let outline = outline_box(board);
@@ -114,16 +98,11 @@ impl Pcb {
         (pcb, scene)
     }
 
-    /// Shows `markers`, the DRC violations with their severity, instead of the ones before.
     pub fn mark(&mut self, scene: &mut Scene, markers: Vec<(V2, Severity)>) {
         self.markers = markers;
         self.draw_markers(scene);
     }
 
-    /// `PCB_PAINTER::draw( PCB_MARKER* )`: the marker shape filled on its severity's layer and stroked on the shadow
-    /// layer, at the scale that `PCB_MARKER::SetZoom( 1 / sqrt( zoom ) )` gives it. A marker whose colour layer is
-    /// hidden is not drawn. The painter has no case for `LAYER_DRC_EXCLUSION`, so an excluded marker draws only its
-    /// shadow.
     fn draw_markers(&mut self, scene: &mut Scene) {
         for handle in self.marker_shapes.drain(..) {
             scene.remove(handle);
@@ -153,13 +132,11 @@ impl Pcb {
         }
     }
 
-    /// A board point as the scene draws it: mirrored about the y axis while the board view is flipped.
     pub(super) fn side(&self) -> impl Fn(V2) -> V2 + use<> {
         let flipped = self.builder.view().flipped;
         move |p: V2| if flipped { V2::new(-p.x, p.y) } else { p }
     }
 
-    /// Paints the pads and vias that lose copper on unconnected layers again, and draws the ratsnest.
     pub fn connect(&mut self, scene: &mut Scene, board: &Board, connected: Connected) {
         self.inputs = connected.inputs;
         let stripped: HashSet<Kiid> = self.inputs.unconnected.iter().map(|&(uuid, _)| uuid).collect();
@@ -180,8 +157,6 @@ impl Pcb {
         }
     }
 
-    /// Runs `change` on the builder with the canvas scene inside it, then lights the selection again, because a repaint
-    /// gives an item new primitives.
     fn with(&mut self, scene: &mut Scene, change: impl FnOnce(&mut BoardScene, &Inputs)) {
         std::mem::swap(scene, &mut self.builder.scene);
         change(&mut self.builder, &self.inputs);
@@ -194,7 +169,6 @@ impl Pcb {
         std::mem::swap(scene, &mut self.builder.scene);
     }
 
-    /// Paints the items whose level of detail changes at the new zoom, once the zoom has moved far enough to matter.
     pub fn set_zoom(&mut self, scene: &mut Scene, board: &Board, points_per_nm: f64) -> bool {
         if (points_per_nm / self.builder.pixels_per_nm()).ln().abs() < REPAINT_ZOOM_STEP {
             return false;
@@ -224,7 +198,6 @@ impl Pcb {
         }
     }
 
-    /// The layers panel's options: hidden objects, per-type opacity, and how inactive layers draw.
     pub fn appear(&mut self, scene: &mut Scene, board: &Board, hidden: &HashSet<i32>, opacity: Opacities, mode: HighContrastMode) {
         self.with(scene, |b, inputs| {
             let visibility = Visibility { hidden_elements: hidden.clone(), ..b.view().visibility.clone() };
@@ -238,7 +211,6 @@ impl Pcb {
         self.draw_markers(scene);
     }
 
-    /// `PCB_BASE_FRAME::SetDisplayOptions` with `m_FlipBoardView` changed: the scene and the ratsnest drawn mirrored.
     pub fn flip(&mut self, scene: &mut Scene, board: &Board, flipped: bool) {
         let view = ViewOptions { flipped, ..self.builder.view().clone() };
         let dim = scene.dim_normal;
@@ -253,7 +225,6 @@ impl Pcb {
         scene.build_hit_index();
     }
 
-    /// `FOOTPRINT::GetBoundingBox( include_text )` of footprint `f`, in scene coordinates.
     pub fn footprint_box(&self, f: usize, include_text: bool) -> Option<(V2, V2)> {
         let (body, all) = self.footprint_boxes[f];
         let b = if include_text { all } else { body }?;
@@ -272,7 +243,6 @@ impl Pcb {
         self.builder.settings().layer_color(layer)
     }
 
-    /// Whether the view shows the element layer `layer`, such as `LAYER_FOOTPRINTS_BK`.
     pub fn element_visible(&self, layer: i32) -> bool {
         self.builder.view().visibility.is_view_layer_visible(layer)
     }
@@ -285,7 +255,6 @@ impl Pcb {
         self.builder.handles(item)
     }
 
-    /// What `of` gives for the smallest item, among those it gives a value for, whose primitives pass within `slop`.
     fn smallest_at<T>(&self, scene: &Scene, at: V2, slop: i32, of: impl Fn(ItemId) -> Option<T>) -> Option<T> {
         let mut items: Vec<ItemId> = scene.hit_test(at, slop).into_iter().filter_map(|(h, _)| self.builder.item_of(h)).collect();
         items.sort();
@@ -300,7 +269,6 @@ impl Pcb {
             .map(|(_, value)| value)
     }
 
-    /// The painted items that a selection of `id` lights.
     pub fn painted(&self, id: &Kiid) -> &[ItemId] {
         self.picks.get(id).map_or(&[], |(_, items)| items)
     }
@@ -313,25 +281,20 @@ impl Pcb {
         self.picked(ids).filter_map(|item| box_of(scene, self.builder.handles(item))).reduce(join)
     }
 
-    /// The ids among `ids` that name items on the board, in board order.
     pub fn on_board(&self, ids: &HashSet<Kiid>) -> Vec<Kiid> {
         let mut found: Vec<(usize, Kiid)> = ids.iter().filter_map(|&id| Some((self.picks.get(&id)?.0, id))).collect();
         found.sort_unstable();
         found.into_iter().map(|(_, id)| id).collect()
     }
 
-    /// The net under `at`: the net of the smallest pad, track, via, or zone whose primitives pass within `slop`.
     pub fn net_at(&self, scene: &Scene, board: &Board, at: V2, slop: i32) -> Option<i32> {
         self.smallest_at(scene, at, slop, |item| net_of(board, item).filter(|&n| n > 0))
     }
 
-    /// The box around the items of net `code`.
     pub fn net_bounds(&self, scene: &Scene, board: &Board, code: i32) -> Option<(V2, V2)> {
         board_items(board).into_iter().filter(|&item| net_of(board, item) == Some(code)).filter_map(|item| box_of(scene, self.builder.handles(item))).reduce(join)
     }
 
-    /// Selected items and the items of the highlighted net draw bright and the rest dims; with neither, everything draws
-    /// as usual. The zones of the highlighted net keep their colour, so that a plane does not turn into a pale slab.
     pub fn emphasize(&mut self, scene: &mut Scene, board: &Board, selected: &HashSet<Kiid>, net: Option<i32>) {
         let mut lit: Vec<(ItemId, Emphasis)> = self.picked(selected).map(|item| (item, Emphasis::Highlight)).collect();
         if net.is_some() {
@@ -349,8 +312,6 @@ impl Pcb {
         scene.dim_normal = any;
     }
 
-    /// `PNS_KICAD_IFACE::HideItem`: the items of `ids` draw with no opacity, and the items that an earlier call hid draw
-    /// again.
     pub fn hide(&mut self, scene: &mut Scene, ids: &[Kiid]) {
         let hidden: Vec<ItemId> = ids.iter().flat_map(|id| self.painted(id).to_vec()).collect();
         let shown = std::mem::replace(&mut self.hidden, hidden);
@@ -362,21 +323,17 @@ impl Pcb {
     }
 }
 
-/// The colour and visibility of a view layer that the app draws on the board scene: the ratsnest (the colour of a net
-/// without its own) and the markers.
 fn view_layer_style(builder: &BoardScene, layer: i32) -> LayerStyle {
     let c = builder.settings().layer_color(layer);
     let visible = builder.view().visibility.is_view_layer_visible(layer);
     LayerStyle { color: [c.r as f32, c.g as f32, c.b as f32], opacity: c.a as f32, visible }
 }
 
-/// The view layers that the app draws above the board items: the ratsnest, then `MARKER_LAYERS`.
 fn add_view_layers(builder: &BoardScene, scene: &mut Scene) -> (LayerId, [LayerId; 3]) {
     let ratsnest = scene.add_layer(view_layer_style(builder, LAYER_RATSNEST));
     (ratsnest, MARKER_LAYERS.map(|layer| scene.add_layer(view_layer_style(builder, layer))))
 }
 
-/// One line of the static ratsnest, or `drawCross` where the two ends meet.
 fn draw_ratsnest_edge(scene: &mut Scene, layer: LayerId, a: V2, b: V2) {
     if a == b {
         let (d, e) = (V2::new(CROSS_SIZE, CROSS_SIZE), V2::new(CROSS_SIZE, -CROSS_SIZE));
@@ -387,7 +344,6 @@ fn draw_ratsnest_edge(scene: &mut Scene, layer: LayerId, a: V2, b: V2) {
     }
 }
 
-/// The net of a pad, track, via, or zone.
 fn net_of(board: &Board, item: ItemId) -> Option<i32> {
     match item {
         ItemId::Track(i) => Some(match &board.tracks[i] {
@@ -401,7 +357,6 @@ fn net_of(board: &Board, item: ItemId) -> Option<i32> {
     }
 }
 
-/// The uuid of a via or a pad: the items whose copper connectivity can remove from a layer.
 fn flashed(board: &Board, item: ItemId) -> Option<Kiid> {
     match item {
         ItemId::Track(i) => match &board.tracks[i] {
@@ -413,7 +368,6 @@ fn flashed(board: &Board, item: ItemId) -> Option<Kiid> {
     }
 }
 
-/// The id that selecting `item` selects.
 fn owner(board: &Board, item: ItemId) -> Option<Kiid> {
     match item {
         ItemId::Track(i) => Some(board.tracks[i].uuid()),
@@ -427,8 +381,6 @@ fn owner(board: &Board, item: ItemId) -> Option<Kiid> {
     }
 }
 
-/// The ids that select each painted item, its own and that of the footprint that owns it, in `on_board`'s order: the
-/// footprints, drawings, tracks, zones and points, then the footprint children.
 fn picks(board: &Board) -> HashMap<Kiid, (usize, Vec<ItemId>)> {
     let mut picks: HashMap<Kiid, (usize, Vec<ItemId>)> = HashMap::new();
     let mut add = |id: Kiid, item: Option<ItemId>| {
@@ -457,7 +409,6 @@ fn outline_box(board: &Board) -> Option<(V2, V2)> {
     board_outline_loops(board, board.design.max_error).into_iter().flatten().map(|p| (p, p)).reduce(join)
 }
 
-/// The board layers that the layer rows show.
 pub fn visible_layers(rows: &[LayerRow]) -> Lset {
     Lset::of(&rows.iter().filter(|l| l.visible).map(|l| PcbLayerId(i32::from(l.id.0))).collect::<Vec<_>>())
 }

@@ -20,14 +20,12 @@ pub const NO_DRILL_SHAPE: i32 = 0;
 pub const SMALL_DRILL_SHAPE: i32 = 1;
 pub const FULL_DRILL_SHAPE: i32 = 2;
 
-/// `DXF_OUTLINE_MODE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DxfOutlineMode {
     Sketch,
     Filled,
 }
 
-/// `PCB_PLOT_PARAMS`. The fields after `legacy_plot_via_on_mask_layer` are not in the board file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlotParams {
     pub layer_selection: Lset,
@@ -168,18 +166,15 @@ impl PlotParams {
         };
     }
 
-    /// `PCB_PLOT_PARAMS::SetGerberPrecision`: only 5 or 6 digits.
     pub fn set_gerber_precision(&mut self, precision: i32) {
         self.gerber_precision = if precision == GBR_DEFAULT_PRECISION - 1 { precision } else { GBR_DEFAULT_PRECISION };
     }
 
-    /// `PCB_PLOT_PARAMS::SetSvgPrecision`.
     pub fn set_svg_precision(&mut self, precision: i32) {
         self.svg_precision = precision.clamp(SVG_PRECISION_MIN, SVG_PRECISION_MAX);
     }
 }
 
-/// `s_legacyLayerIdMap`: the layer numbering before 20240819.
 fn legacy_layer(legacy: u32) -> PcbLayerId {
     match legacy {
         0 => F_CU,
@@ -209,7 +204,6 @@ fn legacy_layer(legacy: u32) -> PcbLayerId {
 }
 
 impl Parser<'_> {
-    /// `PCB_PLOT_PARAMS_PARSER::Parse`: the current token is `pcbplotparams`; consumes its closing parenthesis.
     pub fn parse_plot_params(&mut self) -> Result<PlotParams> {
         let mut params = PlotParams::default();
         loop {
@@ -306,7 +300,6 @@ impl Parser<'_> {
         }
     }
 
-    /// The hex text of a layer selection. `find_first_of( "0x" ) == 0` accepts any text that starts with `0` or `x`.
     fn plot_hex_mask(&self) -> Result<Option<Lset>> {
         let text = self.lx.text();
         if !text.starts_with(['0', 'x']) {

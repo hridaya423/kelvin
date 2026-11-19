@@ -16,7 +16,6 @@ pub const PFX_MEGA: i32 = 6;
 pub const PFX_GIGA: i32 = 9;
 pub const PFX_TERA: i32 = 12;
 
-/// `SPICE_VALUE_FORMAT`: the precision and range of a value shown in the simulator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpiceValueFormat {
     pub precision: i32,
@@ -24,7 +23,6 @@ pub struct SpiceValueFormat {
 }
 
 impl SpiceValueFormat {
-    /// `SPICE_VALUE_FORMAT::FromString`.
     pub fn from_string(text: &str) -> SpiceValueFormat {
         let mut chars = text.chars();
         match chars.next() {
@@ -33,12 +31,10 @@ impl SpiceValueFormat {
         }
     }
 
-    /// `SPICE_VALUE_FORMAT::ToString`.
     pub fn to_format_string(&self) -> String {
         format!("{}{}", self.precision.clamp(0, 9), self.range)
     }
 
-    /// `SPICE_VALUE_FORMAT::UpdateUnits`.
     pub fn update_units(&mut self, units: &str) {
         let first = self.range.chars().next().unwrap_or('\0');
         if first == '~' || parse_si_prefix(first) != PFX_NONE {
@@ -49,7 +45,6 @@ impl SpiceValueFormat {
     }
 }
 
-/// `SPICE_VALUE`: a value in SPICE notation, kept as a base and a unit prefix exponent.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SpiceValue {
     base: f64,
@@ -102,7 +97,6 @@ fn si_prefix(prefix: i32) -> &'static str {
     }
 }
 
-/// `SPICE_VALUE::ParseSIPrefix`.
 pub fn parse_si_prefix(c: char) -> i32 {
     match c {
         'f' => PFX_FEMTO,
@@ -118,7 +112,6 @@ pub fn parse_si_prefix(c: char) -> i32 {
     }
 }
 
-/// `SPICE_VALUE::StripZeros`.
 pub fn strip_zeros(text: &mut String) {
     if text.contains(',') || text.contains('.') {
         while text.ends_with('0') {
@@ -134,7 +127,6 @@ fn is_c_space(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r')
 }
 
-/// `sscanf( aString, "%lf%7s", ... )` for decimal numbers: the number, and the next word cut to 7 bytes.
 fn scan_number_and_units(text: &str) -> (Option<f64>, String) {
     let s = text.as_bytes();
     let mut at = 0;
@@ -191,7 +183,6 @@ impl SpiceValue {
         value
     }
 
-    /// `SPICE_VALUE( const wxString& )`: parses a value such as `100n` or `10.5 Meg`.
     pub fn parse(text: &str) -> SpiceValue {
         let mut value = SpiceValue::default();
         if text.is_empty() {
@@ -224,7 +215,6 @@ impl SpiceValue {
         value
     }
 
-    /// `SPICE_VALUE::Normalize`.
     pub fn normalize(&mut self) {
         while self.base.abs() >= 1000.0 {
             if self.prefix == PFX_TERA {
@@ -242,13 +232,11 @@ impl SpiceValue {
         }
     }
 
-    /// `SPICE_VALUE::ToNormalizedDouble`: the base and its SPICE prefix.
     pub fn to_normalized_double(&mut self) -> (f64, &'static str) {
         self.normalize();
         (self.base, spice_prefix(self.prefix))
     }
 
-    /// `SPICE_VALUE::ToDouble`.
     pub fn to_double(&self) -> f64 {
         let mut res = self.base;
         if self.prefix != PFX_NONE {
@@ -257,14 +245,12 @@ impl SpiceValue {
         res
     }
 
-    /// `SPICE_VALUE::ToString()`.
     pub fn to_plain_string(&self) -> String {
         let mut res = format!("{:.3}", self.to_double());
         strip_zeros(&mut res);
         res
     }
 
-    /// `SPICE_VALUE::ToString( const SPICE_VALUE_FORMAT& )`.
     pub fn to_formatted_string(&mut self, format: &SpiceValueFormat) -> String {
         let mut range = format.range.clone();
         if range.ends_with('°') {
@@ -299,14 +285,12 @@ impl SpiceValue {
         res + &range
     }
 
-    /// `SPICE_VALUE::ToSpiceString`.
     pub fn to_spice_string(&self) -> String {
         let mut res = format_g(self.base);
         strip_zeros(&mut res);
         res + spice_prefix(self.prefix)
     }
 
-    /// `SPICE_VALUE::ToOrigString`.
     pub fn to_orig_string(&self) -> String {
         if self.spice_str { self.to_spice_string() } else { self.to_plain_string() }
     }

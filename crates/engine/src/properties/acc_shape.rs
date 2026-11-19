@@ -71,7 +71,6 @@ fn to_sch_color(color: Rgba) -> Color {
     Color { r: color.r, g: color.g, b: color.b, a: color.a }
 }
 
-/// `EDA_SHAPE::GetLineStyle`: a default style reads as solid.
 fn pcb_style_value(style: PcbStyle) -> i32 {
     if style == PcbStyle::Default { PcbStyle::Solid as i32 } else { style as i32 }
 }
@@ -106,7 +105,6 @@ fn sch_style_from(value: i32) -> SchStyle {
     }
 }
 
-/// `UI_FILL_MODE`: none, solid, hatch, reverse hatch, cross-hatch.
 fn pcb_fill_value(fill: PcbFill) -> i32 {
     match fill {
         PcbFill::NoFill => 0,
@@ -127,7 +125,6 @@ fn sch_fill_value(fill: SchFillType) -> i32 {
     }
 }
 
-/// The attributes of an `EDA_SHAPE` that the properties read.
 #[derive(Clone, Copy)]
 struct Geo {
     kind: Kind,
@@ -194,7 +191,6 @@ enum FillMut<'a> {
     Sch(&'a mut SchFill),
 }
 
-/// Mutable access to the attributes that the properties write.
 struct GeoMut<'a> {
     kind: Kind,
     start: &'a mut V2,
@@ -248,7 +244,6 @@ fn geo_mut<'a>(item: &'a mut ItemMut) -> GeoMut<'a> {
 }
 
 impl GeoMut<'_> {
-    /// `EDA_SHAPE::SetCornerRadius`.
     fn set_corner_radius(&mut self, radius: i32) {
         let width = (self.end.x - self.start.x).abs();
         let height = (self.end.y - self.start.y).abs();
@@ -259,7 +254,6 @@ impl GeoMut<'_> {
         }
     }
 
-    /// `EDA_SHAPE::SetArcAngle`, which is `SetArcAngleAndEnd( aAngle, true )`.
     fn set_arc_angle(&mut self, degrees: f64) {
         let Some(center) = self.arc_center.as_deref().copied() else { return };
         let mut angle = EdaAngle(degrees);
@@ -294,7 +288,6 @@ impl GeoMut<'_> {
         }
     }
 
-    /// `EDA_SHAPE::SetFillModeProp`; a solid fill is `SCH_SHAPE::SetFilled( true )`, which depends on whether the shape belongs to a symbol.
     fn set_fill(&mut self, value: i32, in_symbol: bool) {
         match &mut self.fill {
             FillMut::Pcb { fill, .. } => {
@@ -327,7 +320,6 @@ impl GeoMut<'_> {
     }
 }
 
-/// `EDA_SHAPE::GetRadius`.
 fn radius(geo: &Geo) -> i32 {
     let (dx, dy) = match geo.kind {
         Kind::Arc => (f64::from(geo.start.x) - f64::from(geo.arc_center.x), f64::from(geo.start.y) - f64::from(geo.arc_center.y)),
@@ -349,7 +341,6 @@ fn arc_angle(item: &ItemRef) -> f64 {
     }
 }
 
-/// The validator of "Corner Radius".
 pub fn corner_radius_validator(_: &Cx, item: &ItemRef, value: &Value) -> Result<(), PropError> {
     let Value::Int(radius) = value else { return Ok(()) };
     let geo = geo(item);

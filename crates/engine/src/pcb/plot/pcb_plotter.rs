@@ -27,11 +27,8 @@ use super::params::{DxfOutlineMode, PlotParams, FULL_DRILL_SHAPE, NO_DRILL_SHAPE
 use super::pcbplot::build_plot_file_name;
 use super::start::{setup_plotter_new_pdf_page, start_plot_board, PlotPage};
 
-/// KiCad's `PlotJobToPlotOpts` casts a `JOB_FP_EXPORT_SVG` to `JOB_EXPORT_PCB_SVG` and reads `m_precision` from
-/// the bytes of `m_libraryPath`. The clamped value that `kicad-cli fp export svg` writes is this one.
 const FP_SVG_PRECISION: i32 = 6;
 
-/// The `JOB_EXPORT_PCB_PLOT` subclasses that `PlotJobToPlotOpts` reads.
 pub enum PlotJob<'j> {
     Gerber(&'j ExportPcbGerbers),
     Svg(&'j ExportPcbSvg),
@@ -75,7 +72,6 @@ impl PlotJob<'_> {
     }
 }
 
-/// The optional `LAYER`, `SHEETNAME` and `SHEETPATH` overrides of `PCB_PLOTTER::Plot`.
 #[derive(Default)]
 pub struct PlotNames<'s> {
     pub layer_name: Option<&'s str>,
@@ -104,7 +100,6 @@ fn scale_to_selection(scale: f64) -> i32 {
     }
 }
 
-/// The colour theme part of `PlotJobToPlotOpts`: an empty name means the PCB editor's theme.
 fn plot_color_settings(theme: &str, black_and_white: bool, reporter: &mut Reporter) -> ColorSettings {
     let settings_dir = user_settings_dir();
     let mut theme = theme.to_string();
@@ -123,7 +118,6 @@ fn plot_color_settings(theme: &str, black_and_white: bool, reporter: &mut Report
     colors.values.clone()
 }
 
-/// `PCB_PLOTTER::PlotJobToPlotOpts`. `layers` and `common_layers` are the job's resolved layer sequences.
 pub fn plot_job_to_plot_opts(opts: &mut PlotParams, job: &PlotJob, layers: &[PcbLayerId], common_layers: &[PcbLayerId], reporter: &mut Reporter) {
     let plot = job.plot();
     let scale = match job {
@@ -208,7 +202,6 @@ pub fn plot_job_to_plot_opts(opts: &mut PlotParams, job: &PlotJob, layers: &[Pcb
     opts.output_directory = job.base().output_path.clone();
 }
 
-/// `PCB_PLOTTER::getPlotSequence`.
 pub fn get_plot_sequence(layer_to_plot: PcbLayerId, plot_with_all_layers_seq: &[PcbLayerId]) -> Vec<PcbLayerId> {
     let mut plot_sequence = vec![layer_to_plot];
     for &layer in plot_with_all_layers_seq {
@@ -219,8 +212,6 @@ pub fn get_plot_sequence(layer_to_plot: PcbLayerId, plot_with_all_layers_seq: &[
     plot_sequence
 }
 
-/// `PCB_PLOTTER::Plot` for the SVG, DXF, PDF and PostScript jobs. The Gerber job has its own loop, so the Gerber
-/// job file and the Protel extensions of this function are not ported.
 pub fn plot(
     loaded: &mut LoadedBoard,
     variant: &str,

@@ -20,7 +20,6 @@ fn type_must_be(what: &str, json: &Value) -> IoError {
     IoError(format!("[json.exception.type_error.302] type must be {what}, but is {}", type_name(json)))
 }
 
-/// `json::at( size_type )`.
 pub fn at(json: &Value, index: usize) -> Result<&Value, IoError> {
     match json {
         Value::Array(items) => {
@@ -30,7 +29,6 @@ pub fn at(json: &Value, index: usize) -> Result<&Value, IoError> {
     }
 }
 
-/// `json::at( key )`.
 pub fn key<'a>(json: &'a Value, name: &str) -> Result<&'a Value, IoError> {
     match json {
         Value::Object(map) => map.get(name).ok_or_else(|| IoError(format!("[json.exception.out_of_range.403] key '{name}' not found"))),
@@ -38,7 +36,6 @@ pub fn key<'a>(json: &'a Value, name: &str) -> Result<&'a Value, IoError> {
     }
 }
 
-/// `json::size`.
 pub fn size(json: &Value) -> usize {
     match json {
         Value::Null => 0,
@@ -48,7 +45,6 @@ pub fn size(json: &Value) -> usize {
     }
 }
 
-/// `json::get<double>()`.
 pub fn double(json: &Value) -> Result<f64, IoError> {
     match json {
         Value::Number(number) => Ok(number.as_f64().unwrap_or(0.0)),
@@ -57,7 +53,6 @@ pub fn double(json: &Value) -> Result<f64, IoError> {
     }
 }
 
-/// `json::get<int>()`: a floating-point value truncates.
 pub fn int(json: &Value) -> Result<i32, IoError> {
     match json {
         Value::Number(number) => Ok(match number.as_i64() {
@@ -69,7 +64,6 @@ pub fn int(json: &Value) -> Result<i32, IoError> {
     }
 }
 
-/// `json::get<bool>()`.
 pub fn boolean(json: &Value) -> Result<bool, IoError> {
     match json {
         Value::Bool(flag) => Ok(*flag),
@@ -77,7 +71,6 @@ pub fn boolean(json: &Value) -> Result<bool, IoError> {
     }
 }
 
-/// `json::get<wxString>()`.
 pub fn string(json: &Value) -> Result<String, IoError> {
     match json {
         Value::String(text) => Ok(text.clone()),

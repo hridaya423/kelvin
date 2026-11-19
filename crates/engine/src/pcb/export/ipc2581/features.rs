@@ -22,7 +22,6 @@ use super::step::circle_shape;
 use super::xml::NodeId;
 use super::{AuxLayerType, HoleItem, Ipc2581Writer};
 
-/// A board item that `generateLayerFeatures` sorts into a layer and a net.
 #[derive(Debug, Clone, Copy)]
 enum Feature {
     Track(usize),
@@ -339,7 +338,6 @@ impl Ipc2581Writer<'_> {
         }
     }
 
-    /// The `add_text` lambda of `generateLayerFeatures` for a `PCB_TEXTBOX`.
     fn add_feature_textbox(&mut self, layer_node: NodeId, fi: Option<usize>, textbox: &TextBox) {
         let board = self.board;
         let fp = fi.map(|i| &board.footprints[i]);

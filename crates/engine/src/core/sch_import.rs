@@ -94,8 +94,6 @@ pub(super) const SHEET_ADD_FROM_FILE: CommandDef = CommandDef {
 pub(super) const NESTED_BLOCK: &str = "Design blocks with nested sheets are not supported.";
 const NESTED_FILE: &str = "The file has hierarchical sheets; importing a schematic with sheets is not supported.";
 
-/// What `LoadSheetFromFile` loads: a file that Import Sheet or Draw Sheet from File names, or a design block's
-/// schematic, which skips the library checks.
 #[derive(Clone, Copy)]
 pub(super) enum Source<'a> {
     File { continue_load: bool },
@@ -111,7 +109,6 @@ impl Source<'_> {
     }
 }
 
-/// `wxFileName( name ).GetName()`: the last path part without its extension.
 pub(super) fn file_stem(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     match base.rfind('.') {
@@ -129,7 +126,6 @@ fn question(message: &str) -> CommandError {
     CommandError::Refused(format!("{message}\n\nDo you wish to continue? (continue_load true)"))
 }
 
-/// The sheet path that the placement works on: the page that `page` names, else the first sheet of the document.
 pub(super) fn current_path(design: &Design, doc: DocId, page: Option<&str>) -> Result<KiidPath, CommandError> {
     let DocId::Screen(screen) = doc else { unreachable!("a schematic document") };
     let mut paths = design.schematic().hierarchy.iter().filter(|path| path.screen == screen);
@@ -144,12 +140,6 @@ fn read_schematic(file: &Path) -> Result<String, CommandError> {
     std::fs::read_to_string(file).map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", file.display())))
 }
 
-/// `LoadSheetFromFile` of a file without sheets: the screen as `LoadSchematicFile` reads `text` from `file`, after the
-/// checks, the questions and the library table updates, with `UpdateSymbolInstanceData` and `MigrateSimModels`
-/// applied. `current` is the sheet path that the frame shows. `contents` is true when the file is loaded on its own to
-/// be appended (Import Sheet), so that its root sheet takes the file's uuid and the legacy symbol instances apply; a
-/// sheet drawn from a file loads into the new sheet, whose uuid no legacy instance path holds, and skips the library
-/// checks.
 fn load_sheet_from_file(commit: &mut Commit, file: &Path, text: &str, current: &KiidPath, source: Source, contents: bool) -> Result<Screen, CommandError> {
     let screen =
         crate::sch::parse_schematic(text).map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", file.display())))?;
@@ -217,8 +207,6 @@ fn load_sheet_from_file(commit: &mut Commit, file: &Path, text: &str, current: &
     Ok(loaded.screens.swap_remove(0).screen)
 }
 
-/// The library checks of `LoadSheetFromFile` for a file that the project does not hold: the questions about
-/// libraries that may be missing, and the rows of the file's own project table that the project's table gets.
 fn check_libraries(commit: &mut Commit, file: &Path, names: &[String], continue_load: bool) -> Result<(), CommandError> {
     let design = commit.design();
     let has_library = |name: &str| design.library_manager.row(LibraryKind::Symbol, name).is_ok();
@@ -315,7 +303,6 @@ fn check_libraries(commit: &mut Commit, file: &Path, names: &[String], continue_
     Ok(())
 }
 
-/// `designBlockAnchor`: the top-left connection point of the items, else the top-left item position.
 fn design_block_anchor(items: &[SchItem], screen: &Screen) -> Option<V2> {
     let keep_top_left = |best: &mut Option<V2>, candidate: V2| {
         if best.is_none_or(|best| candidate.y < best.y || (candidate.y == best.y && candidate.x < best.x)) {
@@ -335,9 +322,6 @@ fn design_block_anchor(items: &[SchItem], screen: &Screen) -> Option<V2> {
     connection.or(position)
 }
 
-/// `ReplaceDuplicateTimeStamps` for the appended items: an item whose uuid the document or an earlier appended item
-/// holds gets a random one. The groups of the file follow the new uuids, and a pin or sheet pin that collides gets a
-/// new uuid too, which the engine's one-owner rule for identifiers needs.
 fn replace_duplicate_ids(items: &mut [SchItem], taken: &BTreeSet<Kiid>) {
     let mut used = taken.clone();
     let mut renamed: BTreeMap<Kiid, Kiid> = BTreeMap::new();
@@ -373,8 +357,6 @@ fn replace_duplicate_ids(items: &mut [SchItem], taken: &BTreeSet<Kiid>) {
     }
 }
 
-/// The annotation after a placement: the new symbols numbered with reset, the non-power ones when `non_power`, the
-/// power ones when `power`.
 pub(super) fn annotate_placed(commit: &mut Commit, doc: DocId, current: &KiidPath, selected: &[Kiid], non_power: bool, power: bool) -> Result<(), CommandError> {
     let document = commit.design().name(doc);
     let page = commit.design().schematic().hierarchy.iter().find(|path| path.path == *current).map(|path| path.page_number.clone());
@@ -390,8 +372,6 @@ pub(super) fn annotate_placed(commit: &mut Commit, doc: DocId, current: &KiidPat
     Ok(())
 }
 
-/// `placeSheetContents` of `SCH_DRAWING_TOOLS::ImportSheet`: the file's items appended to the placement's screen,
-/// moved to `at`, grouped, and annotated.
 pub(super) fn place_contents(commit: &mut Commit, file: &Path, placement: &Placement, source: Source) -> Result<(), CommandError> {
     let doc = placement.doc;
     let current = current_path(commit.design(), doc, placement.page.as_deref())?;
@@ -460,7 +440,6 @@ pub(super) fn place_contents(commit: &mut Commit, file: &Path, placement: &Place
     }
 }
 
-/// A sheet that `DrawSheet` draws for Draw Sheet from File or from Design Block.
 pub(super) struct FileSheet<'a> {
     pub doc: DocId,
     pub page: Option<&'a str>,
@@ -472,8 +451,6 @@ pub(super) struct FileSheet<'a> {
     pub fields: &'a [(String, String)],
 }
 
-/// `DrawSheet` for a sheet copied from a file: `ChangeSheetFile` copies the file next to the document and
-/// `LoadSheetFromFile` loads the copy as the sheet's screen. Returns the sheet and the current sheet path.
 pub(super) fn draw_sheet_from_file(commit: &mut Commit, sheet: &FileSheet, source: Source) -> Result<(Kiid, KiidPath), CommandError> {
     let doc = sheet.doc;
     let DocId::Screen(parent) = doc else {

@@ -53,7 +53,6 @@ fn dxf_line_type(style: LineStyle) -> &'static str {
     }
 }
 
-/// `formatCoord`: 16 decimals without the trailing zeros.
 fn format_coord(value: f64) -> String {
     let text = format!("{value:.16}");
     text.trim_end_matches('0').to_string()
@@ -63,7 +62,6 @@ fn to_v2i(v: V2D) -> V2 {
     V2::new(clamp_to_i32(v.x), clamp_to_i32(v.y))
 }
 
-/// `DXF_PLOTTER::FindNearestLegacyColor`.
 pub fn find_nearest_legacy_color(r: i32, g: i32, b: i32) -> usize {
     let mut nearest = 0;
     let mut nearest_distance = i32::MAX;
@@ -97,7 +95,6 @@ pub struct DxfPlotter {
     layout_dict_handle: String,
     plot_style_name_dict_handle: String,
     plot_style_normal_handle: String,
-    /// `m_layersToExport`: board layers and their names. Empty for a schematic.
     pub layers_to_export: Vec<(i32, String)>,
 }
 
@@ -145,7 +142,6 @@ impl DxfPlotter {
         self.plot_units
     }
 
-    /// `DXF_PLOTTER::GetCurrentLayerName`.
     pub fn current_layer_name(&self, mode: DxfLayerOutputMode, layer_id: Option<i32>) -> String {
         let actual_layer_id = layer_id.unwrap_or(self.base.layer);
         match mode {
@@ -261,7 +257,6 @@ impl DxfPlotter {
         self.base.write(&s);
     }
 
-    /// `DXF_PLOTTER::plotOneLineOfText`: a TEXT entity.
     fn plot_one_line_of_text(&mut self, pos: V2, color: &Color4d, text: &str, attributes: &TextAttributes) {
         let origin_dev = self.base.user_to_device_coordinates(pos);
         self.set_color(color);
@@ -347,7 +342,6 @@ impl Default for DxfPlotter {
     }
 }
 
-/// `containsNonAsciiChars`: a character above 255.
 fn contains_non_ascii_chars(text: &str) -> bool {
     text.encode_utf16().any(|ch| ch > 255)
 }

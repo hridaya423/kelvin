@@ -22,7 +22,6 @@ fn days_in_month_for_year(month: i32, year: i32) -> i32 {
     DAYS_IN_MONTH[(month - 1) as usize]
 }
 
-/// `DATE_UTILS::DaysToYmd`.
 pub fn days_to_ymd(days_since_epoch: i32) -> (i32, i32, i32) {
     let mut year = EPOCH_YEAR;
     let mut remaining = days_since_epoch;
@@ -45,7 +44,6 @@ pub fn days_to_ymd(days_since_epoch: i32) -> (i32, i32, i32) {
     (year, month, remaining + 1)
 }
 
-/// `DATE_UTILS::YmdToDays`.
 pub fn ymd_to_days(year: i32, month: i32, day: i32) -> i32 {
     let mut total = 0;
     if year >= EPOCH_YEAR {
@@ -63,7 +61,6 @@ pub fn ymd_to_days(year: i32, month: i32, day: i32) -> i32 {
     total + day - 1
 }
 
-/// `std::stoi`: leading white space, an optional sign, then at least one digit; the rest is ignored.
 fn stoi(text: &str) -> Option<i32> {
     let text = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
     let (sign, digits) = match text.as_bytes().first() {
@@ -79,7 +76,6 @@ fn stoi(text: &str) -> Option<i32> {
     i32::try_from(sign * value).ok()
 }
 
-/// `DATE_UTILS::ParseDate`.
 pub fn parse_date(text: &str) -> Option<i32> {
     let has = |marker: &str| text.contains(marker);
     let mut parts: Vec<i32> = Vec::new();
@@ -133,7 +129,6 @@ pub fn parse_date(text: &str) -> Option<i32> {
     Some(ymd_to_days(year, month, day))
 }
 
-/// `DATE_UTILS::FormatDate`.
 pub fn format_date(days_since_epoch: i32, format: &str) -> String {
     let (year, month, day) = days_to_ymd(days_since_epoch);
     match format {
@@ -149,7 +144,6 @@ pub fn format_date(days_since_epoch: i32, format: &str) -> String {
     }
 }
 
-/// `DATE_UTILS::GetWeekdayName`.
 pub fn weekday_name(days_since_epoch: i32) -> String {
     let mut weekday = (days_since_epoch + 3) % 7;
     if weekday < 0 {
@@ -162,17 +156,14 @@ fn unix_now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
-/// `DATE_UTILS::GetCurrentDays`.
 pub fn current_days() -> i32 {
     (unix_now() / (24 * 3600)) as i32
 }
 
-/// `DATE_UTILS::GetCurrentTimestamp`.
 pub fn current_timestamp() -> f64 {
     unix_now() as f64
 }
 
-/// `DATE_UTILS::FormatTime`. The local time is UTC, as for every clock of the engine.
 pub fn format_time(seconds_since_epoch: f64, format: &str) -> String {
     let seconds = (seconds_since_epoch as i64).rem_euclid(86_400);
     let (hour, min, sec) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
@@ -201,7 +192,6 @@ const E192: [u16; 192] = [
     887, 898, 909, 920, 931, 942, 953, 965, 976, 988,
 ];
 
-/// `ESERIES_UTILS::parseSeriesString`.
 fn parse_series(series: &str) -> Option<usize> {
     Some(match series {
         "E3" | "e3" => 3,
@@ -215,12 +205,10 @@ fn parse_series(series: &str) -> Option<usize> {
     })
 }
 
-/// `ESERIES_UTILS::getSeriesValue`.
 fn series_value(series: usize, index: usize) -> u16 {
     if series <= 24 { E24[index * (24 / series)] } else { E192[index * (192 / series)] }
 }
 
-/// The decade and the value scaled to 100..999 of the E-series searches.
 fn normalize(value: f64) -> (i32, f64) {
     let decade = value.log10().floor() as i32;
     (decade, value / 10f64.powf(decade as f64) * 100.0)
@@ -230,7 +218,6 @@ fn scale(value: u16, decade: i32) -> f64 {
     (value as f64 / 100.0) * 10f64.powf(decade as f64)
 }
 
-/// `ESERIES_UTILS::FindNearest`.
 pub fn find_nearest(value: f64, series: &str) -> Option<f64> {
     let series = parse_series(series)?;
     if value <= 0.0 {
@@ -250,7 +237,6 @@ pub fn find_nearest(value: f64, series: &str) -> Option<f64> {
     Some(scale(nearest, decade))
 }
 
-/// `ESERIES_UTILS::FindUp`.
 pub fn find_up(value: f64, series: &str) -> Option<f64> {
     let series = parse_series(series)?;
     if value <= 0.0 {
@@ -266,7 +252,6 @@ pub fn find_up(value: f64, series: &str) -> Option<f64> {
     Some(scale(series_value(series, 0), decade + 1))
 }
 
-/// `ESERIES_UTILS::FindDown`.
 pub fn find_down(value: f64, series: &str) -> Option<f64> {
     let series = parse_series(series)?;
     if value <= 0.0 {

@@ -14,8 +14,6 @@ use crate::sch::symbol::Symbol;
 
 use super::connection::escape_net_name;
 
-/// One `SCH_SHEET_PATH` of the hierarchy. `chain[k]` is the sheet item, as (parent screen, item index), of the
-/// `k + 1`-th level; the top-level sheet has no item.
 #[derive(Debug, Clone)]
 pub struct SheetInfo {
     pub path: KiidPath,
@@ -25,11 +23,9 @@ pub struct SheetInfo {
     pub page_number: String,
 }
 
-/// The loaded schematic with the information the connection graph and the netlist read from it.
 pub struct Design<'a> {
     pub schematic: &'a Schematic,
     pub sheets: Vec<SheetInfo>,
-    /// The name of each top-level sheet, as `LoadSchematic` sets it.
     pub top_names: Vec<String>,
     pub text_vars: BTreeMap<String, String>,
     pub subpart_id_separator: u32,
@@ -86,7 +82,6 @@ impl<'a> Design<'a> {
         }
     }
 
-    /// `SCH_SHEET_PATH::Last()` as a sheet item; `None` for a top-level sheet.
     pub fn last_sheet(&self, sheet: usize) -> Option<&'a Sheet> {
         self.sheets[sheet].chain.last().map(|&(screen, index)| self.sheet_item(screen, index))
     }
@@ -95,7 +90,6 @@ impl<'a> Design<'a> {
         *self.sheets[sheet].path.0.last().expect("a sheet path is never empty")
     }
 
-    /// The sheet path one level down through the sheet item `(screen, index)`.
     pub fn child_sheet(&self, sheet: usize, sheet_item: (usize, usize)) -> Option<usize> {
         let uuid = self.sheet_item(sheet_item.0, sheet_item.1).uuid;
         let parent = &self.sheets[sheet].path.0;
@@ -120,7 +114,6 @@ impl<'a> Design<'a> {
         self.field_shown_text(self.sheet_item(screen, index).name(), sheet)
     }
 
-    /// `SCH_SHEET_PATH::PathHumanReadable` with the short root name.
     pub fn path_human_readable(&self, sheet: usize, strip_trailing_separator: bool, escape_sheet_names: bool) -> String {
         let mut s = String::from("/");
         let levels = self.sheets[sheet].path.0.len();
@@ -136,7 +129,6 @@ impl<'a> Design<'a> {
         s
     }
 
-    /// `SCH_SHEET_PATH::PathAsString`: the identifiers below the top-level sheet.
     pub fn path_as_string(&self, sheet: usize) -> String {
         let mut s = String::from("/");
         for uuid in self.sheets[sheet].path.0.iter().skip(1) {
@@ -166,12 +158,10 @@ impl<'a> Design<'a> {
         self.sheets_on_path(sheet).any(|s| s.dnp)
     }
 
-    /// `SCH_SYMBOL::GetUnitSelection`.
     pub fn unit_selection(&self, symbol: &Symbol, sheet: usize) -> i32 {
         symbol.instance(&self.sheets[sheet].path).map_or(symbol.unit, |instance| instance.unit)
     }
 
-    /// `SCH_SYMBOL::GetRef`.
     pub fn symbol_ref(&self, screen: usize, symbol: &Symbol, sheet: usize, include_unit: bool) -> String {
         let mut sub_ref = String::new();
         let mut reference = String::new();
@@ -191,7 +181,6 @@ impl<'a> Design<'a> {
         reference
     }
 
-    /// `SCH_SYMBOL::SubReference`.
     pub fn sub_reference(&self, screen: usize, symbol: &Symbol, unit: i32, add_separator: bool) -> String {
         if let Some(name) = self.lib_symbol(screen, symbol).and_then(|lib| lib.unit_display_names.get(&unit)).filter(|n| !n.is_empty()) {
             let mut sub = String::new();
@@ -216,7 +205,6 @@ impl<'a> Design<'a> {
         sub
     }
 
-    /// `SCH_SYMBOL::GetValue( true, aPath, false )`.
     pub fn symbol_value(&self, screen: usize, symbol: &Symbol, sheet: usize) -> String {
         let value = symbol.fields.iter().find(|f| f.id == FieldId::Value).map(|f| f.text.text.as_str()).unwrap_or("");
         self.symbol_text(screen, symbol, value, sheet, 0)
@@ -231,7 +219,6 @@ impl<'a> Design<'a> {
     }
 }
 
-/// `LIB_SYMBOL::LetterSubReference`.
 pub fn letter_sub_reference(unit: i32, initial: u32) -> String {
     let mut unit = unit;
     let mut suffix = String::new();
@@ -246,7 +233,6 @@ pub fn letter_sub_reference(unit: i32, initial: u32) -> String {
     suffix
 }
 
-/// `UTIL::GetRefDesPrefix`.
 pub fn ref_des_prefix(reference: &str) -> &str {
     reference.trim_end_matches(|c: char| c == '?' || c.is_ascii_digit())
 }

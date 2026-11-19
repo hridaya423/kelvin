@@ -11,7 +11,6 @@ use super::padstack::{is_back_layer, is_front_layer, PadShape};
 use super::units::ki_round;
 
 impl Pad {
-    /// `PAD::GetSolderMaskExpansion`.
     pub fn solder_mask_expansion(&self, board: &Board, footprint: Option<&Footprint>, layer: PcbLayerId) -> i32 {
         if !self.padstack.layer_set.and(Lset::all_cu()).any() {
             return 0;
@@ -35,7 +34,6 @@ impl Pad {
         margin
     }
 
-    /// `PAD::GetSolderPasteMargin`.
     pub fn solder_paste_margin(&self, board: &Board, footprint: Option<&Footprint>, layer: PcbLayerId) -> V2 {
         if !self.padstack.layer_set.and(Lset::all_cu()).any() {
             return V2::ZERO;

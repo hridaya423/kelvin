@@ -34,7 +34,6 @@ pub(super) const COPY_AS_TEXT: QueryDef = QueryDef {
     run: copy_as_text,
 };
 
-/// `wxJoin( itemTexts, '\n', '\0' )` of the trimmed texts that are not empty.
 fn joined(texts: impl Iterator<Item = String>) -> String {
     texts.map(|text| text.trim().to_string()).filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n")
 }
@@ -58,7 +57,6 @@ fn copy_as_text(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     Ok(json!({ "text": text }))
 }
 
-/// `GetSchItemAsText` of a draw item of a library symbol: a text resolves the symbol's own fields.
 fn lib_item_text(symbol: &LibSymbol, item: &LibItem) -> String {
     let shown = |raw: &str| restore_escaped_markers(&lib_symbol_text(symbol, &unescape_string(raw), 0));
     match item {
@@ -69,7 +67,6 @@ fn lib_item_text(symbol: &LibSymbol, item: &LibItem) -> String {
     }
 }
 
-/// `GetSchItemAsText` of each schematic id: an item, a pin of a symbol, a pin of a sheet, or a cell of a table.
 fn schematic_texts(engine: &Engine, ids: &[Kiid]) -> Result<Vec<String>, CommandError> {
     let design = engine.design();
     let mut texts = Vec::new();

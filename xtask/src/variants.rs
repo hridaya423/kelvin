@@ -28,26 +28,19 @@ const NETLIST_FORMATS: [(&str, &str); 6] =
 
 const UNKNOWN_VARIANT: &str = "NoSuchVariant";
 
-/// Projects without variants; the gate gives them variants with Kelvin's commands, saves them, and compares on the
-/// saved files.
 const SCRIPTED: [&str; 3] =
     ["demos/complex_hierarchy/complex_hierarchy.kicad_pro", "demos/pic_programmer/pic_programmer.kicad_pro", "demos/ecc83/ecc83-pp.kicad_pro"];
 
-/// How the output of one command is compared.
 #[derive(Clone, Copy)]
 enum Output {
-    /// A text file; the date and tool lines are masked.
     Text,
-    /// A directory of files of this extension, compared as `plot-compare` does.
     Dir(&'static str),
 }
 
 struct Case {
     name: String,
-    /// The `kicad-cli` arguments after the program name; `{out}` is the output path and `{in}` the input file.
     args: Vec<String>,
     output: Output,
-    /// The stream whose merge brings Kelvin's half of this command; such a case is counted apart.
     pending: Option<&'static str>,
 }
 
@@ -59,7 +52,6 @@ fn slug(variant: &str) -> String {
     if variant.is_empty() { "default".to_string() } else { variant.replace(|c: char| !c.is_ascii_alphanumeric(), "_") }
 }
 
-/// Copies the project directory once into the private work tree, where both programs read it.
 fn work_copy(relative: &str) -> Result<PathBuf, String> {
     copy_into("work", relative)
 }
@@ -85,7 +77,6 @@ fn copy_into(tree: &str, relative: &str) -> Result<PathBuf, String> {
     Ok(work_dir.join(Path::new(relative).file_name().expect("a corpus path names a file")))
 }
 
-/// The scripted copy of a demo project: variants made with Kelvin's commands and saved, once.
 fn scripted_copy(project: &str) -> Result<(PathBuf, PathBuf), String> {
     let project_file = copy_into("scripted", project)?;
     let marker = project_file.with_file_name(".scripted");
@@ -107,8 +98,6 @@ fn call(command: &str, args: Value) -> Call {
     Call { command: command.to_string(), args }
 }
 
-/// Two schematic variants and one board variant over the first symbols of each sheet path, the first sheet, and the
-/// first footprints.
 fn script(engine: &Engine) -> Vec<Call> {
     let design = engine.design();
     let mut calls = vec![
@@ -228,7 +217,6 @@ fn expand(args: &[String], input: &Path, out: &Path) -> Vec<String> {
     args.iter().map(|arg| arg.replace("{in}", &input).replace("{out}", &out)).collect()
 }
 
-/// Runs `kicad-cli` for a case once and keeps its exit code; `None` when it ran out of time.
 fn oracle(case: &Case, input: &Path, dir: &Path) -> Result<Option<i32>, String> {
     let status_file = dir.join(".status");
     if let Ok(status) = fs::read_to_string(&status_file) {
@@ -263,7 +251,6 @@ fn oracle(case: &Case, input: &Path, dir: &Path) -> Result<Option<i32>, String> 
     Ok(code)
 }
 
-/// Every file below `dir`, by its path relative to `dir`, without the status file.
 fn outputs(dir: &Path) -> Vec<String> {
     let mut found = Vec::new();
     let mut pending = vec![dir.to_path_buf()];
@@ -281,8 +268,6 @@ fn outputs(dir: &Path) -> Vec<String> {
     found
 }
 
-/// The allegro exporter of `kicad-cli` also writes one device file per part type into `devices/`; the netlist port
-/// writes the netlist alone, and the netlist stream owns the device files.
 const ALLEGRO_DEVICES: &str = "devices/";
 
 fn read_text(dir: &Path, name: &str) -> String {
@@ -320,7 +305,6 @@ struct Tally {
     pending_different: Vec<String>,
 }
 
-/// The variant names of a schematic or a board, with the default variant and a name that the design lacks.
 fn schematic_variants(input: &Path) -> Vec<String> {
     let mut names = vec![String::new()];
     if let Ok(loaded) = kelvin_engine::sch::eeschema_helpers::load_schematic(input) {
@@ -339,8 +323,6 @@ fn board_variants(input: &Path) -> Vec<String> {
     names
 }
 
-/// `cargo xtask variants [filter]`: each `kicad-cli` command that takes `--variant`, on the corpus projects that hold
-/// design variants, against `kelvin` with the same arguments on the same private copy.
 pub fn compare(args: &[&str]) -> ExitCode {
     let filter = args.first().copied();
     let mut tally = Tally::default();

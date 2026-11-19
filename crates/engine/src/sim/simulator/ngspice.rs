@@ -12,7 +12,6 @@ use crate::sim::SimError;
 use super::SimType;
 use super::raw::{Data, RawPlot, read_raw};
 
-/// `NGSPICE_COMPATIBILITY_MODE`, the project setting `schematic.ngspice.model_mode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompatibilityMode {
     UserConfig,
@@ -29,7 +28,6 @@ impl CompatibilityMode {
         [UserConfig, Ngspice, Pspice, Ltspice, LtPspice, Hspice].get(usize::try_from(value).ok()?).copied()
     }
 
-    /// `NGSPICE::GetSettingCommands`.
     pub fn setting_commands(self) -> Vec<String> {
         let command = match self {
             CompatibilityMode::UserConfig => return Vec::new(),
@@ -43,33 +41,27 @@ impl CompatibilityMode {
     }
 }
 
-/// The ngspice console program.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ngspice {
     pub executable: PathBuf,
 }
 
-/// One batch run: commands before the circuit loads, the circuit, commands after it loads, the analysis, and
-/// commands after the analysis.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Session {
     pub before: Vec<String>,
     pub netlist: String,
     pub after_load: Vec<String>,
     pub after_run: Vec<String>,
-    /// The directory for the code models' input files (`ngCM_Input_Path`); the run's working directory.
     pub input_dir: Option<PathBuf>,
     pub timeout: Option<Duration>,
 }
 
-/// One ngspice plot with its name (`tran1`, `ac2`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plot {
     pub name: String,
     pub raw: RawPlot,
 }
 
-/// What a run leaves: the console text, every plot, and the current plot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimResults {
     pub log: String,
@@ -83,7 +75,6 @@ const PLOT_MARK: &str = "KELVIN_PLOT ";
 static RUN_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 impl Ngspice {
-    /// The program that `KELVIN_NGSPICE` names, else `ngspice_con` or `ngspice` on the path.
     pub fn locate() -> Result<Ngspice, SimError> {
         if let Some(path) = std::env::var_os("KELVIN_NGSPICE") {
             let executable = PathBuf::from(path);
@@ -101,7 +92,6 @@ impl Ngspice {
             .ok_or_else(|| SimError("ngspice not found: set KELVIN_NGSPICE or put ngspice on the path".to_string()))
     }
 
-    /// Runs one session in a private directory under the system temporary directory and deletes it afterwards.
     pub fn run(&self, session: &Session) -> Result<SimResults, SimError> {
         let run = RUN_COUNTER.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("kelvin-sim-{}-{run}", std::process::id()));
@@ -150,7 +140,6 @@ impl Ngspice {
     }
 }
 
-/// `NGSPICE::LoadNetlist` hands ngspice one line per `std::getline`.
 fn normalise_lines(netlist: &str) -> String {
     let mut text = String::new();
     for line in netlist.lines() {
@@ -160,13 +149,10 @@ fn normalise_lines(netlist: &str) -> String {
     text
 }
 
-/// A path as a word of an ngspice command, which takes no quotes and no white space.
 fn command_word(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-/// The control script: KiCad's start-up commands (`init_dll`), the session's commands around `source` and `run`,
-/// then every plot appended to the raw file with its name on the console.
 fn control_script(session: &Session, circuit: &Path, raw: &Path) -> String {
     let mut lines = vec!["* kelvin".to_string(), ".control".to_string()];
     lines.extend(["set noaskquit", "set nomoremode", "set filetype=binary"].map(str::to_string));
@@ -188,7 +174,6 @@ fn control_script(session: &Session, circuit: &Path, raw: &Path) -> String {
     lines.join("\n") + "\n"
 }
 
-/// Splits the console text at the markers and pairs each written plot with its name.
 fn collect_results(text: &str, raw_plots: Vec<RawPlot>) -> SimResults {
     let mut log = String::new();
     let mut current_plot = String::new();
@@ -219,7 +204,6 @@ fn collect_results(text: &str, raw_plots: Vec<RawPlot>) -> SimResults {
     SimResults { log, plots, current_plot }
 }
 
-/// ngspice's lookup of a vector name in a plot: without case, with `v(x)` for node `x` and `i(x)` for `x#branch`.
 fn find_vector<'p>(plot: &'p RawPlot, name: &str) -> Option<&'p Data> {
     let lower = name.to_lowercase();
     let inner = |prefix: &str| lower.strip_prefix(prefix).and_then(|rest| rest.strip_suffix(')')).map(str::to_string);
@@ -236,12 +220,10 @@ impl SimResults {
         self.plot(&self.current_plot).map(|plot| &plot.raw)
     }
 
-    /// `NGSPICE::CurrentPlotName`.
     pub fn current_plot_name(&self) -> &str {
         &self.current_plot
     }
 
-    /// `NGSPICE::AllVectors`: the vectors of the current plot.
     pub fn all_vectors(&self) -> Vec<String> {
         self.current().map(|plot| plot.vectors.iter().map(|v| v.name.clone()).collect()).unwrap_or_default()
     }
@@ -258,32 +240,26 @@ impl SimResults {
         }
     }
 
-    /// `NGSPICE::GetComplexVector`.
     pub fn get_complex_vector(&self, name: &str, max_len: Option<usize>) -> Vec<(f64, f64)> {
         self.values(name, max_len, |v| (v, 0.0), |re, im| Some((re, im)))
     }
 
-    /// `NGSPICE::GetRealVector`.
     pub fn get_real_vector(&self, name: &str, max_len: Option<usize>) -> Vec<f64> {
         self.values(name, max_len, |v| v, |re, _| Some(re))
     }
 
-    /// `NGSPICE::GetImaginaryVector`: empty for a real vector.
     pub fn get_imaginary_vector(&self, name: &str, max_len: Option<usize>) -> Vec<f64> {
         self.values(name, max_len, |_| None, |_, im| Some(Some(im))).into_iter().flatten().collect()
     }
 
-    /// `NGSPICE::GetGainVector`.
     pub fn get_gain_vector(&self, name: &str, max_len: Option<usize>) -> Vec<f64> {
         self.values(name, max_len, |v| v, |re, im| Some(re.hypot(im)))
     }
 
-    /// `NGSPICE::GetPhaseVector`.
     pub fn get_phase_vector(&self, name: &str, max_len: Option<usize>) -> Vec<f64> {
         self.values(name, max_len, |_| 0.0, |re, im| Some(im.atan2(re)))
     }
 
-    /// `NGSPICE::GetXAxis`.
     pub fn get_x_axis(&self, sim_type: SimType) -> String {
         match sim_type {
             SimType::Ac | SimType::Sp | SimType::Noise | SimType::Fft => "frequency".to_string(),

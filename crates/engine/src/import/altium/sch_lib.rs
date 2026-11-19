@@ -30,18 +30,15 @@ fn io_error(message: &str) -> AltiumError {
     AltiumError(message.to_string())
 }
 
-/// A `std::out_of_range` or `std::runtime_error` thrown inside the library load: `ensureLoadedLibrary` wraps it.
 fn std_error(message: &str) -> AltiumError {
     AltiumError(format!("Error parsing Altium library: {message}"))
 }
 
-/// `SCH_IO::CanReadLibrary` for the extensions of `GetLibraryDesc`, then `checkFileHeader`.
 pub fn can_read_library(path: &Path) -> bool {
     let has_extension = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("schlib") || ext.eq_ignore_ascii_case("intlib"));
     has_extension && check_file_header(path)
 }
 
-/// `checkFileHeader`: a compound file header or the ASCII header tag.
 pub fn check_file_header(path: &Path) -> bool {
     let Ok(bytes) = std::fs::read(path) else { return false };
     const COMPOUND_FILE_HEADER: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
@@ -53,7 +50,6 @@ pub fn check_file_header(path: &Path) -> bool {
     first_line.starts_with(b"|HEADER=")
 }
 
-/// `ALTIUM_BINARY_READER`: little-endian reads that throw when the data ends.
 struct BinaryReader<'a> {
     data: &'a [u8],
     position: usize,
@@ -95,7 +91,6 @@ impl<'a> BinaryReader<'a> {
         self.take(length)
     }
 
-    /// `ALTIUM_COMPRESSED_READER::ReadCompressedString`: the identifier and the inflated data.
     fn read_compressed_string(&mut self) -> Result<(i32, Vec<u8>), AltiumError> {
         if self.read_byte()? != 0xD0 {
             return Err(std_error("ALTIUM_COMPRESSED_READER: invalid compressed string"));
@@ -113,7 +108,6 @@ struct SymbolPinFrac {
     len_frac: i32,
 }
 
-/// `CASE_INSENSITIVE_MAP<LIB_SYMBOL*>`: a map ordered by `wxString::CmpNoCase`.
 #[derive(Default)]
 pub struct CaseInsensitiveMap {
     entries: Vec<(String, LibSymbol)>,
@@ -124,7 +118,6 @@ impl CaseInsensitiveMap {
         self.entries.binary_search_by(|(existing, _)| cmp_no_case(existing, key))
     }
 
-    /// `operator[] =`: the value of an equal key is replaced, the key stays.
     fn set(&mut self, key: String, value: LibSymbol) {
         match self.position(&key) {
             Ok(at) => self.entries[at].1 = value,
@@ -132,7 +125,6 @@ impl CaseInsensitiveMap {
         }
     }
 
-    /// `insert`: an equal key keeps its value.
     fn insert(&mut self, key: String, value: LibSymbol) {
         if let Err(at) = self.position(&key) {
             self.entries.insert(at, (key, value));
@@ -144,12 +136,9 @@ impl CaseInsensitiveMap {
     }
 }
 
-/// `std::vector<int>` of `ParseLibHeader`: the font sizes, which index from font 1. `MilsToIU` takes an `int`, so
-/// the size in mils truncates.
 type FontSizes = Vec<i32>;
 
 impl SchLoader<'_> {
-    /// `ParseLibHeader`.
     fn parse_lib_header(&mut self, file: &AltiumCompoundFile) -> Result<FontSizes, AltiumError> {
         let Some(entry) = file.find_stream(&["FileHeader"])? else { return Err(io_error("FileHeader not found")) };
         let mut reader = AltiumBinaryParser::from_stream(file, &entry)?;
@@ -181,7 +170,6 @@ impl SchLoader<'_> {
         Ok(font_sizes)
     }
 
-    /// `ParseLibComponent`.
     fn parse_lib_component(&mut self, properties: &Props) -> Vec<LibSymbol> {
         let elem = AschSymbol::new(properties);
         let mut symbols = Vec::new();
@@ -203,7 +191,6 @@ impl SchLoader<'_> {
         symbols
     }
 
-    /// The `parse_binary_pin_frac` lambda over the whole `PinFrac` stream.
     fn read_pin_fracs(file: &AltiumCompoundFile, stream: &crate::import::altium::compound_file_reader::CfbEntry) -> Result<Vec<(i32, SymbolPinFrac)>, AltiumError> {
         let mut reader = AltiumBinaryParser::from_stream(file, stream)?;
         let mut fracs = Vec::new();
@@ -234,7 +221,6 @@ impl SchLoader<'_> {
         Ok(fracs)
     }
 
-    /// The binary pin lambda `handleBinaryPinLambda` of `ParseLibFile`.
     fn binary_pin_properties(binary: &[u8], pin_fracs: &[(i32, SymbolPinFrac)], pin_index: i32) -> Result<Props, AltiumError> {
         let mut result = Props::new();
         let mut reader = BinaryReader::new(binary);
@@ -273,7 +259,6 @@ impl SchLoader<'_> {
         Ok(result)
     }
 
-    /// `ParseLibFile`.
     fn parse_lib_file(&mut self, file: &AltiumCompoundFile) -> Result<CaseInsensitiveMap, AltiumError> {
         let mut ret = CaseInsensitiveMap::default();
         let font_sizes = self.parse_lib_header(file)?;
@@ -377,7 +362,6 @@ impl SchLoader<'_> {
         Ok(ret)
     }
 
-    /// `ensureLoadedLibrary` without a cached copy.
     pub fn ensure_loaded_library(&mut self, library_path: &Path) -> Result<CaseInsensitiveMap, AltiumError> {
         self.lib_name = library_path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         let extension = library_path.extension().map(|ext| ext.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -406,7 +390,6 @@ impl SchLoader<'_> {
     }
 }
 
-/// `SCH_IO_ALTIUM::EnumerateSymbolLib` without properties: the symbols in cache order.
 pub fn enumerate_symbol_lib(library_path: &Path, log: &mut WxLog) -> Result<Vec<LibSymbol>, String> {
     let mut loader = SchLoader::new(log);
     loader.ensure_loaded_library(library_path).map(CaseInsensitiveMap::into_symbols).map_err(|error| error.0)

@@ -47,12 +47,10 @@ fn hidden_text_size() -> V2 {
     V2::new(mm_to_iu(0.5), mm_to_iu(0.5))
 }
 
-/// `PCB_IO_EASYEDA_PARSER::ScaleSize`.
 pub fn scale_size(value: f64) -> f64 {
     f64::from(ki_round((value * 254000.0) / 100.0)) * 100.0
 }
 
-/// `PCB_IO_EASYEDA_PARSER::LayerToKi`.
 pub fn layer_to_ki(layer: &str) -> PcbLayerId {
     match wx_atoi(layer) {
         1 => F_CU,
@@ -82,7 +80,6 @@ fn user_layer(n: i32) -> PcbLayerId {
     PcbLayerId(USER_1.0 + 2 * (n - 1))
 }
 
-/// `RotatePoint( double*, double*, EDA_ANGLE )`.
 fn rotate_point_d(x: &mut f64, y: &mut f64, angle: EdaAngle) {
     let angle = angle.normalized();
     let (px, py) = (*x, *y);
@@ -106,14 +103,12 @@ fn iu_to_mm(value: f64) -> f64 {
     value / 1_000_000.0
 }
 
-/// `EasyEdaToKiCadLibID`.
 fn easyeda_to_kicad_lib_id(lib_name: &str, lib_reference: &str) -> LibId {
     let lib_reference = escape_string(lib_reference, EscapeContext::LibId);
     let key = if lib_name.is_empty() { lib_reference } else { format!("{lib_name}:{lib_reference}") };
     LibId::parse(&key)
 }
 
-/// The container that `ParseToBoardItemContainer` fills, with the board that owns the nets.
 pub enum Container<'a> {
     Board(&'a mut Board),
     Footprint(&'a mut Footprint, Option<&'a mut Board>),
@@ -142,7 +137,6 @@ impl Container<'_> {
         self.board().map_or(32, |board| board.copper_layer_count)
     }
 
-    /// `getOrAddNetItem`: the code of the net, 0 for no net.
     fn net(&mut self, name: &str) -> i32 {
         let Some(board) = self.board() else { return 0 };
         if name.is_empty() {
@@ -185,8 +179,6 @@ fn set_filled(shape: &mut Shape, filled: bool) {
     shape.base.fill = if filled { FillType::FilledShape } else { FillType::NoFill };
 }
 
-/// Iterating a json value: the elements of an array, the values of an object, nothing for null, the value itself
-/// otherwise.
 fn json_iter(value: &Value) -> Vec<&Value> {
     match value {
         Value::Array(items) => items.iter().collect(),
@@ -210,14 +202,12 @@ fn set_zone_layer(zone: &mut Zone, layer: PcbLayerId) {
     zone.set_layer_set(Lset::of(&[layer]));
 }
 
-/// `ZONE::Outline()->AddPolygon`: the file keeps the first polygon only.
 fn add_zone_polygon(zone: &mut Zone, polygon: &[ShapeLineChain]) {
     if zone.outline.is_empty() {
         zone.outline = polygon.iter().map(line_chain).collect();
     }
 }
 
-/// `ZONE::SetFilledPolysList`: the file keeps each outline.
 fn set_filled_polys(zone: &mut Zone, layer: PcbLayerId, fill: &ShapePolySet) {
     let entry = zone.fills.entry(layer).or_default();
     entry.outlines = (0..fill.outline_count()).map(|index| line_chain(fill.coutline(index))).collect();
@@ -245,8 +235,6 @@ impl PcbParser {
         }
     }
 
-    /// `KIFONT::FONT::GetFont`: the first request of an outline font runs `FindFont`, whose report goes to the
-    /// `LOAD_INFO_REPORTER` that `LoadBoard` scopes.
     fn get_font(&mut self, name: &str) {
         if name.starts_with(KICAD_FONT_NAME) || self.loaded_fonts.iter().any(|loaded| loaded == name) {
             return;
@@ -271,8 +259,6 @@ impl PcbParser {
         Ok(V2::new(ki_round(self.rel_x(x)?), ki_round(self.rel_y(y)?)))
     }
 
-    /// `ParseLineChains` converted to a `SHAPE_POLY_SET` through its `POLYGON` constructor: one polygon, its first
-    /// chain the outline and the others holes.
     fn parse_polygon(&self, data: &str, max_error: i32) -> Result<Vec<ShapeLineChain>, IoError> {
         self.base.parse_line_chains(data, max_error, true)
     }
@@ -617,7 +603,6 @@ impl PcbParser {
         Ok(())
     }
 
-    /// The `M` and `A` commands of an `ARC` path.
     fn parse_svg_arc(&self, data: &str) -> Result<(V2D, V2D, V2D, bool, bool), IoError> {
         let data: Vec<char> = data.chars().collect();
         let char_at = |pos: usize| data.get(pos).copied().unwrap_or('\0');
@@ -788,7 +773,6 @@ impl PcbParser {
         Ok(())
     }
 
-    /// A pad of a footprint, or of the footprint that `PAD` and `HOLE` make on the board.
     fn add_pad(&mut self, container: &mut Container, pad: Pad, center: V2, name: &str) {
         match container {
             Container::Footprint(footprint, _) => footprint.pads.push(pad),
@@ -903,7 +887,6 @@ impl PcbParser {
         Ok(())
     }
 
-    /// `ParseFootprint`.
     #[allow(clippy::too_many_arguments)]
     pub fn parse_footprint(
         &mut self,
@@ -973,7 +956,6 @@ impl PcbParser {
         Ok(footprint)
     }
 
-    /// `ParseBoard`.
     pub fn parse_board(
         &mut self,
         board: &mut Board,
@@ -995,7 +977,6 @@ impl PcbParser {
     }
 }
 
-/// `ConnectBoardShapes` on the shapes of `drawings` at `indices`, in that order.
 pub fn connect_drawing_shapes(drawings: &mut [Drawing], indices: &[usize]) {
     let mut shapes: Vec<_> = indices
         .iter()
@@ -1016,7 +997,6 @@ fn value_field(footprint: &mut Footprint) -> &mut Field {
     footprint.fields.iter_mut().find(|f| f.id == FieldId::Value).expect("mandatory fields exist")
 }
 
-/// A hidden user field on `Cmts.User`, as `new PCB_FIELD( footprint, FIELD_T::USER, name )` and the setters make it.
 fn add_hidden_user_field(footprint: &mut Footprint, name: &str, value: &str) {
     let mut text = Text::new_in_footprint(footprint.pos, footprint.layer);
     text.layer = CMTS_USER;
@@ -1026,17 +1006,14 @@ fn add_hidden_user_field(footprint: &mut Footprint, name: &str, value: &str) {
     footprint.fields.push(Field { text, id: FieldId::User, ordinal, name: name.to_string() });
 }
 
-/// `PAD::SMDMask`.
 pub fn smd_mask() -> Lset {
     Lset::of(&[F_CU, F_PASTE, F_MASK])
 }
 
-/// `PAD::UnplatedHoleMask`.
 pub fn unplated_hole_mask() -> Lset {
     Lset::of(&[F_CU, B_CU, F_MASK, B_MASK])
 }
 
-/// `PAD::AddPrimitivePoly( aLayer, SHAPE_POLY_SET( aChain ), 0, true )` on all layers.
 pub fn add_primitive_poly(pad: &mut Pad, chain: &ShapeLineChain) {
     let mut poly_no_hole = ShapePolySet::new();
     poly_no_hole.append_set(&ShapePolySet::from_outline(chain));

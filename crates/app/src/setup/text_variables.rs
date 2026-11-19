@@ -34,7 +34,6 @@ impl Draft {
         Draft { rows }
     }
 
-    /// `TransferDataFromWindow`: an empty name stops the page; a later row with the same name wins.
     pub fn args(&self) -> Result<Value, (String, String)> {
         let mut variables = Map::new();
         for (index, (name, value)) in self.rows.iter().enumerate() {

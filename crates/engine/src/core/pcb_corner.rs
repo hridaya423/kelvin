@@ -117,7 +117,6 @@ fn point(args: &Args, name: &str) -> Result<V2, CommandError> {
     Ok(V2::new(coordinate(x)?, coordinate(y)?))
 }
 
-/// The board item that the point editor edits: a top-level item that is not locked.
 fn edited_item(commit: &Commit, id: Kiid) -> Result<BoardItem, CommandError> {
     let design = commit.design();
     let (doc, slot) = design.find_one(id)?;
@@ -133,7 +132,6 @@ fn edited_item(commit: &Commit, id: Kiid) -> Result<BoardItem, CommandError> {
     }
 }
 
-/// The outline that the corner actions edit: a zone's outline as polygon 0 with its holes, or a graphic polygon.
 fn outline_mut(item: &mut BoardItem) -> Option<OutlineMut<'_>> {
     match item {
         BoardItem::Zone(zone) => Some(OutlineMut::Zone(&mut zone.outline)),
@@ -148,7 +146,6 @@ enum OutlineMut<'a> {
 }
 
 impl OutlineMut<'_> {
-    /// The contours in `SHAPE_POLY_SET` order: each polygon's outline, then its holes.
     fn contours(&mut self) -> Vec<(usize, usize, &mut LineChain)> {
         match self {
             OutlineMut::Zone(chains) => chains.iter_mut().enumerate().map(|(contour, chain)| (0, contour, chain)).collect(),
@@ -164,7 +161,6 @@ impl OutlineMut<'_> {
         self.contours().into_iter().flat_map(|(_, _, chain)| chain.points.clone()).collect()
     }
 
-    /// `GetRelativeIndices`: the polygon, contour and vertex of a global index.
     fn relative(&mut self, global: usize) -> Option<(usize, usize, usize)> {
         let mut offset = 0;
         for (polygon, contour, chain) in self.contours() {
@@ -190,8 +186,6 @@ impl OutlineMut<'_> {
         Ok(())
     }
 
-    /// `SHAPE_POLY_SET::InsertVertex`. Past the last vertex it is `Append`: to the outer contour of the last polygon,
-    /// and nothing when that contour already ends at the vertex.
     fn insert_vertex(&mut self, global: usize, vertex: V2) {
         let Some((polygon, contour, index)) = self.relative(global) else {
             let outer = match self {
@@ -209,7 +203,6 @@ impl OutlineMut<'_> {
         chain.shapes.insert(index, (SHAPE_IS_PT, SHAPE_IS_PT));
     }
 
-    /// `SHAPE_POLY_SET::RemoveVertex`.
     fn remove_vertex(&mut self, global: usize) {
         let (polygon, contour, index) = self.relative(global).expect("the index of a vertex of the set");
         let chain = self.chain(polygon, contour);
@@ -217,7 +210,6 @@ impl OutlineMut<'_> {
         chain.shapes.remove(index);
     }
 
-    /// `SHAPE_POLY_SET::RemoveContour( aContourIdx )`: the contour of that number in the last polygon.
     fn remove_contour_of_last_polygon(&mut self, contour: usize) -> Result<(), CommandError> {
         let contours = match self {
             OutlineMut::Zone(chains) => chains,
@@ -235,7 +227,6 @@ fn store(commit: &mut Commit, id: Kiid, item: BoardItem) -> Result<(), CommandEr
     modify_board(commit, id, |slot| *slot = item)
 }
 
-/// `PCB_POINT_EDITOR::addCorner`.
 fn add_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let cursor = point(args, "at")?;
@@ -301,7 +292,6 @@ fn add_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `PCB_POINT_EDITOR::removeCorner` behind `CanRemoveCorner`.
 fn remove_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let corner = point(args, "corner")?;
@@ -324,7 +314,6 @@ fn remove_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     store(commit, id, item)
 }
 
-/// `PCB_POINT_EDITOR::chamferCorner`.
 fn chamfer_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let cursor = point(args, "at")?;
@@ -366,7 +355,6 @@ fn chamfer_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     store(commit, id, item)
 }
 
-/// `PCB_POINT_EDITOR::makePoints` for the kinds whose behaviour is ported: graphic shapes and zones.
 fn make_points(item: &BoardItem, max_error: i32) -> Option<EditPoints> {
     match item {
         BoardItem::Drawing(Drawing::Shape(shape)) => Some(make_shape_points(&shape.base, max_error)),
@@ -392,8 +380,6 @@ fn edited_handle(args: &Args) -> Result<Edited, CommandError> {
     }
 }
 
-/// `PCB_POINT_EDITOR::movePoint`: the position goes to the edited handle, then `updateItem` runs the behaviour. A
-/// zone's behaviour unfills it first.
 fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let to = point(args, "to")?;

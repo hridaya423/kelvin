@@ -198,7 +198,6 @@ impl Output<'_> {
     }
 }
 
-/// `__gl_renderMesh`: the interior faces as fans, strips, and separate triangles.
 pub fn render_mesh(mesh: &mut Mesh, primitives: &mut Vec<Primitive>) {
     let mut out = Output { mesh, primitives, lonely_tri_list: NONE };
     let mut f = out.mesh.fc(F_HEAD).next;
@@ -220,7 +219,6 @@ pub fn render_mesh(mesh: &mut Mesh, primitives: &mut Vec<Primitive>) {
     }
 }
 
-/// `__gl_renderBoundary`: one line loop for each interior face.
 pub fn render_boundary(mesh: &Mesh, primitives: &mut Vec<Primitive>) {
     let mut f = mesh.fc(F_HEAD).next;
     while f != F_HEAD {
@@ -243,8 +241,6 @@ pub fn render_boundary(mesh: &Mesh, primitives: &mut Vec<Primitive>) {
 
 const SIGN_INCONSISTENT: i32 = 2;
 
-/// `ComputeNormal( tess, norm, TRUE )` of render.c: the common orientation of the fan triangles from the first cached
-/// vertex with respect to the given normal.
 fn check_orientation(cache: &[([f64; 3], Data)], norm: [f64; 3]) -> i32 {
     let v0 = cache[0].0;
     let mut sign = 0;
@@ -276,8 +272,6 @@ fn check_orientation(cache: &[([f64; 3], Data)], norm: [f64; 3]) -> i32 {
     sign
 }
 
-/// `__gl_renderCache`: a single cached contour drawn as one fan when its triangles from the first vertex share one
-/// orientation. Returns false when the contour needs the full sweep.
 pub fn render_cache(
     cache: &[([f64; 3], Data)],
     normal: [f64; 3],

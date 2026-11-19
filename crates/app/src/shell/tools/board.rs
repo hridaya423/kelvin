@@ -32,23 +32,18 @@ use super::grid::{self, Anchor};
 use super::select::{self, Area, Candidate, Modifiers, Picked};
 use super::{Editor, Moving};
 
-/// `MAX_SLOP` of `GuessSelectionCandidates`, in pixels.
 const MAX_SLOP: f64 = 5.0;
 const SIZE_RATIO: f64 = 1.5;
 const MAX_COVER_RATIO: f64 = 0.70;
 
-/// One item of the collector.
 struct Hit {
     item: ItemId,
     distance: f64,
     handles: Vec<Handle>,
     bounds: (V2, V2),
-    /// For a footprint, the boxes of its pads and text, which `CoverageRatio` counts as covered.
     cover: Vec<(V2, V2)>,
 }
 
-/// The board that the tools read and the canvas that draws it: the board view's, or in the footprint editor
-/// (`m_isFootprintEditor`) the board of the open footprint.
 pub struct Host<'a> {
     pub pcb: &'a Pcb,
     pub board: &'a Board,
@@ -57,7 +52,6 @@ pub struct Host<'a> {
 }
 
 impl Host<'_> {
-    /// `FilterCollectorForHierarchy`: a footprint child stands for its footprint, except in the footprint editor.
     pub fn top(&self, item: ItemId) -> ItemId {
         match item.parent_footprint() {
             Some(f) if !self.footprint_editor => ItemId::Footprint(f as u32),
@@ -75,7 +69,6 @@ pub fn host(s: &State) -> Option<Host<'_>> {
     Some(Host { pcb: s.pcb.as_ref()?, board, canvas: BOARD, footprint_editor: false })
 }
 
-/// The board item that a painted item is, in the engine's terms.
 pub fn engine_item(painted: Painted) -> Option<ItemId> {
     let n = |i: usize| i as u32;
     Some(match painted {
@@ -93,7 +86,6 @@ pub fn engine_item(painted: Painted) -> Option<ItemId> {
     })
 }
 
-/// The painted items of a footprint and of its children.
 fn footprint_parts(board: &Board, f: usize) -> impl Iterator<Item = Painted> + '_ {
     let fp = &board.footprints[f];
     std::iter::once(Painted::Footprint(f))
@@ -103,14 +95,10 @@ fn footprint_parts(board: &Board, f: usize) -> impl Iterator<Item = Painted> + '
         .chain((0..fp.points.len()).map(move |p| Painted::FpPoint(f, p)))
 }
 
-/// A board point or vector as the scene draws it, and back: the scene mirrors x while the board view is flipped.
 pub fn mirror(s: &State, p: V2) -> V2 {
     if s.appearance.flipped && s.ui.view != View::Footprint { V2::new(-p.x, p.y) } else { p }
 }
 
-/// `GENERAL_COLLECTORS_GUIDE::IgnoreFootprintsOnBack` and `IgnoreFootprintsOnFront`: a footprint, and every item in it,
-/// is not collected while the footprint layer of its side is hidden; in the footprint editor it always is
-/// (`isOnVisibleFootprintSide`).
 fn footprint_shown(host: &Host, f: usize) -> bool {
     let (pcb, board) = (host.pcb, host.board);
     let side = board.footprints[f].side();
@@ -125,8 +113,6 @@ fn footprint_shown(host: &Host, f: usize) -> bool {
     }
 }
 
-/// `Selectable` for a footprint and its children: outside the footprint editor only fields, pads and text of a footprint
-/// select on their own; in it every child does, and the footprint itself never.
 fn selects_alone(host: &Host, item: ItemId) -> bool {
     match item.parent_footprint() {
         None => !host.footprint_editor || !matches!(item, ItemId::Footprint(_)),
@@ -134,9 +120,6 @@ fn selects_alone(host: &Host, item: ItemId) -> bool {
     }
 }
 
-/// The kind and the label of board item `id`, as the engine's `item` query gives them, without the file text that the
-/// query writes (a zone's text holds its whole fill). A footprint child, which the query does not take, reads as KiCad's
-/// type name (`EDA_ITEM::GetTypeDesc`) and `GetItemDescription`.
 pub fn description(s: &State, id: Kiid) -> Option<(String, String)> {
     let host = host(s)?;
     let board = host.board;
@@ -157,8 +140,6 @@ fn units(s: &State) -> EdaUnits {
     }
 }
 
-/// `doSelectionMenu`'s text of each candidate: `GetItemDescription( false )`, with the footprint's library id when two
-/// footprints read the same.
 fn candidates(board: &Board, hits: &[Hit], units: EdaUnits) -> Vec<Candidate> {
     let labels: Vec<String> = hits.iter().map(|h| item_description(board, h.item, units)).collect();
     hits.iter()
@@ -175,8 +156,6 @@ fn candidates(board: &Board, hits: &[Hit], units: EdaUnits) -> Vec<Candidate> {
         .collect()
 }
 
-/// `selectPoint`'s collector: the selectable items whose primitives pass within `accuracy` of `at`, with each
-/// footprint whose box holds `at`.
 pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     let Some(host) = host(s) else { return Picked::default() };
     let (pcb, board) = (host.pcb, host.board);
@@ -257,7 +236,6 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     Picked { kept: candidates(board, &hits, units), more: candidates(board, &more, units), rejected: Vec::new() }
 }
 
-/// `hitTestDistance`: how far `at` lies from the item, with the slop KiCad gives text, zone edges and footprints.
 fn hit_distance(board: &Board, hit: &Hit, at: V2, max_slop: f64, screen: [f64; 2]) -> f64 {
     match hit.item.view(board) {
         ItemRef::PcbField(_) | ItemRef::PcbText(_) | ItemRef::PcbTextBox(_) if hit.distance <= max_slop => (hit.distance - max_slop / 2.0).max(0.0),
@@ -306,7 +284,6 @@ fn box_area((lo, hi): (V2, V2)) -> f64 {
     f64::from(hi.x - lo.x) * f64::from(hi.y - lo.y)
 }
 
-/// `FOOTPRINT::GetCoverageArea`. Polygon areas are the areas of the drawn boxes.
 fn coverage_area(board: &Board, hit: &Hit, at: V2, pixel: f64, max_slop: f64) -> f64 {
     match hit.item.view(board) {
         ItemRef::Zone(zone) if zone_edge_distance(&zone.outline, at) <= max_slop / 2.0 => pixel.round().powi(2) * MAX_SLOP,
@@ -321,8 +298,6 @@ fn coverage_area(board: &Board, hit: &Hit, at: V2, pixel: f64, max_slop: f64) ->
     }
 }
 
-/// `FOOTPRINT::CoverageRatio`: how much of the footprint's box its pads, its text and the other collected items cover.
-/// The covered region is the sum of the clipped boxes, so overlaps count twice.
 fn coverage_ratio(board: &Board, hits: &[Hit], footprint: &Hit, f: u32) -> f64 {
     let own = footprint.bounds;
     let area = box_area(own);
@@ -343,7 +318,6 @@ fn coverage_ratio(board: &Board, hits: &[Hit], footprint: &Hit, f: u32) -> f64 {
     (covered / area).min(1.0)
 }
 
-/// `GuessSelectionCandidates`: drops what the cursor is less likely to mean and returns it, for "Show More Choices".
 fn guess(board: &Board, hits: &mut Vec<Hit>, at: V2, pixel: f64, screen: [f64; 2], active: PcbLayerId) -> Vec<Hit> {
     let mut set_aside = Vec::new();
     if active == F_SILKS || active == B_SILKS {
@@ -393,7 +367,6 @@ fn guess(board: &Board, hits: &mut Vec<Hit>, at: V2, pixel: f64, screen: [f64; 2
     set_aside
 }
 
-/// `COLLECTOR::Transfer` of every item that `out` names.
 fn transfer(hits: &mut Vec<Hit>, set_aside: &mut Vec<Hit>, out: impl Fn(usize, &Hit) -> bool) {
     let all = std::mem::take(hits);
     for (k, h) in all.into_iter().enumerate() {
@@ -401,8 +374,6 @@ fn transfer(hits: &mut Vec<Hit>, set_aside: &mut Vec<Hit>, out: impl Fn(usize, &
     }
 }
 
-/// `SelectMultiple`: footprints by their boxes with their text, the other items by their own; pads only when the area
-/// takes nothing else. In the footprint editor, the children by their own boxes.
 pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
     let Some(host) = host(s) else { return Vec::new() };
     let (pcb, board) = (host.pcb, host.board);
@@ -455,8 +426,6 @@ pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
     if taken.is_empty() { pads } else { taken }
 }
 
-/// `ZONE::HitTest` for a box or a lasso: a crossing area takes a zone only where it meets the zone's outline, not where
-/// it lies inside the zone.
 fn zone_taken(area: &Area, outline: &[LineChain], bounds: (V2, V2)) -> bool {
     let chains = || outline.iter().map(|chain| chain.points.as_slice()).filter(|points| !points.is_empty());
     match area {
@@ -480,7 +449,6 @@ fn zone_taken(area: &Area, outline: &[LineChain], bounds: (V2, V2)) -> bool {
     }
 }
 
-/// `selectAllItemsOnNet` for the nets of the selected items: their tracks, arcs, vias and shapes.
 pub fn net_items(s: &State) -> Vec<Kiid> {
     let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return Vec::new() };
     let filter = &s.tools.select.filter;
@@ -504,7 +472,6 @@ pub fn net_items(s: &State) -> Vec<Kiid> {
     tracks.chain(shapes).filter(|&i| on_net(i)).map(|i| i.uuid(board)).collect()
 }
 
-/// The tools on a board canvas: the board view's, or the footprint editor's.
 pub struct BoardEditor(pub usize);
 
 impl Editor for BoardEditor {
@@ -541,10 +508,6 @@ impl Editor for BoardEditor {
         mirror(s, p)
     }
 
-    /// `RequestSelection` with the filters of `EDIT_TOOL::doMoveSelection`: a footprint child moves its footprint
-    /// (`FilterCollectorForFreePads`, and `FilterCollectorForHierarchy` because the engine moves top-level items), and
-    /// locked items stay (`FilterCollectorForLockedItems`). In the footprint editor the children move on their own, and
-    /// nothing is locked (`BOARD_ITEM::IsLocked` on the footprint holder board).
     fn moving(&self, s: &State) -> Moving {
         let Some(host) = host(s) else { return Moving::default() };
         let (pcb, board) = (host.pcb, host.board);
@@ -556,7 +519,6 @@ impl Editor for BoardEditor {
     }
 }
 
-/// The kind of an item for the selection filter.
 pub fn kind(board: &Board, item: ItemId) -> BoardKind {
     match item.view(board) {
         ItemRef::Footprint(_) => BoardKind::Footprint,
@@ -575,7 +537,6 @@ pub fn kind(board: &Board, item: ItemId) -> BoardKind {
     }
 }
 
-/// Whether the item or its footprint is locked.
 pub fn locked(board: &Board, item: ItemId) -> bool {
     let own = match item.view(board) {
         ItemRef::Footprint(fp) => fp.locked,

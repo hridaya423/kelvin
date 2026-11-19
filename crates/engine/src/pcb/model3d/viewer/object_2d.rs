@@ -28,7 +28,6 @@ fn normalize(v: Sfvec2f) -> Sfvec2f {
     scale(v, 1.0 / dot(v, v).sqrt())
 }
 
-/// `ROUND_SEGMENT_2D`: a segment with round ends.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RoundSegment2d {
     pub start: Sfvec2f,
@@ -79,27 +78,23 @@ pub enum Object2d {
     Triangle([Sfvec2f; 3]),
 }
 
-/// `Is_segment_a_circle`.
 pub fn is_segment_a_circle(start: Sfvec2f, end: Sfvec2f) -> bool {
     let vec = sub(end, start);
     start == end || vec[0] * vec[0] + vec[1] * vec[1] <= S_MIN_DOT
 }
 
-/// `addFILLED_CIRCLE_2D`.
 pub fn add_filled_circle_2d(container: &mut Vec<Object2d>, center: Sfvec2f, radius: f32) {
     if radius > 0.0 {
         container.push(Object2d::FilledCircle { center, radius });
     }
 }
 
-/// `addRING_2D`.
 pub fn add_ring_2d(container: &mut Vec<Object2d>, center: Sfvec2f, inner_radius: f32, outer_radius: f32) {
     if outer_radius > inner_radius && inner_radius > 0.0 {
         container.push(Object2d::Ring { center, inner_radius, outer_radius });
     }
 }
 
-/// `addROUND_SEGMENT_2D`.
 pub fn add_round_segment_2d(container: &mut Vec<Object2d>, start: Sfvec2f, end: Sfvec2f, width: f32) {
     if is_segment_a_circle(start, end) {
         add_filled_circle_2d(container, start, width / 2.0);
@@ -110,7 +105,6 @@ pub fn add_round_segment_2d(container: &mut Vec<Object2d>, start: Sfvec2f, end: 
     }
 }
 
-/// `ConvertPolygonToTriangles`: the scale is a `float` parameter in KiCad.
 pub fn convert_polygon_to_triangles(poly_list: &mut ShapePolySet, container: &mut Vec<Object2d>, biu_to_3d_units_scale: f32) {
     poly_list.cache_triangulation(false, false);
     let conver_d = f64::from(biu_to_3d_units_scale);
@@ -124,7 +118,6 @@ pub fn convert_polygon_to_triangles(poly_list: &mut ShapePolySet, container: &mu
     }
 }
 
-/// `RAYSEG2D`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RaySeg2d {
     pub start: Sfvec2f,
@@ -148,7 +141,6 @@ impl RaySeg2d {
         }
     }
 
-    /// `RAYSEG2D::IntersectSegment` without the hit parameter.
     fn intersect_segment(&self, start: Sfvec2f, end_minus_start: Sfvec2f) -> bool {
         let rxs = self.end_minus_start[0] * end_minus_start[1] - self.end_minus_start[1] * end_minus_start[0];
         if rxs.abs() <= f32::EPSILON {
@@ -164,7 +156,6 @@ impl RaySeg2d {
         (0.0..=1.0).contains(&u)
     }
 
-    /// `RAYSEG2D::IntersectCircle` without the hit parameters.
     fn intersect_circle(&self, center: Sfvec2f, radius: f32) -> bool {
         let qx = self.start[0] - center[0];
         let qy = self.start[1] - center[1];
@@ -180,7 +171,6 @@ impl RaySeg2d {
         !((t1 < 0.0 || t1 > self.length) && (t2 < 0.0 || t2 > self.length))
     }
 
-    /// `RAYSEG2D::DistanceToPointSquared`.
     fn distance_to_point_squared(&self, point: Sfvec2f) -> f32 {
         let mut p = sub(point, self.start);
         let c1 = dot(p, self.end_minus_start);
@@ -198,7 +188,6 @@ impl RaySeg2d {
 }
 
 impl Object2d {
-    /// `IsPointInside` of the shapes a hole container holds.
     pub fn is_point_inside(&self, point: Sfvec2f) -> bool {
         match self {
             Object2d::FilledCircle { center, radius } => {
@@ -212,7 +201,6 @@ impl Object2d {
         }
     }
 
-    /// `Intersect` of the shapes a hole container holds, without the hit point.
     pub fn intersects(&self, seg: &RaySeg2d) -> bool {
         match self {
             Object2d::FilledCircle { center, radius } => {
@@ -242,7 +230,6 @@ impl Object2d {
         }
     }
 
-    /// The box of the shapes a hole container holds.
     pub fn bbox(&self) -> (Sfvec2f, Sfvec2f) {
         match self {
             Object2d::FilledCircle { center, radius } => {

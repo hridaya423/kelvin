@@ -13,8 +13,6 @@ pub fn mask_default_thickness() -> i32 {
     mm_to_iu(0.01)
 }
 
-/// The board's stackup as KiCad holds it after load: the file's stackup, or the default one
-/// that `parseLayers` builds when the file has none.
 pub fn board_stackup(board: &Board) -> Stackup {
     if board.design.has_stackup {
         return board.design.stackup.clone();
@@ -22,7 +20,6 @@ pub fn board_stackup(board: &Board) -> Stackup {
     build_default_stackup_list(board)
 }
 
-/// `BOARD_STACKUP::BuildDefaultStackupList` with the board's design settings.
 pub fn build_default_stackup_list(board: &Board) -> Stackup {
     let source = &board.design.stackup;
     Stackup {
@@ -34,13 +31,10 @@ pub fn build_default_stackup_list(board: &Board) -> Stackup {
     }
 }
 
-/// `BOARD_STACKUP::StackupAllowedBrdLayers`.
 pub fn stackup_allowed_brd_layers() -> Lset {
     Lset::of(&[F_SILKS, F_PASTE, F_MASK, B_MASK, B_PASTE, B_SILKS]).or(Lset::all_cu())
 }
 
-/// `BuildDefaultStackupList( nullptr, aActiveCopperLayersCount )`: every allowed layer with 32 copper layers, and the
-/// dielectric thickness of a 1.6 mm board of `active_copper` copper layers.
 pub fn panel_stackup_items(active_copper: i32) -> Vec<StackupItem> {
     default_items(stackup_allowed_brd_layers(), active_copper, mm_to_iu(1.6))
 }
@@ -92,8 +86,6 @@ fn default_items(enabled: Lset, copper_count: i32, board_thickness: i32) -> Vec<
     items
 }
 
-/// `BOARD_STACKUP::SynchronizeWithBoard`: the default stackup of the enabled layers, with each item that the board's
-/// stackup has for the same layer, or for the same dielectric index, taken from the board's stackup.
 pub fn synchronize_with_board(board: &Board) -> Stackup {
     let initial = board_stackup(board);
     let mut stackup = build_default_stackup_list(board);
@@ -113,13 +105,11 @@ pub fn synchronize_with_board(board: &Board) -> Stackup {
     stackup
 }
 
-/// `BOARD_STACKUP::BuildBoardThicknessFromStackup`.
 pub fn build_board_thickness_from_stackup(stackup: &Stackup) -> i32 {
     let editable = |t: StackupItemType| matches!(t, StackupItemType::Copper | StackupItemType::Dielectric | StackupItemType::SolderMask);
     stackup.items.iter().filter(|item| editable(item.item_type)).flat_map(|item| &item.sublayers).map(|s| s.thickness).sum()
 }
 
-/// `BOARD_STACKUP::GetLayerDistance`.
 pub fn layer_distance(stackup: &Stackup, first: PcbLayerId, second: PcbLayerId) -> i32 {
     let (mut first, mut second) = (first, second);
     if first == second {

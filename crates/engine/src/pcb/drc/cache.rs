@@ -33,9 +33,6 @@ const _: fn() = || {
     send_sync::<DrcRtree>();
 };
 
-/// What `DRC_CACHE_GENERATOR::Run` leaves on the board: `m_DRCMaxClearance`, `m_DRCMaxPhysicalClearance`,
-/// `m_DRCZones`, `m_DRCCopperZones`, `m_CopperItemRTreeCache` and `m_CopperZoneRTreeCache`. The R-trees are built on
-/// first use; KiCad builds them here, and both give the same trees.
 pub struct DrcCaches {
     pub max_clearance: i32,
     pub max_physical_clearance: i32,
@@ -46,7 +43,6 @@ pub struct DrcCaches {
     copper_zone_trees: RefCell<HashMap<ItemId, Arc<DrcRtree>>>,
 }
 
-/// The item types of the copper item R-tree.
 const COPPER_ITEM_TYPES: [i32; 12] = [
     PCB_TRACE_T,
     PCB_ARC_T,
@@ -62,7 +58,6 @@ const COPPER_ITEM_TYPES: [i32; 12] = [
     PCB_BARCODE_T,
 ];
 
-/// `BOARD_DESIGN_SETTINGS::GetBiggestClearanceValue`.
 pub fn biggest_clearance_value(engine: &DrcEngine, board: &ExprBoard) -> i32 {
     let design = board.design;
     let mut biggest = design.min_clearance.max(design.hole_clearance);
@@ -83,7 +78,6 @@ pub fn biggest_clearance_value(engine: &DrcEngine, board: &ExprBoard) -> i32 {
     biggest.min(maximum_clearance())
 }
 
-/// `BOARD::GetMaxClearanceValue`.
 pub fn max_clearance_value(engine: &DrcEngine, board: &ExprBoard) -> i32 {
     let pcb = board.board;
     let mut worst = biggest_clearance_value(engine, board);
@@ -105,7 +99,6 @@ pub fn max_clearance_value(engine: &DrcEngine, board: &ExprBoard) -> i32 {
 }
 
 impl DrcCaches {
-    /// `DRC_CACHE_GENERATOR::Run` without the connectivity rebuild, which the job does before the board is borrowed.
     pub fn generate(engine: &DrcEngine, board: &ExprBoard) -> DrcCaches {
         let pcb = board.board;
         let mut largest_clearance = max_clearance_value(engine, board);
@@ -173,13 +166,10 @@ impl DrcCaches {
         }
     }
 
-    /// `ZONE::GetBoundingBox` through `BOARD::m_ZoneBBoxCache`, for a zone of `zones`.
     pub fn zone_bbox(&self, zone: ItemId) -> Box2I {
         self.zone_bboxes[&zone]
     }
 
-    /// `m_CopperItemRTreeCache`: the copper items on each board copper layer, a pad with a hole on every copper
-    /// layer, inflated by the largest clearance.
     pub fn copper_item_tree(&self, board: &ExprBoard) -> Arc<DrcRtree> {
         if let Some(tree) = self.copper_items.borrow().as_ref() {
             return tree.clone();
@@ -204,8 +194,6 @@ impl DrcCaches {
         tree
     }
 
-    /// `m_CopperZoneRTreeCache[ zone ]`: the fill of a copper zone that is not a rule area, by copper layer; `None`
-    /// for another zone.
     pub fn copper_zone_tree(&self, board: &ExprBoard, zone: ItemId) -> Option<Arc<DrcRtree>> {
         if let Some(tree) = self.copper_zone_trees.borrow().get(&zone) {
             return Some(tree.clone());

@@ -22,7 +22,6 @@ impl SchHandler {
         SchHandler { commits: Commits::default() }
     }
 
-    /// `API_HANDLER::Handle` over the schematic handlers. `None` for a request type that it does not register.
     pub fn handle(&mut self, type_name: &str, request: &ApiRequest, engine: &mut Engine) -> Option<ApiResult> {
         Some(match type_name {
             "kiapi.common.commands.GetOpenDocuments" => run(request, |_, request| handle_get_open_documents(engine, &request)),
@@ -70,9 +69,6 @@ impl SchHandler {
         self.commits.end(engine, client, request)
     }
 
-    /// `API_HANDLER_SCH::handleCreateUpdateItemsInternal`. `TypeNameFromAny` knows only board types, and the
-    /// schematic's `CreateItemForType` makes none of them, so every item fails; the client's commit is opened and
-    /// left open, as KiCad leaves it.
     fn handle_create_update_items_internal(
         &mut self,
         engine: &Engine,
@@ -104,7 +100,6 @@ impl SchHandler {
     }
 }
 
-/// `magic_enum::enum_name` of the types that `TypeNameFromAny` gives.
 fn board_type_name(kind: KicadT) -> &'static str {
     match kind {
         KicadT::PcbTrace => "PCB_TRACE_T",
@@ -128,8 +123,6 @@ fn board_type_name(kind: KicadT) -> &'static str {
     }
 }
 
-/// `API_HANDLER_EDITOR::validateItemHeaderDocument` with `API_HANDLER_SCH::validateDocumentInternal`, which takes
-/// every schematic document.
 fn validate_item_header_document(header: &ct::ItemHeader) -> Result<Option<Kiid>, ApiResponseStatus> {
     if !header.document.as_ref().is_some_and(|document| document.r#type() == ct::DocumentType::DoctypeSchematic) {
         return Err(unhandled());
@@ -137,7 +130,6 @@ fn validate_item_header_document(header: &ct::ItemHeader) -> Result<Option<Kiid>
     Ok(header.container.as_ref().map(|container| Kiid::parse(&container.value).unwrap_or_else(Kiid::random)))
 }
 
-/// `API_HANDLER_EDITOR::handleDeleteItems`. `API_HANDLER_SCH::deleteItemsInternal` is empty, so no item is found.
 fn handle_delete_items(request: &cmd::DeleteItems) -> Result<cmd::DeleteItemsResponse, ApiResponseStatus> {
     if validate_item_header_document(&request.header.clone().unwrap_or_default()).is_err() {
         return Err(unhandled());
@@ -158,7 +150,6 @@ fn handle_delete_items(request: &cmd::DeleteItems) -> Result<cmd::DeleteItemsRes
     Ok(cmd::DeleteItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, deleted_items })
 }
 
-/// `API_HANDLER_EDITOR::handleHitTest`. `API_HANDLER_SCH::getItemFromDocument` finds no item.
 fn handle_hit_test(request: &cmd::HitTest) -> Result<cmd::HitTestResponse, ApiResponseStatus> {
     if validate_item_header_document(&request.header.clone().unwrap_or_default()).is_err() {
         return Err(unhandled());
@@ -166,7 +157,6 @@ fn handle_hit_test(request: &cmd::HitTest) -> Result<cmd::HitTestResponse, ApiRe
     Err(bad_request("the requested item ID is not present in the given document"))
 }
 
-/// `API_HANDLER_SCH::handleGetOpenDocuments`. KiCad puts the root sheet's file name in the board file name field.
 fn handle_get_open_documents(engine: &Engine, request: &cmd::GetOpenDocuments) -> Result<cmd::GetOpenDocumentsResponse, ApiResponseStatus> {
     if request.r#type() != ct::DocumentType::DoctypeSchematic {
         return Err(unhandled());

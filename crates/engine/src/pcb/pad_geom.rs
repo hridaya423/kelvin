@@ -26,7 +26,6 @@ use super::pad::{Pad, PadAttrib, ZoneLayerOverride};
 use super::padstack::{DrillShape, PadShape, Padstack, PadstackMode, UnconnectedLayerMode, INNER_LAYERS};
 use super::shape_geom::geom_angle;
 
-/// `FLASHING`: whether a plated hole's shape includes its copper ring on a layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Flashing {
     Default,
@@ -34,7 +33,6 @@ pub enum Flashing {
     NeverFlashed,
 }
 
-/// `PAD_DRAW_CACHE_DATA`: the effective shape of each unique padstack layer, the hole, and their bounding box.
 #[derive(Debug, Clone)]
 pub struct PadShapes {
     pub layers: BTreeMap<PcbLayerId, ShapeCompound>,
@@ -43,12 +41,10 @@ pub struct PadShapes {
 }
 
 impl Padstack {
-    /// `PADSTACK::ForEachUniqueLayer`.
     pub fn for_each_unique_layer(&self) -> Vec<PcbLayerId> {
         self.unique_layers()
     }
 
-    /// `PADSTACK::EffectiveLayerFor`.
     pub fn effective_layer_for(&self, layer: PcbLayerId) -> PcbLayerId {
         match self.mode {
             PadstackMode::Normal => return F_CU,
@@ -70,7 +66,6 @@ impl Padstack {
         *self.copper_props.keys().next().expect("a padstack has a copper layer")
     }
 
-    /// `PADSTACK::RoundRectRadius`.
     pub fn round_rect_radius(&self, layer: PcbLayerId) -> i32 {
         let shape = &self.copper_layer(layer).shape;
         ki_round(shape.size.x.min(shape.size.y) as f64 * shape.round_rect_radius_ratio)
@@ -88,12 +83,10 @@ fn side_of(layer: PcbLayerId) -> PcbLayerId {
 }
 
 impl Pad {
-    /// `PAD::IsOnLayer`.
     pub fn is_on_layer(&self, layer: PcbLayerId) -> bool {
         self.padstack.layer_set.contains(layer)
     }
 
-    /// `PAD::ConditionallyFlashed`.
     pub fn conditionally_flashed(&self, layer: PcbLayerId) -> bool {
         match self.padstack.unconnected_layer_mode {
             UnconnectedLayerMode::KeepAll => false,
@@ -104,18 +97,15 @@ impl Pad {
         }
     }
 
-    /// `PAD::GetZoneLayerOverride`.
     pub fn zone_layer_override(&self, layer: PcbLayerId) -> ZoneLayerOverride {
         self.zone_layer_overrides.get(&layer).copied().unwrap_or(ZoneLayerOverride::None)
     }
 
-    /// `PAD::IsFreePad`, with the pad's net name.
     pub fn is_free_pad(&self, net_name: &str) -> bool {
         let short = net_name.rsplit('/').next().unwrap_or(net_name);
         short.starts_with("unconnected-(") && self.pin_type == "free"
     }
 
-    /// `PAD::IsOnCopperLayer`.
     pub fn is_on_copper_layer(&self) -> bool {
         let ps = &self.padstack;
         if self.attribute == PadAttrib::Npth {
@@ -146,7 +136,6 @@ impl Pad {
         ps.layer_set.and(Lset::all_cu()).any()
     }
 
-    /// `PAD::ShapePos`.
     pub fn shape_pos(&self, layer: PcbLayerId) -> V2 {
         let mut offset = self.padstack.copper_layer(layer).shape.offset;
         if offset == V2::default() {
@@ -156,7 +145,6 @@ impl Pad {
         self.pos + offset
     }
 
-    /// `PAD::BuildEffectiveShapes`.
     pub fn build_effective_shapes(&self, max_error: i32) -> PadShapes {
         let mut bbox = Box2I::default();
         let mut layers = BTreeMap::new();
@@ -170,7 +158,6 @@ impl Pad {
         PadShapes { layers, hole, bbox }
     }
 
-    /// `PAD::GetEffectiveHoleShape`.
     pub fn effective_hole_shape(&self) -> ShapeSegment {
         let drill = &self.padstack.drill;
         let half_size = drill.size / 2.0;
@@ -184,7 +171,6 @@ impl Pad {
         ShapeSegment::new(self.pos - half_len, self.pos + half_len, half_width * 2)
     }
 
-    /// `PAD::TransformShapeToPolygon`.
     pub fn transform_shape_to_polygon(
         &self,
         buffer: &mut ShapePolySet,
@@ -257,8 +243,6 @@ impl Pad {
         }
     }
 
-    /// `PAD::MergePrimitivesAsPolygon`: the anchor shape and the primitives at the origin, unrotated. KiCad passes
-    /// the board's `GetMaxError()`.
     pub fn merge_primitives_as_polygon(&self, layer: PcbLayerId, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
         let copper = self.padstack.copper_layer(layer);
         let pad_size = copper.shape.size;
@@ -280,7 +264,6 @@ impl Pad {
         merged
     }
 
-    /// `PAD::GetBoundingRadius`: the farthest `ERROR_OUTSIDE` polygon vertex, or half the drill.
     pub fn bounding_radius(&self, max_error: i32) -> i32 {
         let mut radius = 0;
         for layer in self.padstack.unique_layers() {
@@ -296,7 +279,6 @@ impl Pad {
         radius.max(ki_round(drill.x as f64 / 2.0)).max(ki_round(drill.y as f64 / 2.0))
     }
 
-    /// `PAD::HitTest( aPosition, aAccuracy, aLayer )`.
     pub fn hit_test_on_layer(&self, position: V2, accuracy: i32, layer: PcbLayerId, max_error: i32) -> bool {
         if !self.is_on_layer(layer) {
             return false;
@@ -311,7 +293,6 @@ impl Pad {
         poly.contains(position, -1, accuracy, false)
     }
 
-    /// `PAD::HitTest( aPosition, aAccuracy )`.
     pub fn hit_test(&self, position: V2, accuracy: i32, max_error: i32) -> bool {
         let delta = V2L::from(position - self.pos);
         let bounding_radius = (self.bounding_radius(max_error) + accuracy) as i64;
@@ -326,7 +307,6 @@ impl Pad {
         contains || self.effective_hole_shape().collide_point(position, accuracy, None, None)
     }
 
-    /// `PAD::buildEffectiveShape`.
     fn build_effective_shape(&self, layer: PcbLayerId, max_error: i32) -> ShapeCompound {
         let mut compound = ShapeCompound::new();
         let shape_pos = self.shape_pos(layer);
@@ -427,7 +407,6 @@ impl Pad {
         compound
     }
 
-    /// `PAD::GetEffectiveShape` for a layer whose flashing the caller has decided. `None` is `SHAPE_NULL`.
     pub fn effective_shape(&self, shapes: &PadShapes, layer: PcbLayerId, flash: bool, board: &Board) -> PadEffectiveShape {
         if layer == EDGE_CUTS {
             return if matches!(self.attribute, PadAttrib::Pth | PadAttrib::Npth) {
@@ -460,7 +439,6 @@ impl Pad {
         PadEffectiveShape::Layer(self.padstack.effective_layer_for(layer))
     }
 
-    /// `PAD::IsBackdrilledOrPostMachined`. Post-machining needs the stackup's layer distances; no corpus pad has it.
     pub fn is_backdrilled_or_post_machined(&self, layer: PcbLayerId, board: &Board) -> bool {
         if !layer.is_copper() {
             return false;
@@ -485,7 +463,6 @@ impl Pad {
     }
 }
 
-/// The start ordinal of `PAD::IsBackdrilledOrPostMachined`: F_Cu is 0, every other layer `id / 2 + 1`.
 fn ordinal_start(board: &Board, l: PcbLayerId) -> i32 {
     if !board.is_layer_enabled(l) {
         return -1;
@@ -496,7 +473,6 @@ fn ordinal_start(board: &Board, l: PcbLayerId) -> i32 {
     if l == F_CU { 0 } else { l.0 / 2 + 1 }
 }
 
-/// The end ordinal: B_Cu is the last copper layer, every other layer `id / 2 + 1`.
 fn ordinal_end(board: &Board, l: PcbLayerId) -> i32 {
     if !board.is_layer_enabled(l) {
         return -1;
@@ -523,7 +499,6 @@ fn ordinal_layer(board: &Board, l: PcbLayerId) -> i32 {
     }
 }
 
-/// What `PAD::GetEffectiveShape` returns: the hole, a backdrill circle, `SHAPE_NULL`, or the cached shape of a padstack layer.
 #[derive(Debug, Clone)]
 pub enum PadEffectiveShape {
     Null,

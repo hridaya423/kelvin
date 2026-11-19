@@ -26,7 +26,6 @@ fn swatch(color: Color, copper: bool, visible: bool) -> El {
     e.opacity(if visible { 1.0 } else { 0.35 }).motion(motion::FAST)
 }
 
-/// The rows from the top copper to the bottom copper, which the dielectric band joins.
 fn core(s: &State) -> std::ops::RangeInclusive<usize> {
     let stackup = &s.doc.layers[..s.doc.stackup];
     let first = stackup.iter().position(|l| l.id.is_copper()).unwrap_or(0);
@@ -100,7 +99,6 @@ fn layer_row(s: &State, l: &LayerRow, index: usize, hovered: bool) -> El {
         .child(eye)
 }
 
-/// `APPEARANCE_CONTROLS::onLayerLeftClick`, which a press on the row or on its swatch reaches.
 fn activate(s: &mut State, id: LayerId) {
     s.doc.active_layer = id;
     s.show_layers();
@@ -122,7 +120,6 @@ pub fn disclosure(s: &State, key: &str, title: &str, count: Option<usize>, open:
         .child(icon(&glyphs::CHEVRON_DOWN, 16.0).color(c.ink_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(motion::FAST))
 }
 
-/// Three choices in one track, with one mark that glides to the chosen one.
 fn choice(s: &State, key: &str, labels: [(&'static str, &'static str); 3], chosen: usize, pick: fn(&mut State, usize)) -> El {
     let c = &s.theme.c;
     let cell = CHOICE_W / labels.len() as f32;
@@ -164,7 +161,6 @@ pub fn check_row(s: &State, key: &str, label: &str, on: bool, keys: Vec<String>,
         .child(caps(c, &keys))
 }
 
-/// `Layer Display Options`: how inactive layers draw, flip board view, and the layer colours.
 fn display_options(s: &State) -> Vec<El> {
     let c = &s.theme.c;
     let chosen = match s.appearance.high_contrast {
@@ -329,21 +325,18 @@ pub fn collapsed(s: &State) -> El {
 }
 
 impl State {
-    /// Shows the panel's appearance options on the board.
     pub fn show_appearance(&mut self) {
         let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
         let a = &self.appearance;
         pcb.appear(&mut self.canvases[super::BOARD].scene, board, &a.hidden, a.opacities(), a.high_contrast);
     }
 
-    /// `PCB_CONTROL::HighContrastMode`: normal and dimmed.
     pub fn toggle_high_contrast(&mut self) {
         let normal = self.appearance.high_contrast == HighContrastMode::Normal;
         self.appearance.high_contrast = if normal { HighContrastMode::Dimmed } else { HighContrastMode::Normal };
         self.show_appearance();
     }
 
-    /// `PCB_CONTROL::HighContrastModeCycle`, with the hotkey feedback as a toast.
     pub fn cycle_high_contrast(&mut self) {
         self.appearance.high_contrast = match self.appearance.high_contrast {
             HighContrastMode::Normal => HighContrastMode::Dimmed,
@@ -359,7 +352,6 @@ impl State {
         self.toast("Inactive layers", name, false);
     }
 
-    /// `PCB_CONTROL::FlipPcbView`. The view keeps showing the same part of the board.
     pub fn flip_board(&mut self) {
         let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
         self.appearance.flipped = !self.appearance.flipped;

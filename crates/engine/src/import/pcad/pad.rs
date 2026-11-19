@@ -15,7 +15,6 @@ use super::common::*;
 use super::items::{connected_net, Base, Ctx, R};
 use super::PcadError;
 
-/// `PCAD_PAD_SHAPE` and `PCAD_VIA_SHAPE`.
 #[derive(Debug, Clone)]
 pub struct PcadPadShape {
     pub shape: String,
@@ -64,7 +63,6 @@ impl PcadPadShape {
     }
 }
 
-/// `PCAD_PAD`, and `PCAD_VIA` when its type is `V`.
 #[derive(Debug, Clone)]
 pub struct PcadPad {
     pub base: Base,
@@ -84,8 +82,6 @@ impl PcadPad {
         self.base.obj_type == 'V'
     }
 
-    /// The library style that `name` names, searched as KiCad does: a sibling without a name attribute is compared
-    /// with the text that `prop_value` last held.
     fn find_style(ctx: &Ctx, node: usize, tag: &str, name: &str, prop_value: &mut String) -> Option<usize> {
         let doc = ctx.doc;
         let library = doc.top(node).and_then(|top| doc.find(top, "library"))?;
@@ -100,7 +96,6 @@ impl PcadPad {
         None
     }
 
-    /// `PCAD_PAD::Parse`.
     pub fn parse_pad(ctx: &Ctx, node: usize) -> R<PcadPad> {
         let doc = ctx.doc;
         let mut pad = PcadPad::new('P');
@@ -153,7 +148,6 @@ impl PcadPad {
         Ok(pad)
     }
 
-    /// `PCAD_VIA::Parse`.
     pub fn parse_via(ctx: &Ctx, node: usize) -> R<PcadPad> {
         let doc = ctx.doc;
         let mut via = PcadPad::new('V');
@@ -201,12 +195,10 @@ impl PcadPad {
         }
     }
 
-    /// The width and height of the first shape on outer copper, as both `AddToFootprint` and `AddToBoard` choose.
     fn outer_copper_shape(&self) -> Option<&PcadPadShape> {
         self.shapes.iter().find(|s| s.width > 0 && s.height > 0 && (s.kicad_layer == F_CU || s.kicad_layer == B_CU))
     }
 
-    /// `PCAD_PAD::AddToFootprint`.
     pub fn add_to_footprint(&self, board: &mut Board, footprint: &mut Footprint, rotation: EdaAngle, encapsulated_pad: bool) {
         let mut pad = Pad::new(footprint.pos, board.copper_layer_count);
         if !self.is_hole_plated && self.hole != 0 {
@@ -267,7 +259,6 @@ impl PcadPad {
         footprint.pads.push(pad);
     }
 
-    /// `PCAD_PAD::AddToBoard`: a via, or a free pad in a footprint of its own.
     pub fn add_to_board(&mut self, board: &mut Board, footprint: Option<&mut Footprint>) {
         if self.is_via() {
             let Some(shape) = self.outer_copper_shape() else { return };

@@ -44,7 +44,6 @@ fn symbol_engine(name: &str) -> super::super::Engine {
     super::super::Engine::open(&file).unwrap()
 }
 
-/// The reference, the position in 50 mil steps, and whether the first pin keeps the source's identifier, per symbol.
 fn repeated(annotate: bool) -> Vec<(String, (i32, i32), bool)> {
     let mut engine = symbol_engine(if annotate { "annotated" } else { "kept" });
     let call = super::super::Call { command: "item.repeat".to_string(), args: serde_json::json!({ "ids": [SYMBOL], "annotate": annotate }) };

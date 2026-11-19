@@ -13,7 +13,6 @@ use super::pcb_parser::CadstarPcbArchive;
 
 pub const FORMAT_NAME: &str = "CADSTAR PCB Archive";
 
-/// `IO_UTILS::fileStartsWithPrefix( aFileName, wxT( "(CADSTARPCB" ), true )`.
 fn check_board_header(bytes: &[u8]) -> bool {
     let text = String::from_utf8_lossy(bytes);
     let mut lines = text.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line));
@@ -27,15 +26,11 @@ fn check_board_header(bytes: &[u8]) -> bool {
     line.starts_with("(CADSTARPCB")
 }
 
-/// `CanReadBoard`: the extension `cpa` and the archive header.
 pub fn can_read_board(path: &Path) -> bool {
     let extension_ok = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cpa"));
     extension_ok && std::fs::read(path).is_ok_and(|bytes| check_board_header(&bytes))
 }
 
-/// `LoadBoard` without properties or project, as `kicad-cli pcb import` calls it. The writer of KiCad generates the
-/// render caches of outline-font texts; the importer fills them here, because Kelvin's writer saves only a cache the
-/// item holds.
 pub fn load_board(path: &Path, wx_log: &mut WxLog) -> std::result::Result<Board, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("Failed to open file '{}': {e}", path.display()))?;
     let archive = CadstarPcbArchive::parse(&bytes, false).map_err(|e| e.0)?;
@@ -48,8 +43,6 @@ pub fn load_board(path: &Path, wx_log: &mut WxLog) -> std::result::Result<Board,
     Ok(board)
 }
 
-/// `ensureLoadedLibrary`: the footprints of a library archive, by name, as `FootprintEnumerate` lists them. The
-/// loader's wxLog messages go to `wx_log`.
 pub fn load_library(path: &Path, wx_log: &mut WxLog) -> Result<Vec<Footprint>> {
     let bytes = std::fs::read(path).map_err(|e| IoError(format!("Failed to open file '{}': {e}", path.display())))?;
     let archive = CadstarPcbArchive::parse(&bytes, true)?;

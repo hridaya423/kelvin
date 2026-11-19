@@ -28,8 +28,6 @@ use super::text_vars::shown_text;
 use super::track::BoardTrack;
 use super::units::mm_to_iu;
 
-/// The layer and item visibility of the project's local settings, which `BOARD::IsLayerVisible` and
-/// `BOARD::IsElementVisible` read.
 #[derive(Debug, Clone)]
 pub struct BoardVisibility {
     pub visible_layers: Lset,
@@ -45,7 +43,6 @@ impl Default for BoardVisibility {
 }
 
 impl BoardVisibility {
-    /// `board.visible_layers` and `board.visible_items` of a `.kicad_prl`, read as `PROJECT_LOCAL_SETTINGS` does.
     pub fn from_local_settings(settings: &LocalSettings) -> BoardVisibility {
         let mut visibility = BoardVisibility::default();
         if let Some(bits) = settings.get("board.visible_layers").and_then(|v| v.as_str()).and_then(|hex| parse_hex_bits(hex, PCB_LAYER_ID_COUNT as u32)) {
@@ -76,7 +73,6 @@ impl BoardVisibility {
     }
 }
 
-/// `PCB_TEXT::GetBoundingBox`.
 pub fn pcb_text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) -> Box2I {
     let base = &text.base;
     let angle = draw_rotation(base, footprint.is_some());
@@ -93,7 +89,6 @@ pub fn pcb_text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) 
     rect
 }
 
-/// `FOOTPRINT::GetBoundingBox( aIncludeText )` on a board that is not a footprint holder.
 pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &Footprint, include_text: bool) -> Box2I {
     let max_error = board.design.max_error;
     let mut texts: Vec<&Text> = Vec::new();
@@ -169,8 +164,6 @@ pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &F
     bbox
 }
 
-/// `PCB_REFERENCE_IMAGE::GetBoundingBox`: `BITMAP_BASE::GetSize` with the pixel size of `updatePixelSizeInIU`, centred
-/// on the position. An image that is not a PNG has no size.
 fn reference_image_bbox(image: &ReferenceImage) -> Box2I {
     let data = base64_decode(&image.data).unwrap_or_default();
     let pixels = png_size(&data).unwrap_or(V2::ZERO);
@@ -179,7 +172,6 @@ fn reference_image_bbox(image: &ReferenceImage) -> Box2I {
     Box2I::by_center(image.pos, size)
 }
 
-/// `BOARD::ComputeBoundingBox` on a board that is not a footprint holder.
 pub fn compute_bounding_box(board: &Board, visibility: &BoardVisibility, board_edges_only: bool, physical_layers_only: bool) -> Box2I {
     let max_error = board.design.max_error;
     let mut bbox = Box2I::default();

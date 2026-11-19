@@ -131,7 +131,6 @@ impl PolygonTest {
     }
 }
 
-/// `HitTest( aPosition, aAccuracy )` of an item of the copper item tree. Other item types are not ported.
 fn hit_test(run: &DrcRun, item: ItemId, position: V2, accuracy: i32) -> bool {
     match item.view(run.board.board) {
         ItemRef::Pad(pad) => pad.hit_test(position, accuracy, run.board.design.max_error),
@@ -144,8 +143,6 @@ fn hit_test(run: &DrcRun, item: ItemId, position: V2, accuracy: i32) -> bool {
     }
 }
 
-/// `min_checker`: the necks of `poly` on `layer` that fail `min_width`, reported when the rules of the copper there
-/// give that width.
 fn min_checker(run: &mut DrcRun, poly: &ShapePolySet, layer: PcbLayerId, min_width: i32, epsilon: i32) {
     let mut test = PolygonTest::new(min_width - epsilon);
     let copper_items = run.caches.copper_item_tree(run.board);
@@ -183,7 +180,6 @@ fn min_checker(run: &mut DrcRun, poly: &ShapePolySet, layer: PcbLayerId, min_wid
     }
 }
 
-/// `DRC_TEST_PROVIDER_CONNECTION_WIDTH::Run`.
 pub fn run(run: &mut DrcRun) -> bool {
     if run.is_error_limit_exceeded(DrcCode::ConnectionWidth) {
         return true;

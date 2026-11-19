@@ -57,7 +57,6 @@ pub enum Category {
     Superfluous,
 }
 
-/// `SIM_MODEL::PARAM::INFO`.
 #[derive(Debug, Clone)]
 pub struct ParamInfo {
     pub name: String,
@@ -96,13 +95,11 @@ impl Default for ParamInfo {
 }
 
 impl ParamInfo {
-    /// `PARAM::INFO::Matches`: `boost::iequals`.
     pub fn matches(&self, name: &str) -> bool {
         self.name.eq_ignore_ascii_case(name)
     }
 }
 
-/// `SIM_MODEL::PARAM`.
 #[derive(Debug, Clone)]
 pub struct Param {
     pub value: String,
@@ -115,7 +112,6 @@ impl Param {
     }
 }
 
-/// `SIM_MODEL_PIN`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimModelPin {
     pub model_pin_name: String,
@@ -128,7 +124,6 @@ impl SimModelPin {
     }
 }
 
-/// The data of `SIM_MODEL_IBIS`.
 #[derive(Debug, Clone, Default)]
 pub struct IbisData {
     pub enable_diff: bool,
@@ -138,7 +133,6 @@ pub struct IbisData {
     pub component_name: String,
 }
 
-/// The `SIM_MODEL` subclass of a model.
 #[derive(Debug, Clone)]
 pub enum Kind {
     Ideal,
@@ -156,8 +150,6 @@ pub enum Kind {
     SpiceFallback,
 }
 
-/// One field as the simulation code reads it: `SCH_FIELD::GetName()`, `GetText()` and whether its id is
-/// `FIELD_T::REFERENCE`. The netlist exporter and `SIM_LIB_MGR::CreateModel` copy every field as a user field.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimField {
     pub name: String,
@@ -171,15 +163,12 @@ impl SimField {
     }
 }
 
-/// `GetFieldValue( aFields, FIELD_T::REFERENCE )`.
 pub fn reference_field_value(fields: &[SimField]) -> String {
     fields.iter().find(|f| f.is_reference).map_or(String::new(), |f| f.text.clone())
 }
 
-/// `SCH_FIELD::GetShownText( false, aDepth )` for the fields of one symbol; `None` reads `GetText()`.
 pub type Resolve<'a> = Option<&'a dyn Fn(&str, i32) -> String>;
 
-/// `GetFieldValue( aFields, aFieldName, aResolve, aDepth )`.
 pub fn get_field_value(fields: Option<&[SimField]>, name: &str, resolve: Resolve, depth: i32) -> String {
     let Some(field) = fields.and_then(|fields| fields.iter().find(|f| f.name == name)) else { return String::new() };
     match resolve {
@@ -188,7 +177,6 @@ pub fn get_field_value(fields: Option<&[SimField]>, name: &str, resolve: Resolve
     }
 }
 
-/// `SetFieldValue( aFields, aFieldName, aValue, aIsVisible )` without a sheet path: an empty value removes the field.
 pub fn set_field_value(fields: &mut Vec<SimField>, name: &str, value: &str) {
     if value.is_empty() {
         fields.retain(|f| f.name != name);
@@ -201,7 +189,6 @@ pub fn set_field_value(fields: &mut Vec<SimField>, name: &str, value: &str) {
     fields.push(SimField::new(name, value));
 }
 
-/// `SIM_MODEL`.
 #[derive(Debug, Clone)]
 pub struct SimModel {
     pub kind: Kind,
@@ -211,7 +198,6 @@ pub struct SimModel {
     pub base_model: Option<Arc<SimModel>>,
     is_enabled: bool,
     is_stored_in_value: bool,
-    /// `SIM_MODEL_SPICE::m_spiceCode` and `SIM_MODEL_RAW_SPICE::m_spiceCode`.
     pub spice_code: String,
 }
 
@@ -233,7 +219,6 @@ impl SimModel {
         model
     }
 
-    /// `SIM_MODEL::Create( TYPE )`: the model class of a type, with its parameters.
     pub fn create_type(model_type: Type) -> SimModel {
         use Type::*;
         match model_type {
@@ -258,7 +243,6 @@ impl SimModel {
         }
     }
 
-    /// `SIM_MODEL_RAW_SPICE( aSpiceSource )`.
     pub fn raw_spice(spice_source: &str) -> SimModel {
         let mut model = SimModel::with_kind(Kind::RawSpice, Type::Rawspice, super::raw_spice::param_infos());
         model.spice_code = spice_source.to_string();
@@ -266,15 +250,12 @@ impl SimModel {
         model
     }
 
-    /// `SIM_MODEL_SPICE_FALLBACK( aType, aRawSpiceCode )`. Its constructor copies the parameters of a model of its
-    /// own (still empty) parameter list, so a fallback model has no parameters.
     pub fn spice_fallback(model_type: Type, raw_spice_code: &str) -> SimModel {
         let mut model = SimModel::with_kind(Kind::SpiceFallback, model_type, Vec::new());
         model.spice_code = raw_spice_code.to_string();
         model
     }
 
-    /// `SIM_MODEL::Create( aType, aPins, aReporter )`.
     pub fn create_with_pins(model_type: Type, pins: &[String]) -> SimModel {
         let mut model = SimModel::create_type(model_type);
         let _ = model.read_data_fields(None, None, 0, pins);
@@ -296,7 +277,6 @@ impl SimModel {
         }
     }
 
-    /// `SIM_MODEL::Create( aBaseModel, aPins, aReporter )`.
     pub fn create_with_base(base: Option<&Arc<SimModel>>, pins: &[String]) -> SimModel {
         let model_type = base.map_or(Type::None, |b| b.get_type());
         let mut model = SimModel::create_from_base(base, model_type);
@@ -304,7 +284,6 @@ impl SimModel {
         model
     }
 
-    /// `SIM_MODEL::Create( aBaseModel, aPins, aFields, aResolve, aDepth, aReporter )`.
     pub fn create_with_base_and_fields(
         base: Option<&Arc<SimModel>>,
         pins: &[String],
@@ -340,7 +319,6 @@ impl SimModel {
         model
     }
 
-    /// `SIM_MODEL::Create( aFields, aResolve, aDepth, aPins, aReporter )`.
     pub fn create_from_fields(fields: &[SimField], resolve: Resolve, depth: i32, pins: &[String], reporter: &mut Reporter) -> SimModel {
         let model_type = read_type_from_fields(fields, resolve, depth, reporter);
         let mut model = SimModel::create_type(model_type);
@@ -369,7 +347,6 @@ impl SimModel {
         model
     }
 
-    /// `SIM_MODEL::ReadDataFields`.
     pub fn read_data_fields(&mut self, fields: Option<&[SimField]>, resolve: Resolve, depth: i32, pins: &[String]) -> Result<(), SimError> {
         let diff_mode = get_field_value(fields, IBIS_DIFF_FIELD, resolve, depth) == "1";
         self.switch_single_ended_diff(diff_mode);
@@ -383,7 +360,6 @@ impl SimModel {
         Ok(())
     }
 
-    /// `SIM_MODEL::WriteFields` without a sheet path.
     pub fn write_fields(&self, fields: &mut Vec<SimField>) {
         let mut ii = fields.len().saturating_sub(1);
         while ii > 0 {
@@ -427,7 +403,6 @@ impl SimModel {
         self.base_model.as_ref()
     }
 
-    /// `SIM_MODEL::SetBaseModel` and its overrides.
     pub fn set_base_model(&mut self, base: Arc<SimModel>) {
         match &mut self.kind {
             Kind::Ibis(data) => {
@@ -448,7 +423,6 @@ impl SimModel {
         }
     }
 
-    /// `SIM_MODEL::GetPinNames` and its overrides.
     pub fn get_pin_names(&self) -> Vec<String> {
         let names: Vec<&str> = match &self.kind {
             Kind::Ideal | Kind::Behavioral => vec!["+", "-"],
@@ -483,19 +457,16 @@ impl SimModel {
         self.model_pins.clear();
     }
 
-    /// `SIM_MODEL::FindModelPinIndex`.
     pub fn find_model_pin_index(&self, symbol_pin_number: &str) -> Option<usize> {
         self.model_pins.iter().position(|pin| pin.symbol_pin_number == symbol_pin_number)
     }
 
-    /// `SIM_MODEL::AssignSymbolPinNumberToModelPin( int, ... )`.
     pub fn assign_symbol_pin_number_to_model_pin_index(&mut self, index: usize, symbol_pin_number: &str) {
         if let Some(pin) = self.model_pins.get_mut(index) {
             pin.symbol_pin_number = symbol_pin_number.to_string();
         }
     }
 
-    /// `SIM_MODEL::AssignSymbolPinNumberToModelPin( const std::string&, ... )` and its overrides.
     pub fn assign_symbol_pin_number_to_model_pin(&mut self, model_pin_name: &str, symbol_pin_number: &str) -> Result<(), SimError> {
         match self.kind {
             Kind::RawSpice => {
@@ -532,7 +503,6 @@ impl SimModel {
         Ok(())
     }
 
-    /// `SIM_MODEL::createPins`: model pins in symbol pin order; excess model pins are not connected.
     pub fn create_pins(&mut self, symbol_pins: &[String]) {
         for (index, pin_name) in self.get_pin_names().iter().enumerate() {
             let optional = pin_name.starts_with('<') && pin_name.ends_with('>');
@@ -553,7 +523,6 @@ impl SimModel {
         self.params.len()
     }
 
-    /// `SIM_MODEL::GetParam`: the base model's parameter unless this one overrides it.
     pub fn get_param(&self, index: usize) -> &Param {
         if matches!(self.kind, Kind::Ibis(_)) {
             return &self.params[index];
@@ -564,12 +533,10 @@ impl SimModel {
         }
     }
 
-    /// `SIM_MODEL::GetParamOverride`.
     pub fn get_param_override(&self, index: usize) -> &Param {
         &self.params[index]
     }
 
-    /// `SIM_MODEL::GetBaseParam`.
     pub fn get_base_param(&self, index: usize) -> &Param {
         match &self.base_model {
             Some(base) => base.get_param(index),
@@ -577,7 +544,6 @@ impl SimModel {
         }
     }
 
-    /// `SIM_MODEL::doFindParam` and its overrides.
     pub fn find_param_index(&self, name: &str) -> Option<usize> {
         let count = self.get_param_count();
         if let Some(found) = (0..count).find(|&ii| self.get_param(ii).matches(name)) {
@@ -593,12 +559,10 @@ impl SimModel {
         None
     }
 
-    /// `SIM_MODEL::FindParam`.
     pub fn find_param(&self, name: &str) -> Option<&Param> {
         self.find_param_index(name).map(|index| self.get_param(index))
     }
 
-    /// `SIM_MODEL::SetParamValue( int, ... )`.
     pub fn set_param_value(&mut self, index: usize, value: &str, notation: Notation) {
         let plain_number = value.bytes().all(|c| c == b'.' || c.is_ascii_digit());
         if value.contains(',') || (notation != Notation::Si && !plain_number) {
@@ -609,14 +573,12 @@ impl SimModel {
         }
     }
 
-    /// `SIM_MODEL::SetParamValue( const std::string&, ... )`.
     pub fn set_param_value_by_name(&mut self, name: &str, value: &str, notation: Notation) -> Result<(), SimError> {
         let index = self.find_param_index(name).ok_or_else(|| SimError(format!("Unknown simulation model parameter '{name}'")))?;
         self.set_param_value(index, value, notation);
         Ok(())
     }
 
-    /// `SIM_MODEL::doSetParamValue` and `SIM_MODEL_SOURCE::doSetParamValue`.
     fn do_set_param_value(&mut self, index: usize, value: &str) {
         if matches!(self.kind, Kind::Source) {
             if value.is_empty() {
@@ -637,12 +599,10 @@ impl SimModel {
         self.params[index].value = value.to_string();
     }
 
-    /// `SIM_MODEL::HasAutofill`.
     pub fn has_autofill(&self) -> bool {
         matches!(self.kind, Kind::Source)
     }
 
-    /// `SIM_MODEL::HasPrimaryValue`.
     pub fn has_primary_value(&self) -> bool {
         match self.kind {
             Kind::Ideal | Kind::RPot => true,
@@ -651,7 +611,6 @@ impl SimModel {
         }
     }
 
-    /// `SIM_MODEL::GetTunerParam`.
     pub fn get_tuner_param(&self) -> Option<&Param> {
         match self.kind {
             Kind::Ideal => Some(self.get_param(0)),
@@ -679,14 +638,12 @@ impl SimModel {
         self.is_stored_in_value
     }
 
-    /// `SIM_MODEL::SwitchSingleEndedDiff`; only IBIS models change their pins.
     pub fn switch_single_ended_diff(&mut self, diff: bool) {
         if matches!(self.kind, Kind::Ibis(_)) {
             super::ibis::switch_single_ended_diff(self, diff);
         }
     }
 
-    /// `SIM_MODEL::requiresSpiceModelLine` and its overrides.
     pub fn requires_spice_model_line(&self, base_model_name: &str) -> bool {
         match self.kind {
             Kind::Switch | Kind::Ibis(_) => return true,
@@ -710,7 +667,6 @@ impl SimModel {
         false
     }
 
-    /// `SIM_MODEL_SUBCKT::GetSpiceCode`.
     pub fn subckt_spice_code(&self) -> String {
         if !self.spice_code.is_empty() {
             return self.spice_code.clone();
@@ -721,7 +677,6 @@ impl SimModel {
         }
     }
 
-    /// `SIM_MODEL_RAW_SPICE::GetSource`.
     pub fn raw_spice_source(&self) -> String {
         match &self.base_model {
             Some(base) => base.raw_spice_source(),
@@ -743,7 +698,6 @@ impl SimModel {
         }
     }
 
-    /// `SIM_MODEL_SERIALIZER::GeneratePins`, with the pins ordered by symbol pin number.
     pub fn generate_pins(&self) -> String {
         let mut pins = self.get_pins();
         std_sort::sort_by(&mut pins, |a, b| str_num_cmp_ignore_case(&a.symbol_pin_number, &b.symbol_pin_number).is_lt());
@@ -760,7 +714,6 @@ impl SimModel {
     }
 }
 
-/// `strtol( aString, nullptr, 10 )`.
 pub fn strtol(text: &str) -> i64 {
     let t = text.trim_start();
     let (sign, digits) = match t.as_bytes().first() {
@@ -772,13 +725,11 @@ pub fn strtol(text: &str) -> i64 {
     digits[..end].parse::<i64>().map_or(0, |v| sign * v)
 }
 
-/// `wxString::ToDouble`: true when the whole string is a number.
 pub fn wx_to_double(text: &str) -> bool {
     let t = text.trim_start();
     !t.is_empty() && t.parse::<f64>().is_ok() && !t.eq_ignore_ascii_case("inf") && !t.eq_ignore_ascii_case("nan")
 }
 
-/// `SIM_MODEL::ReadTypeFromFields`.
 pub fn read_type_from_fields(fields: &[SimField], resolve: Resolve, depth: i32, reporter: &mut Reporter) -> Type {
     let device_type_value = get_field_value(Some(fields), SIM_DEVICE_FIELD, resolve, depth);
     let type_value = get_field_value(Some(fields), SIM_DEVICE_SUBTYPE_FIELD, resolve, depth);

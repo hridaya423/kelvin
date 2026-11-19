@@ -7,7 +7,6 @@ use crate::properties::units::message_text_from_value;
 
 use super::engine::{escape_html, DrcEngine, EngineConstraint};
 
-/// `PrintZoneConnection`.
 pub fn print_zone_connection(connection: ZoneConnection) -> &'static str {
     match connection {
         ZoneConnection::Inherited => "inherited",
@@ -18,7 +17,6 @@ pub fn print_zone_connection(connection: ZoneConnection) -> &'static str {
     }
 }
 
-/// `UNITS_PROVIDER::MessageTextFromValue` of a `DRC_ENGINE`, which counts in millimetres.
 pub fn message_text(value: i32) -> String {
     message_text_from_value(&PCB_IU_SCALE, EdaUnits::Mm, value as f64, true, EdaDataType::Distance)
 }
@@ -29,7 +27,6 @@ fn undefined() -> String {
 }
 
 impl DrcEngine {
-    /// The lines of `reportConstraintHeader` in `EvalRules`, the empty line first.
     pub(super) fn constraint_header(&self, c: &EngineConstraint) -> Vec<String> {
         use DrcConstraintType::*;
         let rule = &self.rules[c.rule];

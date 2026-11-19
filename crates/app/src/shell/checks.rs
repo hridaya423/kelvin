@@ -41,7 +41,6 @@ pub fn severity_mark(severity: Severity, c: &Colors) -> El {
     }
 }
 
-/// The panel's controls in the panel's text size.
 fn panel_kit(c: &Colors) -> Kit {
     let mut k = kit(c);
     k.ty.ui = ty::LABEL;
@@ -83,7 +82,6 @@ fn header(s: &State, k: &Kit, c: &Colors) -> El {
         )
 }
 
-/// One severity of `OnSeverity`: its mark and badge count, pressed while the filter shows it.
 fn severity_toggle(s: &State, severity: Severity, bit: i32, (count, overflowed): (usize, bool), c: &Colors) -> El {
     let on = s.checks.severities() & bit != 0;
     let name = match severity {
@@ -136,7 +134,6 @@ fn filter(s: &State, k: &Kit, c: &Colors) -> El {
         .child(run)
 }
 
-/// The options of the DRC window: its two check boxes and the "Report all errors for each track" item of its menu.
 fn options(s: &State, k: &Kit) -> El {
     let busy = s.checks.running.is_some();
     let option = |label: &str, on: bool, flip: fn(&mut State)| {
@@ -150,7 +147,6 @@ fn options(s: &State, k: &Kit) -> El {
         .child(option("Report all errors for each track", s.checks.report_all_track_errors, |s| s.checks.report_all_track_errors ^= true))
 }
 
-/// `DIALOG_DRC::AdvancePhase` and the gauge while a check runs, with its Cancel button.
 fn progress(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     let running = s.checks.running.as_ref()?;
     let phase = running.progress.message();
@@ -210,7 +206,6 @@ fn violation_row(s: &State, v: &Violation, detail: &str, c: &Colors) -> El {
         .child(text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).truncate().shrink())
 }
 
-/// The reference of the symbol or footprint that the first item belongs to, else the first item's description.
 fn subject(s: &State, v: &Violation) -> String {
     let id = v.ids.first();
     let component = id.and_then(|id| s.doc.components.iter().find(|c| c.symbols.iter().any(|r| r.id == *id))).map(|c| c.reference.clone());
@@ -221,7 +216,6 @@ fn subject(s: &State, v: &Violation) -> String {
     component.or_else(footprint).unwrap_or_else(|| v.items.first().cloned().unwrap_or_default())
 }
 
-/// KiCad's notebook pages as tabs: each names its page over the count of its title, and the shown page carries a rule.
 fn page_tabs(s: &State, c: &Colors) -> El {
     let shown = s.checks.page();
     let tab = |section: Section| {
@@ -282,7 +276,6 @@ fn list_key(s: &State, i: usize) -> String {
     }
 }
 
-/// The exclusion comment in edit: the text field, and the buttons that keep or drop it.
 fn comment_field(s: &State, v: &Violation, k: &Kit) -> Option<El> {
     let edit = edit::comment_of(s, v.id)?;
     let keep = if edit.excluded { "Save comment" } else { "Exclude with comment" };
@@ -306,7 +299,6 @@ fn comment_field(s: &State, v: &Violation, k: &Kit) -> Option<El> {
     Some(col().gap(6.0).child(field).child(row().gap(4.0).child(keep).child(cancel)))
 }
 
-/// The actions of the marker's menu that one press does: exclusion, its comment, and delete.
 fn marker_actions(s: &State, v: &Violation, k: &Kit) -> El {
     let id = v.id;
     let excluded = v.severity == Severity::Exclusion;
@@ -344,7 +336,6 @@ fn note(title: &str, line: String, c: &Colors) -> El {
     col().px(12.0).pb(12.0).gap(4.0).child(text(title.to_owned()).font(ty::LABEL).color(c.ink)).child(text(line).font(ty::LABEL).color(c.ink_muted).wrap())
 }
 
-/// Why the shown page lists nothing.
 fn empty_page(s: &State) -> &'static str {
     match s.checks.page() {
         Section::Ignored => "No test is set to ignore.",
@@ -357,7 +348,6 @@ fn empty_page(s: &State) -> &'static str {
     }
 }
 
-/// `m_drcStatusBar` after a run: how long it took or when it was canceled, and the reason of an empty page.
 fn status(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     let (seconds, cancelled) = s.checks.finished()?;
     let elapsed = if seconds >= 60.0 { format!("{} min {} s", seconds as u64 / 60, seconds as u64 % 60) } else { format!("{seconds:.2} s") };
@@ -385,7 +375,6 @@ fn list(s: &State, c: &Colors) -> El {
     list.shrink().min_h(height((count as f32).min(MIN_ROWS))).max_h(height(VISIBLE_ROWS)).scroll(ScrollSpec { stick_bottom: false })
 }
 
-/// The snapshot scenes of the checks panel.
 pub fn scene(s: &mut State, name: &str) {
     match name {
         "not-run" => s.show_checker(Checker::Design),
@@ -431,9 +420,6 @@ fn marked(s: &mut State, name: &str) {
     }
 }
 
-/// The checks panel: the checker, the severity filter and the Run button, KiCad's DRC options, then the progress of
-/// a run or the list of the last result in sections. The list scrolls, and shrinks to `MIN_ROWS` rows when the
-/// inspector above it is tall.
 pub fn view(s: &State) -> El {
     let c = &s.theme.c;
     let k = panel_kit(c);

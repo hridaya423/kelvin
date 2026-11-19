@@ -398,7 +398,6 @@ impl CadstarPadShape {
     }
 }
 
-/// `PADREASSIGN::Parse` and `VIAREASSIGN::Parse`: the layer and, when the shape node is known, the shape.
 fn parse_shape_reassign(node: &XNode, ctx: &mut ParserContext) -> Result<(String, Option<CadstarPadShape>)> {
     let layer_id = attr(node, 0)?;
     let shape_node = node.children.first();
@@ -742,7 +741,6 @@ impl Assignments {
     }
 }
 
-/// `CADSTAR_PCB_ARCHIVE_PARSER`: the parsed archive.
 #[derive(Debug, Clone, Default)]
 pub struct CadstarPcbArchive {
     pub header: Header,
@@ -755,7 +753,6 @@ pub struct CadstarPcbArchive {
 }
 
 impl CadstarPcbArchive {
-    /// `CADSTAR_PCB_ARCHIVE_PARSER::Parse` on the bytes of a `.cpa` file.
     pub fn parse(bytes: &[u8], library: bool) -> Result<CadstarPcbArchive> {
         let root = load_archive_file(&decode_windows_1252(bytes), "CADSTARPCB")?;
         let mut archive = CadstarPcbArchive { kicad_unit_multiplier: 10, ..Default::default() };

@@ -23,7 +23,6 @@ fn call(command: &str, args: serde_json::Value) -> Call {
     Call { command: command.to_string(), args }
 }
 
-/// A project with a footprint library `Test` that holds `R`.
 fn project(name: &str) -> (Engine, PathBuf) {
     let dir = std::env::temp_dir().join(format!("kelvin-fp-edit-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

@@ -169,7 +169,6 @@ fn selected<'a>(args: &[&str]) -> (Vec<&'a Case>, Vec<Board>) {
     (cases, boards)
 }
 
-/// The private copy of a board's project: the files that share the board's stem, and the library tables.
 pub(crate) fn private_copy(board: &Board) -> PathBuf {
     let work = oracle_root().join("fab-export/work").join(&board.key);
     let target = work.join(board.source.file_name().expect("a board has a name"));
@@ -234,7 +233,6 @@ fn oracle_dir(board: &Board, case: &Case) -> PathBuf {
     oracle_root().join("fab-export").join(&board.key).join(format!("{}-{}", case.command, case.name))
 }
 
-/// Runs kicad-cli for one case unless its `.done` marker exists. The marker holds the exit code, stdout and stderr.
 fn run_oracle(board: &Board, case: &Case) -> PathBuf {
     let out = oracle_dir(board, case);
     if out.join(".done").exists() {
@@ -424,7 +422,6 @@ fn compare_trees(expected: &Path, actual: &Path, case: &Case, paths: &[&PathBuf]
 
 const DRILL_MAP_PITCH_UM: f64 = 20.0;
 
-/// Gate 3 of a drill tree: the holes of each drill file, and the raster of a Gerber drill map, read by `kelvin_engine::gerber`.
 fn compare_holes(expected: &Path, actual: &Path) -> Vec<String> {
     let (left, right) = match (compare::load(expected), compare::load(actual)) {
         (Ok(left), Ok(right)) => (left, right),
@@ -475,7 +472,6 @@ pub(crate) fn compare_file(name: &str, a: &[u8], b: &[u8], paths: &[&PathBuf]) -
     Some(format!("{name}: line {}: kicad `{}` kelvin `{}` ({} vs {} lines)", index + 1, shown(&left_lines), shown(&right_lines), left_lines.len(), right_lines.len()))
 }
 
-/// Compares two archives entry by entry, in order, as `compare_file` compares files.
 fn compare_archives(
     name: &str,
     left: Option<Vec<(String, Vec<u8>)>>,
@@ -490,7 +486,6 @@ fn compare_archives(
     left.iter().zip(&right).find_map(|((entry, a), (_, b))| compare_file(&format!("{name}/{entry}"), a, b, paths))
 }
 
-/// An element of an indented XML text: its lines up to its first child, its children, and its closing line.
 struct XmlBlock<'a> {
     head: &'a str,
     children: Vec<XmlBlock<'a>>,
@@ -539,11 +534,9 @@ fn write_blocks(blocks: &[XmlBlock], out: &mut String) {
     }
 }
 
-/// The dictionary ids that KiCad numbers in the order it meets the items.
 const IPC2581_NUMBERED_IDS: [&str; 13] =
     ["PADSTACK", "LINE", "CIRCLE", "RECT", "OVAL", "ROUNDRECT", "RECTCHAMFERED", "TRAPEZOID", "CUSTOM", "UCIRCLE", "URECT", "UPOLY", "VENDOR"];
 
-/// Replaces the number of each `"<ID>_<n>"` attribute value with `#`.
 fn mask_numbered_ids(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -571,9 +564,6 @@ fn mask_numbered_ids(text: &str) -> String {
     out
 }
 
-/// `hash_fp_item` with `REL_COORD` turns a footprint rectangle back by the footprint's rotation, so a footprint
-/// placed at 0° and at 90° gives one `URECT` entry, whose width and height come from the footprint met first in
-/// heap-address order. This writes the smaller of the two as the width.
 fn unoriented_rectangle(line: &str) -> String {
     let attribute = |name: &str| line.split_once(&format!(" {name}=\"")).and_then(|(_, rest)| rest.split_once('"')).map(|(value, _)| value.to_string());
     let (Some(width), Some(height)) = (attribute("width"), attribute("height")) else { return line.to_string() };
@@ -584,10 +574,6 @@ fn unoriented_rectangle(line: &str) -> String {
         .replacen(&format!(" height=\"{height}\""), &format!(" height=\"{width}\""), 1)
 }
 
-/// KiCad's IPC-2581 writer meets the footprints in heap-address order when it writes the layer features: that order
-/// sets the pads of a net, the sets of a layer, the AVL items, the vendors, and the numbers of the dictionary entries
-/// that it meets first there. This masks those numbers and sorts the children of those elements, so that only their
-/// content counts.
 fn canonical_ipc2581(text: &str) -> String {
     let text = mask_numbered_ids(text);
     let oriented: Vec<String> = text.lines().scan("", |previous, line| {
@@ -607,12 +593,8 @@ fn canonical_ipc2581(text: &str) -> String {
     out
 }
 
-/// The values of these ODB++ attributes are numbers of the file's text strings.
 const ODB_TEXT_ATTRIBUTES: [&str; 3] = [".string", ".geometry", ".net_name"];
 
-/// KiCad's ODB++ writer sorts a net's items by the heap address of their footprints, so the order of a layer's
-/// features, and the numbers of its symbols, attribute names and texts, which follow their first use, change from
-/// run to run. This writes each symbol, attribute name and text in place of its number and sorts the features.
 fn canonical_odb_features(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let (mut symbols, mut names, mut texts) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
@@ -696,7 +678,6 @@ fn canonical_odb_features(text: &str) -> String {
     out
 }
 
-/// The feature numbers of ODB++ `FID` records follow KiCad's address-ordered features; see `canonical_odb_features`.
 fn mask_odb_feature_ids(text: &str) -> String {
     text.split_inclusive('\n')
         .map(|line| match line.strip_prefix("FID ").and_then(|rest| rest.rsplit_once(' ')) {
@@ -706,7 +687,6 @@ fn mask_odb_feature_ids(text: &str) -> String {
         .collect()
 }
 
-/// Line ends become LF; dates, the tool version and the private paths become placeholders.
 fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
     let mut text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
     for path in paths {
@@ -716,7 +696,6 @@ fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
     mask_dates(&canonical_fab_output(text))
 }
 
-/// An IPC-2581, ODB++ or GenCAD file with KiCad's heap-order choices masked or sorted, and the ODB++ dates masked.
 pub(crate) fn canonical_fab_output(mut text: String) -> String {
     if text.starts_with("<?xml") && text.contains("\n<IPC-2581 ") {
         text = canonical_ipc2581(&text);
@@ -750,7 +729,6 @@ pub(crate) fn canonical_fab_output(mut text: String) -> String {
     text
 }
 
-/// Replaces `path` with `<PATH>`, where `/` and `\` match each other: KiCad prints a path as it was given.
 fn replace_path(text: &str, path: &str) -> String {
     let (bytes, pattern) = (text.as_bytes(), path.as_bytes());
     let same = |a: u8, b: u8| a == b || (matches!(a, b'/' | b'\\') && matches!(b, b'/' | b'\\'));
@@ -794,7 +772,6 @@ fn mask_dates(text: &str) -> String {
     out
 }
 
-/// `fab-export-canon <file>`: the text that the gate compares for the file.
 pub fn print_normalized(file: &str) -> ExitCode {
     match fs::read(file) {
         Ok(bytes) => {

@@ -32,7 +32,6 @@ pub const LAYER_CLASS_COURTYARD: usize = 3;
 pub const LAYER_CLASS_FAB: usize = 4;
 pub const LAYER_CLASS_OTHERS: usize = 5;
 
-/// `BOARD_DESIGN_SETTINGS::GetLayerClass`.
 pub fn layer_class(layer: PcbLayerId) -> usize {
     if layer == F_SILKS || layer == B_SILKS {
         LAYER_CLASS_SILK
@@ -49,7 +48,6 @@ pub fn layer_class(layer: PcbLayerId) -> usize {
     }
 }
 
-/// One of `m_DefaultFPTextItems`: the text, its visibility, and its layer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DefaultTextItem {
     pub text: String,
@@ -57,9 +55,6 @@ pub struct DefaultTextItem {
     pub layer: PcbLayerId,
 }
 
-/// The `m_DesignSettings` of `FOOTPRINT_EDITOR_SETTINGS` that the footprint editor's commands read, per layer class.
-/// The edge and courtyard classes have no text parameters and keep the values of the `BOARD_DESIGN_SETTINGS`
-/// constructor; no class has a keep-upright parameter.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EditorDesignSettings {
     pub line_thickness: [i32; 6],
@@ -72,7 +67,6 @@ pub struct EditorDesignSettings {
 }
 
 impl EditorDesignSettings {
-    /// The settings of a `footprint_editor.json` that holds no value: the defaults of each parameter.
     pub fn defaults() -> EditorDesignSettings {
         EditorDesignSettings::from_settings(&new_footprint_editor_settings().values)
     }
@@ -156,8 +150,6 @@ impl EditorDesignSettings {
     }
 }
 
-/// What the footprint editor keeps between commands and undo leaves: its design settings and the master pad
-/// (`m_Pad_Master`) that new pads copy.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EditorState {
     pub settings: EditorDesignSettings,
@@ -170,7 +162,6 @@ impl Default for EditorState {
     }
 }
 
-/// `LSET::AllTechMask() | LSET::UserMask()`.
 pub fn tech_and_user_layers() -> Lset {
     Lset::of(&[
         B_SILKS, B_MASK, B_ADHES, B_PASTE, B_CRTYD, B_FAB, F_SILKS, F_MASK, F_ADHES, F_PASTE, F_CRTYD, F_FAB, DWGS_USER, CMTS_USER, ECO1_USER,
@@ -178,7 +169,6 @@ pub fn tech_and_user_layers() -> Lset {
     ])
 }
 
-/// `LSET::UserDefinedLayersMask( aUserDefinedLayerCount )`.
 pub fn user_defined_layers(count: i32) -> Lset {
     let mut set = Lset::EMPTY;
     for index in 0..count.max(0) {
@@ -190,8 +180,6 @@ pub fn user_defined_layers(count: i32) -> Lset {
     set
 }
 
-/// The footprint editor's board with its one footprint: `updateEnabledLayers` for the layers and the copper layer
-/// count. `original` is the footprint as loaded (`m_originalFootprintCopy`), whose user layers stay enabled.
 pub fn holder_board(footprint: &Footprint, original: Option<&Footprint>, settings: &EditorDesignSettings) -> Board {
     let mut board = Board::default();
     let mut enabled = tech_and_user_layers();
@@ -216,7 +204,6 @@ pub fn holder_board(footprint: &Footprint, original: Option<&Footprint>, setting
     board
 }
 
-/// The layer set of each child that `FOOTPRINT::RunOnChildren` visits.
 fn child_layers(footprint: &Footprint) -> Vec<Lset> {
     let fields = footprint.fields.iter().map(|field| Lset::of(&[field.text.layer]));
     let pads = footprint.pads.iter().map(|pad| pad.padstack.layer_set);
@@ -226,8 +213,6 @@ fn child_layers(footprint: &Footprint) -> Vec<Lset> {
     fields.chain(pads).chain(drawings).chain(zones).chain(points).collect()
 }
 
-/// `PCB_BASE_FRAME::CreateNewFootprint` after the unique name and the attributes are chosen: the footprint with the
-/// default text items of the settings, at the origin.
 pub fn create_new_footprint(name: &str, attributes: i32, settings: &EditorDesignSettings) -> Footprint {
     let mut footprint = Footprint::new();
     footprint.fpid = LibId { library: String::new(), item: name.to_string() };
@@ -281,7 +266,6 @@ pub fn create_new_footprint(name: &str, attributes: i32, settings: &EditorDesign
     footprint
 }
 
-/// `FOOTPRINT::GetNextPadNumber`.
 pub fn next_pad_number(footprint: &Footprint, last_pad_number: &str) -> String {
     let used: BTreeSet<&str> = footprint.pads.iter().map(|pad| pad.number.as_str()).collect();
     let prefix = crate::sch::connectivity::design::ref_des_prefix(last_pad_number);
@@ -292,7 +276,6 @@ pub fn next_pad_number(footprint: &Footprint, last_pad_number: &str) -> String {
     format!("{prefix}{number}")
 }
 
-/// `GetTrailingInt`.
 pub fn trailing_int(text: &str) -> i32 {
     let (mut number, mut base) = (0i32, 1i32);
     for chr in text.chars().rev() {
@@ -303,8 +286,6 @@ pub fn trailing_int(text: &str) -> i32 {
     number
 }
 
-/// `m_Pad_Master` after `BOARD_DESIGN_SETTINGS::SetDefaultMasterPad`: a `PAD( nullptr )` of 2.54 mm by 1.27 mm, a
-/// rounded rectangle with a 0.1905 mm corner radius and a 0.8 mm round drill.
 pub fn default_master_pad() -> Pad {
     let mut pad = Pad::new(V2::default(), 2);
     let size = V2::new(mm_to_iu(2.54), mm_to_iu(1.27));
@@ -319,8 +300,6 @@ pub fn default_master_pad() -> Pad {
     pad
 }
 
-/// `PAD::ImportSettingsFrom` for two pads of one footprint (or a master pad and a pad of a footprint at orientation
-/// 0, as in the footprint editor).
 pub fn import_settings_from(pad: &mut Pad, master: &Pad) {
     let position = pad.pos;
     let (number, uuid, net) = (std::mem::take(&mut pad.number), pad.uuid, pad.net);

@@ -8,13 +8,11 @@ use serde_json::{Value, json};
 use crate::mcp::{self, Tool, ToolOutput};
 use crate::render;
 
-/// The state behind `kelvin mcp`: at most one open project.
 #[derive(Default)]
 pub struct Session {
     engine: Option<Engine>,
 }
 
-/// Serves the engine over MCP on standard input and output. Opens `project` first when it is given.
 pub fn serve(project: Option<&str>) -> i32 {
     let mut session = Session::default();
     if let Some(project) = project {
@@ -38,14 +36,11 @@ pub fn serve(project: Option<&str>) -> i32 {
 
 const ATTACH_PORT: u16 = 47913;
 
-/// The connection behind `kelvin mcp --attach`: the app that holds the engine answers every tool call.
 pub struct Remote {
     reader: BufReader<TcpStream>,
     writer: TcpStream,
 }
 
-/// Serves MCP on standard input and output for the project that a running Kelvin app has open. Each tool call goes to
-/// the app; an edit there waits for the user to accept or reject it.
 pub fn attach(port: Option<&str>) -> i32 {
     let port = port
         .map(str::to_string)
@@ -103,7 +98,6 @@ fn forward(remote: &mut Remote, tool: &str, args: Value) -> Result<ToolOutput, S
     }
 }
 
-/// MCP tool names allow no `.`, so `item.move` is the tool `item_move`.
 fn tool_name(name: &str) -> String {
     name.replace('.', "_")
 }

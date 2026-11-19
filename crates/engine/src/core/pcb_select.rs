@@ -103,7 +103,6 @@ pub(super) const SELECT_SHEET: QueryDef = QueryDef {
     run: select_sheet,
 };
 
-/// `PCB_SELECTION_FILTER_OPTIONS`.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct SelectionFilter {
     pub locked_items: bool,
@@ -165,8 +164,6 @@ impl SelectionFilter {
     }
 }
 
-/// An item that the board editor's view holds: a board item, or a footprint's field, pad, text, or a graphic shape that
-/// Expand Connection reaches. The other children of a footprint are not selectable in the board editor.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Candidate<'a> {
     Item(BoardRef<'a>),
@@ -192,13 +189,11 @@ impl<'a> Candidate<'a> {
         }
     }
 
-    /// The item whose group decides the hierarchy: the footprint of a child, else the item.
     fn start(self) -> Kiid {
         self.footprint().map_or_else(|| self.uuid(), |footprint| footprint.uuid)
     }
 }
 
-/// The board with the lookups that the selection needs, the selection filter, and the entered group.
 pub(super) struct Scope<'a> {
     pub board: &'a Board,
     pub connectivity: &'a ConnectivityData,
@@ -249,7 +244,6 @@ impl<'a> Scope<'a> {
         self.items.get(&id).copied()
     }
 
-    /// The candidate of a connected item.
     pub fn connected(&self, item: ItemRef) -> Candidate<'a> {
         let board = self.board;
         match item {
@@ -263,8 +257,6 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// The items of the view in the order that stands for KiCad's view query: each footprint with its fields, pads
-    /// and texts, then the board's graphics, tracks, zones, points and tuning patterns. Groups are not hit.
     fn candidates(&self) -> Vec<Candidate<'a>> {
         let board = self.board;
         let mut list = Vec::new();
@@ -284,7 +276,6 @@ impl<'a> Scope<'a> {
         list
     }
 
-    /// The item of the view with this id, or a graphic shape of a footprint, which Expand Connection selects.
     pub fn find(&self, id: Kiid) -> Option<Candidate<'a>> {
         if let Some(item) = self.item(id) {
             return Some(Candidate::Item(item));
@@ -304,7 +295,6 @@ impl<'a> Scope<'a> {
         })
     }
 
-    /// The groups and generators that hold `id`, innermost first.
     fn ancestors(&self, id: Kiid) -> Vec<Kiid> {
         let mut list = Vec::new();
         let mut current = id;
@@ -318,7 +308,6 @@ impl<'a> Scope<'a> {
         list
     }
 
-    /// Everything that holds the item: its groups, then its footprint and the footprint's groups.
     pub fn holders(&self, candidate: Candidate) -> Vec<Kiid> {
         let mut list = self.ancestors(candidate.uuid());
         if let Some(footprint) = candidate.footprint() {
@@ -328,7 +317,6 @@ impl<'a> Scope<'a> {
         list
     }
 
-    /// `IsLocked` of the item, or of its footprint.
     pub(super) fn locked(&self, candidate: Candidate) -> bool {
         let own = match candidate {
             Candidate::Item(BoardRef::Footprint(footprint)) => return footprint.locked,
@@ -341,8 +329,6 @@ impl<'a> Scope<'a> {
             || candidate.footprint().is_some_and(|footprint| footprint.locked)
     }
 
-    /// `getNestedGroup`: the outermost group that holds `start` below `scope`, or none when `start` sits directly in
-    /// `scope`.
     fn top_level_group(&self, start: Kiid, scope: Option<Kiid>) -> Option<Kiid> {
         let mut group = *self.parents.get(&start)?;
         if Some(group) == scope {
@@ -357,7 +343,6 @@ impl<'a> Scope<'a> {
         Some(group)
     }
 
-    /// `PCB_GROUP::WithinScope`.
     fn within_scope(&self, start: Kiid, scope: Kiid) -> bool {
         if self.parents.get(&start) == Some(&scope) {
             return true;
@@ -369,7 +354,6 @@ impl<'a> Scope<'a> {
         self.entered.is_none_or(|entered| self.within_scope(candidate.start(), entered))
     }
 
-    /// `isWithinEnteredGroup`: without an entered group, only items outside every group.
     pub fn within_entered_group(&self, candidate: Candidate) -> bool {
         match self.entered {
             Some(entered) => self.within_scope(candidate.start(), entered),
@@ -381,8 +365,6 @@ impl<'a> Scope<'a> {
         self.parents.get(&id).copied().filter(|parent| self.generators.contains(parent))
     }
 
-    /// `PCB_SELECTION_TOOL::Selectable` in the board editor, with every enabled layer and every element visible and
-    /// no high-contrast mode.
     pub fn selectable(&self, candidate: Candidate<'a>) -> bool {
         let board = self.board;
         match candidate {
@@ -403,7 +385,6 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// `PCB_SELECTION_TOOL::itemPassesFilter`.
     pub fn passes(&self, candidate: Candidate<'a>, multi_select: bool) -> bool {
         let filter = &self.filter;
         if !filter.locked_items && self.locked(candidate) && (multi_select || !matches!(candidate, Candidate::Pad(..))) {
@@ -435,8 +416,6 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// `PCB_SELECTION_TOOL::FilterCollectorForHierarchy`: an item in a group gives way to its outermost group below the
-    /// entered group, and a footprint child to its footprint when the footprint is also collected.
     pub(super) fn filter_for_hierarchy(&self, collector: &mut Vec<Candidate<'a>>, multiselect: bool) {
         let candidates: HashSet<Kiid> = if multiselect { collector.iter().map(|candidate| candidate.uuid()).collect() } else { HashSet::new() };
         let mut to_add: Vec<Kiid> = Vec::new();
@@ -463,8 +442,6 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// `HitTest( const BOX2I&, bool aContained, 0 )` or `HitTest( const SHAPE_LINE_CHAIN&, bool aContained )`. `None`
-    /// when the item's geometry is not ported.
     fn hit(&self, candidate: Candidate<'a>, hitter: Hitter<'_>) -> Option<bool> {
         let board = self.board;
         let max_error = board.design.max_error;
@@ -518,7 +495,6 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// `PAD::FlashLayer( aLayer )`.
     fn pad_flashes(&self, footprint: &Footprint, pad: &Pad, layer: PcbLayerId) -> bool {
         let board = self.board;
         let index = board.footprints.iter().position(|item| std::ptr::eq(item, footprint)).expect("a footprint of the board");
@@ -530,7 +506,6 @@ impl<'a> Scope<'a> {
         group_bbox(self.board, &|id| self.item(id), members)
     }
 
-    /// `GetPosition`: a group's is the centre of its box.
     fn position(&self, candidate: Candidate<'a>) -> Option<V2> {
         match candidate {
             Candidate::Item(BoardRef::Group(group)) => self.group_bbox(&group.members).map(|bbox| bbox.centre()),
@@ -542,7 +517,6 @@ impl<'a> Scope<'a> {
     }
 }
 
-/// `PCB_GROUP::GetBoundingBox`, with `lookup` finding the members. `None` when a member's box is not ported.
 pub(super) fn group_bbox<'a>(board: &'a Board, lookup: &dyn Fn(Kiid) -> Option<BoardRef<'a>>, members: &[Kiid]) -> Option<Box2I> {
     let mut bbox = Box2I::default();
     for member in members.iter().filter_map(|id| lookup(*id)) {
@@ -552,7 +526,6 @@ pub(super) fn group_bbox<'a>(board: &'a Board, lookup: &dyn Fn(Kiid) -> Option<B
     Some(bbox)
 }
 
-/// `GetBoundingBox` of a top-level board item. `None` when its box is not ported.
 pub(super) fn item_bbox<'a>(board: &'a Board, lookup: &dyn Fn(Kiid) -> Option<BoardRef<'a>>, item: BoardRef<'a>) -> Option<Box2I> {
     match item {
         BoardRef::Footprint(footprint) => footprint_bbox(board, footprint, true),
@@ -612,13 +585,10 @@ fn zone_visible(board: &Board, zone: &Zone) -> bool {
     !(zone.teardrop_type != TeardropType::None && !board.legacy_teardrops) && zone.layers.and(board.enabled_layers).any()
 }
 
-/// `isPadVisible`: a plated or unplated hole shows on any visible physical layer, and the board always enables both
-/// outer copper layers.
 fn pad_visible(board: &Board, pad: &Pad) -> bool {
     matches!(pad.attribute, PadAttrib::Pth | PadAttrib::Npth) || pad.padstack.layer_set.and(board.enabled_layers).any()
 }
 
-/// `Selectable` of a footprint: any child visible, or, without children but fields, the footprint's side visible.
 fn footprint_selectable(board: &Board, footprint: &Footprint) -> bool {
     if footprint.drawings.is_empty() && footprint.pads.is_empty() && footprint.zones.is_empty() && footprint.points.is_empty() {
         return true;
@@ -637,7 +607,6 @@ fn to_i32(value: i64) -> Result<i32, CommandError> {
     i32::try_from(value).map_err(|_| CommandError::argument("box", format!("{value} is outside the board's coordinate range")))
 }
 
-/// The area of `SelectMultiple`: a rectangle, or a lasso with whether a hit needs the item inside it.
 #[derive(Debug, Clone, Copy)]
 enum Hitter<'p> {
     Rect(Area),
@@ -652,7 +621,6 @@ impl Hitter<'_> {
         }
     }
 
-    /// `boxContained` of `SelectMultiple`.
     fn contains_box(self, bbox: &Box2I) -> bool {
         match self {
             Hitter::Rect(area) => area.rect.contains_box(bbox),
@@ -661,8 +629,6 @@ impl Hitter<'_> {
     }
 }
 
-/// `PCB_SELECTION_TOOL::SelectMultiple`, neither subtractive nor exclusive-or, on an empty selection: the ids and the
-/// untested ids.
 fn select_multiple(scope: &Scope, hitter: Hitter) -> (Json, Json) {
     let contained = hitter.contained();
     let mut collector = Vec::new();
@@ -719,7 +685,6 @@ fn select_multiple(scope: &Scope, hitter: Hitter) -> (Json, Json) {
     (ids_json(selection.ids), ids_json(untested))
 }
 
-/// `PCB_SELECTION_TOOL::SelectRectArea`.
 fn select_box(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let scope = Scope::new(engine, args, args.opt_id("entered_group"))?;
     let [x1, y1, x2, y2] = args.opt_box("box").expect("box is required");
@@ -729,8 +694,6 @@ fn select_box(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     Ok(json!({ "ids": ids, "untested": untested }))
 }
 
-/// `PCB_SELECTION_TOOL::SelectPolyArea`: a clockwise lasso takes the items inside it, a counterclockwise one the items
-/// that touch it.
 fn select_lasso(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let scope = Scope::new(engine, args, args.opt_id("entered_group"))?;
     let mut poly = ShapeLineChain::new();
@@ -747,7 +710,6 @@ fn net_code(board: &Board, name: &str) -> Result<i32, CommandError> {
     board.find_net_by_name(name).ok_or_else(|| CommandError::argument("net", format!("the board has no net {name:?}")))
 }
 
-/// `PCB_SELECTION_TOOL::SelectAllItemsOnNet`.
 fn select_net(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let scope = Scope::new(engine, args, None)?;
     let net = net_code(scope.board, args.text("net"))?;
@@ -761,7 +723,6 @@ fn select_net(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     Ok(json!({ "ids": ids_json(selection.ids) }))
 }
 
-/// `KIID_PATH::AsString().BeforeLast( '/' )`, with `/` for the root sheet.
 fn sheet_path(footprint: &Footprint) -> &str {
     match footprint.path.rfind('/') {
         Some(0) | None => "/",
@@ -769,7 +730,6 @@ fn sheet_path(footprint: &Footprint) -> &str {
     }
 }
 
-/// `selectSameSheet` and `selectAllItemsOnSheet`, then `selectConnections`.
 fn select_sheet(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let scope = Scope::new(engine, args, None)?;
     let board = scope.board;
@@ -797,7 +757,6 @@ fn select_sheet(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     Ok(json!({ "ids": ids_json(selection.ids) }))
 }
 
-/// `PCB_SELECTION_TOOL::selectConnections` for footprints.
 fn select_connections(scope: &Scope, selection: &mut Selection, footprints: &[usize]) -> Result<(), CommandError> {
     let board = scope.board;
     let mut pads: Vec<ItemRef> = Vec::new();

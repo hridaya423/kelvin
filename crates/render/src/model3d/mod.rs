@@ -26,7 +26,6 @@ use render_3d_opengl::{redraw, GlState, SceneLists};
 
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-/// `PCB_DIMENSION_BASE::GetShapes` for the board adapter, from the 2D painter's port of `updateGeometry`.
 pub fn dimension_shapes(dimension: &Dimension, shown_text: &str) -> Vec<DimensionShape> {
     crate::pcb::paint::dimension::dimension_shapes(dimension, shown_text)
         .into_iter()
@@ -37,7 +36,6 @@ pub fn dimension_shapes(dimension: &Dimension, shown_text: &str) -> Vec<Dimensio
         .collect()
 }
 
-/// The picture as a PNG file with its alpha.
 pub fn encode_png(rgba: &[u8], size: (u32, u32)) -> Vec<u8> {
     let mut png = Vec::new();
     let mut encoder = png::Encoder::new(&mut png, size.0, size.1);
@@ -49,7 +47,6 @@ pub fn encode_png(rgba: &[u8], size: (u32, u32)) -> Vec<u8> {
     png
 }
 
-/// The picture as a JPEG file: `wxImage` drops the alpha.
 pub fn encode_jpeg(rgba: &[u8], size: (u32, u32), quality: u8) -> Vec<u8> {
     let rgb: Vec<u8> = rgba.chunks_exact(4).flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect();
     let mut jpeg = Vec::new();
@@ -59,7 +56,6 @@ pub fn encode_jpeg(rgba: &[u8], size: (u32, u32), quality: u8) -> Vec<u8> {
     jpeg
 }
 
-/// The 3D board renderer with a target texture of its own.
 pub struct Headless3d {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -85,7 +81,6 @@ impl Headless3d {
         Headless3d { device, queue, renderer, lists, state: GlState::default(), size, multisampled, depth, target }
     }
 
-    /// Draws one frame into the target and waits for the GPU.
     pub fn draw_frame(&mut self, adapter: &BoardAdapter, camera: &TrackBall) {
         let frame = redraw(adapter, &self.lists, &mut self.state, camera, None);
         self.renderer.prepare(&self.device, &self.queue, &frame);
@@ -100,7 +95,6 @@ impl Headless3d {
         self.lists.vertices.len()
     }
 
-    /// The last frame as RGBA rows, top row first.
     pub fn rgba(&self) -> Vec<u8> {
         let (width, height) = self.size;
         let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
@@ -125,7 +119,6 @@ impl Headless3d {
     }
 }
 
-/// One still frame of the board as RGBA rows, top row first.
 pub fn render_rgba(adapter: &BoardAdapter, scene: &OpenglScene, camera: &TrackBall, size: (u32, u32)) -> Vec<u8> {
     let mut headless = Headless3d::new(scene, size);
     headless.draw_frame(adapter, camera);

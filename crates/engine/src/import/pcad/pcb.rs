@@ -13,7 +13,6 @@ use super::pad::PcadPad;
 use super::xnode::XDoc;
 use super::PcadError;
 
-/// `PCAD_PCB`: the parsed board before `AddToBoard`.
 pub struct PcadPcb {
     pub components: Vec<Component>,
     pub netlist: Vec<PcadNet>,
@@ -49,7 +48,6 @@ impl PcadPcb {
         Ctx { doc, cb: Callbacks { layers: &self.layers_map, nets: &self.netlist }, units: &self.default_measurement_unit }
     }
 
-    /// `FindLayer`: the copper layer of a stackup name.
     fn find_layer(&self, name: &str) -> i32 {
         let Some(index) = self.layers_stackup.iter().position(|(stackup_name, _)| stackup_name == name) else { return -1 };
         match self.layers_stackup[index].1 {
@@ -60,7 +58,6 @@ impl PcadPcb {
         }
     }
 
-    /// `MapLayer`.
     fn map_layer(&mut self, doc: &XDoc, node: usize) -> Result<(), PcadError> {
         let mut name = String::new();
         doc.attribute(node, &mut name);
@@ -133,7 +130,6 @@ impl PcadPcb {
         }
     }
 
-    /// `GetBoardOutline`: the corners of the lines and outline objects on the first board layer, ordered by nearness.
     fn get_board_outline(&mut self, doc: &XDoc) -> Result<(), PcadError> {
         let Some(design) = doc.find(doc.root, "pcbDesign") else { return Ok(()) };
         let units = self.default_measurement_unit.clone();
@@ -199,7 +195,6 @@ impl PcadPcb {
         Ok(())
     }
 
-    /// `ExtractLayerStackup`.
     fn extract_layer_stackup(&mut self, doc: &XDoc) -> Result<(), PcadError> {
         let Some(design) = doc.find(doc.root, "pcbDesign") else { return Ok(()) };
         let mut layer_name = String::new();
@@ -257,7 +252,6 @@ impl PcadPcb {
         Ok(())
     }
 
-    /// `SetTextProperty`: the text parameters of the `attr` of `pattern` named `xml_name`.
     fn set_text_property(&self, doc: &XDoc, pattern: usize, value: &mut TextValue, xml_name: &str) {
         let mut n = xml_name.to_string();
         let mut nnew = String::new();
@@ -295,7 +289,6 @@ impl PcadPcb {
         }
     }
 
-    /// `DoPCBComponents`: the footprints, pads, vias and keepouts of a `multiLayer` section of the design.
     fn do_pcb_components(&mut self, doc: &XDoc, node: usize) -> Result<(), PcadError> {
         let (mut cn, mut prop_value) = (String::new(), String::new());
         let mut at = doc.children(node);
@@ -375,7 +368,6 @@ impl PcadPcb {
         Ok(())
     }
 
-    /// `FindCompDefName`.
     fn find_comp_def_name(&self, doc: &XDoc, library: usize, name: &str) -> Option<usize> {
         let mut prop_value = String::new();
         let mut at = doc.find(library, "compDef");
@@ -391,7 +383,6 @@ impl PcadPcb {
         None
     }
 
-    /// `ConnectPinToNet`.
     fn connect_pin_to_net(&mut self, comp_ref: &str, pin_ref: &str, net_name: &str) {
         for component in &mut self.components {
             let Component::Footprint(fp) = component else { continue };
@@ -408,7 +399,6 @@ impl PcadPcb {
         }
     }
 
-    /// `ProcessLayerContentsObjects`.
     fn process_layer_contents_objects(&mut self, doc: &XDoc, node: usize) -> Result<(), PcadError> {
         let mut num = 0;
         if let Some(layer) = doc.find(node, "layerNumRef") {
@@ -429,7 +419,6 @@ impl PcadPcb {
         Ok(())
     }
 
-    /// `CreatePolygonsForEmptyPowerPlanes`.
     fn create_polygons_for_empty_power_planes(&mut self) -> Result<(), PcadError> {
         let empty: Vec<(i64, String)> = self
             .layers_map
@@ -447,7 +436,6 @@ impl PcadPcb {
         Ok(())
     }
 
-    /// `ParseBoard`. `board` is the board that `AddToBoard` fills; its layer flips read its copper layer count.
     pub fn parse_board(&mut self, doc: &XDoc, board: &Board) -> Result<(), PcadError> {
         if let Some(units) = doc.find(doc.root, "asciiHeader").and_then(|header| doc.find(header, "fileUnits")) {
             self.default_measurement_unit = trim(&doc.content(units).to_lowercase());
@@ -518,7 +506,6 @@ impl PcadPcb {
         Ok(())
     }
 
-    /// The library branch of `ParseBoard`: a file without a design holds component definitions.
     fn parse_library(&mut self, doc: &XDoc) -> Result<(), PcadError> {
         let Some(library) = doc.find(doc.root, "library") else { return Ok(()) };
         let mut at = doc.find(library, "compDef");
@@ -533,7 +520,6 @@ impl PcadPcb {
         Ok(())
     }
 
-    /// `PCAD_PCB::AddToBoard`.
     pub fn add_to_board(&mut self, board: &mut Board) {
         board.set_copper_layer_count(self.layers_stackup.len() as i32);
         for net in &self.netlist {

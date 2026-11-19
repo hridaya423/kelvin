@@ -31,7 +31,6 @@ fn field_mut(fp: &mut Footprint, id: FieldId) -> &mut Field {
     fp.fields.iter_mut().find(|field| field.id == id).expect("a footprint has its mandatory fields")
 }
 
-/// `PCB_SHAPE::Mirror` of a footprint shape.
 fn mirror_shape(shape: Shape, centre: V2, context: &FlipContext) -> Shape {
     let mut item = BoardItem::Drawing(Drawing::Shape(shape));
     mirror_item(&mut item, centre, FlipDirection::TopBottom, context);
@@ -39,7 +38,6 @@ fn mirror_shape(shape: Shape, centre: V2, context: &FlipContext) -> Shape {
     shape
 }
 
-/// `PCB_SHAPE::Flip` of a footprint shape.
 fn flip_shape(shape: Shape, centre: V2, context: &FlipContext) -> Shape {
     let mut item = BoardItem::Drawing(Drawing::Shape(shape));
     flip_item(&mut item, centre, FlipDirection::TopBottom, context);
@@ -47,7 +45,6 @@ fn flip_shape(shape: Shape, centre: V2, context: &FlipContext) -> Shape {
     shape
 }
 
-/// The shape of a padstack layer: `SetShape`, `SetSize` and `SetOffset` on one layer.
 fn apply_layer_shape(pad: &mut Pad, layer: PcbLayerId, data: &FmPadLayer) {
     pad.padstack.copper_layer_mut(layer).shape.shape = data.shape;
     let size = if data.shape == PadShape::Circle { V2::new(data.width, data.width) } else { V2::new(data.width, data.height) };
@@ -56,8 +53,6 @@ fn apply_layer_shape(pad: &mut Pad, layer: PcbLayerId, data: &FmPadLayer) {
 }
 
 impl Fabmaster {
-    /// The graphic outline of a custom pad on the component's primary copper layer. KiCad never updates its
-    /// `last_subseq`, so each segment of a nonzero subsequence starts a new hole.
     fn custom_pad_outline(&self, elements: &BTreeMap<i32, GraphicElement>, mirror: bool) -> ShapePolySet {
         let mut poly = ShapePolySet::new();
         let mut hole = -1;
@@ -89,8 +84,6 @@ impl Fabmaster {
         poly
     }
 
-    /// The custom shape of a pad whose padstack is `CUSTOM`: a polygon primitive over a round anchor half the
-    /// padstack's smaller side.
     fn load_custom_pad(&mut self, pad: &mut Pad, padstack: &FmPad, pin: &Pin, src: &Component, max_error: i32) {
         pad.padstack.copper_layer_mut(F_CU).shape.shape = padstack.shape;
         let pad_size = padstack.width.min(padstack.height);
@@ -126,7 +119,6 @@ impl Fabmaster {
         }
     }
 
-    /// The pad of one pin, or `None` when its padstack is missing or it has no size.
     fn load_pad(&mut self, board: &Board, fp: &Footprint, src: &Component, pin: &Pin, nets: &NetsByName) -> Option<Pad> {
         let netname = self.pin_nets.get(&(pin.refdes.clone(), pin.pin_number.clone())).cloned().unwrap_or_default();
         let mut pad = Pad::new(fp.pos, board.copper_layer_count);
@@ -208,8 +200,6 @@ impl Fabmaster {
         }
     }
 
-    /// A graphic of the component's symbol as a footprint item. A mirrored component draws its lines and rectangles
-    /// as their mirror images, and flips its circles and arcs about their centres.
     fn load_footprint_graphic(&self, fp: &mut Footprint, src: &Component, seg: &GraphicItem, context: &FlipContext) {
         let opposites = &context.opposites;
         let seg_layer = self.get_layer(&seg.layer);
@@ -288,7 +278,6 @@ impl Fabmaster {
         }
     }
 
-    /// One footprint of a component.
     fn load_footprint(&mut self, board: &Board, src: &Component, mod_ref: String, nets: &NetsByName, context: &FlipContext) -> Footprint {
         let mut fp = Footprint::new();
         let lib_ref = replace_illegal_file_name_chars(&self.filename, '_');
@@ -351,8 +340,6 @@ impl Fabmaster {
         fp
     }
 
-    /// `FABMASTER::loadFootprints`: one footprint per component, with `_<index>` after the symbol name of a reference
-    /// designator that several components share.
     pub(super) fn load_footprints(&mut self, board: &mut Board, nets: &NetsByName, context: &FlipContext) {
         let components = std::mem::take(&mut self.components);
         for parts in components.values() {

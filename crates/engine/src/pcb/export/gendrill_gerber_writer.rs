@@ -44,7 +44,6 @@ impl<'a> GerberWriter<'a> {
         GerberWriter { base }
     }
 
-    /// `SetFormat`: 4 integer digits, 5 or 6 decimals, millimetres.
     pub fn set_format(&mut self, right_digits: i32) {
         self.base.conversion_units = 1.0 / IU_PER_MM;
         self.base.precision = DrillPrecision { lhs: 4, rhs: if right_digits == 6 { 6 } else { 5 } };
@@ -60,7 +59,6 @@ impl<'a> GerberWriter<'a> {
         format!("{stem}-drl.gbr")
     }
 
-    /// `CreateDrillandMapFilesSet`, which always writes the drill files.
     pub fn create_drilland_map_files_set(&mut self, plot_directory: &Path, gen_map: bool, gen_tenting: bool, reporter: &mut Reporter) -> bool {
         let mut success = true;
         self.base.merge_pth_npth = false;
@@ -119,7 +117,6 @@ impl<'a> GerberWriter<'a> {
         success
     }
 
-    /// The plotter set-up that `createProtectionFile` and `createDrillFile` share, up to `OpenFile`.
     fn new_plotter(&self) -> GerberPlotter {
         let date = DateTime::now();
         let mut plotter = gerber_plotter(&date);
@@ -233,7 +230,6 @@ impl<'a> GerberWriter<'a> {
         })
     }
 
-    /// `GenDrillReportFile`.
     pub fn gen_drill_report_file(&mut self, full_file_name: &Path, reporter: &mut Reporter) -> bool {
         let text = self.base.gen_drill_report(&|base, span, npth, merge| {
             let name = base.base_drill_file_name(span, npth, merge);
@@ -248,7 +244,6 @@ impl<'a> GerberWriter<'a> {
     }
 }
 
-/// `convertOblong2Segment`.
 fn convert_oblong_to_segment(size: V2, orient: EdaAngle) -> (V2, V2) {
     let (mut size, mut orient) = (size, orient);
     if size.x > size.y {
@@ -261,7 +256,6 @@ fn convert_oblong_to_segment(size: V2, orient: EdaAngle) -> (V2, V2) {
     (start, end)
 }
 
-/// `plotter.EndPlot()`: the file text.
 fn finish(mut plotter: GerberPlotter) -> String {
     plotter.end_plot();
     String::from_utf8(plotter.base.out).expect("a Gerber file is text")

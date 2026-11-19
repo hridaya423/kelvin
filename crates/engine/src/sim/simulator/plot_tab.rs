@@ -12,7 +12,6 @@ use super::circuit_model::command_to_sim_type;
 use super::frame::Trace;
 use super::{SimType, is_plottable, magnitude_to_db, trace};
 
-/// The trace colours of `SIM_PLOT_COLORS::FillDefaultColorList`, from `COLOR_SET::TRACE` on.
 const TRACE_COLORS: [(u8, u8, u8); 16] = [
     (0xE4, 0x1A, 0x1C),
     (0x37, 0x7E, 0xB8),
@@ -37,7 +36,6 @@ fn trace_color(index: usize) -> WxColour {
     WxColour { red, green, blue, alpha: 255 }
 }
 
-/// `SIM_PLOT_COLORS::GenerateColor`: the first trace colour that no trace uses, else the next one in turn.
 pub fn generate_color(trace_colors: &BTreeMap<String, WxColour>) -> WxColour {
     (0..TRACE_COLORS.len())
         .map(trace_color)
@@ -45,7 +43,6 @@ pub fn generate_color(trace_colors: &BTreeMap<String, WxColour>) -> WxColour {
         .unwrap_or_else(|| trace_color(trace_colors.len() % TRACE_COLORS.len()))
 }
 
-/// `mpWindow::SetMargins( top, right, bottom, left )`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Margins {
     pub top: i64,
@@ -57,7 +54,6 @@ pub struct Margins {
 const DEFAULT_MARGINS: Margins = Margins { top: 30, right: 70, bottom: 45, left: 70 };
 const THIRD_AXIS_MARGINS: Margins = Margins { top: 30, right: 160, bottom: 45, left: 70 };
 
-/// A `TRACE` as a plot tab keeps it: its vector, type, colour, and cursors by id with their x positions.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TabTrace {
     pub name: String,
@@ -67,7 +63,6 @@ pub struct TabTrace {
 }
 
 impl TabTrace {
-    /// `TRACE::SetName`: the display name of a gain or phase trace carries a suffix.
     pub fn display_name(&self) -> String {
         if self.trace_type & trace::AC_GAIN != 0 {
             format!("{} (gain)", self.name)
@@ -79,7 +74,6 @@ impl TabTrace {
     }
 }
 
-/// The state of a `SIM_PLOT_TAB` that a workbook stores. The y axes are y1, y2 and y3; a locked axis has a scale.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlotTab {
     pub traces: BTreeMap<String, TabTrace>,
@@ -95,7 +89,6 @@ pub struct PlotTab {
     pub margins: Margins,
 }
 
-/// A `SIM_TAB`: the command and netlist options of one analysis, with a plot for a plottable analysis.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimTab {
     pub sim_command: String,
@@ -105,7 +98,6 @@ pub struct SimTab {
 }
 
 impl SimTab {
-    /// `SIMULATOR_FRAME_UI::NewSimTab`: a plot tab for a plottable analysis, else a tab without a plot.
     pub fn new(sim_command: &str) -> SimTab {
         let mut tab = SimTab { sim_command: sim_command.to_string(), sim_options: OPTION_DEFAULT_FLAGS, last_sch_text_sim_command: String::new(), plot: None };
         if is_plottable(tab.sim_type()) {
@@ -134,7 +126,6 @@ impl SimTab {
 }
 
 impl PlotTab {
-    /// `SIM_PLOT_TAB::updateAxes` and `prepareDCAxes`: the axes that exist and the margins they need.
     pub fn update_axes(&mut self, sim_type: SimType, sim_command: &str, new_trace_type: u32) {
         match sim_type {
             SimType::Ac | SimType::Sp => {
@@ -184,7 +175,6 @@ impl PlotTab {
         }
     }
 
-    /// `SIM_PLOT_TAB::EnsureThirdYAxisExists`.
     pub fn ensure_third_y_axis_exists(&mut self) {
         if !self.y_axes[2] {
             self.margins = THIRD_AXIS_MARGINS;
@@ -192,14 +182,12 @@ impl PlotTab {
         }
     }
 
-    /// `SIM_PLOT_TAB::SetY1Scale`, `SetY2Scale` and `SetY3Scale`: an axis that does not exist keeps no scale.
     pub fn set_y_scale(&mut self, axis: usize, scale: (f64, f64)) {
         if self.y_axes[axis] {
             self.y_scales[axis] = Some(scale);
         }
     }
 
-    /// `SIM_PLOT_TAB::GetOrAddTrace`: a new trace takes its session colour, else a free one.
     pub fn get_or_add_trace(&mut self, sim_type: SimType, sim_command: &str, vector_name: &str, trace_type: u32) -> &mut TabTrace {
         let id = trace_id(vector_name, trace_type);
         if !self.traces.contains_key(&id) {
@@ -214,7 +202,6 @@ impl PlotTab {
         self.traces.get_mut(&id).expect("the trace was inserted")
     }
 
-    /// `TRACE::SetTraceColour` followed by `SIM_PLOT_TAB::UpdateTraceStyle`.
     pub fn set_trace_color(&mut self, id: &str, color: WxColour) {
         let trace = self.traces.get_mut(id).expect("a trace of this tab");
         trace.color = color;
@@ -222,7 +209,6 @@ impl PlotTab {
     }
 }
 
-/// A `TRACE` with the values the plot shows. A multi-run trace holds one sweep per run, with a label for each.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlotTrace {
     pub name: String,
@@ -235,7 +221,6 @@ pub struct PlotTrace {
 }
 
 impl PlotTrace {
-    /// `TRACE::GetDisplayName`.
     pub fn display_name(&self) -> String {
         if self.trace_type & trace::AC_GAIN != 0 {
             format!("{} (gain)", self.name)
@@ -247,7 +232,6 @@ impl PlotTrace {
     }
 }
 
-/// `std::upper_bound`: the first index whose value is greater than `value`, by the standard library's halving.
 fn upper_bound(values: &[f64], value: f64) -> usize {
     let (mut first, mut count) = (0, values.len());
     while count > 0 {
@@ -263,14 +247,10 @@ fn upper_bound(values: &[f64], value: f64) -> usize {
 }
 
 impl PlotTrace {
-    /// `TRACE::IsMultiRun`.
     pub fn is_multi_run(&self) -> bool {
         !self.multi_run_labels.is_empty()
     }
 
-    /// `CURSOR::doSetCoordX` of a new cursor, whose sweep index is 0: the value at `x`, interpolated between the
-    /// points around it, on the first run of a multi-run trace; NaN off the data. A trace with fewer than two points
-    /// leaves the cursor's y at 0.
     pub fn cursor_y(&self, x: f64) -> f64 {
         if self.x.len() <= 1 {
             return 0.0;
@@ -294,8 +274,6 @@ impl PlotTrace {
     }
 }
 
-/// The name and unit of each axis that `updateAxes` and `prepareDCAxes` make, in the order x, y1, y2, y3. An axis
-/// that does not exist has neither.
 pub fn axes(sim_type: SimType, sim_command: &str, plot: &PlotTab) -> [(&'static str, &'static str); 4] {
     let mut axes = match sim_type {
         SimType::Ac => [("Frequency", "Hz"), ("Gain", "dB"), ("Phase", "°"), ("", "W")],
@@ -326,18 +304,14 @@ pub fn axes(sim_type: SimType, sim_command: &str, plot: &PlotTab) -> [(&'static 
     axes
 }
 
-/// `SIM_PLOT_TAB::getTraceId`: the key of a trace in the tab's map.
 pub fn trace_id(vector: &str, trace_type: u32) -> String {
     format!("{vector}{}", trace_type & trace::Y_AXIS_MASK)
 }
 
-/// `SIM_PLOT_TAB::updateAxes`: the analyses whose x axis is logarithmic.
 pub fn log_x_axis(sim_type: SimType) -> bool {
     matches!(sim_type, SimType::Ac | SimType::Sp | SimType::Noise | SimType::Fft)
 }
 
-/// `SIM_PLOT_TAB::SetTraceData`: a logarithmic axis drops a first point at zero; an AC or FFT gain is in dB and a
-/// phase in degrees.
 pub fn set_trace_data(sim_type: SimType, data: Trace) -> PlotTrace {
     let Trace { vector, trace_type, mut x, mut y, sweep_count, sweep_size } = data;
     if log_x_axis(sim_type) && x.first() == Some(&0.0) {
@@ -354,7 +328,6 @@ pub fn set_trace_data(sim_type: SimType, data: Trace) -> PlotTrace {
     PlotTrace { name: vector, trace_type, x, y, sweep_count, sweep_size, multi_run_labels: Vec::new() }
 }
 
-/// `SIMULATOR_CONTROL::ExportPlotAsCSV`: the traces of a tab, by trace id, as `;`-separated rows of `%g` values.
 pub fn export_csv(x_axis_name: &str, traces: &BTreeMap<String, PlotTrace>) -> Option<String> {
     const SEPARATOR: char = ';';
     let first = traces.values().next()?;

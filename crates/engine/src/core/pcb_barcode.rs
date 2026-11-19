@@ -77,7 +77,6 @@ fn size(args: &Args, name: &str) -> Result<Option<i32>, CommandError> {
         .transpose()
 }
 
-/// `DIALOG_BARCODE_PROPERTIES::transferDataToBarcode`, for the fields that the arguments name.
 fn transfer_data_to_barcode(commit: &Commit, args: &Args, barcode: &mut Barcode) -> Result<(), CommandError> {
     if let Some(text) = args.opt_text("text") {
         barcode.text = text.to_string();
@@ -144,7 +143,6 @@ fn transfer_data_to_barcode(commit: &Commit, args: &Args, barcode: &mut Barcode)
     Ok(())
 }
 
-/// `TransferDataFromWindow`: the barcode that the dialog commits, or the error it shows.
 fn confirmed(board: &Board, mut barcode: Barcode) -> Result<Barcode, CommandError> {
     let shape = barcode.assemble(board, None);
     if !barcode.text.is_empty() && shape.symbol_poly.outline_count() == 0 {

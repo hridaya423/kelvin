@@ -17,7 +17,6 @@ const SCH_ORACLE: &str = "D:/kelvin/oracle/plot/default/svg";
 const SCH_ROOTS: &str = "D:/kelvin/oracle/plot_roots.txt";
 const PCB_BOARDS: &str = "D:/kelvin/oracle/text-vars/pcb_boards.txt";
 
-/// `cargo xtask text-vars sch|pcb-oracle|pcb [filter]`.
 pub fn run(args: &[&str]) -> ExitCode {
     match args {
         ["sch", filter @ ..] => sch(filter.first().copied()),
@@ -59,7 +58,6 @@ fn unescape_xml(text: &str) -> String {
     out
 }
 
-/// The texts of the `<desc>` elements of an SVG file, without the one of the header.
 fn descs(svg: &str) -> Vec<String> {
     let mut texts = Vec::new();
     let mut rest = svg;
@@ -135,7 +133,6 @@ fn svg_files(dir: &Path) -> Vec<String> {
     names
 }
 
-/// Plots every schematic root of the plot oracle with Kelvin and compares the `<desc>` texts page by page.
 fn sch(filter: Option<&str>) -> ExitCode {
     let roots = fs::read_to_string(SCH_ROOTS).unwrap_or_default();
     let mut tally = Tally::default();
@@ -188,8 +185,6 @@ fn read_board(path: &Path) -> Option<Board> {
     kelvin_engine::pcb::parse_board(&text).ok()
 }
 
-/// Copies each listed board with its project into a private directory and plots all its enabled layers into one SVG
-/// file with `kicad-cli`, without the drawing sheet.
 fn pcb_oracle(filter: Option<&str>) -> ExitCode {
     let cli = std::env::var("KICAD_CLI").unwrap_or_else(|_| "D:/KiCad/bin/kicad-cli.exe".into());
     for rel in boards(filter) {
@@ -228,7 +223,6 @@ fn pcb_oracle(filter: Option<&str>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `BRDITEMS_PLOTTER::PlotText`: the strings that the SVG plotter writes for one text item.
 fn plotted_lines(board: &Board, text: &EdaText, knockout: bool, shown: String, out: &mut Vec<String>) {
     if shown.is_empty() || knockout {
         return;
@@ -244,7 +238,6 @@ fn plotted_lines(board: &Board, text: &EdaText, knockout: bool, shown: String, o
     }
 }
 
-/// `wxStringSplit( aText, aStrings, '\n' )`: a text that ends with the splitter gives no empty last line.
 fn wx_string_split(text: &str) -> Vec<String> {
     let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
     if lines.last().is_some_and(String::is_empty) {
@@ -278,8 +271,6 @@ fn drawing_texts(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing
     }
 }
 
-/// The plotted texts of a board in the order of `PlotStandardLayer`, as a multiset. A footprint's dimension is a
-/// `PCB_TEXT`, so `PlotFootprintTextItems` plots its text once more after `PlotFootprintGraphicItems`.
 fn board_texts(board: &Board) -> Vec<String> {
     let mut out = Vec::new();
     for drawing in &board.drawings {
@@ -314,7 +305,6 @@ fn board_texts(board: &Board) -> Vec<String> {
     out
 }
 
-/// Compares the shown text of the plotted text items of each board against the `<desc>` texts of the oracle.
 fn pcb(filter: Option<&str>) -> ExitCode {
     let mut tally = Tally::default();
     let mut failed = Vec::new();

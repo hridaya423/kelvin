@@ -22,8 +22,6 @@ use model::{contains, Fabmaster};
 const KEYWORDS: [&str; 11] =
     ["REFDES", "COMPCLASS", "NETNAME", "SUBCLASS", "GRAPHICDATANAME", "SYMNAME", "PINNAME", "VIAX", "PADSHAPENAME", "PADNAME", "LAYERSORT"];
 
-/// `PCB_IO_FABMASTER::CanReadBoard`: a `.txt` or `.fab` file with a Fabmaster column name in a row of `!`-delimited
-/// cells among its first 100 lines.
 pub fn can_read_board(path: &Path) -> bool {
     let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
     if !["txt", "fab"].iter().any(|known| extension.eq_ignore_ascii_case(known)) {
@@ -43,7 +41,6 @@ pub fn can_read_board(path: &Path) -> bool {
     false
 }
 
-/// `PCB_IO_FABMASTER::LoadBoard`.
 pub fn load_board(path: &Path, log: &mut WxLog) -> Result<Board, String> {
     let mut board = Board::default();
     board.file_name = path.to_string_lossy().into_owned();

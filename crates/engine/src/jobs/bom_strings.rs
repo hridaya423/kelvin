@@ -4,7 +4,6 @@ use std::cmp::Ordering;
 
 use crate::font::strings::unescape_string;
 
-/// `wxString::CmpNoCase`.
 pub fn cmp_no_case(a: &str, b: &str) -> Ordering {
     let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
     a.chars().map(lower).cmp(b.chars().map(lower))
@@ -18,7 +17,6 @@ fn is_digit(c: char) -> bool {
     c.is_ascii_digit()
 }
 
-/// `SplitString`: the beginning, the digits and the end of a value.
 pub fn split_string(to_split: &str) -> (String, String, String) {
     let chars: Vec<char> = to_split.chars().collect();
     let (mut beginning, mut digits, mut end) = (String::new(), String::new(), String::new());
@@ -57,7 +55,6 @@ pub fn split_string(to_split: &str) -> (String, String, String) {
     (beginning, digits, end)
 }
 
-/// `ApplyModifier`: scales `value` by the modifier that starts `text`. Returns whether the ending is a modifier.
 pub fn apply_modifier(value: &mut f64, text: &str) -> bool {
     const MODIFIERS: &str = "afpnuµμmLRFkKMGTPE";
     let Some(first) = text.chars().next() else { return false };
@@ -84,7 +81,6 @@ pub fn apply_modifier(value: &mut f64, text: &str) -> bool {
     true
 }
 
-/// `convertSeparators`: leaves a number with `.` as the decimal separator and no thousands separator.
 pub fn convert_separators(value: &mut String) -> bool {
     let chars: Vec<char> = value.chars().filter(|&c| c != ' ').collect();
     let mut ambiguous = '?';
@@ -141,12 +137,10 @@ pub fn convert_separators(value: &mut String) -> bool {
     true
 }
 
-/// `wxString::ToCDouble` on a failure leaves the value alone, which `ValueStringCompare` starts at 0.
 fn to_c_double(text: &str) -> f64 {
     text.parse().unwrap_or(0.0)
 }
 
-/// `ValueStringCompare`.
 pub fn value_string_compare(first: &str, second: &str) -> i32 {
     let (first_beginning, mut first_middle, first_end) = split_string(&unescape_string(first));
     let (second_beginning, mut second_middle, second_end) = split_string(&unescape_string(second));

@@ -63,7 +63,6 @@ pub enum AltiumPcbDir {
 }
 
 impl AltiumPcbDir {
-    /// `magic_enum::enum_name`.
     pub fn enum_name(self) -> &'static str {
         match self {
             AltiumPcbDir::FileHeader => "FILE_HEADER",
@@ -93,7 +92,6 @@ impl AltiumPcbDir {
     }
 }
 
-/// `ALTIUM_EMBEDDED_MODEL_DATA`.
 #[derive(Debug, Clone)]
 pub struct EmbeddedModelData {
     pub modelname: String,
@@ -102,7 +100,6 @@ pub struct EmbeddedModelData {
     pub data: Vec<u8>,
 }
 
-/// The `std::function` a deferred piece of component copper falls back to.
 #[derive(Debug, Clone)]
 pub enum CopperFallback {
     Arc(AArc6, PcbLayerId),
@@ -111,7 +108,6 @@ pub enum CopperFallback {
     Region(usize, ARegion6, PcbLayerId, i32),
 }
 
-/// `PENDING_COMPONENT_COPPER`: the shape is in board coordinates until it is folded.
 pub struct PendingComponentCopper {
     pub footprint: usize,
     pub layer: PcbLayerId,
@@ -128,7 +124,6 @@ pub fn is_altium_layer_a_plane(layer: u32) -> bool {
     (layer::INTERNAL_PLANE_1..=layer::INTERNAL_PLANE_16).contains(&layer)
 }
 
-/// `AltiumUnnamedNetName`.
 pub fn altium_unnamed_net_name(board: &Board, counter: &mut i32) -> String {
     loop {
         *counter += 1;
@@ -143,7 +138,6 @@ pub fn is_altium_scope_all(expr: &str) -> bool {
     expr.to_lowercase() == "all"
 }
 
-/// `GetAltiumNetclassScopeName`.
 pub fn get_altium_netclass_scope_name(rule: &ARule6) -> Option<String> {
     const PREFIX: &str = "InNetClass('";
     let expr = &rule.scope1expr;
@@ -157,7 +151,6 @@ pub fn get_altium_netclass_scope_name(rule: &ARule6) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-/// `ApplyAltiumNetclassRules`: the rules of each kind are sorted by ascending priority.
 pub fn apply_altium_netclass_rules<'r>(
     rules_by_kind: &'r BTreeMap<AltiumRuleKind, Vec<ARule6>>,
     net_settings: &mut NetSettings,
@@ -196,7 +189,6 @@ pub fn apply_altium_netclass_rules<'r>(
     }
 }
 
-/// `HelperShapeLineChainFromAltiumVertices`.
 pub fn shape_line_chain_from_altium_vertices(vertices: &[AltiumVertice]) -> ShapeLineChain {
     let mut line = ShapeLineChain::new();
     for vertex in vertices {
@@ -234,12 +226,10 @@ pub fn shape_line_chain_from_altium_vertices(vertices: &[AltiumVertice]) -> Shap
 
 pub use crate::import::common::chain::line_chain as file_chain;
 
-/// A kimath polygon set as the board file holds it.
 pub fn file_poly_set(set: &ShapePolySet) -> PolySet {
     set.cpolygons().iter().map(|polygon| polygon.iter().map(file_chain).collect()).collect()
 }
 
-/// `EDA_SHAPE::SetPolyShape`: an outline with holes is fractured.
 pub fn set_poly_shape(mut poly: ShapePolySet) -> PolySet {
     if (0..poly.outline_count()).any(|index| poly.hole_count(index) > 0) {
         poly.fracture(true);
@@ -247,12 +237,10 @@ pub fn set_poly_shape(mut poly: ShapePolySet) -> PolySet {
     file_poly_set(&poly)
 }
 
-/// `ALTIUM_PCB`.
 pub struct AltiumPcb<'a> {
     pub board: &'a mut Board,
     pub has_board: bool,
     pub net_settings: NetSettings,
-    /// False for a plugin that leaves `m_reporter` null: `report` then drops its messages.
     pub has_reporter: bool,
     pub reporter: Reporter,
     pub(super) log: Log,
@@ -346,14 +334,12 @@ impl<'a> AltiumPcb<'a> {
         }
     }
 
-    /// The `wxLogError` messages of the record readers, in the order they were sent.
     pub(super) fn drain_log(&mut self) {
         for message in std::mem::take(&mut self.log) {
             self.reporter.report(message, Severity::Error);
         }
     }
 
-    /// `ALTIUM_PCB::GetKicadLayer`.
     pub fn get_kicad_layer(&self, altium_layer: u32) -> PcbLayerId {
         if let Some(layer) = self.layermap.get(&altium_layer) {
             return *layer;
@@ -387,7 +373,6 @@ impl<'a> AltiumPcb<'a> {
         if self.has_board { self.board.copper_layer_count } else { 32 }
     }
 
-    /// `ALTIUM_PCB::GetKicadLayersToIterate`.
     pub fn get_kicad_layers_to_iterate(&self, altium_layer: u32) -> Vec<PcbLayerId> {
         if altium_layer == layer::MULTI_LAYER || altium_layer == layer::KEEP_OUT_LAYER {
             return copper_stack(self.copper_layer_count())
@@ -399,7 +384,6 @@ impl<'a> AltiumPcb<'a> {
         if klayer == UNDEFINED_LAYER { Vec::new() } else { vec![klayer] }
     }
 
-    /// `ALTIUM_PCB::HelperGetFootprint`.
     pub(super) fn helper_get_footprint(&self, component: u16) -> Result<usize, AltiumError> {
         if component == ALTIUM_COMPONENT_NONE || self.components.len() <= component as usize {
             return Err(AltiumError(format!(
@@ -411,7 +395,6 @@ impl<'a> AltiumPcb<'a> {
         Ok(self.components[component as usize])
     }
 
-    /// `ALTIUM_PCB::GetNetCode`.
     pub(super) fn get_net_code(&self, id: u16) -> Result<i32, AltiumError> {
         if id == ALTIUM_NET_UNCONNECTED {
             Ok(0)
@@ -438,7 +421,6 @@ impl<'a> AltiumPcb<'a> {
         select_altium_polygon_rule(rules).or_else(|| self.get_rule_default(kind))
     }
 
-    /// `ALTIUM_PCB::Parse`.
     pub fn parse(&mut self, file: &mut AltiumPcbCompoundFile, mapping: &BTreeMap<AltiumPcbDir, &str>) -> Result<(), AltiumError> {
         if let Some(board_dir) = mapping.get(&AltiumPcbDir::Board6) {
             if file.file.find_stream(&[board_dir, "Data"])?.is_none() {
@@ -612,7 +594,6 @@ impl<'a> AltiumPcb<'a> {
     }
 }
 
-/// `PCB_SHAPE::GetPosition` of an arc or a circle: its centre.
 fn shape_position(shape: &crate::pcb::shape::EdaShape) -> V2 {
     match shape.shape {
         ShapeType::Arc => shape.arc_center,

@@ -9,7 +9,6 @@ pub enum JobFile {
 
 pub const OUTDATED_JOB_FILE: &str = "This job file uses an outdated format. Please recreate it.";
 
-/// The plot files that a Gerber job file names, in the order of its `FilesAttributes` block.
 pub fn read_job_file(text: &str) -> JobFile {
     let Some(first) = text.lines().next() else { return JobFile::Unreadable };
     if !first.contains('{') {

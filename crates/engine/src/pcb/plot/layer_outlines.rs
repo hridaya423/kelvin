@@ -36,7 +36,6 @@ use super::stroke::stroke;
 
 const SMALL_DRILL_MARK_SIZE_MM: f64 = 0.35;
 
-/// `PCB_TRACK::TransformShapeToPolygon`.
 pub(super) fn track_to_polygon(ctx: &PlotBoard, track: &BoardTrack, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, error: i32, error_loc: ErrorLoc) {
     match track {
         BoardTrack::Via(via) => {
@@ -56,7 +55,6 @@ pub(super) fn track_to_polygon(ctx: &PlotBoard, track: &BoardTrack, buffer: &mut
     }
 }
 
-/// `FOOTPRINT::TransformPadsToPolySet` for one board layer.
 pub(super) fn transform_pads_to_poly_set(ctx: &PlotBoard, fp_index: usize, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, max_error: i32, error_loc: ErrorLoc) {
     let board = ctx.board;
     let footprint = &board.footprints[fp_index];
@@ -90,7 +88,6 @@ pub(super) fn transform_pads_to_poly_set(ctx: &PlotBoard, fp_index: usize, buffe
     }
 }
 
-/// `FOOTPRINT::TransformFPShapesToPolySet` with texts and shapes and without private items.
 fn transform_fp_shapes_to_poly_set(ctx: &PlotBoard, footprint: &Footprint, buffer: &mut ShapePolySet, layer: PcbLayerId, error: i32, error_loc: ErrorLoc) {
     let board = ctx.board;
     for item in &footprint.drawings {
@@ -129,14 +126,12 @@ fn transform_fp_shapes_to_poly_set(ctx: &PlotBoard, footprint: &Footprint, buffe
     }
 }
 
-/// `PCB_DIMENSION_BASE::TransformShapeToPolygon` and `TransformTextToPolySet`.
 fn dimension_to_poly_set(ctx: &PlotBoard, dim: &Dimension, buffer: &mut ShapePolySet, error: i32, error_loc: ErrorLoc) {
     dimension_to_polygon(ctx.board, None, dim, buffer, 0, error, error_loc);
     let shown = shown_text(ctx.board, None, &dim.text, 0);
     buffer.append_set(&text_to_poly_set(&dim.text, &shown, draw_rotation(&dim.text.base, false), 0, error, error_loc));
 }
 
-/// `BOARD::ConvertBrdLayerToPolygonalContours`.
 pub fn convert_brd_layer_to_polygonal_contours(ctx: &PlotBoard, layer: PcbLayerId, outlines: &mut ShapePolySet, settings: &RenderSettings) {
     let board = ctx.board;
     let max_error = board.design.max_error;
@@ -186,7 +181,6 @@ pub fn convert_brd_layer_to_polygonal_contours(ctx: &PlotBoard, layer: PcbLayerI
     }
 }
 
-/// `PCB_TABLE::TransformGraphicItemsToPolySet`.
 pub(super) fn table_graphic_items_to_poly_set(
     ctx: &PlotBoard,
     table: &Table,
@@ -219,7 +213,6 @@ pub(super) fn table_graphic_items_to_poly_set(
     }
 }
 
-/// `PlotLayerOutlines`.
 pub fn plot_layer_outlines(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: Lset, plot_opt: &PlotParams) {
     let board = ctx.board;
     let small_drill = (SMALL_DRILL_MARK_SIZE_MM * 1e6).round() as i32;

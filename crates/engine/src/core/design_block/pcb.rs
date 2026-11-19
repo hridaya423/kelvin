@@ -56,7 +56,6 @@ fn has_board(design: &Design) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `PCB_EDIT_FRAME::SaveBoardAsDesignBlock`: `SavePcbCopy` is the board as a save writes it.
 fn save_board(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let library = args.text("library");
     if library.is_empty() {
@@ -84,7 +83,6 @@ fn check_layout_overwrite(block: &DesignBlock, overwrite: bool) -> Result<(), Co
     Ok(())
 }
 
-/// `PCB_EDIT_FRAME::UpdateDesignBlockFromBoard`.
 fn update_from_board(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = parse_block_id(args, "block")?;
     has_board(commit.design())?;
@@ -110,9 +108,6 @@ fn group_like(item: &BoardItem) -> Option<(Kiid, Option<&String>, &Vec<Kiid>)> {
     }
 }
 
-/// `PCB_EDIT_FRAME::saveSelectionToDesignBlock`: a new board with the design settings, the enabled layers' names and
-/// the project's text variables of the open board, holding copies of the items, each group or tuning pattern with
-/// every item below it.
 fn block_board_text(design: &Design, ids: &[Kiid]) -> Result<String, CommandError> {
     let source = design.pcb();
     let mut board = Board { design: source.design.clone(), enabled_layers: source.enabled_layers, copper_layer_count: source.copper_layer_count, ..Board::default() };
@@ -145,8 +140,6 @@ fn block_board_text(design: &Design, ids: &[Kiid]) -> Result<String, CommandErro
     Ok(crate::pcb::write_board(&board))
 }
 
-/// What `FOOTPRINT( const FOOTPRINT& )` keeps: the mandatory fields are assigned into the fields that the new
-/// footprint made, so they keep those fresh uuids, and the unit information is not copied.
 fn cloned_footprint(mut footprint: Footprint) -> Footprint {
     footprint.units.clear();
     for field in footprint.fields.iter_mut().filter(|field| field.is_mandatory()) {
@@ -167,7 +160,6 @@ fn push_item(board: &mut Board, item: BoardItem) {
     }
 }
 
-/// `BOARD_ITEM::IsGroupableType` for a top-level item: all but a target.
 fn groupable(item: &BoardItem) -> bool {
     !matches!(item, BoardItem::Drawing(Drawing::Target(_)))
 }
@@ -183,7 +175,6 @@ fn leave_group(commit: &mut Commit, id: Kiid) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// The "Group Items" step after a save: a new group named after the block and linked to it.
 fn group_items(commit: &mut Commit, ids: &[Kiid], id: &LibId) -> Result<(), CommandError> {
     let mut members = Vec::new();
     for &member in ids {
@@ -208,7 +199,6 @@ fn set_link(commit: &mut Commit, group: Kiid, id: &LibId) -> Result<(), CommandE
     })
 }
 
-/// `PCB_EDIT_FRAME::SaveSelectionAsDesignBlock`.
 pub(super) fn save_selection(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let ids = args.ids("ids").to_vec();
     let design = commit.design();
@@ -238,7 +228,6 @@ pub(super) fn save_selection(commit: &mut Commit, args: &Args) -> Result<(), Com
     }
 }
 
-/// `PCB_EDIT_FRAME::UpdateDesignBlockFromSelection`.
 pub(super) fn update_from_selection(commit: &mut Commit, id: &LibId, ids: &[Kiid], overwrite: bool) -> Result<(), CommandError> {
     if ids.is_empty() {
         return Err(CommandError::Refused("Please select some items to save as a design block.".to_string()));
@@ -296,8 +285,6 @@ pub(super) fn update_from_selection(commit: &mut Commit, id: &LibId, ids: &[Kiid
     Ok(())
 }
 
-/// The block's items as an appending read gives them: each in the board's net list, every item and child with a new
-/// uuid, and the groups and tuning patterns naming their members by the new uuids.
 fn appended_items(commit: &mut Commit, block: &Board) -> Result<Vec<BoardItem>, CommandError> {
     let mut text = String::new();
     let refs = block
@@ -335,7 +322,6 @@ fn appended_items(commit: &mut Commit, block: &Board) -> Result<Vec<BoardItem>, 
     Ok(items)
 }
 
-/// `GetPosition` of a top-level item; a group's is the corner of its box.
 fn reference_position(design: &Design, id: Kiid) -> Option<V2> {
     let board = design.pcb();
     let lookup = |member: Kiid| design.board_items().find(|(_, item)| item.uuid() == member).map(|(_, item)| item);
@@ -346,8 +332,6 @@ fn reference_position(design: &Design, id: Kiid) -> Option<V2> {
     }
 }
 
-/// `PCB_CONTROL::AppendBoard` with a design block, then the move that puts the reference point of the placed
-/// selection (its top-left item) on `at`.
 pub(super) fn place(commit: &mut Commit, block: &DesignBlock, placement: &Placement) -> Result<(), CommandError> {
     let Some(file) = block.board_file.clone().filter(|file| file.is_file()) else {
         return Err(CommandError::Refused("Design block has no layout to place.".to_string()));

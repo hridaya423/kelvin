@@ -25,7 +25,6 @@ use crate::kiapi::common::ApiResponseStatus;
 use crate::server::{bad_request, unhandled};
 use crate::utils::pack_vector2;
 
-/// `API_HANDLER_EDITOR::validateDocument`.
 pub(super) fn validate_document(engine: &Engine, document: Option<&ct::DocumentSpecifier>) -> Result<(), ApiResponseStatus> {
     let document = document.cloned().unwrap_or_default();
     if validate_document_internal(engine, &document) {
@@ -38,12 +37,10 @@ pub(super) fn validate_document(engine: &Engine, document: Option<&ct::DocumentS
     Err(bad_request(format!("the requested document {name} is not open")))
 }
 
-/// `parseRequestedItemTypes`: the known types, in request order.
 fn parse_requested_item_types(types: &[i32]) -> Vec<KicadT> {
     types.iter().filter_map(|&value| kicad_t_from_proto(value)).collect()
 }
 
-/// The `KICAD_T` value that the connectivity items carry.
 fn connectivity_type(kind: KicadT) -> Option<i32> {
     Some(match kind {
         KicadT::PcbPad => PCB_PAD_T,
@@ -68,7 +65,6 @@ fn connected_item(board: &Board, item: ConnectedRef) -> ItemRef<'_> {
     }
 }
 
-/// The nets as `NETINFO_LIST` iterates them: by name, one net for each name.
 fn nets_by_name(board: &Board) -> Vec<(i32, &str)> {
     let mut nets: Vec<(i32, &str)> = board.nets.iter().enumerate().map(|(code, name)| (code as i32, name.as_str())).collect();
     nets.sort_by(|a, b| wx_cmp(a.1, b.1));
@@ -76,19 +72,15 @@ fn nets_by_name(board: &Board) -> Vec<(i32, &str)> {
     nets
 }
 
-/// The settings that give `NETINFO_ITEM::GetNetClass`: `SynchronizeNetsAndNetClasses` sets each net's effective net
-/// class from the project's net settings.
 fn net_settings(engine: &Engine, board: &Board) -> NetSettings {
     NetSettings::load(engine.project.as_ref().map(|project| &project.file), &board.legacy)
 }
 
-/// Whether the effective net class of `net` is one of `classes`, as `ContainsNetclassWithName` matches them.
 fn in_net_classes(settings: &NetSettings, net: &str, classes: &BTreeSet<String>) -> bool {
     let nc = settings.effective_net_class(net);
     classes.iter().any(|class| nc.contains_netclass_with_name(class))
 }
 
-/// `parseRequestedItemTypes` with the default of the net requests: pads, vias, tracks, arcs, shapes and zones.
 fn net_item_types(types: &[i32]) -> Result<Vec<i32>, ApiResponseStatus> {
     let mut parsed = parse_requested_item_types(types);
     if !types.is_empty() && parsed.is_empty() {
@@ -100,7 +92,6 @@ fn net_item_types(types: &[i32]) -> Result<Vec<i32>, ApiResponseStatus> {
     Ok(parsed.into_iter().filter_map(connectivity_type).collect())
 }
 
-/// `GetNetItems` of each net code in turn, each item once.
 fn net_items(engine: &Engine, ctx: &BoardCtx, board: &Board, codes: impl Iterator<Item = i32>, types: &[i32]) -> Vec<Any> {
     let data = engine.design().connectivity().expect("a loaded board has connectivity data");
     let mut inserted: BTreeSet<Kiid> = BTreeSet::new();
@@ -116,7 +107,6 @@ fn net_items(engine: &Engine, ctx: &BoardCtx, board: &Board, codes: impl Iterato
     items
 }
 
-/// `BOARD::GetLayerID`: a layer's canonical or user name, then the standard names.
 fn get_layer_id(board: &Board, name: &str) -> PcbLayerId {
     if let Some(index) = board.layers.iter().position(|layer| layer.name == name || layer.user_name == name) {
         return PcbLayerId(index as i32);
@@ -125,7 +115,6 @@ fn get_layer_id(board: &Board, name: &str) -> PcbLayerId {
 }
 
 impl PcbHandler {
-    /// `handleGetNets`: the nets in name order, those of the filter's net classes when it names any.
     pub(super) fn handle_get_nets(&self, engine: &Engine, request: &bc::GetNets) -> Result<bc::NetsResponse, ApiResponseStatus> {
         validate_document(engine, request.board.as_ref())?;
         let (_, board) = board(engine);
@@ -139,7 +128,6 @@ impl PcbHandler {
         Ok(bc::NetsResponse { nets })
     }
 
-    /// `handleGetItemsByNet`: the connected items of each named net, each item once.
     pub(super) fn handle_get_items_by_net(&self, engine: &Engine, request: &bc::GetItemsByNet) -> Result<cmd::GetItemsResponse, ApiResponseStatus> {
         if Self::validate_item_header_document(engine, request.header.as_ref()).is_err() {
             return Err(unhandled());
@@ -152,8 +140,6 @@ impl PcbHandler {
         Ok(cmd::GetItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, items })
     }
 
-    /// `handleGetItemsByNetClass`: the connected items of the nets in name order, of those whose effective net class
-    /// is a requested one when the request names any.
     pub(super) fn handle_get_items_by_net_class(
         &self,
         engine: &Engine,
@@ -175,7 +161,6 @@ impl PcbHandler {
         Ok(cmd::GetItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, items })
     }
 
-    /// `handleGetBoardEnabledLayers`: the Rescue layer is left out and every copper layer is in.
     pub(super) fn handle_get_board_enabled_layers(
         &self,
         engine: &Engine,
@@ -236,7 +221,6 @@ impl PcbHandler {
         })
     }
 
-    /// `handleGetVariants`: the variant names in the board's order, each with `GetVariantDescription`.
     pub(super) fn handle_get_variants(&self, engine: &Engine, request: &cmd::GetVariants) -> Result<cmd::VariantsResponse, ApiResponseStatus> {
         validate_document(engine, request.document.as_ref())?;
         let (_, board) = board(engine);
@@ -245,15 +229,11 @@ impl PcbHandler {
         Ok(cmd::VariantsResponse { document: request.document.clone(), variants })
     }
 
-    /// `handleGetCurrentVariant`. The engine keeps no current variant, so the answer is KiCad's for a board just
-    /// opened: none.
     pub(super) fn handle_get_current_variant(&self, engine: &Engine, request: &cmd::GetCurrentVariant) -> Result<cmd::CurrentVariantResponse, ApiResponseStatus> {
         validate_document(engine, request.document.as_ref())?;
         Ok(cmd::CurrentVariantResponse { name: None })
     }
 
-    /// `handleSaveDocument`. The engine writes the documents that changed; KiCad's `SaveBoard` also rewrites an
-    /// unchanged board.
     pub(super) fn handle_save_document(&self, engine: &mut Engine, request: &cmd::SaveDocument) -> Result<(), ApiResponseStatus> {
         validate_document(engine, request.document.as_ref())?;
         engine.save().map(|_| ()).map_err(|error| bad_request(error.to_string()))

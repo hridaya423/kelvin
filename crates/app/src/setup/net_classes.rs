@@ -17,7 +17,6 @@ use crate::theme::{Colors, radius, space, text as ty};
 const DEFAULT: &str = "Default";
 const LIST_W: f32 = 200.0;
 const FORM_LABEL_W: f32 = 112.0;
-/// The length columns: the row field, KiCad's column label, and whether the board editor shows it.
 const LENGTHS: [(&str, &str, bool); 10] = [
     ("clearance", "Clearance", true),
     ("track_width", "Track Width", true),
@@ -50,7 +49,6 @@ pub struct Draft {
     pub patterns: Vec<Pattern>,
     pub selected: usize,
     pub schematic: bool,
-    /// The schematic colour of each class as the project file has it.
     saved_colors: Vec<(String, String)>,
 }
 
@@ -126,7 +124,6 @@ impl Draft {
             .collect()
     }
 
-    /// `Validate`, then `TransferDataFromWindow`: the rows in grid order, which is their priority.
     pub fn args(&self, units: EdaUnits) -> Result<Value, (String, String)> {
         let rows = self.rows(units);
         check_net_classes(&rows, units).map_err(|(row, column, message)| (format!("classes[{row}].{column}"), message))?;
@@ -240,7 +237,6 @@ impl Draft {
             .children(import)
     }
 
-    /// `OnImportColorsClick`: each row but the default takes the schematic colour of the saved class of its name.
     fn import_colors(&mut self) {
         let last = self.classes.len() - 1;
         for class in &mut self.classes[..last] {
@@ -367,7 +363,6 @@ fn dialog_menu(s: &State) -> Option<&str> {
 }
 
 
-/// A colour cell: the class colour, or a crossed swatch for KiCad's unspecified colour.
 fn swatch(c: &Colors, css: &str) -> El {
     let k = Color4d::from_string(css);
     let shown = (!css.is_empty() && k.a > 0.0).then(|| Color { r: srgb_decode(k.r as f32), g: srgb_decode(k.g as f32), b: srgb_decode(k.b as f32), a: k.a as f32 });

@@ -43,7 +43,6 @@ fn backdrill_mode_from(value: i32) -> BackdrillMode {
     }
 }
 
-/// `PAD_DRILL_POST_MACHINING_MODE` with the unset mode that `GetFrontPostMachiningMode` reads as not post-machined.
 fn machining_mode_value(mode: Option<PostMachiningMode>) -> i32 {
     match mode {
         None => 1,
@@ -153,7 +152,6 @@ fn machining(front: bool, field: Field) -> Option<Accessor> {
     if front { face!(true) } else { face!(false) }
 }
 
-/// `PAD::SetFrontPostMachiningMode` and the others of the pad, named by the top and bottom of the board.
 pub fn pad_post_machining(name: &str) -> Option<Accessor> {
     match name {
         "Top Post-machining" => machining(true, Field::Mode),
@@ -168,7 +166,6 @@ pub fn pad_post_machining(name: &str) -> Option<Accessor> {
     }
 }
 
-/// `PCB_VIA::SetFrontPostMachiningMode` and the others of the via.
 pub fn via_post_machining(name: &str) -> Option<Accessor> {
     match name {
         "Front Post-machining" => machining(true, Field::Mode),

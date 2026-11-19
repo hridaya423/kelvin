@@ -13,7 +13,6 @@ use super::Erc;
 use super::item::{ErcCode, ErcItem, ItemRef};
 use super::screens::SCH_SYMBOL_T;
 
-/// An `SCH_REFERENCE` of a multi-unit symbol.
 pub(super) struct Reference {
     screen: usize,
     index: usize,
@@ -23,12 +22,10 @@ pub(super) struct Reference {
 }
 
 impl Erc<'_, '_> {
-    /// The symbols of a screen in `Items().OfType( SCH_SYMBOL_T )` order.
     pub(super) fn screen_symbols(&self, screen: usize) -> Vec<usize> {
         self.screens.items_of_type(screen, SCH_SYMBOL_T)
     }
 
-    /// `SCH_SHEET_LIST::GetMultiUnitSymbols( aRefList, SYMBOL_FILTER_ALL )` over the sheets sorted by page number.
     pub(super) fn multi_unit_symbols(&self) -> BTreeMap<String, Vec<Reference>> {
         let design = self.netlist.design;
         let mut map: BTreeMap<String, Vec<Reference>> = BTreeMap::new();
@@ -57,7 +54,6 @@ impl Erc<'_, '_> {
         map
     }
 
-    /// `ERC_TESTER::TestMultiunitFootprints`.
     pub(super) fn test_multiunit_footprints(&mut self) {
         let design = self.netlist.design;
         let mut markers = Vec::new();
@@ -80,7 +76,6 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// `ERC_TESTER::TestMissingUnits`.
     pub(super) fn test_missing_units(&mut self) {
         let design = self.netlist.design;
         let mut markers = Vec::new();
@@ -152,7 +147,6 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// `ERC_TESTER::TestMultUnitPinConflicts`.
     pub(super) fn test_mult_unit_pin_conflicts(&mut self) {
         let graph = &self.netlist.graph;
         let design = self.netlist.design;
@@ -195,7 +189,6 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// The pins of a symbol on a sheet (`SCH_SYMBOL::GetPins( &aSheet )`) with each one's net name.
     fn pins_with_nets(&self, screen: usize, index: usize, sheet: usize) -> Vec<(ItemId, String)> {
         let graph = &self.netlist.graph;
         let design = self.netlist.design;
@@ -209,7 +202,6 @@ impl Erc<'_, '_> {
             .collect()
     }
 
-    /// `ERC_TESTER::TestDuplicatePinNets`.
     pub(super) fn test_duplicate_pin_nets(&mut self) {
         let design = self.netlist.design;
         for &sheet in &self.netlist.loaded.hierarchy {
@@ -254,7 +246,6 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// `ERC_TESTER::TestGroundPins`.
     pub(super) fn test_ground_pins(&mut self) {
         let is_ground = |text: &str| {
             let upper = text.to_uppercase();
@@ -297,7 +288,6 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// `ERC_TESTER::TestStackedPinNotation`.
     pub(super) fn test_stacked_pin_notation(&mut self) {
         let design = self.netlist.design;
         for &sheet in &self.netlist.loaded.hierarchy {

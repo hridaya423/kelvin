@@ -129,7 +129,6 @@ fn offset(paths: &[Path64], jt: i64, et: i64, amount: i64, miter: f64, tree: boo
     w.w
 }
 
-/// Cases built from the zones of every corpus board, with the parameters that zone filling uses.
 pub fn cases(boards: &[(PathBuf, Vec<Zone>)]) -> Vec<(&'static str, Vec<i64>)> {
     const UNION: i64 = 2;
     const DIFFERENCE: i64 = 3;

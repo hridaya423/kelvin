@@ -17,8 +17,6 @@ use super::inputs::{Connectivity, ItemState};
 use super::nets::with_graph;
 use super::settings::SchematicSettings;
 
-/// The items that the net highlight brightens on one sheet: items and pins by uuid, and the reference and value
-/// fields of power symbols by symbol.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NetHighlight {
     pub items: HashSet<Kiid>,
@@ -26,7 +24,6 @@ pub struct NetHighlight {
 }
 
 impl NetHighlight {
-    /// Sets `brightened` on the highlighted items and clears it on the others.
     pub fn apply(&self, connectivity: &mut Connectivity) {
         for state in connectivity.states.values_mut() {
             state.brightened = false;
@@ -38,8 +35,6 @@ impl NetHighlight {
     }
 }
 
-/// `UpdateNetHighlighting` for the highlighted connection `selected` on each sheet of the hierarchy, in hierarchy
-/// order; an empty name highlights nothing.
 pub fn net_highlights(
     schematic: &Schematic,
     project: Option<&ProjectFile>,
@@ -52,8 +47,6 @@ pub fn net_highlights(
     })
 }
 
-/// The `$NET:` command of `SCH_EDIT_FRAME::ExecuteRemoteCommand`: the driver connection of the first subgraph named
-/// `net_name`, which becomes the highlighted connection; empty when no subgraph has the name.
 pub fn cross_probe_connection(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings, net_name: &str) -> String {
     with_graph(schematic, project, settings, |graph| {
         let first = graph.net_name_to_subgraphs.get(net_name).and_then(|subgraphs| subgraphs.first());
@@ -61,7 +54,6 @@ pub fn cross_probe_connection(schematic: &Schematic, project: Option<&ProjectFil
     })
 }
 
-/// `SCH_CONNECTION::AllMembers`: the members, then the members of each bus member.
 fn all_members(graph: &ConnectionGraph, conn: usize) -> Vec<usize> {
     let members = graph.conns.members(conn);
     let mut out = members.clone();

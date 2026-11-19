@@ -28,8 +28,6 @@ use super::pns_segment::Segment;
 use super::pns_tool_base::{pick_single_item, snap_to_item, ToolBase};
 use super::pns_via::ViaType;
 
-/// Why a route did not reach its end, or why a router event was refused: the router's reason, the point where the
-/// trace stops, and the board item that blocks it when one does.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RouteFailure {
     pub reason: String,
@@ -43,9 +41,6 @@ impl RouteFailure {
     }
 }
 
-/// A layer event of `handleLayerSwitch`: `layerNext`, `layerPrev`, `layerToggle`, a direct switch to a copper layer
-/// (`layerDirectSwitchActions`), or a via command (`ACT_PlaceThroughVia` and the others) with its type and, for the
-/// commands that ask, the chosen layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayerEvent {
     Next,
@@ -55,8 +50,6 @@ pub enum LayerEvent {
     Via { via_type: ViaType, select_layer: Option<PcbLayerId> },
 }
 
-/// What a caller sees of the tool after an event: whether a route is in progress, the active layer, and the start
-/// and end of the head.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToolStatus {
     pub routing: bool,
@@ -76,21 +69,15 @@ struct ToolState {
     start_with_via: bool,
     route_layer_top: PcbLayerId,
     route_layer_bottom: PcbLayerId,
-    /// `TOOL_BASE::highlightNets`: the nets that the editor highlights while the tool routes or drags.
     highlight: Vec<NetHandle>,
 }
 
-/// The interactive router of one board: KiCad's `ROUTER_TOOL` with its `PNS_KICAD_IFACE` and `ROUTER`, over a copy
-/// of the board taken when the tool was made. KiCad syncs the world again after each change of the board
-/// (`TA_MODEL_CHANGE`, `TA_UNDO_REDO_POST`); the owner of a tool makes a new one instead.
 pub struct RouterTool {
     base: ToolBase,
     state: ToolState,
 }
 
 impl RouterTool {
-    /// `TOOL_BASE::Reset`: a new interface and router over a copy of `board`, with a synced world. `size_choice`
-    /// carries the board editor's size choice over from an earlier tool; without it the project's defaults apply.
     pub fn new(
         board: &Board,
         project: Option<&ProjectFile>,
@@ -130,23 +117,18 @@ impl RouterTool {
         self.base.iface()
     }
 
-    /// `ROUTER::SetMode` for single tracks with the routing mode (`ChangeRouterMode`).
     pub fn set_mode(&mut self, mode: PnsMode) {
         self.with(|_, router, _| router.settings_mut().set_mode(mode));
     }
 
-    /// The board net codes that the editor highlights now (`highlightNets`): the net of the item a route or drag
-    /// started on, until it ends.
     pub fn highlight(&self) -> Vec<i32> {
         self.state.highlight.iter().map(|net| net_code(*net)).collect()
     }
 
-    /// The board editor's size choice, to keep for the next tool.
     pub fn size_choice(&self) -> SizeChoice {
         self.iface().size_choice().clone()
     }
 
-    /// What the router displays: the head and the items that the move shoves, and the board items it hides.
     pub fn preview(&self) -> Preview {
         self.iface().preview()
     }
@@ -166,18 +148,14 @@ impl RouterTool {
         })
     }
 
-    /// The board changes of the routes that were committed since the last call, oldest first.
     pub fn take_changes(&self) -> Vec<BoardChange> {
         self.iface().take_commits().into_iter().flatten().collect()
     }
 
-    /// `PCB_ACTIONS::layerChanged` while no route is in progress: the active layer of the next route.
     pub fn set_active_layer(&mut self, layer: PcbLayerId) {
         self.with(|_, _, state| state.active_layer = layer);
     }
 
-    /// A click with the routing tool: `updateStartItem`, then `performRouting` up to its event loop. `net`, when it
-    /// is not null, limits the start item to that net.
     pub fn start(&mut self, at: V2, net: NetHandle) -> Result<(), RouteFailure> {
         self.with(|iface, router, state| {
             state.mouse = at;
@@ -197,9 +175,6 @@ impl RouterTool {
         })
     }
 
-    /// `ROUTER_TOOL::InlineDrag` up to its event loop, for the track segments, arcs and vias named by `items`: the
-    /// router starts dragging at the point of the dragged items that is nearest `at`, snapped to that item. The
-    /// motion, the end and the cancel are those of a route (`move_to`, `fix_drag`, `cancel`).
     pub fn start_drag(&mut self, at: V2, items: &[Kiid], free_angle: bool) -> Result<(), RouteFailure> {
         self.with(|iface, router, state| {
             let mut to_drag = ItemSet::new();
@@ -242,9 +217,6 @@ impl RouterTool {
         })
     }
 
-    /// The release of a drag, or a click: `FixRoute` at the end point, then the tool commits what the drag made. When
-    /// the dragged track violates the rules the router refuses it, unless `force_commit` (a Ctrl click) says so;
-    /// the result is whether it was committed.
     pub fn fix_drag(&mut self, at: V2, force_commit: bool) -> bool {
         let fixed = self.with(|iface, router, state| {
             if !router.routing_in_progress() {
@@ -258,7 +230,6 @@ impl RouterTool {
         fixed
     }
 
-    /// A mouse motion while routing: `updateEndItem` and `ROUTER::Move`.
     pub fn move_to(&mut self, to: V2) {
         self.with(|iface, router, state| {
             if !router.routing_in_progress() {
@@ -270,8 +241,6 @@ impl RouterTool {
         });
     }
 
-    /// A click while routing: the route is fixed up to `at`. Returns true when the route ends there; the tool then
-    /// commits it, as `performRouting` does after its loop.
     pub fn fix(&mut self, at: V2) -> bool {
         let finished = self.with(|iface, router, state| {
             if !router.routing_in_progress() {
@@ -300,7 +269,6 @@ impl RouterTool {
         finished
     }
 
-    /// `finishInteractive` or a double click: the route ends at the last mouse position, and the tool commits it.
     pub fn finish(&mut self) {
         self.with(|_, router, state| {
             if router.routing_in_progress() {
@@ -310,14 +278,10 @@ impl RouterTool {
         self.commit_and_finish();
     }
 
-    /// The escape key: the tool commits what is fixed and drops the head, as `performRouting` does after its loop.
     pub fn cancel(&mut self) {
         self.commit_and_finish();
     }
 
-    /// `routerAttemptFinish`: the head follows the ratsnest line to the nearest unrouted item of its net. When the
-    /// route reaches it, the tool commits it and returns true; else the head stays, and the result is the point it
-    /// reached, where KiCad warps the mouse.
     pub fn attempt_finish(&mut self) -> Result<bool, RouteFailure> {
         let finished = self.with(|_, router, _| {
             if !router.routing_in_progress() {
@@ -335,8 +299,6 @@ impl RouterTool {
         Ok(finished)
     }
 
-    /// `routerContinueFromEnd`: the fixed part is committed, and a new route starts at the nearest unrouted item of
-    /// the net and runs back to where the head ended.
     pub fn continue_from_end(&mut self) -> Result<(), RouteFailure> {
         self.with(|iface, router, state| {
             if !router.routing_in_progress() {
@@ -366,8 +328,6 @@ impl RouterTool {
         });
     }
 
-    /// `routerUndoLastSegment`: the last fixed segment becomes head again. Returns the point the head now starts from,
-    /// where KiCad warps the mouse.
     pub fn undo_segment(&mut self) -> Option<V2> {
         self.with(|iface, router, state| {
             if !router.routing_in_progress() {
@@ -383,7 +343,6 @@ impl RouterTool {
         })
     }
 
-    /// `ACT_SwitchPosture`.
     pub fn flip_posture(&mut self) {
         self.with(|iface, router, state| {
             if !router.routing_in_progress() {
@@ -395,7 +354,6 @@ impl RouterTool {
         });
     }
 
-    /// `handlePnSCornerModeChange`: `None` is `ACT_SwitchCornerModeToNext`.
     pub fn set_corner_mode(&mut self, mode: Option<CornerMode>) {
         self.with(|iface, router, state| {
             let next = match mode {
@@ -415,9 +373,6 @@ impl RouterTool {
         });
     }
 
-    /// `onLayerCommand` and `onViaCommand` while routing. Without a route in progress a via command arms a via at
-    /// the start of the next route and toggles the active layer, and a layer command sets the active layer, as
-    /// `MainLoop` does.
     pub fn layer_event(&mut self, event: LayerEvent) -> Result<(), RouteFailure> {
         self.with(|iface, router, state| {
             if !router.routing_in_progress() {
@@ -438,8 +393,6 @@ impl RouterTool {
         })
     }
 
-    /// A change of the board editor's size choice (the size menu of the routing tool, `CustomTrackWidthDialog`),
-    /// then `onTrackViaSizeChanged`: a route in progress takes the new sizes at once.
     pub fn change_sizes(&mut self, change: impl FnOnce(&mut SizeChoice)) {
         self.with(|iface, router, state| {
             change(&mut iface.size_choice());
@@ -447,8 +400,6 @@ impl RouterTool {
         });
     }
 
-    /// The head as it would be fixed now: whether it reaches the last end point and, if not, where it stops and what
-    /// blocks it.
     pub fn head_failure(&mut self) -> Option<RouteFailure> {
         self.with(|_, router, state| {
             let trace = router.placer_mut()?.traces();
@@ -467,8 +418,6 @@ impl RouterTool {
         })
     }
 
-    /// After `start`: a mouse motion to `to` and a click there. The route counts only when its head reaches `to` and
-    /// the fix there ends it; then the tool commits it. On failure nothing is committed and the route stops.
     pub fn route_to(&mut self, to: V2) -> Result<(), RouteFailure> {
         self.move_to(to);
         if let Some(failure) = self.head_failure() {
@@ -494,7 +443,6 @@ impl RouterTool {
     }
 }
 
-/// The layer and via events of `MainLoop` while no route is in progress.
 fn idle_layer_event(iface: &KicadIface<'_>, state: &mut ToolState, event: LayerEvent) {
     let enabled = Lset::all_cu_mask(iface.board().copper_layer_count);
     let toggled = |state: &ToolState| {
@@ -516,7 +464,6 @@ fn idle_layer_event(iface: &KicadIface<'_>, state: &mut ToolState, event: LayerE
     }
 }
 
-/// `layerNext` and `layerPrev` in the copper UI order; every layer is visible.
 fn cycled_layer(enabled: Lset, current: PcbLayerId, next: bool) -> Option<PcbLayerId> {
     let layers = enabled.ui_order();
     if layers.len() < 2 {
@@ -527,7 +474,6 @@ fn cycled_layer(enabled: Lset, current: PcbLayerId, next: bool) -> Option<PcbLay
     Some(layers[target])
 }
 
-/// `ROUTER_TOOL::getStartLayer`: the active layer when the start item is on it, else the item's first layer.
 fn start_layer(iface: &KicadIface<'_>, router: &Router<'_>, state: &ToolState) -> PcbLayerId {
     let tl = state.active_layer;
     match state.start_item {
@@ -543,7 +489,6 @@ fn start_layer(iface: &KicadIface<'_>, router: &Router<'_>, state: &ToolState) -
     }
 }
 
-/// `ROUTER_TOOL::prepareInteractive`.
 fn prepare_interactive(iface: &KicadIface<'_>, router: &mut Router<'_>, state: &mut ToolState, start_position: V2) -> Result<(), RouteFailure> {
     let pcb_layer = start_layer(iface, router, state);
     let pns_layer = iface.get_pns_layer_from_board_layer(pcb_layer.0);
@@ -579,8 +524,6 @@ fn prepare_interactive(iface: &KicadIface<'_>, router: &mut Router<'_>, state: &
     Ok(())
 }
 
-/// `TOOL_BASE::updateEndItem` with the mouse at `state.mouse`: the item of a routed net there, snapped, else the
-/// point itself.
 fn update_end_item(iface: &KicadIface<'_>, router: &Router<'_>, state: &mut ToolState) {
     let nets = router.get_current_nets();
     if router.settings().mode() != PnsMode::MarkObstacles && nets.first().is_none_or(|net| net.is_null()) {
@@ -597,7 +540,6 @@ fn update_end_item(iface: &KicadIface<'_>, router: &Router<'_>, state: &mut Tool
     state.end_snap = snap_to_item(router, end_item, state.mouse);
 }
 
-/// `ROUTER_TOOL::onTrackViaSizeChanged`.
 fn on_track_via_size_changed(iface: &KicadIface<'_>, router: &mut Router<'_>, state: &mut ToolState) {
     let mut sizes = router.sizes().clone();
     if !router.get_current_nets().is_empty() {
@@ -611,7 +553,6 @@ fn on_track_via_size_changed(iface: &KicadIface<'_>, router: &mut Router<'_>, st
     }
 }
 
-/// `ROUTER_TOOL::switchLayerOnViaPlacement`.
 fn switch_layer_on_via_placement(iface: &KicadIface<'_>, router: &mut Router<'_>, state: &mut ToolState) {
     let active_layer = iface.get_pns_layer_from_board_layer(state.active_layer.0);
     let current_layer = router.get_current_layer();
@@ -623,7 +564,6 @@ fn switch_layer_on_via_placement(iface: &KicadIface<'_>, router: &mut Router<'_>
     update_sizes_after_router_event(iface, router, new_layer, state.end_snap);
 }
 
-/// `ROUTER_TOOL::updateSizesAfterRouterEvent`; `target_layer` is a router layer.
 fn update_sizes_after_router_event(iface: &KicadIface<'_>, router: &mut Router<'_>, target_layer: i32, pos: V2) {
     let nets = router.get_current_nets();
     let mut sizes = router.sizes().clone();
@@ -703,7 +643,6 @@ fn board_via_type(via_type: ViaType) -> BoardViaType {
     }
 }
 
-/// `ROUTER_TOOL::handleLayerSwitch` while a route is in progress.
 fn handle_layer_switch(
     iface: &KicadIface<'_>,
     router: &mut Router<'_>,
@@ -843,8 +782,6 @@ fn handle_layer_switch(
     Ok(())
 }
 
-/// The board item that stops the trace: the line's blocking obstacle when the router recorded one, else the first
-/// item that a straight segment from the trace end to the end point would hit.
 fn blocking_item(router: &Router<'_>, obstacle: Option<ItemKey>, from: V2, to: V2, width: i32) -> Option<BoardItemRef> {
     let world = router.get_world();
     if let Some(ItemKey::Stored(id)) = obstacle {

@@ -10,13 +10,10 @@ use crate::kiid::Kiid;
 
 use super::super::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation};
 
-/// `SYMBOL_EDIT_FRAME::SynchronizePins` with the mode that `SetCurSymbol` sets: on for a multi-unit root symbol whose
-/// units are interchangeable.
 pub fn synchronized_by_default(symbol: &LibSymbol) -> bool {
     !symbol.is_derived && symbol.unit_count > 1 && !symbol.units_locked
 }
 
-/// `SCH_PIN::ChangeLength`: the end at the body stays where it is, and the connection point moves.
 pub fn change_length(pin: &mut Pin, length: i32) {
     let change = pin.length - length;
     let offset = match pin.orientation {
@@ -29,7 +26,6 @@ pub fn change_length(pin: &mut Pin, length: i32) {
     pin.length = length;
 }
 
-/// `SCH_PIN::RotatePin`.
 pub fn rotate(pin: &mut Pin, centre: V2, ccw: bool) {
     let angle = if ccw { ANGLE_90 } else { ANGLE_270 };
     rotate_point_around(&mut pin.position, centre, angle);
@@ -45,7 +41,6 @@ pub fn rotate(pin: &mut Pin, centre: V2, ccw: bool) {
     };
 }
 
-/// `SCH_PIN::MirrorHorizontallyPin` and `MirrorVerticallyPin`.
 pub fn mirror(pin: &mut Pin, centre: i32, direction: FlipDirection) {
     match direction {
         FlipDirection::LeftRight => {
@@ -74,9 +69,6 @@ fn pin_mut(symbol: &mut LibSymbol, id: Kiid) -> Option<&mut Pin> {
     })
 }
 
-/// `SYMBOL_EDITOR_PIN_TOOL::SynchronizeOtherUnits`: after an edit of `edited`, one matching pin of each other unit
-/// takes the edit; a matching pin that the edited pin now covers (unit or body style 0) goes. Returns the number of
-/// pins removed.
 pub fn synchronize_other_units(symbol: &mut LibSymbol, edited: Kiid, original: &Pin) -> usize {
     let Some(pin) = pin_mut(symbol, edited).cloned() else { return 0 };
     let mut got_unit = vec![false; symbol.unit_count.max(0) as usize + 1];
@@ -123,8 +115,6 @@ pub fn synchronize_other_units(symbol: &mut LibSymbol, edited: Kiid, original: &
     remove.len()
 }
 
-/// `SYMBOL_EDITOR_PIN_TOOL::CreateImagePins`: a pin of one unit gets a copy in every other unit, numbered
-/// `<number>-U<letter>` until the user numbers it.
 pub fn image_pins(symbol: &LibSymbol, pin: &Pin) -> Vec<Pin> {
     if pin.unit == 0 {
         return Vec::new();
@@ -142,7 +132,6 @@ pub fn image_pins(symbol: &LibSymbol, pin: &Pin) -> Vec<Pin> {
         .collect()
 }
 
-/// The pin properties that `PushPinProperties` copies to the other pins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PushedProperty {
     Length,
@@ -150,7 +139,6 @@ pub enum PushedProperty {
     NumberSize,
 }
 
-/// `SYMBOL_EDITOR_PIN_TOOL::PushPinProperties`. A length reaches the pins of every body style or of `body_style`.
 pub fn push_pin_properties(symbol: &mut LibSymbol, source: Kiid, property: PushedProperty, body_style: i32) {
     let Some(from) = pin_mut(symbol, source).cloned() else { return };
     for item in &mut symbol.items {

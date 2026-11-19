@@ -14,7 +14,6 @@ fn weld_gap_tolerance() -> i32 {
     mm_to_iu(0.01)
 }
 
-/// `PCB_SHAPE_ENDPOINTS_ADAPTOR` and its tree: each shape's start and end as they are when the search starts.
 struct Endpoints {
     tree: KdTree2,
     owners: Vec<usize>,
@@ -33,8 +32,6 @@ impl Endpoints {
         Endpoints { tree: KdTree2::new(points), owners }
     }
 
-    /// `findNext`: the nearest other shape, not yet walked, with an end within `chaining_epsilon` of `point`, among the
-    /// two endpoints nearest to it.
     fn find_next(&self, skip: &[bool], shape: usize, point: V2, chaining_epsilon: f64) -> Option<usize> {
         let found = self.tree.knn_search([point.x as f64, point.y as f64], 2);
         if found.first().is_none_or(|&(_, distance)| distance == f64::MAX) {
@@ -104,7 +101,6 @@ fn move_arc_end(shape: &mut EdaShape, which: usize, point: V2) {
     }
 }
 
-/// `connectPair`: joins the nearest ends of two shapes.
 fn connect_pair(prev: &mut EdaShape, shape: &mut EdaShape) -> bool {
     use ShapeType::{Arc, Bezier, Segment};
     match (prev.shape, shape.shape) {
@@ -184,9 +180,6 @@ fn min_distance_sq(reference: V2, first: V2, second: V2) -> i64 {
     (reference - first).squared_euclidean_norm().min((reference - second).squared_euclidean_norm())
 }
 
-/// `ConnectBoardShapes`: chains segments, arcs and beziers whose ends lie within `chaining_epsilon` of each other and
-/// joins each pair along the chain. The order of `shapes` stands for KiCad's list, and also for the pointer order of
-/// its set of start candidates.
 pub fn connect_board_shapes(shapes: &mut [EdaShape], chaining_epsilon: i32) {
     if shapes.is_empty() {
         return;

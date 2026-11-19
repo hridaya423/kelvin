@@ -16,13 +16,11 @@ fn refused(error: impl std::fmt::Display) -> CommandError {
     CommandError::Refused(error.to_string())
 }
 
-/// The repositories of `kicad.json` (`pcm.repositories`), as `(name, url)`.
 fn repository_list() -> Vec<(String, String)> {
     let settings = ManagerSettings::load();
     settings.settings.values.pcm_repositories.as_array().into_iter().flatten().filter_map(|r| Some((r["name"].as_str()?.to_string(), r["url"].as_str()?.to_string()))).collect()
 }
 
-/// The content manager with KiCad's folders and the repository list of the settings.
 fn manager() -> Result<ContentManager, CommandError> {
     let third_party = third_party_path(&Environment::from_process()).ok_or_else(|| CommandError::Refused("KiCad's documents folder is unknown".into()))?;
     let settings = user_settings_dir().ok_or_else(|| CommandError::Refused("KiCad's settings folder is unknown".into()))?;
@@ -56,7 +54,6 @@ fn package_json(package: &Package) -> Value {
     })
 }
 
-/// The repository id that an argument names: an id, a name or a URL of the list.
 fn repository_arg(pcm: &ContentManager, arg: &str) -> Result<String, CommandError> {
     pcm.repositories
         .iter()

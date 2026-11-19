@@ -29,7 +29,6 @@ pub struct Draft {
     asking: Option<usize>,
 }
 
-/// `wxString::Trim` on both ends: the characters of C's `isspace`.
 fn trimmed(name: &str) -> &str {
     name.trim_matches(|ch: char| ch.is_ascii_whitespace() || ch == '\x0b')
 }
@@ -58,8 +57,6 @@ impl Draft {
         Draft { rows, selected, asking: None }
     }
 
-    /// `TransferDataFromWindow`: the first name with white space at an end that the user has not answered for becomes
-    /// the question, and OK waits for it.
     pub fn ask(&mut self) -> bool {
         self.asking = self.rows.iter().position(|r| !r.kept && !r.name.text.is_empty() && trimmed(&r.name.text) != r.name.text);
         self.asking.is_some()
@@ -136,7 +133,6 @@ pub(super) fn scene_space(s: &mut State) {
     draft(s).rows[2].name = TextEdit::new("Supplier Link ");
 }
 
-/// `OnAddButtonClick`: an "Untitled Field", not visible, at the end.
 fn add(d: &mut Draft) {
     d.rows.push(Row { name: TextEdit::new("Untitled Field"), visible: false, url: false, kept: false });
     d.selected = Some(d.rows.len() - 1);
@@ -156,7 +152,6 @@ fn move_down(d: &mut Draft) {
     }
 }
 
-/// `OnDeleteButtonClick`: the selected row; the selection stays at its index, or the row above at the end.
 fn delete(d: &mut Draft) {
     if let Some(i) = d.selected.filter(|&i| i < d.rows.len()) {
         d.rows.remove(i);
@@ -164,7 +159,6 @@ fn delete(d: &mut Draft) {
     }
 }
 
-/// "Remove White Space" trims the name, "Keep White Space" keeps it; then OK goes on.
 fn answer(s: &mut State, remove: bool) {
     let d = draft(s);
     if let Some(at) = d.asking.take() {
@@ -178,7 +172,6 @@ fn answer(s: &mut State, remove: bool) {
     s.apply_setup();
 }
 
-/// KiCad's warning for a name with white space at an end. Closing it is "Keep White Space", as `wxID_CANCEL` is.
 pub fn prompt(s: &State, d: &Dialog) -> Option<El> {
     let Body::FieldNames(draft) = &d.pages[d.current].body else { return None };
     let at = draft.asking?;

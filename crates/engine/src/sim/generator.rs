@@ -4,7 +4,6 @@ use super::model::{Category, Kind, SimField, SimModel, SimModelPin};
 use super::types::DeviceType;
 use super::value;
 
-/// `SPICE_ITEM`.
 #[derive(Debug, Clone, Default)]
 pub struct SpiceItem {
     pub ref_name: String,
@@ -15,7 +14,6 @@ pub struct SpiceItem {
     pub fields: Vec<SimField>,
 }
 
-/// `SPICE_GENERATOR` and the generator of each model class, selected by the model's kind.
 #[derive(Clone, Copy)]
 pub struct SpiceGenerator<'a> {
     pub model: &'a SimModel,
@@ -102,8 +100,6 @@ impl<'a> SpiceGenerator<'a> {
         }
     }
 
-    /// `SPICE_GENERATOR::ItemLine`. KiCad fills default pin numbers and net names into a copy and then formats
-    /// the original item, so the defaults never reach the output.
     pub fn base_item_line(&self, item: &SpiceItem) -> String {
         let mut result = self.item_name(item);
         result.push_str(&self.item_pins(item));

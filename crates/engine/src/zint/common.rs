@@ -45,7 +45,6 @@ impl Symbol {
         self.row_height.get(y).copied().unwrap_or(0.0)
     }
 
-    /// `expand`: from a width pattern to a bit pattern.
     pub fn expand(&mut self, data: &[u8]) {
         let row = self.rows;
         self.rows += 1;
@@ -66,7 +65,6 @@ impl Symbol {
         }
     }
 
-    /// `set_height` without the warning text.
     pub fn set_height(&mut self, min_row_height: f32, default_height: f32) {
         let mut fixed_height = 0.0f32;
         let mut zero_count = 0;
@@ -98,7 +96,6 @@ impl Symbol {
 }
 
 
-/// `decode_utf8`: a state machine; state 0 means done and state 12 means error.
 pub fn decode_utf8(state: &mut u32, codep: &mut u32, byte: u8) -> u32 {
     let kind = UTF8D[byte as usize] as u32;
     *codep = if *state != 0 { (byte as u32 & 0x3f) | (*codep << 6) } else { (0xffu32 >> kind) & byte as u32 };
@@ -116,7 +113,6 @@ pub fn is_valid_utf8(source: &[u8]) -> bool {
     state == 0
 }
 
-/// `utf8_to_unicode` with `disallow_4byte` set.
 pub fn utf8_to_unicode_bmp(source: &[u8]) -> Result<Vec<u32>, super::ZintError> {
     let mut values = Vec::with_capacity(source.len());
     let (mut state, mut codepoint) = (0, 0);

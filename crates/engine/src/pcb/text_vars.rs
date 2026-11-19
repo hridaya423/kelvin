@@ -24,15 +24,12 @@ use super::text::{Field, FieldId, Text};
 use super::textbox::TextBox;
 use super::textbox_geom::corners_in_sequence;
 
-/// `BOARD::m_project`: the parts of the project that the text variables of a board read.
 #[derive(Debug, Clone, Default)]
 pub struct BoardProject {
     pub vars: ProjectVars,
     pub net_classes: HashMap<String, String>,
 }
 
-/// `LoadBoard`: the project of the same name next to the board file, as `SETTINGS_MANAGER::LoadProject` reads it, and
-/// the net class that `SynchronizeNetsAndNetClasses` gives each net.
 pub fn set_project(board: &mut Board, path: &Path) {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let project_path = path.with_extension("kicad_pro");
@@ -57,8 +54,6 @@ pub fn set_project(board: &mut Board, path: &Path) {
     board.project = Some(BoardProject { vars, net_classes });
 }
 
-/// The text variables of the project that `SETTINGS_MANAGER::LoadProject` opens for the board: its `.kicad_pro`, else
-/// a legacy `.pro` through `PROJECT_FILE::MigrateFromLegacy`.
 fn project_text_vars(board_path: &Path, project_file: Option<&ProjectFile>) -> BTreeMap<String, String> {
     match project_file {
         Some(file) => file.text_variables(),
@@ -87,7 +82,6 @@ fn legacy_text_vars(text: &str) -> BTreeMap<String, String> {
 }
 
 impl Board {
-    /// `BOARD::SynchronizeProperties`.
     pub fn synchronize_properties(&mut self) {
         if let Some(project) = &self.project {
             self.properties = project.vars.text_vars.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -106,7 +100,6 @@ impl Board {
     }
 }
 
-/// `BOARD::ResolveTextVar`.
 pub fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
     if let Some((reference, remainder)) = token.clone().split_once(':') {
         match Kiid::parse(reference).and_then(|id| board.footprints.iter().find(|fp| fp.uuid == id)) {
@@ -165,7 +158,6 @@ pub fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
     }
 }
 
-/// `FOOTPRINT::ResolveTextVar`.
 pub fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mut String, depth: i32) -> bool {
     let mandatory = |id: FieldId| footprint.fields.iter().find(|field| field.id == id).map(|field| field_shown_text(board, footprint, field, depth + 1));
     match token.as_str() {
@@ -218,7 +210,6 @@ fn has_text_vars(text: &str) -> bool {
     text.contains("${") || text.contains("@{")
 }
 
-/// `PCB_TEXT::GetShownText( true, aDepth )`.
 pub fn shown_text(board: &Board, footprint: Option<&Footprint>, text: &Text, depth: i32) -> String {
     let mut shown = unescape_string(&text.base.text);
     if has_text_vars(&shown) {
@@ -227,7 +218,6 @@ pub fn shown_text(board: &Board, footprint: Option<&Footprint>, text: &Text, dep
     restore_escaped_markers(&shown)
 }
 
-/// `PCB_FIELD::GetShownText`: the value of the current variant, else the field's text.
 pub fn field_shown_text(board: &Board, footprint: &Footprint, field: &Field, depth: i32) -> String {
     let name = field.name();
     let variant_value = Some(&board.current_variant)
@@ -253,7 +243,6 @@ fn linebreak(board: &Board, textbox: &TextBox, text: &str, pen_width: i32) -> St
     get_font(&t.font_name, t.bold, t.italic, &[]).linebreak_text(text, column_width, t.size, pen_width, t.bold, t.italic)
 }
 
-/// `PCB_TEXTBOX::GetShownText( true, aDepth )`.
 pub fn textbox_shown_text(board: &Board, footprint: Option<&Footprint>, textbox: &TextBox, depth: i32) -> String {
     let mut shown = unescape_string(&textbox.text.text);
     if has_text_vars(&shown) {
@@ -262,7 +251,6 @@ pub fn textbox_shown_text(board: &Board, footprint: Option<&Footprint>, textbox:
     restore_escaped_markers(&linebreak(board, textbox, &shown, textbox.text.stroke_width))
 }
 
-/// `PCB_TABLECELL::GetShownText( true, aDepth )` of the cell at `index` of `table`.
 pub fn table_cell_shown_text(board: &Board, footprint: Option<&Footprint>, table: &Table, index: usize, depth: i32) -> String {
     let cell = &table.cells[index].textbox;
     let columns = table.col_count.max(1) as usize;

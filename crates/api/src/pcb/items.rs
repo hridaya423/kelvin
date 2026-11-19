@@ -19,7 +19,6 @@ use crate::board::*;
 use crate::enums::KicadT;
 use crate::utils::pack_any;
 
-/// A board item as the API reaches it: at the top of the board or inside a footprint.
 #[derive(Clone, Copy)]
 pub enum ItemRef<'a> {
     Track(&'a BoardTrack),
@@ -54,7 +53,6 @@ pub fn drawing_type(drawing: &Drawing) -> KicadT {
 }
 
 impl ItemRef<'_> {
-    /// `EDA_ITEM::Type`, for the items that the API lists. The board has no type of its own here.
     pub fn kicad_type(self) -> Option<KicadT> {
         Some(match self {
             ItemRef::Track(BoardTrack::Track(track)) if track.mid.is_some() => KicadT::PcbArc,
@@ -72,7 +70,6 @@ impl ItemRef<'_> {
         })
     }
 
-    /// `Serialize` of the item's class. A generator and the board have none: KiCad leaves their message empty.
     pub fn pack(self, ctx: &BoardCtx) -> Any {
         match self {
             ItemRef::Track(BoardTrack::Track(track)) if track.mid.is_some() => pack_any(&pack_arc(ctx, track)),
@@ -90,8 +87,6 @@ impl ItemRef<'_> {
     }
 }
 
-/// `BOARD::ResolveItem` in the order of its linear scan. A table cell resolves to its table. The model keeps no
-/// markers, and its nets have no identifiers.
 pub fn resolve_item(board: &Board, board_uuid: Kiid, id: Kiid) -> Option<ItemRef<'_>> {
     if let Some(group) = board.groups.iter().find(|group| group.uuid == id) {
         return Some(ItemRef::Group(group, None));

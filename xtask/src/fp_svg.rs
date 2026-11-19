@@ -18,7 +18,6 @@ const CASES: &[Case] = &[
     Case { name: "bw-hide-dnp", args: &["--black-and-white", "--hdnp", "--layers", "F.Cu,B.Cu,F.Fab,B.Fab,F.CrtYd"] },
 ];
 
-/// The library as a private copy under `D:/kelvin`, so that `kicad-cli` never opens the installed one.
 fn private_library(name: &str) -> PathBuf {
     let source = PathBuf::from(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"))
         .parent()
@@ -59,7 +58,6 @@ fn run_oracle(library: &Path, name: &str, case: &Case) -> PathBuf {
     out
 }
 
-/// `cargo xtask fp-svg-compare [library]`: `fp export svg` against `kicad-cli` on copies of installed libraries.
 pub fn compare(args: &[&str]) -> ExitCode {
     let (mut equal, mut different) = (0, 0);
     let kelvin_root = oracle_root().parent().expect("the oracle directory has a parent").join("fp-svg-kelvin");

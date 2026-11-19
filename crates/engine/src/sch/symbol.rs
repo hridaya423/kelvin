@@ -35,7 +35,6 @@ impl Transform {
         Transform { x1, y1, x2, y2 }
     }
 
-    /// `SCH_SYMBOL::SetOrientation`: an absolute orientation, or an incremental rotation or mirror.
     pub fn set_orientation(&mut self, orientation: i32) {
         let temp = match orientation {
             SYM_ORIENT_0 | SYM_NORMAL => {
@@ -75,7 +74,6 @@ impl Transform {
         };
     }
 
-    /// `SCH_SYMBOL::GetOrientation`. The bare `SYM_MIRROR_Y` entry is incremental, as in KiCad.
     pub fn orientation(&self) -> i32 {
         const ROTATE_VALUES: [i32; 12] = [
             SYM_ORIENT_0,
@@ -133,16 +131,13 @@ pub struct SymbolPin {
     pub number: String,
     pub alt: String,
     pub uuid: Kiid,
-    /// `GetBaseName`: the name of the library pin this pin is linked to, empty when unlinked.
     pub base_name: String,
-    /// `GetLibPin`: the index of the linked pin in the library symbol's draw items.
     pub lib_pin: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Symbol {
     pub lib_id: LibId,
-    /// `m_schLibSymbolName`: the key of the cached library symbol when it differs from `lib_id`.
     pub lib_name: String,
     pub position: V2,
     pub transform: Transform,
@@ -155,12 +150,10 @@ pub struct Symbol {
     pub dnp: bool,
     pub fields_autoplaced: bool,
     pub uuid: Kiid,
-    /// Field positions are absolute schematic coordinates.
     pub fields: Vec<Field>,
     pub pins: Vec<SymbolPin>,
     pub instances: Vec<SymbolInstance>,
     pub prefix: String,
-    /// `SYMBOL::m_pinNameOffset`: no file stores it for a placed symbol.
     pub pin_name_offset: i32,
 }
 
@@ -207,8 +200,6 @@ impl Symbol {
         next_field_ordinal(&self.fields)
     }
 
-    /// `GetSchSymbolLibraryName`.
-    /// `SCH_SYMBOL::Move`: the symbol and its fields.
     pub fn move_by(&mut self, delta: V2) {
         if delta == V2::ZERO {
             return;
@@ -223,7 +214,6 @@ impl Symbol {
         if self.lib_name.is_empty() { self.lib_id.format() } else { self.lib_name.clone() }
     }
 
-    /// `GetFields`, ordered by ordinal.
     pub fn ordered_fields(&self) -> Vec<&Field> {
         let mut fields: Vec<&Field> = self.fields.iter().collect();
         fields.sort_by_key(|field| field.ordinal());
@@ -234,7 +224,6 @@ impl Symbol {
         self.instances.iter().find(|instance| &instance.path == path)
     }
 
-    /// `AddHierarchicalReference`: the first instance sets the reference text and the unit.
     pub fn add_hierarchical_reference(&mut self, instance: SymbolInstance) {
         self.instances.retain(|existing| existing.path != instance.path);
         self.instances.push(instance);
@@ -245,7 +234,6 @@ impl Symbol {
         }
     }
 
-    /// `UpdatePrefix`.
     pub fn update_prefix(&mut self) {
         let reference = self.field_mut(FieldId::Reference).text.text.replace('~', " ");
         let prefix = reference.trim_end_matches(|c: char| c.is_ascii_digit() || c == '?' || c == '*');
@@ -255,8 +243,6 @@ impl Symbol {
         }
     }
 
-    /// `UpdatePins` after `SetLibSymbol`. A pin set is ordered by allocation, which follows file order for the
-    /// schematic pins and draw-item order for the library pins.
     pub fn update_pins(&mut self, lib_symbol: Option<&LibSymbol>) {
         for pin in &mut self.pins {
             pin.base_name.clear();

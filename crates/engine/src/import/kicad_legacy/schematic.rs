@@ -23,13 +23,10 @@ use super::schematic_symbol::load_symbol;
 
 const DEFAULT_LINE_WIDTH_MILS: f64 = 6.0;
 
-/// The reader state that `SCH_IO_KICAD_LEGACY` keeps while it loads one file.
 pub(super) struct SchReader<'a> {
     pub reader: LineReader<'a>,
     pub version: i32,
-    /// The identifier of the root screen, which prefixes every symbol instance path.
     pub root_uuid: Kiid,
-    /// `m_currentSheet == m_rootSheet`.
     pub is_root: bool,
 }
 
@@ -37,8 +34,6 @@ pub(super) fn mils(value: i32) -> i32 {
     mils_to_iu(f64::from(value))
 }
 
-/// `loadFile` for one file of the hierarchy. `root_uuid` is the root screen's identifier, or `None` when this file is
-/// the root, whose screen then gives the identifier.
 pub fn load_screen(source: &[u8], root_uuid: Option<Kiid>) -> R<Screen> {
     let mut screen = Screen::new();
     let mut r = SchReader {
@@ -59,12 +54,10 @@ pub fn load_screen(source: &[u8], root_uuid: Option<Kiid>) -> R<Screen> {
     Ok(screen)
 }
 
-/// `THROW_IO_ERROR`.
 pub(super) fn io_error(message: &str) -> LegacyLibError {
     LegacyLibError { message: message.to_string(), line_number: 0, offset: 0 }
 }
 
-/// `parseHex`: `strtoull` in base 16, then the spaces after the number.
 pub(super) fn parse_hex<'a>(reader: &LineReader, line: &'a [u8]) -> R<(u32, &'a [u8])> {
     if line.is_empty() {
         return reader.error("unexpected end of line", line);
@@ -98,7 +91,6 @@ pub(super) fn parse_hex<'a>(reader: &LineReader, line: &'a [u8]) -> R<(u32, &'a 
     Ok((value as u32, skip_space(&line[end..])))
 }
 
-/// `parseDouble`: `fast_float::from_chars` with leading white space skipped, then the spaces after the number.
 fn parse_double<'a>(reader: &LineReader, line: &'a [u8]) -> R<(f64, &'a [u8])> {
     if line.is_empty() {
         return reader.error("unexpected end of line", line);
@@ -131,7 +123,6 @@ fn parse_double<'a>(reader: &LineReader, line: &'a [u8]) -> R<(f64, &'a [u8])> {
     Ok((value, skip_space(&text[end..])))
 }
 
-/// `SCH_SHEET::AutoplaceFields` for a sheet without a schematic, whose pen width is the default line width.
 pub(super) fn autoplace_sheet_fields(sheet: &mut Sheet) {
     let pen_width = if sheet.border_width > 0 { sheet.border_width } else { mils_to_iu(DEFAULT_LINE_WIDTH_MILS) };
     let border_margin = ki_round(f64::from(pen_width) / 2.0) + 4;
@@ -174,7 +165,6 @@ impl<'a> SchReader<'a> {
         Err(io_error("Missing 'EELAYER END'"))
     }
 
-    /// `LoadContent`. True when the file ends with `$EndSCHEMATC`, false at the end of the file.
     fn load_content(&mut self, screen: &mut Screen) -> R<bool> {
         while let Some(line) = self.reader.read_line() {
             let line = &line[line.iter().take_while(|&&c| c == b' ').count()..];
@@ -370,7 +360,6 @@ impl<'a> SchReader<'a> {
         Err(io_error("unexpected end of file"))
     }
 
-    /// The `name x y` of `loadJunction` and `loadNoConnect`.
     fn load_point_after_name(&self, line: &'a [u8]) -> R<V2> {
         let (_, line) = parse_unquoted_string(&self.reader, line, false)?;
         let (x, line) = parse_int(&self.reader, line)?;
@@ -589,7 +578,6 @@ impl<'a> SchReader<'a> {
     }
 }
 
-/// `wxString::ToLong` in base 10 keeps the value of the leading number even when text follows it.
 fn wx_to_long(text: &str) -> i64 {
     let trimmed = text.trim_start();
     let (negative, digits) = match trimmed.strip_prefix('-') {

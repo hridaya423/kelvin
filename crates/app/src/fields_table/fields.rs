@@ -7,7 +7,6 @@ use serde_json::json;
 use super::{FieldsTable, MANDATORY, cell_key, table};
 use crate::shell::State;
 
-/// `FieldNamesAreDuplicates`: a mandatory field name is the same in any case, others only when the text is equal.
 fn duplicates(a: &str, b: &str) -> bool {
     let mandatory = |name: &str| MANDATORY.iter().any(|m| m.eq_ignore_ascii_case(name));
     if mandatory(a) || mandatory(b) { a.eq_ignore_ascii_case(b) } else { a == b }
@@ -20,8 +19,6 @@ impl FieldsTable {
 }
 
 impl State {
-    /// A press on a field opens its name, label and order under it; a second press closes them. What the user typed in
-    /// the open field is kept first.
     pub fn fields_table_select_field(&mut self, at: usize) {
         self.fields_table_commit_label();
         self.fields_table_commit_name();
@@ -39,7 +36,6 @@ impl State {
         t.selected = Some(at);
     }
 
-    /// The label column of the view controls: the title of the column in the grid.
     pub fn fields_table_commit_label(&mut self) {
         let t = table(self);
         let Some(at) = t.selected else { return };
@@ -51,7 +47,6 @@ impl State {
         }
     }
 
-    /// `OnRenameField`: the name goes to the field of every symbol. A label that was the name follows it.
     pub fn fields_table_commit_name(&mut self) {
         let t = table(self);
         let Some(at) = t.selected else { return };
@@ -94,7 +89,6 @@ impl State {
         }
     }
 
-    /// The order of the columns in the field list and in the grid.
     pub fn fields_table_move_field(&mut self, forward: bool) {
         self.fields_table_commit_label();
         let t = table(self);
@@ -108,8 +102,6 @@ impl State {
         self.fields_table_load();
     }
 
-    /// `OnRemoveField`: every symbol loses the field. No confirmation: the step is in the history and the footer offers
-    /// Undo.
     pub fn fields_table_remove_field(&mut self) {
         let t = table(self);
         let Some(at) = t.selected else { return };
@@ -129,8 +121,6 @@ impl State {
         }
     }
 
-    /// `OnAddField`: the column shows at the end, every symbol gets the field, and the active cell goes to the column
-    /// so that the first value can be typed.
     pub fn fields_table_add_field(&mut self, tx: &mut Tx) {
         let t = table(self);
         let name = t.new_field.text.clone();

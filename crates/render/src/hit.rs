@@ -13,7 +13,6 @@ fn distance_to_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
 }
 
-/// Whether the angle of `p` about `c` lies on the arc from `s` to `e` in the direction of increasing angle.
 fn on_sweep(p: [f64; 2], c: [f64; 2], s: [f64; 2], e: [f64; 2]) -> bool {
     let angle = |q: [f64; 2]| (q[1] - c[1]).atan2(q[0] - c[0]);
     let turn = |from: f64, to: f64| (to - from).rem_euclid(std::f64::consts::TAU);
@@ -21,7 +20,6 @@ fn on_sweep(p: [f64; 2], c: [f64; 2], s: [f64; 2], e: [f64; 2]) -> bool {
     sweep == 0.0 || turn(angle(s), angle(p)) <= sweep
 }
 
-/// Whether `at` lies within `slop` of the primitive's covered area.
 pub(crate) fn prim_hit(prim: &GpuPrim, at: V2, slop: f64) -> bool {
     let p = [f64::from(at.x), f64::from(at.y)];
     match prim.kind & 0xFF {
@@ -56,12 +54,10 @@ pub(crate) fn tri_hit(tri: &GpuTri, at: V2) -> bool {
     !((d1 < 0.0 || d2 < 0.0 || d3 < 0.0) && (d1 > 0.0 || d2 > 0.0 || d3 > 0.0))
 }
 
-/// The box that holds both boxes.
 pub(crate) fn join((a0, a1): (V2, V2), (b0, b1): (V2, V2)) -> (V2, V2) {
     (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y)))
 }
 
-/// The box that the primitive covers.
 pub(crate) fn prim_bounds(prim: &GpuPrim) -> (V2, V2) {
     let grow = |a: [i32; 2], b: [i32; 2], r: i32| {
         (V2::new(a[0].min(b[0]).saturating_sub(r), a[1].min(b[1]).saturating_sub(r)), V2::new(a[0].max(b[0]).saturating_add(r), a[1].max(b[1]).saturating_add(r)))
@@ -87,7 +83,6 @@ pub(crate) fn tri_bounds(tri: &GpuTri) -> (V2, V2) {
     (V2::new(xs.into_iter().min().unwrap_or(0), ys.into_iter().min().unwrap_or(0)), V2::new(xs.into_iter().max().unwrap_or(0), ys.into_iter().max().unwrap_or(0)))
 }
 
-/// The distance from `at` to the area that the primitive covers: 0 inside it.
 pub(crate) fn prim_distance(prim: &GpuPrim, at: V2) -> f64 {
     let p = [f64::from(at.x), f64::from(at.y)];
     match prim.kind & 0xFF {
@@ -127,18 +122,13 @@ pub(crate) fn tri_distance(tri: &GpuTri, at: V2) -> f64 {
 const MAX_CELLS_PER_SIDE: i64 = 512;
 const BIG_ITEM_CELLS: i64 = 256;
 
-/// One entry of the hit index: a handle and the number of one chunk of its primitives or triangles.
 pub(crate) type Entry = (u32, u32);
 
-/// A uniform grid over the boxes of the chunks of a scene's handles, so that a point query tests only the primitives
-/// that lie near it, also inside a large zone fill. Entries can be stale after a handle changes; the exact test of the
-/// primitives decides.
 pub(crate) struct HitIndex {
     origin: [i64; 2],
     cell: i64,
     dims: [i64; 2],
     cells: Vec<Vec<Entry>>,
-    /// The entries whose boxes span more than `BIG_ITEM_CELLS` cells, with their boxes.
     big: Vec<(Entry, (V2, V2))>,
     built: usize,
     added: usize,
@@ -164,8 +154,6 @@ impl HitIndex {
         ([at(lo.x, 0), at(lo.y, 1)], [at(hi.x, 0), at(hi.y, 1)])
     }
 
-    /// Adds a box after the build; false once the added boxes outnumber the built ones, so that the caller builds the
-    /// index again without the stale entries.
     pub(crate) fn add(&mut self, entry: Entry, b: (V2, V2)) -> bool {
         self.place(entry, b);
         self.added += 1;
@@ -185,7 +173,6 @@ impl HitIndex {
         }
     }
 
-    /// The entries whose boxes may meet `lo`..`hi`, each once, in order.
     pub(crate) fn query(&self, lo: V2, hi: V2) -> Vec<Entry> {
         let (a, b) = self.range(lo, hi);
         let meets = |&&(_, (a, b)): &&(Entry, (V2, V2))| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y;

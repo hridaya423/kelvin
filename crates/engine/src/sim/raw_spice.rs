@@ -5,7 +5,6 @@ use std::sync::Arc;
 use super::model::{Category, ParamInfo};
 use super::value::ValueType;
 
-/// The index of `SPICE_PARAM::LIB`.
 pub const LIB_PARAM: usize = 2;
 
 pub fn param_infos() -> Vec<Arc<ParamInfo>> {

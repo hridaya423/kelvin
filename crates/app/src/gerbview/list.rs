@@ -101,7 +101,6 @@ fn matches(text: &[char], mask: &[char]) -> bool {
     text.len() == mask.len() && text.iter().zip(mask).all(|(t, m)| *m == '?' || t == m)
 }
 
-/// `GetGerberLayerFromFilename`: the order class of a file name and the extension that matched it.
 pub fn layer_from_filename(filename: &str) -> (Order, String) {
     let chars: Vec<char> = filename.chars().collect();
     for &(mask, order) in EXTENSION_ORDER {
@@ -120,7 +119,6 @@ fn layer_number(extension: &str) -> u64 {
     digits.trim_start().chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0)
 }
 
-/// `sortFileExtension`, a strict weak order: whether `a` sorts before `b`.
 pub fn before_by_extension(a: &str, b: &str) -> bool {
     let ((a_layer, a_extension), (b_layer, b_extension)) = (layer_from_filename(a), layer_from_filename(b));
     if a_layer == Order::Inner && b_layer == Order::Inner {
@@ -129,7 +127,6 @@ pub fn before_by_extension(a: &str, b: &str) -> bool {
     a_layer < b_layer
 }
 
-/// `sortZorder`: whether `a` sorts before `b`.
 pub fn before_by_z_order(a: Option<&FileFunction>, b: Option<&FileFunction>) -> bool {
     match (a, b) {
         (None, _) => false,
@@ -141,7 +138,6 @@ pub fn before_by_z_order(a: Option<&FileFunction>, b: Option<&FileFunction>) -> 
     }
 }
 
-/// `GetDisplayName( aIdx, false, true )`: the layer number and the file name with its X2 function.
 pub fn display_name(slot: usize, file_name: &str, function: Option<&FileFunction>, name_only: bool) -> String {
     const MAX_LEN: usize = 30;
     let chars: Vec<char> = file_name.chars().collect();
@@ -158,7 +154,6 @@ pub fn display_name(slot: usize, file_name: &str, function: Option<&FileFunction
     if name_only { name } else { format!("{} {name}", slot + 1) }
 }
 
-/// `SortImagesByFunction`: MSVC's `std::sort` over every slot, with the empty slots after the images.
 pub fn sort_slots<T: Clone>(slots: &mut [Option<T>], before: impl Fn(&T, &T) -> bool) {
     stl_sort::sort_by(slots, |a, b| match (a, b) {
         (Some(a), Some(b)) => before(a, b),

@@ -6,14 +6,12 @@ use std::path::{Path, PathBuf};
 use crate::project::env_vars::Environment;
 use crate::sch::std_sort;
 
-/// `FOOTPRINT_EQUIVALENCE`: a component value and the footprint that goes with it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FootprintEquivalence {
     pub component_value: String,
     pub footprint_fpid: String,
 }
 
-/// The text between the next pair of single quotes of `text`, which then holds what follows the closing quote.
 fn quoted_text(text: &mut String) -> String {
     let Some(open) = text.find('\'') else { return String::new() };
     let rest = text[open + 1..].to_string();
@@ -22,9 +20,6 @@ fn quoted_text(text: &mut String) -> String {
     rest[..close].to_string()
 }
 
-/// `buildEquivalenceList` over the file names of the project: the equivalences in file order, and the error messages.
-/// A name that is not absolute and not a file of the working directory is looked up in `search`, the folders of KiCad's
-/// search stack.
 pub fn build_equivalence_list(files: &[String], environment: &Environment, search: &[PathBuf]) -> (Vec<FootprintEquivalence>, Vec<String>) {
     let mut list = Vec::new();
     let mut errors = Vec::new();
@@ -66,7 +61,6 @@ fn read_file(path: &Path) -> Option<Vec<FootprintEquivalence>> {
     Some(list)
 }
 
-/// `std::sort( equivList, sortListbyCmpValue )`: the values in descending order.
 pub fn sort_by_component_value(list: &mut [FootprintEquivalence]) {
     std_sort::sort_by(list, |reference, test| reference.component_value.cmp(&test.component_value).is_gt());
 }

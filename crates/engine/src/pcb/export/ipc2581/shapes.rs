@@ -24,8 +24,6 @@ use super::super::hash_eda::{pad_key, shape_key, HASH_POS, REL_COORD};
 use super::xml::NodeId;
 use super::Ipc2581Writer;
 
-/// `PCB_SHAPE::GetPolyShape` as the parser builds it with `NewOutline`, `NewHole` and `Append`: the first chain of each
-/// polygon is its outline, the others its holes, and a closing point equal to the first one stays.
 pub(crate) fn shape_poly_set(poly: &PolySet) -> ShapePolySet {
     let mut set = ShapePolySet::new();
     for polygon in poly {
@@ -130,7 +128,6 @@ impl Ipc2581Writer<'_> {
         points.clear();
     }
 
-    /// `addText` for a text whose shown string, draw rotation and position the caller resolved.
     pub(super) fn add_text(&mut self, node: NodeId, text: &EdaText, shown: &str, rotation: EdaAngle) {
         let font = get_font(&text.font_name, text.bold, text.italic, &[]);
         let mut attrs = attributes(text, rotation);
@@ -201,7 +198,6 @@ impl Ipc2581Writer<'_> {
         }
     }
 
-    /// `addShape( aContentNode, const PAD&, aLayer )`. `flash_layer` answers `PAD::FlashLayer` for the pad.
     pub(super) fn add_pad_shape(
         &mut self,
         node: NodeId,
@@ -335,12 +331,10 @@ impl Ipc2581Writer<'_> {
         self.add_attribute(reference, "id", &name);
     }
 
-    /// `addShape( aContentNode, const PCB_SHAPE&, aInline )`.
     pub(super) fn add_shape(&mut self, node: NodeId, shape: &Shape, footprint: Option<&Footprint>, inline: bool) {
         self.add_eda_shape(node, &shape.base, shape_key(shape, footprint, HASH_POS | REL_COORD), inline);
     }
 
-    /// The body of `addShape`, for a `PCB_SHAPE` or a `PCB_TEXTBOX`; `key` is the item's `hash_fp_item`.
     pub(super) fn add_eda_shape(&mut self, node: NodeId, base: &EdaShape, key: String, inline: bool) {
         let mut key = key;
         if base.shape == ShapeType::Rectangle {
@@ -534,7 +528,6 @@ impl Ipc2581Writer<'_> {
         }
     }
 
-    /// `addLocationNode( aNode, const PAD&, aRelative )`. `footprint` is the parent for a relative location.
     pub(super) fn add_pad_location_node(&mut self, node: NodeId, pad: &Pad, footprint: Option<&Footprint>) {
         let mut pos = match footprint {
             Some(footprint) => pad.fp_relative_position(Some(&footprint.frame())),
@@ -547,7 +540,6 @@ impl Ipc2581Writer<'_> {
         self.add_location_node(node, pos.x as f64, pos.y as f64);
     }
 
-    /// `addLocationNode( aNode, const PCB_SHAPE& )`.
     pub(super) fn add_shape_location_node(&mut self, node: NodeId, shape: &Shape) {
         self.add_eda_shape_location_node(node, &shape.base);
     }

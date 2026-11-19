@@ -32,7 +32,6 @@ pub(super) fn git_in(dir: &Path, args: &[&str]) -> String {
     git_dated(dir, args, "")
 }
 
-/// Plain `git`, the independent reference of every test. `date` is a Git date for author and committer, or empty.
 fn git_dated(dir: &Path, args: &[&str], date: &str) -> String {
     let mut command = Command::new("git");
     command.arg("-C").arg(dir).args(args).env("LC_ALL", "C");
@@ -50,7 +49,6 @@ pub(super) fn write(dir: &Path, name: &str, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-/// A repository on `main` with the author set, holding the files in one commit.
 pub(super) fn repository(dir: &Path, files: &[(&str, &str)]) -> Repo {
     git_in(dir, &["init", "-q", "-b", "main"]);
     git_in(dir, &["config", "user.name", "Test Author"]);
@@ -399,7 +397,6 @@ fn initializing_seeds_the_gitignore_once() {
     );
 }
 
-/// A bare remote with `main`, a clone of it with the upstream set, and a second clone to push from.
 pub(super) fn tracked(temp: &Temp) -> (Repo, PathBuf, PathBuf) {
     let bare = temp.path().join("remote.git");
     std::fs::create_dir_all(&bare).unwrap();

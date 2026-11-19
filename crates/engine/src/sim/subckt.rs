@@ -10,7 +10,6 @@ fn spice_unit_selector(rule: Rule) -> bool {
     matches!(rule, Rule::DotSubckt | Rule::ModelName | Rule::DotSubcktPinName | Rule::DotSubcktParams | Rule::Param | Rule::ParamValue)
 }
 
-/// `SPICE_MODEL_PARSER_SUBCKT::ReadModel`: the pins and the parameters of a `.subckt` line.
 pub fn read_model(model: &mut SimModel, spice_code: &str) -> Result<(), SimError> {
     let root = parse_unit(spice_code, "from_content", spice_unit_selector).map_err(|e| SimError(e.what()))?;
     for node in root.iter().filter(|node| node.is(Rule::DotSubckt)) {

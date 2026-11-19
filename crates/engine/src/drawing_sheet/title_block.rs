@@ -22,7 +22,6 @@ impl TitleBlock {
     }
 }
 
-/// What `wxDateTime::Now()` gives the text variables `CURRENT_DATE` and `CURRENT_TIME_*`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Clock {
     pub date: String,
@@ -61,7 +60,6 @@ pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (year_of_era + era * 400 + i64::from(month <= 2), month, day)
 }
 
-/// The part of KiCad's `PROJECT` that text variables read.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProjectVars {
     pub name: String,
@@ -71,7 +69,6 @@ pub struct ProjectVars {
 }
 
 impl ProjectVars {
-    /// `PROJECT::TextVarResolver`.
     pub fn text_var_resolver(&self, token: &mut String, clock: &Clock) -> bool {
         let value = match token.as_str() {
             "PROJECTNAME" => self.name.clone(),
@@ -89,13 +86,11 @@ impl ProjectVars {
         true
     }
 
-    /// `ExpandTextVars( aSource, aProject, aFlags )`.
     pub fn expand(&self, source: &str, clock: &Clock, flags: ExpandFlags) -> String {
         expand_text_vars(source, Some(&|token| self.text_var_resolver(token, clock)), flags, 0)
     }
 }
 
-/// `TITLE_BLOCK::GetContextualTextVars`.
 pub fn contextual_text_vars(vars: &mut Vec<String>) {
     if vars.iter().any(|var| var == "ISSUE_DATE") {
         return;
@@ -109,7 +104,6 @@ pub fn contextual_text_vars(vars: &mut Vec<String>) {
 }
 
 impl TitleBlock {
-    /// `TITLE_BLOCK::TextVarResolver`.
     pub fn text_var_resolver(&self, token: &mut String, project: &ProjectVars, clock: &Clock, flags: ExpandFlags) -> bool {
         let original = token.clone();
         let mut updated = true;

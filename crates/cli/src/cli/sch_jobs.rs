@@ -113,9 +113,6 @@ fn load<T>(file: &str, out: &mut Outcome, export: impl FnOnce(&Path) -> Result<T
     }
 }
 
-/// `JOB::GetFullOutputPath` after the handler set the default name: the configured path with
-/// backslashes made forward, or the schematic's name with `suffix` and `extension`, relative to
-/// the working directory.
 pub fn output_path(base: &JobBase, schematic: &str, suffix: &str, extension: &str) -> String {
     let configured = if base.working_output_path.is_empty() { &base.output_path } else { &base.working_output_path };
     if !configured.is_empty() {
@@ -125,7 +122,6 @@ pub fn output_path(base: &JobBase, schematic: &str, suffix: &str, extension: &st
     base.resolve_output_path(&format!("{stem}{suffix}.{extension}"))
 }
 
-/// `PATHS::EnsurePathExists` and the formatter's write; the exit code of a failure.
 pub fn write_output(path: &str, text: &str, out: &mut Outcome) -> Option<i32> {
     if let Some(parent) = Path::new(path).parent().filter(|p| !p.as_os_str().is_empty())
         && fs::create_dir_all(parent).is_err()

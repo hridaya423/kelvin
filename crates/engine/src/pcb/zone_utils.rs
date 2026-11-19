@@ -31,7 +31,6 @@ fn eligible(zone: &Zone) -> bool {
     !zone.is_rule_area && !zone.is_teardrop_area() && zone.is_on_copper_layer()
 }
 
-/// `findOverlappingPairs`, with the zones by board index.
 fn find_overlapping_pairs(board: &Board, outlines: &[ShapePolySet]) -> Vec<ZoneOverlapPair> {
     let zones = &board.zones;
     let mut pairs = Vec::new();
@@ -61,7 +60,6 @@ fn find_overlapping_pairs(board: &Board, outlines: &[ShapePolySet]) -> Vec<ZoneO
     pairs
 }
 
-/// The edge to the smaller zone, or none when the areas are equal.
 fn by_area(pair: &ZoneOverlapPair, outlines: &[ShapePolySet], count_diff: i32) -> Option<ZonePriorityEdge> {
     let (area_a, area_b) = (outlines[pair.zone_a].area(), outlines[pair.zone_b].area());
     if area_a == area_b {
@@ -71,7 +69,6 @@ fn by_area(pair: &ZoneOverlapPair, outlines: &[ShapePolySet], count_diff: i32) -
     Some(ZonePriorityEdge { higher, lower, count_diff, from_area: true })
 }
 
-/// `computeConstraint`.
 fn compute_constraint(pair: &ZoneOverlapPair, board: &Board, outlines: &[ShapePolySet]) -> Option<ZonePriorityEdge> {
     let mut poly_a = outlines[pair.zone_a].clone();
     let mut poly_b = outlines[pair.zone_b].clone();
@@ -125,8 +122,6 @@ fn compute_constraint(pair: &ZoneOverlapPair, board: &Board, outlines: &[ShapePo
     Some(ZonePriorityEdge { higher, lower, count_diff: diff, from_area: false })
 }
 
-/// `assignPrioritiesFromGraph`. KiCad's `std::sort` calls sort short lists by insertion, which keeps the order of
-/// equal keys; the port sorts stably.
 fn assign_priorities_from_graph(board: &mut Board, edges: &[ZonePriorityEdge], all_zones: &[usize]) {
     let priority = |board: &Board, zone: usize| board.zones[zone].priority;
     let mut sorted_edges = edges.to_vec();
@@ -163,7 +158,6 @@ fn assign_priorities_from_graph(board: &mut Board, edges: &[ZonePriorityEdge], a
     }
 }
 
-/// `AutoAssignZonePriorities`: whether a priority changed.
 pub fn auto_assign_zone_priorities(board: &mut Board) -> bool {
     let eligible_zones: Vec<usize> = (0..board.zones.len()).filter(|&zone| eligible(&board.zones[zone])).collect();
     if eligible_zones.len() < 2 {

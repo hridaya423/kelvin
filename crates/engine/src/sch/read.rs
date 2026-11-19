@@ -21,7 +21,6 @@ pub fn expect_list<'b, 'a>(node: &'b Node<'a>) -> R<&'b List<'a>> {
     node.as_list().ok_or_else(|| parse_err(node.span().start, "Expecting ("))
 }
 
-/// An unquoted atom: a keyword.
 pub fn token<'a>(node: &Node<'a>) -> Option<&'a str> {
     match node {
         Node::Atom(atom) if !atom.quoted => Some(atom.raw),
@@ -33,13 +32,11 @@ fn arg<'b, 'a>(list: &'b List<'a>, index: usize) -> R<&'b Node<'a>> {
     list.args().get(index).ok_or_else(|| parse_err(list.span.end.saturating_sub(1), format!("Expecting argument {} of {}", index + 1, list.name())))
 }
 
-/// `FromUTF8()` of a symbol or string token.
 pub fn string_arg(list: &List<'_>, index: usize) -> R<String> {
     let node = arg(list, index)?;
     node.as_atom().map(|atom| atom.text().into_owned()).ok_or_else(|| parse_err(node.span().start, "Expecting symbol"))
 }
 
-/// The raw text of a token, before escapes are resolved: `CurStr()`.
 pub fn raw_arg<'a>(list: &List<'a>, index: usize) -> R<&'a str> {
     let node = arg(list, index)?;
     node.as_atom().map(|atom| atom.raw).ok_or_else(|| parse_err(node.span().start, "Expecting symbol"))
@@ -53,7 +50,6 @@ pub fn f64_arg(list: &List<'_>, index: usize) -> R<f64> {
         .ok_or_else(|| parse_err(node.span().start, "Expecting number"))
 }
 
-/// `parseInt`: a number token read with `strtol`.
 pub fn int_arg(list: &List<'_>, index: usize) -> R<i32> {
     let node = arg(list, index)?;
     let raw = node.as_atom().filter(|atom| !atom.quoted).map(|atom| atom.raw).unwrap_or("");
@@ -78,7 +74,6 @@ pub fn strtol(text: &str) -> i32 {
     value.clamp(i32::MIN as i64, i32::MAX as i64) as i32
 }
 
-/// `parseInternalUnits`, with KiCad's literal for the coordinate limit.
 #[allow(clippy::approx_constant)]
 pub fn iu_arg(list: &List<'_>, index: usize) -> R<i32> {
     let limit = i32::MAX as f64 * 0.7071;
@@ -89,7 +84,6 @@ pub fn xy_arg(list: &List<'_>, index: usize) -> R<V2> {
     Ok(V2::new(iu_arg(list, index)?, iu_arg(list, index + 1)?))
 }
 
-/// `parseBool`.
 pub fn bool_arg(list: &List<'_>, index: usize) -> R<bool> {
     let node = arg(list, index)?;
     match token(node) {
@@ -99,7 +93,6 @@ pub fn bool_arg(list: &List<'_>, index: usize) -> R<bool> {
     }
 }
 
-/// `parseMaybeAbsentBool`: a bare keyword, an empty list, or `(keyword yes|no)`.
 pub fn maybe_absent_bool(node: &Node<'_>, default: bool) -> R<bool> {
     match node {
         Node::Atom(_) => Ok(default),
@@ -117,7 +110,6 @@ pub fn color_args(list: &List<'_>, index: usize) -> R<Color> {
     })
 }
 
-/// The children of a list, which must all be lists: the `NeedLEFT` loop.
 pub fn child_lists<'b, 'a>(list: &'b List<'a>) -> impl Iterator<Item = R<&'b List<'a>>> {
     list.args().iter().map(expect_list)
 }
@@ -182,7 +174,6 @@ pub fn parse_fill(list: &List<'_>) -> R<Fill> {
     Ok(fill)
 }
 
-/// `parseHeader`: the version and the items after it.
 pub fn parse_header<'b, 'a>(root: &'b List<'a>, default_version: i32) -> R<(i32, &'b [Node<'a>])> {
     let args = root.args();
     let first = args.first().ok_or_else(|| parse_err(root.span.start, "Expecting ("))?;
@@ -205,7 +196,6 @@ impl Reader {
         Reader { version, generator_version: String::new(), uuids: HashSet::new() }
     }
 
-    /// `parseKIID`: a repeated identifier is incremented until it is unique in the file.
     pub fn kiid(&mut self, list: &List<'_>, index: usize) -> R<Kiid> {
         let mut id = kiid_from_string(&string_arg(list, index)?);
         while self.uuids.contains(&id) {
@@ -215,17 +205,14 @@ impl Reader {
         Ok(id)
     }
 
-    /// `KIID( FromUTF8() )` without the uniqueness step, as shapes and text boxes read theirs.
     pub fn plain_kiid(&self, list: &List<'_>, index: usize) -> R<Kiid> {
         Ok(kiid_from_string(&string_arg(list, index)?))
     }
 
-    /// A value token where versions before 20250318 wrote `~` for empty text.
     pub fn legacy_empty(&self, list: &List<'_>, index: usize) -> R<String> {
         if self.version < 20250318 && raw_arg(list, index)? == "~" { Ok(String::new()) } else { string_arg(list, index) }
     }
 
-    /// `parseEDA_TEXT`.
     pub fn parse_eda_text(&self, list: &List<'_>, text: &mut EdaText, convert_overbar: bool, enforce_min_size: bool) -> R<()> {
         if convert_overbar && self.version < 20210606 {
             text.text = convert_to_new_overbar_notation(&text.text);
@@ -297,7 +284,6 @@ impl Reader {
     }
 }
 
-/// `EDA_TEXT::ValidateHyperlink`: empty, a page link, or a URI with a scheme.
 fn validate_hyperlink(url: &str) -> bool {
     if url.is_empty() || url.starts_with('#') {
         return true;

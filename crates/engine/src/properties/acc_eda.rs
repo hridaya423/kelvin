@@ -23,7 +23,6 @@ fn eda_item(name: &str) -> Option<Accessor> {
     }
 }
 
-/// `KICAD_T` of `EDA_ITEM::Type`, from `include/core/typeinfo.h`.
 pub fn kicad_t(item: &ItemRef) -> i32 {
     use super::item::Kind::*;
     match item.kind() {

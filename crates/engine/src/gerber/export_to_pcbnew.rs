@@ -586,7 +586,6 @@ impl Exporter {
     }
 }
 
-/// `GBR_TO_PCB_EXPORTER::ExportPcb`: the board file text for the graphic layers in slot order, each with its board layer.
 pub fn export_pcb(layers: &[ExportLayer], copper_layers: i32) -> String {
     let mut exporter = Exporter { out: String::new(), copper_layers, vias: Vec::new(), slots: Vec::new(), clear_shapes: Vec::new() };
     exporter.write_pcb_header();

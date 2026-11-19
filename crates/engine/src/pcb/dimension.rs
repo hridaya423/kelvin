@@ -35,8 +35,6 @@ pub enum DimensionKind {
     Radial { leader_length: i32 },
 }
 
-/// `PCB_DIMENSION_BASE` and its subclasses. The dimension is its own text: `text` holds the layer, the uuid and
-/// the lock, and `update` rewrites its value, and its position and angle unless they are manual.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dimension {
     pub kind: DimensionKind,
@@ -124,7 +122,6 @@ impl Dimension {
         }
     }
 
-    /// `GetUnitsMode`, as the file writes it.
     pub fn units_mode(&self) -> i32 {
         match (self.auto_units, self.units) {
             (true, _) => 3,
@@ -134,7 +131,6 @@ impl Dimension {
         }
     }
 
-    /// `SetUnitsMode`. Automatic units take the board's user units, which are millimetres outside the editor.
     pub fn set_units_mode(&mut self, mode: i32) {
         match mode {
             0 => (self.auto_units, self.units) = (false, DimUnits::Inch),
@@ -145,7 +141,6 @@ impl Dimension {
         }
     }
 
-    /// `PCB_DIM_ALIGNED::UpdateHeight`, without its `Update()`: the parser calls `update` once, after the last token.
     fn update_height(&mut self, crossbar_start: V2, crossbar_end: V2) {
         let DimensionKind::Aligned { height, .. } = &mut self.kind else {
             return;
@@ -156,7 +151,6 @@ impl Dimension {
         *height = (if hx * cy - hy * cx > 0.0 { -norm } else { norm }) as i32;
     }
 
-    /// `Update`: `updateGeometry` of the dimension's kind, for the parts that decide the text.
     pub fn update(&mut self) {
         match self.kind {
             DimensionKind::Aligned { height, .. } => {
@@ -199,7 +193,6 @@ impl Dimension {
         }
     }
 
-    /// `PCB_DIMENSION_BASE::Rotate`, with the orientation and height changes of `PCB_DIM_ORTHOGONAL::Rotate`.
     pub fn rotate(&mut self, centre: V2, angle: EdaAngle) {
         let mut angle = angle;
         if let DimensionKind::Orthogonal { height, vertical, .. } = &mut self.kind {
@@ -231,8 +224,6 @@ impl Dimension {
         self.update();
     }
 
-    /// `PCB_DIMENSION_BASE::Mirror( aCentre, FLIP_DIRECTION::TOP_BOTTOM )`, with the height changes of the aligned
-    /// and orthogonal dimensions. `side_specific` is `IsSideSpecific()`.
     pub fn mirror_top_bottom(&mut self, centre: V2, side_specific: bool) {
         match &mut self.kind {
             DimensionKind::Aligned { height, .. } => *height = -*height,
@@ -250,8 +241,6 @@ impl Dimension {
         self.update();
     }
 
-    /// `PCB_DIM_ALIGNED::updateText`. `PCB_DIM_ORTHOGONAL::updateText` ends in this call, which overwrites the
-    /// position and angle that it sets, so the orthogonal dimension uses it directly.
     fn update_aligned_text(&mut self, crossbar_start: V2, crossbar_end: V2, measured: i32) {
         let delta = crossbar_end - crossbar_start;
         let center = V2 { x: ki_round(delta.x as f64 / 2.0), y: ki_round(delta.y as f64 / 2.0) };
@@ -279,14 +268,12 @@ impl Dimension {
         self.update_base_text(measured);
     }
 
-    /// `EDA_TEXT::SetTextAngle`. The render cache survives an unchanged angle, because the port cannot regenerate it.
     fn set_text_angle(&mut self, angle: EdaAngle) {
         if self.text.base.angle != angle {
             self.text.base.set_text_angle(angle);
         }
     }
 
-    /// `PCB_DIMENSION_BASE::updateText`.
     fn update_base_text(&mut self, measured: i32) {
         let mut text = match &self.override_text {
             Some(value) => value.clone(),
@@ -305,7 +292,6 @@ impl Dimension {
         self.text.base.text = format!("{}{text}{}", self.prefix, self.suffix);
     }
 
-    /// `GetValueText` of the value that `updateGeometry` measures; a leader and a center mark measure nothing.
     pub fn get_value_text(&self) -> String {
         let measured = match self.kind {
             DimensionKind::Aligned { .. } | DimensionKind::Radial { .. } => vector_norm(self.end - self.start),
@@ -316,7 +302,6 @@ impl Dimension {
         self.value_text(measured)
     }
 
-    /// `GetValueText`, in the C locale.
     fn value_text(&self, measured: i32) -> String {
         let mut precision = self.precision;
         if precision >= 6 {
@@ -345,9 +330,6 @@ impl Dimension {
     }
 }
 
-/// `EDA_UNIT_UTILS::FetchUnitsFromString`, for the units a dimension holds. KiCad's `if( cm )` starts a second
-/// `if`/`else` chain, so "mm" and "um" end in its `return false`: the units are set and the result is "not found".
-/// A designator that names a unit outside `DimUnits` is returned as the error.
 fn fetch_units_from_string(text: &str) -> std::result::Result<(DimUnits, bool), String> {
     let stripped = text.trim_matches(|c: char| c.is_ascii_whitespace());
     let rest = stripped.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+'));
@@ -361,7 +343,6 @@ fn fetch_units_from_string(text: &str) -> std::result::Result<(DimUnits, bool), 
     }
 }
 
-/// `VECTOR2I::EuclideanNorm`.
 pub(super) fn vector_norm(v: V2) -> i32 {
     ki_round(euclidean_norm(v.x as f64, v.y as f64))
 }
@@ -370,7 +351,6 @@ pub(super) fn scale(v: V2, factor: i32) -> V2 {
     V2 { x: v.x * factor, y: v.y * factor }
 }
 
-/// `rescale` for 64-bit values: `value * numerator / denominator`, rounded half away from zero.
 fn rescale(numerator: i64, value: i64, denominator: i64) -> i64 {
     let product = numerator as i128 * value as i128;
     let half = denominator as i128 / 2;
@@ -378,7 +358,6 @@ fn rescale(numerator: i64, value: i64, denominator: i64) -> i64 {
     ((product + rounding) / denominator as i128) as i64
 }
 
-/// `VECTOR2I::Resize`.
 pub(super) fn resize(v: V2, length: i32) -> V2 {
     if v.x == 0 && v.y == 0 {
         return V2::default();
@@ -397,7 +376,6 @@ pub(super) fn resize(v: V2, length: i32) -> V2 {
 }
 
 impl Parser<'_> {
-    /// `parseDIMENSION`: the current token is `dimension`. `frame` is the parent footprint, if any.
     pub fn parse_dimension(&mut self, frame: Option<&FpFrame>) -> Result<Dimension> {
         let mut locked = false;
         let mut tok = self.next()?;
@@ -549,7 +527,6 @@ impl Parser<'_> {
         Ok(dim)
     }
 
-    /// `parsePCB_TEXT( m_board, dim )`: the dimension's own text. Its position is absolute, also in a footprint.
     fn parse_dimension_text(&mut self, text: &mut Text, frame: Option<&FpFrame>) -> Result<()> {
         let mut tok = self.next()?;
         if self.is("locked") {
@@ -673,7 +650,6 @@ impl Parser<'_> {
 }
 
 impl Out<'_> {
-    /// `format( const PCB_DIMENSION_BASE* )`.
     pub fn format_dimension(&mut self, dim: &Dimension) {
         let kind = match dim.kind {
             DimensionKind::Aligned { .. } => "aligned",

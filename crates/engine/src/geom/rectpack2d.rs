@@ -5,7 +5,6 @@
 
 use std::cmp::Ordering;
 
-/// `rect_wh`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RectWh {
     pub w: i32,
@@ -35,7 +34,6 @@ impl RectWh {
     }
 }
 
-/// `rect_xywh`: an empty space.
 #[derive(Debug, Clone, Copy, Default)]
 struct SpaceRect {
     x: i32,
@@ -44,7 +42,6 @@ struct SpaceRect {
     h: i32,
 }
 
-/// `rect_xywhf`: a rectangle to pack and, after the packing, its place.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RectXywhf {
     pub x: i32,
@@ -72,7 +69,6 @@ impl RectXywhf {
     }
 }
 
-/// `created_splits`: `None` stands for `failed()`.
 fn insert_and_split(im: RectWh, sp: SpaceRect) -> Option<Vec<SpaceRect>> {
     let free_w = sp.w - im.w;
     let free_h = sp.h - im.h;
@@ -98,7 +94,6 @@ fn insert_and_split(im: RectWh, sp: SpaceRect) -> Option<Vec<SpaceRect>> {
     Some(vec![bigger_split, lesser_split])
 }
 
-/// `empty_spaces` with `default_empty_spaces`, whose `remove` moves the last space into the hole.
 #[derive(Default)]
 struct EmptySpaces {
     current_aabb: RectWh,
@@ -134,7 +129,6 @@ enum BinDimension {
     Height,
 }
 
-/// The outcome of `best_packing_for_ordering`: the area inserted when even the starting bin is too small.
 enum Packing {
     Failed(i32),
     Bin(RectWh),
@@ -240,10 +234,6 @@ fn best_packing_for_ordering(root: &mut EmptySpaces, subjects: &[RectXywhf], ord
     Packing::Bin(best_bin)
 }
 
-/// `find_best_packing` with its six default orders and callbacks that go on after a success and stop at the first
-/// failure. The rectangles of the best order get their places. Returns the bounding box of the packing, if an order
-/// was found, and whether a rectangle did not fit. `std::sort` is a stable insertion sort in MSVC for up to 32
-/// rectangles; a stable sort stands for it.
 pub fn find_best_packing(subjects: &mut [RectXywhf], max_bin_side: i32, discard_step: i32) -> (Option<RectWh>, bool) {
     let initial: Vec<usize> = (0..subjects.len()).filter(|&index| subjects[index].area() > 0).collect();
     let greater: [fn(&RectXywhf, &RectXywhf) -> bool; 6] = [

@@ -11,8 +11,6 @@ use crate::pcb::PcbHandler;
 use crate::sch::SchHandler;
 use crate::utils::{pack_any, unpack_any};
 
-/// A handler's answer: the response envelope, or the status of a failure. `AS_UNHANDLED` sends the server to the
-/// next handler.
 pub type ApiResult = Result<ApiResponse, ApiResponseStatus>;
 
 pub fn status(code: ApiStatusCode, message: impl Into<String>) -> ApiResponseStatus {
@@ -27,8 +25,6 @@ pub fn bad_request(message: impl Into<String>) -> ApiResponseStatus {
     status(ApiStatusCode::AsBadRequest, message)
 }
 
-/// The handler that `registerHandler` wraps around a handler function: the request unpacks into its type, or the
-/// envelope reports `AS_BAD_REQUEST`; the function's response is packed with `AS_OK`.
 pub fn run<Req, Resp>(request: &ApiRequest, handler: impl FnOnce(&str, Req) -> Result<Resp, ApiResponseStatus>) -> ApiResult
 where
     Req: prost::Name + Default,
@@ -44,7 +40,6 @@ where
     Ok(ApiResponse { status: Some(status(ApiStatusCode::AsOk, "")), message: Some(pack_any(&response)), ..Default::default() })
 }
 
-/// One open project and the handlers that its editors register.
 pub struct ApiServer {
     token: String,
     pub engine: Engine,
@@ -54,7 +49,6 @@ pub struct ApiServer {
 }
 
 impl ApiServer {
-    /// The server for `engine`: the common handler, and a board and a schematic handler for the documents it holds.
     pub fn new(engine: Engine) -> ApiServer {
         let pcb = engine.design().board.is_some().then(PcbHandler::new);
         let sch = engine.design().schematic.is_some().then(SchHandler::new);
@@ -65,13 +59,10 @@ impl ApiServer {
         &self.token
     }
 
-    /// The identifier that the board handler gave the open board, the `parent` of its top-level items.
     pub fn board_uuid(&self) -> Option<Kiid> {
         self.pcb.as_ref().map(|pcb| pcb.board_uuid)
     }
 
-    /// `KICAD_API_SERVER::handleApiEvent`: the serialized response to a serialized request. KiCad goes on after it
-    /// answers a request that does not parse, and answers again; this port stops after the first answer.
     pub fn handle(&mut self, bytes: &[u8]) -> Vec<u8> {
         let header = Some(ApiResponseHeader { kicad_token: self.token.clone() });
         let Ok(request) = ApiRequest::decode(bytes) else {
@@ -102,7 +93,6 @@ impl ApiServer {
         response.encode_to_vec()
     }
 
-    /// The handler loop of `handleApiEvent`, with the checks of `API_HANDLER::Handle` that every handler makes first.
     fn dispatch(&mut self, request: &ApiRequest) -> ApiResult {
         let Some(message) = &request.message else {
             return Err(bad_request("request has no inner message"));

@@ -10,8 +10,6 @@ use super::super::layer::UNDEFINED_LAYER;
 use super::code::DrcCode;
 use super::provider::{cn_item, item_of, DrcRun};
 
-/// The parents of the items connected to the first connectivity item of `item`; none when `require_valid` and
-/// that item is not valid.
 fn connected_parents(run: &DrcRun, item: ItemId, require_valid: bool) -> Vec<ItemId> {
     let algo = &run.board.connectivity.algo;
     let Some(cn) = cn_item(item) else { return Vec::new() };

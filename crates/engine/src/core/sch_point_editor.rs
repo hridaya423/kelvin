@@ -38,7 +38,6 @@ pub(super) const SHAPE_REMOVE_CORNER: CommandDef = CommandDef {
     run: shape_remove_corner,
 };
 
-/// The corners of a graphic polyline or a rule area, and whether the outline is closed, as the parser leaves it.
 fn corners(commit: &Commit, id: Kiid) -> Result<(DocId, Vec<crate::geom::V2>, bool), CommandError> {
     let doc = commit.find(id)?;
     let found = match doc {
@@ -60,7 +59,6 @@ fn store(commit: &mut Commit, doc: DocId, id: Kiid, points: Vec<crate::geom::V2>
     })
 }
 
-/// `SCH_POINT_EDITOR::addCorner`.
 fn shape_add_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let (doc, mut points, closed) = corners(commit, id)?;
@@ -80,7 +78,6 @@ fn shape_add_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     store(commit, doc, id, points)
 }
 
-/// `SCH_POINT_EDITOR::removeCorner` with `removeCornerCondition`; the edited point is the first corner at the point.
 fn shape_remove_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let (doc, mut points, closed) = corners(commit, id)?;

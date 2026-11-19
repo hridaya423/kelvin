@@ -37,7 +37,6 @@ pub struct JobOutcome {
     pub reporter: Reporter,
 }
 
-/// Runs a fabrication export job. `None` for a job that another module handles.
 pub fn run(job: &Job) -> Option<JobOutcome> {
     let mut reporter = Reporter::default();
     let code = match job {
@@ -54,7 +53,6 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     Some(JobOutcome { code, reporter })
 }
 
-/// `ZONE_FILLER_TOOL::FillAllZones` in headless mode, which ends with `BuildConnectivity`.
 pub(crate) fn fill_all_zones(board: &mut Board, path: &Path, reporter: &mut Reporter) -> ConnectivityData {
     if !fill_board_zones(board, path).refill_converged {
         reporter.report(refill_warning(MAX_REFILL_ITERATIONS), Severity::Warning);
@@ -62,7 +60,6 @@ pub(crate) fn fill_all_zones(board: &mut Board, path: &Path, reporter: &mut Repo
     build_connectivity(board)
 }
 
-/// `getBoard`.
 pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
     let file = Path::new(path);
     crate::jobs::project_files::load_project(path);
@@ -84,7 +81,6 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFil
     }
 }
 
-/// `BOARD::SetProject`. Of the design settings, the exporters use only `max_error`.
 fn load_project_design_settings(board: &mut Board, board_path: &Path) {
     let project = fs::read_to_string(board_path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
     board.design.max_error = BoardDesignSettings::load(project.as_ref(), board).max_error;
@@ -97,12 +93,10 @@ pub(crate) fn absolute(path: &Path) -> PathBuf {
     std::env::current_dir().map_or_else(|_| path.to_path_buf(), |dir| dir.join(path))
 }
 
-/// `JOB::GetFullOutputPath`.
 pub fn full_output_path(base: &JobBase) -> PathBuf {
     PathBuf::from(base.full_output_path())
 }
 
-/// `PATHS::EnsurePathExists`: for a file path, its directory.
 pub fn ensure_path_exists(path: &Path, path_to_file: bool) -> bool {
     let dir = if path_to_file { path.parent().unwrap_or(Path::new("")) } else { path };
     dir.as_os_str().is_empty() || fs::create_dir_all(dir).is_ok()
@@ -171,7 +165,6 @@ fn job_export_drill(job: &ExportPcbDrill, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-/// The default output path of a single-file job: the board's name with `ext`, relative to the working directory.
 pub fn output_file_path(base: &JobBase, board_file: &BoardFile, ext: &str) -> PathBuf {
     let mut base = base.clone();
     if base.output_path.is_empty() {
@@ -219,8 +212,6 @@ fn job_export_gencad(job: &ExportPcbGencad, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-/// The BOM revision that `DIALOG_EXPORT_2581::GenerateFile` passes: the job's, else the project's IPC-2581 BOM
-/// revision, else its schematic revision.
 fn ipc2581_bom_rev(job: &ExportPcbIpc2581, board_file: &BoardFile) -> String {
     if !job.bom_rev.is_empty() {
         return job.bom_rev.clone();
@@ -233,7 +224,6 @@ fn ipc2581_bom_rev(job: &ExportPcbIpc2581, board_file: &BoardFile) -> String {
     if bom_rev.is_empty() { setting("sch_revision") } else { bom_rev }
 }
 
-/// `JobExportIpc2581` with `DIALOG_EXPORT_2581::GenerateFile`.
 fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
     let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let connectivity = build_connectivity(&mut board);
@@ -277,7 +267,6 @@ fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-/// `JobExportOdb` with `DIALOG_EXPORT_ODBPP::GenerateODBPPFiles`.
 fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
     let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let mut connectivity = build_connectivity(&mut board);
@@ -326,7 +315,6 @@ fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-/// The clearance of the `Default` net class in the project file next to the board, else `NETCLASS`'s default.
 fn default_netclass_clearance(board_file: &BoardFile) -> i32 {
     let project = board_file.path.with_extension("kicad_pro");
     let clearance = fs::read_to_string(project)
@@ -371,7 +359,6 @@ fn job_export_stats(job: &ExportPcbStats, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-/// `wxFileName::GetFullPath` on Windows: native separators.
 pub fn native(path: &Path) -> String {
     let text = path.to_string_lossy();
     if cfg!(windows) { text.replace('/', "\\") } else { text.into_owned() }

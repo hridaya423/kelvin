@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 common/string_utils.cpp (StrNumCmp), with the ordered-set behaviour of the writer's std::set.
 
-/// Sorts by a "less than" predicate that need not be a total order; equal items keep their order.
 pub fn stable_sort_by_less<T>(items: &mut Vec<T>, less: &impl Fn(&T, &T) -> bool) {
     if items.len() < 2 {
         return;
@@ -23,9 +22,6 @@ pub fn stable_sort_by_less<T>(items: &mut Vec<T>, less: &impl Fn(&T, &T) -> bool
     items.extend(right);
 }
 
-/// The iteration order of a `std::set` that MSVC's red-black tree builds from the range `items`: an item greater than
-/// the last one goes after it, any other goes where a lower-bound search puts it, and one equivalent to that bound is
-/// dropped. KiCad's shape comparator has a tolerance, so it is not a strict weak order, and the tree's order is not a sort.
 pub fn ordered_set_by_less<T>(items: Vec<T>, less: impl Fn(&T, &T) -> bool) -> Vec<T> {
     let n = items.len();
     let mut tree = RbTree { root: NIL, parent: vec![NIL; n], left: vec![NIL; n], right: vec![NIL; n], red: vec![false; n] };

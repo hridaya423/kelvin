@@ -45,7 +45,6 @@ pub struct LoadedTable {
     pub table: LibraryTable,
 }
 
-/// A library row with its URI expanded. `exists` says whether the path is on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedLibrary {
     pub nickname: String,
@@ -77,7 +76,6 @@ impl LoadedTable {
     }
 }
 
-/// An opened project: its `.kicad_pro`, the files that belong to it, and its library tables.
 #[derive(Debug)]
 pub struct Project {
     pub path: PathBuf,
@@ -127,13 +125,10 @@ fn load_table(path: &Path, scope: LibraryScope, expected: LibraryTableType) -> R
 }
 
 impl Project {
-    /// Opens a project with the process environment.
     pub fn open(project_file: &Path) -> Result<Project, ProjectError> {
         Project::open_with(project_file, Environment::from_process(), user_settings_dir(), stock_data_dir())
     }
 
-    /// Opens a project. `settings_dir` holds the user's global library tables. When it has none, KiCad copies the stock tables
-    /// from `stock_dir`, so those are the global tables here.
     pub fn open_with(
         project_file: &Path,
         mut environment: Environment,
@@ -205,7 +200,6 @@ impl Project {
     }
 }
 
-/// Reads the drawing sheet at `path`, or KiCad's built-in one when the project names none.
 pub fn read_drawing_sheet(path: Option<&Path>) -> Result<DrawingSheet, ProjectError> {
     match path {
         Some(path) => DrawingSheet::parse(&read_text(path)?).map_err(|error| ProjectError::Io { path: path.to_path_buf(), message: error.to_string() }),

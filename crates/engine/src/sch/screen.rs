@@ -63,8 +63,6 @@ impl PageType {
     }
 }
 
-/// The page size is kept only for a user size, in mils, as `PAGE_INFO` stores it. A standard size is landscape unless
-/// `portrait` is set.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PageInfo {
     pub kind: PageType,
@@ -78,7 +76,6 @@ impl PageInfo {
         PageInfo { kind, width_mils: 17000.0, height_mils: 11000.0, portrait: false }
     }
 
-    /// `PAGE_INFO::SetPortrait`.
     pub fn set_portrait(&mut self, portrait: bool) {
         if self.portrait != portrait {
             std::mem::swap(&mut self.width_mils, &mut self.height_mils);
@@ -86,7 +83,6 @@ impl PageInfo {
         }
     }
 
-    /// `SetWidthMM` and `SetHeightMM` for a user size, which also update the portrait flag.
     pub fn set_user_size_mm(&mut self, width: f64, height: f64) {
         self.width_mils = width * 1000.0 / 25.4;
         self.height_mils = height * 1000.0 / 25.4;
@@ -151,7 +147,6 @@ impl SchItem {
         }
     }
 
-    /// The position of the item's `KICAD_T` in KiCad's type enumeration, which orders a save.
     pub fn type_rank(&self) -> u8 {
         match self {
             SchItem::Shape(_) => 0,
@@ -177,7 +172,6 @@ impl SchItem {
     }
 }
 
-/// A schematic file. Items keep file order; a save orders them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Screen {
     pub version: i32,
@@ -185,16 +179,12 @@ pub struct Screen {
     pub uuid: Kiid,
     pub page: PageInfo,
     pub title_block: TitleBlock,
-    /// Keyed by `LIB_ID::Format()` of each cached symbol.
     pub lib_symbols: BTreeMap<String, LibSymbol>,
     pub items: Vec<SchItem>,
     pub bus_aliases: Vec<BusAlias>,
-    /// The `(sheet_instances)` page of the root sheet, for files from 20221110 on.
     pub root_page: Option<String>,
-    /// `m_sheetInstances` and `m_symbolInstances`: instance data of a file in an older format.
     pub legacy_sheet_instances: Vec<(KiidPath, String)>,
     pub legacy_symbol_instances: Vec<LegacySymbolInstance>,
-    /// Embedded data belongs to the schematic; the screen keeps what its file declared.
     pub embedded_fonts: Option<bool>,
     pub embedded_files: EmbeddedFiles,
 }

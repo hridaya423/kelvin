@@ -23,7 +23,6 @@ use super::super::units::ki_round;
 use super::super::zone::ZoneFillMode;
 use super::Filler;
 
-/// `std::clamp`, which does not check that the bounds are ordered.
 fn clamp(value: i32, low: i32, high: i32) -> i32 {
     if value < low {
         low
@@ -38,7 +37,6 @@ fn ki_round_v(x: f64, y: f64) -> V2 {
     V2::new(ki_round(x), ki_round(y))
 }
 
-/// `PAD::GetBoundingBox( aLayer )` of a copy of the pad at the origin with no orientation and no offset.
 fn pad_spokes_box(pad: &Pad, layer: PcbLayerId, max_error: i32) -> Box2I {
     let mut dummy = pad.clone();
     dummy.padstack.orientation = ANGLE_0;
@@ -48,14 +46,11 @@ fn pad_spokes_box(pad: &Pad, layer: PcbLayerId, max_error: i32) -> Box2I {
     shapes.layers[&dummy.padstack.effective_layer_for(layer)].bbox(0)
 }
 
-/// `PCB_VIA::GetBoundingBox( aLayer )` of a copy of the via at the origin.
 fn via_spokes_box(via: &Via, layer: PcbLayerId) -> Box2I {
     let radius = (via.width(layer) + 1) / 2;
     Box2I::new(V2::new(-radius, -radius), V2L::new(2 * radius as i64 + 1, 2 * radius as i64 + 1))
 }
 
-/// The lambda `buildSpokesFromOrigin`: four square-ended spokes from the box centre to its sides. The outer end
-/// has an extra centre point at index 3 that tests whether the spoke meets copper of the zone.
 fn build_spokes_from_origin(spokes: &mut Vec<ShapeLineChain>, spokes_box: &Box2I, angle: EdaAngle, spoke_half_w: i32) {
     let center = spokes_box.center();
     let half_size = ki_round_v(spokes_box.width() as f64 / 2.0, spokes_box.height() as f64 / 2.0);
@@ -89,7 +84,6 @@ fn build_spokes_from_origin(spokes: &mut Vec<ShapeLineChain>, spokes_box: &Box2I
 }
 
 impl Filler<'_, '_> {
-    /// `ZONE_FILLER::buildThermalSpokes`.
     pub(super) fn build_thermal_spokes(&self, zone: usize, layer: PcbLayerId, spoked: &[ItemId]) -> Vec<ShapeLineChain> {
         let board = self.board();
         let info = &self.zones[zone];
@@ -173,7 +167,6 @@ impl Filler<'_, '_> {
         spokes
     }
 
-    /// The spokes of a custom pad that has spoke template segments.
     fn build_custom_spokes(&self, spokes: &mut Vec<ShapeLineChain>, pad: &Pad, layer: PcbLayerId, gap: i32, spoke_half_w: i32, min_thickness: i32) {
         let mut thermal_poly = ShapePolySet::new();
         pad.transform_shape_to_polygon(&mut thermal_poly, layer, gap, self.max_error, ErrorLoc::Outside, self.max_error);

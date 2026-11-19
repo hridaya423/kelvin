@@ -16,7 +16,6 @@ pub struct Vertex {
     pub uv: [f32; 2],
 }
 
-/// `TRIANGLE_LIST`.
 #[derive(Debug, Clone, Default)]
 pub struct TriangleList {
     pub vertexs: Vec<Sfvec3f>,
@@ -37,7 +36,6 @@ impl TriangleList {
     }
 }
 
-/// The objects of a `BVH_CONTAINER_2D` that `IntersectAny` reads, in a uniform grid.
 pub struct HoleIndex<'a> {
     objects: &'a [Object2d],
     origin: Sfvec2f,
@@ -78,7 +76,6 @@ impl<'a> HoleIndex<'a> {
         (column, row)
     }
 
-    /// `BVH_CONTAINER_2D::IntersectAny`.
     pub fn intersect_any(&self, seg: &RaySeg2d) -> bool {
         if self.objects.is_empty() {
             return false;
@@ -101,7 +98,6 @@ impl<'a> HoleIndex<'a> {
     }
 }
 
-/// `TRIANGLE_DISPLAY_LIST`.
 #[derive(Debug, Clone, Default)]
 pub struct TriangleDisplayList {
     pub layer_top_segment_ends: TriangleList,
@@ -117,7 +113,6 @@ fn normalize2(v: Sfvec2f) -> Sfvec2f {
 }
 
 impl TriangleDisplayList {
-    /// `TRIANGLE_DISPLAY_LIST::AddToMiddleContours( const std::vector<SFVEC2F>& ... )`.
     pub fn add_to_middle_contours_points(
         &mut self,
         contour_points: &[Sfvec2f],
@@ -169,7 +164,6 @@ impl TriangleDisplayList {
         }
     }
 
-    /// `TRIANGLE_DISPLAY_LIST::AddToMiddleContours( const SHAPE_LINE_CHAIN& ... )`.
     pub fn add_to_middle_contours_chain(
         &mut self,
         outline_path: &ShapeLineChain,
@@ -199,7 +193,6 @@ impl TriangleDisplayList {
         self.add_to_middle_contours_points(&contour_points, z_bot, z_top, invert_face_direction, through_holes);
     }
 
-    /// `TRIANGLE_DISPLAY_LIST::AddToMiddleContours( const SHAPE_POLY_SET& ... )`.
     pub fn add_to_middle_contours(
         &mut self,
         poly_set: &ShapePolySet,
@@ -218,8 +211,6 @@ impl TriangleDisplayList {
     }
 }
 
-/// `OPENGL_RENDER_LIST`: the vertices of its five display lists and the transformation that `ApplyScalePosition`
-/// sets.
 #[derive(Debug, Clone, Default)]
 pub struct RenderList {
     pub top_segment_ends: Vec<Vertex>,
@@ -235,7 +226,6 @@ fn flat(list: &TriangleList, normal_z: f32) -> Vec<Vertex> {
     list.vertexs.iter().map(|&position| Vertex { position, normal: [0.0, 0.0, normal_z], uv: [0.0; 2] }).collect()
 }
 
-/// `generate_top_or_bot_seg_ends`: the circle texture coordinates of each triangle.
 fn seg_ends(list: &TriangleList, normal_z: f32) -> Vec<Vertex> {
     const UV: [[f32; 2]; 3] = [[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]];
     list.vertexs
@@ -246,7 +236,6 @@ fn seg_ends(list: &TriangleList, normal_z: f32) -> Vec<Vertex> {
 }
 
 impl RenderList {
-    /// `OPENGL_RENDER_LIST::OPENGL_RENDER_LIST`; `with_seg_ends` is a nonzero texture index.
     pub fn new(triangles: &TriangleDisplayList, with_seg_ends: bool, z_bot: f32, z_top: f32) -> RenderList {
         let middle = &triangles.layer_middle_contours_quads;
         RenderList {

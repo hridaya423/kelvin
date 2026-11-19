@@ -263,7 +263,6 @@ pub struct Route {
 }
 
 impl Route {
-    /// KiCad types this element `T_route`, so it writes `(route` where the reader expects `(routes`.
     pub fn format(&self, out: &mut Out, nest_level: usize) {
         format_elem(out, nest_level, "route", |out, nest| self.format_contents(out, nest));
     }

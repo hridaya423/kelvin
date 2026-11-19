@@ -13,10 +13,8 @@ const COPPER_TYPES: [(&str, &str); 4] = [("signal", "signal"), ("power", "power 
 const USER_TYPES: [(&str, &str); 3] = [("auxiliary", "Auxiliary"), ("front", "Off-board, front"), ("back", "Off-board, back")];
 const NAME_W: f32 = 200.0;
 const CHECK_W: f32 = 28.0;
-/// The number of user-defined layers: `User_1` to `User_45`.
 const USER_LAYERS: usize = 45;
 
-/// The static description of each technical layer row.
 fn description(id: &str) -> &'static str {
     match id {
         "F.CrtYd" | "B.CrtYd" => "Off-board, testing",
@@ -144,8 +142,6 @@ impl Draft {
     }
 }
 
-/// `addUserDefinedLayer`: the first user layer that the page does not list, enabled, as an auxiliary layer with its
-/// standard name.
 fn add_user_layer(d: &mut Draft) {
     let Some(number) = (1..=USER_LAYERS).find(|n| !d.layers.iter().any(|l| l.id == format!("User.{n}"))) else { return };
     let id = format!("User.{number}");

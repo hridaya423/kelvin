@@ -8,13 +8,11 @@ use crate::sexpr::{self, List};
 
 use super::LibId;
 
-/// `COMPONENT` as cvpcb uses it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Component {
     pub reference: String,
     pub value: String,
     pub fpid: LibId,
-    /// The footprint that a `.cmp` file gives where the netlist gives another.
     pub alt_fpid: LibId,
     pub library: String,
     pub name: String,
@@ -25,21 +23,17 @@ pub struct Component {
 }
 
 impl Component {
-    /// `COMPONENT::IsLibSource`.
     fn is_lib_source(&self, library: &str, name: &str) -> bool {
         library == self.library && name == self.name
     }
 }
 
-/// `NETLIST`: the components that the schematic's netlist lists, one for each reference.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Netlist {
     pub components: Vec<Component>,
 }
 
 impl Netlist {
-    /// `readSchematicNetlist`: `KICAD_NETLIST_READER::LoadNetlist`, the `$noname` footprint removed, then the components
-    /// sorted by reference.
     pub fn read(text: &str) -> Result<Netlist, String> {
         let root = sexpr::parse(text).map_err(|error| format!("Error loading schematic.\n{error}"))?;
         let mut netlist = Netlist::default();
@@ -67,8 +61,6 @@ impl Netlist {
         Ok(netlist)
     }
 
-    /// `parseLibPartList`: the footprint filters and the pin count go to every component that has the part as its
-    /// source, or one of its aliases.
     fn assign_lib_part(&mut self, part: &List) {
         let text = |name: &str| part.child(name).and_then(|child| child.atom(0)).map(|atom| atom.text().into_owned()).unwrap_or_default();
         let (library, part_name) = (text("lib"), text("part"));
@@ -94,7 +86,6 @@ impl Netlist {
         self.components.iter().any(|component| !component.fpid.is_empty())
     }
 
-    /// `FormatCvpcbNetlist`: the reference and the footprint of each component.
     pub fn format_cvpcb_netlist(&self) -> String {
         let quote = |text: &str| format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"));
         let mut out = String::from("(cvpcb_netlist\n");

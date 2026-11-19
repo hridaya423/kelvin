@@ -8,7 +8,6 @@ use crate::sch::screen::SchItem;
 use super::graph::ConnectionGraph;
 use super::items::{ItemId, ItemType, is_point_on_segment, symbol_pins, test_segment_hit};
 
-/// `DANGLING_END_T`, in its order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum End {
     Wire,
@@ -21,12 +20,9 @@ enum End {
     NoConnect,
 }
 
-/// The dangling flags that `LoadSchematic` leaves on every item: each screen keeps the state of the last sheet path
-/// in the load order that shows it. Indexed by item id; a label or a sheet pin keeps its flag in `start`.
 pub struct Dangling {
     pub start: Vec<bool>,
     pub end: Vec<bool>,
-    /// `SCH_BUS_WIRE_ENTRY::m_connected_bus_item`.
     pub connected_bus_item: Vec<Option<ItemId>>,
 }
 
@@ -175,7 +171,6 @@ impl ConnectionGraph<'_> {
         }
     }
 
-    /// The bus line that each bus wire entry of a screen connects to, as the connection points of the entry leave it.
     fn connected_bus_items(&self, screen: usize, state: &mut Dangling) {
         let entries: Vec<ItemId> = (0..self.table.items.len())
             .filter(|&id| self.table.items[id].screen == screen && self.table.items[id].ty == ItemType::BusWireEntry)

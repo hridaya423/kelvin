@@ -19,7 +19,6 @@ use crate::libeval::drc_rule::{
 use crate::libeval::layers::LayerSet;
 use crate::pcb::layer::{B_SILKS, F_SILKS};
 
-/// `DRC_RE_LOADED_PANEL_ENTRY`: one panel's share of a rule of the rule file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoadedPanelEntry {
     pub panel_type: ConstraintName,
@@ -96,7 +95,6 @@ impl DrcRuleLoader {
         DrcRuleLoader { matcher: DrcPanelMatcher::new() }
     }
 
-    /// `DRC_RULE_LOADER::extractRuleBody`: the rule text without its `(rule name` wrapper and without comment lines.
     pub fn extract_rule_body(original_text: &str) -> String {
         let kept: Vec<&str> = original_text.split('\n').filter(|line| !wx_trim_left(line).starts_with('#')).collect();
         let text = kept.join("\n");
@@ -115,7 +113,6 @@ impl DrcRuleLoader {
         wx_trim_right(body).to_string()
     }
 
-    /// `DRC_RULE_LOADER::extractRuleComment`: the comment lines of a rule, without their `#`.
     pub fn extract_rule_comment(original_text: &str) -> String {
         let mut comment = String::new();
         for line in original_text.split('\n') {
@@ -386,7 +383,6 @@ impl DrcRuleLoader {
         }
     }
 
-    /// `DRC_RULE_LOADER::LoadRule`: the panel entries of one rule, in the matcher's order.
     pub fn load_rule(&self, rule: &Rule, original_text: &str) -> Vec<LoadedPanelEntry> {
         let mut entries: Vec<LoadedPanelEntry> = Vec::new();
 
@@ -524,13 +520,10 @@ impl DrcRuleLoader {
         entries
     }
 
-    /// `DRC_RULE_LOADER::LoadFromString`. A text that does not parse gives no entries.
     pub fn load_from_string(&self, rules_text: &str) -> Vec<LoadedPanelEntry> {
         self.load_with(rules_text, Mode::KiCad)
     }
 
-    /// `load_from_string`. In `Mode::Kelvin` the n-th rule of a name keeps the text of the n-th `(rule` of that name,
-    /// where KiCad gives every rule of the name the text of the first.
     pub fn load_with(&self, rules_text: &str, mode: Mode) -> Vec<LoadedPanelEntry> {
         let mut text = rules_text.to_string();
         if !text.contains("(version") {
@@ -556,8 +549,6 @@ impl DrcRuleLoader {
             .collect()
     }
 
-    /// `DRC_RULE_LOADER::extractRuleText`: the whole `(rule ...)` text of the named rule, or an empty text. KiCad
-    /// takes the first match; `occurrence` counts the matches to skip.
     fn extract_rule_text(content: &str, rule_name: &str, occurrence: usize) -> String {
         let quoted_search = format!("(rule \"{rule_name}\"");
         let unquoted_search = format!("(rule {rule_name}");
@@ -613,7 +604,6 @@ impl DrcRuleLoader {
         content[start_pos..=end_pos].to_string()
     }
 
-    /// `DRC_RULE_LOADER::LoadFile`. A file that cannot be read gives no entries.
     pub fn load_file(&self, path: &Path) -> Vec<LoadedPanelEntry> {
         match fs::read_to_string(path) {
             Ok(content) => self.load_from_string(&content),

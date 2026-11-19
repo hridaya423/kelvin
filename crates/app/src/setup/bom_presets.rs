@@ -30,7 +30,6 @@ impl List {
         List { presets, selected }
     }
 
-    /// `OnDeleteBomPreset`: the cursor stays at the row's index, or moves to the row above at the end.
     fn delete(&mut self) {
         if let Some(i) = self.selected.filter(|&i| i < self.presets.len()) {
             self.presets.remove(i);
@@ -67,7 +66,6 @@ impl Draft {
         json!({ "bom_presets": self.presets.presets, "bom_fmt_presets": self.formats.presets })
     }
 
-    /// `ImportBomPresetsFrom` and `ImportBomFmtPresetsFrom`: each chosen option replaces its list.
     pub fn import(&mut self, value: &Value, presets: bool, formats: bool) {
         let other = Draft::load(value);
         if presets {

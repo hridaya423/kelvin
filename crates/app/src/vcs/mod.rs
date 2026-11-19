@@ -18,7 +18,6 @@ pub use panel::{branch_pill, view};
 
 use crate::shell::State;
 
-/// What the panel shows below its header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Changes,
@@ -26,8 +25,6 @@ pub enum Section {
     Remote,
 }
 
-/// A file that the commit offers (`vcs.changes`), with KiCad's status word and whether KiCad's commit dialog checks
-/// it: a file whose change is in the index.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
     pub path: String,
@@ -35,7 +32,6 @@ pub struct Change {
     pub staged: bool,
 }
 
-/// A snapshot of the local history (`vcs.history`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub hash: String,
@@ -44,8 +40,6 @@ pub struct Snapshot {
     pub files: u64,
 }
 
-/// A branch of the switch list (`all` of `vcs.branches`): its name, the first line and the time of its tip, and
-/// whether it is a remote branch.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Branch {
     pub name: String,
@@ -54,7 +48,6 @@ pub struct Branch {
     pub remote: bool,
 }
 
-/// The Git status of a project file, as the project tree marks it. `Current` is `GIT_STATUS_CURRENT`, KiCad's check mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     Modified,
@@ -67,7 +60,6 @@ pub enum Mark {
     Current,
 }
 
-/// What the panel knows of the repository after its last refresh.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Info {
     pub repository: bool,
@@ -86,15 +78,10 @@ pub struct Info {
     pub last_message: String,
     pub snapshots: Vec<Snapshot>,
     pub marks: BTreeMap<String, Mark>,
-    /// `m_Git.enableGit` is off: KiCad binds no repository and shows no Version Control menu.
     pub git_off: bool,
-    /// `m_GitIntegrationDisabled` of the project's local settings: KiCad binds no repository, and the menu offers
-    /// "Enable Git Integration".
     pub integration_disabled: bool,
 }
 
-/// The result of a command, shown at the top of the panel until the next command. `force_push` marks a push that
-/// the remote rejected as diverged, which KiCad answers with its "Force Push?" question.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
     pub ok: bool,
@@ -102,8 +89,6 @@ pub struct Outcome {
     pub force_push: bool,
 }
 
-/// What the shell does after a command: nothing more, read the design again from its files, or clear the commit
-/// form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum After {
     Nothing,
@@ -156,15 +141,12 @@ impl Default for Vcs {
 }
 
 impl Info {
-    /// Whether the upstream branch holds the last commit, so that an amend rewrites published history: the check of
-    /// `onGitAmendCommit`, HEAD equal to the upstream or an ancestor of it.
     pub fn head_published(&self) -> bool {
         self.has_head && !self.upstream.is_empty() && !self.has_local_commits
     }
 }
 
 impl Vcs {
-    /// Whether the commit takes `change`: the user's choice, or KiCad's default of the files in the index.
     pub fn checked(&self, change: &Change) -> bool {
         self.toggled.get(&change.path).copied().unwrap_or(change.staged)
     }
@@ -173,7 +155,6 @@ impl Vcs {
         self.info.iter().flat_map(|info| &info.changes).filter(|change| self.checked(change)).map(|change| change.path.clone()).collect()
     }
 
-    /// Why the commit button is off, in the words of KiCad's commit dialog, or `None` when a commit can run.
     pub fn commit_block(&self) -> Option<&'static str> {
         if self.message.text.trim().is_empty() {
             Some("Commit message cannot be empty")
@@ -193,7 +174,6 @@ fn call(project: &VcsProject, name: &str, args: Value) -> Result<Value, String> 
     vcs_call(Some(project), name, &args).map_err(|error| error.to_string())
 }
 
-/// The status word of KiCad's commit dialog.
 fn status_word(bits: u32) -> &'static str {
     if bits & (flags::INDEX_NEW | flags::WT_NEW) != 0 {
         "New"
@@ -218,8 +198,6 @@ fn mark(status: &str) -> Option<Mark> {
     }
 }
 
-/// The time column of `LOCAL_HISTORY_PANE::RefreshHistory`: moments, minutes up to 90, hours up to a day, then the
-/// date.
 fn when(date: i64, now: i64, date_text: &str) -> String {
     let minutes = (now - date) / 60;
     match minutes {
@@ -230,7 +208,6 @@ fn when(date: i64, now: i64, date_text: &str) -> String {
     }
 }
 
-/// Reads everything the panel shows. A repository with no commit yet has no log; that is not an error.
 fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
     if !git_enabled() {
         return Ok(Info { git_off: true, ..Info::default() });
@@ -306,10 +283,8 @@ fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
     })
 }
 
-/// The commands whose success rewrites project files, after which the open design is read again.
 const REWRITES: &[&str] = &["vcs.switch", "vcs.pull", "vcs.revert", "vcs.reset_to_upstream", "vcs.rebase", "vcs.history_restore"];
 
-/// The sentence that reports a command's result.
 fn report(name: &str, result: &Value) -> Outcome {
     let ok = result.get("success").is_none_or(|success| success == true);
     let message = text(result, "message");
@@ -332,7 +307,6 @@ fn report(name: &str, result: &Value) -> Outcome {
     Outcome { ok, text, force_push: false }
 }
 
-/// The question of `onGitPushProject` after a push that the remote rejects as not a fast-forward.
 fn diverged(upstream: &str) -> Outcome {
     let upstream = if upstream.is_empty() { "the remote" } else { upstream };
     let text = format!(
@@ -346,8 +320,6 @@ impl State {
         self.engine.as_ref().map(VcsProject::of)
     }
 
-    /// Runs `job` off the interface thread, then reads the repository again. A headless run (`--snap`) runs it at
-    /// once, so that a snapshot shows its result.
     fn vcs_spawn(&mut self, busy: Option<String>, job: impl FnOnce(&VcsProject) -> (Option<Outcome>, After) + Send + 'static) {
         let Some(project) = self.vcs_project() else { return };
         let amend = self.vcs.amend;
@@ -375,14 +347,12 @@ impl State {
             .expect("the version control thread starts");
     }
 
-    /// Reads the repository again, keeping what the panel shows until the answer comes.
     pub fn vcs_refresh(&mut self) {
         if self.vcs.job.is_none() {
             self.vcs_spawn(None, |_| (None, After::Nothing));
         }
     }
 
-    /// Runs a Git command (`VCS_COMMANDS`) with `busy` as the progress label.
     pub fn vcs_run(&mut self, name: &'static str, args: Value, busy: impl Into<String>) {
         if self.vcs.job.is_some() {
             return;
@@ -406,7 +376,6 @@ impl State {
         });
     }
 
-    /// Takes the answer of the version control thread. Called from the shell's poll.
     pub fn vcs_take(&mut self) -> bool {
         let Some(job) = &self.vcs.job else { return false };
         let done = match job.try_recv() {
@@ -443,8 +412,6 @@ impl State {
         true
     }
 
-    /// Opens the panel on `section`. The remote form starts from the default remote, as KiCad's repository dialog
-    /// does.
     pub fn vcs_open_section(&mut self, section: Section) {
         if section == Section::Remote {
             let url = self.vcs.info.as_ref().map(|info| info.remote_url.clone()).unwrap_or_default();
@@ -463,7 +430,6 @@ impl State {
         }
     }
 
-    /// Commits the checked files with the message and the author of the panel, or amends the last commit.
     pub fn vcs_commit(&mut self) {
         if self.vcs.commit_block().is_some() {
             return;
@@ -489,8 +455,6 @@ impl State {
         self.vcs_refresh();
     }
 
-    /// `onGitRemoveVCS`: flips the project's `git.integration_disabled`, then reads the repository again. KiCad releases
-    /// the repository when the integration goes off and binds it again when it comes on.
     pub fn vcs_toggle_integration(&mut self) {
         let Some(project) = self.vcs_project() else { return };
         let disabled = integration_disabled(&project.dir, &project.name);
@@ -500,7 +464,6 @@ impl State {
         self.vcs_refresh();
     }
 
-    /// Switches to `name`, creating the branch first when it does not exist, as KiCad's switch dialog does.
     pub fn vcs_switch(&mut self, name: String) {
         let exists = self.vcs.info.as_ref().is_some_and(|info| info.all_branches.iter().any(|branch| branch.name == name));
         let busy = format!("Switching to {name}");
@@ -520,7 +483,6 @@ impl State {
     }
 }
 
-/// `DIALOG_GIT_COMMIT::GetAuthorName` and `GetAuthorEmail`: the name before `<`, the email between `<` and `>`.
 pub fn author_parts(author: &str) -> (String, String) {
     let name = author.find('<').map_or("", |at| author[..at].trim());
     let email = match (author.find('<'), author.find('>')) {
@@ -530,7 +492,6 @@ pub fn author_parts(author: &str) -> (String, String) {
     (name.to_owned(), email.to_owned())
 }
 
-/// A row of the Version Control menu of the project tree: KiCad's label and help, and whether it is enabled.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuRow {
     pub label: String,
@@ -553,10 +514,6 @@ pub enum MenuAction {
     ToggleIntegration,
 }
 
-/// The project tree's Git status mark of `path` and the rows of its Version Control menu, as
-/// `PROJECT_TREE_PANE::onRight` builds them: no rows when `enableGit` is off. `path` is relative to the root of the
-/// repository, with `/`. KiCad nests the branches in a "Switch to Branch" submenu; the menu here has one level, so the
-/// branches stand in the list after Commit File.
 pub fn tree_entry(s: &State, path: &Path) -> (Option<Mark>, Vec<MenuRow>) {
     let none = Info::default();
     let info = s.vcs.info.as_ref().unwrap_or(&none);
@@ -593,7 +550,6 @@ pub fn tree_entry(s: &State, path: &Path) -> (Option<Mark>, Vec<MenuRow>) {
     (info.marks.get(&key).copied(), rows)
 }
 
-/// Runs a row of the Version Control menu: the panel opens on the part that does the job.
 pub fn run_menu(s: &mut State, action: MenuAction) {
     match action {
         MenuAction::Initialize => s.vcs_run("vcs.init", json!({}), "Adding the project to version control"),

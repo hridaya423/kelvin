@@ -83,7 +83,6 @@ pub struct Node {
     pub refs: Vec<usize>,
 }
 
-/// `WRL2BASE` and the node tree that it reads; `nodes[0]` is the base node.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wrl2 {
     pub nodes: Vec<Node>,
@@ -127,7 +126,6 @@ impl Wrl2 {
         }
     }
 
-    /// A node constructor with a parent: the parent's `AddChildNode`, whose result the constructor ignores.
     fn new_node(&mut self, data: Data, parent: usize) -> usize {
         self.nodes.push(Node { data, name: String::new(), parent: Some(parent), children: Vec::new(), refs: Vec::new() });
         let node = self.nodes.len() - 1;
@@ -139,7 +137,6 @@ impl Wrl2 {
         self.nodes[node].parent.is_none_or(|p| !matches!(self.node_type(p), NodeType::Transform | NodeType::Switch))
     }
 
-    /// The child slot of a parent with typed fields, or `Err` when the parent refuses the node type.
     fn slot(&mut self, parent: usize, kind: NodeType) -> Result<Option<&mut Option<usize>>, ()> {
         let data = &mut self.nodes[parent].data;
         match data {
@@ -168,7 +165,6 @@ impl Wrl2 {
         }
     }
 
-    /// `AddChildNode` of the parent's type.
     fn add_child_node(&mut self, parent: usize, node: usize) -> bool {
         let kind = self.node_type(node);
         match self.slot(parent, kind) {
@@ -184,7 +180,6 @@ impl Wrl2 {
         }
     }
 
-    /// `WRL2NODE::AddChildNode`.
     fn base_add_child(&mut self, parent: usize, node: usize) -> bool {
         if self.nodes[parent].children.contains(&node) {
             return false;
@@ -196,7 +191,6 @@ impl Wrl2 {
         true
     }
 
-    /// `AddRefNode` of the parent's type.
     fn add_ref_node(&mut self, parent: usize, node: usize) -> bool {
         let kind = self.node_type(node);
         if matches!(self.node_type(parent), NodeType::Transform | NodeType::Switch) && kind == NodeType::Shape && self.is_dangling(node) {
@@ -224,7 +218,6 @@ impl Wrl2 {
         true
     }
 
-    /// `WRL2NODE::SetParent( aParent, true )`.
     fn set_parent(&mut self, node: usize, parent: Option<usize>) {
         if parent == self.nodes[node].parent {
             return;
@@ -238,7 +231,6 @@ impl Wrl2 {
         }
     }
 
-    /// `unlinkChildNode` of the parent's type: a typed parent also clears the field that holds the node.
     fn unlink_child_node(&mut self, parent: usize, node: usize) {
         let owned = self.nodes[node].parent == Some(parent);
         let clear = |field: &mut Option<usize>| {
@@ -276,7 +268,6 @@ impl Wrl2 {
         self.nodes[parent].children.retain(|&child| child != node);
     }
 
-    /// `WRL2NODE::FindNode`.
     fn find_node(&self, node: usize, name: &str, caller: Option<usize>) -> Option<usize> {
         if name.is_empty() {
             return None;
@@ -297,7 +288,6 @@ impl Wrl2 {
         }
     }
 
-    /// `WRL2NODE::SetName`.
     fn set_name(&mut self, node: usize, name: String) -> bool {
         if node == 0 || name.is_empty() || BAD_NAMES.contains(&name.as_str()) || name.as_bytes()[0].is_ascii_digit() || name.chars().any(bad_name_char) {
             return false;
@@ -306,13 +296,11 @@ impl Wrl2 {
         true
     }
 
-    /// `WRL2BASE::Read`.
     pub fn read(&mut self, proc: &mut WrlProc) -> bool {
         while self.read_node(proc, 0).is_some() && !proc.eof() {}
         proc.eof()
     }
 
-    /// `WRL2BASE::ReadNode`: `None` where KiCad returns false, else the node read or referenced, if any.
     fn read_node(&mut self, proc: &mut WrlProc, parent: usize) -> Option<Option<usize>> {
         let glob = proc.read_name()?;
         match glob.as_str() {
@@ -372,7 +360,6 @@ impl Wrl2 {
         Some(())
     }
 
-    /// Reads the fields of a node body up to its closing brace.
     fn read_fields(proc: &mut WrlProc, mut field: impl FnMut(&mut WrlProc, &str) -> Option<()>) -> Option<()> {
         Self::open(proc)?;
         loop {
@@ -385,7 +372,6 @@ impl Wrl2 {
         }
     }
 
-    /// `readChildren` of `WRL2TRANSFORM` and `WRL2SWITCH`: the nodes read, in order.
     fn read_children(&mut self, proc: &mut WrlProc, parent: usize) -> Option<Vec<usize>> {
         let tok = proc.peek();
         if proc.eof() {
@@ -660,7 +646,6 @@ impl Wrl2 {
         }
     }
 
-    /// `WRL2COORDS::Read`, `WRL2NORMS::Read` and `WRL2COLOR::Read`: one optional field of 3-vectors.
     fn read_vectors(&mut self, proc: &mut WrlProc, parent: usize, field: &str, empty: Data) -> Option<usize> {
         let node = self.new_node(empty, parent);
         Self::open(proc)?;

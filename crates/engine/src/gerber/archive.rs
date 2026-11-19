@@ -25,7 +25,6 @@ fn truncated() -> GerberError {
     GerberError::Archive("the zip file is truncated".into())
 }
 
-/// The files of a zip archive in the order of its central directory, without the directory entries.
 pub fn zip_entries(bytes: &[u8]) -> Result<Vec<ZipEntry>, GerberError> {
     let end = (0..bytes.len().saturating_sub(21)).rev().find(|&at| u32_at(bytes, at).is_ok_and(|sig| sig == END_OF_CENTRAL)).ok_or_else(|| GerberError::Archive("not a zip file".into()))?;
     let count = u16_at(bytes, end + 10)? as usize;

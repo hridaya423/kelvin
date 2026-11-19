@@ -30,7 +30,6 @@ fn geom_angle(pad: &Pad) -> GeomAngle {
     GeomAngle::degrees(pad.padstack.orientation.0)
 }
 
-/// `PAD::buildEffectiveShape`.
 pub fn pad_effective_parts(pad: &Pad, layer: PcbLayerId, max_error: i32) -> Vec<Part> {
     let ps = &pad.padstack;
     let props = &ps.copper_layer(layer).shape;
@@ -156,7 +155,6 @@ pub fn part_bbox(part: &Part, max_error: i32) -> (V2, V2) {
     (lo, hi)
 }
 
-/// `PAD::GetBoundingBox`: the effective shapes of every unique layer and the hole.
 pub fn pad_bbox(pad: &Pad, max_error: i32) -> (V2, V2) {
     let (a, b, w) = pad_hole(pad);
     let mut boxes = vec![part_bbox(&Part::Segment { a, b, w }, max_error)];
@@ -182,7 +180,6 @@ fn copper_ordinal(board: &Board, layer: PcbLayerId) -> i32 {
     }
 }
 
-/// `BOARD_STACKUP::GetLayerDistance`.
 pub fn layer_distance(board: &Board, first: PcbLayerId, second: PcbLayerId) -> i32 {
     if first == second {
         return 0;
@@ -221,7 +218,6 @@ pub fn layer_distance(board: &Board, first: PcbLayerId, second: PcbLayerId) -> i
     total
 }
 
-/// `GetPostMachiningKnockout` of a pad or via.
 pub fn post_machining_knockout(board: &Board, front: &PostMachining, back: &PostMachining, layer: PcbLayerId) -> i32 {
     if !layer.is_copper() {
         return 0;
@@ -249,7 +245,6 @@ pub fn post_machining_knockout(board: &Board, front: &PostMachining, back: &Post
     0
 }
 
-/// `PAD::IsBackdrilledOrPostMachined`.
 pub fn pad_is_backdrilled_or_post_machined(pad: &Pad, board: &Board, layer: PcbLayerId) -> bool {
     if !layer.is_copper() {
         return false;
@@ -272,7 +267,6 @@ pub fn pad_is_backdrilled_or_post_machined(pad: &Pad, board: &Board, layer: PcbL
     post_machining_knockout(board, &ps.front_post_machining, &ps.back_post_machining, layer) > 0
 }
 
-/// `PAD::GetEffectiveShape( layer )` for a layer the pad flashes on.
 pub fn pad_effective_shape(pad: &Pad, board: &Board, layer: PcbLayerId, max_error: i32) -> Vec<Part> {
     let ps = &pad.padstack;
     if pad_is_backdrilled_or_post_machined(pad, board, layer) {
@@ -294,7 +288,6 @@ pub fn pad_effective_shape(pad: &Pad, board: &Board, layer: PcbLayerId, max_erro
     pad_effective_parts(pad, layer, max_error)
 }
 
-/// `PAD::TransformShapeToPolygon` with `ERROR_INSIDE`.
 pub fn pad_to_polygon(pad: &Pad, layer: PcbLayerId, clearance: i32, max_error: i32) -> ShapePolySet {
     let ps = &pad.padstack;
     let props = &ps.copper_layer(layer).shape;
@@ -352,7 +345,6 @@ pub fn pad_to_polygon(pad: &Pad, layer: PcbLayerId, clearance: i32, max_error: i
     buffer
 }
 
-/// `PAD::MergePrimitivesAsPolygon`, in pad coordinates.
 fn merge_primitives_as_polygon(pad: &Pad, layer: PcbLayerId, max_error: i32) -> ShapePolySet {
     let props = pad.padstack.copper_layer(layer);
     let size = props.shape.size;
@@ -772,7 +764,6 @@ impl Painter<'_> {
         }
     }
 
-    /// `drawPostMachiningIndicator`: a dashed circle of 12 dashes.
     pub fn draw_post_machining_indicator(&mut self, center: V2, size: i32, layer: i32) {
         if size <= 0 {
             return;

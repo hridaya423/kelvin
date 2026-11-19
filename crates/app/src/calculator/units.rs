@@ -52,8 +52,6 @@ impl Units {
         scales.get(index).copied().unwrap_or(1.0)
     }
 
-    /// The scale of voltage and power is the number of displayed units in one base unit; every other scale is the
-    /// number of base units in one displayed unit (`unit_selector.cpp`).
     fn inverted(self) -> bool {
         matches!(self, Units::Voltage | Units::Power)
     }

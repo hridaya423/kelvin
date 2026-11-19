@@ -36,10 +36,8 @@ mod tessmono;
 
 use mesh::{EId, Mesh, NONE, V_HEAD};
 
-/// `GLU_TESS_MAX_COORD`.
 pub const MAX_COORD: f64 = 1.0e150;
 
-/// `TESS_MAX_CACHE`.
 const MAX_CACHE: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,14 +49,12 @@ pub enum WindingRule {
     AbsGeqTwo,
 }
 
-/// The `void*` vertex data of GLU: a vertex of the caller, or the result of the combine request with this index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Data {
     Client(usize),
     Combined(usize),
 }
 
-/// One call of the combine callback: a new vertex at `coords` made from up to four vertices with these weights.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Combine {
     pub coords: [f64; 3],
@@ -74,7 +70,6 @@ pub enum PrimitiveKind {
     Triangles,
 }
 
-/// One `begin`, the `vertex` calls, and the `end` of a rendered primitive.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Primitive {
     pub kind: PrimitiveKind,
@@ -87,7 +82,6 @@ pub struct TessOutput {
     pub primitives: Vec<Primitive>,
 }
 
-/// `GLUtesselator`.
 #[derive(Debug, Clone)]
 pub struct Tesselator {
     pub winding_rule: WindingRule,
@@ -121,7 +115,6 @@ fn dot(u: [f64; 3], v: [f64; 3]) -> f64 {
     u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
 }
 
-/// `__gl_projectPolygon` with a normal given by the caller: the projection is perpendicular to a coordinate axis.
 fn project_polygon(mesh: &mut Mesh, norm: [f64; 3]) {
     assert!(norm != [0.0; 3], "KiCad always gives the tessellator a normal");
     let i = long_axis(norm);
@@ -142,7 +135,6 @@ fn project_polygon(mesh: &mut Mesh, norm: [f64; 3]) {
 }
 
 impl Tesselator {
-    /// `gluNewTess`.
     pub fn new() -> Tesselator {
         Tesselator {
             winding_rule: WindingRule::Odd,
@@ -155,7 +147,6 @@ impl Tesselator {
         }
     }
 
-    /// `AddVertex` of tess.c.
     fn add_vertex(&mut self, coords: [f64; 3], data: Data) {
         let mesh = self.mesh.as_mut().expect("the mesh exists");
         let mut e = self.last_edge;
@@ -175,7 +166,6 @@ impl Tesselator {
         self.last_edge = e;
     }
 
-    /// `EmptyCache`.
     fn empty_cache(&mut self) {
         self.mesh = Some(Mesh::new());
         for (coords, data) in std::mem::take(&mut self.cache) {
@@ -184,14 +174,12 @@ impl Tesselator {
         self.empty_cache = false;
     }
 
-    /// `gluTessBeginPolygon`.
     pub fn begin_polygon(&mut self) {
         self.cache.clear();
         self.empty_cache = false;
         self.mesh = None;
     }
 
-    /// `gluTessBeginContour`.
     pub fn begin_contour(&mut self) {
         self.last_edge = NONE;
         if !self.cache.is_empty() {
@@ -199,7 +187,6 @@ impl Tesselator {
         }
     }
 
-    /// `gluTessVertex`.
     pub fn vertex(&mut self, coords: [f64; 3], data: usize) {
         let data = Data::Client(data);
         if self.empty_cache {
@@ -216,10 +203,8 @@ impl Tesselator {
         self.add_vertex(coords, data);
     }
 
-    /// `gluTessEndContour`.
     pub fn end_contour(&mut self) {}
 
-    /// `gluTessEndPolygon`.
     pub fn end_polygon(&mut self) -> TessOutput {
         let mut output = TessOutput::default();
         if self.mesh.is_none() {

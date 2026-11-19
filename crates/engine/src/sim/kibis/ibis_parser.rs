@@ -7,18 +7,14 @@ use super::ibis_types::*;
 mod model;
 mod package;
 
-/// `isspace` in the C locale; a byte above 127 is not a space.
 fn is_space(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
 }
 
-/// `IbisParser::compareIbisWord`: equal lengths and equal bytes after `tolower`.
 pub fn compare_ibis_word(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
 }
 
-/// `std::stod`: the number that `strtod` reads at the start of `text` and the bytes it used; `None` where `stod`
-/// throws (nothing read, or out of range).
 pub(super) fn stod(text: &str) -> Option<(f64, usize)> {
     let bytes = text.as_bytes();
     let start = bytes.iter().take_while(|&&b| is_space(b)).count();
@@ -66,7 +62,6 @@ pub(super) fn stod(text: &str) -> Option<(f64, usize)> {
     Some((value, at))
 }
 
-/// `std::stoi`: the integer that `strtol` reads in base 10 and the bytes it used; `None` where `stoi` throws.
 fn stoi(text: &str) -> Option<(i32, usize)> {
     let bytes = text.as_bytes();
     let start = bytes.iter().take_while(|&&b| is_space(b)).count();
@@ -82,13 +77,10 @@ fn stoi(text: &str) -> Option<(i32, usize)> {
     i32::try_from(value).ok().map(|value| (value, at + count))
 }
 
-/// `(int) aDouble` of MSVC on x86-64 (`cvttsd2si`): NaN and values out of range give `INT_MIN`.
 fn double_to_int(value: f64) -> i32 {
     if value.is_nan() || value >= 2147483648.0 || value < -2147483648.0 { i32::MIN } else { value as i32 }
 }
 
-/// `IbisParser::readString` on a string: `text` appended, then trailing white space removed by KiCad's loop, which
-/// keeps one byte of a string that is all white space.
 fn append_and_trim(dest: &mut String, text: &str) {
     dest.push_str(text);
     let bytes = dest.as_bytes();
@@ -145,7 +137,6 @@ enum IbisParserContext {
     End,
 }
 
-/// The model or submodel that holds a table or a waveform.
 #[derive(Debug, Clone, PartialEq)]
 enum Owner {
     Model(usize),
@@ -172,7 +163,6 @@ enum Matrix {
     Inductance,
 }
 
-/// The string that a multi-line keyword continues (`m_continuingString`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StringTarget {
     HeaderFileName,
@@ -188,11 +178,8 @@ enum StringTarget {
     PackageModelDescription(usize),
 }
 
-/// An error that the parse cannot recover from: KiCad's `std::vector::at` throws `std::out_of_range` there.
 struct OutOfRange;
 
-/// `IbisParser`: reads an IBIS file into an `IbisFile`. The raw pointers of KiCad's parser to the item being read are
-/// indices here.
 pub struct IbisParser<'r> {
     reporter: &'r mut Reporter,
     line_counter: i64,
@@ -250,13 +237,10 @@ impl<'r> IbisParser<'r> {
         self.reporter.report(message, severity);
     }
 
-    /// The byte at `offset` of the current line; the terminating 0 past the end of the file.
     fn at(&self, offset: usize) -> u8 {
         self.buffer.get(self.line_offset + offset).copied().unwrap_or(0)
     }
 
-    /// `IbisParser::ParseFile` on the contents of a file. KIBIS turns the echo of each line (`m_parrot`) off, so it is
-    /// not ported.
     pub fn parse_file(&mut self, file_name: &str) -> bool {
         let contents = match std::fs::read(file_name) {
             Ok(contents) => contents,
@@ -324,7 +308,6 @@ impl<'r> IbisParser<'r> {
         cursor >= self.line_length
     }
 
-    /// `IbisParser::parseDouble` with its modifiers: a value such as `1.23e-12`, `1.23p` or `1.23pF`; `NA`.
     fn parse_double(&mut self, dest: &mut f64, text: &str) -> bool {
         self.skip_whitespaces();
         if text == "NA" {
@@ -422,7 +405,6 @@ impl<'r> IbisParser<'r> {
         status
     }
 
-    /// `IbisParser::readWord`: the next run of bytes that are not white space, or `None` at the end of the line.
     fn read_word(&mut self) -> Option<String> {
         self.skip_whitespaces();
         let start = self.line_index;
@@ -433,7 +415,6 @@ impl<'r> IbisParser<'r> {
         (!word.is_empty()).then_some(word)
     }
 
-    /// `IbisParser::readString`: the rest of the line appended to `dest`.
     fn read_string(&mut self, dest: &mut String) -> bool {
         let start = self.line_index.min(self.line_length);
         let text = String::from_utf8_lossy(&self.buffer[self.line_offset + start..self.line_offset + self.line_length]).into_owned();
@@ -459,7 +440,6 @@ impl<'r> IbisParser<'r> {
         }
     }
 
-    /// `IbisParser::storeString` into a string of the file.
     fn store_field(&mut self, target: StringTarget, multiline: bool) -> bool {
         let mut text = std::mem::take(self.string_mut(target));
         let status = self.store_string(&mut text, multiline);
@@ -468,7 +448,6 @@ impl<'r> IbisParser<'r> {
         status
     }
 
-    /// `IbisParser::storeString`.
     fn store_string(&mut self, dest: &mut String, multiline: bool) -> bool {
         self.skip_whitespaces();
         let mut status = self.read_string(dest);
@@ -517,8 +496,6 @@ impl<'r> IbisParser<'r> {
         true
     }
 
-    /// `IbisParser::getKeyword`: the keyword between `[` and `]` at the start of the line, with spaces as
-    /// underscores; empty when the line does not start with `[`.
     fn get_keyword(&mut self) -> String {
         let mut keyword = Vec::new();
         if self.at(self.line_index) != b'[' {
@@ -673,7 +650,6 @@ impl<'r> IbisParser<'r> {
         })
     }
 
-    /// `IbisParser::readTableLine`: the words from the cursor to the end of the line.
     fn read_table_line(&mut self) -> Vec<String> {
         let mut fields = Vec::new();
         while self.line_index < self.line_length {

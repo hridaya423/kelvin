@@ -19,7 +19,6 @@ impl Viewer3d {
         self.built.is_some() && self.camera.window_size[0] > 0 && self.camera.window_size[1] > 0
     }
 
-    /// `HIDPI_GL_3D_CANVAS::OnMouseMoveCamera` while a button is down, and the button handlers of `EDA_3D_CANVAS`.
     fn drag(&mut self, drag: &Drag, button: PointerButton) {
         if !self.sized() {
             return;
@@ -47,8 +46,6 @@ impl Viewer3d {
         self.camera.set_cur_mouse_position(native);
     }
 
-    /// `HIDPI_GL_3D_CANVAS::OnMouseWheelCamera` with KiCad's default modifiers: Shift pans up and down, Ctrl pans left
-    /// and right, the plain wheel zooms. Kelvin zooms about the pointer. A trackpad pans with the fingers.
     fn wheel(&mut self, e: &WheelEvent) -> bool {
         if !self.sized() {
             return false;
@@ -75,9 +72,6 @@ impl Viewer3d {
     }
 }
 
-/// The slot of the 3D view. Off macOS, Rune turns Ctrl + wheel into a pinch for an element with `on_magnify`, so the
-/// pinch handler is on macOS only and Ctrl + wheel pans as in KiCad. Rune gives the secondary button to context menus,
-/// so the middle button alone pans by dragging.
 fn canvas() -> El {
     let slot = rune::effect(MARK)
         .key("viewer3d")
@@ -131,8 +125,6 @@ fn cancel_button(s: &State) -> El {
         .child(caps(c, &s.keymap.caps(Action::ClearSelection)))
 }
 
-/// The canvas to the right of the appearance manager, as the frame's AUI pane leaves it: the panel never covers the
-/// picture or the navigator.
 fn beside_panel(s: &State, canvas: El) -> El {
     if !s.viewer3d.panel_shown() {
         return canvas.w_full();
@@ -162,7 +154,6 @@ pub fn stage(s: &State) -> El {
     if viewer.built.is_some() && has_board { area.child(content) } else { area.center().child(content) }
 }
 
-/// The note in the status strip while a new build of a shown 3D view runs.
 pub fn status(s: &State) -> Option<El> {
     let viewer = &s.viewer3d;
     (viewer.building() && viewer.built.is_some()).then(|| {

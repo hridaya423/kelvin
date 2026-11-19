@@ -26,8 +26,6 @@ impl ValidationResult {
     }
 }
 
-/// How the editor reads a rules file. `KiCad` keeps KiCad's behaviour, for the gate. `Kelvin` gives each rule of a
-/// repeated name its own text and keeps the rules whose panel has no tree node, read-only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     KiCad,

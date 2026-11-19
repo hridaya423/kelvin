@@ -20,7 +20,6 @@ use super::text_vars::shown_text;
 use super::trigo::{rotate_point_about, EdaAngle, ANGLE_180, ANGLE_90};
 use super::units::ki_round;
 
-/// `PCB_TEXT::GetDrawRotation`.
 pub fn draw_rotation(text: &EdaText, in_footprint: bool) -> EdaAngle {
     let mut rotation = text.angle;
     if in_footprint && text.keep_upright {
@@ -72,20 +71,16 @@ fn append_outline(buffer: &mut ShapePolySet, points: &[V2]) {
     }
 }
 
-/// The text shape that `TransformTextToPolySet` draws through `CALLBACK_GAL`, before `Simplify`. The render cache of
-/// the file is never used: KiCad's parser clears it (`pcb/plot/brditems_text.rs`).
 fn rendered_text(text: &EdaText, shown: &str, rotation: EdaAngle, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
     rendered_text_shape(text, shown, rotation, max_error, error_loc)
 }
 
-/// `PCB_TEXT::TransformTextToPolySet` for text that is not a knockout, with no clearance and `ERROR_INSIDE`.
 pub fn simplified_text_shape(text: &EdaText, shown: &str, rotation: EdaAngle, max_error: i32) -> ShapePolySet {
     let mut shape = rendered_text(text, shown, rotation, max_error, ErrorLoc::Inside);
     shape.simplify();
     shape
 }
 
-/// One outline glyph as a polygon set: per polygon, its outline and then its holes.
 fn glyph_poly_set(polygons: impl IntoIterator<Item = Vec<Vec<V2>>>) -> ShapePolySet {
     let mut set = ShapePolySet::new();
     for chains in polygons {
@@ -98,8 +93,6 @@ fn glyph_poly_set(polygons: impl IntoIterator<Item = Vec<Vec<V2>>>) -> ShapePoly
     set
 }
 
-/// `OUTLINE_GLYPH::Triangulate` into the triangulation callback of `GetEffectiveTextShape`: a `SHAPE_SIMPLE` per
-/// triangle of the glyph.
 fn add_glyph_triangles(compound: &mut ShapeCompound, mut glyph: ShapePolySet) {
     glyph.cache_triangulation(false, false);
     for poly in 0..glyph.triangulated_poly_count() as i32 {
@@ -115,7 +108,6 @@ fn add_glyph_triangles(compound: &mut ShapeCompound, mut glyph: ShapePolySet) {
     }
 }
 
-/// `EDA_TEXT::GetEffectiveTextShape( true )`: a segment per stroke, the triangles of each outline glyph.
 pub fn effective_text_shape(board: &Board, footprint: Option<&Footprint>, text: &Text) -> ShapeCompound {
     let base = &text.base;
     let shown = shown_text(board, footprint, text, 0);
@@ -150,7 +142,6 @@ pub fn effective_text_shape(board: &Board, footprint: Option<&Footprint>, text: 
     compound
 }
 
-/// `PCB_TEXT::GetEffectiveShape`.
 pub fn text_effective_shape(board: &Board, footprint: Option<&Footprint>, text: &Text, max_error: i32) -> Shape {
     if text.knockout {
         let mut shape = ShapePolySet::new();
@@ -160,7 +151,6 @@ pub fn text_effective_shape(board: &Board, footprint: Option<&Footprint>, text: 
     Shape::Compound(effective_text_shape(board, footprint, text))
 }
 
-/// `PCB_TEXT::buildBoundingHull`.
 fn build_bounding_hull(buffer: &mut ShapePolySet, rendered: &ShapePolySet, clearance: i32, rotation: EdaAngle, draw_pos: V2) {
     let mut poly = rendered.clone();
     poly.rotate(geom_angle(-rotation), draw_pos);
@@ -172,12 +162,10 @@ fn build_bounding_hull(buffer: &mut ShapePolySet, rendered: &ShapePolySet, clear
     append_outline(buffer, &corners);
 }
 
-/// `GetKnockoutTextMargin`.
 pub fn knockout_text_margin(size: V2, thickness: i32) -> i32 {
     ki_round(thickness as f64 / 2.0).max(ki_round(size.y as f64 / 9.0))
 }
 
-/// `PCB_TEXT::TransformTextToPolySet`, with `knockout` standing for `IsKnockout()`.
 #[allow(clippy::too_many_arguments)]
 pub fn text_to_poly_set(
     board: &Board,
@@ -210,7 +198,6 @@ pub fn text_to_poly_set(
     }
 }
 
-/// `PCB_TEXT::TransformShapeToPolygon`: the rotated bounding box of the rendered text.
 pub fn text_to_polygon(
     board: &Board,
     footprint: Option<&Footprint>,

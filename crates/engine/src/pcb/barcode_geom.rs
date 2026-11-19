@@ -25,7 +25,6 @@ use super::units::mm_to_iu;
 
 const ECI_UTF8: i32 = 26;
 
-/// The geometry that `AssembleBarcode` caches: `m_poly`, `m_symbolPoly`, `m_textPoly`, `m_bbox`, and `m_lastError`.
 #[derive(Debug, Clone, Default)]
 pub struct BarcodeShape {
     pub poly: ShapePolySet,
@@ -49,7 +48,6 @@ fn symbology(kind: BarcodeKind) -> Symbology {
     }
 }
 
-/// `PCB_BARCODE::ComputeBarcode`: the symbol polygon centred on the origin and the error text.
 fn compute_barcode(barcode: &Barcode, shown: &str) -> (ShapePolySet, String) {
     let mut symbol_poly = ShapePolySet::new();
     if shown.is_empty() {
@@ -89,7 +87,6 @@ fn is_side_specific(board: &Board, layer: PcbLayerId) -> bool {
 }
 
 impl Barcode {
-    /// The `PCB_TEXT` member of `PCB_BARCODE` that the file leaves at its defaults, except for size and visibility.
     fn text_item(&self) -> Text {
         let mut text = Text::new_on_board();
         text.layer = self.layer;
@@ -100,12 +97,10 @@ impl Barcode {
         text
     }
 
-    /// `PCB_BARCODE::GetShownText`.
     pub fn shown_text(&self, board: &Board, footprint: Option<&Footprint>) -> String {
         shown_text(board, footprint, &self.text_item(), 0)
     }
 
-    /// `PCB_BARCODE::AssembleBarcode`, including the `SetRect` call that rescales the symbol to an even width and height.
     pub fn assemble(&self, board: &Board, footprint: Option<&Footprint>) -> BarcodeShape {
         let text = self.text_item();
         let shown = shown_text(board, footprint, &text, 0);
@@ -177,7 +172,6 @@ impl Barcode {
         BarcodeShape { poly, symbol_poly, text_poly, bbox, last_error }
     }
 
-    /// `PCB_BARCODE::TransformShapeToPolygon`.
     pub fn transform_shape_to_polygon(
         &self,
         board: &Board,
@@ -198,27 +192,22 @@ impl Barcode {
         buffer.append_set(&poly);
     }
 
-    /// The polygons of `BRDITEMS_PLOTTER::PlotBarCode`: `TransformShapeToPolySet( shape, layer, 0, 0, ERROR_INSIDE )` for the item layer.
-    /// The plotter draws them as a filled `PCB_SHAPE` polygon of width 0.
     pub fn plot_polygons(&self, board: &Board, footprint: Option<&Footprint>) -> ShapePolySet {
         let mut buffer = ShapePolySet::new();
         self.transform_shape_to_polygon(board, footprint, &mut buffer, self.layer, 0, 0, ErrorLoc::Inside);
         buffer
     }
 
-    /// `PCB_BARCODE::GetEffectiveShape`.
     pub fn effective_shape(&self, board: &Board, footprint: Option<&Footprint>, layer: PcbLayerId) -> ShapePolySet {
         let mut poly = ShapePolySet::new();
         self.transform_shape_to_polygon(board, footprint, &mut poly, layer, 0, 0, ErrorLoc::Inside);
         poly
     }
 
-    /// `PCB_BARCODE::GetBoundingBox`.
     pub fn bounding_box(&self, board: &Board, footprint: Option<&Footprint>) -> Box2I {
         self.assemble(board, footprint).bbox
     }
 
-    /// `PCB_BARCODE::GetBoundingHull`.
     pub fn bounding_hull(&self, shape: &BarcodeShape, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32) {
         if layer != self.layer && layer != UNDEFINED_LAYER {
             return;
@@ -235,7 +224,6 @@ impl Barcode {
         }
     }
 
-    /// `PCB_BARCODE::HitTest( const VECTOR2I&, int )`.
     pub fn hit_test_point(&self, board: &Board, footprint: Option<&Footprint>, position: V2, accuracy: i32) -> bool {
         let shape = self.assemble(board, footprint);
         if !shape.bbox.contains(position) {
@@ -246,7 +234,6 @@ impl Barcode {
         hulls.collide_point(position, 0, None, None)
     }
 
-    /// `PCB_BARCODE::HitTest( const BOX2I&, bool, int )`.
     pub fn hit_test_rect(&self, board: &Board, footprint: Option<&Footprint>, rect: &Box2I, contained: bool, accuracy: i32) -> bool {
         let mut arect = *rect;
         arect.inflate_by(accuracy);
@@ -261,18 +248,15 @@ impl Barcode {
         }
     }
 
-    /// `PCB_BARCODE::Move`.
     pub fn move_by(&mut self, offset: V2) {
         self.pos = self.pos + offset;
     }
 
-    /// `PCB_BARCODE::Rotate`.
     pub fn rotate(&mut self, centre: V2, angle: EdaAngle) {
         self.pos = rotate_point_about(self.pos, centre, angle);
         self.angle = self.angle + angle;
     }
 
-    /// `PCB_BARCODE::Flip`.
     pub fn flip(&mut self, board: &Board, centre: V2, direction: FlipDirection) {
         match direction {
             FlipDirection::LeftRight => self.pos.x = -(self.pos.x - centre.x) + centre.x,

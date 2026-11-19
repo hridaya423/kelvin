@@ -43,7 +43,6 @@ pub(super) const SYMBOL_SWAP_UNIT_LABELS: CommandDef = CommandDef {
 
 const SINGLE_LABEL: &str = "Each selected pin must have exactly one attached net label and no other pin connections.";
 
-/// `findSingleNetLabelForPin`.
 fn single_net_label(graph: &ConnectionGraph, pin: ItemId, sheet: usize) -> Option<ItemId> {
     let sg = graph.subgraph_for_item(pin)?;
     let mut pin_count = 0;
@@ -68,7 +67,6 @@ fn single_net_label(graph: &ConnectionGraph, pin: ItemId, sheet: usize) -> Optio
     label
 }
 
-/// The screen of the items and the sheet it is edited on: KiCad's current sheet, here the screen's first path.
 fn current_sheet(design: &Design, doc: DocId) -> Result<(usize, usize), CommandError> {
     let DocId::Screen(screen) = doc else {
         return Err(CommandError::argument("ids", "the items are not on a schematic sheet".to_string()));
@@ -86,7 +84,6 @@ fn one_screen(found: &mut Option<DocId>, doc: DocId) -> Result<(), CommandError>
     Ok(())
 }
 
-/// Sets each label's new text through the commit.
 fn set_texts(commit: &mut Commit, doc: DocId, texts: Vec<(Kiid, String)>) -> Result<(), CommandError> {
     for (id, text) in texts {
         commit.modify(doc, id, |slot| {
@@ -142,7 +139,6 @@ fn pin_swap_labels(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     set_texts(commit, doc, changes)
 }
 
-/// `GetSameSymbolMultiUnitSelection`: the units in selection order, or a refusal.
 fn same_symbol_units(design: &Design, resolver: &Resolver, graph: &ConnectionGraph, screen: usize, sheet: usize, indices: &[usize]) -> Result<Vec<Vec<ItemId>>, CommandError> {
     let refused = || CommandError::Refused("the selection is not two or more units of one multi-unit symbol".to_string());
     let items = &design.schematic().screens[screen].screen.items;

@@ -6,7 +6,6 @@ use std::collections::HashMap;
 
 use super::sg::{owned_then_referenced, Appearance, Link, Scene};
 
-/// `SMATERIAL`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SMaterial {
     pub ambient: [f32; 3],
@@ -17,7 +16,6 @@ pub struct SMaterial {
     pub transparency: f32,
 }
 
-/// `SMESH`: the vertices that the faces use, in model units (mm) after the transforms of the scene graph.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SMesh {
     pub positions: Vec<[f32; 3]>,
@@ -27,14 +25,12 @@ pub struct SMesh {
     pub material_idx: u32,
 }
 
-/// `S3DMODEL`: material 0 is the default material of the meshes without an appearance.
 #[derive(Debug, Clone, PartialEq)]
 pub struct S3dModel {
     pub materials: Vec<SMaterial>,
     pub meshes: Vec<SMesh>,
 }
 
-/// A `glm::dmat4`: four columns.
 type DMat4 = [[f64; 4]; 4];
 
 const IDENTITY: DMat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
@@ -67,7 +63,6 @@ fn scale(v: [f64; 3]) -> DMat4 {
     m
 }
 
-/// `glm::rotate( glm::dmat4( 1.0 ), angle, v )`.
 fn rotate(angle: f64, v: [f64; 3]) -> DMat4 {
     let (c, s) = (angle.cos(), angle.sin());
     let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
@@ -81,14 +76,12 @@ fn rotate(angle: f64, v: [f64; 3]) -> DMat4 {
     ]
 }
 
-/// `S3D::MATLIST`: the appearances in the order of their first use, after the default material.
 struct MatList {
     order: Vec<Option<usize>>,
     map: HashMap<usize, u32>,
 }
 
 impl MatList {
-    /// `S3D::GetMatIndex`.
     fn get_mat_index(&mut self, appearance: usize) -> u32 {
         *self.map.entry(appearance).or_insert_with(|| {
             self.order.push(Some(appearance));
@@ -97,7 +90,6 @@ impl MatList {
     }
 }
 
-/// `formatMaterial`: the ambient colour is multiplied by the diffuse colour.
 fn format_material(app: &Appearance) -> SMaterial {
     SMaterial {
         ambient: std::array::from_fn(|i| app.ambient[i] * app.diffuse[i]),
@@ -109,7 +101,6 @@ fn format_material(app: &Appearance) -> SMaterial {
     }
 }
 
-/// The default material of `S3D::GetModel`: a median grey, so that a model without colours shows its faults.
 const DEFAULT_APPEARANCE: Appearance = Appearance {
     ambient: [0.6; 3],
     diffuse: [0.6; 3],
@@ -126,7 +117,6 @@ struct Preparer<'a> {
 }
 
 impl Preparer<'_> {
-    /// `SCENEGRAPH::Prepare`: P' = T x C x R x SR x S x -SR x -C x P, then the shapes and the child transforms.
     fn transform(&mut self, t: usize, parent: Option<&DMat4>) {
         let node = &self.scene.transforms[t];
         let rm = rotate(node.rotation_angle, node.rotation_axis);
@@ -151,7 +141,6 @@ impl Preparer<'_> {
         }
     }
 
-    /// `SGSHAPE::Prepare`: a shape without a valid face set gives no mesh.
     fn shape(&mut self, s: usize, transform: &DMat4) {
         let scene = self.scene;
         let shape = &scene.shapes[s];
@@ -197,8 +186,6 @@ impl Preparer<'_> {
     }
 }
 
-/// `SGFACESET::validate`: coordinates, normals and indices, at least 3 coordinates, whole triangles, indices in range,
-/// one normal per coordinate.
 fn validate(scene: &Scene, f: usize) -> bool {
     let face_set = &scene.face_sets[f];
     let (Some(coords), Some(normals), Some(indices)) = (face_set.coords, face_set.normals, face_set.coord_index) else {
@@ -216,8 +203,6 @@ fn validate(scene: &Scene, f: usize) -> bool {
 }
 
 impl Scene {
-    /// `S3D::GetModel`: the meshes of every shape under the top transform, with their materials. `None` when no shape
-    /// gives a mesh.
     pub fn get_model(&self) -> Option<S3dModel> {
         if self.transforms.is_empty() {
             return None;

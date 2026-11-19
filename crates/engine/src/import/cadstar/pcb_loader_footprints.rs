@@ -32,13 +32,11 @@ use super::pcb_parser::{LayerType, PadShapeType};
 
 const RECT_CHAMFER_ALL: i32 = 15;
 
-/// `FOOTPRINT::SetPosition`.
 pub(super) fn set_footprint_position(footprint: &mut Footprint, pos: V2) {
     let delta = pos - footprint.pos;
     move_footprint(footprint, delta);
 }
 
-/// `FOOTPRINT::SetOrientation`.
 pub(super) fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle, max_error: i32) {
     let change = angle - footprint.orient;
     footprint.orient = angle;
@@ -68,7 +66,6 @@ fn mirror_chain_y(chain: &mut LineChain, centre_y: i32) {
     }
 }
 
-/// `ZONE::Flip( aCentre, FLIP_DIRECTION::TOP_BOTTOM )`.
 fn flip_zone(board: &Board, zone: &mut Zone, centre: V2) {
     for chain in zone.outline.iter_mut() {
         mirror_chain_y(chain, centre.y);
@@ -87,7 +84,6 @@ fn flip_zone(board: &Board, zone: &mut Zone, centre: V2) {
     zone.set_layer_set(flipped);
 }
 
-/// `FOOTPRINT::Flip( aCentre, FLIP_DIRECTION::LEFT_RIGHT )` about the footprint position.
 fn flip_footprint_left_right(board: &Board, footprint: &mut Footprint) {
     flip_footprint(board, footprint);
     let centre = footprint.pos;
@@ -100,7 +96,6 @@ fn flip_footprint_left_right(board: &Board, footprint: &mut Footprint) {
     set_footprint_orientation(footprint, new_orientation, board.design.max_error);
 }
 
-/// `FOOTPRINT::Duplicate`: the copy and its children get new uuids.
 fn duplicate_footprint(footprint: &Footprint) -> Footprint {
     let mut copy = footprint.clone();
     copy.uuid = Kiid::random();
@@ -121,7 +116,6 @@ fn duplicate_footprint(footprint: &Footprint) -> Footprint {
     copy
 }
 
-/// `FOOTPRINT::GetBoundingBox( false )` of a footprint whose drawings are shapes.
 fn footprint_bbox_without_text(footprint: &Footprint, max_error: i32) -> Box2I {
     let mut bbox = Box2I::new(footprint.pos, V2L::new(0, 0));
     bbox.inflate_by(mm_to_iu(0.25));
@@ -146,7 +140,6 @@ fn footprint_bbox_without_text(footprint: &Footprint, max_error: i32) -> Box2I {
     bbox
 }
 
-/// `FOOTPRINT::AutoPositionFields`.
 fn auto_position_fields(footprint: &mut Footprint, max_error: i32) {
     let mut bbox = footprint_bbox_without_text(footprint, max_error);
     bbox.inflate_by(mm_to_iu(0.2));
@@ -176,7 +169,6 @@ fn add_user_field(footprint: &mut Footprint, name: &str, value: &str) -> usize {
     footprint.fields.len() - 1
 }
 
-/// `getPadReference`: the index into the footprint's pads.
 fn get_pad_reference(footprint: &Footprint, cadstar_pad_id: i64) -> Result<usize> {
     let index = (cadstar_pad_id - 1) as usize;
     if index >= footprint.pads.len() {
@@ -186,7 +178,6 @@ fn get_pad_reference(footprint: &Footprint, cadstar_pad_id: i64) -> Result<usize
 }
 
 impl CadstarPcbArchiveLoader {
-    /// `loadComponentLibrary`.
     pub(super) fn load_component_library(&mut self) -> Result<()> {
         for (key, component) in self.a.library.component_definitions.clone() {
             let component_layer = if let Some(first) = component.base.figures.values().next() {
@@ -328,7 +319,6 @@ impl CadstarPcbArchiveLoader {
         }
     }
 
-    /// `getKiCadPad`.
     fn get_kicad_pad(&mut self, cadstar_pad: &ComponentPad, parent: &Footprint) -> Pad {
         let mut cs_padcode = self.get_pad_code(&cadstar_pad.pad_code_id);
         let mut error_msg = String::new();
@@ -514,7 +504,6 @@ impl CadstarPcbArchiveLoader {
         pad
     }
 
-    /// `loadComponents`.
     pub(super) fn load_components(&mut self) -> Result<()> {
         for comp in self.a.layout.components.values().cloned().collect::<Vec<_>>() {
             if !comp.variant_id.is_empty() && comp.variant_parent_component_id != comp.id {
@@ -585,7 +574,6 @@ impl CadstarPcbArchiveLoader {
         Ok(())
     }
 
-    /// `loadComponentAttributes`.
     fn load_component_attributes(&mut self, component: &super::pcb_layout::Component, footprint: &mut Footprint) {
         for attrval in component.attribute_values.values() {
             if attrval.has_location {
@@ -606,7 +594,6 @@ impl CadstarPcbArchiveLoader {
         }
     }
 
-    /// `addAttribute`.
     fn add_attribute(&mut self, attr_loc: &AttributeLocation, attribute_id: &str, footprint: &mut Footprint, attribute_value: &str) {
         let index = if attribute_id == COMPONENT_NAME_ATTRID {
             footprint.fields.iter().position(|f| f.id == FieldId::Reference).expect("mandatory fields exist")
@@ -659,7 +646,6 @@ impl CadstarPcbArchiveLoader {
     }
 }
 
-/// `PAD::AddPrimitivePoly( aLayer, aPoly, 0, true )`.
 fn add_primitive_poly(pad: &mut Pad, poly: &ShapePolySet) {
     let mut poly_no_hole = poly.clone();
     if poly_no_hole.has_holes() {

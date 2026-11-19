@@ -11,8 +11,6 @@ use super::common::{ERR_ARGS, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN, EXIT_OK};
 
 const USAGE: &str = "usage: kelvin api serve <file.kicad_pro|.kicad_pcb|.kicad_sch> [--socket <path>]";
 
-/// `kelvin api serve <file> [--socket <path>]`: opens the file and answers API requests until the process ends. The
-/// socket defaults to KiCad's: `api.sock` in the directory `kicad` of the temporary directory.
 pub fn run(args: &[String]) -> i32 {
     let mut file: Option<PathBuf> = None;
     let mut socket: Option<PathBuf> = None;

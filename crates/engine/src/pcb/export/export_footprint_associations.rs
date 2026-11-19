@@ -7,7 +7,6 @@ use crate::pcb::board::Board;
 
 use super::DateTime;
 
-/// `RecreateCmpFile`: writes the footprint association file of `board` to `full_cmp_file_name`.
 pub fn recreate_cmp_file(board: &Board, full_cmp_file_name: &Path) -> std::io::Result<()> {
     std::fs::write(full_cmp_file_name, cmp_file_text(board, &DateTime::now()))
 }

@@ -13,18 +13,15 @@ use super::pattern::SearchTerm;
 use super::tables::LibraryRow;
 use super::{FileStamp, LibraryError};
 
-/// A symbol library that has been read: the file's symbols, and one summary per symbol in natural name order.
 #[derive(Debug)]
 pub struct SymbolLibrary {
     pub nickname: String,
     pub stamp: FileStamp,
     pub lib: SymbolLib,
     pub infos: Vec<SymbolInfo>,
-    /// The search terms of each entry of `infos`, in the same order.
     pub terms: Vec<Vec<SearchTerm>>,
 }
 
-/// What a chooser shows for one symbol. A derived symbol shows what it inherits.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SymbolInfo {
     pub name: String,
@@ -58,7 +55,6 @@ pub struct PinInfo {
     pub alternates: Vec<String>,
 }
 
-/// The detail of one symbol: `library.item` for a symbol.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SymbolDetail {
     #[serde(flatten)]
@@ -111,8 +107,6 @@ impl SymbolLibrary {
         self.lib.symbol(name).ok_or_else(|| LibraryError::NoSuchItem { library: self.nickname.clone(), name: name.to_string() })
     }
 
-    /// The symbol with its parents' drawing, fields, keywords and filters merged in (`LIB_SYMBOL::Flatten`), with the
-    /// library nickname in its identifier.
     pub fn flattened(&self, name: &str) -> Result<LibSymbol, LibraryError> {
         let mut flat = flatten(&self.lib, self.symbol(name)?);
         flat.lib_id.lib_nickname = self.nickname.clone();
@@ -177,14 +171,11 @@ fn field_text(symbol: &LibSymbol, id: FieldId) -> String {
     symbol.field(id).map(|field| field.text.text.clone()).unwrap_or_default()
 }
 
-/// `LIB_SYMBOL::cacheShownDescription`: the symbol's own description, else its root's.
 fn shown_description(lib: &SymbolLib, symbol: &LibSymbol) -> String {
     let own = field_text(symbol, FieldId::Description);
     if own.is_empty() && symbol.is_derived { field_text(lib.root(symbol), FieldId::Description) } else { own }
 }
 
-/// `LIB_SYMBOL::cachePinCount`: the pins of every unit in the first body style, a stacked pin counted once for each
-/// number it stands for.
 fn pin_count(flat: &LibSymbol) -> usize {
     flat.items
         .iter()
@@ -198,7 +189,6 @@ fn pin_count(flat: &LibSymbol) -> usize {
         .sum()
 }
 
-/// `LIB_SYMBOL::cacheSearchTerms`, and the chooser's Description column, which counts as a term of weight 4.
 fn search_terms(nickname: &str, lib: &SymbolLib, symbol: &LibSymbol) -> Vec<SearchTerm> {
     let mut terms = vec![
         SearchTerm::new(nickname, 4, false),

@@ -5,7 +5,6 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// A wall-clock time in the local time zone, as `wxDateTime` holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LocalTime {
     pub year: i32,
@@ -21,12 +20,10 @@ impl LocalTime {
         local_time(SystemTime::now())
     }
 
-    /// `wxDateTime::Format( "%Y-%m-%d_%H%M%S" )`, the name stamp of a backup archive.
     pub fn backup_stamp(&self) -> String {
         format!("{:04}-{:02}-{:02}_{:02}{:02}{:02}", self.year, self.month, self.day, self.hour, self.minute, self.second)
     }
 
-    /// `wxDateTime::ParseFormat( text, "%Y-%m-%d_%H%M%S" )`: the whole text must match.
     pub fn parse_backup_stamp(text: &str) -> Option<LocalTime> {
         let b = text.as_bytes();
         if b.len() != 17 || b[4] != b'-' || b[7] != b'-' || b[10] != b'_' {
@@ -53,8 +50,6 @@ impl LocalTime {
         valid.then_some(time)
     }
 
-    /// Seconds since 1970 as if the local time were UTC: differences between two local times are exact within a day
-    /// without a daylight-saving change, which is what `wxTimeSpan` and `GetTicks` compare in a backup folder.
     pub fn ticks(&self) -> i64 {
         days_from_civil(self.year, self.month, self.day) * 86_400 + i64::from(self.hour * 3600 + self.minute * 60 + self.second)
     }
@@ -63,7 +58,6 @@ impl LocalTime {
         (self.year, self.month, self.day) == (other.year, other.month, other.day)
     }
 
-    /// The MS-DOS date and time of a zip entry, as `wxDateTime::GetAsDOS` writes them.
     pub fn as_dos(&self) -> (u16, u16) {
         let year = (self.year - 1980).clamp(0, 127) as u16;
         let date = (year << 9) | ((self.month as u16) << 5) | self.day as u16;
@@ -132,7 +126,6 @@ fn unix_seconds(time: SystemTime) -> i64 {
     }
 }
 
-/// The seconds that local time is ahead of UTC now.
 pub fn local_offset() -> i64 {
     let now = SystemTime::now();
     local_time(now).ticks() - unix_seconds(now)
@@ -200,7 +193,6 @@ mod sys {
     }
 }
 
-/// The local wall-clock time of `time`, as `wxDateTime` converts it.
 #[cfg(windows)]
 pub fn local_time(time: SystemTime) -> LocalTime {
     let u = utc(unix_seconds(time));
@@ -250,13 +242,11 @@ pub fn local_time(time: SystemTime) -> LocalTime {
     }
 }
 
-/// `wxGetUserId()`: the login name.
 pub fn user_id() -> String {
     let name = if cfg!(windows) { "USERNAME" } else { "USER" };
     std::env::var(name).unwrap_or_default()
 }
 
-/// `wxGetHostName()`: the computer name, without a domain.
 #[cfg(windows)]
 pub fn host_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_default()
@@ -274,7 +264,6 @@ pub fn host_name() -> String {
     name.split('.').next().unwrap_or_default().to_string()
 }
 
-/// `KIPLATFORM::ENV::GetDocumentsPath()`.
 #[cfg(windows)]
 pub fn documents_dir() -> Option<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
@@ -305,7 +294,6 @@ pub fn documents_dir() -> Option<PathBuf> {
     Some(configured.map(PathBuf::from).unwrap_or_else(|| home.join("Documents")))
 }
 
-/// `KIPLATFORM::IO::IsFileHidden`, which is also the hidden test of `wxDir` without `wxDIR_HIDDEN`.
 #[cfg(windows)]
 pub fn is_hidden(path: &Path) -> bool {
     use std::os::windows::ffi::OsStrExt;
@@ -320,7 +308,6 @@ pub fn is_hidden(path: &Path) -> bool {
     path.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.'))
 }
 
-/// `PATHS::getUserDocumentPath`: `KICAD_DOCUMENTS_HOME` or the documents folder, then `KiCad/10.0`.
 pub fn user_document_path() -> Option<PathBuf> {
     let base = match std::env::var_os("KICAD_DOCUMENTS_HOME") {
         Some(home) => PathBuf::from(home),
@@ -329,18 +316,14 @@ pub fn user_document_path() -> Option<PathBuf> {
     Some(base.join("KiCad").join(format!("{}.0", super::env_vars::KICAD_MAJOR_VERSION)))
 }
 
-/// `PATHS::GetUserTemplatesPath()`.
 pub fn user_templates_path() -> Option<PathBuf> {
     Some(user_document_path()?.join("template"))
 }
 
-/// `PATHS::GetDefaultUserProjectsPath()`.
 pub fn default_user_projects_path() -> Option<PathBuf> {
     Some(user_document_path()?.join("projects"))
 }
 
-/// The entries of a directory as `wxDir::GetFirst` and `GetNext` list them without `wxDIR_HIDDEN`: hidden entries
-/// left out, in name order (the order NTFS and most Unix file systems give).
 pub fn dir_entries(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).filter(|path| !is_hidden(path)).collect();

@@ -70,7 +70,6 @@ pub(super) const PLACE_AS_SHEET: CommandDef = CommandDef {
     run: place_as_sheet,
 };
 
-/// A sheet path of the hierarchy: its screen, and the sheet item that ends it when the path is below a top-level sheet.
 struct SheetTarget {
     screen: usize,
     sheet: Option<Sheet>,
@@ -99,7 +98,6 @@ fn screen_file_stem(design: &Design, screen: usize) -> String {
     file_stem(&design.schematic().screens[screen].file.to_string_lossy())
 }
 
-/// The fields of the sheet that a block keeps: all but the sheet name and file.
 fn sheet_fields(sheet: Option<&Sheet>) -> Vec<(String, String)> {
     let Some(sheet) = sheet else { return Vec::new() };
     sheet
@@ -117,7 +115,6 @@ fn refuse_nested(design: &Design, screen: usize) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `saveSchematicFile` of a sheet of the hierarchy.
 fn sheet_text(design: &Design, screen: usize) -> String {
     let schematic = design.schematic();
     write_screen(&schematic.screens[screen].screen, &schematic.save_context(screen))
@@ -128,7 +125,6 @@ fn save_sheet_command(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     save_sheet(commit, args, &target)
 }
 
-/// `SCH_EDIT_FRAME::SaveSheetAsDesignBlock`.
 fn save_sheet(commit: &mut Commit, args: &Args, target: &SheetTarget) -> Result<(), CommandError> {
     let library = args.text("library");
     if library.is_empty() {
@@ -155,7 +151,6 @@ fn update_from_sheet_command(commit: &mut Commit, args: &Args) -> Result<(), Com
     update_from_sheet(commit, &id, &target, Some(args), args.bool("overwrite"))
 }
 
-/// The block of `aLibId`, which must exist, for an update.
 fn existing_block(commit: &Commit, id: &LibId) -> Result<DesignBlock, CommandError> {
     let libraries = libraries_of(commit);
     let library = libraries.find(&id.lib_nickname).map_err(refused)?;
@@ -172,7 +167,6 @@ fn check_schematic_overwrite(block: &DesignBlock, overwrite: bool) -> Result<(),
     Ok(())
 }
 
-/// `SCH_EDIT_FRAME::UpdateDesignBlockFromSheet`. The dialog keeps the name.
 fn update_from_sheet(commit: &mut Commit, id: &LibId, target: &SheetTarget, args: Option<&Args>, overwrite: bool) -> Result<(), CommandError> {
     let mut block = existing_block(commit, id)?;
     refuse_nested(commit.design(), target.screen)?;
@@ -202,7 +196,6 @@ fn group_of(design: &Design, doc: DocId, id: Kiid) -> Option<Group> {
     }
 }
 
-/// The path that shows the document first: the current sheet of the commands.
 fn ordinal_path(design: &Design, doc: DocId) -> Result<KiidPath, CommandError> {
     let DocId::Screen(screen) = doc else { unreachable!("a schematic document") };
     design
@@ -214,7 +207,6 @@ fn ordinal_path(design: &Design, doc: DocId) -> Result<KiidPath, CommandError> {
         .ok_or_else(|| CommandError::Refused("the document is not in the sheet hierarchy".to_string()))
 }
 
-/// The sheet case of the selection commands: one sheet is saved as a sheet, more items with a sheet are refused.
 fn selected_sheet(design: &Design, doc: DocId, ids: &[Kiid]) -> Result<Option<SheetTarget>, CommandError> {
     let mut sheets = Vec::new();
     for &id in ids {
@@ -233,8 +225,6 @@ fn selected_sheet(design: &Design, doc: DocId, ids: &[Kiid]) -> Result<Option<Sh
     sheet_target(design, &path.as_string()).map(Some)
 }
 
-/// A screen of copies of the items, as the selection commands fill `tempScreen`: a group brings every item below it,
-/// each item once, and each symbol its cached library symbol.
 fn block_screen(design: &Design, doc: DocId, ids: &[Kiid]) -> Result<Screen, CommandError> {
     let mut screen = Screen::new();
     let mut seen = BTreeSet::new();
@@ -258,7 +248,6 @@ fn block_screen(design: &Design, doc: DocId, ids: &[Kiid]) -> Result<Screen, Com
     Ok(screen)
 }
 
-/// `saveSchematicFile` of the temporary sheet: no ordinal path, no root instance, no embedded files.
 fn block_screen_text(design: &Design, screen: &Screen) -> String {
     let schematic = design.schematic();
     let ctx = SaveContext {
@@ -273,7 +262,6 @@ fn block_screen_text(design: &Design, screen: &Screen) -> String {
     write_screen(screen, &ctx)
 }
 
-/// Takes the item out of its group, as `EDA_GROUP::AddItem` does before it adds the item to another group.
 fn leave_group(commit: &mut Commit, doc: DocId, id: Kiid) -> Result<(), CommandError> {
     if let Some(existing) = commit.design().parent_group(doc, id) {
         commit.modify(doc, existing, |item| {
@@ -285,7 +273,6 @@ fn leave_group(commit: &mut Commit, doc: DocId, id: Kiid) -> Result<(), CommandE
     Ok(())
 }
 
-/// The "Group Items" step after a save: the items in a new group named after the block and linked to it.
 fn group_items(commit: &mut Commit, doc: DocId, ids: &[Kiid], id: &LibId) -> Result<(), CommandError> {
     let mut members = Vec::new();
     for &member in ids {
@@ -309,7 +296,6 @@ fn set_link(commit: &mut Commit, doc: DocId, group: Kiid, id: &LibId) -> Result<
     })
 }
 
-/// `SCH_EDIT_FRAME::SaveSelectionAsDesignBlock`.
 pub(super) fn save_selection(commit: &mut Commit, args: &Args, doc: DocId) -> Result<(), CommandError> {
     let ids = args.ids("ids").to_vec();
     let design = commit.design();
@@ -338,7 +324,6 @@ pub(super) fn save_selection(commit: &mut Commit, args: &Args, doc: DocId) -> Re
     }
 }
 
-/// `SCH_EDIT_FRAME::UpdateDesignBlockFromSelection`.
 pub(super) fn update_from_selection(commit: &mut Commit, id: &LibId, doc: DocId, ids: &[Kiid], overwrite: bool) -> Result<(), CommandError> {
     if ids.is_empty() {
         return Err(CommandError::Refused("Please select some items to save as a design block.".to_string()));
@@ -393,7 +378,6 @@ pub(super) fn update_from_selection(commit: &mut Commit, id: &LibId, doc: DocId,
     Ok(())
 }
 
-/// The names of the groups on a screen.
 pub(in crate::core) fn group_names(design: &Design, doc: DocId) -> BTreeSet<String> {
     design
         .screen(doc)
@@ -406,7 +390,6 @@ pub(in crate::core) fn group_names(design: &Design, doc: DocId) -> BTreeSet<Stri
         .collect()
 }
 
-/// `UniqueGroupName` against the group names of the screen.
 pub(in crate::core) fn unique_group_name(existing: &BTreeSet<String>, base: &str) -> String {
     if !existing.contains(base) {
         return base.to_string();
@@ -414,7 +397,6 @@ pub(in crate::core) fn unique_group_name(existing: &BTreeSet<String>, base: &str
     (1..).map(|n| format!("{base}{n}")).find(|candidate| !existing.contains(candidate)).expect("an unused name")
 }
 
-/// `SCH_DRAWING_TOOLS::ImportSheet` for a design block placed as its contents.
 pub(super) fn place(commit: &mut Commit, block: &DesignBlock, placement: &Placement) -> Result<(), CommandError> {
     let Some(file) = block.schematic_file.clone().filter(|file| file.is_file()) else {
         return Err(CommandError::Refused("Design block has no schematic to place.".to_string()));
@@ -422,8 +404,6 @@ pub(super) fn place(commit: &mut Commit, block: &DesignBlock, placement: &Placem
     sch_import::place_contents(commit, &file, placement, Source::Block(&block.lib_id))
 }
 
-/// `UniqueSheetName`: the base name, else the base name with the first number that no sheet of the screen uses, in
-/// any case.
 fn unique_sheet_name(design: &Design, doc: DocId, base: &str) -> String {
     let existing: BTreeSet<String> = design.screen(doc).sheets().map(|sheet| sheet.name().to_lowercase()).collect();
     if !existing.contains(&base.to_lowercase()) {
@@ -432,8 +412,6 @@ fn unique_sheet_name(design: &Design, doc: DocId, base: &str) -> String {
     (1..).map(|n| format!("{base}{n}")).find(|candidate| !existing.contains(&candidate.to_lowercase())).expect("an unused name")
 }
 
-/// `SCH_DRAWING_TOOLS::DrawSheet` for `drawSheetFromDesignBlock`: `ChangeSheetFile` copies the block's schematic to
-/// the sheet's file and `LoadSheetFromFile` loads it as the sheet's screen.
 fn place_as_sheet(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = parse_block_id(args, "block")?;
     let block = super::linked_block(commit, &id)?;

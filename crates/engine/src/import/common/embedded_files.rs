@@ -6,7 +6,6 @@ const EMBEDDED_FILES_SEED: u32 = 0xABBA2345;
 const ZSTD_LEVEL: i32 = 15;
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/// `EMBEDDED_FILES::CompressAndEncode`: the zstd data in base64, and the checksum of the plain data.
 pub fn compress_and_encode(data: &[u8]) -> (String, String) {
     let mut compressed = vec![0u8; zstd_safe::compress_bound(data.len())];
     let size = zstd_safe::compress(&mut compressed[..], data, ZSTD_LEVEL).expect("the buffer holds the compress bound");
@@ -16,7 +15,6 @@ pub fn compress_and_encode(data: &[u8]) -> (String, String) {
     (base64_encode(&compressed), hash.digest().to_string_hex())
 }
 
-/// `wxBase64Encode`: the standard alphabet with padding.
 fn base64_encode(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {

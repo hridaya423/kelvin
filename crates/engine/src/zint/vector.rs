@@ -12,7 +12,6 @@ pub struct Rect {
     pub height: f32,
 }
 
-/// `out_large_bar_height` without scaling.
 fn large_bar_height(symbol: &mut Symbol) -> f32 {
     let mut fixed_height = 0.0f32;
     let mut zero_count = 0;
@@ -32,7 +31,6 @@ fn large_bar_height(symbol: &mut Symbol) -> f32 {
     large_bar_height
 }
 
-/// `vector_reduce_rectangles`.
 fn reduce_rectangles(rects: &mut Vec<Rect>) {
     let mut i = 0;
     while i < rects.len() {
@@ -50,7 +48,6 @@ fn reduce_rectangles(rects: &mut Vec<Rect>) {
     }
 }
 
-/// `plot_vector`.
 pub fn plot_vector(symbol: &mut Symbol) -> Result<Vec<Rect>, ZintError> {
     if symbol.rows == 0 {
         return Err(error(697, "No rows"));

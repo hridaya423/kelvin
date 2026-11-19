@@ -251,7 +251,6 @@ impl Default for RouteVertex {
 }
 
 impl RouteVertex {
-    /// `ROUTE_VERTEX::Parse` on `siblings[start]`. Returns the index of the last node it consumed.
     pub fn parse(&mut self, siblings: &[XNode], start: usize, ctx: &mut ParserContext) -> Result<usize> {
         let first = &siblings[start];
         let mut prev = start;

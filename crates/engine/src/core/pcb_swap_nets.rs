@@ -76,7 +76,6 @@ fn pad_ref((footprint, pad): PadAt) -> ItemRef {
     ItemRef::Pad { footprint: footprint as u32, pad: pad as u32 }
 }
 
-/// `CONNECTIVITY_DATA::GetConnectedItems( aItem, 0 )`: the items of the item's net in the clusters that hold it.
 fn connected_items(data: &ConnectivityData, board: &Board, item: ItemRef) -> Result<Vec<ItemRef>, CommandError> {
     let list = &data.algo.list;
     if list.is_dirty() {
@@ -108,7 +107,6 @@ fn connected_items(data: &ConnectivityData, board: &Board, item: ItemRef) -> Res
     Ok(found)
 }
 
-/// `PromptConnectedPadDecision`, answered by `connected_pads`.
 fn include_connected_pads(args: &Args, board: &Board, pads: &[PadAt], title: &str) -> Result<bool, CommandError> {
     if pads.is_empty() {
         return Ok(true);
@@ -137,7 +135,6 @@ fn include_connected_pads(args: &Args, board: &Board, pads: &[PadAt], title: &st
     }
 }
 
-/// The shared part of both swaps: `moves` holds each swapped pad with its old and new net, in KiCad's order.
 fn swap_nets(commit: &mut Commit, args: &Args, title: &str, moves: &[(PadAt, i32, i32)]) -> Result<(), CommandError> {
     let board = board(commit)?;
     let data = commit.design().connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
@@ -194,7 +191,6 @@ fn swap_nets(commit: &mut Commit, args: &Args, title: &str, moves: &[(PadAt, i32
     Ok(())
 }
 
-/// `EDIT_TOOL::SwapPadNets`.
 fn swap_pad_nets(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board = board(commit)?;
     let pads = args.ids("ids").iter().map(|&id| find_pad(board, id)).collect::<Result<Vec<PadAt>, _>>()?;
@@ -214,12 +210,10 @@ fn gate_error(message: &str) -> CommandError {
     CommandError::Refused(message.to_string())
 }
 
-/// `FOOTPRINT::FindPadByNumber`.
 fn find_pad_by_number(footprint: &Footprint, number: &str) -> Option<usize> {
     footprint.pads.iter().position(|pad| pad.number == number)
 }
 
-/// `EDIT_TOOL::SwapGateNets`.
 fn swap_gate_nets(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board = board(commit)?;
     let one_footprint = "Gate swapping must be performed on pads within one multi-gate footprint.";

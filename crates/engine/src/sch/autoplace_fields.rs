@@ -11,15 +11,12 @@ use super::format::mils_to_iu;
 use super::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation};
 use super::symbol::{SYM_MIRROR_X, SYM_ORIENT_0, SYM_ORIENT_90, SYM_ORIENT_180, SYM_ORIENT_270, Symbol};
 
-/// `AUTOPLACE_ALGO`: `Auto` after an edit, `Manual` for the Autoplace Fields action, which also avoids collisions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutoplaceAlgo {
     Auto,
     Manual,
 }
 
-/// A screen item as the autoplacer sees it: the box that the R-tree holds, the box that a collision test uses (a
-/// symbol's body and pins), a wire or line's ends, and a symbol's visible fields, which collide as items of their own.
 #[derive(Debug, Clone)]
 pub struct ScreenItemBox {
     pub bbox: Box2I,
@@ -107,7 +104,6 @@ struct Autoplacer<'a> {
 }
 
 impl<'a> Autoplacer<'a> {
-    /// `SCH_FIELD::GetBoundingBox` of a field with an untransformed angle.
     fn field_box(&self, symbol: &Symbol, field: &Field, angle: f64) -> Box2I {
         let mut field = field.clone();
         field.text.angle = angle;
@@ -253,7 +249,6 @@ impl<'a> Autoplacer<'a> {
         side
     }
 
-    /// `SCH_FIELD::IsHorizJustifyFlipped`.
     fn is_h_justify_flipped(&self, symbol: &Symbol, field: &Field) -> bool {
         let render_center = self.field_box(symbol, field, field.text.angle).centre();
         let pos = field.text.pos;
@@ -398,7 +393,6 @@ impl<'a> Autoplacer<'a> {
     }
 }
 
-/// The pins that `SCH_SYMBOL::GetPins` gives for a unit: every library pin of that unit or of all units.
 fn unit_pins(lib: Option<&LibSymbol>, unit: i32) -> Vec<&Pin> {
     let Some(lib) = lib else { return Vec::new() };
     lib.items
@@ -410,9 +404,6 @@ fn unit_pins(lib: Option<&LibSymbol>, unit: i32) -> Vec<&Pin> {
         .collect()
 }
 
-/// `SCH_SYMBOL::AutoplaceFields`. `shown` gives a field's shown text; `screen` holds the other items of the screen,
-/// which only the manual algorithm reads; `drawable_area` is the page inside the drawing sheet's margins. Field
-/// positions stay drawn positions, as the model keeps them.
 #[allow(clippy::too_many_arguments)]
 pub fn autoplace_fields(
     symbol: &mut Symbol,

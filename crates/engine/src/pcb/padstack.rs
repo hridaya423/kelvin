@@ -110,7 +110,6 @@ pub struct CopperLayerProps {
     pub custom_shapes: Vec<Primitive>,
 }
 
-/// A custom pad primitive; `proxy` marks a number box or a thermal spoke template.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Primitive {
     pub shape: Shape,
@@ -202,7 +201,6 @@ impl Padstack {
         self.unconnected_layer_mode = if keep { UnconnectedLayerMode::RemoveExceptStartAndEnd } else { UnconnectedLayerMode::RemoveAll };
     }
 
-    /// `PADSTACK::CopperLayer`, the non-const form that creates a missing entry.
     pub fn copper_layer_mut(&mut self, layer: PcbLayerId) -> &mut CopperLayerProps {
         let key = match self.mode {
             PadstackMode::Normal => F_CU,
@@ -214,7 +212,6 @@ impl Padstack {
         self.copper_props.entry(key).or_default()
     }
 
-    /// `PADSTACK::CopperLayer`, the const form with its fallbacks.
     pub fn copper_layer(&self, layer: PcbLayerId) -> &CopperLayerProps {
         let props = &self.copper_props;
         match self.mode {
@@ -251,24 +248,20 @@ impl Padstack {
         }
     }
 
-    /// `PADSTACK::SetSize`.
     pub fn set_size(&mut self, size: V2, layer: PcbLayerId) {
         self.copper_layer_mut(layer).shape.size = V2 { x: size.x.max(0), y: size.y.max(0) };
     }
 
-    /// `PADSTACK::ThermalSpokeAngle`.
     pub fn thermal_spoke_angle(&self, layer: PcbLayerId) -> EdaAngle {
         let props = self.copper_layer(layer);
         props.thermal_spoke_angle.unwrap_or_else(|| default_thermal_spoke_angle_for_shape(props.shape.shape))
     }
 
-    /// `PADSTACK::SetThermalSpokeAngle`.
     pub fn set_thermal_spoke_angle(&mut self, angle: EdaAngle, layer: PcbLayerId) {
         self.copper_layer_mut(layer).thermal_spoke_angle = Some(angle);
     }
 }
 
-/// `PADSTACK::DefaultThermalSpokeAngleForShape`.
 pub fn default_thermal_spoke_angle_for_shape(shape: PadShape) -> EdaAngle {
     match shape {
         PadShape::Oval | PadShape::Rectangle | PadShape::RoundRect | PadShape::ChamferedRect => ANGLE_90,
@@ -322,7 +315,6 @@ impl Default for Teardrop {
 }
 
 impl Parser<'_> {
-    /// `parseTEARDROP_PARAMETERS`: the current token is `teardrops`.
     pub fn parse_teardrop_parameters(&mut self, td: &mut Teardrop) -> Result<()> {
         td.enabled = false;
         td.allow_two_tracks = false;
@@ -367,7 +359,6 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// `parseFrontBackOptBool`.
     pub fn parse_front_back_opt_bool(&mut self, allow_legacy: bool) -> Result<(Option<bool>, Option<bool>)> {
         let mut tok = self.next()?;
         let (mut front, mut back) = (None, None);

@@ -51,7 +51,6 @@ fn to_v2i(v: V2D) -> V2 {
     V2::new(clamp_to_i32(v.x), clamp_to_i32(v.y))
 }
 
-/// The text placement that `PSLIKE_PLOTTER::computeTextParameters` returns.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextParameters {
     pub widening_factor: f64,
@@ -59,7 +58,6 @@ pub struct TextParameters {
     pub height_factor: f64,
 }
 
-/// `PSLIKE_PLOTTER::computeTextParameters`.
 #[allow(clippy::too_many_arguments)]
 pub fn compute_text_parameters(
     base: &PlotterBase,
@@ -107,7 +105,6 @@ pub struct PsPlotter {
     pub text_mode: PlotTextMode,
     pub plot_scale_adj_x: f64,
     pub plot_scale_adj_y: f64,
-    /// What `ctime( time( nullptr ) )` returns, with its line feed.
     pub creation_date: String,
 }
 
@@ -458,7 +455,6 @@ impl Plotter for PsPlotter {
     }
 }
 
-/// `ctime()`: `Www Mmm dd hh:mm:ss yyyy` and a line feed, for seconds since 1970 in UTC.
 pub fn ctime(seconds: i64) -> String {
     const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

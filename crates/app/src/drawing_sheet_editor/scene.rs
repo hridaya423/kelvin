@@ -42,7 +42,6 @@ pub fn look(s: &State) -> DsLook {
     }
 }
 
-/// Selected items draw bright and the rest dims, as the schematic view draws a selection.
 pub fn emphasize(s: &mut State) {
     let Some(ed) = s.ds.as_ref() else { return };
     let scene = &mut s.canvases[SHEET].scene;

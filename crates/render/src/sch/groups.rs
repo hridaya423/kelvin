@@ -15,9 +15,7 @@ use super::inputs::ItemState;
 use super::painter::{ColorKey, Painter};
 use super::text::stroke_text;
 
-/// `RENDER_SETTINGS::m_outlineWidth`.
 const OUTLINE_WIDTH: f64 = 1.0;
-/// The point size of the group name, in mils.
 const NAME_POINT_SIZE: i32 = 12;
 
 impl Painter<'_> {

@@ -7,7 +7,6 @@ use serde_json::Value;
 use super::base::to_c_double;
 use super::IoError;
 
-/// `EASYEDA::DOC_TYPE`. A number without a name stays as it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DocType {
     Unknown,
@@ -34,7 +33,6 @@ impl DocType {
         }
     }
 
-    /// `from_json( json, DOC_TYPE& )`: `None` when the value is neither a string nor a number.
     fn from_json(json: &Value) -> Option<DocType> {
         match json {
             Value::String(text) => Some(DocType::from_int(wx_to_int(text).unwrap_or(0))),
@@ -44,7 +42,6 @@ impl DocType {
     }
 }
 
-/// `wxString::ToInt` in base 10.
 fn wx_to_int(text: &str) -> Option<i64> {
     let trimmed = text.trim_start();
     let value = trimmed.parse::<i64>().ok()?;
@@ -55,24 +52,20 @@ fn type_error(what: &str) -> IoError {
     IoError(format!("[json.exception.type_error.302] type must be {what}"))
 }
 
-/// `get_to( wxString )`.
 pub fn json_string(json: &Value) -> Result<String, IoError> {
     json.as_str().map(str::to_string).ok_or_else(|| type_error("string"))
 }
 
-/// `get_to( std::map<wxString, wxString> )`.
 pub fn json_string_map(json: &Value) -> Result<BTreeMap<String, String>, IoError> {
     let Value::Object(map) = json else { return Err(type_error("object")) };
     map.iter().map(|(key, value)| Ok((key.clone(), json_string(value)?))).collect()
 }
 
-/// `get_to( wxArrayString )`.
 pub fn json_string_array(json: &Value) -> Result<Vec<String>, IoError> {
     let Value::Array(items) = json else { return Err(type_error("array")) };
     items.iter().map(json_string).collect()
 }
 
-/// `PARSE_TO_DOUBLE`.
 fn parse_to_double(json: &Value, name: &str, default: f64, current: f64) -> f64 {
     match json.get(name) {
         None => default,
@@ -82,7 +75,6 @@ fn parse_to_double(json: &Value, name: &str, default: f64, current: f64) -> f64 
     }
 }
 
-/// `EASYEDA::HEAD`.
 #[derive(Debug, Clone)]
 pub struct Head {
     pub doc_type: DocType,
@@ -134,7 +126,6 @@ impl Head {
     }
 }
 
-/// `EASYEDA::DOCUMENT`.
 #[derive(Debug, Clone, Default)]
 pub struct Document {
     pub doc_type: Option<DocType>,
@@ -170,8 +161,6 @@ impl Document {
     }
 }
 
-/// `PARSE_VALUE` of a `std::optional<std::map<wxString, wxString>>` member: KiCad's optional serializer reads null as
-/// no value.
 pub fn json_optional_string_map(json: Option<&Value>) -> Result<Option<BTreeMap<String, String>>, IoError> {
     match json {
         None | Some(Value::Null) => Ok(None),
@@ -179,12 +168,10 @@ pub fn json_optional_string_map(json: Option<&Value>) -> Result<Option<BTreeMap<
     }
 }
 
-/// `EASYEDA::DOCUMENT_SYM`.
 pub fn document_sym_c_para(json: &Value) -> Result<Option<BTreeMap<String, String>>, IoError> {
     json_optional_string_map(json.get("c_para"))
 }
 
-/// `EASYEDA::DOCUMENT_SCHEMATICS`.
 pub fn document_schematics(json: &Value) -> Result<Option<Vec<Document>>, IoError> {
     let Some(value) = json.get("schematics") else { return Ok(None) };
     let Value::Array(items) = value else { return Err(type_error("array")) };

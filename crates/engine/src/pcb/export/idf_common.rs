@@ -39,7 +39,6 @@ pub fn calc_angle_rad(start: &IdfPoint, end: &IdfPoint) -> f64 {
     (end.y - start.y).atan2(end.x - start.x)
 }
 
-/// `CalcAngleDeg`: truncated to ten thousandths of a degree.
 pub fn calc_angle_deg(start: &IdfPoint, end: &IdfPoint) -> f64 {
     let iang = (calc_angle_rad(start, end) / PI * 1_800_000.0) as i32;
     f64::from(iang) / 10_000.0
@@ -68,7 +67,6 @@ impl IdfSegment {
         IdfSegment { start_point: start, end_point: end, ..IdfSegment::default() }
     }
 
-    /// The arc constructor. From KiCad, `start` is the centre, `end` the arc start and `angle` the included angle.
     pub fn arc(start: IdfPoint, end: IdfPoint, angle: f64, from_kicad: bool) -> IdfSegment {
         let mut seg = IdfSegment::default();
         let diff = angle.abs() - 360.0;
@@ -192,8 +190,6 @@ impl IdfOutline {
         }
     }
 
-    /// `IDF_OUTLINE::push`: refuses a circle after a segment, a segment after a circle, and a segment that does not
-    /// start where the last one ends. KiCad prints the refusal to stderr and goes on.
     pub fn push(&mut self, item: IdfSegment) -> bool {
         if let Some(back) = self.outline.last() {
             if item.is_circle() || back.is_circle() || !item.matches_start(&back.end_point) {
@@ -214,9 +210,6 @@ impl IdfOutline {
     }
 }
 
-/// `IDF3::GetOutline`: takes from `lines` the loop that starts at the leftmost segment. A loop that does not close is
-/// closed by a line if it has two segments or starts with an arc; otherwise its segments are dropped and `outline` is
-/// left empty.
 pub fn get_outline(lines: &mut Vec<IdfSegment>, outline: &mut IdfOutline) {
     outline.clear();
     let mut idx = 0;
@@ -256,7 +249,6 @@ pub fn get_outline(lines: &mut Vec<IdfSegment>, outline: &mut IdfOutline) {
     }
 }
 
-/// `IDF3::CompareToken`: `input` in ASCII upper case equals `token`.
 pub fn compare_token(token: &str, input: &str) -> bool {
     input.to_ascii_uppercase() == token
 }
@@ -295,7 +287,6 @@ pub struct IdfDrillData {
 }
 
 impl IdfDrillData {
-    /// The ECAD-owned hole that the exporter makes; a diameter under 0.3 is written as 0.3.
     pub fn new(dia: f64, x: f64, y: f64, plating: Plating, ref_des: &str, hole_type: &str) -> IdfDrillData {
         let kref = match ref_des {
             "BOARD" => KeyRef::Board,

@@ -141,7 +141,6 @@ impl SymbolVariant {
 #[derive(Debug, Clone, Default)]
 pub struct SignalReferenceLink {
     pub base: AttributeLocation,
-    /// The numbers of the other sheets that hold the signal reference, separated by commas.
     pub text: String,
 }
 
@@ -194,10 +193,8 @@ impl PinNum {
 pub struct Symbol {
     pub id: String,
     pub symdef_id: String,
-    /// The sheet that holds the symbol.
     pub layer_id: String,
     pub origin: Point,
-    /// Not empty when the symbol is part of a group.
     pub group_id: String,
     pub reuse_block_ref: ReuseBlockRef,
     pub orient_angle: i64,
@@ -211,7 +208,6 @@ pub struct Symbol {
     pub has_part_ref: bool,
     pub part_ref: PartRef,
     pub part_name_visible: bool,
-    /// The gate of the part that the symbol represents.
     pub gate_id: String,
     pub is_symbol_variant: bool,
     pub symbol_variant: SymbolVariant,
@@ -219,11 +215,8 @@ pub struct Symbol {
     pub variant_parent_symbol_id: String,
     pub variant_id: String,
     pub terminal_attributes: BTreeMap<i64, TermAttr>,
-    /// KiCad's pin names.
     pub pin_labels: BTreeMap<i64, SymPinNameLabel>,
-    /// The pin identifiers of the PCB footprint: KiCad's pin numbers.
     pub pin_names: BTreeMap<i64, SymPinNameLabel>,
-    /// Only older files have pin numbers on the symbol.
     pub pin_numbers: BTreeMap<i64, PinNum>,
     pub attribute_values: BTreeMap<String, AttributeValue>,
 }
@@ -339,7 +332,6 @@ impl Symbol {
     }
 }
 
-/// `SIGLOC::Parse`: the location of a net or bus label.
 pub fn parse_sig_loc(label: &mut AttributeLocation, node: &XNode, ctx: &mut ParserContext) -> Result<()> {
     label.text_code_id = attr(node, 0)?;
     for c in &node.children {
@@ -357,7 +349,6 @@ pub fn parse_sig_loc(label: &mut AttributeLocation, node: &XNode, ctx: &mut Pars
 pub struct Bus {
     pub id: String,
     pub line_code_id: String,
-    /// The sheet that holds the bus.
     pub layer_id: String,
     pub shape: Shape,
     pub name: String,
@@ -393,7 +384,6 @@ impl Bus {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum BlockType {
-    /// The block refers to the sheet that holds it.
     #[default]
     Clone,
     Parent,
@@ -403,11 +393,8 @@ pub enum BlockType {
 #[derive(Debug, Clone, Default)]
 pub struct Block {
     pub id: String,
-    /// Tells whether the associated sheet is the parent, a child or the block's own sheet.
     pub type_: BlockType,
-    /// The sheet that holds the block.
     pub layer_id: String,
-    /// The linked parent or child sheet.
     pub assoc_layer_id: String,
     pub name: String,
     pub has_block_label: bool,
@@ -459,11 +446,9 @@ impl Block {
     }
 }
 
-/// `NET_SCH::JUNCTION_SCH`: a `JPT` node.
 #[derive(Debug, Clone, Default)]
 pub struct JunctionSch {
     pub base: Junction,
-    /// Usually a circle; the size can vary.
     pub terminal_code_id: String,
     pub has_net_label: bool,
     pub net_label: AttributeLocation,
@@ -489,10 +474,8 @@ impl JunctionSch {
     }
 }
 
-/// `NET_SCH::SYM_TERM`: a `TERM` node, a pin of a symbol.
 #[derive(Debug, Clone, Default)]
 pub struct SymTerm {
-    /// Starts with `P`.
     pub id: String,
     pub symbol_id: String,
     pub terminal_id: i64,
@@ -517,15 +500,11 @@ impl SymTerm {
     }
 }
 
-/// `NET_SCH::BUS_TERM`: a `BUSTERM` node, a connection to a bus.
 #[derive(Debug, Clone, Default)]
 pub struct BusTerm {
-    /// Starts with `BT`.
     pub id: String,
     pub bus_id: String,
-    /// The point on the bus.
     pub first_point: Point,
-    /// The start point of the wires.
     pub second_point: Point,
     pub has_net_label: bool,
     pub net_label: AttributeLocation,
@@ -561,10 +540,8 @@ impl BusTerm {
     }
 }
 
-/// `NET_SCH::BLOCK_TERM`: a `BLOCKTERM` node, a connection to a block.
 #[derive(Debug, Clone, Default)]
 pub struct BlockTerm {
-    /// Starts with `BLKT`.
     pub id: String,
     pub block_id: String,
     pub terminal_id: i64,
@@ -589,10 +566,8 @@ impl BlockTerm {
     }
 }
 
-/// `NET_SCH::DANGLER`: a `DANGLER` node, a dangling wire.
 #[derive(Debug, Clone, Default)]
 pub struct Dangler {
-    /// Starts with `D`.
     pub id: String,
     pub terminal_code_id: String,
     pub layer_id: String,
@@ -624,11 +599,9 @@ impl Dangler {
     }
 }
 
-/// `NET_SCH::CONNECTION_SCH`: a `CONN` node.
 #[derive(Debug, Clone, Default)]
 pub struct ConnectionSch {
     pub base: Connection,
-    /// The sheet that holds the connection.
     pub layer_id: String,
     pub path: Vec<Vertex>,
     pub connection_line_code: String,
@@ -709,7 +682,6 @@ impl NetSch {
     }
 }
 
-/// `CADSTAR_SCHEMATIC`: the `SCHEMATIC` section.
 #[derive(Debug, Clone, Default)]
 pub struct CadstarSchematic {
     pub groups: BTreeMap<String, Group>,

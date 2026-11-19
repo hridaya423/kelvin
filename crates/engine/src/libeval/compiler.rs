@@ -478,8 +478,6 @@ impl<F: EnvFamily> Compiler<F> {
         self.pos = 0;
     }
 
-    /// Returns false on a lexer or parser error. A code generation error is reported through the error status and the
-    /// callback, and still returns true, as in KiCad.
     pub fn compile(&mut self, source: &str, code: &mut super::vm::Ucode<F>, preflight: &mut super::vm::Context<'_, F>) -> bool {
         self.new_string(source);
 

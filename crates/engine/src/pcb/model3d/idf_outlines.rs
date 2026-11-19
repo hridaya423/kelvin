@@ -7,7 +7,6 @@ use std::fmt;
 
 use crate::pcb::export::idf_common::{compare_token, IdfOutline, IdfPoint, IdfSegment, IdfUnit, IDF_THOU_TO_MM, MIN_ANG};
 
-/// The message of the `IDF_ERROR` that stops a read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdfError(pub String);
 
@@ -25,7 +24,6 @@ enum CompType {
     Mech,
 }
 
-/// `IDF3_COMP_OUTLINE`: the height in mm and the loops, in mm.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompOutline {
     pub thickness: f64,
@@ -52,8 +50,6 @@ impl<'a> Lines<'a> {
         Lines { lines: text.split('\n').collect(), next: 0 }
     }
 
-    /// `FetchIDFLine` until it gives a line: a comment loses its `#`, and a blank line that is not a comment is
-    /// skipped. `None` at the end of the file.
     fn fetch(&mut self) -> Option<Fetched> {
         while self.next < self.lines.len() {
             let pos = self.next;
@@ -77,8 +73,6 @@ impl<'a> Lines<'a> {
     }
 }
 
-/// `GetIDFString`: the next word of `line` from `index`, or the text between the next pair of quotes. On failure
-/// `token` keeps its value, and an unterminated quote still sets `quoted`.
 fn get_idf_string(line: &str, token: &mut String, quoted: &mut bool, index: &mut usize) -> bool {
     let bytes = line.as_bytes();
     let len = bytes.len();
@@ -119,7 +113,6 @@ fn get_idf_string(line: &str, token: &mut String, quoted: &mut bool, index: &mut
     true
 }
 
-/// The end of the number at the start of `bytes` that `std::istream >> double` reads, or `None` without one.
 fn number_end(bytes: &[u8], fraction: bool) -> Option<usize> {
     let digits = |from: usize| bytes[from..].iter().take_while(|b| b.is_ascii_digit()).count();
     let mut end = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
@@ -173,8 +166,6 @@ fn field(line: &str, index: &mut usize, token: &mut String, quoted: &mut bool, n
     stream_double(token).ok_or_else(|| record(what))
 }
 
-/// `BOARD_OUTLINE::readOutlines` for a component outline, which holds a single loop with the index 0 or 1. The read
-/// stops before the `PROP` or `.END_` line that follows the loop.
 fn read_outlines(lines: &mut Lines, unit: IdfUnit) -> Result<Vec<IdfOutline>, IdfError> {
     let d_loc = 1e-5;
     let (mut closed, mut loop_idx, mut npts) = (false, -1, 0);
@@ -255,7 +246,6 @@ fn read_outlines(lines: &mut Lines, unit: IdfUnit) -> Result<Vec<IdfOutline>, Id
     Err(IdfError("problems reading file (premature end of outline)".to_owned()))
 }
 
-/// `IDF3_COMP_OUTLINE::readProperties`: `PROP` lines with unique names, up to the `.END_` line.
 fn read_properties(lines: &mut Lines) -> Result<(), IdfError> {
     let mut names = BTreeSet::new();
     let (mut token, mut quoted) = (String::new(), false);
@@ -292,7 +282,6 @@ fn read_properties(lines: &mut Lines) -> Result<(), IdfError> {
     Ok(())
 }
 
-/// `IDF3_COMP_OUTLINE::readData` from the header line on, for IDF version 3.
 fn read_data(lines: &mut Lines, header: &str) -> Result<CompOutline, IdfError> {
     let (mut token, mut quoted, mut idx) = (String::new(), false, 0);
     if !get_idf_string(header, &mut token, &mut quoted, &mut idx) {
@@ -356,8 +345,6 @@ fn read_data(lines: &mut Lines, header: &str) -> Result<CompOutline, IdfError> {
     }
 }
 
-/// `IDF3_BOARD::GetComponentOutline( aFullFileName )` on a new board: comment lines, then one `.ELECTRICAL` or
-/// `.MECHANICAL` section.
 pub fn read_component_outline(text: &str) -> Result<CompOutline, IdfError> {
     let mut lines = Lines::new(text);
     loop {

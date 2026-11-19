@@ -43,7 +43,7 @@ impl<'a> PadsSchSymbolBuilder<'a> {
     }
 
     fn to_kicad_units(&self, pads_value: f64) -> i32 {
-        mils_to_iu(pads_value)
+        mils_to_iu(pads_value as i32 as f64)
     }
 
     pub fn build_symbol(&self, symbol_def: &SymbolDef) -> LibSymbol {

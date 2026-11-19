@@ -230,8 +230,8 @@ impl RouterTool {
         fixed
     }
 
-    pub fn break_track(&mut self, at: V2, item: Kiid) -> Result<(), RouteFailure> {
-        self.with(|_, router, state| {
+    pub fn break_track(&mut self, at: V2, item: Kiid) -> Result<bool, RouteFailure> {
+        self.with(|iface, router, state| {
             let found = router
                 .get_world()
                 .find_items_by_uuid(super::pns_node::World::ROOT, item)
@@ -242,7 +242,7 @@ impl RouterTool {
             state.start_snap = snap_to_item(router, Some(id), at);
             router.break_segment_or_arc(id, state.start_snap);
             state.start_item = None;
-            Ok(())
+            Ok(iface.has_commits())
         })
     }
 

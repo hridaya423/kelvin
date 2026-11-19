@@ -347,7 +347,8 @@ fn break_track(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<S
     if tool.routing_in_progress() {
         return Err(CommandError::Refused("a route is in progress; fix, finish or cancel it first".to_string()));
     }
-    tool.break_track(point(args, "at")?, args.id("item")).map(|()| None).map_err(refusal)
+    let broken = tool.break_track(point(args, "at")?, args.id("item")).map_err(refusal)?;
+    Ok((!broken).then(|| "Nothing to break there: the point is at an end of the segment.".to_string()))
 }
 
 fn place_via(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {

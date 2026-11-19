@@ -32,7 +32,7 @@ fn draft(s: &mut State) -> &mut Draft {
 
 impl Draft {
     pub fn load(value: &Value) -> Draft {
-        let rows = value["templates"]
+        let rows: Vec<Row> = value["templates"]
             .as_array()
             .into_iter()
             .flatten()
@@ -67,7 +67,7 @@ impl Draft {
             row()
                 .key(format!("fieldname-{i}"))
                 .gap(8.0)
-                .p(2.0)
+                .padding(2.0)
                 .items_center()
                 .radius(radius::ROW)
                 .fill(if self.selected == Some(i) { c.active } else { Color::TRANSPARENT })

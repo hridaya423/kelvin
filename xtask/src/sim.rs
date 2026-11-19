@@ -195,13 +195,21 @@ fn ngspice() -> Ngspice {
     Ngspice::locate().unwrap_or_else(|error| panic!("{error}"))
 }
 
-/// `TEST_NETLIST_EXPORTER_FIXTURE::WriteNetlist`: the export must succeed without a message.
+/// `TEST_NETLIST_EXPORTER_FIXTURE::WriteNetlist`: the export must succeed without a message. KiCad's fixture opens a
+/// schematic that has no project file in a new project beside it; Kelvin's loader, as `kicad-cli`, resolves the
+/// paths of such a schematic against the working directory, so the export runs in the schematic's directory.
 fn write_netlist(file: &Path, options: u32) -> Result<String, String> {
-    with_netlist(file, |netlist| {
+    let previous = env::current_dir().map_err(|e| e.to_string())?;
+    if !file.with_extension("kicad_pro").exists() {
+        env::set_current_dir(file.parent().ok_or("a schematic has a directory")?).map_err(|e| e.to_string())?;
+    }
+    let result = with_netlist(file, |netlist| {
         let mut exporter = SpiceExporter::new(netlist, false);
         let text = exporter.write_netlist(options);
         if exporter.reporter.has_message() { Err(exporter.reporter.text()) } else { Ok(text) }
-    })
+    });
+    env::set_current_dir(previous).map_err(|e| e.to_string())?;
+    result
 }
 
 /// The `.include` paths of a netlist that name IBIS cache files.
@@ -239,7 +247,7 @@ fn kicad_ibis_cache(root: &Path) -> Result<PathBuf, String> {
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let mut command = std::process::Command::new(cli);
     command.args(["sch", "export", "netlist", "--format", "spice", "--output"]).arg(work.join("kicad.spice"));
-    command.arg(project.join(root.file_name().ok_or("a schematic has a name")?)).env("KICAD_CACHE_HOME", &cache);
+    command.arg(project.join(root.file_name().ok_or("a schematic has a name")?)).env("KICAD_CACHE_HOME", &cache).current_dir(&project);
     let report = super::netlist::run_captured(&mut command, &work.join("kicad.log"), Duration::from_secs(180));
     let produced = cache.join(if cfg!(any(windows, target_os = "macos")) { "KiCad" } else { "kicad" }).join("10.0/ibis");
     let result = match report {

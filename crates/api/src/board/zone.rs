@@ -289,8 +289,10 @@ pub fn unpack_zone(msg: &bt::Zone, in_footprint: bool, nets: &mut Nets) -> Optio
     if msg.filled {
         zone.is_filled = true;
         for fill in &msg.filled_polygons {
-            let outlines = unpack_poly_set(&fill.shapes.clone().unwrap_or_default()).into_iter().flatten().collect();
-            zone.fills.insert(layer_from_proto(fill.layer), ZoneFill { outlines, ..ZoneFill::default() });
+            let outlines: Vec<LineChain> = unpack_poly_set(&fill.shapes.clone().unwrap_or_default()).into_iter().flatten().collect();
+            if !outlines.is_empty() {
+                zone.fills.insert(layer_from_proto(fill.layer), ZoneFill { outlines, ..ZoneFill::default() });
+            }
         }
     } else {
         zone.is_filled = false;

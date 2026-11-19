@@ -115,16 +115,28 @@ fn items_difference(got: &ApiResponse, expected: &ApiResponse) -> Option<String>
     Some(format!("; item {at}: {}", any_difference(&got.items[at], &expected.items[at])))
 }
 
-/// Where two messages differ: decoded for a footprint or a pad, else as bytes.
+/// Where two messages differ: in the first item that differs of a footprint, decoded for the board item types, else
+/// as bytes.
 fn any_difference(a: &Any, b: &Any) -> String {
-    let detail = match unpack_any::<bt::FootprintInstance>(a).zip(unpack_any::<bt::FootprintInstance>(b)) {
-        Some((a, b)) => difference(&a, &b),
-        None => match unpack_any::<bt::Pad>(a).zip(unpack_any::<bt::Pad>(b)) {
-            Some((a, b)) => difference(&a, &b),
-            None => Some(first_difference(a, b)),
-        },
-    };
-    detail.unwrap_or_default()
+    if let Some((a, b)) = unpack_any::<bt::FootprintInstance>(a).zip(unpack_any::<bt::FootprintInstance>(b)) {
+        let items = |footprint: &bt::FootprintInstance| footprint.definition.clone().map_or(Vec::new(), |definition| definition.items);
+        let (a_items, b_items) = (items(&a), items(&b));
+        if let Some(at) = a_items.iter().zip(&b_items).position(|(x, y)| x != y) {
+            return format!("footprint item {at}: {}", any_difference(&a_items[at], &b_items[at]));
+        }
+        return difference(&a, &b).unwrap_or_default();
+    }
+    decoded_difference::<bt::Pad>(a, b)
+        .or_else(|| decoded_difference::<bt::BoardGraphicShape>(a, b))
+        .or_else(|| decoded_difference::<bt::BoardText>(a, b))
+        .or_else(|| decoded_difference::<bt::Field>(a, b))
+        .or_else(|| decoded_difference::<bt::Zone>(a, b))
+        .unwrap_or_else(|| first_difference(a, b))
+}
+
+fn decoded_difference<M: prost::Name + Default + PartialEq + std::fmt::Debug>(a: &Any, b: &Any) -> Option<String> {
+    let (a, b) = unpack_any::<M>(a).zip(unpack_any::<M>(b))?;
+    Some(format!("{}: {}", M::NAME, difference(&a, &b).unwrap_or_default()))
 }
 
 /// The board as KiCad's unpack of each item gives it back:
@@ -348,6 +360,9 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     }
     for line in oracle_failed.iter().chain(&unread) {
         println!("SKIP {line}");
+    }
+    for failure in &tally.failures {
+        eprintln!("FAIL {failure}");
     }
     if tally.failures.is_empty() && unread.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

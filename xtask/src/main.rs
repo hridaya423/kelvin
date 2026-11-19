@@ -22,6 +22,7 @@ mod fab;
 mod fab_export;
 mod fp_assign;
 mod fp_edit;
+mod generators;
 mod plot;
 mod plot_order;
 mod netlist;
@@ -104,6 +105,7 @@ fn main() -> ExitCode {
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
         ["sync-compare", rest @ ..] if rest.len() <= 1 => sync::compare(rest),
+        ["generators-compare", rest @ ..] if rest.len() <= 1 => generators::compare(rest),
         ["library-load"] => library::load(),
         ["library-search-cases"] => library::search_cases(),
         ["text-vars", rest @ ..] => text_vars::run(rest),

@@ -24,7 +24,7 @@ use crate::pcb::units::ki_round;
 use crate::project::project_file::ProjectFile;
 
 use super::pns_item::{ItemId, ARC_T, SEGMENT_T};
-use super::pns_kicad_iface::{net_code, KicadIface, KicadIfaceError};
+use super::pns_kicad_iface::{net_code, net_handle, KicadIface};
 use super::pns_line::Line;
 use super::pns_meander::{MeanderSettings, MeanderSide, MeanderStyle};
 use super::pns_meander_placer_base::TuningStatus;
@@ -328,7 +328,7 @@ impl PcbTuningPattern {
             BoardTrack::Track(track) => track.net,
             BoardTrack::Via(via) => via.net,
         };
-        let mut pns_item = Segment::new(Seg::new(V2::ZERO, V2::ZERO), super::pns_kicad_iface::net_handle(net));
+        let mut pns_item = Segment::new(Seg::new(V2::ZERO, V2::ZERO), net_handle(net));
         pns_item.base.parent = Some(iface.track_parent(track));
         let mut constraint = Constraint::default();
 
@@ -642,10 +642,10 @@ pub fn regenerate(
         return Err("it has no valid base line; `initBaseLines` is not ported".into());
     }
 
-    let make_iface = |board, rules| -> Result<KicadIface<'_>, KicadIfaceError> {
+    let mut tool = ToolBase::new(board, project, rules_path, |board, rules| {
         Ok(KicadIface::new(board, rules, project, use_connected_track_width)?.into_generator(generator.uuid))
-    };
-    let mut tool = ToolBase::new(board, project, rules_path, make_iface).map_err(|e| e.to_string())?;
+    })
+    .map_err(|e| e.to_string())?;
 
     let changes = tool.with(|iface, router| -> Result<Vec<PatternChange>, String> {
         iface.clear_generator_changes();

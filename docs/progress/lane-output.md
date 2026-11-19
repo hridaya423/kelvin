@@ -207,6 +207,13 @@ in the gate script only, on a private copy, with a timeout, one KiCad process at
 
 ## Last report
 
+"drill map slice", 2026-11-19, head after `75cc2afc` (`dev-next` `6b9754c3` merged, no conflict, `Cargo.lock`
+unchanged). Drill gate o8: 581 equal, 0 different. `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p
+xtask` on `75cc2afc`: 1,499 passed, 1 failed, 2 ignored. The failure is
+`geom::tests::test_poly_triangulation::performance_regression` ("size 100 scale 102.5"): it compares wall-clock
+times of the tessellation of 50 and 100 points, and it failed under the load of the parallel test run. Run alone, it
+passed 3 times of 3. The lane does not touch `geom`.
+
 "fab-export slice", 2026-11-19, head after `d4df5830` (`dev-next` `7fee934e` merged; one parity conflict in
 `08-formats.md`: the lane's GenCAD row and dev-next's IDF row). Gates as in "Now". `cargo test -j 4 --no-fail-fast
 -p kelvin-engine -p kelvin-cli -p xtask` on `d4df5830`: 1,488 passed, 0 failed, 2 ignored.

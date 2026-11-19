@@ -738,7 +738,48 @@ fn first_difference(a: &[u8], b: &[u8]) -> String {
     format!("line {}: kicad {} kelvin {}", line + 1, shown(&a_lines), shown(&b_lines))
 }
 
-fn compare(kicad: &Run, kelvin: &Run, masks: &mut Masks) -> Vec<String> {
+/// Whether two `pcb drc` reports hold the same violations in another order. KiCad's own order changes between runs
+/// on `microwave` and `openair-max`: the clearance provider reports from a thread pool.
+fn same_report_in_other_order(path: &str, (kicad, kelvin): (&[u8], &[u8]), normalized: (&[u8], &[u8])) -> bool {
+    if path.ends_with(".json") {
+        let parse = |bytes: &[u8]| -> Option<serde_json::Value> {
+            let mut report: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+            report.as_object_mut()?.remove("date");
+            for key in ["violations", "unconnected_items", "schematic_parity"] {
+                if let Some(list) = report[key].as_array_mut() {
+                    list.sort_by_key(serde_json::Value::to_string);
+                }
+            }
+            Some(report)
+        };
+        return parse(kicad).is_some_and(|report| parse(kelvin) == Some(report));
+    }
+    if !path.ends_with(".rpt") {
+        return false;
+    }
+    let blocks = |bytes: &[u8]| {
+        let text = String::from_utf8_lossy(bytes).into_owned();
+        let mut section = 0;
+        let mut blocks: Vec<(usize, String)> = Vec::new();
+        for line in text.split('\n') {
+            if line.starts_with("** Found") {
+                section += 1;
+            }
+            match blocks.last_mut() {
+                Some((_, block)) if line.starts_with("    ") => {
+                    block.push('\n');
+                    block.push_str(line);
+                }
+                _ => blocks.push((section, line.to_string())),
+            }
+        }
+        blocks.sort();
+        blocks
+    };
+    blocks(normalized.0) == blocks(normalized.1)
+}
+
+fn compare(kicad: &Run, kelvin: &Run, masks: &mut Masks, reorderable: bool, reordered: &mut Vec<String>) -> Vec<String> {
     let mut differences = Vec::new();
     if kicad.code != kelvin.code {
         differences.push(format!("exit code: kicad {} kelvin {}", kicad.code, kelvin.code));
@@ -764,7 +805,11 @@ fn compare(kicad: &Run, kelvin: &Run, masks: &mut Masks) -> Vec<String> {
         if let Some(other) = kelvin.changed.get(path) {
             let (a, b) = (normalized(path, bytes, masks), normalized(path, other, masks));
             if a != b {
-                differences.push(format!("{path}: {}", first_difference(&a, &b)));
+                if reorderable && same_report_in_other_order(path, (bytes, other), (&a, &b)) {
+                    reordered.push(format!("{path}: {}", first_difference(&a, &b)));
+                } else {
+                    differences.push(format!("{path}: {}", first_difference(&a, &b)));
+                }
             }
         }
     }
@@ -774,6 +819,7 @@ fn compare(kicad: &Run, kelvin: &Run, masks: &mut Masks) -> Vec<String> {
 #[derive(Default)]
 struct Tally {
     equal: usize,
+    order: usize,
     different: usize,
 }
 
@@ -790,6 +836,7 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
     let mut tallies: BTreeMap<String, Tally> = BTreeMap::new();
     let mut masks = Masks::default();
     let mut failures = Vec::new();
+    let mut orders = Vec::new();
     for (index, case) in cases.iter().enumerate() {
         let started = Instant::now();
         let key = format!("{}/{}", case.input.source_directory.display(), case.input.file);
@@ -827,10 +874,14 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
         };
         let _ = fs::remove_dir_all(&work);
         masks.crlf_as_lf = !case.job.ends_with("upgrade");
-        let differences = compare(&kicad_run, &kelvin_run, &mut masks);
+        let mut reordered = Vec::new();
+        let differences = compare(&kicad_run, &kelvin_run, &mut masks, case.job == "pcb drc", &mut reordered);
         let tally = tallies.entry(case.job.clone()).or_default();
-        if differences.is_empty() {
+        if differences.is_empty() && reordered.is_empty() {
             tally.equal += 1;
+        } else if differences.is_empty() {
+            tally.order += 1;
+            orders.push(format!("{}: {}", case.id, reordered.join("; ")));
         } else {
             tally.different += 1;
             let diff_dir = root.join("diff").join(&case.id);
@@ -841,18 +892,27 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
         }
         eprintln!("[{}/{}] {} {:.1?}", index + 1, cases.len(), case.id, started.elapsed());
     }
-    let (mut equal, mut different) = (0, 0);
+    let (mut equal, mut order, mut different) = (0, 0, 0);
     for (job, tally) in &tallies {
-        println!("{job}: equal {}, different {}", tally.equal, tally.different);
+        if tally.order > 0 {
+            println!("{job}: equal {}, equal apart from the violation order {}, different {}", tally.equal, tally.order, tally.different);
+        } else {
+            println!("{job}: equal {}, different {}", tally.equal, tally.different);
+        }
         equal += tally.equal;
+        order += tally.order;
         different += tally.different;
     }
     for (label, count) in &masks.counts {
         println!("masked lines: {label}: {count}");
     }
+    for case in &orders {
+        println!("ORDER {case}");
+    }
     for failure in &failures {
         println!("DIFF {failure}");
     }
-    println!("cases: {}, equal: {equal}, different: {different}, not run: {}", cases.len(), cases.len() - equal - different);
-    if different == 0 && equal == cases.len() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    let order_text = if order > 0 { format!(", equal apart from the violation order: {order}") } else { String::new() };
+    println!("cases: {}, equal: {equal}{order_text}, different: {different}, not run: {}", cases.len(), cases.len() - equal - order - different);
+    if different == 0 && equal + order == cases.len() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

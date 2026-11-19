@@ -38,11 +38,19 @@ The merged head built at once: no compile error and no warning, so no merge fix 
 
 ## Next three steps
 
-1. generators: jetson (150 of 167 patterns differ) and the two vme-wren boards (88 of 89 each), classified with the file measure of the gate (`generators.md`). CM5, One-Air-Max and issue18045 `a715d456` are classified. Details: `KELVIN_REF=D:/kelvin/ref C:/kelvin-build/target-board/release/xtask.exe generators-compare <part of the path>` (rebuild the binary after a router change).
+1. generators: jetson (150 of 167 patterns differ) and the two vme-wren boards (88 of 89 each), classified with the file measure of the gate (`generators.md`; the survey of jetson's renamed nets and flow-through ESD pads is there). Run `KELVIN_REF=D:/kelvin/ref C:/kelvin-build/target-board/release/xtask.exe generators-compare jetson` (about 18 min; the binary of the head prints each board's count of reproduced values). CM5, One-Air-Max, issue18045 `a715d456` and drc_skew `8dbb7323` are classified.
 2. generators: the cost of a rebuild of one pattern (6.7 s a pattern on jetson; the file measure of the gate, one setup and sync with 167 tuning-path walks, adds 39 s); not yet profiled. Each rebuild makes a new `ToolBase` (`pcb_tuning_pattern::regenerate`): two board clones (`ToolBase::new` and `BoardRules::new`), a full `ConnectivityData::build` when a pad or via removes unused layers (466 such items on jetson; `needs_connectivity`), the rule compile of `DrcEngine::new`, and the world sync. KiCad's `EditStart` also syncs the world for each pattern; its rules read the board's live connectivity.
-3. pcb-edit: the 46 reload cases and the other unconnected differences of the 2,000-sequence oracle run (`pcb-edit.md`); #349 is explained (KiCad's address-order dependence).
+3. pcb-edit: the other 44 reload cases of the 2,000-sequence oracle run: rerun `pcb-edit-oracle 1 2000` (31 min), which now lists the lines that differ beyond order, and check each against KiCad's command (`pcb-edit.md`). The 22 unconnected differences are classified.
 
 ## Last report
+
+generators and pcb-edit, 2026-11-19 04:00: tested head `f7bfdfd4` after `git merge dev-next` (`72dbd027`).
+
+- Gate (release, binary of `e19a45ac`, the rebuild code of the head before the merge): `generators-compare`: 13 boards (equal 4, different 9, failed 0); 379 patterns, 38 equal; 2,133.2 s. New file measure: stored values reproduced 81, not reproduced 280 (268 of these patterns differ after the rebuild), 18 not counted.
+- Classified in `generators.md`: One-Air-Max `d5087ea6`, issue18045 `a715d456`, CM5 (7 of 15 stored values reproduced; 3 differences from KiCad 10's whole-net path; 2 meander shifts open), drc_skew `8dbb7323` (within the arc-centre snap of its meanders). pcb-edit #349 is KiCad's heap-address order. Two of the 46 reload cases checked.
+- Tests (debug): 1,384 passed, 0 failed, 2 ignored; 2 dead-code warnings in `import/altium/pcb_board.rs` (from the merge, not lane code).
+- Ledger: 101 rows (65 done, 32 partial, 4 in progress); `TuneSingleTrack` and `TuneDiffPairSkew` name their new tests.
+- Remains: jetson and the vme-wren boards with the measure; the cost of one rebuild; the other 44 reload cases; the interactive tools in the app (lane `shell`).
 
 generators slices 1 to 6, 2026-11-19 02:12: tested head `3103b514`; `dev-next` (`8ec3e9ef`) has nothing new to merge.
 

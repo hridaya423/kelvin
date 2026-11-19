@@ -401,6 +401,10 @@ impl PlotContext<'_> {
             token.clear();
             return true;
         }
+        if self.settings.template_field_names.iter().any(|name| token == name || *token == name.to_uppercase()) {
+            token.clear();
+            return true;
+        }
         let footprint = || {
             symbol.fields.iter().find(|f| f.id == FieldId::Footprint).map(|f| unescape_string(&f.text.text)).unwrap_or_default()
         };

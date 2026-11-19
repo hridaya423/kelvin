@@ -399,7 +399,7 @@ impl Engine {
             design.drawing = sch::bounding_box::DrawingSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_f64()));
             design.drawing.intersheets_ref_show =
                 project.file.get("schematic.drawing.intersheets_ref_show").and_then(|value| value.as_bool()).unwrap_or(false);
-            design.drawing.template_field_names = sch_fields::template_field_names(project.file.get("schematic.drawing.field_names"));
+            design.drawing.template_field_names = crate::sch::field::template_field_names(project.file.get("schematic.drawing.field_names"));
             design.text_vars = project.file.text_variables();
             design.bus_aliases = project.file.bus_aliases();
             design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())

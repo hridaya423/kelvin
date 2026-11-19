@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 qa/tests/eeschema/test_sch_symbol.cpp (VariantSpecificFieldDereferencing), and cases for the
 // cross references of SCHEMATIC::ResolveCrossReference (eeschema/schematic.cpp), the pin functions of
 // SCH_SYMBOL::ResolveTextVar (eeschema/sch_symbol.cpp) and the attribute tokens of symbols, sheets and directive
-// labels, which no corpus text uses.
+// labels and the template field names, which no corpus text uses.
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -219,4 +219,16 @@ fn an_excluded_sheet_excludes_what_its_path_holds() {
         assert_eq!(symbol_token(&ctx, symbol, "EXCLUDE_FROM_BOARD"), expected);
         assert_eq!(symbol_token(&ctx, symbol, "EXCLUDE_FROM_BOM"), "");
     }
+}
+
+#[test]
+fn a_template_field_that_the_symbol_lacks_is_empty() {
+    let mut session = session("variant_test/variant_test.kicad_sch");
+    session.settings.template_field_names = vec!["Supplier".to_string()];
+    let ctx = session.context(0);
+    let symbol = placed(&ctx, "R1", 1);
+    assert_eq!(symbol_token(&ctx, symbol, "Supplier"), "");
+    assert_eq!(symbol_token(&ctx, symbol, "SUPPLIER"), "");
+    let mut token = "supplier".to_string();
+    assert!(!ctx.resolve_symbol_token(symbol, &mut token, 0));
 }

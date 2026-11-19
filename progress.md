@@ -2,6 +2,10 @@
 
 Master plan: [docs/plans/2026-11-16-agent-native-eda.md](docs/plans/2026-11-16-agent-native-eda.md). Orchestration state and roadmap: [docs/handoff.md](docs/handoff.md). Each stream keeps its own file in `docs/progress/`.
 
+## Stopped on 2026-11-19 at 07:28
+
+The user ordered all work to stop ("can you stop all work now."). All seven lanes are stopped and nothing runs. `dev` and `dev-next` were `8523edf5` at the stop; the last tested state is 1,513 passed, 0 failed, 2 ignored (engine, render, cli, api, xtask) and 88 app tests passed. Weighted ledger: engine 54.7 % done, app 17.5 %, both 40.5 %. Each lane's branch, last commit, scope and uncommitted files are in the section "STOPPED" at the top of [docs/handoff.md](docs/handoff.md). Resume only when a relay says that the user wants it.
+
 ## Done on `dev`
 
 - Workspace with crates `kelvin-engine`, `kelvin-render`, `kelvin-app`, `kelvin-cli`, and `xtask`. Licence GPL-3.0-or-later.

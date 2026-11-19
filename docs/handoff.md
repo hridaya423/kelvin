@@ -2,6 +2,37 @@
 
 This file is always current. If you take over as orchestrator, read `AGENTS.md`, then this file, then `progress.md`, then `docs/plans/2026-11-16-agent-native-eda.md`.
 
+## STOPPED on 2026-11-19 at 07:28 by the user's order
+
+The user's order, relayed verbatim: "can you stop all work now." It overrides every earlier instruction in this file. Nothing runs. Start nothing: no lane, no merge, no gate, no build, no schedule. Resume only when a relay says that the user wants it. A lane report, a schedule, or a sweep message is not a reason to continue.
+
+What was done at the stop:
+
+- All seven lanes were stopped with `task_cancel` at 07:27; no lane thread is running or waiting. Two background jobs of lanes that still ran were stopped (lane schematic's `cargo build --release -p xtask` and lane output's Specctra oracle script under KiCad's Python). No build, gate or KiCad process of Kelvin runs.
+- The orchestrator had no build or gate of its own running, and no merge was half done: the main checkout, `dev-next` and `dev-test` are clean.
+- The relay disabled the scheduled task "Kelvin orchestrator sweep". The orchestrator made no new schedule.
+- Nothing was deleted: every worktree, branch and build directory is as it was. No system setting was changed.
+
+State at the stop:
+
+- `dev`: `8523edf5` before this record (last tested state: engine, render, cli, api and xtask 1,513 passed, 0 failed, 2 ignored on `ad25eb41`; app 88 passed on `794ef0ba`). This record is the next commit on `dev`.
+- `dev-next`: `8523edf5` (it does not have this record; level it with `git merge --ff-only dev` in its worktree at a resume). `dev-test` is detached at `794ef0ba`.
+- Weighted ledger of that state: engine 54.7 % done, app 17.5 %, both 40.5 % (54.2 % with half of partial).
+
+| Lane | Branch | Last commit | Scope it worked on | Not on `dev` | Uncommitted files in the worktree |
+| --- | --- | --- | --- | --- | --- |
+| board | `t3/board-lane-port` | `959b2409` (07:27) footprint-editor UI part C: save the open footprint alone, open unmodified | footprint editor UI on the shell's tool loop | 1 commit | none |
+| schematic | `t3/schematic-lane-port` | `4756cd1f` (07:20) merge of `dev-next` | sch-edit slice 7 (annotation commit as KiCad's, single replace), simulation | 3 commits | 1: `crates/engine/src/sch/operating_point.rs` (new) |
+| checks | `t3/port-checks-lane` | `92f2341b` (07:20) merge of `dev-next` | ui-checks on the shell's checks panel, then `FootprintNeedsUpdate` and the layer limits of track and via properties | 2 commits | none |
+| output | `t3/output-lane-port` | `e6e9e94b` (07:22) xtask: session vias from the via descriptor | Specctra slice (DSN export, SES import) | 3 commits | none |
+| shell | `t3/shell-lane-implementation` | `24d1ba23` (07:26) inspector: scene inspect-symbol-field, the Footprint row of a symbol open for editing | settings slice (`eeschema.json`, `pcbnew.json`), symbol properties in the inspector | 3 commits | none |
+| views | `t3/views-lane-implementation` | `332099df` (07:13) the IDF palette counter note in the ledger | appearance manager and its presets for the 3D viewer | 1 commit | 8: `cli/misc.rs`, `cli/pcb_render.rs`, `pcb/model3d/viewer/board_adapter.rs`, `settings/eda_3d_viewer_settings.rs`, `settings/tests.rs`, `xtask/src/main.rs`, `xtask/src/render3d.rs` (changed), `xtask/fixtures/render3d/presets/` (new) |
+| interchange | `t3/interchange-lane-port` | `2c1bf687` (07:11) report of 07:11 (CADSTAR part C3), row 55 done | Altium slice 3 (`.PcbLib`) | 1 commit | 7: `import/altium/mod.rs`, `pcb_board.rs`, `pcb_compound_file.rs`, `pcb_fold.rs`, `pcb_pads.rs`, `pcb_texts.rs` (changed), `pcb_library.rs` (new) |
+
+The worktree of each lane is listed by `git worktree list`. Uncommitted files stay in the worktrees; they are not tested and not compiled as a whole. The lane commits that are not on `dev` are not tested by the orchestrator.
+
+To resume (only on the user's word through a relay): read the section "Lanes" below, level `dev-next`, send each lane one message with `t3_thread_send` that tells it to read its lane file, to finish or discard its uncommitted work, and to continue under rule 17; make the sweep schedule again only if the relay says so.
+
 ## Lanes (since 2026-11-18): read this before anything else
 
 **User rule of 2026-11-18, relayed: "are you able to continue? however dont go bat crazy. do like 7 streams max." and "no like the 42 streams can be condensed into 7?"** At most seven child agents run at one time. The 49 streams of 2026-11-17 are regrouped into seven lanes: one agent, one branch, one worktree, one build directory per lane. The orchestrator's own merge builds and gates are extra, one at a time. The goal is unchanged: the whole product, full parity, nothing deferred. This replaces the "accelerate" orders and every stream count in the records below.

@@ -24,7 +24,6 @@ fn has_text_vars(text: &str) -> bool {
     text.contains("${") || text.contains("@{")
 }
 
-/// `LIB_SYMBOL::ResolveTextVar` for its fields and the simulation fields.
 fn resolve_lib_symbol_var(lib: &LibSymbol, token: &mut String, depth: i32) -> bool {
     if let Some(field) = lib.fields.iter().find(|f| f.canonical_name(FieldParent::LibSymbol).to_uppercase() == *token || same_no_case(token, &f.display_name())) {
         *token = lib_symbol_text(lib, &field.text.text, depth + 1);
@@ -37,7 +36,6 @@ fn resolve_lib_symbol_var(lib: &LibSymbol, token: &mut String, depth: i32) -> bo
     false
 }
 
-/// A text of a library symbol after `LIB_SYMBOL::ResolveTextVar` resolves its variables.
 pub fn lib_symbol_text(lib: &LibSymbol, text: &str, depth: i32) -> String {
     if !has_text_vars(text) {
         return text.to_string();
@@ -48,8 +46,6 @@ pub fn lib_symbol_text(lib: &LibSymbol, text: &str, depth: i32) -> String {
 }
 
 impl<'a> Design<'a> {
-    /// `SCH_FIELD::GetShownText( aPath, false )` for a field outside a symbol: the sheet path resolves the variables,
-    /// and the escaped `${` and `@{` come back.
     pub fn field_shown_text(&self, text: &str, sheet: usize) -> String {
         restore_escaped_markers(&self.path_text(text, sheet, 0))
     }
@@ -63,13 +59,11 @@ impl<'a> Design<'a> {
         resolve_text_vars(text, Some(&resolver), &mut depth)
     }
 
-    /// `ExpandTextVars( aSource, aProject )`: one pass with the project's variables.
     pub fn project_text(&self, text: &str) -> String {
         let resolver = |token: &mut String| self.resolve_project_var(token);
         expand_text_vars(text, Some(&resolver), ExpandFlags::default(), 0)
     }
 
-    /// `SCH_FIELD::GetShownText( aPath, false )` for a field of a symbol.
     pub fn symbol_field_text(&self, screen: usize, symbol: &Symbol, field: &Field, sheet: usize) -> String {
         if field.id == FieldId::Reference {
             return self.symbol_ref(screen, symbol, sheet, true);
@@ -77,7 +71,6 @@ impl<'a> Design<'a> {
         restore_escaped_markers(&self.symbol_text(screen, symbol, &field.text.text, sheet, 0))
     }
 
-    /// The text of a symbol field after `SCH_SYMBOL::ResolveTextVar` resolves its variables.
     pub fn symbol_text(&self, screen: usize, symbol: &Symbol, text: &str, sheet: usize, depth: i32) -> String {
         if !has_text_vars(text) {
             return text.to_string();
@@ -87,13 +80,10 @@ impl<'a> Design<'a> {
         resolve_text_vars(text, Some(&resolver), &mut depth)
     }
 
-    /// `SCH_FIELD::GetShownText( false, 0 )` for a field of a library symbol.
     pub fn lib_symbol_text(&self, lib: &LibSymbol, text: &str, depth: i32) -> String {
         lib_symbol_text(lib, text, depth)
     }
 
-    /// `SCH_SYMBOL::ResolveTextVar` without cross-references, template field names and the pin
-    /// functions.
     pub(crate) fn resolve_symbol_var(&self, screen: usize, symbol: &Symbol, sheet: usize, token: &mut String, depth: i32) -> bool {
         if let Some(pin) = operating_point_pin(token) {
             let root_file = &self.schematic.screens[self.schematic.top_levels[0].screen].file;
@@ -148,13 +138,11 @@ impl<'a> Design<'a> {
         true
     }
 
-    /// `aPath->GetDNP( variant ) || ResolveDNP( aPath, variant )` and the exclusions, for the current variant.
     fn symbol_flag(&self, symbol: &Symbol, sheet: usize, attribute: Attribute) -> bool {
         let variant = self.schematic.variants.get_current_variant();
         self.path_flag(sheet, attribute) || symbol.get_attribute(attribute, Some(&self.sheets[sheet].path), variant)
     }
 
-    /// `SCH_SHEET_PATH::GetDNP( variant )` and the exclusions, for the current variant.
     fn path_flag(&self, sheet: usize, attribute: Attribute) -> bool {
         let variant = self.schematic.variants.get_current_variant();
         if !variant.is_empty() {
@@ -169,13 +157,10 @@ impl<'a> Design<'a> {
         }
     }
 
-    /// The sheet's part of `SCH_SHEET::ResolveTextVar`: its own flag joins the path's, because the sheet looks its
-    /// instance up by its own path and finds none.
     fn sheet_flag(&self, sheet: usize, attribute: Attribute) -> bool {
         self.path_flag(sheet, attribute) || self.last_sheet(sheet).is_some_and(|item| item.get_attribute(attribute, None, ""))
     }
 
-    /// `SCH_SHEET::ResolveTextVar` for the last sheet of a path, then its ancestors, then `SCHEMATIC::ResolveTextVar`.
     pub fn resolve_path_var(&self, sheet: usize, token: &mut String, depth: i32) -> bool {
         let mut level = sheet;
         loop {
@@ -225,7 +210,6 @@ impl<'a> Design<'a> {
         true
     }
 
-    /// `SCHEMATIC::ResolveTextVar` for the tokens that no sheet of the path resolves.
     fn resolve_schematic_var(&self, token: &mut String) -> bool {
         let root = &self.schematic.screens[self.schematic.top_levels[0].screen].file;
         let value = match token.as_str() {
@@ -240,7 +224,6 @@ impl<'a> Design<'a> {
         true
     }
 
-    /// `TITLE_BLOCK::TextVarResolver` without the current date and time.
     fn resolve_title_block_var(&self, screen: usize, token: &mut String) -> bool {
         let block = &self.screen(screen).title_block;
         let value = match token.as_str() {
@@ -261,7 +244,6 @@ impl<'a> Design<'a> {
         true
     }
 
-    /// `PROJECT::TextVarResolver` without the current date and time and the VCS tokens.
     fn resolve_project_var(&self, token: &mut String) -> bool {
         if token == "PROJECTNAME" {
             *token = self.schematic.project_name.clone();

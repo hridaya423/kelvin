@@ -72,7 +72,6 @@ fn blank_edge() -> HalfEdge {
 }
 
 impl Mesh {
-    /// `__gl_meshNewMesh`.
     pub fn new() -> Mesh {
         let mut head_v = blank_vertex();
         head_v.next = V_HEAD;
@@ -173,7 +172,6 @@ impl Mesh {
         (self.f.len() - 1) as FId
     }
 
-    /// `MakeEdge`: a new pair of half-edges inserted in the global edge list before `e_next`.
     fn make_edge(&mut self, mut e_next: EId) -> EId {
         let e = self.e.len() as EId;
         self.e.push(blank_edge());
@@ -196,7 +194,6 @@ impl Mesh {
         e
     }
 
-    /// `Splice`.
     fn splice(&mut self, a: EId, b: EId) {
         let a_onext = self.onext(a);
         let b_onext = self.onext(b);
@@ -206,7 +203,6 @@ impl Mesh {
         self.ed_mut(b).onext = a_onext;
     }
 
-    /// `MakeVertex`: `v_new` takes the place before `v_next` in the vertex list.
     fn make_vertex(&mut self, v_new: VId, e_orig: EId, v_next: VId) {
         let v_prev = self.vx(v_next).prev;
         self.vx_mut(v_new).prev = v_prev;
@@ -225,7 +221,6 @@ impl Mesh {
         }
     }
 
-    /// `MakeFace`: `f_new` takes the place before `f_next` in the face list.
     fn make_face(&mut self, f_new: FId, e_orig: EId, f_next: FId) {
         let f_prev = self.fc(f_next).prev;
         let inside = self.fc(f_next).inside;
@@ -248,7 +243,6 @@ impl Mesh {
         }
     }
 
-    /// `KillEdge`: removes the pair from the global edge list.
     fn kill_edge(&mut self, mut e_del: EId) {
         if e_del & 1 == 1 {
             e_del = sym(e_del);
@@ -259,7 +253,6 @@ impl Mesh {
         self.ed_mut(sym(e_prev)).next = e_next;
     }
 
-    /// `KillVertex`.
     fn kill_vertex(&mut self, v_del: VId, new_org: VId) {
         let e_start = self.vx(v_del).an_edge;
         let mut e = e_start;
@@ -276,7 +269,6 @@ impl Mesh {
         self.vx_mut(v_prev).next = v_next;
     }
 
-    /// `KillFace`.
     fn kill_face(&mut self, f_del: FId, new_lface: FId) {
         let e_start = self.fc(f_del).an_edge;
         let mut e = e_start;
@@ -293,7 +285,6 @@ impl Mesh {
         self.fc_mut(f_prev).next = f_next;
     }
 
-    /// `__gl_meshMakeEdge`: one edge, two vertices, and a loop.
     pub fn make_edge_loop(&mut self) -> EId {
         let v1 = self.alloc_vertex();
         let v2 = self.alloc_vertex();
@@ -305,7 +296,6 @@ impl Mesh {
         e
     }
 
-    /// `__gl_meshSplice`.
     pub fn mesh_splice(&mut self, e_org: EId, e_dst: EId) {
         if e_org == e_dst {
             return;
@@ -335,7 +325,6 @@ impl Mesh {
         }
     }
 
-    /// `__gl_meshDelete`.
     pub fn mesh_delete(&mut self, e_del: EId) {
         let e_del_sym = sym(e_del);
         let mut joining_loops = false;
@@ -369,7 +358,6 @@ impl Mesh {
         self.kill_edge(e_del);
     }
 
-    /// `__gl_meshAddEdgeVertex`.
     pub fn add_edge_vertex(&mut self, e_org: EId) -> EId {
         let e_new = self.make_edge(e_org);
         let e_new_sym = sym(e_new);
@@ -383,7 +371,6 @@ impl Mesh {
         e_new
     }
 
-    /// `__gl_meshSplitEdge`.
     pub fn split_edge(&mut self, e_org: EId) -> EId {
         let temp = self.add_edge_vertex(e_org);
         let e_new = sym(temp);
@@ -398,7 +385,6 @@ impl Mesh {
         e_new
     }
 
-    /// `__gl_meshConnect`.
     pub fn connect(&mut self, e_org: EId, e_dst: EId) -> EId {
         let e_new = self.make_edge(e_org);
         let e_new_sym = sym(e_new);

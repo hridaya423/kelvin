@@ -19,7 +19,6 @@ fn listed<T: ParamValue>(file: &ProjectFile, path: &str) -> Vec<T> {
     file.get(path).and_then(Vec::<T>::from_json).unwrap_or_default()
 }
 
-/// The BOM Presets page of Schematic Setup: the project's presets as KiCad's writer gives them.
 pub fn read_bom_presets(file: &ProjectFile) -> Value {
     json!({
         "bom_presets": listed::<BomPreset>(file, PRESETS).to_json(),

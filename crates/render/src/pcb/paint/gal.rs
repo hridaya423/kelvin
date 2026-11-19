@@ -13,7 +13,6 @@ pub struct Prim {
     pub layer: i32,
     pub paint: Paint,
     pub lod: f64,
-    /// The view scale at which the primitive's `faint` flag flips, or 0.
     pub fade: f64,
     pub shape: Shape,
 }
@@ -59,7 +58,6 @@ impl Gal {
         }
     }
 
-    /// An arc from `start` sweeping `sweep` radians, increasing from +x toward +y when positive.
     fn stroke_arc(&mut self, center: V2, radius: f64, start: f64, sweep: f64, width: f64) {
         if radius <= 0.0 {
             return;
@@ -114,7 +112,6 @@ impl Gal {
         }
     }
 
-    /// `DrawArc`: a pie when filled, an arc line when stroked.
     pub fn draw_arc(&mut self, center: V2, radius: f64, start: f64, sweep: f64) {
         if self.fill {
             let n = ((sweep.abs() / std::f64::consts::TAU) * 64.0).ceil().max(4.0) as usize;
@@ -132,7 +129,6 @@ impl Gal {
         }
     }
 
-    /// `DrawArcSegment`: a thick arc with round ends.
     pub fn draw_arc_segment(&mut self, center: V2, radius: f64, start: f64, sweep: f64, width: f64) {
         if self.fill {
             self.stroke_arc(center, radius, start, sweep, width.max(OUTLINE_WIDTH + 1.0));
@@ -210,7 +206,6 @@ impl Gal {
         }
     }
 
-    /// `DrawSegmentChain`: thick round-capped segments along a chain.
     pub fn draw_segment_chain(&mut self, points: &[V2], closed: bool, width: f64) {
         for w in points.windows(2) {
             self.draw_segment(w[0], w[1], width);

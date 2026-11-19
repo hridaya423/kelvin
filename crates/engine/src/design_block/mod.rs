@@ -16,7 +16,6 @@ use crate::sch::common::LibId;
 pub const BLOCK_EXTENSION: &str = "kicad_block";
 pub const LIBRARY_EXTENSION: &str = "kicad_blocks";
 
-/// A block of a library: its name, the files in its folder, and the metadata of its `.json` file.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DesignBlock {
     pub lib_id: LibId,
@@ -27,7 +26,6 @@ pub struct DesignBlock {
     pub fields: Vec<(String, String)>,
 }
 
-/// One weighted term of `LIB_TREE_ITEM::GetSearchTerms`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchTerm {
     pub name: String,
@@ -44,7 +42,6 @@ impl DesignBlock {
         self.fields.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
 
-    /// `ordered_map::operator[]` followed by an assignment: a new name goes last, a known name keeps its place.
     pub fn set_field(&mut self, name: &str, value: &str) {
         match self.fields.iter_mut().find(|(key, _)| key == name) {
             Some((_, slot)) => *slot = value.to_string(),
@@ -81,7 +78,6 @@ fn error(message: String) -> DesignBlockError {
     DesignBlockError(message)
 }
 
-/// A change of the files of a library, staged by a command and written when its transaction applies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileOp {
     CreateLibrary(PathBuf),
@@ -90,7 +86,6 @@ pub enum FileOp {
     RemoveDir(PathBuf),
 }
 
-/// The folder of a block: `<library>/<name>.kicad_block`.
 pub fn block_dir(library: &Path, name: &str) -> PathBuf {
     library.join(format!("{name}.{BLOCK_EXTENSION}"))
 }
@@ -99,8 +94,6 @@ fn block_file(library: &Path, name: &str, extension: &str) -> PathBuf {
     block_dir(library, name).join(format!("{name}.{extension}"))
 }
 
-/// `DESIGN_BLOCK_IO::DesignBlockEnumerate`: the names of the `*.kicad_block` folders, each cut at its first dot. The
-/// names are sorted, where KiCad takes the order of the file system.
 pub fn enumerate(library: &Path) -> Result<Vec<String>, DesignBlockError> {
     let entries = std::fs::read_dir(library).map_err(|_| error(format!("Design block '{}' does not exist.", library.display())))?;
     let suffix = format!(".{BLOCK_EXTENSION}");
@@ -119,7 +112,6 @@ pub fn exists(library: &Path, name: &str) -> bool {
     block_dir(library, name).is_dir()
 }
 
-/// `DESIGN_BLOCK_IO::DesignBlockLoad`. The nickname of the returned block is empty; the library adapter sets it.
 pub fn load(library: &Path, name: &str) -> Result<DesignBlock, DesignBlockError> {
     let dir = block_dir(library, name);
     if !dir.is_dir() {
@@ -150,9 +142,6 @@ fn with_separator(dir: &Path) -> String {
     format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR)
 }
 
-/// `DESIGN_BLOCK_IO::DesignBlockSave`: the folder, the schematic and the board under the block's name, and the metadata.
-/// A file that the block names and that `schematic` or `board` does not replace is copied unless it is already the
-/// destination, as KiCad copies its source files.
 pub fn save(library: &Path, block: &DesignBlock, schematic: Option<String>, board: Option<String>) -> Result<Vec<FileOp>, DesignBlockError> {
     if !block.lib_id.is_valid() {
         return Err(error("Design block does not have a valid library ID.".to_string()));
@@ -184,7 +173,6 @@ pub fn save(library: &Path, block: &DesignBlock, schematic: Option<String>, boar
     Ok(ops)
 }
 
-/// `DESIGN_BLOCK_IO::DesignBlockDelete`.
 pub fn delete(library: &Path, name: &str) -> Result<FileOp, DesignBlockError> {
     let dir = block_dir(library, name);
     if !dir.is_dir() {
@@ -193,12 +181,10 @@ pub fn delete(library: &Path, name: &str) -> Result<FileOp, DesignBlockError> {
     Ok(FileOp::RemoveDir(dir))
 }
 
-/// `DESIGN_BLOCK_IO::IsLibraryWritable`.
 pub fn is_library_writable(library: &Path) -> bool {
     std::fs::metadata(library).is_ok_and(|meta| meta.is_dir() && !meta.permissions().readonly())
 }
 
-/// What `nlohmann::ordered_json::dump( 0 )` writes for the metadata object of `DesignBlockSave`.
 pub fn metadata_json(block: &DesignBlock) -> String {
     let mut out = String::from("{\n\"description\": ");
     dump_string(&block.lib_description, &mut out);
@@ -221,8 +207,6 @@ pub fn metadata_json(block: &DesignBlock) -> String {
     out
 }
 
-/// Writes staged library changes in order. Each write goes to a file beside its target first, as
-/// `KIPLATFORM::IO::AtomicWriteFile` does.
 pub fn apply(ops: &[FileOp]) -> Result<(), DesignBlockError> {
     for op in ops {
         match op {
@@ -259,7 +243,6 @@ pub fn apply(ops: &[FileOp]) -> Result<(), DesignBlockError> {
     Ok(())
 }
 
-/// `LIB_ID::FindIllegalLibraryNameChar`, with the `/` that `DIALOG_DESIGN_BLOCK_PROPERTIES` also refuses.
 pub fn check_name(name: &str) -> Result<(), DesignBlockError> {
     let illegal = name.chars().find(|&c| c < ' ' || c == '\\' || c == ':').or_else(|| name.contains('/').then_some('/'));
     match illegal {
@@ -268,8 +251,6 @@ pub fn check_name(name: &str) -> Result<(), DesignBlockError> {
     }
 }
 
-/// `DIALOG_DESIGN_BLOCK_PROPERTIES::TransferDataFromGrid`: names lose trailing white space and new lines, double
-/// spaces become single, and a name may appear once.
 pub fn fields_from_grid(rows: &[(String, String)]) -> Result<Vec<(String, String)>, DesignBlockError> {
     let mut fields: Vec<(String, String)> = Vec::new();
     for (name, value) in rows {
@@ -289,7 +270,6 @@ struct Metadata {
     fields: Option<Fields>,
 }
 
-/// The `fields` object in file order.
 struct Fields(Vec<(String, String)>);
 
 impl<'de> Deserialize<'de> for Fields {

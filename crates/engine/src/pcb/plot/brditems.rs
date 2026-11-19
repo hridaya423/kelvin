@@ -38,7 +38,6 @@ pub enum AnyPlotter {
     Pdf(PdfPlotter),
 }
 
-/// The plotter with the `PLOTTER` state that board plotting adds: the footprints that drew something.
 pub struct BoardPlotter {
     pub plotter: AnyPlotter,
     pub plotted_footprints: BTreeSet<usize>,
@@ -84,7 +83,6 @@ impl BoardPlotter {
     }
 }
 
-/// The light gray that replaces white items, which white paper would hide.
 pub fn light_gray() -> Color4d {
     Color4d::from_eda_color(EdaColor::LightGray)
 }
@@ -93,7 +91,6 @@ pub fn external_cu_mask() -> Lset {
     Lset::of(&[F_CU, B_CU])
 }
 
-/// `getMetadata()`: the Gerber attributes for Gerber, the plot options (here a non-null marker) for DXF.
 pub fn metadata(format: PlotFormat, gbr: &GbrMetadata) -> PlotData<'_> {
     match format {
         PlotFormat::Gerber | PlotFormat::Dxf => Some(gbr),
@@ -182,7 +179,6 @@ impl<'a> BrdItemsPlotter<'a> {
         &self.board.footprints[index]
     }
 
-    /// `PlotPad`. `pad` may be a modified copy of the board pad of footprint `footprint`.
     pub fn plot_pad(&mut self, footprint: usize, pad: &Pad, layer: PcbLayerId, color: Color4d, sketch_mode: bool) {
         let shape_pos = pad_shape_pos(pad, layer);
         let mut metadata = GbrMetadata::default();
@@ -288,7 +284,6 @@ impl<'a> BrdItemsPlotter<'a> {
         }
     }
 
-    /// `PlotZone`. `on_copper` and `net_name` are `ZONE::IsOnCopperLayer` and `ZONE::GetNetname`.
     pub fn plot_zone(&mut self, on_copper: bool, net_name: &str, layer: PcbLayerId, polys: &ShapePolySet) {
         if polys.is_empty() {
             return;
@@ -322,7 +317,6 @@ impl<'a> BrdItemsPlotter<'a> {
         self.out.p().end_block(None);
     }
 
-    /// `plotOneDrillMark`.
     fn plot_one_drill_mark(&mut self, drill_shape: DrillShape, drill_pos: V2, drill_size: V2, pad_size: V2, orientation: crate::geom::eda_angle::EdaAngle, small_drill: i32) {
         let mut drill_size = drill_size;
         if small_drill != 0 && drill_shape == DrillShape::Circle {
@@ -339,7 +333,6 @@ impl<'a> BrdItemsPlotter<'a> {
         }
     }
 
-    /// `PlotDrillMarks`.
     pub fn plot_drill_marks(&mut self) {
         const SMALL_DRILL_MARK_SIZE_MM: f64 = 0.35;
         let small_drill = if self.opts.drill_marks == SMALL_DRILL_SHAPE { (SMALL_DRILL_MARK_SIZE_MM * 1e6).round() as i32 } else { 0 };
@@ -389,7 +382,6 @@ impl<'a> BrdItemsPlotter<'a> {
     }
 }
 
-/// `std::clamp`, which does not check `lo <= hi`.
 fn clamp(v: i32, lo: i32, hi: i32) -> i32 {
     if v < lo {
         lo

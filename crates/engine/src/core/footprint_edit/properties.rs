@@ -114,7 +114,6 @@ fn models(json: &Json) -> Result<Vec<Model3d>, CommandError> {
         .collect()
 }
 
-/// `LAYER_UTILS::GetUsedFootprintLayers`.
 fn used_footprint_layers(footprint: &Footprint) -> Lset {
     let mut used = Lset::EMPTY;
     for field in &footprint.fields {
@@ -144,7 +143,6 @@ fn used_footprint_layers(footprint: &Footprint) -> Lset {
     used
 }
 
-/// `LAYER_UTILS::GetOrphanedFootprintLayers`.
 fn orphaned_footprint_layers(footprint: &Footprint, custom: Lset) -> Lset {
     let mut used = used_footprint_layers(footprint).without(custom).without(tech_and_user_layers());
     used.reset(RESCUE);
@@ -177,7 +175,6 @@ fn custom_layers(footprint: &mut Footprint, json: &Json) -> Result<(), CommandEr
     Ok(())
 }
 
-/// The jumper pad groups of the dialog's grid: each row split at commas and white space, every pad number checked.
 fn jumper_pad_groups(footprint: &Footprint, rows: &[String]) -> Result<Vec<BTreeSet<String>>, CommandError> {
     let available: BTreeSet<&str> = footprint.pads.iter().map(|pad| pad.number.as_str()).collect();
     rows.iter()

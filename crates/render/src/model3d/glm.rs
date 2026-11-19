@@ -51,27 +51,23 @@ pub fn mul_vec4(m: &Mat4, v: Vec4) -> Vec4 {
     result
 }
 
-/// `glm::translate( glm::mat4( 1.0f ), v )`.
 pub fn translation(v: Vec3) -> Mat4 {
     let mut result = IDENTITY;
     result[3] = [v[0], v[1], v[2], 1.0];
     result
 }
 
-/// `glm::translate( m, v )`.
 pub fn translate(m: &Mat4, v: Vec3) -> Mat4 {
     let mut result = *m;
     result[3] = std::array::from_fn(|row| m[0][row] * v[0] + m[1][row] * v[1] + m[2][row] * v[2] + m[3][row]);
     result
 }
 
-/// `glm::scale( m, v )`.
 pub fn scale_matrix(m: &Mat4, v: Vec3) -> Mat4 {
     let column = |i: usize| m[i].map(|x| x * v[i]);
     [column(0), column(1), column(2), m[3]]
 }
 
-/// The normal matrix of OpenGL for the upper 3 x 3 part of `m`: its inverse, transposed, as three columns of four.
 pub fn inverse_transpose3(m: &Mat4) -> [Vec4; 3] {
     let a = |row: usize, column: usize| m[column][row];
     let cofactor = |r: usize, c: usize| {
@@ -81,7 +77,6 @@ pub fn inverse_transpose3(m: &Mat4) -> [Vec4; 3] {
     std::array::from_fn(|column| [cofactor(0, column) / det, cofactor(1, column) / det, cofactor(2, column) / det, 0.0])
 }
 
-/// `glm::rotate( m, angle, axis )`.
 pub fn rotate(m: &Mat4, angle: f32, v: Vec3) -> Mat4 {
     let c = angle.cos();
     let s = angle.sin();
@@ -102,7 +97,6 @@ pub fn rotate(m: &Mat4, angle: f32, v: Vec3) -> Mat4 {
     [column(0), column(1), column(2), m[3]]
 }
 
-/// `glm::perspective`.
 pub fn perspective(fovy: f32, aspect: f32, z_near: f32, z_far: f32) -> Mat4 {
     let tan_half_fovy = (fovy / 2.0).tan();
     let mut result = [[0.0; 4]; 4];
@@ -114,7 +108,6 @@ pub fn perspective(fovy: f32, aspect: f32, z_near: f32, z_far: f32) -> Mat4 {
     result
 }
 
-/// `glm::ortho`.
 pub fn ortho(left: f32, right: f32, bottom: f32, top: f32, z_near: f32, z_far: f32) -> Mat4 {
     let mut result = IDENTITY;
     result[0][0] = 2.0 / (right - left);
@@ -126,7 +119,6 @@ pub fn ortho(left: f32, right: f32, bottom: f32, top: f32, z_near: f32, z_far: f
     result
 }
 
-/// `glm::inverse` of a 4 by 4 matrix.
 pub fn inverse(m: &Mat4) -> Mat4 {
     let coef00 = m[2][2] * m[3][3] - m[3][2] * m[2][3];
     let coef02 = m[1][2] * m[3][3] - m[3][2] * m[1][3];
@@ -177,7 +169,6 @@ pub fn inverse(m: &Mat4) -> Mat4 {
     [column(inv0), column(inv1), column(inv2), column(inv3)]
 }
 
-/// `glm::quat_cast` of a rotation matrix.
 pub fn quat_cast(m: &Mat4) -> Quat {
     let four_x_squared_minus1 = m[0][0] - m[1][1] - m[2][2];
     let four_y_squared_minus1 = m[1][1] - m[0][0] - m[2][2];
@@ -208,7 +199,6 @@ pub fn quat_cast(m: &Mat4) -> Quat {
     [x, y, z, w]
 }
 
-/// `glm::mat4_cast`.
 pub fn mat4_cast(q: Quat) -> Mat4 {
     let [x, y, z, w] = q;
     let (qxx, qyy, qzz) = (x * x, y * y, z * z);
@@ -239,7 +229,6 @@ pub fn quat_normalize(q: Quat) -> Quat {
     [q[0] * one_over_len, q[1] * one_over_len, q[2] * one_over_len, q[3] * one_over_len]
 }
 
-/// `glm::slerp` of two quaternions.
 pub fn slerp(x: Quat, y: Quat, a: f32) -> Quat {
     let mut z = y;
     let mut cos_theta = quat_dot(x, y);

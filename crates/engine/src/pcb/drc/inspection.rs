@@ -17,7 +17,6 @@ use super::engine::{escape_html, Constraint, DrcEngine};
 use super::item_props::{is_connected, pad_of};
 use super::library_parity::FootprintLibraries;
 
-/// One page of a book reporter: its lines, or one list of lines for each layer that the user picks between.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ReportPage {
     pub title: String,
@@ -31,8 +30,6 @@ impl ReportPage {
     }
 }
 
-/// The `BOARD_INSPECTION_TOOL` of one board: the drc engine that `makeDRCEngine` builds, the frame's units and the
-/// active layer.
 pub struct Inspector<'a> {
     pub engine: &'a DrcEngine,
     pub board: &'a ExprBoard<'a>,
@@ -43,7 +40,6 @@ pub struct Inspector<'a> {
     pub libraries: &'a FootprintLibraries,
 }
 
-/// Why a report cannot be made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InspectError {
     EmptyGroup,
@@ -67,7 +63,6 @@ impl Inspector<'_> {
         if constraint.value.has_max() { self.string_from_value(constraint.value.max()) } else { "<i>undefined</i>".to_string() }
     }
 
-    /// `BOARD_INSPECTION_TOOL::getItemDescription`.
     pub(super) fn item_description(&self, item: ItemId) -> String {
         let board = self.board.board;
         let mut text = item_description(board, item, self.units);
@@ -83,13 +78,11 @@ impl Inspector<'_> {
         lines.push("Report incomplete: could not compile custom design rules.&nbsp;&nbsp;<a href='$CUSTOM_RULES'>Show design rules.</a>".to_string());
     }
 
-    /// `reportHeader` with the items and, when given, the layer.
     pub(super) fn report_header(&self, lines: &mut Vec<String>, title: &str, items: &[ItemId], layer: Option<PcbLayerId>) {
         let items: Vec<Option<ItemId>> = items.iter().map(|&item| Some(item)).collect();
         self.report_header_with(lines, title, &items, layer);
     }
 
-    /// `reportHeader` where an item can be missing: a null item has no description.
     pub(super) fn report_header_with(&self, lines: &mut Vec<String>, title: &str, items: &[Option<ItemId>], layer: Option<PcbLayerId>) {
         lines.push(format!("<h7>{}</h7>", escape_html(title)));
         let mut list = String::from("<ul>");
@@ -117,7 +110,6 @@ impl Inspector<'_> {
         }
     }
 
-    /// One page for a constraint: the header, the evaluation and the resolved values.
     fn constraint_page(
         &self,
         title: &str,
@@ -138,7 +130,6 @@ impl Inspector<'_> {
         page
     }
 
-    /// `BOARD_INSPECTION_TOOL::InspectConstraints` for the single `item`.
     pub fn inspect_constraints(&self, item: ItemId) -> Vec<ReportPage> {
         use DrcConstraintType::*;
         let board = self.board.board;
@@ -238,7 +229,6 @@ impl Inspector<'_> {
         pages
     }
 
-    /// `BOARD_INSPECTION_TOOL::InspectDRCErrorMenuText`: which report the violation of `code` offers.
     pub fn inspect_menu_kind(code: DrcCode) -> Option<InspectKind> {
         use DrcCode::*;
         match code {
@@ -250,8 +240,6 @@ impl Inspector<'_> {
         }
     }
 
-    /// `BOARD_INSPECTION_TOOL::InspectDRCError`: the report of the violation of `code` for the items `ids`, the main
-    /// item first. The mismatch of a library footprint has a footprint compare instead, which this does not make.
     pub fn inspect_drc_error(&self, code: DrcCode, main: Option<ItemId>, aux: Option<ItemId>, all: &[ItemId]) -> Result<Vec<ReportPage>, InspectError> {
         use DrcConstraintType::*;
         let board = self.board.board;
@@ -426,7 +414,6 @@ impl Inspector<'_> {
     }
 }
 
-/// Which action `InspectDRCErrorMenuText` names for a violation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InspectKind {
     Clearance,

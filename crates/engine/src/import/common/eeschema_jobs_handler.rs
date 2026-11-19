@@ -15,8 +15,6 @@ use crate::sch::{write_symbol_lib, SymbolLib, GENERATOR_VERSION, SEXPR_SYMBOL_LI
 use super::super::{altium, cadstar, eagle, pads};
 use super::wx_log::WxLog;
 
-/// A `SCH_IO` plugin that reads a foreign symbol library. An error of `enumerate_symbol_lib` is any exception KiCad
-/// throws there.
 pub struct SymbolLibraryPlugin {
     pub name: &'static str,
     pub can_read_library: fn(&Path) -> bool,
@@ -46,7 +44,6 @@ pub const SYMBOL_LIBRARY_PLUGINS: &[SymbolLibraryPlugin] = &[
     },
 ];
 
-/// Runs a `sym upgrade` job on a library that a ported foreign plugin reads. `None` for any other job.
 pub fn run(job: &Job) -> Option<JobOutcome> {
     let Job::SymUpgrade(job) = job else { return None };
     let plugin = SYMBOL_LIBRARY_PLUGINS.iter().find(|p| (p.can_read_library)(Path::new(&job.library_path)))?;
@@ -55,8 +52,6 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     Some(JobOutcome { code, reporter })
 }
 
-/// `JobSymUpgrade` for a foreign library. kicad-cli 10.0.8 prints "Unable to convert library" on stdout: the job passes
-/// a `const char*`, and `REPORTER::Report( const char*, SEVERITY )` drops the severity.
 fn job_sym_upgrade(job: &SymUpgrade, plugin: &SymbolLibraryPlugin, reporter: &mut Reporter) -> i32 {
     if job.output_library_path.is_empty() {
         reporter.report("Output path must be specified to convert legacy and non-KiCad libraries\n".to_string(), Severity::Error);
@@ -78,7 +73,6 @@ fn job_sym_upgrade(job: &SymUpgrade, plugin: &SymbolLibraryPlugin, reporter: &mu
     OK
 }
 
-/// `SCH_IO_MGR::ConvertLibrary`: the symbols with their names escaped, roots before derived symbols.
 fn convert_library(plugin: &SymbolLibraryPlugin, old_path: &Path, new_path: &Path, log: &mut WxLog) -> bool {
     let Ok(symbols) = (plugin.enumerate_symbol_lib)(old_path, log) else { return false };
     let mut converted: Vec<LibSymbol> = Vec::new();

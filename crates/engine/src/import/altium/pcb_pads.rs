@@ -32,7 +32,6 @@ fn unplated_hole_mask() -> Lset {
     Lset::of(&[F_CU, B_CU, F_MASK, B_MASK])
 }
 
-/// `EDA_SHAPE::SetPolyPoints`.
 fn poly_points(points: &[V2]) -> PolySet {
     let mut chain = ShapeLineChain::new();
     for point in points {
@@ -51,7 +50,6 @@ fn is_pad_on_copper(elem: &APad6) -> bool {
     is_altium_layer_copper(elem.layer) || is_altium_layer_a_plane(elem.layer) || elem.layer == layer::MULTI_LAYER
 }
 
-/// The `setCopperGeometry` lambda of `ConvertPads6ToFootprintItemOnCopper`.
 fn set_copper_geometry(ps: &mut Padstack, elem: &APad6, layer: PcbLayerId, altium_idx: i32, shape: u8, size: V2) {
     let entry = elem
         .size_and_shape
@@ -84,7 +82,6 @@ fn set_copper_geometry(ps: &mut Padstack, elem: &APad6, layer: PcbLayerId, altiu
     }
 }
 
-/// `ALTIUM_PCB::HelperParsePad6NonCopper`.
 fn helper_parse_pad6_non_copper(elem: &APad6, layer: PcbLayerId, max_error: i32) -> Shape {
     let mut shape = Shape::new(ShapeType::Segment);
     let pos = elem.position;
@@ -222,7 +219,6 @@ impl AltiumPcb<'_> {
         self.convert_pads6_to_footprint_item_on_copper(self.board.footprints.len() - 1, elem)
     }
 
-    /// `ALTIUM_PCB::ConvertVias6ToFootprintItem`: the index of the new pad in the footprint.
     pub(super) fn convert_vias6_to_footprint_item(&mut self, footprint: usize, elem: &AVia6) -> Result<usize, AltiumError> {
         let fp_pos = self.board.footprints[footprint].pos;
         let mut pad = Pad::new(fp_pos, self.copper_layer_count());

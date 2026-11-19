@@ -175,7 +175,6 @@ pub mod barcode_type {
     pub const CODE128: u8 = 1;
 }
 
-/// `ALTIUM_LAYER`: the values that the reader casts from raw bytes are kept as numbers.
 pub mod layer {
     pub const UNKNOWN: u32 = 0;
     pub const TOP_LAYER: u32 = 1;
@@ -315,7 +314,6 @@ pub fn altium_via_side_is_tented(tent_flag: bool, manual: bool, from_hole: bool,
     false
 }
 
-/// `altiumSlotDrillSize`: the drill size and whether the slot rotation is cardinal.
 pub fn altium_slot_drill_size(hole_size: u32, slot_size: u32, slot_rotation: f64) -> (V2, bool) {
     let mut rotation = slot_rotation % 360.0;
     if rotation < 0.0 {
@@ -382,7 +380,6 @@ pub fn altium_layer_from_name(name: &str, log: &mut Log) -> u32 {
     layer::UNKNOWN
 }
 
-/// `wxString::ToULong` in base 10: `strtoul` over the whole text.
 fn wx_to_ulong(text: &str) -> Option<u64> {
     let trimmed = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
     let (negative, digits) = match trimmed.as_bytes().first() {
@@ -437,7 +434,6 @@ pub fn altium_mechkind_from_name(name: &str, log: &mut Log) -> i32 {
     }
 }
 
-/// `altium_parse_polygons`: the vertices and the count of vertices dropped for a coordinate out of range.
 pub fn altium_parse_polygons(props: &Props, vertices: &mut Vec<AltiumVertice>) -> i32 {
     let mut discarded = 0;
     for i in 0.. {

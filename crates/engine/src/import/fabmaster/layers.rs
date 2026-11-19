@@ -8,12 +8,10 @@ use crate::pcb::units::ki_round;
 use super::model::{contains, wx, Bytes, FabmasterLayer, Fabmaster, FmPad, FmPadLayer};
 use super::read::{read_double, read_int, IoResult, NO_SECTION};
 
-/// `UNSELECTED_LAYER`.
 const UNSELECTED_LAYER: i32 = -2;
 const USER_9: i32 = USER_1.0 + 16;
 
 impl Fabmaster {
-    /// `FABMASTER::processPadStackLayers`: the conductive layers that the padstacks name, with their order.
     pub fn process_pad_stack_layers(&mut self, row: usize) -> IoResult<i64> {
         let mut rownum = row + 2;
         if rownum >= self.rows.len() {
@@ -50,7 +48,6 @@ impl Fabmaster {
         Ok(0)
     }
 
-    /// `FABMASTER::processPadStacks`.
     pub fn process_pad_stacks(&mut self, row: usize) -> IoResult<i64> {
         let mut rownum = row + 2;
         if rownum >= self.rows.len() {
@@ -194,7 +191,6 @@ impl Fabmaster {
         Ok((rownum - row) as i64)
     }
 
-    /// `FABMASTER::processSimpleLayers`.
     pub fn process_simple_layers(&mut self, row: usize) -> IoResult<i64> {
         let mut rownum = row + 2;
         if rownum >= self.rows.len() {
@@ -225,7 +221,6 @@ impl Fabmaster {
         Ok((rownum - row) as i64)
     }
 
-    /// `FABMASTER::assignLayers`.
     pub fn assign_layers(&mut self) {
         let mut layer_order: Vec<(i32, Bytes)> = Vec::new();
         let mut next_user_layer = USER_1.0;
@@ -275,8 +270,6 @@ impl Fabmaster {
         }
     }
 
-    /// `FABMASTER::processLayers`. A layer with a subclass keeps an empty name and goes under the key "", as in
-    /// KiCad.
     pub fn process_layers(&mut self, row: usize) -> IoResult<i64> {
         let mut rownum = row + 2;
         if rownum >= self.rows.len() {

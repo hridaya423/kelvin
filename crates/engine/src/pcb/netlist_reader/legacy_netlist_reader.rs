@@ -5,23 +5,19 @@ use crate::sch::common::KiidPath;
 use super::super::footprint::LibId;
 use super::{Component, ComponentNet, Netlist, NetlistError};
 
-/// `strtok( line, " ()\t\n" )` over the whole line: the words between the delimiters.
 fn words(line: &str) -> impl Iterator<Item = &str> {
     line.split([' ', '(', ')', '\t', '\n']).filter(|word| !word.is_empty())
 }
 
-/// `StrPurge`: the line without leading and trailing spaces, tabs, and line ends.
 fn str_purge(line: &str) -> &str {
     line.trim_matches([' ', '\t', '\n', '\r'])
 }
 
-/// The first `size - 1` bytes of the text, as `strncpy` into a buffer of `size` with a final NUL keeps them.
 fn truncated(text: &str, size: usize) -> String {
     let bytes = text.as_bytes();
     String::from_utf8_lossy(&bytes[..bytes.len().min(size - 1)]).into_owned()
 }
 
-/// `LEGACY_NETLIST_READER::LoadNetlist`, with the footprint filters and nets loaded.
 pub fn load_netlist(text: &str) -> Result<Netlist, NetlistError> {
     let mut netlist = Netlist::default();
     let mut lines = text.split_inclusive('\n');
@@ -68,7 +64,6 @@ pub fn load_netlist(text: &str) -> Result<Netlist, NetlistError> {
     Ok(netlist)
 }
 
-/// `LEGACY_NETLIST_READER::loadComponent`.
 fn load_component(text: &str) -> Result<Component, NetlistError> {
     let line = truncated(text, 1024);
     let mut words = words(&line);
@@ -93,7 +88,6 @@ fn load_component(text: &str) -> Result<Component, NetlistError> {
     Ok(component)
 }
 
-/// `LEGACY_NETLIST_READER::loadNet`.
 fn load_net(text: &str, component: &mut Component) -> Result<(), NetlistError> {
     let line = truncated(text, 256);
     let mut words = words(&line);
@@ -107,7 +101,6 @@ fn load_net(text: &str, component: &mut Component) -> Result<(), NetlistError> {
     Ok(())
 }
 
-/// `LEGACY_NETLIST_READER::loadFootprintFilters`.
 fn load_footprint_filters<'a>(lines: &mut impl Iterator<Item = &'a str>, netlist: &mut Netlist) -> Result<(), NetlistError> {
     let starts = |line: &str, prefix: &str| line.len() >= prefix.len() && line.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes());
     let mut filters: Vec<String> = Vec::new();

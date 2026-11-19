@@ -52,8 +52,6 @@ const DEFAULT_VIA_DIAMETER: i32 = 600_000;
 const DEFAULT_VIA_DRILL: i32 = 300_000;
 const GEOMETRY_MIN_SIZE: i32 = 1_000;
 
-/// `GetCurrentViaSize` and `GetCurrentViaDrill` with the via size index 0: the default net class of the project, or
-/// a default net class with KiCad's defaults when the project has none.
 pub(super) fn current_via_size(project: Option<&Project>) -> (i32, i32) {
     let settings = project.map(|project| project.file.net_settings());
     let default = settings.as_ref().and_then(|settings| settings.classes.iter().rev().find(|class| class.name == "Default"));
@@ -64,7 +62,6 @@ pub(super) fn current_via_size(project: Option<&Project>) -> (i32, i32) {
     (diameter, if drill > 0 { drill } else { -1 })
 }
 
-/// `ValidateViaParameters` for the custom via size of `DIALOG_TRACK_VIA_SIZE`.
 fn custom_via_size(args: &Args) -> Result<Option<(i32, i32)>, CommandError> {
     let value = |name: &str| -> Result<Option<i32>, CommandError> {
         args.opt_int(name)
@@ -89,8 +86,6 @@ fn custom_via_size(args: &Args) -> Result<Option<(i32, i32)>, CommandError> {
     }
 }
 
-/// `VIA_PLACER::CreateItem` for the current via type, which only a copy of the design settings sets: a through via
-/// from F.Cu to B.Cu.
 fn create_via(size: (i32, i32), at: V2) -> Via {
     let mut via = Via::new();
     via.net = 0;
@@ -101,8 +96,6 @@ fn create_via(size: (i32, i32), at: V2) -> Via {
     via
 }
 
-/// `findTrack`: the track or arc under the via whose chord is nearest to the via's centre. Ties keep the board's
-/// track order, which stands for KiCad's view query.
 fn find_track<'b>(board: &'b Board, via: &Via, lset: Lset) -> Option<&'b Track> {
     let mut found = None;
     let mut min_d = i32::MAX;
@@ -127,15 +120,12 @@ fn find_track<'b>(board: &'b Board, via: &Via, lset: Lset) -> Option<&'b Track> 
     found
 }
 
-/// `findPad`: the first pad that holds the via's centre, in the board's footprint and pad order.
 fn find_pad<'b>(board: &'b Board, via: &Via, lset: Lset) -> Option<&'b Pad> {
     board.footprints.iter().flat_map(|footprint| &footprint.pads).find(|pad| {
         pad.padstack.layer_set.and(lset).any() && pad.hit_test(via.pos, 0, board.design.max_error)
     })
 }
 
-/// `findGraphic`: the copper graphic under the via whose position is nearest to the via's centre. Footprint
-/// graphics come before board graphics, as in the view list of the selection queries.
 fn find_graphic<'b>(board: &'b Board, via: &Via, lset: Lset) -> Option<&'b Shape> {
     let lset = lset.and(Lset::all_cu());
     let accuracy = via.width(F_CU) / 2;
@@ -156,8 +146,6 @@ fn find_graphic<'b>(board: &'b Board, via: &Via, lset: Lset) -> Option<&'b Shape
     found
 }
 
-/// The nets of `findStitchedZoneNet`: the zones, not rule areas, whose fill holds the via's centre on a layer of the
-/// via. An agent has no high-contrast mode and sees every layer.
 fn stitched_zone_nets(board: &Board, via: &Via, lset: Lset) -> BTreeSet<i32> {
     let mut nets = BTreeSet::new();
     for zone in board.zones.iter().filter(|zone| !zone.is_rule_area) {
@@ -168,7 +156,6 @@ fn stitched_zone_nets(board: &Board, via: &Via, lset: Lset) -> BTreeSet<i32> {
     nets
 }
 
-/// The net that KiCad's menu offers for a choice among the stitched zone nets.
 fn chosen_net(board: &Board, nets: &BTreeSet<i32>, args: &Args) -> Result<i32, CommandError> {
     let names: Vec<&str> = nets.iter().map(|&net| board.net_name(net)).collect();
     let Some(name) = args.opt_text("net") else {
@@ -180,7 +167,6 @@ fn chosen_net(board: &Board, nets: &BTreeSet<i32>, args: &Args) -> Result<i32, C
         .ok_or_else(|| CommandError::argument("net", format!("{name:?} is not one of the zone nets {names:?} at the point")))
 }
 
-/// `VIA_PLACER::PlaceItem` with snapping on, after `CreateItem` at the given position. The DRC check is not ported.
 fn add_via(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let [x, y] = args.point("at");
     let at = V2::new(coordinate(x)?, coordinate(y)?);

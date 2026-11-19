@@ -26,7 +26,6 @@ const INWARD_ARROW_LENGTH_TO_HEAD_RATIO: i32 = 2;
 const TEXT_BORDER_RECTANGLE: i32 = 1;
 const TEXT_BORDER_CIRCLE: i32 = 2;
 
-/// An item of `PCB_DIMENSION_BASE::GetShapes`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DimShape {
     Segment(Seg),
@@ -38,7 +37,6 @@ fn squared_distance(a: V2, b: V2) -> i64 {
     dx * dx + dy * dy
 }
 
-/// `SHAPE_POLY_SET::CIterateSegments()`: the segments of every outline, without the holes.
 fn poly_segments(poly: &ShapePolySet) -> Vec<Seg> {
     (0..poly.outline_count())
         .flat_map(|outline| {
@@ -63,7 +61,6 @@ fn seg_poly_intersection(poly: &ShapePolySet, seg: &Seg, from_a: bool) -> Option
     if start == endpoint { None } else { Some(endpoint) }
 }
 
-/// `segCircleIntersection` takes its circle by non-`const` reference, so `Contains` means strictly inside.
 fn seg_circle_intersection(circle: &mut Circle, seg: &Seg) -> Option<V2> {
     let (start, mut endpoint) = (seg.a, seg.b);
     if circle.contains_mut(start) {
@@ -126,7 +123,6 @@ fn draw_crossbar_arrows(dim: &Dimension, shapes: &mut Vec<DimShape>, crossbar_st
     }
 }
 
-/// `GetTextBox( nullptr )` inflated by `dx` and `dy`.
 fn text_box(board: &Board, footprint: Option<&Footprint>, dim: &Dimension, dx: i32, dy: i32) -> Box2I {
     let base = &dim.text.base;
     let item = TextItem { shown_text: shown_text(board, footprint, &dim.text, 0), draw_pos: base.pos, attributes: attributes(base, base.angle) };
@@ -147,7 +143,6 @@ fn poly_box(dim: &Dimension, rect: &Box2I) -> ShapePolySet {
     poly
 }
 
-/// `GetShapes` after `Update`: the lines and circles that the dimension draws besides its text.
 pub fn dimension_shapes(board: &Board, footprint: Option<&Footprint>, dim: &Dimension) -> Vec<DimShape> {
     let mut shapes = Vec::new();
     let text_width = dim.text.base.size.x;
@@ -240,7 +235,6 @@ pub fn dimension_shapes(board: &Board, footprint: Option<&Footprint>, dim: &Dime
     shapes
 }
 
-/// `PCB_DIMENSION_BASE::GetBoundingBox`.
 pub fn dimension_bbox(board: &Board, footprint: Option<&Footprint>, dim: &Dimension) -> Box2I {
     let mut bbox = text_box(board, footprint, dim, 0, 0);
     let (mut xmin, mut xmax, mut ymin, mut ymax) = (bbox.x(), bbox.right(), bbox.y(), bbox.bottom());
@@ -263,7 +257,6 @@ pub fn dimension_bbox(board: &Board, footprint: Option<&Footprint>, dim: &Dimens
     bbox
 }
 
-/// `PCB_DIMENSION_BASE::TransformShapeToPolygon`: the lines and circles, without the text.
 pub fn dimension_to_polygon(
     board: &Board,
     footprint: Option<&Footprint>,

@@ -75,12 +75,10 @@ impl DrcRuleSaver {
         DrcRuleSaver
     }
 
-    /// `DRC_RULE_SAVER::SaveFile`.
     pub fn save_file(&self, path: &Path, entries: &[LoadedPanelEntry], board: Option<&Board>) -> io::Result<()> {
         atomic_write(path, self.generate_rules_text(entries, board).as_bytes())
     }
 
-    /// `DRC_RULE_SAVER::GenerateRulesText`: entries of the same rule name, condition and layer source become one rule.
     pub fn generate_rules_text(&self, entries: &[LoadedPanelEntry], board: Option<&Board>) -> String {
         let mut result = "(version 1)\n".to_string();
 

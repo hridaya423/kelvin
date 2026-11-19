@@ -5,7 +5,6 @@ use bytemuck::{Pod, Zeroable};
 use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 use kelvin_engine::pcb::units::mm_to_iu;
 
-/// One line of `GL_LINES`: its two ends and its colour.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct LineSegment {
@@ -14,17 +13,14 @@ pub struct LineSegment {
     pub color: [f32; 4],
 }
 
-/// `DARKGRAY` of KiCad's colour table, the colour of the grid lines.
 const GRID_COLOR: [f32; 3] = [132.0 / 255.0, 132.0 / 255.0, 132.0 / 255.0];
 
-/// `LIGHTBLUE`, the colour of every fifth line.
 const GRID_COLOR_MARKER: [f32; 3] = [0.0, 0.0, 194.0 / 255.0];
 
 const TRANSPARENCY: f32 = 0.35;
 
 const IU_PER_MM: f64 = 1e6;
 
-/// The grid size in mm of `GRID3D_TYPE` (1 mm, 2.5 mm, 5 mm, 10 mm); `None` for `NONE` and out-of-range values.
 pub fn grid_size_mm(grid_type: i32) -> Option<f64> {
     match grid_type {
         1 => Some(1.0),
@@ -40,9 +36,6 @@ fn color(ii: i32) -> [f32; 4] {
     [c[0], c[1], c[2], TRANSPARENCY]
 }
 
-/// `generate3dGrid`: a horizontal grid at z = 0 over the board and a vertical grid behind it, 1.2 times the board or
-/// 100 mm, whichever is larger. The x limits of the vertical lines carry over to the horizontal lines of the vertical
-/// grid, as in KiCad.
 pub fn generate_3d_grid(adapter: &BoardAdapter, grid_size_mm: f64) -> Vec<LineSegment> {
     let mut lines = Vec::new();
     let mut line = |start: [f64; 3], end: [f64; 3], ii: i32| {

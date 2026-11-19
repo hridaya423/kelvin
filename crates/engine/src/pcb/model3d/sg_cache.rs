@@ -26,9 +26,6 @@ struct CacheWriter<'a> {
 }
 
 impl Scene {
-    /// The parent swaps of `S3D::WriteCache`, which `S3D_CACHE` runs on each model that it loads from the model file:
-    /// a node that a parent refers to before its owner writes it becomes the child of that parent, and the old owner
-    /// keeps a reference. The cache file itself is not written.
     pub fn swap_parents_as_cached(&mut self) {
         if self.transforms.is_empty() {
             return;
@@ -86,7 +83,6 @@ impl CacheWriter<'_> {
         }
     }
 
-    /// `SwapParent` of a transform or a shape. An orphan stays as it is: `AddChildNode` finds it in the reference list.
     fn swap_in_transform(&mut self, kind: usize, node: usize, new_parent: usize) {
         let Some(old_parent) = self.owner[kind][node].filter(|&p| p != new_parent) else { return };
         self.list(kind, old_parent).retain(|&l| l != Link::Child(node));
@@ -97,7 +93,6 @@ impl CacheWriter<'_> {
         self.owner[kind][node] = Some(new_parent);
     }
 
-    /// `SwapParent` of an appearance, a face set, or the coordinates, normals or colours of a face set.
     fn swap_in_slot(&mut self, kind: usize, node: usize, new_parent: usize) {
         let Some(old_parent) = self.owner[kind][node].filter(|&p| p != new_parent) else { return };
         *self.slot(kind, old_parent) = Some(Link::Ref(node));
@@ -105,8 +100,6 @@ impl CacheWriter<'_> {
         self.owner[kind][node] = Some(new_parent);
     }
 
-    /// `SCENEGRAPH::WriteCache`: the references first, then the child transforms by position, as KiCad indexes its
-    /// list while a child can take a node from it, then the child shapes.
     fn transform(&mut self, t: usize) {
         for kind in [TRANSFORM, SHAPE] {
             for r in referenced(self.list(kind, t)) {
@@ -126,7 +119,6 @@ impl CacheWriter<'_> {
         self.written[TRANSFORM][t] = true;
     }
 
-    /// `SGSHAPE::WriteCache`.
     fn shape(&mut self, s: usize) {
         for kind in [APPEARANCE, FACE_SET] {
             if let Some(Link::Ref(r)) = *self.slot(kind, s) {
@@ -144,7 +136,6 @@ impl CacheWriter<'_> {
         self.written[SHAPE][s] = true;
     }
 
-    /// `SGFACESET::WriteCache`.
     fn face_set(&mut self, f: usize) {
         for kind in [COORDS, NORMALS, COLORS] {
             if let Some(Link::Ref(r)) = *self.slot(kind, f) {

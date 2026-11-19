@@ -52,15 +52,12 @@ pub static FIND_REPLACE: Dialog = Dialog {
     closed,
 };
 
-/// `SCH_FIND_REPLACE_TOOL`'s place in the matches: the match after which Find Next looks, without its text, and the
-/// text it found.
 #[derive(Default)]
 pub struct Tool {
     after: Option<Value>,
     last: String,
 }
 
-/// `ReplaceAll` with the dialog's flags.
 fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();
     for name in ["find", "replace", "match_case", "search_all_fields", "replace_references"] {
@@ -77,7 +74,6 @@ fn args(values: &Values, form: &Form) -> Values {
     args
 }
 
-/// The constructor: the controls show the editor's search data.
 fn load(s: &State, form: &mut Form) {
     let cfg = &s.ui.eeschema;
     let params = &cfg.base.params;
@@ -91,7 +87,6 @@ fn load(s: &State, form: &mut Form) {
     form.toggle("replace_references", cfg.find_replace_replace_references);
 }
 
-/// `updateFlags` with the find and replace texts, as `OnSearchForText` and `OnReplaceWithText` keep them.
 fn store(s: &mut State, values: &Values) {
     let cfg = &mut s.ui.eeschema;
     cfg.base.params.find_replace_find_string = text(values, "find").to_owned();
@@ -109,7 +104,6 @@ fn closed(s: &mut State, values: &Values) {
     save_app_settings(new_eeschema_settings, &s.ui.eeschema);
 }
 
-/// `OnFind`: the dialog stays open.
 fn find(s: &mut State) {
     if let Some(values) = s.palette.form.as_ref().map(Form::values) {
         store(s, &values);
@@ -117,7 +111,6 @@ fn find(s: &mut State) {
     next(s, false);
 }
 
-/// `DIALOG_SCH_FIND::OnCharHook`: the keys of Find Next and Find Previous search with the dialog's values.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !s.palette.form.as_ref().and_then(|f| f.dialog).is_some_and(|d| std::ptr::eq(d, &FIND_REPLACE)) {
         return false;
@@ -151,7 +144,6 @@ fn query(cfg: &EeschemaSettings) -> Value {
     })
 }
 
-/// A match of `schematic.find` as Find Next tells one from another: its sheet, item, kind, and name.
 fn found(mut value: Value) -> Value {
     if let Some(fields) = value.as_object_mut() {
         fields.remove("text");
@@ -163,8 +155,6 @@ fn sheet_of(found: &Value) -> &str {
     found["sheet"].as_str().unwrap_or_default()
 }
 
-/// `SCH_FIND_REPLACE_TOOL::FindNext` in the schematic editor: the next match on the current sheet, then on the sheets
-/// after it in page order, then from the first page again; the match shows selected on its sheet.
 pub fn next(s: &mut State, reversed: bool) {
     let find = s.ui.eeschema.base.params.find_replace_find_string.clone();
     if find.is_empty() {

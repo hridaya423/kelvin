@@ -19,11 +19,9 @@ use super::super::{State, View};
 use crate::theme::space;
 use super::Checker;
 
-/// The exclusion comment that the panel edits in place of `WX_TEXT_ENTRY_DIALOG`.
 pub struct CommentEdit {
     pub id: u32,
     pub edit: TextEdit,
-    /// The marker is excluded already: the comment changes, and nothing else.
     pub excluded: bool,
 }
 
@@ -36,7 +34,6 @@ pub enum Level {
     Ignore,
 }
 
-/// What a menu row of the panel does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CheckPick {
     Exclude(u32),
@@ -52,7 +49,6 @@ pub enum CheckPick {
     Save,
 }
 
-/// The facts of a marker that the menu names.
 pub struct Subject {
     pub key: String,
     pub code: &'static str,
@@ -67,7 +63,6 @@ pub struct Subject {
 }
 
 impl super::Checks {
-    /// The marker with the id of the shown checker.
     pub fn subject(&self, id: u32) -> Option<Subject> {
         let index = id.checked_sub(1)? as usize;
         match self.shown {
@@ -105,7 +100,6 @@ impl super::Checks {
         }
     }
 
-    /// The ids of the markers of the shown checker that break the rule `rule`.
     fn rule_ids(&self, rule: &str) -> Vec<u32> {
         let named = |i: usize, name: Option<&String>| (name.is_some_and(|n| n == rule)).then_some(i as u32 + 1);
         match self.shown {
@@ -114,7 +108,6 @@ impl super::Checks {
         }
     }
 
-    /// The test of a row of the ignored list.
     pub fn ignored_code(&self, index: usize) -> Option<&'static str> {
         match self.shown {
             Checker::Electrical => self.erc.as_ref()?.markers.ignored.get(index).map(|(code, _)| code.key()),
@@ -190,13 +183,11 @@ pub fn marker_menu(s: &mut State, id: u32, row: [f32; 4]) {
     s.palette.menu = Some(Menu { at: [row[0], row[3]], rows, open: None, clear: Some(row) });
 }
 
-/// `OnIgnoredItemRClick`: the severity of an ignored test.
 pub fn ignored_menu(s: &mut State, index: usize, at: [f32; 2]) {
     let Some(code) = s.checks.ignored_code(index) else { return };
     s.palette.menu = Some(Menu { at, rows: level_rows(code, Level::Ignore), open: None, clear: None });
 }
 
-/// A press that has no `Tx` in its handler; the comment field then takes no focus.
 pub fn pick_now(s: &mut State, choice: CheckPick) {
     match choice {
         CheckPick::Comment(id) => open_comment(s, id),
@@ -233,7 +224,6 @@ fn command(checker: Checker, name: &str) -> String {
     format!("{}.{name}", if checker == Checker::Design { "drc" } else { "erc" })
 }
 
-/// Runs the calls as one undoable step and shows the result.
 fn apply(s: &mut State, calls: Vec<Call>) {
     let Some(engine) = s.engine.as_mut() else { return };
     if let Err(error) = engine.apply_batch(&calls) {
@@ -250,20 +240,16 @@ fn include_call(checker: Checker, key: &str) -> Call {
     Call { command: command(checker, "include"), args: json!({ "marker": key }) }
 }
 
-/// `ID_ADD_EXCLUSION` and `ID_ADD_EXCLUSION_WITH_COMMENT`, and the change of a comment.
 pub fn exclude(s: &mut State, id: u32, comment: &str) {
     let Some(subject) = s.checks.subject(id) else { return };
     apply(s, vec![exclude_call(s.checks.shown, &subject.key, comment)]);
 }
 
-/// `ID_REMOVE_EXCLUSION`.
 fn include(s: &mut State, id: u32) {
     let Some(subject) = s.checks.subject(id) else { return };
     apply(s, vec![include_call(s.checks.shown, &subject.key)]);
 }
 
-/// `ID_ADD_EXCLUSION_ALL` and `ID_REMOVE_EXCLUSION_ALL`: one undo step for the rule's markers. As KiCad does, the
-/// exclusions made for the rule have no comment.
 fn each_of_rule(s: &mut State, id: u32, exclude: bool) {
     let Some(rule) = s.checks.subject(id).and_then(|subject| subject.rule) else { return };
     let checker = s.checks.shown;
@@ -280,8 +266,6 @@ fn each_of_rule(s: &mut State, id: u32, exclude: bool) {
     }
 }
 
-/// `ID_EDIT_EXCLUSION_COMMENT` and `ID_ADD_EXCLUSION_WITH_COMMENT`: the comment field opens in the detail of the
-/// marker.
 fn open_comment(s: &mut State, id: u32) {
     let Some(subject) = s.checks.subject(id) else { return };
     s.ui.selected_violation = Some(id);
@@ -293,7 +277,6 @@ pub fn commit_comment(s: &mut State) {
     exclude(s, comment.id, &comment.edit.text);
 }
 
-/// `ID_SET_SEVERITY_TO_ERROR`, `_WARNING` and `_IGNORE`, and the menu of an ignored test.
 fn set_severity(s: &mut State, code: &str, level: Level) {
     let checker = s.checks.shown;
     let name = match level {
@@ -309,7 +292,6 @@ fn set_severity(s: &mut State, code: &str, level: Level) {
     }
 }
 
-/// `ID_EDIT_SEVERITIES`, `ID_EDIT_PIN_CONFLICT_MAP` and `ID_EDIT_CONNECTION_GRID`: the setup page.
 fn open_setup(s: &mut State, page: &str) {
     let action = if s.checks.shown == Checker::Design { Action::BoardSetup } else { Action::SchematicSetup };
     if action == Action::SchematicSetup {
@@ -364,7 +346,6 @@ fn delete_all(s: &mut State, with_exclusions: bool) {
 }
 
 impl State {
-    /// The lists, the board markers and the sheet markers after a change of the markers.
     pub(in crate::shell) fn show_markers(&mut self) {
         self.sync_checks();
         self.mark_board();
@@ -374,8 +355,6 @@ impl State {
         self.rebuild_sheet();
     }
 
-    /// The exclusions and severities of the project file, in the lists of the last runs: they change by a command
-    /// of the panel, by the setup dialogs, and by undo.
     pub(in crate::shell) fn sync_check_settings(&mut self) {
         if self.checks.drc.is_none() && self.checks.erc.is_none() {
             return;
@@ -396,7 +375,6 @@ impl State {
         }
     }
 
-    /// `OnSaveReport`: the file dialog, then the report of the shown checker in the format of the file's extension.
     pub(in crate::shell) fn ask_report(&mut self, tx: &mut Tx) {
         if !std::mem::take(&mut self.checks.save_asked) || self.checks.running.is_some() {
             return;
@@ -437,7 +415,6 @@ impl State {
 }
 
 impl super::Checks {
-    /// The `SCH_MARKER`s of the last ERC run that the sheets draw: a listed marker takes the colour of its severity.
     pub fn erc_screen(&self) -> Vec<kelvin_render::sch::ScreenMarker> {
         use kelvin_engine::settings::layer_ids::{LAYER_ERC_ERR, LAYER_ERC_EXCLUSION, LAYER_ERC_WARN};
         let layer = |severity: i32| match severity {
@@ -467,7 +444,6 @@ impl super::Checks {
         }
     }
 
-    /// `apply_settings` of the ERC lists; a marker that leaves them leaves the sheets.
     fn apply_erc(&mut self, settings: &ErcSettings) -> bool {
         let Some(finished) = self.erc.as_mut() else { return false };
         let before: Vec<usize> = finished.markers.markers.iter().map(|m| m.raw).collect();
@@ -479,7 +455,6 @@ impl super::Checks {
     }
 }
 
-/// The text field of the detail: its value, with the check that an exclusion needs none.
 pub fn comment_of(s: &State, id: u32) -> Option<&CommentEdit> {
     s.checks.comment.as_ref().filter(|c| c.id == id)
 }

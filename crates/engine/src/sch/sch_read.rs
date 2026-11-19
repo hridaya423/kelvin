@@ -21,7 +21,6 @@ use super::sheet::{Sheet, SheetInstance, SheetPin, SheetSide};
 use super::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, Symbol, SymbolInstance, SymbolPin, Transform, Variant};
 use super::{SEXPR_SCHEMATIC_FILE_VERSION, SchError};
 
-/// Reads a `.kicad_sch` file as the root sheet of its own schematic.
 pub fn parse_schematic(source: &str) -> Result<Screen, SchError> {
     parse_screen(source, true)
 }
@@ -33,7 +32,6 @@ pub(super) struct SchReader {
     pub groups: Vec<GroupInfo>,
 }
 
-/// `ParseSchematic` for the sheet being loaded. Only the root sheet takes the file's identifier.
 pub(super) fn parse_screen(source: &str, root: bool) -> Result<Screen, SchError> {
     let tree = sexpr::parse(source).map_err(SchError::Syntax)?;
     if tree.name() != "kicad_sch" {
@@ -130,7 +128,6 @@ pub(super) fn parse_screen(source: &str, root: bool) -> Result<Screen, SchError>
     Ok(screen)
 }
 
-/// `SCH_SCREEN::UpdateLocalLibSymbolLinks`.
 pub fn update_local_lib_symbol_links(screen: &mut Screen) {
     for item in &mut screen.items {
         if let SchItem::Symbol(symbol) = item {
@@ -140,8 +137,6 @@ pub fn update_local_lib_symbol_links(screen: &mut Screen) {
     }
 }
 
-/// `SCH_SCREEN::FixupEmbeddedData`: a cached symbol's embedded file takes its content from the schematic's file of the
-/// same name.
 pub fn fixup_embedded_data(screen: &mut Screen, schematic_files: &super::embedded::EmbeddedFiles) {
     for symbol in screen.lib_symbols.values_mut() {
         for (name, file) in symbol.embedded_files.0.iter_mut() {
@@ -193,8 +188,6 @@ fn parse_title_block(list: &List<'_>) -> R<TitleBlock> {
     Ok(block)
 }
 
-/// Variant tokens shared by symbol and sheet instances. `instance.m_Variants[name] = variant` runs after every token,
-/// as KiCad does, so a name that comes late leaves an entry under the earlier name.
 fn parse_variant(r: &Reader, list: &List<'_>, mut variant: Variant, variants: &mut std::collections::BTreeMap<String, Variant>) -> R<()> {
     for child in child_lists(list) {
         let child = child?;
@@ -234,13 +227,11 @@ fn parse_variant(r: &Reader, list: &List<'_>, mut variant: Variant, variants: &m
     Ok(())
 }
 
-/// A page number may not be empty or hold white space.
 fn clean_page_number(page: String) -> String {
     if page.is_empty() { "#".to_string() } else { page.chars().filter(|c| !matches!(c, '\r' | '\n' | '\t' | ' ')).collect() }
 }
 
 impl SchReader {
-    /// `parseSchField`. `next_ordinal` is the parent's next user-field ordinal.
     pub(super) fn parse_sch_field(&self, list: &List<'_>, parent: FieldParent, next_ordinal: i32) -> R<Field> {
         let mut args = list.args();
         let mut is_private = false;
@@ -680,7 +671,6 @@ impl SchReader {
     }
 }
 
-/// The child lists after the first `skip` arguments, which are atoms.
 pub(super) fn child_lists_from<'b, 'a>(list: &'b List<'a>, skip: usize) -> impl Iterator<Item = R<&'b List<'a>>> {
     list.args().iter().skip(skip).map(expect_list)
 }

@@ -32,7 +32,6 @@ pub struct Shape {
     pub start: V2,
     pub end: V2,
     pub arc_center: V2,
-    /// The mid point read from the file, kept while the arc is unchanged so that a save does not move it.
     pub arc_mid: Option<ArcMidCache>,
     pub bezier_c1: V2,
     pub bezier_c2: V2,
@@ -135,7 +134,6 @@ impl Shape {
         }
     }
 
-    /// `EDA_SHAPE::Compare`.
     pub fn compare_geometry(&self, other: &Shape) -> Ordering {
         fn test(a: i64, b: i64) -> Option<Ordering> {
             (a != b).then(|| a.cmp(&b))
@@ -188,7 +186,6 @@ pub fn normalize_degrees(mut degrees: f64) -> f64 {
     degrees
 }
 
-/// `EDA_ANGLE( const VECTOR2D& )`, in degrees.
 pub fn angle_of((x, y): (f64, f64)) -> f64 {
     if x == 0.0 && y == 0.0 {
         0.0
@@ -277,12 +274,10 @@ fn resize_f((x, y): (f64, f64), length: f64) -> (f64, f64) {
     (if x < 0.0 { -new_x } else { new_x } * sign, if y < 0.0 { -new_y } else { new_y } * sign)
 }
 
-/// `VECTOR2D` to `VECTOR2I` conversion: clamp and truncate.
 pub fn to_i((x, y): (f64, f64)) -> V2 {
     V2::new(x.clamp(i32::MIN as f64, i32::MAX as f64) as i32, y.clamp(i32::MIN as f64, i32::MAX as f64) as i32)
 }
 
-/// `CalcArcCenter( start, end, angle )`.
 pub fn calc_arc_center_angle(start: V2, end: V2, degrees: f64) -> (f64, f64) {
     let (mut start, mut end, mut angle) = (to_f(start), to_f(end), degrees);
     if angle < 0.0 {
@@ -303,7 +298,6 @@ pub fn calc_arc_center_angle(start: V2, end: V2, degrees: f64) -> (f64, f64) {
     (start.0 + vc.0 + vec2.0, start.1 + vc.1 + vec2.1)
 }
 
-/// `CalcArcCenter( const VECTOR2I& start, const VECTOR2I& mid, const VECTOR2I& end )`.
 pub fn calc_arc_center_3(start: V2, mid: V2, end: V2) -> V2 {
     let (x, y) = calc_arc_center_3f(to_f(start), to_f(mid), to_f(end));
     let clamp = |v: f64| ki_round(v.clamp(i32::MIN as f64 + 100.0, i32::MAX as f64 - 100.0));

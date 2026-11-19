@@ -12,7 +12,6 @@ use super::attribute::{write_record_attributes, Attr, AttrManager, CompMountType
 use super::eda::Package;
 use super::util::{gen_legal_component_name, remove_whitespace, Units};
 
-/// `ODB_COMPONENT::TOEPRINT`.
 pub struct Toeprint {
     pub pin_num: usize,
     pub center: (String, String),
@@ -23,7 +22,6 @@ pub struct Toeprint {
     pub toeprint_name: String,
 }
 
-/// `ODB_COMPONENT`.
 pub struct Component {
     pub index: usize,
     pkg_ref: usize,
@@ -37,7 +35,6 @@ pub struct Component {
     pub toeprints: Vec<Toeprint>,
 }
 
-/// `COMPONENTS_MANAGER`.
 #[derive(Default)]
 pub struct ComponentsManager {
     components: Vec<Component>,
@@ -46,7 +43,6 @@ pub struct ComponentsManager {
 }
 
 impl ComponentsManager {
-    /// `AddComponent`: the new component, whose toeprints the caller adds.
     pub fn add_component(&mut self, board: &Board, fp: &Footprint, package: &Package, variant: &str, units: &Units) -> &mut Component {
         let index = self.components.len();
         let mut rot = "0".to_string();

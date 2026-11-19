@@ -15,11 +15,8 @@ use crate::project::drawing_sheet::{CornerAnchor, DrawingSheet, DsBitmap, DsItem
 
 const MILS_TO_MM: f64 = 25.4 / 1000.0;
 
-/// Everything besides the drawing sheet, the page and the title block that
-/// `DS_DRAW_ITEM_LIST` holds before `BuildDrawItemsList`.
 #[derive(Debug, Clone)]
 pub struct SheetContext {
-    /// Internal units per millimetre: 1e6 on a board, 1e4 in a schematic.
     pub iu_per_mm: f64,
     pub default_pen_width: i32,
     pub page_number: String,
@@ -34,9 +31,7 @@ pub struct SheetContext {
     pub properties: HashMap<String, String>,
     pub project: ProjectVars,
     pub clock: Clock,
-    /// The value of `GetBaseVersion()`. `${KICAD_VERSION}` stays unresolved when this is `None`.
     pub kicad_version: Option<String>,
-    /// `DS_DATA_MODEL::m_EditMode`: texts show as written, with their tokens unexpanded.
     pub edit_mode: bool,
     pub flags: ExpandFlags,
 }
@@ -73,12 +68,10 @@ impl SheetContext {
     }
 }
 
-/// `PlotDrawingSheet` takes the plotter's IUs per decimil, which holds `IU_PER_MILS / 10`, and multiplies it by 10.
 fn mils_to_iu(context: &SheetContext) -> f64 {
     context.iu_per_mm * 0.0254 / 10.0 * 10.0
 }
 
-/// The variables that `DS_DRAW_ITEM_LIST::GetTextVars` lists.
 pub fn text_vars() -> Vec<String> {
     let mut vars: Vec<String> =
         ["KICAD_VERSION", "#", "##", "SHEETNAME", "SHEETPATH", "FILENAME", "FILEPATH", "PROJECTNAME", "PAPER", "LAYER", "VARIANT", "VARIANT_DESC"]
@@ -96,7 +89,6 @@ struct Text<'a> {
 }
 
 impl Text<'_> {
-    /// `DS_DRAW_ITEM_LIST::BuildFullText`.
     fn build_full_text(&self, text_base: &str) -> String {
         crate::text_eval::evaluate_expressions(&self.expand(text_base, true)).into_owned()
     }
@@ -147,7 +139,6 @@ impl Text<'_> {
     }
 }
 
-/// `DS_DATA_MODEL::SetupDrawEnvironment`.
 struct Environment {
     units_to_iu: f64,
     left_top: Xy,
@@ -216,7 +207,6 @@ fn polygon_extent(polygons: &DsPolygons) -> (Xy, Xy) {
     (Xy { x: f64::from(min.x), y: f64::from(min.y) }, Xy { x: f64::from(max.x), y: f64::from(max.y) })
 }
 
-/// `DS_DATA_ITEM::IsInsidePage` and its override for polygons.
 fn is_inside_page(item: &DsItem, index: i32, environment: &Environment) -> bool {
     let start = |ii| anchored(&item.pos, item.increment, ii, environment);
     let mut page = Page::new(environment);
@@ -238,7 +228,6 @@ fn is_inside_page(item: &DsItem, index: i32, environment: &Environment) -> bool 
     page.contains(start(index))
 }
 
-/// `DS_DATA_ITEM_TEXT::ReplaceAntiSlashSequence`: turns `\n` into a line break and `\\` into `\`.
 fn replace_anti_slash_sequence(text: &str) -> (String, bool) {
     let mut result = String::with_capacity(text.len());
     let mut multiline = false;
@@ -341,7 +330,6 @@ impl Builder<'_> {
         }
     }
 
-    /// `DS_DATA_ITEM_TEXT::SetConstrainedTextSize`.
     fn constrained_text_size(&self, text: &DsText, full_text: &str) -> Xy {
         let defaults = self.sheet.default_text_size;
         let mut size = Xy { x: if text.size.x == 0.0 { defaults.x } else { text.size.x }, y: if text.size.y == 0.0 { defaults.y } else { text.size.y } };
@@ -402,7 +390,6 @@ impl Builder<'_> {
     }
 }
 
-/// `DS_DRAW_ITEM_LIST::BuildDrawItemsList`: the draw items of one drawing sheet on one page.
 pub fn build_draw_items(sheet: &DrawingSheet, page: &PageInfo, title_block: &TitleBlock, context: &SheetContext) -> Vec<DrawItem> {
     let units_to_iu = mils_to_iu(context) / MILS_TO_MM;
     let environment = Environment {

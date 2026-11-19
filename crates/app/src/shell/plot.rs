@@ -10,7 +10,6 @@ use serde_json::{Value, json};
 use super::palette::form::{ExportSpec, Form, JobSpec};
 use super::{State, View};
 
-/// The schematic's units are 100 nm: the dialog's minimum line width is in mm and the job's in these.
 const IU_PER_MM: f64 = 10_000.0;
 
 const ARGS: [ArgDef; 12] = [
@@ -66,7 +65,6 @@ const SPEC: ExportSpec = ExportSpec {
     choices: &[("format", &["PDF", "SVG", "DXF", "PostScript"]), ("page_size", &["Each sheet's size", "A4", "A"])],
 };
 
-/// The PDF options show for PDF only, as in KiCad's dialog.
 fn shown(values: &Value, name: &str) -> bool {
     !name.starts_with("pdf_") || values["format"].as_str().unwrap_or("pdf") == "pdf"
 }
@@ -84,7 +82,6 @@ pub(super) fn unsaved(engine: &Engine) -> bool {
     engine.query("summary", &json!({})).ok().is_some_and(|summary| summary["documents"].as_array().is_some_and(|documents| documents.iter().any(|d| d["modified"].as_bool() == Some(true))))
 }
 
-/// The plot job reads the saved files; KiCad's dialog plots the schematic in memory.
 fn notice(engine: &Engine) -> Option<String> {
     unsaved(engine).then(|| "Unsaved changes are not in the plot: save first.".to_owned())
 }
@@ -114,7 +111,6 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, 
 }
 
 impl State {
-    /// File > Plot of the schematic view: the form of the plot job, with the project directory as the output.
     pub(super) fn plot(&mut self) {
         if self.ui.view != View::Schematic {
             self.toast("Plot", "Plot works on the schematic here; the board plot is not in the shell yet.", false);

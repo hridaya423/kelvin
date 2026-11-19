@@ -22,7 +22,6 @@ use super::provider::DrcRun;
 use super::report::{MarkerLayer, Violation};
 use super::text_dims::{text_of, ITEM_TYPES};
 
-/// `s_allBasicItems`: every type but footprints and groups.
 pub const ALL_BASIC_ITEMS: [i32; 14] = [
     PCB_TRACE_T,
     PCB_VIA_T,
@@ -40,7 +39,6 @@ pub const ALL_BASIC_ITEMS: [i32; 14] = [
     PCB_PAD_T,
 ];
 
-/// `DRC_TEST_PROVIDER_MISC::Run`.
 pub fn run(run: &mut DrcRun) -> bool {
     if !run.is_error_limit_exceeded(DrcCode::InvalidOutline) {
         super::misc_outline::test_outline(run);
@@ -72,7 +70,6 @@ fn items_of(run: &DrcRun, types: &[i32]) -> Vec<ItemId> {
     items
 }
 
-/// `testDisabledLayers`.
 fn test_disabled_layers(run: &mut DrcRun) {
     let pcb = run.board.board;
     let disabled = Lset::all_cu().without(pcb.enabled_layers);
@@ -106,7 +103,6 @@ fn test_disabled_layers(run: &mut DrcRun) {
     }
 }
 
-/// The matches of `(^|[^\\])\$\{<token>\s*([^}]*)\}` in `text`, left to right: the captured message of each.
 fn drc_markers(text: &str, token: &str) -> Vec<String> {
     let pattern = format!("${{{token}");
     let mut found = Vec::new();
@@ -132,8 +128,6 @@ fn drc_markers(text: &str, token: &str) -> Vec<String> {
     found
 }
 
-/// The `testAssertion` lambda of `testTextVars`: a marker for each `${DRC_WARNING ...}` and `${DRC_ERROR ...}` of
-/// `text`. True when the text holds one.
 fn test_assertion(run: &mut DrcRun, item: Option<ItemId>, text: &str, position: V2, layer: MarkerLayer) -> bool {
     let mut matched = false;
     for (token, code) in [("DRC_WARNING", DrcCode::GenericWarning), ("DRC_ERROR", DrcCode::GenericError)] {
@@ -150,12 +144,10 @@ fn test_assertion(run: &mut DrcRun, item: Option<ItemId>, text: &str, position: 
     matched
 }
 
-/// `wxString::Matches( "*${*}*" )`.
 fn has_unresolved_variable(text: &str) -> bool {
     text.find("${").is_some_and(|at| text[at..].contains('}'))
 }
 
-/// `testTextVars`.
 fn test_text_vars(run: &mut DrcRun) {
     let pcb = run.board.board;
     let environment = Environment::from_process();
@@ -192,7 +184,6 @@ fn test_text_vars(run: &mut DrcRun) {
     }
 }
 
-/// `DS_PROXY_VIEW_ITEM::GetPageInfo` of the board's page settings.
 fn sheet_page(page: &PageInfo) -> SheetPageInfo {
     let page_type = SheetPageSizeType::from_name(page.type_name()).expect("every board page type is a drawing sheet page type");
     if page_type == SheetPageSizeType::User {
@@ -202,7 +193,6 @@ fn sheet_page(page: &PageInfo) -> SheetPageInfo {
     }
 }
 
-/// The `DS_DRAW_ITEM_LIST` of `testTextVars`: `FOR_ERC_DRC`, page 1 of 1, the dummy names, and the board's project.
 fn sheet_context(pcb: &Board) -> SheetContext {
     let mut context = SheetContext::board();
     context.file_name = "dummyFilename".into();
@@ -214,7 +204,6 @@ fn sheet_context(pcb: &Board) -> SheetContext {
     context
 }
 
-/// `testAssertions`.
 fn test_assertions(run: &mut DrcRun) {
     if !run.engine.has_rules_for_constraint_type(DrcConstraintType::Assertion) {
         return;
@@ -237,7 +226,6 @@ fn test_assertions(run: &mut DrcRun) {
     }
 }
 
-/// `testMissingTuningProfiles`.
 fn test_missing_tuning_profiles(run: &mut DrcRun) {
     for (name, netclass) in &run.board.net_settings.net_classes {
         if run.is_error_limit_exceeded(DrcCode::MissingTuningProfile) {

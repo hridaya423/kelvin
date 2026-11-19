@@ -17,7 +17,6 @@ pub struct Rule {
     pub heading: Option<String>,
     pub key: String,
     pub title: String,
-    /// The chosen button: an index into `SEVERITIES`, or into `PIN_MAP_LABELS` for the pin map rule.
     pub choice: usize,
     pub pin_map: bool,
 }
@@ -59,7 +58,6 @@ impl Draft {
         Draft { rules }
     }
 
-    /// `TransferDataFromWindow`: every rule, and the pin map rule as an error unless it is ignored.
     pub fn args(&self) -> Value {
         let severities: Map<String, Value> = self
             .rules

@@ -14,7 +14,6 @@ use ibis_parser::IbisParser;
 use ibis_types::*;
 use waveform::KibisWaveform;
 
-/// `SimplifyBitSequence`: each bit that changes the level.
 pub fn simplify_bit_sequence(bits: &[(i32, f64)]) -> Vec<(i32, f64)> {
     let mut result = Vec::new();
     let mut prevbit = -1;
@@ -27,8 +26,6 @@ pub fn simplify_bit_sequence(bits: &[(i32, f64)]) -> Vec<(i32, f64)> {
     result
 }
 
-/// `KIBIS_PARAMETER`. KiCad's `m_Ccomp` and `m_accuracy` keep their defaults (`TYP`, `LEVEL_2`) everywhere, so they
-/// are not fields.
 #[derive(Debug, Clone, Default)]
 pub struct KibisParameter {
     pub rpin: IbisCorner,
@@ -38,7 +35,6 @@ pub struct KibisParameter {
     pub waveform: Option<KibisWaveform>,
 }
 
-/// `KIBIS_PARAMETER::SetCornerFromString`.
 pub fn corner_from_string(text: &str) -> IbisCorner {
     match text {
         "MIN" => IbisCorner::Min,
@@ -47,7 +43,6 @@ pub fn corner_from_string(text: &str) -> IbisCorner {
     }
 }
 
-/// `KIBIS_FILE`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KibisFile {
     pub file_name: String,
@@ -61,7 +56,6 @@ pub struct KibisFile {
 }
 
 impl KibisFile {
-    /// `KIBIS_FILE::Init`; KiCad does not copy the source.
     fn init(header: &IbisHeader) -> KibisFile {
         KibisFile {
             file_name: header.file_name.clone(),
@@ -76,7 +70,6 @@ impl KibisFile {
     }
 }
 
-/// `KIBIS_SUBMODEL`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KibisSubmodel {
     pub name: String,
@@ -96,7 +89,6 @@ impl KibisSubmodel {
     }
 }
 
-/// `KIBIS_MODEL`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KibisModel {
     pub name: String,
@@ -132,8 +124,6 @@ pub struct KibisModel {
 }
 
 impl KibisModel {
-    /// `KIBIS_MODEL::KIBIS_MODEL`: C_comp is the sum of its four parts when the file gives none; the added
-    /// submodels are read up to the first one that is not a static dynamic clamp.
     fn new(source: &IbisModel, file: &IbisFile) -> KibisModel {
         let mut description = "No description available.".to_string();
         for entry in file.model_selectors.iter().flat_map(|selector| &selector.models) {
@@ -215,7 +205,6 @@ impl KibisModel {
         !self.power_clamp.entries.is_empty()
     }
 
-    /// `KIBIS_MODEL::waveformPairs`: each rising and falling waveform measured with the same fixture.
     pub fn waveform_pairs(&self) -> Vec<(&IbisWaveform, &IbisWaveform)> {
         let mut pairs = Vec::new();
         for wf1 in &self.rising_waveforms {
@@ -234,8 +223,6 @@ impl KibisModel {
         pairs
     }
 
-    /// `KIBIS_MODEL::SpiceDie`: the supply, C_comp, the clamps, and for a driver the pullup and pulldown, then the
-    /// clamps of the submodels of the mode.
     pub fn spice_die(&self, param: &KibisParameter, index: i32, driver: bool) -> String {
         let supply = param.supply;
         let mut index = index;
@@ -301,8 +288,6 @@ impl KibisModel {
         result
     }
 
-    /// `KIBIS_MODEL::TrimWaveform`: the waveform less its first value, at each corner. KiCad returns an empty
-    /// waveform for one of two points.
     pub fn trim_waveform(&self, input: &IbisWaveform, reporter: &mut Reporter) -> IbisWaveform {
         let mut out = IbisWaveform::default();
         let entries = &input.table.entries;
@@ -324,8 +309,6 @@ impl KibisModel {
         out
     }
 
-    /// `KIBIS_MODEL::generateSquareWave`: a stimulus per level change from the trimmed waveforms, and their sum
-    /// between the two nodes. KiCad reads past the end of an empty trimmed waveform; that value is NaN here.
     pub fn generate_square_wave(
         &self,
         node1: &str,
@@ -380,13 +363,10 @@ impl KibisModel {
     }
 }
 
-/// The `std::out_of_range` that MSVC's `std::vector::at` throws, with its text; nothing in KiCad's KIBIS catches it.
 fn out_of_range() -> SimError {
     SimError("invalid vector subscript".to_string())
 }
 
-/// `KIBIS_PIN`. The models are indices into `Kibis::models`, the complementary pin an index into the component's
-/// pins.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KibisPin {
     pub signal_name: String,
@@ -399,8 +379,6 @@ pub struct KibisPin {
 }
 
 impl KibisPin {
-    /// `KIBIS_PIN::KIBIS_PIN`: the package's R, L and C unless the pin gives its own, and the models of the pin's
-    /// model selector or of its model name.
     fn new(pin: &IbisComponentPin, package: &IbisComponentPackage, file: &IbisFile, models: &[KibisModel]) -> KibisPin {
         let own = |value: f64, package_value: TypMinMaxValue| if value.is_nan() { package_value } else { TypMinMaxValue { value: [value; 3] } };
         let list_of_models: Vec<&str> = match file.model_selectors.iter().find(|selector| selector.name == pin.model_name) {
@@ -427,7 +405,6 @@ impl KibisPin {
     }
 }
 
-/// `KIBIS_COMPONENT`; the dummy pins of the file are left out.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KibisComponent {
     pub name: String,
@@ -436,25 +413,21 @@ pub struct KibisComponent {
 }
 
 impl KibisComponent {
-    /// `KIBIS_COMPONENT::GetPin`.
     pub fn get_pin(&self, pin_number: &str) -> Option<usize> {
         self.pins.iter().position(|pin| pin.pin_number == pin_number)
     }
 }
 
-/// `KIBIS`: the components and models of an IBIS file, ready to write SPICE models.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Kibis {
     pub components: Vec<KibisComponent>,
     pub models: Vec<KibisModel>,
     pub file: KibisFile,
-    /// The directory, with its separator, where the Ku and Kd extraction writes its output.
     pub cache_dir: String,
     pub valid: bool,
 }
 
 impl Kibis {
-    /// `KIBIS::KIBIS( aFileName, aReporter )`: the parser's messages go to `reporter`.
     pub fn new(file_name: &str, reporter: &mut Reporter) -> Kibis {
         let mut parser = IbisParser::new(reporter);
         let valid = parser.parse_file(file_name);
@@ -484,12 +457,10 @@ impl Kibis {
         Kibis { components, models, file, cache_dir: String::new(), valid }
     }
 
-    /// `KIBIS::GetModel`.
     pub fn get_model(&self, name: &str) -> Option<usize> {
         self.models.iter().position(|model| model.name == name)
     }
 
-    /// `KIBIS::GetComponent`.
     pub fn get_component(&self, name: &str) -> Option<usize> {
         self.components.iter().position(|component| component.name == name)
     }

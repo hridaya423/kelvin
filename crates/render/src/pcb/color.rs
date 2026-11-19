@@ -18,7 +18,6 @@ pub enum Palette {
 }
 
 impl Palette {
-    /// The colour theme that `LoadColors` reads for the palette.
     pub fn theme(self) -> HashMap<i32, Color4d> {
         match self {
             Palette::KiCad => default_theme().into_iter().collect(),
@@ -36,7 +35,6 @@ pub enum HighContrastMode {
     Hidden,
 }
 
-/// The item type that `GetColor` reads for its per-type opacity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ItemClass {
     Track,
@@ -66,8 +64,6 @@ impl Default for Opacities {
     }
 }
 
-/// What the painter asks `GetColor` for: the layer argument, the item type, and two painter-side overrides. `faint`
-/// marks text smaller on screen than the Kelvin palette draws at full strength; KiCad's palettes ignore it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Paint {
     pub layer: i32,
@@ -90,12 +86,10 @@ pub struct RenderSettings {
 }
 
 impl RenderSettings {
-    /// `LoadColors` for the chosen palette.
     pub fn new(palette: Palette) -> RenderSettings {
         RenderSettings::load(palette, &palette.theme())
     }
 
-    /// `LoadColors` for a colour theme; `palette` sets the painter rules of its family.
     pub fn load(palette: Palette, theme: &HashMap<i32, Color4d>) -> RenderSettings {
         let get = |l: i32| theme.get(&l).cloned().unwrap_or(Color4d::UNSPECIFIED);
         let mut colors = HashMap::new();
@@ -143,7 +137,6 @@ impl RenderSettings {
         self.colors.get(&layer).cloned().unwrap_or(Color4d::WHITE)
     }
 
-    /// `GetColor` for an item that is neither selected, brightened, nor highlighted.
     pub fn get_color(&self, paint: Paint) -> Color4d {
         let original = paint.layer;
         let mut layer = paint.layer;

@@ -1,5 +1,3 @@
-/// C's `%g`: six significant digits, no trailing zeros, an exponent below 1e-4 and from 1e6 on. wxWidgets writes every
-/// double of the calculator panels this way.
 pub fn g(value: f64) -> String {
     if value.is_nan() {
         return "nan".into();
@@ -25,19 +23,16 @@ fn trim_zeros(figure: &str) -> &str {
     if figure.contains('.') { figure.trim_end_matches('0').trim_end_matches('.') } else { figure }
 }
 
-/// C's `%f`: six decimals.
 pub fn f(value: f64) -> String {
     format!("{value:.6}")
 }
 
-/// `DoubleFromString` of `params_read_write.cpp`: both separators are accepted and trailing units are ignored.
 pub fn double_from_string(text: &str) -> f64 {
     let text = text.trim().replace(',', ".");
     let end = text.find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | 'e' | 'E'))).unwrap_or(text.len());
     text[..end].parse().unwrap_or(0.0)
 }
 
-/// `wxString::ToDouble`: the whole text is a number.
 pub fn to_double(text: &str) -> Option<f64> {
     let text = text.trim();
     if text.is_empty() || text.contains(char::is_whitespace) {

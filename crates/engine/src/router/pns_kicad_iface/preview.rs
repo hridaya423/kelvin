@@ -14,30 +14,20 @@ use super::KicadIface;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PreviewShape {
-    /// A track: its centre line and its width. A line of arcs holds the points of the arcs.
     Chain { points: Vec<V2>, width: i32 },
-    /// A via: its largest annular ring, and its drill.
     Via { center: V2, diameter: i32, drill: i32 },
-    /// A solid that the router marks, such as a pad that the head collides with: its outlines, closed.
     Solid { outlines: Vec<Vec<V2>> },
 }
 
-/// One `ROUTER_PREVIEW_ITEM`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreviewItem {
     pub shape: PreviewShape,
-    /// The board layer of the item (for a via, the layer that it starts on).
     pub layer: PcbLayerId,
-    /// The clearance that the item shows around itself, from `ShowClearance`; 0 when it shows none.
     pub clearance: i32,
-    /// `PNS_HEAD_TRACE`: the item is part of the head, which the router has not fixed.
     pub head: bool,
-    /// `PNS_COLLISION`: the item has `MK_VIOLATION`. It draws in the collision colour, with its clearance.
     pub collision: bool,
 }
 
-/// What the router shows since the last `EraseView`: the preview items, and the board items that it hides (the items
-/// that the move shoves away or replaces).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Preview {
     pub items: Vec<PreviewItem>,
@@ -45,7 +35,6 @@ pub struct Preview {
 }
 
 impl KicadIface<'_> {
-    /// The preview as it is now.
     pub fn preview(&self) -> Preview {
         self.preview.borrow().clone()
     }

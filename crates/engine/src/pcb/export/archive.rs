@@ -19,7 +19,6 @@ fn dos_time(time: &DateTime) -> (u16, u16) {
     (clock, date)
 }
 
-/// A zip archive of the named entries, in order. A name that ends with `/` is a directory.
 pub fn zip(entries: &[(&str, &[u8])], time: &DateTime) -> Vec<u8> {
     let (clock, date) = dos_time(time);
     let mut out = Vec::new();
@@ -80,7 +79,6 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<usize> {
     Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize)
 }
 
-/// The entries of a zip archive, by its central directory. `None` for an archive that this reader does not read.
 pub fn unzip(bytes: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
     let end = (0..bytes.len().saturating_sub(21)).rev().find(|&i| u32_at(bytes, i) == Some(END_OF_CENTRAL_DIRECTORY as usize))?;
     let count = u16_at(bytes, end + 10)?;
@@ -130,8 +128,6 @@ fn tar_header(name: &str, size: usize, directory: bool, mtime: i64) -> [u8; 512]
     header
 }
 
-/// A gzipped tar archive of the named entries, in order. A name that ends with `/` is a directory, which tar
-/// names without the slash.
 pub fn tgz(entries: &[(&str, &[u8])], mtime: i64) -> Vec<u8> {
     let mut tar = Vec::new();
     for (name, data) in entries {
@@ -154,8 +150,6 @@ fn octal(field: &[u8]) -> Option<usize> {
     usize::from_str_radix(text, 8).ok()
 }
 
-/// The entries of a gzipped tar archive, directories with a trailing `/`. `None` for an archive that this reader
-/// does not read.
 pub fn untgz(bytes: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
     let mut tar = Vec::new();
     GzDecoder::new(bytes).read_to_end(&mut tar).ok()?;

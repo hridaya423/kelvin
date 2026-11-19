@@ -37,7 +37,6 @@ fn stepper(s: &State, key: &'static str, label: String, count: i32, shown: i32, 
         .child(arrow(format!("{key}-next"), -std::f32::consts::FRAC_PI_2, 1, keys[1]))
 }
 
-/// The name of the symbol with its library, its kind, the unit and body style that the canvas shows, and Save.
 fn head(s: &State) -> El {
     let c = &s.theme.c;
     let editor = &s.symbol_editor;
@@ -208,7 +207,6 @@ fn pins(s: &State, room: f32) -> El {
     col().key("sym-pin-list").child(label(c, &title)).child(list).child(action(s, "sym-edit-pins", "Edit pins\u{2026}", "lib_symbol.pin_table"))
 }
 
-/// The open symbol at the side of the canvas: where the inspector is in the other views.
 pub fn side(s: &State, room: f32, column: El) -> El {
     if s.symbol_editor.open.is_none() {
         return column;

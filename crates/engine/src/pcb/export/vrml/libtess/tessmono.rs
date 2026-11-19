@@ -19,7 +19,6 @@ fn edge_goes_right(mesh: &Mesh, e: EId) -> bool {
     vert_leq(st(mesh, mesh.org(e)), st(mesh, mesh.dst(e)))
 }
 
-/// `__gl_meshTessellateMonoRegion`: triangulates one monotone face, oriented CCW.
 fn tessellate_mono_region(mesh: &mut Mesh, face: FId) {
     let mut up = mesh.fc(face).an_edge;
     while vert_leq(st(mesh, mesh.dst(up)), st(mesh, mesh.org(up))) {
@@ -56,7 +55,6 @@ fn tessellate_mono_region(mesh: &mut Mesh, face: FId) {
     }
 }
 
-/// `__gl_meshTessellateInterior`.
 pub fn tessellate_interior(mesh: &mut Mesh) {
     let mut f = mesh.fc(F_HEAD).next;
     while f != F_HEAD {
@@ -68,7 +66,6 @@ pub fn tessellate_interior(mesh: &mut Mesh) {
     }
 }
 
-/// `__gl_meshSetWindingNumber`.
 pub fn set_winding_number(mesh: &mut Mesh, value: i32, keep_only_boundary: bool) {
     let mut e = mesh.ed(E_HEAD).next;
     while e != E_HEAD {

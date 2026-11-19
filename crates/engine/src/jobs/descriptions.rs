@@ -3,7 +3,6 @@
 use super::{Job, RenderFormat, SchNetlistFormat, SchPlotFormat};
 
 impl Job {
-    /// What a jobset shows for a job that has no description of its own.
     pub fn default_description(&self) -> String {
         match self {
             Job::PcbDrc(_) => "Perform DRC".to_string(),

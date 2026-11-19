@@ -1,39 +1,3 @@
-//! `cargo xtask render3d-compare [filter]`: Kelvin's `pcb render` pictures against `kicad-cli pcb render`.
-//! `cargo xtask render3d-compare-models [filter]`: the same with the footprint models in the project directory.
-//! `cargo xtask render3d-compare-step [filter]`: the same with every model kept, the STEP models of KiCad's library too, on
-//! `STEP_BOARDS`, which name library models that this machine's install has.
-//! `cargo xtask render3d-compare-presets [filter]`: the same with the user presets of `--preset`.
-//! `cargo xtask render3d-bench [board]`: the frame time of the 3D viewer's renderer.
-//!
-//! The compare uses the ten boards of `model3d-compare`, copied without their `(model ...)` blocks to
-//! `$KELVIN_ORACLE/3d-render/<name>/`, so the pictures show the boards without component models. The models compare
-//! uses the five boards of `model3d-compare vrml-models` in `$KELVIN_ORACLE/3d-render-models/<name>/`: the copies keep
-//! the VRML models of their project directory and drop the models of KiCad's library, which kicad-cli takes as STEP
-//! files (a loader that Kelvin does not have yet). The report counts the dropped library models, and among them those
-//! whose STEP file is not in this machine's partial KiCad install. The models compare also draws the boards of
-//! `xtask/fixtures/render3d` (`FIXTURE_BOARDS`), copied with every file of their directory: `idf` has IDF component
-//! outlines cut from KiCad's `utils/idftools/idf_examples`. After a change of a fixture, delete its work directory, so
-//! that kicad-cli draws it again. Each board is drawn
-//! from its six sides with the default options: 1600 x 900 pixels in the window, a transparent background. kicad-cli
-//! runs once per picture and its output is kept as `kicad-<side>.png`; Kelvin writes `kelvin-<side>.png` through the
-//! same command line.
-//!
-//! The presets compare draws `PRESET_BOARDS` without models from the top and the bottom with each preset of
-//! `xtask/fixtures/render3d/presets/3d_viewer.json`. Both programs read that file as the user's `3d_viewer.json` from the
-//! private settings directory `$KELVIN_ORACLE/3d-render-presets/config` (`KICAD_CONFIG_HOME`), which the gate sets up
-//! before each run and gives to a second run of itself. The preset `legacy colors` is drawn with
-//! `--use-board-stackup-colors`, which that name turns off; the pictures are `kicad-<preset>-<side>.png`.
-//!
-//! kicad-cli always draws with the ray tracer and Kelvin with the OpenGL renderer of the 3D viewer, so the shading
-//! differs. The gate measures two things per picture. Coverage: the pixels with an alpha of 128 or more in one picture
-//! and no such pixel in their 3 x 3 neighbourhood in the other picture, as a fraction of the pixels with an alpha of
-//! 128 or more in either picture (1 or more in the models compare: `MODELS_COVERAGE_ALPHA`). The neighbourhood absorbs edges that the two kinds of anti-aliasing put one pixel
-//! apart, such as the copper on the board edge, 0.6 pixels thick in a side view. Colour: the mean absolute
-//! difference of the alpha-premultiplied RGBA channels (0 to 255) over the pixels that either picture covers. A picture
-//! fails when an output is missing, the sizes differ, or the coverage differs by more than `COVERAGE_TOLERANCE`. The
-//! report gives the largest colour difference: the tolerance that the two renderers reach. `compare-<side>.png` puts
-//! Kelvin's picture above kicad-cli's on grey, for judging by eye.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
@@ -65,9 +29,6 @@ const COVERAGE_TOLERANCE: f64 = 0.02;
 
 const COVERAGE_ALPHA: u8 = 128;
 
-/// The models compare counts every pixel with some alpha as covered. The OpenGL renderer blends a transparent material
-/// (the glass of a valve) into the alpha channel, so a pixel with glass alone keeps a low alpha; the ray tracer gives
-/// every pixel that a ray hits the full alpha.
 const MODELS_COVERAGE_ALPHA: u8 = 1;
 
 const TIMEOUT: Duration = Duration::from_secs(600);
@@ -95,12 +56,10 @@ fn premultiplied(pixel: &[u8]) -> [f64; 4] {
     [f64::from(pixel[0]) * alpha, f64::from(pixel[1]) * alpha, f64::from(pixel[2]) * alpha, f64::from(pixel[3])]
 }
 
-/// The pixels with an alpha of at least `threshold`.
 fn coverage(picture: &Picture, threshold: u8) -> Vec<bool> {
     picture.rgba.chunks_exact(4).map(|pixel| pixel[3] >= threshold).collect()
 }
 
-/// The pixels with a covered pixel in their 3 x 3 neighbourhood.
 fn near(covered: &[bool], (width, height): (usize, usize)) -> Vec<bool> {
     (0..width * height)
         .map(|i| {
@@ -110,7 +69,6 @@ fn near(covered: &[bool], (width, height): (usize, usize)) -> Vec<bool> {
         .collect()
 }
 
-/// The coverage difference and the colour difference of two pictures of the same size.
 fn difference(ours: &Picture, theirs: &Picture, threshold: u8) -> (f64, f64) {
     let (covered_ours, covered_theirs) = (coverage(ours, threshold), coverage(theirs, threshold));
     let (near_ours, near_theirs) = (near(&covered_ours, ours.size), near(&covered_theirs, theirs.size));
@@ -132,7 +90,6 @@ fn difference(ours: &Picture, theirs: &Picture, threshold: u8) -> (f64, f64) {
     (one as f64 / either as f64, sum / either as f64)
 }
 
-/// Kelvin's picture above kicad-cli's, both on grey.
 fn write_comparison(ours: &Picture, theirs: &Picture, path: &Path) {
     let (width, height) = ours.size;
     let on_grey = |pixel: &[u8]| -> [u8; 3] {
@@ -148,8 +105,6 @@ fn write_comparison(ours: &Picture, theirs: &Picture, path: &Path) {
     writer.write_image_data(&rgb).expect("comparison PNG data");
 }
 
-/// The library models of a board, `${KICAD...}` names, and how many of them have no STEP file in `models_dir`, the 3D
-/// model folder of the KiCad install.
 fn library_models(board: &Path, models_dir: &Path) -> (usize, usize) {
     let text = fs::read_to_string(board).expect("read the board");
     let names: Vec<&str> = text
@@ -161,15 +116,11 @@ fn library_models(board: &Path, models_dir: &Path) -> (usize, usize) {
     (names.len(), absent)
 }
 
-/// The numbers of a summary line of `compare` after `label`: pictures, pictures within the tolerance, the largest
-/// colour difference, failures.
 fn summary_numbers(line: &str, label: &str) -> Option<Vec<f64>> {
     let rest = line.strip_prefix(label)?;
     Some(rest.split([' ', ',']).filter_map(|word| word.parse().ok()).collect())
 }
 
-/// Runs the compare of each board in a child process of its own, so that each board's GPU device is gone before the
-/// next board starts: the lanes share one GPU, and a long run in one process ran out of GPU memory.
 fn compare_each(command: &str, boards: &[&str]) -> ExitCode {
     let exe = env::current_exe().expect("the path of the xtask binary");
     let (mut totals, mut failed_boards) = ([0.0f64; 6], Vec::new());
@@ -208,7 +159,6 @@ fn compare_each(command: &str, boards: &[&str]) -> ExitCode {
     if failed_boards.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// Copies every file of the fixture board's directory to `work` once. Returns the board copy.
 fn copy_fixture(board: &Path, work: &Path) -> PathBuf {
     let copy = work.join(board.file_name().expect("a board has a name"));
     if !copy.exists() {
@@ -221,9 +171,6 @@ fn copy_fixture(board: &Path, work: &Path) -> PathBuf {
     copy
 }
 
-/// Writes the presets fixture as the user's `3d_viewer.json` of the private settings directory and drops the theme
-/// that an earlier kicad-cli run saved there. Then runs the gate again with that directory as `KICAD_CONFIG_HOME`,
-/// unless this run already has it. `None` when this run has it.
 fn with_preset_settings(oracle: &Path, args: &[&str]) -> Option<ExitCode> {
     let config = oracle.join("config");
     if env::var_os("KICAD_CONFIG_HOME").is_some_and(|home| Path::new(&home) == config) {
@@ -239,7 +186,6 @@ fn with_preset_settings(oracle: &Path, args: &[&str]) -> Option<ExitCode> {
     Some(if status.success() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
-/// The pictures of a board: their name, and the options of `pcb render` that draw them.
 fn pictures_of(gate: Gate) -> Vec<(String, Vec<&'static str>)> {
     match gate {
         Gate::Plain | Gate::Models | Gate::Step => SIDES.iter().map(|&side| (side.to_owned(), vec!["--side", side])).collect(),
@@ -255,7 +201,6 @@ fn pictures_of(gate: Gate) -> Vec<(String, Vec<&'static str>)> {
     }
 }
 
-/// Without a filter, each board runs in a process of its own (`compare_each`).
 pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
     let (command, directory, boards, kind) = match gate {
         Gate::Models => ("render3d-compare-models", "3d-render-models", [MODEL_BOARDS, FIXTURE_BOARDS].concat(), Models::Project),
@@ -345,8 +290,6 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
     if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// Loads the board as `kelvin pcb render` does, then draws `BENCH_FRAMES` frames of 1600 x 900 pixels while the
-/// camera turns once about the board normal.
 pub fn bench(board: Option<&str>) -> ExitCode {
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
     let board = board.map_or_else(|| demos.join("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb"), PathBuf::from);

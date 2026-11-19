@@ -89,8 +89,6 @@ fn shown(values: &Values, name: &str) -> bool {
     }
 }
 
-/// `TransferDataFromWindow` for the open tab; a full circle sends the angle 0, which spreads the items over the circle
-/// as `calculateCircularArrayProperties` does.
 fn args(values: &Values, form: &Form) -> Values {
     let copy = |names: &[&str], args: &mut Values| {
         for name in names {

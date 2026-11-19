@@ -27,7 +27,6 @@ use super::{DO_NOT_SET_LINE_WIDTH, USE_DEFAULT_LINE_WIDTH};
 
 const ITALIC_TILT: f64 = crate::font::attributes::ITALIC_TILT;
 
-/// `OUTLINE_NODE`, in an arena: index 0 is the root.
 pub(super) struct OutlineNode {
     pub action_handle: i32,
     pub title: String,
@@ -43,7 +42,6 @@ struct OverbarInfo {
     v_align: VAlign,
 }
 
-/// A rectangle in PDF user space: `BOX2D` with its origin and size.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct UserBox {
     pub origin: V2D,
@@ -72,15 +70,12 @@ impl UserBox {
     }
 }
 
-/// `PDF_PLOTTER`. `base.out` is the open stream (`m_workFile`); `output` is the file.
 pub struct PdfPlotter {
     pub base: PlotterBase,
     pub output: Vec<u8>,
     pub plot_scale_adj_x: f64,
     pub plot_scale_adj_y: f64,
-    /// `D:%Y:%m:%d:%H:%M:%S` of the local time, as `EndPlot` writes it.
     pub creation_date: String,
-    /// `ResolveUriByEnvVars` with the plotter's project.
     pub resolve_uri: Box<dyn Fn(&str) -> String>,
     pub(super) page_tree_handle: i32,
     pub(super) font_res_dict_handle: i32,
@@ -106,7 +101,6 @@ pub struct PdfPlotter {
     pub(super) outline_fonts: PdfOutlineFontManager,
 }
 
-/// `PDF_PLOTTER::encodeDoubleForPlotter`.
 pub fn encode_double(value: f64) -> String {
     let mut buf = general(value, 6);
     if buf.contains(['e', 'E']) {
@@ -126,7 +120,6 @@ pub fn encode_double(value: f64) -> String {
     buf
 }
 
-/// `PDF_PLOTTER::encodeStringForPlotter`, over the UTF-16 code units that `wxString` holds on Windows.
 pub fn encode_string(text: &str) -> String {
     let units: Vec<u16> = text.encode_utf16().collect();
     if units.iter().all(|&unit| unit < 0x7F) {
@@ -150,7 +143,6 @@ pub fn encode_string(text: &str) -> String {
     }
 }
 
-/// `PDF_PLOTTER::encodeByteString`.
 pub fn encode_byte_string(bytes: &[u8]) -> String {
     let mut result = String::with_capacity(bytes.len() * 4 + 2);
     result.push('(');
@@ -177,7 +169,6 @@ fn rotated(mut v: V2, angle: EdaAngle) -> V2 {
     v
 }
 
-/// `wxStringTokenizer( text, " ", wxTOKEN_RET_DELIMS )`: each token keeps the space that ends it.
 fn space_tokens(text: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut current = String::new();
@@ -193,7 +184,6 @@ fn space_tokens(text: &str) -> Vec<String> {
     tokens
 }
 
-/// The arguments of `PDF_PLOTTER::Text` that stay the same for every word.
 struct WordContext<'a> {
     orient: EdaAngle,
     mirrored: bool,
@@ -258,7 +248,6 @@ impl PdfPlotter {
         self.base.write(&s);
     }
 
-    /// `PDF_PLOTTER::arcPath`.
     fn arc_path(&self, center: V2D, start_angle: EdaAngle, angle: EdaAngle, radius: f64) -> Vec<V2D> {
         let mut path = Vec::new();
         let mut start_angle = -start_angle;
@@ -283,7 +272,6 @@ impl PdfPlotter {
         font.get_text_as_glyphs(None, text, &placement, V2::ZERO, style).next.x
     }
 
-    /// `PDF_PLOTTER::Text`.
     #[allow(clippy::too_many_arguments)]
     fn pdf_text(
         &mut self,
@@ -357,7 +345,6 @@ impl PdfPlotter {
         self.draw_overbars(&overbars, orient, metrics);
     }
 
-    /// `PDF_PLOTTER::renderWord`.
     fn render_word(&mut self, word: &str, position: V2, size: V2, bold: bool, italic: bool, style: TextStyle, ctx: &WordContext) -> V2 {
         if word.is_empty() {
             return position;
@@ -458,7 +445,6 @@ impl PdfPlotter {
         next_pos
     }
 
-    /// The outline-font branch of `PDF_PLOTTER::renderWord`.
     #[allow(clippy::too_many_arguments)]
     fn write_outline_runs(&mut self, runs: &[PdfOutlineFontRun], font: &OutlineFont, size: V2, style: TextStyle, want_italic: bool, want_bold: bool, params: &TextParameters, ctx: &WordContext) {
         let alignment_multiplier = match ctx.v_justify {
@@ -513,8 +499,6 @@ impl PdfPlotter {
         self.base.write(&s);
     }
 
-    /// The branch of `PDF_PLOTTER::Text` for an outline font that may not be embedded: invisible text for search, and
-    /// the glyphs drawn by `PLOTTER::Text`.
     #[allow(clippy::too_many_arguments)]
     fn phantom_outline_text(&mut self, pos: V2, color: &Color4d, text: &str, orient: EdaAngle, size: V2, h_justify: HAlign, v_justify: VAlign, width: i32, italic: bool, bold: bool, font: &Font, metrics: &Metrics) {
         let font_name = match (italic, bold) {
@@ -574,7 +558,6 @@ impl PdfPlotter {
         super::plotter::base_text(self, pos, color, text, &spec, None);
     }
 
-    /// `PDF_PLOTTER::renderMarkupNode`.
     #[allow(clippy::too_many_arguments)]
     fn render_markup_node(
         &mut self,
@@ -624,7 +607,6 @@ impl PdfPlotter {
         next_position
     }
 
-    /// `PDF_PLOTTER::drawOverbars`.
     fn draw_overbars(&mut self, overbars: &[OverbarInfo], orient: EdaAngle, metrics: &Metrics) {
         for overbar in overbars {
             let mut dir = V2D { x: (overbar.end_pos.x - overbar.start_pos.x) as f64, y: (overbar.end_pos.y - overbar.start_pos.y) as f64 };

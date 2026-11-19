@@ -16,7 +16,6 @@ use crate::sch::common::unescape_string;
 use super::board_netlist_updater::{Fp, ReportRow, Severity, Updater};
 
 impl Updater<'_> {
-    /// `getNetname`: in a dry run, the net that the update gave the pad.
     fn pad_net_name(&self, fp: Fp, pad: usize) -> String {
         if self.dry_run
             && let Some(name) = self.pad_nets.get(&(fp, pad))
@@ -26,7 +25,6 @@ impl Updater<'_> {
         self.net_name(self.fp(fp).pads[pad].net).to_string()
     }
 
-    /// `cacheCopperZoneConnections`: the pads that each copper zone connects to before the update.
     pub(super) fn cache_copper_zone_connections(&mut self) {
         let Some(connectivity) = self.design.connectivity() else { return };
         for (index, zone) in self.board.zones.iter().enumerate() {
@@ -45,7 +43,6 @@ impl Updater<'_> {
         }
     }
 
-    /// `updateComponentPadConnections`.
     pub(super) fn update_component_pad_connections(&mut self, fp: Fp, component: &Component) {
         let mut pads: Vec<usize> = (0..self.fp(fp).pads.len()).collect();
         pads.sort_by_key(|&pad| self.fp(fp).pads[pad].uuid);
@@ -138,7 +135,6 @@ impl Updater<'_> {
         }
     }
 
-    /// `updateCopperZoneNets`.
     pub(super) fn update_copper_zone_nets(&mut self, netlist: &Netlist) {
         let netlist_netnames: BTreeSet<String> = netlist.components.iter().flat_map(|component| component.nets.iter().map(|net| net.net_name.clone())).collect();
         for index in 0..self.board.tracks.len() {
@@ -219,7 +215,6 @@ impl Updater<'_> {
         }
     }
 
-    /// `testConnectivity`: every pin of a symbol needs a pad of its number in the footprint.
     pub(super) fn test_connectivity(&mut self, netlist: &Netlist, footprint_map: &[Option<Fp>]) {
         for (component, fp) in netlist.components.iter().zip(footprint_map) {
             let Some(fp) = *fp else { continue };
@@ -241,8 +236,6 @@ impl Updater<'_> {
         }
     }
 
-    /// `NETINFO_LIST::RemoveUnusedNets` and the `BOARD::Remove` of each net it drops: every connected item on a net
-    /// that is not current goes to no net. The names stay in the board's list, so the codes of the others hold.
     pub(super) fn remove_unused_nets(&mut self) {
         let stale = |current: &[bool], net: i32| usize::try_from(net).ok().and_then(|code| current.get(code)).is_some_and(|current| !current);
         let current = std::mem::take(&mut self.current);

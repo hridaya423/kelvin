@@ -9,7 +9,6 @@ use crate::sch::sheet::{Sheet, SheetInstance};
 use crate::sch::symbol::Variant;
 
 impl Sheet {
-    /// A sheet has no position-file flag: `SCH_ITEM::GetExcludedFromPosFiles` answers false.
     fn base_attribute(&self, attribute: Attribute) -> bool {
         match attribute {
             Attribute::Dnp => self.dnp,
@@ -28,7 +27,6 @@ impl Sheet {
         self.instances.iter().find(|instance| &instance.path == path)
     }
 
-    /// `SCH_SHEET_VARIANT( aName )` followed by `InitializeAttributes( *this )`.
     pub fn new_variant(&self, name: &str) -> Variant {
         Variant {
             name: name.to_string(),
@@ -41,7 +39,6 @@ impl Sheet {
         }
     }
 
-    /// `SCH_SHEET_VARIANT::HasDifferentials`: the board and position-file flags do not count.
     pub fn has_differentials(&self, variant: &Variant) -> bool {
         variant.dnp != self.dnp
             || variant.excluded_from_bom != self.excluded_from_bom
@@ -49,8 +46,6 @@ impl Sheet {
             || !variant.fields.is_empty()
     }
 
-    /// `GetDNP`, `GetExcludedFromSim`, `GetExcludedFromBOM` for an instance and a variant. The board exclusion of a
-    /// sheet has no variant.
     pub fn get_attribute(&self, attribute: Attribute, path: Option<&KiidPath>, variant: &str) -> bool {
         if matches!(attribute, Attribute::ExcludedFromBoard | Attribute::ExcludedFromPosFiles) {
             return self.base_attribute(attribute);
@@ -62,8 +57,6 @@ impl Sheet {
         }
     }
 
-    /// `SetDNP`, `SetExcludedFromSim`, `SetExcludedFromBOM`; `SetExcludedFromBoard` sets the sheet's flag whatever the
-    /// variant. A sheet has no position-file flag to set. False for a path without an instance.
     pub fn set_attribute(&mut self, attribute: Attribute, enable: bool, path: Option<&KiidPath>, variant: &str) -> bool {
         match attribute {
             Attribute::ExcludedFromPosFiles => return false,
@@ -97,7 +90,6 @@ impl Sheet {
         self.fields.iter().position(|field| field.display_name() == name)
     }
 
-    /// `GetFieldText`: the variant's value of the field, else the field's own text.
     pub fn get_field_text(&self, name: &str, path: Option<&KiidPath>, variant: &str) -> Option<String> {
         let field = &self.fields[self.field_index(name)?];
         if !variant.is_empty()
@@ -108,7 +100,6 @@ impl Sheet {
         Some(field.text.text.clone())
     }
 
-    /// `SetFieldText`: the sheet name and file name have no variant value; the file name is stored with `/`.
     pub fn set_field_text(&mut self, name: &str, text: &str, path: Option<&KiidPath>, variant: &str) -> bool {
         let Some(at) = self.field_index(name) else { return false };
         match self.fields[at].id {
@@ -144,21 +135,18 @@ impl Sheet {
         true
     }
 
-    /// `AddVariant`.
     pub fn add_variant(&mut self, path: &KiidPath, variant: Variant) {
         if let Some(instance) = self.instance_mut(path) {
             instance.variants.entry(variant.name.clone()).or_insert(variant);
         }
     }
 
-    /// `DeleteVariant`.
     pub fn delete_variant(&mut self, path: &KiidPath, name: &str) {
         if let Some(instance) = self.instance_mut(path) {
             instance.variants.remove(name);
         }
     }
 
-    /// `RenameVariant`.
     pub fn rename_variant(&mut self, path: &KiidPath, old: &str, new: &str) {
         let Some(instance) = self.instance_mut(path) else { return };
         let Some(mut variant) = instance.variants.remove(old) else { return };
@@ -166,7 +154,6 @@ impl Sheet {
         instance.variants.entry(new.to_string()).or_insert(variant);
     }
 
-    /// `CopyVariant`.
     pub fn copy_variant(&mut self, path: &KiidPath, source: &str, new: &str) {
         let Some(instance) = self.instance_mut(path) else { return };
         let Some(mut variant) = instance.variants.get(source).cloned() else { return };

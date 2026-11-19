@@ -4,8 +4,6 @@ use crate::sim::{Reporter, Severity};
 
 use super::ibis_types::{DvdtTypMinMax, IbisCorner, IbisWaveform};
 
-/// `KIBIS_WAVEFORM_TYPE` with the data of each `KIBIS_WAVEFORM` subclass. KiCad's `NONE` belongs to the base class,
-/// which nothing creates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum KibisWaveformKind {
     Prbs { bitrate: f64, delay: f64, bits: i32 },
@@ -15,19 +13,16 @@ pub enum KibisWaveformKind {
     HighZ,
 }
 
-/// `KIBIS_WAVEFORM`; `inverted` drives the second half of a differential driver.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct KibisWaveform {
     pub kind: KibisWaveformKind,
     pub inverted: bool,
 }
 
-/// The time of the last point of a waveform; KiCad reads past the end of an empty table, which is NaN here.
 fn last_t(waveform: &IbisWaveform) -> f64 {
     waveform.table.entries.last().map_or(f64::NAN, |entry| entry.t)
 }
 
-/// The 20 % to 80 % edge time of a ramp at a corner, stretched to the whole edge.
 fn edge(ramp: &DvdtTypMinMax, corner: IbisCorner) -> f64 {
     ramp.get(corner).dt / 0.6
 }
@@ -37,7 +32,6 @@ impl KibisWaveform {
         KibisWaveform { kind, inverted: false }
     }
 
-    /// `GetDuration`.
     pub fn get_duration(&self) -> f64 {
         match self.kind {
             KibisWaveformKind::Rectangular { ton, toff, cycles, .. } => (ton + toff) * f64::from(cycles),
@@ -46,7 +40,6 @@ impl KibisWaveform {
         }
     }
 
-    /// `GenerateBitSequence`: (level, time) pairs. KiCad's stuck-high and stuck-low sequences are empty.
     pub fn generate_bit_sequence(&self) -> Vec<(i32, f64)> {
         let mut bits = Vec::new();
         match self.kind {
@@ -85,7 +78,6 @@ impl KibisWaveform {
         bits
     }
 
-    /// `Check( aRisingWf, aFallingWf )`.
     pub fn check_waveforms(&self, rising: &IbisWaveform, falling: &IbisWaveform, reporter: &mut Reporter) -> bool {
         let mut status = true;
         let mut fail = |message: &str, severity: Severity| {
@@ -126,7 +118,6 @@ impl KibisWaveform {
         status
     }
 
-    /// `Check( aRisingRp, aFallingRp )`. KiCad's PRBS check compares the typical corner three times.
     pub fn check_ramp(&self, rising: &DvdtTypMinMax, falling: &DvdtTypMinMax, reporter: &mut Reporter) -> bool {
         let mut status = true;
         let mut fail = |message: &str| {

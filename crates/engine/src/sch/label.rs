@@ -42,7 +42,6 @@ pub struct Label {
     pub kind: LabelKind,
     pub text: EdaText,
     pub shape: LabelShape,
-    /// Only a directive label writes its pin length.
     pub pin_length: i32,
     pub fields: Vec<Field>,
     pub fields_autoplaced: bool,
@@ -70,7 +69,6 @@ impl Label {
         Label { kind, text, shape, pin_length: mils_to_iu(100.0), fields, fields_autoplaced: false, uuid: Kiid::random() }
     }
 
-    /// Global and hierarchical labels keep their text centred vertically.
     pub fn centers_vertically(&self) -> bool {
         matches!(self.kind, LabelKind::Global | LabelKind::Hierarchical)
     }
@@ -80,7 +78,6 @@ impl Label {
     }
 }
 
-/// `SCH_LABEL_BASE::SetSpinStyle`, with the vertical centring of the global and hierarchical overrides.
 pub fn set_spin_style(text: &mut EdaText, spin: SpinStyle, center_vertically: bool) {
     let (angle, h_align) = match spin {
         SpinStyle::Right => (0.0, HAlign::Left),
@@ -93,7 +90,6 @@ pub fn set_spin_style(text: &mut EdaText, spin: SpinStyle, center_vertically: bo
     text.v_align = if center_vertically { VAlign::Center } else { VAlign::Bottom };
 }
 
-/// `SCH_LABEL_BASE::GetSpinStyle`.
 pub fn spin_style(text: &EdaText) -> SpinStyle {
     let right = text.h_align == HAlign::Right;
     match (text.angle == 90.0, right) {
@@ -104,7 +100,6 @@ pub fn spin_style(text: &EdaText) -> SpinStyle {
     }
 }
 
-/// `EDA_ANGLE::KeepUpright`.
 pub fn keep_upright(degrees: f64) -> f64 {
     let normalized = normalize_degrees(degrees);
     if normalized <= 45.0 || normalized >= 315.0 || (normalized > 135.0 && normalized <= 225.0) { 0.0 } else { 90.0 }

@@ -23,7 +23,6 @@ use super::brditems::{metadata, BrdItemsPlotter};
 use super::brditems_text::poly_set;
 use super::stroke::stroke;
 
-/// `PCB_SHAPE::GetSolderMaskExpansion`, without custom rules.
 fn shape_solder_mask_expansion(shape: &Shape, board: &Board) -> i32 {
     let mut margin = shape.local_solder_mask_margin.unwrap_or(board.design.solder_mask_expansion);
     if margin < 0 && !shape.base.is_solid_fill() {
@@ -33,7 +32,6 @@ fn shape_solder_mask_expansion(shape: &Shape, board: &Board) -> i32 {
 }
 
 impl BrdItemsPlotter<'_> {
-    /// `PlotBoardGraphicItem`.
     pub fn plot_board_graphic_item(&mut self, item: &Drawing) {
         match item {
             Drawing::Shape(shape) => self.plot_shape(shape, None),
@@ -51,7 +49,6 @@ impl BrdItemsPlotter<'_> {
         }
     }
 
-    /// `PlotDimension`.
     pub fn plot_dimension(&mut self, dim: &Dimension, footprint: Option<usize>) {
         let layer = dim.text.layer;
         if !self.layer_mask.contains(layer) {
@@ -82,7 +79,6 @@ impl BrdItemsPlotter<'_> {
         }
     }
 
-    /// `PlotPcbTarget`.
     pub fn plot_pcb_target(&mut self, mire: &Target) {
         if !self.layer_mask.contains(mire.layer) {
             return;
@@ -118,7 +114,6 @@ impl BrdItemsPlotter<'_> {
         self.plot_shape(&temp_item, None);
     }
 
-    /// `PlotFootprintGraphicItems`.
     pub fn plot_footprint_graphic_items(&mut self, footprint: usize) {
         let fp = &self.board.footprints[footprint];
         let dnp = fp.dnp_for_variant(self.variant);
@@ -145,7 +140,6 @@ impl BrdItemsPlotter<'_> {
         }
     }
 
-    /// `PlotBarCode`.
     pub fn plot_bar_code(&mut self, barcode: &Barcode, footprint: Option<usize>) {
         if !self.layer_mask.contains(barcode.layer) {
             return;
@@ -158,7 +152,6 @@ impl BrdItemsPlotter<'_> {
         self.plot_shape(&dummy, footprint);
     }
 
-    /// `PlotShape`. `parent` is the footprint of a footprint shape.
     pub fn plot_shape(&mut self, shape: &Shape, parent: Option<usize>) {
         if !self.layer_mask.and(shape.layer_set()).any() {
             return;

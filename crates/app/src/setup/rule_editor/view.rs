@@ -84,7 +84,6 @@ fn choice(
         .build(&e.kit, layer)
 }
 
-/// The text fields of a constraint panel in tab order: label, text, and whether the value is a time.
 fn text_fields(fields: &Fields, title: &str) -> Vec<(String, TextEdit, Unit)> {
     let mut list = Vec::new();
     let mut add = |label: &str, edit: &TextEdit, unit: Unit| list.push((label.to_owned(), edit.clone(), unit));
@@ -151,7 +150,6 @@ fn text_field_mut(fields: &mut Fields, index: usize) -> &mut TextEdit {
     }
 }
 
-/// The check boxes of a constraint panel with KiCad's labels.
 fn check_boxes(fields: &Fields) -> Vec<(&'static str, bool)> {
     match fields {
         Fields::AbsoluteLength { time_domain, .. } => vec![("Time domain (ps)", *time_domain)],
@@ -171,7 +169,6 @@ fn check_boxes(fields: &Fields) -> Vec<(&'static str, bool)> {
     }
 }
 
-/// A check box changes its value; the orientation boxes keep "Allow All" in step, as the panel's handlers do.
 fn toggle_check(fields: &mut Fields, index: usize, units: EdaUnits) {
     match fields {
         Fields::AbsoluteLength { .. } => switch_time_domain(fields, units),

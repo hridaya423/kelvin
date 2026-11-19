@@ -9,7 +9,6 @@ const HEAD: usize = 0;
 const FNV_OFFSET_BASIS: u64 = 14695981039346656037;
 const FNV_PRIME: u64 = 1099511628211;
 
-/// `_Fnv1a_append_bytes`.
 pub fn fnv1a_append_bytes(mut value: u64, bytes: &[u8]) -> u64 {
     for &byte in bytes {
         value ^= u64::from(byte);
@@ -18,18 +17,15 @@ pub fn fnv1a_append_bytes(mut value: u64, bytes: &[u8]) -> u64 {
     value
 }
 
-/// `std::hash<int>`.
 pub fn hash_int(value: i32) -> u64 {
     fnv1a_append_bytes(FNV_OFFSET_BASIS, &value.to_le_bytes())
 }
 
-/// `std::hash<std::wstring>` of a string, whose `wchar_t` units are UTF-16.
 pub fn hash_wstring(text: &str) -> u64 {
     let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
     fnv1a_append_bytes(FNV_OFFSET_BASIS, &bytes)
 }
 
-/// An unordered map as MSVC lays it out: the elements in one list, each bucket a contiguous run of it.
 pub struct StlUnorderedMap<K, V> {
     hasher: fn(&K) -> u64,
     entries: Vec<(K, V, u64)>,
@@ -51,7 +47,6 @@ impl<K: PartialEq, V> StlUnorderedMap<K, V> {
         self.entries.is_empty()
     }
 
-    /// `clear`: the bucket count stays.
     pub fn clear(&mut self) {
         self.entries.clear();
         self.next = vec![HEAD];
@@ -67,7 +62,6 @@ impl<K: PartialEq, V> StlUnorderedMap<K, V> {
         (hash & (self.buckets.len() as u64 - 1)) as usize
     }
 
-    /// `_Find_last`: the node to insert before and the node with an equal key.
     fn find_last(&self, key: &K, hash: u64) -> (usize, Option<usize>) {
         let (lo, hi) = self.buckets[self.bucket(hash)];
         if hi == HEAD {
@@ -99,7 +93,6 @@ impl<K: PartialEq, V> StlUnorderedMap<K, V> {
         self.prev[before] = node;
     }
 
-    /// `_Insert_new_node_before`.
     fn insert_new_node_before(&mut self, hash: u64, before: usize, node: usize) {
         let after = self.prev[before];
         self.link_before(node, before);
@@ -114,7 +107,6 @@ impl<K: PartialEq, V> StlUnorderedMap<K, V> {
         }
     }
 
-    /// `_Desired_grow_bucket_count` with a maximum load factor of 1.
     fn desired_grow_bucket_count(&self, size: usize) -> usize {
         let old = self.buckets.len();
         let required = MIN_BUCKETS.max(size);
@@ -127,7 +119,6 @@ impl<K: PartialEq, V> StlUnorderedMap<K, V> {
         }
     }
 
-    /// `_Forced_rehash` with unique keys: each element moves to the front of its new bucket.
     fn forced_rehash(&mut self, buckets: usize) {
         self.buckets = vec![(HEAD, HEAD); buckets.next_power_of_two()];
         let mut node = self.next[HEAD];
@@ -146,12 +137,10 @@ impl<K: PartialEq, V> StlUnorderedMap<K, V> {
         }
     }
 
-    /// `find`.
     pub fn get(&self, key: &K) -> Option<&V> {
         self.find_last(key, (self.hasher)(key)).1.map(|node| &self.entries[node - 1].1)
     }
 
-    /// `operator[]`: the value of `key`, made by `make` and inserted when the key is new.
     pub fn entry(&mut self, key: K, make: impl FnOnce() -> V) -> &mut V {
         let hash = (self.hasher)(&key);
         let (mut before, found) = self.find_last(&key, hash);
@@ -171,7 +160,6 @@ impl<K: PartialEq, V> StlUnorderedMap<K, V> {
         &mut self.entries[node - 1].1
     }
 
-    /// The elements in iteration order.
     pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
         let mut node = self.next[HEAD];
         std::iter::from_fn(move || {

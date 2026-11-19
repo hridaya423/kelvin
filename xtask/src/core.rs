@@ -28,8 +28,6 @@ struct Tally {
     failures: Vec<String>,
 }
 
-/// Opens every corpus schematic and board that the sch and pcb gates save as KiCad does through `Engine`, applies
-/// seeded random commands to it, and checks after each step that undo and redo give back the exact text.
 pub fn fuzz(args: &[&str]) -> ExitCode {
     let mut filter = None;
     let mut seed = 1;
@@ -145,7 +143,6 @@ pub fn fuzz(args: &[&str]) -> ExitCode {
     if failures.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// The schematic files of the owner, each with the first line that a save writes differently from the file on disk.
 fn save_differences(owner: &Path) -> BTreeMap<PathBuf, Option<String>> {
     let Ok(engine) = Engine::open(owner) else { return BTreeMap::new() };
     let design = engine.design();
@@ -159,8 +156,6 @@ fn save_differences(owner: &Path) -> BTreeMap<PathBuf, Option<String>> {
         .collect()
 }
 
-/// The first line that changes when every list of the board is in reverse order, if one does: the writer sorts the
-/// items itself.
 fn board_order_difference(engine: &Engine) -> Option<String> {
     let mut board = engine.design().pcb().clone();
     board.footprints.reverse();
@@ -220,8 +215,6 @@ fn fuzz_engine(engine: &mut Engine, docs: &[DocId], rng: &mut Rng, name: &str, s
     }
 }
 
-/// Applies `STEPS` random batches to one document and checks each with undo and redo. The calls touch only `doc`, so
-/// each step renders only `doc`; the undo of everything at the end compares every document. False after a failure.
 fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tally: &mut Tally) -> bool {
     if unique_ids(engine, doc).is_empty() {
         tally.empty += 1;
@@ -299,8 +292,6 @@ fn fuzz_document(engine: &mut Engine, doc: DocId, rng: &mut Rng, name: &str, tal
     true
 }
 
-/// The diff with the identifier of each added item that the calls do not name masked: item text without a uuid, such
-/// as a teardrop zone, which KiCad writes without one, gets a new identifier at each read.
 fn masked(diff: &Diff, calls: &[Call]) -> Vec<(&'static str, String, String, &'static str)> {
     let named = format!("{calls:?}");
     let entries = |state: &'static str, changes: &[ItemChange]| {
@@ -317,7 +308,6 @@ fn masked(diff: &Diff, calls: &[Call]) -> Vec<(&'static str, String, String, &'s
     all
 }
 
-/// The items of the document whose identifier names only them.
 pub(crate) fn unique_ids(engine: &Engine, doc: DocId) -> Vec<Kiid> {
     let mut counts: HashMap<Kiid, usize> = HashMap::new();
     for other in engine.design().documents() {
@@ -328,8 +318,6 @@ pub(crate) fn unique_ids(engine: &Engine, doc: DocId) -> Vec<Kiid> {
     engine.design().entries(doc).into_iter().map(|(_, id, _)| id).filter(|id| counts[id] == 1).collect()
 }
 
-/// A line, rectangle, circle, arc, Bezier curve or polygon on a random layer, one in four with its own width, or a
-/// dimension.
 fn drawing_call(rng: &mut Rng) -> Call {
     let layer = ["F.SilkS", "B.SilkS", "F.Cu", "B.Cu", "Edge.Cuts", "F.Fab", "Cmts.User", "F.CrtYd"][rng.below(8)];
     let mut point = || json!([rng.below(2000) as i64 * 100_000, rng.below(2000) as i64 * 100_000]);
@@ -349,7 +337,6 @@ fn drawing_call(rng: &mut Rng) -> Call {
     Call { command: command.to_string(), args }
 }
 
-/// An aligned, orthogonal, center or radial dimension from `a` to `b`.
 fn dimension_call(layer: &str, a: Value, b: Value, rng: &mut Rng) -> Call {
     let height = (rng.below(21) as i64 - 10) * 500_000;
     let (command, args) = match rng.below(4) {
@@ -364,7 +351,6 @@ fn dimension_call(layer: &str, a: Value, b: Value, rng: &mut Rng) -> Call {
     Call { command: command.to_string(), args }
 }
 
-/// A rectangular zone with a random net or none, or a rule area, on a copper or silkscreen layer.
 fn zone_call(engine: &Engine, rng: &mut Rng) -> Call {
     let layer = ["F.Cu", "B.Cu", "F.SilkS"][rng.below(3)];
     let (x, y) = (rng.below(150) as i64 * 1_000_000, rng.below(150) as i64 * 1_000_000);
@@ -384,7 +370,6 @@ fn zone_call(engine: &Engine, rng: &mut Rng) -> Call {
     Call { command: "board.add_zone".to_string(), args }
 }
 
-/// A lock, unlock or toggle, a group, an ungroup, an align, a distribution or a swap of the picked items.
 fn arrange_call(engine: &Engine, picked: Vec<String>, rng: &mut Rng) -> Call {
     let groups: Vec<String> = engine.design().pcb().groups.iter().map(|group| group.uuid.to_string()).collect();
     let mode = ["lock", "unlock", "toggle"][rng.below(3)];
@@ -409,7 +394,6 @@ fn arrange_call(engine: &Engine, picked: Vec<String>, rng: &mut Rng) -> Call {
     Call { command: command.to_string(), args }
 }
 
-/// A point edit of a board graphic or zone: a moved point or side, or an added, removed or chamfered corner.
 fn point_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
     let board = engine.design().pcb();
     let mut ids: Vec<String> =
@@ -446,7 +430,6 @@ fn point_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
     Some(Call { command: command.to_string(), args })
 }
 
-/// A shape edit of a board graphic and up to three graphics with an end within 3 mm of its ends.
 fn shape_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
     let shapes: Vec<&pcb::shape::Shape> = engine
         .design()
@@ -484,7 +467,6 @@ fn shape_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
     Some(Call { command: command.to_string(), args })
 }
 
-/// Fillet Tracks on a random straight track and the straight tracks that share one of its ends.
 fn fillet_tracks_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
     let tracks: Vec<&pcb::track::Track> = engine
         .design()
@@ -544,7 +526,6 @@ fn pack_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
     Some(Call { command: "board_item.pack_footprints".to_string(), args: json!({ "ids": ids, "dx": at[0], "dy": at[1] }) })
 }
 
-/// A point at the middle of a straight track, at a pad, or at random.
 fn anchor_point(engine: &Engine, rng: &mut Rng) -> [i64; 2] {
     let board = engine.design().pcb();
     let pads: Vec<[i64; 2]> =
@@ -567,13 +548,11 @@ fn anchor_point(engine: &Engine, rng: &mut Rng) -> [i64; 2] {
     }
 }
 
-/// A via at an anchor point; one in four with a custom size.
 fn via_args(engine: &Engine, rng: &mut Rng) -> Value {
     let at = anchor_point(engine, rng);
     if rng.below(4) == 0 { json!({ "at": at, "diameter": 800_000, "drill": 400_000 }) } else { json!({ "at": at }) }
 }
 
-/// A track segment or arc from an anchor point to a point up to 5 mm away; one in four with a width.
 fn track_call(engine: &Engine, rng: &mut Rng) -> Call {
     let start = anchor_point(engine, rng);
     let offsets: Vec<i64> = (0..4).map(|_| (rng.below(101) as i64 - 50) * 100_000).collect();
@@ -591,7 +570,6 @@ fn track_call(engine: &Engine, rng: &mut Rng) -> Call {
     Call { command: command.to_string(), args }
 }
 
-/// A text on a random layer, with quotes, a second line or a cross-reference now and then.
 fn text_call(rng: &mut Rng) -> Call {
     let layer = ["F.SilkS", "B.SilkS", "F.Cu", "B.Cu", "Edge.Cuts", "F.Fab", "Cmts.User", "F.CrtYd"][rng.below(8)];
     let text = ["KELVIN", "say \"hi\"", "two\nlines", "${R1:VALUE}", "${REFERENCE}", "a\\b"][rng.below(6)];
@@ -683,7 +661,6 @@ pub(crate) fn random_calls(engine: &Engine, doc: DocId, rng: &mut Rng) -> Option
     Some(calls)
 }
 
-/// A value for the property that differs from its present value: a flipped boolean, a stepped number, another choice, or a longer string.
 fn changed_value(property: &Value, rng: &mut Rng) -> Option<Value> {
     let present = &property["value"];
     match property["type"].as_str()? {
@@ -705,7 +682,6 @@ fn changed_value(property: &Value, rng: &mut Rng) -> Option<Value> {
     }
 }
 
-/// The item's text with every quoted identifier replaced by a new one, and with its library symbol when it is a symbol.
 fn copy_text(engine: &Engine, doc: DocId, id: Kiid, rng: &mut Rng) -> Option<String> {
     let shown = engine.query("item", &json!({ "id": id.to_string() })).ok()?;
     let text = shown["text"].as_str()?;
@@ -738,7 +714,6 @@ fn copy_text(engine: &Engine, doc: DocId, id: Kiid, rng: &mut Rng) -> Option<Str
     Some(out)
 }
 
-/// The text with the first coordinate pair moved by 2.54 mm, so that a replace changes the item.
 fn shift_first_point(text: &str) -> Option<String> {
     let start = ["(at ", "(xy ", "(start ", "(center "].iter().filter_map(|token| text.find(token).map(|at| at + token.len())).min()?;
     let end = start + text[start..].find([' ', ')'])?;

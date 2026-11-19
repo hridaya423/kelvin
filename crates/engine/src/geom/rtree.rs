@@ -12,11 +12,9 @@ pub trait RTreeElem: Copy + Ord {
     fn real(v: i32) -> Self::Real;
     fn half_extent(min: Self, max: Self) -> Self::Real;
     fn mul(a: Self::Real, b: Self::Real) -> Self::Real;
-    /// `RectSphericalVolume` after the sum of squared half extents.
     fn sphere_volume(sum_of_squares: Self::Real, dims: usize) -> Self::Real;
 }
 
-/// `UNIT_SPHERE_VOLUMES[NUMDIMS]`.
 fn unit_sphere_volume(dims: usize) -> f32 {
     match dims {
         2 => 3.141593,
@@ -94,8 +92,6 @@ struct Branch<E, D, const N: usize> {
 struct Node<E, D, const N: usize> {
     level: i32,
     branch: Vec<Branch<E, D, N>>,
-    /// The fixed branch array as the last split left it. A split writes only the first slots again, and
-    /// `Iterator` reads the slots past the count when a split shrinks a node under it.
     stale: Vec<Branch<E, D, N>>,
 }
 
@@ -161,7 +157,6 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
         found_count
     }
 
-    /// The data in the order of `Iterator`: depth first, each node's branches in index order.
     pub fn items(&self) -> Vec<D> {
         let mut out = Vec::new();
         self.collect(self.root, &mut out);
@@ -323,7 +318,6 @@ impl<D: Copy + PartialEq, E: RTreeElem, const N: usize> RTree<D, E, N> {
         *self = RTree::new();
     }
 
-    /// `Remove`: true when the data was not found.
     pub fn remove(&mut self, min: [E; N], max: [E; N], data_id: D) -> bool {
         let rect = Rect { min, max };
         let mut reinsert = Vec::new();
@@ -453,15 +447,12 @@ fn classify<E: RTreeElem, D, const N: usize>(index: usize, group: usize, par_var
     par_vars.count[group] += 1;
 }
 
-/// A position of `RTree::Iterator`: the stack of nodes and branch indices. The tree may change between steps, as it
-/// may under KiCad's iterator, which holds node pointers; a split node keeps its index.
 pub struct Cursor<E, const N: usize> {
     rect: Rect<E, N>,
     stack: Vec<(usize, usize)>,
 }
 
 impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
-    /// `RTree::begin( aRect )`.
     pub fn cursor(&self, min: [E; N], max: [E; N]) -> Cursor<E, N> {
         let mut cursor = Cursor { rect: Rect { min, max }, stack: Vec::new() };
         let root = &self.nodes[self.root];
@@ -475,7 +466,6 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
         cursor
     }
 
-    /// `Iterator::operator*`, or `None` at the end.
     pub fn current(&self, cursor: &Cursor<E, N>) -> Option<D> {
         let &(node, index) = cursor.stack.last()?;
         match self.slot(node, index).expect("a cursor points at a written slot").link {
@@ -484,12 +474,10 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
         }
     }
 
-    /// `Iterator::operator++`.
     pub fn advance(&self, cursor: &mut Cursor<E, N>) {
         self.find_next_data(cursor);
     }
 
-    /// `m_branch[ index ]`, which past the count is the slot that the last split left.
     fn slot(&self, node: usize, index: usize) -> Option<&Branch<E, D, N>> {
         let node = &self.nodes[node];
         node.branch.get(index).or_else(|| node.stale.get(index))

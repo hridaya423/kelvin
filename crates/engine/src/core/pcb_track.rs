@@ -62,7 +62,6 @@ pub(super) const ADD_TRACK_ARC: CommandDef = CommandDef {
 const DEFAULT_TRACK_WIDTH: f64 = 0.2;
 const DEFAULT_TRACKMINWIDTH: f64 = 0.2;
 
-/// A routable item under a point: the PNS item kinds that `pickSingleItem` ranks.
 #[derive(Clone, Copy)]
 enum Picked<'b> {
     Track(&'b Track),
@@ -91,8 +90,6 @@ fn offer<'b>(slot: &mut Option<(i64, Picked<'b>)>, d: i64, item: Picked<'b>) {
     }
 }
 
-/// `pickSingleItem` with no slop: the via or pad on the layer whose centre is nearest to the point, else the track
-/// on the layer with the nearest end. With a net, only items of that net count. Ties keep the board's order.
 fn pick_single_item(board: &Board, at: V2, layer: PcbLayerId, net: i32) -> Option<Picked<'_>> {
     let accepts = |item_net: i32| net <= 0 || item_net == net;
     let mut flashed = None;
@@ -121,8 +118,6 @@ fn pick_single_item(board: &Board, at: V2, layer: PcbLayerId, net: i32) -> Optio
     flashed.or(linked).map(|(_, item)| item)
 }
 
-/// `inheritTrackWidth`: the width of a start track, else of the track at the via or pad whose far end is nearest to
-/// the start, else the narrowest track there, on the layer first.
 fn inherit_track_width(board: &Board, item: Picked, layer: PcbLayerId, start: V2) -> Option<i32> {
     let (p, net, layers) = match item {
         Picked::Track(track) => return (track.width > 0).then_some(track.width),
@@ -161,15 +156,12 @@ fn inherit_track_width(board: &Board, item: Picked, layer: PcbLayerId, start: V2
     on_current.or_else(|| widths.map(|track| track.width).min())
 }
 
-/// The track width of the net's net class: `QueryConstraint( CT_WIDTH )` on the implicit net class rules, or
-/// `GetCurrentTrackWidth` (the default net class) without a start item.
 pub(super) fn net_class_track_width(board: &Board, project: Option<&Project>, net: Option<i32>) -> Result<i32, CommandError> {
     let Some(project) = project else { return Ok(mm_to_iu(DEFAULT_TRACK_WIDTH)) };
     let settings = NetSettings::load(Some(&project.file), &board.legacy);
     Ok(settings.effective_net_class(net.map_or("", |net| board.net_name(net))).track_width.get())
 }
 
-/// `ImportSizes` for the track width, with the track width index 0 and no custom size.
 fn import_track_width(board: &Board, project: Option<&Project>, start_item: Option<Picked>, layer: PcbLayerId, start: V2)
     -> Result<i32, CommandError> {
     let param = ParamScaled::new("rules.min_track_width".to_string(), mm_to_iu(DEFAULT_TRACKMINWIDTH), 1e-6)
@@ -185,8 +177,6 @@ fn import_track_width(board: &Board, project: Option<&Project>, start_item: Opti
     Ok(min_width.max(net_class_track_width(board, project, start_item.map(Picked::net))?))
 }
 
-/// `SplitAdjacentSegments`: a straight track with the point off its ends ends there, and a copy with a new uuid
-/// runs on from it.
 fn split_adjacent_segment(commit: &mut Commit, track: &Track, at: V2) -> Result<(), CommandError> {
     if track.mid.is_some() || at == track.start || at == track.end {
         return Ok(());

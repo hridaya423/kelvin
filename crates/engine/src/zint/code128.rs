@@ -43,7 +43,6 @@ fn is_a0a1(cset: u8) -> bool {
     cset & 1 != 0
 }
 
-/// `c128_cost_ab`.
 fn cost_ab(cset: u8, ch: u8, mode: &mut u8) -> i32 {
     let mask_0x60 = ch & 0x60;
     let ga = is_a0a1(cset);
@@ -71,7 +70,6 @@ impl Costing<'_> {
         self.source.get(i).copied().unwrap_or(0)
     }
 
-    /// `c128_cost`.
     fn cost(&mut self, i: usize, prior_cset: u8) -> i32 {
         let length = self.source.len();
         let ch = self.source[i];
@@ -121,7 +119,6 @@ impl Costing<'_> {
     }
 }
 
-/// `c128_set_values`: returns the glyph count, or the minimal cost if that exceeds `C128_SYMBOL_MAX`.
 fn set_values(source: &[u8], priority: Vec<u8>, values: &mut Vec<usize>) -> usize {
     let length = source.len();
     let mut costing =
@@ -162,7 +159,6 @@ fn set_values(source: &[u8], priority: Vec<u8>, values: &mut Vec<usize>) -> usiz
     values.len()
 }
 
-/// `c128_set_priority`.
 fn set_priority(have_a: bool, have_b: bool, have_c: bool, have_extended: bool) -> Vec<u8> {
     const C128_C1: u8 = 6;
     const C128_B1: u8 = 4;
@@ -191,7 +187,6 @@ fn set_priority(have_a: bool, have_b: bool, have_c: bool, have_extended: bool) -
     priority
 }
 
-/// `c128_expand`.
 fn expand(symbol: &mut Symbol, values: &[usize]) {
     let mut dest = String::new();
     let mut total_sum = values[0];
@@ -206,7 +201,6 @@ fn expand(symbol: &mut Symbol, values: &[usize]) {
     symbol.expand(dest.as_bytes());
 }
 
-/// `code128`.
 pub fn code128(symbol: &mut Symbol, source: &[u8]) -> Result<(), ZintError> {
     let length = source.len();
     if length > C128_MAX {

@@ -16,7 +16,6 @@ pub struct Point {
     pub y: f64,
 }
 
-/// `PADS_IO::ARC`: center, radius and angles in degrees; 0 points to +X and positive angles turn counter-clockwise.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Arc {
     pub cx: f64,
@@ -26,7 +25,6 @@ pub struct Arc {
     pub delta_angle: f64,
 }
 
-/// `PADS_IO::ARC_POINT`: a line end point, or an arc from the previous point to this one when `is_arc`.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ArcPoint {
     pub x: f64,

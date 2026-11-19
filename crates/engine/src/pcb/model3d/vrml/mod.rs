@@ -10,7 +10,6 @@ use std::path::Path;
 use super::sg::Scene;
 use proc::{WrlProc, WrlVersion};
 
-/// The deflate stream of a gzip member (RFC 1952), as the `gzip::decompress` of `LoadVRML` reads a `.wrz` file.
 pub fn gunzip(bytes: &[u8]) -> Option<Vec<u8>> {
     const FHCRC: u8 = 2;
     const FEXTRA: u8 = 4;
@@ -36,14 +35,10 @@ pub fn gunzip(bytes: &[u8]) -> Option<Vec<u8>> {
     miniz_oxide::inflate::decompress_to_vec(bytes.get(at..)?).ok()
 }
 
-/// `LoadVRML( aFileName, true, true )` of a VRML 2 file: the model's scene graph with its top transform at
-/// `transforms[0]`, or `None` when KiCad's plugin gives no scene.
 pub fn load_vrml(path: &Path) -> Option<Scene> {
     load(path, true, true)
 }
 
-/// `LoadVRML`. A `.wrz` file is read from its expanded copy in the temporary directory, so the relative names of its
-/// `Inline` nodes start there (`WRLPROC::GetParentDir`).
 fn load(path: &Path, use_inline: bool, apply_unit_conversion: bool) -> Option<Scene> {
     let bytes = std::fs::read(path).ok()?;
     let is_wrz = path.to_string_lossy().to_uppercase().ends_with("WRZ");

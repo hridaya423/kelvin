@@ -58,8 +58,6 @@ impl fmt::Display for KicadIfaceError {
 
 impl std::error::Error for KicadIfaceError {}
 
-/// The board net code of a router net handle: `NetHandle(0)` is no net (-1), `NetHandle(1)` the orphaned net 0, and
-/// code c is `NetHandle(c + 2)`.
 pub fn net_code(net: NetHandle) -> i32 {
     match net.0 {
         0 => -1,
@@ -72,7 +70,6 @@ pub fn net_handle(code: i32) -> NetHandle {
     NetHandle((code + 2) as usize)
 }
 
-/// `GetBoardLayerFromPNSLayer`.
 pub fn board_layer_from_pns(copper_count: i32, layer: i32) -> i32 {
     if layer < 0 || layer >= copper_count {
         return UNDEFINED_LAYER.0;
@@ -86,7 +83,6 @@ pub fn board_layer_from_pns(copper_count: i32, layer: i32) -> i32 {
     (layer + 1) * 2
 }
 
-/// `GetPNSLayerFromBoardLayer`.
 pub fn pns_layer_from_board(copper_count: i32, layer: i32) -> i32 {
     if layer < 0 {
         return -1;
@@ -130,8 +126,6 @@ pub struct KicadIface<'b> {
 }
 
 impl<'b> KicadIface<'b> {
-    /// The adapter over `board`, whose rules `rules` holds. `use_connected_track_width` is the project's local
-    /// setting `board.auto_track_width`, which `BOARD_DESIGN_SETTINGS::m_UseConnectedTrackWidth` takes.
     pub fn new(
         board: &'b Board,
         rules: &'b BoardRules,
@@ -165,9 +159,6 @@ impl<'b> KicadIface<'b> {
         })
     }
 
-    /// The adapter of `GENERATOR_TOOL_PNS_PROXY`: `PNS_KICAD_IFACE_GENERATOR`, which records the board items of each
-    /// commit apart instead of staging them, while the generator `in_edit` holds `IN_EDIT`, so that the sync leaves
-    /// its members unlocked.
     pub fn into_generator(mut self, in_edit: Kiid) -> KicadIface<'b> {
         let members = self.board.generators.iter().filter(|g| g.uuid != in_edit).flat_map(|g| g.members.iter().copied());
         self.generator_members = members.collect();
@@ -175,18 +166,14 @@ impl<'b> KicadIface<'b> {
         self
     }
 
-    /// `GENERATOR_TOOL_PNS_PROXY::GetRouterChanges` and `ItemCreatedBySession`, for an adapter made by
-    /// `into_generator`.
     pub fn generator_changes(&self) -> std::cell::Ref<'_, GeneratorChanges> {
         self.generator.as_ref().expect("a generator adapter").borrow()
     }
 
-    /// `GENERATOR_TOOL_PNS_PROXY::ClearRouterChanges`.
     pub fn clear_generator_changes(&self) {
         *self.generator.as_ref().expect("a generator adapter").borrow_mut() = GeneratorChanges::default();
     }
 
-    /// The board editor's choice of track, via and differential-pair sizes, which `ImportSizes` reads.
     pub fn size_choice(&self) -> std::cell::RefMut<'_, SizeChoice> {
         self.size_choice.borrow_mut()
     }
@@ -195,7 +182,6 @@ impl<'b> KicadIface<'b> {
         self.start_layer.set(layer);
     }
 
-    /// `SetStartLayerFromPCBNew`.
     pub fn set_start_layer_from_pcbnew(&self, layer: PcbLayerId) {
         self.start_layer.set(self.pns_layer(layer));
     }
@@ -212,7 +198,6 @@ impl<'b> KicadIface<'b> {
         self.rules
     }
 
-    /// The commits that `Commit` closed since the last call, oldest first.
     pub fn take_commits(&self) -> Vec<Vec<BoardChange>> {
         std::mem::take(&mut self.changes.borrow_mut().committed)
     }
@@ -233,7 +218,6 @@ impl<'b> KicadIface<'b> {
         self.resolver.item_of(uuid)
     }
 
-    /// The item's parent when it is a pad or a via, whose `FlashLayer` decides.
     fn flashing_parent(&self, item: ItemRef<'_>) -> Option<CnItemRef> {
         match self.board_id(item.parent()?.uuid)? {
             BoardId::Pad { footprint, pad } => Some(CnItemRef::Pad { footprint, pad }),

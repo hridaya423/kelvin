@@ -17,7 +17,6 @@ use crate::sch::transform::{field_rotate, shape_mirror, shape_rotate, text_box_m
 
 use super::super::sch_item;
 
-/// `SCH_ITEM::GetPosition` of a draw item.
 pub(super) fn position(item: &LibItem) -> V2 {
     match item {
         LibItem::Shape(shape) => sch_item::position(&SchItem::Shape(shape.clone())).unwrap_or(V2::ZERO),
@@ -27,7 +26,6 @@ pub(super) fn position(item: &LibItem) -> V2 {
     }
 }
 
-/// `SCH_ITEM::Move`.
 pub(super) fn move_by(item: &mut LibItem, delta: V2) {
     match item {
         LibItem::Shape(shape) => {
@@ -43,7 +41,6 @@ pub(super) fn move_by(item: &mut LibItem, delta: V2) {
     }
 }
 
-/// `SCH_ITEM::SetPosition`: a move by the offset from the item's position.
 pub(super) fn set_position(item: &mut LibItem, at: V2) {
     let delta = at - position(item);
     move_by(item, delta);
@@ -67,12 +64,10 @@ pub(super) fn mirror(item: &mut LibItem, centre: i32, direction: FlipDirection) 
     }
 }
 
-/// `SCH_FIELD::Rotate` of a field of a library symbol.
 pub(super) fn field_rotate_in_library(field: &mut Field, centre: V2, ccw: bool) {
     field_rotate(field, centre, ccw);
 }
 
-/// `SCH_FIELD::MirrorHorizontally` and `MirrorVertically`: only the position moves.
 pub(super) fn field_mirror(field: &mut Field, centre: i32, direction: FlipDirection) {
     let pos = &mut field.text.pos;
     match direction {
@@ -85,7 +80,6 @@ fn is_horizontal(degrees: f64) -> bool {
     degrees == 0.0 || degrees == 180.0
 }
 
-/// `SCH_TEXT::NormalizeJustification`: the shift between the anchor and the centre of the text box.
 fn normalize_justification(text: &mut EdaText, inverse: bool) {
     if text.h_align == HAlign::Center && text.v_align == VAlign::Center {
         return;
@@ -139,7 +133,6 @@ fn flip_v(text: &mut EdaText) {
     };
 }
 
-/// `SCH_TEXT::MirrorHorizontally` and `MirrorVertically` on `LAYER_DEVICE`.
 fn device_text_mirror(text: &mut EdaText, centre: i32, direction: FlipDirection) {
     normalize_justification(text, false);
     let horizontal = is_horizontal(text.angle);
@@ -156,7 +149,6 @@ fn device_text_mirror(text: &mut EdaText, centre: i32, direction: FlipDirection)
     normalize_justification(text, true);
 }
 
-/// `GetBoundingBox` of a draw item of the symbol.
 pub(super) fn bbox(item: &LibItem, symbol: &LibSymbol) -> Box2I {
     let max_error = crate::sch::bounding_box::DrawingSettings::default().max_error;
     match item {
@@ -171,7 +163,6 @@ pub(super) fn field_box(field: &Field) -> Box2I {
     field_bbox(field, &field.text.text, field.text.pos, V2::ZERO, &Transform::IDENTITY)
 }
 
-/// `SELECTION::GetCenter`: the mean position when every item is a text, else the centre of the box of the others.
 pub(super) fn selection_center(symbol: &LibSymbol, items: &[usize], fields: &[usize]) -> V2 {
     let only_text = fields.is_empty() && items.iter().all(|&index| matches!(symbol.items[index], LibItem::Text(_)));
     if only_text {

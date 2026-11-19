@@ -1,7 +1,3 @@
-// The schematic gate of the Eagle plugin. `kicad-cli` imports no Eagle schematic, so each import is checked by
-// Kelvin's re-save, by the item counts of its source, and by a `kicad-cli` re-save of each page and of the project
-// library.
-
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,7 +28,6 @@ pub(crate) fn kicad_cli() -> String {
     env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml")
 }
 
-/// The `.sch` files of the corpus directories and of their subdirectories.
 fn corpus() -> Vec<PathBuf> {
     let mut files = Vec::new();
     let mut dirs: Vec<PathBuf> = CORPUS_DIRS.iter().map(|dir| ref_root().join(dir)).collect();
@@ -65,7 +60,6 @@ pub fn run(args: &[&str]) -> ExitCode {
     }
 }
 
-/// Symbols, wire and bus lines, junctions, and labels of one page.
 pub(crate) type ItemCounts = [usize; 4];
 
 fn children<'a>(node: &'a XmlNode, name: &'a str) -> impl Iterator<Item = &'a XmlNode> {
@@ -76,8 +70,6 @@ fn grandchildren<'a>(node: &'a XmlNode, list: &'a str, name: &'a str) -> impl It
     children(node, list).flat_map(move |list| children(list, name))
 }
 
-/// The counts that each Eagle sheet gives: its instances, the wires of its net and bus segments on the wire and bus
-/// layers, its junctions, and its explicit labels, which are the least number of labels.
 fn source_counts(file: &Path) -> Result<Vec<ItemCounts>, String> {
     let text = String::from_utf8_lossy(&fs::read(file).map_err(|error| error.to_string())?).into_owned();
     let root = parse_document(&text).map_err(|error| error.to_string())?;
@@ -114,7 +106,6 @@ pub(crate) fn screen_counts(screen: &Screen) -> ItemCounts {
     counts
 }
 
-/// `kicad-cli <kind> upgrade --force` of a private copy of `text`: the difference from `expected`, if any.
 pub(crate) fn kicad_resave(kind: &str, dir: &Path, name: &str, text: &str, expected: &str) -> Option<String> {
     fs::create_dir_all(dir).expect("create a private directory");
     let copy = dir.join(name);
@@ -135,13 +126,6 @@ pub(crate) fn kicad_resave(kind: &str, dir: &Path, name: &str, text: &str, expec
         .map(|(line, ours, theirs)| format!("KiCad's re-save of {name} differs at line {line}: ours {ours:?}, KiCad {theirs:?}"))
 }
 
-/// The checks of an imported schematic that need no source. Each page is saved as the editor saves a top-level sheet;
-/// its text must read back and save byte-identical in Kelvin, and `kicad-cli sch upgrade --force` on a private copy must
-/// re-save it byte-identical. That re-save loads the page into a fresh sheet, which is not the schematic's first
-/// top-level sheet, so it writes no `(embedded_fonts ...)` (`sch_io_kicad_sexpr.cpp:537`); the line is removed from
-/// Kelvin's text first. The copy has the project file of the import beside it, so that the root page's instances keep
-/// the project name. The project library must re-save byte-identical through `kicad-cli sym upgrade --force`. The
-/// pages and the library are written to `private`. Returns the item counts of each page.
 pub(crate) fn check_import(schematic: &Schematic, library_name: &str, library: &SymbolLib, private: &Path, problems: &mut Vec<String>) -> Vec<ItemCounts> {
     let mut counts = Vec::new();
     for (index, loaded) in schematic.screens.iter().enumerate() {
@@ -181,8 +165,6 @@ pub(crate) fn check_import(schematic: &Schematic, library_name: &str, library: &
     counts
 }
 
-/// The schematic gate: `check_import` on each import, and page counts equal to the counts of the Eagle sheets, with at
-/// least as many labels as the source has.
 fn sch_compare(filter: Option<&str>) -> ExitCode {
     let (mut passed, mut refused, mut failed) = (0, 0, 0);
     for file in corpus() {

@@ -22,7 +22,6 @@ pub const QUANTITY_VARIABLE: &str = "${QUANTITY}";
 pub const ITEM_NUMBER_VARIABLE: &str = "${ITEM_NUMBER}";
 const INDETERMINATE_STATE: &str = "-- mixed values --";
 
-/// `SCH_REFERENCE`.
 #[derive(Clone)]
 pub struct Reference<'a> {
     pub sheet: usize,
@@ -69,7 +68,6 @@ impl<'a> Reference<'a> {
         }
     }
 
-    /// `SCH_REFERENCE::Split`.
     pub fn split(&mut self) {
         self.num_ref = -1;
         self.num_ref_str.clear();
@@ -100,7 +98,6 @@ impl<'a> Reference<'a> {
         self.reference = String::from_utf8_lossy(&text).into_owned();
     }
 
-    /// `SCH_REFERENCE::GetRefNumber`.
     pub fn ref_number(&self) -> String {
         if self.num_ref < 0 { "?".to_string() } else { self.num_ref_str.clone() }
     }
@@ -109,7 +106,6 @@ impl<'a> Reference<'a> {
         format!("{}{}", self.reference, self.ref_number())
     }
 
-    /// `SCH_REFERENCE::GetFullRef`.
     fn full_ref(&self, design: &Design) -> String {
         let number = if self.num_ref_str.is_empty() { self.num_ref.to_string() } else { self.num_ref_str.clone() };
         let unit = if self.unit_count > 1 { design.sub_reference(self.screen, self.symbol, self.unit, true) } else { String::new() };
@@ -117,7 +113,6 @@ impl<'a> Reference<'a> {
     }
 }
 
-/// `SCH_REFERENCE_LIST::sortByRefAndValue`.
 fn sorts_before_by_ref_and_value(a: &Reference, b: &Reference) -> bool {
     let mut order = match cmp_no_case(&a.reference, &b.reference) {
         Ordering::Less => -1,
@@ -146,7 +141,6 @@ fn sorts_before_by_ref_and_value(a: &Reference, b: &Reference) -> bool {
     if order == 0 { a.symbol.uuid < b.symbol.uuid } else { order < 0 }
 }
 
-/// `SCH_REFERENCE_LIST::CheckAnnotation` on a copy of the list: the number of annotation errors.
 pub fn check_annotation(references: &[Reference]) -> i32 {
     let mut list: Vec<Reference> = references.to_vec();
     std_sort::sort_by(&mut list, sorts_before_by_ref_and_value);
@@ -182,7 +176,6 @@ pub fn check_annotation(references: &[Reference]) -> i32 {
     error
 }
 
-/// `SCH_REFERENCE_LIST::Shorthand`.
 fn shorthand(list: &[&Reference], ref_delimiter: &str, ref_range_delimiter: &str) -> String {
     let mut result = String::new();
     let mut i = 0;
@@ -220,7 +213,6 @@ fn shorthand(list: &[&Reference], ref_delimiter: &str, ref_range_delimiter: &str
     result
 }
 
-/// `FieldNamesAreDuplicates`.
 pub fn field_names_are_duplicates(lhs: &str, rhs: &str) -> bool {
     if lhs == rhs {
         return true;
@@ -235,13 +227,11 @@ pub fn is_attribute(name: &str) -> bool {
     matches!(name, "${DNP}" | "${EXCLUDE_FROM_BOARD}" | "${EXCLUDE_FROM_BOM}" | "${EXCLUDE_FROM_POS_FILES}" | "${EXCLUDE_FROM_SIM}")
 }
 
-/// `GetGeneratedFieldDisplayName`: the text with each variable replaced by its name.
 pub fn generated_field_display_name(source: &str) -> String {
     let name_of = |_: &mut String| true;
     expand_text_vars(source, Some(&name_of), ExpandFlags::default(), 0)
 }
 
-/// `SCHEMATIC::ConvertKIIDsToRefs`: a cross reference by symbol id becomes one by reference.
 fn convert_kiids_to_refs(netlist: &Netlist, source: &str) -> String {
     let chars: Vec<char> = source.chars().collect();
     let mut buffer = String::new();
@@ -307,7 +297,6 @@ fn cross_reference_text(netlist: &Netlist, token: &str) -> Option<String> {
     Some(format!("{}:{remainder}", design.symbol_ref(screen, symbol, sheet, true)))
 }
 
-/// `EDA_COMBINED_MATCHER( pattern, CTX_SEARCH )`.
 struct SearchMatcher {
     regex: Option<Regex>,
     wildcard: Option<Regex>,
@@ -354,7 +343,6 @@ struct Row {
     item_number: i32,
 }
 
-/// `FIELDS_EDITOR_GRID_DATA_MODEL::SCOPE`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     All,
@@ -362,13 +350,11 @@ pub enum Scope {
     SheetRecursive,
 }
 
-/// A row of the grid as the table shows it: the text of each column, and the symbols of the row.
 pub struct GridRow {
     pub cells: Vec<String>,
     pub symbols: Vec<GridSymbol>,
 }
 
-/// `SCH_REFERENCE` of a row: the identifier of the symbol, its reference and unit, and the sheet.
 pub struct GridSymbol {
     pub id: crate::kiid::Kiid,
     pub reference: String,
@@ -376,7 +362,6 @@ pub struct GridSymbol {
     pub sheet: usize,
 }
 
-/// `FIELDS_EDITOR_GRID_DATA_MODEL` as the BOM job drives it.
 pub struct DataModel<'n, 'a> {
     netlist: &'n Netlist<'a>,
     references: Vec<Reference<'a>>,
@@ -418,7 +403,6 @@ impl<'n, 'a> DataModel<'n, 'a> {
         }
     }
 
-    /// `SetPath` and `SetScope`; `RebuildRows` applies them.
     pub fn set_scope(&mut self, scope: Scope, path: usize) {
         self.scope = scope;
         self.path = path;
@@ -454,7 +438,6 @@ impl<'n, 'a> DataModel<'n, 'a> {
         }
     }
 
-    /// `UpdateReferences( GetReferenceList() )`.
     pub fn update_references(&mut self) {
         let names: Vec<String> = self.columns.iter().map(|c| c.field_name.clone()).collect();
         for reference in 0..self.references.len() {
@@ -519,7 +502,6 @@ impl<'n, 'a> DataModel<'n, 'a> {
         symbol.fields.iter().find(|field| field.display_name() == name)
     }
 
-    /// `SCH_SYMBOL::GetFieldText` with a variant.
     fn field_text(&self, reference: &Reference, field: &Field, variant: &str) -> String {
         match field.id {
             FieldId::Reference => self.netlist.design.symbol_ref(reference.screen, reference.symbol, reference.sheet, false),
@@ -555,7 +537,6 @@ impl<'n, 'a> DataModel<'n, 'a> {
         self.store[index].insert(name.to_string(), value);
     }
 
-    /// `SCH_SYMBOL::ResolveTextVar` with a variant for the flags.
     fn resolve_symbol_token(&self, reference: &Reference, token: &mut String) -> bool {
         let variant = &self.current_variant;
         let flag = |set: bool, message: &str| if set { message.to_string() } else { String::new() };
@@ -579,7 +560,6 @@ impl<'n, 'a> DataModel<'n, 'a> {
         true
     }
 
-    /// `getFieldShownText`.
     fn field_shown_text(&self, index: usize, name: &str) -> String {
         let reference = &self.references[index];
         if let Some(field) = Self::find_field(reference.symbol, name) {
@@ -621,7 +601,6 @@ impl<'n, 'a> DataModel<'n, 'a> {
         unique
     }
 
-    /// `GetValue( group, aCol, ... )`.
     fn value(&self, group: &Row, column: usize, ref_delimiter: &str, ref_range_delimiter: &str, resolve_vars: bool, list_mixed_values: bool) -> String {
         let name = &self.columns[column].field_name;
         let derived = self.is_reference_column(column) || self.column_is(column, QUANTITY_VARIABLE) || self.column_is(column, ITEM_NUMBER_VARIABLE);
@@ -712,7 +691,6 @@ impl<'n, 'a> DataModel<'n, 'a> {
         if self.variant_names.is_empty() { test(&self.current_variant) } else { self.variant_names.iter().any(|name| test(name)) }
     }
 
-    /// `RebuildRows`.
     pub fn rebuild_rows(&mut self) {
         let matcher = (!self.filter.is_empty()).then(|| SearchMatcher::new(&self.filter.to_lowercase()));
         let mut rows: Vec<Row> = Vec::new();
@@ -759,7 +737,6 @@ impl<'n, 'a> DataModel<'n, 'a> {
         self.sort();
     }
 
-    /// `Sort`.
     fn sort(&mut self) {
         let mut rows = std::mem::take(&mut self.rows);
         for row in rows.iter_mut() {
@@ -794,7 +771,6 @@ impl<'n, 'a> DataModel<'n, 'a> {
         }
     }
 
-    /// `ApplyBomPreset`.
     pub fn apply_bom_preset(&mut self, preset: &BomPreset) {
         for column in self.columns.iter_mut() {
             column.show = false;
@@ -847,8 +823,6 @@ impl<'n, 'a> DataModel<'n, 'a> {
         }
     }
 
-    /// The rows of the grid: `GetValue` for each column of each row with the delimiters of `GetValue`'s defaults, as the
-    /// table shows them; `resolve_vars` is `GetResolvedValue`.
     pub fn grid(&self, resolve_vars: bool) -> Vec<GridRow> {
         self.rows
             .iter()
@@ -871,7 +845,6 @@ impl<'n, 'a> DataModel<'n, 'a> {
             .collect()
     }
 
-    /// `Export`.
     pub fn export(&self, settings: &BomFmtPreset) -> String {
         let mut out = String::new();
         if self.columns.is_empty() {

@@ -68,19 +68,15 @@ pub(super) const FIELD_SET: CommandDef = CommandDef {
     run: field_set,
 };
 
-/// The sheet path that a screen is edited on: KiCad's current sheet, here the first path of the screen.
 pub(super) fn current_sheet(design: &Design, doc: DocId) -> Option<&SheetPath> {
     let DocId::Screen(index) = doc else { return None };
     design.schematic().hierarchy.iter().find(|path| path.screen == index)
 }
 
-/// `SCH_SYMBOL::IsAnnotated`.
 fn is_annotated(symbol: &Symbol, sheet: &SheetPath) -> bool {
     symbol.instance(&sheet.path).is_some_and(|instance| !instance.reference.is_empty() && !instance.reference.ends_with('?'))
 }
 
-/// `CollectOtherUnits` on every sheet of the hierarchy: the symbols with the reference and library identifier of
-/// `symbol` and another unit, each with its screen.
 pub(super) fn other_units(design: &Design, symbol: &Symbol, sheet: &SheetPath) -> Vec<(DocId, Kiid)> {
     let reference = symbol_ref(symbol, &sheet.path);
     let unit = symbol.instance(&sheet.path).map_or(symbol.unit, |instance| instance.unit);
@@ -121,7 +117,6 @@ fn flag<'a>(item: &'a mut SchItem, attribute: &str) -> Option<&'a mut bool> {
     }
 }
 
-/// `SCH_EDIT_TOOL::SetAttribute`.
 fn item_set_attribute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let attribute = args.text("attribute");
     let design = commit.design();
@@ -183,8 +178,6 @@ fn item_set_attribute(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     Ok(())
 }
 
-/// `SCHEMATIC::ConvertRefsToKIIDs`: `${REF:FIELD}` becomes `${/sheet/path/symbol:FIELD}`, from the first symbol of the
-/// hierarchy whose reference with its unit is `REF`. Escaped expressions stay as they are.
 pub(super) fn convert_refs_to_kiids(design: &Design, source: &str) -> String {
     let chars: Vec<char> = source.chars().collect();
     let len = chars.len();
@@ -245,8 +238,6 @@ pub(super) fn convert_refs_to_kiids(design: &Design, source: &str) -> String {
     out
 }
 
-/// The sheet path and identifier of the first symbol of `Hierarchy().GetSymbols( SYMBOL_FILTER_ALL )` whose
-/// `GetRef( sheet, true )` is the reference. The hierarchy is in the model's order.
 fn symbol_path_of_reference(design: &Design, reference: &str) -> Option<crate::sch::common::KiidPath> {
     let schematic = design.schematic();
     let mut resolver = TextResolver::new(schematic, Vec::new(), design.text_vars.clone());
@@ -269,8 +260,6 @@ fn symbol_path_of_reference(design: &Design, reference: &str) -> Option<crate::s
     None
 }
 
-/// `ConvertPathToFileUri`: a text that names an existing file or directory becomes a `file://` URI. Environment and
-/// text variables are not resolved here, so a path that starts with `${` is refused.
 fn convert_path_to_file_uri(project_dir: &std::path::Path, text: &str) -> Result<String, CommandError> {
     if text.is_empty() || text == "~" {
         return Ok(text.to_string());
@@ -313,7 +302,6 @@ pub(super) fn field_parent(item: &SchItem) -> Option<FieldParent> {
     }
 }
 
-/// The field that a command names: a symbol's by its shown name, another item's by its canonical name.
 pub(super) fn field_index(item: &mut SchItem, parent: FieldParent, name: &str) -> Option<usize> {
     fields_mut(item).iter().position(|field| match parent {
         FieldParent::Symbol => field.display_name() == name,
@@ -330,9 +318,6 @@ pub(super) fn fields_mut(item: &mut SchItem) -> &mut Vec<Field> {
     }
 }
 
-/// `SCH_EDIT_TOOL::editFieldText` with `DIALOG_FIELD_PROPERTIES::UpdateField`, where the dialog changes only the
-/// text, the position, and the visibility. A text not given is the dialog's initial text. Field autoplace is on, as
-/// in KiCad's default settings.
 fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let doc = commit.find(id)?;

@@ -7,7 +7,6 @@ use crate::pcb::layer::{PcbLayerId, UNDEFINED_LAYER};
 
 use super::model::{wx, Bytes, Fabmaster, SectionType};
 
-/// What `THROW_IO_ERROR` carries out of the importer.
 pub type IoResult<T> = Result<T, String>;
 
 const IU_PER_MM: f64 = 1e6;
@@ -26,7 +25,6 @@ fn digits(text: &[u8]) -> usize {
     text.iter().take_while(|b| b.is_ascii_digit()).count()
 }
 
-/// `std::istringstream >> double` in the classic locale: the longest number at the start, 0 when there is none.
 pub fn read_double(text: &[u8]) -> f64 {
     let text = skip_space(text);
     let mut end = usize::from(matches!(text.first(), Some(b'+' | b'-')));
@@ -52,7 +50,6 @@ pub fn read_double(text: &[u8]) -> f64 {
     std::str::from_utf8(&text[..end]).ok().and_then(|number| number.parse().ok()).unwrap_or(0.0)
 }
 
-/// The leading `[+-]digits` of a text as `istream >> int` and `%d` read them; `None` when there are no digits.
 fn leading_int(text: &[u8]) -> Option<(i64, usize)> {
     let start = text.len() - skip_space(text).len();
     let mut at = start;
@@ -69,12 +66,10 @@ fn leading_int(text: &[u8]) -> Option<(i64, usize)> {
     Some((if negative { -value } else { value }, at + count))
 }
 
-/// `std::istringstream >> int`: 0 without digits, the limit of `int` on overflow.
 pub fn read_int(text: &[u8]) -> i32 {
     leading_int(text).map_or(0, |(value, _)| value.clamp(i32::MIN as i64, i32::MAX as i64) as i32)
 }
 
-/// `sscanf( aText, "%d %d %d", ... )` for up to `values.len()` values: the number of values read.
 pub fn scan_ints(text: &[u8], values: &mut [i32]) -> usize {
     let mut rest = text;
     for (count, value) in values.iter_mut().enumerate() {
@@ -86,7 +81,6 @@ pub fn scan_ints(text: &[u8], values: &mut [i32]) -> usize {
 }
 
 impl Fabmaster {
-    /// `FABMASTER::Read`: false when the file cannot be opened.
     pub fn read(&mut self, file: &Path) -> bool {
         let Ok(buffer) = std::fs::read(file) else { return false };
         self.filename = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
@@ -127,7 +121,6 @@ impl Fabmaster {
         true
     }
 
-    /// `FABMASTER::detectType`.
     pub fn detect_type(&mut self, offset: usize) -> SectionType {
         let Some(row) = self.rows.get(offset) else { return SectionType::UnknownExtract };
         if row.len() < 3 {
@@ -179,7 +172,6 @@ impl Fabmaster {
         SectionType::UnknownExtract
     }
 
-    /// `FABMASTER::processScaleFactor`: the units of the `J` row; -1 for a missing or short row.
     pub fn process_scale_factor(&mut self, row: usize) -> f64 {
         let mut retval = 0.0;
         let Some(cells) = self.rows.get(row) else { return -1.0 };
@@ -207,7 +199,6 @@ impl Fabmaster {
         retval
     }
 
-    /// `FABMASTER::getColFromName`: the column of a header label, underscores ignored.
     pub fn get_col_from_name(&self, row: usize, name: &str) -> IoResult<usize> {
         let Some(header) = self.rows.get(row) else { return Ok(usize::MAX) };
         for (i, cell) in header.iter().enumerate() {
@@ -218,23 +209,19 @@ impl Fabmaster {
         Err(format!("Could not find column label {name}."))
     }
 
-    /// `FABMASTER::getLayer`.
     pub fn get_layer(&self, name: &[u8]) -> PcbLayerId {
         self.layers.get(name).map_or(UNDEFINED_LAYER, |layer| PcbLayerId(layer.layerid))
     }
 
-    /// The `Invalid row size` error of every section reader.
     pub fn log_row_size(&mut self, rownum: usize, expected: usize, found: usize) {
         let message = format!("Invalid row size in row {rownum}. Expecting {expected} elements but found {found}.");
         self.log.error(&message);
     }
 
-    /// Whether `rownum` is a data row of the current section.
     pub fn is_data_row(&self, rownum: usize) -> bool {
         self.rows.get(rownum).is_some_and(|row| !row.is_empty() && row[0] == b"S")
     }
 
-    /// `FABMASTER::Process`.
     pub fn process(&mut self) -> IoResult<()> {
         let mut i = 0;
         while i < self.rows.len() {
@@ -261,5 +248,4 @@ impl Fabmaster {
     }
 }
 
-/// What a section reader returns as `size_t` and `Process` reads back as `int`: -1 for a section it cannot read.
 pub const NO_SECTION: i64 = -1;

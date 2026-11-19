@@ -21,7 +21,6 @@ fn engine(name: &str) -> Engine {
     Engine::open(&scratch(name, DEFAULT_DRAWING_SHEET)).unwrap()
 }
 
-/// The page of A4 is 11693 mils, 297.0022 mm, so a point from a right or bottom corner is off the round value by that much.
 fn assert_near(found: (f64, f64), expected: (f64, f64)) {
     assert!((found.0 - expected.0).abs() < 0.01 && (found.1 - expected.1).abs() < 0.01, "{found:?} is not near {expected:?}");
 }

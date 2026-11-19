@@ -22,14 +22,12 @@ pub enum ClusterSearchMode {
     Ratsnest,
 }
 
-/// `ISOLATED_ISLANDS`: outline indices of one zone layer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct IsolatedIslands {
     pub isolated_outlines: Vec<i32>,
     pub single_connection_outlines: Vec<i32>,
 }
 
-/// `CN_CONNECTIVITY_ALGO`.
 #[derive(Default)]
 pub struct ConnectivityAlgo {
     pub list: CnList,
@@ -42,7 +40,6 @@ pub struct ConnectivityAlgo {
     next_cluster_serial: u64,
 }
 
-/// A zone's fill on one layer, triangulated as `BOARD::CacheTriangulation` leaves it before `CONNECTIVITY_DATA::Build`.
 fn zone_fill_poly_set(zone: &Zone, layer: PcbLayerId) -> ShapePolySet {
     let mut poly = zone.fill_poly_set(layer);
     poly.cache_triangulation(true, false);
@@ -53,8 +50,6 @@ fn is_teardrop(zone: &Zone) -> bool {
     zone.teardrop_type != TeardropType::None
 }
 
-/// The zone layers of each (zone, layer) fill of `jobs`, triangulated on scoped threads as `BOARD::CacheTriangulation`
-/// does on its thread pool. The result is in `jobs` order whatever the thread count.
 fn zone_layers_in_parallel(board: &Board, jobs: &[(usize, PcbLayerId)]) -> Vec<Vec<ZoneLayer>> {
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8).min(jobs.len());
@@ -97,7 +92,6 @@ impl ConnectivityAlgo {
         self.dirty_nets.len()
     }
 
-    /// `CN_CONNECTIVITY_ALGO::MarkNetAsDirty`.
     pub fn mark_net_as_dirty(&mut self, net: i32) {
         if net < 0 {
             return;
@@ -117,7 +111,6 @@ impl ConnectivityAlgo {
         self.mark_net_as_dirty(board.item_net(item));
     }
 
-    /// `CN_CONNECTIVITY_ALGO::Build`.
     pub fn build(&mut self, board: &Board) {
         let mut jobs = Vec::new();
         for (zi, zone) in board.zones.iter().enumerate() {
@@ -153,7 +146,6 @@ impl ConnectivityAlgo {
         }
     }
 
-    /// `CN_CONNECTIVITY_ALGO::Add`.
     pub fn add(&mut self, board: &Board, item: ItemRef) -> bool {
         if !board.item_is_on_copper(item) {
             return false;
@@ -199,7 +191,6 @@ impl ConnectivityAlgo {
         true
     }
 
-    /// `CN_CONNECTIVITY_ALGO::Remove` for one connected item. A footprint is the removal of each of its pads.
     pub fn remove(&mut self, board: &Board, item: ItemRef) -> bool {
         self.mark_item_net_as_dirty(board, item);
         let Some(entry) = self.item_map.remove(&item) else { return true };
@@ -211,8 +202,6 @@ impl ConnectivityAlgo {
         true
     }
 
-    /// `CN_CONNECTIVITY_ALGO::RemoveInvalidRefs`. Connections are symmetric, so only an invalid item and the items
-    /// connected to it can hold a reference to an invalid item.
     pub fn remove_invalid_refs(&mut self) {
         let valid = self.list.valid_flags();
         let mut holders: Vec<ItemId> = Vec::new();
@@ -227,7 +216,6 @@ impl ConnectivityAlgo {
         }
     }
 
-    /// `CN_CONNECTIVITY_ALGO::searchConnections`. The caller drops the ratsnest edges of invalid anchors.
     pub fn search_connections(&mut self, board: &mut Board) {
         self.remove_invalid_refs();
         self.list.remove_invalid_items();
@@ -267,7 +255,6 @@ impl ConnectivityAlgo {
         self.list.clear_dirty_flags();
     }
 
-    /// `SetNetCode` of a connected item, with the copy of its net in its connectivity items.
     fn set_parent_net(&mut self, board: &mut Board, parent: ItemRef, net: i32) {
         board.set_item_net(parent, net);
         let net = board.item_net(parent);
@@ -281,7 +268,6 @@ impl ConnectivityAlgo {
         self.list.items[b].connect(a);
     }
 
-    /// `CN_VISITOR::operator()`: `item` is the item searched for, `candidate` one the R-tree found.
     fn visit(&mut self, board: &Board, item: ItemId, candidate: ItemId, deferred: &mut Vec<(ItemId, i32)>) {
         let items = &self.list.items;
         let (ci, mi) = (&items[candidate], &items[item]);
@@ -326,7 +312,6 @@ impl ConnectivityAlgo {
         }
     }
 
-    /// `CN_VISITOR::checkZoneItemConnection`.
     fn check_zone_item_connection(&mut self, board: &Board, zone_id: ItemId, item_id: ItemId, deferred: &mut Vec<(ItemId, i32)>) {
         let items = &self.list.items;
         let (zone_item, item) = (&items[zone_id], &items[item_id]);
@@ -366,12 +351,10 @@ impl ConnectivityAlgo {
         }
     }
 
-    /// `CN_CONNECTIVITY_ALGO::SearchClusters( aMode )`.
     pub fn search_clusters(&mut self, board: &mut Board, mode: ClusterSearchMode) -> Vec<CnCluster> {
         self.search_clusters_filtered(board, mode, mode == ClusterSearchMode::Propagate, -1)
     }
 
-    /// `CN_CONNECTIVITY_ALGO::SearchClusters( aMode, aExcludeZones, aSingleNet )`.
     pub fn search_clusters_filtered(
         &mut self,
         board: &mut Board,
@@ -388,8 +371,6 @@ impl ConnectivityAlgo {
         clusters
     }
 
-    /// `SearchClusters( aMode, aExcludeZones, aSingleNet )` on connections that are up to date, for a holder of
-    /// shared access. The clusters take the next serials and do not use them up.
     pub fn search_clean_clusters(&self, board: &Board, mode: ClusterSearchMode, exclude_zones: bool, single_net: i32) -> Vec<CnCluster> {
         assert!(!self.list.is_dirty(), "a shared cluster search needs searched connections");
         self.collect_clusters(board, mode, exclude_zones, single_net, &mut self.next_cluster_serial.clone())
@@ -457,14 +438,12 @@ impl ConnectivityAlgo {
         order.into_iter().map(|i| slots[i].take().expect("each cluster once")).collect()
     }
 
-    /// `CN_CONNECTIVITY_ALGO::PropagateNets`.
     pub fn propagate_nets(&mut self, board: &mut Board) {
         self.update_jumper_pads(board);
         self.conn_clusters = self.search_clusters(board, ClusterSearchMode::Propagate);
         self.propagate_connections(board);
     }
 
-    /// `CN_CONNECTIVITY_ALGO::propagateConnections`.
     fn propagate_connections(&mut self, board: &mut Board) {
         let clusters = std::mem::take(&mut self.conn_clusters);
         for cluster in &clusters {
@@ -489,13 +468,11 @@ impl ConnectivityAlgo {
         self.conn_clusters = clusters;
     }
 
-    /// `CN_CONNECTIVITY_ALGO::GetClusters`.
     pub fn get_clusters(&mut self, board: &mut Board) -> &[CnCluster] {
         self.ratsnest_clusters = self.search_clusters(board, ClusterSearchMode::Ratsnest);
         &self.ratsnest_clusters
     }
 
-    /// `CN_CONNECTIVITY_ALGO::updateJumperPads`.
     fn update_jumper_pads(&mut self, board: &Board) {
         let mut pads_by_footprint: BTreeMap<usize, BTreeMap<String, Vec<ItemId>>> = BTreeMap::new();
         for &id in &self.list.order {
@@ -534,7 +511,6 @@ impl ConnectivityAlgo {
         }
     }
 
-    /// `CN_CONNECTIVITY_ALGO::FillIsolatedIslandsMap` with connectivity already rebuilt.
     pub fn fill_isolated_islands_map(&mut self, board: &mut Board, map: &mut BTreeMap<u32, BTreeMap<PcbLayerId, IsolatedIslands>>) {
         self.conn_clusters = self.search_clusters(board, ClusterSearchMode::ConnectivityCheck);
         for (&zone, zone_islands) in map.iter_mut() {
@@ -565,7 +541,6 @@ impl ConnectivityAlgo {
     }
 }
 
-/// `ConditionallyFlashed` of a pad or a via; other items never flash conditionally.
 fn conditionally_flashed(board: &Board, item: ItemRef, layer: PcbLayerId) -> bool {
     match board.item(item) {
         Item::Pad(pad) => pad.conditionally_flashed(layer),
@@ -574,7 +549,6 @@ fn conditionally_flashed(board: &Board, item: ItemRef, layer: PcbLayerId) -> boo
     }
 }
 
-/// `CN_VISITOR::checkZoneZoneConnection`.
 fn check_zone_zone_connection(a: &CnItem, b: &CnItem) -> bool {
     let (Some(za), Some(zb)) = (&a.zone, &b.zone) else { return false };
     if !za.has_valid_outline() || !zb.has_valid_outline() {

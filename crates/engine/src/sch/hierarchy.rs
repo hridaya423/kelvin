@@ -35,31 +35,24 @@ impl std::error::Error for LoadError {}
 
 #[derive(Debug, Clone)]
 pub struct LoadedScreen {
-    /// The absolute, normalised file name, as `SCH_SCREEN::GetFileName` holds it. Empty for a sheet that names an
-    /// ancestor's file.
     pub file: PathBuf,
     pub screen: Screen,
 }
 
-/// One entry of `SCHEMATIC::Hierarchy()`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SheetPath {
-    /// `SCH_SHEET_PATH::Path()`.
     pub path: KiidPath,
-    /// The index in `Schematic::screens` of the last sheet's screen.
     pub screen: usize,
     pub page_number: String,
     pub virtual_page_number: usize,
 }
 
-/// A top-level sheet: the screen of its file and its identifier, which the project file can set.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TopLevel {
     pub screen: usize,
     pub uuid: Kiid,
 }
 
-/// An entry of the project file's `schematic.top_level_sheets`. A nil identifier keeps the file's own.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TopLevelSheetInfo {
     pub file_name: String,
@@ -67,26 +60,20 @@ pub struct TopLevelSheetInfo {
     pub uuid: Kiid,
 }
 
-/// A schematic loaded from its top-level sheet files.
 #[derive(Debug, Clone)]
 pub struct Schematic {
-    /// A file used by several sheets has one screen.
     pub screens: Vec<LoadedScreen>,
     pub top_levels: Vec<TopLevel>,
-    /// For each screen, the screen of each sheet item in item order: `sheet_screens[s][k]` serves the `k`-th sheet
-    /// of screen `s`.
     pub sheet_screens: Vec<Vec<usize>>,
     pub hierarchy: Vec<SheetPath>,
     pub project_name: String,
     pub embedded_fonts: bool,
     pub embedded_files: EmbeddedFiles,
-    /// Messages for sub-sheets that did not load, as `m_error` collects them.
     pub errors: Vec<String>,
     pub variants: super::variants::SchematicVariants,
 }
 
 impl Schematic {
-    /// The context for saving one screen as the editor saves it.
     pub fn save_context(&self, screen: usize) -> SaveContext {
         let top_level_sheet = self.top_levels.iter().any(|top| top.screen == screen);
         SaveContext {
@@ -100,17 +87,14 @@ impl Schematic {
         }
     }
 
-    /// The number of sheet paths, which is the sheet count a project reports.
     pub fn sheet_count(&self) -> usize {
         self.hierarchy.len()
     }
 
-    /// `SCHEMATIC::RefreshHierarchy`, after a change to the sheets or to `sheet_screens`.
     pub fn refresh_hierarchy(&mut self) {
         self.hierarchy = build_sheet_list(self);
     }
 
-    /// The absolute file of a sheet that `parent` holds, as `loadHierarchy` resolves it.
     pub fn sheet_file(&self, parent: usize, sheet: &Sheet) -> PathBuf {
         let directory = self.screens[parent].file.parent().map(Path::to_path_buf).unwrap_or_default();
         let file_name = PathBuf::from(sheet.file_name());
@@ -118,9 +102,6 @@ impl Schematic {
     }
 }
 
-/// `PROJECT_FILE::LoadFromFile` for `schematic.top_level_sheets`: a project without the list has its `<name>.kicad_sch`,
-/// and an entry whose file is missing takes that file when it exists. A project without a numeric `meta.version` fails
-/// `JSON_SETTINGS::LoadFromFile` and keeps its list as read.
 pub fn project_top_level_sheets(project_json: &str, project_dir: &Path, project_name: &str) -> Vec<TopLevelSheetInfo> {
     let json: serde_json::Value = serde_json::from_str(project_json).unwrap_or_default();
     let text = |entry: &serde_json::Value, key: &str| entry.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
@@ -154,13 +135,10 @@ pub fn project_top_level_sheets(project_json: &str, project_dir: &Path, project_
     sheets
 }
 
-/// `LoadSchematicFile` for one root file. The project name is the stem of the project file, or empty without one.
 pub fn load_schematic(root_file: &Path, project_name: &str) -> Result<Schematic, LoadError> {
     load_top_level_sheets(&[(root_file.to_path_buf(), Kiid::NIL)], project_name)
 }
 
-/// `LoadSchematicFile` for each top-level sheet file, as the editor opens a project. A sheet takes the identifier
-/// given with its file unless that is nil. Sub-sheet screens are shared between the top-level sheets.
 pub fn load_top_level_sheets(files: &[(PathBuf, Kiid)], project_name: &str) -> Result<Schematic, LoadError> {
     let mut schematic = Schematic {
         screens: Vec::new(),
@@ -196,7 +174,6 @@ pub fn load_top_level_sheets(files: &[(PathBuf, Kiid)], project_name: &str) -> R
     Ok(schematic)
 }
 
-/// The schematic's embedded data: each file adds its embedded files, and the last `embedded_fonts` token wins.
 fn take_embedded(schematic: &mut Schematic, screen: &Screen) {
     if let Some(fonts) = screen.embedded_fonts {
         schematic.embedded_fonts = fonts;
@@ -206,9 +183,6 @@ fn take_embedded(schematic: &mut Schematic, screen: &Screen) {
     }
 }
 
-/// The `loadHierarchy` recursion below one screen. `ancestors` holds the screens of the current sheet path.
-/// `legacy_root` is the root screen's identifier when the legacy reader loads the hierarchy; it gives each sub-sheet
-/// file the extension `.sch`.
 fn load_children(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<usize>, legacy_root: Option<Kiid>) {
     let directory = schematic.screens[parent].file.parent().map(Path::to_path_buf).unwrap_or_default();
     let sheets: Vec<Sheet> = schematic.screens[parent].screen.sheets().cloned().collect();
@@ -254,8 +228,6 @@ fn load_children(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<u
     }
 }
 
-/// The reader that `EESCHEMA_HELPERS::LoadSchematic` picks: the legacy reader for a root file that is not
-/// `.kicad_sch`. A file of another extension that does not start as a legacy file stays with the S-expression reader.
 fn is_legacy_file(file: &Path) -> bool {
     if file.to_string_lossy().ends_with("kicad_sch") {
         return false;
@@ -267,7 +239,6 @@ fn is_legacy_file(file: &Path) -> bool {
 
 enum Reader {
     SExpr { root: bool },
-    /// `root_uuid` is the root screen's identifier, `None` for the root file itself.
     Legacy { root_uuid: Option<Kiid> },
 }
 
@@ -294,7 +265,6 @@ fn push_screen(schematic: &mut Schematic, file: PathBuf, screen: Screen) -> usiz
     schematic.screens.len() - 1
 }
 
-/// `wxFileName::Normalize` of the dots, which `MakeAbsolute` applies.
 pub(crate) fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
@@ -309,8 +279,6 @@ pub(crate) fn normalize(path: &Path) -> PathBuf {
     out
 }
 
-/// `BuildSheetListSortedByPageNumbers`: one `BuildSheetList` per top-level sheet, each numbering its own virtual
-/// pages, then one sort.
 fn build_sheet_list(schematic: &Schematic) -> Vec<SheetPath> {
     let mut hierarchy = Vec::new();
     for top in &schematic.top_levels {
@@ -327,7 +295,6 @@ fn build_sheet_list(schematic: &Schematic) -> Vec<SheetPath> {
     hierarchy
 }
 
-/// The recursion of `BuildSheetList`, with sheets in `GetSheets` order.
 fn add_children(schematic: &Schematic, screen: usize, parent_file: &str, parent_path: &KiidPath, list: &mut Vec<SheetPath>) {
     let mut sheets: Vec<(&Sheet, usize)> =
         schematic.screens[screen].screen.sheets().zip(schematic.sheet_screens[screen].iter().copied()).collect();
@@ -348,7 +315,6 @@ fn add_children(schematic: &Schematic, screen: usize, parent_file: &str, parent_
     }
 }
 
-/// `SCH_SHEET_LIST::SortByPageNumbers`, which numbers the virtual pages again.
 pub fn sort_by_page_numbers(list: &mut [SheetPath]) {
     list.sort_by(|a, b| {
         compare_page_num(&a.page_number, &b.page_number).then(a.virtual_page_number.cmp(&b.virtual_page_number))
@@ -358,7 +324,6 @@ pub fn sort_by_page_numbers(list: &mut [SheetPath]) {
     }
 }
 
-/// `wxString::ToLong` in base 10, with a 32-bit `long` as on Windows.
 pub fn to_long(text: &str) -> Option<i32> {
     let trimmed = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
     let digits = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
@@ -368,7 +333,6 @@ pub fn to_long(text: &str) -> Option<i32> {
     trimmed.parse().ok()
 }
 
-/// `SCH_SHEET::ComparePageNum`.
 pub fn compare_page_num(a: &str, b: &str) -> Ordering {
     if a == b {
         return Ordering::Equal;

@@ -59,7 +59,6 @@ fn rectangle(start: V2, end: V2) -> Shape {
     shape
 }
 
-/// `SCH_SHAPE::Normalize` of a rectangle.
 fn normalize_rectangle(shape: &mut Shape) {
     if shape.start.x > shape.end.x {
         std::mem::swap(&mut shape.start.x, &mut shape.end.x);
@@ -88,8 +87,6 @@ impl SchLoader<'_> {
         symbols.is_empty() && self.should_put_item_on_sheet(ownerindex)
     }
 
-    /// The owner lookup of a library branch, with the visibility test that follows it when the record belongs to a
-    /// component of the sheet.
     fn shape_target(&mut self, symbols: &[LibSymbol], owner: &super::parser_sch::AschOwner, what: &str) -> Option<LibTarget> {
         let target = self.resolve_lib_target(symbols, owner, what)?;
         if symbols.is_empty() && !self.is_component_part_visible(owner) {
@@ -103,7 +100,6 @@ impl SchLoader<'_> {
         self.lib_mut(symbols, target).items.push(LibItem::Shape(shape));
     }
 
-    /// `ParseBezier`.
     pub fn parse_bezier(&mut self, props: &Props, symbols: &mut [LibSymbol]) {
         let elem = AschBezier::new(props);
         let count = elem.points.len();
@@ -153,7 +149,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParsePolyline`.
     pub fn parse_polyline(&mut self, props: &Props, symbols: &mut [LibSymbol]) {
         let elem = AschPolyline::new(props);
         if elem.points.len() < 2 {
@@ -179,7 +174,6 @@ impl SchLoader<'_> {
         self.add_lib_shape(symbols, &target, elem.owner.ownerpartid, line);
     }
 
-    /// `ParsePolygon`.
     pub fn parse_polygon(&mut self, props: &Props, symbols: &mut [LibSymbol]) {
         let elem = AschPolygon::new(props);
         if self.on_sheet(symbols, elem.owner.ownerindex) {
@@ -204,7 +198,6 @@ impl SchLoader<'_> {
         self.add_lib_shape(symbols, &target, elem.owner.ownerpartid, line);
     }
 
-    /// `ParseRoundRectangle`.
     pub fn parse_round_rectangle(&mut self, props: &Props, symbols: &mut [LibSymbol]) {
         let elem = AschRoundRectangle::new(props);
         if self.on_sheet(symbols, elem.owner.ownerindex) {
@@ -233,7 +226,6 @@ impl SchLoader<'_> {
         self.add_lib_shape(symbols, &target, elem.owner.ownerpartid, shape);
     }
 
-    /// `ParseArc`.
     pub fn parse_arc(&mut self, props: &Props, symbols: &mut [LibSymbol]) {
         let elem = AschArc::new(props);
         let (start_offset, end_offset) = arc_offsets(&elem);
@@ -276,7 +268,6 @@ impl SchLoader<'_> {
         self.add_lib_shape(symbols, &target, elem.owner.ownerpartid, shape);
     }
 
-    /// `ParseEllipticalArc`.
     pub fn parse_elliptical_arc(&mut self, props: &Props, symbols: &mut [LibSymbol]) {
         let elem = AschArc::new(props);
         if elem.radius == elem.secondary_radius && is_full_circle(&elem) {
@@ -303,7 +294,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParsePieChart`.
     pub fn parse_pie_chart(&mut self, props: &Props, symbols: &mut [LibSymbol]) {
         self.parse_arc(props, symbols);
         let elem = AschArc::new(props);
@@ -328,7 +318,6 @@ impl SchLoader<'_> {
         self.add_lib_shape(symbols, &target, elem.owner.ownerpartid, line);
     }
 
-    /// `ParseEllipse`.
     pub fn parse_ellipse(&mut self, props: &Props, symbols: &mut [LibSymbol]) {
         let elem = AschEllipse::new(props);
         if f64::from(elem.radius) == elem.secondary_radius {
@@ -384,7 +373,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParseCircle`.
     pub fn parse_circle(&mut self, props: &Props, symbols: &mut [LibSymbol]) {
         let elem = AschEllipse::new(props);
         if self.on_sheet(symbols, elem.owner.ownerindex) {
@@ -403,7 +391,6 @@ impl SchLoader<'_> {
         self.add_lib_shape(symbols, &target, elem.owner.ownerpartid, shape);
     }
 
-    /// `ParseLine`.
     pub fn parse_line(&mut self, props: &Props, symbols: &mut [LibSymbol]) {
         let elem = AschLine::new(props);
         if self.on_sheet(symbols, elem.owner.ownerindex) {
@@ -425,7 +412,6 @@ impl SchLoader<'_> {
         self.add_lib_shape(symbols, &target, elem.owner.ownerpartid, line);
     }
 
-    /// `ParseRectangle`.
     pub fn parse_rectangle(&mut self, props: &Props, symbols: &mut [LibSymbol]) {
         let elem = AschRectangle::new(props);
         let top_right = elem.top_right + self.sheet_offset;
@@ -449,7 +435,6 @@ impl SchLoader<'_> {
         self.add_lib_shape(symbols, &target, elem.owner.ownerpartid, rect);
     }
 
-    /// `ParseSignalHarness`.
     pub fn parse_signal_harness(&mut self, props: &Props) {
         let elem = AschSignalHarness::new(props);
         if !self.should_put_item_on_sheet(elem.owner.ownerindex) {

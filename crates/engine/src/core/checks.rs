@@ -37,8 +37,6 @@ use crate::sch::hierarchy::compare_page_num;
 use crate::sch::netlist::{Netlist, with_loaded};
 use crate::sch::project_top_level_sheets;
 
-/// The parts of the project file that the checker dialogs change: the exclusions of DRC and ERC with their comments,
-/// and the severity of each test.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CheckSettings {
     pub drc_exclusions: BTreeMap<String, String>,
@@ -48,7 +46,6 @@ pub struct CheckSettings {
 }
 
 impl CheckSettings {
-    /// `BOARD_DESIGN_SETTINGS` and `ERC_SETTINGS` as `JSON_SETTINGS::Load` reads them from the project file.
     pub fn load(project: &ProjectFile) -> CheckSettings {
         let drc = BoardDesignSettings::load(Some(project), &Board::default());
         let erc = ErcSettings::from_project(Some(project));
@@ -60,8 +57,6 @@ impl CheckSettings {
         }
     }
 
-    /// The `drc_exclusions`, `erc_exclusions` and `rule_severities` writers, for each part that differs from what
-    /// `project` holds.
     pub fn write(&self, project: &mut ProjectFile) {
         let saved = CheckSettings::load(project);
         if saved.drc_exclusions != self.drc_exclusions {
@@ -88,7 +83,6 @@ fn exclusions_json(exclusions: &BTreeMap<String, String>) -> Value {
     Value::Array(exclusions.iter().map(|(entry, comment)| json!([entry, comment])).collect())
 }
 
-/// `SeverityToString` of each test.
 fn severities_json<'a>(severities: impl Iterator<Item = (&'a str, i32)>) -> Value {
     let name = |severity: i32| match severity {
         RPT_SEVERITY_IGNORE => "ignore",
@@ -102,7 +96,6 @@ fn project_file(engine: &Engine) -> Option<ProjectFile> {
     engine.project.as_ref().map(|project| project.file.clone())
 }
 
-/// A change of the checkers' part of the project file.
 fn edit_checks(commit: &mut Commit, change: impl FnOnce(&mut CheckSettings)) -> Result<(), CommandError> {
     commit.edit_project(|file| {
         let mut checks = CheckSettings::load(file);
@@ -264,8 +257,6 @@ fn ignored_json<C: Copy>(title: &str, tests: &[(C, String)], key: impl Fn(C) -> 
     json!({ "title": title, "tests": tests.iter().map(|(code, text)| json!({ "code": key(*code), "text": text })).collect::<Vec<_>>() })
 }
 
-/// What a DRC run takes from the engine: a copy of the board and of the project file, and the rule file text as
-/// the rule editor holds it. The run itself needs no engine, so the DRC window runs it on its own thread.
 pub struct DrcInput {
     path: PathBuf,
     board: Board,
@@ -289,9 +280,6 @@ impl DrcInput {
         })
     }
 
-    /// `DRC_TOOL::RunTests` on the copy, with the project's settings, the drawing sheet and the unsaved text of the
-    /// rule file. The schematic parity test reads the schematic file beside the board, as saved; without one it does
-    /// not run. `use_run` receives the markers and whether the footprint tests ran.
     pub fn run<T>(self, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
         let DrcInput { path, mut board, project, rules, rules_file } = self;
         text_vars::set_project(&mut board, &path);
@@ -317,8 +305,6 @@ impl DrcInput {
 }
 
 impl DrcInput {
-    /// `BOARD_INSPECTION_TOOL::makeDRCEngine` on the copy: the engine of the rule file, with the rule file's compile
-    /// error and the malformed courtyards as flags. `active` names the active layer.
     pub fn inspect<T>(self, units: EdaUnits, active: &str, use_inspector: impl FnOnce(&Inspector) -> T) -> T {
         let DrcInput { path, mut board, project, rules, rules_file } = self;
         text_vars::set_project(&mut board, &path);
@@ -333,8 +319,6 @@ impl DrcInput {
         use_inspector(&inspector)
     }
 
-    /// The report file that Save of the DRC window writes: the text or JSON report of kicad-cli pcb drc, with the
-    /// markers that `severities` shows.
     pub fn report(self, options: RunOptions, severities: i32, json: bool, progress: Option<&ProgressReporter>) -> String {
         self.run(options, progress, |context, _, violations, _| {
             let providers = Providers::new(violations, context.board.design, severities);
@@ -343,7 +327,6 @@ impl DrcInput {
     }
 }
 
-/// The report file that Save of the ERC window writes.
 pub fn erc_report_file(loaded: &LoadedSchematic, severities: i32, units: Units, json: bool, progress: Option<&ProgressReporter>) -> Result<String, CommandError> {
     run_erc(loaded, progress, |netlist, settings, markers| {
         if json {
@@ -388,8 +371,6 @@ fn drc_report(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     Ok(json!({ "format": args.text("format"), "text": text }))
 }
 
-/// The names of the top-level sheets as `EESCHEMA_HELPERS::LoadSchematic` gives them: the project's list when the
-/// schematic has several, else the project's entry for the root file, else `Root`.
 fn top_names(engine: &Engine) -> Vec<String> {
     let design = engine.design();
     let schematic = design.schematic();
@@ -407,8 +388,6 @@ fn top_names(engine: &Engine) -> Vec<String> {
     vec![named.map(|info| info.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| "Root".to_string())]
 }
 
-/// The open schematic as `LoadSchematic` gives it to the ERC, with the hierarchy in page order: a copy that the ERC
-/// window checks on its own thread.
 pub fn erc_input(engine: &Engine) -> Result<LoadedSchematic, CommandError> {
     let Some(schematic) = engine.design().schematic.clone() else {
         return Err(CommandError::Refused("the design has no schematic to check".to_string()));
@@ -418,7 +397,6 @@ pub fn erc_input(engine: &Engine) -> Result<LoadedSchematic, CommandError> {
     Ok(LoadedSchematic { top_names: top_names(engine), schematic, hierarchy, project: project_file(engine), project_dir: engine.design().dir.clone() })
 }
 
-/// `DIALOG_ERC::OnRunERCClick` on a schematic of `erc_input`.
 pub fn run_erc<T>(
     loaded: &LoadedSchematic,
     progress: Option<&ProgressReporter>,
@@ -482,7 +460,6 @@ fn severity_arg(args: &Args) -> i32 {
     }
 }
 
-/// `ID_ADD_EXCLUSION_WITH_COMMENT` of `DIALOG_DRC::OnDRCItemRClick`.
 fn drc_exclude(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let marker = drc_marker(args)?;
     edit_checks(commit, |checks| {
@@ -490,7 +467,6 @@ fn drc_exclude(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     })
 }
 
-/// `ID_REMOVE_EXCLUSION`.
 fn drc_include(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let marker = drc_marker(args)?;
     edit_checks(commit, |checks| {
@@ -498,7 +474,6 @@ fn drc_include(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     })
 }
 
-/// `ID_SET_SEVERITY_TO_ERROR`, `_WARNING` and `_IGNORE`, and the menu of an ignored test.
 fn drc_set_severity(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let code = DrcCode::from_settings_key(args.text("code"))
         .filter(|code| DrcCode::WITH_SEVERITIES.contains(code))
@@ -513,7 +488,6 @@ fn drc_set_severity(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     })
 }
 
-/// `ID_ADD_EXCLUSION_WITH_COMMENT` of `DIALOG_ERC::OnERCItemRClick`.
 fn erc_exclude(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let marker = erc_marker(args)?;
     edit_checks(commit, |checks| {
@@ -521,7 +495,6 @@ fn erc_exclude(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     })
 }
 
-/// `ID_REMOVE_EXCLUSION`.
 fn erc_include(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let marker = erc_marker(args)?;
     edit_checks(commit, |checks| {
@@ -529,7 +502,6 @@ fn erc_include(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     })
 }
 
-/// `ID_SET_SEVERITY_TO_ERROR`, `_WARNING` and `_IGNORE`, and the menu of an ignored test.
 fn erc_set_severity(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let code = ErcCode::from_key(args.text("code"))
         .filter(|code| ErcCode::WITH_SEVERITIES.contains(code))

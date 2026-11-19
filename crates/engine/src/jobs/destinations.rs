@@ -12,7 +12,6 @@ fn sorted_entries(directory: &Path) -> Option<Vec<fs::DirEntry>> {
     Some(entries)
 }
 
-/// `CopyDirectory`.
 pub fn copy_directory(source: &Path, destination: &Path, paths_with_overwrite_disallowed: &[PathBuf]) -> bool {
     let Some(entries) = sorted_entries(source) else { return false };
     if fs::create_dir_all(destination).is_err() {
@@ -35,7 +34,6 @@ pub fn copy_directory(source: &Path, destination: &Path, paths_with_overwrite_di
     true
 }
 
-/// `wxString::Matches` for the pattern characters `*` and `?`, without regard to case.
 fn matches_pattern(name: &str, pattern: &str) -> bool {
     fn matches(name: &[char], pattern: &[char]) -> bool {
         match pattern.split_first() {
@@ -88,7 +86,6 @@ fn full_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or("")
 }
 
-/// `CopyFilesOrDirectory`: `written` collects the files that were copied.
 pub fn copy_files_or_directory(source: &str, destination: &Path, allow_overwrites: bool, written: &mut Vec<PathBuf>) -> bool {
     let source_path = PathBuf::from(source);
     let source_is_directory = source_path.is_dir();
@@ -195,7 +192,6 @@ impl ZipWriter {
     }
 }
 
-/// `AddDirectoryToZip`.
 fn add_directory_to_zip(zip: &mut ZipWriter, source: &Path, parent: &str) -> bool {
     let Some(entries) = sorted_entries(source) else { return false };
     for entry in entries {
@@ -215,7 +211,6 @@ fn add_directory_to_zip(zip: &mut ZipWriter, source: &Path, parent: &str) -> boo
     true
 }
 
-/// `JOBS_OUTPUT_FOLDER::HandleOutputs`: the resolved output path, or `None` on a failure.
 pub fn handle_folder_outputs(temp_path: &Path, output_path: &Path, paths_with_overwrite_disallowed: &[PathBuf]) -> Option<PathBuf> {
     if !output_path.is_dir() && fs::create_dir_all(output_path).is_err() {
         return None;
@@ -223,7 +218,6 @@ pub fn handle_folder_outputs(temp_path: &Path, output_path: &Path, paths_with_ov
     copy_directory(temp_path, output_path, paths_with_overwrite_disallowed).then(|| output_path.to_path_buf())
 }
 
-/// `EnsureFileExtension( path, "zip" )`.
 fn ensure_zip_extension(path: &str) -> String {
     if path.to_lowercase().rsplit('.').next() == Some("zip") {
         return path.to_string();
@@ -231,7 +225,6 @@ fn ensure_zip_extension(path: &str) -> String {
     if path.ends_with('.') { format!("{path}zip") } else { format!("{path}.zip") }
 }
 
-/// `JOBS_OUTPUT_ARCHIVE::HandleOutputs`: the resolved output path, or `None` on a failure.
 pub fn handle_archive_outputs(temp_path: &Path, output_path: &str) -> Option<PathBuf> {
     let output = PathBuf::from(ensure_zip_extension(output_path));
     if let Some(parent) = output.parent().filter(|parent| !parent.as_os_str().is_empty() && !parent.is_dir())

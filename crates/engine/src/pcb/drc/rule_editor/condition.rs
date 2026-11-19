@@ -72,8 +72,6 @@ impl ConditionType {
     }
 }
 
-/// One row of the condition group: the operator that joins it to the rows before it, the object, the test and its
-/// value. A custom query keeps its whole text in `value`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConditionRow {
     pub op: BoolOperator,
@@ -88,7 +86,6 @@ impl Default for ConditionRow {
     }
 }
 
-/// `constraintNeedsTwoObjects`: the constraints whose condition rows choose object A or B.
 pub fn constraint_needs_two_objects(constraint_type: ConstraintName) -> bool {
     matches!(
         constraint_type,
@@ -100,8 +97,6 @@ pub fn constraint_needs_two_objects(constraint_type: ConstraintName) -> bool {
     )
 }
 
-/// `DRC_RE_CONDITION_GROUP_PANEL::ParseCondition`: one row per part between top-level `&&` and `||`, or one custom
-/// row when the text does not split.
 pub fn parse_condition(condition_expr: &str) -> Vec<ConditionRow> {
     if condition_expr.is_empty() {
         return vec![parse_expression("", BoolOperator::And)];
@@ -112,7 +107,6 @@ pub fn parse_condition(condition_expr: &str) -> Vec<ConditionRow> {
     }
 }
 
-/// `DRC_RE_CONDITION_GROUP_PANEL::BuildCondition`: the rows joined by their operators, without the empty ones.
 pub fn build_condition(rows: &[ConditionRow], show_object_selector: bool) -> String {
     let mut result = String::new();
     for row in rows {
@@ -128,7 +122,6 @@ pub fn build_condition(rows: &[ConditionRow], show_object_selector: bool) -> Str
     result
 }
 
-/// `DRC_RE_CONDITION_ROW_PANEL::ParseExpression`.
 fn parse_expression(expr: &str, op: BoolOperator) -> ConditionRow {
     let mut row = ConditionRow { op, ..ConditionRow::default() };
     if expr.is_empty() {
@@ -160,7 +153,6 @@ fn parse_expression(expr: &str, op: BoolOperator) -> ConditionRow {
     row
 }
 
-/// `DRC_RE_CONDITION_ROW_PANEL::BuildExpression`.
 fn build_expression(row: &ConditionRow, show_object_selector: bool) -> String {
     let prefix = if show_object_selector && row.target == ObjectTarget::ObjectB { "B" } else { "A" };
     match row.kind {
@@ -176,14 +168,12 @@ fn skip_ws(text: &str) -> &str {
     text.trim_start_matches(|c: char| c.is_whitespace())
 }
 
-/// The quoted value of `^name\s*==\s*'([^']*)'`.
 fn quoted_after<'a>(text: &'a str, tokens: &[&str; 2]) -> Option<&'a str> {
     let rest = text.strip_prefix(tokens[0])?;
     let rest = skip_ws(rest).strip_prefix(tokens[1])?;
     quoted(skip_ws(rest)).map(|(value, _)| value)
 }
 
-/// The quoted argument of `^(?:name|...)\('([^']*)'\)`.
 fn quoted_call<'a>(text: &'a str, names: &[&str]) -> Option<&'a str> {
     let rest = names.iter().find_map(|name| text.strip_prefix(name))?.strip_prefix('(')?;
     let (value, rest) = quoted(rest)?;
@@ -196,8 +186,6 @@ fn quoted(text: &str) -> Option<(&str, &str)> {
     Some((&rest[..end], &rest[end + 1..]))
 }
 
-/// `DRC_RE_CONDITION_GROUP_PANEL::tokenizeCondition`: the parts between `&&` and `||` outside parentheses and quotes,
-/// each with the operator before it. None when an operator is missing between two parts.
 fn tokenize_condition(expr: &str) -> Option<Vec<(BoolOperator, String)>> {
     let mut parts = Vec::new();
     let mut remaining = expr;

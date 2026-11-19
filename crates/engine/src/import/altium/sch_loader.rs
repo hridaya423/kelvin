@@ -24,7 +24,6 @@ use super::AltiumError;
 
 pub type Result<T> = std::result::Result<T, AltiumError>;
 
-/// `SEVERITY` of the messages in `m_errorMessages`; a debug message never reaches a user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sev {
     Error,
@@ -33,15 +32,12 @@ pub enum Sev {
     Debug,
 }
 
-/// An item of a screen, by index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ItemRef {
     pub screen: usize,
     pub item: usize,
 }
 
-/// One sheet of `m_sheetPath`: the screen that the sheet shows, its identifier, and the sheet item of its parent
-/// screen. A top-level sheet has no sheet item.
 #[derive(Debug, Clone, Copy)]
 pub struct SheetFrame {
     pub screen: usize,
@@ -49,7 +45,6 @@ pub struct SheetFrame {
     pub item: Option<ItemRef>,
 }
 
-/// `SCH_IO_ALTIUM::HARNESS::HARNESS_PORT`.
 #[derive(Debug, Clone, Default)]
 pub struct HarnessPort {
     pub location: V2,
@@ -59,7 +54,6 @@ pub struct HarnessPort {
     pub name: String,
 }
 
-/// `SCH_IO_ALTIUM::HARNESS`.
 #[derive(Debug, Clone, Default)]
 pub struct Harness {
     pub name: String,
@@ -69,8 +63,6 @@ pub struct Harness {
     pub entry: HarnessPort,
 }
 
-/// Where a handler puts a library item: in one symbol of the symbol list that the library parse passes, or in the
-/// library symbol of a placed component. `owner` names the placed symbol whose transform the positions follow.
 #[derive(Debug, Clone, Copy)]
 pub struct LibTarget {
     pub slot: Slot,
@@ -83,7 +75,6 @@ pub enum Slot {
     Component(i32),
 }
 
-/// The state of `SCH_IO_ALTIUM`.
 pub struct SchLoader<'a> {
     pub log: &'a mut WxLog,
     pub root_file_path: Option<PathBuf>,
@@ -114,7 +105,6 @@ pub struct SchLoader<'a> {
     pub title_block: Option<TitleBlock>,
     pub text_vars: BTreeMap<String, String>,
     pub settings: DrawingSettings,
-    /// The library symbol that `SetLibSymbol` attached to each placed symbol, by the identifier of the symbol.
     pub symbol_parts: HashMap<Kiid, LibSymbol>,
 }
 
@@ -154,7 +144,6 @@ impl<'a> SchLoader<'a> {
         }
     }
 
-    /// `m_errorMessages.emplace`: a message that is present stays as it is.
     pub fn message(&mut self, text: impl Into<String>, severity: Sev) {
         let text = text.into();
         if !self.error_messages.iter().any(|(existing, _)| *existing == text) {
@@ -162,7 +151,6 @@ impl<'a> SchLoader<'a> {
         }
     }
 
-    /// The loop that reports `m_errorMessages` through the reporter at the end of a load, as `WXLOG_REPORTER` does.
     pub fn flush_messages(&mut self) {
         for (text, severity) in std::mem::take(&mut self.error_messages) {
             match severity {
@@ -178,17 +166,14 @@ impl<'a> SchLoader<'a> {
         *self.sheet_path.last().expect("a sheet is being loaded")
     }
 
-    /// `getCurrentScreen`.
     pub fn current_screen(&self) -> usize {
         self.current_frame().screen
     }
 
-    /// `SCH_SHEET_PATH::Path`.
     pub fn sheet_path_kiids(&self) -> KiidPath {
         KiidPath(self.sheet_path.iter().map(|frame| frame.uuid).collect())
     }
 
-    /// `getCurrentSheet()->GetName()`.
     pub fn current_sheet_name(&self) -> String {
         match self.current_frame().item {
             Some(item) => match &self.screens[item.screen].screen.items[item.item] {
@@ -199,7 +184,6 @@ impl<'a> SchLoader<'a> {
         }
     }
 
-    /// `getCurrentScreen()->Append( item )`: the index of the item.
     pub fn append(&mut self, item: SchItem) -> usize {
         let screen = self.current_screen();
         let items = &mut self.screens[screen].screen.items;
@@ -223,7 +207,6 @@ impl<'a> SchLoader<'a> {
         }
     }
 
-    /// `GetRelativePosition( aPosition, m_symbols.at( owner ) )`.
     pub fn relative_position(&self, position: V2, owner: i32) -> V2 {
         let symbol = self.symbol_ref(owner);
         get_relative_position(position, symbol.position, &symbol.transform)
@@ -233,12 +216,10 @@ impl<'a> SchLoader<'a> {
         self.symbol_ref(owner).transform
     }
 
-    /// `ShouldPutItemOnSheet`.
     pub fn should_put_item_on_sheet(&self, ownerindex: i32) -> bool {
         ownerindex == ALTIUM_COMPONENT_NONE || self.templates.contains_key(&ownerindex)
     }
 
-    /// `IsComponentPartVisible`.
     pub fn is_component_part_visible(&self, owner: &AschOwner) -> bool {
         if let Some(component) = self.components.get(&owner.ownerindex) {
             return component.displaymode == owner.ownerpartdisplaymode;
@@ -246,9 +227,6 @@ impl<'a> SchLoader<'a> {
         self.templates.contains_key(&owner.ownerindex)
     }
 
-    /// The owner lookup at the start of the library branch of each record handler: the symbol that the library parse
-    /// lists for the display mode, else the library symbol of the placed component that owns the record. `what`
-    /// names the record in the message of a missing owner.
     pub fn resolve_lib_target(&mut self, symbols: &[LibSymbol], owner: &AschOwner, what: &str) -> Option<LibTarget> {
         let listed = usize::try_from(owner.ownerpartdisplaymode).ok().filter(|&mode| mode < symbols.len());
         if let Some(mode) = listed {
@@ -268,7 +246,6 @@ impl<'a> SchLoader<'a> {
         }
     }
 
-    /// `if( schsym ) pos = GetRelativePosition( pos + m_sheetOffset, schsym )`.
     pub fn lib_position(&self, target: &LibTarget, position: V2) -> V2 {
         match target.owner {
             Some(owner) => self.relative_position(position + self.sheet_offset, owner),
@@ -276,8 +253,6 @@ impl<'a> SchLoader<'a> {
         }
     }
 
-    /// `ParseRecord`. `index` is the record's place in its stream; `section` names the stream in the message of an
-    /// unknown record.
     pub fn parse_record(&mut self, index: i32, props: &Props, section: &str) -> Result<()> {
         let record_id = read_record(props);
         let mut no_symbols: Vec<LibSymbol> = Vec::new();

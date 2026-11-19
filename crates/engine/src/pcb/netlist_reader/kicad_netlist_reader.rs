@@ -11,7 +11,6 @@ use crate::sexpr::{self, Node};
 use super::super::footprint::LibId;
 use super::{Component, ComponentNet, ComponentVariant, Netlist, NetlistGroup, UnitInfo, ordered_insert};
 
-/// The `IO_ERROR` of a netlist that does not parse.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NetlistError(pub String);
 
@@ -32,7 +31,6 @@ const KEYWORDS: &[&str] = &[
     "aliases", "alias", "unit", "units",
 ];
 
-/// A `DSNLEXER` token. A number is a symbol here: every test of the parser accepts both alike.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tok {
     Left,
@@ -68,7 +66,6 @@ fn flatten(node: &Node, tokens: &mut Vec<(Tok, String)>) {
     }
 }
 
-/// `KICAD_NETLIST_READER::LoadNetlist` without a footprint reader, on the netlist text.
 pub fn parse_netlist(text: &str) -> Result<Netlist, NetlistError> {
     let root = sexpr::parse(text).map_err(|error| NetlistError(error.to_string()))?;
     let mut tokens = Vec::new();
@@ -78,8 +75,6 @@ pub fn parse_netlist(text: &str) -> Result<Netlist, NetlistError> {
     Ok(parser.netlist)
 }
 
-/// `generateSchematicNetlist` followed by `LoadNetlist`: the netlist tree of `NETLIST_EXPORTER_KICAD` formatted and
-/// read again, as the Kiway mail carries it.
 pub fn read_netlist(root: &XNode) -> Result<Netlist, NetlistError> {
     parse_netlist(&root.to_sexpr())
 }
@@ -121,15 +116,12 @@ impl Parser {
         Ok(())
     }
 
-    /// `NeedSYMBOLorNUMBER(); value = CurText(); NeedRIGHT();`.
     fn value(&mut self) -> Result<String, NetlistError> {
         let text = self.need_symbol_or_number()?;
         self.need_right()?;
         Ok(text)
     }
 
-    /// One turn of `while( ( token = NextTok() ) != T_RIGHT ) { if( token == T_LEFT ) token = NextTok(); … }`: `None`
-    /// at the `)` that ends the loop, and at the end of the text, where KiCad's loop would not end.
     fn entry(&mut self) -> Option<Tok> {
         match self.next_tok() {
             Tok::Right | Tok::Eof => None,
@@ -155,7 +147,6 @@ impl Parser {
         }
     }
 
-    /// A section of `Parse`: each element named `name` is handed to `element`, other tokens are passed over.
     fn section(&mut self, name: &'static str, element: fn(&mut Parser) -> Result<(), NetlistError>) -> Result<(), NetlistError> {
         while let Some(token) = self.entry() {
             if token == Tok::Keyword(name) {
@@ -165,7 +156,6 @@ impl Parser {
         Ok(())
     }
 
-    /// `KICAD_NETLIST_PARSER::Parse`.
     fn parse(&mut self) -> Result<(), NetlistError> {
         loop {
             let mut token = self.next_tok();
@@ -193,7 +183,6 @@ impl Parser {
         Ok(())
     }
 
-    /// `KICAD_NETLIST_PARSER::parseNet`.
     fn parse_net(&mut self) -> Result<(), NetlistError> {
         let (mut code, mut name, mut reference, mut pin_number) = (String::new(), String::new(), String::new(), String::new());
         while let Some(token) = self.entry() {
@@ -227,7 +216,6 @@ impl Parser {
         Ok(())
     }
 
-    /// `KICAD_NETLIST_PARSER::parseComponent`.
     fn parse_component(&mut self) -> Result<(), NetlistError> {
         let (mut footprint, mut reference, mut value, mut library, mut name, mut human_sheet_path) =
             (String::new(), String::new(), String::new(), String::new(), String::new(), String::new());
@@ -364,7 +352,6 @@ impl Parser {
         Ok(())
     }
 
-    /// One `(unit (name …) (pins (pin (num …)) …))` of a component.
     fn unit(&mut self) -> Result<UnitInfo, NetlistError> {
         let mut info = UnitInfo::default();
         while let Some(token) = self.entry() {
@@ -393,7 +380,6 @@ impl Parser {
         Ok(info)
     }
 
-    /// The `(property (name …) (value …))` loop: the name and the value, if one was given.
     fn name_value(&mut self) -> Result<(String, Option<String>), NetlistError> {
         let (mut name, mut value) = (String::new(), None);
         while let Some(token) = self.entry() {
@@ -406,7 +392,6 @@ impl Parser {
         Ok((name, value))
     }
 
-    /// The `(fields (field (name …) "value") …)` loop. A variant's field also takes `(value …)`.
     fn fields(&mut self, fields: &mut Vec<(String, String)>, with_value: bool) -> Result<(), NetlistError> {
         while let Some(token) = self.entry() {
             if token != Tok::Keyword("field") {
@@ -428,7 +413,6 @@ impl Parser {
         Ok(())
     }
 
-    /// One `(variant …)` of a component.
     fn component_variant(&mut self) -> Result<ComponentVariant, NetlistError> {
         let mut variant = ComponentVariant::default();
         while let Some(token) = self.entry() {
@@ -464,7 +448,6 @@ impl Parser {
         Ok(variant)
     }
 
-    /// `KICAD_NETLIST_PARSER::parseGroup`.
     fn parse_group(&mut self) -> Result<(), NetlistError> {
         let (mut name, mut uuid, mut lib_id) = (String::new(), Kiid::NIL, String::new());
         let mut members: Vec<KiidPath> = Vec::new();
@@ -499,7 +482,6 @@ impl Parser {
         Ok(())
     }
 
-    /// `KICAD_NETLIST_PARSER::parseVariant`.
     fn parse_variant(&mut self) -> Result<(), NetlistError> {
         let (mut name, mut description) = (String::new(), String::new());
         while let Some(token) = self.entry() {
@@ -515,7 +497,6 @@ impl Parser {
         Ok(())
     }
 
-    /// `KICAD_NETLIST_PARSER::parseLibPartList`.
     fn parse_lib_part_list(&mut self) -> Result<(), NetlistError> {
         let (mut lib_name, mut lib_part_name) = (String::new(), String::new());
         let (mut footprint_filters, mut aliases) = (Vec::new(), Vec::new());
@@ -576,7 +557,6 @@ impl Parser {
     }
 }
 
-/// `strtol( aText, nullptr, 10 )`.
 fn strtol(text: &str) -> i64 {
     let text = text.trim_start();
     let (sign, digits) = match text.strip_prefix('-') {

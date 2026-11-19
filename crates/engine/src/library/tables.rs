@@ -11,10 +11,8 @@ use crate::project::LibraryScope;
 
 use super::LibraryKind;
 
-/// The row type that names another table instead of a library (`LIBRARY_TABLE_ROW::TABLE_TYPE_NAME`).
 pub const TABLE_ROW_TYPE: &str = "Table";
 
-/// One library of the merged tables: the row, its URI expanded, and the table that holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LibraryRow {
     pub nickname: String,
@@ -29,7 +27,6 @@ pub struct LibraryRow {
     pub table: PathBuf,
 }
 
-/// `LibraryScope` with a stable name for output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LibraryScopeName {
@@ -46,22 +43,18 @@ impl From<LibraryScope> for LibraryScopeName {
     }
 }
 
-/// A table that was named but could not be used, with the reason.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TableProblem {
     pub table: PathBuf,
     pub message: String,
 }
 
-/// Where the tables of a kind are: the user's table, else the stock table, and the project's table.
 pub struct TableFiles {
     pub global: Option<PathBuf>,
     pub project: Option<PathBuf>,
 }
 
 impl TableFiles {
-    /// The global table is the user's file in the settings directory. KiCad creates it on first run with a row that
-    /// names the stock table, so a user without a file sees the stock libraries.
     pub fn find(kind: LibraryKind, settings_dir: Option<&Path>, stock_dir: Option<&Path>, project_dir: Option<&Path>) -> TableFiles {
         let file = kind.table_file();
         let user = settings_dir.map(|dir| dir.join(file));
@@ -80,10 +73,6 @@ fn table_type(kind: LibraryKind) -> LibraryTableType {
     }
 }
 
-/// `LIBRARY_MANAGER::Rows( type, BOTH )`: the rows of the global table, then of the project table, nested tables
-/// expanded in place. A later row with a nickname that an earlier row has replaces it and keeps its place, so a
-/// project library hides the global library of the same name. A disabled table row drops its libraries, and a hidden
-/// table row hides them.
 pub fn merged_rows(kind: LibraryKind, files: &TableFiles, environment: &Environment) -> (Vec<LibraryRow>, Vec<TableProblem>) {
     let mut order: Vec<String> = Vec::new();
     let mut rows: BTreeMap<String, LibraryRow> = BTreeMap::new();
@@ -152,8 +141,6 @@ fn library_row(row: &LibraryTableRow, path: PathBuf, hidden: bool, scope: Librar
     }
 }
 
-/// The variables of `kicad_common.json` (`environment.vars`) that the process environment does not set. KiCad sets
-/// them at start (`PGM_BASE::SetLocalEnvVariables`) but keeps a value that the process defines, so the process wins.
 pub fn add_common_settings(environment: &mut Environment, settings_dir: Option<&Path>) {
     let Some(text) = settings_dir.and_then(|dir| std::fs::read_to_string(dir.join("kicad_common.json")).ok()) else { return };
     let Ok(serde_json::Value::Object(root)) = serde_json::from_str::<serde_json::Value>(&text) else { return };

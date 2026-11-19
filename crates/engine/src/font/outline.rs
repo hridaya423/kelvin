@@ -266,7 +266,6 @@ impl OutlineFont {
         &self.face
     }
 
-    /// FreeType's `FT_STYLE_FLAG_BOLD` and `FT_STYLE_FLAG_ITALIC`: from the OS/2 `fsSelection`, else the head `macStyle`.
     fn style_flags(&self) -> (bool, bool) {
         let raw = self.face.raw_face();
         match raw.table(Tag::from_bytes(b"OS/2")).filter(|os2| os2.len() >= 64) {

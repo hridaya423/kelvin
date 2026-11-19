@@ -27,7 +27,6 @@ pub struct GroupInfo {
     members: Vec<Kiid>,
 }
 
-/// `fixupSchFillMode`: an outline fill becomes a colour fill in the stroke colour.
 fn fixup_sch_fill_mode(shape_fill: &mut super::common::Fill, stroke: &Stroke) {
     if shape_fill.kind == FillType::Outline {
         shape_fill.color = stroke.color;
@@ -117,7 +116,6 @@ impl SchReader {
         Ok(entry)
     }
 
-    /// `parseSchPolyLine`.
     fn parse_sch_poly_line(&mut self, list: &List<'_>) -> R<Shape> {
         let mut stroke = default_stroke();
         let mut polyline = Shape::new(ShapeKind::Poly, Kiid::random());
@@ -151,7 +149,6 @@ impl SchReader {
         Ok(polyline)
     }
 
-    /// A schematic `polyline` with two points is a notes line; with more it is a shape.
     pub(super) fn parse_polyline_item(&mut self, list: &List<'_>) -> R<SchItem> {
         let poly = self.parse_sch_poly_line(list)?;
         match poly.points.len() {
@@ -193,7 +190,6 @@ impl SchReader {
         Ok(line)
     }
 
-    /// `parseSchArc`, `parseSchCircle`, `parseSchRectangle` and `parseSchBezier`. Their identifiers are not made unique.
     pub(super) fn parse_sch_shape(&mut self, list: &List<'_>) -> R<Shape> {
         let kind = match list.name() {
             "arc" => ShapeKind::Arc,
@@ -277,7 +273,6 @@ impl SchReader {
         Ok(area)
     }
 
-    /// `parseSchText`: plain text and the four label kinds.
     pub(super) fn parse_sch_text(&mut self, list: &List<'_>) -> R<SchItem> {
         let kind = match list.name() {
             "text" => None,
@@ -409,7 +404,6 @@ impl SchReader {
         })
     }
 
-    /// `parseSchTextBoxContent` for a text box or a table cell.
     pub(super) fn parse_text_box(&mut self, list: &List<'_>, cell: bool) -> R<TextBox> {
         let mut text_box = if cell { TextBox::new_cell(Kiid::random()) } else { TextBox::new(TextBoxLayer::Notes, Kiid::random()) };
         text_box.text.text = string_arg(list, 0)?;
@@ -588,8 +582,6 @@ impl SchReader {
         Ok(())
     }
 
-    /// `resolveGroups`: every group is added first, then each takes the first item with each member identifier. An item
-    /// moves out of a group it was in before.
     pub(super) fn resolve_groups(&mut self, screen: &mut Screen) {
         let first_group = screen.items.len();
         for info in &self.groups {

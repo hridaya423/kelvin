@@ -247,8 +247,6 @@ job_params! {
 pub struct ExportSchPlot {
     pub base: crate::jobs::params::JobBase,
     pub plot: SchPlotLevel,
-    /// The plots that ran before this one on the same loaded schematic: a jobset run keeps one schematic for all its
-    /// jobs (`EESCHEMA_JOBS_HANDLER::m_cliSchematic`), and each plot re-inserts the symbols of the sheets it plots.
     pub earlier_plots: Vec<SchPlotLevel>,
 }
 

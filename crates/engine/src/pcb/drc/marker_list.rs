@@ -13,7 +13,6 @@ use super::code::DrcCode;
 use super::engine::DrcEngine;
 use super::report::{MarkerType, Providers, ReportContext, SEVERITY_ERROR, SEVERITY_EXCLUSION, SEVERITY_WARNING, Violation, matching_exclusion};
 
-/// The dialog after a run: the three marker pages, the badges, and the ignored tests.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrcLists {
     pub violations: Page,
@@ -28,7 +27,6 @@ pub struct DrcLists {
     pub ignored: Vec<(DrcCode, String)>,
 }
 
-/// A notebook page of the dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DrcPage {
     Violations,
@@ -47,7 +45,6 @@ impl DrcPage {
         }
     }
 
-    /// The page that `updateDisplayedCounts` charges with the error limit of a code.
     fn of_limit(code: DrcCode) -> DrcPage {
         use DrcCode::*;
         match code {
@@ -60,17 +57,13 @@ impl DrcPage {
     }
 }
 
-/// One `PCB_MARKER` of a run: its tree node, its code, where the board draws it, and its page. A marker of the
-/// unconnected items page has no view layer (`PCB_MARKER::ViewGetLayers`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrcMarker {
     pub node: MarkerNode,
     pub code: DrcCode,
     pub position: V2,
     pub page: DrcPage,
-    /// The name of the rule that the marker breaks, when the rule is not implicit (`GetViolatingRule`).
     pub rule: Option<String>,
-    /// The severity of the marker is the one that the board setup gives its test: no rule and no generic code sets it.
     follows_test: bool,
 }
 
@@ -80,9 +73,6 @@ impl DrcMarker {
     }
 }
 
-/// The dialog after a run, for any severity filter: the markers of every page with an error, warning or exclusion
-/// severity, in the order of its provider (errors, then warnings, then exclusions), the codes that stopped at their
-/// error limit, the badges and the ignored tests.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrcMarkers {
     pub markers: Vec<DrcMarker>,
@@ -96,7 +86,6 @@ pub struct DrcMarkers {
     pub ignored: Vec<(DrcCode, String)>,
 }
 
-/// `RC_TREE_MODEL::rebuildTree` and `GetValue` for one DRC marker.
 pub fn marker_node(context: &ReportContext, violation: &Violation) -> MarkerNode {
     let design = context.board.design;
     let mut node = MarkerNode::new(
@@ -114,7 +103,6 @@ pub fn marker_node(context: &ReportContext, violation: &Violation) -> MarkerNode
 }
 
 impl DrcMarkers {
-    /// The schematic parity page counts only when the run tested the footprints.
     pub fn new(context: &ReportContext, engine: &DrcEngine, violations: &[Violation], footprint_tests_run: bool) -> DrcMarkers {
         let design = context.board.design;
         let providers = Providers::new(violations, design, SEVERITY_ERROR | SEVERITY_WARNING | SEVERITY_EXCLUSION);
@@ -151,10 +139,6 @@ impl DrcMarkers {
         }
     }
 
-    /// The dialog after the user changed the exclusions or the severities of tests, as the context menu of the
-    /// dialog changes them: a marker that an exclusion covers takes the exclusion, a marker of a test that is now
-    /// ignored leaves the lists, and the badges and the ignored tests follow. A test that is no longer ignored
-    /// brings no marker back before the next run. True when anything changed.
     pub fn apply_settings(&mut self, exclusions: &BTreeMap<String, String>, severities: &BTreeMap<DrcCode, Severity>) -> bool {
         let before = self.clone();
         let exclusions: BTreeMap<String, String> = exclusions
@@ -187,7 +171,6 @@ impl DrcMarkers {
         (self.errors, self.warnings, self.exclusions) = (total(RPT_SEVERITY_ERROR), total(RPT_SEVERITY_WARNING), total(SEVERITY_EXCLUSION));
     }
 
-    /// `DIALOG_DRC::OnDeleteOneClick`: the marker leaves the dialog.
     pub fn delete(&mut self, index: usize) {
         if index < self.markers.len() {
             self.markers.remove(index);
@@ -195,13 +178,11 @@ impl DrcMarkers {
         }
     }
 
-    /// `DIALOG_DRC::deleteAllMarkers`: the markers leave the dialog, the exclusions too when `with_exclusions`.
     pub fn delete_all(&mut self, with_exclusions: bool) {
         self.markers.retain(|marker| !with_exclusions && marker.node.severity == RPT_SEVERITY_EXCLUSION);
         self.recount();
     }
 
-    /// The markers that the page's tree shows with the severity filter: at most `TREE_LIMIT`.
     pub fn shown(&self, page: DrcPage, severities: i32) -> impl Iterator<Item = &DrcMarker> {
         self.filtered(page, severities).take(TREE_LIMIT)
     }
@@ -210,9 +191,6 @@ impl DrcMarkers {
         self.markers.iter().filter(move |marker| marker.page == page && marker.node.severity & severities > 0)
     }
 
-    /// The count of a page title of `updateDisplayedCounts`: the markers that the filter shows, `+` when a test of
-    /// the page stopped at its error limit with a severity that the filter shows, and "not run" for the schematic
-    /// parity page of a run without the footprint tests.
     pub fn count(&self, page: DrcPage, severities: i32) -> String {
         if page == DrcPage::Parity && !self.footprint_tests_run {
             return "not run".to_string();
@@ -250,12 +228,10 @@ impl DrcMarkers {
     }
 }
 
-/// The lists of the dialog after a run with the severities of its filter.
 pub fn drc_lists(context: &ReportContext, engine: &DrcEngine, violations: &[Violation], severities: i32, footprint_tests_run: bool) -> DrcLists {
     DrcMarkers::new(context, engine, violations, footprint_tests_run).lists(severities)
 }
 
-/// The ignored tests list: each test of `DRC_ITEM::GetItemsWithSeverities` whose severity is ignore.
 pub fn ignored_tests(design: &BoardDesignSettings) -> Vec<(DrcCode, String)> {
     DrcCode::WITH_SEVERITIES.into_iter().filter(|&code| design.ignore(code)).map(|code| (code, format!(" \u{2022} {}", code.title()))).collect()
 }

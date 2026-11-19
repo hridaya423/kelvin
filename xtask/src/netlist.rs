@@ -21,7 +21,6 @@ const FORMATS: [(&str, Option<SchNetlistFormat>); 9] = [
     (PYTHON_BOM, None),
 ];
 
-/// Kelvin's text for a netlist format, or for `sch export python-bom` without one.
 fn export(root: &Path, format: Option<SchNetlistFormat>) -> Result<String, String> {
     match format {
         Some(format) => sch::netlist::export_file(root, format, &[]),
@@ -42,8 +41,6 @@ struct Tally {
     kelvin_failed: Vec<(String, String)>,
 }
 
-/// Exports every project root schematic of the corpus in every netlist format with `kicad-cli` (once; the result is
-/// stored) and with Kelvin, and compares the two texts.
 pub fn compare(args: &[&str]) -> ExitCode {
     let (formats, filter) = select(args);
     let roots = project_roots();
@@ -95,7 +92,6 @@ pub fn compare(args: &[&str]) -> ExitCode {
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
-/// Fills the `kicad-cli` store without comparing.
 pub fn fill_oracle(args: &[&str]) -> ExitCode {
     let (formats, filter) = select(args);
     let roots = project_roots();
@@ -116,7 +112,6 @@ pub fn fill_oracle(args: &[&str]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Prints Kelvin's netlist of one schematic.
 pub fn write_one(format: &str, path: &Path) -> ExitCode {
     let Some((_, format)) = FORMATS.iter().find(|(name, _)| *name == format) else {
         eprintln!("unknown format {format}");
@@ -135,7 +130,6 @@ pub fn write_one(format: &str, path: &Path) -> ExitCode {
     }
 }
 
-/// The arguments are an optional format name and an optional path filter, in either order.
 fn select<'a>(args: &[&'a str]) -> (Vec<(&'static str, Option<SchNetlistFormat>)>, Option<&'a str>) {
     let mut formats: Vec<(&'static str, Option<SchNetlistFormat>)> = Vec::new();
     let mut filter = None;
@@ -167,8 +161,6 @@ fn display(path: &Path) -> String {
     path.strip_prefix(ref_root()).unwrap_or(path).to_string_lossy().replace('\\', "/")
 }
 
-/// The schematics that open a project: each file with its own project file, and each file that no other corpus
-/// schematic uses as a sheet.
 fn project_roots() -> Vec<PathBuf> {
     let files = super::corpus(&["kicad_sch"]);
     let mut sub_sheets = BTreeSet::new();
@@ -200,8 +192,6 @@ fn lexical_normalize(path: &Path) -> PathBuf {
     out
 }
 
-/// The stored `kicad-cli` netlist of a corpus schematic, made on first use in a mirror of the corpus under
-/// `KELVIN_ORACLE/netlist/work`. `None` when `kicad-cli` failed; the failure is stored too.
 fn oracle(root: &Path, format: &str) -> Result<Option<String>, String> {
     let relative = root.strip_prefix(ref_root()).map_err(|_| "not a corpus file".to_string())?;
     let out = oracle_root().join(format).join(relative).with_extension(format!("kicad_sch.{format}"));
@@ -242,8 +232,6 @@ fn oracle(root: &Path, format: &str) -> Result<Option<String>, String> {
     Ok(Some(String::from_utf8_lossy(&bytes).replace("\r\n", "\n")))
 }
 
-/// Runs a command with its output in a log file. `None` when it ran out of time; else whether it succeeded, and what
-/// it printed.
 pub(crate) fn run_captured(command: &mut Command, log: &Path, limit: Duration) -> Option<(bool, String)> {
     let file = fs::File::create(log).ok()?;
     let copy = file.try_clone().ok()?;
@@ -266,7 +254,6 @@ pub(crate) fn run_captured(command: &mut Command, log: &Path, limit: Duration) -
     Some((status.success(), text))
 }
 
-/// Copies the corpus files a netlist export can read, once. Boards, footprints, models and images are left out.
 fn mirror_corpus() -> Result<(), String> {
     let marker = work_root().join(".mirrored");
     if marker.exists() {
@@ -298,7 +285,6 @@ fn mirror_corpus() -> Result<(), String> {
     fs::write(&marker, "").map_err(|e| e.to_string())
 }
 
-/// Replaces the run-specific parts of a netlist: the directory of the exported copy, the date and the tool version.
 pub(crate) fn normalize(text: &str, root: &Path) -> String {
     let root = root.to_string_lossy().to_string();
     let forms = [root.replace('/', "\\").replace('\\', "\\\\"), root.replace('/', "\\"), root.replace('\\', "/")];
@@ -332,7 +318,6 @@ fn replace_ignore_ascii_case(text: &str, from: &str, to: &str) -> String {
     out
 }
 
-/// Masks `YYYY-MM-DDTHH:MM:SS` and the date `wxDateTime::Format` writes for the other formats.
 fn mask_timestamps(line: &str) -> String {
     let bytes = line.as_bytes();
     let pattern = b"dddd-dd-ddTdd:dd:dd";

@@ -26,12 +26,10 @@ use super::library::{Image, Padstack, Pin, Shape};
 use super::model::{Circle, Keepout, Path, Point, Rectangle, ShapeDescriptor};
 use super::tokens::T;
 
-/// `isRoundKeepout`: a round through hole without copper around it.
 fn is_round_keepout(pad: &Pad) -> bool {
     pad.shape(F_CU) == PadShape::Circle && (pad.padstack.drill.size.x >= pad.size(F_CU).x || !pad.padstack.layer_set.and(Lset::all_cu()).any())
 }
 
-/// `makePath`: one straight line on `layer_name`.
 fn make_path(start: Point, end: Point, layer_name: &str) -> Path {
     let mut path = Path::new(T::path);
     path.points.push(start);
@@ -68,7 +66,6 @@ fn fixed(value: f64) -> String {
 }
 
 impl SpecctraExporter<'_> {
-    /// `SPECCTRA_DB::makePADSTACK`. The caller has checked that the pad is not a round keepout.
     pub(super) fn make_padstack(&self, pad: &Pad) -> Padstack {
         let mut padstack = Padstack::default();
         let mut uniqifier = String::from("[");
@@ -261,7 +258,6 @@ impl SpecctraExporter<'_> {
         padstack
     }
 
-    /// `SPECCTRA_DB::makeIMAGE`. A new padstack joins the sorted padstack set.
     pub(super) fn make_image(&mut self, footprint: &Footprint) -> Image {
         let mut pinmap: BTreeMap<&str, i32> = BTreeMap::new();
         let mut image = Image { image_id: footprint.fpid.format(), ..Image::default() };
@@ -377,8 +373,6 @@ impl SpecctraExporter<'_> {
         image
     }
 
-    /// `SPECCTRA_DB::makeVia( aCopperDiameter, aDrillDiameter, aTopLayer, aBotLayer )`: the drill is encoded in the
-    /// name for the session import.
     pub(super) fn make_via(&self, copper_diameter: i32, drill_diameter: i32, top_layer: usize, bot_layer: usize) -> Padstack {
         let mut padstack = Padstack::default();
         let dsn_diameter = scale(copper_diameter);
@@ -391,7 +385,6 @@ impl SpecctraExporter<'_> {
         padstack
     }
 
-    /// `SPECCTRA_DB::makeVia( const PCB_VIA* )`.
     pub(super) fn make_board_via(&self, via: &BoardVia) -> Padstack {
         let (top_layer_num, bot_layer_num) = via.layer_pair();
         let mut top_layer = self.kicad_layer2pcb[&top_layer_num];

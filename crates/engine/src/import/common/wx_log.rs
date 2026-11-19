@@ -4,29 +4,24 @@
 
 use crate::pcb::export::Severity;
 
-/// The lines that an importer logs, already formatted as kicad-cli prints them.
 #[derive(Debug, Default)]
 pub struct WxLog {
     pub lines: Vec<String>,
 }
 
 impl WxLog {
-    /// `wxLogMessage`.
     pub fn message(&mut self, text: &str) {
         self.push("", text);
     }
 
-    /// `wxLogWarning`.
     pub fn warning(&mut self, text: &str) {
         self.push("Warning: ", text);
     }
 
-    /// `wxLogError`.
     pub fn error(&mut self, text: &str) {
         self.push("Error: ", text);
     }
 
-    /// `WXLOG_REPORTER::Report`, the default reporter of a `PCB_IO` plugin. `wxLogInfo` prints as `wxLogMessage` does.
     pub fn report(&mut self, text: &str, severity: Severity) {
         match severity {
             Severity::Error => self.error(text),

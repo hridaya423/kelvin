@@ -9,7 +9,6 @@ use crate::plot::fmt::fixed;
 const MIN_NSIDES: i32 = 6;
 const PI2: f64 = PI / 2.0;
 
-/// `VERTEX_3D`.
 #[derive(Debug, Clone, Copy)]
 struct Vertex3d {
     x: f64,
@@ -19,8 +18,6 @@ struct Vertex3d {
     pth: bool,
 }
 
-/// The `VERTEX_3D*` that KiCad hands to the tessellator: a vertex of this layer, of the holes layer, or an extra
-/// vertex that the combine callback made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum VertexRef {
     Own(usize),
@@ -28,7 +25,6 @@ enum VertexRef {
     Extra(usize),
 }
 
-/// `VRML_LAYER`: contours of one board layer, tessellated with the GLU tessellator into triangles and outlines.
 #[derive(Debug, Clone)]
 pub struct VrmlLayer {
     max_arc_seg: i32,
@@ -53,8 +49,6 @@ pub struct VrmlLayer {
     tess: Tesselator,
 }
 
-/// The vertex list and the triangle index lists that `Get3DTriangles` returns: the top and bottom planes, and the
-/// walls.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Triangles3d {
     pub vertices: Vec<f64>,
@@ -153,7 +147,6 @@ impl VrmlLayer {
         }
     }
 
-    /// `NewContour`.
     pub fn new_contour(&mut self, plated_hole: bool) -> usize {
         assert!(!self.fix, "no contour is added after tessellation");
         self.contours.push(Vec::new());
@@ -162,7 +155,6 @@ impl VrmlLayer {
         self.contours.len() - 1
     }
 
-    /// `AddVertex`.
     pub fn add_vertex(&mut self, contour: usize, x: f64, y: f64) {
         assert!(!self.fix, "no vertex is added after tessellation");
         let vertex = Vertex3d { x, y, i: self.idx, o: -1, pth: self.pth[contour] };
@@ -175,7 +167,6 @@ impl VrmlLayer {
         }
     }
 
-    /// `EnsureWinding`: holes clockwise, solids counterclockwise.
     pub fn ensure_winding(&mut self, contour: usize, hole: bool) {
         let cp = &self.contours[contour];
         if cp.len() < 3 {
@@ -190,7 +181,6 @@ impl VrmlLayer {
         }
     }
 
-    /// `AppendCircle`.
     pub fn append_circle(&mut self, x: f64, y: f64, radius: f64, contour: usize, hole: bool) {
         let mut nsides = (PI * 2.0 * radius / self.min_seg_length) as i32;
         if nsides > self.max_arc_seg {
@@ -216,13 +206,11 @@ impl VrmlLayer {
         }
     }
 
-    /// `AddCircle`.
     pub fn add_circle(&mut self, x: f64, y: f64, radius: f64, hole: bool, plated_hole: bool) {
         let pad = self.new_contour(hole && plated_hole);
         self.append_circle(x, y, radius, pad, hole);
     }
 
-    /// `AddSlot`.
     pub fn add_slot(&mut self, center_x: f64, center_y: f64, mut slot_length: f64, mut slot_width: f64, angle: f64, hole: bool, plated_hole: bool) {
         let mut angle = angle * (PI / 180.0);
         if slot_width > slot_length {
@@ -255,7 +243,6 @@ impl VrmlLayer {
         self.add_vertex(pad, capx + slot_width * ang.cos(), capy + slot_width * ang.sin());
     }
 
-    /// `AppendArc`: the start angle and the included angle in degrees; the arc's end point is not added.
     pub fn append_arc(&mut self, center_x: f64, center_y: f64, radius: f64, start_angle: f64, angle: f64, contour: usize) {
         let angle = angle / 180.0 * PI;
         let start_angle = start_angle / 180.0 * PI;
@@ -276,7 +263,6 @@ impl VrmlLayer {
         }
     }
 
-    /// `SetVertexOffsets`.
     pub fn set_vertex_offsets(&mut self, x: f64, y: f64) {
         self.offset_x = x;
         self.offset_y = y;
@@ -295,7 +281,6 @@ impl VrmlLayer {
         pushed.push(vertex);
     }
 
-    /// `pushVertices`.
     fn push_vertices(&mut self, holes: bool, pushed: &mut Vec<VertexRef>) {
         for i in 0..self.contours.len() {
             if !self.is_pushed(i, holes) {
@@ -311,8 +296,6 @@ impl VrmlLayer {
         }
     }
 
-    /// `Import`: pushes every contour of this holes layer into another layer's tessellation, numbering the vertices
-    /// from `start`.
     fn import(&mut self, start: i32, tess: &mut Tesselator, pushed: &mut Vec<VertexRef>) {
         for (k, vertex) in self.vertices.iter_mut().enumerate() {
             vertex.i = start + k as i32;
@@ -332,7 +315,6 @@ impl VrmlLayer {
         }
     }
 
-    /// `getVertexByIndex`.
     fn vertex_by_index(&self, index: i32, holes: Option<&VrmlLayer>) -> VertexRef {
         assert!(index >= 0 && (index as usize) < (self.idx + self.hidx) as usize + self.extra_verts.len(), "a valid vertex index");
         if index < self.idx {
@@ -361,7 +343,6 @@ impl VrmlLayer {
         }
     }
 
-    /// `pushOutline`: pushes the outline loops of the previous pass. Returns false when no loop has three vertices.
     fn push_outline(&mut self, holes: Option<&VrmlLayer>, pushed: &mut Vec<VertexRef>) -> bool {
         let mut nc = 0;
         for k in 0..self.outline.len() {
@@ -380,7 +361,6 @@ impl VrmlLayer {
         nc > 0
     }
 
-    /// `AddExtraVertex`.
     fn add_extra_vertex(&mut self, x: f64, y: f64, plated: bool) -> VertexRef {
         if self.eidx == 0 {
             self.eidx = self.idx + self.hidx;
@@ -390,7 +370,6 @@ impl VrmlLayer {
         VertexRef::Extra(self.extra_verts.len() - 1)
     }
 
-    /// `gluTessEndPolygon` with the callbacks of `VRML_LAYER`: `vrml_tess_combine`, `glPushVertex` and `glEnd`.
     fn end_polygon(&mut self, pushed: &[VertexRef], mut holes: Option<&mut VrmlLayer>) {
         let TessOutput { combined, primitives } = self.tess.end_polygon();
         let mut extra: Vec<VertexRef> = Vec::with_capacity(combined.len());
@@ -419,7 +398,6 @@ impl VrmlLayer {
         }
     }
 
-    /// `glEnd`.
     fn gl_end(&mut self, kind: PrimitiveKind, vlist: &[Vertex3d]) {
         match kind {
             PrimitiveKind::LineLoop => {
@@ -464,7 +442,6 @@ impl VrmlLayer {
         }
     }
 
-    /// `addTriplet`: drops a triangle with two points closer than the 9 decimals of the VRML output.
     fn add_triplet(&mut self, p0: &Vertex3d, p1: &Vertex3d, p2: &Vertex3d) {
         let err = 0.000000001;
         let d = |a: &Vertex3d, b: &Vertex3d| {
@@ -477,8 +454,6 @@ impl VrmlLayer {
         self.triplets.push([p0.o, p1.o, p2.o]);
     }
 
-    /// `Tesselate`: the outline of the solid contours less the holes of this layer and of `holes`, then its triangles.
-    /// With `holes_only`, only the hole contours of this layer.
     pub fn tesselate(&mut self, mut holes: Option<&mut VrmlLayer>, holes_only: bool) {
         self.tess.winding_rule = if holes_only { WindingRule::Negative } else { WindingRule::Positive };
         if self.contours.is_empty() || self.vertices.len() < 3 {
@@ -553,7 +528,6 @@ impl VrmlLayer {
         }
     }
 
-    /// `Get3DTriangles`: the vertices at both heights, the top and bottom triangles, and the walls.
     pub fn get_3d_triangles(&self, holes: Option<&VrmlLayer>, top_z: f64, bot_z: f64) -> Option<Triangles3d> {
         if self.ordmap.len() < 3 || self.outline.is_empty() {
             return None;
@@ -587,7 +561,6 @@ impl VrmlLayer {
         Some(result)
     }
 
-    /// `Get2DTriangles`: the vertices at `height` and the triangles, turned over for a bottom plane.
     pub fn get_2d_triangles(&self, holes: Option<&VrmlLayer>, height: f64, top_plane: bool) -> Option<(Vec<f64>, Vec<i32>)> {
         if self.ordmap.len() < 3 || self.outline.is_empty() {
             return None;
@@ -631,21 +604,18 @@ impl VrmlLayer {
         }
     }
 
-    /// `WriteVertices`.
     pub fn write_vertices(&self, holes: Option<&VrmlLayer>, z: f64, out: &mut String, precision: usize) {
         if self.ordmap.len() >= 3 {
             self.write_points(holes, &[z], out, precision);
         }
     }
 
-    /// `Write3DVertices`: the vertices at the top height, then at the bottom height.
     pub fn write_3d_vertices(&self, holes: Option<&VrmlLayer>, top_z: f64, bottom_z: f64, out: &mut String, precision: usize) {
         if self.ordmap.len() >= 3 && top_z > bottom_z {
             self.write_points(holes, &[top_z, bottom_z], out, precision);
         }
     }
 
-    /// `WriteIndices`.
     pub fn write_indices(&self, top: bool, out: &mut String) {
         let mut i = 1;
         for (k, t) in self.triplets.iter().enumerate() {
@@ -655,7 +625,6 @@ impl VrmlLayer {
         }
     }
 
-    /// `Write3DIndices` without the walls of plated holes.
     pub fn write_3d_indices(&self, holes: Option<&VrmlLayer>, out: &mut String) {
         if self.outline.is_empty() {
             return;
@@ -700,14 +669,12 @@ impl VrmlLayer {
     }
 }
 
-/// `( i++ & mask ) == at`, then `i = 1` when true: the line breaks of the index lists.
 fn wraps(i: &mut i32, mask: i32, at: i32) -> bool {
     let wrap = *i & mask == at;
     *i = if wrap { 1 } else { *i + 1 };
     wrap
 }
 
-/// `FormatSinglet`: fixed decimals without trailing zeros.
 fn format_singlet(value: f64, precision: usize) -> String {
     let mut text = fixed(value, precision);
     while text.ends_with('0') {

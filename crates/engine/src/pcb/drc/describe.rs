@@ -30,8 +30,6 @@ use super::super::track::{Track, ViaType};
 use super::super::trigo::calc_arc_center;
 use super::super::zone::{TeardropType, Zone};
 
-/// `BOARD::FillItemMap`: the items a report names, by uuid. A later item with the same uuid replaces an earlier
-/// one. Footprint fields other than reference and value, footprint zones and table cells are not in the map.
 pub fn item_map(board: &Board) -> HashMap<Kiid, ItemId> {
     let mut map = HashMap::new();
     let mut add = |item: ItemId| {
@@ -57,7 +55,6 @@ pub fn item_map(board: &Board) -> HashMap<Kiid, ItemId> {
     map
 }
 
-/// `BOARD_CONNECTED_ITEM::GetNetnameMsg`.
 fn netname_msg(board: &Board, net: i32) -> String {
     let name = if net >= 0 { board.nets.get(net as usize).map(String::as_str).unwrap_or_default() } else { "" };
     if name.is_empty() { "[<no net>]".to_string() } else { format!("[{}]", unescape_string(name)) }
@@ -65,7 +62,6 @@ fn netname_msg(board: &Board, net: i32) -> String {
 
 const TECH_LAYERS: [PcbLayerId; 12] = [F_ADHES, B_ADHES, F_PASTE, B_PASTE, F_SILKS, B_SILKS, F_MASK, B_MASK, F_CRTYD, B_CRTYD, F_FAB, B_FAB];
 
-/// `BOARD_ITEM::LayerMaskDescribe`.
 pub(crate) fn layer_mask_describe(board: &Board, layers: Lset) -> String {
     let layers = layers.and(board.enabled_layers);
     let copper = layers.and(Lset::all_cu());
@@ -101,7 +97,6 @@ fn pad_description(board: &Board, fp: &Footprint, pad: &Pad) -> String {
     }
 }
 
-/// `PCB_TRACK::GetLength` and `PCB_ARC::GetLength`.
 pub fn track_length(track: &Track) -> f64 {
     let distance = |a: V2, b: V2| ((b.x as f64 - a.x as f64).powi(2) + (b.y as f64 - a.y as f64).powi(2)).sqrt();
     match track.mid {
@@ -116,7 +111,6 @@ pub fn track_length(track: &Track) -> f64 {
     }
 }
 
-/// `EDA_SHAPE::getFriendlyName` for a board shape.
 fn friendly_name(shape: &EdaShape) -> &'static str {
     match shape.shape {
         ShapeType::Circle => "Circle",
@@ -128,7 +122,6 @@ fn friendly_name(shape: &EdaShape) -> &'static str {
     }
 }
 
-/// `EDA_SHAPE::getPosition`.
 fn shape_position(shape: &EdaShape) -> V2 {
     match shape.shape {
         ShapeType::Arc => shape.arc_center,
@@ -262,7 +255,6 @@ pub fn item_description(board: &Board, item: ItemId, units: EdaUnits) -> String 
     }
 }
 
-/// `GetPosition` of the item.
 pub fn item_position(board: &ExprBoard, item: ItemId) -> V2 {
     match item.view(board.board) {
         ItemRef::Footprint(fp) => fp.pos,

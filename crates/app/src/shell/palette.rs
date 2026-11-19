@@ -18,7 +18,6 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 pub use enable::disabled;
 
 const WIDTH: f32 = 600.0;
-/// The header, footer and margins of a dialog form below its top.
 const DIALOG_CHROME_H: f32 = 140.0;
 const ITEM_H: f32 = space::CONTROL;
 const GROUP_H: f32 = space::ROW_H;
@@ -54,8 +53,6 @@ pub struct Hit {
     pub disabled: Option<&'static str>,
 }
 
-/// The palette's own state: the argument form of the command being filled in, the commands run last, and the
-/// remembered control values of each dialog, read from the settings when a dialog first opens.
 #[derive(Default)]
 pub struct Session {
     pub form: Option<form::Form>,
@@ -74,7 +71,6 @@ impl Session {
     }
 }
 
-/// One palette row that runs something: a shell action with a handler, or an engine command.
 #[derive(Clone)]
 struct Runnable {
     target: Target,
@@ -343,8 +339,6 @@ fn item(s: &State, hit: &Hit, index: usize, c: &Colors) -> El {
         .children(keys.map(|k| row().w(84.0).justify_end().opacity(if off { 0.5 } else { 1.0 }).child(k)))
 }
 
-/// Runs the highlighted row: a command, a part, a check, or a net; an engine command opens its argument form. A
-/// disabled row does nothing.
 pub fn activate(s: &mut State, tx: &mut Tx) {
     let Some(hit) = hits(s).into_iter().nth(s.ui.palette_index) else { return };
     if hit.disabled.is_some() {
@@ -409,7 +403,6 @@ enum Line {
     Hit(Hit, usize),
 }
 
-/// The menu tree: every item of the menu bar, too many rows to lay out at once, so they are virtual.
 fn tree(s: &State, groups: Vec<Group>, index: usize) -> (El, Option<Hit>) {
     let mut lines = Vec::new();
     let mut n = 0;
@@ -548,7 +541,6 @@ fn frame(s: &State, results: El, empty: Option<El>, selected: Option<&Hit>) -> E
         .child(footer(s, selected, c).mt(2.0))
 }
 
-/// The top of a dialog, as a part of the window height.
 pub const DIALOG_TOP: f32 = 0.08;
 
 pub fn view(s: &State, window_h: f32) -> El {
@@ -596,7 +588,6 @@ pub fn view(s: &State, window_h: f32) -> El {
         .child(el().w_full().pt(top).justify_center().items_start().child(sheet))
 }
 
-/// Snapshot scenes of the palette, named as `SCENES` lists them.
 pub mod scenes {
     use rune::TextEdit;
 

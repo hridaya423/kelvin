@@ -61,7 +61,6 @@ fn draft(s: &mut State) -> &mut Draft {
     }
 }
 
-/// `UNITS_PROVIDER::GetUnitsFromType( EDA_DATA_TYPE::LENGTH_DELAY )`.
 fn delay_units(units: EdaUnits) -> EdaUnits {
     if matches!(units, EdaUnits::Mils | EdaUnits::Inch) { EdaUnits::PsPerInch } else { EdaUnits::PsPerCm }
 }
@@ -70,7 +69,6 @@ fn delay_label(units: EdaUnits) -> &'static str {
     if delay_units(units) == EdaUnits::PsPerInch { "ps/in" } else { "ps/cm" }
 }
 
-/// `wxString::ToDouble`: the whole text after leading blanks reads as a number.
 fn impedance(text: &str) -> Option<f64> {
     text.trim_start().parse::<f64>().ok()
 }
@@ -132,7 +130,6 @@ impl Draft {
         draft
     }
 
-    /// `UpdateLayerNames`: a layer that the board's copper layers no longer hold is reset.
     fn known(&self, layer: Option<String>) -> Option<String> {
         layer.filter(|layer| self.layers.iter().any(|(l, _)| l == layer))
     }
@@ -153,7 +150,6 @@ impl Draft {
         self.layers.iter().find(|(_, n)| n == name).map(|(l, _)| l.clone())
     }
 
-    /// `GetProfile` for each page, and `TakeProfileRenames`.
     pub fn args(&self, units: EdaUnits) -> Value {
         let profiles: Vec<Value> = self
             .profiles
@@ -432,7 +428,6 @@ fn remove(k: &Kit, label: &'static str, press: impl Fn(&mut State) + 'static) ->
     IconButton::new(&icons::REMOVE).variant(IconButtonVariant::Ghost).label(label).on_press(press).build(k)
 }
 
-/// `OnAddTuningProfileClick`: an unnamed single profile of 0 ohms.
 fn add_profile(s: &mut State) {
     let units = dialog(s).units;
     let d = draft(s);
@@ -449,7 +444,6 @@ fn add_profile(s: &mut State) {
     d.current = d.profiles.len() - 1;
 }
 
-/// A differential profile with two track rows and a via override, the width of its first row calculated.
 pub(super) fn scene(s: &mut State) {
     add_profile(s);
     let profile = &mut draft(s).profiles[0];
@@ -464,7 +458,6 @@ pub(super) fn scene(s: &mut State) {
     calculate(s, 0, 0, "width");
 }
 
-/// `OnAddTrackRow`: the row after the last takes the next layer, with the layers around it as references.
 fn add_track(s: &mut State, p: usize) {
     let units = dialog(s).units;
     let d = draft(s);
@@ -497,15 +490,12 @@ fn add_track(s: &mut State, p: usize) {
     d.profiles[p].tracks.push(track);
 }
 
-/// `OnAddViaOverride`: from the first layer to the last.
 fn add_via(s: &mut State, p: usize) {
     let d = draft(s);
     let (first, last) = (d.first(), d.last());
     d.profiles[p].vias.push(ViaOverride { layers: [first.clone(), last.clone(), first, last], delay: Length::of(Some(0), EdaUnits::Ps, EdaDataType::Time) });
 }
 
-/// `calculateTrackParametersForCell`: the engine solves the cell from the board's stackup and the row; an error
-/// shows KiCad's message.
 fn calculate(s: &mut State, p: usize, r: usize, solve: &'static str) {
     let Some(d) = s.setup.as_ref() else { return };
     let units = d.units;

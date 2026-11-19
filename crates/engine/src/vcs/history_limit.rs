@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use super::local_history::{HistoryLock, LocalHistory};
 use super::{Git, VcsError};
 
-/// An author or committer of a commit: the name, the e-mail, and the time as `<seconds> <offset>`.
 #[derive(Debug, Clone)]
 pub(super) struct Signature {
     pub name: String,
@@ -28,7 +27,6 @@ impl Signature {
     }
 }
 
-/// A commit as `git cat-file commit` prints it: the parts that a rewrite keeps.
 #[derive(Debug, Clone)]
 pub(super) struct RawCommit {
     pub tree: String,
@@ -54,7 +52,6 @@ pub(super) fn read_commit(git: &Git, oid: &str) -> Option<RawCommit> {
     Some(RawCommit { tree: tree?, parents, author: author?, committer: committer?, message: message.to_string() })
 }
 
-/// Writes the commit of `commit` with a new message or a new parent, keeping the signatures and the tree.
 pub(super) fn write_commit(git: &Git, commit: &RawCommit, parent: Option<&str>, message: &str) -> Result<String, VcsError> {
     let mut args = vec!["commit-tree", commit.tree.as_str()];
     if let Some(parent) = parent {
@@ -65,7 +62,6 @@ pub(super) fn write_commit(git: &Git, commit: &RawCommit, parent: Option<&str>, 
     git.run_with(&args, &environment, message.as_bytes(), None).map(|oid| oid.trim().to_string())
 }
 
-/// `dirSizeRecursive`.
 pub(super) fn dir_size(path: &Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(path) else { return 0 };
     entries
@@ -78,13 +74,11 @@ pub(super) fn dir_size(path: &Path) -> u64 {
         .sum()
 }
 
-/// `compactRepository`: one pack of everything that a reference reaches, and no loose object.
 fn compact(git: &Git) {
     let _ = git.run(&["repack", "-a", "-d", "-q"]);
     let _ = git.run(&["prune", "--expire=now"]);
 }
 
-/// The sizes of the blobs that a commit holds and no earlier counted commit held.
 fn new_blob_bytes(git: &Git, commit: &str, seen: &mut HashSet<String>) -> u64 {
     let Some(listing) = git.try_run(&["ls-tree", "-r", "-l", "-z", commit]) else { return 0 };
     listing
@@ -99,11 +93,6 @@ fn new_blob_bytes(git: &Git, commit: &str, seen: &mut HashSet<String>) -> u64 {
 }
 
 impl LocalHistory {
-    /// `LOCAL_HISTORY::EnforceSizeLimit`: when the directory of the history is larger than `max_bytes`, packs it, and
-    /// when it is still larger than three quarters of the limit, keeps the newest commits whose new blobs fit in the
-    /// rest of that budget, and every commit that a `Save_*` or `Last_Save_*` tag names. The kept commits are
-    /// written again, oldest first, into a new repository that replaces the directory. As in KiCad, the plain files
-    /// beside `.git` (the ignore rules, the README, the copies of the mirror mode) do not survive the replacement.
     pub fn enforce_size_limit(&self, max_bytes: u64) -> bool {
         if max_bytes == 0 || !self.history.is_dir() {
             return false;
@@ -169,8 +158,6 @@ impl LocalHistory {
         true
     }
 
-    /// Writes the kept commits again in `trim`, oldest first with the signatures and trees of the originals, moves the
-    /// branch of `HEAD` to the newest, and tags the kept tagged commits.
     fn rebuild(&self, keep: &[String], tags: &[(String, String)], trim: &Path) -> Option<()> {
         let new_git = Git::new(trim);
         new_git.run(&["init", "-q"]).ok()?;

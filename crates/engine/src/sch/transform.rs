@@ -29,12 +29,10 @@ fn rotated(point: V2, centre: V2, ccw: bool) -> V2 {
     point
 }
 
-/// `MIRRORVAL`.
 fn mirror_val(value: i32, reference: i32) -> i32 {
     -value + 2 * reference
 }
 
-/// `MIRROR` of a point about a line through `centre`.
 fn mirror_point(point: &mut V2, centre: i32, direction: FlipDirection) {
     match direction {
         FlipDirection::LeftRight => point.x = mirror_val(point.x, centre),
@@ -50,7 +48,6 @@ fn is_vertical(degrees: f64) -> bool {
     degrees == 90.0 || degrees == 270.0
 }
 
-/// `EDA_TEXT::FlipHJustify`.
 fn flip_h_justify(text: &mut EdaText) {
     text.h_align = match text.h_align {
         HAlign::Right => HAlign::Left,
@@ -63,8 +60,6 @@ fn toggled_angle(degrees: f64) -> f64 {
     if degrees == 90.0 { 0.0 } else { 90.0 }
 }
 
-/// Moves a symbol and sets its orientation as `SCH_SYMBOL::Rotate` and the mirror methods do. KiCad keeps a field's text
-/// position untransformed and moves it with the symbol; the model keeps the drawn position, so it is converted.
 fn reorient_symbol(symbol: &mut Symbol, position: V2, orientation: i32) {
     let text_positions: Vec<V2> = symbol.fields.iter().map(|field| field_text_pos(symbol, field.text.pos)).collect();
     let delta = position - symbol.position;
@@ -76,13 +71,11 @@ fn reorient_symbol(symbol: &mut Symbol, position: V2, orientation: i32) {
     }
 }
 
-/// `SCH_SYMBOL::Rotate`.
 pub fn symbol_rotate(symbol: &mut Symbol, centre: V2, ccw: bool) {
     let position = rotated(symbol.position, centre, ccw);
     reorient_symbol(symbol, position, if ccw { SYM_ROTATE_COUNTERCLOCKWISE } else { SYM_ROTATE_CLOCKWISE });
 }
 
-/// `SCH_SYMBOL::MirrorHorizontally` and `MirrorVertically`.
 pub fn symbol_mirror(symbol: &mut Symbol, centre: i32, direction: FlipDirection) {
     let mut position = symbol.position;
     mirror_point(&mut position, centre, direction);
@@ -93,13 +86,10 @@ pub fn symbol_mirror(symbol: &mut Symbol, centre: i32, direction: FlipDirection)
     reorient_symbol(symbol, position, orientation);
 }
 
-/// `SCH_SYMBOL::SetOrientation` alone, which the edit tool applies to a single symbol: the fields keep their text
-/// positions.
 pub fn symbol_set_orientation(symbol: &mut Symbol, orientation: i32) {
     reorient_symbol(symbol, symbol.position, orientation);
 }
 
-/// `SCH_FIELD::Rotate` of a field whose parent is not a symbol.
 pub fn field_rotate(field: &mut Field, centre: V2, ccw: bool) {
     let text = &mut field.text;
     if is_vertical(text.angle) {
@@ -116,7 +106,6 @@ pub fn field_rotate(field: &mut Field, centre: V2, ccw: bool) {
     text.pos = rotated(text.pos, centre, ccw);
 }
 
-/// `SCH_TEXT::Rotate90`.
 pub fn text_rotate90(text: &mut EdaText, clockwise: bool) {
     if (text.angle == 0.0 && clockwise) || (text.angle == 90.0 && !clockwise) {
         flip_h_justify(text);
@@ -124,14 +113,12 @@ pub fn text_rotate90(text: &mut EdaText, clockwise: bool) {
     text.angle = toggled_angle(text.angle);
 }
 
-/// `SCH_TEXT::Rotate`.
 pub fn text_rotate(text: &mut EdaText, centre: V2, ccw: bool) {
     let offset = rotated(text.pos, centre, ccw) - text.pos;
     text_rotate90(text, !ccw);
     text.pos = text.pos + offset;
 }
 
-/// `SCH_TEXT::MirrorHorizontally` and `MirrorVertically` of a text outside a symbol.
 pub fn text_mirror(text: &mut EdaText, centre: i32, direction: FlipDirection) {
     let flips = match direction {
         FlipDirection::LeftRight => text.angle == 0.0,
@@ -143,14 +130,12 @@ pub fn text_mirror(text: &mut EdaText, centre: i32, direction: FlipDirection) {
     mirror_point(&mut text.pos, centre, direction);
 }
 
-/// `SCH_TEXT::MirrorSpinStyle`.
 pub fn text_mirror_spin_style(text: &mut EdaText, left_right: bool) {
     if (text.angle == 0.0 && left_right) || (text.angle == 90.0 && !left_right) {
         flip_h_justify(text);
     }
 }
 
-/// `SCH_LABEL_BASE::AutoplaceFields` and `SCH_DIRECTIVE_LABEL::AutoplaceFields`. `shown` is the label's shown text.
 pub fn label_autoplace_fields(label: &mut Label, shown: &str, settings: &DrawingSettings) {
     if label.kind == LabelKind::Directive {
         directive_autoplace_fields(label, settings);
@@ -226,7 +211,6 @@ fn directive_autoplace_fields(label: &mut Label, settings: &DrawingSettings) {
     }
 }
 
-/// `SCH_LABEL_BASE::Rotate90`.
 pub fn label_rotate90(label: &mut Label, clockwise: bool, shown: &str, settings: &DrawingSettings) {
     text_rotate90(&mut label.text, clockwise);
     if label.fields_autoplaced {
@@ -239,7 +223,6 @@ pub fn label_rotate90(label: &mut Label, clockwise: bool, shown: &str, settings:
     }
 }
 
-/// `SCH_LABEL_BASE::Rotate`.
 pub fn label_rotate(label: &mut Label, centre: V2, ccw: bool, shown: &str, settings: &DrawingSettings) {
     let offset = rotated(label.text.pos, centre, ccw) - label.text.pos;
     label_rotate90(label, !ccw, shown, settings);
@@ -249,7 +232,6 @@ pub fn label_rotate(label: &mut Label, centre: V2, ccw: bool, shown: &str, setti
     }
 }
 
-/// `SCH_LABEL_BASE::MirrorSpinStyle` and `SCH_DIRECTIVE_LABEL::MirrorSpinStyle`.
 pub fn label_mirror_spin_style(label: &mut Label, left_right: bool) {
     let directive = label.kind == LabelKind::Directive;
     text_mirror_spin_style(&mut label.text, if directive { !left_right } else { left_right });
@@ -267,7 +249,6 @@ pub fn label_mirror_spin_style(label: &mut Label, left_right: bool) {
     }
 }
 
-/// `SCH_LABEL_BASE::MirrorHorizontally` and `MirrorVertically`, with the directive label overrides.
 pub fn label_mirror(label: &mut Label, centre: i32, direction: FlipDirection) {
     let old_pos = label.text.pos;
     let directive = label.kind == LabelKind::Directive;
@@ -301,7 +282,6 @@ pub fn label_mirror(label: &mut Label, centre: i32, direction: FlipDirection) {
     }
 }
 
-/// `SPIN_STYLE::MirrorX`.
 fn spin_mirror_x(spin: SpinStyle) -> SpinStyle {
     match spin {
         SpinStyle::Up => SpinStyle::Bottom,
@@ -310,7 +290,6 @@ fn spin_mirror_x(spin: SpinStyle) -> SpinStyle {
     }
 }
 
-/// `SPIN_STYLE::MirrorY`.
 fn spin_mirror_y(spin: SpinStyle) -> SpinStyle {
     match spin {
         SpinStyle::Left => SpinStyle::Right,
@@ -319,7 +298,6 @@ fn spin_mirror_y(spin: SpinStyle) -> SpinStyle {
     }
 }
 
-/// `SCH_SHEET::AutoplaceFields`.
 pub fn sheet_autoplace_fields(sheet: &mut Sheet, settings: &DrawingSettings) {
     let border_margin = ki_round(f64::from(sheet_pen_width(sheet, settings)) / 2.0) + 4;
     let vertical = sheet.is_vertical_orientation();
@@ -345,7 +323,6 @@ pub fn sheet_autoplace_fields(sheet: &mut Sheet, settings: &DrawingSettings) {
     sheet.fields_autoplaced = true;
 }
 
-/// `SCH_SHEET::Rotate`.
 pub fn sheet_rotate(sheet: &mut Sheet, centre: V2, ccw: bool, settings: &DrawingSettings) {
     let prev = sheet.position;
     sheet.position = rotated(sheet.position, centre, ccw);
@@ -373,7 +350,6 @@ pub fn sheet_rotate(sheet: &mut Sheet, centre: V2, ccw: bool, settings: &Drawing
     }
 }
 
-/// `SCH_SHEET::MirrorHorizontally` and `MirrorVertically`.
 pub fn sheet_mirror(sheet: &mut Sheet, centre: i32, direction: FlipDirection) {
     let prev = sheet.position;
     mirror_point(&mut sheet.position, centre, direction);
@@ -392,7 +368,6 @@ pub fn sheet_mirror(sheet: &mut Sheet, centre: i32, direction: FlipDirection) {
     }
 }
 
-/// `SCH_SHEET_PIN::MirrorHorizontally` and `MirrorVertically`.
 pub fn sheet_pin_mirror(sheet: &Sheet, pin: &mut SheetPin, centre: i32, direction: FlipDirection) {
     mirror_point(&mut pin.text.pos, centre, direction);
     let side = match (direction, pin.side) {
@@ -414,7 +389,6 @@ fn opposite_side(side: SheetSide) -> SheetSide {
     }
 }
 
-/// `SCH_SHEET_PIN::Rotate`.
 pub fn sheet_pin_rotate(sheet: &Sheet, pin: &mut SheetPin, centre: V2, ccw: bool) {
     let delta = pin.text.pos - centre;
     let point = rotated(pin.text.pos, centre, ccw);
@@ -433,7 +407,6 @@ pub fn sheet_pin_rotate(sheet: &Sheet, pin: &mut SheetPin, centre: V2, ccw: bool
     }
 }
 
-/// `SCH_LINE::Rotate`: only the flagged ends move.
 pub fn line_rotate(line: &mut Line, centre: V2, ccw: bool, start: bool, end: bool) {
     if start {
         line.start = rotated(line.start, centre, ccw);
@@ -443,7 +416,6 @@ pub fn line_rotate(line: &mut Line, centre: V2, ccw: bool, start: bool, end: boo
     }
 }
 
-/// `SCH_LINE::MirrorHorizontally` and `MirrorVertically`: only the flagged ends move.
 pub fn line_mirror(line: &mut Line, centre: i32, direction: FlipDirection, start: bool, end: bool) {
     if start {
         mirror_point(&mut line.start, centre, direction);
@@ -453,23 +425,19 @@ pub fn line_mirror(line: &mut Line, centre: i32, direction: FlipDirection, start
     }
 }
 
-/// `Rotate` of a junction or a no-connect.
 pub fn point_rotate(position: &mut V2, centre: V2, ccw: bool) {
     *position = rotated(*position, centre, ccw);
 }
 
-/// `MirrorHorizontally` and `MirrorVertically` of a junction or a no-connect.
 pub fn point_mirror(position: &mut V2, centre: i32, direction: FlipDirection) {
     mirror_point(position, centre, direction);
 }
 
-/// `SCH_BUS_ENTRY_BASE::Rotate`.
 pub fn bus_entry_rotate(entry: &mut BusEntry, centre: V2, ccw: bool) {
     entry.position = rotated(entry.position, centre, ccw);
     entry.size = rotated(entry.size, V2::ZERO, ccw);
 }
 
-/// `SCH_BUS_ENTRY_BASE::MirrorHorizontally` and `MirrorVertically`.
 pub fn bus_entry_mirror(entry: &mut BusEntry, centre: i32, direction: FlipDirection) {
     mirror_point(&mut entry.position, centre, direction);
     match direction {
@@ -478,7 +446,6 @@ pub fn bus_entry_mirror(entry: &mut BusEntry, centre: i32, direction: FlipDirect
     }
 }
 
-/// `SCH_SHAPE::Rotate` with `EDA_SHAPE::rotate` at a right angle.
 pub fn shape_rotate(shape: &mut Shape, centre: V2, ccw: bool) {
     let angle = rotation(ccw);
     let turn = |point: &mut V2| rotate_point_around(point, centre, angle);
@@ -508,7 +475,6 @@ pub fn shape_rotate(shape: &mut Shape, centre: V2, ccw: bool) {
     }
 }
 
-/// `SCH_SHAPE::MirrorHorizontally` and `MirrorVertically` with `EDA_SHAPE::flip`.
 pub fn shape_mirror(shape: &mut Shape, centre: i32, direction: FlipDirection) {
     let flip = |point: &mut V2| mirror_point(point, centre, direction);
     match shape.kind {
@@ -532,14 +498,12 @@ pub fn shape_mirror(shape: &mut Shape, centre: i32, direction: FlipDirection) {
     }
 }
 
-/// `SCH_TEXTBOX::Rotate`: the box rotates and the text turns.
 pub fn text_box_rotate(text_box: &mut TextBox, centre: V2, ccw: bool) {
     text_box.start = rotated(text_box.start, centre, ccw);
     text_box.end = rotated(text_box.end, centre, ccw);
     text_box.text.angle = toggled_angle(text_box.text.angle);
 }
 
-/// `SCH_TEXTBOX::MirrorHorizontally` and `MirrorVertically`: the text only changes its justification.
 pub fn text_box_mirror(text_box: &mut TextBox, centre: i32, direction: FlipDirection) {
     mirror_point(&mut text_box.start, centre, direction);
     mirror_point(&mut text_box.end, centre, direction);
@@ -552,7 +516,6 @@ pub fn text_box_mirror(text_box: &mut TextBox, centre: i32, direction: FlipDirec
     }
 }
 
-/// `SCH_TABLE::Rotate`. KiCad does not mirror a table.
 pub fn table_rotate(table: &mut Table, centre: V2, ccw: bool) {
     for cell in &mut table.cells {
         text_box_rotate(cell, centre, ccw);
@@ -560,7 +523,6 @@ pub fn table_rotate(table: &mut Table, centre: V2, ccw: bool) {
     table_normalize(table);
 }
 
-/// `SCH_TABLE::Normalize`.
 pub fn table_normalize(table: &mut Table) {
     let Some(first) = table.cells.first() else { return };
     let origin = first.start;

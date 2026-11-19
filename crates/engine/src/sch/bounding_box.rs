@@ -29,8 +29,6 @@ const DANGLING_SYMBOL_SIZE: f64 = 12.0;
 const TARGET_PIN_RADIUS: f64 = 15.0;
 const JUNCTION_SIZE_MULT: [f64; 6] = [0.0, 1.7, 4.0, 6.0, 9.0, 12.0];
 
-/// The `SCHEMATIC_SETTINGS` that the boxes and the creation commands read, with the default net class wire and bus
-/// widths.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawingSettings {
     pub default_line_width: i32,
@@ -39,7 +37,6 @@ pub struct DrawingSettings {
     pub label_size_ratio: f64,
     pub junction_size_choice: usize,
     pub intersheets_ref_show: bool,
-    /// The project's field name templates (`TEMPLATES`), each name with its visibility.
     pub template_field_names: Vec<(String, bool)>,
     pub max_error: i32,
     pub wire_width: i32,
@@ -64,8 +61,6 @@ impl Default for DrawingSettings {
 }
 
 impl DrawingSettings {
-    /// The numeric `schematic.drawing` parameters of the project file. A value outside its range keeps the default,
-    /// as a `PARAM` with limits does.
     pub fn from_project(get: impl Fn(&str) -> Option<f64>) -> DrawingSettings {
         let mut settings = DrawingSettings::default();
         let ranged = |key: &str, min: f64, max: f64| get(key).filter(|value| (min..=max).contains(value));
@@ -87,13 +82,11 @@ impl DrawingSettings {
         settings
     }
 
-    /// `SCHEMATIC_SETTINGS::GetJunctionSize`.
     pub fn junction_size(&self) -> i32 {
         ki_round(self.wire_width as f64 * JUNCTION_SIZE_MULT[self.junction_size_choice]).max(1)
     }
 }
 
-/// The `EDA_TEXT` attributes of a text, as `GetAttributes` gives them.
 pub fn text_item(text: &EdaText, shown: &str) -> TextItem {
     TextItem {
         shown_text: shown.to_string(),
@@ -124,13 +117,11 @@ pub fn text_item(text: &EdaText, shown: &str) -> TextItem {
     }
 }
 
-/// `EDA_TEXT::GetTextBox( nullptr )` for all lines.
 pub fn text_box(text: &EdaText, shown: &str) -> Box2I {
     let b = text_item(text, shown).text_box(-1, &Metrics::DEFAULT);
     Box2I::by_corners(b.pos, V2::new(b.right(), b.bottom()))
 }
 
-/// `EDA_TEXT::GetEffectiveTextPenWidth( aDefaultPenWidth )`.
 pub fn text_pen_width(text: &EdaText, default_pen_width: i32) -> i32 {
     text_item(text, "").effective_pen_width(default_pen_width)
 }
@@ -141,7 +132,6 @@ fn corners(a: V2, b: V2) -> Box2I {
     bbox
 }
 
-/// `RotatePoint` of a box's origin and end about a centre, then `Normalize`.
 fn rotated(bbox: Box2I, centre: V2, angle: EdaAngle) -> Box2I {
     let (mut begin, mut end) = (bbox.origin(), bbox.end());
     rotate_point_around(&mut begin, centre, angle);
@@ -149,19 +139,16 @@ fn rotated(bbox: Box2I, centre: V2, angle: EdaAngle) -> Box2I {
     corners(begin, end)
 }
 
-/// `SCH_TEXT::GetBoundingBox`.
 pub fn text_bbox(text: &EdaText, shown: &str) -> Box2I {
     let bbox = text_box(text, shown);
     if text.angle != 0.0 { rotated(bbox, text.pos, EdaAngle::degrees(text.angle)) } else { corners(bbox.origin(), bbox.end()) }
 }
 
-/// `EDA_SHAPE::buildBezierToSegmentsPointsList`.
 pub fn bezier_points(shape: &Shape, max_error: i32) -> Vec<V2> {
     let control = [shape.start, shape.bezier_c1, shape.bezier_c2, shape.end].map(|p| font::V2D::new(p.x as f64, p.y as f64)).to_vec();
     font::bezier::flatten(control, max_error as f64).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect()
 }
 
-/// `EDA_SHAPE::getBoundingBox`.
 pub fn shape_bbox(shape: &Shape, max_error: i32) -> Box2I {
     let mut bbox = Box2I::default();
     match shape.kind {
@@ -193,7 +180,6 @@ pub fn shape_bbox(shape: &Shape, max_error: i32) -> Box2I {
     bbox
 }
 
-/// `EDA_SHAPE::computeArcBBox`.
 fn arc_bbox(shape: &Shape, bbox: &mut Box2I) {
     bbox.set_origin(shape.start);
     bbox.merge_point(shape.end);
@@ -221,12 +207,10 @@ fn text_box_shape(text_box: &TextBox) -> Shape {
     shape
 }
 
-/// `SCH_TEXTBOX::GetBoundingBox`, which is its rectangle's.
 pub fn text_box_bbox(text_box: &TextBox, max_error: i32) -> Box2I {
     shape_bbox(&text_box_shape(text_box), max_error)
 }
 
-/// `SCH_PIN::PinDrawOrient`.
 pub fn pin_draw_orient(orientation: PinOrientation, transform: &Transform) -> PinOrientation {
     let end = match orientation {
         PinOrientation::Up => V2::new(0, -1),
@@ -244,7 +228,6 @@ pub fn pin_draw_orient(orientation: PinOrientation, transform: &Transform) -> Pi
     }
 }
 
-/// `SCH_PIN::GetPinRoot` of a library pin.
 pub fn pin_root(pin: &Pin) -> V2 {
     match pin.orientation {
         PinOrientation::Right => pin.position + V2::new(pin.length, 0),
@@ -258,13 +241,11 @@ fn shown_pin_text(text: &str) -> &str {
     if text == "~" { "" } else { text }
 }
 
-/// `StringBoundaryLimits` of a pin text at a square size with the normal pen, as `recomputeExtentsCache` measures it.
 fn pin_text_extents(text: &str, size: i32) -> V2 {
     let face = font::get_font("", false, false, &[]);
     face.string_boundary_limits(text, V2::new(size, size), font::text::pen_size_for_normal(size), false, false, &Metrics::DEFAULT)
 }
 
-/// `FormatStackedPinForDisplay`: a stacked `[a,b]` number that is wider than the pin goes on one line per number.
 fn format_stacked_pin_for_display(number: &str, length: i32, size: i32) -> String {
     if !number.starts_with('[') || !number.ends_with(']') || number.len() < 2 {
         return number.to_string();
@@ -276,7 +257,6 @@ fn format_stacked_pin_for_display(number: &str, length: i32, size: i32) -> Strin
     format!("[{}]", parts.join("\n"))
 }
 
-/// `recomputeExtentsCache` for the formatted number, with the stacked `[a\nb]` notation measured line by line.
 fn pin_number_extents(number: &str, length: i32, size: i32) -> V2 {
     let number = format_stacked_pin_for_display(number, length, size);
     let number = number.as_str();
@@ -291,12 +271,10 @@ fn pin_number_extents(number: &str, length: i32, size: i32) -> V2 {
     pin_text_extents(number, size)
 }
 
-/// `PIN_LAYOUT_CACHE::getPinTextOffset` without schematic settings, as for a library pin.
 fn pin_text_offset() -> i32 {
     mils_to_iu(ki_round(24.0 * 0.15) as f64)
 }
 
-/// `PIN_LAYOUT_CACHE::transformBoxForPin`.
 fn transform_box_for_pin(pin: &Pin, mut bbox: Box2I) -> Box2I {
     match pin_draw_orient(pin.orientation, &Transform::IDENTITY) {
         PinOrientation::Up => {
@@ -322,7 +300,6 @@ fn transform_box_for_pin(pin: &Pin, mut bbox: Box2I) -> Box2I {
     bbox
 }
 
-/// `PIN_LAYOUT_CACHE::getUntransformedDecorationBox`.
 fn decoration_box(pin: &Pin) -> Option<Box2I> {
     let deco = pin.number_text_size / 2;
     let int_deco = if pin.name_text_size != 0 { pin.name_text_size / 2 } else { pin.number_text_size / 2 };
@@ -345,8 +322,6 @@ fn decoration_box(pin: &Pin) -> Option<Box2I> {
     Some(bbox.with_offset(V2::new(pin.length, 0)))
 }
 
-/// `PIN_LAYOUT_CACHE::GetPinBoundingBox( false, aIncludeNameAndNumber, false )` of a library pin: the pin is dangling,
-/// and the box has no pen width.
 pub fn lib_pin_bbox(pin: &Pin, lib: &LibSymbol, include_name_and_number: bool) -> Box2I {
     let name = shown_pin_text(&pin.name);
     let number = shown_pin_text(&pin.number);
@@ -390,7 +365,6 @@ fn lib_item_selected(unit: i32, body_style: i32, item_unit: i32, item_body_style
     !(item_unit > 0 && unit > 0 && unit != item_unit) && !(item_body_style > 0 && body_style > 0 && body_style != item_body_style)
 }
 
-/// `LIB_SYMBOL::GetBodyBoundingBox( aUnit, aBodyStyle, aIncludePins, false )`.
 pub fn lib_body_bbox(lib: &LibSymbol, unit: i32, body_style: i32, include_pins: bool, max_error: i32) -> Box2I {
     let mut bbox = Box2I::default();
     for item in &lib.items {
@@ -420,7 +394,6 @@ pub fn lib_body_bbox(lib: &LibSymbol, unit: i32, body_style: i32, include_pins: 
     bbox
 }
 
-/// `LIB_SYMBOL::GetDummy()->GetBodyBoundingBox`: a 400 mil square and the text `??`.
 fn dummy_body_bbox(max_error: i32) -> Box2I {
     let mut square = Shape::new(ShapeKind::Rectangle, crate::kiid::Kiid::default());
     square.start = V2::new(-mils_to_iu(200.0), mils_to_iu(200.0));
@@ -432,12 +405,10 @@ fn dummy_body_bbox(max_error: i32) -> Box2I {
     bbox
 }
 
-/// `TRANSFORM::TransformCoordinate` of a box, then `Normalize`.
 fn transform_box(transform: &Transform, bbox: Box2I) -> Box2I {
     corners(transform_coordinate(transform,bbox.origin()), transform_coordinate(transform,bbox.end()))
 }
 
-/// `SCH_SYMBOL::doGetBoundingBox( aIncludePins, false )`. `lib` is `m_part`, `None` when the library symbol is missing.
 pub fn symbol_body_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, include_pins: bool, max_error: i32) -> Box2I {
     let body = match lib {
         Some(lib) => lib_body_bbox(lib, symbol.unit, symbol.body_style, include_pins, max_error),
@@ -446,29 +417,23 @@ pub fn symbol_body_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, include_pins: 
     transform_box(&symbol.transform, body).with_offset(symbol.position)
 }
 
-/// `SCH_PIN::GetBoundingBox()` of a symbol's pin: its library pin's box with the pin texts, through the transform.
 pub fn symbol_pin_bbox(symbol: &Symbol, lib: &LibSymbol, pin: &Pin) -> Box2I {
     transform_box(&symbol.transform, lib_pin_bbox(pin, lib, true)).with_offset(symbol.position)
 }
 
-/// The inverse of a symbol transform, whose entries are -1, 0 and 1.
 fn inverse(t: &Transform) -> Transform {
     let det = t.x1 * t.y2 - t.y1 * t.x2;
     Transform::new(t.y2 / det, -t.y1 / det, -t.x2 / det, t.x1 / det)
 }
 
-/// `SCH_FIELD::GetTextPos` of a symbol field: the file holds the drawn position, and KiCad keeps it untransformed.
 pub fn field_text_pos(symbol: &Symbol, drawn: V2) -> V2 {
     transform_coordinate(&inverse(&symbol.transform), drawn - symbol.position) + symbol.position
 }
 
-/// `SCH_FIELD::SetPosition` of a symbol field: the drawn position of an untransformed one.
 pub fn field_drawn_pos(symbol: &Symbol, text_pos: V2) -> V2 {
     transform_coordinate(&symbol.transform, text_pos - symbol.position) + symbol.position
 }
 
-/// `SCH_FIELD::GetShownText( aPath, true )` from the field's resolved text: the name when it is shown, and the
-/// `File:` prefix of a sheet file field.
 pub fn field_shown_text(field: &Field, resolved: &str) -> String {
     let mut text = resolved.to_string();
     if field.show_name {
@@ -480,8 +445,6 @@ pub fn field_shown_text(field: &Field, resolved: &str) -> String {
     text
 }
 
-/// `SCH_FIELD::GetBoundingBox`. `text_pos` is the untransformed position, `origin` the parent's position, and
-/// `transform` the parent symbol's transform.
 pub fn field_bbox(field: &Field, shown: &str, text_pos: V2, origin: V2, transform: &Transform) -> Box2I {
     let mut text = field.text.clone();
     text.pos = text_pos;
@@ -495,12 +458,10 @@ pub fn field_bbox(field: &Field, shown: &str, text_pos: V2, origin: V2, transfor
     corners(transform_coordinate(transform,begin) + origin, transform_coordinate(transform,end) + origin)
 }
 
-/// `SCH_FIELD::GetBoundingBox` of a field of a symbol.
 pub fn symbol_field_bbox(symbol: &Symbol, field: &Field, shown: &str) -> Box2I {
     field_bbox(field, shown, field_text_pos(symbol, field.text.pos), symbol.position, &symbol.transform)
 }
 
-/// `SCH_SYMBOL::GetBoundingBox`: the body, the pins and the visible fields. `shown` gives a field's shown text.
 pub fn symbol_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, max_error: i32, shown: &dyn Fn(&Field) -> String) -> Box2I {
     let mut bbox = symbol_body_bbox(symbol, lib, true, max_error);
     for field in symbol.fields.iter().filter(|field| field.text.visible) {
@@ -509,17 +470,14 @@ pub fn symbol_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, max_error: i32, sho
     bbox
 }
 
-/// `SCH_TEXT::GetTextOffset`.
 pub fn text_offset(text: &EdaText, settings: &DrawingSettings) -> i32 {
     ki_round(settings.text_offset_ratio * text.size.y as f64)
 }
 
-/// `SCH_LABEL_BASE::GetLabelBoxExpansion`.
 pub fn label_box_expansion(text: &EdaText, settings: &DrawingSettings) -> i32 {
     ki_round(settings.label_size_ratio * text.size.y as f64)
 }
 
-/// `GetPenWidth` of a label: a directive label defaults to the line width.
 pub fn label_pen_width(label: &Label, settings: &DrawingSettings) -> i32 {
     let default = if label.kind == LabelKind::Directive { settings.default_line_width } else { 0 };
     text_pen_width(&label.text, default)
@@ -534,7 +492,6 @@ fn spin_rotate(p: V2, spin: SpinStyle) -> V2 {
     }
 }
 
-/// `SCH_GLOBALLABEL::CreateGraphicShape`.
 fn global_label_shape(label: &Label, shown: &str, settings: &DrawingSettings) -> Vec<V2> {
     let margin = label_box_expansion(&label.text, settings);
     let half_size = label.text.size.y / 2 + margin;
@@ -566,7 +523,6 @@ fn global_label_shape(label: &Label, shown: &str, settings: &DrawingSettings) ->
     points
 }
 
-/// `SCH_DIRECTIVE_LABEL::CreateGraphicShape`.
 fn directive_shape(label: &Label) -> Vec<V2> {
     let symbol = mils_to_iu(20.0);
     let pin = label.pin_length;
@@ -603,7 +559,6 @@ fn directive_shape(label: &Label) -> Vec<V2> {
     points.into_iter().map(|p| spin_rotate(p, spin) + label.text.pos).collect()
 }
 
-/// `SCH_HIERLABEL::GetBodyBoundingBox`, which a sheet pin shares.
 pub fn hier_body_bbox(text: &EdaText, shown: &str, settings: &DrawingSettings) -> Box2I {
     let pen_width = text_pen_width(text, 0);
     let margin = text_offset(text, settings);
@@ -638,7 +593,6 @@ pub fn hier_body_bbox(text: &EdaText, shown: &str, settings: &DrawingSettings) -
     bbox
 }
 
-/// `GetBodyBoundingBox` of a label: the label without its fields.
 pub fn label_body_bbox(label: &Label, shown: &str, settings: &DrawingSettings) -> Box2I {
     let points = match label.kind {
         LabelKind::Local => {
@@ -665,7 +619,6 @@ pub fn label_body_bbox(label: &Label, shown: &str, settings: &DrawingSettings) -
     bbox
 }
 
-/// `SCH_LABEL_BASE::GetSchematicTextOffset` of a local or directive label.
 fn local_label_text_offset(label: &Label, settings: &DrawingSettings) -> V2 {
     let dist = text_offset(&label.text, settings) + label_pen_width(label, settings);
     match spin_style(&label.text) {
@@ -674,7 +627,6 @@ fn local_label_text_offset(label: &Label, settings: &DrawingSettings) -> V2 {
     }
 }
 
-/// `SCH_GLOBALLABEL::GetSchematicTextOffset`.
 fn global_label_text_offset(label: &Label, settings: &DrawingSettings) -> V2 {
     let mut horiz = label_box_expansion(&label.text, settings);
     let vert = (label.text.size.y as f64 * 0.0715) as i32;
@@ -689,7 +641,6 @@ fn global_label_text_offset(label: &Label, settings: &DrawingSettings) -> V2 {
     }
 }
 
-/// `SCH_LABEL_BASE::GetBoundingBox`: the body and the visible fields that have text.
 pub fn label_bbox(label: &Label, shown: &str, settings: &DrawingSettings, field_shown: &dyn Fn(&Field) -> String) -> Box2I {
     let mut bbox = label_body_bbox(label, shown, settings);
     for field in label.fields.iter().filter(|field| field.text.visible && !field.text.text.is_empty()) {
@@ -705,17 +656,14 @@ pub fn label_bbox(label: &Label, shown: &str, settings: &DrawingSettings, field_
     bbox
 }
 
-/// `SCH_SHEET_PIN::GetBoundingBox`: a hierarchical label's body.
 pub fn sheet_pin_bbox(pin: &SheetPin, settings: &DrawingSettings) -> Box2I {
     hier_body_bbox(&pin.text, &unescape_string(&pin.text.text), settings)
 }
 
-/// `SCH_SHEET::GetPenWidth`.
 pub fn sheet_pen_width(sheet: &Sheet, settings: &DrawingSettings) -> i32 {
     if sheet.border_width > 0 { sheet.border_width } else { settings.default_line_width }
 }
 
-/// `SCH_SHEET::GetBodyBoundingBox`.
 pub fn sheet_body_bbox(sheet: &Sheet, settings: &DrawingSettings) -> Box2I {
     let mut bbox = Box2I::new(sheet.position, V2L::new(sheet.size.x as i64, sheet.size.y as i64));
     bbox.set_end(V2::new(sheet.size.x.max(0), sheet.size.y) + sheet.position);
@@ -724,7 +672,6 @@ pub fn sheet_body_bbox(sheet: &Sheet, settings: &DrawingSettings) -> Box2I {
     bbox
 }
 
-/// `SCH_SHEET::GetBoundingBox`: the body and every field.
 pub fn sheet_bbox(sheet: &Sheet, settings: &DrawingSettings, field_shown: &dyn Fn(&Field) -> String) -> Box2I {
     let mut bbox = sheet_body_bbox(sheet, settings);
     for field in &sheet.fields {
@@ -733,7 +680,6 @@ pub fn sheet_bbox(sheet: &Sheet, settings: &DrawingSettings, field_shown: &dyn F
     bbox
 }
 
-/// `SCH_LINE::GetPenWidth` with the default net class widths.
 pub fn line_pen_width(line: &Line, settings: &DrawingSettings) -> i32 {
     if line.stroke.width > 0 {
         return line.stroke.width;
@@ -745,7 +691,6 @@ pub fn line_pen_width(line: &Line, settings: &DrawingSettings) -> i32 {
     }
 }
 
-/// `SCH_LINE::GetBoundingBox`.
 pub fn line_bbox(line: &Line, settings: &DrawingSettings) -> Box2I {
     let width = line_pen_width(line, settings) / 2;
     let xmin = line.start.x.min(line.end.x) - width;
@@ -755,7 +700,6 @@ pub fn line_bbox(line: &Line, settings: &DrawingSettings) -> Box2I {
     Box2I::new(V2::new(xmin, ymin), V2L::new((xmax - xmin) as i64, (ymax - ymin) as i64))
 }
 
-/// `SCH_JUNCTION::getEffectiveShape`'s radius, with the connected wire at the default net class width.
 pub fn junction_radius(junction: &Junction, settings: &DrawingSettings) -> i32 {
     let mut diameter = if junction.diameter != 0 { junction.diameter } else { settings.junction_size() };
     if diameter != 1 {
@@ -764,19 +708,16 @@ pub fn junction_radius(junction: &Junction, settings: &DrawingSettings) -> i32 {
     (diameter / 2).max(1)
 }
 
-/// `SCH_JUNCTION::GetBoundingBox`.
 pub fn junction_bbox(junction: &Junction, settings: &DrawingSettings) -> Box2I {
     let radius = junction_radius(junction, settings);
     Box2I::new(junction.position, V2L::new(0, 0)).inflated(radius, radius)
 }
 
-/// `SCH_NO_CONNECT::GetBoundingBox`.
 pub fn no_connect_bbox(no_connect: &NoConnect, settings: &DrawingSettings) -> Box2I {
     let delta = (settings.default_line_width.max(1) + mils_to_iu(48.0)) / 2;
     Box2I::new(no_connect.position, V2L::new(0, 0)).inflated(delta, delta)
 }
 
-/// `SCH_BUS_ENTRY_BASE::GetBoundingBox`. A wire entry takes the wire width; KiCad's bus-bus entry is not in the model.
 pub fn bus_entry_bbox(entry: &BusEntry, settings: &DrawingSettings) -> Box2I {
     let pen = if entry.stroke.width > 0 { entry.stroke.width } else { settings.wire_width };
     let mut bbox = Box2I::new(entry.position, V2L::new(0, 0));
@@ -786,7 +727,6 @@ pub fn bus_entry_bbox(entry: &BusEntry, settings: &DrawingSettings) -> Box2I {
     bbox
 }
 
-/// The pixel size of a PNG from its `IHDR` chunk; other images give none.
 pub fn png_size(data: &[u8]) -> Option<V2> {
     if data.len() < 24 || &data[12..16] != b"IHDR" {
         return None;
@@ -796,7 +736,6 @@ pub fn png_size(data: &[u8]) -> Option<V2> {
     Some(V2::new(width as i32, height as i32))
 }
 
-/// `REFERENCE_IMAGE::GetBoundingBox`: the image's size from `BITMAP_BASE::GetSize`, centred on its position.
 pub fn bitmap_bbox(bitmap: &Bitmap) -> Box2I {
     let pixels = png_size(&bitmap.data).unwrap_or(V2::ZERO);
     let scaling = 254000.0 / bitmap.ppi as f64 * bitmap.scale;
@@ -804,7 +743,6 @@ pub fn bitmap_bbox(bitmap: &Bitmap) -> Box2I {
     Box2I::by_center(bitmap.position, size)
 }
 
-/// `SCH_TABLE::GetBoundingBox`: the first and the last cell.
 pub fn table_bbox(table: &Table, max_error: i32) -> Box2I {
     let (Some(first), Some(last)) = (table.cells.first(), table.cells.last()) else { return Box2I::default() };
     let mut bbox = text_box_bbox(first, max_error);

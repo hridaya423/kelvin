@@ -81,8 +81,6 @@ fn schematic_export_symbols(commit: &mut Commit, args: &Args) -> Result<(), Comm
     Ok(())
 }
 
-/// The library symbols of the symbols that the filter keeps, by the library identifier of the cached library symbol, and
-/// the symbols that use each, in the order of the hierarchy.
 fn used_library_symbols(commit: &Commit, filter: SymbolFilter) -> (BTreeMap<SymbolKey, LibSymbol>, BTreeMap<SymbolKey, Vec<(usize, Kiid)>>) {
     let schematic = commit.design().schematic();
     let mut references = Vec::new();
@@ -102,8 +100,6 @@ fn used_library_symbols(commit: &Commit, filter: SymbolFilter) -> (BTreeMap<Symb
     (lib_symbols, symbol_map)
 }
 
-/// `SCH_IO_KICAD_SEXPR::SaveSymbol` of a flattened symbol: the symbol takes the place of the one of its name, and when
-/// that was the parent of derived symbols the first of them becomes the new root of the others (`removeSymbol`).
 fn save_symbol(commit: &mut Commit, doc: DocId, mut symbol: LibSymbol, nickname: &str) {
     symbol.is_derived = false;
     symbol.parent_name.clear();
@@ -137,8 +133,6 @@ fn save_symbol(commit: &mut Commit, doc: DocId, mut symbol: LibSymbol, nickname:
     commit.set_library_symbol(doc, &symbol.name.clone(), Some(symbol));
 }
 
-/// `SCH_SCREEN::UpdateSymbolLinks`: the screen's library symbol cache is built again from the libraries, one entry
-/// for each library name that its symbols use. A symbol whose library symbol cannot be loaded keeps none.
 pub(super) fn update_symbol_links(commit: &mut Commit, screen: usize) -> Result<(), CommandError> {
     let doc = DocId::Screen(screen);
     let symbols: Vec<(usize, String, LibId)> = commit
@@ -180,8 +174,6 @@ pub(super) fn update_symbol_links(commit: &mut Commit, screen: usize) -> Result<
     Ok(())
 }
 
-/// `LoadSymbol( aLibId )` then `Flatten()` for the cache: the symbol of the library as the symbol editor holds it, so
-/// that an export not yet saved is found.
 pub(super) fn library_symbol(commit: &Commit, lib_id: &LibId) -> Option<LibSymbol> {
     let library = commit.design().library_view(&lib_id.lib_nickname).ok()?;
     let mut flat = flatten(&library, library.symbol(&lib_id.item_name)?);

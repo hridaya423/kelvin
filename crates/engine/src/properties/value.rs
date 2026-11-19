@@ -2,7 +2,6 @@
 
 
 use super::item::{Cx, ItemRef};
-/// `PROPERTY_DISPLAY`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Display {
     Default,
@@ -16,7 +15,6 @@ pub enum Display {
     Net,
 }
 
-/// `ORIGIN_TRANSFORMS::COORD_TYPES_T`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoordType {
     NotACoord,
@@ -34,7 +32,6 @@ pub struct Rgba {
     pub a: f64,
 }
 
-/// The one value type that crosses the property interface (`wxAny` in KiCad).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Int(i32),
@@ -43,26 +40,19 @@ pub enum Value {
     Double(f64),
     Bool(bool),
     Str(String),
-    /// An `ENUM_MAP` value, a layer or a net code.
     Enum(i32),
     Color(Rgba),
-    /// Degrees.
     Angle(f64),
     OptInt(Option<i32>),
     OptDouble(Option<f64>),
 }
 
-/// What an `ENUM_MAP` offers for a property.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Choices {
     Fixed(&'static [(i32, &'static str)]),
-    /// `LSET::AllLayersMask()` with `LSET::Name`.
     AllLayers,
-    /// A footprint sits on F.Cu or B.Cu only.
     FootprintLayers,
-    /// The nets of the board (`PT_NET`); the context supplies them.
     Nets,
-    /// A list that the application supplies at run time (fonts, pin types by name); empty here.
     Dynamic,
 }
 
@@ -110,7 +100,6 @@ pub enum PropError {
     TooLarge { actual: String, maximum: String },
     TooSmall { actual: String, minimum: String },
     Invalid(String),
-    /// The property has a setter in KiCad that needs code outside this stream.
     SetterIncomplete(&'static str),
 }
 
@@ -165,18 +154,15 @@ impl Value {
     }
 }
 
-/// `PROPERTY_VALIDATORS` and the lambdas that registrations pass to `SetValidator`.
 #[derive(Debug, Clone, Copy)]
 pub enum Validator {
     RangeInt(i32, i32),
     PositiveInt,
     PositiveRatio,
-    /// A lambda that the registration passes to `SetValidator` and that reads the item.
     Item(fn(&Cx, &ItemRef, &Value) -> Result<(), PropError>),
 }
 
 impl Validator {
-    /// A null optional is always valid; a `None` value passes.
     pub fn check(self, cx: &Cx, item: &ItemRef, value: &Value) -> Result<(), PropError> {
         if let Validator::Item(check) = self {
             return check(cx, item, value);

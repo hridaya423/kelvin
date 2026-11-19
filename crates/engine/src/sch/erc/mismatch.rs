@@ -8,7 +8,6 @@ use crate::sch::field::{Field, MANDATORY_FIELDS};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, SymbolLib};
 use crate::sch::shape::Shape;
 
-/// `LIB_SYMBOL::Flatten` of a symbol of `lib`.
 pub fn flatten(lib: &SymbolLib, symbol: &LibSymbol) -> LibSymbol {
     if !symbol.is_derived {
         return symbol.clone();
@@ -47,7 +46,6 @@ pub fn flatten(lib: &SymbolLib, symbol: &LibSymbol) -> LibSymbol {
     out
 }
 
-/// The fields, keywords and footprint filters that a derived symbol sets over its parent.
 fn inherit(out: &mut LibSymbol, derived: &LibSymbol) {
     for id in MANDATORY_FIELDS {
         if let Some(field) = derived.field(id)
@@ -117,7 +115,6 @@ pub(super) fn matching_field<'s>(symbol: &'s LibSymbol, field: &Field) -> Option
     if field.id.is_mandatory() { symbol.field(field.id) } else { symbol.field_by_name(&field.display_name()) }
 }
 
-/// `aFlattened.Compare( aSchematic, EQUALITY | ERC ) == 0`.
 pub fn matches(flattened: &LibSymbol, schematic: &LibSymbol) -> bool {
     if flattened.power != schematic.power || flattened.unit_count != schematic.unit_count {
         return false;
@@ -146,7 +143,6 @@ pub fn matches(flattened: &LibSymbol, schematic: &LibSymbol) -> bool {
         && flattened.body_style_names == schematic.body_style_names
 }
 
-/// Whether `CheckDuplicatePins` reports a pin number that two pins of the symbol share.
 pub fn has_duplicate_pins(symbol: &LibSymbol) -> bool {
     let pins: Vec<&Pin> = pins(symbol).collect();
     let mut logical: Vec<(usize, String)> = Vec::new();

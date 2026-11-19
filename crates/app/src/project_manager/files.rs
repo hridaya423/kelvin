@@ -39,7 +39,6 @@ impl Files {
         files
     }
 
-    /// `PROJECT_TREE_PANE::ReCreateTreePrj`, keeping the folders that are open.
     pub fn refresh(&mut self) {
         let tree = project_tree(&self.project, self.show_all_schematics);
         self.root = tree.root;
@@ -68,7 +67,6 @@ impl Files {
     }
 }
 
-/// `wxLaunchDefaultApplication`: the system's application for the file or folder.
 pub fn launch(path: &Path) {
     if rune::is_headless() {
         return;
@@ -83,8 +81,6 @@ pub fn launch(path: &Path) {
     let _ = std::process::Command::new(program).arg(path).spawn();
 }
 
-/// `PROJECT_TREE_ITEM::Activate`. The project's own schematic and board show in this window; the editors that Kelvin
-/// has no port of yet hand the file to the system.
 pub fn activate(s: &mut State, path: &Path) {
     let Some(files) = s.manager.files.as_ref() else { return };
     let Some(row) = files.rows.iter().find(|r| r.item.path == path) else { return };
@@ -110,15 +106,12 @@ fn show(s: &mut State, view: Action) {
     s.run(view);
 }
 
-/// `path` from the root of the repository, with `/`: the project's prefix in the repository and the path below the
-/// project's folder.
 fn in_repository(s: &State, project: &Path, path: &Path) -> PathBuf {
     let prefix = s.vcs.info.as_ref().map_or("", |info| info.prefix.as_str());
     let below = path.strip_prefix(project.parent().unwrap_or(Path::new(""))).unwrap_or(path);
     PathBuf::from(format!("{prefix}{}", below.to_string_lossy().replace('\\', "/")))
 }
 
-/// The Git status mark of a row of the project tree (`PROJECT_TREE_PANE::updateGitStatusIcons`).
 pub fn mark(s: &State, project: &Path, path: &Path) -> Option<Mark> {
     tree_entry(s, &in_repository(s, project, path)).0
 }
@@ -134,8 +127,6 @@ fn item(label: &str, help: &'static str, enabled: bool, pick: TreePick) -> MenuI
     MenuItem::Item { label: label.to_owned(), keys: Vec::new(), pick: Pick::Tree(pick), disabled: (!enabled).then_some(help), checked: None }
 }
 
-/// The groups that `onRight` parts with separators: the repository commands, Commit File, the branches, and the
-/// switch of the integration.
 fn group(action: &MenuAction) -> u8 {
     match action {
         MenuAction::CommitFile(_) => 1,
@@ -158,8 +149,6 @@ fn vcs_items(rows: Vec<MenuRow>) -> Vec<MenuItem> {
     items
 }
 
-/// `PROJECT_TREE_PANE::onRight` for the row at `path`: Switch to this Project on another project file, Open Directory
-/// in File Explorer on a folder, and the Version Control submenu. The switch of branches is one level deep here.
 pub fn context_menu(s: &mut State, path: &Path, at: [f32; 2]) {
     let Some(files) = s.manager.files.as_ref() else { return };
     let Some(row) = files.rows.iter().find(|r| r.item.path == path) else { return };
@@ -182,8 +171,6 @@ pub fn context_menu(s: &mut State, path: &Path, at: [f32; 2]) {
     s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, clear: None });
 }
 
-/// The menu's commands. The Git commands show in the version control panel of the editor, as KiCad's dialogs show
-/// over its project manager.
 pub fn pick(s: &mut State, choice: &TreePick) {
     match choice {
         TreePick::SwitchProject(path) => super::open(s, path, false),

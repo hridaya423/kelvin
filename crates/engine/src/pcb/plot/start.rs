@@ -30,7 +30,6 @@ use super::pcbplot::add_gerber_x2_attribute;
 
 const KICAD_VERSION: &str = "10.0.8";
 
-/// `new GERBER_PLOTTER()`, with the build version and the date that its `StartPlot` prints.
 pub fn gerber_plotter(date: &DateTime) -> GerberPlotter {
     let mut plotter = GerberPlotter::default();
     plotter.build_version = BUILD_VERSION.to_string();
@@ -38,7 +37,6 @@ pub fn gerber_plotter(date: &DateTime) -> GerberPlotter {
     plotter
 }
 
-/// `FillNegativeKnockout`.
 fn fill_negative_knockout(plotter: &mut dyn Plotter, bbox: &Box2I) {
     let margin = mm_to_iu(5.0);
     plotter.set_negative(true);
@@ -49,7 +47,6 @@ fn fill_negative_knockout(plotter: &mut dyn Plotter, bbox: &Box2I) {
     plotter.set_color(&Color4d::BLACK);
 }
 
-/// `initializePlotter`.
 fn initialize_plotter(plotter: &mut BoardPlotter, ctx: &PlotBoard, opts: &PlotParams) {
     let page_a4 = PageInfo::of_type(BoardPageSizeType::A4);
     let page_info = &ctx.board.page;
@@ -95,7 +92,6 @@ fn initialize_plotter(plotter: &mut BoardPlotter, ctx: &PlotBoard, opts: &PlotPa
     p.set_text_mode(opts.text_mode);
 }
 
-/// The page arguments of `StartPlotBoard`.
 pub struct PlotPage<'s> {
     pub sheet_name: &'s str,
     pub sheet_path: &'s str,
@@ -104,7 +100,6 @@ pub struct PlotPage<'s> {
     pub page_count: i32,
 }
 
-/// `PlotDrawingSheet` as `StartPlotBoard` calls it.
 fn plot_board_drawing_sheet(plotter: &mut dyn Plotter, ctx: &PlotBoard, page: &PlotPage) {
     let board = ctx.board;
     let mut context = SheetContext::board();
@@ -145,7 +140,6 @@ fn plot_board_drawing_sheet(plotter: &mut dyn Plotter, ctx: &PlotBoard, page: &P
     plot_drawing_sheet(plotter, ctx.drawing_sheet, &items, &color);
 }
 
-/// `plotPdfBackground`.
 pub fn plot_pdf_background(plotter: &mut dyn Plotter, opts: &PlotParams) {
     let base = plotter.base();
     let plot_offset = base.plot_offset;
@@ -156,7 +150,6 @@ pub fn plot_pdf_background(plotter: &mut dyn Plotter, opts: &PlotParams) {
     }
 }
 
-/// `setupPlotterNewPDFPage`.
 pub fn setup_plotter_new_pdf_page(plotter: &mut BoardPlotter, ctx: &PlotBoard, opts: &mut PlotParams, layer_name: &str, page: &PlotPage) {
     plot_pdf_background(plotter.p(), opts);
     plotter.p().base_mut().render_settings.layer_name = layer_name.to_string();
@@ -183,8 +176,6 @@ fn unix_seconds() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
-/// `new` of the plotter of `format`, with the date that its `StartPlot` prints. `None` for HPGL, which KiCad 10 no
-/// longer plots.
 pub fn new_plotter(format: PlotFormat, date: &DateTime) -> Option<AnyPlotter> {
     Some(match format {
         PlotFormat::Dxf => AnyPlotter::Dxf(DxfPlotter::new()),
@@ -208,8 +199,6 @@ pub fn new_plotter(format: PlotFormat, date: &DateTime) -> Option<AnyPlotter> {
     })
 }
 
-/// `StartPlotBoard` for a plotter that writes to memory: the caller writes `take_output` to the file.
-/// `None` for HPGL, which KiCad 10 no longer plots.
 pub fn start_plot_board(
     ctx: &PlotBoard,
     opts: &PlotParams,

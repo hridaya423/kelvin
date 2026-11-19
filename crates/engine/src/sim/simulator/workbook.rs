@@ -29,11 +29,8 @@ use super::{SimType, trace, type_to_name};
 
 const WORKBOOK_VERSION: i64 = 7;
 
-/// `wxColour` after a failed `Set`: not valid, and black when it is read.
 const INVALID_COLOUR: WxColour = WxColour { red: 0, green: 0, blue: 0, alpha: 255 };
 
-/// The workbook state of a `SIMULATOR_FRAME_UI`: its tabs, user-defined signals by id, and the cursor columns with
-/// their value formats (`m_cursorFormatsDyn`: cursor 1, cursor 2, the difference, then the custom cursors).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Workbook {
     pub tabs: Vec<SimTab>,
@@ -47,13 +44,11 @@ fn default_cursor_formats() -> [SpiceValueFormat; 2] {
 }
 
 impl Default for Workbook {
-    /// `SIMULATOR_FRAME_UI::CustomCursorsInit` on a signals grid with the columns "Cursor 1" and "Cursor 2".
     fn default() -> Workbook {
         Workbook { tabs: Vec::new(), user_defined_signals: BTreeMap::new(), custom_cursors_cnt: 3, cursor_formats: vec![default_cursor_formats(); 3] }
     }
 }
 
-/// `vectorNameFromSignalId`.
 pub fn vector_name_from_signal_id(id: i32) -> String {
     format!("user{id}")
 }
@@ -62,7 +57,6 @@ fn type_error(what: &str) -> SimError {
     SimError(format!("Json type error reading the workbook: {what}"))
 }
 
-/// `nlohmann::json::operator[]` on a constant object: the key must exist.
 fn member<'v>(object: &'v Value, key: &str) -> Result<&'v Value, SimError> {
     object.get(key).ok_or_else(|| type_error(&format!("no key '{key}'")))
 }
@@ -79,7 +73,6 @@ fn number(value: &Value) -> Result<f64, SimError> {
     value.as_f64().ok_or_else(|| type_error(&format!("{value} is not a number")))
 }
 
-/// `get<int>`: a floating-point number is truncated.
 fn integer(value: &Value) -> Result<i64, SimError> {
     match value.as_i64() {
         Some(n) => Ok(n),
@@ -87,12 +80,10 @@ fn integer(value: &Value) -> Result<i64, SimError> {
     }
 }
 
-/// `wxColour::Set` followed by `TRACE::SetTraceColour`.
 fn colour(text: &str) -> WxColour {
     wx_colour_set(text).unwrap_or(INVALID_COLOUR)
 }
 
-/// `wxTextFile`: lines end with "\r\n", "\n" or "\r", and a line past the end reads as empty.
 struct TextFile<'a> {
     lines: Vec<&'a str>,
     current: usize,
@@ -117,13 +108,11 @@ impl<'a> TextFile<'a> {
         self.lines.get(self.current).copied().unwrap_or_default()
     }
 
-    /// The `EXPECTING` macro of `loadLegacyWorkbook`.
     fn expecting(&self, what: &str) -> SimError {
         SimError(format!("Error loading workbook: line {}: {what}.", self.current + 1))
     }
 }
 
-/// `wxString::ToLong`: an optional sign and decimal digits after optional white space, and nothing else.
 fn to_long(text: &str) -> Option<i64> {
     let trimmed = text.trim_start();
     let digits = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
@@ -134,24 +123,20 @@ fn to_long(text: &str) -> Option<i64> {
 }
 
 impl Workbook {
-    /// `SIMULATOR_FRAME_UI::CreateNewCursor`.
     pub fn create_new_cursor(&mut self) {
         self.cursor_formats.push(default_cursor_formats());
         self.custom_cursors_cnt += 1;
     }
 
-    /// `SIMULATOR_FRAME_UI::NewSimTab`; the new tab becomes the current one.
     pub fn new_sim_tab(&mut self, sim_command: &str) -> &mut SimTab {
         self.tabs.push(SimTab::new(sim_command));
         self.tabs.last_mut().expect("a tab was pushed")
     }
 
-    /// `SIMULATOR_FRAME_UI::vectorNameFromSignalName` without the trace type.
     fn vector_name_from_signal_name(&self, signal_name: &str) -> String {
         vector_name_from_signal_name(signal_name, SimType::Unknown, "", &self.user_defined_signals).0
     }
 
-    /// `SIMULATOR_FRAME_UI::LoadWorkbook`: a first line `version N` or a number marks the legacy text format.
     pub fn load(&mut self, contents: &str) -> Result<(), SimError> {
         let first_line = TextFile::new(contents).first_line();
         let legacy = first_line.starts_with("version ") || to_long(first_line).is_some();
@@ -160,8 +145,6 @@ impl Workbook {
         if legacy { self.load_legacy_workbook(contents) } else { self.load_json_workbook(contents) }
     }
 
-    /// `SIMULATOR_FRAME_UI::loadJsonWorkbook`. KiCad visits the plot tabs for their traces in the order of their
-    /// addresses; this visits them in file order.
     fn load_json_workbook(&mut self, contents: &str) -> Result<(), SimError> {
         let js = nlohmann::parse(contents).map_err(|error| SimError(format!("Json parse error reading the workbook: {error}")))?;
         let mut trace_info: Vec<(usize, Value)> = Vec::new();
@@ -270,9 +253,6 @@ impl Workbook {
         self.tabs[tab_index].plot.as_mut().expect("a plot tab")
     }
 
-    /// The `addCursor` lambda of `loadJsonWorkbook`. KiCad reads the formats of cursors 1 and 2 into the slots
-    /// before them and those of a custom cursor into its own slot, while `SaveCursorToWorkbook` writes the slot after
-    /// cursors 1 and 2 and the slot before a custom cursor above 3; this port keeps both.
     fn read_cursor(&mut self, tab_index: usize, id: &str, cursor_id: i32, cursor_js: &Value) -> Result<(), SimError> {
         if cursor_id >= 1 {
             let position = number(member(cursor_js, "position")?)?;
@@ -290,8 +270,6 @@ impl Workbook {
         Ok(())
     }
 
-    /// `SIMULATOR_FRAME_UI::loadLegacyWorkbook` and `parseTraceParams`. The cursor formats of a legacy file go to
-    /// `m_cursorFormats`, which nothing reads after `CustomCursorsInit`, so they are dropped here.
     fn load_legacy_workbook(&mut self, contents: &str) -> Result<(), SimError> {
         let mut file = TextFile::new(contents);
         let mut version = 1;
@@ -400,7 +378,6 @@ impl Workbook {
         Ok(())
     }
 
-    /// `SIMULATOR_FRAME_UI::SaveWorkbook`: the text that KiCad writes.
     pub fn save(&self) -> String {
         let mut tabs_js = Vec::new();
         for tab in &self.tabs {
@@ -439,7 +416,6 @@ impl Workbook {
         nlohmann::dump(&Value::Object(js))
     }
 
-    /// The `findSignalName` lambda of `SaveWorkbook`.
     fn find_signal_name(&self, display_name: &str) -> String {
         let suffix = [" (phase)", " (gain)"].into_iter().find(|suffix| display_name.ends_with(suffix)).unwrap_or("");
         let vector_name = &display_name[..display_name.len() - suffix.len()];
@@ -496,9 +472,6 @@ impl Workbook {
     }
 }
 
-/// `SIMULATOR_FRAME_UI::InitWorkbook`: the workbook that the project names (`schematic.ngspice.workbook_filename`,
-/// looked up in the project directory), else one tab with the schematic's simulation command. The message is the
-/// warning KiCad shows when the named file is missing or does not load.
 pub fn init_workbook(netlist: &Netlist) -> (Workbook, Option<String>) {
     let mut workbook = Workbook::default();
     let file_name = netlist
@@ -527,8 +500,6 @@ pub fn init_workbook(netlist: &Netlist) -> (Workbook, Option<String>) {
     (workbook, message)
 }
 
-/// One tab after a run: the simulation, the data of each trace by trace id, each measurement row as text, and the
-/// cursors grid.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TabRun {
     pub simulation: Simulation,
@@ -538,11 +509,6 @@ pub struct TabRun {
 }
 
 impl Workbook {
-    /// `SIMULATOR_FRAME::StartSimulation` on one tab, then the final `SIMULATOR_FRAME_UI::OnSimRefresh`. The first
-    /// tab takes the schematic's command when it kept none from before; when the kept one differs, KiCad asks
-    /// whether to replace it, and this keeps it. After the run, a trace whose signal the circuit no longer has is
-    /// deleted, a trace without data keeps none, and each measurement takes the unit of its result. Multi-run tuners
-    /// run the tab once per step; the traces hold every step and the rest shows the last step.
     #[allow(clippy::too_many_arguments)]
     pub fn run_tab(
         &mut self,
@@ -621,8 +587,6 @@ impl Workbook {
     }
 }
 
-/// One row of the cursors grid: the cursor ("1", "2", "Diff" or a custom number), its signal, and its x and y as
-/// text.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CursorRow {
     pub name: String,
@@ -632,9 +596,6 @@ pub struct CursorRow {
 }
 
 impl Workbook {
-    /// `SIMULATOR_FRAME_UI::updatePlotCursors` after a run of the tab, with the traces' data: the rows of cursors 1
-    /// and 2, their difference when their units agree, and the custom cursors. Each cursor's formats take the units
-    /// of its axes.
     pub fn update_plot_cursors(&mut self, tab_index: usize, traces: &BTreeMap<String, PlotTrace>) -> Vec<CursorRow> {
         let tab = &self.tabs[tab_index];
         let Some(plot) = &tab.plot else { return Vec::new() };
@@ -682,7 +643,6 @@ impl Workbook {
     }
 }
 
-/// `SIMULATOR_FRAME_UI::parseTraceParams`: the colour, cursors, dotted secondary and hidden grid of a legacy trace.
 fn parse_trace_params(plot: &mut PlotTab, id: &str, params: &str) {
     for item in params.split('|') {
         if item.starts_with("rgb") {

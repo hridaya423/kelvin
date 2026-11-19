@@ -68,8 +68,6 @@ pub(super) const UPDATE_FROM_SCHEMATIC: CommandDef = CommandDef {
     run: update_from_schematic,
 };
 
-/// The names of the top-level sheets as `EESCHEMA_HELPERS::LoadSchematic` gives them: the project's list when the
-/// schematic has several, else the project's entry for the root file, else `Root`.
 fn top_names(design: &Design, project: Option<&Project>, schematic: &Schematic) -> Vec<String> {
     let dir = &design.dir;
     let root = &schematic.screens[schematic.top_levels[0].screen].file;
@@ -84,8 +82,6 @@ fn top_names(design: &Design, project: Option<&Project>, schematic: &Schematic) 
     vec![named.map(|info| info.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| "Root".to_string())]
 }
 
-/// `FetchNetlistFromSchematic`: `ReadyToNetlist`, the KiCad netlist text that `MAIL_SCH_GET_NETLIST` formats, read
-/// back by `KICAD_NETLIST_READER`, sorted by reference as `DIALOG_UPDATE_PCB` sorts it.
 pub(super) fn schematic_netlist(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {
     let Some(schematic) = design.schematic.clone() else {
         return Err(CommandError::Refused("the project has no schematic".to_string()));
@@ -118,7 +114,6 @@ fn options(args: &Args) -> UpdateOptions {
     }
 }
 
-/// `SpreadFootprints( &newFootprints, { 0, 0 }, true )` of `OnNetlistChanged`.
 fn spread_new_footprints(board: &mut Board, added: &[usize]) -> Result<(), CommandError> {
     let mut items = Vec::new();
     for &index in added {
@@ -138,7 +133,6 @@ fn spread_new_footprints(board: &mut Board, added: &[usize]) -> Result<(), Comma
     Ok(())
 }
 
-/// Stages the difference between the board of the design and `updated` in the commit, by identifier.
 fn stage_board(commit: &mut Commit, updated: Board) -> Result<(), CommandError> {
     let board = commit.design().pcb().clone();
     commit.set_nets(updated.nets.clone());
@@ -199,7 +193,6 @@ fn stage_board(commit: &mut Commit, updated: Board) -> Result<(), CommandError> 
     Ok(())
 }
 
-/// `DIALOG_UPDATE_PCB::PerformUpdate( aDryRun )`, then `OnNetlistChanged` for a real run.
 fn update_from_schematic(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if args.bool("apply_design_block_layouts") {
         return Err(CommandError::argument("apply_design_block_layouts", "applying design block layouts is not ported".to_string()));

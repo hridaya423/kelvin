@@ -43,7 +43,6 @@ fn shape_bbox(shape: ShapeRef<'_>) -> Box2I {
     }
 }
 
-/// `altiumFindTouchingPad`.
 fn altium_find_touching_pad(
     board: &Board,
     footprint: usize,
@@ -75,7 +74,6 @@ fn altium_find_touching_pad(
     None
 }
 
-/// `altiumSplitPadstackPerLayer`.
 fn altium_split_padstack_per_layer(pad: &mut Pad, board_copper: Lset) {
     let padstack = &mut pad.padstack;
     if padstack.mode == PadstackMode::Custom {
@@ -89,7 +87,6 @@ fn altium_split_padstack_per_layer(pad: &mut Pad, board_copper: Lset) {
     }
 }
 
-/// `altiumMakePadLayerCustom`.
 pub(super) fn altium_make_pad_layer_custom(pad: &mut Pad, layer: PcbLayerId, max_error: i32) {
     let shape = pad.shape(layer);
     if shape == PadShape::Circle || shape == PadShape::Rectangle {
@@ -113,13 +110,11 @@ pub(super) fn altium_make_pad_layer_custom(pad: &mut Pad, layer: PcbLayerId, max
     }
 }
 
-/// The `toPadFrame` lambda: a custom outline is placed at `ShapePos`.
 fn to_pad_frame(shape: &mut Shape, pad: &Pad, layer: PcbLayerId, max_error: i32) {
     shape.base.move_by(V2::default() - pad.shape_pos(layer));
     shape.base.rotate(V2::default(), -pad.padstack.orientation, max_error);
 }
 
-/// `altiumSetFootprintStackup`.
 pub(super) fn altium_set_footprint_stackup(footprint: &mut Footprint, drawn_copper: Lset, min_copper_layers: i32) {
     if !drawn_copper.and(Lset::internal_cu()).any() {
         return;
@@ -143,7 +138,6 @@ pub(super) fn altium_set_footprint_stackup(footprint: &mut Footprint, drawn_copp
     footprint.stackup_layers = stackup_copper.or(user_layers);
 }
 
-/// `LAYER_UTILS::MinimalCopperLayerCount`.
 fn minimal_copper_layer_count(layers: Lset) -> i32 {
     let mut copper_count = 2;
     for layer in layers.and(Lset::internal_cu()).seq() {
@@ -152,7 +146,6 @@ fn minimal_copper_layer_count(layers: Lset) -> i32 {
     copper_count + copper_count % 2
 }
 
-/// The layer sets of `FOOTPRINT::RunOnChildren`, recursing into the drawings.
 fn footprint_child_layer_sets(footprint: &Footprint) -> Vec<Lset> {
     let fields = footprint.fields.iter().map(|field| Lset::of(&[field.text.layer]));
     let pads = footprint.pads.iter().map(|pad| pad.padstack.layer_set);
@@ -161,12 +154,10 @@ fn footprint_child_layer_sets(footprint: &Footprint) -> Vec<Lset> {
     fields.chain(pads).chain(zones).chain(drawings).collect()
 }
 
-/// `LAYER_UTILS::GetAllFootprintLayers`.
 fn all_footprint_layers(footprint: &Footprint) -> Lset {
     footprint_child_layer_sets(footprint).into_iter().fold(Lset::EMPTY, Lset::or)
 }
 
-/// `PCB_TUNING_PATTERN::SetMaxAmplitude` and `SetMinAmplitude`.
 fn set_amplitudes(pattern: &mut TuningPattern, max: i32, min: i32) {
     pattern.max_amplitude = max.max(0);
     if pattern.max_amplitude < pattern.min_amplitude {
@@ -179,7 +170,6 @@ fn set_amplitudes(pattern: &mut TuningPattern, max: i32, min: i32) {
 }
 
 impl AltiumPcb<'_> {
-    /// `ALTIUM_PCB::HelperSetFootprintMountingStyles`.
     pub(super) fn helper_set_footprint_mounting_styles(&mut self) {
         for &index in &self.components {
             let footprint = &mut self.board.footprints[index];
@@ -203,7 +193,6 @@ impl AltiumPcb<'_> {
         }
     }
 
-    /// The `fold` lambda of `HelperFoldComponentCopperIntoPads`.
     fn fold(&mut self, pending: usize, pad: usize, board_copper: Lset, extension_pads: &mut BTreeSet<(usize, usize)>) {
         let max_error = self.board.design.max_error;
         let footprint = self.pending_component_copper[pending].footprint;
@@ -247,7 +236,6 @@ impl AltiumPcb<'_> {
         extension_pads.insert((footprint, pads.len() - 1));
     }
 
-    /// `ALTIUM_PCB::HelperFoldComponentCopperIntoPads`.
     pub(super) fn helper_fold_component_copper_into_pads(&mut self) -> Result<(), AltiumError> {
         let max_error = self.board.design.max_error;
         let board_copper = self.board.enabled_layers.and(Lset::all_cu());
@@ -336,7 +324,6 @@ impl AltiumPcb<'_> {
         Ok(())
     }
 
-    /// `ALTIUM_PCB::HelperCreateTuningPatterns`.
     pub(super) fn helper_create_tuning_patterns(&mut self) {
         let mut created = 0;
         for tuning in &self.tuning_unions {
@@ -410,7 +397,6 @@ impl AltiumPcb<'_> {
         }
     }
 
-    /// `ALTIUM_PCB::HelperSetFootprintStackups`.
     pub(super) fn helper_set_footprint_stackups(&mut self) {
         let copper_count = self.board.copper_layer_count;
         for &index in &self.components {

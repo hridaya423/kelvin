@@ -13,7 +13,6 @@ pub struct RuleArea<'a> {
     pub directives: Vec<&'a Label>,
 }
 
-/// The rule areas of a screen with the directive labels whose connection point lies on their edge.
 pub fn screen_rule_areas(items: &[SchItem]) -> Vec<RuleArea<'_>> {
     items
         .iter()
@@ -36,8 +35,6 @@ pub fn screen_rule_areas(items: &[SchItem]) -> Vec<RuleArea<'_>> {
 }
 
 impl RuleArea<'_> {
-    /// Whether the area holds the connectable item. A symbol pin is held when its symbol's bounding box collides
-    /// with the area too, which a pin inside the area implies.
     pub fn contains(&self, g: &GraphItem, items: &[SchItem]) -> bool {
         match g.ty {
             ItemType::Wire | ItemType::Bus => {
@@ -53,7 +50,6 @@ impl RuleArea<'_> {
         }
     }
 
-    /// `SHAPE_POLY_SET::Collide( const SHAPE_RECT* )`: the box and the area overlap or touch.
     pub fn collides_box(&self, min: V2, max: V2) -> bool {
         let corners = [min, V2 { x: max.x, y: min.y }, max, V2 { x: min.x, y: max.y }];
         corners.iter().any(|&corner| collide_point(self.outline, corner))
@@ -66,17 +62,14 @@ fn edges(outline: &[V2]) -> impl Iterator<Item = (V2, V2)> + '_ {
     (0..outline.len()).map(move |i| (outline[i], outline[(i + 1) % outline.len()]))
 }
 
-/// `SHAPE_POLY_SET::CollideEdge`.
 fn collide_edge(outline: &[V2], point: V2, clearance: i64) -> bool {
     edges(outline).any(|(a, b)| seg_squared_distance(a, b, point) <= clearance * clearance)
 }
 
-/// `SHAPE_POLY_SET::Collide( const VECTOR2I& )` without clearance.
 fn collide_point(outline: &[V2], point: V2) -> bool {
     !outline.is_empty() && (point_inside(outline, point) || edges(outline).any(|(a, b)| seg_squared_distance(a, b, point) == 0))
 }
 
-/// `SHAPE_POLY_SET::Collide( const SHAPE* )` for a `SHAPE_SEGMENT`, whose half width is the clearance.
 fn collide_segment(outline: &[V2], start: V2, end: V2, extra: i32) -> bool {
     let distance = if point_inside(outline, start) && point_inside(outline, end) {
         0
@@ -94,7 +87,6 @@ fn diff(a: V2, b: V2) -> (i64, i64) {
     (i64::from(a.x) - i64::from(b.x), i64::from(a.y) - i64::from(b.y))
 }
 
-/// `SEG::SquaredDistance( const SEG& )` of the segment `a b` to the segment `c d`.
 fn seg_to_seg_squared_distance(a: V2, b: V2, c: V2, d: V2) -> i64 {
     if a == b {
         return seg_squared_distance(c, d, a);
@@ -115,7 +107,6 @@ fn seg_to_seg_squared_distance(a: V2, b: V2, c: V2, d: V2) -> i64 {
         .expect("four distances")
 }
 
-/// `SEG::intersects` without the end point and line options.
 fn intersects(a: V2, b: V2, c: V2, d: V2) -> bool {
     if a.x.max(b.x) < c.x.min(d.x) || c.x.max(d.x) < a.x.min(b.x) || a.y.max(b.y) < c.y.min(d.y) || c.y.max(d.y) < a.y.min(b.y) {
         return false;
@@ -140,7 +131,6 @@ fn intersects(a: V2, b: V2, c: V2, d: V2) -> bool {
     }
 }
 
-/// `SEG::NearestPoint` of the segment `a b` to the point.
 fn nearest_point(a: V2, b: V2, point: V2) -> V2 {
     let d = diff(b, a);
     let l_squared = d.0 * d.0 + d.1 * d.1;
@@ -158,7 +148,6 @@ fn nearest_point(a: V2, b: V2, point: V2) -> V2 {
     V2 { x: (i64::from(a.x) + rescale(t, d.0, l_squared)) as i32, y: (i64::from(a.y) + rescale(t, d.1, l_squared)) as i32 }
 }
 
-/// The 64-bit `rescale` of libs/kimath/src/math/util.cpp: the 128-bit product rounded half away from zero.
 fn rescale(numerator: i64, value: i64, denominator: i64) -> i64 {
     let product = i128::from(numerator) * i128::from(value);
     let denominator = i128::from(denominator);

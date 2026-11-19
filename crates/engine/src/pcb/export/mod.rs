@@ -25,10 +25,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The text KiCad writes for `GetBuildVersion()`: the KiCad release this port follows, marked as Kelvin's.
 pub const BUILD_VERSION: &str = "10.0.8-kelvin";
 
-/// `GetMajorMinorPatchVersion()` of the KiCad release this port follows.
 pub const MAJOR_MINOR_PATCH_VERSION: &str = "10.0.8";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -52,7 +50,6 @@ pub enum Severity {
     Error,
 }
 
-/// `REPORTER`: the messages a job leaves for its caller.
 #[derive(Debug, Clone, Default)]
 pub struct Reporter {
     pub messages: Vec<(Severity, String)>,
@@ -68,7 +65,6 @@ impl Reporter {
     }
 }
 
-/// The board file an exporter names its outputs after.
 #[derive(Debug, Clone)]
 pub struct BoardFile {
     pub path: PathBuf,
@@ -79,18 +75,15 @@ impl BoardFile {
         BoardFile { path: path.to_path_buf() }
     }
 
-    /// `wxFileName::GetName`.
     pub fn name(&self) -> String {
         self.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
-    /// `wxFileName::GetFullName`.
     pub fn full_name(&self) -> String {
         self.path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
     }
 }
 
-/// A calendar time. The port has no time zone database, so it uses UTC where KiCad uses the local time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DateTime {
     pub year: i64,
@@ -117,23 +110,19 @@ impl DateTime {
         DateTime { year, month, day, hour: (rest / 3600) as u32, minute: (rest % 3600 / 60) as u32, second: (rest % 60) as u32 }
     }
 
-    /// `GetISO8601CurrentDateTime`: `wxDateTime::FormatISOCombined( 'T' )`.
     pub fn iso8601(&self) -> String {
         format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", self.year, self.month, self.day, self.hour, self.minute, self.second)
     }
 
-    /// The `+00:00` offset that `GbrMakeCreationDateAttributeString` appends.
     pub fn iso8601_with_offset(&self) -> String {
         format!("{}+00:00", self.iso8601())
     }
 
-    /// `%Y-%m-%d %H:%M:%S`.
     pub fn date_time(&self) -> String {
         format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", self.year, self.month, self.day, self.hour, self.minute, self.second)
     }
 }
 
-/// `fmt::format( "{:.Nf}" )` and `printf( "%.Nf" )`: the exact binary value rounded half to even.
 pub fn fixed(value: f64, decimals: usize) -> String {
     format!("{value:.decimals$}")
 }

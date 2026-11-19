@@ -21,7 +21,6 @@ use crate::pcb::track::BoardTrack;
 use crate::pcb::zone::Zone;
 use crate::sexpr::FormatMode;
 
-/// The kinds of board item, by the token that starts the item in the file.
 pub const KINDS: &[&str] = &[
     "footprint",
     "gr_line",
@@ -46,7 +45,6 @@ pub const KINDS: &[&str] = &[
     "generated",
 ];
 
-/// A top-level item of a board, from one of its lists.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BoardItem {
     Footprint(Footprint),
@@ -143,8 +141,6 @@ impl BoardRef<'_> {
     }
 }
 
-/// `BOARD_ITEM::Move` of each item kind. A group's or a generator's members are items of their own; the caller moves
-/// them.
 pub fn move_item(item: &mut BoardItem, delta: V2) {
     match item {
         BoardItem::Footprint(footprint) => move_footprint(footprint, delta),
@@ -171,7 +167,6 @@ pub fn move_item(item: &mut BoardItem, delta: V2) {
     }
 }
 
-/// `FOOTPRINT::Move`, which is `SetPosition` of the moved position.
 pub(crate) fn move_footprint(footprint: &mut Footprint, delta: V2) {
     if delta == V2::ZERO {
         return;
@@ -194,8 +189,6 @@ pub(crate) fn move_footprint(footprint: &mut Footprint, delta: V2) {
     }
 }
 
-/// `Move` of the graphic kinds. A reference image's `SetPosition` refuses a position whose bitmap box leaves the
-/// integer range; the model holds no bitmap size, so that check is not ported.
 pub(crate) fn move_drawing(drawing: &mut Drawing, delta: V2) {
     match drawing {
         Drawing::Shape(shape) => shape.base.move_by(delta),
@@ -234,7 +227,6 @@ pub(crate) fn move_zone(zone: &mut Zone, delta: V2) {
     }
 }
 
-/// `EDA_TEXT::Offset`: the render cache moves with the text.
 pub(super) fn offset(text: &mut EdaText, delta: V2) {
     if delta == V2::ZERO {
         return;
@@ -247,7 +239,6 @@ pub(super) fn offset(text: &mut EdaText, delta: V2) {
     }
 }
 
-/// `GetPosition`. A group has none: KiCad takes the centre of its bounding box, which is not ported.
 pub fn position(item: BoardRef) -> Option<V2> {
     match item {
         BoardRef::Footprint(footprint) => Some(footprint.pos),
@@ -270,7 +261,6 @@ pub fn position(item: BoardRef) -> Option<V2> {
     }
 }
 
-/// `EDA_SHAPE::getPosition`.
 pub(super) fn shape_position(shape: &EdaShape) -> Option<V2> {
     match shape.shape {
         ShapeType::Arc => Some(shape.arc_center),
@@ -279,7 +269,6 @@ pub(super) fn shape_position(shape: &EdaShape) -> Option<V2> {
     }
 }
 
-/// A short text that names the item for a person: a footprint's reference and value, a text's text, a track's net.
 pub fn label(item: BoardRef, board: &Board) -> String {
     let text = match item {
         BoardRef::Footprint(footprint) => {
@@ -303,8 +292,6 @@ pub fn label(item: BoardRef, board: &Board) -> String {
     }
 }
 
-/// The item's own identifier, then the identifiers of the items inside it: a footprint's fields, pads, graphics,
-/// zones, points and groups, and a table's cells.
 pub fn ids(item: BoardRef) -> Vec<Kiid> {
     let mut ids = vec![item.uuid()];
     match item {
@@ -332,8 +319,6 @@ fn drawing_ids(drawing: &Drawing) -> Vec<Kiid> {
     ids
 }
 
-/// Items from file text, read as the board reader reads them inside `board`, with the board's net list after the
-/// read: a net name that the board lacks is appended to it, as `BOARD::MapNets` does for a paste.
 pub fn parse_text(board: &Board, text: &str) -> Result<(Vec<BoardItem>, Vec<String>), String> {
     let source = format!("(items\n{text}\n)");
     let tree = crate::sexpr::parse(&source).map_err(|error| error.to_string())?;
@@ -357,13 +342,10 @@ pub fn parse_text(board: &Board, text: &str) -> Result<(Vec<BoardItem>, Vec<Stri
     Ok((items, parsed.nets))
 }
 
-/// The item as the board writer writes it, without the indentation of the board. A group or a generator without
-/// members writes nothing.
 pub fn write_item(board: &Board, item: BoardRef) -> String {
     write_item_with_nets(board, &board.nets, item)
 }
 
-/// `write_item` with a net list that extends the board's, for an item whose nets the board does not have yet.
 pub fn write_item_with_nets(board: &Board, nets: &[String], item: BoardRef) -> String {
     let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), nets);
     out.board_layers = Some(board.enabled_layers);

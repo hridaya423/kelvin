@@ -1,6 +1,3 @@
-// The route oracle of docs/briefs/router-board.md: on private copies of routed demo boards, one two-pad connection
-// loses its tracks and vias, `board.route` routes it again in shove mode, and KiCad's DRC and upgrade judge the result.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -28,7 +25,6 @@ const BOARDS: [&str; 10] = [
 
 const CLI_TIMEOUT: Duration = Duration::from_secs(1800);
 
-/// A net with exactly two pads, no zone, and at least one track: the connection that a trial removes.
 struct Connection {
     net: String,
     from: [i64; 2],
@@ -87,7 +83,6 @@ fn track_uuid(track: &BoardTrack) -> String {
     }
 }
 
-/// xorshift64*: a seeded choice that does not depend on the platform.
 struct Rng(u64);
 
 impl Rng {
@@ -117,8 +112,6 @@ fn kicad_cli(args: &[&str], file: &Path) -> bool {
     super::run_with_timeout(&mut command, CLI_TIMEOUT)
 }
 
-/// `kicad-cli pcb drc --refill-zones` on the board: the violations by type, and the unconnected item count. The
-/// zones are refilled on both sides of the comparison, because the router does not refill them.
 fn drc(board: &Path) -> Option<(BTreeMap<String, usize>, usize)> {
     let out = board.with_extension("drc.json");
     let _ = fs::remove_file(&out);
@@ -199,14 +192,10 @@ fn trial(source: &Path, dir: &Path, connection: &Connection, before: &(BTreeMap<
     if problems.is_empty() { Trial::Completed { millis } } else { Trial::Broken(problems.join(", ")) }
 }
 
-/// The file with Windows line ends read as `\n`, as the pcb-roundtrip gate compares: KiCad on Windows writes `\r\n`.
 fn lf(path: &Path) -> Option<String> {
     fs::read_to_string(path).map(|text| text.replace("\r\n", "\n")).ok()
 }
 
-/// The demo as KiCad 10 writes it: `kicad-cli pcb upgrade --force` on a private copy. A board in an older format
-/// numbers its nets in its net table, and KiCad renumbers them by first use when it reads the names that version 10
-/// writes; tracks are sorted by net code, so only the upgraded copy is a file that a second upgrade keeps.
 fn base(source: &Path, dir: &Path) -> Option<PathBuf> {
     let board = dir.join(source.file_name().expect("a board has a name"));
     if board.exists() {

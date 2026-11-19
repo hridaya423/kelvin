@@ -7,12 +7,10 @@ pub fn fixed(value: f64, precision: usize) -> String {
     format!("{value:.precision$}")
 }
 
-/// `%f`, `{:f}`: six decimals.
 pub fn f6(value: f64) -> String {
     format!("{value:.6}")
 }
 
-/// `%g` with the given precision, as C `printf` writes it.
 pub fn general(value: f64, precision: usize) -> String {
     let precision = precision.max(1);
     if value == 0.0 {
@@ -35,7 +33,6 @@ pub fn general(value: f64, precision: usize) -> String {
     }
 }
 
-/// `fmt::format( "{}" )` of a double: the shortest round-trip digits, in exponent form below 1e-4 and from 1e16.
 pub fn shortest(value: f64) -> String {
     let scientific = format!("{value:e}");
     let (mantissa, exponent) = scientific.split_once('e').expect("exponent form");

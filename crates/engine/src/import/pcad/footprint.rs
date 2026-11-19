@@ -12,7 +12,6 @@ use super::common::*;
 use super::items::*;
 use super::pad::PcadPad;
 
-/// `PCAD_FOOTPRINT`.
 #[derive(Debug, Clone)]
 pub struct PcadFootprint {
     pub base: Base,
@@ -23,8 +22,6 @@ pub struct PcadFootprint {
     pub pat_graph_ref_name: String,
 }
 
-/// `FindModulePatternDefName`: the `patternDef` (or `patternDefExtended`) of `library` that `name` names. The names
-/// last read carry over to siblings without them, as in KiCad.
 pub fn find_module_pattern_def_name(ctx: &Ctx, library: usize, name: &str) -> Option<usize> {
     let doc = ctx.doc;
     let (mut prop_value1, mut prop_value2) = (String::new(), String::new());
@@ -54,7 +51,6 @@ pub fn find_module_pattern_def_name(ctx: &Ctx, library: usize, name: &str) -> Op
     None
 }
 
-/// `FindPatternMultilayerSection`: the `multiLayer` section of a pattern, or of the pattern that a `compDef` names.
 fn find_pattern_multilayer_section(ctx: &Ctx, node: usize, pat_graph_ref_name: &mut String) -> Option<usize> {
     let doc = ctx.doc;
     let mut prop_value = String::new();
@@ -103,8 +99,6 @@ fn has_line(lines: &[(i32, i32, i32, i32)], line: &PcadLine) -> bool {
     lines.contains(&(line.base.position_x, line.base.position_y, line.to_x, line.to_y))
 }
 
-/// `PCAD_FOOTPRINT::DoLayerContentsObjects` for the `layerContents` node `node`. `board_outline` is the outline of
-/// the object that runs it (the board's for the board, empty for a footprint); `name` is the footprint's name text.
 pub fn do_layer_contents_objects(
     ctx: &Ctx,
     node: usize,
@@ -226,7 +220,6 @@ impl PcadFootprint {
         PcadFootprint { base, value: TextValue::default(), items: Vec::new(), mirror: false, comp_ref: String::new(), pat_graph_ref_name: String::new() }
     }
 
-    /// `PCAD_FOOTPRINT::SetName`: the pads numbered `pin` take the name `name`.
     pub fn set_name(&mut self, pin: &str, name: &str) {
         let mut num = 0;
         to_long(pin, &mut num);
@@ -239,7 +232,6 @@ impl PcadFootprint {
         }
     }
 
-    /// The `padNum` and name pairs of a pin map.
     pub fn map_pins(&mut self, ctx: &Ctx, pin_map: usize, prop_value: &mut String) {
         let doc = ctx.doc;
         let mut at = doc.children(pin_map);
@@ -257,7 +249,6 @@ impl PcadFootprint {
         }
     }
 
-    /// `PCAD_FOOTPRINT::Parse` of a pattern definition.
     pub fn parse(&mut self, ctx: &Ctx, node: usize) -> R<()> {
         let doc = ctx.doc;
         let mut prop_value = String::new();
@@ -294,7 +285,6 @@ impl PcadFootprint {
         Ok(())
     }
 
-    /// `PCAD_FOOTPRINT::Flip`.
     pub fn flip(&mut self, board: &Board) {
         if self.mirror {
             self.base.rotation = -self.base.rotation;
@@ -306,7 +296,6 @@ impl PcadFootprint {
         }
     }
 
-    /// `PCAD_FOOTPRINT::AddToBoard`.
     pub fn add_to_board(&mut self, board: &mut Board) {
         let rotation = self.base.rotation;
         for value in [&mut self.base.name, &mut self.value] {

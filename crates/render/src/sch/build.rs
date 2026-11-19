@@ -24,7 +24,6 @@ use super::textboxes::{text_box_view_layers, TABLE_LAYERS};
 use super::context::Owner;
 use super::symbols::SYMBOL_LAYERS;
 
-/// `SCH_LAYER_ORDER`: the first layer draws on top.
 pub const SCH_LAYER_ORDER: [i32; 39] = [
     LAYER_GP_OVERLAY,
     LAYER_SELECT_OVERLAY,
@@ -67,11 +66,8 @@ pub const SCH_LAYER_ORDER: [i32; 39] = [
     LAYER_DRAWINGSHEET,
 ];
 
-/// `SCH_DRAW_PANEL::setDefaultLayerDeps`: these layers render to the overlay target, which composites above the
-/// cached and non-cached targets whatever their order.
 const OVERLAY_LAYERS: [i32; 5] = [LAYER_GP_OVERLAY, LAYER_SELECT_OVERLAY, LAYER_OP_VOLTAGES, LAYER_OP_CURRENTS, LAYER_SELECTION_SHADOWS];
 
-/// The scene handles of one schematic item.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ItemHandles {
     pub uuid: Kiid,
@@ -80,23 +76,16 @@ pub struct ItemHandles {
 
 pub struct SheetScene {
     pub scene: Scene,
-    /// One entry per screen item, in screen order.
     pub items: Vec<ItemHandles>,
-    /// One entry per `Connectivity::markers` entry.
     pub markers: Vec<ItemHandles>,
     pub drawing_sheet: Vec<Handle>,
-    /// The page size in schematic internal units.
     pub page_size: V2,
-    /// The item primitives on KiCad's background layers, which `getRenderColor` does not brighten for a selected item.
     pub backgrounds: HashSet<Handle>,
     pub bounds: Option<(V2, V2)>,
 }
 
 pub const DRAWING_SHEET_ITEM: usize = usize::MAX;
 
-/// The order in which scene layers are created: bottom first, overlay layers last. A layer outside `SCH_LAYER_ORDER`
-/// keeps its layer number as its rendering order, which is deeper than every ordered layer: the net colour highlight
-/// draws under everything, and the group frame, whose layer number is greater, under that.
 fn draw_order() -> Vec<i32> {
     let mut cached = vec![LAYER_SCHEMATIC_ANCHOR, LAYER_NET_COLOR_HIGHLIGHT];
     cached.extend(SCH_LAYER_ORDER.iter().rev().copied().filter(|l| !OVERLAY_LAYERS.contains(l)));
@@ -104,7 +93,6 @@ fn draw_order() -> Vec<i32> {
     cached
 }
 
-/// The scene of the sheet that `sheet` names, with the drawing sheet.
 pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, schematic: &SchematicSettings, conn: &Connectivity) -> SheetScene {
     let dangling = Dangling::compute(sheet);
     let painter = Painter { settings, schematic, conn, sheet, dangling: &dangling };
@@ -169,7 +157,6 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
 }
 
 impl Painter<'_> {
-    /// `ViewGetLayers` of each item type.
     pub fn view_layers(&self, item: &SchItem) -> Vec<i32> {
         match item {
             SchItem::Line(line) => {
@@ -225,7 +212,6 @@ impl Painter<'_> {
     }
 }
 
-/// `PSLIKE_PLOTTER::SetColor` in black and white: every colour other than opaque white plots opaque black.
 fn plotted_color(settings: &SchRenderSettings, color: [f32; 4]) -> [f32; 4] {
     if settings.plotter_black_and_white && color != [1.0; 4] { [0.0, 0.0, 0.0, 1.0] } else { color }
 }

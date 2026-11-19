@@ -15,10 +15,8 @@ use super::pcm_data::{Contact, InstallationEntry, Package, PackageRuntime, Packa
 use super::platform::user_document_path;
 use super::zip;
 
-/// `PCM_PACKAGE_DIRECTORIES`.
 pub const PACKAGE_DIRECTORIES: [&str; 8] = ["plugins", "footprints", "3dmodels", "symbols", "resources", "colors", "templates", "scripts"];
 
-/// `GetMajorMinorPatchTuple` of KiCad 10.0.8.
 pub const KICAD_VERSION: (i32, i32, i32) = (10, 0, 8);
 
 const DEFAULT_DOWNLOAD_MEM_LIMIT: u64 = 10 * 1024 * 1024;
@@ -65,7 +63,6 @@ impl fmt::Display for PcmError {
 
 impl std::error::Error for PcmError {}
 
-/// `wxAtoi`: the leading decimal number, or 0.
 fn atoi(text: &str) -> i32 {
     let text = text.trim_start();
     let (sign, digits) = match text.strip_prefix('-') {
@@ -94,7 +91,6 @@ pub fn platform() -> &'static str {
     }
 }
 
-/// `PLUGIN_CONTENT_MANAGER::PreparePackage`: version tuples, compatibility, and versions newest first.
 pub fn prepare_package(package: &mut Package) {
     for version in &mut package.versions {
         let (major, minor, patch) = parse_version_tuple(&version.version, 0);
@@ -113,7 +109,6 @@ pub fn prepare_package(package: &mut Package) {
     package.versions.sort_by(|a, b| b.parsed_version.cmp(&a.parsed_version));
 }
 
-/// `PLUGIN_CONTENT_MANAGER::GetPackageSearchRank`.
 pub fn search_rank(package: &Package, search: &str) -> i32 {
     let lower = search.to_lowercase();
     let terms: Vec<&str> = lower.split(' ').filter(|t| !t.is_empty()).collect();
@@ -146,13 +141,10 @@ pub fn search_rank(package: &Package, search: &str) -> i32 {
     rank
 }
 
-/// The first 16 hex digits of the SHA-256 of the repository URL, as `SetRepositoryList` names a repository.
 pub fn repository_id(url: &str) -> String {
     sha256_hex(url.as_bytes())[..16].to_string()
 }
 
-/// `KICAD_CURL_EASY` for the URLs a repository on disk uses: `file://` URLs and plain paths. Kelvin has no network
-/// client yet.
 pub fn download(url: &str, limit: u64) -> Result<Vec<u8>, PcmError> {
     let path = match url.strip_prefix("file://") {
         Some(rest) => PathBuf::from(rest.strip_prefix('/').filter(|r| cfg!(windows) && r.as_bytes().get(1) == Some(&b':')).unwrap_or(rest)),
@@ -170,7 +162,6 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// `PATHS::GetUserCachePath`: `KICAD_CACHE_HOME` or the platform's cache folder, then `kicad/10.0`.
 pub fn user_cache_path() -> Option<PathBuf> {
     let base = match std::env::var_os("KICAD_CACHE_HOME").filter(|v| !v.is_empty()) {
         Some(dir) => PathBuf::from(dir),
@@ -181,7 +172,6 @@ pub fn user_cache_path() -> Option<PathBuf> {
     Some(base.join("kicad").join("10.0"))
 }
 
-/// `PLUGIN_CONTENT_MANAGER::ReadEnvVar`: `KICAD10_3RD_PARTY`, else `<documents>/KiCad/10.0/3rdparty`.
 pub fn third_party_path(environment: &Environment) -> Option<PathBuf> {
     match environment.get(&versioned_env_var_name("3RD_PARTY")) {
         Some(dir) => Some(PathBuf::from(dir)),
@@ -194,7 +184,6 @@ pub struct ContentManager {
     pub settings_dir: PathBuf,
     pub cache_dir: PathBuf,
     pub installed: BTreeMap<String, InstallationEntry>,
-    /// `(id, name, url)` of each repository, as `SetRepositoryList` keeps them.
     pub repositories: Vec<(String, String, String)>,
     cache: HashMap<String, Repository>,
 }
@@ -243,8 +232,6 @@ fn fallback_entry(dir_name: &str, identifier: String, modified: u64) -> Installa
 }
 
 impl ContentManager {
-    /// The `PLUGIN_CONTENT_MANAGER` constructor: `installed_packages.json`, then the package folders that it does
-    /// not list.
     pub fn new(third_party: PathBuf, settings_dir: PathBuf, cache_dir: PathBuf) -> (ContentManager, Vec<Report>) {
         let mut reports = Vec::new();
         let mut installed = BTreeMap::new();
@@ -280,7 +267,6 @@ impl ContentManager {
         self.cache_dir.join("pcm").join(id)
     }
 
-    /// `PLUGIN_CONTENT_MANAGER::SetRepositoryList`: caches of repositories that leave the list are removed.
     pub fn set_repository_list(&mut self, repositories: &[(String, String)]) {
         let dropped: Vec<String> = self.repositories.iter().filter(|(_, name, _)| !repositories.iter().any(|(n, _)| n == name)).map(|(id, ..)| id.clone()).collect();
         for id in dropped {
@@ -295,7 +281,6 @@ impl ContentManager {
         let _ = std::fs::remove_dir_all(self.repository_cache_dir(id));
     }
 
-    /// `PLUGIN_CONTENT_MANAGER::FetchRepository`.
     pub fn fetch_repository(url: &str) -> Result<Repository, PcmError> {
         let bytes = download(url, 20480)?;
         let js: Value = serde_json::from_slice(&bytes).map_err(|e| PcmError::Parse(e.to_string()))?;
@@ -314,8 +299,6 @@ impl ContentManager {
         serde_json::from_value(js.get("packages").cloned().unwrap_or(Value::Null)).map_err(|e| PcmError::Parse(format!("Unable to parse packages metadata:\n\n{e}")))
     }
 
-    /// `PLUGIN_CONTENT_MANAGER::CacheRepository`: the repository file, then the packages from the local cache when
-    /// its timestamp is current, else from the repository, then the resources file.
     pub fn cache_repository(&mut self, id: &str) -> Result<Vec<Report>, PcmError> {
         if self.cache.contains_key(id) {
             return Ok(Vec::new());
@@ -383,7 +366,6 @@ impl ContentManager {
         self.cache.get(id)
     }
 
-    /// `PLUGIN_CONTENT_MANAGER::updateInstalledPackagesMetadata`.
     fn update_installed_packages_metadata(&mut self, id: &str) {
         let Some(repository) = self.cache.get(id) else { return };
         for entry in self.installed.values_mut().filter(|e| e.repository_id == id) {
@@ -399,15 +381,12 @@ impl ContentManager {
         }
     }
 
-    /// `PLUGIN_CONTENT_MANAGER::GetPackageUpdateVersion`: the newest compatible version at the installed version's
-    /// stability or a more stable one.
     pub fn package_update_version(&self, package: &Package) -> Option<String> {
         let entry = self.installed.get(&package.identifier)?;
         let installed = entry.package.versions.iter().find(|v| v.version == entry.current_version)?;
         package.versions.iter().find(|v| v.compatible && installed.status as u8 >= v.status as u8 && installed.parsed_version < v.parsed_version).map(|v| v.version.clone())
     }
 
-    /// `PLUGIN_CONTENT_MANAGER::GetPackageState`.
     pub fn package_state(&mut self, repository_id: &str, package_id: &str) -> PackageState {
         let installed = self.installed.contains_key(package_id);
         let fallback = if installed { PackageState::Installed } else { PackageState::Unavailable };
@@ -421,8 +400,6 @@ impl ContentManager {
         if package.versions.iter().any(|v| v.compatible) { PackageState::Available } else { PackageState::Unavailable }
     }
 
-    /// `PLUGIN_CONTENT_MANAGER::MarkInstalled`. True when the package needs the API server, which KiCad then offers to
-    /// turn on.
     pub fn mark_installed(&mut self, package: &Package, version: &str, repository_id: &str) -> bool {
         let pinned = self.installed.remove(&package.identifier).is_some_and(|e| e.pinned);
         let repository_name = if repository_id.is_empty() {
@@ -453,22 +430,18 @@ impl ContentManager {
         }
     }
 
-    /// `PLUGIN_CONTENT_MANAGER::GetInstalledPackages`: by install time, then by identifier.
     pub fn installed_packages(&self) -> Vec<&InstallationEntry> {
         let mut list: Vec<&InstallationEntry> = self.installed.values().collect();
         list.sort_by(|a, b| a.install_timestamp.cmp(&b.install_timestamp).then_with(|| a.package.identifier.cmp(&b.package.identifier)));
         list
     }
 
-    /// `PLUGIN_CONTENT_MANAGER::SaveInstalledPackages`.
     pub fn save_installed_packages(&self) -> std::io::Result<()> {
         let packages: Vec<&InstallationEntry> = self.installed.values().collect();
         std::fs::create_dir_all(&self.settings_dir)?;
         std::fs::write(self.settings_dir.join("installed_packages.json"), format!("{}\n", dump(&serde_json::json!({ "packages": packages }))))
     }
 
-    /// `PCM_TASK_MANAGER::extract`: each entry under a package folder goes to `<3rdparty>/<folder>/<id>/…`, with the
-    /// dots of the identifier made underscores.
     pub fn extract(&self, archive: &[u8], package_id: &str) -> Result<(), PcmError> {
         let entries = zip::entries(archive).map_err(|_| PcmError::Extract)?;
         let clean_id = package_id.replace('.', "_");
@@ -490,8 +463,6 @@ impl ContentManager {
         Ok(())
     }
 
-    /// `PCM_TASK_MANAGER::deletePackageDirectories`: the package's folders, except the files that `keep` matches by
-    /// their path below the third-party folder.
     pub fn delete_package_directories(&self, package_id: &str, keep: &[Regex]) -> Vec<Report> {
         let clean_id = package_id.replace('.', "_");
         let mut reports = Vec::new();
@@ -527,8 +498,6 @@ impl ContentManager {
         reports
     }
 
-    /// `PCM_TASK_MANAGER::installDownloadedPackage` without the download: the hash check, the old version's removal
-    /// on an update, the extraction, and the record.
     pub fn install_archive(&mut self, package: &Package, version: &str, repository_id: &str, archive: &[u8], update: bool) -> Result<Vec<Report>, PcmError> {
         let Some(pkgver) = package.versions.iter().find(|v| v.version == version) else {
             return Err(PcmError::Metadata(format!("Version {version} of package {} not found!", package.identifier)));
@@ -557,7 +526,6 @@ impl ContentManager {
         Ok(reports)
     }
 
-    /// `PCM_TASK_MANAGER::DownloadAndInstall` for a package of a cached repository.
     pub fn download_and_install(&mut self, repository_id: &str, package_id: &str, version: &str, update: bool) -> Result<Vec<Report>, PcmError> {
         self.cache_repository(repository_id)?;
         let package = self
@@ -572,8 +540,6 @@ impl ContentManager {
         self.install_archive(&package, version, repository_id, &archive, update)
     }
 
-    /// `PCM_TASK_MANAGER::InstallFromFile` without the questions: `metadata.json` must hold one version. Returns the
-    /// package and whether it replaced an installed one.
     pub fn install_from_file(&mut self, archive: &[u8]) -> Result<(Package, bool, Vec<Report>), PcmError> {
         let entries = zip::entries(archive).map_err(|_| PcmError::Metadata("Invalid archive file format.".into()))?;
         let metadata = entries
@@ -605,7 +571,6 @@ impl ContentManager {
         Ok((package, update, reports))
     }
 
-    /// `PCM_TASK_MANAGER::Uninstall`.
     pub fn uninstall(&mut self, package_id: &str) -> Vec<Report> {
         let name = self.installed.get(package_id).map_or_else(|| package_id.to_string(), |e| e.package.name.clone());
         let mut reports = self.delete_package_directories(package_id, &[]);
@@ -627,12 +592,10 @@ fn collect(dir: &Path, files: &mut Vec<String>, dirs: &mut Vec<String>) {
     }
 }
 
-/// `compile_keep_on_update_regex`: the package's and the version's patterns; an invalid one is left out.
 pub fn keep_on_update(package: &Package, version: &PackageVersion) -> Vec<Regex> {
     package.keep_on_update.iter().chain(&version.keep_on_update).filter_map(|re| Regex::new(re).ok()).collect()
 }
 
-/// `WX_FILENAME::SplitArchiveEntryName`: the entry's parts, or `None` when the entry could land outside the folder.
 pub fn split_archive_entry_name(name: &str) -> Option<Vec<String>> {
     if name.is_empty() || name.contains('\0') {
         return None;

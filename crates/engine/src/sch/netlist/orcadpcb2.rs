@@ -7,7 +7,6 @@ use super::Netlist;
 const NETLIST_HEAD_STRING: &str = "EESchema Netlist Version 1.1";
 
 impl Netlist<'_> {
-    /// `NETLIST_EXPORTER_ORCADPCB2::WriteNetlist`.
     pub fn write_orcadpcb2(&self) -> String {
         let d = self.design;
         let mut out = format!("( {{ {NETLIST_HEAD_STRING} created  {} }}\n", self.date);

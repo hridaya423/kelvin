@@ -15,20 +15,14 @@ use crate::router::pns_via::{PadDrillPostMachiningMode, UnconnectedLayerMode, Vi
 
 use super::{net_code, KicadIface};
 
-/// One change of a router commit, in the order `BOARD_COMMIT` stages it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BoardChange {
-    /// `createBoardItem` and `m_commit->Add`. `group` is the group or generator that the item joins.
     Add { item: BoardTrack, group: Option<Kiid> },
-    /// `m_commit->Remove( parent )`.
     Remove(Kiid),
-    /// `modifyBoardItem`: the board item with the router item's geometry.
     Modify(BoardTrack),
-    /// The footprint move of `Commit` from the pad offsets of a component drag.
     MoveFootprint { uuid: Kiid, offset: V2 },
 }
 
-/// `m_commit` and `m_fpOffsets` between two `Commit` calls, and the commits that `Commit` closed.
 #[derive(Default)]
 pub struct BoardChanges {
     pending: Vec<BoardChange>,
@@ -36,15 +30,12 @@ pub struct BoardChanges {
     pub(super) committed: Vec<Vec<BoardChange>>,
 }
 
-/// The board items that one `Commit` of `PNS_KICAD_IFACE_GENERATOR` closed: `GENERATOR_PNS_CHANGES`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GeneratorChangeSet {
     pub added: Vec<Kiid>,
     pub removed: Vec<Kiid>,
 }
 
-/// `PNS_KICAD_IFACE_GENERATOR`'s `m_changes` and `m_createdItems`: the change sets, the last one open, and every
-/// board item that the session made, by uuid.
 #[derive(Debug, PartialEq)]
 pub struct GeneratorChanges {
     pub sets: Vec<GeneratorChangeSet>,
@@ -101,7 +92,6 @@ impl KicadIface<'_> {
         PcbLayerId(super::board_layer_from_pns(self.copper_layer_count(), pns_layer))
     }
 
-    /// `GetParentGroup` of a board item: the group or generator that lists it.
     fn parent_group(&self, uuid: Kiid) -> Option<Kiid> {
         let groups = self.board.groups.iter().map(|g| (g.uuid, &g.members));
         let generators = self.board.generators.iter().map(|g| (g.uuid, &g.members));
@@ -119,7 +109,6 @@ impl KicadIface<'_> {
         net_code(item.net()).max(0)
     }
 
-    /// The via setters that `createBoardItem` and `modifyBoardItem` call, in their order.
     fn apply_via(&self, board_via: &mut PcbVia, via: &Via) {
         let copper_count = self.copper_layer_count();
         board_via.pos = via.pos;
@@ -170,7 +159,6 @@ impl KicadIface<'_> {
         }
     }
 
-    /// `createBoardItem`: the new board item, or `None` for a pad, whose position goes to the footprint move.
     fn create_board_item(&self, item: ItemRef<'_>) -> Option<BoardTrack> {
         let mut new_item = match item.kind() {
             ARC_T => {
@@ -213,7 +201,6 @@ impl KicadIface<'_> {
         Some(new_item)
     }
 
-    /// The parent of a router item that stands for the board track: what `AddItem` gives the item it made a track for.
     pub fn track_parent(&self, new_item: &BoardTrack) -> BoardItemRef {
         match new_item {
             BoardTrack::Track(track) => {
@@ -226,7 +213,6 @@ impl KicadIface<'_> {
         }
     }
 
-    /// `PNS_KICAD_IFACE::AddItem`, or `PNS_KICAD_IFACE_GENERATOR::AddItem`, which keeps the item out of the commit.
     pub(super) fn record_add(&self, item: ItemRef<'_>) -> Option<BoardItemRef> {
         let new_item = self.create_board_item(item)?;
         let parent = self.track_parent(&new_item);
@@ -242,7 +228,6 @@ impl KicadIface<'_> {
         Some(parent)
     }
 
-    /// `PNS_KICAD_IFACE::RemoveItem`.
     pub(super) fn record_remove(&self, item: ItemRef<'_>) {
         let Some(parent) = item.parent() else { return };
         if item.kind() == SOLID_T && matches!(self.board_id(parent.uuid), Some(BoardId::Pad { .. })) {
@@ -258,7 +243,6 @@ impl KicadIface<'_> {
         self.changes.borrow_mut().pending.push(BoardChange::Remove(parent.uuid));
     }
 
-    /// `PNS_KICAD_IFACE::UpdateItem`, which is `modifyBoardItem`.
     pub(super) fn record_update(&self, item: ItemRef<'_>) {
         let Some(parent) = item.parent() else { return };
         let modified = match (item.kind(), self.board_track(parent.uuid)) {
@@ -290,7 +274,6 @@ impl KicadIface<'_> {
         self.changes.borrow_mut().pending.push(BoardChange::Modify(modified));
     }
 
-    /// `PNS_KICAD_IFACE::Commit`: the footprint moves of the pad offsets, then the staged changes.
     pub(super) fn record_commit(&self) {
         if let Some(generator) = &self.generator {
             generator.borrow_mut().sets.push(GeneratorChangeSet::default());

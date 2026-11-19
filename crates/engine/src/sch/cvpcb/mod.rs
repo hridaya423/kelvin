@@ -7,7 +7,6 @@ pub mod footprints;
 pub mod netlist;
 pub mod pattern_match;
 
-/// `LIB_ID` of a footprint: the library nickname and the footprint name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LibId {
     pub library: String,
@@ -17,8 +16,6 @@ pub struct LibId {
 const ILLEGAL: [char; 8] = [':', '\t', '\n', '\r', '\\', '<', '>', '"'];
 
 impl LibId {
-    /// `LIB_ID::Parse`: with `fix`, the illegal characters of the item name become underscores; without it, the byte
-    /// offset of the first illegal character is the error. An illegal character in the nickname is an error.
     pub fn parse(text: &str, fix: bool) -> Result<LibId, usize> {
         let (library, item) = text.split_once(':').map_or(("", text), |(library, item)| (library, item));
         if let Some(at) = library.chars().position(|c| ILLEGAL.contains(&c)) {

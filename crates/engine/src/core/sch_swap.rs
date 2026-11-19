@@ -29,7 +29,6 @@ pub(super) const ITEM_SWAP: CommandDef = CommandDef {
     run: item_swap,
 };
 
-/// `SCH_EDIT_TOOL::SwappableItems`, without the fields, which are not addressable items.
 fn swappable(item: &SchItem) -> bool {
     matches!(
         item,
@@ -55,7 +54,6 @@ fn set_position(item: &mut SchItem, position_to: V2) {
     sch_item::move_item(item, delta);
 }
 
-/// `SPIN_STYLE::CCWRotationsTo`, with KiCad's numbering of the spin styles.
 fn ccw_rotations_to(from: SpinStyle, to: SpinStyle) -> u32 {
     let number = |spin: SpinStyle| match spin {
         SpinStyle::Left => 0,
@@ -75,7 +73,6 @@ fn field_parent(label: &Label) -> FieldParent {
     if label.kind == LabelKind::Global { FieldParent::GlobalLabel } else { FieldParent::Label }
 }
 
-/// `swapFieldPositionsWithMatching`.
 fn swap_field_positions_with_matching(a: &mut Label, b: &mut Label, fallback_rotations_ccw: u32) {
     let (a_parent, b_parent) = (field_parent(a), field_parent(b));
     let (a_position, b_position) = (a.text.pos, b.text.pos);
@@ -144,7 +141,6 @@ fn swap_items(work: &mut Work, a_id: Kiid, b_id: Kiid) {
     work.put(b);
 }
 
-/// The sheet pin branch of `Swap`: the sides first, then `SetPosition`, which is `ConstrainOnEdge`.
 fn swap_sheet_pins(work: &mut Work, sheet_id: Kiid, a_id: Kiid, b_id: Kiid) {
     let Some(SchItem::Sheet(mut sheet)) = work.get(sheet_id) else { return };
     let (Some(a), Some(b)) = (sheet.pins.iter().position(|pin| pin.uuid == a_id), sheet.pins.iter().position(|pin| pin.uuid == b_id)) else {

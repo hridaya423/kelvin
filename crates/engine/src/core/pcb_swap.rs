@@ -36,7 +36,6 @@ pub(super) const SWAP: CommandDef = CommandDef {
     run: swap,
 };
 
-/// `GetPosition`: an arc track's is its centre, a group's the centre of its box.
 pub(super) fn position(design: &Design, id: Kiid) -> Result<V2, CommandError> {
     let items = top_items(design);
     let item = items.get(&id).copied().ok_or(CommandError::UnknownItem(id))?;
@@ -49,8 +48,6 @@ pub(super) fn position(design: &Design, id: Kiid) -> Result<V2, CommandError> {
     position.ok_or_else(|| CommandError::Refused(format!("the position of {} {id} is not ported", item.kind())))
 }
 
-/// `SetPosition` of the item itself: a track takes the position as its start, a dimension too, a zone stays, and
-/// every other kind moves by `delta`.
 fn place(item: &mut BoardItem, pos: V2, delta: V2) {
     match item {
         BoardItem::Track(BoardTrack::Track(track)) => track.start = pos,
@@ -60,7 +57,6 @@ fn place(item: &mut BoardItem, pos: V2, delta: V2) {
     }
 }
 
-/// `SetPosition`; a group moves its members.
 pub(super) fn set_position(commit: &mut Commit, id: Kiid, pos: V2) -> Result<(), CommandError> {
     let delta = pos - position(commit.design(), id)?;
     for (doc, member) in commit.expand_groups(&[id])? {
@@ -73,7 +69,6 @@ pub(super) fn set_position(commit: &mut Commit, id: Kiid, pos: V2) -> Result<(),
     Ok(())
 }
 
-/// Whether KiCad's `Type()` of the two items is the same.
 fn same_type(a: BoardRef, b: BoardRef) -> bool {
     match (a, b) {
         (BoardRef::Drawing(a), BoardRef::Drawing(b)) => a.kicad_type() == b.kicad_type(),
@@ -96,7 +91,6 @@ fn modify_board(commit: &mut Commit, id: Kiid, change: impl FnOnce(&mut BoardIte
     })
 }
 
-/// One step of `EDIT_TOOL::Swap` for the pair `a`, `b`.
 fn swap_pair(commit: &mut Commit, context: &FlipContext, a: Kiid, b: Kiid) -> Result<(), CommandError> {
     let (a_pos, b_pos) = (position(commit.design(), a)?, position(commit.design(), b)?);
     set_position(commit, a, b_pos)?;
@@ -137,7 +131,6 @@ fn swap_pair(commit: &mut Commit, context: &FlipContext, a: Kiid, b: Kiid) -> Re
     set_property(commit, context, b, "Layer", &a_layer)
 }
 
-/// `EDIT_TOOL::Swap` with the selection of `RequestSelection`.
 fn swap(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let design = commit.design();
     let mut ids = hierarchy(design, args.ids("ids"), Children::PromotePads)?;

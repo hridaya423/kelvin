@@ -34,7 +34,6 @@ use super::sch_loader::{ItemRef, SchLoader, Sev, Slot};
 
 pub const DEFAULT_TEXT_SIZE: f64 = 50.0;
 
-/// `EDA_TEXT::SetBold` for the stroke font, which every text of an imported schematic has.
 pub fn set_bold(text: &mut EdaText, bold: bool) {
     if text.bold != bold && bold {
         text.thickness = pen_size_for_bold(text.size.x.min(text.size.y));
@@ -42,7 +41,6 @@ pub fn set_bold(text: &mut EdaText, bold: bool) {
     text.bold = bold;
 }
 
-/// `wxString::BeforeLast`: the empty string when the character is absent.
 pub fn before_last(text: &str, separator: char) -> String {
     text.rfind(separator).map(|at| text[..at].to_string()).unwrap_or_default()
 }
@@ -51,7 +49,6 @@ pub fn sch_lib_id(id: &crate::pcb::footprint::LibId) -> LibId {
     LibId { lib_nickname: id.library.clone(), item_name: id.item.clone() }
 }
 
-/// `LIB_SYMBOL::SetDescription`.
 pub fn set_lib_description(symbol: &mut LibSymbol, text: &str) {
     symbol.field_mut(FieldId::Description).expect("a library symbol has a description field").set_text(text);
 }
@@ -61,14 +58,12 @@ fn square(size: i32) -> V2 {
 }
 
 impl SchLoader<'_> {
-    /// The font that an element names, when the sheet has one: `fontId > 0 && fontId <= m_altiumSheet->fonts.size()`.
     pub fn sheet_font(&self, font_id: i32) -> Option<AschSheetFont> {
         let sheet = self.altium_sheet.as_ref()?;
         let index = usize::try_from(font_id).ok().filter(|&id| id > 0 && id <= sheet.fonts.len())?;
         Some(sheet.fonts[index - 1].clone())
     }
 
-    /// `textItem->SetTextSize( { font.Size / 2, font.Size / 2 } )`, then bold and italic, which must follow the size.
     pub fn apply_sheet_font(text: &mut EdaText, font: &AschSheetFont) {
         text.set_text_size(square(font.size / 2), true);
         set_bold(text, font.bold);
@@ -80,7 +75,6 @@ impl SchLoader<'_> {
         if name.is_empty() { "root".to_string() } else { name }
     }
 
-    /// `getLibName`.
     pub fn get_lib_name(&mut self) -> String {
         if self.lib_name.is_empty() {
             let mut name = self.project_name.clone();
@@ -101,7 +95,6 @@ impl SchLoader<'_> {
         self.lib_name.clone()
     }
 
-    /// `ParseComponent`.
     pub fn parse_component(&mut self, index: i32, props: &Props) {
         let sheet_name = self.sheet_name_or_root();
         let elem = AschSymbol::new(props);
@@ -175,13 +168,11 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParseTemplate`.
     pub fn parse_template(&mut self, index: i32, props: &Props) {
         let template = AschTemplate::new(props);
         self.templates.entry(index).or_insert(template);
     }
 
-    /// `ParsePin`.
     pub fn parse_pin(&mut self, props: &Props, symbols: &mut Vec<LibSymbol>) {
         let elem = AschPin::new(props);
         let Some(target) = self.resolve_lib_target(symbols, &elem.owner, "Pin") else { return };
@@ -265,7 +256,6 @@ impl SchLoader<'_> {
         self.lib_mut(symbols, &target).items.push(LibItem::Pin(pin));
     }
 
-    /// `ParseLabel`.
     pub fn parse_label(&mut self, props: &Props, symbols: &mut Vec<LibSymbol>, font_sizes: &[i32]) {
         let elem = AschLabel::new(props);
         if symbols.is_empty() && self.should_put_item_on_sheet(elem.owner.ownerindex) {
@@ -315,7 +305,6 @@ impl SchLoader<'_> {
         self.lib_mut(symbols, &target).items.push(LibItem::Text(item));
     }
 
-    /// `ParseTextFrame`.
     pub fn parse_text_frame(&mut self, props: &Props, symbols: &mut Vec<LibSymbol>, font_sizes: &[i32]) {
         let elem = AschTextFrame::new(props);
         if symbols.is_empty() && self.should_put_item_on_sheet(elem.owner.ownerindex) {
@@ -325,7 +314,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParseNote`.
     pub fn parse_note(&mut self, props: &Props) {
         let elem = AschNote::new(props);
         self.add_text_box(&elem.frame);
@@ -339,7 +327,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `AddTextBox`.
     pub fn add_text_box(&mut self, elem: &AschTextFrame) {
         let mut text_box = TextBox::new(TextBoxLayer::Notes, Kiid::random());
         text_box.start = elem.top_right + self.sheet_offset;
@@ -357,7 +344,6 @@ impl SchLoader<'_> {
         self.append(SchItem::TextBox(text_box));
     }
 
-    /// `AddLibTextBox`.
     pub fn add_lib_text_box(&mut self, elem: &AschTextFrame, symbols: &mut Vec<LibSymbol>, font_sizes: &[i32]) {
         let Some(target) = self.resolve_lib_target(symbols, &elem.owner, "Label") else { return };
         let mut text_box = TextBox::new(TextBoxLayer::Device, Kiid::random());
@@ -389,7 +375,6 @@ impl SchLoader<'_> {
         self.lib_mut(symbols, &target).items.push(LibItem::TextBox(text_box));
     }
 
-    /// `ParseDesignator`.
     pub fn parse_designator(&mut self, props: &Props) {
         let elem = AschDesignator::new(props);
         let owner = elem.owner.ownerindex;
@@ -414,7 +399,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParseLibDesignator`.
     pub fn parse_lib_designator(&mut self, props: &Props, symbols: &mut [LibSymbol], font_sizes: &[i32]) {
         let elem = AschDesignator::new(props);
         for symbol in symbols {
@@ -429,7 +413,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParseParameter`.
     pub fn parse_parameter(&mut self, props: &Props) {
         let elem = AschParameter::new(props);
         let overrides: BTreeMap<String, String> =
@@ -493,7 +476,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParseLibParameter`.
     pub fn parse_lib_parameter(&mut self, props: &Props, symbols: &mut [LibSymbol], font_sizes: &[i32]) {
         let elem = AschParameter::new(props);
         if elem.owner.ownerpartid != 1 && elem.owner.ownerpartid != -1 {
@@ -541,7 +523,6 @@ impl SchLoader<'_> {
         }
     }
 
-    /// `ParseImplementation`.
     pub fn parse_implementation(&mut self, props: &Props, symbols: &mut [LibSymbol]) {
         let elem = AschImplementation::new(props);
         if elem.model_type != "PCBLIB" {

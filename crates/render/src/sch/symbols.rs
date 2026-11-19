@@ -28,7 +28,6 @@ use super::shapes::{mirror_shape, move_shape, rotate_shape_ccw, shape_bounding_b
 use super::text::{is_fields_layer, text_box, text_item, FieldOwner, TextDraw, TextKind};
 use super::textboxes::text_box_view_layers;
 
-/// `SYMBOL::ViewGetLayers` for a schematic symbol.
 pub const SYMBOL_LAYERS: [i32; 10] = [
     LAYER_DANGLING,
     LAYER_OP_CURRENTS,
@@ -42,7 +41,6 @@ pub const SYMBOL_LAYERS: [i32; 10] = [
     LAYER_SELECTION_SHADOWS,
 ];
 
-/// `symbols_orientations_list`: rotations, mirror about the x axis, mirror about the y axis.
 fn orient_mirror(orientation: i32) -> (u32, bool, bool) {
     use kelvin_engine::sch::symbol::{SYM_MIRROR_X as MX, SYM_MIRROR_Y as MY, SYM_ORIENT_0 as O0, SYM_ORIENT_180 as O180, SYM_ORIENT_270 as O270, SYM_ORIENT_90 as O90};
     const LIST: [(i32, u32, bool, bool); 12] = [
@@ -62,7 +60,6 @@ fn orient_mirror(orientation: i32) -> (u32, bool, bool) {
     LIST.iter().find(|e| e.0 == orientation).map_or((0, false, false), |e| (e.1, e.2, e.3))
 }
 
-/// An item of the oriented and moved copy of a library symbol.
 enum Placed {
     Shape(Shape),
     Text(Text),
@@ -90,7 +87,6 @@ impl Placed {
     }
 }
 
-/// `SCH_TEXT::NormalizeJustification`.
 fn normalize_justification(text: &mut EdaText, inverse: bool) {
     if text.h_align == HAlign::Center && text.v_align == VAlign::Center {
         return;
@@ -135,7 +131,6 @@ fn flip_v(align: VAlign) -> VAlign {
     }
 }
 
-/// `SCH_TEXT::Rotate` counter-clockwise about 0.
 fn rotate_text_ccw(text: &mut EdaText) {
     let mut pt = text.pos;
     rotate_point_around(&mut pt, V2::ZERO, ANGLE_90);
@@ -146,7 +141,6 @@ fn rotate_text_ccw(text: &mut EdaText) {
     text.pos = pt;
 }
 
-/// `SCH_TEXT::MirrorHorizontally` (`left_right`) or `MirrorVertically` about 0, for a text on `LAYER_DEVICE`.
 fn mirror_text(text: &mut EdaText, left_right: bool) {
     normalize_justification(text, false);
     let horizontal = text.angle == 0.0 || text.angle == 180.0;
@@ -168,14 +162,12 @@ fn mirror_text(text: &mut EdaText, left_right: bool) {
     normalize_justification(text, true);
 }
 
-/// `SCH_TEXTBOX::Rotate` counter-clockwise about 0.
 fn rotate_text_box_ccw(text_box: &mut TextBox) {
     rotate_point_around(&mut text_box.start, V2::ZERO, ANGLE_90);
     rotate_point_around(&mut text_box.end, V2::ZERO, ANGLE_90);
     text_box.text.angle = if text_box.text.angle == 90.0 { 0.0 } else { 90.0 };
 }
 
-/// `SCH_TEXTBOX::MirrorHorizontally` (`left_right`) or `MirrorVertically` about 0.
 fn mirror_text_box(text_box: &mut TextBox, left_right: bool) {
     let horizontal = text_box.text.angle == 0.0;
     if left_right {
@@ -190,7 +182,6 @@ fn mirror_text_box(text_box: &mut TextBox, left_right: bool) {
     }
 }
 
-/// `LIB_SYMBOL::GetDummy`.
 fn dummy_symbol() -> LibSymbol {
     let mut symbol = LibSymbol::new("");
     let mut square = Shape::new(ShapeKind::Rectangle, Kiid::default());
@@ -204,7 +195,6 @@ fn dummy_symbol() -> LibSymbol {
     symbol
 }
 
-/// The lib pin index of each schematic pin that `SCH_SYMBOL::UpdatePins` links, by number and then in order.
 fn symbol_pin_links(symbol: &Symbol, lib: &LibSymbol) -> HashMap<usize, usize> {
     let mut links = HashMap::new();
     let mut taken = vec![false; symbol.pins.len()];
@@ -231,7 +221,6 @@ fn symbol_pin_links(symbol: &Symbol, lib: &LibSymbol) -> HashMap<usize, usize> {
     links
 }
 
-/// `SCH_PIN::GetBoundingBox( false, false, false )` of a pin of a library symbol.
 fn lib_pin_bounding_box(painter: &Painter, pin: &Pin) -> Box2I {
     let deco = if painter.settings.pin_symbol_size > 0 { painter.settings.pin_symbol_size } else { pin.number_text_size / 2 };
     let int_deco = if painter.settings.pin_symbol_size > 0 {
@@ -286,12 +275,10 @@ fn lib_pin_bounding_box(painter: &Painter, pin: &Pin) -> Box2I {
 }
 
 impl Painter<'_> {
-    /// `SCH_TEXT::GetBoundingBox` of a library text.
     fn lib_text_bounding_box(&self, text: &EdaText) -> Box2I {
         self.text_bounding_box(&text_item(text, text.text.clone()))
     }
 
-    /// `SCH_SYMBOL::doGetBoundingBox( aIncludePins, false )`.
     fn symbol_body_box(&self, symbol: &Symbol, lib: &LibSymbol, include_pins: bool) -> Box2I {
         let unit = self.sheet.unit_selection(symbol);
         let mut bbox = Box2I::default();
@@ -336,7 +323,6 @@ impl Painter<'_> {
         out
     }
 
-    /// The oriented, moved and expanded copy of `lib` that `draw( SCH_SYMBOL )` draws.
     fn place_symbol_items(&self, symbol: &Symbol, lib: &LibSymbol, unit: i32) -> (Vec<Placed>, PinParent) {
         let (rotations, mirror_x, mirror_y) = orient_mirror(symbol.transform.orientation());
         let links = symbol_pin_links(symbol, lib);
@@ -432,7 +418,6 @@ impl Painter<'_> {
         (placed, parent)
     }
 
-    /// `draw( SCH_SYMBOL )` on every layer of `layers`.
     pub fn draw_symbol(&self, out: &mut Vec<Prim>, item: usize, symbol: &Symbol, layers: &[i32]) {
         let cached = self.sheet.screen.lib_symbols.get(&symbol.sch_symbol_library_name());
         let dummy;
@@ -503,7 +488,6 @@ impl Painter<'_> {
         }
     }
 
-    /// The DNP cross and the excluded-from-simulation mark of `draw( SCH_SYMBOL )`.
     fn draw_symbol_marks(&self, out: &mut Vec<Prim>, item: usize, symbol: &Symbol, lib: &LibSymbol, dnp: bool, mark_exclusion: bool) {
         if dnp {
             let color = self.settings.layer_color(LAYER_DNP_MARKER);

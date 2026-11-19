@@ -18,14 +18,12 @@ use crate::theme::LayerPalette;
 
 pub type Theme = Arc<HashMap<i32, Color4d>>;
 
-/// The file stem and name of the theme that the panel creates, as KiCad names the theme it migrates.
 const USER: &str = "user";
 
 fn manager() -> Option<SettingsManager> {
     user_settings_dir().map(SettingsManager::new)
 }
 
-/// The user's theme, when its file exists.
 pub fn load_user_theme() -> Option<Theme> {
     let mut manager = manager()?;
     if !manager.color_settings_path().join(format!("{USER}.json")).exists() {
@@ -34,8 +32,6 @@ pub fn load_user_theme() -> Option<Theme> {
     Some(Arc::new(manager.get_color_settings(USER).values.colors.clone()))
 }
 
-/// `PANEL_PCBNEW_COLOR_SETTINGS::m_validLayers`: the board layers, the view layers less those the panel leaves out,
-/// and the view layers past the bitmask.
 fn valid_layers() -> impl Iterator<Item = i32> {
     let excluded = [
         LAYER_VIAS,
@@ -74,7 +70,6 @@ fn valid_layers() -> impl Iterator<Item = i32> {
     (0..PCB_LAYER_ID_COUNT).chain((GAL_LAYER_ID_START..GAL_LAYER_ID_BITMASK_END).filter(move |id| !excluded.contains(id))).chain(past_bitmask)
 }
 
-/// `PANEL_COLOR_SETTINGS::OnThemeChanged`, `New Theme...`: a theme with the current colours of the board's layers.
 fn create_user_theme(current: &HashMap<i32, Color4d>) -> Option<Theme> {
     let mut manager = manager()?;
     let directory = manager.color_settings_path();
@@ -91,7 +86,6 @@ fn create_user_theme(current: &HashMap<i32, Color4d>) -> Option<Theme> {
     Some(Arc::new(settings.values.colors.clone()))
 }
 
-/// `APPEARANCE_CONTROLS::OnColorSwatchChanged`: the theme takes the colour and writes its board section.
 fn store_color(layer: i32, color: Color4d) -> Option<Theme> {
     let mut manager = manager()?;
     manager.get_color_settings(USER).values.set_color(layer, color);
@@ -107,7 +101,6 @@ pub fn swatch_key(layer: i32) -> String {
     format!("swatch{layer}")
 }
 
-/// `DIALOG_COLOR_PICKER` beside the panel, level with the row whose swatch opened it.
 pub fn overlay(s: &State) -> Option<El> {
     let picker = s.ui.layer_picker.as_ref()?;
     let Host::Layer(layer) = picker.host else { return None };
@@ -122,18 +115,14 @@ pub fn overlay(s: &State) -> Option<El> {
 }
 
 impl State {
-    /// The colour theme that the board draws with: the user's theme when it is chosen.
     pub fn board_theme(&self) -> Option<Theme> {
         (self.ui.layer_colors == LayerPalette::User).then(|| self.ui.user_theme.clone()).flatten()
     }
 
-    /// The palettes that the layer colours cycle through: the built-in ones and the user's theme when it exists.
     pub fn layer_palettes(&self) -> Vec<LayerPalette> {
         LayerPalette::ALL.into_iter().chain(self.ui.user_theme.is_some().then_some(LayerPalette::User)).collect()
     }
 
-    /// `COLOR_SWATCH::GetNewSwatchColor` on a layer's swatch: the picker for the user's theme, `onReadOnlySwatch` for a
-    /// built-in one.
     pub fn press_swatch(&mut self, layer: i32) {
         let Some(theme) = self.board_theme() else {
             self.toast("Read-only colour theme", "The current colour theme is read-only. Create a new theme in Layer Display Options to enable colour editing.", false);
@@ -143,7 +132,6 @@ impl State {
         self.ui.layer_picker = Some(Picker::new(current, default_color(layer), Host::Layer(layer)));
     }
 
-    /// The picker's OK: the swatch takes the colour and sends its change, as `GetNewSwatchColor` does.
     pub fn apply_layer_color(&mut self) {
         let Some(picker) = self.ui.layer_picker.take() else { return };
         let Host::Layer(layer) = picker.host else { return };
@@ -156,7 +144,6 @@ impl State {
         }
     }
 
-    /// `New Theme...` from the colours on screen; the board then draws with it.
     pub fn new_color_theme(&mut self) {
         let current = match self.board_theme() {
             Some(theme) => (*theme).clone(),

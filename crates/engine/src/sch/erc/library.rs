@@ -16,7 +16,6 @@ use crate::sch::{SymbolLib, parse_symbol_lib};
 use super::item::{ErcCode, ErcItem, ItemRef};
 use super::{Erc, mismatch};
 
-/// The project's library tables, with each library loaded once.
 pub struct Libraries {
     environment: Environment,
     project_dir: PathBuf,
@@ -27,7 +26,6 @@ pub struct Libraries {
 }
 
 impl Libraries {
-    /// The tables of the project directory. `kicad-cli` reads them only when the schematic has a project file.
     pub fn new(project_dir: &Path, has_project: bool) -> Libraries {
         let table = |name: &str, kind| if has_project { LibraryTable::read(&project_dir.join(name), kind).ok() } else { None };
         Libraries {
@@ -40,7 +38,6 @@ impl Libraries {
         }
     }
 
-    /// `LIBRARY_MANAGER::GetFullURI( aType, aNickname, true )`.
     fn full_uri(&self, uri: &str) -> String {
         self.environment.expand(uri, true)
     }
@@ -50,7 +47,6 @@ impl Libraries {
         if expanded.is_absolute() { expanded } else { self.project_dir.join(expanded) }
     }
 
-    /// The library of a table row, read by the plugin of its type.
     fn symbol_lib(&mut self, nickname: &str, library_type: &str, uri: &str) -> Option<&SymbolLib> {
         if !self.symbol_libs.contains_key(nickname) {
             let path = self.path(uri);
@@ -63,7 +59,6 @@ impl Libraries {
         self.symbol_libs[nickname].as_ref()
     }
 
-    /// The folder of a footprint library that loads.
     fn footprint_lib(&mut self, nickname: &str, uri: &str) -> Option<&Path> {
         if !self.footprint_libs.contains_key(nickname) {
             let dir = Some(self.path(uri)).filter(|dir| dir.is_dir());
@@ -73,8 +68,6 @@ impl Libraries {
     }
 }
 
-/// The variables that `ExpandEnvVarSubstitutions( aString, &Project() )` sees: the process, the predefined
-/// directories, and `KIPRJMOD`.
 pub fn project_environment(project_dir: &Path) -> Environment {
     let mut environment = Environment::from_process();
     let display = project_dir.to_string_lossy();
@@ -91,7 +84,6 @@ enum FootprintLink {
 }
 
 impl Erc<'_, '_> {
-    /// `ERC_TESTER::TestLibSymbolIssues`.
     pub(super) fn test_lib_symbol_issues(&mut self, libraries: &mut Libraries) {
         let design = self.netlist.design;
         let check_mismatch = self.enabled(ErcCode::LibSymbolMismatch);
@@ -148,7 +140,6 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// `ERC_TESTER::TestFootprintLinkIssues`.
     pub(super) fn test_footprint_link_issues(&mut self, libraries: &mut Libraries) {
         let design = self.netlist.design;
         for &sheet in &self.netlist.loaded.hierarchy {
@@ -184,7 +175,6 @@ impl Erc<'_, '_> {
 }
 
 impl Erc<'_, '_> {
-    /// `ERC_TESTER::TestFootprintFilters`.
     pub(super) fn test_footprint_filters(&mut self) {
         let design = self.netlist.design;
         let mut markers = Vec::new();
@@ -224,7 +214,6 @@ impl Erc<'_, '_> {
     }
 }
 
-/// `wxString::Matches`: `*` matches any run of characters and `?` any one character.
 pub(crate) fn wildcard_match(text: &str, pattern: &str) -> bool {
     let (text, pattern): (Vec<char>, Vec<char>) = (text.chars().collect(), pattern.chars().collect());
     let (mut t, mut p) = (0, 0);
@@ -247,7 +236,6 @@ pub(crate) fn wildcard_match(text: &str, pattern: &str) -> bool {
     pattern[p..].iter().all(|&c| c == '*')
 }
 
-/// One item of `wxJoin( aArray, aSeparator )`: the separator and the backslash get a backslash before them.
 fn wx_join_escape(item: &str, separator: char) -> String {
     let mut out = String::with_capacity(item.len());
     for c in item.chars() {
@@ -260,7 +248,6 @@ fn wx_join_escape(item: &str, separator: char) -> String {
 }
 
 impl Libraries {
-    /// `CV::testFootprintLink`.
     fn test_footprint_link(&mut self, id: &LibId) -> FootprintLink {
         let Some(row) = self.footprints.as_ref().and_then(|table| table.row(&id.lib_nickname)).cloned() else {
             return FootprintLink::NoLibrary;
@@ -273,8 +260,6 @@ impl Libraries {
     }
 }
 
-/// `LIB_ID::Parse( aId, true )`, which cannot fail: the nickname ends at the first colon, and the illegal characters
-/// of the item name become underscores.
 fn parse_fixed(text: &str) -> LibId {
     let (nickname, item) = text.split_once(':').unwrap_or(("", text));
     let legal = |c: char| !matches!(c, ':' | '\t' | '\n' | '\r' | '\\' | '<' | '>' | '"');

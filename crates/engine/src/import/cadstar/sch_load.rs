@@ -29,52 +29,40 @@ use super::archive_parser::{cadstar_to_kicad_field, GridType, TextFieldName};
 use super::sch_loader::CadstarSchArchiveLoader;
 use super::sch_parser::CadstarSchArchive;
 
-/// A schematic that `LoadSchematicFile` imported, with what it writes to the project.
 pub struct LoadedSchematic {
     pub schematic: Schematic,
-    /// The project library: `CreateLibName` of the project file.
     pub library_name: String,
-    /// `<library_name>.kicad_sym` as `SaveLibrary` writes it and the library table reads it back.
     pub library: SymbolLib,
-    /// The text variables that `loadTextVariables` adds to the project.
     pub text_vars: BTreeMap<String, String>,
-    /// The project file's bus aliases. `SCHEMATIC::AddBusAlias` copies each alias into the project when `loadBusses`
-    /// adds it, before `loadNets` gives it members, so each list is empty.
     pub bus_aliases: BTreeMap<String, Vec<String>>,
 }
 
-/// A loaded CADSTAR sheet: its screen, and the sheet item of its parent screen (none for the root sheet).
 #[derive(Debug, Clone, Copy)]
 pub(super) struct SheetRef {
     pub screen: usize,
     pub sheet_item: Option<ItemRef>,
 }
 
-/// An item of a screen, by index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ItemRef {
     pub screen: usize,
     pub item: usize,
 }
 
-/// What `m_sheetPinMap` holds: the pin of a sheet item, or a hierarchical label of a screen.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum PinRef {
     SheetPin { sheet: ItemRef, pin: usize },
     Label(ItemRef),
 }
 
-/// The state of `CADSTAR_SCH_ARCHIVE_LOADER::Load`.
 pub(super) struct SchLoad<'a> {
     pub l: CadstarSchArchiveLoader,
-    /// `wxFileName( Filename ).GetName()`.
     pub file_stem: String,
     pub project_dir: PathBuf,
     pub screens: Vec<LoadedScreen>,
     pub sheet_screens: Vec<Vec<usize>>,
     pub root_uuid: Kiid,
     pub sheet_map: BTreeMap<String, SheetRef>,
-    /// The sheet path of each loaded sheet, as `LocatePathOfScreen` finds it.
     pub sheet_paths: BTreeMap<String, KiidPath>,
     pub sheet_pin_map: BTreeMap<(String, i64), PinRef>,
     pub part_map: BTreeMap<String, LibSymbol>,
@@ -84,7 +72,6 @@ pub(super) struct SchLoad<'a> {
     pub power_sym_lib_map: BTreeMap<String, LibSymbol>,
     pub global_labels_map: BTreeMap<String, ItemRef>,
     pub bus_aliases: BTreeSet<String>,
-    /// The buses that `loadBusses` put in `m_busesMap`.
     pub loaded_buses: BTreeSet<String>,
     pub loaded_symbols: Vec<LibSymbol>,
     pub text_vars: BTreeMap<String, String>,
@@ -92,8 +79,6 @@ pub(super) struct SchLoad<'a> {
     pub log: &'a mut WxLog,
 }
 
-/// `SCH_IO_CADSTAR_ARCHIVE::LoadSchematicFile` into a new schematic of the project `<project_dir>/<project_name>`.
-/// The root screen takes the project's schematic file name, as `SCH_EDIT_FRAME::importFile` sets it after the load.
 pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, log: &mut WxLog) -> Result<LoadedSchematic> {
     let bytes = std::fs::read(path).map_err(|_| IoError(format!("Unable to open file '{}'", path.display())))?;
     let archive = CadstarSchArchive::parse(&bytes)?;
@@ -171,15 +156,12 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
     })
 }
 
-/// `CreateLibName` of a file name without a root sheet: the name, `noname` without one, with the characters that a
-/// library nickname cannot hold replaced.
 pub(super) fn create_lib_name(file_name: &str) -> String {
     let lib_name = Path::new(file_name).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     fix_illegal_library_name_chars(if lib_name.is_empty() { "noname" } else { &lib_name })
 }
 
 impl SchLoad<'_> {
-    /// `Load`.
     fn load(&mut self) -> Result<()> {
         self.check_design_limits()?;
         self.load_text_variables();
@@ -221,8 +203,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// The loop of `Load` for one sheet: the page fits the items with a margin of 3 % of the longest side, and the
-    /// items move to the centre of the page, both rounded to the screen grid.
     fn center_sheet(&mut self, screen_index: usize) -> Result<()> {
         let screen = &self.screens[screen_index].screen;
         let mut sheet_bounding_box = Box2I::default();
@@ -288,7 +268,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// `checkDesignLimits`: the design must fit in the positive range of an `int` of internal units.
     fn check_design_limits(&self) -> Result<()> {
         let design_limit = self.l.a.assignments.settings.design_limit;
         let divider = i64::from(self.l.a.kicad_unit_divider);
@@ -308,7 +287,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// `loadTextVariables`: the design's text fields and file names become project text variables.
     fn load_text_variables(&mut self) {
         let a = &mut self.l.a;
         let context = &mut a.context;
@@ -337,7 +315,6 @@ impl SchLoad<'_> {
         }
     }
 
-    /// `loadItemOntoKiCadSheet`: an item on every sheet, or on one sheet.
     pub(super) fn load_item_onto_kicad_sheet(&mut self, cadstar_sheet_id: &str, item: SchItem) -> Result<()> {
         match cadstar_sheet_id {
             "ALL_SHEETS" => {
@@ -358,7 +335,6 @@ impl SchLoad<'_> {
     }
 }
 
-/// `SCH_ITEM::Duplicate` of the items that the loader places on all sheets: a copy with a new uuid.
 fn duplicate(item: &SchItem) -> SchItem {
     let mut copy = item.clone();
     match &mut copy {
@@ -370,7 +346,6 @@ fn duplicate(item: &SchItem) -> SchItem {
     copy
 }
 
-/// The shown text of a field for its bounding box, without text variables resolved.
 fn field_shown(field: &Field) -> String {
     field_shown_text(field, &field.text.text)
 }

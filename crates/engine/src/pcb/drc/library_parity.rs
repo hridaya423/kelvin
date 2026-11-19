@@ -20,15 +20,12 @@ use super::provider::DrcRun;
 
 const FP_LIB_TABLE: &str = "fp-lib-table";
 
-/// A table row with the folder of its table, which relative URIs resolve against.
 #[derive(Debug, Clone)]
 struct Row {
     row: LibraryTableRow,
     table_dir: PathBuf,
 }
 
-/// The footprint library adapter of the board's project: the project table, then the rows of the user's global table
-/// that the project does not shadow (`LIBRARY_MANAGER::Rows`).
 #[derive(Debug, Clone, Default)]
 pub struct FootprintLibraries {
     rows: Vec<Row>,
@@ -36,8 +33,6 @@ pub struct FootprintLibraries {
 }
 
 impl FootprintLibraries {
-    /// The tables that `LoadBoard` makes the project read. The project folder holds the project table whether or
-    /// not the `.kicad_pro` exists; the global table is the one in the user settings folder.
     pub fn load(project_dir: &Path) -> FootprintLibraries {
         let mut environment = Environment::from_process();
         let display = project_dir.to_string_lossy();
@@ -55,13 +50,10 @@ impl FootprintLibraries {
         FootprintLibraries { rows, environment }
     }
 
-    /// `LIBRARY_MANAGER_ADAPTER::GetRow`.
     fn row(&self, nickname: &str) -> Option<&Row> {
         self.rows.iter().find(|row| row.row.nickname == nickname)
     }
 
-    /// The folder of a row that `AsyncLoad` loaded: an enabled row of the KiCad plugin whose folder exists.
-    /// `HasLibrary( aNickname, true )` and `IsLibraryLoaded` are true exactly for these rows.
     fn loaded_dir(&self, row: &Row) -> Option<PathBuf> {
         if row.row.disabled || row.row.library_type != "KiCad" {
             return None;
@@ -83,7 +75,6 @@ pub enum Lookup {
     Loaded(PathBuf),
 }
 
-/// `DRC_TEST_PROVIDER_LIBRARY_PARITY::Run`.
 pub fn run(run: &mut DrcRun) -> bool {
     let libraries = &run.state.footprint_libraries;
     let board = run.board.board;

@@ -70,7 +70,6 @@ pub fn layer_name(layer: i32) -> String {
     }
 }
 
-/// The layers whose name matches `pattern`, as in `DRC_RULES_PARSER::parseLayer`: a case-sensitive `*` and `?` match.
 pub fn layers_matching(pattern: &str) -> LayerSet {
     let mut set = LayerSet::default();
     for layer in 0..PCB_LAYER_ID_COUNT {

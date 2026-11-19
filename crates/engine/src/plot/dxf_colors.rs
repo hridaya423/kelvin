@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 common/plotters/DXF_plotter.cpp (acad_dxf_color_names, acad_dxf_color_values).
 
-/// The name and AutoCAD colour index of each `DXF_COLOR_T`.
 pub const DXF_COLOR_NAMES: [(&str, i32); 249] = [
     ("BLACK", 250),
     ("RED", 14),
@@ -253,7 +252,6 @@ pub const DXF_COLOR_NAMES: [(&str, i32); 249] = [
     ("GRAYFOUR", 254),
 ];
 
-/// The blue, green and red values of each `DXF_COLOR_T`.
 pub const DXF_COLOR_VALUES: [(i32, i32, i32); 249] = [
     (0, 0, 0),
     (0, 0, 127),

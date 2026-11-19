@@ -33,7 +33,6 @@ pub(super) const PLACE_FOOTPRINT: CommandDef = CommandDef {
     run: place_footprint,
 };
 
-/// `FOOTPRINT_LIBRARY_ADAPTER::LoadFootprint`: `None` when the library holds no footprint of that name.
 fn read_footprint(design: &Design, nickname: &str, name: &str) -> Result<Option<Footprint>, CommandError> {
     let library = design.library_manager.footprint_library(nickname).map_err(|error| CommandError::Refused(error.to_string()))?;
     match library.footprint(name) {
@@ -43,9 +42,6 @@ fn read_footprint(design: &Design, nickname: &str, name: &str) -> Result<Option<
     }
 }
 
-/// `FOOTPRINT_LIBRARY_ADAPTER::LoadFootprintWithOptionalNickname`: without a nickname, the first library in
-/// `GetLibraryNames` order (natural name order without case) that holds the footprint. Only an enabled `.pretty`
-/// directory that holds the file can hold it, so the other libraries are not loaded.
 pub(super) fn load_footprint(design: &Design, id: &LibId) -> Result<Footprint, CommandError> {
     let found = if id.library.is_empty() {
         let file = format!("{}.{FOOTPRINT_EXTENSION}", id.item);
@@ -75,7 +71,6 @@ pub(super) fn coordinate(value: i64) -> Result<i32, CommandError> {
     i32::try_from(value).map_err(|_| CommandError::argument("at", format!("{value} is outside the board's coordinate range")))
 }
 
-/// `BOARD_EDITOR_CONTROL::PlaceFootprint` after the library choice, with the footprint put down at `at`.
 fn place_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let [x, y] = args.point("at");
     let at = V2::new(coordinate(x)?, coordinate(y)?);

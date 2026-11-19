@@ -27,7 +27,6 @@ pub const WIDTH: f32 = 240.0;
 const SWATCH: f32 = 14.0;
 const SPACER_H: f32 = 6.0;
 
-/// The ids that the board stackup can colour: `inStackupColors`. Their swatches are read-only with the stackup colours.
 const IN_STACKUP_COLORS: [i32; 8] = [
     LAYER_3D_BOARD,
     LAYER_3D_COPPER_TOP,
@@ -39,7 +38,6 @@ const IN_STACKUP_COLORS: [i32; 8] = [
     LAYER_3D_SOLDERMASK_BOTTOM,
 ];
 
-/// One row of `s_layerSettings`.
 enum Row {
     Spacer,
     Setting { label: String, id: i32, tooltip: String, eye: bool },
@@ -49,8 +47,6 @@ fn setting(label: &str, id: i32, tooltip: &str, eye: bool) -> Row {
     Row::Setting { label: label.to_owned(), id, tooltip: tooltip.to_owned(), eye }
 }
 
-/// `APPEARANCE_CONTROLS_3D::s_layerSettings`, with the user layers that the board enables and the layer names of the
-/// board (`rebuildLayers`).
 fn rows(adapter: &BoardAdapter) -> Vec<Row> {
     let board = &adapter.board;
     let mut rows = vec![
@@ -109,8 +105,6 @@ fn rows(adapter: &BoardAdapter) -> Vec<Row> {
         .collect()
 }
 
-/// What `OnLayerVisibilityChanged` does to the visible layers for one layer. Returns whether the change ends a
-/// "follow" preset, and whether the models are the only thing that changed (the fast refresh).
 fn change_visibility(visible: &mut LayerFlags, layer: i32, shown: bool) -> (bool, bool) {
     match layer {
         LAYER_FP_TEXT => {
@@ -145,8 +139,6 @@ fn change_visibility(visible: &mut LayerFlags, layer: i32, shown: bool) -> (bool
     }
 }
 
-/// `syncLayerPresetSelection`: the current preset becomes the preset that equals the visible layers and the colours,
-/// or none.
 fn sync_layer_preset_selection(adapter: &mut BoardAdapter) {
     adapter.cfg.current_layer_preset = String::new();
     let visible = adapter.visible_layers();
@@ -172,8 +164,6 @@ fn sync_layer_preset_selection(adapter: &mut BoardAdapter) {
     }
 }
 
-/// `EDA_3D_VIEWER_FRAME::LoadSettings`: the user's `3d_viewer.json`, and for the legacy flag the preset "legacy colors"
-/// made from the defaults, with the stackup colours off and `FOLLOW_PLOT_SETTINGS` current.
 pub fn load_settings() -> Eda3dViewerSettings {
     let mut file = new_eda_3d_viewer_settings();
     file.write_file = false;
@@ -196,7 +186,6 @@ pub fn load_settings() -> Eda3dViewerSettings {
     cfg
 }
 
-/// The settings that the frame saves: its presets and its panel state, written to the user's `3d_viewer.json`.
 fn save_settings(cfg: &Eda3dViewerSettings) -> bool {
     let Some(dir) = user_settings_dir() else { return false };
     let mut file = new_eda_3d_viewer_settings();
@@ -206,7 +195,6 @@ fn save_settings(cfg: &Eda3dViewerSettings) -> bool {
 }
 
 impl State {
-    /// Runs `change` on the adapter of the built view, and takes its settings and colours back into the viewer.
     fn with_adapter<R>(&mut self, change: impl FnOnce(&mut BoardAdapter) -> R) -> Option<R> {
         let built = self.viewer3d.built.as_mut()?;
         let result = change(&mut built.adapter);
@@ -215,7 +203,6 @@ impl State {
         Some(result)
     }
 
-    /// `ToggleAppearanceManager`.
     pub fn toggle_appearance_manager(&mut self) {
         let shown = !self.viewer3d.cfg.aui_show_layer_manager;
         self.viewer3d.cfg.aui_show_layer_manager = shown;
@@ -224,8 +211,6 @@ impl State {
         }
     }
 
-    /// `OnLayerVisibilityChanged`. A model layer gets the fast refresh, which loads the models only when the build
-    /// loaded none; every other layer gets `NewDisplay( true )`.
     pub fn set_layer_shown_3d(&mut self, layer: i32, shown: bool) {
         let fast = self.with_adapter(|adapter| {
             let mut visible = adapter.visible_layers();
@@ -245,7 +230,6 @@ impl State {
         }
     }
 
-    /// `onColorSwatchChanged`: the colour of one layer. The copper layers share one colour.
     pub fn set_layer_color_3d(&mut self, layer: i32, color: Color4d) {
         self.with_adapter(|adapter| {
             let visible = adapter.visible_layers();
@@ -269,7 +253,6 @@ impl State {
         self.new_3d_display();
     }
 
-    /// `doApplyLayerPreset`.
     pub fn apply_layer_preset_3d(&mut self, name: &str) {
         let applied = self.with_adapter(|adapter| {
             if name == FOLLOW_PCB || name == FOLLOW_PLOT_SETTINGS {
@@ -292,8 +275,6 @@ impl State {
         }
     }
 
-    /// `Save preset...`: the visible layers and the colours under the name in the field. A name that exists is
-    /// overwritten.
     pub fn save_layer_preset_3d(&mut self) {
         let name = self.viewer3d.preset_name.text.trim().to_owned();
         if name.is_empty() {
@@ -317,7 +298,6 @@ impl State {
         }
     }
 
-    /// `Delete preset...`, for one preset.
     pub fn delete_layer_preset_3d(&mut self, name: &str) {
         self.with_adapter(|adapter| {
             adapter.cfg.layer_presets.0.retain(|preset| preset.name != name);
@@ -330,19 +310,16 @@ impl State {
         }
     }
 
-    /// `Use board stackup colors`.
     pub fn set_stackup_colors_3d(&mut self, on: bool) {
         self.with_adapter(|adapter| adapter.cfg.use_stackup_colors = on);
         self.new_3d_display();
     }
 
-    /// `Use PCB editor copper colors`.
     pub fn set_editor_copper_colors_3d(&mut self, on: bool) {
         self.with_adapter(|adapter| adapter.cfg.render_use_board_editor_copper_colors = on);
         self.new_3d_display();
     }
 
-    /// `COLOR_SWATCH::GetNewSwatchColor` on a swatch of the panel: the picker, or the note for a read-only swatch.
     fn press_swatch_3d(&mut self, layer: i32) {
         let Some(built) = &self.viewer3d.built else { return };
         let adapter = &built.adapter;
@@ -355,7 +332,6 @@ impl State {
         self.ui.layer_picker = Some(Picker::new(current, default, Host::Viewer3d(layer)));
     }
 
-    /// The picker's OK for a layer of the panel.
     pub fn apply_viewer3d_color(&mut self) {
         let Some(picker) = self.ui.layer_picker.take() else { return };
         let Host::Viewer3d(layer) = picker.host else { return };
@@ -367,7 +343,6 @@ fn row_key(layer: i32) -> String {
     format!("appearance3d{layer}")
 }
 
-/// `DIALOG_COLOR_PICKER` beside the panel, level with the row whose swatch opened it.
 pub fn overlay(s: &State) -> Option<El> {
     let picker = s.ui.layer_picker.as_ref()?;
     let Host::Viewer3d(layer) = picker.host else { return None };

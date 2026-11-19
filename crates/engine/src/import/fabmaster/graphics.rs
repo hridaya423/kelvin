@@ -13,12 +13,10 @@ use crate::pcb::units::ki_round;
 use super::model::{Fabmaster, GraphicArc, GraphicData, GraphicItem, GraphicShape, GraphicText};
 use super::read::read_double;
 
-/// `KiROUND( readDouble( aText ) * aScale )`.
 fn scaled(text: &[u8], scale: f64) -> i32 {
     ki_round(read_double(text) * scale)
 }
 
-/// `split( aStr, aDelim )` of `string_utils.h`: consecutive delimiters give empty tokens.
 fn split<'a>(text: &'a [u8], delimiters: &[u8]) -> Vec<&'a [u8]> {
     let mut tokens = Vec::new();
     let (mut pos, mut last_pos) = (0, 0);
@@ -31,7 +29,6 @@ fn split<'a>(text: &'a [u8], delimiters: &[u8]) -> Vec<&'a [u8]> {
 }
 
 impl Fabmaster {
-    /// `FABMASTER::processLine`.
     fn process_line(data: &GraphicData, scale: f64) -> GraphicItem {
         let mut line = GraphicItem::new(GraphicShape::Line { end_x: scaled(&data.graphic_data3, scale), end_y: -scaled(&data.graphic_data4, scale) });
         line.start_x = scaled(&data.graphic_data1, scale);
@@ -40,7 +37,6 @@ impl Fabmaster {
         line
     }
 
-    /// `FABMASTER::processArc`. An arc whose start is its end is a circle.
     fn process_arc(data: &GraphicData, scale: f64) -> GraphicItem {
         let start = V2::new(scaled(&data.graphic_data1, scale), -scaled(&data.graphic_data2, scale));
         let end = V2::new(scaled(&data.graphic_data3, scale), -scaled(&data.graphic_data4, scale));
@@ -77,7 +73,6 @@ impl Fabmaster {
         item
     }
 
-    /// `FABMASTER::processCircle`: a 360 degree arc. `None` when the two radii differ.
     fn process_circle(&mut self, data: &GraphicData, scale: f64) -> Option<GraphicItem> {
         let center = V2::new(scaled(&data.graphic_data1, scale), -scaled(&data.graphic_data2, scale));
         let size = V2::new(scaled(&data.graphic_data3, scale), scaled(&data.graphic_data4, scale));
@@ -103,7 +98,6 @@ impl Fabmaster {
         Some(item)
     }
 
-    /// `FABMASTER::processRectangle`.
     fn process_rectangle(data: &GraphicData, scale: f64) -> GraphicItem {
         let mut rect = GraphicItem::new(GraphicShape::Rectangle {
             end_x: scaled(&data.graphic_data3, scale),
@@ -115,7 +109,6 @@ impl Fabmaster {
         rect
     }
 
-    /// `FABMASTER::processFigRectangle`, which `processSquare` also is: a rectangle given by its centre and size.
     fn process_fig_rectangle(data: &GraphicData, scale: f64) -> GraphicItem {
         let center_x = scaled(&data.graphic_data1, scale);
         let center_y = -scaled(&data.graphic_data2, scale);
@@ -131,7 +124,6 @@ impl Fabmaster {
         rect
     }
 
-    /// `FABMASTER::processOblong`.
     fn process_oblong(data: &GraphicData, scale: f64) -> GraphicItem {
         let mut oblong = GraphicItem::new(GraphicShape::Oblong {
             oblong_x: data.graphic_dataname == b"OBLONG_X",
@@ -144,8 +136,6 @@ impl Fabmaster {
         oblong
     }
 
-    /// `FABMASTER::processPolygon`: triangles, diamonds, hexagons and octagons. The centre becomes integer by
-    /// truncation, as `VECTOR2I( const VECTOR2D& )` converts it.
     fn process_polygon(data: &GraphicData, scale: f64) -> GraphicItem {
         let c = (read_double(&data.graphic_data1) * scale, -read_double(&data.graphic_data2) * scale);
         let size_x = read_double(&data.graphic_data3) * scale;
@@ -173,7 +163,6 @@ impl Fabmaster {
         polygon
     }
 
-    /// `FABMASTER::processCross`.
     fn process_cross(data: &GraphicData, scale: f64) -> GraphicItem {
         let mut cross = GraphicItem::new(GraphicShape::Cross { size_x: scaled(&data.graphic_data3, scale), size_y: scaled(&data.graphic_data4, scale) });
         cross.start_x = scaled(&data.graphic_data1, scale);
@@ -182,8 +171,6 @@ impl Fabmaster {
         cross
     }
 
-    /// `FABMASTER::processText`. `GRAPHIC_DATA_6` holds the size, font, height, width, italic flag, character spacing,
-    /// line spacing and thickness.
     fn process_text(&mut self, data: &GraphicData, scale: f64) -> GraphicItem {
         let orient = match data.graphic_data5.as_slice() {
             b"RIGHT" => HAlign::Right,
@@ -212,7 +199,6 @@ impl Fabmaster {
         text
     }
 
-    /// `FABMASTER::processGraphic`: `None` for an unknown or invalid record.
     pub fn process_graphic(&mut self, data: &GraphicData, scale: f64) -> Option<GraphicItem> {
         match data.graphic_dataname.as_slice() {
             b"LINE" => Some(Self::process_line(data, scale)),

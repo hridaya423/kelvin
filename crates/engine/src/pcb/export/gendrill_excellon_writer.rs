@@ -58,7 +58,6 @@ impl<'a> ExcellonWriter<'a> {
         self.base.base_drill_file_name(span, npth, merge_pth_npth)
     }
 
-    /// `CreateDrillandMapFilesSet`, which always writes the drill files.
     pub fn create_drilland_map_files_set(&mut self, plot_directory: &Path, gen_map: bool, reporter: &mut Reporter) -> bool {
         let mut success = true;
         let mut hole_sets = self.base.get_unique_layer_pairs();
@@ -119,7 +118,6 @@ impl<'a> ExcellonWriter<'a> {
         });
     }
 
-    /// `createDrillFile`: the file text goes to `self.out`. Returns the hole count.
     fn create_drill_file(&mut self, span: &DrillSpan, holes_type: TypeFile, tag_backdrill_hit: bool) -> i32 {
         self.mantissa_length = if self.base.units_metric { 3 } else { 4 };
         self.out.clear();
@@ -366,7 +364,6 @@ impl<'a> ExcellonWriter<'a> {
         format!("{}{}", fixed(converted, self.mantissa_length), if self.base.units_metric { "mm" } else { "in" })
     }
 
-    /// `GenDrillReportFile`.
     pub fn gen_drill_report_file(&mut self, full_file_name: &Path, reporter: &mut Reporter) -> bool {
         let text = self.base.gen_drill_report(&|base, span, npth, merge| base.base_drill_file_name(span, npth, merge));
         if fs::write(full_file_name, text).is_err() {

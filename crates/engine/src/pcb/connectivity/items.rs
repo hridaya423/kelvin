@@ -21,7 +21,6 @@ use crate::pcb::pad_geom::{PadEffectiveShape, PadShapes};
 pub type ItemId = usize;
 pub type AnchorId = usize;
 
-/// `CN_ANCHOR`. `cluster` is the serial of the ratsnest cluster that last took the anchor; serials stand in for cluster pointers.
 #[derive(Debug, Clone)]
 pub struct CnAnchor {
     pub pos: V2,
@@ -39,7 +38,6 @@ impl CnAnchor {
     }
 }
 
-/// The cached geometry of a pad or a copper shape.
 #[derive(Debug, Clone)]
 pub enum ItemGeometry {
     None,
@@ -47,7 +45,6 @@ pub enum ItemGeometry {
     Shape(ShapeCompound),
 }
 
-/// `CN_ZONE_LAYER`: one outline of a zone fill on one layer, with its triangles in an R-tree.
 pub struct ZoneLayer {
     pub layer: PcbLayerId,
     pub subpoly_index: i32,
@@ -58,7 +55,6 @@ pub struct ZoneLayer {
 }
 
 impl ZoneLayer {
-    /// `CN_ZONE_LAYER( aParent, aLayer, aSubpolyIndex )` followed by `BuildRTree`.
     pub fn new(fill: &ShapePolySet, layer: PcbLayerId, subpoly_index: i32, teardrop: bool) -> ZoneLayer {
         let outline = if subpoly_index < fill.outline_count() { fill.coutline(subpoly_index).clone() } else { ShapeLineChain::new() };
         let mut zl = ZoneLayer { layer, subpoly_index, outline, teardrop, triangulated: Vec::new(), rtree: RTree::new() };
@@ -89,7 +85,6 @@ impl ZoneLayer {
         self.outline.point_count() > 0
     }
 
-    /// `CN_ZONE_LAYER::ContainsPoint`.
     pub fn contains_point(&self, p: V2) -> bool {
         if self.outline.point_count() == 0 {
             return false;
@@ -108,7 +103,6 @@ impl ZoneLayer {
         collision
     }
 
-    /// `CN_ZONE_LAYER::Collide`.
     pub fn collide(&self, shape: ShapeRef<'_>) -> bool {
         if self.outline.point_count() == 0 {
             return false;
@@ -129,7 +123,6 @@ impl ZoneLayer {
     }
 }
 
-/// `CN_ITEM` (and `CN_ZONE_LAYER` when `zone` is set).
 pub struct CnItem {
     pub parent: ItemRef,
     pub zone: Option<Box<ZoneLayer>>,
@@ -146,7 +139,6 @@ pub struct CnItem {
     anchors: Vec<AnchorId>,
 }
 
-/// `CN_ITEM::SetLayers`: B_Cu maps to `i32::MAX` so that it sorts below every inner layer.
 fn z_layer(layer: PcbLayerId) -> i32 {
     if layer == B_CU { i32::MAX } else { layer.0 }
 }
@@ -199,12 +191,10 @@ impl CnItem {
         self.end_layer
     }
 
-    /// `CN_ITEM::Layer`, in connectivity numbering (B_Cu is `i32::MAX`).
     pub fn layer(&self) -> i32 {
         self.start_layer
     }
 
-    /// `CN_ITEM::GetBoardLayer`.
     pub fn board_layer(&self) -> PcbLayerId {
         if self.start_layer == i32::MAX { B_CU } else { PcbLayerId(self.start_layer) }
     }
@@ -225,7 +215,6 @@ impl CnItem {
         self.can_change_net
     }
 
-    /// `CN_ITEM::Connect`: a sorted set of item ids.
     pub fn connect(&mut self, other: ItemId) {
         if let Err(at) = self.connected.binary_search(&other) {
             self.connected.insert(at, other);
@@ -236,8 +225,6 @@ impl CnItem {
         &self.anchors
     }
 
-    /// `CN_ITEM::Net`, which reads the parent's net. The item keeps a copy: the parent's net changes only through
-    /// `ConnectivityAlgo`, which calls `set_net`, or through a remove and an add.
     pub fn net(&self) -> i32 {
         if !self.valid { -1 } else { self.net }
     }
@@ -246,7 +233,6 @@ impl CnItem {
         self.net = net;
     }
 
-    /// `CN_ITEM::AnchorCount`.
     pub fn anchor_count(&self) -> usize {
         if !self.valid {
             return 0;
@@ -261,7 +247,6 @@ impl CnItem {
         }
     }
 
-    /// `CN_ITEM::GetAnchor`.
     pub fn get_anchor(&self, n: usize, board: &Board, anchors: &[CnAnchor]) -> V2 {
         if !self.valid {
             return V2::default();
@@ -284,7 +269,6 @@ impl CnItem {
         }
     }
 
-    /// `CN_ZONE_LAYER::HasSingleConnection`.
     pub fn has_single_connection(&self, items: &[CnItem]) -> bool {
         let mut count = 0;
         for &c in &self.connected {
@@ -298,13 +282,11 @@ impl CnItem {
         count == 1
     }
 
-    /// `CN_ITEM::RemoveInvalidRefs`.
     pub fn remove_invalid_refs(&mut self, valid: &[bool]) {
         self.connected.retain(|&c| valid[c]);
     }
 }
 
-/// The effective shape of an item on a layer, borrowed from the item's cached geometry where it has one.
 pub enum EffectiveShape<'a> {
     Owned(GeomShape),
     Borrowed(&'a ShapeCompound),
@@ -320,7 +302,6 @@ impl EffectiveShape<'_> {
         }
     }
 
-    /// `SHAPE::Collide( const SHAPE* )`. `SHAPE_NULL` collides with nothing.
     pub fn collide(&self, other: &EffectiveShape<'_>) -> bool {
         match (self.as_ref(), other.as_ref()) {
             (Some(a), Some(b)) => a.collide(&b, 0, None, None),
@@ -330,7 +311,6 @@ impl EffectiveShape<'_> {
 }
 
 impl CnItem {
-    /// `GetEffectiveShape( aLayer, aFlash )` of the parent item, with flashing already resolved.
     pub fn effective_shape<'a>(&'a self, board: &Board, layer: PcbLayerId, flash: bool) -> EffectiveShape<'a> {
         match board.item(self.parent) {
             Item::Pad(pad) => {
@@ -353,7 +333,6 @@ impl CnItem {
     }
 }
 
-/// `CN_LIST`: the items in insertion order, their anchors, and the R-tree.
 #[derive(Default)]
 pub struct CnList {
     pub items: Vec<CnItem>,
@@ -402,7 +381,6 @@ impl CnList {
         self.dirty = true;
     }
 
-    /// `CN_LIST::FindNearby`: the items whose box and layer span meet those of `id`.
     pub fn find_nearby(&self, id: ItemId, mut visit: impl FnMut(ItemId)) {
         let item = &self.items[id];
         let (bbox, start, end) = (item.bbox, item.start_layer, item.end_layer);
@@ -415,7 +393,6 @@ impl CnList {
         });
     }
 
-    /// `CN_LIST::Add( PAD* )`.
     pub fn add_pad(&mut self, board: &Board, parent: ItemRef) -> Option<ItemId> {
         let Item::Pad(pad) = board.item(parent) else { unreachable!() };
         if !pad.is_on_copper_layer() {
@@ -440,7 +417,6 @@ impl CnList {
         Some(id)
     }
 
-    /// `CN_LIST::Add( PCB_TRACK* )` and `CN_LIST::Add( PCB_ARC* )`.
     pub fn add_track(&mut self, board: &Board, parent: ItemRef) -> ItemId {
         let Item::Track(track) = board.item(parent) else { unreachable!() };
         let mut item = CnItem::new(board, parent, if track.is_arc() { PCB_ARC_T } else { PCB_TRACE_T }, true);
@@ -453,7 +429,6 @@ impl CnList {
         id
     }
 
-    /// `CN_LIST::Add( PCB_VIA* )`.
     pub fn add_via(&mut self, board: &Board, parent: ItemRef) -> ItemId {
         let Item::Via(via) = board.item(parent) else { unreachable!() };
         let mut item = CnItem::new(board, parent, PCB_VIA_T, !via.is_free);
@@ -465,7 +440,6 @@ impl CnList {
         id
     }
 
-    /// `CN_LIST::Add( CN_ZONE_LAYER* )`, with the anchors that `CN_LIST::Add( ZONE*, aLayer )` gives each outline.
     pub fn add_zone_layer(&mut self, board: &Board, parent: ItemRef, zone_layer: ZoneLayer) -> ItemId {
         let Item::Zone(zone) = board.item(parent) else { unreachable!() };
         let mut item = CnItem::new(board, parent, PCB_ZONE_T, false);
@@ -484,7 +458,6 @@ impl CnList {
         }
     }
 
-    /// `CN_LIST::Add( PCB_SHAPE* )`.
     pub fn add_shape(&mut self, board: &Board, parent: ItemRef) -> ItemId {
         let Item::Shape(shape) = board.item(parent) else { unreachable!() };
         let max_error = board.design.max_error;
@@ -500,7 +473,6 @@ impl CnList {
         id
     }
 
-    /// `CN_LIST::RemoveInvalidItems`. The R-tree keeps removed ids; `find_nearby` callers skip invalid items.
     pub fn remove_invalid_items(&mut self) {
         if !self.has_invalid {
             return;
@@ -522,7 +494,6 @@ impl CnList {
     }
 }
 
-/// `ZONE::GetBoundingBox`: the box of the zone outline.
 pub fn zone_bbox(zone: &crate::pcb::zone::Zone) -> Box2I {
     let mut bbox = Box2I::default();
     for p in zone.outline.iter().flat_map(|c| c.points.iter()) {
@@ -531,7 +502,6 @@ pub fn zone_bbox(zone: &crate::pcb::zone::Zone) -> Box2I {
     bbox
 }
 
-/// `CN_CLUSTER`. `serial` is the creation order, which stands in for the cluster's address.
 #[derive(Debug, Clone)]
 pub struct CnCluster {
     pub serial: u64,
@@ -578,7 +548,6 @@ impl CnCluster {
         &self.items
     }
 
-    /// `CN_CLUSTER::Contains( const BOARD_CONNECTED_ITEM* )`.
     pub fn contains_parent(&self, items: &[CnItem], parent: ItemRef) -> bool {
         self.items.iter().any(|&i| items[i].valid && items[i].parent == parent)
     }
@@ -594,7 +563,6 @@ impl CnCluster {
         &mut self.net_ranks[at].1
     }
 
-    /// `CN_CLUSTER::Add`; `net_code` is the item's net.
     pub fn add(&mut self, id: ItemId, net_code: i32, items: &[CnItem], board: &Board) {
         self.items.push(id);
         let item = &items[id];

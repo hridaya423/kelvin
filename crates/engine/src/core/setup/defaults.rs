@@ -14,8 +14,6 @@ use super::super::commit::Commit;
 use super::super::CommandError;
 use super::{DESIGN_SETTINGS, mm};
 
-/// How a `defaults` parameter is stored: a length in millimetres with its default and limits in nanometres, a flag, a
-/// choice with its default and range, or a length in nanometres.
 #[derive(Clone, Copy)]
 enum Stored {
     Scaled(i32, i32, i32),
@@ -32,7 +30,6 @@ const fn size(default: i32) -> Stored {
     Stored::Scaled(default, 1_000, 250_000_000)
 }
 
-/// The parameters in the order `BOARD_DESIGN_SETTINGS` registers them: the argument, and the key under `defaults`.
 const PARAMS: [(&str, &str, Stored); 34] = [
     ("silk_line_width", "silk_line_width", stroke(100_000)),
     ("silk_text_size_v", "silk_text_size_v", size(1_000_000)),
@@ -70,7 +67,6 @@ const PARAMS: [(&str, &str, Stored); 34] = [
     ("dimension_extension_offset", "dimensions.extension_offset", Stored::Raw(500_000)),
 ];
 
-/// The rows of the layer class grid: the label, the argument prefix, and whether the row has text columns.
 pub const LAYER_CLASSES: [(&str, &str, bool); 6] = [
     ("Silk Layers", "silk", true),
     ("Copper Layers", "copper", true),
@@ -80,11 +76,9 @@ pub const LAYER_CLASSES: [(&str, &str, bool); 6] = [
     ("Other Layers", "other", true),
 ];
 
-/// `MINIMUM_LINE_WIDTH_MM` and `MAXIMUM_LINE_WIDTH_MM`, and `TEXT_MIN_SIZE_MM` and `TEXT_MAX_SIZE_MM`.
 pub const LINE_WIDTH_RANGE: (i64, i64) = (5_000, 100_000_000);
 pub const TEXT_SIZE_RANGE: (i64, i64) = (1_000, 250_000_000);
 
-/// The Defaults page, with KiCad's default for each key the file lacks or holds out of range.
 pub fn read_defaults(file: &ProjectFile) -> Value {
     let settings = file.get(DESIGN_SETTINGS).cloned().unwrap_or(Value::Null);
     let mut out = Map::new();
@@ -117,8 +111,6 @@ pub fn read_defaults(file: &ProjectFile) -> Value {
     Value::Object(out)
 }
 
-/// `PANEL_SETUP_TEXT_AND_GRAPHICS::TransferDataFromWindow`: the errors of a row, as KiCad words and joins them, with
-/// the bounds in `units`.
 pub fn check_layer_class(label: &str, line: i64, text: Option<(i64, i64, i64)>, units: EdaUnits) -> Result<(), String> {
     let shown = |iu: i64| string_from_value(&PCB_IU_SCALE, units, iu as f64, true, EdaDataType::Distance);
     let (min_width, max_width) = LINE_WIDTH_RANGE;

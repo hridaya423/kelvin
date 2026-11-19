@@ -306,7 +306,7 @@ impl Form {
     }
 
     pub fn fill_number(&mut self, name: &str, value: f64) {
-        self.fill(name, &trim_zeros(&format!("{value:.4}")));
+        self.fill(name, &trim_zeros(&format!("{value:.6}")));
     }
 
     pub fn choose(&mut self, name: &str, value: &str) {

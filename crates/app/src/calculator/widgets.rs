@@ -10,6 +10,7 @@ pub const LABEL_W: f32 = 196.0;
 pub const INPUT_W: f32 = 116.0;
 const WIDE_W: f32 = 200.0;
 pub const UNIT_W: f32 = 72.0;
+pub const SELECT_W: f32 = INPUT_W + 8.0 + UNIT_W;
 const CONTROL_H: f32 = 24.0;
 
 pub fn section(title: &str, c: &Colors) -> El {
@@ -140,7 +141,7 @@ pub fn choice_row(s: &State, calculator: &Calculator, form: &Form, choice: usize
         .child(label(spec.label, spec.tip, false, c))
         .child(
             row().key(format!("choice-{choice}"))
-                .min_w(INPUT_W + 8.0 + UNIT_W)
+                .min_w(SELECT_W)
                 .h(CONTROL_H)
                 .px(8.0)
                 .gap(4.0)
@@ -244,17 +245,18 @@ pub fn rows(s: &State, calculator: &Calculator, form: &Form, list: &'static [Row
 
 pub fn menu(s: &State, calculator: &Calculator, form: &Form, open: Menu) -> El {
     let c = &s.theme.c;
-    let (anchor, items, current): (String, Vec<String>, Option<usize>) = match open {
+    let (anchor, width, items, current): (String, f32, Vec<String>, Option<usize>) = match open {
         Menu::Unit(field) => (
             format!("unit-{field}"),
+            UNIT_W,
             form.panel.fields[field].units.labels().iter().map(|l| (*l).to_owned()).collect(),
             Some(form.fields[field].unit),
         ),
-        Menu::Choice(choice) => (format!("choice-{choice}"), form.panel.choices[choice].options.iter().map(|o| (*o).to_owned()).collect(), Some(form.choices[choice])),
-        Menu::Regulator => ("regulator-select".to_owned(), form.regulators.list.get_reg_list(), form.regulators.selected_index()),
+        Menu::Choice(choice) => (format!("choice-{choice}"), SELECT_W, form.panel.choices[choice].options.iter().map(|o| (*o).to_owned()).collect(), Some(form.choices[choice])),
+        Menu::Regulator => ("regulator-select".to_owned(), SELECT_W, form.regulators.list.get_reg_list(), form.regulators.selected_index()),
         Menu::Pick(field) => {
             let list = calculator.pick_list(field);
-            (format!("pick-{field}"), list.iter().map(|entry| entry.replace('\t', "   ")).collect(), None)
+            (format!("pick-{field}"), UNIT_W, list.iter().map(|entry| entry.replace('\t', "   ")).collect(), None)
         }
     };
     let rows = items.into_iter().enumerate().map(|(index, item)| {
@@ -271,7 +273,7 @@ pub fn menu(s: &State, calculator: &Calculator, form: &Form, open: Menu) -> El {
             .child(text(item).font(ty::LABEL).color(c.ink).truncate())
     });
     col().key("calculator-menu")
-        .min_w(UNIT_W)
+        .min_w(width)
         .max_h(320.0)
         .padding(4.0)
         .fill(c.overlay)

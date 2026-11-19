@@ -289,7 +289,7 @@ fn selector(s: &State, calculator: &Calculator, form: &Form) -> El {
     let shown = book.selected_index().map_or("", |index| book.list.list[index].name.as_str());
     let empty = book.list.list.is_empty();
     row().key("regulator-select")
-        .min_w(widgets::INPUT_W + 8.0 + widgets::UNIT_W)
+        .min_w(widgets::SELECT_W)
         .h(CONTROL_H)
         .px(8.0)
         .gap(4.0)

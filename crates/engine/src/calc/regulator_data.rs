@@ -217,7 +217,7 @@ pub fn format(list: &RegulatorList, date: &str, tool: &str) -> String {
         print(&mut out, nest_level + 1, ")\n");
     }
     print(&mut out, nest_level, ")\n");
-    // KiCad closes `nest_level` lists but opened one: the file ends with three unmatched parentheses, and its reader ignores them.
+    // Forced by KiCad: it closes `nest_level` lists but opened one: the file ends with three unmatched parentheses, and its reader ignores them.
     for level in (0..nest_level).rev() {
         print(&mut out, level, ")\n");
     }

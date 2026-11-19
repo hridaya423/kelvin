@@ -1,4 +1,4 @@
-// Getters and setters of SCH_ITEM (unit, body style, private, locked), SCH_SYMBOL, SYMBOL, LIB_SYMBOL and SCH_PIN (eeschema/sch_item.cpp, sch_symbol.cpp, symbol.cpp, lib_symbol.cpp, sch_pin.cpp).
+// Port of KiCad 10.0.8 unit, body style, private, locked: the getters and setters of SCH_ITEM, SCH_SYMBOL, SYMBOL, LIB_SYMBOL and SCH_PIN (eeschema/sch_item.cpp, sch_symbol.cpp, symbol.cpp, lib_symbol.cpp, sch_pin.cpp).
 
 use crate::sch::common::KiidPath;
 use crate::sch::connectivity::design::ref_des_prefix;

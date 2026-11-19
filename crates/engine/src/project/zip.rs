@@ -1,4 +1,4 @@
-// The zip container that wxZipOutputStream and wxZipInputStream read and write for KiCad 10.0.8
+// Port of the zip container that wxZipOutputStream and wxZipInputStream read and write for KiCad 10.0.8
 // common/project/project_archiver.cpp: deflate at the default level, MS-DOS local times, UTF-8 names.
 
 use std::fmt;

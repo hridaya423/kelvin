@@ -760,7 +760,7 @@ impl Eschematic {
                     for library in children(child, "library") {
                         let library = Elibrary::parse(library, true)?;
                         let mut name = library.get_name();
-                        // KiCad 10.0.8 calls the static wxString::Format on an instance, so the unique name it builds
+                        // Forced by KiCad 10.0.8: it calls the static wxString::Format on an instance, so the unique name it builds
                         // for a duplicate stays empty. A third duplicate makes KiCad loop forever; it replaces here.
                         if schematic.libraries.contains_key(&name) {
                             name = String::new();

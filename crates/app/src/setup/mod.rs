@@ -451,9 +451,8 @@ pub fn scene_import(s: &mut State) {
     }
 }
 
-/// The import sheet of Schematic Setup with its options.
-pub fn scene_import_schematic(s: &mut State) {
-    s.open_setup(Kind::Schematic);
+/// The import sheet over the open dialog, with its options.
+pub fn scene_import_sheet(s: &mut State) {
     import::open(s);
 }
 

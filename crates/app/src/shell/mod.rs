@@ -1092,7 +1092,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board-setup-severities", |s| setup_page(s, Action::BoardSetup, "Violation Severity")),
     ("board-setup-error", crate::setup::scene_error),
     ("board-setup-import", crate::setup::scene_import),
-    ("schematic-setup-import", crate::setup::scene_import_schematic),
+    ("schematic-setup-import", |s| {
+        setup_page(s, Action::SchematicSetup, "Formatting");
+        crate::setup::scene_import_sheet(s);
+    }),
     ("schematic-setup", |s| s.run(Action::SchematicSetup)),
     ("schematic-setup-netclasses", |s| setup_page(s, Action::SchematicSetup, "Net Classes")),
     ("schematic-setup-textvars", |s| setup_page(s, Action::SchematicSetup, "Text Variables")),

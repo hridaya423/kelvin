@@ -37,7 +37,6 @@ pub(super) struct PadsLayerInfo {
     pub pads_layer_num: i32,
     pub name: String,
     pub layer_type: PadsLayerType,
-    pub required: bool,
 }
 
 pub struct PcbIoPads<'a> {
@@ -319,7 +318,7 @@ impl PcbIoPads<'_> {
                 layer_type = self.layer_mapper.get_layer_type(pads_info.number);
             }
 
-            self.layer_infos.push(PadsLayerInfo { pads_layer_num: pads_info.number, name: pads_info.name.clone(), layer_type, required: pads_info.required });
+            self.layer_infos.push(PadsLayerInfo { pads_layer_num: pads_info.number, name: pads_info.name.clone(), layer_type });
         }
 
         for info in &self.layer_infos {

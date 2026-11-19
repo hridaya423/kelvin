@@ -44,6 +44,16 @@ fn field_index(footprint: &Footprint, id: FieldId) -> usize {
     footprint.fields.iter().position(|f| f.id == id).expect("mandatory fields exist")
 }
 
+fn set_field_text(footprint: &mut Footprint, id: FieldId, text: String) {
+    let index = field_index(footprint, id);
+    footprint.fields[index].text.base.text = text;
+}
+
+fn set_footprint_position(footprint: &mut Footprint, pos: V2) {
+    let delta = pos - footprint.pos;
+    move_footprint(footprint, delta);
+}
+
 /// `std::getline( ss, segment, ':' )` until it fails.
 fn split_alternates(text: &str) -> Vec<String> {
     let mut segments = Vec::new();
@@ -497,7 +507,7 @@ impl PcbIoPads<'_> {
 
         for pads_part in &parser.parts {
             let mut footprint = Footprint::new();
-            footprint.fields[field_index(&footprint, FieldId::Reference)].text.base.text = pads_part.name.clone();
+            set_field_text(&mut footprint, FieldId::Reference, pads_part.name.clone());
 
             let symbol_uuid = generate_deterministic_uuid(&pads_part.name);
             footprint.path = format!("/{symbol_uuid}");
@@ -540,8 +550,7 @@ impl PcbIoPads<'_> {
 
             footprint.fpid = LibId { library: String::new(), item: from_utf8(&decal_name) };
 
-            let value_index = field_index(&footprint, FieldId::Value);
-            footprint.fields[value_index].text.base.text = pads_part.decal.clone();
+            set_field_text(&mut footprint, FieldId::Value, pads_part.decal.clone());
 
             if !pads_part.alternate_decals.is_empty() {
                 let alternates: Vec<String> = pads_part.alternate_decals.iter().map(|decal| from_utf8(decal)).collect();
@@ -576,7 +585,7 @@ impl PcbIoPads<'_> {
             };
 
             let new_pos = V2 { x: part_coord_scaler(pads_part.location.x, true), y: part_coord_scaler(pads_part.location.y, false) };
-            move_footprint(&mut footprint, new_pos - footprint.pos);
+            set_footprint_position(&mut footprint, new_pos);
 
             set_footprint_orientation(&mut footprint, EdaAngle(pads_part.rotation), self.board.design.max_error);
 
@@ -689,7 +698,7 @@ impl PcbIoPads<'_> {
                     continue;
                 }
 
-                let mut push_segment = |footprint: &mut Footprint, p_from: &pads::ArcPoint, p_to: &pads::ArcPoint| {
+                let push_segment = |footprint: &mut Footprint, p_from: &pads::ArcPoint, p_to: &pads::ArcPoint| {
                     let mut shape = Shape::new(ShapeType::Segment);
                     shape.set_layer(shape_layer);
                     shape.base.stroke = Stroke::new(scaler(item.width), LineStyle::Solid);
@@ -784,13 +793,11 @@ impl PcbIoPads<'_> {
 
             let ref_des = format!("TP{}", self.test_point_index);
             self.test_point_index += 1;
-            let reference_index = field_index(&footprint, FieldId::Reference);
-            footprint.fields[reference_index].text.base.text = ref_des;
-            let value_index = field_index(&footprint, FieldId::Value);
-            footprint.fields[value_index].text.base.text = from_utf8(&tp.symbol_name);
+            set_field_text(&mut footprint, FieldId::Reference, ref_des);
+            set_field_text(&mut footprint, FieldId::Value, from_utf8(&tp.symbol_name));
 
             let pos = V2 { x: self.scale_coord(tp.x, true), y: self.scale_coord(tp.y, false) };
-            move_footprint(&mut footprint, pos - footprint.pos);
+            set_footprint_position(&mut footprint, pos);
 
             let mut layer = if tp.side == 2 { B_CU } else { F_CU };
             let mut tp_size = self.scale_size(50.0).max(self.min_object_size);

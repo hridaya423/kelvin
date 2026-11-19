@@ -64,5 +64,7 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
 
 ## Last report
 
-"merged dev-next", 2026-11-19, head `943305f0` (dev-next `8ec3e9ef`; rule 14 rows of 3d-model 3, 3d-viewer 1 and the
-sch-scene-2 painter). Before it: "3d-viewer slice 1", head `0f5d9bfb`; "3d-model slice 3", head `17ac44e7`.
+"gerbview-ui slice 2", 2026-11-19, head of the commit that holds this line (code at `726bb437`, dev-next `8ec3e9ef`
+merged): engine, CLI and xtask tests 1331 passed, 0 failed, 2 ignored; app 35 passed; `fab-parse` 833 files, 0 messages,
+0 panics. Before it: "sch-scene-2 slice 2", head `2c986b90`; "merged dev-next", head `943305f0`; "3d-viewer slice 1",
+head `0f5d9bfb`; "3d-model slice 3", head `17ac44e7`.

@@ -223,7 +223,7 @@ pub(super) fn commit(s: &mut State, kind: Kind, mut points: Vec<V2>) {
     }
 }
 
-fn arc(a: V2, m: V2, b: V2) -> Vec<[f64; 2]> {
+pub(super) fn arc(a: V2, m: V2, b: V2) -> Vec<[f64; 2]> {
     let (ax, ay, mx, my, bx, by) = (f64::from(a.x), f64::from(a.y), f64::from(m.x), f64::from(m.y), f64::from(b.x), f64::from(b.y));
     let d = 2.0 * (ax * (my - by) + mx * (by - ay) + bx * (ay - my));
     if d.abs() < 1e-6 {

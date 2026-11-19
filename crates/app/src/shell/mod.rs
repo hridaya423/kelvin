@@ -31,6 +31,7 @@ pub(crate) mod palette;
 mod pcb;
 mod probe;
 mod props;
+mod chooser;
 mod sheet_strip;
 mod sheets;
 mod stage;
@@ -192,6 +193,7 @@ pub struct State {
     pub gerbview: gerbview::Gerbview,
     pub footprint_editor: footprint_editor::FootprintEditor,
     pub symbol_editor: symbol_editor::SymbolEditor,
+    pub chooser: Option<chooser::Chooser>,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: viewer3d::Viewer3d,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
@@ -316,6 +318,7 @@ impl State {
             gerbview: gerbview::Gerbview::default(),
             footprint_editor: footprint_editor::FootprintEditor::default(),
             symbol_editor: symbol_editor::SymbolEditor::default(),
+            chooser: None,
             ds: None,
             viewer3d: viewer3d::Viewer3d::default(),
             rule_editor: None,
@@ -767,11 +770,19 @@ impl State {
             Action::SelectionFilter => tools::toggle_filter(self),
             Action::Move => tools::start_move(self),
             Action::PlacePin => tools::start_symbol_draw(self, tools::SymbolDrawKind::Pin),
+            Action::SymbolRectangle if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Rectangle),
+            Action::SymbolCircle if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Circle),
+            Action::SymbolArc if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Arc),
             Action::SymbolRectangle => tools::start_symbol_draw(self, tools::SymbolDrawKind::Rectangle),
             Action::SymbolCircle => tools::start_symbol_draw(self, tools::SymbolDrawKind::Circle),
             Action::SymbolArc => tools::start_symbol_draw(self, tools::SymbolDrawKind::Arc),
             Action::SymbolLines => tools::start_symbol_draw(self, tools::SymbolDrawKind::Polyline),
             Action::PlaceText => tools::start_symbol_draw(self, tools::SymbolDrawKind::Text),
+            Action::PlaceSymbol => chooser::open(self, false),
+            Action::PlaceSchText => tools::start_sheet_draw(self, tools::SheetDrawKind::Text),
+            Action::DrawSheet => tools::start_sheet_draw(self, tools::SheetDrawKind::Sheet),
+            Action::PlaceBusEntry => tools::start_sheet_draw(self, tools::SheetDrawKind::BusEntry),
+            Action::PlacePower => chooser::open(self, true),
             Action::DrawWires => tools::start_sheet_draw(self, tools::SheetDrawKind::Wire),
             Action::DrawBuses => tools::start_sheet_draw(self, tools::SheetDrawKind::Bus),
             Action::DrawGraphicLines => tools::start_sheet_draw(self, tools::SheetDrawKind::Line),
@@ -1180,6 +1191,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(tools::layer(s))
         .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
+        .children(chooser::view(s, window_h))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
@@ -1483,6 +1495,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.set_view(View::Schematic);
     }),
     ("sheet-plain", |s| s.set_view(View::Schematic)),
+    ("sheet-chooser", |s| chooser::scene(s, "lm358", false)),
+    ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
+    ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
+    ("sheet-chooser-power", |s| chooser::scene(s, "power gnd", true)),
+    ("sheet-tool-symbol", |s| chooser::place_scene(s, "Device:R", (1_905_000, 1_397_000))),
+    ("sheet-tool-rectangle", |s| sheet_tool(s, tools::SheetDrawKind::Rectangle, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
+    ("sheet-tool-circle", |s| sheet_tool(s, tools::SheetDrawKind::Circle, &[(1_270_000, 1_016_000)], (1_524_000, 1_270_000), false)),
+    ("sheet-tool-arc", |s| sheet_tool(s, tools::SheetDrawKind::Arc, &[(1_270_000, 1_016_000), (1_524_000, 889_000)], (1_778_000, 1_016_000), false)),
+    ("sheet-tool-sheet", |s| sheet_tool(s, tools::SheetDrawKind::Sheet, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
+    ("sheet-tool-bus-entry", |s| sheet_tool(s, tools::SheetDrawKind::BusEntry, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire-start", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), true)),
     ("sheet-tool-wire-bent", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000), (1_905_000, 1_397_000)], (2_286_000, 1_905_000), false)),

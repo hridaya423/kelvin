@@ -355,7 +355,7 @@ sections was 100 px too large); "Delete" showed twice in the selection card (the
 into two lines; the Reference read `UA`. Not judged: the light theme (waits).
 
 Numbers (release): the many-pins symbol opens in 0.50 s and a pick takes 0.23 ms (test
-`a_symbol_of_hundreds_of_pins_opens_and_picks_within_a_second_each`).
+`a_symbol_of_hundreds_of_pins_picks_within_a_second_and_opens_within_a_minute (open 1.2 s alone, 13 to 18 s beside the other tests of a loaded machine)`).
 
 ## Remaining
 

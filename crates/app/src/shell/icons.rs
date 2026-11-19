@@ -54,3 +54,7 @@ glyph!(NO_CONNECT, "kelvin-no-connect", r#"<path d="M4.5 4.5L11.5 11.5M11.5 4.5L
 glyph!(LABEL, "kelvin-label", r#"<path d="M2.5 8H5"/><path d="M5 5.5H12L13.5 8L12 10.5H5Z"/>"#);
 glyph!(GLOBAL_LABEL, "kelvin-global-label", r#"<path d="M2.5 8L4.5 5.5H12.5V10.5H4.5Z"/>"#);
 glyph!(HIER_LABEL, "kelvin-hier-label", r#"<path d="M2.5 5.5H10.5L13.5 8L10.5 10.5H2.5Z"/>"#);
+glyph!(SYMBOL, "kelvin-symbol", r#"<rect x="5" y="4" width="6" height="8" rx="0.75"/><path d="M2.5 6.5H5M2.5 9.5H5M11 6.5H13.5M11 9.5H13.5"/>"#);
+glyph!(POWER, "kelvin-power", r#"<path d="M8 2.5V8.5M4.5 8.5H11.5M5.75 11H10.25M7 13.5H9"/>"#);
+glyph!(SHEET, "kelvin-sheet", r#"<rect x="3" y="3.5" width="10" height="9" rx="0.75" stroke-dasharray="2 1.5"/><path d="M13 8H14.5"/>"#);
+glyph!(BUS_ENTRY, "kelvin-bus-entry", r#"<path d="M3 3.5H6L10 12.5H13"/><path d="M2.5 12.5H3.5" stroke-width="2.5"/>"#);

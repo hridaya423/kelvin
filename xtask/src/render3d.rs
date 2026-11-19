@@ -172,7 +172,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
 pub fn bench(board: Option<&str>) -> ExitCode {
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
     let board = board.map_or_else(|| demos.join("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb"), PathBuf::from);
-    let argv: Vec<String> = ["kelvin", "pcb", "render"].iter().map(|s| s.to_string()).chain([board.to_string_lossy().into_owned()]).collect();
+    let argv: Vec<String> = ["kelvin", "pcb", "render", "-o", "bench.png"].iter().map(|s| s.to_string()).chain([board.to_string_lossy().into_owned()]).collect();
     let job = match kelvin_cli::cli::job_from_argv(&argv) {
         Ok(Job::PcbRender(job)) => job,
         Ok(_) => unreachable!("pcb render makes a render job"),

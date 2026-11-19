@@ -93,7 +93,8 @@ impl Default for SchPlotOpts {
     }
 }
 
-/// The `drawing` defaults of `EESCHEMA_SETTINGS` that `SCHEMATIC_SETTINGS` starts from, in mils.
+/// The `drawing` defaults of `EESCHEMA_SETTINGS` that `SCHEMATIC_SETTINGS` starts from, in mils. The intersheet
+/// reference defaults are empty and false: `EESCHEMA_SETTINGS` registers no parameter for them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EeschemaDrawingDefaults {
     pub default_line_thickness: i32,
@@ -160,10 +161,10 @@ impl SchematicSettings {
             junction_size_choice: drawing.junction_size_choice.unwrap_or(app.junction_size_choice as i64).clamp(0, 5) as usize,
             hop_over_size_choice: drawing.hop_over_size_choice.unwrap_or(app.hop_over_size_choice as i64).clamp(0, 5) as usize,
             intersheet_refs_show: drawing.intersheets_ref_show.unwrap_or(false),
-            intersheet_refs_list_own_page: drawing.intersheets_ref_own_page.unwrap_or(true),
+            intersheet_refs_list_own_page: drawing.intersheets_ref_own_page.unwrap_or(false),
             intersheet_refs_format_short: drawing.intersheets_ref_short.unwrap_or(false),
-            intersheet_refs_prefix: drawing.intersheets_ref_prefix.clone().unwrap_or_else(|| "[".into()),
-            intersheet_refs_suffix: drawing.intersheets_ref_suffix.clone().unwrap_or_else(|| "]".into()),
+            intersheet_refs_prefix: drawing.intersheets_ref_prefix.clone().unwrap_or_default(),
+            intersheet_refs_suffix: drawing.intersheets_ref_suffix.clone().unwrap_or_default(),
             dashed_line_dash_ratio: drawing.dashed_lines_dash_length_ratio.unwrap_or(12.0),
             dashed_line_gap_ratio: drawing.dashed_lines_gap_length_ratio.unwrap_or(3.0),
             font_metrics: Metrics {

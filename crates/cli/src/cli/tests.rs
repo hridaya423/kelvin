@@ -214,6 +214,15 @@ fn help_and_version_exit_codes_follow_kicad_cli() {
 }
 
 #[test]
+fn sch_export_hpgl_is_refused_before_the_input_is_checked() {
+    let hpgl = "Plotting to HPGL is no longer supported as of KiCad 10.0.\n";
+    for (line, input) in [("sch export hpgl", EXISTING_FILE), ("sch export hpgl -p 1 -r 2", EXISTING_FILE), ("sch export hpgl", "missing.kicad_sch")] {
+        let outcome = execute(&argv(line, input));
+        assert_eq!((outcome.code, outcome.stderr.as_str()), (1, hpgl), "{line} {input}");
+    }
+}
+
+#[test]
 fn a_parsed_job_is_not_implemented_yet() {
     let outcome = execute(&argv("pcb export step", EXISTING_FILE));
     assert_eq!((outcome.code, outcome.stderr.as_str()), (70, "not implemented yet: pcb export step\n"));

@@ -59,13 +59,15 @@ Gates at `bff28d24` (release xtask): `roundtrip kicad_pcb` 171 identical, 134 le
 
 `core-fuzz` at `bff28d24`: boards 215 files, 10,750 steps, 0 failures; schematics 45 files, 2,208 steps, 1 failure on `issue24442.kicad_sch`. The failure is in the harness, not in the engine: the preview check applied the batch and then called `undo`, but an apply that changes nothing pushes no undo entry, so the `undo` took back the step before. Here an `item.autoplace_fields` of texts changed nothing, the `undo` removed the text that the step before added, and the next call refused that text's id. Fixed at `6e2af610`: the check undoes only when the apply advanced the revision. Also at `ae442a62`: a refused batch that changes the design now names the error and the first changed line. Debug `core-fuzz eeschema` after the fix: schematics 27 files, 1,350 steps, 0 failures; boards 7 files, 350 steps, 0 failures.
 
+Release `core-fuzz` at `ba4a5804` (the fix included), whole corpus: schematics 45 files, 2,250 steps, 163 rejected batches, 282 previews, 0 failures; boards 216 files, 10,800 steps, 480 rejected batches, 1,203 previews, 0 failures (not fuzzed: 28 without items, 54 not identical in pcb-roundtrip, 9 over 4,000,000 bytes); 1 board whose text depends on list order (`reverse_via`, reported, not a failure). The board of `issue24442` counts again: a schematic failure ends the fuzz of its project.
+
+`properties-sweep` of schematics and symbol libraries at `bff28d24`: 422 + 44 files, 0 failures (`properties-2.md`).
+
 Next steps:
 
-1. `properties-sweep` result for schematics and symbol libraries (running, files up to 10 MB) into `properties-2.md`.
-2. Release `core-fuzz` on the whole corpus with the fix, when the sweep has ended (the sweep holds the release binary).
-3. `cargo test --release -p kelvin-app`; merge dev-next if it moved; then the slice report.
-4. ui-checks when the orchestrator says that slice 2 of app-wire is on dev-next.
+1. ui-checks when the orchestrator says that slice 2 of app-wire is on dev-next.
+2. Merge dev-next each time it moves; run the tests again.
 
 ## Last report
 
-"drc-rule-editor slice 2" (2026-11-19 03:10): head `a30493cb` + this line; dev-next `8ec3e9ef` is merged and has not moved since. Tests at `a30493cb`: engine library 1,234 passed, 0 failed, 2 ignored; all other engine, CLI and xtask binaries passed; app release 6 passed. Gates as in Round 3 above. Open at the report: the schematic and symbol library sweep, and the release `core-fuzz` re-run.
+"drc-rule-editor slice 2" (2026-11-19 03:10): head `a30493cb` + this line; dev-next `8ec3e9ef` is merged and has not moved since. Tests at `a30493cb`: engine library 1,234 passed, 0 failed, 2 ignored; all other engine, CLI and xtask binaries passed; app release 6 passed. Gates as in Round 3 above. Follow-up at `ba4a5804`: the sweep of schematics and libraries and the release `core-fuzz` re-run, 0 failures each.

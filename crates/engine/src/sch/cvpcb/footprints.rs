@@ -53,6 +53,13 @@ impl FootprintInfo {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum Guess {
+    Found(String),
+    NotFound,
+    Multiple,
+}
+
 /// `FOOTPRINT_LIST`: every footprint of the enabled libraries, sorted by nickname and name.
 pub struct FootprintList {
     items: Vec<FootprintInfo>,
@@ -90,6 +97,16 @@ impl FootprintList {
 
     pub fn items(&self) -> &[FootprintInfo] {
         &self.items
+    }
+
+    /// `guessNickname` (cvpcb/readwrite_dlgs.cpp): the nickname of the one library that holds a footprint of the name.
+    pub fn guess_nickname(&self, name: &str) -> Guess {
+        let mut nicknames = self.items.iter().filter(|info| info.name == name).map(|info| info.nickname.as_str());
+        match (nicknames.next(), nicknames.next()) {
+            (None, _) => Guess::NotFound,
+            (Some(nickname), None) => Guess::Found(nickname.to_string()),
+            (Some(_), Some(_)) => Guess::Multiple,
+        }
     }
 
     /// `GetFootprintInfo( aLibNickname, aFootprintName )`.

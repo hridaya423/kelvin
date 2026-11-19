@@ -15,7 +15,7 @@ use crate::project::Project;
 use crate::sch::annotate::{Reference, SymbolFilter, sheet_symbols};
 use crate::sch::cvpcb::associate::{Assignments, Association, FilterOptions};
 use crate::sch::cvpcb::equ::build_equivalence_list;
-use crate::sch::cvpcb::footprints::{FootprintInfo, FootprintList};
+use crate::sch::cvpcb::footprints::{FootprintInfo, FootprintList, Guess};
 use crate::sch::cvpcb::netlist::{Component, Netlist};
 use crate::sch::eeschema_helpers::LoadedSchematic;
 use crate::sch::field::FieldId;
@@ -428,26 +428,10 @@ fn symbol_auto_assign_footprints(commit: &mut Commit, args: &Args) -> Result<(),
     edits.push(commit)
 }
 
-/// `guessNickname`: the nickname of the one library that holds a footprint of the name.
-enum Guess {
-    Found(String),
-    NotFound,
-    Multiple,
-}
-
-fn guess_nickname(footprints: &FootprintList, name: &str) -> Guess {
-    let mut nicknames = footprints.items().iter().filter(|info| info.name == name).map(|info| info.nickname.as_str());
-    match (nicknames.next(), nicknames.next()) {
-        (None, _) => Guess::NotFound,
-        (Some(nickname), None) => Guess::Found(nickname.to_string()),
-        (Some(_), Some(_)) => Guess::Multiple,
-    }
-}
-
 /// The components with a legacy footprint and the guess for each, in the order of the tool's list.
 fn legacy_guesses(assignments: &Assignments) -> Vec<(&Component, Guess)> {
     let components = assignments.netlist.components.iter().filter(|component| component.fpid.is_legacy());
-    components.map(|component| (component, guess_nickname(&assignments.footprints, &component.fpid.item))).collect()
+    components.map(|component| (component, assignments.footprints.guess_nickname(&component.fpid.item))).collect()
 }
 
 fn footprint_legacy(engine: &Engine, _: &Args) -> Result<Value, CommandError> {

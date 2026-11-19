@@ -298,5 +298,8 @@ mod library_tests {
         let given: Vec<String> = assignments.netlist.components.iter().map(|component| component.fpid.format()).collect();
         assert_eq!(given, ["L:C_0603", "L:CP_Radial", "L:C_0603"]);
         assert_eq!(result.associated, [0, 1, 2]);
+        let footprints = &assignments.footprints;
+        assert_eq!(footprints.guess_nickname("CP_Radial"), super::super::footprints::Guess::Found("L".to_string()));
+        assert_eq!(footprints.guess_nickname("R_0402"), super::super::footprints::Guess::NotFound);
     }
 }

@@ -25,9 +25,19 @@ The three items of the orchestrator's 06:12 order, from lane shell's Annotate an
   `DeleteAnnotation` iterates `selection.Items()`: the symbols of a selected group stay annotated, where
   `AnnotateSymbols` and `CheckAnnotate` take them (`getInferredSymbols`). Before, the clear took them too.
 
-Gate numbers of slice 7:
+Gate numbers of slice 7 (release xtask at `5cd8df18`; `a9e719c2` adds the clear fix and its test):
 
-GATES
+- `cargo xtask core-fuzz qa/data/eeschema`: 27 schematics, 1,350 steps (141 of them `item.set`), 87 rejected batches,
+  168 previews, 0 failures; boards 7 files, 350 steps, 0 failures.
+- `cargo xtask core-fuzz demos`: 13 schematics, 650 steps (67 of them `item.set`), 46 rejected batches, 78 previews,
+  0 failures; boards 14 files, 700 steps, 0 failures.
+- The fuzz counts moved from slice 6 (qa: 69 rejected batches, 172 previews) because the fuzz counts no batch with
+  an empty diff as a step (`xtask/src/core.rs`) and draws more batches: an annotation that changes nothing has an
+  empty diff now.
+- `cargo xtask sch-build`: 44 calls, 50 items, 2 files; the port's annotation check 0 errors; netlist equal to
+  `kicad-cli`'s; 5 of 5 nets; `kicad-cli sch erc` 0 violations; both upgrades equal.
+- `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing after the gates.
+- Tests: TESTS
 
 Decisions:
 

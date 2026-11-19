@@ -10,6 +10,7 @@ use crate::geom::shape::{ARC_LOW_DEF, ErrorLoc};
 use crate::geom::shape_poly_set::ShapePolySet;
 
 use super::board::Board;
+use super::dimension_geom::dimension_to_polygon;
 use super::footprint::Footprint;
 use super::item::Drawing;
 use super::pad::Pad;
@@ -26,8 +27,8 @@ pub fn transform_hole_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, clearance
     transform_oval_to_polygon(buffer, seg.a, seg.b, slot.width() + clearance * 2, error, error_loc, 0);
 }
 
-/// `FOOTPRINT::GetBoundingHull`. `None` when the polygon of a graphic is not ported: a text box, a table, a dimension,
-/// a barcode or a target.
+/// `FOOTPRINT::GetBoundingHull`. `None` when the polygon of a graphic is not ported: a text box, a table, a barcode or
+/// a target.
 pub fn bounding_hull(board: &Board, footprint: &Footprint) -> Option<ShapePolySet> {
     let mut raw = ShapePolySet::new();
     for drawing in &footprint.drawings {
@@ -38,12 +39,13 @@ pub fn bounding_hull(board: &Board, footprint: &Footprint) -> Option<ShapePolySe
             Drawing::Shape(shape) => shape.base.transform_shape_to_polygon(&mut raw, 0, ARC_LOW_DEF, ErrorLoc::Outside, false),
             Drawing::Text(text) => text_to_polygon(board, Some(footprint), text, &mut raw, 0, ARC_LOW_DEF, ErrorLoc::Outside),
             Drawing::ReferenceImage(_) => {}
-            Drawing::TextBox(_) | Drawing::Table(_) | Drawing::Dimension(_) | Drawing::Barcode(_) | Drawing::Target(_) => return None,
+            Drawing::Dimension(dim) => dimension_to_polygon(board, Some(footprint), dim, &mut raw, 0, ARC_LOW_DEF, ErrorLoc::Outside),
+            Drawing::TextBox(_) | Drawing::Table(_) | Drawing::Barcode(_) | Drawing::Target(_) => return None,
         }
     }
     for pad in &footprint.pads {
         for layer in pad.padstack.unique_layers() {
-            pad.transform_shape_to_polygon(&mut raw, layer, 0, ARC_LOW_DEF, ErrorLoc::Outside);
+            pad.transform_shape_to_polygon(&mut raw, layer, 0, ARC_LOW_DEF, ErrorLoc::Outside, board.design.max_error);
         }
         transform_hole_to_polygon(pad, &mut raw, 0, ARC_LOW_DEF, ErrorLoc::Outside);
     }
@@ -90,10 +92,10 @@ pub fn polygon_area(poly: &mut ShapePolySet) -> f64 {
 }
 
 /// `FOOTPRINT::TransformPadsToPolySet` on `UNDEFINED_LAYER` without a clearance, where every pad flashes.
-pub fn transform_pads_to_poly_set(footprint: &Footprint, buffer: &mut ShapePolySet, max_error: i32, error_loc: ErrorLoc) {
+pub fn transform_pads_to_poly_set(board: &Board, footprint: &Footprint, buffer: &mut ShapePolySet, max_error: i32, error_loc: ErrorLoc) {
     for pad in &footprint.pads {
         for layer in pad.padstack.unique_layers() {
-            pad.transform_shape_to_polygon(buffer, layer, 0, max_error, error_loc);
+            pad.transform_shape_to_polygon(buffer, layer, 0, max_error, error_loc, board.design.max_error);
         }
     }
 }

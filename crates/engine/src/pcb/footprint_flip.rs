@@ -16,6 +16,8 @@ use super::padstack::{Padstack, PadstackMode, INNER_LAYERS};
 use super::shape::{EdaShape, ShapeType};
 use super::text::Text;
 use super::textbox::TextBox;
+use super::zone::Zone;
+use super::polyline::{LineChain, ShapeArc};
 use super::trigo::{ANGLE_0, ANGLE_180};
 
 const RECT_CHAMFER_TOP_LEFT: i32 = 1;
@@ -159,7 +161,34 @@ pub fn flip_pad(board: &Board, pad: &mut Pad, centre: V2) {
     }
 }
 
-/// `FOOTPRINT::Flip( GetPosition(), FLIP_DIRECTION::TOP_BOTTOM )`, without the zones, which no caller reads.
+/// `ZONE::Flip( aCentre, FLIP_DIRECTION::TOP_BOTTOM )`, without the hatching and the layer properties.
+fn flip_zone(board: &Board, zone: &mut Zone, centre: V2) {
+    let mirror_chain = |chain: &mut LineChain| {
+        for point in &mut chain.points {
+            *point = mirror_y(*point, centre.y);
+        }
+        for arc in &mut chain.arcs {
+            let (start, mid, end) = (mirror_y(arc.start, centre.y), mirror_y(arc.mid, centre.y), mirror_y(arc.end, centre.y));
+            *arc = ShapeArc::new(start, mid, end);
+        }
+    };
+    zone.outline.iter_mut().for_each(mirror_chain);
+    let fills = std::mem::take(&mut zone.fills);
+    zone.fills = fills
+        .into_iter()
+        .map(|(layer, mut fill)| {
+            fill.outlines.iter_mut().for_each(mirror_chain);
+            (flip_layer(board, layer), fill)
+        })
+        .collect();
+    let mut flipped = Lset::EMPTY;
+    for layer in zone.layers.seq() {
+        flipped.set(flip_layer(board, layer));
+    }
+    zone.layers = flipped;
+}
+
+/// `FOOTPRINT::Flip( GetPosition(), FLIP_DIRECTION::TOP_BOTTOM )`.
 pub fn flip_footprint(board: &Board, footprint: &mut Footprint) {
     let centre = footprint.pos;
     footprint.layer = flip_layer(board, footprint.layer);
@@ -172,6 +201,9 @@ pub fn flip_footprint(board: &Board, footprint: &mut Footprint) {
         flip_pad(board, pad, centre);
     }
     footprint.orient = new_orientation;
+    for zone in &mut footprint.zones {
+        flip_zone(board, zone, centre);
+    }
     for drawing in &mut footprint.drawings {
         match drawing {
             Drawing::Shape(shape) => {
@@ -180,7 +212,14 @@ pub fn flip_footprint(board: &Board, footprint: &mut Footprint) {
             }
             Drawing::Text(text) => flip_text(board, text, centre),
             Drawing::TextBox(textbox) => flip_textbox(board, textbox, centre),
+            Drawing::Dimension(dimension) => {
+                dimension.mirror_top_bottom(centre, side_specific_mask().contains(dimension.text.layer));
+                dimension.text.layer = flip_layer(board, dimension.text.layer);
+            }
             _ => {}
         }
+    }
+    for point in &mut footprint.points {
+        point.pos = mirror_y(point.pos, centre.y);
     }
 }

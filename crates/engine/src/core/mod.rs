@@ -36,6 +36,7 @@ mod pcb_create;
 mod pcb_dimension;
 mod pcb_via;
 mod pcb_draw;
+mod pcb_barcode;
 mod pcb_text;
 mod pcb_track;
 mod pcb_zone_create;
@@ -97,6 +98,8 @@ mod pcb_select_point_tests;
 mod pcb_corner_tests;
 #[cfg(test)]
 mod pcb_tests;
+#[cfg(test)]
+mod pcb_barcode_tests;
 #[cfg(test)]
 mod route_tests;
 #[cfg(test)]

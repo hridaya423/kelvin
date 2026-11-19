@@ -55,7 +55,7 @@ fn length_pad(run: &DrcRun, footprint: u32, pad: u32) -> LengthPad {
     let copper = pcb.enabled_layers.cu_stack();
     let polygon = |layer| {
         let mut poly = ShapePolySet::new();
-        data.transform_shape_to_polygon(&mut poly, layer, 0, run.board.design.max_error, ErrorLoc::Inside);
+        data.transform_shape_to_polygon(&mut poly, layer, 0, run.board.design.max_error, ErrorLoc::Inside, run.board.design.max_error);
         poly
     };
     LengthPad {

@@ -2,6 +2,7 @@
 // GetLabelColor, GetShownText) and eeschema/sch_sheet_pin.cpp (CreateGraphicShape).
 
 use crate::geom::V2;
+use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::{ANGLE_90, ANGLE_180, ANGLE_270};
 use crate::geom::util::ki_round;
 use crate::kiid::Kiid;
@@ -150,13 +151,12 @@ fn hier_shape(text: &EdaText, shape: LabelShape) -> Vec<V2> {
     (0..template[0] as usize).map(|i| V2::new(half_size * template[1 + 2 * i] + pos.x, half_size * template[2 + 2 * i] + pos.y)).collect()
 }
 
-/// `SCH_GLOBALLABEL::CreateGraphicShape`.
-fn global_shape(label: &Label, shown: &str, ctx: &PlotContext) -> Vec<V2> {
+/// `SCH_GLOBALLABEL::CreateGraphicShape`, with `text_box` from `EDA_TEXT::GetTextBox`.
+fn global_shape(label: &Label, text_box: Box2I, ctx: &PlotContext) -> Vec<V2> {
     let text = &label.text;
     let margin = label_box_expansion(text, ctx);
     let half_size = text.size.y / 2 + margin;
     let line_width = label_pen_width(label, ctx);
-    let text_box = eda_text::text_box(text, shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics);
     let symb_len = text_box.width() as i32 + 2 * margin;
     let x = symb_len + line_width + 3;
     let y = half_size + line_width + 3;
@@ -231,10 +231,10 @@ fn directive_shape(label: &Label) -> Vec<V2> {
 }
 
 /// `CreateGraphicShape` of a label at its text position.
-pub fn label_shape_points(label: &Label, shown: &str, ctx: &PlotContext) -> Vec<V2> {
+pub fn label_shape_points(label: &Label, text_box: Box2I, ctx: &PlotContext) -> Vec<V2> {
     match label.kind {
         LabelKind::Local => Vec::new(),
-        LabelKind::Global => global_shape(label, shown, ctx),
+        LabelKind::Global => global_shape(label, text_box, ctx),
         LabelKind::Hierarchical => hier_shape(&label.text, label.shape),
         LabelKind::Directive => directive_shape(label),
     }
@@ -330,7 +330,8 @@ pub fn plot_label(plotter: &mut dyn Plotter, label: &Label, background: bool, ct
     set_label_pen_width(plotter, &label.text, ctx);
     if !background {
         let shown = label_shown_text(label, ctx);
-        let points = label_shape_points(label, &shown, ctx);
+        let text_box = ctx.plotted_label_text_box(label, &shown);
+        let points = label_shape_points(label, text_box, ctx);
         let net = ctx.net(label.uuid);
         let body = LabelPlot {
             text: &label.text,
@@ -344,7 +345,7 @@ pub fn plot_label(plotter: &mut dyn Plotter, label: &Label, background: bool, ct
             shown,
         };
         plot_label_body(plotter, &body, false, ctx);
-        let body_bbox = super::bbox::label_body_bbox(label, ctx);
+        let body_bbox = super::bbox::label_body_bbox_of(label, text_box, ctx);
         let hierarchical = label.kind == LabelKind::Hierarchical;
         let mut link_plotted = false;
         let len = ctx.sheet().path.0.len();
@@ -423,7 +424,8 @@ pub fn plot_sheet_pin(plotter: &mut dyn Plotter, pin: &SheetPin, sheet: Kiid, ba
         shown,
     };
     plot_label_body(plotter, &body, dimmed, ctx);
-    let body_bbox = super::bbox::hier_body_bbox(&pin.text, &body.shown, ctx);
+    let text_box = eda_text::text_box(&pin.text, &body.shown, ctx.render.default_font(), -1, &ctx.settings.font_metrics);
+    let body_bbox = super::bbox::hier_body_bbox(&pin.text, text_box, ctx);
     if ctx.opts.pdf_hierarchical_links {
         plotter.hyperlink_box(body_bbox, &format!("#{child_page}"));
     } else if ctx.opts.pdf_property_popups {

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::drawing_sheet::Clock;
 use crate::font::{self, Font};
 use crate::geom::V2;
+use crate::geom::box2::Box2I;
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2D;
 use crate::jobs::SymExportSvg;
@@ -22,7 +23,7 @@ use crate::sch::hierarchy::{LoadedScreen, Schematic, SheetPath, TopLevel};
 use crate::sch::lib_read::parse_symbol_lib;
 use crate::sch::lib_symbol::{LibSymbol, SymbolLib};
 use crate::sch::screen::Screen;
-use crate::sch::symbol::Transform;
+use crate::sch::symbol::{Symbol, Transform};
 use crate::settings::layer_ids::LAYER_FIELDS;
 use crate::settings::settings_manager::SettingsManager;
 
@@ -69,6 +70,8 @@ struct SymPlot {
     render: SchRenderSettings,
     connectivity: Connectivity,
     page_refs: BTreeMap<String, BTreeSet<usize>>,
+    label_text_boxes: BTreeMap<(usize, Kiid), Box2I>,
+    parsed_symbols: BTreeMap<(usize, usize), Symbol>,
     opts: SchPlotOpts,
     project: ProjectInfo,
     sheet_list: Vec<usize>,
@@ -150,6 +153,8 @@ impl SymPlot {
             render,
             connectivity: Connectivity::default(),
             page_refs: BTreeMap::new(),
+            label_text_boxes: BTreeMap::new(),
+            parsed_symbols: BTreeMap::new(),
             opts: SchPlotOpts::default(),
             project: ProjectInfo::default(),
             sheet_list: vec![0],
@@ -170,6 +175,9 @@ impl SymPlot {
             opts: &self.opts,
             project: &self.project,
             sheet_list: &self.sheet_list,
+            earlier_sheet_lists: &[],
+            label_text_boxes: &self.label_text_boxes,
+            parsed_symbols: &self.parsed_symbols,
         }
     }
 

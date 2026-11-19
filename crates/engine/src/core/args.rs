@@ -189,6 +189,14 @@ impl Args {
         }
     }
 
+    pub fn opt_number(&self, name: &str) -> Option<f64> {
+        match self.get(name) {
+            Some(ArgValue::Number(value)) => Some(*value),
+            None => None,
+            other => panic!("argument `{name}` is {other:?}, not a number"),
+        }
+    }
+
     pub fn opt_box(&self, name: &str) -> Option<[i64; 4]> {
         match self.get(name) {
             Some(ArgValue::Box(value)) => Some(*value),

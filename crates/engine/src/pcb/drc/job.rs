@@ -241,7 +241,7 @@ impl DrcBoard {
 }
 
 /// The `wxLogWarning` of `ZONE_FILLER::Fill` when the iterative refill does not converge.
-fn refill_warning(max_iterations: usize) -> String {
+pub fn refill_warning(max_iterations: usize) -> String {
     format!(
         "{}: Warning: Zone fills may be incorrect: iterative refill did not converge after {max_iterations} passes.\n\nThis can happen with complex overlapping zones.  Consider simplifying your zones.\n",
         log_time()

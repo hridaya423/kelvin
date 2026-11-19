@@ -110,6 +110,13 @@ schematic (192 roots listed in `D:/kelvin/oracle/plot_roots.txt`; 34 under `demo
 `bw` (`--black-and-white`), `nosheet` (`--exclude-drawing-sheet`). Done: SVG default (192 roots, 190 OK, 2 exit 3); SVG, PS,
 DXF nosheet (demos). Kelvin output goes to `D:/kelvin/plot-out/<variant>/<format>/...`.
 
+Since 2026-11-19 `gen.sh` also copies `*.lib` and `*.mod` files: `MigrateSimModels` reads the SPICE library that a
+legacy `Spice_Lib_File` field names, and without it KiCad writes a raw SPICE model (`Sim.Device = SPICE`). The seven
+roots with such fields were plotted again (see "Output lane, round 1: text box cache"). The mirror holds only the
+root's directory, so `shared_by_multiple_projects/project_b`, whose sheet is `../project_a/project_a.kicad_sch`, was
+plotted again by hand from a copy of both project directories. The replaced oracle entries are in
+`D:/kelvin/oracle/plot-2/old-spice-lib/`.
+
 ## Decisions
 
 - Plotters write into `PlotterBase.out`; the caller writes the file. The PDF plotter's `base.out` is the current stream; the
@@ -119,7 +126,18 @@ DXF nosheet (demos). Kelvin output goes to `D:/kelvin/plot-out/<variant>/<format
 - Plot order: KiCad iterates `EE_RTREE`. `tree.rs` replays the parser inserts, both `UpdateLocalLibSymbolLinks` passes,
   `UpdateAllScreenReferences` per sheet, and the plotter's updates. A removal tries the item's current box, then the whole tree.
 - Symbol field positions: the file stores `GetPosition()`; the text position is the inverse symbol transform of it.
-- Bitmaps: wxImage's PNG bytes are not reproducible; the gate must compare decoded pixels.
+- Bitmaps: the gate compares decoded pixels, because Kelvin's PNG encoder (`png.rs`, `miniz_oxide`) writes other bytes
+  than wxImage. The bytes are deterministic in KiCad: wxPNGHandler writes an `sBIT` chunk after `IHDR`, libpng splits the
+  data into IDAT chunks of 8,192 bytes, chooses a filter per row with its adaptive heuristic (interf_u: filters 1, 2 and 4),
+  and compresses with zlib (stream header `78 9c`). Equal bytes need ports of the libpng filter choice and of zlib's
+  deflate. (Lane `output`, round 1: the only difference of `sch export svg` in `cli-jobs-compare`, 2 of 30 cases.)
+  Decision (lane `output`, round 1): not done. Equal bytes need zlib's own deflate (its match finder and block
+  splitting, not `miniz_oxide`'s) and libpng's filter heuristic, as a port of several thousand lines of C or as a C
+  dependency. Both cases already have equal decoded pixels, so the gate keeps comparing pixels.
+- Plot order in a jobset: a jobset run keeps one loaded schematic, so each plot starts from the tree that the earlier
+  plots left (`ExportSchPlot::earlier_plots`, `ScreenTree::at_plot`: each earlier plot updates the references of its
+  sheets, then `restoreEnvironment` those of the root). Not modelled: other schematic jobs of the run (ERC, netlist, BOM)
+  that may re-insert items before a plot; no gate case has one.
 - Times: the PS `ctime` and the PDF CreationDate are in UTC.
 - Not ported: DXF sketch mode; the PS image mask; PDF outline-font embedding and its phantom text (outline text draws nothing in
   PDF); the PDF `@{` expression evaluator; image mask and background handling in PDF.
@@ -470,31 +488,18 @@ The `dev-next` merges had no text conflicts and touched no schematic file. Build
 
 ### Remaining (plot-2)
 
-- Tree order on four hierarchical qa roots: `video` (7 pages), `complex_hierarchy` (3), `test_hier_renaming` (2),
-  `issue19646` (3). SVG `Order` or `Style`, PS and DXF `Order`, PDF `Different`. The cause is not found. In `issue19646`
-  the root and `MCU` pages are `Equal`, and the child pages `RESOLVER`, `OSC` and `POWER` differ. That file is version
-  20231120, so the cause is not a legacy-format step. Excluded by reading: `FixLegacyPowerSymbolMismatches` (the video
-  `RAMS` page has only `SIM4X32` symbols), `UpdateSymbolInstanceData` (the video references equal the parsed ones),
-  `SetLegacySymbolInstanceData` (it adds instances only), `loadHierarchy` (no re-insert), `SCHEMATIC::CleanUp` (no
-  schematic holder in `kicad-cli`, and the commit is never pushed), the junction size at parse time (`Prj()` is the
-  loaded project). Next step: dump Kelvin's tree after each load step for the `RESOLVER` screen, and test one step at a
-  time against KiCad's order.
-- Legacy SPICE fields: `MigrateSimModels` came with `dev` (`crates/engine/src/sim/migrate.rs`), and the 8 kicadsexpr
-  netlist differences of these files are closed at 012f5b5. The plots are not measured on the merged head. Files:
-  `issue13112`, `issue13431`, `issue13591`, `legacy_pot`, `legacy_sources`, `potentiometers` (`Different` at 3cdea26),
-  `legacy_laser_driver`, `legacy_sallen_key` (`Order`), `legacy_rectifier`, `sources` (`Style`). The tree replay must
-  insert the parsed fields before `UpdateLocalLibSymbolLinks`, and the migrated fields only from
-  `UpdateAllScreenReferences` on, because `MigrateSimModels` changes fields without a re-insert.
-- Shown text: `ERC_dynamic_power_symbol_test` (a field text of another length), `issue24044` (a text one glyph longer in
-  Kelvin), `test_global_promotion_2` (a text 0.095 mm to the right). Not analysed.
-- `project_b` of `shared_by_multiple_projects`: the page of the shared sheet has 64 elements only in Kelvin (`<desc>R`).
-  Not analysed.
-- PDF `Streams` (annotation objects only): `issue23962` (a `/FitR` link box 3 units wider), `issue24360_project` (KiCad
-  takes the bookmark title from the project's top-level sheet name "Custom Display Name"; Kelvin writes "Root"),
-  `test_global_promotion` (the `Sheet References` menu entry: KiCad writes it empty, Kelvin writes `[1]`).
+- Tree order: solved on `fed5c628` for every qa root (`issue19646`, `video`, `complex_hierarchy`,
+  `test_hier_renaming` and the five legacy SPICE roots); see "Output lane, round 1: parse-time boxes in the tree
+  replay". The netlist and the plot's connection graph build their trees with `screen_load_trees`, which has no
+  parsed-symbol snapshot (next item).
+- `legacy_pot` (`Different` in every format): `MigrateSimModel` moves the new `Sim.Params` field to the right of the
+  `Sim.Name` field when the model is in a library (`sim_model.cpp` 1831 to 1849: `m_Pos.x` gets the width of the name
+  field's box, then the width plus `KiROUND( 1.25 * height )` again, or minus that for a right-justified name).
+  `sim/migrate.rs` (lane `schematic`) keeps the position of `Sim.Name`, so the text "k=0.3 r=1k" is plotted 9.05 mm to
+  the left. Reported to the orchestrator.
 - Netlist: `nested_groups` (the group member order follows heap addresses) and the orcadpcb2 suffix above. The other
   formats, `spice` and `spicemodel` included, are not measured on the merged head.
-- Hop-overs, in the plot and in the painter: not ported (the `hopover` variant measures them: 101 `Different` pages).
+- Hop-overs in the painter (lane `views`): the plot has them since `675b4b9f`; `sch/line_hop.rs` is the shared part.
 - Not ported, because no corpus file reaches them: DXF sketch mode, the PS image mask, hatch fills. Unit tests not ported: the stroke and multilingual cases of
   `test_pdf_unicode_plot.cpp` (they need font files that the corpus does not have), `test_gerber_plotter.cpp`
   (board-plot stream), the JSON job test, and the in-memory multi-top-level case of
@@ -510,3 +515,194 @@ The `dev-next` merges had no text conflicts and touched no schematic file. Build
   `font::outline::EmbeddingPermission`; `OutlineFont::{face, is_bold, is_italic, is_fake_italic, face_is_bold,
   face_is_italic, get_embedding_permission}`; `plot::fmt::shortest`.
 - `sch::plot::nets::plot_connectivity` (the connection graph in the plot context).
+
+### Output lane, step 0 (2026-11-18)
+
+The lane `output` merged this branch (`add5a56`). Its last commit was the WIP of the stop of 2026-11-17: this file
+only (the measurements of the `RESOLVER` tree order above). Kept as written. `sch/netlist/mod.rs`: `dev`'s
+`with_loaded` calls this branch's `new_design`. `font/outline.rs` takes font-hinting's hinting; plot-2's PDF accessors
+stay (`docs/progress/font-hinting.md`). The gates of this scope run on the lane head in round 1.
+
+### Output lane, round 1: hop-overs and gates on the lane head (`675b4b9f`)
+
+Hop-overs (`--draw-hop-over`, `m_plotHopOver`):
+
+- `sch/line_hop.rs`: `SCH_LINE::ShouldHopOver`, `BuildWireWithHopShape` (KiCad's point list with the arc flag, sorted
+  with the MSVC `std::sort` port), and `wire_pieces`, the walk over that list that `SCH_SCREEN::Plot` and
+  `SCH_PAINTER::draw( SCH_LINE )` share. The walk keeps KiCad's zero-length segment at the start of each arc.
+- `sch/tree.rs`: `ScreenTree::overlapping( kind, box )` is `EE_RTREE::Overlapping( aType, aRect )` (it replaces
+  `overlapping_symbols`). `plot_screen` builds the plot-time tree once and passes it to `plot_order` and to the hop
+  branch. The query box is `SCH_LINE::GetBoundingBox` at plot time (`items::line_bbox`, net-class wire width).
+- `items::plot_line_with_hops`: segments are copies of the line plotted with a connectivity that holds only the default
+  net class (KiCad's copies have no connection map: default net-class width, no PDF menu), with the original's resolved
+  colour and style. Arcs are `SCH_SHAPE` arcs with the original's effective pen width, solid, on the line's layer.
+
+Gates on the lane head (`675b4b9f`, release `xtask` copied to `D:/kelvin/oracle/plot-2/xtask-o1.exe`, outputs
+`D:/kelvin/oracle/plot-2/gates/o1-*.txt`):
+
+`plot-compare <format> <variant> demos` (34 roots): SVG `default`, `nosheet`, `bw`, `nobg`, `classic`, `hopover`: 132
+Equal, 20 Pixels each; `pages`: 30 Equal, 4 Pixels. PS and DXF `default` and `nosheet`: 152 Equal. PDF `default` and
+`nosheet`: 34 Equal. 0 `Order`, 0 `Style`, 0 `Different` in every run. `hopover` was 50 Equal, 1 Pixels, 101
+Different.
+
+`plot-compare <format> default qa/data/eeschema` (113 roots):
+
+| Format | Build | Equal | Streams | Order | Style | Different |
+| --- | --- | --- | --- | --- | --- | --- |
+| SVG | 3cdea26 | 199 | - | 5 | 14 | 10 |
+| SVG | 675b4b9f | 202 | - | 5 | 15 | 6 |
+| PS | 675b4b9f | 202 | - | 20 | - | 6 |
+| DXF | 675b4b9f | 202 | - | 20 | - | 6 |
+| PDF | 3cdea26 | 92 | 3 | - | - | 18 |
+| PDF | 675b4b9f | 93 | 5 | - | - | 15 |
+
+SVG pages that differ: tree order (`Order` or `Style`) on `issue19646` (3 pages), `complex_hierarchy` (3),
+`test_hier_renaming` (2), `video` (7), `legacy_laser_driver`, `legacy_rectifier`, `legacy_sallen_key`,
+`legacy_sources`, `sources`; `Different`: `ERC_dynamic_power_symbol_test`, `issue24044`, `test_global_promotion_2`,
+`project_b`, `legacy_pot`, `potentiometers`. The PDF `Streams` gained `issue13112` and `issue13591`: the property menu
+lists `Sim.Library` where KiCad lists `Sim.Device = SPICE` (field order after `MigrateSimModels`).
+
+`netlist-compare` (241 roots, 2 KiCad failures): kicadsexpr 238 equal, 1 different (`nested_groups`); kicadxml,
+orcadpcb2, cadstar, pads, allegro, pythonbom 239 equal, 0 different. spice and spicemodel: 226 equal, 8 different,
+6 KiCad failed, 1 Kelvin failed. The 8 differences are symbol order on the tree-order files above (`issue19646`,
+`complex_hierarchy`, `video`, `legacy_laser_driver`, `legacy_rectifier`, `legacy_sallen_key`, `legacy_sources`,
+`sources`). The Kelvin failure is `demos/simulation/ibis`: "Invalid IBIS file `ibis_v1_1.ibs`" (the IBIS parser, outside
+this lane).
+
+`sch-roundtrip`: 689 identical, 0 different, 0 errors, 2 rejected as newer than KiCad 10.
+
+`erc-compare` on the lane head: equal 345, equal apart from KiCad's pointer order 54, different 20, Kelvin failed 0,
+oracle unreadable 0, no oracle 5. At 012f5b5 it was 357, 56, 9, with 2 without an oracle. The ERC oracle was made again
+on 2026-11-17 between 21:36 and 22:56 (file times under `D:/kelvin/oracle/erc/`), after that measurement; the 3 new
+files without an oracle are vme-wren sheets (`power-supply-3`, `pp_driver_2x`, `pp_driver_32x`). The 11 demo files that
+are now different differ in `footprint_link_issues` only in Kelvin (`interf_u`: the 2 symbols of the project library
+`interf_u`) and in `endpoint_off_grid` only in KiCad (`RoyalBlue54L-Feather`). `erc-compare` copies only the top-level
+files of a project directory into its work directory, so the project's `.pretty` folders are missing there; Kelvin on a
+private copy of `interf_u` without `interf_u.pretty` reports the same 2 messages with or without a `.kicad_prl`, and with
+the folder it reports KiCad's 22 messages (`D:/kelvin/output/erc-prl/`). This is
+the ERC gate of the checks lane (`xtask/src/erc.rs::copy_top_level`), not a change of this lane.
+
+While the gates ran, `plot-compare` created `.kicad_prl` files in `D:/kelvin/ref`; see the round-1 section of
+`docs/progress/cli-jobs.md`. They are removed, and `plot-compare` now runs through `execute_in_reference`.
+
+### Gates after the `dev-next` merge (`87cf1e71`, schematic lane base)
+
+Release `xtask` of `87cf1e71` (`D:/kelvin/oracle/plot-2/xtask-o2.exe`), outputs `D:/kelvin/oracle/plot-2/gates/o2-*.txt`.
+`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `8eb26653`: 1,209 passed, 0 failed.
+
+- Demos: the same as on `675b4b9f` in every format and variant (SVG 132 Equal and 20 Pixels, `pages` 30 and 4; PS and
+  DXF 152 Equal; PDF 34 Equal; `hopover` 132 and 20).
+- qa/data/eeschema: SVG 204 Equal, 5 Order, 15 Style, 4 Different; PS and DXF 204 Equal, 20 Order, 4 Different; PDF 95
+  Equal, 5 Streams, 13 Different. `ERC_dynamic_power_symbol_test` and `issue24044` are equal now (the text variables of
+  `dev-next`). Left `Different`: `test_global_promotion_2`, `project_b`, `legacy_pot`, `potentiometers`.
+- `netlist-compare`: as on `675b4b9f` (kicadsexpr 238 / 1; six formats 239 / 0; spice and spicemodel 226 / 8, 1 Kelvin
+  failed).
+- `sch-roundtrip`: 689 identical, 0 different, 0 errors, 2 rejected.
+- `erc-compare`: 345, 54, 20, 0, 0, 5 (as on `675b4b9f`).
+- No `.kicad_prl` is left in `D:/kelvin/ref` after the run.
+
+### Output lane, round 1: text box cache and oracle inputs (`f9133d18`)
+
+- `2f20e792` (intersheet reference defaults) is confirmed: `test_global_promotion` and `test_global_promotion_2` are
+  equal in every format. `issue24360_project` is equal on the merged head (`c4ab849e`): the page and bookmark title is
+  the project's top-level sheet name.
+- `EDA_TEXT::GetTextBox` caches its box by line and draw position, and `EESCHEMA_JOBS_HANDLER::JobExportPlot` clears
+  the caches once, before it plots. So a label on a screen that several sheets show keeps the text box of the first
+  sheet that plots it, whatever text it shows on later sheets. `SchPlotSession::label_text_boxes` holds that box per
+  screen and label (`first_label_text_boxes`, in `sheet_list` order), and `plot_label` takes it for the shape, the
+  PDF link and menu boxes and the bookmark. The R-tree replay keeps its own boxes. Files that show it: `issue23962`
+  (hierarchical labels `Out@{(${#}-2)*8+0}`: "Out0" and "Out8" on pages 2 and 3, "Out16" and "Out24" on 4 and 5, all
+  with the box of "Out0") and `ERC_dynamic_power_symbol_test` (a hierarchical label `${param}`). Both PDFs are equal
+  now.
+- Plot oracle inputs (see "Oracle"): `issue13112` and `issue13591` differed only because the oracle mirror had no
+  SPICE library, so KiCad wrote `Sim.Device = SPICE` where Kelvin, which reads the corpus directory, wrote
+  `Sim.Library`. A KiCad plot of a full copy equals Kelvin's PDF apart from stream lengths and offsets. `project_b`
+  differed because the mirror had no `project_a`; with both, KiCad and Kelvin are equal in the four formats.
+
+Gates on the release build of `f9133d18` (`D:/kelvin/oracle/plot-2/xtask-o4.exe`; outputs
+`D:/kelvin/oracle/plot-2/gates/o4-*.txt` and, with the corrected oracle, `o5-*.txt`), `qa/data/eeschema` (113 roots):
+
+| Format | Build | Equal | Streams | Order | Style | Different |
+| --- | --- | --- | --- | --- | --- | --- |
+| PDF | 87cf1e71 | 95 | 5 | - | - | 13 |
+| PDF | c4ab849e | 98 | 4 | - | - | 11 |
+| PDF | f9133d18, corrected oracle | 103 | 0 | - | - | 10 |
+| SVG | 87cf1e71 | 204 | - | 5 | 15 | 4 |
+| SVG | f9133d18, corrected oracle | 207 | - | 5 | 15 | 1 |
+| PS | f9133d18, corrected oracle | 207 | - | 20 | - | 1 |
+| DXF | f9133d18, corrected oracle | 207 | - | 20 | - | 1 |
+
+The `project_b` numbers come from `plot-compare <format> default
+qa/data/eeschema/schematic_object_tests/shared_by_multiple_projects` after its oracle was made again (SVG, PS and DXF 3
+of 3 equal, PDF 2 of 2); the rows above add them to the `o5` runs. Left: the tree order on 9 roots (SVG `Order` or
+`Style`, PS and DXF `Order`, PDF `Different`: `issue19646`, `complex_hierarchy`, `test_hier_renaming`, `video`, and the
+five legacy SPICE roots above) and `legacy_pot`. Demos on the same build (`o4-*-demos.txt`, `o5-*-demos.txt`): PDF
+34 of 34 equal; SVG 132 equal and 20 equal in pixels; PS and DXF 152 of 152 equal.
+
+### Output lane, round 1: parse-time boxes in the tree replay (`511aea3e`, `31386219`)
+
+The R-tree replay (`sch/tree.rs`) inserts each item with the box that KiCad's `EE_RTREE::insert` sees at that moment.
+Two inserts used boxes that KiCad computes later.
+
+- A text inserted by the parser. `EESCHEMA_HELPERS::LoadSchematic` calls `SCHEMATIC::CreateDefaultScreens` before the
+  parse, so the current sheet is then an unnamed placeholder top-level sheet (screen file `untitled.kicad_sch`, page
+  "1", empty title block). `SCH_TEXT::GetShownText` resolves `${SHEETNAME}` to "" there, and `EDA_TEXT::GetTextBox`
+  keeps that box until the plot's `ClearCaches`. `PlotContext::text_shown_text_while_loading` resolves the sheet's
+  mandatory fields to "" and the title block variables on an empty title block; `ScreenTree::insert_parsed` uses it
+  for the parse insert and for `FixupEmbeddedData`. Evidence: ddmin (`D:/kelvin/oracle/plot-2/tools/reduce2.py`) cut
+  the `issue19646` `RESOLVER` sheet to 9 items (6 texts and 3 labels, `red19646-min.kicad_sch`), one of them the text
+  `${SHEETNAME}`. A probe that moved each item's box by up to 60 mm found no single box that gave KiCad's order; the
+  text `${SHEETNAME}` measured as "" gave it. `10a2be60`, which left the variables unresolved at parse time, is
+  replaced by `511aea3e`. Not ported, because no corpus file shows one: the other tokens (`#`, `##`, `SHEETPATH`,
+  project variables) at parse time; they stay unresolved.
+- A symbol of a file older than version 20221002. `LoadSchematic` changes fields after both
+  `UpdateLocalLibSymbolLinks` passes, without a re-insert: `SCH_SHEET_LIST::UpdateSymbolInstanceData` (reference,
+  value and footprint from `symbol_instances`), `FixLegacyPowerSymbolMismatches` and `MigrateSimModels`. So the parse
+  insert, the first `UpdateLocalLibSymbolLinks`, `FixupEmbeddedData` and the second `UpdateLocalLibSymbolLinks` see
+  the fields as the parser read them, and `UpdateAllScreenReferences` sees the final ones. `SchPlotSession` keeps a
+  copy of each symbol whose fields or prefix the fix-ups changed (`parsed_symbols`, from `load_schematic_with`), and
+  `ScreenTree::at_load` inserts that copy until the second link. Evidence: ddmin cut `legacy_rectifier` to 9 items
+  (a wire, a text, a label and 6 symbols, `redrect-min.kicad_sch`), and the SPICE sources there have a `Value` of ""
+  in the file and "SINE(0 1.5 1k 0 0 0 0)" in `symbol_instances`.
+- A wire, bus or bus entry without a stroke width (`fed5c628`). `SCH_ITEM`'s constructor leaves the connectivity
+  clean, so when the parser appends a wire, `SCH_LINE::GetPenWidth` reads `GetEffectiveNetClass()->GetWireWidth()`
+  of the default net class (the item has no connection yet). A project net class without `wire_width` is read
+  without defaults (`readNetClass`), and `NETCLASS::GetWireWidth()` is then -1, so the box is the bare segment and
+  the insert deflates it by 1. A bus takes `GetBusWidth()` the same way. `load_pen_width` took `DEFAULT_WIRE_WIDTH`
+  and `DEFAULT_BUS_WIDTH`, the values of a dirty item. Evidence: ddmin cut the `video` `RAMS` sheet to 6 junctions,
+  2 no-connects and 5 wires (`redrams-min.kicad_sch`), and a probe found KiCad's order when the wire boxes shrink by
+  6 to 40 mil (or the junction boxes grow by as much). The qa `video` and `complex_hierarchy` projects (files of 2020)
+  have a `Default` net class with PCB fields only; the plot draws their wires with the plotter's default pen width,
+  so only the tree order showed it. `test_hier_renaming` has a `Default` class with `bus_width` 6 mil, and its
+  sheets have 17 buses each.
+
+Gates, `qa/data/eeschema` (113 roots): release builds of `511aea3e` (`o8`), `31386219` (`o9`) and `fed5c628`
+(`o10`, which has `4127cc9b`); `D:/kelvin/oracle/plot-2/xtask-o<n>.exe`, outputs
+`D:/kelvin/oracle/plot-2/gates/o<n>-*.txt`:
+
+| Format | Build | Equal | Pixels | Order | Style | Different |
+| --- | --- | --- | --- | --- | --- | --- |
+| SVG | f9133d18 | 207 | - | 5 | 15 | 1 |
+| SVG | 511aea3e | 209 | 1 | 5 | 12 | 1 |
+| SVG | 31386219 | 213 | 2 | 3 | 9 | 1 |
+| SVG | fed5c628 | 225 | 2 | 0 | 0 | 1 |
+| PDF | f9133d18 | 103 | - | - | - | 10 |
+| PDF | 31386219 | 108 | - | - | - | 5 |
+| PDF | fed5c628 | 112 | - | - | - | 1 |
+| PS | 511aea3e | 210 | - | 17 | - | 1 |
+| PS | 31386219 | 215 | - | 12 | - | 1 |
+| PS | fed5c628 | 227 | - | 0 | - | 1 |
+| DXF | 31386219 | 215 | - | 12 | - | 1 |
+| DXF | fed5c628 | 227 | - | 0 | - | 1 |
+
+Every page plots in KiCad's item order on `fed5c628`. The two SVG `Pixels` pages hold images that Kelvin's PNG
+encoder writes with other bytes (`issue19646` `OSC, RESET AND DEBUG`, `legacy_sources`; see "Bitmaps"). The one
+`Different` root in every format is `legacy_pot` (lane `schematic`, `sim/migrate.rs`; see "Remaining (plot-2)"). Demos
+on `fed5c628`: SVG 132 equal and 20 in pixels, PDF 34 of 34, PS and DXF 152 of 152.
+
+The `issue19646` PDF differed by one `/SMask` object. Its image is an RGBA PNG whose 568,192 pixels are all opaque.
+wxImage's PNG handler reads every PNG with an alpha channel and keeps the channel only when a pixel is not opaque, and
+`PDF_PLOTTER` writes an `/SMask` only for `HasAlpha()` or `HasMask()`. `png::decode` sets `has_alpha` the same way
+now (`4127cc9b`). Not ported, because no corpus image has it: an image whose alpha values are only 0 and 255, which
+wxImage turns into a mask colour (`HasMask()`) instead of an alpha channel. The corpus images are RGB, RGBA with
+partial alpha (the `jetson-agx-thor-baseboard` logos), or the `issue19646` image.

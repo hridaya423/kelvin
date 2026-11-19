@@ -399,7 +399,7 @@ impl TeardropManager<'_> {
         let mut effective_dist = if is_custom_pad { pad_radius as f64 } else { std_max(proj_on_track, pad_radius as f64) };
         if let Some(pad) = pad_of(board, other).filter(|_| !round) {
             let mut pad_poly = ShapePolySet::new();
-            pad.transform_shape_to_polygon(&mut pad_poly, layer, 0, self.max_error, ErrorLoc::Inside);
+            pad.transform_shape_to_polygon(&mut pad_poly, layer, 0, self.max_error, ErrorLoc::Inside, self.max_error);
             let reach = effective_dist + 2.0 * pad.bounding_radius(self.max_error) as f64 + offset;
             let ray = Seg::new(intersection, intersection + V2::new(ki_round(-vec_via.x * reach), ki_round(-vec_via.y * reach)));
             let mut hits: Vec<Intersection> = Vec::new();

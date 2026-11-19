@@ -12,7 +12,7 @@ use crate::pcb::trigo::rotate_point_about;
 use crate::pcb::units::{ki_round, IU_PER_MILS, IU_PER_MM};
 
 use super::gendrill_writer_base::*;
-use super::{fixed, BoardFile, DateTime, Reporter, Severity, BUILD_VERSION};
+use super::{fixed, jobs::native, BoardFile, DateTime, Reporter, Severity, BUILD_VERSION};
 
 pub struct ExcellonWriter<'a> {
     pub base: GendrillWriterBase<'a>,
@@ -85,11 +85,11 @@ impl<'a> ExcellonWriter<'a> {
                 };
                 self.create_drill_file(span, file_type, false);
                 if fs::write(&full_filename, &self.out).is_err() {
-                    reporter.report(format!("Failed to create file '{}'.", full_filename.display()), Severity::Error);
+                    reporter.report(format!("Failed to create file '{}'.", native(&full_filename)), Severity::Error);
                     success = false;
                     break;
                 }
-                reporter.report(format!("Created file '{}'", full_filename.display()), Severity::Action);
+                reporter.report(format!("Created file '{}'", native(&full_filename)), Severity::Action);
                 if span.is_backdrill && self.base.holes_count() > 0 && !self.write_backdrill_layer_pair_file(plot_directory, reporter, span) {
                     success = false;
                     break;
@@ -317,10 +317,10 @@ impl<'a> ExcellonWriter<'a> {
         let full_filename = plot_directory.join(name);
         self.create_drill_file(span, TypeFile::NpthFile, true);
         if fs::write(&full_filename, &self.out).is_err() {
-            reporter.report(format!("Failed to create file '{}'.", full_filename.display()), Severity::Error);
+            reporter.report(format!("Failed to create file '{}'.", native(&full_filename)), Severity::Error);
             return false;
         }
-        reporter.report(format!("Created file '{}'", full_filename.display()), Severity::Action);
+        reporter.report(format!("Created file '{}'", native(&full_filename)), Severity::Action);
         true
     }
 
@@ -367,7 +367,7 @@ impl<'a> ExcellonWriter<'a> {
     pub fn gen_drill_report_file(&mut self, full_file_name: &Path, reporter: &mut Reporter) -> bool {
         let text = self.base.gen_drill_report(&|base, span, npth, merge| base.base_drill_file_name(span, npth, merge));
         if fs::write(full_file_name, text).is_err() {
-            reporter.report(format!("Error creating drill report file '{}'", full_file_name.display()), Severity::Error);
+            reporter.report(format!("Error creating drill report file '{}'", native(&full_file_name)), Severity::Error);
             return false;
         }
         true

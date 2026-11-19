@@ -12,7 +12,6 @@ use crate::shell::{State, inspector};
 use crate::theme::{radius, space, text as ty};
 
 const NAME_WIDTH: f32 = 92.0;
-const NUMBER_WIDTH: f32 = 28.0;
 
 fn stepper(s: &State, key: &'static str, label: String, count: i32, shown: i32, help: &'static str, keys: [&'static str; 2], step: fn(&mut State, i32)) -> El {
     let c = &s.theme.c;
@@ -89,6 +88,32 @@ fn save(s: &State) -> Option<El> {
     })
 }
 
+fn selection(s: &State) -> Option<El> {
+    let c = &s.theme.c;
+    let shown = s.shown_selection();
+    let title = match shown.as_slice() {
+        [] => return None,
+        [id] => s.symbol_editor.parts.iter().find(|p| p.id == *id).map(|p| p.label.clone()).unwrap_or_default(),
+        many => format!("{} items selected", many.len()),
+    };
+    let hint = |name: &'static str, action: Action| {
+        let caps: Vec<String> = s.keymap.caps(action).into_iter().map(|cap| if cap == "Delete" { "Del".to_owned() } else { cap }).collect();
+        row().gap(5.0).items_center().child(text(name).font(ty::LABEL).color(c.ink_muted)).child(keycaps(c, &caps, c.ink_muted, c.ink.alpha(0.05)))
+    };
+    Some(
+        col().key("sym-selection")
+            .mx(12.0)
+            .mt(4.0)
+            .px(10.0)
+            .py(6.0)
+            .gap(4.0)
+            .radius(radius::ROW)
+            .fill(c.accent_wash)
+            .child(text(title).font(ty::LABEL_STRONG).color(c.ink).truncate())
+            .child(row().gap(12.0).child(hint("Move", Action::Move)).child(hint("Rotate", Action::Rotate)).child(hint("Delete", Action::Delete))),
+    )
+}
+
 fn field_input(s: &State, name: &str) -> El {
     let c = &s.theme.c;
     text_input(&s.symbol_editor.field_text, ty::BODY)
@@ -123,7 +148,8 @@ fn field_row(s: &State, field: &FieldRow) -> El {
     let c = &s.theme.c;
     let editing = s.symbol_editor.edit.as_ref().filter(|edit| edit.name == field.name);
     let label = el().w(NAME_WIDTH).child(text(field.name.clone()).font(ty::LABEL).color(c.ink_muted).truncate());
-    let base = row().key(format!("sym-field:{}", field.name)).h(space::ROW_H).px(12.0).gap(8.0).items_center().child(label);
+    let picked = s.selected.contains(&super::parts::field_id(&field.name));
+    let base = row().key(format!("sym-field:{}", field.name)).h(space::ROW_H).px(12.0).gap(8.0).items_center().fill(if picked { c.accent_wash } else { Color::TRANSPARENT }).child(label);
     let Some(edit) = editing else {
         let name = field.name.clone();
         let shown = if field.text.is_empty() { text("Empty").font(ty::LABEL).color(c.ink_muted) } else { text(field.text.clone()).font(ty::LABEL).color(if field.visible { c.ink } else { c.ink_muted }) };
@@ -135,7 +161,7 @@ fn field_row(s: &State, field: &FieldRow) -> El {
             .child(el().grow(1.0).min_w(0.0).child(shown.truncate()))
             .children((!field.visible).then(|| text("hidden").font(ty::FIGURE).color(c.ink_muted)));
     };
-    let line = base.fill(c.well).child(field_input(s, &field.name));
+    let line = base.fill(c.well).mx(6.0).px(6.0).radius(radius::ROW).border(1.0, c.accent.alpha(0.7)).child(field_input(s, &field.name));
     match &edit.error {
         Some(message) => col().key(format!("sym-field-edit:{}", field.name)).child(line).child(text(message.clone()).font(ty::LABEL).color(c.error).wrap().px(12.0).pb(4.0)),
         None => line,
@@ -177,15 +203,20 @@ fn properties(s: &State) -> El {
 
 fn pin_row(s: &State, i: usize) -> El {
     let c = &s.theme.c;
-    let Some(PinRow { number, name, kind }) = s.symbol_editor.pin_rows.get(i) else { return el() };
+    let Some(PinRow { id, number, name, kind }) = s.symbol_editor.pin_rows.get(i) else { return el() };
+    let (id, picked) = (*id, s.selected.contains(id));
     row().key(format!("sym-pin:{i}"))
         .h(space::ROW_H)
         .px(8.0)
         .gap(8.0)
         .items_center()
         .radius(radius::ROW)
+        .fill(if picked { c.accent_wash } else { Color::TRANSPARENT })
         .hover(c.hover)
-        .child(el().w(NUMBER_WIDTH).child(text(number.clone()).font(ty::FIGURE).color(c.ink_muted).truncate()))
+        .cursor(Cursor::Pointer)
+        .help("Select this pin on the drawing")
+        .on_press(move |s: &mut State| s.select_symbol_part(id))
+        .child(el().w(s.symbol_editor.number_width).child(text(number.clone()).font(ty::FIGURE).color(c.ink_muted).truncate()))
         .child(el().grow(1.0).min_w(0.0).child(if name.is_empty() { text("\u{2014}").font(ty::LABEL).color(c.ink_muted) } else { text(name.clone()).font(ty::LABEL).color(c.ink) }.truncate()))
         .child(text(kind.clone()).font(ty::LABEL).color(c.ink_muted))
 }
@@ -196,7 +227,8 @@ fn pins(s: &State, room: f32) -> El {
     let count = editor.pin_rows.len();
     let unit = if editor.units > 1 { format!(" of unit {}", editor.view.unit_display_name(editor.unit)) } else { String::new() };
     let title = format!("{count} {}{unit}", if count == 1 { "pin" } else { "pins" });
-    let used = 168.0 + (editor.fields.len() + 8) as f32 * space::ROW_H + if editor.units > 1 { space::CONTROL } else { 0.0 } + if editor.body_styles > 1 { space::CONTROL } else { 0.0 } + if editor.edited { 40.0 } else { 0.0 };
+    let steppers = f32::from(u8::from(editor.units > 1) + u8::from(editor.body_styles > 1));
+    let used = 60.0 + steppers * space::CONTROL + (editor.fields.len() + 2 + 4 + 2) as f32 * space::ROW_H + 8.0 + if editor.edited { 40.0 } else { 0.0 } + if s.selected.is_empty() { 0.0 } else { 60.0 };
     let height = (room - used).max(3.0 * space::ROW_H).min(count.max(1) as f32 * space::ROW_H + 4.0);
     let list = if count == 0 {
         col().px(12.0).py(4.0).child(text("This unit and body style have no pins.").font(ty::LABEL).color(c.ink_muted).wrap())
@@ -211,7 +243,7 @@ pub fn side(s: &State, room: f32, column: El) -> El {
     if s.symbol_editor.open.is_none() {
         return column;
     }
-    let body = face(col(), "sym-side-face").pb(8.0).child(head(s)).children(save(s)).child(fields(s)).child(properties(s)).child(pins(s, room));
+    let body = face(col(), "sym-side-face").pb(8.0).child(head(s)).children(save(s)).children(selection(s)).child(fields(s)).child(properties(s)).child(pins(s, room));
     column.child(surface(&s.theme.c).key("sym-side").w(inspector::WIDTH).clip_rounded(radius::PANEL).child(body))
 }
 

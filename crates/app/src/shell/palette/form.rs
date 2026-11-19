@@ -429,6 +429,23 @@ impl Form {
         Some((self.fields.iter().position(|f| f.def.name == control)?, message))
     }
 
+    pub fn preset_point(&mut self, name: &str, nm: [i64; 2]) {
+        let units = self.units;
+        let raw = nm.iter().map(|&v| trim_zeros(&length(v, units).0)).collect::<Vec<_>>().join(", ");
+        if let Some(Input::Text(edit)) = self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
+            *edit = TextEdit::new(&raw);
+        }
+    }
+
+    pub fn preset_choice(&mut self, name: &str, value: &str) {
+        if let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) {
+            let index = field.choices().iter().position(|c| c.as_str() == Some(value));
+            if let (Input::Choice(chosen), Some(index)) = (&mut field.input, index) {
+                *chosen = Some(index);
+            }
+        }
+    }
+
     pub fn first_focus(&self) -> Option<String> {
         let texts = || self.fields.iter().filter(|f| matches!(f.input, Input::Text(_)));
         let empty = texts().find(|f| f.def.required && f.value(self.units).is_none());

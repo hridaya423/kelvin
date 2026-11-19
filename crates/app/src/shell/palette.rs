@@ -701,7 +701,7 @@ mod tests {
         let mut editing_sheet = State::blank();
         crate::shell::drawing_sheet_editor::open(&mut editing_sheet, &sheet).expect("the drawing sheet opens");
         let _ = std::fs::remove_file(&sheet);
-        let views = [(View::Board, false), (View::Schematic, false), (View::Gerber, false), (View::Board3d, false), (View::Board, true)];
+        let views = [(View::Board, false), (View::Schematic, false), (View::Symbol, false), (View::Gerber, false), (View::Board3d, false), (View::Board, true)];
         for (label, target) in rows.into_iter().chain(commands) {
             let reached = views.into_iter().any(|(view, manager)| {
                 s.ui.view = view;

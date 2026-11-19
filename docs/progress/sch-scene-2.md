@@ -7,7 +7,7 @@ section `sch-scene-2`.
 ## State
 
 Slice 1 (the painter items) and slice 2 (the app: view toggles, ERC markers on the sheet, net cross-probe) are done,
-gated and judged. Open: group boxes, the rule-area tokens of directive labels, and the symbol editor's two toggles
+gated and judged. Slice 3 (group boxes in the app) is done. Open: the rule-area tokens of directive labels, and the symbol editor's two toggles
 (below, "Remains").
 
 ## Slice 2: the painter's settings in the app (lane views, 2026-11-19)
@@ -96,6 +96,32 @@ Done in this slice:
   hit targets, the move preview carries the members), `tools/select.rs` (double click enters, a click outside leaves),
   Esc (selection first, then the group, then the net highlight, as `SCH_SELECTION_TOOL` orders them).
 
+Snapshots judged (`D:/kelvin/snaps/sch-scene-2/`, script `D:/kelvin/views/sch2-groups-snaps.sh` and the interaction
+scripts in `D:/kelvin/views/groups/scripts/`; project copies under `D:/kelvin/views/groups/`, from `groups_load_save` and
+`nested_groups`):
+
+| Snapshot | Shows |
+| --- | --- |
+| `app-groups-none` | the sheet with two groups and nothing selected: no frame, the members as they are |
+| `app-groups-click-member` | one click on the edge of a member: the whole group is selected, frame and name tab show, the inspector names the group |
+| `app-groups-selected` | the same group framed: members bright, frame in the anchor colour, name tab "GroupName" |
+| `app-groups-double-click` | a double click: the group is entered, both members are the selection, the status strip says "Inside group GroupName · Esc leaves it" |
+| `app-groups-entered` | the entered group framed with its tab clear of the toolbar |
+| `app-groups-leave-by-click`, `app-groups-leave-by-escape` | a click outside the group, and Esc twice: the group is left, no frame, nothing selected |
+| `app-groups-enter-by-search` | the command search "enter group": the row "Enter Group" is enabled for a selected group |
+| `app-groups-nested-outer`, `app-groups-nested-inner`, `app-groups-nested-entered` | nested groups: a click takes OUTER; INNER selected alone; OUTER entered with INNER and R3 selected |
+
+Faults found against the design bar and what was done:
+
+- Entering a group framed only its members, so the name tab ran under the floating toolbar. Corrected: the selection
+  bounds of an entered group include its frame (`Sheets::bounds`).
+- In `app-groups-nested-entered` the tab of INNER sits inside the tab band of OUTER and the two names overlap. Not
+  corrected: both tabs follow KiCad's geometry, and moving either breaks the parity of the frame.
+- The frame is one pixel wide at fit zoom, as KiCad's is (twice the outline width, one world unit). It reads at the
+  page zoom of `app-groups-click-member`; no change.
+- No gradient, glow, glass, pill, emoji, card or invented data is in the slice; every colour is the theme's anchor colour
+  (the `design-slop` audit found nothing else of its kinds in the nine snapshots).
+
 ## Done (code)
 
 - Hatch fills (`shapes.rs`, `hatch_lines`): `EDA_SHAPE::UpdateHatching` for schematic shapes, rule areas and library
@@ -157,8 +183,9 @@ Done in this slice:
 
 - Show Hidden Pins and Show Hidden Fields of the symbol editor (`eeschema.SymbolLibraryControl.*`): the painter takes
   both settings; the symbol editor's view is lane schematic's scope `symbol-editor`, and its toggles go with that view.
-- Group boxes: `draw( SCH_GROUP )` on `LAYER_SCHEMATIC_ANCHOR` needs the bounding box of every member item outside
-  `PlotContext`; it is a selection affordance, so it waits for the selection tools of the app.
+- Group boxes: done in slice 3. Open: the tab text size follows a fixed page zoom, not the zoom of the canvas as KiCad's
+  does; the box of a group whose members use a text variable that differs between instances of the sheet is computed for
+  the first instance of the screen.
 - Label net tokens and `INTERSHEET_REFS`: move to the engine resolvers when text-vars merges.
 - Label tokens that need more than the graph gives now: the rule-area tokens of directive labels and the
   cross-reference tokens (`${REF:FIELD}` through a label).

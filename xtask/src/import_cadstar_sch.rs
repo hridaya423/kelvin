@@ -13,7 +13,7 @@ use crate::import_eagle::{check_import, safe_name, ItemCounts};
 
 const CORPUS_DIR: &str = "kicad/qa/data/eeschema/io/cadstar";
 
-const EXPECTED_ERRORS: &[(&str, &str)] = &[
+pub const EXPECTED_ERRORS: &[(&str, &str)] = &[
     ("issue14447_arc_connection.csa", "The CADSTAR schematic might be corrupt: there is no root sheet."),
     ("c2lib.csa", "The CADSTAR schematic might be corrupt: there is no root sheet."),
     ("c2v8.csa", "The CADSTAR schematic might be corrupt: there is no root sheet."),

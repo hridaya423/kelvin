@@ -80,3 +80,15 @@ design-slop audit (audit mode) of the s2b files. No decorative stacking, no card
 | P3 | Finish | Gap of about 50 points between a two-character reference and the muted text | `s2b-excluded-1x` | Kept: the column aligns the text of all rows; a narrower column cuts `R14` and `C100` |
 
 Largest remaining fault: none that blocks the task. Not done: the context menu is not tested with the keyboard in a snapshot (the scene opens it at the first row as a pointer would).
+
+## Slice 3: resolution reports and library compare (2026-11-19, started)
+
+Sources: `pcbnew/tools/board_inspection_tool.cpp` (`InspectDRCError`, `InspectClearance`, `reportClearance`, `InspectConstraints`, `DiffFootprint`), `DRC_ENGINE::EvalRules` with a reporter (`drc_engine.cpp`), `eeschema/tools/sch_inspection_tool.cpp` (`DiffSymbol`).
+
+Who, how often, shortest path. The user is an engineer who has a violation they do not accept ("why is the clearance 0.3 mm here? which rule won?"), or who edits a custom rule and wants to see which items it reaches. Per session the user opens a report a few times; each time the user wants one answer: the resolved value and the rule that set it. The shortest path from a marker is one key: a marker is shown, the user presses the key for "Inspect violation" (or picks it in the marker menu), and the report for that violation appears under the marker detail in the panel, with the answer line first. From the canvas the path is the selection: one or two items selected, then Inspect > Clearance Resolution or Constraints Resolution (KiCad keymap names), the same report shows in the panel. KiCad opens a separate dialog with one tab for each page; Kelvin shows the pages as tabs inside the checks panel (inline before modal), because the user compares the report with the list and the canvas at the same time.
+
+Decisions:
+
+- One engine path. `EvalRules` gets KiCad's reporter path (a list of HTML lines, as `REPORTER::Report` receives them) and the inspection tool's reports are engine queries, so the app and the agent API show the same text. The app turns the small HTML subset (`h7`, `ul`, `li`, `i`, `b`, `a`, `&nbsp;`) into structured rows; it keeps no HTML.
+- Units: the engine's own messages use millimetres, as `DRC_ENGINE` (`UNITS_PROVIDER( pcbIUScale, EDA_UNITS::MM )`); the tool's lines use the frame's units, which a query parameter sets.
+- Delivery order: (a) engine reporter path of `EvalRules`, `EvalZoneConnection` and `ProcessAssertions`; (b) the three inspection reports as queries; (c) the panel: Inspect violation in the marker menu and the detail, Inspect actions on the selection; (d) `FootprintNeedsUpdate` with a reporter for the footprint compare, and its panel page; (e) the symbol compare. Each step is committed when it compiles.

@@ -7,6 +7,7 @@ use crate::pcb::layer::{
 use crate::pcb::component_class::{ComponentClassSettings, combined_component_classes};
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::expr::ExprBoard;
+use crate::pcb::net_settings::NetSettings;
 use crate::pcb::track::BoardTrack;
 use crate::project::project_file::ProjectFile;
 use crate::properties::effects::{Effect, Sink};
@@ -302,7 +303,7 @@ fn component_class(design: &Design, project: Option<&ProjectFile>, item: &Item) 
         return None;
     }
     let index = board.footprints.iter().position(|candidate| candidate.uuid == footprint.uuid)?;
-    let net_settings = design.net_settings.clone().unwrap_or_default();
+    let net_settings = NetSettings::load(project, &board.legacy);
     let board_settings = BoardDesignSettings::load(project, board);
     let expr_board = ExprBoard::new(board, &board_settings, &net_settings, design.connectivity()?);
     Some(combined_component_classes(&expr_board, &settings).swap_remove(index).name())

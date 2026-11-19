@@ -1,6 +1,7 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
 mod export;
+mod plot;
 mod agent;
 mod attach;
 mod checks;
@@ -781,6 +782,7 @@ impl State {
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
+            Action::Plot => self.plot(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().filter_map(|i| sheets.groups.promote(i.uuid, sheets.entered)).collect(),
@@ -1575,6 +1577,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-fields-table-field", crate::fields_table::scenes::field),
     ("symbol-fields-table-mandatory", crate::fields_table::scenes::mandatory),
     ("symbol-fields-table-none", crate::fields_table::scenes::none),
+    ("plot-schematic", plot::scenes::open),
+    ("plot-schematic-current", plot::scenes::current),
+    ("export-idf", export::scenes::idf),
+    ("export-vrml", export::scenes::vrml),
+    ("export-empty", export::scenes::empty),
+    ("export-failed", export::scenes::failed),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-group", crate::setup::rule_editor::scenes::group),
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),

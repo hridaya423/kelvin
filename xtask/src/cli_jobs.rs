@@ -614,6 +614,8 @@ const MASKED_LINES: &[(&str, &str)] = &[
     ("DRC report date", "** Created on "),
     ("drill report date", "Created on "),
     ("IPC-2581 history date", "<HistoryRecord "),
+    ("IPC-2581 BOM date", "<AvlHeader "),
+    ("ODB++ EDA data date", "# 20"),
     ("JSON report date", "\"date\": \""),
     ("drill file date", "; DRILL file "),
     ("position file date", "### Footprint positions - created on "),

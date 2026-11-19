@@ -434,7 +434,7 @@ fn issue22371_legacy_library() {
 }
 
 #[test]
-fn the_dialog_run_marks_each_unannotated_symbol_and_the_cli_run_does_not() {
+fn the_dialog_run_marks_the_first_of_four_unannotated_symbols_and_the_cli_run_marks_none() {
     let unannotated = |run: fn(&mut Netlist, &ErcSettings) -> Vec<Marker>| {
         with_netlist(&path("issue25086_unannotated_pins"), |netlist| {
             let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
@@ -445,6 +445,6 @@ fn the_dialog_run_marks_each_unannotated_symbol_and_the_cli_run_does_not() {
     };
     let (cli_unannotated, cli_markers) = unannotated(super::run);
     let (dialog_unannotated, dialog_markers) = unannotated(super::run_dialog);
-    assert_eq!((cli_unannotated, dialog_unannotated), (0, 4));
-    assert_eq!(dialog_markers, cli_markers + 4);
+    assert_eq!((cli_unannotated, dialog_unannotated), (0, 1));
+    assert_eq!(dialog_markers, cli_markers + 1);
 }

@@ -110,6 +110,8 @@ Snapshots judged on the slice head (`D:/kelvin/snaps/drawing-sheet-editor/v2-*-1
 - A placed text or bitmap is followed at once by the next one, as KiCad's text tool does; KiCad's bitmap tool asks for
   a new file on the next click.
 - The point drag is one history step named "Move drawing sheet item point", though it sets the start and the end.
+- The editor draws the calculator that Calculator Tools (`common.Control.showCalculatorTools`) opens: the command runs
+  in every view of Kelvin. KiCad's page layout editor does not offer it.
 
 ## Kept KiCad behaviour
 

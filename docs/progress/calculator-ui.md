@@ -1,8 +1,13 @@
 # calculator-ui progress
 
-Last: Slice 1 panels and the nine transmission-line pages are done and snapshotted. Slice 2 code (regulator data file, list dialogs, settings load and store) builds on lane `views` (2026-11-18); the app tests pass there. The lane base gave each pick button (`...`) the title of its list as its help text; the field `title` of `Row::Pick` was not read before.
-Next: Build `kelvin-app`, fix compile errors, run the tests (`cargo test --release -j 4 --no-fail-fast -p kelvin-app -p kelvin-engine -p kelvin-cli`), snapshot the regulators page and its three dialogs, then merge `dev-next` and report slice 2.
-First command on resume: `export TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp CARGO_TARGET_DIR=C:/kelvin-build/target-calculator-ui KICAD_CLI=D:/KiCad/bin/kicad-cli.exe; cargo build --release -j 4 -p kelvin-app`
+Last: Slice 2 is verified on lane `views` (2026-11-19): every panel, the regulator data file and its dialogs, and the
+settings file. 48 snapshots judged; three faults fixed (menu width, narrow pages, the calculator hidden behind the
+drawing sheet editor). Each parity row of the scope is done, except `kicad.Control.showCalculator` (the project
+manager's launcher, lane `shell`).
+Next: nothing in this scope. A later round takes the launcher when the project manager has its launcher row.
+Snapshot script: `D:/kelvin/views/calc-snaps.sh SLUG[:SCRIPT][@AT]...` (fresh settings in `D:/kelvin/views/calc/config`,
+never the user's KiCad settings; the regulator fixture `D:/kelvin/views/calc/fixture.pcbcalc`). Gestures:
+`D:/kelvin/views/calc/scripts/*.json`.
 
 ## Files
 
@@ -28,10 +33,50 @@ First command on resume: `export TMP=D:/kelvin/tmp TEMP=D:/kelvin/tmp CARGO_TARG
 - The Add and Edit dialog shows a hint when the values are invalid. KiCad shows nothing and keeps the dialog open.
 - The Remove dialog is a list of names (KiCad uses `wxGetSingleChoice`).
 
+## Slice 2 on lane views (2026-11-19)
+
+Verified on the lane head; the code came from `t3/calculator-ui` (`fb25f00`) in the lane base.
+
+Faults found by the snapshots and fixed:
+
+- A choice menu and the regulator menu were 72 px wide under a 196 px selector. Each menu now has the width of its
+  selector (`widgets::SELECT_W`); a unit menu keeps the width of its unit button.
+- At 960 px the two cards of a page shared the width and cut their labels ("Unit propagati...", "Finished hole...").
+  The cards now wrap: each card is at least 480 px wide, so they stack when the window is too narrow for both.
+- Calculator Tools (`common.Control.showCalculatorTools`) runs everywhere, but the drawing sheet editor did not draw the
+  calculator: the command changed hidden state. The editor now draws it. KiCad offers the command in the schematic and
+  board editors only; Kelvin keeps it in every view.
+
+Tests: engine `calc::*` 94 passed (the `.pcbcalc` round trip among them); app `calculator::*` 25 passed (the
+`pcb_calculator.json` round trip and one test per panel with numbers).
+
+The default numbers on the pages equal the engine tests: via 5.753e-4 ohm, 0.5995 pF, 1.2072 nH; external track
+0.300 mm for 1 A, 10 deg C, 35 um (internal 0.781 mm); 29.9792 cm in vacuum and 14.1324 cm in er 4.5 at 1 GHz;
+a 1 mm copper wire 0.0219 ohm/m.
+
+Snapshots judged (`D:/kelvin/snaps/calculator-ui/`):
+
+| Snapshot | Shows |
+| --- | --- |
+| `v2-<slug>` (23 pages) | every page at its defaults, 1440 by 900 |
+| `v2-regulators-load`, `-menu`, `-pick` | the fixture loaded; the list menu as wide as its selector; LM317 fills Vref, Iadj and the type |
+| `v2-regulators-edit`, `-add`, `-add_done` | the Edit dialog with the name fixed; the Add dialog filled; LM1117 added, selected and written to `new.pcbcalc` |
+| `v2-regulators-add_invalid` | a 3 terminal regulator without Iadj: the hint, the dialog stays open |
+| `v2-regulators-no_file` | Add without a file name: KiCad's "No data filename to save modifications." |
+| `v2-regulators-remove`, `-remove_done` | the Remove list; AMS1117 removed and the file written again |
+| `v2-regulators-replace` | Load over a list asks to replace it, as KiCad does |
+| `v2-regulators-vref_zero` | Calculate with Vref 0: KiCad's "Vref set to 0 !" |
+| `v2-transline_microstrip-analyze`, `-synthesize` | Z0 66.9548 ohm from W 0.2 mm; W 0.355542 mm for 50 ohm |
+| `v2-transline_stripline-analyze` | KiCad's default stripline breaks `a + T < H`: NaN and the three fields flagged, as in KiCad |
+| `v2-resistor_calculator-resistor`, `-resistor_bad` | 5.1 kOhm in E6; -2 gives "Incorrect required resistance value: -2" |
+| `v2-via_size-unit_menu` | the unit menu of a length |
+| `v2-narrow-regulators-menu`, `-transline_microstrip`, `-transline_microstrip-analyze`, `-via_size`, `-galvanic_corrosion` | 960 by 640: the cards stack, the galvanic table scrolls sideways |
+| `v2-palette`, `v2-palette_open` | the command palette finds Calculator Tools; Enter opens the calculator over the editor |
+
 ## Open
 
-- Snapshots of the regulators page with the list card and the three dialogs.
-- Interaction strips (`--script`): Analyze, Synthesize, unit menu, error states.
-- Both themes, narrow width (960 px).
-- Bench `scripts/bench.json` on `jetson-agx-thor-baseboard`.
-- Parity rows in `docs/parity/04, 05, 11, 12` still read "in progress" or "partial": the orchestrator owns those files.
+- `kicad.Control.showCalculator`: the project manager's launcher button belongs to `project-manager` (lane `shell`).
+  The calculator opens with `kelvin-app --calculator [slug]` and with `common.Control.showCalculatorTools`.
+- The app has one theme (`Theme::cold`), so there is no light-theme snapshot.
+- Bench `scripts/bench.json` on `jetson-agx-thor-baseboard`: not run. The bench measures the board canvas, and the
+  calculator draws no canvas.

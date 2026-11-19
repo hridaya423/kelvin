@@ -167,8 +167,6 @@ pub struct Menu {
     pub at: [f32; 2],
     pub rows: Vec<Row>,
     pub open: Option<usize>,
-    /// The left, top, right and bottom of the item that the menu acts on. The menu opens beside it, or above or below,
-    /// so that the user sees what the menu changes.
     pub clear: Option<[f32; 4]>,
 }
 
@@ -345,8 +343,6 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>) -> El {
         .children(items)
 }
 
-/// Where the menu opens: at its anchor, or, when it acts on an item, beside the item on the side with room, else
-/// below the item, else above it.
 fn placement(menu: &Menu, window: [f32; 2], w: f32, h: f32) -> [f32; 2] {
     const GAP: f32 = 6.0;
     let Some([left, top, right, bottom]) = menu.clear else { return menu.at };

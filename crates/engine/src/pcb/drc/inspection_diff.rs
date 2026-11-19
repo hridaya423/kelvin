@@ -12,7 +12,6 @@ use super::library_parity::Lookup;
 const MANAGE: &str = "&nbsp;&nbsp;&nbsp<a href='$CONFIG'>Manage Footprint Libraries</a>";
 
 impl Inspector<'_> {
-    /// `BOARD_INSPECTION_TOOL::DiffFootprint` for the footprint `item`.
     pub fn diff_footprint(&self, item: ItemId) -> Result<Vec<ReportPage>, InspectError> {
         let ItemId::Footprint(index) = item else { return Err(InspectError::NoReport) };
         let board = self.board.board;

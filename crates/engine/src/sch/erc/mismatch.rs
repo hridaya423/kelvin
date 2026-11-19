@@ -70,7 +70,6 @@ fn inherit(out: &mut LibSymbol, derived: &LibSymbol) {
     }
 }
 
-/// `SCH_SHAPE::compare( aOther, EQUALITY )`, the order of `SCH_ITEM::cmp_items`.
 pub(super) fn shape_cmp(a: &Shape, b: &Shape) -> Ordering {
     a.unit
         .cmp(&b.unit)
@@ -81,7 +80,6 @@ pub(super) fn shape_cmp(a: &Shape, b: &Shape) -> Ordering {
         .then_with(|| a.compare_geometry(b))
 }
 
-/// The shapes of a symbol in a `std::set<const SCH_ITEM*, SCH_ITEM::cmp_items>`: sorted, one of each equal group.
 pub(super) fn shape_set(symbol: &LibSymbol) -> Vec<&Shape> {
     let mut set: Vec<&Shape> = Vec::new();
     for item in &symbol.items {
@@ -101,7 +99,6 @@ pub(super) fn pins(symbol: &LibSymbol) -> impl Iterator<Item = &Pin> {
     })
 }
 
-/// `LIB_SYMBOL::GetPin( aNumber, aUnit, aBodyStyle )`.
 pub(super) fn get_pin<'s>(symbol: &'s LibSymbol, number: &str, unit: i32, body_style: i32) -> Option<&'s Pin> {
     pins(symbol).find(|pin| {
         (unit == 0 || pin.unit == 0 || pin.unit == unit)
@@ -110,7 +107,6 @@ pub(super) fn get_pin<'s>(symbol: &'s LibSymbol, number: &str, unit: i32, body_s
     })
 }
 
-/// `LIB_SYMBOL::GetField` by id for a mandatory field, else by name.
 pub(super) fn matching_field<'s>(symbol: &'s LibSymbol, field: &Field) -> Option<&'s Field> {
     if field.id.is_mandatory() { symbol.field(field.id) } else { symbol.field_by_name(&field.display_name()) }
 }

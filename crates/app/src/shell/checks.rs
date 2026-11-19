@@ -337,7 +337,6 @@ fn detail(s: &State, v: &Violation, k: &Kit, c: &Colors) -> El {
         .children(editing.or_else(|| Some(marker_actions(s, v, k))))
 }
 
-/// A page or layer choice of the report: pressed while it shows.
 fn report_chip(key: String, label: &str, on: bool, c: &Colors, pick: impl Fn(&mut State) + 'static) -> El {
     row().key(key)
         .h(24.0)
@@ -356,7 +355,6 @@ fn report_chip(key: String, label: &str, on: bool, c: &Colors, pick: impl Fn(&mu
         .child(text(label.to_owned()).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }))
 }
 
-/// What a link of the report does: `$CUSTOM_RULES`, `$DRC` and `$CONFIG` of KiCad's report boxes.
 fn follow(s: &mut State, target: &str) {
     match target {
         "CUSTOM_RULES" => s.run(Action::DrcRuleEditor),
@@ -379,7 +377,6 @@ fn report_block(block: &Block, k: &Kit, c: &Colors) -> El {
     }
 }
 
-/// The resolution report: the answer first, then how the rules resolved to it, a page at a time.
 fn inspection(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     let report = s.checks.inspection.as_ref()?;
     let page = report.shown()?;
@@ -502,7 +499,6 @@ pub fn scene(s: &mut State, name: &str) {
     }
 }
 
-/// Two tracks of different nets on one layer, as the first pair of the board.
 fn rival_tracks(s: &State) -> Option<(kelvin_engine::kiid::Kiid, kelvin_engine::kiid::Kiid)> {
     use kelvin_engine::pcb::track::BoardTrack;
     let engine = s.engine.as_ref()?;

@@ -141,8 +141,6 @@ fn zone_layers_description(board: &Board, layers: Lset) -> String {
     }
 }
 
-/// `PCB_SHAPE::GetItemDescription`; `on_board` is false for a shape whose footprint has no board, which names the
-/// layer by its standard name and has no net name.
 pub(crate) fn shape_description(board: &Board, parent: Option<&Footprint>, shape: &Shape, on_board: bool) -> String {
     let name = friendly_name(&shape.base);
     let layer = if on_board { board.layer_name(shape.layer) } else { shape.layer.standard_name() };
@@ -155,13 +153,11 @@ pub(crate) fn shape_description(board: &Board, parent: Option<&Footprint>, shape
     }
 }
 
-/// `PCB_BARCODE::GetItemDescription`; see `shape_description` for `on_board`.
 pub(crate) fn barcode_description(board: &Board, barcode: &Barcode, on_board: bool) -> String {
     let layer = if on_board { board.layer_name(barcode.layer) } else { barcode.layer.standard_name() };
     format!("Barcode '{}' on {layer}", barcode.text)
 }
 
-/// `ZONE::GetItemDescription`.
 pub(crate) fn zone_description(board: &Board, zone: &Zone) -> String {
     let layers = zone_layers_description(board, zone.layers);
     let net = netname_msg(board, zone.net);
@@ -176,7 +172,6 @@ pub(crate) fn zone_description(board: &Board, zone: &Zone) -> String {
     }
 }
 
-/// `GetItemDescription( aUnitsProvider, true )` of the item.
 pub fn item_description(board: &Board, item: ItemId, units: EdaUnits) -> String {
     let parent = item.parent_footprint().map(|fp| &board.footprints[fp]);
     match item.view(board) {

@@ -356,9 +356,6 @@ impl Comparison<'_, '_> {
     }
 }
 
-/// `FOOTPRINT::FootprintNeedsUpdate`: whether the footprint of the board differs from its library item, with
-/// `COMPARE_FLAGS::DRC` when `drc` is set and else with no flags. `None` when the library item cannot take the
-/// orientation of the footprint.
 pub fn footprint_diff(board: &Board, footprint: &Footprint, library: &Footprint, max_error: i32, drc: bool, report: Option<&mut Vec<String>>) -> Option<bool> {
     let mut temp = library.clone();
     if footprint.is_flipped() != temp.is_flipped() {

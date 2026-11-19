@@ -10,15 +10,11 @@ use super::super::model::Units;
 use super::super::{State, View};
 use super::Checker;
 
-/// One line of KiCad's HTML report box, without the markup.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
-    /// `<h7>`: the title of a part of the report.
     Heading(String),
-    /// `<li>`: an item that the part reports on.
     Item(String),
     Text(String),
-    /// `<a href='$TARGET'>`: a link to a place of the program.
     Link { before: String, label: String, target: String },
     Gap,
 }
@@ -27,12 +23,10 @@ pub enum Block {
 pub struct InspectPage {
     pub title: String,
     pub blocks: Vec<Block>,
-    /// The pages that the user picks a layer for, as the layer choice of the clearance report.
     pub layers: Vec<(String, Vec<Block>)>,
 }
 
 impl InspectPage {
-    /// The blocks that the page shows with the layer chosen.
     pub fn shown(&self, layer: usize) -> &[Block] {
         self.layers.get(layer).map_or(&self.blocks, |(_, blocks)| blocks)
     }
@@ -44,7 +38,6 @@ pub struct Inspection {
     pub pages: Vec<InspectPage>,
     pub page: usize,
     pub layer: usize,
-    /// The marker that the report explains, when it came from one.
     pub marker: Option<u32>,
 }
 
@@ -53,7 +46,6 @@ impl Inspection {
         self.pages.get(self.page)
     }
 
-    /// The lines that answer the question of the report: what the rules resolve to.
     pub fn answer(&self) -> Vec<String> {
         const STARTS: [&str; 7] = ["Resolved", "Items belong", "Min clearance", "No '", "Item ", "Zone clearance", "Assertion"];
         let Some(page) = self.shown().filter(|page| page.title != "Summary") else { return Vec::new() };
@@ -85,7 +77,6 @@ fn strip_tags(text: &str) -> String {
     unescape(&plain)
 }
 
-/// The blocks of the lines that `REPORTER::Report` received: the small HTML subset of the report box.
 pub fn blocks(lines: &[String]) -> Vec<Block> {
     let mut blocks = Vec::new();
     for line in lines {
@@ -111,7 +102,6 @@ pub fn blocks(lines: &[String]) -> Vec<Block> {
     blocks
 }
 
-/// The pages of an engine reply.
 pub fn pages(reply: &Value) -> Vec<InspectPage> {
     let lines = |value: &Value| -> Vec<String> { value.as_array().map(|lines| lines.iter().filter_map(|l| l.as_str().map(str::to_owned)).collect()).unwrap_or_default() };
     reply["pages"]
@@ -135,8 +125,6 @@ pub fn pages(reply: &Value) -> Vec<InspectPage> {
 const COMPARE_FOOTPRINT: &str = "Compare Footprint with Library";
 const COMPARE_SYMBOL: &str = "Compare Symbol with Library";
 
-/// What the inspection of a violation offers, by the test of the violation: `InspectDRCErrorMenuText` and
-/// `InspectERCErrorMenuText`.
 pub fn kind_of(shown: Checker, code: &str) -> Option<&'static str> {
     if shown == Checker::Electrical {
         return (code == "lib_symbol_mismatch").then_some(COMPARE_SYMBOL);
@@ -172,7 +160,6 @@ impl State {
         }
     }
 
-    /// `InspectDRCError` and `InspectERCError` for the violation `id`.
     pub fn inspect_violation(&mut self, id: u32) {
         let Some(subject) = self.checks.subject(id) else { return };
         let Some(kind) = kind_of(self.checks.shown, subject.code) else { return };
@@ -189,7 +176,6 @@ impl State {
         }
     }
 
-    /// `InspectClearance` for the two selected items.
     pub fn inspect_clearance(&mut self) {
         if self.ui.view != View::Board {
             return;
@@ -203,7 +189,6 @@ impl State {
         self.show_inspection(Checker::Design, "Clearance Resolution", "board.inspect_clearance", args, None);
     }
 
-    /// `InspectConstraints` for the one selected item.
     pub fn inspect_constraints(&mut self) {
         if self.ui.view != View::Board {
             return;
@@ -217,13 +202,11 @@ impl State {
         self.show_inspection(Checker::Design, "Constraints Resolution", "board.inspect_constraints", args, None);
     }
 
-    /// `DiffFootprint` for the footprint `id`.
     pub fn diff_footprint(&mut self, footprint: Kiid, marker: Option<u32>) {
         let args = self.frame_args(json!({ "item": footprint.to_string() }), false);
         self.show_inspection(Checker::Design, COMPARE_FOOTPRINT, "board.diff_footprint", args, marker);
     }
 
-    /// `DiffFootprint` for the one selected footprint.
     pub fn diff_selected_footprint(&mut self) {
         let ids: Vec<Kiid> = self.selected.iter().copied().collect();
         if self.ui.view != View::Board || ids.len() != 1 {
@@ -233,12 +216,10 @@ impl State {
         self.diff_footprint(ids[0], None);
     }
 
-    /// `DiffSymbol` for the symbol `id`.
     pub fn diff_symbol(&mut self, symbol: Kiid, marker: Option<u32>) {
         self.show_inspection(Checker::Electrical, COMPARE_SYMBOL, "sch.diff_symbol", json!({ "item": symbol.to_string() }), marker);
     }
 
-    /// `DiffSymbol` for the first selected symbol.
     pub fn diff_selected_symbol(&mut self) {
         let Some(symbol) = self.selected.iter().copied().find(|id| self.doc.components.iter().any(|c| c.symbols.iter().any(|s| s.id == *id))) else {
             self.toast("Compare symbol", "Select a symbol to diff against its library equivalent.", false);

@@ -133,14 +133,12 @@ fn level_rows(code: &str, current: Level) -> Vec<Row> {
         .collect()
 }
 
-/// The panel row under a press, as its left, top, right and bottom in window points.
 pub fn row_rect(at: PointerEvent) -> [f32; 4] {
     let left = at.window_x - at.x;
     let top = at.window_y - at.y;
     [left, top, left + super::super::inspector::WIDTH, top + space::ROW_H]
 }
 
-/// `OnDRCItemRClick` and `OnERCItemRClick`: the menu of a marker.
 pub fn marker_menu(s: &mut State, id: u32, row: [f32; 4]) {
     let Some(subject) = s.checks.subject(id) else { return };
     s.ui.selected_violation = Some(id);

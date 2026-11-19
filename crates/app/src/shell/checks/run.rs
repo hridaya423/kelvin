@@ -195,9 +195,7 @@ pub struct Checks {
     scroll_to: Option<u32>,
     pub(super) erc_drawn: Vec<Option<ScreenMarker>>,
     pub comment: Option<CommentEdit>,
-    /// The resolution report of a violation or of the selected items.
     pub inspection: Option<super::inspect::Inspection>,
-    /// Save report was asked; the next frame opens the file dialog.
     pub(super) save_asked: bool,
 }
 

@@ -267,7 +267,6 @@ fn parse_fixed(text: &str) -> LibId {
     LibId { lib_nickname: nickname.to_string(), item_name }
 }
 
-/// What `SYMBOL_LIBRARY_ADAPTER::HasLibrary` and `LoadSymbol` find for a library symbol.
 pub enum SymbolLookup {
     NoRow,
     Disabled,
@@ -276,7 +275,6 @@ pub enum SymbolLookup {
 }
 
 impl Libraries {
-    /// The flattened library symbol `symbol_name` of the library `nickname`.
     pub fn find_symbol(&mut self, nickname: &str, symbol_name: &str) -> SymbolLookup {
         let Some(row) = self.symbols.as_ref().and_then(|table| table.row(nickname)).cloned() else { return SymbolLookup::NoRow };
         if row.disabled {

@@ -46,9 +46,6 @@ fn field_description(field: &Field) -> String {
     if content.is_empty() { format!("Field {name} (empty)") } else { format!("Field {name} '{content}'") }
 }
 
-/// `SCH_SYMBOL::GetLibSymbolRef()->Flatten()` with the fields of the placed symbol, compared with the flattened
-/// library symbol: `Compare( library, ERC, reporter ) != 0`. KiCad keeps pins and fields in sets ordered by pointer;
-/// the report lists them in the order of the symbol.
 pub fn compare_with_report(schematic: &LibSymbol, library: &LibSymbol, report: &mut Vec<String>) -> bool {
     let mut diff = false;
     let mut say = |message: String| {

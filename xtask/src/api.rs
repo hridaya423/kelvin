@@ -445,17 +445,12 @@ fn run_script(tally: &mut Tally, client: &mut RequestClient, name: &str, snapsho
     by_id.extend(items_of(board, KicadT::PcbPad));
     by_id.extend(board.tracks.iter().map(ItemRef::Track));
     by_id.extend(board.footprints.iter().flat_map(|fp| fp.fields.iter().map(move |field| ItemRef::Field(field, fp))));
-    let ids: Vec<ct::Kiid> = by_id
-        .iter()
-        .map(|item| match item {
-            ItemRef::Footprint(fp) => fp.uuid,
-            ItemRef::Pad(pad, _) => pad.uuid,
-            ItemRef::Track(track) => track.uuid(),
-            ItemRef::Field(field, _) => field.text.uuid,
-            _ => unreachable!("only these kinds are listed"),
-        })
-        .map(|id| ct::Kiid { value: id.to_string() })
-        .collect();
+    let mut uses: BTreeMap<Kiid, usize> = BTreeMap::new();
+    for item in &by_id {
+        *uses.entry(item_uuid(item)).or_default() += 1;
+    }
+    by_id.retain(|item| uses[&item_uuid(item)] == 1);
+    let ids: Vec<ct::Kiid> = by_id.iter().map(|item| ct::Kiid { value: item_uuid(item).to_string() }).collect();
     let by_id_request = cmd::GetItemsById { header: header.clone(), items: ids.clone() };
     let expected = if ids.is_empty() {
         error(token, ApiStatusCode::AsBadRequest, "none of the requested IDs were found or valid")
@@ -497,6 +492,20 @@ fn nets_by_name(board: &Board) -> Vec<(i32, &str)> {
     nets.sort_by(|a, b| a.1.encode_utf16().cmp(b.1.encode_utf16()));
     nets.dedup_by(|a, b| a.1 == b.1);
     nets
+}
+
+/// The uuid of an item that the scripts request. A board may give one uuid to several items: KiCad keeps them as
+/// loaded, `RepairDuplicateItemUuids` runs only as a user action, and a lookup by id answers one of them.
+fn item_uuid(item: &ItemRef) -> Kiid {
+    match item {
+        ItemRef::Footprint(fp) => fp.uuid,
+        ItemRef::Pad(pad, _) => pad.uuid,
+        ItemRef::Track(track) => track.uuid(),
+        ItemRef::Field(field, _) => field.text.uuid,
+        ItemRef::Zone(zone, _) => zone.uuid,
+        ItemRef::Drawing(drawing, _) => drawing.uuid(),
+        _ => unreachable!("the scripts request no other kind by id"),
+    }
 }
 
 fn net_message(&(code, name): &(i32, &str)) -> bt::Net {
@@ -547,11 +556,14 @@ fn run_board_queries(send: &mut impl FnMut(&str, Vec<u8>, ApiResponse), snapshot
     send("GetNets of every net class", get_nets(classes.clone()), ok(token, &bc::NetsResponse { nets }));
 
     let items = |nets: &[(i32, &str)], pads_only: bool| {
+        let mut inserted = BTreeSet::new();
         let items = nets
             .iter()
             .flat_map(|(code, _)| &snapshot.net_items[*code as usize])
             .filter(|item| !pads_only || matches!(item, ConnectedRef::Pad { .. }))
-            .map(|item| connected_item(board, *item).pack(ctx))
+            .map(|item| connected_item(board, *item))
+            .filter(|item| inserted.insert(item_uuid(item)))
+            .map(|item| item.pack(ctx))
             .collect();
         items_response(items)
     };

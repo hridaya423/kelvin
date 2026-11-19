@@ -1,17 +1,15 @@
 // Port of KiCad 10.0.8 DIALOG_FOOTPRINT_CHECKER::runChecks (pcbnew/dialogs/dialog_footprint_checker.cpp) with
-// FOOTPRINT::CheckShortingPads, CheckNetTies, CheckClippedSilk and GetNetTiePads (pcbnew/footprint.cpp),
+// FOOTPRINT::CheckShortingPads, CheckClippedSilk and GetNetTiePads (pcbnew/footprint.cpp),
 // PAD::SameLogicalPadAs (pcbnew/pad.h) and PADSTACK::RelevantShapeLayers (pcbnew/padstack.cpp). The attribute, pad
-// and net-tie group checks are the DRC port's (pcbnew/drc/drc_test_provider_footprint_checks.cpp).
+// and net-tie checks are the DRC port's (pcbnew/drc/drc_test_provider_footprint_checks.cpp).
 
 use crate::geom::V2;
-use crate::geom::shape::ErrorLoc;
-use crate::geom::shape_poly_set::ShapePolySet;
 use crate::kiid::Kiid;
 use crate::libeval::units::EdaUnits;
 
 use super::super::drc::cache::DrcCaches;
 use super::super::drc::code::DrcCode;
-use super::super::drc::footprint_checks::{check_footprint_attributes, check_net_tie_pad_groups, check_pad};
+use super::super::drc::footprint_checks::{check_footprint_attributes, check_net_tie_pad_groups, check_net_ties, check_pad};
 use super::super::drc::geometry::Courtyard;
 use super::super::drc::item_props::map_pad_numbers_to_net_tie_groups;
 use super::super::drc::job::DrcBoard;
@@ -20,8 +18,7 @@ use super::super::expr::ExprBoard;
 use super::super::expr::item::ItemId;
 use super::super::footprint::Footprint;
 use super::super::item::Drawing;
-use super::super::item_hit::{drawing_hit_point, zone_hit_point};
-use super::super::layer::{B_CRTYD, B_CU, B_MASK, B_SILKS, F_CRTYD, F_CU, F_MASK, F_SILKS, IN1_CU, Lset, PcbLayerId};
+use super::super::layer::{B_CRTYD, B_MASK, B_SILKS, F_CRTYD, F_CU, F_MASK, F_SILKS, Lset, PcbLayerId};
 use super::super::padstack::PadstackMode;
 use super::{EditorDesignSettings, holder_board};
 
@@ -83,7 +80,7 @@ pub fn run_checks(footprint: &Footprint, original: Option<&Footprint>, settings:
         for detail in check_net_tie_pad_groups(fp) {
             mark(DrcCode::Footprint, detail, &[ItemId::Footprint(0)], V2::default());
         }
-        for (items, position) in net_ties(&board, fp) {
+        for (items, position) in check_net_ties(&board, 0) {
             mark(DrcCode::ShortingItems, String::new(), &items, position);
         }
     }
@@ -164,65 +161,6 @@ fn shorting_pads(board: &ExprBoard, fp: &Footprint) -> Vec<(ItemId, ItemId, DrcC
 fn has_hole(pad: &super::super::pad::Pad) -> bool {
     let drill = pad.padstack.drill.size;
     drill.x > 0 && drill.y > 0
-}
-
-/// `FOOTPRINT::CheckNetTies` for copper graphic shapes and zones. Copper texts and fields have no polygon port in the
-/// DRC geometry, so they take no part.
-fn net_ties(board: &ExprBoard, fp: &Footprint) -> Vec<(Vec<ItemId>, V2)> {
-    let groups = map_pad_numbers_to_net_tie_groups(fp);
-    let mut copper: Vec<ItemId> = Vec::new();
-    for (index, drawing) in fp.drawings.iter().enumerate() {
-        if matches!(drawing, Drawing::Shape(_)) && drawing.layer_set().and(Lset::all_cu()).any() {
-            copper.push(ItemId::FpDrawing { footprint: 0, drawing: index as u32 });
-        }
-    }
-    for (index, zone) in fp.zones.iter().enumerate() {
-        if !zone.is_rule_area && zone.layers.and(Lset::all_cu()).any() {
-            copper.push(ItemId::FpZone { footprint: 0, zone: index as u32 });
-        }
-    }
-    let max_error = board.design.max_error;
-    let mut out = Vec::new();
-    for layer in [F_CU, IN1_CU, B_CU] {
-        let mut outlines = ShapePolySet::new();
-        for &item in &copper {
-            if item.is_on_layer(board.board, layer) {
-                board.transform_shape_to_polygon(item, &mut outlines, layer, 0, max_error, ErrorLoc::Outside);
-            }
-        }
-        outlines.simplify();
-        let mut by_outline: std::collections::BTreeMap<i32, Vec<usize>> = std::collections::BTreeMap::new();
-        for pad in 0..fp.pads.len() {
-            let shape = board.effective_shape(ItemId::Pad { footprint: 0, pad: pad as u32 }, layer);
-            for outline in 0..outlines.outline_count() {
-                let chain = crate::geom::shape::Shape::LineChain(outlines.coutline(outline as i32).clone());
-                if shape.as_ref().collide(&chain.as_ref(), 0, None, None) {
-                    by_outline.entry(outline).or_default().push(pad);
-                }
-            }
-        }
-        for (outline, pads) in by_outline {
-            let Some((&first, rest)) = pads.split_first() else { continue };
-            let group = |pad: usize| groups.get(&fp.pads[pad].number).copied().unwrap_or(-1);
-            for &this in rest {
-                if group(this) < 0 || group(this) != group(first) {
-                    let middle = (fp.pads[first].pos + fp.pads[this].pos) / 2.0;
-                    let position = outlines.coutline(outline as i32).nearest_point(middle, false);
-                    let (a, b) = (ItemId::Pad { footprint: 0, pad: first as u32 }, ItemId::Pad { footprint: 0, pad: this as u32 });
-                    let hit = |item: ItemId| match item {
-                        ItemId::FpDrawing { drawing, .. } => {
-                            drawing_hit_point(board.board, Some(fp), &fp.drawings[drawing as usize], position, 1).unwrap_or(false)
-                        }
-                        ItemId::FpZone { zone, .. } => zone_hit_point(&fp.zones[zone as usize], position, 1),
-                        _ => false,
-                    };
-                    let shorting = copper.iter().copied().find(|&item| hit(item));
-                    out.push((shorting.map_or(vec![a, b], |item| vec![item, a, b]), position));
-                }
-            }
-        }
-    }
-    out
 }
 
 /// `FOOTPRINT::CheckClippedSilk`. Texts give no effective shape in the DRC geometry, so only graphic shapes and pads

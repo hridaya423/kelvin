@@ -2,6 +2,9 @@ use std::collections::HashSet;
 
 use kelvin_app::canvas::{self, Canvas, Insets};
 use kelvin_engine::geom::V2;
+use kelvin_engine::geom::corner_strategy::CornerStrategy;
+use kelvin_engine::geom::shape::ARC_LOW_DEF;
+use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::kiid::Kiid;
 use rune::{Align, Cursor, El, LoopSpec, PointerEvent, Tx, col, el, text};
 use serde_json::json;
@@ -150,6 +153,44 @@ impl State {
         }
     }
 
+    /// `EDA_DRAW_FRAME::FocusOnLocation` at the middle of the selection. The panels take the place of KiCad's docked
+    /// panes, and the open dialog of the palette is the dialog that may cover the location. The centring treats the
+    /// dialog as a band across the canvas: the scrim dims the canvas beside it, and the free area beside a centred
+    /// dialog has its middle under the dialog.
+    pub fn focus_on_selection(&mut self) {
+        let Some((lo, hi)) = self.selection_bounds() else { return };
+        let [left, top, right, bottom] = self.panel_insets(self.ui.view);
+        let dialog = self.dialog_rect();
+        let canvas = &mut self.canvases[index_of(self.ui.view)];
+        let [width, height] = canvas.viewport();
+        let screen = [left, top, width - right, height - bottom];
+        let at = [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0];
+        let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
+        let on_screen = [width / 2.0 + mirror * (at[0] - canvas.center[0]) * canvas.points_per_nm, height / 2.0 + (at[1] - canvas.center[1]) * canvas.points_per_nm];
+        let shrink = (screen[2] - screen[0]) / 10.0;
+        let mut centre_view = !contains([screen[0] + shrink, screen[1] + shrink, screen[2] - shrink, screen[3] - shrink], on_screen);
+        if let Some([x0, y0, x1, y1]) = dialog {
+            let grow = (x1 - x0) / 10.0;
+            centre_view |= contains([x0 - grow, y0 - grow, x1 + grow, y1 + grow], on_screen);
+        }
+        if !centre_view {
+            return;
+        }
+        let band = dialog.map(|[_, y0, _, y1]| [screen[0], y0, screen[2], y1]);
+        let free = unobscured_centre(screen, band.as_slice());
+        let scale = canvas.points_per_nm;
+        canvas.jump_to(([at[0] - mirror * (free[0] - width / 2.0) / scale, at[1] - (free[1] - height / 2.0) / scale], scale));
+    }
+
+    /// The palette's dialog on the canvas, left, top, right and bottom, as the palette lays it out: centred, at the
+    /// dialog's top.
+    fn dialog_rect(&self) -> Option<[f64; 4]> {
+        self.palette.form.as_ref().filter(|f| self.ui.palette_open && f.dialog.is_some())?;
+        let ([w, h], [window_w, window_h]) = (rune::memo::layout_size("palette")?, rune::memo::layout_size("shell")?);
+        let (x, y) = (f64::from(window_w - w) / 2.0, f64::from(window_h * super::palette::DIALOG_TOP));
+        Some([x, y, x + f64::from(w), y + f64::from(h)])
+    }
+
     /// Centres the selection and zooms as KiCad's cross-probe does, so a small part shows with the circuit around it.
     pub fn cross_probe(&mut self, animate: bool) {
         if let Some((lo, hi)) = self.selection_bounds() {
@@ -241,6 +282,41 @@ pub(super) fn notice(s: &State, key: &str, title: String, detail: String, busy: 
         .transition(motion::fade(motion::MODERATE, motion::FAST_EXIT))
         .child(title)
         .child(text(detail).font(ty::LABEL).color(c.ink_muted).wrap().align(Align::Center))
+}
+
+fn contains([x0, y0, x1, y1]: [f64; 4], [x, y]: [f64; 2]) -> bool {
+    (x0..=x1).contains(&x) && (y0..=y1).contains(&y)
+}
+
+fn poly_rect([x0, y0, x1, y1]: [f64; 4]) -> ShapePolySet {
+    let mut set = ShapePolySet::new();
+    set.new_outline();
+    for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
+        set.append(V2::new(x as i32, y as i32), -1, -1);
+    }
+    set.outline_mut(0).set_closed(true);
+    set
+}
+
+/// `VIEW::SetCenter` with obscuring screen rectangles: the middle of the largest part of `screen` that `obscuring`
+/// leaves free, found by deflating that part step by step.
+pub(super) fn unobscured_centre(screen: [f64; 4], obscuring: &[[f64; 4]]) -> [f64; 2] {
+    let mut centre = [(screen[0] + screen[2]) / 2.0, (screen[1] + screen[3]) / 2.0];
+    if obscuring.is_empty() {
+        return centre;
+    }
+    let mut free = poly_rect(screen);
+    for rect in obscuring {
+        free.boolean_subtract(&poly_rect(*rect));
+    }
+    let bbox = free.bbox(0);
+    let step = ((bbox.width().min(bbox.height()) / 10) as i32).max(20);
+    while !free.is_empty() {
+        let middle = free.bbox(0).centre();
+        centre = [f64::from(middle.x), f64::from(middle.y)];
+        free.deflate(step, CornerStrategy::AllowAcuteCorners, ARC_LOW_DEF);
+    }
+    centre
 }
 
 fn marquee(s: &State, rect: [f32; 4]) -> El {

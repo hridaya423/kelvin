@@ -511,6 +511,13 @@ pub const SCHEMATIC: &[Menu] = &[
 /// The items that the menu bars add with `ACTION_MENU::CHECK`, without the two zone modes that only the advanced setting
 /// `m_ExtraZoneDisplayModes` shows.
 const CHECKS: &[&str] = &[
+    "3DViewer.Control.noGrid",
+    "3DViewer.Control.show10mmGrid",
+    "3DViewer.Control.show5mmGrid",
+    "3DViewer.Control.show2_5mmGrid",
+    "3DViewer.Control.show1mmGrid",
+    "3DViewer.Control.showLayersManager",
+    "3DViewer.Control.toggleRaytacing",
     "common.Control.showProperties",
     "common.Interactive.search",
     "pcbnew.Control.showLayersManager",
@@ -553,12 +560,72 @@ fn checked(s: &State, action: Action) -> Option<bool> {
         Action::ToggleHierarchy => Some(s.ui.hierarchy_open),
         Action::HighContrastToggle => Some(s.appearance.high_contrast != HighContrastMode::Normal),
         Action::FlipBoard => Some(s.appearance.flipped),
-        _ => None,
+        _ => s.checked(action),
     }
 }
 
+/// `EDA_3D_VIEWER_FRAME::doReCreateMenuBar`.
+pub const VIEWER3D: &[Menu] = &[
+    Menu("File", &[A("3DViewer.Control.exportImage"), Sep, Close]),
+    Menu("Edit", &[A("3DViewer.Control.copyToClipboard")]),
+    Menu(
+        "View",
+        &[
+            A("common.Control.zoomInCenter"),
+            A("common.Control.zoomOutCenter"),
+            A("common.Control.zoomFitScreen"),
+            A("common.Control.zoomRedraw"),
+            Sep,
+            S(
+                "3D Grid",
+                &[
+                    A("3DViewer.Control.noGrid"),
+                    A("3DViewer.Control.show10mmGrid"),
+                    A("3DViewer.Control.show5mmGrid"),
+                    A("3DViewer.Control.show2_5mmGrid"),
+                    A("3DViewer.Control.show1mmGrid"),
+                ],
+            ),
+            Sep,
+            A("3DViewer.Control.viewTop"),
+            A("3DViewer.Control.viewBottom"),
+            A("3DViewer.Control.viewRight"),
+            A("3DViewer.Control.viewLeft"),
+            A("3DViewer.Control.viewFront"),
+            A("3DViewer.Control.viewBack"),
+            Sep,
+            S(
+                "Rotate Board",
+                &[
+                    A("3DViewer.Control.rotateXclockwise"),
+                    A("3DViewer.Control.rotateXcounterclockwise"),
+                    Sep,
+                    A("3DViewer.Control.rotateYclockwise"),
+                    A("3DViewer.Control.rotateYcounterclockwise"),
+                    Sep,
+                    A("3DViewer.Control.rotateZclockwise"),
+                    A("3DViewer.Control.rotateZcounterclockwise"),
+                ],
+            ),
+            A("3DViewer.Control.flipView"),
+            S(
+                "Move Board",
+                &[A("3DViewer.Control.moveLeft"), A("3DViewer.Control.moveRight"), A("3DViewer.Control.moveUp"), A("3DViewer.Control.moveDown")],
+            ),
+            Sep,
+            A("3DViewer.Control.showLayersManager"),
+        ],
+    ),
+    Menu("Preferences", &[A("3DViewer.Control.toggleRaytacing"), A("common.SuiteControl.openPreferences"), Sep, Language]),
+    HELP,
+];
+
 pub fn bar(s: &State) -> &'static [Menu] {
-    if s.ui.view == View::Schematic { SCHEMATIC } else { BOARD }
+    match s.ui.view {
+        View::Schematic => SCHEMATIC,
+        View::Board3d => VIEWER3D,
+        View::Board | View::Gerber => BOARD,
+    }
 }
 
 fn label_of(item: &Item) -> Option<(&'static str, &'static str)> {
@@ -623,7 +690,7 @@ mod tests {
     #[test]
     fn every_check_item_is_on_a_menu_bar() {
         let mut all = Vec::new();
-        for bar in [BOARD, SCHEMATIC] {
+        for bar in [BOARD, SCHEMATIC, VIEWER3D] {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
         }
         let missing: Vec<_> = CHECKS.iter().filter(|name| !all.contains(name)).collect();
@@ -632,7 +699,7 @@ mod tests {
 
     #[test]
     fn every_menu_item_is_a_kicad_action() {
-        for bar in [BOARD, SCHEMATIC] {
+        for bar in [BOARD, SCHEMATIC, VIEWER3D] {
             let mut all = Vec::new();
             for menu in bar {
                 names(menu.1, &mut all);

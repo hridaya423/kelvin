@@ -6,7 +6,7 @@ use kelvin_engine::geom::vector2d::V2D;
 use serde_json::{Value, json};
 
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Control, Dialog, Values, no_check};
+use crate::dialogs::{Control, Dialog, Values, no_check, no_close, no_load};
 use crate::shell::palette::form::Form;
 
 static CONTROLS: [Control; 7] = [
@@ -30,6 +30,13 @@ pub static MOVE_EXACT: Dialog = Dialog {
     changed,
     key,
     check: no_check,
+    apply: "OK",
+    buttons: &[],
+    default: None,
+    modeless: false,
+    selection: true,
+    load: no_load,
+    closed: no_close,
 };
 
 fn number(values: &Values, name: &str) -> f64 {
@@ -50,10 +57,10 @@ fn offset(values: &Values) -> (i64, i64) {
     }
 }
 
-fn args(values: &Values, ids: &[String]) -> Values {
+fn args(values: &Values, form: &Form) -> Values {
     let (dx, dy) = offset(values);
     let mut args = Values::new();
-    args.insert("ids".into(), json!(ids));
+    args.insert("ids".into(), json!(form.ids));
     args.insert("dx".into(), json!(dx));
     args.insert("dy".into(), json!(dy));
     args.insert("angle".into(), json!(number(values, "rotate")));

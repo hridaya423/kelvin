@@ -19,6 +19,7 @@ use super::glm::{self, Mat4};
 use super::grid::{grid_size_mm, LineSegment};
 use super::layer_triangles::{RenderList, Vertex};
 use super::model_3d::{bbox_center, bbox_inside, make_bbox, MaterialMode, ModelMaterial, ModelVertex};
+use super::spheres_gizmo::{last_sphere_normal, SpheresGizmo, RING_VERTICES};
 
 /// `UNITS3D_TO_UNITSPCB`: model units (mm) to board units.
 const UNITS3D_TO_UNITSPCB: f64 = 1e6;
@@ -134,6 +135,18 @@ pub enum Command {
     Draw { key: PipelineKey, uniform: u32, vertices: Range<u32>, stencil_reference: u32 },
     DrawModel { transparent: bool, uniform: u32, indices: Range<u32> },
     DrawLines { depth_write: bool, uniform: u32, lines: Range<u32> },
+    /// The viewport of the navigator, from the top left, with the frame of its camera and the depth cleared.
+    Navigator { viewport: [u32; 4] },
+    NavigatorSphere { uniform: u32 },
+    NavigatorRing { uniform: u32, vertices: Range<u32> },
+    NavigatorLines { depth_test: bool, uniform: u32, lines: Range<u32> },
+}
+
+/// The navigator's camera and the geometry that follows the camera, for the buffers of one frame.
+pub struct NavigatorFrame {
+    pub uniform: FrameUniform,
+    pub rings: Vec<Vertex>,
+    pub lines: Vec<LineSegment>,
 }
 
 /// The vertex ranges of one `OPENGL_RENDER_LIST` in the vertex buffer.
@@ -190,6 +203,11 @@ pub struct SceneLists {
 }
 
 impl SceneLists {
+    /// `m_3dModelMap.size() > 0` of `Load3dModelsIfNeeded`.
+    pub fn has_models(&self) -> bool {
+        !self.models.is_empty()
+    }
+
     pub fn new(scene: &OpenglScene) -> SceneLists {
         let mut lists = SceneLists::default();
         lists.board = lists.push_option(&scene.board);
@@ -286,6 +304,7 @@ pub struct Frame {
     pub uniform: FrameUniform,
     pub draws: Vec<DrawUniform>,
     pub commands: Vec<Command>,
+    pub navigator: Option<NavigatorFrame>,
 }
 
 struct Recorder<'a> {
@@ -368,8 +387,13 @@ impl Recorder<'_> {
         if lines.is_empty() {
             return;
         }
-        self.draws.push(DrawUniform { model, params: [width, 0.0, 0.0, 0.0], ..DrawUniform::default() });
-        self.commands.push(Command::DrawLines { depth_write, uniform: self.draws.len() as u32 - 1, lines });
+        let uniform = self.push_draw(DrawUniform { model, params: [0.0, 0.0, width, 0.0], ..DrawUniform::default() });
+        self.commands.push(Command::DrawLines { depth_write, uniform, lines });
+    }
+
+    fn push_draw(&mut self, draw: DrawUniform) -> u32 {
+        self.draws.push(draw);
+        self.draws.len() as u32 - 1
     }
 
     /// `OPENGL_RENDER_LIST::DrawAll`.
@@ -408,7 +432,7 @@ struct ModelToRender<'a> {
 }
 
 /// `glm::radians` on a float.
-fn radians(degrees: f32) -> f32 {
+pub(super) fn radians(degrees: f32) -> f32 {
     degrees * 0.017_453_292_f32
 }
 
@@ -662,10 +686,12 @@ fn premultiply_alpha(color: Sfvec4f) -> [f32; 4] {
 }
 
 /// The depth range of OpenGL, -1 to 1, mapped to the 0 to 1 of wgpu.
+const IDENTITY_NORMAL: [[f32; 4]; 3] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+
 const DEPTH_ZERO_TO_ONE: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.5, 0.0], [0.0, 0.0, 0.5, 1.0]];
 
 /// `RENDER_3D_OPENGL::Redraw` for a still frame.
-pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, camera: &TrackBall) -> Frame {
+pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, camera: &TrackBall, navigator: Option<&SpheresGizmo>) -> Frame {
     let mut recorder = Recorder {
         lists,
         state,
@@ -798,7 +824,44 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
         let lines = lists.grid_lines[(cfg.render_grid_type - 1) as usize].clone();
         recorder.draw_lines(lines, glm::IDENTITY, 1.0, true);
     }
-    Frame { uniform, draws: recorder.draws, commands: recorder.commands }
+    let navigator = navigator.filter(|_| cfg.render_show_navigator).and_then(|gizmo| render_navigator(&mut recorder, gizmo, camera, &uniform));
+    Frame { uniform, draws: recorder.draws, commands: recorder.commands, navigator }
+}
+
+/// `SPHERES_GIZMO::render3dSpheresGizmo` with `setGizmoMaterial`: in a square viewport at the bottom left, on a
+/// cleared depth, each sphere blended and its ring, then the labels without depth test or lighting, then the axes
+/// lit with the normal that GL holds after the spheres. None when the window is too small for the viewport.
+fn render_navigator(recorder: &mut Recorder, gizmo: &SpheresGizmo, camera: &TrackBall, scene: &FrameUniform) -> Option<NavigatorFrame> {
+    let frame = gizmo.frame(&camera.get_rotation_matrix());
+    let [x, y, width, height] = frame.viewport;
+    let window = camera.window_size;
+    if width <= 0 || x + width > window[0] || y + height > window[1] {
+        return None;
+    }
+    recorder.commands.push(Command::Navigator { viewport: [x as u32, (window[1] - y - height) as u32, width as u32, height as u32] });
+    let material = DrawUniform { specular: [0.1, 0.1, 0.1, 1.0], params: [96.0, 0.0, 0.0, 0.0], normal: IDENTITY_NORMAL, ..DrawUniform::default() };
+    for (i, &(center, color)) in frame.spheres.iter().enumerate() {
+        let uniform = recorder.push_draw(DrawUniform { model: glm::translation(center), ambient: color, diffuse: color, ..material });
+        recorder.commands.push(Command::NavigatorSphere { uniform });
+        let ring = frame.ring_colors[i];
+        let uniform = recorder.push_draw(DrawUniform { model: glm::IDENTITY, ambient: ring, diffuse: ring, ..material });
+        let start = i as u32 * RING_VERTICES;
+        recorder.commands.push(Command::NavigatorRing { uniform, vertices: start..start + RING_VERTICES });
+    }
+    let labels = frame.labels.len() as u32;
+    let uniform = recorder.push_draw(DrawUniform { model: glm::IDENTITY, params: [0.0, 0.0, 3.0, 0.0], ..DrawUniform::default() });
+    recorder.commands.push(Command::NavigatorLines { depth_test: false, uniform, lines: 0..labels });
+    let [_, sin, cos] = last_sphere_normal();
+    let normal = [[1.0, 0.0, 0.0, 0.0], [0.0, cos, -sin, 0.0], [0.0, sin, cos, 0.0]];
+    let uniform = recorder.push_draw(DrawUniform { model: glm::IDENTITY, normal, params: [96.0, 1.0, 2.0, 0.0], ..material });
+    recorder.commands.push(Command::NavigatorLines { depth_test: true, uniform, lines: labels..labels + frame.axes.len() as u32 });
+    let navigator_uniform = FrameUniform {
+        view: frame.view,
+        projection: glm::mul(&DEPTH_ZERO_TO_ONE, &frame.projection),
+        viewport: [width as f32, height as f32, 0.0, 0.0],
+        ..*scene
+    };
+    Some(NavigatorFrame { uniform: navigator_uniform, rings: frame.rings, lines: [frame.labels, frame.axes].concat() })
 }
 
 /// `RENDER_3D_OPENGL::renderSolderMaskLayer` with the thickness and the holes shown.

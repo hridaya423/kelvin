@@ -193,10 +193,9 @@ The baseline before lane `output`; the numbers on the lane head are in the last 
 
 State after round 1 of lane `output` (numbers in the last section):
 
-- The drill map is not ported: `--generate-map` is parsed into `ExportPcbDrill::generate_map` and `map_format`, and
-  Kelvin writes no map file. KiCad's `CreateMapFilesSet`, `genDrillMapFile` and `plotDrillMarks`
-  (`gendrill_writer_base.cpp` 568 to 619, 742 to 1111, 1259 to 1283) plot it with the PDF, Gerber X2, PS, DXF or SVG
-  plotter. No case of the drill gate sets `--generate-map`, so the gate does not show it. Next in lane `output`.
+- The drill files of the Gerber drill writer still use the small writer of `export/plotter_gerber.rs`; the drill map
+  uses the full plotter (`plot/gerber.rs`). The decision above says to replace the small writer when the full one
+  lands; it has landed, and the replacement is open (the drill gate checks it).
 
 - The footprint report and the `.cmp` file are ported (see the last section); no command or dialog runs them yet,
   because the board editor has no export menu. `pcbnew.InspectionTool.ShowFootprintAssociations` is a dialog
@@ -325,3 +324,23 @@ totals `compare-o7-summary.txt`. 42 boards; IPC-2581 and ODB++ skip jetson and t
 
 Gate 3 (the second comparison): `fab-export-compare` compares each drill tree hole by hole with `fab::compare` after
 the byte comparison; it found no difference on any of the 317 drill cases.
+
+### Drill map (`aa76b1bd`)
+
+`pcb/export/gendrill_map.rs` ports `CreateMapFilesSet`, `genDrillMapFile` and `plotDrillMarks`. Both drill writers
+call it from `create_drilland_map_files_set` before "Done.", as KiCad does. The map plots with the board-plot
+plotters; `pcb/plot/start.rs::new_plotter` creates a dated plotter for both the map and `StartPlotBoard`. The job sets
+no page, so the page is KiCad's fallback, A4 in landscape. The map file name is `GENDRILL_WRITER_BASE::getDrillFileName`
+without its extension, plus `-drl_map.<ext>`, also for the Gerber drill writer (whose own drill files end in
+`-drl.gbr`).
+
+The drill gate has six map cases now: `map-pdf` (the default format), `map-gerberx2-plot` (with the plot origin, which
+the Gerber map uses as its offset), `map-ps-separate`, `map-dxf`, `map-dxf-inch`, and `map-svg-gerber` (the Gerber
+drill writer). The compare reads a PDF as the dump of its objects (`plot::pdf_text`) and masks the PostScript
+`%%CreationDate:` line. Gate 3 rasterizes each Gerber drill map with `kelvin_engine::gerber` at 20 µm and requires 0
+differing pixels.
+
+Gate on the release build o8 of `aa76b1bd` (`fab-export-oracle drill` ran the 264 new KiCad cases; log
+`D:/kelvin/fab-export/compare-o8-drill.log`): drill 581 equal, 0 different, 0 KiCad failed, on 44 boards. Each of the
+six map cases is 44 of 44. `fab-compare` on `video` `map-gerberx2-plot` by hand: `function:Drillmap` 0 differing
+pixels on a 157,174 × 71,054 raster, 1,720 holes equal.

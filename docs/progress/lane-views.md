@@ -80,10 +80,17 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
   one), the app's File > Export entries and the Export IDFv3 dialog.
 - `3d-viewer`: `render3d-compare` after the merge of lane output (dev-next `2cbb712b`): 60 pictures, each with the
   same numbers as before (`docs/progress/3d-viewer.md`, run 3).
+- `3d-viewer` slice 2: footprint 3D models (VRML) with the model cache and the scene graph, the 3D grid, the model
+  boxes, the three material modes, the model-type filters T, S, V, P, D, the navigator, and the menu bar of the 3D
+  frame. `cargo xtask render3d-compare-models`: 30 pictures, 30 within 2 % coverage, largest colour difference 132.9,
+  0 failed (`docs/progress/3d-viewer.md`, section "Slice 2"). 15 rows done, 6 in part.
+- `3d-model`: File > Export > IDFv3 and Hyperlynx in the board view run `board.export_idf` and
+  `board.export_hyperlynx` with the first values of KiCad's dialogs (snapshots `export-idf`, `export-hyperlynx`).
 
 ## Next three steps
 
-1. Round 2: `3d-viewer` slice 2 (footprint 3D models in the viewer, the model cache, appearance presets).
+1. Round 2: the `.idf` model loader (`plugins/3d/idf` with the outline reader of `utils/idftools`), then the
+   appearance manager and its presets in `3d-viewer`.
 2. Round 2: `sch-scene-2` group boxes, `gerbview-ui` page limits.
 3. Round 2: `drawing-sheet-editor` clipboard when the common actions exist; `calculator-ui` has no open row of its own.
 

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_rendering/opengl: the board renderer of the 3D viewer on wgpu.
 
 pub mod camera;
+pub mod canvas;
 mod circle_texture;
 pub mod create_scene;
 pub mod glm;
@@ -15,6 +16,7 @@ use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, Dimension
 use crate::pcb::paint::dimension::DimShape;
 
 use camera::TrackBall;
+use canvas::{encode_frame, texture};
 use create_scene::OpenglScene;
 use gpu::{Renderer3d, DEPTH_STENCIL_FORMAT, SAMPLE_COUNT};
 use render_3d_opengl::{redraw, GlState, SceneLists};
@@ -73,21 +75,10 @@ impl Headless3d {
         let lists = SceneLists::new(scene);
         let mut renderer = Renderer3d::new(&device, &queue, TARGET_FORMAT, SAMPLE_COUNT);
         renderer.upload(&device, &queue, &lists);
-        let texture = |label: &str, format: wgpu::TextureFormat, sample_count: u32, usage: wgpu::TextureUsages| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage,
-                view_formats: &[],
-            })
-        };
-        let multisampled = texture("model3d color", TARGET_FORMAT, SAMPLE_COUNT, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default());
-        let depth = texture("model3d depth", DEPTH_STENCIL_FORMAT, SAMPLE_COUNT, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default());
-        let target = texture("model3d target", TARGET_FORMAT, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+        let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let multisampled = texture(&device, "model3d color", size, TARGET_FORMAT, SAMPLE_COUNT, attachment).create_view(&Default::default());
+        let depth = texture(&device, "model3d depth", size, DEPTH_STENCIL_FORMAT, SAMPLE_COUNT, attachment).create_view(&Default::default());
+        let target = texture(&device, "model3d target", size, TARGET_FORMAT, 1, attachment | wgpu::TextureUsages::COPY_SRC);
         Headless3d { device, queue, renderer, lists, state: GlState::default(), size, multisampled, depth, target }
     }
 
@@ -97,26 +88,7 @@ impl Headless3d {
         self.renderer.prepare(&self.device, &self.queue, &frame);
         let target_view = self.target.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("model3d") });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("model3d"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.multisampled,
-                    depth_slice: None,
-                    resolve_target: Some(&target_view),
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Discard },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
-                    stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Discard }),
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            self.renderer.draw(&mut pass, &frame);
-        }
+        encode_frame(&self.renderer, &frame, &mut encoder, &self.multisampled, &self.depth, &target_view);
         self.queue.submit([encoder.finish()]);
         self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU finishes the 3D frame");
     }

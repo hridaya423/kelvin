@@ -1,0 +1,154 @@
+// Port of KiCad 10.0.8 3d-viewer/3d_canvas/eda_3d_canvas.cpp (OnMouseWheel, OnMagnify, OnMouseMove, the button
+// handlers) and common/gal/hidpi_gl_3D_canvas.cpp (OnMouseMoveCamera, OnMouseWheelCamera): the element of the 3D view.
+
+use rune::{Cursor, Drag, El, LoopSpec, MagnifyEvent, Phase, PointerButton, PointerEvent, Tx, WheelEvent, col, el, row, text};
+
+use super::{MARK, WHEEL_ZOOM, Viewer3d};
+use crate::shell::chrome::caps;
+use crate::shell::keymap::Action;
+use crate::shell::stage::notice;
+use crate::shell::State;
+use crate::theme::{motion, radius, space, text as ty};
+
+impl Viewer3d {
+    fn native(&self, x: f32, y: f32) -> [i32; 2] {
+        [(x * self.scale).round() as i32, (y * self.scale).round() as i32]
+    }
+
+    fn sized(&self) -> bool {
+        self.built.is_some() && self.camera.window_size[0] > 0 && self.camera.window_size[1] > 0
+    }
+
+    /// `HIDPI_GL_3D_CANVAS::OnMouseMoveCamera` while a button is down, and the button handlers of `EDA_3D_CANVAS`.
+    fn drag(&mut self, drag: &Drag, button: PointerButton) {
+        if !self.sized() {
+            return;
+        }
+        let native = self.native(drag.x, drag.y);
+        match drag.phase {
+            Phase::Down => self.mouse_is_moving = false,
+            Phase::Move => {
+                match button {
+                    PointerButton::Primary => self.camera.drag(native),
+                    _ => self.camera.pan_mouse(native),
+                }
+                self.mouse_is_moving = true;
+            }
+            Phase::Up => {
+                if button == PointerButton::Middle && !self.mouse_is_moving && !drag.cancelled() {
+                    self.move_pivot();
+                }
+                self.mouse_is_moving = false;
+            }
+        }
+        self.camera.set_cur_mouse_position(native);
+    }
+
+    /// `HIDPI_GL_3D_CANVAS::OnMouseWheelCamera` with KiCad's default modifiers: Shift pans up and down, Ctrl pans left
+    /// and right, the plain wheel zooms. Kelvin zooms about the pointer. A trackpad pans with the fingers.
+    fn wheel(&mut self, e: &WheelEvent) -> bool {
+        if !self.sized() {
+            return false;
+        }
+        let native = self.native(e.x, e.y);
+        self.camera.set_cur_mouse_position(native);
+        if e.precise && !e.mods.cmd {
+            let moved = [native[0] + (e.dx * self.scale).round() as i32, native[1] + (e.dy * self.scale).round() as i32];
+            self.camera.pan_mouse(moved);
+            self.camera.set_cur_mouse_position(native);
+            return true;
+        }
+        let rotation = if e.dy != 0.0 { e.dy } else { e.dx };
+        let delta_move = if rotation < 0.0 { -self.delta_move() } else { self.delta_move() };
+        if e.mods.shift {
+            self.camera.pan([0.0, -delta_move, 0.0]);
+            true
+        } else if e.mods.ctrl {
+            self.camera.pan([delta_move, 0.0, 0.0]);
+            true
+        } else {
+            self.zoom_about([native[0] as f32, native[1] as f32], if rotation > 0.0 { WHEEL_ZOOM } else { 1.0 / WHEEL_ZOOM })
+        }
+    }
+}
+
+fn canvas() -> El {
+    rune::effect(MARK)
+        .key("viewer3d")
+        .w_full()
+        .h_full()
+        .pointer_buttons([PointerButton::Middle, PointerButton::Secondary])
+        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
+            s.viewer3d.drag(d, tx.button());
+            tx.live_only();
+        })
+        .on_wheel(|s: &mut State, e: WheelEvent, tx: &mut Tx| {
+            let moved = s.viewer3d.wheel(&e);
+            tx.live_only();
+            moved
+        })
+        .on_magnify(|s: &mut State, e: MagnifyEvent, tx: &mut Tx| {
+            let viewer = &mut s.viewer3d;
+            if viewer.sized() {
+                let native = viewer.native(e.x, e.y);
+                viewer.zoom_about([native[0] as f32, native[1] as f32], 1.0 + e.delta);
+            }
+            tx.live_only();
+            true
+        })
+        .on_pointer_move_local(|s: &mut State, e: PointerEvent, tx: &mut Tx| {
+            let native = s.viewer3d.native(e.x, e.y);
+            s.viewer3d.camera.set_cur_mouse_position(native);
+            tx.live_only();
+        })
+        .transition(motion::fade(motion::SLOW, motion::MODERATE_EXIT))
+}
+
+fn cancel_button(s: &State) -> El {
+    let c = &s.theme.c;
+    row().key("viewer3d-cancel")
+        .h(space::ROW_H)
+        .pl(12.0)
+        .pr(5.0)
+        .gap(10.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(c.ink.alpha(0.06))
+        .hover(c.hover)
+        .press(c.active)
+        .cursor(Cursor::Pointer)
+        .help("Return to the board")
+        .on_press(|s: &mut State| s.run(Action::ClearSelection))
+        .child(text("Cancel").font(ty::LABEL_STRONG).color(c.ink))
+        .child(caps(c, &s.keymap.caps(Action::ClearSelection)))
+}
+
+pub fn stage(s: &State) -> El {
+    let viewer = &s.viewer3d;
+    let has_board = s.engine.as_ref().is_some_and(|engine| engine.design().board.is_some());
+    let content = match (&viewer.built, &viewer.failed) {
+        _ if !has_board => notice(s, "viewer3d-notice", "This project has no board".into(), "Open its schematic with the switch at the top left.".into(), false),
+        (Some(_), _) => canvas(),
+        (None, Some(message)) => {
+            let reload = s.keymap.caps(Action::V3dReload).join(" ");
+            let hint = if reload.is_empty() { "Run Reload board from the command search to try again.".to_owned() } else { format!("Press {reload} to try again.") };
+            notice(s, "viewer3d-notice", "The 3D view was not built".into(), format!("{message} {hint}"), false)
+        }
+        (None, None) => col()
+            .key("viewer3d-building")
+            .gap(16.0)
+            .items_center()
+            .child(notice(s, "viewer3d-notice", "Building the 3D view".into(), format!("{}. Large boards take a while.", viewer.stage()), true))
+            .child(cancel_button(s)),
+    };
+    let area = el().key("viewer3d-stage").w_full().h_full().fill(s.theme.c.ground);
+    if viewer.built.is_some() && has_board { area.child(content) } else { area.center().child(content) }
+}
+
+/// The note in the status strip while a new build of a shown 3D view runs.
+pub fn status(s: &State) -> Option<El> {
+    let viewer = &s.viewer3d;
+    (viewer.building() && viewer.built.is_some()).then(|| {
+        text("Updating the 3D view").font(ty::LABEL).color(s.theme.c.ink_muted).looping(LoopSpec::opacity(1.6, 0.0, 0.55, 1.0))
+    })
+}

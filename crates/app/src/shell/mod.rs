@@ -22,6 +22,8 @@ mod props;
 mod sheets;
 mod stage;
 mod toasts;
+#[path = "../viewer3d/mod.rs"]
+mod viewer3d;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -42,6 +44,7 @@ use serde_json::json;
 
 pub use model::LayerId;
 pub use stage::canvases;
+pub use viewer3d::Viewer3dGpu;
 
 use keymap::{Action, Keymap, Preset};
 use model::{Document, Units, length};
@@ -71,6 +74,7 @@ pub enum View {
     Board,
     Schematic,
     Gerber,
+    Board3d,
 }
 
 impl View {
@@ -79,6 +83,7 @@ impl View {
             View::Board => keymap::Scope::Board,
             View::Schematic => keymap::Scope::Schematic,
             View::Gerber => keymap::Scope::Gerber,
+            View::Board3d => keymap::Scope::Viewer3d,
         }
     }
 
@@ -87,12 +92,13 @@ impl View {
             View::Board => "board",
             View::Schematic => "schematic",
             View::Gerber => "Gerber",
+            View::Board3d => "3D",
         }
     }
 
     fn canvas(self) -> usize {
         match self {
-            View::Board => BOARD,
+            View::Board | View::Board3d => BOARD,
             View::Schematic => SHEET,
             View::Gerber => GERBER,
         }
@@ -160,6 +166,7 @@ pub struct State {
     first_frame: bool,
     pub gerbview: gerbview::Gerbview,
     pub ds: Option<drawing_sheet_editor::Editor>,
+    pub viewer3d: viewer3d::Viewer3d,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -259,6 +266,7 @@ impl State {
             first_frame: false,
             gerbview: gerbview::Gerbview::default(),
             ds: None,
+            viewer3d: viewer3d::Viewer3d::default(),
         }
     }
 }
@@ -288,6 +296,7 @@ impl State {
         }
         self.doc = opened.doc;
         self.engine = Some(opened.engine);
+        self.viewer3d = viewer3d::Viewer3d::default();
         self.sheets = opened.sheets;
         if let Some(scene) = opened.sheet_scene {
             self.canvases[SHEET].scene = scene;
@@ -438,6 +447,10 @@ impl State {
     fn refresh(&mut self, board_changed: bool) {
         if board_changed {
             self.rebuild_board();
+            self.viewer3d.board_changed();
+            if self.ui.view == View::Board3d {
+                self.start_3d_build(false);
+            }
         }
         let Some(engine) = &self.engine else { return };
         if let (Some(schematic), Some(old)) = (engine.design().schematic.as_ref(), self.sheets.as_mut()) {
@@ -662,6 +675,9 @@ impl State {
         if self.ui.view == View::Gerber && self.gerbview_takes(a) {
             return;
         }
+        if self.ui.view == View::Board3d && self.run_3d(a) {
+            return;
+        }
         match a {
             Action::Palette | Action::Find => {
                 self.ui.palette_open = !self.ui.palette_open || a == Action::Find;
@@ -678,6 +694,8 @@ impl State {
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
+            Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
+            Action::View3d => self.show_3d_view(),
             Action::ClearSelection => {
                 self.net = None;
                 self.set_selection(HashSet::new());
@@ -783,8 +801,12 @@ impl State {
 
     /// Writes the cursor position and zoom into the status strip without a new view.
     fn update_readouts(&mut self) {
+        if self.ui.view == View::Board3d {
+            self.read_3d_status();
+            return;
+        }
         let (index, unit_nm) = match self.ui.view {
-            View::Board => (BOARD, 1.0),
+            View::Board | View::Board3d => (BOARD, 1.0),
             View::Schematic => (SHEET, 100.0),
             View::Gerber => (GERBER, 10.0),
         };
@@ -853,6 +875,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     let checked = s.take_erc();
+    let built = s.take_3d_build();
     let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
     let before = s.ui.toasts.len();
@@ -866,7 +889,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    opened || connected || checked || called || ticked || detailed || gerbers || before != s.ui.toasts.len()
+    opened || connected || checked || built || called || ticked || detailed || gerbers || before != s.ui.toasts.len()
 }
 
 fn tooltip(t: &Theme) -> HelpLook {
@@ -928,6 +951,9 @@ fn right(s: &State, room: f32) -> El {
     let mut column = col().key("right").gap(8.0).items_end();
     if s.ui.view == View::Gerber {
         return gerbview::right(s, room, column);
+    }
+    if s.ui.view == View::Board3d {
+        return column;
     }
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
@@ -1043,6 +1069,37 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new(">zoom");
     }),
     ("gerber-empty", |s| s.ui.view = View::Gerber),
+    ("3d", |s| s.run(Action::View3d)),
+    ("3d-front", |s| {
+        s.run(Action::View3d);
+        s.run(Action::V3dViewFront);
+    }),
+    ("3d-bottom", |s| {
+        s.run(Action::View3d);
+        s.run(Action::V3dViewBottom);
+    }),
+    ("3d-turned", |s| {
+        s.run(Action::View3d);
+        for action in [Action::V3dRotateXccw, Action::V3dRotateXccw, Action::V3dRotateXccw, Action::V3dRotateZccw, Action::V3dRotateZccw] {
+            s.run(action);
+        }
+    }),
+    ("3d-ortho", |s| {
+        s.run(Action::View3d);
+        s.run(Action::V3dToggleOrtho);
+        s.run(Action::V3dViewFront);
+    }),
+    ("3d-zoomed", |s| {
+        s.run(Action::View3d);
+        s.run(Action::ZoomIn);
+        s.run(Action::ZoomIn);
+        s.run(Action::V3dMoveLeft);
+    }),
+    ("3d-palette", |s| {
+        s.run(Action::View3d);
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new(">view");
+    }),
     ("gerber-ghost", |s| s.run(Action::GerbNegative)),
     ("gerber-select", gerbview::select_middle_item),
     ("gerber-highlight", gerbview::highlight_middle_net),

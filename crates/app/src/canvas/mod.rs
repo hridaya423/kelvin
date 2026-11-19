@@ -5,7 +5,7 @@ use kelvin_engine::geom::V2;
 use kelvin_render::{Camera, Scene};
 use rune::{Drag, El, MagnifyEvent, Phase, PointerButton, Spring, Tx, WheelEvent};
 
-pub use compositor::CanvasCompositor;
+pub use compositor::{CanvasCompositor, slot_rect};
 
 pub const CANVAS_MARK: u32 = 0x6B76;
 const ZOOM_PER_POINT: f64 = 0.004;

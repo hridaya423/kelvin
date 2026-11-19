@@ -279,6 +279,36 @@ impl TrackBall {
         self.lookat_pos_t1 = look_at_pos;
     }
 
+    /// `CAMERA::ResetXYpos_T1`.
+    pub fn reset_xy_pos_t1(&mut self) {
+        self.camera_pos_t1[0] = 0.0;
+        self.camera_pos_t1[1] = 0.0;
+    }
+
+    /// `CAMERA::MakeRayAtCurrentMousePosition`: the origin and the direction of the ray under the pointer, `None` when
+    /// the pointer is outside the window.
+    pub fn make_ray_at_current_mouse_position(&self) -> Option<(Vec3, Vec3)> {
+        let window_pos = [self.last_position[0], self.window_size[1] - self.last_position[1]];
+        let inside = 0 < window_pos[0] && window_pos[0] < self.window_size[0] && 0 < window_pos[1] && window_pos[1] < self.window_size[1];
+        inside.then(|| self.make_ray(window_pos))
+    }
+
+    /// `CAMERA::MakeRay( const SFVEC2I& )`, with the precomputed rows of `rebuildProjection` and `updateFrustum`.
+    fn make_ray(&self, window_pos: [i32; 2]) -> (Vec3, Vec3) {
+        let scr = |position: i32, size: i32| 2.0 * ((position as f32 + 0.5) / (size as f32 - 0.0)) - 1.0;
+        let half_right_nw = glm::scale(self.right, self.frustum.nw * 0.5);
+        let half_up_nh = glm::scale(self.up, self.frustum.nh * 0.5);
+        let nc = glm::sub(self.pos, glm::scale(self.dir, self.frustum.near_d));
+        let up_ny = glm::scale(half_up_nh, scr(window_pos[1], self.window_size[1]));
+        let right_nx = glm::scale(half_right_nw, scr(window_pos[0], self.window_size[0]));
+        let origin = glm::add(glm::add(nc, up_ny), right_nx);
+        let direction = match self.projection_type {
+            ProjectionType::Perspective => glm::normalize(glm::sub(origin, self.pos)),
+            ProjectionType::Ortho => self.dir.map(|d| -d + f32::EPSILON),
+        };
+        (origin, direction)
+    }
+
     fn update_view_matrix(&mut self) {
         self.view_matrix = glm::mul(
             &glm::mul(&glm::mul(&glm::translation(self.camera_pos), &self.rotation_matrix), &self.rotation_matrix_aux),

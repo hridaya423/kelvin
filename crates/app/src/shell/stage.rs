@@ -11,7 +11,7 @@ use super::open::Opening;
 use super::pcb::on_board;
 use super::probe;
 use super::sheets::is_sheet;
-use super::{BOARD, GERBER, SHEET, State, View, gerbview, hierarchy, inspector, layers_panel, props};
+use super::{BOARD, GERBER, SHEET, State, View, gerbview, hierarchy, inspector, layers_panel, props, viewer3d};
 use crate::theme::{motion, radius, space, text as ty};
 
 const DRAG_SLOP: f32 = 4.0;
@@ -23,7 +23,7 @@ pub fn canvases(s: &mut State) -> &mut [Canvas] {
 
 fn index_of(view: View) -> usize {
     match view {
-        View::Board => BOARD,
+        View::Board | View::Board3d => BOARD,
         View::Schematic => SHEET,
         View::Gerber => GERBER,
     }
@@ -254,8 +254,9 @@ impl State {
             View::Board => (self.ui.layers_open, layers_panel::WIDTH),
             View::Schematic => (self.ui.hierarchy_open, hierarchy::WIDTH),
             View::Gerber => (self.ui.layers_open && self.gerbview.loaded() > 0, gerbview::WIDTH),
+            View::Board3d => (false, 0.0),
         };
-        let right_open = view != View::Gerber && (self.ui.checks_open || (self.ui.inspector_open && self.doc.selection.is_some()));
+        let right_open = !matches!(view, View::Gerber | View::Board3d) && (self.ui.checks_open || (self.ui.inspector_open && self.doc.selection.is_some()));
         let side = |open: bool, width: f32| if open { edge + f64::from(width) } else { 0.0 };
         [side(left_open, left_width), top, side(right_open, inspector::WIDTH), bottom]
     }
@@ -336,6 +337,7 @@ pub fn view(s: &State) -> El {
     let area = el().key("canvas").pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H)).fill(s.theme.c.ground).clip_rounded(0.0);
     let content = match (&s.opening, s.ui.view) {
         (_, View::Gerber) => gerbview::stage(s),
+        (Opening::Ready, View::Board3d) => viewer3d::stage(s),
         (Opening::Ready, View::Schematic) if s.sheets.is_some() => slot(SHEET),
         (Opening::Ready, View::Schematic) => notice(s, "notice", "This project has no schematic".into(), "Open its board with the switch at the top left.".into(), false),
         (Opening::Ready, View::Board) if s.board_drawn() => slot(BOARD),
@@ -344,7 +346,7 @@ pub fn view(s: &State) -> El {
         (Opening::Failed { path, message }, _) => notice(s, "notice", format!("{} did not open", file_name(path)), message.clone(), false),
         (Opening::Empty, _) => notice(s, "notice", "No project is open".into(), "Start Kelvin with a project: kelvin-app path/to/project.kicad_pro".into(), false),
     };
-    let centered = s.ui.view != View::Gerber && (!matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true)));
+    let centered = !matches!((&s.opening, s.ui.view), (_, View::Gerber) | (Opening::Ready, View::Board3d)) && (!matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true)));
     let area = if centered { area.center().child(content) } else { area.child(content) };
     area.children(s.ui.marquee.map(|m| marquee(s, m)))
 }

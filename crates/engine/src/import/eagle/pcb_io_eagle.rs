@@ -964,6 +964,11 @@ pub fn check_header(path: &Path) -> bool {
 
 /// `PCB_IO_EAGLE::LoadBoard`. A board with a clearance matrix writes its rules next to the input file.
 pub fn load_board(path: &Path, log: &mut WxLog) -> std::result::Result<Board, String> {
+    load_board_with_templates(path, log).map(|(board, _)| board)
+}
+
+/// `LoadBoard` and then `GetImportedCachedLibraryFootprints`: the board and a copy of each package template, in key order.
+pub fn load_board_with_templates(path: &Path, log: &mut WxLog) -> std::result::Result<(Board, Vec<Footprint>), String> {
     let unreadable = || format!("Unable to read file '{}'", path.display());
     let text = fs::read(path).map_err(|_| unreadable())?;
     let doc = match parse_document(&String::from_utf8_lossy(&text)) {
@@ -993,5 +998,5 @@ pub fn load_board(path: &Path, log: &mut WxLog) -> std::result::Result<Board, St
         }
     }
     io.board.set_enabled_layers(enabled);
-    Ok(io.board)
+    Ok((io.board, io.templates.into_values().collect()))
 }

@@ -56,6 +56,29 @@ pub struct PropertyGroup {
     pub props: Vec<Property>,
 }
 
+/// A button below the property list: the buttons of `DIALOG_SYMBOL_PROPERTIES` that run a command on the symbol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SymbolAction {
+    UpdateFromLibrary,
+    Change,
+}
+
+impl SymbolAction {
+    pub fn label(self) -> &'static str {
+        match self {
+            SymbolAction::UpdateFromLibrary => "Update from library",
+            SymbolAction::Change => "Change symbol\u{2026}",
+        }
+    }
+
+    pub fn help(self, reference: &str) -> String {
+        match self {
+            SymbolAction::UpdateFromLibrary => format!("Update {reference} from its library symbol, as Update Symbol from Library does."),
+            SymbolAction::Change => format!("Change {reference} to another library symbol, as Change Symbol does."),
+        }
+    }
+}
+
 /// What the inspector shows for the selection.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct Selection {
@@ -63,6 +86,7 @@ pub struct Selection {
     pub reference: String,
     pub value: String,
     pub groups: Vec<PropertyGroup>,
+    pub actions: Vec<SymbolAction>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

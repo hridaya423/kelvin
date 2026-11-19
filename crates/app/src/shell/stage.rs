@@ -117,15 +117,16 @@ impl State {
         let engine = self.engine.as_ref()?;
         let shown = self.shown_selection();
         let first = *shown.first()?;
-        let groups = match (self.ui.view, &self.sheets, &engine.design().schematic, &engine.design().board) {
+        let (groups, actions) = match (self.ui.view, &self.sheets, &engine.design().schematic, &engine.design().board) {
             (View::Schematic, Some(sheets), Some(schematic), _) => {
-                props::groups(&props::screen_items(sheets.screen(schematic), &shown, &schematic.hierarchy[sheets.current].path), None)
+                let picked = props::screen_items(sheets.screen(schematic), &shown, &schematic.hierarchy[sheets.current].path);
+                (props::groups(&picked, None), props::symbol_actions(&picked))
             }
-            (View::Board, _, _, Some((_, board))) => props::groups(&props::board_items(board, &self.selected), Some(board)),
-            _ => Vec::new(),
+            (View::Board, _, _, Some((_, board))) => (props::groups(&props::board_items(board, &self.selected), Some(board)), Vec::new()),
+            _ => (Vec::new(), Vec::new()),
         };
         if shown.len() > 1 {
-            return Some(Selection { kind: String::new(), reference: format!("{} objects selected", shown.len()), value: String::new(), groups });
+            return Some(Selection { kind: String::new(), reference: format!("{} objects selected", shown.len()), value: String::new(), groups, actions });
         }
         let (kind, label) = match self.ui.view {
             View::Board | View::Board3d | View::Gerber | View::Footprint => tools::description(self, first)?,
@@ -140,7 +141,7 @@ impl State {
             Some(c) => (c.reference.clone(), c.value.clone()),
             None => (label, String::new()),
         };
-        Some(Selection { kind, reference, value, groups })
+        Some(Selection { kind, reference, value, groups, actions })
     }
 
     pub fn selection_bounds(&self) -> Option<(V2, V2)> {

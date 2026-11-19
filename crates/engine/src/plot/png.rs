@@ -1,5 +1,5 @@
-// PNG reading and writing for plotted bitmaps, standing in for wxImage's PNG handler (libpng). The pixels are what
-// libpng gives and takes; the compressed bytes differ from libpng's.
+// PNG reading and writing for plotted bitmaps, standing in for wxImage's PNG handler (libpng 1.6 and zlib 1.3.1). The
+// written bytes are those of KiCad's handler: filter choice, sBIT chunk, IDAT chunking and deflate stream.
 
 use super::plotter::PlotImage;
 
@@ -159,7 +159,7 @@ pub fn decode(data: &[u8]) -> Result<PlotImage, PngError> {
     Ok(PlotImage { width: header.width as i32, height: header.height as i32, rgba, has_alpha })
 }
 
-fn crc32(bytes: &[u8]) -> u32 {
+pub(super) fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = 0xffff_ffffu32;
     for &byte in bytes {
         crc ^= byte as u32;
@@ -179,23 +179,115 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
     out.extend_from_slice(&crc.to_be_bytes());
 }
 
-/// `wxImage::SaveFile( ..., wxBITMAP_TYPE_PNG )`: RGB, or RGBA when the image has alpha.
-pub fn encode_rgba(image: &PlotImage) -> Vec<u8> {
-    let channels = if image.has_alpha { 4 } else { 3 };
-    let mut raw = Vec::with_capacity((image.width as usize * channels + 1) * image.height as usize);
-    for row in image.rgba.chunks_exact(image.width.max(1) as usize * 4) {
-        raw.push(0);
-        for pixel in row.chunks_exact(4) {
-            raw.extend_from_slice(&pixel[..channels]);
+const FILTER_NONE: u8 = 0;
+const FILTER_SUB: u8 = 1;
+const FILTER_UP: u8 = 2;
+const FILTER_AVG: u8 = 3;
+const FILTER_PAETH: u8 = 4;
+const IDAT_CHUNK: usize = 8192;
+
+fn abs_sum(bytes: &[u8]) -> u64 {
+    bytes.iter().map(|&v| if v < 128 { u64::from(v) } else { 256 - u64::from(v) }).sum()
+}
+
+fn paeth(a: u8, b: u8, c: u8) -> u8 {
+    let (a_i, b_i, c_i) = (i32::from(a), i32::from(b), i32::from(c));
+    let p = b_i - c_i;
+    let pc = a_i - c_i;
+    let (pa, pb, pc) = (p.abs(), pc.abs(), (p + pc).abs());
+    if pa <= pb && pa <= pc {
+        a
+    } else if pb <= pc {
+        b
+    } else {
+        c
+    }
+}
+
+fn filtered_row(filter: u8, row: &[u8], previous: &[u8], bpp: usize) -> Vec<u8> {
+    (0..row.len())
+        .map(|i| {
+            let a = if i >= bpp { row[i - bpp] } else { 0 };
+            let b = previous[i];
+            let c = if i >= bpp { previous[i - bpp] } else { 0 };
+            let predictor = match filter {
+                FILTER_NONE => 0,
+                FILTER_SUB => a,
+                FILTER_UP => b,
+                FILTER_AVG => ((u16::from(a) + u16::from(b)) / 2) as u8,
+                _ => paeth(a, b, c),
+            };
+            row[i].wrapping_sub(predictor)
+        })
+        .collect()
+}
+
+/// `png_write_find_filter` of libpng 1.6 with all filters allowed: the filter with the smallest sum of absolute
+/// values, the earlier filter on a tie, and the row prefixed with its filter byte. The first row has an all-zero
+/// previous row. A one-pixel-wide image tries no Sub, Average or Paeth filter, and a one-row image no Up, Average or
+/// Paeth filter (`png_write_start_row`).
+fn filter_rows(pixels: &[u8], row_bytes: usize, bpp: usize, width: usize, height: usize) -> Vec<u8> {
+    let mut allowed = vec![FILTER_NONE, FILTER_SUB, FILTER_UP, FILTER_AVG, FILTER_PAETH];
+    if height == 1 {
+        allowed.retain(|&f| f == FILTER_NONE || f == FILTER_SUB);
+    }
+    if width == 1 {
+        allowed.retain(|&f| f == FILTER_NONE || f == FILTER_UP);
+    }
+    let mut out = Vec::with_capacity((row_bytes + 1) * height);
+    let mut previous = vec![0u8; row_bytes];
+    for row in pixels.chunks_exact(row_bytes) {
+        let mut best: Option<(u64, u8, Vec<u8>)> = None;
+        for &filter in &allowed {
+            let candidate = filtered_row(filter, row, &previous, bpp);
+            let sum = abs_sum(&candidate);
+            if best.as_ref().is_none_or(|(smallest, _, _)| sum < *smallest) {
+                best = Some((sum, filter, candidate));
+            }
+        }
+        let (_, filter, bytes) = best.unwrap_or((0, FILTER_NONE, row.to_vec()));
+        out.push(filter);
+        out.extend_from_slice(&bytes);
+        previous.copy_from_slice(row);
+    }
+    out
+}
+
+/// `png_deflate_claim`: libpng shrinks the zlib window for an image of at most 16,384 bytes of filtered rows.
+fn window_bits(data_size: usize) -> u32 {
+    let mut bits = 15;
+    if data_size <= 16384 {
+        let mut half_window_size = 1usize << (bits - 1);
+        while data_size + 262 <= half_window_size {
+            half_window_size >>= 1;
+            bits -= 1;
         }
     }
+    bits
+}
+
+/// `wxImage::SaveFile( ..., wxBITMAP_TYPE_PNG )`: RGB, or RGBA when the image has alpha. The chunks are IHDR, sBIT, IDAT
+/// chunks of 8,192 bytes and IEND. The rows go through libpng's adaptive filter, and zlib 1.3.1 compresses them at
+/// level 6 with `Z_FILTERED`.
+pub fn encode_rgba(image: &PlotImage) -> Vec<u8> {
+    let channels = if image.has_alpha { 4 } else { 3 };
+    let (width, height) = (image.width as usize, image.height as usize);
+    let mut pixels = Vec::with_capacity(width * channels * height);
+    for pixel in image.rgba.chunks_exact(4) {
+        pixels.extend_from_slice(&pixel[..channels]);
+    }
+    let filtered = filter_rows(&pixels, width.max(1) * channels, channels, width, height);
+    let compressed = super::zlib::compress_filtered(&filtered, window_bits(filtered.len()));
     let mut out = SIGNATURE.to_vec();
     let mut ihdr = Vec::with_capacity(13);
     ihdr.extend_from_slice(&(image.width as u32).to_be_bytes());
     ihdr.extend_from_slice(&(image.height as u32).to_be_bytes());
     ihdr.extend_from_slice(&[8, if image.has_alpha { 6 } else { 2 }, 0, 0, 0]);
     chunk(&mut out, b"IHDR", &ihdr);
-    chunk(&mut out, b"IDAT", &miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6));
+    chunk(&mut out, b"sBIT", &[8, 8, 8, 8][..channels]);
+    for part in compressed.chunks(IDAT_CHUNK) {
+        chunk(&mut out, b"IDAT", part);
+    }
     chunk(&mut out, b"IEND", &[]);
     out
 }

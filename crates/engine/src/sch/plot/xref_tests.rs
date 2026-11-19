@@ -86,8 +86,9 @@ fn a_cross_reference_to_a_unit_letter_takes_the_reference_without_it() {
         }
     }
     let ctx = session.context(0);
-    assert_eq!(cross_reference(&ctx, "J601:REFERENCE"), "J601A");
-    assert_eq!(cross_reference(&ctx, "J60:REFERENCE"), "<Unresolved: J60>");
+    assert_eq!(cross_reference(&ctx, "J601:SHORT_REFERENCE"), "J601A");
+    assert_eq!(cross_reference(&ctx, "J601:VALUE"), "LM2903");
+    assert_eq!(cross_reference(&ctx, "J60:SHORT_REFERENCE"), "<Unresolved: J60>");
 }
 
 #[test]

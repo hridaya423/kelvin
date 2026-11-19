@@ -10,7 +10,17 @@ Round 1 of lane `schematic`: slice 1 (engine) is done with the gate below. Slice
 
 ## Gate numbers
 
-GATE_NUMBERS
+`cargo xtask fp-assign-gate` (2026-11-19, release, head ca4adbb1, the footprint list on the library crate): 10
+projects, 546 components compared, 0 projects with a difference, about 8 minutes. Per project (components,
+equivalences, compared): CM5_MINIMA_3 84, 37, 74; complex_hierarchy 68, 22, 64; ecc83-pp 15, 11, 15; ecc83-pp_v2 15, 11,
+15; interf_u 24, 17, 23; kit-dev-coldfire-xilinx_5213 160, 50, 158; multichannel_mixer 114, 6, 21; pic_programmer 63,
+36, 61; RoyalBlue54L-Feather 71, 31, 53; Q17ng 84, 42, 62.
+
+`kicad-cli` has no cvpcb job, so the oracle is the corpus: for each project the gate writes an equivalence file from
+the values that map to one footprint, clears every footprint, runs the automatic association, and compares the result
+with the footprints that the schematic held; the preview query must equal the applied result, and two undos must give
+back the footprints. Each project reads every enabled stock footprint library through the library crate, as cvpcb
+reads them at start; that read is most of the run time.
 
 ## Slice 1: engine
 

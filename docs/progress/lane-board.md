@@ -47,6 +47,14 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Last report
 
+merged dev-next, 2026-11-19 05:18: `dev-next` `52c6d5d9` merged at `6ad557aa` (no conflict); tested head `375eca8a`; the commits after it change only progress and ledger files.
+
+- Build: `cargo check -j 4 -p kelvin-engine -p kelvin-cli -p xtask --all-targets` passes; 2 dead-code warnings in `import/altium/pcb_board.rs` (not lane code). Build directory cleaned after the merge (2.1 GB).
+- Tests (debug): 1,495 passed, 0 failed, 2 ignored.
+- generators: jetson classified with the file measure (head binary; 167 patterns, 17 equal; stored values reproduced 67, not 86, 14 renamed nets). Of the 54 that differ with a reproduced value, 45 have members of another width than `last_track_width`, which KiCad 10's `resetToBaseline` restores (`generators.md`).
+- pcb-edit: `pcb-edit-oracle 1 2000` on the binary of `82e2b018`: files equal 1,878, reload order 67, reloaded 44, mixed-layer patterns 6, different 2 (two benign classes at once; the oracle now accepts them, `375eca8a`); unconnected equal 1,970, different 18 (classified); kicad-cli failures 9. Of the 44 reload cases, 38 are classified: 21 are a Kelvin difference in the property choices (lane `checks`), 17 are KiCad's own behaviour; 6 are open.
+- Ledger: 102 rows (64 done, 34 partial, 4 in progress): `Properties...` is partial for the layer choices; `Add Barcode` is partial (engine tested, app tool open).
+
 generators and pcb-edit, 2026-11-19 04:00: tested head `f7bfdfd4` after `git merge dev-next` (`72dbd027`).
 
 - Gate (release, binary of `e19a45ac`, the rebuild code of the head before the merge): `generators-compare`: 13 boards (equal 4, different 9, failed 0); 379 patterns, 38 equal; 2,133.2 s. New file measure: stored values reproduced 81, not reproduced 280 (268 of these patterns differ after the rebuild), 18 not counted.

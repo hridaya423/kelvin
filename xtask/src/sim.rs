@@ -222,13 +222,19 @@ fn ibis_cache_includes(netlist: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+fn oracle_root() -> PathBuf {
+    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"))
+}
+
 /// KiCad's IBIS cache files of a schematic: `sch export netlist --format spice` on a private copy of the schematic,
 /// its project and the IBIS files beside it, with `KICAD_CACHE_HOME` set. Made on first use under
-/// `KELVIN_ORACLE/sim/ibis-cache/<schematic path without extension>`.
+/// `KELVIN_ORACLE/sim/ibis-cache/<schematic path without extension>` for a corpus file, else in `kicad-cache` beside
+/// the schematic.
 fn kicad_ibis_cache(root: &Path) -> Result<PathBuf, String> {
-    let relative = root.strip_prefix(ref_root().join("kicad")).map_err(|_| "not a corpus file".to_string())?;
-    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
-    let out = oracle.join("sim/ibis-cache").join(relative.with_extension(""));
+    let out = match root.strip_prefix(ref_root().join("kicad")) {
+        Ok(relative) => oracle_root().join("sim/ibis-cache").join(relative.with_extension("")),
+        Err(_) => root.with_file_name("kicad-cache"),
+    };
     if out.is_dir() {
         return Ok(out);
     }
@@ -261,6 +267,34 @@ fn kicad_ibis_cache(root: &Path) -> Result<PathBuf, String> {
     };
     let _ = fs::remove_dir_all(&work);
     result
+}
+
+/// A copy of the IBIS demo whose symbols use `ibis_v5_1.ibs`, under `KELVIN_ORACLE/sim/ibis-writers`: the drivers on
+/// pin B1 (model AC40, two waveform pairs, so the Ku and Kd extraction runs ngspice), the device on pin B2 (model
+/// DQ40_ODT40, with a dynamic clamp submodel).
+fn ibis_writers_project() -> Result<PathBuf, String> {
+    let dir = oracle_root().join("sim/ibis-writers");
+    let root = dir.join("ibis.kicad_sch");
+    if root.exists() {
+        return Ok(root);
+    }
+    let io = |e: std::io::Error| e.to_string();
+    let demo = ref_root().join("kicad/demos/simulation/ibis");
+    let mut text = fs::read_to_string(demo.join("ibis.kicad_sch")).map_err(io)?;
+    for (name, old, new) in [
+        ("Sim.Library", "ibis_v1_1.ibs", "ibis_v5_1.ibs"),
+        ("Sim.Ibis.Pin", "4", "B1"),
+        ("Sim.Ibis.Model", "Output", "AC40"),
+        ("Sim.Ibis.Pin", "3", "B2"),
+        ("Sim.Ibis.Model", "Input", "DQ40_ODT40"),
+    ] {
+        text = text.replace(&format!("(property \"{name}\" \"{old}\""), &format!("(property \"{name}\" \"{new}\""));
+    }
+    fs::create_dir_all(&dir).map_err(io)?;
+    fs::copy(demo.join("ibis.kicad_pro"), dir.join("ibis.kicad_pro")).map_err(io)?;
+    fs::copy(eeschema_data().join("ibis_v5_1.ibs"), dir.join("ibis_v5_1.ibs")).map_err(io)?;
+    fs::write(&root, text).map_err(io)?;
+    Ok(root)
 }
 
 /// KiCad's netlist with its IBIS includes moved to KiCad's own cache files.
@@ -834,6 +868,12 @@ pub fn compare(args: &[&str]) -> ExitCode {
         frame_failed.len()
     );
     gate_failed |= different_runs > 0;
+    if filter.is_none_or(|f| "ibis-writers".contains(f)) {
+        match ibis_writers_project().and_then(|root| write_netlist(&root, OPTION_SIM_COMMAND).map(|netlist| (root, netlist))) {
+            Ok((root, netlist)) => ibis.compare(&root, &netlist),
+            Err(error) => ibis.different.push(format!("ibis-writers: {error}")),
+        }
+    }
     for line in &ibis.different {
         println!("DIFF IBIS cache {line}");
     }

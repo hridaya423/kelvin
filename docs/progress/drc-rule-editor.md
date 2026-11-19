@@ -144,3 +144,12 @@ error[E0061]: this function takes 4 arguments but 8 arguments were supplied
 The barcode-export merge added a 4-argument `text_to_poly_set(text, shown, rotation, max_error)` at line 192; zone-fill had added the 8-argument `PCB_TEXT::TransformTextToPolySet` port at line 217, which `zone_fill/items.rs:115` calls. Both are other streams' files, so this stream does not fix them.
 
 The merge of dev-next into this branch, with its three conflicts resolved (`core/commands.rs` import list, `core/commit.rs` `is_drc_rules` beside the now `pub(super)` `target`, `core/mod.rs` `drc_rules` and `footprint_libraries` both loaded in `open`), is kept as branch `drc-rule-editor-merge-523f5ac`. The branch `t3/drc-rule-editor` stays at the pre-merge head; the tests, the gate and the snapshots below ran there. After dev-next compiles again, `git merge dev-next` gives the same three conflicts; take the resolution from 523f5ac.
+
+## Lane checks, round 3 (2026-11-19)
+
+The lane brief's slice 2 (`hole_size` rules read-only instead of dropped, no silent merge) is the stream's `Mode::Kelvin` and merge notice, on the lane since step 0. On the merged lane head:
+
+- `cargo xtask rule-editor` at `d2aaaf0d`: 54 files, 54 load, 0 parse errors; KiCad as loaded 50 same meaning, 4 different; every rule edited 43, 11; Kelvin as loaded 53, 1 (`issue20480`, named by the footer).
+- Snapshots (release app at `6ae3c562`, 1440 × 900), judged by eye: `D:/kelvin/snaps/checks/round3-rule-editor-hole-size.png` (`issue6879`: the rule text read-only, the name disabled, the notice), `round3-rule-editor-merge.png` (`issue20480`: the `mains1` rule with its conditions and the footer notice), `round3-rule-editor-group.png` (the Minimum clearance group header table).
+- Polish items for the polish phase: a rule that a scene selects is not scrolled into view in the tree; the value fields of two condition rows have different widths.
+- Ledger: `02-actions-pcb.md` DRC Rule Editor done; `11-dialogs.md` group header done, rule panel partial (syntax help), base dialog partial (move up and down); `06-drc.md` group header rows done, dialog partial (Show Matches); the overlay panel rows stay partial (bitmaps).

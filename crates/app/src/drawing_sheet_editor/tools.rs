@@ -445,9 +445,11 @@ pub fn track(s: &mut State) -> bool {
     if s.ds.is_none() {
         return false;
     }
-    let at = s.ui.pointer.map(|p| snap(s, p));
+    let follows = s.ds.as_ref().is_some_and(|ed| ed.tools.tool.is_some() || ed.tools.drag.is_some());
+    let at = if follows { s.ui.pointer.map(|p| snap(s, p)) } else { None };
     let hot = hot_point(s, s.ui.pointer);
-    let zoom = s.canvases[SHEET].points_per_nm.to_bits();
+    let marked = follows || !shown_points(s, None).is_empty();
+    let zoom = if marked { s.canvases[SHEET].points_per_nm.to_bits() } else { 0 };
     let ed = editor(s);
     let cursor_changed = ed.tools.hot != hot;
     ed.tools.hot = hot;

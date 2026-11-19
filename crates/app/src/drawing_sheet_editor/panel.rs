@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::shell::chrome::{caps, face, group_label, icon_button, pill, surface};
 use crate::shell::{Action, State, hud, icons};
-use crate::theme::{Colors, motion, radius, space, text as ty};
+use crate::theme::{Colors, LayerPalette, motion, radius, space, text as ty};
 
 pub const WIDTH: f32 = 320.0;
 const LABEL_W: f32 = 120.0;
@@ -423,7 +423,7 @@ fn tab_content(s: &State) -> Vec<El> {
             rows
         }
         Tab::Page => {
-            let mut rows = vec![mode_row(s)];
+            let mut rows = vec![mode_row(s), theme_row(s)];
             rows.extend(field_rows(s, Tab::Page, None));
             rows
         }
@@ -574,6 +574,32 @@ fn mode_row(s: &State) -> El {
                 .on_press(move |s: &mut State| s.run(if on { Action::DsNormalMode } else { Action::DsEditMode }))
                 .child(toggle(on, c)),
         )
+}
+
+/// `PANEL_PL_EDITOR_COLOR_SETTINGS`: the colour theme of the page.
+fn theme_row(s: &State) -> El {
+    let c = &s.theme.c;
+    let segments = LayerPalette::ALL.map(|palette| {
+        let on = s.ui.layer_colors == palette;
+        row().key(format!("ds-theme-{}", palette.name()))
+            .h(FIELD_H - 4.0)
+            .px(8.0)
+            .items_center()
+            .radius(radius::INSET)
+            .fill(if on { c.active } else { Color::TRANSPARENT })
+            .hover(c.hover)
+            .cursor(Cursor::Pointer)
+            .motion(motion::FAST)
+            .on_press(move |s: &mut State| super::set_palette(s, palette))
+            .child(text(palette.name()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
+    });
+    row().key("ds-theme-row")
+        .min_h(space::ROW_H)
+        .px(space::ROW_PAD)
+        .gap(8.0)
+        .items_center()
+        .child(text("Colours").font(ty::LABEL).color(c.ink_muted).w(LABEL_W))
+        .child(row().h(FIELD_H).px(2.0).gap(2.0).items_center().radius(radius::INSET).fill(c.well).border(0.5, c.edge).children(segments))
 }
 
 fn append_rows(s: &State) -> Vec<El> {

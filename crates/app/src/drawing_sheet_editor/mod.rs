@@ -283,8 +283,7 @@ pub fn run(s: &mut State, action: Action) -> bool {
         Action::CycleLayerColors => {
             let all = LayerPalette::ALL;
             let at = all.iter().position(|&p| p == s.ui.layer_colors).unwrap_or(0);
-            s.ui.layer_colors = all[(at + 1) % all.len()];
-            rebuild(s);
+            set_palette(s, all[(at + 1) % all.len()]);
         }
         Action::ToggleInspector => editor(s).inspector_open = !editor(s).inspector_open,
         Action::DsInspector => editor(s).tree_open = !editor(s).tree_open,
@@ -303,6 +302,11 @@ pub fn run(s: &mut State, action: Action) -> bool {
         _ => return false,
     }
     true
+}
+
+fn set_palette(s: &mut State, palette: LayerPalette) {
+    s.ui.layer_colors = palette;
+    rebuild(s);
 }
 
 fn set_edit_mode(s: &mut State, on: bool) {

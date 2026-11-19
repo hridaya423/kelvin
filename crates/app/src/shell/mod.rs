@@ -37,6 +37,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_render::Scene;
 use kelvin_render::pcb::{ViewOptions, Visibility};
 use rune::{Color, Cursor, Cx, El, HelpLook, Icon, KeyEvent, LiveText, Shadow, TextEdit, Tx, Waker, col, color, el, icon, row, text};
@@ -136,6 +137,8 @@ pub struct Ui {
     pub pointer: Option<[f32; 2]>,
     pub grids: [Vec<i64>; 2],
     pub grid: [usize; 2],
+    /// The schematic editor's user settings, as `eeconfig()` gives them; Kelvin starts from KiCad's defaults.
+    pub eeschema: EeschemaSettings,
 }
 
 pub struct State {
@@ -244,6 +247,7 @@ impl State {
                 pointer: None,
                 grids: [grids("pcbnew"), grids("eeschema")],
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
+                eeschema: EeschemaSettings::default(),
             },
             doc: Document::default(),
             engine: None,
@@ -319,6 +323,7 @@ impl State {
             sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c),
             palette: self.ui.layer_colors.board(),
             viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
+            eeschema: self.ui.eeschema.clone(),
         }
     }
 
@@ -412,12 +417,16 @@ impl State {
         };
         self.erc = None;
         match result {
-            Ok(violations) => {
+            Ok((violations, markers)) => {
                 let (errors, warnings) = violations.iter().fold((0, 0), |(e, w), v| if v.severity == model::Severity::Error { (e + 1, w) } else { (e, w + 1) });
                 self.toast("Electrical rules checked", format!("{errors} errors, {warnings} warnings."), false);
                 self.doc.violations = violations;
                 self.ui.selected_violation = None;
                 self.checks_ran = true;
+                if let Some(sheets) = self.sheets.as_mut() {
+                    sheets.markers = markers;
+                }
+                self.rebuild_sheet();
             }
             Err(message) => self.toast("Not checked", message, false),
         }
@@ -461,6 +470,8 @@ impl State {
                 fresh.back = std::mem::take(&mut old.back);
                 fresh.forward = std::mem::take(&mut old.forward);
             }
+            fresh.markers = std::mem::take(&mut old.markers);
+            fresh.highlight(schematic, engine.project.as_ref(), std::mem::take(&mut old.highlighted));
             *old = fresh;
         }
         let paths = self.sheet_paths();
@@ -513,7 +524,7 @@ impl State {
         }
         let (Some(engine), Some(sheets)) = (&self.engine, self.sheets.as_mut()) else { return };
         let Some(schematic) = engine.design().schematic.as_ref() else { return };
-        self.canvases[SHEET].scene = sheets.build(schematic, sheet_colors(self.ui.layer_colors, &self.theme.c));
+        self.canvases[SHEET].scene = sheets.build(schematic, sheet_colors(self.ui.layer_colors, &self.theme.c), &self.ui.eeschema);
         self.emphasize();
     }
 
@@ -678,6 +689,9 @@ impl State {
         if self.ui.view == View::Board3d && self.run_3d(a) {
             return;
         }
+        if self.toggle_appearance(a) {
+            return;
+        }
         match a {
             Action::Palette | Action::Find => {
                 self.ui.palette_open = !self.ui.palette_open || a == Action::Find;
@@ -697,7 +711,7 @@ impl State {
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
             Action::ClearSelection => {
-                self.net = None;
+                self.set_net(None);
                 self.set_selection(HashSet::new());
             }
             Action::SelectAll => {
@@ -1069,6 +1083,33 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new(">zoom");
     }),
     ("gerber-empty", |s| s.ui.view = View::Gerber),
+    ("sheet-markers", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::RunErc);
+    }),
+    ("sheet-markers-errors", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::SchShowErcWarnings);
+        s.run(Action::RunErc);
+    }),
+    ("sheet-hidden", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::SchShowHiddenPins);
+        s.run(Action::SchShowHiddenFields);
+    }),
+    ("sheet-net-probe", |s| {
+        let net = s.doc.nets.iter().filter(|n| n.code > 0).max_by_key(|n| n.pads).map(|n| n.code);
+        if let Some(code) = net {
+            s.travel_to_net(code);
+        }
+        s.set_view(View::Schematic);
+    }),
+    ("sheet-view-palette", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::SchShowHiddenPins);
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new(">show");
+    }),
     ("3d", |s| s.run(Action::View3d)),
     ("3d-front", |s| {
         s.run(Action::View3d);

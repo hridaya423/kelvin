@@ -104,6 +104,13 @@ pub enum Action {
     V3dMoveUp,
     V3dMoveDown,
     V3dToggleOrtho,
+    SchShowHiddenPins,
+    SchShowHiddenFields,
+    SchShowDirectiveLabels,
+    SchShowErcWarnings,
+    SchShowErcErrors,
+    SchShowErcExclusions,
+    SchShowPinAltIcons,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -242,6 +249,13 @@ const ROWS: &[Row] = &[
     Row(Action::V3dMoveUp, "3DViewer.Control.moveUp", "", "3D", Scope::Viewer3d, "up"),
     Row(Action::V3dMoveDown, "3DViewer.Control.moveDown", "", "3D", Scope::Viewer3d, "down"),
     Row(Action::V3dToggleOrtho, "3DViewer.Control.toggleOrtho", "", "3D", Scope::Viewer3d, ""),
+    Row(Action::SchShowHiddenPins, "eeschema.EditorControl.showHiddenPins", "", "View", Scope::Schematic, ""),
+    Row(Action::SchShowHiddenFields, "eeschema.EditorControl.showHiddenFields", "", "View", Scope::Schematic, ""),
+    Row(Action::SchShowDirectiveLabels, "eeschema.EditorControl.showDirectiveLabels", "", "View", Scope::Schematic, ""),
+    Row(Action::SchShowErcWarnings, "eeschema.EditorControl.showERCWarnings", "", "View", Scope::Schematic, ""),
+    Row(Action::SchShowErcErrors, "eeschema.EditorControl.showERCErrors", "", "View", Scope::Schematic, ""),
+    Row(Action::SchShowErcExclusions, "eeschema.EditorControl.showERCExclusions", "", "View", Scope::Schematic, ""),
+    Row(Action::SchShowPinAltIcons, "eeschema.EditorControl.togglePinAltIcons", "", "View", Scope::Schematic, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

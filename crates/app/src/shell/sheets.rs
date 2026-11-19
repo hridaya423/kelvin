@@ -8,8 +8,15 @@ use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
 use kelvin_engine::sch::screen::Screen;
 use kelvin_engine::settings::color4d::Color4d;
-use kelvin_render::sch::{Connectivity, ItemHandles, SchRenderSettings, SchematicSettings, SheetContext, SheetNets, SheetScene, build_sheet_scene, sheet_nets};
+use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
+use kelvin_render::sch::{
+    Connectivity, ItemHandles, NetHighlight, SchRenderSettings, SchematicSettings, ScreenMarker, SheetContext, SheetNets, SheetScene,
+    build_sheet_scene, cross_probe_connection, net_highlights, sheet_nets,
+};
 use kelvin_render::{Emphasis, Handle, Scene};
+
+use super::State;
+use super::keymap::Action;
 
 const FIT_PIXELS: f64 = 1400.0;
 
@@ -35,6 +42,11 @@ pub struct Sheets {
     owner: HashMap<u32, usize>,
     backgrounds: HashSet<Handle>,
     nets: Vec<SheetNets>,
+    /// The markers of the last electrical rules check.
+    pub markers: Vec<ScreenMarker>,
+    /// `SCH_EDIT_FRAME::GetHighlightedConnection`.
+    pub highlighted: String,
+    highlights: Vec<NetHighlight>,
 }
 
 impl Sheets {
@@ -54,13 +66,28 @@ impl Sheets {
             })
             .collect();
         let nets = sheet_nets(schematic, project.map(|p| &p.file), &settings);
-        Sheets { settings, drawing_sheet, entries, current: 0, back: Vec::new(), forward: Vec::new(), items: Vec::new(), page_size: V2::ZERO, owner: HashMap::new(), backgrounds: HashSet::new(), nets }
+        Sheets {
+            settings,
+            drawing_sheet,
+            entries,
+            current: 0,
+            back: Vec::new(),
+            forward: Vec::new(),
+            items: Vec::new(),
+            page_size: V2::ZERO,
+            owner: HashMap::new(),
+            backgrounds: HashSet::new(),
+            nets,
+            markers: Vec::new(),
+            highlighted: String::new(),
+            highlights: Vec::new(),
+        }
     }
 
     /// Builds the scene of the current sheet in `colors`. Selection shows as scene emphasis, so the world size of a
     /// pixel, which sizes KiCad's selection shadows, is taken at a page that fills the canvas.
-    pub fn build(&mut self, schematic: &Schematic, colors: Vec<(i32, Color4d)>) -> Scene {
-        let built = self.scene_of(schematic, colors);
+    pub fn build(&mut self, schematic: &Schematic, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings) -> Scene {
+        let built = self.scene_of(schematic, colors, cfg);
         self.owner = built.items.iter().enumerate().flat_map(|(k, item)| item.handles.iter().map(move |h| (h.0, k))).collect();
         self.items = built.items;
         self.page_size = built.page_size;
@@ -68,18 +95,31 @@ impl Sheets {
         built.scene
     }
 
-    /// The current sheet of `schematic`, which may be a proposed version of the design, as a scene.
-    pub fn scene_of(&self, schematic: &Schematic, colors: Vec<(i32, Color4d)>) -> SheetScene {
+    /// The current sheet of `schematic`, which may be a proposed version of the design, as a scene, with the user's
+    /// appearance settings `cfg`, the net highlight and the markers of the last check.
+    pub fn scene_of(&self, schematic: &Schematic, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings) -> SheetScene {
         let mut context = SheetContext::new(schematic, self.current, &self.settings.text_vars);
         context.drawing_sheet = self.drawing_sheet.clone();
         let mut render = SchRenderSettings::editor(&self.settings);
+        render.apply_appearance(cfg);
         render.layer_colors = colors.into_iter().collect();
         render.world_per_pixel = f64::from(context.page_size().x) / FIT_PIXELS;
         let mut connectivity = Connectivity::defaults(&self.settings);
         if let Some(nets) = self.nets.get(self.current) {
             nets.apply(&mut connectivity);
         }
+        if let Some(highlight) = self.highlights.get(self.current) {
+            highlight.apply(&mut connectivity);
+        }
+        let screen = schematic.hierarchy[self.current].screen;
+        connectivity.markers = self.markers.iter().filter(|m| m.on_sheet(self.current, screen)).map(|m| m.marker.clone()).collect();
         build_sheet_scene(&context, &render, &self.settings, &connectivity)
+    }
+
+    /// `SetHighlightedConnection` and `UpdateNetHighlighting` on every sheet; an empty name highlights nothing.
+    pub fn highlight(&mut self, schematic: &Schematic, project: Option<&Project>, connection: String) {
+        self.highlights = if connection.is_empty() { Vec::new() } else { net_highlights(schematic, project.map(|p| &p.file), &self.settings, &connection, false) };
+        self.highlighted = connection;
     }
 
     /// The item under `at`: the smallest one whose primitives pass within `slop`, else the smallest whose box holds
@@ -197,4 +237,56 @@ fn screen_of(schematic: &Schematic, sheet: usize) -> &Screen {
 /// Whether the item with `id` on the current sheet is a sheet, for enter on double click.
 pub fn is_sheet(schematic: &Schematic, sheets: &Sheets, id: Kiid) -> bool {
     sheets.screen(schematic).sheets().any(|s| s.uuid == id)
+}
+
+impl State {
+    /// `SCH_EDITOR_CONTROL::ToggleHiddenPins` and the other appearance toggles of the schematic editor: the setting
+    /// flips and the sheet draws again. False for another action.
+    pub fn toggle_appearance(&mut self, action: Action) -> bool {
+        let cfg = &mut self.ui.eeschema;
+        let flag = match action {
+            Action::SchShowHiddenPins => &mut cfg.appearance_show_hidden_pins,
+            Action::SchShowHiddenFields => &mut cfg.appearance_show_hidden_fields,
+            Action::SchShowDirectiveLabels => &mut cfg.appearance_show_directive_labels,
+            Action::SchShowErcWarnings => &mut cfg.appearance_show_erc_warnings,
+            Action::SchShowErcErrors => &mut cfg.appearance_show_erc_errors,
+            Action::SchShowErcExclusions => &mut cfg.appearance_show_erc_exclusions,
+            Action::SchShowPinAltIcons => &mut cfg.appearance_show_pin_alt_icons,
+            _ => return false,
+        };
+        *flag = !*flag;
+        self.rebuild_sheet();
+        true
+    }
+
+    /// The check mark of a toggle, as `SCH_EDIT_FRAME::setupUIConditions` gives it to the menu; none for an action
+    /// that is not a toggle.
+    pub fn checked(&self, action: Action) -> Option<bool> {
+        let cfg = &self.ui.eeschema;
+        Some(match action {
+            Action::SchShowHiddenPins => cfg.appearance_show_hidden_pins,
+            Action::SchShowHiddenFields => cfg.appearance_show_hidden_fields,
+            Action::SchShowDirectiveLabels => cfg.appearance_show_directive_labels,
+            Action::SchShowErcWarnings => cfg.appearance_show_erc_warnings,
+            Action::SchShowErcErrors => cfg.appearance_show_erc_errors,
+            Action::SchShowErcExclusions => cfg.appearance_show_erc_exclusions,
+            Action::SchShowPinAltIcons => cfg.appearance_show_pin_alt_icons,
+            _ => return None,
+        })
+    }
+
+    /// `SendCrossProbeNetName` of the board's net highlight, and the `$NET:` command that the schematic editor runs
+    /// on it: the connection of that net is highlighted on every sheet, and nothing when the board highlights no net.
+    pub(super) fn cross_probe_net(&mut self) {
+        let name = self.net.and_then(|code| self.doc.nets.iter().find(|n| n.code == code)).map(|n| n.name.clone()).unwrap_or_default();
+        let (Some(engine), Some(sheets)) = (&self.engine, self.sheets.as_mut()) else { return };
+        let Some(schematic) = engine.design().schematic.as_ref() else { return };
+        let project = engine.project.as_ref();
+        let connection = if name.is_empty() { String::new() } else { cross_probe_connection(schematic, project.map(|p| &p.file), &sheets.settings, &name) };
+        if connection == sheets.highlighted {
+            return;
+        }
+        sheets.highlight(schematic, project, connection);
+        self.rebuild_sheet();
+    }
 }

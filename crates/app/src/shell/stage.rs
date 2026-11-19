@@ -144,7 +144,11 @@ impl State {
     }
 
     pub fn set_net(&mut self, net: Option<i32>) {
+        let changed = net != self.net;
         self.net = net;
+        if changed {
+            self.cross_probe_net();
+        }
         self.emphasize();
     }
 

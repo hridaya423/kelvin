@@ -108,7 +108,13 @@ pub fn search(s: &State) -> Vec<Group> {
     let here = if s.ds.is_some() { Scope::DrawingSheet } else { s.ui.view.scope() };
     let in_view = |scope: Scope| scope == Scope::Everywhere || scope == here;
     let mut groups = Vec::new();
-    let meta = |b: &Binding| b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
+    let meta = |b: &Binding| {
+        let meta = b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
+        match s.checked(b.action) {
+            Some(on) => format!("{meta} \u{b7} {}", if on { "On" } else { "Off" }),
+            None => meta,
+        }
+    };
     if q.is_empty() && prefix.is_none() {
         let hits = SUGGESTED
             .iter()

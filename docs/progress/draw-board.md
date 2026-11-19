@@ -5,7 +5,7 @@ Lane `board`, branch `t3/footprint-editor-tools`, build directory `C:/kelvin-bui
 ## UX decisions (written before the code; rule of 2026-11-19 18:05)
 
 - Who and how often: a board designer who draws the board outline, silkscreen, fab and courtyard graphics: a few dozen shapes per board, in bursts. The shortest path is the hotkey, one click per point, no dialog. Nothing may sit between the hotkey and the first point.
-- The mistake that costs most is a shape on the wrong layer. The layer and the line width are therefore always in the status strip ("Draw Lines · Edge.Cuts · 0.05 mm"), and the preview draws in the colour of the active layer. The layer keys keep working during a draw, and a shape commits on the layer that is active at the second click (KiCad commits the layer of the tool's item at the time of the click).
+- The mistake that costs most is a shape on the wrong layer. The layer (left of the strip) and the line width (in the tool text, "Draw Lines · 0.05 mm") are therefore always in the status strip, and the preview draws in the colour of the active layer. The layer keys keep working during a draw, and a shape commits on the layer that is active at the second click (KiCad commits the layer of the tool's item at the time of the click).
 - Before the first click the strip says what to click ("click the first point"); after it, what the next click does ("click the next point · double-click or Esc to finish").
 - Readout next to the cursor as `TWO_POINT_ASSISTANT` shows it: line length and angle, rectangle width and height, circle radius; the same card as the ruler.
 - Cancel works as in KiCad: Esc with a shape started drops that shape, a second Esc leaves the tool. Backspace removes the last point of a line chain.
@@ -16,7 +16,7 @@ Lane `board`, branch `t3/footprint-editor-tools`, build directory `C:/kelvin-bui
 
 Snapshots in `D:/kelvin/snaps/board/`, all judged by eye (2026-11-19):
 
-- Waiting (`draw-idle`): the strip reads "Draw Lines · F.Silkscreen · 0.381 mm · click the first point".
+- Waiting (`draw-idle`): the strip reads "Draw Lines · 0.381 mm · click the first point" (the layer is at the left of the strip).
 - Line chain (`draw-line`), rectangle (`draw-rectangle`), circle (`draw-circle`): the preview in the colour of the active layer over a dark halo, the readout card by the cursor (length and angle; x and y; radius).
 - Arc, three steps: radius guide circle and the radius line while the start is set (`draw-arc-radius`, readout radius and angle), then the arc with both radius lines (`draw-arc`, readout sweep and angle).
 - Committed (`draw-line-commit`, `draw-rectangle-commit`, `draw-arc-commit`): the shape stays, the toast "Draw a rectangle · 1 item changed" with Undo, the history row, the strip back to "click the first point".
@@ -43,4 +43,5 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 - Colour: the shape takes the layer colour, the guides take the theme's accent at 0.6, the halo takes the theme's ground. No colour literal.
 - State: tool, layer, width and the next click are in the strip; the shape and the numbers are at the cursor. Nothing hides the state.
 - Faults found and corrected: preview lost over same-colour copper (halo); empty glyph box for theta (label words).
-- Faults left, with the reason: the strip line is long (about 90 characters with the layer and the hint) and was judged only at 1440 px; at a narrow window it may meet the keymap name. A narrow-window snapshot is open. The first point of a line has no marker of its own until the rubber band leaves it; KiCad shows none either.
+- Fault found at 900 px width and half-corrected: the strip line ran off the right edge. The layer name left the tool text (the strip shows the active layer at its left already) and the hints are shorter ("click the next point · Esc ends"). At 900 px the right edge still cuts "Kelvin keys" and "Edited" while a tool shows its text: the right cluster of `hud.rs` does not shrink, and the routing tool's text has the same fault. Left open: a shrinking, clipped tool text in the strip (a change of the status strip, outside this slice).
+- Faults left: the first point of a line has no marker of its own until the rubber band leaves it; KiCad shows none either.

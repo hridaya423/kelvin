@@ -351,20 +351,20 @@ fn tool_action(s: &mut State, a: Action) -> bool {
     true
 }
 
-/// The tool name and what the next click does, for the status strip: the layer and the width are always in it.
+/// The tool name, the line width and what the next click does, for the status strip, which shows the active layer at its left.
 pub fn status(s: &State, d: &Draw) -> String {
     let name = s.keymap.binding(d.kind.action()).name.clone();
-    let Some((layer, width)) = self::layer(s, d) else { return name };
+    let Some((_, width)) = self::layer(s, d) else { return name };
     let width = dimension_label("", f64::from(width), units(s), true);
     let next = match (d.kind, d.points.len()) {
         (_, 0) => d.kind.first(),
-        (Kind::Line, _) => "click the next point · double-click or Esc to finish",
+        (Kind::Line, _) => "click the next point · Esc ends",
         (Kind::Rectangle, _) => "click the opposite corner",
         (Kind::Circle, _) => "click a point on the circle",
-        (Kind::Arc, 1) => "click the start of the arc",
-        (Kind::Arc, _) => "click the end of the arc · / switches the direction",
+        (Kind::Arc, 1) => "click the start",
+        (Kind::Arc, _) => "click the end · / flips",
     };
-    format!("{name} · {layer} · {width} · {next}")
+    format!("{name} · {width} · {next}")
 }
 
 /// A preview stroke over a dark halo, so that it reads over copper of its own colour.

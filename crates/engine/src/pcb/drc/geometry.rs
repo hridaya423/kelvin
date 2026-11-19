@@ -28,7 +28,7 @@ use super::super::pad::PadAttrib;
 use super::super::pad_geom::{PadEffectiveShape, PadShapes};
 use super::super::shape::EdaShape;
 use super::super::text::{FieldId, Text};
-use super::super::dimension_geom::dimension_effective_shape;
+use super::super::dimension_geom::{dimension_bbox, dimension_effective_shape};
 use super::super::table_geom::table_effective_shape;
 use super::super::textbox_geom::textbox_effective_shape;
 use super::super::text_polygons::{attributes, draw_rotation, knockout_text_margin, text_effective_shape};
@@ -229,6 +229,7 @@ impl ExprBoard<'_> {
             ItemRef::PcbTextBox(textbox) => textbox.shape.bounding_box(self.design.max_error),
             ItemRef::PcbTableCell(cell) => cell.textbox.shape.bounding_box(self.design.max_error),
             ItemRef::PcbTable(table) => table_bbox(table, self.design.max_error),
+            ItemRef::Dimension(dimension) => dimension_bbox(board, item.parent_footprint().map(|fp| &board.footprints[fp]), dimension),
             ItemRef::Target(target) => target_bbox(target),
             ItemRef::Barcode(barcode) => barcode.bounding_box(board, item.parent_footprint().map(|fp| &board.footprints[fp])),
             ItemRef::Point(point) => Box2I::by_center(point.pos, V2L::new(point.size as i64, point.size as i64)),
@@ -322,7 +323,7 @@ impl ExprBoard<'_> {
                 Shape::Compound(textbox_effective_shape(board, footprint, textbox))
             }
             ItemRef::PcbTable(table) => Shape::Compound(table_effective_shape(board, table)),
-            ItemRef::PcbDimension(dimension) => {
+            ItemRef::Dimension(dimension) => {
                 let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
                 Shape::Compound(dimension_effective_shape(board, footprint, dimension))
             }

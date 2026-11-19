@@ -51,7 +51,7 @@ Rule 16 check (orchestrator's message of 06:11), on `a998254a`: both direct call
 
 - `xtask/src/import_compare.rs:275` (`run_kelvin`): the argv names the file that `stage_input` copied into `$KELVIN_ORACLE/import-<format>/work-kelvin/`, with the `.csa` files of a CADSTAR symbol library folder beside it. The work directory is deleted after the run. `run_kicad` does the same in `work/`.
 - `xtask/src/import_misc.rs:126` (`compare_legacy_schematics`): the argv names the root that `copy_project` copied, with its directory, into `$KELVIN_ORACLE/import-misc/kicad_legacy_sch/work/`. `kicad_cli` runs on the same copy.
-- `git -C D:/kelvin/ref/kicad status --short --ignored` printed nothing at 06:15. That was after this lane's last gate runs (`api-compare` and `cargo xtask vcs` on `32f66a0b`, 05:13 to 05:35). `api-compare` loads its boards through the engine from copies under `$KELVIN_ORACLE/ipc-api`. `cargo xtask vcs` builds its repositories under `D:/kelvin/tmp`.
+- `git -C D:/kelvin/ref/kicad status --short --ignored` printed nothing at 06:11. That was after this lane's last gate runs (`api-compare` and `cargo xtask vcs` on `32f66a0b`, 05:13 to 05:35). `api-compare` loads its boards through the engine from copies under `$KELVIN_ORACLE/ipc-api`. `cargo xtask vcs` builds its repositories under `D:/kelvin/tmp`.
 
 Two tool descriptions outside this lane lost their line continuations, as two vcs ones did (fixed here in `core/vcs.rs`): `item.set` in `crates/engine/src/core/commands.rs:118` and `item.properties` in `crates/engine/src/core/queries.rs:143` hold runs of 23 spaces inside the text. The MCP server sends them to agents as they are.
 

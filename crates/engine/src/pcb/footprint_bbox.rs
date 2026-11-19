@@ -19,11 +19,10 @@ use super::dimension_geom::dimension_bbox;
 use super::footprint::Footprint;
 use super::image::ReferenceImage;
 use super::item::Drawing;
+use super::item_bbox::{table_bbox, target_bbox};
 use super::item_polygons::geom_angle;
 use super::layer::*;
 use super::text::{FieldId, Text};
-use super::table::Table;
-use super::target::Target;
 use super::text_polygons::{attributes, draw_rotation};
 use super::text_vars::shown_text;
 use super::track::BoardTrack;
@@ -168,20 +167,6 @@ pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &F
         }
     }
     bbox
-}
-
-/// `PCB_TABLE::GetBoundingBox`: the boxes of its cells.
-fn table_bbox(table: &Table, max_error: i32) -> Box2I {
-    let mut bbox = Box2I::default();
-    for cell in &table.cells {
-        bbox.merge(&cell.textbox.shape.bounding_box(max_error));
-    }
-    bbox
-}
-
-/// `PCB_TARGET::GetBoundingBox`.
-fn target_bbox(target: &Target) -> Box2I {
-    Box2I::new(V2::new(target.pos.x - target.size / 2, target.pos.y - target.size / 2), V2L::new(target.size as i64, target.size as i64))
 }
 
 /// `PCB_REFERENCE_IMAGE::GetBoundingBox`: `BITMAP_BASE::GetSize` with the pixel size of `updatePixelSizeInIU`, centred

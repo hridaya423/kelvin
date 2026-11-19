@@ -36,7 +36,9 @@ pub(super) fn board(name: &str, text: &str) -> Engine {
     let file = dir.join("b.kicad_pcb");
     std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
     let mut engine = Engine::open(&file).unwrap();
-    engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": text }))]).unwrap();
+    if !text.is_empty() {
+        engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": text }))]).unwrap();
+    }
     engine
 }
 

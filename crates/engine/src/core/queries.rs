@@ -8,7 +8,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
 use crate::sim::simulator::queries as sim;
 use super::{
-    CommandError, Engine, drc_rules, item_properties, library, listing, pcb_item, pcb_property, sch_annotate, sch_cvpcb,
+    CommandError, Engine, calc, drawing_sheet, drc_rules, item_properties, library, listing, pcb_item, pcb_property, sch_annotate, sch_cvpcb,
     sch_fields, sch_find, sch_grid, sch_item, variants,
 };
 
@@ -232,6 +232,131 @@ pub static QUERIES: &[QueryDef] = &[
         args: &[],
         run: listing::history,
     },
+    drawing_sheet::QUERY_ITEMS,
+    drawing_sheet::QUERY_ITEM,
+    drawing_sheet::QUERY_SETTINGS,
+    drawing_sheet::QUERY_PREVIEW,
+    QueryDef {
+        name: "calc.regulator",
+        title: "Regulator calculator",
+        description: "Calculates the resistors or the output voltage of an adjustable regulator with a divider, with the \
+                      tolerance of the resistors and of the reference voltage, as KiCad's Regulators calculator does.",
+        args: calc::INPUTS,
+        run: calc::regulator,
+    },
+    QueryDef {
+        name: "calc.resistor_combination",
+        title: "Resistor combinations",
+        description: "Finds the combination of two, three, and four resistors of an E series that is nearest to a target \
+                      resistance, as KiCad's Resistor Calculator does.",
+        args: calc::REQUIRED_INPUTS,
+        run: calc::resistor_combination,
+    },
+    QueryDef {
+        name: "calc.spacing_ipc2221",
+        title: "IPC-2221 spacing",
+        description: "Returns the minimum conductor spacing in metres for a voltage, for each of the seven cases of \
+                      IPC-2221 table 6-1, as KiCad's Electrical Spacing calculator does.",
+        args: calc::REQUIRED_INPUTS,
+        run: calc::spacing_ipc2221,
+    },
+    QueryDef {
+        name: "calc.spacing_iec60664",
+        title: "IEC 60664 spacing",
+        description: "Returns the clearance, creepage, and minimum groove width in millimetres of IEC 60664-1 for a \
+                      pollution degree, material group, insulation type, field, altitude, and voltages. With the inputs \
+                      overvoltage_category and rated_voltage_v it returns the rated impulse withstand voltage instead.",
+        args: calc::REQUIRED_INPUTS,
+        run: calc::spacing_iec60664,
+    },
+    QueryDef {
+        name: "calc.via_size",
+        title: "Via size calculator",
+        description: "Calculates the resistance, voltage drop, power loss, ampacity, thermal resistance, capacitance, rise \
+                      time degradation, inductance, and reactance of a via, as KiCad's Via Size calculator does.",
+        args: calc::INPUTS,
+        run: calc::via_size,
+    },
+    QueryDef {
+        name: "calc.track_width",
+        title: "Track width calculator",
+        description: "Calculates the track width for a current, or the current for a track width, on external and internal \
+                      layers by the IPC-2221 formula, with resistance, voltage drop, and power loss.",
+        args: calc::INPUTS,
+        run: calc::track_width,
+    },
+    QueryDef {
+        name: "calc.fusing_current",
+        title: "Fusing current calculator",
+        description: "Solves the adiabatic fusing equation of a copper track for its width, thickness, current, or time to \
+                      fuse, as KiCad's Fusing Current calculator does.",
+        args: calc::INPUTS,
+        run: calc::fusing_current,
+    },
+    QueryDef {
+        name: "calc.cable_size",
+        title: "Cable size calculator",
+        description: "Calculates the diameter, area, linear resistance, ampacity, DC resistance, voltage drop, and \
+                      dissipated power of a wire, from its diameter, area, resistance, or current density.",
+        args: calc::INPUTS,
+        run: calc::cable_size,
+    },
+    QueryDef {
+        name: "calc.wavelength",
+        title: "Wavelength calculator",
+        description: "Calculates frequency, period, wavelength in vacuum and in a medium, and the speed in the medium from \
+                      one of them and the relative permittivity and permeability.",
+        args: calc::INPUTS,
+        run: calc::wavelength,
+    },
+    QueryDef {
+        name: "calc.attenuator",
+        title: "RF attenuator calculator",
+        description: "Calculates the resistors of a pi, tee, bridge, or splitter attenuator for an attenuation and two \
+                      impedances.",
+        args: calc::INPUTS,
+        run: calc::attenuator,
+    },
+    QueryDef {
+        name: "calc.transline",
+        title: "Transmission line calculator",
+        description: "Analyses or synthesizes a microstrip, coupled microstrip, stripline, coupled stripline, coplanar, \
+                      grounded coplanar, twisted pair, coax, or rectangular waveguide line, as KiCad's Transmission Lines \
+                      calculator does. A synthesis that did not converge says so and returns the last values.",
+        args: calc::TRANSLINE,
+        run: calc::transline,
+    },
+    QueryDef {
+        name: "calc.eseries",
+        title: "E series values",
+        description: "Lists the values of an E series in one decade, as KiCad's E-Series memo does.",
+        args: calc::ESERIES,
+        run: calc::eseries,
+    },
+    QueryDef {
+        name: "calc.color_code",
+        title: "Resistor colour code",
+        description: "Decodes the colour bands of a resistor into a resistance and a tolerance.",
+        args: calc::BANDS,
+        run: calc::color_code,
+    },
+    QueryDef {
+        name: "calc.board_class",
+        title: "Board classes",
+        description: "Lists the minimum line width, clearance, and hole ratios of the six board classes of KiCad's Board \
+                      Classes memo.",
+        args: &[],
+        run: calc::board_class,
+    },
+    QueryDef {
+        name: "calc.galvanic_corrosion",
+        title: "Galvanic corrosion",
+        description: "Returns the electrode potentials of the metals of KiCad's Galvanic Corrosion memo and the table of \
+                      potential differences with the verdict of each pair, for a threshold in millivolts (the input \
+                      threshold_mv).",
+        args: calc::INPUTS,
+        run: calc::galvanic_corrosion,
+    },
     super::sch_connection::CONNECTION_EXPAND,
     super::sch_sheet::SHEET_PIN_SYNC,
     super::sch_clipboard::CLIPBOARD_COPY,
@@ -265,6 +390,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_select::SELECT_SHEET,
     super::pcb_snap::SNAP,
     super::pcb_inspect::STATISTICS,
+    super::pcb_inspect::HYPERLYNX,
     super::pcb_inspect::MEASURE,
     super::pcb_expand::EXPAND_CONNECTION,
     super::pcb_net_query::NETS,
@@ -288,6 +414,7 @@ fn nanometres(doc: DocId, at: V2) -> (i64, i64) {
     let unit = match doc {
         DocId::Screen(_) => 100,
         DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => 1,
+        DocId::DrawingSheet => panic!("a drawing sheet has no integer positions"),
     };
     (i64::from(at.x) * unit, i64::from(at.y) * unit)
 }
@@ -304,7 +431,7 @@ fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
             }
             json!({
                 "document": design.name(doc),
-                "kind": match doc { DocId::Board => "board", DocId::Footprint(_) => "footprint", DocId::Screen(_) => "schematic", DocId::SymbolLib(_) => unreachable!("documents lists no symbol library") },
+                "kind": match doc { DocId::Board => "board", DocId::DrawingSheet => "drawing_sheet", DocId::Footprint(_) => "footprint", DocId::Screen(_) => "schematic", DocId::SymbolLib(_) => unreachable!("documents lists no symbol library") },
                 "items": design.item_count(doc),
                 "counts": counts,
                 "modified": engine.modified.contains(&doc),
@@ -354,6 +481,7 @@ fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
                 })
                 .collect()
         }
+        DocId::DrawingSheet => Vec::new(),
         DocId::Board => design
             .board_items()
             .map(|(_, item)| Listed {
@@ -417,6 +545,7 @@ fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             let text = crate::sch::write_item(item, &schematic.save_context(screen));
             (sch_item::kind(item), text, sch_item::label(item, ordinal_path), sch_item::position(item))
         }
+        DocId::DrawingSheet => unreachable!("find_one gives no drawing sheet item"),
         DocId::Board => {
             let (_, item) = design.board_items().find(|(at, _)| *at == slot).expect("find_one gives a slot of the board");
             let text = pcb_item::write_item(design.pcb(), item);

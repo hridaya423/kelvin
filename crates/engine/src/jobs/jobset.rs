@@ -131,6 +131,10 @@ impl JobsetDestination {
 }
 
 impl Jobset {
+    pub fn new(jobs: Vec<JobsetJob>, destinations: Vec<JobsetDestination>) -> Jobset {
+        Jobset { jobs, destinations, original: Map::new() }
+    }
+
     pub fn parse(text: &str) -> Result<Jobset, JobsetError> {
         let Value::Object(original) = json::parse(text).map_err(JobsetError::Json)? else {
             return Err(JobsetError::NotAnObject);

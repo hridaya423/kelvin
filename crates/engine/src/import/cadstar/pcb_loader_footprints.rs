@@ -8,7 +8,6 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
-use crate::pcb::board_bbox::shape_bbox;
 use crate::pcb::drc::geometry::zone_bbox;
 use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::footprint_flip::{flip_footprint, flip_layer};
@@ -135,7 +134,7 @@ fn footprint_bbox_without_text(footprint: &Footprint, max_error: i32) -> Box2I {
             continue;
         }
         if let Drawing::Shape(shape) = drawing {
-            bbox.merge(&shape_bbox(&shape.base, max_error));
+            bbox.merge(&shape.base.bounding_box(max_error));
         }
     }
     for pad in &footprint.pads {
@@ -474,7 +473,7 @@ impl CadstarPcbArchiveLoader {
                 let max_error = self.board.design.max_error;
                 let mut pad_outline = ShapePolySet::new();
                 pad.pos = V2::ZERO;
-                pad.transform_shape_to_polygon(&mut pad_outline, layer, 0, max_error, ErrorLoc::Inside);
+                pad.transform_shape_to_polygon(&mut pad_outline, layer, 0, max_error, ErrorLoc::Inside, max_error);
                 let mut pad_shape = Shape::new(ShapeType::Poly);
                 pad_shape.base.fill = FillType::FilledShape;
                 pad_shape.base.poly = model_poly_set(&pad_outline);

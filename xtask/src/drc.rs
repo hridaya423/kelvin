@@ -294,7 +294,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             .chain([out.to_string_lossy().into_owned(), board.to_string_lossy().into_owned()])
             .collect();
         let started = Instant::now();
-        let outcome = std::panic::catch_unwind(|| kelvin_cli::cli::execute(&argv));
+        let outcome = super::execute_in_reference(&argv);
         let elapsed = started.elapsed().as_secs_f64();
         let ours = match (outcome, fs::read_to_string(&out)) {
             (Err(_), _) => {

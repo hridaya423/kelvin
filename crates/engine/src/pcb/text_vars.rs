@@ -1,16 +1,15 @@
 // Port of KiCad 10.0.8 pcbnew/board.cpp (ResolveTextVar, SetCurrentVariant, GetVariantDescription,
 // SynchronizeProperties), pcbnew/footprint.cpp (ResolveTextVar), the GetShownText of pcbnew/pcb_text.cpp,
-// pcb_field.cpp, pcb_textbox.cpp and pcb_tablecell.cpp, EDA_SHAPE::GetCornersInSequence of common/eda_shape.cpp,
-// and the project half of LoadBoard in pcbnew/python/scripting/pcbnew_scripting_helpers.cpp.
+// pcb_field.cpp, pcb_textbox.cpp and pcb_tablecell.cpp, and the project half of LoadBoard in
+// pcbnew/python/scripting/pcbnew_scripting_helpers.cpp.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 
 use crate::drawing_sheet::{Clock, ProjectVars, TitleBlock as SheetTitleBlock};
 use crate::font::get_font;
 use crate::font::strings::{resolve_text_vars, restore_escaped_markers, unescape_string, ExpandFlags};
-use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::project::project_file::ProjectFile;
 use crate::text_eval::vcs;
@@ -20,11 +19,10 @@ use super::footprint::Footprint;
 use super::layer::PcbLayerId;
 use super::net_settings::NetSettings;
 use super::netclass::DEFAULT;
-use super::shape::{poly_set_vertices, EdaShape};
 use super::table::Table;
 use super::text::{Field, FieldId, Text};
 use super::textbox::TextBox;
-use super::trigo::{EdaAngle, ANGLE_0, ANGLE_180, ANGLE_270, ANGLE_90};
+use super::textbox_geom::corners_in_sequence;
 
 /// `BOARD::m_project`: the parts of the project that the text variables of a board read.
 #[derive(Debug, Clone, Default)]
@@ -46,12 +44,41 @@ pub fn set_project(board: &mut Board, path: &Path) {
     let net_classes = board.nets.iter().map(|net| (net.clone(), net_settings.effective_net_class(net).name())).collect();
     let vars = ProjectVars {
         name: project_path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(),
-        text_vars: project_file.map(|file| file.text_variables().into_iter().collect()).unwrap_or_default(),
+        text_vars: project_text_vars(&path, project_file.as_ref()).into_iter().collect(),
         vcs_hash: vcs::current_hash(&project_path, false),
         vcs_short_hash: vcs::current_hash(&project_path, true),
     };
     board.file_name = path.to_string_lossy().into_owned();
     board.project = Some(BoardProject { vars, net_classes });
+}
+
+/// The text variables of the project that `SETTINGS_MANAGER::LoadProject` opens for the board: its `.kicad_pro`, else
+/// a legacy `.pro` through `PROJECT_FILE::MigrateFromLegacy`.
+fn project_text_vars(board_path: &Path, project_file: Option<&ProjectFile>) -> BTreeMap<String, String> {
+    match project_file {
+        Some(file) => file.text_variables(),
+        None => fs::read_to_string(board_path.with_extension("pro")).map(|text| legacy_text_vars(&text)).unwrap_or_default(),
+    }
+}
+
+fn legacy_text_vars(text: &str) -> BTreeMap<String, String> {
+    let mut entries = BTreeMap::new();
+    let mut in_section = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_section = line == "[text_variables]";
+        } else if let Some((key, value)) = line.split_once('=').filter(|_| in_section) {
+            entries.insert(key.trim().to_string(), value.trim().to_string());
+        }
+    }
+    let mut vars = BTreeMap::new();
+    for index in 1.. {
+        let Some(entry) = entries.get(&index.to_string()) else { break };
+        if let [name, value] = entry.split(':').collect::<Vec<_>>()[..] {
+            vars.insert(name.to_string(), value.to_string());
+        }
+    }
+    vars
 }
 
 impl Board {
@@ -209,45 +236,11 @@ pub fn field_shown_text(board: &Board, footprint: &Footprint, field: &Field, dep
     restore_escaped_markers(&shown)
 }
 
-/// `EDA_SHAPE::GetCornersInSequence` of a text box.
-pub(crate) fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle) -> [V2; 4] {
-    let angle = angle.normalized();
-    let bbox = shape.bounding_box(0);
-    let (left, top, right, bottom) = (bbox.left(), bbox.top(), bbox.right(), bbox.bottom());
-    let corner = V2::new;
-    if angle == ANGLE_0 {
-        return [corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom)];
-    } else if angle == ANGLE_90 {
-        return [corner(left, bottom), corner(left, top), corner(right, top), corner(right, bottom)];
-    } else if angle == ANGLE_180 {
-        return [corner(right, bottom), corner(left, bottom), corner(left, top), corner(right, top)];
-    } else if angle == ANGLE_270 {
-        return [corner(right, top), corner(right, bottom), corner(left, bottom), corner(left, top)];
-    }
-    let mut corners: Vec<V2> = poly_set_vertices(&shape.poly).collect();
-    while corners.len() < 4 {
-        let last = corners.last().copied().unwrap_or_default();
-        corners.push(last + V2::new(10, 10));
-    }
-    let pick = |better: fn(V2, V2) -> bool| corners.iter().copied().fold(corners[0], |best, c| if better(c, best) { c } else { best });
-    let (min_x, max_x) = (pick(|c, m| c.x < m.x), pick(|c, m| c.x > m.x));
-    let (min_y, max_y) = (pick(|c, m| c.y < m.y), pick(|c, m| c.y > m.y));
-    if angle < ANGLE_90 {
-        [min_x, min_y, max_x, max_y]
-    } else if angle < ANGLE_180 {
-        [max_y, min_x, min_y, max_x]
-    } else if angle < ANGLE_270 {
-        [max_x, max_y, min_x, min_y]
-    } else {
-        [min_y, max_x, max_y, min_x]
-    }
-}
-
-fn linebreak(textbox: &TextBox, text: &str, pen_width: i32) -> String {
+fn linebreak(board: &Board, textbox: &TextBox, text: &str, pen_width: i32) -> String {
     let t = &textbox.text;
-    let corners = corners_in_sequence(&textbox.shape, t.angle);
+    let corners = corners_in_sequence(&textbox.shape, board.design.max_error, t.angle);
     let mut column_width = (corners[1] - corners[0]).euclidean_norm();
-    if t.angle.normalized() == ANGLE_0 || t.angle.normalized() == ANGLE_180 {
+    if t.angle.0 == 0.0 || t.angle.0 == 180.0 {
         column_width -= textbox.margin_left + textbox.margin_right;
     } else {
         column_width -= textbox.margin_top + textbox.margin_bottom;
@@ -261,7 +254,7 @@ pub fn textbox_shown_text(board: &Board, footprint: Option<&Footprint>, textbox:
     if has_text_vars(&shown) {
         shown = resolve(board, footprint, textbox.layer, &shown, depth);
     }
-    restore_escaped_markers(&linebreak(textbox, &shown, textbox.text.stroke_width))
+    restore_escaped_markers(&linebreak(board, textbox, &shown, textbox.text.stroke_width))
 }
 
 /// `PCB_TABLECELL::GetShownText( true, aDepth )` of the cell at `index` of `table`.
@@ -287,5 +280,5 @@ pub fn table_cell_shown_text(board: &Board, footprint: Option<&Footprint>, table
         let mut depth = depth;
         shown = resolve_text_vars(&shown, Some(&resolver), &mut depth);
     }
-    restore_escaped_markers(&linebreak(cell, &shown, cell.text.effective_pen_width()))
+    restore_escaped_markers(&linebreak(board, cell, &shown, cell.text.effective_pen_width()))
 }

@@ -112,6 +112,7 @@ fn unit(doc: DocId) -> i64 {
     match doc {
         DocId::Screen(_) => 100,
         DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => 1,
+        DocId::DrawingSheet => panic!("a drawing sheet has no integer units"),
     }
 }
 

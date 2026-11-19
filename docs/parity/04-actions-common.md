@@ -18,8 +18,8 @@ Status, stream and note: set by the ledger run of 2026-11-17 and updated at 20:1
 | Save All (`common.Control.saveAll`; Save all changes) | common/tool/actions.cpp | app-wire | S | app | none | in progress | was `engine-core` (merged) |
 | Revert (`common.Control.revert`; Throw away changes) | common/tool/actions.cpp | app-wire | S | app | none | in progress | was `engine-core` (merged) |
 | Page Settings... (`common.Control.pageSettings`; Settings for paper size and title block info) | common/tool/actions.cpp | sch-edit | S | engine | none | in progress |  |
-| Print... (`common.Control.print`; key Ctrl+P) | common/tool/actions.cpp | board-plot | S | engine | none | in progress |  |
-| Plot... (`common.Control.plot`) | common/tool/actions.cpp | board-plot | S | engine | kicad-cli pcb export gerbers / sch export pdf | in progress | board plot dialog |
+| Print... (`common.Control.print`; key Ctrl+P) | common/tool/actions.cpp | board-plot | S | engine | none | in progress | Not ported: printing |
+| Plot... (`common.Control.plot`) | common/tool/actions.cpp | board-plot | S | engine | kicad-cli pcb export gerbers / sch export pdf | partial | board-plot.md: 3,522 files equal, 8 different; plot.md: the schematic plots; the plots run; the dialog is open |
 | Quit (`common.Control.quit`; Close the current editor) | common/tool/actions.cpp | app-wire | S | app | none | in progress | was `shell` (merged) |
 | `common.InteractiveSelection` (internal event, no label) | common/tool/actions.cpp | app-tools | S | app | none | in progress |  |
 | `common.InteractiveSelection.cursor` (internal event, no label) | common/tool/actions.cpp | app-tools | S | app | none | in progress |  |
@@ -168,12 +168,12 @@ Status, stream and note: set by the ledger run of 2026-11-17 and updated at 20:1
 | `common.InteractivePicker.pickerTool` (internal event, no label) | common/tool/actions.cpp | app-tools | M | app | none | in progress |  |
 | `common.InteractivePicker.pickerSubTool` (internal event, no label) | common/tool/actions.cpp | app-tools | S | app | none | in progress |  |
 | Switch to Project Manager (`common.Control.showProjectManager`; Show project window) | common/tool/actions.cpp | app-wire | S | app | none | in progress | was `shell` (merged) |
-| 3D Viewer (`common.Control.show3DViewer`; key Alt+3; Show 3D viewer window) | common/tool/actions.cpp | 3d-viewer | S | app | none | not started |  |
+| 3D Viewer (`common.Control.show3DViewer`; key Alt+3; Show 3D viewer window) | common/tool/actions.cpp | 3d-viewer | S | app | none | done | 3d-viewer.md: the 3D view of the app, Alt+3 and the 3D segment; background build with progress and Cancel; snapshots judged in D:/kelvin/snaps/3d-viewer/ (pic-3d, pic-3d-building, no-board-3d) |
 | Symbol Library Browser (`common.Control.showSymbolBrowser`) | common/tool/actions.cpp | app-wire | S | app | none | in progress | was `shell` (merged) |
 | Symbol Editor (`common.Control.showSymbolEditor`; Create, delete and edit schematic symbols) | common/tool/actions.cpp | symbol-editor | S | engine | none | not started |  |
 | Footprint Library Browser (`common.Control.showFootprintBrowser`) | common/tool/actions.cpp | app-wire | S | app | none | in progress | was `shell` (merged) |
 | Footprint Editor (`common.Control.showFootprintEditor`; Create, delete and edit board footprints) | common/tool/actions.cpp | footprint-editor | S | engine | none | not started |  |
-| Calculator Tools (`common.Control.showCalculatorTools`; Run component calculations, track width calculations, etc.) | common/tool/actions.cpp | calculator-ui | S | app | none | in progress |  |
+| Calculator Tools (`common.Control.showCalculatorTools`; Run component calculations, track width calculations, etc.) | common/tool/actions.cpp | calculator-ui | S | app | none | done | calculator-ui.md: the command opens the calculator over the editor and closes it again; judged in D:/kelvin/snaps/calculator-ui/v2-palette, v2-palette_open |
 | Properties (`common.Control.showProperties`; Show/hide the properties manager) | common/tool/actions.cpp | ui-inspector | S | app | none | partial | app-wire.md: built on `dev` (Inspector panel, alt+i; `feather-selection`; read-only); shown in a snapshot (gate 4); no test or number covers it, and the frame-time gate is open |
 | Show Datasheet (`common.Control.showDatasheet`; key D; Open the datasheet in a browser) | common/tool/actions.cpp | app-wire | S | app | none | in progress |  |
 | Update PCB from Schematic... (`common.Control.updatePcbFromSchematic`; key F8; Update PCB with changes made to schematic) | common/tool/actions.cpp | sch-edit | S | engine | kicad-cli pcb drc --schematic-parity | in progress |  |

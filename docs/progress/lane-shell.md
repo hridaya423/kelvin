@@ -6,9 +6,9 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
-### 2026-11-19 17:30, dialogs-sch slice 2: Symbol Properties in the inspector
+### 2026-11-19 17:20, dialogs-sch slice 2: Symbol Properties in the inspector
 
-- Head: see `git log` (the commit after `fd5a4c21`); `dev-next` `37535aad` merged in `fd5a4c21` (one conflict, `engine/src/sch/mod.rs`: both module lines kept).
+- Head `7407fc67`; `dev-next` `37535aad` merged in `fd5a4c21` (one conflict, `engine/src/sch/mod.rs`: both module lines kept).
 - Decision and per-function table: `docs/progress/dialogs-sch.md`, "Slice 2". No dialog: the inspector holds the functions of `dialog_symbol_properties`. New: the "Pins" group (the pin table, read-only, in `PIN_NUMBERS::Compare` order, ported in `engine/src/sch/pin_numbers.rs`), the buttons "Update from library" (`symbol.update`, no confirmation, one undo step) and "Change symbol…" (the palette form of `symbol.update`). `erc::describe::pin_shape_text` is now `pub` (one word, lane schematic's file).
 - Tests, release profile: `kelvin-app` 99 passed, 0 failed (89 before the slice, 8 more from `dev-next`'s checks work, 1 mine, 1 fixed); engine `sch::pin_numbers` 1 passed. A test of lane checks, `a_saved_report_is_the_report_of_the_checker_in_the_format_of_the_file`, failed once: the report's first line holds a time stamp that the test's mask did not cover, and the two reports straddled a second. I added `!l.starts_with("ERC report (")` to the mask in `shell/checks/edit_tests.rs`; lane checks should keep it. `cargo check -p kelvin-app --all-targets`: clean but for the two known warnings.
 - Gate 4, judged: `D:/kelvin/snaps/dialogs-sch/s2-inspect-symbol.png`, `s2-2x-inspect-symbol.png`, `strip-s2-pins.png`.

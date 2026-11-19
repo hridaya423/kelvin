@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::project::tree::{FileKind, TreeItem, in_git_repository, list_dir, project_tree};
 
+use super::tree_ops::{self, can_change};
 use crate::shell::keymap::Action;
 use crate::shell::palette::menu::{Menu, Pick, Row as MenuItem};
 use crate::shell::State;
@@ -127,6 +128,10 @@ pub fn mark(s: &State, project: &Path, path: &Path) -> Option<Mark> {
 pub enum TreePick {
     SwitchProject(PathBuf),
     OpenDirectory(PathBuf),
+    NewDirectory(PathBuf),
+    EditText(PathBuf),
+    Rename(PathBuf),
+    Delete(PathBuf),
     Vcs(MenuAction),
 }
 
@@ -158,23 +163,37 @@ fn vcs_items(rows: Vec<MenuRow>) -> Vec<MenuItem> {
     items
 }
 
-/// `PROJECT_TREE_PANE::onRight` for the row at `path`: Switch to this Project on another project file, Open Directory
-/// in File Explorer on a folder, and the Version Control submenu. The switch of branches is one level deep here.
+/// `PROJECT_TREE_PANE::onRight` for the row at `path`: the rows that its flags allow for the kind (Switch to this
+/// Project, New Directory, Open Directory in File Explorer, Edit in a Text Editor, Rename File, Delete), then the Version
+/// Control submenu. The switch of branches is one level deep here. Run Jobs waits for a jobset runner in the app.
 pub fn context_menu(s: &mut State, path: &Path, at: [f32; 2]) {
     let Some(files) = s.manager.files.as_ref() else { return };
     let Some(row) = files.rows.iter().find(|r| r.item.path == path) else { return };
     let path = row.item.path.clone();
-    let mut rows = match row.item.kind {
-        FileKind::JsonProject | FileKind::LegacyProject => vec![
-            item("Switch to this Project", "Close all editors, and switch to the selected project", true, TreePick::SwitchProject(path.clone())),
-            MenuItem::Separator,
-        ],
-        FileKind::Directory => vec![
-            item("Open Directory in File Explorer", "Opens the directory in the default system file manager", true, TreePick::OpenDirectory(path.clone())),
-            MenuItem::Separator,
-        ],
-        _ => Vec::new(),
-    };
+    let kind = row.item.kind;
+    let project = matches!(kind, FileKind::JsonProject | FileKind::LegacyProject);
+    let directory = kind == FileKind::Directory;
+    let switch = project && path != files.project;
+    let edit = !directory && !matches!(kind, FileKind::ZipArchive | FileKind::Pdf | FileKind::JobsetFile);
+    let change = can_change(kind);
+    let mut rows = Vec::new();
+    if switch {
+        rows.push(item("Switch to this Project", "Close all editors, and switch to the selected project", true, TreePick::SwitchProject(path.clone())));
+        rows.push(MenuItem::Separator);
+    }
+    if directory {
+        rows.push(item("New Directory...", "Create a New Directory", true, TreePick::NewDirectory(path.clone())));
+        rows.push(item("Open Directory in File Explorer", "Opens the directory in the default system file manager", true, TreePick::OpenDirectory(path.clone())));
+    }
+    if edit {
+        rows.push(item("Edit in a Text Editor", "Open the file in a Text Editor", true, TreePick::EditText(path.clone())));
+    }
+    if change {
+        rows.push(item("Rename File...", "Rename file", true, TreePick::Rename(path.clone())));
+        rows.push(MenuItem::Separator);
+        let label = if cfg!(target_os = "windows") { "Delete" } else { "Move to Trash" };
+        rows.push(item(label, "Delete the file and its content", true, TreePick::Delete(path.clone())));
+    }
     let (_, vcs) = tree_entry(s, &in_repository(s, &files.project, &path));
     if !vcs.is_empty() {
         rows.push(MenuItem::Submenu { title: "Version Control", rows: vcs_items(vcs) });
@@ -188,6 +207,10 @@ pub fn pick(s: &mut State, choice: &TreePick) {
     match choice {
         TreePick::SwitchProject(path) => super::open(s, path, false),
         TreePick::OpenDirectory(path) => launch(path),
+        TreePick::NewDirectory(path) => tree_ops::ask_new_directory(s, path),
+        TreePick::EditText(path) => tree_ops::edit_in_text_editor(path),
+        TreePick::Rename(path) => tree_ops::ask_rename(s, path),
+        TreePick::Delete(path) => tree_ops::delete(s, path),
         TreePick::Vcs(action) => {
             s.manager.shown = false;
             s.vcs_open_section(Section::Changes);

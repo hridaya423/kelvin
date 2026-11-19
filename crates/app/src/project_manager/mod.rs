@@ -1,5 +1,6 @@
 pub mod files;
 mod new;
+mod tree_ops;
 mod view;
 
 use std::path::{Path, PathBuf};
@@ -41,6 +42,14 @@ pub enum Prompt {
     Overwrite { project: PathBuf, files: Vec<String> },
     Missing { file: String },
     Failed { title: String, message: String },
+    Name { kind: NameKind, path: PathBuf },
+}
+
+/// The two questions of the project tree that ask for a name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameKind {
+    NewDirectory,
+    Rename,
 }
 
 /// A native dialog that a handler without a `Tx` asked for; `poll` shows it.
@@ -63,6 +72,9 @@ pub struct Manager {
     pub folder: TextEdit,
     pub new_folder: bool,
     pub form_error: Option<String>,
+    pub entry: TextEdit,
+    pub entry_error: Option<String>,
+    pub entry_extension_asked: bool,
     pub files: Option<Files>,
     pub prompt: Option<Prompt>,
     ask: Option<Ask>,
@@ -81,6 +93,9 @@ impl Default for Manager {
             folder: TextEdit::new(""),
             new_folder: true,
             form_error: None,
+            entry: TextEdit::new(""),
+            entry_error: None,
+            entry_extension_asked: false,
             files: None,
             prompt: None,
             ask: None,

@@ -42,6 +42,11 @@ pub fn set_project(board: &mut Board, path: &Path) {
     };
     let net_settings = NetSettings::load(project_file.as_ref(), &board.legacy);
     let net_classes = board.nets.iter().map(|net| (net.clone(), net_settings.effective_net_class(net).name())).collect();
+    let drills_of = |class: &crate::pcb::netclass::NetClass| (class.via_drill.value.or(net_settings.default_net_class.via_drill.value), class.uvia_drill.value.or(net_settings.default_net_class.uvia_drill.value));
+    board.legacy.project_via_drills = std::iter::once("").chain(board.nets.iter().map(String::as_str)).filter_map(|net| {
+        let (via, uvia) = drills_of(&net_settings.effective_net_class(net));
+        Some((net.to_string(), (via?, uvia?)))
+    }).collect();
     let vars = ProjectVars {
         name: project_path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(),
         text_vars: project_text_vars(&path, project_file.as_ref()).into_iter().collect(),

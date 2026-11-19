@@ -295,3 +295,42 @@ fn builtin_colour_themes_round_trip_through_json() {
         assert_eq!(read.format_as_string(), text, "{}", theme.filename);
     }
 }
+
+#[test]
+fn layer_presets_read_and_write_as_param_layer_preset_3d() {
+    use super::eda_3d_viewer_settings::{LayerPreset3d, LayerPresets3d};
+    use super::layer_ids::{LAYER_3D_BOARD, LAYER_3D_SOLDERMASK_TOP, LAYER_3D_USER_3};
+    use super::params::ParamValue;
+
+    let file = serde_json::json!([
+        {
+            "name": "Blue mask",
+            "layers": ["user_45", "board", "3d_axes", "copper", "no_such_layer", 7],
+            "colors": [
+                { "layer": "soldermask_top", "color": "rgb(26, 51, 204)" },
+                { "layer": "user_3", "color": "rgba(0, 0, 0, 0.502)" },
+                { "layer": "no_such_layer", "color": "rgb(1, 2, 3)" }
+            ]
+        },
+        { "layers": ["board"] },
+        { "name": "Defaults" }
+    ]);
+    let presets = LayerPresets3d::from_json(&file).expect("a list of presets reads");
+    assert_eq!(presets.0.len(), 2);
+    let blue = &presets.0[0];
+    assert_eq!(blue.colors.len(), LayerPreset3d::new("").colors.len() + 1);
+    assert_eq!(blue.colors[&LAYER_3D_SOLDERMASK_TOP].to_css_string(), "rgb(26, 51, 204)");
+    assert_eq!(blue.colors[&LAYER_3D_USER_3].to_css_string(), "rgba(0, 0, 0, 0.502)");
+    assert!(blue.layers.test(LAYER_3D_BOARD));
+    assert_eq!(presets.0[1], LayerPreset3d::new("Defaults"));
+
+    let written = presets.to_json();
+    assert_eq!(written[0]["layers"], serde_json::json!(["3d_axes", "board", "copper", "user_45"]));
+    assert_eq!(written[0]["colors"].as_array().map(Vec::len), Some(16));
+    assert_eq!(written[0]["colors"][0], serde_json::json!({ "layer": "background_bottom", "color": "rgb(102, 102, 128)" }));
+    let reread = LayerPresets3d::from_json(&written).expect("written presets read");
+    assert_eq!(reread.to_json(), written);
+
+    assert_eq!(LayerPresets3d::from_json(&serde_json::json!([])), None);
+    assert_eq!(LayerPresets3d::from_json(&serde_json::json!({ "name": "x" })), None);
+}

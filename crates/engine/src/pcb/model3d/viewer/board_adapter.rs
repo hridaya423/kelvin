@@ -23,7 +23,7 @@ use crate::pcb::setup::StackupItemType;
 use crate::pcb::units::mm_to_iu;
 use crate::geom::shape::ErrorLoc;
 use crate::settings::color4d::Color4d;
-use crate::settings::color_settings::create_builtin_color_settings;
+use crate::settings::color_settings::{create_builtin_color_settings, ColorSettings};
 use crate::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use crate::settings::layer_id::map_3d_layer_to_pcb_layer;
 use crate::settings::layer_ids::{
@@ -41,6 +41,18 @@ use super::ViewerError;
 pub const RANGE_SCALE_3D: f32 = 8.0;
 pub const FOLLOW_PCB: &str = "follow_pcb_editor";
 pub const FOLLOW_PLOT_SETTINGS: &str = "follow_plot_settings";
+pub const LEGACY_PRESET_FLAG: &str = "legacy_preset_flag";
+pub const LEGACY_COLORS: &str = "legacy colors";
+
+pub const DEFAULT_BACKGROUND_TOP: [f64; 4] = [0.80, 0.80, 0.90, 1.0];
+pub const DEFAULT_BACKGROUND_BOT: [f64; 4] = [0.40, 0.40, 0.50, 1.0];
+pub const DEFAULT_SILKSCREEN: [f64; 4] = [0.94, 0.94, 0.94, 1.0];
+pub const DEFAULT_SOLDER_MASK: [f64; 4] = [0.08, 0.20, 0.14, 0.83];
+pub const DEFAULT_SOLDER_PASTE: [f64; 4] = [0.50, 0.50, 0.50, 1.0];
+pub const DEFAULT_SURFACE_FINISH: [f64; 4] = [0.75, 0.61, 0.23, 1.0];
+pub const DEFAULT_BOARD_BODY: [f64; 4] = [0.43, 0.45, 0.30, 0.90];
+pub const DEFAULT_COMMENTS: [f64; 4] = [0.85, 0.85, 0.85, 1.0];
+pub const DEFAULT_ECOS: [f64; 4] = [0.70, 0.10, 0.10, 1.0];
 
 const HOLE_WALL_THICKNESS_MM: f64 = 0.020;
 const FP_SMD: i32 = 0x0002;
@@ -127,8 +139,8 @@ pub struct BoardAdapter {
     pub connectivity: Arc<ConnectivityData>,
     pub dimension_shapes: DimensionShapes,
     pub cfg: Eda3dViewerSettings,
-    pub current_preset: String,
-    pub use_stackup_colors: bool,
+    /// The colours of the `user` theme (`DEFAULT_THEME`), which `SetLayerColors` changes.
+    pub color_settings: ColorSettings,
     pub pcb_visibility: PcbVisibility,
     pub is_board_view: bool,
     pub silk_line_width: i32,
@@ -174,15 +186,12 @@ fn to_sfvec4f(color: &Color4d) -> Sfvec4f {
 impl BoardAdapter {
     /// `BOARD_ADAPTER()` with `SetBoard` and `m_Cfg`.
     pub fn new(board: Arc<Board>, connectivity: Arc<ConnectivityData>, dimension_shapes: DimensionShapes, cfg: Eda3dViewerSettings) -> BoardAdapter {
-        let current_preset = cfg.current_layer_preset.clone();
-        let use_stackup_colors = cfg.use_stackup_colors;
         BoardAdapter {
             board,
             connectivity,
             dimension_shapes,
             cfg,
-            current_preset,
-            use_stackup_colors,
+            color_settings: create_builtin_color_settings().remove(0).values,
             pcb_visibility: PcbVisibility::default(),
             is_board_view: true,
             silk_line_width: mm_to_iu(0.1),
@@ -450,7 +459,7 @@ impl BoardAdapter {
         };
         self.create_layers(footprint_bbox)?;
         let colors = self.layer_colors();
-        let color = |layer: i32| to_sfvec4f(&colors[&layer]);
+        let color = |layer: i32| to_sfvec4f(&colors.get(&layer).cloned().unwrap_or_default());
         self.bg_color_top = color(LAYER_3D_BACKGROUND_TOP);
         self.bg_color_bot = color(LAYER_3D_BACKGROUND_BOTTOM);
         self.solder_paste_color = color(LAYER_3D_SOLDERPASTE);
@@ -470,34 +479,38 @@ impl BoardAdapter {
         Ok(warning)
     }
 
-    /// The layers of `BOARD_ADAPTER::GetDefaultColors`.
-    fn default_color_layers() -> Vec<i32> {
-        let mut layers = vec![
-            LAYER_3D_BACKGROUND_TOP,
-            LAYER_3D_BACKGROUND_BOTTOM,
-            LAYER_3D_BOARD,
-            LAYER_3D_COPPER_TOP,
-            LAYER_3D_COPPER_BOTTOM,
-            LAYER_3D_SILKSCREEN_TOP,
-            LAYER_3D_SILKSCREEN_BOTTOM,
-            LAYER_3D_SOLDERMASK_TOP,
-            LAYER_3D_SOLDERMASK_BOTTOM,
-            LAYER_3D_SOLDERPASTE,
-            LAYER_3D_USER_DRAWINGS,
-            LAYER_3D_USER_COMMENTS,
-            LAYER_3D_USER_ECO1,
-            LAYER_3D_USER_ECO2,
+    /// `BOARD_ADAPTER::GetDefaultColors`, with the user layers from the theme `color_settings`.
+    pub fn default_colors(color_settings: &ColorSettings) -> BTreeMap<i32, Color4d> {
+        let colors = [
+            (LAYER_3D_BACKGROUND_TOP, DEFAULT_BACKGROUND_TOP),
+            (LAYER_3D_BACKGROUND_BOTTOM, DEFAULT_BACKGROUND_BOT),
+            (LAYER_3D_BOARD, DEFAULT_BOARD_BODY),
+            (LAYER_3D_COPPER_TOP, DEFAULT_SURFACE_FINISH),
+            (LAYER_3D_COPPER_BOTTOM, DEFAULT_SURFACE_FINISH),
+            (LAYER_3D_SILKSCREEN_TOP, DEFAULT_SILKSCREEN),
+            (LAYER_3D_SILKSCREEN_BOTTOM, DEFAULT_SILKSCREEN),
+            (LAYER_3D_SOLDERMASK_TOP, DEFAULT_SOLDER_MASK),
+            (LAYER_3D_SOLDERMASK_BOTTOM, DEFAULT_SOLDER_MASK),
+            (LAYER_3D_SOLDERPASTE, DEFAULT_SOLDER_PASTE),
+            (LAYER_3D_USER_DRAWINGS, DEFAULT_COMMENTS),
+            (LAYER_3D_USER_COMMENTS, DEFAULT_COMMENTS),
+            (LAYER_3D_USER_ECO1, DEFAULT_ECOS),
+            (LAYER_3D_USER_ECO2, DEFAULT_ECOS),
         ];
-        layers.extend(LAYER_3D_USER_1..=LAYER_3D_USER_45);
-        layers
+        let mut colors: BTreeMap<i32, Color4d> = colors.into_iter().map(|(layer, [r, g, b, a])| (layer, Color4d::new(r, g, b, a))).collect();
+        for layer in LAYER_3D_USER_1..=LAYER_3D_USER_45 {
+            colors.insert(layer, color_settings.get_color(layer));
+        }
+        colors
     }
 
-    /// `BOARD_ADAPTER::GetLayerColors` without a user preset.
+    /// `BOARD_ADAPTER::GetLayerColors`.
     pub fn layer_colors(&self) -> BTreeMap<i32, Color4d> {
-        let settings = create_builtin_color_settings().remove(0).values;
-        let mut colors: BTreeMap<i32, Color4d> =
-            Self::default_color_layers().into_iter().map(|layer| (layer, settings.get_color(layer))).collect();
-        if self.use_stackup_colors {
+        let mut colors = match self.cfg.find_preset(&self.cfg.current_layer_preset) {
+            Some(preset) => preset.colors.clone(),
+            None => Self::default_colors(&self.color_settings).into_keys().map(|layer| (layer, self.color_settings.get_color(layer))).collect(),
+        };
+        if self.cfg.use_stackup_colors {
             let stackup = board_stackup(&self.board);
             let transparent = Color4d::new(0.0, 0.0, 0.0, 0.0);
             let mut body_color = transparent.clone();
@@ -551,11 +564,23 @@ impl BoardAdapter {
                 colors.insert(LAYER_3D_COPPER_TOP, find_color(finish, &finish_colors()));
             }
         }
-        colors.insert(LAYER_3D_COPPER_BOTTOM, colors[&LAYER_3D_COPPER_TOP].clone());
+        let copper = colors.entry(LAYER_3D_COPPER_TOP).or_default().clone();
+        colors.insert(LAYER_3D_COPPER_BOTTOM, copper);
         for (layer, value) in &self.color_overrides {
             colors.insert(*layer, value.clone());
         }
         colors
+    }
+
+    /// `BOARD_ADAPTER::SetLayerColors`: the colours go into the theme. KiCad saves the theme's `3d_viewer` colours to
+    /// its file; Kelvin keeps them in memory.
+    pub fn set_layer_colors(&mut self, colors: &BTreeMap<i32, Color4d>) {
+        for (layer, color) in colors {
+            self.color_settings.set_color(*layer, color.clone());
+            if (LAYER_3D_USER_1..=LAYER_3D_USER_45).contains(layer) {
+                self.user_defined_layer_color[(layer - LAYER_3D_USER_1) as usize] = to_sfvec4f(color);
+            }
+        }
     }
 
     /// `BOARD_ADAPTER::SetVisibleLayers`.
@@ -623,7 +648,7 @@ impl BoardAdapter {
         ret.set(LAYER_3D_BOUNDING_BOXES, render.render_opengl_show_model_bbox);
         ret.set(LAYER_3D_OFF_BOARD_SILK, render.render_opengl_show_off_board_silk);
         ret.set(LAYER_3D_NAVIGATOR, render.render_show_navigator);
-        if self.current_preset == FOLLOW_PCB {
+        if self.cfg.current_layer_preset == FOLLOW_PCB {
             let visible = |layer: PcbLayerId| self.is_layer_visible(layer);
             ret.set(LAYER_3D_BOARD, true);
             ret.set(LAYER_3D_COPPER_TOP, visible(F_CU));
@@ -641,7 +666,7 @@ impl BoardAdapter {
             ret.set(LAYER_FP_REFERENCES, self.pcb_visibility.fp_references);
             ret.set(LAYER_FP_VALUES, self.pcb_visibility.fp_values);
             ret.set(LAYER_FP_TEXT, self.pcb_visibility.fp_text);
-        } else if self.current_preset == FOLLOW_PLOT_SETTINGS {
+        } else if self.cfg.current_layer_preset == FOLLOW_PLOT_SETTINGS {
             let plot_params = &self.board.plot_params;
             let mut layers = plot_params.layer_selection;
             for common_layer in plot_params.plot_on_all_layers.seq() {
@@ -663,9 +688,38 @@ impl BoardAdapter {
             for layer in LAYER_3D_USER_1..=LAYER_3D_USER_45 {
                 ret.set(layer, layers.contains(PcbLayerId(map_3d_layer_to_pcb_layer(layer))));
             }
-            ret.set(LAYER_FP_REFERENCES, true);
-            ret.set(LAYER_FP_VALUES, true);
-            ret.set(LAYER_FP_TEXT, true);
+            ret.set(LAYER_FP_REFERENCES, plot_params.plot_reference);
+            ret.set(LAYER_FP_VALUES, plot_params.plot_value);
+            ret.set(LAYER_FP_TEXT, plot_params.plot_fp_text);
+        } else if let Some(preset) = self.cfg.find_preset(&self.cfg.current_layer_preset) {
+            ret = preset.layers.clone();
+        }
+        ret
+    }
+
+    /// `BOARD_ADAPTER::GetDefaultVisibleLayers`.
+    pub fn default_visible_layers() -> LayerFlags {
+        let mut ret = LayerFlags::new();
+        for layer in [
+            LAYER_3D_BOARD,
+            LAYER_3D_PLATED_BARRELS,
+            LAYER_3D_COPPER_TOP,
+            LAYER_3D_COPPER_BOTTOM,
+            LAYER_3D_SILKSCREEN_TOP,
+            LAYER_3D_SILKSCREEN_BOTTOM,
+            LAYER_3D_SOLDERMASK_TOP,
+            LAYER_3D_SOLDERMASK_BOTTOM,
+            LAYER_3D_SOLDERPASTE,
+            LAYER_3D_ADHESIVE,
+            LAYER_FP_REFERENCES,
+            LAYER_FP_VALUES,
+            LAYER_FP_TEXT,
+            LAYER_3D_TH_MODELS,
+            LAYER_3D_SMD_MODELS,
+            LAYER_3D_VIRTUAL_MODELS,
+            LAYER_3D_NAVIGATOR,
+        ] {
+            ret.set(layer, true);
         }
         ret
     }

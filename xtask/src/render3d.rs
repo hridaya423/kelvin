@@ -1,5 +1,6 @@
 //! `cargo xtask render3d-compare [filter]`: Kelvin's `pcb render` pictures against `kicad-cli pcb render`.
 //! `cargo xtask render3d-compare-models [filter]`: the same with the footprint models in the project directory.
+//! `cargo xtask render3d-compare-presets [filter]`: the same with the user presets of `--preset`.
 //! `cargo xtask render3d-bench [board]`: the frame time of the 3D viewer's renderer.
 //!
 //! The compare uses the ten boards of `model3d-compare`, copied without their `(model ...)` blocks to
@@ -14,6 +15,12 @@
 //! from its six sides with the default options: 1600 x 900 pixels in the window, a transparent background. kicad-cli
 //! runs once per picture and its output is kept as `kicad-<side>.png`; Kelvin writes `kelvin-<side>.png` through the
 //! same command line.
+//!
+//! The presets compare draws `PRESET_BOARDS` without models from the top and the bottom with each preset of
+//! `xtask/fixtures/render3d/presets/3d_viewer.json`. Both programs read that file as the user's `3d_viewer.json` from the
+//! private settings directory `$KELVIN_ORACLE/3d-render-presets/config` (`KICAD_CONFIG_HOME`), which the gate sets up
+//! before each run and gives to a second run of itself. The preset `legacy colors` is drawn with
+//! `--use-board-stackup-colors`, which that name turns off; the pictures are `kicad-<preset>-<side>.png`.
 //!
 //! kicad-cli always draws with the ray tracer and Kelvin with the OpenGL renderer of the 3D viewer, so the shading
 //! differs. The gate measures two things per picture. Coverage: the pixels with an alpha of 128 or more in one picture
@@ -35,6 +42,19 @@ use kelvin_engine::jobs::Job;
 use crate::model3d::{prepare, Models, BOARDS, MODEL_BOARDS};
 
 const SIDES: [&str; 6] = ["top", "bottom", "left", "right", "front", "back"];
+
+const PRESET_BOARDS: &[&str] = &["pic_programmer/pic_programmer.kicad_pcb", "microwave/microwave.kicad_pcb", "stickhub/StickHub.kicad_pcb"];
+
+const PRESETS: [(&str, &[&str]); 3] = [("Blue mask", &[]), ("Bare copper", &[]), ("legacy colors", &["--use-board-stackup-colors"])];
+
+const PRESET_SIDES: [&str; 2] = ["top", "bottom"];
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Gate {
+    Plain,
+    Models,
+    Presets,
+}
 
 const FIXTURE_BOARDS: &[&str] = &["idf/idf.kicad_pcb"];
 
@@ -198,17 +218,58 @@ fn copy_fixture(board: &Path, work: &Path) -> PathBuf {
     copy
 }
 
+/// Writes the presets fixture as the user's `3d_viewer.json` of the private settings directory and drops the theme
+/// that an earlier kicad-cli run saved there. Then runs the gate again with that directory as `KICAD_CONFIG_HOME`,
+/// unless this run already has it. `None` when this run has it.
+fn with_preset_settings(oracle: &Path, args: &[&str]) -> Option<ExitCode> {
+    let config = oracle.join("config");
+    if env::var_os("KICAD_CONFIG_HOME").is_some_and(|home| Path::new(&home) == config) {
+        return None;
+    }
+    let version = config.join("10.0");
+    let _ = fs::remove_dir_all(version.join("colors"));
+    fs::create_dir_all(&version).expect("create the settings directory");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/render3d/presets/3d_viewer.json");
+    fs::copy(fixture, version.join("3d_viewer.json")).expect("copy the presets fixture");
+    let exe = env::current_exe().expect("the path of the xtask binary");
+    let status = Command::new(exe).args(args).env("KICAD_CONFIG_HOME", &config).status().expect("start the gate with the settings directory");
+    Some(if status.success() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+/// The pictures of a board: their name, and the options of `pcb render` that draw them.
+fn pictures_of(gate: Gate) -> Vec<(String, Vec<&'static str>)> {
+    match gate {
+        Gate::Plain | Gate::Models => SIDES.iter().map(|&side| (side.to_owned(), vec!["--side", side])).collect(),
+        Gate::Presets => PRESETS
+            .iter()
+            .flat_map(|&(preset, flags)| {
+                PRESET_SIDES.iter().map(move |&side| {
+                    let name = format!("{}-{side}", preset.replace(' ', "-"));
+                    (name, [&["--side", side, "--preset", preset][..], flags].concat())
+                })
+            })
+            .collect(),
+    }
+}
+
 /// Without a filter, each board runs in a process of its own (`compare_each`).
-pub fn compare(models: bool, filter: Option<&str>) -> ExitCode {
-    let (command, directory, boards, kind) = if models {
-        ("render3d-compare-models", "3d-render-models", [MODEL_BOARDS, FIXTURE_BOARDS].concat(), Models::Project)
-    } else {
-        ("render3d-compare", "3d-render", BOARDS.to_vec(), Models::None)
+pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
+    let (command, directory, boards, kind) = match gate {
+        Gate::Models => ("render3d-compare-models", "3d-render-models", [MODEL_BOARDS, FIXTURE_BOARDS].concat(), Models::Project),
+        Gate::Plain => ("render3d-compare", "3d-render", BOARDS.to_vec(), Models::None),
+        Gate::Presets => ("render3d-compare-presets", "3d-render-presets", PRESET_BOARDS.to_vec(), Models::None),
     };
+    let models = gate == Gate::Models;
+    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(directory);
+    if gate == Gate::Presets {
+        let args: Vec<&str> = [command].into_iter().chain(filter).collect();
+        if let Some(code) = with_preset_settings(&oracle, &args) {
+            return code;
+        }
+    }
     let Some(filter) = filter else { return compare_each(command, &boards) };
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/render3d");
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
-    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(directory);
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let models_dir = Path::new(&cli).parent().and_then(Path::parent).map(|root| root.join("share/kicad/3dmodels")).unwrap_or_default();
     let (mut pictures, mut largest, mut failed) = (0, 0.0f64, Vec::new());
@@ -224,22 +285,24 @@ pub fn compare(models: bool, filter: Option<&str>) -> ExitCode {
             println!("{stem}: {board_dropped} library models dropped, {board_absent} of them without a STEP file in the install");
             (dropped, absent) = (dropped + board_dropped, absent + board_absent);
         }
-        for side in SIDES {
+        for (side, options) in pictures_of(gate) {
             pictures += 1;
             let name = format!("{stem} {side}");
             let expected_path = work.join(format!("kicad-{side}.png"));
             if !expected_path.exists() {
                 let started = Instant::now();
                 let mut command = Command::new(&cli);
-                command.args(["pcb", "render", "--side", side, "-o"]).arg(&expected_path).arg(&copy);
+                command.args(["pcb", "render"]).args(&options).arg("-o").arg(&expected_path).arg(&copy);
                 let finished = super::run_with_timeout(command.stdout(Stdio::null()).stderr(Stdio::null()), TIMEOUT);
                 println!("{name}: kicad-cli {} in {:.1} s", if finished { "finished" } else { "timed out" }, started.elapsed().as_secs_f64());
             }
             let actual_path = work.join(format!("kelvin-{side}.png"));
             let _ = fs::remove_file(&actual_path);
             let started = Instant::now();
-            let argv: Vec<String> = ["kelvin", "pcb", "render", "--side", side, "-o"]
-                .iter()
+            let argv: Vec<String> = ["kelvin", "pcb", "render"]
+                .into_iter()
+                .chain(options.iter().copied())
+                .chain(["-o"])
                 .map(|s| s.to_string())
                 .chain([actual_path.to_string_lossy().into_owned(), copy.to_string_lossy().into_owned()])
                 .collect();

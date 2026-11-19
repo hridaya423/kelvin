@@ -1,6 +1,22 @@
 # Lane checks
 
-Branch `t3/port-checks-lane`. Build directory `C:/kelvin-build/target-checks`. Brief `docs/briefs/lane-checks.md`. Scopes in round order: drc-clearance, drc-misc, properties-2, erc, drc-rule-editor; ui-checks waits for slice 2 of `app-wire` on `dev-next`.
+Branch `t3/lane-checks-continuation` (continues `t3/port-checks-lane`). Build directory `C:/kelvin-build/target-checks`. Brief `docs/briefs/lane-checks.md`. Scopes in round order: drc-clearance, drc-misc, properties-2, erc, drc-rule-editor; ui-checks waits for slice 2 of `app-wire` on `dev-next`.
+
+## Reports
+
+Newest first.
+
+### 2026-11-19 16:45, takeover base (model `claude-sonnet-5-5`)
+
+Branch `t3/lane-checks-continuation`, worktree `t3-b3f9efd7-8c516458ebbcce11`. The earlier agent stopped on 2026-11-19 at 07:28. `git merge --no-ff t3/port-checks-lane` (head `92f2341b`, 2 commits that were not on `dev`) merged without conflict at `f70b39fe` (29 files). The old worktree `t3-0facbc18-fb68a859614e992c` had no uncommitted file; nothing there was touched.
+
+Tests at `f70b39fe` (debug, `-p kelvin-engine -p kelvin-cli -p xtask`, log `D:/kelvin/tmp/checks-base-test.txt`): 1,508 passed, 4 failed, 2 ignored (engine library 1,383 passed, 4 failed, 2 ignored; every other binary passed). The 4 failures are `core::drawing_sheet::tests::every_scripted_change_of_every_sheet_writes_a_stable_file_and_undo_gives_back_the_bytes`, `project::manager_tests::every_stock_template_creates_a_project_by_kicads_rules`, `project::manager_tests::the_default_template_and_a_plain_project`, `project::pcm_tests::a_repository_on_disk_caches_and_its_packages_prepare`. Each writes to a fixed folder under `D:/kelvin/tmp` (`kelvin-ds-core-script`, `project-manager`, a pcm cache), and other lanes run the same tests at the same time. Run alone (`cargo test -p kelvin-engine --lib -- <the four names>`), all 4 pass (9 passed with the sibling tests of the two modules). So: 1,512 pass when no other lane runs them; the four tests are not safe to run beside another lane. App tests (`cargo test --release -p kelvin-app`) run with the slice 2 changes below.
+
+Next: (a) ui-checks slice 2, (b) `FootprintNeedsUpdate`, (c) layer limits of track and via properties, (d) `cli-jobs-compare pcb drc` again, (e) `ToolBase` `Send` soundness.
+
+## For the orchestrator
+
+- The four tests above write to fixed folders in `D:/kelvin/tmp` and fail when two lanes run them at once. A fix is a per-process folder (`TMP`/process id) in each test; they belong to `project` and `core::drawing_sheet` (lane shell and lane output?). Not changed here.
 
 ## Step 0 (2026-11-18): lane base
 

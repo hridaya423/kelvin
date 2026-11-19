@@ -41,13 +41,12 @@ fn trace_openair_usb_d_minus_path() {
     for entry in &path.items {
         let item = entry.get(world);
         match item.as_line() {
-            Some(line) => eprintln!(
-                "line layer {:?} length {} from {:?} to {:?}",
-                line.base.layers,
-                line.line.length(),
-                line.line.cpoint(0),
-                line.line.clast_point()
-            ),
+            Some(line) => {
+                eprintln!("line layer {:?} length {} points {}", line.base.layers, line.line.length(), line.line.point_count()); eprintln!("arcs {}", line.line.arc_count());
+                for i in 0..line.line.point_count() {
+                    eprintln!("pt {:?}", line.line.cpoint(i));
+                }
+            }
             None => eprintln!("item kind {} at {:?}", item.kind(), item.anchor(0)),
         }
     }

@@ -165,6 +165,59 @@
 			(uuid "d0a00000-0000-4000-8000-000000000025")
 		)
 	)
+	(footprint "Fixture:Pads"
+		(layer "F.Cu")
+		(uuid "d0a00000-0000-4000-8000-000000000061")
+		(at 105 100)
+		(property "Reference" "P1"
+			(at -3 0 90)
+			(layer "F.SilkS")
+			(uuid "d0a00000-0000-4000-8000-000000000062")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Pads"
+			(at 3 0 90)
+			(layer "F.Fab")
+			(uuid "d0a00000-0000-4000-8000-000000000063")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_rect
+			(start -1 -6)
+			(end 1 6)
+			(stroke
+				(width 0.05)
+				(type solid)
+			)
+			(fill no)
+			(layer "F.CrtYd")
+			(uuid "d0a00000-0000-4000-8000-000000000064")
+		)
+		(pad "1" smd rect
+			(at 0 -5)
+			(size 1 1)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(net "A")
+			(uuid "d0a00000-0000-4000-8000-000000000065")
+		)
+		(pad "2" smd rect
+			(at 0 5)
+			(size 1 1)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(net "B")
+			(uuid "d0a00000-0000-4000-8000-000000000066")
+		)
+	)
 	(gr_rect
 		(start 100 90)
 		(end 160 130)

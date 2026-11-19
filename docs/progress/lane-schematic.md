@@ -50,12 +50,14 @@ the difference that remains.
 
 ## Last report
 
-Round 2, scope sch-edit, slice 5, head `4077b2f5`. `dev-next` `b95d2c48` is merged (merge `daf5f56a`). Commands
+Round 2, scope sch-edit, slice 5, gates at `4077b2f5`. `dev-next` `bf7520a5` is merged (merges `daf5f56a`,
+`36e0c8eb` with code, `c627a1f8` with documents only). Commands
 `item.align_to_grid`, `table.add`, `rule_area.add`, `image.add`, `sheet.save_copy`. Gates at `4077b2f5`: core-fuzz
 qa/data/eeschema 1,350 schematic steps and 350 board steps, 0 failures; core-fuzz demos 650 schematic and 700 board
 steps, 0 failures; sch-roundtrip qa 270 identical, 0 different. `sch-edit-oracle 5 100`: 98 equal, 2 different, both
 an oracle artifact (legacy instance lists of old-format roots), fixed in `c2328985`; both sequences equal after the fix.
-Tests at `daf5f56a`: 1,405 passed, 0 failed, 2 ignored (engine library 1,283). Ledger (rule 14): 5 rows of
+Tests at `daf5f56a`: 1,405 passed, 0 failed, 2 ignored (engine library 1,283); at `36e0c8eb` (`dev-next` `6678ba50`):
+1,425 passed, 0 failed, 2 ignored (engine library 1,301). Ledger (rule 14): 5 rows of
 `03-actions-sch.md` set (2 done, 3 partial: the interactive tools are app work).
 
 A stray empty file `D:/kelvin<TAB>mp` (a tab in its name) was made by a shell test; the removal check blocked its

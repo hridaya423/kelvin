@@ -159,12 +159,13 @@ impl State {
         args
     }
 
-    fn show_inspection(&mut self, title: &str, query: &str, args: Value, marker: Option<u32>) {
+    fn show_inspection(&mut self, checker: Checker, title: &str, query: &str, args: Value, marker: Option<u32>) {
         let Some(engine) = self.engine.as_ref() else { return };
         match engine.query(query, &args) {
             Ok(reply) => {
                 let pages = pages(&reply);
                 self.ui.checks_open = true;
+                self.show_checker(checker);
                 self.checks.inspection = Some(Inspection { title: title.to_owned(), pages, page: 0, layer: 0, marker });
             }
             Err(error) => self.toast("No report", error.to_string(), false),
@@ -183,7 +184,7 @@ impl State {
             _ => {
                 let items: Vec<String> = violation.ids.iter().map(|id| id.to_string()).collect();
                 let args = self.frame_args(json!({ "code": subject.code, "items": items }), true);
-                self.show_inspection(kind, "board.inspect_violation", args, Some(id));
+                self.show_inspection(Checker::Design, kind, "board.inspect_violation", args, Some(id));
             }
         }
     }
@@ -199,7 +200,7 @@ impl State {
             return;
         }
         let args = self.frame_args(json!({ "a": ids[0], "b": ids[1] }), true);
-        self.show_inspection("Clearance Resolution", "board.inspect_clearance", args, None);
+        self.show_inspection(Checker::Design, "Clearance Resolution", "board.inspect_clearance", args, None);
     }
 
     /// `InspectConstraints` for the one selected item.
@@ -213,13 +214,13 @@ impl State {
             return;
         }
         let args = self.frame_args(json!({ "item": ids[0] }), false);
-        self.show_inspection("Constraints Resolution", "board.inspect_constraints", args, None);
+        self.show_inspection(Checker::Design, "Constraints Resolution", "board.inspect_constraints", args, None);
     }
 
     /// `DiffFootprint` for the footprint `id`.
     pub fn diff_footprint(&mut self, footprint: Kiid, marker: Option<u32>) {
         let args = self.frame_args(json!({ "item": footprint.to_string() }), false);
-        self.show_inspection(COMPARE_FOOTPRINT, "board.diff_footprint", args, marker);
+        self.show_inspection(Checker::Design, COMPARE_FOOTPRINT, "board.diff_footprint", args, marker);
     }
 
     /// `DiffFootprint` for the one selected footprint.
@@ -234,7 +235,7 @@ impl State {
 
     /// `DiffSymbol` for the symbol `id`.
     pub fn diff_symbol(&mut self, symbol: Kiid, marker: Option<u32>) {
-        self.show_inspection(COMPARE_SYMBOL, "sch.diff_symbol", json!({ "item": symbol.to_string() }), marker);
+        self.show_inspection(Checker::Electrical, COMPARE_SYMBOL, "sch.diff_symbol", json!({ "item": symbol.to_string() }), marker);
     }
 
     /// `DiffSymbol` for the first selected symbol.

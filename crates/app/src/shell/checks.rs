@@ -376,7 +376,7 @@ fn follow(s: &mut State, target: &str) {
 fn report_block(block: &Block, k: &Kit, c: &Colors) -> El {
     match block {
         Block::Heading(title) => text(title.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap(),
-        Block::Item(item) => row().gap(6.0).pl(4.0).child(el().size(4.0, 4.0).mt(6.0).radius(2.0).fill(c.ink_muted)).child(text(item.clone()).font(ty::LABEL).color(c.ink_muted).wrap().shrink()),
+        Block::Item(item) => row().gap(6.0).pl(4.0).child(el().size(4.0, 4.0).mt(6.0).radius(2.0).fill(c.ink_muted)).child(text(item.replace('_', "_\u{200b}")).font(ty::LABEL).color(c.ink_muted).wrap().shrink()),
         Block::Text(line) => text(line.clone()).font(ty::LABEL).color(c.ink).wrap(),
         Block::Link { before, label, target } => {
             let target = target.clone();
@@ -570,7 +570,7 @@ fn marked(s: &mut State, name: &str) {
             s.toggle_severity(RPT_SEVERITY_EXCLUSION);
             edit::exclude(s, id, "Checked by hand on the bench");
         }
-        "menu" => edit::marker_menu(s, id, [1128.0, 172.0, 1424.0, 172.0 + space::ROW_H]),
+        "menu" => edit::marker_menu(s, id, [1136.0, 199.0, 1424.0, 199.0 + space::ROW_H]),
         _ => {}
     }
 }

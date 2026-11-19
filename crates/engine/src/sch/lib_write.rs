@@ -30,7 +30,6 @@ pub fn write_symbol_lib(lib: &SymbolLib) -> String {
     w.finish(FormatMode::Normal)
 }
 
-/// `SaveSymbol`. A derived symbol needs its library to reach its parent.
 pub fn save_symbol(w: &mut Writer, symbol: &LibSymbol, lib_name: Option<&str>, lib: Option<&SymbolLib>) {
     let mut embedded_files = symbol.embedded_files.clone();
     if !symbol.embedded_fonts {

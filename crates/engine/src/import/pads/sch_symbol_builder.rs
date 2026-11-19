@@ -31,7 +31,6 @@ pub(super) fn sch_line_style(style: crate::pcb::shape::LineStyle) -> LineStyle {
     }
 }
 
-/// `PADS_SCH_SYMBOL_BUILDER`.
 pub struct PadsSchSymbolBuilder<'a> {
     params: &'a Parameters,
     symbol_cache: BTreeMap<String, LibSymbol>,

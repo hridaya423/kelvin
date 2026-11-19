@@ -16,7 +16,6 @@ fn commit_file(dir: &Path, name: &str, text: &str, message: &str) {
     git_in(dir, &["commit", "-q", "-m", message]);
 }
 
-/// `tracked` with a local commit on `local.txt` and a remote commit on `remote.txt`, fetched.
 fn diverged(temp: &Temp) -> (Repo, std::path::PathBuf, std::path::PathBuf) {
     let (repo, work, other) = tracked(temp);
     commit_file(&work, "local.txt", "local change\n", "local");

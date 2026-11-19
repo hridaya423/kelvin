@@ -14,7 +14,6 @@ use super::ps_font_widths::{HV_WIDTHS, HVB_WIDTHS, HVBO_WIDTHS, HVO_WIDTHS};
 
 pub const POSTSCRIPT_TEXT_ASCENT: f64 = 0.718;
 
-/// The PSLIKE plotters (PostScript, PDF, SVG) share colour selection and pad flashing.
 pub trait PsLike: Plotter {
     fn emit_set_rgb_color(&mut self, r: f64, g: f64, b: f64, a: f64);
 }
@@ -108,7 +107,6 @@ pub fn flash_pad_trapez<P: Plotter + ?Sized>(p: &mut P, pad_pos: V2, corners: &[
     p.plot_poly(&list, FillT::FilledShape, 0, data);
 }
 
-/// `PSLIKE_PLOTTER::encodeStringForPlotter`: Latin-1 bytes; characters above 255 are dropped.
 pub fn encode_string_for_plotter(text: &str) -> Vec<u8> {
     let mut converted = vec![b'('];
     for ch in text.encode_utf16() {

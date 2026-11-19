@@ -33,7 +33,6 @@ pub enum AltiumRuleTokenKind {
     EndOfExpr,
 }
 
-/// `ALTIUM_RULE_TOKEN`. `i_value` is a Windows `long`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AltiumRuleToken {
     pub kind: AltiumRuleTokenKind,

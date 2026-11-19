@@ -21,8 +21,6 @@ fn on(values: &Values, name: &str) -> bool {
     values.get(name) == Some(&Value::Bool(true))
 }
 
-/// The editor's current sheet, as the engine names it: the document, and the page number for a document that several
-/// sheets use.
 fn current_sheet(args: &mut Values, form: &Form) {
     if let Some(document) = &form.document {
         args.insert("document".into(), json!(document));

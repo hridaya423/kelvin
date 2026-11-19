@@ -202,7 +202,6 @@ impl PointInsideTracker {
     }
 }
 
-/// `SHAPE_LINE_CHAIN::Simplify( int aTolerance )` on the points and shapes of a chain with at least three points.
 pub fn simplify_points(points: &[V2], shapes: &[(isize, isize)], closed: bool, tolerance: i32) -> (Vec<V2>, Vec<(isize, isize)>) {
     let n = points.len();
     let mut new_points = Vec::with_capacity(n);

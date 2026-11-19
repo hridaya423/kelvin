@@ -26,8 +26,6 @@ impl TreeRow {
     }
 }
 
-/// The rows under a filter: the matches of the lib tree search. Without one: each library, and the symbols of the open
-/// ones.
 pub(super) fn rows(libraries: &LibraryManager, filter: &str, expanded: &[String]) -> Vec<TreeRow> {
     let filter = filter.trim();
     if !filter.is_empty() {
@@ -45,8 +43,6 @@ pub(super) fn rows(libraries: &LibraryManager, filter: &str, expanded: &[String]
     rows
 }
 
-/// `UpdateSearchString` with the best-match sort: the libraries that hold a match, open, ordered by an exact match,
-/// then by the best score of their symbols, then by name; the symbols of each in the order of the search.
 fn filtered_rows(libraries: &LibraryManager, filter: &str) -> Vec<TreeRow> {
     let found = search(libraries, LibraryKind::Symbol, filter, usize::MAX, None);
     let mut groups: Vec<(&str, bool, i32, Vec<&str>)> = Vec::new();
@@ -158,7 +154,6 @@ fn empty(s: &State) -> El {
     col().key("sym-empty").px(12.0).py(8.0).gap(4.0).child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(text(detail).font(ty::LABEL).color(c.ink_muted).wrap())
 }
 
-/// The newest library that did not load, with the cause and the way out.
 fn failure(s: &State) -> Option<El> {
     let c = &s.theme.c;
     let (nickname, cause) = s.symbol_editor.failed.last()?;
@@ -175,7 +170,6 @@ fn failure(s: &State) -> Option<El> {
     )
 }
 
-/// The library tree.
 pub fn panel(s: &State, room: f32) -> El {
     let c = &s.theme.c;
     let editor = &s.symbol_editor;

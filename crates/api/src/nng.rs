@@ -12,11 +12,8 @@ const NNG_MAX_TTL: usize = 8;
 const REQUEST_ID_FLAG: u32 = 0x8000_0000;
 const MESSAGE_TYPE: u8 = 1;
 
-/// Handles one request body and returns the reply body.
 pub type Callback = dyn FnMut(&[u8]) -> Vec<u8> + Send;
 
-/// A rep0 socket that listens on an ipc address. Each pipe gets a thread, and the callback runs for one request at a
-/// time, as `KINNG_REQUEST_SERVER::listenThread` runs it.
 pub struct RequestServer {
     listener: platform::Listener,
     path: PathBuf,
@@ -27,12 +24,10 @@ impl RequestServer {
         Ok(RequestServer { listener: platform::Listener::bind(path)?, path: path.to_path_buf() })
     }
 
-    /// The address as `KINNG_REQUEST_SERVER::SocketPath` gives it.
     pub fn socket_url(&self) -> String {
         format!("ipc://{}", self.path.display())
     }
 
-    /// Serves pipes until accepting one fails.
     pub fn run(mut self, callback: Box<Callback>) -> io::Result<()> {
         let callback = Arc::new(Mutex::new(callback));
         loop {
@@ -59,8 +54,6 @@ fn serve_pipe<S: Read + Write>(mut stream: S, callback: &Mutex<Box<Callback>>) -
     Ok(())
 }
 
-/// The length of the backtrace that a rep0 socket keeps for the reply: hop words up to the request id, whose top bit
-/// is set. A message without a request id within the hop limit is dropped.
 fn backtrace_len(message: &[u8]) -> Option<usize> {
     for hop in 0..NNG_MAX_TTL {
         let word = message.get(hop * 4..hop * 4 + 4)?;
@@ -85,8 +78,6 @@ fn negotiate<S: Read + Write>(stream: &mut S, own: u16, peer: u16) -> io::Result
     Ok(())
 }
 
-/// One message of the ipc transport: a type byte, a 64-bit big-endian length, the bytes. `None` at the end of the
-/// stream. A `max_size` of 0 is no limit, as for `NNG_OPT_RECVMAXSZ`.
 fn read_message<S: Read>(stream: &mut S, max_size: u64) -> io::Result<Option<Vec<u8>>> {
     let mut head = [0u8; 9];
     match stream.read_exact(&mut head) {
@@ -113,7 +104,6 @@ fn write_message<S: Write>(stream: &mut S, header: &[u8], body: &[u8]) -> io::Re
     stream.flush()
 }
 
-/// A req0 socket dialed to an ipc address, as an API client opens it.
 pub struct RequestClient {
     stream: platform::Stream,
     next_id: u32,
@@ -140,8 +130,6 @@ impl RequestClient {
     }
 }
 
-/// `KICAD_API_SERVER::Start`: the socket `api.sock` in the directory `kicad` of the temporary directory (`/tmp` on
-/// macOS), or `api-<pid>.sock` when that file exists and no other server holds it.
 pub fn default_socket_path() -> io::Result<PathBuf> {
     let base = if cfg!(target_os = "macos") { PathBuf::from("/tmp") } else { std::env::temp_dir() };
     let dir = base.join("kicad");
@@ -183,7 +171,6 @@ mod platform {
         UnixStream::connect(path)
     }
 
-    /// The lock file `api.lock` stays locked while its server runs; a socket beside a free lock is stale.
     pub fn clean_stale_socket(dir: &Path, socket: &Path) {
         let Ok(lock) = File::options().read(true).write(true).create(true).truncate(false).open(dir.join("api.lock")) else { return };
         if lock.try_lock().is_ok() && socket.exists() {
@@ -213,7 +200,6 @@ mod platform {
 
     pub type Stream = File;
 
-    /// A named pipe `\\.\pipe\<path>`, as NNG names an ipc address on Windows. One instance waits for the next client.
     pub struct Listener {
         name: Vec<u16>,
         waiting: File,
@@ -261,6 +247,5 @@ mod platform {
         File::options().read(true).write(true).open(name)
     }
 
-    /// A named pipe is no file, so the socket path never exists and nothing is stale.
     pub fn clean_stale_socket(_dir: &Path, _socket: &Path) {}
 }

@@ -82,8 +82,6 @@ fn mirror_item(item: &mut SchItem, centre: i32, direction: FlipDirection) {
     }
 }
 
-/// The instantiable items of `TEST_EE_ITEM_FIXTURE::Instantiate` that the model holds. The marker, the bus-bus entry,
-/// the bitmap (refused), the free field, the library pin, and the group are not schematic items of the model.
 fn instances() -> Vec<SchItem> {
     let mut rule_area = Shape::new(ShapeKind::Poly, Kiid::random());
     rule_area.points = vec![V2::new(20000, 20000), V2::new(22000, 20000), V2::new(22000, 22000), V2::new(20000, 22000)];
@@ -128,14 +126,12 @@ fn without_autoplace(item: &mut SchItem) {
     }
 }
 
-/// `TEST_EE_ITEM_FIXTURE::CompareItems`.
 fn compare_items(item: &SchItem, original: &SchItem, context: &str) {
     assert_eq!(position(item), position(original), "{context}: position");
     let (a, b) = (item_bbox(item), item_bbox(original));
     assert_eq!((a.top(), a.left(), a.bottom(), a.right()), (b.top(), b.left(), b.bottom(), b.right()), "{context}: bounding box");
 }
 
-/// `IterateOverPositionsAndReferences`.
 fn iterate(item: &SchItem, callback: impl Fn(&SchItem, V2, &str)) {
     for pos_x in (-XSTEP..=XSTEP).step_by(XSTEP as usize) {
         for pos_y in (-YSTEP..=YSTEP).step_by(YSTEP as usize) {

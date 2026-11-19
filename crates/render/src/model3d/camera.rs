@@ -22,7 +22,6 @@ pub enum CameraInterpolation {
     Bezier,
 }
 
-/// `VIEW3D_TYPE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View3dType {
     Top,
@@ -34,7 +33,6 @@ pub enum View3dType {
     Flip,
 }
 
-/// `CAMERA_FRUSTUM` without the corner points.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct CameraFrustum {
     pub near_d: f32,
@@ -48,7 +46,6 @@ pub struct CameraFrustum {
     pub fh: f32,
 }
 
-/// `TRACK_BALL`, with the state of its `CAMERA`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrackBall {
     pub projection_type: ProjectionType,
@@ -96,12 +93,10 @@ fn normalise_2pi(angle: &mut f32) {
     }
 }
 
-/// `BezierBlend`.
 fn bezier_blend(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// `QuadricEasingInOut`.
 fn quadric_easing_in_out(t: f32) -> f32 {
     if t <= 0.5 {
         t * t * 2.0
@@ -111,7 +106,6 @@ fn quadric_easing_in_out(t: f32) -> f32 {
     }
 }
 
-/// `tb_project_to_sphere`.
 fn tb_project_to_sphere(r: f64, x: f64, y: f64) -> f64 {
     let d = (x * x + y * y).sqrt();
     if d < r * std::f64::consts::FRAC_1_SQRT_2 {
@@ -122,7 +116,6 @@ fn tb_project_to_sphere(r: f64, x: f64, y: f64) -> f64 {
     }
 }
 
-/// `trackball`.
 fn trackball(p1x: f64, p1y: f64, p2x: f64, p2y: f64) -> [f64; 4] {
     if p1x == p2x && p1y == p2y {
         return [0.0, 0.0, 0.0, 1.0];
@@ -139,7 +132,6 @@ fn trackball(p1x: f64, p1y: f64, p2x: f64, p2y: f64) -> [f64; 4] {
     [a[0] * factor * sin, a[1] * factor * sin, a[2] * factor * sin, (phi / 2.0).cos()]
 }
 
-/// `build_rotmatrix`, read by `glm::make_mat4`.
 fn build_rotmatrix(q: [f64; 4]) -> Mat4 {
     [
         [(1.0 - 2.0 * (q[1] * q[1] + q[2] * q[2])) as f32, (2.0 * (q[0] * q[1] - q[2] * q[3])) as f32, (2.0 * (q[2] * q[0] + q[1] * q[3])) as f32, 0.0],
@@ -150,7 +142,6 @@ fn build_rotmatrix(q: [f64; 4]) -> Mat4 {
 }
 
 impl TrackBall {
-    /// `TRACK_BALL( float aInitialDistance )`.
     pub fn new(initial_distance: f32) -> TrackBall {
         let mut camera = TrackBall {
             projection_type: ProjectionType::Perspective,
@@ -192,7 +183,6 @@ impl TrackBall {
         camera
     }
 
-    /// `CAMERA::Reset`.
     pub fn reset(&mut self) {
         self.parameters_changed = true;
         self.projection_matrix = IDENTITY;
@@ -217,7 +207,6 @@ impl TrackBall {
         self.rebuild_projection();
     }
 
-    /// `CAMERA::ViewCommand_T1`.
     pub fn view_command_t1(&mut self, view: View3dType) -> bool {
         match view {
             View3dType::Right => {
@@ -250,7 +239,6 @@ impl TrackBall {
         true
     }
 
-    /// `TRACK_BALL::Reset_T1`.
     pub fn reset_t1(&mut self) {
         self.camera_pos_t1 = self.camera_pos_init;
         self.zoom_t1 = 1.0;
@@ -264,7 +252,6 @@ impl TrackBall {
         self.quat_t1 = trackball(0.0, 0.0, 0.0, 0.0);
     }
 
-    /// `CAMERA::SetBoardLookAtPos`.
     pub fn set_board_look_at_pos(&mut self, board_pos: Vec3) {
         if self.board_lookat_pos_init != board_pos {
             self.board_lookat_pos_init = board_pos;
@@ -279,21 +266,17 @@ impl TrackBall {
         self.lookat_pos_t1 = look_at_pos;
     }
 
-    /// `CAMERA::ResetXYpos_T1`.
     pub fn reset_xy_pos_t1(&mut self) {
         self.camera_pos_t1[0] = 0.0;
         self.camera_pos_t1[1] = 0.0;
     }
 
-    /// `CAMERA::MakeRayAtCurrentMousePosition`: the origin and the direction of the ray under the pointer, `None` when
-    /// the pointer is outside the window.
     pub fn make_ray_at_current_mouse_position(&self) -> Option<(Vec3, Vec3)> {
         let window_pos = [self.last_position[0], self.window_size[1] - self.last_position[1]];
         let inside = 0 < window_pos[0] && window_pos[0] < self.window_size[0] && 0 < window_pos[1] && window_pos[1] < self.window_size[1];
         inside.then(|| self.make_ray(window_pos))
     }
 
-    /// `CAMERA::MakeRay( const SFVEC2I& )`, with the precomputed rows of `rebuildProjection` and `updateFrustum`.
     fn make_ray(&self, window_pos: [i32; 2]) -> (Vec3, Vec3) {
         let scr = |position: i32, size: i32| 2.0 * ((position as f32 + 0.5) / (size as f32 - 0.0)) - 1.0;
         let half_right_nw = glm::scale(self.right, self.frustum.nw * 0.5);
@@ -328,12 +311,10 @@ impl TrackBall {
         self.update_frustum();
     }
 
-    /// `CAMERA::GetRotationMatrix`.
     pub fn get_rotation_matrix(&self) -> Mat4 {
         glm::mul(&self.rotation_matrix, &self.rotation_matrix_aux)
     }
 
-    /// `CAMERA::SetRotationMatrix`: the first three columns.
     pub fn set_rotation_matrix(&mut self, rotation: &Mat4) {
         self.parameters_changed = true;
         let matrix = glm::mul(rotation, &glm::inverse(&self.rotation_matrix_aux));
@@ -395,7 +376,6 @@ impl TrackBall {
         self.pos = [p[0], p[1], p[2]];
     }
 
-    /// `CAMERA::SetCurWindowSize`.
     pub fn set_cur_window_size(&mut self, size: [i32; 2]) -> bool {
         if self.window_size != size {
             self.window_size = size;
@@ -409,7 +389,6 @@ impl TrackBall {
         self.projection_type = projection;
     }
 
-    /// `CAMERA::ToggleProjection`.
     pub fn toggle_projection(&mut self) {
         self.projection_type = match self.projection_type {
             ProjectionType::Ortho => ProjectionType::Perspective,
@@ -422,7 +401,6 @@ impl TrackBall {
         self.last_position = position;
     }
 
-    /// `CAMERA::ZoomReset`.
     pub fn zoom_reset(&mut self) {
         self.zoom = 1.0;
         self.camera_pos[2] = self.camera_pos_init[2];
@@ -430,7 +408,6 @@ impl TrackBall {
         self.rebuild_projection();
     }
 
-    /// `CAMERA::Zoom`.
     pub fn zoom(&mut self, mut factor: f32) -> bool {
         if (self.zoom <= self.min_zoom && factor > 1.0) || (self.zoom >= self.max_zoom && factor < 1.0) || factor == 1.0 {
             return false;
@@ -450,7 +427,6 @@ impl TrackBall {
         true
     }
 
-    /// `CAMERA::Zoom_T1`.
     pub fn zoom_t1(&mut self, factor: f32) -> bool {
         if (self.zoom <= self.min_zoom && factor > 1.0) || (self.zoom >= self.max_zoom && factor < 1.0) || factor == 1.0 {
             return false;
@@ -466,7 +442,6 @@ impl TrackBall {
         self.update_rotation_matrix();
     }
 
-    /// `CAMERA::RotateScreen`.
     pub fn rotate_screen(&mut self, angle: f32) {
         let dir = self.dir;
         self.rotate(angle, dir);
@@ -496,7 +471,6 @@ impl TrackBall {
         self.rotate_aux_t1[2] += angle;
     }
 
-    /// `TRACK_BALL::SetT0_and_T1_current_T`.
     pub fn set_t0_and_t1_current_t(&mut self) {
         self.camera_pos_t0 = self.camera_pos;
         self.lookat_pos_t0 = self.lookat_pos;
@@ -512,7 +486,6 @@ impl TrackBall {
         self.quat_t1 = quat;
     }
 
-    /// `TRACK_BALL::Interpolate`.
     pub fn interpolate(&mut self, t: f32) {
         let mut t = t.min(1.0);
         t = match self.interpolation_mode {
@@ -530,7 +503,6 @@ impl TrackBall {
         self.camera_interpolate(t);
     }
 
-    /// `CAMERA::Interpolate`.
     fn camera_interpolate(&mut self, t: f32) {
         let t0 = 1.0 - t;
         let mix = |a: Vec3, b: Vec3| glm::add(glm::scale(a, t0), glm::scale(b, t));
@@ -543,12 +515,10 @@ impl TrackBall {
         self.rebuild_projection();
     }
 
-    /// `CAMERA::ParametersChanged`.
     pub fn parameters_changed(&mut self) -> bool {
         std::mem::replace(&mut self.parameters_changed, false)
     }
 
-    /// `TRACK_BALL::Drag`.
     pub fn drag(&mut self, new_mouse_position: [i32; 2]) {
         self.parameters_changed = true;
         let (w, h) = (f64::from(self.window_size[0]), f64::from(self.window_size[1]));
@@ -563,7 +533,6 @@ impl TrackBall {
         self.update_frustum();
     }
 
-    /// `TRACK_BALL::Pan( const wxPoint& )`.
     pub fn pan_mouse(&mut self, new_mouse_position: [i32; 2]) {
         self.parameters_changed = true;
         let dx = (self.last_position[0] - new_mouse_position[0]) as f32;
@@ -584,7 +553,6 @@ impl TrackBall {
         self.update_frustum();
     }
 
-    /// `TRACK_BALL::Pan( const SFVEC3F& )`.
     pub fn pan(&mut self, delta_offset_inc: Vec3) {
         self.parameters_changed = true;
         self.camera_pos = glm::add(self.camera_pos, delta_offset_inc);
@@ -592,7 +560,6 @@ impl TrackBall {
         self.update_frustum();
     }
 
-    /// `TRACK_BALL::Pan_T1`.
     pub fn pan_t1(&mut self, delta_offset_inc: Vec3) {
         self.camera_pos_t1 = glm::add(self.camera_pos, delta_offset_inc);
     }

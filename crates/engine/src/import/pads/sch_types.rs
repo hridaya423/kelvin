@@ -32,7 +32,6 @@ impl Default for SheetSize {
     }
 }
 
-/// `PARAMETERS`: the general schematic parameters of the `*SCH*` and `*FIELDS*` sections.
 #[derive(Debug, Clone)]
 pub struct Parameters {
     pub units: UnitType,
@@ -140,7 +139,6 @@ pub enum PinType {
     Unspecified,
 }
 
-/// `SYMBOL_PIN`: the pin T/P line pair of a `CAEDECAL`.
 #[derive(Debug, Clone)]
 pub struct SymbolPin {
     pub name: String,
@@ -212,7 +210,6 @@ pub enum GraphicType {
     Polyline,
 }
 
-/// `SYMBOL_GRAPHIC`: a primitive of a `CAEDECAL` or the `LINES` section.
 #[derive(Debug, Clone)]
 pub struct SymbolGraphic {
     pub graphic_type: GraphicType,
@@ -283,7 +280,6 @@ pub struct CaedecalAttr {
     pub attr_name: String,
 }
 
-/// `SYMBOL_DEF`: a symbol of the `*CAEDECAL*` section.
 #[derive(Debug, Clone)]
 pub struct SymbolDef {
     pub name: String,
@@ -380,7 +376,6 @@ pub struct PinOverride {
     pub justification: i32,
 }
 
-/// `PART_PLACEMENT`: a part instance of the `*PART*` section.
 #[derive(Debug, Clone)]
 pub struct PartPlacement {
     pub reference: String,
@@ -478,7 +473,6 @@ impl Default for PinConnection {
     }
 }
 
-/// `SCH_SIGNAL`: a signal of the `CONNECTION` and `SIGNAL` sections.
 #[derive(Debug, Clone, Default)]
 pub struct SchSignal {
     pub name: String,
@@ -525,7 +519,6 @@ pub struct SheetDef {
     pub size: SheetSize,
 }
 
-/// `SHEET_HEADER`: a sheet header of the `*SHT*` section.
 #[derive(Debug, Clone)]
 pub struct SheetHeader {
     pub sheet_num: i32,
@@ -631,7 +624,6 @@ pub struct ParttypeSigpin {
     pub net_name: String,
 }
 
-/// `PARTTYPE_DEF`: a part type of the `*PARTTYPE*` section.
 #[derive(Debug, Clone, Default)]
 pub struct ParttypeDef {
     pub name: String,

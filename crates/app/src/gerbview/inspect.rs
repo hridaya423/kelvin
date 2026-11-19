@@ -58,7 +58,6 @@ fn scale(units: Units) -> (f64, &'static str) {
     }
 }
 
-/// `GERBER_DRAW_ITEM::GetMsgPanelInfo`: the label and value pairs of one item.
 pub fn msg_panel_info(s: &State, slot: usize, image: &GerberImage, item: &DrawItem) -> Vec<(String, String)> {
     let mut list = vec![("Type".to_owned(), show_gbr_shape(image, item))];
     let aperture = image.apertures.get(&item.dcode);
@@ -105,7 +104,6 @@ pub fn msg_panel_info(s: &State, slot: usize, image: &GerberImage, item: &DrawIt
     list
 }
 
-/// `ShowDCodes`: a heading per image with D codes, then each D code in use or defined.
 pub fn dcode_lines(s: &State) -> Vec<(bool, String)> {
     let g = &s.gerbview;
     let (per_unit, unit) = scale(s.doc.cursor.units);
@@ -195,7 +193,6 @@ pub fn dcode_panel(s: &State, room: f32) -> El {
         .child(face(col(), "gerber-dcodes-face").child(title(c, "D Codes", "gerber-dcodes-title", hide)).child(list))
 }
 
-/// The Gerber view's right column: the selected item, then the D code list.
 pub fn right(s: &State, room: f32, column: El) -> El {
     if let Some(export) = super::export::panel(s, room) {
         return column.child(export);

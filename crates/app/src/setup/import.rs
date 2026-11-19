@@ -14,7 +14,6 @@ use crate::shell::State;
 use crate::theme::{radius, text as ty};
 
 const WIDTH: f32 = 520.0;
-/// `m_BomFmtPresetsOpt`: the second import option of the BOM Presets page.
 const BOM_FORMATS: &str = "BOM format presets";
 
 pub struct Import {
@@ -30,7 +29,6 @@ pub fn label(kind: Kind) -> &'static str {
     }
 }
 
-/// The check boxes of `DIALOG_IMPORT_SETTINGS_BASE` in its order.
 const BOARD_OPTIONS: [&str; 14] = [
     "Board layers and physical stackup",
     "Solder mask/paste defaults",
@@ -48,7 +46,6 @@ const BOARD_OPTIONS: [&str; 14] = [
     "Violation severities",
 ];
 
-/// The options of the import dialog for the pages that this dialog has, in KiCad's order.
 fn options(d: &Dialog) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
     for page in &d.pages {
@@ -76,7 +73,6 @@ fn sheet(s: &mut State) -> &mut Import {
     dialog(s).import.as_mut().expect("the import sheet is open")
 }
 
-/// The other project's file, and for a board its board, for the pages that read it.
 fn read_other(kind: Kind, path: &Path) -> Result<(ProjectFile, Option<Board>), String> {
     let project = path.with_extension("kicad_pro");
     let unloaded = || match kind {
@@ -96,7 +92,6 @@ fn read_other(kind: Kind, path: &Path) -> Result<(ProjectFile, Option<Board>), S
     Ok((file, board))
 }
 
-/// Puts the other project's values on the chosen pages. Nothing is written until OK.
 fn run(s: &mut State) {
     let d = dialog(s);
     let offered = options(d);

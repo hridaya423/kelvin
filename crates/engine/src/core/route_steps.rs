@@ -14,8 +14,6 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::pcb_route::{copper_layer, mode, net, point, refusal, size};
 use super::{Applied, CommandError};
 
-/// One step of a routing session. A step changes the session; the step that ends a route commits it as one
-/// transaction. The result of a step is a short note for the caller, such as the point where the head stopped.
 pub struct StepDef {
     pub name: &'static str,
     pub title: &'static str,
@@ -25,9 +23,6 @@ pub struct StepDef {
     pub(super) run: fn(&mut RouterTool, &Board, &Args) -> Result<Option<String>, CommandError>,
 }
 
-/// The routing session of an engine: the tool over the board as it was at the last change, and the size choice that
-/// outlives a tool. Like KiCad's `SyncWorld` after `TA_MODEL_CHANGE`, any change of the design drops the tool, and the
-/// next step makes a new one.
 #[derive(Default)]
 pub(super) struct RouteSession {
     pub(super) tool: Option<RouterTool>,
@@ -41,7 +36,6 @@ impl std::fmt::Debug for RouteSession {
 }
 
 impl RouteSession {
-    /// Drops the tool and keeps its size choice.
     pub(super) fn drop_tool(&mut self) {
         if let Some(tool) = self.tool.take() {
             self.size_choice = Some(tool.size_choice());
@@ -49,14 +43,11 @@ impl RouteSession {
     }
 }
 
-/// What a step returns: the transaction when the step committed a route, whether a route is still in progress, the
-/// active layer, the start and end of the head, and the step's note.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RouteStep {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub applied: Option<Applied>,
     pub routing: bool,
-    /// The board net codes that the editor highlights while the route or drag runs.
     pub nets: Vec<i32>,
     pub layer: String,
     pub start: [i32; 2],

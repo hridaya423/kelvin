@@ -24,8 +24,6 @@ fn symbol(id: &str, reference: &str, y: f64) -> String {
     )
 }
 
-/// A project whose library `Lib` holds an `R` with a footprint and an `MPN` field, and a schematic whose two symbols
-/// R1 and R2 cache an older `Lib:R` without them.
 fn project(name: &str) -> Engine {
     let dir = std::env::temp_dir().join(format!("kelvin-sch-change-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -63,7 +61,6 @@ fn project(name: &str) -> Engine {
     Engine::open(&dir.join("t.kicad_sch")).unwrap()
 }
 
-/// The cache names of the screen, and per symbol its reference field, library name, footprint, and MPN.
 fn state(engine: &Engine) -> (Vec<String>, Vec<(String, String, String, String)>) {
     let design = engine.design();
     let screen = design.screen(design.documents()[0]);

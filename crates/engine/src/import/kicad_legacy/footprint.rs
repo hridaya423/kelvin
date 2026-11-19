@@ -27,7 +27,6 @@ const LAST_NON_COPPER_LAYER: i32 = 28;
 const TEXT_IS_REFERENCE: i32 = 0;
 const TEXT_IS_VALUE: i32 = 1;
 
-/// `KIID_PATH( wxString ).AsString()`.
 fn kiid_path(text: &str) -> String {
     text.split('/').filter(|step| !step.is_empty()).map(|step| format!("/{}", Kiid::parse(step).unwrap_or_else(Kiid::random))).collect()
 }
@@ -36,7 +35,6 @@ fn kiid_at(line: &CLine, at: Option<usize>) -> Kiid {
     at.and_then(|at| Kiid::parse(&from_utf8(line.c_str(at)))).unwrap_or_else(Kiid::random)
 }
 
-/// `FOOTPRINT::SetPosition`: the children move with the footprint.
 fn set_fp_position(fp: &mut Footprint, pos: V2) {
     let delta = pos - fp.pos;
     fp.pos = pos;
@@ -55,7 +53,6 @@ fn set_fp_position(fp: &mut Footprint, pos: V2) {
     }
 }
 
-/// `FOOTPRINT::SetOrientation`: the children turn about the footprint's position.
 fn set_fp_orientation(fp: &mut Footprint, angle: EdaAngle) {
     let change = angle - fp.orient;
     fp.orient = angle;
@@ -76,19 +73,16 @@ fn set_fp_orientation(fp: &mut Footprint, angle: EdaAngle) {
     }
 }
 
-/// `BOARD_ITEM::SetFPRelativePosition`.
 fn fp_relative(fp: &Footprint, pos: V2) -> V2 {
     rotate_point(pos, fp.orient) + fp.pos
 }
 
-/// Where `loadMODULE_TEXT` writes: a mandatory field or a footprint text.
 enum TextSlot {
     Field(usize),
     Text,
 }
 
 impl LegacyBoard {
-    /// `loadFOOTPRINT` for a footprint whose `$MODULE` line names `name`.
     pub fn load_footprint(&mut self, name: &str) -> Result<Footprint, IoError> {
         let mut fp = Footprint::new();
         if !name.is_empty() {

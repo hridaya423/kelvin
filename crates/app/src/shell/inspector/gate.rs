@@ -19,7 +19,6 @@ use super::value::{self, Doc};
 
 const VIDEO: &str = "D:/kelvin/ref/kicad/demos/video/video.kicad_pro";
 
-/// What the user does in a row: types text into a field, or picks a toggle state, a list entry or a colour.
 enum Input {
     Typed(&'static str),
     Picked(Value),
@@ -88,7 +87,6 @@ fn cases(engine: &Engine) -> Vec<Case> {
     ]
 }
 
-/// The inspector's path: the row's value from the user's input, the front item's validator, one transaction.
 fn through_inspector(engine: &mut Engine, case: &Case) {
     let doc = Doc { schematic: case.schematic, units: EdaUnits::Mm };
     let ids = [case.item];
@@ -111,7 +109,6 @@ fn through_inspector(engine: &mut Engine, case: &Case) {
     engine.apply(tx).unwrap_or_else(|e| panic!("{}: {}", case.property, e.error));
 }
 
-/// The path of `kelvin` and its MCP `item_set` tool: one `item.set` call as a batch.
 fn through_kelvin(engine: &mut Engine, case: &Case) {
     let call = Call { command: "item.set".into(), args: json!({ "id": case.item.to_string(), "property": case.property, "value": case.json }) };
     let applied = engine.apply_batch(&[call]).unwrap_or_else(|e| panic!("{}: {}", case.property, e.error));

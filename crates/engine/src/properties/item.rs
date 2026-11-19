@@ -27,7 +27,6 @@ use crate::sch::field::Field as SchField;
 
 use super::symbol_view::{Owner, SymbolView};
 
-/// The concrete item kinds that carry a property table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
     Footprint,
@@ -79,7 +78,6 @@ pub enum Kind {
     LibSymbol,
 }
 
-/// The first member track of a generator and the first member that has a net.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GeneratorView {
     pub track: Option<MemberTrack>,
@@ -94,69 +92,40 @@ pub struct MemberTrack {
     pub solder_mask_margin: Option<i32>,
 }
 
-/// The schematic values of the effective net class of a connectable item (`GetEffectiveNetClass`), which only a caller that has run the connection graph knows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NetStyle {
     pub wire_width: i32,
     pub schematic_color: super::value::Rgba,
 }
 
-/// Where an item sits, for the properties whose availability asks `GetBoard()` or `GetParentFootprint()`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Cx<'a> {
-    /// The net names of the board, indexed by net code.
     pub nets: &'a [String],
-    /// The legacy setup values of the board, which give a via without a drill its drill (`PCB_VIA::GetDrillValue`).
     pub legacy: Option<&'a LegacySettings>,
-    /// `item->GetBoard() != nullptr`.
     pub has_board: bool,
-    /// `BOARD::IsFootprintHolder`: the footprint editor's board.
     pub footprint_holder: bool,
-    /// `BOARD::LegacyTeardrops`.
     pub legacy_teardrops: bool,
-    /// The item is a child of a footprint.
     pub in_footprint: bool,
-    /// The editor is a library editor (symbol or footprint editor).
     pub library_editor: bool,
-    /// `isPadEditMode`: the board is the footprint editor's and holds a footprint with pads.
     pub pad_edit_mode: bool,
-    /// `GetParentSymbol() != nullptr`: the item is a drawing item of a library symbol.
     pub in_symbol: bool,
-    /// `SCH_SYMBOL::GetLibSymbolRef() != nullptr`: the schematic holds the cached library symbol of the symbol.
     pub has_lib_part: bool,
-    /// `GetParentSymbol()->IsMultiUnit()`.
     pub parent_multi_unit: bool,
-    /// `GetParentSymbol()->IsMultiBodyStyle()`.
     pub parent_multi_body_style: bool,
-    /// `GetParentAsString`: the reference of the parent footprint, else the identifier of the board.
     pub parent: &'a str,
-    /// The effective net class name of each net, indexed by net code (`NET_SETTINGS::GetEffectiveNetClass`). Empty without a project.
     pub net_classes: &'a [String],
-    /// `BoardCopperLayerCount`.
     pub copper_layer_count: i32,
-    /// `BOARD::GetEnabledLayers`.
     pub enabled_layers: Lset,
-    /// `GetParentGroup()->IsLocked()`.
     pub in_locked_group: bool,
-    /// The width of the column and the height of the row of a table cell, which the parent table holds.
     pub cell_column_width: i32,
     pub cell_row_height: i32,
-    /// What a generator reads from its member items.
     pub generator: GeneratorView,
-    /// `GetParentSymbol()`: the symbol that owns the item.
     pub symbol: Option<&'a SymbolView>,
-    /// `SCH_SYMBOL::GetLibSymbolRef()`: the cached library symbol of a placed symbol.
     pub part: Option<&'a LibSymbol>,
-    /// `SCHEMATIC::CurrentSheet().Path()`.
     pub sheet_path: Option<&'a KiidPath>,
-    /// The symbol, sheet, or label that owns a field.
     pub owner: Owner,
-    /// The net class values of the item, when the connection graph is clean (`IsConnectable() && !IsConnectivityDirty()`); none reads the last resolved values.
     pub net_style: Option<NetStyle>,
-    /// `FOOTPRINT::GetComponentClassAsString` when the caller has the project's component class assignment rules;
-    /// none reads the footprint's static classes.
     pub component_class: Option<&'a str>,
-    /// Where a setter sends its changes to other items.
     pub effects: Option<&'a super::effects::Sink>,
 }
 
@@ -218,7 +187,6 @@ items! {
 }
 
 impl ItemRef<'_> {
-    /// The class of the item as `TYPE_HASH( *item )` names it.
     pub fn kind(&self) -> Kind {
         use crate::sch::label::LabelKind;
         match self {
@@ -275,7 +243,6 @@ impl ItemRef<'_> {
 }
 
 impl ItemRef<'_> {
-    /// The identifier of the item; a schematic field and a library pin have none.
     pub fn uuid(&self) -> Option<crate::kiid::Kiid> {
         Some(match self {
             ItemRef::Footprint(i) => i.uuid,

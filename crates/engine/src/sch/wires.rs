@@ -23,7 +23,6 @@ use super::symbol::Symbol;
 pub const DEFAULT_WIRE_WIDTH: i32 = 6 * 254;
 pub const DEFAULT_BUS_WIDTH: i32 = 12 * 254;
 
-/// A pin of the symbol's current unit and body style, as `GetConnectionPoints` and `doIsConnected` select them.
 pub struct PlacedPin {
     pub position: V2,
     pub kind: PinType,
@@ -31,7 +30,6 @@ pub struct PlacedPin {
     pub uuid: Kiid,
 }
 
-/// The pins of the symbol's unit and body style with their schematic positions.
 pub fn symbol_pins(symbol: &Symbol, lib: Option<&LibSymbol>) -> Vec<PlacedPin> {
     let Some(lib) = lib else { return Vec::new() };
     let mut pins = Vec::new();
@@ -61,7 +59,6 @@ fn lib_of<'a>(lib_symbols: &'a BTreeMap<String, LibSymbol>, symbol: &Symbol) -> 
     lib_symbols.get(&symbol.sch_symbol_library_name())
 }
 
-/// `SCH_ITEM::IsConnectable`.
 pub fn is_connectable(item: &SchItem) -> bool {
     match item {
         SchItem::Line(line) => line.layer != LineLayer::Notes,
@@ -75,7 +72,6 @@ pub fn is_connectable(item: &SchItem) -> bool {
     }
 }
 
-/// `SCH_ITEM::GetConnectionPoints`.
 pub fn connection_points(item: &SchItem, lib_symbols: &BTreeMap<String, LibSymbol>) -> Vec<V2> {
     match item {
         SchItem::Symbol(symbol) => symbol_pins(symbol, lib_of(lib_symbols, symbol)).into_iter().map(|pin| pin.position).collect(),
@@ -89,7 +85,6 @@ pub fn connection_points(item: &SchItem, lib_symbols: &BTreeMap<String, LibSymbo
     }
 }
 
-/// `SCH_ITEM::IsConnected` of an item that is on the screen.
 pub fn is_connected(item: &SchItem, lib_symbols: &BTreeMap<String, LibSymbol>, position: V2) -> bool {
     match item {
         SchItem::Symbol(symbol) => symbol_pins(symbol, lib_of(lib_symbols, symbol))
@@ -109,7 +104,6 @@ pub fn bus_entry_end(entry: &BusEntry) -> V2 {
     entry.position + entry.size
 }
 
-/// `SCH_LINE::GetPenWidth` with the default net class widths.
 pub fn line_pen_width(line: &Line) -> i32 {
     if line.stroke.width > 0 {
         return line.stroke.width;
@@ -121,7 +115,6 @@ pub fn line_pen_width(line: &Line) -> i32 {
     }
 }
 
-/// `SCH_LINE::GetBoundingBox` contains the point, as `EE_RTREE::Overlapping( aPoint )` tests it.
 fn line_box_contains(line: &Line, point: V2) -> bool {
     let width = line_pen_width(line) / 2;
     let (xmin, xmax) = (line.start.x.min(line.end.x) - width, line.start.x.max(line.end.x) + width + 1);
@@ -129,7 +122,6 @@ fn line_box_contains(line: &Line, point: V2) -> bool {
     (xmin..=xmax).contains(&point.x) && (ymin..=ymax).contains(&point.y)
 }
 
-/// `SCH_BUS_ENTRY_BASE::GetBoundingBox` contains the point.
 fn bus_entry_box_contains(entry: &BusEntry, point: V2) -> bool {
     let end = bus_entry_end(entry);
     let width = if entry.stroke.width > 0 { entry.stroke.width } else { DEFAULT_WIRE_WIDTH };
@@ -139,7 +131,6 @@ fn bus_entry_box_contains(entry: &BusEntry, point: V2) -> bool {
     (xmin..=xmax).contains(&point.x) && (ymin..=ymax).contains(&point.y)
 }
 
-/// `SCH_LINE::HitTest( aPosition, aAccuracy )`.
 pub fn line_hit_test(line: &Line, position: V2, accuracy: i32) -> bool {
     if position == line.start || position == line.end {
         return true;
@@ -148,26 +139,22 @@ pub fn line_hit_test(line: &Line, position: V2, accuracy: i32) -> bool {
     test_segment_hit(position, line.start, line.end, accuracy)
 }
 
-/// `SCH_LINE::GetAngleFrom`.
 fn angle_from(start: V2, end: V2, point: V2) -> i32 {
     let vector = if point == start { end - point } else { start - point };
     ki_round(EdaAngle::from_vector(vector).as_degrees())
 }
 
-/// `SCH_LINE::GetReverseAngleFrom`.
 fn reverse_angle_from(start: V2, end: V2, point: V2) -> i32 {
     let vector = if point == end { start - point } else { end - point };
     ki_round(EdaAngle::from_vector(vector).as_degrees())
 }
 
-/// `SCH_LINE::IsParallel`.
 pub fn is_parallel(a: &Line, b: &Line) -> bool {
     let first = a.end - a.start;
     let second = b.end - b.start;
     i64::from(first.x) * i64::from(second.y) - i64::from(first.y) * i64::from(second.x) == 0
 }
 
-/// `SCH_LINE::IsStrokeEquivalent`.
 pub fn is_stroke_equivalent(a: &Stroke, b: &Stroke) -> bool {
     if a.width != b.width || a.color != b.color {
         return false;
@@ -185,8 +172,6 @@ fn min_point(a: V2, b: V2) -> V2 {
     if less(b, a) { b } else { a }
 }
 
-/// `this->MergeOverlap( aScreen, aLine, aCheckJunctions )`: the start and end of the merged line, which is a copy of
-/// `other`. `junction_at` answers `aScreen->IsJunction` when junctions are checked.
 pub fn merge_overlap(this: &Line, other: &Line, junction_at: Option<&dyn Fn(V2) -> bool>) -> Option<(V2, V2)> {
     if this.layer != other.layer {
         return None;
@@ -234,7 +219,6 @@ pub fn merge_overlap(this: &Line, other: &Line, junction_at: Option<&dyn Fn(V2) 
     Some((leftmost_start, rightmost_end))
 }
 
-/// `JUNCTION_HELPERS::POINT_INFO`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PointInfo {
     pub has_bus_entry: bool,
@@ -254,8 +238,6 @@ impl PointInfo {
 const WIRES: usize = 0;
 const BUSES: usize = 1;
 
-/// `JUNCTION_HELPERS::AnalyzePoint` over the items of a screen. The items that overlap the point are taken in
-/// slice order where KiCad takes them in R-tree order; the result does not depend on that order.
 pub fn analyze_point(items: &[SchItem], lib_symbols: &BTreeMap<String, LibSymbol>, position: V2, break_crossings: bool) -> PointInfo {
     let mut info = PointInfo::default();
     let mut break_lines = [false; 2];
@@ -405,23 +387,19 @@ pub fn analyze_point(items: &[SchItem], lib_symbols: &BTreeMap<String, LibSymbol
     info
 }
 
-/// `SCH_SCREEN::IsJunction`.
 pub fn is_junction(items: &[SchItem], lib_symbols: &BTreeMap<String, LibSymbol>, position: V2) -> bool {
     analyze_point(items, lib_symbols, position, false).is_junction
 }
 
-/// `SCH_SCREEN::IsExplicitJunction`.
 pub fn is_explicit_junction(items: &[SchItem], lib_symbols: &BTreeMap<String, LibSymbol>, position: V2) -> bool {
     analyze_point(items, lib_symbols, position, false).allows_explicit_junction()
 }
 
-/// `SCH_SCREEN::IsExplicitJunctionNeeded`.
 pub fn is_explicit_junction_needed(items: &[SchItem], lib_symbols: &BTreeMap<String, LibSymbol>, position: V2) -> bool {
     let info = analyze_point(items, lib_symbols, position, false);
     info.allows_explicit_junction() && !info.has_explicit_junction_dot
 }
 
-/// `SCH_SCREEN::IsExplicitJunctionAllowed`.
 pub fn is_explicit_junction_allowed(items: &[SchItem], lib_symbols: &BTreeMap<String, LibSymbol>, position: V2) -> bool {
     analyze_point(items, lib_symbols, position, true).allows_explicit_junction()
 }
@@ -431,14 +409,12 @@ fn sort_unique(points: &mut Vec<V2>) {
     points.dedup();
 }
 
-/// `SCH_SCREEN::GetConnections`: every connection point of the screen, sorted, each once.
 pub fn connections(items: &[SchItem], lib_symbols: &BTreeMap<String, LibSymbol>) -> Vec<V2> {
     let mut points: Vec<V2> = items.iter().flat_map(|item| connection_points(item, lib_symbols)).collect();
     sort_unique(&mut points);
     points
 }
 
-/// `SCH_SCREEN::GetNeededJunctions` for some items of the screen: the points where a junction must be added.
 pub fn needed_junctions(items: &[SchItem], lib_symbols: &BTreeMap<String, LibSymbol>, changed: &[&SchItem]) -> Vec<V2> {
     let all = connections(items, lib_symbols);
     let mut points = Vec::new();
@@ -456,7 +432,6 @@ pub fn needed_junctions(items: &[SchItem], lib_symbols: &BTreeMap<String, LibSym
     points
 }
 
-/// `SCH_SCREEN::GetBusesAndWires`: the wires and buses through the point, as item indices.
 pub fn buses_and_wires(items: &[SchItem], position: V2, ignore_endpoints: bool) -> Vec<usize> {
     let mut found = Vec::new();
     for (index, item) in items.iter().enumerate() {
@@ -474,7 +449,6 @@ pub fn buses_and_wires(items: &[SchItem], position: V2, ignore_endpoints: bool) 
     found
 }
 
-/// `SCH_SCREEN::GetBus`: a bus that the point hits.
 pub fn bus_at(items: &[SchItem], position: V2) -> bool {
     items.iter().any(|item| match item {
         SchItem::Line(line) => line.layer == LineLayer::Bus && line_box_contains(line, position) && line_hit_test(line, position, 0),

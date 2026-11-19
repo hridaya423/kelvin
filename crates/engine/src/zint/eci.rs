@@ -9,7 +9,6 @@ pub fn is_eci_convertible(eci: i32) -> bool {
     !(eci == 26 || (eci > 35 && eci != 170))
 }
 
-/// `utf8_to_eci` for ECI 0 and 3 (ISO/IEC 8859-1).
 pub fn utf8_to_eci(eci: i32, source: &[u8]) -> Result<Vec<u8>, ()> {
     assert!(eci == 0 || eci == 3, "only ISO/IEC 8859-1 is reachable from PCB_BARCODE");
     let mut dest = Vec::with_capacity(source.len());
@@ -45,7 +44,6 @@ fn lookup_uro(u: u32) -> Option<u32> {
     Some(SJIS_MB[SJIS_URO_MB_IND[u2] as usize + prior] as u32)
 }
 
-/// `u_sjis_int`.
 pub fn u_sjis_int(u: u32) -> Option<u32> {
     if u < 0x80 && u != 0x5C && u != 0x7E {
         return Some(u);
@@ -80,7 +78,6 @@ pub fn u_sjis_int(u: u32) -> Option<u32> {
     None
 }
 
-/// `sjis_utf8`.
 pub fn sjis_utf8(source: &[u8]) -> Result<Vec<u32>, ZintError> {
     let unicode = utf8_to_unicode_bmp(source)?;
     unicode.into_iter().map(|u| u_sjis_int(u).ok_or_else(|| error(800, "Invalid character in input"))).collect()

@@ -19,7 +19,6 @@ use super::pcb_io_eagle::*;
 use super::xml::XmlNode;
 
 impl PcbIoEagle {
-    /// `loadLibrary`.
     pub(super) fn load_library(&mut self, lib: &XmlNode, lib_name: Option<&str>) -> Result<()> {
         let urn = lib.attr("urn");
         let library_urn = if urn.is_empty() { Eurn::default() } else { Eurn::parse(urn) };
@@ -50,7 +49,6 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    /// `loadElements`.
     pub(super) fn load_elements(&mut self, elements: Option<&XmlNode>) -> Result<()> {
         let Some(elements) = elements else { return Ok(()) };
         self.xpath.push("elements.element", "name");
@@ -175,7 +173,6 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    /// `orientFootprintAndText`.
     fn orient_footprint_and_text(&self, footprint: &mut Footprint, e: &Eelement, name_attr: Option<&Eattr>, value_attr: Option<&Eattr>) {
         let defs: Vec<(usize, f64, bool, bool, Option<&Eattr>)> = footprint
             .fields
@@ -204,7 +201,6 @@ impl PcbIoEagle {
         }
     }
 
-    /// `adjustFootprintForDesignRules`.
     fn adjust_footprint_for_design_rules(&self, footprint: &mut Footprint) {
         let rules = &self.rules;
         for pad in &mut footprint.pads {
@@ -241,7 +237,6 @@ impl PcbIoEagle {
     }
 }
 
-/// `KiCadAlignmentFromEagle`.
 pub(super) fn kicad_alignment_from_eagle(align: i32) -> (VAlign, HAlign) {
     match align {
         BOTTOM_LEFT => (VAlign::Bottom, HAlign::Left),
@@ -256,7 +251,6 @@ pub(super) fn kicad_alignment_from_eagle(align: i32) -> (VAlign, HAlign) {
     }
 }
 
-/// `EagleAlignmentFromKiCad`.
 fn eagle_alignment_from_kicad(v: VAlign, h: HAlign) -> i32 {
     match (v, h) {
         (VAlign::Bottom, HAlign::Left) => BOTTOM_LEFT,
@@ -271,7 +265,6 @@ fn eagle_alignment_from_kicad(v: VAlign, h: HAlign) -> i32 {
     }
 }
 
-/// `EaglePcbTextToKiCadAlignment`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn eagle_pcb_text_to_kicad_alignment(
     text: &mut Text,
@@ -305,7 +298,6 @@ pub(super) fn eagle_pcb_text_to_kicad_alignment(
     text.base.v_align = v;
 }
 
-/// `orientFPText`.
 fn orient_fp_text(text: &mut Text, e: &Eelement, attr: Option<&Eattr>, def_angle: f64, def_mirror: bool, def_spin: bool) {
     match attr {
         Some(a) => {
@@ -342,7 +334,6 @@ pub(super) fn set_field_text(footprint: &mut Footprint, id: FieldId, text: &str)
     field_mut(footprint, id).text.base.text = text.to_string();
 }
 
-/// `FOOTPRINT::Duplicate`: a copy with new identifiers.
 pub(super) fn duplicate_footprint(template: &Footprint) -> Footprint {
     let mut footprint = template.clone();
     footprint.uuid = Kiid::random();
@@ -366,7 +357,6 @@ pub(super) fn duplicate_footprint(template: &Footprint) -> Footprint {
     footprint
 }
 
-/// `FOOTPRINT::SetOrientation`: every child turns about the footprint position.
 fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle) {
     let change = angle - footprint.orient;
     footprint.orient = angle;
@@ -390,7 +380,6 @@ fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle) {
     }
 }
 
-/// `FOOTPRINT::Flip( GetPosition(), TOP_BOTTOM )` with the zones that `flip_footprint` leaves.
 fn flip_footprint_with_zones(board: &Board, footprint: &mut Footprint) {
     flip_footprint(board, footprint);
     let centre_y = footprint.pos.y;

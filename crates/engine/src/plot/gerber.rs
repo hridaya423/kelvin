@@ -29,7 +29,6 @@ const APER_MACRO_OUTLINE8P_HEADER: &str = "%AMOutline8P*\n0 Free polygon, 8 corn
 const GBR_MACRO_FOR_CUSTOM_PAD_MAX_CORNER_COUNT: usize = 4990;
 const FIRST_DCODE_VALUE: i32 = 10;
 
-/// `APERTURE::APERTURE_TYPE`. A regular polygon holds its vertex count, 3 to 12.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApertureType {
     Circle,
@@ -48,7 +47,6 @@ pub enum ApertureType {
     FreePolygon,
 }
 
-/// `APERTURE`: one D code.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Aperture {
     pub kind: ApertureType,
@@ -62,25 +60,19 @@ pub struct Aperture {
 }
 
 impl Aperture {
-    /// `APERTURE::GetDiameter`.
     pub fn diameter(&self) -> i32 {
         if matches!(self.kind, ApertureType::Circle | ApertureType::Plotting) { self.size.x } else { self.radius * 2 }
     }
 }
 
-/// `polyCompare`: the same corner count, each corner within 2 units.
 fn poly_compare(polygon: &[V2], test: &[V2]) -> bool {
     const MARGIN: i32 = 2;
     polygon.len() == test.len() && polygon.iter().zip(test).all(|(a, b)| (a.x - b.x).abs() <= MARGIN && (a.y - b.y).abs() <= MARGIN)
 }
 
-/// `GERBER_PLOTTER`. The work file of KiCad is `base.out`; `end_plot` replaces it with the final file, which inserts
-/// the aperture macros and the aperture list after the `G04 APERTURE LIST*` line.
 pub struct GerberPlotter {
     pub base: PlotterBase,
-    /// `GetBuildVersion()`, for the "Created by" line.
     pub build_version: String,
-    /// `wxDateTime::Now().FormatISOCombined( ' ' )`.
     pub creation_date: String,
     object_attributes_dictionary: String,
     aperture_attribute: GbrApertureAttrib,
@@ -149,7 +141,6 @@ impl GerberPlotter {
         if self.use_x2_format { "%TD.AperFunction*%\n" } else { "G04 #@! TD.AperFunction*\n" }
     }
 
-    /// `ClearAllAttributes`.
     pub fn clear_all_attributes(&mut self) {
         let line = self.td_line();
         self.write(line);
@@ -188,7 +179,6 @@ impl GerberPlotter {
         }
     }
 
-    /// `GetOrCreateAperture` for a sized aperture.
     pub fn get_or_create_aperture(&mut self, size: V2, radius: i32, rotation: EdaAngle, kind: ApertureType, attribute: GbrApertureAttrib, custom: &str) -> usize {
         let mut last_dcode = FIRST_DCODE_VALUE - 1;
         for (idx, tool) in self.apertures.iter().enumerate() {
@@ -210,7 +200,6 @@ impl GerberPlotter {
         self.apertures.len() - 1
     }
 
-    /// `GetOrCreateAperture` for a polygon aperture.
     pub fn get_or_create_aperture_corners(&mut self, corners: &[V2], rotation: EdaAngle, kind: ApertureType, attribute: GbrApertureAttrib, custom: &str) -> usize {
         if kind == ApertureType::FreePolygon && self.find_am(corners).is_none() {
             self.am_freepoly_list.push(corners.to_vec());
@@ -241,7 +230,6 @@ impl GerberPlotter {
         self.apertures.len() - 1
     }
 
-    /// `APER_MACRO_FREEPOLY_LIST::FindAm`.
     fn find_am(&self, polygon: &[V2]) -> Option<usize> {
         self.am_freepoly_list.iter().position(|corners| poly_compare(corners, polygon))
     }
@@ -419,7 +407,6 @@ impl GerberPlotter {
         true
     }
 
-    /// `PlotGerberRegion` for a line chain.
     pub fn plot_gerber_region_chain(&mut self, poly: &ShapeLineChain, data: PlotData) {
         if poly.point_count() <= 2 {
             return;
@@ -432,7 +419,6 @@ impl GerberPlotter {
         }
     }
 
-    /// `PlotGerberRegion` for a corner list.
     pub fn plot_gerber_region(&mut self, corner_list: &[V2], data: PlotData) {
         if corner_list.len() <= 2 {
             return;
@@ -445,7 +431,6 @@ impl GerberPlotter {
         }
     }
 
-    /// `PlotPolyAsRegion`.
     pub fn plot_poly_as_region(&mut self, poly: &ShapeLineChain, fill: FillT, width: i32, data: PlotData) {
         if width != 0 || fill == FillT::NoFill {
             self.plot_poly_chain(poly, FillT::NoFill, width, data);
@@ -527,7 +512,6 @@ impl GerberPlotter {
         self.emit_dcode(pos_dev, 3);
     }
 
-    /// `FlashPadChamferRoundRect`.
     #[allow(clippy::too_many_arguments)]
     pub fn flash_pad_chamfer_round_rect(&mut self, shape_pos: V2, pad_size: V2, corner_radius: i32, chamfer_ratio: f64, chamfer_positions: i32, pad_orient: EdaAngle, data: PlotData) {
         let metadata = data.cloned().unwrap_or_default();

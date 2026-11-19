@@ -37,7 +37,6 @@ use screens::Screens;
 use library::Libraries;
 use settings::ErcSettings;
 
-/// The state of one ERC run: the schematic with its connection graph, the settings, and the markers placed so far.
 pub struct Erc<'n, 'a> {
     pub netlist: &'n mut Netlist<'a>,
     pub settings: &'n ErcSettings,
@@ -46,14 +45,10 @@ pub struct Erc<'n, 'a> {
     ref_map: BTreeMap<String, Vec<units::Reference>>,
 }
 
-/// `kicad-cli sch erc --format json` without the output file: the report of a schematic file as `JobSchErc` writes it.
 pub fn json_report_file(file: &Path, severities: i32, units: Units) -> Result<String, String> {
     report_file(file, severities, units, true, &BTreeMap::new()).map(|(report, _)| report)
 }
 
-/// The part of `JobSchErc` between loading the schematic and writing the file: the JSON or text report and the
-/// number of violations that the severities let through. `overrides` are the `-D` variables that
-/// `PROJECT::ApplyTextVars` adds to the project's text variables.
 pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overrides: &BTreeMap<String, String>) -> Result<(String, usize), String> {
     let mut loaded = load_schematic(file).map_err(|error| error.to_string())?;
     if let Some(project) = loaded.project.as_mut().filter(|_| !overrides.is_empty()) {
@@ -74,15 +69,10 @@ pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overr
     })
 }
 
-/// `ERC_TESTER::RunTests` followed by `SCHEMATIC::ResolveERCExclusionsPostUpdate`: every marker that the run leaves
-/// on the screens of the schematic, with a marker for each exclusion that no marker matches.
 pub fn run(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
     run_tests_and_exclusions(Erc::new(netlist, settings), None)
 }
 
-/// `DIALOG_ERC::OnRunERCClick`, the ERC of the schematic editor: the annotation markers of `CheckAnnotate`, then
-/// `run`, with the dialog's progress reporter. `kicad-cli sch erc` does not check the annotation. A cancel stops the
-/// tests at the next phase; the markers placed so far stay.
 pub fn run_dialog(netlist: &mut Netlist, settings: &ErcSettings, progress: Option<&ProgressReporter>) -> Vec<Marker> {
     let markers = annotation::annotation_markers(netlist, &annotation::project_annotation_settings(netlist));
     let mut erc = Erc::new(netlist, settings);
@@ -109,7 +99,6 @@ fn run_tests_and_exclusions(mut erc: Erc, progress: Option<&ProgressReporter>) -
 }
 
 impl<'n, 'a> Erc<'n, 'a> {
-    /// An `ERC_TESTER` with the dangling flags that `TestDanglingEnds` left on the screens.
     pub fn new(netlist: &'n mut Netlist<'a>, settings: &'n ErcSettings) -> Erc<'n, 'a> {
         let mut dangling = netlist.graph.dangling();
         for (screen, areas) in netlist.rule_areas.iter().enumerate() {
@@ -129,7 +118,6 @@ impl<'n, 'a> Erc<'n, 'a> {
         erc
     }
 
-    /// `CONNECTION_GRAPH::RunERC`.
     fn run_graph_erc(&mut self) {
         self.netlist.graph.run_erc(self.settings, &self.dangling, &mut self.screens);
     }
@@ -140,19 +128,15 @@ impl Erc<'_, '_> {
         self.settings.is_test_enabled(code)
     }
 
-    /// `SCH_SCREEN::Append( new SCH_MARKER( aItem, aPosition ) )` on a screen.
     pub fn add_marker(&mut self, item: ErcItem, position: V2, screen: usize) {
         self.screens.add(Marker { item, position, screen, excluded: false, comment: String::new() });
     }
 
-    /// `for( SCH_ITEM* item : screen->Items().OfType( aType ) )` with a body that may append markers to the screen.
     pub fn for_each_of_type(&mut self, screen: usize, kind: i32, body: impl FnMut(&mut Self, usize)) {
         let cursor = self.screens.of_type(screen, kind);
         self.walk(screen, cursor, body);
     }
 
-    /// `for( SCH_ITEM* item : screen->Items() )` with a body that may append markers to the screen. The body sees no
-    /// marker.
     pub fn for_each_item(&mut self, screen: usize, body: impl FnMut(&mut Self, usize)) {
         let cursor = self.screens.all(screen);
         self.walk(screen, cursor, body);
@@ -167,13 +151,10 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// The screen of a sheet path.
     pub fn sheet_screen(&self, sheet: usize) -> usize {
         self.netlist.design.sheets[sheet].screen
     }
 
-    /// `ERC_TESTER::RunTests`. `phase` is `AdvancePhase` of the dialog's reporter; false stops the tests, and so
-    /// does `None` here.
     fn run_tests(&mut self, phase: &dyn Fn(&str) -> bool) -> Option<()> {
         let advance = |message: &str| phase(message).then_some(());
         let starts = |erc: &Self, codes: &[ErcCode], message: &str| -> Option<bool> {

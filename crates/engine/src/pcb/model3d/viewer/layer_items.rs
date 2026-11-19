@@ -32,7 +32,6 @@ use super::brd_items::has_hole;
 use super::object_2d::{convert_polygon_to_triangles, Object2d};
 use super::ViewerError;
 
-/// The containers and polygons that `BOARD_ADAPTER::createLayers` builds.
 #[derive(Debug, Clone, Default)]
 pub struct Layers {
     pub layer_map: BTreeMap<PcbLayerId, Vec<Object2d>>,
@@ -62,7 +61,6 @@ pub struct Layers {
     pub average_hole_diameter: f32,
 }
 
-/// The order of `LSET::AllNonCuMask().Seq( { ... } )` in `createLayers`.
 fn tech_layer_list() -> Vec<PcbLayerId> {
     let mut layers = vec![B_ADHES, F_ADHES, B_PASTE, F_PASTE, B_SILKS, F_SILKS, B_MASK, F_MASK, DWGS_USER, CMTS_USER, ECO1_USER, ECO2_USER];
     layers.extend((0..45).map(|i| PcbLayerId(USER_1.0 + 2 * i)));
@@ -108,7 +106,6 @@ impl BoardAdapter {
         self.connectivity.flash_layer(&self.board, ItemRef::Track(index as u32), layer)
     }
 
-    /// `PCB_TRACK::TransformShapeToPolygon` and `PCB_VIA::TransformShapeToPolygon`.
     fn track_to_polygon(&self, track: &BoardTrack, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32) {
         let max_error = self.max_error();
         match track {
@@ -128,7 +125,6 @@ impl BoardAdapter {
         }
     }
 
-    /// `transformFPShapesToPolySet`.
     fn transform_fp_shapes_to_poly_set(&self, footprint: &Footprint, layer: PcbLayerId, buffer: &mut ShapePolySet) -> Result<(), ViewerError> {
         let max_error = self.max_error();
         for item in &footprint.drawings {
@@ -167,7 +163,6 @@ impl BoardAdapter {
         Ok(())
     }
 
-    /// `transformFPTextToPolySet`.
     fn transform_fp_text_to_poly_set(
         &self,
         footprint: &Footprint,
@@ -213,7 +208,6 @@ impl BoardAdapter {
         Ok(())
     }
 
-    /// The copper, text and graphic contours of a footprint on `layer`, as `createLayers` adds them to a polygon.
     fn footprint_contours(&self, fp_index: usize, layer: PcbLayerId, flags: &LayerFlags, buffer: &mut ShapePolySet) -> Result<(), ViewerError> {
         let footprint = &self.board.footprints[fp_index];
         transform_pads_to_poly_set(&self.board, &self.connectivity, fp_index, buffer, layer, self.max_error(), ErrorLoc::Inside);
@@ -221,7 +215,6 @@ impl BoardAdapter {
         self.transform_fp_shapes_to_poly_set(footprint, layer, buffer)
     }
 
-    /// The board drawing `index` on `layer` as `createLayers` adds it to a polygon.
     fn drawing_contours(
         &self,
         item: &Drawing,
@@ -258,7 +251,6 @@ impl BoardAdapter {
         Ok(())
     }
 
-    /// The `switch` on the board drawings of `createLayers`: the 2D objects of `item` on `layer`.
     fn add_drawing(&self, item: &Drawing, container: &mut Vec<Object2d>, layer: PcbLayerId) -> Result<(), ViewerError> {
         match item {
             Drawing::Shape(shape) => self.add_shape(shape, container, layer)?,
@@ -281,7 +273,6 @@ impl BoardAdapter {
         ItemId::Drawing(index as u32).is_on_layer(&self.board, layer)
     }
 
-    /// `buildPadOutlineAsPolygon`.
     fn build_pad_outline_as_polygon(&self, pad: &Pad, layer: PcbLayerId, buffer: &mut ShapePolySet, width: i32) {
         let max_error = self.max_error();
         if pad.shape(layer) == PadShape::Circle {
@@ -295,7 +286,6 @@ impl BoardAdapter {
         }
     }
 
-    /// `BOARD_ADAPTER::createLayers`. `footprint_bbox` gives `FOOTPRINT::GetBoundingBox` for the off-board pads.
     pub fn create_layers(&mut self, footprint_bbox: &dyn Fn(usize) -> crate::geom::box2::Box2I) -> Result<(), ViewerError> {
         self.refuse_unported_holes()?;
         let mut layers = Layers::default();

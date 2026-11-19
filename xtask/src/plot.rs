@@ -23,7 +23,6 @@ pub(crate) enum Class {
     Extra,
 }
 
-/// The text without CR and without the lines that carry the date, the version or a path.
 fn normalise(text: &str, format: &str) -> String {
     let text = text.replace('\r', "");
     text.lines()
@@ -40,8 +39,6 @@ fn find_bytes(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     haystack.get(from..)?.windows(needle.len()).position(|window| window == needle).map(|at| at + from)
 }
 
-/// A PDF as text: each object in file order, with its stream inflated, the values of stream-length objects masked and the
-/// creation date masked. The cross-reference table and the trailer carry byte offsets and are dropped.
 pub(crate) fn pdf_text(bytes: &[u8]) -> String {
     let mut out = String::new();
     let mut at = 0;
@@ -79,7 +76,6 @@ pub(crate) fn pdf_text(bytes: &[u8]) -> String {
     out
 }
 
-/// The inflated streams of a PDF in file order: the page contents, the glyph procedures and the images.
 fn pdf_streams(bytes: &[u8]) -> Vec<Vec<u8>> {
     let mut streams = Vec::new();
     let mut at = 0;
@@ -92,7 +88,6 @@ fn pdf_streams(bytes: &[u8]) -> Vec<Vec<u8>> {
     streams
 }
 
-/// The lines that are not state lines, each with the colour, width and dash lines in force.
 fn lines_with_state<'a>(lines: impl Iterator<Item = &'a str>, slot: impl Fn(&str) -> Option<usize>) -> Vec<(String, String)> {
     let mut state = [""; 4];
     let mut elements = Vec::new();
@@ -111,8 +106,6 @@ fn pdf_elements(text: &str) -> Vec<(String, String)> {
     })
 }
 
-/// The SVG with each embedded PNG replaced by its size and a hash of its decoded pixels. wxImage writes other PNG bytes
-/// than Kelvin's encoder for the same pixels.
 fn svg_image_pixels(text: &str) -> String {
     const MARKER: &str = "data:image/png;base64,";
     let mut out = String::with_capacity(text.len());
@@ -140,7 +133,6 @@ fn svg_image_pixels(text: &str) -> String {
     out
 }
 
-/// The drawing elements of an SVG in file order, each with the style of the innermost group that has one.
 pub fn svg_element_list(text: &str) -> Vec<(String, String)> {
     let mut elements = Vec::new();
     let mut groups: Vec<String> = Vec::new();
@@ -178,8 +170,6 @@ fn ps_elements(text: &str) -> Vec<(String, String)> {
     })
 }
 
-/// The entities of a DXF file without their handle and owner groups, which follow the item order. An entity carries its
-/// colour in its layer, so it has no separate state.
 fn dxf_elements(text: &str) -> Vec<(String, String)> {
     let lines: Vec<&str> = text.lines().collect();
     let mut elements = Vec::new();
@@ -197,8 +187,6 @@ fn dxf_elements(text: &str) -> Vec<(String, String)> {
     elements
 }
 
-/// The drawing elements of a plot file as pairs of the state they are drawn in (colour, width, dash) and the shape,
-/// for the formats whose order the gate can ignore.
 fn elements(text: &str, format: &str) -> Option<Vec<(String, String)>> {
     match format {
         "svg" => Some(svg_element_list(text)),
@@ -209,7 +197,6 @@ fn elements(text: &str, format: &str) -> Option<Vec<(String, String)>> {
     }
 }
 
-/// The shapes, or with `styled` the state and shape pairs, sorted.
 fn sorted_elements(elements: &[(String, String)], styled: bool) -> Vec<String> {
     let mut list: Vec<String> =
         elements.iter().map(|(state, shape)| if styled { format!("{state}|{shape}") } else { shape.clone() }).collect();
@@ -217,7 +204,6 @@ fn sorted_elements(elements: &[(String, String)], styled: bool) -> Vec<String> {
     list
 }
 
-/// The largest difference between the numbers of two texts that are equal outside their numbers; `None` otherwise.
 fn numeric_difference(a: &str, b: &str) -> Option<f64> {
     let split = |text: &str| -> (String, Vec<f64>) {
         let mut skeleton = String::new();
@@ -246,7 +232,6 @@ fn numeric_difference(a: &str, b: &str) -> Option<f64> {
     (sa == sb).then(|| na.iter().zip(&nb).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max))
 }
 
-/// The elements of two sorted lists that the other list lacks, counting repeats.
 fn multiset_difference<'a>(a: &'a [String], b: &'a [String]) -> (Vec<&'a String>, Vec<&'a String>) {
     let (mut only_a, mut only_b) = (Vec::new(), Vec::new());
     let (mut i, mut j) = (0, 0);
@@ -362,7 +347,6 @@ fn variant_args(variant: &str) -> Vec<String> {
     }
 }
 
-/// `cargo xtask plot-compare [format] [variant] [filter]`: plot every corpus root that the oracle holds and compare.
 pub fn compare(args: &[&str]) -> ExitCode {
     let format = args.first().copied().unwrap_or("svg");
     let variant = args.get(1).copied().unwrap_or("default");
@@ -449,8 +433,6 @@ fn sym_variant_args(variant: &str) -> Vec<String> {
     }
 }
 
-/// `cargo xtask sym-compare [variant] [filter]`: export every corpus symbol library that the oracle holds with
-/// `sym export svg` and compare. The oracle of `<dir>/<lib>.kicad_sym` is `<ORACLE>/sym-<variant>/<dir>/<lib>`.
 pub fn sym_compare(args: &[&str]) -> ExitCode {
     let variant = args.first().copied().unwrap_or("default");
     let filter = args.get(1).copied();

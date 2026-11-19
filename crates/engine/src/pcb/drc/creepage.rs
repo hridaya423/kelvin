@@ -20,7 +20,6 @@ use super::creepage_graph::{BoardEdge, CreepageGraph, NodeType, Owner};
 use super::engine::Constraint;
 use super::provider::{item_of, DrcRun};
 
-/// `DEFAULT_LINE_WIDTH` of board_design_settings.h: the stroke of a `PCB_SHAPE` built in code.
 const DEFAULT_LINE_WIDTH_MM: f64 = 0.10;
 
 pub fn run(run: &mut DrcRun) -> bool {
@@ -33,7 +32,6 @@ pub fn run(run: &mut DrcRun) -> bool {
     true
 }
 
-/// `placeholderConstraint`: the rules for two items of no geometry on the nets and the layer.
 fn placeholder_constraint(run: &DrcRun, layer: PcbLayerId) -> Constraint {
     run.engine.eval_rules(run.board, DrcConstraintType::Creepage, None, None, layer)
 }
@@ -44,7 +42,6 @@ fn edge_shape(shape: ShapeType) -> EdaShape {
     edge
 }
 
-/// `CollectBoardEdges`.
 fn collect_board_edges(run: &DrcRun) -> Vec<BoardEdge> {
     let pcb = run.board.board;
     let mut edges = Vec::new();
@@ -102,8 +99,6 @@ fn collect_board_edges(run: &DrcRun) -> Vec<BoardEdge> {
     edges
 }
 
-/// `BOARD::GetBoardPolygonOutlines( outline, false, nullptr, false, true )`: the outline with the NPTH holes
-/// subtracted.
 fn board_outline_without_npth(run: &DrcRun) -> (bool, ShapePolySet) {
     let pcb = run.board.board;
     let mut outline = ShapePolySet::new();
@@ -124,7 +119,6 @@ fn board_outline_without_npth(run: &DrcRun) -> (bool, ShapePolySet) {
     (success, outline)
 }
 
-/// `NETINFO_ITEM::GetBoundingBox`.
 fn net_bbox(run: &DrcRun, net: i32) -> Box2I {
     const NET_ITEM_TYPES: [i32; 6] = [PCB_TRACE_T, PCB_ARC_T, PCB_VIA_T, PCB_ZONE_T, PCB_PAD_T, PCB_SHAPE_T];
     let mut bbox = Box2I::default();
@@ -142,8 +136,6 @@ struct PairTest<'t, 'g> {
     reported_pairs: &'t mut BTreeSet<(Owner, Owner)>,
 }
 
-/// `testCreepage( aGraph, aNetCodeA, aNetCodeB, aLayer, aMaxCreepage, aHasConditional )`: false when the graph
-/// is left as it was.
 fn test_pair(run: &mut DrcRun, t: &mut PairTest, net_code_a: i32, net_code_b: i32, layer: PcbLayerId) -> bool {
     let net_constraint = (!t.has_conditional).then(|| placeholder_constraint(run, layer));
     let target = match &net_constraint {
@@ -219,7 +211,6 @@ fn test_pair(run: &mut DrcRun, t: &mut PairTest, net_code_a: i32, net_code_b: i3
     true
 }
 
-/// `testCreepage()`.
 fn test_creepage(run: &mut DrcRun) {
     let net_codes: Vec<i32> = (0..run.board.board.nets.len() as i32).collect();
     let max_constraint =

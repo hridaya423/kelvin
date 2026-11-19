@@ -74,7 +74,6 @@ fn tool_counts(tool: &DrillTool) -> String {
 }
 
 impl GendrillWriterBase<'_> {
-    /// `CreateMapFilesSet`.
     pub fn create_map_files_set(&mut self, plot_directory: &Path, reporter: &mut Reporter) -> bool {
         let mut hole_sets = self.get_unique_layer_pairs();
         if !self.merge_pth_npth {
@@ -97,8 +96,6 @@ impl GendrillWriterBase<'_> {
         true
     }
 
-    /// `genDrillMapFile`. The hole list of the file must be built. `m_pageInfo` is never set, so the page is A4 in
-    /// landscape.
     fn gen_drill_map_file(&self, full_file_name: &Path, format: PlotFormat) -> bool {
         let mut scale = 1.0;
         let mut offset = self.offset;
@@ -237,7 +234,6 @@ impl GendrillWriterBase<'_> {
         fs::write(full_file_name, plotter.take_output()).is_ok()
     }
 
-    /// `plotDrillMarks`.
     fn plot_drill_marks(&self, plotter: &mut dyn Plotter) {
         for hole in &self.hole_list_buffer {
             plotter.set_current_line_width(get_marker_best_pen_size(hole.hole_diameter), None);

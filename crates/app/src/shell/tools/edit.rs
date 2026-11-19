@@ -17,40 +17,31 @@ use super::grid::{self, Anchor, Snapper};
 use super::select::{self, Modifiers};
 use super::{Active, editor, per_point, world};
 
-/// `selectionContains`'s `GRIP_MARGIN`, in pixels.
 const GRIP_MARGIN: f64 = 20.0;
 
 pub struct Move {
     ids: Vec<Kiid>,
     moving: HashSet<Kiid>,
     handles: Vec<Handle>,
-    /// The drag origin: the anchor of the moved items nearest the pointer at the start.
     origin: V2,
-    /// From the pointer to the drag origin. KiCad warps the pointer onto the drag origin
-    /// (`input.warp_mouse_on_move`); Rune cannot move the pointer, so the cursor keeps this offset from it.
     grip: V2,
-    /// The movement that the scene shows.
     shown: V2,
     eat_first_up: bool,
-    /// The selection was empty, and the move took the item under the pointer.
     hover: bool,
     snapper: Snapper,
     cursor: Option<(V2, Option<Anchor>)>,
 }
 
-/// `selectionContains`: whether a drag that starts at `point` grips the selection.
 pub fn grips(s: &State, point: [f32; 2]) -> bool {
     let moving: HashSet<Handle> = editor(s).moving(s).handles.into_iter().collect();
     let margin = (GRIP_MARGIN * per_point(s)).round() as i32;
     s.canvases[editor(s).canvas()].scene.hit_test(world(s, point), margin).iter().any(|(h, _)| moving.contains(h))
 }
 
-/// `zoneFilledAreaFilter`: a drag does not start on the filled area of a zone that is not selected.
 pub fn drag_candidate(s: &State, c: &select::Candidate) -> bool {
     !s.engine.as_ref().and_then(|e| e.design().board.as_ref()).is_some_and(|(_, b)| b.zones.iter().any(|z| z.uuid == c.id))
 }
 
-/// `PCB_SELECTION_TOOL::Main`: a drag that starts on an item while nothing is selected takes that item.
 pub fn hovers(s: &State, point: [f32; 2]) -> bool {
     s.shown_selection().is_empty()
         && editor(s)
@@ -60,8 +51,6 @@ pub fn hovers(s: &State, point: [f32; 2]) -> bool {
             .any(|c| drag_candidate(s, c))
 }
 
-/// Starts the move tool: `RequestSelection` takes the item under the pointer when nothing is selected, and drops what
-/// the move cannot take.
 pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
     let hover = s.shown_selection().is_empty();
     if hover {
@@ -103,7 +92,6 @@ pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
     }));
 }
 
-/// `BestDragOrigin`: the anchor of the moved items nearest the pointer, else the pointer.
 fn drag_origin(s: &State, handles: &[Handle], moving: &HashSet<Kiid>, mouse: V2) -> V2 {
     let scene = &s.canvases[editor(s).canvas()].scene;
     let Some((lo, hi)) = super::super::sheets::box_of(scene, handles) else { return mouse };
@@ -112,7 +100,6 @@ fn drag_origin(s: &State, handles: &[Handle], moving: &HashSet<Kiid>, mouse: V2)
     anchors.iter().min_by(|a, b| distance(a).total_cmp(&distance(b))).map_or(mouse, |a| a.pos)
 }
 
-/// The motion: the cursor snaps with the moved items left out of the anchors, and the items follow it.
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let Some(Active::Move(m)) = &s.tools.active else { return false };
     let at = world(s, point) + m.grip;
@@ -137,8 +124,6 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     true
 }
 
-/// A click commits; the release of the drag that started the move commits; the first release after a move started
-/// from a key is eaten, as `eatFirstMouseUp` does.
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     match d.phase {
         Phase::Down => {}
@@ -157,7 +142,6 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     }
 }
 
-/// Puts the shown items back and leaves the tool.
 pub fn cancel(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
     restore(s, &m);
@@ -174,7 +158,6 @@ fn restore(s: &mut State, m: &Move) {
     }
 }
 
-/// `aCommit->Push( _( "Move" ) )`: one `item.move` of the top-level items by the shown movement.
 fn commit(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
     restore(s, &m);
@@ -191,7 +174,6 @@ fn commit(s: &mut State) {
     }
 }
 
-/// The snap marker at the cursor.
 pub fn overlay(s: &State, m: &Move) -> Vec<El> {
     match m.cursor {
         Some((_, Some(anchor))) => vec![grid::marker(s, anchor)],

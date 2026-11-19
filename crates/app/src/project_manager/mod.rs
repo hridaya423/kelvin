@@ -19,7 +19,6 @@ use crate::shell::keymap::Action;
 pub use files::Files;
 pub use view::{identity, prompt, view};
 
-/// What the right side of the project manager shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pane {
     New,
@@ -34,7 +33,6 @@ pub struct Recent {
     pub exists: bool,
 }
 
-/// A question the manager asks before it goes on, with KiCad's wording.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Prompt {
     Locked { file: PathBuf, user: String, host: String },
@@ -43,7 +41,6 @@ pub enum Prompt {
     Failed { title: String, message: String },
 }
 
-/// A native dialog that a handler without a `Tx` asked for; `poll` shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ask {
     OpenProject,
@@ -89,8 +86,6 @@ impl Default for Manager {
     }
 }
 
-/// A headless run (`--snap`, `--script`) is tooling: it writes no lock files, no history and no backups, so that a
-/// snapshot of a reference project leaves its folder as it was.
 fn session() -> bool {
     !rune::is_headless()
 }
@@ -122,7 +117,6 @@ impl Manager {
     }
 }
 
-/// The start screen: the manager shows when no project opens.
 pub fn start(s: &mut State) {
     s.manager.load_recent();
     new::load_templates(s);
@@ -130,8 +124,6 @@ pub fn start(s: &mut State) {
     s.manager.pane = Pane::New;
 }
 
-/// The locks of the project file and of its root schematic and board, as the project manager and the two editors
-/// take them. `None` when another user holds the project's lock; the prompt then asks.
 fn claim(s: &mut State, file: &Path, override_foreign: bool) -> Option<Vec<Lockfile>> {
     if !session() {
         return Some(Vec::new());
@@ -155,7 +147,6 @@ fn claim(s: &mut State, file: &Path, override_foreign: bool) -> Option<Vec<Lockf
     Some(locks)
 }
 
-/// A project named on the command line: its locks, or the start screen with the lock question.
 pub fn claim_at_launch(s: &mut State, path: &Path) -> bool {
     let file = project_of(path);
     match claim(s, &file, false) {
@@ -180,7 +171,6 @@ fn remember(file: &Path) {
     }
 }
 
-/// `KICAD_MANAGER_FRAME::CloseProject`: the backup the settings ask for, then the locks go.
 fn close_current(s: &mut State) {
     if let Some(project) = s.manager.project().map(Path::to_path_buf)
         && session()
@@ -192,7 +182,6 @@ fn close_current(s: &mut State) {
     s.manager.files = None;
 }
 
-/// `KICAD_MANAGER_FRAME::LoadProject` in one window: the lock question, the old project closed, the new one opened.
 pub fn open(s: &mut State, path: &Path, override_foreign: bool) {
     let file = project_of(path);
     if !file.exists() {
@@ -221,7 +210,6 @@ pub fn close(s: &mut State) {
     start(s);
 }
 
-/// After a save in the editor: `TriggerBackupIfNeeded`, on its own thread because it zips the project folder.
 pub fn saved(s: &State) {
     let Some(project) = s.manager.project().map(Path::to_path_buf) else { return };
     if !session() || project.extension().is_none_or(|e| e != "kicad_pro") {
@@ -275,7 +263,6 @@ pub fn run(s: &mut State, action: Action) {
     }
 }
 
-/// `KICAD_MANAGER_CONTROL::ShowPlayer` in one window: the manager gives way to the project's editor view.
 fn show_editor(s: &mut State, action: Action, view: Action, inactive: &str) {
     if s.manager.project().is_none() {
         let title = s.keymap.binding(action).name.clone();
@@ -304,7 +291,6 @@ fn report(s: &mut State, title: &str, result: Result<serde_json::Value, kelvin_e
     }
 }
 
-/// Shows a dialog that an action asked for. True when the state changed.
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     let Some(ask) = s.manager.ask.take() else { return false };
     let project = s.manager.project().map(Path::to_path_buf);
@@ -369,7 +355,6 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-/// The states that `--scene` shows for snapshots.
 pub fn scene(s: &mut State, name: &str) {
     start(s);
     match name {

@@ -13,7 +13,6 @@ use super::text::{EdaText, HAlign};
 use super::trigo::EdaAngle;
 use super::units::{format_angle, ki_round};
 
-/// `PCB_TEXTBOX`: text in a rectangle, or in a polygon when the angle is not a multiple of 90 degrees.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextBox {
     pub shape: EdaShape,
@@ -56,8 +55,6 @@ impl TextBox {
         ki_round(self.shape.stroke.width as f64 / 2.0) + ki_round(self.text.size.y as f64 * 0.75)
     }
 
-    /// `PCB_TEXTBOX::Rotate`: a polygon whose text angle becomes a multiple of 90 degrees turns back into a
-    /// rectangle, from the corners of its bounding box (the stroke width does not count).
     pub(super) fn rotate(&mut self, centre: V2, angle: EdaAngle, max_error: i32) {
         self.shape.rotate(centre, angle, max_error);
         self.text.set_text_angle((self.text.angle + angle).normalized());
@@ -103,14 +100,12 @@ impl TextBox {
 }
 
 impl Parser<'_> {
-    /// `parsePCB_TEXTBOX` on a board: the current token is `gr_text_box`.
     pub fn parse_text_box(&mut self, frame: Option<&FpFrame>) -> Result<TextBox> {
         let mut textbox = TextBox::default();
         self.parse_text_box_content(&mut textbox, None, frame)?;
         Ok(textbox)
     }
 
-    /// `parseTextBoxContent`. A table cell passes its column and row span.
     pub(super) fn parse_text_box_content(
         &mut self,
         textbox: &mut TextBox,
@@ -221,7 +216,6 @@ impl Out<'_> {
         self.format_text_box_item(textbox, frame, None);
     }
 
-    /// `format( const PCB_TEXTBOX* )`. A table cell passes its column and row span.
     pub(super) fn format_text_box_item(&mut self, textbox: &TextBox, frame: Option<&FpFrame>, span: Option<(i32, i32)>) {
         let kind = if span.is_some() {
             "table_cell"

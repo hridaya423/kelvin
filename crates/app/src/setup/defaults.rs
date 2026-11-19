@@ -19,7 +19,6 @@ const DIM_LABEL_W: f32 = 150.0;
 const COLUMNS: [&str; 6] = ["Line Thickness", "Text Width", "Text Height", "Text Thickness", "Italic", "Keep Upright"];
 const TEXT_LENGTHS: [&str; 3] = ["text_size_h", "text_size_v", "text_thickness"];
 
-/// The dimension choices: the argument, the label, the tooltip, and the entries in `wxChoice` order.
 const CHOICES: [(&str, &str, &str, &[&str]); 4] = [
     ("dimension_units", "Units:", "Default units for dimensions (\"automatic\" to follow the chosen UI units)", &["Inches", "Mils", "Millimeters", "Automatic"]),
     ("dimension_units_format", "Units format:", "", &["1234", "1234 mm", "1234 (mm)"]),
@@ -27,7 +26,6 @@ const CHOICES: [(&str, &str, &str, &[&str]); 4] = [
     ("dimension_text_position", "Text position:", "Where to position the dimension text relative to the dimension line", &["Outside", "Inline"]),
 ];
 
-/// One row of the layer class grid. The rows without text keep their text fields unused.
 struct Class {
     line: Length,
     text: [Length; 3],
@@ -73,7 +71,6 @@ impl Draft {
         }
     }
 
-    /// `TransferDataFromWindow` of both panels: every row's message, joined as KiCad joins them, on the first bad row.
     pub fn args(&self, units: EdaUnits) -> Result<Value, (String, String)> {
         let mut out = Map::new();
         let mut errors: Vec<String> = Vec::new();
@@ -107,7 +104,6 @@ impl Draft {
         Ok(Value::Object(out))
     }
 
-    /// The thickness cells that `TransferDataFromWindow` sets to their truncated value when it refuses them.
     pub fn truncate_thickness(&mut self, units: EdaUnits) {
         let (min_width, max_width) = LINE_WIDTH_RANGE;
         let sizes = TEXT_SIZE_RANGE.0..=TEXT_SIZE_RANGE.1;

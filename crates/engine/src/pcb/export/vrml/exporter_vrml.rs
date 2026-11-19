@@ -38,7 +38,6 @@ const PLATE_OFFSET: f64 = 0.005;
 const MM_PER_IU: f64 = 1.0 / 1e6;
 const PRECISION: usize = 6;
 
-/// `VRML_COLOR_INDEX`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VrmlColorIndex {
     Pcb,
@@ -50,7 +49,6 @@ pub enum VrmlColorIndex {
     BotSilk,
 }
 
-/// `VRML_COLOR`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VrmlColor {
     pub diffuse: [f32; 3],
@@ -61,7 +59,6 @@ pub struct VrmlColor {
     pub shiny: f32,
 }
 
-/// The board layer of one shell or plane of the scene.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum SceneLayer {
     Board,
@@ -76,8 +73,6 @@ pub enum SceneLayer {
     BottomSilk,
 }
 
-/// The exported board: the scene graph, the layer that each child transform of its top node shows, and the board
-/// point in mm at the scene origin.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct BoardScene {
     pub scene: Scene,
@@ -85,7 +80,6 @@ pub struct BoardScene {
     pub origin_mm: (f64, f64),
 }
 
-/// The options of `EXPORTER_PCB_VRML::ExportVRML_File` that the board part uses.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VrmlOptions {
     pub mm_to_wrml_unit: f64,
@@ -93,8 +87,6 @@ pub struct VrmlOptions {
     pub y_ref: f64,
 }
 
-/// The footprint models of `ExportVRML_File`: how their files are found, which footprints give them, and the model
-/// directory of the linked-file output (`m_Subdir3DFpModels`, absolute).
 pub struct ModelOptions {
     pub resolver: FilenameResolver,
     pub footprint_libraries: Vec<(String, PathBuf)>,
@@ -193,7 +185,6 @@ fn to_vrml_color(color: &Color4d, specular: f64, ambient: f64, shiny: f64) -> Vr
     }
 }
 
-/// The colours that the `EXPORTER_PCB_VRML` constructor takes from the stackup, in `VRML_COLOR_INDEX` order.
 pub fn vrml_colors(board: &Board) -> [VrmlColor; 7] {
     let mut top_silk = Color4d::new(0.94, 0.94, 0.94, 1.0);
     let mut bot_silk = top_silk.clone();
@@ -251,7 +242,6 @@ pub fn vrml_colors(board: &Board) -> [VrmlColor; 7] {
     ]
 }
 
-/// `EXPORTER_PCB_VRML` for the default output: the board, its layers and holes in one scene graph.
 pub struct ExporterPcbVrml<'a> {
     board: &'a Board,
     connectivity: &'a ConnectivityData,
@@ -315,7 +305,6 @@ impl<'a> ExporterPcbVrml<'a> {
         }
     }
 
-    /// The exporter with the footprint models of `ExportVrmlFootprint`.
     pub fn with_models(mut self, models: &'a ModelOptions) -> ExporterPcbVrml<'a> {
         self.models = Some(models);
         self
@@ -329,7 +318,6 @@ impl<'a> ExporterPcbVrml<'a> {
         self.layer_z[layer.0 as usize] = z;
     }
 
-    /// `SetOffset`.
     fn set_offset(&mut self, x: f64, y: f64) {
         self.tx = x;
         self.ty = -y;
@@ -350,7 +338,6 @@ impl<'a> ExporterPcbVrml<'a> {
         }
     }
 
-    /// `ComputeLayer3D_Zpos`.
     fn compute_layer_3d_zpos(&mut self) {
         let copper_layers = self.board.copper_layer_count;
         self.brd_thickness = f64::from(self.board.design.board_thickness) * self.board_to_vrml_scale;
@@ -387,7 +374,6 @@ impl<'a> ExporterPcbVrml<'a> {
         }
     }
 
-    /// `ExportVrmlBoard`.
     fn export_vrml_board(&mut self, reporter: &mut Reporter) {
         let (ok, outlines) = board_polygon_outlines(self.board, true);
         if !ok {
@@ -421,7 +407,6 @@ impl<'a> ExporterPcbVrml<'a> {
         Ok(outlines)
     }
 
-    /// `ExportVrmlSolderMask`: the board outline less the mask openings.
     fn export_vrml_solder_mask(&mut self) -> Result<(), ExportError> {
         for (pcb_layer, top) in [(F_MASK, true), (B_MASK, false)] {
             let holes = self.layer_contours(pcb_layer)?;
@@ -435,7 +420,6 @@ impl<'a> ExporterPcbVrml<'a> {
         Ok(())
     }
 
-    /// `ExportStandardLayers`: the copper, silkscreen and paste layers clipped to the board outline.
     fn export_standard_layers(&mut self) -> Result<(), ExportError> {
         for pcb_layer in [F_CU, B_CU, F_SILKS, B_SILKS, F_PASTE, B_PASTE] {
             let mut outlines = self.layer_contours(pcb_layer)?;
@@ -459,12 +443,10 @@ impl<'a> ExporterPcbVrml<'a> {
         }
     }
 
-    /// The arc error of the hole circles: the linked-file output is 2.54 times smaller.
     fn max_error_mm(&self) -> f64 {
         if self.inline.is_some() { ERR_APPROX_MAX_MM / 2.54 } else { ERR_APPROX_MAX_MM }
     }
 
-    /// `ExportVrmlViaHoles`.
     fn export_vrml_via_holes(&mut self) {
         for track in &self.board.tracks {
             let BoardTrack::Via(via) = track else { continue };
@@ -491,7 +473,6 @@ impl<'a> ExporterPcbVrml<'a> {
         }
     }
 
-    /// `ExportVrmlPadHole`.
     fn export_vrml_pad_hole(&mut self, pad: &Pad) {
         let drill = &pad.padstack.drill;
         let hole_drill_w = f64::from(drill.size.x) * self.board_to_vrml_scale / 2.0;
@@ -526,7 +507,6 @@ impl<'a> ExporterPcbVrml<'a> {
         self.plated_holes.reset_arc_params();
     }
 
-    /// `ExportVrmlFootprint`: the pad holes, then each shown model of the footprint.
     fn export_vrml_footprint(&mut self, footprint: &Footprint) {
         for pad in &footprint.pads {
             self.export_vrml_pad_hole(pad);
@@ -572,8 +552,6 @@ impl<'a> ExporterPcbVrml<'a> {
         }
     }
 
-    /// `S3D_CACHE::Load`: one scene graph per resolved file, with the parent swaps of its cache file write, put in the
-    /// output scene at its first load. KiCad's substitution of a STEP model for a missing VRML file is not ported.
     fn load_model(&mut self, models: &ModelOptions, file_name: &str, base_path: &str) -> Option<usize> {
         let full = models.resolver.resolve_path(file_name, base_path)?;
         if let Some(&cached) = self.model_cache.get(&full) {
@@ -587,8 +565,6 @@ impl<'a> ExporterPcbVrml<'a> {
         top
     }
 
-    /// The linked-file branch of `ExportVrmlFootprint`: the model file goes to the model directory, and the board
-    /// file gets a transform with an `Inline` node that names it.
     fn write_linked_model(&mut self, models: &ModelOptions, model: &Model3d, base_path: &str, rot: [f64; 4], trans: [f64; 3]) {
         let Some(src) = models.resolver.resolve_path(&model.filename, base_path) else { return };
         let name = src.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
@@ -622,7 +598,6 @@ impl<'a> ExporterPcbVrml<'a> {
         out.push_str("  }\n");
     }
 
-    /// `getSGColor`: one appearance for each colour, owned by the first shape that uses it.
     fn sg_color(&mut self, color: VrmlColorIndex) -> Link {
         let index = color as usize;
         if let Some(a) = self.sg_material[index] {
@@ -668,7 +643,6 @@ impl<'a> ExporterPcbVrml<'a> {
         scene.transforms[tx0].shapes.push(Link::Child(shape));
     }
 
-    /// `create_vrml_plane`.
     fn create_vrml_plane(&mut self, layer: SceneLayer, color: VrmlColorIndex, which: fn(&mut Self) -> &mut VrmlLayer, top_z: f64, top_plane: bool) {
         let holes = std::mem::take(&mut self.holes);
         let triangles = which(self).get_2d_triangles(Some(&holes), top_z, top_plane);
@@ -683,8 +657,6 @@ impl<'a> ExporterPcbVrml<'a> {
         self.new_shape(tx0, appearance, vlist, idx_plane, normals);
     }
 
-    /// `create_vrml_shell`. As in KiCad, a layer with no top and bottom triangles, such as the plated holes, gives
-    /// nothing.
     fn create_vrml_shell(
         &mut self,
         layer: SceneLayer,
@@ -723,7 +695,6 @@ impl<'a> ExporterPcbVrml<'a> {
         self.new_shape(tx0, model_color, side_coords, side_index, side_normals);
     }
 
-    /// `write_triangle_bag`: one layer as a VRML text shape, for the inline output.
     #[allow(clippy::too_many_arguments)]
     fn write_triangle_bag(
         &mut self,
@@ -781,7 +752,6 @@ impl<'a> ExporterPcbVrml<'a> {
         }
     }
 
-    /// `writeLayers`, without the file write.
     fn write_layers(&mut self) {
         let art = f64::from(mm_to_iu(ART_OFFSET / 2.0)) * self.board_to_vrml_scale;
         self.tesselate(|e| &mut e.board_3d);
@@ -817,7 +787,6 @@ impl<'a> ExporterPcbVrml<'a> {
         self.holes = holes;
     }
 
-    /// The body of `ExportVRML_File`, with board coordinates in units of `unit_mm` mm.
     fn export_layers(&mut self, options: &VrmlOptions, unit_mm: f64, reporter: &mut Reporter) -> Result<(), ExportError> {
         if !(0.001..=10.0).contains(&options.mm_to_wrml_unit) {
             return Err(ExportError { message: "WorldScale out of range (valid range is 0.001 to 10.0)".into() });
@@ -836,8 +805,6 @@ impl<'a> ExporterPcbVrml<'a> {
         Ok(())
     }
 
-    /// `ExportVRML_File` without footprint models: the scene of the board, in mm, with its top node scaled to the
-    /// output unit and the board centred on (`x_ref`, `y_ref`) mm.
     pub fn export(mut self, options: &VrmlOptions, reporter: &mut Reporter) -> Result<BoardScene, ExportError> {
         let world_scale = options.mm_to_wrml_unit * 2.54;
         self.output.scene.transforms.push(Transform { scale: [world_scale; 3], ..Transform::default() });
@@ -846,8 +813,6 @@ impl<'a> ExporterPcbVrml<'a> {
         Ok(self.output)
     }
 
-    /// `ExportVRML_File` with `aExport3DFiles` (`--models-dir`) and without footprint models: the text that
-    /// `ExportFp3DModelsAsLinkedFile` writes to `file_name`, with board coordinates in 0.1 inch.
     pub fn export_inline(mut self, options: &VrmlOptions, file_name: &str, reporter: &mut Reporter) -> Result<String, ExportError> {
         self.inline = Some(String::new());
         self.export_layers(options, 2.54, reporter)?;

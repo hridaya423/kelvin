@@ -1,7 +1,3 @@
-// The schematic gate of the EasyEDA plugins. `kicad-cli` imports no EasyEDA schematic, so each import is checked by
-// Kelvin's re-save, by the item counts of its source, and by a `kicad-cli sch upgrade` re-save. The board importers
-// use the shared gate, `cargo xtask import-compare`.
-
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,7 +18,6 @@ fn kicad_cli() -> String {
     env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml")
 }
 
-/// The files of the corpus that a board importer may read.
 fn corpus() -> Vec<PathBuf> {
     let mut files = Vec::new();
     for dir in CORPUS_DIRS {
@@ -59,7 +54,6 @@ pub fn run(args: &[&str]) -> ExitCode {
     }
 }
 
-/// The item counts that the source shapes give: symbols, labels, wires, junctions, no-connects, texts, rectangles.
 type ItemCounts = [usize; 7];
 
 fn source_counts(file: &Path) -> Result<ItemCounts, String> {
@@ -114,7 +108,6 @@ fn screen_counts(screen: &kelvin_engine::sch::Screen) -> ItemCounts {
     counts
 }
 
-/// The first line where two texts differ, with its number.
 pub(crate) fn first_line_difference(ours: &str, theirs: &str) -> Option<(usize, String, String)> {
     let (a, b): (Vec<&str>, Vec<&str>) = (ours.lines().collect(), theirs.lines().collect());
     (0..a.len().max(b.len()))
@@ -122,11 +115,6 @@ pub(crate) fn first_line_difference(ours: &str, theirs: &str) -> Option<(usize, 
         .map(|i| (i + 1, a.get(i).unwrap_or(&"<end>").to_string(), b.get(i).unwrap_or(&"<end>").to_string()))
 }
 
-/// The schematic gate. `kicad-cli` imports no EasyEDA schematic, so each import that KiCad's `CanReadSchematicFile`
-/// accepts is checked three ways: its saved text reads back and saves byte-identical in Kelvin; its item counts equal
-/// the counts of the source shapes; and `kicad-cli sch upgrade --force` on a private copy re-saves it byte-identical.
-/// That re-save never writes the top-level `(embedded_fonts ...)`: the sheet it saves is not the schematic's first
-/// top-level sheet (`sch_io_kicad_sexpr.cpp:537`), so the line is removed from Kelvin's text first.
 fn sch_compare(filter: Option<&str>) -> ExitCode {
     use kelvin_engine::import::easyeda::sch;
     let out_dir = work_root().join("sch");

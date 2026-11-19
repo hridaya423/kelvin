@@ -70,7 +70,6 @@ pub fn calc(s: &mut State) -> &mut Calculator {
     s.calculator.as_mut().expect("the calculator view is open")
 }
 
-/// `--calculator [page]` opens the calculator, on its own when no project is named.
 pub fn from_args(args: &[String]) -> (Option<Calculator>, Option<PathBuf>) {
     let flag = args.iter().position(|a| a == "--calculator");
     let page = flag.and_then(|i| args.get(i + 1)).filter(|a| panels::all().any(|p| p.slug == a.as_str()));

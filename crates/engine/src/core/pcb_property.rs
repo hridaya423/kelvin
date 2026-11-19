@@ -37,14 +37,8 @@ pub(super) const LOCK: CommandDef = CommandDef {
     run: item_lock,
 };
 
-/// Partial registry setters whose missing part is a check or a lookup that a commit does: the net lookup and the
-/// connectivity update, and validators of design rules that the board does not hold here.
 const ACCEPTED: &[&str] = &["Net", "Diameter", "Layer Top", "Layer Bottom", "Locked", "Knockout"];
 
-/// Whether the edit of a partial registry setter is complete for this item kind, here, in `complete`, in
-/// `set_members_layer`, or in `lock_item`: a position of any item but a tuning pattern or a group, the orientation of a
-/// footprint, and the layer of an item whose `SetLayer` is `BOARD_ITEM::SetLayer`, `PCB_SHAPE::SetLayer`,
-/// `FOOTPRINT::SetLayerAndFlip`, or `PCB_TUNING_PATTERN::SetLayer`.
 pub(super) fn completed(kind: Kind, name: &str) -> bool {
     match name {
         "Position X" | "Position Y" => !matches!(kind, Kind::TuningPattern | Kind::PcbGroup),
@@ -113,7 +107,6 @@ fn child_view(footprint: &mut Footprint, id: Kiid) -> Option<ItemMut<'_>> {
     footprint.drawings.iter_mut().find_map(|drawing| drawing_view(drawing, id))
 }
 
-/// The registry's view of `id` inside the top-level `item`, and whether it is a footprint child.
 fn view(item: &mut BoardItem, id: Kiid) -> Option<(ItemMut<'_>, bool)> {
     if item.as_ref().uuid() == id {
         return Some((board_view(item), false));
@@ -125,7 +118,6 @@ fn view(item: &mut BoardItem, id: Kiid) -> Option<(ItemMut<'_>, bool)> {
     }
 }
 
-/// The top-level board item that is `id` or holds it.
 fn owner(design: &super::design::Design, id: Kiid) -> Result<Kiid, CommandError> {
     if let Some((doc, _)) = design.find(id).first() {
         return match doc {
@@ -160,7 +152,6 @@ fn context(board: &Board, in_footprint: bool) -> Cx<'_> {
     }
 }
 
-/// The property as `set` resolves it: the first of that name that the item offers.
 fn listed(cx: &Cx, item: &ItemRef, name: &str) -> Option<Listed> {
     properties::available(cx, item).into_iter().find(|listed| listed.prop.name.eq_ignore_ascii_case(name))
 }
@@ -248,7 +239,6 @@ fn value_to_json(board: &Board, kind: ValueKind, value: &Value) -> Json {
     }
 }
 
-/// Why `set_property` refuses the property, if it does.
 fn unported(cx: &Cx, item: &ItemRef, listed: &Listed) -> Option<String> {
     let accessor = properties::core::accessor_of(listed)?;
     let name = listed.prop.name;
@@ -258,7 +248,6 @@ fn unported(cx: &Cx, item: &ItemRef, listed: &Listed) -> Option<String> {
     (!accessor.incomplete.is_empty() && !completed(item.kind(), name)).then(|| format!("{name} is not fully ported: {}", accessor.incomplete))
 }
 
-/// `SetPosition` of a shape, a text box or a table: a move of the whole item.
 fn move_drawing(drawing: &mut Drawing, delta: impl Fn(V2) -> V2) -> bool {
     if !matches!(drawing, Drawing::Shape(_) | Drawing::TextBox(_) | Drawing::Table(_)) {
         return false;
@@ -271,9 +260,6 @@ fn move_drawing(drawing: &mut Drawing, delta: impl Fn(V2) -> V2) -> bool {
     true
 }
 
-/// The edit that the registry's setter leaves out, on the owner of the item: `SetPosition` as a move of every child,
-/// a pad's position as a move of its footprint, `FOOTPRINT::SetOrientation` with every child, and `SetLayerAndFlip`.
-/// False when the registry's own edit is the whole edit.
 fn complete(owner: &mut BoardItem, id: Kiid, name: &str, value: &Value, context: &FlipContext) -> bool {
     let is_footprint = matches!(owner, BoardItem::Footprint(footprint) if footprint.uuid == id);
     match name {
@@ -312,8 +298,6 @@ fn complete(owner: &mut BoardItem, id: Kiid, name: &str, value: &Value, context:
     }
 }
 
-/// Whether `item.set` of the property `name` on board item `id` takes `set_property`: the registry's setter is partial
-/// and `complete` finishes it.
 pub(super) fn completes(design: &super::design::Design, id: Kiid, name: &str) -> bool {
     let Ok(mut owner) = owner(design, id).and_then(|owner_id| top_item(design, owner_id)) else { return false };
     let Some((item, in_footprint)) = view(&mut owner, id) else { return false };
@@ -324,7 +308,6 @@ pub(super) fn completes(design: &super::design::Design, id: Kiid, name: &str) ->
     })
 }
 
-/// The registry's setter of the property `name` of `id` with the value as JSON, and the edit that it leaves out.
 pub(super) fn set_property(commit: &mut Commit, flip_context: &FlipContext, id: Kiid, name: &str, json: &Json) -> Result<(), CommandError> {
     let refuse = |reason: String| CommandError::argument("name", reason);
     let design = commit.design();
@@ -356,8 +339,6 @@ pub(super) fn set_property(commit: &mut Commit, flip_context: &FlipContext, id: 
     Ok(())
 }
 
-/// The member loop of `PCB_TUNING_PATTERN::SetLayer`: `PCB_TRACK::SetLayer` of each member track, and
-/// `PCB_VIA::SetLayer`, which sets the drill's start layer.
 fn set_members_layer(commit: &mut Commit, members: &[Kiid], layer: PcbLayerId) -> Result<(), CommandError> {
     let on_board: Vec<Kiid> = members.iter().copied().filter(|&member| commit.design().locate(DocId::Board, member).is_some()).collect();
     for member in on_board {
@@ -370,7 +351,6 @@ fn set_members_layer(commit: &mut Commit, members: &[Kiid], layer: PcbLayerId) -
     Ok(())
 }
 
-/// The keyword of the child `id` in the board file: a graphic of a footprint is an `fp_` item.
 fn child_kind(owner: &BoardItem, id: Kiid) -> &'static str {
     let BoardItem::Footprint(footprint) = owner else { return "table_cell" };
     if footprint.fields.iter().any(|field| field.text.uuid == id) {
@@ -402,12 +382,10 @@ fn child_kind(owner: &BoardItem, id: Kiid) -> &'static str {
     }
 }
 
-/// The keyword in the board file of `id`, a footprint child or a table cell of the board.
 pub(super) fn child_kind_of(design: &super::design::Design, id: Kiid) -> Result<&'static str, CommandError> {
     Ok(child_kind(&top_item(design, owner(design, id)?)?, id))
 }
 
-/// The registry's getter of the property `name` of `id`, as JSON.
 pub(super) fn get_property(design: &super::design::Design, id: Kiid, name: &str) -> Result<Json, CommandError> {
     let mut owner = top_item(design, owner(design, id)?)?;
     let (item, in_footprint) = view(&mut owner, id).ok_or(CommandError::UnknownItem(id))?;
@@ -418,8 +396,6 @@ pub(super) fn get_property(design: &super::design::Design, id: Kiid, name: &str)
     Ok(value_to_json(design.pcb(), listed.prop.kind, &value))
 }
 
-/// `BOARD_ITEM::IsLocked`: an item in a locked group is locked; otherwise its own lock, read through the registry,
-/// where an item kind without a lock reads as unlocked. `FOOTPRINT::IsLocked` reads the footprint's own lock only.
 pub(super) fn is_locked(design: &super::design::Design, id: Kiid) -> Result<bool, CommandError> {
     let footprint = design.pcb().footprints.iter().any(|footprint| footprint.uuid == id);
     if !footprint
@@ -434,8 +410,6 @@ pub(super) fn is_locked(design: &super::design::Design, id: Kiid) -> Result<bool
     Ok(matches!(properties::get(&cx, &item.as_ref(), "Locked"), Ok(Value::Bool(true))))
 }
 
-/// `SetLocked` through the registry, for an item kind that has a lock, with `PCB_GROUP::SetLocked` for a group of
-/// footprint children.
 fn set_locked(board: &Board, owner: &mut BoardItem, id: Kiid, lock: bool) -> Result<(), CommandError> {
     let (mut item, in_footprint) = view(owner, id).ok_or(CommandError::UnknownItem(id))?;
     let cx = context(board, in_footprint);
@@ -451,8 +425,6 @@ fn set_locked(board: &Board, owner: &mut BoardItem, id: Kiid, lock: bool) -> Res
     Ok(())
 }
 
-/// `BOARD_ITEM::SetLocked` as one change of the commit, with `PCB_GROUP::SetLocked`, which locks the members of a
-/// group or a tuning pattern too.
 fn lock_item(commit: &mut Commit, id: Kiid, lock: bool) -> Result<(), CommandError> {
     let design = commit.design();
     let board = design.pcb();
@@ -469,7 +441,6 @@ fn lock_item(commit: &mut Commit, id: Kiid, lock: bool) -> Result<(), CommandErr
     Ok(())
 }
 
-/// `BOARD_EDITOR_CONTROL::modifyLockSelected`.
 fn item_lock(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let ids = args.ids("ids");
     let lock = match args.text("mode") {

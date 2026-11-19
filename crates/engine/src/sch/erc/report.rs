@@ -19,7 +19,6 @@ use super::label_text::LabelText;
 use super::item::{ErcCode, ErcItem, ItemRef, Marker, Part, RPT_SEVERITY_IGNORE, severity_name};
 use super::settings::ErcSettings;
 
-/// `SCH_MARKER::SerializeToString`, the key of an exclusion.
 pub fn serialize(netlist: &Netlist, marker: &Marker) -> String {
     let design = netlist.design;
     let item = &marker.item;
@@ -52,8 +51,6 @@ pub fn serialize(netlist: &Netlist, marker: &Marker) -> String {
     )
 }
 
-/// `EDA_ITEM::m_Uuid` of an item or a part of it. Fields have no stored identifier: KiCad makes a new one at every
-/// load.
 pub fn item_uuid(netlist: &Netlist, item: ItemRef) -> Kiid {
     let screen = netlist.design.screen(item.screen);
     match (&screen.items[item.index], item.part) {
@@ -64,8 +61,6 @@ pub fn item_uuid(netlist: &Netlist, item: ItemRef) -> Kiid {
     }
 }
 
-/// `SCH_SHEET_LIST::FillItemMap`: each identifier names the last item or child that has it, in the order of the
-/// hierarchy. Two sheet files can hold the same identifier, and the report then shows the item of the later sheet.
 pub(super) fn item_map(netlist: &Netlist) -> HashMap<Kiid, ItemRef> {
     let mut map = HashMap::new();
     for &sheet in &netlist.loaded.hierarchy {
@@ -92,10 +87,6 @@ pub(super) fn mapped(netlist: &Netlist, map: &HashMap<Kiid, ItemRef>, part: Item
     }
 }
 
-/// The matching part of `SCHEMATIC::ResolveERCExclusions`: each exclusion marks the first marker with its key, in the
-/// order of the hierarchy.
-/// The rest of `SCHEMATIC::ResolveERCExclusions` with `ResolveERCExclusionsPostUpdate`: each exclusion that no marker
-/// has as its key becomes an excluded marker, on the screen of its main item or else on the root screen.
 pub fn unmatched_exclusion_markers(netlist: &Netlist, markers: &[Marker], settings: &ErcSettings) -> Vec<Marker> {
     let mut exclusions = settings.exclusions.clone();
     for &sheet in &netlist.loaded.hierarchy {
@@ -115,7 +106,6 @@ pub fn unmatched_exclusion_markers(netlist: &Netlist, markers: &[Marker], settin
         .collect()
 }
 
-/// `(int) strtol( text, nullptr, 10 )`.
 fn strtol(text: &str) -> i32 {
     let text = text.trim_start();
     let sign = usize::from(text.starts_with(['-', '+']));
@@ -123,8 +113,6 @@ fn strtol(text: &str) -> i32 {
     text[..sign + digits].parse::<i64>().map_or(0, |value| value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
 }
 
-/// `SCH_SHEET_LIST::ResolveItem`: the sheet and the item or child with an identifier. Fields have no stored
-/// identifier, so none matches.
 fn resolve_item(netlist: &Netlist, uuid: Kiid) -> Option<(usize, ItemRef)> {
     netlist.loaded.hierarchy.iter().find_map(|&sheet| {
         let screen = netlist.design.sheets[sheet].screen;
@@ -143,8 +131,6 @@ fn resolve_item(netlist: &Netlist, uuid: Kiid) -> Option<(usize, ItemRef)> {
     })
 }
 
-/// `SCH_MARKER::DeserializeFromString` for an exclusion of the current format. A generic or unresolved-variable
-/// exclusion with a text names a field through its parent; no corpus project has one, and it makes no marker here.
 fn deserialize(netlist: &Netlist, data: &str) -> Option<Marker> {
     let props: Vec<&str> = data.split('|').collect();
     if props.len() != 8 {
@@ -196,7 +182,6 @@ pub fn resolve_exclusions(netlist: &Netlist, markers: &mut [Marker], settings: &
     }
 }
 
-/// `SCH_SHEET_LIST BuildUnorderedSheetList()`: the sheets in the order of the tree, children by position.
 pub fn unordered_sheets(netlist: &Netlist) -> Vec<usize> {
     let design = netlist.design;
     let key = |sheet: usize| {
@@ -216,13 +201,10 @@ pub fn unordered_sheets(netlist: &Netlist) -> Vec<usize> {
     sheets
 }
 
-/// The severity of a marker: `SCH_MARKER::GetSeverity`.
 pub fn marker_severity(settings: &ErcSettings, marker: &Marker) -> i32 {
     if marker.excluded { RPT_SEVERITY_EXCLUSION } else { settings.severity(marker.item.code) }
 }
 
-/// `SHEETLIST_ERC_ITEMS_PROVIDER::SetSeverities`: the markers in the order the reports list them, as indices into
-/// `markers`, with their counts of errors, warnings and exclusions.
 pub fn provider(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker], severities: i32) -> (Vec<usize>, [usize; 3]) {
     let design = netlist.design;
     let keys: Vec<String> = markers.iter().map(|m| serialize(netlist, m)).collect();
@@ -316,7 +298,6 @@ struct Position {
     y: f64,
 }
 
-/// `formatSeverities` of common/widgets/report_severity.cpp.
 fn format_severities(severities: i32) -> String {
     let names: Vec<&str> = [(RPT_SEVERITY_ERROR, "Errors"), (RPT_SEVERITY_WARNING, "Warnings"), (RPT_SEVERITY_EXCLUSION, "Exclusions")]
         .into_iter()
@@ -326,7 +307,6 @@ fn format_severities(severities: i32) -> String {
     if names.is_empty() { "None".to_string() } else { names.join(", ") }
 }
 
-/// `ERC_REPORT::GetTextReport` with `RC_ITEM::ShowReport` for each violation.
 pub fn text_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker], severities: i32, units: Units) -> String {
     let design = netlist.design;
     let (filtered, _) = provider(netlist, settings, markers, severities);
@@ -378,8 +358,6 @@ pub fn text_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
     text
 }
 
-/// The markers of each sheet of the JSON report, in `SHEETLIST_ERC_ITEMS_PROVIDER`'s order: `ERC_REPORT::GetJsonReport`
-/// puts a marker under the sheet of its main item, or under the root sheet when the item has none.
 pub fn report_sheets(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker], severities: i32) -> Vec<(usize, Vec<usize>)> {
     let (filtered, _) = provider(netlist, settings, markers, severities);
     let hierarchy = &netlist.loaded.hierarchy;
@@ -389,7 +367,6 @@ pub fn report_sheets(netlist: &Netlist, settings: &ErcSettings, markers: &[Marke
         .collect()
 }
 
-/// `ERC_REPORT::WriteJsonReport`, as `nlohmann::json` prints it with an indent of 4.
 pub fn json_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker], severities: i32, units: Units) -> String {
     let design = netlist.design;
     let hierarchy: Vec<usize> = netlist.loaded.hierarchy.clone();

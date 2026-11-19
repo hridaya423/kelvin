@@ -82,7 +82,6 @@ impl fmt::Display for LibraryError {
 
 impl std::error::Error for LibraryError {}
 
-/// A file's size and change time, the data by which a cached library knows that its file changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileStamp {
     pub modified: Option<std::time::SystemTime>,
@@ -97,7 +96,6 @@ impl FileStamp {
     }
 }
 
-/// Splits `Nickname:Name`. The name may not contain a colon of its own, as `LIB_ID::Parse` reads it.
 pub fn split_lib_id(id: &str) -> Result<(&str, &str), LibraryError> {
     match id.split_once(':') {
         Some((nickname, name)) if !nickname.is_empty() && !name.is_empty() => Ok((nickname, name)),

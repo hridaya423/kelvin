@@ -18,7 +18,6 @@ use super::super::pcb_item::{BoardItem, move_item};
 use super::super::pcb_transform::{FlipContext, flip_item, keep_upright, set_footprint_orientation};
 use super::similarity::{drawing_similarity, field_similarity, group_similarity, match_by_similarity, pad_similarity, point_similarity, zone_similarity};
 
-/// `FOOTPRINT::FixUpPadsForBoard`: with the inner layers expanded, a plated pad gets every copper layer of the board.
 pub(super) fn fix_up_pads_for_board(footprint: &mut Footprint, board: &Board) {
     if footprint.stackup_mode != StackupMode::ExpandInnerLayers {
         return;
@@ -31,8 +30,6 @@ pub(super) fn fix_up_pads_for_board(footprint: &mut Footprint, board: &Board) {
     }
 }
 
-/// `processTextItem` with every reset flag set, and the content reset unless `copy_content`: the text turns upright
-/// and takes the old text's lock and identifier.
 fn process_text_item(source: &Text, dest: &mut Text, copy_content: bool) {
     if copy_content {
         dest.base.text = source.base.text.clone();
@@ -42,8 +39,6 @@ fn process_text_item(source: &Text, dest: &mut Text, copy_content: bool) {
     dest.uuid = source.uuid;
 }
 
-/// `PCB_EDIT_FRAME::ExchangeFootprint( aExisting, aNew, aCommit )` with `deleteExtraTexts` and every reset flag set,
-/// as the netlist updater calls it. Returns the footprint that takes the place of `existing` in the board.
 pub(super) fn exchange_footprint(board: &Board, existing: &Footprint, new: Footprint) -> Footprint {
     let context = FlipContext::new(board);
     let mut item = BoardItem::Footprint(new);

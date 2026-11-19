@@ -15,10 +15,8 @@ use super::super::commit::Commit;
 use super::super::CommandError;
 use super::{DESIGN_SETTINGS, mm};
 
-/// `GetTeardropTargetCanonicalName` in `TARGET_TD` order, with the argument name of each.
 pub const TEARDROP_TARGETS: [(&str, &str); 3] = [("round", "td_round_shape"), ("rect", "td_rect_shape"), ("track", "td_track_end")];
 
-/// The fields of one `TEARDROP_PARAMETERS`, with the constructor's values.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Teardrop {
     enabled: bool,
@@ -48,7 +46,6 @@ impl Default for Teardrop {
     }
 }
 
-/// `TEARDROP_PARAMETERS_LIST`: the targets and the parameters of each target.
 struct Teardrops {
     options: [(&'static str, bool); 5],
     targets: [Teardrop; 3],
@@ -58,7 +55,6 @@ fn iu_of(value: &Value) -> Option<i64> {
     value.as_f64().map(|mm| i64::from(mm_to_iu(mm)))
 }
 
-/// The two parameters as the loader reads them, from the constructor's values.
 fn load_teardrops(file: &ProjectFile) -> Teardrops {
     let mut list = Teardrops {
         options: [("td_onvia", true), ("td_onpthpad", true), ("td_onsmdpad", true), ("td_ontrackend", false), ("td_onroundshapesonly", false)],
@@ -121,7 +117,6 @@ fn load_teardrops(file: &ProjectFile) -> Teardrops {
     list
 }
 
-/// The Teardrops page: one object per target. The track target has no zone connection field.
 pub fn read_teardrops(file: &ProjectFile) -> Value {
     let list = load_teardrops(file);
     let mut out = Map::new();
@@ -239,12 +234,9 @@ fn teardrops_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     })
 }
 
-/// The kinds of `tuning_pattern_settings` with their argument names and the spacing that the `BOARD_DESIGN_SETTINGS`
-/// constructor gives each (`DEFAULT_MEANDER_SPACING`, `DEFAULT_DP_MEANDER_SPACING`).
 pub const TUNING_KINDS: [(&str, &str, i64); 3] =
     [("single_track", "single_track_defaults", 600_000), ("diff_pair", "diff_pair_defaults", 1_000_000), ("diff_pair_skew", "diff_pair_skew_defaults", 600_000)];
 
-/// The fields of `PNS::MEANDER_SETTINGS` that the page shows, with the constructor's values.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Meander {
     min_amplitude: i64,
@@ -290,7 +282,6 @@ fn load_tuning(file: &ProjectFile) -> [Meander; 3] {
     })
 }
 
-/// The Length-tuning Patterns page: one object per kind of tuning.
 pub fn read_tuning(file: &ProjectFile) -> Value {
     let kinds = load_tuning(file);
     let out: Map<String, Value> = TUNING_KINDS
@@ -374,7 +365,6 @@ fn tuning_patterns_set(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     })
 }
 
-/// The flags of the Formatting page: the argument name and the key under `board.design_settings.defaults`.
 pub const STYLE_FLAGS: [(&str, &str); 5] = [
     ("style_fp_fields", "apply_defaults_to_fp_fields"),
     ("style_fp_text", "apply_defaults_to_fp_text"),
@@ -383,8 +373,6 @@ pub const STYLE_FLAGS: [(&str, &str); 5] = [
     ("style_fp_barcodes", "apply_defaults_to_fp_barcodes"),
 ];
 
-/// The Formatting page of Board Setup: the dashed line ratios of the board's plot parameters and the footprint style
-/// flags of the project.
 pub fn read_formatting(file: &ProjectFile, board: Option<&Board>) -> Value {
     let fallback = Board::default();
     let plot = &board.unwrap_or(&fallback).plot_params;
@@ -441,7 +429,6 @@ fn formatting_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     })
 }
 
-/// The Solder Mask/Paste page. The clearance to copper is a project value; the others are in the board file.
 pub fn read_mask_paste(file: &ProjectFile, board: Option<&Board>) -> Value {
     let fallback = Board::default();
     let board = board.unwrap_or(&fallback);

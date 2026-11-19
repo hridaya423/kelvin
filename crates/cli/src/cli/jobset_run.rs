@@ -18,7 +18,6 @@ use crate::cli::{Outcome, run_job};
 
 const OUTPUT_TMP_PATH_VAR_NAME: &str = "JOBSET_OUTPUT_WORK_PATH";
 
-/// `wxFileName::Normalize` of a path: absolute, without `.` and `..`, with native separators.
 fn normalize(path: &Path) -> PathBuf {
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let mut result = PathBuf::new();
@@ -39,11 +38,9 @@ struct Runner<'a> {
     variables: BTreeMap<String, String>,
     bail: bool,
     out: &'a mut Outcome,
-    /// The schematic plots that ran on the schematic that this run keeps loaded.
     schematic_plots: Vec<SchPlotLevel>,
 }
 
-/// `JOBS_OUTPUT_HANDLER::ResolveOutputPath`: `ResolveProjectPath` of the path.
 fn resolve_project_path(path: &str, project: &Path, variables: &BTreeMap<String, String>) -> String {
     let expanded = expand_path_variables(&path.replace('\\', "/"), variables);
     if expanded.is_empty() || expanded.starts_with("${") {

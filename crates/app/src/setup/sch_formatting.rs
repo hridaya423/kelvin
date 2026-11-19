@@ -51,7 +51,6 @@ fn draft(s: &mut State) -> &mut Draft {
     }
 }
 
-/// `SetStringSelection`: a range outside the list leaves Auto chosen.
 fn range_index(list: &[&str], value: &Value) -> usize {
     value.as_str().and_then(|v| list.iter().position(|r| *r == v)).unwrap_or(0)
 }
@@ -82,8 +81,6 @@ impl Draft {
         }
     }
 
-    /// `ImportSettingsFrom`: the lengths, the inter-sheet reference options, the label ratios and the dash ratios. KiCad
-    /// sets the format radio buttons the other way round.
     pub fn import(&mut self, value: &Value) {
         let other = Draft::load(value);
         let [_, text_offset, label_size] = other.percents;

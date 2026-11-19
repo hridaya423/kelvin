@@ -19,10 +19,8 @@ use super::painter::{color4d, ColorKey, Painter};
 use super::settings::{DANGLING_SYMBOL_SIZE, DEFAULT_NOCONNECT_SIZE, UNSELECTED_END_SIZE};
 use super::stroke::{stroke, StrokeShape};
 
-/// The values `draw( SCH_LINE )` reads from a line, so that a bus entry can draw through a temporary line.
 #[derive(Clone)]
 struct LineDraw<'l> {
-    /// The line itself; a bus entry's temporary line has no schematic, so it draws no hop-overs.
     source: Option<&'l Line>,
     start: V2,
     end: V2,
@@ -48,7 +46,6 @@ fn specified(color: Color4d, fallback: &Color4d) -> Color4d {
 }
 
 impl Painter<'_> {
-    /// `SCH_LINE::GetPenWidth`.
     fn line_pen_width(&self, line: &Line) -> i32 {
         if line.stroke.width > 0 {
             return line.stroke.width;
@@ -61,7 +58,6 @@ impl Painter<'_> {
         }
     }
 
-    /// `SCH_LINE::GetLineColor`.
     fn line_color(&self, line: &Line) -> Color4d {
         match line.layer {
             LineLayer::Notes => color4d(line.stroke.color),
@@ -69,7 +65,6 @@ impl Painter<'_> {
         }
     }
 
-    /// `SCH_LINE::GetEffectiveLineStyle`.
     fn line_style(&self, line: &Line) -> LineStyle {
         match (line.stroke.style, line.layer) {
             (LineStyle::Default, LineLayer::Notes) => LineStyle::Solid,
@@ -208,7 +203,6 @@ impl Painter<'_> {
         gal.draw_rectangle(V2D::from(pos - V2::new(r, r)), V2D::from(pos + V2::new(r, r)));
     }
 
-    /// `SCH_JUNCTION::getEffectiveShape`: the radius.
     fn junction_radius(&self, junction: &Junction) -> i32 {
         let mut diameter = if junction.diameter != 0 { junction.diameter } else { self.schematic.junction_size() };
         if diameter != 1 {
@@ -266,7 +260,6 @@ impl Painter<'_> {
         gal.draw_line(p + V2D::new(-delta, delta), p + V2D::new(delta, -delta));
     }
 
-    /// The file format stores only bus-wire entries, so every entry is a `SCH_BUS_WIRE_ENTRY` on `LAYER_WIRE`.
     pub fn draw_bus_entry(&self, out: &mut Vec<Prim>, item: usize, entry: &BusEntry, layer: i32) {
         let state = self.state(entry.uuid);
         let shadows = layer == LAYER_SELECTION_SHADOWS;

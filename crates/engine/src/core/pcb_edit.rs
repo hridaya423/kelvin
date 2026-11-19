@@ -116,8 +116,6 @@ fn direction(args: &Args, name: &str) -> FlipDirection {
     if args.text(name) == "left_right" { FlipDirection::LeftRight } else { FlipDirection::TopBottom }
 }
 
-/// The `center` argument, or the point that KiCad's tool takes for a selection of one item: the item's position,
-/// or the center of a rectangle or a polygon that `at_center` names.
 fn centre(commit: &Commit, args: &Args, at_center: fn(&BoardItem) -> bool) -> Result<V2, CommandError> {
     if let Some([x, y]) = args.opt_point("center") {
         let coordinate = |value: i64| i32::try_from(value).map_err(|_| CommandError::argument("center", "the point is out of range".to_string()));
@@ -140,8 +138,6 @@ fn centre(commit: &Commit, args: &Args, at_center: fn(&BoardItem) -> bool) -> Re
     }
 }
 
-/// The items of `ids` with the members of each group among them, and the subset that `EDIT_TOOL` normalizes: the
-/// items named, not the members.
 pub(super) fn expanded(commit: &Commit, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandError> {
     let mut out = Vec::new();
     for (doc, id) in commit.expand_groups(ids)? {
@@ -186,7 +182,6 @@ fn item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `PCB_TUNING_PATTERN::GetLayer`: the layer of the first member that is a track, else the generator's own.
 fn generator_layer(commit: &Commit, members: &[Kiid], own: PcbLayerId) -> Result<PcbLayerId, CommandError> {
     for &member in members {
         if let BoardItem::Track(BoardTrack::Track(track)) = board_item(commit, member)? {
@@ -239,8 +234,6 @@ fn item_flip(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `groupMirrorable`: no footprint, pad or target anywhere below the group. A board group holds pads only inside
-/// footprints.
 fn group_mirrorable(commit: &Commit, members: &[Kiid]) -> Result<bool, CommandError> {
     for &member in members {
         let mirrorable = match board_item(commit, member)? {
@@ -256,7 +249,6 @@ fn group_mirrorable(commit: &Commit, members: &[Kiid]) -> Result<bool, CommandEr
     Ok(true)
 }
 
-/// `PCB_GROUP::Mirror`: a group that holds a footprint at any depth stays whole; otherwise each member mirrors.
 fn has_footprint(commit: &Commit, members: &[Kiid]) -> Result<bool, CommandError> {
     for &member in members {
         let found = match board_item(commit, member)? {
@@ -272,7 +264,6 @@ fn has_footprint(commit: &Commit, members: &[Kiid]) -> Result<bool, CommandError
     Ok(false)
 }
 
-/// Mirrors one item, or the members of a group, each item once.
 fn mirror_one(commit: &mut Commit, id: Kiid, axis: (V2, FlipDirection), context: &FlipContext, done: &mut Vec<Kiid>) -> Result<(), CommandError> {
     if done.contains(&id) {
         return Ok(());
@@ -326,8 +317,6 @@ pub(super) fn drawing_uuid(drawing: &mut Drawing) -> &mut Kiid {
     }
 }
 
-/// `EDA_ITEM::ResetUuid` of the item, and of every child of a footprint or a table, as `FOOTPRINT::Duplicate` does.
-/// A footprint's groups name their members by the new uuids.
 pub(super) fn reset_uuids(item: &mut BoardItem) {
     let mut renamed: HashMap<Kiid, Kiid> = HashMap::new();
     let mut reset = |id: &mut Kiid| {
@@ -364,8 +353,6 @@ pub(super) fn reset_uuids(item: &mut BoardItem) {
     }
 }
 
-/// `BOARD_ITEM::Duplicate`, or `PCB_GROUP::DeepDuplicate` for a group or a generator, moved by `delta`: the copies in
-/// `out`, members before their group, and the uuid of the copy of `id`.
 pub(super) fn deep_duplicate(commit: &Commit, id: Kiid, delta: V2, out: &mut Vec<BoardItem>) -> Result<Kiid, CommandError> {
     let mut item = board_item(commit, id)?;
     if let Some(members) = item.members().cloned() {
@@ -431,8 +418,6 @@ pub(super) const MOVE_EXACT: CommandDef = CommandDef {
     run: item_move_exact,
 };
 
-/// The selection of `MoveExact`: the hierarchy, free-pad and table-cell filters; a table cell gives way to its table,
-/// which comes last.
 fn move_exact_selection(commit: &Commit, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandError> {
     let design = commit.design();
     let mut selection = Vec::new();
@@ -455,7 +440,6 @@ fn move_exact_selection(commit: &Commit, ids: &[Kiid]) -> Result<Vec<Kiid>, Comm
     Ok(selection)
 }
 
-/// `SELECTION::GetCenter` of board items: the centre of their merged boxes.
 fn selection_center(commit: &Commit, ids: &[Kiid]) -> Result<V2, CommandError> {
     let design = commit.design();
     let items = top_items(design);
@@ -469,8 +453,6 @@ fn selection_center(commit: &Commit, ids: &[Kiid]) -> Result<V2, CommandError> {
     Ok(bbox.centre())
 }
 
-/// `EDIT_TOOL::MoveExact` after the dialog's OK. A turn by 0 still runs, as in KiCad (a text's angle is normalised);
-/// an item whose turn is not ported is then left as it is.
 fn item_move_exact(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let ids = move_exact_selection(commit, args.ids("ids"))?;
     refuse_locked(commit, &ids, "moves")?;

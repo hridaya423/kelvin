@@ -5,7 +5,6 @@ pub mod brd_items;
 pub mod layer_items;
 pub mod object_2d;
 
-/// A board item that the 3D viewer port does not draw yet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewerError {
     pub message: String,

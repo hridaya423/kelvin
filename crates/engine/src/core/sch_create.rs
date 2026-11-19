@@ -196,7 +196,6 @@ pub(super) const SHEET_PIN_ADD: CommandDef = CommandDef {
     run: sheet_pin_add,
 };
 
-/// A length in nanometres as schematic units of 100 nm.
 pub(super) fn to_iu(name: &str, value: i64) -> Result<i32, CommandError> {
     if value % 100 != 0 {
         return Err(CommandError::argument(name, format!("{value} nm is not a multiple of 100 nm")));
@@ -215,13 +214,11 @@ pub(super) fn screen_document(design: &Design, name: &str) -> Result<DocId, Comm
     }
 }
 
-/// The sheet paths that show the screen, in page order.
 pub(super) fn sheet_paths(design: &Design, doc: DocId) -> Vec<KiidPath> {
     let DocId::Screen(index) = doc else { return Vec::new() };
     design.schematic().hierarchy.iter().filter(|path| path.screen == index).map(|path| path.path.clone()).collect()
 }
 
-/// The reference that the symbol shows on the first sheet path of its screen.
 pub(super) fn shown_reference(design: &Design, doc: DocId, symbol: &Symbol) -> String {
     let instance = sheet_paths(design, doc).first().and_then(|path| symbol.instance(path).cloned());
     match instance {
@@ -230,15 +227,12 @@ pub(super) fn shown_reference(design: &Design, doc: DocId, symbol: &Symbol) -> S
     }
 }
 
-/// A pin that an anchor names, with the direction that leads away from its symbol.
 pub(super) struct PinAt {
     pub doc: DocId,
     pub position: V2,
     pub outward: V2,
 }
 
-/// The pin `REF:PIN`: REF is a symbol uuid or a reference, PIN a pin number or, when no number matches, a pin name.
-/// Only the pins of each symbol's current unit count, so `U1:5` finds the unit of U1 that has pin 5.
 pub(super) fn find_pin(design: &Design, doc: Option<DocId>, symbol_name: &str, pin_name: &str) -> Result<PinAt, CommandError> {
     let by_id = Kiid::parse(symbol_name).filter(|_| symbol_name.len() == 36);
     let mut found: Vec<PinAt> = Vec::new();
@@ -288,8 +282,6 @@ fn lib_pin_name(symbol: &Symbol, lib: Option<&LibSymbol>, pin_uuid: Kiid) -> Opt
     lib_pin_of(symbol, lib, pin_uuid).map(|pin| pin.name.clone())
 }
 
-/// The unit vector from the pin's connection point away from the body: the opposite of the pin's orientation, through
-/// the symbol's transform.
 fn pin_outward(symbol: &Symbol, lib: Option<&LibSymbol>, pin_uuid: Kiid) -> V2 {
     let Some(pin) = lib_pin_of(symbol, lib, pin_uuid) else { return V2::ZERO };
     let toward_body = match pin.orientation {
@@ -302,7 +294,6 @@ fn pin_outward(symbol: &Symbol, lib: Option<&LibSymbol>, pin_uuid: Kiid) -> V2 {
     V2::new(-(t.x1 * toward_body.x + t.y1 * toward_body.y), -(t.x2 * toward_body.x + t.y2 * toward_body.y))
 }
 
-/// The point of an anchor and the document it fixes: a pin fixes its symbol's document.
 pub(super) fn resolve_anchor(design: &Design, doc: Option<DocId>, name: &str, anchor: &Anchor) -> Result<(Option<DocId>, V2, Option<PinAt>), CommandError> {
     match anchor {
         Anchor::Point(point) => Ok((doc, point_iu(name, *point)?, None)),
@@ -321,8 +312,6 @@ pub(super) fn new_id(args: &Args) -> Kiid {
     args.opt_id("id").unwrap_or_else(Kiid::random)
 }
 
-/// `LIB_SYMBOL::Flatten`: a derived symbol takes its root's drawing, then the fields, keywords and filters that each
-/// level below the root defines, then its own name and identifier.
 pub fn flatten(library: &SymbolLib, symbol: &LibSymbol) -> LibSymbol {
     if !symbol.is_derived {
         return symbol.clone();
@@ -384,8 +373,6 @@ fn inherit(flat: &mut LibSymbol, derived: &LibSymbol) {
     }
 }
 
-/// The library symbol as a schematic caches it: flattened, keyed by `LIB_ID::Format()`, and read back from the text
-/// a save writes, so that it equals an entry read from a file.
 pub(super) fn cached_lib_symbol(commit: &mut Commit, lib_id: &LibId) -> Result<LibSymbol, CommandError> {
     let library = commit.symbol_library(&lib_id.lib_nickname)?;
     let symbol = library
@@ -397,7 +384,6 @@ pub(super) fn cached_lib_symbol(commit: &mut Commit, lib_id: &LibId) -> Result<L
     read_back(&lib_id.format(), flat)
 }
 
-/// A library symbol as a save of the cache under `name` writes it and a load reads it back.
 pub(super) fn read_back(name: &str, symbol: LibSymbol) -> Result<LibSymbol, CommandError> {
     let name = name.to_string();
     let mut screen = Screen::new();
@@ -407,7 +393,6 @@ pub(super) fn read_back(name: &str, symbol: LibSymbol) -> Result<LibSymbol, Comm
     reread.lib_symbols.get(&name).cloned().ok_or_else(|| CommandError::Text(format!("library symbol {name} did not read back")))
 }
 
-/// `SCH_SYMBOL::SetOrientation` for a placement: the rotation, then the mirror.
 fn orientation(angle: i64, mirror: &str) -> i32 {
     let rotation = match angle {
         90 => SYM_ORIENT_90,
@@ -423,7 +408,6 @@ fn orientation(angle: i64, mirror: &str) -> i32 {
         }
 }
 
-/// The `SCH_SYMBOL` constructor from a library symbol, with `UpdateFields( aSheet, true, false, false, true, true )`.
 fn new_symbol(lib: &LibSymbol, lib_id: &LibId, position: V2, unit: i32, body_style: i32) -> Symbol {
     let mut symbol = Symbol::new();
     symbol.lib_id = lib_id.clone();
@@ -469,7 +453,6 @@ fn new_symbol(lib: &LibSymbol, lib_id: &LibId, position: V2, unit: i32, body_sty
     symbol
 }
 
-/// `SCH_SYMBOL::SetRef` on every sheet path, as placement and annotation leave a new symbol.
 pub(super) fn set_reference_on_paths(symbol: &mut Symbol, paths: &[KiidPath], reference: &str, project_name: &str) {
     for path in paths {
         match symbol.instances.iter_mut().find(|instance| &instance.path == path) {
@@ -535,8 +518,6 @@ fn symbol_place(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     add_junctions_if_needed(commit, doc, &[id])
 }
 
-/// `SCH_LINE_WIRE_BUS_TOOL::TrimOverLappingWires`: for the connection points of each connectable item of the
-/// selection, a wire through exactly two of them loses the part between them. The wires are those before any trim.
 pub(super) fn trim_overlapping_wires(commit: &mut Commit, doc: DocId, items_points: &[Vec<V2>]) -> Result<(), CommandError> {
     let screen = commit.design().screen(doc);
     let lines: Vec<Line> = screen
@@ -558,7 +539,6 @@ pub(super) fn trim_overlapping_wires(commit: &mut Commit, doc: DocId, items_poin
     Ok(())
 }
 
-/// `SCH_LINE_WIRE_BUS_TOOL::AddJunctionsIfNeeded` for the placed items.
 pub(super) fn add_junctions_if_needed(commit: &mut Commit, doc: DocId, ids: &[Kiid]) -> Result<(), CommandError> {
     let screen = commit.design().screen(doc);
     let changed: Vec<&SchItem> = screen.items.iter().filter(|item| ids.contains(&item.uuid())).collect();
@@ -569,8 +549,6 @@ pub(super) fn add_junctions_if_needed(commit: &mut Commit, doc: DocId, ids: &[Ki
     Ok(())
 }
 
-/// `startSegments`: a line that starts on a line of its layer is a duplicate of the first such line that
-/// `SCH_SCREEN::GetLine` finds, so it takes that line's stroke; the segments after it duplicate the one before.
 pub(super) fn polyline(design: &Design, doc: DocId, layer: LineLayer, points: &[V2]) -> Vec<Line> {
     let start = points[0];
     let stroke = design
@@ -615,7 +593,6 @@ fn line_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     draw_lines(commit, args, LineLayer::Notes)
 }
 
-/// True when a straight run from `a` to `b` touches a connection point or a wire other than at `a` and `b`.
 fn run_is_blocked(connections: &[V2], a: V2, b: V2) -> bool {
     connections.iter().any(|&point| point != a && point != b && is_point_on_segment(a, b, point))
 }
@@ -763,7 +740,6 @@ fn no_connect_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     commit.add(doc, Item::Sch(SchItem::NoConnect(NoConnect { position, uuid: new_id(args) })))
 }
 
-/// The first page number above zero that no sheet path uses, as `DrawSheet` picks it.
 fn next_page_number(design: &Design) -> String {
     let used: std::collections::BTreeSet<i64> = design
         .schematic()
@@ -802,8 +778,6 @@ fn sheet_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     add_new_symbol_instances(commit, id)
 }
 
-/// The sheet that the sheet tool draws: its name and file, the default border, hidden user fields with the given
-/// values, the fields placed, and an instance with the next free page number on each sheet path of the document.
 pub(super) fn new_sheet(design: &Design, doc: DocId, name: &str, file_name: &str, position: V2, size: V2, user_fields: &[(String, String)]) -> Sheet {
     let mut sheet = Sheet::new();
     sheet.position = position;
@@ -834,8 +808,6 @@ pub(super) fn new_sheet(design: &Design, doc: DocId, name: &str, file_name: &str
     sheet
 }
 
-/// The screen of a sheet file: the schematic's screen of that file, else a new empty screen as
-/// `SCH_EDIT_FRAME::InitSheet` makes it for a file that does not exist.
 pub(super) fn sheet_file_screen(commit: &mut Commit, absolute: PathBuf) -> Result<usize, CommandError> {
     if let Some(found) = commit.design().schematic().screens.iter().position(|screen| screen.file == absolute) {
         return Ok(found);
@@ -853,8 +825,6 @@ pub(super) fn sheet_file_screen(commit: &mut Commit, absolute: PathBuf) -> Resul
     Ok(index)
 }
 
-/// `SCH_SHEET_LIST::AddNewSymbolInstances` for a sheet that a document just got, as `SCH_EDIT_FRAME::ChangeSheetFile`
-/// runs it for a sheet that uses a loaded file: each symbol below the sheet gets an instance on every new sheet path.
 pub(super) fn add_new_symbol_instances(commit: &mut Commit, sheet: Kiid) -> Result<(), CommandError> {
     let schematic = commit.design().schematic();
     let project_name = schematic.project_name.clone();
@@ -912,7 +882,6 @@ fn sheet_side(name: &str) -> SheetSide {
     }
 }
 
-/// The grid step that a new sheet pin keeps from the last pin on its side, as the sheet pin tool spaces them.
 const SHEET_PIN_STEP: i32 = 1270 * 2;
 
 fn sheet_pin_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

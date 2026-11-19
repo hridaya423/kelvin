@@ -92,7 +92,6 @@ struct Options {
     reset_custom_power: bool,
 }
 
-/// `SYMBOL_CHANGE_INFO` with its symbol.
 struct Matched {
     doc: DocId,
     id: Kiid,
@@ -129,7 +128,6 @@ fn criterion(args: &Args, change: bool) -> Result<Criterion<'_>, CommandError> {
     }
 }
 
-/// `isMatch`.
 fn is_match(criterion: &Criterion, symbol: &Symbol, instance: &KiidPath) -> bool {
     match criterion {
         Criterion::All => true,
@@ -150,7 +148,6 @@ fn symbol_at(design: &Design, doc: DocId, id: Kiid) -> &Symbol {
     }
 }
 
-/// The symbols of `processMatchingSymbols`, each once with the sheet paths where it matched, in hierarchy order.
 fn matching_symbols(design: &Design, criterion: &Criterion, new_lib_id: Option<&LibId>) -> Vec<Matched> {
     let mut matched: Vec<Matched> = Vec::new();
     for sheet in &design.schematic().hierarchy {
@@ -174,12 +171,10 @@ fn matching_symbols(design: &Design, criterion: &Criterion, new_lib_id: Option<&
     matched
 }
 
-/// `UTIL::GetRefDesNumber`.
 fn ref_des_number(reference: &str) -> i32 {
     reference.find(|c: char| c.is_ascii_digit()).and_then(|first| reference[first..].parse::<i32>().ok()).unwrap_or(-1)
 }
 
-/// `EDA_TEXT::SetAttributes`: everything but the text and the hyperlink.
 fn set_attributes(field: &mut Field, source: &Field) {
     let text = std::mem::take(&mut field.text.text);
     let hyperlink = std::mem::take(&mut field.text.hyperlink);
@@ -188,8 +183,6 @@ fn set_attributes(field: &mut Field, source: &Field) {
     field.text.hyperlink = hyperlink;
 }
 
-/// The field names that `updateFieldsList` and the constructor check: the mandatory fields but the reference and the
-/// value, and the public user fields of the matched symbols and their library symbols.
 fn default_fields(design: &Design, matched: &[Matched], libs: &[LibSymbol]) -> BTreeSet<String> {
     let mut names: BTreeSet<String> = [FieldId::Footprint, FieldId::Datasheet, FieldId::Description].map(FieldId::canonical_name).into();
     for (symbol, lib) in matched.iter().zip(libs) {
@@ -199,7 +192,6 @@ fn default_fields(design: &Design, matched: &[Matched], libs: &[LibSymbol]) -> B
     names
 }
 
-/// The field loop of `processSymbols` over the symbol's fields, then over the library symbol's.
 fn update_fields(symbol: &mut Symbol, lib: &LibSymbol, names: &BTreeSet<String>, options: &Options, instances: &[KiidPath], current: Option<&KiidPath>) {
     let position = symbol.position;
     let is_power = lib.power != PowerKind::Normal;
@@ -264,8 +256,6 @@ fn update_fields(symbol: &mut Symbol, lib: &LibSymbol, names: &BTreeSet<String>,
     }
 }
 
-/// `SCH_SCREEN::Append` for a symbol with a new library symbol: the entry of its library name if there is none or it
-/// is equal, else an equal entry of a numbered name, else a new numbered entry, which the symbol then names.
 pub(super) fn append_lib_symbol(commit: &mut Commit, doc: DocId, symbol: &mut Symbol, lib: LibSymbol) -> Result<LibSymbol, CommandError> {
     let name = symbol.sch_symbol_library_name();
     let cache = &commit.design().screen(doc).lib_symbols;
@@ -302,8 +292,6 @@ pub(super) fn append_lib_symbol(commit: &mut Commit, doc: DocId, symbol: &mut Sy
     Ok(entry)
 }
 
-/// The pin loop of `processSymbols`: an alternate goes when the option says so, when it names the base pin, or when
-/// the library pin has no such alternate.
 fn clear_alternates(symbol: &mut Symbol, lib: &LibSymbol, instances: &[KiidPath], reset: bool) {
     for instance in instances {
         let unit = symbol.instance(instance).map_or(symbol.unit, |found| found.unit);

@@ -14,7 +14,6 @@ use super::brditems::{metadata, BrdItemsPlotter};
 use super::stroke::stroke;
 
 impl BrdItemsPlotter<'_> {
-    /// The `PCB_TABLE_T` case: the text of each cell, then the borders.
     pub fn plot_table(&mut self, table: &Table, footprint: Option<usize>) {
         self.out.p().set_text_mode(PlotTextMode::Stroke);
         let board = self.board;
@@ -26,7 +25,6 @@ impl BrdItemsPlotter<'_> {
         self.out.p().set_text_mode(self.opts.text_mode);
     }
 
-    /// `PlotTableBorders`.
     fn plot_table_borders(&mut self, table: &Table, footprint: Option<usize>) {
         if !self.layer_mask.contains(table.layer) {
             return;

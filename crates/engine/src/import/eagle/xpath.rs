@@ -20,7 +20,6 @@ impl Xpath {
         self.path.pop();
     }
 
-    /// `XPATH::Value`: sets the value of the last segment.
     pub fn value(&mut self, value: &str) {
         if let Some(last) = self.path.last_mut() {
             last.value = value.to_string();

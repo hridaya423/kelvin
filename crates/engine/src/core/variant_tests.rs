@@ -6,7 +6,6 @@ use crate::sch::screen::SchItem;
 
 use super::*;
 
-/// A private copy of the corpus project `qa/data/pcbnew/variant_test`, opened.
 fn open(name: &str) -> (Engine, PathBuf) {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew/variant_test");
     let dir = std::env::temp_dir().join(format!("kelvin-variants-{name}-{}", std::process::id()));

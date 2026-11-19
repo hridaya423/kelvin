@@ -18,7 +18,6 @@ use super::functions;
 use super::item::ItemId;
 use super::{LayerChoices, PcbContext, PcbExpr};
 
-/// `PCBEXPR_UCODE`.
 #[derive(Default)]
 pub struct PcbUcode {
     has_geometry_dependent_functions: bool,
@@ -51,7 +50,6 @@ enum RefKind {
     Type,
 }
 
-/// `PCBEXPR_VAR_REF`. `matching` is `m_matchingTypes`: the classes that have the property, with the property.
 pub struct PcbVarRef {
     item_index: usize,
     kind: RefKind,
@@ -67,18 +65,15 @@ impl PcbVarRef {
         PcbVarRef { item_index, kind, ty, is_enum: false, is_optional: false, matching: Vec::new() }
     }
 
-    /// `PCBEXPR_VAR_REF::GetObject`.
     pub fn object(&self, ctx: &PcbContext) -> Option<ItemId> {
         if self.item_index < 2 { ctx.env.item(self.item_index) } else { None }
     }
 }
 
-/// The item of the reference that a method call names, `vref->GetObject( aCtx )`.
 pub fn object_of(ctx: &PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) -> Option<ItemId> {
     vref.and_then(|v| v.as_any().downcast_ref::<PcbVarRef>()).and_then(|v| v.object(ctx))
 }
 
-/// The board item classes, `IsOfType( cls.type, TYPE_HASH( BOARD_ITEM ) )`.
 const BOARD_ITEM_KINDS: [Kind; 23] = [
     Kind::Footprint,
     Kind::Pad,
@@ -105,7 +100,6 @@ const BOARD_ITEM_KINDS: [Kind; 23] = [
     Kind::Point,
 ];
 
-/// `PCBEXPR_UCODE::CreateVarRef`.
 fn create_var_ref(var: &str, field: &str) -> Option<PcbVarRef> {
     if var.eq_ignore_ascii_case("null") {
         let mut vref = PcbVarRef::new(0, RefKind::Property);
@@ -214,7 +208,6 @@ impl VarRef<PcbExpr> for PcbVarRef {
 }
 
 impl PcbVarRef {
-    /// `PCBEXPR_VAR_REF::GetValue`.
     fn property_value(&self, ctx: &mut PcbContext) -> Value {
         if self.ty == VarType::Null {
             return Value::null();
@@ -295,14 +288,12 @@ impl PcbVarRef {
     }
 }
 
-/// `ENUM_MAP<KICAD_T>::ToString` of a type in the constants of `item.rs`.
 fn type_name(ty: i32) -> &'static str {
     const OFFSET: i32 = 3 - PCB_FOOTPRINT_T;
     let value = ty + OFFSET;
     properties::enums::KICAD_T.iter().find(|(v, _)| *v == value).map_or("UNDEFINED", |(_, name)| name)
 }
 
-/// `LayerName`: the canonical name, `undefined` for no layer.
 fn layer_display_name(layer: PcbLayerId) -> String {
     if layer.0 < 0 { "undefined".to_string() } else { layer.name() }
 }
@@ -362,7 +353,6 @@ fn pin_type_value(name: &str) -> Value {
     Value::from_string(name, false).with_comparison(Arc::new(PinTypeValue))
 }
 
-/// The constituent test of `PCBEXPR_NETCLASS_VALUE` and `PCBEXPR_COMPONENT_CLASS_VALUE`.
 fn constituent_matches(names: &[String], b: &Value) -> bool {
     let pattern = b.as_string();
     names.iter().any(|name| {

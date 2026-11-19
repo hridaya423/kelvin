@@ -43,7 +43,6 @@ fn strip_fraction_zeros(mut text: String) -> String {
     text
 }
 
-/// The `%.<precision>g` conversion of C and of `{fmt}`.
 pub fn format_g(value: f64, precision: usize) -> String {
     let precision = precision.max(1);
     if value == 0.0 {

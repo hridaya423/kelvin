@@ -9,8 +9,6 @@ use serde_json::{Value, json};
 use crate::netlist::{first_difference, run_captured};
 use crate::sch::{make_writable, ref_root};
 
-/// One scripted case: the corpus library that the project's library starts from (none: an empty library), the
-/// commands, and the files that the commands write besides the library.
 struct Case {
     name: &'static str,
     source: Option<&'static str>,
@@ -172,8 +170,6 @@ fn prepare(dir: &Path, source: Option<&str>) -> Result<PathBuf, String> {
     Ok(pro)
 }
 
-/// KiCad's writer on Kelvin's file: `kicad-cli sym upgrade --force` re-saves it, with Windows line ends, which the
-/// comparison drops as the other upgrade gates do.
 fn kicad_resave(file: &Path, out: &Path) -> Result<String, String> {
     let cli = env::var("KICAD_CLI").map_err(|_| "KICAD_CLI is not set".to_string())?;
     let mut command = Command::new(cli);
@@ -204,8 +200,6 @@ fn run_case(case: &Case, root: &Path) -> Result<Vec<(String, Option<String>)>, S
     Ok(compared)
 }
 
-/// `cargo xtask symbol-edit`: each scripted case of library symbol commands saves its library, and KiCad's re-save of
-/// each written file must equal it byte for byte.
 pub fn gate() -> ExitCode {
     let root = PathBuf::from(env::var("KELVIN_SYMBOL_EDITOR").unwrap_or_else(|_| "D:/kelvin/symbol-editor/gate".to_string()));
     let started = Instant::now();

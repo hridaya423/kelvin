@@ -11,7 +11,6 @@ use crate::pcb::overbar::convert_to_new_overbar_notation;
 use super::super::common::string_utils::{remove_html_tags, replace_illegal_file_name_chars};
 use super::xml::XmlNode;
 
-/// `XML_PARSER_ERROR`, or an `IO_ERROR` that a loader throws.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EagleError {
     Parser(String),
@@ -31,12 +30,10 @@ impl std::error::Error for EagleError {}
 
 pub type Result<T> = std::result::Result<T, EagleError>;
 
-/// `escapeName`.
 pub fn escape_name(net_name: &str) -> String {
     convert_to_new_overbar_notation(&net_name.replace('!', "~"))
 }
 
-/// `interpretText`.
 pub fn interpret_text(text: &str) -> String {
     if let Some(token) = substitute_variable(text) {
         return token;
@@ -85,7 +82,6 @@ pub fn interpret_text(text: &str) -> String {
     out
 }
 
-/// `substituteVariable`: a lone `>NAME` style token becomes a KiCad text variable.
 pub fn substitute_variable(text: &str) -> Option<String> {
     let after_space = text.split_once(' ').map_or("", |(_, rest)| rest);
     if !text.starts_with('>') || !after_space.is_empty() {
@@ -111,7 +107,6 @@ pub fn substitute_variable(text: &str) -> Option<String> {
     )
 }
 
-/// `convertDescription`: Eagle's HTML descriptions as plain text.
 pub fn convert_description(descr: &str) -> String {
     let mut d = descr.replace('\n', " ").replace('\r', "");
     d = Regex::new("<a\\s+(?:[^>]*?\\s+)?href=\"([^\"]*)\"[^>]*>").expect("valid").replace_all(&d, "$1 ").into_owned();
@@ -133,13 +128,11 @@ pub enum EagleUnit {
     Mil,
 }
 
-/// `ECOORD`: a length in nanometres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Ecoord {
     pub value: i64,
 }
 
-/// `ECOORD::ConvertToNm`.
 pub fn convert_to_nm(value: i32, unit: EagleUnit) -> i64 {
     match unit {
         EagleUnit::Nm => value as i64,
@@ -149,7 +142,6 @@ pub fn convert_to_nm(value: i32, unit: EagleUnit) -> i64 {
     }
 }
 
-/// The `%d` conversion of `sscanf`: optional space, sign, and digits. Returns the value and the bytes read.
 fn scan_int(text: &str) -> Option<(i64, usize)> {
     let bytes = text.as_bytes();
     let mut i = 0;
@@ -176,7 +168,6 @@ impl Ecoord {
         Ecoord { value }
     }
 
-    /// `ECOORD( aValue, aUnit )`: `sscanf( "%d.%n%llu%n" )` with the fraction cut at nanometres.
     pub fn parse(text: &str, unit: EagleUnit) -> Result<Ecoord> {
         const DIVIDERS: [i64; 9] = [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000];
         let negative = text.starts_with('-');
@@ -216,7 +207,6 @@ impl Ecoord {
     }
 }
 
-/// `EROT`.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Erot {
     pub mirror: bool,
@@ -224,7 +214,6 @@ pub struct Erot {
     pub degrees: f64,
 }
 
-/// `wxString::ToCDouble`: the whole string must be a number.
 pub fn to_c_double(text: &str) -> Option<f64> {
     let trimmed = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
     if trimmed.is_empty() || trimmed.starts_with(['+']) && trimmed[1..].starts_with(['+', '-']) {
@@ -238,7 +227,6 @@ pub fn to_c_double(text: &str) -> Option<f64> {
     body.parse::<f64>().ok()
 }
 
-/// `wxAtoi`.
 pub fn atoi(text: &str) -> i32 {
     scan_int(text).map_or(0, |(v, _)| v as i32)
 }
@@ -321,7 +309,6 @@ pub fn opt_rot(node: &XmlNode, name: &str) -> Option<Erot> {
     optional(node, name).map(convert_rot)
 }
 
-/// `EURN`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Eurn {
     pub host: String,
@@ -332,7 +319,6 @@ pub struct Eurn {
 }
 
 impl Eurn {
-    /// `EURN::Parse`: `wxStringTokenizer` on `:` skips empty tokens.
     pub fn parse(urn: &str) -> Eurn {
         let mut tokens = urn.split(':').filter(|t| !t.is_empty());
         let mut next = || tokens.next().unwrap_or("").to_string();
@@ -357,7 +343,6 @@ pub fn opt_urn(node: &XmlNode, name: &str) -> Option<Eurn> {
     optional(node, name).map(Eurn::parse)
 }
 
-/// `ConvertArcCenter`.
 pub fn convert_arc_center(start: V2, end: V2, angle: f64) -> std::result::Result<V2, String> {
     let dx = (end.x - start.x) as f64;
     let dy = (end.y - start.y) as f64;
@@ -401,7 +386,6 @@ pub const WIRE_LONGDASH: i32 = 1;
 pub const WIRE_SHORTDASH: i32 = 2;
 pub const WIRE_DASHDOT: i32 = 3;
 
-/// `EWIRE`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ewire {
     pub x1: Ecoord,
@@ -443,7 +427,6 @@ impl Ewire {
     }
 }
 
-/// `EVIA`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Evia {
     pub x: Ecoord,
@@ -481,7 +464,6 @@ impl Evia {
     }
 }
 
-/// `ECIRCLE`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ecircle {
     pub x: Ecoord,
@@ -503,7 +485,6 @@ impl Ecircle {
     }
 }
 
-/// `ERECT`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Erect {
     pub x1: Ecoord,
@@ -532,7 +513,6 @@ pub const DISPLAY_VALUE: i32 = 1;
 pub const DISPLAY_NAME: i32 = 2;
 pub const DISPLAY_BOTH: i32 = 3;
 
-/// `EATTR`. `display` and `align` always hold a value.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Eattr {
     pub name: String,
@@ -574,7 +554,6 @@ impl Eattr {
     }
 }
 
-/// `EDIMENSION`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edimension {
     pub x1: Ecoord,
@@ -604,7 +583,6 @@ impl Edimension {
     }
 }
 
-/// `ETEXT`. `align` always holds a value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Etext {
     pub text: String,
@@ -633,13 +611,11 @@ impl Etext {
         })
     }
 
-    /// `ETEXT::ConvertSize`.
     pub fn convert_size(&self) -> V2 {
         convert_eagle_text_size(self.font.as_deref(), self.size)
     }
 }
 
-/// `ConvertEagleTextSize`.
 pub fn convert_eagle_text_size(font: Option<&str>, size: Ecoord) -> V2 {
     let s = size.to_sch_units();
     match font {
@@ -649,7 +625,6 @@ pub fn convert_eagle_text_size(font: Option<&str>, size: Ecoord) -> V2 {
     }
 }
 
-/// `EPAD_COMMON`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EpadCommon {
     pub name: String,
@@ -680,7 +655,6 @@ pub const PAD_OCTAGON: i32 = 2;
 pub const PAD_LONG: i32 = 3;
 pub const PAD_OFFSET: i32 = 4;
 
-/// `EPAD`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Epad {
     pub common: EpadCommon,
@@ -707,7 +681,6 @@ impl Epad {
     }
 }
 
-/// `ESMD`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Esmd {
     pub common: EpadCommon,
@@ -732,7 +705,6 @@ impl Esmd {
     }
 }
 
-/// `EVERTEX`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Evertex {
     pub x: Ecoord,
@@ -751,7 +723,6 @@ pub const POUR_HATCH: i32 = 1;
 pub const POUR_CUTOUT: i32 = 2;
 pub const POLYGON_MAX_PRIORITY: i32 = 6;
 
-/// `EPOLYGON`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Epolygon {
     pub width: Ecoord,
@@ -784,7 +755,6 @@ impl Epolygon {
     }
 }
 
-/// `EHOLE`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ehole {
     pub x: Ecoord,
@@ -798,7 +768,6 @@ impl Ehole {
     }
 }
 
-/// `EELEMENT`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Eelement {
     pub attributes: BTreeMap<String, Eattr>,
@@ -840,7 +809,6 @@ impl Eelement {
     }
 }
 
-/// `ELAYER`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Elayer {
     pub number: i32,
@@ -864,7 +832,6 @@ impl Elayer {
     }
 }
 
-/// `ECLASS`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Eclass {
     pub number: String,

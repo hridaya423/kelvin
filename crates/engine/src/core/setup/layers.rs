@@ -19,13 +19,11 @@ use super::super::CommandError;
 
 const FRONT_TECH: [PcbLayerId; 6] = [F_CRTYD, F_FAB, F_ADHES, F_PASTE, F_SILKS, F_MASK];
 const BACK_TECH: [PcbLayerId; 12] = [B_MASK, B_SILKS, B_PASTE, B_ADHES, B_FAB, B_CRTYD, EDGE_CUTS, MARGIN, ECO1_USER, ECO2_USER, CMTS_USER, DWGS_USER];
-/// The layers that `BOARD_DESIGN_SETTINGS::SetEnabledLayers` keeps enabled.
 pub(super) const MANDATORY: [PcbLayerId; 6] = [F_CU, B_CU, F_CRTYD, B_CRTYD, EDGE_CUTS, MARGIN];
 const COPPER_TYPES: [(LayerType, &str); 4] =
     [(LayerType::Signal, "signal"), (LayerType::Power, "power"), (LayerType::Mixed, "mixed"), (LayerType::Jumper, "jumper")];
 const USER_TYPES: [(LayerType, &str); 3] = [(LayerType::Aux, "auxiliary"), (LayerType::Front, "front"), (LayerType::Back, "back")];
 
-/// `initialize_layers_controls`: the rows of the page in their order. The enabled user-defined layers follow.
 fn rows(board: &Board) -> Vec<PcbLayerId> {
     let mut layers = FRONT_TECH.to_vec();
     layers.extend(board.enabled_layers.cu_stack());
@@ -44,7 +42,6 @@ fn type_names(layer: PcbLayerId) -> &'static [(LayerType, &'static str)] {
     }
 }
 
-/// The type the page shows: `showLayerTypes` selects the first choice for a type it does not list.
 fn shown_type(board: &Board, layer: PcbLayerId) -> Option<&'static str> {
     let names = type_names(layer);
     let current = board.layer_type(layer);
@@ -81,11 +78,8 @@ pub const LAYERS: CommandDef = CommandDef {
     run: layers_set,
 };
 
-/// `wxFileName::GetForbiddenChars( wxPATH_DOS )` and `%`.
 const BAD_CHARS: &str = "*?\\/:\"<>|%";
 
-/// Whether a board item outside footprints is on the layer: `BOARD::HasItemsOnLayer` for the items Kelvin's board holds.
-/// A through via does not count, and another via counts only on its top or bottom layer.
 fn has_items_on_layer(board: &Board, layer: PcbLayerId) -> bool {
     let (count, front, back) = (board.copper_layer_count, board.design.tent_vias_front, board.design.tent_vias_back);
     let track_on = |track: &BoardTrack| match track {
@@ -187,13 +181,10 @@ fn layers_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `getRemovedLayersWithItems`, by layer name.
 pub(super) fn removed_layers_with_items(board: &Board, enabled: Lset) -> Vec<String> {
     board.enabled_layers.without(enabled).seq().into_iter().filter(|&layer| has_items_on_layer(board, layer)).map(|layer| board.layer_name(layer)).collect()
 }
 
-/// `transferDataFromWindow` after a change of the enabled layers: each pad with a hole on copper gets every inner
-/// copper layer, not only the enabled ones.
 pub(super) fn through_hole_pads_on_inner_layers(commit: &mut Commit) -> Result<(), CommandError> {
     let inner = Lset::internal_cu();
     let short = |pad: &Pad| {

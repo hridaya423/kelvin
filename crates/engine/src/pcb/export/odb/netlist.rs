@@ -9,7 +9,6 @@ use crate::pcb::track::BoardTrack;
 
 use super::util::{gen_legal_net_name, Units};
 
-/// `ODB_NET_RECORD`.
 struct NetRecord {
     netname: String,
     side: &'static str,
@@ -105,7 +104,6 @@ fn init_pad_net_points(board: &Board, records: &mut BTreeMap<i32, Vec<NetRecord>
     }
 }
 
-/// `ODB_NET_LIST::Write`.
 pub fn write_netlist(board: &Board, units: &Units) -> String {
     let mut records = BTreeMap::new();
     init_via_net_points(board, &mut records);

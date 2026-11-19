@@ -15,7 +15,6 @@ fn library_path(base_name: &str) -> String {
     reference.join("kicad/qa/data/eeschema").join(format!("{base_name}.ibs")).to_string_lossy().into_owned()
 }
 
-/// `boost::unit_test::tolerance( 1e-15 )`: the strong relative check.
 fn close(actual: f64, expected: f64) {
     let difference = (actual - expected).abs();
     let fits = |base: f64| difference == 0.0 || difference <= 1e-15 * base.abs();

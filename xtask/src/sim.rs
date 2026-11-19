@@ -22,7 +22,6 @@ use kelvin_engine::sim::simulator::workbook::{Workbook, init_workbook};
 const MAX_DEFAULT_REL_ERROR: f64 = 2e-2;
 const TIMEOUT: Duration = Duration::from_secs(300);
 
-/// `TEST_NETLIST_EXPORTER_SPICE_FIXTURE::GetNetlistOptions`.
 const EXPORTER_OPTIONS: u32 = OPTION_SAVE_ALL_VOLTAGES
     | OPTION_SAVE_ALL_CURRENTS
     | OPTION_SAVE_ALL_DISSIPATIONS
@@ -30,7 +29,6 @@ const EXPORTER_OPTIONS: u32 = OPTION_SAVE_ALL_VOLTAGES
     | OPTION_ADJUST_INCLUDE_PATHS
     | OPTION_SIM_COMMAND;
 
-/// `TEST_SIM_REGRESSIONS_FIXTURE::GetNetlistOptions` with the currents and voltages saved.
 const REGRESSION_OPTIONS: u32 = OPTION_ADJUST_INCLUDE_PATHS | OPTION_SAVE_ALL_EVENTS | OPTION_SIM_COMMAND | OPTION_SAVE_ALL_CURRENTS | OPTION_SAVE_ALL_VOLTAGES;
 
 enum Check {
@@ -195,9 +193,6 @@ fn ngspice() -> Ngspice {
     Ngspice::locate().unwrap_or_else(|error| panic!("{error}"))
 }
 
-/// `TEST_NETLIST_EXPORTER_FIXTURE::WriteNetlist`: the export must succeed without a message. KiCad's fixture opens a
-/// schematic that has no project file in a new project beside it; Kelvin's loader, as `kicad-cli`, resolves the
-/// paths of such a schematic against the working directory, so the export runs in the schematic's directory.
 fn write_netlist(file: &Path, options: u32) -> Result<String, String> {
     let previous = env::current_dir().map_err(|e| e.to_string())?;
     if !file.with_extension("kicad_pro").exists() {
@@ -212,7 +207,6 @@ fn write_netlist(file: &Path, options: u32) -> Result<String, String> {
     result
 }
 
-/// The `.include` paths of a netlist that name IBIS cache files.
 fn ibis_cache_includes(netlist: &str) -> Vec<PathBuf> {
     netlist
         .lines()
@@ -226,10 +220,6 @@ fn oracle_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"))
 }
 
-/// KiCad's IBIS cache files of a schematic: `sch export netlist --format spice` on a private copy of the schematic,
-/// its project and the IBIS files beside it, with `KICAD_CACHE_HOME` set. Made on first use under
-/// `KELVIN_ORACLE/sim/ibis-cache/<schematic path without extension>` for a corpus file, else in `kicad-cache` beside
-/// the schematic.
 fn kicad_ibis_cache(root: &Path) -> Result<PathBuf, String> {
     let out = match root.strip_prefix(ref_root().join("kicad")) {
         Ok(relative) => oracle_root().join("sim/ibis-cache").join(relative.with_extension("")),
@@ -269,9 +259,6 @@ fn kicad_ibis_cache(root: &Path) -> Result<PathBuf, String> {
     result
 }
 
-/// A copy of the IBIS demo whose symbols use `ibis_v5_1.ibs`, under `KELVIN_ORACLE/sim/ibis-writers`: the drivers on
-/// pin B1 (model AC40, two waveform pairs, so the Ku and Kd extraction runs ngspice), the device on pin B2 (model
-/// DQ40_ODT40, with a dynamic clamp submodel).
 fn ibis_writers_project() -> Result<PathBuf, String> {
     let dir = oracle_root().join("sim/ibis-writers");
     let root = dir.join("ibis.kicad_sch");
@@ -297,7 +284,6 @@ fn ibis_writers_project() -> Result<PathBuf, String> {
     Ok(root)
 }
 
-/// KiCad's netlist with its IBIS includes moved to KiCad's own cache files.
 fn with_kicad_ibis_cache(root: &Path, netlist: &str) -> Result<String, String> {
     if ibis_cache_includes(netlist).is_empty() {
         return Ok(netlist.to_string());
@@ -313,7 +299,6 @@ fn with_kicad_ibis_cache(root: &Path, netlist: &str) -> Result<String, String> {
     Ok(text)
 }
 
-/// The IBIS cache files that Kelvin's netlists include, against KiCad's.
 #[derive(Default)]
 struct IbisTally {
     equal: usize,
@@ -344,7 +329,6 @@ impl IbisTally {
     }
 }
 
-/// `TEST_NETLIST_EXPORTER_SPICE_FIXTURE::CompareNetlists`: the netlist runs with KiCad's test commands.
 fn run_test_netlist(ngspice: &Ngspice, netlist: &str) -> Result<SimResults, String> {
     let session = Session {
         before: vec!["set ngbehavior=ps".to_string(), "setseed 1".to_string()],
@@ -363,7 +347,6 @@ fn run_test_netlist(ngspice: &Ngspice, netlist: &str) -> Result<SimResults, Stri
     Ok(results)
 }
 
-/// `TEST_NETLIST_EXPORTER_SPICE_FIXTURE::TestPoint`.
 fn test_point(results: &SimResults, x_name: &str, x_value: f64, values: &[(&str, f64)], max_rel_error: f64) -> Vec<String> {
     let x = results.get_real_vector(x_name, None);
     let delta = |i: Option<usize>| i.and_then(|i| x.get(i)).map_or(f64::INFINITY, |&v| (x_value - v).abs());
@@ -388,7 +371,6 @@ fn test_point(results: &SimResults, x_name: &str, x_value: f64, values: &[(&str,
     failures
 }
 
-/// `TEST_NETLIST_EXPORTER_SPICE_FIXTURE::TestOpPoint`, which compares the difference with the relative error itself.
 fn test_op_point(results: &SimResults, reference: f64, name: &str, max_rel_error: f64) -> Vec<String> {
     let vector = results.get_real_vector(name, None);
     if vector.len() != 1 {
@@ -425,8 +407,6 @@ fn run_case(ngspice: &Ngspice, case: &Case, ibis: &mut IbisTally) -> Result<usiz
     Err(failures)
 }
 
-/// `RepeatedExportIsDeterministic` and `SharedSubcktModelKeepsItsName` of test_netlist_exporter_spice.cpp, and
-/// `FFTCommandNotBareInNetlist` of test_sim_regressions.cpp.
 fn export_checks() -> Vec<(String, Result<(), String>)> {
     let mut checks = Vec::new();
     for fixture in ["opamp", "npn_ce_amp", "parallel_caps"] {
@@ -466,9 +446,6 @@ fn export_checks() -> Vec<(String, Result<(), String>)> {
     checks
 }
 
-/// The project roots of the simulation corpus: every QA SPICE netlist schematic and every simulation demo.
-/// The simulator as it opens on the project (`InitWorkbook`), with every tab run: one line per tab with its
-/// analysis, its traces with data, and its measurements.
 fn run_workbook(netlist: &Netlist, ngspice: &Ngspice) -> Result<Vec<String>, String> {
     let (mut workbook, message) = init_workbook(netlist);
     if workbook.tabs.is_empty() {
@@ -510,11 +487,6 @@ fn workbook_files(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// What KiCad 10.0.8 writes after it loads an older workbook: version 7 and the `custom_cursors` count
-/// (`SaveWorkbook`); each command trimmed at its end (`loadJsonWorkbook`); the margins of a transient or DC tab
-/// with traces set by `SIM_PLOT_TAB::updateAxes`, wider for a third y axis; the signal of a gain or phase trace
-/// written with its suffix (`TRACE::SetName`); and the cursor formats, which load reads into the slot before
-/// cursors 1 and 2 and save writes from the slot of their number (`loadJsonWorkbook`, `SaveCursorToWorkbook`).
 fn kicad10_workbook(mut value: serde_json::Value) -> Result<serde_json::Value, String> {
     let object = value.as_object_mut().ok_or("the workbook is not an object")?;
     object.insert("version".to_string(), 7.into());
@@ -564,8 +536,6 @@ fn kicad10_workbook(mut value: serde_json::Value) -> Result<serde_json::Value, S
     Ok(value)
 }
 
-/// A corpus workbook loaded and saved again must equal what KiCad 10 writes for it, and a second load and save must
-/// not change it. The JSON writer must also write each file back exactly.
 fn workbook_check(path: &Path) -> Result<(), String> {
     let original = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let value = json::parse(&original).map_err(|e| e.to_string())?;
@@ -607,7 +577,6 @@ fn corpus_roots() -> Vec<PathBuf> {
     roots
 }
 
-/// KiCad's stored `sch export netlist --format spice` text, from the netlist gate's oracle.
 fn kicad_spice_netlist(root: &Path) -> Option<String> {
     let relative = root.strip_prefix(ref_root().join("kicad")).ok()?;
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("netlist/spice").join(relative);
@@ -653,8 +622,6 @@ fn flat(data: &Data) -> Vec<f64> {
     }
 }
 
-/// The vectors of the current plot whose values differ between two runs of one netlist. ngspice-46 seeds a TRNOISE
-/// source from the clock, whatever `setseed` and `.options seed` say, so two runs of KiCad's own netlist differ there.
 fn unrepeatable_vectors(first: &SimResults, second: &SimResults) -> BTreeSet<String> {
     let (Some(first), Some(second)) = (first.plot(&first.current_plot), second.plot(&second.current_plot)) else {
         return BTreeSet::new();
@@ -676,9 +643,6 @@ fn unrepeatable_vectors(first: &SimResults, second: &SimResults) -> BTreeSet<Str
 const NGSPICE_RELTOL: f64 = 1e-3;
 const NGSPICE_ABSTOL: f64 = 1e-12;
 
-/// Every vector of the current plot of two runs, compared by name: bit-identical, within 1e-9 relative, within the
-/// default convergence tolerances of ngspice (`reltol`, `abstol`), or different; a vector of `unrepeatable` is counted
-/// apart.
 fn compare_results(kicad: &SimResults, kelvin: &SimResults, unrepeatable: &BTreeSet<String>, tally: &mut VectorTally) -> bool {
     let (Some(expected), Some(actual)) = (kicad.plot(&kicad.current_plot), kelvin.plot(&kelvin.current_plot)) else {
         tally.different.push("no current plot".to_string());

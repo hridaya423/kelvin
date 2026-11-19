@@ -2,7 +2,6 @@
 
 use std::fmt::Write;
 
-/// Formats a number as `fmt::format("{:.10g}")` does, and as `{:.16f}` with trailing zeros removed for tiny values.
 pub fn format_double(value: f64) -> String {
     if value != 0.0 && value.abs() <= 0.0001 {
         let mut text = format!("{value:.16}");
@@ -17,7 +16,6 @@ pub fn format_double(value: f64) -> String {
     general_format(value, 10)
 }
 
-/// The C `%.{precision}g` conversion.
 fn general_format(value: f64, precision: usize) -> String {
     if value == 0.0 {
         return if value.is_sign_negative() { "-0".into() } else { "0".into() };

@@ -31,7 +31,6 @@ pub const EXTENDED_ERROR_LIMIT: i32 = 499;
 const CONSTRAINT_TYPE_COUNT: usize = DrcConstraintType::SolderMaskSliver as usize + 1;
 const DRC_CODE_COUNT: usize = DrcCode::ALL.len() + 1;
 
-/// `DRC_ENGINE_CONSTRAINT`: one constraint of a compiled rule, by rule index and constraint index.
 pub struct EngineConstraint {
     pub rule: usize,
     pub index: usize,
@@ -39,7 +38,6 @@ pub struct EngineConstraint {
     pub implicit_keepout_zone: Option<ItemId>,
 }
 
-/// `DRC_CONSTRAINT` as `EvalRules` and the queries return it. `parent_rule` indexes `DrcEngine::rules`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Constraint {
     pub ty: DrcConstraintType,
@@ -66,7 +64,6 @@ impl Constraint {
         }
     }
 
-    /// `DRC_CONSTRAINT::GetName`.
     pub fn name(&self, engine: &DrcEngine) -> String {
         match self.parent_rule {
             Some(rule) => engine.rules[rule].constraint_name(),
@@ -74,7 +71,6 @@ impl Constraint {
         }
     }
 
-    /// `DRC_CONSTRAINT::GetSeverity`.
     pub fn severity(&self, engine: &DrcEngine) -> Severity {
         self.parent_rule.map_or(Severity::Undefined, |rule| engine.rules[rule].severity)
     }
@@ -84,14 +80,12 @@ impl Constraint {
     }
 }
 
-/// A rule file that `InitEngine` could not use: the parser's error, or a condition that does not compile.
 #[derive(Debug)]
 pub enum RulesError {
     Parse(DsnParseError),
     Compile { rule: String, expression: String },
 }
 
-/// `DRC_ENGINE` after `InitEngine`: the implicit and file rules compiled into constraints by type.
 pub struct DrcEngine {
     pub rules: Vec<DrcRule<PcbExpr>>,
     constraint_map: Vec<Vec<EngineConstraint>>,
@@ -101,20 +95,16 @@ pub struct DrcEngine {
     pub(crate) netclass_clearances: HashMap<String, i32>,
     pub(crate) own_clearance_cache: RefCell<HashMap<(Kiid, PcbLayerId), i32>>,
     error_limits: RefCell<[i32; DRC_CODE_COUNT]>,
-    /// `DRC_RULE::m_ImplicitItem` of the keepout rules, by rule index.
     keepout_zones: HashMap<usize, ItemId>,
 }
 
 impl DrcEngine {
-    /// `DRC_ENGINE::InitEngine` with the rule file at `rules_path`. When the file does not parse or a condition does
-    /// not compile, the engine holds the implicit rules only and the error comes back with it; `LoadBoard` drops it.
     pub fn new(board: &ExprBoard, rules_path: Option<&Path>) -> (DrcEngine, Option<RulesError>) {
         let text = rules_path.and_then(|path| std::fs::read(path).ok()).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
         let source = rules_path.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
         DrcEngine::with_rules_text(board, text.as_deref(), &source)
     }
 
-    /// `new` with the text of the rule file, such as the unsaved text of the rule editor.
     pub fn with_rules_text(board: &ExprBoard, rules: Option<&str>, source: &str) -> (DrcEngine, Option<RulesError>) {
         let mut engine = DrcEngine {
             rules: Vec::new(),
@@ -140,8 +130,6 @@ impl DrcEngine {
         (engine, error)
     }
 
-    /// `DRC_ENGINE::loadImplicitRules`. Tuning profile rules are left out: no corpus project has a tuning profile
-    /// entry with a width.
     fn load_implicit_rules(&mut self, board: &ExprBoard) {
         let bds = board.design;
         let setup = |name: &str, constraints: Vec<DrcConstraint<PcbExpr>>| DrcRule {
@@ -219,8 +207,6 @@ impl DrcEngine {
         }
     }
 
-    /// `DRC_ENGINE::loadRules`: the rules of the file follow the implicit rules. KiCad also expands text variables
-    /// in each line; no corpus rule file holds `${` or `@{`, so the lines go to the parser as they are.
     fn load_rules(&mut self, text: &str, source: &str) -> Result<(), RulesError> {
         let mut parser = DrcRulesParser::new(text, source, &PcbExprHost);
         let mut rules = parser.parse(None).map_err(RulesError::Parse)?;
@@ -228,7 +214,6 @@ impl DrcEngine {
         Ok(())
     }
 
-    /// `DRC_ENGINE::compileRules`.
     fn compile_rules(&mut self) -> Result<(), RulesError> {
         let semaphore = Reporter::default();
         for (index, rule) in self.rules.iter_mut().enumerate() {
@@ -270,12 +255,10 @@ impl DrcEngine {
         Ok(())
     }
 
-    /// The engine constraints of `ty` in rule order: `m_constraintMap[ty]`.
     pub fn constraints(&self, ty: DrcConstraintType) -> &[EngineConstraint] {
         &self.constraint_map[ty as usize]
     }
 
-    /// The condition of an engine constraint: the rule's condition when it has an expression.
     pub fn condition(&self, c: &EngineConstraint) -> Option<&DrcRuleCondition<PcbExpr>> {
         self.rules[c.rule].condition.as_ref().filter(|condition| !condition.expression().is_empty())
     }
@@ -284,7 +267,6 @@ impl DrcEngine {
         &self.rules[c.rule].constraints[c.index]
     }
 
-    /// The `DRC_CONSTRAINT` of an engine constraint.
     pub fn constraint_of(&self, c: &EngineConstraint) -> Constraint {
         let source = self.source_constraint(c);
         Constraint {
@@ -299,12 +281,10 @@ impl DrcEngine {
         }
     }
 
-    /// `DRC_ENGINE::HasRulesForConstraintType`.
     pub fn has_rules_for_constraint_type(&self, ty: DrcConstraintType) -> bool {
         !self.constraints(ty).is_empty()
     }
 
-    /// `DRC_ENGINE::QueryWorstConstraint`.
     pub fn query_worst_constraint(&self, ty: DrcConstraintType, unconditional_only: bool) -> Option<Constraint> {
         let mut worst = 0;
         let mut found = None;
@@ -321,23 +301,19 @@ impl DrcEngine {
         found
     }
 
-    /// `DRC_ENGINE::HasConditionalConstraint`.
     pub fn has_conditional_constraint(&self, ty: DrcConstraintType) -> bool {
         self.constraints(ty).iter().any(|c| self.condition(c).is_some() && !self.rules[c.rule].is_implicit())
     }
 
-    /// `DRC_ENGINE::HasUserDefinedPhysicalConstraint`.
     pub fn has_user_defined_physical_constraint(&self) -> bool {
         self.has_conditional_constraint(DrcConstraintType::PhysicalClearance)
             || self.has_conditional_constraint(DrcConstraintType::PhysicalHoleClearance)
     }
 
-    /// `DRC_ENGINE::QueryDistinctConstraints`.
     pub fn query_distinct_constraints(&self, ty: DrcConstraintType) -> std::collections::BTreeSet<i32> {
         self.constraints(ty).iter().map(|c| self.source_constraint(c).value.min()).collect()
     }
 
-    /// The error limits that `DRC_ENGINE::RunTests` sets before the providers run.
     pub fn reset_error_limits(&self, design: &BoardDesignSettings) {
         let mut limits = self.error_limits.borrow_mut();
         limits[0] = ERROR_LIMIT;
@@ -352,18 +328,14 @@ impl DrcEngine {
         }
     }
 
-    /// `DRC_ENGINE::IsErrorLimitExceeded`.
     pub fn is_error_limit_exceeded(&self, code: DrcCode) -> bool {
         self.error_limits.borrow()[code as usize] <= 0
     }
 
-    /// `DRC_RULE::m_ImplicitItem` of an implicit keepout rule: its rule area.
     pub fn implicit_keepout(&self, rule: usize) -> Option<ItemId> {
         self.keepout_zones.get(&rule).copied()
     }
 
-    /// The limit step of `DRC_ENGINE::ReportViolation`: false when the code has used its limit, else the limit
-    /// drops by one.
     pub fn take_error_slot(&self, code: DrcCode) -> bool {
         let mut limits = self.error_limits.borrow_mut();
         if limits[code as usize] <= 0 {
@@ -373,7 +345,6 @@ impl DrcEngine {
         true
     }
 
-    /// `DRC_ENGINE::ClearClearanceCache`.
     pub fn clear_clearance_cache(&self) {
         self.own_clearance_cache.borrow_mut().clear();
     }
@@ -391,18 +362,14 @@ fn min_opt(ty: DrcConstraintType, min_value: i32, opt: i32) -> DrcConstraint<Pcb
     constraint
 }
 
-/// `NET_SETTINGS::GetCompositeNetclasses` after `BOARD::SynchronizeNetsAndNetClasses`: the effective classes of the
-/// board's nets that join more than one class, by name.
 pub fn composite_net_classes(board: &ExprBoard) -> BTreeMap<String, Arc<NetClass>> {
     board.net_classes.iter().filter(|nc| nc.constituent_names().len() > 1).map(|nc| (nc.name(), nc.clone())).collect()
 }
 
-/// `DescribeRef`.
 pub fn describe_ref(reference: &str) -> String {
     if reference.is_empty() { "<i>unannotated footprint </i>".to_string() } else { escape_html(reference) }
 }
 
-/// `EscapeHTML`.
 pub fn escape_html(text: &str) -> String {
     let mut converted = String::with_capacity(text.len());
     for c in text.chars() {
@@ -418,8 +385,6 @@ pub fn escape_html(text: &str) -> String {
     converted
 }
 
-/// `addKeepoutZoneRule` of `DRC_ENGINE::loadImplicitRules`; `reference` is the described reference of the parent
-/// footprint.
 fn keepout_rule(zone: &Zone, reference: Option<String>) -> DrcRule<PcbExpr> {
     let name = match (zone.name.is_empty(), reference) {
         (true, Some(reference)) => format!("keepout area of {reference}"),
@@ -452,7 +417,6 @@ fn keepout_rule(zone: &Zone, reference: Option<String>) -> DrcRule<PcbExpr> {
     }
 }
 
-/// The rules that `makeNetclassRules` of `DRC_ENGINE::loadImplicitRules` collects.
 #[derive(Default)]
 struct NetclassRules {
     clearance: Vec<DrcRule<PcbExpr>>,

@@ -26,7 +26,6 @@ use super::code::DrcCode;
 use super::item_props::{has_hole, is_on_copper_layer, pad_of, zone_of};
 use super::provider::DrcRun;
 
-/// `s_allBasicItems` as `forEachGeometryItem` reads it: every item type but footprints and groups.
 pub const ALL_BASIC_ITEMS: [i32; 14] = [
     PCB_TRACE_T,
     PCB_VIA_T,
@@ -54,14 +53,11 @@ enum SilkDisposition {
     CrossesEdge,
 }
 
-/// An entry of the edge tree: a copy of an edge or margin shape with its own geometry, or an NPTH pad with an oval
-/// hole. A copy keeps the item it came from, as `PCB_SHAPE::Clone` keeps the uuid and the parent.
 struct Edge {
     source: ItemId,
     shape: Shape,
 }
 
-/// `m_edgesTree`: an R-tree per layer over the subshapes of the edges.
 struct EdgeTree {
     edges: Vec<Edge>,
     entries: Vec<(usize, Shape)>,
@@ -85,7 +81,6 @@ impl EdgeTree {
         self.trees.entry(layer).or_insert_with(RTree::new).insert([bbox.x(), bbox.y()], [bbox.right(), bbox.bottom()], index);
     }
 
-    /// `QueryColliding( aRefItem, aRefLayer, aTargetLayer, nullptr, aVisitor, aClearance )`.
     fn query_colliding(&self, bbox: &Box2I, ref_shape: ShapeRef, layer: PcbLayerId, clearance: i32, mut visitor: impl FnMut(usize) -> bool) {
         let Some(tree) = self.trees.get(&layer) else { return };
         let mut bbox = *bbox;
@@ -104,7 +99,6 @@ impl EdgeTree {
         });
     }
 
-    /// `GetObjectsAt( aPt, aLayer, aClearance )`, in tree order.
     fn objects_at(&self, point: V2, layer: PcbLayerId, clearance: i32) -> Vec<usize> {
         let mut found = Vec::new();
         if let Some(tree) = self.trees.get(&layer) {
@@ -120,7 +114,6 @@ impl EdgeTree {
     }
 }
 
-/// `EDA_SHAPE::getCenter`.
 fn shape_get_center(shape: &EdaShape, bbox: &Box2I) -> V2 {
     match shape.shape {
         ShapeType::Arc => shape.arc_center,
@@ -149,7 +142,6 @@ impl EdgeClearance<'_, '_> {
         self.tree.edges[edge].shape.clone()
     }
 
-    /// `BOARD_ITEM::GetCenter`.
     fn item_center(&self, item: ItemId) -> V2 {
         let board = self.run.board;
         match item.view(board.board) {
@@ -270,7 +262,6 @@ impl EdgeClearance<'_, '_> {
         }
     }
 
-    /// `HitTest( aPosition, aAccuracy )` of an edge copy or a pad: the point lies within the accuracy of its outline.
     fn edge_hit_test(&self, edge: usize, point: V2, accuracy: i32) -> bool {
         let source = self.tree.edges[edge].source;
         let shape = if source.kicad_type(self.run.board.board) == PCB_PAD_T {
@@ -282,7 +273,6 @@ impl EdgeClearance<'_, '_> {
     }
 }
 
-/// The copies of an edge or margin shape that the tree indexes.
 fn edge_copies(shape: &EdaShape, on_edge_cuts: bool, max_error: i32) -> Vec<EdaShape> {
     let mut stroke = shape.stroke.clone();
     if on_edge_cuts {

@@ -71,7 +71,6 @@ pub fn get_text(units: EdaUnits, data_type: EdaDataType) -> String {
     label
 }
 
-/// `EDA_UNIT_UTILS::UI::StringFromValue`.
 pub fn string_from_value(scale: &IuScale, units: EdaUnits, value: f64, add_units_text: bool, data_type: EdaDataType) -> String {
     let value_to_print = to_user(scale, units, value, data_type);
     let is_eeschema = scale.iu_per_mm == SCH_IU_SCALE.iu_per_mm;
@@ -94,7 +93,6 @@ pub fn string_from_value(scale: &IuScale, units: EdaUnits, value: f64, add_units
     text
 }
 
-/// `printf( "%.3e" )`: the exponent has at least two digits.
 fn format_exponent3(value: f64) -> String {
     let text = format!("{value:.3e}");
     let (mantissa, exponent) = text.split_once('e').expect("an exponent");
@@ -102,7 +100,6 @@ fn format_exponent3(value: f64) -> String {
     format!("{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
 }
 
-/// `EDA_UNIT_UTILS::UI::MessageTextFromValue`.
 pub fn message_text_from_value(scale: &IuScale, units: EdaUnits, value: f64, add_units_text: bool, data_type: EdaDataType) -> String {
     let short_form = scale.iu_per_mm == SCH_IU_SCALE.iu_per_mm || matches!(data_type, EdaDataType::Volume | EdaDataType::Area);
     let value = to_user(scale, units, value, data_type);
@@ -135,7 +132,6 @@ pub fn message_text_from_value(scale: &IuScale, units: EdaUnits, value: f64, add
     text
 }
 
-/// `EDA_UNIT_UTILS::UI::ValueFromString`: `KiROUND` of the value in internal units.
 pub fn value_from_string(scale: &IuScale, units: EdaUnits, text: &str, data_type: EdaDataType) -> i64 {
     let value = double_value_from_string_units(scale, units, text, data_type);
     (if value < 0.0 { value - 0.5 } else { value + 0.5 }) as i64

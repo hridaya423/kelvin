@@ -11,14 +11,10 @@ use kelvin_engine::settings::layer_ids::*;
 use super::gal::Prim;
 use super::painter::{ColorKey, Painter};
 
-/// `SCALING_FACTOR`: 0.15 mm in schematic units.
 const MARKER_SCALE: i32 = 1500;
 
 const MARKER_SHAPE_CORNERS: [(i32, i32); 9] = [(0, 0), (8, 1), (4, 3), (13, 8), (9, 9), (8, 13), (3, 4), (1, 8), (0, 0)];
 
-/// An ERC marker on the shown sheet. `layer` is `GetColorLayer`: `LAYER_ERC_EXCLUSION` for an excluded marker, else
-/// `LAYER_ERC_ERR` or `LAYER_ERC_WARN` by severity. The caller leaves out ignored markers and markers specific to
-/// another sheet, as `ViewGetLayers` gives them no layer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ErcMarker {
     pub uuid: Kiid,
@@ -26,8 +22,6 @@ pub struct ErcMarker {
     pub layer: i32,
 }
 
-/// A `SCH_MARKER` that an ERC run left on a screen: the sheet of a sheet-specific `ERC_ITEM`, and the marker as the
-/// painter draws it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScreenMarker {
     pub screen: usize,
@@ -36,8 +30,6 @@ pub struct ScreenMarker {
 }
 
 impl ScreenMarker {
-    /// `ViewGetLayers` and `GetColorLayer`: an excluded marker, else the severity of its code; none for an ignored code.
-    /// A marker gets a new identifier, as `SCH_MARKER` does.
     pub fn new(marker: &Marker, settings: &ErcSettings) -> Option<ScreenMarker> {
         let layer = match settings.severity(marker.item.code) {
             _ if marker.excluded => LAYER_ERC_EXCLUSION,
@@ -49,7 +41,6 @@ impl ScreenMarker {
         Some(ScreenMarker { screen: marker.screen, specific_sheet: marker.item.specific_sheet, marker: drawn })
     }
 
-    /// Whether `ViewGetLayers` shows the marker on the sheet `sheet` of the hierarchy, whose screen is `screen`.
     pub fn on_sheet(&self, sheet: usize, screen: usize) -> bool {
         self.screen == screen && self.specific_sheet.is_none_or(|specific| specific == sheet)
     }
@@ -65,7 +56,6 @@ impl Painter<'_> {
         if shown { vec![marker.layer, LAYER_SELECTION_SHADOWS] } else { Vec::new() }
     }
 
-    /// `draw( SCH_MARKER )`.
     pub fn draw_marker(&self, out: &mut Vec<Prim>, item: usize, marker: &ErcMarker, layer: i32) {
         let shadows = layer == LAYER_SELECTION_SHADOWS;
         let state = self.state(marker.uuid);

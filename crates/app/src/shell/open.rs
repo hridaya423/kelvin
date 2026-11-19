@@ -33,7 +33,6 @@ pub enum Opening {
     Ready,
 }
 
-/// How the first scenes look: the schematic colours, the board palette, and the canvas size that the board is fitted to.
 pub struct Look {
     pub sheet_colors: Vec<(i32, Color4d)>,
     pub palette: Palette,
@@ -42,7 +41,6 @@ pub struct Look {
     pub eeschema: EeschemaSettings,
 }
 
-/// The project file that a command-line argument names: the file itself, or the one `.kicad_pro` in a directory.
 pub fn project_file(arg: &Path) -> Result<PathBuf, String> {
     if !arg.is_dir() {
         return Ok(arg.to_path_buf());
@@ -53,8 +51,6 @@ pub fn project_file(arg: &Path) -> Result<PathBuf, String> {
     projects.into_iter().next().ok_or_else(|| format!("{} holds no .kicad_pro file", arg.display()))
 }
 
-/// Opens the project and builds the first sheet's scene and the board's scene, while the board's connectivity builds
-/// on its own thread; `waker` wakes the window when connectivity is ready.
 pub fn open(path: &Path, look: Look, waker: Option<Waker>) -> Result<Opened, String> {
     let started = Instant::now();
     let file = project_file(path)?;
@@ -79,7 +75,6 @@ pub fn open(path: &Path, look: Look, waker: Option<Waker>) -> Result<Opened, Str
     Ok(Opened { engine, sheets, sheet_scene, pcb, connecting, doc, parse_ms, scene_ms, board_ms })
 }
 
-/// Opens the project on its own thread; `waker` wakes the window when the result is ready.
 pub fn spawn(path: PathBuf, look: Look, waker: Waker) -> Opening {
     let (send, result) = channel();
     let from = path.clone();

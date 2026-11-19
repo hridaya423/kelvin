@@ -18,7 +18,6 @@ struct BomEntry<'a> {
     count: i32,
 }
 
-/// The CSV text that `GenBOMFileFromBoard` writes, or `None` when the board has no footprints.
 pub fn gen_bom_file_from_board(board: &Board) -> Option<String> {
     if board.footprints.is_empty() {
         return None;

@@ -54,7 +54,6 @@ fn set_footprint_position(footprint: &mut Footprint, pos: V2) {
     move_footprint(footprint, delta);
 }
 
-/// `std::getline( ss, segment, ':' )` until it fails.
 fn split_alternates(text: &str) -> Vec<String> {
     let mut segments = Vec::new();
     let mut rest = text;

@@ -59,9 +59,6 @@ impl Tally {
     }
 }
 
-/// A private copy of the project folder's files without the other editor's documents, with the project file that a
-/// lone board or sheet lacks. In projects that KiCad 5 began, a footprint and its symbol share an identifier, and the
-/// engine looks identifiers up across the documents.
 fn copy_project(source: &Path, dir: &Path) -> Result<PathBuf, String> {
     let _ = fs::remove_dir_all(dir);
     fs::create_dir_all(dir).map_err(|error| error.to_string())?;
@@ -112,14 +109,11 @@ fn kicad_cli(args: &[&str], file: &Path) -> Result<(), String> {
     }
 }
 
-/// The `python.exe` next to `kicad-cli`, which loads KiCad's `pcbnew` module.
 fn kicad_python() -> Result<PathBuf, String> {
     let cli = PathBuf::from(env::var("KICAD_CLI").map_err(|_| "KICAD_CLI is not set".to_string())?);
     Ok(cli.with_file_name("python.exe"))
 }
 
-/// Every quoted identifier of the text that the source does not hold reads `<new>`: KiCad's footprint copy and
-/// Kelvin's both give new identifiers to the fields, at random.
 fn mask_new_ids(text: &str, source_ids: &BTreeSet<String>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
@@ -134,7 +128,6 @@ fn mask_new_ids(text: &str, source_ids: &BTreeSet<String>) -> String {
     out
 }
 
-/// The identifiers in quotes, with their offsets.
 fn quoted_ids(text: &str) -> impl Iterator<Item = (usize, &str)> {
     text.match_indices('"').filter_map(|(at, _)| {
         let id = text.get(at + 1..at + 37).filter(|id| is_id(id))?;
@@ -151,7 +144,6 @@ fn ids_of(text: &str) -> BTreeSet<String> {
     quoted_ids(text).map(|(_, id)| id.to_string()).collect()
 }
 
-/// Save Board as Design Block: the block's board must equal KiCad's save of the board.
 fn board_case(rel: &str, root: &Path, tally: &mut Tally) -> Result<(), String> {
     let source = ref_root().join(rel);
     let stem = source.file_stem().expect("a board has a name").to_string_lossy().into_owned();
@@ -165,8 +157,6 @@ fn board_case(rel: &str, root: &Path, tally: &mut Tally) -> Result<(), String> {
     Ok(())
 }
 
-/// Save Selection as Design Block on the board: the block's board must equal what KiCad's own code writes for the same
-/// selection, run through KiCad's `pcbnew` Python module (`design_blocks_oracle.py`).
 fn selection_case(rel: &str, selection: &str, root: &Path, tally: &mut Tally) -> Result<(), String> {
     let source = ref_root().join(rel);
     let stem = source.file_stem().expect("a board has a name").to_string_lossy().into_owned();
@@ -197,8 +187,6 @@ fn selection_case(rel: &str, selection: &str, root: &Path, tally: &mut Tally) ->
     Ok(())
 }
 
-/// Save Current Sheet as Design Block on a schematic of one sheet: the block's schematic must equal KiCad's save of
-/// that sheet, which `kicad-cli sch upgrade --force` writes.
 fn sheet_case(rel: &str, root: &Path, tally: &mut Tally) -> Result<(), String> {
     let source = ref_root().join(rel);
     let stem = source.file_stem().expect("a schematic has a name").to_string_lossy().into_owned();
@@ -214,8 +202,6 @@ fn sheet_case(rel: &str, root: &Path, tally: &mut Tally) -> Result<(), String> {
     Ok(())
 }
 
-/// `cargo xtask design-blocks`: blocks that the commands save from corpus boards and schematics against KiCad's files
-/// for the same save.
 pub fn gate() -> ExitCode {
     let root = PathBuf::from(env::var("KELVIN_DESIGN_BLOCKS").unwrap_or_else(|_| "D:/kelvin/design-blocks/gate".to_string()));
     let started = Instant::now();

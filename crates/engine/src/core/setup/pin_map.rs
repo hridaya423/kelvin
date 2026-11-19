@@ -23,7 +23,6 @@ fn level(error: PinError) -> i64 {
     }
 }
 
-/// The Pin Conflicts Map page of Schematic Setup: the project's map, or KiCad's default map where the file has none.
 pub fn read_pin_map(file: &ProjectFile) -> Value {
     let settings = ErcSettings::from_project(Some(file));
     json!({ "pin_map": settings.pin_map.iter().map(|row| row.iter().map(|&e| level(e)).collect::<Vec<_>>()).collect::<Vec<_>>() })

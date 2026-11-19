@@ -11,9 +11,7 @@ use super::trigo::ANGLE_0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FootprintSaveError {
-    /// A back-side footprint needs `FOOTPRINT::Flip`, which is not ported.
     BackSide,
-    /// The footprint holds an item that `Rotate` is not ported for.
     Item(&'static str),
 }
 
@@ -29,8 +27,6 @@ impl fmt::Display for FootprintSaveError {
 impl std::error::Error for FootprintSaveError {}
 
 impl Footprint {
-    /// The footprint that `FootprintSave` writes: orientation 0 on the front layer. The nets of its items are not
-    /// written, because the library writer omits them (`CTL_OMIT_PAD_NETS`).
     pub fn for_library(&self) -> Result<Footprint, FootprintSaveError> {
         if self.layer != F_CU {
             return Err(FootprintSaveError::BackSide);

@@ -11,7 +11,6 @@ use crate::sch::lib_symbol::PinType;
 
 use super::item::{ErcCode, RPT_SEVERITY_IGNORE};
 
-/// `PIN_ERROR`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PinError {
     Ok,
@@ -22,7 +21,6 @@ pub enum PinError {
 
 use PinError::{Error as ERR, Ok as OK, Warning as WAR};
 
-/// `ERC_SETTINGS::m_defaultPinMap`, indexed by `PinType` in its declaration order.
 pub const DEFAULT_PIN_MAP: [[PinError; 12]; 12] = [
     [OK, OK, OK, OK, OK, OK, WAR, OK, OK, OK, OK, ERR],
     [OK, ERR, OK, WAR, OK, OK, WAR, OK, ERR, ERR, ERR, ERR],
@@ -46,10 +44,8 @@ const IU_PER_MILS: f64 = 254.0;
 pub struct ErcSettings {
     severities: HashMap<ErcCode, i32>,
     pub pin_map: [[PinError; 12]; 12],
-    /// `m_ErcExclusions`, a `std::set<wxString>`, with `m_ErcExclusionComments`.
     pub exclusions: BTreeSet<String>,
     pub exclusion_comments: BTreeMap<String, String>,
-    /// `SCHEMATIC_SETTINGS::m_ConnectionGridSize`, in internal units.
     pub connection_grid_size: i32,
 }
 
@@ -66,7 +62,6 @@ impl Default for ErcSettings {
 }
 
 impl ErcSettings {
-    /// The `erc` section and `schematic.connection_grid_size` of a project file.
     pub fn from_project(project: Option<&ProjectFile>) -> ErcSettings {
         let mut settings = ErcSettings::default();
         let Some(project) = project else { return settings };
@@ -120,7 +115,6 @@ impl ErcSettings {
         settings
     }
 
-    /// `ERC_SETTINGS::GetSeverity`.
     pub fn severity(&self, code: ErcCode) -> i32 {
         let warning_ignored = self.severities[&ErcCode::PinToPinWarning] == RPT_SEVERITY_IGNORE;
         match code {
@@ -135,7 +129,6 @@ impl ErcSettings {
         }
     }
 
-    /// `m_ERCSeverities[ aCode ] = aSeverity`.
     pub fn set_severity(&mut self, code: ErcCode, severity: i32) {
         self.severities.insert(code, severity);
     }
@@ -148,7 +141,6 @@ impl ErcSettings {
         self.pin_map[first as usize][second as usize]
     }
 
-    /// `ERC_SETTINGS::GetPinTypeWeight`, for the heuristic sorting metric.
     pub fn pin_type_weight(kind: PinType) -> usize {
         match kind {
             PinType::Nic => 11,
@@ -167,7 +159,6 @@ impl ErcSettings {
     }
 }
 
-/// `SeverityFromString`.
 fn severity_from_string(name: &str) -> i32 {
     match name {
         "warning" => RPT_SEVERITY_WARNING,

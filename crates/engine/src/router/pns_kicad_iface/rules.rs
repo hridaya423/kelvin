@@ -27,8 +27,6 @@ pub enum DummyKind {
     Via,
 }
 
-/// What `getBoardItem` and the segment evaluation of `QueryConstraint` set on one dummy before a query. Fields that
-/// a call does not set keep the value of the last call, as on KiCad's dummies.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DummyUpdate {
     pub kind: DummyKind,
@@ -40,8 +38,6 @@ pub struct DummyUpdate {
     pub width: Option<i32>,
 }
 
-/// A fresh item of `ROUTER_TOOL` for a rule query: `PCB_TRACK dummyTrack( board() )` with a layer, a net and both ends
-/// at `pos`, or `PCB_VIA dummyVia( board() )` with a type, a layer pair and a net. A net of -1 is no net.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ToolItem {
     Track { layer: PcbLayerId, net: i32, pos: V2 },
@@ -54,8 +50,6 @@ pub enum RuleItem {
     Dummy(DummyUpdate),
 }
 
-/// The board and the rule state that the router reads: a copy of the board with the six dummies at the end of its
-/// track list, its design and net settings, its connectivity, and the DRC engine of `InitEngine`.
 pub struct BoardRules {
     board: RefCell<Board>,
     design: BoardDesignSettings,
@@ -88,8 +82,6 @@ fn needs_connectivity(board: &Board) -> bool {
 }
 
 impl BoardRules {
-    /// `InitEngine` with the rule file at `rules_path`, over a copy of `board`. The connectivity is built only when a
-    /// pad or via removes unconnected layers, because only `FlashLayer` reads it.
     pub fn new(board: &Board, project: Option<&ProjectFile>, rules_path: Option<&Path>) -> BoardRules {
         let mut board = board.clone();
         let design = BoardDesignSettings::load(project, &board);
@@ -133,7 +125,6 @@ impl BoardRules {
         &self.connectivity
     }
 
-    /// Runs `f` on the board as rules see it. Calls do not nest.
     pub fn with<R>(&self, f: impl FnOnce(&ExprBoard) -> R) -> R {
         let board = self.board.borrow();
         let state = self.state.borrow_mut().take().expect("rule queries do not nest");
@@ -196,15 +187,12 @@ impl BoardRules {
         ItemId::Track(slot as u32)
     }
 
-    /// `DRC_ENGINE::EvalRules` of `ROUTER_TOOL` on its fresh dummies: `a` in the first slot of its kind, `b` in the
-    /// second track slot.
     pub fn eval_tool(&self, ty: DrcConstraintType, a: ToolItem, b: Option<ToolItem>, layer: PcbLayerId) -> Constraint {
         let a = self.set_tool_item(if matches!(a, ToolItem::Via { .. }) { 2 } else { 0 }, a);
         let b = b.map(|b| self.set_tool_item(1, b));
         self.with(|expr| self.engine.eval_rules(expr, ty, Some(a), b, layer))
     }
 
-    /// `DRC_ENGINE::EvalRules` after the dummies among `a` and `b` take their values.
     pub fn eval(&self, ty: DrcConstraintType, a: Option<RuleItem>, b: Option<RuleItem>, layer: PcbLayerId) -> Constraint {
         let a = a.map(|a| self.resolve(a));
         let b = b.map(|b| self.resolve(b));

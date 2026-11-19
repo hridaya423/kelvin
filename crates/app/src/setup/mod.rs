@@ -92,8 +92,6 @@ pub enum Body {
     BomPresets(bom_presets::Draft),
 }
 
-/// One page of the tree: where it sits, the setup query page that fills it, the import option that covers it, the
-/// command that writes it, and the arguments it opened with.
 pub struct Page {
     pub group: &'static str,
     pub title: &'static str,
@@ -104,7 +102,6 @@ pub struct Page {
     loaded: Option<Value>,
 }
 
-/// `PAGED_DIALOG::SetError`: KiCad's message, the page, and the field to show.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fault {
     pub page: usize,
@@ -168,7 +165,6 @@ pub fn body_mut(s: &mut State) -> &mut Body {
 
 type Layout = (&'static str, &'static str, &'static str, &'static str, &'static str);
 
-/// The pages of each dialog in KiCad's tree order, limited to the pages that Kelvin has.
 fn layout(kind: Kind) -> Vec<Layout> {
     match kind {
         Kind::Board => vec![
@@ -270,8 +266,6 @@ impl Page {
         Page { group, title, query, import, command, body, loaded }
     }
 
-    /// The command of a page whose values differ from the ones it opened with. Constraints, mask and paste, and
-    /// formatting send only the fields that changed, so that a field the user did not touch is not written.
     fn call(&self, units: EdaUnits) -> Result<Option<Call>, (String, String)> {
         let mut args = self.body.args(units)?;
         if self.loaded.as_ref() == Some(&args) {
@@ -285,7 +279,6 @@ impl Page {
 }
 
 impl State {
-    /// `ShowBoardSetupDialog` and `ShowSchematicSetupDialog`: the pages on the engine's values.
     pub fn open_setup(&mut self, kind: Kind) {
         let Some(engine) = &self.engine else {
             self.toast(kind.title(), "Open a project first.", false);
@@ -313,8 +306,6 @@ impl State {
         self.setup = Some(Dialog { kind, pages, current: 0, fault: None, import: None, menu: None, units, kit: kit(&self.theme.c) });
     }
 
-    /// OK: every changed page as one transaction, so one undo takes the whole dialog back. The first page that fails
-    /// shows its message and its field, and nothing applies.
     pub fn apply_setup(&mut self) {
         let Some(d) = self.setup.as_mut() else { return };
         let mut calls = Vec::new();
@@ -377,7 +368,6 @@ impl State {
     }
 }
 
-/// Board Setup after OK with a minimum drill below KiCad's range on the Constraints page.
 pub fn scene_error(s: &mut State) {
     s.open_setup(Kind::Board);
     let Some(d) = s.setup.as_mut() else { return };
@@ -390,7 +380,6 @@ pub fn scene_error(s: &mut State) {
     s.apply_setup();
 }
 
-/// The Component Classes page with two assignments, one of them with a footprint field condition.
 pub fn scene_component_classes(s: &mut State) {
     s.open_setup(Kind::Board);
     let Some(d) = s.setup.as_mut() else { return };
@@ -411,28 +400,23 @@ pub fn scene_component_classes(s: &mut State) {
     d.pages[d.current].body = Body::ComponentClasses(component_classes::Draft::load(&value));
 }
 
-/// Rows on the Field Name Templates page, which the scene opened.
 pub fn scene_field_names(s: &mut State) {
     field_names::scene(s);
 }
 
-/// Two presets and a formatting preset on the BOM Presets page, which the scene opened.
 pub fn scene_bom_presets(s: &mut State) {
     bom_presets::scene(s);
 }
 
-/// Two aliases on the Bus Alias Definitions page, which the scene opened, with the second one's members.
 pub fn scene_buses(s: &mut State) {
     buses::scene(s);
 }
 
-/// OK on those rows with a space after a name: KiCad's question.
 pub fn scene_field_names_space(s: &mut State) {
     field_names::scene_space(s);
     s.apply_setup();
 }
 
-/// The Tuning Profiles page with a differential profile whose first track width is calculated from the stackup.
 pub fn scene_tuning_profiles(s: &mut State) {
     s.open_setup(Kind::Board);
     let Some(d) = s.setup.as_mut() else { return };
@@ -440,7 +424,6 @@ pub fn scene_tuning_profiles(s: &mut State) {
     profiles::scene(s);
 }
 
-/// The import sheet of Board Setup with the board of the video demo typed in and two options chosen.
 pub fn scene_import(s: &mut State) {
     s.open_setup(Kind::Board);
     import::open(s);
@@ -452,7 +435,6 @@ pub fn scene_import(s: &mut State) {
     }
 }
 
-/// The import sheet over the open dialog, with its options.
 pub fn scene_import_sheet(s: &mut State) {
     import::open(s);
 }
@@ -506,10 +488,8 @@ fn tree(s: &State, d: &Dialog, c: &Colors) -> El {
         .scroll(ScrollSpec { stick_bottom: false })
 }
 
-/// The pages of Schematic Setup that are a `RESETTABLE_PANEL`.
 const RESETTABLE: [&str; 2] = ["schematic_annotation", "pin_map"];
 
-/// `PAGED_DIALOG::onResetButton`: the page takes the values of a new project's settings.
 fn reset_page(s: &mut State) {
     let d = dialog(s);
     let page = &mut d.pages[d.current];
@@ -518,7 +498,6 @@ fn reset_page(s: &mut State) {
     page.body = fill(d.kind, page.query, &value, d.units);
 }
 
-/// `UpdateResetButton`: Schematic Setup has the button; it names the page when the page can be reset.
 fn reset_button(d: &Dialog) -> Option<El> {
     if d.kind != Kind::Schematic {
         return None;

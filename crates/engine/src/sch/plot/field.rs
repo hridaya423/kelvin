@@ -14,7 +14,6 @@ use super::resolve::FieldOwner;
 use super::shape::dim;
 use super::{PlotContext, color4d, transform_coordinate};
 
-/// `SCH_FIELD::GetDefaultLayer`.
 pub fn field_layer(field: &Field, owner: FieldOwner) -> i32 {
     if let FieldOwner::Label(label) = owner
         && label.kind == crate::sch::label::LabelKind::Local
@@ -42,8 +41,6 @@ fn owner_position(owner: FieldOwner) -> V2 {
     }
 }
 
-/// The text position that `SCH_FIELD` holds. A file stores `GetPosition()`, which applies the symbol transform; the text
-/// position of a symbol field is before that transform.
 fn field_text_pos(field: &Field, owner: FieldOwner) -> V2 {
     match owner {
         FieldOwner::Symbol(symbol) => {
@@ -53,7 +50,6 @@ fn field_text_pos(field: &Field, owner: FieldOwner) -> V2 {
     }
 }
 
-/// `SCH_FIELD::GetBoundingBox`.
 pub fn field_bounding_box(field: &Field, shown: &str, owner: FieldOwner, ctx: &PlotContext) -> Box2I {
     let mut text = field.text.clone();
     text.pos = field_text_pos(field, owner);
@@ -71,8 +67,6 @@ pub fn field_bounding_box(field: &Field, shown: &str, owner: FieldOwner, ctx: &P
     out
 }
 
-/// `SCH_FIELD::Plot`. `transform` and `offset` are the render settings' transform and `aOffset`, which a field of a
-/// library symbol uses.
 pub fn plot_field(
     plotter: &mut dyn Plotter,
     field: &Field,

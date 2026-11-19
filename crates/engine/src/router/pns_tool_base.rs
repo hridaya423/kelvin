@@ -36,21 +36,13 @@ self_cell!(
     }
 );
 
-/// `TOOL_BASE`'s `m_iface` and `m_router`, over a copy of the board taken when the tool was made.
 pub struct ToolBase {
     cell: RouterCell,
 }
 
-/// SAFETY: the cell owns its board copy, its rules, the interface and the router. The values that it shares by count
-/// (rule values, compiled rule closures, net classes, DRC caches) are `Arc` of `Send + Sync` types, which `pcb/drc/cache.rs`
-/// asserts at compile time, so a clone that leaves the cell races with nothing. The dependents hold references into their
-/// owner (`&BoardRules` has `RefCell` fields and is not `Sync`), which no type shows: `iface` borrows `&self`, `ToolBase`
-/// is not `Sync`, and the whole value moves to another thread at once.
 unsafe impl Send for ToolBase {}
 
 impl ToolBase {
-    /// `TOOL_BASE::Reset`: the interface that `make_iface` makes over a copy of `board` and its rules, and a router
-    /// over it with a synced world.
     pub fn new(
         board: &Board,
         project: Option<&ProjectFile>,
@@ -73,7 +65,6 @@ impl ToolBase {
     }
 }
 
-/// `TOOL_BASE::pickSingleItem` at `at`. `top_layer` is the router layer of the view's top layer.
 pub fn pick_single_item(
     router: &Router<'_>,
     at: V2,
@@ -146,7 +137,6 @@ pub fn pick_single_item(
     prioritized.into_iter().flatten().find(|id| layer < 0 || world.item(*id).layers().overlaps_layer(layer))
 }
 
-/// `TOOL_BASE::snapToItem`. Without a grid, a point that no item takes stays where it is.
 pub fn snap_to_item(router: &Router<'_>, item: Option<ItemId>, p: V2) -> V2 {
     let Some(item) = item.map(|id| router.get_world().item(id)) else { return p };
 

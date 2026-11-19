@@ -124,7 +124,6 @@ impl Draft {
     }
 }
 
-/// `OnUpdateUI`: the members grid follows the alias row that has the cursor.
 fn select(d: &mut Draft, i: usize) {
     if d.selected != Some(i) {
         d.selected = Some(i);
@@ -132,13 +131,11 @@ fn select(d: &mut Draft, i: usize) {
     }
 }
 
-/// `OnAddAlias`: a new alias without a name at the end.
 fn add_alias(d: &mut Draft) {
     d.aliases.push(Alias { name: TextEdit::new(""), members: Vec::new() });
     select(d, d.aliases.len() - 1);
 }
 
-/// `OnDeleteAlias`: the cursor stays at the row's index, or moves to the row above at the end.
 fn delete_alias(d: &mut Draft) {
     if let Some(i) = d.current() {
         d.aliases.remove(i);

@@ -14,15 +14,12 @@ use super::super::commit::Commit;
 
 const BUS_ALIASES: &str = "schematic.bus_aliases";
 
-/// The Bus Alias Definitions page of Schematic Setup: the project's aliases in name order without case.
 pub fn read_bus_aliases(file: &ProjectFile) -> Value {
     let mut aliases: Vec<(String, Vec<String>)> = file.bus_aliases().into_iter().collect();
     aliases.sort_by_key(|(name, _)| name.to_lowercase());
     json!({ "aliases": aliases.iter().map(|(name, members)| json!({ "name": name, "members": members })).collect::<Vec<_>>() })
 }
 
-/// `OnAliasesGridCellChanging`: a typed name that an earlier row has is refused on the later row. A new row that was
-/// never typed in keeps its empty name.
 pub fn check_bus_aliases(names: &[&str]) -> Result<(), (usize, String)> {
     match names.iter().enumerate().find(|(row, name)| !name.is_empty() && names[..*row].contains(name)) {
         Some((row, name)) => Err((row, format!("Alias name '{name}' already in use."))),
@@ -30,7 +27,6 @@ pub fn check_bus_aliases(names: &[&str]) -> Result<(), (usize, String)> {
     }
 }
 
-/// `updateAliasMembers`: a member cell holds names separated by spaces.
 fn split_members(cell: &str) -> impl Iterator<Item = &str> {
     cell.split(' ').filter(|token| !token.is_empty())
 }

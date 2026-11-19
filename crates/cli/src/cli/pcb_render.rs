@@ -30,7 +30,6 @@ use kelvin_render::model3d::{dimension_shapes, encode_jpeg, encode_png, render_r
 
 use super::common::ERR_ARGS;
 
-/// Runs a `pcb render` job. `None` for another job.
 pub fn run(job: &Job) -> Option<JobOutcome> {
     let Job::PcbRender(job) = job else { return None };
     let mut reporter = Reporter::default();
@@ -42,8 +41,6 @@ fn color(intensity: [f64; 3]) -> Color4d {
     Color4d::new(intensity[0], intensity[1], intensity[2], 1.0)
 }
 
-/// `GetAppSettings<EDA_3D_VIEWER_SETTINGS>( "3d_viewer" )` and `GetColorSettings( DEFAULT_THEME )`: the user's 3D
-/// viewer settings and theme. Kelvin reads these files and never writes them.
 fn user_settings() -> (Eda3dViewerSettings, ColorSettings) {
     let path = calculate_user_settings_path(Platform::current(), &|name| std::env::var(name).ok(), true, true);
     let mut settings = new_eda_3d_viewer_settings();
@@ -53,8 +50,6 @@ fn user_settings() -> (Eda3dViewerSettings, ColorSettings) {
     (settings.values, theme)
 }
 
-/// The render settings of the job: `m_Render`, `m_Camera` and `m_LayerPresets` of the user's settings, with the
-/// defaults for the rest.
 fn render_settings(job: &PcbRender, user: Eda3dViewerSettings) -> Eda3dViewerSettings {
     let defaults = Eda3dViewerSettings::default();
     let mut cfg = Eda3dViewerSettings {
@@ -122,7 +117,6 @@ fn render_settings(job: &PcbRender, user: Eda3dViewerSettings) -> Eda3dViewerSet
     cfg
 }
 
-/// `PCBNEW_JOBS_HANDLER::JobExportRender`.
 pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
     if job.width <= 0 || job.height <= 0 {
         reporter.report("Invalid image dimensions", Severity::Error);
@@ -170,8 +164,6 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
     }
 }
 
-/// The 3D settings, the scene and the camera of a render job, as `JobExportRender` sets them up, given to `draw`.
-/// `None` when `BOARD_ADAPTER::InitSettings` fails.
 fn with_scene<R>(
     job: &PcbRender,
     board: &Board,
@@ -231,16 +223,12 @@ fn with_scene<R>(
     Some(draw(&adapter, &scene, &mut camera))
 }
 
-/// The times of a render job's scene in the 3D viewer: the load, from the board file to the vertices on the GPU, and
-/// each frame while the camera turns about the board normal.
 pub struct FrameTimes {
     pub load: Duration,
     pub frames: Vec<Duration>,
     pub triangles: usize,
 }
 
-/// `frames` frames of the job's scene in a window of the job's size, the camera turned by `step` radians before each
-/// frame. `Err` holds the job's messages.
 pub fn frame_times(job: &PcbRender, frames: usize, step: f32) -> Result<FrameTimes, String> {
     let mut reporter = Reporter::default();
     let started = Instant::now();
@@ -262,15 +250,12 @@ pub fn frame_times(job: &PcbRender, frames: usize, step: f32) -> Result<FrameTim
     times.ok_or_else(|| reporter.messages.iter().map(|(_, message)| message.as_str()).collect::<Vec<_>>().join(""))
 }
 
-/// The ray tracer's picture out of the window: `offset` counts from the bottom left corner and `wxImage::Mirror`
-/// turns the rows.
 fn crop(rgba: &[u8], window: (u32, u32), size: (u32, u32), offset: (u32, u32)) -> Vec<u8> {
     let top = (window.1 - size.1 - offset.1) as usize;
     let (left, width, stride) = (offset.0 as usize * 4, size.0 as usize * 4, window.0 as usize * 4);
     (top..top + size.1 as usize).flat_map(|row| &rgba[row * stride + left..row * stride + left + width]).copied().collect()
 }
 
-/// `DEG2RAD`.
 fn deg2rad(deg: f64) -> f64 {
     deg * std::f64::consts::PI / 180.0
 }
@@ -279,7 +264,6 @@ fn write(path: &Path, bytes: &[u8]) -> bool {
     fs::write(path, bytes).is_ok()
 }
 
-/// `static_cast<int>( JOB_PCB_RENDER::SIDE )`.
 fn side_index(side: RenderSide) -> i32 {
     match side {
         RenderSide::Top => 0,

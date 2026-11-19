@@ -8,7 +8,6 @@ use crate::pcb::export::{DateTime, BUILD_VERSION};
 use crate::pcb::layer::*;
 use crate::plot::Plotter;
 
-/// `CopperLayerToOrdinal`.
 pub fn copper_layer_to_ordinal(layer: PcbLayerId) -> i32 {
     match layer {
         F_CU => 0,
@@ -17,7 +16,6 @@ pub fn copper_layer_to_ordinal(layer: PcbLayerId) -> i32 {
     }
 }
 
-/// `GetGerberProtelExtension`.
 pub fn gerber_protel_extension(layer: PcbLayerId) -> String {
     if layer.is_copper() {
         return match layer {
@@ -41,7 +39,6 @@ pub fn gerber_protel_extension(layer: PcbLayerId) -> String {
     .to_string()
 }
 
-/// `GetGerberFileFunctionAttribute`.
 pub fn gerber_file_function_attribute(board: &Board, layer: PcbLayerId) -> String {
     let attrib = match layer {
         F_ADHES => "Glue,Top".to_string(),
@@ -67,7 +64,6 @@ pub fn gerber_file_function_attribute(board: &Board, layer: PcbLayerId) -> Strin
     format!("%TF.FileFunction,{attrib}*%")
 }
 
-/// `GetGerberFilePolarityAttribute`.
 fn gerber_file_polarity_attribute(layer: PcbLayerId) -> &'static str {
     match layer {
         F_ADHES | B_ADHES | F_SILKS | B_SILKS | F_PASTE | B_PASTE => "%TF.FilePolarity,Positive*%",
@@ -77,22 +73,18 @@ fn gerber_file_polarity_attribute(layer: PcbLayerId) -> &'static str {
     }
 }
 
-/// `makeStringCompatX1`.
 fn make_string_compat_x1(text: &str, use_x1_compatibility_mode: bool) -> String {
     if use_x1_compatibility_mode { format!("G04 #@! {}", text.replace('%', "")) } else { text.to_string() }
 }
 
-/// `replaceReservedCharsField`.
 fn replace_reserved_chars_field(text: &str) -> String {
     text.replace(',', "_").replace('*', "\\u002A").replace('%', "\\u0025")
 }
 
-/// `wxString::ToAscii`: characters outside ASCII become `_`.
 fn to_ascii(text: &str) -> String {
     text.chars().map(|c| if c.is_ascii() { c } else { '_' }).collect()
 }
 
-/// `GbrMakeCreationDateAttributeString` for the X2 and X1 formats, in UTC.
 pub fn gbr_make_creation_date_attribute_string(x1: bool, date: &DateTime) -> String {
     if x1 {
         format!("G04 #@! TF.CreationDate,{}*", date.iso8601_with_offset())
@@ -101,7 +93,6 @@ pub fn gbr_make_creation_date_attribute_string(x1: bool, date: &DateTime) -> Str
     }
 }
 
-/// `AddGerberX2Header`. `board_path` is `BOARD::GetFileName()`.
 pub fn add_gerber_x2_header(plotter: &mut dyn Plotter, board: &Board, board_path: &Path, use_x1_compatibility_mode: bool, date: &DateTime) {
     let text = format!("%TF.GenerationSoftware,KiCad,Pcbnew,{BUILD_VERSION}*%");
     plotter.add_line_to_header(&make_string_compat_x1(&text, use_x1_compatibility_mode));
@@ -125,7 +116,6 @@ pub fn add_gerber_x2_header(plotter: &mut dyn Plotter, board: &Board, board_path
     plotter.add_line_to_header(&make_string_compat_x1(&text, use_x1_compatibility_mode));
 }
 
-/// `AddGerberX2Attribute`.
 pub fn add_gerber_x2_attribute(plotter: &mut dyn Plotter, board: &Board, board_path: &Path, layer: PcbLayerId, use_x1_compatibility_mode: bool, date: &DateTime) {
     add_gerber_x2_header(plotter, board, board_path, use_x1_compatibility_mode, date);
     let text = gerber_file_function_attribute(board, layer);
@@ -136,7 +126,6 @@ pub fn add_gerber_x2_attribute(plotter: &mut dyn Plotter, board: &Board, board_p
     }
 }
 
-/// `PCB_PLOTTER::BuildPlotFileName`: `name` is the base name, without path and extension.
 pub fn build_plot_file_name(name: &str, output_dir: &Path, suffix: &str, extension: &str) -> PathBuf {
     let mut suffix = suffix.trim().to_string();
     for bad in ['/', '\\', ':', '*', '?', '"', '<', '>', '|', '%', '.'] {

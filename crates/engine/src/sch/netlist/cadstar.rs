@@ -5,7 +5,6 @@ use std::collections::HashSet;
 use super::{EESCHEMA_TOOL, Netlist};
 
 impl Netlist<'_> {
-    /// `NETLIST_EXPORTER_CADSTAR::WriteNetlist`.
     pub fn write_cadstar(&self) -> String {
         let mut out = format!(".HEA\n.TIM {}\n.APP \"{EESCHEMA_TOOL}\"\n.TYP FULL\n\n", self.date);
         let mut references_found = HashSet::new();
@@ -28,7 +27,6 @@ impl Netlist<'_> {
         out
     }
 
-    /// `NETLIST_EXPORTER_CADSTAR::writeListOfNets`. A net is written from its second pin on.
     fn write_list_of_nets_cadstar(&self, out: &mut String) {
         let mut init_net_desc_line = String::new();
         for (net_name, pins) in self.sorted_net_pins(|name| format!("\"{name}\""), |_| true) {

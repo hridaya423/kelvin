@@ -7,11 +7,7 @@ use std::{env, fs, thread};
 
 const TIMEOUT: Duration = Duration::from_secs(900);
 const SKIPPED_DIRECTORIES: [&str; 8] = ["3d_shapes", "3dmodels", "3d_lib", "img", "doc", "pcba", "CM5IO.3dshapes", "prj.3dshapes"];
-/// `kicad-cli` needs about 35 s to load the board plugin, even to refuse a missing input, so a board job runs its
-/// failing set on this many boards only.
 const FAILING_SET_BOARDS: usize = 3;
-/// Cases whose `kicad-cli` output differs between two runs: the board holds zones without a uuid, KiCad gives each a
-/// random one on load, and the save orders zones by uuid.
 const KICAD_NONDETERMINISTIC: &[&str] = &["pcb-upgrade__complex_hierarchy__force"];
 const BUILD_VERSION_KICAD: &str = "10.0.8";
 const BUILD_VERSION_KELVIN: &str = "10.0.8-kelvin";
@@ -27,8 +23,6 @@ enum Source {
 struct JobSpec {
     words: &'static [&'static str],
     source: Source,
-    /// Option sets: a label and the arguments before the input. A label that starts with `missing` names a file that
-    /// does not exist as the input. `{input}` in an argument stands for the input's name.
     sets: &'static [(&'static str, &'static [&'static str])],
 }
 
@@ -343,7 +337,6 @@ fn jobset_destination(id: &str, kind: &str, description: &str, only: &[&str], pa
     serde_json::json!({ "id": id, "type": kind, "description": description, "only": only, "settings": settings })
 }
 
-/// The jobset file of an option set: the jobs of the board and of the schematic that the project has.
 fn jobset_text(set: &str, has_schematic: bool) -> String {
     use serde_json::json;
     let mut jobs = vec![
@@ -376,8 +369,6 @@ fn jobset_text(set: &str, has_schematic: bool) -> String {
     serde_json::to_string_pretty(&file).expect("a jobset serialises")
 }
 
-/// One job of each registered type that Kelvin runs, except `pcb_export_3d` (the 3D models of this machine's KiCad are
-/// incomplete) and `pcb_render`.
 fn every_job(has_schematic: bool) -> Vec<serde_json::Value> {
     use serde_json::json;
     let layers = json!(["F.Cu", "B.Cu", "Edge.Cuts"]);
@@ -457,7 +448,6 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The working directory of a case: a library input is the one library, a project input is its directory.
 fn prepare(case: &Case, work: &Path) -> std::io::Result<()> {
     let _ = fs::remove_dir_all(work);
     if case.input.file.ends_with(".pretty") {
@@ -520,7 +510,6 @@ fn spawn_with_timeout(program: &Path, arguments: &[String], work: &Path, tempora
     Some((status.code().unwrap_or(-1), out_reader.join().ok()?, err_reader.join().ok()?))
 }
 
-/// Runs a program in a fresh copy of the input and returns what it printed and which files it created or changed.
 fn run_in_copy(program: &Path, case: &Case, work: &Path, before: &BTreeMap<String, Vec<u8>>) -> Option<Run> {
     prepare(case, work).ok()?;
     if let Some(text) = &case.jobset {
@@ -556,7 +545,6 @@ fn run_in_copy(program: &Path, case: &Case, work: &Path, before: &BTreeMap<Strin
     Some(Run { code, stdout: clean(stdout), stderr: clean(stderr), changed, deleted })
 }
 
-/// The names of the directories that a random identifier names.
 fn identifier_directories(directory: &Path) -> std::collections::BTreeSet<String> {
     fs::read_dir(directory)
         .into_iter()
@@ -568,7 +556,6 @@ fn identifier_directories(directory: &Path) -> std::collections::BTreeSet<String
         .collect()
 }
 
-/// The temporary directory of a destination is named by a random identifier.
 fn mask_uuids(text: &str) -> String {
     let bytes = text.as_bytes();
     let is_uuid_at = |at: usize| {
@@ -621,7 +608,6 @@ fn load(directory: &Path) -> Option<Run> {
     })
 }
 
-/// Lines that a run writes with its own date or version: the label and what the line holds.
 const MASKED_LINES: &[(&str, &str)] = &[
     ("netlist date", "(date \""),
     ("netlist date", "<date>"),
@@ -642,7 +628,6 @@ const MASKED_LINES: &[(&str, &str)] = &[
     ("PostScript date", "%%CreationDate: "),
 ];
 
-/// The run directories differ in their last name; this name stands for both, in every spelling of a path separator.
 fn same_run_directory(text: &str) -> String {
     let mut text = text.to_string();
     for separator in ["\\\\\\\\", "\\\\", "\\", "/"] {
@@ -651,7 +636,6 @@ fn same_run_directory(text: &str) -> String {
     text
 }
 
-/// The log of the wx library starts a line with the time of day.
 fn without_clock(text: &str) -> String {
     let is_clock = |line: &str| {
         let bytes = line.as_bytes();
@@ -660,9 +644,6 @@ fn without_clock(text: &str) -> String {
     text.split('\n').map(|line| if is_clock(line) { &line[10..] } else { line }).collect::<Vec<_>>().join("\n")
 }
 
-/// What the compare of one case leaves out: the lines it counted, and whether it reads CRLF as LF. The exporters of
-/// Kelvin end lines with LF where `kicad-cli` on Windows writes CRLF (docs/progress/fab-export.md, board-plot.md); every
-/// case but an upgrade compares them as the fab-export gate does. The upgrade writer converts, so its bytes must match.
 #[derive(Default)]
 struct Masks {
     counts: BTreeMap<String, usize>,
@@ -674,7 +655,6 @@ fn le(bytes: &[u8], at: usize, width: usize) -> Option<usize> {
     Some(slice.iter().rev().fold(0usize, |value, byte| (value << 8) | *byte as usize))
 }
 
-/// The entries of a zip archive by name; the dates of the entries and the compression are left out.
 fn zip_entries(bytes: &[u8]) -> Option<BTreeMap<String, Vec<u8>>> {
     let end = bytes.windows(4).rposition(|window| window == [0x50, 0x4b, 0x05, 0x06])?;
     let (count, mut offset) = (le(bytes, end + 10, 2)?, le(bytes, end + 16, 4)?);
@@ -738,8 +718,6 @@ fn first_difference(a: &[u8], b: &[u8]) -> String {
     format!("line {}: kicad {} kelvin {}", line + 1, shown(&a_lines), shown(&b_lines))
 }
 
-/// Whether two `pcb drc` reports hold the same violations in another order. KiCad's own order changes between runs
-/// on `microwave` and `openair-max`: the clearance provider reports from a thread pool.
 fn same_report_in_other_order(path: &str, (kicad, kelvin): (&[u8], &[u8]), normalized: (&[u8], &[u8])) -> bool {
     if path.ends_with(".json") {
         let parse = |bytes: &[u8]| -> Option<serde_json::Value> {

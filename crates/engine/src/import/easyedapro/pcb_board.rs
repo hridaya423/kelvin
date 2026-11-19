@@ -45,7 +45,6 @@ use super::pcb_parser::{
     set_zone_layer, to_v2, value_field, FontLog,
 };
 
-/// `getNet`: the code of the net of that name, added when the board has none; 0 for no name.
 pub fn get_net(board: &mut Board, net_name: &str) -> i32 {
     if net_name.is_empty() {
         return 0;
@@ -63,13 +62,11 @@ fn new_zone() -> Zone {
     zone
 }
 
-/// The design rules that the zones read: `m_MinClearance` and `m_TrackMinWidth`.
 struct Rules {
     min_clearance: i32,
     track_min_width: i32,
 }
 
-/// `json::value<wxString>( key, default )`.
 fn value_string(json: &Value, name: &str, default: &str) -> Result<String, IoError> {
     match json.get(name) {
         Some(value) => string(value),
@@ -77,7 +74,6 @@ fn value_string(json: &Value, name: &str, default: &str) -> Result<String, IoErr
     }
 }
 
-/// `std::map<wxString, wxString> = json`.
 fn string_map(json: &Value) -> Result<BTreeMap<String, String>, IoError> {
     match json {
         Value::Object(map) => map.iter().map(|(name, value)| Ok((name.clone(), string(value)?))).collect(),
@@ -85,7 +81,6 @@ fn string_map(json: &Value) -> Result<BTreeMap<String, String>, IoError> {
     }
 }
 
-/// `FOOTPRINT::AutoPositionFields`.
 pub fn auto_position_fields(board: &Board, footprint: &mut Footprint) {
     let Some(mut bbox) = footprint_bbox(board, footprint, false) else { return };
     bbox.inflate_by(mm_to_iu(0.2));
@@ -105,7 +100,6 @@ pub fn auto_position_fields(board: &Board, footprint: &mut Footprint) {
     }
 }
 
-/// `std::vector<SHAPE_LINE_CHAIN>` of a `FILL` or `IMAGE` list: its contours, closed.
 fn closed_contours(poly_data_list: &Value, in_fill: bool) -> Result<Vec<ShapeLineChain>, IoError> {
     let mut contours = Vec::new();
     for poly_data in poly_data_list.as_array().into_iter().flatten() {
@@ -116,7 +110,6 @@ fn closed_contours(poly_data_list: &Value, in_fill: bool) -> Result<Vec<ShapeLin
     Ok(contours)
 }
 
-/// `ParseBoard`.
 #[allow(clippy::too_many_arguments)]
 pub fn parse_board(
     board: &mut Board,
@@ -456,7 +449,6 @@ pub fn parse_board(
     Ok(())
 }
 
-/// `SHAPE_RECT( aBox ).Outline()`.
 fn rect_outline(bbox: &Box2I) -> ShapeLineChain {
     let (p0, w, h) = (bbox.position(), bbox.width() as i32, bbox.height() as i32);
     let mut outline = ShapeLineChain::new();
@@ -468,7 +460,6 @@ fn rect_outline(bbox: &Box2I) -> ShapeLineChain {
     outline
 }
 
-/// The `IMAGE` branch of `ParseBoard`: filled polygons scaled to the image size, moved, turned and mirrored.
 fn parse_image(board: &mut Board, line: &Value) -> Result<(), IoError> {
     string_at(line, 1)?;
     let klayer = layer_to_ki(int_at(line, 3)?);
@@ -522,7 +513,6 @@ fn parse_image(board: &mut Board, line: &Value) -> Result<(), IoError> {
     Ok(())
 }
 
-/// The component loop of `ParseBoard`: the footprint of the device, cloned, placed, named and connected.
 fn place_component(
     board: &mut Board,
     project: &Value,
@@ -651,7 +641,6 @@ fn place_component(
     Ok(())
 }
 
-/// The zone fill of a `POUR` from its `POURED` records.
 fn fill_pour<'a>(board: &mut Board, zone_index: usize, poured: impl Iterator<Item = &'a Poured>) -> Result<(), IoError> {
     let mut fill = ShapePolySet::new();
     let mut thermal_spokes = ShapePolySet::new();

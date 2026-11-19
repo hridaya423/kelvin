@@ -36,7 +36,6 @@ use super::zone::TeardropType;
 
 use item::ItemId;
 
-/// `ENUM_MAP<PCB_LAYER_ID>` as `LoadBoard` fills it: the canonical name and the board name of every layer.
 pub struct LayerChoices(Vec<(String, PcbLayerId)>);
 
 impl LayerChoices {
@@ -50,7 +49,6 @@ impl LayerChoices {
         LayerChoices(choices)
     }
 
-    /// The layers whose name matches the wildcard `pattern`, as `m_LayerExpressionCache` holds them.
     pub fn matching(&self, pattern: &str) -> Lset {
         let mut mask = Lset::EMPTY;
         for (name, layer) in &self.0 {
@@ -61,30 +59,23 @@ impl LayerChoices {
         mask
     }
 
-    /// Whether any layer name matches `pattern`.
     pub fn any_match(&self, pattern: &str) -> bool {
         self.0.iter().any(|(name, _)| wild_compare_string(pattern, name, true))
     }
 
-    /// `BOARD::GetLayerID`.
     pub fn layer_id(&self, name: &str) -> Option<PcbLayerId> {
         self.0.iter().find(|(n, _)| n == name).map(|(_, layer)| *layer)
     }
 }
 
-/// What rule expressions and checks read besides the board items: the state that `LoadBoard`,
-/// `BOARD::BuildConnectivity` and `DRC_ENGINE::InitEngine` leave on the board, and the geometry caches of its items.
 pub struct ExprBoard<'a> {
     pub board: &'a Board,
     pub design: &'a BoardDesignSettings,
     pub net_settings: &'a NetSettings,
     pub connectivity: &'a ConnectivityData,
-    /// `NETINFO_ITEM::GetNetClass`, by net code.
     pub net_classes: Vec<Arc<NetClass>>,
-    /// `FOOTPRINT::GetComponentClass`, by footprint index.
     pub component_classes: Vec<Arc<ComponentClass>>,
     pub layer_choices: Arc<LayerChoices>,
-    /// `FOOTPRINT::GetCourtyard`, by footprint index.
     pub courtyards: Vec<Courtyard>,
     pub(crate) pad_shapes: Vec<Vec<OnceCell<PadShapes>>>,
     pub(crate) zone_outlines: RefCell<HashMap<ItemId, Arc<ShapePolySet>>>,
@@ -94,9 +85,7 @@ pub struct ExprBoard<'a> {
     pub(crate) memo: RefCell<memo::FunctionMemo>,
     pub(crate) courtyard_index: OnceCell<RTree<u32, i32>>,
     items_by_uuid: OnceCell<HashMap<Kiid, ItemId>>,
-    /// `CONNECTIVITY_DATA::GetFromToCache`; `None` until a check rebuilds it, as KiCad's cache has no board before.
     from_to: RefCell<Option<FromToCache>>,
-    /// The first index in `board.tracks` of the items that carry `ROUTER_TRANSIENT`: the router's rule dummies.
     transient_tracks_from: usize,
 }
 
@@ -151,19 +140,14 @@ impl<'a> ExprBoard<'a> {
         }
     }
 
-    /// Marks the tracks from `index` on as `ROUTER_TRANSIENT`: the rule functions do not cache their results.
     pub fn set_transient_tracks_from(&mut self, index: usize) {
         self.transient_tracks_from = index;
     }
 
-    /// `GetFlags() & ROUTER_TRANSIENT`.
     pub fn is_transient(&self, item: ItemId) -> bool {
         matches!(item, ItemId::Track(index) if index as usize >= self.transient_tracks_from)
     }
 
-    /// The owned part of the board state, without its borrows, so that a caller can change items in place (the
-    /// router's dummy items) or append items (teardrop zones) and put the same caches back over the board with
-    /// `with_state`. The board must hold the items it held then, at the same indices.
     pub fn into_state(self) -> ExprState {
         ExprState {
             net_classes: self.net_classes,
@@ -212,14 +196,12 @@ impl<'a> ExprBoard<'a> {
         }
     }
 
-    /// `FROM_TO_CACHE::Rebuild`.
     pub fn rebuild_from_to_cache(&self) {
         let mut cache = FromToCache::default();
         cache.rebuild(self.board);
         *self.from_to.borrow_mut() = Some(cache);
     }
 
-    /// `FROM_TO_CACHE::IsOnFromToPath`, the `fromTo()` of rule expressions.
     pub fn is_on_from_to_path(&self, item: ItemId, from: &str, to: &str) -> bool {
         let Some(item) = cn_item(item) else { return false };
         match self.from_to.borrow_mut().as_mut() {
@@ -228,7 +210,6 @@ impl<'a> ExprBoard<'a> {
         }
     }
 
-    /// `BOARD::GetItemByIdCache` lookup: the first item with `uuid` in board order.
     pub fn item_by_uuid(&self, uuid: &Kiid) -> Option<ItemId> {
         let map = self.items_by_uuid.get_or_init(|| {
             let mut map = HashMap::new();
@@ -240,8 +221,6 @@ impl<'a> ExprBoard<'a> {
         map.get(uuid).copied()
     }
 
-    /// `BOARD_CONNECTED_ITEM::GetEffectiveNetClass`: the class of the item's net, the default class for an item
-    /// without one.
     pub fn effective_net_class(&self, item: ItemId) -> Arc<NetClass> {
         match item.net(self.board) {
             Some(code) if code >= 0 && (code as usize) < self.net_classes.len() => self.net_classes[code as usize].clone(),
@@ -249,7 +228,6 @@ impl<'a> ExprBoard<'a> {
         }
     }
 
-    /// Replaces the static classes with the combined classes of `component_class::combined_component_classes`.
     pub fn set_component_classes(&mut self, classes: Vec<ComponentClass>) {
         self.component_classes = classes.into_iter().map(Arc::new).collect();
     }
@@ -258,7 +236,6 @@ impl<'a> ExprBoard<'a> {
         self.component_classes[footprint].clone()
     }
 
-    /// `BOARD_DESIGN_SETTINGS::GetDRCEpsilon`: `ADVANCED_CFG::m_DRCEpsilon` of 0.0005 mm.
     pub fn drc_epsilon(&self) -> i32 {
         500
     }
@@ -270,14 +247,12 @@ impl EnvFamily for PcbExpr {
     type Env<'a> = PcbExprEnv<'a>;
 }
 
-/// `PCBEXPR_CONTEXT`.
 pub struct PcbExprEnv<'a> {
     pub board: Option<&'a ExprBoard<'a>>,
     pub items: [Option<ItemId>; 2],
     pub layer: PcbLayerId,
     pub constraint: i32,
     pub type_overrides: [Option<(ItemId, i32)>; 2],
-    /// The item that carries the `HOLE_PROXY` flag.
     pub hole_proxy: Option<ItemId>,
 }
 
@@ -290,7 +265,6 @@ impl<'a> PcbExprEnv<'a> {
         self.items[index]
     }
 
-    /// `PCBEXPR_CONTEXT::GetEffectiveType`.
     pub fn effective_type(&self, item: ItemId, board: &Board) -> i32 {
         self.type_overrides
             .iter()
@@ -302,7 +276,6 @@ impl<'a> PcbExprEnv<'a> {
 
 pub type PcbContext<'a> = Context<'a, PcbExpr>;
 
-/// Compiles conditions with `PCBEXPR_UCODE` and a preflight context without a board.
 pub struct PcbExprHost;
 
 impl ExprHost<PcbExpr> for PcbExprHost {
@@ -322,8 +295,6 @@ fn is_teardrop_area(board: &Board, item: ItemId) -> bool {
     }
 }
 
-/// `DRC_RULE_CONDITION::EvaluateFor`: conditions are commutative, so a false result for (a, b) runs again for
-/// (b, a).
 pub fn evaluate_for(
     condition: &DrcRuleCondition<PcbExpr>,
     board: &ExprBoard,
@@ -336,7 +307,6 @@ pub fn evaluate_for(
     evaluate_condition(condition, board, a, b, constraint, layer, hole_proxy, None)
 }
 
-/// `DRC_RULE_CONDITION::EvaluateFor` with a reporter: the errors of the expression go to `report`.
 pub fn evaluate_for_report(
     condition: &DrcRuleCondition<PcbExpr>,
     board: &ExprBoard,

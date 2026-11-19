@@ -171,7 +171,6 @@ fn main() {
     );
 }
 
-/// The editor-only elements that a KiCad plot does not draw.
 fn plot_hidden_elements() -> HashSet<i32> {
     HashSet::from([
         LAYER_ANCHOR,

@@ -53,8 +53,6 @@ fn update_tuner_value(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     commit.modify(doc, id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))
 }
 
-/// `SIM_LIB_MGR::CreateModel` for the instance at `path`, `GetTunerParam`, `SetParamValue`, and `WriteFields` into the
-/// symbol's fields.
 fn tuned_fields(design: &Design, path: &KiidPath, symbol: &Symbol, value: &str) -> Result<Vec<SimField>, CommandError> {
     let schematic = design.schematic();
     let root_file = schematic.screens[schematic.top_levels[0].screen].file.clone();
@@ -90,8 +88,6 @@ fn tuned_fields(design: &Design, path: &KiidPath, symbol: &Symbol, value: &str) 
     Ok(fields)
 }
 
-/// The symbol's fields after `WriteFields`: a field that stays keeps its look, and a new field is an invisible user
-/// field as `SetFieldValue` adds it.
 fn write_fields(symbol: &mut Symbol, fields: Vec<SimField>, text_size: i32) {
     let mut old = std::mem::take(&mut symbol.fields);
     for written in fields {

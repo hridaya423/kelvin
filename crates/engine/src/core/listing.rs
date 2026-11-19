@@ -12,8 +12,6 @@ use crate::sch::screen::SchItem;
 use super::design::DocId;
 use super::{Args, CommandError, Engine};
 
-/// The board path of a symbol: its sheet path without the top-level sheet, then the symbol, as
-/// `SCH_SHEET_PATH::PathAsString` and the footprint `path` write it.
 pub fn symbol_path(sheet: &KiidPath, symbol: Kiid) -> String {
     let mut path: String = sheet.0.iter().skip(1).map(|step| format!("/{step}")).collect();
     path.push_str(&format!("/{symbol}"));

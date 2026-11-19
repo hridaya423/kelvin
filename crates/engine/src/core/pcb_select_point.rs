@@ -73,7 +73,6 @@ pub(super) const SELECT_POINT: QueryDef = QueryDef {
 
 const MAX_SLOP: i32 = 5;
 
-/// `GENERAL_COLLECTORS_GUIDE` of `getCollectorsGuide` with every element visible.
 struct Guide {
     layer: PcbLayerId,
     pixel: f64,
@@ -126,10 +125,6 @@ fn select_point(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     Ok(json!({ "ids": ids, "entered_group": scope.entered.map(|id| id.to_string()), "untested": untested }))
 }
 
-/// The items of the board in the order of `BOARD::Visit` over `GENERAL_COLLECTOR::AllBoardItems`: each footprint with
-/// its texts, pads, fields and itself, then the drawings, tracks, zones, points and tuning patterns. The other children
-/// of a footprint, which `Selectable` refuses in the board editor, and the groups, whose `HitTest` is false, are left
-/// out. The cells of a table are not ported.
 fn visit_order(board: &Board) -> Vec<(ItemId, Candidate<'_>)> {
     let mut list = Vec::new();
     for (index, footprint) in board.footprints.iter().enumerate() {
@@ -151,7 +146,6 @@ fn visit_order(board: &Board) -> Vec<(ItemId, Candidate<'_>)> {
     list
 }
 
-/// `GENERAL_COLLECTOR::Collect`: the hits on the active layer, then the hits on the other visible layers.
 fn collect<'a>(scope: &Scope<'a>, guide: &Guide, position: V2, untested: &mut Vec<Kiid>) -> Vec<Candidate<'a>> {
     let board = scope.board;
     let mut primary = Vec::new();
@@ -168,12 +162,10 @@ fn collect<'a>(scope: &Scope<'a>, guide: &Guide, position: V2, untested: &mut Ve
     primary
 }
 
-/// `GENERAL_GUIDE::IsLayerVisible` with every layer visible.
 fn layer_visible(layer: PcbLayerId) -> bool {
     (0..PCB_LAYER_ID_COUNT).contains(&layer.0)
 }
 
-/// `ZONE::HitTestFilledArea` with no accuracy: a rule area hits inside its outline.
 fn filled_area_hit(zone: &Zone, layer: PcbLayerId, position: V2) -> bool {
     if zone.is_rule_area {
         return zone_outline_poly_set(zone).contains(position, -1, 0, false);
@@ -181,7 +173,6 @@ fn filled_area_hit(zone: &Zone, layer: PcbLayerId, position: V2) -> bool {
     zone.hit_test_filled_area(layer, position, 0)
 }
 
-/// `GENERAL_COLLECTOR::Inspect`: whether the click hits the item. `None` when its geometry is not ported.
 fn inspect(scope: &Scope, guide: &Guide, candidate: Candidate, position: V2) -> Option<bool> {
     let board = scope.board;
     let accuracy = guide.accuracy;
@@ -223,7 +214,6 @@ fn inspect(scope: &Scope, guide: &Guide, candidate: Candidate, position: V2) -> 
     })
 }
 
-/// The item of the board that `candidate` is.
 fn item_id(board: &Board, candidate: Candidate) -> ItemId {
     let index = |found: Option<usize>| found.expect("a candidate is an item of the board") as u32;
     let footprint_index = |footprint: &Footprint| index(board.footprints.iter().position(|item| std::ptr::eq(item, footprint)));
@@ -250,7 +240,6 @@ fn item_id(board: &Board, candidate: Candidate) -> ItemId {
     }
 }
 
-/// The single-layer types that a silk layer in front prefers: fields, texts, text boxes, tables, shapes and barcodes.
 fn single_layer_silk_type(candidate: Candidate) -> bool {
     match candidate {
         Candidate::Field(..) | Candidate::FpDrawing(..) => true,
@@ -261,8 +250,6 @@ fn single_layer_silk_type(candidate: Candidate) -> bool {
     }
 }
 
-/// `GuessSelectionCandidates`. `Err` with the candidates whose geometry is not ported; the collector is then as
-/// before.
 fn guess_selection_candidates<'a>(scope: &Scope<'a>, guide: &Guide, collector: &mut Vec<Candidate<'a>>, position: V2) -> Result<(), Vec<Kiid>> {
     let board = scope.board;
     let active = guide.layer;
@@ -369,7 +356,6 @@ fn text_distance(board: &Board, footprint: Option<&Footprint>, text: &Text, posi
     distance
 }
 
-/// `PAD::GetEffectiveShape( aLayer )` with the flashing of the board's connectivity.
 fn pad_effective_shape(scope: &Scope, footprint: &Footprint, pad: &Pad, layer: PcbLayerId) -> Shape {
     let board = scope.board;
     let shapes = pad.build_effective_shapes(board.design.max_error);
@@ -383,7 +369,6 @@ fn pad_effective_shape(scope: &Scope, footprint: &Footprint, pad: &Pad, layer: P
     }
 }
 
-/// `hitTestDistance`. `None` when the item's shape is not ported.
 fn hit_test_distance(scope: &Scope, guide: &Guide, candidate: Candidate, position: V2, max_distance: i32) -> Option<i32> {
     let board = scope.board;
     Some(match candidate {
@@ -442,7 +427,6 @@ fn members_distance(scope: &Scope, guide: &Guide, members: &[Kiid], position: V2
     Some(distance)
 }
 
-/// `FOOTPRINT::GetCoverageArea`. `None` when the item's polygon is not ported.
 fn coverage_area(scope: &Scope, candidate: Candidate, text_margin: i32) -> Option<f64> {
     let board = scope.board;
     let mut poly = ShapePolySet::new();
@@ -503,8 +487,6 @@ fn members_area(scope: &Scope, members: &[Kiid], text_margin: i32) -> Option<f64
     Some(area)
 }
 
-/// `TransformShapeToPolygon` on `UNDEFINED_LAYER` of a candidate that covers a footprint. `None` when its polygon is
-/// not ported.
 fn cover_polygon(board: &Board, candidate: Candidate, buffer: &mut ShapePolySet) -> Option<()> {
     let (error, outside) = (ARC_LOW_DEF, ErrorLoc::Outside);
     match candidate {
@@ -523,8 +505,6 @@ fn cover_polygon(board: &Board, candidate: Candidate, buffer: &mut ShapePolySet)
     Some(())
 }
 
-/// `FOOTPRINT::CoverageRatio`: the share of the footprint's hull that its pads and texts and the other candidates
-/// cover. `None` when a polygon is not ported.
 fn coverage_ratio(scope: &Scope, footprint: &Footprint, collector: &[Candidate], text_margin: i32) -> Option<f64> {
     let board = scope.board;
     let mut footprint_region = bounding_hull(board, footprint)?;

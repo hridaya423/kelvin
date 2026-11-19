@@ -119,7 +119,6 @@ fn parse(argv: &[String]) -> Result<Option<SimArgs>, String> {
     Ok(Some(args))
 }
 
-/// The console text of `SIMULATOR_FRAME_UI::OnSimRefresh` after a final run, then the Fourier analyses of the log.
 fn report(simulation: &Simulation) -> String {
     let mut text = format!("{}\n", type_to_name(simulation.sim_type, false));
     match simulation.sim_type {
@@ -166,7 +165,6 @@ fn csv(multi: &MultiRun, signals: &[String]) -> Result<String, String> {
     export_csv(&simulation.results.get_x_axis(simulation.sim_type), &traces).ok_or_else(|| "no signal to export".to_string())
 }
 
-/// The multi-run tuners of `--multi-run`: each as `AddTuner` makes it, with the range of the argument.
 fn multi_run_tuners(netlist: &Netlist, args: &SimArgs) -> Result<Vec<MultiRunTuner>, String> {
     args.multi_run
         .iter()
@@ -180,7 +178,6 @@ fn multi_run_tuners(netlist: &Netlist, args: &SimArgs) -> Result<Vec<MultiRunTun
         .collect()
 }
 
-/// Each tab of the workbook runs in turn, under KiCad's page title, with its measurements after the report.
 fn run_workbook(netlist: &Netlist, ngspice: &Ngspice, args: &SimArgs, timeout: Option<Duration>) -> Result<String, String> {
     let multi_run = multi_run_tuners(netlist, args)?;
     let mut text = String::new();
@@ -218,7 +215,6 @@ fn run_workbook(netlist: &Netlist, ngspice: &Ngspice, args: &SimArgs, timeout: O
     Ok(text)
 }
 
-/// `kelvin sch sim`: a Kelvin command; `kicad-cli` has no simulation command.
 pub fn run(argv: &[String]) -> Outcome {
     let mut out = Outcome::default();
     let args = match parse(argv) {

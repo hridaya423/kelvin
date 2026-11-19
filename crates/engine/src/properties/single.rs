@@ -1,5 +1,3 @@
-// The context of one item of a document, owned, for the callers that hold an item and not a whole document walk.
-
 use std::collections::HashSet;
 
 use crate::kiid::Kiid;
@@ -34,7 +32,6 @@ pub struct Surroundings {
 }
 
 impl Surroundings {
-    /// What `walk_board_with` gives the top-level item `id` of the board.
     pub fn of_board(board: &Board, net_classes: Vec<String>, id: Kiid) -> Surroundings {
         let mut locked = locked_by_group(&board.groups, &[]);
         for footprint in &board.footprints {
@@ -62,29 +59,24 @@ impl Surroundings {
         }
     }
 
-    /// What `walk_screen` gives an item of the screen at `sheet_path`; `part` is the cached library symbol of a symbol.
     pub fn of_screen(part: Option<&LibSymbol>, sheet_path: KiidPath) -> Surroundings {
         Surroundings { sheet_path: Some(sheet_path), part: part.cloned(), view: part.map(SymbolView::of), ..Surroundings::default() }
     }
 
-    /// The net class values of the item, for a caller that has run the connection graph.
     pub fn with_net_style(mut self, style: Option<NetStyle>) -> Surroundings {
         self.net_style = style;
         self
     }
 
-    /// The footprint's component class, for a caller that has the project's assignment rules.
     pub fn with_component_class(mut self, name: Option<String>) -> Surroundings {
         self.component_class = name;
         self
     }
 
-    /// The cached library symbol of a symbol.
     pub fn part(&self) -> Option<&LibSymbol> {
         self.part.as_ref()
     }
 
-    /// The items whose parent group is locked.
     pub fn locked(&self) -> &HashSet<Kiid> {
         &self.locked
     }

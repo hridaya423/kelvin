@@ -39,7 +39,6 @@ pub(super) const DELETE: CommandDef = CommandDef {
     run: delete,
 };
 
-/// What `DeleteItems` does with one item of the selection.
 enum Deletion {
     HideField(Kiid),
     RemoveChild(Kiid),
@@ -66,7 +65,6 @@ fn table_of(design: &Design, id: Kiid) -> Option<Kiid> {
     })
 }
 
-/// A footprint child and, for a group, its members at any depth, as `RunOnChildren( RECURSE )` removes them.
 fn child_and_members(footprint: &Footprint, id: Kiid) -> BTreeSet<Kiid> {
     let mut gone = BTreeSet::from([id]);
     let mut pending = vec![id];
@@ -101,13 +99,10 @@ fn modify_footprint(commit: &mut Commit, footprint: Kiid, change: impl FnOnce(&m
     })
 }
 
-/// `ZONE::HitTestCutout`: the first hole of the zone that holds the point. The file's first outline is the zone's
-/// outline and the others are its holes, as `ZONE::AddPolygon` reads them.
 fn hit_cutout(zone: &Zone, point: V2) -> Option<usize> {
     (1..zone.outline.len()).find(|&hole| ShapeLineChain::from_points(&zone.outline[hole].points, true).point_inside(point, 0, false))
 }
 
-/// `ZONE::RemoveCutout` with `UnFill`: the hole is added back to the outline with a boolean union.
 fn remove_cutout(zone: &mut Zone, hole: usize) {
     let chain = |line: &LineChain| ShapeLineChain::from_points(&line.points, true);
     let mut poly = ShapePolySet::new();
@@ -127,7 +122,6 @@ fn remove_cutout(zone: &mut Zone, hole: usize) {
     zone.un_fill();
 }
 
-/// `EDIT_TOOL::Remove` after its two selection requests, then `DeleteItems`.
 fn delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let selection = hierarchy(commit.design(), args.ids("ids"), Children::Keep)?;
     refuse_locked(commit, &selection, "deletes")?;

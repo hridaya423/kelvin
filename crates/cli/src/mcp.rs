@@ -23,7 +23,6 @@ impl ToolOutput {
     }
 }
 
-/// Serves the Model Context Protocol over newline-delimited JSON-RPC until the input ends.
 pub fn serve<S>(session: &mut S, tools: &[Tool<S>], input: impl BufRead, mut output: impl Write) -> std::io::Result<()> {
     for line in input.lines() {
         let line = line?;

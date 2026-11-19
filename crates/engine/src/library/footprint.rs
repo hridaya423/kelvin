@@ -18,15 +18,12 @@ use super::{FileStamp, LibraryError};
 
 pub const FOOTPRINT_EXTENSION: &str = "kicad_mod";
 
-/// A `.pretty` directory that has been read: one summary per footprint file in natural name order, and the files
-/// that did not read.
 #[derive(Debug)]
 pub struct FootprintLibrary {
     pub nickname: String,
     pub dir: PathBuf,
     pub stamp: FileStamp,
     pub infos: Vec<FootprintInfo>,
-    /// The search terms of each entry of `infos`, in the same order.
     pub terms: Vec<Vec<SearchTerm>>,
     pub errors: Vec<ItemError>,
 }
@@ -37,7 +34,6 @@ pub struct ItemError {
     pub message: String,
 }
 
-/// What a chooser shows for one footprint (`FOOTPRINT_INFO`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FootprintInfo {
     pub name: String,
@@ -152,7 +148,6 @@ impl FootprintLibrary {
     }
 }
 
-/// `FOOTPRINT::GetSearchTerms`.
 fn search_terms(nickname: &str, info: &FootprintInfo) -> Vec<SearchTerm> {
     let mut terms = vec![
         SearchTerm::new(nickname, 4, false),
@@ -213,7 +208,6 @@ fn pad_info(pad: &Pad) -> PadInfo {
     }
 }
 
-/// `FP_CACHE::Load` for one file: the footprint name is the file name without its extension.
 pub(crate) fn read_footprint(nickname: &str, name: &str, path: &Path) -> Result<Footprint, String> {
     let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
     let mut footprint = parse_footprint(&text).map_err(|error| error.to_string())?;
@@ -221,9 +215,6 @@ pub(crate) fn read_footprint(nickname: &str, name: &str, path: &Path) -> Result<
     Ok(footprint)
 }
 
-/// The `.kicad_mod` files of a directory as (footprint name, path), and the stamp over them: the newest change
-/// time, the total size, and the count. The stamp catches an edit in place, a new file, and a removed file, which
-/// the directory's own change time alone does not.
 fn scan(dir: &Path) -> std::io::Result<(Vec<(String, PathBuf)>, FileStamp)> {
     let mut files = Vec::new();
     let mut stamp = FileStamp { modified: None, len: 0, files: 0 };

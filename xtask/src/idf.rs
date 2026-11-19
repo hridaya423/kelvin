@@ -18,8 +18,6 @@ struct Expected {
     slots: usize,
 }
 
-/// What the board's pads give: one drilled hole (plating, type) per round drill, one cutout per oval drill whose
-/// width and length reach 0.001 mm.
 fn expected(board: &Board) -> Expected {
     let mut drills = Vec::new();
     let mut slots = 0;
@@ -57,7 +55,6 @@ struct Record<'a> {
     angle: f64,
 }
 
-/// The signed area of a loop, arcs included: positive when it runs counterclockwise (y up).
 fn signed_area(points: &[(f64, f64, f64)]) -> f64 {
     let mut area = 0.0;
     for pair in points.windows(2) {
@@ -160,9 +157,6 @@ fn check_board_file(text: &str, name: &str, unit: IdfUnit, expected: &Expected) 
     Ok((loops.len(), written.len()))
 }
 
-/// Exports every corpus board to IDFv3 in mm and in thou and checks each file against the format and the board.
-/// KiCad writes IDF only from the board editor (no kicad-cli command, no Python function), so no KiCad output exists
-/// to compare with.
 pub fn check(filter: Option<&str>) -> ExitCode {
     let (mut boards, mut skipped, mut loops, mut holes) = (0, 0, 0, 0);
     let mut failures = Vec::new();

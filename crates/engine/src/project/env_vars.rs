@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 pub const KICAD_MAJOR_VERSION: u32 = 10;
 
-/// The variables a path expansion sees. Entries that the project adds win over the process environment.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Environment {
     pub variables: BTreeMap<String, String>,
@@ -21,7 +20,6 @@ pub fn is_versioned_env_var(name: &str, base_name: &str) -> bool {
     !version.is_empty() && version.chars().all(|c| c.is_ascii_digit())
 }
 
-/// The directory that holds `symbols`, `footprints`, `3dmodels` and `template`, found from the `KICAD_CLI` variable.
 pub fn stock_data_dir() -> Option<PathBuf> {
     let cli = PathBuf::from(std::env::var_os("KICAD_CLI")?);
     let stock = cli.parent()?.parent()?.join("share").join("kicad");
@@ -33,7 +31,6 @@ impl Environment {
         Environment::default()
     }
 
-    /// The process environment, with the predefined `KICAD10_*` directories set from the stock data directory when absent.
     pub fn from_process() -> Environment {
         let mut environment = Environment { variables: std::env::vars().collect() };
         if let Some(stock) = stock_data_dir() {

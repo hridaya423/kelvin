@@ -22,12 +22,10 @@ use crate::pcb::trigo::ANGLE_0;
 
 pub use crate::import::common::chain::line_chain;
 
-/// A kimath polygon set as the board model holds it.
 pub fn poly_set(set: &ShapePolySet) -> PolySet {
     set.cpolygons().iter().map(|polygon| polygon.iter().map(line_chain).collect()).collect()
 }
 
-/// `EDA_SHAPE::SetPolyShape`: a shape with holes is fractured.
 pub fn set_poly_shape(shape: &mut EdaShape, set: &ShapePolySet) {
     let mut set = set.clone();
     if set.has_holes() {
@@ -36,7 +34,6 @@ pub fn set_poly_shape(shape: &mut EdaShape, set: &ShapePolySet) {
     shape.poly = poly_set(&set);
 }
 
-/// `UnescapeHTML`.
 pub fn unescape_html(text: &str) -> String {
     let regex = Regex::new(r"&(#(\d*)|#x([a-zA-Z0-9]{4})|amp|apos|gt|lt|quot);").expect("the pattern is valid");
     let mut result = String::new();
@@ -71,7 +68,6 @@ pub fn unescape_html(text: &str) -> String {
     result
 }
 
-/// `FOOTPRINT::IsOnLayer`.
 pub fn footprint_is_on_layer(footprint: &Footprint, layer: PcbLayerId) -> bool {
     footprint.pads.iter().any(|pad| pad.padstack.layer_set.contains(layer))
         || footprint.zones.iter().any(|zone| zone.layers.contains(layer))
@@ -79,7 +75,6 @@ pub fn footprint_is_on_layer(footprint: &Footprint, layer: PcbLayerId) -> bool {
         || footprint.drawings.iter().any(|drawing| drawing.layer_set().contains(layer))
 }
 
-/// `PCB_TEXT::GetBoundingBox` of a footprint text.
 pub fn footprint_text_bbox(board: &Board, footprint: &Footprint, text: &Text) -> Box2I {
     let base = &text.base;
     let angle = text.draw_rotation(Some(&footprint.frame()));
@@ -95,7 +90,6 @@ pub fn footprint_text_bbox(board: &Board, footprint: &Footprint, text: &Text) ->
     rect
 }
 
-/// `FOOTPRINT::GetLayerBoundingBox` of the drawings, pads and zones that EasyEDA footprints hold.
 pub fn footprint_layer_bbox(board: &Board, footprint: &Footprint, layers: Lset, max_error: i32) -> Box2I {
     let mut bbox = Box2I::default();
     for drawing in &footprint.drawings {

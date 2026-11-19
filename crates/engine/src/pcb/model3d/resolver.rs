@@ -9,8 +9,6 @@ struct SearchPath {
     path_exp: String,
 }
 
-/// `FILENAME_RESOLVER` for one project: `${KIPRJMOD}` first, then each KiCad path variable in its plain and its `${}`
-/// form.
 pub struct FilenameResolver {
     environment: Environment,
     paths: Vec<SearchPath>,
@@ -37,8 +35,6 @@ impl FilenameResolver {
         self.environment.expand(text, false)
     }
 
-    /// `ResolvePath` for a file on disk; `None` when no candidate exists. An embedded-file URI resolves to nothing:
-    /// the caller reads embedded files from the board.
     pub fn resolve_path(&self, file_name: &str, working_path: &str) -> Option<PathBuf> {
         if file_name.is_empty() {
             return None;
@@ -103,8 +99,6 @@ impl FilenameResolver {
     }
 }
 
-/// `GetKicadPaths`: the KiCad path variables in name order, without the footprint directories, the project template
-/// directory and URLs, and with the versioned 3D model directory when no 3D model variable exists.
 fn kicad_paths(environment: &Environment) -> Vec<String> {
     let mut names: Vec<String> = environment
         .variables
@@ -119,13 +113,10 @@ fn kicad_paths(environment: &Environment) -> Vec<String> {
     names
 }
 
-/// The variables of `ENV_VAR::GetPredefinedEnvVars` and the `KICAD*` path variables of the environment that
-/// `PGM_BASE::GetLocalEnvVariables` lists.
 fn is_kicad_path_variable(name: &str) -> bool {
     name.starts_with("KICAD") && (name.ends_with("_DIR") || name.ends_with("_3RD_PARTY") || name == "KICAD_PTEMPLATES")
 }
 
-/// `SplitAlias`: `[:]ALIAS:relative/path`.
 fn split_alias(file_name: &str) -> Option<(&str, &str)> {
     let start = usize::from(file_name.starts_with(':'));
     let tag = start + file_name[start..].find(':')?;
@@ -135,7 +126,6 @@ fn split_alias(file_name: &str) -> Option<(&str, &str)> {
     Some((&file_name[start..tag], &file_name[tag + 1..]))
 }
 
-/// `wxFileName::Normalize( FN_NORMALIZE_FLAGS )`: absolute, with `.` and `..` removed.
 fn normalize(path: &Path) -> PathBuf {
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let mut out = PathBuf::new();

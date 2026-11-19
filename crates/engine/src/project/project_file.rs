@@ -13,8 +13,6 @@ use crate::kiid::Kiid;
 
 pub const PROJECT_FILE_SCHEMA_VERSION: i64 = 3;
 
-/// A parsed `.kicad_pro`. Typed accessors read from the document and typed setters write only the keys KiCad owns,
-/// so every other key survives a save.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectFile {
     document: Value,
@@ -75,7 +73,6 @@ impl Severity {
     }
 }
 
-/// A net class as stored under `net_settings.classes`. Lengths are in mm, wire and bus widths in mils.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct NetClass {
     pub name: String,
@@ -134,7 +131,6 @@ pub struct NetClassPattern {
     pub netclass: String,
 }
 
-/// The `net_settings` object. The default class comes first in `classes`, as KiCad writes it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NetSettings {
     pub classes: Vec<NetClass>,
@@ -143,7 +139,6 @@ pub struct NetSettings {
     pub netclass_patterns: Vec<NetClassPattern>,
 }
 
-/// The `rules` object of the board design settings. Lengths are in mm.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct BoardRules {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -216,7 +211,6 @@ pub struct ErcSettings {
     pub erc_exclusions: Vec<(String, String)>,
 }
 
-/// The `schematic.drawing` object. Lengths are in mils.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SchematicDrawing {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -263,8 +257,6 @@ pub struct LayerPreset {
     pub render_layers: Vec<String>,
 }
 
-/// The entries of one group of a `wxFileConfig` file: the `key=value` lines under `[group]`, with the key trimmed
-/// and the leading blanks of the value skipped.
 fn legacy_group(text: &str, group: &str) -> BTreeMap<String, String> {
     let mut in_group = false;
     let mut entries = BTreeMap::new();
@@ -287,8 +279,6 @@ impl ProjectFile {
         Ok(ProjectFile { document })
     }
 
-    /// `MigrateFromLegacy` of a legacy `.pro` file, for its `[text_variables]` group only: the entries `1`, `2`, ...
-    /// up to the first missing one, each kept when it splits at `:` into a name and a value.
     pub fn migrate_from_legacy(text: &str) -> ProjectFile {
         let entries = legacy_group(text, "text_variables");
         let mut variables = BTreeMap::new();
@@ -315,7 +305,6 @@ impl ProjectFile {
         json::set(&mut self.document, path, value);
     }
 
-    /// The dotted paths, at most three keys deep, whose values differ between the two files.
     pub fn changed_sections(&self, other: &ProjectFile) -> Vec<String> {
         fn walk(a: &Value, b: &Value, path: &str, depth: usize, out: &mut Vec<String>) {
             match (a, b) {
@@ -357,7 +346,6 @@ impl ProjectFile {
         self.get("meta.version")?.as_i64()
     }
 
-    /// True when KiCad 10 needs no schema migration to read the file.
     pub fn is_current_schema(&self) -> bool {
         self.schema_version() == Some(PROJECT_FILE_SCHEMA_VERSION)
     }
@@ -471,7 +459,6 @@ impl ProjectFile {
         }
     }
 
-    /// Writes the four keys that KiCad stores from its net settings. KiCad writes an emptied map as `null`.
     pub fn set_net_settings(&mut self, settings: &NetSettings) {
         let map_or_null = |entries: Map<String, Value>| if entries.is_empty() { Value::Null } else { Value::Object(entries) };
         let classes = settings.classes.iter().map(|class| serde_json::to_value(class).expect("a net class is JSON")).collect();
@@ -533,8 +520,6 @@ impl ProjectFile {
         self.set(&format!("{path}.{code}"), json!(severity.json_name()));
     }
 
-    /// The `schematic.drawing` object after the migration of `SCHEMATIC_SETTINGS` from version 0, which copies
-    /// `text_offset_ratio` to `label_size_ratio`.
     pub fn schematic_drawing(&self) -> SchematicDrawing {
         let mut drawing: SchematicDrawing = self.get_as("schematic.drawing").unwrap_or_default();
         let version = self.get("schematic.meta.version").and_then(|version| version.as_i64());

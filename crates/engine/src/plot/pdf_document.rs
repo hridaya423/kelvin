@@ -41,7 +41,6 @@ function ShM(aEntries) {
 }
 "#;
 
-/// `NormalizeFileUri`.
 fn normalize_file_uri(uri: &str) -> String {
     let Some(rest) = uri.strip_prefix("file://") else { return uri.to_string() };
     let mut tmp = rest.replace('\\', "/").replace(':', "");
@@ -109,7 +108,6 @@ impl PdfPlotter {
         self.close_pdf_object();
     }
 
-    /// `PDF_PLOTTER::StartPlot( aPageNumber, aPageName )`.
     pub fn start_plot_named(&mut self, page_number: &str, page_name: &str) -> bool {
         self.xref_table.clear();
         self.xref_table.push(0);
@@ -131,7 +129,6 @@ impl PdfPlotter {
         true
     }
 
-    /// `PDF_PLOTTER::StartPage`.
     pub fn start_page(&mut self, page_number: &str, page_name: &str, parent_page_number: &str, parent_page_name: &str) {
         self.page_numbers.push(page_number.to_string());
         let name = |name: &str, number: &str| if name.is_empty() { format!("Page {number}") } else { format!("{name} (Page {number})") };
@@ -177,7 +174,6 @@ impl PdfPlotter {
         UserBox::new(self.iu_to_pdf_user_space(bbox.position()), self.iu_to_pdf_user_space(bbox.end()))
     }
 
-    /// `PDF_PLOTTER::ClosePage`.
     pub fn close_page(&mut self) {
         if self.page_stream_handle != -1 {
             self.close_pdf_stream();
@@ -615,7 +611,6 @@ impl PdfPlotter {
         self.outline_fonts = fonts;
     }
 
-    /// `PDF_PLOTTER::endPlotEmitResources`.
     fn end_plot_emit_resources(&mut self) {
         self.emit_outline_fonts();
         self.emit_stroke_fonts();
@@ -646,7 +641,6 @@ impl PdfPlotter {
         self.emit_links();
     }
 
-    /// `PDF_PLOTTER::EndPlot`.
     pub(super) fn end_plot_document(&mut self) -> bool {
         self.close_page();
         self.end_plot_emit_resources();

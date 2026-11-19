@@ -34,7 +34,6 @@ pub(super) use library::{CLOSE, DELETE, DUPLICATE, EDIT, IMPORT, NEW, PASTE, REN
 pub(super) use pads::{APPLY_PAD_SETTINGS, COPY_PAD_SETTINGS, PLACE_PAD, PUSH_PAD_SETTINGS, RENUMBER_PADS};
 pub(super) use properties::SET_PROPERTIES;
 
-/// A child of a footprint, as the footprint editor addresses it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Child<'a> {
     Field(&'a Field),
@@ -45,10 +44,8 @@ pub enum Child<'a> {
     Group(&'a Group),
 }
 
-/// The kinds of `child_kind` that no board item has.
 pub const CHILD_KINDS: &[&str] = &["property", "pad", "fp_line", "fp_rect", "fp_arc", "fp_circle", "fp_poly", "fp_curve", "fp_text", "fp_text_box"];
 
-/// The footprint file token of a child.
 pub fn child_kind(child: Child) -> &'static str {
     match child {
         Child::Field(_) => "property",
@@ -70,7 +67,6 @@ pub fn child_kind(child: Child) -> &'static str {
     }
 }
 
-/// Every child of the footprint with its uuid, in the order of `pcb_item::ids`.
 pub fn children(footprint: &Footprint) -> Vec<(Kiid, Child<'_>)> {
     let mut out: Vec<(Kiid, Child)> = Vec::new();
     out.extend(footprint.fields.iter().map(|field| (field.text.uuid, Child::Field(field))));
@@ -82,8 +78,6 @@ pub fn children(footprint: &Footprint) -> Vec<(Kiid, Child<'_>)> {
     out
 }
 
-/// The position of a child in internal units and its label for the `items` query: a pad's number, a field's name
-/// and text, a group's name, and the label of a drawing as the board lists it.
 pub fn child_position_and_label(child: Child) -> (Option<V2>, String) {
     match child {
         Child::Field(field) => (Some(field.text.base.pos), format!("{}: {}", field.name(), field.text.base.text)),
@@ -95,8 +89,6 @@ pub fn child_position_and_label(child: Child) -> (Option<V2>, String) {
     }
 }
 
-/// The changes of the children of each library footprint that the pickers touch, so that a caller of the footprint
-/// editor learns which pad, field or graphic changed, besides the footprint itself.
 pub(super) fn child_changes(design: &Design, pickers: &[Picker], diff: &mut Diff) {
     let mut before: BTreeMap<usize, Option<&Footprint>> = BTreeMap::new();
     for picker in pickers {
@@ -132,12 +124,10 @@ pub(super) fn child_changes(design: &Design, pickers: &[Picker], diff: &mut Diff
     }
 }
 
-/// A whole library footprint from its file text, for `item.add` and `item.replace` on a footprint document.
 pub(super) fn parse_footprint_text(text: &str) -> Result<Footprint, CommandError> {
     crate::pcb::parse_footprint(text).map_err(|error| CommandError::Text(error.to_string()))
 }
 
-/// The library footprint document that `name` names, as `Nickname:Name`.
 fn footprint_document(design: &Design, name: &str) -> Result<DocId, CommandError> {
     match design.document(name)? {
         doc @ DocId::Footprint(_) => Ok(doc),
@@ -145,7 +135,6 @@ fn footprint_document(design: &Design, name: &str) -> Result<DocId, CommandError
     }
 }
 
-/// The open library footprint that holds the child `id`, or the footprint whose uuid `id` is.
 fn child_document(design: &Design, id: Kiid) -> Result<DocId, CommandError> {
     let mut found = design.documents().into_iter().filter(|doc| {
         matches!(doc, DocId::Footprint(_)) && super::pcb_item::ids(BoardRef::Footprint(design.footprint(*doc))).contains(&id)
@@ -157,7 +146,6 @@ fn child_document(design: &Design, id: Kiid) -> Result<DocId, CommandError> {
     }
 }
 
-/// The one document that holds every child of `ids`.
 fn children_document(design: &Design, ids: &[Kiid]) -> Result<DocId, CommandError> {
     let mut doc = None;
     for &id in ids {
@@ -170,8 +158,6 @@ fn children_document(design: &Design, ids: &[Kiid]) -> Result<DocId, CommandErro
     doc.ok_or_else(|| CommandError::argument("ids", "no item is named".to_string()))
 }
 
-/// Changes the footprint of a library footprint document as one staged item, as `BOARD_COMMIT::Modify` of a child
-/// stages its parent footprint in the footprint editor.
 fn modify_footprint<R>(commit: &mut Commit, doc: DocId, change: impl FnOnce(&mut Footprint) -> Result<R, CommandError>) -> Result<R, CommandError> {
     let mut footprint = commit.design().footprint(doc).clone();
     let id = footprint.uuid;

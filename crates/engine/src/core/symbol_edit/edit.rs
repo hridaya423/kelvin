@@ -124,7 +124,6 @@ pub(in crate::core) const LIB_PIN_PUSH: CommandDef = CommandDef {
     run: lib_pin_push,
 };
 
-/// The draw items and fields that `ids` and `fields` name, as indexes, each once.
 fn selection(symbol: &LibSymbol, args: &Args) -> Result<(Vec<usize>, Vec<usize>), CommandError> {
     let mut items = Vec::new();
     for &id in args.opt_ids("ids").unwrap_or_default() {
@@ -152,12 +151,10 @@ fn selection(symbol: &LibSymbol, args: &Args) -> Result<(Vec<usize>, Vec<usize>)
     Ok((items, fields))
 }
 
-/// The symbol editor's default grid of 50 mils.
 fn grid() -> i32 {
     mils_to_iu(50.0)
 }
 
-/// `EDA_DRAW_FRAME::GetNearestHalfGridPosition` with the grid origin at zero.
 fn nearest_half_grid(point: V2) -> V2 {
     let size = f64::from(grid()) / 2.0;
     let x = ki_round(f64::from(point.x) / size);
@@ -238,7 +235,6 @@ fn lib_item_mirror(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     Ok(())
 }
 
-/// `GetFlippedAlignment`.
 fn flipped_h(align: crate::sch::common::HAlign) -> crate::sch::common::HAlign {
     use crate::sch::common::HAlign;
     match align {

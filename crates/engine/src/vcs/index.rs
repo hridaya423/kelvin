@@ -7,15 +7,12 @@ use std::fmt;
 use super::status::{FileStatus, GitStatus};
 use super::{Git, Repo, VcsError, flags, is_within_project_path};
 
-/// `GitUserConfig`: the name and email of `git config`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UserConfig {
     pub name: Option<String>,
     pub email: Option<String>,
 }
 
-/// What `AddToIndex` and `RemoveFromIndex` did for each path. A path that is already in the index cannot be added,
-/// and a path that is not in the index cannot be removed; both are `skipped`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct IndexChange {
     pub done: Vec<String>,
@@ -23,7 +20,6 @@ pub struct IndexChange {
     pub failed: Vec<String>,
 }
 
-/// A commit or an amend failed; the text is KiCad's message with the message of git.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitError(pub String);
 
@@ -44,7 +40,6 @@ pub(crate) fn failure(what: &str, error: VcsError) -> CommitError {
 }
 
 impl Repo {
-    /// `GIT_CONFIG_HANDLER::GetUserConfig` without the fallback to KiCad's common settings.
     pub fn user_config(&self) -> UserConfig {
         let value = |key: &str| self.git().try_run(&["config", "--get", key]).map(|text| text.trim_end().to_string());
         UserConfig { name: value("user.name"), email: value("user.email") }
@@ -54,7 +49,6 @@ impl Repo {
         self.git().try_run(&["ls-files", "-z", "--cached", "--", path]).is_some_and(|list| list.split('\0').any(|entry| entry == path))
     }
 
-    /// `git_index_add_bypath`: stages the file whatever the ignore rules say. A missing file or a directory fails.
     fn add_by_path(&self, path: &str) -> Result<(), VcsError> {
         let full = self.workdir().join(path);
         if !full.symlink_metadata().is_ok_and(|meta| !meta.is_dir()) {
@@ -67,7 +61,6 @@ impl Repo {
         self.git().run(&["update-index", "--force-remove", "--", path]).map(drop)
     }
 
-    /// `GIT_ADD_TO_INDEX_HANDLER`: stages each path that the index does not hold yet.
     pub fn add_to_index(&self, paths: &[String]) -> IndexChange {
         let mut change = IndexChange::default();
         for path in paths {
@@ -82,7 +75,6 @@ impl Repo {
         change
     }
 
-    /// `GIT_REMOVE_FROM_INDEX_HANDLER`: takes each path out of the index and leaves the file.
     pub fn remove_from_index(&self, paths: &[String]) -> IndexChange {
         let mut change = IndexChange::default();
         for path in paths {
@@ -97,8 +89,6 @@ impl Repo {
         change
     }
 
-    /// Writes the commit of the whole index with the author as the committer, as `git_commit_create` does, and moves
-    /// HEAD. An amend keeps the parents of the commit that it replaces.
     pub(crate) fn commit_index(git: &Git, message: &str, name: &str, email: &str, amend: bool) -> Result<(), CommitError> {
         if name.is_empty() || email.is_empty() {
             return Err(CommitError("Failed to create author signature: the name and the email must not be empty".to_string()));
@@ -126,7 +116,6 @@ impl Repo {
         git.run(&update).map_err(|error| failure("Failed to create commit", error)).map(drop)
     }
 
-    /// `LIBGIT_BACKEND::Commit`: stages each file, then commits the whole index on top of HEAD.
     pub fn commit(&self, files: &[String], message: &str, author_name: &str, author_email: &str) -> Result<(), CommitError> {
         for file in files {
             self.add_by_path(file).map_err(|error| failure("Failed to add file to index", error))?;
@@ -134,9 +123,6 @@ impl Repo {
         Repo::commit_index(self.git(), message, author_name, author_email, false)
     }
 
-    /// `LIBGIT_BACKEND::Amend`. Without files the amend keeps the tree of HEAD and discards what the index held. With
-    /// files the new tree is the tree of the parent commit plus the files: a file that exists is staged, and one that
-    /// does not is removed.
     pub fn amend(&self, files: &[String], message: &str, author_name: &str, author_email: &str) -> Result<(), CommitError> {
         if self.git().head_is_unborn() {
             return Err(CommitError("Cannot amend: the branch has no commits yet.".to_string()));
@@ -157,8 +143,6 @@ impl Repo {
         Repo::commit_index(self.git(), message, author_name, author_email, true)
     }
 
-    /// `LIBGIT_BACKEND::PerformRevert`: replaces the files with their content in HEAD, in the working directory and
-    /// in the index; with no path, every tracked file. A branch without a commit has nothing to restore.
     pub fn revert(&self, paths: &[String]) -> Result<(), VcsError> {
         if self.git().head_is_unborn() {
             return Ok(());
@@ -172,9 +156,6 @@ impl Repo {
         self.git().run(&args).map(drop)
     }
 
-    /// The files that the commit dialog of the project tree offers (`PROJECT_TREE_PANE::onGitCommit` for the whole
-    /// project, `onGitAmendCommit` when `amend` is set), each with its libgit2 status bits. An amend adds the files of
-    /// HEAD with the index bits of their change.
     pub fn commit_candidates(&self, project_name: &str, amend: bool) -> Result<Vec<(String, u32)>, VcsError> {
         let workdir = format!("{}/", self.workdir().to_string_lossy().replace('\\', "/").trim_end_matches('/'));
         let project_path = format!("{workdir}{}", self.prefix());
@@ -204,7 +185,6 @@ impl Repo {
     }
 }
 
-/// The name and extension of a path as `wxFileName` splits them: a leading dot does not start an extension.
 fn stem_and_extension(path: &str) -> (&str, &str) {
     let name = path.rsplit('/').next().unwrap_or(path);
     match name.rfind('.').filter(|dot| *dot > 0) {

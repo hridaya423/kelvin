@@ -52,18 +52,15 @@ fn common_parallel_projection(p: Seg, n: Seg) -> Option<(Seg, Seg)> {
     Some((p_clip, n_clip))
 }
 
-/// `PCB_ARC::GetRadius`.
 fn arc_radius(track: &Track) -> f64 {
     let center = arc_center(track);
     center.distance(track.start).min(i32::MAX as f64 / 2.0)
 }
 
-/// `PCB_ARC::GetCenter`.
 fn arc_center(track: &Track) -> V2 {
     calc_arc_center(track.start, track.mid.expect("an arc has a mid point"), track.end)
 }
 
-/// `PCB_ARC::IsCCW`.
 fn arc_is_ccw(track: &Track) -> bool {
     let start = V2L::from(track.start);
     let start_end = V2L::from(track.end) - start;
@@ -118,7 +115,6 @@ fn common_parallel_projection_arc(p: &Track, n: &Track) -> Option<(ShapeArc, Sha
     Some((p_clip, n_clip))
 }
 
-/// `DIFF_PAIR_KEY`.
 #[derive(Clone)]
 struct DiffPairKey {
     net_p: i32,
@@ -131,7 +127,6 @@ struct DiffPairKey {
     uncoupled_rule: Option<usize>,
 }
 
-/// `DIFF_PAIR_KEY::operator<`.
 fn key_less(a: &DiffPairKey, b: &DiffPairKey) -> bool {
     if a.net_p != b.net_p {
         return a.net_p < b.net_p;
@@ -145,7 +140,6 @@ fn key_less(a: &DiffPairKey, b: &DiffPairKey) -> bool {
     a.uncoupled_rule_name < b.uncoupled_rule_name
 }
 
-/// `DIFF_PAIR_COUPLED_SEGMENTS`.
 struct CoupledSegments {
     coupled_n: Seg,
     coupled_p: Seg,
@@ -158,7 +152,6 @@ struct CoupledSegments {
     coupling_fail_max: bool,
 }
 
-/// `DIFF_PAIR_ITEMS`. KiCad orders the item sets by heap address, which follows the file order of the tracks.
 #[derive(Default)]
 struct DiffPairItems {
     items_p: BTreeSet<u32>,
@@ -166,7 +159,6 @@ struct DiffPairItems {
     coupled: Vec<CoupledSegments>,
 }
 
-/// `isInTuningPattern`.
 fn is_in_tuning_pattern(run: &DrcRun, index: u32) -> bool {
     matches!(ItemId::Track(index).parent_group(run.board.board), Some(ItemId::Generator(_)))
 }
@@ -178,7 +170,6 @@ fn track_of<'b>(run: &DrcRun<'b>, index: u32) -> Option<&'b Track> {
     }
 }
 
-/// The tracks of `items` that are segments (`want_arc` false) or arcs, outside tuning patterns.
 fn of_kind<'b>(run: &DrcRun<'b>, items: &BTreeSet<u32>, want_arc: bool) -> Vec<(u32, &'b Track)> {
     items
         .iter()
@@ -187,7 +178,6 @@ fn of_kind<'b>(run: &DrcRun<'b>, items: &BTreeSet<u32>, want_arc: bool) -> Vec<(
         .collect()
 }
 
-/// `extractDiffPairCoupledItems`.
 fn extract_diff_pair_coupled_items(run: &DrcRun, dp: &mut DiffPairItems) {
     let pcb = run.board.board;
     let max_error = run.board.design.max_error;
@@ -300,7 +290,6 @@ fn layer_of(run: &DrcRun, index: u32) -> PcbLayerId {
     ItemId::Track(index).layer(run.board.board)
 }
 
-/// `DRC_TEST_PROVIDER_DIFF_PAIR_COUPLING::Run`.
 pub fn run(run: &mut DrcRun) -> bool {
     let pcb = run.board.board;
     let epsilon = run.board.drc_epsilon() as i64;

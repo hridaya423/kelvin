@@ -41,7 +41,6 @@ pub struct SvgPlotter {
     graphics_changed: bool,
     dashed: LineStyle,
     precision: usize,
-    /// `GetISO8601CurrentDateTime()` for the title line.
     pub date: String,
 }
 
@@ -594,7 +593,6 @@ impl Plotter for SvgPlotter {
     }
 }
 
-/// `GRTextWidth`.
 pub fn ki_round_width(font: &Font, text: &str, size: V2, thickness: i32, bold: bool, italic: bool, metrics: &Metrics) -> i32 {
     font.string_boundary_limits(&crate::text_eval::evaluate_expressions(text), size, thickness, bold, italic, metrics).x
 }

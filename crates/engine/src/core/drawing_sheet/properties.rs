@@ -44,7 +44,6 @@ const fn prop(name: &'static str, label: &'static str, group: &'static str, kind
     Prop { name, label, group, kind, items, read_only: false }
 }
 
-/// The rows of the item panel in its order, with the item kinds that show each row.
 const ITEM_PROPS: &[Prop] = &[
     Prop { name: "type", label: "Item Type", group: "Item", kind: Kind::Text, items: ALL, read_only: true },
     prop("page_option", "Page", "Item", Kind::Choice(PAGE_OPTIONS), ALL),
@@ -187,7 +186,6 @@ fn describe_row(prop: &Prop, value: Value) -> Value {
     json!({ "name": prop.name, "label": prop.label, "group": prop.group, "type": kind, "unit": unit, "choices": choices, "value": value, "writable": !prop.read_only })
 }
 
-/// The rows that the item panel shows for the item, in its order.
 pub fn describe(item: &DsItem) -> Vec<Value> {
     let kind = mask(&item.kind);
     ITEM_PROPS.iter().filter(|prop| prop.items & kind != 0).map(|prop| describe_row(prop, value_of(item, prop.name))).collect()
@@ -230,7 +228,6 @@ fn boolean(name: &str, value: &Value) -> Result<bool, CommandError> {
     value.as_bool().ok_or_else(|| out_of_range(name, format!("expected true or false, found {value}")))
 }
 
-/// A choice by label (any case) or by its number.
 fn choice(name: &str, choices: &[&str], value: &Value) -> Result<usize, CommandError> {
     let found = match value {
         Value::String(text) => choices.iter().position(|choice| choice.eq_ignore_ascii_case(text)),
@@ -240,7 +237,6 @@ fn choice(name: &str, choices: &[&str], value: &Value) -> Result<usize, CommandE
     found.ok_or_else(|| out_of_range(name, format!("{value} is not one of {}", choices.join(", "))))
 }
 
-/// `UNIT_BINDER::Validate` with millimetres: the same messages, with the label of the field.
 fn validated_length(label: &str, value: &Value, min: f64, max: f64) -> Result<f64, CommandError> {
     let length = quantize(number(label, value)?);
     if length < min {
@@ -354,7 +350,6 @@ pub fn set_setting(sheet: &mut DrawingSheet, name: &str, value: &Value) -> Resul
     Ok(())
 }
 
-/// `PROPERTIES_FRAME::OnSetDefaultValues`.
 pub fn set_default_values(sheet: &mut DrawingSheet) {
     sheet.default_text_size = Xy { x: TB_DEFAULT_TEXTSIZE, y: TB_DEFAULT_TEXTSIZE };
     sheet.default_line_width = 0.15;

@@ -25,7 +25,6 @@ pub fn param_infos() -> Vec<Arc<ParamInfo>> {
     ]
 }
 
-/// `SPICE_GENERATOR_L_MUTUAL::ItemParams`.
 pub fn item_params(generator: &SpiceGenerator) -> String {
     let model = generator.model;
     let mut result = String::new();

@@ -16,7 +16,6 @@ fn children<'a>(node: &'a XmlNode, name: &'a str) -> impl Iterator<Item = &'a Xm
     node.children.iter().filter(move |c| c.name == name)
 }
 
-/// `EDESCRIPTION`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edescription {
     pub text: String,
@@ -28,14 +27,12 @@ impl Edescription {
     }
 }
 
-/// `EJUNCTION`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ejunction {
     pub x: Ecoord,
     pub y: Ecoord,
 }
 
-/// `ELABEL`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Elabel {
     pub x: Ecoord,
@@ -55,14 +52,12 @@ impl Elabel {
     }
 }
 
-/// `EPINREF`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Epinref {
     pub part: String,
     pub pin: String,
 }
 
-/// `ESEGMENT`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Esegment {
     pub pin_refs: Vec<Epinref>,
@@ -103,14 +98,12 @@ impl Esegment {
     }
 }
 
-/// `EBUS`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ebus {
     pub name: String,
     pub segments: Vec<Esegment>,
 }
 
-/// `ENET`. Every child is read as a segment, as KiCad reads it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Enet {
     pub netname: String,
@@ -128,7 +121,6 @@ impl Enet {
     }
 }
 
-/// `EFRAME`. A missing border is shown.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Eframe {
     pub x1: Ecoord,
@@ -167,7 +159,6 @@ impl Eframe {
     }
 }
 
-/// `EPIN`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Epin {
     pub name: String,
@@ -202,7 +193,6 @@ fn parse_spline(node: &XmlNode) -> Result<()> {
     Ok(())
 }
 
-/// `EPLAIN`. Dimensions, splines, and holes are read and dropped: the importer does not handle them.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Eplain {
     pub polygons: Vec<Epolygon>,
@@ -238,7 +228,6 @@ impl Eplain {
     }
 }
 
-/// `EVARIANT`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Evariant {
     pub populate: Option<bool>,
@@ -246,7 +235,6 @@ pub struct Evariant {
     pub technology: Option<String>,
 }
 
-/// `EPART`. The spice model is not read: KiCad's `ESPICE` reads nothing from a well-formed file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Epart {
     pub attributes: BTreeMap<String, Eattr>,
@@ -290,7 +278,6 @@ impl Epart {
     }
 }
 
-/// `EINSTANCE`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Einstance {
     pub part: String,
@@ -319,7 +306,6 @@ impl Einstance {
     }
 }
 
-/// `EGATE`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Egate {
     pub name: String,
@@ -337,7 +323,6 @@ impl Egate {
     }
 }
 
-/// `ECONNECT`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Econnect {
     pub gate: String,
@@ -345,14 +330,12 @@ pub struct Econnect {
     pub pad: String,
 }
 
-/// `ETECHNOLOGY`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Etechnology {
     pub name: String,
     pub attributes: Vec<Eattr>,
 }
 
-/// `EDEVICE`. The package name has its illegal file name characters replaced.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edevice {
     pub name: String,
@@ -395,7 +378,6 @@ impl Edevice {
     }
 }
 
-/// `EDEVICE_SET`. KiCad reads every child of `gates` and `devices`, whatever its name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EdeviceSet {
     pub name: String,
@@ -437,7 +419,6 @@ impl EdeviceSet {
     }
 }
 
-/// `EPORT`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Eport {
     pub side: String,
@@ -445,7 +426,6 @@ pub struct Eport {
     pub direction: Option<String>,
 }
 
-/// `EVARIANTDEF`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EvariantDef {
     pub current: Option<bool>,
@@ -489,7 +469,6 @@ fn parse_sheets(node: &XmlNode, into: &mut Vec<Esheet>) -> Result<()> {
     Ok(())
 }
 
-/// `EMODULEINST`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EmoduleInst {
     pub name: String,
@@ -498,7 +477,6 @@ pub struct EmoduleInst {
     pub y: Ecoord,
 }
 
-/// `ESHEET`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Esheet {
     pub description: Option<Edescription>,
@@ -551,7 +529,6 @@ impl Esheet {
     }
 }
 
-/// `EMODULE`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Emodule {
     pub dx: Ecoord,
@@ -589,7 +566,6 @@ impl Emodule {
     }
 }
 
-/// `ESYMBOL`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Esymbol {
     pub polygons: Vec<Epolygon>,
@@ -627,7 +603,6 @@ impl Esymbol {
     }
 }
 
-/// `EPACKAGE`, read only for KiCad's errors: the schematic importer uses package names alone.
 fn parse_package(node: &XmlNode) -> Result<()> {
     req_string(node, "name")?;
     opt_bool(node, "locally_modified")?;
@@ -685,7 +660,6 @@ fn parse_package3d(node: &XmlNode) -> Result<()> {
     Ok(())
 }
 
-/// `ELIBRARY`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Elibrary {
     pub name: String,
@@ -695,7 +669,6 @@ pub struct Elibrary {
 }
 
 impl Elibrary {
-    /// The name and urn are read only for a library inside `libraries`.
     fn parse(node: &XmlNode, in_libraries: bool) -> Result<Elibrary> {
         let mut library = Elibrary::default();
         if in_libraries {
@@ -732,7 +705,6 @@ impl Elibrary {
         Ok(library)
     }
 
-    /// `ELIBRARY::GetName`: a valid urn suffixes its asset id.
     pub fn get_name(&self) -> String {
         match &self.urn {
             Some(urn) if urn.is_valid() => format!("{}_{}", self.name, urn.asset_id),
@@ -741,7 +713,6 @@ impl Elibrary {
     }
 }
 
-/// `ESCHEMATIC`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Eschematic {
     pub libraries: BTreeMap<String, Elibrary>,
@@ -807,7 +778,6 @@ impl Eschematic {
     }
 }
 
-/// `EDRAWING`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Edrawing {
     pub layers: Vec<Elayer>,
@@ -852,7 +822,6 @@ impl Edrawing {
     }
 }
 
-/// `EAGLE_DOC`. KiCad looks for a child named `compitibility`, so a compatibility note is never read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EagleDoc {
     pub version: String,

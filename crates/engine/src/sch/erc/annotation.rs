@@ -9,14 +9,10 @@ use super::Erc;
 use super::item::{ErcCode, ErcItem, ItemRef, Marker};
 use super::settings::ErcSettings;
 
-/// The settings of the project's `schematic.annotation` keys.
 pub fn project_annotation_settings(netlist: &Netlist) -> AnnotationSettings {
     AnnotationSettings::from_project(|key| netlist.loaded.project.as_ref().and_then(|project| project.get(key)).and_then(|value| value.as_i64()))
 }
 
-/// `SCH_EDIT_FRAME::CheckAnnotate( handler, ANNOTATE_ALL, true, SYMBOL_FILTER_NON_POWER )` with the handler of the ERC
-/// dialog: a marker on the screen of the first symbol, at its position. `ANNOTATE_ALL` collects every symbol, power
-/// symbols too.
 pub fn annotation_markers(netlist: &Netlist, settings: &AnnotationSettings) -> Vec<Marker> {
     let mut references = hierarchy_symbols(netlist);
     if references.is_empty() {
@@ -42,7 +38,6 @@ pub fn annotation_markers(netlist: &Netlist, settings: &AnnotationSettings) -> V
         .collect()
 }
 
-/// `Hierarchy().GetSymbols( list, SYMBOL_FILTER_ALL )`.
 fn hierarchy_symbols(netlist: &Netlist) -> Vec<Reference> {
     let schematic = &netlist.loaded.schematic;
     let mut references = Vec::new();
@@ -52,8 +47,6 @@ fn hierarchy_symbols(netlist: &Netlist) -> Vec<Reference> {
     references
 }
 
-/// The warnings that `JobExportNetlist` and `JobExportPythonBom` report before they write: annotation errors of
-/// `CheckAnnotation`, and `TestDuplicateSheetNames( false )`.
 pub fn export_job_warnings(netlist: &mut Netlist) -> Vec<&'static str> {
     let mut warnings = Vec::new();
     let mut references = hierarchy_symbols(netlist);

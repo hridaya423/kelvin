@@ -13,12 +13,10 @@ use crate::kiapi::board::types as bt;
 use crate::kiapi::common::types as ct;
 use crate::utils::*;
 
-/// The `parent` field: the footprint that holds the item, else the board.
 fn parent(ctx: &BoardCtx, footprint: Option<Kiid>) -> Option<ct::Kiid> {
     footprint.map_or_else(|| ctx.board_parent(), pack_kiid)
 }
 
-/// `PCB_SHAPE::Serialize`. `footprint` is the item's parent footprint.
 pub fn pack_board_shape(ctx: &BoardCtx, shape: &Shape, footprint: Option<Kiid>) -> bt::BoardGraphicShape {
     bt::BoardGraphicShape {
         shape: Some(pack_shape(&shape.base)),
@@ -34,7 +32,6 @@ pub fn pack_board_shape(ctx: &BoardCtx, shape: &Shape, footprint: Option<Kiid>) 
     }
 }
 
-/// `PCB_SHAPE::Deserialize` into a new shape.
 pub fn unpack_board_shape(msg: &bt::BoardGraphicShape, nets: &mut Nets) -> Shape {
     let mut shape = Shape::new(ShapeType::Segment);
     shape.uuid = unpack_kiid(msg.id.as_ref());
@@ -55,7 +52,6 @@ pub fn unpack_board_shape(msg: &bt::BoardGraphicShape, nets: &mut Nets) -> Shape
     shape
 }
 
-/// `PCB_TEXT::Serialize`.
 pub fn pack_board_text(ctx: &BoardCtx, text: &Text, footprint: Option<Kiid>) -> bt::BoardText {
     bt::BoardText {
         id: pack_kiid(text.uuid),
@@ -67,7 +63,6 @@ pub fn pack_board_text(ctx: &BoardCtx, text: &Text, footprint: Option<Kiid>) -> 
     }
 }
 
-/// `PCB_TEXT::Deserialize` over `text`, a new text of the target's kind.
 pub fn unpack_board_text(msg: &bt::BoardText, mut text: Text) -> Text {
     text.layer = layer_from_proto(msg.layer);
     text.uuid = unpack_kiid(msg.id.as_ref());
@@ -79,7 +74,6 @@ pub fn unpack_board_text(msg: &bt::BoardText, mut text: Text) -> Text {
     text
 }
 
-/// `PCB_TEXTBOX::Serialize`. The position is `EDA_SHAPE::getPosition`: the first vertex of a rotated box.
 pub fn pack_board_text_box(ctx: &BoardCtx, textbox: &TextBox, footprint: Option<Kiid>) -> bt::BoardTextBox {
     let shape = &textbox.shape;
     let position = match shape.shape {
@@ -106,8 +100,6 @@ pub fn pack_board_text_box(ctx: &BoardCtx, textbox: &TextBox, footprint: Option<
     }
 }
 
-/// `PCB_TEXTBOX::Deserialize` over `textbox`, a new rectangular text box. `SetTextAngle` rotates by the difference
-/// between the angle and its normalized form, a whole turn, so only the angle changes.
 pub fn unpack_board_text_box(msg: &bt::BoardTextBox, mut textbox: TextBox) -> TextBox {
     textbox.uuid = unpack_kiid(msg.id.as_ref());
     textbox.layer = layer_from_proto(msg.layer);
@@ -147,7 +139,6 @@ fn field_id_from_proto(id: i32) -> FieldId {
     }
 }
 
-/// `PCB_FIELD::Serialize`; the name is `GetCanonicalName`.
 pub fn pack_field(ctx: &BoardCtx, field: &Field, footprint: Kiid) -> bt::Field {
     bt::Field {
         id: Some(bt::FieldId { id: field.id as i32 }),
@@ -157,7 +148,6 @@ pub fn pack_field(ctx: &BoardCtx, field: &Field, footprint: Kiid) -> bt::Field {
     }
 }
 
-/// `PCB_FIELD::Deserialize` over `field`. A mandatory field keeps its blank name.
 pub fn unpack_field(msg: &bt::Field, field: &mut Field) {
     if let Some(id) = &msg.id {
         field.id = field_id_from_proto(id.id);

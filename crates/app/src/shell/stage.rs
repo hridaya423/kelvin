@@ -43,7 +43,6 @@ fn title_case(kind: &str) -> String {
 }
 
 impl State {
-    /// Selects `ids` and the other half of each component they touch, so a symbol and its footprint go together.
     pub fn set_selection(&mut self, mut ids: HashSet<Kiid>) {
         for component in &self.doc.components {
             let touched = component.footprint_id.is_some_and(|f| ids.contains(&f)) || component.symbols.iter().any(|r| ids.contains(&r.id));
@@ -79,8 +78,6 @@ impl State {
         self.emphasize();
     }
 
-    /// `BOARD_EDITOR_CONTROL::HighlightNet`: highlights the net under the pointer, or clears the highlight when that net
-    /// is already highlighted or no net is there.
     pub fn highlight_net_under_pointer(&mut self) {
         let (Some(point), Some(pcb), Some((_, board))) = (self.ui.pointer, &self.pcb, self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
         let canvas = &self.canvases[BOARD];
@@ -89,7 +86,6 @@ impl State {
         self.set_net(if net == self.net { None } else { net });
     }
 
-    /// Highlights the net and frames its items on the board.
     pub fn travel_to_net(&mut self, code: i32) {
         if !self.board_drawn() {
             return;
@@ -154,7 +150,6 @@ impl State {
         }
     }
 
-    /// Frames the selection, or the whole page when nothing on this view is selected.
     pub fn zoom_to_selection(&mut self, animate: bool) {
         match self.selection_bounds() {
             Some((lo, hi)) => self.frame(index_of(self.ui.view), lo, hi, animate),
@@ -162,10 +157,6 @@ impl State {
         }
     }
 
-    /// `EDA_DRAW_FRAME::FocusOnLocation` at the middle of the selection. The panels take the place of KiCad's docked
-    /// panes, and the open dialog of the palette is the dialog that may cover the location. The centring treats the
-    /// dialog as a band across the canvas: the scrim dims the canvas beside it, and the free area beside a centred
-    /// dialog has its middle under the dialog.
     pub fn focus_on_selection(&mut self) {
         let Some((lo, hi)) = self.selection_bounds() else { return };
         let [left, top, right, bottom] = self.panel_insets(self.ui.view);
@@ -191,8 +182,6 @@ impl State {
         canvas.jump_to(([at[0] - mirror * (free[0] - width / 2.0) / scale, at[1] - (free[1] - height / 2.0) / scale], scale));
     }
 
-    /// The palette's dialog on the canvas, left, top, right and bottom, as the palette lays it out: centred, at the
-    /// dialog's top.
     fn dialog_rect(&self) -> Option<[f64; 4]> {
         self.palette.form.as_ref().filter(|f| self.ui.palette_open && f.dialog.is_some())?;
         let ([w, h], [window_w, window_h]) = (rune::memo::layout_size("palette")?, rune::memo::layout_size("shell")?);
@@ -200,7 +189,6 @@ impl State {
         Some([x, y, x + f64::from(w), y + f64::from(h)])
     }
 
-    /// Centres the selection and zooms as KiCad's cross-probe does, so a small part shows with the circuit around it.
     pub fn cross_probe(&mut self, animate: bool) {
         if let Some((lo, hi)) = self.selection_bounds() {
             self.probe_to(lo, hi, animate);
@@ -221,7 +209,6 @@ impl State {
         if animate { canvas.fly_to(target, motion::SLOW) } else { canvas.jump_to(target) }
     }
 
-    /// The parts of the canvas of `view` that the open panels cover.
     pub(super) fn panel_insets(&self, view: View) -> Insets {
         let edge = f64::from(space::EDGE);
         let (top, bottom) = (edge + f64::from(space::CONTROL), f64::from(space::STATUS_H));
@@ -241,7 +228,6 @@ impl State {
         [side(left_open, left_width), top, side(right_open, inspector::WIDTH), bottom]
     }
 
-    /// Frames the page of the schematic view, or the board outline of the board view.
     pub fn fit(&mut self, view: View, animate: bool) {
         let extent = match (view, &self.sheets, &self.pcb) {
             (View::Schematic, Some(sheets), _) => (V2::ZERO, sheets.page_size),
@@ -317,8 +303,6 @@ fn poly_rect([x0, y0, x1, y1]: [f64; 4]) -> ShapePolySet {
     set
 }
 
-/// `VIEW::SetCenter` with obscuring screen rectangles: the middle of the largest part of `screen` that `obscuring`
-/// leaves free, found by deflating that part step by step.
 pub(super) fn unobscured_centre(screen: [f64; 4], obscuring: &[[f64; 4]]) -> [f64; 2] {
     let mut centre = [(screen[0] + screen[2]) / 2.0, (screen[1] + screen[3]) / 2.0];
     if obscuring.is_empty() {

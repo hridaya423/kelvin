@@ -29,8 +29,6 @@ pub(super) const RECHECK_AFTER: Duration = Duration::from_secs(1);
 
 type Cache<T> = Mutex<BTreeMap<String, Cached<T>>>;
 
-/// The library tables of a project and of the user, and the libraries behind them. A library is read the first time
-/// something asks for it, and again when its file changed since.
 #[derive(Debug)]
 pub struct LibraryManager {
     pub environment: Environment,
@@ -45,8 +43,6 @@ pub struct LibraryManager {
 }
 
 impl LibraryManager {
-    /// `settings_dir` holds the user's tables and `kicad_common.json`; `stock_dir` holds `symbols`, `footprints` and
-    /// `template`. The environment gets the project directory as `KIPRJMOD` and the variables of `kicad_common.json`.
     pub fn new(mut environment: Environment, project_dir: Option<&Path>, settings_dir: Option<&Path>, stock_dir: Option<&Path>) -> LibraryManager {
         add_common_settings(&mut environment, settings_dir);
         if let Some(dir) = project_dir {
@@ -67,7 +63,6 @@ impl LibraryManager {
         manager
     }
 
-    /// `ReloadTables`: the tables are read again; a library whose file is unchanged stays loaded.
     pub fn reload_tables(&mut self) {
         let mut problems = Vec::new();
         let mut rows = |kind: LibraryKind| {
@@ -84,18 +79,15 @@ impl LibraryManager {
         self.problems = problems;
     }
 
-    /// The manager of an opened project, with the project's environment and text variables.
     pub fn for_project(project: &Project) -> LibraryManager {
         let dir = project.path.parent().map(Path::to_path_buf);
         LibraryManager::new(project.environment.clone(), dir.as_deref(), user_settings_dir().as_deref(), stock_data_dir().as_deref())
     }
 
-    /// The manager of the user's tables, with a project directory when the caller has one.
     pub fn for_directory(project_dir: Option<&Path>) -> LibraryManager {
         LibraryManager::new(Environment::from_process(), project_dir, user_settings_dir().as_deref(), stock_data_dir().as_deref())
     }
 
-    /// The user's table of a kind in the settings directory, which a new global library is added to.
     pub fn global_table_file(&self, kind: LibraryKind) -> Option<PathBuf> {
         self.settings_dir.as_ref().map(|dir| dir.join(kind.table_file()))
     }
@@ -118,7 +110,6 @@ impl LibraryManager {
             .ok_or_else(|| LibraryError::NoSuchLibrary { kind, nickname: nickname.to_string() })
     }
 
-    /// The rows that a chooser lists: not disabled and not hidden (`SYMBOL_TREE_MODEL_ADAPTER::AddLibraries`).
     pub fn chooser_rows(&self, kind: LibraryKind) -> impl Iterator<Item = &LibraryRow> {
         self.rows(kind).iter().filter(|row| !row.disabled && !row.hidden)
     }
@@ -155,13 +146,11 @@ impl LibraryManager {
         });
     }
 
-    /// A symbol by `Nickname:Name`, flattened (`LIB_SYMBOL::Flatten`).
     pub fn symbol(&self, lib_id: &str) -> Result<LibSymbol, LibraryError> {
         let (nickname, name) = split_lib_id(lib_id)?;
         self.symbol_library(nickname)?.flattened(name)
     }
 
-    /// A footprint by `Nickname:Name`, read from its file.
     pub fn footprint(&self, lib_id: &str) -> Result<Footprint, LibraryError> {
         let (nickname, name) = split_lib_id(lib_id)?;
         self.footprint_library(nickname)?.footprint(name)

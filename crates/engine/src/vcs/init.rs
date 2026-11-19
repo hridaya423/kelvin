@@ -5,7 +5,6 @@ use std::path::Path;
 
 use super::{Git, VcsError};
 
-/// `InitResult`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InitResult {
     Success,
@@ -23,13 +22,10 @@ impl InitResult {
 
 const KICAD_GITIGNORE_ENTRIES: [&str; 6] = [".history/", "*-backups/", "_autosave-*", "fp-info-cache", "~*.lck", "*.kicad_prl"];
 
-/// `LIBGIT_BACKEND::IsRepository`: `path` itself is a working directory with a `.git`, or a Git directory. A directory
-/// inside a repository does not count.
 pub fn is_repository(path: &Path) -> bool {
     path.join(".git").exists() || (path.join("HEAD").is_file() && path.join("objects").is_dir())
 }
 
-/// `ensureProjectGitignore`: appends the KiCad-generated paths that the `.gitignore` of the project does not list.
 fn ensure_project_gitignore(project_path: &Path) {
     let file = project_path.join(".gitignore");
     let existed = file.is_file();
@@ -56,7 +52,6 @@ fn ensure_project_gitignore(project_path: &Path) {
     let _ = std::fs::write(&file, contents + &added);
 }
 
-/// `GIT_INIT_HANDLER::InitializeRepository`: creates the directory and the repository, then seeds the `.gitignore`.
 pub fn initialize_repository(path: &Path) -> Result<InitResult, VcsError> {
     if is_repository(path) {
         return Ok(InitResult::AlreadyExists);
@@ -67,8 +62,6 @@ pub fn initialize_repository(path: &Path) -> Result<InitResult, VcsError> {
     Ok(InitResult::Success)
 }
 
-/// `LIBGIT_BACKEND::RemoveVCS`: deletes the `.git` directory of the project when `remove_git_directory` is set, and
-/// does nothing otherwise. The files of the project stay.
 pub fn remove_vcs(project: &Path, remove_git_directory: bool) -> Result<(), String> {
     let git_directory = project.join(".git");
     if remove_git_directory && git_directory.is_dir() {

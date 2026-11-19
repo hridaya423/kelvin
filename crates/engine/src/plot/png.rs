@@ -21,8 +21,6 @@ struct Header {
     interlace: u8,
 }
 
-/// Decodes a PNG into RGBA pixels. `has_alpha` is set when a pixel is not opaque: wxImage's PNG handler reads every
-/// image with an alpha channel and keeps the channel only then.
 pub fn decode(data: &[u8]) -> Result<PlotImage, PngError> {
     if !data.starts_with(&SIGNATURE) {
         return Err(PngError::NotPng);
@@ -306,7 +304,6 @@ pub fn encode_rgba(image: &PlotImage) -> Vec<u8> {
     out
 }
 
-/// `wxImage::ConvertToGreyscale()` with weights 0.299, 0.587 and 0.114.
 pub fn convert_to_greyscale(image: &PlotImage) -> PlotImage {
     let mut grey = image.clone();
     for pixel in grey.rgba.chunks_exact_mut(4) {

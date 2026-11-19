@@ -18,7 +18,6 @@ fn teardrop_rank(kind: TeardropType) -> i32 {
     }
 }
 
-/// `ZONE::HigherPriority`: a teardrop is above a zone, then the priority, then the uuid.
 pub fn higher_priority(a: &Zone, b: &Zone) -> bool {
     if (a.teardrop_type == TeardropType::None) ^ (b.teardrop_type == TeardropType::None) {
         return teardrop_rank(a.teardrop_type) > teardrop_rank(b.teardrop_type);
@@ -29,7 +28,6 @@ pub fn higher_priority(a: &Zone, b: &Zone) -> bool {
     a.uuid > b.uuid
 }
 
-/// `ZONE::Outline()` with `ClearArcs`: the file keeps the arc points, so the points are the outline without arcs.
 fn flattened(filler: &Filler, zone: usize) -> ShapePolySet {
     let mut poly = filler.zones[zone].outline().clone_drop_triangulation();
     poly.clear_arcs();
@@ -37,8 +35,6 @@ fn flattened(filler: &Filler, zone: usize) -> ShapePolySet {
 }
 
 impl Filler<'_, '_> {
-    /// `ZONE::GetInteractingZones`: the board zones (not footprint zones) of the same net whose outline touches this
-    /// one, and those of other nets whose box meets this one.
     fn interacting_zones(&self, zone: usize, layer: PcbLayerId) -> (Vec<usize>, Vec<usize>) {
         let this = &self.zones[zone];
         let mut bbox = this.bbox;
@@ -66,8 +62,6 @@ impl Filler<'_, '_> {
         (same_net, other_net)
     }
 
-    /// `ZONE::BuildSmoothedPoly`: the smoothed outline (the maximum extents of the fill) and, when asked, the outline
-    /// with the min-width apron inside same-net zones that meet it. `None` for a malformed zone.
     pub(super) fn build_smoothed_poly(
         &self,
         zone: usize,
@@ -148,7 +142,6 @@ impl Filler<'_, '_> {
         Some((smoothed, apron))
     }
 
-    /// `ZONE::TransformSmoothedOutlineToPolygon` without a board outline, as the filler calls it for rule areas.
     pub(super) fn transform_smoothed_outline_to_polygon(&self, zone: usize, buffer: &mut ShapePolySet, mut clearance: i32, error_loc: ErrorLoc) {
         let z = self.zones[zone].zone;
         let Some((mut poly, _)) = self.build_smoothed_poly(zone, z.first_layer(), None, false) else { return };
@@ -162,7 +155,6 @@ impl Filler<'_, '_> {
         buffer.append_set(&poly);
     }
 
-    /// `ZONE::TransformShapeToPolygon`: the zone's fill on the layer, inflated by the clearance.
     pub(super) fn transform_zone_to_polygon(&self, zone: usize, buffer: &mut ShapePolySet, layer: PcbLayerId, mut clearance: i32, error_loc: ErrorLoc) {
         let Some(fill) = self.live_fill(zone, layer) else { return };
         if clearance == 0 {

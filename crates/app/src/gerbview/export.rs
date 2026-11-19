@@ -26,7 +26,6 @@ fn label(layer: i32) -> String {
     }
 }
 
-/// The choices of `SELECT_LAYER_DIALOG`: the copper layers, the technical and user layers, hole data, do not export.
 fn choices(copper: i32) -> Vec<i32> {
     let mut list: Vec<i32> = copper_stack(copper).into_iter().map(|l| l.0).collect();
     list.extend((F_MASK.0..=F_FAB.0).step_by(2));

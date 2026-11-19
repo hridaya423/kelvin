@@ -20,7 +20,6 @@ use super::{deps, Painter, LOD_HIDE, LOD_SHOW};
 use crate::pcb::color::ItemClass;
 use crate::pcb::layers::*;
 
-/// One member of an effective `SHAPE_COMPOUND`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Part {
     Circle { c: V2, r: i32 },
@@ -52,7 +51,6 @@ impl Part {
         }
     }
 
-    /// `TransformShapeToPolygon` of this member with a clearance.
     pub fn to_polygon(&self, buffer: &mut ShapePolySet, clearance: i32, max_error: i32) {
         match *self {
             Part::Circle { c, r } => transform_circle_to_polygon(buffer, c, r + clearance, max_error, ErrorLoc::Inside),
@@ -104,7 +102,6 @@ pub fn is_hatched_fill(fill: FillType) -> bool {
     matches!(fill, FillType::Hatch | FillType::ReverseHatch | FillType::CrossHatch)
 }
 
-/// `EDA_SHAPE::makeEffectiveShapes( aEdgeOnly = false, aLineChainOnly = false )`.
 pub fn effective_parts(shape: &EdaShape, max_error: i32) -> Vec<Part> {
     let w = shape.stroke.width;
     let solid = is_solid_fill(shape.fill) || is_hatched_fill(shape.fill);
@@ -157,7 +154,6 @@ pub fn effective_parts(shape: &EdaShape, max_error: i32) -> Vec<Part> {
     out
 }
 
-/// The strokes of one dashed outline element, as `STROKE_PARAMS::Stroke` walks it.
 pub fn stroke_pattern(style: LineStyle, width: i32) -> Vec<f64> {
     let w = f64::from(width);
     let dash = 11.0_f64.max(1.0) * w;
@@ -226,7 +222,6 @@ fn v2(x: f64, y: f64) -> V2 {
     V2::new(x.round() as i32, y.round() as i32)
 }
 
-/// The dash segments of `MakeEffectiveShapesForStroking` stroked with a line style.
 pub fn dashed_outline(shape: &EdaShape, style: LineStyle, width: i32, max_error: i32) -> Vec<(V2, V2)> {
     let pattern = stroke_pattern(style, width);
     let arcs_dashed = matches!(style, LineStyle::Dash | LineStyle::DashDot | LineStyle::DashDotDot);
@@ -511,7 +506,6 @@ impl Painter<'_> {
     }
 }
 
-/// `ROUNDRECT( SHAPE_RECT( start, w, h ), radius, normalize ).TransformToPolygon`.
 pub fn rounded_rect_outline(base: &EdaShape, max_error: i32) -> Vec<V2> {
     use kelvin_engine::geom::convert_basic_shapes_to_polygon::transform_round_chamfered_rect_to_polygon;
     use kelvin_engine::geom::eda_angle::EdaAngle as GeomAngle;
@@ -527,12 +521,10 @@ pub fn rounded_rect_outline(base: &EdaShape, max_error: i32) -> Vec<V2> {
     set.coutline(0).cpoints().to_vec()
 }
 
-/// `getLineThickness`: a zero width draws with the outline width.
 pub fn line_thickness(width: i32) -> i32 {
     if width == 0 { 1 } else { width }
 }
 
-/// `EDA_SHAPE::GetHatchLineWidth`.
 pub fn hatch_line_width(base: &EdaShape) -> i32 {
     base.stroke.width
 }

@@ -19,7 +19,6 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub const LIST_W: f32 = 232.0;
 
-/// `DIALOG_TEMPLATE_SELECTOR`: every template, the last one used chosen, else the default one.
 pub fn load_templates(s: &mut State) {
     let folders = TemplateFolders::resolve(&Environment::from_process());
     s.manager.templates = folders.templates(None);
@@ -42,7 +41,6 @@ fn chosen_file(s: &State) -> Option<PathBuf> {
     Some(new_project_file(&Path::new(folder).join(name), s.manager.new_folder))
 }
 
-/// The Create button: KiCad's overwrite question, then the project from the template, then the project opens.
 pub fn create(s: &mut State, overwrite: bool) {
     let Some(template) = s.manager.template.and_then(|i| s.manager.templates.get(i)).cloned() else {
         s.manager.form_error = Some("Choose a template.".into());

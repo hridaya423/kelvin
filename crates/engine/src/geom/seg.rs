@@ -147,7 +147,6 @@ impl Seg {
         pts_out[min_i]
     }
 
-    /// Returns the nearest point on `self`, the nearest point on `seg`, and their squared distance.
     pub fn nearest_points(&self, seg: &Seg) -> (V2, V2, i64) {
         if let Some(p) = self.intersect(seg, false, false) {
             return (p, p, 0);
@@ -431,7 +430,6 @@ impl Seg {
         self.a + (self.b - self.a) / 2.0
     }
 
-    /// KiCad's `SEG::operator<`, built on the squared-length `VECTOR2::operator<`.
     pub fn less(&self, seg: &Seg) -> bool {
         if self.a == seg.a {
             return self.b.norm_less(seg.b);

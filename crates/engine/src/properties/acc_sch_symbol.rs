@@ -152,7 +152,6 @@ fn current_path(cx: &Cx) -> KiidPath {
     cx.sheet_path.cloned().unwrap_or_default()
 }
 
-/// `SCH_SYMBOL::GetRef` without the unit.
 fn reference_of(cx: &Cx, symbol: &Symbol) -> String {
     let path = current_path(cx);
     let mut reference = symbol.instances.iter().find(|i| i.path == path).map(|i| i.reference.clone()).unwrap_or_default();
@@ -166,7 +165,6 @@ fn reference_of(cx: &Cx, symbol: &Symbol) -> String {
     reference
 }
 
-/// `GetFieldValidationErrorMessage` for the reference field.
 fn reference_error(reference: &str) -> Option<String> {
     if reference.is_empty() {
         return Some("The value of the field cannot be empty.".to_string());
@@ -201,7 +199,6 @@ fn add_instance(symbol: &mut Symbol, path: KiidPath, reference: String, unit: i3
     symbol.add_hierarchical_reference(instance);
 }
 
-/// `SCH_SYMBOL::SetRef` for the current sheet.
 fn set_reference(cx: &Cx, symbol: &mut Symbol, reference: String) {
     let path = current_path(cx);
     match symbol.instances.iter_mut().find(|i| i.path == path) {
@@ -232,7 +229,6 @@ fn set_unit_selection(cx: &Cx, symbol: &mut Symbol, unit: i32) {
     }
 }
 
-/// `SCH_SYMBOL::SetOrientation` moves the transform, which moves the fields that hold positions before the transform.
 fn set_transform_orientation(symbol: &mut Symbol, orientation: i32) {
     let before = symbol.transform;
     symbol.transform.set_orientation(orientation);
@@ -383,7 +379,6 @@ fn show_pin_names(cx: &Cx, item: &ItemRef) -> bool {
     }
 }
 
-/// The properties that `SYMBOL` registers, for the library symbol and the placed symbol.
 pub fn symbol_class(name: &str) -> Option<Accessor> {
     match name {
         "Show Pin Number" | "Pin numbers" => read_write(
@@ -574,7 +569,6 @@ fn pin_mut<'a>(item: &'a mut ItemMut) -> &'a mut Pin {
     }
 }
 
-/// `SCH_PIN::m_libPin` of a placed pin.
 fn library_pin<'a>(cx: &Cx<'a>, pin: &SymbolPin) -> Option<&'a Pin> {
     match cx.part?.items.get(pin.lib_pin?)? {
         LibItem::Pin(p) => Some(p),
@@ -582,7 +576,6 @@ fn library_pin<'a>(cx: &Cx<'a>, pin: &SymbolPin) -> Option<&'a Pin> {
     }
 }
 
-/// The alternate of the library pin that a placed pin selects.
 fn alternate<'a>(cx: &Cx<'a>, pin: &SymbolPin) -> Option<&'a crate::sch::lib_symbol::PinAlt> {
     if pin.alt.is_empty() {
         return None;

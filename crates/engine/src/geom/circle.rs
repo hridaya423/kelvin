@@ -87,14 +87,12 @@ impl Circle {
         self
     }
 
-    /// KiCad's `const` `CIRCLE::Contains`: true when the point lies on the circle.
     pub fn contains(&self, p: V2) -> bool {
         let distance = (p.to_v2l() - self.center.to_v2l()).euclidean_norm();
         distance <= self.radius as i64 + MIN_PRECISION_IU as i64
             && distance >= self.radius as i64 - MIN_PRECISION_IU as i64
     }
 
-    /// KiCad's non-`const` `CIRCLE::Contains`: true when the point lies strictly inside.
     pub fn contains_mut(&mut self, p: V2) -> bool {
         (p - self.center).euclidean_norm() < self.radius
     }

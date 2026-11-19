@@ -1,13 +1,3 @@
-// The project gate of the Eagle import (`project.import`). `kicad-cli` imports no Eagle project, so the gate checks that
-// the project is consistent in itself and with the parts that KiCad does import. The schematic pages and the symbol
-// library re-save byte-identical through `kicad-cli`. The board equals the board of `kicad-cli pcb import` once the
-// uuids masked and the library nickname of the footprints removed, as `import-compare` does: KiCad's own import output is not a fixed point of its
-// reload (it re-sorts the tracks, and an item on a layer that the source does not map is saved on `UNDEFINED`, which
-// `kicad-cli` refuses to read), so the board cannot be compared with its re-save. Every footprint of the board and
-// every footprint assignment of a schematic that comes with a board resolve through the project's table to a file of
-// the cache library, and Kelvin opens the project. A board without items on `UNDEFINED` is then run through
-// `kicad-cli pcb drc --schematic-parity`, which reports the footprint link and library issues.
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,7 +18,6 @@ use kelvin_engine::sch::screen::SchItem;
 use crate::import_compare::{canonical_children, multiset_difference, shorten};
 use crate::import_eagle::{kicad_cli, kicad_resave, ref_root, safe_name, work_root, CORPUS_DIRS};
 
-/// One project of the corpus: the Eagle files that share a name. The schematic leads when both exist.
 fn corpus() -> Vec<PathBuf> {
     let mut inputs: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
     let mut dirs: Vec<PathBuf> = CORPUS_DIRS.iter().map(|dir| ref_root().join(dir)).collect();
@@ -57,10 +46,6 @@ fn read_text(path: &Path) -> String {
 
 const UNDEFINED_LAYER_ITEM: &str = "(layer \"UNDEFINED\")";
 
-/// The footprint files of a cache folder that Kelvin reads back and writes byte-identical, and the number that
-/// `kicad-cli fp upgrade --force` changes. Both reload an imported footprint with normalizations (a closed polygon loses
-/// its last point), so the counts are information, not a check. A file with an item on `UNDEFINED` is not read back:
-/// KiCad's reader refuses it too.
 fn fp_check(library: &Path, private: &Path) -> (usize, usize, Vec<String>) {
     let copy = private.join(library.file_name().expect("a library folder has a name"));
     let _ = fs::remove_dir_all(&copy);
@@ -93,8 +78,6 @@ fn fp_check(library: &Path, private: &Path) -> (usize, usize, Vec<String>) {
     (read_back, normalized, problems)
 }
 
-/// `kicad-cli pcb import --format eagle` of a private copy of the board, compared as `import-compare` does: the children
-/// of the board as a multiset, with uuids masked.
 fn board_difference(input: &Path, ours: &str, cache: &str, private: &Path) -> Option<String> {
     fs::create_dir_all(private).expect("create a private directory");
     let copy = private.join("source.brd");
@@ -121,19 +104,16 @@ fn board_difference(input: &Path, ours: &str, cache: &str, private: &Path) -> Op
     ))
 }
 
-/// The names of the footprints of a board file, which stand at the first level of the file.
 fn board_footprints(text: &str) -> Vec<String> {
     text.lines().filter_map(|line| line.strip_prefix("\t(footprint \"")).filter_map(|rest| rest.split('"').next().map(str::to_string)).collect()
 }
 
-/// The footprint of `nickname:item` as the project's table resolves it: the file of the cache folder.
 fn resolves(table: &LibraryTable, dir: &Path, nickname: &str, item: &str) -> bool {
     let Some(row) = table.row(nickname) else { return false };
     let Some(folder) = row.uri.strip_prefix("${KIPRJMOD}/") else { return false };
     dir.join(folder).join(format!("{}.kicad_mod", replace_illegal_file_name_chars(item, '_'))).is_file()
 }
 
-/// `kicad-cli pcb drc --schematic-parity` of the project: the number of violations by type.
 fn parity_counts(board: &Path, private: &Path) -> Result<BTreeMap<String, usize>, String> {
     let out = private.join("drc.json");
     let _ = fs::remove_file(&out);

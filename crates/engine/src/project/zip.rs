@@ -68,7 +68,6 @@ pub fn crc32(data: &[u8]) -> u32 {
     !data.iter().fold(!0u32, |c, &b| table[((c ^ u32::from(b)) & 0xff) as usize] ^ (c >> 8))
 }
 
-/// A zip archive written in memory, entry by entry, as `wxZipOutputStream::PutNextEntry` adds them.
 #[derive(Default)]
 pub struct ZipWriter {
     bytes: Vec<u8>,
@@ -89,7 +88,6 @@ impl ZipWriter {
         ZipWriter::default()
     }
 
-    /// Adds one file. `name` uses `/` between folders.
     pub fn add(&mut self, name: &str, time: LocalTime, data: &[u8]) {
         let deflated = miniz_oxide::deflate::compress_to_vec(data, DEFAULT_LEVEL);
         let (method, payload) = if deflated.len() < data.len() { (DEFLATED, deflated) } else { (STORED, data.to_vec()) };
@@ -150,7 +148,6 @@ fn get32(b: &[u8], at: usize) -> Result<u32, ZipError> {
     b.get(at..at + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]])).ok_or(ZipError::Truncated)
 }
 
-/// The entries of a zip archive in central-directory order, which is the order the archiver wrote them.
 pub fn entries(bytes: &[u8]) -> Result<Vec<ZipEntry>, ZipError> {
     let search_from = bytes.len().saturating_sub(22 + usize::from(u16::MAX));
     let end = (search_from..=bytes.len().saturating_sub(22)).rev().find(|&at| get32(bytes, at) == Ok(END_OF_DIRECTORY)).ok_or(ZipError::NotAZip)?;
@@ -179,7 +176,6 @@ pub fn entries(bytes: &[u8]) -> Result<Vec<ZipEntry>, ZipError> {
     Ok(list)
 }
 
-/// The uncompressed bytes of one entry, checked against its size and CRC.
 pub fn read(bytes: &[u8], entry: &ZipEntry) -> Result<Vec<u8>, ZipError> {
     let at = entry.offset as usize;
     if get32(bytes, at)? != LOCAL_HEADER {

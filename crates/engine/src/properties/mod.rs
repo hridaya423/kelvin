@@ -39,15 +39,12 @@ pub(crate) mod prelude {
     pub const D: Property = Property::DEFAULT;
 }
 
-/// The layers that `PCB_PROPERTIES_PANEL::updateLists` offers for a layer property: the board's enabled layers, or its
-/// enabled copper layers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayerLimit {
     Enabled,
     EnabledCopper,
 }
 
-/// `PCB_PROPERTIES_PANEL::updateLists`: the property of the class that has its choices set to the enabled layers.
 pub fn layer_limit(owner: &str, name: &str) -> Option<LayerLimit> {
     match (owner, name) {
         ("BOARD_ITEM" | "PCB_SHAPE", "Layer") => Some(LayerLimit::Enabled),
@@ -58,7 +55,6 @@ pub fn layer_limit(owner: &str, name: &str) -> Option<LayerLimit> {
     }
 }
 
-/// Every registered class, as `REGISTER_TYPE` creates it.
 pub fn all_classes() -> &'static [&'static Class] {
     tables::ALL
 }
@@ -119,40 +115,33 @@ fn class_name(kind: Kind) -> &'static str {
     }
 }
 
-/// The class of an item kind. A class that KiCad never registers (a no-connect flag, a sheet pin) has none and lists no properties.
 pub fn class_of(kind: Kind) -> Option<&'static Class> {
     class_by_name(class_name(kind))
 }
 
-/// `PROPERTY_MANAGER::GetProperties`, in the order of `GetDisplayOrder`.
 pub fn properties(kind: Kind) -> Vec<Listed> {
     class_of(kind).map(core::listed_properties).unwrap_or_default()
 }
 
-/// `PROPERTY_MANAGER::GetGroupDisplayOrder`.
 pub fn groups(kind: Kind) -> Vec<&'static str> {
     class_of(kind).map(core::group_display_order).unwrap_or_default()
 }
 
-/// `PROPERTY_MANAGER::GetProperty`: the name compares without case.
 pub fn find(kind: Kind, name: &str) -> Option<Listed> {
     properties(kind).into_iter().find(|listed| listed.prop.name.eq_ignore_ascii_case(name))
 }
 
-/// The properties of the item's class that are available for this item, `IsAvailableFor`.
 pub fn available(cx: &Cx, item: &ItemRef) -> Vec<Listed> {
     let Some(class) = class_of(item.kind()) else { return Vec::new() };
     properties(item.kind()).into_iter().filter(|listed| core::is_available(class, listed, cx, item)).collect()
 }
 
-/// A name can occur twice in a class (a dimension's "Text" and the text's "Text"): the one that is available for the item wins, else the first.
 pub fn find_for(cx: &Cx, item: &ItemRef, name: &str) -> Option<Listed> {
     let class = class_of(item.kind())?;
     let named: Vec<Listed> = properties(item.kind()).into_iter().filter(|l| l.prop.name.eq_ignore_ascii_case(name)).collect();
     named.iter().copied().find(|l| core::is_available(class, l, cx, item)).or_else(|| named.first().copied())
 }
 
-/// The value of a property of an item.
 pub fn get(cx: &Cx, item: &ItemRef, name: &str) -> Result<Value, PropError> {
     let listed = find_for(cx, item, name).ok_or_else(|| PropError::NoSuchProperty(name.to_string()))?;
     let class = class_of(item.kind()).expect("a listed property has a class");
@@ -165,8 +154,6 @@ pub fn get(cx: &Cx, item: &ItemRef, name: &str) -> Result<Value, PropError> {
     }
 }
 
-/// `INSPECTABLE::Set` with the checks of the properties panel: the property exists, is available and writable, the
-/// value has the property's type, is one of the choices, and passes the validator.
 pub fn set(cx: &Cx, item: &mut ItemMut, name: &str, value: Value) -> Result<(), PropError> {
     let kind = item.kind();
     let view = item.as_ref();
@@ -194,7 +181,6 @@ pub fn set(cx: &Cx, item: &mut ItemMut, name: &str, value: Value) -> Result<(), 
     set(cx, item, value)
 }
 
-/// The effective net class name of each net of a board, indexed by net code (`NET_SETTINGS::GetEffectiveNetClass`).
 pub fn net_class_names(nets: &[String], settings: &crate::project::project_file::NetSettings) -> Vec<String> {
     let assignments = settings
         .netclass_assignments
@@ -205,7 +191,6 @@ pub fn net_class_names(nets: &[String], settings: &crate::project::project_file:
     nets.iter().map(|net| classes.effective_name(net)).collect()
 }
 
-/// The getters and setters that are not complete: `(class, property, what is missing)`.
 pub fn incomplete() -> Vec<(&'static str, &'static str, &'static str)> {
     let mut out = Vec::new();
     for class in all_classes() {

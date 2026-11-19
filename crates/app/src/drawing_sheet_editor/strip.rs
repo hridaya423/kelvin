@@ -48,14 +48,12 @@ pub fn view(s: &State) -> El {
     strip
 }
 
-/// The width of the file field: it stays between the panels at the sides of the canvas.
 fn field_width(s: &State) -> f32 {
     let [left, _, right, _] = super::insets(s);
     let free = s.canvases[SHEET].viewport()[0] - 2.0 * (left.max(right) + f64::from(space::EDGE));
     (free as f32).clamp(FIELD_MIN_W, FIELD_W)
 }
 
-/// The PNG file that Place Bitmaps places: KiCad asks for it in a file dialog on the first click.
 fn image_field(s: &State) -> El {
     let c = &s.theme.c;
     let ed = s.ds.as_ref().expect("the editor is open");

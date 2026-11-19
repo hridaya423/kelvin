@@ -45,13 +45,11 @@ const ATTRIBUTES_WHITELIST: [&str; 10] = [
     "LCSC Part Name",
 ];
 
-/// `schIUScale.MilsToIU( int )`.
 fn mils_to_iu(mils: i32) -> i32 {
     let x = f64::from(mils) * IU_PER_MILS;
     (if x < 0.0 { x - 0.5 } else { x + 0.5 }) as i32
 }
 
-/// `SCH_EASYEDA_PARSER::ScaleSize`: `MilsToIU` takes an `int`, so the tenths of a mil are truncated first.
 pub fn scale_size(value: f64) -> f64 {
     f64::from(mils_to_iu((value * 10.0) as i32))
 }
@@ -84,7 +82,6 @@ fn convert_elec_type(kind: &str) -> PinType {
     }
 }
 
-/// `SetFilled( true )` and `SetFillMode` of the EasyEDA colours.
 fn fill_of(fill_color: &str, stroke_color: &str) -> Fill {
     let kind = if fill_color == "none" {
         FillType::None
@@ -104,18 +101,15 @@ fn h_align(halign: &str) -> HAlign {
     }
 }
 
-/// `KIFONT::FONT::GetFont( aFontName )->GetName()`: an empty name gives the stroke font.
 fn font_name(name: &str) -> String {
     if name.is_empty() || name.starts_with(KICAD_FONT_NAME) { KICAD_FONT_NAME.to_string() } else { name.to_string() }
 }
 
-/// `wxString::IsNumber`.
 fn is_number(text: &str) -> bool {
     let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
     digits.chars().all(|c| c.is_ascii_digit())
 }
 
-/// `wxString::length`: UTF-16 code units on Windows.
 fn wx_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
@@ -148,7 +142,6 @@ enum PowerFlagStyle {
     Bar,
 }
 
-/// `HelperGeneratePowerPortGraphics` for the styles that `MakePowerSymbol` chooses.
 fn generate_power_port_graphics(symbol: &mut LibSymbol, style: PowerFlagStyle) -> V2 {
     let items = &mut symbol.items;
     match style {
@@ -187,7 +180,6 @@ fn generate_power_port_graphics(symbol: &mut LibSymbol, style: PowerFlagStyle) -
 static PIN_LINE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^M\s*([-\d.]+)[,\s]([-\d.]+)\s*([h|v])\s*([-\d.]+)\s*$").expect("valid pattern"));
 
-/// `SCH_EASYEDA_PARSER`.
 pub struct SchParser {
     pub base: ParserBase,
 }
@@ -203,7 +195,6 @@ impl SchParser {
         self.base.scale_size(value) as i32
     }
 
-    /// `RelPosSym` of a `VECTOR2I` made from two numbers: the constructor truncates them.
     fn rel_pos_sym_trunc(&self, x: f64, y: f64) -> V2 {
         V2::new(self.base.rel_pos_x(x.trunc()) as i32, self.base.rel_pos_y(y.trunc()) as i32)
     }
@@ -220,7 +211,6 @@ impl SchParser {
         self.base.parse_line_chains(data, mils_to_iu(10), false)
     }
 
-    /// `ParseSymbolShapes`.
     fn parse_symbol_shapes(&self, symbol: &mut LibSymbol, shapes: &[String]) -> Result<(), IoError> {
         for shape_str in shapes {
             let arr = wx_split(shape_str, '~');
@@ -418,7 +408,6 @@ impl SchParser {
         Ok(())
     }
 
-    /// The size, font and alignment that `ParseSymbolShapes` and `ParseSchematic` give a text.
     fn set_text_style(&self, text: &mut EdaText, angle: i32, fontname: &str, pt_size: f64, multiline: bool) {
         text.angle = f64::from((360 - angle) % 360);
         text.v_align = VAlign::Top;
@@ -475,7 +464,6 @@ impl SchParser {
         Ok(())
     }
 
-    /// `ParseSymbol`.
     pub fn parse_symbol(&mut self, origin: V2D, params: &BTreeMap<String, String>, shapes: &[String]) -> Result<LibSymbol, IoError> {
         self.base.rel_origin = origin;
         let symbol_name = params.get("name").or_else(|| params.get("spiceSymbolName")).cloned().unwrap_or_else(|| "Unknown".to_string());
@@ -511,7 +499,6 @@ impl SchParser {
         Ok(symbol)
     }
 
-    /// `MakePowerSymbol`: the symbol and whether it is flipped.
     fn make_power_symbol(&mut self, flag_typename: &str, netname: &str) -> (LibSymbol, bool) {
         self.base.rel_origin = V2D::new(0.0, 0.0);
         let mut symbol = LibSymbol::new("");
@@ -551,7 +538,6 @@ impl SchParser {
         (symbol, flip)
     }
 
-    /// `ParseSchematic` into the root screen.
     pub fn parse_schematic(&mut self, screen: &mut Screen, shapes: &[String]) -> Result<(), IoError> {
         let sheet_path = KiidPath(vec![screen.uuid]);
         let mut names_counter: BTreeMap<String, i32> = BTreeMap::new();
@@ -801,7 +787,6 @@ impl SchParser {
     }
 }
 
-/// An item that `ParseSchematic` made, before the move to the page.
 enum Created {
     Symbol(Symbol, LibSymbol),
     Item(SchItem),
@@ -811,7 +796,6 @@ fn mandatory(symbol: &mut LibSymbol, id: FieldId) -> &mut Field {
     symbol.field_mut(id).expect("a library symbol has its mandatory fields")
 }
 
-/// The `LIB` parameters with `spiceSymbolName` set to the symbol name that `namesCounter` makes unique.
 pub fn lib_params(arr: &[String], names_counter: &mut BTreeMap<String, i32>) -> (String, BTreeMap<String, String>) {
     let mut symbol_name = format!("Unknown_{}_{}", arr[1], arr[2]);
     let param_parts = wx_split(&arr[3], '`');
@@ -842,13 +826,11 @@ fn rotate_ccw(spin: SpinStyle) -> SpinStyle {
     }
 }
 
-/// `SCH_SYMBOL::SetPosition`.
 fn set_symbol_position(symbol: &mut Symbol, position: V2) {
     let offset = position - symbol.position;
     move_symbol(symbol, offset);
 }
 
-/// `SCH_SYMBOL::Move`: the fields move with the symbol.
 fn move_symbol(symbol: &mut Symbol, offset: V2) {
     symbol.position = symbol.position + offset;
     for field in &mut symbol.fields {

@@ -13,7 +13,6 @@ use super::field::{FieldId, MANDATORY_FIELDS};
 use super::format::mils_to_iu;
 use super::lib_symbol::{LibSymbol, PowerKind, SymbolLib};
 
-/// `NEW_SYMBOL_PROPERTIES`, with the defaults of `DIALOG_LIB_NEW_SYMBOL`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewSymbolProperties {
     pub name: String,
@@ -59,12 +58,10 @@ impl NewSymbolProperties {
     }
 }
 
-/// `DIALOG_LIB_NEW_SYMBOL::GetName`: escaped for a library identifier, spaces as underscores.
 pub fn dialog_symbol_name(text: &str) -> String {
     escape_string(text, EscapeContext::LibId).replace(' ', "_")
 }
 
-/// `LIB_SYMBOL_LIBRARY_MANAGER::CreateSymbol`.
 pub fn create_symbol(props: &NewSymbolProperties, parent: Option<&LibSymbol>) -> LibSymbol {
     let mut symbol = LibSymbol::new(&props.name);
     match parent {
@@ -120,7 +117,6 @@ pub fn create_symbol(props: &NewSymbolProperties, parent: Option<&LibSymbol>) ->
     symbol
 }
 
-/// `LIB_SYMBOL::SetBodyStyleCount`: new body styles copy the draw items, or only the pins, of the base body style.
 pub fn set_body_style_count(symbol: &mut LibSymbol, count: i32, duplicate_draw_items: bool, duplicate_pins: bool) {
     let previous = symbol.body_style_count();
     if previous < count && (duplicate_draw_items || duplicate_pins) {
@@ -144,13 +140,11 @@ pub fn set_body_style_count(symbol: &mut LibSymbol, count: i32, duplicate_draw_i
     symbol.items.retain(|item| item.body_style() <= count);
 }
 
-/// `SYMBOL_LIBRARY_MANAGER::SymbolNameInUse`: a name that differs only in case is in use.
 pub fn symbol_name_in_use(lib: &SymbolLib, name: &str) -> bool {
     let wanted = unescape_string(name).to_lowercase();
     lib.symbols.iter().any(|symbol| unescape_string(&symbol.name).to_lowercase() == wanted)
 }
 
-/// `SYMBOL_EDIT_FRAME::ensureUniqueName`.
 pub fn unique_name(lib: &SymbolLib, name: &str) -> String {
     let mut candidate = name.to_string();
     let mut i = 1;
@@ -161,7 +155,6 @@ pub fn unique_name(lib: &SymbolLib, name: &str) -> String {
     candidate
 }
 
-/// `LIB_BUFFER::GetDerivedSymbolNames`: every symbol below `name`, depth first, each once.
 pub fn derived_symbol_names(lib: &SymbolLib, name: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut visited = vec![name.to_string()];
@@ -180,7 +173,6 @@ pub fn derived_symbol_names(lib: &SymbolLib, name: &str) -> Vec<String> {
     }
 }
 
-/// Gives every draw item of a symbol a new identifier, as a copy that joins a library needs.
 pub fn renew_ids(symbol: &mut LibSymbol) {
     for item in &mut symbol.items {
         item.set_uuid(Kiid::random());

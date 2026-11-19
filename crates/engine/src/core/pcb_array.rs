@@ -60,7 +60,6 @@ pub(super) const CREATE_ARRAY: CommandDef = CommandDef {
     run: create_array,
 };
 
-/// `ARRAY_GRID_OPTIONS` and `ARRAY_CIRCULAR_OPTIONS`, without the numbering that only the footprint editor uses.
 enum ArrayOptions {
     Grid {
         nx: i32,
@@ -95,7 +94,6 @@ impl ArrayOptions {
         matches!(self, ArrayOptions::Circular { rotate_items: true, .. })
     }
 
-    /// `GetTransform`: the offset and the turn of the item at place `n`, whose position is `pos`.
     fn transform(&self, n: i32, pos: V2) -> (V2, EdaAngle) {
         match *self {
             ArrayOptions::Grid { nx, ny, delta, offset, centred, .. } => {
@@ -119,7 +117,6 @@ impl ArrayOptions {
         }
     }
 
-    /// `ARRAY_GRID_OPTIONS::getGridCoords`.
     fn grid_coords(&self, n: i32) -> (i32, i32) {
         let ArrayOptions::Grid { nx, ny, horizontal_then_vertical, reverse_numbering_alternate, .. } = *self else {
             unreachable!("grid coordinates belong to a grid")
@@ -132,7 +129,6 @@ impl ArrayOptions {
         (x, y)
     }
 
-    /// `ARRAY_GRID_OPTIONS::gtItemPosRelativeToItem0`.
     fn item_pos_relative_to_item0(&self, n: i32) -> V2 {
         let ArrayOptions::Grid { horizontal_then_vertical, delta, offset, stagger, stagger_rows, .. } = *self else {
             unreachable!("grid positions belong to a grid")
@@ -153,7 +149,6 @@ impl ArrayOptions {
     }
 }
 
-/// `TransformItem`: the item and its group's members move by the offset, then turn about the item's position.
 fn transform_item(commit: &mut Commit, options: &ArrayOptions, index: i32, id: Kiid) -> Result<(), CommandError> {
     let pos = match options {
         ArrayOptions::Circular { .. } => position(commit.design(), id)?,
@@ -175,12 +170,10 @@ fn transform_item(commit: &mut Commit, options: &ArrayOptions, index: i32, id: K
     Ok(())
 }
 
-/// `UTIL::GetRefDesNumber`.
 fn ref_des_number(reference: &str) -> i32 {
     reference.find(|c: char| c.is_ascii_digit()).and_then(|first| reference[first..].parse::<i32>().ok()).unwrap_or(-1)
 }
 
-/// The footprints among the items and, at any depth, in their groups.
 fn footprints_in(commit: &Commit, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandError> {
     let items = top_items(commit.design());
     let mut footprints = Vec::new();
@@ -205,8 +198,6 @@ fn reference_and_position(commit: &Commit, id: Kiid) -> (String, V2) {
     (footprint.reference().to_string(), footprint.pos)
 }
 
-/// `BOARD_REANNOTATE_TOOL::ReannotateDuplicates`. `board_footprints` are the board's footprints before the command:
-/// KiCad's commit adds the copies to the board only when it is pushed.
 fn reannotate_duplicates(commit: &mut Commit, board_footprints: &[Kiid], selection: &[Kiid], additional: &[Kiid]) -> Result<(), CommandError> {
     if selection.is_empty() {
         return Ok(());
@@ -291,7 +282,6 @@ fn options(commit: &Commit, args: &Args) -> Result<ArrayOptions, CommandError> {
     })
 }
 
-/// The selection item, or its footprint the first time that one of the footprint's items comes.
 fn arrayed(commit: &Commit, id: Kiid, footprints: &mut HashSet<Kiid>) -> Option<Kiid> {
     match parent_footprint(commit.design(), id) {
         Some(footprint) => footprints.insert(footprint.uuid).then_some(footprint.uuid),
@@ -299,7 +289,6 @@ fn arrayed(commit: &Commit, id: Kiid, footprints: &mut HashSet<Kiid>) -> Option<
     }
 }
 
-/// `onDialogClosed` with `ShouldArrangeSelection`: each item takes one place, measured from the first item.
 fn arrange(commit: &mut Commit, options: &ArrayOptions, selection: &[Kiid]) -> Result<(), CommandError> {
     let mut footprints = HashSet::new();
     let mut items = selection.iter().filter_map(|&id| arrayed(commit, id, &mut footprints)).collect::<Vec<_>>().into_iter();
@@ -318,7 +307,6 @@ fn arrange(commit: &mut Commit, options: &ArrayOptions, selection: &[Kiid]) -> R
     Ok(())
 }
 
-/// `ARRAY_TOOL::CreateArray` and `onDialogClosed` in the board editor, after the dialog's OK.
 fn create_array(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let selection = hierarchy(commit.design(), args.ids("ids"), Children::Keep)?;
     if selection.is_empty() {

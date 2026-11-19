@@ -44,7 +44,6 @@ pub enum PlotTextMode {
     Default,
 }
 
-/// The part of `PAGE_INFO` that the plotters read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PageSettings {
     pub size_mils: V2D,
@@ -64,10 +63,8 @@ impl PageSettings {
     }
 }
 
-/// `void* aData`: only the Gerber plotter reads it.
 pub type PlotData<'a> = Option<&'a super::gerber_metadata::GbrMetadata>;
 
-/// The text arguments of `PLOTTER::Text`.
 #[derive(Clone)]
 pub struct TextSpec<'a> {
     pub orient: EdaAngle,
@@ -82,7 +79,6 @@ pub struct TextSpec<'a> {
     pub metrics: &'a Metrics,
 }
 
-/// The state of `PLOTTER`. The output is collected in `out`; the caller writes it to a file.
 #[derive(Debug, Clone)]
 pub struct PlotterBase {
     pub plot_scale: f64,
@@ -190,8 +186,6 @@ impl PlotterBase {
         (self.ius_per_decimil * 2.0) as i32
     }
 
-    /// The paper size in internal units: `GetSizeMils()` truncated to integers, then scaled by an integer factor, as
-    /// `VECTOR2I::operator*=( int )` does with `10.0 * aIusPerDecimil`.
     pub fn set_paper_size_from_page(&mut self, ius_per_decimil: f64) {
         let factor = (10.0 * ius_per_decimil) as i32;
         let mils = self.page_info.size_mils;
@@ -203,8 +197,6 @@ pub fn clamp_to_i32(value: f64) -> i32 {
     value.clamp(i32::MIN as f64, i32::MAX as f64) as i32
 }
 
-/// `PLOTTER`. Each method with a body is the base implementation; a plotter overrides what its KiCad class
-/// overrides. The `base_*` free functions are the base bodies, for overrides that call `PLOTTER::...`.
 pub trait Plotter {
     fn base(&self) -> &PlotterBase;
     fn base_mut(&mut self) -> &mut PlotterBase;
@@ -272,7 +264,6 @@ pub trait Plotter {
 
     fn set_viewport(&mut self, offset: V2, ius_per_decimil: f64, scale: f64, mirror: bool);
 
-    /// `OpenFile`: the output goes to memory, so this records the name.
     fn open_file(&mut self, full_filename: &str) -> bool {
         self.base_mut().filename = full_filename.to_string();
         true
@@ -411,7 +402,6 @@ pub trait Plotter {
     }
 }
 
-/// A `wxImage` as the plotters receive it: RGBA pixels, row by row. `has_alpha` is `wxImage::HasAlpha`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlotImage {
     pub width: i32,

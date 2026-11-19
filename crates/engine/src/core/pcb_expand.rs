@@ -43,7 +43,6 @@ pub(super) const EXPAND_CONNECTION: QueryDef = QueryDef {
     run: expand_connection,
 };
 
-/// `PCB_SELECTION`: the selected ids in the order of selection.
 #[derive(Debug, Default)]
 pub(super) struct Selection {
     pub ids: Vec<Kiid>,
@@ -67,12 +66,10 @@ impl Selection {
         }
     }
 
-    /// `IsSelected`: selecting a footprint or a group marks everything inside it.
     pub fn is_selected(&self, scope: &Scope, candidate: Candidate) -> bool {
         self.set.contains(&candidate.uuid()) || scope.holders(candidate).iter().any(|holder| self.set.contains(holder))
     }
 
-    /// `PCB_SELECTION_TOOL::select`.
     pub fn select(&mut self, scope: &Scope, candidate: Candidate) {
         if !self.is_selected(scope, candidate) {
             self.add(candidate.uuid());
@@ -80,7 +77,6 @@ impl Selection {
     }
 }
 
-/// `STOP_CONDITION`, without `STOP_AT_SEGMENT`, which no ported caller uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum StopCondition {
     StopAtJunction,
@@ -88,9 +84,6 @@ pub(super) enum StopCondition {
     StopNever,
 }
 
-/// `CONNECTIVITY_DATA::GetConnectedItems( aItem, EXCLUDE_ZONES | IGNORE_NETS )`: the items of the clusters that hold
-/// the item, a cluster in the order of `CN_CONNECTIVITY_ALGO::SearchClusters`, which grows it breadth first from
-/// its first item in list order.
 fn connected_items(data: &ConnectivityData, item: ItemRef) -> Result<Vec<ItemRef>, CommandError> {
     let list = &data.algo.list;
     if list.is_dirty() {
@@ -130,7 +123,6 @@ fn squared_distance(a: V2, b: V2) -> i64 {
     dx * dx + dy * dy
 }
 
-/// `PCB_SELECTION_TOOL::selectAllConnectedTracks`.
 pub(super) fn select_all_connected_tracks(
     scope: &Scope,
     selection: &mut Selection,
@@ -338,7 +330,6 @@ pub(super) fn select_all_connected_tracks(
     Ok(())
 }
 
-/// The connected item of each board track, zone and shape, and of each pad, by id.
 fn connected_refs(scope: &Scope) -> HashMap<Kiid, ItemRef> {
     let board = scope.board;
     let mut refs = HashMap::new();
@@ -361,7 +352,6 @@ fn connected_refs(scope: &Scope) -> HashMap<Kiid, ItemRef> {
     refs
 }
 
-/// `BOARD_ITEM::IsConnected`, with footprints and tuning patterns, which `expandConnection` counts with them.
 fn counts_as_connected(candidate: Candidate) -> bool {
     match candidate {
         Candidate::Item(item) => match item {
@@ -382,7 +372,6 @@ fn graphic_shape(candidate: Candidate<'_>) -> Option<&Shape> {
     }
 }
 
-/// `isExpandableGraphicShape`.
 fn expandable_graphic(candidate: Candidate) -> bool {
     let Some(shape) = graphic_shape(candidate) else { return false };
     match shape.base.shape {
@@ -392,15 +381,12 @@ fn expandable_graphic(candidate: Candidate) -> bool {
     }
 }
 
-/// The graphic shapes in the order of `BOARD::Visit` for `PCB_SHAPE_T`: those of each footprint, then the board's.
 fn visit_shapes(board: &Board) -> Vec<Candidate<'_>> {
     let footprint_shapes = board.footprints.iter().flat_map(|footprint| footprint.drawings.iter().map(move |drawing| Candidate::FpDrawing(footprint, drawing)));
     let board_shapes = board.drawings.iter().map(|drawing| Candidate::Item(BoardRef::Drawing(drawing)));
     footprint_shapes.chain(board_shapes).filter(|candidate| graphic_shape(*candidate).is_some()).collect()
 }
 
-/// `PCB_SELECTION_TOOL::selectAllConnectedShapes`. The collector at each end of a searched shape sees only that
-/// shape's layer, so every hit is on one layer and the hits keep the visit order.
 fn select_all_connected_shapes<'a>(scope: &Scope<'a>, selection: &mut Selection, start_shapes: Vec<Candidate<'a>>, accuracy: i32) {
     let max_error = scope.board.design.max_error;
     let shapes = visit_shapes(scope.board);
@@ -428,7 +414,6 @@ fn ids_json(selection: &Selection) -> Json {
     json!({ "ids": selection.ids.iter().map(|id| id.to_string()).collect::<Vec<_>>() })
 }
 
-/// `PCB_SELECTION_TOOL::expandConnection`.
 fn expand_connection(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let pixel = args.number("pixel");
     if pixel <= 0.0 {

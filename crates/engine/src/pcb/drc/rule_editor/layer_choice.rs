@@ -16,7 +16,6 @@ pub enum LayerChoice {
     Layer(PcbLayerId),
 }
 
-/// The choices after "Any", for one constraint on one board. A selection is an index into `labels`: 0 is "Any".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LayerSelector {
     pub constraint_type: ConstraintName,
@@ -33,7 +32,6 @@ fn is_back_layer(layer: PcbLayerId) -> bool {
 }
 
 impl LayerSelector {
-    /// `populateLayerSelector`.
     pub fn new(board: &Board, constraint_type: ConstraintName) -> LayerSelector {
         let category = get_layer_category_for_constraint(constraint_type);
         let layers = |list: Vec<PcbLayerId>| list.into_iter().map(LayerChoice::Layer);
@@ -72,7 +70,6 @@ impl LayerSelector {
         self.choices.iter().position(|&choice| choice == wanted).map(|index| index + 1)
     }
 
-    /// `setSelectedLayers`: the selection that shows a rule's layers.
     pub fn selection_of(&self, layers: &[PcbLayerId], layer_source: &str) -> usize {
         let keyword = match layer_source {
             "outer" => self.position(LayerChoice::Outer),
@@ -91,7 +88,6 @@ impl LayerSelector {
         layers.first().and_then(|&target| self.position(LayerChoice::Layer(target))).unwrap_or(0)
     }
 
-    /// `getSelectedLayerSource`.
     pub fn layer_source(&self, selection: usize, board: &Board) -> String {
         let top_bottom = |front: bool| match self.constraint_type {
             ConstraintName::CourtyardClearance => if front { "F.CrtYd" } else { "B.CrtYd" }.to_string(),
@@ -109,7 +105,6 @@ impl LayerSelector {
         }
     }
 
-    /// `buildLayerClause`.
     pub fn layer_clause(&self, selection: usize, board: &Board) -> String {
         match self.choice(selection) {
             None => String::new(),
@@ -121,7 +116,6 @@ impl LayerSelector {
         }
     }
 
-    /// `getSelectedLayers`.
     pub fn layers(&self, selection: usize) -> Vec<PcbLayerId> {
         match self.choice(selection) {
             None if self.category == LayerCategory::SilkscreenOnly => vec![F_SILKS, B_SILKS],

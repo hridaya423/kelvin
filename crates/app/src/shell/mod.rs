@@ -138,7 +138,6 @@ pub struct Ui {
     pub panels: bool,
     pub layers_open: bool,
     pub inspector_open: bool,
-    /// Properties asks for the first editable row of the inspector to take the keyboard.
     pub focus_properties: bool,
     pub checks_open: bool,
     pub hierarchy_open: bool,
@@ -159,7 +158,6 @@ pub struct Ui {
     pub grids: [Vec<i64>; 2],
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
-    /// The schematic editor's user settings, as `eeconfig()` gives them: `eeschema.json` of the settings folder.
     pub eeschema: EeschemaSettings,
 }
 
@@ -174,10 +172,7 @@ pub struct State {
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
-    /// The highlighted net of the board.
     pub net: Option<i32>,
-    /// The selection changed in one view, so the other view cross-probes it when it shows, as KiCad's other editor
-    /// does when the selection changes.
     probe_other: bool,
     pub cursor: LiveText,
     pub zoom: LiveText,
@@ -375,7 +370,6 @@ impl State {
         self.vcs_refresh();
     }
 
-    /// Reads the open project again from its files, after a Git command rewrote them.
     pub fn reopen(&mut self) {
         let Some(dir) = self.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
         match self.waker.clone() {
@@ -398,7 +392,6 @@ impl State {
         }
     }
 
-    /// Shows the layer rows on the board: visibility, the active layer, and the palette.
     pub fn show_layers(&mut self) {
         let theme = self.board_theme();
         let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
@@ -407,7 +400,6 @@ impl State {
         self.read_layer_alphas();
     }
 
-    /// The layer rows show the alpha of each layer's colour, which the palette and the opacity keys set.
     fn read_layer_alphas(&mut self) {
         let Some(pcb) = &self.pcb else { return };
         for row in &mut self.doc.layers {
@@ -420,7 +412,6 @@ impl State {
         Color { r: color::srgb_decode(c.r as f32), g: color::srgb_decode(c.g as f32), b: color::srgb_decode(c.b as f32), a: c.a as f32 }
     }
 
-    /// Paints the board items whose level of detail changed with the zoom of the board view.
     fn repaint_board_detail(&mut self) -> bool {
         if self.ui.view != View::Board {
             return false;
@@ -450,7 +441,6 @@ impl State {
         true
     }
 
-    /// Applies the board's connectivity once its thread has built it; a headless run waits for it.
     fn take_connected(&mut self) -> bool {
         let Some(result) = &self.connecting else { return false };
         let received = if rune::is_headless() { result.recv().map_err(|_| TryRecvError::Disconnected) } else { result.try_recv() };
@@ -465,8 +455,6 @@ impl State {
         true
     }
 
-    /// Reads the panels and the sheet again after the engine changed the design, and paints the board again when the
-    /// change touched it.
     pub(crate) fn refresh(&mut self, board_changed: bool) {
         if board_changed {
             self.rebuild_board();
@@ -509,7 +497,6 @@ impl State {
         self.sync_check_settings();
     }
 
-    /// Builds the board scene again, because an added or removed item shifts the indices that the scene keeps.
     fn rebuild_board(&mut self) {
         let Some((_, board)) = self.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
         let a = &self.appearance;
@@ -525,7 +512,6 @@ impl State {
         self.mark_board();
     }
 
-    /// Whether the engine change touched the board.
     fn touches_board(&self, diff: &Diff) -> bool {
         let Some(engine) = &self.engine else { return false };
         let design = engine.design();
@@ -601,7 +587,6 @@ impl State {
         }
     }
 
-    /// Selects the component and frames it: on its sheet in the schematic view.
     fn travel_to_component(&mut self, index: usize, animate: bool) {
         let Some(component) = self.doc.components.get(index) else { return };
         let ids: HashSet<Kiid> = component.symbols.iter().map(|r| r.id).chain(component.footprint_id).collect();
@@ -617,7 +602,6 @@ impl State {
         self.cross_probe(animate);
     }
 
-    /// Where the keys go: the drawing sheet editor over the window, else the project manager, else the view.
     pub fn area(&self) -> keymap::Area {
         if self.ds.is_some() {
             return keymap::Area::DrawingSheet;
@@ -653,7 +637,6 @@ impl State {
         }
     }
 
-    /// Shows a sheet that holds a selected symbol, unless the current sheet holds one.
     fn go_to_selected_sheet(&mut self) {
         let Some(current) = self.sheets.as_ref().map(|s| s.current) else { return };
         let sheets: Vec<usize> = self.doc.components.iter().flat_map(|c| &c.symbols).filter(|r| self.selected.contains(&r.id)).map(|r| r.sheet).collect();
@@ -664,7 +647,6 @@ impl State {
         }
     }
 
-    /// The call as one history step: the description of the step and the number of items it changed, or the refusal.
     pub(crate) fn engine_apply(&mut self, call: Call) -> Result<Option<(String, usize)>, String> {
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
         match engine.apply_batch(&[call]) {
@@ -687,7 +669,6 @@ impl State {
         }
     }
 
-    /// One step of the history back or forward: the description of the step, or why there is none.
     pub(crate) fn history_apply(&mut self, redo: bool) -> Result<String, &'static str> {
         let Some(engine) = self.engine.as_mut() else { return Err("No project is open.") };
         let applied = if redo { engine.redo() } else { engine.undo() };
@@ -919,7 +900,6 @@ impl State {
         }
     }
 
-    /// Writes the cursor position and zoom into the status strip without a new view.
     fn update_readouts(&mut self) {
         if self.ui.view == View::Board3d {
             self.read_3d_status();
@@ -954,7 +934,6 @@ impl State {
     }
 }
 
-/// Reports the time from process start to the first frame that draws the project.
 pub fn frame_drawn(s: &mut State) {
     if s.first_frame || !matches!(s.opening, Opening::Ready) {
         return;
@@ -1088,8 +1067,6 @@ fn left(s: &State, room: f32) -> Option<El> {
     }
 }
 
-/// The inspector over the checks panel, above the toast lane. When both do not fit, layout shrinks their lists, each
-/// down to the rows that its `min_h` keeps.
 fn right(s: &State, room: f32) -> El {
     let mut column = col().key("right").max_h(room - toasts::LANE).gap(8.0).items_end();
     if s.ui.view == View::Gerber {
@@ -1157,20 +1134,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
-/// Shows the board with the footprints of the references selected.
 fn select_footprints(s: &mut State, references: &[&str]) {
     s.set_view(View::Board);
     let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
     s.selected = board.footprints.iter().filter(|f| references.contains(&f.reference())).map(|f| f.uuid).collect();
 }
 
-/// A dialog of the board editor over U1 and U2 of the board, with text typed into its controls and its switches set.
 fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     select_footprints(s, &["U1", "U2"]);
     fill_dialog(s, action, typed, switched);
 }
 
-/// A dialog of the schematic editor on the root sheet, with text typed into its controls and its switches set.
 fn sch_dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     s.set_view(View::Schematic);
     fill_dialog(s, action, typed, switched);
@@ -1204,8 +1178,6 @@ fn select_first_component(s: &mut State) {
     }
 }
 
-/// An agent session that proposes to move the first symbol on the sheet 2.54 mm to the right, through the same path
-/// as an attached agent's call.
 fn propose_move(s: &mut State) {
     let current = s.sheets.as_ref().map_or(0, |x| x.current);
     let Some(id) = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).map(|r| r.id) else { return };
@@ -1215,7 +1187,6 @@ fn propose_move(s: &mut State) {
     s.agent_status("item move".into());
 }
 
-/// The 3D view turned as in the scene `3d-turned`, after `actions`.
 fn turned_3d(s: &mut State, actions: &[Action]) {
     s.run(Action::View3d);
     for &action in actions {
@@ -1664,8 +1635,6 @@ fn setup_page(s: &mut State, action: Action, title: &str) {
 }
 
 impl State {
-    /// One window, another project: the editor state starts again, and the keymap, colours, toasts, agents, project
-    /// manager and canvas size stay.
     pub fn switch_project(&mut self, path: Option<PathBuf>) {
         let mut fresh = State::blank();
         std::mem::swap(&mut fresh.keymap, &mut self.keymap);

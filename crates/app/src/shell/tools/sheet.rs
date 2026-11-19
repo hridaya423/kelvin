@@ -22,7 +22,6 @@ use super::grid::Anchor;
 use super::select::{Area, Candidate, Modifiers, Picked};
 use super::{Editor, Moving};
 
-/// `GuessSelectionCandidates`' threshold for lines, polylines and arcs, in pixels.
 const LINE_PIXELS: f64 = 6.0;
 
 struct Hit {
@@ -31,7 +30,6 @@ struct Hit {
     bounds: (V2, V2),
 }
 
-/// The filter row of a schematic item: `SCH_SELECTION_TOOL::itemPassesFilter`.
 fn row(item: &SchItem) -> Row {
     match item {
         SchItem::Symbol(_) | SchItem::Sheet(_) => Row::Symbols,
@@ -53,7 +51,6 @@ fn units(s: &State) -> Units {
     }
 }
 
-/// `GetItemDescription( aUnitsProvider, false )`.
 fn description(s: &State, item: &SchItem) -> String {
     let units = units(s);
     let length = |a: V2, b: V2| units.message_text(f64::hypot(f64::from(b.x - a.x), f64::from(b.y - a.y)));
@@ -115,7 +112,6 @@ fn contains((lo, hi): (V2, V2), at: V2, grow: i32) -> bool {
     at.x >= lo.x - grow && at.x <= hi.x + grow && at.y >= lo.y - grow && at.y <= hi.y + grow
 }
 
-/// The distance from `at` to the box, 0 inside it: `SHAPE_RECT::Collide`.
 fn box_distance((lo, hi): (V2, V2), at: V2) -> f64 {
     let dx = f64::from((lo.x - at.x).max(at.x - hi.x).max(0));
     let dy = f64::from((lo.y - at.y).max(at.y - hi.y).max(0));
@@ -126,8 +122,6 @@ fn center((lo, hi): (V2, V2)) -> V2 {
     V2::new(lo.x + (hi.x - lo.x) / 2, lo.y + (hi.y - lo.y) / 2)
 }
 
-/// `SelectPoint`: the items whose primitives pass within the threshold of `at`, and the symbols and sheets whose boxes
-/// hold it.
 pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked {
     let (Some(sheets), Some(schematic)) = (&s.sheets, s.engine.as_ref().and_then(|e| e.design().schematic.as_ref())) else { return Picked::default() };
     let screen = sheets.screen(schematic);
@@ -179,8 +173,6 @@ pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked
     Picked { kept: hits.iter().map(candidate).collect(), more: more.iter().map(candidate).collect(), rejected: Vec::new() }
 }
 
-/// `FilterCollectorForHierarchy`: the hits outside the entered group go, and a member of a group gives way to the
-/// outermost group that is not the entered one.
 fn promoted(sheets: &Sheets, hits: Vec<Hit>) -> Vec<Hit> {
     let mut out: Vec<Hit> = Vec::new();
     for hit in hits {
@@ -195,7 +187,6 @@ fn promoted(sheets: &Sheets, hits: Vec<Hit>) -> Vec<Hit> {
     out
 }
 
-/// Whether `item` is under `at` with no slop: `HitTest( aPos, 0 )`, or within six pixels for lines, polylines and arcs.
 fn exact(item: &SchItem, hit: &Hit, at: V2, line_reach: f64) -> bool {
     match item {
         SchItem::Line(_) => hit.distance <= line_reach,
@@ -206,7 +197,6 @@ fn exact(item: &SchItem, hit: &Hit, at: V2, line_reach: f64) -> bool {
     }
 }
 
-/// `GuessSelectionCandidates`: keeps the exact hits, finds the closest item, and keeps what lies inside its tight box.
 fn guess(items: &[SchItem], hits: &mut Vec<Hit>, at: V2, line_reach: f64, threshold: f64) -> Vec<Hit> {
     let mut set_aside = Vec::new();
     let exact_hits: Vec<usize> = hits.iter().filter(|h| exact(&items[h.index], h, at, line_reach)).map(|h| h.index).collect();
@@ -260,8 +250,6 @@ fn guess(items: &[SchItem], hits: &mut Vec<Hit>, at: V2, line_reach: f64, thresh
     set_aside
 }
 
-/// `SelectMultiple`: the items whose boxes the area takes. A window that holds the whole box of a group takes the group;
-/// a member of a group that is not entered gives way to the group, and a group that is entered lets its members be taken.
 pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
     let (Some(sheets), Some(schematic)) = (&s.sheets, s.engine.as_ref().and_then(|e| e.design().schematic.as_ref())) else { return Vec::new() };
     let screen = sheets.screen(schematic);

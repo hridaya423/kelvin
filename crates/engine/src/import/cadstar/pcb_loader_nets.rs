@@ -15,7 +15,6 @@ use super::pcb_loader::{CadstarPcbArchiveLoader, DEFAULT_TRACK_WIDTH};
 use super::pcb_loader_draw::{Transform, VertexShape};
 use super::pcb_parser::PadShapeType;
 
-/// `applyRouteOffset`.
 fn apply_route_offset(point_to_offset: &mut V2, ref_point: V2, offset_amount: i32) {
     let v = *point_to_offset - ref_point;
     let new_length = v.euclidean_norm() - offset_amount;
@@ -26,7 +25,6 @@ fn apply_route_offset(point_to_offset: &mut V2, ref_point: V2, offset_amount: i3
     }
 }
 
-/// `PCB_TRACK::GetLength` and `PCB_ARC::GetLength`.
 fn track_length(track: &Track) -> f64 {
     match track.mid {
         Some(mid) => ShapeArc::new(track.start, mid, track.end, 0).length(),
@@ -46,8 +44,6 @@ impl CadstarPcbArchiveLoader {
         if vertex.route_width_is_explicit { vertex.route_width } else { self.route_code_width(route_code_id) }
     }
 
-    /// The `getJunctionSize` lambda. Its `std::max( INT_MAX, s )` keeps `INT_MAX` whenever another routed connection
-    /// meets the junction.
     fn junction_size(&self, net: &NetPcb, jpt_net_elem_id: &str, connection_to_ignore: &ConnectionPcb) -> i32 {
         let mut jptsize = i32::MAX;
         for connection in &net.connections {
@@ -74,7 +70,6 @@ impl CadstarPcbArchiveLoader {
         jptsize
     }
 
-    /// `loadNets`.
     pub(super) fn load_nets(&mut self) -> Result<()> {
         for net in self.a.layout.nets.values().cloned().collect::<Vec<_>>() {
             let mut netname_for_error_reporting = net.base.name.clone();
@@ -152,12 +147,10 @@ impl CadstarPcbArchiveLoader {
         Ok(index)
     }
 
-    /// `loadTextVariables`. The importer runs without a project, as `kicad-cli pcb import` does.
     pub(super) fn load_text_variables(&mut self) {
         self.error("Text Variables could not be set as there is no project loaded.".into());
     }
 
-    /// `loadNetTracks`.
     fn load_net_tracks(&mut self, cadstar_net_id: &str, route: &Route, default_route_width: i64, start_width: i64, end_width: i64) {
         if route.route_vertices.is_empty() {
             return;
@@ -198,7 +191,6 @@ impl CadstarPcbArchiveLoader {
         self.make_tracks_from_shapes(&shapes, net, UNDEFINED_LAYER, -1);
     }
 
-    /// `loadNetVia`: the via width.
     fn load_net_via(&mut self, cadstar_net_id: &str, cadstar_via: &NetVia) -> i32 {
         let cs_via_code = self.get_via_code(&cadstar_via.via_code_id);
         let cs_layer_pair = self.get_layer_pair(&cadstar_via.layer_pair_id);
@@ -232,8 +224,6 @@ impl CadstarPcbArchiveLoader {
         width
     }
 
-    /// `makeTracksFromShapes` on the board. `layer_override` `UNDEFINED_LAYER` and `width_override` -1 keep each
-    /// shape's own.
     pub(super) fn make_tracks_from_shapes(&mut self, shapes: &[VertexShape], net: i32, layer_override: PcbLayerId, width_override: i32) {
         let mut prev_track: Option<Track> = None;
 
@@ -305,7 +295,6 @@ impl CadstarPcbArchiveLoader {
         }
     }
 
-    /// `getKiCadNet`: the net code, 0 for no net.
     pub(super) fn get_kicad_net(&mut self, cadstar_net_id: &str) -> i32 {
         if cadstar_net_id.is_empty() {
             return 0;

@@ -20,7 +20,6 @@ fn ako_parent<'l>(library: &'l SimLibrary, model_name: &str, ako_name: &str) -> 
         .ok_or_else(|| SimError(format!("Could not find parent model '{ako_name}' for \"A Kind Of\" model '{model_name}'")))
 }
 
-/// `SPICE_MODEL_PARSER::ReadType`: `None` when the first pass cannot type the model yet.
 pub fn read_type(library: &SimLibrary, spice_code: &str, first_pass: bool) -> Result<Option<Type>, SimError> {
     let Ok(root) = parse_unit(spice_code, "Spice_Code", spice_unit_selector) else { return Ok(Some(Type::None)) };
     let Some(node) = root.first() else { return Ok(Some(Type::None)) };
@@ -58,7 +57,6 @@ pub fn read_type(library: &SimLibrary, spice_code: &str, first_pass: bool) -> Re
     }
 }
 
-/// `SPICE_MODEL_PARSER::ReadModel`: the `param=value` pairs of a `.model` line set the parameters.
 pub fn read_model(model: &mut SimModel, library: &SimLibrary, spice_code: &str) -> Result<(), SimError> {
     let root = parse_unit(spice_code, "Spice_Code", spice_unit_selector).map_err(|e| SimError(e.what()))?;
     for node in &root {
@@ -92,7 +90,6 @@ fn set_params(model: &mut SimModel, spice_code: &str, children: &[super::peg::No
     Ok(())
 }
 
-/// `SPICE_MODEL_PARSER::ReadTypeFromSpiceStrings`.
 pub fn read_type_from_spice_strings(type_string: &str, level: &str, version: &str, skip_default_level: bool) -> Type {
     let input_level = level.split('.').next().unwrap_or_default();
     let input_type = type_string.to_uppercase();

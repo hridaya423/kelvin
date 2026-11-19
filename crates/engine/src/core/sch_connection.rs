@@ -79,7 +79,6 @@ fn connection_expand(engine: &Engine, args: &Args) -> Result<Value, CommandError
     Ok(expansion.report(stop, &selected))
 }
 
-/// `CONNECTION_GRAPH::Recalculate` over the design's sheets, with the project's and the screens' bus aliases.
 pub(super) fn recalculate<'a>(design: &Design, resolver: &'a Resolver<'a>) -> ConnectionGraph<'a> {
     let schematic = design.schematic();
     let mut aliases: HashMap<String, Vec<String>> = design.bus_aliases.clone().into_iter().collect();
@@ -93,7 +92,6 @@ pub(super) fn recalculate<'a>(design: &Design, resolver: &'a Resolver<'a>) -> Co
     ConnectionGraph::recalculate(resolver, table, aliases, orders)
 }
 
-/// The selection as nodes of one screen. `RequestSelection( expandConnectionGraphTypes )` drops the other kinds.
 fn resolve(design: &Design, ids: &[Kiid]) -> Result<(DocId, Vec<Node>), CommandError> {
     let mut doc = None;
     let mut nodes = Vec::new();
@@ -136,7 +134,6 @@ fn resolve(design: &Design, ids: &[Kiid]) -> Result<(DocId, Vec<Node>), CommandE
 }
 
 impl Expansion<'_> {
-    /// `SCH_SELECTION_TOOL::SelectConnection`, with the stop condition of the graph expansion that it used.
     fn select_connection(&self, selection: &[Node]) -> (Option<Stop>, BTreeSet<Node>) {
         if selection.is_empty() {
             return (None, BTreeSet::new());
@@ -177,7 +174,6 @@ impl Expansion<'_> {
         }
     }
 
-    /// `SCH_ITEM::IsConnectable` of the item kinds that a selection keeps.
     fn is_connectable(&self, node: Node) -> bool {
         match node {
             Node::Item(index) => match &self.screen.items[index] {
@@ -206,13 +202,11 @@ impl Expansion<'_> {
         }
     }
 
-    /// `SCH_SYMBOL::GetPins( &currentSheet )`.
     fn symbol_pins(&self, index: usize) -> Vec<ItemId> {
         let SchItem::Symbol(symbol) = &self.screen.items[index] else { return Vec::new() };
         symbol_pins(&self.graph.table, self.graph.design, self.screen_index, index, symbol, self.sheet)
     }
 
-    /// `SCH_ITEM::IsConnected` of a graph item: a pin and a directive label have no `doIsConnected`.
     fn is_connected(&self, id: ItemId, point: V2) -> bool {
         let item = self.graph.item(id);
         match item.ty {
@@ -222,7 +216,6 @@ impl Expansion<'_> {
         }
     }
 
-    /// `Selectable` with the default filter: a hidden pin is not selectable while the frame does not show all pins.
     fn selectable(&self, id: ItemId) -> bool {
         self.graph.item(id).pin.as_ref().is_none_or(|pin| pin.visible)
     }
@@ -248,8 +241,6 @@ impl Expansion<'_> {
         })
     }
 
-    /// `SCH_SELECTION_TOOL::expandConnectionWithGraph`. Nothing is selected while it runs, because `SelectConnection`
-    /// clears the selection first.
     fn expand_connection_with_graph(&self, selection: &[Node], stop: Stop) -> BTreeSet<Node> {
         let mut start = Vec::new();
         for &node in selection {
@@ -302,8 +293,6 @@ impl Expansion<'_> {
         added
     }
 
-    /// `SCH_SCREEN::MarkConnections`: the lines and shapes whose ends touch the item's ends, transitively, on its layer;
-    /// in the second pass also the junctions at the connected ends of wires and buses.
     fn mark_connections(&self, start: usize, second_pass: bool) -> BTreeSet<usize> {
         let items = &self.screen.items;
         let mut found = BTreeSet::new();
@@ -373,7 +362,6 @@ impl Expansion<'_> {
     }
 }
 
-/// The `getItemEndpoints` of `MarkConnections`.
 fn end_points(item: &SchItem) -> Vec<V2> {
     match item {
         SchItem::Line(line) => vec![line.start, line.end],
@@ -387,22 +375,18 @@ fn end_points(item: &SchItem) -> Vec<V2> {
     }
 }
 
-/// `EDA_SHAPE::GetRectCorners` of an unrotated rectangle.
 fn rect_corners(start: V2, end: V2) -> Vec<V2> {
     vec![start, V2 { x: end.x, y: start.y }, end, V2 { x: start.x, y: end.y }]
 }
 
-/// `SCH_LINE::IsEndPoint` and `SCH_SHAPE::IsEndPoint`.
 fn is_end_point(item: &SchItem, point: V2) -> bool {
     end_points(item).contains(&point)
 }
 
-/// `SCH_LINE::doIsConnected`; a shape has none.
 fn is_connected_line(item: &SchItem, point: V2) -> bool {
     matches!(item, SchItem::Line(line) if line.layer != LineLayer::Notes && (line.start == point || line.end == point))
 }
 
-/// `GetLayer`: a schematic shape is on the notes layer.
 fn layer(item: &SchItem) -> LineLayer {
     match item {
         SchItem::Line(line) => line.layer,

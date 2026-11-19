@@ -81,7 +81,6 @@ fn is_number(text: &[u8]) -> bool {
     saw_number && cp == text.len()
 }
 
-/// The prefix of `text` that fast_float's `from_chars` reads in general format, or `None`.
 pub fn from_chars(text: &str) -> Option<f64> {
     let bytes = text.as_bytes();
     let mut i = bytes.iter().position(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)).unwrap_or(bytes.len());
@@ -170,7 +169,6 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// True for an unquoted token equal to `keyword`: KiCad's `token == T_keyword`.
     pub fn is(&self, keyword: &str) -> bool {
         self.cur_tok == Tok::Symbol && self.decoded.is_none() && &self.src[self.cur_start..self.cur_end] == keyword.as_bytes()
     }
@@ -327,7 +325,6 @@ impl<'a> Lexer<'a> {
         Err(self.error("Unterminated delimited string"))
     }
 
-    /// Reads the comment lines before the first token, as `DSNLEXER::ReadCommentLines` does.
     pub fn read_comment_lines(&mut self) -> Result<Option<Vec<String>>> {
         self.comments_are_tokens = true;
         let mut lines = None;
@@ -397,7 +394,6 @@ impl<'a> Lexer<'a> {
         self.error(format!("Unexpected '{}'", self.text()))
     }
 
-    /// `DSNLEXER::parseDouble`: reads the current token.
     pub fn parse_double_cur(&self) -> Result<f64> {
         from_chars(self.text()).ok_or_else(|| self.error("Invalid floating point number"))
     }
@@ -407,7 +403,6 @@ impl<'a> Lexer<'a> {
         self.parse_double_cur()
     }
 
-    /// `strtol( CurText(), nullptr, 10 )` narrowed to int.
     pub fn parse_int_cur(&self) -> i32 {
         strtol(self.text(), 10) as i32
     }

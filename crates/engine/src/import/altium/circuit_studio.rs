@@ -9,7 +9,6 @@ use crate::pcb::board::Board;
 use super::designer::{can_read_board_with, load_board_for_job_with};
 use super::pcb::AltiumPcbDir;
 
-/// The stream directories of an Altium Circuit Studio board.
 pub fn mapping() -> BTreeMap<AltiumPcbDir, &'static str> {
     BTreeMap::from([
         (AltiumPcbDir::FileHeader, "FileHeader"),
@@ -35,13 +34,10 @@ pub fn mapping() -> BTreeMap<AltiumPcbDir, &'static str> {
     ])
 }
 
-/// `PCB_IO_ALTIUM_CIRCUIT_STUDIO::CanReadBoard`.
 pub fn can_read_board(path: &Path) -> bool {
     can_read_board_with(path, "CSPcbDoc")
 }
 
-/// `PCB_IO_ALTIUM_CIRCUIT_STUDIO::LoadBoard` as `JobImport` calls it.
-/// The plugin leaves `m_reporter` null, so only the `wxLogError` messages of the readers remain.
 pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, String> {
     load_board_for_job_with(path, log, &mapping(), false)
 }

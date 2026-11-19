@@ -34,8 +34,6 @@ thread_local! {
     static DISABLE_ARC_CORRECTION: Cell<bool> = const { Cell::new(false) };
 }
 
-/// `DISABLE_ARC_RADIUS_CORRECTION`: while it lives, `GetCircleToPolyCorrection` returns 0. KiCad keeps the switch in a
-/// static; here it is per thread.
 pub struct DisableArcRadiusCorrection;
 
 impl DisableArcRadiusCorrection {
@@ -162,13 +160,11 @@ pub fn box_hit_test_box(hitter: &Box2I, hittee: &Box2I, hittee_contained: bool, 
     hitter.intersects(hittee)
 }
 
-/// `KIGEOM::BoxHitTest( const SHAPE_LINE_CHAIN&, const BOX2I&, bool )`.
 pub fn box_hit_test_poly(hitter: &ShapeLineChain, hittee: &Box2I, hittee_contained: bool) -> bool {
     let rect = ShapeRect::from_box(hittee);
     shape_hit_test(hitter, ShapeRef::Rect(&rect), hittee_contained)
 }
 
-/// `KIGEOM::BoxHitTest( const SHAPE_LINE_CHAIN&, const BOX2I&, const EDA_ANGLE&, const VECTOR2I&, bool )`.
 pub fn box_hit_test_poly_rotated(hitter: &ShapeLineChain, hittee: &Box2I, rotation: EdaAngle, rotation_centre: V2, hittee_contained: bool) -> bool {
     if rotation.is_zero() {
         return box_hit_test_poly(hitter, hittee, hittee_contained);
@@ -185,8 +181,6 @@ pub fn box_hit_test_poly_rotated(hitter: &ShapeLineChain, hittee: &Box2I, rotati
     shape_hit_test(hitter, ShapeRef::Simple(&shape), hittee_contained)
 }
 
-/// `KIGEOM::ShapeHitTest`: a closed hitter is an area that must hold every subshape of the hittee without crossing
-/// any of them, or touch one of them; an open hitter must cross one.
 pub fn shape_hit_test(hitter: &ShapeLineChain, hittee: ShapeRef<'_>, hittee_contained: bool) -> bool {
     let area = ShapeRef::LineChain(hitter);
     let intersects_any = || (0..hitter.segment_count()).any(|i| hittee.collide_seg(&hitter.csegment(i), 0, None, None));

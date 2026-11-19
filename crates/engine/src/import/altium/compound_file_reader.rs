@@ -30,7 +30,6 @@ impl std::error::Error for CfbError {}
 
 pub type Result<T> = std::result::Result<T, CfbError>;
 
-/// `COMPOUND_FILE_ENTRY`, copied out of the buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CfbEntry {
     pub id: u32,
@@ -45,13 +44,11 @@ pub struct CfbEntry {
 }
 
 impl CfbEntry {
-    /// `UTF16ToUTF8( entry->name )`: the name up to its terminator.
     pub fn name_utf8(&self) -> String {
         let end = self.name.iter().position(|&c| c == 0).unwrap_or(self.name.len());
         String::from_utf16_lossy(&self.name[..end])
     }
 
-    /// `UTF16ToWstring( entry->name, entry->nameLen / 2 - 1 )`.
     pub fn name_wstring(&self) -> String {
         let len = (self.name_len as usize / 2).saturating_sub(1).min(self.name.len());
         String::from_utf16_lossy(&self.name[..len])
@@ -126,7 +123,6 @@ impl CompoundFileReader {
         Ok(reader)
     }
 
-    /// `GetEntry`: `None` for the id that marks no entry.
     pub fn get_entry(&self, entry_id: u32) -> Result<Option<CfbEntry>> {
         if entry_id == NO_STREAM {
             return Ok(None);
@@ -162,7 +158,6 @@ impl CompoundFileReader {
         self.get_entry(0)
     }
 
-    /// `ReadFile`: `len` bytes of the stream from `offset`.
     pub fn read_file(&self, entry: &CfbEntry, offset: usize, len: usize) -> Result<Vec<u8>> {
         if entry.size < offset as u64 || entry.size - (offset as u64) < len as u64 {
             return Err(CfbError::InvalidArgument);

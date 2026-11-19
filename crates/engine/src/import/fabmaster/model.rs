@@ -8,7 +8,6 @@ use crate::import::common::wx_log::WxLog;
 use crate::pcb::padstack::PadShape;
 use crate::pcb::text::HAlign;
 
-/// A cell of the file: its bytes, as `std::string` holds them.
 pub type Bytes = Vec<u8>;
 
 pub type SingleRow = Vec<Bytes>;
@@ -46,7 +45,6 @@ impl Default for FmPadLayer {
     }
 }
 
-/// `FM_PAD`, value-initialised as `pads[pad_name] = FM_PAD()` leaves it.
 #[derive(Debug, Clone)]
 pub struct FmPad {
     pub name: Bytes,
@@ -88,7 +86,6 @@ impl FmPad {
     }
 }
 
-/// `GRAPHIC_ARC`: an arc, or a circle as a 360 degree arc.
 #[derive(Debug, Clone)]
 pub struct GraphicArc {
     pub end_x: i32,
@@ -99,7 +96,6 @@ pub struct GraphicArc {
     pub result: ShapeArc,
 }
 
-/// `GRAPHIC_TEXT`.
 #[derive(Debug, Clone)]
 pub struct GraphicText {
     pub rotation: f64,
@@ -111,7 +107,6 @@ pub struct GraphicText {
     pub text: Bytes,
 }
 
-/// The `GRAPHIC_SHAPE` of an item, with the fields of its `GRAPHIC_ITEM` subclass.
 #[derive(Debug, Clone)]
 pub enum GraphicShape {
     Line { end_x: i32, end_y: i32 },
@@ -124,7 +119,6 @@ pub enum GraphicShape {
     Polygon { pts: Vec<V2> },
 }
 
-/// `GRAPHIC_ITEM`.
 #[derive(Debug, Clone)]
 pub struct GraphicItem {
     pub start_x: i32,
@@ -142,12 +136,10 @@ impl GraphicItem {
         GraphicItem { start_x: 0, start_y: 0, width: 0, layer: Bytes::new(), refdes: Bytes::new(), seq: 0, subseq: 0, shape }
     }
 
-    /// The key of `GRAPHIC_ITEM::SEQ_CMP`.
     pub fn seq_key(&self) -> (Bytes, Bytes, i32) {
         (self.refdes.clone(), self.layer.clone(), self.seq)
     }
 
-    /// The `GRAPHIC_SHAPE` number that KiCad's messages print.
     pub fn shape_number(&self) -> i32 {
         match self.shape {
             GraphicShape::Line { .. } => 0,
@@ -162,12 +154,10 @@ impl GraphicItem {
     }
 }
 
-/// `graphic_element`: a set ordered by `SEQ_CMP` (refdes, layer, seq). An item whose key is present is not inserted.
 #[derive(Debug, Clone, Default)]
 pub struct GraphicElement(pub BTreeMap<(Bytes, Bytes, i32), GraphicItem>);
 
 impl GraphicElement {
-    /// `std::set::insert`: false when an item with the same key is present.
     pub fn insert(&mut self, item: GraphicItem) -> bool {
         match self.0.entry(item.seq_key()) {
             std::collections::btree_map::Entry::Vacant(entry) => {
@@ -191,7 +181,6 @@ impl GraphicElement {
     }
 }
 
-/// `FABMASTER_LAYER`. A layer that KiCad default-initialises keeps zeros here.
 #[derive(Debug, Clone, Default)]
 pub struct FabmasterLayer {
     pub id: i32,
@@ -200,13 +189,11 @@ pub struct FabmasterLayer {
     pub layerid: i32,
 }
 
-/// `FABMASTER_PAD_SHAPE`: the graphic elements of a custom pad, by record id.
 #[derive(Debug, Clone, Default)]
 pub struct FabmasterPadShape {
     pub elements: BTreeMap<i32, GraphicElement>,
 }
 
-/// `GRAPHIC_DATA`.
 #[derive(Debug, Clone, Default)]
 pub struct GraphicData {
     pub graphic_dataname: Bytes,
@@ -221,7 +208,6 @@ pub struct GraphicData {
     pub graphic_data9: Bytes,
 }
 
-/// `GEOM_GRAPHIC`.
 #[derive(Debug, Clone)]
 pub struct GeomGraphic {
     pub subclass: Bytes,
@@ -229,7 +215,6 @@ pub struct GeomGraphic {
     pub elements: GraphicElement,
 }
 
-/// `FM_VIA`.
 #[derive(Debug, Clone)]
 pub struct FmVia {
     pub x: i32,
@@ -238,7 +223,6 @@ pub struct FmVia {
     pub net: Bytes,
 }
 
-/// `TRACE`. The sets of traces are keyed by `id` (`TRACE::BY_ID`).
 #[derive(Debug, Clone)]
 pub struct Trace {
     pub lclass: Bytes,
@@ -247,7 +231,6 @@ pub struct Trace {
     pub segment: GraphicElement,
 }
 
-/// `COMPONENT`.
 #[derive(Debug, Clone)]
 pub struct Component {
     pub refdes: Bytes,
@@ -259,7 +242,6 @@ pub struct Component {
     pub value: Bytes,
 }
 
-/// `PIN`. The pins of a key form a set ordered by `pin_number` (`PIN::BY_NUM`).
 #[derive(Debug, Clone)]
 pub struct Pin {
     pub name: Bytes,
@@ -272,13 +254,10 @@ pub struct Pin {
     pub rotation: f64,
 }
 
-/// `FABMASTER`.
 pub struct Fabmaster {
-    /// `m_filename.GetName()`.
     pub filename: String,
     pub rows: Vec<SingleRow>,
     pub pads: HashMap<Bytes, FmPad>,
-    /// `pin_nets`: the net name of each (refdes, pin number); the first row wins.
     pub pin_nets: BTreeMap<(Bytes, Bytes), Bytes>,
     pub netnames: BTreeSet<Bytes>,
     pub layers: BTreeMap<Bytes, FabmasterLayer>,
@@ -317,12 +296,10 @@ impl Fabmaster {
     }
 }
 
-/// A `std::string` as `wxString` takes it: UTF-8, and an empty string for bytes that are not UTF-8.
 pub fn wx(bytes: &[u8]) -> String {
     std::str::from_utf8(bytes).map(str::to_string).unwrap_or_default()
 }
 
-/// `std::string::find( aNeedle ) != npos`.
 pub fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     needle.is_empty() || haystack.windows(needle.len()).any(|window| window == needle)
 }

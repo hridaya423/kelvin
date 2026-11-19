@@ -34,10 +34,8 @@ use super::sch_symbol_power::{
 };
 use super::sch_types::{OffPageConnector, ParttypeDef, PartPlacement};
 
-/// A schematic that `LoadSchematicFile` imported.
 pub struct LoadedSchematic {
     pub schematic: Schematic,
-    /// `m_SubpartIdSeparator` of the schematic settings, which the loader sets when a reference has a gate suffix.
     pub subpart_id_separator: Option<char>,
 }
 
@@ -54,7 +52,6 @@ fn separator_position(reference: &str) -> Option<usize> {
     reference.rfind('-').or_else(|| reference.rfind('.'))
 }
 
-/// `extractConnectorPinNumber`.
 fn extract_connector_pin_number(reference: &str) -> String {
     match separator_position(reference) {
         Some(sep_pos) if reference.as_bytes().get(sep_pos + 1).is_some_and(u8::is_ascii_digit) => reference[sep_pos + 1..].to_string(),
@@ -62,7 +59,6 @@ fn extract_connector_pin_number(reference: &str) -> String {
     }
 }
 
-/// `extractConnectorBaseRef`.
 fn extract_connector_base_ref(reference: &str) -> String {
     match separator_position(reference) {
         Some(sep_pos) if reference.as_bytes().get(sep_pos + 1).is_some_and(u8::is_ascii_digit) => reference[..sep_pos].to_string(),
@@ -70,7 +66,6 @@ fn extract_connector_base_ref(reference: &str) -> String {
     }
 }
 
-/// `stripGateSuffix`.
 fn strip_gate_suffix(reference: &str) -> String {
     match separator_position(reference) {
         Some(sep_pos) if is_alpha_after(reference, sep_pos) => reference[..sep_pos].to_string(),
@@ -78,7 +73,6 @@ fn strip_gate_suffix(reference: &str) -> String {
     }
 }
 
-/// `std::stoi` on a pin number that starts with a digit.
 fn pin_number_value(pin_number: &str) -> i32 {
     let digits: String = pin_number.chars().take_while(char::is_ascii_digit).collect();
     digits.parse::<i64>().map_or(i32::MAX, |value| value.min(i64::from(i32::MAX)) as i32)
@@ -90,7 +84,6 @@ struct ConnectorGroup {
     pin_to_unit: BTreeMap<String, i32>,
 }
 
-/// The page that `PAGE_INFO::SetType` selects on the default A3 page.
 fn pads_page_info(name: &str) -> (PageInfo, i32) {
     let page_type = if name.is_empty() {
         PageSizeType::A
@@ -117,8 +110,6 @@ impl Loader<'_> {
     }
 }
 
-/// `SCH_IO_PADS::LoadSchematicFile` into a new schematic of the project `<project_dir>/<project_name>`. The root screen
-/// takes the project's schematic file name, as `SCH_EDIT_FRAME::importFile` sets it after the load.
 pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, log: &mut WxLog) -> Result<LoadedSchematic, String> {
     let mut root = Screen::new();
     root.root_page = Some("1".to_string());
@@ -503,7 +494,6 @@ impl Loader<'_> {
     }
 }
 
-/// `symbol->GetPins()[0]->GetPosition()`: the pins of the symbol's unit, the first one.
 fn first_pin_position(symbol: &Symbol, lib: &LibSymbol) -> Option<V2> {
     symbol.pins.iter().find_map(|pin| {
         let lib_pin = match lib.items.get(pin.lib_pin?)? {

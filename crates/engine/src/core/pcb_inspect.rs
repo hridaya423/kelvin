@@ -200,7 +200,6 @@ pub(super) const MEASURE: QueryDef = QueryDef {
     run: measure,
 };
 
-/// `RULER_ITEM::GetDimensionStrings` with the axes as the board editor shows them.
 fn measure(_engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let ([from_x, from_y], [to_x, to_y]) = (args.point("from"), args.point("to"));
     let ruler = V2D::new((to_x - from_x) as f64, (to_y - from_y) as f64);

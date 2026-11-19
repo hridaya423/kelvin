@@ -12,7 +12,6 @@ pub(super) fn call(command: &str, args: Value) -> Call {
     Call { command: command.to_string(), args }
 }
 
-/// A project with an empty schematic in a fresh folder.
 pub(super) fn project(name: &str) -> (PathBuf, Engine) {
     let dir = std::env::temp_dir().join(format!("kelvin-import-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -28,7 +27,6 @@ pub(super) fn project(name: &str) -> (PathBuf, Engine) {
     (dir, engine)
 }
 
-/// A resistor with a wire and a label, saved, and the root file copied to `other/src.kicad_sch`.
 pub(super) fn source_file(dir: &std::path::Path, engine: &mut Engine) -> PathBuf {
     engine
         .apply_batch(&[

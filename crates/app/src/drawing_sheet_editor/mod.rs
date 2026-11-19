@@ -21,7 +21,6 @@ use panel::{Rows, Tab};
 
 const DRAG_SLOP: f32 = 4.0;
 const HIT_SLOP_POINTS: f64 = 4.0;
-/// Below this window width the design tree starts collapsed, so that the page keeps room.
 const NARROW: f64 = 1200.0;
 
 pub struct Editor {
@@ -30,23 +29,18 @@ pub struct Editor {
     pub page: V2,
     pub selected: Vec<usize>,
     pub tab: Tab,
-    /// The rows of each tab: the selected item, the general options, and the page preview.
     pub rows: [Rows; 3],
     pub tree: Vec<tree::TreeRow>,
     pub tree_open: bool,
     pub inspector_open: bool,
     pub open_choice: Option<(Tab, usize)>,
-    /// The row that the last refused edit names, with the message of the engine.
     pub failure: Option<(Tab, String, String)>,
-    /// Whether the panels were fitted to the size of the window once.
     pub laid_out: bool,
-    /// The view of the texts: as written with their tokens, or expanded with the preview data.
     pub edit_mode: bool,
     pub append_path: TextEdit,
     pub tools: tools::Tools,
 }
 
-/// Opens the file in the shell: the engine holds the drawing sheet document, and the scene shows it.
 pub fn open(s: &mut State, path: &Path) -> Result<(), String> {
     let engine = Engine::open(path).map_err(|error| error.to_string())?;
     s.doc.project = engine.design().drawing_sheet_doc().path.file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
@@ -82,7 +76,6 @@ fn editor(s: &mut State) -> &mut Editor {
     s.ds.as_mut().expect("the drawing sheet editor is open")
 }
 
-/// Fits the panels and the page to the window once its size is known.
 fn auto_layout(s: &mut State) {
     let width = s.canvases[SHEET].viewport()[0];
     if width <= 0.0 || editor(s).laid_out {
@@ -95,7 +88,6 @@ fn auto_layout(s: &mut State) {
     fit(s, false);
 }
 
-/// Builds the scene and the panels again from the engine's drawing sheet.
 fn rebuild(s: &mut State) {
     let built = scene::build(s);
     s.canvases[SHEET].scene = built.scene;
@@ -108,7 +100,6 @@ fn rebuild(s: &mut State) {
     refresh_panels(s);
 }
 
-/// Reads the panels again after a change of the selection or of the sheet.
 fn refresh_panels(s: &mut State) {
     let selected = editor(s).selected.clone();
     let engine = engine(s);
@@ -138,7 +129,6 @@ fn select(s: &mut State, selected: Vec<usize>) {
     refresh_panels(s);
 }
 
-/// A click on a design tree row: it selects the item alone, or adds it to the selection with shift.
 fn pick(s: &mut State, index: usize, additive: bool) {
     let mut selected = if additive { editor(s).selected.clone() } else { Vec::new() };
     match selected.iter().position(|&i| i == index) {
@@ -157,12 +147,10 @@ fn show_page(s: &mut State) {
     ed.inspector_open = true;
 }
 
-/// Runs the calls as one transaction by the human author. A refusal shows its message at the row that `row` names.
 fn apply(s: &mut State, calls: Vec<Call>, row: Option<(Tab, &str)>) -> bool {
     apply_as(s, None, calls, row)
 }
 
-/// `apply` with the name of the history step, when the step is more than the titles of its calls.
 fn apply_as(s: &mut State, label: Option<&str>, calls: Vec<Call>, row: Option<(Tab, &str)>) -> bool {
     let Some(engine) = s.engine.as_mut() else { return false };
     let result = match label {
@@ -221,7 +209,6 @@ fn delete_selection(s: &mut State) {
     apply(s, vec![call("ds_item.delete", json!({ "indexes": selected }))], None);
 }
 
-/// The parts of the canvas that the open panels cover.
 fn insets(s: &State) -> [f64; 4] {
     let edge = f64::from(space::EDGE);
     let (top, bottom) = (edge + f64::from(space::CONTROL), f64::from(space::STATUS_H));
@@ -264,7 +251,6 @@ fn zoom_selection(s: &mut State) {
     }
 }
 
-/// The actions that the editor handles; false lets the shell handle the rest.
 pub fn run(s: &mut State, action: Action) -> bool {
     match action {
         Action::Undo if tools::undo_pending(s) => {}
@@ -323,7 +309,6 @@ fn set_edit_mode(s: &mut State, on: bool) {
     rebuild(s);
 }
 
-/// `PL_EDITOR_FRAME::OnAppendDrawingSheet`: appends the file that the path field names.
 fn append_sheet(s: &mut State) {
     let path = editor(s).append_path.text.trim().to_owned();
     if path.is_empty() {
@@ -347,7 +332,6 @@ fn save(s: &mut State) {
     }
 }
 
-/// The states of the snapshot scenes: the item of a kind selected, a tab shown, a refused edit.
 pub fn scene(s: &mut State, name: &str) {
     if s.ds.is_none() {
         return;
@@ -396,7 +380,6 @@ pub fn scene(s: &mut State, name: &str) {
     }
 }
 
-/// Frame work of the editor: the readouts, the fields that lost focus, and the toasts that ran out.
 pub fn poll(s: &mut State, now: f64) -> bool {
     s.ui.now = now;
     let before = s.ui.toasts.len();
@@ -424,7 +407,6 @@ fn world(s: &State, point: [f32; 2]) -> V2 {
     V2::new(w[0].round() as i32, w[1].round() as i32)
 }
 
-/// The data item whose first draw item lies under the point: `PL_SELECTION_TOOL` selects the first item of a repeat run.
 fn item_at(s: &State, point: [f32; 2]) -> Option<usize> {
     let ed = s.ds.as_ref()?;
     let slop = (HIT_SLOP_POINTS / s.canvases[SHEET].points_per_nm).round() as i32;

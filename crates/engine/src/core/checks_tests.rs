@@ -18,7 +18,6 @@ fn copy_dir(source: &Path, target: &Path) {
     }
 }
 
-/// A private copy of the demo project pic_programmer, whose DRC and ERC report library warnings.
 fn open(name: &str) -> (Engine, PathBuf) {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer");
     let dir = std::env::temp_dir().join(format!("kelvin-checks-{name}-{}", std::process::id()));
@@ -133,8 +132,6 @@ fn erc_markers_report_and_exclusion() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// The window's cancel stops the DRC at its next phase and the ERC at its next test; a run with a reporter gives the
-/// lists that the queries give, for each severity filter.
 #[test]
 fn reporter_cancels_and_filters_after_the_run() {
     use super::checks::{DrcInput, erc_input, run_erc};

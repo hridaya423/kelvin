@@ -1,0 +1,20 @@
+# board: qa/data/pcbnew/issue23550/issue23550.kicad_pcb
+(version 1)
+
+(rule "track angle"
+	(constraint track_angle (min 170)))
+
+(rule "track angle max"
+	(condition "A.NetName == '/Vb_N'")
+	(constraint track_angle (max 100)))
+
+(rule "segment length"
+	(constraint track_segment_length (min 1mm) (max 5mm)))
+
+(rule "via count max"
+	(condition "A.NetName == '/Vb_P'")
+	(constraint via_count (max 1)))
+
+(rule "via count min"
+	(condition "A.NetName == '/Va_N'")
+	(constraint via_count (min 3)))

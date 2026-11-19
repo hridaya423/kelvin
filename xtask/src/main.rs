@@ -46,6 +46,7 @@ mod properties_sweep;
 mod pcb_scene;
 mod connectivity;
 mod drc;
+mod drc_rules;
 mod font;
 mod pcb_edit;
 mod pns;
@@ -111,6 +112,7 @@ fn main() -> ExitCode {
         ["design-blocks"] => design_blocks::gate(),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
+        ["drc-rules", rest @ ..] => drc_rules::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
         ["pcb-edit-bench", board] => pcb_edit::bench(board),

@@ -8,9 +8,17 @@ Orchestrator block of 2026-11-17 21:20: slice 1 (engine commands) starts now wit
 
 Lane `schematic` (branch `t3/schematic-lane-port`, build directory `C:/kelvin-build/target-schematic`), round 1,
 2026-11-18: slice 1 has the commands below and its gate; the open commands of slice 1 are under Remaining. Scratch data
-of the gate: `D:/kelvin/symbol-editor/gate`.
+of the gate: `D:/kelvin/symbol-editor/gate`. Round 2 (2026-11-19) added the stacked pin commands, Save Symbol As and the
+pin table's export and import (section "Round 2").
 
 ## Gate numbers
+
+Round 2 (2026-11-19, release, head 394711e3): `cargo xtask symbol-edit`: 9 cases, 12 files equal, 0 different, 0 cases
+failed, 5 s. New cases `save_as` (with `Other.kicad_sym`) and `pin_table`; the `drawing` case has the stacked pin
+steps. Tests at 394711e3: `cargo test -p kelvin-engine -p kelvin-cli -p xtask`: 1,492 passed, 0 failed, 2 ignored
+(engine library 1,368).
+
+Round 1:
 
 `cargo xtask symbol-edit` (2026-11-19, release, head 4d19f9dd): 7 cases, 9 files equal, 0 different, 0 cases failed,
 3 s. Each case runs scripted engine commands on a private copy of a corpus library and saves it; the oracle is
@@ -73,12 +81,56 @@ Synchronized pins mode (`toggleSyncedPinsMode`) is the `synchronized` argument o
 - `lib_symbol.import` reads `.kicad_sym` and legacy `.lib` files. Other formats of `SCH_IO_MGR` (Eagle, CADSTAR,
   EasyEDA, Altium, LTspice) answer "Unable to find a reader for ..." until their importers have library readers.
 
+## Round 2 (lane `schematic`, 2026-11-19)
+
+| Command or query | KiCad source | KiCad actions |
+| --- | --- | --- |
+| `lib_pin.convert_stacked`, `lib_pin.explode_stacked` | `SYMBOL_EDITOR_EDIT_TOOL::ConvertStackedPins`, `ExplodeStackedPin` (`core/symbol_edit/stacked.rs`) | `eeschema.InteractiveEdit.convertStackedPins`, `explodeStackedPin` |
+| `lib_symbol.save_as` | `SYMBOL_EDIT_FRAME::saveSymbolCopyAs` with its dialog's checks, `GetParentChain`, `CheckSavingIntoOwnInheritance`, `CheckForParentalChainConflicts`, `SYMBOL_SAVE_AS_HANDLER` (`core/symbol_edit/save_as.rs`) | `eeschema.SymbolLibraryControl.saveSymbolAs`, `saveSymbolCopyAs` |
+| query `lib_symbol.pin_table`, `lib_pin.import_table` | `PIN_INFO_FORMATTER`, `PIN_TABLE_EXPORT`, `PIN_TABLE_IMPORT` and the dialog's import and transfer (`dialog_lib_edit_pin_table.cpp`), `CSV_WRITER` and `AutoDecodeCSV` (`common/io/csv.cpp`) with rapidcsv's reader (`sch/symbol_editor/pin_table.rs`, `core/symbol_edit/pin_table.rs`) | `eeschema.InteractiveEdit.pinTable` (the export and import of the pin table) |
+
+Tests: `core::symbol_edit::tests` (`stacked_pins_convert_to_one_pin_and_explode_back_to_hidden_copies` and
+`stacked_pin_commands_refuse_what_the_tool_refuses`, from `TestRoundTripConversion` and
+`TestExplodePowerInputDemotesToPassive` of `qa/tests/eeschema/test_stacked_pin_conversion.cpp`;
+`save_as_copies_a_symbol_with_its_parents_and_refuses_cycles_and_unanswered_conflicts`;
+`the_pin_table_exports_csv_and_imports_it_back_by_header`), `core::symbol_edit::stacked::tests` (the range collapsing
+cases of `TestRangeCollapsingConversion` and `TestAlphanumericRangeCollapsing`). Gate cases: `drawing` adds a stacked
+pin `[10-12]` and an exploded `[20,22,A1]` to `7805`; `save_as` writes `Other.kicad_sym` (a derived symbol with its
+parent, the same again with renamed copies, a flattened copy, a copy under a new name) and a copy in `Lib`;
+`pin_table` exports the pins of `74LS125` in millimetres and imports them back over the symbol, then appends a TSV pin
+to `D`.
+
+Decisions of round 2:
+
+- The stacked pin commands take the pins by identifier: `lib_pin.convert_stacked` with one pin stands for every pin at
+  its place, as a single selected pin does; the messages are KiCad's info bar errors. `ExplodeStackedPin` sorts with
+  `std::sort` and an order that is not transitive when numbers and texts mix; the port sorts as the short-list insertion
+  sort of GCC's and MSVC's standard libraries does (an element less than the first goes first). `ToLong` is 64 bits
+  (KiCad on Linux and macOS; a Windows `long` has 32).
+- `lib_symbol.save_as` is the dialog's OK: `new_library` and `new_name` are its fields (the name trimmed, spaces as
+  underscores, escaped), `flatten` its check box, and `conflicts` the answer to its confirmation: "overwrite", or
+  "rename" when parents conflict too. Without an answer a conflict refuses the command with KiCad's question. The
+  dialog's conflict check reads a flatten flag that the check box does not set (`flattenSymbol` is copied into
+  `PARAMS` before the dialog runs), so a flattened save into another library also asks about the parents' names, and
+  "rename" renames the flattened copy; the port keeps that. A library has no read-only state in Kelvin, so the
+  read-only refusal has no case. Each copy gets new item identifiers, as every Kelvin copy into a library does. Save As
+  and Save Copy As differ only in the symbol that the editor opens after the save, which is the app's part.
+- The pin table: `lib_symbol.pin_table` is the export of all pins (Export all pins, the default) in the pin order of
+  the symbol's sorted drawings, the same text for a file and for the clipboard. "Export only shown pins" depends on the
+  grid's filters and grouping, which are the app's. `lib_pin.import_table` is Import followed by the dialog's OK: the
+  replace default or append, then every pin of the symbol replaced by the table's pins. The error messages of the import
+  (KiCad shows them with OK and Cancel) refuse the command unless `ignore_errors` is set.
+- KiCad looks up a type, style or orientation name ignoring case and then sets the index of a search with case, which
+  is -1 for a name in another case (an invalid enum that the writer cannot write). The port takes the name found
+  ignoring case.
+- `AutoDecodeCSV` converts the text with the locale's code page (`ToStdString`) and each cell back from UTF-8; on
+  Windows a cell with non-ASCII text then comes back empty. The port reads UTF-8, as KiCad does on Linux and macOS.
+
 ## Remaining
 
-- Save Symbol As and Save Copy As (`saveSymbolCopyAs` with `SYMBOL_SAVE_AS_HANDLER`, `CheckSavingIntoOwnInheritance`,
-  `CheckForParentalChainConflicts`, the overwrite and rename strategies).
 - Bulk Edit Symbol Fields and Bulk Edit Related Symbol Fields (`DIALOG_LIB_FIELDS_TABLE` over `fields_data_model.cpp`).
-- Pin table operations (`DIALOG_LIB_EDIT_PIN_TABLE`: edits of many pins, CSV export and import, replace or append).
+- The pin table's grid (grouping by name, the unit, body style and selection filters, "Export only shown pins", the
+  pin count and duplicate summary): the app's part of the dialog, on `lib_pin.set` and the two table commands.
 - Export Symbols from the schematic to a library (`SCH_EDITOR_CONTROL::ExportSymbolsToLibrary`), Bulk Edit Symbol Library
   Links (`DIALOG_EDIT_SYMBOLS_LIBID`), Edit with Symbol Editor and Edit Library Symbol (a schematic symbol edited in the
   editor and saved back), Add Symbol to Schematic.

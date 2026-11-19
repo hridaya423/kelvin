@@ -12,8 +12,10 @@ and devices, the Ku/Kd extraction, the `<ref>.cache` files of the SPICE exporter
 sim rows of the ledger are set. Round 1 is done for all eight scopes.
 Round 2. Scope sch-edit: slice 5 (align to grid, tables, rule areas, images, sheet copies) reported at `4077b2f5`
 (gate numbers in `docs/progress/sch-edit.md`). Scope text-vars: slice 3 (cross references, pin functions, attribute
-tokens, template field names) reported at `1ead06fb` (gate numbers in `docs/progress/text-vars.md`).
-Scope in work: round 2, symbol-editor.
+tokens, template field names) reported at `1ead06fb` (gate numbers in `docs/progress/text-vars.md`). Scope
+symbol-editor: stacked pins, Save Symbol As, the pin table's export and import reported at `394711e3` (gate numbers in
+`docs/progress/symbol-editor.md`).
+Scope in work: round 2, sim (the `legacy_pot` placement of `Sim.Params`).
 
 
 ## Step 0: what each WIP commit held
@@ -33,13 +35,14 @@ Scope in work: round 2, symbol-editor.
 
 ## Next three steps
 
-1. Round 2, symbol-editor (in work): `lib_pin.convert_stacked` and `lib_pin.explode_stacked`
-   (`crates/engine/src/core/symbol_edit/stacked.rs`, ledger rows 127 and 128 of `03-actions-sch.md`), then
-   `lib_symbol.save_as` (`saveSymbolCopyAs`, rows 33 and 34), with new cases of `cargo xtask symbol-edit`; then the rest
-   of the Remaining list of `docs/progress/symbol-editor.md`.
+1. Round 2, sim (in work): `migrate_sim_model` places `Sim.Params` after the name field as
+   `SIM_MODEL::MigrateSimModel` does (sim_model.cpp lines 1831 to 1849: plus the width of `nameField.GetBoundingBox()`,
+   then plus or, for a right-justified name, minus the width and 1.25 times the height); then
+   `xtask plot-compare svg default qa/data/eeschema/spice_netlists/legacy_pot` and the other formats.
 2. Round 2, sch-edit slice 6: Draw Sheet from File and Import Sheet (`LoadSheetFromFile`), Copy as Text, repeat of
    sheets, tables and groups.
-3. Round 2, sim: `${OP:pin}` (the pins of a simulation model) and the `legacy_pot` plot task below.
+3. Round 2, symbol-editor: the Remaining list of `docs/progress/symbol-editor.md` (Export Symbols to a library,
+   library links, the library fields table, compare with the library), then the editor UI (order of 05:07).
 
 Orchestrator order of 04:37 on 2026-11-19 (drive C under 40 GB): when no cargo process of the lane runs, after each
 `dev-next` merge that changes `Cargo.lock`, and at the start of each slice, delete the stale workspace artifacts of
@@ -66,13 +69,12 @@ the difference that remains.
 
 ## Last report
 
-Round 2, scope text-vars, slice 3, gates at `1ead06fb` (`dev-next`, which holds the lane head `e0b8d7b8`). Cross
-references, pin functions, attribute tokens and template field names in the plot resolver (`sch/plot/xref.rs`,
-`resolve.rs`). `cargo xtask text-vars sch`: 433 files, 0 failed; 104,496 KiCad texts, 104,496 matched, 0 KiCad only,
-0 Kelvin only; 92 s. Tests at `e0b8d7b8`: 1,434 passed, 0 failed, 2 ignored (engine library 1,310); at `1ead06fb`:
-1,487 passed, 0 failed, 2 ignored (engine library 1,363). Ledger (rule 14): row "Text variables and expansion" of
-`13-core.md` stays partial (`${OP:pin}`, the other resolvers).
+Round 2, scope symbol-editor, gates at `394711e3`. `lib_pin.convert_stacked`, `lib_pin.explode_stacked`,
+`lib_symbol.save_as`, query `lib_symbol.pin_table`, `lib_pin.import_table`. `cargo xtask symbol-edit`: 9 cases, 12
+files equal, 0 different, 0 cases failed, 5 s. Tests: 1,492 passed, 0 failed, 2 ignored (engine library 1,368). Ledger
+(rule 14): rows 33, 34, 126, 127 and 128 of `03-actions-sch.md` done.
 
+Before it: round 2, scope text-vars, slice 3, gates at `1ead06fb` (numbers in `docs/progress/text-vars.md`).
 Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `docs/progress/sch-edit.md`).
 
 A stray empty file `D:/kelvin<TAB>mp` (a tab in its name) was made by a shell test; the removal check blocked its

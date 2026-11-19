@@ -1104,6 +1104,26 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         s.set_view(View::Schematic);
     }),
+    ("sheet-directive", |s| sheets::show_sheet_with(s, sheets::directive_label)),
+    ("sheet-directive-hidden", |s| {
+        sheets::show_sheet_with(s, sheets::directive_label);
+        s.run(Action::SchShowDirectiveLabels);
+    }),
+    ("sheet-alt-icons", |s| sheets::show_sheet_with(s, sheets::alternate_pins)),
+    ("sheet-alt-icons-off", |s| {
+        sheets::show_sheet_with(s, sheets::alternate_pins);
+        s.run(Action::SchShowPinAltIcons);
+    }),
+    ("sheet-exclusions", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::SchShowErcExclusions);
+        s.run(Action::RunErc);
+    }),
+    ("sheet-errors-hidden", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::SchShowErcErrors);
+        s.run(Action::RunErc);
+    }),
     ("sheet-view-palette", |s| {
         s.set_view(View::Schematic);
         s.run(Action::SchShowHiddenPins);

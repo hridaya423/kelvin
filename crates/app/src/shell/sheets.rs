@@ -6,7 +6,9 @@ use kelvin_engine::project::Project;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
-use kelvin_engine::sch::screen::Screen;
+use kelvin_engine::sch::label::LabelKind;
+use kelvin_engine::sch::lib_symbol::LibItem;
+use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_render::sch::{
@@ -15,7 +17,7 @@ use kelvin_render::sch::{
 };
 use kelvin_render::{Emphasis, Handle, Scene};
 
-use super::State;
+use super::{State, View};
 use super::keymap::Action;
 
 const FIT_PIXELS: f64 = 1400.0;
@@ -289,4 +291,29 @@ impl State {
         sheets.highlight(schematic, project, connection);
         self.rebuild_sheet();
     }
+}
+
+/// Shows the schematic at the first sheet whose screen holds an item that `wanted` accepts, for a snapshot scene.
+pub(super) fn show_sheet_with(s: &mut State, wanted: fn(&Screen, &SchItem) -> bool) {
+    s.set_view(View::Schematic);
+    let schematic = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref());
+    let found = schematic.and_then(|schematic| {
+        schematic.hierarchy.iter().position(|path| {
+            let screen = &schematic.screens[path.screen].screen;
+            screen.items.iter().any(|item| wanted(screen, item))
+        })
+    });
+    if let Some(index) = found {
+        s.go_to_sheet(index);
+    }
+}
+
+pub(super) fn directive_label(_: &Screen, item: &SchItem) -> bool {
+    matches!(item, SchItem::Label(label) if label.kind == LabelKind::Directive)
+}
+
+pub(super) fn alternate_pins(screen: &Screen, item: &SchItem) -> bool {
+    let SchItem::Symbol(symbol) = item else { return false };
+    let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name());
+    lib.is_some_and(|lib| lib.items.iter().any(|lib_item| matches!(lib_item, LibItem::Pin(pin) if !pin.alternates.is_empty())))
 }

@@ -28,8 +28,15 @@ sets `KELVIN_NGSPICE` to the ngspice console build.
   xtask at be305c81: `plot-compare <format> default qa/data/eeschema/spice_netlists/legacy_pot`: Equal 1 of 1 for svg,
   pdf, ps and dxf; over `qa/data/eeschema/spice_netlists`: svg 21 equal and 1 equal in pixels
   (`legacy_sources`, its bitmap) of 22, dxf 22 equal of 22.
-- Open, round 2: `${OP:pin}` of a symbol (text-vars) needs the pins of the symbol's model (`SIM_LIB_MGR::CreateModel`,
-  `SIM_MODEL::GetPins`).
+- Round 2 (2026-11-19 16:48): `${OP:pin}` of a symbol (`SCH_SYMBOL::ResolveTextVar`): `sch/operating_point.rs` parses the
+  token (`^OP(:[^.]*)?(.([0-9])?([a-zA-Z]*))?$`) and, for a pin, builds the symbol's model as
+  `SIM_LIB_MGR::CreateModel( ..., aResolve true, aDepth + 1 )` and walks `SIM_MODEL::GetPins`: a pin that names a model
+  pin by name or number, in any case, gives "--" (no results, `SCHEMATIC::GetOperatingPoint`); another gives "?". Both
+  resolvers use it (`sch/plot/resolve.rs`, `sch/connectivity/text_vars.rs`). Oracle: `kicad-cli sch export svg` on a
+  private copy of `npn_ce_amp` with a `Note` field (`D:/kelvin/oracle/text-vars/op-pin`): equal. Decisions: a model
+  library that cannot be read gives "?" (KiCad's `CreateModel` would let the exception go); the connectivity resolver
+  builds the model's fields at depth 0, not `aDepth + 1`; no simulation results exist in Kelvin, so a token never gives a
+  value.
 
 ## ngspice
 

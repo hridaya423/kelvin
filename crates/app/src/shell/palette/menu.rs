@@ -159,6 +159,7 @@ pub enum Pick {
     Run(Target),
     Grid(usize),
     Tree(crate::project_manager::files::TreePick),
+    Check(crate::shell::checks::CheckPick),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -273,6 +274,7 @@ fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
             s.ui.grid[view] = *i;
         }
         Pick::Tree(choice) => crate::project_manager::files::pick(s, choice),
+        Pick::Check(choice) => crate::shell::checks::pick(s, choice, tx),
     }
 }
 

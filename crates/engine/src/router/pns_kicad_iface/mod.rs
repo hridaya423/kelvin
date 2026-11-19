@@ -2,6 +2,7 @@
 
 mod commit;
 mod length;
+mod preview;
 mod rule_resolver;
 mod rules;
 mod sizes;
@@ -36,6 +37,7 @@ use super::pns_solid::Solid;
 use super::pns_topology_dp::TuningBoardItems;
 
 pub use commit::{BoardChange, BoardChanges, GeneratorChangeSet, GeneratorChanges};
+pub use preview::{Preview, PreviewItem, PreviewShape};
 pub use length::{length_board, length_calculation_item, tuning_board_items};
 pub use rule_resolver::PcbnewRuleResolver;
 pub use rules::{BoardRules, DummyKind, DummyUpdate, RuleItem, ToolItem};
@@ -124,6 +126,7 @@ pub struct KicadIface<'b> {
     size_choice: RefCell<SizeChoice>,
     changes: RefCell<BoardChanges>,
     generator: Option<RefCell<GeneratorChanges>>,
+    preview: RefCell<Preview>,
 }
 
 impl<'b> KicadIface<'b> {
@@ -158,6 +161,7 @@ impl<'b> KicadIface<'b> {
             size_choice: RefCell::new(SizeChoice::new(project, use_connected_track_width)),
             changes: RefCell::default(),
             generator: None,
+            preview: RefCell::default(),
         })
     }
 
@@ -299,13 +303,17 @@ impl RouterIface for KicadIface<'_> {
         PcbLayerId(self.get_board_layer_from_pns_layer(pns_layer)).is_copper()
     }
 
-    fn display_item(&self, _item: ItemRef<'_>, _clearance: i32, _edit: bool, _flags: i32) {}
+    fn display_item(&self, item: ItemRef<'_>, clearance: i32, edit: bool, flags: i32) {
+        self.record_display(item, clearance, edit, flags);
+    }
 
     fn display_path_line(&self, _line: &ShapeLineChain, _importance: i32) {}
 
     fn display_ratline(&self, _ratline: &ShapeLineChain, _net: NetHandle) {}
 
-    fn hide_item(&self, _item: ItemRef<'_>) {}
+    fn hide_item(&self, item: ItemRef<'_>) {
+        self.record_hide(item);
+    }
 
     fn commit(&self) {
         self.record_commit();
@@ -326,7 +334,9 @@ impl RouterIface for KicadIface<'_> {
         self.pns_stackup_height(first_layer, second_layer)
     }
 
-    fn erase_view(&self) {}
+    fn erase_view(&self) {
+        self.record_erase_view();
+    }
 
     fn get_net_code(&self, net: NetHandle) -> i32 {
         net_code(net)

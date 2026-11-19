@@ -2,9 +2,13 @@
 // eeschema/sch_sheet.cpp (SCH_SHEET::ResolveTextVar), eeschema/schematic.cpp (SCHEMATIC::ResolveTextVar),
 // common/title_block.cpp (TITLE_BLOCK::TextVarResolver) and common/project.cpp (PROJECT::TextVarResolver).
 
+use crate::sch::common::unescape_string;
 use crate::font::strings::{ExpandFlags, expand_text_vars, resolve_text_vars, restore_escaped_markers};
 use crate::sch::field::{Field, FieldId, FieldParent};
 use crate::sch::lib_symbol::LibSymbol;
+use crate::sch::erc::describe::current_sheet;
+use crate::sch::netlist::spice::symbol_model_input;
+use crate::sch::operating_point::{SimProject, operating_point_pin, shown_operating_point};
 use crate::sch::symbol::Symbol;
 use crate::sch::variants::Attribute;
 
@@ -88,9 +92,17 @@ impl<'a> Design<'a> {
         lib_symbol_text(lib, text, depth)
     }
 
-    /// `SCH_SYMBOL::ResolveTextVar` without operating points, cross-references, template field names and the pin
+    /// `SCH_SYMBOL::ResolveTextVar` without cross-references, template field names and the pin
     /// functions.
     pub(crate) fn resolve_symbol_var(&self, screen: usize, symbol: &Symbol, sheet: usize, token: &mut String, depth: i32) -> bool {
+        if let Some(pin) = operating_point_pin(token) {
+            let root_file = &self.schematic.screens[self.schematic.top_levels[0].screen].file;
+            let project = SimProject { dir: root_file.parent().filter(|dir| !dir.as_os_str().is_empty()), text_vars: &self.text_vars };
+            let current = current_sheet(self);
+            let resolve = |text: &str, depth: i32| self.symbol_text(screen, symbol, &unescape_string(text), current, depth);
+            *token = shown_operating_point(symbol, pin, || symbol_model_input(self, screen, symbol, sheet, current), Some(&resolve), depth, &project);
+            return true;
+        }
         for field in &symbol.fields {
             let name = field.display_name();
             if same_no_case(&field.text.text.replace(' ', ""), &format!("${{{name}}}")) {

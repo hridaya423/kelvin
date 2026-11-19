@@ -39,7 +39,7 @@ mod router_iface;
 
 pub use router_iface::RouterIface;
 
-const PNS_HEAD_TRACE: i32 = 1;
+pub(crate) const PNS_HEAD_TRACE: i32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RouterMode {

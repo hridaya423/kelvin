@@ -197,7 +197,7 @@ struct SolderMask<'r, 'a> {
 
 impl SolderMask<'_, '_> {
     fn bridge_rule() -> Option<ViolatingRule> {
-        Some(ViolatingRule { name: BRIDGE_RULE.to_string(), severity: Severity::Undefined })
+        Some(ViolatingRule { name: BRIDGE_RULE.to_string(), severity: Severity::Undefined, implicit: false })
     }
 
     fn add_item_to_rtrees(&mut self, item: ItemId, solder_mask: &mut [ShapePolySet; 2]) {

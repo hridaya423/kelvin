@@ -144,14 +144,13 @@ pub fn symbol_model_input<'s>(d: &Design, screen: usize, symbol: &'s Symbol, she
         })
         .collect();
     let (unit_pin_numbers, lib_pin_numbers) =
-        d.lib_symbol(screen, symbol).map_or((Vec::new(), Vec::new()), |lib| model_pin_numbers(d, symbol, lib, current_sheet));
+        d.lib_symbol(screen, symbol).map_or((Vec::new(), Vec::new()), |lib| model_pin_numbers(symbol, lib, d.unit_selection(symbol, current_sheet)));
     SymbolModelInput { fields, prefix: &symbol.prefix, unit_pin_numbers, lib_pin_numbers }
 }
 
-/// The pin numbers that `SIM_LIB_MGR::CreateModel` reads: `SCH_SYMBOL::GetPins( nullptr )` for the unit of
-/// `current_sheet`, and `GetAllLibPins()`.
-pub fn model_pin_numbers(d: &Design, symbol: &Symbol, lib: &LibSymbol, current_sheet: usize) -> (Vec<String>, Vec<String>) {
-    let unit = d.unit_selection(symbol, current_sheet);
+/// The pin numbers that `SIM_LIB_MGR::CreateModel` reads: `SCH_SYMBOL::GetPins( nullptr )` for `unit`, and
+/// `GetAllLibPins()`.
+pub fn model_pin_numbers(symbol: &Symbol, lib: &LibSymbol, unit: i32) -> (Vec<String>, Vec<String>) {
     let lib_pin_unit = |pin: &crate::sch::symbol::SymbolPin| match pin.lib_pin.and_then(|i| lib.items.get(i)) {
         Some(LibItem::Pin(lib_pin)) => lib_pin.unit,
         _ => 0,
@@ -361,7 +360,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
             }
         }
         let current_sheet = 0;
-        let (unit_pin_numbers, lib_pin_numbers) = model_pin_numbers(d, symbol, lib, current_sheet);
+        let (unit_pin_numbers, lib_pin_numbers) = model_pin_numbers(symbol, lib, d.unit_selection(symbol, current_sheet));
         let input = SymbolModelInput { fields, prefix: &symbol.prefix, unit_pin_numbers, lib_pin_numbers };
         let resolve = |text: &str, depth: i32| d.symbol_text(screen, symbol, &unescape_string(text), current_sheet, depth);
         let lib_model = self.lib_mgr.create_symbol_model(input, Some(&resolve), 0, &mut self.reporter)?;

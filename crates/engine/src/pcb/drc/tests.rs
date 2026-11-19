@@ -40,7 +40,7 @@ pub(super) fn run(drc: &mut DrcBoard) -> Vec<Violation> {
     drc.rebuild_connectivity();
     let board = drc.expr_board();
     let engine = drc.engine(&board);
-    run_tests(&engine, &board, &drc.state, RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false })
+    run_tests(&engine, &board, &drc.state, RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false }, None)
 }
 
 pub(super) fn ignore(drc: &mut DrcBoard, codes: &[DrcCode]) {

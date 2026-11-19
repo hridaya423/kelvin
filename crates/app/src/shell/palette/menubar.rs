@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/menubar_pcb_editor.cpp and eeschema/menubar.cpp, with EDA_BASE_FRAME::AddStandardHelpMenu.
+// Port of KiCad 10.0.8 pcbnew/menubar_pcb_editor.cpp, pcbnew/menubar_footprint_editor.cpp and eeschema/menubar.cpp, with EDA_BASE_FRAME::AddStandardHelpMenu.
 
 use kelvin_engine::action::find_action;
 use kelvin_render::pcb::HighContrastMode;
@@ -16,6 +16,7 @@ pub enum Item {
     Sep,
     Close,
     Language,
+    ViewAsPng,
 }
 
 use Item::*;
@@ -508,6 +509,132 @@ pub const SCHEMATIC: &[Menu] = &[
     HELP,
 ];
 
+/// `FOOTPRINT_EDIT_FRAME::doReCreateMenuBar`.
+pub const FOOTPRINT: &[Menu] = &[
+    Menu(
+        "File",
+        &[
+            A("common.Control.newLibrary"),
+            A("common.Control.addLibrary"),
+            A("pcbnew.ModuleEditor.newFootprint"),
+            A("pcbnew.ModuleEditor.createFootprint"),
+            A("pcbnew.EditorControl.EditLibFpInFpEditor"),
+            Sep,
+            A("common.Control.save"),
+            A("common.Control.saveAs"),
+            A("common.Control.revert"),
+            Sep,
+            S(
+                "Import",
+                &[L("pcbnew.ModuleEditor.importFootprint", "Footprint..."), L("pcbnew.InteractiveDrawing.placeImportedGraphics", "Graphics...")],
+            ),
+            S("Export", &[L("pcbnew.ModuleEditor.exportFootprint", "Footprint..."), ViewAsPng]),
+            Sep,
+            A("pcbnew.ModuleEditor.footprintProperties"),
+            Sep,
+            A("common.Control.print"),
+            Sep,
+            Close,
+        ],
+    ),
+    Menu(
+        "Edit",
+        &[
+            A("common.Interactive.undo"),
+            A("common.Interactive.redo"),
+            Sep,
+            A("common.Interactive.cut"),
+            A("common.Interactive.copy"),
+            A("common.Interactive.paste"),
+            A("common.Interactive.delete"),
+            A("common.Interactive.duplicate"),
+            Sep,
+            S("Select", &[A("common.Interactive.selectAll"), A("common.Interactive.unselectAll")]),
+            Sep,
+            A("pcbnew.GlobalEdit.editTextAndGraphics"),
+            A("pcbnew.ModuleEditor.padTable"),
+            A("pcbnew.PadTool.defaultPadProperties"),
+            A("pcbnew.PadTool.enumeratePads"),
+            A("common.Control.editGridOrigin"),
+        ],
+    ),
+    Menu(
+        "View",
+        &[
+            S("Panels", &[A("common.Control.showProperties"), A("common.Control.showLibraryTree"), A("pcbnew.Control.showLayersManager")]),
+            Sep,
+            A("common.Control.showFootprintBrowser"),
+            A("common.Control.show3DViewer"),
+            Sep,
+            A("common.Control.zoomInCenter"),
+            A("common.Control.zoomOutCenter"),
+            A("common.Control.zoomFitScreen"),
+            A("common.Control.zoomTool"),
+            A("common.Control.zoomRedraw"),
+            Sep,
+            S("Drawing Mode", &[A("pcbnew.Control.padDisplayMode"), A("pcbnew.Control.graphicOutlines"), A("pcbnew.Control.textOutlines")]),
+            S("Contrast Mode", &[A("common.Control.highContrastMode"), A("pcbnew.Control.layerAlphaDec"), A("pcbnew.Control.layerAlphaInc")]),
+            A("pcbnew.Control.flipBoard"),
+        ],
+    ),
+    Menu(
+        "Place",
+        &[
+            A("pcbnew.PadTool.placePad"),
+            A("pcbnew.InteractiveDrawing.ruleArea"),
+            Sep,
+            A("pcbnew.InteractiveDrawing.line"),
+            A("pcbnew.InteractiveDrawing.arc"),
+            A("pcbnew.InteractiveDrawing.rectangle"),
+            A("pcbnew.InteractiveDrawing.circle"),
+            A("pcbnew.InteractiveDrawing.graphicPolygon"),
+            A("pcbnew.InteractiveDrawing.bezier"),
+            A("pcbnew.InteractiveDrawing.placeReferenceImage"),
+            A("pcbnew.InteractiveDrawing.text"),
+            A("pcbnew.InteractiveDrawing.textbox"),
+            A("pcbnew.InteractiveDrawing.drawTable"),
+            A("pcbnew.InteractiveDrawing.placePoint"),
+            A("pcbnew.InteractiveDrawing.barcode"),
+            Sep,
+            A("pcbnew.InteractiveDrawing.orthogonalDimension"),
+            A("pcbnew.InteractiveDrawing.alignedDimension"),
+            A("pcbnew.InteractiveDrawing.centerDimension"),
+            A("pcbnew.InteractiveDrawing.radialDimension"),
+            A("pcbnew.InteractiveDrawing.leader"),
+            Sep,
+            A("pcbnew.InteractiveDrawing.setAnchor"),
+            A("common.Control.gridSetOrigin"),
+            Sep,
+            A("common.Control.gridResetOrigin"),
+        ],
+    ),
+    Menu(
+        "Inspect",
+        &[A("common.Interactive.measureTool"), Sep, A("pcbnew.ModuleEditor.checkFootprint"), Sep, A("common.Control.showDatasheet")],
+    ),
+    Menu(
+        "Tools",
+        &[
+            A("pcbnew.ModuleEditor.loadFootprintFromBoard"),
+            A("pcbnew.ModuleEditor.saveFootprintToBoard"),
+            Sep,
+            A("pcbnew.GlobalEdit.cleanupGraphics"),
+            A("pcbnew.ModuleEditor.repairFootprint"),
+        ],
+    ),
+    Menu(
+        "Preferences",
+        &[
+            A("common.SuiteControl.configurePaths"),
+            A("common.SuiteControl.showFootprintLibTable"),
+            A("common.SuiteControl.openPreferences"),
+            Sep,
+            Language,
+        ],
+    ),
+    HELP,
+];
+
 /// The items that the menu bars add with `ACTION_MENU::CHECK`, without the two zone modes that only the advanced setting
 /// `m_ExtraZoneDisplayModes` shows.
 const CHECKS: &[&str] = &[
@@ -519,6 +646,7 @@ const CHECKS: &[&str] = &[
     "3DViewer.Control.showLayersManager",
     "3DViewer.Control.toggleRaytacing",
     "common.Control.showProperties",
+    "common.Control.showLibraryTree",
     "common.Interactive.search",
     "pcbnew.Control.showLayersManager",
     "pcbnew.Control.showNetInspector",
@@ -624,7 +752,8 @@ pub fn bar(s: &State) -> &'static [Menu] {
     match s.ui.view {
         View::Schematic => SCHEMATIC,
         View::Board3d => VIEWER3D,
-        View::Board | View::Gerber | View::Footprint => BOARD,
+        View::Board | View::Gerber => BOARD,
+        View::Footprint => FOOTPRINT,
     }
 }
 
@@ -634,6 +763,7 @@ fn label_of(item: &Item) -> Option<(&'static str, &'static str)> {
         L(name, label) => Some((name, label)),
         Close => Some(("", "Close")),
         Language => Some(("", "Set Language")),
+        ViewAsPng => Some(("", "View as PNG...")),
         S(..) | Sep => None,
     }
 }
@@ -682,7 +812,7 @@ mod tests {
             match *item {
                 A(name) | L(name, _) => out.push(name),
                 S(_, sub) => names(sub, out),
-                Sep | Close | Language => {}
+                Sep | Close | Language | ViewAsPng => {}
             }
         }
     }
@@ -690,7 +820,7 @@ mod tests {
     #[test]
     fn every_check_item_is_on_a_menu_bar() {
         let mut all = Vec::new();
-        for bar in [BOARD, SCHEMATIC, VIEWER3D] {
+        for bar in [BOARD, SCHEMATIC, VIEWER3D, FOOTPRINT] {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
         }
         let missing: Vec<_> = CHECKS.iter().filter(|name| !all.contains(name)).collect();
@@ -699,7 +829,7 @@ mod tests {
 
     #[test]
     fn every_menu_item_is_a_kicad_action() {
-        for bar in [BOARD, SCHEMATIC, VIEWER3D] {
+        for bar in [BOARD, SCHEMATIC, VIEWER3D, FOOTPRINT] {
             let mut all = Vec::new();
             for menu in bar {
                 names(menu.1, &mut all);
@@ -712,6 +842,6 @@ mod tests {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
             all.len()
         };
-        assert_eq!((count(BOARD), count(SCHEMATIC)), (158, 126));
+        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT)), (158, 126, 83));
     }
 }

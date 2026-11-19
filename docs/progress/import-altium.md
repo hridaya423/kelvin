@@ -6,7 +6,7 @@ Brief: `docs/briefs/wave5.md`, section `import-altium`. Since 2026-11-18 a scope
 
 1. The compound file layer and the Altium Designer board (`.PcbDoc`). Gate numbers below.
 2. Circuit Studio, Circuit Maker, SolidWorks boards, and `--format auto` across them.
-3. Schematic (`.SchDoc`), libraries (`.SchLib`, `.PcbLib`, `.IntLib`).
+3. Footprint libraries (`.PcbLib`, `.IntLib`); done on the lane head. The schematic side (`.SchDoc`, `.SchLib`) is open.
 
 ## Gate
 
@@ -83,15 +83,23 @@ The scope is now part of lane interchange (`docs/progress/lane-interchange.md`).
 - Each plugin is `designer::load_board_with` and its own map of stream names. Circuit Studio and Circuit Maker leave `m_reporter` null (the `IO_BASE` default; `JobImport` never calls `SetReporter`), so `ALTIUM_PCB` drops their report messages: every `Report` call of `altium_pcb.cpp` checks for null. Their `wxLogError` messages still reach stderr. SolidWorks and Designer set the `WXLOG_REPORTER`. `AltiumPcb::has_reporter` carries the difference.
 - `rule_transformer.rs` drops `CONST_FLOAT` and `fValue`: the tokenizer never makes them. `iValue` is an `i32` (a Windows `long`); an overflow clamps as `wcstol` does.
 
+## Slice 3: the footprint libraries (2026-11-19)
+
+`cargo xtask import-compare altium` on the lane head: equal 12 of 12 (7 boards, 5 footprint libraries: board, report, stdout, stderr, exit code; each library through `kicad-cli fp upgrade`, 29 footprints: `Espressif ESP32-WROOM-32.PcbLib` 1, `GW_JTLMS1_CM.PcbLib` 1, `Tracks.v5.PcbLib` 13, `Tracks.v6.PcbLib` 13, the `.IntLib` 1). The gate reads the libraries of `qa/data/pcbnew/plugins/altium/pcblib/`. After the run `git -C D:/kelvin/ref/kicad status --short --ignored` printed nothing.
+
+- Files: `pcb_library.rs` (`ALTIUM_PCB::ParseFootprint`, with the region-pad fold and the jumpered-pad numbering) and, in `designer.rs`, `can_read_library`, `loadAltiumLibrary`, `FootprintEnumerate` and `FootprintLoad`. The plugin row is the first of `LIBRARY_PLUGINS` (registry order). `LibraryPlugin::footprint_load` takes the `WxLog` now, because `ParseFootprint` reports to the `WXLOG_REPORTER`; the conversion drains it after each load, as it does after the enumeration.
+- The earlier agent's uncommitted files (taken over from the stopped worktree, rule 18 of `lanes.md`): `pcb_library.rs` (new) and visibility changes in `pcb_board.rs`, `pcb_compound_file.rs`, `pcb_fold.rs`, `pcb_pads.rs`, `pcb_texts.rs`. I read `pcb_library.rs` against `altium_pcb.cpp` lines 954 to 1367 and found no difference; the whole changed set compiled at the first try. The two dead-code warnings of `pcb_board.rs` are gone: `ParseFootprint` calls `convert_component_body6_to_footprint_item` and `helper_fill_mechanical_layer_assignments`.
+- The corpus has no `.IntLib`. `xtask/fixtures/import/altium/Espressif.IntLib` (103 kB) is a hand-built compound file with one `PCBLib` stream: `0x02`, then the zlib-compressed `Espressif ESP32-WROOM-32.PcbLib` (the `DecodeIntLibStream` branch for compressed streams). Kelvin and kicad-cli write the same footprint from it. The branch for a stream with the header `0x00` is not exercised: it needs a fixture of 236 kB.
+- `test_altium_pcblib_import.cpp` (every footprint of 3 libraries against the `.pretty` reference; `CheckFootprint`) and `test_altium_custom_pad_issue23933.cpp` (pad 1 and 2 of `GW JTLMS1_CM` are single custom pads with the anchors named there) are not ported as tests: the gate compares the whole saved footprint with kicad-cli's, which includes every field that those tests check.
+- An exception of the plugin (`Footprint 'x' not found in 'path'`, `Component name not found`) goes to the job as the error of the conversion, which fails it without a message (`JobExportFpUpgrade` passes no reporter).
+
 ## Open
 
-- Slice 3: the footprint libraries `.PcbLib` and `.IntLib` (`PCB_IO_ALTIUM_DESIGNER::FootprintEnumerate`, `FootprintLoad`, `loadAltiumLibrary`, `ALTIUM_PCB::ParseFootprint`). The corpus has 4 `.PcbLib` files under `qa/data/pcbnew/plugins/altium/pcblib/`. The oracle is `kicad-cli fp upgrade <lib> --output <dir>`, which converts a non-KiCad library through `PCB_IO_MGR::ConvertLibrary`; the shared harness already compares footprint libraries (Eagle: 2). The QA tests `test_altium_pcblib_import.cpp` and `test_altium_custom_pad_issue23933.cpp` come with it.
-- The two dead-code warnings `DEFAULT_BOARD_THICKNESS_MM` and `convert_component_body6_to_footprint_item` (`pcb_board.rs`). Both are ported KiCad code that only `ParseFootprint` calls (`altium_pcb.cpp` line 1132), so they get their caller in slice 3. Removing them now would only re-add them then.
-- Slice 3: the schematic and its libraries (`.SchDoc`, `.SchLib`, `.IntLib`, `eeschema/sch_io/altium/`).
+- Slice 4: the schematic and its libraries (`.SchDoc`, `.SchLib`, `.IntLib`, `eeschema/sch_io/altium/`).
 - QA test `NetNamesTakeSchematicCase`: it needs the `.CSPcbDoc` (slice 2) and a schematic (slice 3).
 
 ## Parity rows
 
-- 08-formats.md, Altium Designer board `.PcbDoc` and library `.PcbLib`, `.IntLib`: partial (boards 7 of 7; libraries in slice 3).
+- 08-formats.md, Altium Designer board `.PcbDoc` and library `.PcbLib`, `.IntLib`: done (boards 7 of 7; libraries 5 of 5, see "Slice 3").
 - 08-formats.md, CircuitMaker `.CMPcbDoc`, CircuitStudio `.CSPcbDoc`, SolidWorks `.SWPcbDoc`; 14-unassigned.md, SolidWorks: done (slice 2). CircuitMaker and SolidWorks have no corpus board: their note says so.
-- 08-formats.md, Altium schematic `.SchDoc`, `.SchLib`, `.IntLib`: in progress (slice 3).
+- 08-formats.md, Altium schematic `.SchDoc`, `.SchLib`, `.IntLib`: in progress (slice 4).

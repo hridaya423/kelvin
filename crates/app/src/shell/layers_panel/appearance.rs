@@ -36,7 +36,7 @@ impl Default for Appearance {
         Appearance {
             tab: Tab::Layers,
             options_open: false,
-            hidden: HashSet::new(),
+            hidden: HashSet::from([LAYER_DRC_EXCLUSION]),
             opacity: Opacity::default(),
             high_contrast: HighContrastMode::Normal,
             flipped: false,

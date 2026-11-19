@@ -12,10 +12,13 @@ use crate::sch::common::KiidPath;
 use crate::sch::field::{Field, FieldId, SHEET_MANDATORY_FIELDS};
 use crate::sch::label::{Label, LabelKind, LabelShape};
 use crate::sch::lib_symbol::LibSymbol;
-use crate::sch::netlist::spice::convert_to_spice_markup;
+use crate::sch::netlist::spice::{convert_to_spice_markup, model_pin_numbers};
+use crate::sch::operating_point::{SimProject, operating_point_pin, shown_operating_point};
 use crate::sch::screen::{SchItem, TitleBlock};
 use crate::sch::sheet::Sheet;
 use crate::sch::symbol::Symbol;
+use crate::sim::lib_mgr::SymbolModelInput;
+use crate::sim::model::SimField;
 
 use super::PlotContext;
 use super::xref::Attribute;
@@ -60,21 +63,6 @@ const RESOLVE_TEXT_RECURSION_DEPTH: i32 = 6;
 
 fn has_text_vars(text: &str) -> bool {
     text.contains("${") || text.contains("@{")
-}
-
-/// The pin group of `^OP(:[^.]*)?(.([0-9])?([a-zA-Z]*))?$`, the operating point token of `SCH_SYMBOL::ResolveTextVar`;
-/// `None` when the token does not match. Without simulation results `SCHEMATIC::GetOperatingPoint` gives "--".
-fn operating_point_pin(token: &str) -> Option<&str> {
-    let rest = token.strip_prefix("OP")?;
-    let pin_end = if rest.starts_with(':') { rest.find('.').unwrap_or(rest.len()) } else { 0 };
-    let (pin, rest) = rest.split_at(pin_end);
-    let mut chars = rest.chars();
-    if chars.next().is_none() {
-        return Some(pin);
-    }
-    let rest = chars.as_str();
-    let rest = rest.strip_prefix(|c: char| c.is_ascii_digit()).unwrap_or(rest);
-    rest.chars().all(|c| c.is_ascii_alphabetic()).then_some(pin)
 }
 
 /// `^OP(.([0-9])?([a-zA-Z]*))?$`, the operating point token of `SCH_LABEL_BASE::ResolveTextVar`.
@@ -356,20 +344,49 @@ impl PlotContext<'_> {
         self.symbol_variant(symbol).map(|variant| variant.dnp).unwrap_or(symbol.dnp)
     }
 
+    /// The operating point token of `SCH_SYMBOL::ResolveTextVar`, whose pin group is `pin`.
+    fn symbol_operating_point(&self, symbol: &Symbol, pin: &str, depth: i32) -> String {
+        let dir = self.project.root_file.parent().filter(|dir| !dir.as_os_str().is_empty());
+        let project = SimProject { dir, text_vars: &self.project.text_vars };
+        let resolve = |text: &str, depth: i32| {
+            let resolver = |token: &mut String| self.resolve_symbol_token(symbol, token, depth + 1);
+            self.resolve_text(&unescape_string(text), &resolver, depth)
+        };
+        shown_operating_point(symbol, pin, || self.symbol_model_input(symbol, depth + 1), Some(&resolve), depth, &project)
+    }
+
+    /// The input of `SIM_LIB_MGR::CreateModel( aSheetPath, aSymbol, ... )` for the current sheet.
+    fn symbol_model_input<'s>(&self, symbol: &'s Symbol, depth: i32) -> SymbolModelInput<'s> {
+        let fields = symbol
+            .ordered_fields()
+            .into_iter()
+            .filter_map(|field| {
+                let name = field.display_name();
+                if field.id == FieldId::Reference {
+                    Some(SimField::new(&name, &self.symbol_ref(symbol, false)))
+                } else if field.id == FieldId::Value || name.starts_with("Sim.") {
+                    Some(SimField::new(&name, &self.field_shown_text(field, FieldOwner::Symbol(symbol), false, depth)))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let (unit_pin_numbers, lib_pin_numbers) = self
+            .lib_symbol(symbol)
+            .map_or((Vec::new(), Vec::new()), |lib| model_pin_numbers(symbol, lib, self.symbol_unit(symbol)));
+        SymbolModelInput { fields, prefix: &symbol.prefix, unit_pin_numbers, lib_pin_numbers }
+    }
+
     /// `SCH_SYMBOL::ResolveTextVar( aPath, token, aDepth )`.
     pub fn resolve_symbol_token(&self, symbol: &Symbol, token: &mut String, depth: i32) -> bool {
         self.resolve_symbol_token_in_variant(symbol, token, "", depth)
     }
 
     /// `SCH_SYMBOL::ResolveTextVar( aPath, token, aVariantName, aDepth )`; an empty `variant_name` is the current
-    /// variant. Of the operating points, only those of the whole symbol and of its power resolve: a pin's needs the
-    /// pins of the symbol's simulation model.
+    /// variant.
     pub(super) fn resolve_symbol_token_in_variant(&self, symbol: &Symbol, token: &mut String, variant_name: &str, depth: i32) -> bool {
         if let Some(pin) = operating_point_pin(token) {
-            if !(pin.is_empty() || pin.eq_ignore_ascii_case(":power")) {
-                return false;
-            }
-            *token = "--".to_string();
+            *token = self.symbol_operating_point(symbol, pin, depth);
             return true;
         }
         if token.contains(':') && self.resolve_cross_reference(token, depth + 1) {

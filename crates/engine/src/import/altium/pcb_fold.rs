@@ -90,7 +90,7 @@ fn altium_split_padstack_per_layer(pad: &mut Pad, board_copper: Lset) {
 }
 
 /// `altiumMakePadLayerCustom`.
-fn altium_make_pad_layer_custom(pad: &mut Pad, layer: PcbLayerId, max_error: i32) {
+pub(super) fn altium_make_pad_layer_custom(pad: &mut Pad, layer: PcbLayerId, max_error: i32) {
     let shape = pad.shape(layer);
     if shape == PadShape::Circle || shape == PadShape::Rectangle {
         let props = &mut pad.padstack.copper_layer_mut(layer).shape;
@@ -120,7 +120,7 @@ fn to_pad_frame(shape: &mut Shape, pad: &Pad, layer: PcbLayerId, max_error: i32)
 }
 
 /// `altiumSetFootprintStackup`.
-fn altium_set_footprint_stackup(footprint: &mut Footprint, drawn_copper: Lset, min_copper_layers: i32) {
+pub(super) fn altium_set_footprint_stackup(footprint: &mut Footprint, drawn_copper: Lset, min_copper_layers: i32) {
     if !drawn_copper.and(Lset::internal_cu()).any() {
         return;
     }

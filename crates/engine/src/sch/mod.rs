@@ -28,6 +28,7 @@ pub mod plot;
 mod lib_write;
 pub mod netlist;
 pub mod pin_numbers;
+pub mod operating_point;
 pub mod refdes_tracker;
 mod read;
 mod sch_read;

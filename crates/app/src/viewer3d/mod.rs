@@ -5,6 +5,7 @@
 // model layers) and 3d-viewer/3d_rendering/raytracing/shapes3D/bbox_3d_ray.cpp (BBOX_3D::Intersect): the 3D view of
 // the open board.
 
+pub mod appearance;
 mod gpu;
 mod stage;
 
@@ -18,8 +19,9 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::export::vrml::loaded_board;
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::model3d::cache::ModelCache;
-use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, FOLLOW_PLOT_SETTINGS, RANGE_SCALE_3D};
+use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, RANGE_SCALE_3D};
 use kelvin_engine::project::project_file::ProjectFile;
+use kelvin_engine::settings::color_settings::{ColorSettings, create_builtin_color_settings};
 use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use kelvin_render::model3d::camera::{CameraInterpolation, ProjectionType, TrackBall, View3dType};
 use kelvin_render::model3d::glm::{self, Vec3};
@@ -74,6 +76,13 @@ pub struct Viewer3d {
     pub cfg: Eda3dViewerSettings,
     /// The navigator of `RENDER_3D_OPENGL`, which keeps the colour of the last sphere clicked.
     pub gizmo: SpheresGizmo,
+    /// The colour theme that `SetLayerColors` changes; the build gives it to the adapter.
+    pub color_settings: ColorSettings,
+    /// The settings file is read when the view first shows, so that opening the app reads nothing.
+    settings_loaded: bool,
+    /// The name field of the appearance manager's `Save preset`, and whether its preset list is open.
+    pub preset_name: rune::TextEdit,
+    pub presets_open: bool,
 }
 
 impl Default for Viewer3d {
@@ -90,25 +99,26 @@ impl Default for Viewer3d {
             model_cache: None,
             cfg: viewer_settings(),
             gizmo: SpheresGizmo::default(),
+            color_settings: create_builtin_color_settings().remove(0).values,
+            settings_loaded: false,
+            preset_name: rune::TextEdit::new(""),
+            presets_open: false,
         }
     }
 }
 
-/// `EDA_3D_VIEWER_FRAME::LoadSettings` on the defaults of `EDA_3D_VIEWER_SETTINGS`: its preset is the legacy flag,
-/// which the frame turns into `FOLLOW_PLOT_SETTINGS` without the stackup colours.
+/// The settings before the user's file is read: the defaults of `EDA_3D_VIEWER_SETTINGS`, with the OpenGL renderer.
 fn viewer_settings() -> Eda3dViewerSettings {
-    let mut cfg = Eda3dViewerSettings::default();
-    cfg.use_stackup_colors = false;
-    cfg.current_layer_preset = FOLLOW_PLOT_SETTINGS.to_owned();
-    cfg
+    Eda3dViewerSettings::default()
 }
 
 /// `EDA_3D_VIEWER_FRAME::NewDisplay`: `BOARD_ADAPTER::InitSettings` and `RENDER_3D_OPENGL::reload`.
-fn build(board: Board, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
+fn build(board: Board, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
     let started = Instant::now();
     let (board, connectivity) = loaded_board(&board, project.as_ref());
     let board = Arc::new(board);
     let mut adapter = BoardAdapter::new(board.clone(), Arc::new(connectivity), dimension_shapes, cfg);
+    adapter.color_settings = colors;
     let visible = adapter.visible_layers();
     adapter.set_visible_layers(&visible);
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
@@ -255,6 +265,10 @@ impl State {
         if viewer.running.is_some() || !(force || viewer.stale) {
             return;
         }
+        if !viewer.settings_loaded {
+            viewer.cfg = appearance::load_settings();
+            viewer.settings_loaded = true;
+        }
         let Some(engine) = &self.engine else { return };
         let Some((path, board)) = engine.design().board.as_ref() else { return };
         let board_dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
@@ -263,7 +277,7 @@ impl State {
             viewer.model_cache = Some((board_dir, Arc::new(Mutex::new(cache))));
         }
         let cache = viewer.model_cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");
-        let (board, project, cfg) = (board.clone(), engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone());
+        let (board, project, cfg, colors) = (board.clone(), engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone(), viewer.color_settings.clone());
         let (send, result) = channel();
         let stage = Arc::new(AtomicU8::new(0));
         let waker = self.waker.clone();
@@ -271,7 +285,7 @@ impl State {
         std::thread::Builder::new()
             .name("kelvin-3d-view".into())
             .spawn(move || {
-                let _ = send.send(build(board, project, cfg, &cache, &reported));
+                let _ = send.send(build(board, project, cfg, colors, &cache, &reported));
                 if let Some(waker) = waker {
                     waker();
                 }
@@ -354,6 +368,10 @@ impl State {
             self.start_3d_build(true);
             return true;
         }
+        if action == Action::V3dShowLayersManager {
+            self.toggle_appearance_manager();
+            return true;
+        }
         if self.run_3d_display(action) {
             return true;
         }
@@ -421,6 +439,9 @@ impl State {
         }
         if action == Action::V3dToggleOrtho {
             return Some(self.viewer3d.camera.projection_type == ProjectionType::Ortho);
+        }
+        if action == Action::V3dShowLayersManager {
+            return Some(cfg.aui_show_layer_manager);
         }
         layer_shown(cfg, action)
     }

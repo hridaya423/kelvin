@@ -1,6 +1,6 @@
 # Lane interchange
 
-Brief: `docs/briefs/lane-interchange.md`. Branch `t3/interchange-lane-port`. Build directory `C:/kelvin-build/target-interchange`.
+Brief: `docs/briefs/lane-interchange.md`. Branch `t3/altium-footprint-import` (it took over `t3/interchange-lane-port` on 2026-11-19; the old branch stays as it was). Build directory `C:/kelvin-build/target-interchange`.
 
 Scopes, in round order: import-eagle, import-misc, import-altium, import-easyeda, import-cadstar-pads, ipc-api, vcs. Each scope keeps its own progress file `docs/progress/<scope>.md`.
 
@@ -29,15 +29,15 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 3, CADSTAR part C3: the schematic load (`CADSTAR_SCH_ARCHIVE_LOADER::Load` and `SCH_IO_CADSTAR_ARCHIVE::LoadSchematicFile`).
+Round 3, import-cadstar-pads: PADS (`pcbnew/pcb_io/pads/`, 10.8k lines of C++; then `eeschema/sch_io/pads/`, 6.5k). Altium slice 3 (the footprint libraries) is done: `import-compare altium` 12 of 12.
 
-Decision of 2026-11-19 06:20, by the orchestrator's note 2 (order by ledger weight): round 3 runs CADSTAR C3 first (it completes the XL row `08-formats` 55), then Altium slice 3 (`.PcbLib` and `.IntLib`, the rest of XL row 37), then PADS (XL), then import-eagle. The open Eagle items weigh less: the project import is M (row 49), and module instances have no corpus file. `create_new_project` of lane shell (`crates/engine/src/project/create.rs`) now exists, so the Eagle project import is no longer blocked.
+Order of the orchestrator at the stop of 2026-11-19: Altium slice 3, PADS, Eagle project import, the list of the 65 `api-compare` failures (it is written below, under "Earlier notes for the orchestrator"), the four vcs items.
 
 ## Next three steps
 
-1. Round 3, import-cadstar-pads: part C3, then a schematic gate on `qa/data/eeschema/io/cadstar` (private copies, rule 16), then row 55.
-2. Round 3, import-altium slice 3 (`.PcbLib`, `.IntLib`), which also gives the two dead-code warnings of `pcb_board.rs` their caller; then PADS.
-3. Round 3, import-eagle (project import through `create_new_project`); ipc-api waits for the typed item add and replace of lane `board`. vcs: lane shell calls `tree_entry` and `run_menu` now (`dev` `734b928a`); the four items of the orchestrator's message of 06:58 are in `docs/progress/vcs.md` ("Remaining") for the next vcs round.
+1. PADS board, slice A: the ASCII parser (`pads_parser.cpp`) and the plugin (`pcb_io_pads.cpp`), with `import-compare pads` on the corpus files of `qa/data/pcbnew/plugins/pads/`.
+2. import-eagle: the project import through `create_new_project` (`crates/engine/src/project/create.rs`).
+3. vcs: the four items of `docs/progress/vcs.md` ("Remaining"). ipc-api waits for the typed item add and replace of lane `board`.
 
 ## Orchestrator, 2026-11-19 01:12: what the next report must hold (answered in the report of 02:00, below)
 
@@ -47,7 +47,13 @@ Decision of 2026-11-19 06:20, by the orchestrator's note 2 (order by ledger weig
 - On dev-next, `Design::footprint_libraries` and `Design::symbol_libraries` are gone (use `design.library_manager`), and `DocId::Footprint(_)` is a new variant.
 - One line per slice reported between 21:00 and 01:12, with its head and gate numbers (the orchestrator's session was down and did not get them): import-eagle slice 2, import-misc slice 1, import-altium slice 1, import-easyeda slice 2 part 1, import-cadstar-pads slice 2 parts A to C1, ipc-api board queries, vcs slice 1, import-eagle project-import plan.
 
-## Note for the orchestrator
+## For the orchestrator
+
+- Need, for the lane that owns the schematic editor's File menu (shell or schematic): KiCad imports a non-KiCad schematic only from the editor (File > Import > Non-KiCad Schematic, `SCH_EDIT_FRAME::importFile`); `kicad-cli` has no schematic import. The engine entries are `import::cadstar::sch_load::load_schematic_file` (new) and `import::eagle::sch_io_eagle::load_schematic_file`. Each returns the schematic with the root page `<project>.kicad_sch`, the project library and its name; the CADSTAR one also returns the text variables and the bus aliases that `importFile` writes into the project file. This lane does not copy that menu code (rule 11).
+- Decision to check: row 55 of `08-formats.md` is set to done without an oracle for the schematic, because `kicad-cli` imports no CADSTAR schematic. The gate is the one of the Eagle schematic (re-saves through Kelvin and `kicad-cli`, archive counts), plus drawings judged by eye. The parts library part has the `sym upgrade` oracle.
+- The shared check `import_eagle::check_import` now writes the import's `.kicad_pro` beside each `kicad-cli sch upgrade` copy: KiCad writes the open project's name into the root page's instances, and without a project it writes `""`. `import-eagle sch` keeps 3 of 3.
+
+## Earlier notes for the orchestrator
 
 The 65 `api-compare` failures on `32f66a0b`, by item type (orchestrator's message of 06:14, note 1). Log: `D:/kelvin/tmp/api-compare-32f66a0b.log`. Each one is in the commit script: an UpdateItems or a delete-and-create, followed by a read back. The API's commit path stages `item.replace` and `item.add` with the item written as board text. The engine then parses that text, and the parse loses what a board file does not hold. In every case the writer and the parser do what KiCad's do: these are not writer or parser faults, and none is in this lane's code. The single fix is an engine add and replace from the typed item, the need of lane `board` (owner of `item.add` and `item.replace` in `core/commands.rs`). The API then calls it in place of the text, as KiCad adds or replaces the deserialized item.
 
@@ -68,7 +74,23 @@ Rule 16 check (orchestrator's message of 06:11), on `a998254a`: both direct call
 
 Two tool descriptions outside this lane lost their line continuations, as two vcs ones did (fixed here in `core/vcs.rs`): `item.set` in `crates/engine/src/core/commands.rs:118` and `item.properties` in `crates/engine/src/core/queries.rs:143` hold runs of 23 spaces inside the text. The MCP server sends them to agents as they are.
 
-## Last report
+## Reports
+
+Report of 2026-11-19 16:50 (first report of the agent that took over the lane; branch `t3/altium-footprint-import`, head `3e85ceae`; model `claude-sonnet-5-5`):
+
+- Takeover: `git merge --no-ff t3/interchange-lane-port` (head `2c1bf687`) merged clean (two docs files); `dev-next` `c235bd5f` merged clean (docs only).
+- The 7 uncommitted files of the old worktree (rule 18): `pcb_library.rs` (new, `ALTIUM_PCB::ParseFootprint`) and visibility changes in `pcb_board.rs`, `pcb_compound_file.rs`, `pcb_fold.rs`, `pcb_pads.rs`, `pcb_texts.rs`, plus `mod.rs`. All kept. I read `pcb_library.rs` against `altium_pcb.cpp` lines 954 to 1367: no difference. Together with `FootprintEnumerate`, `FootprintLoad` and `loadAltiumLibrary` (new in `designer.rs`) and a library row in `LIBRARY_PLUGINS`, it compiled at the first build and passed the gate. The old worktree is untouched.
+- import-altium slice 3 (the footprint libraries `.PcbLib` and `.IntLib`): `cargo xtask import-compare altium` equal 12 of 12 (7 boards, 5 footprint libraries, 29 footprints; the corpus has no `.IntLib`, so the fifth library is a hand-built `.IntLib` fixture, `xtask/fixtures/import/altium/Espressif.IntLib`). `git -C D:/kelvin/ref/kicad status --short --ignored` printed nothing afterwards. Shared edit: `LibraryPlugin::footprint_load` takes the `WxLog` (`import/common/pcbnew_jobs_handler.rs`; the four other rows ignore it). Parity: `08-formats.md` row 37 done.
+- Tests, before the fixture and the records (`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p kelvin-api -p xtask`, debug): 1,511 passed, 0 failed, 2 ignored, in 20 binaries (`kelvin-engine` lib 1,386 and 2 ignored; `kelvin-cli` lib 18; `kelvin` 1; `mcp` 1; `kelvin-api` 0; engine integration tests 101; `xtask` 5). `cargo check -j 4 -p kelvin-engine --all-targets`: no warning; the two dead-code warnings of `pcb_board.rs` are gone.
+- Next: PADS.
+
+Report of 2026-11-19 07:11 (one slice; `dev-next` `734b928a` merged, clean, Cargo.lock unchanged; head `9073faa0`):
+
+- import-cadstar-pads part C3 (the CADSTAR schematic load: `Load`, `LoadSchematicFile`, `loadSheets` to `loadDocumentationSymbols`), code `4283b21b`, gate `6254add0`, records `e3e09060`. New gate `cargo xtask import-cadstar sch` (`sch-pdf` also draws each import with `kicad-cli sch export pdf`): 2 pass, 3 refused with KiCad's message, 0 failed. The 3 refused are the corpus archive and the two C2 library archives, which have no `SHEETS` ("there is no root sheet"). The 2 passes are new hand-written archives: `c3.csa` (2 pages, items [3, 22, 1, 4] and [2, 5, 1, 4], 3 library symbols, bus alias `DATA`) and `c3multi.csa` (3 pages: two root sheets). Every page re-saves byte-identical in Kelvin and through `kicad-cli sch upgrade`, the project library through `sym upgrade`. Drawings judged by eye: `D:/kelvin/oracle/import-cadstar-sch/c3.csa/c3.kicad_sch.pdf`, `.../c3multi.csa/c3multi.kicad_sch.pdf`. `import-eagle sch` with the shared check: 3 of 3. After the runs, `git -C D:/kelvin/ref/kicad status --short --ignored` printed nothing.
+- Shared move inside the lane: the importer helpers that EasyEDA and CADSTAR both need (symbol from a library symbol, `SCH_SCREEN::Append` of a symbol, page size in mils, `FixupJunctionsAfterImport`) are in `import/common/sch_screen.rs`.
+- Parity: `08-formats.md` row 55 (CADSTAR schematic archive and parts library) done, with the C3 numbers in the note.
+- vcs: the four items of the orchestrator's message of 06:58 are in `docs/progress/vcs.md`, "Remaining", for the next vcs round.
+- `cargo check -j 4 -p kelvin-engine -p xtask --all-targets`: clean but for the two known dead-code warnings of `import/altium/pcb_board.rs`, which Altium slice 3 (next) calls. Tests on `9073faa0` (`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`): 1,507 passed, 0 failed, 2 ignored, in 19 binaries.
 
 Report of 2026-11-19, merged dev-next (`dev-next` `505e56e2` merged into the lane at `32f66a0b`; conflicts in `crates/app/src/shell/mod.rs`, `shell/icons.rs` and `docs/parity/05-actions-apps.md`, resolved by keeping both sides: lane shell's project-manager hooks beside the vcs save and poll hooks, `pub mod keymap` from dev-next, and dev-next's rows with this lane's three vcs rows):
 

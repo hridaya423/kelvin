@@ -10,7 +10,7 @@ Slice 1 is complete and merged with `dev-next` (merge 66443bb). Slice 2 is in pr
 2026-11-18): teardrops, length-tuning patterns, solder mask and paste, formatting, component classes, Board Editor
 Layers, Physical Stackup, Board Finish, Zone Hatch Offsets, Tuning Profiles, Custom Rules and the text, graphics and
 dimension part of Defaults are in the app. The zone part of Defaults and Embedded Files are not. Slice 3 (Schematic
-Setup pages) is in progress: Formatting, Annotation and Field Name Templates are in the app.
+Setup pages) is in progress: Formatting, Annotation, Field Name Templates and Pin Conflicts Map are in the app.
 
 ### Done
 
@@ -110,7 +110,16 @@ Setup pages) is in progress: Formatting, Annotation and Field Name Templates are
   `pic-schematic-setup-fieldnames.png`, `pic-schematic-setup-fieldnames-space.png`. Tests:
   `field_name_templates_drop_mandatory_and_empty_names_and_a_repeat_replaces_the_first`,
   `ok_asks_about_a_template_name_with_white_space_at_an_end`.
-- Next: Pin Conflicts Map, Bus Alias Definitions, BOM Presets, Embedded Files.
+- Pin Conflicts Map (`pin_map.set`, `core/setup/pin_map.rs`; app `setup/pin_map.rs`): the 11 x 11 lower triangle of
+  `erc.pin_map` (No Connection has its own check), KiCad's row labels and staircase column labels, and a press that
+  cycles no error, warning and error on the cell and its mirror (`changeErrorLevel`). An unconnected level shows as no
+  error, as `setDRCMatrixButtonState` leaves its picture. Judged: `pic-schematic-setup-pinmap.png`. Tests:
+  `pin_map_writes_both_cells_of_a_pair_and_refuses_a_map_of_the_wrong_shape`,
+  `a_pin_map_press_cycles_the_cell_and_its_mirror_and_reset_gives_kicads_map`, the no-change gate with the page.
+- Reset to Defaults: Schematic Setup has the footer button (`PAGED_DIALOG` with `aShowReset`); Board Setup has none.
+  The button names the page and is enabled on the `RESETTABLE_PANEL` pages, Annotation and Pin Conflicts Map; the page
+  takes the values that a new project's settings have.
+- Next: Bus Alias Definitions, BOM Presets, Embedded Files.
 
 ### Remaining
 
@@ -182,6 +191,12 @@ the tree without a `mod` line: they are slice 2 work, and they are wired in the 
   every copper layer an entry. The page is therefore not in the no-change test; its own test pins the behaviour. The
   app sends the page only when it changed, so an unchanged dialog writes nothing.
 - The import sheet lists KiCad's options in the order of `DIALOG_IMPORT_SETTINGS_BASE`, once each.
+- Pin Conflicts Map: KiCad writes each press into the ERC settings at once, and Cancel does not take it back. Kelvin
+  applies the page on OK with the other pages, as one undo step, and Cancel drops it.
+- Pin Conflicts Map import: KiCad's `ImportSettingsFrom` changes only the button pictures, so OK writes the old map and
+  the next press cycles from the old level. Kelvin puts the imported map on the page, and OK writes it.
+- Pin Conflicts Map: KiCad shows the meaning of a cell in a tooltip. The page has a legend under the map, and each cell
+  names its pair and level for assistive technology.
 - Annotation: the radio groups have no visible group labels. The section headers Units, Order and Numbering name
   them, as KiCad's static boxes do.
 - Tuning Profiles removes a grid row with a remove button on the row. KiCad removes the selected row with one button

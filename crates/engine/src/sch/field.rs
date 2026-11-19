@@ -1,4 +1,7 @@
-// Port of KiCad 10.0.8 eeschema/sch_field.cpp and common/template_fieldnames.cpp.
+// Port of KiCad 10.0.8 eeschema/sch_field.cpp, common/template_fieldnames.cpp and the drawing.field_names parameter
+// of eeschema/schematic_settings.cpp.
+
+use serde_json::Value;
 
 use super::common::EdaText;
 
@@ -176,4 +179,25 @@ pub fn is_netclass_label_field_name(name: &str) -> bool {
 
 pub fn next_field_ordinal(fields: &[Field]) -> i32 {
     fields.iter().map(|field| field.ordinal() + 1).fold(42, i32::max)
+}
+
+/// The `drawing.field_names` parameter: the templates of a JSON list, each with a name, `url`, and `visible`, as
+/// `TEMPLATES::AddTemplateFieldName` keeps them.
+pub fn template_field_names(json: Option<&Value>) -> Vec<(String, bool)> {
+    let mut templates: Vec<(String, bool)> = Vec::new();
+    for entry in json.and_then(Value::as_array).into_iter().flatten() {
+        let (Some(name), Some(_), Some(visible)) =
+            (entry.get("name").and_then(Value::as_str), entry.get("url").and_then(Value::as_bool), entry.get("visible").and_then(Value::as_bool))
+        else {
+            continue;
+        };
+        if MANDATORY_FIELDS.iter().any(|id| id.canonical_name().to_lowercase() == name.to_lowercase()) {
+            continue;
+        }
+        match templates.iter_mut().find(|(existing, _)| existing == name) {
+            Some(template) => template.1 = visible,
+            None => templates.push((name.to_string(), visible)),
+        }
+    }
+    templates
 }

@@ -193,7 +193,11 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
     let settings_dir = user_settings_dir();
     let (app_defaults, app_font) = eeschema_defaults(settings_dir.as_deref());
     let drawing = project.as_ref().map(|project| project.file.schematic_drawing()).unwrap_or_default();
-    let settings = SchematicSettings::new(&app_defaults, &drawing);
+    let mut settings = SchematicSettings::new(&app_defaults, &drawing);
+    if let Some(project) = &project {
+        let templates = crate::sch::field::template_field_names(project.file.get("schematic.drawing.field_names"));
+        settings.template_field_names = templates.into_iter().map(|(name, _)| name).collect();
+    }
 
     let mut text_vars: BTreeMap<String, String> = project.as_ref().map(|project| project.text_variables()).unwrap_or_default();
     for (name, value) in &job.base.var_overrides {

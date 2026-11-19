@@ -148,7 +148,7 @@ impl<'a> PlotContext<'a> {
     /// or by its identifier path, and `${ID:TOKEN}` of a sheet. Every symbol case resolves the token, to an error text
     /// when the symbol or its field is missing.
     pub(super) fn resolve_cross_reference(&self, token: &mut String, depth: i32) -> bool {
-        let (reference, remainder) = token.split_once(':').map_or((token.clone(), String::new()), |(a, b)| (a.to_string(), b.to_string()));
+        let Some((reference, remainder)) = token.split_once(':').map(|(a, b)| (a.to_string(), b.to_string())) else { return false };
         let path: Vec<Option<Kiid>> = reference.split('/').filter(|step| !step.is_empty()).map(Kiid::parse).collect();
         let found = path.last().copied().flatten().and_then(|uuid| self.resolve_item(uuid));
         let mut sheet = found.map(|(sheet, _)| sheet);

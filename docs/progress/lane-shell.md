@@ -52,6 +52,8 @@ On `999b39f8` (`dev-next` `0eed52e5` merged, with lanes output and views): engin
 
 On `abf80d10` (dialogs-sch slice 1; `dev-next` `6b9754c3` merged, conflicts in `keymap.rs` and `shell/mod.rs`, both sides kept): 1,581 passed, 0 failed, 2 ignored (engine 1,375 lib and 100 integration, app 84, render 2, cli 20). Gate 4: the eight pictures `D:/kelvin/snaps/dialogs-sch/s1-*.png`, judged (`docs/progress/dialogs-sch.md`).
 
+On `540c7841` (`kicad.Control.showCalculator` in `09bd5eee`; `dev-next` merged in `2028fa6a` with no conflict and no `Cargo.lock` change; the project tree's Git marks and Version Control menu and `theme::kit` in `540c7841`): 1,586 passed, 0 failed, 2 ignored (engine 1,377 lib and 100 integration, app 87, render 2, cli 20). `cargo check -p kelvin-app --all-targets`: clean but for the two known dead-code warnings of `import/altium/pcb_board.rs`. Gate 4, judged: `D:/kelvin/snaps/project-manager/calc-manager.png`, `calc-manager-calculator.png`, `vcs-manager-files.png`, `vcs-manager-vcs-menu.png`.
+
 ## Interface changes
 
 Lanes checks, board, schematic and views build their UIs on the shell (checks panel, tool loop, keymap, view registry, palette). A change of one of those interfaces is written here with its date.
@@ -59,13 +61,17 @@ Lanes checks, board, schematic and views build their UIs on the shell (checks pa
 - 2026-11-19, the dialog form (`crates/app/src/dialogs/mod.rs`, `shell/palette/form.rs`): `Dialog::args` takes `&Form` in place of the selected ids (`form.ids` holds them); `Dialog` has the new fields `apply`, `buttons`, `default`, `modeless`, `selection`, `load` and `closed` (`docs/progress/dialogs-sch.md`); `Form` has `document` and `page`; `form::enter` presses the default button; `form::sheet_of` gives the current sheet. `dialogs::remember` runs `Dialog::closed`. The palette key closes an open dialog through `dialogs::remember`. `State::engine_call` is `pub(crate)`.
 - 2026-11-19, the keymap: `Action` has `Annotate`, `IncrementAnnotations`, `FindAndReplace`, `FindNext` (F3) and `FindPrevious` (Shift+F3), schematic view.
 - 2026-11-19, `Sheets::page_order` and `State::focus_on_selection` (`EDA_DRAW_FRAME::FocusOnLocation`), for any tool that shows an item.
+- 2026-11-19, the palette search: a row of the current area replaces a row of every area (`Scope::Everywhere`) with the same name, so that one command shows once (test `a_row_of_the_area_replaces_a_row_of_every_area_with_the_same_name`).
+- 2026-11-19, the keymap: `Action::ManagerCalculator` (`kicad.Control.showCalculator`, Manager scope).
+- 2026-11-19, `theme::kit(&Colors) -> rune_kit::Kit` replaces `setup::rule_editor::kit`.
+- 2026-11-19, lane interchange's `vcs` module: `Info::prefix` (the project's folder in the repository); `tree_entry` reads the info without a copy; `MenuRow`, `MenuAction`, `tree_entry` and `run_menu` have no `#[allow(dead_code)]`. The context menu has `Pick::Tree(project_manager::files::TreePick)`, and `project_manager::files` is public.
 
 ## For the next merge of `dev-next`
 
 The orchestrator, 2026-11-19 06:14, from lane interchange (version control panel, on `dev-next`):
 
-1. The project tree calls `vcs::tree_entry` and `vcs::run_menu` for the status marks and KiCad's Version Control menu.
-2. The rune-kit `Kit` in `setup::rule_editor::kit` moves to `theme`, so that every lane uses one kit.
+1. Done in `540c7841`: the project tree calls `vcs::tree_entry` for the status marks and `vcs::run_menu` from KiCad's Version Control submenu (`docs/progress/project-manager.md`).
+2. Done in `540c7841`: `theme::kit` is the rune-kit `Kit` (the rule editor's, with Kelvin's type scale); the rule editor and the version control panel use it. Decision: the setup dialog keeps its own kit, which has rune-kit's type scale (13-point small text), because a change would alter its judged pages. The polish phase unifies them with a snapshot comparison.
 
 ## For the next palette work
 
@@ -73,6 +79,7 @@ The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a que
 
 ## Needs of other lanes
 
+- Lane interchange (2026-11-19), from the project tree's menu: the labels of `vcs::tree_entry` are not KiCad's ("Add project to version control" for "Add Project to Version Control...", "Other branch" for "Other..."); `Mark` has no Current, and KiCad marks a current file with a check; the menu has no "Disable Git Integration" row, and `git.enableGit` of the common settings is not read.
 - Lane schematic (2026-11-19): `common.Interactive.replaceAndFindNext` needs an engine command that replaces one match of the find, as `SCH_FIND_REPLACE_TOOL::ReplaceAndFindNext` does with `EDA_ITEM::Replace` on the found item (with the match's sheet path, for a reference). `schematic.replace_all` replaces every match. The Find and Replace dialog adds its Replace button when the command exists.
 
 ## Polish phase
@@ -81,6 +88,6 @@ The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a que
 
 ## Next three steps
 
-1. Report dialogs-sch slice 1 (head, test numbers, the snapshot list, the ledger rows), then wait for the orchestrator.
-2. project-manager: `kicad.Control.showCalculator` opens lane views' calculator from the project manager (row in `05-actions-apps.md`; the orchestrator gave it to this lane on 2026-11-19 04:08).
-3. The heaviest open rows of dialogs and panels: dialogs-sch slice 2 with the L rows (`dialog_symbol_properties`, `dialog_symbol_fields_table`, `dialog_plot_schematic`, `dialog_global_edit_text_and_graphics`, `dialog_bom`), then round 2 of setup-panels (Embedded Files, the zone part of Defaults, the Net Classes profile choice). Tell the orchestrator that row `dialog_sch_import_settings` (11-dialogs.md) has stream `import-eagle`.
+1. The editors' settings files: the app reads `eeschema.json` and `pcbnew.json` through the engine's `EeschemaSettings` and `PcbnewSettings` (KiCad's parameter names) at start, except in headless runs and tests, and writes them where KiCad saves them (`SaveSettings` when a frame closes, and the dialogs that keep their values there). The Annotate and Find dialogs then keep their values across sessions. A report follows.
+2. dialogs-sch slice 2, `dialog_symbol_properties`: the inspector first; the pin table, the alternate pins, the simulation model and the library link each get a place, recorded per function in `docs/progress/dialogs-sch.md`. A report follows.
+3. `dialog_symbol_fields_table`, then `dialog_plot_schematic` on the settings of step 1, each with a report. With the next palette work: the palette form runs a query with arguments and writes its result to a chosen file.

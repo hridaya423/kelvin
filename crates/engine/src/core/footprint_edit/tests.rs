@@ -182,3 +182,16 @@ fn checker_reports_shorting_pads_and_type_mismatch() {
     let codes: Vec<&str> = checked["markers"].as_array().unwrap().iter().map(|marker| marker["code"].as_str().unwrap()).collect();
     assert!(codes.contains(&"shorting_items"), "{checked}");
 }
+
+#[test]
+fn an_opened_footprint_is_not_modified_until_an_edit_and_saves_alone() {
+    let (mut engine, library) = project("modified");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let opened = doc(&engine, "Test:R");
+    assert!(!engine.modified().contains(&opened));
+    apply(&mut engine, "footprint_item.delete", json!({ "ids": [PAD_2] }));
+    assert!(engine.modified().contains(&opened));
+    assert_eq!(engine.save_footprint(opened).unwrap(), [library.join("R.kicad_mod")]);
+    assert!(!engine.modified().contains(&opened));
+    assert_eq!(read(&library.join("R.kicad_mod")).pads.len(), 1);
+}

@@ -1,6 +1,7 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
 mod export;
+mod import;
 mod plot;
 mod agent;
 mod attach;
@@ -783,6 +784,7 @@ impl State {
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
             Action::Plot => self.plot(),
+            Action::ImportNonKicadSchematic => self.import_non_kicad_schematic(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().filter_map(|i| sheets.groups.promote(i.uuid, sheets.entered)).collect(),
@@ -1583,6 +1585,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-fields-table-none", crate::fields_table::scenes::none),
     ("plot-schematic", plot::scenes::open),
     ("plot-schematic-current", plot::scenes::current),
+    ("import-non-kicad", import::scenes::open),
+    ("import-non-kicad-refused", import::scenes::refused),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-empty", export::scenes::empty),

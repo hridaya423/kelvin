@@ -37,6 +37,9 @@ const JOB: JobSpec = JobSpec {
     default_output: output_directory,
     notice,
     run,
+    opens: false,
+    verb: "Plot",
+    placeholder: "Path of the directory to write",
 };
 
 const SPEC: ExportSpec = ExportSpec {
@@ -77,10 +80,13 @@ fn output_directory(engine: &Engine) -> Option<String> {
     Some(root_file(engine)?.parent()?.to_string_lossy().into_owned())
 }
 
+pub(super) fn unsaved(engine: &Engine) -> bool {
+    engine.query("summary", &json!({})).ok().is_some_and(|summary| summary["documents"].as_array().is_some_and(|documents| documents.iter().any(|d| d["modified"].as_bool() == Some(true))))
+}
+
 /// The plot job reads the saved files; KiCad's dialog plots the schematic in memory.
 fn notice(engine: &Engine) -> Option<String> {
-    let modified = engine.query("summary", &json!({})).ok()?["documents"].as_array().is_some_and(|documents| documents.iter().any(|d| d["modified"].as_bool() == Some(true)));
-    modified.then(|| "Unsaved changes are not in the plot: save first.".to_owned())
+    unsaved(engine).then(|| "Unsaved changes are not in the plot: save first.".to_owned())
 }
 
 fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, Vec<String>), String> {

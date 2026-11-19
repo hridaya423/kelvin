@@ -432,3 +432,19 @@ fn issue22371_legacy_library() {
     })
     .expect("issue22371 loads");
 }
+
+#[test]
+fn the_dialog_run_marks_each_unannotated_symbol_and_the_cli_run_does_not() {
+    let unannotated = |run: fn(&mut Netlist, &ErcSettings) -> Vec<Marker>| {
+        with_netlist(&path("issue25086_unannotated_pins"), |netlist| {
+            let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
+            let markers = run(netlist, &settings);
+            Ok((markers.iter().filter(|m| m.item.code == ErcCode::Unannotated).count(), markers.len()))
+        })
+        .expect("issue25086_unannotated_pins loads")
+    };
+    let (cli_unannotated, cli_markers) = unannotated(super::run);
+    let (dialog_unannotated, dialog_markers) = unannotated(super::run_dialog);
+    assert_eq!((cli_unannotated, dialog_unannotated), (0, 4));
+    assert_eq!(dialog_markers, cli_markers + 4);
+}

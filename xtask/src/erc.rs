@@ -80,7 +80,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
     let work = oracle_root.join("erc-work").join("gate");
-    let masks = Masks::new(&work);
+    let masks = Masks::new(&oracle_root);
     let mut tally = Tally::default();
     let mut without_oracle = Vec::new();
     for design in super::corpus(&["kicad_sch"]) {
@@ -184,7 +184,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
 /// Whether Kelvin's report equals one of the `kicad-cli` runs that `erc-proof` kept for the file. Pointer order then
 /// chose the reported items, their count or their net names, and Kelvin took one of KiCad's own choices.
 fn equals_a_proof_run(oracle_root: &Path, name: &str, written: &BTreeMap<String, Vec<Key>>, stored: &HashSet<String>) -> bool {
-    let masks = Masks::new(&oracle_root.join("erc-work").join("proof"));
+    let masks = Masks::new(oracle_root);
     let keep = oracle_root.join("erc-work").join("pointer-proof").join(name.replace('/', "_"));
     let Ok(entries) = fs::read_dir(keep) else { return false };
     entries.flatten().any(|entry| {
@@ -317,9 +317,16 @@ struct Masks {
 const ORACLE_WORK: [&str; 2] = [r"D:\kelvin\oracle\work-erc-", "D:/kelvin/oracle/work-erc-"];
 
 impl Masks {
-    fn new(work: &Path) -> Masks {
-        let display = work.display().to_string();
-        Masks { kelvin_work: vec![display.replace('/', "\\"), display.replace('\\', "/")] }
+    /// The work directories of the gate, `erc-proof` and `erc-oracle`: a report names the copy it ran on.
+    fn new(oracle_root: &Path) -> Masks {
+        let kelvin_work = ["gate", "proof", "oracle"]
+            .iter()
+            .flat_map(|dir| {
+                let display = oracle_root.join("erc-work").join(dir).display().to_string();
+                [display.replace('/', "\\"), display.replace('\\', "/")]
+            })
+            .collect();
+        Masks { kelvin_work }
     }
 
     fn apply(&self, text: &str) -> String {
@@ -445,7 +452,7 @@ pub fn proof(args: &[&str]) -> ExitCode {
     let keep = oracle_root.join("erc-work").join("pointer-proof").join(name.replace('/', "_"));
     fs::create_dir_all(&keep).expect("create the proof directory");
     copy_project(&design, &work);
-    let masks = Masks::new(&work);
+    let masks = Masks::new(&oracle_root);
     let stored = stored_uuids(&work);
     let file = work.join(design.file_name().expect("a design file has a name"));
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");

@@ -134,23 +134,22 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1: cli-jobs slice. barcode is finished (`05154802`). The full `cli-jobs-compare` ran on the build of `43f77806`
-(logs `D:/kelvin/cli-jobs/full-*.txt`); its faults are fixed in `525fa57d`, and the failing filters run again on that
-build (`D:/kelvin/cli-jobs/r2-*.txt`, script `D:/kelvin/cli-jobs/run-filters.sh`).
+Round 1, after the report "merged dev-next" (head `91736241`, code tested at `9b518a94`). Then: the cli-jobs slice is
+reported with it (numbers in `cli-jobs.md`); next scope font-hinting, then plot-2.
 
 ## Next three steps
 
-1. cli-jobs: read `r2-*.txt`; fix what remains in the lane; record the numbers in `cli-jobs.md`, section "Numbers"; set
-   the parity rows (`12-programs` 143-176, `01-cli` 37, 39, 45, `08-formats` 19, 98-100); `git merge dev-next`; tests;
-   report.
-2. plot-2: `plot-compare` on `qa/data/eeschema` PDF, to check `2f20e792` (test_global_promotion intersheet defaults);
-   update `plot.md`.
+1. Apply `D:/kelvin/tmp/lane-tools/footprint-bbox-dedupe.patch` (`footprint_bbox.rs` uses `item_bbox::{table_bbox,
+   target_bbox}` of lane board, identical functions); build; `fab-export-compare ipc2581` and `odb` on the merged head
+   (the hull is now `None` for footprints with a text box, table, barcode or target); record in `fab-export.md`.
+2. plot-2: `plot-compare` on `qa/data/eeschema` PDF to check `2f20e792` (test_global_promotion); update `plot.md`.
 3. font-hinting report (numbers in `font-hinting.md`); plot-2 remainders (tree order, legacy SPICE field order, `/FitR`).
 
 ## Last report
 
-board-plot and fab-export slices, 2026-11-18: head `70aa5037` (tested), `dev-next` `ad61fa49` already merged.
-`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,209 passed, 0 failed. Gates:
-`docs/progress/board-plot.md` and `docs/progress/fab-export.md`, sections "Output lane, round 1".
+"merged dev-next", 2026-11-19: `dev-next` `9685d547` merged in `85499125` (fixes `9b518a94`), then `8ec3e9ef`
+(documents only) in `91736241`. `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on
+`9b518a94`: 1,327 passed, 0 failed, 2 ignored (engine library 1,205). With it the cli-jobs slice: `cli-jobs.md`,
+"Numbers".
 
-Earlier: plot-2 slice, head `bf000b86`, 1,209 tests passed on `8eb26653`.
+Earlier: board-plot and fab-export slices, head `70aa5037`, 1,209 tests passed; plot-2 slice, head `bf000b86`.

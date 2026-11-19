@@ -73,8 +73,8 @@ The drill map is left to fab-export.
 
 State after round 1 of lane `output` (see the section at the end for the numbers):
 
-- jetson-agx-thor-baseboard User_Eco1 and User_Eco2: Lato hinting (skrifa against FreeType 2.13.3), owned by
-  font-hinting; see `docs/progress/font-hinting.md`.
+- jetson-agx-thor-baseboard User_Eco1 and User_Eco2: solved on 2026-11-19 (patched skrifa, `vendor/skrifa`); see
+  `docs/progress/font-hinting.md`, "Lato: solved".
 - `--check-zones`: ported in round 1 (`ZONE_FILLER_TOOL::FillAllZones` through the zone filler of the board lane, then
   `BuildConnectivity`). Checked on one board only (below); no gate case runs it.
 - `todo!` where no corpus file shows the case: the hatching of a hatched shape in the contours and in
@@ -133,8 +133,8 @@ boards and 20 QA boards (`D:/kelvin/tmp/bp-all.txt`):
   (`FP_SVG_PRECISION` in `pcb_plotter.rs`).
 - Shape polygons: KiCad's parser appends the points to a chain that is already closed, so a closing point equal to the first
   one stays. PDF writes one segment per chain segment, so that point shows (CM5_MINIMA_3 and interf_u silk).
-- Outline-font hinting: font-hinting ported it (skrifa). The one residual is jetson's Lato, one 26.6 unit apart from
-  FreeType 2.13.3 (`docs/progress/font-hinting.md`).
+- Outline-font hinting: font-hinting ported it (skrifa). jetson's Lato was one 26.6 unit apart from FreeType 2.13.3;
+  the patched skrifa in `vendor/skrifa` closed it (`docs/progress/font-hinting.md`, "Lato: solved").
 
 ## Output lane, step 0 (2026-11-18)
 

@@ -2,11 +2,16 @@
 
 Stream `properties-2`, branch `t3/port-properties-2`. Brief: `docs/briefs/properties-2.md`.
 
-## State (slice 2)
+## State (lane checks, round 2)
 
-Incomplete getters and setters (`cargo xtask properties-check`, 375 registrations, 0 missing, 0 extra): 216 at the start, 26 after slice 1, 8 after slice 2.
+Incomplete getters and setters (`cargo xtask properties-check`, 375 registrations, 0 missing, 0 extra): 216 at the start, 26 after slice 1, 8 after slice 2, 7 now. Each of the 7 is listed under "Blocked by another stream".
 
-Gate numbers of slice 2: not recorded on the branch (the placeholder stayed). The checks lane runs `properties-check` and the sweep in its first properties-2 round and writes them here.
+Gate numbers of slice 2 were not recorded on the branch. The checks lane records them from round 2 on, in section "Gates".
+
+## Round 2 (lane checks): what changed
+
+- Barcode setters (`pcb/barcode.rs`, from `pcbnew/pcb_barcode.cpp`, commit `de09740d`): `SetBarcodeWidth` and `SetBarcodeHeight` keep a QR code, micro QR code, or Data Matrix square (`KeepSquare`); `SetMarginX` and `SetMarginY` clamp to 1 mm; `SetKind` and `SetErrorCorrection` store Q for H on a micro QR code; `SetOrientation` rotates about the barcode's own position by the difference (`Rotate`). One test each in `properties/tests.rs`. `AssembleBarcode` has no port of its own: the engine assembles the geometry when it is read (`pcb/barcode_geom.rs`).
+- `FOOTPRINT.Component Class` is complete. The getter is `GetComponentClassAsString`: the name of the combined class (`COMPONENT_CLASS_MANAGER::GetCombinedComponentClass`, names sorted by `wxString::Cmp` and joined with commas). The caller gives the combined class through `Cx::component_class` (`Surroundings::with_component_class`). Without it, the getter reads the footprint's static classes (`GetEffectiveStaticComponentClass`), which is what KiCad reads when the project has no assignment rule. `item.properties` gives it: `core/item_properties.rs` runs `combined_component_classes` on the board with the project's rules, as `BOARD::SynchronizeComponentClasses` does when the board editor opens a board, and skips the work when the project has no rule. `describe` takes the project file for this. The app's inspector (`crates/app/src/shell/props.rs`, lane shell) builds its own `Cx` and reads the static classes; to show the rule classes, it calls `Surroundings::with_component_class` with the name from `pcb::component_class::combined_component_classes`.
 
 ## Slice 2: what changed
 
@@ -29,12 +34,11 @@ Gate numbers of slice 2: not recorded on the branch (the placeholder stayed). Th
 - `SCH_LABEL_BASE.Shape`: setting the shape of one hierarchical label changes the same-text labels that have another shape (`qa/data/eeschema/netlists/video/graphic.kicad_sch` has `RD-` and `WR-` with two shapes). Known change.
 - `EDA_TEXT.Font`: counted with the render cache changes.
 
-## Blocked by another stream (7 became 5)
+## Blocked by another stream (7)
 
-- `BOARD_ITEM.Position X/Y`, `BOARD_ITEM.Locked` for `PCB_GROUP`: group members are board items (pcb-edit; `t3/pcb-edit-commands` is not on `dev-next` at the time of this file).
-- `FOOTPRINT.Layer`, `FOOTPRINT.Orientation`: the rotation and flip of the children (`pcb::footprint_flip` has the flip; pcb-edit has the rest and refuses these through `item.set` itself).
-- `FOOTPRINT.Component Class`: the board's component class rules.
-- `PCB_SHAPE` Number Box and Thermal Spoke Template: the pad entered by the footprint editor; they are never available outside the editor, so the setter has no caller in the engine.
+- `BOARD_ITEM.Position X/Y`, `BOARD_ITEM.Locked` for `PCB_GROUP`: group members are board items, which the group's setter cannot reach. Blocked by pcb-edit: `core/pcb_property.rs` owns the completions of partial setters. On `t3/pcb-edit-commands` (`6fab8af2`, not on `dev-next` at `ad61fa49`), `item.set` completes the group lock (`lock_item`, which locks the members too); the group position stays refused there (`completed` leaves out `PcbGroup`).
+- `FOOTPRINT.Layer`, `FOOTPRINT.Orientation`: the children turn and flip with the footprint. Blocked by pcb-edit: `complete` in `core/pcb_property.rs` does it with `pcb_transform::set_footprint_orientation` and `flip_item`, and `t3/pcb-edit-commands` (`6fab8af2`) wires it into `item.set`. The registry setters stay partial, because the transforms are in the core.
+- `PCB_SHAPE` Number Box and Thermal Spoke Template: the pad that the footprint editor has entered. They are never available outside the footprint editor, so no engine caller reaches the setter. Not blocked by a stream: the engine has no footprint editor.
 
 ## Done in slice 1
 

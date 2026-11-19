@@ -5,7 +5,8 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Values, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Values, no_close, no_load, title_key, unchanged};
+use crate::shell::palette::form::Form;
 
 const ITEM_WIDTHS: &str = "This is not possible for items like pads, which will still use the value below.";
 
@@ -37,6 +38,13 @@ pub static OUTSET: Dialog = Dialog {
     changed: unchanged,
     key: title_key,
     check,
+    apply: "OK",
+    buttons: &[],
+    default: None,
+    modeless: false,
+    selection: true,
+    load: no_load,
+    closed: no_close,
 };
 
 fn on(values: &Values, name: &str) -> bool {
@@ -57,9 +65,9 @@ fn check(values: &Values) -> Option<(&'static str, String)> {
     (width <= 0).then(|| ("width", "Line width must be a positive value.".to_owned()))
 }
 
-fn args(values: &Values, ids: &[String]) -> Values {
+fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();
-    args.insert("ids".into(), json!(ids));
+    args.insert("ids".into(), json!(form.ids));
     let mut copy = |from: &str, to: &str| {
         if let Some(value) = values.get(from) {
             args.insert(to.to_owned(), value.clone());

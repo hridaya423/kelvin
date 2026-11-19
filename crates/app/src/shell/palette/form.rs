@@ -46,6 +46,9 @@ pub struct Form {
     pub outcome: Outcome,
     pub dialog: Option<&'static Dialog>,
     pub ids: Vec<String>,
+    /// The schematic document and the page number of the sheet that the schematic view shows.
+    pub document: Option<String>,
+    pub page: Option<String>,
 }
 
 impl Field {
@@ -233,7 +236,7 @@ impl Form {
                 field
             })
             .collect();
-        Form { command, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: None, ids: Vec::new() }
+        Form { command, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: None, ids: Vec::new(), document: None, page: None }
     }
 
     /// The form of a KiCad dialog for the items that the view shows selected: each control holds KiCad's first value.
@@ -256,7 +259,8 @@ impl Form {
             })
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
-        Some(Form { command, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids })
+        let (document, page) = sheet_of(s);
+        Some(Form { command, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page })
     }
 
     /// The value of each field by name; an empty field gives its first value.
@@ -309,6 +313,12 @@ impl Form {
         self.fill(name, &trim_zeros(&format!("{value:.6}")));
     }
 
+    pub fn toggle(&mut self, name: &str, on: bool) {
+        if let Some(Input::Toggle(state)) = self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
+            *state = Some(on);
+        }
+    }
+
     pub fn choose(&mut self, name: &str, value: &str) {
         if let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) {
             let at = field.choices().iter().position(|c| c.as_str() == Some(value));
@@ -332,7 +342,7 @@ impl Form {
 
     pub fn call(&self) -> Call {
         let args: Map<String, Value> = match self.dialog {
-            Some(dialog) => (dialog.args)(&self.values(), &self.ids),
+            Some(dialog) => (dialog.args)(&self.values(), self),
             None => self.fields.iter().filter_map(|f| Some((f.def.name.to_owned(), f.value(self.units)?))).collect(),
         };
         Call { command: self.command.name.to_owned(), args: Value::Object(args) }
@@ -361,7 +371,7 @@ impl Form {
     }
 
     fn missing(&self) -> Vec<&'static str> {
-        self.fields.iter().filter(|f| f.def.required && f.value(self.units).is_none()).map(|f| f.def.name).collect()
+        self.fields.iter().filter(|f| f.def.required && f.value(self.units).is_none()).map(|f| f.label).collect()
     }
 }
 
@@ -376,6 +386,14 @@ fn current_document(s: &State) -> Option<String> {
         }
         (View::Board, _, _) if design.board.is_some() => Some(design.name(DocId::Board)),
         _ => None,
+    }
+}
+
+/// The schematic document and the page number of the sheet that the schematic view shows.
+pub fn sheet_of(s: &State) -> (Option<String>, Option<String>) {
+    match (s.ui.view, &s.sheets) {
+        (View::Schematic, Some(sheets)) => (current_document(s), Some(sheets.entries[sheets.current].page.clone())),
+        _ => (None, None),
     }
 }
 
@@ -417,6 +435,7 @@ pub fn check(s: &mut State) {
     };
 }
 
+/// Runs the form's call. A modal dialog closes first; a modeless one stays open and checks its values again.
 pub fn apply(s: &mut State) {
     check(s);
     let Some(form) = s.palette.form.as_ref() else { return };
@@ -425,11 +444,25 @@ pub fn apply(s: &mut State) {
     }
     let call = form.call();
     let target = super::Target::Engine(form.command.name);
-    crate::dialogs::remember(s);
-    s.palette.form = None;
-    s.ui.palette_open = false;
+    let modeless = form.dialog.is_some_and(|d| d.modeless);
+    if !modeless {
+        crate::dialogs::remember(s);
+        s.palette.form = None;
+        s.ui.palette_open = false;
+    }
     s.palette.remember(target);
     s.engine_call(call);
+    if modeless {
+        check(s);
+    }
+}
+
+/// Enter: the dialog's default button, else the button that runs the call.
+pub fn enter(s: &mut State) {
+    match s.palette.form.as_ref().and_then(|f| f.dialog).and_then(|d| Some(&d.buttons[d.default?])) {
+        Some(button) => (button.press)(s),
+        None => apply(s),
+    }
 }
 
 /// Escape: the form of a command goes back to the list; a dialog closes with the palette.
@@ -484,7 +517,7 @@ fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Co
         .on_input_key(|s: &mut State, ev, tx| match ev.key {
             Key::Enter => {
                 tx.instant();
-                apply(s);
+                enter(s);
                 true
             }
             Key::Escape => {
@@ -492,7 +525,7 @@ fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Co
                 close(s);
                 true
             }
-            _ => false,
+            _ => crate::dialogs::sch::find::on_key(s, ev, tx),
         });
     let edge = if field.error.is_some() { c.error } else { c.edge };
     row().key(format!("arg-box-{}", field.def.name))
@@ -639,19 +672,33 @@ fn footer(form: &Form, c: &Colors) -> El {
         Outcome::Failed(message) => (message.clone(), c.error),
     };
     let ready = matches!(form.outcome, Outcome::Preview(_));
-    row().h(space::CONTROL)
+    let bar = row().h(space::CONTROL)
         .px(12.0)
         .gap(12.0)
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-        .child(text(words).font(ty::LABEL).color(color).grow(1.0).min_w(0.0).max_lines(2))
-        .child(
+        .child(text(words).font(ty::LABEL).color(color).grow(1.0).min_w(0.0).max_lines(2));
+    let Some(dialog) = form.dialog else {
+        return bar.child(
             row().gap(6.0)
                 .items_center()
                 .opacity(if ready { 1.0 } else { 0.4 })
                 .child(caps(c, &["\u{21b5}".into()]))
                 .child(text("Apply").font(ty::LABEL).color(c.ink_muted)),
-        )
+        );
+    };
+    let enter_cap = || caps(c, &["\u{21b5}".into()]);
+    let others = dialog.buttons.iter().enumerate().map(|(i, b)| {
+        let press = b.press;
+        let primary = dialog.default == Some(i);
+        row().gap(6.0)
+            .items_center()
+            .children(primary.then(enter_cap))
+            .child(super::hotkeys::button(&format!("dialog-button-{i}"), b.label, primary, c).on_press(press))
+    });
+    let primary = dialog.default.is_none();
+    let run = super::hotkeys::button("dialog-apply", dialog.apply, primary, c).on_press(apply).opacity(if ready { 1.0 } else { 0.4 });
+    bar.children(others).child(row().gap(6.0).items_center().children(primary.then(enter_cap)).child(run))
 }
 
 /// The form; `room` is the height that its fields may take before they scroll.
@@ -683,7 +730,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         .on_key(|s: &mut State, ev, tx| match ev.key {
             Key::Enter => {
                 tx.instant();
-                apply(s);
+                enter(s);
                 true
             }
             Key::Escape => {
@@ -691,7 +738,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
                 close(s);
                 true
             }
-            _ => false,
+            _ => crate::dialogs::sch::find::on_key(s, ev, tx),
         })
 }
 

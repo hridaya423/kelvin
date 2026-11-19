@@ -181,6 +181,7 @@ pub struct State {
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: viewer3d::Viewer3d,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
+    pub find: crate::dialogs::sch::find::Tool,
     pub vcs: crate::vcs::Vcs,
 }
 
@@ -300,6 +301,7 @@ impl State {
             ds: None,
             viewer3d: viewer3d::Viewer3d::default(),
             rule_editor: None,
+            find: crate::dialogs::sch::find::Tool::default(),
             vcs: crate::vcs::Vcs::default(),
         }
     }
@@ -728,7 +730,7 @@ impl State {
         }
     }
 
-    fn engine_call(&mut self, call: Call) {
+    pub(crate) fn engine_call(&mut self, call: Call) {
         let Some(engine) = self.engine.as_mut() else { return };
         match engine.apply_batch(&[call]) {
             Ok(applied) if applied.diff.is_empty() => {}
@@ -791,6 +793,7 @@ impl State {
                 self.ui.palette_open = !self.ui.palette_open || a == Action::Find;
                 self.ui.query = TextEdit::new(if a == Action::Find { "@" } else { "" });
                 self.ui.palette_index = 0;
+                crate::dialogs::remember(self);
                 self.palette.form = None;
             }
             Action::TogglePanels => self.ui.panels = !self.ui.panels,
@@ -926,6 +929,11 @@ impl State {
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
+            Action::Annotate => crate::dialogs::open(self, &crate::dialogs::sch::ANNOTATE),
+            Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
+            Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
+            Action::FindNext => crate::dialogs::sch::find::next(self, false),
+            Action::FindPrevious => crate::dialogs::sch::find::next(self, true),
             Action::SchematicSetup => self.open_setup(crate::setup::Kind::Schematic),
             Action::DsInspector | Action::DsPreviewSettings | Action::DsNormalMode | Action::DsEditMode | Action::DsAppend => {}
             Action::ShowCalculator => {
@@ -1163,6 +1171,16 @@ fn select_footprints(s: &mut State, references: &[&str]) {
 /// A dialog of the board editor over U1 and U2 of the board, with text typed into its controls and its switches set.
 fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     select_footprints(s, &["U1", "U2"]);
+    fill_dialog(s, action, typed, switched);
+}
+
+/// A dialog of the schematic editor on the root sheet, with text typed into its controls and its switches set.
+fn sch_dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
+    s.set_view(View::Schematic);
+    fill_dialog(s, action, typed, switched);
+}
+
+fn fill_dialog(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     s.run(action);
     let Some(form) = s.palette.form.as_mut() else { return };
     for (name, text) in typed {
@@ -1223,6 +1241,20 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("create-array-error", |s| dialog_scene(s, Action::CreateArray, &[("nx", "five")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
+    ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
+    ("annotate-reset", |s| sch_dialog_scene(s, Action::Annotate, &[], &["options", "order"])),
+    ("annotate-error", |s| sch_dialog_scene(s, Action::Annotate, &[("start_number", "ten")], &[])),
+    ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
+    ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
+    ("find-replace", |s| sch_dialog_scene(s, Action::FindAndReplace, &[("find", "BAT43"), ("replace", "BAT54")], &[])),
+    ("find-replace-found", |s| {
+        sch_dialog_scene(s, Action::FindAndReplace, &[("find", "BAT43")], &[]);
+        palette::form::enter(s);
+    }),
+    ("find-replace-none", |s| {
+        sch_dialog_scene(s, Action::FindAndReplace, &[("find", "QQQ")], &[]);
+        palette::form::enter(s);
+    }),
     ("proposal", propose_move),
     ("collapsed", |s| {
         s.ui.hierarchy_open = false;

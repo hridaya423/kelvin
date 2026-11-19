@@ -5,7 +5,8 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Control, Dialog, Values, no_check, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::shell::palette::form::Form;
 
 const GRID: &str = "Grid Array Size";
 const SPACING: &str = "Items Spacing";
@@ -62,6 +63,13 @@ pub static CREATE_ARRAY: Dialog = Dialog {
     changed: unchanged,
     key: title_key,
     check: no_check,
+    apply: "OK",
+    buttons: &[],
+    default: None,
+    modeless: false,
+    selection: true,
+    load: no_load,
+    closed: no_close,
 };
 
 fn text<'a>(values: &'a Values, name: &str) -> &'a str {
@@ -83,7 +91,7 @@ fn shown(values: &Values, name: &str) -> bool {
 
 /// `TransferDataFromWindow` for the open tab; a full circle sends the angle 0, which spreads the items over the circle
 /// as `calculateCircularArrayProperties` does.
-fn args(values: &Values, ids: &[String]) -> Values {
+fn args(values: &Values, form: &Form) -> Values {
     let copy = |names: &[&str], args: &mut Values| {
         for name in names {
             if let Some(value) = values.get(*name) {
@@ -92,7 +100,7 @@ fn args(values: &Values, ids: &[String]) -> Values {
         }
     };
     let mut args = Values::new();
-    args.insert("ids".into(), json!(ids));
+    args.insert("ids".into(), json!(form.ids));
     args.insert("kind".into(), json!(text(values, "kind")));
     if circular(values) {
         let centre = [values.get("centre_x"), values.get("centre_y")].map(|v| v.cloned().unwrap_or(json!(0)));

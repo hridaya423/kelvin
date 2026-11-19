@@ -15,13 +15,12 @@ sets `KELVIN_NGSPICE` to the ngspice console build.
   `sim.update_tuner_value` (`UpdateTunerValue`, bfffc5d7 and its test commits), the multi-run tuner
   (`prepareMultiRunState`, `calculateMultiRunSteps`, the multi-run data of `updateTrace`, the multi-run cursor;
   99419e4b) with `kelvin sch sim --multi-run`.
-- Slice 3 (kibis): in work. Plan: `crates/engine/src/sim/kibis/` with `ibis_types.rs` (`ibis_parser.h` and the
-  `Check` functions of `ibis_parser.cpp`), `ibis_parser.rs` (`IbisParser`; raw pointers of the parser become indices
-  and an enum of the table being read), `kibis.rs` and the drivers (`kibis.cpp`; the Ku/Kd extraction runs ngspice
-  through `simulator/ngspice.rs`), then `sim/ibis.rs` (`SIM_MODEL_IBIS`, `SIM_LIBRARY_IBIS`) and the exporter writes the
-  `<ref>.cache` file that the netlist includes. Oracle: `kicad-cli sch export netlist --format spice` on a private copy
-  of `demos/simulation/ibis` with `KICAD_CACHE_HOME` set to a private folder keeps KiCad's `U1.cache` to `U6.cache`
-  (each export deletes the old `*.cache` files first). Tests: `qa/tests/spice/test_kibis.cpp` as a unit test.
+- Slice 3 (kibis): done. `crates/engine/src/sim/kibis/`: the IBIS types and checks (`ibis_types.rs`), `IbisParser`
+  (`ibis_parser.rs` with `ibis_parser/model.rs` and `ibis_parser/package.rs`), KIBIS (`mod.rs`), its waveforms
+  (`waveform.rs`), the driver and device writers and the Ku/Kd extraction through ngspice (`pin.rs`);
+  `SIM_LIBRARY_IBIS::ReadFile` and `SPICE_GENERATOR_IBIS::IbisDevice` in `sim/ibis.rs`; the SPICE exporter writes the
+  `<ref>.cache` file of each IBIS symbol and empties the cache directory first. `qa/tests/spice/test_kibis.cpp` is
+  `sim/kibis/tests.rs`.
 
 ## ngspice
 
@@ -32,26 +31,33 @@ models as KiCad and disables OSDI.
 
 ## Gate numbers
 
-`cargo run --release -p xtask -- sim-compare` (see `xtask/src/sim.rs`). Last full run at `526a8cfe` (lane
-`schematic`, branch `t3/schematic-lane-port`), exit 1 because of the two slice 3 cases:
+`cargo run --release -p xtask -- sim-compare` (see `xtask/src/sim.rs`). Last full run at `61b8d6fc` (lane
+`schematic`, branch `t3/schematic-lane-port`), exit 0:
 
 - KiCad QA simulation tests (`qa/tests/spice/test_netlist_exporter_spice.cpp`, `test_sim_regressions.cpp`, with
-  their tolerances): 18 passed (94 values), 1 failed. The failure is issue16223, an IBIS model (slice 3).
-  Cases that KiCad disables: 4 pass; chirp and instance_params fail (KiCad's own export fails on them,
-  `Sim.Pins field:1:1`), issue13112 fails.
+  their tolerances): 19 passed (96 values), 0 failed. Cases that KiCad disables: 4 pass; chirp and instance_params
+  fail (KiCad's own export fails on them, `Sim.Pins field:1:1`), issue13112 fails.
 - Export checks: 5 passed, 0 failed (RepeatedExportIsDeterministic x3, SharedSubcktModelKeepsItsName,
   FFTCommandNotBareInNetlist).
 - Corpus (every `spice_netlists` and `demos/simulation` project; KiCad's netlist from the netlist oracle and Kelvin's
-  netlist both run in ngspice, every vector of the current plot compared): 30 projects equal (469 vectors identical,
+  netlist both run in ngspice, every vector of the current plot compared): 31 projects equal (481 vectors identical,
   49 within 1e-9 relative, 16 within ngspice's `reltol` 1e-3 and `abstol` 1e-12, 6 that two runs of KiCad's own
-  netlist give differently), 1 different, 1 without a plot from either netlist (sources), 3 without a KiCad netlist
-  (chirp, instance_params, Q17ng: KiCad's export fails). The 1 different is ibis (slice 3). The 6 unrepeatable
-  vectors are `/itrnoise`, `/vtrnoise` and `v8#branch` of legacy_sources and v_i_sources (see Decisions).
-- Simulator on the project's workbook: 29 projects ran every tab, 3 failed (dual_subckt and legacy_pspice have no
-  simulation command and no workbook, as in KiCad; ibis needs kibis).
+  netlist give differently), 0 different, 1 without a plot from either netlist (sources), 3 without a KiCad netlist
+  (chirp, instance_params, Q17ng: KiCad's export fails). The 6 unrepeatable vectors are `/itrnoise`, `/vtrnoise` and
+  `v8#branch` of legacy_sources and v_i_sources (see Decisions).
+- Simulator on the project's workbook: 30 projects ran every tab, 2 failed (dual_subckt and legacy_pspice have no
+  simulation command and no workbook, as in KiCad).
 - Workbooks (13 `.wbk` files under `demos`): 13 saved as KiCad 10 saves them, 0 failed.
+- IBIS cache files: 18 equal to KiCad's byte for byte, 0 different (6 of `demos/simulation/ibis`, 6 of issue16223, 6
+  of the `ibis_v5_1` copy of the demo, whose two drivers with waveform pairs hold 5.5 MB and 1.1 MB of Ku/Kd values
+  that ngspice computes).
 
-`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` at merge `20c61a5`: 974 passed, 0 failed.
+`cargo xtask netlist-compare spice spicemodel` at `61b8d6fc`: spice equal 227, different 8, KiCad failed 6, Kelvin
+failed 0; spicemodel the same. The 8 differ only in the order of their lines (checked with sorted lines; the paths of
+3 differ only in the corpus root that the gate masks): the tree order of sim-models.md.
+
+`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` at `61b8d6fc`: 1,319 passed, 0 failed, 2
+ignored (engine library 1,200).
 
 ## Public API (`crates/engine/src/sim/simulator/`)
 
@@ -73,6 +79,15 @@ models as KiCad and disables OSDI.
   model fields, with undo. `sch/netlist/spice.rs` `symbol_model_input` is the model input that ERC and the command
   share.
 - CLI: `kelvin sch sim` (`crates/cli/src/cli/sim.rs`), dispatched before the kicad-cli table.
+
+IBIS (`crates/engine/src/sim/kibis/`, `crates/engine/src/sim/ibis.rs`):
+
+- `Kibis::new(file, reporter)`: the components, pins and models of an IBIS file; `get_component`, `get_model` give
+  indices. `KibisPin::write_spice_driver`, `write_spice_device`, `write_spice_diff_driver`, `write_spice_diff_device`
+  write the subcircuits; `KibisParameter` holds the corners and the `KibisWaveform`.
+- `IbisParser::new(reporter).parse_file(file) -> bool`, then `ibis_file`.
+- `sim::ibis::read_library` (an IBIS library: a device model per component), `sim::ibis::ibis_device` (the text of a
+  symbol's `<ref>.cache` file).
 
 ## Decisions
 
@@ -107,6 +122,32 @@ models as KiCad and disables OSDI.
 - The sim-compare gate runs KiCad's netlist a second time when a project differs, and counts apart each vector that
   differs between those two runs. ngspice-46 seeds TRNOISE from the clock whatever `setseed 1` and `.options seed=1`
   say (measured in `D:/kelvin/tmp/simtest`: two runs of one netlist differ); TRRANDOM repeats.
+- IBIS oracle: `kicad-cli sch export netlist --format spice` on a private copy of the schematic, its project and the
+  `.ibs` files beside it, in the copy's directory, with `KICAD_CACHE_HOME` set to a private folder; KiCad's cache files
+  are kept under `KELVIN_ORACLE/sim/ibis-cache/<schematic path without extension>` (made by sim-compare on first
+  use). KiCad's netlist runs on KiCad's cache files, Kelvin's on Kelvin's, and each Kelvin cache file must equal
+  KiCad's byte for byte. The corpus has IBIS ramps only, so sim-compare also exports a copy of the IBIS demo on
+  `qa/data/eeschema/ibis_v5_1.ibs` (`KELVIN_ORACLE/sim/ibis-writers`): drivers on a model with two waveform pairs (the
+  Ku/Kd extraction runs ngspice) and a device with a dynamic clamp submodel.
+- A QA schematic without a project file exports in its own directory: KiCad's QA fixture opens it in a new project
+  beside it, while Kelvin's loader, as `kicad-cli`, resolves its paths against the working directory (issue16223).
+- The IBIS parser turns each `std::out_of_range` that KiCad's `at()` and `substr` would throw into a failed parse
+  ("Error on line N"). A header file name shorter than 4 bytes is compared whole with the `.ibs` extension. Bytes
+  above 127 are not white space (`isspace` in the C locale). `stod` reads no hexadecimal floats.
+- A KIBIS writer that reads past a table where KiCad's `at()` throws returns the error "invalid vector subscript"
+  (MSVC's text), which the exporter reports; where KiCad reads past the end of an empty vector (`back()`), the value is
+  NaN.
+- The IBIS library keeps no KIBIS and no differential pin list: only the model dialog reads them (`ChangePin`,
+  `isPinDiff`). KiCad's `KIBIS()` default constructor, and so the QA case `Null`, are not ported.
+- `KIBIS_PARAMETER::m_Ccomp` and `m_accuracy` keep their defaults (`TYP`, `LEVEL_2`) in all of KiCad, so they are not
+  fields. A pin keeps no Ku and Kd between two writes; KiCad's would keep them for a driver without a waveform written
+  after one with a waveform, which no caller does.
+- The Ku/Kd extraction runs the netlist of `getKuKdTwoWaveforms` (or one waveform) in the ngspice console with
+  `Ngspice::run`; the netlist's own control block writes the ASCII raw file into the cache directory, as KiCad's.
+  Without ngspice the writer returns KiCad's "Could not create simulator instance". KiCad on Windows leaves
+  `temp_output.spice` in the cache directory (its stream is still open when it removes the file); Kelvin removes it.
+- The exporter empties the `*.cache` files of the cache directory itself (KiCad's `wxDir::GetAllFiles` also visits
+  subdirectories, which the cache directory does not have).
 
 ## KiCad bugs kept
 
@@ -121,13 +162,23 @@ models as KiCad and disables OSDI.
 - A multi-run trace takes the x values of the first step that gave the trace data, drops each step whose x axis has
   another point count (a transient analysis with adaptive steps can drop runs), and labels the runs it keeps with the
   steps of their index, so a dropped step shifts the labels.
+- `IbisDevice` builds its KIBIS without a reporter, so the messages of the pin and the model go nowhere; only the
+  waveform's checks reach the netlist reporter.
+- `SetCornerFromString` compares with `MIN` and `MAX`, while the corner parameters hold `min` and `max`: every corner
+  is typical.
+- `writeSpiceDevice` replaces its destination, so a differential device file holds only its `_N` half and the
+  trailer.
+- The bit sequences of the stuck-high and stuck-low waveforms are empty; a PRBS ignores its delay; the PRBS ramp check
+  compares the typical corner three times; `dvdtTypMinMax::Check` checks the minimum twice and never the maximum.
+- `TrimWaveform` returns an empty waveform for a waveform of two points. `KIBIS_FILE::Init` does not copy the source.
+- `KIBIS_MODEL` stops reading added submodels at the first one that is not a static dynamic clamp.
+- The pullup-only branch of `getKuKdTwoWaveforms` names `VmeasIout`, `VmeasPC`, `VmeasGC` and `VmeasPU`, which its
+  netlist does not define.
 
 ## Remaining
 
-- Slice 3: `eeschema/sim/kibis/` (ibis_parser.cpp, kibis.cpp), `qa/tests/spice/test_kibis.cpp`, issue16223,
-  `demos/simulation/ibis`.
-- issue16223 also needs the project directory of a schematic without a project file: KiCad's QA fixture loads a
-  project next to the schematic; `kicad-cli` resolves the library relative to the working directory and fails.
+- The GUI rows (app stream). The model dialog's IBIS paths (`SIM_MODEL_IBIS::ChangePin`,
+  `SIM_LIBRARY_IBIS::isPinDiff`) wait for that dialog.
 
 ## Parity rows (stream `sim`)
 
@@ -142,7 +193,7 @@ Open until the slice that owns them reports; the GUI rows stay open for the app 
 | Simulator: Tuner and probe tools | partial | tuner commands, `sim.update_tuner_value` (test `a_tuned_value_is_written_into_the_model_fields`), multi-run (test `a_multi_run_runs_each_step_and_combines_the_runs`); the slider and the probe are GUI |
 | Simulator: settings and preferences | partial | `model_mode`, `workbook_filename` read; preferences are GUI |
 | Simulator workbook `.wbk` and legacy workbook | done | workbook gate (13 files), legacy unit test |
-| IBIS model `.ibs` parser | open | slice 3 |
+| IBIS model `.ibs` parser | done | test_kibis (4 cases), sim-compare IBIS cache files equal to KiCad's |
 | Run Simulation, New Analysis Tab, Edit Analysis Tab, Show SPICE Netlist | done (headless) | `kelvin sch sim`, `sim.run` (netlist field) |
 | Open Workbook, Save Workbook, Save Workbook As | done (headless) | `Workbook::load`, `Workbook::save`, query `sim.workbook`; workbook gate 13 of 13 |
 | Export Current Plot as CSV | done (headless) | `kelvin sch sim --signal` |

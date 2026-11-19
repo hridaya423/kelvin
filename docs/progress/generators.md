@@ -110,6 +110,13 @@ The time is the cost of a new `ToolBase` (a copy of the board and its rules, and
 
 One-Air-Max, pattern `d5087ea6` (/USB_D-), with the details of the built binary: the rebuild tunes to 39.223383 mm, too long, so it leaves a straight line; the file has 25 meander members and 38.2213 mm, tuned. By hand from the file's tracks: the file's length is the path from the pad of C72 to the via fork, 34.032 mm straight plus 4.189 mm of meanders (38.221 mm). KiCad 10's `walkTuningPath` continues through in-line pads and via forks (KiCad's QA test `test_pns_tuning_path_through_pad.cpp`: the old code "stopped at TP2"), so its path also holds the R62 to C72 part (1.805 mm) and the longer USB branch (2.320 mm): 38.157 mm of tracks. Kelvin's 39.223 mm is 1.066 mm more than that; the via's height through the 1.2 mm stackup and the clipping in the end pads and the via are the open terms. Open: whether KiCad 10 gives the same 39.223 mm.
 
+Other differences examined with the details of the built binary (`KELVIN_REF=D:/kelvin/ref C:/kelvin-build/target-board/release/xtask.exe generators-compare <part of the path>`):
+
+- issue23550 `431db857` (skew): `last_netname` is `/V_N` in the file, but every track under its base line is on `/Va_N`; the net was renamed after the tuning, and the rebuild names `/Va_N`. A stale file value, not a port difference. The rebuilt skew is -16 nm.
+- issue23550 `8cde7d14`: the file's origin (123.634999, 62.256865) and end lie about 250 mm from its base lines (345.634999, 185.150615 to 183.95). The rebuild moves the ends and leaves a straight line (members 6 to 1). The file itself is not consistent.
+- issue22536, all 4 patterns: the rebuild tunes to 76.2 mm, as the file. The target range differs: the rule gives 2,997 to 3,003 mil, and KiCad 10's `SetTargetLength( MINOPTMAX )` keeps that range, where the KiCad 9 file holds 76.1746 to 76.2254 mm. The delay target differs because KiCad 10's `EditStart` resets it. Three patterns have other meanders with the same member count.
+- issue18045 `a715d456` (skew, KiCad 8 file): the rebuild measures a skew of 1.012 mm, too long, and leaves the line straight; the file holds 0 mm with 23 members. The board is the fixture of KiCad's issue 18045, "Length tuner disagrees with DRC due to track-width change" (KiCad 10's QA test `drc/test_drc_tuner_agreement.cpp`). Not yet traced.
+
 ## Remains
 
 1. The rebuild differences of the gate: jetson 150 of 167 patterns, CM5 5 of 15, One-Air-Max 1 of 2. Next: One-Air-Max (0.4 s a run), then CM5, then jetson. All three are files of KiCad 9, so a difference can come from KiCad 9's router as well as from the port.

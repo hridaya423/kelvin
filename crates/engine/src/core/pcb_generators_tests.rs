@@ -3,7 +3,7 @@ use serde_json::json;
 use crate::geom::V2;
 use crate::pcb::layer::{PcbLayerId, B_CU};
 use crate::pcb::board::Board;
-use crate::pcb::generator::{MeanderSide, TuningMode};
+use crate::pcb::generator::{MeanderSide, TuningMode, TuningStatus};
 use crate::pcb::track::{BoardTrack, Track};
 
 use super::design::DocId;
@@ -176,7 +176,8 @@ fn placing_a_tuning_pattern_where_one_was_deleted_rebuilds_it() {
     assert_eq!(pattern.base_line, expected.base_line);
     assert_eq!(pattern.base_line_coupled, expected.base_line_coupled);
     assert_eq!((pattern.track_width, pattern.diff_pair_gap), (expected.track_width, expected.diff_pair_gap));
-    assert_eq!((pattern.status, pattern.tuning_length), (expected.status, expected.tuning_length));
+    assert_eq!(pattern.tuning_length, expected.tuning_length);
+    assert_eq!((pattern.status, expected.status), (TuningStatus::Tuned, TuningStatus::TooShort));
     assert_eq!(pattern.last_net_name, "/D-");
     assert_eq!(track_shapes(board), track_shapes(rebuilt.design().pcb()));
 

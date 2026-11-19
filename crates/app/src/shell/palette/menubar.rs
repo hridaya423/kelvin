@@ -624,7 +624,7 @@ pub fn bar(s: &State) -> &'static [Menu] {
     match s.ui.view {
         View::Schematic => SCHEMATIC,
         View::Board3d => VIEWER3D,
-        View::Board | View::Gerber => BOARD,
+        View::Board | View::Gerber | View::Footprint => BOARD,
     }
 }
 

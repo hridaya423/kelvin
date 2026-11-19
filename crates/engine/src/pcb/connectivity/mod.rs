@@ -20,11 +20,11 @@ use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::{Item, ItemRef};
 use crate::pcb::item::{PCB_ARC_T, PCB_PAD_T, PCB_TRACE_T, PCB_VIA_T};
 use crate::pcb::layer::*;
-use crate::pcb::pad::{PadAttrib, ZoneLayerOverride};
+use crate::pcb::pad::{Pad, PadAttrib, ZoneLayerOverride};
 use crate::pcb::padstack::{DrillShape, PadShape, UnconnectedLayerMode};
 
 use algo::{ClusterSearchMode, ConnectivityAlgo, IsolatedIslands};
-use items::ItemId;
+use items::{CnCluster, ItemId};
 use ratsnest::RnNet;
 
 /// A ratsnest edge (`CN_EDGE`) whose two anchors are clean: the parents of the anchors, and the anchors' positions.
@@ -73,6 +73,56 @@ pub(crate) fn is_front_board_tech(layer: PcbLayerId) -> bool {
 
 pub(crate) fn is_back_board_tech(layer: PcbLayerId) -> bool {
     [B_SILKS, B_MASK, B_ADHES, B_PASTE].contains(&layer)
+}
+
+/// `PAD::FlashLayer( aLayer, false )`. `is_connected` answers `CONNECTIVITY_DATA::IsConnectedOnLayer` for the pad;
+/// a pad outside the connectivity, such as a copy of a footprint, answers `false`.
+pub fn pad_flash_layer(pad: &Pad, layer: PcbLayerId, is_connected: impl FnOnce(PcbLayerId) -> bool) -> bool {
+    if layer == UNDEFINED_LAYER {
+        return true;
+    }
+    if !pad.is_on_layer(layer) {
+        return false;
+    }
+    let ps = &pad.padstack;
+    let shape = &ps.copper_layer(layer).shape;
+    if pad.attribute == PadAttrib::Npth && layer.is_copper() {
+        if shape.shape == PadShape::Circle && ps.drill.shape == DrillShape::Circle {
+            if shape.offset == V2::default() && ps.drill.size.x >= shape.size.x {
+                return false;
+            }
+        } else if shape.shape == PadShape::Oval
+            && ps.drill.shape == DrillShape::Oblong
+            && shape.offset == V2::default()
+            && ps.drill.size.x >= shape.size.x
+            && ps.drill.size.y >= shape.size.y
+        {
+            return false;
+        }
+    }
+    if pad.attribute == PadAttrib::Pth && (layer == F_MASK || layer == B_MASK) {
+        return true;
+    }
+    let layer = if is_front_board_tech(layer) {
+        F_CU
+    } else if is_back_board_tech(layer) {
+        B_CU
+    } else {
+        layer
+    };
+    if pad.attribute == PadAttrib::Pth && layer.is_copper() {
+        match ps.unconnected_layer_mode {
+            UnconnectedLayerMode::KeepAll => return true,
+            UnconnectedLayerMode::StartEndOnly => return layer == ps.drill.start || layer == ps.drill.end,
+            UnconnectedLayerMode::RemoveExceptStartAndEnd if layer.is_external_copper() => return true,
+            _ => {}
+        }
+        if pad.zone_layer_override(layer) == ZoneLayerOverride::ForceFlashed {
+            return true;
+        }
+        return is_connected(layer);
+    }
+    true
 }
 
 impl ConnectivityData {
@@ -344,12 +394,19 @@ impl ConnectivityData {
     /// `CONNECTIVITY_DATA::GetConnectedItems`: the items of the clusters that hold `item`.
     pub fn connected_items(&mut self, board: &mut Board, item: ItemRef, ignore_nets: bool, exclude_zones: bool) -> Vec<ItemRef> {
         self.remove_invalid_net_refs();
-        let (mode, net) = if ignore_nets {
-            (ClusterSearchMode::Propagate, -1)
-        } else {
-            (ClusterSearchMode::ConnectivityCheck, board.item_net(item))
-        };
+        let (mode, net) = connected_items_search(board, item, ignore_nets);
         let clusters = self.algo.search_clusters_filtered(board, mode, exclude_zones, net);
+        self.items_of_clusters_holding(&clusters, item)
+    }
+
+    /// `CONNECTIVITY_DATA::GetConnectedItems` on connections that are up to date, for a holder of shared access.
+    pub fn connected_items_clean(&self, board: &Board, item: ItemRef, ignore_nets: bool, exclude_zones: bool) -> Vec<ItemRef> {
+        let (mode, net) = connected_items_search(board, item, ignore_nets);
+        let clusters = self.algo.search_clean_clusters(board, mode, exclude_zones, net);
+        self.items_of_clusters_holding(&clusters, item)
+    }
+
+    fn items_of_clusters_holding(&self, clusters: &[CnCluster], item: ItemRef) -> Vec<ItemRef> {
         let items = &self.algo.list.items;
         clusters
             .iter()
@@ -469,7 +526,7 @@ impl ConnectivityData {
                             let fill = zone.fill_poly_set(layer);
                             let mut hull = ShapePolySet::new();
                             let max_error = board.design.max_error;
-                            pad.transform_shape_to_polygon(&mut hull, pad.padstack.effective_layer_for(layer), 0, max_error, ErrorLoc::Inside);
+                            pad.transform_shape_to_polygon(&mut hull, pad.padstack.effective_layer_for(layer), 0, max_error, ErrorLoc::Inside, max_error);
                             let hull = hull.coutline(0);
                             if fill.coutline(island).cpoints().iter().any(|&pt| !hull.point_inside(pt, 0, false)) {
                                 return true;
@@ -502,50 +559,7 @@ impl ConnectivityData {
             return true;
         }
         match board.item(item) {
-            Item::Pad(pad) => {
-                if !pad.is_on_layer(layer) {
-                    return false;
-                }
-                let ps = &pad.padstack;
-                let shape = &ps.copper_layer(layer).shape;
-                if pad.attribute == PadAttrib::Npth && layer.is_copper() {
-                    if shape.shape == PadShape::Circle && ps.drill.shape == DrillShape::Circle {
-                        if shape.offset == V2::default() && ps.drill.size.x >= shape.size.x {
-                            return false;
-                        }
-                    } else if shape.shape == PadShape::Oval
-                        && ps.drill.shape == DrillShape::Oblong
-                        && shape.offset == V2::default()
-                        && ps.drill.size.x >= shape.size.x
-                        && ps.drill.size.y >= shape.size.y
-                    {
-                        return false;
-                    }
-                }
-                if pad.attribute == PadAttrib::Pth && (layer == F_MASK || layer == B_MASK) {
-                    return true;
-                }
-                let layer = if is_front_board_tech(layer) {
-                    F_CU
-                } else if is_back_board_tech(layer) {
-                    B_CU
-                } else {
-                    layer
-                };
-                if pad.attribute == PadAttrib::Pth && layer.is_copper() {
-                    match ps.unconnected_layer_mode {
-                        UnconnectedLayerMode::KeepAll => return true,
-                        UnconnectedLayerMode::StartEndOnly => return layer == ps.drill.start || layer == ps.drill.end,
-                        UnconnectedLayerMode::RemoveExceptStartAndEnd if layer.is_external_copper() => return true,
-                        _ => {}
-                    }
-                    if pad.zone_layer_override(layer) == ZoneLayerOverride::ForceFlashed {
-                        return true;
-                    }
-                    return self.is_connected_on_layer(board, item, layer, &NON_ZONE_TYPES);
-                }
-                true
-            }
+            Item::Pad(pad) => pad_flash_layer(pad, layer, |layer| self.is_connected_on_layer(board, item, layer, &NON_ZONE_TYPES)),
             Item::Via(via) => {
                 if !via.is_on_layer(layer, board) {
                     return false;
@@ -631,6 +645,15 @@ impl ConnectivityData {
             }
             _ => None,
         }
+    }
+}
+
+/// The cluster search of `CONNECTIVITY_DATA::GetConnectedItems`: within the item's net unless nets are ignored.
+fn connected_items_search(board: &Board, item: ItemRef, ignore_nets: bool) -> (ClusterSearchMode, i32) {
+    if ignore_nets {
+        (ClusterSearchMode::Propagate, -1)
+    } else {
+        (ClusterSearchMode::ConnectivityCheck, board.item_net(item))
     }
 }
 

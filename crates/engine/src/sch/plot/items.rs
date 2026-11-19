@@ -1,15 +1,22 @@
 // Port of KiCad 10.0.8 eeschema/sch_line.cpp, eeschema/sch_junction.cpp, eeschema/sch_no_connect.cpp,
 // eeschema/sch_bus_entry.cpp and eeschema/sch_bitmap.cpp (Plot and the values it reads).
 
+use std::collections::HashMap;
+
 use crate::plot::Plotter;
 use crate::plot::plotter::FillT;
-use crate::geom::V2;
-use crate::sch::common::LineStyle;
+use crate::geom::box2::Box2I;
+use crate::geom::{V2, V2L};
+use crate::kiid::Kiid;
+use crate::sch::common::{Color, LineStyle, Stroke};
 use crate::sch::items::{Bitmap, BusEntry, Junction, Line, LineLayer, NoConnect};
+use crate::sch::line_hop::{build_wire_with_hop_shape, wire_pieces, WirePiece};
+use crate::sch::shape::{Shape, ShapeKind};
 use crate::settings::color4d::Color4d;
 use crate::settings::layer_ids::*;
 
-use super::{PlotContext, color4d, effective_pen_width};
+use super::shape::{plot_shape, Frame};
+use super::{Connectivity, PlotContext, color4d, effective_pen_width};
 
 const DEFAULT_NOCONNECT_SIZE_MILS: i32 = 48;
 
@@ -59,6 +66,41 @@ fn line_style(line: &Line, ctx: &PlotContext) -> LineStyle {
     }
 }
 
+/// `SCH_LINE::GetBoundingBox`.
+pub fn line_bbox(line: &Line, ctx: &PlotContext) -> Box2I {
+    let width = line_pen_width(line, ctx) / 2;
+    let min = V2::new(line.start.x.min(line.end.x) - width, line.start.y.min(line.end.y) - width);
+    let max = V2::new(line.start.x.max(line.end.x) + width + 1, line.start.y.max(line.end.y) + width + 1);
+    Box2I::new(min, V2L::new((max.x - min.x) as i64, (max.y - min.y) as i64))
+}
+
+/// The wire and bus branch of the foreground loop of `SCH_SCREEN::Plot` with `m_plotHopOver`.
+pub fn plot_line_with_hops<'a>(plotter: &mut dyn Plotter, line: &Line, overlapping: impl IntoIterator<Item = &'a Line>, ctx: &PlotContext) {
+    let line_width = effective_pen_width(line_pen_width(line, ctx), ctx.render);
+    plotter.set_current_line_width(line_width, None);
+    let arc_radius = ctx.settings.default_line_width as f64 * ctx.settings.hop_over_scale();
+    let wire_shape = build_wire_with_hop_shape(line, overlapping, arc_radius);
+    let resolved = line_color(line, ctx);
+    let color = Color { r: resolved.r, g: resolved.g, b: resolved.b, a: resolved.a };
+    let style = line_style(line, ctx);
+    let unconnected = Connectivity { default_net_class: ctx.connectivity.default_net_class.clone(), items: HashMap::new() };
+    let unconnected_ctx = PlotContext { connectivity: &unconnected, ..*ctx };
+    for piece in wire_pieces(&wire_shape) {
+        match piece {
+            WirePiece::Segment(start, end) => {
+                let copy = Line { start, end, stroke: Stroke { color, style, ..line.stroke }, ..line.clone() };
+                plot_line(plotter, &copy, false, &unconnected_ctx);
+            }
+            WirePiece::Arc(start, mid, end) => {
+                let mut arc = Shape::new(ShapeKind::Arc, Kiid::NIL);
+                arc.stroke = Stroke { width: line_width, style: LineStyle::Solid, color };
+                arc.set_arc_geometry(start, mid, end);
+                plot_shape(plotter, &arc, false, ctx, &Frame::schematic(line_layer(line)), 0);
+            }
+        }
+    }
+}
+
 /// `SCH_LINE::Plot`.
 pub fn plot_line(plotter: &mut dyn Plotter, line: &Line, background: bool, ctx: &PlotContext) {
     if background {
@@ -85,10 +127,7 @@ pub fn plot_line(plotter: &mut dyn Plotter, line: &Line, background: bool, ctx: 
         LineLayer::Notes => Vec::new(),
     };
     if !properties.is_empty() {
-        let width = line_pen_width(line, ctx) / 2;
-        let min = V2::new(line.start.x.min(line.end.x) - width, line.start.y.min(line.end.y) - width);
-        let max = V2::new(line.start.x.max(line.end.x) + width + 1, line.start.y.max(line.end.y) + width + 1);
-        let mut bbox = crate::geom::box2::Box2I::new(min, crate::geom::V2L::new((max.x - min.x) as i64, (max.y - min.y) as i64));
+        let mut bbox = line_bbox(line, ctx);
         bbox.inflate(pen_width * 3, pen_width * 3);
         plotter.hyperlink_menu(bbox, &properties);
     }

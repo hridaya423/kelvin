@@ -1,17 +1,30 @@
-// Port of KiCad 10.0.8 pcbnew/tools/generator_tool.cpp (RegenerateAllOfType and RegenerateSelected).
+// Port of KiCad 10.0.8 pcbnew/tools/generator_tool.cpp (RegenerateAllOfType, RegenerateSelected and GenEditAction),
+// of the lone-generator branch of EDIT_TOOL::doMoveSelection in pcbnew/tools/edit_tool_move_fct.cpp, of the table
+// of pcbnew/dialogs/dialog_generators.cpp (DIALOG_GENERATORS::RebuildModels, PCB_TUNING_PATTERN::GetRowData), and of
+// the clicks of DRAWING_TOOL::PlaceTuningPattern in pcbnew/generators/pcb_tuning_pattern.cpp.
 
-use serde_json::json;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 
+use serde_json::{json, Value as Json};
+
+use crate::geom::V2;
 use crate::kiid::Kiid;
-use crate::pcb::generator::TuningStatus;
-use crate::router::pcb_tuning_pattern::{regenerate, PatternChange};
+use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
+use crate::pcb::generator::{TuningMode, TuningPattern, TuningStatus};
+use crate::pcb::track::BoardTrack;
+use crate::properties::units::message_text_from_value;
+use crate::router::pcb_tuning_pattern::{self, regenerate, PatternChange, PatternEdit};
 
-use super::CommandError;
+use super::queries::QueryDef;
+use super::{CommandError, Engine};
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
+use super::pcb_align::refuse_locked;
 use super::pcb_item::BoardItem;
+use super::pcb_route::point;
 
 pub(super) const REGENERATE: CommandDef = CommandDef {
     name: "board.regenerate_generators",
@@ -21,67 +34,252 @@ pub(super) const REGENERATE: CommandDef = CommandDef {
                   placer tunes it again between the pattern's ends, to the target of the net's length or skew rule \
                   unless the pattern overrides the rules. The tracks within the pattern's outline become its members. \
                   Without ids, every generator of the board is rebuilt in board order. The output gives each \
-                  generator's tuning status and tuned length in nanometres. A pattern that tunes in the time domain, \
-                  or that has no base line, is refused.",
+                  generator's tuning status and tuned length in nanometres. A pattern without valid base lines gets \
+                  them from the tracks at its ends first. A pattern that tunes in the time domain is refused.",
     args: &[ArgDef::new("ids", ArgKind::Ids, "The generators to rebuild, in order (KiCad's selection order); without it, all of them.")],
     kicad_actions: &["pcbnew.Generator.regenerateAll", "pcbnew.Generator.regenerateAllTuning", "pcbnew.Generator.regenerateSelected"],
     run: regenerate_generators,
 };
 
-fn regenerate_generators(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+pub(super) const MOVE: CommandDef = CommandDef {
+    name: "board.move_tuning_pattern",
+    title: "Move a tuning pattern",
+    description: "Moves one tuning pattern by an offset, as KiCad's Move tool does with a lone pattern: the pattern's \
+                  ends move, its tracks and base lines stay, and the router tunes the line again between the moved \
+                  ends, so that the pattern slides along its line. A locked pattern makes KiCad move nothing, and \
+                  the command is refused; so is a pattern that tunes in the time domain. \
+                  board_item.move_exact moves a pattern with its tracks. The output gives the pattern's tuning \
+                  status and tuned length in nanometres.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The tuning pattern.").required(),
+        ArgDef::new("dx", ArgKind::Integer, "The offset to the right, in nanometres.").default("0"),
+        ArgDef::new("dy", ArgKind::Integer, "The offset down, in nanometres.").default("0"),
+    ],
+    kicad_actions: &["pcbnew.Generator.genStartEdit", "pcbnew.Generator.genUpdateEdit", "pcbnew.Generator.genFinishEdit"],
+    run: move_tuning_pattern,
+};
+
+pub(super) const PLACE: CommandDef = CommandDef {
+    name: "board.place_tuning_pattern",
+    title: "Tune a track",
+    description: "Places a tuning pattern on a track, as KiCad's length tuning tools do with a first click on the \
+                  track at `at` and a second click at `to`. The pattern starts at the track's point nearest to `at`, \
+                  its base line runs along the track's line to the point nearest to `to`, and its meanders go to the \
+                  side of the line that `to` lies on. The router tunes the line between the ends to the target of \
+                  the net's length rule (the skew rule in diff_pair_skew mode), with the board's tuning pattern \
+                  defaults for the mode; a pair mode tunes the track's net with its coupled net. The tracks within \
+                  the pattern's outline become its members. A track inside a tuning pattern is refused, and so is a \
+                  net whose rule is in the time domain. The output gives the new pattern's id, tuning status and \
+                  tuned length in nanometres.",
+    args: &[
+        ArgDef::new("track", ArgKind::Id, "The track or arc to tune.").required(),
+        ArgDef::new("at", ArgKind::Point, "The first click, at or near the track.").required(),
+        ArgDef::new("to", ArgKind::Point, "The cursor at the second click: it sets the pattern's end and side.").required(),
+        ArgDef::new("mode", ArgKind::Text, "The tuning mode.")
+            .values(&["single", "diff_pair", "diff_pair_skew"])
+            .default("\"single\""),
+    ],
+    kicad_actions: &["pcbnew.LengthTuner.TuneSingleTrack", "pcbnew.LengthTuner.TuneDiffPair", "pcbnew.LengthTuner.TuneDiffPairSkew"],
+    run: place_tuning_pattern,
+};
+
+/// The board file's rules and the board editor's auto track width, which the router adapter reads.
+fn router_settings(commit: &Commit) -> (Option<PathBuf>, bool) {
+    let use_connected_track_width =
+        commit.project().and_then(|p| p.local_settings.as_ref()).is_none_or(|settings| settings.board().auto_track_width);
+    let rules_path = commit.design().file(DocId::Board).with_extension("kicad_dru");
+    (rules_path.is_file().then_some(rules_path), use_connected_track_width)
+}
+
+fn is_generator(commit: &Commit, id: Kiid) -> bool {
+    commit.design().pcb().generators.iter().any(|generator| generator.uuid == id)
+}
+
+/// `EditStart`, the edit, `Update` and `EditFinish` of the generator `uuid` on the board as the commit holds it, and
+/// the commit's changes: the router's removals and additions, the new members and the new properties. The output
+/// entry gives the tuning status and length.
+fn run_edit(commit: &mut Commit, uuid: Kiid, edit: PatternEdit) -> Result<Json, CommandError> {
+    let (rules_path, use_connected_track_width) = router_settings(commit);
     let board = commit.design().pcb();
+    let generator = board.generators.iter().find(|generator| generator.uuid == uuid).expect("the generator is on the board");
+    let project_file = commit.project().map(|p| &p.file);
+    let regenerated = regenerate(board, project_file, rules_path.as_deref(), use_connected_track_width, generator, edit)
+        .map_err(|reason| CommandError::Refused(format!("generator {uuid}: {reason}")))?;
+
+    let members = stage_changes(commit, regenerated.changes)?;
+    let pattern = regenerated.generator.pattern;
+    let entry = tuning_entry(uuid, &pattern);
+    commit.modify(DocId::Board, uuid, |slot| {
+        if let Item::Board(BoardItem::Generator(generator)) = slot {
+            generator.pattern = pattern;
+            generator.members.extend(members);
+        }
+    })?;
+    Ok(entry)
+}
+
+/// Stages the router's removals and additions of a generator edit, and gives the added tracks that join the generator.
+fn stage_changes(commit: &mut Commit, changes: Vec<PatternChange>) -> Result<Vec<Kiid>, CommandError> {
+    let mut members = Vec::new();
+    for change in changes {
+        match change {
+            PatternChange::Remove(id) => commit.remove(DocId::Board, id)?,
+            PatternChange::Add { item, member } => {
+                let id = item.uuid();
+                commit.add(DocId::Board, Item::Board(BoardItem::Track(item)))?;
+                if member {
+                    members.push(id);
+                }
+            }
+        }
+    }
+    Ok(members)
+}
+
+fn tuning_entry(uuid: Kiid, pattern: &TuningPattern) -> Json {
+    let status = match pattern.status {
+        TuningStatus::TooLong => "too_long",
+        TuningStatus::TooShort => "too_short",
+        TuningStatus::Tuned => "tuned",
+    };
+    json!({ "id": uuid.to_string(), "status": status, "tuning_length": pattern.tuning_length })
+}
+
+fn regenerate_generators(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let ids: Vec<Kiid> = match args.opt_ids("ids") {
         Some(ids) => {
-            if let Some(id) = ids.iter().find(|id| !board.generators.iter().any(|generator| generator.uuid == **id)) {
+            if let Some(id) = ids.iter().find(|id| !is_generator(commit, **id)) {
                 return Err(CommandError::argument("ids", format!("{id} is not a generator of the board")));
             }
             ids.to_vec()
         }
-        None => board.generators.iter().map(|generator| generator.uuid).collect(),
+        None => commit.design().pcb().generators.iter().map(|generator| generator.uuid).collect(),
     };
-
-    let project = commit.project();
-    let project_file = project.map(|p| &p.file);
-    let use_connected_track_width = project.and_then(|p| p.local_settings.as_ref()).is_none_or(|settings| settings.board().auto_track_width);
-    let rules_path = commit.design().file(DocId::Board).with_extension("kicad_dru");
-    let rules_path = rules_path.is_file().then_some(rules_path.as_path());
 
     let mut report = Vec::new();
     for uuid in ids {
-        let board = commit.design().pcb();
-        let generator = board.generators.iter().find(|generator| generator.uuid == uuid).expect("the generator is on the board");
-        let regenerated = regenerate(board, project_file, rules_path, use_connected_track_width, generator)
-            .map_err(|reason| CommandError::Refused(format!("generator {uuid}: {reason}")))?;
-
-        let mut members = Vec::new();
-        for change in regenerated.changes {
-            match change {
-                PatternChange::Remove(id) => commit.remove(DocId::Board, id)?,
-                PatternChange::Add { item, member } => {
-                    let id = item.uuid();
-                    commit.add(DocId::Board, Item::Board(BoardItem::Track(item)))?;
-                    if member {
-                        members.push(id);
-                    }
-                }
-            }
-        }
-
-        let pattern = regenerated.generator.pattern;
-        let status = match pattern.status {
-            TuningStatus::TooLong => "too_long",
-            TuningStatus::TooShort => "too_short",
-            TuningStatus::Tuned => "tuned",
-        };
-        report.push(json!({ "id": uuid.to_string(), "status": status, "tuning_length": pattern.tuning_length }));
-        commit.modify(DocId::Board, uuid, |slot| {
-            if let Item::Board(BoardItem::Generator(generator)) = slot {
-                generator.pattern = pattern;
-                generator.members.extend(members);
-            }
-        })?;
+        report.push(run_edit(commit, uuid, PatternEdit::Rebuild)?);
     }
 
     commit.output(json!({ "generators": report }));
     Ok(())
+}
+
+fn move_tuning_pattern(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    if !is_generator(commit, id) {
+        return Err(CommandError::argument("id", format!("{id} is not a generator of the board")));
+    }
+    refuse_locked(commit, &[id], "moves")?;
+    let movement = commit.design().offset(DocId::Board, args.int("dx"), args.int("dy"))?;
+    let entry = run_edit(commit, id, PatternEdit::Move(movement))?;
+    commit.output(entry);
+    Ok(())
+}
+
+/// One step of `PCB_POINT_EDITOR` on a tuning pattern: `genStartEdit`, `UpdateFromEditPoints` with the point `index`
+/// at `to`, `genUpdateEdit` and `genFinishEdit`, in one commit.
+pub(super) fn move_point(commit: &mut Commit, id: Kiid, index: usize, to: V2) -> Result<(), CommandError> {
+    let entry = run_edit(commit, id, PatternEdit::MovePoint { index, to })?;
+    commit.output(entry);
+    Ok(())
+}
+
+/// The generator-only branch of `EDIT_TOOL::DeleteItems`: `genRemove` for each generator in turn, each on the board
+/// that the previous one left. The generator goes, and its tuned lines go back to their base lines.
+pub(super) fn remove_generators(commit: &mut Commit, ids: &[Kiid]) -> Result<(), CommandError> {
+    let (rules_path, use_connected_track_width) = router_settings(commit);
+
+    for &uuid in ids {
+        let board = commit.design().pcb();
+        let generator = board.generators.iter().find(|generator| generator.uuid == uuid).expect("the generator is on the board");
+        let project_file = commit.project().map(|p| &p.file);
+        let changes = pcb_tuning_pattern::remove(board, project_file, rules_path.as_deref(), use_connected_track_width, generator)
+            .map_err(|reason| CommandError::Refused(format!("generator {uuid}: {reason}")))?;
+
+        commit.remove(DocId::Board, uuid)?;
+        stage_changes(commit, changes)?;
+    }
+
+    Ok(())
+}
+
+/// The second click of `PlaceTuningPattern`: the pattern joins the board with the tracks that `EditFinish` stages, as
+/// one commit.
+fn place_tuning_pattern(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("track");
+    let (at, to) = (point(args, "at")?, point(args, "to")?);
+    let mode = match args.text("mode") {
+        "diff_pair" => TuningMode::DiffPair,
+        "diff_pair_skew" => TuningMode::DiffPairSkew,
+        _ => TuningMode::Single,
+    };
+    let (rules_path, use_connected_track_width) = router_settings(commit);
+    let board = commit.design().pcb();
+    let picked = board.tracks.iter().find_map(|track| match track {
+        BoardTrack::Track(track) if track.uuid == id => Some(track),
+        _ => None,
+    });
+    let Some(picked) = picked else {
+        return Err(CommandError::argument("track", format!("{id} is not a track or arc of the board")));
+    };
+    if board.generators.iter().any(|generator| generator.members.contains(&id)) {
+        return Err(CommandError::Refused("Unable to tune segments inside other tuning patterns.".to_string()));
+    }
+
+    let project_file = commit.project().map(|p| &p.file);
+    let placed = pcb_tuning_pattern::place(board, project_file, rules_path.as_deref(), use_connected_track_width, picked, mode, at, to)
+        .map_err(|reason| CommandError::Refused(format!("the tuning pattern: {reason}")))?;
+
+    let mut generator = placed.generator;
+    generator.members = stage_changes(commit, placed.changes)?;
+    commit.output(tuning_entry(generator.uuid, &generator.pattern));
+    commit.add(DocId::Board, Item::Board(BoardItem::Generator(generator)))?;
+    Ok(())
+}
+
+pub(super) const GENERATORS: QueryDef = QueryDef {
+    name: "board.generators",
+    title: "Generators",
+    description: "The board's generators as KiCad's Generators Manager lists them: one table for each generator name, \
+                  in name order, with one row for each generator in uuid order. A tuning pattern's row gives the net \
+                  of its last tuning and the tuning text, the tuned length in millimetres (picoseconds in the time \
+                  domain) and the status; the text is empty when the file gave no tuned length. \
+                  board.regenerate_generators does what the dialog's rebuild buttons do.",
+    args: &[],
+    run: generators,
+};
+
+/// `m_tuningInfo` as `PCB_TUNING_PATTERN::SetProperties` makes it from a loaded length and status.
+fn tuning_info(pattern: &TuningPattern) -> String {
+    if pattern.tuning_length == 0 {
+        return String::new();
+    }
+    let status = match pattern.status {
+        TuningStatus::TooLong => "too long",
+        TuningStatus::TooShort => "too short",
+        TuningStatus::Tuned => "tuned",
+    };
+    let units = if pattern.is_time_domain { EdaUnits::Ps } else { EdaUnits::Mm };
+    let length = message_text_from_value(&PCB_IU_SCALE, units, pattern.tuning_length as f64, true, EdaDataType::Distance);
+    format!("{length} ({status})")
+}
+
+fn generators(engine: &Engine, _: &Args) -> Result<Json, CommandError> {
+    let design = engine.design();
+    if design.connectivity().is_none() {
+        return Err(CommandError::Refused("the design has no board".to_string()));
+    }
+    let mut tables: BTreeMap<&str, BTreeMap<Kiid, Json>> = BTreeMap::new();
+    for generator in &design.pcb().generators {
+        let row = json!({
+            "id": generator.uuid.to_string(),
+            "net": generator.pattern.last_net_name,
+            "tuning": tuning_info(&generator.pattern),
+        });
+        tables.entry(generator.name.as_str()).or_default().insert(generator.uuid, row);
+    }
+    let tables: Vec<Json> =
+        tables.into_iter().map(|(name, rows)| json!({ "name": name, "rows": rows.into_values().collect::<Vec<_>>() })).collect();
+    Ok(json!({ "tables": tables }))
 }

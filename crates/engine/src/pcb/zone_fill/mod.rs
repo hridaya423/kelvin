@@ -24,7 +24,7 @@ use crate::project::project_file::ProjectFile;
 
 use super::board::Board;
 use super::board_connected_item::ItemRef;
-use super::board_outline::board_polygon_outlines_inferred;
+use super::board_outline::board_polygon_outlines;
 use super::component_class::{combined_component_classes, ComponentClassSettings};
 use super::connectivity::algo::IsolatedIslands;
 use super::connectivity::ConnectivityData;
@@ -79,6 +79,11 @@ pub fn fill_all_zones(board: &mut Board, rules: &FillRules) -> FillReport {
 /// `FillAllZones` of the board at `path`, with the rules that `LoadBoard` reads next to it: the project file, the
 /// rule file and the local settings.
 pub fn fill_board_zones(board: &mut Board, path: &Path) -> FillReport {
+    with_board_rules(board, path, fill_all_zones)
+}
+
+/// `run` with the fill rules that `LoadBoard` reads next to the board at `path`.
+pub(crate) fn with_board_rules(board: &mut Board, path: &Path, run: impl FnOnce(&mut Board, &FillRules) -> FillReport) -> FillReport {
     let read = |extension: &str| std::fs::read_to_string(path.with_extension(extension)).ok();
     let project = read("kicad_pro").and_then(|text| ProjectFile::parse(&text).ok());
     let local = read("kicad_prl").and_then(|text| LocalSettings::parse(&text).ok());
@@ -92,7 +97,7 @@ pub fn fill_board_zones(board: &mut Board, path: &Path) -> FillReport {
         rules_path: rules_path.exists().then_some(rules_path.as_path()),
         prototype_zone_fill: local.is_some_and(|local| local.board().prototype_zone_fills),
     };
-    fill_all_zones(board, &rules)
+    run(board, &rules)
 }
 
 /// A zone of the board (`index < board.zones.len()`) or of a footprint, in `forEachBoardAndFootprintZone` order.
@@ -281,7 +286,7 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
         let engine = DrcEngine::new(&expr, rules.rules_path).0;
         state.worst_clearance = max_clearance_value(&engine, &expr);
         state.biggest_clearance = biggest_clearance_value(&engine, &expr);
-        let (valid, outline) = board_polygon_outlines_inferred(board, &|f| expr.bounding_box(ItemId::Footprint(f as u32)));
+        let (valid, outline) = board_polygon_outlines(board, true);
         state.board_outline_valid = valid;
         state.board_outline = outline;
         let mut filler = Filler::new(&expr, &engine, &mut state);

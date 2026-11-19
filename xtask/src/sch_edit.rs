@@ -68,7 +68,7 @@ fn write_empty_project(dir: &Path, name: &str, symbols: &[String], footprints: &
 /// The text that `kicad-cli sch upgrade` writes for a file that Kelvin wrote. The upgrade job saves a sheet that it
 /// loads again outside the schematic's top-level sheets, so it never writes the top-level `(embedded_fonts ...)`
 /// token that `SCH_IO_KICAD_SEXPR::Format` anchors to the first top-level sheet.
-fn upgrade_view(text: &str) -> String {
+pub(crate) fn upgrade_view(text: &str) -> String {
     text.lines().filter(|line| *line != "\t(embedded_fonts no)").map(|line| format!("{line}\n")).collect()
 }
 
@@ -294,7 +294,15 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
                 .filter(|item| matches!(item, SchItem::Line(line) if line.layer == LineLayer::Bus))
                 .map(|item| item.uuid().to_string())
                 .collect();
-            match below(4) {
+            match below(5) {
+                3 => {
+                    let off_grid = [0, 254_000, 635_000, -381_000];
+                    let mover = ["item.move", "item.drag"][below(2)];
+                    vec![
+                        call(mover, json!({ "ids": some, "dx": off_grid[below(4)], "dy": off_grid[below(4)] })),
+                        call("item.align_to_grid", json!({ "ids": some })),
+                    ]
+                }
                 0 if !lines.is_empty() => {
                     let command = ["wire.break", "wire.slice"][below(2)];
                     let id = &lines[below(lines.len())];
@@ -377,6 +385,18 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
                 vec![call("shape.add_corner", json!({ "id": id, "at": point(below) }))]
             } else {
                 vec![call("shape.remove_corner", json!({ "id": id, "at": corners[below(corners.len())] }))]
+            }
+        }
+        18 if below(3) == 0 => {
+            if below(2) == 0 {
+                let cells = ["A", "B", "${TITLE}"][..below(4).min(3)].to_vec();
+                vec![call("table.add", json!({ "document": document, "start": point(below), "end": point(below), "cells": cells }))]
+            } else {
+                let mut points: Vec<Value> = (0..3 + below(3)).map(|_| point(below)).collect();
+                if below(2) == 0 {
+                    points.push(points[0].clone());
+                }
+                vec![call("rule_area.add", json!({ "document": document, "points": points }))]
             }
         }
         18 => {

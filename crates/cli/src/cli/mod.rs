@@ -5,6 +5,7 @@ pub mod api;
 pub mod argparse;
 pub mod common;
 mod export3d;
+mod jobset_run;
 mod misc;
 mod pcb;
 mod sch;
@@ -141,8 +142,13 @@ pub fn run(job: &Job, out: &mut Outcome) -> Result<i32, CliError> {
         {
             use kelvin_engine::sch::plot::job::{SchPlotError, run_export};
             match run_export(plot) {
-                Ok((_, errors)) if errors.is_empty() => Ok(EXIT_OK),
-                Ok((_, errors)) => Err(CliError::Failed(common::ERR_UNKNOWN, errors.join("\n"))),
+                Ok((plotted, errors)) => {
+                    for path in plotted {
+                        out.out(&format!("Plotted to '{path}'."));
+                    }
+                    out.out("Done.");
+                    if errors.is_empty() { Ok(EXIT_OK) } else { Err(CliError::Failed(common::ERR_UNKNOWN, errors.join("\n"))) }
+                }
                 Err(error @ SchPlotError::Load(_)) => Err(CliError::Failed(common::ERR_INVALID_INPUT_FILE, error.to_string())),
                 Err(error) => Err(CliError::Failed(common::ERR_UNKNOWN, error.to_string())),
             }
@@ -292,7 +298,31 @@ pub fn execute(argv: &[String]) -> Outcome {
 }
 
 fn finish(mut out: Outcome, job: &Job) -> Outcome {
-    if let Some(result) = kelvin_engine::pcb::export::jobs::run(job).or_else(|| kelvin_engine::pcb::drc::job::run(job)).or_else(|| kelvin_engine::import::common::pcbnew_jobs_handler::run(job)).or_else(|| kelvin_engine::import::common::eeschema_jobs_handler::run(job)) {
+    if let Job::JobsetRun(jobset) = job {
+        out.code = jobset_run::run(jobset, &mut out);
+        return out;
+    }
+    let mut job = job.clone();
+    if let Some(input) = kelvin_engine::jobs::project_files::input_file(&job).map(str::to_string) {
+        kelvin_engine::jobs::project_files::open_project(&input);
+        let variables = kelvin_engine::jobs::project_path_variables(&std::path::absolute(&input).unwrap_or_else(|_| input.into()));
+        if let Some(base) = job.base_mut() {
+            base.path_variables = variables;
+        }
+    }
+    out.code = run_job(&job, &mut out);
+    out
+}
+
+fn run_job(job: &Job, out: &mut Outcome) -> i32 {
+    if let Some(result) = kelvin_engine::pcb::export::jobs::run(job)
+        .or_else(|| kelvin_engine::pcb::plot::jobs::run(job))
+        .or_else(|| kelvin_engine::pcb::drc::job::run(job))
+        .or_else(|| kelvin_engine::import::common::pcbnew_jobs_handler::run(job))
+        .or_else(|| kelvin_engine::import::common::eeschema_jobs_handler::run(job))
+        .or_else(|| kelvin_engine::jobs::upgrade::run(job))
+        .or_else(|| kelvin_engine::jobs::sch_bom::run(job))
+    {
         for (severity, message) in &result.reporter.messages {
             let target = if *severity == kelvin_engine::pcb::export::Severity::Error { &mut out.stderr } else { &mut out.stdout };
             target.push_str(message);
@@ -300,17 +330,15 @@ fn finish(mut out: Outcome, job: &Job) -> Outcome {
                 target.push('\n');
             }
         }
-        out.code = result.code;
-        return out;
+        return result.code;
     }
-    match run(job, &mut out) {
-        Ok(code) => out.code = code,
+    match run(job, out) {
+        Ok(code) => code,
         Err(error) => {
             out.err(&error.to_string());
-            out.code = error.code();
+            error.code()
         }
     }
-    out
 }
 
 pub fn execute_to_job(argv: &[String]) -> (Outcome, Option<Job>) {

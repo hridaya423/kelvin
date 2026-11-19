@@ -11,25 +11,24 @@ use crate::geom::shape_compound::ShapeCompound;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::shape_simple::ShapeSimple;
-use crate::geom::vector2d::V2L;
+use crate::geom::vector2d::{V2, V2L};
 use crate::properties::ItemRef;
 
 use super::super::board::Board;
-use super::super::board_bbox::shape_bbox;
 use super::super::board_connected_item::ItemRef as ConnRef;
-use super::super::board_outline::convert_outline_to_polygon;
+use super::super::board_outline::{convert_outline_reporting, convert_outline_to_polygon, OutlineError};
 use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
 use super::super::footprint::Footprint;
 use super::super::item::Drawing;
 use super::super::item_bbox::{table_bbox, target_bbox};
 use super::super::item_polygons::geom_angle;
-use super::super::layer::{PcbLayerId, B_CRTYD, F_CRTYD, UNDEFINED_LAYER};
+use super::super::layer::{PcbLayerId, B_CRTYD, CMTS_USER, DWGS_USER, ECO1_USER, ECO2_USER, F_CRTYD, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
 use super::super::pad_geom::{PadEffectiveShape, PadShapes};
 use super::super::shape::EdaShape;
 use super::super::text::{FieldId, Text};
-use super::super::text_polygons::{attributes, draw_rotation, knockout_text_margin};
+use super::super::text_polygons::{attributes, draw_rotation, knockout_text_margin, text_effective_shape};
 use super::super::text_vars::shown_text;
 use super::super::track::Via;
 use super::super::track_geom::is_solder_mask_layer;
@@ -46,22 +45,23 @@ pub struct Courtyard {
     pub malformed_back: bool,
 }
 
+fn courtyard_shapes(footprint: &Footprint, layer: PcbLayerId) -> Vec<&EdaShape> {
+    footprint
+        .drawings
+        .iter()
+        .filter_map(|drawing| match drawing {
+            Drawing::Shape(shape) if shape.layer == layer => Some(&shape.base),
+            _ => None,
+        })
+        .collect()
+}
+
 impl Courtyard {
     /// `FOOTPRINT::BuildCourtyardCaches`.
     pub fn build(footprint: &Footprint, board_max_error: i32) -> Courtyard {
         let mut courtyard = Courtyard::default();
-        let shapes_on = |layer: PcbLayerId| -> Vec<&EdaShape> {
-            footprint
-                .drawings
-                .iter()
-                .filter_map(|drawing| match drawing {
-                    Drawing::Shape(shape) if shape.layer == layer => Some(&shape.base),
-                    _ => None,
-                })
-                .collect()
-        };
-        let front = shapes_on(F_CRTYD);
-        let back = shapes_on(B_CRTYD);
+        let front = courtyard_shapes(footprint, F_CRTYD);
+        let back = courtyard_shapes(footprint, B_CRTYD);
         if front.is_empty() && back.is_empty() {
             return courtyard;
         }
@@ -88,6 +88,19 @@ impl Courtyard {
 
     pub fn is_malformed(&self) -> bool {
         self.malformed_front || self.malformed_back
+    }
+
+    /// The reports of `FOOTPRINT::BuildCourtyardCaches( aErrorHandler )`, front then back. A conversion that fails
+    /// without a handler fails with one too, so the courtyard stays as `build` made it.
+    pub fn outline_errors(footprint: &Footprint, board_max_error: i32) -> Vec<OutlineError<usize>> {
+        let mut errors = Vec::new();
+        let mut report = |error: OutlineError<usize>| errors.push(error);
+        for layer in [F_CRTYD, B_CRTYD] {
+            let shapes = courtyard_shapes(footprint, layer);
+            let mut poly = ShapePolySet::new();
+            convert_outline_reporting(&shapes, &mut poly, mm_to_iu(0.005), board_max_error, mm_to_iu(0.02), true, Some(&mut report));
+        }
+        errors
     }
 }
 
@@ -219,18 +232,18 @@ impl ExprBoard<'_> {
         let board = self.board;
         match item {
             ItemId::Pad { footprint, pad } => return self.pad_shapes(footprint, pad).bbox,
-            ItemId::Footprint(index) => return self.footprint_bbox(index as usize),
+            ItemId::Footprint(index) => return self.footprint_bbox(index as usize, true),
             _ => {}
         }
         match item.view(board) {
             ItemRef::Track(track) => track.bounding_box(board),
             ItemRef::Via(via) => via.bounding_box(),
-            ItemRef::PcbShape(shape) => shape_bbox(&shape.base, self.design.max_error),
+            ItemRef::PcbShape(shape) => shape.base.bounding_box(self.design.max_error),
             ItemRef::Zone(zone) => zone_bbox(zone),
             ItemRef::PcbText(text) => text_bbox(board, item.parent_footprint().map(|fp| &board.footprints[fp]), text),
             ItemRef::PcbField(field) => text_bbox(board, item.parent_footprint().map(|fp| &board.footprints[fp]), &field.text),
-            ItemRef::PcbTextBox(textbox) => shape_bbox(&textbox.shape, self.design.max_error),
-            ItemRef::PcbTableCell(cell) => shape_bbox(&cell.textbox.shape, self.design.max_error),
+            ItemRef::PcbTextBox(textbox) => textbox.shape.bounding_box(self.design.max_error),
+            ItemRef::PcbTableCell(cell) => cell.textbox.shape.bounding_box(self.design.max_error),
             ItemRef::PcbTable(table) => table_bbox(table, self.design.max_error),
             ItemRef::Target(target) => target_bbox(target),
             ItemRef::Barcode(barcode) => barcode.bounding_box(board, item.parent_footprint().map(|fp| &board.footprints[fp])),
@@ -239,13 +252,19 @@ impl ExprBoard<'_> {
         }
     }
 
-    /// `FOOTPRINT::GetBoundingBox( true )`, with every layer visible.
-    fn footprint_bbox(&self, index: usize) -> Box2I {
+    /// `FOOTPRINT::GetCenter`: the centre of `GetBoundingBox( false )`.
+    pub fn footprint_center(&self, index: usize) -> V2 {
+        self.footprint_bbox(index, false).center()
+    }
+
+    /// `FOOTPRINT::GetBoundingBox( aIncludeText )`, with every layer visible.
+    fn footprint_bbox(&self, index: usize, include_text: bool) -> Box2I {
         let board = self.board;
         let fp = &board.footprints[index];
         let mut bbox = Box2I::new(fp.pos, V2L::new(0, 0));
         bbox.inflate_by(mm_to_iu(0.25));
         let mut texts: Vec<&Text> = Vec::new();
+        let sided = !include_text && fp.side() != UNDEFINED_LAYER;
         for (d, drawing) in fp.drawings.iter().enumerate() {
             let item = ItemId::FpDrawing { footprint: index as u32, drawing: d as u32 };
             let layer = item.layer(board);
@@ -258,6 +277,8 @@ impl ExprBoard<'_> {
                     texts.push(text);
                     continue;
                 }
+                Drawing::Dimension(_) if sided => continue,
+                _ if sided && matches!(layer, CMTS_USER | DWGS_USER | ECO1_USER | ECO2_USER) => continue,
                 _ => {}
             }
             bbox.merge(&self.bounding_box(item));
@@ -278,6 +299,9 @@ impl ExprBoard<'_> {
             bbox.merge(&Box2I::by_center(point.pos, V2L::new(point.size as i64, point.size as i64)));
         }
         let no_draw_items = fp.drawings.is_empty() && fp.pads.is_empty() && fp.zones.is_empty();
+        if !include_text && !no_draw_items {
+            return bbox;
+        }
         let is_field = |text: &Text| fp.fields.iter().any(|field| std::ptr::eq(&field.text, text));
         for text in texts {
             if fp.private_layers.contains(text.layer) {
@@ -298,8 +322,8 @@ impl ExprBoard<'_> {
         bbox
     }
 
-    /// `GetEffectiveShape( aLayer )` with `FLASHING::DEFAULT`. Text items give `SHAPE_NULL`: their effective text
-    /// shape is not ported.
+    /// `GetEffectiveShape( aLayer )` with `FLASHING::DEFAULT`. Text boxes, tables and dimensions give `SHAPE_NULL`:
+    /// their effective shapes are not ported.
     pub fn effective_shape(&self, item: ItemId, layer: PcbLayerId) -> Shape {
         let board = self.board;
         match item {
@@ -311,6 +335,12 @@ impl ExprBoard<'_> {
             ItemRef::Track(track) => track.effective_shape(layer, board),
             ItemRef::Via(via) => Shape::Circle(via.effective_shape(layer, flash_layer(self, item, layer), board)),
             ItemRef::PcbShape(shape) => Shape::Compound(shape.effective_shape(self.design.max_error)),
+            ItemRef::PcbText(text) => self.text_effective_shape(item, text),
+            ItemRef::PcbField(field) => self.text_effective_shape(item, &field.text),
+            ItemRef::Barcode(barcode) => {
+                let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+                Shape::PolySet(barcode.effective_shape(board, footprint, layer))
+            }
             ItemRef::Zone(zone) => {
                 if zone.is_rule_area {
                     Shape::PolySet((*self.zone_outline(item)).clone())
@@ -322,6 +352,11 @@ impl ExprBoard<'_> {
             }
             _ => Shape::Null,
         }
+    }
+
+    fn text_effective_shape(&self, item: ItemId, text: &Text) -> Shape {
+        let footprint = item.parent_footprint().map(|index| &self.board.footprints[index]);
+        text_effective_shape(self.board, footprint, text, self.design.max_error)
     }
 
     fn pad_effective_shape(&self, footprint: u32, pad_index: u32, layer: PcbLayerId) -> Shape {
@@ -375,7 +410,7 @@ impl ExprBoard<'_> {
     pub fn transform_shape_to_polygon(&self, item: ItemId, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, error: i32, error_loc: ErrorLoc) {
         let board = self.board;
         match item.view(board) {
-            ItemRef::Pad(pad) => pad.transform_shape_to_polygon(buffer, layer, clearance, error, error_loc),
+            ItemRef::Pad(pad) => pad.transform_shape_to_polygon(buffer, layer, clearance, error, error_loc, self.design.max_error),
             ItemRef::Via(via) => transform_circle_to_polygon(buffer, via.pos, via.width(layer) / 2 + clearance, error, error_loc),
             ItemRef::Track(track) => {
                 let mut width = track.width + 2 * clearance;

@@ -1,6 +1,8 @@
 # What PCB_EDIT_FRAME::SaveSelectionAsDesignBlock writes as the block's board for one selection case, reproduced
 # step by step from KiCad 10.0.8 pcbnew/pcb_design_block_utils.cpp with KiCad's own Python module.
 # Arguments: the board, the case, the output file. Prints the uuids of the selection, one per line.
+# KiCad's Python module has no wrapper for generators (tuning patterns): board.Generators() yields opaque objects,
+# so a selection leaves generators out.
 import json
 import os
 import sys
@@ -29,7 +31,7 @@ def selection(board, case):
     drawings = list(board.GetDrawings())
     tracks = list(board.GetTracks())
     zones = list(board.Zones())
-    groups = [cast(g) for g in board.Groups()] + [cast(g) for g in board.Generators()]
+    groups = [cast(g) for g in board.Groups()]
     if case == "footprints":
         items = footprints
     elif case == "tracks":

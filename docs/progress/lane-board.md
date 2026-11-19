@@ -13,7 +13,10 @@ CARGO_TARGET_DIR=C:/kelvin-build/target-board TMP=D:/kelvin/tmp TEMP=D:/kelvin/t
 - zones slice and sync slice reported (2026-11-18, head `9bb0adf`). The swap commands `board.swap_pad_nets` and `board.swap_gate_nets` (`core/pcb_swap_nets.rs`) are in and tested. The kept-connectivity class of `issue25521_zone_names` is KiCad's own anchor asymmetry, not a defect (`pcb-edit.md`).
 - footprint-editor slice reported (2026-11-18, head `c8bf574`): `fp-edit-oracle` seeds 1 and 2, 0 different.
 - pcb-io-2 has no workable item this round: item 3 waits for the `cleanup` scope, item 6 needs FreeType hinting, and the stock-library upgrade run is too long for a slice (`pcb-io-2.md`).
-- generators: started (slice 1 below).
+- generators (`docs/progress/generators.md`): slice 1, the rebuild of tuning patterns and the gate `generators-compare`; slice 2, the delete of tuning patterns alone (`genRemove`) and the pattern's Layer moving its members; slice 3, `board.move_tuning_pattern`; slice 4, the query `board.generators` (the Generators Manager table); slice 5, the point editor on a pattern; slice 6, `board.place_tuning_pattern` (the tuning tools, `CreateNew`, `initBaseLines`). Slices 1 to 6 are reported (2026-11-19 02:12, head `3103b514` plus the progress commit).
+- 2026-11-19: the orchestrator merged head `e643a174` into `dev-next`; `dev` and `dev-next` are at `8ec3e9ef`, and the lane branch fast-forwarded to it. The orchestrator's three changes in lane code: `unsafe impl Send for ToolBase` (`router/pns_tool_base.rs`), `library_dir` in `core/footprint_edit/library.rs` reads `design.library_manager`, and `DocId::Footprint(_)` arms in three schematic files. Every footprint library lookup goes through `design.library_manager`.
+- `ToolBase: Send` (the SAFETY note now says this, and `ToolBase::with` and `RouterTool::with` require a `Send` result since `44c0844c`, so an `Rc` cannot leave through them): the cell holds `Rc` values (the compiled rule closures of `DrcEngine`, `Rc<NetClass>`, `Rc<ComponentClass>`, `Rc<LayerChoices>` and the zone outline caches of `ExprState`), so "it holds no `Rc`" is false. The impl is still sound while every `Rc` in the cell is made inside it (`BoardRules::new` builds from a board clone and loaded settings) and no clone leaves the `Engine`; the engine has no `thread_local!`. To keep `Engine: Send`: no public function of `ToolBase`, `RouterTool`, `KicadIface` or `BoardRules` may hand an `Rc` (or a value that holds one, such as a `libeval` `Value`) to a caller that keeps it outside the engine, and no `thread_local!` cache may share an `Rc` with the rule engine.
+- Rule 14 (parity ledger): rows set with each report from now on. 2026-11-19: 101 rows of scopes router, router-board, pcb-edit, zones and footprint-editor set (65 done, 32 partial, 4 in progress). The scripts that map rows to commands and tests were session files; the rule they follow: a row is done when every command it names has a unit test or a gate, partial when the row is a tool loop (app, M or L) or a part is open, and in progress when no test names a command.
 
 ## Step 0
 
@@ -34,11 +37,18 @@ The merged head built at once: no compile error and no warning, so no merge fix 
 
 ## Next three steps
 
-1. generators slice 1: `RouterIface::add_item` returns the new board item and `commit_routing` sets it as the router item's parent (`aItem->SetParent( brdItem )`); the generator variant of the interface (`PNS_KICAD_IFACE_GENERATOR`: change sets per commit, items created by the session, no lock on the members of the generator in edit).
-2. generators slice 1: `pcb/generators/pcb_tuning_pattern.rs` (`EditStart`, `Update`, `EditFinish`, the baseline functions, `getOutline`) and `GENERATOR_TOOL::RegenerateAllOfType` as a command; the gate `xtask generators-compare` (each of the 13 corpus boards with a `generated` item regenerates to the tracks it holds).
-3. pcb-edit: `teardrop_arc_anchor` #349 (an unconnected edge only Kelvin has, for a fresh build too).
+1. generators: jetson (150 of 167 patterns differ) and the two vme-wren boards (88 of 89 each), classified with the file measure of the gate (`generators.md`). CM5, One-Air-Max and issue18045 `a715d456` are classified. Details: `KELVIN_REF=D:/kelvin/ref C:/kelvin-build/target-board/release/xtask.exe generators-compare <part of the path>` (rebuild the binary after a router change).
+2. generators: the cost of a rebuild of one pattern (6.7 s a pattern on jetson; the file measure of the gate, one setup and sync with 167 tuning-path walks, adds 39 s); not yet profiled. Each rebuild makes a new `ToolBase` (`pcb_tuning_pattern::regenerate`): two board clones (`ToolBase::new` and `BoardRules::new`), a full `ConnectivityData::build` when a pad or via removes unused layers (466 such items on jetson; `needs_connectivity`), the rule compile of `DrcEngine::new`, and the world sync. KiCad's `EditStart` also syncs the world for each pattern; its rules read the board's live connectivity.
+3. pcb-edit: the 46 reload cases and the other unconnected differences of the 2,000-sequence oracle run (`pcb-edit.md`); #349 is explained (KiCad's address-order dependence).
 
 ## Last report
+
+generators slices 1 to 6, 2026-11-19 02:12: tested head `3103b514`; `dev-next` (`8ec3e9ef`) has nothing new to merge.
+
+- Gate (release, `946abec9`): `generators-compare`: 13 boards (equal 4, different 9, failed 0); 379 patterns, 38 equal; 2,082.9 s. Of the 2 boards that KiCad 10 wrote, 3 of 4 patterns are equal. The other 11 were written by KiCad 7.99 to 9.99, whose tuning path is shorter than KiCad 10's (`generators.md`).
+- Tests (debug): on `0295aa5b`, 1,317 passed, 1 failed (the new placement test, whose status assertion was wrong), 2 ignored; on `3103b514`, the 6 generator tests pass.
+- Ledger: 101 rows (65 done, 32 partial, 4 in progress).
+- Remains: the rebuild differences, the placement modes single and skew, the per-pattern cost; the interactive tools in the app (lane `shell`).
 
 footprint-editor slice, 2026-11-18: tested head `c8bf574`; `dev-next` (`ad61fa4`) has nothing new to merge.
 

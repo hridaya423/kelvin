@@ -41,8 +41,10 @@ pub struct ToolBase {
     cell: RouterCell,
 }
 
-/// SAFETY: the cell owns its board copy, its rules, the interface and the router. No reference into the cell leaves
-/// it, and it holds no reference-counted pointer, so the whole value can move to another thread.
+/// SAFETY: the cell owns its board copy, its rules, the interface and the router. It holds `Rc` and `RefCell` values
+/// (compiled rule closures, net classes, DRC caches), but each was made inside the cell, and no `Rc` clone leaves it:
+/// what `with` returns is `Send`, which an `Rc` is not, and the caller of `iface` must not keep an `Rc` past the
+/// borrow. The whole value moves to another thread at once, so no two threads touch one reference count.
 unsafe impl Send for ToolBase {}
 
 impl ToolBase {
@@ -61,7 +63,7 @@ impl ToolBase {
         Ok(ToolBase { cell })
     }
 
-    pub fn with<R>(&mut self, f: impl for<'a> FnOnce(&'a KicadIface<'a>, &mut Router<'a>) -> R) -> R {
+    pub fn with<R: Send>(&mut self, f: impl for<'a> FnOnce(&'a KicadIface<'a>, &mut Router<'a>) -> R) -> R {
         self.cell.with_dependent_mut(|cell, router| f(cell.borrow_dependent(), router))
     }
 

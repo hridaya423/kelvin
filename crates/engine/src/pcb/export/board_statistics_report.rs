@@ -2,7 +2,6 @@
 // and common/eda_units.cpp (MessageTextFromValue).
 
 use crate::geom::convert_basic_shapes_to_polygon::{transform_arc_to_polygon, transform_circle_to_polygon, transform_oval_to_polygon};
-use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::{ErrorLoc, ShapeRef, ARC_LOW_DEF};
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_circle::ShapeCircle;
@@ -10,21 +9,20 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::stl_sort;
 use crate::geom::box2::Box2I;
-use crate::geom::V2;
 use crate::pcb::board::Board;
-use crate::pcb::board_outline::{board_polygon_outlines, convert_outline_to_polygon};
+use crate::pcb::board_outline::board_polygon_outlines;
+use crate::pcb::dimension_geom::dimension_to_polygon;
+use crate::pcb::footprint_courtyard::courtyard;
 use crate::pcb::board_stackup::board_stackup;
 use crate::pcb::footprint::{Footprint, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::item::Drawing;
-use crate::pcb::item_polygons::{pad_to_polygon, shape_to_polygon};
 use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::padstack::DrillShape;
 use crate::pcb::setup::StackupItemType;
 use crate::pcb::text_polygons::text_to_polygon;
 use crate::pcb::track::{BoardTrack, Via, ViaType};
-use crate::pcb::trigo::rotate_point;
-use crate::pcb::units::{mm_to_iu, IU_PER_MILS, IU_PER_MM};
+use crate::pcb::units::{IU_PER_MILS, IU_PER_MM};
 
 use super::{DateTime, BUILD_VERSION};
 
@@ -143,27 +141,13 @@ fn has_hole(pad: &Pad) -> bool {
     size.x > 0 && size.y > 0
 }
 
-/// `PAD::GetEffectiveHoleShape`: the hole as a segment and its width.
-fn effective_hole_shape(pad: &Pad) -> (V2, V2, i32) {
-    let drill = &pad.padstack.drill;
-    let half_size = V2::new(drill.size.x / 2, drill.size.y / 2);
-    let (half_width, half_len) = if drill.shape == DrillShape::Circle {
-        (half_size.x, V2::default())
-    } else {
-        let half_width = half_size.x.min(half_size.y);
-        (half_width, V2::new(half_size.x - half_width, half_size.y - half_width))
-    };
-    let half_len = rotate_point(half_len, pad.padstack.orientation);
-    (pad.pos - half_len, pad.pos + half_len, half_width * 2)
-}
-
 /// `PAD::TransformHoleToPolygon`.
 fn pad_hole_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc) {
     if !has_hole(pad) {
         return;
     }
-    let (a, b, width) = effective_hole_shape(pad);
-    transform_oval_to_polygon(buffer, a, b, width + 2 * clearance, error, error_loc, 0);
+    let hole = pad.effective_hole_shape();
+    transform_oval_to_polygon(buffer, hole.get_start(), hole.get_end(), hole.width() + 2 * clearance, error, error_loc, 0);
 }
 
 /// `CollectDrillLineItems`.
@@ -307,27 +291,6 @@ fn min_track_clearance(board: &Board) -> i32 {
     minimum
 }
 
-/// `FOOTPRINT::GetCourtyard` after `BuildCourtyardCaches`.
-fn courtyard(footprint: &Footprint, layer: PcbLayerId) -> ShapePolySet {
-    let shapes: Vec<_> = footprint
-        .drawings
-        .iter()
-        .filter_map(|drawing| match drawing {
-            Drawing::Shape(shape) if shape.layer == layer => Some(&shape.base),
-            _ => None,
-        })
-        .collect();
-    let mut polygon = ShapePolySet::new();
-    if shapes.is_empty() {
-        return polygon;
-    }
-    let max_error = mm_to_iu(0.005);
-    if convert_outline_to_polygon(&shapes, &mut polygon, max_error, max_error, mm_to_iu(0.02)) {
-        polygon.inflate(-max_error, CornerStrategy::ChamferAcuteCorners, max_error, false);
-    }
-    polygon
-}
-
 /// `BOARD_CONNECTED_ITEM::GetOwnClearance` for a pad without the DRC engine: the pad's or the footprint's
 /// local clearance, else the default net class clearance.
 fn pad_own_clearance(pad: &Pad, footprint: &Footprint, layer: PcbLayerId, default_clearance: i32) -> i32 {
@@ -390,9 +353,9 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
                 }
                 for footprint in &board.footprints {
                     for pad in footprint.pads.iter().filter(|pad| has_hole(pad)) {
-                        let (a, b, width) = effective_hole_shape(pad);
-                        let width = width as f64;
-                        let length = crate::geom::seg::Seg::new(a, b).length() as f64;
+                        let hole = pad.effective_hole_shape();
+                        let width = hole.width() as f64;
+                        let length = hole.get_seg().length() as f64;
                         data.board_area -= length * width + std::f64::consts::PI * 0.25 * width * width;
                     }
                 }
@@ -422,7 +385,7 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
             if pad.attribute != PadAttrib::Npth {
                 for (layer, buffer) in [(F_CU, &mut front_shapes), (B_CU, &mut back_shapes)] {
                     let clearance = default_clearance.min(pad_own_clearance(pad, footprint, layer, default_clearance));
-                    pad_to_polygon(pad, buffer, layer, clearance, ARC_LOW_DEF, ErrorLoc::Inside, board.design.max_error);
+                    pad.transform_shape_to_polygon(buffer, layer, clearance, ARC_LOW_DEF, ErrorLoc::Inside, board.design.max_error);
                 }
             } else {
                 pad_hole_to_polygon(pad, &mut front_shapes, 0, ARC_LOW_DEF, ErrorLoc::Inside);
@@ -443,13 +406,16 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
     let copper = |layer: PcbLayerId, buffer: &mut ShapePolySet| {
         let add_drawing = |drawing: &Drawing, footprint: Option<&Footprint>, buffer: &mut ShapePolySet| match drawing {
             Drawing::Shape(shape) if shape.layer == layer => {
-                shape_to_polygon(&shape.base, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside, false);
+                shape.base.transform_shape_to_polygon(buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside, false);
             }
             Drawing::Text(text) if text.layer == layer => {
                 text_to_polygon(board, footprint, text, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside);
             }
             Drawing::TextBox(textbox) if textbox.layer == layer => {
-                shape_to_polygon(&textbox.shape, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside, false);
+                textbox.shape.transform_shape_to_polygon(buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside, false);
+            }
+            Drawing::Dimension(dim) if dim.text.layer == layer => {
+                dimension_to_polygon(board, footprint, dim, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside);
             }
             Drawing::Barcode(barcode) if barcode.layer == layer => {
                 barcode.transform_shape_to_polygon(board, footprint, buffer, layer, 0, ARC_LOW_DEF, ErrorLoc::Inside);
@@ -468,7 +434,7 @@ fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, def
         };
         for footprint in &board.footprints {
             for pad in footprint.pads.iter().filter(|pad| pad.padstack.layer_set.contains(layer)) {
-                pad_to_polygon(pad, buffer, layer, 0, ARC_LOW_DEF, ErrorLoc::Inside, board.design.max_error);
+                pad.transform_shape_to_polygon(buffer, layer, 0, ARC_LOW_DEF, ErrorLoc::Inside, board.design.max_error);
             }
             for field in footprint.fields.iter().filter(|field| field.text.layer == layer) {
                 text_to_polygon(board, Some(footprint), &field.text, buffer, 0, ARC_LOW_DEF, ErrorLoc::Inside);

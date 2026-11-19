@@ -4,10 +4,11 @@ use std::time::Duration;
 
 use kelvin_engine::sch::netlist::spice::OPTION_DEFAULT_FLAGS;
 use kelvin_engine::sch::netlist::{Netlist, with_netlist};
-use kelvin_engine::sim::simulator::frame::{Simulation, op_point_text, op_points, simulate, sort_signals, trace_data, vector_name_from_signal_name};
+use kelvin_engine::sim::simulator::frame::{Simulation, op_point_text, op_points, sort_signals, vector_name_from_signal_name};
 use kelvin_engine::sim::simulator::measure::RunExtras;
+use kelvin_engine::sim::simulator::multi_run::{MultiRun, MultiRunTuner, new_multi_run_tuner, simulate_multi_run};
 use kelvin_engine::sim::simulator::ngspice::Ngspice;
-use kelvin_engine::sim::simulator::plot_tab::{PlotTrace, export_csv, set_trace_data, trace_id};
+use kelvin_engine::sim::simulator::plot_tab::{PlotTrace, export_csv, trace_id};
 use kelvin_engine::sim::simulator::workbook::{Workbook, init_workbook};
 use kelvin_engine::sim::simulator::{SimType, type_to_name};
 use kelvin_engine::sim::spice_value::{PFX_NONE, SpiceValue};
@@ -16,7 +17,8 @@ use super::Outcome;
 use super::common::{ERR_ARGS, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN, EXIT_OK};
 
 const USAGE: &str = "Usage: kelvin sch sim [--help] [--command COMMAND] [--options OPTIONS] [--signal SIGNAL]... [--workbook FILE] \
-                     [--tune REF=VALUE]... [--fourier SIGNAL FUNDAMENTAL]... [--output OUTPUT_FILE] [--timeout SECONDS] INPUT_FILE";
+                     [--tune REF=VALUE]... [--multi-run REF[=MIN:MAX:STEPS]]... [--fourier SIGNAL FUNDAMENTAL]... \
+                     [--output OUTPUT_FILE] [--timeout SECONDS] INPUT_FILE";
 
 const HELP: &str = "Runs the simulation of a schematic with ngspice, as KiCad's simulator does
 
@@ -32,6 +34,10 @@ Optional arguments:
                                 plot as KiCad's 'Export Current Plot as CSV' does
   --workbook FILE               The workbook (.wbk) whose tabs run, in place of the project's
   --tune REF=VALUE              A tuned value for the symbol REF, such as 'R1=4.7k'; repeat for more
+  --multi-run REF[=MIN:MAX:STEPS]
+                                Runs once for each value of the symbol REF from MIN to MAX in STEPS steps, such as
+                                'R1=1k:10k:4'; repeat for more, up to 12 runs. Without a range: half to twice the
+                                value (0 to 1 for a potentiometer) in 5 steps
   --fourier SIGNAL FUNDAMENTAL  A Fourier analysis of SIGNAL at the fundamental frequency, such as 'V(/out) 1k'
   -o, --output OUTPUT_FILE      Output file; default: standard output
   --timeout SECONDS             Seconds to wait for ngspice [default: 600]";
@@ -43,6 +49,7 @@ struct SimArgs {
     signals: Vec<String>,
     workbook: Option<String>,
     tuners: Vec<(String, f64)>,
+    multi_run: Vec<(String, Option<(f64, f64, i32)>)>,
     fourier: Vec<(String, String)>,
     output: Option<String>,
     timeout: u64,
@@ -56,6 +63,7 @@ fn parse(argv: &[String]) -> Result<Option<SimArgs>, String> {
         signals: Vec::new(),
         workbook: None,
         tuners: Vec::new(),
+        multi_run: Vec::new(),
         fourier: Vec::new(),
         output: None,
         timeout: 600,
@@ -73,6 +81,22 @@ fn parse(argv: &[String]) -> Result<Option<SimArgs>, String> {
                 let tune = value()?;
                 let (reference, tuned) = tune.split_once('=').ok_or_else(|| format!("--tune: expected REF=VALUE, not '{tune}'"))?;
                 args.tuners.push((reference.to_string(), SpiceValue::parse(tuned).to_double()));
+            }
+            "--multi-run" => {
+                let tune = value()?;
+                let multi_run = match tune.split_once('=') {
+                    None => (tune, None),
+                    Some((reference, range)) => {
+                        let parts: Vec<&str> = range.split(':').collect();
+                        let [min, max, steps] = parts[..] else {
+                            return Err(format!("--multi-run: expected REF=MIN:MAX:STEPS, not '{tune}'"));
+                        };
+                        let steps: i32 = steps.parse().map_err(|_| format!("--multi-run: expected a number of steps, not '{steps}'"))?;
+                        let range = (SpiceValue::parse(min).to_double(), SpiceValue::parse(max).to_double(), steps.clamp(2, 100));
+                        (reference.to_string(), Some(range))
+                    }
+                };
+                args.multi_run.push(multi_run);
             }
             "--fourier" => {
                 let signal = value()?;
@@ -131,18 +155,34 @@ fn report(simulation: &Simulation) -> String {
     text
 }
 
-fn csv(simulation: &Simulation, signals: &[String]) -> Result<String, String> {
+fn csv(multi: &MultiRun, signals: &[String]) -> Result<String, String> {
+    let simulation = multi.last();
     let mut traces: BTreeMap<String, PlotTrace> = BTreeMap::new();
     for signal in signals {
         let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command, &BTreeMap::new());
-        let data = trace_data(simulation, &vector, trace_type).map_err(|error| error.0)?;
-        traces.insert(trace_id(&vector, data.trace_type), set_trace_data(simulation.sim_type, data));
+        let data = multi.trace(&vector, trace_type).map_err(|error| error.0)?;
+        traces.insert(trace_id(&vector, data.trace_type), data);
     }
     export_csv(&simulation.results.get_x_axis(simulation.sim_type), &traces).ok_or_else(|| "no signal to export".to_string())
 }
 
+/// The multi-run tuners of `--multi-run`: each as `AddTuner` makes it, with the range of the argument.
+fn multi_run_tuners(netlist: &Netlist, args: &SimArgs) -> Result<Vec<MultiRunTuner>, String> {
+    args.multi_run
+        .iter()
+        .map(|(reference, range)| {
+            let mut tuner = new_multi_run_tuner(netlist, reference).map_err(|error| error.0)?;
+            if let Some((min, max, step_count)) = *range {
+                (tuner.min, tuner.max, tuner.step_count) = (min, max, step_count);
+            }
+            Ok(tuner)
+        })
+        .collect()
+}
+
 /// Each tab of the workbook runs in turn, under KiCad's page title, with its measurements after the report.
 fn run_workbook(netlist: &Netlist, ngspice: &Ngspice, args: &SimArgs, timeout: Option<Duration>) -> Result<String, String> {
+    let multi_run = multi_run_tuners(netlist, args)?;
     let mut text = String::new();
     let mut workbook = match &args.workbook {
         Some(file) => {
@@ -163,7 +203,7 @@ fn run_workbook(netlist: &Netlist, ngspice: &Ngspice, args: &SimArgs, timeout: O
         return Err("The schematic has no simulation command and the project has no workbook.".to_string());
     }
     for index in 0..workbook.tabs.len() {
-        let run = workbook.run_tab(netlist, ngspice, index, &args.tuners, &args.fourier, timeout).map_err(|error| error.0)?;
+        let run = workbook.run_tab(netlist, ngspice, index, &args.tuners, &multi_run, &args.fourier, timeout).map_err(|error| error.0)?;
         text.push_str(&format!("Analysis {} - {}\n", index + 1, type_to_name(run.simulation.sim_type, true)));
         text.push_str(&report(&run.simulation));
         let measurements = workbook.tabs[index].plot.iter().flat_map(|plot| plot.measurements.iter());
@@ -213,8 +253,9 @@ pub fn run(argv: &[String]) -> Outcome {
             return run_workbook(netlist, &ngspice, &args, timeout);
         }
         let extras = RunExtras { tuners: args.tuners.clone(), fourier: args.fourier.clone(), ..RunExtras::default() };
-        let simulation = simulate(netlist, &ngspice, &args.command, args.options, &extras, timeout).map_err(|error| error.0)?;
-        if args.signals.is_empty() { Ok(report(&simulation)) } else { csv(&simulation, &args.signals) }
+        let multi_run = multi_run_tuners(netlist, &args)?;
+        let multi = simulate_multi_run(netlist, &ngspice, &args.command, args.options, &extras, &multi_run, timeout).map_err(|error| error.0)?;
+        if args.signals.is_empty() { Ok(report(multi.last())) } else { csv(&multi, &args.signals) }
     });
     match (result, &args.output) {
         (Ok(text), Some(path)) => {

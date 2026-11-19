@@ -82,6 +82,50 @@ impl Barcode {
         self.error_correction = if self.kind == BarcodeKind::MicroQrCode && ecc == BarcodeEcc::H { BarcodeEcc::Q } else { ecc };
     }
 
+    /// `PCB_BARCODE::KeepSquare`.
+    pub fn keep_square(&self) -> bool {
+        matches!(self.kind, BarcodeKind::QrCode | BarcodeKind::MicroQrCode | BarcodeKind::DataMatrix)
+    }
+
+    /// `PCB_BARCODE::SetBarcodeWidth`.
+    pub fn set_barcode_width(&mut self, width: i32) {
+        self.width = width;
+        if self.keep_square() {
+            self.height = width;
+        }
+    }
+
+    /// `PCB_BARCODE::SetBarcodeHeight`.
+    pub fn set_barcode_height(&mut self, height: i32) {
+        self.height = height;
+        if self.keep_square() {
+            self.width = height;
+        }
+    }
+
+    /// `PCB_BARCODE::SetTextSize`.
+    pub fn set_text_size(&mut self, size: i32) {
+        self.text_size = size.max(1);
+    }
+
+    /// `PCB_BARCODE::SetMarginX`: a margin is at least 1 mm.
+    pub fn set_margin_x(&mut self, margin: i32) {
+        self.margin.x = margin.max(mm_to_iu(1.0));
+    }
+
+    /// `PCB_BARCODE::SetMarginY`.
+    pub fn set_margin_y(&mut self, margin: i32) {
+        self.margin.y = margin.max(mm_to_iu(1.0));
+    }
+
+    /// `PCB_BARCODE::SetOrientation`: a different angle rotates the barcode about its own position by the difference.
+    pub fn set_orientation(&mut self, degrees: f64) {
+        let new_angle = EdaAngle(degrees);
+        if new_angle != self.angle {
+            self.rotate(self.pos, new_angle - self.angle);
+        }
+    }
+
     /// `PCB_BARCODE::Compare`.
     pub fn compare(&self, other: &Barcode) -> i32 {
         let diffs = [
@@ -186,9 +230,16 @@ impl Parser<'_> {
                 }
             }
         }
-        barcode.width = (barcode.width / 2).wrapping_mul(2).max(mm_to_iu(0.01).max(1));
-        barcode.height = (barcode.height / 2).wrapping_mul(2).max(mm_to_iu(0.01).max(1));
+        barcode.normalize_size();
         Ok(barcode)
+    }
+}
+
+impl Barcode {
+    /// The size that `PCB_BARCODE::SetRect` stores at the end of `AssembleBarcode`.
+    pub fn normalize_size(&mut self) {
+        self.width = (self.width / 2).wrapping_mul(2).max(mm_to_iu(0.01).max(1));
+        self.height = (self.height / 2).wrapping_mul(2).max(mm_to_iu(0.01).max(1));
     }
 }
 

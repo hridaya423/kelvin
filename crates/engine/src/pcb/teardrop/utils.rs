@@ -98,7 +98,7 @@ pub(super) fn anchor_polygon(board: &Board, item: ItemId, position: V2, layer: P
     if is_round(board, item, layer) {
         transform_circle_to_polygon_min_segs(&mut buffer, position, get_width(board, item, layer) / 2, max_error, ErrorLoc::Inside, 16);
     } else {
-        pad_of(board, item).expect("only a pad is not round").transform_shape_to_polygon(&mut buffer, layer, 0, max_error, ErrorLoc::Inside);
+        pad_of(board, item).expect("only a pad is not round").transform_shape_to_polygon(&mut buffer, layer, 0, max_error, ErrorLoc::Inside, board.design.max_error);
     }
     buffer
 }

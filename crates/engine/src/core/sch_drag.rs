@@ -4,11 +4,13 @@
 // the CanConnect methods of eeschema/sch_*.h, and SCH_LINE::UpdateDanglingState (eeschema/sch_line.cpp) for the
 // wires that the drag adds.
 
+mod align;
 mod motion;
 mod split;
 #[cfg(test)]
 mod tests;
 
+pub(super) use align::ITEM_ALIGN_TO_GRID;
 pub(super) use split::{WIRE_BREAK, WIRE_SLICE};
 
 use std::collections::{BTreeMap, BTreeSet};

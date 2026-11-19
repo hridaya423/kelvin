@@ -145,3 +145,107 @@ fn label_off_a_junction_gets_a_wire() {
     assert_eq!(labels, vec![V2::new(6 * G, 0)]);
     assert!(!items(&engine).iter().any(|item| matches!(item, SchItem::Junction(_))));
 }
+
+const OFF: i32 = 2_540;
+const TEXT: &str = "cccccccc-0000-4000-8000-000000000007";
+const SHEET: &str = "cccccccc-0000-4000-8000-000000000008";
+
+fn wire_at(id: &str, start: V2, end: V2) -> String {
+    format!(
+        "(wire (pts (xy {} {}) (xy {} {})) (stroke (width 0) (type default)) (uuid \"{id}\"))",
+        mm(start.x),
+        mm(start.y),
+        mm(end.x),
+        mm(end.y)
+    )
+}
+
+fn align(engine: &mut Engine, ids: &[&str]) {
+    engine.apply_batch(&[Call { command: "item.align_to_grid".to_string(), args: json!({ "ids": ids }) }]).unwrap();
+}
+
+fn ends(engine: &Engine, id: &str) -> (V2, V2) {
+    items(engine)
+        .iter()
+        .find_map(|item| match item {
+            SchItem::Line(line) if line.uuid.to_string() == id => Some((line.start, line.end)),
+            _ => None,
+        })
+        .unwrap()
+}
+
+#[test]
+fn align_to_grid_moves_each_wire_end_with_the_wire_ends_there() {
+    let corner = V2::new(4 * G + OFF, 0);
+    let mut engine = engine("align-wire", &[wire_at(W1, V2::ZERO, corner), wire_at(W2, corner, V2::new(4 * G + OFF, 4 * G))]);
+    align(&mut engine, &[W1]);
+    assert_eq!(ends(&engine, W1), (V2::ZERO, V2::new(4 * G, 0)));
+    assert_eq!(ends(&engine, W2), (V2::new(4 * G, 0), V2::new(4 * G + OFF, 4 * G)));
+}
+
+#[test]
+fn align_to_grid_moves_a_label_and_the_wire_end_on_it() {
+    let at = V2::new(4 * G + OFF, 0);
+    let label = format!("(label \"N1\" (at {} 0 0) (effects (font (size 1.27 1.27))) (uuid \"{LABEL}\"))", mm(at.x));
+    let mut engine = engine("align-label", &[wire_at(W1, V2::ZERO, at), label]);
+    align(&mut engine, &[LABEL]);
+    assert_eq!(ends(&engine, W1), (V2::ZERO, V2::new(4 * G, 0)));
+    let labels: Vec<V2> = items(&engine)
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Label(label) => Some(label.text.pos),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(labels, vec![V2::new(4 * G, 0)]);
+}
+
+#[test]
+fn align_to_grid_puts_a_text_on_the_text_grid() {
+    let text = format!(
+        "(text \"T\" (exclude_from_sim no) (at {} {} 0) (effects (font (size 1.27 1.27))) (uuid \"{TEXT}\"))",
+        mm(G + 1_000),
+        mm(1_000)
+    );
+    let mut engine = engine("align-text", &[text]);
+    align(&mut engine, &[TEXT]);
+    let texts: Vec<V2> = items(&engine)
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Text(text) => Some(text.text.pos),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, vec![V2::new(G, 0)]);
+}
+
+#[test]
+fn align_to_grid_snaps_the_corners_and_the_pins_of_a_sheet() {
+    let dir = std::env::temp_dir().join(format!("kelvin-sch-drag-align-sheet-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("s.kicad_sch"),
+        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+         (uuid \"cccccccc-0000-4000-8000-0000000000fe\") (paper \"A4\") (lib_symbols) (embedded_fonts no))\n",
+    )
+    .unwrap();
+    let sheet = format!(
+        "(sheet (at {x} {y}) (size {w} {h}) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
+         (stroke (width 0.1524) (type solid)) (fill (color 0 0 0 0.0000)) (uuid \"{SHEET}\") \
+         (property \"Sheetname\" \"S\" (at {x} {y} 0) (effects (font (size 1.27 1.27)) (justify left bottom))) \
+         (property \"Sheetfile\" \"s.kicad_sch\" (at {x} {h} 0) (effects (font (size 1.27 1.27)) (justify left top))) \
+         (pin \"P\" input (at {px} {py} 0) (uuid \"{W3}\") (effects (font (size 1.27 1.27)) (justify right))) \
+         (instances (project \"t\" (path \"/cccccccc-0000-4000-8000-0000000000ff\" (page \"2\")))))",
+        x = mm(G + OFF),
+        y = mm(G),
+        w = mm(10 * G),
+        h = mm(10 * G - OFF),
+        px = mm(11 * G + OFF),
+        py = mm(5 * G + 1_000),
+    );
+    let mut engine = engine("align-sheet", &[sheet]);
+    align(&mut engine, &[SHEET]);
+    let sheet = items(&engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None }).unwrap();
+    assert_eq!((sheet.position, sheet.size), (V2::new(G, G), V2::new(10 * G, 10 * G)));
+    assert_eq!(sheet.pins[0].text.pos, V2::new(11 * G, 5 * G));
+}

@@ -1,5 +1,6 @@
 // Cases for ChangeTextType, JustifyText, AutoplaceFields, SwapPinLabels, and SwapUnitLabels, derived from
-// eeschema/tools/sch_edit_tool.cpp of KiCad 10.0.8, which no gate reaches: kicad-cli runs none of these actions.
+// eeschema/tools/sch_edit_tool.cpp of KiCad 10.0.8, and for IncrementAnnotations of eeschema/sch_edit_frame.cpp, which
+// no gate reaches: kicad-cli runs none of these actions.
 
 use serde_json::{Value, json};
 
@@ -276,4 +277,30 @@ fn increment_steps_the_primary_or_secondary_part_of_labels_of_one_kind() {
     assert!(engine.apply_batch(&[Call { command: "text.increment".to_string(), args: json!({ "ids": [A, C] }) }]).is_err());
     let texts: Vec<String> = labels(&engine).into_iter().map(|(_, text)| text).collect();
     assert_eq!(texts, ["A13", "D10", "G1"]);
+}
+
+fn references(engine: &Engine) -> Vec<String> {
+    let design = engine.design();
+    let doc = design.documents()[0];
+    design
+        .screen(doc)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(super::sch_create::shown_reference(design, doc, symbol)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn increment_annotations_moves_each_reference_of_the_prefix_at_or_above_the_first() {
+    let symbols = [(A, "R1"), (B, "R3"), (C, "R5"), (D, "C3")];
+    let items: Vec<String> = symbols.iter().enumerate().map(|(i, (id, reference))| symbol("R", id, reference, 1, (25.4 * (i + 1) as f64, 25.4), &[])).collect();
+    let mut engine = engine("increment-annotations", &resistor_lib(), &items);
+    run(&mut engine, "annotation.increment", json!({ "first": "R3", "increment": 2, "document": "t.kicad_sch" }));
+    assert_eq!(references(&engine), ["R1", "R5", "R7", "C3"]);
+    run(&mut engine, "annotation.increment", json!({ "first": "R5", "all_sheets": true }));
+    assert_eq!(references(&engine), ["R1", "R6", "R8", "C3"]);
+    assert!(engine.apply_batch(&[Call { command: "annotation.increment".to_string(), args: json!({ "first": "R", "document": "t.kicad_sch" }) }]).is_err());
 }

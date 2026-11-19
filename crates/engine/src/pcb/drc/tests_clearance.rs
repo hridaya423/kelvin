@@ -13,7 +13,7 @@ use super::code::DrcCode;
 use super::describe::item_map;
 use super::job::DrcBoard;
 use super::report::Violation;
-use super::tests::{ignore, qa_board, run};
+use super::tests::{fill_zones, ignore, qa_board, run};
 
 fn only(drc: &mut DrcBoard, code: DrcCode) -> Vec<Violation> {
     ignore(drc, &DrcCode::ALL);
@@ -117,7 +117,7 @@ fn hole_clearance_issue24355() {
 fn starved_thermal() {
     for (name, expected) in [("test_starved_thermal", 2), ("issue19090/issue19090", 0)] {
         let mut drc = qa_board(name);
-        drc.refill_zones();
+        fill_zones(&mut drc);
         drc.design.set_severity(DrcCode::StarvedThermal, Severity::Error);
         let violations = errors(&mut drc);
         assert_eq!(violations.len(), expected, "{name}: {:?}", codes(&violations));
@@ -127,7 +127,7 @@ fn starved_thermal() {
 #[test]
 fn solder_mask_bridging() {
     let mut drc = qa_board("solder_mask_bridge_test");
-    drc.refill_zones();
+    fill_zones(&mut drc);
     ignore(
         &mut drc,
         &[DrcCode::LibFootprintIssues, DrcCode::LibFootprintMismatch, DrcCode::CopperSliver, DrcCode::StarvedThermal, DrcCode::SilkMaskClearance],
@@ -139,14 +139,14 @@ fn solder_mask_bridging() {
 #[test]
 fn solder_mask_npth_bridge() {
     let mut drc = qa_board("npth_mask_bridge_test");
-    drc.refill_zones();
+    fill_zones(&mut drc);
     assert!(only(&mut drc, DrcCode::SoldermaskBridge).is_empty());
 }
 
 #[test]
 fn multi_netclasses() {
     let mut drc = qa_board("multinetclasses_drc");
-    drc.refill_zones();
+    fill_zones(&mut drc);
     ignore(&mut drc, &ROUTINE_IGNORES);
     ignore(&mut drc, &[DrcCode::DrillOutOfRange, DrcCode::ViaDiameter]);
     drc.design.set_severity(DrcCode::TrackWidth, Severity::Error);
@@ -192,7 +192,7 @@ fn rule_severity_exclusion_marked_excluded_issue24264() {
 #[test]
 fn custom_rule_severity() {
     let mut drc = qa_board("severities");
-    drc.refill_zones();
+    fill_zones(&mut drc);
     ignore(&mut drc, &[DrcCode::LibFootprintIssues, DrcCode::LibFootprintMismatch, DrcCode::FootprintTypeMismatch]);
     let violations = not_excluded(&mut drc);
     assert_eq!(violations.len(), 8, "{:?}", codes(&violations));

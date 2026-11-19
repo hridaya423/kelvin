@@ -14,6 +14,7 @@ use super::super::item::{
     PCB_TABLE_T, PCB_TEXT_T, PCB_TRACE_T, PCB_VIA_T,
 };
 use super::super::units::mm_to_iu;
+use super::super::zone_fill::{fill, with_board_rules};
 use super::code::DrcCode;
 use super::describe::item_map;
 use super::job::DrcBoard;
@@ -26,6 +27,12 @@ pub(super) fn qa_board(name: &str) -> DrcBoard {
     let root = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml"));
     let path = root.join("kicad/qa/data/pcbnew").join(format!("{name}.kicad_pcb"));
     DrcBoard::load(&path).unwrap_or_else(|error| panic!("{name}: {error}"))
+}
+
+/// `KI_TEST::FillZones`: `ZONE_FILLER::Fill` of every board zone, without the teardrop update of the fill tool.
+pub(super) fn fill_zones(drc: &mut DrcBoard) {
+    let path = std::path::absolute(&drc.path).expect("a test board path is absolute");
+    with_board_rules(&mut drc.board, &path, |board, rules| fill(board, rules, &(0..board.zones.len() as u32).collect::<Vec<_>>()));
 }
 
 /// `RunTests( EDA_UNITS::MM, true, false )`: every marker that reaches the violation handler.
@@ -239,7 +246,7 @@ fn false_negative_regressions() {
 fn zone_false_positive_regressions() {
     for name in ["issue19090/issue19090", "issue23467/issue23467"] {
         let mut drc = qa_board(name);
-        drc.refill_zones();
+        fill_zones(&mut drc);
         ignore(
             &mut drc,
             &[
@@ -261,7 +268,7 @@ fn zone_false_positive_regressions() {
 #[test]
 fn teardrop_over_copper_field_issue24649() {
     let mut drc = qa_board("issue24649");
-    drc.refill_zones();
+    fill_zones(&mut drc);
     ignore(
         &mut drc,
         &[

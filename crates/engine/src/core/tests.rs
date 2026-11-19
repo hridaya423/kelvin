@@ -291,7 +291,7 @@ fn item_set_changes_one_property_through_a_commit_and_undo_restores_the_bytes() 
     let mut engine = engine("set");
     let before = text(&engine);
     let listed = engine.query("item.properties", &json!({ "id": LABEL })).unwrap();
-    assert_eq!(listed["kind"], "SchLabel");
+    assert_eq!(listed["kind"], "label");
     let text_property = property(&listed, "Text");
     assert_eq!((text_property["value"].as_str(), text_property["writable"].as_bool()), (Some("N1"), Some(true)));
     let size = property(&listed, "Text Size");
@@ -326,7 +326,7 @@ fn item_set_reaches_a_pad_and_a_field_inside_a_footprint() {
     let mut engine = board("set-children");
     let before = text(&engine);
     let pad = engine.query("item.properties", &json!({ "id": PAD })).unwrap();
-    assert_eq!((pad["kind"].as_str(), pad["holder"].as_str()), (Some("Pad"), Some(FOOTPRINT)));
+    assert_eq!((pad["kind"].as_str(), pad["holder"].as_str()), (Some("pad"), Some(FOOTPRINT)));
     assert_eq!(property(&pad, "Size X")["value"], 1_000_000);
     engine.apply_batch(&[call("item.set", json!({ "id": PAD, "property": "Size X", "value": 1_500_000 }))]).unwrap();
     assert!(text(&engine).contains("(size 1.5 1)"));

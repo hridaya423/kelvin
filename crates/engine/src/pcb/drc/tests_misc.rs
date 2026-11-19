@@ -14,7 +14,7 @@ use super::job::DrcBoard;
 use super::provider::RunOptions;
 use super::report::Violation;
 use super::run::run_tests;
-use super::tests::{ignore, qa_board, run};
+use super::tests::{fill_zones, ignore, qa_board, run};
 
 const REGRESSION_IGNORES: [DrcCode; 8] = [
     DrcCode::InvalidOutline,
@@ -37,7 +37,7 @@ fn regression(boards: &[(&str, usize)], extra_ignores: &[DrcCode], code: DrcCode
     let mut failures = Vec::new();
     for &(name, expected) in boards {
         let mut drc = qa_board(name);
-        drc.refill_zones();
+        fill_zones(&mut drc);
         ignore(&mut drc, &REGRESSION_IGNORES);
         ignore(&mut drc, extra_ignores);
         drc.design.set_severity(code, Severity::Error);
@@ -62,7 +62,7 @@ fn copper_sliver() {
     let mut failures = Vec::new();
     for (name, expected) in [("sliver", 1), ("issue14449", 0), ("issue14549", 0), ("issue14549_2", 0), ("issue14559", 0)] {
         let mut drc = qa_board(name);
-        drc.refill_zones();
+        fill_zones(&mut drc);
         ignore(&mut drc, &DrcCode::ALL);
         drc.design.set_severity(DrcCode::CopperSliver, Severity::Error);
         let violations = run(&mut drc);
@@ -178,7 +178,7 @@ fn skew_minimum_still_catches_under_skewed_pair() {
 #[test]
 fn missing_tuning_profiles() {
     let mut drc = qa_board("drc_missing_tuning_profile");
-    drc.refill_zones();
+    fill_zones(&mut drc);
     ignore(&mut drc, &[DrcCode::LibFootprintIssues, DrcCode::LibFootprintMismatch, DrcCode::DanglingVia]);
     drc.design.set_severity(DrcCode::MissingTuningProfile, Severity::Error);
     let violations = run(&mut drc);

@@ -693,6 +693,11 @@ fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
         text = replace_path(&text, &path.to_string_lossy());
     }
     text = text.replace(kelvin_engine::pcb::export::BUILD_VERSION, "<VERSION>").replace("10.0.8", "<VERSION>");
+    mask_dates(&canonical_fab_output(text))
+}
+
+/// An IPC-2581, ODB++ or GenCAD file with KiCad's heap-order choices masked or sorted, and the ODB++ dates masked.
+pub(crate) fn canonical_fab_output(mut text: String) -> String {
     if text.starts_with("<?xml") && text.contains("\n<IPC-2581 ") {
         text = canonical_ipc2581(&text);
     }
@@ -719,7 +724,7 @@ fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
             }
         })
         .collect();
-    mask_dates(&text)
+    text
 }
 
 /// Replaces `path` with `<PATH>`, where `/` and `\` match each other: KiCad prints a path as it was given.

@@ -183,12 +183,23 @@ impl ScreenTree {
         tree
     }
 
-    /// The tree of the screen of `ctx` when `SCH_PLOTTER` plots the sheet of `ctx`: the tree at load, then the plotter
-    /// updates the references of each sheet it plots, up to this one.
+    /// The tree of the screen of `ctx` when `SCH_PLOTTER` plots the sheet of `ctx`: the tree at load; each earlier plot
+    /// of the same loaded schematic updates the references of every sheet it plots, and `restoreEnvironment` those of
+    /// the root; then this plot updates the references of each sheet it plots, up to this one.
     pub fn at_plot(ctx: &PlotContext) -> ScreenTree {
         let screen = ctx.screen();
         let screen_index = ctx.sheet().screen;
         let mut tree = ScreenTree::at_load(ctx);
+        for sheet_list in ctx.earlier_sheet_lists {
+            for &sheet in sheet_list {
+                if ctx.schematic.hierarchy[sheet].screen == screen_index {
+                    tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), sheet);
+                }
+            }
+            if ctx.schematic.hierarchy[0].screen == screen_index {
+                tree.update_all_screen_references(screen, &ctx.with_sheet(0), 0);
+            }
+        }
         for sheet in ctx.plot_sheets() {
             if ctx.schematic.hierarchy[sheet].screen == screen_index {
                 tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), sheet);

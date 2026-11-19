@@ -612,6 +612,8 @@ const MASKED_LINES: &[(&str, &str)] = &[
     ("statistics report date", "- Date: "),
     ("ERC report date", "ERC report ("),
     ("DRC report date", "** Created on "),
+    ("drill report date", "Created on "),
+    ("IPC-2581 history date", "<HistoryRecord "),
     ("JSON report date", "\"date\": \""),
     ("drill file date", "; DRILL file "),
     ("position file date", "### Footprint positions - created on "),
@@ -694,6 +696,7 @@ fn normalized(path: &str, bytes: &[u8], masks: &mut Masks) -> Vec<u8> {
     };
     let Ok(text) = std::str::from_utf8(bytes) else { return bytes.to_vec() };
     let text = if masks.crlf_as_lf { text.replace("\r\n", "\n") } else { text.to_string() };
+    let text = crate::fab_export::canonical_fab_output(text);
     let mut lines: Vec<String> = Vec::new();
     for line in same_run_directory(&text).split('\n') {
         let line = line.replace(BUILD_VERSION_KELVIN, BUILD_VERSION_KICAD);

@@ -8,7 +8,9 @@ use std::process::Command;
 use kelvin_engine::jobs::destinations::{copy_files_or_directory, handle_archive_outputs, handle_folder_outputs};
 use kelvin_engine::jobs::jobset::{DestinationType, Jobset, JobsetDestination, JobsetJob};
 use kelvin_engine::jobs::project_files::{fill_input_file, load_project};
-use kelvin_engine::jobs::{Job, JobsetRun, SpecialCopyFiles, SpecialExecute, expand_env_substitutions, expand_path_variables, project_path_variables};
+use kelvin_engine::jobs::{
+    Job, JobsetRun, SchPlotLevel, SpecialCopyFiles, SpecialExecute, expand_env_substitutions, expand_path_variables, project_path_variables,
+};
 use kelvin_engine::kiid::Kiid;
 
 use crate::cli::common::{ERR_ARGS, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_JOBS_RUN_FAILED, ERR_RC_VIOLATIONS, ERR_UNKNOWN, EXIT_OK};
@@ -37,6 +39,8 @@ struct Runner<'a> {
     variables: BTreeMap<String, String>,
     bail: bool,
     out: &'a mut Outcome,
+    /// The schematic plots that ran on the schematic that this run keeps loaded.
+    schematic_plots: Vec<SchPlotLevel>,
 }
 
 /// `JOBS_OUTPUT_HANDLER::ResolveOutputPath`: `ResolveProjectPath` of the path.
@@ -56,7 +60,7 @@ pub fn run(job: &JobsetRun, out: &mut Outcome) -> i32 {
     }
     let jobset = fs::read_to_string(&job.jobset_file).ok().and_then(|text| Jobset::parse(&text).ok()).unwrap_or_else(|| Jobset::new(Vec::new(), Vec::new()));
     let variables = project_path_variables(&project);
-    let mut runner = Runner { project, variables, bail: job.stop_on_error, out };
+    let mut runner = Runner { project, variables, bail: job.stop_on_error, out, schematic_plots: Vec::new() };
     let mut code = EXIT_OK;
     if job.output_key.is_empty() {
         let mut success = true;
@@ -169,6 +173,16 @@ impl Runner<'_> {
             Job::Unknown(_) | Job::JobsetRun(_) => {
                 self.out.err(&format!("Unsupported job type '{}'", entry.job_type));
                 ERR_UNKNOWN
+            }
+            Job::ExportSchPlot(plot) => {
+                plot.earlier_plots = self.schematic_plots.clone();
+                let level = plot.plot.clone();
+                fill_input_file(&mut job, &self.project);
+                let code = run_job(&job, self.out);
+                if code != ERR_INVALID_INPUT_FILE {
+                    self.schematic_plots.push(level);
+                }
+                code
             }
             other => {
                 fill_input_file(other, &self.project);

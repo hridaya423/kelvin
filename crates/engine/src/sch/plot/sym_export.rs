@@ -170,6 +170,7 @@ impl SymPlot {
             opts: &self.opts,
             project: &self.project,
             sheet_list: &self.sheet_list,
+            earlier_sheet_lists: &[],
         }
     }
 

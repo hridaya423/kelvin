@@ -10,7 +10,7 @@ use crate::drawing_sheet::{self as ds, Clock, PageSizeType, ProjectVars, SheetCo
 use crate::geom::V2;
 use crate::geom::rtree::RTree;
 use crate::geom::vector2d::V2D;
-use crate::jobs::{ExportSchPlot, SchPageSize, SchPlotFormat};
+use crate::jobs::{ExportSchPlot, SchPageSize, SchPlotFormat, SchPlotLevel};
 use crate::pcb::export::jobs::native;
 use crate::plot::drawing_sheet::plot_drawing_sheet;
 use crate::plot::dxf::{DxfPlotter, DxfUnits};
@@ -76,6 +76,8 @@ pub struct SchPlotSession {
     pub opts: SchPlotOpts,
     /// The `sheetList` of the plot function, as indices into `schematic.hierarchy`.
     pub sheet_list: Vec<usize>,
+    /// The `sheetList` of each plot of `ExportSchPlot::earlier_plots`.
+    pub earlier_sheet_lists: Vec<Vec<usize>>,
     /// Messages at error severity, which make the job fail after it plots.
     pub errors: Vec<String>,
 }
@@ -230,10 +232,12 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
         output_file: String::new(),
         variant,
     };
-    let sheet_list = sheet_list(&schematic, &opts, plot.plot_format == SchPlotFormat::Pdf);
+    let sheet_list = sheet_list(&schematic, plot);
+    let earlier_sheet_lists = job.earlier_plots.iter().map(|earlier| sheet_list(&schematic, earlier)).collect();
     SchPlotSession {
         schematic,
         sheet_list,
+        earlier_sheet_lists,
         project: project_info,
         environment: project.map_or_else(Environment::from_process, |project| project.environment),
         page_refs: BTreeMap::new(),
@@ -248,8 +252,9 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
 
 /// The `sheetList` that `createPDFFile` (`pdf`) or `createSVGFiles`, `createPSFiles` and `createDXFFiles` plot. Without
 /// `plot_all`, the non-PDF plotters plot the current sheet, the first top-level sheet, even when `--pages` names others.
-fn sheet_list(schematic: &Schematic, opts: &SchPlotOpts, pdf: bool) -> Vec<usize> {
-    let all = opts.plot_all || (pdf && !opts.plot_pages.is_empty());
+fn sheet_list(schematic: &Schematic, plot: &SchPlotLevel) -> Vec<usize> {
+    let pdf = plot.plot_format == SchPlotFormat::Pdf;
+    let all = plot.plot_all || (pdf && !plot.plot_pages.is_empty());
     if !all {
         let current = KiidPath(vec![schematic.top_levels[0].uuid]);
         return schematic.hierarchy.iter().position(|sheet| sheet.path == current).into_iter().collect();
@@ -258,8 +263,8 @@ fn sheet_list(schematic: &Schematic, opts: &SchPlotOpts, pdf: bool) -> Vec<usize
     if pdf {
         crate::geom::stl_sort::sort_by(&mut list, |&a, &b| compare_hierarchical(schematic, a, b).is_lt());
     }
-    if !opts.plot_pages.is_empty() {
-        list.retain(|&index| opts.plot_pages.contains(&schematic.hierarchy[index].page_number));
+    if !plot.plot_pages.is_empty() {
+        list.retain(|&index| plot.plot_pages.contains(&schematic.hierarchy[index].page_number));
     }
     list
 }
@@ -318,6 +323,7 @@ impl SchPlotSession {
             opts: &self.opts,
             project: &self.project,
             sheet_list: &self.sheet_list,
+            earlier_sheet_lists: &self.earlier_sheet_lists,
         }
     }
 

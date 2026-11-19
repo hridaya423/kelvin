@@ -335,6 +335,7 @@ pub struct PlotContext<'a> {
     pub opts: &'a SchPlotOpts,
     pub project: &'a ProjectInfo,
     pub sheet_list: &'a [usize],
+    pub earlier_sheet_lists: &'a [Vec<usize>],
 }
 
 impl PlotContext<'_> {

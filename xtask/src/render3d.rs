@@ -1,5 +1,7 @@
 //! `cargo xtask render3d-compare [filter]`: Kelvin's `pcb render` pictures against `kicad-cli pcb render`.
 //! `cargo xtask render3d-compare-models [filter]`: the same with the footprint models in the project directory.
+//! `cargo xtask render3d-compare-step [filter]`: the same with every model kept, the STEP models of KiCad's library too, on
+//! `STEP_BOARDS`, which name library models that this machine's install has.
 //! `cargo xtask render3d-compare-presets [filter]`: the same with the user presets of `--preset`.
 //! `cargo xtask render3d-bench [board]`: the frame time of the 3D viewer's renderer.
 //!
@@ -39,7 +41,7 @@ use std::{env, fs};
 
 use kelvin_engine::jobs::Job;
 
-use crate::model3d::{prepare, Models, BOARDS, MODEL_BOARDS};
+use crate::model3d::{prepare, Models, BOARDS, MODEL_BOARDS, STEP_BOARDS};
 
 const SIDES: [&str; 6] = ["top", "bottom", "left", "right", "front", "back"];
 
@@ -53,6 +55,7 @@ const PRESET_SIDES: [&str; 2] = ["top", "bottom"];
 pub enum Gate {
     Plain,
     Models,
+    Step,
     Presets,
 }
 
@@ -239,7 +242,7 @@ fn with_preset_settings(oracle: &Path, args: &[&str]) -> Option<ExitCode> {
 /// The pictures of a board: their name, and the options of `pcb render` that draw them.
 fn pictures_of(gate: Gate) -> Vec<(String, Vec<&'static str>)> {
     match gate {
-        Gate::Plain | Gate::Models => SIDES.iter().map(|&side| (side.to_owned(), vec!["--side", side])).collect(),
+        Gate::Plain | Gate::Models | Gate::Step => SIDES.iter().map(|&side| (side.to_owned(), vec!["--side", side])).collect(),
         Gate::Presets => PRESETS
             .iter()
             .flat_map(|&(preset, flags)| {
@@ -256,10 +259,12 @@ fn pictures_of(gate: Gate) -> Vec<(String, Vec<&'static str>)> {
 pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
     let (command, directory, boards, kind) = match gate {
         Gate::Models => ("render3d-compare-models", "3d-render-models", [MODEL_BOARDS, FIXTURE_BOARDS].concat(), Models::Project),
+        Gate::Step => ("render3d-compare-step", "3d-render-step", STEP_BOARDS.to_vec(), Models::Library),
         Gate::Plain => ("render3d-compare", "3d-render", BOARDS.to_vec(), Models::None),
         Gate::Presets => ("render3d-compare-presets", "3d-render-presets", PRESET_BOARDS.to_vec(), Models::None),
     };
-    let models = gate == Gate::Models;
+    let models = gate == Gate::Models || gate == Gate::Step;
+    let dropping = gate == Gate::Models;
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(directory);
     if gate == Gate::Presets {
         let args: Vec<&str> = [command].into_iter().chain(filter).collect();
@@ -280,7 +285,7 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
         let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
         let work = oracle.join(&stem);
         let copy = if fixture { copy_fixture(&board, &work) } else { prepare(&board, &work, kind, &demos, &cli) };
-        if models {
+        if dropping {
             let (board_dropped, board_absent) = library_models(&board, &models_dir);
             println!("{stem}: {board_dropped} library models dropped, {board_absent} of them without a STEP file in the install");
             (dropped, absent) = (dropped + board_dropped, absent + board_absent);
@@ -331,7 +336,7 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
         COVERAGE_TOLERANCE * 100.0,
         failed.len()
     );
-    if models {
+    if dropping {
         println!("library models dropped: {dropped}, {absent} of them without a STEP file in the partial KiCad install");
     }
     for failure in &failed {

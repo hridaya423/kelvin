@@ -197,6 +197,17 @@ fn a_dragged_segment_follows_the_pointer_and_commits_on_the_drop() {
 }
 
 #[test]
+fn the_net_of_the_start_item_is_highlighted_until_the_route_ends() {
+    let mut engine = board("route-highlight", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    let nets = engine.design().pcb().find_net_by_name("N1").expect("the pads name net N1");
+    let started = step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    assert_eq!(started.nets, vec![nets]);
+    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+    let ended = step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+    assert!(ended.nets.is_empty());
+}
+
+#[test]
 fn route_steps_are_well_formed() {
     let mut names = std::collections::BTreeSet::new();
     for def in ROUTE_STEPS {

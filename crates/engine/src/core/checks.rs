@@ -15,6 +15,8 @@ use crate::pcb::board::Board;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::code::DrcCode;
 use crate::pcb::drc::engine::DrcEngine;
+use crate::pcb::drc::inspection::Inspector;
+use crate::pcb::layer::F_CU;
 use crate::pcb::drc::job::{DrcBoard, board_drawing_sheet, schematic_netlist};
 use crate::pcb::drc::marker_list::drc_lists;
 use crate::pcb::drc::provider::RunOptions;
@@ -315,6 +317,22 @@ impl DrcInput {
 }
 
 impl DrcInput {
+    /// `BOARD_INSPECTION_TOOL::makeDRCEngine` on the copy: the engine of the rule file, with the rule file's compile
+    /// error and the malformed courtyards as flags. `active` names the active layer.
+    pub fn inspect<T>(self, units: EdaUnits, active: &str, use_inspector: impl FnOnce(&Inspector) -> T) -> T {
+        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        text_vars::set_project(&mut board, &path);
+        board.synchronize_properties();
+        let mut drc = DrcBoard::new(&path, board, project);
+        drc.rebuild_connectivity();
+        let expr = drc.expr_board();
+        let (engine, error) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
+        let courtyard_error = expr.courtyards.iter().any(|courtyard| courtyard.is_malformed());
+        let active = super::pcb_property::layer_by_name(expr.board, active).unwrap_or(F_CU);
+        let inspector = Inspector { engine: &engine, board: &expr, units, active, compile_error: error.is_some(), courtyard_error };
+        use_inspector(&inspector)
+    }
+
     /// The report file that Save of the DRC window writes: the text or JSON report of kicad-cli pcb drc, with the
     /// markers that `severities` shows.
     pub fn report(self, options: RunOptions, severities: i32, json: bool, progress: Option<&ProgressReporter>) -> String {

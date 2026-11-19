@@ -48,3 +48,13 @@ Rule of the design bar: a property changes in the inspector or in place on the c
 | Text, Text Box, Shape, Dimension, Target, Barcode, Reference Image, Table, Table Cell, Track & Via, Pad, Footprint, Zone, Rule Area, Tuning Pattern Properties | the inspector (`ui-inspector`): each is the property list of one item kind | not in this scope |
 | Set Track and Via Properties, Edit Text and Graphic Properties, Delete Items, Cleanup Tracks and Vias, Cleanup Graphics, Swap Layers, Unused Pads, Update Footprints from Library, Migrate 3D Models, Geographical Reannotation, Set Teardrops | palette dialogs | wait for their engine commands (lane `board`, stream `pcb-edit`; teardrops: `zones`) |
 | Plot, Generate Drill Files, Generate Placement Files, Export 2581, Export ODB++ | dialogs with their own flow | wait for the export jobs in the app (`cli-jobs`) |
+
+## Slice 2: the export form (order c; written before the code, 19:05)
+
+The user's task (the rule of 2026-11-19, step 2):
+
+- Who: the engineer who hands a board to a mechanical engineer (IDFv3), a signal-integrity tool (Hyperlynx), a router (Specctra DSN) or a viewer (VRML).
+- How often: a few times in a board's life, never in a burst.
+- Shortest path: File > Export > the format (or the palette), the form opens with KiCad's first values and an output file beside the board; Enter writes the file; the toast names the files. One key press from the menu when the defaults are right.
+- The form is the palette's argument form with one added field, the output file (an arguments form generated from the query's own arguments, so a new export query needs a row of the table and no screen). A file that exists is not asked about before the write: the export is a rewrite of a derived file next to the board, and the engine's output is the same on each run. A refusal (the query's, a write failure) shows in the footer in the form; the form stays open and keeps its input.
+- States: no project or no board (the menu item is disabled by `enable`; the form says it if it opens), required argument empty, query refused, write failed (names the file, the cause, and that another path can be typed), written (the toast).

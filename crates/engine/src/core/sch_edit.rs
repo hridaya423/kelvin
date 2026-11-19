@@ -144,6 +144,12 @@ fn screen_item(screen: &Screen, id: Kiid) -> Option<&SchItem> {
     screen.items.iter().find(|item| item.uuid() == id)
 }
 
+/// `SCH_GROUP::GetBoundingBox` of every group of a screen: the members' boxes joined and inflated by 10 mil.
+pub fn group_boxes(design: &Design, doc: DocId) -> Vec<(Kiid, Box2I)> {
+    let work = Work::new(design, doc);
+    design.screen(doc).items.iter().filter(|item| matches!(item, SchItem::Group(_))).map(|group| (group.uuid(), work.bbox(group))).collect()
+}
+
 /// The screen as an edit sees it: the items it changed so far, the others as stored, and the text and geometry
 /// settings that bounding boxes read.
 pub(super) struct Work<'a> {

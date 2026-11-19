@@ -1,12 +1,15 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
 mod export;
+mod import;
+mod plot;
 mod agent;
 mod attach;
 mod checks;
 pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
 mod gerbview;
+mod groups;
 #[path = "../footprint_editor/mod.rs"]
 mod footprint_editor;
 #[path = "../symbol_editor/mod.rs"]
@@ -540,8 +543,10 @@ impl State {
             return;
         }
         let (Some(engine), Some(sheets)) = (&self.engine, self.sheets.as_mut()) else { return };
-        let Some(schematic) = engine.design().schematic.as_ref() else { return };
-        self.canvases[SHEET].scene = sheets.build(schematic, sheet_colors(self.ui.layer_colors, &self.theme.c), &self.ui.eeschema);
+        if engine.design().schematic.is_none() {
+            return;
+        }
+        self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c), &self.ui.eeschema);
         self.emphasize();
     }
 
@@ -659,30 +664,43 @@ impl State {
         }
     }
 
-    pub(crate) fn engine_call(&mut self, call: Call) {
-        let Some(engine) = self.engine.as_mut() else { return };
+    /// The call as one history step: the description of the step and the number of items it changed, or the refusal.
+    pub(crate) fn engine_apply(&mut self, call: Call) -> Result<Option<(String, usize)>, String> {
+        let Some(engine) = self.engine.as_mut() else { return Ok(None) };
         match engine.apply_batch(&[call]) {
-            Ok(applied) if applied.diff.is_empty() => {}
+            Ok(applied) if applied.diff.is_empty() => Ok(None),
             Ok(applied) => {
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 let board = self.touches_board(&applied.diff);
-                self.toast(applied.description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true);
                 self.refresh(board);
+                Ok(Some((applied.description, count)))
             }
-            Err(error) => self.toast("Not done", error.error.to_string(), false),
+            Err(error) => Err(error.error.to_string()),
         }
     }
 
-    fn history(&mut self, redo: bool) {
-        let Some(engine) = self.engine.as_mut() else { return };
+    pub(crate) fn engine_call(&mut self, call: Call) {
+        match self.engine_apply(call) {
+            Ok(Some((description, count))) => self.toast(description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true),
+            Ok(None) => {}
+            Err(error) => self.toast("Not done", error, false),
+        }
+    }
+
+    /// One step of the history back or forward: the description of the step, or why there is none.
+    pub(crate) fn history_apply(&mut self, redo: bool) -> Result<String, &'static str> {
+        let Some(engine) = self.engine.as_mut() else { return Err("No project is open.") };
         let applied = if redo { engine.redo() } else { engine.undo() };
-        match applied {
-            Some(applied) => {
-                let board = self.touches_board(&applied.diff);
-                self.toast(if redo { "Redone" } else { "Undone" }, applied.description, false);
-                self.refresh(board);
-            }
-            None => self.toast(if redo { "Nothing to redo" } else { "Nothing to undo" }, "The history has no step in that direction.", false),
+        let Some(applied) = applied else { return Err("The history has no step in that direction.") };
+        let board = self.touches_board(&applied.diff);
+        self.refresh(board);
+        Ok(applied.description)
+    }
+
+    fn history(&mut self, redo: bool) {
+        match self.history_apply(redo) {
+            Ok(description) => self.toast(if redo { "Redone" } else { "Undone" }, description, false),
+            Err(reason) => self.toast(if redo { "Nothing to redo" } else { "Nothing to undo" }, reason, false),
         }
     }
 
@@ -708,7 +726,7 @@ impl State {
             return;
         }
         let view = self.ui.view.canvas();
-        if self.ui.view == View::Board && tools::route_action(self, a) {
+        if self.ui.view == View::Board && (tools::draw_action(self, a) || tools::route_action(self, a)) {
             return;
         }
         if self.ui.view == View::Gerber && self.gerbview_takes(a) {
@@ -752,6 +770,8 @@ impl State {
             Action::SymbolEditor => self.show_symbol_editor(),
             Action::EditLibFpInFpEditor => self.edit_library_footprint(),
             Action::EditLibSymbol => self.edit_library_symbol(),
+            Action::GroupEnter => self.enter_group(),
+            Action::GroupLeave => self.leave_group(true),
             Action::ClearSelection => tools::cancel(self),
             Action::Measure => tools::start_measure(self),
             Action::SelectionTool => tools::selection_tool(self),
@@ -763,9 +783,11 @@ impl State {
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
+            Action::Plot => self.plot(),
+            Action::ImportNonKicadSchematic => self.import_non_kicad_schematic(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
-                    (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).collect(),
+                    (View::Schematic, Some(sheets)) => sheets.items.iter().filter_map(|i| sheets.groups.promote(i.uuid, sheets.entered)).collect(),
                     _ => self.doc.components.iter().filter_map(|c| c.footprint_id).collect(),
                 };
                 self.set_selection(ids);
@@ -824,6 +846,7 @@ impl State {
                 let i = palettes.iter().position(|&p| p == self.ui.layer_colors).unwrap_or(0);
                 self.ui.layer_colors = palettes[(i + 1) % palettes.len()];
                 self.rebuild_sheet();
+                self.rebuild_symbol(false);
                 self.show_layers();
                 self.show_gerbers();
                 let name = self.ui.layer_colors.name();
@@ -1072,6 +1095,9 @@ fn right(s: &State, room: f32) -> El {
     if s.ui.view == View::Gerber {
         return gerbview::right(s, room - toasts::LANE, column);
     }
+    if s.ui.view == View::Symbol {
+        return symbol_editor::side(s, room - toasts::LANE, column);
+    }
     if s.ui.view == View::Board3d {
         return column;
     }
@@ -1247,9 +1273,21 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
-    ("route-tool", |s| tools::route_scene(s, "walkaround", true)),
-    ("route-shove", |s| tools::route_scene(s, "shove", false)),
-    ("route-highlight", |s| tools::route_scene(s, "highlight", false)),
+    ("route-tool-idle", |s| tools::route_scene(s, "idle")),
+    ("route-tool", |s| tools::route_scene(s, "head")),
+    ("route-shove", |s| tools::route_scene(s, "shove")),
+    ("route-highlight", |s| tools::route_scene(s, "highlight")),
+    ("route-drag", |s| tools::route_scene(s, "drag")),
+    ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
+    ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),
+    ("draw-line", |s| tools::draw_scene(s, "line", "started")),
+    ("draw-line-commit", |s| tools::draw_scene(s, "line", "commit")),
+    ("draw-rectangle", |s| tools::draw_scene(s, "rectangle", "started")),
+    ("draw-rectangle-commit", |s| tools::draw_scene(s, "rectangle", "commit")),
+    ("draw-circle", |s| tools::draw_scene(s, "circle", "started")),
+    ("draw-arc-radius", |s| tools::draw_scene(s, "arc", "arc-radius")),
+    ("draw-arc", |s| tools::draw_scene(s, "arc", "started")),
+    ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
     ("technical", |s| {
         s.ui.view = View::Board;
         s.ui.technical_open = true;
@@ -1287,6 +1325,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("checks-comment", |s| checks::scene(s, "comment")),
     ("checks-excluded", |s| checks::scene(s, "excluded")),
     ("checks-menu", |s| checks::scene(s, "menu")),
+    ("checks-drc", |s| checks::scene(s, "drc")),
     ("palette-recent", palette::scenes::recent),
     ("palette-engine", palette::scenes::engine),
     ("palette-disabled", palette::scenes::disabled),
@@ -1405,6 +1444,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         s.set_view(View::Schematic);
     }),
+    ("sheet-plain", |s| s.set_view(View::Schematic)),
+    ("sheet-group-selected", |s| groups::scene(s, false, false)),
+    ("sheet-group-entered", |s| groups::scene(s, false, true)),
+    ("sheet-group-inner", |s| groups::scene(s, true, false)),
     ("sheet-directive", |s| sheets::show_sheet_with(s, sheets::directive_label)),
     ("sheet-directive-hidden", |s| {
         sheets::show_sheet_with(s, sheets::directive_label);
@@ -1548,6 +1591,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-filter", crate::fields_table::scenes::filter),
     ("symbol-fields-table-edit", crate::fields_table::scenes::edit),
+    ("symbol-fields-table-edited", crate::fields_table::scenes::edited),
+    ("symbol-fields-table-field", crate::fields_table::scenes::field),
+    ("symbol-fields-table-mandatory", crate::fields_table::scenes::mandatory),
+    ("symbol-fields-table-none", crate::fields_table::scenes::none),
+    ("plot-schematic", plot::scenes::open),
+    ("plot-schematic-current", plot::scenes::current),
+    ("import-non-kicad", import::scenes::open),
+    ("import-non-kicad-refused", import::scenes::refused),
+    ("export-idf", export::scenes::idf),
+    ("export-vrml", export::scenes::vrml),
+    ("export-empty", export::scenes::empty),
+    ("export-failed", export::scenes::failed),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-group", crate::setup::rule_editor::scenes::group),
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),
@@ -1593,6 +1648,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-missing", |s| symbol_editor::scene(s, "missing")),
     ("symbol-broken", |s| symbol_editor::scene(s, "broken")),
     ("symbol-edited", |s| symbol_editor::scene(s, "edited")),
+    ("symbol-field", |s| symbol_editor::scene(s, "field")),
+    ("symbol-field-error", |s| symbol_editor::scene(s, "field-error")),
+    ("footprint-edit-library", |s| footprint_editor::scene(s, "edit-library")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

@@ -155,7 +155,7 @@ fn ki_round(value: f64) -> i32 {
 
 /// `BOARD_DESIGN_SETTINGS::GetLineThickness`: the `defaults` line width of the layer's class in the project, read as
 /// `PARAM_SCALED` reads it, or KiCad's default.
-pub(super) fn line_thickness(project: Option<&Project>, layer: PcbLayerId) -> i32 {
+pub fn line_thickness(project: Option<&Project>, layer: PcbLayerId) -> i32 {
     let (key, default_mm) = if layer == F_SILKS || layer == B_SILKS {
         ("silk_line_width", 0.1)
     } else if layer.is_copper() {
@@ -251,7 +251,7 @@ fn positive(mut angle: EdaAngle) -> EdaAngle {
 
 /// The arc of `ARC_GEOM_MANAGER` after its three points, with the posture set (`SetClockwise`, which locks the
 /// direction) and without angle snapping, as `updateArcFromConstructionMgr` writes it: start, end, centre.
-fn arc_geometry(origin: V2, start: V2, end: V2, manager_clockwise: bool) -> Result<(V2, V2), CommandError> {
+pub fn arc_geometry(origin: V2, start: V2, end: V2, manager_clockwise: bool) -> Result<(V2, V2), CommandError> {
     let rad_vec = start - origin;
     let radius = f64::from(rad_vec.euclidean_norm());
     if radius == 0.0 {

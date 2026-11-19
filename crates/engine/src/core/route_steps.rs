@@ -56,6 +56,8 @@ pub struct RouteStep {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub applied: Option<Applied>,
     pub routing: bool,
+    /// The board net codes that the editor highlights while the route or drag runs.
+    pub nets: Vec<i32>,
     pub layer: String,
     pub start: [i32; 2],
     pub end: [i32; 2],

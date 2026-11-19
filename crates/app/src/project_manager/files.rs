@@ -134,11 +134,13 @@ fn item(label: &str, help: &'static str, enabled: bool, pick: TreePick) -> MenuI
     MenuItem::Item { label: label.to_owned(), keys: Vec::new(), pick: Pick::Tree(pick), disabled: (!enabled).then_some(help), checked: None }
 }
 
-/// The groups that `onRight` parts with separators: the repository commands, Commit File, and the branches.
+/// The groups that `onRight` parts with separators: the repository commands, Commit File, the branches, and the
+/// switch of the integration.
 fn group(action: &MenuAction) -> u8 {
     match action {
         MenuAction::CommitFile(_) => 1,
         MenuAction::SwitchTo(_) | MenuAction::SwitchOther => 2,
+        MenuAction::ToggleIntegration => 3,
         _ => 0,
     }
 }
@@ -174,8 +176,10 @@ pub fn context_menu(s: &mut State, path: &Path, at: [f32; 2]) {
         _ => Vec::new(),
     };
     let (_, vcs) = tree_entry(s, &in_repository(s, &files.project, &path));
-    rows.push(MenuItem::Submenu { title: "Version Control", rows: vcs_items(vcs) });
-    s.palette.menu = Some(Menu { at, rows, open: None });
+    if !vcs.is_empty() {
+        rows.push(MenuItem::Submenu { title: "Version Control", rows: vcs_items(vcs) });
+    }
+    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None });
 }
 
 /// The menu's commands. The Git commands show in the version control panel of the editor, as KiCad's dialogs show

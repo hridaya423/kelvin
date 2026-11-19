@@ -1,0 +1,82 @@
+use super::*;
+use crate::pcb::model3d::s3d_model::S3dModel;
+
+const CUBE: &str = include_str!("cube.step");
+const SOLID: &str = "#132 = MANIFOLD_SOLID_BREP('',#131);";
+const CORNER: &str = "(10.000000,10.000000,10.000000)";
+const END: &str = "ENDSEC;\nEND-ISO-10303-21;";
+
+fn model(text: &str) -> S3dModel {
+    load_text(text).expect("the cube loads").get_model().expect("the cube has meshes")
+}
+
+fn triangles(model: &S3dModel) -> usize {
+    model.meshes.iter().map(|mesh| mesh.face_idx.len() / 3).sum()
+}
+
+/// The cube as a part of an assembly: the cube's representation is placed in a parent at each offset along x.
+fn assembly(offsets: &[f64]) -> String {
+    let mut lines = vec![
+        "#200 = AXIS2_PLACEMENT_3D('',#201,#202,#203);".to_string(),
+        "#201 = CARTESIAN_POINT('',(0.,0.,0.));".to_string(),
+        "#202 = DIRECTION('',(0.,0.,1.));".to_string(),
+        "#203 = DIRECTION('',(1.,0.,0.));".to_string(),
+        "#220 = ADVANCED_BREP_SHAPE_REPRESENTATION('',(#200,#132),#999);".to_string(),
+        "#221 = SHAPE_REPRESENTATION('',(#200),#999);".to_string(),
+    ];
+    for (n, offset) in offsets.iter().enumerate() {
+        let (point, placement, transformation, relation) = (300 + 10 * n, 301 + 10 * n, 302 + 10 * n, 303 + 10 * n);
+        lines.push(format!("#{point} = CARTESIAN_POINT('',({offset:.1},0.,0.));"));
+        lines.push(format!("#{placement} = AXIS2_PLACEMENT_3D('',#{point},#202,#203);"));
+        lines.push(format!("#{transformation} = ITEM_DEFINED_TRANSFORMATION('','',#200,#{placement});"));
+        lines.push(format!(
+            "#{relation} = ( REPRESENTATION_RELATIONSHIP('','',#220,#221) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{transformation}) SHAPE_REPRESENTATION_RELATIONSHIP() );"
+        ));
+    }
+    lines.push(END.to_string());
+    CUBE.replace(END, &lines.join("\n"))
+}
+
+#[test]
+fn a_cube_in_inches_gives_mm_one_default_and_one_red_mesh() {
+    let model = model(CUBE);
+    assert_eq!(model.meshes.len(), 2);
+    assert_eq!(triangles(&model), 12);
+    let mut high = [f32::MIN; 3];
+    for position in model.meshes.iter().flat_map(|mesh| &mesh.positions) {
+        for axis in 0..3 {
+            high[axis] = high[axis].max(position[axis]);
+        }
+    }
+    assert!(high.iter().all(|&extent| (extent - 254.0).abs() < 1e-3), "{high:?}");
+    let red = model.meshes.iter().find(|mesh| model.materials[mesh.material_idx as usize].diffuse == [1.0, 0.0, 0.0]).expect("the red face");
+    assert_eq!(red.face_idx.len() / 3, 2);
+    assert!(red.normals.iter().all(|normal| (normal[2] - 1.0).abs() < 1e-6));
+    let grey = model.meshes.iter().find(|mesh| mesh.material_idx != red.material_idx).unwrap();
+    assert_eq!(model.materials[grey.material_idx as usize].diffuse, [0.6; 3]);
+}
+
+#[test]
+fn a_shell_that_is_not_a_solid_is_drawn_on_both_sides() {
+    assert_eq!(triangles(&model(&CUBE.replace(SOLID, ""))), 24);
+}
+
+#[test]
+fn an_assembly_places_each_instance_of_a_solid() {
+    let one = model(&assembly(&[100.0]));
+    let low = one.meshes.iter().flat_map(|mesh| &mesh.positions).map(|p| p[0]).fold(f32::MAX, f32::min);
+    assert!((low - 2540.0).abs() < 1e-2, "{low}");
+    assert_eq!(triangles(&one), 12);
+    assert_eq!(triangles(&model(&assembly(&[100.0, 200.0]))), 24);
+}
+
+#[test]
+fn a_vertex_that_is_not_finite_gives_no_model_instead_of_a_loop_in_truck() {
+    let text = CUBE.replace(CORNER, "(1.E999,10.000000,10.000000)");
+    assert_eq!(load_text(&text).unwrap_err(), StepError::NonFinite);
+}
+
+#[test]
+fn text_that_is_not_step_gives_no_model() {
+    assert_eq!(load_text("not a STEP file").unwrap_err(), StepError::Syntax);
+}

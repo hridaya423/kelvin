@@ -18,17 +18,17 @@ use kelvin_engine::sch::{parse_schematic, parse_symbol_lib, write_screen, write_
 
 use crate::import_easyeda::first_line_difference;
 
-const CORPUS_DIRS: &[&str] = &["kicad/qa/data/eeschema/io/eagle", "kicad/qa/data/pcbnew/plugins/eagle"];
+pub(crate) const CORPUS_DIRS: &[&str] = &["kicad/qa/data/eeschema/io/eagle", "kicad/qa/data/pcbnew/plugins/eagle"];
 
-fn ref_root() -> PathBuf {
+pub(crate) fn ref_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml"))
 }
 
-fn work_root() -> PathBuf {
+pub(crate) fn work_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("import-eagle")
 }
 
-fn kicad_cli() -> String {
+pub(crate) fn kicad_cli() -> String {
     env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml")
 }
 
@@ -57,8 +57,9 @@ pub(crate) fn safe_name(name: &str) -> String {
 pub fn run(args: &[&str]) -> ExitCode {
     match args {
         ["sch", rest @ ..] if rest.len() <= 1 => sch_compare(rest.first().copied()),
+        ["project", rest @ ..] if rest.len() <= 1 => crate::import_eagle_project::project_compare(rest.first().copied()),
         _ => {
-            eprintln!("usage: cargo xtask import-eagle sch [filter]");
+            eprintln!("usage: cargo xtask import-eagle (sch | project) [filter]");
             ExitCode::FAILURE
         }
     }
@@ -114,7 +115,7 @@ pub(crate) fn screen_counts(screen: &Screen) -> ItemCounts {
 }
 
 /// `kicad-cli <kind> upgrade --force` of a private copy of `text`: the difference from `expected`, if any.
-fn kicad_resave(kind: &str, dir: &Path, name: &str, text: &str, expected: &str) -> Option<String> {
+pub(crate) fn kicad_resave(kind: &str, dir: &Path, name: &str, text: &str, expected: &str) -> Option<String> {
     fs::create_dir_all(dir).expect("create a private directory");
     let copy = dir.join(name);
     fs::write(&copy, text).expect("write the copy for KiCad");

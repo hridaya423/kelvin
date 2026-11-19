@@ -60,8 +60,13 @@ pub struct Route {
     routing: bool,
     /// `InlineDrag`: the router drags tracks instead of routing a new one.
     dragging: bool,
+    /// The drag is `DragFreeAngle`, not `Drag45Degree`.
+    free_angle: bool,
     /// `hasMouseMoved` of `InlineDrag`: a release before any motion does not end the drag.
     moved: bool,
+    /// `m_startHighlightNetcodes`: the net that was highlighted before the route began, when it is the routed net.
+    prior_net: Option<i32>,
+    highlighting: bool,
     /// `m_startWithVia`: the via key was pressed before the route started.
     start_with_via: bool,
     preview: Preview,
@@ -74,6 +79,10 @@ impl Route {
 
     pub fn dragging(&self) -> bool {
         self.dragging
+    }
+
+    pub fn free_angle(&self) -> bool {
+        self.free_angle
     }
 }
 
@@ -130,7 +139,7 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
     let ids: Vec<Kiid> = s.selected.iter().copied().collect();
     let started = routable(s, &ids) && {
         s.tools.select.cancel();
-        s.tools.active = Some(Active::Route(Route { dragging: true, ..Route::default() }));
+        s.tools.active = Some(Active::Route(Route { dragging: true, free_angle, ..Route::default() }));
         moved(s, point, Mods::default());
         let at = route(s).and_then(|r| r.cursor).map(|(cursor, _)| cursor);
         let layer = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone());
@@ -156,6 +165,86 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
         r.moved = false;
     }
     true
+}
+
+/// The scenes of the routing tool, which bring a tool to the state that the scene names on the first pad of P1 that has
+/// a net: `idle` (the tool pushed by a menu, waiting), `head` (a route whose head is on the nearest other pad of the
+/// net), `shove` (shove mode, with the first head in reach that pushes a track away), `highlight` (highlight collisions
+/// mode, the head on the nearest pad of another net, so that it collides), `drag` and `drag-free` (a drag of the first
+/// long track of the board, by its middle or, free, by its first corner).
+pub fn scene(s: &mut State, kind: &str) {
+    s.ui.view = super::super::View::Board;
+    s.tools.router_mode = match kind {
+        "shove" => Mode::Shove,
+        "highlight" => Mode::MarkObstacles,
+        _ => Mode::Walkaround,
+    };
+    s.tools.active = Some(Active::Route(Route { dragging: kind.starts_with("drag"), free_angle: kind == "drag-free", ..Route::default() }));
+    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
+    let mode = s.tools.router_mode.name();
+    match kind {
+        "idle" => {}
+        "drag" | "drag-free" => scene_drag(s, kind == "drag-free", mode),
+        _ => {
+            let pairs = scene_pairs(s, kind == "highlight");
+            let chosen = if kind == "shove" { pairs.iter().position(|&(a, b)| scene_shoves(s, a, b, &layer)) } else { Some(0).filter(|_| !pairs.is_empty()) };
+            if let Some(&(start, head)) = chosen.and_then(|i| pairs.get(i)) {
+                if step(s, "route.start", json!({ "at": [start.x, start.y], "layer": layer, "mode": mode })) {
+                    step(s, "route.move", json!({ "at": [head.x, head.y] }));
+                }
+            }
+        }
+    }
+}
+
+/// The start and head points of a scene route, nearest pair first: pads of one net, or with `across` pads of two nets,
+/// 3 mm to 40 mm apart, from pads of P1 first.
+fn scene_pairs(s: &State, across: bool) -> Vec<(V2, V2)> {
+    let Some(board) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b) else { return Vec::new() };
+    let pads = || board.footprints.iter().flat_map(|f| f.pads.iter().map(move |p| (f.reference() == "P1", p))).filter(|(_, p)| p.net > 0);
+    let squared = |a: V2, b: V2| i64::from(a.x - b.x) * i64::from(a.x - b.x) + i64::from(a.y - b.y) * i64::from(a.y - b.y);
+    let mut out: Vec<(bool, i64, V2, V2)> = Vec::new();
+    for (from_p1, from) in pads() {
+        for (_, to) in pads() {
+            let distance = squared(from.pos, to.pos);
+            if (across && to.net == from.net) || (!across && (to.net != from.net || to.uuid == from.uuid)) {
+                continue;
+            }
+            if (3_000_000i64 * 3_000_000..40_000_000i64 * 40_000_000).contains(&distance) {
+                out.push((!from_p1, distance, from.pos, to.pos));
+            }
+        }
+    }
+    out.sort_by_key(|&(not_p1, distance, ..)| (not_p1, distance));
+    out.into_iter().take(60).map(|(_, _, a, b)| (a, b)).collect()
+}
+
+/// Whether the head of a route from `a` to `b` in shove mode pushes a track away, tried on the engine and cancelled.
+fn scene_shoves(s: &mut State, a: V2, b: V2, layer: &str) -> bool {
+    let Some(engine) = s.engine.as_mut() else { return false };
+    let started = engine.route_step("route.start", &json!({ "at": [a.x, a.y], "layer": layer, "mode": "shove" })).is_ok()
+        && engine.route_step("route.move", &json!({ "at": [b.x, b.y] })).is_ok();
+    let pushed = started && engine.route_preview().is_some_and(|p| !p.hidden.is_empty() && p.items.iter().any(|i| !i.head));
+    let _ = engine.route_step("route.cancel", &json!({}));
+    pushed
+}
+
+fn scene_drag(s: &mut State, free_angle: bool, mode: &str) {
+    let Some((id, layer, at, to)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| {
+        board.tracks.iter().find_map(|t| match t {
+            BoardTrack::Track(t) if t.mid.is_none() && V2::new(t.end.x - t.start.x, t.end.y - t.start.y).squared_euclidean_norm() > 8_000_000i64 * 8_000_000 => {
+                let fraction = if free_angle { 0.0 } else { 0.5 };
+                let at = V2::new(t.start.x + ((t.end.x - t.start.x) as f64 * fraction) as i32, t.start.y + ((t.end.y - t.start.y) as f64 * fraction) as i32);
+                Some((t.uuid, board.layer_name(t.layer).to_string(), at, V2::new(at.x, at.y + 2_500_000)))
+            }
+            _ => None,
+        })
+    }) else {
+        return;
+    };
+    if step(s, "route.drag", json!({ "at": [at.x, at.y], "items": [id.to_string()], "layer": layer, "free_angle": free_angle, "mode": mode })) {
+        step(s, "route.move", json!({ "at": [to.x, to.y] }));
+    }
 }
 
 /// The actions of the routing tool, as `ROUTER_TOOL::setTransitions` binds them to its steps, and the layer actions
@@ -251,6 +340,7 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
                 r.routing = step.routing;
                 r.preview = preview;
             }
+            highlight(s, &step.nets);
             if let Some(applied) = step.applied {
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 s.toast(applied.description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true);
@@ -271,6 +361,28 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
             s.toast("Not routed", error.to_string(), false);
             false
         }
+    }
+}
+
+/// `TOOL_BASE::highlightNets`: the net of the item that a route or drag started on is highlighted until it ends. The
+/// highlight before the start comes back only when it was that net; else the highlight clears.
+fn highlight(s: &mut State, nets: &[i32]) {
+    let current = s.net;
+    let Some(r) = route(s) else { return };
+    match nets.first().copied() {
+        Some(net) => {
+            if !r.highlighting {
+                r.prior_net = (current == Some(net)).then_some(net);
+                r.highlighting = true;
+            }
+            s.set_net(Some(net));
+        }
+        None if r.highlighting => {
+            r.highlighting = false;
+            let prior = r.prior_net.take();
+            s.set_net(prior);
+        }
+        None => {}
     }
 }
 
@@ -338,11 +450,11 @@ pub fn cancel(s: &mut State) {
 
 fn color(s: &State, item: &PreviewItem, alpha: f32) -> Color {
     if item.collision {
-        return s.theme.c.error;
+        return s.theme.c.warning;
     }
     let c = match item.shape {
         PreviewShape::Via { .. } => s.theme.c.ink_muted,
-        PreviewShape::Chain { .. } => s.layer_color(LayerId(item.layer.0 as u8)),
+        PreviewShape::Chain { .. } | PreviewShape::Solid { .. } => s.layer_color(LayerId(item.layer.0 as u8)),
     };
     Color { a: alpha, ..c }
 }
@@ -376,6 +488,13 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
                     shape = shape.stroke(points.clone(), (*width + 2 * item.clearance) as f32 * scale, color(s, item, 0.2));
                 }
                 shape = shape.stroke_with(points, false, (*width as f32 * scale).max(1.0), LineCap::Round, color(s, item, 0.8));
+                out.push(canvas(shape).key(format!("route{k}")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+            }
+            PreviewShape::Solid { outlines } => {
+                let mut shape = Shape::new();
+                for outline in outlines {
+                    shape = shape.fill(outline.iter().map(|&p| to_screen(p)).collect::<Vec<_>>(), color(s, item, 0.8));
+                }
                 out.push(canvas(shape).key(format!("route{k}")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
             }
             PreviewShape::Via { center, diameter, drill } => {

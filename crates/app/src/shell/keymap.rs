@@ -171,6 +171,8 @@ pub enum Action {
     ExportIdf,
     ExportHyperlynx,
     ExportVrml,
+    Plot,
+    ImportNonKicadSchematic,
     SchShowHiddenPins,
     SchShowHiddenFields,
     SchShowDirectiveLabels,
@@ -214,6 +216,16 @@ pub enum Action {
     RouteModeHighlight,
     RouteModeCycle,
     EditLibSymbol,
+    GroupEnter,
+    GroupLeave,
+    DrawLine,
+    DrawRectangle,
+    DrawCircle,
+    DrawArc,
+    DrawArcPosture,
+    DrawWidthUp,
+    DrawWidthDown,
+    DrawDeleteLastPoint,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -330,6 +342,14 @@ const ROWS: &[Row] = &[
     Row(Action::RouteFinish, "common.Interactive.finish", "", "Route", Scope::Board, "end"),
     Row(Action::DragTrack45, "pcbnew.InteractiveRouter.Drag45Degree", "", "Edit", Scope::Board, "d"),
     Row(Action::DragTrackFree, "pcbnew.InteractiveRouter.DragFreeAngle", "", "Edit", Scope::Board, "g"),
+    Row(Action::DrawLine, "pcbnew.InteractiveDrawing.line", "", "Place", Scope::Board, "mod+shift+l"),
+    Row(Action::DrawRectangle, "pcbnew.InteractiveDrawing.rectangle", "", "Place", Scope::Board, ""),
+    Row(Action::DrawCircle, "pcbnew.InteractiveDrawing.circle", "", "Place", Scope::Board, "mod+shift+c"),
+    Row(Action::DrawArc, "pcbnew.InteractiveDrawing.arc", "", "Place", Scope::Board, "mod+shift+a"),
+    Row(Action::DrawArcPosture, "pcbnew.InteractiveDrawing.arcPosture", "", "Place", Scope::Board, "slash"),
+    Row(Action::DrawWidthUp, "pcbnew.InteractiveDrawing.incWidth", "", "Place", Scope::Board, "shift+plus"),
+    Row(Action::DrawWidthDown, "pcbnew.InteractiveDrawing.decWidth", "", "Place", Scope::Board, "shift+minus"),
+    Row(Action::DrawDeleteLastPoint, "pcbnew.InteractiveDrawing.deleteLastPoint", "", "Place", Scope::Board, "backspace"),
     Row(Action::RouteModeShove, "pcbnew.InteractiveRouter.ShoveMode", "", "Route", Scope::Board, ""),
     Row(Action::RouteModeWalkaround, "pcbnew.InteractiveRouter.WalkaroundMode", "", "Route", Scope::Board, ""),
     Row(Action::RouteModeHighlight, "pcbnew.InteractiveRouter.HighlightMode", "", "Route", Scope::Board, ""),
@@ -474,6 +494,8 @@ const ROWS: &[Row] = &[
     Row(Action::ExportIdf, "pcbnew.EditorControl.exportIDF", "", "Export", Scope::Board, ""),
     Row(Action::ExportHyperlynx, "pcbnew.EditorControl.exportHyperlynx", "", "Export", Scope::Board, ""),
     Row(Action::ExportVrml, "pcbnew.EditorControl.exportVRML", "", "Export", Scope::Board, ""),
+    Row(Action::Plot, "common.Control.plot", "", "File", Scope::Everywhere, ""),
+    Row(Action::ImportNonKicadSchematic, "eeschema.EditorControl.importNonKicadSchematic", "", "File", Scope::Schematic, ""),
     Row(Action::SchShowHiddenPins, "eeschema.EditorControl.showHiddenPins", "", "View", Scope::Schematic, ""),
     Row(Action::SchShowHiddenFields, "eeschema.EditorControl.showHiddenFields", "", "View", Scope::Schematic, ""),
     Row(Action::SchShowDirectiveLabels, "eeschema.EditorControl.showDirectiveLabels", "", "View", Scope::Schematic, ""),
@@ -489,6 +511,8 @@ const ROWS: &[Row] = &[
     Row(Action::SymbolEditor, "common.Control.showSymbolEditor", "", "View", Scope::Everywhere, ""),
     Row(Action::EditLibFpInFpEditor, "pcbnew.EditorControl.EditLibFpInFpEditor", "", "Edit", Scope::Board, ""),
     Row(Action::EditLibSymbol, "eeschema.EditorControl.editLibSymbolWithSymbolEditor", "", "Edit", Scope::Schematic, "mod+shift+e"),
+    Row(Action::GroupEnter, "common.Interactive.groupEnter", "", "Edit", Scope::Schematic, ""),
+    Row(Action::GroupLeave, "common.Interactive.groupLeave", "", "Edit", Scope::Schematic, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

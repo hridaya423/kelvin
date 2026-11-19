@@ -75,14 +75,14 @@ Decision: the table is a task with its own flow (a spreadsheet of every symbol),
 | Grid: column sort (same column inverts, another starts up; the item number is not sorted by), unresolved cell text, `-- mixed values --`, a group's references as a range | done |
 | Grid: edit of a text cell for every symbol of the row; a flip of an attribute cell (`${DNP}` and the exclusions); the reference, the quantity and the item number are computed and not edited | done |
 | The effective sort column when the project's preset has none: the reference, as the model falls back | done |
-| Add Field, Rename Field, Remove Field (`symbol.add_field`, `symbol.rename_field`, `symbol.remove_field` exist in the engine) | open: slice 4 |
-| Column label edit, column move (drag) | open |
+| Add Field (name input under the field list), Rename Field (name input of the open field), Remove Field (button of the open field; no confirmation, the footer offers Undo): `symbol.add_field`, `symbol.rename_field` (new argument `keep_empty`, so that a field that was just added and is still empty survives a rename), `symbol.remove_field`. Mandatory and generated columns keep their name and stay; a name that a column has is refused with KiCad's message | done (3b) |
+| Column label edit (label input of the open field); column move (the two arrows of the open field, in place of the drag) | done (3b) |
 | BOM view presets (choice, `savePresetsToSchematic`), the preset kept in the project's `schematic.bom_settings` | open |
 | Variants panel (add, rename, copy, edit description, delete; the current variant) | open |
 | Export tab: delimiters, keep tabs and line breaks, format presets, output file, preview, Export | open |
 | Attribute cells inherited from the sheet read-only (`rowAttributeInheritedFromSheet`) | open |
 | Selection sync with the canvas (`OnTableRangeSelected`, `OnSchItemsChanged`), the row of the selected symbol on opening | open |
-| Menu: the "Refresh" button and the `m_bMenu` menu (Export, Import, Reset?) | open |
+| `OnMenu`: Include DNP symbols, Include symbols excluded from the BOM as two checkboxes under the field list (cross-probe selection modes wait for the selection sync) | done, except cross-probe |
 
 Tests: engine `core::sch_fields_table_tests` (2); app `the_fields_table_sorts_filters_and_edits_a_cell_of_every_symbol_of_a_row`.
 Snapshots (`D:/kelvin/snaps/fields-table/`, judged): `s3-symbol-fields-table.png`, `s3-2x-symbol-fields-table.png`, `s3-symbol-fields-table-filter.png`, `s3-symbol-fields-table-edit.png`.
@@ -98,3 +98,29 @@ The user's task (the rule of 2026-11-19, step 2):
 - Shortest path: open the table by the key or the palette, type in the filter (the filter has the focus on opening), press Down to enter the grid, type the new text over the active cell, Enter (the edit commits and the next row of the column is active), and so on; Escape leaves the cell. Nothing else is needed for the common case. Slice 3a was pointer-only; that was a miss against section 2 of the design bar and this slice corrects it.
 - Field changes live where the fields are: the field list on the left. A press on a field opens its name, label and order inline under it. No dialog opens over the table, and no confirmation asks for a removal: the table's edits are history steps, and the footer offers Undo.
 - States designed: filter with no match (done), no symbol in scope (done), cell in edit, read-only cell (status line names the reason), field selected, mandatory or generated field selected (name and removal disabled with the reason), a name that the table refuses (inline error under the input, KiCad's message), many rows (virtual list; the keyboard reveals a row), long text (truncated with help).
+
+### Slice 3b result
+
+- Keyboard: the filter has the focus on opening; Down or Enter enters the grid. In the grid only the active cell is a tab stop (Tab leaves the grid). Arrows, Home, End, Ctrl+Home, Ctrl+End, Page Up and Down move; Enter and F2 edit with the text selected; typed text replaces the cell; Space or Enter flips an attribute; Delete empties the cell; Enter commits and the next row of the column is active (the row that followed before the sort); Tab and Shift+Tab commit and move right and left; Escape cancels; Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y undo and redo with the history. A cell that the table computes says why in the footer.
+- Footer: the result of the last edit, in words ("Value of U6 changed."), with Undo; a refusal in the error colour.
+- Faults found by looking (`D:/kelvin/snaps/fields-table/3b-*.png`) and corrected: the open field's inputs overflowed the 300 px panel and its buttons were cut (inputs grow with `min_w(0)`; the arrows became icon buttons); the inputs were taller and larger than the rows (now 28 px, label size). `design-slop` audit of the snapshots: no decorative layer, no card repetition, no echo; the open field is a well inside the list because it is the one open item (hierarchy, not decoration).
+- Open items of the scope: see the table above (presets, variants, export tab, inherited attribute cells, cross-probe).
+- Decision: a removed field that the project's field name templates list comes back in the list unticked; `symbol.remove_field` then changes no symbol and the field says so.
+
+## Slice 4: Plot Schematic (`dialog_plot_schematic`, `common.Control.plot`; written before the code, 19:50)
+
+The user's task (the rule of 2026-11-19, step 2):
+
+- Who: the engineer who sends the schematic for review, for a release, or to a customer as a PDF, or as SVG for a document.
+- How often: a few times in a project; before each release.
+- Shortest path: File > Plot opens the form with the defaults of KiCad's dialog and the project directory as the output; Enter plots every sheet. The common case needs no field. The less common case (one sheet, black and white, a variant, a theme) is a change of one field.
+- The form is the export form of the board exports (slice 2 of `dialogs-pcb.md`) with a job in the place of a query: the arguments are the parameters of `jobs::ExportSchPlot` under their own names, so the same values give the same result as `kicad-cli sch export` and as a jobset. The output is a directory for every format, as KiCad's dialog has it; the PDF takes the project's name.
+- A limit that the form says: the engine's plot job reads the saved schematic files; KiCad's dialog plots the schematic in memory. When the schematic has unsaved changes, the form says so before the write ("Unsaved changes are not in the plot. Save first.") and does not save for the user. This is a need of lane schematic (see `docs/progress/lane-shell.md`, "For the orchestrator").
+- States: no schematic, unsaved changes (notice), a refusal (the job's message in the footer, the form stays), written (the toast names the files and the job's own messages), long output (several files: the toast names the count and the directory).
+
+Result (20:14):
+
+- Built: `shell/plot.rs` (the twelve arguments of the job, `JobSpec`, `State::plot`); File > Plot (`common.Control.plot`) opens the form; Enter runs `ExportSchPlot` through `run_export` into the chosen directory. The PDF options show for PDF only, as in KiCad's dialog. The minimum line width is in mm in the form and in 100 nm in the job. "Plot all pages" off plots the sheet that the view shows.
+- Test: `the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_the_current_one`. `kelvin-app`: 107 passed, 0 failed.
+- Snapshots judged (`D:/kelvin/snaps/export/`): `p-plot-schematic.png` (PDF, all pages), `p-plot-schematic-current.png` (SVG, current sheet, PDF options hidden). Faults found by looking and corrected: the toggle rows took two lines each and pushed the options off the dialog (compact one-line rows for export forms); the PDF options showed for SVG (`shown`); the line width had no unit (label says mm). `design-slop` audit: no decorative layer, no card echo; the form is a plain list of KiCad's own controls. Accepted: Color theme and Design variant are empty fields whose help line says what empty means.
+- Open: Export units of the DXF options and "Open file after plot" (the shell opens no external program); a theme chooser in place of the theme name; plot from the in-memory design (see "For the orchestrator" in `lane-shell.md`).

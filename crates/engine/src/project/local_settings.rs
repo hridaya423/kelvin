@@ -1,9 +1,12 @@
 // Port of KiCad 10.0.8 common/project/project_local_settings.cpp.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::json;
+use crate::settings::layer_settings_utils::{VISIBILITY_LAYERS, render_layer_from_visibility_string};
 use super::project_file::ProjectFileError;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -96,7 +99,73 @@ pub struct BoardLocalSettings {
     pub prototype_zone_fills: bool,
 }
 
+/// The user visibility layers that `board.visible_items` shows, as the setter of `PROJECT_LOCAL_SETTINGS` reads them:
+/// a missing or empty list, or one without a known name and without `"none"`, shows every one.
+pub fn visible_user_layers(items: &[String]) -> BTreeSet<i32> {
+    let all = || VISIBILITY_LAYERS.iter().map(|&(_, layer)| layer).collect();
+    if items.is_empty() {
+        return all();
+    }
+    let visible: BTreeSet<i32> = items.iter().filter_map(|item| render_layer_from_visibility_string(item)).collect();
+    if visible.is_empty() && !items.iter().any(|item| item == "none") { all() } else { visible }
+}
+
+/// `board.visible_items` as its getter writes it: the names of the visible user visibility layers in layer order, or
+/// `"none"`.
+pub fn visible_items_names(visible: &BTreeSet<i32>) -> Vec<String> {
+    let mut layers: Vec<(i32, &str)> = VISIBILITY_LAYERS.iter().map(|&(name, layer)| (layer, name)).filter(|(layer, _)| visible.contains(layer)).collect();
+    layers.sort();
+    let names: Vec<String> = layers.into_iter().map(|(_, name)| name.to_string()).collect();
+    if names.is_empty() { vec!["none".to_string()] } else { names }
+}
+
 impl LocalSettings {
+    /// What `PROJECT_LOCAL_SETTINGS` writes for a project that has no `.kicad_prl`: every parameter at its default.
+    pub fn new_default(file_name: &str) -> LocalSettings {
+        let visible_items: Vec<&str> = {
+            let mut layers: Vec<(i32, &str)> = VISIBILITY_LAYERS.iter().map(|&(name, layer)| (layer, name)).collect();
+            layers.sort();
+            layers.into_iter().map(|(_, name)| name).collect()
+        };
+        let pcb_filter = serde_json::json!({
+            "dimensions": true, "footprints": true, "graphics": true, "keepouts": true, "lockedItems": false,
+            "otherItems": true, "pads": true, "text": true, "tracks": true, "vias": true, "zones": true,
+        });
+        let sch_filter = serde_json::json!({
+            "graphics": true, "images": true, "labels": true, "lockedItems": false, "otherItems": true, "pins": true,
+            "ruleAreas": true, "symbols": true, "text": true, "wires": true,
+        });
+        let document = serde_json::json!({
+            "board": {
+                "active_layer": 0,
+                "active_layer_preset": "",
+                "auto_track_width": true,
+                "hidden_netclasses": [],
+                "hidden_nets": [],
+                "high_contrast_mode": 0,
+                "net_color_mode": 1,
+                "opacity": serde_json::to_value(Opacity::default()).expect("opacities are JSON"),
+                "prototype_zone_fills": false,
+                "selection_filter": pcb_filter,
+                "visible_items": visible_items,
+                "visible_layers": "ffffffff_ffffffff_ffffffff_ffffffff",
+                "zone_display_mode": 0,
+            },
+            "git": { "integration_disabled": false, "repo_type": "", "repo_username": "", "ssh_key": "" },
+            "meta": { "filename": file_name, "version": 5 },
+            "net_inspector_panel": {
+                "col_hidden": [], "col_order": [], "col_widths": [], "custom_group_rules": [], "expanded_rows": [],
+                "filter_by_net_name": true, "filter_by_netclass": true, "filter_text": "", "group_by_constraint": false,
+                "group_by_netclass": false, "show_time_domain_details": false, "show_unconnected_nets": false,
+                "show_zero_pad_nets": false, "sort_ascending": true, "sorting_column": -1,
+            },
+            "open_jobsets": [],
+            "project": { "files": [] },
+            "schematic": { "hierarchy_collapsed": [], "selection_filter": sch_filter },
+        });
+        LocalSettings { document }
+    }
+
     pub fn parse(text: &str) -> Result<LocalSettings, ProjectFileError> {
         let document = json::parse(text).map_err(ProjectFileError::Json)?;
         if !document.is_object() {

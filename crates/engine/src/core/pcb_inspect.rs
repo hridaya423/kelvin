@@ -9,6 +9,9 @@ use crate::geom::vector2d::V2D;
 
 use crate::pcb::export::board_statistics_report::{BoardStatisticsOptions, Units, board_statistics};
 use crate::pcb::export::export_hyperlynx::write_hyperlynx;
+use crate::pcb::export::export_idf::{board_reference_point, export_idf3, IdfOptions};
+use crate::pcb::export::idf_common::IdfUnit;
+use crate::pcb::export::DateTime;
 use crate::pcb::units::mm_to_iu;
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -57,7 +60,9 @@ fn statistics(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
 pub(super) const HYPERLYNX: QueryDef = QueryDef {
     name: "board.export_hyperlynx",
     title: "Export Hyperlynx",
-    description: "The HyperLynx layout (.hyp) that KiCad's File > Export > Hyperlynx writes for the board: outline, stackup,                   devices, pad stacks and the copper of each net, in inches. `errors` holds what KiCad logs, such as a                   malformed board outline; KiCad still writes the file then.",
+    description: "The HyperLynx layout (.hyp) that KiCad's File > Export > Hyperlynx writes for the board: outline, stackup, \
+                  devices, pad stacks and the copper of each net, in inches. `errors` holds what KiCad logs, such as a \
+                  malformed board outline; KiCad still writes the file then.",
     args: &[],
     run: hyperlynx,
 };
@@ -70,6 +75,38 @@ fn hyperlynx(engine: &Engine, _args: &Args) -> Result<Json, CommandError> {
     let file_name = design.file(DocId::Board).to_string_lossy().into_owned();
     let (text, errors) = write_hyperlynx(design.pcb(), &file_name);
     Ok(json!({ "text": text, "errors": errors }))
+}
+
+pub(super) const IDF: QueryDef = QueryDef {
+    name: "board.export_idf",
+    title: "Export IDFv3",
+    description: "The IDFv3 board (.emn) and library (.emp) files that KiCad's File > Export > IDFv3 writes for the board: \
+                  the board outline and its cutouts (oval holes become cutouts), and the drilled holes. Coordinates are \
+                  in mm (or thou) from the reference point, y up. A footprint with an .idf 3D model is refused: reading \
+                  .idf component outlines is not ported.",
+    args: &[
+        ArgDef::new("units", ArgKind::Text, "The output units.").default("\"mm\"").values(&["mm", "thou"]),
+        ArgDef::new("reference_point", ArgKind::Point, "The board reference point, [x, y] in nanometres. Without it, the centre of the board edges."),
+        ArgDef::new("include_unspecified", ArgKind::Bool, "Export footprints that are neither through-hole nor SMD.").default("true"),
+        ArgDef::new("include_dnp", ArgKind::Bool, "Export footprints marked Do not populate.").default("true"),
+    ],
+    run: idf,
+};
+
+fn idf(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
+    let design = engine.design();
+    if design.connectivity().is_none() {
+        return Err(CommandError::Refused("the design has no board".to_string()));
+    }
+    let board = design.pcb();
+    let (x_ref, y_ref) = match args.opt_point("reference_point") {
+        Some([x, y]) => (x as f64 / 1e6, y as f64 / 1e6),
+        None => board_reference_point(board),
+    };
+    let unit = if args.text("units") == "thou" { IdfUnit::Thou } else { IdfUnit::Mm };
+    let options = IdfOptions { unit, x_ref, y_ref, include_unspecified: args.bool("include_unspecified"), include_dnp: args.bool("include_dnp") };
+    let files = export_idf3(board, design.file(DocId::Board), &options, &DateTime::now()).map_err(|error| CommandError::Refused(format!("IDF Export Failed:\n{error}")))?;
+    Ok(json!({ "emn": files.board, "emp": files.library }))
 }
 
 pub(super) const MEASURE: QueryDef = QueryDef {

@@ -96,7 +96,7 @@ impl V2 {
     pub const fn squared_distance(self, v: V2) -> i64 {
         let dx = self.x as i64 - v.x as i64;
         let dy = self.y as i64 - v.y as i64;
-        dx * dx + dy * dy
+        dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
     }
 
     pub const fn to_v2l(self) -> V2L {

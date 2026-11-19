@@ -1,14 +1,27 @@
-use rune::{Cursor, El, Icon, Key, Span, col, el, icon, rich, row, spacer, text, text_input};
+mod enable;
+pub mod form;
+pub mod hotkeys;
+pub mod menu;
+pub mod menubar;
+
+use kelvin_engine::core::{COMMANDS, CommandDef, find_command};
+use rune::{Cursor, El, Icon, Key, Span, TextEdit, Tx, col, el, icon, rich, row, spacer, text, text_input};
 
 use super::chrome::caps;
-use super::keymap::{Action, Binding, Scope};
-use super::model::ComponentEntry;
-use super::{List, State, View, icons};
+use super::keymap::{Action, Binding, Preset, Scope, command_scope, kicad_caps};
+use super::model::{ComponentEntry, Place};
+use super::{List, State, View, checks, icons};
+use crate::dialogs::Dialog;
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
+pub use enable::disabled;
+
 const WIDTH: f32 = 600.0;
+/// The header, footer and margins of a dialog form below its top.
+const DIALOG_CHROME_H: f32 = 140.0;
 const ITEM_H: f32 = space::CONTROL;
 const GROUP_H: f32 = space::ROW_H;
+const RECENT: usize = 5;
 const SUGGESTED: [Action; 8] = [
     Action::ZoomFit,
     Action::ZoomSelection,
@@ -23,6 +36,8 @@ const SUGGESTED: [Action; 8] = [
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     Command(Action),
+    Engine(&'static str),
+    Menu(&'static str),
     Part(usize),
     Violation(u32),
     Net(i32),
@@ -35,6 +50,64 @@ pub struct Hit {
     pub matched: Vec<usize>,
     pub meta: String,
     pub score: i32,
+    pub disabled: Option<&'static str>,
+}
+
+/// The palette's own state: the argument form of the command being filled in, the commands run last, and the
+/// remembered control values of each dialog, read from the settings when a dialog first opens.
+#[derive(Default)]
+pub struct Session {
+    pub form: Option<form::Form>,
+    pub recent: Vec<Target>,
+    pub spare: TextEdit,
+    pub hotkeys: Option<super::keymap::editor::Editor>,
+    pub menu: Option<menu::Menu>,
+    pub dialogs: Option<std::collections::HashMap<String, crate::dialogs::Values>>,
+}
+
+impl Session {
+    pub fn remember(&mut self, target: Target) {
+        self.recent.retain(|t| *t != target);
+        self.recent.insert(0, target);
+        self.recent.truncate(RECENT);
+    }
+}
+
+/// One palette row that runs something: a shell action with a handler, or an engine command.
+#[derive(Clone)]
+struct Runnable {
+    target: Target,
+    label: String,
+    name: Option<&'static str>,
+    meta: String,
+}
+
+fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
+    let meta = |b: &Binding| {
+        let meta = b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
+        match s.checked(b.action) {
+            Some(on) => format!("{meta} \u{b7} {}", if on { "On" } else { "Off" }),
+            None => meta,
+        }
+    };
+    let actions = s.keymap.binds.iter().filter(|b| in_view(b.scope)).map(|b| Runnable { target: Target::Command(b.action), label: b.name.clone(), name: None, meta: meta(b) });
+    let commands = COMMANDS.iter().filter(|def| in_view(command_scope(def)) && Dialog::of_command(def.name).is_none()).map(|def: &'static CommandDef| Runnable {
+        target: Target::Engine(def.name),
+        label: def.title.to_owned(),
+        name: Some(def.name),
+        meta: format!("Engine \u{b7} {}", def.name),
+    });
+    actions.chain(commands).collect()
+}
+
+fn recency(s: &State, target: &Target) -> i32 {
+    s.palette.recent.iter().position(|t| t == target).map_or(0, |p| 24 - 4 * p as i32)
+}
+
+fn hit(s: &State, r: Runnable, score: i32, matched: Vec<usize>) -> Hit {
+    let disabled = disabled(s, &r.target);
+    let meta = disabled.map_or(r.meta, str::to_owned);
+    Hit { target: r.target, label: r.label, matched, meta, score, disabled }
 }
 
 pub struct Group {
@@ -90,7 +163,7 @@ pub fn fuzzy(query: &str, candidate: &str) -> Option<(i32, Vec<usize>)> {
 
 fn scope_of(query: &str) -> (Option<char>, &str) {
     match query.chars().next() {
-        Some(p @ ('>' | '#' | '@' | '!')) => (Some(p), query[1..].trim_start()),
+        Some(p @ ('>' | '/' | '#' | '@' | '!')) =>(Some(p), query[1..].trim_start()),
         _ => (None, query.trim()),
     }
 }
@@ -103,35 +176,38 @@ fn ranked(mut hits: Vec<Hit>, limit: usize) -> Vec<Hit> {
 
 pub fn search(s: &State) -> Vec<Group> {
     let (prefix, q) = scope_of(&s.ui.query.text);
+    if prefix == Some('/') {
+        return menubar::groups(s, q);
+    }
     let wants = |p: char| prefix.is_none_or(|x| x == p);
     let schematic = s.ui.view == View::Schematic;
-    let here = if s.ds.is_some() { Scope::DrawingSheet } else { s.ui.view.scope() };
-    let in_view = |scope: Scope| scope == Scope::Everywhere || scope == here;
+    let area = s.area();
+    let in_view = |scope: Scope| scope.applies(area);
     let mut groups = Vec::new();
-    let meta = |b: &Binding| {
-        let meta = b.command.map_or_else(|| b.group.to_owned(), |command| format!("{} \u{b7} {command}", b.group));
-        match s.checked(b.action) {
-            Some(on) => format!("{meta} \u{b7} {}", if on { "On" } else { "Off" }),
-            None => meta,
-        }
-    };
+    let all = runnables(s, in_view);
     if q.is_empty() && prefix.is_none() {
-        let hits = SUGGESTED
-            .iter()
-            .map(|&a| s.keymap.binding(a))
-            .filter(|b| in_view(b.scope))
-            .map(|b| Hit { target: Target::Command(b.action), label: b.name.clone(), matched: Vec::new(), meta: meta(b), score: 0 })
-            .collect();
-        groups.push(Group { title: "Suggested", hits });
+        let pick = |targets: &[Target]| -> Vec<Hit> {
+            targets.iter().filter_map(|t| all.iter().find(|r| r.target == *t)).map(|r| hit(s, r.clone(), 0, Vec::new())).collect()
+        };
+        groups.push(Group { title: "Recent", hits: pick(&s.palette.recent) });
+        let suggested: Vec<Target> = SUGGESTED.iter().map(|&a| Target::Command(a)).filter(|t| !s.palette.recent.contains(t)).collect();
+        groups.push(Group { title: "Suggested", hits: pick(&suggested) });
+        groups.retain(|g| !g.hits.is_empty());
         return groups;
     }
     if wants('>') {
-        let hits = s
-            .keymap
-            .binds
-            .iter()
-            .filter(|b| in_view(b.scope))
-            .filter_map(|b| fuzzy(q, &b.name).map(|(score, matched)| Hit { target: Target::Command(b.action), label: b.name.clone(), matched, meta: meta(b), score }))
+        let hits = all
+            .into_iter()
+            .filter_map(|r| {
+                let by_label = fuzzy(q, &r.label);
+                let by_name = r.name.and_then(|name| fuzzy(q, name)).map(|(score, _)| (score - 10, Vec::new()));
+                let (score, matched) = match (by_label, by_name) {
+                    (Some(a), Some(b)) => if b.0 > a.0 { b } else { a },
+                    (a, b) => a.or(b)?,
+                };
+                let score = score + recency(s, &r.target);
+                Some(hit(s, r, score, matched))
+            })
             .collect();
         groups.push(Group { title: "Commands", hits: ranked(hits, if prefix.is_some() { 12 } else { 4 }) });
     }
@@ -150,6 +226,7 @@ pub fn search(s: &State) -> Vec<Group> {
                     label,
                     matched,
                     score,
+                    disabled: None,
                 })
             })
             .collect();
@@ -162,7 +239,7 @@ pub fn search(s: &State) -> Vec<Group> {
             .iter()
             .filter(|n| n.code > 0)
             .filter_map(|n| {
-                fuzzy(q, &n.name).map(|(score, matched)| Hit { target: Target::Net(n.code), label: n.name.clone(), matched, meta: format!("{} pads \u{b7} {}", n.pads, n.class), score })
+                fuzzy(q, &n.name).map(|(score, matched)| Hit { target: Target::Net(n.code), label: n.name.clone(), matched, meta: format!("{} pads \u{b7} {}", n.pads, n.class), score, disabled: None })
             })
             .collect();
         groups.push(Group { title: "Nets", hits: ranked(hits, if prefix.is_some() { 12 } else { 4 }) });
@@ -174,7 +251,7 @@ pub fn search(s: &State) -> Vec<Group> {
             .iter()
             .filter_map(|v| {
                 let label = v.items.first().unwrap_or(&v.rule);
-                fuzzy(q, label).map(|(score, matched)| Hit { target: Target::Violation(v.id), label: label.clone(), matched, meta: v.rule.clone(), score })
+                fuzzy(q, label).map(|(score, matched)| Hit { target: Target::Violation(v.id), label: label.clone(), matched, meta: v.rule.clone(), score, disabled: None })
             })
             .collect();
         groups.push(Group { title: "Checks", hits: ranked(hits, if prefix.is_some() { 9 } else { 3 }) });
@@ -198,8 +275,13 @@ fn part_meta(s: &State, p: &ComponentEntry) -> String {
 fn verb(s: &State, hit: &Hit) -> String {
     match &hit.target {
         Target::Command(a) => s.keymap.binding(*a).name.clone(),
+        Target::Engine(_) => "Fill in the arguments".into(),
+        Target::Menu(_) => String::new(),
         Target::Part(index) => format!("Select {}", s.doc.components[*index].reference),
-        Target::Violation(_) => "Show on the schematic".into(),
+        Target::Violation(id) => match s.doc.violations.iter().find(|v| v.id == *id).map(|v| &v.place) {
+            Some(Place::Board { .. }) => "Show on the board".into(),
+            _ => "Show on the schematic".into(),
+        },
         Target::Net(_) => "Highlight on the board".into(),
     }
 }
@@ -211,6 +293,7 @@ fn glyph_for(s: &State, target: &Target) -> &'static Icon {
             "Sheets" => &icons::SHEETS,
             _ => &icons::COMMAND,
         },
+        Target::Engine(_) | Target::Menu(_) => &icons::COMMAND,
         Target::Part(_) => &icons::PART,
         Target::Violation(_) => &icons::CHECKS,
         Target::Net(_) => &icons::NET,
@@ -219,42 +302,92 @@ fn glyph_for(s: &State, target: &Target) -> &'static Icon {
 
 fn label(hit: &Hit, c: &Colors) -> El {
     let mut spans = Vec::new();
+    let path = hit.label.rfind(menubar::STEP).map_or(0, |i| i + menubar::STEP.len());
+    if hit.matched.is_empty() && path > 0 {
+        spans.push(Span { start: 0, end: path as u32, color: Some(c.ink_muted), ..Span::default() });
+    }
     for &b in &hit.matched {
         let len = hit.label[b..].chars().next().map_or(1, char::len_utf8);
         spans.push(Span { start: b as u32, end: (b + len) as u32, color: Some(c.ink), ..Span::default() });
     }
-    rich(hit.label.clone(), spans).font(ty::BODY).color(if hit.matched.is_empty() { c.ink } else { c.ink_muted }).max_lines(1).truncate()
+    let ink = if hit.disabled.is_some() { c.ink_muted } else { c.ink };
+    rich(hit.label.clone(), spans).font(ty::BODY).color(if hit.matched.is_empty() { ink } else { c.ink_muted }).max_lines(1).truncate()
 }
 
 fn item(s: &State, hit: &Hit, index: usize, c: &Colors) -> El {
     let keys = match &hit.target {
         Target::Command(a) => Some(caps(c, &s.keymap.caps(*a))),
+        Target::Menu(name) if s.keymap.preset == Preset::KiCad => Some(caps(c, &kicad_caps(name))),
         _ => None,
     };
+    let off = hit.disabled.is_some();
     row().key(format!("hit{index}"))
         .h(ITEM_H)
         .px(12.0)
         .gap(12.0)
         .items_center()
-        .cursor(Cursor::Pointer)
+        .cursor(if off { Cursor::Default } else { Cursor::Pointer })
+        .disabled(off)
         .on_press_tx(move |s: &mut State, tx| {
             tx.instant();
             s.ui.palette_index = index;
-            s.activate_hit(tx);
+            activate(s, tx);
         })
-        .child(icon(glyph_for(s, &hit.target), 16.0).color(c.ink_muted))
+        .child(icon(glyph_for(s, &hit.target), 16.0).color(c.ink_muted.alpha(if off { 0.6 } else { 1.0 })))
         .child(el().grow(1.0).min_w(0.0).child(label(hit, c)))
-        .child(text(hit.meta.clone()).font(ty::LABEL).color(c.ink_muted).max_w(200.0).truncate())
-        .children(keys.map(|k| row().w(84.0).justify_end().child(k)))
+        .child(text(hit.meta.clone()).font(ty::LABEL).color(c.ink_muted).max_w(if off { 260.0 } else { 200.0 }).truncate())
+        .children(keys.map(|k| row().w(84.0).justify_end().opacity(if off { 0.5 } else { 1.0 }).child(k)))
+}
+
+/// Runs the highlighted row: a command, a part, a check, or a net; an engine command opens its argument form. A
+/// disabled row does nothing.
+pub fn activate(s: &mut State, tx: &mut Tx) {
+    let Some(hit) = hits(s).into_iter().nth(s.ui.palette_index) else { return };
+    if hit.disabled.is_some() {
+        return;
+    }
+    if let Target::Engine(name) = hit.target {
+        open_form(s, name);
+        if let Some(key) = s.palette.form.as_ref().and_then(form::Form::first_focus) {
+            tx.focus_when_shown(key, false);
+        }
+        return;
+    }
+    s.ui.palette_open = false;
+    match hit.target {
+        Target::Command(a) => {
+            s.palette.remember(hit.target);
+            s.run(a);
+        }
+        Target::Engine(_) | Target::Menu(_) => {}
+        Target::Part(index) => s.travel_to_component(index, true),
+        Target::Violation(id) => {
+            s.travel_to_violation(id);
+            tx.scroll_into_view(checks::row_key(id));
+        }
+        Target::Net(code) => s.travel_to_net(code),
+    }
+}
+
+pub fn open_form(s: &mut State, name: &str) {
+    if let Some(dialog) = Dialog::of_command(name) {
+        crate::dialogs::open(s, dialog);
+        return;
+    }
+    let Some(command) = find_command(name) else { return };
+    s.palette.form = Some(form::Form::new(s, command));
+    form::check(s);
 }
 
 fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
     let hint = |keys: &[&str], words: String| {
         row().gap(6.0).items_center().child(caps(c, &keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>())).child(text(words).font(ty::LABEL).color(c.ink_muted).truncate())
     };
+    let reason = selected.and_then(|h| h.disabled).filter(|_| scope_of(&s.ui.query.text).0 == Some('/'));
+    let selected = selected.filter(|h| h.disabled.is_none());
     let nets = if s.board_drawn() { "   # nets" } else { "" };
     let checks = if s.doc.violations.is_empty() { "" } else { "   ! checks" };
-    let scopes = s.ui.query.text.is_empty().then(|| text(format!("> commands   @ parts{nets}{checks}")).font(ty::MONO).color(c.ink_muted.alpha(0.8)));
+    let scopes = s.ui.query.text.is_empty().then(|| text(format!("> commands   / menus   @ parts{nets}{checks}")).font(ty::MONO).color(c.ink_muted.alpha(0.8)));
     row().h(ITEM_H)
         .px(12.0)
         .gap(16.0)
@@ -262,15 +395,69 @@ fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .children(selected.map(|h| hint(&["\u{21b5}"], verb(s, h))))
         .child(hint(&["\u{2191}", "\u{2193}"], "Move".into()))
+        .children(reason.map(|r| text(r).font(ty::LABEL).color(c.ink_muted).truncate()))
         .child(spacer())
         .children(scopes)
 }
 
-pub fn view(s: &State, window_h: f32) -> El {
+enum Line {
+    Title(&'static str),
+    Hit(Hit, usize),
+}
+
+/// The menu tree: every item of the menu bar, too many rows to lay out at once, so they are virtual.
+fn tree(s: &State, groups: Vec<Group>, index: usize) -> (El, Option<Hit>) {
+    let mut lines = Vec::new();
+    let mut n = 0;
+    for g in groups {
+        lines.push(Line::Title(g.title));
+        for hit in g.hits {
+            lines.push(Line::Hit(hit, n));
+            n += 1;
+        }
+    }
+    let selected = lines.iter().find_map(|l| match l {
+        Line::Hit(hit, i) if *i == index => Some(hit.clone()),
+        _ => None,
+    });
+    let version = (s.ui.query.text.clone(), index, s.keymap.preset, lines.iter().map(|l| matches!(l, Line::Hit(h, _) if h.disabled.is_some())).collect::<Vec<_>>());
+    let window_h = rune::memo::layout_size("shell").map_or(900.0, |[_, h]| h);
+    let room = (window_h * 0.5).min(lines.len() as f32 * ITEM_H);
+    let count = lines.len();
+    let lines = std::rc::Rc::new(lines);
+    let keys = lines.clone();
+    let rows = col()
+        .key("palette-tree-rows")
+        .w_full()
+        .growth(rune::GrowthSpec::default())
+        .virtual_rows(
+            count,
+            ITEM_H,
+            move |_: &State, i| match &keys[i] {
+                Line::Title(title) => format!("menu-{title}").into(),
+                Line::Hit(_, n) => format!("hit{n}").into(),
+            },
+            move |s: &State, i| {
+                let c = &s.theme.c;
+                match &lines[i] {
+                    Line::Title(title) => row().h(GROUP_H).px(12.0).items_end().pb(4.0).child(text(*title).font(ty::MICRO).color(c.ink_muted)),
+                    Line::Hit(hit, n) => item(s, hit, *n, c).radius(radius::SHEET_ROW).fill(if *n == index { c.active } else { rune::Color::TRANSPARENT }).hover(c.hover),
+                }
+            },
+        )
+        .virtual_rows_version(version);
+    (col().key("palette-tree").w_full().h(room).scroll(rune::ScrollSpec { stick_bottom: false }).child(rows), selected)
+}
+
+fn list(s: &State) -> El {
     let c = &s.theme.c;
     let groups = search(s);
     let total: usize = groups.iter().map(|g| g.hits.len()).sum();
     let index = s.ui.palette_index.min(total.saturating_sub(1));
+    if scope_of(&s.ui.query.text).0 == Some('/') {
+        let (results, selected) = tree(s, groups, index);
+        return frame(s, results.py(2.0), (total == 0).then(|| empty(s)), selected.as_ref());
+    }
     let mut rows = Vec::new();
     let mut slots: Vec<(f32, f32, usize)> = Vec::new();
     let (mut y, mut n) = (0.0, 0);
@@ -309,14 +496,22 @@ pub fn view(s: &State, window_h: f32) -> El {
             }
             _ => tx.live_only(),
         });
-    let empty = (total == 0).then(|| {
-        let hint = match scope_of(&s.ui.query.text) {
-            (Some('>'), q) => format!("No command of the {} view matches \u{201c}{q}\u{201d}.", s.ui.view.name()),
-            (None, _) if !s.doc.components.is_empty() => "No matches. Type a reference such as R1, or > for commands.".to_owned(),
-            _ => "No matches.".to_owned(),
-        };
-        row().h(ITEM_H * 2.0).px(12.0).items_center().child(text(hint).font(ty::BODY).color(c.ink_muted))
-    });
+    frame(s, results.py(2.0), (total == 0).then(|| empty(s)), selected)
+}
+
+fn empty(s: &State) -> El {
+    let view = s.ui.view.name();
+    let hint = match scope_of(&s.ui.query.text) {
+        (Some('>'), q) => format!("No command of the {view} view matches \u{201c}{q}\u{201d}."),
+        (Some('/'), q) => format!("No item of the {view} editor\u{2019}s menus matches \u{201c}{q}\u{201d}."),
+        (None, _) if !s.doc.components.is_empty() => "No matches. Type a reference such as R1, or > for commands.".to_owned(),
+        _ => "No matches.".to_owned(),
+    };
+    row().h(ITEM_H * 2.0).px(12.0).items_center().child(text(hint).font(ty::BODY).color(s.theme.c.ink_muted))
+}
+
+fn frame(s: &State, results: El, empty: Option<El>, selected: Option<&Hit>) -> El {
+    let c = &s.theme.c;
     let query = text_input(&s.ui.query, ty::QUERY)
         .key("query")
         .label("Search")
@@ -328,50 +523,213 @@ pub fn view(s: &State, window_h: f32) -> El {
         .on_edit(|s: &mut State| &mut s.ui.query)
         .on_input_change(|s: &mut State, _| s.ui.palette_index = 0)
         .on_input_key(|s: &mut State, ev, tx| match ev.key {
-            Key::Down => {
-                s.step_palette(1);
-                true
-            }
-            Key::Up => {
-                s.step_palette(-1);
+            Key::Down | Key::Up => {
+                s.step_palette(if ev.key == Key::Down { 1 } else { -1 });
+                tx.scroll_into_view_in("palette-tree", format!("hit{}", s.ui.palette_index));
                 true
             }
             Key::Enter => {
                 tx.instant();
-                s.activate_hit(tx);
+                activate(s, tx);
                 true
             }
             _ => false,
         });
-    let top = (window_h * 0.12).max(window_h * 0.5 - 220.0);
+    col().key("palette-list")
+        .w_full()
+        .child(row().h(44.0).px(12.0).gap(12.0).items_center().child(icon(&rune_kit::glyphs::SEARCH, 16.0).color(c.ink_muted)).child(query).child(caps(c, &["Esc".into()])))
+        .child(el().h(0.5).fill(c.rule).my(2.0))
+        .child(results)
+        .children(empty)
+        .child(footer(s, selected, c).mt(2.0))
+}
+
+pub fn view(s: &State, window_h: f32) -> El {
+    let c = &s.theme.c;
+    let window_w = rune::memo::layout_size("shell").map_or(1440.0, |[w, _]| w);
+    let (body, label, width, top) = match (&s.palette.hotkeys, &s.palette.form) {
+        (Some(editor), _) => (hotkeys::view(s, editor, window_h), "Hotkeys", hotkeys::WIDTH, window_h * 0.08),
+        (None, Some(form)) if form.dialog.is_some() => {
+            let top = window_h * 0.08;
+            (form::view(s, form, window_h - top - DIALOG_CHROME_H), form.dialog.map_or(form.command.title, |d| d.title), WIDTH, top)
+        }
+        (None, Some(form)) => (form::view(s, form, f32::INFINITY), form.command.title, WIDTH, (window_h * 0.12).max(window_h * 0.5 - 220.0)),
+        (None, None) => (list(s), "Command palette", WIDTH, (window_h * 0.12).max(window_h * 0.5 - 220.0)),
+    };
     let sheet = col()
         .key("palette")
-        .w(WIDTH)
+        .w(width)
+        .max_w(window_w - 2.0 * space::EDGE)
         .padding(radius::SHEET_INSET)
         .fill(c.raised)
         .radius(radius::SHEET)
         .border(0.5, c.edge)
         .shadow(24.0, 64.0, c.shadow)
         .role("dialog")
-        .label("Command palette")
-        .child(row().h(44.0).px(12.0).gap(12.0).items_center().child(icon(&rune_kit::glyphs::SEARCH, 16.0).color(c.ink_muted)).child(query).child(caps(c, &["Esc".into()])))
-        .child(el().h(0.5).fill(c.rule).my(2.0))
-        .child(results.py(2.0))
-        .children(empty)
-        .child(footer(s, selected, c).mt(2.0));
+        .label(label)
+        .child(body);
     el().key("palette-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(c.scrim)
         .modal_tx(true, |s: &mut State, tx| {
             tx.instant();
-            s.ui.palette_open = false;
+            if let Some(editor) = s.palette.hotkeys.as_mut().filter(|e| e.conflict.is_some() || e.capture.is_some()) {
+                editor.reject_conflict();
+                editor.capture = None;
+                return;
+            }
+            if s.palette.hotkeys.take().is_some() {
+                s.ui.palette_open = false;
+            } else if s.palette.form.is_some() {
+                form::close(s);
+            } else {
+                s.ui.palette_open = false;
+            }
         })
         .child(el().w_full().pt(top).justify_center().items_start().child(sheet))
 }
 
+/// Snapshot scenes of the palette, named as `SCENES` lists them.
+pub mod scenes {
+    use rune::TextEdit;
+
+    use super::super::keymap::Action;
+    use super::super::{State, select_first_component};
+    use super::form;
+    use super::{Target, open_form};
+
+    fn query(s: &mut State, text: &str) {
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new(text);
+    }
+
+    fn fill(s: &mut State, name: &str, text: &str) {
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill(name, text);
+        }
+        form::check(s);
+    }
+
+    fn form_for(s: &mut State, command: &str, selected: bool) {
+        if selected {
+            select_first_component(s);
+        }
+        s.ui.palette_open = true;
+        open_form(s, command);
+    }
+
+    pub fn recent(s: &mut State) {
+        for target in [Target::Command(Action::ZoomFit), Target::Engine("item.move"), Target::Command(Action::ToggleUnits)] {
+            s.palette.remember(target);
+        }
+        query(s, "");
+    }
+
+    pub fn engine(s: &mut State) {
+        query(s, ">item");
+    }
+
+    pub fn disabled(s: &mut State) {
+        query(s, ">undo");
+    }
+
+    pub fn form(s: &mut State) {
+        form_for(s, "item.move", true);
+        fill(s, "dx", "2.54");
+    }
+
+    pub fn form_error(s: &mut State) {
+        form_for(s, "item.move", true);
+        fill(s, "dx", "two");
+    }
+
+    pub fn form_missing(s: &mut State) {
+        form_for(s, "item.set", false);
+    }
+
+    pub fn context_menu(s: &mut State) {
+        select_first_component(s);
+        super::menu::open(s, [720.0, 420.0]);
+    }
+
+    pub fn context_grid(s: &mut State) {
+        context_menu(s);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { .. }));
+        }
+    }
+
+    pub fn menus(s: &mut State) {
+        query(s, "/");
+    }
+
+    pub fn menus_search(s: &mut State) {
+        query(s, "/export");
+    }
+
+    pub fn form_failed(s: &mut State) {
+        form_for(s, "item.set", true);
+        fill(s, "property", "Colour of the moon");
+        fill(s, "value", "1");
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::fuzzy;
+    use rune::TextEdit;
+
+    use super::super::keymap::Action;
+    use super::super::{State, View};
+    use super::{COMMANDS, Dialog, Target, fuzzy, hits};
+
+    fn finds(s: &mut State, label: &str, target: &Target) -> bool {
+        s.ui.query = TextEdit::new(&format!(">{label}"));
+        hits(s).iter().any(|h| h.target == *target)
+    }
+
+    #[test]
+    fn every_command_and_handled_action_is_reachable() {
+        let mut s = State::blank();
+        let rows: Vec<(String, Target)> = s.keymap.binds.iter().map(|b| (b.name.clone(), Target::Command(b.action))).collect();
+        let commands = COMMANDS
+            .iter()
+            .filter(|def| Dialog::of_command(def.name).is_none())
+            .flat_map(|def| [(def.title.to_owned(), Target::Engine(def.name)), (def.name.to_owned(), Target::Engine(def.name))]);
+        for dialog in crate::dialogs::pcb::DIALOGS {
+            assert!(s.keymap.binds.iter().any(|b| b.command == Some(dialog.command)), "{} has no action row", dialog.title);
+        }
+        let sheet = std::env::temp_dir().join(format!("kelvin-palette-{}.kicad_wks", std::process::id()));
+        std::fs::write(&sheet, kelvin_engine::project::drawing_sheet::DEFAULT_DRAWING_SHEET).expect("the drawing sheet is written");
+        let mut editing_sheet = State::blank();
+        crate::shell::drawing_sheet_editor::open(&mut editing_sheet, &sheet).expect("the drawing sheet opens");
+        let _ = std::fs::remove_file(&sheet);
+        let views = [(View::Board, false), (View::Schematic, false), (View::Gerber, false), (View::Board3d, false), (View::Board, true)];
+        for (label, target) in rows.into_iter().chain(commands) {
+            let reached = views.into_iter().any(|(view, manager)| {
+                s.ui.view = view;
+                s.manager.shown = manager;
+                finds(&mut s, &label, &target)
+            });
+            assert!(reached || finds(&mut editing_sheet, &label, &target), "{label} is not reachable from the palette");
+        }
+    }
+
+    #[test]
+    fn the_menu_tree_keeps_kicads_bar_and_runs_what_is_handled() {
+        let mut s = State::blank();
+        s.ui.query = TextEdit::new("/");
+        for (view, bar) in [(View::Board, ["File", "Edit", "View", "Place", "Route", "Inspect", "Tools", "Preferences", "Help"].as_slice()), (View::Schematic, &["File", "Edit", "View", "Place", "Inspect", "Tools", "Preferences", "Help"])] {
+            s.ui.view = view;
+            let groups = super::search(&s);
+            assert_eq!(groups.iter().map(|g| g.title).collect::<Vec<_>>(), bar);
+            assert!(groups[1].hits.iter().any(|h| h.label == "Undo" && h.target == Target::Command(Action::Undo)));
+            assert!(groups.iter().flat_map(|g| &g.hits).any(|h| h.target == Target::Command(Action::Hotkeys)));
+        }
+        s.ui.query = TextEdit::new("/export step");
+        s.ui.view = View::Board;
+        let found: Vec<String> = hits(&s).into_iter().map(|h| h.label).collect();
+        assert_eq!(found.first().map(String::as_str), Some("Export \u{203a} STEP/GLB/BREP/XAO/PLY/STL..."));
+    }
 
     #[test]
     fn subsequence_takes_word_starts_and_runs_only() {

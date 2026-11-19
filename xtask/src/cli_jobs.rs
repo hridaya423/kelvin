@@ -48,12 +48,28 @@ const JOBS: &[JobSpec] = &[
     JobSpec {
         words: &["pcb", "drc"],
         source: Source::Pcb,
-        sets: &[("default", &[]), ("json-all-inch", &["--format", "json", "--severity-all", "--units", "in", "-o", "out/drc.json"]), ("missing-input", &["--severity-all"])],
+        sets: &[
+            ("default", &[]),
+            ("json-all-inch", &["--format", "json", "--severity-all", "--units", "in", "-o", "out/drc.json"]),
+            ("missing-input", &["--severity-all"]),
+            ("errors-mils", &["--severity-error", "--units", "mils"]),
+            ("json-warnings-exclusions", &["--format", "json", "--severity-warning", "--severity-exclusions"]),
+            ("json-parity-exit", &["--format", "json", "--schematic-parity", "--exit-code-violations", "-o", "out/parity.json"]),
+            ("json-all-track-errors-var", &["--format", "json", "--severity-all", "--all-track-errors", "-D", "KELVIN_TEST=1", "-o", "out/drc-${KELVIN_TEST}.json"]),
+            ("json-refill-save", &["--format", "json", "--refill-zones", "--save-board"]),
+        ],
     },
     JobSpec {
         words: &["sch", "erc"],
         source: Source::Sch,
-        sets: &[("default", &[]), ("json-all-exit", &["--format", "json", "--severity-all", "--exit-code-violations", "--units", "mils"]), ("missing-input", &[])],
+        sets: &[
+            ("default", &[]),
+            ("json-all-exit", &["--format", "json", "--severity-all", "--exit-code-violations", "--units", "mils"]),
+            ("missing-input", &[]),
+            ("errors-inch", &["--severity-error", "--units", "in"]),
+            ("all-mils", &["--severity-all", "--units", "mils", "-o", "out/erc.rpt"]),
+            ("json-warnings-exclusions-var", &["--format", "json", "--severity-warning", "--severity-exclusions", "-D", "KELVIN_TEST=1", "-o", "out/erc-${KELVIN_TEST}.json"]),
+        ],
     },
     JobSpec {
         words: &["pcb", "export", "drill"],

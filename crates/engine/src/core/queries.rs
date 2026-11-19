@@ -219,8 +219,8 @@ pub static QUERIES: &[QueryDef] = &[
         name: "layers",
         title: "List layers",
         description: "Lists the board's enabled layers with id, name, user name, and whether each is copper and \
-                      visible, and the active layer, the opacities, and the high-contrast mode, from the project's \
-                      local settings.",
+                      visible, and the active layer, the opacities, the high-contrast mode, and the visible objects \
+                      (visible_items, as the .kicad_prl names them), from the project's local settings.",
         args: &[],
         run: listing::layers,
     },
@@ -391,11 +391,15 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_snap::SNAP,
     super::pcb_inspect::STATISTICS,
     super::pcb_inspect::HYPERLYNX,
+    super::pcb_inspect::IDF,
     super::pcb_inspect::MEASURE,
     super::pcb_expand::EXPAND_CONNECTION,
     super::pcb_net_query::NETS,
     super::pcb_net_query::NET_ITEMS,
     super::pcb_net_query::RATSNEST,
+    super::setup::SETUP_QUERY,
+    super::setup::CHECK_RULES,
+    super::setup::TUNING_CALCULATE,
     super::footprint_edit::CHECK,
     super::symbol_edit::LIB_SYMBOL_TEXT,
     super::symbol_edit::LIB_SYMBOL_ITEMS,

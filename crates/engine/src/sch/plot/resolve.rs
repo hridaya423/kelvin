@@ -18,6 +18,7 @@ use crate::sch::sheet::Sheet;
 use crate::sch::symbol::Symbol;
 
 use super::PlotContext;
+use super::xref::Attribute;
 
 /// The project values that text variables read.
 #[derive(Debug, Clone, PartialEq)]
@@ -196,6 +197,9 @@ impl PlotContext<'_> {
 
     /// `SCH_SHEET::ResolveTextVar` for the sheet that ends the path prefix of length `len`.
     fn sheet_var(&self, len: usize, token: &mut String, depth: i32) -> bool {
+        if token.contains(':') && self.resolve_cross_reference(token, depth + 1) {
+            return true;
+        }
         if let Some(sheet) = self.prefix_sheet(len) {
             for field in &sheet.fields {
                 let name = if field.id.is_mandatory() { field.id.canonical_name().to_uppercase() } else { field.name.clone() };
@@ -223,27 +227,11 @@ impl PlotContext<'_> {
                 *token = self.path_human_readable();
                 return true;
             }
-            "EXCLUDE_FROM_BOM" | "EXCLUDE_FROM_BOARD" | "EXCLUDE_FROM_SIM" | "DNP" => {
-                let set = self.prefix_sheet(len).is_some_and(|sheet| match token.as_str() {
-                    "EXCLUDE_FROM_BOM" => sheet.excluded_from_bom,
-                    "EXCLUDE_FROM_BOARD" => sheet.excluded_from_board,
-                    "EXCLUDE_FROM_SIM" => sheet.excluded_from_sim,
-                    _ => sheet.dnp,
-                });
-                *token = if !set {
-                    String::new()
-                } else {
-                    match token.as_str() {
-                        "EXCLUDE_FROM_BOM" => "Excluded from BOM",
-                        "EXCLUDE_FROM_BOARD" => "Excluded from board",
-                        "EXCLUDE_FROM_SIM" => "Excluded from simulation",
-                        _ => "DNP",
-                    }
-                    .to_string()
-                };
-                return true;
-            }
             _ => {}
+        }
+        if let Some(attribute) = Attribute::of_token(token) {
+            *token = attribute.shown(self.sheet_attribute(attribute, len));
+            return true;
         }
         if len >= 2 { self.sheet_var(len - 1, token, depth + 1) } else { self.schematic_var(token) }
     }
@@ -368,12 +356,30 @@ impl PlotContext<'_> {
         self.symbol_variant(symbol).map(|variant| variant.dnp).unwrap_or(symbol.dnp)
     }
 
-    /// `SCH_SYMBOL::ResolveTextVar`, without operating points, cross references and pin functions.
+    /// `SCH_SYMBOL::ResolveTextVar( aPath, token, aDepth )`.
     pub fn resolve_symbol_token(&self, symbol: &Symbol, token: &mut String, depth: i32) -> bool {
-        if operating_point_pin(token).is_some_and(|pin| pin.is_empty() || pin.eq_ignore_ascii_case(":power")) {
+        self.resolve_symbol_token_in_variant(symbol, token, "", depth)
+    }
+
+    /// `SCH_SYMBOL::ResolveTextVar( aPath, token, aVariantName, aDepth )`; an empty `variant_name` is the current
+    /// variant. Of the operating points, only those of the whole symbol and of its power resolve: a pin's needs the
+    /// pins of the symbol's simulation model.
+    pub(super) fn resolve_symbol_token_in_variant(&self, symbol: &Symbol, token: &mut String, variant_name: &str, depth: i32) -> bool {
+        if let Some(pin) = operating_point_pin(token) {
+            if !(pin.is_empty() || pin.eq_ignore_ascii_case(":power")) {
+                return false;
+            }
             *token = "--".to_string();
             return true;
         }
+        if token.contains(':') && self.resolve_cross_reference(token, depth + 1) {
+            return true;
+        }
+        let field_variant = if variant_name.is_empty() {
+            self.symbol_variant(symbol)
+        } else {
+            symbol.instance(self.instance_path()).and_then(|instance| instance.variants.get(variant_name))
+        };
         for field in &symbol.fields {
             let name = if field.id.is_mandatory() { field.id.canonical_name() } else { field.name.clone() };
             let text_token: String = field.text.text.chars().filter(|c| *c != ' ').collect();
@@ -383,7 +389,7 @@ impl PlotContext<'_> {
             if token.eq_ignore_ascii_case(&name) {
                 *token = if field.id == FieldId::Reference {
                     self.symbol_ref(symbol, true)
-                } else if let Some(value) = self.symbol_variant(symbol).and_then(|variant| variant.fields.get(&name)) {
+                } else if let Some(value) = field_variant.and_then(|variant| variant.fields.get(&name)) {
                     value.clone()
                 } else {
                     self.field_shown_text(field, FieldOwner::Symbol(symbol), false, depth + 1)
@@ -392,6 +398,10 @@ impl PlotContext<'_> {
             }
         }
         if matches!(token.as_str(), "SIM.DEVICE" | "SIM.TYPE" | "SIM.PINS" | "SIM.PARAMS" | "SIM.LIBRARY" | "SIM.NAME") {
+            token.clear();
+            return true;
+        }
+        if self.settings.template_field_names.iter().any(|name| token == name || *token == name.to_uppercase()) {
             token.clear();
             return true;
         }
@@ -415,18 +425,22 @@ impl PlotContext<'_> {
                 .map(|f| unescape_string(&f.text.text))
                 .unwrap_or_default(),
             "SYMBOL_KEYWORDS" => self.lib_symbol(symbol).map(|lib| lib.keywords.clone()).unwrap_or_default(),
-            "EXCLUDE_FROM_BOM" => if symbol.excluded_from_bom { "Excluded from BOM".into() } else { String::new() },
-            "EXCLUDE_FROM_BOARD" => if symbol.excluded_from_board { "Excluded from board".into() } else { String::new() },
-            "EXCLUDE_FROM_SIM" => if symbol.excluded_from_sim { "Excluded from simulation".into() } else { String::new() },
-            "DNP" => if self.symbol_dnp(symbol) { "DNP".into() } else { String::new() },
-            _ => return self.resolve_sheet_token(token, depth + 1),
+            other => {
+                if let Some(attribute) = Attribute::of_token(other) {
+                    let variant = if variant_name.is_empty() { self.variant() } else { variant_name };
+                    attribute.shown(self.symbol_attribute(symbol, attribute, variant))
+                } else if let Some(value) = self.pin_function(symbol, other) {
+                    value
+                } else {
+                    return self.resolve_sheet_token(token, depth + 1);
+                }
+            }
         };
         *token = value;
         true
     }
 
-    /// `SCH_GLOBALLABEL::ResolveTextVar` and `SCH_LABEL_BASE::ResolveTextVar`, without cross references and the rule
-    /// area attributes of a directive label.
+    /// `SCH_GLOBALLABEL::ResolveTextVar` and `SCH_LABEL_BASE::ResolveTextVar`.
     pub fn resolve_label_token(&self, label: &Label, token: &mut String, depth: i32) -> bool {
         if label.kind == LabelKind::Global && token == "INTERSHEET_REFS" {
             *token = self.intersheet_refs(label, depth);
@@ -435,6 +449,9 @@ impl PlotContext<'_> {
         let connection = self.net(label.uuid).filter(|info| info.net.is_some());
         if is_label_operating_point(token) {
             *token = connection.and_then(|info| info.net.as_deref()).map_or_else(|| "?".to_string(), operating_point);
+            return true;
+        }
+        if token.contains(':') && self.resolve_cross_reference(token, depth + 1) {
             return true;
         }
         if matches!(label.kind, LabelKind::Global | LabelKind::Hierarchical) && token == "CONNECTION_TYPE" {
@@ -449,6 +466,12 @@ impl PlotContext<'_> {
         };
         if let Some(value) = net_value {
             *token = value.unwrap_or_default();
+            return true;
+        }
+        if label.kind == LabelKind::Directive
+            && let Some(attribute) = Attribute::of_token(token)
+        {
+            *token = attribute.shown(self.directive_attribute(label, attribute));
             return true;
         }
         for field in &label.fields {

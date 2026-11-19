@@ -73,13 +73,29 @@ Slice 1, gate `drc-rules` (`drc-misc.md`, section "Gate drc-rules"): 18 fixtures
 
 Merged dev-next `2cbb712b` at `a9b74c54`; tests at `a9b74c54`: engine library 1,300 passed, 0 failed, 2 ignored, every other binary passed; `drc-rules` re-run: equal 18, different 0, errors 0.
 
-Slice 2 has started and is not committed: the ERC report writes wire lengths in the report's units (`describe.rs`, `report.rs`); the DRC job loads the project first, names the board file in the report header, and gives KiCad's text for a board it cannot read (`pcb/drc/job.rs`); `cli_jobs.rs` has new option sets for `pcb drc` and `sch erc`. None of it is compiled yet. `-D` is not applied by the DRC or ERC job: `var_overrides` is read only by the plot jobs.
+Slice 2, `kicad-cli pcb drc` and `sch erc` (`1bd0f0ec`, `c10f5fa3`). `cli_jobs.rs` has 8 option sets for `pcb drc` (default; JSON, all severities, inches; a missing board; errors in mils; JSON warnings and exclusions; JSON with `--schematic-parity --exit-code-violations`; JSON with `--all-track-errors -D KELVIN_TEST=1 -o out/drc-${KELVIN_TEST}.json`; JSON with `--refill-zones --save-board`) and 6 for `sch erc` (default; JSON, all severities, exit code, mils; a missing schematic; errors in inches; all severities in mils to `-o`; JSON warnings and exclusions with `-D` in the output path). Fixed:
+
+- `-D` reaches `JobBase::path_variables` of every job (`PROJECT::ApplyTextVars` before `GetFullOutputPath`) and the text variables of the DRC board and the ERC schematic.
+- The ERC report writes wire lengths in its units (`Describer` takes the report's units).
+- The DRC job saves the local settings before it loads the board (`LoadBoard`), reports an unreadable board as "Unable to open <path> for reading.", names the board file in the report (`GetFullName`), and prints "Schematic parity tests require a fully annotated schematic." after the fetch failure.
+- `V2::squared_distance` wraps as KiCad's `extended_type` arithmetic does; the diff pair provider panicked on StickHub in the debug build.
+
+Gate `cli-jobs-compare` (debug build of `c10f5fa3`, logs `D:/kelvin/tmp/checks-clijobs-*.txt`): `pcb drc` 48 equal, 25 different of 73 (before: 2 equal of 23); `sch erc` 58 equal, 2 different of 60 (before: 28 of 30). Every option set is equal on at least four projects. The differences:
+
+- microwave, 6 cases: KiCad reports `shorting_items` where Kelvin reports `clearance` (CheckNetTies is not ported).
+- sonde_xilinx, 6 cases: KiCad's one violation is `lib_footprint_mismatch` (`FootprintNeedsUpdate` is not ported).
+- multichannel, 7 cases: 103 against 22 violations: `lib_footprint_mismatch`, clearance and other checks.
+- openair-max, 6 `pcb drc` cases: the same violations in another order. Two kicad-cli runs on the same copy give two orders (`D:/kelvin/tmp/checks-oa/run1.rpt`, `run2.rpt`), so no Kelvin order can equal KiCad's report bytes. The `--refill-zones --save-board` board also differs in the last digit of zone fill points (zone filler, board lane).
+- openair-max, 2 `sch erc` cases with all severities: one `multiple_net_names` marker names PGND power symbol #PWR091 as its driver where KiCad names #PWR066.
+
+ERC files that lane output found different in its corpus run (orchestrator, 04:42), to fix in the ERC slice; causes to be found: `erc_test_dynamic_power_symbol_subsheet`, `issue17870`, `video/graphic`, `video/rams`.
+
+Build directory: delete stale artifacts (the orchestrator's `find ... -newermt` command for `C:/kelvin-build/target-checks`) after each merge of dev-next that changes `Cargo.lock` and at the start of each slice. Done at 04:40: 4.5 GB to 3.4 GB; the release `kelvin.exe` of 2026-11-17 and `canvas_spike` deleted.
 
 Next steps:
 
-1. Slice 2: build the edits above, commit, then `cli-jobs-compare "pcb drc"` and `"sch erc"` against kicad-cli (formats, units, severities, exit codes, `--schematic-parity`, `--refill-zones`, `--save-board`, `-D`).
-2. Slice 3: the engine side of ui-checks (marker list model).
-3. Slice 4: the ports that remain (CheckNetTies, effective shapes of text boxes, tables and dimensions, `FootprintNeedsUpdate`, mask expansion of tracks, `enclosedByArea` margins, rule file text variables and layer names, ERC rows, the 6 property rows).
+1. Slice 3 (in progress): the engine side of ui-checks. Done and compiled: `rc_tree.rs` (marker nodes, texts, navigation, titles), `pcb/drc/marker_list.rs`, `sch/erc/marker_list.rs`, `DrcEngine::with_rules_text`, `DrcBoard::new`. Not compiled yet: `CheckSettings` in the design with the `Checks` picker (`core/commit.rs`, `core/design.rs`). To do: `core/checks.rs` with the queries `drc.markers`, `drc.report`, `erc.markers`, `erc.report` and the commands `drc.exclude`, `drc.include`, `drc.set_severity`, `erc.exclude`, `erc.include`, `erc.set_severity`; load in `Engine::open`, write in `Engine::save`; tests.
+2. Slice 4: the four ERC files above; the ports that remain (CheckNetTies, `FootprintNeedsUpdate`, effective shapes of text boxes, tables and dimensions, mask expansion of tracks, `enclosedByArea` margins, rule file text variables and layer names, ERC rows, the 6 property rows).
 
 ## Last report
 

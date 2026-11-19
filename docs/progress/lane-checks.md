@@ -68,4 +68,4 @@ Next steps:
 
 ## Last report
 
-"merged dev-next": head `ed34eafa` + the ledger and this file. Tests: engine library 1,233 passed, 0 failed, 2 ignored; all other binaries passed.
+"drc-rule-editor slice 2" (2026-11-19 03:10): head `a30493cb` + this line; dev-next `8ec3e9ef` is merged and has not moved since. Tests at `a30493cb`: engine library 1,234 passed, 0 failed, 2 ignored; all other engine, CLI and xtask binaries passed; app release 6 passed. Gates as in Round 3 above. Open at the report: the schematic and symbol library sweep, and the release `core-fuzz` re-run.

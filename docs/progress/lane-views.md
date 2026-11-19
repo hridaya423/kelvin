@@ -4,7 +4,9 @@ Brief: `docs/briefs/lane-views.md`. Branch `t3/views-lane-implementation`. Build
 
 ## Round
 
-Round 0 (step 0) is done and reported as "lane base". Round 1 is in work: `3d-model` slice 3, `3d-viewer` slice 1, `sch-scene-2` slice 2, `gerbview-ui` slice 2 and `drawing-sheet-editor` slice 2 are done; `calculator-ui` is next.
+Round 0 (step 0) is done and reported as "lane base". Round 1 is done: `3d-model` slice 3, `3d-viewer` slice 1,
+`sch-scene-2` slice 2, `gerbview-ui` slice 2, `drawing-sheet-editor` slice 2 and `calculator-ui` slice 2. Round 2 is
+next.
 
 ## Lane base (2026-11-18)
 
@@ -58,20 +60,25 @@ Snapshots judged (D:/kelvin/snaps/): `gerbview-ui/base-default`, `base-gerber-em
 - `drawing-sheet-editor` slice 2: done. Draw Lines, Draw Rectangles, Draw Text and Place Bitmaps, Move (key M and a
   drag on the selection), the point editor of lines and rectangles, the grid snap with the page layout editor's grid
   list, the tool strip, and the Colours list. The tools are ported in the editor because `app-tools` is not on
-  `dev-next`. Engine, CLI and xtask tests 1,331 passed, 0 failed, 2 ignored; app 36 passed. 24 snapshots judged (`docs/progress/drawing-sheet-editor.md`, section "Slice 2"). Open:
-  clipboard (needs the common actions of lanes `board` and `schematic`), the launch from the project, user colour
-  files.
+  `dev-next`. Engine, CLI and xtask tests 1,331 passed, 0 failed, 2 ignored; app 36 passed. 24 snapshots judged
+  (`docs/progress/drawing-sheet-editor.md`, section "Slice 2"). Open: clipboard (needs the common actions of lanes
+  `board` and `schematic`), the launch from the project, user colour files.
+- `calculator-ui` slice 2: verified on the lane head. Every panel, the regulator data file with its Add, Edit, Remove
+  and Load dialogs, and the settings file; 48 snapshots judged (`docs/progress/calculator-ui.md`). Fixed: menu width,
+  cards that stack below 984 px of content, the calculator hidden in the drawing sheet editor. Tests: engine `calc::*`
+  94, app 36 passed, 0 failed (25 of them calculator::*). Every parity row of the scope is done except `kicad.Control.showCalculator` (the project manager's
+  launcher, lane `shell`).
 
 ## Next three steps
 
-1. `calculator-ui`: its next slice.
-2. Round 2: `3d-model` and `3d-viewer` slice 2 (models).
-3. Round 2: `sch-scene-2` group boxes, `gerbview-ui` page limits, `drawing-sheet-editor` clipboard when the common
-   actions exist.
+1. Round 2: `3d-model` and `3d-viewer` slice 2 (models).
+2. Round 2: `sch-scene-2` group boxes, `gerbview-ui` page limits.
+3. Round 2: `drawing-sheet-editor` clipboard when the common actions exist; `calculator-ui` has no open row of its own.
 
 ## Last report
 
-"drawing-sheet-editor slice 2", 2026-11-19, head of the commit that holds this line (code at `3075f158`, dev-next
-`8ec3e9ef` merged): engine, CLI and xtask tests 1,331 passed, 0 failed, 2 ignored; app 36 passed; 24 snapshots judged.
-Before it: "gerbview-ui slice 2", head `20b9aec7`; "sch-scene-2 slice 2", head `2c986b90`; "merged dev-next", head `943305f0`; "3d-viewer slice 1",
+"calculator-ui slice 2", 2026-11-19, head of the commit that holds this line (code at `d85c2b48`, dev-next `8ec3e9ef`
+merged): app 36 passed, 0 failed (25 of them calculator::*); engine, CLI and xtask 1,331 passed, 0 failed, 2 ignored at `c10cc550` (no engine, CLI, render or
+xtask change after it); 48 snapshots judged. Before it: "drawing-sheet-editor slice 2", head `da46c486`;
+"gerbview-ui slice 2", head `20b9aec7`; "sch-scene-2 slice 2", head `2c986b90`; "merged dev-next", head `943305f0`; "3d-viewer slice 1",
 head `0f5d9bfb`; "3d-model slice 3", head `17ac44e7`.

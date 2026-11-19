@@ -118,6 +118,15 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-19 17:15, "3d-viewer slice 2, part 3 (presets and the appearance manager)", branch `t3/resume-views-lane`.
+  Checks: `cargo check --all-targets` passes for engine, CLI, xtask (debug), render and app (release). Tests: engine,
+  CLI and xtask (debug) 1,512 passed, 0 failed, 2 ignored; app (release) 90 passed, 0 failed. Gate
+  `render3d-compare-presets`: 18 pictures, 18 within 2 % coverage (at most 0.36 %), largest colour difference 25.6, 0
+  failed; `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing. Ledger: 05 `showLayersManager` done;
+  12 "Layer presets and appearance manager" partial; 11 "Appearance controls 3D" partial (open: viewports, the preset
+  switcher key). Judged: six snapshots `appearance-*` in `D:/kelvin/snaps/3d-viewer/` (listed in
+  `docs/progress/3d-viewer.md`, slice 2 part 3). The first run showed the panel over the navigator: fixed with a canvas
+  inset.
 - 2026-11-19 16:49, "lane takeover" (rule 18), model `claude-sonnet-5-5`, branch `t3/resume-views-lane`. Merge of
   `t3/views-lane-implementation` (`332099df`): clean (docs only: `lane-views.md`, `12-programs.md`). Uncommitted work of
   the old worktree `t3-6082f006-59bb28833962ce46`, 8 entries, all brought in and committed (`b019c0b1`) after a

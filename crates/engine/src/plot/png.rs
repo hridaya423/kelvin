@@ -1,7 +1,7 @@
 // PNG reading and writing for plotted bitmaps, standing in for wxImage's PNG handler (libpng 1.6 and zlib 1.3.1). The
 // written bytes are those of KiCad's handler: filter choice, sBIT chunk, IDAT chunking and deflate stream.
 
-use super::plotter::PlotImage;
+use super::plotter::{ImageResolution, PlotImage};
 
 const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -32,6 +32,7 @@ pub fn decode(data: &[u8]) -> Result<PlotImage, PngError> {
     let mut palette: Vec<[u8; 3]> = Vec::new();
     let mut transparency: Vec<u8> = Vec::new();
     let mut idat = Vec::new();
+    let mut resolution = None;
     while at + 8 <= data.len() {
         let length = u32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]) as usize;
         let kind = &data[at + 4..at + 8];
@@ -49,6 +50,11 @@ pub fn decode(data: &[u8]) -> Result<PlotImage, PngError> {
             }
             b"PLTE" => palette = chunk.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect(),
             b"tRNS" => transparency = chunk.to_vec(),
+            b"pHYs" if length >= 9 => {
+                let x = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                let y = u32::from_be_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
+                resolution = Some(if chunk[8] == 1 { ImageResolution { x: x / 100, y: y / 100, per_cm: true } } else { ImageResolution { x, y, per_cm: false } });
+            }
             b"IDAT" => idat.extend_from_slice(chunk),
             b"IEND" => break,
             _ => {}
@@ -156,7 +162,7 @@ pub fn decode(data: &[u8]) -> Result<PlotImage, PngError> {
         }
     }
     let has_alpha = rgba.chunks_exact(4).any(|pixel| pixel[3] != 0xFF);
-    Ok(PlotImage { width: header.width as i32, height: header.height as i32, rgba, has_alpha })
+    Ok(PlotImage { width: header.width as i32, height: header.height as i32, rgba, has_alpha, resolution })
 }
 
 pub(super) fn crc32(bytes: &[u8]) -> u32 {
@@ -285,6 +291,14 @@ pub fn encode_rgba(image: &PlotImage) -> Vec<u8> {
     ihdr.extend_from_slice(&[8, if image.has_alpha { 6 } else { 2 }, 0, 0, 0]);
     chunk(&mut out, b"IHDR", &ihdr);
     chunk(&mut out, b"sBIT", &[8, 8, 8, 8][..channels]);
+    if let Some(resolution) = image.resolution {
+        let scale = if resolution.per_cm { 100 } else { 1 };
+        let mut phys = Vec::with_capacity(9);
+        phys.extend_from_slice(&(resolution.x * scale).to_be_bytes());
+        phys.extend_from_slice(&(resolution.y * scale).to_be_bytes());
+        phys.push(u8::from(resolution.per_cm));
+        chunk(&mut out, b"pHYs", &phys);
+    }
     for part in compressed.chunks(IDAT_CHUNK) {
         chunk(&mut out, b"IDAT", part);
     }

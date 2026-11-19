@@ -11,6 +11,7 @@ mod grid;
 mod measure;
 mod select;
 mod sheet;
+mod symbol;
 
 use kelvin_app::canvas::Canvas;
 use kelvin_engine::geom::V2;
@@ -26,6 +27,7 @@ pub use filter::Row;
 pub use grid::Anchor;
 pub use select::{Area, Modifiers, Picked};
 pub use sheet::SheetEditor;
+pub use symbol::SymbolEditor;
 
 /// What a canvas gives the tools. The board and the schematic implement it; an editor that hosts the tools on its
 /// own canvas implements it too, and `editor` returns it while its view shows.
@@ -66,6 +68,7 @@ pub fn editor(s: &State) -> &'static dyn Editor {
         View::Board | View::Board3d | View::Gerber => &BoardEditor(BOARD),
         View::Footprint => &BoardEditor(FOOTPRINT),
         View::Schematic => &SheetEditor,
+        View::Symbol => &SymbolEditor,
     }
 }
 

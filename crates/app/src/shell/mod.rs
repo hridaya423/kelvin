@@ -9,6 +9,8 @@ pub(crate) mod chrome;
 mod gerbview;
 #[path = "../footprint_editor/mod.rs"]
 mod footprint_editor;
+#[path = "../symbol_editor/mod.rs"]
+mod symbol_editor;
 mod hierarchy;
 mod history;
 mod hud;
@@ -68,6 +70,7 @@ pub const BOARD: usize = 0;
 pub const SHEET: usize = 1;
 pub const GERBER: usize = 2;
 pub const FOOTPRINT: usize = 3;
+pub const SYMBOL: usize = 4;
 const HEADLESS_OPEN_AT: f64 = 0.3;
 const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
@@ -85,6 +88,7 @@ pub enum View {
     Gerber,
     Board3d,
     Footprint,
+    Symbol,
 }
 
 impl View {
@@ -95,6 +99,7 @@ impl View {
             View::Gerber => "Gerber",
             View::Board3d => "3D",
             View::Footprint => "footprint",
+            View::Symbol => "symbol",
         }
     }
 
@@ -104,6 +109,7 @@ impl View {
             View::Schematic => SHEET,
             View::Gerber => GERBER,
             View::Footprint => FOOTPRINT,
+            View::Symbol => SYMBOL,
         }
     }
 }
@@ -121,6 +127,7 @@ pub enum List {
     Gerbers,
     RuleEditor,
     Footprints,
+    Symbols,
 }
 
 pub struct Ui {
@@ -185,6 +192,7 @@ pub struct State {
     pub manager: crate::project_manager::Manager,
     pub gerbview: gerbview::Gerbview,
     pub footprint_editor: footprint_editor::FootprintEditor,
+    pub symbol_editor: symbol_editor::SymbolEditor,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: viewer3d::Viewer3d,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
@@ -286,7 +294,7 @@ impl State {
             engine: None,
             sheets: None,
             pcb: None,
-            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
+            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
@@ -307,6 +315,7 @@ impl State {
             manager: crate::project_manager::Manager::default(),
             gerbview: gerbview::Gerbview::default(),
             footprint_editor: footprint_editor::FootprintEditor::default(),
+            symbol_editor: symbol_editor::SymbolEditor::default(),
             ds: None,
             viewer3d: viewer3d::Viewer3d::default(),
             rule_editor: None,
@@ -489,6 +498,7 @@ impl State {
         self.doc = doc;
         self.rebuild_sheet();
         self.rebuild_footprint(false);
+        self.rebuild_symbol(false);
         let ids = std::mem::take(&mut self.selected);
         self.set_selection(ids);
         self.sync_check_settings();
@@ -614,6 +624,7 @@ impl State {
             View::Gerber => keymap::Area::Gerber,
             View::Board3d => keymap::Area::Viewer3d,
             View::Footprint => keymap::Area::Board,
+            View::Symbol => keymap::Area::Schematic,
         }
     }
 
@@ -733,7 +744,9 @@ impl State {
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
+            Action::SymbolEditor => self.show_symbol_editor(),
             Action::EditLibFpInFpEditor => self.edit_library_footprint(),
+            Action::EditLibSymbol => self.edit_library_symbol(),
             Action::ClearSelection => tools::cancel(self),
             Action::Measure => tools::start_measure(self),
             Action::SelectionTool => tools::selection_tool(self),
@@ -764,6 +777,7 @@ impl State {
             Action::Undo => self.history(false),
             Action::Redo => self.history(true),
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
+            Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
             Action::ZoomFit => self.fit(self.ui.view, true),
             Action::ZoomSelection => self.zoom_to_selection(true),
@@ -887,6 +901,7 @@ impl State {
             View::Schematic => (SHEET, 100.0),
             View::Gerber => (GERBER, 10.0),
             View::Footprint => (FOOTPRINT, 1.0),
+            View::Symbol => (SYMBOL, 100.0),
         };
         let canvas = &self.canvases[index];
         let units = self.doc.cursor.units;
@@ -974,6 +989,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     };
     let inspected = s.commit_blurred(tx);
     s.reveal_footprint(tx);
+    s.reveal_symbol(tx);
     if std::mem::take(&mut s.ui.focus_properties)
         && let Some(first) = s.editable().into_iter().next()
     {
@@ -1029,6 +1045,9 @@ fn left(s: &State, room: f32) -> Option<El> {
     if s.ui.view == View::Footprint {
         return s.engine.is_some().then(|| footprint_editor::panel(s, room));
     }
+    if s.ui.view == View::Symbol {
+        return s.engine.is_some().then(|| symbol_editor::panel(s, room));
+    }
     if !matches!(s.opening, Opening::Ready) {
         return None;
     }
@@ -1057,7 +1076,7 @@ fn right(s: &State, room: f32) -> El {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
     }
-    if matches!(s.opening, Opening::Ready) && s.ui.view != View::Footprint {
+    if matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol) {
         column = column.child(if s.ui.checks_open { checks::view(s) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
     }
     column
@@ -1546,6 +1565,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-filter", |s| footprint_editor::scene(s, "filter")),
     ("footprint-no-match", |s| footprint_editor::scene(s, "no-match")),
     ("footprint-edited", |s| footprint_editor::scene(s, "edited")),
+    ("symbol-empty", |s| symbol_editor::scene(s, "empty")),
+    ("symbol-open", |s| symbol_editor::scene(s, "open")),
+    ("symbol-units", |s| symbol_editor::scene(s, "units")),
+    ("symbol-filter", |s| symbol_editor::scene(s, "filter")),
+    ("symbol-no-match", |s| symbol_editor::scene(s, "no-match")),
+    ("symbol-missing", |s| symbol_editor::scene(s, "missing")),
+    ("symbol-broken", |s| symbol_editor::scene(s, "broken")),
+    ("symbol-edited", |s| symbol_editor::scene(s, "edited")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

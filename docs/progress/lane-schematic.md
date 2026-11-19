@@ -21,7 +21,7 @@ Scope sch-edit: slice 6 (Import Sheet, Draw Sheet from File, repeat of sheets an
 Scope sch-edit: slice 7 (annotation records only changed symbols and returns its messages, `schematic.replace`)
 reported at `1935be18`.
 Scope sim: `${OP:pin}` in both text resolvers reported at `763268e9` (16:48).
-Scope symbol-editor: Export Symbols, library links, Bulk Edit Symbol Fields reported at `a6a8b651` (17:44).
+Scope symbol-editor: Export Symbols, library links, Bulk Edit Symbol Fields reported at `a6a8b651` (17:43).
 Scope in work: round 2, symbol-editor UI (the symbol view of the app).
 
 
@@ -94,7 +94,7 @@ the difference that remains.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
-### 2026-11-19 17:44, symbol-editor round 4 (Bulk Edit Symbol Fields), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+### 2026-11-19 17:43, symbol-editor round 4 (Bulk Edit Symbol Fields), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Engine head `a6a8b651`, merged with `dev-next` (`37535aad`, 43 commits, no conflict) in the merge commit after it.
 `symbol_library.fields_table` (query) and `symbol_library.apply_fields_table` port `DIALOG_LIB_FIELDS_TABLE` over

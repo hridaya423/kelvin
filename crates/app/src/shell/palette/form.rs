@@ -219,6 +219,7 @@ impl Form {
         let properties = schema(command.args)["properties"].clone();
         let units = s.doc.cursor.units;
         let selected: Vec<String> = s.shown_selection().iter().map(ToString::to_string).collect();
+        let open_symbol = if s.ui.view == View::Symbol { s.symbol_editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':')) } else { None };
         let fields = command
             .args
             .iter()
@@ -228,6 +229,8 @@ impl Form {
                     (_, Some("array"), true) => selected.join(", "),
                     (_, Some("string"), _) if field.schema.get("format").is_some() && selected.len() == 1 => selected[0].clone(),
                     ("document", Some("string"), _) => current_document(s).unwrap_or_default(),
+                    ("library", Some("string"), _) if open_symbol.is_some() => open_symbol.map_or("", |(nickname, _)| nickname).to_owned(),
+                    ("symbol", Some("string"), _) if open_symbol.is_some() => open_symbol.map_or("", |(_, name)| name).to_owned(),
                     _ => String::new(),
                 };
                 if let Input::Text(edit) = &mut field.input {

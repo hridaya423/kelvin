@@ -1,4 +1,4 @@
-// Number formatting as KiCad's plotters write it: `fmt::format` and C `printf` give the correctly rounded decimal of
+// Port of the number formatting of KiCad 10.0.8's plotters: `fmt::format` and C `printf` give the correctly rounded decimal of
 // the binary value, which is what Rust's formatter gives.
 
 use std::fmt::Write;

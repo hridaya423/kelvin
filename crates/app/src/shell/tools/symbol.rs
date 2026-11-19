@@ -1,6 +1,4 @@
-// The symbol editor's canvas for the tool loop: eeschema/tools/symbol_editor_*.cpp pick the draw items and fields of the
-// shown unit with the schematic selection tool's collector (`SCH_COLLECTOR`, `GuessSelectionCandidates`), which keeps
-// the closest item and, among equals, the smallest one, so that a pin at the edge of the body wins over the body.
+// Port of KiCad 10.0.8 eeschema/tools/symbol_editor_*.cpp.
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;

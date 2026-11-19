@@ -1,4 +1,4 @@
-// The design tree (DESIGN_TREE_FRAME): the layout row, then one row per data item with its type, repeat count, comment and
+// Port of KiCad 10.0.8 pagelayout_editor, the design tree (DESIGN_TREE_FRAME): the layout row, then one row per data item with its type, repeat count, comment and
 // text. The rows are virtual, because a sheet holds hundreds of items.
 
 use kelvin_engine::core::Engine;

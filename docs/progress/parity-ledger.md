@@ -164,3 +164,5 @@ The orchestrator added the columns Size and Surface to every row of `docs/parity
 First result: engine 32.5 % done (43.6 % with half of partial), app 0.0 % (7.4 %), both 20.2 % (29.9 %). Seven rows changed status in the same run (listed in `docs/parity.md` below the summary table).
 
 A later run must do this after each group of merges: set the status and note of the rows that the merged progress files prove, then run `cargo xtask parity <date>`, then copy the three surface numbers to `progress.md`. A tool-loop action row (size M or L, surface `app`) is `done` only when the interactive tool works in the app, not when the engine command exists.
+
+Since 2026-11-19 the lanes set the Status and Note of their rows themselves, in the row files, with each slice report (rule 14 of `docs/briefs/lanes.md`). The orchestrator reads the row changes of a merge (`git diff <before> <after> -- docs/parity`), checks that each `done` has a gate number, and runs `cargo xtask parity <date>`.

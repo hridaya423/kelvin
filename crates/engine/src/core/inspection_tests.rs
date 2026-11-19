@@ -140,3 +140,27 @@ fn the_report_of_a_footprint_compare_agrees_with_the_drc_verdict() {
     assert!(format!("{refused:?}").contains("Select a footprint"), "{refused:?}");
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_symbol_compare_names_the_symbol_and_its_library() {
+    use crate::sch::screen::SchItem;
+
+    let (engine, dir) = open("diff-symbol");
+    let id = engine
+        .design()
+        .schematic
+        .as_ref()
+        .unwrap()
+        .screens
+        .iter()
+        .find_map(|screen| screen.items.iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.uuid.to_string()) } else { None }))
+        .expect("a symbol");
+    let reply = engine.query("sch.diff_symbol", &json!({ "item": id })).unwrap();
+    let page = lines(&reply, "Summary");
+    assert_eq!(page[0], "<h7>Schematic vs library diff for:</h7>");
+    assert!(page[1].starts_with("<ul><li>Symbol "), "{page:?}");
+    assert!(page.len() > 3, "{page:?}");
+    let refused = engine.query("sch.diff_symbol", &json!({ "item": tracks_of(&engine)[0].0 })).unwrap_err();
+    assert!(format!("{refused:?}").contains("Select a symbol"), "{refused:?}");
+    let _ = fs::remove_dir_all(dir);
+}

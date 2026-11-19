@@ -3,6 +3,7 @@
 pub mod annotation;
 mod connections;
 pub mod describe;
+pub mod diff_report;
 mod geometry;
 pub mod item;
 mod label_text;

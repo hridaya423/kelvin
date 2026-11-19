@@ -30,3 +30,4 @@ glyph!(REMOVE, "kelvin-remove", r#"<path d="M3 4.5H13M6.5 4.5V3H9.5V4.5M4.5 4.5L
 glyph!(BRANCH, "kelvin-branch", r#"<circle cx="5" cy="3.75" r="1.5"/><circle cx="5" cy="12.25" r="1.5"/><circle cx="11" cy="5.25" r="1.5"/><path d="M5 5.25V10.75M11 6.75C11 9 8.5 9 5 10.75"/>"#);
 glyph!(PUSH, "kelvin-push", r#"<path d="M8 12.5V3.5M4.5 7L8 3.5L11.5 7"/>"#);
 glyph!(PULL, "kelvin-pull", r#"<path d="M8 3.5V12.5M4.5 9L8 12.5L11.5 9"/>"#);
+glyph!(MIXED, "kelvin-mixed", r#"<path d="M4.5 8H11.5"/>"#);

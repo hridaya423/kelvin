@@ -44,6 +44,16 @@ pub struct Snapshot {
     pub files: u64,
 }
 
+/// A branch of the switch list (`all` of `vcs.branches`): its name, the first line and the time of its tip, and
+/// whether it is a remote branch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Branch {
+    pub name: String,
+    pub line: String,
+    pub when: String,
+    pub remote: bool,
+}
+
 /// The Git status of a project file, as the project tree marks it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
@@ -70,16 +80,19 @@ pub struct Info {
     pub author_email: String,
     pub changes: Vec<Change>,
     pub branches: Vec<String>,
+    pub all_branches: Vec<Branch>,
     pub last_message: String,
     pub snapshots: Vec<Snapshot>,
     pub marks: BTreeMap<String, Mark>,
 }
 
-/// The result of a command, shown at the top of the panel until the next command.
+/// The result of a command, shown at the top of the panel until the next command. `force_push` marks a push that
+/// the remote rejected as diverged, which KiCad answers with its "Force Push?" question.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
     pub ok: bool,
     pub text: String,
+    pub force_push: bool,
 }
 
 /// What the shell does after a command: nothing more, read the design again from its files, or clear the commit
@@ -259,6 +272,17 @@ fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
         author_email: text(&repo["author"], "email"),
         changes,
         branches: branches["branches"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_owned)).collect(),
+        all_branches: branches["all"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|branch| Branch {
+                name: text(branch, "name"),
+                line: text(branch, "message").lines().next().unwrap_or_default().to_owned(),
+                when: when(branch["date"].as_i64().unwrap_or(0), now, &text(branch, "date_text")),
+                remote: branch["remote"] == true,
+            })
+            .collect(),
         last_message: last_commit.map(|commit| text(commit, "message")).unwrap_or_default(),
         snapshots,
         marks,
@@ -288,7 +312,16 @@ fn report(name: &str, result: &Value) -> Outcome {
         (_, false) => format!("{name} did not succeed: {}.", text(result, "result")),
         _ => "Done.".to_owned(),
     };
-    Outcome { ok, text }
+    Outcome { ok, text, force_push: false }
+}
+
+/// The question of `onGitPushProject` after a push that the remote rejects as not a fast-forward.
+fn diverged(upstream: &str) -> Outcome {
+    let upstream = if upstream.is_empty() { "the remote" } else { upstream };
+    let text = format!(
+        "Push rejected: your local branch and {upstream} have diverged. This usually happens after amending or rewriting a commit that was already pushed. Force push to overwrite the remote? Anyone who already pulled the previous version will need to reset their copy."
+    );
+    Outcome { ok: false, text, force_push: true }
 }
 
 impl State {
@@ -338,9 +371,13 @@ impl State {
             return;
         }
         self.vcs.outcome = None;
+        let forced = args["force"] == true;
         self.vcs_spawn(Some(busy.into()), move |project| match call(project, name, args) {
             Ok(result) => {
-                let outcome = report(name, &result);
+                let outcome = match name {
+                    "vcs.push" if !forced && result["result"] == "non_fast_forward" => diverged(&text(&result, "upstream")),
+                    _ => report(name, &result),
+                };
                 let after = match (outcome.ok, name) {
                     (true, "vcs.commit" | "vcs.amend") => After::ClearCommit,
                     (true, _) if REWRITES.contains(&name) => After::Reload,
@@ -348,7 +385,7 @@ impl State {
                 };
                 (Some(outcome), after)
             }
-            Err(error) => (Some(Outcome { ok: false, text: error }), After::Nothing),
+            Err(error) => (Some(Outcome { ok: false, text: error, force_push: false }), After::Nothing),
         });
     }
 
@@ -359,7 +396,7 @@ impl State {
             Ok(done) => done,
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => {
-                Done { outcome: Some(Outcome { ok: false, text: "The version control thread stopped.".into() }), info: Err(String::new()), after: After::Nothing }
+                Done { outcome: Some(Outcome { ok: false, text: "The version control thread stopped.".into(), force_push: false }), info: Err(String::new()), after: After::Nothing }
             }
         };
         self.vcs.job = None;
@@ -387,6 +424,17 @@ impl State {
             self.reopen();
         }
         true
+    }
+
+    /// Opens the panel on `section`. The remote form starts from the default remote, as KiCad's repository dialog
+    /// does.
+    pub fn vcs_open_section(&mut self, section: Section) {
+        if section == Section::Remote {
+            let url = self.vcs.info.as_ref().map(|info| info.remote_url.clone()).unwrap_or_default();
+            self.vcs.remote_url = TextEdit::new(url);
+        }
+        self.vcs.open = true;
+        self.vcs.section = section;
     }
 
     pub fn vcs_toggle(&mut self, section: Section) {
@@ -426,7 +474,7 @@ impl State {
 
     /// Switches to `name`, creating the branch first when it does not exist, as KiCad's switch dialog does.
     pub fn vcs_switch(&mut self, name: String) {
-        let exists = self.vcs.info.as_ref().is_some_and(|info| info.branches.contains(&name));
+        let exists = self.vcs.info.as_ref().is_some_and(|info| info.all_branches.iter().any(|branch| branch.name == name));
         let busy = format!("Switching to {name}");
         if exists {
             self.vcs_run("vcs.switch", json!({ "name": name }), busy);
@@ -438,7 +486,7 @@ impl State {
             let result = call(project, "vcs.branch", json!({ "name": name })).and_then(|_| call(project, "vcs.switch", json!({ "name": name })));
             match result {
                 Ok(result) => (Some(report("vcs.switch", &result)), After::Reload),
-                Err(error) => (Some(Outcome { ok: false, text: error }), After::Nothing),
+                Err(error) => (Some(Outcome { ok: false, text: error, force_push: false }), After::Nothing),
             }
         });
     }
@@ -531,8 +579,7 @@ pub fn run_menu(s: &mut State, action: MenuAction) {
 }
 
 fn open_on(s: &mut State, section: Section) {
-    s.vcs.open = true;
-    s.vcs.section = section;
+    s.vcs_open_section(section);
     s.vcs_refresh();
 }
 

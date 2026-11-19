@@ -1,6 +1,7 @@
 // Port of the branch functions of KiCad 10.0.8 common/git/libgit_backend.cpp (`SwitchToBranch`, `BranchExists`,
-// `CreateBranch`).
+// `CreateBranch`) and of common/dialogs/git/dialog_git_switch.cpp (`GetBranches`).
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use super::{Repo, VcsError};
@@ -22,6 +23,14 @@ impl fmt::Display for SwitchError {
 
 impl std::error::Error for SwitchError {}
 
+/// A branch of the switch dialog: the message and the commit time of its tip, and whether it is a remote branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchData {
+    pub commit_string: String,
+    pub last_updated: i64,
+    pub is_remote: bool,
+}
+
 fn detail(error: &VcsError) -> String {
     match error {
         VcsError::Git { message, .. } => message.clone(),
@@ -39,6 +48,32 @@ impl Repo {
         }
         let full = self.git().try_run(&["rev-parse", "--verify", "-q", "--symbolic-full-name", name])?;
         Some(full.trim().to_string()).filter(|full| !full.is_empty())
+    }
+
+    /// `DIALOG_GIT_SWITCH::GetBranches`: the local and remote branches by short name, each with the message and the
+    /// commit time of its tip. A symbolic reference, such as the `HEAD` of a remote, has no target and is left out.
+    pub fn switch_branches(&self) -> BTreeMap<String, BranchData> {
+        let format = "--format=%(refname)%00%(symref)%00%(objecttype)%00%(committerdate:unix)%00%(contents)%00";
+        let Some(list) = self.git().try_run(&["for-each-ref", format, "refs/heads", "refs/remotes"]) else {
+            return BTreeMap::new();
+        };
+        let fields: Vec<&str> = list.split('\0').collect();
+        fields
+            .chunks_exact(5)
+            .filter_map(|record| {
+                if !record[1].is_empty() || record[2] != "commit" {
+                    return None;
+                }
+                let reference = record[0].trim_start_matches(['\r', '\n']);
+                let (name, is_remote) = match (reference.strip_prefix("refs/heads/"), reference.strip_prefix("refs/remotes/")) {
+                    (Some(name), _) => (name, false),
+                    (None, Some(name)) => (name, true),
+                    (None, None) => return None,
+                };
+                let data = BranchData { commit_string: record[4].to_string(), last_updated: record[3].parse().unwrap_or(0), is_remote };
+                Some((name.to_string(), data))
+            })
+            .collect()
     }
 
     /// `LIBGIT_BACKEND::BranchExists`.

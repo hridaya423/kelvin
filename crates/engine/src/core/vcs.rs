@@ -90,7 +90,9 @@ pub static VCS_QUERIES: &[QueryDef] = &[
         name: "vcs.branches",
         title: "Branches",
         description: "Lists the local branches as the branch menu of the project tree does: the current branch first, then \
-                      the others from the newest tip to the oldest. A branch with the tip time of an earlier one is left out.",
+                      the others from the newest tip to the oldest. A branch with the tip time of an earlier one is left out. \
+                      `all` lists every local and remote branch by name as the switch dialog does, with the message, the \
+                      commit time and the KiCad date of its tip.",
         args: &[],
         run: |engine, args| branches(&VcsProject::of(engine), args),
     },
@@ -368,7 +370,15 @@ fn diff(project: &VcsProject, args: &Args) -> Result<Value, CommandError> {
 
 fn branches(project: &VcsProject, _: &Args) -> Result<Value, CommandError> {
     let repo = repo(project)?;
-    Ok(json!({ "current": repo.current_branch_name(), "branches": repo.branch_names() }))
+    let all: Vec<Value> = repo
+        .switch_branches()
+        .into_iter()
+        .map(|(name, data)| {
+            let date_text = vcs::format_commit_date(data.last_updated);
+            json!({ "name": name, "message": data.commit_string, "date": data.last_updated, "date_text": date_text, "remote": data.is_remote })
+        })
+        .collect();
+    Ok(json!({ "current": repo.current_branch_name(), "branches": repo.branch_names(), "all": all }))
 }
 
 fn changes(project: &VcsProject, args: &Args) -> Result<Value, CommandError> {

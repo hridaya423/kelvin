@@ -896,9 +896,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root
             .child(hud::identity(s).pin(Some(e), Some(e), None, None))
             .child(hud::search_trigger(s).pin(None, Some(e), Some(e), None))
-            .children(left(s, window_h - below_top - bottom).map(|l| l.pin(Some(e), Some(below_top), None, None)))
+            .children(crate::vcs::view(s, window_h - below_top - bottom).or_else(|| left(s, window_h - below_top - bottom)).map(|l| l.pin(Some(e), Some(below_top), None, None)))
             .child(right(s, window_h - below_top - bottom).pin(None, Some(below_top), Some(e), None))
-            .children(crate::vcs::view(s, window_h - below_top - bottom).map(|v| v.pin(Some(e), Some(below_top), None, None)))
             .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
     root.children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))

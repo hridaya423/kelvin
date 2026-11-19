@@ -17,8 +17,7 @@ fn prepare(s: &mut State, name: &str, args: Value) {
 
 fn open(s: &mut State, section: Section) {
     prepare(s, "vcs.history_snapshot", json!({ "title": "Manual snapshot" }));
-    s.vcs.open = true;
-    s.vcs.section = section;
+    s.vcs_open_section(section);
 }
 
 /// The changed files of the fixture, with KiCad's default checks: only the staged file.
@@ -61,7 +60,8 @@ pub fn none(s: &mut State) {
     s.vcs.open = true;
 }
 
-/// A push that the remote refuses: the fixture's remote has a commit that the branch lacks.
+/// A push that the remote rejects: the fixture's remote has a commit that the branch lacks, and KiCad's force-push
+/// question follows.
 pub fn error(s: &mut State) {
     open(s, Section::Changes);
     s.vcs_run("vcs.push", json!({}), "Pushing");

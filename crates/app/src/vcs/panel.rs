@@ -1,11 +1,11 @@
-// Port of KiCad 10.0.8 common/dialogs/git/dialog_git_commit.cpp, dialog_git_switch.cpp, dialog_git_repository.cpp and
+// Port of KiCad 10.0.8 common/dialogs/git/dialog_git_commit.cpp, dialog_git_switch.cpp and dialog_git_repository.cpp and
 // kicad/local_history_pane.cpp: their fields, labels and checks, laid out as Kelvin's version control panel.
 
 use rune::{Cursor, El, GrowthSpec, ScrollSpec, col, el, icon, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, Kit, TextArea, TextInput};
 use serde_json::json;
 
-use super::{Change, Info, Section, Snapshot, Vcs};
+use super::{Branch, Change, Info, Section, Snapshot, Vcs};
 use crate::setup::rule_editor::kit;
 use crate::shell::chrome::{group_label, icon_button, surface};
 use crate::shell::{State, icons};
@@ -14,6 +14,7 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 pub const WIDTH: f32 = 360.0;
 const VISIBLE_CHANGES: f32 = 8.0;
 const VISIBLE_SNAPSHOTS: f32 = 5.0;
+const VISIBLE_BRANCHES: f32 = 6.0;
 const PAD: f32 = 12.0;
 
 /// Why a command that rewrites the project files is off while the design has edits that no save wrote.
@@ -23,8 +24,18 @@ fn quiet(line: impl Into<String>, c: &Colors) -> El {
     text(line.into()).font(ty::LABEL).color(c.ink_muted).wrap()
 }
 
+fn hide_button(c: &Colors) -> El {
+    icon_button(c, "vcs-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false).help("Hide version control").on_press(|s: &mut State| s.vcs.open = false)
+}
+
 fn note(title: &str, line: impl Into<String>, c: &Colors) -> El {
-    col().px(PAD).py(8.0).gap(4.0).child(text(title.to_owned()).font(ty::LABEL_STRONG).color(c.ink)).child(quiet(line, c))
+    col().pb(8.0)
+        .child(row().h(space::CONTROL).pl(PAD).pr(PAD - 6.0).items_center().child(text(title.to_owned()).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).child(hide_button(c)))
+        .child(col().px(PAD).child(quiet(line, c)))
+}
+
+fn section_label(c: &Colors, title: &str) -> El {
+    col().px(PAD - space::ROW_PAD).child(group_label(c, title))
 }
 
 fn field_label(label: &str, c: &Colors) -> El {
@@ -114,37 +125,47 @@ fn header(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         .pt(4.0)
         .pb(8.0)
         .gap(2.0)
-        .child(
-            row().h(space::CONTROL)
-                .gap(4.0)
-                .items_center()
-                .child(branch)
-                .child(spacer())
-                .child(pull)
-                .child(push)
-                .child(icon_button(c, "vcs-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false).help("Hide version control").on_press(|s: &mut State| s.vcs.open = false)),
-        )
+        .child(row().h(space::CONTROL).gap(4.0).items_center().child(branch).child(spacer()).child(pull).child(push).child(hide_button(c)))
         .child(
             row().px(6.0)
                 .gap(8.0)
                 .items_center()
-                .child(el().grow(1.0).min_w(0.0).child(sync_line(info, c)))
+                .child(col().grow(1.0).min_w(0.0).child(sync_line(info, c)))
                 .child(
                     el().key("vcs-remote-open")
                         .cursor(Cursor::Pointer)
                         .help("Set or change the default remote URL and credentials")
-                        .on_press(|s: &mut State| s.vcs.section = if s.vcs.section == Section::Remote { Section::Changes } else { Section::Remote })
+                        .on_press(|s: &mut State| if s.vcs.section == Section::Remote { s.vcs.section = Section::Changes } else { s.vcs_open_section(Section::Remote) })
                         .child(text(if info.has_remote { "Remote" } else { "Set remote" }).font(ty::LABEL_STRONG).color(c.accent)),
                 ),
         )
 }
 
-fn outcome(s: &State, c: &Colors) -> Option<El> {
+/// The progress or the result of the last command. A push that the remote rejects as diverged asks KiCad's
+/// "Force Push?" question inline.
+fn outcome(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     if let Some(busy) = &s.vcs.busy {
-        return Some(row().px(PAD).pb(8.0).child(text(format!("{busy}\u{2026}")).font(ty::LABEL).color(c.ink_muted)));
+        return Some(col().px(PAD).pb(8.0).child(quiet(format!("{busy}\u{2026}"), c)));
     }
     let o = s.vcs.outcome.as_ref()?;
-    Some(row().px(PAD).pb(8.0).child(text(o.text.clone()).font(ty::LABEL).color(if o.ok { c.ink_muted } else { c.error }).wrap()))
+    let color = match (o.ok, o.force_push) {
+        (true, _) => c.ink_muted,
+        (false, true) => c.warning,
+        (false, false) => c.error,
+    };
+    let offer = o.force_push.then(|| {
+        row().gap(8.0)
+            .child(spacer())
+            .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut State| s.vcs.outcome = None).build(k).key("vcs-force-cancel"))
+            .child(
+                Button::new("Force push")
+                    .variant(ButtonVariant::Danger)
+                    .on_press(|s: &mut State| s.vcs_run("vcs.push", json!({ "force": true }), "Force pushing"))
+                    .build(k)
+                    .key("vcs-force-push"),
+            )
+    });
+    Some(col().px(PAD).pb(8.0).gap(8.0).child(text(o.text.clone()).font(ty::LABEL).color(color).wrap()).children(offer))
 }
 
 fn change_row(v: &Vcs, change: &Change, index: usize, k: &Kit, c: &Colors) -> El {
@@ -152,7 +173,7 @@ fn change_row(v: &Vcs, change: &Change, index: usize, k: &Kit, c: &Colors) -> El
     let checked = v.checked(change);
     row().key(format!("vcs-change-{index}"))
         .h(space::ROW_H)
-        .px(PAD - 4.0)
+        .px(PAD)
         .gap(8.0)
         .items_center()
         .child(
@@ -172,23 +193,27 @@ fn change_row(v: &Vcs, change: &Change, index: usize, k: &Kit, c: &Colors) -> El
 fn select_all(v: &Vcs, changes: &[Change], k: &Kit) -> El {
     let checked = changes.iter().filter(|change| v.checked(change)).count();
     let all = checked == changes.len();
+    let mixed = checked > 0 && !all;
     let paths: Vec<String> = changes.iter().map(|change| change.path.clone()).collect();
-    Checkbox::new(all)
-        .indeterminate(checked > 0 && !all)
+    let mut select = Checkbox::new(all)
+        .indeterminate(mixed)
         .label("Select all")
         .hide_label()
         .disabled(v.busy.is_some())
-        .on_toggle(move |s: &mut State| s.vcs.toggled = paths.iter().map(|p| (p.clone(), !all)).collect())
-        .build(k)
+        .on_toggle(move |s: &mut State| s.vcs.toggled = paths.iter().map(|p| (p.clone(), !all)).collect());
+    if mixed {
+        select = select.icon(&icons::MIXED);
+    }
+    select.build(k)
 }
 
 fn changes(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
     let v = &s.vcs;
     let count = info.changes.len();
     let title = if v.amend { "Files of the last commit and changes" } else { "Changes" };
-    let head = row().pr(PAD - 4.0).items_center().child(group_label(c, title)).child(spacer()).children((count > 0).then(|| select_all(v, &info.changes, k)));
+    let head = row().h(space::ROW_H).px(PAD).items_center().children((count > 0).then(|| select_all(v, &info.changes, k))).child(text(title).font(ty::MICRO).color(c.ink_muted));
     let list = if count == 0 {
-        el().px(PAD).pb(8.0).child(quiet(format!("No changes. The project files match {}.", info.branch), c))
+        col().px(PAD).pb(8.0).child(quiet(format!("No changes. The project files match {}.", info.branch), c))
     } else {
         let rows = col().key("vcs-changes").growth(GrowthSpec::default()).virtual_rows(
             count,
@@ -206,6 +231,7 @@ fn changes(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
     let label = match (v.amend, selected) {
         (true, _) if published => "Amend anyway".to_owned(),
         (true, _) => "Amend last commit".to_owned(),
+        (false, 0) => "Commit".to_owned(),
         (false, 1) => "Commit 1 file".to_owned(),
         (false, n) => format!("Commit {n} files"),
     };
@@ -256,7 +282,7 @@ fn changes(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
     let unsaved = s.doc.dirty.then(|| {
         row().gap(8.0)
             .items_center()
-            .child(el().grow(1.0).min_w(0.0).child(quiet("The open design has edits that no save wrote. The commit takes the files as saved.", c)))
+            .child(col().grow(1.0).min_w(0.0).child(quiet("The open design has edits that no save wrote. The commit takes the files as saved.", c)))
             .child(Button::new("Save").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.run(crate::shell::keymap::Action::Save)).build(k).key("vcs-save"))
     });
     col().child(head)
@@ -304,48 +330,61 @@ fn snapshot_row(s: &State, snapshot: &Snapshot, index: usize, k: &Kit, c: &Color
 
 fn history(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
     let body = if info.snapshots.is_empty() {
-        el().px(PAD).pb(PAD).child(quiet("No snapshots yet. Kelvin takes one each time the project is saved.", c))
+        col().px(PAD).pb(PAD).child(quiet("No snapshots yet. Kelvin takes one each time the project is saved.", c))
     } else {
         let rows = col().children(info.snapshots.iter().enumerate().map(|(i, snapshot)| snapshot_row(s, snapshot, i, k, c)));
         let tall = info.snapshots.len() as f32 > VISIBLE_SNAPSHOTS;
-        el().pb(4.0).child(if tall { rows.max_h(space::CONTROL * VISIBLE_SNAPSHOTS).scroll(ScrollSpec { stick_bottom: false }) } else { rows })
+        col().pb(4.0).child(if tall { rows.max_h(space::CONTROL * VISIBLE_SNAPSHOTS).scroll(ScrollSpec { stick_bottom: false }) } else { rows })
     };
-    col().child(group_label(c, "Local history")).child(body)
+    col().child(section_label(c, "Local history")).child(body)
+}
+
+fn branch_row(s: &State, info: &Info, branch: &Branch, index: usize, c: &Colors) -> El {
+    let dirty = s.doc.dirty;
+    let busy = s.vcs.busy.is_some();
+    let current = branch.name == info.branch;
+    let tag = match (current, branch.remote) {
+        (true, _) => Some("Current"),
+        (false, true) => Some("Remote"),
+        (false, false) => None,
+    };
+    let detail = if branch.line.is_empty() { branch.when.clone() } else { format!("{} \u{b7} {}", branch.line, branch.when) };
+    let mut r = row().key(format!("vcs-branch-{index}"))
+        .h(space::CONTROL)
+        .mx(4.0)
+        .px(PAD - 4.0)
+        .gap(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .child(
+            col().grow(1.0)
+                .min_w(0.0)
+                .child(text(branch.name.clone()).font(if current { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate().help_when_truncated(branch.name.clone()))
+                .child(text(detail.clone()).font(ty::LABEL).color(c.ink_muted).truncate().help_when_truncated(detail)),
+        )
+        .children(tag.map(|tag| text(tag).font(ty::LABEL).color(c.ink_muted)));
+    if !current {
+        let name = branch.name.clone();
+        r = r.hover(c.hover).press(c.active).cursor(if dirty || busy { Cursor::NotAllowed } else { Cursor::Pointer }).help(if dirty {
+            SAVE_FIRST.to_owned()
+        } else {
+            format!("Switch to branch {}", branch.name)
+        });
+        if !dirty && !busy {
+            r = r.on_press(move |s: &mut State| s.vcs_switch(name.clone()));
+        }
+    }
+    r
 }
 
 fn branches(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
     let v = &s.vcs;
     let dirty = s.doc.dirty;
-    let rows = info.branches.iter().enumerate().map(|(i, branch)| {
-        let current = *branch == info.branch;
-        let name = branch.clone();
-        let mut r = row().key(format!("vcs-branch-{i}"))
-            .h(space::ROW_H)
-            .mx(4.0)
-            .px(PAD - 4.0)
-            .gap(8.0)
-            .items_center()
-            .radius(radius::ROW)
-            .child(text(branch.clone()).font(if current { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate())
-            .child(spacer())
-            .children(current.then(|| text("Current").font(ty::LABEL).color(c.ink_muted)));
-        if !current {
-            r = r.hover(c.hover).press(c.active).cursor(if dirty || v.busy.is_some() { Cursor::NotAllowed } else { Cursor::Pointer }).help(if dirty {
-                SAVE_FIRST.to_owned()
-            } else {
-                format!("Switch to branch {branch}")
-            });
-            if !dirty && v.busy.is_none() {
-                r = r.on_press(move |s: &mut State| s.vcs_switch(name.clone()));
-            }
-        }
-        r
-    });
     let typed = v.new_branch.text.trim().to_owned();
-    let exists = info.branches.iter().any(|b| *b == typed);
+    let exists = info.all_branches.iter().any(|b| b.name == typed);
     let create = Button::new(if exists { "Switch" } else { "Add" })
         .variant(ButtonVariant::Outline)
-        .disabled(typed.is_empty() || dirty || v.busy.is_some())
+        .disabled(typed.is_empty() || typed == info.branch || dirty || v.busy.is_some())
         .help(if dirty { SAVE_FIRST } else if exists { "Switch to this branch" } else { "Create this branch and switch to it" })
         .on_press(|s: &mut State| {
             let name = s.vcs.new_branch.text.trim().to_owned();
@@ -367,18 +406,18 @@ fn branches(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         })
         .build(k)
         .key("vcs-branch-name");
-    let list = col().children(rows);
-    let tall = info.branches.len() as f32 > VISIBLE_CHANGES;
-    col().child(group_label(c, "Branches"))
-        .child(if tall { list.max_h(space::ROW_H * VISIBLE_CHANGES).scroll(ScrollSpec { stick_bottom: false }) } else { list })
-        .child(row().px(PAD).pt(8.0).pb(PAD).gap(8.0).items_center().child(el().grow(1.0).min_w(0.0).child(field)).child(create))
+    let list = col().children(info.all_branches.iter().enumerate().map(|(i, branch)| branch_row(s, info, branch, i, c)));
+    let tall = info.all_branches.len() as f32 > VISIBLE_BRANCHES;
+    col().child(section_label(c, "Branches"))
+        .child(if tall { list.max_h(space::CONTROL * VISIBLE_BRANCHES).scroll(ScrollSpec { stick_bottom: false }) } else { list })
+        .child(row().px(PAD).pt(8.0).pb(PAD).gap(8.0).items_center().child(col().grow(1.0).min_w(0.0).child(field)).child(create))
 }
 
 fn remote(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
     let v = &s.vcs;
     let url = TextInput::new(&v.remote_url)
         .label("Remote address")
-        .placeholder(if info.remote_url.is_empty() { "https://, ssh:// or a path".to_owned() } else { info.remote_url.clone() })
+        .placeholder("https://, ssh:// or a path")
         .width(None)
         .disabled(v.busy.is_some())
         .on_edit(|s: &mut State| &mut s.vcs.remote_url)
@@ -392,11 +431,18 @@ fn remote(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         .on_edit(|s: &mut State| &mut s.vcs.remote_user)
         .build(k)
         .key("vcs-remote-user");
-    let typed = v.remote_url.text.trim().is_empty();
+    let typed = v.remote_url.text.trim();
+    let unchanged = typed == info.remote_url && v.remote_user.text.trim().is_empty();
     let set = Button::new("Set remote")
         .variant(ButtonVariant::Submit)
-        .disabled(typed || v.busy.is_some())
-        .help(if typed { "Enter the address of the remote repository" } else { "Make this the default remote for push and pull" })
+        .disabled(typed.is_empty() || unchanged || v.busy.is_some())
+        .help(if typed.is_empty() {
+            "Enter the address of the remote repository"
+        } else if unchanged {
+            "This is the default remote"
+        } else {
+            "Make this the default remote for push and pull"
+        })
         .on_press(|s: &mut State| {
             let mut args = json!({ "url": s.vcs.remote_url.text.trim() });
             let user = s.vcs.remote_user.text.trim().to_owned();
@@ -407,11 +453,10 @@ fn remote(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         })
         .build(k)
         .key("vcs-remote-set");
-    col().child(group_label(c, "Default remote")).child(
+    col().child(section_label(c, "Default remote")).child(
         col().px(PAD)
             .pb(PAD)
             .gap(8.0)
-            .children((!info.remote_url.is_empty()).then(|| row().gap(6.0).child(field_label("Now", c)).child(text(info.remote_url.clone()).font(ty::MONO).color(c.ink).truncate())))
             .child(col().gap(4.0).child(field_label("Remote address", c)).child(url))
             .child(col().gap(4.0).child(field_label("User name", c)).child(user))
             .child(quiet("Passwords and keys stay with Git's credential helper.", c))
@@ -433,7 +478,7 @@ fn no_repository(s: &State, k: &Kit, c: &Colors) -> El {
     )
 }
 
-/// The version control panel, below the identity pill, while it is open.
+/// The version control panel, in the left slot below the identity pill while it is open.
 pub fn view(s: &State, room: f32) -> Option<El> {
     if !s.vcs.open || s.engine.is_none() {
         return None;
@@ -445,17 +490,16 @@ pub fn view(s: &State, room: f32) -> Option<El> {
             row().px(PAD).pb(PAD).child(spacer()).child(Button::new("Try again").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.vcs_refresh()).build(&k)),
         ),
         (None, None) => note("Reading the repository", "Git is reading the status of the project files.", c),
-        (Some(info), None) if !info.repository => no_repository(s, &k, c),
+        (Some(info), None) if !info.repository => col().child(no_repository(s, &k, c)).children(outcome(s, &k, c)),
         (Some(info), None) => {
             let section = match s.vcs.section {
                 Section::Changes => col().child(changes(s, info, &k, c)).child(rule(c)).child(history(s, info, &k, c)),
                 Section::Branches => branches(s, info, &k, c),
                 Section::Remote => remote(s, info, &k, c),
             };
-            col().child(header(s, info, &k, c)).children(outcome(s, c)).child(rule(c)).child(section)
+            col().child(header(s, info, &k, c)).children(outcome(s, &k, c)).child(rule(c)).child(section)
         }
     };
-    let body = if s.vcs.info.as_ref().is_some_and(|info| !info.repository) { col().children(outcome(s, c)).child(body) } else { body };
     Some(
         surface(c)
             .key("vcs")

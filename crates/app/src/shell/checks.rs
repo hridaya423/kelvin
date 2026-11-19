@@ -1,8 +1,10 @@
 mod edit;
+mod inspect;
 mod run;
 
 pub use edit::{CheckPick, pick};
 pub use run::{Checker, Checks, Row, Section};
+use inspect::Block;
 
 use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use rune::{Color, Cursor, El, GrowthSpec, Icon, Key, ScrollSpec, col, el, row, spacer, text};
@@ -315,9 +317,12 @@ fn marker_actions(s: &State, v: &Violation, k: &Kit) -> El {
     };
     let first = if excluded { button("checks-include", "Remove exclusion", CheckPick::RemoveExclusion(id)) } else { button("checks-exclude", "Exclude", CheckPick::Exclude(id)) };
     let commented = s.checks.node(id).and_then(|node| node.comment.as_ref()).is_some();
-    row().gap(2.0)
+    let inspect = (s.checks.shown == Checker::Design).then(|| s.checks.subject(id)).flatten().and_then(|subject| inspect::kind_of(subject.code));
+    row().flex_wrap()
+        .gap(2.0)
         .child(first)
         .child(button("checks-comment", if commented { "Edit comment" } else { "Add comment" }, CheckPick::Comment(id)))
+        .children(inspect.map(|kind| button("checks-inspect", kind, CheckPick::Inspect(id))))
         .child(spacer())
         .child(button("checks-delete", "Delete", CheckPick::Delete(id)))
 }
@@ -338,6 +343,98 @@ fn detail(s: &State, v: &Violation, k: &Kit, c: &Colors) -> El {
         .children(v.items.iter().map(|item| text(item.clone()).font(ty::LABEL).color(c.ink_muted).wrap()))
         .children(if editing.is_none() { comment.map(|comment| text(comment).font(ty::LABEL).color(c.ink_muted).wrap()) } else { None })
         .children(editing.or_else(|| Some(marker_actions(s, v, k))))
+}
+
+/// A page or layer choice of the report: pressed while it shows.
+fn report_chip(key: String, label: &str, on: bool, c: &Colors, pick: impl Fn(&mut State) + 'static) -> El {
+    row().key(key)
+        .h(24.0)
+        .px(8.0)
+        .items_center()
+        .radius(radius::TIP)
+        .fill(if on { c.active } else { Color::TRANSPARENT })
+        .hover(c.hover)
+        .cursor(Cursor::Pointer)
+        .motion(motion::FAST)
+        .role("tab")
+        .checked(on)
+        .label(label.to_owned())
+        .focusable(true)
+        .on_press(move |s: &mut State| pick(s))
+        .child(text(label.to_owned()).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }))
+}
+
+/// What a link of the report does: `$CUSTOM_RULES`, `$DRC` and `$CONFIG` of KiCad's report boxes.
+fn follow(s: &mut State, target: &str) {
+    match target {
+        "CUSTOM_RULES" => s.run(Action::DrcRuleEditor),
+        "DRC" => s.run(Action::RunDrc),
+        _ => s.run(Action::BoardSetup),
+    }
+}
+
+fn report_block(block: &Block, k: &Kit, c: &Colors) -> El {
+    match block {
+        Block::Heading(title) => text(title.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap(),
+        Block::Item(item) => row().gap(6.0).pl(4.0).child(el().size(4.0, 4.0).mt(6.0).radius(2.0).fill(c.ink_muted)).child(text(item.clone()).font(ty::LABEL).color(c.ink_muted).wrap().shrink()),
+        Block::Text(line) => text(line.clone()).font(ty::LABEL).color(c.ink).wrap(),
+        Block::Link { before, label, target } => {
+            let target = target.clone();
+            let link = Button::new(label.clone()).variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(move |s: &mut State| follow(s, &target)).build(k);
+            col().child(text(before.clone()).font(ty::LABEL).color(c.ink).wrap()).child(row().child(link))
+        }
+        Block::Gap => el().h(4.0),
+    }
+}
+
+/// The resolution report: the answer first, then how the rules resolved to it, a page at a time.
+fn inspection(s: &State, k: &Kit, c: &Colors) -> Option<El> {
+    let report = s.checks.inspection.as_ref()?;
+    let page = report.shown()?;
+    let close = Button::new("Close")
+        .variant(ButtonVariant::Ghost)
+        .control_size(ControlSize::Small)
+        .on_press(|s: &mut State| s.checks.inspection = None)
+        .build(k)
+        .key("checks-inspection-close");
+    let pages = (report.pages.len() > 1).then(|| {
+        row().flex_wrap().gap(2.0).role("tablist").children(report.pages.iter().enumerate().map(|(i, page)| {
+            report_chip(format!("checks-inspection-page-{i}"), &page.title, i == report.page, c, move |s: &mut State| {
+                if let Some(report) = s.checks.inspection.as_mut() {
+                    report.page = i;
+                    report.layer = 0;
+                }
+            })
+        }))
+    });
+    let layers = (!page.layers.is_empty()).then(|| {
+        row().flex_wrap().gap(2.0).role("tablist").label("Layer").children(page.layers.iter().enumerate().map(|(i, (name, _))| {
+            report_chip(format!("checks-inspection-layer-{i}"), name, i == report.layer, c, move |s: &mut State| {
+                if let Some(report) = s.checks.inspection.as_mut() {
+                    report.layer = i;
+                }
+            })
+        }))
+    });
+    let answer = report.answer();
+    let answer = (!answer.is_empty()).then(|| col().key("checks-inspection-answer").gap(2.0).children(answer.into_iter().map(|line| text(line).font(ty::LABEL_STRONG).color(c.ink).wrap())));
+    let trace = col().key("checks-inspection-trace").gap(2.0).children(page.shown(report.layer).iter().map(|block| report_block(block, k, c)));
+    let trace = col().shrink().max_h(260.0).scroll(ScrollSpec { stick_bottom: false }).child(trace);
+    Some(
+        col().key("checks-inspection")
+            .mx(4.0)
+            .mb(4.0)
+            .padding(10.0)
+            .gap(8.0)
+            .radius(radius::ROW)
+            .fill(c.well)
+            .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
+            .child(row().items_center().child(text(report.title.clone()).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).child(close))
+            .children(pages)
+            .children(layers)
+            .children(answer)
+            .child(trace),
+    )
 }
 
 fn note(title: &str, line: String, c: &Colors) -> El {
@@ -469,4 +566,5 @@ pub fn view(s: &State) -> El {
         .motion(motion::MODERATE)
         .child(face.child(body))
         .children(selected.map(|v| detail(s, v, &k, c)))
+        .children(inspection(s, &k, c))
 }

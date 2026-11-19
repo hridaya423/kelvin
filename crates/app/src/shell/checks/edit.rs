@@ -46,6 +46,7 @@ pub enum CheckPick {
     Severity(String, Level),
     Setup(&'static str),
     Delete(u32),
+    Inspect(u32),
     DeleteAll(bool),
     Save,
 }
@@ -157,6 +158,10 @@ pub fn marker_menu(s: &mut State, id: u32, at: [f32; 2]) {
         }
     }
     rows.push(Row::Separator);
+    if let Some(kind) = (s.checks.shown == Checker::Design).then(|| super::inspect::kind_of(subject.code)).flatten() {
+        rows.push(item(kind, CheckPick::Inspect(id)));
+        rows.push(Row::Separator);
+    }
     let title = subject.title;
     if subject.changes_severity {
         let (level, to) = if subject.test_severity == RPT_SEVERITY_WARNING { (Level::Error, "an error") } else { (Level::Warning, "a warning") };
@@ -210,6 +215,7 @@ fn run_pick(s: &mut State, choice: &CheckPick) {
         CheckPick::Severity(code, level) => set_severity(s, code, *level),
         CheckPick::Setup(page) => open_setup(s, page),
         CheckPick::Delete(id) => delete_marker(s, *id),
+        CheckPick::Inspect(id) => s.inspect_violation(*id),
         CheckPick::DeleteAll(with_exclusions) => delete_all(s, *with_exclusions),
         CheckPick::Save => s.checks.save_asked = true,
     }

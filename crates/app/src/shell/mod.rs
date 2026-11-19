@@ -896,6 +896,9 @@ impl State {
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
             Action::RunDrc => self.run_drc(),
+            Action::InspectClearance => self.inspect_clearance(),
+            Action::InspectConstraints => self.inspect_constraints(),
+            Action::DiffFootprint => self.diff_selected_footprint(),
             Action::Hotkeys => palette::hotkeys::open(self),
             Action::HighContrastToggle => self.toggle_high_contrast(),
             Action::HighContrastCycle => self.cycle_high_contrast(),

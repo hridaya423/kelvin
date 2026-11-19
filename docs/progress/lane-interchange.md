@@ -29,15 +29,15 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 3, import-cadstar-pads: PADS (`pcbnew/pcb_io/pads/`, 10.8k lines of C++; then `eeschema/sch_io/pads/`, 6.5k). Altium slice 3 (the footprint libraries) is done: `import-compare altium` 12 of 12.
+Round 3 is done up to PADS: Altium slice 3 (`import-compare altium` 12 of 12), the PADS board (`import-compare pads` 35 of 35), and the PADS Logic schematic (library `import-compare padslogic` 11 of 11; schematic `import-pads sch` 11 pass, 0 failed). The Eagle project import is done (`project.import`, `import-eagle project` 5 pass, 0 failed; `import-compare eagle` 8 of 8). Next: the four vcs items; the `api-compare` classes are ready for the orchestrator (below).
 
 Order of the orchestrator at the stop of 2026-11-19: Altium slice 3, PADS, Eagle project import, the list of the 65 `api-compare` failures (it is written below, under "Earlier notes for the orchestrator"), the four vcs items.
 
 ## Next three steps
 
-1. PADS board, slice A: the ASCII parser (`pads_parser.cpp`) and the plugin (`pcb_io_pads.cpp`), with `import-compare pads` on the corpus files of `qa/data/pcbnew/plugins/pads/`.
-2. import-eagle: the project import through `create_new_project` (`crates/engine/src/project/create.rs`).
-3. vcs: the four items of `docs/progress/vcs.md` ("Remaining"). ipc-api waits for the typed item add and replace of lane `board`.
+1. vcs: the four items of `docs/progress/vcs.md` ("Remaining").
+2. The over-1,000-line files that "Remaining" lists (`archive_items.rs`, `archive_parser.rs`, `pcb_layout.rs`, `pcb_parser.rs`).
+3. The other importers through `project.import` (CADSTAR, PADS, Altium, EasyEDA), when the orchestrator asks.
 
 ## Orchestrator, 2026-11-19 01:12: what the next report must hold (answered in the report of 02:00, below)
 
@@ -49,7 +49,8 @@ Order of the orchestrator at the stop of 2026-11-19: Altium slice 3, PADS, Eagle
 
 ## For the orchestrator
 
-- Need, for the lane that owns the schematic editor's File menu (shell or schematic): KiCad imports a non-KiCad schematic only from the editor (File > Import > Non-KiCad Schematic, `SCH_EDIT_FRAME::importFile`); `kicad-cli` has no schematic import. The engine entries are `import::cadstar::sch_load::load_schematic_file` (new) and `import::eagle::sch_io_eagle::load_schematic_file`. Each returns the schematic with the root page `<project>.kicad_sch`, the project library and its name; the CADSTAR one also returns the text variables and the bus aliases that `importFile` writes into the project file. This lane does not copy that menu code (rule 11).
+- Eagle project import done: `project.import` (`core/project_import.rs`; `format` `eagle`). KiCad has no project-import command, so the gate (`cargo xtask import-eagle project`) is self-consistency plus the parts that KiCad imports: pages and project library re-save byte-identical through `kicad-cli`; the board equals `kicad-cli pcb import` as a multiset; every board footprint and every footprint assignment resolves through `fp-lib-table` to the cache folder; DRC parity has no footprint link issue. Two facts to check: KiCad's own Eagle import output is not a fixed point of its reload (track order; items on `UNDEFINED` that `kicad-cli` refuses), and the `.kicad_pro` keeps the stock settings (no writer for editor settings, as for CADSTAR). Details: `docs/progress/import-eagle.md`, "Slice 3". The same command can take the other importers; the schematic loaders still lack their File > Import menu entries (see the first note).
+- Need, for the lane that owns the schematic editor's File menu (shell or schematic): KiCad imports a non-KiCad schematic only from the editor (File > Import > Non-KiCad Schematic, `SCH_EDIT_FRAME::importFile`); `kicad-cli` has no schematic import. The engine entries are `import::cadstar::sch_load::load_schematic_file`, `import::pads::sch_load::load_schematic_file` (it returns the schematic and the subpart separator that `importFile` stores in the project) and `import::eagle::sch_io_eagle::load_schematic_file`. Each returns the schematic with the root page `<project>.kicad_sch`, the project library and its name; the CADSTAR one also returns the text variables and the bus aliases that `importFile` writes into the project file. This lane does not copy that menu code (rule 11).
 - Decision to check: row 55 of `08-formats.md` is set to done without an oracle for the schematic, because `kicad-cli` imports no CADSTAR schematic. The gate is the one of the Eagle schematic (re-saves through Kelvin and `kicad-cli`, archive counts), plus drawings judged by eye. The parts library part has the `sym upgrade` oracle.
 - The shared check `import_eagle::check_import` now writes the import's `.kicad_pro` beside each `kicad-cli sch upgrade` copy: KiCad writes the open project's name into the root page's instances, and without a project it writes `""`. `import-eagle sch` keeps 3 of 3.
 

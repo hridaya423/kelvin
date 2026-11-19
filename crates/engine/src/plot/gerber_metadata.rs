@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 include/gbr_metadata.h, include/gbr_netlist_metadata.h and common/gbr_metadata.cpp (attribute formatting).
 
+use std::fmt::Write as _;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum GbrApertureAttrib {
     #[default]
@@ -317,4 +319,42 @@ pub fn format_net_attribute(last_net_attributes: &mut String, data: &GbrNetlistM
     }
     *last_net_attributes = full.clone();
     Some((if clear_dict { full } else { short }, clear_dict))
+}
+
+/// `GbrMakeProjectGUIDfromString`.
+pub fn gbr_make_project_guid_from_string(text: &str) -> String {
+    let mut name: Vec<u32> = text.chars().map(|c| c as u32).collect();
+    while name.len() < 16 {
+        name.push('X' as u32);
+    }
+    let mut index = 0;
+    let mut next = || {
+        let c = name[index];
+        index += 1;
+        c
+    };
+    let mut guid = String::new();
+    for _ in 0..4 {
+        let _ = write!(guid, "{:02x}", next() & 0xFF);
+    }
+    guid.push('-');
+    for _ in 0..2 {
+        let _ = write!(guid, "{:02x}", next() & 0xFF);
+    }
+    guid.push_str("-4");
+    let first = (next() << 4) & 0xFF0;
+    let peek = name[index];
+    let _ = write!(guid, "{:03x}", first + ((peek >> 4) & 0x0F));
+    guid.push_str("-9");
+    let mut index2 = index;
+    let high = (name[index2] & 0x0F) << 8;
+    index2 += 1;
+    let low = name[index2] & 0xFF;
+    index2 += 1;
+    let _ = write!(guid, "{:03x}", high + low);
+    guid.push('-');
+    for offset in 0..6 {
+        let _ = write!(guid, "{:02x}", name[index2 + offset] & 0xFF);
+    }
+    guid
 }

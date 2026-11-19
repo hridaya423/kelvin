@@ -9,7 +9,7 @@ use super::design::DocId;
 use crate::sim::simulator::queries as sim;
 use super::{
     CommandError, Engine, calc, drawing_sheet, drc_rules, item_properties, library, listing, pcb_item, pcb_property, sch_annotate, sch_cvpcb,
-    sch_fields, sch_find, sch_grid, sch_item, variants,
+    sch_fields, sch_fields_table, sch_find, sch_grid, sch_item, variants,
 };
 
 pub struct QueryDef {
@@ -109,6 +109,7 @@ pub static QUERIES: &[QueryDef] = &[
     crate::pcb::model3d::BOARD_MODEL3D,
     sch_grid::GRID_SNAP,
     sch_fields::SYMBOL_FIELDS,
+    sch_fields_table::SYMBOL_FIELDS_TABLE,
     sch_find::SCHEMATIC_FIND,
     drc_rules::DRC_RULES,
     super::checks::DRC_MARKERS,
@@ -397,6 +398,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_inspect::STATISTICS,
     super::pcb_inspect::HYPERLYNX,
     super::pcb_inspect::IDF,
+    super::pcb_inspect::VRML,
     super::pcb_inspect::SPECCTRA_DSN,
     super::pcb_inspect::MEASURE,
     super::pcb_expand::EXPAND_CONNECTION,
@@ -410,6 +412,8 @@ pub static QUERIES: &[QueryDef] = &[
     super::symbol_edit::LIB_SYMBOL_TEXT,
     super::symbol_edit::LIB_SYMBOL_ITEMS,
     super::symbol_edit::LIB_SYMBOL_CHECK,
+    super::symbol_edit::SYMBOL_LIBRARY_LINKS,
+    super::symbol_edit::SYMBOL_LIBRARY_FIELDS_TABLE,
     super::symbol_edit::LIB_SYMBOL_PIN_TABLE,
     super::design_block::LIBRARIES,
     super::design_block::LIST,

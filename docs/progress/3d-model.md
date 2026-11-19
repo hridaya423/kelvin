@@ -167,13 +167,62 @@ Open:
   skips a model it cannot find; Kelvin checks the extension of the file name, so it also refuses a missing `.idf` file.
   A later port can gate the reader on `utils/idftools/idf_examples/test_idf2.emp`, which KiCad wrote.
 
+## Slice 3, part 2: the VRML export of the board in memory (views lane, 2026-11-19)
+
+State: done in the engine and in the board view.
+
+- `pcb/export/vrml/mod.rs`: `board_vrml_text` holds the work of `JobExportStep` with `FORMAT::VRML` that makes the text of the
+  file; `job_export_vrml` reads the board from disk and writes that text. The job output did not change.
+- Query `board.export_vrml`: `{ text, messages }`. Arguments: `units` (mm, m, tenths, in), `origin`, `include_unspecified`,
+  `include_dnp`, `variant`, `models_dir`, `relative_paths`, `path`. The query reads the design in memory, so an edit that is
+  not saved shows in the file. With `models_dir` the query also copies the model files, as `--models-dir` does.
+- File > Export > VRML in the board view (`pcbnew.EditorControl.exportVRML`): units `m`, centre origin (the first values of
+  `dialog_export_vrml.cpp`), the file `<board>.wrl` next to the board, a toast with the result. Snapshot
+  `D:/kelvin/snaps/3d-viewer/export-vrml.png` (pic_programmer, 6,392,489 bytes written).
+- Gate `cargo xtask model3d-compare` with the new formats `vrml-memory`, `vrml-inline-memory`, `vrml-models-memory`,
+  `vrml-models-relative-memory`, `vrml-nodes-filtered-memory`: they export through `Engine::open` and the query, and compare
+  with `kicad-cli`. Results: 10 of 10, 10 of 10, 5 of 5, 5 of 5 and 1 of 1 boards byte-identical, 0 failed. After the
+  refactor the eight CLI formats are still byte-identical: vrml 10 of 10, vrml-inline 10 of 10, vrml-models 5 of 5,
+  vrml-models-inline 5 of 5, vrml-models-relative 5 of 5, vrml-nodes 1 of 1, vrml-nodes-inline 1 of 1,
+  vrml-nodes-filtered 1 of 1.
+- Test `core::pcb_vrml_tests::the_vrml_export_follows_an_edit_that_is_not_saved`: a footprint moves by 5 mm, the text
+  changes, and the text equals the text of the saved board.
+
+## STEP reader evaluation (2026-11-19, orchestrator order of 06:18)
+
+Question: can a pure-Rust reader replace a binding to OpenCASCADE for the STEP models of KiCad's libraries? Candidate: the `truck` crates (`truck-stepio` 0.3.0 with `ruststep` 0.4.0, `truck-meshalgo` 0.4.0 for the tessellation). All are Apache-2.0, which is compatible with GPL-3.0-or-later. No dependency was added to the workspace: the scratch crate is `D:/kelvin/views/stepeval` (its own lock file and build directory, removed after the run). The harness parses the file, builds each shell, tessellates it with the tolerance of the crate's own `step-to-mesh` example (0.001 of the diameter) and prints the measures; each file runs in its own process with a limit of 120 s. Release build, the Intel UHD 770 machine (CPU only).
+
+The 20 models (`D:/kelvin/views/step-models.txt`, results `D:/kelvin/views/step-eval-results.txt`): 20 of 20 load, 0 errors, 0 panics, 0 failed shells. In every file the number of meshed faces equals the number of `ADVANCED_FACE` entities. Time per file (read, parse, tessellate) 0.1 to 1.0 s (the process wall time includes the start). Kinds and sizes (triangles; bounding box in mm): R_0603 148 (1.60 x 0.80 x 0.45), C_0805 188, SOT-23 344 (2.50 x 3.00 x 1.20), SOIC-8 776, DIP-8 625, LQFP-100 6,908 (1,535 faces; 16.00 x 16.00 x 1.50), BGA-165 13,268, TO-220 252 (10.25 x 4.46 x 28.53), 1x04 pin header 292, USB-A Molex 4,044 (10 shells), barrel jack 1,367 (5 shells), HC49 crystal 424, 5 mm LED 591, radial capacitor D10 17,212, L_1210 140, DPDT relay 220, transformer 2,734 (8 shells), heatsink 692, 7-segment display 600, Raspberry Pi Pico 4,872 (473 faces; 21.00 x 52.30 x 3.70). The bounding boxes agree with the part names and data sheets.
+
+A wider sample (every 50th of the 7,141 `.step` files of the install, 143 files, `D:/kelvin/views/step-sample-results.txt`): 142 load (median 0.27 s of wall time, at most 2.2 s; median 1,044 triangles, at most 34,174; no zero-triangle result, no failed shell, no face count mismatch). One file does not finish in 120 s: `Connector_Stocko.3dshapes/Stocko_MKS_1668-6-0-1818_1x18_P2.50mm_Vertical.step` (1.4 MB). A reader in the product needs a time limit per model, which `S3D_CACHE` does not have either.
+
+What the reader does not give (the work that a Kelvin loader adds):
+
+- Colours. KiCad's library models carry one `COLOUR_RGB` per face through `STYLED_ITEM`s (143 of 143 sampled files; LQFP-100 has 1,535 `STYLED_ITEM`s). `truck-stepio` reads no colour: its source has no `colour`, `styled_item`, `mapped_item` or transformation of an assembly. A colour pass over the entities of `ruststep`'s parse (`STYLED_ITEM` to `ADVANCED_FACE` to `COLOUR_RGB`) is needed; `S3D_PLUGIN_OCC` reads them through `STEPCAFControl_Reader`.
+- The mesh differs from OpenCASCADE's (`BRepMesh_IncrementalMesh` with KiCad's deflection), so a byte-equal VRML or STEP export is not possible from this reader; the viewer's picture and the exports that need only the shape are.
+- Dependency weight: 135 packages in the scratch lock file, among them `nom` 3.2.1 and `quick-xml` 0.22.0, which Cargo warns "will be rejected by a future version of Rust".
+- The measure is the shape of the geometry only; the exact edge and face geometry (NURBS, trimmed surfaces) is truck's own.
+
+Conclusion: the pure-Rust reader is enough for the 3D viewer and for the model data of the exports, after a colour pass and a time limit. A binding to OpenCASCADE is not needed for these, and it stays an option for the byte-equal STEP export only. Next in this scope: the colour pass and the loader that gives `S3D::GetModel` a mesh per colour; then the viewer shows the library models.
+
+
+Dependency added (orchestrator decision of 17:33, 2026-11-19): `truck-stepio = "=0.3.0"` and `truck-meshalgo = "=0.4.0"` are plain dependencies of `kelvin-engine`, no cargo feature. The lock file gains 58 packages (the other packages of the scratch lock already were in the workspace); no existing package changed its version. Cost in `C:/kelvin-build/target-views`, measured with `cargo build -j 4 -p truck-stepio -p truck-meshalgo` in each profile on a build directory without these crates:
+
+| Profile | Added size on disk | Cold build time of the added crates |
+| --- | --- | --- |
+| debug | 139 MB (whole directory 3,293 to 3,432 MB) | 1 min 39 s |
+| release | 181 MB (whole directory 3,432 to 3,613 MB) | 1 min 13 s |
+| both | 320 MB | 2 min 52 s |
+
+The limits were 1.5 GB and 6 min. Cargo warns that `nom` 3.2.1 and `quick-xml` 0.22.0 contain code that a future Rust version will reject; the warning is in the build output of both profiles.
+
 ## Parity rows
 
 | File | Row | State |
 | --- | --- | --- |
 | 01-cli | `pcb export vrml` | in progress: board and VRML models done (slice 3); STEP models open (slice 4) |
 | 01-cli | `pcb export 3dpdf`, `brep`, `glb`, `ply`, `step`, `stl`, `stpz`, `u3d`, `xao` | open (slice 4) |
-| 02-actions-pcb 169, 14-unassigned 181 | exportVRML | in progress, as the CLI row |
+| 02-actions-pcb 169, 14-unassigned 181 | exportVRML | partial: the query `board.export_vrml` and the File > Export entry of the board view (snapshot `export-vrml`); open: the options form, STEP models |
 | 02-actions-pcb 170, 14-unassigned 182 | exportIDF | partial: the query `board.export_idf` and the File > Export entry of the board view (snapshot `export-idf`); open: `.idf` models |
 | 02-actions-pcb 171 | exportSTEP | open (slice 4) |
 | 02-actions-pcb 173, 14-unassigned 184 | exportHyperlynx | done: the query `board.export_hyperlynx` and the File > Export entry of the board view (snapshot `export-hyperlynx`) |

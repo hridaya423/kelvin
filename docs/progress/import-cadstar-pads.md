@@ -90,6 +90,34 @@ Decisions of part A:
 - The shared importer table (`import/common/pcbnew_jobs_handler.rs`) has a CADSTAR row. `ImportPlugin::load_board` now also takes a sink for wxLog lines, which the job prints on stderr as kicad-cli does. The Eagle row passes through `load_eagle`, which logs nothing.
 - `FoundFont::name` in `font/fontconfig.rs`, for the substitution message.
 
+## Slice 3, part A: PADS board (2026-11-19)
+
+- Files in `crates/engine/src/import/pads/`: the ASCII parser (`parser*.rs`, `parser_types.rs`, with the `istringstream` emulation in `stream.rs`), `unit_converter.rs`, `layer_mapper.rs`, `common.rs`, and the plugin (`pcb_io_pads.rs`, `pcb_io_pads_footprints.rs`, `pcb_io_pads_routes.rs`). The PLUGINS row `PADS` is last in `import/common/pcbnew_jobs_handler.rs`, as in `PCB_IO_MGR`.
+- Gate: `cargo xtask import-compare pads`: equal 35 of 35 (the 35 boards of `qa/data/pcbnew/plugins/pads`). `cargo check -j 4 -p kelvin-engine -p xtask --all-targets` is clean.
+- Decision: `pcb_io_pads_binary.cpp` and `pads_binary_parser.cpp` are not ported. `PCB_IO_PADS_BINARY` is not in `PCB_IO_MGR` (QA tests only), so `kicad-cli` cannot reach it.
+- In `kicad-cli` a plugin has no reporter (`io_base.h:228`), so every `if( m_reporter )` report of `pcb_io_pads.cpp` is a no-op. Only the parser's wxLog warnings appear.
+- Board design settings (minimum clearance, net classes, via lists) live in the project. A board file holds only the solder mask expansion and the stackup, and those are ported.
+- Surprise: `SHAPE_LINE_CHAIN::SetClosed` merges a repeated first and last point, but `Append` on an already closed chain keeps it. A PADS pour repeats its first point, so KiCad's zone outline keeps the duplicate. `model_chain` therefore sets the closed flag before it copies the points.
+
+## Slice 3, part B: PADS Logic schematic (2026-11-19)
+
+- Files in `crates/engine/src/import/pads/`: `sch_types.rs` (the data model of `pads_sch_parser.h`), `sch_parser.rs` and `sch_parser_parts.rs` (the parser), `sch_symbol_builder.rs` and `sch_symbol_power.rs` (the library symbols and the power symbols), `sch_io.rs` (the plugin entry and the symbol library), `sch_attribute_mapper.rs`, `sch_schematic_builder.rs`, and `sch_load.rs` with `sch_load_items.rs` (`LoadSchematicFile`). The library plugin is a row of `SYMBOL_LIBRARY_PLUGINS` in `eeschema_jobs_handler.rs`.
+- Library gate: `cargo xtask import-compare padslogic`: equal 11 of 11 (the 11 files of `qa/data/eeschema/plugins/pads`).
+- Schematic gate: `cargo xtask import-pads sch`: 11 pass, 0 failed. `kicad-cli` has no schematic import, so there is no KiCad oracle. Each import must re-save byte-identical in Kelvin and through `kicad-cli sch upgrade --force`, and its line and junction counts must equal the counts of the source (`xtask/src/import_pads_sch.rs`). The symbols live in each screen's `lib_symbols` under the nickname `pads_import`, so the project library is empty.
+- Drawings (`import-pads sch-pdf`, which runs `kicad-cli sch export pdf`) of `parts_schematic.txt` and `multisheet_connectivity.txt` judged by eye: the symbols stand at their PADS positions, the sheet symbols sit on a grid on the root page, wires, global labels and power symbols meet, and the border lines of the drawing sheet draw. The field offsets of `parts_schematic.txt` are far from their symbols because the fixture gives absolute attribute positions and the loader reads offsets, as KiCad does.
+- Decisions:
+  - Only the members of `PADS_SCH_SCHEMATIC_BUILDER` that `LoadSchematicFile` calls are ported (`CreateHierarchicalSheet`, `CalculateSheetPosition`, `ApplyPartAttributes`, `ApplyFieldSettings`, `CreateCustomFields`, `CreateNetLabels`, `CreateNetLabel`, `computeLabelOrientation`, `CreateTitleBlock`). `CreateWires`, `CreateJunctions`, `CreateBusWires`, `IsBusSignal`, `CreateSheetPin`, `CreateHierLabel`, `IsGlobalSignal` and `chooseLabelPosition` have no caller. `NextFreePowerOrdinal` has none either: `aAppendToMe` is null in an import, so the power ordinal starts at 1.
+  - `m_SubpartIdSeparator` and `m_SubpartFirstId` belong to the schematic settings, which Kelvin's schematic model does not hold. `load_schematic_file` returns the separator in `LoadedSchematic::subpart_id_separator`; whoever writes the project must store it.
+  - The loader sends the "symbol not found" warning to the `WxLog`, as `m_errorMessages` would reach a reporter in the editor. `kicad-cli` has no reporter.
+  - The root screen has page number `1`, as the CADSTAR and Eagle loaders set it after `importFile` has run.
+  - `FixupJunctionsAfterImport` is not called: `LoadSchematicFile` of PADS does not call it (CADSTAR, EasyEDA Pro and LTspice do).
+- Surprises:
+  - `schIUScale.MilsToIU( int )` takes an int. A double argument truncates toward zero before the multiplication. The symbol builder and the schematic builder pass doubles (`toKiCadUnits`), and the first library gate run showed circle radii of 0.8987 mm against 0.889 mm. The port truncates; the calls with `KiROUND` are exact.
+  - `SCH_SYMBOL::SetRef` writes the reference field only when the symbol has a `Schematic()` and the sheet is the current sheet. The loader's symbols have no parent before `Append`, so the field text comes from `AddHierarchicalReference` of the first instance. `ApplyPartAttributes` calls `SetRef( &CurrentSheet(), ... )`, which is the root path: on a sub-sheet it adds an instance that no sheet path matches, and the writer drops it.
+  - The loader gives each primary unit the identifier of its base reference. `parts_schematic.txt` has `U1` and `U1.A`, so two symbols share an identifier, and both KiCad's and Kelvin's readers renumber the second. The gate reads such a page once before it checks the fixed point.
+  - `issue23420_codepage_schematic.txt` has a decal `CAP\POL-V-OP`. A backslash is no legal character of a `LIB_ID`, so KiCad cannot read the page that its own importer writes. Kelvin and KiCad refuse it with the same two messages, and the gate counts that as a pass.
+  - `SCH_SYMBOL::SetLibSymbol` copies no fields from the library symbol (only `UpdatePins`), so the PADS loader builds its symbols with `Symbol::new()` and `update_pins`, not with the shared `new_symbol`.
+
 ## Public API
 
 - `kelvin_engine::import::cadstar::pcb_io::{FORMAT_NAME, can_read_board, load_board, load_library}`.
@@ -99,7 +127,8 @@ Decisions of part A:
 
 - Split the files over 1,000 lines: `archive_items.rs`, `archive_parser.rs`, `pcb_layout.rs`, `pcb_parser.rs`.
 - Slice 2: CADSTAR schematic archive, part C3: `Load` and the schematic (see "Slice 2").
-- Slice 3: PADS board, ASCII and binary (`pcbnew/pcb_io/pads/`, 10.8k lines), and PADS Logic schematic (`eeschema/sch_io/pads/`, 6.5k lines).
+- Wire the schematic loaders of CADSTAR, Eagle and PADS Logic to the editor's File > Import (see "For the orchestrator" in `lane-interchange.md`): the entry for PADS is `import::pads::sch_load::load_schematic_file`.
+- Row 55 of `08-formats.md` carries the note that the CADSTAR schematic has no KiCad oracle and what its gate is (done 2026-11-19).
 
 ## Decisions
 

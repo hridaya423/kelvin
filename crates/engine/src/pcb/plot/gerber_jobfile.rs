@@ -8,7 +8,7 @@ use crate::libeval::units::ui_double_2_str;
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::board_edges_bbox;
 use crate::pcb::board_stackup::{board_stackup, build_default_stackup_list};
-use crate::pcb::export::plotter_gerber::gbr_make_project_guid_from_string;
+use crate::plot::gerber_metadata::gbr_make_project_guid_from_string;
 use crate::pcb::export::{BoardFile, DateTime, BUILD_VERSION};
 use crate::pcb::layer::*;
 use crate::pcb::component_class::{combined_component_classes, ComponentClassSettings};

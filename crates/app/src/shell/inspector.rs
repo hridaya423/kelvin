@@ -4,6 +4,7 @@ mod edit;
 #[cfg(test)]
 mod gate;
 mod scenes;
+mod symbol;
 mod value;
 
 use std::borrow::Cow;
@@ -17,7 +18,7 @@ pub use scenes::scene;
 
 use super::chrome::{face, group_label, icon_button, surface};
 use super::keymap::Action;
-use super::model::{PropValue, Property, Selection, Units};
+use super::model::{PropValue, Property, Selection, SymbolAction, Units};
 use super::props::Edit;
 use super::{LayerId, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -151,8 +152,8 @@ fn field(s: &State, name: &str, c: &Colors) -> El {
 fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     let d = &s.ui.inspect;
     let editing = d.row.as_deref() == Some(p.name.as_str()) && s.draft_live();
-    let name = text(p.name.clone()).font(ty::LABEL).color(c.ink_muted).w(NAME_WIDTH).truncate().help_when_truncated(p.name.clone());
-    let base = row().key(cell_key(&p.name)).h(space::ROW_H).px(space::ROW_PAD).gap(8.0).items_center().radius(radius::ROW).child(name);
+    let name = text(p.name.clone()).font(ty::LABEL).color(c.ink_muted).w(NAME_WIDTH).shrink().wrap();
+    let base = row().key(cell_key(&p.name)).min_h(space::ROW_H).px(space::ROW_PAD).py(2.0).gap(8.0).items_center().radius(radius::ROW).child(name);
     let line = match &p.edit {
         Edit::ReadOnly(reason) => {
             let shown = el().grow(1.0).min_w(0.0).child(value(s, p, c.ink_muted, c));
@@ -183,6 +184,26 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     let error = editing.then(|| d.error.clone()).flatten();
     let message = error.map(|m| row().w_full().px(space::ROW_PAD).pb(6.0).child(text(m).font(ty::LABEL).color(c.error).wrap().grow(1.0).min_w(0.0)));
     col().w_full().child(line).children(message)
+}
+
+fn action_button(c: &Colors, action: SymbolAction, reference: &str) -> El {
+    el().key(format!("inspector-{action:?}"))
+        .grow(1.0)
+        .h(28.0)
+        .center()
+        .radius(radius::TIP)
+        .fill(c.well)
+        .border(0.5, c.edge)
+        .hover(c.hover)
+        .press(c.active)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("button")
+        .label(action.label())
+        .help(action.help(reference))
+        .motion(motion::FAST)
+        .child(text(action.label()).font(ty::LABEL_STRONG).color(c.ink))
+        .on_press(move |s: &mut State| s.symbol_action(action))
 }
 
 enum Entry<'a> {
@@ -242,13 +263,14 @@ pub fn view(s: &State, sel: &Selection) -> El {
         let list = col().key("inspector-list").px(4.0).pb(4.0).child(rows_el);
         list.shrink().min_h(least).max_h(space::ROW_H * VISIBLE_ROWS + 4.0).scroll(ScrollSpec { stick_bottom: false })
     });
+    let actions = (!sel.actions.is_empty()).then(|| row().gap(6.0).px(8.0).py(8.0).children(sel.actions.iter().map(|&a| action_button(c, a, &sel.reference))));
     surface(c)
         .key("inspector")
         .w(WIDTH)
         .shrink()
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
-        .child(face(col(), "inspector-face").shrink().child(title(s, sel, c)).children(list))
+        .child(face(col(), "inspector-face").shrink().child(title(s, sel, c)).children(list).children(actions))
 }
 
 /// The open list or colour picker of the edited row, mounted at the root above the panels.

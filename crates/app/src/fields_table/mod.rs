@@ -1,0 +1,557 @@
+// Port of KiCad 10.0.8 eeschema/dialogs/dialog_symbol_fields_table.cpp: the Edit tab of the symbol fields table, with its view controls (Show, Group by), the filter, the scope, Group symbols, the column sort, and the edit of a cell.
+
+mod fields;
+mod panel;
+pub mod scenes;
+mod view;
+
+use kelvin_engine::core::Call;
+use rune::{TextEdit, Tx};
+use rune_kit::Kit;
+use serde_json::{Map, Value, json};
+
+pub use view::view;
+
+use crate::shell::State;
+use crate::shell::palette::form;
+use crate::theme::kit;
+
+pub const TITLE: &str = "Symbol Fields Table";
+const INDETERMINATE: &str = "-- mixed values --";
+const ATTRIBUTES: [&str; 5] = ["${DNP}", "${EXCLUDE_FROM_BOARD}", "${EXCLUDE_FROM_BOM}", "${EXCLUDE_FROM_POS_FILES}", "${EXCLUDE_FROM_SIM}"];
+const MANDATORY: [&str; 5] = ["Reference", "Value", "Footprint", "Datasheet", "Description"];
+const PAGE: isize = 10;
+
+/// `FIELDS_EDITOR_GRID_DATA_MODEL::SCOPE`, in the order of the dialog's choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    All,
+    Sheet,
+    SheetDown,
+}
+
+impl Scope {
+    pub const ALL: [Scope; 3] = [Scope::All, Scope::Sheet, Scope::SheetDown];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Scope::All => "Entire Project",
+            Scope::Sheet => "Current Sheet Only",
+            Scope::SheetDown => "Current Sheet and Down",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Scope::All => "all",
+            Scope::Sheet => "sheet",
+            Scope::SheetDown => "sheet_down",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Column {
+    pub name: String,
+    pub label: String,
+    pub show: bool,
+    pub group_by: bool,
+}
+
+impl Column {
+    /// `ColIsReference`, `ColIsQuantity`, `ColIsItemNumber`: the columns that the table computes.
+    pub fn derived(&self) -> bool {
+        self.name == "Reference" || self.name == "${QUANTITY}" || self.name == "${ITEM_NUMBER}"
+    }
+
+    pub fn attribute(&self) -> bool {
+        ATTRIBUTES.contains(&self.name.as_str())
+    }
+
+    pub fn mandatory(&self) -> bool {
+        MANDATORY.contains(&self.name.as_str())
+    }
+
+    /// A column of a variable (`${QUANTITY}`, `${DNP}`): the table shows it and does not name a field with it.
+    pub fn generated(&self) -> bool {
+        self.name.starts_with("${")
+    }
+
+    /// The columns whose name and removal belong to the user: the user fields of the symbols.
+    pub fn user_field(&self) -> bool {
+        !self.mandatory() && !self.generated()
+    }
+}
+
+/// One symbol of a row: its identifier, and the reference that `symbol.set_fields` takes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Member {
+    pub id: String,
+    pub reference: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub cells: Vec<String>,
+    pub members: Vec<Member>,
+}
+
+/// The line in the footer: the result of the last edit, or the reason that one was refused.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Status {
+    pub text: String,
+    pub error: bool,
+    pub undo: bool,
+}
+
+/// Where the active cell goes after an edit commits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Down,
+    Right,
+    Left,
+    Stay,
+}
+
+pub struct FieldsTable {
+    pub columns: Vec<Column>,
+    pub rows: Vec<Row>,
+    /// The preset's settings other than the fields: sort, filter, grouping, DNP and exclusion.
+    pub settings: Map<String, Value>,
+    pub scope: Scope,
+    pub document: Option<String>,
+    pub page: Option<String>,
+    pub filter: TextEdit,
+    pub active: (usize, usize),
+    pub cell: Option<(usize, usize)>,
+    pub edit: TextEdit,
+    pub selected: Option<usize>,
+    pub name_edit: TextEdit,
+    pub label_edit: TextEdit,
+    pub new_field: TextEdit,
+    pub field_error: Option<String>,
+    pub new_error: Option<String>,
+    pub status: Option<Status>,
+    pub menu: bool,
+    pub kit: Kit,
+}
+
+pub fn table(s: &mut State) -> &mut FieldsTable {
+    s.fields_table.as_mut().expect("the fields table is open")
+}
+
+pub fn row_key(t: &FieldsTable, i: usize) -> String {
+    match t.rows.get(i).and_then(|r| r.members.first()) {
+        Some(first) => format!("row-{}-{i}", first.id),
+        None => "missing".into(),
+    }
+}
+
+pub fn cell_key(row: usize, column: usize) -> String {
+    format!("fields-cell-{row}-{column}")
+}
+
+impl FieldsTable {
+    fn sort_field(&self) -> &str {
+        self.settings.get("sort_field").and_then(Value::as_str).filter(|name| !name.is_empty()).unwrap_or("Reference")
+    }
+
+    pub fn sorted_by(&self) -> Option<(usize, bool)> {
+        let ascending = self.settings.get("sort_asc").and_then(Value::as_bool).unwrap_or(true);
+        self.columns.iter().position(|c| c.name == self.sort_field()).map(|at| (at, ascending))
+    }
+
+    pub fn grouping(&self) -> bool {
+        self.settings.get("group_symbols").and_then(Value::as_bool).unwrap_or(false)
+    }
+
+    pub fn includes_dnp(&self) -> bool {
+        !self.settings.get("exclude_dnp").and_then(Value::as_bool).unwrap_or(false)
+    }
+
+    pub fn includes_excluded_from_bom(&self) -> bool {
+        self.settings.get("include_excluded_from_bom").and_then(Value::as_bool).unwrap_or(false)
+    }
+
+    fn preset(&self) -> Value {
+        let mut preset = self.settings.clone();
+        let fields: Vec<Value> = self.columns.iter().map(|c| json!({ "name": c.name, "label": c.label, "show": c.show, "group_by": c.group_by })).collect();
+        preset.insert("fields_ordered".into(), Value::Array(fields));
+        Value::Object(preset)
+    }
+
+    /// The columns that the grid shows, with their index in `columns`.
+    pub fn shown(&self) -> Vec<(usize, &Column)> {
+        self.columns.iter().enumerate().filter(|(_, c)| c.show).collect()
+    }
+
+    pub fn row_of(&self, id: &str) -> Option<usize> {
+        self.rows.iter().position(|r| r.members.iter().any(|m| m.id == id))
+    }
+
+    fn first_id(&self, row: usize) -> Option<String> {
+        self.rows.get(row).and_then(|r| r.members.first()).map(|m| m.id.clone())
+    }
+
+    fn say(&mut self, text: impl Into<String>, undo: bool) {
+        self.status = Some(Status { text: text.into(), error: false, undo });
+    }
+
+    fn refuse(&mut self, text: impl Into<String>) {
+        self.status = Some(Status { text: text.into(), error: true, undo: false });
+    }
+}
+
+impl State {
+    /// `DIALOG_SYMBOL_FIELDS_TABLE`: the table of the symbols of the open schematic.
+    pub fn open_fields_table(&mut self) {
+        if self.engine.as_ref().is_none_or(|engine| engine.design().schematic.is_none()) {
+            self.toast(TITLE, "Open a project with a schematic first.", false);
+            return;
+        }
+        let (document, page) = form::sheet_of(self);
+        self.fields_table = Some(FieldsTable {
+            columns: Vec::new(),
+            rows: Vec::new(),
+            settings: Map::new(),
+            scope: Scope::All,
+            document,
+            page,
+            filter: TextEdit::new(""),
+            active: (0, 0),
+            cell: None,
+            edit: TextEdit::new(""),
+            selected: None,
+            name_edit: TextEdit::new(""),
+            label_edit: TextEdit::new(""),
+            new_field: TextEdit::new(""),
+            field_error: None,
+            new_error: None,
+            status: None,
+            menu: false,
+            kit: kit(&self.theme.c),
+        });
+        self.ui.palette_open = false;
+        self.fields_table_load();
+        let t = table(self);
+        t.active = (0, t.shown().first().map_or(0, |(at, _)| *at));
+    }
+
+    /// The grid again from the engine, for the scope, the filter and the columns that the table holds. Before the first
+    /// answer the table holds no column, and the engine takes the project's own preset.
+    pub fn fields_table_load(&mut self) {
+        let Some(result) = self.fields_table_query(true) else { return };
+        self.fields_table_fill(&result);
+    }
+
+    fn fields_table_query(&mut self, with_columns: bool) -> Option<Value> {
+        let t = self.fields_table.as_ref()?;
+        let mut args = json!({ "scope": t.scope.name() });
+        if with_columns && !t.columns.is_empty() {
+            args["preset"] = t.preset();
+        }
+        if t.scope != Scope::All
+            && let Some(document) = &t.document
+        {
+            args["document"] = json!(document);
+            if let Some(page) = &t.page {
+                args["page"] = json!(page);
+            }
+        }
+        match self.engine.as_ref().map(|engine| engine.query("symbol.fields_table", &args))? {
+            Ok(result) => Some(result),
+            Err(error) => {
+                table(self).refuse(error.to_string());
+                None
+            }
+        }
+    }
+
+    fn fields_table_fill(&mut self, result: &Value) {
+        let Some(t) = self.fields_table.as_mut() else { return };
+        let text = |v: &Value, key: &str| v[key].as_str().unwrap_or_default().to_owned();
+        t.columns = result["columns"]
+            .as_array()
+            .map(|columns| {
+                columns
+                    .iter()
+                    .map(|c| Column { name: text(c, "name"), label: text(c, "label"), show: c["show"].as_bool().unwrap_or(false), group_by: c["group_by"].as_bool().unwrap_or(false) })
+                    .collect()
+            })
+            .unwrap_or_default();
+        t.rows = result["rows"]
+            .as_array()
+            .map(|rows| {
+                rows.iter()
+                    .map(|row| Row {
+                        cells: row["cells"].as_array().map(|cells| cells.iter().map(|c| c.as_str().unwrap_or_default().to_owned()).collect()).unwrap_or_default(),
+                        members: row["symbols"]
+                            .as_array()
+                            .map(|symbols| symbols.iter().map(|m| Member { id: text(m, "id"), reference: text(m, "reference") }).collect())
+                            .unwrap_or_default(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if t.settings.is_empty() {
+            let mut settings = result["preset"].as_object().cloned().unwrap_or_default();
+            settings.remove("fields_ordered");
+            t.filter = TextEdit::new(settings.get("filter_string").and_then(Value::as_str).unwrap_or_default());
+            t.settings = settings;
+        }
+        t.cell = None;
+        t.selected = t.selected.filter(|at| *at < t.columns.len());
+        let last_row = t.rows.len().saturating_sub(1);
+        let last_column = t.columns.len().saturating_sub(1);
+        t.active = (t.active.0.min(last_row), t.active.1.min(last_column));
+    }
+
+    pub fn close_fields_table(&mut self) {
+        self.fields_table = None;
+    }
+
+    /// `OnColSort`: the same column inverts the order, another column starts ascending. The item number is a product of
+    /// the sort and is not sorted by.
+    pub fn fields_table_sort(&mut self, column: usize) {
+        let t = table(self);
+        let Some(name) = t.columns.get(column).map(|c| c.name.clone()).filter(|name| name != "${ITEM_NUMBER}") else { return };
+        let ascending = match t.sorted_by() {
+            Some((current, ascending)) if current == column => !ascending,
+            _ => true,
+        };
+        t.settings.insert("sort_field".into(), json!(name));
+        t.settings.insert("sort_asc".into(), json!(ascending));
+        self.fields_table_load();
+    }
+
+    /// `OnViewControlsCellChanged`: Show and Group by of a field. The quantity and the item number are not grouped by.
+    pub fn fields_table_toggle(&mut self, column: usize, group: bool) {
+        let t = table(self);
+        let Some(c) = t.columns.get_mut(column) else { return };
+        if group {
+            if c.group_by {
+                c.group_by = false;
+            } else if c.name == "${QUANTITY}" {
+                t.refuse("The Quantity column cannot be grouped by.");
+                return;
+            } else if c.name == "${ITEM_NUMBER}" {
+                t.refuse("The Item Number column cannot be grouped by.");
+                return;
+            } else {
+                c.group_by = true;
+            }
+        } else {
+            c.show = !c.show;
+        }
+        t.status = None;
+        self.fields_table_load();
+    }
+
+    /// `OnGroupSymbolsToggled`.
+    pub fn fields_table_group_symbols(&mut self) {
+        let t = table(self);
+        let on = !t.grouping();
+        t.settings.insert("group_symbols".into(), json!(on));
+        self.fields_table_load();
+    }
+
+    /// The items of `OnMenu` that Kelvin shows as two checkboxes: whether DNP symbols and symbols that the BOM excludes
+    /// are in the table.
+    pub fn fields_table_include(&mut self, dnp: bool) {
+        let t = table(self);
+        if dnp {
+            let exclude = t.includes_dnp();
+            t.settings.insert("exclude_dnp".into(), json!(exclude));
+        } else {
+            let include = !t.includes_excluded_from_bom();
+            t.settings.insert("include_excluded_from_bom".into(), json!(include));
+        }
+        self.fields_table_load();
+    }
+
+    /// `OnScope`.
+    pub fn fields_table_scope(&mut self, scope: Scope) {
+        let t = table(self);
+        t.scope = scope;
+        t.menu = false;
+        self.fields_table_load();
+    }
+
+    /// `OnFilterText`.
+    pub fn fields_table_filter(&mut self) {
+        let t = table(self);
+        let text = t.filter.text.clone();
+        t.settings.insert("filter_string".into(), json!(text));
+        self.fields_table_load();
+    }
+
+    /// The cell becomes the active cell, and the keyboard focus goes there.
+    pub fn fields_table_activate(&mut self, row: usize, column: usize, tx: &mut Tx) {
+        let t = table(self);
+        t.active = (row, column);
+        tx.focus_when_shown(cell_key(row, column), false);
+    }
+
+    /// Arrow keys move by cells and Page keys by ten rows. The row scrolls into view and takes the focus.
+    pub fn fields_table_step(&mut self, rows: isize, columns: isize, tx: &mut Tx) {
+        let t = table(self);
+        let shown: Vec<usize> = t.shown().into_iter().map(|(at, _)| at).collect();
+        if shown.is_empty() || t.rows.is_empty() {
+            return;
+        }
+        let at = shown.iter().position(|&c| c == t.active.1).unwrap_or(0) as isize;
+        let column = shown[(at + columns).clamp(0, shown.len() as isize - 1) as usize];
+        let row = (t.active.0 as isize + rows).clamp(0, t.rows.len() as isize - 1) as usize;
+        t.active = (row, column);
+        tx.scroll_into_view(row_key(t, row));
+        tx.focus_when_shown(cell_key(row, column), true);
+    }
+
+    pub fn fields_table_jump(&mut self, to_end: bool, row_edge: bool, tx: &mut Tx) {
+        let t = table(self);
+        let (rows, columns) = (t.rows.len() as isize, t.shown().len() as isize);
+        let (dr, dc) = match (to_end, row_edge) {
+            (false, true) => (0, -columns),
+            (true, true) => (0, columns),
+            (false, false) => (-rows, 0),
+            (true, false) => (rows, 0),
+        };
+        self.fields_table_step(dr, dc, tx);
+    }
+
+    pub fn fields_table_page(&mut self, forward: bool, tx: &mut Tx) {
+        self.fields_table_step(if forward { PAGE } else { -PAGE }, 0, tx);
+    }
+
+    /// Enter and F2 open the editor on the active cell with its text selected.
+    pub fn fields_table_enter(&mut self, tx: &mut Tx) {
+        let (row, column) = table(self).active;
+        self.fields_table_begin(row, column, None, tx);
+    }
+
+    /// A cell opens its editor with the text it shows, or empty when the symbols of the row differ, or with the typed text
+    /// in place of it. An attribute flips at once. A cell that the table computes says why it does not edit.
+    pub fn fields_table_begin(&mut self, row: usize, column: usize, typed: Option<&str>, tx: &mut Tx) {
+        let t = table(self);
+        let (Some(c), Some(r)) = (t.columns.get(column).cloned(), t.rows.get(row)) else { return };
+        let shown = r.cells.get(column).cloned().unwrap_or_default();
+        t.active = (row, column);
+        if c.derived() {
+            let reason = match c.name.as_str() {
+                "Reference" => "The reference comes from the symbols. Change it in the inspector or with Annotate.",
+                "${QUANTITY}" => "The quantity counts the symbols of the row.",
+                _ => "The item number follows the order of the rows.",
+            };
+            t.status = Some(Status { text: reason.into(), error: false, undo: false });
+            return;
+        }
+        if c.attribute() {
+            let value = if shown == "1" { "0" } else { "1" };
+            self.fields_table_set(row, column, value);
+            return;
+        }
+        let mut edit = TextEdit::new(match typed {
+            Some(typed) => typed,
+            None if shown == INDETERMINATE => "",
+            None => &shown,
+        });
+        if typed.is_none() {
+            edit.set_selection(0, edit.text.len());
+        }
+        edit.focused = true;
+        t.edit = edit;
+        t.cell = Some((row, column));
+        t.status = None;
+        tx.focus_when_shown("fields-cell-edit", true);
+    }
+
+    /// Delete empties the active cell, as the grid's `SetValue` with no text does.
+    pub fn fields_table_clear(&mut self) {
+        let t = table(self);
+        let (row, column) = t.active;
+        let Some(c) = t.columns.get(column) else { return };
+        if c.derived() || c.attribute() {
+            return;
+        }
+        self.fields_table_set(row, column, "");
+    }
+
+    /// `SetValue`: the text goes to every symbol of the row, as one edit that history can undo. The active cell then goes
+    /// where `step` says, following the row it was on through the sort.
+    pub fn fields_table_commit(&mut self, step: Step, tx: &mut Tx) {
+        let t = table(self);
+        let Some((row, column)) = t.cell.take() else { return };
+        let value = t.edit.text.clone();
+        let edited = t.first_id(row);
+        let after = t.first_id(row + 1);
+        let unchanged = t.rows.get(row).and_then(|r| r.cells.get(column)).is_some_and(|shown| *shown == value);
+        if !unchanged && value != INDETERMINATE {
+            self.fields_table_set(row, column, &value);
+        }
+        let t = table(self);
+        let follow = |id: Option<String>, t: &FieldsTable| id.and_then(|id| t.row_of(&id));
+        let shown: Vec<usize> = t.shown().into_iter().map(|(at, _)| at).collect();
+        if shown.is_empty() {
+            return;
+        }
+        let place = shown.iter().position(|&c| c == column).unwrap_or(0);
+        let (row, column) = match step {
+            Step::Down => (follow(after, t).or_else(|| follow(edited.clone(), t)).unwrap_or(row), column),
+            Step::Right => (follow(edited, t).unwrap_or(row), shown[(place + 1).min(shown.len() - 1)]),
+            Step::Left => (follow(edited, t).unwrap_or(row), shown[place.saturating_sub(1)]),
+            Step::Stay => (follow(edited, t).unwrap_or(row), column),
+        };
+        let row = row.min(t.rows.len().saturating_sub(1));
+        t.active = (row, column);
+        tx.scroll_into_view(row_key(t, row));
+        tx.focus_when_shown(cell_key(row, column), true);
+    }
+
+    pub fn fields_table_cancel(&mut self, tx: &mut Tx) {
+        let t = table(self);
+        if let Some((row, column)) = t.cell.take() {
+            tx.focus_when_shown(cell_key(row, column), true);
+        }
+    }
+
+    fn fields_table_set(&mut self, row: usize, column: usize, value: &str) {
+        let t = table(self);
+        let (Some(c), Some(r)) = (t.columns.get(column), t.rows.get(row)) else { return };
+        let mut references: Vec<&str> = r.members.iter().map(|m| m.reference.as_str()).collect();
+        references.dedup();
+        let label = c.label.clone();
+        let target = match references.as_slice() {
+            [one] => (*one).to_owned(),
+            many => format!("{} symbols", many.len()),
+        };
+        let edits: Vec<Value> = references.iter().map(|reference| json!({ "reference": reference, "field": c.name, "value": value })).collect();
+        let result = self.engine_apply(Call { command: "symbol.set_fields".into(), args: json!({ "edits": edits }) });
+        let t = table(self);
+        match result {
+            Ok(Some(_)) => t.say(format!("{label} of {target} changed."), true),
+            Ok(None) => t.status = None,
+            Err(error) => t.refuse(error),
+        }
+        self.fields_table_load();
+    }
+
+    /// Undo and redo of the table's own edits: the grid reads the schematic again, and a column that no symbol has any
+    /// more (the field of an undone Add Field) leaves with it.
+    pub fn fields_table_history(&mut self, redo: bool) {
+        let result = self.history_apply(redo);
+        let t = table(self);
+        match result {
+            Ok(description) => {
+                t.say(format!("{} {description}.", if redo { "Redone:" } else { "Undone:" }), false);
+                let natural = self.fields_table_query(false);
+                let t = table(self);
+                if let Some(natural) = natural {
+                    let names: Vec<&str> = natural["columns"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str()).collect();
+                    t.columns.retain(|c| !c.user_field() || names.contains(&c.name.as_str()));
+                }
+                self.fields_table_load();
+            }
+            Err(reason) => t.refuse(format!("{} {reason}", if redo { "Nothing to redo." } else { "Nothing to undo." })),
+        }
+    }
+}

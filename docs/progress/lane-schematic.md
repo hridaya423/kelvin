@@ -21,7 +21,8 @@ Scope sch-edit: slice 6 (Import Sheet, Draw Sheet from File, repeat of sheets an
 Scope sch-edit: slice 7 (annotation records only changed symbols and returns its messages, `schematic.replace`)
 reported at `1935be18`.
 Scope sim: `${OP:pin}` in both text resolvers reported at `763268e9` (16:48).
-Scope in work: round 2, symbol-editor (Export Symbols, library links).
+Scope symbol-editor: Export Symbols, library links, Bulk Edit Symbol Fields reported at `a6a8b651` (17:43).
+Scope in work: round 2, symbol-editor UI (the symbol view of the app).
 
 
 ## Step 0: what each WIP commit held
@@ -92,6 +93,25 @@ the difference that remains.
 ## Reports
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
+
+### 2026-11-19 17:43, symbol-editor round 4 (Bulk Edit Symbol Fields), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Engine head `a6a8b651`, merged with `dev-next` (`37535aad`, 43 commits, no conflict) in the merge commit after it.
+`symbol_library.fields_table` (query) and `symbol_library.apply_fields_table` port `DIALOG_LIB_FIELDS_TABLE` over
+`LIB_FIELDS_EDITOR_GRID_DATA_MODEL` (`core/symbol_edit/fields_table.rs`): the columns of `UpdateFieldList`, cell edits,
+add, rename and remove of columns, derived symbols (`CreateDerivedSymbolImmediate`), `related_to` for the Related
+Symbols scope, and `ApplyData` on every symbol of the scope. Details and the KiCad behaviour that the port keeps and that
+looks wrong (an unchanged table turns a local power symbol into a global one; a private field is deleted; a rename drops
+the field's layout) are in `docs/progress/symbol-editor.md`, round 4. Parity rows `showLibraryFieldsTable` and
+`showRelatedLibraryFieldsTable` are done for the engine.
+Tests on the merged tree: `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,527 passed,
+0 failed, 2 ignored (engine library 1,402). Gates (release): `text-vars sch` 433 files, 0 failed, 104,496 of 104,496
+matched; `symbol-edit` 9 cases, 12 files equal, 0 different; `core-fuzz demos` schematics 13 files, 650 steps, 0
+failures, boards 14 files, 700 steps, 0 failures; `core-fuzz qa/data/eeschema` ran (6 files skipped for reasons that
+earlier runs show too, no failure); `sch-build` passed. `git -C D:/kelvin/ref/kicad status --short --ignored` printed
+nothing after each gate.
+Next: the symbol editor view in `crates/app` (library tree, symbol canvas, unit and body style, save), on the shell's
+view registry and tool loop; the menu bar of `menubar_symbol_editor.cpp` is in the same slice.
 
 ### 2026-11-19 16:48, takeover and `${OP:pin}`, model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 

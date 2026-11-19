@@ -35,3 +35,74 @@ Open:
 - Annotate: the Annotation Messages report panel (lane schematic's `schematic.annotate` returns messages from `dev-next` `ad25eb41`).
 - Find: Regular Expression, Search the current selection only and Search net names (the engine's find has no such modes); Replace of one match and `common.Interactive.replaceAndFindNext` (no engine command replaces one match); the find and replace histories; Show search panel; `common.Control.updateFind` (KiCad brightens every match of the current sheet while the dialog is open).
 - Engine observation for lane schematic: the preview of `schematic.annotate` on an annotated schematic says "124 changed": `Commit::modify` records each symbol in scope, also when it stays equal, and the diff lists every recorded item as modified.
+
+## Slice 2: Symbol Properties (`dialog_symbol_properties`, `eeschema.EditorControl.properties`, key E)
+
+Decision: no dialog. `Properties` (E) shows the inspector on the selection (done before this slice); the inspector is the dialog's whole place. Each function of the dialog goes where the table says. A dialog above the palette form would break the rule "no dialog opens above another dialog", and every property is an edit that history can undo.
+
+| Function of KiCad's dialog | Place in Kelvin | State |
+| --- | --- | --- |
+| Fields grid: text of Reference, Value, Footprint, Datasheet, Description, user fields | Inspector, group "Fields": one row for each field, edited in place, `field.set` | done before this slice |
+| Fields grid: Show (visible), Show name, H and V align, Italic, Bold, Size, Orientation, X, Y, Font, Color, Allow autoplace, Private | Open. `field.set` takes `text`, `at` and `visible` only; the rest needs lane schematic's engine to set a field's text attributes (see the need below) | open |
+| Add Field, Delete Field, Move Up, Move Down | Open. `symbol.set_fields` adds a field to the symbols of a reference; `symbol.remove_field` removes a column of the whole table, not one symbol's field; no command deletes or reorders the field of one symbol | open |
+| General: Unit, Body style | Inspector rows "Unit" and "Body Style" (`item.set`) | done before this slice |
+| General: Angle, Mirror | Rows "Orientation" (list), "Mirror X" and "Mirror Y" | done before this slice |
+| General: Show pin numbers, Show pin names | Rows "Pin numbers" and "Pin names", and the "Pin Display" group (`SYMBOL` class) | done before this slice |
+| Attributes: Exclude from simulation, BOM, board, position files, Do not populate | Group "Attributes" (`item.set`, with the current variant) | done before this slice |
+| Library link (read-only text) | Row "Library Link" | done before this slice |
+| Update Symbol from Library | Button "Update from library" below the list: runs `symbol.update` on the selected symbol with the update defaults. One undo step, no confirmation | done |
+| Change Symbol | Button "Change symbol…": opens the palette form of `symbol.update` with the selected symbol as `ids`, the first field `new_lib_id` | done |
+| Pin table: Number, Base Name, Alternate Assignment, Electrical Type, Graphic Style | Inspector, group "Pins": one row for each pin of the symbol, sorted by `PIN_NUMBERS::Compare` (ported in `engine/src/sch/pin_numbers.rs`); the value is the alternate assignment for a pin whose library pin has alternates, else the base name; type and style are in the row's help. Left out for a symbol with several body styles, as KiCad disables the page | read-only; the alternate choice waits for the engine (below) |
+| Edit Symbol, Edit Library Symbol | Open. The app has no symbol editor view yet | open |
+| Simulation Model | Open. The `Sim.*` fields show as field rows; the model dialog (library, parameters, pin assignment) is a flow of its own and needs lane schematic's `sim` model API | open |
+| Embedded Files page | Open: the app has no embedded files panel | open |
+| Template field names not yet on the symbol | Open with the field rows | open |
+
+Needs of lane schematic (engine): (1) a command that sets the alternate of a placed pin (`SCH_PIN::SetAlt`, then `SyncOtherUnits`); (2) a command that adds, deletes and reorders the fields of one symbol and sets a field's text attributes, as `TransferDataFromWindow` does; (3) the simulation model parameters as a query and a command.
+
+Tests (`shell/dialog_tests.rs`): `a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog`; engine `sch::pin_numbers::tests::compare_gives_the_results_of_kicads_qa_cases` (the cases of `qa/tests/eeschema/test_pin_numbers.cpp`).
+
+Snapshots (`D:/kelvin/snaps/dialogs-sch/`, judged): `s2-inspect-symbol.png`, `s2-2x-inspect-symbol.png` (the two buttons below the list), `strip-s2-pins.png` (the list scrolls to the Pins group; script `D:/kelvin/shell/scripts/symbol_pins.json`).
+
+## Slice 3: Symbol Fields Table (`dialog_symbol_fields_table`, `eeschema.EditorControl.editSymbolFields`)
+
+Decision: the table is a task with its own flow (a spreadsheet of every symbol), so it stays a panel of its own, as the rule editor does: an overlay over the schematic view (`crates/app/src/fields_table/`). A cell edit is one undo step through `symbol.set_fields` at once, and the table is never "applied": KiCad's OK and Apply, Save Schematic & Continue and the unsaved-changes question have no place, because history holds every edit. The engine side is `symbol.fields_table` (`core/sch_fields_table.rs`) on `jobs::bom_model::DataModel`, which gained KiCad's scope (`SetPath`, `SetScope`) and `GetValue` for the grid.
+
+| Function of KiCad's dialog (Edit tab) | State |
+| --- | --- |
+| View controls: Show and Group by of each field; the quantity and the item number refuse Group by with KiCad's messages | done |
+| Filter (`OnFilterText`, `EDA_COMBINED_MATCHER`), Scope (Entire Project, Current Sheet Only, Current Sheet and Down), Group symbols | done |
+| Grid: column sort (same column inverts, another starts up; the item number is not sorted by), unresolved cell text, `-- mixed values --`, a group's references as a range | done |
+| Grid: edit of a text cell for every symbol of the row; a flip of an attribute cell (`${DNP}` and the exclusions); the reference, the quantity and the item number are computed and not edited | done |
+| The effective sort column when the project's preset has none: the reference, as the model falls back | done |
+| Add Field (name input under the field list), Rename Field (name input of the open field), Remove Field (button of the open field; no confirmation, the footer offers Undo): `symbol.add_field`, `symbol.rename_field` (new argument `keep_empty`, so that a field that was just added and is still empty survives a rename), `symbol.remove_field`. Mandatory and generated columns keep their name and stay; a name that a column has is refused with KiCad's message | done (3b) |
+| Column label edit (label input of the open field); column move (the two arrows of the open field, in place of the drag) | done (3b) |
+| BOM view presets (choice, `savePresetsToSchematic`), the preset kept in the project's `schematic.bom_settings` | open |
+| Variants panel (add, rename, copy, edit description, delete; the current variant) | open |
+| Export tab: delimiters, keep tabs and line breaks, format presets, output file, preview, Export | open |
+| Attribute cells inherited from the sheet read-only (`rowAttributeInheritedFromSheet`) | open |
+| Selection sync with the canvas (`OnTableRangeSelected`, `OnSchItemsChanged`), the row of the selected symbol on opening | open |
+| `OnMenu`: Include DNP symbols, Include symbols excluded from the BOM as two checkboxes under the field list (cross-probe selection modes wait for the selection sync) | done, except cross-probe |
+
+Tests: engine `core::sch_fields_table_tests` (2); app `the_fields_table_sorts_filters_and_edits_a_cell_of_every_symbol_of_a_row`.
+Snapshots (`D:/kelvin/snaps/fields-table/`, judged): `s3-symbol-fields-table.png`, `s3-2x-symbol-fields-table.png`, `s3-symbol-fields-table-filter.png`, `s3-symbol-fields-table-edit.png`.
+
+Faults found by looking and fixed: the checkbox labels showed beside the boxes and cluttered the field list (now the accessible label only); the sort arrow was missing for a preset without a sort field.
+
+## Slice 3b: the table by keyboard, and the field list (18:40, written before the code)
+
+The user's task (the rule of 2026-11-19, step 2):
+
+- Who: the engineer who prepares a BOM or fixes a property for many symbols (the value, the footprint, a part number) before a release.
+- How often: a few times in a project, in bursts. A burst is tens to hundreds of cell edits in one sitting; field changes (a new column, a rename, a removal) happen once or twice in a project.
+- Shortest path: open the table by the key or the palette, type in the filter (the filter has the focus on opening), press Down to enter the grid, type the new text over the active cell, Enter (the edit commits and the next row of the column is active), and so on; Escape leaves the cell. Nothing else is needed for the common case. Slice 3a was pointer-only; that was a miss against section 2 of the design bar and this slice corrects it.
+- Field changes live where the fields are: the field list on the left. A press on a field opens its name, label and order inline under it. No dialog opens over the table, and no confirmation asks for a removal: the table's edits are history steps, and the footer offers Undo.
+- States designed: filter with no match (done), no symbol in scope (done), cell in edit, read-only cell (status line names the reason), field selected, mandatory or generated field selected (name and removal disabled with the reason), a name that the table refuses (inline error under the input, KiCad's message), many rows (virtual list; the keyboard reveals a row), long text (truncated with help).
+
+### Slice 3b result
+
+- Keyboard: the filter has the focus on opening; Down or Enter enters the grid. In the grid only the active cell is a tab stop (Tab leaves the grid). Arrows, Home, End, Ctrl+Home, Ctrl+End, Page Up and Down move; Enter and F2 edit with the text selected; typed text replaces the cell; Space or Enter flips an attribute; Delete empties the cell; Enter commits and the next row of the column is active (the row that followed before the sort); Tab and Shift+Tab commit and move right and left; Escape cancels; Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y undo and redo with the history. A cell that the table computes says why in the footer.
+- Footer: the result of the last edit, in words ("Value of U6 changed."), with Undo; a refusal in the error colour.
+- Faults found by looking (`D:/kelvin/snaps/fields-table/3b-*.png`) and corrected: the open field's inputs overflowed the 300 px panel and its buttons were cut (inputs grow with `min_w(0)`; the arrows became icon buttons); the inputs were taller and larger than the rows (now 28 px, label size). `design-slop` audit of the snapshots: no decorative layer, no card repetition, no echo; the open field is a well inside the list because it is the one open item (hierarchy, not decoration).
+- Open items of the scope: see the table above (presets, variants, export tab, inherited attribute cells, cross-probe).
+- Decision: a removed field that the project's field name templates list comes back in the list unticked; `symbol.remove_field` then changes no symbol and the field says so.

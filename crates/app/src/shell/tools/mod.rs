@@ -9,8 +9,10 @@ mod edit;
 mod filter;
 mod grid;
 mod measure;
+mod route;
 mod select;
 mod sheet;
+mod symbol;
 
 use kelvin_app::canvas::Canvas;
 use kelvin_engine::geom::V2;
@@ -26,6 +28,7 @@ pub use filter::Row;
 pub use grid::Anchor;
 pub use select::{Area, Modifiers, Picked};
 pub use sheet::SheetEditor;
+pub use symbol::SymbolEditor;
 
 /// What a canvas gives the tools. The board and the schematic implement it; an editor that hosts the tools on its
 /// own canvas implements it too, and `editor` returns it while its view shows.
@@ -66,6 +69,7 @@ pub fn editor(s: &State) -> &'static dyn Editor {
         View::Board | View::Board3d | View::Gerber => &BoardEditor(BOARD),
         View::Footprint => &BoardEditor(FOOTPRINT),
         View::Schematic => &SheetEditor,
+        View::Symbol => &SymbolEditor,
     }
 }
 
@@ -78,12 +82,15 @@ fn editing(s: &State) -> bool {
 pub enum Active {
     Measure(measure::Measure),
     Move(edit::Move),
+    Route(route::Route),
 }
 
 #[derive(Default)]
 pub struct Tools {
     pub active: Option<Active>,
     pub select: select::Select,
+    /// The mode of the router, which the next route starts in.
+    router_mode: route::Mode,
     /// The camera that the overlay was laid out for, so that a pan or zoom lays it out again.
     camera: Option<(usize, [f64; 2], f64)>,
     /// The selection filter marks rows, so that the view drops the marks when they end.
@@ -129,6 +136,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     match s.tools.active {
         Some(Active::Measure(_)) => measure::primary(s, d, tx.mods()),
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
+        Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
         None => select::primary(s, d, tx),
     }
 }
@@ -151,6 +159,7 @@ pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
     let changed = match s.tools.active {
         Some(Active::Measure(_)) => measure::moved(s, point, tx.mods()),
         Some(Active::Move(_)) => edit::moved(s, point, tx.mods()),
+        Some(Active::Route(_)) => route::moved(s, point, tx.mods()),
         None => select::moved(s, point),
     };
     if !changed {
@@ -169,6 +178,7 @@ pub fn cancel(s: &mut State) {
     match &mut s.tools.active {
         Some(Active::Measure(m)) if m.measuring() => m.cancel(),
         Some(Active::Move(_)) => edit::cancel(s),
+        Some(Active::Route(_)) => route::cancel(s),
         Some(_) => s.tools.active = None,
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
         None => s.set_net(None),
@@ -217,7 +227,39 @@ pub fn selection_tool(s: &mut State) {
     if moving(s) {
         edit::cancel(s);
     }
+    if routing(s) {
+        route::cancel(s);
+    }
     s.tools.active = None;
+}
+
+/// The scenes of the routing tool: the board with the router in `mode` ("shove", "highlight" or "walkaround"), and with
+/// `pushed` the tool as a menu pushes it, waiting for the first click.
+pub fn route_scene(s: &mut State, mode: &str, pushed: bool) {
+    s.ui.view = View::Board;
+    s.tools.router_mode = match mode {
+        "shove" => route::Mode::Shove,
+        "highlight" => route::Mode::MarkObstacles,
+        _ => route::Mode::Walkaround,
+    };
+    if pushed {
+        s.tools.active = Some(Active::Route(route::Route::default()));
+    }
+}
+
+/// Whether a route is in progress.
+pub fn routing(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Route(r)) if r.routing())
+}
+
+/// Whether the routing tool is the active tool.
+pub fn routing_tool(s: &State) -> bool {
+    matches!(s.tools.active, Some(Active::Route(_)))
+}
+
+/// The actions of the routing tool, and the layer actions while a route is in progress. True when the tool took it.
+pub fn route_action(s: &mut State, a: Action) -> bool {
+    route::action(s, a)
 }
 
 /// `ACTIONS::selectSetRect` and `ACTIONS::selectSetLasso`.
@@ -260,6 +302,7 @@ pub fn overlay(s: &State) -> Vec<El> {
     match &s.tools.active {
         Some(Active::Measure(m)) => measure::overlay(s, m),
         Some(Active::Move(m)) => edit::overlay(s, m),
+        Some(Active::Route(r)) => route::overlay(s, r),
         None => select::overlay(s),
     }
 }
@@ -281,7 +324,14 @@ pub fn status(s: &State) -> Option<String> {
     let action = match &s.tools.active {
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::Move(_)) => Action::Move,
+        Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,
+        Some(Active::Route(_)) => Action::RouteSingleTrack,
         None => return None,
     };
-    Some(s.keymap.binding(action).name.clone())
+    let name = s.keymap.binding(action).name.clone();
+    Some(match &s.tools.active {
+        Some(Active::Route(r)) if r.routing() => format!("{name} · {}", s.tools.router_mode.label()),
+        Some(Active::Route(_)) => format!("{name} · {} · click a pad, via or track to start", s.tools.router_mode.label()),
+        _ => name,
+    })
 }

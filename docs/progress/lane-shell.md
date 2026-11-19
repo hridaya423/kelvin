@@ -6,6 +6,35 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-19 19:20, dialogs-sch slice 3b: the fields table by keyboard, and the field list; the inspector labels
+
+- Model `claude-sonnet-5-5`, branch `t3/shell-symbol-properties`, `dev-next` merged at the start of the slice (no conflict). First slice under the interface rule of 18:05: the user's task is written before the code (`docs/progress/dialogs-sch.md`, "Slice 3b"); `design-engineering`, `product-design`, `emil-design-eng` loaded; `design-slop` audit run on the snapshots.
+- Table: the filter has the focus on opening, and the grid is complete by keyboard (arrows, Home and End, Page keys, Enter and F2, typing over a cell, Delete, Enter commits and moves down the column, Tab and Shift+Tab, Escape, Ctrl+Z and Ctrl+Shift+Z). The footer says what an edit changed and offers Undo. The field list opens a field in place: name (Rename), label, order, Remove (no confirmation: history holds it); Add field under the list with KiCad's messages; DNP and BOM inclusion. Slice 3a was pointer-only; this corrects it. Engine: `symbol.rename_field` takes `keep_empty` (lane schematic's file, smallest edit: without it a rename of a column that was just added drops it).
+- Orchestrator's two faults: (1) `GridSymbol.screen` was already removed in slice 3a (`71c5c458`); `cargo check -p kelvin-engine -p kelvin-app --all-targets` shows no warning on this head. (2) The inspector's property names wrap to a second line instead of cutting ("Exclude From Bill of Materials" shows in full); values still cut with their full text in the tooltip, and the edit field holds the full text. Every row of the symbol inspector checked in `3b-inspect-symbol-edit.png`.
+- Tests, release profile: `kelvin-app` 101 passed, 0 failed (new: `the_fields_table_edits_down_a_column_by_keyboard_and_adds_renames_and_removes_a_field`); engine lib 1,407 passed, 0 failed, 2 ignored, and every other engine test binary passed.
+- Gate 4, judged, in `D:/kelvin/snaps/fields-table/`: `3b-symbol-fields-table.png`, `3b-symbol-fields-table-edit.png`, `3b-symbol-fields-table-edited.png`, `3b-symbol-fields-table-field.png`, `3b-symbol-fields-table-mandatory.png`, `3b-symbol-fields-table-none.png`, `3b-inspect-symbol.png`, `3b-inspect-symbol-edit.png`. Faults found and corrected: the open field's inputs overflowed the panel and its buttons were cut; the inputs were taller and larger than the rows.
+- Open in the scope: view presets, variants, Export tab, inherited attribute cells, cross-probe.
+- Next: slice 3c (BOM view presets and the Export tab), then the palette form with a file output (order c).
+
+### 2026-11-19 18:14, dialogs-sch slice 3a: the Symbol Fields Table (Edit tab)
+
+- Head `71c5c458` (engine part in `477e1b7b`; `dev-next` merged before it). Decision and per-function table: `docs/progress/dialogs-sch.md`, "Slice 3". A panel of its own over the schematic (a spreadsheet of every symbol is a task, not a property list). Engine query `symbol.fields_table` on `jobs::bom_model::DataModel` (scope, grouping, filter, sort, mixed values, as KiCad's `FIELDS_EDITOR_GRID_DATA_MODEL`). Done in the app: Show and Group by, filter, scope, Group symbols, column sort, text-cell edit for every symbol of a row, attribute flip, derived columns read-only. Open: add, rename, remove field, column labels and order, view presets, variants, Export tab (slices 3b and 3c).
+- Tests, release profile: `kelvin-app` 100 passed, 0 failed (99 before; 1 new). Engine lib 1,406 passed, 0 failed, 2 ignored (two new in `core::sch_fields_table_tests`); every other engine test binary passed. `cargo check -p kelvin-engine -p kelvin-app --all-targets`: clean.
+- Gate 4, judged: `D:/kelvin/snaps/fields-table/s3-symbol-fields-table.png`, `s3-2x-symbol-fields-table.png`, `s3-symbol-fields-table-filter.png`, `s3-symbol-fields-table-edit.png`. Faults found and corrected: checkbox labels cluttered the field list; no sort arrow for a preset without a sort field.
+- The new interface rule (18:05) came after this slice was built: slice 3a had no `design-slop` audit and no user-task note before the code. The audit of its snapshots runs together with slice 3b's.
+- Ledger: `Symbol Fields Table` in `docs/parity/11-dialogs.md`: partial.
+- Next: slice 3b under the new five-step rule.
+
+### 2026-11-19 17:20, dialogs-sch slice 2: Symbol Properties in the inspector
+
+- Head `7407fc67`; `dev-next` `37535aad` merged in `fd5a4c21` (one conflict, `engine/src/sch/mod.rs`: both module lines kept).
+- Decision and per-function table: `docs/progress/dialogs-sch.md`, "Slice 2". No dialog: the inspector holds the functions of `dialog_symbol_properties`. New: the "Pins" group (the pin table, read-only, in `PIN_NUMBERS::Compare` order, ported in `engine/src/sch/pin_numbers.rs`), the buttons "Update from library" (`symbol.update`, no confirmation, one undo step) and "Change symbol…" (the palette form of `symbol.update`). `erc::describe::pin_shape_text` is now `pub` (one word, lane schematic's file).
+- Tests, release profile: `kelvin-app` 99 passed, 0 failed (89 before the slice, 8 more from `dev-next`'s checks work, 1 mine, 1 fixed); engine `sch::pin_numbers` 1 passed. A test of lane checks, `a_saved_report_is_the_report_of_the_checker_in_the_format_of_the_file`, failed once: the report's first line holds a time stamp that the test's mask did not cover, and the two reports straddled a second. I added `!l.starts_with("ERC report (")` to the mask in `shell/checks/edit_tests.rs`; lane checks should keep it. `cargo check -p kelvin-app --all-targets`: clean but for the two known warnings.
+- Gate 4, judged: `D:/kelvin/snaps/dialogs-sch/s2-inspect-symbol.png`, `s2-2x-inspect-symbol.png`, `strip-s2-pins.png`.
+- Ledger: `Symbol Properties` in `docs/parity/11-dialogs.md`: partial (open items in the note).
+- Needs of lane schematic: see `## For the orchestrator`.
+- Next: dialogs-sch slice 3, `dialog_symbol_fields_table` (engine query on `jobs::bom_model::DataModel` with the scope of `RebuildRows`, then the table in the app).
+
 ### 2026-11-19 16:42, takeover by a new agent (Claude Sonnet 5.5, `claude-sonnet-5-5`)
 
 - Branch `t3/shell-symbol-properties`. `git merge --no-ff t3/shell-lane-implementation` (head `24d1ba23`, 3 commits not on `dev`) in `dd2053b0`: one conflict, in `shell/mod.rs` `poll` (the footprint reveal from `dev` and the inspector focus of the old lane): both lines kept. No other conflict.
@@ -109,6 +138,10 @@ The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a que
 ## For the orchestrator
 
 Needs of other lanes, and decisions to check.
+
+- Need of lane schematic (2026-11-19, `dialog_symbol_properties`): (1) a command that sets the alternate of a placed pin (`SCH_PIN::SetAlt`, then `SyncOtherUnits`); (2) a command that adds, deletes and reorders the fields of one symbol and sets a field's text attributes (`TransferDataFromWindow`); (3) the simulation model parameters as a query and a command. Until then the inspector shows the pin table read-only and the fields' text only.
+- Order of lane interchange (the orchestrator, 2026-11-19 16:58), done after `dialog_symbol_fields_table`: File > Import > Non-KiCad Schematic through `import::cadstar::sch_load::load_schematic_file` and `import::eagle::sch_io_eagle::load_schematic_file`, as `SCH_EDIT_FRAME::importFile` does after the load.
+- Decision accepted by the orchestrator (2026-11-19 16:58): the `eeschema.json` write at dialog close stays; it moves to an exit hook when the app has one.
 
 - Decision to check (2026-11-19): Kelvin writes `eeschema.json` when the Annotate or Find dialog closes; KiCad writes it when the schematic editor closes (`SaveSettings`). Kelvin has one window and no exit hook, so a dialog's close is the moment its values are known.
 

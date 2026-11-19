@@ -170,6 +170,7 @@ pub enum Action {
     V3dShowLayersManager,
     ExportIdf,
     ExportHyperlynx,
+    ExportVrml,
     SchShowHiddenPins,
     SchShowHiddenFields,
     SchShowDirectiveLabels,
@@ -178,6 +179,7 @@ pub enum Action {
     SchShowErcExclusions,
     SchShowPinAltIcons,
     DrcRuleEditor,
+    SymbolFieldsTable,
     Annotate,
     IncrementAnnotations,
     FindAndReplace,
@@ -189,7 +191,29 @@ pub enum Action {
     LocalHistory,
     RestoreLocalHistory,
     FootprintEditor,
+    SymbolEditor,
     EditLibFpInFpEditor,
+    RouteSingleTrack,
+    RoutePlaceVia,
+    RoutePlaceBlindVia,
+    RoutePlaceMicroVia,
+    RouteSwitchPosture,
+    RouteCornerNext,
+    RouteCorner45,
+    RouteCorner90,
+    RouteCornerArc45,
+    RouteCornerArc90,
+    RouteUndoSegment,
+    RouteAttemptFinish,
+    RouteContinueFromEnd,
+    RouteFinish,
+    DragTrack45,
+    DragTrackFree,
+    RouteModeShove,
+    RouteModeWalkaround,
+    RouteModeHighlight,
+    RouteModeCycle,
+    EditLibSymbol,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -290,6 +314,26 @@ const ROWS: &[Row] = &[
     Row(Action::ToggleUnits, "common.Control.toggleUnits", "", "View", Scope::Everywhere, "mod+u"),
     Row(Action::GridNext, "common.Control.gridNext", "", "View", Scope::Everywhere, "n"),
     Row(Action::GridPrev, "common.Control.gridPrev", "", "View", Scope::Everywhere, "shift+n"),
+    Row(Action::RouteSingleTrack, "pcbnew.InteractiveRouter.SingleTrack", "", "Route", Scope::Board, "x"),
+    Row(Action::RoutePlaceVia, "pcbnew.InteractiveRouter.PlaceVia", "", "Route", Scope::Board, "v"),
+    Row(Action::RoutePlaceBlindVia, "pcbnew.InteractiveRouter.PlaceBlindVia", "", "Route", Scope::Board, "alt+shift+v"),
+    Row(Action::RoutePlaceMicroVia, "pcbnew.InteractiveRouter.PlaceMicroVia", "", "Route", Scope::Board, "mod+v"),
+    Row(Action::RouteSwitchPosture, "pcbnew.InteractiveRouter.SwitchPosture", "", "Route", Scope::Board, "slash"),
+    Row(Action::RouteCornerNext, "pcbnew.InteractiveRouter.SwitchRoundingToNext", "", "Route", Scope::Board, "mod+slash"),
+    Row(Action::RouteCorner45, "pcbnew.InteractiveRouter.SwitchRounding45", "", "Route", Scope::Board, "mod+w"),
+    Row(Action::RouteCorner90, "pcbnew.InteractiveRouter.SwitchRounding90", "", "Route", Scope::Board, "mod+alt+w"),
+    Row(Action::RouteCornerArc45, "pcbnew.InteractiveRouter.SwitchRoundingArc45", "", "Route", Scope::Board, "mod+shift+w"),
+    Row(Action::RouteCornerArc90, "pcbnew.InteractiveRouter.SwitchRoundingArc90", "", "Route", Scope::Board, "alt+w"),
+    Row(Action::RouteUndoSegment, "pcbnew.InteractiveRouter.UndoLastSegment", "", "Route", Scope::Board, "backspace"),
+    Row(Action::RouteAttemptFinish, "pcbnew.InteractiveRouter.AttemptFinish", "", "Route", Scope::Board, "f"),
+    Row(Action::RouteContinueFromEnd, "pcbnew.InteractiveRouter.ContinueFromEnd", "", "Route", Scope::Board, "mod+e"),
+    Row(Action::RouteFinish, "common.Interactive.finish", "", "Route", Scope::Board, "end"),
+    Row(Action::DragTrack45, "pcbnew.InteractiveRouter.Drag45Degree", "", "Edit", Scope::Board, "d"),
+    Row(Action::DragTrackFree, "pcbnew.InteractiveRouter.DragFreeAngle", "", "Edit", Scope::Board, "g"),
+    Row(Action::RouteModeShove, "pcbnew.InteractiveRouter.ShoveMode", "", "Route", Scope::Board, ""),
+    Row(Action::RouteModeWalkaround, "pcbnew.InteractiveRouter.WalkaroundMode", "", "Route", Scope::Board, ""),
+    Row(Action::RouteModeHighlight, "pcbnew.InteractiveRouter.HighlightMode", "", "Route", Scope::Board, ""),
+    Row(Action::RouteModeCycle, "pcbnew.InteractiveRouter.CycleRouterMode", "", "Route", Scope::Board, "shift+r"),
     Row(Action::LayerNext, "pcbnew.Control.layerNext", "", "Layers", Scope::Board, "plus"),
     Row(Action::LayerPrev, "pcbnew.Control.layerPrev", "", "Layers", Scope::Board, "minus"),
     Row(Action::LayerTop, "pcbnew.Control.layerTop", "", "Layers", Scope::Board, "pageup"),
@@ -336,6 +380,7 @@ const ROWS: &[Row] = &[
     Row(Action::MoveExact, "pcbnew.InteractiveEdit.moveExact", "", "Edit", Scope::Board, "shift+m"),
     Row(Action::CreateArray, "pcbnew.Array.createArray", "", "Edit", Scope::Board, "mod+t"),
     Row(Action::OutsetItems, "pcbnew.Convert.outsetItems", "", "Edit", Scope::Board, ""),
+    Row(Action::SymbolFieldsTable, "eeschema.EditorControl.editSymbolFields", "", "Tools", Scope::Schematic, ""),
     Row(Action::Annotate, "eeschema.EditorControl.annotate", "", "Tools", Scope::Schematic, ""),
     Row(Action::IncrementAnnotations, "eeschema.EditorControl.incrementAnnotations", "", "Tools", Scope::Schematic, ""),
     Row(Action::FindAndReplace, "common.Interactive.findAndReplace", "", "Edit", Scope::Schematic, "mod+alt+f"),
@@ -428,6 +473,7 @@ const ROWS: &[Row] = &[
     Row(Action::V3dShowLayersManager, "3DViewer.Control.showLayersManager", "", "3D", Scope::Viewer3d, ""),
     Row(Action::ExportIdf, "pcbnew.EditorControl.exportIDF", "", "Export", Scope::Board, ""),
     Row(Action::ExportHyperlynx, "pcbnew.EditorControl.exportHyperlynx", "", "Export", Scope::Board, ""),
+    Row(Action::ExportVrml, "pcbnew.EditorControl.exportVRML", "", "Export", Scope::Board, ""),
     Row(Action::SchShowHiddenPins, "eeschema.EditorControl.showHiddenPins", "", "View", Scope::Schematic, ""),
     Row(Action::SchShowHiddenFields, "eeschema.EditorControl.showHiddenFields", "", "View", Scope::Schematic, ""),
     Row(Action::SchShowDirectiveLabels, "eeschema.EditorControl.showDirectiveLabels", "", "View", Scope::Schematic, ""),
@@ -440,7 +486,9 @@ const ROWS: &[Row] = &[
     Row(Action::LocalHistory, "kicad.Control.showLocalHistory", "", "File", Scope::Everywhere, ""),
     Row(Action::RestoreLocalHistory, "kicad.Control.restoreLocalHistory", "", "File", Scope::Everywhere, ""),
     Row(Action::FootprintEditor, "common.Control.showFootprintEditor", "", "View", Scope::Everywhere, ""),
+    Row(Action::SymbolEditor, "common.Control.showSymbolEditor", "", "View", Scope::Everywhere, ""),
     Row(Action::EditLibFpInFpEditor, "pcbnew.EditorControl.EditLibFpInFpEditor", "", "Edit", Scope::Board, ""),
+    Row(Action::EditLibSymbol, "eeschema.EditorControl.editLibSymbolWithSymbolEditor", "", "Edit", Scope::Schematic, "mod+shift+e"),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.
@@ -612,6 +660,9 @@ mod tests {
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {
         use kelvin_engine::action::ActionScope;
+        /// KiCad binds V to both rows. `ACTION_MANAGER::RunHotKey` runs the context action of the tool that is on the
+        /// tool stack, else the global one, so the routing tool takes V while it is active.
+        const DOUBLE_BOUND: [&str; 2] = ["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"];
         for preset in [Preset::Kelvin, Preset::KiCad] {
             let keymap = Keymap::new(preset);
             for platform in [KeyPlatform::Windows, KeyPlatform::Mac] {
@@ -623,6 +674,9 @@ mod tests {
                             if let (Some((ActionScope::Context, ta)), Some((ActionScope::Context, tb))) = (tool(a), tool(b))
                                 && ta != tb
                             {
+                                continue;
+                            }
+                            if DOUBLE_BOUND.contains(&a.id) && DOUBLE_BOUND.contains(&b.id) {
                                 continue;
                             }
                             if (a.scope == Scope::Everywhere) != (b.scope == Scope::Everywhere) {

@@ -40,6 +40,8 @@ pub struct Pcb {
     builder: BoardScene,
     inputs: Inputs,
     highlighted: Vec<(ItemId, Emphasis)>,
+    /// The items that a preview hides (`PNS_KICAD_IFACE::HideItem`).
+    hidden: Vec<ItemId>,
     ratsnest: LayerId,
     edges: Vec<UnconnectedEdge>,
     /// The scene layers of `MARKER_LAYERS`.
@@ -99,6 +101,7 @@ impl Pcb {
             builder,
             inputs,
             highlighted: Vec::new(),
+            hidden: Vec::new(),
             ratsnest,
             edges: Vec::new(),
             marker_layers,
@@ -184,6 +187,9 @@ impl Pcb {
         change(&mut self.builder, &self.inputs);
         for &(item, emphasis) in &self.highlighted {
             self.builder.set_emphasis(item, emphasis);
+        }
+        for &item in &self.hidden {
+            self.builder.set_emphasis(item, Emphasis::Hidden);
         }
         std::mem::swap(scene, &mut self.builder.scene);
     }
@@ -341,6 +347,18 @@ impl Pcb {
             }
         });
         scene.dim_normal = any;
+    }
+
+    /// `PNS_KICAD_IFACE::HideItem`: the items of `ids` draw with no opacity, and the items that an earlier call hid draw
+    /// again.
+    pub fn hide(&mut self, scene: &mut Scene, ids: &[Kiid]) {
+        let hidden: Vec<ItemId> = ids.iter().flat_map(|id| self.painted(id).to_vec()).collect();
+        let shown = std::mem::replace(&mut self.hidden, hidden);
+        self.with(scene, |b, _| {
+            for item in shown {
+                b.set_emphasis(item, Emphasis::Normal);
+            }
+        });
     }
 }
 

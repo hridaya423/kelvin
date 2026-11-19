@@ -93,17 +93,19 @@ fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicad
     assert_eq!(
         labels(rows),
         [
-            "Add project to version control (off)",
-            "Configure default remote",
-            "Commit project",
-            "Amend last commit",
+            "Add Project to Version Control... (off)",
+            "Configure Default Remote...",
+            "Commit Project...",
+            "Amend Last Commit...",
             "Push (off)",
             "Pull (off)",
             "-",
-            "Commit file",
+            "Commit File...",
             "-",
             "rev-b",
-            "Other branch",
+            "Other...",
+            "-",
+            "Disable Git Integration",
         ]
     );
     let Row::Item { pick: Pick::Tree(choice), .. } = rows[7].clone() else { panic!("Commit file runs a tree pick") };
@@ -111,4 +113,61 @@ fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicad
     pick(&mut s, &choice);
     assert!(!s.manager.shown && s.vcs.open, "the commit form shows in the editor's version control panel");
     assert_eq!(s.vcs.toggled.get("boards/pic/pic_programmer.kicad_sch"), Some(&true));
+}
+
+#[test]
+fn a_file_that_git_reports_unchanged_shows_the_check_mark() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.manager.files = Some(Files::load(path));
+    let sch = path.parent().unwrap().join("pic_programmer.kicad_sch");
+    s.vcs.info = Some(Info {
+        repository: true,
+        prefix: "boards/pic/".into(),
+        marks: BTreeMap::from([("boards/pic/pic_programmer.kicad_sch".to_owned(), Mark::Current)]),
+        ..Info::default()
+    });
+    assert_eq!(mark(&s, path, &sch), Some(Mark::Current));
+}
+
+#[test]
+fn the_version_control_menu_follows_the_git_settings() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.manager.files = Some(Files::load(path));
+    s.manager.shown = true;
+    let sch = path.parent().unwrap().join("pic_programmer.kicad_sch");
+
+    s.vcs.info = Some(Info { git_off: true, ..Info::default() });
+    context_menu(&mut s, &sch, [10.0, 10.0]);
+    assert!(s.palette.menu.is_none(), "enableGit off: a file has no row, and KiCad pops up no empty menu");
+
+    s.vcs.info = Some(Info { integration_disabled: true, ..Info::default() });
+    context_menu(&mut s, &sch, [10.0, 10.0]);
+    let menu = s.palette.menu.as_ref().expect("a file has a menu");
+    let Row::Submenu { rows, .. } = &menu.rows[0] else { panic!("the Version Control submenu") };
+    assert_eq!(
+        labels(rows),
+        [
+            "Add Project to Version Control...",
+            "Configure Default Remote... (off)",
+            "Commit Project... (off)",
+            "Amend Last Commit... (off)",
+            "Push (off)",
+            "Pull (off)",
+            "-",
+            "Commit File... (off)",
+            "-",
+            "Other... (off)",
+            "-",
+            "Enable Git Integration",
+        ],
+        "with the integration disabled KiCad has no repository, and only the switch is on besides the first row"
+    );
 }

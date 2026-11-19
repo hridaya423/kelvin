@@ -140,6 +140,63 @@ fn a_custom_width_applies_to_the_route() {
 }
 
 #[test]
+fn a_mode_change_applies_to_the_route_in_progress() {
+    let mut engine = board("route-mode", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "mode": "shove" }));
+    let set = step(&mut engine, "route.set_mode", json!({ "mode": "mark_obstacles" }));
+    assert!(set.routing);
+    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+    step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+    assert_eq!(tracks(&engine).1, 0);
+    assert!(tracks(&engine).0 > 0);
+}
+
+#[test]
+fn a_dragged_segment_follows_the_pointer_and_commits_on_the_drop() {
+    let mut engine = board("route-drag", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
+    step(&mut engine, "route.fix", json!({ "at": mm(20.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+    step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+    let before: Vec<(Kiid, i32, i32)> = engine
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .filter_map(|track| if let BoardTrack::Track(t) = track { Some((t.uuid, t.start.y, t.end.y)) } else { None })
+        .collect();
+    let horizontal = before.iter().find(|(_, a, b)| a == b).expect("the route has a horizontal segment").0;
+
+    let started = step(&mut engine, "route.drag", json!({ "at": mm(15.0, 10.0), "items": [horizontal.to_string()] }));
+    assert!(started.routing && started.applied.is_none());
+    let moved = step(&mut engine, "route.move", json!({ "at": mm(15.0, 12.0) }));
+    assert!(moved.routing);
+    assert!(!engine.route_preview().expect("a tool").items.is_empty(), "the dragged tracks are previewed");
+    let dropped = step(&mut engine, "route.drag_fix", json!({ "at": mm(15.0, 12.0) }));
+    assert!(!dropped.routing);
+    assert!(dropped.applied.is_some_and(|applied| !applied.diff.removed.is_empty() || !applied.diff.modified.is_empty()));
+
+    let after: Vec<i32> = engine
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .filter_map(|track| if let BoardTrack::Track(t) = track { Some(t.start.y) } else { None })
+        .collect();
+    assert!(after.contains(&12_000_000), "{after:?}");
+    engine.undo().unwrap();
+    let restored: Vec<i32> = engine
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .filter_map(|track| if let BoardTrack::Track(t) = track { Some(t.start.y) } else { None })
+        .collect();
+    assert!(!restored.contains(&12_000_000));
+}
+
+#[test]
 fn route_steps_are_well_formed() {
     let mut names = std::collections::BTreeSet::new();
     for def in ROUTE_STEPS {
@@ -147,4 +204,28 @@ fn route_steps_are_well_formed() {
         assert!(find_command(def.name).is_none() && find_query(def.name).is_none(), "{} is also a command or query", def.name);
         assert!(names.insert(def.name), "{} twice", def.name);
     }
+}
+
+#[test]
+fn the_preview_holds_the_head_and_its_via_and_ends_with_the_route() {
+    use crate::router::pns_kicad_iface::PreviewShape;
+
+    let mut engine = board("route-preview", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_BACK)));
+    assert!(engine.route_preview().is_none(), "no tool before the first step");
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
+    let preview = engine.route_preview().expect("the tool exists");
+    let head: Vec<_> = preview.items.iter().filter(|item| item.head).collect();
+    assert!(!head.is_empty() && head.iter().all(|item| matches!(item.shape, PreviewShape::Chain { .. })), "{preview:?}");
+    let PreviewShape::Chain { points, width } = &head[0].shape else { unreachable!() };
+    assert_eq!(points.first().map(|p| (p.x, p.y)), Some((10_000_000, 10_000_000)));
+    assert_eq!(points.last().map(|p| (p.x, p.y)), Some((20_000_000, 10_000_000)));
+    assert!(*width > 0 && head[0].clearance > 0, "the head shows its width and its clearance");
+
+    step(&mut engine, "route.place_via", json!({}));
+    let preview = engine.route_preview().expect("the tool exists");
+    assert!(preview.items.iter().any(|item| item.head && matches!(item.shape, PreviewShape::Via { .. })), "{preview:?}");
+
+    step(&mut engine, "route.cancel", json!({}));
+    assert!(engine.route_preview().is_none_or(|preview| preview.items.is_empty()));
 }

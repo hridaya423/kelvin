@@ -85,11 +85,50 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         ],
         kicad_actions: &[
             "pcbnew.InteractiveRouter.SingleTrack",
+        ],
+        run: start,
+    },
+    StepDef {
+        name: "route.set_mode",
+        title: "Router mode",
+        description: "Sets the router mode, as the mode actions of the routing tool do. A route in progress takes it at once; \
+                      the next route starts in it.",
+        args: &[ArgDef::new("mode", ArgKind::Text, "The router mode.").required().values(&["walkaround", "shove", "mark_obstacles"])],
+        kicad_actions: &[
             "pcbnew.InteractiveRouter.WalkaroundMode",
             "pcbnew.InteractiveRouter.ShoveMode",
             "pcbnew.InteractiveRouter.HighlightMode",
+            "pcbnew.InteractiveRouter.CycleRouterMode",
         ],
-        run: start,
+        run: |tool, _, args| {
+            tool.set_mode(mode(args.text("mode")));
+            Ok(None)
+        },
+    },
+    StepDef {
+        name: "route.drag",
+        title: "Drag tracks",
+        description: "Starts dragging the track segments, arcs and vias `items`, as the drag of a track does: the router                       starts at the point of them nearest `at`. The steps route.move, route.drag_fix and route.cancel                       take the drag on.",
+        args: &[
+            AT,
+            ArgDef::new("items", ArgKind::Ids, "The ids of the tracks and vias to drag.").required(),
+            ArgDef::new("layer", ArgKind::Text, "The active copper layer, such as F.Cu.").default("\"F.Cu\""),
+            ArgDef::new("free_angle", ArgKind::Bool, "Drag a joint with no limit on the angle of the tracks it joins.").default("false"),
+            ArgDef::new("mode", ArgKind::Text, "The router mode.").default("\"walkaround\"").values(&["walkaround", "shove", "mark_obstacles"]),
+        ],
+        kicad_actions: &["pcbnew.InteractiveRouter.InlineDrag", "pcbnew.InteractiveRouter.Drag45Degree", "pcbnew.InteractiveRouter.DragFreeAngle"],
+        run: drag,
+    },
+    StepDef {
+        name: "route.drag_fix",
+        title: "Drop the dragged tracks",
+        description: "Ends the drag at `at` and commits it, as the release of the mouse button does. A drag that breaks                       the design rules is refused, unless `commit_anyway` is set, as with Ctrl and a click.",
+        args: &[AT, ArgDef::new("commit_anyway", ArgKind::Bool, "Commit although the tracks violate the rules.").default("false")],
+        kicad_actions: &[],
+        run: |tool, _, args| {
+            let fixed = tool.fix_drag(point(args, "at")?, args.bool("commit_anyway"));
+            Ok((!fixed).then(|| "The dragged tracks violate the design rules.".to_string()))
+        },
     },
     StepDef {
         name: "route.move",
@@ -289,6 +328,18 @@ fn start(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<Str
         tool.change_sizes(|choice| choice.use_custom_sizes(width, via_diameter, via_drill));
     }
     Ok(None)
+}
+
+fn drag(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {
+    let at = point(args, "at")?;
+    let layer = copper_layer(board, args.text("layer"))?;
+    let items = args.ids("items");
+    if tool.routing_in_progress() {
+        return Err(CommandError::Refused("a route is in progress; fix, finish or cancel it first".to_string()));
+    }
+    tool.set_mode(mode(args.text("mode")));
+    tool.set_active_layer(layer);
+    tool.start_drag(at, &items, args.bool("free_angle")).map(|()| None).map_err(refusal)
 }
 
 fn place_via(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {

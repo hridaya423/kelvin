@@ -171,10 +171,15 @@ fn annotate_clears_and_annotates_in_one_open_dialog_and_keeps_its_options_where_
     assert!(page.is_string());
     choose(&mut s, "scope", "all");
 
+    assert!(s.palette.form.as_ref().unwrap().messages.is_empty());
     (ANNOTATE.buttons[0].press)(&mut s);
     assert!(s.palette.form.is_some() && s.ui.palette_open, "Clear Annotation leaves the dialog open");
     assert!(annotation_errors(&s, "unannotated") > 0);
+    let cleared = s.palette.form.as_ref().unwrap().messages.len();
+    assert!(cleared > 0, "Clear Annotation reports each symbol that it clears");
     form::apply(&mut s);
+    let messages = &s.palette.form.as_ref().unwrap().messages;
+    assert_eq!(messages.last().map(|(_, text)| text.as_str()), Some("Annotation complete."), "Annotate replaces the messages with its own");
     assert!(s.palette.form.is_some() && s.ui.palette_open, "Annotate leaves the dialog open");
     assert_eq!(annotation_errors(&s, "unannotated"), 0);
     assert!(footer(&s).ends_with("changed"), "the dialog checks its values again");

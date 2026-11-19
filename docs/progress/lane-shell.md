@@ -6,6 +6,12 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-19 22:25, Annotate messages panel and the true count
+
+- Model `claude-sonnet-5-5`. Details: `docs/progress/dialogs-sch.md`, "Annotate: the Annotation Messages panel and the true count". Older open items "Annotation Messages panel" and "annotate preview true count" are done.
+- Gates: `cargo test -j 4 --release -p kelvin-app`: 123 passed, 0 failed. `cargo check --all-targets`: no warnings. Snapshots judged in `D:/kelvin/snaps/annotate/`.
+- Engine edit, smallest: `Engine::preview_batch_output` in `core/mod.rs`.
+
 ### 2026-11-19 22:10, the orchestrator's five faults of 21:48, and single Replace
 
 - Model `claude-sonnet-5-5`, `dev-next` merged (no conflict). Disk: after the first full build on the new `dev-next`, I deleted from `target-shell/release/deps` and `examples` the `.exe`, `.pdb`, `kelvin` and `xtask` files older than 21:15 (152 files, 1.4 GB); C: has 53 GB free. Rule 19: my five file-writing tests take `<name>-<pid>` folders and delete them before use.

@@ -75,6 +75,8 @@ impl Form {
             ids: Vec::new(),
             document: None,
             page: super::form::sheet_of(s).1,
+            messages: Vec::new(),
+            changed: None,
             export: Some(Export { spec, path: TextEdit::new(&output), replace: false, notice }),
         };
         for (name, value) in spec.initial {

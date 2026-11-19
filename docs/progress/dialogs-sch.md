@@ -134,3 +134,9 @@ Result (20:14):
 ### Find and Replace: single Replace (2026-11-19, 22:05)
 
 - The dialog has a Replace button (`OnReplace`) and the action `common.Interactive.replaceAndFindNext` (palette, no default key): the match that Find selected is replaced through `schematic.replace` while it still matches, one history step; then Find Next runs from the nearest earlier match that is still in the list, so the matches after the replaced one are not skipped. With no current match nothing happens, as in KiCad. Test `replace_changes_the_current_match_then_finds_the_next_one`.
+
+### Annotate: the Annotation Messages panel and the true count (2026-11-19, 22:25)
+
+- The dialog has the panel of `m_MessageWindow` ("Annotation Messages:", 120 px, scrolls): Annotate and Clear Annotation clear it and fill it with the messages that the command returns (errors red, warnings amber); before the first run a hint says what it is for. `Dialog.report` names the panel; `Form.messages` holds the lines; `State.last_output` keeps the answer of the last `engine_apply`.
+- The footer count of a dialog whose command counts its changes (`changed` in the answer) reads that count: "124 symbols changed", "No reference changes." The diff holds every symbol that KiCad's commit records (the history step keeps its size). `Engine::preview_batch_output` returns the answer with the diff.
+- Test `annotate_clears_and_annotates_in_one_open_dialog_and_keeps_its_options_where_kicad_does` checks the messages. Snapshots judged: `D:/kelvin/snaps/annotate/m-annotate.png`, `m-annotate-cleared.png`, `m-annotate-messages.png`, `n-annotate.png`; no fault found beyond the count, which the second set shows corrected.

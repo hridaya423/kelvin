@@ -202,6 +202,8 @@ pub struct State {
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
     pub fields_table: Option<crate::fields_table::FieldsTable>,
     pub find: crate::dialogs::sch::find::Tool,
+    /// The answer of the last call that `engine_apply` ran: what a command returns besides its changes.
+    pub last_output: serde_json::Value,
     pub vcs: crate::vcs::Vcs,
 }
 
@@ -326,6 +328,7 @@ impl State {
             rule_editor: None,
             fields_table: None,
             find: crate::dialogs::sch::find::Tool::default(),
+            last_output: serde_json::Value::Null,
             vcs: crate::vcs::Vcs::default(),
         }
     }
@@ -669,8 +672,12 @@ impl State {
     pub(crate) fn engine_apply(&mut self, call: Call) -> Result<Option<(String, usize)>, String> {
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
         match engine.apply_batch(&[call]) {
-            Ok(applied) if applied.diff.is_empty() => Ok(None),
+            Ok(applied) if applied.diff.is_empty() => {
+                self.last_output = applied.output.first().cloned().unwrap_or_default();
+                Ok(None)
+            }
             Ok(applied) => {
+                self.last_output = applied.output.first().cloned().unwrap_or_default();
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 let board = self.touches_board(&applied.diff);
                 self.refresh(board);
@@ -1252,6 +1259,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
     ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
+    ("annotate-messages", |s| {
+        sch_dialog_scene(s, Action::Annotate, &[], &[]);
+        palette::form::apply(s);
+    }),
+    ("annotate-cleared", |s| {
+        sch_dialog_scene(s, Action::Annotate, &[], &[]);
+        (crate::dialogs::sch::ANNOTATE.buttons[0].press)(s);
+    }),
     ("annotate-reset", |s| sch_dialog_scene(s, Action::Annotate, &[], &["options", "order"])),
     ("annotate-error", |s| sch_dialog_scene(s, Action::Annotate, &[("start_number", "ten")], &[])),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),

@@ -51,6 +51,8 @@ pub struct Button {
 
 /// A KiCad dialog that sets the arguments of one engine command.
 pub struct Dialog {
+    /// The title of the panel for the messages that the command returns, as KiCad's Annotate has; empty for none.
+    pub report: &'static str,
     pub title: &'static str,
     pub command: &'static str,
     pub controls: &'static [Control],

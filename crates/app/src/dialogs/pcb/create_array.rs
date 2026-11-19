@@ -54,6 +54,7 @@ static CONTROLS: [Control; 20] = [
 ];
 
 pub static CREATE_ARRAY: Dialog = Dialog {
+    report: "",
     title: "Create Array",
     command: "board_item.create_array",
     controls: &CONTROLS,

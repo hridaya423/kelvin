@@ -529,7 +529,13 @@ pub fn status(s: &State) -> El {
         .items_center()
         .fill(c.substrate)
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-        .child(row().gap(20.0).items_center().child(live("Zoom", "00000%", &s.zoom)).child(text("X 00000.000  Y 00000.000  mm").live_text(&s.cursor).font(ty::FIGURE).color(c.ink)))
+        .child(
+            row().gap(20.0)
+                .items_center()
+                .child(live("Zoom", "00000%", &s.zoom))
+                .child(text("X 00000.000  Y 00000.000  mm").live_text(&s.cursor).font(ty::FIGURE).color(c.ink))
+                .child(row().gap(6.0).items_center().child(text("Grid").font(ty::LABEL).color(c.ink_muted)).child(text(super::tools::grid_label(s)).font(ty::FIGURE).color(c.ink))),
+        )
         .child(spacer())
         .child(
             row().gap(20.0)

@@ -3,6 +3,8 @@
 
 mod panel;
 mod scene;
+mod strip;
+mod tools;
 mod tree;
 
 use std::path::{Path, PathBuf};
@@ -10,7 +12,7 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::core::{Call, CommandError, Engine};
 use kelvin_engine::geom::V2;
 use kelvin_render::sch::DsHandle;
-use rune::{Cx, Drag, El, KeyEvent, Phase, TextEdit, Tx, el};
+use rune::{Cx, Drag, El, KeyEvent, Phase, TextEdit, Tx, el, row};
 use serde_json::{Value, json};
 
 use super::keymap::Scope;
@@ -42,6 +44,7 @@ pub struct Editor {
     /// The view of the texts: as written with their tokens, or expanded with the preview data.
     pub edit_mode: bool,
     pub append_path: TextEdit,
+    pub tools: tools::Tools,
 }
 
 /// Opens the file in the shell: the engine holds the drawing sheet document, and the scene shows it.
@@ -64,6 +67,7 @@ pub fn open(s: &mut State, path: &Path) -> Result<(), String> {
         laid_out: false,
         edit_mode: false,
         append_path: TextEdit::new(""),
+        tools: tools::Tools::new(),
     });
     s.opening = Opening::Ready;
     rebuild(s);
@@ -101,6 +105,7 @@ fn rebuild(s: &mut State) {
     ed.handles = built.handles;
     ed.page = built.page_size;
     ed.selected.retain(|&i| i < count);
+    ed.tools.reset_scene(built.layers);
     refresh_panels(s);
 }
 
@@ -124,6 +129,7 @@ fn refresh_panels(s: &mut State) {
     ed.rows[Tab::Page as usize].sync(None, preview);
     ed.failure = None;
     ed.open_choice = None;
+    ed.tools.dirty = true;
     scene::emphasize(s);
 }
 
@@ -252,15 +258,26 @@ fn zoom_selection(s: &mut State) {
 /// The actions that the editor handles; false lets the shell handle the rest.
 pub fn run(s: &mut State, action: Action) -> bool {
     match action {
+        Action::Undo if tools::undo_pending(s) => {}
         Action::Undo => history(s, false),
-        Action::Redo => history(s, true),
+        Action::Redo => {
+            tools::stop(s);
+            history(s, true);
+        }
         Action::Save => save(s),
-        Action::Delete => delete_selection(s),
+        Action::Delete => {
+            tools::stop(s);
+            delete_selection(s);
+        }
         Action::SelectAll => {
             let count = engine(s).design().drawing_sheet_doc().state.sheet.items.len();
             select(s, (0..count).collect());
         }
+        Action::ClearSelection if tools::cancel(s) => {}
         Action::ClearSelection => select(s, Vec::new()),
+        Action::GridNext | Action::GridPrev => tools::step_grid(s, action == Action::GridNext),
+        Action::DsMove => tools::start_move(s),
+        _ if tools::Kind::of(action).is_some() => tools::start(s, tools::Kind::of(action).expect("the guard found the kind")),
         Action::ZoomFit => fit(s, true),
         Action::ZoomSelection => zoom_selection(s),
         Action::CycleLayerColors => {
@@ -385,6 +402,7 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     auto_layout(s);
     let blurred = panel::commit_blurred(s);
+    let tracked = tools::track(s);
     let canvas = &s.canvases[SHEET];
     let cursor = match s.ui.pointer {
         Some(p) => {
@@ -397,7 +415,7 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     let one_to_one = 96.0 / 25.4e6 * 100.0;
     let zoom = format!("{:.0}%", canvas.points_per_nm / one_to_one * 100.0);
     s.zoom.set(zoom);
-    blurred || before != s.ui.toasts.len()
+    blurred || tracked || before != s.ui.toasts.len()
 }
 
 fn world(s: &State, point: [f32; 2]) -> V2 {
@@ -430,6 +448,9 @@ fn items_in(s: &State, a: [f32; 2], b: [f32; 2], touching: bool) -> Vec<usize> {
 }
 
 fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
+    if tools::primary(s, d, tx) {
+        return;
+    }
     match d.phase {
         Phase::Down => {
             s.ui.marquee = None;
@@ -484,7 +505,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H))
         .fill(s.theme.c.ground)
         .clip_rounded(0.0)
-        .child(scene::stage(primary))
+        .child(scene::stage(primary, tools::cursor(s)))
         .children(s.ui.marquee.map(|m| marquee(s, m)));
     let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).child(area);
     if s.ui.panels {
@@ -492,6 +513,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root
             .child(panel::identity(s).pin(Some(e), Some(e), None, None))
             .child(panel::search_trigger(s).pin(None, Some(e), Some(e), None))
+            .child(row().key("ds-tools-row").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(strip::view(s)))
             .children(tree::view(s, room).map(|t| t.pin(Some(e), Some(below_top), None, None)))
             .children(panel::view(s, room - toasts::LANE).map(|p| p.pin(None, Some(below_top), Some(e), None)));
     }

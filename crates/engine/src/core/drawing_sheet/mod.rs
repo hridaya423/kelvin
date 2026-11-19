@@ -17,7 +17,7 @@ use super::design::{Design, DsState};
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
-pub use geometry::{Corners, WS_UNITS_TO_IU, end_pos, start_pos, start_pos_iu};
+pub use geometry::{Corners, WS_UNITS_TO_IU, end_pos, move_end_point_to, move_start_point_to, move_to_iu, quantize, start_pos, start_pos_iu};
 pub use properties::class_name;
 
 const KINDS: &[&str] = &["line", "rectangle", "text", "bitmap"];
@@ -231,13 +231,14 @@ fn item_index(args: &Args, state: &DsState) -> Result<usize, CommandError> {
         .ok_or_else(|| CommandError::argument("index", format!("the sheet has {} items; {index} is not the position of one", state.sheet.items.len())))
 }
 
-fn new_item(args: &Args) -> Result<DsItem, CommandError> {
-    Ok(match args.text("kind") {
+/// `PL_EDITOR_FRAME::CreateDrawingSheetItem`: a new item of `kind`, as `ds_item.add` makes it.
+pub fn new_item(kind: &str, text: Option<&str>, file: Option<&str>) -> Result<DsItem, CommandError> {
+    Ok(match kind {
         "line" => DsItem::new(DsItemKind::Segment),
         "rectangle" => DsItem::new(DsItemKind::Rect),
-        "text" => DsItem::new(DsItemKind::Text(DsText::new(args.opt_text("text").unwrap_or("Text").to_string()))),
+        "text" => DsItem::new(DsItemKind::Text(DsText::new(text.unwrap_or("Text").to_string()))),
         _ => {
-            let file = args.opt_text("file").ok_or_else(|| CommandError::argument("file", "a bitmap needs a PNG file".to_string()))?;
+            let file = file.ok_or_else(|| CommandError::argument("file", "a bitmap needs a PNG file".to_string()))?;
             let image = std::fs::read(file).map_err(|error| CommandError::argument("file", format!("{file}: {error}")))?;
             if PngHeader::read(&image).is_none() {
                 return Err(CommandError::argument("file", format!("{file} is not a PNG file")));
@@ -249,7 +250,7 @@ fn new_item(args: &Args) -> Result<DsItem, CommandError> {
 
 fn item_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     require_open(commit)?;
-    let mut item = new_item(args)?;
+    let mut item = new_item(args.text("kind"), args.opt_text("text"), args.opt_text("file"))?;
     let at = Xy { x: millimetres("x", args.json("x"))?, y: millimetres("y", args.json("y"))? };
     let end = match (optional_millimetres(args, "end_x")?, optional_millimetres(args, "end_y")?) {
         (None, None) => None,

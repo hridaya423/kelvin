@@ -39,7 +39,12 @@ pub struct DrawingSheetScene {
     pub scene: Scene,
     pub handles: Vec<DsHandle>,
     pub page_size: V2,
+    pub layers: DsLayers,
 }
+
+/// The scene layers of a drawing sheet scene, one per colour, so that items added later share them.
+#[derive(Default)]
+pub struct DsLayers(HashMap<([u32; 4], bool), LayerId>);
 
 /// The scene of `items`, which `build_draw_items` made for a page of `page_size` internal units.
 pub fn build_drawing_sheet_scene(items: &[DrawItem], sheet: &DrawingSheet, look: &DsLook, page_size: V2) -> DrawingSheetScene {
@@ -52,16 +57,28 @@ pub fn build_drawing_sheet_scene(items: &[DrawItem], sheet: &DrawingSheet, look:
         gal.line_width = PAGE_LIMITS_WIDTH;
         gal.draw_rectangle(V2D::new(0.0, 0.0), V2D::new(f64::from(page_size.x), f64::from(page_size.y)));
     }
+    let mut scene = Scene::new([look.background.r as f32, look.background.g as f32, look.background.b as f32]);
+    let mut layers = DsLayers::default();
+    insert_prims(&mut scene, &mut layers, &prims, &[]);
+    let handles = insert_drawing_sheet_items(&mut scene, &mut layers, items, sheet, look);
+    DrawingSheetScene { scene, handles, page_size, layers }
+}
+
+/// Adds `items`, which `build_draw_items` made from `sheet`, to a scene of `build_drawing_sheet_scene`.
+pub fn insert_drawing_sheet_items(scene: &mut Scene, layers: &mut DsLayers, items: &[DrawItem], sheet: &DrawingSheet, look: &DsLook) -> Vec<DsHandle> {
+    let mut prims: Vec<Prim> = Vec::new();
     for (draw, item) in items.iter().enumerate() {
         draw_item(&mut prims, draw, item, sheet, look);
     }
-    let mut scene = Scene::new([look.background.r as f32, look.background.g as f32, look.background.b as f32]);
-    let mut layers: HashMap<([u32; 4], bool), LayerId> = HashMap::new();
-    let mut handles = Vec::new();
     let peers: Vec<(usize, i32)> = items.iter().map(peer).collect();
-    for prim in &prims {
+    insert_prims(scene, layers, &prims, &peers)
+}
+
+fn insert_prims(scene: &mut Scene, layers: &mut DsLayers, prims: &[Prim], peers: &[(usize, i32)]) -> Vec<DsHandle> {
+    let mut handles = Vec::new();
+    for prim in prims {
         let image = matches!(prim.shape, crate::scene::Shape::Image { .. });
-        let layer = *layers.entry((prim.color.map(f32::to_bits), image)).or_insert_with(|| {
+        let layer = *layers.0.entry((prim.color.map(f32::to_bits), image)).or_insert_with(|| {
             scene.add_layer(LayerStyle { color: [prim.color[0], prim.color[1], prim.color[2]], opacity: prim.color[3], visible: true })
         });
         let handle = scene.insert(layer, &prim.shape);
@@ -70,7 +87,7 @@ pub fn build_drawing_sheet_scene(items: &[DrawItem], sheet: &DrawingSheet, look:
             handles.push(DsHandle { item, index, draw: prim.item, handle });
         }
     }
-    DrawingSheetScene { scene, handles, page_size }
+    handles
 }
 
 fn peer(item: &DrawItem) -> (usize, i32) {

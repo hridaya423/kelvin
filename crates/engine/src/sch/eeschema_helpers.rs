@@ -174,7 +174,7 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// `SCH_SHEET_LIST::UpdateSymbolInstanceData`.
-fn update_symbol_instance_data(schematic: &mut Schematic, instances: &[LegacySymbolInstance]) {
+pub(crate) fn update_symbol_instance_data(schematic: &mut Schematic, instances: &[LegacySymbolInstance]) {
     for sheet in schematic.hierarchy.clone() {
         for item in &mut schematic.screens[sheet.screen].screen.items {
             let SchItem::Symbol(symbol) = item else { continue };

@@ -26,6 +26,7 @@ mod library;
 mod project;
 mod fab;
 mod fab_export;
+mod import_cadstar_sch;
 mod import_eagle;
 mod import_easyeda;
 mod fp_assign;
@@ -134,6 +135,7 @@ fn main() -> ExitCode {
         ["render3d-compare-models", rest @ ..] if rest.len() <= 1 => render3d::compare(true, rest.first().copied()),
         ["render3d-bench", rest @ ..] if rest.len() <= 1 => render3d::bench(rest.first().copied()),
         ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),
+        ["import-cadstar", rest @ ..] => import_cadstar_sch::run(rest),
         ["import-eagle", rest @ ..] => import_eagle::run(rest),
         ["import-easyeda", rest @ ..] => import_easyeda::run(rest),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),

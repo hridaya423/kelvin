@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 qa/tests/spice/test_netlist_exporter_spice.cpp, test_netlist_exporter_spice.h and
 // test_sim_regressions.cpp as a gate, with a corpus comparison of simulation results.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -489,15 +490,54 @@ struct VectorTally {
     identical: usize,
     close: usize,
     converged: usize,
+    unrepeatable: usize,
     different: Vec<String>,
+}
+
+impl VectorTally {
+    fn add(&mut self, other: VectorTally) {
+        self.identical += other.identical;
+        self.close += other.close;
+        self.converged += other.converged;
+        self.unrepeatable += other.unrepeatable;
+        self.different.extend(other.different);
+    }
+}
+
+fn flat(data: &Data) -> Vec<f64> {
+    match data {
+        Data::Real(values) => values.clone(),
+        Data::Complex(values) => values.iter().flat_map(|&(re, im)| [re, im]).collect(),
+    }
+}
+
+/// The vectors of the current plot whose values differ between two runs of one netlist. ngspice-46 seeds a TRNOISE
+/// source from the clock, whatever `setseed` and `.options seed` say, so two runs of KiCad's own netlist differ there.
+fn unrepeatable_vectors(first: &SimResults, second: &SimResults) -> BTreeSet<String> {
+    let (Some(first), Some(second)) = (first.plot(&first.current_plot), second.plot(&second.current_plot)) else {
+        return BTreeSet::new();
+    };
+    first
+        .raw
+        .vectors
+        .iter()
+        .filter(|vector| {
+            second.raw.vectors.iter().find(|other| other.name == vector.name).is_none_or(|other| {
+                let (a, b) = (flat(&vector.data), flat(&other.data));
+                a.len() != b.len() || a.iter().zip(&b).any(|(x, y)| x.to_bits() != y.to_bits())
+            })
+        })
+        .map(|vector| vector.name.clone())
+        .collect()
 }
 
 const NGSPICE_RELTOL: f64 = 1e-3;
 const NGSPICE_ABSTOL: f64 = 1e-12;
 
 /// Every vector of the current plot of two runs, compared by name: bit-identical, within 1e-9 relative, within the
-/// default convergence tolerances of ngspice (`reltol`, `abstol`), or different.
-fn compare_results(kicad: &SimResults, kelvin: &SimResults, tally: &mut VectorTally) -> bool {
+/// default convergence tolerances of ngspice (`reltol`, `abstol`), or different; a vector of `unrepeatable` is counted
+/// apart.
+fn compare_results(kicad: &SimResults, kelvin: &SimResults, unrepeatable: &BTreeSet<String>, tally: &mut VectorTally) -> bool {
     let (Some(expected), Some(actual)) = (kicad.plot(&kicad.current_plot), kelvin.plot(&kelvin.current_plot)) else {
         tally.different.push("no current plot".to_string());
         return false;
@@ -513,14 +553,10 @@ fn compare_results(kicad: &SimResults, kelvin: &SimResults, tally: &mut VectorTa
     }
     for vector in &expected.raw.vectors {
         let other = actual.raw.vectors.iter().find(|v| v.name == vector.name).expect("same names");
-        let flat = |data: &Data| -> Vec<f64> {
-            match data {
-                Data::Real(values) => values.clone(),
-                Data::Complex(values) => values.iter().flat_map(|&(re, im)| [re, im]).collect(),
-            }
-        };
         let (a, b) = (flat(&vector.data), flat(&other.data));
-        if a.len() != b.len() {
+        if unrepeatable.contains(&vector.name) {
+            tally.unrepeatable += 1;
+        } else if a.len() != b.len() {
             tally.different.push(format!("{}: {} points against {}", vector.name, a.len(), b.len()));
             same = false;
         } else if a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()) {
@@ -632,17 +668,27 @@ pub fn compare(args: &[&str]) -> ExitCode {
             Err(error) => frame_failed.push(format!("{name}: {}", error.lines().next().unwrap_or_default())),
         }
         let expected = run_project_netlist(&ngspice, root, &kicad_netlist, compatibility.clone());
-        let actual = run_project_netlist(&ngspice, root, &kelvin_netlist, compatibility);
+        let actual = run_project_netlist(&ngspice, root, &kelvin_netlist, compatibility.clone());
         match (expected, actual) {
             (Ok(expected), Ok(actual)) if expected.plots.is_empty() && actual.plots.is_empty() => both_failed.push(name),
             (Ok(expected), Ok(actual)) => {
-                let before = tally.different.len();
-                if compare_results(&expected, &actual, &mut tally) {
+                let mut project = VectorTally::default();
+                let mut same = compare_results(&expected, &actual, &BTreeSet::new(), &mut project);
+                if !same && let Ok(again) = run_project_netlist(&ngspice, root, &kicad_netlist, compatibility) {
+                    let unrepeatable = unrepeatable_vectors(&expected, &again);
+                    if !unrepeatable.is_empty() {
+                        println!("UNREPEATABLE {name}: {}", unrepeatable.iter().cloned().collect::<Vec<_>>().join(", "));
+                        project = VectorTally::default();
+                        same = compare_results(&expected, &actual, &unrepeatable, &mut project);
+                    }
+                }
+                if same {
                     same_runs += 1;
                 } else {
                     different_runs += 1;
-                    println!("DIFF {name}: {}", tally.different[before..].join("; "));
+                    println!("DIFF {name}: {}", project.different.join("; "));
                 }
+                tally.add(project);
             }
             (Err(e), _) | (_, Err(e)) => {
                 different_runs += 1;
@@ -657,12 +703,13 @@ pub fn compare(args: &[&str]) -> ExitCode {
         println!("SIM-FAIL {line}");
     }
     println!(
-        "corpus: {same_runs} projects with equal results ({} vectors identical, {} within 1e-9, {} within ngspice tolerances), \
-         {different_runs} different, {} without a plot from either netlist, {} without a KiCad netlist ({}); simulator on \
+        "corpus: {same_runs} projects with equal results ({} vectors identical, {} within 1e-9, {} within ngspice tolerances, \
+         {} that two runs of KiCad's netlist give differently), {different_runs} different, {} without a plot from either netlist, {} without a KiCad netlist ({}); simulator on \
          the project's workbook: {simulated} ran every tab, {} failed",
         tally.identical,
         tally.close,
         tally.converged,
+        tally.unrepeatable,
         both_failed.len(),
         no_oracle.len(),
         no_oracle.join(", "),

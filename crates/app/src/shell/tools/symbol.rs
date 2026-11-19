@@ -1,4 +1,4 @@
-// The symbol editor's canvas for the tool loop: eeschema/tools/symbol_editor_*.cpp pick draw items of the open symbol;
+// Port of KiCad 10.0.8 eeschema/tools/symbol_editor_*.cpp for the tool loop on the symbol editor's canvas: the tools pick draw items of the open symbol;
 // until the scene has draw items to pick, the selection tool finds none.
 
 use kelvin_engine::geom::V2;

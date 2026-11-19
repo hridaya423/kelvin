@@ -39,7 +39,7 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 - Coordinates are integers in KiCad internal units: 1 nm in board files, 100 nm in schematic and symbol files. Use `geom::V2`.
 - Items are plain structs with public fields. Variants are enums. No trait objects for model items, no `Rc<RefCell<_>>`, no global state.
 - Parse at the boundary into typed values. Internal code receives trusted types.
-- No comments, except the port line, licence text, and a note on behaviour that an external format forces. Names carry the meaning.
+- No comments, except the port line, licence text, and a note on behaviour that an external format forces. Names carry the meaning. This includes doc comments (`///`, `//!`): a function does not name its KiCad source in a comment. The port line and the licence text of a ported library stand at the top of the file, in one run of `//` lines that starts with `// Port of `. A note on forced behaviour starts with `// Forced by <who>: `. `cargo xtask comments` fails on every other comment in Kelvin's own Rust code (`vendor/` is not checked), and `cargo xtask comments strip` removes them. The merge gate runs the check.
 - No abstraction with one implementation. No option that nothing sets. No code for a case that no file or test shows.
 - Errors: return `Result` with a typed error at file and command boundaries. Panic only on a broken internal invariant.
 - New dependency: add it only if the standard library and the present dependencies cannot do the job in a few lines. It must be GPL-3-compatible.

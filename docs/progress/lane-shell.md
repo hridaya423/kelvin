@@ -4,7 +4,7 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 ## State
 
-Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo). ui-layers slice 1b (layer colour edit) is done: the theme gate passes (`docs/progress/ui-layers.md`). The scope in work is setup-panels slice 3 (Schematic Setup): Formatting, Annotation and Field Name Templates are in the app (`docs/progress/setup-panels.md`).
+Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo). ui-layers slice 1b (layer colour edit) is done: the theme gate passes (`docs/progress/ui-layers.md`). The scope in work is setup-panels slice 3 (Schematic Setup): Formatting, Annotation, Field Name Templates, Pin Conflicts Map and Bus Alias Definitions are in the app, with Reset to Defaults (`docs/progress/setup-panels.md`).
 
 | Scope | Branch | Head merged | WIP commit |
 | --- | --- | --- | --- |
@@ -40,6 +40,6 @@ On `f81bc5ea` (dev-next `9685d547` merged): 1,391 passed, 0 failed, 2 ignored (e
 
 ## Next three steps
 
-1. setup-panels slice 3, Pin Conflicts Map (`panel_setup_pinmap`, `11-dialogs.md` line 161): the 11 x 11 lower triangle of `erc.pin_map`, KiCad's `CommentERC_H` and `CommentERC_V` labels, a press cycles OK, warning, error and sets both cells; "Reset to Defaults"; engine command `pin_map.set` on `ErcSettings` (`sch/erc/settings.rs`); the import option "Pin conflict map". Snapshot and judge; set the row.
-2. Bus Alias Definitions (`panel_setup_buses`, line 159), then BOM Presets (`panel_bom_presets`, line 155; stream dialogs-sch, take it only if it falls out of the same page model). Embedded Files waits (zstd, base64, MMH3).
-3. Before the next report: merge `dev-next`, run the full tests, set the ledger rows (rule 14), send the report.
+1. Report slice 3 when `D:/kelvin/shell/test-full.log` ends (full tests on `8d8cd46d`; `dev-next` `8ec3e9ef` is already merged): send scope, numbers, head, remaining.
+2. BOM Presets (`panel_bom_presets`, `11-dialogs.md` line 155, stream dialogs-sch): drafts in the scratchpad (`bom_presets_engine.rs`, `bom_presets_app.rs`); command `bom_presets.set` on the engine's `BomPreset` and `BomFmtPreset` port; the import takes "BOM presets" and "BOM format presets" as two options of one page.
+3. Embedded Files (`panel_embedded_files`, line 200) needs zstd, base64 and MMH3 (zstd-safe is on dev-next); then the remaining slice-2 items (the zone part of Defaults, the profile choice on Net Classes).

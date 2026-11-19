@@ -1,4 +1,4 @@
-// Getters and setters of SCH_BITMAP and PCB_REFERENCE_IMAGE (common/reference_image.cpp, eeschema/sch_bitmap.cpp, pcbnew/pcb_reference_image.cpp).
+// Port of KiCad 10.0.8 common/reference_image.cpp, eeschema/sch_bitmap.cpp, pcbnew/pcb_reference_image.cpp: the getters and setters of SCH_BITMAP and PCB_REFERENCE_IMAGE.
 
 use crate::drawing_sheet::PngHeader;
 use crate::geom::util::ki_round;

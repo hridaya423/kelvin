@@ -1,4 +1,4 @@
-// PNG reading and writing for plotted bitmaps, standing in for wxImage's PNG handler (libpng). The pixels are what
+// Port of wxImage's PNG handler (libpng) for plotted bitmaps, reading and writing. The pixels are what
 // libpng gives and takes; the compressed bytes differ from libpng's.
 
 use super::plotter::PlotImage;

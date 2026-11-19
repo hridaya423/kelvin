@@ -1,4 +1,4 @@
-// Getters and setters of PCB_TABLE, PCB_TABLECELL, SCH_TABLE and SCH_TABLECELL (pcbnew/pcb_table.cpp, pcbnew/pcb_tablecell.cpp, eeschema/sch_table.cpp, eeschema/sch_tablecell.cpp).
+// Port of KiCad 10.0.8 pcbnew/pcb_table.cpp, pcbnew/pcb_tablecell.cpp, eeschema/sch_table.cpp, eeschema/sch_tablecell.cpp: the getters and setters of PCB_TABLE, PCB_TABLECELL, SCH_TABLE and SCH_TABLECELL.
 
 use crate::geom::V2;
 use crate::pcb::shape::{LineStyle as PcbStyle, StrokeColor};

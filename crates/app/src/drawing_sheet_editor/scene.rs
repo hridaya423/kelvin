@@ -1,4 +1,4 @@
-// The scene of the drawing sheet editor: the engine's drawing sheet drawn on its page, and the selection's emphasis.
+// Port of KiCad 10.0.8 pagelayout_editor, the scene of the drawing sheet editor: the engine's drawing sheet drawn on its page, and the selection's emphasis.
 
 use kelvin_engine::drawing_sheet::{Clock, SheetContext, build_draw_items};
 use kelvin_engine::geom::V2;

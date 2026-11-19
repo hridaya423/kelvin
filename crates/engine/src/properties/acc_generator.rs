@@ -1,4 +1,4 @@
-// Getters and setters of PCB_GENERATOR and PCB_TUNING_PATTERN (pcbnew/pcb_generator.cpp, pcbnew/generators/pcb_tuning_pattern.h).
+// Port of KiCad 10.0.8 pcbnew/pcb_generator.cpp, pcbnew/generators/pcb_tuning_pattern.h: the getters and setters of PCB_GENERATOR and PCB_TUNING_PATTERN.
 
 use crate::pcb::generator::{
     DEFAULT_DELAY_TOLERANCE, DEFAULT_LENGTH_TOLERANCE, DELAY_UNCONSTRAINED, Generator, LENGTH_UNCONSTRAINED, MeanderSide, MinOptMax,

@@ -77,7 +77,7 @@ pub fn erc(job: &SchErc, out: &mut Outcome) -> Result<i32, CliError> {
     Ok(if job.rc.exit_code_violations && violations > 0 { ERR_RC_VIOLATIONS } else { EXIT_OK })
 }
 
-// KiCad opens these files with `wxFopen( name, "wt" )`, a text-mode formatter or a text-mode
+// Forced by KiCad: it opens these files with `wxFopen( name, "wt" )`, a text-mode formatter or a text-mode
 // `std::ofstream`, so the C runtime of the Windows build writes CRLF. The XML exporters write
 // through a binary stream.
 fn text_mode(text: String) -> String {

@@ -1,4 +1,4 @@
-// The SetAvailableFunc, SetWriteableFunc, OverrideAvailability and OverrideWriteability predicates of the property registrations, one module per KiCad source file.
+// Port of KiCad 10.0.8, the SetAvailableFunc, SetWriteableFunc, OverrideAvailability and OverrideWriteability predicates of the property registrations, one module per KiCad source file.
 
 use crate::pcb::layer::{B_CU, F_CU, PcbLayerId};
 use crate::pcb::padstack::{DrillShape, Padstack, PadShape, PadstackMode, PostMachiningMode};

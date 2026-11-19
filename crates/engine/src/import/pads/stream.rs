@@ -1,4 +1,4 @@
-// The parts of C++ `std::istringstream`, `std::stoi` and `std::stod` that the PADS parsers rely on.
+// Port of the parts of C++ `std::istringstream`, `std::stoi` and `std::stod` that the PADS parsers rely on.
 
 /// `std::istringstream`: extraction skips white space, a failed extraction sets the fail state, and nothing is
 /// extracted while the fail state is set.

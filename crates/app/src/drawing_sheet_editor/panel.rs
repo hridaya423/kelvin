@@ -1,4 +1,4 @@
-// The properties panel (PROPERTIES_FRAME): the item's rows, the general options, and the page and title block of the
+// Port of KiCad 10.0.8 pagelayout_editor, the properties panel (PROPERTIES_FRAME): the item's rows, the general options, and the page and title block of the
 // preview. Every row is a field of the engine's drawing sheet commands.
 
 use kelvin_engine::core::Engine;

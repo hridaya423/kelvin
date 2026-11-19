@@ -1,4 +1,4 @@
-// Getters and setters of EDA_SHAPE (common/eda_shape.cpp, eeschema/sch_shape.cpp) for board shapes, text boxes, schematic shapes, schematic text boxes and rule areas.
+// Port of KiCad 10.0.8 common/eda_shape.cpp, eeschema/sch_shape.cpp: the getters and setters of EDA_SHAPE for board shapes, text boxes, schematic shapes, schematic text boxes and rule areas.
 
 use crate::geom::V2;
 use crate::pcb::shape::{FillType as PcbFill, LineStyle as PcbStyle, ShapeType, Stroke as PcbStroke, StrokeColor};

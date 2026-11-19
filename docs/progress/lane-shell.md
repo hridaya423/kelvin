@@ -4,7 +4,7 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 ## State
 
-Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo). ui-layers slice 1b (layer colour edit) is done: the theme gate passes (`docs/progress/ui-layers.md`). The scope in work is setup-panels slice 2: Board Editor Layers, Custom Rules, Defaults (text, graphics and dimensions), Physical Stackup, Board Finish, Zone Hatch Offsets and Tuning Profiles are in the app (`docs/progress/setup-panels.md`).
+Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo). ui-layers slice 1b (layer colour edit) is done: the theme gate passes (`docs/progress/ui-layers.md`). The scope in work is setup-panels slice 3 (Schematic Setup): Formatting, Annotation and Field Name Templates are in the app (`docs/progress/setup-panels.md`).
 
 | Scope | Branch | Head merged | WIP commit |
 | --- | --- | --- | --- |
@@ -40,6 +40,6 @@ On `f81bc5ea` (dev-next `9685d547` merged): 1,391 passed, 0 failed, 2 ignored (e
 
 ## Next three steps
 
-1. setup-panels slice 3, Formatting (commit after `59924af5`): read `D:/kelvin/shell/test-engine.log` and `build-app.log`; fix failures; snapshot `schematic-setup-formatting` on pic_programmer and judge it; set the ledger row `panel_setup_formatting` (eeschema, `11-dialogs.md` line 160).
-2. setup-panels slice 3, the import merge for Formatting (KiCad imports only some fields and swaps the radio values), then Annotation, Field Name Templates, BOM presets, Pin Conflicts Map and Buses.
-3. Before each report: merge `dev-next`, run the tests, set the ledger rows (rule 14).
+1. setup-panels slice 3, Pin Conflicts Map (`panel_setup_pinmap`, `11-dialogs.md` line 161): the 11 x 11 lower triangle of `erc.pin_map`, KiCad's `CommentERC_H` and `CommentERC_V` labels, a press cycles OK, warning, error and sets both cells; "Reset to Defaults"; engine command `pin_map.set` on `ErcSettings` (`sch/erc/settings.rs`); the import option "Pin conflict map". Snapshot and judge; set the row.
+2. Bus Alias Definitions (`panel_setup_buses`, line 159), then BOM Presets (`panel_bom_presets`, line 155; stream dialogs-sch, take it only if it falls out of the same page model). Embedded Files waits (zstd, base64, MMH3).
+3. Before the next report: merge `dev-next`, run the full tests, set the ledger rows (rule 14), send the report.

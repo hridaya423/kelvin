@@ -10,7 +10,7 @@ Slice 1 is complete and merged with `dev-next` (merge 66443bb). Slice 2 is in pr
 2026-11-18): teardrops, length-tuning patterns, solder mask and paste, formatting, component classes, Board Editor
 Layers, Physical Stackup, Board Finish, Zone Hatch Offsets, Tuning Profiles, Custom Rules and the text, graphics and
 dimension part of Defaults are in the app. The zone part of Defaults and Embedded Files are not. Slice 3 (Schematic
-Setup pages) is in progress: Formatting is in the app.
+Setup pages) is in progress: Formatting, Annotation and Field Name Templates are in the app.
 
 ### Done
 
@@ -96,7 +96,21 @@ Setup pages) is in progress: Formatting is in the app.
   (`Draft::import`, test `a_formatting_import_takes_kicads_fields_and_swaps_the_format`).
 - Judged: `D:/kelvin/snaps/setup-panels/pic-schematic-setup-formatting.png`. Tests:
   `schematic_formatting_writes_the_drawing_keys_and_the_design_reads_them`, the no-change gate with the page.
-- Next: Annotation, Field Name Templates, BOM Presets, Pin Conflicts Map, Bus Alias Definitions, Embedded Files.
+- Annotation (`schematic_annotation.set`, `core/setup/sch_annotation.rs`; app `setup/sch_annotation.rs`): the unit
+  notation (seven choices, each a pair of `subpart_first_id` and `subpart_id_separator`, read back as
+  `loadEEschemaSettings` maps them), the sort order, the numbering method, the start number and reference reuse. The
+  design takes `reuse_designators` into its reference tracker. Judged:
+  `D:/kelvin/snaps/setup-panels/pic-schematic-setup-annotation.png`. Test:
+  `schematic_annotation_writes_the_unit_notation_pair_and_undo_restores_the_design`.
+- Field Name Templates (`field_name_templates.set`, `core/setup/field_names.rs`; app `setup/field_names.rs`): the
+  project templates with Visible and URL, add ("Untitled Field"), move up, move down and delete on the selected row.
+  The command drops empty names and goes through `AddTemplateFieldName` (a case variant of a mandatory name is refused,
+  a repeated name replaces the earlier one). On OK a name with white space at an end asks "Remove White Space" or "Keep
+  White Space", as `TransferDataFromWindow` does; closing the question keeps the white space (`wxID_CANCEL`). Judged:
+  `pic-schematic-setup-fieldnames.png`, `pic-schematic-setup-fieldnames-space.png`. Tests:
+  `field_name_templates_drop_mandatory_and_empty_names_and_a_repeat_replaces_the_first`,
+  `ok_asks_about_a_template_name_with_white_space_at_an_end`.
+- Next: Pin Conflicts Map, Bus Alias Definitions, BOM Presets, Embedded Files.
 
 ### Remaining
 
@@ -116,8 +130,9 @@ Setup pages) is in progress: Formatting is in the app.
   - Snapshots of the remaining slice-2 pages; the bench again.
 - Slice 1 details: a colour picker for net class colours (the swatch shows the colour), a file browser for the import
   (Rune's file dialog needs the `native-file-dialog` feature, which the app does not enable; the path is typed).
-- Slice 3: schematic setup pages (formatting, field name templates, buses, annotation, pin conflict map, BOM presets),
-  page settings, preferences, paths, library tables.
+- Slice 3: the schematic setup pages Pin Conflicts Map, Bus Alias Definitions, BOM Presets and Embedded Files; page
+  settings, preferences, paths, library tables. A template name that is only white space and is trimmed on OK is
+  dropped by the command; KiCad adds a template with an empty name.
 
 ### Lane base (2026-11-18, lane `shell`)
 
@@ -167,6 +182,8 @@ the tree without a `mod` line: they are slice 2 work, and they are wired in the 
   every copper layer an entry. The page is therefore not in the no-change test; its own test pins the behaviour. The
   app sends the page only when it changed, so an unchanged dialog writes nothing.
 - The import sheet lists KiCad's options in the order of `DIALOG_IMPORT_SETTINGS_BASE`, once each.
+- Annotation: the radio groups have no visible group labels. The section headers Units, Order and Numbering name
+  them, as KiCad's static boxes do.
 - Tuning Profiles removes a grid row with a remove button on the row. KiCad removes the selected row with one button
   under the grid. A calculate error shows under the grid in the page; KiCad shows a message box.
 

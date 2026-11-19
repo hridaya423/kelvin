@@ -878,5 +878,3 @@ fn move_item(item: &mut SchItem, offset: V2) {
         _ => unreachable!("ParseSchematic makes no other item"),
     }
 }
-
-}

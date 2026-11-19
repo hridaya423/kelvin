@@ -9,7 +9,9 @@ use crate::theme::space;
 
 const BUTTON: f32 = 28.0;
 
-const KINDS: [DrawKind; 8] = [
+const KINDS: [DrawKind; 10] = [
+    DrawKind::Symbol,
+    DrawKind::Power,
     DrawKind::Wire,
     DrawKind::Bus,
     DrawKind::Line,
@@ -22,6 +24,8 @@ const KINDS: [DrawKind; 8] = [
 
 fn glyph(kind: DrawKind) -> &'static Icon {
     match kind {
+        DrawKind::Symbol => &icons::SYMBOL,
+        DrawKind::Power => &icons::POWER,
         DrawKind::Wire => &icons::WIRE,
         DrawKind::Bus => &icons::BUS,
         DrawKind::Line => &icons::POLYLINE,

@@ -221,6 +221,14 @@ pub fn start_sheet_draw(s: &mut State, kind: SheetDrawKind) {
     sheet_draw::start(s, kind);
 }
 
+pub fn start_symbol_place(s: &mut State, lib_id: String, power: bool) {
+    sheet_draw::start_placing(s, lib_id, power);
+}
+
+pub fn sheet_draw_scene_cursor(s: &mut State, at: (i32, i32)) {
+    sheet_draw::put_cursor(s, V2::new(at.0, at.1));
+}
+
 pub fn sheet_draw_action(s: &mut State, a: Action) -> bool {
     sheet_draw::action(s, a)
 }

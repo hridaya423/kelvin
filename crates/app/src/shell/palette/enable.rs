@@ -58,7 +58,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::EditLibFpInFpEditor if s.selected_footprint().is_none() => Some("Select a footprint first."),
         Action::PlacePin | Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc | Action::SymbolLines | Action::PlaceText if s.ui.view != View::Symbol => Some("The symbol editor draws this."),
         Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if !matches!(s.ui.view, View::Symbol | View::Schematic) => Some("The schematic and symbol editors do this."),
-        Action::DrawWires | Action::DrawBuses | Action::DrawGraphicLines | Action::PlaceJunction | Action::PlaceNoConnect | Action::PlaceLabel | Action::PlaceGlobalLabel | Action::PlaceHierLabel if s.ui.view != View::Schematic => Some("The schematic editor draws this."),
+        Action::DrawWires | Action::DrawBuses | Action::DrawGraphicLines | Action::PlaceJunction | Action::PlaceNoConnect | Action::PlaceLabel | Action::PlaceGlobalLabel | Action::PlaceHierLabel | Action::PlaceSymbol | Action::PlacePower if s.ui.view != View::Schematic => Some("The schematic editor draws this."),
         Action::SheetUndoSegment | Action::SheetPosture if !super::super::tools::sheet_drawing(s) => Some("Start the wire tool first."),
         Action::PlacePin | Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc | Action::SymbolLines | Action::PlaceText if s.symbol_editor.open.is_none() => Some("Open a symbol first."),
         Action::PlacePin | Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc | Action::SymbolLines | Action::PlaceText if s.symbol_drawing_locked().is_some() => Some("The open symbol derives from another; its drawing is the parent's."),

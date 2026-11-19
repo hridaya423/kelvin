@@ -5,15 +5,20 @@
 // chain, as a double click, Enter and End do. The tool stays after each item; Escape drops the chain, a second Escape
 // leaves the tool.
 
+use std::collections::HashSet;
+
 use kelvin_engine::core::Call;
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::point_types::PT_END;
+use kelvin_engine::kiid::Kiid;
+use kelvin_render::Emphasis;
 use rune::{Drag, El, Key, LineCap, Mods, Phase, Shape, Tx, canvas};
 use serde_json::json;
 
 use super::super::keymap::Action;
 use super::super::palette::form::sheet_of;
-use super::super::{State, View};
+use super::super::{SHEET, State, View};
+use crate::theme::schematic::sheet_colors;
 use super::grid::{self, Anchor};
 use super::{Active, screen, world};
 
@@ -32,6 +37,14 @@ pub enum Kind {
     Label,
     GlobalLabel,
     HierLabel,
+    Symbol,
+    Power,
+}
+
+pub struct Placing {
+    pub lib_id: String,
+    pub angle: i32,
+    pub mirror: &'static str,
 }
 
 impl Kind {
@@ -45,6 +58,8 @@ impl Kind {
             Kind::Label => Action::PlaceLabel,
             Kind::GlobalLabel => Action::PlaceGlobalLabel,
             Kind::HierLabel => Action::PlaceHierLabel,
+            Kind::Symbol => Action::PlaceSymbol,
+            Kind::Power => Action::PlacePower,
         }
     }
 
@@ -79,15 +94,16 @@ pub struct Draw {
     kind: Kind,
     segments: Vec<(V2, V2)>,
     cursor: Option<(V2, bool)>,
+    pub placing: Option<Placing>,
 }
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None }
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None }
     }
 
     pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)) };
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None };
         if let Some(&first) = points.first() {
             draw.click(first);
             for &point in &points[1..] {
@@ -107,14 +123,18 @@ impl Draw {
         !self.segments.is_empty()
     }
 
-    pub fn hint(&self) -> &'static str {
-        match (self.kind, self.drawing()) {
+    pub fn hint(&self) -> String {
+        if let Some(placing) = &self.placing {
+            return format!("click to place {}; R turns it, X and Y mirror it", placing.lib_id);
+        }
+        let hint = match (self.kind, self.drawing()) {
             (Kind::Wire | Kind::Bus | Kind::Line, false) => "click where it starts",
             (Kind::Wire | Kind::Bus | Kind::Line, true) => "click to bend; double-click, Enter or a pin ends it; / turns the corner",
             (Kind::Junction, _) => "click to place a junction",
             (Kind::NoConnect, _) => "click a pin to place a no-connect flag",
             _ => "click where the label goes",
-        }
+        };
+        hint.to_owned()
     }
 
     fn follow(&mut self, at: V2) {
@@ -224,9 +244,14 @@ fn terminal(s: &State, layer: &str, at: V2) -> bool {
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let Some(kind) = draw(s).map(|d| d.kind) else { return false };
     let (at, anchored) = snap(s, kind, point, mods);
+    let mut moved_to = false;
     if let Some(d) = draw(s) {
+        moved_to = d.cursor.map(|(p, _)| p) != Some(at);
         d.cursor = Some((at, anchored));
         d.follow(at);
+    }
+    if moved_to {
+        ghost(s);
     }
     true
 }
@@ -266,6 +291,11 @@ fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
 
 fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     let Some(document) = sheet_of(s).0 else { return };
+    if let Some(call) = place_call(s, at) {
+        s.engine_call(call);
+        ghost(s);
+        return;
+    }
     if let Some(label) = kind.label() {
         s.open_symbol_form("label.add", tx);
         if let Some(form) = s.palette.form.as_mut() {
@@ -276,6 +306,54 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     }
     let command = if kind == Kind::Junction { "junction.add" } else { "no_connect.add" };
     s.engine_call(Call { command: command.into(), args: json!({ "document": document, "at": nm(at) }) });
+}
+
+fn place_call(s: &mut State, at: V2) -> Option<Call> {
+    let document = sheet_of(s).0?;
+    let placing = draw(s)?.placing.as_ref()?;
+    Some(Call {
+        command: "symbol.place".into(),
+        args: json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "angle": placing.angle, "mirror": placing.mirror, "annotate": true }),
+    })
+}
+
+pub fn start_placing(s: &mut State, lib_id: String, power: bool) {
+    if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
+        return;
+    }
+    s.tools.select.cancel();
+    let mut tool = Draw::new(if power { Kind::Power } else { Kind::Symbol });
+    tool.placing = Some(Placing { lib_id, angle: 0, mirror: "none" });
+    if let Some(point) = s.ui.pointer {
+        let at = world(s, point);
+        tool.cursor = Some((at, false));
+    }
+    s.tools.active = Some(Active::SheetDraw(tool));
+    ghost(s);
+}
+
+pub fn put_cursor(s: &mut State, at: V2) {
+    if let Some(d) = draw(s) {
+        d.cursor = Some((at, false));
+    }
+    ghost(s);
+}
+
+fn ghost(s: &mut State) {
+    let Some(cursor) = draw(s).and_then(|d| d.cursor).map(|(at, _)| at) else { return };
+    let Some(call) = place_call(s, cursor) else { return };
+    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
+    let (Some(engine), Some(sheets)) = (s.engine.as_mut(), s.sheets.as_ref()) else { return };
+    let built = engine.preview_batch_with(&[call], |design, diff| {
+        let changed: HashSet<Kiid> = diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect();
+        design.schematic.as_ref().map(|schematic| (sheets.scene_of(schematic, colors, &s.ui.eeschema), changed))
+    });
+    let Ok((_, Some((mut built, changed)))) = built else { return };
+    let marked: Vec<_> = built.items.iter().filter(|item| changed.contains(&item.uuid)).flat_map(|item| item.handles.iter().copied()).collect();
+    for &handle in marked.iter().filter(|h| !built.backgrounds.contains(h)) {
+        built.scene.set_emphasis(handle, Emphasis::Highlight);
+    }
+    s.canvases[SHEET].scene = built.scene;
 }
 
 fn finish(s: &mut State) {
@@ -302,12 +380,29 @@ pub fn on_key(s: &mut State, key: &Key) -> bool {
 pub fn cancel(s: &mut State) {
     match draw(s) {
         Some(d) if d.drawing() => d.segments.clear(),
-        _ => s.tools.active = None,
+        _ => {
+            let placing = draw(s).is_some_and(|d| d.placing.is_some());
+            s.tools.active = None;
+            if placing {
+                s.rebuild_sheet();
+            }
+        }
     }
 }
 
 pub fn action(s: &mut State, a: Action) -> bool {
     let Some(d) = draw(s) else { return false };
+    if let Some(placing) = d.placing.as_mut() {
+        match a {
+            Action::Rotate => placing.angle = (placing.angle + 90) % 360,
+            Action::RotateCw => placing.angle = (placing.angle + 270) % 360,
+            Action::MirrorH => placing.mirror = if placing.mirror == "y" { "none" } else { "y" },
+            Action::MirrorV => placing.mirror = if placing.mirror == "x" { "none" } else { "x" },
+            _ => return false,
+        }
+        ghost(s);
+        return true;
+    }
     match a {
         Action::SheetUndoSegment | Action::Delete if d.drawing() => {
             if !d.undo_last_segment() {
@@ -411,6 +506,34 @@ mod tests {
         assert!(!terminal(&s, "wire", v(90_000, 90_000)) && !terminal(&s, "bus", v(76_200, 76_200)));
         s.history_apply(false).unwrap();
         assert_eq!(items(&s).len(), before);
+    }
+
+    #[test]
+    fn the_chooser_finds_a_symbol_and_the_placement_tool_places_it_turned() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let symbols = |s: &State| items(s).into_iter().filter_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let before = symbols(&s).len();
+        crate::shell::chooser::open(&mut s, false);
+        s.chooser.as_mut().unwrap().filter = rune::TextEdit::new("lm358");
+        let started = std::time::Instant::now();
+        crate::shell::chooser::search_again(&mut s);
+        eprintln!("chooser search: {:?}", started.elapsed());
+        let hit = s.chooser.as_ref().unwrap().hit().cloned().expect("LM358 is in the stock libraries");
+        assert!(hit.name.starts_with("LM358"), "{}", hit.lib_id);
+        crate::shell::chooser::pick(&mut s, None);
+        assert!(s.chooser.is_none());
+        s.run(Action::Rotate);
+        let call = place_call(&mut s, v(50_800, 50_800)).expect("the tool places the picked symbol");
+        s.engine_call(call);
+        let after = symbols(&s);
+        assert_eq!(after.len(), before + 1);
+        let placed = after.iter().find(|symbol| symbol.position == v(50_800, 50_800)).expect("the symbol is at the click");
+        assert_eq!(placed.lib_id.format(), hit.lib_id);
+        assert_ne!(placed.transform, kelvin_engine::sch::symbol::Transform::IDENTITY);
     }
 
     #[test]

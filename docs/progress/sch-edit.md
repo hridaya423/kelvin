@@ -25,6 +25,17 @@ Snapshots judged (`D:/kelvin/symbol-editor/ui/snaps/`): `sheet-tool-wire-start`,
 below the tabs now). Tests: 5 in `sheet_draw` (corner posture, click, posture key, undo segment, one wire command and one
 undo step with a terminal point, rotate and undo on pic_programmer), 2 in `sch_terminal`, the keymap conflict test.
 
+### Place Symbols and Place Power Symbols (2026-11-19 23:10)
+
+`shell/chooser.rs`: the symbol chooser (A, P; P starts with the filter `power `). The filter runs the engine's `library_search` on every edit
+(first search 0.6 s while the libraries load); Up and Down move, Enter or a press picks. The picked symbol becomes the placement tool
+(`Kind::Symbol`, `Kind::Power` in `sheet_draw.rs`): the canvas shows the engine's own preview of `symbol.place` at the snapped cursor
+(the scene of `preview_batch_with`, the changed items highlighted), R and Shift+R turn it, X and Y mirror it, a click places it with
+annotation and the tool stays, Esc leaves and restores the scene. Snapshots judged: `sheet-chooser`, `sheet-chooser-power`,
+`sheet-chooser-empty`, `sheet-chooser-none`, `sheet-tool-symbol`; faults corrected: library column cut ("Amplifier_Operati..."), "1 pins".
+Open: a symbol preview and the footprint, fields and unit choices of KiCad's chooser; recent and favourite symbols; mirror about both axes;
+a larger filter history. Test: `the_chooser_finds_a_symbol_and_the_placement_tool_places_it_turned`.
+
 ## Slice 7 (2026-11-19, lane `schematic`, round 2): annotation records and messages, single replace
 
 The three items of the orchestrator's 06:12 order, from lane shell's Annotate and Find dialogs. Done in slice 7

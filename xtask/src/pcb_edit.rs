@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
@@ -53,6 +53,7 @@ struct Tally {
     equal: usize,
     reload_order: usize,
     reloaded: Vec<String>,
+    mixed: Vec<String>,
     different: Vec<String>,
     unconnected_equal: usize,
     unconnected_different: Vec<String>,
@@ -95,7 +96,23 @@ enum Resaved {
     /// Each case is listed with its first line, to be checked against KiCad's command: one that normalizes would
     /// hide a port difference here.
     Reloaded(String),
+    /// The saved board has a tuning pattern whose track members are on more than one layer. KiCad's loader gives the
+    /// pattern and every member the layer of one track member, the first of an `unordered_set` (`resolveGroups` and
+    /// `PCB_TUNING_PATTERN::SetLayer`), so neither its re-save nor its DRC of the file is deterministic. KiCad's GUI
+    /// cannot make the state: `FilterCollectorForHierarchy` promotes a member to its pattern before an edit.
+    MixedPatternLayers,
     Different(String),
+}
+
+fn mixed_pattern_layers(text: &str) -> bool {
+    let Ok(board) = kelvin_engine::pcb::parse_board(text) else { return false };
+    let layers: HashMap<_, _> = board.tracks.iter().map(|track| (track.uuid(), track.layer())).collect();
+    board.generators.iter().any(|generator| {
+        let mut on: Vec<_> = generator.members.iter().filter_map(|member| layers.get(member).copied()).collect();
+        on.sort();
+        on.dedup();
+        on.len() > 1
+    })
 }
 
 fn sorted_lines(text: &str) -> Vec<&str> {
@@ -134,6 +151,9 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<
     let text = engine.design().render(DocId::Board);
     if let Err(e) = fs::write(board, &text) {
         return (None, Err(e.to_string()));
+    }
+    if mixed_pattern_layers(&text) {
+        return (None, Ok(Resaved::MixedPatternLayers));
     }
     let unconnected = drc.then(|| {
         let json = board.with_extension("drc.json");
@@ -301,6 +321,7 @@ pub fn oracle(args: &[&str]) -> ExitCode {
                 Ok(Resaved::Same) => tally.equal += 1,
                 Ok(Resaved::ReloadOrder) => tally.reload_order += 1,
                 Ok(Resaved::Reloaded(line)) => tally.reloaded.push(format!("{name}: {line}; {sequence:?}")),
+                Ok(Resaved::MixedPatternLayers) => tally.mixed.push(format!("{name}: {sequence:?}")),
                 Ok(Resaved::Different(_)) => {
                     let cause = culprit(&mut engine, &board, &sequence);
                     tally.different.push(format!("{name}: {cause}"));
@@ -316,11 +337,12 @@ pub fn oracle(args: &[&str]) -> ExitCode {
         println!("{relative}: {} sequences so far, {:.0} s", tally.sequences, started.elapsed().as_secs_f64());
     }
     println!(
-        "pcb-edit-oracle: sequences {}, files equal {}, equal after KiCad's reload order {}, equal after a reload {}, different {}; unconnected equal {}, different {}; kicad-cli failures {}; errors {}",
+        "pcb-edit-oracle: sequences {}, files equal {}, equal after KiCad's reload order {}, equal after a reload {}, tuning patterns on mixed layers {}, different {}; unconnected equal {}, different {}; kicad-cli failures {}; errors {}",
         tally.sequences,
         tally.equal,
         tally.reload_order,
         tally.reloaded.len(),
+        tally.mixed.len(),
         tally.different.len(),
         tally.unconnected_equal,
         tally.unconnected_different.len(),
@@ -329,6 +351,9 @@ pub fn oracle(args: &[&str]) -> ExitCode {
     );
     for line in &tally.reloaded {
         println!("RELOADED {line}");
+    }
+    for line in &tally.mixed {
+        println!("MIXED {line}");
     }
     for line in &tally.different {
         println!("DIFF {line}");
@@ -462,9 +487,6 @@ const REASONS: &[(&str, &str)] = &[
     ("pcbnew.InteractiveDrawing.placeImportedGraphics", "the graphics importers (DXF, SVG) are not ported"),
     ("pcbnew.InteractiveDrawing.ddImportGraphics", "the graphics importers (DXF, SVG) are not ported"),
     ("pcbnew.InteractiveEdit.editVertices", "the point editor's vertex dialog; not ported yet"),
-    ("pcbnew.InteractiveEdit.moveCorner", "a corner edit of the point editor; not ported yet"),
-    ("pcbnew.InteractiveEdit.moveMidpoint", "a corner edit of the point editor; not ported yet"),
-    ("pcbnew.PointEditor.", "a corner edit of the point editor; not ported yet"),
     ("common.Control.magneticSnap", "the magnetic snap settings are frame state; board.snap takes them as arguments"),
     ("pcbnew.InspectionTool.InspectClearance", DRC),
     ("pcbnew.InspectionTool.InspectConstraints", DRC),

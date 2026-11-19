@@ -60,7 +60,7 @@ fn label_convert(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let doc = commit.find(id)?;
         let found = match doc {
             DocId::Screen(_) => commit.design().screen(doc).items.iter().find(|item| item.uuid() == id),
-            DocId::Board | DocId::SymbolLib(_) => None,
+            DocId::Board | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
         };
         let Some(SchItem::Label(source)) = found else {
             return Err(CommandError::argument("ids", format!("{id} is not a schematic label")));

@@ -14,6 +14,8 @@ use super::item_polygons::geom_angle;
 use super::layer::*;
 use super::pad::Pad;
 use super::point::Point;
+use super::table::Table;
+use super::target::Target;
 use super::text::{FieldId, Text};
 use super::text_polygons::{attributes, draw_rotation, knockout_text_margin};
 use super::text_vars::shown_text;
@@ -53,26 +55,32 @@ pub fn point_bbox(point: &Point) -> Box2I {
     Box2I::by_center(point.pos, V2L::new(i64::from(point.size), i64::from(point.size)))
 }
 
+/// `PCB_TABLE::GetBoundingBox`.
+pub fn table_bbox(table: &Table, max_error: i32) -> Box2I {
+    let mut bbox = Box2I::default();
+    for cell in &table.cells {
+        bbox.merge(&cell.textbox.shape.bounding_box(max_error));
+    }
+    bbox
+}
+
+/// `PCB_TARGET::GetBoundingBox`.
+pub fn target_bbox(target: &Target) -> Box2I {
+    Box2I::new(target.pos - crate::geom::V2::new(target.size / 2, target.size / 2), V2L::new(i64::from(target.size), i64::from(target.size)))
+}
+
 /// `GetBoundingBox` of a drawing on the board or in `footprint`. `None` for the kinds whose geometry is not ported:
-/// a dimension's lines and arrows, a barcode's symbol, a reference image's pixels.
+/// a dimension's lines and arrows, a reference image's pixels.
 pub fn drawing_bbox(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing) -> Option<Box2I> {
     let max_error = board.design.max_error;
     Some(match drawing {
         Drawing::Shape(shape) => shape.base.bounding_box(max_error),
         Drawing::Text(text) => text_bbox(board, footprint, text),
         Drawing::TextBox(text_box) => text_box.shape.bounding_box(max_error),
-        Drawing::Table(table) => {
-            let mut bbox = Box2I::default();
-            for cell in &table.cells {
-                bbox.merge(&cell.textbox.shape.bounding_box(max_error));
-            }
-            bbox
-        }
-        Drawing::Target(target) => Box2I::new(
-            target.pos - crate::geom::V2::new(target.size / 2, target.size / 2),
-            V2L::new(i64::from(target.size), i64::from(target.size)),
-        ),
-        Drawing::Dimension(_) | Drawing::Barcode(_) | Drawing::ReferenceImage(_) => return None,
+        Drawing::Table(table) => table_bbox(table, max_error),
+        Drawing::Target(target) => target_bbox(target),
+        Drawing::Barcode(barcode) => barcode.bounding_box(board, footprint),
+        Drawing::Dimension(_) | Drawing::ReferenceImage(_) => return None,
     })
 }
 

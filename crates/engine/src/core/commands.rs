@@ -9,12 +9,14 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
+use super::pcb_transform::FlipContext;
 use super::{
-    CommandError, design_block, item_properties, pcb_align, pcb_array, pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit,
-    pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item, pcb_modify_lines, pcb_outset, pcb_pack,
-    pcb_polygon_boolean, pcb_property, pcb_shape_edit, pcb_swap, pcb_text, pcb_track, pcb_via, pcb_zone_create,
-    sch_align, sch_annotate, sch_create, sch_cvpcb, sch_delete, sch_draw, sch_edit, sch_fields, sch_find, sch_item, sch_label,
-    sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol, symbol_edit, variants,
+    CommandError, design_block, item_properties, pcb_align, pcb_array, pcb_corner, pcb_create, pcb_delete, pcb_dimension,
+    pcb_draw, pcb_edit, pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item, pcb_modify_lines, pcb_outset,
+    pcb_pack, pcb_polygon_boolean, pcb_property, pcb_route, pcb_shape_edit, pcb_swap, pcb_text, pcb_track, pcb_via,
+    pcb_zone_create, sch_align, sch_annotate, sch_create, sch_cvpcb, sch_delete, sch_draw, sch_edit, sch_fields,
+    sch_find, sch_item, sch_label, sch_properties, sch_repeat, sch_sheet, sch_swap, sch_symbol, symbol_edit, sync,
+    variants,
 };
 
 pub struct CommandDef {
@@ -124,6 +126,7 @@ pub static COMMANDS: &[CommandDef] = &[
         kicad_actions: &["eeschema.InteractiveEdit.properties", "pcbnew.InteractiveEdit.properties"],
         run: item_set,
     },
+    pcb_route::ROUTE,
     super::sch_drag::ITEM_DRAG,
     super::sch_drag::WIRE_BREAK,
     super::sch_drag::WIRE_SLICE,
@@ -263,6 +266,10 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_edit_attributes::TOGGLE_FOOTPRINT_ATTRIBUTE,
     pcb_shape_edit::HEAL_SHAPES,
     pcb_shape_edit::SIMPLIFY_POLYGONS,
+    pcb_corner::ADD_CORNER,
+    pcb_corner::REMOVE_CORNER,
+    pcb_corner::CHAMFER_CORNER,
+    pcb_corner::MOVE_POINT,
     pcb_modify_lines::FILLET_LINES,
     pcb_modify_lines::CHAMFER_LINES,
     pcb_modify_lines::DOGBONE_CORNERS,
@@ -302,6 +309,35 @@ pub static COMMANDS: &[CommandDef] = &[
         kicad_actions: &["pcbnew.ZoneFiller.zoneFillAll"],
         run: zone_fill,
     },
+    super::pcb_zone_manager::AUTO_ASSIGN_PRIORITIES,
+    super::pcb_swap_nets::SWAP_PAD_NETS,
+    super::pcb_swap_nets::SWAP_GATE_NETS,
+    super::pcb_generators::REGENERATE,
+    sync::UPDATE_FROM_SCHEMATIC,
+    super::footprint_edit::NEW,
+    super::footprint_edit::EDIT,
+    super::footprint_edit::CLOSE,
+    super::footprint_edit::SAVE_AS,
+    super::footprint_edit::RENAME,
+    super::footprint_edit::DUPLICATE,
+    super::footprint_edit::DELETE,
+    super::footprint_edit::PASTE,
+    super::footprint_edit::IMPORT,
+    super::footprint_edit::REVERT,
+    super::footprint_edit::SET_PROPERTIES,
+    super::footprint_edit::ITEM_ADD,
+    super::footprint_edit::ITEM_REPLACE,
+    super::footprint_edit::ITEM_DELETE,
+    super::footprint_edit::ITEM_MOVE,
+    super::footprint_edit::ITEM_ROTATE,
+    super::footprint_edit::ITEM_FLIP,
+    super::footprint_edit::ITEM_MIRROR,
+    super::footprint_edit::ITEM_DUPLICATE,
+    super::footprint_edit::PLACE_PAD,
+    super::footprint_edit::RENUMBER_PADS,
+    super::footprint_edit::COPY_PAD_SETTINGS,
+    super::footprint_edit::APPLY_PAD_SETTINGS,
+    super::footprint_edit::PUSH_PAD_SETTINGS,
     symbol_edit::SYMBOL_LIBRARY_CREATE,
     symbol_edit::LIB_SYMBOL_CREATE,
     symbol_edit::LIB_SYMBOL_DELETE,
@@ -355,6 +391,10 @@ fn parse_text(commit: &Commit, doc: DocId, text: &str) -> Result<ParsedText, Com
         DocId::Board => {
             let (items, nets) = pcb_item::parse_text(commit.design().pcb(), text).map_err(CommandError::Text)?;
             Ok(ParsedText { items: items.into_iter().map(Item::Board).collect(), lib_symbols: BTreeMap::new(), nets: Some(nets) })
+        }
+        DocId::Footprint(_) => {
+            let footprint = super::footprint_edit::parse_footprint_text(text)?;
+            Ok(ParsedText { items: vec![Item::Board(pcb_item::BoardItem::Footprint(footprint))], lib_symbols: BTreeMap::new(), nets: None })
         }
         DocId::SymbolLib(_) => unreachable!("a symbol library is not a document that a name gives"),
     }
@@ -448,7 +488,15 @@ fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 fn item_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
+    if pcb_property::is_board_child(commit.design(), id) {
+        let context = FlipContext::new(commit.design().pcb());
+        return pcb_property::set_property(commit, &context, id, args.text("property"), args.json("value"));
+    }
     let doc = commit.find(id)?;
+    if doc == DocId::Board && pcb_property::completes(commit.design(), id, args.text("property")) {
+        let context = FlipContext::new(commit.design().pcb());
+        return pcb_property::set_property(commit, &context, id, args.text("property"), args.json("value"));
+    }
     let slot = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
     let mut item = commit.design().get(doc, slot);
     item_properties::set_property(commit.design(), doc, &mut item, args.text("property"), args.json("value"))?;
@@ -463,11 +511,16 @@ fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
     let mut filled = board.clone();
     crate::pcb::zone_fill::fill_board_zones(&mut filled, path);
     let mut changes: Vec<(Kiid, BoardItem)> = Vec::new();
-    for (old, new) in board.zones.iter().zip(&filled.zones) {
+    let old_pours = board.zones.iter().filter(|zone| !zone.is_teardrop_area());
+    let new_pours = filled.zones.iter().filter(|zone| !zone.is_teardrop_area());
+    for (old, new) in old_pours.zip(new_pours) {
         if old != new {
             changes.push((new.uuid, BoardItem::Zone(new.clone())));
         }
     }
+    let stale_teardrops: Vec<Kiid> = board.zones.iter().filter(|zone| zone.is_teardrop_area()).map(|zone| zone.uuid).collect();
+    let new_teardrops: Vec<BoardItem> =
+        filled.zones.iter().filter(|zone| zone.is_teardrop_area()).map(|zone| BoardItem::Zone(zone.clone())).collect();
     for (old, new) in board.tracks.iter().zip(&filled.tracks) {
         if let (BoardTrack::Via(_), BoardTrack::Via(via)) = (old, new)
             && old != new
@@ -482,6 +535,12 @@ fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
     }
     for (id, item) in changes {
         commit.modify(DocId::Board, id, |slot| *slot = Item::Board(item))?;
+    }
+    for id in stale_teardrops {
+        commit.remove(DocId::Board, id)?;
+    }
+    for item in new_teardrops {
+        commit.add(DocId::Board, Item::Board(item))?;
     }
     Ok(())
 }

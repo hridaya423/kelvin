@@ -5,7 +5,7 @@ use kelvin_engine::core::{ArgDef, Call, CommandDef, CommandError, Diff, DocId, E
 use kelvin_engine::libeval::numeric::NumericEvaluator;
 use kelvin_engine::libeval::units::EdaUnits;
 use rune::{Color, Cursor, El, Key, TextEdit, col, edit_access, el, row, spacer, text, text_input};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::form_export;
 use super::super::chrome::caps;
@@ -75,6 +75,13 @@ impl Export {
     }
 }
 
+/// The choices of one argument of a job, and the one that is chosen first. An argument without a choice leaves the form.
+pub struct JobOption {
+    pub arg: &'static str,
+    pub values: Vec<String>,
+    pub chosen: Option<usize>,
+}
+
 /// An export that is an engine job and not a query: the arguments carry the job's parameter names.
 pub struct JobSpec {
     pub title: &'static str,
@@ -93,6 +100,8 @@ pub struct JobSpec {
     pub opens: bool,
     /// The output is one file, not a directory.
     pub file: bool,
+    /// Arguments whose choices the project or the installation sets, as `options` lists them.
+    pub options: fn(&Engine) -> Vec<JobOption>,
     /// What the button and the footer call the action, and what the output field shows when it is empty.
     pub verb: &'static str,
     pub placeholder: &'static str,
@@ -133,6 +142,12 @@ impl Field {
             Input::Text(TextEdit::new(""))
         };
         field
+    }
+
+    /// The choices of an argument that the installation or the project sets.
+    pub(super) fn set_choices(&mut self, values: &[String], chosen: Option<usize>) {
+        self.schema = json!({ "type": "string", "enum": values });
+        self.input = Input::Choice(chosen);
     }
 
     fn kind(&self) -> Option<&str> {
@@ -723,10 +738,10 @@ fn field_view(form: &Form, index: usize, c: &Colors) -> El {
         .child(text(field.label).font(ty::LABEL_STRONG).color(c.ink))
         .children(field.def.required.then(|| text("required").font(ty::LABEL).color(c.ink_muted)));
     let note = match &field.error {
-        Some(error) => text(error.clone()).font(ty::LABEL).color(c.error).wrap(),
-        None => text(field.note(form.units)).font(ty::LABEL).color(c.ink_muted).wrap(),
+        Some(error) => Some(text(error.clone()).font(ty::LABEL).color(c.error).wrap()),
+        None => Some(field.note(form.units)).filter(|note| !note.is_empty()).map(|note| text(note).font(ty::LABEL).color(c.ink_muted).wrap()),
     };
-    col().key(format!("field-{}", field.def.name)).gap(6.0).w_full().child(head).child(control).child(note)
+    col().key(format!("field-{}", field.def.name)).gap(6.0).w_full().child(head).child(control).children(note)
 }
 
 /// A control of a KiCad dialog: its label beside it with KiCad's tooltip, the error under it.
@@ -772,7 +787,14 @@ fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
 fn footer(form: &Form, c: &Colors) -> El {
     let (words, color) = match &form.outcome {
         Outcome::Missing(names) if names.is_empty() => (String::new(), c.ink_muted),
-        Outcome::Missing(names) => (format!("Fill {} to {}.", names.join(", "), form.export.as_ref().map_or("preview".to_owned(), |export| export.verb().to_lowercase())), c.ink_muted),
+        Outcome::Missing(names) => (
+            match (&form.export, names.as_slice()) {
+                (Some(_), [one]) => format!("Enter the {}.", one.to_lowercase()),
+                (Some(export), _) => format!("Fill {} to {}.", names.join(", "), export.verb().to_lowercase()),
+                (None, _) => format!("Fill {} to preview.", names.join(", ")),
+            },
+            c.ink_muted,
+        ),
         Outcome::Preview(diff) => (summary(diff), c.ink),
         Outcome::Ready(words) => (words.clone(), c.ink),
         Outcome::Invalid => ("Correct the marked field.".into(), c.error),

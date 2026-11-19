@@ -4,28 +4,31 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::{ArgDef, ArgKind, DocId, Engine};
 use kelvin_engine::jobs::{ExportSchPlot, SchPlotFormat};
+use kelvin_engine::project::{env_vars::stock_data_dir, user_settings_dir};
 use kelvin_engine::sch::plot::job::run_export;
+use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
+use kelvin_engine::settings::settings_manager::SettingsManager;
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobSpec};
+use super::palette::form::{ExportSpec, Form, JobOption, JobSpec};
 use super::{State, View};
 
 /// The schematic's units are 100 nm: the dialog's minimum line width is in mm and the job's in these.
 const IU_PER_MM: f64 = 10_000.0;
 
 const ARGS: [ArgDef; 12] = [
-    ArgDef::new("format", ArgKind::Text, "The plot format.").values(&["pdf", "svg", "dxf", "post"]).default("\"pdf\""),
-    ArgDef::new("plot_all", ArgKind::Bool, "Plot every sheet, else the sheet that the view shows.").default("true"),
-    ArgDef::new("plot_drawing_sheet", ArgKind::Bool, "Plot the drawing sheet frame and title block.").default("true"),
-    ArgDef::new("page_size", ArgKind::Text, "The page size of the plot: each sheet's own, or A4 or A for all.").values(&["auto", "A4", "A"]).default("\"auto\""),
-    ArgDef::new("black_and_white", ArgKind::Bool, "Plot in black and white.").default("false"),
-    ArgDef::new("use_background_color", ArgKind::Bool, "Plot the background color of the theme.").default("true"),
-    ArgDef::new("min_pen_width", ArgKind::Number, "The thinnest line that the plot draws, in mm.").default("0.0847"),
-    ArgDef::new("color_theme", ArgKind::Text, "The color theme by name; empty takes the theme of the schematic editor."),
-    ArgDef::new("variant_name", ArgKind::Text, "The design variant; empty plots the default variant."),
-    ArgDef::new("pdf_property_popups", ArgKind::Bool, "PDF: show a symbol's properties as a popup.").default("true"),
-    ArgDef::new("pdf_hierarchical_links", ArgKind::Bool, "PDF: make sheets and hierarchical labels links to their pages.").default("true"),
-    ArgDef::new("pdf_metadata", ArgKind::Bool, "PDF: write the author and subject variables as metadata.").default("true"),
+    ArgDef::new("format", ArgKind::Text, "").values(&["pdf", "svg", "dxf", "post"]).default("\"pdf\""),
+    ArgDef::new("plot_all", ArgKind::Bool, "").default("true"),
+    ArgDef::new("plot_drawing_sheet", ArgKind::Bool, "").default("true"),
+    ArgDef::new("page_size", ArgKind::Text, "").values(&["auto", "A4", "A"]).default("\"auto\""),
+    ArgDef::new("black_and_white", ArgKind::Bool, "").default("false"),
+    ArgDef::new("use_background_color", ArgKind::Bool, "").default("true"),
+    ArgDef::new("min_pen_width", ArgKind::Number, "").default("0.0847"),
+    ArgDef::new("color_theme", ArgKind::Text, ""),
+    ArgDef::new("variant_name", ArgKind::Text, "None chosen plots the default variant."),
+    ArgDef::new("pdf_property_popups", ArgKind::Bool, "").default("true"),
+    ArgDef::new("pdf_hierarchical_links", ArgKind::Bool, "").default("true"),
+    ArgDef::new("pdf_metadata", ArgKind::Bool, "").default("true"),
 ];
 
 const JOB: JobSpec = JobSpec {
@@ -33,12 +36,13 @@ const JOB: JobSpec = JobSpec {
     name: "sch.plot",
     args: &ARGS,
     output: "Output directory",
-    output_note: "The plot is written into this directory; a PDF takes the name of the project.",
+    output_note: "A PDF takes the name of the project.",
     default_output: output_directory,
     notice,
     run,
     opens: false,
     file: false,
+    options,
     verb: "Plot",
     placeholder: "Path of the directory to write",
 };
@@ -49,7 +53,7 @@ const SPEC: ExportSpec = ExportSpec {
     query: "",
     files: &[],
     initial: &[],
-    about: "Plots the sheets of the schematic as PDF, SVG, DXF or PostScript, as KiCad's Plot dialog and kicad-cli sch export do.",
+    about: "Writes every sheet of the schematic as one PDF, or as one SVG, DXF or PostScript file for each sheet.",
     labels: &[
         ("format", "Output mode"),
         ("plot_all", "Plot all pages"),
@@ -66,6 +70,29 @@ const SPEC: ExportSpec = ExportSpec {
     ],
     choices: &[("format", &["PDF", "SVG", "DXF", "PostScript"]), ("page_size", &["Each sheet's size", "A4", "A"])],
 };
+
+/// The colour themes that are installed, with the theme of the schematic editor chosen, and the variants of the project.
+fn options(engine: &Engine) -> Vec<JobOption> {
+    let directory = user_settings_dir();
+    let mut editor = new_eeschema_settings();
+    let _ = editor.load_from_file(directory.as_deref());
+    let current = editor.values.base.params.appearance_color_theme.clone();
+    let mut manager = SettingsManager::new(directory.unwrap_or_default());
+    manager.stock_colors_path = stock_data_dir().map(|dir| dir.join("colors"));
+    manager.load_all_color_settings();
+    let themes = manager.get_color_settings_list();
+    let chosen = themes.iter().position(|theme| theme.filename == current);
+    vec![
+        JobOption { arg: "color_theme", values: themes.iter().map(|theme| theme.values.name().to_owned()).collect(), chosen },
+        variants(engine, "variant_name"),
+    ]
+}
+
+/// The variants of the project besides the default one, which no choice stands for.
+pub(super) fn variants(engine: &Engine, arg: &'static str) -> JobOption {
+    let values = engine.design().schematic.as_ref().map(|_| engine.design().schematic().variants.names.iter().cloned().collect()).unwrap_or_default();
+    JobOption { arg, values, chosen: None }
+}
 
 /// The PDF options show for PDF only, as in KiCad's dialog.
 fn shown(values: &Value, name: &str) -> bool {

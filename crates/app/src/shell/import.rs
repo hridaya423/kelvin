@@ -14,11 +14,12 @@ const JOB: JobSpec = JobSpec {
     name: "project.import",
     args: &[],
     output: "Schematic to import",
-    output_note: "The .sch file of an Eagle project. The import reads its board of the same name too.",
+    output_note: "An Eagle .sch file; its .brd of the same name comes with it.",
     default_output: |_| Some(String::new()),
     notice,
     run,
     opens: true,
+    options: |_| Vec::new(),
     file: true,
     verb: "Import",
     placeholder: "Path of the .sch file",
@@ -30,7 +31,7 @@ const SPEC: ExportSpec = ExportSpec {
     query: "",
     files: &[],
     initial: &[],
-    about: "Imports an Eagle schematic into a new project beside the file and opens that project, as the project manager does.",
+    about: "Reads an Eagle schematic, and its board if there is one, into a new project beside the file, and opens the project.",
     labels: &[],
     choices: &[],
 };
@@ -41,7 +42,7 @@ fn notice(engine: &Engine) -> Option<String> {
 
 fn run(_: &Engine, _: &Value, source: &Path) -> Result<(Vec<String>, Vec<String>), String> {
     if source.extension().is_none_or(|extension| !extension.eq_ignore_ascii_case("sch")) || !source.is_file() {
-        return Err(format!("No loader can read the specified file: '{}'.", source.display()));
+        return Err("No loader can read the specified file. The import reads Eagle .sch files.".to_owned());
     }
     let args = json!({ "format": "eagle", "input": source, "path": source.with_extension("kicad_pro"), "create_folder": false });
     let result = project_op("project.import", &args).map_err(|error| error.to_string())?;

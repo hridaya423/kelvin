@@ -41,7 +41,8 @@ impl Form {
             }
         };
         let properties = schema(args)["properties"].clone();
-        let fields = args
+        let options = spec.job.map(|job| (job.options)(engine)).unwrap_or_default();
+        let fields: Vec<Field> = args
             .iter()
             .filter(|def| def.name != "path")
             .map(|def| {
@@ -53,6 +54,14 @@ impl Form {
                     field.choice_labels = labels;
                 }
                 field
+            })
+            .filter_map(|mut field| match options.iter().find(|option| option.arg == field.def.name) {
+                Some(option) if option.values.is_empty() => None,
+                Some(option) => {
+                    field.set_choices(&option.values, option.chosen);
+                    Some(field)
+                }
+                None => Some(field),
             })
             .collect();
         let mut form = Form {
@@ -155,7 +164,7 @@ pub fn run(s: &mut State) {
             }
             engine.query(spec.query, &args).map_err(|error| error.to_string()).and_then(|out| {
                 for ((_, field), path) in spec.files.iter().zip(&paths) {
-                    std::fs::write(path, out[*field].as_str().unwrap_or_default()).map_err(|error| format!("Failed to create file '{}': {error}. Type another output file.", path.display()))?;
+                    std::fs::write(path, out[*field].as_str().unwrap_or_default()).map_err(|error| format!("Failed to create file '{}': {}. Type another output file.", path.display(), plain(&error.to_string()).trim_end_matches('.')))?;
                 }
                 let notes: Vec<String> = out["errors"].as_array().into_iter().chain(out["messages"].as_array()).flatten().filter_map(|e| e.as_str().map(str::to_owned)).collect();
                 Ok((format!("Wrote {}.", names(&paths)), notes))
@@ -171,7 +180,7 @@ pub fn run(s: &mut State) {
                 crate::project_manager::open(s, &project, false);
             }
         }
-        Err(message) => form.outcome = Outcome::Failed(message),
+        Err(message) => form.outcome = Outcome::Failed(plain(&message)),
     }
 }
 
@@ -180,6 +189,16 @@ fn count(files: &[String]) -> String {
         [one] => Path::new(one).file_name().map_or_else(|| one.clone(), |n| n.to_string_lossy().into_owned()),
         many => format!("{} files", many.len()),
     }
+}
+
+/// The words of an operating system error without its code: `(os error 3)` tells a person nothing.
+fn plain(message: &str) -> String {
+    let mut words = message.to_owned();
+    while let Some(start) = words.find(" (os error ") {
+        let Some(length) = words[start..].find(')') else { break };
+        words.replace_range(start..=start + length, "");
+    }
+    words
 }
 
 /// The output file above the arguments.
@@ -237,7 +256,11 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
     let also = export.spec.files.get(1..).unwrap_or_default();
     let note = if !about.is_empty() {
         about
-    } else if also.is_empty() { "The file that the export writes.".to_owned() } else { format!("The file that the export writes; {} take its name.", also.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(" and ")) };
+    } else if also.is_empty() {
+        String::new()
+    } else {
+        format!("Also writes {} beside it.", also.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(" and "))
+    };
     let head = row().gap(6.0).items_center().child(text(label).font(ty::LABEL_STRONG).color(c.ink));
-    Some(col().key("field-output").gap(6.0).w_full().child(head).child(boxed).child(text(note).font(ty::LABEL).color(c.ink_muted).wrap()))
+    Some(col().key("field-output").gap(6.0).w_full().child(head).child(boxed).children((!note.is_empty()).then(|| text(note).font(ty::LABEL).color(c.ink_muted).wrap())))
 }

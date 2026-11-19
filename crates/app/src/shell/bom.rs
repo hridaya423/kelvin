@@ -12,16 +12,16 @@ use super::plot::unsaved;
 use super::{State, View};
 
 const ARGS: [ArgDef; 8] = [
-    ArgDef::new("bom_preset_name", ArgKind::Text, "The BOM preset that sets the fields, their order, the grouping and the sort.")
+    ArgDef::new("bom_preset_name", ArgKind::Text, "Sets the fields, their order, the grouping and the sort.")
         .values(&["Default Editing", "Grouped By Value", "Grouped By Value and Footprint", "Attributes"])
         .default("\"Grouped By Value\""),
-    ArgDef::new("bom_format_preset_name", ArgKind::Text, "The format preset that sets the delimiters.").values(&["CSV", "TSV", "Semicolons"]).default("\"CSV\""),
-    ArgDef::new("exclude_dnp", ArgKind::Bool, "Leave out the symbols that are marked Do not populate.").default("false"),
-    ArgDef::new("variant_name", ArgKind::Text, "The design variant; empty takes the current variant."),
-    ArgDef::new("field_delimiter", ArgKind::Text, "Replaces the field delimiter of the format preset when it is not empty."),
-    ArgDef::new("string_delimiter", ArgKind::Text, "Replaces the string delimiter of the format preset when it is not empty."),
-    ArgDef::new("ref_delimiter", ArgKind::Text, "Replaces the delimiter between references when it is not empty."),
-    ArgDef::new("ref_range_delimiter", ArgKind::Text, "Makes a run of references a range with this delimiter; empty lists them all."),
+    ArgDef::new("bom_format_preset_name", ArgKind::Text, "Sets the delimiters.").values(&["CSV", "TSV", "Semicolons"]).default("\"CSV\""),
+    ArgDef::new("exclude_dnp", ArgKind::Bool, "").default("false"),
+    ArgDef::new("variant_name", ArgKind::Text, "None chosen takes the current variant."),
+    ArgDef::new("field_delimiter", ArgKind::Text, "Empty keeps the delimiter of the format preset."),
+    ArgDef::new("string_delimiter", ArgKind::Text, "Empty keeps the delimiter of the format preset."),
+    ArgDef::new("ref_delimiter", ArgKind::Text, "Empty keeps the delimiter of the format preset."),
+    ArgDef::new("ref_range_delimiter", ArgKind::Text, "A run of references becomes a range with this delimiter; empty lists them all."),
 ];
 
 const JOB: JobSpec = JobSpec {
@@ -29,11 +29,12 @@ const JOB: JobSpec = JobSpec {
     name: "sch.bom",
     args: &ARGS,
     output: "Output file",
-    output_note: "The file that the bill of materials is written to.",
+    output_note: "",
     default_output: output_file,
     notice,
     run,
     opens: false,
+    options: |engine| vec![super::plot::variants(engine, "variant_name")],
     file: true,
     verb: "Export",
     placeholder: "Path of the file to write",
@@ -45,7 +46,7 @@ const SPEC: ExportSpec = ExportSpec {
     query: "",
     files: &[],
     initial: &[],
-    about: "Writes the bill of materials of the schematic with a BOM preset and a format preset, as the Export tab of the Symbol Fields Table and kicad-cli sch export bom do.",
+    about: "Writes the bill of materials as a delimited text file, one line for each group of symbols.",
     labels: &[
         ("bom_preset_name", "BOM preset"),
         ("bom_format_preset_name", "Format preset"),

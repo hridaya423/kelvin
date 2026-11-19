@@ -64,3 +64,19 @@ Decisions:
 - Rows: the reference (`C2`, `R14`) leads, in the strong weight, because it is what the user scans for; the muted text after it is the part of the message that the other markers of the rule do not share. The cut keeps the word before the first difference and shows an ellipsis (`…library 'Capacitor_THT'`, `actual 0.2296 mm)`). A rule that has a run of two or more markers gets a header row with its title and the count. A single marker of a rule shows the rule title as its text, with no header. The order of the markers stays KiCad's, so F8 and Shift+F8 walk the list in the order that the dialog uses; a header never breaks that order.
 - The menu takes the width of its longest label, 280 to 440 points. Labels are shorter than KiCad's: `Make ‘rule’ an error`, `Ignore ‘rule’`, `Exclude every ‘rule’ violation`. The full rule title stays in the detail of the marker.
 - The menu opens at the pointer (a right-click) or at the bottom left of the focused row (the Menu key or Shift+F10, which Rune routes to the row's secondary press). Marker rows are focusable for this. The snapshot scene opens the menu at the first row, as the pointer would.
+
+### Slice 2b: states, snapshots, design-slop audit (2026-11-19)
+
+States designed and snapshotted (`D:/kelvin/snaps/checks/`, 1x and 2x): `s2b-detail` (selected marker with its actions), `s2b-comment` (inline comment field), `s2b-excluded` (excluded row, comment line, remove exclusion), `s2b-menu` (menu at the row), `s2b-drc` (DRC grouped list); the slice 1 files `pic-checks-not-run`, `pic-running-drc`, `pic-checks-filtered`, `pic-checks-parity`, `pic-checks-ignored` cover not run, running, filtered, parity and ignored. Long text: rows truncate with an ellipsis, the detail wraps. Many rows: the list scrolls and each rule has a header. Keyboard: F8 and Shift+F8 walk the list; rows are focusable; the Menu key opens the menu at the row.
+
+design-slop audit (audit mode) of the s2b files. No decorative stacking, no card repetition, no fake proof, no copy tics. The panel uses one surface, one accent colour and the severity marks that KiCad's lists use.
+
+| Priority | Class | Finding | Evidence | Result |
+| --- | --- | --- | --- | --- |
+| P1 | Quality defect | Menu opened over the Layers panel; two labels cut off | `s11-checks-menu.png` | Fixed: menu at the row, width from the longest label, shorter labels |
+| P1 | Quality defect | Rows of one rule read the same | slice 2 `s2-detail` | Fixed: header per rule, reference first, text that tells the markers apart |
+| P2 | Quality defect | "Delete exclusions too" cut off at the right | `s2-excluded` | Fixed: the action row wraps |
+| P2 | Quality defect | Reference column ragged, `R14` cut off | `s2b-excluded` before the fix | Fixed: reference column 54 points wide |
+| P3 | Finish | Gap of about 50 points between a two-character reference and the muted text | `s2b-excluded-1x` | Kept: the column aligns the text of all rows; a narrower column cuts `R14` and `C100` |
+
+Largest remaining fault: none that blocks the task. Not done: the context menu is not tested with the keyboard in a snapshot (the scene opens it at the first row as a pointer would).

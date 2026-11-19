@@ -118,6 +118,14 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-19 17:25, "STEP reader evaluation" (orchestrator order of 06:18), model `claude-sonnet-5-5`. 20 of 20 library
+  models load with the `truck` crates (Apache-2.0), 0 errors, 0 panics, face counts equal, 0.1 to 1.0 s each; 142 of 143
+  in a wider sample (one file, `Stocko_MKS_1668-6-0-1818_1x18_P2.50mm_Vertical.step`, does not finish in 120 s). Gap:
+  `truck-stepio` reads no colours (all 143 sampled files carry `COLOUR_RGB`); a colour pass of Kelvin's own is needed.
+  Recommendation: use the pure-Rust reader for the viewer and the model data, add a colour pass and a time limit per
+  model; keep OpenCASCADE as an option for a byte-equal STEP export only. No dependency was added to the workspace.
+  Numbers and the list of models in `docs/progress/3d-model.md`, "STEP reader evaluation". Decision for the
+  orchestrator: see below.
 - 2026-11-19 17:08, "3d-viewer slice 2, part 3 (presets and the appearance manager)", branch `t3/resume-views-lane`.
   Checks: `cargo check --all-targets` passes for engine, CLI, xtask (debug), render and app (release). Tests: engine,
   CLI and xtask (debug) 1,512 passed, 0 failed, 2 ignored; app (release) 90 passed, 0 failed. Gate
@@ -165,6 +173,8 @@ Newest first (rule 17 of `docs/briefs/lanes.md`).
   `17ac44e7`.
 
 ## For the orchestrator
+
+2026-11-19 17:25: STEP reader. Evidence is in `docs/progress/3d-model.md`. I propose the `truck` crates (`truck-stepio`, `truck-meshalgo`; Apache-2.0; 135 packages with their dependencies, two of them old: `nom` 3.2.1, `quick-xml` 0.22.0) plus a colour pass of our own, and no OpenCASCADE binding for now. I add no dependency to the workspace until you answer; the next slices of this lane do not need it (VRML export of the board in memory; scopes 3 to 5).
 
 Answered at 07:14: the IDF palette counter per model cache is accepted (the difference from KiCad's GUI is in the note
 of the 12-programs row "3D model cache and loaders"); the palette form for queries is on lane shell's list; the two

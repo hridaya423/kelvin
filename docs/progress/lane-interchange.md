@@ -29,13 +29,20 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 2, scope: import-eagle.
+Round 2, scope: import-misc (the Fabmaster board importer, `pcbnew/pcb_io/fabmaster/`).
 
 ## Next three steps
 
-1. import-eagle slice 3: the schematic import as an engine command that writes the pages, the project library and the library table (`SCH_EDIT_FRAME::importFile` of `eeschema/files-io.cpp`), then the project import (`kicad/import_proj.cpp`).
-2. import-misc: the next open row of `docs/progress/import-misc.md`.
+1. import-misc: port `import_fabmaster.cpp` and `pcb_io_fabmaster.cpp` into `crates/engine/src/import/fabmaster/`, with `AutoAssignZonePriorities` of `pcbnew/zone_utils.cpp` (issue7732 needs it); register the plugin after EasyEDA Pro; gate `cargo xtask import-compare fabmaster` (4 boards); the six QA tests of `test_fabmaster_import.cpp`.
+2. Before the slice report: `git merge dev-next` (rule 5), the tests, and `cargo xtask api-compare` on the merged head (the orchestrator's request of 01:12, below).
 3. import-altium slice 2 (plan in `docs/progress/import-altium.md`).
+
+## Orchestrator, 2026-11-19 01:12: what the next report must hold
+
+- `git merge dev-next` first (dev-next `9685d547` holds this lane's `c0f5f90f` and lanes board and schematic).
+- `api-compare` on the merged head: say whether a response changed. The orchestrator changed `crates/api/src/board/zone.rs` (`zone_connection_to_proto` and `zone_connection_from_proto` follow `api_pcb_enums.cpp`: `ZCS_UNKNOWN` and `ZCS_INHERITED` give `ZoneConnection::Inherited`) and added `unsafe impl Send for ToolBase {}` in `router/pns_tool_base.rs`, so that `Engine` stays `Send` for the API server and `xtask/src/api.rs`. Keep the server's need for `Engine: Send`.
+- On dev-next, `Design::footprint_libraries` and `Design::symbol_libraries` are gone (use `design.library_manager`), and `DocId::Footprint(_)` is a new variant.
+- One line per slice reported between 21:00 and 01:12, with its head and gate numbers (the orchestrator's session was down and did not get them): import-eagle slice 2, import-misc slice 1, import-altium slice 1, import-easyeda slice 2 part 1, import-cadstar-pads slice 2 parts A to C1, ipc-api board queries, vcs slice 1, import-eagle project-import plan.
 
 ## Note for the orchestrator
 

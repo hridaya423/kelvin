@@ -26,14 +26,16 @@ pub(super) const DELETE: CommandDef = CommandDef {
                   named stands for its top group, and a footprint's own item goes with a named footprint. A locked \
                   item, or a group that holds one, makes KiCad delete nothing, so the command is refused; so is a pad, \
                   which KiCad promotes to its footprint without deleting. A footprint field is hidden, not deleted; a \
-                  table cell is emptied; a group or a tuning pattern goes with all its members. With one zone and a \
-                  cursor inside one of its cutouts, the cutout is filled in and the zone unfilled instead. Delete Full \
-                  Track is board.expand_connection followed by this command.",
+                  table cell is emptied; a group, or a tuning pattern among other items, goes with all its members. \
+                  When only tuning patterns are named, each pattern goes and the router puts its tuned lines back to \
+                  their base lines, as KiCad's genRemove does. With one zone and a cursor inside one of its cutouts, \
+                  the cutout is filled in and the zone unfilled instead. Delete Full Track is board.expand_connection \
+                  followed by this command.",
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The board items.").required(),
         ArgDef::new("cursor", ArgKind::Point, "The cursor, [x, y] in nanometres; it matters for one zone only."),
     ],
-    kicad_actions: &["common.Interactive.delete", "pcbnew.InteractiveEdit.deleteFull"],
+    kicad_actions: &["common.Interactive.delete", "pcbnew.InteractiveEdit.deleteFull", "pcbnew.Generator.genRemove"],
     run: delete,
 };
 
@@ -136,7 +138,7 @@ fn delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let items = top_items(design);
     let only_generators = selection.iter().all(|id| matches!(items.get(id), Some(BoardRef::Generator(_))));
     if only_generators {
-        return Err(CommandError::Refused("deleting only tuning patterns restores their tracks through the router (genRemove), which is not ported".to_string()));
+        return super::pcb_generators::remove_generators(commit, &selection);
     }
     let single_zone = match (selection.as_slice(), args.opt_point("cursor")) {
         ([id], Some([x, y])) => match items.get(id) {

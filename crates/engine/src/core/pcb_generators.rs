@@ -1,10 +1,13 @@
-// Port of KiCad 10.0.8 pcbnew/tools/generator_tool.cpp (RegenerateAllOfType and RegenerateSelected).
+// Port of KiCad 10.0.8 pcbnew/tools/generator_tool.cpp (RegenerateAllOfType, RegenerateSelected and the genRemove
+// branch of GenEditAction).
+
+use std::path::PathBuf;
 
 use serde_json::json;
 
 use crate::kiid::Kiid;
 use crate::pcb::generator::TuningStatus;
-use crate::router::pcb_tuning_pattern::{regenerate, PatternChange};
+use crate::router::pcb_tuning_pattern::{self, regenerate, PatternChange};
 
 use super::CommandError;
 use super::args::{ArgDef, ArgKind, Args};
@@ -28,6 +31,14 @@ pub(super) const REGENERATE: CommandDef = CommandDef {
     run: regenerate_generators,
 };
 
+/// The board file's rules and the board editor's auto track width, which the router adapter reads.
+fn router_settings(commit: &Commit) -> (Option<PathBuf>, bool) {
+    let use_connected_track_width =
+        commit.project().and_then(|p| p.local_settings.as_ref()).is_none_or(|settings| settings.board().auto_track_width);
+    let rules_path = commit.design().file(DocId::Board).with_extension("kicad_dru");
+    (rules_path.is_file().then_some(rules_path), use_connected_track_width)
+}
+
 fn regenerate_generators(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board = commit.design().pcb();
     let ids: Vec<Kiid> = match args.opt_ids("ids") {
@@ -40,17 +51,14 @@ fn regenerate_generators(commit: &mut Commit, args: &Args) -> Result<(), Command
         None => board.generators.iter().map(|generator| generator.uuid).collect(),
     };
 
-    let project = commit.project();
-    let project_file = project.map(|p| &p.file);
-    let use_connected_track_width = project.and_then(|p| p.local_settings.as_ref()).is_none_or(|settings| settings.board().auto_track_width);
-    let rules_path = commit.design().file(DocId::Board).with_extension("kicad_dru");
-    let rules_path = rules_path.is_file().then_some(rules_path.as_path());
+    let (rules_path, use_connected_track_width) = router_settings(commit);
 
     let mut report = Vec::new();
     for uuid in ids {
         let board = commit.design().pcb();
         let generator = board.generators.iter().find(|generator| generator.uuid == uuid).expect("the generator is on the board");
-        let regenerated = regenerate(board, project_file, rules_path, use_connected_track_width, generator)
+        let project_file = commit.project().map(|p| &p.file);
+        let regenerated = regenerate(board, project_file, rules_path.as_deref(), use_connected_track_width, generator)
             .map_err(|reason| CommandError::Refused(format!("generator {uuid}: {reason}")))?;
 
         let mut members = Vec::new();
@@ -83,5 +91,29 @@ fn regenerate_generators(commit: &mut Commit, args: &Args) -> Result<(), Command
     }
 
     commit.output(json!({ "generators": report }));
+    Ok(())
+}
+
+/// The generator-only branch of `EDIT_TOOL::DeleteItems`: `genRemove` for each generator in turn, each on the board
+/// that the previous one left. The generator goes, and its tuned lines go back to their base lines.
+pub(super) fn remove_generators(commit: &mut Commit, ids: &[Kiid]) -> Result<(), CommandError> {
+    let (rules_path, use_connected_track_width) = router_settings(commit);
+
+    for &uuid in ids {
+        let board = commit.design().pcb();
+        let generator = board.generators.iter().find(|generator| generator.uuid == uuid).expect("the generator is on the board");
+        let project_file = commit.project().map(|p| &p.file);
+        let changes = pcb_tuning_pattern::remove(board, project_file, rules_path.as_deref(), use_connected_track_width, generator)
+            .map_err(|reason| CommandError::Refused(format!("generator {uuid}: {reason}")))?;
+
+        commit.remove(DocId::Board, uuid)?;
+        for change in changes {
+            match change {
+                PatternChange::Remove(id) => commit.remove(DocId::Board, id)?,
+                PatternChange::Add { item, .. } => commit.add(DocId::Board, Item::Board(BoardItem::Track(item)))?,
+            }
+        }
+    }
+
     Ok(())
 }

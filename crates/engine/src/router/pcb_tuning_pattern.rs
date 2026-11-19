@@ -1,13 +1,14 @@
 // Port of KiCad 10.0.8 pcbnew/generators/pcb_tuning_pattern.cpp (snapToNearestTrack, baselineValid, EditStart,
-// pickSegment, getPNSLine, resetToBaseline, Update, EditFinish, getOutline and GetPNSMode), for a generator whose
-// base lines are valid and whose tuning is not in the time domain, on the router of
-// pcbnew/tools/generator_tool_pns_proxy.cpp.
+// pickSegment, getPNSLine, resetToBaseline, Update, EditFinish, removeToBaseline, Remove, recoverBaseline, getOutline
+// and GetPNSMode), for a generator whose base lines are valid and whose tuning is not in the time domain, on the
+// router of pcbnew/tools/generator_tool_pns_proxy.cpp.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::seg::Seg;
-use crate::geom::shape::ARC_LOW_DEF;
+use crate::geom::shape::{Shape, ARC_LOW_DEF};
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -23,15 +24,17 @@ use crate::pcb::track::BoardTrack;
 use crate::pcb::units::ki_round;
 use crate::project::project_file::ProjectFile;
 
-use super::pns_item::{ItemId, ARC_T, SEGMENT_T};
+use super::pns_item::{ItemId, ItemRef, NetHandle, ARC_T, SEGMENT_T};
 use super::pns_kicad_iface::{net_code, net_handle, KicadIface};
 use super::pns_line::Line;
+use super::pns_link_holder::LinkHolder;
 use super::pns_meander::{MeanderSettings, MeanderSide, MeanderStyle};
 use super::pns_meander_placer_base::TuningStatus;
-use super::pns_node::{Constraint, ConstraintType, World};
+use super::pns_node::{CollisionSearchOptions, Constraint, ConstraintType, World};
 use super::pns_placement_algo::Placer;
 use super::pns_router::{Router, RouterIface, RouterMode};
 use super::pns_segment::Segment;
+use super::pns_solid::Solid;
 use super::pns_tool_base::ToolBase;
 
 /// A board change of `EditFinish`, in the order that it stages them in the commit.
@@ -244,6 +247,53 @@ fn get_pns_line(router: &Router<'_>, start: V2, end: V2, layer: i32) -> (Option<
     (None, start_out, end_out)
 }
 
+/// `removeToBaseline`: in the root world, the line through the base line's ends gives way to the line with the base
+/// line in place of what lies between them. The interface hears of the old line's links as removed and of the new
+/// line's links as added. False when no line passes both ends.
+fn remove_to_baseline(iface: &KicadIface<'_>, router: &mut Router<'_>, pns_layer: i32, base_line: &ShapeLineChain) -> bool {
+    let (pns_line, start_snap_point, end_snap_point) = get_pns_line(router, base_line.cpoint(0), base_line.clast_point(), pns_layer);
+    let Some(mut pns_line) = pns_line else { return false };
+
+    let (pre, _, post) = pns_line.line.split3(start_snap_point, end_snap_point);
+    let world = router.get_world_mut();
+
+    for &li in pns_line.links() {
+        iface.remove_item(world.item(li));
+    }
+
+    world.remove_line(World::ROOT, &mut pns_line);
+
+    let mut straight_chain = ShapeLineChain::new();
+    straight_chain.append_chain(&pre);
+    straight_chain.append_chain(base_line);
+    straight_chain.append_chain(&post);
+    straight_chain.simplify(0);
+
+    let mut straight_line = Line::from_base(&pns_line, straight_chain);
+    world.add_line(World::ROOT, &mut straight_line, false);
+
+    for &li in straight_line.links() {
+        if let Some(parent) = iface.add_item(world.item(li)) {
+            world.base_mut(li).set_parent(Some(parent));
+        }
+    }
+
+    true
+}
+
+/// The board changes of every change set of the session, as `Remove` stages them: no removal or addition is left out.
+fn session_changes(iface: &KicadIface<'_>) -> Vec<PatternChange> {
+    let session = iface.generator_changes();
+    let mut changes = Vec::new();
+
+    for pns_changes in &session.sets {
+        changes.extend(pns_changes.removed.iter().map(|uuid| PatternChange::Remove(*uuid)));
+        changes.extend(pns_changes.added.iter().map(|uuid| PatternChange::Add { item: session.created[uuid].clone(), member: false }));
+    }
+
+    changes
+}
+
 impl PcbTuningPattern {
     fn new(generator: &Generator) -> PcbTuningPattern {
         let pattern = &generator.pattern;
@@ -428,6 +478,68 @@ impl PcbTuningPattern {
         }
 
         router.commit_routing_node(branch);
+    }
+
+    /// `recoverBaseline`: the segments and arcs that lie within the pattern's outline give way to the base lines, at
+    /// the narrowest width among the tracks that the outline touches (0.1 mm without one), on the net of the last
+    /// tuned line and, for a pair, its coupled net.
+    fn recover_baseline(&self, board: &Board, router: &mut Router<'_>, pns_layer: i32) -> bool {
+        let chain = self.get_outline();
+        let mut query_item = Solid::default();
+        query_item.set_shape(Shape::LineChain(chain.clone()));
+        query_item.base.set_layer(pns_layer);
+
+        let recover_net = board.nets.iter().position(|name| *name == self.last_net_name).map_or(NetHandle::NULL, |code| net_handle(code as i32));
+        let recover_coupled_net = router.get_rule_resolver().expect("the board adapter has a rule resolver").dp_coupled_net(recover_net);
+
+        let mut line_width = 0;
+        let mut obstacles = BTreeSet::new();
+        let opts = CollisionSearchOptions { use_clearance_epsilon: false, ..CollisionSearchOptions::default() };
+
+        let world = router.get_world_mut();
+        let branch = world.branch(World::ROOT);
+        world.query_colliding(branch, ItemRef::from(&query_item), &mut obstacles, &opts);
+
+        for obs in &obstacles {
+            let Some(id) = obs.item.stored() else { continue };
+            let item = world.item(id);
+
+            if !item.of_kind(SEGMENT_T | ARC_T) {
+                continue;
+            }
+
+            if line_width == 0 || item.width() < line_width {
+                line_width = item.width();
+            }
+
+            if chain.point_inside(item.anchor(0), 10, false) && chain.point_inside(item.anchor(1), 10, false) {
+                world.remove(branch, id);
+            }
+        }
+
+        if line_width == 0 {
+            line_width = 100_000;
+        }
+
+        if self.baseline_valid() {
+            let mut add_line = |base_line: &Option<ShapeLineChain>, net: NetHandle| {
+                let mut recover_line = Line::default();
+                recover_line.base.set_layer(pns_layer);
+                recover_line.set_width(line_width);
+                recover_line.line = base_line.clone().expect("the base line is valid");
+                recover_line.base.net = net;
+                world.add_line(branch, &mut recover_line, false);
+            };
+
+            add_line(&self.base_line, recover_net);
+
+            if matches!(self.tuning_mode, TuningMode::DiffPair | TuningMode::DiffPairSkew) {
+                add_line(&self.base_line_coupled, recover_coupled_net);
+            }
+        }
+
+        router.commit_routing_node(branch);
+        true
     }
 
     /// `Update`: the line goes back to its base line, and the meander placer tunes it again from the origin to the
@@ -657,4 +769,81 @@ pub fn regenerate(
     let mut regenerated = generator.clone();
     pattern.store(&mut regenerated.pattern);
     Ok(Regenerated { generator: regenerated, changes })
+}
+
+/// `PCB_TUNING_PATTERN::Remove` after `aCommit->Remove( this )`, as `genRemove` runs it: the tuned lines go back to
+/// their base lines, on a router whose world is synced from `board` while the generator holds `IN_EDIT`. A pattern
+/// without valid base lines leaves its tracks.
+pub fn remove(
+    board: &Board,
+    project: Option<&ProjectFile>,
+    rules_path: Option<&Path>,
+    use_connected_track_width: bool,
+    generator: &Generator,
+) -> Result<Vec<PatternChange>, String> {
+    let pattern = PcbTuningPattern::new(generator);
+
+    let mut tool = ToolBase::new(board, project, rules_path, |board, rules| {
+        Ok(KicadIface::new(board, rules, project, use_connected_track_width)?.into_generator(generator.uuid))
+    })
+    .map_err(|e| e.to_string())?;
+
+    Ok(tool.with(|iface, router| {
+        iface.clear_generator_changes();
+        let pns_layer = iface.get_pns_layer_from_board_layer(pattern.layer.0);
+
+        if pattern.baseline_valid() {
+            let base_line = pattern.base_line.as_ref().expect("the base line is valid");
+            let mut success = remove_to_baseline(iface, router, pns_layer, base_line);
+
+            if pattern.tuning_mode == TuningMode::DiffPair {
+                let coupled = pattern.base_line_coupled.as_ref().expect("the coupled base line is valid");
+                success &= remove_to_baseline(iface, router, pns_layer, coupled);
+            }
+
+            if !success {
+                pattern.recover_baseline(board, router, pns_layer);
+            }
+        }
+
+        session_changes(iface)
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recover_baseline_follows_moved_layer() {
+        let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
+        let path = Path::new(&reference).join("kicad/qa/data/pcbnew/issue17971/issue17971.kicad_pcb");
+        let mut board = crate::pcb::parse_board(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let in2_cu = PcbLayerId(6);
+        board.generators[0].layer = in2_cu;
+        let members = board.generators[0].members.clone();
+        for track in &mut board.tracks {
+            if let BoardTrack::Track(track) = track
+                && members.contains(&track.uuid)
+            {
+                track.layer = in2_cu;
+            }
+        }
+        let generator = board.generators[0].clone();
+        let pattern = PcbTuningPattern::new(&generator);
+
+        let mut tool =
+            ToolBase::new(&board, None, None, |board, rules| Ok(KicadIface::new(board, rules, None, true)?.into_generator(generator.uuid)))
+                .unwrap();
+        let layers: Vec<PcbLayerId> = tool.with(|iface, router| {
+            iface.clear_generator_changes();
+            let pns_layer = iface.get_pns_layer_from_board_layer(pattern.layer.0);
+            assert!(pattern.recover_baseline(&board, router, pns_layer));
+            let session = iface.generator_changes();
+            session.created.values().map(BoardTrack::layer).collect()
+        });
+
+        assert!(!layers.is_empty());
+        assert!(layers.iter().all(|layer| *layer == in2_cu));
+    }
 }

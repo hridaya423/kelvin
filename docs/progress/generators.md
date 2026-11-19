@@ -20,6 +20,20 @@ Decisions:
 - Not ported, refused with a reason: a pattern without a valid base line (`initBaseLines`, `initBaseLine`), a pattern that tunes in the time domain (`CanCalculateLengthForDelay`, `SetTargetLengthDelay` from a time-domain constraint). No corpus board has either: all 382 patterns have base lines, none is in the time domain, and no net class of the 13 projects has a tuning profile. `m_updateSideFromEnd` is false after a load and stays out.
 - A base line read from a file keeps its points only (`geom_chain`); no corpus base line holds an arc. The rebuilt base line is written with its arcs.
 
+## Slice 2: delete and layer of a tuning pattern
+
+Done (code, not yet built at the time of writing):
+
+- `router/pcb_tuning_pattern.rs`: `removeToBaseline` (the line through the base line's ends gives way, in the root world, to the line with the base line in place; the interface hears of each old link as removed and each new link as added), `Remove` (both base lines for a pair; `recoverBaseline` when no line passes the ends) and `recoverBaseline` (the segments and arcs within the outline give way to the base lines at the narrowest width that the outline touches, 0.1 mm without one). `pub fn remove` gives the board changes of every change set, unfiltered, as `Remove` stages them.
+- `core/pcb_generators.rs`: `remove_generators`, the generator-only branch of `EDIT_TOOL::DeleteItems`: for each generator in turn, `genRemove` on the board that the previous one left, then the generator goes. `board_item.delete` calls it when only tuning patterns are named, in place of the refusal; the action `pcbnew.Generator.genRemove` maps to `board_item.delete`.
+- `core/pcb_property.rs`: the Layer of a tuning pattern is complete: `PCB_TUNING_PATTERN::SetLayer` sets the layer of each member (`PCB_TRACK::SetLayer`; `PCB_VIA::SetLayer` sets the drill's start layer).
+- Tests: `core/pcb_generators_tests.rs` (`set_layer_propagates_to_member_tracks`, the port of QA `SetLayerPropagatesToMemberTracks`; `deleting_only_a_tuning_pattern_puts_back_its_base_lines`, with undo) and `router/pcb_tuning_pattern.rs` (`recover_baseline_follows_moved_layer`, the port of QA `RecoverBaselineFollowsMovedLayer`), on `qa/data/pcbnew/issue17971`.
+
+Decisions:
+
+- A pattern without valid base lines is not refused by delete: KiCad's `Remove` then removes the generator only and leaves its tracks.
+- A pattern in the time domain is not refused by delete: `Remove` does not tune.
+
 ## Gate numbers
 
 (pending the first run)

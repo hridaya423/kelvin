@@ -174,9 +174,9 @@ Open:
 | 01-cli | `pcb export vrml` | in progress: board and VRML models done (slice 3); STEP models open (slice 4) |
 | 01-cli | `pcb export 3dpdf`, `brep`, `glb`, `ply`, `step`, `stl`, `stpz`, `u3d`, `xao` | open (slice 4) |
 | 02-actions-pcb 169, 14-unassigned 181 | exportVRML | in progress, as the CLI row |
-| 02-actions-pcb 170, 14-unassigned 182 | exportIDF | partial: the query `board.export_idf`; open: the File > Export entry (app) and `.idf` models |
+| 02-actions-pcb 170, 14-unassigned 182 | exportIDF | partial: the query `board.export_idf` and the File > Export entry of the board view (snapshot `export-idf`); open: `.idf` models |
 | 02-actions-pcb 171 | exportSTEP | open (slice 4) |
-| 02-actions-pcb 173, 14-unassigned 184 | exportHyperlynx | partial: the query `board.export_hyperlynx`; the board editor's File > Export entry is open (app) |
+| 02-actions-pcb 173, 14-unassigned 184 | exportHyperlynx | done: the query `board.export_hyperlynx` and the File > Export entry of the board view (snapshot `export-hyperlynx`) |
 | 02-actions-pcb 174, 14-unassigned 600 | collect3DModels | open: `EMBEDDED_FILES::AddFile` compresses with libzstd; a byte-equal board file needs the same compressor (a new dependency) |
 | 08-formats 79, 14-unassigned 189 | IDF export | partial: `idf-check` 304 boards, 0 failed; open: `.idf` component models |
 | 08-formats 80, 14-unassigned 190 | Hyperlynx export | done: `hyperlynx-check` 304 boards, 0 failed |
@@ -190,6 +190,6 @@ Open:
 
 ## Remaining
 
-- Slice 2, open: `.idf` component outlines in the IDF export (no corpus board has one); the app's File > Export entries for HyperLynx and IDF and the Export IDFv3 dialog.
+- Slice 2, open: `.idf` component outlines in the IDF export. The reader exists since 3d-viewer slice 2, part 2 (`pcb/model3d/idf_outlines.rs`), with the fixture board `xtask/fixtures/render3d/idf`; the export still needs `IDF3_COMP_OUTLINE::writeData` and the PLACEMENT records; the Export IDFv3 dialog. The File > Export entries for HyperLynx and IDF run the queries with the first values of KiCad's dialogs and write next to the board (3d-viewer slice 2, 2026-11-19). A form for the settings needs a palette form that runs queries (lane shell).
 - Slice 3, open: `collect3DModels` (libzstd); STEP substitution of a missing VRML file (slice 4).
 - Slice 4: STEP, BREP, GLB, STL, PLY, XAO, U3D, STPZ exports.

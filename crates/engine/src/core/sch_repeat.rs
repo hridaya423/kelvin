@@ -1,5 +1,5 @@
-// Port of KiCad 10.0.8 eeschema/tools/sch_edit_tool.cpp (SCH_EDIT_TOOL::RepeatDrawItem, for items other than
-// sheets), with SCH_LABEL_BASE::IncrementLabel (eeschema/sch_label.cpp), IncrementString
+// Port of KiCad 10.0.8 eeschema/tools/sch_edit_tool.cpp (SCH_EDIT_TOOL::RepeatDrawItem), with SCH_ITEM::Duplicate
+// (eeschema/sch_item.cpp), SCH_LABEL_BASE::IncrementLabel (eeschema/sch_label.cpp), IncrementString
 // (common/increment.cpp), and the defaults of drawing.default_repeat_offset_x, default_repeat_offset_y, and
 // repeat_label_increment (eeschema/eeschema_settings.cpp).
 
@@ -23,8 +23,10 @@ pub(super) const ITEM_REPEAT: CommandDef = CommandDef {
                   label's last number goes up by the increment, unless it would go below zero. The copies get new \
                   identifiers; wires that a copy shorts are trimmed, junctions are added, and wires are cleaned up. \
                   A symbol copy moves by the offset too, where KiCad moves it with the cursor, and loses its \
-                  annotation and is annotated on the sheet as KiCad's automatic annotation does. Sheets, tables, and \
-                  groups are refused: a sheet copy needs its file.",
+                  annotation and is annotated on the sheet as KiCad's automatic annotation does. A sheet copy uses \
+                  the same file and keeps the source's page numbers, as KiCad's copy keeps its instances; its symbols \
+                  get instances on the new sheet paths. Groups are refused: KiCad's copy of a group holds the members \
+                  of the source.",
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The items to repeat, all on one sheet.").required(),
         ArgDef::new("dx", ArgKind::Integer, "The offset to the right, in nanometres, a multiple of 100.").default("0"),
@@ -55,26 +57,15 @@ pub(super) fn increment_string(name: &str, increment: i64) -> Option<String> {
     Some(format!("{prefix}{number:0width$}{suffix}", width = digits.len()))
 }
 
+/// `Duplicate`: a new uuid for the item. KiCad's copies of pins, sheet pins and table cells keep the source's uuids;
+/// they get new ones here, which the engine's one-owner rule for identifiers needs.
 fn set_new_uuid(item: &mut SchItem) {
-    let uuid = Kiid::random();
+    sch_item::set_uuid(item, Kiid::random());
     match item {
-        SchItem::Bitmap(item) => item.uuid = uuid,
-        SchItem::Junction(item) => item.uuid = uuid,
-        SchItem::NoConnect(item) => item.uuid = uuid,
-        SchItem::BusEntry(item) => item.uuid = uuid,
-        SchItem::Line(item) => item.uuid = uuid,
-        SchItem::Shape(item) => item.uuid = uuid,
-        SchItem::RuleArea(item) => item.polyline.uuid = uuid,
-        SchItem::Text(item) => item.uuid = uuid,
-        SchItem::Label(item) => item.uuid = uuid,
-        SchItem::TextBox(item) => item.uuid = uuid,
-        SchItem::Symbol(item) => {
-            item.uuid = uuid;
-            for pin in &mut item.pins {
-                pin.uuid = Kiid::random();
-            }
-        }
-        SchItem::Sheet(_) | SchItem::Table(_) | SchItem::Group(_) => unreachable!("item_repeat refuses sheets, tables, and groups"),
+        SchItem::Symbol(symbol) => symbol.pins.iter_mut().for_each(|pin| pin.uuid = Kiid::random()),
+        SchItem::Sheet(sheet) => sheet.pins.iter_mut().for_each(|pin| pin.uuid = Kiid::random()),
+        SchItem::Table(table) => table.cells.iter_mut().for_each(|cell| cell.uuid = Kiid::random()),
+        _ => {}
     }
 }
 
@@ -91,7 +82,7 @@ fn item_repeat(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         };
         let screen = commit.design().screen(doc);
         let mut item = screen.items.iter().find(|item| item.uuid() == id).cloned().ok_or(CommandError::UnknownItem(id))?;
-        if matches!(item, SchItem::Sheet(_) | SchItem::Table(_) | SchItem::Group(_)) {
+        if matches!(item, SchItem::Group(_)) {
             return Err(CommandError::argument("ids", format!("{id} is a {}, which this command does not repeat", sch_item::kind(&item))));
         }
         set_new_uuid(&mut item);
@@ -110,7 +101,11 @@ fn item_repeat(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         sch_item::move_item(&mut item, delta);
         let copy = item.uuid();
         copies.push(Target::Item(copy));
+        let sheet = matches!(item, SchItem::Sheet(_));
         commit.add(doc, Item::Sch(item))?;
+        if sheet {
+            super::sch_create::add_new_symbol_instances(commit, copy)?;
+        }
         if let Some(current) = current.as_ref().filter(|_| annotated) {
             let settings = commit.design().annotation;
             let options = AnnotateOptions {

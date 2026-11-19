@@ -1,9 +1,11 @@
-// Port of KiCad 10.0.8 3d-viewer/3d_rendering/opengl/3d_model.cpp (the MODEL_3D constructor without the bounding box
-// buffers) and 3d-viewer/3d_math.h (MaterialDiffuseToColorCAD, RGBtoGray).
+// Port of KiCad 10.0.8 3d-viewer/3d_rendering/opengl/3d_model.cpp (the MODEL_3D constructor and MakeBbox, the boxes
+// as line segments) and 3d-viewer/3d_math.h (MaterialDiffuseToColorCAD, RGBtoGray).
 
 use bytemuck::{Pod, Zeroable};
 use kelvin_engine::pcb::model3d::s3d_model::{S3dModel, SMaterial};
 use kelvin_engine::pcb::model3d::viewer::board_adapter::Bbox3d;
+
+use super::grid::LineSegment;
 
 /// `MATERIAL_MODE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +57,8 @@ pub struct Model3d {
     pub vertices: Vec<ModelVertex>,
     pub indices: Vec<u32>,
     pub model_bbox: Bbox3d,
+    /// The lines of `DrawBboxes`: the box of each mesh in the colour of its material or the mean of its vertex colours.
+    pub mesh_bbox_lines: Vec<LineSegment>,
     pub have_opaque_meshes: bool,
     pub have_transparent_meshes: bool,
     pub material_mode: MaterialMode,
@@ -95,6 +99,25 @@ pub fn material_diffuse_to_color_cad(diffuse: [f32; 3]) -> [f32; 3] {
     diffuse.map(|c| c / max_value * 0.125 + luminance * 0.875)
 }
 
+/// `MODEL_3D::MakeBbox`: the twelve edges of the box, in the colour as the vertex buffer stores it (bytes).
+pub fn make_bbox(bbox: &Bbox3d, color: [f32; 4]) -> Vec<LineSegment> {
+    let (min, max) = (bbox.min, bbox.max);
+    let corners = [
+        [min[0], min[1], min[2]],
+        [max[0], min[1], min[2]],
+        [max[0], max[1], min[2]],
+        [min[0], max[1], min[2]],
+        [min[0], min[1], max[2]],
+        [max[0], min[1], max[2]],
+        [max[0], max[1], max[2]],
+        [min[0], max[1], max[2]],
+    ];
+    let color = color.map(|c| f32::from((c * 255.0).clamp(0.0, 255.0) as u8) / 255.0);
+    [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)]
+        .map(|(a, b)| LineSegment { start: corners[a], end: corners[b], color })
+        .to_vec()
+}
+
 fn color_bytes(color: [f32; 3], alpha: f32) -> [u8; 4] {
     [color[0], color[1], color[2], alpha].map(|c| (c * 255.0).clamp(0.0, 255.0) as u8)
 }
@@ -117,6 +140,7 @@ impl Model3d {
         let mut groups: Vec<MeshGroup> = materials.iter().map(|_| MeshGroup::default()).collect();
         let (mut have_opaque_meshes, mut have_transparent_meshes) = (false, false);
         let mut model_bbox = EMPTY_BBOX;
+        let mut mesh_bbox_lines = Vec::new();
         for mesh in &model.meshes {
             let index = mesh.material_idx as usize;
             if index >= materials.len() || mesh.face_idx.is_empty() || mesh.positions.is_empty() {
@@ -132,10 +156,14 @@ impl Model3d {
             let diffuse = material.material.diffuse;
             let alpha = 1.0 - material.material.transparency;
             let mut mesh_bbox = EMPTY_BBOX;
+            let mut avg_color = diffuse;
             for (i, &position) in mesh.positions.iter().enumerate() {
                 bbox_union(&mut mesh_bbox, &Bbox3d { min: position, max: position });
                 let normal = mesh.normals[i];
                 let color = mesh.colors.as_ref().map_or(diffuse, |colors| colors[i]);
+                if mesh.colors.is_some() {
+                    avg_color = std::array::from_fn(|c| (avg_color[c] + color[c]) * 0.5);
+                }
                 let color = match material_mode {
                     MaterialMode::CadMode => color_bytes(material_diffuse_to_color_cad(color), 1.0),
                     MaterialMode::Normal | MaterialMode::DiffuseOnly => color_bytes(color, alpha),
@@ -147,6 +175,7 @@ impl Model3d {
                 });
             }
             if bbox_is_initialized(&mesh_bbox) {
+                mesh_bbox_lines.extend(make_bbox(&mesh_bbox, [avg_color[0], avg_color[1], avg_color[2], 1.0]));
                 bbox_union(&mut model_bbox, &mesh_bbox);
                 bbox_union(&mut material.bbox, &mesh_bbox);
             }
@@ -165,6 +194,6 @@ impl Model3d {
             indices.extend(group.indices.into_iter().map(|index| index + prev_vtx_count));
             vertices.extend(group.vertices);
         }
-        Model3d { materials, vertices, indices, model_bbox, have_opaque_meshes, have_transparent_meshes, material_mode }
+        Model3d { materials, vertices, indices, model_bbox, mesh_bbox_lines, have_opaque_meshes, have_transparent_meshes, material_mode }
     }
 }

@@ -6,10 +6,12 @@ mod circle_texture;
 pub mod create_scene;
 pub mod glm;
 pub mod gpu;
+pub mod grid;
 pub mod layer_triangles;
 pub mod model_3d;
 pub mod raytrace_buffer;
 pub mod render_3d_opengl;
+pub mod spheres_gizmo;
 
 use kelvin_engine::pcb::dimension::Dimension;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, DimensionShape};
@@ -85,7 +87,7 @@ impl Headless3d {
 
     /// Draws one frame into the target and waits for the GPU.
     pub fn draw_frame(&mut self, adapter: &BoardAdapter, camera: &TrackBall) {
-        let frame = redraw(adapter, &self.lists, &mut self.state, camera);
+        let frame = redraw(adapter, &self.lists, &mut self.state, camera, None);
         self.renderer.prepare(&self.device, &self.queue, &frame);
         let target_view = self.target.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("model3d") });

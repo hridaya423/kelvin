@@ -21,6 +21,15 @@ sets `KELVIN_NGSPICE` to the ngspice console build.
   `SIM_LIBRARY_IBIS::ReadFile` and `SPICE_GENERATOR_IBIS::IbisDevice` in `sim/ibis.rs`; the SPICE exporter writes the
   `<ref>.cache` file of each IBIS symbol and empties the cache directory first. `qa/tests/spice/test_kibis.cpp` is
   `sim/kibis/tests.rs`.
+- Round 2 (lane `schematic`, 2026-11-19): `migrate_sim_model` places the `Sim.Params` field of a library model with
+  parameters as `SIM_MODEL::MigrateSimModel` does (be305c81): the old field's position, plus the width of the name
+  field's box, then plus (or, for a right-justified name, minus) that width and 1.25 times its height. The port had kept
+  the old position, so the plots of `qa/data/eeschema/spice_netlists/legacy_pot` drew "k=0.3 r=1k" on "pot". Release
+  xtask at be305c81: `plot-compare <format> default qa/data/eeschema/spice_netlists/legacy_pot`: Equal 1 of 1 for svg,
+  pdf, ps and dxf; over `qa/data/eeschema/spice_netlists`: svg 21 equal and 1 equal in pixels
+  (`legacy_sources`, its bitmap) of 22, dxf 22 equal of 22.
+- Open, round 2: `${OP:pin}` of a symbol (text-vars) needs the pins of the symbol's model (`SIM_LIB_MGR::CreateModel`,
+  `SIM_MODEL::GetPins`).
 
 ## ngspice
 

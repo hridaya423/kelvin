@@ -386,3 +386,89 @@ fn stacked_pin_commands_refuse_what_the_tool_refuses() {
     let plain = refused(&mut engine, "lib_pin.explode_stacked", json!({ "library": "Lib", "symbol": "U", "id": first }));
     assert!(plain.contains("does not have valid stacked notation"), "{plain}");
 }
+
+fn library_symbols(engine: &Engine, library: &str) -> Vec<(String, String, String)> {
+    let design = engine.design();
+    let lib = design.lib(design.library(library).expect("the library is open"));
+    let mut found: Vec<(String, String, String)> = lib
+        .symbols
+        .iter()
+        .map(|symbol| {
+            let parent = if symbol.is_derived { symbol.parent_name.clone() } else { String::new() };
+            let value = symbol.field(crate::sch::field::FieldId::Value).map(|value| value.text.text.clone()).unwrap_or_default();
+            (symbol.name.clone(), parent, value)
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn save_as_copies_a_symbol_with_its_parents_and_refuses_cycles_and_unanswered_conflicts() {
+    let mut engine = Engine::open(&project("save-symbol-as")).unwrap();
+    new_symbol(&mut engine, "P", 1);
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "C", "parent": "P" }));
+    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "P", "field": "Value", "text": "Base" }));
+    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "C", "field": "Value", "text": "C" }));
+    apply(&mut engine, "symbol_library.create", json!({ "path": "Other.kicad_sym" }));
+    let row = |name: &str, parent: &str, value: &str| (name.to_string(), parent.to_string(), value.to_string());
+    let save_as = |args: Value| {
+        let mut args = args;
+        args["library"] = json!("Lib");
+        args
+    };
+    apply(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "C", "new_name": " C 2 " })));
+    assert_eq!(library_symbols(&engine, "Lib"), [row("C", "P", "C"), row("C_2", "P", "C_2"), row("P", "", "Base")]);
+    let ancestry = refused(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "C", "new_name": "P" })));
+    assert!(ancestry.contains("Symbol 'C' cannot replace another symbol 'P' that it descends from"), "{ancestry}");
+    let descendent = refused(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "P", "new_name": "C" })));
+    assert!(descendent.contains("Symbol 'P' cannot replace another symbol 'C' that is a descendent of it."), "{descendent}");
+    let itself = refused(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "C", "conflicts": "rename" })));
+    assert!(itself.contains("Symbol 'C' already exists in library 'Lib'. Do you want to overwrite it?"), "{itself}");
+    apply(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "C", "new_library": "Other" })));
+    assert_eq!(library_symbols(&engine, "Other"), [row("C", "P", "C"), row("P", "", "P")]);
+    let chain = refused(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "C", "new_library": "Other" })));
+    assert!(chain.contains("The following symbols in the inheritance chain of 'C' already exist in library 'Other':\n  C\n  P\n"), "{chain}");
+    apply(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "C", "new_library": "Other", "conflicts": "rename" })));
+    apply(&mut engine, "lib_symbol.save_as", save_as(json!({ "symbol": "C", "new_library": "Other", "new_name": "F", "flatten": true, "conflicts": "overwrite" })));
+    assert_eq!(
+        library_symbols(&engine, "Other"),
+        [row("C", "P", "C"), row("C_1", "P_1", "C_1"), row("F", "", "F"), row("P", "", "P"), row("P_1", "", "P_1")]
+    );
+}
+
+#[test]
+fn the_pin_table_exports_csv_and_imports_it_back_by_header() {
+    let mut engine = Engine::open(&project("pin-table")).unwrap();
+    new_symbol(&mut engine, "U", 2);
+    apply(&mut engine, "lib_symbol.set_properties", json!({ "library": "Lib", "symbol": "U", "body_styles": "demorgan" }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [-2540000, 1270000], "number": "1", "name": "IN,\"A\"", "synchronized": false }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [2540000, 0], "number": "2", "name": "OUT", "orientation": "left",
+        "type": "power_out", "length": 3810000, "visible": false, "unit": 0, "body_style": 0, "synchronized": false }));
+    let table = |engine: &Engine| {
+        let exported = engine.query("lib_symbol.pin_table", &json!({ "library": "Lib", "symbol": "U", "units": "mm" })).unwrap();
+        exported["csv"].as_str().unwrap().to_string()
+    };
+    let csv = table(&engine);
+    assert_eq!(
+        csv,
+        "\"Number\",\"Name\",\"Electrical Type\",\"Graphic Style\",\"Orientation\",\"Number Text Size\",\"Name Text Size\",\"Length\",\
+         \"X Position\",\"Y Position\",\"Visible\",\"Unit\",\"Body Style\"\n\
+         \"2\",\"OUT\",\"Power output\",\"Line\",\"Left\",\"1.27\",\"1.27\",\"3.81\",\"3.81\",\"0\",\"False\",\"ALL\",\"ALL\"\n\
+         \"1\",\"IN,\"\"A\"\"\",\"Input\",\"Line\",\"Right\",\"1.27\",\"1.27\",\"2.54\",\"-2.54\",\"1.27\",\"True\",\"Unit A\",\"Standard\"\n"
+    );
+    let before = lib_text(&engine);
+    apply(&mut engine, "lib_pin.import_table", json!({ "library": "Lib", "symbol": "U", "text": csv, "units": "mm" }));
+    assert_eq!(lib_text(&engine), before);
+    assert_eq!(table(&engine), csv);
+    let tsv = "# a comment line\n\nName\tNumber\tColour\tVisible\tUnit\n VCC \t\"3\"\tred\tmaybe\tB\n";
+    let errors = refused(&mut engine, "lib_pin.import_table", json!({ "library": "Lib", "symbol": "U", "text": tsv, "mode": "append" }));
+    assert!(errors.contains("Unknown columns in data: Colour. These columns will be ignored."), "{errors}");
+    assert!(errors.contains("The value 'maybe' can't be converted to boolean correctly, it has been interpreted as 'False'"), "{errors}");
+    apply(&mut engine, "lib_pin.import_table", json!({ "library": "Lib", "symbol": "U", "text": tsv, "mode": "append", "ignore_errors": true }));
+    let listed = items(&engine, "U");
+    let added = listed["items"].as_array().unwrap().iter().find(|item| item["number"] == "3").expect("the pin of the table");
+    assert_eq!((added["name"].as_str(), added["visible"].as_bool(), added["unit"].as_i64()), (Some("VCC"), Some(false), Some(2)));
+    assert_eq!(added["type"], "unspecified");
+    assert_eq!(pins(&engine, "U").len(), 3);
+}

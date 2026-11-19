@@ -158,6 +158,7 @@ fn below_root_sheet(s: &State) -> bool {
 pub enum Pick {
     Run(Target),
     Grid(usize),
+    Tree(crate::project_manager::files::TreePick),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -271,6 +272,7 @@ fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
             let view = if s.ui.view == View::Board { BOARD } else { SHEET };
             s.ui.grid[view] = *i;
         }
+        Pick::Tree(choice) => crate::project_manager::files::pick(s, choice),
     }
 }
 

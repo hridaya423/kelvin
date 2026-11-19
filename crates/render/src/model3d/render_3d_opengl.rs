@@ -16,8 +16,10 @@ use kelvin_engine::settings::layer_ids::{LAYER_3D_BOARD, LAYER_3D_SOLDERMASK_BOT
 use super::camera::TrackBall;
 use super::create_scene::OpenglScene;
 use super::glm::{self, Mat4};
+use super::grid::{grid_size_mm, LineSegment};
 use super::layer_triangles::{RenderList, Vertex};
-use super::model_3d::{bbox_center, bbox_inside, MaterialMode, ModelMaterial, ModelVertex};
+use super::model_3d::{bbox_center, bbox_inside, make_bbox, MaterialMode, ModelMaterial, ModelVertex};
+use super::spheres_gizmo::{last_sphere_normal, SpheresGizmo, RING_VERTICES};
 
 /// `UNITS3D_TO_UNITSPCB`: model units (mm) to board units.
 const UNITS3D_TO_UNITSPCB: f64 = 1e6;
@@ -84,6 +86,7 @@ pub struct FrameUniform {
     pub light2: [f32; 4],
     pub background_top: [f32; 4],
     pub background_bottom: [f32; 4],
+    pub viewport: [f32; 4],
 }
 
 /// The stencil and culling state of a draw inside or outside `OPENGL_RENDER_LIST::DrawCulled`.
@@ -131,6 +134,19 @@ pub enum Command {
     ClearStencil,
     Draw { key: PipelineKey, uniform: u32, vertices: Range<u32>, stencil_reference: u32 },
     DrawModel { transparent: bool, uniform: u32, indices: Range<u32> },
+    DrawLines { depth_write: bool, uniform: u32, lines: Range<u32> },
+    /// The viewport of the navigator, from the top left, with the frame of its camera and the depth cleared.
+    Navigator { viewport: [u32; 4] },
+    NavigatorSphere { uniform: u32 },
+    NavigatorRing { uniform: u32, vertices: Range<u32> },
+    NavigatorLines { depth_test: bool, uniform: u32, lines: Range<u32> },
+}
+
+/// The navigator's camera and the geometry that follows the camera, for the buffers of one frame.
+pub struct NavigatorFrame {
+    pub uniform: FrameUniform,
+    pub rings: Vec<Vertex>,
+    pub lines: Vec<LineSegment>,
 }
 
 /// The vertex ranges of one `OPENGL_RENDER_LIST` in the vertex buffer.
@@ -154,6 +170,8 @@ struct ModelList {
     have_transparent_meshes: bool,
     material_mode: MaterialMode,
     first_index: u32,
+    mesh_bbox_lines: Range<u32>,
+    bbox_lines: Range<u32>,
 }
 
 /// The display lists of a scene in one vertex array, named by index, and its 3D models in one vertex and one index
@@ -164,6 +182,8 @@ pub struct SceneLists {
     pub model_vertices: Vec<ModelVertex>,
     pub model_indices: Vec<u32>,
     models: HashMap<String, ModelList>,
+    pub line_segments: Vec<LineSegment>,
+    grid_lines: Vec<Range<u32>>,
     lists: Vec<ListRanges>,
     board: Option<usize>,
     anti_board: Option<usize>,
@@ -183,6 +203,11 @@ pub struct SceneLists {
 }
 
 impl SceneLists {
+    /// `m_3dModelMap.size() > 0` of `Load3dModelsIfNeeded`.
+    pub fn has_models(&self) -> bool {
+        !self.models.is_empty()
+    }
+
     pub fn new(scene: &OpenglScene) -> SceneLists {
         let mut lists = SceneLists::default();
         lists.board = lists.push_option(&scene.board);
@@ -207,7 +232,13 @@ impl SceneLists {
         lists.pad_holes = lists.push_option(&scene.pad_holes);
         lists.via_front_cover = lists.push_option(&scene.via_front_cover);
         lists.via_back_cover = lists.push_option(&scene.via_back_cover);
+        for grid in &scene.grids {
+            let lines = lists.append_lines(grid);
+            lists.grid_lines.push(lines);
+        }
         for (name, model) in &scene.models {
+            let mesh_bbox_lines = lists.append_lines(&model.mesh_bbox_lines);
+            let bbox_lines = lists.append_lines(&make_bbox(&model.model_bbox, [0.0, 1.0, 0.0, 1.0]));
             let base = lists.model_vertices.len() as u32;
             let first_index = lists.model_indices.len() as u32;
             lists.model_vertices.extend_from_slice(&model.vertices);
@@ -219,10 +250,18 @@ impl SceneLists {
                 have_transparent_meshes: model.have_transparent_meshes,
                 material_mode: model.material_mode,
                 first_index,
+                mesh_bbox_lines,
+                bbox_lines,
             };
             lists.models.insert(name.clone(), list);
         }
         lists
+    }
+
+    fn append_lines(&mut self, lines: &[LineSegment]) -> Range<u32> {
+        let start = self.line_segments.len() as u32;
+        self.line_segments.extend_from_slice(lines);
+        start..self.line_segments.len() as u32
     }
 
     fn append(&mut self, vertices: &[Vertex]) -> Range<u32> {
@@ -265,6 +304,7 @@ pub struct Frame {
     pub uniform: FrameUniform,
     pub draws: Vec<DrawUniform>,
     pub commands: Vec<Command>,
+    pub navigator: Option<NavigatorFrame>,
 }
 
 struct Recorder<'a> {
@@ -342,6 +382,20 @@ impl Recorder<'_> {
         self.part(list, Part::BotSegmentEnds, step, stencil_reference, false);
     }
 
+    /// Lines without lighting, blended, `width` pixels wide, in the coordinates of `model`.
+    fn draw_lines(&mut self, lines: Range<u32>, model: Mat4, width: f32, depth_write: bool) {
+        if lines.is_empty() {
+            return;
+        }
+        let uniform = self.push_draw(DrawUniform { model, params: [0.0, 0.0, width, 0.0], ..DrawUniform::default() });
+        self.commands.push(Command::DrawLines { depth_write, uniform, lines });
+    }
+
+    fn push_draw(&mut self, draw: DrawUniform) -> u32 {
+        self.draws.push(draw);
+        self.draws.len() as u32 - 1
+    }
+
     /// `OPENGL_RENDER_LIST::DrawAll`.
     fn draw_all(&mut self, list: usize) {
         for part in [Part::Middle, Part::TopTriangles, Part::BotTriangles, Part::TopSegmentEnds, Part::BotSegmentEnds] {
@@ -378,7 +432,7 @@ struct ModelToRender<'a> {
 }
 
 /// `glm::radians` on a float.
-fn radians(degrees: f32) -> f32 {
+pub(super) fn radians(degrees: f32) -> f32 {
     degrees * 0.017_453_292_f32
 }
 
@@ -444,9 +498,12 @@ fn world_center(world: &Mat4, bbox: &Bbox3d) -> [f32; 3] {
 }
 
 impl Recorder<'_> {
-    /// `RENDER_3D_OPENGL::renderModel` and `MODEL_3D::Draw` without the selection colour and the bounding boxes. With
-    /// the camera position, the material groups are drawn from back to front, a group inside another first.
-    fn render_model(&mut self, mtr: &ModelToRender, camera_world_pos: Option<[f32; 3]>) {
+    /// `RENDER_3D_OPENGL::renderModel` and `MODEL_3D::Draw` without the selection colour. With the camera position,
+    /// the material groups are drawn from back to front, a group inside another first. The model draws with
+    /// `GL_COLOR_MATERIAL`: the vertex colour is the ambient and the diffuse colour, and the alpha of the transparent
+    /// pass is the vertex alpha times the opacity of the footprint model (the texture combiner of `Redraw`). With
+    /// `show_bbox`, the boxes of the meshes (1 pixel) and of the model (4 pixels) follow.
+    fn render_model(&mut self, mtr: &ModelToRender, camera_world_pos: Option<[f32; 3]>, show_bbox: bool) {
         if mtr.opacity <= f32::EPSILON {
             return;
         }
@@ -493,13 +550,17 @@ impl Recorder<'_> {
             let indices = start..start + mat.render_idx_count;
             self.commands.push(Command::DrawModel { transparent: mtr.is_transparent, uniform: self.draws.len() as u32 - 1, indices });
         }
+        if show_bbox {
+            self.draw_lines(model.mesh_bbox_lines.clone(), mtr.model_world_mat, 1.0, !mtr.is_transparent);
+            self.draw_lines(model.bbox_lines.clone(), mtr.model_world_mat, 4.0, !mtr.is_transparent);
+        }
     }
 }
 
 /// `RENDER_3D_OPENGL::renderOpaqueModels`.
 fn render_opaque_models(recorder: &mut Recorder, adapter: &BoardAdapter) {
     for mtr in get_3d_models(recorder.lists, adapter, false) {
-        recorder.render_model(&mtr, None);
+        recorder.render_model(&mtr, None, adapter.cfg.render_opengl_show_model_bbox);
     }
 }
 
@@ -514,7 +575,7 @@ fn render_transparent_models(recorder: &mut Recorder, adapter: &BoardAdapter, ca
         .collect();
     sort_by_less(&mut sorted, |a, b| if a.2 != b.2 { a.2 > b.2 } else { a.0 > b.0 });
     for (_, mtr, _) in sorted {
-        recorder.render_model(mtr, Some(camera_pos));
+        recorder.render_model(mtr, Some(camera_pos), adapter.cfg.render_opengl_show_model_bbox);
     }
 }
 
@@ -625,10 +686,12 @@ fn premultiply_alpha(color: Sfvec4f) -> [f32; 4] {
 }
 
 /// The depth range of OpenGL, -1 to 1, mapped to the 0 to 1 of wgpu.
+const IDENTITY_NORMAL: [[f32; 4]; 3] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+
 const DEPTH_ZERO_TO_ONE: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.5, 0.0], [0.0, 0.0, 0.5, 1.0]];
 
 /// `RENDER_3D_OPENGL::Redraw` for a still frame.
-pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, camera: &TrackBall) -> Frame {
+pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, camera: &TrackBall, navigator: Option<&SpheresGizmo>) -> Frame {
     let mut recorder = Recorder {
         lists,
         state,
@@ -653,6 +716,7 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
         light2: [vector_light[0], vector_light[1], -vector_light[2], 0.0],
         background_top: premultiply_alpha(adapter.bg_color_top),
         background_bottom: premultiply_alpha(adapter.bg_color_bot),
+        viewport: [camera.window_size[0] as f32, camera.window_size[1] as f32, 0.0, 0.0],
     };
     let cfg = &adapter.cfg;
     let layer_flags = adapter.visible_layers();
@@ -756,7 +820,48 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
         recorder.offset = Offset::None;
     }
     render_transparent_models(&mut recorder, adapter, camera.pos);
-    Frame { uniform, draws: recorder.draws, commands: recorder.commands }
+    if grid_size_mm(cfg.render_grid_type).is_some() {
+        let lines = lists.grid_lines[(cfg.render_grid_type - 1) as usize].clone();
+        recorder.draw_lines(lines, glm::IDENTITY, 1.0, true);
+    }
+    let navigator = navigator.filter(|_| cfg.render_show_navigator).and_then(|gizmo| render_navigator(&mut recorder, gizmo, camera, &uniform));
+    Frame { uniform, draws: recorder.draws, commands: recorder.commands, navigator }
+}
+
+/// `SPHERES_GIZMO::render3dSpheresGizmo` with `setGizmoMaterial`: in a square viewport at the bottom left, on a
+/// cleared depth, each sphere blended and its ring, then the labels without depth test or lighting, then the axes
+/// lit with the normal that GL holds after the spheres. None when the window is too small for the viewport.
+fn render_navigator(recorder: &mut Recorder, gizmo: &SpheresGizmo, camera: &TrackBall, scene: &FrameUniform) -> Option<NavigatorFrame> {
+    let frame = gizmo.frame(&camera.get_rotation_matrix());
+    let [x, y, width, height] = frame.viewport;
+    let window = camera.window_size;
+    if width <= 0 || x + width > window[0] || y + height > window[1] {
+        return None;
+    }
+    recorder.commands.push(Command::Navigator { viewport: [x as u32, (window[1] - y - height) as u32, width as u32, height as u32] });
+    let material = DrawUniform { specular: [0.1, 0.1, 0.1, 1.0], params: [96.0, 0.0, 0.0, 0.0], normal: IDENTITY_NORMAL, ..DrawUniform::default() };
+    for (i, &(center, color)) in frame.spheres.iter().enumerate() {
+        let uniform = recorder.push_draw(DrawUniform { model: glm::translation(center), ambient: color, diffuse: color, ..material });
+        recorder.commands.push(Command::NavigatorSphere { uniform });
+        let ring = frame.ring_colors[i];
+        let uniform = recorder.push_draw(DrawUniform { model: glm::IDENTITY, ambient: ring, diffuse: ring, ..material });
+        let start = i as u32 * RING_VERTICES;
+        recorder.commands.push(Command::NavigatorRing { uniform, vertices: start..start + RING_VERTICES });
+    }
+    let labels = frame.labels.len() as u32;
+    let uniform = recorder.push_draw(DrawUniform { model: glm::IDENTITY, params: [0.0, 0.0, 3.0, 0.0], ..DrawUniform::default() });
+    recorder.commands.push(Command::NavigatorLines { depth_test: false, uniform, lines: 0..labels });
+    let [_, sin, cos] = last_sphere_normal();
+    let normal = [[1.0, 0.0, 0.0, 0.0], [0.0, cos, -sin, 0.0], [0.0, sin, cos, 0.0]];
+    let uniform = recorder.push_draw(DrawUniform { model: glm::IDENTITY, normal, params: [96.0, 1.0, 2.0, 0.0], ..material });
+    recorder.commands.push(Command::NavigatorLines { depth_test: true, uniform, lines: labels..labels + frame.axes.len() as u32 });
+    let navigator_uniform = FrameUniform {
+        view: frame.view,
+        projection: glm::mul(&DEPTH_ZERO_TO_ONE, &frame.projection),
+        viewport: [width as f32, height as f32, 0.0, 0.0],
+        ..*scene
+    };
+    Some(NavigatorFrame { uniform: navigator_uniform, rings: frame.rings, lines: [frame.labels, frame.axes].concat() })
 }
 
 /// `RENDER_3D_OPENGL::renderSolderMaskLayer` with the thickness and the holes shown.

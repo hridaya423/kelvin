@@ -12,8 +12,11 @@ and devices, the Ku/Kd extraction, the `<ref>.cache` files of the SPICE exporter
 sim rows of the ledger are set. Round 1 is done for all eight scopes.
 Round 2. Scope sch-edit: slice 5 (align to grid, tables, rule areas, images, sheet copies) reported at `4077b2f5`
 (gate numbers in `docs/progress/sch-edit.md`). Scope text-vars: slice 3 (cross references, pin functions, attribute
-tokens, template field names) reported at `1ead06fb` (gate numbers in `docs/progress/text-vars.md`).
-Scope in work: round 2, symbol-editor.
+tokens, template field names) reported at `1ead06fb` (gate numbers in `docs/progress/text-vars.md`). Scope
+symbol-editor: stacked pins, Save Symbol As, the pin table's export and import reported at `394711e3` (gate numbers in
+`docs/progress/symbol-editor.md`).
+Scope sim: the `legacy_pot` placement of `Sim.Params` fixed at `be305c81` (numbers in `docs/progress/sim.md`).
+Scope in work: round 2, sch-edit slice 6.
 
 
 ## Step 0: what each WIP commit held
@@ -33,13 +36,12 @@ Scope in work: round 2, symbol-editor.
 
 ## Next three steps
 
-1. Round 2, symbol-editor (in work): `lib_pin.convert_stacked` and `lib_pin.explode_stacked`
-   (`crates/engine/src/core/symbol_edit/stacked.rs`, ledger rows 127 and 128 of `03-actions-sch.md`), then
-   `lib_symbol.save_as` (`saveSymbolCopyAs`, rows 33 and 34), with new cases of `cargo xtask symbol-edit`; then the rest
-   of the Remaining list of `docs/progress/symbol-editor.md`.
-2. Round 2, sch-edit slice 6: Draw Sheet from File and Import Sheet (`LoadSheetFromFile`), Copy as Text, repeat of
-   sheets, tables and groups.
-3. Round 2, sim: `${OP:pin}` (the pins of a simulation model) and the `legacy_pot` plot task below.
+1. Round 2, sch-edit slice 6 (in work): Draw Sheet from File and Import Sheet (`LoadSheetFromFile`), Copy as Text,
+   repeat of sheets, tables and groups.
+2. Round 2, sch-edit slice 7: the three items of 06:12 (annotate records only changed symbols, single replace,
+   annotate messages). Then sim `${OP:pin}` (the pins of a simulation model).
+3. Round 2, symbol-editor: the Remaining list of `docs/progress/symbol-editor.md` (Export Symbols to a library,
+   library links, the library fields table, compare with the library), then the editor UI (order of 05:07).
 
 Orchestrator order of 04:37 on 2026-11-19 (drive C under 40 GB): when no cargo process of the lane runs, after each
 `dev-next` merge that changes `Cargo.lock`, and at the start of each slice, delete the stale workspace artifacts of
@@ -47,6 +49,35 @@ Orchestrator order of 04:37 on 2026-11-19 (drive C under 40 GB): when no cargo p
 f ! -newermt "<3 hours ago>" ( -name '*.exe' -o -name '*.pdb' -o -name '*kelvin*' -o -name '*xtask*' ) -delete`, and
 delete release test binaries that no gate uses. Nothing outside the lane's build directory. First run at 04:40: 565
 files, 2.09 GB; drive C then had 54 GB free.
+
+Orchestrator order of 05:07 on 2026-11-19: all seven lanes are on `dev` and `dev-next` (`52c6d5d9`). Lane shell's
+template field code is in `sch/field.rs` (`TemplateField`, `add_template_field_name`, `template_fields`);
+`template_field_names` is their projection. Slice 1 of `app-tools` is on `dev-next`, so the symbol editor UI (item 5
+of `docs/briefs/lane-schematic.md`, brief `ui.md` section `symbol-editor`) starts after its engine slices, on the
+shell's tool loop, keymap and view registry (`crates/app/src/shell/`) and lane views' schematic canvas, never a second
+one. Each function goes where the task needs it (rule 13 of `lanes.md`); every KiCad function stays reachable and the
+KiCad keymap works. A change in `crates/app` runs `cargo test -j 4 -p kelvin-app` and gate 4 (`--snap`, judged). The
+orchestrator names the `legacy_pot` cause: `sim/migrate.rs` places the new `Sim.Params` field wrong.
+
+Orchestrator order of 06:08 on 2026-11-19: build and test `kelvin-app` in the release profile only
+(`cargo test -j 4 --release -p kelvin-app`, `cargo build -j 4 --release -p kelvin-app`), never in debug; run the
+cleanup of the 04:37 order before the first app build. Drive C had 43.8 GB free; an app build costs 1.5 to 2.6 GB per
+profile. Head `ff85a0a3` is in `dev-next` `ae640f74`.
+
+Orchestrator order of 06:10 on 2026-11-19: `xtask/src/text_vars.rs` ran `kelvin_cli::cli::execute` on designs inside
+`D:/kelvin/ref`, and the jobs left 190 `.kicad_prl` files there (deleted by the orchestrator). Fixed in slice 6: the
+`sch` arm calls `execute_in_reference`. `variants.rs` line 393 runs on the private copies of
+`D:/kelvin/oracle/variants/work` and `scripted`; the other gates of the lane (`symbol-edit`, `fp-assign-gate`,
+`design-blocks`, `sch-build`, `sch-edit-oracle`, `sim`) copy their projects or call no job. Rule 16 of
+`docs/briefs/lanes.md`: after each gate run that reads the reference tree, `git -C D:/kelvin/ref/kicad status --short
+--ignored` prints nothing.
+
+Orchestrator items of 06:12 on 2026-11-19, from lane shell's Annotate and Find dialogs (open, after slice 6):
+1. `schematic.annotate`, `annotation.clear` and `annotation.increment` record every symbol in scope through
+   `Commit::modify`, so the shell's preview says "124 changed" on an annotated schematic. Record only the symbols that
+   change, as KiCad's commit does (or return the true count), with a test.
+2. `SCH_FIND_REPLACE_TOOL::ReplaceAndFindNext`: a command that replaces one match, beside `schematic.replace_all`.
+3. `schematic.annotate` returns no messages; return the `REPORTER` messages of `AnnotateSymbols` for the dialog's panel.
 
 Orchestrator task for the round 2 sim slice (04:01 on 2026-11-19): settle the `legacy_pot` plot difference (the one
 different file of each schematic plot format in lane output's gates), state which side is wrong with the evidence, and
@@ -57,13 +88,19 @@ the difference that remains.
 
 ## Last report
 
-Round 2, scope text-vars, slice 3, gates at `1ead06fb` (`dev-next`, which holds the lane head `e0b8d7b8`). Cross
-references, pin functions, attribute tokens and template field names in the plot resolver (`sch/plot/xref.rs`,
-`resolve.rs`). `cargo xtask text-vars sch`: 433 files, 0 failed; 104,496 KiCad texts, 104,496 matched, 0 KiCad only,
-0 Kelvin only; 92 s. Tests at `e0b8d7b8`: 1,434 passed, 0 failed, 2 ignored (engine library 1,310); at `1ead06fb`:
-1,487 passed, 0 failed, 2 ignored (engine library 1,363). Ledger (rule 14): row "Text variables and expansion" of
-`13-core.md` stays partial (`${OP:pin}`, the other resolvers).
+Round 2, scope sim, at `ff85a0a3` (`dev-next` `6b9754c3` already merged). `Sim.Params` placed as
+`SIM_MODEL::MigrateSimModel` does (`be305c81`). `plot-compare` on `legacy_pot`: equal in svg, pdf, ps and dxf;
+`spice_netlists` svg 21 equal and 1 Pixels (`legacy_sources`, embedded bitmap), dxf 22 of 22. Tests: 1,500 passed, 0
+failed, 2 ignored (engine library 1,375). Told the orchestrator: the plot stream's rows 40, 43, 44 and 46 of
+`01-cli.md` and row 85 of `08-formats.md` still name `legacy_pot`.
 
+Before that: round 2, scope symbol-editor, gates at `394711e3`. `lib_pin.convert_stacked`, `lib_pin.explode_stacked`,
+`lib_symbol.save_as`, query `lib_symbol.pin_table`, `lib_pin.import_table`. `cargo xtask symbol-edit`: 9 cases, 12
+files equal, 0 different, 0 cases failed, 5 s. Tests: 1,492 passed, 0 failed, 2 ignored (engine library 1,368). Ledger
+(rule 14): rows 33, 34, 126, 127 and 128 of `03-actions-sch.md` done. `dev-next` `62f3548a` merged at `3c106b62`;
+tests there: 1,500 passed, 0 failed, 2 ignored (engine library 1,375).
+
+Before it: round 2, scope text-vars, slice 3, gates at `1ead06fb` (numbers in `docs/progress/text-vars.md`).
 Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `docs/progress/sch-edit.md`).
 
 A stray empty file `D:/kelvin<TAB>mp` (a tab in its name) was made by a shell test; the removal check blocked its

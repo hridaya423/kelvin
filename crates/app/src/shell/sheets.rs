@@ -196,10 +196,16 @@ impl Sheets {
         if holds(self.current) { Some(self.current) } else { (0..self.entries.len()).find(|&k| holds(k)) }
     }
 
-    /// The sheet `step` places away from the current one in page-number order.
-    pub fn by_page(&self, step: isize) -> Option<usize> {
+    /// The sheets in page-number order.
+    pub fn page_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.entries.len()).collect();
         order.sort_by(|&a, &b| compare_page_num(&self.entries[a].page, &self.entries[b].page));
+        order
+    }
+
+    /// The sheet `step` places away from the current one in page-number order.
+    pub fn by_page(&self, step: isize) -> Option<usize> {
+        let order = self.page_order();
         let at = order.iter().position(|&k| k == self.current)? as isize + step;
         usize::try_from(at).ok().and_then(|at| order.get(at).copied())
     }
@@ -254,7 +260,7 @@ impl State {
             Action::SchShowErcErrors => cfg.appearance_show_erc_errors,
             Action::SchShowErcExclusions => cfg.appearance_show_erc_exclusions,
             Action::SchShowPinAltIcons => cfg.appearance_show_pin_alt_icons,
-            _ => return self.gerbview_checked(action),
+            _ => return self.gerbview_checked(action).or_else(|| self.viewer3d_checked(action)),
         })
     }
 

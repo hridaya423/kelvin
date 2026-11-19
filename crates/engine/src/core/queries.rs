@@ -364,6 +364,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::sch_connection::CONNECTION_EXPAND,
     super::sch_sheet::SHEET_PIN_SYNC,
     super::sch_clipboard::CLIPBOARD_COPY,
+    super::sch_copy_text::COPY_AS_TEXT,
     QueryDef {
         name: "variants",
         title: "Show design variants",
@@ -408,6 +409,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::symbol_edit::LIB_SYMBOL_TEXT,
     super::symbol_edit::LIB_SYMBOL_ITEMS,
     super::symbol_edit::LIB_SYMBOL_CHECK,
+    super::symbol_edit::LIB_SYMBOL_PIN_TABLE,
     super::design_block::LIBRARIES,
     super::design_block::LIST,
     super::design_block::INFO,

@@ -1,0 +1,234 @@
+// Port of KiCad 10.0.8 eeschema/dialogs/dialog_sch_find.cpp as the Find and Replace dialog of the schematic editor,
+// with SCH_FIND_REPLACE_TOOL::FindNext (eeschema/tools/sch_find_replace_tool.cpp) over the matches of the query
+// `schematic.find`.
+
+use std::collections::{HashMap, HashSet};
+
+use kelvin_engine::core::{ArgDef, ArgKind};
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
+use rune::{KeyEvent, Tx};
+use serde_json::{Value, json};
+
+use super::{on, text};
+use crate::dialogs::{Button, Control, Dialog, Values, no_check, title_key, unchanged};
+use crate::shell::State;
+use crate::shell::keymap::{Action, Area};
+use crate::shell::palette::form::{self, Form};
+
+const PLAIN: i32 = 0;
+const WHOLE_WORD: i32 = 1;
+const WILDCARD: i32 = 2;
+
+static CONTROLS: [Control; 8] = [
+    Control::new(ArgDef::new("find", ArgKind::Text, "").required(), "Search for", "").help("Text with optional wildcards"),
+    Control::new(ArgDef::new("replace", ArgKind::Text, "").default("\"\""), "Replace with", ""),
+    Control::new(ArgDef::new("match_case", ArgKind::Bool, "").default("false"), "Match case", ""),
+    Control::new(ArgDef::new("whole_word", ArgKind::Bool, "").default("false"), "Whole words only", ""),
+    Control::new(ArgDef::new("search_all_pins", ArgKind::Bool, "").default("false"), "Search pin names and numbers", ""),
+    Control::new(ArgDef::new("search_all_fields", ArgKind::Bool, "").default("false"), "Include hidden fields", ""),
+    Control::new(ArgDef::new("current_sheet_only", ArgKind::Bool, "").default("false"), "Search the current sheet only", ""),
+    Control::new(ArgDef::new("replace_references", ArgKind::Bool, "").default("false"), "Replace matches in reference designators", ""),
+];
+
+static BUTTONS: [Button; 1] = [Button { label: "Find", press: find }];
+
+pub static FIND_REPLACE: Dialog = Dialog {
+    title: "Find and Replace",
+    command: "schematic.replace_all",
+    controls: &CONTROLS,
+    args,
+    renamed: &[("mode", "whole_word"), ("document", "current_sheet_only")],
+    shown: |_, _| true,
+    changed: unchanged,
+    key: title_key,
+    check: no_check,
+    apply: "Replace All",
+    buttons: &BUTTONS,
+    default: Some(0),
+    modeless: true,
+    selection: false,
+    load,
+    closed: store,
+};
+
+/// `SCH_FIND_REPLACE_TOOL`'s place in the matches: the match after which Find Next looks, without its text, and the
+/// text it found.
+#[derive(Default)]
+pub struct Tool {
+    after: Option<Value>,
+    last: String,
+}
+
+/// `ReplaceAll` with the dialog's flags.
+fn args(values: &Values, form: &Form) -> Values {
+    let mut args = Values::new();
+    for name in ["find", "replace", "match_case", "search_all_fields", "replace_references"] {
+        if let Some(value) = values.get(name) {
+            args.insert(name.into(), value.clone());
+        }
+    }
+    args.insert("mode".into(), json!(if on(values, "whole_word") { "whole_word" } else { "plain" }));
+    if on(values, "current_sheet_only")
+        && let Some(document) = &form.document
+    {
+        args.insert("document".into(), json!(document));
+    }
+    args
+}
+
+/// The constructor: the controls show the editor's search data.
+fn load(s: &State, form: &mut Form) {
+    let cfg = &s.ui.eeschema;
+    let params = &cfg.base.params;
+    form.fill("find", &params.find_replace_find_string);
+    form.fill("replace", &params.find_replace_replace_string);
+    form.toggle("match_case", params.find_replace_match_case);
+    form.toggle("whole_word", params.find_replace_match_mode == WHOLE_WORD);
+    form.toggle("search_all_fields", cfg.find_replace_search_all_fields);
+    form.toggle("search_all_pins", cfg.find_replace_search_all_pins);
+    form.toggle("current_sheet_only", cfg.find_replace_search_current_sheet_only);
+    form.toggle("replace_references", cfg.find_replace_replace_references);
+}
+
+/// `updateFlags` with the find and replace texts, as `OnSearchForText` and `OnReplaceWithText` keep them.
+fn store(s: &mut State, values: &Values) {
+    let cfg = &mut s.ui.eeschema;
+    cfg.base.params.find_replace_find_string = text(values, "find").to_owned();
+    cfg.base.params.find_replace_replace_string = text(values, "replace").to_owned();
+    cfg.base.params.find_replace_match_case = on(values, "match_case");
+    cfg.base.params.find_replace_match_mode = if on(values, "whole_word") { WHOLE_WORD } else { PLAIN };
+    cfg.find_replace_search_all_fields = on(values, "search_all_fields");
+    cfg.find_replace_search_all_pins = on(values, "search_all_pins");
+    cfg.find_replace_search_current_sheet_only = on(values, "current_sheet_only");
+    cfg.find_replace_replace_references = on(values, "replace_references");
+}
+
+/// `OnFind`: the dialog stays open.
+fn find(s: &mut State) {
+    if let Some(values) = s.palette.form.as_ref().map(Form::values) {
+        store(s, &values);
+    }
+    next(s, false);
+}
+
+/// `DIALOG_SCH_FIND::OnCharHook`: the keys of Find Next and Find Previous search with the dialog's values.
+pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if !s.palette.form.as_ref().and_then(|f| f.dialog).is_some_and(|d| std::ptr::eq(d, &FIND_REPLACE)) {
+        return false;
+    }
+    let reversed = match s.keymap.action(ev, tx, Area::Schematic) {
+        Some(Action::FindNext) => false,
+        Some(Action::FindPrevious) => true,
+        _ => return false,
+    };
+    tx.instant();
+    if let Some(values) = s.palette.form.as_ref().map(Form::values) {
+        store(s, &values);
+    }
+    next(s, reversed);
+    true
+}
+
+fn query(cfg: &EeschemaSettings) -> Value {
+    let params = &cfg.base.params;
+    let mode = match params.find_replace_match_mode {
+        WHOLE_WORD => "whole_word",
+        WILDCARD => "wildcard",
+        _ => "plain",
+    };
+    json!({
+        "find": params.find_replace_find_string,
+        "mode": mode,
+        "match_case": params.find_replace_match_case,
+        "search_all_fields": cfg.find_replace_search_all_fields,
+        "search_all_pins": cfg.find_replace_search_all_pins,
+    })
+}
+
+/// A match of `schematic.find` as Find Next tells one from another: its sheet, item, kind, and name.
+fn found(mut value: Value) -> Value {
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("text");
+    }
+    value
+}
+
+fn sheet_of(found: &Value) -> &str {
+    found["sheet"].as_str().unwrap_or_default()
+}
+
+/// `SCH_FIND_REPLACE_TOOL::FindNext` in the schematic editor: the next match on the current sheet, then on the sheets
+/// after it in page order, then from the first page again; the match shows selected on its sheet.
+pub fn next(s: &mut State, reversed: bool) {
+    let find = s.ui.eeschema.base.params.find_replace_find_string.clone();
+    if find.is_empty() {
+        crate::dialogs::open(s, &FIND_REPLACE);
+        return;
+    }
+    let Some(current) = s.sheets.as_ref().map(|sheets| sheets.entries[sheets.current].path.clone()) else { return };
+    let Some(engine) = s.engine.as_ref() else { return };
+    if s.find.after.as_ref().is_some_and(|after| sheet_of(after) != current) || find != s.find.last {
+        s.find.after = None;
+        s.find.last = find;
+    }
+    let mut matches: Vec<Value> = match engine.query("schematic.find", &query(&s.ui.eeschema)) {
+        Ok(mut answer) => answer["matches"].as_array_mut().map(|list| list.drain(..).map(found).collect()).unwrap_or_default(),
+        Err(error) => {
+            s.toast("Find", error.to_string(), false);
+            return;
+        }
+    };
+    if reversed {
+        matches.reverse();
+    }
+    let Some(sheets) = s.sheets.as_ref() else { return };
+    let rank: HashMap<&str, usize> = sheets.page_order().into_iter().enumerate().map(|(rank, k)| (sheets.entries[k].path.as_str(), rank)).collect();
+    let here = rank.get(current.as_str()).copied().unwrap_or(0);
+    let later = |m: &Value| rank.get(sheet_of(m)).is_some_and(|&r| if reversed { r < here } else { r > here });
+    let all_sheets = !s.ui.eeschema.find_replace_search_current_sheet_only;
+    let mut after = s.find.after.clone();
+    let mut wrapped = false;
+    let mut hit = None;
+    for attempt in 0..2 {
+        if attempt == 1 {
+            if after.is_none() {
+                break;
+            }
+            after = None;
+            wrapped = true;
+        }
+        let fresh = after.is_none();
+        if attempt == 0 || !all_sheets {
+            let past = after.as_ref().map_or(0, |a| matches.iter().position(|m| m == a).map_or(matches.len(), |i| i + 1));
+            hit = matches[past..].iter().find(|m| sheet_of(m) == current).cloned();
+        }
+        if hit.is_none() && all_sheets {
+            hit = matches.iter().find(|m| fresh || later(m)).cloned();
+        }
+        if hit.is_some() {
+            break;
+        }
+    }
+    let Some(hit) = hit else {
+        s.find.after = None;
+        s.toast("Find", "No matches found.", false);
+        return;
+    };
+    let sheet = sheets.entries.iter().position(|e| e.path == sheet_of(&hit));
+    if let Some(index) = sheet {
+        s.go_to_sheet(index);
+    }
+    if let Some(id) = hit["item"].as_str().and_then(Kiid::parse) {
+        s.set_selection(HashSet::from([id]));
+        s.focus_on_selection();
+    }
+    s.find.after = Some(hit);
+    let (document, page) = form::sheet_of(s);
+    if let Some(form) = s.palette.form.as_mut() {
+        (form.document, form.page) = (document, page);
+    }
+    if wrapped {
+        s.toast("Find", if all_sheets { "Reached end of schematic." } else { "Reached end of sheet." }, false);
+    }
+}

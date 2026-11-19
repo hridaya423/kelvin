@@ -37,6 +37,7 @@ glyph!(UNARCHIVE, "kelvin-unarchive", r#"<path d="M2.5 9.5V13H13.5V9.5"/><path d
 glyph!(MOVE_UP, "kelvin-move-up", r#"<path d="M8 12.5V3.5M4.5 7L8 3.5L11.5 7"/>"#);
 glyph!(MOVE_DOWN, "kelvin-move-down", r#"<path d="M8 3.5V12.5M4.5 9L8 12.5L11.5 9"/>"#);
 glyph!(REMOVE, "kelvin-remove", r#"<path d="M3 4.5H13M6.5 4.5V3H9.5V4.5M4.5 4.5L5.2 13H10.8L11.5 4.5"/>"#);
+glyph!(CALCULATOR, "kelvin-calculator", r#"<rect x="3.5" y="2.5" width="9" height="11" rx="1.25"/><path d="M5.75 5.25H10.25"/><circle cx="6" cy="8.25" r="0.65" fill="currentColor" stroke="none"/><circle cx="8" cy="8.25" r="0.65" fill="currentColor" stroke="none"/><circle cx="10" cy="8.25" r="0.65" fill="currentColor" stroke="none"/><circle cx="6" cy="10.75" r="0.65" fill="currentColor" stroke="none"/><circle cx="8" cy="10.75" r="0.65" fill="currentColor" stroke="none"/><circle cx="10" cy="10.75" r="0.65" fill="currentColor" stroke="none"/>"#);
 glyph!(DEMO, "kelvin-demo", r#"<rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/><path d="M7 6.25L9.75 8L7 9.75Z"/>"#);
 glyph!(BRANCH, "kelvin-branch", r#"<circle cx="5" cy="3.75" r="1.5"/><circle cx="5" cy="12.25" r="1.5"/><circle cx="11" cy="5.25" r="1.5"/><path d="M5 5.25V10.75M11 6.75C11 9 8.5 9 5 10.75"/>"#);
 glyph!(PUSH, "kelvin-push", r#"<path d="M8 12.5V3.5M4.5 7L8 3.5L11.5 7"/>"#);

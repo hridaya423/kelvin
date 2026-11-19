@@ -781,6 +781,20 @@ fn group_takes_items_from_their_groups_and_ungroup_frees_them() {
     assert_eq!(engine.design().render(DocId::Board), before);
 }
 
+#[test]
+fn group_leaves_out_a_teardrop_zone() {
+    let zone = "(zone (net 0) (net_name \"\") (layer \"F.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000001\") \
+                (hatch none 0.1) (attr (teardrop (type padvia))) (connect_pads yes (clearance 0)) (min_thickness 0.0254) \
+                (fill yes) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))";
+    let mut engine = board("teardrop", &format!("{}\n{}\n{zone}", line(1, 0.0, 1.0, 0.0), line(2, 0.0, 1.0, 1.0)));
+    let zone_id = "eeeeeeee-0000-4000-8000-000000000001";
+    assert!(engine.apply_batch(&[call("board_item.group", json!({ "ids": [line_id(1), zone_id] }))]).is_err());
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [line_id(1), zone_id, line_id(2)] }))]).unwrap();
+    let group = engine.design().parent_group(DocId::Board, Kiid::parse(&line_id(1)).unwrap()).unwrap();
+    assert_eq!(engine.design().parent_group(DocId::Board, Kiid::parse(&line_id(2)).unwrap()), Some(group));
+    assert_eq!(engine.design().parent_group(DocId::Board, Kiid::parse(zone_id).unwrap()), None);
+}
+
 pub(super) fn line(id: u32, start: f64, end: f64, y: f64) -> String {
     format!(
         "(gr_line (start {start} {y}) (end {end} {y}) (stroke (width 0.2) (type solid)) (layer \"F.SilkS\") \

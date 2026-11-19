@@ -6,6 +6,7 @@ struct Frame {
     light2: vec4<f32>,
     background_top: vec4<f32>,
     background_bottom: vec4<f32>,
+    viewport: vec4<f32>,
 };
 
 struct Draw {
@@ -87,6 +88,47 @@ fn fs_model(in: ModelOut) -> @location(0) vec4<f32> {
     return in.color;
 }
 
+fn clip_at_near(p: vec4<f32>, other: vec4<f32>) -> vec4<f32> {
+    if (p.z >= 0.0) {
+        return p;
+    }
+    return mix(p, other, p.z / (p.z - other.z));
+}
+
+@vertex
+fn vs_line(@builtin(vertex_index) vi: u32, @location(0) start: vec3<f32>, @location(1) end: vec3<f32>, @location(2) color: vec4<f32>) -> ModelOut {
+    let a_eye = frame.view * (draw.model * vec4<f32>(start, 1.0));
+    let b_eye = frame.view * (draw.model * vec4<f32>(end, 1.0));
+    let a0 = frame.projection * a_eye;
+    let b0 = frame.projection * b_eye;
+    var out: ModelOut;
+    out.color = color;
+    if (a0.z < 0.0 && b0.z < 0.0) {
+        out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
+        return out;
+    }
+    let a = clip_at_near(a0, b0);
+    let b = clip_at_near(b0, a0);
+    let half_viewport = frame.viewport.xy * 0.5;
+    var direction = b.xy / b.w * half_viewport - a.xy / a.w * half_viewport;
+    if (length(direction) < 1e-6) {
+        direction = vec2<f32>(1.0, 0.0);
+    }
+    let normal = normalize(vec2<f32>(-direction.y, direction.x)) * draw.params.z * 0.5;
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0),
+    );
+    let corner = corners[vi];
+    let at_end = corner.x > 0.5;
+    let p = select(a, b, at_end);
+    out.clip = vec4<f32>(p.xy + normal * corner.y / half_viewport * p.w, p.z, p.w);
+    if (draw.params.y > 0.5) {
+        out.color = lit_with(eye_normal(vec3<f32>(0.0, 0.0, 1.0)), select(a_eye, b_eye, at_end).xyz, color.rgb, color.rgb, color.a);
+    }
+    return out;
+}
+
 @fragment
 fn fs_main(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     var color = in.front;
@@ -107,6 +149,18 @@ struct QuadOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) color: vec4<f32>,
 };
+
+@vertex
+fn vs_clear_depth(@builtin(vertex_index) vi: u32) -> QuadOut {
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(-1.0, 1.0), vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0),
+        vec2<f32>(-1.0, 1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
+    );
+    var out: QuadOut;
+    out.clip = vec4<f32>(corners[vi], 1.0, 1.0);
+    out.color = vec4<f32>(0.0);
+    return out;
+}
 
 @vertex
 fn vs_quad(@builtin(vertex_index) vi: u32) -> QuadOut {

@@ -7,7 +7,10 @@
 //! uses the five boards of `model3d-compare vrml-models` in `$KELVIN_ORACLE/3d-render-models/<name>/`: the copies keep
 //! the VRML models of their project directory and drop the models of KiCad's library, which kicad-cli takes as STEP
 //! files (a loader that Kelvin does not have yet). The report counts the dropped library models, and among them those
-//! whose STEP file is not in this machine's partial KiCad install. Each board is drawn
+//! whose STEP file is not in this machine's partial KiCad install. The models compare also draws the boards of
+//! `xtask/fixtures/render3d` (`FIXTURE_BOARDS`), copied with every file of their directory: `idf` has IDF component
+//! outlines cut from KiCad's `utils/idftools/idf_examples`. After a change of a fixture, delete its work directory, so
+//! that kicad-cli draws it again. Each board is drawn
 //! from its six sides with the default options: 1600 x 900 pixels in the window, a transparent background. kicad-cli
 //! runs once per picture and its output is kept as `kicad-<side>.png`; Kelvin writes `kelvin-<side>.png` through the
 //! same command line.
@@ -15,7 +18,7 @@
 //! kicad-cli always draws with the ray tracer and Kelvin with the OpenGL renderer of the 3D viewer, so the shading
 //! differs. The gate measures two things per picture. Coverage: the pixels with an alpha of 128 or more in one picture
 //! and no such pixel in their 3 x 3 neighbourhood in the other picture, as a fraction of the pixels with an alpha of
-//! 128 or more in either picture. The neighbourhood absorbs edges that the two kinds of anti-aliasing put one pixel
+//! 128 or more in either picture (1 or more in the models compare: `MODELS_COVERAGE_ALPHA`). The neighbourhood absorbs edges that the two kinds of anti-aliasing put one pixel
 //! apart, such as the copper on the board edge, 0.6 pixels thick in a side view. Colour: the mean absolute
 //! difference of the alpha-premultiplied RGBA channels (0 to 255) over the pixels that either picture covers. A picture
 //! fails when an output is missing, the sizes differ, or the coverage differs by more than `COVERAGE_TOLERANCE`. The
@@ -33,7 +36,16 @@ use crate::model3d::{prepare, Models, BOARDS, MODEL_BOARDS};
 
 const SIDES: [&str; 6] = ["top", "bottom", "left", "right", "front", "back"];
 
+const FIXTURE_BOARDS: &[&str] = &["idf/idf.kicad_pcb"];
+
 const COVERAGE_TOLERANCE: f64 = 0.02;
+
+const COVERAGE_ALPHA: u8 = 128;
+
+/// The models compare counts every pixel with some alpha as covered. The OpenGL renderer blends a transparent material
+/// (the glass of a valve) into the alpha channel, so a pixel with glass alone keeps a low alpha; the ray tracer gives
+/// every pixel that a ray hits the full alpha.
+const MODELS_COVERAGE_ALPHA: u8 = 1;
 
 const TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -60,8 +72,9 @@ fn premultiplied(pixel: &[u8]) -> [f64; 4] {
     [f64::from(pixel[0]) * alpha, f64::from(pixel[1]) * alpha, f64::from(pixel[2]) * alpha, f64::from(pixel[3])]
 }
 
-fn coverage(picture: &Picture) -> Vec<bool> {
-    picture.rgba.chunks_exact(4).map(|pixel| pixel[3] >= 128).collect()
+/// The pixels with an alpha of at least `threshold`.
+fn coverage(picture: &Picture, threshold: u8) -> Vec<bool> {
+    picture.rgba.chunks_exact(4).map(|pixel| pixel[3] >= threshold).collect()
 }
 
 /// The pixels with a covered pixel in their 3 x 3 neighbourhood.
@@ -75,8 +88,8 @@ fn near(covered: &[bool], (width, height): (usize, usize)) -> Vec<bool> {
 }
 
 /// The coverage difference and the colour difference of two pictures of the same size.
-fn difference(ours: &Picture, theirs: &Picture) -> (f64, f64) {
-    let (covered_ours, covered_theirs) = (coverage(ours), coverage(theirs));
+fn difference(ours: &Picture, theirs: &Picture, threshold: u8) -> (f64, f64) {
+    let (covered_ours, covered_theirs) = (coverage(ours, threshold), coverage(theirs, threshold));
     let (near_ours, near_theirs) = (near(&covered_ours, ours.size), near(&covered_theirs, theirs.size));
     let (mut either, mut one, mut sum) = (0usize, 0usize, 0.0);
     for (i, (a, b)) in ours.rgba.chunks_exact(4).zip(theirs.rgba.chunks_exact(4)).enumerate() {
@@ -172,14 +185,28 @@ fn compare_each(command: &str, boards: &[&str]) -> ExitCode {
     if failed_boards.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
+/// Copies every file of the fixture board's directory to `work` once. Returns the board copy.
+fn copy_fixture(board: &Path, work: &Path) -> PathBuf {
+    let copy = work.join(board.file_name().expect("a board has a name"));
+    if !copy.exists() {
+        fs::create_dir_all(work).expect("create the work directory");
+        for entry in fs::read_dir(board.parent().expect("a board has a directory")).expect("list the fixture directory") {
+            let path = entry.expect("a fixture file").path();
+            fs::copy(&path, work.join(path.file_name().expect("a file has a name"))).expect("copy a fixture file");
+        }
+    }
+    copy
+}
+
 /// Without a filter, each board runs in a process of its own (`compare_each`).
 pub fn compare(models: bool, filter: Option<&str>) -> ExitCode {
     let (command, directory, boards, kind) = if models {
-        ("render3d-compare-models", "3d-render-models", MODEL_BOARDS, Models::Project)
+        ("render3d-compare-models", "3d-render-models", [MODEL_BOARDS, FIXTURE_BOARDS].concat(), Models::Project)
     } else {
-        ("render3d-compare", "3d-render", BOARDS, Models::None)
+        ("render3d-compare", "3d-render", BOARDS.to_vec(), Models::None)
     };
-    let Some(filter) = filter else { return compare_each(command, boards) };
+    let Some(filter) = filter else { return compare_each(command, &boards) };
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/render3d");
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(directory);
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
@@ -187,10 +214,11 @@ pub fn compare(models: bool, filter: Option<&str>) -> ExitCode {
     let (mut pictures, mut largest, mut failed) = (0, 0.0f64, Vec::new());
     let (mut dropped, mut absent) = (0, 0);
     for relative in boards.iter().filter(|b| b.contains(filter)) {
-        let board = demos.join(relative);
+        let fixture = FIXTURE_BOARDS.contains(relative);
+        let board = if fixture { fixtures.join(relative) } else { demos.join(relative) };
         let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
         let work = oracle.join(&stem);
-        let copy = prepare(&board, &work, kind, &demos, &cli);
+        let copy = if fixture { copy_fixture(&board, &work) } else { prepare(&board, &work, kind, &demos, &cli) };
         if models {
             let (board_dropped, board_absent) = library_models(&board, &models_dir);
             println!("{stem}: {board_dropped} library models dropped, {board_absent} of them without a STEP file in the install");
@@ -226,7 +254,7 @@ pub fn compare(models: bool, filter: Option<&str>) -> ExitCode {
                 continue;
             }
             write_comparison(&ours, &theirs, &work.join(format!("compare-{side}.png")));
-            let (coverage, colour) = difference(&ours, &theirs);
+            let (coverage, colour) = difference(&ours, &theirs, if models { MODELS_COVERAGE_ALPHA } else { COVERAGE_ALPHA });
             largest = largest.max(colour);
             println!("{name}: coverage differs in {:.2} %, colour difference {colour:.1} (Kelvin {seconds:.1} s)", coverage * 100.0);
             if coverage > COVERAGE_TOLERANCE {

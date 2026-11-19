@@ -1,5 +1,6 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
+mod export;
 mod agent;
 mod attach;
 mod checks;
@@ -181,6 +182,7 @@ pub struct State {
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: viewer3d::Viewer3d,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
+    pub find: crate::dialogs::sch::find::Tool,
     pub vcs: crate::vcs::Vcs,
 }
 
@@ -300,6 +302,7 @@ impl State {
             ds: None,
             viewer3d: viewer3d::Viewer3d::default(),
             rule_editor: None,
+            find: crate::dialogs::sch::find::Tool::default(),
             vcs: crate::vcs::Vcs::default(),
         }
     }
@@ -728,7 +731,7 @@ impl State {
         }
     }
 
-    fn engine_call(&mut self, call: Call) {
+    pub(crate) fn engine_call(&mut self, call: Call) {
         let Some(engine) = self.engine.as_mut() else { return };
         match engine.apply_batch(&[call]) {
             Ok(applied) if applied.diff.is_empty() => {}
@@ -791,6 +794,7 @@ impl State {
                 self.ui.palette_open = !self.ui.palette_open || a == Action::Find;
                 self.ui.query = TextEdit::new(if a == Action::Find { "@" } else { "" });
                 self.ui.palette_index = 0;
+                crate::dialogs::remember(self);
                 self.palette.form = None;
             }
             Action::TogglePanels => self.ui.panels = !self.ui.panels,
@@ -813,6 +817,7 @@ impl State {
             Action::Move => tools::start_move(self),
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
+            Action::ExportIdf | Action::ExportHyperlynx => self.export_board(a),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().map(|i| i.uuid).collect(),
@@ -909,7 +914,8 @@ impl State {
             | Action::UnarchiveProject
             | Action::BrowseProject
             | Action::EditSchematic
-            | Action::EditPcb => crate::project_manager::run(self, a),
+            | Action::EditPcb
+            | Action::ManagerCalculator => crate::project_manager::run(self, a),
             Action::DrcRuleEditor => self.open_rule_editor(),
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
@@ -926,6 +932,11 @@ impl State {
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
+            Action::Annotate => crate::dialogs::open(self, &crate::dialogs::sch::ANNOTATE),
+            Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
+            Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
+            Action::FindNext => crate::dialogs::sch::find::next(self, false),
+            Action::FindPrevious => crate::dialogs::sch::find::next(self, true),
             Action::SchematicSetup => self.open_setup(crate::setup::Kind::Schematic),
             Action::DsInspector | Action::DsPreviewSettings | Action::DsNormalMode | Action::DsEditMode | Action::DsAppend => {}
             Action::ShowCalculator => {
@@ -1163,6 +1174,16 @@ fn select_footprints(s: &mut State, references: &[&str]) {
 /// A dialog of the board editor over U1 and U2 of the board, with text typed into its controls and its switches set.
 fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     select_footprints(s, &["U1", "U2"]);
+    fill_dialog(s, action, typed, switched);
+}
+
+/// A dialog of the schematic editor on the root sheet, with text typed into its controls and its switches set.
+fn sch_dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
+    s.set_view(View::Schematic);
+    fill_dialog(s, action, typed, switched);
+}
+
+fn fill_dialog(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     s.run(action);
     let Some(form) = s.palette.form.as_mut() else { return };
     for (name, text) in typed {
@@ -1201,6 +1222,17 @@ fn propose_move(s: &mut State) {
     s.agent_status("item move".into());
 }
 
+/// The 3D view turned as in the scene `3d-turned`, after `actions`.
+fn turned_3d(s: &mut State, actions: &[Action]) {
+    s.run(Action::View3d);
+    for &action in actions {
+        s.run(action);
+    }
+    for action in [Action::V3dRotateXccw, Action::V3dRotateXccw, Action::V3dRotateXccw, Action::V3dRotateZccw, Action::V3dRotateZccw] {
+        s.run(action);
+    }
+}
+
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}),
     ("palette", |s| {
@@ -1223,6 +1255,20 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("create-array-error", |s| dialog_scene(s, Action::CreateArray, &[("nx", "five")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
+    ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
+    ("annotate-reset", |s| sch_dialog_scene(s, Action::Annotate, &[], &["options", "order"])),
+    ("annotate-error", |s| sch_dialog_scene(s, Action::Annotate, &[("start_number", "ten")], &[])),
+    ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
+    ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
+    ("find-replace", |s| sch_dialog_scene(s, Action::FindAndReplace, &[("find", "BAT43"), ("replace", "BAT54")], &[])),
+    ("find-replace-found", |s| {
+        sch_dialog_scene(s, Action::FindAndReplace, &[("find", "BAT43")], &[]);
+        palette::form::enter(s);
+    }),
+    ("find-replace-none", |s| {
+        sch_dialog_scene(s, Action::FindAndReplace, &[("find", "QQQ")], &[]);
+        palette::form::enter(s);
+    }),
     ("proposal", propose_move),
     ("collapsed", |s| {
         s.ui.hierarchy_open = false;
@@ -1352,6 +1398,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-overwrite", |s| crate::project_manager::scene(s, "overwrite")),
     ("manager-error", |s| crate::project_manager::scene(s, "error")),
     ("manager-template", |s| crate::project_manager::scene(s, "template")),
+    ("manager-calculator", |s| crate::project_manager::scene(s, "calculator")),
+    ("manager-vcs-menu", |s| crate::project_manager::scene(s, "vcs-menu")),
     ("checks-sheet", |s| {
         s.set_view(View::Schematic);
         s.run(Action::RunErc);
@@ -1413,11 +1461,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::View3d);
         s.run(Action::V3dViewBottom);
     }),
-    ("3d-turned", |s| {
+    ("3d-turned", |s| turned_3d(s, &[])),
+    ("3d-grid", |s| turned_3d(s, &[Action::V3dGrid10mm])),
+    ("3d-bboxes", |s| turned_3d(s, &[Action::V3dShowBboxes])),
+    ("3d-cad", |s| turned_3d(s, &[Action::V3dMaterialCad])),
+    ("3d-diffuse", |s| turned_3d(s, &[Action::V3dMaterialDiffuse])),
+    ("3d-no-tht", |s| turned_3d(s, &[Action::V3dShowTht])),
+    ("3d-no-navigator", |s| turned_3d(s, &[Action::V3dShowNavigator])),
+    ("3d-menu", |s| {
         s.run(Action::View3d);
-        for action in [Action::V3dRotateXccw, Action::V3dRotateXccw, Action::V3dRotateXccw, Action::V3dRotateZccw, Action::V3dRotateZccw] {
-            s.run(action);
-        }
+        s.run(Action::V3dGrid5mm);
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new("/grid");
     }),
     ("3d-ortho", |s| {
         s.run(Action::View3d);

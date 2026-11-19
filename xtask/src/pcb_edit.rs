@@ -92,10 +92,10 @@ enum Resaved {
     ReloadOrder,
     /// KiCad's re-save equals what the port's own reader and writer make of the saved file, with other lines: a load
     /// normalizes what an edit left, such as a board rectangle whose corners a mirror swapped (`Normalize` in the
-    /// parser) or a zone fill point that a rotation rounded onto its neighbour (`SHAPE_LINE_CHAIN::Append` skips it).
-    /// Each case is listed with its first different line and the lines that differ beyond order, to be checked
-    /// against KiCad's command: one that normalizes would
-    /// hide a port difference here.
+    /// parser) or a zone fill point that a rotation rounded onto its neighbour (`SHAPE_LINE_CHAIN::Append` skips it),
+    /// up to where the zones without a uuid stand. Each case is listed with its first different line and the lines
+    /// that differ beyond order, to be checked against KiCad's command: one that normalizes would hide a port
+    /// difference here.
     Reloaded(String),
     /// The saved board has a tuning pattern whose track members are on more than one layer. KiCad's loader gives the
     /// pattern and every member the layer of one track member, the first of an `unordered_set` (`resolveGroups` and
@@ -212,7 +212,10 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<
         if reload_order(&text, &theirs) || uuidless_zones_apart(&text) == uuidless_zones_apart(&theirs) {
             return Resaved::ReloadOrder;
         }
-        if kelvin_engine::pcb::parse_board(&text).is_ok_and(|board| kelvin_engine::pcb::write_board(&board) == theirs) {
+        if kelvin_engine::pcb::parse_board(&text).is_ok_and(|board| {
+            let reloaded = kelvin_engine::pcb::write_board(&board);
+            reloaded == theirs || uuidless_zones_apart(&reloaded) == uuidless_zones_apart(&theirs)
+        }) {
             return Resaved::Reloaded(format!("{difference}; {}", lines_apart(&theirs, &text)));
         }
         let _ = fs::write(board.with_extension("kicad"), &theirs);
@@ -269,16 +272,19 @@ fn culprit(engine: &mut Engine, board: &Path, sequence: &[Vec<Call>]) -> String 
     "no single prefix differs".to_string()
 }
 
-/// `cargo xtask pcb-edit-oracle [seed] [count] [--drc-every n]`: on private copies of `BOARDS`, random sequences of
-/// valid commands, each saved and re-saved with `kicad-cli pcb upgrade --force`, which must write the same bytes; and
-/// on every n-th saved file, the engine's unconnected edges against `kicad-cli pcb drc`.
+/// `cargo xtask pcb-edit-oracle [seed] [count] [--drc-every n] [--board part]`: on private copies of `BOARDS`, random
+/// sequences of valid commands, each saved and re-saved with `kicad-cli pcb upgrade --force`, which must write the same
+/// bytes; and on every n-th saved file, the engine's unconnected edges against `kicad-cli pcb drc`. `--board` runs only
+/// the boards whose path holds `part`, with the sequence numbers of the full run.
 pub fn oracle(args: &[&str]) -> ExitCode {
     let mut numbers = Vec::new();
     let mut drc_every = 1;
+    let mut board_part = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match *arg {
             "--drc-every" => drc_every = rest.next().and_then(|value| value.parse().ok()).expect("--drc-every takes a number"),
+            "--board" => board_part = Some(*rest.next().expect("--board takes a part of a board path")),
             other => numbers.push(other.parse::<u64>().expect("seed and count are numbers")),
         }
     }
@@ -290,6 +296,7 @@ pub fn oracle(args: &[&str]) -> ExitCode {
     let work_root = oracle_root.join("pcb-edit");
     let per_board = count.div_ceil(BOARDS.len());
     let mut tally = Tally::default();
+    let mut skipped = 0;
     let started = Instant::now();
     for (index, relative) in BOARDS.iter().enumerate() {
         let source = ref_root.join(relative);
@@ -303,6 +310,12 @@ pub fn oracle(args: &[&str]) -> ExitCode {
                 tally.errors.push(format!("{relative}: pcb-roundtrip fails: {reason}"));
                 continue;
             }
+        }
+        if board_part.is_some_and(|part| !relative.contains(part)) {
+            let next = (tally.sequences + per_board).min(count);
+            skipped += next - tally.sequences;
+            tally.sequences = next;
+            continue;
         }
         let dir = work_root.join(format!("{index:02}"));
         let _ = fs::remove_dir_all(&dir);
@@ -336,9 +349,9 @@ pub fn oracle(args: &[&str]) -> ExitCode {
             match unconnected {
                 Some(Ok((lines, _))) if lines.is_empty() => tally.unconnected_equal += 1,
                 Some(Ok((lines, fresh))) => tally.unconnected_different.push(format!(
-                    "{name}: {} differences ({fresh} for a fresh build of the saved board), first {}; {sequence:?}",
+                    "{name}: {} differences ({fresh} for a fresh build of the saved board), the first {}; {sequence:?}",
                     lines.len(),
-                    lines[0]
+                    lines.iter().take(4).cloned().collect::<Vec<_>>().join(" | ")
                 )),
                 Some(Err(e)) => tally.kicad_failed.push(format!("{name}: {e}")),
                 None => {}
@@ -360,11 +373,11 @@ pub fn oracle(args: &[&str]) -> ExitCode {
                 break;
             }
         }
-        println!("{relative}: {} sequences so far, {:.0} s", tally.sequences, started.elapsed().as_secs_f64());
+        println!("{relative}: {} sequences so far, {:.0} s", tally.sequences - skipped, started.elapsed().as_secs_f64());
     }
     println!(
         "pcb-edit-oracle: sequences {}, files equal {}, equal after KiCad's reload order {}, equal after a reload {}, tuning patterns on mixed layers {}, different {}; unconnected equal {}, different {}; kicad-cli failures {}; errors {}",
-        tally.sequences,
+        tally.sequences - skipped,
         tally.equal,
         tally.reload_order,
         tally.reloaded.len(),

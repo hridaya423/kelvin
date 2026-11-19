@@ -335,25 +335,6 @@ fn unique_sheet_name(name: &str, existing: &BTreeSet<String>) -> String {
     candidate
 }
 
-fn set_uuid(item: &mut SchItem, id: Kiid) {
-    match item {
-        SchItem::Symbol(item) => item.uuid = id,
-        SchItem::Bitmap(item) => item.uuid = id,
-        SchItem::Sheet(item) => item.uuid = id,
-        SchItem::Junction(item) => item.uuid = id,
-        SchItem::NoConnect(item) => item.uuid = id,
-        SchItem::BusEntry(item) => item.uuid = id,
-        SchItem::Line(item) => item.uuid = id,
-        SchItem::Shape(item) => item.uuid = id,
-        SchItem::RuleArea(item) => item.polyline.uuid = id,
-        SchItem::Text(item) => item.uuid = id,
-        SchItem::Label(item) => item.uuid = id,
-        SchItem::TextBox(item) => item.uuid = id,
-        SchItem::Table(item) => item.uuid = id,
-        SchItem::Group(item) => item.uuid = id,
-    }
-}
-
 /// `Paste` onto the screen of `doc` with `current` as the current sheet, followed by the move tool's first step when
 /// `placement` gives the pointer.
 fn paste(
@@ -466,7 +447,7 @@ fn paste(
                 }
             }
             item => {
-                set_uuid(item, Kiid::random());
+                sch_item::set_uuid(item, Kiid::random());
                 if let SchItem::Group(group) = item
                     && !group.name.is_empty()
                 {

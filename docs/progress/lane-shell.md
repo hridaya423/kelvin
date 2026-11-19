@@ -50,8 +50,37 @@ On `9bc51726` (`dev-next` `72dbd027` merged in `865e8274`; dialogs-pcb slice 1):
 
 On `999b39f8` (`dev-next` `0eed52e5` merged, with lanes output and views): engine 1,362 lib and 100 integration, render 2, cli 19 passed; app 77 passed, 1 failed (the palette reachability test tried three of the six key areas). On `0bed5360` the test tries every area: app 78 passed. Together: 1,561 passed, 0 failed, 2 ignored. Gate 4 of the merged shell (judged): `D:/kelvin/snaps/shell-views/merged-3d.png`, `merged-gerber.png`, `merged-gerber-palette.png`, `merged-drawing-sheet.png`, `merged-calculator.png`, `merged-board.png`, `merged-checks-sheet.png` and `merged-sheet-markers-errors.png` (the ERC warning markers draw, and hide with Show ERC Warnings off); script `D:/kelvin/shell/views-snaps.sh`.
 
+On `abf80d10` (dialogs-sch slice 1; `dev-next` `6b9754c3` merged, conflicts in `keymap.rs` and `shell/mod.rs`, both sides kept): 1,581 passed, 0 failed, 2 ignored (engine 1,375 lib and 100 integration, app 84, render 2, cli 20). Gate 4: the eight pictures `D:/kelvin/snaps/dialogs-sch/s1-*.png`, judged (`docs/progress/dialogs-sch.md`).
+
+## Interface changes
+
+Lanes checks, board, schematic and views build their UIs on the shell (checks panel, tool loop, keymap, view registry, palette). A change of one of those interfaces is written here with its date.
+
+- 2026-11-19, the dialog form (`crates/app/src/dialogs/mod.rs`, `shell/palette/form.rs`): `Dialog::args` takes `&Form` in place of the selected ids (`form.ids` holds them); `Dialog` has the new fields `apply`, `buttons`, `default`, `modeless`, `selection`, `load` and `closed` (`docs/progress/dialogs-sch.md`); `Form` has `document` and `page`; `form::enter` presses the default button; `form::sheet_of` gives the current sheet. `dialogs::remember` runs `Dialog::closed`. The palette key closes an open dialog through `dialogs::remember`. `State::engine_call` is `pub(crate)`.
+- 2026-11-19, the keymap: `Action` has `Annotate`, `IncrementAnnotations`, `FindAndReplace`, `FindNext` (F3) and `FindPrevious` (Shift+F3), schematic view.
+- 2026-11-19, `Sheets::page_order` and `State::focus_on_selection` (`EDA_DRAW_FRAME::FocusOnLocation`), for any tool that shows an item.
+
+## For the next merge of `dev-next`
+
+The orchestrator, 2026-11-19 06:14, from lane interchange (version control panel, on `dev-next`):
+
+1. The project tree calls `vcs::tree_entry` and `vcs::run_menu` for the status marks and KiCad's Version Control menu.
+2. The rune-kit `Kit` in `setup::rule_editor::kit` moves to `theme`, so that every lane uses one kit.
+
+## For the next palette work
+
+The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a query with arguments and writes its result to a chosen file. Lane views' IDF and HyperLynx exports (queries `board.export_idf` and `board.export_hyperlynx`, which take every setting of KiCad's dialogs) export with default values until then. The same form then serves the other exports (3D model formats, plots, fab output).
+
+## Needs of other lanes
+
+- Lane schematic (2026-11-19): `common.Interactive.replaceAndFindNext` needs an engine command that replaces one match of the find, as `SCH_FIND_REPLACE_TOOL::ReplaceAndFindNext` does with `EDA_ITEM::Replace` on the found item (with the match's sheet path, for a reference). `schematic.replace_all` replaces every match. The Find and Replace dialog adds its Replace button when the command exists.
+
+## Polish phase
+
+- Checks panel (the orchestrator's observation of 2026-11-19 05:08): the list of 44 rows ends at the panel edge with no sign that more rows follow.
+
 ## Next three steps
 
-1. After the orchestrator's "continue": dialogs-sch slice 1. Annotate Schematic on `schematic.annotate` (KiCad keeps its scope, recursion, reset and regroup in `eeschema.json` `annotation.*` and its order, numbering and first number in the project; a press of Annotate also sets the project's values in the same undo step; Clear Annotation runs `annotation.clear` with the same scope), Increment Annotations on `annotation.increment`, Find and Replace on `schematic.replace_all` with Find Next and Find Previous over `schematic.find` (F3, Shift+F3; the match is selected on its sheet). The `Dialog` needs the current sheet's document and page for the sheet scope.
+1. Report dialogs-sch slice 1 (head, test numbers, the snapshot list, the ledger rows), then wait for the orchestrator.
 2. project-manager: `kicad.Control.showCalculator` opens lane views' calculator from the project manager (row in `05-actions-apps.md`; the orchestrator gave it to this lane on 2026-11-19 04:08).
-3. Round 2: setup-panels Embedded Files (`panel_embedded_files`), the zone part of Defaults, the Net Classes profile choice. Tell the orchestrator that row `dialog_sch_import_settings` (11-dialogs.md) has stream `import-eagle`.
+3. The heaviest open rows of dialogs and panels: dialogs-sch slice 2 with the L rows (`dialog_symbol_properties`, `dialog_symbol_fields_table`, `dialog_plot_schematic`, `dialog_global_edit_text_and_graphics`, `dialog_bom`), then round 2 of setup-panels (Embedded Files, the zone part of Defaults, the Net Classes profile choice). Tell the orchestrator that row `dialog_sch_import_settings` (11-dialogs.md) has stream `import-eagle`.

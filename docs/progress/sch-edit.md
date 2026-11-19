@@ -2,6 +2,84 @@
 
 Branch `t3/schematic-edit-commands`. Build directory `C:/kelvin-build/target-sch-edit` since 19:08 on 2026-11-17 (the old one, `D:/kelvin/target-sch-edit`, stays for the orchestrator to remove). Every cargo command uses `-j 4`, `TMP=D:/kelvin/tmp`, `TEMP=D:/kelvin/tmp`, `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`, and builds `-p kelvin-engine -p kelvin-cli -p xtask`. Oracle work goes to `D:/kelvin/oracle/sch-edit/`. Keep edits to `core/args.rs`, `commands.rs`, `commit.rs`, `design.rs`, `mod.rs`, `queries.rs`, and `xtask/src/core.rs` append-only: pcb-edit merges on top.
 
+## Slice 6 (2026-11-19, lane `schematic`, round 2): Import Sheet, Draw Sheet from File, repeat, Copy as Text
+
+Done in slice 6 (source-derived tests in `core/sch_import_tests.rs`, because `kicad-cli` runs none of these actions):
+
+- `core/sch_import.rs` ports `SCH_EDIT_FRAME::LoadSheetFromFile` once, for the files of Import Sheet and Draw Sheet
+  from File and for the design block placements, which now load through it (`design_block::sch::place` and
+  `place_as_sheet` call `place_contents` and `draw_sheet_from_file`). The port reads the file, refuses a file whose
+  symbols have no library nickname (`checkForNoFullyDefinedLibIds`) and a file with sheets, asks the question of a file
+  older than 20221002 without symbol instances, runs the library checks of an imported file that the project does not
+  hold, applies the legacy symbol instances of an imported file (`UpdateSymbolInstanceData`), migrates the simulation
+  fields of its screen (`MigrateSimModels`, with the current sheet path as the frame's), and gives colliding uuids new
+  ones (`ReplaceDuplicateTimeStamps`, now also for table cells).
+- `sheet.import` (`eeschema.InteractiveDrawing.importSheet`): `ImportSheet` with Place as sheet off
+  (`placeSheetContents`): the anchor of `designBlockAnchor` moves to `at`, a group named after the file
+  (`UniqueGroupName`, no design block link) unless `place_as_group` is false, and the annotation of the file case: with
+  `keep_annotations` nothing is annotated; otherwise the symbols lose their references when `auto_annotate` is false
+  and are annotated (non-power filter, reset) when it is true. A design block also annotates its power symbols.
+- The library checks (`aSkipLibCheck` false, only for Import Sheet): a file beside the project whose symbols name a
+  library that neither table holds asks its question; a file from another folder asks when that folder has no
+  `sym-lib-table`, when its table lacks a new library name, and when a library name of both tables points to another
+  file (`GetFullURI`); then each new name that the file's table holds gets a row in the project's `sym-lib-table`, its
+  URI made absolute as KiCad makes it. The table write is staged with the batch, and the library manager reloads it.
+  `continue_load` answers Continue Load to every question.
+- `sheet.add_from_file` (`eeschema.InteractiveDrawing.drawSheetFromFile`): `DrawSheet` for a sheet copy, with
+  `ChangeSheetFile` and `LoadSheetFromFile( aSkipRecursionCheck false, aSkipLibCheck true )`: the sheet is named after
+  the source (`fn.GetName()`, not made unique), its file is the source's name next to the document, the copy is staged
+  and written when the batch applies, and the sheet's symbols are annotated (non-power, reset) when `auto_annotate` is
+  set and `keep_annotations` is not. A file that the schematic uses or that exists is refused, as for a design block.
+- `item.repeat` repeats sheets and tables now (`RepeatDrawItem` with `SCH_ITEM::Duplicate`): a sheet copy keeps the
+  file and the instances of its source, so it keeps the source's page numbers; its symbols get instances on the new
+  sheet paths (`AddNewSymbolInstances`, as `item.add` and `sheet.add` do). The copies of symbol pins, sheet pins and
+  table cells get new uuids. Groups are refused.
+- The query `clipboard.copy_as_text` (`common.Interactive.copyAsText` of both editors): `GetSelectedItemsAsText` with
+  `GetSchItemAsText`, in the order of the ids; schematic items, symbol pins, sheet pins and table cells, or with
+  `library` and `symbol` the draw items of a library symbol.
+- `sch_item::set_uuid` replaces the copies in `sch_clipboard.rs`, `design_block/sch.rs` and `sch_repeat.rs`;
+  `sch::connectivity::lib_symbol_text` is a free function now, which the symbol editor's Copy as Text needs without a
+  schematic.
+- The text-vars gate's `sch` arm runs the CLI through `execute_in_reference` (orchestrator order of 06:10).
+
+Gate numbers of slice 6 (release xtask at `c0ad3ff8`):
+
+- `cargo xtask core-fuzz qa/data/eeschema`: 27 schematics, 1,350 steps (142 of them `item.set`), 69 rejected batches,
+  172 previews, 0 failures; boards 7 files, 350 steps, 0 failures.
+- `cargo xtask core-fuzz demos`: 13 schematics, 650 steps (66 of them `item.set`), 45 rejected batches, 79 previews,
+  0 failures; boards 14 files, 700 steps, 0 failures.
+- `cargo xtask design-blocks`: equal 59, different 0, failed 0, 8 empty selections, 83 s.
+- `cargo xtask text-vars sch` (now through `execute_in_reference`): 433 files, 0 failed; 104,496 KiCad texts,
+  104,496 matched, 0 on one side only. `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing after it.
+- Tests: TESTS
+
+Decisions:
+
+- A file with sheets is refused by `sheet.import` and `sheet.add_from_file`. For Import Sheet, KiCad loads the file
+  into a temporary sheet whose uuid is random and prefixes the loaded sheet paths with it, so `AddNewSheetInstances`
+  gives the sub-sheets their page numbers on paths that no sheet of the schematic has; `SCH_IO_KICAD_SEXPR` also loads
+  each sub-sheet into a new screen even when the schematic holds that file, where the engine keeps one screen per file.
+  For Draw Sheet from File the sub-sheets would load relative to the copy, which the port does not do yet. KiCad's
+  "Use partial schematic" choice for sub-sheets that did not load does not arise.
+- `sheet.import` applies the file's legacy symbol instances and `sheet.add_from_file` does not: the copy loads into the
+  new sheet (`aAppendToMe`), whose uuid starts the loaded paths, and a legacy instance path starts with the source's root
+  uuid, so KiCad's `UpdateSymbolInstanceData` matches nothing there.
+- A library row whose URI holds `${KIPRJMOD}` gets the source folder joined with the URI's file name:
+  `wxFileName::SetFullName` keeps only the name and extension of `uri.AfterLast( '}' )`. Other URIs are expanded with
+  the project's environment (`GetFullURI( row, true )`).
+- The questions of `LoadSheetFromFile` refuse the batch with KiCad's text and "(continue_load true)". A design block
+  has no such argument; its file is newer than 20221002 and skips the library checks, so no question reaches it.
+- KiCad's `SCH_GROUP` copy holds the members of its source (`EDA_GROUP::m_items` is a set of pointers that the copy
+  constructor copies), so a repeated group would claim the members of the group it copies. `item.repeat` refuses it.
+- KiCad's copies of symbol pins, sheet pins and table cells keep the uuids of their sources; the engine gives them new
+  ones because an identifier names one item. A repeated sheet keeps the source's name, as in KiCad, so ERC reports the
+  duplicate sheet name.
+- `clipboard.copy_as_text` resolves texts with the resolver of the commands (`Work::text`, the document's first sheet):
+  sheet, title block and project variables. The label tokens that need the connection graph (`${NET_NAME}`,
+  `${SHORT_NET_NAME}`, `${CONNECTION_TYPE}`, `${NET_CLASS}`) stay as written. Fields are not addressable items, so a
+  field's text cannot be copied. A library symbol's texts resolve the symbol's own fields (`LIB_SYMBOL::ResolveTextVar`),
+  without the symbol editor's dummy sheet.
+
 ## Slice 5 (2026-11-19, lane `schematic`, round 2): align to grid, tables, rule areas, images, sheet copies
 
 Done in slice 5 (source-derived tests, because `kicad-cli` runs none of these actions: 4 in `core/sch_drag/tests.rs`,
@@ -420,8 +498,13 @@ Selected on 2026-11-17 (`D:/kelvin/oracle/sch-edit/oracle/projects.txt`), 15 of 
 
 - Annotation tests that wait for a command: `test_issue22620_group_annotation.cpp` (the two `RunOnChildren` cases go with the group commands; `Issue23519_GroupSelectionReannotatesPowerSymbols` goes with design-block placement, which runs `AnnotateSymbols` with `SYMBOL_FILTER_POWER`). `AnnotateSymbols` takes the symbol filter as an argument when paste, repeat, and design-block placement need it.
 - Not ported, with the reason: `test_issue22651_sheet_annotation.cpp` tests the refresh of KiCad's hierarchy cache; Kelvin builds the hierarchy from the model at each commit, and the scripted build annotates symbols on a sheet added in the same batch. `UnitAnnotationWithRefDesTracker` and `CachingEfficiency` in `test_annotation_units_integration.cpp` assert nothing but a time limit.
-- Creation commands not written yet: Draw Sheet from File and Import Sheet (`LoadSheetFromFile`). Table, image and rule area are in slice 5; design blocks are scope design-blocks.
-- Edit commands not written yet: repeat of sheets, tables and groups; field rotate (a field is not an addressable item yet); the root sheet's page number (the commit has no undo for a screen property); Copy as Text; Assign Netclass. Duplicate, repeat of symbols, the label swaps, the text conversions, break wire, align to grid, drag, paste, manual field autoplace, and field justification (`text.justify` with `field`) are done (slices 2 to 5).
+- Import Sheet and Draw Sheet from File of a file with sheets (slice 6 refuses it; see its decisions): the sub-sheets
+  of a drawn copy load relative to the copy, and an import of contents needs page numbers on the real sheet paths.
+- Edit commands not written yet: field rotate (a field is not an addressable item yet); the root sheet's page number
+  (the commit has no undo for a screen property); Assign Netclass. Repeat of sheets and tables and Copy as Text are in
+  slice 6; repeat of groups is refused (slice 6 decisions).
+- The orchestrator's items of 06:12 (slice 7): annotation commands that record only the symbols that change, a single
+  replace (`ReplaceAndFindNext`), and the messages of `schematic.annotate`. Duplicate, repeat of symbols, the label swaps, the text conversions, break wire, align to grid, drag, paste, manual field autoplace, and field justification (`text.justify` with `field`) are done (slices 2 to 5).
 - The oracle's 2,000 sequences (chunk 1 of seed 3 done; chunks of seeds 4 to 8, 350 sequences each, follow), the command table, parity rows.
 - For the orchestrator: the legacy-root save loss in "Surprises" is fixed in slice 2 (d40dc05), in `sch/eeschema_helpers.rs` and `Engine::save`.
 - Duplication for the orchestrator: `sch/bounding_box.rs` ports the item boxes again. The plotters branch has `sch/bbox.rs`, which needs its unmerged `sch::plot`; the render crate ports the label shapes. One of them should own the boxes after the merges.

@@ -29,13 +29,15 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 3, from import-eagle. The vcs panel slice of round 2 is reported (below); the orchestrator merges this lane after the report "merged dev-next" of 2026-11-19.
+Round 3, CADSTAR part C3: the schematic load (`CADSTAR_SCH_ARCHIVE_LOADER::Load` and `SCH_IO_CADSTAR_ARCHIVE::LoadSchematicFile`).
+
+Decision of 2026-11-19 06:20, by the orchestrator's note 2 (order by ledger weight): round 3 runs CADSTAR C3 first (it completes the XL row `08-formats` 55), then Altium slice 3 (`.PcbLib` and `.IntLib`, the rest of XL row 37), then PADS (XL), then import-eagle. The open Eagle items weigh less: the project import is M (row 49), and module instances have no corpus file. `create_new_project` of lane shell (`crates/engine/src/project/create.rs`) now exists, so the Eagle project import is no longer blocked.
 
 ## Next three steps
 
-1. Round 3, import-eagle: the next slice (`docs/progress/import-eagle.md`, "Open").
-2. Round 3, import-cadstar-pads: part C3 (`Load`, the CADSTAR schematic), then PADS; import-altium slice 3 (`.PcbLib`, `.IntLib`), which also gives the two dead-code warnings of `pcb_board.rs` their caller.
-3. Round 3, ipc-api waits for the typed item add and replace of lane `board`; vcs waits for lane `shell` to call `vcs::tree_entry` and `vcs::run_menu` from the project tree.
+1. Round 3, import-cadstar-pads: part C3, then a schematic gate on `qa/data/eeschema/io/cadstar` (private copies, rule 16), then row 55.
+2. Round 3, import-altium slice 3 (`.PcbLib`, `.IntLib`), which also gives the two dead-code warnings of `pcb_board.rs` their caller; then PADS.
+3. Round 3, import-eagle (project import through `create_new_project`); ipc-api waits for the typed item add and replace of lane `board`; vcs waits for lane `shell` to call `vcs::tree_entry` and `vcs::run_menu` from the project tree.
 
 ## Orchestrator, 2026-11-19 01:12: what the next report must hold (answered in the report of 02:00, below)
 

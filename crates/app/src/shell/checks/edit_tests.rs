@@ -181,7 +181,7 @@ fn a_saved_report_is_the_report_of_the_checker_in_the_format_of_the_file() {
     s.save_report(Checker::Electrical, json.clone());
     let engine = s.engine.as_ref().unwrap();
     let query = |format: &str| engine.query("erc.report", &json!({ "format": format, "severities": ["error", "warning"] })).unwrap()["text"].as_str().unwrap().to_owned();
-    let mask = |text: &str| text.lines().filter(|l| !l.contains("\"date\"") && !l.contains("Created on")).collect::<Vec<_>>().join("\n");
+    let mask = |text: &str| text.lines().filter(|l| !l.contains("\"date\"") && !l.contains("Created on") && !l.contains("report (20")).collect::<Vec<_>>().join("\n");
     assert_eq!(mask(&fs::read_to_string(&text).unwrap()), mask(&query("report")));
     assert_eq!(mask(&fs::read_to_string(&json).unwrap()), mask(&query("json")));
     s.save_report(Checker::Electrical, dir.join("ERC"));

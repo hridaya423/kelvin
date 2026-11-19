@@ -369,7 +369,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
     let engine = drc.engine(&expr);
     let exclusions = effective_exclusions(&expr);
     let options = RunOptions { units, report_all_track_errors: job.report_all_track_errors, test_footprints: check_parity };
-    let mut violations = run_tests(&engine, &expr, &drc.state, options);
+    let mut violations = run_tests(&engine, &expr, &drc.state, options, None);
     resolve_exclusions(&mut violations, &exclusions);
 
     let providers = Providers::new(&violations, &drc.design, job.rc.severity);

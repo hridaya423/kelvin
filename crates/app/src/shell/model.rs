@@ -69,6 +69,7 @@ pub struct Selection {
 pub enum Severity {
     Error,
     Warning,
+    Exclusion,
 }
 
 #[derive(Clone, Debug, PartialEq, Hash)]
@@ -276,14 +277,6 @@ impl Document {
 
     pub fn layer(&self, id: LayerId) -> Option<&LayerRow> {
         self.layers.iter().find(|l| l.id == id)
-    }
-
-    pub fn errors(&self) -> usize {
-        self.violations.iter().filter(|v| v.severity == Severity::Error).count()
-    }
-
-    pub fn warnings(&self) -> usize {
-        self.violations.iter().filter(|v| v.severity == Severity::Warning).count()
     }
 }
 

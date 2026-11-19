@@ -13,12 +13,14 @@ use crate::sch::{make_writable, ref_root};
 const BOARDS: &[&str] = &[
     "demos/pic_programmer/pic_programmer.kicad_pcb",
     "demos/video/video.kicad_pcb",
-    "demos/complex_hierarchy/complex_hierarchy.kicad_pcb",
     "demos/kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb",
     "demos/ecc83/ecc83-pp.kicad_pcb",
     "demos/interf_u/interf_u.kicad_pcb",
     "demos/multichannel/multichannel_mixer.kicad_pcb",
     "demos/stickhub/StickHub.kicad_pcb",
+    "demos/cm5_minima/CM5_MINIMA_3.kicad_pcb",
+    "demos/tiny_tapeout/tinytapeout-demo.kicad_pcb",
+    "demos/microwave/microwave.kicad_pcb",
 ];
 
 const SELECTIONS: &[&str] = &["footprints", "tracks", "drawings", "zones", "groups", "all"];
@@ -57,14 +59,17 @@ impl Tally {
     }
 }
 
-/// A private copy of the project folder's files, with the project file that a lone board or sheet lacks.
+/// A private copy of the project folder's files without the other editor's documents, with the project file that a
+/// lone board or sheet lacks. In projects that KiCad 5 began, a footprint and its symbol share an identifier, and the
+/// engine looks identifiers up across the documents.
 fn copy_project(source: &Path, dir: &Path) -> Result<PathBuf, String> {
     let _ = fs::remove_dir_all(dir);
     fs::create_dir_all(dir).map_err(|error| error.to_string())?;
     let folder = source.parent().ok_or("a corpus file has a folder")?;
+    let other = if source.extension().is_some_and(|extension| extension == "kicad_pcb") { "kicad_sch" } else { "kicad_pcb" };
     for entry in fs::read_dir(folder).map_err(|error| error.to_string())?.flatten() {
         let path = entry.path();
-        if path.is_file() {
+        if path.is_file() && path.extension().is_none_or(|extension| extension != other) {
             let copy = dir.join(entry.file_name());
             fs::copy(&path, &copy).map_err(|error| format!("{}: {error}", path.display()))?;
             make_writable(&copy)?;
@@ -199,7 +204,9 @@ fn sheet_case(rel: &str, root: &Path, tally: &mut Tally) -> Result<(), String> {
     let stem = source.file_stem().expect("a schematic has a name").to_string_lossy().into_owned();
     let schematic = copy_project(&source, &root.join("kelvin").join(&stem).join("sheet"))?;
     let mut engine = open_with_library(&schematic)?;
-    apply(&mut engine, "design_block.save_sheet", json!({ "sheet": "/", "library": "Blocks", "name": "sheet" }))?;
+    let summary = engine.query("summary", &json!({})).map_err(|error| error.to_string())?;
+    let root = summary["sheets"][0]["path"].as_str().ok_or("the schematic has no sheet")?.to_string();
+    apply(&mut engine, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": "sheet" }))?;
     let kelvin = read(&block_file(&schematic, "sheet", "kicad_sch"))?;
     let expected = copy_project(&source, &root.join("kicad").join(&stem).join("sheet"))?;
     kicad_cli(&["sch", "upgrade", "--force"], &expected)?;

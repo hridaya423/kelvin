@@ -76,3 +76,27 @@ runs the CLI and removes the `.kicad_prl` files that the run created beside a `.
 `plot-compare`, `sym-compare` and `drc-compare` call it. `board-plot-compare`, `fab-export-compare` and the VRML gate run on
 private copies and need it not. `cli-jobs-compare` runs on private copies and compares the `.kicad_prl` that a job
 leaves, so it keeps `execute`.
+
+## Numbers
+
+The section that the gate description above names was never written; the numbers start with lane `output`, round 1.
+
+### Board plot jobs (lane `output`, round 1, build of `43f77806`)
+
+`cli-jobs-compare` per job (`D:/kelvin/cli-jobs/plot2-*.txt`, PDF in `plot-3.txt`); 10 demo boards, two option sets
+each, and the missing-input set on the first three boards:
+
+| Job | Equal | Different |
+| --- | --- | --- |
+| `pcb export gerbers` | 23 | 0 |
+| `pcb export svg` | 23 | 0 |
+| `pcb export pdf` | 23 | 0 |
+| `pcb export dxf` | 23 | 0 |
+| `pcb export ps` | 23 | 0 |
+
+Masked lines in these runs: Gerber `TF.CreationDate` (1,072 lines over the Gerber extensions), `.gbrjob` creation date
+(40), PostScript `%%CreationDate` (80), SVG title with the date (20); the PDF `/CreationDate` through `plot::pdf_text`
+(its 60 lines count under "netlist date", because the masked text holds `<date>`).
+
+Before the line-end mask: gerbers, dxf and ps differed in 20 of 23 cases and svg in 10, each only by CRLF. `kicad-cli`
+writes CRLF in the deprecated single-file SVG mode and LF in `--mode-multi`.

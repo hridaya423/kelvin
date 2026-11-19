@@ -4,6 +4,7 @@
 use crate::kiid::Kiid;
 use crate::pcb::group::Group;
 use crate::pcb::item::Drawing;
+use crate::pcb::zone::TeardropType;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -16,8 +17,8 @@ use super::CommandError;
 pub(super) const GROUP: CommandDef = CommandDef {
     name: "board_item.group",
     title: "Group items",
-    description: "Makes a new unnamed group of the board items, as KiCad's Group Items does: footprint children and \
-                  targets cannot be grouped and are left out; an item that is in a group or a tuning pattern leaves \
+    description: "Makes a new unnamed group of the board items, as KiCad's Group Items does: footprint children, \
+                  targets and teardrop zones (which KiCad's selection never holds) cannot be grouped and are left out; an item that is in a group or a tuning pattern leaves \
                   it; the group is locked when one of its items is. Fewer than two items that can be grouped make \
                   no group and are refused.",
     args: &[ArgDef::new("ids", ArgKind::Ids, "The top-level board items to group.").required()],
@@ -56,6 +57,7 @@ fn group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     for &id in args.ids("ids") {
         match top_level(commit, id)? {
             Some(BoardItem::Drawing(Drawing::Target(_))) | None => {}
+            Some(BoardItem::Zone(zone)) if zone.teardrop_type != TeardropType::None && !commit.design().pcb().legacy_teardrops => {}
             Some(_) if !members.contains(&id) => members.push(id),
             Some(_) => {}
         }

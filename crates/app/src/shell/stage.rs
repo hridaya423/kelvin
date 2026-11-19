@@ -154,7 +154,9 @@ impl State {
     }
 
     /// `EDA_DRAW_FRAME::FocusOnLocation` at the middle of the selection. The panels take the place of KiCad's docked
-    /// panes, and the open dialog of the palette is the dialog that may cover the location.
+    /// panes, and the open dialog of the palette is the dialog that may cover the location. The centring treats the
+    /// dialog as a band across the canvas: the scrim dims the canvas beside it, and the free area beside a centred
+    /// dialog has its middle under the dialog.
     pub fn focus_on_selection(&mut self) {
         let Some((lo, hi)) = self.selection_bounds() else { return };
         let [left, top, right, bottom] = self.panel_insets(self.ui.view);
@@ -174,7 +176,8 @@ impl State {
         if !centre_view {
             return;
         }
-        let free = unobscured_centre(screen, dialog.as_slice());
+        let band = dialog.map(|[_, y0, _, y1]| [screen[0], y0, screen[2], y1]);
+        let free = unobscured_centre(screen, band.as_slice());
         let scale = canvas.points_per_nm;
         canvas.jump_to(([at[0] - mirror * (free[0] - width / 2.0) / scale, at[1] - (free[1] - height / 2.0) / scale], scale));
     }

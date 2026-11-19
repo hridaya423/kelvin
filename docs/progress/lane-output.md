@@ -73,6 +73,22 @@ Delete a `release` test binary that no gate uses. Delete nothing outside `C:/kel
 2026-11-19 at 04:38: 574 files, 1.86 GB; drive C went from 45 GB to 47 GB free. `release` keeps only `kelvin.exe`
 and `xtask.exe`.
 
+## Rule 16 check (orchestrator, 2026-11-19 06:11)
+
+The lane's direct calls of `kelvin_cli::cli::execute`, checked on `0ccb18d2`:
+
+| Call | Input | Result |
+| --- | --- | --- |
+| `xtask/src/board_plot.rs` 183 | `fab_export::private_copy(board)`: `D:/kelvin/oracle/fab-export/work/<board>/` | private copy only |
+| `xtask/src/fab_export.rs` 352 | `input_of`: the same private copy, or `missing.kicad_pcb` next to it | private copy only |
+| `xtask/src/fp_svg.rs` 75 | `private_library`: a copy of an installed library under `D:/kelvin/fp-svg-src` | private copy only, never `D:/kelvin/ref` |
+| `xtask/src/cli.rs` 69 | `our_help`: the command words and `--help`, no design | loads no file |
+
+The engine writes a default `.kicad_prl` only in `jobs::project_files::open_project` (called from `cli/mod.rs` 308) and
+`load_project` (called from `pcb/export/jobs.rs` 68 and `pcb/drc/job.rs` 307). The schematic gates of plot-2
+(`plot-compare`, `netlist-compare`, `erc-compare`) call the engine directly and reach none of them. After the drill
+gate o8: `git -C D:/kelvin/ref/kicad status --short --ignored` printed nothing.
+
 ## Lane base
 
 Head `12e766a0` (tested code at `4504b787`, the merge of `dev-next` `b9de0b4f`; `12e766a0` adds progress files only).

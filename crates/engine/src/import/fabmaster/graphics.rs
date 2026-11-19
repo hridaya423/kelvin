@@ -144,7 +144,8 @@ impl Fabmaster {
         oblong
     }
 
-    /// `FABMASTER::processPolygon`: triangles, diamonds, hexagons and octagons.
+    /// `FABMASTER::processPolygon`: triangles, diamonds, hexagons and octagons. The centre becomes integer by
+    /// truncation, as `VECTOR2I( const VECTOR2D& )` converts it.
     fn process_polygon(data: &GraphicData, scale: f64) -> GraphicItem {
         let c = (read_double(&data.graphic_data1) * scale, -read_double(&data.graphic_data2) * scale);
         let size_x = read_double(&data.graphic_data3) * scale;
@@ -165,7 +166,7 @@ impl Fabmaster {
                 8
             }
         };
-        let center = V2::new(ki_round(c.0), ki_round(c.1));
+        let center = V2::new(c.0 as i32, c.1 as i32);
         let pts = make_regular_polygon_points_radius(center, n_pts, radius, across_corners, pt0_angle);
         let mut polygon = GraphicItem::new(GraphicShape::Polygon { pts });
         polygon.width = scaled(&data.graphic_data5, scale);

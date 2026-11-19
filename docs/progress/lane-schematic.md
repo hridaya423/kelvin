@@ -11,8 +11,9 @@ Round 1. Scope library: slices 1 to 3 reported at `431a00d` (gate numbers in `do
 and devices, the Ku/Kd extraction, the `<ref>.cache` files of the SPICE exporter) reported at `61b8d6fc`. The
 sim rows of the ledger are set. Round 1 is done for all eight scopes.
 Round 2. Scope sch-edit: slice 5 (align to grid, tables, rule areas, images, sheet copies) reported at `4077b2f5`
-(gate numbers in `docs/progress/sch-edit.md`).
-Scope in work: round 2, text-vars.
+(gate numbers in `docs/progress/sch-edit.md`). Scope text-vars: slice 3 (cross references, pin functions, attribute
+tokens, template field names) reported at `1ead06fb` (gate numbers in `docs/progress/text-vars.md`).
+Scope in work: round 2, symbol-editor.
 
 
 ## Step 0: what each WIP commit held
@@ -32,14 +33,13 @@ Scope in work: round 2, text-vars.
 
 ## Next three steps
 
-1. Round 2, text-vars (in work): cross references (`SCHEMATIC::ResolveCrossReference`), the pin functions of
-   `SCH_SYMBOL::ResolveTextVar`, and the attribute tokens (`EXCLUDE_FROM_*`, `DNP`) of symbols, sheets and directive
-   labels with the path and the rule areas, in `sch/plot/xref.rs`, with source-derived tests (`VariantSpecificFieldDereferencing`
-   of `test_sch_symbol.cpp` among them); then `cargo xtask text-vars sch`.
-2. Round 2, symbol-editor: the Remaining list of `docs/progress/symbol-editor.md`, with `convertStackedPins` and
-   `explodeStackedPin` (ledger rows that say sch-edit).
-3. Round 2, sch-edit slice 6: Draw Sheet from File and Import Sheet (`LoadSheetFromFile`), Copy as Text, repeat of
+1. Round 2, symbol-editor (in work): `lib_pin.convert_stacked` and `lib_pin.explode_stacked`
+   (`crates/engine/src/core/symbol_edit/stacked.rs`, ledger rows 127 and 128 of `03-actions-sch.md`), then
+   `lib_symbol.save_as` (`saveSymbolCopyAs`, rows 33 and 34), with new cases of `cargo xtask symbol-edit`; then the rest
+   of the Remaining list of `docs/progress/symbol-editor.md`.
+2. Round 2, sch-edit slice 6: Draw Sheet from File and Import Sheet (`LoadSheetFromFile`), Copy as Text, repeat of
    sheets, tables and groups.
+3. Round 2, sim: `${OP:pin}` (the pins of a simulation model) and the `legacy_pot` plot task below.
 
 Orchestrator order of 04:37 on 2026-11-19 (drive C under 40 GB): when no cargo process of the lane runs, after each
 `dev-next` merge that changes `Cargo.lock`, and at the start of each slice, delete the stale workspace artifacts of
@@ -47,6 +47,15 @@ Orchestrator order of 04:37 on 2026-11-19 (drive C under 40 GB): when no cargo p
 f ! -newermt "<3 hours ago>" ( -name '*.exe' -o -name '*.pdb' -o -name '*kelvin*' -o -name '*xtask*' ) -delete`, and
 delete release test binaries that no gate uses. Nothing outside the lane's build directory. First run at 04:40: 565
 files, 2.09 GB; drive C then had 54 GB free.
+
+Orchestrator order of 05:07 on 2026-11-19: all seven lanes are on `dev` and `dev-next` (`52c6d5d9`). Lane shell's
+template field code is in `sch/field.rs` (`TemplateField`, `add_template_field_name`, `template_fields`);
+`template_field_names` is their projection. Slice 1 of `app-tools` is on `dev-next`, so the symbol editor UI (item 5
+of `docs/briefs/lane-schematic.md`, brief `ui.md` section `symbol-editor`) starts after its engine slices, on the
+shell's tool loop, keymap and view registry (`crates/app/src/shell/`) and lane views' schematic canvas, never a second
+one. Each function goes where the task needs it (rule 13 of `lanes.md`); every KiCad function stays reachable and the
+KiCad keymap works. A change in `crates/app` runs `cargo test -j 4 -p kelvin-app` and gate 4 (`--snap`, judged). The
+orchestrator names the `legacy_pot` cause: `sim/migrate.rs` places the new `Sim.Params` field wrong.
 
 Orchestrator task for the round 2 sim slice (04:01 on 2026-11-19): settle the `legacy_pot` plot difference (the one
 different file of each schematic plot format in lane output's gates), state which side is wrong with the evidence, and
@@ -57,17 +66,14 @@ the difference that remains.
 
 ## Last report
 
-Round 2, scope sch-edit, slice 5, gates at `4077b2f5`. `dev-next` `bf7520a5` is merged (merges `daf5f56a`,
-`36e0c8eb` with code, `c627a1f8` with documents only). Commands
-`item.align_to_grid`, `table.add`, `rule_area.add`, `image.add`, `sheet.save_copy`. Gates at `4077b2f5`: core-fuzz
-qa/data/eeschema 1,350 schematic steps and 350 board steps, 0 failures; core-fuzz demos 650 schematic and 700 board
-steps, 0 failures; sch-roundtrip qa 270 identical, 0 different. `sch-edit-oracle 5 100`: 98 equal, 2 different, both
-an oracle artifact (legacy instance lists of old-format roots), fixed in `c2328985`; both sequences equal after the fix.
-Tests at `daf5f56a`: 1,405 passed, 0 failed, 2 ignored (engine library 1,283); at `36e0c8eb` (`dev-next` `6678ba50`):
-1,425 passed, 0 failed, 2 ignored (engine library 1,301). Ledger (rule 14): 5 rows of
-`03-actions-sch.md` set (2 done, 3 partial: the interactive tools are app work).
+Round 2, scope text-vars, slice 3, gates at `1ead06fb` (`dev-next`, which holds the lane head `e0b8d7b8`). Cross
+references, pin functions, attribute tokens and template field names in the plot resolver (`sch/plot/xref.rs`,
+`resolve.rs`). `cargo xtask text-vars sch`: 433 files, 0 failed; 104,496 KiCad texts, 104,496 matched, 0 KiCad only,
+0 Kelvin only; 92 s. Tests at `e0b8d7b8`: 1,434 passed, 0 failed, 2 ignored (engine library 1,310); at `1ead06fb`:
+1,487 passed, 0 failed, 2 ignored (engine library 1,363). Ledger (rule 14): row "Text variables and expansion" of
+`13-core.md` stays partial (`${OP:pin}`, the other resolvers).
+
+Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `docs/progress/sch-edit.md`).
 
 A stray empty file `D:/kelvin<TAB>mp` (a tab in its name) was made by a shell test; the removal check blocked its
 deletion. It holds nothing.
-
-Found in round 1 (sim and text-vars): the plot oracle's mirror lacked `pot.lib`, so KiCad plotted `legacy_pot` without the texts "pot" and "k=0.3 r=1k". `gen.sh` copies `*.lib` and `*.mod` since 01:29 on 2026-11-19; the open question is the orchestrator task under "Next three steps".

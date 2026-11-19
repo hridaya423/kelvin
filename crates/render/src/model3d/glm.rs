@@ -58,6 +58,29 @@ pub fn translation(v: Vec3) -> Mat4 {
     result
 }
 
+/// `glm::translate( m, v )`.
+pub fn translate(m: &Mat4, v: Vec3) -> Mat4 {
+    let mut result = *m;
+    result[3] = std::array::from_fn(|row| m[0][row] * v[0] + m[1][row] * v[1] + m[2][row] * v[2] + m[3][row]);
+    result
+}
+
+/// `glm::scale( m, v )`.
+pub fn scale_matrix(m: &Mat4, v: Vec3) -> Mat4 {
+    let column = |i: usize| m[i].map(|x| x * v[i]);
+    [column(0), column(1), column(2), m[3]]
+}
+
+/// The normal matrix of OpenGL for the upper 3 x 3 part of `m`: its inverse, transposed, as three columns of four.
+pub fn inverse_transpose3(m: &Mat4) -> [Vec4; 3] {
+    let a = |row: usize, column: usize| m[column][row];
+    let cofactor = |r: usize, c: usize| {
+        a((r + 1) % 3, (c + 1) % 3) * a((r + 2) % 3, (c + 2) % 3) - a((r + 1) % 3, (c + 2) % 3) * a((r + 2) % 3, (c + 1) % 3)
+    };
+    let det = a(0, 0) * cofactor(0, 0) + a(0, 1) * cofactor(0, 1) + a(0, 2) * cofactor(0, 2);
+    std::array::from_fn(|column| [cofactor(0, column) / det, cofactor(1, column) / det, cofactor(2, column) / det, 0.0])
+}
+
 /// `glm::rotate( m, angle, axis )`.
 pub fn rotate(m: &Mat4, angle: f32, v: Vec3) -> Mat4 {
     let c = angle.cos();

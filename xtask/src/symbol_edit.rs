@@ -115,7 +115,31 @@ fn drawing_edits(engine: &mut Engine) -> Result<(), String> {
     let diode = item_ids(engine, "D", "pin")?;
     apply(engine, "lib_item.swap", json!({ "symbol": "D", "ids": diode }))?;
     let caps = item_ids(engine, "C", "shape")?;
-    apply(engine, "lib_item.delete", json!({ "symbol": "C", "ids": [caps[0]] }))
+    apply(engine, "lib_item.delete", json!({ "symbol": "C", "ids": [caps[0]] }))?;
+    for number in ["10", "12", "11"] {
+        apply(engine, "lib_pin.add", json!({ "symbol": "7805", "at": [5080000, 0], "number": number, "orientation": "left", "type": "power_in" }))?;
+    }
+    let stacked = item_ids(engine, "7805", "pin")?;
+    apply(engine, "lib_pin.convert_stacked", json!({ "symbol": "7805", "ids": [stacked.last()] }))?;
+    apply(engine, "lib_pin.add", json!({ "symbol": "7805", "at": [5080000, 2540000], "number": "[20,22,A1]", "orientation": "left", "type": "power_in" }))?;
+    let pins = item_ids(engine, "7805", "pin")?;
+    apply(engine, "lib_pin.explode_stacked", json!({ "symbol": "7805", "id": pins.last() }))
+}
+
+fn save_symbol_as(engine: &mut Engine) -> Result<(), String> {
+    apply(engine, "symbol_library.create", json!({ "path": "Other.kicad_sym" }))?;
+    apply(engine, "lib_symbol.save_as", json!({ "symbol": "CAPAPOL", "new_library": "Other" }))?;
+    apply(engine, "lib_symbol.save_as", json!({ "symbol": "CAPAPOL", "new_library": "Other", "conflicts": "rename" }))?;
+    apply(engine, "lib_symbol.save_as", json!({ "symbol": "+3,3V", "new_library": "Other", "flatten": true }))?;
+    apply(engine, "lib_symbol.save_as", json!({ "symbol": "MC33064P", "new_library": "Other", "new_name": "MC33064" }))?;
+    apply(engine, "lib_symbol.save_as", json!({ "symbol": "MAX202", "new_name": "MAX202 B" }))
+}
+
+fn pin_table(engine: &mut Engine) -> Result<(), String> {
+    let exported = engine.query("lib_symbol.pin_table", &json!({ "library": "Lib", "symbol": "74LS125", "units": "mm" })).map_err(|error| error.to_string())?;
+    apply(engine, "lib_pin.import_table", json!({ "symbol": "74LS125", "text": exported["csv"], "units": "mm" }))?;
+    let table = "Number\tName\tElectrical Type\tX Position\tY Position\tOrientation\n3\tK2\tPassive\t0\t-200\tUp\n";
+    apply(engine, "lib_pin.import_table", json!({ "symbol": "D", "text": table, "mode": "append" }))
 }
 
 const CASES: &[Case] = &[
@@ -126,6 +150,8 @@ const CASES: &[Case] = &[
     Case { name: "library", source: Some(COLDFIRE), run: library_operations, written: &["exported.kicad_sym", "saved_as.kicad_sym"] },
     Case { name: "import", source: Some(PIC), run: import, written: &[] },
     Case { name: "drawing", source: Some(PIC), run: drawing_edits, written: &[] },
+    Case { name: "save_as", source: Some(COLDFIRE), run: save_symbol_as, written: &["Other.kicad_sym"] },
+    Case { name: "pin_table", source: Some(PIC), run: pin_table, written: &[] },
 ];
 
 fn prepare(dir: &Path, source: Option<&str>) -> Result<PathBuf, String> {

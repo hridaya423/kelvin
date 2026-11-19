@@ -698,13 +698,19 @@ mod tests {
         for dialog in crate::dialogs::pcb::DIALOGS {
             assert!(s.keymap.binds.iter().any(|b| b.command == Some(dialog.command)), "{} has no action row", dialog.title);
         }
+        let sheet = std::env::temp_dir().join(format!("kelvin-palette-{}.kicad_wks", std::process::id()));
+        std::fs::write(&sheet, kelvin_engine::project::drawing_sheet::DEFAULT_DRAWING_SHEET).expect("the drawing sheet is written");
+        let mut editing_sheet = State::blank();
+        crate::shell::drawing_sheet_editor::open(&mut editing_sheet, &sheet).expect("the drawing sheet opens");
+        let _ = std::fs::remove_file(&sheet);
+        let views = [(View::Board, false), (View::Schematic, false), (View::Gerber, false), (View::Board3d, false), (View::Board, true)];
         for (label, target) in rows.into_iter().chain(commands) {
-            let reached = [(View::Board, false), (View::Schematic, false), (View::Board, true)].into_iter().any(|(view, manager)| {
+            let reached = views.into_iter().any(|(view, manager)| {
                 s.ui.view = view;
                 s.manager.shown = manager;
                 finds(&mut s, &label, &target)
             });
-            assert!(reached, "{label} is not reachable from the palette");
+            assert!(reached || finds(&mut editing_sheet, &label, &target), "{label} is not reachable from the palette");
         }
     }
 

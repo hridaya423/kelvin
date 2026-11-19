@@ -18,8 +18,18 @@ Slice 1 is done: commits a7fdd5d, b21a4d4, 17e9251, 8a09c79. Tests on 8a09c79 (b
 `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 804 passed, 0 failed.
 
 Slice 2 is done in lane `schematic` (branch `t3/schematic-lane-port`, build directory
-`C:/kelvin-build/target-schematic`), round 1, 2026-11-18. Gate numbers below. Slice 3 is in progress: the label
-tokens are done; cross-references, pin functions, the directive label attributes, and the ERC and DRC markers remain.
+`C:/kelvin-build/target-schematic`), round 1, 2026-11-18. Gate numbers below. Slice 3 is done in round 2
+(2026-11-19): the label tokens (round 1), the cross references, the pin functions, the attribute tokens and the
+template field names (section "Round 2" below).
+
+## Gate numbers (2026-11-19, round 2, release xtask at 1ead06fb)
+
+- `cargo xtask text-vars sch`: 433 files, 0 failed; 104,496 KiCad texts, 104,496 Kelvin texts, 104,496 matched,
+  0 KiCad only, 0 Kelvin only; 92 s while other lanes built (127 s in a run at e0b8d7b8; 46 s in round 1). The 4
+  Kelvin-only texts of round 1 below are KiCad texts now: the plot oracle was made again on 2026-11-19 (01:31 to
+  01:33) after `gen.sh` began to copy the legacy model files, and its plots of `legacy_pot` and `project_b` hold them.
+- Tests at 1ead06fb: `cargo test -p kelvin-engine -p kelvin-cli -p xtask`: 1,487 passed, 0 failed, 2 ignored
+  (engine library 1,363); 258 s. The 9 cases of `sch::plot::xref_tests` are among them.
 
 ## Gate numbers (2026-11-18, release xtask after the label tokens)
 
@@ -70,12 +80,55 @@ tokens are done; cross-references, pin functions, the directive label attributes
   footprint's dimension text counts twice, because `PlotFootprintTextItems` takes a dimension as a `PCB_TEXT`; the board
   gate writes Kelvin's texts to `kelvin-texts.txt` beside each oracle SVG.
 
+## Round 2 (lane `schematic`, 2026-11-19): cross references, pin functions, attribute tokens
+
+Done (in the plotter's resolver, `sch::plot::resolve` and `sch::plot::xref`; tests in `sch::plot::xref_tests`, 9
+cases, because no corpus text uses these tokens):
+
+- `SCHEMATIC::ResolveCrossReference` (`resolve_cross_reference`), reached from the symbol, label and sheet resolvers
+  for a token with a colon, as KiCad reaches it: `${REF:FIELD}` and `${REF:FIELD:VARIANT}` of a symbol named by an
+  identifier path (`SCH_SHEET_LIST::ResolveItem`, then `GetSheetPathByKIIDPath` of the path without its last step) or
+  by its reference (the exact reference, else the last symbol whose reference is the name and one capital letter);
+  `${ID:TOKEN}` of a sheet, resolved on the sheet's own path; the texts `<Unresolved: REF>`, `<Unresolved: REF:FIELD>`
+  and `<Unknown reference: ID>` (an identifier of a pin, a sheet pin or a table cell).
+- `SCH_SYMBOL::ResolveTextVar( aPath, token, aVariantName, aDepth )` (`resolve_symbol_token_in_variant`): a named
+  variant gives the field values and the attributes of that variant.
+- The pin functions of `SCH_SYMBOL::ResolveTextVar`: `SHORT_NET_NAME(n)` (`NC` for an unconnected net), `NET_NAME(n)`,
+  `NET_CLASS(n)`, `PIN_NAME(n)` (the alternate when one is set), `PIN_BASE_NAME(n)`, `PIN_ALT_LIST(n)`,
+  `REFERENCE(n)`, `SHORT_REFERENCE(n)`, `UNIT(n)`; a pin of another unit is looked up on the sheet that places that
+  unit (`<Unit B not placed>` when none does); `<Unresolved: pin n>`. The plot connectivity (`plot_connectivity`) holds
+  the connection of each symbol pin now, by pin identifier.
+- The attribute tokens `EXCLUDE_FROM_BOM`, `EXCLUDE_FROM_BOARD`, `EXCLUDE_FROM_SIM`, `DNP`:
+  - of a symbol: `SCH_SHEET_PATH::GetExcludedFromBOM( variant )` and the others (a sheet of the path has the
+    attribute, in the variant when one is named), the symbol's own attribute in the variant, or that of a rule area
+    that holds the symbol (`SCH_ITEM::ResolveExcludedFromBOM` with `m_rule_areas_cache`);
+  - of a sheet (`SCH_SHEET::ResolveTextVar`): the same with the sheet's own attribute and the rule areas of the parent
+    screen that hold the sheet;
+  - of a directive label: the attribute of a rule area that the label is attached to (`GetConnectedRuleAreas`).
+- The template field names of the project (`schematic.drawing.field_names`): a symbol without such a field resolves
+  the token to an empty text. The parser `template_field_names` moved from `core/sch_fields.rs` to `sch/field.rs`, so
+  that the plot job reads it too.
+
+Decisions:
+
+- A rule area holds a symbol when its outline collides with the symbol's body box with the pins. KiCad's box also
+  covers the fields, and a field's shown text can hold the very token that asks for the rule areas; the port would
+  recurse. A sheet's box is its body, as in the netlist exporter's component classes.
+- `ResolveItem`, the reference search and the unit search take each screen in item order; KiCad takes the R-tree. The
+  order matters for the last unit that matches a reference and one capital letter, and for duplicate pin numbers.
+- A cross reference to a sheet whose path is not in the hierarchy (only a recursive sheet has none) stays unresolved.
+- `${OP:pin}` of a symbol stays unresolved, as before: it needs the pins of the symbol's simulation model
+  (`SIM_LIB_MGR::CreateModel`, `SIM_MODEL::GetPins`). Open, with scope sim.
+- The other resolvers (`sch::connectivity::text_vars` for the netlist and ERC, `sch::erc::label_text`, the render
+  crate's copy) do not have the cross references and pin functions yet.
+
 ## Remains
 
-- Schematic resolvers: cross-references (`SCHEMATIC::ResolveCrossReference`, `${REF:FIELD}` and `${UUID:FIELD}`), pin
-  functions of `SCH_SYMBOL::ResolveTextVar` (`${pin:NET_NAME}` and the others), the rule area attributes of directive
-  labels (`EXCLUDE_FROM_BOM`, `EXCLUDE_FROM_BOARD`, `EXCLUDE_FROM_SIM`, `DNP` through `GetConnectedRuleAreas`), the
-  ERC markers. No corpus text uses them: they need source-derived tests.
+- `${OP:pin}` of a symbol: the pins of its simulation model (scope sim).
+- The cross references and pin functions in the other schematic resolvers: `sch::connectivity::text_vars` (netlist,
+  ERC), `sch::erc::label_text`, and the render crate's copy (`render/src/sch/context.rs`, outside this lane's paths).
+- The ERC markers `${ERC_WARNING ...}` and `${ERC_ERROR ...}` are ported in `sch::erc::texts` (`TestTextVars`, stream
+  erc), and `font::strings::expand_text_vars` hides them outside ERC and DRC; nothing remains for this scope.
 - `test_variant_field_text_vars.cpp` goes with scope variants.
 - The text variable tests of `qa/tests/eeschema` and `qa/tests/pcbnew`.
 - `test_text_eval_render.cpp` (GRTextWidth).

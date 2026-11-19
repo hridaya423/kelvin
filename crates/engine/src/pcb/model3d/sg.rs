@@ -42,7 +42,7 @@ fn children(links: &[Link]) -> impl Iterator<Item = usize> + '_ {
 }
 
 /// The order in which `SCENEGRAPH::WriteVRML` writes a node list: the owned nodes, then the referenced ones.
-fn owned_then_referenced(links: &[Link]) -> impl Iterator<Item = usize> + '_ {
+pub(super) fn owned_then_referenced(links: &[Link]) -> impl Iterator<Item = usize> + '_ {
     let referenced = links.iter().filter_map(|l| match l {
         Link::Ref(i) => Some(*i),
         Link::Child(_) => None,

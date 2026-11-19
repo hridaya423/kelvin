@@ -1,9 +1,13 @@
 // Port of KiCad 10.0.8 gerbview/readgerb.cpp (TestFileIsRS274) and gerbview/excellon_read_drill_file.cpp (TestFileIsExcellon).
 
+mod archive;
 mod cursor;
 mod drill;
 mod excellon;
+mod export_to_pcbnew;
 mod image;
+mod job;
+mod layer_map;
 mod macros;
 mod math;
 mod parser;
@@ -14,23 +18,29 @@ mod x2;
 use std::fmt;
 use std::path::Path;
 
+pub use archive::{ZipEntry, zip_entries};
 pub use drill::{Hole, HoleShape};
 pub use excellon::ExcellonDefaults;
+pub use export_to_pcbnew::{ExportLayer, UNDEFINED_LAYER, UNSELECTED_LAYER, export_pcb};
 pub use image::{Aperture, ApertureKind, DrawItem, GerberImage, HoleKind, LayerParams, Shape};
+pub use job::{JobFile, OUTDATED_JOB_FILE, read_job_file};
+pub use layer_map::{export_copper_layer_count, find_known_gerbers_loaded};
 pub use macros::{Macro, MacroPart, Part};
 pub use math::{IU_PER_MM, NM_PER_IU};
-pub use raster::{BandIndex, Bitmap, Bounds, Scene, Viewport};
-pub use x2::{Attribute, FileFunction, NetAttributes};
+pub use raster::{BandIndex, Bitmap, Bounds, Geo, Scene, Viewport};
+pub use x2::{Attribute, FileFunction, NET_COMPONENT, NET_NET, NET_PAD, NetAttributes};
 
 #[derive(Debug)]
 pub enum GerberError {
     Io(std::io::Error),
+    Archive(String),
 }
 
 impl fmt::Display for GerberError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             GerberError::Io(error) => write!(f, "{error}"),
+            GerberError::Archive(message) => f.write_str(message),
         }
     }
 }

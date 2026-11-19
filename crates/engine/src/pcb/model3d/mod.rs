@@ -2,9 +2,13 @@
 // that pcbnew/exporters/exporter_vrml.cpp builds.
 
 pub mod placement;
+pub mod resolver;
 pub mod sg;
+mod sg_cache;
 #[cfg(test)]
 mod tests;
+pub mod viewer;
+pub mod vrml;
 
 use serde_json::{json, Value};
 
@@ -60,7 +64,7 @@ fn board_model3d(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
         .layers
         .iter()
         .map(|(layer, transform)| {
-            let shapes: Vec<Value> = scene.transforms[*transform].shapes.iter().map(|&s| shape_json(scene, s)).collect();
+            let shapes: Vec<Value> = scene.transforms[*transform].shapes.iter().map(|s| shape_json(scene, s.index())).collect();
             json!({ "layer": layer, "shapes": shapes })
         })
         .collect();

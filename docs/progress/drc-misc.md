@@ -44,6 +44,38 @@ Gate of 2026-11-18 on the checks lane, head `2db36af4`: `drc-compare` (release, 
 | diff_pair_coupling | `drc/diff_pair_coupling.rs` | diff_pair_gap_out_of_range 37, diff_pair_uncoupled_length_too_long 6 | |
 | sliver_checker | `drc/sliver_checker.rs` | copper_sliver 7 | textbox, table and dimension copper |
 
+## Gate `drc-rules` (checks lane, round 4)
+
+`cargo xtask drc-rules [filter]` (`xtask/src/drc_rules.rs`) runs kicad-cli and the engine on fixtures and compares the markers as `drc-compare` does. A fixture is `xtask/fixtures/drc-rules/<name>.kicad_dru`: a `# board:` line (a corpus path, or a path under the fixture directory), `# severity: <type> <severity>` lines that go into the copy's `.kicad_pro`, and the rule file. The gate copies the board's directory to `TMP/drc-rules`, writes the rule file, and stores KiCad's report in `D:/kelvin/oracle/drc-rules/<name>.json`; kicad-cli runs again when the fixture text or the board changes. Each fixture prints its marker counts by type, so the output shows what it reaches.
+
+At `6b0014ac` (debug xtask): **18 fixtures equal, 0 different, 0 errors**; every reported type is ported. KiCad's markers per fixture rule:
+
+| Fixture | Board | What KiCad marks |
+| --- | --- | --- |
+| membership | issue22316 | memberOf 9, memberOfGroup 4, memberOfFootprint 10 and 21, memberOfSheet 10 and 9 (root), memberOfSheetOrChildren 10 |
+| areas | issue22316 | insideArea 26, intersectsArea 1, enclosedByArea 25, intersectsKeepout 1 |
+| courtyards | issue22316 | insideCourtyard 25, insideFrontCourtyard 24, intersectsCourtyard 10, intersectsFrontCourtyard 24 |
+| back-courtyards | issue11814 | insideBackCourtyard 66, intersectsBackCourtyard 5 (J1 is the only corpus footprint with a courtyard on its own back side) |
+| vias | padstacks | isPlated 16, isBuriedVia 3, isBlindBuriedVia 3, isMicroVia 4, microvia_drill_out_of_range 4 |
+| blind-vias | issue10697 | isBlindVia 7, isBlindBuriedVia 7, via_diameter and annular_width rules on blind vias |
+| nets | issue23550 | hasExactNetclass 8, hasNetclass 8, inDiffPair 4, fromTo in two length rules 2, isCoupledDiffPair 147 clearance, getField 3 courtyards_overlap |
+| geometry | issue23550 | track_angle 54 (min and max), track_segment_length 68 (min and max), too_many_vias 2 (min and max) |
+| component-classes | component_classes | hasComponentClass 26 over the 10 project assignments and 2 static classes |
+| ignored-by-default (5 boards) | pic_programmer, microwave, issue23704 (no project), padstacks_complex, issue24340 | footprint_filters_mismatch 14, missing_courtyard 16, footprint_type_mismatch 6 |
+| dormant | `boards/dormant.kicad_pcb` | tracks_crossing, item_on_disabled_layer, through_hole_pad_without_hole, pth_inside_courtyard, npth_inside_courtyard, track_not_centered_on_via, missing_courtyard: 1 each |
+| unchecked-constraints | issue23550 | solder_mask_sliver and the two paste margins load and add no marker |
+| rejected-intra-skew, rejected-paste-ratio | issue23550 | the rule file does not load on either side |
+
+KiCad behaviour that the fixtures show, and the engine has:
+
+- A rule file that does not parse is dropped whole: `(min 170deg)` on `track_angle` (a unitless constraint), the keyword `diff_pair_intra_skew` (in the lexer, not in the constraint switch of `parseConstraint`), and a positive `solder_paste_rel_margin`.
+- `fromTo()` is false in an assertion: the from-to cache is built by the length provider, after the assertions.
+- A net with two classes has the composite class name: `hasExactNetclass('DP,Default')`.
+- On load, a track that crosses a track of another net takes that net unless both nets reach a pad: the first version of the `dormant` board had no pads, and both sides named both crossing tracks `[A]`.
+- `insideBackCourtyard` and `intersectsBackCourtyard` test the footprint's own back side: a flipped footprint's front.
+
+Open: `enclosedByArea` on a footprint leaves out the pad mask and paste margins and the footprint texts (only an area on a mask, paste or text layer shows them); the paste margins show only in paste output, which no gate compares under a rule file.
+
 ## KiCad tests ported (checks lane, round 1)
 
 `drc/tests_misc.rs`, all passing: `DRCCopperConn` (4 boards), `DRCCopperSliver` (5 boards), `InvalidOutlineBezierSlotIssue24078`, `DRCOrientation`, `DRCComponentClasses`, `DRCTextVarIssue24442`, `DRCLengths` (4 boards), `DRCSkew` (2 boards), `SkewMinimumNotTestedAgainstReferenceNet`, `SkewMinimumStillCatchesUnderSkewedPair`, `DRCTuningProfiles`. Each refills the zones where KiCad's test does.

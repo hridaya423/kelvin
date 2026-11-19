@@ -16,6 +16,7 @@ pub mod erc;
 pub mod field;
 pub mod format;
 pub mod hierarchy;
+pub mod hop_over;
 pub mod items;
 pub mod bbox;
 pub mod label;

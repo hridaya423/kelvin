@@ -1,8 +1,10 @@
 pub mod args;
+pub mod calc;
 pub mod commands;
 pub mod commit;
 mod design_block;
 pub mod design;
+pub mod drawing_sheet;
 pub mod footprint_edit;
 mod drc_rules;
 mod item_effects;
@@ -122,6 +124,7 @@ use serde_json::Value;
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::project::drawing_sheet::DrawingSheet;
 use crate::pcb::lexer::PcbError;
 use crate::library::LibraryManager;
 use crate::project::{Project, ProjectError};
@@ -261,16 +264,18 @@ pub enum OpenError {
     Project(ProjectError),
     Schematic(LoadError),
     Board { path: PathBuf, error: PcbError },
+    DrawingSheet { path: PathBuf, message: String },
 }
 
 impl fmt::Display for OpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            OpenError::Unsupported(path) => write!(f, "{}: open takes a .kicad_pro, .kicad_sch, or .kicad_pcb file", path.display()),
+            OpenError::Unsupported(path) => write!(f, "{}: open takes a .kicad_pro, .kicad_sch, .kicad_pcb, or .kicad_wks file", path.display()),
             OpenError::Io { path, error } => write!(f, "{}: {error}", path.display()),
             OpenError::Project(error) => error.fmt(f),
             OpenError::Schematic(error) => error.fmt(f),
             OpenError::Board { path, error } => write!(f, "{}: {error}", path.display()),
+            OpenError::DrawingSheet { path, message } => write!(f, "{}: {message}", path.display()),
         }
     }
 }
@@ -315,6 +320,22 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// An engine with no project and no document, for the queries that need none, such as the calculators.
+    pub fn empty() -> Engine {
+        Engine {
+            design: Design::new(PathBuf::new(), None, None, no_libraries()),
+            project: None,
+            route: route_steps::RouteSession::default(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            revision: 0,
+            modified: BTreeSet::new(),
+            project_modified: false,
+            load_errors: Vec::new(),
+            drc_rules_modified: false,
+        }
+    }
+
     /// Opens a project file, or a schematic or board with the project file of the same name beside it, as
     /// `SCH_EDIT_FRAME::OpenProjectFiles` does; a project holds its schematic and its board. A schematic or a board
     /// without a project file opens alone, the schematic with an empty project name, as `kicad-cli` opens it. The file
@@ -326,8 +347,11 @@ impl Engine {
         let path = sch::hierarchy::normalize(&path);
         let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
         let extension = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_string();
-        if !["kicad_pro", "kicad_sch", "kicad_pcb"].contains(&extension.as_str()) {
+        if !["kicad_pro", "kicad_sch", "kicad_pcb", "kicad_wks"].contains(&extension.as_str()) {
             return Err(OpenError::Unsupported(path));
+        }
+        if extension == "kicad_wks" {
+            return open_drawing_sheet(path, dir);
         }
         let project_file = path.with_extension("kicad_pro");
         let (project, schematic, board) = if project_file.is_file() {
@@ -641,6 +665,31 @@ impl Engine {
         self.drc_rules_modified |= pickers.iter().any(Picker::is_drc_rules);
         self.project_modified |= pickers.iter().any(Picker::changes_project);
     }
+}
+
+/// Opens a drawing sheet file alone, as the drawing sheet editor does: no project, no schematic, no board.
+fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> {
+    let bytes = std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?;
+    let sheet = DrawingSheet::parse(&String::from_utf8_lossy(&bytes)).map_err(|error| OpenError::DrawingSheet { path: path.clone(), message: error.to_string() })?;
+    let mut design = Design::new(dir, None, None, no_libraries());
+    design.drawing_sheet_doc = Some(design::DsDocument { path, state: design::DsState::new(sheet) });
+    Ok(Engine {
+        design,
+        project: None,
+        route: route_steps::RouteSession::default(),
+        undo: Vec::new(),
+        redo: Vec::new(),
+        revision: 0,
+        modified: BTreeSet::new(),
+        project_modified: false,
+        load_errors: Vec::new(),
+        drc_rules_modified: false,
+    })
+}
+
+/// A library manager that reads no table, for an engine that opens no schematic and no board.
+fn no_libraries() -> LibraryManager {
+    LibraryManager::new(crate::project::env_vars::Environment::from_process(), None, None, None)
 }
 
 /// `EESCHEMA_HELPERS::LoadSchematic`: the top-level sheets with KiCad's post-load fix-ups (symbol and sheet

@@ -6,6 +6,7 @@ pub mod build_bom_from_board;
 pub mod export_d356;
 pub mod export_footprint_associations;
 pub mod export_gencad_writer;
+pub mod export_hyperlynx;
 pub mod gendrill_excellon_writer;
 pub mod gendrill_gerber_writer;
 pub mod gendrill_writer_base;

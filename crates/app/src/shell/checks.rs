@@ -12,6 +12,7 @@ use kelvin_engine::sch::erc::{self, report};
 use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
 use kelvin_engine::sch::netlist::with_loaded;
 use kelvin_engine::sch::project_top_level_sheets;
+use kelvin_render::sch::ScreenMarker;
 use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, Waker, col, el, row, spacer, text};
 use serde_json::Value;
 
@@ -21,7 +22,7 @@ use super::model::{Severity, Violation};
 use super::{List, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-pub type ErcRun = Receiver<Result<Vec<Violation>, String>>;
+pub type ErcRun = Receiver<Result<(Vec<Violation>, Vec<ScreenMarker>), String>>;
 
 const VISIBLE_ROWS: f32 = 12.0;
 
@@ -68,12 +69,14 @@ pub fn spawn_erc(loaded: LoadedSchematic, waker: Option<Waker>) -> ErcRun {
     result
 }
 
-/// `DIALOG_ERC` after a run: the errors and warnings in the order of the ERC report.
-fn run_erc(loaded: &LoadedSchematic) -> Result<Vec<Violation>, String> {
-    let report = with_loaded(loaded, |netlist| {
+/// `DIALOG_ERC` after a run: the errors and warnings in the order of the ERC report, and the markers that the run
+/// left on the screens.
+fn run_erc(loaded: &LoadedSchematic) -> Result<(Vec<Violation>, Vec<ScreenMarker>), String> {
+    let (report, markers) = with_loaded(loaded, |netlist| {
         let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
         let markers = erc::run(netlist, &settings);
-        Ok(report::json_report(netlist, &settings, &markers, RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING, Units::Mm))
+        let shown = markers.iter().filter_map(|marker| ScreenMarker::new(marker, &settings)).collect();
+        Ok((report::json_report(netlist, &settings, &markers, RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING, Units::Mm), shown))
     })?;
     let report: Value = serde_json::from_str(&report).map_err(|error| error.to_string())?;
     let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
@@ -95,7 +98,7 @@ fn run_erc(loaded: &LoadedSchematic) -> Result<Vec<Violation>, String> {
         }
     }
     violations.sort_by_key(|v| v.severity != Severity::Error);
-    Ok(violations)
+    Ok((violations, markers))
 }
 
 pub fn severity_mark(severity: Severity, c: &Colors) -> El {

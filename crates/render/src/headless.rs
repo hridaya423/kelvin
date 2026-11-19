@@ -76,7 +76,7 @@ pub fn render_rgba(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> 
     rgba
 }
 
-fn headless_device() -> (wgpu::Device, wgpu::Queue) {
+pub(crate) fn headless_device() -> (wgpu::Device, wgpu::Queue) {
     let backends = if cfg!(target_os = "windows") { wgpu::Backends::DX12 } else { wgpu::Backends::all() };
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
     let named = std::env::var("WGPU_ADAPTER_NAME").ok().map(|n| n.to_lowercase());

@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 eeschema/sch_render_settings.cpp, common/render_settings.cpp (the schematic subset),
+// Port of KiCad 10.0.8 eeschema/sch_render_settings.cpp, common/render_settings.cpp and include/render_settings.h (the schematic subset),
 // eeschema/schematic_settings.cpp (the drawing values a painter reads) and the eeschema appearance and selection
 // settings that eeschema/sch_painter.cpp reads through eeconfig().
 
@@ -8,6 +8,7 @@ use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::sch::format::mils_to_iu;
 use kelvin_engine::settings::builtin_color_themes::default_theme;
 use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_engine::settings::layer_ids::*;
 
 pub const DANGLING_SYMBOL_SIZE: i32 = 12;
@@ -147,6 +148,10 @@ pub struct SchRenderSettings {
     pub show_hidden_pins: bool,
     pub show_hidden_fields: bool,
     pub show_directive_labels: bool,
+    /// The visibility of `LAYER_ERC_ERR`, `LAYER_ERC_WARN` and `LAYER_ERC_EXCLUSION`.
+    pub show_erc_errors: bool,
+    pub show_erc_warnings: bool,
+    pub show_erc_exclusions: bool,
     pub show_page_limits: bool,
     pub mark_sim_exclusions: bool,
     pub draw_selected_children: bool,
@@ -185,6 +190,9 @@ impl SchRenderSettings {
             show_hidden_pins: false,
             show_hidden_fields: false,
             show_directive_labels: true,
+            show_erc_errors: true,
+            show_erc_warnings: true,
+            show_erc_exclusions: false,
             show_page_limits: true,
             mark_sim_exclusions: true,
             draw_selected_children: true,
@@ -197,6 +205,19 @@ impl SchRenderSettings {
             default_font: "KiCad Font".to_string(),
             world_per_pixel: 0.0,
         }
+    }
+
+    /// The user's appearance choices of `EESCHEMA_SETTINGS`: the painter reads hidden pins, hidden fields and
+    /// directive labels through `eeconfig()`; `SCH_EDIT_FRAME` sets the pin alternate icons and the visibility of the
+    /// ERC marker layers from them.
+    pub fn apply_appearance(&mut self, cfg: &EeschemaSettings) {
+        self.show_hidden_pins = cfg.appearance_show_hidden_pins;
+        self.show_hidden_fields = cfg.appearance_show_hidden_fields;
+        self.show_directive_labels = cfg.appearance_show_directive_labels;
+        self.show_erc_warnings = cfg.appearance_show_erc_warnings;
+        self.show_erc_errors = cfg.appearance_show_erc_errors;
+        self.show_erc_exclusions = cfg.appearance_show_erc_exclusions;
+        self.show_pin_alt_icons = cfg.appearance_show_pin_alt_icons;
     }
 
     /// The settings a black-and-white plot uses: every layer black on white, printing, no fills, no hidden items.
@@ -215,6 +236,7 @@ impl SchRenderSettings {
     }
 
     pub fn layer_color(&self, layer: i32) -> Color4d {
+        let layer = if layer == LAYER_INTERSHEET_REFS { LAYER_GLOBLABEL } else { layer };
         self.layer_colors.get(&layer).cloned().unwrap_or(Color4d::WHITE)
     }
 

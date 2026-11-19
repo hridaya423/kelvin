@@ -8,6 +8,7 @@ mod export3d;
 mod jobset_run;
 mod misc;
 mod pcb;
+pub mod pcb_render;
 mod sch;
 mod sch_jobs;
 mod sim;
@@ -322,6 +323,7 @@ fn run_job(job: &Job, out: &mut Outcome) -> i32 {
         .or_else(|| kelvin_engine::import::common::eeschema_jobs_handler::run(job))
         .or_else(|| kelvin_engine::jobs::upgrade::run(job))
         .or_else(|| kelvin_engine::jobs::sch_bom::run(job))
+        .or_else(|| pcb_render::run(job))
     {
         for (severity, message) in &result.reporter.messages {
             let target = if *severity == kelvin_engine::pcb::export::Severity::Error { &mut out.stderr } else { &mut out.stdout };

@@ -720,7 +720,7 @@ fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
 fn footer(form: &Form, c: &Colors) -> El {
     let (words, color) = match &form.outcome {
         Outcome::Missing(names) if names.is_empty() => (String::new(), c.ink_muted),
-        Outcome::Missing(names) => (format!("Fill {} to preview.", names.join(", ")), c.ink_muted),
+        Outcome::Missing(names) => (format!("Fill {} to {}.", names.join(", "), if form.export.is_some() { "export" } else { "preview" }), c.ink_muted),
         Outcome::Preview(diff) => (summary(diff), c.ink),
         Outcome::Ready(words) => (words.clone(), c.ink),
         Outcome::Invalid => ("Correct the marked field.".into(), c.error),

@@ -2,6 +2,29 @@
 
 Branch `t3/schematic-edit-commands`. Build directory `C:/kelvin-build/target-sch-edit` since 19:08 on 2026-11-17 (the old one, `D:/kelvin/target-sch-edit`, stays for the orchestrator to remove). Every cargo command uses `-j 4`, `TMP=D:/kelvin/tmp`, `TEMP=D:/kelvin/tmp`, `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`, and builds `-p kelvin-engine -p kelvin-cli -p xtask`. Oracle work goes to `D:/kelvin/oracle/sch-edit/`. Keep edits to `core/args.rs`, `commands.rs`, `commit.rs`, `design.rs`, `mod.rs`, `queries.rs`, and `xtask/src/core.rs` append-only: pcb-edit merges on top.
 
+## App tools slice 1 (2026-11-19 22:30, lane `schematic`): the schematic view's drawing tools
+
+Who: someone who draws a schematic. How often: wires, labels, junctions many times a minute; the rest less. Shortest path:
+the KiCad key (W, B, I, J, Q, L, Ctrl+L, H), click, click, double-click, Enter or a pin ends the chain; the tool stays.
+
+Built: `shell/tools/sheet_draw.rs` (wire, bus, graphic line in the 90-degree mode of `computeBreakPoint`; `/` turns the
+corner; Backspace undoes a segment; junction and no-connect flags place on one click; labels open the `label.add` form
+with kind and place filled), `shell/sheet_strip.rs` (the tool strip below the tab bar), actions `DrawWires`, `DrawBuses`,
+`DrawGraphicLines`, `PlaceJunction`, `PlaceNoConnect`, `PlaceLabel`, `PlaceGlobalLabel`, `PlaceHierLabel`,
+`SheetUndoSegment`, `SheetPosture`; Rotate and Mirror (R, Shift+R, X, Y) act on the sheet selection through `item.rotate`
+and `item.mirror`; Delete already worked. The keymap got `Scope::Sheet`, `Scope::Symbol` and `Area::Symbol`, so the sheet's
+P (power symbol, later) and the symbol editor's P (pin) do not share a scope. Engine: the query `terminal.point`
+(`SCH_SCREEN::IsTerminalPoint`), which the wire tool asks when a click may end the chain; `grid.snap` gives the cursor.
+
+Open in this slice: place symbol and power symbol (A, P), text, sheets, sheet pins, bus entries, shapes, the free and 45
+degree line modes, the sheet-pin forced horizontal leg of `computeBreakPoint`, the second click of a label (KiCad opens the
+form, then the label follows the cursor; here the form places it at the first click), the properties dialog on double click.
+
+Snapshots judged (`D:/kelvin/symbol-editor/ui/snaps/`): `sheet-tool-wire-start`, `sheet-tool-wire`, `sheet-tool-wire-bent`,
+`sheet-tool-junction`, `sheet-tool-no-connect`. Fault found and corrected: the strip touched the tab bar at 1440 px (it sits
+below the tabs now). Tests: 5 in `sheet_draw` (corner posture, click, posture key, undo segment, one wire command and one
+undo step with a terminal point, rotate and undo on pic_programmer), 2 in `sch_terminal`, the keymap conflict test.
+
 ## Slice 7 (2026-11-19, lane `schematic`, round 2): annotation records and messages, single replace
 
 The three items of the orchestrator's 06:12 order, from lane shell's Annotate and Find dialogs. Done in slice 7

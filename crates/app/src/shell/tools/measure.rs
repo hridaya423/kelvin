@@ -16,6 +16,7 @@ use super::grid::{self, Anchor, Snapper};
 use super::{screen, world};
 use crate::theme::text as ty;
 
+pub(super) const ANGLE: &str = "angle";
 const MAX_TICK_DENSITY: f64 = 10.0;
 const MID_TICK_LENGTH_FACTOR: f64 = 1.5;
 const MAJOR_TICK_LENGTH_FACTOR: f64 = 2.5;
@@ -125,7 +126,7 @@ pub fn dimension_strings(origin: V2, end: V2, units: EdaUnits) -> [String; 4] {
         dimension_label("x", dx, units, true),
         dimension_label("y", dy, units, true),
         dimension_label("r", dx.hypot(dy), units, true),
-        dimension_label("\u{3b8}", angle, EdaUnits::Degrees, true),
+        dimension_label(ANGLE, angle, EdaUnits::Degrees, true),
     ]
 }
 
@@ -231,7 +232,7 @@ mod tests {
     #[test]
     fn dimension_strings_read_as_kicad_writes_them() {
         let strings = dimension_strings(V2::new(0, 0), V2::new(3_000_000, -4_000_000), EdaUnits::Mm);
-        assert_eq!(strings, ["x: 3.000 mm", "y: -4.000 mm", "r: 5.000 mm", "\u{3b8}: 53.1\u{b0}"].map(String::from));
+        assert_eq!(strings, ["x: 3.000 mm", "y: -4.000 mm", "r: 5.000 mm", "angle: 53.1\u{b0}"].map(String::from));
     }
 
     #[test]

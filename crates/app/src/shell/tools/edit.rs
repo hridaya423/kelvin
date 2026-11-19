@@ -158,16 +158,20 @@ fn restore(s: &mut State, m: &Move) {
     }
 }
 
-fn commit(s: &mut State) {
+pub(super) fn commit(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
     restore(s, &m);
     let nm = editor(s).nm_per_iu();
     if m.shown != V2::ZERO {
-        let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
         let moved = editor(s).mirror(s, m.shown);
         let (dx, dy) = ((f64::from(moved.x) * nm).round() as i64, (f64::from(moved.y) * nm).round() as i64);
-        let command = if s.ui.view == View::Footprint { "footprint_item.move" } else { "item.move" };
-        s.engine_call(Call { command: command.into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) });
+        if s.ui.view == View::Symbol {
+            s.symbol_edit_parts("lib_item.move", &m.ids, json!({ "dx": dx, "dy": dy }));
+        } else {
+            let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
+            let command = if s.ui.view == View::Footprint { "footprint_item.move" } else { "item.move" };
+            s.engine_call(Call { command: command.into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) });
+        }
     }
     if m.hover {
         s.set_selection(HashSet::new());

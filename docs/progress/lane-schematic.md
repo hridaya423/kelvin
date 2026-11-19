@@ -116,6 +116,36 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-19 22:50, schematic view tools slice 1 and rule 20, model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `comment-check`, `comment-strip` and `dev-next` (rule 20 steps 1 to 6; the strip removed 94 comments in 18 files of mine; `cargo xtask comments`: 0 forbidden). Drive C: 2.3 GB of old artifacts deleted from `target-schematic/release/deps` as ordered; one stray `D:/kelvin/target` that an xtask call without `CARGO_TARGET_DIR` made was deleted.
+1. Engine: the query `terminal.point` (`SCH_SCREEN::IsTerminalPoint`), 2 tests; new test folder follows rule 19.
+2. App: wire, bus, graphic line (90-degree mode of `computeBreakPoint`, `/` posture, Backspace undo of a segment, Enter, End and double click end), junction and no-connect on one click, three label tools through the `label.add` form, tool strip under the tab bar, Rotate and Mirror on the sheet. Detail and open parts: `docs/progress/sch-edit.md`, "App tools slice 1".
+3. The keymap has `Scope::Sheet`, `Scope::Symbol`, `Area::Symbol`; the palette test lists the symbol view.
+Snapshots judged: `sheet-tool-wire-start`, `sheet-tool-wire`, `sheet-tool-wire-bent`, `sheet-tool-junction`, `sheet-tool-no-connect` (fault: the strip touched the tab bar; corrected). Tests: app 130 (129 before the palette fix, then 10 palette tests pass after it).
+Next: place symbol and power symbol (A, P) with the chooser, then text, sheets, shapes, properties.
+
+### 2026-11-19 21:45, symbol view slice 2: select, move and draw tools, release test numbers, model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged with `dev-next` (round 6, `8e2020d1`) in `4e861564`. The board lane's `tools/draw.rs` and `Action::DrawRectangle`,
+`DrawCircle`, `DrawArc` met mine: mine are `tools/symbol_draw.rs`, `Active::SymbolDraw` and `Action::Symbol*`.
+1. The fault of 21:00 (`UA`): fixed in the render crate (`library_field_text`); the test pins `U` against the placed
+   symbol's `UA`.
+2. The tools of the symbol view on the shell's tool loop (rule 13, five steps; user's task text before the code in
+   `docs/progress/symbol-editor.md`, "UI slice 2"): select (click, box, lasso, shift), move (drag or M, grid and pin
+   snapping, `lib_item.move`), delete, rotate, mirror, and the drawing tools with a tool strip. Detail, files and the
+   render edit: "UI slice 2, built".
+3. Oracle step: `kicad-cli sym export svg` of `R` and `LM358` against Kelvin's picture: recorded in "Oracle check of the
+   picture" (body 2.032 x 5.08 mm, Reference vertical at 1.27 mm, same positions).
+4. States judged (list in the progress file): De Morgan, 1924-pin symbol (pin list scrolls; open 0.50 s, pick 0.23 ms),
+   window of 700 px height, focus ring of the field input (accent border added), derived symbol (tools dimmed), selected
+   pin, field and all, and each drawing tool. Faults found and corrected are listed there. `design-slop` audit: the
+   one filled element of the panel is still Save; the selection card is a tint, not a pill.
+5. Release numbers: engine, cli, xtask on `830e510e` (before the merge): engine lib 1,415 passed 2 ignored, engine
+   integration tests 100, cli 20, xtask 5: 1,540 passed, 0 failed. App on the merged tree: 124 passed, 0 failed.
+Open rows by scope: the table "Open rows by scope" above; next is the largest, `sch-edit` (the schematic's own editing
+tools in the app).
+
 ### 2026-11-19 20:16, symbol editor UI slice 1, correction round after the orchestrator's judgement of 19:02, model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Head `e40f450f`, merged with `dev-next` (`39e7dad5`, no conflict) in `15516eb1`. Detail and the user's task text before the
@@ -227,6 +257,12 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 ## For the orchestrator
 
 Open: none.
+
+For lane `views` (render, 21:45): `crates/render/src/sch/` got one small edit for the symbol editor's tools. `Prim` has a
+`part: u32` (`NO_PART` = none), `SchRenderSettings.tag_parts` (default false) makes `draw_symbol` tag each draw item and
+field, `SheetScene.parts` lists the handles per part, and `SymbolScene` carries `parts` and `backgrounds`. With
+`tag_parts` the fields of the symbol are those of a library symbol: the reference has no unit letter
+(`SheetContext::library_field_text`). A sheet scene is unchanged.
 
 Answered at 07:14, and done:
 

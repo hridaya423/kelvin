@@ -721,6 +721,17 @@ mod tests {
     }
 
     #[test]
+    fn a_row_of_the_area_replaces_a_row_of_every_area_with_the_same_name() {
+        let mut s = State::blank();
+        s.ui.query = TextEdit::new("calculator tools");
+        let calculators = |s: &State| hits(s).into_iter().filter(|h| h.label == "Calculator Tools").map(|h| h.target).collect::<Vec<_>>();
+        s.manager.shown = true;
+        assert_eq!(calculators(&s), [Target::Command(Action::ManagerCalculator)]);
+        s.manager.shown = false;
+        assert_eq!(calculators(&s), [Target::Command(Action::ShowCalculator)]);
+    }
+
+    #[test]
     fn the_menu_tree_keeps_kicads_bar_and_runs_what_is_handled() {
         let mut s = State::blank();
         s.ui.query = TextEdit::new("/");

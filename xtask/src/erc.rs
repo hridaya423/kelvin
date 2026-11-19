@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::{env, fs};
@@ -181,18 +181,26 @@ pub fn compare(args: &[&str]) -> ExitCode {
     if tally.different.is_empty() && tally.kelvin_failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// Whether Kelvin's report equals one of the `kicad-cli` runs that `erc-proof` kept for the file. Pointer order then
-/// chose the reported items, their count or their net names, and Kelvin took one of KiCad's own choices.
+/// Whether each violation type of Kelvin's report equals that type in one of the `kicad-cli` runs that `erc-proof`
+/// kept for the file. Pointer order then chose the reported items, their count or their net names, and Kelvin took
+/// one of KiCad's own choices. The types are matched one by one: in `issue17870` 16 runs give 16 different reports,
+/// because three types choose independently.
 fn equals_a_proof_run(oracle_root: &Path, name: &str, written: &BTreeMap<String, Vec<Key>>, stored: &HashSet<String>) -> bool {
     let masks = Masks::new(oracle_root);
     let keep = oracle_root.join("erc-work").join("pointer-proof").join(name.replace('/', "_"));
     let Ok(entries) = fs::read_dir(keep) else { return false };
-    entries.flatten().any(|entry| {
-        fs::read_to_string(entry.path())
-            .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .is_some_and(|run| differences(&sheets(&run, &masks, stored), written).is_empty())
-    })
+    let runs: Vec<BTreeMap<String, Vec<Key>>> = entries
+        .flatten()
+        .filter_map(|entry| fs::read_to_string(entry.path()).ok())
+        .filter_map(|text| serde_json::from_str::<Value>(&text).ok())
+        .map(|run| sheets(&run, &masks, stored))
+        .collect();
+    let types: BTreeSet<&str> = runs.iter().chain(std::iter::once(written)).flat_map(|side| side.values().flatten()).map(|v| v.0.as_str()).collect();
+    !runs.is_empty() && types.iter().all(|kind| runs.iter().any(|run| differences(&of_type(run, kind), &of_type(written, kind)).is_empty()))
+}
+
+fn of_type(side: &BTreeMap<String, Vec<Key>>, kind: &str) -> BTreeMap<String, Vec<Key>> {
+    side.iter().map(|(path, violations)| (path.clone(), violations.iter().filter(|v| v.0 == kind).cloned().collect())).collect()
 }
 
 /// Files that an ERC run does not open; the gate leaves them out of the copy to save time.

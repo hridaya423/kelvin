@@ -86,9 +86,9 @@ impl Draft {
                 .pl(CELL / 2.0 - 0.5)
                 .h(CELL)
                 .justify_end()
-                .gap(2.0)
+                .gap(1.0)
                 .child(text(LABELS[column]).font(ty::MICRO).color(c.ink_muted))
-                .child(el().w(1.0).h(4.0).fill(c.rule))
+                .child(el().w(1.0).h(6.0).fill(c.edge))
         };
         let rows = (0..SHOWN).map(|ii| {
             let cells = (0..=ii).map(move |jj| {
@@ -117,6 +117,6 @@ impl Draft {
             .gap(GAP)
             .child(row().child(el().w(LABEL_W + LABEL_GAP).h(CELL)).child(header(0)))
             .children(rows)
-            .child(row().pt(16.0).gap(20.0).child(el().w(LABEL_W + LABEL_GAP - 20.0)).children(legend))
+            .child(row().pt(16.0).pl(LABEL_W + LABEL_GAP + CELL / 2.0 - 4.0).gap(20.0).children(legend))
     }
 }

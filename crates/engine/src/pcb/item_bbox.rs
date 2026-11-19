@@ -22,7 +22,6 @@ use super::text_vars::shown_text;
 use super::track::BoardTrack;
 use super::trigo::ANGLE_0;
 
-/// `EDA_TEXT::GetTextBox` of a board text or, with its footprint, a footprint text or field: the box before rotation.
 pub fn text_box(board: &Board, footprint: Option<&Footprint>, text: &Text) -> Box2I {
     let base = &text.base;
     let angle = draw_rotation(base, footprint.is_some());
@@ -31,7 +30,6 @@ pub fn text_box(board: &Board, footprint: Option<&Footprint>, text: &Text) -> Bo
     Box2I::new(font_box.pos, V2L::new(font_box.width, font_box.height))
 }
 
-/// `PCB_TEXT::GetBoundingBox`, for a board text or, with its footprint, a footprint text or field.
 pub fn text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) -> Box2I {
     let base = &text.base;
     let angle = draw_rotation(base, footprint.is_some());
@@ -45,17 +43,14 @@ pub fn text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) -> B
     rect
 }
 
-/// `PAD::GetBoundingBox`: the box of the effective shapes of every layer and of the hole.
 pub fn pad_bbox(pad: &Pad, max_error: i32) -> Box2I {
     pad.build_effective_shapes(max_error).bbox
 }
 
-/// `PCB_POINT::GetBoundingBox`.
 pub fn point_bbox(point: &Point) -> Box2I {
     Box2I::by_center(point.pos, V2L::new(i64::from(point.size), i64::from(point.size)))
 }
 
-/// `PCB_TABLE::GetBoundingBox`.
 pub fn table_bbox(table: &Table, max_error: i32) -> Box2I {
     let mut bbox = Box2I::default();
     for cell in &table.cells {
@@ -64,13 +59,10 @@ pub fn table_bbox(table: &Table, max_error: i32) -> Box2I {
     bbox
 }
 
-/// `PCB_TARGET::GetBoundingBox`.
 pub fn target_bbox(target: &Target) -> Box2I {
     Box2I::new(target.pos - crate::geom::V2::new(target.size / 2, target.size / 2), V2L::new(i64::from(target.size), i64::from(target.size)))
 }
 
-/// `GetBoundingBox` of a drawing on the board or in `footprint`. `None` for the kinds whose geometry is not ported:
-/// a dimension's lines and arrows, a reference image's pixels.
 pub fn drawing_bbox(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing) -> Option<Box2I> {
     let max_error = board.design.max_error;
     Some(match drawing {
@@ -84,7 +76,6 @@ pub fn drawing_bbox(board: &Board, footprint: Option<&Footprint>, drawing: &Draw
     })
 }
 
-/// `PCB_TRACK::GetBoundingBox`, `PCB_ARC::GetBoundingBox` and `PCB_VIA::GetBoundingBox`.
 pub fn track_bbox(board: &Board, track: &BoardTrack) -> Box2I {
     match track {
         BoardTrack::Track(track) => track.bounding_box(board),
@@ -92,7 +83,6 @@ pub fn track_bbox(board: &Board, track: &BoardTrack) -> Box2I {
     }
 }
 
-/// `FOOTPRINT::GetBoundingBox( aIncludeText )`. `None` when a drawing that counts has no ported box.
 pub fn footprint_bbox(board: &Board, footprint: &Footprint, include_text: bool) -> Option<Box2I> {
     let mut bbox = Box2I::by_center(footprint.pos, V2L::new(0, 0));
     bbox.inflate_by(crate::pcb::units::mm_to_iu(0.25));

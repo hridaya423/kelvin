@@ -31,7 +31,6 @@ const DIM_UNITS_MODE_INCH: i32 = 0;
 const DIM_UNITS_MODE_MILS: i32 = 1;
 const DIM_UNITS_MODE_MM: i32 = 2;
 
-/// A zone's outline as a kimath polygon set: the first chain is the outline, the others its holes.
 pub(super) fn zone_outline(zone: &Zone) -> ShapePolySet {
     let mut poly = ShapePolySet::new();
     for (index, chain) in zone.outline.iter().enumerate() {
@@ -61,7 +60,6 @@ fn set_filled_polys_list(zone: &mut Zone, layer: PcbLayerId, fill: &ShapePolySet
 }
 
 impl CadstarPcbArchiveLoader {
-    /// `loadGroups`.
     pub(super) fn load_groups(&mut self) -> Result<()> {
         for cs_group in self.a.layout.groups.values() {
             let group = Group { name: cs_group.name.clone(), uuid: Kiid::random(), locked: cs_group.fixed, lib_id: None, members: Vec::new() };
@@ -86,7 +84,6 @@ impl CadstarPcbArchiveLoader {
         Ok(())
     }
 
-    /// `createUniqueGroupID`.
     pub(super) fn create_unique_group_id(&mut self, name: &str) -> String {
         let mut group_name = name.to_string();
         let mut num = 0;
@@ -99,7 +96,6 @@ impl CadstarPcbArchiveLoader {
         group_name
     }
 
-    /// `loadBoards`.
     pub(super) fn load_boards(&mut self) {
         for board in self.a.layout.boards.values().cloned().collect::<Vec<_>>() {
             let board_group = self.create_unique_group_id("Board");
@@ -114,7 +110,6 @@ impl CadstarPcbArchiveLoader {
         }
     }
 
-    /// `loadFigures`.
     pub(super) fn load_figures(&mut self) {
         for fig in self.a.layout.figures.values().cloned().collect::<Vec<_>>() {
             for layer in self.get_kicad_layer_set(&fig.layer_id).seq() {
@@ -125,14 +120,12 @@ impl CadstarPcbArchiveLoader {
         }
     }
 
-    /// `loadTexts`.
     pub(super) fn load_texts(&mut self) {
         for txt in self.a.layout.texts.values().cloned().collect::<Vec<_>>() {
             self.draw_cadstar_text(&txt, "", "", &Transform::NONE);
         }
     }
 
-    /// `loadDimensions`.
     pub(super) fn load_dimensions(&mut self) {
         for cs_dim in self.a.layout.dimensions.values().cloned().collect::<Vec<_>>() {
             match cs_dim.type_ {
@@ -240,7 +233,6 @@ impl CadstarPcbArchiveLoader {
         }
     }
 
-    /// `applyDimensionSettings`.
     fn apply_dimension_settings(&mut self, cs_dim: &Dimension, dim: &mut KicadDimension) {
         let mut dimension_units = cs_dim.linear_units;
         let line_width = self.a.assignments.codedefs.base.line_codes.get(&cs_dim.line.line_code_id).map_or(0, |l| l.width);
@@ -292,7 +284,6 @@ impl CadstarPcbArchiveLoader {
         }
     }
 
-    /// `loadAreas`.
     pub(super) fn load_areas(&mut self) {
         for area in self.a.layout.areas.values().cloned().collect::<Vec<_>>() {
             if area.no_vias || area.no_tracks || area.keepout || area.routing {
@@ -325,7 +316,6 @@ impl CadstarPcbArchiveLoader {
         }
     }
 
-    /// `loadDocumentationSymbols`.
     pub(super) fn load_documentation_symbols(&mut self) -> Result<()> {
         for doc_sym_instance in self.a.layout.documentation_symbols.values().cloned().collect::<Vec<_>>() {
             let doc_sym_definition = self
@@ -362,7 +352,6 @@ impl CadstarPcbArchiveLoader {
         Ok(())
     }
 
-    /// `loadTemplates`.
     pub(super) fn load_templates(&mut self) {
         for cs_template in self.a.layout.templates.values().cloned().collect::<Vec<_>>() {
             let mut zone = self.get_zone_from_cadstar_shape(&cs_template.shape, 0);
@@ -456,7 +445,6 @@ impl CadstarPcbArchiveLoader {
         }
     }
 
-    /// `loadCoppers`.
     pub(super) fn load_coppers(&mut self) {
         for cs_copper in self.a.layout.coppers.values().cloned().collect::<Vec<_>>() {
             let layer = self.get_kicad_layer(&cs_copper.layer_id);
@@ -528,7 +516,6 @@ impl CadstarPcbArchiveLoader {
         }
     }
 
-    /// `calculateZonePriorities`.
     pub(super) fn calculate_zone_priorities(&mut self, layer: PcbLayerId) -> bool {
         let mut winning_overlaps: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let extra = self
@@ -629,8 +616,6 @@ impl CadstarPcbArchiveLoader {
     }
 }
 
-/// `std::sort` with a strict-weak-ordering `less`. The comparator here is not a strict weak ordering in general, so
-/// KiCad's result depends on its sort algorithm; an insertion sort gives the result for the small sets that occur.
 fn stable_sort_by_less<T>(items: &mut [T], less: impl Fn(&T, &T) -> bool) {
     for i in 1..items.len() {
         let mut j = i;

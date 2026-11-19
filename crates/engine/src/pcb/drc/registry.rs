@@ -8,8 +8,6 @@ use super::{
     annular_width, connection_width, connectivity, copper_clearance, courtyard_clearance, creepage, diff_pair_coupling, disallow, edge_clearance, footprint_checks, hole_size, hole_to_hole, library_parity, matched_length, misc, physical_clearance, schematic_parity, silk_clearance, sliver_checker, solder_mask, text_dims, text_mirroring, track_angle, track_segment_length, track_width, via_diameter, zone_connections,
 };
 
-/// A registered provider: its name, the function, the codes it reports, and the message of its first
-/// `reportPhase` (none for a provider that reports no phase). `run` is `None` until its stream ports it.
 pub struct ProviderEntry {
     pub name: &'static str,
     pub run: Option<Provider>,
@@ -157,7 +155,6 @@ pub const PROVIDERS: &[ProviderEntry] = &[
     },
 ];
 
-/// The codes that only ported providers report: the codes whose results a comparison can check.
 pub fn ported_codes() -> Vec<DrcCode> {
     let mut codes: Vec<DrcCode> = PROVIDERS.iter().filter(|p| p.run.is_some()).flat_map(|p| p.codes.iter().copied()).collect();
     codes.retain(|code| PROVIDERS.iter().all(|p| p.run.is_some() || !p.codes.contains(code)));

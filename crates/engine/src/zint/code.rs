@@ -6,7 +6,6 @@ use super::{error, ZintError};
 
 const SILVER: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%abcd";
 
-/// `code39`.
 pub fn code39(symbol: &mut Symbol, source: &[u8]) -> Result<(), ZintError> {
     let length = source.len();
     if length > 86 {

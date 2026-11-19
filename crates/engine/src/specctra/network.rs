@@ -18,7 +18,6 @@ impl PinRef {
         out.print(nest_level, &format!("{component}-{pin}{newline}"))
     }
 
-    /// KiCad's `PIN_REF` does not override `ELEM::Format`, so this writes an empty `(pin` element.
     pub fn format(&self, out: &mut Out, nest_level: usize) {
         format_elem(out, nest_level, "pin", |_, _| {});
     }

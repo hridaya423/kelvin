@@ -17,7 +17,6 @@ use super::pad::Pad;
 use super::text_polygons::{text_to_poly_set, text_to_polygon};
 use super::units::mm_to_iu;
 
-/// `PAD::TransformHoleToPolygon`.
 pub fn transform_hole_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc) {
     if pad.padstack.drill.size.x <= 0 || pad.padstack.drill.size.y <= 0 {
         return;
@@ -27,8 +26,6 @@ pub fn transform_hole_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, clearance
     transform_oval_to_polygon(buffer, seg.a, seg.b, slot.width() + clearance * 2, error, error_loc, 0);
 }
 
-/// `FOOTPRINT::GetBoundingHull`. `None` when the polygon of a graphic is not ported: a text box, a table, a barcode or
-/// a target.
 pub fn bounding_hull(board: &Board, footprint: &Footprint) -> Option<ShapePolySet> {
     let mut raw = ShapePolySet::new();
     for drawing in &footprint.drawings {
@@ -75,12 +72,10 @@ pub fn bounding_hull(board: &Board, footprint: &Footprint) -> Option<ShapePolySe
     Some(hull)
 }
 
-/// `FOOTPRINT::HitTestAccurate`.
 pub fn hit_test_accurate(board: &Board, footprint: &Footprint, position: V2, accuracy: i32) -> Option<bool> {
     Some(bounding_hull(board, footprint)?.collide_point(position, accuracy, None, None))
 }
 
-/// `polygonArea`: the area of the closed outlines less their holes.
 pub fn polygon_area(poly: &mut ShapePolySet) -> f64 {
     for outline in 0..poly.outline_count() {
         poly.outline_mut(outline).set_closed(true);
@@ -91,7 +86,6 @@ pub fn polygon_area(poly: &mut ShapePolySet) -> f64 {
     poly.area()
 }
 
-/// `FOOTPRINT::TransformPadsToPolySet` on `UNDEFINED_LAYER` without a clearance, where every pad flashes.
 pub fn transform_pads_to_poly_set(board: &Board, footprint: &Footprint, buffer: &mut ShapePolySet, max_error: i32, error_loc: ErrorLoc) {
     for pad in &footprint.pads {
         for layer in pad.padstack.unique_layers() {
@@ -100,8 +94,6 @@ pub fn transform_pads_to_poly_set(board: &Board, footprint: &Footprint, buffer: 
     }
 }
 
-/// `FOOTPRINT::TransformFPShapesToPolySet` on `UNDEFINED_LAYER` with the text and without the shapes and the private
-/// items. `None` when the footprint holds a text box, whose polygon is not ported.
 pub fn transform_fp_texts_to_poly_set(board: &Board, footprint: &Footprint, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc) -> Option<()> {
     for drawing in &footprint.drawings {
         if footprint.private_layers.contains(drawing.layer()) {

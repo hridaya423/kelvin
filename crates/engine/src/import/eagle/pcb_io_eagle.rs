@@ -34,7 +34,6 @@ use super::xpath::Xpath;
 pub(super) const UNSELECTED_LAYER: PcbLayerId = PcbLayerId(-2);
 const ZONE_THICKNESS_MIN_VALUE_MM: f64 = 0.025;
 
-/// `ERULES`: the part of `designrules` that the import reads.
 #[derive(Debug, Clone)]
 pub(super) struct Erules {
     pub ps_elongation_long: i32,
@@ -96,7 +95,6 @@ impl Default for Erules {
     }
 }
 
-/// `parseEagle`: millimetres, or mils with a `mil` suffix.
 fn parse_eagle(distance: &str) -> Result<i32> {
     let unit = if distance.contains("mil") { EagleUnit::Mil } else { EagleUnit::Mm };
     Ok(Ecoord::parse(distance, unit)?.to_pcb_units())
@@ -144,18 +142,15 @@ impl Erules {
     }
 }
 
-/// `eagleClamp`: the maximum wins when the minimum exceeds it.
 pub(super) fn eagle_clamp<T: PartialOrd>(min: T, value: T, max: T) -> T {
     let ret = if value < min { min } else { value };
     if max < ret { max } else { ret }
 }
 
-/// `makeKey`.
 pub(super) fn make_key(first: &str, second: &str) -> String {
     format!("{first}\u{2}{second}")
 }
 
-/// The state of `PCB_IO_EAGLE` during one load.
 pub struct PcbIoEagle {
     pub(super) cu_map: [i32; 17],
     pub(super) eagle_layers: BTreeMap<i32, Elayer>,
@@ -207,13 +202,11 @@ impl PcbIoEagle {
         V2 { x: Self::kicad_x(x), y: Self::kicad_y(y) }
     }
 
-    /// `kicad_fontsize`: Eagle counts the stroke in the size.
     pub(super) fn kicad_fontsize(d: Ecoord, thickness: i32) -> V2 {
         let kz = d.to_pcb_units();
         V2 { x: kz - thickness, y: kz - thickness }
     }
 
-    /// `kicad_layer`.
     pub(super) fn kicad_layer(&self, eagle_layer: i32) -> PcbLayerId {
         self.layer_map.get(self.eagle_layer_name(eagle_layer)).copied().unwrap_or(UNDEFINED_LAYER)
     }
@@ -226,7 +219,6 @@ impl PcbIoEagle {
         self.eagle_layers_ids.get(name).copied().unwrap_or(-1)
     }
 
-    /// The `wxLogMessage` of an item on an Eagle layer without a KiCad layer.
     pub(super) fn log_unmapped(&mut self, item: &str, layer: i32) {
         let text = format!("Ignoring a {item} since Eagle layer '{}' ({layer}) was not mapped", self.eagle_layer_name(layer));
         self.log.message(&text);
@@ -237,7 +229,6 @@ impl PcbIoEagle {
         self.log.message(&text);
     }
 
-    /// `loadLayerDefs`.
     pub(super) fn load_layer_defs(&mut self, layers: Option<&XmlNode>) -> Result<()> {
         let Some(layers) = layers else { return Ok(()) };
         let mut cu = Vec::new();
@@ -267,7 +258,6 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    /// `defaultKicadLayer`.
     fn default_kicad_layer(&self, eagle_layer: i32, is_library_cache: bool) -> PcbLayerId {
         use super::parser::layer::*;
         if (1..17).contains(&eagle_layer) {
@@ -298,7 +288,6 @@ impl PcbIoEagle {
         }
     }
 
-    /// `mapEagleLayersToKicad` with `DefaultLayerMappingCallback`.
     pub(super) fn map_eagle_layers_to_kicad(&mut self, is_library_cache: bool) {
         let mut map = BTreeMap::new();
         for layer in self.eagle_layers.values() {
@@ -311,7 +300,6 @@ impl PcbIoEagle {
         self.layer_map = map;
     }
 
-    /// `getMinimumCopperLayerCount`.
     pub(super) fn minimum_copper_layer_count(&self) -> i32 {
         let mut min = 2;
         for layer in self.layer_map.values() {
@@ -329,7 +317,6 @@ impl PcbIoEagle {
         min
     }
 
-    /// `setKeepoutSettingsToZone`.
     pub(super) fn set_keepout_settings_to_zone(&self, zone: &mut Zone, layer: i32) {
         use super::parser::layer::{BRESTRICT, TRESTRICT, VRESTRICT};
         zone.is_rule_area = true;
@@ -349,7 +336,6 @@ impl PcbIoEagle {
         }
     }
 
-    /// `loadAllSections`.
     pub(super) fn load_all_sections(&mut self, doc: &XmlNode) -> Result<()> {
         let drawing = doc.mapped_child("drawing");
         let board = drawing.and_then(|d| d.mapped_child("board"));
@@ -377,7 +363,6 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    /// `loadLibraries`.
     fn load_libraries(&mut self, libraries: Option<&XmlNode>) -> Result<()> {
         let Some(libraries) = libraries else { return Ok(()) };
         self.xpath.push("libraries.library", "name");
@@ -390,7 +375,6 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    /// `loadPlain`.
     fn load_plain(&mut self, plain: Option<&XmlNode>) -> Result<()> {
         use super::parser::layer::{BRESTRICT, TRESTRICT, VRESTRICT};
         let Some(plain) = plain else { return Ok(()) };
@@ -586,7 +570,6 @@ impl PcbIoEagle {
         self.board.drawings.push(Drawing::Dimension(dimension));
     }
 
-    /// `loadPolygon`.
     fn load_polygon(&mut self, node: &XmlNode) -> Result<Option<Zone>> {
         use super::parser::layer::{BRESTRICT, TRESTRICT, VRESTRICT};
         let p = Epolygon::parse(node)?;
@@ -664,7 +647,6 @@ impl PcbIoEagle {
         Ok(Some(zone))
     }
 
-    /// `loadClasses`.
     fn load_classes(&mut self, classes: Option<&XmlNode>) -> Result<()> {
         let Some(classes) = classes else { return Ok(()) };
         self.xpath.push("classes.class", "number");
@@ -700,7 +682,6 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    /// `loadSignals`.
     fn load_signals(&mut self, signals: Option<&XmlNode>) -> Result<()> {
         let Some(signals) = signals else { return Ok(()) };
         self.xpath.push("signals.signal", "name");
@@ -829,17 +810,14 @@ impl PcbIoEagle {
     }
 }
 
-/// The name of a child element that a loader pushes onto the path.
 fn xpath_segment(name: &str, pushed: &[&'static str]) -> Option<&'static str> {
     pushed.iter().copied().find(|segment| *segment == name)
 }
 
-/// `BoardLayerFromLegacyId` for an inner copper layer.
 fn board_layer_from_legacy_id(legacy: i32) -> PcbLayerId {
     PcbLayerId(IN1_CU.0 + 2 * (legacy - 1))
 }
 
-/// `CopperLayerToOrdinal`.
 fn copper_layer_to_ordinal(layer: PcbLayerId) -> i32 {
     match layer {
         F_CU => 0,
@@ -848,7 +826,6 @@ fn copper_layer_to_ordinal(layer: PcbLayerId) -> i32 {
     }
 }
 
-/// `BOARD::SetCopperLayerCount`.
 pub(super) fn set_copper_layer_count(board: &mut Board, count: i32) {
     board.copper_layer_count = count;
     board.enabled_layers = board.enabled_layers.without(Lset::all_cu());
@@ -857,33 +834,28 @@ pub(super) fn set_copper_layer_count(board: &mut Board, count: i32) {
     }
 }
 
-/// `BOARD_DESIGN_SETTINGS::GetTextSize` with the default values.
 fn text_size(layer: PcbLayerId) -> V2 {
     let size = if layer.is_copper() && layer != F_SILKS && layer != B_SILKS { mm_to_iu(1.5) } else { mm_to_iu(1.0) };
     V2 { x: size, y: size }
 }
 
-/// `ZONE::SetLayer`.
 pub(super) fn set_zone_layer(zone: &mut Zone, layer: PcbLayerId) {
     if layer.0 >= 0 {
         zone.set_layer_set(Lset::of(&[layer]));
     }
 }
 
-/// `ZONE::SetBorderDisplayStyle( aStyle, GetDefaultHatchPitch(), true )`.
 pub(super) fn set_border_display_style(zone: &mut Zone, style: HatchStyle) {
     zone.hatch_style = style;
     zone.hatch_pitch = mm_to_iu(0.5);
 }
 
-/// `ZONE::Rotate`.
 pub(super) fn rotate_zone(zone: &mut Zone, centre: V2, angle: EdaAngle) {
     for chain in &mut zone.outline {
         chain.rotate(angle, centre);
     }
 }
 
-/// `ZONE::AppendCorner( aPosition, aHoleIdx )`: -1 starts or extends the outline, 0 extends the last hole.
 pub(super) fn append_corner(zone: &mut Zone, position: V2, hole: i32) {
     if zone.outline.is_empty() {
         let mut chain = LineChain::default();
@@ -894,7 +866,6 @@ pub(super) fn append_corner(zone: &mut Zone, position: V2, hole: i32) {
     zone.outline[index].append(position);
 }
 
-/// `ZONE::NewHole`.
 pub(super) fn new_hole(zone: &mut Zone) {
     let mut chain = LineChain::default();
     chain.set_closed(true);
@@ -910,12 +881,10 @@ pub(super) fn pcb_chain(chain: &ShapeLineChain) -> LineChain {
     }
 }
 
-/// `ZONE::AddPolygon`.
 pub(super) fn add_zone_polygon(zone: &mut Zone, chain: &ShapeLineChain) {
     zone.outline.push(pcb_chain(chain));
 }
 
-/// The four corners of an Eagle rectangle, as `AppendCorner` adds them.
 pub(super) fn append_rect_corners(zone: &mut Zone, r: &Erect) {
     let p = PcbIoEagle::point;
     append_corner(zone, p(r.x1, r.y1), -1);
@@ -930,7 +899,6 @@ pub(super) fn rect_center(r: &Erect) -> V2 {
     V2 { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }
 }
 
-/// The polygon approximation of a keepout circle, with a hole for a ring.
 pub(super) fn append_circle_zone(zone: &mut Zone, center: V2, radius: i32, width: i32) {
     let ring = |zone: &mut Zone, r: i32, hole: i32| {
         let segments = arc_to_segment_count(r, ARC_HIGH_DEF, ANGLE_360);

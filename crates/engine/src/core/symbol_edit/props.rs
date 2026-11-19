@@ -119,12 +119,10 @@ pub(in crate::core) const LIB_FIELD_REMOVE: CommandDef = CommandDef {
     run: lib_field_remove,
 };
 
-/// `UTIL::GetRefDesPrefix`.
 fn ref_des_prefix(reference: &str) -> &str {
     reference.trim_end_matches(|c: char| c == '?' || c.is_ascii_digit())
 }
 
-/// `LIB_SYMBOL::HasPinNumber` of a symbol with its inheritance flattened.
 fn has_pin_number(symbol: &LibSymbol, number: &str) -> bool {
     symbol.items.iter().any(|item| match item {
         LibItem::Pin(pin) => pin.number == number || expand_stacked_pin_notation(&pin.number).0.iter().any(|logical| logical == number),
@@ -303,7 +301,6 @@ fn field_index(symbol: &LibSymbol, name: &str) -> Option<usize> {
     symbol.fields.iter().position(|field| field.display_name() == name)
 }
 
-/// The renumbering of the dialog's transfer: user fields get ordinals from 42 on, in their order.
 fn renumber_user_fields(symbol: &mut LibSymbol) {
     let mut order: Vec<usize> = (0..symbol.fields.len()).filter(|&index| !symbol.fields[index].id.is_mandatory()).collect();
     order.sort_by_key(|&index| symbol.fields[index].ordinal());
@@ -391,7 +388,6 @@ fn lib_field_remove(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     Ok(())
 }
 
-/// `EDA_TEXT::SetAttributes`: everything of the text but its string, its position and its hyperlink.
 fn set_attributes(field: &mut Field, source: &Field) {
     let (text, pos, hyperlink) = (std::mem::take(&mut field.text.text), field.text.pos, std::mem::take(&mut field.text.hyperlink));
     field.text = source.text.clone();
@@ -400,7 +396,6 @@ fn set_attributes(field: &mut Field, source: &Field) {
     field.text.hyperlink = hyperlink;
 }
 
-/// `SCH_FIELD::operator<`, by which `m_drawings.sort()` orders the fields.
 fn field_order(a: &Field, b: &Field) -> std::cmp::Ordering {
     a.id.cmp(&b.id)
         .then_with(|| a.text.text.cmp(&b.text.text))

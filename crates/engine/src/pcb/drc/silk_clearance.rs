@@ -44,12 +44,10 @@ const LAYER_PAIRS: [(PcbLayerId, PcbLayerId); 18] = [
     (B_SILKS, MARGIN),
 ];
 
-/// `LSET::FrontMask() | LSET::BackMask() | LSET( { Edge_Cuts, Margin } )`.
 fn target_layers() -> Lset {
     Lset::of(&[F_CU, F_SILKS, F_MASK, F_ADHES, F_PASTE, F_CRTYD, F_FAB, B_CU, B_SILKS, B_MASK, B_ADHES, B_PASTE, B_CRTYD, B_FAB, EDGE_CUTS, MARGIN])
 }
 
-/// `BOARD_ITEM::IsTented` with the override of `PCB_VIA`.
 pub fn is_tented(board: &ExprBoard, item: ItemId, layer: PcbLayerId) -> bool {
     let ItemRef::Via(via) = item.view(board.board) else { return false };
     if !layer.is_front() && !layer.is_back() {

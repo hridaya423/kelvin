@@ -13,7 +13,6 @@ use super::super::CommandError;
 
 const SETTINGS: &str = "component_class_settings";
 
-/// The Component Classes page: the sheet option and the assignments with their conditions in file order.
 pub fn read_component_classes(file: &ProjectFile) -> Value {
     let settings = ComponentClassSettings::load(Some(file));
     let assignments: Vec<Value> = settings

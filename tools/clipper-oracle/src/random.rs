@@ -48,7 +48,6 @@ fn z_for(rng: &mut Rng, mode: u64, i: usize) -> i64 {
     }
 }
 
-/// A random polygon or polyline, often degenerate on purpose.
 pub fn shape(rng: &mut Rng, scale: i64, zmode: u64) -> Path64 {
     let n = rng.range(1, 24) as usize;
     let mut p = Path64::new();

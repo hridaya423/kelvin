@@ -28,8 +28,6 @@ pub struct Preview {
     pub camera: Camera,
 }
 
-/// The symbol at the origin with the fields of the library symbol, as `SCH_SYMBOL( const LIB_SYMBOL&, ... )` copies
-/// them, without a drawing sheet, framed as `fitOnDrawArea` frames it. `None` when the unit and body style draw nothing.
 pub fn symbol_preview(lib: &LibSymbol, unit: i32, body_style: i32, size: (u32, u32)) -> Option<Preview> {
     let mut camera = None;
     let drawn = symbol_scene(lib, unit, body_style, |_| {}, |min, max| {
@@ -41,7 +39,6 @@ pub fn symbol_preview(lib: &LibSymbol, unit: i32, body_style: i32, size: (u32, u
     Some(Preview { scene: drawn.scene, camera: camera? })
 }
 
-/// The scene of the symbol editor's canvas and the box of its drawing, in schematic internal units.
 pub struct SymbolScene {
     pub scene: Scene,
     pub min: V2,
@@ -53,14 +50,10 @@ pub struct SymbolScene {
 
 const EDITOR_FIT_PIXELS: f64 = 700.0;
 
-/// The symbol at the origin as the symbol editor draws it: the preview's schematic, without a drawing sheet. `None` when
-/// the unit and body style draw nothing.
 pub fn symbol_editor_scene(lib: &LibSymbol, unit: i32, body_style: i32, style: impl FnOnce(&mut SchRenderSettings)) -> Option<SymbolScene> {
     symbol_scene(lib, unit, body_style, style, |min, max| f64::from((max.x - min.x).max(max.y - min.y)) / EDITOR_FIT_PIXELS)
 }
 
-/// Builds the scene twice: the first pass finds the box of the drawing, the second draws with the world size of a pixel
-/// that `world_per_pixel` gives for the box.
 fn symbol_scene(lib: &LibSymbol, unit: i32, body_style: i32, style: impl FnOnce(&mut SchRenderSettings), world_per_pixel: impl FnOnce(V2, V2) -> f64) -> Option<SymbolScene> {
     let schematic = symbol_schematic(lib, unit, body_style);
     let mut context = SheetContext::new(&schematic, 0, &[]);
@@ -112,8 +105,6 @@ pub(crate) fn symbol_schematic(lib: &LibSymbol, unit: i32, body_style: i32) -> S
     schematic
 }
 
-/// The footprint alone on an empty board, every layer shown, framed as `fitToCurrentFootprint` frames it: the box
-/// without texts unless the footprint holds only texts, at 70 percent of the view. `None` when the box is empty.
 pub fn footprint_preview(footprint: &Footprint, size: (u32, u32)) -> Option<Preview> {
     let mut board = Board::default();
     board.footprints.push(footprint.clone());
@@ -125,7 +116,6 @@ pub fn footprint_preview(footprint: &Footprint, size: (u32, u32)) -> Option<Prev
     Some(Preview { scene, camera })
 }
 
-/// `FOOTPRINT::TextOnly`.
 fn text_only(footprint: &Footprint) -> bool {
     footprint.drawings.iter().all(|drawing| {
         let layer = drawing.layer();
@@ -133,7 +123,6 @@ fn text_only(footprint: &Footprint) -> bool {
     })
 }
 
-/// `VIEW::SetViewport` on the box, then the scale times 0.7.
 fn fit(bbox: &Box2I, size: (u32, u32)) -> Option<Camera> {
     if bbox.width() <= 0 || bbox.height() <= 0 {
         return None;

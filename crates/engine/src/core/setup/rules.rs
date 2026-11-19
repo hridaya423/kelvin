@@ -14,7 +14,6 @@ use super::super::commit::Commit;
 use super::super::queries::QueryDef;
 use super::super::{CommandError, Engine};
 
-/// `ConvertSmartQuotesAndDashes`.
 fn convert_smart_quotes_and_dashes(text: &str) -> String {
     text.chars()
         .map(|c| match c {
@@ -26,14 +25,11 @@ fn convert_smart_quotes_and_dashes(text: &str) -> String {
         .collect()
 }
 
-/// The editor text of the rules file at `path`, which another project's import reads.
 pub fn read_custom_rules(path: Option<&Path>) -> Value {
     let text = path.and_then(|path| std::fs::read(path).ok());
     custom_rules_page(text.as_deref().map(String::from_utf8_lossy).as_deref())
 }
 
-/// The editor text of rules: each line of `wxTextFile` with its quotes and dashes converted and a `\n` after it, or
-/// `(version 1)` for a board without the file.
 pub fn custom_rules_page(text: Option<&str>) -> Value {
     let Some(text) = text else {
         return json!({ "text": "(version 1)\n", "exists": false });

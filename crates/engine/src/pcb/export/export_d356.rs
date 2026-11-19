@@ -149,7 +149,6 @@ fn d356_alias(index: i32) -> String {
     alias
 }
 
-/// `printf( "%-W.Ps" )` on UTF-8 bytes.
 fn put_str(out: &mut Vec<u8>, text: &str, width: usize, precision: usize) {
     put_bytes(out, text.as_bytes(), width, precision);
 }
@@ -160,7 +159,6 @@ fn put_bytes(out: &mut Vec<u8>, text: &[u8], width: usize, precision: usize) {
     out.resize(out.len() + width.saturating_sub(bytes.len()), b' ');
 }
 
-/// `printf( "%+07d" )`.
 fn signed7(value: i32) -> String {
     format!("{}{:06}", if value < 0 { '-' } else { '+' }, value.unsigned_abs())
 }

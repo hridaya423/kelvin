@@ -1,7 +1,6 @@
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::pcb::polyline::{LineChain, ShapeArc};
 
-/// A kimath chain as the board model holds it, with its arcs.
 pub fn line_chain(chain: &ShapeLineChain) -> LineChain {
     LineChain {
         points: chain.cpoints().to_vec(),

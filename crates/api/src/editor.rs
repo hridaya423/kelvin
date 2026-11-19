@@ -13,11 +13,8 @@ use crate::kiapi::common::types as ct;
 use crate::kiapi::common::ApiResponseStatus;
 use crate::server::bad_request;
 
-/// `API_HANDLER::m_defaultCommitMessage`.
 const DEFAULT_COMMIT_MESSAGE: &str = "Modification from API";
 
-/// The changes of one client's commit. A `COMMIT` stages its changes and applies them when it is pushed; here the
-/// stage is the engine calls, and a footprint whose own items change is staged whole, as its last version.
 #[derive(Default)]
 pub struct PendingCommit {
     pub calls: Vec<Call>,
@@ -25,8 +22,6 @@ pub struct PendingCommit {
     pub nets: Option<Vec<String>>,
 }
 
-/// `m_commits` and `m_activeClients`: the commit of each client, and the clients that opened theirs with
-/// `BeginCommit`.
 #[derive(Default)]
 pub struct Commits {
     commits: BTreeMap<String, (Kiid, PendingCommit)>,
@@ -38,12 +33,10 @@ impl Commits {
         self.active_clients.contains(client)
     }
 
-    /// `getCurrentCommit`: the client's commit, opened if it has none.
     pub fn current(&mut self, client: &str) -> &mut PendingCommit {
         &mut self.commits.entry(client.to_string()).or_insert_with(|| (Kiid::random(), PendingCommit::default())).1
     }
 
-    /// `pushCurrentCommit`. The engine applies the staged calls as one undo entry with the commit's message.
     pub fn push(&mut self, engine: &mut Engine, client: &str, message: &str) -> Result<(), ApiResponseStatus> {
         self.active_clients.remove(client);
         let Some((_, pending)) = self.commits.remove(client) else {
@@ -65,7 +58,6 @@ impl Commits {
         engine.apply(transaction).map(|_| ()).map_err(|error| bad_request(error.to_string()))
     }
 
-    /// `handleBeginCommit`, after the document checks.
     pub fn begin(&mut self, client: &str) -> Result<cmd::BeginCommitResponse, ApiResponseStatus> {
         if self.commits.contains_key(client) {
             return Err(bad_request(format!("the client {client} already has a commit in progress")));
@@ -76,7 +68,6 @@ impl Commits {
         Ok(cmd::BeginCommitResponse { id: Some(ct::Kiid { value: id.to_string() }) })
     }
 
-    /// `handleEndCommit`, after the document checks. A dropped commit is not checked against its id.
     pub fn end(&mut self, engine: &mut Engine, client: &str, request: &cmd::EndCommit) -> Result<cmd::EndCommitResponse, ApiResponseStatus> {
         let Some((id, _)) = self.commits.get(client) else {
             return Err(bad_request(format!("the client {client} does not has a commit in progress")));
@@ -103,7 +94,6 @@ fn board_nets(engine: &Engine) -> Vec<String> {
     engine.design().board.as_ref().map_or_else(Vec::new, |(_, board)| board.nets.clone())
 }
 
-/// `rejectIfMultipleEditors`: a commit request without a document is refused when more than one editor is open.
 pub fn reject_if_multiple_editors(engine: &Engine, func_name: &str) -> Option<ApiResponseStatus> {
     let design = engine.design();
     let editors = usize::from(design.board.is_some()) + usize::from(design.schematic.is_some());

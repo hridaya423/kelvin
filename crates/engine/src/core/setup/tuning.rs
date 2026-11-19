@@ -26,11 +26,9 @@ use super::super::queries::QueryDef;
 use super::super::{CommandError, Engine};
 
 const PROFILES: &str = "tuning_profiles.tuning_profiles_impedance_geometric";
-/// `PANEL_SETUP_TUNING_PROFILE_INFO::RHO`.
 const RHO: f64 = 1.72e-8;
 const FREQUENCY: f64 = 1_000_000_000.0;
 
-/// `SyncCopperLayers`: the copper layers of the board in stack order.
 fn copper_layers(board: &Board) -> Vec<PcbLayerId> {
     Lset::all_cu_mask(board.copper_layer_count).cu_stack()
 }
@@ -78,7 +76,6 @@ fn profile_value(profile: &TuningProfile) -> Value {
     })
 }
 
-/// The Tuning Profiles page: the copper layers that its layer lists offer, and the profiles in file order.
 pub fn read_tuning_profiles(file: &ProjectFile, board: Option<&Board>) -> Value {
     let layers: Vec<Value> = board
         .map(|board| copper_layers(board).into_iter().map(|layer| json!({ "layer": layer.name(), "name": board.layer_name(layer) })).collect())
@@ -127,7 +124,6 @@ fn int(entry: &Value, key: &str, arg: &str) -> Result<i32, CommandError> {
     }
 }
 
-/// `GetProfile`: the profile as the file writes it.
 fn profile_entry(profile: &Value, arg: &str, layers: &[PcbLayerId]) -> Result<Value, CommandError> {
     let profile_type = match profile.get("type").and_then(Value::as_str).unwrap_or("single") {
         "single" => 0,
@@ -188,7 +184,6 @@ fn profile_entry(profile: &Value, arg: &str, layers: &[PcbLayerId]) -> Result<Va
     }))
 }
 
-/// `PANEL_SETUP_TUNING_PROFILES::Validate`: each page in order checks its name, then its signal layers.
 fn validate(profiles: &[Value]) -> Result<(), CommandError> {
     let name = |profile: &Value| profile["profile_name"].as_str().unwrap_or_default().to_owned();
     for (index, profile) in profiles.iter().enumerate() {
@@ -276,7 +271,6 @@ enum Solve {
     Delay,
 }
 
-/// `CALCULATION_BOARD_PARAMETERS`, in metres.
 struct BoardParameters {
     dielectric_constant: f64,
     top_dielectric_thickness: f64,
@@ -285,7 +279,6 @@ struct BoardParameters {
     loss_tangent: f64,
 }
 
-/// `DIELECTRIC_INFO`.
 struct DielectricInfo {
     height: f64,
     e_r: f64,
@@ -296,12 +289,10 @@ fn iu_to_mm(iu: i32) -> f64 {
     f64::from(iu) / PCB_IU_SCALE.iu_per_mm
 }
 
-/// `getStackupLayerId`.
 fn stackup_layer_id(list: &[StackupItem], layer: PcbLayerId) -> i64 {
     list.iter().position(|item| item.layer == layer).map_or(-1, |index| index as i64)
 }
 
-/// `getDielectricLayers`.
 fn dielectric_layers(list: &[StackupItem], signal: i64, reference: i64) -> Vec<usize> {
     (signal.min(reference) + 1..signal.max(reference))
         .map(|index| index as usize)
@@ -309,7 +300,6 @@ fn dielectric_layers(list: &[StackupItem], signal: i64, reference: i64) -> Vec<u
         .collect()
 }
 
-/// `calculateAverageDielectricConstants`: the thickness-weighted mean of the dielectric sublayers.
 fn average_dielectric(list: &[StackupItem], ids: &[usize]) -> DielectricInfo {
     let (mut height, mut e_r, mut loss_tangent) = (0.0, 0.0, 0.0);
     for &index in ids {
@@ -333,7 +323,6 @@ fn refused(message: &str) -> CommandError {
     CommandError::Refused(format!("Error: {message}"))
 }
 
-/// `m_layerNamesToIDs`: a reference layer outside the board's copper layers, or none, is not found.
 fn reference(name: Option<&str>, layers: &[PcbLayerId]) -> Option<PcbLayerId> {
     name.and_then(PcbLayerId::name_to_layer).filter(|layer| layers.contains(layer))
 }
@@ -349,7 +338,6 @@ fn signal_thickness(list: &[StackupItem], signal_id: i64) -> Result<f64, Command
     Ok(thickness)
 }
 
-/// `getMicrostripBoardParameters`.
 fn microstrip_parameters(board: &Board, row: &Row, layers: &[PcbLayerId]) -> Result<BoardParameters, CommandError> {
     let list = board_stackup(board).items;
     let signal_id = stackup_layer_id(&list, row.signal);
@@ -373,7 +361,6 @@ fn microstrip_parameters(board: &Board, row: &Row, layers: &[PcbLayerId]) -> Res
     })
 }
 
-/// `getStriplineBoardParameters`.
 fn stripline_parameters(board: &Board, row: &Row, layers: &[PcbLayerId]) -> Result<BoardParameters, CommandError> {
     let list = board_stackup(board).items;
     let signal_id = stackup_layer_id(&list, row.signal);
@@ -418,7 +405,6 @@ fn to_iu_delay(ps_per_cm: f64) -> i32 {
     from_user_unit(&PCB_IU_SCALE, EdaUnits::PsPerCm, ps_per_cm) as i32
 }
 
-/// `CALCULATION_RESULT`.
 struct Calculated {
     width: i32,
     gap: i32,
@@ -429,7 +415,6 @@ fn metres(iu: i64) -> f64 {
     iu as f64 / PCB_IU_SCALE.iu_per_mm / 1000.0
 }
 
-/// `calculateSingleMicrostrip` and `calculateSingleStripline`.
 fn single(board: &Board, row: &Row, layers: &[PcbLayerId], target: f64, width: i64, solve: Solve, microstrip: bool) -> Result<Calculated, CommandError> {
     if target <= 0.0 {
         return Err(refused("Target impedance must be greater than 0"));
@@ -478,7 +463,6 @@ fn single(board: &Board, row: &Row, layers: &[PcbLayerId], target: f64, width: i
     Ok(Calculated { width: to_iu_length(width), gap: 0, delay: to_iu_delay(delay) })
 }
 
-/// `calculateDifferentialMicrostrip` and `calculateDifferentialStripline`.
 fn differential(board: &Board, row: &Row, layers: &[PcbLayerId], target: f64, given: (Option<i64>, Option<i64>), solve: Solve, microstrip: bool) -> Result<Calculated, CommandError> {
     if target <= 0.0 {
         return Err(refused("Target impedance must be greater than 0"));
@@ -543,7 +527,6 @@ fn differential(board: &Board, row: &Row, layers: &[PcbLayerId], target: f64, gi
     Ok(Calculated { width: to_iu_length(width), gap: to_iu_length(gap), delay: to_iu_delay(delay) })
 }
 
-/// `calculateTrackParametersForCell`: the values that the row takes, or KiCad's message.
 fn calculate_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let board = engine.design().board.as_ref().map(|(_, board)| board).ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
     let layers = copper_layers(board);

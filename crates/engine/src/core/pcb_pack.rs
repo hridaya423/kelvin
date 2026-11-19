@@ -40,13 +40,11 @@ pub(super) const PACK_FOOTPRINTS: CommandDef = CommandDef {
     run: pack_footprints,
 };
 
-/// `scale`: 0.01 mm, the unit of the packing.
 const SCALE: i32 = 10_000;
 const COMPONENT_GAP: i32 = 1_000_000;
 const GROUP_GAP: i32 = 1_500_000;
 const SINGLE_LINE_RATIO: u64 = 5;
 
-/// `GetTrailingInt`.
 fn trailing_int(text: &str) -> i32 {
     let (mut number, mut base) = (0i32, 1i32);
     for chr in text.chars().rev() {
@@ -57,7 +55,6 @@ fn trailing_int(text: &str) -> i32 {
     number
 }
 
-/// `compareFootprintsbyRef` as an ordering.
 fn compare_by_ref(a: &str, b: &str) -> Ordering {
     let (a_prefix, b_prefix) = (ref_des_prefix(a), ref_des_prefix(b));
     if a_prefix != b_prefix {
@@ -66,7 +63,6 @@ fn compare_by_ref(a: &str, b: &str) -> Ordering {
     trailing_int(a).cmp(&trailing_int(b))
 }
 
-/// `spreadRectangles`: the bin grows by a fifth until every rectangle fits, at most 2,000 times.
 fn spread_rectangles(rects: &mut [RectXywhf], area_size_x: i32, area_size_y: i32) {
     let mut max_side = (area_size_x / SCALE).max(area_size_y / SCALE);
     for _ in 0..2000 {
@@ -87,7 +83,6 @@ fn packed_rect(bbox: &Box2I) -> RectXywhf {
     RectXywhf::new(0, 0, (bbox.width() / i64::from(SCALE)) as i32, (bbox.height() / i64::from(SCALE)) as i32, false)
 }
 
-/// The target of a packed rectangle; a target past half the coordinate range moves back by that half.
 fn packed_target(rect: RectXywhf, origin: V2) -> V2 {
     let mut target_pos = V2::new(rect.x.wrapping_mul(SCALE).wrapping_add(origin.x), rect.y.wrapping_mul(SCALE).wrapping_add(origin.y));
     let target_size = V2::new(rect.w.wrapping_mul(SCALE), rect.h.wrapping_mul(SCALE));
@@ -100,17 +95,12 @@ fn packed_target(rect: RectXywhf, origin: V2) -> V2 {
     target_pos
 }
 
-/// One block: footprints whose box with the gap has the same squared length as the block's size, which is the
-/// size of the first of them, as `std::map< VECTOR2I, ... >` keys them with `VECTOR2::operator<`.
 struct Block {
     fp_size: V2,
     bbox: Box2I,
     footprints: Vec<usize>,
 }
 
-/// `SpreadFootprints( aFootprints, aTargetBoxPosition, aGroupBySheet )` with the default gaps: the offset of each
-/// footprint, from its sheet (the same for all when the footprints are not grouped by sheet), its reference and its
-/// box without text.
 pub(super) fn spread_footprints(footprints: &[(String, String, Box2I)], target_box_position: V2) -> Vec<V2> {
     let mut offsets = vec![V2::default(); footprints.len()];
     let mut sheets: BTreeMap<&str, (Box2I, Vec<Block>)> = BTreeMap::new();
@@ -146,7 +136,6 @@ pub(super) fn spread_footprints(footprints: &[(String, String, Box2I)], target_b
     offsets
 }
 
-/// The blocks of one sheet of `SpreadFootprints`: each block in rows or columns, then the blocks packed.
 fn spread_sheet(footprints: &[(String, String, Box2I)], offsets: &mut [V2], sheet_bbox: &mut Box2I, blocks: &mut Vec<Block>) {
     let moved = |index: usize, offsets: &[V2]| {
         let mut bbox = footprints[index].2;
@@ -209,8 +198,6 @@ fn spread_sheet(footprints: &[(String, String, Box2I)], offsets: &mut [V2], shee
     }
 }
 
-/// `EDIT_TOOL::PackAndMoveFootprints`, with the move that follows by `dx` and `dy`. The selection filters are the
-/// hierarchy, free pads with promotion, footprints only, and locked items.
 fn pack_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let design = commit.design();
     let (mut footprints, mut promoted) = (Vec::new(), Vec::new());

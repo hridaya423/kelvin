@@ -16,7 +16,6 @@ use super::pcb::{AltiumPcb, AltiumPcbDir};
 use super::pcb_compound_file::AltiumPcbCompoundFile;
 use super::AltiumError;
 
-/// The stream directories of an Altium Designer board.
 pub fn designer_mapping() -> BTreeMap<AltiumPcbDir, &'static str> {
     BTreeMap::from([
         (AltiumPcbDir::FileHeader, "FileHeader"),
@@ -45,9 +44,6 @@ pub fn designer_mapping() -> BTreeMap<AltiumPcbDir, &'static str> {
     ])
 }
 
-/// `LoadBoard` of an Altium board plugin with no properties, as `kicad-cli pcb import` calls it: the plugins differ in
-/// their stream directories, and in their reporter (`has_reporter` is false for a null `m_reporter`). The messages go
-/// to `reporter` also when the load fails.
 pub fn load_board_with(
     path: &Path,
     mapping: &BTreeMap<AltiumPcbDir, &str>,
@@ -65,30 +61,24 @@ pub fn load_board_with(
     Ok(board)
 }
 
-/// `PCB_IO_ALTIUM_DESIGNER::LoadBoard`.
 pub fn load_board(path: &Path, reporter: &mut Reporter) -> Result<Board, AltiumError> {
     load_board_with(path, &designer_mapping(), true, reporter)
 }
 
-/// `IO_UTILS::fileHasBinaryHeader` with `IO_UTILS::COMPOUND_FILE_HEADER`.
 fn check_file_header(path: &Path) -> bool {
     let mut header = [0u8; 8];
     std::fs::File::open(path).and_then(|mut file| std::io::Read::read_exact(&mut file, &mut header)).is_ok()
         && header == super::pcb_board::COMPOUND_FILE_HEADER
 }
 
-/// `CanReadBoard` of an Altium board plugin: its file extension, in any case, and the compound file header.
 pub fn can_read_board_with(path: &Path, extension: &str) -> bool {
     path.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case(extension)) && check_file_header(path)
 }
 
-/// `PCB_IO_ALTIUM_DESIGNER::CanReadBoard`.
 pub fn can_read_board(path: &Path) -> bool {
     can_read_board_with(path, "PcbDoc")
 }
 
-/// `load_board_with` as `JobImport` calls it: a plugin with a reporter reports to `WXLOG_REPORTER`, and the error is
-/// the `IO_ERROR` text.
 pub fn load_board_for_job_with(
     path: &Path,
     log: &mut WxLog,
@@ -103,18 +93,14 @@ pub fn load_board_for_job_with(
     result.map_err(|error| error.0)
 }
 
-/// `PCB_IO_ALTIUM_DESIGNER::LoadBoard` as `JobImport` calls it.
 pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, String> {
     load_board_for_job_with(path, log, &designer_mapping(), true)
 }
 
-/// `PCB_IO_ALTIUM_DESIGNER::CanReadLibrary`: a `.PcbLib` or `.IntLib` file with the compound file header.
 pub fn can_read_library(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ["pcblib", "intlib"].iter().any(|known| ext.eq_ignore_ascii_case(known))) && check_file_header(path)
 }
 
-/// `PCB_IO_ALTIUM_DESIGNER::loadAltiumLibrary`: a `.PcbLib` is one compound file, an `.IntLib` holds one packed
-/// compound file per stream of its `PCBLib` directory.
 fn load_altium_library(path: &Path) -> Result<Vec<AltiumPcbCompoundFile>, AltiumError> {
     let lower = path.to_string_lossy().to_lowercase();
     let mut files = Vec::new();
@@ -131,7 +117,6 @@ fn load_altium_library(path: &Path) -> Result<Vec<AltiumPcbCompoundFile>, Altium
     Ok(files)
 }
 
-/// `PCB_IO_ALTIUM_DESIGNER::FootprintEnumerate`.
 pub fn footprint_enumerate(path: &Path) -> Result<Vec<String>, AltiumError> {
     let mut names = Vec::new();
     for library_file in &mut load_altium_library(path)? {
@@ -168,7 +153,6 @@ pub fn footprint_enumerate(path: &Path) -> Result<Vec<String>, AltiumError> {
     Ok(names)
 }
 
-/// `PCB_IO_ALTIUM_DESIGNER::FootprintLoad`. The messages of the `WXLOG_REPORTER` go to `log`.
 pub fn footprint_load(path: &Path, footprint_name: &str, log: &mut WxLog) -> Result<Option<Footprint>, AltiumError> {
     for library_file in &mut load_altium_library(path)? {
         library_file.cache_lib_models()?;

@@ -11,10 +11,8 @@ use super::super::layer::{PcbLayerId, B_CU, F_CU};
 use super::item::ItemId;
 use super::ExprBoard;
 
-/// `ITEM_SELECTOR_LAYER_CACHE_KEY`: the item, the selector argument, the layer and the constraint.
 pub type ResultKey = (ItemId, String, PcbLayerId, i32);
 
-/// Which courtyard function a courtyard cache serves.
 #[derive(Debug, Clone, Copy)]
 pub enum CourtyardSide {
     Any = 0,
@@ -22,8 +20,6 @@ pub enum CourtyardSide {
     Back = 2,
 }
 
-/// The function caches of `BOARD`. They ignore the `HOLE_PROXY` flag, so a result computed for an item leaks into
-/// its hole-proxy evaluation, as in KiCad.
 #[derive(Default)]
 pub struct FunctionMemo {
     pub courtyard: [HashMap<(usize, ItemId), bool>; 3],
@@ -34,7 +30,6 @@ pub struct FunctionMemo {
     pub enclosed_results: HashMap<ResultKey, bool>,
 }
 
-/// `FOOTPRINT_COURTYARD_INDEX`: the footprints with a courtyard, by the box of both courtyards.
 pub fn courtyard_index(board: &ExprBoard) -> RTree<u32, i32> {
     let mut tree = RTree::new();
     for footprint in 0..board.board.footprints.len() {
@@ -59,13 +54,10 @@ pub fn courtyard_index(board: &ExprBoard) -> RTree<u32, i32> {
 }
 
 impl ExprBoard<'_> {
-    /// `BOARD::IncrementTimeStamp`: drops the function caches.
     pub fn increment_time_stamp(&self) {
         *self.memo.borrow_mut() = FunctionMemo::default();
     }
 
-    /// `FOOTPRINT_COURTYARD_INDEX::QueryOverlapping`: the footprints in the order of the index; `visitor` returns
-    /// false to stop.
     pub fn query_courtyard_index(&self, bbox: &Box2I, mut visitor: impl FnMut(usize) -> bool) {
         let index = self.courtyard_index.get_or_init(|| courtyard_index(self));
         index.search([bbox.left(), bbox.top()], [bbox.right(), bbox.bottom()], |footprint| visitor(footprint as usize));

@@ -38,7 +38,6 @@ impl Padstack {
         }
     }
 
-    /// `PADSTACK::findBackdrillDrill`: a backdrill's side is its start layer, and it exists when its size is set.
     fn find_backdrill_slot(&self, top: bool) -> Option<Slot> {
         let side = side_layer(top);
         [Slot::Secondary, Slot::Tertiary].into_iter().find(|&slot| {
@@ -51,7 +50,6 @@ impl Padstack {
         self.find_backdrill_slot(top).map(|slot| self.slot(slot))
     }
 
-    /// `PADSTACK::backdrillWriteSlot`.
     fn backdrill_write_slot(&mut self, top: bool) -> &mut DrillProps {
         if let Some(existing) = self.find_backdrill_slot(top) {
             return self.slot_mut(existing);
@@ -62,7 +60,6 @@ impl Padstack {
         self.slot_mut(if taken { other } else { home })
     }
 
-    /// `PADSTACK::clearBackdrillSide`.
     fn clear_backdrill_side(&mut self, top: bool) {
         let side = side_layer(top);
         for slot in [Slot::Secondary, Slot::Tertiary] {

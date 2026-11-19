@@ -27,7 +27,6 @@ use crate::theme::kit;
 pub const TITLE: &str = "Design Rule Editor";
 const LABEL: &str = "Edit design rules";
 
-/// What the dialog asks before it acts: KiCad's delete confirmation and its unsaved-changes question.
 pub enum Prompt {
     Delete(usize),
     Unsaved(Vec<String>),
@@ -59,7 +58,6 @@ pub fn draft_mut(s: &mut State) -> &mut Draft {
     e.drafts.get_mut(&id).expect("the selected rule has a draft")
 }
 
-/// `SetModified` for the selected rule.
 pub fn edited(s: &mut State) {
     let e = editor(s);
     e.fault = None;
@@ -88,7 +86,6 @@ impl RuleEditor {
         }
     }
 
-    /// The rules with changes that Save has not taken: KiCad's `collectModifiedRules` for this dialog.
     fn unsaved(&self) -> Vec<String> {
         self.tree
             .rules
@@ -99,13 +96,11 @@ impl RuleEditor {
     }
 }
 
-/// The constraint node title of a panel, as the rule panel's header and the group table show it.
 pub fn node_title(tree: &RuleTree, panel: ConstraintName) -> &'static str {
     tree.node_of(panel).map_or("", |node| node.name)
 }
 
 impl State {
-    /// `PCB_ACTIONS::drcRuleEditor`: the dialog on the rules file of the open board.
     pub fn open_rule_editor(&mut self) {
         let Some(engine) = &self.engine else {
             self.toast(TITLE, "Open a project first.", false);
@@ -144,7 +139,6 @@ impl State {
         self.rule_editor = Some(editor);
     }
 
-    /// `RuleTreeItemSelectionChanged`: a rule opens its panel; a category or a constraint shows its rules.
     pub fn select_rule_target(&mut self, target: Option<Target>) {
         let Some(board) = board(self).cloned() else { return };
         let e = editor(self);
@@ -161,7 +155,6 @@ impl State {
         }
     }
 
-    /// `AddNewRule`: a new rule under the selected constraint, or beside the selected rule.
     pub fn add_rule(&mut self) {
         let e = editor(self);
         let panel = match e.selected {
@@ -175,7 +168,6 @@ impl State {
         self.select_rule_target(Some(Target::Rule(id)));
     }
 
-    /// `DuplicateRule`.
     pub fn duplicate_rule(&mut self) {
         let e = editor(self);
         let Some(Target::Rule(id)) = e.selected else { return };
@@ -187,7 +179,6 @@ impl State {
         self.select_rule_target(Some(Target::Rule(new_id)));
     }
 
-    /// `RemoveRule`: a rule that was saved asks first.
     pub fn remove_rule(&mut self) {
         let e = editor(self);
         let Some(Target::Rule(id)) = e.selected else { return };
@@ -198,7 +189,6 @@ impl State {
         }
     }
 
-    /// The confirmed delete: the rule leaves the tree and the file.
     pub fn delete_rule(&mut self, id: usize) {
         let e = editor(self);
         e.prompt = None;
@@ -211,7 +201,6 @@ impl State {
         self.write_rules();
     }
 
-    /// The Save button: `onSaveButtonClicked`, then `saveRule`.
     pub fn save_rule(&mut self) {
         let Some(board) = board(self).cloned() else { return };
         let e = editor(self);
@@ -236,7 +225,6 @@ impl State {
         self.write_rules();
     }
 
-    /// `SaveRulesToFile`: the saver's text as one engine transaction. The engine writes the file on save.
     fn write_rules(&mut self) {
         let text = {
             let Some(board) = board(self) else { return };
@@ -255,7 +243,6 @@ impl State {
         }
     }
 
-    /// Close: `OnCancel`. A new rule's panel cancels the rule; unsaved changes ask first.
     pub fn close_rule_editor(&mut self) {
         let e = editor(self);
         if let Some(Target::Rule(id)) = e.selected
@@ -275,7 +262,6 @@ impl State {
         }
     }
 
-    /// The answer to "Save Changes?": Yes checks every changed rule and saves them, No closes without them.
     pub fn answer_unsaved(&mut self, save: bool) {
         if !save {
             self.rule_editor = None;
@@ -306,7 +292,6 @@ impl State {
     }
 }
 
-/// `UpdateRuleTypeTreeItemData`: the panel's values into the rule, which is then neither new nor as loaded.
 fn apply_draft(draft: &Draft, data: &mut ConstraintData, board: &Board, units: EdaUnits) {
     draft.apply(data, board, units);
     data.base.is_new = false;

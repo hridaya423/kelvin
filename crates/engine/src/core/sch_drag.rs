@@ -60,7 +60,6 @@ const ENDPOINT: u32 = 1 << 2;
 const SELECTED_BY_DRAG: u32 = 1 << 3;
 const IS_NEW: u32 = 1 << 4;
 
-/// `SCH_MOVE_TOOL::m_mode` of the drag-like modes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Drag,
@@ -68,14 +67,12 @@ enum Mode {
     Slice,
 }
 
-/// An item of the drag's screen, or a pin of a sheet on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Node {
     Item(usize),
     Pin(usize, usize),
 }
 
-/// The item types that `CanConnect` and the drag tell apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Wire,
@@ -92,7 +89,6 @@ enum Kind {
     Other,
 }
 
-/// `SPECIAL_CASE_LABEL_INFO`.
 struct LabelInfo {
     attached_line: usize,
     original_label_pos: V2,
@@ -101,7 +97,6 @@ struct LabelInfo {
     track_moving_end: bool,
 }
 
-/// `HIDDEN_JUNCTION`.
 struct HiddenJunction {
     junction: usize,
     line: usize,
@@ -143,7 +138,6 @@ fn new_line(layer: LineLayer, start: V2, end: V2) -> Line {
     Line { layer, start, end, stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() }
 }
 
-/// `SCH_LINE::GetMidPoint`.
 fn mid_point(line: &Line) -> V2 {
     let half = |a: i32, b: i32| crate::geom::util::ki_round((f64::from(a) + f64::from(b)) / 2.0);
     V2::new(half(line.start.x, line.end.x), half(line.start.y, line.end.y))
@@ -153,7 +147,6 @@ fn line_angle(line: &Line) -> EdaAngle {
     EdaAngle::from_vector(line.end - line.start)
 }
 
-/// `sheetBorderArc`: the distance of a point along a sheet border, clockwise from the top-left corner.
 fn sheet_border_arc(sheet: &Sheet, side: crate::sch::sheet::SheetSide, position: V2) -> i64 {
     use crate::sch::sheet::SheetSide;
     let (left, top) = (i64::from(sheet.position.x), i64::from(sheet.position.y));
@@ -169,8 +162,6 @@ fn sheet_border_arc(sheet: &Sheet, side: crate::sch::sheet::SheetSide, position:
 }
 
 impl<'a> Drag<'a> {
-    /// `initializeMoveOperation` and the first cursor motion of `doMoveSelection`: the items that the drag changed
-    /// and added, and what `finalizeMoveOperation` needs.
     fn run(mut self, doc: DocId, delta: V2) -> DragResult {
         self.setup_items_for_drag();
         let internal_points = self.setup_items_for_move();
@@ -269,7 +260,6 @@ impl<'a> Drag<'a> {
         self.has(node, SELECTED)
     }
 
-    /// `SCH_SELECTION_TOOL::AddItemToSel`: the item and its pins are selected.
     fn add_to_selection(&mut self, node: Node) {
         if !self.selection.contains(&node) {
             self.selection.push(node);
@@ -359,7 +349,6 @@ impl<'a> Drag<'a> {
         }
     }
 
-    /// `EE_RTREE::Overlapping`, in item order where KiCad visits its R-tree.
     fn overlapping(&self, area: &Box2I) -> Vec<usize> {
         (0..self.items.len()).filter(|&index| !self.removed[index] && self.bbox(Node::Item(index)).intersects(area)).collect()
     }
@@ -385,7 +374,6 @@ impl<'a> Drag<'a> {
         })
     }
 
-    /// `CanConnect` of `this` for `other`.
     fn can_connect(&self, this: Node, other: Node) -> bool {
         let (a, b) = (self.kind(this), self.kind(other));
         let wire_or_bus = matches!(b, Kind::Wire | Kind::Bus);
@@ -414,7 +402,6 @@ impl<'a> Drag<'a> {
         index
     }
 
-    /// The `makeNewWire` lambda of `getConnectedDragItems`.
     fn make_new_wire(&mut self, fixed: Node, selected: Node, start: V2, end: V2) -> usize {
         let bus_label = [fixed, selected].iter().any(|&node| self.label_text(node).is_some_and(is_bus_label));
         let fixed_bus = match fixed {
@@ -429,13 +416,11 @@ impl<'a> Drag<'a> {
         self.push_item(SchItem::Line(new_line(layer, start, end)), IS_NEW)
     }
 
-    /// The `makeNewJunction` lambda of `getConnectedDragItems`.
     fn make_new_junction(&mut self, point: V2) {
         let junction = Junction { position: point, diameter: 0, color: Color::UNSPECIFIED, uuid: Kiid::random() };
         self.push_item(SchItem::Junction(junction), IS_NEW);
     }
 
-    /// `SCH_MOVE_TOOL::setupItemsForDrag`.
     fn setup_items_for_drag(&mut self) {
         if self.mode == Mode::Slice {
             return;
@@ -490,7 +475,6 @@ impl<'a> Drag<'a> {
         }
     }
 
-    /// `SCH_MOVE_TOOL::getConnectedDragItems`.
     fn get_connected_drag_items(&mut self, selected: Node, point: V2, list: &mut Vec<Node>) {
         let mut candidates: BTreeSet<usize> = self.overlapping(&self.bbox(selected)).into_iter().collect();
         if self.kind(selected) == Kind::Label || self.kind(selected) == Kind::SheetPin {
@@ -669,7 +653,6 @@ impl<'a> Drag<'a> {
         }
     }
 
-    /// `SCH_MOVE_TOOL::getConnectedItems` for a line of the selection.
     fn get_connected_items(&mut self, original: usize, point: V2) -> Vec<Node> {
         let original_node = Node::Item(original);
         let overlapping = self.overlapping(&self.bbox(original_node));
@@ -739,7 +722,6 @@ impl<'a> Drag<'a> {
         list
     }
 
-    /// The `DANGLING_END_ITEM` list of `GetEndPoints`: positions, and whether a wire end at them stays dangling.
     fn end_points(&self, node: Node) -> Vec<(V2, bool)> {
         match node {
             Node::Pin(..) => vec![(self.position(node), false)],
@@ -754,8 +736,6 @@ impl<'a> Drag<'a> {
         }
     }
 
-    /// `SCH_MOVE_TOOL::setupItemsForMove`: the end points of the selection, and the dangling state that
-    /// `UpdateDanglingState` gives the selection's new wires against them.
     fn setup_items_for_move(&mut self) -> Vec<V2> {
         let ends: Vec<(Node, V2, bool)> =
             self.selection.iter().flat_map(|&node| self.end_points(node).into_iter().map(move |(point, bus)| (node, point, bus))).collect();
@@ -771,7 +751,6 @@ impl<'a> Drag<'a> {
         ends.into_iter().map(|(_, point, _)| point).collect()
     }
 
-    /// `SCH_MOVE_TOOL::recordRedundantJunctions`.
     fn record_redundant_junctions(&mut self) {
         let others: Vec<SchItem> = (0..self.items.len())
             .filter(|&index| !self.removed[index] && !self.selection.contains(&Node::Item(index)))
@@ -795,7 +774,6 @@ impl<'a> Drag<'a> {
         }
     }
 
-    /// `SCH_SCREEN::GetItem( aPosition, 0, SCH_JUNCTION_T )`, in item order.
     fn junction_at(&self, point: V2) -> Option<usize> {
         (0..self.items.len()).find(|&index| {
             let SchItem::Junction(junction) = &self.items[index] else { return false };
@@ -809,7 +787,6 @@ impl<'a> Drag<'a> {
         })
     }
 
-    /// The stored positions and the border arcs of sheet pins that `initializeMoveOperation` records.
     fn store_positions(&mut self) {
         for node in self.selection.clone() {
             self.stored_pos.insert(node, self.position(node));
@@ -830,7 +807,6 @@ impl<'a> Drag<'a> {
         }
     }
 
-    /// The items that the drag changed and added, and what `finalizeMoveOperation` needs of the drag's state.
     fn result(self, doc: DocId) -> DragResult {
         let screen = self.design.screen(doc);
         let changed = (0..self.original).filter(|&index| self.items[index] != screen.items[index]).map(|index| self.items[index].clone()).collect();
@@ -889,7 +865,6 @@ struct DragResult {
 }
 
 impl DragResult {
-    /// `SCH_MOVE_TOOL::finalizeMoveOperation` for a drag.
     fn apply(self, commit: &mut Commit, doc: DocId) -> Result<(), CommandError> {
         sch_edit::apply(commit, doc, self.changed)?;
         for item in self.added {
@@ -915,7 +890,6 @@ impl DragResult {
     }
 }
 
-/// `SCH_MOVE_TOOL::migrateHiddenJunctions`.
 fn migrate_hidden_junctions(commit: &mut Commit, doc: DocId, hidden: &[(Kiid, Kiid, bool)]) -> Result<(), CommandError> {
     for &(junction, line, at_line_start) in hidden {
         let screen = commit.design().screen(doc);
@@ -936,8 +910,6 @@ fn migrate_hidden_junctions(commit: &mut Commit, doc: DocId, hidden: &[(Kiid, Ki
     Ok(())
 }
 
-/// `SCH_MOVE_TOOL::trimDanglingLines` after its local cleanup: a new wire outside the selection whose dangling state
-/// changed and whose ends both dangle goes.
 fn trim_dangling_lines(commit: &mut Commit, doc: DocId, new_lines: &BTreeMap<Kiid, (bool, bool)>, user_selected: &BTreeSet<Kiid>) -> Result<(), CommandError> {
     let screen = commit.design().screen(doc);
     let mut danglers = Vec::new();
@@ -958,8 +930,6 @@ fn trim_dangling_lines(commit: &mut Commit, doc: DocId, new_lines: &BTreeMap<Kii
     Ok(())
 }
 
-/// `SCH_LINE::UpdateDanglingState` for one end of a wire: no end point of another item is at the point, except the
-/// ends of buses.
 fn wire_end_dangling(items: &[SchItem], lib_symbols: &BTreeMap<String, LibSymbol>, own: usize, point: V2) -> bool {
     !items.iter().enumerate().any(|(index, item)| {
         index != own

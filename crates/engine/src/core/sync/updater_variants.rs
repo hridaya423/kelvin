@@ -17,7 +17,6 @@ fn same_name(a: &str, b: &str) -> bool {
 }
 
 impl Updater<'_> {
-    /// `printAttributeMessage` of `applyComponentVariants`.
     fn attribute_message(&self, fp: Fp, add: bool, attribute: &str, variant: &str, several: bool) -> String {
         let footprint = self.fp(fp);
         let (reference, fpid) = (footprint.reference(), footprint.fpid.format());
@@ -33,7 +32,6 @@ impl Updater<'_> {
         }
     }
 
-    /// One flag of a footprint's variant: the change is reported, and made unless this is a dry run.
     fn set_variant_flag(&mut self, fp: Fp, variant: &str, attribute: &'static str, target: bool, several: bool, set: fn(&mut crate::pcb::footprint_variant::FootprintVariant, bool)) {
         let message = self.attribute_message(fp, target, attribute, variant, several);
         if !self.dry_run
@@ -45,7 +43,6 @@ impl Updater<'_> {
         self.report(row);
     }
 
-    /// `applyComponentVariants`.
     pub(super) fn apply_component_variants(&mut self, component: &Component, footprints: &[Fp], base_fpid: &LibId) {
         if lib_id_empty(base_fpid) {
             return;
@@ -151,7 +148,6 @@ impl Updater<'_> {
         }
     }
 
-    /// The design variant part of `UpdateNetlist`: the board's variants follow the netlist's.
     pub(super) fn update_variant_registry(&mut self, netlist: &Netlist) {
         if netlist.variant_names.is_empty() && self.board.variants.is_empty() {
             return;

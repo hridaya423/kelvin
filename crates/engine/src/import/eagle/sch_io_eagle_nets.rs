@@ -24,7 +24,6 @@ use super::sch_io_eagle_symbols::{
 };
 use super::sch_parser::{Ejunction, Elabel, Esegment};
 
-/// `SEG_DESC`: the labels of a continuous segment, as item indices, and its wires.
 #[derive(Default)]
 pub(super) struct SegDesc {
     labels: Vec<usize>,
@@ -32,26 +31,22 @@ pub(super) struct SegDesc {
 }
 
 impl SegDesc {
-    /// `LabelAttached`.
     fn label_attached(&self, position: V2) -> Option<Seg> {
         self.segs.iter().find(|seg| seg.contains(position)).copied()
     }
 }
 
-/// `DEFAULT_SCH_ENTRY_SIZE`, 100 mils.
 fn entry_size(sign_x: i32, sign_y: i32) -> V2 {
     let size = mils_to_iu(100.0);
     V2::new(size * sign_x, size * sign_y)
 }
 
-/// A bus entry that `addBusEntries` places, or the point that it marks with `ERCE_BUS_ENTRY_NEEDED`.
 enum BusEnd {
     Entry { at: V2, quadrant: i32, wire_start: bool },
     Marker(V2),
 }
 
 impl Loader<'_> {
-    /// `loadSegments`. Module nets have no port (see `load_sheet`), so a label is local on a bus and global otherwise.
     pub(super) fn load_segments(&mut self, segments: &[Esegment], net_name: &str, is_bus: bool) -> Result<()> {
         for esegment in segments {
             let mut labelled = false;
@@ -129,7 +124,6 @@ impl Loader<'_> {
         }
     }
 
-    /// `loadPolyLine`.
     pub(super) fn load_poly_line(&self, polygon: &Epolygon) -> Shape {
         let mut poly = Shape::new(ShapeKind::Poly, Kiid::random());
         poly.points = polygon_points(polygon, false);
@@ -138,7 +132,6 @@ impl Loader<'_> {
         poly
     }
 
-    /// `loadWire`: a line, or an arc for a curved wire on the notes layer, with the segment between its ends.
     pub(super) fn load_wire(&self, wire: &Ewire) -> Result<(SchItem, Seg)> {
         let start = V2::new(wire.x1.to_sch_units(), -wire.y1.to_sch_units());
         let end = V2::new(wire.x2.to_sch_units(), -wire.y2.to_sch_units());
@@ -156,7 +149,6 @@ impl Loader<'_> {
         Ok((SchItem::Line(Line { layer, start, end, stroke, uuid: Kiid::random() }), endpoints))
     }
 
-    /// `loadCircle`.
     pub(super) fn load_circle(&self, circle: &Ecircle) -> Shape {
         let mut shape = Shape::new(ShapeKind::Circle, Kiid::random());
         let center = V2::new(circle.x.to_sch_units(), -circle.y.to_sch_units());
@@ -166,12 +158,10 @@ impl Loader<'_> {
         shape
     }
 
-    /// `loadRectangle`.
     pub(super) fn load_rectangle(&self, rectangle: &Erect) -> Shape {
         rotated_rectangle(rectangle)
     }
 
-    /// `loadPlainText`.
     pub(super) fn load_plain_text(&self, etext: &Etext) -> Text {
         let mut text = Text::new(Kiid::random());
         let adjusted = adjusted_text(&etext.text);
@@ -182,8 +172,6 @@ impl Loader<'_> {
         text
     }
 
-    /// `adjustNetLabels`: each label that is off its segment, or on a crossing of wires, moves along the nearest wire
-    /// in steps of 50 mils until it is on the wire and off every crossing.
     pub(super) fn adjust_net_labels(&mut self) {
         let segments = std::mem::take(&mut self.page.segments);
         let intersections = std::mem::take(&mut self.page.wire_intersections);
@@ -240,8 +228,6 @@ impl Loader<'_> {
         }
     }
 
-    /// `moveLabels`: the labels on the wire move to the new end. The search uses the boxes that the R-tree stored when
-    /// each label was appended; `adjustNetLabels` moves labels without updating the tree.
     fn move_labels(&mut self, wire: usize, new_end_point: V2) {
         let SchItem::Line(line) = &self.page.screen.items[wire] else { unreachable!("a bus entry joins a wire") };
         let (bbox, start, end) = (line_bbox(line, &self.settings), line.start, line.end);
@@ -256,8 +242,6 @@ impl Loader<'_> {
         }
     }
 
-    /// `addBusEntries`: a bus entry where a wire ends on a bus, or a marker where no entry fits. The wires and buses
-    /// are taken in append order; KiCad takes them in R-tree order, which differs only for a wire end on two buses.
     pub(super) fn add_bus_entries(&mut self) {
         let lines_on = |layer: LineLayer| -> Vec<usize> {
             (0..self.page.screen.items.len())
@@ -300,9 +284,6 @@ impl Loader<'_> {
     }
 }
 
-/// The bus entry or marker of one wire on one bus, by the cases of `addBusEntries`. In the case of a horizontal wire
-/// whose end is on a vertical bus, with its start to the left, KiCad tests the room above twice and never the room
-/// below; `room_below` keeps that.
 fn bus_entry_at(wire_start: V2, wire_end: V2, bus_start: V2, bus_end: V2) -> Option<BusEnd> {
     let hit = |point: V2| test_segment_hit(point, bus_start, bus_end, 0);
     let choose = |point: V2, at: V2, first: (V2, i32), second: (V2, i32), wire_start: bool| {
@@ -368,12 +349,10 @@ fn bus_entry_at(wire_start: V2, wire_end: V2, bus_start: V2, bus_end: V2) -> Opt
     None
 }
 
-/// The overlap test of the R-tree: boxes that share an edge overlap.
 fn overlaps(a: &Box2I, b: &Box2I) -> bool {
     a.left() <= b.right() && b.left() <= a.right() && a.top() <= b.bottom() && b.top() <= a.bottom()
 }
 
-/// `findNearestLinePoint`: the foot of the label on the closest wire.
 fn find_nearest_line_point(point: V2, lines: &[Seg]) -> Option<(V2, Seg)> {
     let mut nearest = None;
     let mut min_distance = f64::MAX;
@@ -388,13 +367,11 @@ fn find_nearest_line_point(point: V2, lines: &[Seg]) -> Option<(V2, Seg)> {
     nearest
 }
 
-/// `loadJunction`.
 fn load_junction(junction: &Ejunction) -> Junction {
     let position = V2::new(junction.x.to_sch_units(), -junction.y.to_sch_units());
     Junction { position, diameter: 0, color: Color::UNSPECIFIED, uuid: Kiid::random() }
 }
 
-/// `loadLabel`. Module ports have no port (see `load_sheet`).
 fn load_label(elabel: &Elabel, net_name: &str, is_bus: bool) -> Label {
     let position = V2::new(elabel.x.to_sch_units(), -elabel.y.to_sch_units());
     let size = f64::from(elabel.size.to_sch_units()) * 0.7;

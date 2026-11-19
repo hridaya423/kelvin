@@ -13,8 +13,6 @@ use crate::pcb::layer::B_CU;
 const IU_PER_MM: f64 = 1e6;
 const MM_PER_IU: f64 = 1.0 / IU_PER_MM;
 
-/// One shown 3D model of a footprint, placed in the coordinates of the board scene (mm, x right, y up, z up). The
-/// transform applies scale, then rotation about the axis, then translation, to the model's own coordinates.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ModelInstance {
     pub footprint: usize,
@@ -47,8 +45,6 @@ fn deg2rad(degrees: f64) -> f64 {
     degrees * PI / 180.0
 }
 
-/// `from_quat` of the model rotation of `ExportVrmlFootprint`: the axis and the angle in radians. The axis is not a
-/// number when the angle is 0.
 pub fn model_rotation(footprint: &Footprint, model: &Model3d) -> [f64; 4] {
     let (mut rotx, mut roty, mut rotz) = (-model.rotation[0], -model.rotation[1], -model.rotation[2]);
     if footprint.layer == B_CU {
@@ -64,8 +60,6 @@ pub fn model_rotation(footprint: &Footprint, model: &Model3d) -> [f64; 4] {
     [q[0] / s, q[1] / s, q[2] / s, angle]
 }
 
-/// The model offset of `ExportVrmlFootprint` in board units: x and y rotated with the footprint and added to its
-/// position, and z, before the scale to the output unit.
 pub fn model_offset(footprint: &Footprint, model: &Model3d) -> [f64; 3] {
     let offset_factor = f64::from(1000.0_f32) * (IU_PER_MM * 0.0254) / f64::from(25.4_f32);
     let mut offset = V2D::new(model.offset[0] * offset_factor, model.offset[1] * offset_factor);
@@ -79,9 +73,6 @@ pub fn model_offset(footprint: &Footprint, model: &Model3d) -> [f64; 3] {
     [offset.x + f64::from(footprint.pos.x), offset.y + f64::from(footprint.pos.y), offset_z]
 }
 
-/// The models of every footprint that `ExportVrmlFootprint` places, with the board-edge box centre `origin_mm` at the
-/// scene origin. Footprints are not filtered: `unspecified` (neither SMD nor through-hole) and `dnp` (default
-/// variant) let the caller apply `--no-unspecified` and `--no-dnp`.
 pub fn model_instances(board: &Board, origin_mm: (f64, f64)) -> Vec<ModelInstance> {
     let brd_thickness = f64::from(board.design.board_thickness) * MM_PER_IU;
     let half_thickness = brd_thickness / 2.0;

@@ -29,7 +29,6 @@ pub enum DimShape {
     Circle(V2, i32),
 }
 
-/// `VECTOR2I::Resize`.
 fn resize(v: V2, length: i32) -> V2 {
     if v.x == 0 && v.y == 0 {
         return V2::ZERO;
@@ -114,7 +113,6 @@ fn arrow(out: &mut Vec<DimShape>, start: V2, angle: f64, length: i32, arrow_leng
     out.push(DimShape::Segment(start, start + rot(V2::new(arrow_length, 0), EdaAngle(-angle - ARROW_ANGLE))));
 }
 
-/// The text box of `GetTextBox( nullptr )`, inflated, as a polygon rotated by the text angle.
 fn text_poly_box(dim: &Dimension, text: &str, dx: i32, dy: i32) -> (ShapePolySet, V2, i64) {
     let t = &dim.text.base;
     let item = TextItem { shown_text: text.to_string(), draw_pos: t.pos, attributes: text_attributes(t, t.angle) };
@@ -129,7 +127,6 @@ fn text_poly_box(dim: &Dimension, text: &str, dx: i32, dy: i32) -> (ShapePolySet
     (poly, center, b.width)
 }
 
-/// `updateGeometry` of the dimension's kind, with the text that the file holds.
 pub fn dimension_shapes(dim: &Dimension, text: &str) -> Vec<DimShape> {
     let mut out = Vec::new();
     let t = &dim.text.base;

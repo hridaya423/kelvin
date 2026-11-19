@@ -184,7 +184,6 @@ impl VertexSet {
         self.is_ear_matching(this, false)
     }
 
-    /// `VERTEX::isEar( aMatchUserData )`: with `match_user_data`, only the vertices of this vertex's contour count.
     pub fn is_ear_matching(&self, this: usize, match_user_data: bool) -> bool {
         let user_data = self.vertices[this].user_data;
         let mut a = self.prev(this);
@@ -242,7 +241,6 @@ impl VertexSet {
         self.create_list_after(points, None, 0)
     }
 
-    /// `VERTEX_SET::createList( points, aTail, aUserData )`: the contour goes into the list after `tail`.
     pub fn create_list_after(&mut self, points: &ShapeLineChain, tail: Option<usize>, user_data: usize) -> Option<usize> {
         let mut tail = tail;
         let mut sum = 0.0;

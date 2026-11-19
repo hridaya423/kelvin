@@ -43,7 +43,6 @@ impl FieldId {
     }
 }
 
-/// What owns a field. KiCad decides field naming and identity by the parent's type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldParent {
     LibSymbol,
@@ -62,7 +61,6 @@ pub struct Field {
     pub show_name: bool,
     pub can_autoplace: bool,
     pub private: bool,
-    /// The name is a text variable such as `${DNP}`; the value is the name and cannot be set.
     pub generated: bool,
 }
 
@@ -101,7 +99,6 @@ impl Field {
         if self.id.is_mandatory() { self.id as i32 } else { self.ordinal }
     }
 
-    /// `SCH_FIELD::GetCanonicalName`, the name a schematic file stores.
     pub fn canonical_name(&self, parent: FieldParent) -> String {
         if matches!(parent, FieldParent::Label | FieldParent::GlobalLabel) && is_netclass_label_field_name(&self.name) {
             return "Netclass".to_string();
@@ -109,7 +106,6 @@ impl Field {
         if self.id.is_mandatory() { self.id.canonical_name() } else { self.name.clone() }
     }
 
-    /// `SCH_FIELD::GetName` for a field outside a label.
     pub fn display_name(&self) -> String {
         if self.id.is_mandatory() {
             self.id.canonical_name()
@@ -127,7 +123,6 @@ pub fn is_generated_field(name: &str) -> bool {
         .is_some_and(|inner| inner.chars().all(|c| c.is_alphanumeric() || c == '_'))
 }
 
-/// `wxString::Strip( both )`.
 pub fn strip_whitespace(text: &str) -> &str {
     text.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'))
 }
@@ -181,7 +176,6 @@ pub fn next_field_ordinal(fields: &[Field]) -> i32 {
     fields.iter().map(|field| field.ordinal() + 1).fold(42, i32::max)
 }
 
-/// A project field name template: `TEMPLATE_FIELDNAME`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TemplateField {
     pub name: String,
@@ -189,8 +183,6 @@ pub struct TemplateField {
     pub url: bool,
 }
 
-/// `TEMPLATES::AddTemplateFieldName`: a case variant of a mandatory field name is refused, and a name already in the
-/// list replaces that template.
 pub fn add_template_field_name(templates: &mut Vec<TemplateField>, field: TemplateField) {
     if MANDATORY_FIELDS.iter().any(|id| id.canonical_name().to_lowercase() == field.name.to_lowercase()) {
         return;
@@ -201,7 +193,6 @@ pub fn add_template_field_name(templates: &mut Vec<TemplateField>, field: Templa
     }
 }
 
-/// The `drawing.field_names` parameter: the templates of a JSON list, each with a name, `url`, and `visible`.
 pub fn template_fields(json: Option<&Value>) -> Vec<TemplateField> {
     let mut templates = Vec::new();
     for entry in json.and_then(Value::as_array).into_iter().flatten() {

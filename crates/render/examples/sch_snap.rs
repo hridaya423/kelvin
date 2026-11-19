@@ -89,7 +89,6 @@ fn parse_args() -> Result<Args, String> {
     })
 }
 
-/// The inputs that the editor takes from the connection graph, the simulator, ERC and the selection, as the flags ask.
 fn connectivity(args: &Args, schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings, index: usize) -> Result<Connectivity, String> {
     let extras = &args.extras;
     let mut connectivity = Connectivity::defaults(settings);
@@ -158,7 +157,6 @@ fn project_settings(file: &Path) -> (SchematicSettings, Option<DrawingSheet>, Op
     (settings, drawing_sheet, Some(project_file))
 }
 
-/// A binary PBM of the pixels whose mean channel value is below 128.
 fn pbm(rgba: &[u8], (w, h): (u32, u32)) -> Vec<u8> {
     let row_bytes = w.div_ceil(8) as usize;
     let mut out = format!("P4\n{w} {h}\n").into_bytes();

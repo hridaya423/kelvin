@@ -20,8 +20,6 @@ struct Expected {
     counts: Counts,
 }
 
-/// The number of each record that the board must give: one DEVICE per footprint, and one PIN, VIA, SEG or ARC per
-/// copper item that sits in a named net or in no net.
 fn expected(board: &Board) -> Expected {
     let copper = Lset::all_cu_mask(board.copper_layer_count).seq();
     let all_cu = Lset::all_cu_mask(MAX_CU_LAYERS);
@@ -280,8 +278,6 @@ fn check_file(text: &str, expected: &Expected, malformed: bool) -> Result<Counts
     Ok(counts)
 }
 
-/// Exports every corpus board to HyperLynx and checks the file against the format and the board. KiCad writes
-/// `.hyp` only from the board editor (no kicad-cli command, no Python function), so no KiCad output exists to compare.
 pub fn check(filter: Option<&str>) -> ExitCode {
     let (mut boards, mut skipped, mut malformed_outlines) = (0, 0, 0);
     let mut totals = Counts::new();

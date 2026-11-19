@@ -25,7 +25,6 @@ pub const EXCLUDE_FROM_SIMULATION_LINE_WIDTH_MILS: f64 = 25.0;
 const HOPOVER_SIZE_MULT_LIST: [f64; 6] = [0.0, 1.7, 4.0, 6.0, 9.0, 12.0];
 const JUNCTION_SIZE_MULT_LIST: [f64; 6] = [0.0, 1.7, 4.0, 6.0, 9.0, 12.0];
 
-/// The `SCHEMATIC_SETTINGS` values that drawing reads, with the default net class wire and bus widths.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SchematicSettings {
     pub default_line_width: i32,
@@ -64,7 +63,6 @@ impl Default for SchematicSettings {
 }
 
 impl SchematicSettings {
-    /// The `schematic.drawing` and default net class values of a project file.
     pub fn from_project(project: &ProjectFile) -> SchematicSettings {
         let mut settings = SchematicSettings::default();
         let drawing = project.schematic_drawing();
@@ -111,19 +109,16 @@ impl SchematicSettings {
         settings
     }
 
-    /// `SCHEMATIC_SETTINGS::GetJunctionSize`.
     pub fn junction_size(&self) -> i32 {
         let multiplier = JUNCTION_SIZE_MULT_LIST[self.junction_size_choice];
         ((f64::from(self.default_wire_width) * multiplier).round() as i32).max(1)
     }
 
-    /// `SCHEMATIC_SETTINGS::GetHopOverScale`.
     pub fn hop_over_scale(&self) -> f64 {
         HOPOVER_SIZE_MULT_LIST[self.hop_over_size_choice]
     }
 }
 
-/// `SCH_RENDER_SETTINGS` with the eeschema appearance and selection settings the painter reads.
 #[derive(Clone, Debug)]
 pub struct SchRenderSettings {
     pub layer_colors: HashMap<i32, Color4d>,
@@ -136,8 +131,6 @@ pub struct SchRenderSettings {
     pub gap_length_ratio: f64,
     pub is_printing: bool,
     pub print_black_and_white: bool,
-    /// The black-and-white plotter: `PSLIKE_PLOTTER::SetColor` on every colour, and `SCH_SHAPE::Plot` keeps a colour
-    /// fill that has no outline.
     pub plotter_black_and_white: bool,
     pub show_unit: i32,
     pub show_body_style: i32,
@@ -148,7 +141,6 @@ pub struct SchRenderSettings {
     pub show_hidden_pins: bool,
     pub show_hidden_fields: bool,
     pub show_directive_labels: bool,
-    /// The visibility of `LAYER_ERC_ERR`, `LAYER_ERC_WARN` and `LAYER_ERC_EXCLUSION`.
     pub show_erc_errors: bool,
     pub show_erc_warnings: bool,
     pub show_erc_exclusions: bool,
@@ -165,12 +157,10 @@ pub struct SchRenderSettings {
     pub highlight_netclass_colors_thickness_mils: i32,
     pub highlight_netclass_colors_alpha: f64,
     pub default_font: String,
-    /// World units per screen pixel: the scale of `GetScreenWorldMatrix`, which sizes selection shadows and anchors.
     pub world_per_pixel: f64,
 }
 
 impl SchRenderSettings {
-    /// The editor's settings with the built-in default theme and the project's drawing values.
     pub fn editor(schematic: &SchematicSettings) -> SchRenderSettings {
         SchRenderSettings {
             layer_colors: default_theme().into_iter().collect(),
@@ -211,9 +201,6 @@ impl SchRenderSettings {
         }
     }
 
-    /// The user's appearance choices of `EESCHEMA_SETTINGS`: the painter reads hidden pins, hidden fields and
-    /// directive labels through `eeconfig()`; `SCH_EDIT_FRAME` sets the pin alternate icons and the visibility of the
-    /// ERC marker layers from them.
     pub fn apply_appearance(&mut self, cfg: &EeschemaSettings) {
         self.show_hidden_pins = cfg.appearance_show_hidden_pins;
         self.show_hidden_fields = cfg.appearance_show_hidden_fields;
@@ -224,7 +211,6 @@ impl SchRenderSettings {
         self.show_pin_alt_icons = cfg.appearance_show_pin_alt_icons;
     }
 
-    /// The settings a black-and-white plot uses: every layer black on white, printing, no fills, no hidden items.
     pub fn black_and_white_plot(schematic: &SchematicSettings) -> SchRenderSettings {
         let mut settings = SchRenderSettings::editor(schematic);
         for color in settings.layer_colors.values_mut() {

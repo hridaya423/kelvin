@@ -18,24 +18,18 @@ use super::screen::{LegacySymbolInstance, SchItem};
 use super::sheet::SheetInstance;
 use super::symbol::SymbolInstance;
 
-/// A schematic as `LoadSchematic` leaves it, with the project it was opened in.
 pub struct LoadedSchematic {
     pub schematic: Schematic,
-    /// The name of each top-level sheet.
     pub top_names: Vec<String>,
-    /// `SCHEMATIC::Hierarchy()` after the page numbers are repaired, as indices into `schematic.hierarchy`, which keeps
-    /// the order the connection graph runs in.
     pub hierarchy: Vec<usize>,
     pub project: Option<ProjectFile>,
     pub project_dir: PathBuf,
 }
 
-/// `EESCHEMA_HELPERS::LoadSchematic` as `kicad-cli` calls it.
 pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
     load_schematic_with(file, load_top_level_sheets)
 }
 
-/// `LoadSchematic` with the files of the top-level sheets read by `read`: an editor passes the schematic it holds.
 pub fn load_schematic_with(
     file: &Path,
     read: impl FnOnce(&[(PathBuf, Kiid)], &str) -> Result<Schematic, LoadError>,
@@ -64,8 +58,6 @@ pub fn load_schematic_with(
     Ok(loaded_from(schematic, top_names, &instance_project, project, project_dir))
 }
 
-/// The fix-ups that `LoadSchematic` runs on the sheets it read, applied to a schematic in memory. `instance_project`
-/// names the project of the symbol instances that `CheckForMissingSymbolInstances` adds.
 pub fn loaded_from(
     mut schematic: Schematic,
     top_names: Vec<String>,
@@ -102,7 +94,6 @@ pub fn loaded_from(
     LoadedSchematic { schematic, top_names, hierarchy, project, project_dir }
 }
 
-/// `SCH_SHEET_LIST::UpdateSheetInstanceData` with the root screen's `(sheet_instances)` pages.
 fn update_sheet_instance_data(schematic: &mut Schematic, instances: &[(KiidPath, String)]) {
     for index in 0..schematic.hierarchy.len() {
         if let Some((_, page)) = instances.iter().find(|(instance_path, _)| *instance_path == schematic.hierarchy[index].path) {
@@ -111,8 +102,6 @@ fn update_sheet_instance_data(schematic: &mut Schematic, instances: &[(KiidPath,
     }
 }
 
-/// `SCH_SHEET_PATH::SetPageNumber`: the last sheet of the path gets an instance for its parent path if it lacks one
-/// (`addInstance`), and the instance gets the page. A top-level sheet's instance is its root instance.
 fn set_page_number(schematic: &mut Schematic, index: usize, page: &str) {
     let SheetPath { path, screen, .. } = schematic.hierarchy[index].clone();
     schematic.hierarchy[index].page_number = page.to_string();
@@ -139,7 +128,6 @@ fn set_page_number(schematic: &mut Schematic, index: usize, page: &str) {
     }
 }
 
-/// `SCH_SHEET_LIST::RepairPageNumbers`.
 fn repair_page_numbers(schematic: &mut Schematic) {
     let reserved: BTreeSet<String> =
         schematic.hierarchy.iter().map(|path| path.page_number.clone()).filter(|page| !page.is_empty()).collect();
@@ -165,7 +153,6 @@ fn stem(path: &Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// `wxFileName::SameAs` on Windows: the absolute names compare without case.
 pub fn same_file(a: &Path, b: &Path) -> bool {
     let key = |path: &Path| {
         std::path::absolute(path).map(|p| p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>())
@@ -173,7 +160,6 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
     matches!((key(a), key(b)), (Ok(a), Ok(b)) if a == b)
 }
 
-/// `SCH_SHEET_LIST::UpdateSymbolInstanceData`.
 pub(crate) fn update_symbol_instance_data(schematic: &mut Schematic, instances: &[LegacySymbolInstance]) {
     for sheet in schematic.hierarchy.clone() {
         for item in &mut schematic.screens[sheet.screen].screen.items {
@@ -197,7 +183,6 @@ pub(crate) fn update_symbol_instance_data(schematic: &mut Schematic, instances: 
     }
 }
 
-/// `SCH_SCREEN::FixLegacyPowerSymbolMismatches` for every screen.
 fn fix_legacy_power_symbol_mismatches(schematic: &mut Schematic) {
     for loaded in &mut schematic.screens {
         let screen = &mut loaded.screen;
@@ -220,7 +205,6 @@ fn fix_legacy_power_symbol_mismatches(schematic: &mut Schematic) {
     }
 }
 
-/// `SCH_SHEET_LIST::CheckForMissingSymbolInstances`.
 fn check_for_missing_symbol_instances(schematic: &mut Schematic, project_name: &str) {
     if project_name.is_empty() {
         return;

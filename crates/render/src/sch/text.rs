@@ -24,7 +24,6 @@ use super::inputs::ItemState;
 use super::painter::{color4d, ColorKey, Painter};
 use super::settings::DANGLING_SYMBOL_SIZE;
 
-/// The `EDA_TEXT` attributes of an item, as `GetAttributes` gives them.
 pub fn text_item(text: &EdaText, shown: String) -> TextItem {
     TextItem {
         shown_text: shown,
@@ -59,19 +58,16 @@ pub fn geom_box(b: font::Box2I) -> Box2I {
     Box2I::by_corners(b.pos, V2::new(b.right(), b.bottom()))
 }
 
-/// `EDA_TEXT::GetTextBox` for all lines.
 pub fn text_box(item: &TextItem) -> Box2I {
     geom_box(item.text_box(-1, &Metrics::DEFAULT))
 }
 
-/// `strokeText`: the font draws the glyphs with the attributes' stroke width.
 pub fn stroke_text(gal: &mut Gal, face: &Font, text: &str, position: V2, attrs: &TextAttributes) {
     let glyphs = face.draw(text, position, V2::ZERO, attrs, &Metrics::DEFAULT);
     gal.line_width = f64::from(attrs.stroke_width);
     gal.draw_glyphs(&glyphs);
 }
 
-/// `boxText`.
 fn box_text(gal: &mut Gal, face: &Font, text: &str, position: V2, attrs: &TextAttributes) {
     let extents = face.string_boundary_limits(text, attrs.size, attrs.stroke_width, attrs.bold, attrs.italic, &Metrics::DEFAULT);
     let mut bbox = Box2I::from_size(position, V2::new(extents.x, attrs.size.y));
@@ -100,7 +96,6 @@ pub enum TextKind {
     SheetPin,
 }
 
-/// What `draw( SCH_TEXT )` reads from a text or label.
 pub struct TextDraw<'t> {
     pub kind: TextKind,
     pub text: &'t EdaText,
@@ -119,7 +114,6 @@ fn spin_rotate(p: V2, spin: SpinStyle) -> V2 {
     }
 }
 
-/// `TemplateShape`, indexed by shape and spin style.
 fn hier_template(shape: LabelShape, spin: SpinStyle) -> &'static [i32] {
     const IN: [&[i32]; 4] = [&[0, 0, -1, -1, -2, -1, -2, 1, -1, 1, 0, 0], &[0, 0, 1, -1, 1, -2, -1, -2, -1, -1, 0, 0], &[0, 0, 1, 1, 2, 1, 2, -1, 1, -1, 0, 0], &[0, 0, 1, 1, 1, 2, -1, 2, -1, 1, 0, 0]];
     const OUT: [&[i32]; 4] = [&[-2, 0, -1, 1, 0, 1, 0, -1, -1, -1, -2, 0], &[0, -2, 1, -1, 1, 0, -1, 0, -1, -1, 0, -2], &[2, 0, 1, -1, 0, -1, 0, 1, 1, 1, 2, 0], &[0, 2, 1, 1, 1, 0, -1, 0, -1, 1, 0, 2]];
@@ -139,29 +133,24 @@ fn hier_template(shape: LabelShape, spin: SpinStyle) -> &'static [i32] {
     }
 }
 
-/// `SCH_HIERLABEL::CreateGraphicShape`.
 fn hier_shape(text: &EdaText, shape: LabelShape) -> Vec<V2> {
     let half = text.size.y / 2;
     hier_template(shape, spin_style(text)).chunks(2).map(|c| V2::new(half * c[0] + text.pos.x, half * c[1] + text.pos.y)).collect()
 }
 
 impl Painter<'_> {
-    /// `SCH_TEXT::GetTextOffset`.
     fn text_offset(&self, text: &EdaText) -> i32 {
         (self.settings.text_offset_ratio * f64::from(text.size.y)).round() as i32
     }
 
-    /// `SCH_LABEL_BASE::GetLabelBoxExpansion`.
     fn label_box_expansion(&self, text: &EdaText) -> i32 {
         (self.settings.label_size_ratio * f64::from(text.size.y)).round() as i32
     }
 
-    /// `SCH_TEXT::GetPenWidth`: the text pen width with no default.
     fn text_pen_width(text: &EdaText) -> i32 {
         text_item(text, String::new()).effective_pen_width(0)
     }
 
-    /// `GetSchematicTextOffset` of each text type.
     fn schematic_text_offset(&self, kind: TextKind, text: &EdaText, shape: LabelShape) -> V2 {
         match kind {
             TextKind::Text { .. } => V2::new(0, -2500),
@@ -197,7 +186,6 @@ impl Painter<'_> {
         }
     }
 
-    /// `draw( SCH_TEXT )`.
     pub fn draw_sch_text(&self, out: &mut Vec<Prim>, item: usize, view_layer: i32, t: &TextDraw) {
         if let TextKind::Text { private: true, .. } = t.kind {
             return;
@@ -304,7 +292,6 @@ impl Painter<'_> {
         ColorKey::Label { text: color4d(t.text.color), net: self.conn.net(t.uuid).color.clone() }
     }
 
-    /// `SCH_TEXT::GetBoundingBox`.
     pub fn text_bounding_box(&self, item: &TextItem) -> Box2I {
         let mut bbox = text_box(item);
         if item.attributes.angle.degrees != 0.0 {
@@ -318,7 +305,6 @@ impl Painter<'_> {
         bbox
     }
 
-    /// `SCH_TEXT::GetOffsetToMatchSCH_FIELD`.
     fn offset_to_match_field(&self, item: &TextItem, face: &Font) -> V2 {
         if !face.is_outline() {
             return V2::ZERO;
@@ -341,7 +327,6 @@ impl Painter<'_> {
         self.draw_sch_text(out, item, layer, &t);
     }
 
-    /// The layers of a label's field, `SCH_FIELD::GetDefaultLayer`.
     pub fn label_field_layer(label: &Label, field: &Field) -> i32 {
         let netclass = matches!(field.canonical_name(kelvin_engine::sch::field::FieldParent::Label).as_str(), "Netclass" | "Component Class");
         if label.kind == LabelKind::Local && netclass {
@@ -351,8 +336,6 @@ impl Painter<'_> {
         }
     }
 
-    /// The label draws: `draw( SCH_GLOBALLABEL )`, `draw( SCH_LABEL )`, `draw( SCH_HIERLABEL )` and
-    /// `draw( SCH_DIRECTIVE_LABEL )`.
     pub fn draw_label(&self, out: &mut Vec<Prim>, item: usize, label: &Label, layer: i32) {
         if label.kind == LabelKind::Directive && !self.settings.show_directive_labels && !self.state(label.uuid).selected {
             return;
@@ -450,7 +433,6 @@ impl Painter<'_> {
         self.draw_sch_text(out, item, layer, &t);
     }
 
-    /// `GetPenWidth` of a label: the text pen width, with the default line width for a directive label.
     fn label_pen_width(&self, label: &Label) -> i32 {
         if label.kind == LabelKind::Directive {
             text_item(&label.text, String::new()).effective_pen_width(self.schematic.default_line_width)
@@ -459,7 +441,6 @@ impl Painter<'_> {
         }
     }
 
-    /// `SCH_GLOBALLABEL::CreateGraphicShape`.
     fn global_label_shape(&self, label: &Label) -> Vec<V2> {
         let margin = self.label_box_expansion(&label.text);
         let half_size = label.text.size.y / 2 + margin;
@@ -492,7 +473,6 @@ impl Painter<'_> {
         points
     }
 
-    /// `SCH_DIRECTIVE_LABEL::CreateGraphicShape`.
     fn directive_shape(&self, label: &Label) -> Vec<V2> {
         let symbol = mils_to_iu(20.0);
         let pin = label.pin_length;
@@ -529,7 +509,6 @@ impl Painter<'_> {
         points.into_iter().map(|p| spin_rotate(p, spin) + label.text.pos).collect()
     }
 
-    /// `draw( SCH_HIERLABEL )` for a sheet pin, which its sheet draws.
     pub fn draw_sheet_pin(&self, out: &mut Vec<Prim>, item: usize, pin: &SheetPin, layer: i32, dimmed: bool) {
         let shadows = layer == LAYER_SELECTION_SHADOWS;
         if self.settings.is_printing && shadows {
@@ -578,7 +557,6 @@ impl Painter<'_> {
         self.draw_sch_text(out, item, layer, &t);
     }
 
-    /// `draw( SCH_FIELD )`.
     pub fn draw_field(&self, out: &mut Vec<Prim>, item: usize, field: &Field, owner: FieldOwner, layer: i32, dimmed: bool) {
         let shadows = layer == LAYER_SELECTION_SHADOWS;
         if self.settings.is_printing && shadows {
@@ -675,7 +653,6 @@ impl Painter<'_> {
         }
     }
 
-    /// `SCH_FIELD::GetBoundingBox`.
     fn field_bounding_box(&self, field: &Field, item: &TextItem, owner: FieldOwner) -> Box2I {
         let bbox = text_box(item);
         let origin = owner.position();
@@ -695,7 +672,6 @@ impl Painter<'_> {
     }
 }
 
-/// `SCH_FIELD::SetPosition`: the file holds the drawn position of a symbol field, and the field keeps it untransformed.
 fn field_text_pos(symbol: &kelvin_engine::sch::symbol::Symbol, position: V2) -> V2 {
     let t = symbol.transform;
     let det = t.x1 * t.y2 - t.y1 * t.x2;
@@ -703,7 +679,6 @@ fn field_text_pos(symbol: &kelvin_engine::sch::symbol::Symbol, position: V2) -> 
     transform_coordinate(&inverse, position - symbol.position) + symbol.position
 }
 
-/// The item that owns a field.
 #[derive(Clone, Copy)]
 pub enum FieldOwner<'s> {
     Symbol(&'s kelvin_engine::sch::symbol::Symbol, Option<&'s kelvin_engine::sch::LibSymbol>),
@@ -744,7 +719,6 @@ impl<'s> FieldOwner<'s> {
     }
 }
 
-/// `SCH_FIELD::GetDefaultLayer` for a field outside a local label.
 pub fn field_default_layer(id: FieldId) -> i32 {
     match id {
         FieldId::Reference => LAYER_REFERENCEPART,
@@ -757,7 +731,6 @@ pub fn field_default_layer(id: FieldId) -> i32 {
     }
 }
 
-/// `isFieldsLayer`.
 pub fn is_fields_layer(layer: i32) -> bool {
     matches!(
         layer,

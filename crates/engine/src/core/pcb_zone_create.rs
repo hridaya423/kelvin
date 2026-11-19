@@ -46,8 +46,6 @@ pub(super) const ADD_POLYGON: CommandDef = CommandDef {
     run: add_polygon,
 };
 
-/// `OnComplete`: the locked-in points as one closed outline, simplified, without a start point on the line between
-/// its neighbours. The corners stand for the locked-in points of a polygon drawn with the direct leader mode.
 pub(super) fn outline(args: &Args, name: &str) -> Result<LineChain, CommandError> {
     let points: Vec<V2> = args.points(name).iter().map(|&point| checked_point(name, point)).collect::<Result<_, _>>()?;
     if points.len() < 3 {
@@ -71,7 +69,6 @@ pub(super) fn outline(args: &Args, name: &str) -> Result<LineChain, CommandError
     Ok(outline)
 }
 
-/// `commitZone` for `ZONE_MODE::GRAPHIC_POLYGON`.
 fn add_polygon(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let outline = outline(args, "points")?;
     let mut poly = new_shape(commit, args, ShapeType::Poly)?;
@@ -122,9 +119,6 @@ pub(super) const ADD_RULE_AREA: CommandDef = CommandDef {
     run: add_rule_area,
 };
 
-/// `ZONE( aParent )` with the board's default zone settings exported: `ZONE_SETTINGS()` with the project's
-/// `defaults.zones` parameters loaded as `BOARD_DESIGN_SETTINGS` loads them. An enum value with no variant in the
-/// model keeps the default.
 fn default_zone(project: Option<&Project>) -> Zone {
     let mut zone = Zone::new();
     zone.net = 0;
@@ -186,8 +180,6 @@ fn default_zone(project: Option<&Project>) -> Zone {
     zone
 }
 
-/// `setUniquePriority`: the lowest priority that no copper zone of the board, other than teardrops and rule areas,
-/// has.
 fn unique_priority(board: &Board) -> u32 {
     let priorities: BTreeSet<u32> = board
         .zones
@@ -205,8 +197,6 @@ fn unique_priority(board: &Board) -> u32 {
     priority
 }
 
-/// `createNewZone` with no highlighted net and no selection, the dialog's OK with the net and name of the
-/// arguments, `OnComplete` and `commitZone`.
 fn place_zone(commit: &mut Commit, args: &Args, rule_area: bool) -> Result<(), CommandError> {
     let layer = drawing_layer(commit, args)?;
     let outline = outline(args, "points")?;

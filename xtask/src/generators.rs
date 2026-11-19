@@ -38,10 +38,6 @@ fn gcd(a: i64, b: i64) -> i64 {
     if b == 0 { a.abs() } else { gcd(b, a % b) }
 }
 
-/// The tracks by what a rebuild must give back, with their counts: the identifier is left out, since
-/// `createBoardItem` makes a new one. With `join`, the straight tracks of one layer, net and width that lie on one
-/// line and touch are one interval: KiCad 10's `SHAPE_LINE_CHAIN::Simplify` keeps a vertex whose next vertex belongs
-/// to an arc, and the corpus files hold one segment there, from an older simplification.
 fn tracks<'a>(items: impl Iterator<Item = &'a BoardTrack>, join: bool) -> Counts {
     let mut counts = Counts::new();
     let mut lines: BTreeMap<(i32, i32, i32, bool, i64, i64, i64), Vec<(i64, i64)>> = BTreeMap::new();
@@ -89,8 +85,6 @@ fn members<'a>(generator: &Generator, by_uuid: &HashMap<Kiid, &'a BoardTrack>) -
     generator.members.iter().filter_map(|member| by_uuid.get(member).copied()).collect()
 }
 
-/// The properties of the pattern that differ after the rebuild. A length of 0 before is a file of KiCad 9 or older,
-/// which writes no `last_tuning_length`.
 fn differences(before: &TuningPattern, after: &TuningPattern) -> Vec<&'static str> {
     let points = |chain: &Option<kelvin_engine::pcb::polyline::LineChain>| chain.as_ref().map(|c| c.points.clone());
     let fields: [(&'static str, bool); 16] = [
@@ -201,11 +195,6 @@ fn file_tunings(path: &Path, board: &Board) -> HashMap<Kiid, i64> {
     measured
 }
 
-/// The generators gate: `board.regenerate_generators` on each corpus board that holds a generator must give back the
-/// tracks, the members and the pattern properties that the file holds. Tracks are compared strictly and with
-/// collinear touching segments joined (see `tracks`); a board is equal when the joined tracks, the joined members of
-/// each pattern and its properties are. Argument: a part of the board path, which runs fewer boards and prints the
-/// differences.
 pub fn compare(args: &[&str]) -> ExitCode {
     let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let mut found = Vec::new();

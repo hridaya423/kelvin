@@ -6,15 +6,12 @@ use std::collections::HashMap;
 
 use truck_stepio::r#in::ruststep::ast::{EntityInstance, Name, Parameter, Record};
 
-/// An affine transform: three rows of a rotation and a translation.
 pub type Matrix = [[f64; 4]; 3];
 
 pub const IDENTITY: Matrix = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
 
-/// The deepest assembly that is followed; a file with a loop of representations ends here.
 const DEPTH: usize = 32;
 
-/// The matrices that place each shell: one per instance of the shell's solid in the assembly.
 pub struct Placements {
     by_shell: HashMap<u64, Vec<Matrix>>,
 }
@@ -65,8 +62,6 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// The placement of an AXIS2_PLACEMENT_3D: x, y and z axes and the origin; an absent axis is z, an absent reference
-/// direction is the x axis, or the y axis when z lies along x.
 fn axis_placement(records: &HashMap<u64, &Record>, id: u64) -> Option<Matrix> {
     let record = records.get(&id).filter(|record| record.name == "AXIS2_PLACEMENT_3D")?;
     let arguments = arguments(record);
@@ -152,7 +147,6 @@ impl Placements {
         Placements { by_shell }
     }
 
-    /// The matrices of a shell: the one of each instance, or the identity for a file that is not an assembly.
     pub fn of_shell(&self, shell: u64) -> Vec<Matrix> {
         self.by_shell.get(&shell).cloned().unwrap_or_else(|| vec![IDENTITY])
     }

@@ -30,7 +30,6 @@ fn pattern_mut<'a>(item: &'a mut ItemMut) -> &'a mut TuningPattern {
     }
 }
 
-/// `MINOPTMAX::Opt` of an optional target: the unconstrained value reads as none.
 fn constrained(range: MinOptMax<i64>, unconstrained: i64) -> Value {
     Value::OptInt((range.opt != unconstrained).then_some(range.opt as i32))
 }

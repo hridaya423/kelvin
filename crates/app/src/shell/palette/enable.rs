@@ -12,8 +12,6 @@ fn has_elements(s: &State) -> bool {
     }
 }
 
-/// Why a palette row cannot run now, after the `ACTION_CONDITIONS` that `PCB_EDIT_FRAME::setupUIConditions` and
-/// `SCH_EDIT_FRAME::setupUIConditions` give the action; `None` when it can.
 pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
     let open = matches!(s.opening, Opening::Ready) && s.engine.is_some();
     let action = match target {

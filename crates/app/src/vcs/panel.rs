@@ -17,7 +17,6 @@ const VISIBLE_SNAPSHOTS: f32 = 5.0;
 const VISIBLE_BRANCHES: f32 = 6.0;
 const PAD: f32 = 12.0;
 
-/// Why a command that rewrites the project files is off while the design has edits that no save wrote.
 const SAVE_FIRST: &str = "Save or undo the edits first: this rewrites the project files.";
 
 fn quiet(line: impl Into<String>, c: &Colors) -> El {
@@ -46,8 +45,6 @@ fn rule(c: &Colors) -> El {
     el().h(0.5).w_full().fill(c.rule)
 }
 
-/// The branch of the project beside its name in the identity pill, with the count of changed files. It opens the
-/// version control panel.
 pub fn branch_pill(s: &State) -> Option<El> {
     let info = s.vcs.info.as_ref().filter(|info| info.repository)?;
     let c = &s.theme.c;
@@ -141,8 +138,6 @@ fn header(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         )
 }
 
-/// The progress or the result of the last command. A push that the remote rejects as diverged asks KiCad's
-/// "Force Push?" question inline.
 fn outcome(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     if let Some(busy) = &s.vcs.busy {
         return Some(col().px(PAD).pb(8.0).child(quiet(format!("{busy}\u{2026}"), c)));
@@ -478,7 +473,6 @@ fn no_repository(s: &State, k: &Kit, c: &Colors) -> El {
     )
 }
 
-/// The version control panel, in the left slot below the identity pill while it is open.
 pub fn view(s: &State, room: f32) -> Option<El> {
     if !s.vcs.open || s.engine.is_none() {
         return None;

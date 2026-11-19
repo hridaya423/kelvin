@@ -29,7 +29,6 @@ use util::{TextWriter, Units};
 
 const FONTS_STANDARD: &str = include_str!("fonts_standard");
 
-/// A board item that the exporter sorts into layers and nets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Item {
     Track(usize),
@@ -40,7 +39,6 @@ enum Item {
     Pad(usize, usize),
 }
 
-/// `ODB_DRILL_SPAN`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DrillSpan {
     start: PcbLayerId,
@@ -86,7 +84,6 @@ enum AuxLayerType {
     Capping,
 }
 
-/// `PCB_IO_ODBPP` with the maps that its entities share.
 struct Odb<'a> {
     board: &'a Board,
     connectivity: &'a ConnectivityData,
@@ -113,7 +110,6 @@ impl Odb<'_> {
     }
 }
 
-/// The files and directories of an ODB++ tree, by their paths below the tree's root.
 #[derive(Default)]
 pub struct OdbTree {
     pub directories: Vec<String>,
@@ -138,8 +134,6 @@ impl OdbTree {
         self.files.push((path, text.into_bytes()));
     }
 
-    /// The directories, with a trailing `/`, and the files, in the order that a directory walk on Windows gives:
-    /// each directory's names sorted as upper case.
     pub fn walk_order(&self) -> Vec<(String, Option<&[u8]>)> {
         let mut entries: Vec<(String, Option<&[u8]>)> = self.directories.iter().map(|d| (format!("{d}/"), None)).collect();
         entries.extend(self.files.iter().map(|(path, data)| (path.clone(), Some(data.as_slice()))));
@@ -149,7 +143,6 @@ impl OdbTree {
     }
 }
 
-/// `PCB_IO_ODBPP::SaveBoard` with the properties that `DIALOG_EXPORT_ODBPP::GenerateODBPPFiles` passes.
 pub fn write_odb(
     board: &Board,
     connectivity: &ConnectivityData,

@@ -22,7 +22,6 @@ use super::{DateTime, ExportError, BUILD_VERSION};
 const MM_PER_IU: f64 = 1.0 / 1e6;
 const LINE_WIDTH: i64 = 100_000;
 
-/// The settings of the Export IDFv3 dialog. `x_ref` and `y_ref` are the board reference point in mm.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct IdfOptions {
     pub unit: IdfUnit,
@@ -32,21 +31,17 @@ pub struct IdfOptions {
     pub include_dnp: bool,
 }
 
-/// The `.emn` board file and the `.emp` library file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdfFiles {
     pub board: String,
     pub library: String,
 }
 
-/// The board reference point when the dialog sets none: the centre of the board edges, in mm.
 pub fn board_reference_point(board: &Board) -> (f64, f64) {
     let centre = board_edges_bbox(board).centre();
     (f64::from(centre.x) * MM_PER_IU, f64::from(centre.y) * MM_PER_IU)
 }
 
-/// `IDF3_BOARD` as the exporter fills it: the board outline and cutouts, and the drilled holes of the board and of
-/// each reference designator.
 struct Idf3Board {
     user_x_off: f64,
     user_y_off: f64,
@@ -65,7 +60,6 @@ impl Idf3Board {
         }
     }
 
-    /// `AddSlot`: a slot is a board cutout of two lines and two half circles. The exporter ignores a refusal.
     fn add_slot(&mut self, width: f64, length: f64, orientation: f64, x: f64, y: f64) {
         if width < IDF_MIN_DIA_MM || length < IDF_MIN_DIA_MM {
             return;
@@ -104,8 +98,6 @@ fn outline_point(out: &mut String, index: usize, point: IdfPoint, unit: IdfUnit,
     let _ = writeln!(out, "{index} {} {angle}", point_text(point, unit));
 }
 
-/// `BOARD_OUTLINE::writeOutline`: the board (index 0) runs counterclockwise, a cutout clockwise; a loop that runs the
-/// other way is written backwards.
 fn write_outline(out: &mut String, outline: &mut IdfOutline, index: usize, unit: IdfUnit) -> Result<(), ExportError> {
     if outline.outline.len() == 1 {
         let circle = outline.outline[0];
@@ -138,13 +130,10 @@ fn write_outline(out: &mut String, outline: &mut IdfOutline, index: usize, unit:
     Ok(())
 }
 
-/// The KiCad point `(x, y)` in IDF coordinates: millimetres, y up, from the board reference point.
 fn idf_point(x: i32, y: i32, x_off: f64, y_off: f64) -> IdfPoint {
     IdfPoint::new(f64::from(x) * MM_PER_IU + x_off, (-i64::from(y)) as f64 * MM_PER_IU + y_off)
 }
 
-/// `idf_export_outline`: the board outline and its cutouts from the board's Edge.Cuts shapes, else the box of the
-/// board edges.
 fn idf_export_outline(board: &Board, idf: &mut Idf3Board) {
     let (off_x, off_y) = (idf.user_x_off, idf.user_y_off);
     let mut lines = Vec::new();
@@ -215,8 +204,6 @@ fn shown_field(board: &Board, footprint: &Footprint, id: FieldId) -> String {
     field_shown_text(board, footprint, field, 0)
 }
 
-/// `idf_export_footprint`: the drilled holes and slots of the footprint's pads. A footprint whose shown 3D model is
-/// an `.idf` component outline would also be placed; reading those files is not ported.
 fn idf_export_footprint(board: &Board, footprint: &Footprint, idf: &mut Idf3Board, options: &IdfOptions) -> Result<(), ExportError> {
     let mut crefdes = shown_field(board, footprint, FieldId::Reference);
     if crefdes.is_empty() || crefdes == "~" {
@@ -266,13 +253,10 @@ fn idf_export_footprint(board: &Board, footprint: &Footprint, idf: &mut Idf3Boar
     Ok(())
 }
 
-/// `wxDateTime` as `writeBoardFile` prints it: the month counts from 0, and only the month is padded.
 fn idf_date(date: &DateTime) -> String {
     format!("{:04}/{:02}/{}.{}:{}:{}", date.year, date.month - 1, date.day, date.hour, date.minute, date.second)
 }
 
-/// `PCB_EDIT_FRAME::Export_IDF3`: the `.emn` and `.emp` files of the board. `file_name` is the board file
-/// (`BOARD::GetFileName`); the error is the text after KiCad's "IDF Export Failed:".
 pub fn export_idf3(board: &Board, file_name: &Path, options: &IdfOptions, date: &DateTime) -> Result<IdfFiles, ExportError> {
     let mut idf = Idf3Board { user_x_off: -options.x_ref, user_y_off: options.y_ref, outlines: Vec::new(), drills: Vec::new(), components: BTreeMap::new() };
     let thickness = f64::from(board.design.board_thickness) * MM_PER_IU;

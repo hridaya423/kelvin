@@ -1,7 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_engine.cpp (MatchDpSuffix).
 
-/// `DRC_ENGINE::MatchDpSuffix`: the polarity of the net name (1 for `+` or `P`, -1 for `-` or `N`, 0 for none), the
-/// name of the complement net, and the base name of the pair. Digits and `_` may follow the polarity character.
 pub fn match_dp_suffix(net_name: &str) -> (i32, String, String) {
     let chars: Vec<char> = net_name.chars().collect();
     let mut polarity = 0;

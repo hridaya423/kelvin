@@ -1,6 +1,5 @@
 use crate::sim::SimError;
 
-/// The values of one vector: real, or complex as (real, imaginary).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Data {
     Real(Vec<f64>),
@@ -20,7 +19,6 @@ impl Data {
     }
 }
 
-/// One ngspice vector with its name as ngspice keeps it (`/out`, `v1#branch`, `time`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Vector {
     pub name: String,
@@ -28,7 +26,6 @@ pub struct Vector {
     pub data: Data,
 }
 
-/// One plot of a binary raw file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawPlot {
     pub title: String,
@@ -36,7 +33,6 @@ pub struct RawPlot {
     pub vectors: Vec<Vector>,
 }
 
-/// The name that ngspice's `write` turns into `v(...)` or `i(...)`, back as ngspice keeps it.
 fn vector_name(written: &str, kind: &str) -> String {
     let inner = |prefix: &str| written.strip_prefix(prefix).and_then(|rest| rest.strip_suffix(')'));
     match kind {
@@ -69,7 +65,6 @@ impl<'b> Reader<'b> {
     }
 }
 
-/// Reads every plot of a binary raw file, as ngspice's `write` appends them.
 pub fn read_raw(bytes: &[u8]) -> Result<Vec<RawPlot>, SimError> {
     let mut reader = Reader { bytes, at: 0 };
     let mut plots = Vec::new();

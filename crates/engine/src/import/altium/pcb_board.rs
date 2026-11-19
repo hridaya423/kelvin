@@ -38,7 +38,6 @@ fn not_fully_parsed(stream: &str) -> AltiumError {
     AltiumError(format!("{stream} stream is not fully parsed"))
 }
 
-/// `wxFileName( aPath, wxPATH_WIN )`: the full name and the name without its extension.
 pub fn win_file_name(path: &str) -> (String, String) {
     let full = path.rsplit(['\\', '/']).next().unwrap_or("").to_string();
     let full = match full.split_once(':') {
@@ -63,7 +62,6 @@ fn normalize_angle_degrees(angle: f64, min: f64, max: f64) -> f64 {
     angle
 }
 
-/// `RotatePoint( double*, double*, EDA_ANGLE )`.
 fn rotate_point_f64(x: &mut f64, y: &mut f64, angle: EdaAngle) {
     let angle = angle.normalized();
     let (px, py) = (*x, *y);
@@ -114,7 +112,6 @@ fn is_layer_name_top_side(name: &str) -> bool {
 }
 
 impl AltiumPcb<'_> {
-    /// `BOARD::SetLayerName`.
     pub(super) fn set_layer_name(&mut self, layer: PcbLayerId, name: &str) {
         if layer.0 < 0 {
             return;
@@ -132,7 +129,6 @@ impl AltiumPcb<'_> {
         }
     }
 
-    /// `BOARD_DESIGN_SETTINGS::SetCopperLayerCount`.
     fn set_copper_layer_count(&mut self, count: i32) {
         self.board.copper_layer_count = count;
         let mut enabled = self.board.enabled_layers.without(Lset::all_cu());
@@ -297,7 +293,6 @@ impl AltiumPcb<'_> {
         }
     }
 
-    /// `ALTIUM_PCB::HelperGetPadstackLayerIndex`.
     pub(super) fn helper_get_padstack_layer_index(&self, layer: PcbLayerId) -> i32 {
         if self.padstack_layer_index.is_empty() {
             let ordinal = copper_layer_to_ordinal(layer);
@@ -520,7 +515,6 @@ impl AltiumPcb<'_> {
         Ok(())
     }
 
-    /// `ALTIUM_PCB::HelperEmbedModel`: the file of that name, made and compressed on first use.
     pub(super) fn helper_embed_model(footprint: &mut crate::pcb::footprint::Footprint, model_name: &str, compressed: &[u8]) -> String {
         if !footprint.embedded_files.contains_key(model_name) {
             let data = miniz_oxide::inflate::decompress_to_vec_zlib(compressed).unwrap_or_else(|error| error.output);
@@ -536,7 +530,6 @@ impl AltiumPcb<'_> {
         format!("kicad-embed://{model_name}")
     }
 
-    /// `ALTIUM_PCB::ConvertComponentBody6ToFootprintItem`, for a footprint library.
     pub(super) fn convert_component_body6_to_footprint_item(
         &mut self,
         file: &AltiumPcbCompoundFile,
@@ -701,7 +694,6 @@ impl AltiumPcb<'_> {
         Ok(())
     }
 
-    /// `ALTIUM_PCB::MapSchematicNetNames`: the names of sheet entries, ports, power ports and net labels.
     pub fn map_schematic_net_names(&mut self, schematics: &[std::path::PathBuf]) {
         let mut ambiguous = BTreeSet::new();
         for schematic in schematics {
@@ -840,7 +832,6 @@ pub(super) fn set_field_text(footprint: &mut crate::pcb::footprint::Footprint, i
     field_mut(footprint, id).text.base.text = text;
 }
 
-/// `CopperLayerToOrdinal`.
 pub fn copper_layer_to_ordinal(layer: PcbLayerId) -> usize {
     match layer {
         F_CU => 0,
@@ -849,7 +840,6 @@ pub fn copper_layer_to_ordinal(layer: PcbLayerId) -> usize {
     }
 }
 
-/// `altiumCollectSchematicNetNames`.
 fn collect_schematic_net_names(path: &std::path::Path, names: &mut BTreeMap<String, String>, ambiguous: &mut BTreeSet<String>) {
     use super::props_utils::{read_int, read_string};
     let mut collect = |props: &super::props_utils::Props| {

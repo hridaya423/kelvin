@@ -19,12 +19,10 @@ enum Rule {
 
 type P<'a> = Peg<'a, Rule>;
 
-/// `sep`: one or more spaces.
 fn sep(p: &mut P) -> Matched {
     p.plus(|p| p.space())
 }
 
-/// `plus< not_at< sep >, R >`.
 fn plus_not_sep(p: &mut P, mut each: impl FnMut(&mut P) -> Matched) -> Matched {
     p.plus(|p| p.attempt(|p| Ok(p.not_at(sep)? && each(p)?)))
 }
@@ -37,7 +35,6 @@ fn pin_assignment(p: &mut P) -> Matched {
     })
 }
 
-/// `pinSequenceGrammar`.
 fn pin_sequence_grammar(p: &mut P) -> Matched {
     p.opt(sep)?;
     p.opt(|p| p.list(pin_assignment, sep))?;
@@ -45,7 +42,6 @@ fn pin_sequence_grammar(p: &mut P) -> Matched {
     p.must(|p| p.eof(), "expected end of string")
 }
 
-/// `flagParam`.
 fn flag_param(p: &mut P) -> Matched {
     p.node(Rule::FlagParam, |p| {
         for word in ["off", "thermal", "xpart"] {
@@ -72,7 +68,6 @@ fn quoted_string(p: &mut P) -> Matched {
     })
 }
 
-/// `fieldParamValuePair`.
 fn field_param_value_pair(p: &mut P) -> Matched {
     if p.attempt(flag_param)? {
         return Ok(true);
@@ -94,7 +89,6 @@ fn field_param_value_pair(p: &mut P) -> Matched {
     )
 }
 
-/// `fieldParamValuePairsGrammar`.
 fn field_param_value_pairs_grammar(p: &mut P) -> Matched {
     p.opt(sep)?;
     p.opt(|p| p.list(field_param_value_pair, sep))?;
@@ -102,7 +96,6 @@ fn field_param_value_pairs_grammar(p: &mut P) -> Matched {
     p.must(|p| p.eof(), "expected end of string")
 }
 
-/// `fieldInferValueGrammar`.
 fn field_infer_value_grammar(p: &mut P) -> Matched {
     p.opt(sep)?;
     p.must(
@@ -148,23 +141,19 @@ fn unescape_quoted(text: &str) -> String {
 }
 
 impl SimModel {
-    /// `SIM_MODEL_SERIALIZER::GenerateDevice`.
     pub fn generate_device(&self) -> String {
         self.get_device_info().field_value.to_string()
     }
 
-    /// `SIM_MODEL_SERIALIZER::GenerateDeviceSubtype`.
     pub fn generate_device_subtype(&self) -> String {
         self.get_type_info().field_value.to_string()
     }
 
-    /// `SIM_MODEL_SERIALIZER::GenerateValue`.
     pub fn generate_value(&self) -> String {
         let value = &self.get_param_override(0).value;
         if value.is_empty() { self.get_device_info().field_value.to_string() } else { value.clone() }
     }
 
-    /// `SIM_MODEL_SERIALIZER::GenerateParams`.
     pub fn generate_params(&self) -> String {
         let mut result = String::new();
         for i in 0..self.get_param_count() {
@@ -193,12 +182,10 @@ impl SimModel {
         result
     }
 
-    /// `SIM_MODEL_SERIALIZER::GenerateEnable`.
     pub fn generate_enable(&self) -> String {
         if self.is_enabled() { String::new() } else { "0".to_string() }
     }
 
-    /// `SIM_MODEL_SERIALIZER::ParseValue`.
     pub fn parse_value(&mut self, value: &str) -> Result<(), SimError> {
         let nodes = parse(value, "Value field", field_infer_value_grammar)?;
         for node in &nodes {
@@ -211,7 +198,6 @@ impl SimModel {
         Ok(())
     }
 
-    /// `SIM_MODEL_SERIALIZER::ParseParams`: whether the primary value was set (or need not be).
     pub fn parse_params(&mut self, params: &str) -> Result<bool, SimError> {
         let nodes = parse(params, "Sim.Params field", field_param_value_pairs_grammar)?;
         let mut param_name = String::new();
@@ -234,7 +220,6 @@ impl SimModel {
         Ok(!self.has_primary_value() || self.has_autofill() || is_primary_value_set)
     }
 
-    /// `SIM_MODEL_SERIALIZER::ParsePins`.
     pub fn parse_pins(&mut self, pins: &str) -> Result<(), SimError> {
         if pins.is_empty() {
             return Ok(());
@@ -248,7 +233,6 @@ impl SimModel {
         Ok(())
     }
 
-    /// `SIM_MODEL_SERIALIZER::ParseEnable`.
     pub fn parse_enable(&mut self, enable: &str) {
         if let Some(c) = enable.chars().next().map(|c| c.to_ascii_lowercase())
             && (c == 'n' || c == 'f' || c == '0')
@@ -258,7 +242,6 @@ impl SimModel {
     }
 }
 
-/// `SIM_MODEL_SERIALIZER::generateParamValuePair`.
 pub fn generate_param_value_pair(param: &Param) -> String {
     let mut name = param.info.name.as_str();
     if let Some(stripped) = name.strip_suffix('_') {
@@ -281,7 +264,6 @@ pub fn generate_param_value_pair(param: &Param) -> String {
     format!("{name}={value}")
 }
 
-/// `SIM_MODEL_SERIALIZER_GRAMMAR::legacyPinSequenceGrammar`: digits separated by spaces.
 pub fn is_legacy_pin_sequence(text: &str) -> bool {
     let mut p: P = Peg::new(text, "");
     let matched = p.list(|p| p.plus(|p| p.digit()), sep).unwrap_or(false);

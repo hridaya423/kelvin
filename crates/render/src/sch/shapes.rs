@@ -22,15 +22,12 @@ use super::gal::{Gal, Prim};
 use super::painter::{color4d, ColorKey, Painter};
 use super::stroke::{stroke, StrokeShape};
 
-/// `ARC_LOW_DEF_MM` in schematic units: the maximum error of a schematic item.
 pub const SCH_MAX_ERROR: i32 = 200;
 
-/// `EDA_SHAPE::IsSolidFill`.
 pub fn is_solid_fill(fill: FillType) -> bool {
     matches!(fill, FillType::Outline | FillType::Color | FillType::Background)
 }
 
-/// `SCH_SHAPE::ViewGetLayers` for a shape whose `m_layer` is `base_layer`.
 pub fn shape_view_layers(shape: &Shape, base_layer: i32) -> Vec<i32> {
     let first = if shape.private { LAYER_PRIVATE_NOTES } else { base_layer };
     let background = if base_layer == LAYER_DEVICE && shape.fill.kind == FillType::Background {
@@ -46,12 +43,10 @@ fn bezier_points(shape: &Shape, max_error: i32) -> Vec<V2> {
     font::bezier::flatten(control, f64::from(max_error)).into_iter().map(|p| V2D::new(p.x, p.y).round()).collect()
 }
 
-/// `EDA_SHAPE::GetRectCorners` for an unrotated rectangle.
 fn rect_corners(shape: &Shape) -> [V2; 4] {
     [shape.start, V2::new(shape.end.x, shape.start.y), shape.end, V2::new(shape.start.x, shape.end.y)]
 }
 
-/// `EDA_SHAPE::getBoundingBox`.
 pub fn shape_bounding_box(shape: &Shape) -> Box2I {
     let mut bbox = Box2I::default();
     match shape.kind {
@@ -99,7 +94,6 @@ pub fn shape_bounding_box(shape: &Shape) -> Box2I {
     bbox
 }
 
-/// `SCH_SHAPE::Rotate` counter-clockwise about `center`.
 pub fn rotate_shape_ccw(shape: &mut Shape, center: V2) {
     let rotate = |p: &mut V2| rotate_point_around(p, center, ANGLE_90);
     match shape.kind {
@@ -128,7 +122,6 @@ pub fn rotate_shape_ccw(shape: &mut Shape, center: V2) {
     }
 }
 
-/// `EDA_SHAPE::flip`: `MirrorHorizontally` when `left_right`, else `MirrorVertically`, about 0.
 pub fn mirror_shape(shape: &mut Shape, left_right: bool) {
     let mirror = |p: &mut V2| {
         if left_right {
@@ -158,7 +151,6 @@ pub fn mirror_shape(shape: &mut Shape, left_right: bool) {
     }
 }
 
-/// `EDA_SHAPE::move`.
 pub fn move_shape(shape: &mut Shape, offset: V2) {
     match shape.kind {
         ShapeKind::Arc => {
@@ -193,7 +185,6 @@ fn round_rect_polygon(shape: &Shape) -> ShapePolySet {
     poly
 }
 
-/// The `drawShape` lambda of `draw( SCH_SHAPE )`.
 pub fn draw_shape_geometry(gal: &mut Gal, shape: &Shape) {
     match shape.kind {
         ShapeKind::Arc => {
@@ -227,8 +218,6 @@ pub fn draw_shape_geometry(gal: &mut Gal, shape: &Shape) {
     }
 }
 
-/// `EDA_SHAPE::UpdateHatching`'s hatch lines for a schematic shape whose `GetEffectiveWidth` is `effective_width`:
-/// `SCH_SHAPE::GetHatchLineSpacing` is 40 hatch line widths, and a schematic shape has no knockouts.
 pub fn hatch_lines(shape: &Shape, effective_width: i32) -> Vec<(V2, V2)> {
     let slopes: &[f64] = match shape.fill.kind {
         FillType::CrossHatch => &[1.0, -1.0],
@@ -264,7 +253,6 @@ pub fn hatch_lines(shape: &Shape, effective_width: i32) -> Vec<(V2, V2)> {
     buffer.generate_hatch_lines(slopes, spacing, -1).into_iter().map(|s| (s.a, s.b)).collect()
 }
 
-/// `EDA_SHAPE::MakeEffectiveShapesForStroking`, the outline only. A rounded rectangle gives its polygon as one chain.
 pub fn stroking_shapes(shape: &Shape) -> Vec<StrokeShape> {
     match shape.kind {
         ShapeKind::Arc => vec![StrokeShape::Arc { center: shape.arc_center, start: shape.start, end: shape.end }],
@@ -287,7 +275,6 @@ pub fn stroking_shapes(shape: &Shape) -> Vec<StrokeShape> {
 }
 
 impl Painter<'_> {
-    /// `draw( SCH_SHAPE )` for a shape whose `m_layer` is `base_layer`.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_shape(&self, out: &mut Vec<Prim>, item: usize, shape: &Shape, uuid: Kiid, base_layer: i32, layer: i32, dimmed: bool) {
         if shape.private {

@@ -294,7 +294,6 @@ fn alternates(args: &Args) -> Result<Option<BTreeMap<String, PinAlt>>, CommandEr
     Ok(Some(map))
 }
 
-/// The pin dialog's values on a pin: what the call names changes, the rest stays.
 fn transfer_pin(args: &Args, pin: &mut Pin, unit_count: i32, body_style_count: i32) -> Result<(), CommandError> {
     if let Some(alternates) = alternates(args)? {
         pin.alternates = alternates;
@@ -482,7 +481,6 @@ fn lib_shape_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// The text part of `DIALOG_TEXT_PROPERTIES::TransferDataFromWindow` on a new library text.
 fn transfer_text(args: &Args, text: &mut crate::sch::common::EdaText) -> Result<(), CommandError> {
     let size = match args.int("size") {
         nm if !(10_000..=1_000_000_000).contains(&nm) => {
@@ -511,7 +509,6 @@ fn transfer_text(args: &Args, text: &mut crate::sch::common::EdaText) -> Result<
     Ok(())
 }
 
-/// `NoPrintableChars`.
 fn no_printable_chars(text: &str) -> bool {
     text.chars().all(|c| c.is_whitespace() || c.is_control())
 }

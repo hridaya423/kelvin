@@ -25,7 +25,6 @@ use super::dp_suffix::match_dp_suffix;
 use super::engine::Constraint;
 use super::provider::{cn_item, DrcRun};
 
-/// `DRC_LENGTH_REPORT::ENTRY`: the items of one net that a rule matches, with the net's lengths.
 #[derive(Clone)]
 struct Connection {
     netcode: i32,
@@ -35,8 +34,6 @@ struct Connection {
     total: f64,
 }
 
-/// The order of `std::set<BOARD_CONNECTED_ITEM*>`: KiCad allocates the items as it reads the file, footprints and
-/// their pads before tracks, so heap addresses follow the file.
 fn file_order(item: &ItemId) -> (u8, u32, u32) {
     match *item {
         ItemId::Pad { footprint, pad } => (0, footprint, pad),
@@ -45,8 +42,6 @@ fn file_order(item: &ItemId) -> (u8, u32, u32) {
     }
 }
 
-/// The `PAD` that a `LENGTH_DELAY_CALCULATION_ITEM` reads: `GetEffectivePolygon( layer, ERROR_INSIDE )` on each
-/// enabled copper layer and the layers it flashes.
 fn length_pad(run: &DrcRun, footprint: u32, pad: u32) -> LengthPad {
     let pcb = run.board.board;
     let fp = &pcb.footprints[footprint as usize];
@@ -70,7 +65,6 @@ fn length_pad(run: &DrcRun, footprint: u32, pad: u32) -> LengthPad {
     }
 }
 
-/// The `PCB_VIA` that a `LENGTH_DELAY_CALCULATION_ITEM` reads, with the first pad connected to it.
 fn length_via(run: &DrcRun, index: u32, via: &Via) -> LengthVia {
     let pcb = run.board.board;
     let connected_pad = run.board.connectivity.connected_pads(CnItemRef::Track(index)).into_iter().find_map(|pad| match pad {
@@ -92,7 +86,6 @@ fn length_via(run: &DrcRun, index: u32, via: &Via) -> LengthVia {
     }
 }
 
-/// The length records of the pads and vias that a length rule matches.
 fn length_records(run: &DrcRun, item_sets: &BTreeMap<usize, BTreeSet<ItemId>>) -> TuningBoardItems {
     let pcb = run.board.board;
     let mut records = TuningBoardItems { pads: BTreeMap::new(), vias: BTreeMap::new() };
@@ -110,7 +103,6 @@ fn length_records(run: &DrcRun, item_sets: &BTreeMap<usize, BTreeSet<ItemId>>) -
     records
 }
 
-/// `DRC_RULE::FindConstraint` as a `DRC_CONSTRAINT` whose parent is the rule.
 fn find_constraint(run: &DrcRun, rule: usize, ty: DrcConstraintType) -> Option<Constraint> {
     let source = run.engine.rules[rule].find_constraint(ty)?;
     Some(Constraint {
@@ -140,7 +132,6 @@ fn report(run: &mut DrcRun, code: DrcCode, constraint: &Constraint, ent: &Connec
     run.report_violation(violation);
 }
 
-/// `checkLengths`.
 fn check_lengths(run: &mut DrcRun, constraint: &Constraint, connections: &[Connection]) {
     let value = constraint.value;
     let name = constraint.name(run.engine);
@@ -156,7 +147,6 @@ fn check_lengths(run: &mut DrcRun, constraint: &Constraint, connections: &[Conne
     }
 }
 
-/// `checkSkewsImpl`.
 fn check_skews_impl(run: &mut DrcRun, constraint: &Constraint, connections: &[Connection]) {
     let value = constraint.value;
     let mut reference: Option<usize> = None;
@@ -191,7 +181,6 @@ fn check_skews_impl(run: &mut DrcRun, constraint: &Constraint, connections: &[Co
     }
 }
 
-/// `checkSkews`.
 fn check_skews(run: &mut DrcRun, constraint: &Constraint, connections: &[Connection]) {
     if constraint.options >> ConstraintOption::SkewWithinDiffPairs as u8 & 1 == 0 {
         check_skews_impl(run, constraint, connections);
@@ -224,7 +213,6 @@ fn check_skews(run: &mut DrcRun, constraint: &Constraint, connections: &[Connect
     }
 }
 
-/// `checkViaCounts`.
 fn check_via_counts(run: &mut DrcRun, constraint: &Constraint, connections: &[Connection]) {
     let value = constraint.value;
     let name = constraint.name(run.engine);
@@ -241,8 +229,6 @@ fn check_via_counts(run: &mut DrcRun, constraint: &Constraint, connections: &[Co
     }
 }
 
-/// `DRC_TEST_PROVIDER_MATCHED_LENGTH::runInternal` without the delay report mode. Time-domain constraints are not
-/// ported.
 pub fn run(run: &mut DrcRun) -> bool {
     let pcb = run.board.board;
     let copper = Lset::all_cu_mask(pcb.copper_layer_count);

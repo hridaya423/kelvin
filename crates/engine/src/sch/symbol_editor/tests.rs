@@ -10,7 +10,6 @@ fn corpus(path: &str) -> PathBuf {
     PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory")).join("kicad/qa/data/eeschema").join(path)
 }
 
-/// `loadQuadBuffer` of `test_issue25280_pin_sync_units.cpp`, with identifiers on the pins as the edit buffer gives them.
 fn quad_buffer() -> LibSymbol {
     let text = std::fs::read_to_string(corpus("variants/pic_programmer.kicad_sym")).unwrap();
     let mut symbol = parse_symbol_lib(&text).unwrap().symbol("74LS125").unwrap().clone();
@@ -102,7 +101,6 @@ fn check(symbol: &LibSymbol) -> Vec<String> {
     super::checker::check_lib_symbol(symbol, crate::sch::format::mils_to_iu(50.0), crate::libeval::units::EdaUnits::Mils)
 }
 
-/// `TestDuplicatePinDetectionWithStackedNotation` of `test_stacked_pin_conversion.cpp`.
 #[test]
 fn duplicate_pin_detection_with_stacked_notation() {
     let mut symbol = LibSymbol::new("TestSymbol");

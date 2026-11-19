@@ -17,8 +17,6 @@ use crate::pcb::trigo::{rotate_point, EdaAngle};
 
 use super::chain::line_chain;
 
-/// `EDA_TEXT::GetRenderCache` as `formatRenderCache` draws it: each outline of a glyph, the glyphs with holes
-/// fractured first.
 fn render_cache(text: &EdaText, shown: String, draw_pos: V2, angle: EdaAngle) -> Option<RenderCache> {
     if !text.is_outline_font() {
         return None;
@@ -42,7 +40,6 @@ fn render_cache(text: &EdaText, shown: String, draw_pos: V2, angle: EdaAngle) ->
     Some(RenderCache { text: shown, angle, glyphs })
 }
 
-/// `PCB_TEXTBOX::GetDrawPos( false )`.
 fn textbox_draw_pos(textbox: &TextBox) -> V2 {
     let text = &textbox.text;
     let corners = corners_in_sequence(&textbox.shape, 0, text.angle);
@@ -80,7 +77,6 @@ fn textbox_render_cache(board: &Board, footprint: Option<&Footprint>, textbox: &
     render_cache(&textbox.text, shown, textbox_draw_pos(textbox), textbox.text.angle)
 }
 
-/// The caches of a drawing of the board or of `footprint`: texts, dimension texts and text boxes.
 fn drawing_render_cache(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing) -> Option<Option<RenderCache>> {
     let in_footprint = footprint.is_some();
     match drawing {
@@ -107,8 +103,6 @@ fn set_drawing_render_cache(drawing: &mut Drawing, cache: Option<RenderCache>) {
     }
 }
 
-/// The render caches that saving writes for the outline-font fields, texts, dimension texts and text boxes of
-/// `footprint`, which `board` holds or which a library loads into `board`'s context.
 pub fn fill_footprint_render_caches(board: &Board, footprint: &mut Footprint) {
     for index in 0..footprint.fields.len() {
         let field = &footprint.fields[index];
@@ -123,15 +117,12 @@ pub fn fill_footprint_render_caches(board: &Board, footprint: &mut Footprint) {
     }
 }
 
-/// The render cache that saving writes for `drawing`, a drawing of `board` outside a footprint.
 pub fn fill_drawing_render_cache(board: &Board, drawing: &mut Drawing) {
     if let Some(cache) = drawing_render_cache(board, None, drawing) {
         set_drawing_render_cache(drawing, cache);
     }
 }
 
-/// The render caches that saving `board` writes for its outline-font texts. KiCad's writer builds them as it saves;
-/// Kelvin's writer saves the cache that an item holds, so an importer fills them before the board is saved.
 pub fn fill_render_caches(board: &mut Board) {
     let full = board.clone();
     for drawing in &mut board.drawings {

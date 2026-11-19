@@ -29,7 +29,6 @@ use crate::settings::layer_id::flip_layer;
 
 use super::pcb_item::{BoardItem, move_footprint, offset};
 
-/// `BOARD::m_layers[].m_opposite` as `BOARD::recalcOpposites` leaves it, for `BOARD::FlipLayer`.
 pub struct Opposites(Vec<PcbLayerId>);
 
 impl Opposites {
@@ -74,7 +73,6 @@ impl Opposites {
         Opposites(opposite)
     }
 
-    /// `BOARD::FlipLayer`.
     pub fn flip(&self, layer: PcbLayerId) -> PcbLayerId {
         usize::try_from(layer.0).ok().and_then(|index| self.0.get(index)).copied().unwrap_or(layer)
     }
@@ -88,10 +86,8 @@ impl Opposites {
     }
 }
 
-/// What a flip reads from the board: the layer pairs, the copper layer count, and the type of each layer.
 pub struct FlipContext {
     pub opposites: Opposites,
-    /// `getMaxError`: the board's maximum arc error.
     pub max_error: i32,
     copper_layer_count: i32,
     layer_types: Vec<LayerType>,
@@ -107,7 +103,6 @@ impl FlipContext {
         }
     }
 
-    /// `BOARD_ITEM::IsSideSpecific` of an item on one layer.
     fn is_side_specific(&self, layer: PcbLayerId) -> bool {
         let tech = [F_SILKS, F_MASK, F_ADHES, F_PASTE, F_CRTYD, F_FAB, B_SILKS, B_MASK, B_ADHES, B_PASTE, B_CRTYD, B_FAB];
         let sided = usize::try_from(layer.0)
@@ -122,7 +117,6 @@ fn mirror_val(a: i32, centre: i32) -> i32 {
     -a + 2 * centre
 }
 
-/// `MIRROR( VECTOR2I&, const VECTOR2I&, FLIP_DIRECTION )`.
 fn mirror(point: &mut V2, centre: V2, direction: FlipDirection) {
     match direction {
         FlipDirection::LeftRight => point.x = mirror_val(point.x, centre.x),
@@ -130,7 +124,6 @@ fn mirror(point: &mut V2, centre: V2, direction: FlipDirection) {
     }
 }
 
-/// `SHAPE_ARC::Mirror`.
 fn mirror_arc(arc: &mut ShapeArc, centre: V2, direction: FlipDirection) {
     let (mut start, mut mid, mut end) = (arc.start, arc.mid, arc.end);
     for point in [&mut start, &mut mid, &mut end] {
@@ -139,7 +132,6 @@ fn mirror_arc(arc: &mut ShapeArc, centre: V2, direction: FlipDirection) {
     *arc = ShapeArc::new(start, mid, end);
 }
 
-/// `SHAPE_LINE_CHAIN::Mirror`.
 fn mirror_chain(chain: &mut LineChain, centre: V2, direction: FlipDirection) {
     for point in &mut chain.points {
         mirror(point, centre, direction);
@@ -155,20 +147,17 @@ fn mirror_poly_set(poly: &mut PolySet, centre: V2, direction: FlipDirection) {
     }
 }
 
-/// `EDA_TEXT::SetTextAngle`. The render cache of an unchanged angle stays, because the port cannot regenerate it.
 fn set_angle(text: &mut EdaText, angle: EdaAngle) {
     if text.angle != angle {
         text.set_text_angle(angle);
     }
 }
 
-/// `EDA_TEXT::SetMirrored( !IsMirrored() )`, which clears the render cache.
 fn toggle_mirrored(text: &mut EdaText) {
     text.mirrored = !text.mirrored;
     text.render_cache = None;
 }
 
-/// `SetHorizJustify( -GetHorizJustify() )`, which clears the render cache.
 fn negate_h_align(text: &mut EdaText) {
     text.h_align = match text.h_align {
         HAlign::Left => HAlign::Right,
@@ -187,12 +176,10 @@ fn negate_v_align(text: &mut EdaText) {
     text.render_cache = None;
 }
 
-/// `EDA_TEXT::SetTextPos`, which offsets the render cache.
 fn set_text_pos(text: &mut EdaText, pos: V2) {
     offset(text, pos - text.pos);
 }
 
-/// `PCB_TEXT::Rotate`.
 pub(super) fn rotate_text(text: &mut Text, centre: V2, angle: EdaAngle) {
     let text = &mut text.base;
     let (pos, turned) = (rotate_point_about(text.pos, centre, angle), (text.angle + angle).normalized());
@@ -200,7 +187,6 @@ pub(super) fn rotate_text(text: &mut Text, centre: V2, angle: EdaAngle) {
     set_angle(text, turned);
 }
 
-/// `PCB_TEXT::KeepUpright`.
 pub(super) fn keep_upright(text: &mut Text) {
     let text = &mut text.base;
     if !text.keep_upright {
@@ -214,7 +200,6 @@ pub(super) fn keep_upright(text: &mut Text) {
     }
 }
 
-/// `PCB_TEXT::Flip`.
 pub(super) fn flip_text(text: &mut Text, centre: V2, direction: FlipDirection, context: &FlipContext) {
     let base = &mut text.base;
     let (pos, angle) = (base.pos, base.angle);
@@ -234,7 +219,6 @@ pub(super) fn flip_text(text: &mut Text, centre: V2, direction: FlipDirection, c
     }
 }
 
-/// `PCB_TEXT::Mirror`: the position and the justification are mirrored, not the text.
 pub(super) fn mirror_text(text: &mut Text, centre: V2, direction: FlipDirection) {
     let text = &mut text.base;
     let pos = text.pos;
@@ -254,7 +238,6 @@ pub(super) fn mirror_text(text: &mut Text, centre: V2, direction: FlipDirection)
     }
 }
 
-/// `EDA_SHAPE::flip`.
 pub(super) fn flip_eda_shape(shape: &mut EdaShape, centre: V2, direction: FlipDirection) {
     match shape.shape {
         ShapeType::Segment | ShapeType::Rectangle | ShapeType::Circle => {
@@ -277,13 +260,11 @@ pub(super) fn flip_eda_shape(shape: &mut EdaShape, centre: V2, direction: FlipDi
     }
 }
 
-/// `PCB_SHAPE::Flip`.
 fn flip_shape(shape: &mut Shape, centre: V2, direction: FlipDirection, context: &FlipContext) {
     flip_eda_shape(&mut shape.base, centre, direction);
     shape.set_layer(context.opposites.flip(shape.layer));
 }
 
-/// `EDA_SHAPE::GetCornersInSequence` for a cardinal angle.
 pub(super) fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle) -> [V2; 4] {
     let angle = angle.normalized();
     let bbox = shape.bounding_box(0);
@@ -300,7 +281,6 @@ pub(super) fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle) -> [V2; 4] 
     }
 }
 
-/// `PCB_TEXTBOX::Rotate`: a box whose text turns to a cardinal angle becomes a rectangle again.
 fn rotate_text_box(text_box: &mut TextBox, centre: V2, angle: EdaAngle, max_error: i32) {
     text_box.shape.rotate(centre, angle, max_error);
     let angle = (text_box.text.angle + angle).normalized();
@@ -326,7 +306,6 @@ fn rotate_text_box(text_box: &mut TextBox, centre: V2, angle: EdaAngle, max_erro
     }
 }
 
-/// `PCB_TEXTBOX::Flip`.
 fn flip_text_box(text_box: &mut TextBox, centre: V2, direction: FlipDirection, context: &FlipContext) {
     flip_eda_shape(&mut text_box.shape, centre, direction);
     text_box.layer = context.opposites.flip(text_box.layer);
@@ -337,14 +316,12 @@ fn flip_text_box(text_box: &mut TextBox, centre: V2, direction: FlipDirection, c
     }
 }
 
-/// `PCB_TEXTBOX::Mirror`: the position and the angle are mirrored, not the text or its justification.
 fn mirror_text_box(text_box: &mut TextBox, centre: V2, direction: FlipDirection) {
     flip_eda_shape(&mut text_box.shape, centre, direction);
     let angle = text_box.text.angle;
     set_angle(&mut text_box.text, if direction == FlipDirection::LeftRight { ANGLE_180 - angle } else { -angle });
 }
 
-/// `PCB_DIMENSION_BASE::Rotate`, with `PCB_DIM_ORTHOGONAL::Rotate` first for an orthogonal dimension.
 fn rotate_dimension(dimension: &mut Dimension, centre: V2, angle: EdaAngle) {
     let mut angle = angle;
     if let DimensionKind::Orthogonal { height, vertical, .. } = &mut dimension.kind {
@@ -375,7 +352,6 @@ fn rotate_dimension(dimension: &mut Dimension, centre: V2, angle: EdaAngle) {
     dimension.update();
 }
 
-/// `PCB_DIMENSION_BASE::Mirror`, with the height of `PCB_DIM_ALIGNED::Mirror` and `PCB_DIM_ORTHOGONAL::Mirror`.
 fn mirror_dimension(dimension: &mut Dimension, centre: V2, direction: FlipDirection, context: &FlipContext) {
     match &mut dimension.kind {
         DimensionKind::Aligned { height, .. } => *height = -*height,
@@ -399,7 +375,6 @@ fn mirror_dimension(dimension: &mut Dimension, centre: V2, direction: FlipDirect
     dimension.update();
 }
 
-/// `PAD::Flip` inside `FOOTPRINT::Flip`, where the footprint's orientation is 0.
 pub(super) fn flip_pad(pad: &mut Pad, centre: V2, direction: FlipDirection, context: &FlipContext) {
     mirror(&mut pad.pos, centre, direction);
     let padstack = &mut pad.padstack;
@@ -440,7 +415,6 @@ pub(super) fn flip_pad(pad: &mut Pad, centre: V2, direction: FlipDirection, cont
     }
 }
 
-/// `PADSTACK::FlipLayers`.
 fn flip_padstack_layers(padstack: &mut Padstack, opposites: &Opposites) {
     match padstack.mode {
         PadstackMode::FrontInnerBack => {
@@ -470,7 +444,6 @@ fn flip_padstack_layers(padstack: &mut Padstack, opposites: &Opposites) {
     std::mem::swap(&mut padstack.front_post_machining, &mut padstack.back_post_machining);
 }
 
-/// `FOOTPRINT::SetOrientation`: every child turns about the footprint's position.
 pub(crate) fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle, max_error: i32) {
     let change = angle - footprint.orient;
     footprint.orient = angle;
@@ -493,7 +466,6 @@ pub(crate) fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAng
     }
 }
 
-/// `FOOTPRINT::Rotate`.
 fn rotate_footprint(footprint: &mut Footprint, centre: V2, angle: EdaAngle, max_error: i32) {
     if angle == ANGLE_0 {
         return;
@@ -511,8 +483,6 @@ fn rotate_footprint(footprint: &mut Footprint, centre: V2, angle: EdaAngle, max_
     }
 }
 
-/// `FOOTPRINT::Flip`: a mirror about the X axis through the footprint's position, then a turn of 180 degrees for a
-/// flip left to right.
 fn flip_footprint(footprint: &mut Footprint, centre: V2, direction: FlipDirection, context: &FlipContext) {
     let target = V2::new(footprint.pos.x, mirror_val(footprint.pos.y, centre.y));
     move_footprint(footprint, target - footprint.pos);
@@ -566,8 +536,6 @@ fn mirror_zone(zone: &mut Zone, centre: V2, direction: FlipDirection) {
     }
 }
 
-/// `ZONE::Flip`: the fills and the layer properties move to the paired layers. A new layer set unfills the zone
-/// (`ZONE::SetLayerSet`); the island marks stay with their layer.
 fn flip_zone(zone: &mut Zone, centre: V2, direction: FlipDirection, context: &FlipContext) {
     mirror_zone(zone, centre, direction);
     let fills = zone.fills.clone();
@@ -628,7 +596,6 @@ fn flip_drawing(drawing: &mut Drawing, centre: V2, direction: FlipDirection, con
     }
 }
 
-/// `PCB_VIA::SanitizeLayers`.
 fn sanitize_via_layers(via: &mut Via, copper_layer_count: i32) {
     let drill = &mut via.padstack.drill;
     if via.via_type == ViaType::Through {
@@ -655,7 +622,6 @@ fn sanitize_via_layers(via: &mut Via, copper_layer_count: i32) {
     sanitize_backdrill(&mut via.padstack.tertiary_drill);
 }
 
-/// `PCB_VIA::Flip`: a blind or buried via takes the paired layers; its padstack keeps its sides.
 fn flip_via(via: &mut Via, centre: V2, direction: FlipDirection, context: &FlipContext) {
     mirror(&mut via.pos, centre, direction);
     if via.via_type != ViaType::Through {
@@ -674,8 +640,6 @@ fn track_points(track: &mut Track) -> impl Iterator<Item = &mut V2> {
     [&mut track.start, &mut track.end].into_iter().chain(track.mid.as_mut())
 }
 
-/// `BOARD_ITEM::Rotate` of each item kind. A group's or a generator's members are items of their own; the caller
-/// turns them.
 pub fn rotate_item(item: &mut BoardItem, centre: V2, angle: EdaAngle, max_error: i32) {
     match item {
         BoardItem::Footprint(footprint) => rotate_footprint(footprint, centre, angle, max_error),
@@ -700,7 +664,6 @@ pub fn rotate_item(item: &mut BoardItem, centre: V2, angle: EdaAngle, max_error:
     }
 }
 
-/// `BOARD_ITEM::Flip` of each item kind. A generator is left to `flip_generator`, which needs its members.
 pub fn flip_item(item: &mut BoardItem, centre: V2, direction: FlipDirection, context: &FlipContext) {
     match item {
         BoardItem::Footprint(footprint) => flip_footprint(footprint, centre, direction, context),
@@ -721,16 +684,11 @@ pub fn flip_item(item: &mut BoardItem, centre: V2, direction: FlipDirection, con
     }
 }
 
-/// `PCB_TUNING_PATTERN::Flip`: the origin is mirrored twice and stays; `SetLayer` gives the generator and each member
-/// the paired layer of `layer` (`PCB_TUNING_PATTERN::GetLayer`, the first member track's layer), and the members'
-/// own flips then pair their layers again. Returns the layer that the members take before their flips.
 pub fn flip_generator(generator: &mut Generator, layer: PcbLayerId, context: &FlipContext) -> PcbLayerId {
     generator.layer = context.opposites.flip(layer);
     generator.layer
 }
 
-/// `BOARD_ITEM::Mirror` of each item kind that has one; a point, a barcode and a target have none
-/// (`BOARD_ITEM::Mirror` only reports the call), and a tuning pattern mirrors its origin twice.
 pub fn mirror_item(item: &mut BoardItem, centre: V2, direction: FlipDirection, context: &FlipContext) {
     match item {
         BoardItem::Drawing(drawing) => match drawing {
@@ -752,7 +710,6 @@ pub fn mirror_item(item: &mut BoardItem, centre: V2, direction: FlipDirection, c
     }
 }
 
-/// `PCB_SHAPE::Normalize` of a shape or a text box, which `EDIT_TOOL` calls after a rotate or a flip.
 pub fn normalize_item(item: &mut BoardItem) {
     let shape = match item {
         BoardItem::Drawing(Drawing::Shape(shape)) => &mut shape.base,
@@ -762,9 +719,6 @@ pub fn normalize_item(item: &mut BoardItem) {
     shape.normalize();
 }
 
-/// Why the port cannot turn or flip the item, if it cannot: a reference image turns its bitmap and re-encodes it, a
-/// table lays out its cells again (`PCB_TABLE::Normalize`), and a rectangle with rounded corners that turns by a
-/// non-cardinal angle becomes a polygon with arcs (`ROUNDRECT::TransformToPolygon`).
 pub fn refusal(item: &BoardItem, angle: Option<EdaAngle>) -> Option<String> {
     let drawings: Vec<&Drawing> = match item {
         BoardItem::Drawing(drawing) => vec![drawing],

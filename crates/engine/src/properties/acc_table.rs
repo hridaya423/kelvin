@@ -101,7 +101,6 @@ fn sch_table_mut<'a>(item: &'a mut ItemMut) -> &'a mut crate::sch::items::Table 
     }
 }
 
-/// `PCB_TABLE::GetPosition`, which is the position of the first cell.
 fn pcb_position(table: &crate::pcb::table::Table) -> V2 {
     table.cells.first().map_or(V2::default(), |cell| cell.textbox.shape.start)
 }
@@ -192,7 +191,6 @@ pub fn sch_table_class(name: &str) -> Option<Accessor> {
     table_accessors!(name, sch_table, sch_table_mut, sch_position, set_sch_position, sch_style, sch_style_from, sch_color, to_sch_color)
 }
 
-/// The cell's column width and row height come from the parent table, which the context carries.
 pub fn table_cell(name: &str) -> Option<Accessor> {
     match name {
         "Column Width" => read_write(|cx, _| Ok(Value::Int(cx.cell_column_width)), |cx, i, v| emit_table_change(cx, i, Effect::ColumnWidth(int(v)))),
@@ -201,7 +199,6 @@ pub fn table_cell(name: &str) -> Option<Accessor> {
     }
 }
 
-/// `SCH_TABLECELL`: the background of a cell is the fill of its shape.
 pub fn sch_table_cell(name: &str) -> Option<Accessor> {
     fn cell<'a>(item: &'a ItemRef) -> &'a crate::sch::text::TextBox {
         match item {

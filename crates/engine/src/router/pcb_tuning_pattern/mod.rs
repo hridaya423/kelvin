@@ -41,23 +41,17 @@ mod create;
 
 pub use create::place;
 
-/// A board change of `EditFinish`, in the order that it stages them in the commit.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternChange {
-    /// `aCommit->Remove`: a board item that the router removed and that was on the board before the session.
     Remove(Kiid),
-    /// `aCommit->Add`, and `AddItem` into the generator when `member`: the track lies within the pattern's outline.
     Add { item: BoardTrack, member: bool },
 }
 
-/// The changes of one generator's `EditStart`, `Update` and `EditFinish`. `generator` holds the pattern's new
-/// properties; its members are the old ones, since the commit applies the membership.
 pub struct Regenerated {
     pub generator: Generator,
     pub changes: Vec<PatternChange>,
 }
 
-/// `PCB_TUNING_PATTERN`'s members that the edit reads and writes.
 struct PcbTuningPattern {
     layer: PcbLayerId,
     origin: V2,
@@ -96,7 +90,6 @@ fn file_chain(chain: &ShapeLineChain) -> LineChain {
     }
 }
 
-/// `PCB_TUNING_PATTERN::SetProperties` into `m_settings`.
 fn meander_settings(pattern: &TuningPattern) -> MeanderSettings {
     MeanderSettings {
         min_amplitude: pattern.min_amplitude,
@@ -142,8 +135,6 @@ fn track_net(track: &BoardTrack) -> i32 {
     }
 }
 
-/// `snapToNearestTrack`: the point of the board's tracks of `net` (of every net without one) nearest to `p`, and the
-/// first track that has it.
 fn snap_to_nearest_track(p: V2, board: &Board, net: Option<i32>) -> (V2, Option<&BoardTrack>) {
     let mut min_dist_sq = i64::MAX;
     let mut closest_pt = p;
@@ -175,9 +166,6 @@ fn snap_to_nearest_track(p: V2, board: &Board, net: Option<i32>) -> (V2, Option<
     (closest_pt, nearest_track)
 }
 
-/// `pickSegment`: the segment or arc on `layer` nearest to `at`, among those the hover query finds without slop and
-/// then with the router's clearance and half track width, and its nearest point. With a baseline, a candidate must
-/// also lie no farther from the baseline than the previous pick.
 fn pick_segment(router: &Router<'_>, at: V2, layer: i32, baseline: &ShapeLineChain) -> Option<(ItemId, V2)> {
     let max_slop_radius = router.sizes().clearance + router.sizes().track_width / 2;
     let world = router.get_world();
@@ -234,8 +222,6 @@ fn pick_segment(router: &Router<'_>, at: V2, layer: i32, baseline: &ShapeLineCha
     (0..2).find_map(|i| prioritized[i].filter(|id| layer < 0 || world.item(*id).layers().overlaps_layer(layer)).map(|id| (id, point[i])))
 }
 
-/// `getPNSLine`: the line through the segments picked at `start` and `end` that passes both picked points, with the
-/// two points.
 fn get_pns_line(router: &Router<'_>, start: V2, end: V2, layer: i32) -> (Option<Line>, V2, V2) {
     let world = router.get_world();
     let no_baseline = ShapeLineChain::new();
@@ -255,9 +241,6 @@ fn get_pns_line(router: &Router<'_>, start: V2, end: V2, layer: i32) -> (Option<
     (None, start_out, end_out)
 }
 
-/// `removeToBaseline`: in the root world, the line through the base line's ends gives way to the line with the base
-/// line in place of what lies between them. The interface hears of the old line's links as removed and of the new
-/// line's links as added. False when no line passes both ends.
 fn remove_to_baseline(iface: &KicadIface<'_>, router: &mut Router<'_>, pns_layer: i32, base_line: &ShapeLineChain) -> bool {
     let (pns_line, start_snap_point, end_snap_point) = get_pns_line(router, base_line.cpoint(0), base_line.clast_point(), pns_layer);
     let Some(mut pns_line) = pns_line else { return false };
@@ -289,7 +272,6 @@ fn remove_to_baseline(iface: &KicadIface<'_>, router: &mut Router<'_>, pns_layer
     true
 }
 
-/// The board changes of every change set of the session, as `Remove` stages them: no removal or addition is left out.
 fn session_changes(iface: &KicadIface<'_>) -> Vec<PatternChange> {
     let session = iface.generator_changes();
     let mut changes = Vec::new();
@@ -323,7 +305,6 @@ impl PcbTuningPattern {
         }
     }
 
-    /// `PCB_TUNING_PATTERN::GetProperties` of the edited members, over the generator's file properties.
     fn store(&self, pattern: &mut TuningPattern) {
         let settings = &self.settings;
         pattern.origin = self.origin;
@@ -370,9 +351,6 @@ impl PcbTuningPattern {
         }
     }
 
-    /// `EditStart` after `ClearRouterChanges` and `SyncWorld`: without valid base lines they are made from the
-    /// tracks, the side follows the end once after `UpdateSideFromEnd`, the origin snaps to the nearest track, and
-    /// without `override_custom_rules` the target comes from the length or skew constraint of the track's net.
     fn edit_start(&mut self, board: &Board, iface: &KicadIface<'_>, router: &Router<'_>) -> Result<(), String> {
         let layer = iface.get_pns_layer_from_board_layer(self.layer.0);
 
@@ -429,8 +407,6 @@ impl PcbTuningPattern {
         Ok(())
     }
 
-    /// `resetToBaseline`: the line that the base line belongs to, with the base line in place of what lies between
-    /// its ends, split at the pattern's ends, and committed.
     fn reset_to_baseline(&mut self, router: &mut Router<'_>, pns_layer: i32, primary: bool) {
         let base_line = if primary { &self.base_line } else { &self.base_line_coupled };
         let base_line = base_line.clone().expect("the base line is valid");
@@ -496,9 +472,6 @@ impl PcbTuningPattern {
         router.commit_routing_node(branch);
     }
 
-    /// `recoverBaseline`: the segments and arcs that lie within the pattern's outline give way to the base lines, at
-    /// the narrowest width among the tracks that the outline touches (0.1 mm without one), on the net of the last
-    /// tuned line and, for a pair, its coupled net.
     fn recover_baseline(&self, board: &Board, router: &mut Router<'_>, pns_layer: i32) -> bool {
         let chain = self.get_outline();
         let mut query_item = Solid::default();
@@ -558,9 +531,6 @@ impl PcbTuningPattern {
         true
     }
 
-    /// `Update`: the line goes back to its base line, or the base lines are made when they are not valid, and the
-    /// meander placer tunes the line again from the origin to the end. False without a base line, when no segment is
-    /// picked at an end, or when the placer does not start.
     fn update(&mut self, board: &Board, iface: &KicadIface<'_>, router: &mut Router<'_>) -> bool {
         iface.set_start_layer_from_pcbnew(self.layer);
 
@@ -618,9 +588,6 @@ impl PcbTuningPattern {
         true
     }
 
-    /// `EditFinish`: the router's route is fixed, and the board changes of every router commit are staged. A track of
-    /// the session that the world keeps is added; one outside the outline gets back the width of the line it came
-    /// from, and one within it joins the generator.
     fn edit_finish(&mut self, iface: &KicadIface<'_>, router: &mut Router<'_>) -> Vec<PatternChange> {
         let bounds = self.get_outline();
         let epsilon = iface.rules().with(|expr| expr.drc_epsilon());
@@ -665,7 +632,6 @@ impl PcbTuningPattern {
         changes
     }
 
-    /// The offsets of a pair's centre line from the origin and from the end: half the way to the coupled base line.
     fn centerline_offsets(&self) -> (V2, V2) {
         match &self.base_line_coupled {
             Some(coupled) if self.tuning_mode == TuningMode::DiffPair && coupled.segment_count() > 0 => {
@@ -675,7 +641,6 @@ impl PcbTuningPattern {
         }
     }
 
-    /// The first segment of the base line (origin to end without one), moved to the centre line.
     fn edit_base(&self, centerline_offset: V2) -> Seg {
         let base = match &self.base_line {
             Some(base_line) if base_line.segment_count() > 0 => base_line.csegment(0),
@@ -684,7 +649,6 @@ impl PcbTuningPattern {
         Seg::new(base.a + centerline_offset, base.b + centerline_offset)
     }
 
-    /// `MakeEditPoints`.
     fn make_edit_points(&self) -> [V2; 4] {
         let (centerline_offset, centerline_offset_end) = self.centerline_offsets();
         let base = self.edit_base(centerline_offset);
@@ -703,7 +667,6 @@ impl PcbTuningPattern {
         [self.origin + centerline_offset, self.end + centerline_offset_end, base.a + width_handle_offset, base.a + spacing_handle_offset]
     }
 
-    /// `SetMaxAmplitude`: not below 0, and the minimum follows a maximum below it.
     fn set_max_amplitude(&mut self, value: i32) {
         self.settings.max_amplitude = value.max(0);
         if self.settings.max_amplitude < self.settings.min_amplitude {
@@ -711,8 +674,6 @@ impl PcbTuningPattern {
         }
     }
 
-    /// `UpdateFromEditPoints`: the origin and the end from their points; the amplitude handle, when `active`, sets the
-    /// maximum amplitude and the side, and the spacing handle sets the spacing, both in steps of 0.01 mm.
     fn update_from_edit_points(&mut self, points: &[V2; 4], active: usize) {
         let (centerline_offset, centerline_offset_end) = self.centerline_offsets();
         let base = self.edit_base(centerline_offset);
@@ -738,7 +699,6 @@ impl PcbTuningPattern {
         }
     }
 
-    /// `getOutline`: the area that the pattern may cover, around the base lines.
     fn get_outline(&self) -> ShapeLineChain {
         let Some(base_line) = &self.base_line else { return ShapeLineChain::new() };
         let diff_pair = self.tuning_mode == TuningMode::DiffPair;
@@ -831,28 +791,17 @@ impl PcbTuningPattern {
     }
 }
 
-/// What changes a generator between `EditStart` and `Update`.
 #[derive(Clone, Copy, Debug)]
 pub enum PatternEdit {
-    /// `GENERATOR_TOOL::RegenerateAllOfType` and `RegenerateSelected`: nothing.
     Rebuild,
-    /// The move tool on a lone generator: `Move` while the generator holds `IN_EDIT`, so that the origin and the end
-    /// move and the tracks and the base lines stay.
     Move(V2),
-    /// One step of the point editor: `UpdateFromEditPoints` with the edit point `index` at `to` and active, and the
-    /// other points where `MakeEditPoints` put them.
     MovePoint { index: usize, to: V2 },
 }
 
-/// `PCB_TUNING_PATTERN::MakeEditPoints` of the generator as the board holds it: the origin, the end, the amplitude
-/// handle and the spacing handle.
 pub fn edit_points(generator: &Generator) -> [V2; 4] {
     PcbTuningPattern::new(generator).make_edit_points()
 }
 
-/// `EditStart`, the edit, `Update` and `EditFinish` of one generator, on a router whose world is synced from `board`,
-/// as the generator tool, the move tool (`genStartEdit`, `genUpdateEdit`, `genFinishEdit`) and the point editor run
-/// them.
 pub fn regenerate(
     board: &Board,
     project: Option<&ProjectFile>,
@@ -896,9 +845,6 @@ pub fn regenerate(
     Ok(Regenerated { generator: regenerated, changes })
 }
 
-/// `PCB_TUNING_PATTERN::Remove` after `aCommit->Remove( this )`, as `genRemove` runs it: the tuned lines go back to
-/// their base lines, on a router whose world is synced from `board` while the generator holds `IN_EDIT`. A pattern
-/// without valid base lines leaves its tracks.
 pub fn remove(
     board: &Board,
     project: Option<&ProjectFile>,

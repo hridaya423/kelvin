@@ -263,7 +263,6 @@ pub enum Scope {
     Viewer3d,
 }
 
-/// Where the keys go: the board or schematic editor, the project manager over them, or one of the other views.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Area {
     Board,
@@ -308,9 +307,7 @@ impl Preset {
 
 pub struct Binding {
     pub action: Action,
-    /// The KiCad action name, or the `kelvin.` name.
     pub id: &'static str,
-    /// The engine command that the action runs, if any.
     pub command: Option<&'static str>,
     pub name: String,
     pub group: &'static str,
@@ -318,8 +315,6 @@ pub struct Binding {
     pub keys: Keybind,
 }
 
-/// One action with a handler: its KiCad action name or `kelvin.` name, its label when KiCad has none, its group, its
-/// scope, and its key in the Kelvin preset.
 struct Row(Action, &'static str, &'static str, &'static str, Scope, &'static str);
 
 const ROWS: &[Row] = &[
@@ -562,13 +557,10 @@ const ROWS: &[Row] = &[
     Row(Action::GroupLeave, "common.Interactive.groupLeave", "", "Edit", Scope::Schematic, ""),
 ];
 
-/// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.
 fn command_of(id: &str) -> Option<&'static str> {
     kelvin_engine::core::COMMANDS.iter().find(|def| def.kicad_actions.contains(&id)).map(|def| def.name)
 }
 
-/// The view where an engine command applies: the editor of its KiCad actions, or both when it has actions of both
-/// editors or none.
 pub fn command_scope(def: &kelvin_engine::core::CommandDef) -> Scope {
     let all = |app: &str| !def.kicad_actions.is_empty() && def.kicad_actions.iter().all(|id| id.starts_with(app));
     if all("pcbnew.") {
@@ -580,8 +572,6 @@ pub fn command_scope(def: &kelvin_engine::core::CommandDef) -> Scope {
     }
 }
 
-/// A KiCad key code (`wxKeyCode` with the `MD_` modifier bits) as a Rune chord, or `None` for a key Rune has no name
-/// for. KiCad's Ctrl is Cmd on macOS, as Rune's `mod` is.
 pub fn kicad_chord(code: i32) -> Option<String> {
     if code <= 0 {
         return None;
@@ -634,7 +624,6 @@ pub fn kicad_chord(code: i32) -> Option<String> {
     Some(chord)
 }
 
-/// KiCad's hotkeys by action name: the defaults, then the user's `user.hotkeys`, as `HotkeyStore` holds them.
 fn kicad_hotkeys() -> HashMap<&'static str, (i32, i32)> {
     let mut bound = default_bindings();
     if let Some(dir) = user_settings_dir() {
@@ -650,7 +639,6 @@ fn kicad_hotkeys() -> HashMap<&'static str, (i32, i32)> {
     keys
 }
 
-/// The keycaps of a KiCad action's default hotkey, for a menu item that has no row here.
 pub fn kicad_caps(name: &str) -> Vec<String> {
     let platform = KeyPlatform::current();
     let Some(chord) = find_action(name).and_then(|a| kicad_chord(a.get_default_hot_key())) else { return Vec::new() };
@@ -695,8 +683,6 @@ impl Keymap {
         self.binding(action).keys.chords_on(platform).first().map(|c| c.keycaps_on(platform)).unwrap_or_default()
     }
 
-    /// The action of a key in `area`. A view's own action takes the key before an action of every view, as each KiCad
-    /// frame has its own hotkeys.
     pub fn action(&self, ev: &KeyEvent, tx: &Tx, area: Area) -> Option<Action> {
         let hits = || self.binds.iter().filter(|b| b.scope.applies(area) && b.keys.matches_tx(ev, tx));
         hits().find(|b| b.scope != Scope::Everywhere).or_else(|| hits().next()).map(|b| b.action)
@@ -726,13 +712,9 @@ mod tests {
         Keymap::new(Preset::KiCad);
     }
 
-    /// `HOTKEY_STORE::CheckKeyConflicts`: two rows that one view shows conflict on a shared key, unless both are
-    /// context actions of different tools, or one is the view's own row, which takes the key from a row of every view.
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {
         use kelvin_engine::action::ActionScope;
-        /// KiCad binds V to both rows. `ACTION_MANAGER::RunHotKey` runs the context action of the tool that is on the
-        /// tool stack, else the global one, so the routing tool takes V while it is active.
         const DOUBLE_BOUND: [&str; 2] = ["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"];
         for preset in [Preset::Kelvin, Preset::KiCad] {
             let keymap = Keymap::new(preset);

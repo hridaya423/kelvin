@@ -9,7 +9,6 @@ use crate::shell::State;
 use crate::theme::{Colors, radius, text as ty};
 
 const PIN_TYPES: usize = 12;
-/// The No Connection type has its own check, so the map shows the other eleven.
 const SHOWN: usize = PIN_TYPES - 1;
 const LABELS: [&str; SHOWN] = [
     "Input Pin",
@@ -40,7 +39,6 @@ fn draft(s: &mut State) -> &mut Draft {
     }
 }
 
-/// `setDRCMatrixButtonState`: an unconnected level keeps the picture of no error.
 fn mark(level: u8, c: &Colors) -> El {
     match level {
         2 => el().size(8.0, 8.0).radius(4.0).fill(c.error),
@@ -68,7 +66,6 @@ impl Draft {
         Draft { map }
     }
 
-    /// `changeErrorLevel`: the next level of no error, warning and error, on the cell and its mirror.
     pub fn cycle(&mut self, ii: usize, jj: usize) {
         let next = (self.map[ii][jj] + 1) % 3;
         self.map[ii][jj] = next;

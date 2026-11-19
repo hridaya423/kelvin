@@ -21,7 +21,6 @@ use super::provider::DrcRun;
 
 pub const ITEM_TYPES: [i32; 5] = [PCB_FIELD_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TABLECELL_T, PCB_DIMENSION_T];
 
-/// The `EDA_TEXT` of a text item, as a `PCB_TEXT` for `GetShownText`.
 pub fn text_of(board: &Board, item: ItemId) -> Option<Text> {
     let layer = item.layer(board);
     let wrap = |base: &EdaText| Text { base: base.clone(), layer, knockout: false, locked: false, uuid: item.uuid(board) };
@@ -35,8 +34,6 @@ pub fn text_of(board: &Board, item: ItemId) -> Option<Text> {
     }
 }
 
-/// One glyph of `EDA_TEXT::GetRenderCache` as a polygon set: the cache stored in the board when it matches the
-/// shown text and rotation, else the font's glyphs.
 fn outline_glyphs(text: &EdaText, shown: &str, in_footprint: bool) -> Vec<ShapePolySet> {
     let rotation = draw_rotation(text, in_footprint);
     let mut glyphs = Vec::new();
@@ -81,8 +78,6 @@ fn hole_total(poly: &ShapePolySet) -> i32 {
     (0..poly.outline_count()).map(|outline| poly.hole_count(outline)).sum()
 }
 
-/// The glyph test of `checkTextThickness` for an outline font: a stroke that collapses or an area that changes by
-/// more than a tenth when the glyph is deflated and inflated by half the minimum.
 fn outline_glyphs_too_thin(glyphs: &[ShapePolySet], minimum: i32) -> bool {
     for glyph in glyphs {
         let outline_count = glyph.outline_count();

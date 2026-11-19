@@ -1,6 +1,3 @@
-// Cases for doCopy, Paste, and Duplicate of eeschema/tools/sch_editor_control.cpp in KiCad 10.0.8, which no gate
-// reaches: kicad-cli has no clipboard. The shared sheet case follows qa/tests/eeschema/test_issue20173_paste_subsheet.cpp.
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -78,7 +75,6 @@ fn items(engine: &Engine) -> Vec<SchItem> {
     design.screen(design.documents()[0]).items.clone()
 }
 
-/// The symbols of the first screen: position and reference on the root sheet.
 fn symbols(engine: &Engine) -> Vec<(V2, String)> {
     let root = KiidPath(vec![Kiid::parse(ROOT).unwrap()]);
     let mut found: Vec<(V2, String)> = items(engine)

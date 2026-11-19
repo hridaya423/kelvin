@@ -27,7 +27,6 @@ use super::step::has_hole;
 use super::xml::NodeId;
 use super::Ipc2581Writer;
 
-/// `isOppositeSideSilk`.
 pub(super) fn is_opposite_side_silk(footprint: &Footprint, layer: PcbLayerId) -> bool {
     if layer != F_SILKS && layer != B_SILKS {
         return false;
@@ -38,7 +37,6 @@ pub(super) fn is_opposite_side_silk(footprint: &Footprint, layer: PcbLayerId) ->
     layer == B_SILKS
 }
 
-/// The clone that `addPackage` and `generateBOMSection` hash: at the origin, unrotated and unflipped.
 pub(super) fn normalized_clone(board: &crate::pcb::board::Board, footprint: &Footprint) -> Footprint {
     let mut fp = footprint.clone();
     let origin = V2::ZERO - fp.pos;
@@ -50,18 +48,15 @@ pub(super) fn normalized_clone(board: &crate::pcb::board::Board, footprint: &Foo
     fp
 }
 
-/// `hash_fp_item( fp, HASH_POS | REL_COORD )` of a normalised clone, whose pads are in no connectivity.
 pub(super) fn package_key(board: &crate::pcb::board::Board, fp: &Footprint) -> Vec<String> {
     footprint_key(board, fp, HASH_POS | REL_COORD, |index, layer| pad_flash_layer(&fp.pads[index], layer, |_| false))
 }
 
-/// `FOOTPRINT::FindPadByNumber`.
 fn find_pad_by_number<'f>(footprint: &'f Footprint, number: &str) -> Option<&'f crate::pcb::pad::Pad> {
     footprint.pads.iter().find(|pad| pad.number == number)
 }
 
 impl Ipc2581Writer<'_> {
-    /// `addPackage` for the board footprint with index `index`. `None` when an equal package exists.
     fn add_package(&mut self, component: NodeId, index: usize) -> Option<NodeId> {
         let board = self.board;
         let was_flipped = board.footprints[index].is_flipped();

@@ -19,7 +19,6 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<usize> {
     Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize)
 }
 
-/// `wxZipInputStream::IsOk`: the archive has an end of central directory record.
 pub fn is_zip(bytes: &[u8]) -> bool {
     end_of_central_directory(bytes).is_some()
 }
@@ -29,8 +28,6 @@ fn end_of_central_directory(bytes: &[u8]) -> Option<usize> {
     (lowest..=bytes.len().checked_sub(22)?).rev().find(|&at| bytes[at..at + 4] == [0x50, 0x4b, 0x05, 0x06])
 }
 
-/// The entries of the archive. Names are UTF-8 when the archive says so, and are read as UTF-8 otherwise too, as
-/// wxWidgets does with its default conversion on this platform for the names EasyEDA writes.
 pub fn read_entries(bytes: &[u8]) -> Result<Vec<ZipEntry>, IoError> {
     let corrupt = || IoError("Invalid zip archive".to_string());
     let eocd = end_of_central_directory(bytes).ok_or_else(corrupt)?;

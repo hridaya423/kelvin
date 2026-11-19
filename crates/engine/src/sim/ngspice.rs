@@ -9,7 +9,6 @@ use super::ngspice_data::{MODELS, ModelData, ModelType, P};
 use super::types::{DeviceType, Type};
 use super::value::Notation;
 
-/// `SIM_MODEL_NGSPICE::MODEL_INFO` with shared parameter descriptions.
 pub struct ModelInfo {
     pub data: &'static ModelData,
     pub model_params: Vec<Arc<ParamInfo>>,
@@ -45,13 +44,10 @@ static MODEL_INFOS: LazyLock<HashMap<ModelType, ModelInfo>> = LazyLock::new(|| {
         .collect()
 });
 
-/// `SIM_MODEL_NGSPICE::ModelInfo`; the `NONE` entry is empty.
 pub fn model_info(model_type: ModelType) -> Option<&'static ModelInfo> {
     MODEL_INFOS.get(&model_type)
 }
 
-/// The parameters of `SIM_MODEL_NGSPICE( aType )`: the principal, geometry and flag instance parameters, then
-/// every model parameter.
 pub fn param_infos(model_type: Type) -> Vec<Arc<ParamInfo>> {
     let Some(info) = model_info(get_model_type(model_type)) else { return Vec::new() };
     let instance = info
@@ -61,12 +57,10 @@ pub fn param_infos(model_type: Type) -> Vec<Arc<ParamInfo>> {
     instance.chain(info.model_params.iter()).cloned().collect()
 }
 
-/// `SIM_MODEL_NGSPICE::GetPinNames`.
 pub fn pin_names(model_type: Type) -> Vec<&'static str> {
     model_info(get_model_type(model_type)).map_or(Vec::new(), |info| info.data.pin_names.to_vec())
 }
 
-/// `SIM_MODEL_NGSPICE::getModelType`.
 pub fn get_model_type(model_type: Type) -> ModelType {
     use Type::*;
     match model_type {
@@ -102,7 +96,6 @@ pub fn get_model_type(model_type: Type) -> ModelType {
 }
 
 impl SimModel {
-    /// `SIM_MODEL_SPICE::SetParamFromSpiceCode` and its `SIM_MODEL_NGSPICE` override.
     pub fn set_param_from_spice_code(&mut self, name: &str, value: &str, notation: Notation) -> Result<(), SimError> {
         if !matches!(self.kind, Kind::Ngspice) {
             return self.set_param_value_by_name(name, value, notation);

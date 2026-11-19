@@ -99,8 +99,6 @@ pub(super) fn refusal(failure: RouteFailure) -> CommandError {
     CommandError::Refused(format!("{reason}: the route stops at [{}, {}]{blocked}", at.x, at.y))
 }
 
-/// The routing tool over the design's board: the project's rules and the board's `.kicad_dru`, and the project's
-/// automatic track width (`board.auto_track_width` of the local settings, on without a project).
 pub(super) fn router_tool(design: &Design, project: Option<&Project>, size_choice: Option<SizeChoice>) -> Result<RouterTool, CommandError> {
     let project_file = project.map(|p| &p.file);
     let auto_track_width = project.and_then(|p| p.local_settings.as_ref()).is_none_or(|settings| settings.board().auto_track_width);
@@ -130,7 +128,6 @@ fn route(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     apply(commit, changes)
 }
 
-/// Stages the router's board changes in the order `BOARD_COMMIT::Push` applies them.
 pub(super) fn apply(commit: &mut Commit, changes: Vec<BoardChange>) -> Result<(), CommandError> {
     for change in changes {
         match change {

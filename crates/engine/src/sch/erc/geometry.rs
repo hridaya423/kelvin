@@ -9,8 +9,6 @@ use super::Erc;
 use super::item::{ErcCode, ErcItem, ItemRef, Part};
 
 impl Erc<'_, '_> {
-    /// `SCH_SYMBOL::GetUnitSelection( &Schematic()->CurrentSheet() )`: the current sheet is the first top-level
-    /// sheet, and a symbol without an instance there keeps the unit of the last sheet that loading updated.
     fn current_sheet_unit(&self, screen: usize, index: usize) -> i32 {
         let design = self.netlist.design;
         let symbol = design.symbol(screen, index);
@@ -24,7 +22,6 @@ impl Erc<'_, '_> {
         }
     }
 
-    /// `ERC_TESTER::TestOffGridEndpoints`.
     pub(super) fn test_off_grid_endpoints(&mut self) {
         let grid = self.settings.connection_grid_size;
         let off = |p: V2| p.x % grid != 0 || p.y % grid != 0;

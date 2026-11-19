@@ -22,7 +22,6 @@ use super::super::layer::{B_CRTYD, B_MASK, B_SILKS, F_CRTYD, F_CU, F_MASK, F_SIL
 use super::super::padstack::PadstackMode;
 use super::{EditorDesignSettings, holder_board};
 
-/// One marker of the footprint checker: the DRC code, the detail text, the items, and the marker position.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Marker {
     pub code: DrcCode,
@@ -41,7 +40,6 @@ fn uuid(footprint: &Footprint, item: ItemId) -> Kiid {
     }
 }
 
-/// `DIALOG_FOOTPRINT_CHECKER::runChecks` on the footprint editor's board. `original` is the footprint as loaded.
 pub fn run_checks(footprint: &Footprint, original: Option<&Footprint>, settings: &EditorDesignSettings) -> Vec<Marker> {
     let drc = DrcBoard::from_board(holder_board(footprint, original, settings));
     let board = drc.expr_board();
@@ -90,7 +88,6 @@ pub fn run_checks(footprint: &Footprint, original: Option<&Footprint>, settings:
     markers
 }
 
-/// `FOOTPRINT::GetNetTiePads`: the pads of the pad's net-tie group, the pad among them.
 fn net_tie_pads(fp: &Footprint, pad: usize) -> Vec<usize> {
     let map = map_pad_numbers_to_net_tie_groups(fp);
     let group = map.get(&fp.pads[pad].number).copied().unwrap_or(-1);
@@ -100,7 +97,6 @@ fn net_tie_pads(fp: &Footprint, pad: usize) -> Vec<usize> {
     (0..fp.pads.len()).filter(|&other| map.get(&fp.pads[other].number).copied().unwrap_or(-1) == group).collect()
 }
 
-/// `PADSTACK::RelevantShapeLayers`.
 fn relevant_shape_layers(board: &ExprBoard, a: ItemId, b: ItemId) -> Vec<PcbLayerId> {
     let pad = |item: ItemId| match item {
         ItemId::Pad { pad, .. } => &board.board.footprints[0].pads[pad as usize],
@@ -117,8 +113,6 @@ fn relevant_shape_layers(board: &ExprBoard, a: ItemId, b: ItemId) -> Vec<PcbLaye
     layers.seq()
 }
 
-/// `FOOTPRINT::CheckShortingPads`. Each pair is checked once, the earlier pad first, as the pointer-ordered cache of
-/// pairs gives when the pads were allocated in their order.
 fn shorting_pads(board: &ExprBoard, fp: &Footprint) -> Vec<(ItemId, ItemId, DrcCode, V2)> {
     let mut out = Vec::new();
     let item = |pad: usize| ItemId::Pad { footprint: 0, pad: pad as u32 };
@@ -157,14 +151,11 @@ fn shorting_pads(board: &ExprBoard, fp: &Footprint) -> Vec<(ItemId, ItemId, DrcC
     out
 }
 
-/// `PAD::HasDrilledHole`.
 fn has_hole(pad: &super::super::pad::Pad) -> bool {
     let drill = pad.padstack.drill.size;
     drill.x > 0 && drill.y > 0
 }
 
-/// `FOOTPRINT::CheckClippedSilk`. Texts give no effective shape in the DRC geometry, so only graphic shapes and pads
-/// collide.
 fn clipped_silk(board: &ExprBoard, fp: &Footprint) -> Vec<(ItemId, ItemId, V2)> {
     let mut out = Vec::new();
     let drawings: Vec<ItemId> = (0..fp.drawings.len()).map(|drawing| ItemId::FpDrawing { footprint: 0, drawing: drawing as u32 }).collect();

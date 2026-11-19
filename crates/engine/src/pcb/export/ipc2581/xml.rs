@@ -18,7 +18,6 @@ pub struct XmlDoc {
 }
 
 impl XmlDoc {
-    /// A node without a parent, as `new wxXmlNode( wxXML_ELEMENT_NODE, name )`.
     pub fn new_node(&mut self, name: &str) -> NodeId {
         self.nodes.push(Node { name: name.to_string(), ..Node::default() });
         NodeId(self.nodes.len() - 1)
@@ -44,26 +43,22 @@ impl XmlDoc {
         !self.nodes[node.0].children.is_empty()
     }
 
-    /// `wxXmlNode::AddChild`.
     pub fn add_child(&mut self, parent: NodeId, child: NodeId) {
         self.nodes[parent.0].children.push(child);
         self.nodes[child.0].parent = Some(parent);
     }
 
-    /// `PCB_IO_IPC2581::insertNode`: the child becomes the first one.
     pub fn insert_first(&mut self, parent: NodeId, child: NodeId) {
         self.nodes[parent.0].children.insert(0, child);
         self.nodes[child.0].parent = Some(parent);
     }
 
-    /// `wxXmlNode::InsertChild`: `child` goes before `before`.
     pub fn insert_before(&mut self, parent: NodeId, child: NodeId, before: NodeId) {
         let index = self.position(parent, before);
         self.nodes[parent.0].children.insert(index, child);
         self.nodes[child.0].parent = Some(parent);
     }
 
-    /// `PCB_IO_IPC2581::insertNodeAfter`.
     pub fn insert_after(&mut self, prev: NodeId, child: NodeId) {
         let parent = self.nodes[prev.0].parent.expect("the previous node has a parent");
         let index = self.position(parent, prev) + 1;
@@ -71,7 +66,6 @@ impl XmlDoc {
         self.nodes[child.0].parent = Some(parent);
     }
 
-    /// `wxXmlNode::RemoveChild`.
     pub fn remove_child(&mut self, parent: NodeId, child: NodeId) {
         let index = self.position(parent, child);
         self.nodes[parent.0].children.remove(index);
@@ -82,7 +76,6 @@ impl XmlDoc {
         self.nodes[parent.0].children.iter().position(|&c| c == child).expect("the node is a child of its parent")
     }
 
-    /// `wxXmlDocument::Save( stream, 2 )` of a document whose root is `root`.
     pub fn save(&self, root: NodeId) -> String {
         let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         self.output_node(&mut out, root, 0);
@@ -122,7 +115,6 @@ fn indentation(out: &mut String, indent: usize) {
     out.extend(std::iter::repeat_n(' ', indent));
 }
 
-/// `OutputStringEnt( …, XML_ESCAPE_QUOTES )`.
 fn escape(out: &mut String, value: &str) {
     for c in value.chars() {
         match c {

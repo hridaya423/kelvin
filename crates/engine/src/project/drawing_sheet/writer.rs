@@ -11,7 +11,6 @@ use crate::sexpr::{FormatMode, Writer};
 const MIME_BASE64_LENGTH: usize = 76;
 
 impl DrawingSheet {
-    /// Writes the sheet as KiCad 10 does. The version and generator are KiCad's current ones, whatever the file said.
     pub fn write(&self) -> String {
         let mut out = Writer::new();
         out.open("kicad_wks");

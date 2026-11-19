@@ -20,7 +20,6 @@ use super::label_text::LabelText;
 pub const IU_PER_MM: f64 = 10000.0;
 pub const IU_PER_MILS: f64 = 254.0;
 
-/// `EDA_UNITS` of a report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Units {
     Mm,
@@ -29,7 +28,6 @@ pub enum Units {
 }
 
 impl Units {
-    /// `EDA_UNIT_UTILS::UI::ToUserUnit`.
     pub fn to_user(self, iu: f64) -> f64 {
         match self {
             Units::Mm => iu / IU_PER_MM,
@@ -38,7 +36,6 @@ impl Units {
         }
     }
 
-    /// `EDA_UNIT_UTILS::GetLabel`.
     pub fn label(self) -> &'static str {
         match self {
             Units::Mm => "mm",
@@ -47,7 +44,6 @@ impl Units {
         }
     }
 
-    /// `MessageTextFromValue` with the short form of the schematic scale and the unit label.
     pub fn message_text(self, iu: f64) -> String {
         let value = self.to_user(iu);
         let mut text = match self {
@@ -68,7 +64,6 @@ impl Units {
     }
 }
 
-/// `printf( "%.3e" )`.
 fn c_exponent(value: f64) -> String {
     let formatted = format!("{value:.3e}");
     let (mantissa, exponent) = formatted.split_once('e').expect("an exponent format has an e");
@@ -76,14 +71,12 @@ fn c_exponent(value: f64) -> String {
     format!("{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
 }
 
-/// `KIUI::EllipsizeMenuText`.
 pub fn ellipsize_menu_text(text: &str) -> String {
     let msg = unescape_string(text).replace(['\n', '\r', '\t'], " ");
     let chars: Vec<char> = msg.chars().collect();
     if chars.len() > 36 { chars[..34].iter().collect::<String>() + "..." } else { msg }
 }
 
-/// `ElectricalPinTypeGetText`.
 pub fn pin_type_text(kind: PinType) -> &'static str {
     match kind {
         PinType::Input => "Input",
@@ -115,14 +108,10 @@ pub fn pin_shape_text(shape: PinShape) -> &'static str {
     }
 }
 
-/// The text of an `EDA_TEXT` as `GetShownText` gives it on a sheet: unescaped, resolved, with the escaped `${` and `@{`
-/// restored.
 pub fn shown_text(design: &Design, text: &str, sheet: usize) -> String {
     design.field_shown_text(&unescape_string(text), sheet)
 }
 
-/// Writes item descriptions as the schematic's state changes under `ERC_ITEM::getItemDescription`: each screen holds the
-/// references of one sheet path (`UpdateAllScreenReferences`), and the current sheet is the first top-level sheet.
 pub struct Describer<'g, 'a> {
     pub graph: &'g ConnectionGraph<'a>,
     labels: LabelText<'g, 'a>,
@@ -131,14 +120,11 @@ pub struct Describer<'g, 'a> {
     units: Units,
 }
 
-/// `SCHEMATIC::CurrentSheet()` after `LoadSchematic`: the first top-level sheet.
 pub fn current_sheet(design: &Design) -> usize {
     (0..design.sheets.len()).find(|&s| design.sheets[s].path.0.len() == 1 && design.sheets[s].top == 0).unwrap_or(0)
 }
 
 impl<'g, 'a> Describer<'g, 'a> {
-    /// The state after `LoadSchematic`, whose last loop updates the references of every sheet in load order. A
-    /// length is written in the report's units, as `ERC_REPORT` passes its units provider.
     pub fn new(graph: &'g ConnectionGraph<'a>, labels: LabelText<'g, 'a>, units: Units) -> Describer<'g, 'a> {
         let design = graph.design;
         let mut references = vec![0; design.schematic.screens.len()];
@@ -152,7 +138,6 @@ impl<'g, 'a> Describer<'g, 'a> {
         self.graph.design
     }
 
-    /// `ERC_ITEM::getItemDescription`: the item's sheet, if it has one, is made current while the item is described.
     pub fn describe(&mut self, item: ItemRef, sheet: Option<usize>) -> String {
         let design = self.design();
         match sheet {
@@ -167,7 +152,6 @@ impl<'g, 'a> Describer<'g, 'a> {
         }
     }
 
-    /// `GetItemDescription( aUnitsProvider, true )` with `sheet` as the current sheet.
     fn description(&self, item: ItemRef, sheet: usize) -> String {
         let design = self.design();
         let screen = design.screen(item.screen);
@@ -264,13 +248,11 @@ impl<'g, 'a> Describer<'g, 'a> {
         }
     }
 
-    /// `GetPosition`.
     pub fn position(&self, item: ItemRef) -> V2 {
         item_position(self.graph, item)
     }
 }
 
-/// `SCH_ITEM::GetPosition` of an item or a part of it.
 pub fn item_position(graph: &ConnectionGraph, item: ItemRef) -> V2 {
     let screen = graph.design.screen(item.screen);
     let first = graph.table.first[item.screen][item.index];
@@ -292,7 +274,6 @@ pub fn item_position(graph: &ConnectionGraph, item: ItemRef) -> V2 {
     }
 }
 
-/// `SCH_FIELD::GetItemDescription`.
 fn field_description(design: &Design, field: &Field, name: &str, sheet: usize) -> String {
     described_field(&shown_text(design, &field.text.text, sheet), name)
 }
@@ -305,7 +286,6 @@ fn described_field(content: &str, name: &str) -> String {
     }
 }
 
-/// `SCH_FIELD::GetName` for a field of a label: `SCH_LABEL_BASE::GetDefaultFieldName`.
 pub(super) fn label_field_name(field: &Field) -> String {
     match field.name.as_str() {
         "Intersheetrefs" => "Sheet References".to_string(),

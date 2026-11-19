@@ -9,7 +9,6 @@ mod schematic_symbol;
 
 use std::fmt;
 
-/// `IO_ERROR`: the message that KiCad's legacy readers throw.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IoError(pub String);
 

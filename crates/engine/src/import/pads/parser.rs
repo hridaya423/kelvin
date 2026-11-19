@@ -8,10 +8,8 @@ use super::parser_types::*;
 use super::stream::{stoi, stoi_auto_base, Iss};
 use crate::pcb::export::Severity;
 
-/// `wxLogWarning` and the like: the messages go to the plugin's log in the order they were made.
 pub type PadsLog = Vec<(String, Severity)>;
 
-/// `PADS_IO::PARSER`.
 #[derive(Default)]
 pub struct Parser {
     pub parameters: Parameters,
@@ -49,7 +47,6 @@ pub struct Parser {
 
 pub(super) const INT_MIN: i32 = i32::MIN;
 
-/// `expandShortcutPattern`: "PRE{n1-n2}" expands to PRE n1 to PRE n2.
 fn expand_shortcut_pattern(pattern: &str, log: &mut PadsLog) -> Vec<String> {
     let (Some(brace_start), Some(brace_end)) = (pattern.find('{'), pattern.find('}')) else { return vec![pattern.to_string()] };
     if brace_end <= brace_start {
@@ -77,7 +74,6 @@ impl Parser {
         Parser::default()
     }
 
-    /// `PARSER::Parse` on the bytes of the file (`std::getline` splits at line feeds).
     pub fn parse(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.text = bytes_to_text(bytes).split('\n').map(str::to_string).collect();
         if self.text.last().is_some_and(String::is_empty) {
@@ -187,7 +183,6 @@ impl Parser {
         Ok(())
     }
 
-    /// `PARSER::readLine`: a line without the white space around it; empty and `*REMARK*` lines are skipped.
     pub(super) fn read_line(&mut self) -> Option<String> {
         if let Some(line) = self.pushed_line.take() {
             return Some(line);
@@ -207,7 +202,6 @@ impl Parser {
         self.pushed_line = Some(line);
     }
 
-    /// `PARSER::parseMajorVersion`.
     fn parse_major_version(&self) -> i32 {
         let version = &self.file_header.version;
         let start = usize::from(version.starts_with(['V', 'v']));

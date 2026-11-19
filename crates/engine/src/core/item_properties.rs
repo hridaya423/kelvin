@@ -23,7 +23,6 @@ use super::pcb_item::BoardItem;
 use super::pcb_property;
 use super::{CommandError, Design, DocId, Item};
 
-/// The document and the top-level item that holds `id`: the item itself, or the item that it is inside.
 pub fn holder(design: &Design, id: Kiid) -> Result<(DocId, Kiid), CommandError> {
     match design.find_one(id) {
         Ok((doc, _)) => Ok((doc, id)),
@@ -50,7 +49,6 @@ fn surroundings(design: &Design, doc: DocId, item: &Item) -> Surroundings {
     }
 }
 
-/// Which part of an item a call names: the item, an item it holds by identifier, or a schematic field by name.
 #[derive(Debug, Clone, Copy)]
 pub struct Target<'a> {
     pub id: Kiid,
@@ -67,7 +65,6 @@ impl Target<'_> {
     }
 }
 
-/// Runs `run` on the target inside `item` with the context the walkers give it; none when `item` holds no such target.
 fn with_target<R>(item: &mut Item, target: Target, around: &Surroundings, sink: &Sink, run: impl FnOnce(&mut ItemMut, &Cx) -> R) -> Option<R> {
     let cx_of = || Cx { effects: Some(sink), ..around.cx(Owner::default()) };
     let mut run = Some(run);
@@ -107,7 +104,6 @@ fn with_target<R>(item: &mut Item, target: Target, around: &Surroundings, sink: 
     result
 }
 
-/// Nanometres in one internal unit of the document.
 fn unit(doc: DocId) -> i64 {
     match doc {
         DocId::Screen(_) => 100,
@@ -116,7 +112,6 @@ fn unit(doc: DocId) -> i64 {
     }
 }
 
-/// The factor from the internal unit of a property to nanometres, for a length or an area; none for other properties.
 fn nanometres_per_unit(display: Display, doc: DocId) -> Option<i64> {
     match display {
         Display::Size | Display::Coord => Some(unit(doc)),
@@ -281,7 +276,6 @@ fn refused(name: &str, error: PropError) -> CommandError {
     }
 }
 
-/// The new state of `item` with the property set, or the reason it is not set.
 pub fn set_property(design: &Design, doc: DocId, item: &mut Item, target: Target, name: &str, json: &Json) -> Result<Vec<Effect>, CommandError> {
     let around = surroundings(design, doc, item);
     let sink = Sink::default();
@@ -307,9 +301,6 @@ pub fn set_property(design: &Design, doc: DocId, item: &mut Item, target: Target
     Ok(sink.take())
 }
 
-/// `FOOTPRINT::GetComponentClassAsString` of a board footprint after `BOARD::SynchronizeComponentClasses`, which the
-/// board editor runs at load: its static classes and the classes of the project's assignment rules that match it.
-/// None when the project has no rule, so that the static classes stand.
 fn component_class(design: &Design, project: Option<&ProjectFile>, doc: DocId, item: &Item) -> Option<String> {
     let (DocId::Board, Item::Board(BoardItem::Footprint(footprint))) = (doc, item) else { return None };
     let board = design.pcb();
@@ -324,14 +315,12 @@ fn component_class(design: &Design, project: Option<&ProjectFile>, doc: DocId, i
     Some(combined_component_classes(&expr_board, &settings).swap_remove(index).name())
 }
 
-/// Every property that is available for the item, with its group, type, unit, choices, value, and whether `item.set` takes it.
 pub fn describe(design: &Design, project: Option<&ProjectFile>, doc: DocId, item: &Item, target: Target) -> Option<(&'static str, Vec<Json>)> {
     let around = surroundings(design, doc, item).with_component_class(component_class(design, project, doc, item));
     let mut item = item.clone();
     with_target(&mut item, target, &around, &Sink::default(), |item, cx| (item.as_ref().variant_name(), describe_view(doc, item, cx)))
 }
 
-/// `describe` of the registry's view of an item.
 fn describe_view(doc: DocId, item: &ItemMut, cx: &Cx) -> Vec<Json> {
     let view = item.as_ref();
     let class = properties::class_of(view.kind());

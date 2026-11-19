@@ -11,7 +11,6 @@ use super::pattern::{CombinedMatcher, PatternMatch, SearchTerm};
 use super::tables::LibraryRow;
 use super::{LibraryError, LibraryKind, LibraryManager};
 
-/// `MAX_TERMS` of `UpdateSearchString`: a longer search text is cut to this many words.
 const MAX_TERMS: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -23,7 +22,6 @@ pub struct SearchHit {
     pub keywords: String,
     pub score: i32,
     pub exact: bool,
-    /// Pins of a symbol, or the electrical pads of a footprint.
     pub pins: usize,
 }
 
@@ -31,11 +29,9 @@ pub struct SearchHit {
 pub struct SearchResult {
     pub total: usize,
     pub hits: Vec<SearchHit>,
-    /// Libraries that did not load, with the reason; their items are not searched.
     pub problems: Vec<String>,
 }
 
-/// What a footprint search keeps: the footprints that fit a symbol's filters and pin count.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FootprintFilter {
     pub patterns: Vec<String>,
@@ -43,8 +39,6 @@ pub struct FootprintFilter {
 }
 
 impl FootprintFilter {
-    /// The filters of a library symbol, as the footprint chooser of the schematic editor sends them to pcbnew
-    /// (`FOOTPRINT_SELECT_WIDGET::UpdateList`).
     pub fn for_symbol(manager: &LibraryManager, lib_id: &str) -> Result<FootprintFilter, LibraryError> {
         let (nickname, name) = super::split_lib_id(lib_id)?;
         let library = manager.symbol_library(nickname)?;
@@ -56,7 +50,6 @@ impl FootprintFilter {
         Ok(FootprintFilter { patterns: info.footprint_filters.clone(), pin_count: info.pins })
     }
 
-    /// With neither a pattern nor a pin count nothing passes (`zero_filters` of `filterFootprints`).
     fn accepts(&self, nickname: &str, name: &str, unique_pad_count: usize, matchers: &[PatternMatch]) -> bool {
         if matchers.is_empty() && self.pin_count == 0 {
             return false;
@@ -85,8 +78,6 @@ struct Scored {
     library_order: usize,
 }
 
-/// `LIB_TREE_NODE::Compare` on item nodes with scores: an exact name match first, then the higher score, then the
-/// name in natural order (the intrinsic rank), then the library's place in the table (KiCad ends on a pointer).
 fn compare(a: &Scored, b: &Scored) -> Ordering {
     b.hit
         .exact
@@ -96,8 +87,6 @@ fn compare(a: &Scored, b: &Scored) -> Ordering {
         .then(a.library_order.cmp(&b.library_order))
 }
 
-/// The ranked items of every library that a chooser lists (not disabled, not hidden) for the words of `text`.
-/// Every word must score; the score of an item is 1 plus the sum of the scores of its words.
 pub fn search(
     manager: &LibraryManager,
     kind: LibraryKind,
@@ -161,7 +150,6 @@ fn hit(row: &LibraryRow, name: &str, description: &str, keywords: &str, pins: us
     }
 }
 
-/// `LIB_TREE_NODE_ITEM::UpdateScore`: the item starts at 1; a word with no score drops it.
 fn score_item(matchers: &[CombinedMatcher], terms: &[SearchTerm]) -> Option<(i32, bool)> {
     let (mut total, mut exact) = (1, false);
     for matcher in matchers {
@@ -179,9 +167,6 @@ fn score_item(matchers: &[CombinedMatcher], terms: &[SearchTerm]) -> Option<(i32
 mod tests {
     use super::*;
 
-    /// `LibTreeModelAdapter.SingleLetterSearchMatchesDeviceNameOverKeywordCollision` of `qa/tests/common/test_lib_tree_model_adapter.cpp`:
-    /// a letter lands on the Device symbol of that name, not on a busier symbol whose keywords hold the same letter.
-    /// The decoys are the real keywords and descriptions that KiCad's test names.
     #[test]
     fn single_letter_search_matches_device_name_over_keyword_collision() {
         let items = [

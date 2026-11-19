@@ -11,7 +11,6 @@ use super::build::DRAWING_SHEET_ITEM;
 use super::gal::Prim;
 use super::painter::Painter;
 
-/// `RENDER_SETTINGS::m_drawingSheetLineWidth`.
 const DRAWING_SHEET_LINE_WIDTH: i32 = 100_000;
 
 impl Painter<'_> {

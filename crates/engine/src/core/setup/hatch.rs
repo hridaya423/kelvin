@@ -12,7 +12,6 @@ use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::CommandError;
 
-/// The rows of the page: the enabled copper layers in `UIOrder`.
 fn rows(board: &Board) -> Vec<PcbLayerId> {
     board.enabled_layers.and(Lset::all_cu()).cu_stack()
 }

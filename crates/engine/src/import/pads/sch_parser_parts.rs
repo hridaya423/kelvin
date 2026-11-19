@@ -8,7 +8,6 @@ use super::sch_parser::{extract_section_name, first_byte, font_line, is_section_
 use super::sch_types::*;
 use super::stream::Iss;
 
-/// `std::getline( stream, text, delimiter )` in a loop: the fields of `text`, with no field after a final delimiter.
 fn getline_fields(text: &str, delimiter: char) -> Vec<String> {
     if text.is_empty() {
         return Vec::new();
@@ -20,7 +19,6 @@ fn getline_fields(text: &str, delimiter: char) -> Vec<String> {
     fields
 }
 
-/// `std::getline( iss, rest )`, which leaves `rest` as it was when the stream cannot extract.
 fn getline_keep(iss: &mut Iss, rest: &mut String) {
     let line = iss.rest();
     if !iss.fail() {
@@ -364,7 +362,6 @@ fn parse_pin_line(line: &str, with_name: bool) -> ParttypePin {
     pin
 }
 
-/// The gate, connector and signal pin blocks of a standard `*PARTTYPE*` entry. Returns the line after the block.
 fn parse_gate_blocks(lines: &[String], mut i: usize, pt: &mut ParttypeDef, is_special: bool) -> usize {
     while i < lines.len() {
         let gline = lines[i].as_str();

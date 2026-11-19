@@ -39,35 +39,25 @@ pub const WIDTH: f32 = 300.0;
 const TREE: &str = "sym-tree";
 const FILTER: &str = "sym-filter";
 
-/// The symbol editor's state: the library tree and the symbol that the canvas shows.
 #[derive(Default)]
 pub struct SymbolEditor {
     pub filter: TextEdit,
     pub expanded: Vec<String>,
     pub rows: Vec<TreeRow>,
-    /// The open symbol as `Nickname:Name`.
     pub open: Option<String>,
-    /// The open symbol's row is to be scrolled into view.
     pub reveal: bool,
     pub unit: i32,
     pub body_style: i32,
-    /// The units and body styles of the open symbol, and whether its unit and body style draw anything.
     pub units: i32,
     pub body_styles: i32,
     pub drawn: bool,
-    /// The box of the drawing, which Zoom to Fit frames.
     pub extent: Option<(V2, V2)>,
-    /// The row that Enter acts on, and whether the keyboard put it there (it shows then, like a hovered row).
     pub cursor: usize,
     pub keyed: bool,
-    /// The view that the editor leaves for, and whether the filter field is to take the focus.
     pub back: Option<View>,
     pub focus: bool,
-    /// The libraries that did not load, with the cause, and the reason that the symbol did not open.
     pub failed: Vec<(String, String)>,
     pub problem: Option<(String, String)>,
-    /// What the side panel shows of the open symbol: its units, kind, fields, keywords, filters, the pins of the shown
-    /// unit, and whether its library holds changes, with the file that Save writes.
     pub view: SymbolView,
     pub parent: String,
     pub power: Option<&'static str>,
@@ -80,7 +70,6 @@ pub struct SymbolEditor {
     /// The number that the next new pin takes: one more than the largest numeric pin number of the symbol.
     pub next_pin: String,
     pub edited: bool,
-    /// The field that the user edits in place, and its text.
     pub edit: Option<FieldEdit>,
     pub field_text: TextEdit,
     /// The draw items and fields of the shown unit that the tools pick, the part that each scene handle draws, and the
@@ -105,8 +94,6 @@ pub struct PinRow {
     pub kind: String,
 }
 
-/// A field row in edit: the refusal of the engine, and whether the field has had the focus yet (it has not
-/// when the row opens; leaving the field after it had commits the edit).
 #[derive(Default)]
 pub struct FieldEdit {
     pub name: String,
@@ -115,7 +102,6 @@ pub struct FieldEdit {
 }
 
 impl State {
-    /// `common.Control.showSymbolEditor`: shows the symbol editor, or the view that it came from.
     pub fn show_symbol_editor(&mut self) {
         if self.ui.view == View::Symbol {
             let back = self.symbol_editor.back.take().unwrap_or(View::Schematic);
@@ -129,10 +115,6 @@ impl State {
         self.symbol_rows();
     }
 
-    /// `eeschema.EditorControl.editLibSymbolWithSymbolEditor` (`SCH_EDITOR_CONTROL::EditWithSymbolEditor`): opens the
-    /// library symbol of the first selected symbol with its unit and body style (`LoadSymbol( GetLibId(), GetUnit(),
-    /// GetBodyStyle() )`). In the symbol editor the action works on a symbol loaded from the schematic only, and this
-    /// editor holds library symbols alone, so it does nothing there.
     pub fn edit_library_symbol(&mut self) {
         if self.ui.view != View::Schematic {
             return;
@@ -142,7 +124,6 @@ impl State {
         self.open_library_symbol_at(lib_id, unit, body_style, true);
     }
 
-    /// The `Nickname:Name`, unit and body style of the first symbol of the schematic that the selection holds.
     pub fn selected_library_symbol(&self) -> Option<(String, i32, i32)> {
         let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
         schematic.screens.iter().flat_map(|loaded| &loaded.screen.items).find_map(|item| match item {
@@ -151,8 +132,6 @@ impl State {
         })
     }
 
-    /// The rows of the tree: the libraries that a chooser lists in natural name order (`AssignIntrinsicRanks`), each
-    /// open library with its symbols in natural order; under a filter, the matches of the lib tree search.
     pub fn symbol_rows(&mut self) {
         let Some(engine) = &self.engine else { return };
         let editor = &mut self.symbol_editor;
@@ -175,8 +154,6 @@ impl State {
         self.symbol_rows();
     }
 
-    /// `SYMBOL_EDIT_FRAME::LoadSymbol`: shows the symbol `Nickname:Name` with its first unit and body style, and selects
-    /// it in the tree; `reveal` centres its row there (`SyncLibraryTree`), for an open from outside the tree.
     pub fn open_library_symbol(&mut self, lib_id: String, reveal: bool) {
         self.open_library_symbol_at(lib_id, 1, 1, reveal);
     }
@@ -220,15 +197,12 @@ impl State {
         editor.cursor = editor.rows.iter().position(|row| matches!(row, TreeRow::Symbol { nickname, name, .. } if open == Some(format!("{nickname}:{name}").as_str()))).unwrap_or(0);
     }
 
-    /// The flattened symbol that the editor shows: the edit buffer of its library, or the library file. The error is the
-    /// sentence that says why there is none.
     fn symbol_view(&self, nickname: &str, name: &str) -> Result<LibSymbol, String> {
         let engine = self.engine.as_ref().ok_or_else(|| "No project is open.".to_owned())?;
         let library = engine.design().library_view(nickname).map_err(|error| format!("Library {nickname} did not load: {error}. Fix its path in Preferences > Manage Symbol Libraries."))?;
         library.symbol(name).map(|symbol| LibSymbol { parent_name: symbol.parent_name.clone(), ..library.flatten(symbol) }).ok_or_else(|| format!("Library {nickname} has no symbol {name}. Pick another symbol in the tree."))
     }
 
-    /// `SYMBOL_EDIT_FRAME::SaveLibrary`: Save in the symbol view writes the library of the open symbol alone.
     pub fn save_open_symbol(&mut self) {
         if !self.commit_symbol_field() {
             return;
@@ -250,7 +224,6 @@ impl State {
         }
     }
 
-    /// Shows another unit or body style of the open symbol; `step` is 1 or -1 and the number wraps.
     pub fn step_symbol_unit(&mut self, step: i32) {
         let editor = &mut self.symbol_editor;
         if editor.units > 1 {
@@ -267,12 +240,10 @@ impl State {
         }
     }
 
-    /// The row that Enter acts on: the hovered row, else the cursor.
     fn symbol_row(&self) -> usize {
         hovered(self, List::Symbols).unwrap_or(self.symbol_editor.cursor)
     }
 
-    /// Down and Up in the filter: the cursor moves a row and the tree scrolls to it.
     pub fn step_symbol_cursor(&mut self, step: isize, tx: &mut Tx) {
         let count = self.symbol_editor.rows.len();
         if count == 0 {
@@ -285,7 +256,6 @@ impl State {
         tx.scroll_into_view_in(TREE, self.symbol_editor.rows[row].key());
     }
 
-    /// Enter in the filter: opens the symbol of the row, or opens or closes its library.
     pub fn activate_symbol_row(&mut self) {
         match self.symbol_editor.rows.get(self.symbol_row()).cloned() {
             Some(TreeRow::Library { nickname, .. }) => self.toggle_symbol_library(nickname),
@@ -294,7 +264,6 @@ impl State {
         }
     }
 
-    /// The filter changed: the best match is under the cursor, or the open symbol when the filter is empty.
     pub fn symbol_filter_changed(&mut self) {
         self.symbol_rows();
         self.ui.hover = None;
@@ -307,7 +276,6 @@ impl State {
         self.symbol_editor.keyed = true;
     }
 
-    /// Escape in the filter clears it; with no text it does nothing.
     pub fn clear_symbol_filter(&mut self) -> bool {
         if self.symbol_editor.filter.text.is_empty() {
             return false;
@@ -317,8 +285,6 @@ impl State {
         true
     }
 
-    /// Centres the open symbol's row in the tree once after it opens, puts the focus in the filter once after the view
-    /// shows, and commits a field edit when the focus has left its field.
     pub fn reveal_symbol(&mut self, tx: &mut Tx) {
         let editor = &mut self.symbol_editor;
         if std::mem::take(&mut editor.focus) {
@@ -338,7 +304,6 @@ impl State {
         }
     }
 
-    /// Opens a field row for editing in place with its text selected, after the edit in progress commits.
     pub fn begin_symbol_field_edit(&mut self, name: &str, tx: &mut Tx) {
         if self.symbol_editor.edit.as_ref().is_some_and(|edit| edit.name == name) || !self.commit_symbol_field() {
             return;
@@ -349,7 +314,6 @@ impl State {
         tx.focus_when_shown(field_key(name), true);
     }
 
-    /// Tab and Shift+Tab: the next or the previous field is in edit; past the last or the first, the filter has the focus.
     pub fn step_symbol_field(&mut self, by: isize, tx: &mut Tx) {
         let names: Vec<String> = self.symbol_editor.fields.iter().map(|row| row.name.clone()).collect();
         let current = self.symbol_editor.edit.as_ref().and_then(|edit| names.iter().position(|name| *name == edit.name));
@@ -370,14 +334,11 @@ impl State {
         }
     }
 
-    /// Escape in a field: the row shows its text again and the filter has the focus.
     pub fn cancel_symbol_field(&mut self, tx: &mut Tx) {
         self.symbol_editor.edit = None;
         tx.focus_when_shown(FILTER, false);
     }
 
-    /// Writes the field in edit with `lib_field.set`. `true` when no edit remains open; the engine's refusal keeps the
-    /// edit open with the reason under the row, so that the typed text is not lost.
     pub fn commit_symbol_field(&mut self) -> bool {
         let Some(edit) = self.symbol_editor.edit.as_ref() else { return true };
         let (name, text) = (edit.name.clone(), self.symbol_editor.field_text.text.clone());
@@ -404,7 +365,6 @@ impl State {
         }
     }
 
-    /// Runs one engine command on the open symbol, and shows the result everywhere.
     fn apply_symbol_call(&mut self, command: &str, args: serde_json::Value) -> Result<(), String> {
         let engine = self.engine.as_mut().ok_or_else(|| "No project is open.".to_owned())?;
         match engine.apply_batch(&[Call { command: command.to_owned(), args }]) {
@@ -422,7 +382,6 @@ impl State {
         }
     }
 
-    /// Opens the argument form of an engine command for the open symbol (its `library` and `symbol` are filled in).
     pub fn open_symbol_form(&mut self, command: &str, tx: &mut Tx) {
         super::palette::open_form(self, command);
         self.ui.palette_open = true;
@@ -431,7 +390,6 @@ impl State {
         }
     }
 
-    /// Builds the scene of the open symbol again, after each change of the library.
     pub fn rebuild_symbol(&mut self, fit: bool) {
         let open = self.symbol_editor.open.clone();
         let symbol = open.as_deref().and_then(|lib_id| lib_id.split_once(':')).and_then(|(nickname, name)| self.symbol_view(nickname, name).ok());
@@ -509,8 +467,6 @@ fn field_key(name: &str) -> String {
     format!("sym-field-input:{name}")
 }
 
-/// `COMMON_TOOLS::doZoomFit` frames the symbol editor with `margin_scale_factor` 1.48 around the box of the unit with its
-/// fields (`GetUnitBoundingBox`): the box grows by that factor about its centre.
 fn zoom_fit_box(min: V2, max: V2) -> (V2, V2) {
     const MARGIN_SCALE_FACTOR: f64 = 1.48;
     let grow = |lo: i32, hi: i32| {
@@ -522,7 +478,6 @@ fn zoom_fit_box(min: V2, max: V2) -> (V2, V2) {
     (V2::new(x0, y0), V2::new(x1, y1))
 }
 
-/// The canvas of the open symbol, or the notice that stands for it.
 pub fn stage(s: &State) -> El {
     let editor = &s.symbol_editor;
     let stage = el().key("sym-stage").w_full().h_full();
@@ -537,7 +492,6 @@ pub fn stage(s: &State) -> El {
     stage.center().child(notice(s, "sym-notice", title, detail, false))
 }
 
-/// The snapshot scenes of the symbol editor.
 pub fn scene(s: &mut State, name: &str) {
     s.show_symbol_editor();
     match name {

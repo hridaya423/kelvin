@@ -32,9 +32,6 @@ use super::layer_outlines::plot_layer_outlines;
 use super::layer_poly::{plot_clipped_silk_layer, plot_solder_mask_layer};
 use super::params::{PlotParams, NO_DRILL_SHAPE};
 
-/// What a board plot reads beyond the items: the file and project, the drawing sheet, the layer visibility of the local
-/// settings, the connectivity that
-/// `FlashLayer` asks, the current variant, and the fab line width of the board design settings.
 pub struct PlotBoard<'a> {
     pub board: &'a Board,
     pub board_path: &'a std::path::Path,
@@ -46,7 +43,6 @@ pub struct PlotBoard<'a> {
     pub fab_line_width: i32,
 }
 
-/// `LSET::SeqStackupForPlotting`.
 pub fn seq_stackup_for_plotting(set: Lset) -> Vec<PcbLayerId> {
     let mut seq = set.seq_of(&[B_CU, B_MASK, B_PASTE, B_SILKS, B_ADHES, B_CRTYD, B_FAB]);
     let copper: Vec<PcbLayerId> = set.seq().into_iter().filter(|l| l.is_copper() && *l != B_CU).collect();
@@ -59,14 +55,12 @@ pub fn seq_stackup_for_plotting(set: Lset) -> Vec<PcbLayerId> {
     seq
 }
 
-/// `LSET::UIOrder`.
 pub fn ui_order(set: Lset) -> Vec<PcbLayerId> {
     let mut order = set.cu_stack();
     order.extend(set.tech_and_user_ui_order());
     order
 }
 
-/// `PlotBoardLayers`.
 pub fn plot_board_layers(out: &mut BoardPlotter, ctx: &PlotBoard, layers: &[PcbLayerId], plot_options: &PlotParams) {
     if layers.is_empty() {
         return;
@@ -85,7 +79,6 @@ pub fn plot_board_layers(out: &mut BoardPlotter, ctx: &PlotBoard, layers: &[PcbL
     }
 }
 
-/// `PlotOneBoardLayer`.
 pub fn plot_one_board_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer: PcbLayerId, plot_opt: &PlotParams, is_primary_layer: bool) {
     let mut plot_opt = plot_opt.clone();
     out.p().set_color(&Color4d::BLACK);
@@ -126,7 +119,6 @@ pub fn plot_one_board_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer: PcbL
     }
 }
 
-/// `PlotLayer`.
 pub(super) fn plot_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: Lset, plot_opts: &PlotParams) {
     if plot_opts.plot_format() == PlotFormat::Dxf && plot_opts.dxf_polygon_mode {
         plot_layer_outlines(out, ctx, layer_mask, plot_opts);
@@ -135,7 +127,6 @@ pub(super) fn plot_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: Ls
     }
 }
 
-/// `PlotPolySet`.
 pub fn plot_poly_set(out: &mut BoardPlotter, ctx: &PlotBoard, plot_opt: &PlotParams, poly_set: &mut ShapePolySet, layer: PcbLayerId) {
     let mut itemplotter = BrdItemsPlotter::new(out, ctx.board, plot_opt, ctx.variant, Lset::of(&[layer]));
     poly_set.fracture(true);
@@ -146,7 +137,6 @@ fn lset_color(plot_opt: &PlotParams, layer: PcbLayerId) -> Color4d {
     plot_opt.colors.get_color(layer.0)
 }
 
-/// `PAD::DeletePrimitivesList` then `PAD::AddPrimitivePoly( aLayer, aPoly, 0, true )`.
 fn replace_primitives_with_poly(pad: &mut Pad, layer: PcbLayerId, poly: &ShapePolySet) {
     for props in pad.padstack.copper_props.values_mut() {
         props.custom_shapes.clear();
@@ -179,7 +169,6 @@ fn set_round_rect_corner_radius(pad: &mut Pad, layer: PcbLayerId, radius: f64) {
     }
 }
 
-/// The plotPadLayer lambda of `PlotStandardLayer`, on a copy of the pad.
 #[allow(clippy::too_many_arguments)]
 fn plot_pad_layer(
     itemplotter: &mut BrdItemsPlotter,
@@ -316,7 +305,6 @@ fn plot_pad_layer(
     }
 }
 
-/// `PlotStandardLayer`.
 pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: Lset, plot_opt: &PlotParams) {
     let board = ctx.board;
     let mut itemplotter = BrdItemsPlotter::new(out, board, plot_opt, ctx.variant, layer_mask);
@@ -544,7 +532,6 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
     itemplotter.out.p().end_block(None);
 }
 
-/// `PlotInteractiveLayer`: the PDF footprint property menus and bookmarks.
 pub fn plot_interactive_layer(out: &mut BoardPlotter, ctx: &PlotBoard, plot_opt: &PlotParams) {
     let board = ctx.board;
     for (index, fp) in board.footprints.iter().enumerate() {

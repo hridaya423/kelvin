@@ -27,8 +27,6 @@ use super::{ExprBoard, PcbContext, PcbExpr};
 
 type Func = fn(&mut PcbContext, Option<&dyn VarRef<PcbExpr>>);
 
-/// `PCBEXPR_BUILTIN_FUNCTIONS::RegisterAllFunctions`: the lower-case name, the function, and whether it depends on
-/// geometry.
 const FUNCTIONS: &[(&str, Func, bool)] = &[
     ("existsonlayer", exists_on_layer, false),
     ("isplated", is_plated, false),
@@ -74,7 +72,6 @@ fn push_number(ctx: &mut PcbContext, value: bool) {
     ctx.push(Arc::new(Value::from_f64(if value { 1.0 } else { 0.0 })));
 }
 
-/// Pops the argument; reports `message` and pushes 0 when it is empty.
 fn string_argument(ctx: &mut PcbContext, message: &str) -> Option<String> {
     let arg = ctx.pop().as_string();
     if arg.is_empty() {
@@ -139,7 +136,6 @@ fn is_plated(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     push_number(ctx, result);
 }
 
-/// `testFootprintSelector`.
 fn test_footprint_selector(board: &ExprBoard, footprint: usize, selector: &str) -> bool {
     let fp = &board.board.footprints[footprint];
     if selector.is_empty() {
@@ -156,7 +152,6 @@ fn test_footprint_selector(board: &ExprBoard, footprint: usize, selector: &str) 
     }
 }
 
-/// `collidesWithCourtyard`. A zone collides by its outline, as rules also serve the zone filler.
 fn collides_with_courtyard(board: &ExprBoard, item: ItemId, layer: PcbLayerId, footprint: usize, side: PcbLayerId) -> bool {
     let courtyard = board.courtyard(footprint, side);
     if courtyard.outline_count() == 0 {
@@ -171,7 +166,6 @@ fn collides_with_courtyard(board: &ExprBoard, item: ItemId, layer: PcbLayerId, f
     courtyard.collide_shape(board.effective_shape(item, layer).as_ref(), 0, None, None)
 }
 
-/// `searchFootprintsNearItem`.
 fn search_footprints_near_item(
     board: &ExprBoard,
     selector: &str,
@@ -255,7 +249,6 @@ fn intersects_back_courtyard(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbE
     courtyard_function(ctx, vref, "intersectsBackCourtyard()", CourtyardSide::Back, |flipped| if flipped { &[F_CU] } else { &[B_CU] });
 }
 
-/// `collidesWithArea`, with `area_layers` for the area's layer set as `SCOPED_LAYERSET` leaves it.
 fn collides_with_area(
     ctx: &mut PcbContext,
     board: &ExprBoard,
@@ -320,13 +313,10 @@ fn collides_with_area(
     collides(board.effective_shape(item, layer).as_ref())
 }
 
-/// `KIID::SniffTest`.
 fn sniff_kiid(candidate: &str) -> bool {
     candidate.chars().count() == 36 && candidate.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
-/// `searchAreas`: the zones that `selector` names, in the order KiCad tests them. `None` stands for an `A` or `B`
-/// that is not a zone.
 fn search_areas(board: &ExprBoard, selector: &str, ctx: &PcbContext) -> Vec<Option<ItemId>> {
     let zone_in = |slot: usize| ctx.env.item(slot).filter(|item| item.kicad_type(board.board) == PCB_ZONE_T);
     match selector {
@@ -340,7 +330,6 @@ fn search_areas(board: &ExprBoard, selector: &str, ctx: &PcbContext) -> Vec<Opti
     }
 }
 
-/// `aArea == item || aArea->GetParent() == item`.
 fn is_area_of_item(area: ItemId, item: ItemId) -> bool {
     area == item || matches!((area, item), (ItemId::FpZone { footprint, .. }, ItemId::Footprint(index)) if footprint == index)
 }
@@ -422,8 +411,6 @@ fn intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     do_intersects_area(ctx, vref, false);
 }
 
-/// `FOOTPRINT::TransformPadsToPolySet` and `TransformFPShapesToPolySet` for `enclosedByArea`: the flashed pads and the
-/// graphic shapes on `layer`. The mask and paste margins of pads and the footprint texts are not ported.
 fn footprint_to_poly_set(board: &ExprBoard, footprint: u32, layer: PcbLayerId, max_error: i32, buffer: &mut ShapePolySet) {
     let fp = &board.board.footprints[footprint as usize];
     for pad in 0..fp.pads.len() as u32 {
@@ -534,7 +521,6 @@ fn member_of_group(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     push_number(ctx, result);
 }
 
-/// The footprint of the item, or the item when it is a footprint.
 fn footprint_of(item: ItemId) -> Option<usize> {
     match item {
         ItemId::Footprint(index) => Some(index as usize),
@@ -597,12 +583,10 @@ fn is_outer(layer: PcbLayerId) -> bool {
     layer == F_CU || layer == B_CU
 }
 
-/// `PCB_VIA::IsBlindVia`.
 pub fn via_is_blind(via: &Via) -> bool {
     matches!(via.via_type, ViaType::Blind | ViaType::Buried) && (is_outer(via.padstack.drill.start) ^ is_outer(via.padstack.drill.end))
 }
 
-/// `PCB_VIA::IsBuriedVia`.
 pub fn via_is_buried(via: &Via) -> bool {
     matches!(via.via_type, ViaType::Blind | ViaType::Buried) && !is_outer(via.padstack.drill.start) && !is_outer(via.padstack.drill.end)
 }

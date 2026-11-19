@@ -35,7 +35,6 @@ pub(in crate::core) const LIB_SYMBOL_SAVE_AS: CommandDef = CommandDef {
     run: lib_symbol_save_as,
 };
 
-/// `GetParentChain` with the leaf: the symbol, its parent, and so on up to the root.
 fn get_parent_chain<'a>(lib: &'a SymbolLib, symbol: &'a LibSymbol) -> Vec<&'a LibSymbol> {
     let mut chain = vec![symbol];
     let mut sym = symbol;
@@ -49,8 +48,6 @@ fn get_parent_chain<'a>(lib: &'a SymbolLib, symbol: &'a LibSymbol) -> Vec<&'a Li
     chain
 }
 
-/// `CheckSavingIntoOwnInheritance` for a save into the symbol's own library: whether the new name is a parent of the
-/// symbol, and whether the symbol is a parent of the symbol of the new name.
 fn check_saving_into_own_inheritance(lib: &SymbolLib, chain: &[&LibSymbol], new_symbol_name: &str) -> (bool, bool) {
     if !symbol_name_in_use(lib, new_symbol_name) {
         return (false, false);
@@ -62,13 +59,11 @@ fn check_saving_into_own_inheritance(lib: &SymbolLib, chain: &[&LibSymbol], new_
     (in_ancestry, in_descendents)
 }
 
-/// `CheckForParentalChainConflicts`: the names in use in the target library among those that the save writes.
 fn check_for_parental_chain_conflicts(target: &SymbolLib, chain: &[&LibSymbol], whole_chain: bool, new_symbol_name: &str) -> Vec<String> {
     let names = std::iter::once(new_symbol_name).chain(chain[1..].iter().map(|parent| parent.name.as_str()).filter(|_| whole_chain));
     names.filter(|name| symbol_name_in_use(target, name)).map(str::to_string).collect()
 }
 
-/// `SYMBOL_SAVE_AS_HANDLER::resolveConflict`: with the rename strategy every name gets the first free suffix.
 fn resolve_conflict(target: &SymbolLib, rename: bool, proposed: &str) -> String {
     if !rename {
         return proposed.to_string();

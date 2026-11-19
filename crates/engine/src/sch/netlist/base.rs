@@ -12,10 +12,8 @@ use crate::sch::symbol::Symbol;
 
 use super::Netlist;
 
-/// One symbol of a sheet: the screen, the item index and the symbol.
 pub type SymbolRef<'a> = (usize, usize, &'a Symbol);
 
-/// `PIN_INFO`. `eraseDuplicatePins` erases a pin by clearing its number.
 pub struct PinInfo {
     pub num: String,
     pub net_name: String,
@@ -26,7 +24,6 @@ pub fn field_text(symbol: &Symbol, id: FieldId) -> &str {
 }
 
 impl<'a> Netlist<'a> {
-    /// `sheet.LastScreen()->Items().OfType( SCH_SYMBOL_T )`.
     pub fn sheet_symbols(&self, sheet: usize) -> Vec<SymbolRef<'a>> {
         let d = self.design;
         let screen = d.sheets[sheet].screen;
@@ -40,25 +37,20 @@ impl<'a> Netlist<'a> {
             .collect()
     }
 
-    /// The symbols of a sheet sorted by `m_Uuid`, as the PCB netlist exporters visit them.
     pub fn sheet_symbols_by_uuid(&self, sheet: usize) -> Vec<SymbolRef<'a>> {
         let mut symbols = self.sheet_symbols(sheet);
         std_sort::sort_by(&mut symbols, |a, b| a.2.uuid < b.2.uuid);
         symbols
     }
 
-    /// `SCH_SYMBOL::GetRef( &aSheet )`.
     pub fn reference(&self, (screen, _, symbol): SymbolRef<'a>, sheet: usize) -> String {
         self.design.symbol_ref(screen, symbol, sheet, false)
     }
 
-    /// `SCH_SYMBOL::GetFootprintFieldText( true, &aSheet, false )`.
     pub fn footprint(&self, (screen, _, symbol): SymbolRef<'a>, sheet: usize) -> String {
         self.design.symbol_text(screen, symbol, field_text(symbol, FieldId::Footprint), sheet, 0)
     }
 
-    /// `NETLIST_EXPORTER_BASE::findNextSymbol`: the library symbol of a symbol to export. A multi-unit symbol is
-    /// exported once per reference.
     pub fn find_next_symbol(&self, references_found: &mut HashSet<String>, s: SymbolRef<'a>, sheet: usize) -> Option<&'a LibSymbol> {
         let reference = self.reference(s, sheet);
         if reference.starts_with('#') {
@@ -72,7 +64,6 @@ impl<'a> Netlist<'a> {
         Some(lib)
     }
 
-    /// `NETLIST_EXPORTER_BASE::CreatePinList` with `aKeepUnconnectedPins`, which every caller sets.
     pub fn create_pin_list(&self, s: SymbolRef<'a>, sheet: usize) -> Vec<PinInfo> {
         let reference = self.reference(s, sheet);
         let Some(lib) = self.design.lib_symbol(s.0, s.2) else { return Vec::new() };
@@ -96,9 +87,6 @@ impl<'a> Netlist<'a> {
         pins
     }
 
-    /// The net lists of the CADSTAR, PADS and Allegro exporters: for each net of `GetNetMap()`, the pins of the
-    /// symbols to keep as reference and shown number, sorted and without repeats, and the nets sorted by their
-    /// written name.
     pub fn sorted_net_pins(&self, net_name: impl Fn(&str) -> String, keep: impl Fn(&Symbol) -> bool) -> Vec<(String, Vec<(String, String)>)> {
         let graph = &self.graph;
         let d = self.design;
@@ -139,8 +127,6 @@ impl<'a> Netlist<'a> {
     }
 }
 
-/// `NETLIST_EXPORTER_BASE::eraseDuplicatePins`: of the pins with one number, a user-named net wins over a generated
-/// one, else the first pin.
 fn erase_duplicate_pins(pins: &mut [PinInfo]) {
     let is_auto_generated = |name: &str| name.starts_with("unconnected-(") || name.starts_with("Net-(");
     for ii in 0..pins.len() {

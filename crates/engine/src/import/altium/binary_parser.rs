@@ -11,23 +11,19 @@ use super::props_utils::{convert_to_kicad_unit, Props};
 use super::AltiumError;
 use crate::geom::vector2d::V2;
 
-/// `FormatPath`: the stream path joined with backslashes, for messages.
 pub fn format_path(path: &[&str]) -> String {
     path.join("\\")
 }
 
-/// `wxString( text, wxConvISO8859_1 )` of a C string: each byte is a code point, up to the first NUL.
 pub fn latin1_cstr(bytes: &[u8]) -> String {
     bytes.iter().take_while(|&&b| b != 0).map(|&b| char::from(b)).collect()
 }
 
-/// `wxString( text, wxConvUTF8 )` of a C string: empty when the bytes are not UTF-8.
 pub fn utf8_cstr(bytes: &[u8]) -> String {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     String::from_utf8(bytes[..end].to_vec()).unwrap_or_default()
 }
 
-/// `wxString( data, wxMBConvUTF16LE(), length )`: empty when the units are not UTF-16.
 pub fn utf16le(bytes: &[u8]) -> String {
     let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
     String::from_utf16(&units).unwrap_or_default()
@@ -42,7 +38,6 @@ pub struct AltiumSymbolData {
     pub pins_symbol_line_width: Option<CfbEntry>,
 }
 
-/// `ALTIUM_COMPOUND_FILE`.
 pub struct AltiumCompoundFile {
     pub reader: CompoundFileReader,
 }
@@ -58,7 +53,6 @@ impl AltiumCompoundFile {
         Ok(AltiumCompoundFile { reader })
     }
 
-    /// `DecodeIntLibStream`: the compound file packed in an integrated library stream.
     pub fn decode_int_lib_stream(&self, entry: &CfbEntry) -> Result<Option<AltiumCompoundFile>, AltiumError> {
         if entry.size < 1 {
             return Ok(None);
@@ -168,7 +162,6 @@ impl AltiumCompoundFile {
     }
 }
 
-/// `ALTIUM_BINARY_PARSER`.
 pub struct AltiumBinaryParser {
     content: Vec<u8>,
     pos: usize,
@@ -281,7 +274,6 @@ impl AltiumBinaryParser {
         data
     }
 
-    /// `ReadBytes`: fills `out` only when enough bytes remain.
     pub fn read_bytes(&mut self, out: &mut [u8]) -> usize {
         if out.len() > self.get_remaining_bytes() {
             self.error = true;
@@ -389,8 +381,6 @@ impl AltiumBinaryParser {
     }
 }
 
-/// The `|KEY=VALUE` tokenizer that the binary and ASCII property readers share. Each pair goes to `insert` with the
-/// key trimmed and upper-cased and the value decoded.
 pub fn parse_property_tokens(raw: &[u8], mut insert: impl FnMut(String, String)) {
     let find = |needle: u8, from: usize| raw.get(from..).and_then(|rest| rest.iter().position(|&b| b == needle)).map(|at| at + from);
     let mut token_end = Some(0);

@@ -9,7 +9,6 @@ pub enum Child {
     Node(XNode),
 }
 
-/// An `XNODE` element: attributes in insertion order, then children.
 #[derive(Debug, Clone)]
 pub struct XNode {
     pub name: String,
@@ -18,7 +17,6 @@ pub struct XNode {
 }
 
 impl XNode {
-    /// `NETLIST_EXPORTER_XML::node`: an element with a text child when the text is not empty.
     pub fn new(name: &str, text: &str) -> XNode {
         let mut node = XNode { name: name.to_string(), attributes: Vec::new(), children: Vec::new() };
         if !text.is_empty() {
@@ -67,14 +65,12 @@ impl XNode {
         out.push_str(if has_next { ")\n" } else { ")" });
     }
 
-    /// The text `PRETTIFIED_FILE_OUTPUTFORMATTER` writes for the tree.
     pub fn to_sexpr(&self) -> String {
         let mut out = String::new();
         self.format(&mut out, false);
         sexpr::prettify(&out, FormatMode::Normal)
     }
 
-    /// `wxXmlDocument::Save( stream, 2 )` with this node as the root.
     pub fn to_xml(&self) -> String {
         let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         self.output_xml(&mut out, 0);
@@ -115,7 +111,6 @@ impl XNode {
     }
 }
 
-/// `OutputEscapedString` of wxWidgets' XML writer.
 fn escape_xml(out: &mut String, text: &str, attribute: bool) {
     for c in text.chars() {
         match c {
@@ -131,7 +126,6 @@ fn escape_xml(out: &mut String, text: &str, attribute: bool) {
     }
 }
 
-/// `OUTPUTFORMATTER::Quotes`.
 pub fn quotes(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');

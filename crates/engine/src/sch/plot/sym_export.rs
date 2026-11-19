@@ -38,9 +38,7 @@ use super::{
 
 const IU_PER_MILS: f64 = 254.0;
 const IU_PER_MM: f64 = 10_000.0;
-/// `ADVANCED_CFG::m_MinPlotPenWidth`, in mm.
 const MIN_PLOT_PEN_WIDTH_MM: f64 = 0.0212;
-/// `wxFileName::GetForbiddenChars( wxPATH_DOS )`.
 const FORBIDDEN_CHARS: &str = "*?\\/:\"<>|";
 
 #[derive(Debug)]
@@ -62,8 +60,6 @@ impl fmt::Display for SymExportError {
     }
 }
 
-/// The render settings of `JobSymExportSvg` and a schematic with one empty sheet, which stands in for `Schematic()`
-/// being null.
 struct SymPlot {
     schematic: Schematic,
     settings: SchematicSettings,
@@ -75,7 +71,6 @@ struct SymPlot {
     opts: SchPlotOpts,
     project: ProjectInfo,
     sheet_list: Vec<usize>,
-    /// The font of `PIN_LAYOUT_CACHE::recomputeCaches`: the eeschema default font.
     pin_font: Font,
     black_and_white: bool,
     include_hidden_fields: bool,
@@ -95,7 +90,6 @@ fn empty_schematic() -> Schematic {
     }
 }
 
-/// `SCH_FIELD::operator<`, the order of `LIB_SYMBOL::m_drawings[ SCH_FIELD_T ]` after the parser sorts it.
 fn field_less(a: &Field, b: &Field) -> bool {
     if a.id != b.id {
         return a.id < b.id;
@@ -112,13 +106,11 @@ fn field_less(a: &Field, b: &Field) -> bool {
     a.display_name() < b.display_name()
 }
 
-/// `IUToMils( int )` after the `double` argument converts to `int`.
 fn iu_to_mils(iu: f64) -> f64 {
     let mils = (iu as i32) as f64 / IU_PER_MILS;
     (if mils < 0.0 { mils - 0.5 } else { mils + 0.5 }) as i32 as f64
 }
 
-/// The file name of one unit and body style, as `doSymExportSvg` builds it.
 fn svg_file_name(symbol: &LibSymbol, root: &LibSymbol, unit: i32, body_style: i32) -> String {
     let mut name: String = symbol.name.chars().map(|c| if FORBIDDEN_CHARS.contains(c) { ' ' } else { c }).collect();
     name.push_str(&format!("_unit{unit}"));
@@ -181,7 +173,6 @@ impl SymPlot {
         }
     }
 
-    /// `LIB_SYMBOL::PlotFields` of `symbol`, whose units and names come from `root`.
     #[allow(clippy::too_many_arguments)]
     fn plot_fields(&self, plotter: &mut dyn Plotter, symbol: &LibSymbol, root: &LibSymbol, unit: i32, background: bool, offset: V2, ctx: &PlotContext) {
         plotter.set_color(&self.render.layer_color(LAYER_FIELDS));
@@ -203,7 +194,6 @@ impl SymPlot {
         }
     }
 
-    /// `doSymExportSvg`: one file per unit and body style.
     fn export_symbol(&self, lib: &SymbolLib, symbol: &LibSymbol, output_dir: &Path, written: &mut Vec<PathBuf>) -> Result<(), SymExportError> {
         let ctx = self.context();
         let root = lib.root(symbol);
@@ -247,7 +237,6 @@ impl SymPlot {
     }
 }
 
-/// `EESCHEMA_JOBS_HANDLER::JobSymExportSvg`: writes the files and returns their paths.
 pub fn run_sym_export_svg(job: &SymExportSvg) -> Result<Vec<PathBuf>, SymExportError> {
     let path = std::path::absolute(&job.library_path).unwrap_or_else(|_| PathBuf::from(&job.library_path));
     let text = std::fs::read_to_string(&path).map_err(|error| SymExportError::Load(error.to_string()))?;

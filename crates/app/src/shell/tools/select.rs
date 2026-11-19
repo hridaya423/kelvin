@@ -13,12 +13,9 @@ use super::super::{State, View};
 use super::{board, clarify, edit, editor, filter, per_point, screen, world};
 
 pub(super) const DRAG_SLOP: f32 = 4.0;
-/// `ADVANCED_CFG::m_DisambiguationMenuDelay`, in seconds.
 const DISAMBIGUATION_DELAY: f64 = 0.5;
-/// `GENERAL_COLLECTORS_GUIDE::m_accuracy` and the schematic collector's threshold, in pixels.
 pub const ACCURACY_PIXELS: f64 = 5.0;
 
-/// `SELECTION_MODE`: what a left drag draws.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
@@ -26,7 +23,6 @@ pub enum Mode {
     Lasso,
 }
 
-/// `SELECTION_TOOL::setModifiersState`, with `ctrlClickHighlights` off as KiCad ships it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers {
     pub additive: bool,
@@ -50,14 +46,11 @@ impl Modifiers {
         }
     }
 
-    /// `SELECTION_TOOL::hasModifier`.
     pub fn any(self) -> bool {
         self.additive || self.subtractive || self.exclusive_or
     }
 }
 
-/// One item that a click can select: its id, the menu text, and the scene handles that brighten while the menu points
-/// at it.
 #[derive(Clone, Debug)]
 pub struct Candidate {
     pub id: Kiid,
@@ -65,13 +58,10 @@ pub struct Candidate {
     pub handles: Vec<Handle>,
 }
 
-/// What the collector of a click leaves: the candidates, and those that the heuristics set aside, which "Show More
-/// Choices" brings back.
 #[derive(Debug, Default)]
 pub struct Picked {
     pub kept: Vec<Candidate>,
     pub more: Vec<Candidate>,
-    /// The rows of the selection filter that rejected an item under the cursor.
     pub rejected: Vec<filter::Row>,
 }
 
@@ -156,8 +146,6 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
     }
 }
 
-/// The drag of the selection tool: a box in rectangle mode, the first points of a lasso in lasso mode. Without a
-/// modifier the selection clears as the drag starts, as `SelectRectArea` and `SelectPolyArea` clear it.
 fn start_area(s: &mut State, d: &Drag, mods: Modifiers) {
     if !mods.drag_additive && !mods.drag_subtractive && !s.selected.is_empty() {
         s.set_selection(HashSet::new());
@@ -174,7 +162,6 @@ fn start_area(s: &mut State, d: &Drag, mods: Modifiers) {
     }
 }
 
-/// The events of a running lasso: a drag or a click adds a point, a double click selects.
 fn lasso_drag(s: &mut State, d: &Drag, mods: Modifiers) {
     let at = world(s, [d.x, d.y]);
     let Some(lasso) = s.tools.select.lasso.as_mut() else { return };
@@ -192,7 +179,6 @@ fn lasso_drag(s: &mut State, d: &Drag, mods: Modifiers) {
     }
 }
 
-/// `deleteLastPoint`, `doDelete` and `undo` remove the lasso's last point.
 pub fn lasso_key(s: &mut State, ev: &KeyEvent) -> bool {
     if !ev.is_command('z') && !matches!(ev.key, Key::Backspace | Key::Delete) {
         return false;
@@ -214,7 +200,6 @@ pub fn moved(s: &mut State, point: [f32; 2]) -> bool {
     true
 }
 
-/// `onDisambiguationExpire` and `disambiguateCursor`: a press held still opens the menu of everything under it.
 pub fn poll(s: &mut State, now: f64) -> bool {
     let due = s.tools.select.press.as_ref().is_some_and(|p| now >= p.due);
     if !due {
@@ -228,7 +213,6 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     true
 }
 
-/// The right click: an empty selection takes the item under the cursor first.
 pub fn secondary(s: &mut State, point: [f32; 2]) {
     s.tools.select.press = None;
     if s.shown_selection().is_empty() {
@@ -236,8 +220,6 @@ pub fn secondary(s: &mut State, point: [f32; 2]) {
     }
 }
 
-/// The double click: an empty selection takes the item under the cursor, then a sheet opens and anything else shows
-/// its properties.
 fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
     if s.shown_selection().is_empty() {
         select_point(s, point, mods);
@@ -258,12 +240,10 @@ fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
     }
 }
 
-/// `selectPoint`.
 pub fn select_point(s: &mut State, point: [f32; 2], mods: Modifiers) {
     select_point_where(s, point, mods, |_, _| true);
 }
 
-/// `selectPoint` with a collector filter, as `zoneFilledAreaFilter` is one: the candidates that `keep` refuses go.
 pub fn select_point_where(s: &mut State, point: [f32; 2], mods: Modifiers, keep: impl Fn(&State, &Candidate) -> bool) {
     let at = world(s, point);
     let mut picked = editor(s).point(s, at, ACCURACY_PIXELS * per_point(s), mods);
@@ -286,7 +266,6 @@ pub fn select_point_where(s: &mut State, point: [f32; 2], mods: Modifiers, keep:
     }
 }
 
-/// `SelectPoint`: a click outside the box of the entered group that takes nothing of the group leaves the group.
 fn leave_group_for(s: &mut State, at: V2, kept: &[Candidate]) {
     let Some(sheets) = &s.sheets else { return };
     let Some(entered) = sheets.entered else { return };
@@ -296,8 +275,6 @@ fn leave_group_for(s: &mut State, at: V2, kept: &[Candidate]) {
     }
 }
 
-/// Selects `ids` as `selectPoint` and `SelectMultiple` do: without a modifier the selection is replaced; subtractive
-/// and exclusive-or take selected items out. Taking an item out takes its partner in the other view out with it.
 pub fn apply(s: &mut State, ids: &[Kiid], mods: Modifiers) {
     let mut selection = if mods.any() { s.selected.clone() } else { HashSet::new() };
     for &id in ids {
@@ -319,14 +296,12 @@ pub fn apply(s: &mut State, ids: &[Kiid], mods: Modifiers) {
     s.probe_other = true;
 }
 
-/// `SelectMultiple` for a box: a box drawn right to left selects what it touches, left to right what it holds.
 fn select_rect(s: &mut State, rect: [f32; 4], mods: Modifiers) {
     let (a, b) = (world(s, [rect[0], rect[1]]), world(s, [rect[2], rect[3]]));
     let area = Area::Rect { lo: V2::new(a.x.min(b.x), a.y.min(b.y)), hi: V2::new(a.x.max(b.x), a.y.max(b.y)), touching: rect[2] < rect[0] };
     select_multiple(s, &area, mods);
 }
 
-/// `SelectMultiple` for a lasso: a clockwise lasso selects what it holds, an anticlockwise one what it touches.
 fn select_poly(s: &mut State, points: &[V2], mods: Modifiers) {
     if points.len() < 3 {
         return;
@@ -348,14 +323,12 @@ fn select_multiple(s: &mut State, area: &Area, mods: Modifiers) {
     s.probe_other = true;
 }
 
-/// The region of a box or lasso selection, in internal units.
 pub enum Area {
     Rect { lo: V2, hi: V2, touching: bool },
     Lasso { points: Vec<V2>, touching: bool },
 }
 
 impl Area {
-    /// Whether an item with the box `lo`..`hi` is selected: held for a window, met for a crossing area.
     pub fn takes(&self, (lo, hi): (V2, V2)) -> bool {
         let corners = [lo, V2::new(hi.x, lo.y), hi, V2::new(lo.x, hi.y)];
         match self {
@@ -375,7 +348,6 @@ pub fn edges(points: &[V2]) -> impl Iterator<Item = (V2, V2)> + '_ {
     (0..points.len()).map(move |k| (points[k], points[(k + 1) % points.len()]))
 }
 
-/// The even-odd test of a point against a closed polygon.
 pub fn inside(points: &[V2], p: V2) -> bool {
     let (x, y) = (f64::from(p.x), f64::from(p.y));
     edges(points).fold(false, |inside, (a, b)| {
@@ -389,13 +361,10 @@ pub fn crosses(a: V2, b: V2, c: V2, d: V2) -> bool {
     side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0
 }
 
-/// `SHAPE_LINE_CHAIN::Area( false ) > 0`: clockwise on the screen, whose y axis points down.
 pub fn is_clockwise(points: &[V2]) -> bool {
     -0.5 * edges(points).map(|(i, j)| (f64::from(j.x) + f64::from(i.x)) * (f64::from(j.y) - f64::from(i.y))).sum::<f64>() > 0.0
 }
 
-/// `PCB_SELECTION_TOOL::selectNet`: the tracks, arcs, vias and shapes of the nets of the selected items, or of the item
-/// under the cursor when nothing is selected.
 pub fn select_net(s: &mut State) {
     if s.ui.view != View::Board {
         return;
@@ -411,8 +380,6 @@ pub fn select_net(s: &mut State) {
     s.set_selection(selection);
 }
 
-/// The lasso as `SELECTION_AREA` draws it: the polygon through the pointer, filled while it holds, outlined while it
-/// touches.
 pub fn overlay(s: &State) -> Vec<El> {
     let Some(lasso) = &s.tools.select.lasso else { return Vec::new() };
     let c = &s.theme.c;

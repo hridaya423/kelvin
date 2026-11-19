@@ -89,7 +89,6 @@ use parser::Parser;
 pub const LEGACY_ARC_FORMATTING: i32 = 20210925;
 pub const LEGACY_NET_TIES: i32 = 20220815;
 
-/// `PCB_IO_KICAD_SEXPR_PARSER::Parse` for a footprint file. The caller sets `fpid` from the file name, as `FP_CACHE::Load` does.
 pub fn parse_footprint(source: &str) -> Result<Footprint, PcbError> {
     let mut parser = Parser::new(source);
     let comments = parser.lx.read_comment_lines()?.unwrap_or_default();
@@ -111,8 +110,6 @@ pub fn parse_board(source: &str) -> Result<board::Board, PcbError> {
     parse_board_from(source, board::Board::default())
 }
 
-/// Board items from file text, read as the reader reads them after the header of `board` and with its nets, so that
-/// a known net name keeps its code and a new one is appended. Error lines count from the first line of `text`.
 pub fn parse_board_items(board: &board::Board, text: &str) -> Result<board::Board, PcbError> {
     let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
     out.board_layers = Some(board.enabled_layers);
@@ -141,7 +138,6 @@ fn parse_board_from(source: &str, board: board::Board) -> Result<board::Board, P
     parser.parse_board_file(board)
 }
 
-/// `PCB_IO_KICAD_SEXPR::SaveBoard`.
 pub fn write_board(board: &board::Board) -> String {
     let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
     out.board_layers = Some(board.enabled_layers);
@@ -151,7 +147,6 @@ pub fn write_board(board: &board::Board) -> String {
     out.w.finish(FormatMode::Normal)
 }
 
-/// `FP_CACHE::Save` of one footprint: `Format` with `CTL_FOR_LIBRARY`.
 pub fn write_footprint(footprint: &Footprint) -> String {
     let mut out = Out::new(CTL_FOR_LIBRARY, None, &[]);
     out.format_footprint(footprint, None);

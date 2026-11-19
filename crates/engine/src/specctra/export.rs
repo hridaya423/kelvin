@@ -31,15 +31,11 @@ use super::placement::{Place, Placement};
 use super::session::Pcb;
 use super::tokens::T;
 
-/// The result of `ExportBoardToSpecctraFile`: the DSN text with `\n` line ends, and whether `BuiltBoardOutlines`
-/// succeeded. KiCad logs "Board outline is malformed. Run DRC for a full analysis." when it did not.
 pub struct DsnExport {
     pub text: String,
     pub outline_ok: bool,
 }
 
-/// `DSN::ExportBoardToSpecctraFile`. `file_name` becomes the `pcb` name, as `ExportPCB( aFullFilename, true )` sets it.
-/// The bottom footprints are flipped on copies, so `board` stays as it was, as after `RevertFOOTPRINTs`.
 pub fn export_board_to_specctra_file(board: &Board, project: Option<&ProjectFile>, file_name: &str) -> DsnExport {
     let (outline_ok, brd_outlines) = board_polygon_outlines(board, true);
 
@@ -108,34 +104,28 @@ pub(super) struct SpecctraExporter<'a> {
     pub(super) bot_via_layer: usize,
 }
 
-/// `scale`: internal units to the reported micrometres.
 pub(super) fn scale(kicad_dist: i32) -> f64 {
     kicad_dist as f64 / (IU_PER_MM / 1000.0)
 }
 
-/// `IU2um`.
 pub(super) fn iu2um(kicad_dist: i32) -> f64 {
     kicad_dist as f64 * (1000.0 / IU_PER_MM)
 }
 
-/// `mapPt`: y grows upwards in DSN.
 pub(super) fn map_pt(pt: V2) -> Point {
     let mut ret = Point::new(scale(pt.x), -scale(pt.y));
     ret.fix_negative_zero();
     ret
 }
 
-/// `mapPt( pt, aFootprint )`: relative to the footprint and unrotated.
 pub(super) fn map_pt_fp(pt: V2, footprint: &Footprint) -> Point {
     map_pt(rotate_point(pt - footprint.pos, -footprint.orient))
 }
 
-/// `sanitizeForDSNString`: DSN strings have no escape, so a quote becomes two apostrophes.
 fn sanitize_for_dsn_string(value: &str) -> String {
     value.replace('"', "''")
 }
 
-/// The keepout type of a rule area: KiCad knows only `keepout`, `via_keepout` and `wire_keepout`.
 pub(super) fn keepout_type(zone: &Zone) -> T {
     match (zone.do_not_allow_vias, zone.do_not_allow_tracks) {
         (true, false) => T::via_keepout,
@@ -144,8 +134,6 @@ pub(super) fn keepout_type(zone: &Zone) -> T {
     }
 }
 
-/// A plane or keepout from a zone outline: the first contour of `ZONE::IterateWithHoles` is the main polygon and
-/// every later contour a window. Each contour is closed by a copy of its first point.
 pub(super) fn zone_keepout(kind: T, poly: &ShapePolySet, map: &dyn Fn(V2) -> Point, main_layer: &str, window_layer: &str) -> Keepout {
     let mut contours = poly.cpolygons().iter().flatten();
     let mut main_polygon = Path::new(T::polygon);
@@ -172,8 +160,6 @@ fn closed_points(chain: &ShapeLineChain, map: &dyn Fn(V2) -> Point) -> Vec<Point
     points
 }
 
-/// Component ids made unique for the session round trip: an empty reference reads `REF**`, a repeat gets `_N`, and
-/// the check folds case, as the exported DSN is case-insensitive.
 fn component_ids(footprints: &[Footprint]) -> Vec<String> {
     let mut used = HashSet::new();
     footprints
@@ -191,7 +177,6 @@ fn component_ids(footprints: &[Footprint]) -> Vec<String> {
         .collect()
 }
 
-/// The items that `BOARD_ITEM::IsLocked` sees as locked through a locked parent group or generator, at any depth.
 pub(super) fn locked_by_group(board: &Board) -> HashSet<Kiid> {
     let groups = board.groups.iter().map(|group| (group.uuid, group.locked, &group.members));
     let generators = board.generators.iter().map(|generator| (generator.uuid, generator.locked, &generator.members));
@@ -211,7 +196,6 @@ pub(super) fn locked_by_group(board: &Board) -> HashSet<Kiid> {
 }
 
 impl SpecctraExporter<'_> {
-    /// `SPECCTRA_DB::buildLayerMaps`.
     fn build_layer_maps(&mut self) {
         self.layer_ids.clear();
         for (pcb_layer, ki_layer) in Lset::all_cu_mask(self.board.copper_layer_count).cu_stack().into_iter().enumerate() {
@@ -221,7 +205,6 @@ impl SpecctraExporter<'_> {
         }
     }
 
-    /// `SPECCTRA_DB::fillBOUNDARY`.
     fn fill_boundary(&mut self) -> super::model::Boundary {
         let mut boundary = super::model::Boundary::new(T::boundary);
         for cnt in 0..self.brd_outlines.outline_count() {
@@ -246,8 +229,6 @@ impl SpecctraExporter<'_> {
         &self.layer_ids[self.kicad_layer2pcb[&layer]]
     }
 
-    /// `SPECCTRA_DB::FromBOARD`. `net_classes` holds the class of each net by net code, as
-    /// `SynchronizeNetsAndNetClasses` sets them.
     fn from_board(&mut self, pcb: &mut Pcb, footprints: &[Footprint], flipped: &[bool], net_settings: &NetSettings, net_classes: &[NetClass]) {
         let board = self.board;
         let component_ids = component_ids(footprints);
@@ -383,7 +364,6 @@ impl SpecctraExporter<'_> {
         }
     }
 
-    /// `LIBRARY::LookupIMAGE`, with the hash of each image kept as `IMAGE::m_hash` keeps it. Returns `GetImageId`.
     fn lookup_image(&mut self, mut image: Image) -> String {
         let hash = image.hash();
         if let Some(index) = self.image_hashes.iter().position(|other| *other == hash) {
@@ -399,7 +379,6 @@ impl SpecctraExporter<'_> {
         image_id
     }
 
-    /// `LIBRARY::LookupVia`, with cached hashes. Returns the padstack id of the registered via.
     fn lookup_via(&mut self, via: Padstack) -> String {
         let hash = via.hash();
         let found = self.via_hashes.iter().zip(&self.library.vias).find(|(other, registered)| **other == hash && registered.padstack_id == via.padstack_id);
@@ -412,7 +391,6 @@ impl SpecctraExporter<'_> {
         padstack_id
     }
 
-    /// The `<create the wires from tracks>` block of `FromBOARD`: arcs export as their chords.
     fn export_wires(&mut self) {
         let board = self.board;
         let locked_by_group = locked_by_group(board);
@@ -453,7 +431,6 @@ impl SpecctraExporter<'_> {
         }
     }
 
-    /// The `<export the existing real BOARD instantiated vias>` block of `FromBOARD`.
     fn export_vias(&mut self) {
         let board = self.board;
         let locked_by_group = locked_by_group(board);
@@ -475,7 +452,6 @@ impl SpecctraExporter<'_> {
         }
     }
 
-    /// `SPECCTRA_DB::exportNETCLASS`. The nets are matched on the class name before the default class is renamed.
     fn export_netclass(&mut self, net_class: &NetClass, by_name: &[usize], net_classes: &[NetClass]) {
         let board = self.board;
         let name = net_class.name();

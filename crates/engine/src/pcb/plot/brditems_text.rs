@@ -29,7 +29,6 @@ use super::brditems_textbox::textbox_text_to_poly_set;
 
 const ARC_LOW_DEF: i32 = 25_400;
 
-/// A file polygon set (outlines with holes) as a kimath polygon set.
 pub fn poly_set(poly: &PolySet) -> ShapePolySet {
     let mut out = ShapePolySet::new();
     for polygon in poly {
@@ -43,8 +42,6 @@ pub fn poly_set(poly: &PolySet) -> ShapePolySet {
     out
 }
 
-/// A file polyline as the parser builds it: points and arcs appended to a chain that is already closed, so a closing
-/// point equal to the first one stays.
 fn parsed_chain(chain: &LineChain) -> ShapeLineChain {
     let mut out = ShapeLineChain::new();
     out.set_closed(chain.closed);
@@ -81,21 +78,15 @@ fn glyph_poly_set(glyph: &crate::font::OutlineGlyph) -> ShapePolySet {
     out
 }
 
-/// The draw font of `EDA_TEXT::GetDrawFont`, with the stroke font as the render settings' default.
 pub fn draw_font(text: &EdaText) -> Font {
     get_font(&text.font_name, text.bold, text.italic, &[])
 }
 
-/// A glyph as `CALLBACK_GAL::DrawGlyph` hands it on: an outline glyph to the polygon callback, a stroke glyph to the
-/// stroke callback one segment at a time.
 enum DrawnGlyph {
     Outline(ShapePolySet),
     Stroke(Vec<(V2, V2)>),
 }
 
-/// The glyphs that `CALLBACK_GAL::DrawGlyphs` draws for an outline-font text, in order, from `GetLinesAsGlyphs`.
-/// The render cache of the file is never used: KiCad's parser clears it with `SetVisible( true )` on a board text and
-/// with `SetTextAngle` on a footprint text or field.
 fn outline_glyphs(text: &EdaText, font: &Font, shown: &str, rotation: EdaAngle) -> Vec<DrawnGlyph> {
     font.get_lines_as_glyphs(shown, text.pos, &attributes(text, rotation), &Metrics::DEFAULT)
         .iter()
@@ -106,7 +97,6 @@ fn outline_glyphs(text: &EdaText, font: &Font, shown: &str, rotation: EdaAngle) 
         .collect()
 }
 
-/// The text shape that `PCB_TEXT::TransformTextToPolySet` draws through `CALLBACK_GAL`, before `Simplify`.
 pub fn rendered_text_shape(eda: &EdaText, shown: &str, rotation: EdaAngle, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
     let font = draw_font(eda);
     let pen_width = eda.effective_pen_width();
@@ -144,7 +134,6 @@ pub fn rendered_text_shape(eda: &EdaText, shown: &str, rotation: EdaAngle, max_e
     text_shape
 }
 
-/// `PCB_TEXT::TransformTextToPolySet` with no clearance.
 pub fn text_to_poly_set(text: &Text, shown: &str, rotation: EdaAngle, clearance: i32, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
     let eda = &text.base;
     let pen_width = eda.effective_pen_width();
@@ -163,7 +152,6 @@ pub fn text_to_poly_set(text: &Text, shown: &str, rotation: EdaAngle, clearance:
     text_shape
 }
 
-/// `PCB_TEXT::buildBoundingHull`.
 fn bounding_hull(text_shape: &ShapePolySet, clearance: i32, rotation: EdaAngle, draw_pos: V2) -> ShapePolySet {
     let mut poly = text_shape.clone();
     poly.rotate(geom_angle(-rotation), draw_pos);
@@ -177,7 +165,6 @@ fn bounding_hull(text_shape: &ShapePolySet, clearance: i32, rotation: EdaAngle, 
 }
 
 impl BrdItemsPlotter<'_> {
-    /// `PlotFootprintTextItems`.
     pub fn plot_footprint_text_items(&mut self, footprint: usize) {
         if !self.opts.plot_fp_text {
             return;
@@ -234,7 +221,6 @@ impl BrdItemsPlotter<'_> {
         }
     }
 
-    /// `PlotText` for a `PCB_TEXT` (a board text, a footprint text or field, or a dimension text).
     pub fn plot_text(&mut self, text: &Text, footprint: Option<usize>, layer: PcbLayerId, is_knockout: bool, strikeout: bool) {
         let board = self.board;
         let shown = shown_text(board, footprint.map(|i| &board.footprints[i]), text, 0);
@@ -242,7 +228,6 @@ impl BrdItemsPlotter<'_> {
         self.plot_shown_text(text, None, &shown, rotation, layer, is_knockout, strikeout);
     }
 
-    /// `PlotText` after `GetShownText` and `GetDrawRotation`, which differ between a `PCB_TEXT` and a `PCB_TEXTBOX`.
     #[allow(clippy::too_many_arguments)]
     pub fn plot_shown_text(
         &mut self,

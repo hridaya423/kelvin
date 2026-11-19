@@ -32,7 +32,6 @@ impl Draft {
         json!({ "text": self.edit.text })
     }
 
-    /// `OnCompile`: the messages of the parser for the text in the editor.
     pub fn compile(&mut self, engine: &Engine) {
         let Ok(result) = engine.query("custom_rules.check", &json!({ "text": self.edit.text })) else { return };
         self.messages = result["messages"]

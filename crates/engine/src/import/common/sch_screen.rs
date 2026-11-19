@@ -15,8 +15,6 @@ use crate::sch::screen::{PageType, SchItem, Screen};
 use crate::sch::symbol::Symbol;
 use crate::sch::wires::{buses_and_wires, needed_junctions};
 
-/// The `SCH_SYMBOL` constructor from a library symbol at the origin, on `sheet_path`, with
-/// `UpdateFields( aSheet, true, false, false, true, true )`.
 pub fn new_symbol(lib: &LibSymbol, lib_id: LibId, sheet_path: &KiidPath, unit: i32) -> Symbol {
     let mut symbol = Symbol::new();
     symbol.lib_id = lib_id;
@@ -62,8 +60,6 @@ pub fn new_symbol(lib: &LibSymbol, lib_id: LibId, sheet_path: &KiidPath, unit: i
     symbol
 }
 
-/// `SCH_SCREEN::Append( symbol )`: the library symbol joins the screen's cache, under a new name when a different
-/// symbol has its name.
 pub fn append_symbol(screen: &mut Screen, mut symbol: Symbol, mut lib: LibSymbol) {
     lib.sort_items();
     let name = symbol.sch_symbol_library_name();
@@ -107,8 +103,6 @@ pub fn append_symbol(screen: &mut Screen, mut symbol: Symbol, mut lib: LibSymbol
     screen.items.push(SchItem::Symbol(symbol));
 }
 
-/// `SCHEMATIC::FixupJunctionsAfterImport` on one screen: a junction at each point that needs one, and each wire or bus
-/// through the point is broken there (`NonGroupAware_BreakAt`). Returns the number of junctions added.
 pub fn fixup_junctions_after_import(screen: &mut Screen) -> usize {
     let all: Vec<&SchItem> = screen.items.iter().collect();
     let points = needed_junctions(&screen.items, &screen.lib_symbols, &all);
@@ -126,8 +120,6 @@ pub fn fixup_junctions_after_import(screen: &mut Screen) -> usize {
     points.len()
 }
 
-/// `PAGE_INFO::SetWidthMils` and `SetHeightMils` with sizes in internal units on the default A4 page. Returns the
-/// page size in mils, as `GetSizeIU` reads it.
 pub fn set_page_size(screen: &mut Screen, width: i64, height: i64) -> (f64, f64) {
     let iu_to_mils = |iu: i64| {
         let mils = iu as i32 as f64 / IU_PER_MILS;

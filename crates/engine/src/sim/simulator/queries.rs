@@ -39,7 +39,6 @@ pub const TRACE_ARGS: [ArgDef; 4] = [
     ArgDef::new("signal", ArgKind::Text, "A signal as sim.signals names it, such as 'V(/out)' or 'V(/out) (gain)'.").required(),
 ];
 
-/// The schematic that the engine holds, with the fix-ups of `LoadSchematic` applied to a copy.
 fn loaded_schematic(engine: &Engine) -> Result<LoadedSchematic, CommandError> {
     let design = engine.design();
     let schematic = design.schematic.as_ref().ok_or_else(|| CommandError::Refused("the project has no schematic".to_string()))?;

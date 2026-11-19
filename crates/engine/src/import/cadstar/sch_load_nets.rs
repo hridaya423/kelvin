@@ -26,7 +26,6 @@ use super::sch_load_symbols::{field_index, get_component_orientation, set_label_
 use super::sch_loader_symdef::{spin_style_of, TextKind, ARC_ACCURACY};
 use super::sch_schematic::NetSch;
 
-/// `SMALL_LABEL_SIZE`: the size of a label that keeps a bus terminal connected when the design has none.
 const SMALL_LABEL_SIZE: i32 = (IU_PER_MM * 0.4 + 0.5) as i32;
 
 fn missing_key() -> IoError {
@@ -34,7 +33,6 @@ fn missing_key() -> IoError {
 }
 
 impl SchLoad<'_> {
-    /// `loadBusses`: each bus is a bus alias with a label `{name}` and a bus line through its vertices.
     pub(super) fn load_busses(&mut self) -> Result<()> {
         let buses: Vec<_> = self.l.a.schematic.buses.values().cloned().collect();
         for bus in buses {
@@ -85,8 +83,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// `loadNets`: the net names of power symbols, global labels and sheet pins, then labels, bus entries, wires and
-    /// junctions.
     pub(super) fn load_nets(&mut self) -> Result<()> {
         let nets: Vec<NetSch> = self.l.a.schematic.nets.values().cloned().collect();
         for net in nets {
@@ -207,9 +203,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// One connection of `loadNets`: the wires of its path, which always reaches the connection points of its ends.
-    /// A sheet pin moves to where the path crosses the sheet's edge, and the labels and sheet pins at the ends take the
-    /// direction of the end wires.
     fn load_connection(&mut self, net: &NetSch, conn: &super::sch_schematic::ConnectionSch, netlabels: &BTreeMap<String, ItemRef>) -> Result<()> {
         if conn.layer_id == "NO_SHEET" {
             return Ok(());
@@ -289,7 +282,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// The `fixNetLabelsAndSheetPins` lambda of `loadNets`.
     fn fix_net_labels_and_sheet_pins(&mut self, net: &NetSch, wire_angle: EdaAngle, net_ele_id: &str, netlabels: &BTreeMap<String, ItemRef>) -> Result<()> {
         let spin = spin_style_of(wire_angle);
         if let Some(&at) = netlabels.get(net_ele_id) {
@@ -301,7 +293,6 @@ impl SchLoad<'_> {
         Ok(())
     }
 
-    /// The `getHierarchicalLabel` lambda of `loadNets`: the sheet pin or hierarchical label of a block terminal.
     fn get_hierarchical_label(&self, net: &NetSch, node: &str) -> Result<Option<PinRef>> {
         if !node.contains("BLKT") {
             return Ok(None);
@@ -310,8 +301,6 @@ impl SchLoad<'_> {
         Ok(self.sheet_pin_map.get(&(block_term.block_id.clone(), block_term.terminal_id)).copied())
     }
 
-    /// `getLocationOfNetElement`: the design point of a junction, symbol pin, bus terminal, block terminal or dangler.
-    /// An unknown element is reported and gives `UNDEFINED_VALUE`.
     pub(super) fn get_location_of_net_element(&mut self, net: &NetSch, net_element_id: &str) -> Result<V2> {
         let undefined = V2::new(UNDEFINED_VALUE as i32, UNDEFINED_VALUE as i32);
         let unknown = |this: &mut Self| {
@@ -367,7 +356,6 @@ impl SchLoad<'_> {
         unknown(self)
     }
 
-    /// `applyTextSettings` on field `index` of a placed symbol, whose model holds the drawn position.
     fn apply_symbol_field_text_settings(&mut self, at: ItemRef, index: usize, location: &AttributeLocation) {
         let SchItem::Symbol(symbol) = &mut self.screens[at.screen].screen.items[at.item] else { unreachable!("the item is a symbol") };
         let mut text = symbol.fields[index].text.clone();
@@ -388,7 +376,6 @@ impl SchLoad<'_> {
         label
     }
 
-    /// The text of a sheet pin or hierarchical label.
     fn pin_text_mut(&mut self, pin: PinRef) -> &mut crate::sch::common::EdaText {
         match pin {
             PinRef::SheetPin { sheet, pin } => {
@@ -400,12 +387,10 @@ impl SchLoad<'_> {
     }
 }
 
-/// `getNetName`: the net's name, or `$` and its signal number.
 fn get_net_name(net: &NetSch) -> String {
     if net.base.name.is_empty() { format!("${}", net.base.signal_num) } else { net.base.name.clone() }
 }
 
-/// `SPIN_STYLE::MirrorX`: up and down change places.
 fn mirror_x(spin: SpinStyle) -> SpinStyle {
     match spin {
         SpinStyle::Up => SpinStyle::Bottom,
@@ -414,7 +399,6 @@ fn mirror_x(spin: SpinStyle) -> SpinStyle {
     }
 }
 
-/// `SPIN_STYLE::MirrorY`: left and right change places.
 fn mirror_y(spin: SpinStyle) -> SpinStyle {
     match spin {
         SpinStyle::Left => SpinStyle::Right,

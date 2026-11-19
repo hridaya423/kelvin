@@ -36,7 +36,6 @@ use std::fmt;
 
 use compound_file_reader::CfbError;
 
-/// `IO_ERROR` as the Altium readers throw it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AltiumError(pub String);
 
@@ -54,5 +53,4 @@ impl From<CfbError> for AltiumError {
     }
 }
 
-/// The messages that the readers send to `wxLogError`.
 pub type Log = Vec<String>;

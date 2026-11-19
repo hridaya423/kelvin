@@ -162,7 +162,6 @@ fn measure_readout(s: &State) -> Option<El> {
     )
 }
 
-/// The Gerber view's canvas, or the notice that stands for it while no image is loaded.
 pub fn stage(s: &State) -> El {
     let content = if s.gerbers_loading() && s.gerbview.loaded() == 0 {
         notice(s, "gerber-notice", "Reading Gerber files".into(), "The plot and drill files load in the background.".into(), true)

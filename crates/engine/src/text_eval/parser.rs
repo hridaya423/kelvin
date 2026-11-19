@@ -20,8 +20,6 @@ pub struct Doc {
     pub nodes: Vec<Node>,
 }
 
-/// The grammar of text_eval.lemon with its precedence: comparisons, then `+ -`, then `* / %`, then unary `- +`, then
-/// `^` (right-associative). `None` is a syntax error.
 pub fn parse(tokens: &[Token]) -> Option<Doc> {
     let mut parser = Parser { tokens, pos: 0 };
     let mut doc = Doc::default();
@@ -164,7 +162,6 @@ impl<'t> Parser<'t> {
         }
     }
 
-    /// `variable ::= DOLLAR_OPEN IDENTIFIER CLOSE_BRACE`, after the `DOLLAR_OPEN`.
     fn variable(&mut self) -> Option<Node> {
         let Token::Identifier(name) = self.next() else { return None };
         self.expect(&Token::CloseBrace)?;

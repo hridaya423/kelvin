@@ -4,8 +4,6 @@ use crate::font::{Angle, Glyph, HAlign, Metrics, TextAttributes, TextItem, VAlig
 use crate::geom::V2;
 use crate::project::drawing_sheet::{Color, HAlign as DsHAlign, VAlign as DsVAlign};
 
-/// The data item that a draw item came from: its index in `DrawingSheet::items` and its index
-/// in the repeat run (`DS_DRAW_ITEM_BASE::GetPeer` and `GetIndexInPeer`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Peer {
     pub item: usize,
@@ -28,7 +26,6 @@ pub struct DrawRect {
     pub pen_width: i32,
 }
 
-/// Outlines without holes, in internal units.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawPolygons {
     pub peer: Peer,
@@ -54,7 +51,6 @@ pub struct DrawText {
     pub multiline: bool,
 }
 
-/// The image stays in the `DsBitmap` that `peer` names. `position` is the centre of the image.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawBitmap {
     pub peer: Peer,
@@ -87,7 +83,6 @@ impl DrawItem {
 }
 
 impl DrawText {
-    /// The `EDA_TEXT` that `DS_DRAW_ITEM_TEXT` is, with the text unescaped as `GetShownText` does.
     pub fn text_item(&self) -> TextItem {
         TextItem {
             shown_text: unescape_string(&self.text),
@@ -115,12 +110,10 @@ impl DrawText {
         }
     }
 
-    /// The pen width that `PlotDrawingSheet` gives the plotter.
     pub fn plot_pen_width(&self, default_pen_width: i32) -> i32 {
         self.text_item().effective_pen_width(0).max(default_pen_width)
     }
 
-    /// The glyphs that `PlotDrawingSheet` plots for this text.
     pub fn plot_glyphs(&self, default_pen_width: i32) -> Vec<Glyph> {
         let mut item = self.text_item();
         item.attributes.stroke_width = self.plot_pen_width(default_pen_width);

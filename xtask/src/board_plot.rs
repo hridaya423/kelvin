@@ -122,7 +122,6 @@ fn run_oracle(board: &Board, case: &Case) -> PathBuf {
     out
 }
 
-/// A PDF as the dump of its objects, a PostScript file without its creation date, other files as they are.
 fn comparable(name: &str, bytes: Vec<u8>) -> Vec<u8> {
     if name.ends_with(".pdf") {
         crate::plot::pdf_text(&bytes).into_bytes()
@@ -141,7 +140,6 @@ struct Tally {
     kicad_failed: usize,
 }
 
-/// `cargo xtask board-plot-compare [filter] [--format gerbers|svg|pdf|dxf|ps]`.
 pub fn compare(args: &[&str]) -> ExitCode {
     let mut filter = None;
     let mut format = None;

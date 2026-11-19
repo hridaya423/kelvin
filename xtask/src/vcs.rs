@@ -36,8 +36,6 @@ const CASES: &[Case] = &[
     ("history-size-limit", history_size_limit),
 ];
 
-/// Runs the scripted repository cases. Each case builds repositories with the `git` program, runs a function of the
-/// engine on one and the plain `git` command on a twin (or reads the answer of `git`), and compares the two states.
 pub fn gate() -> ExitCode {
     let root = PathBuf::from(env::var("TMP").unwrap_or_else(|_| "D:/kelvin/tmp".to_string())).join("vcs-gate");
     let (mut passed, mut failed) = (0, Vec::new());
@@ -130,8 +128,6 @@ fn path_text(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-/// The state that a command leaves: the symbolic HEAD, the hash of its tree, the index with modes and stages, the
-/// status, and every file of the working directory.
 fn state(dir: &Path) -> Result<String, String> {
     let mut text = String::new();
     for args in [&["symbolic-ref", "-q", "HEAD"][..], &["rev-parse", "HEAD^{tree}"], &["ls-files", "-s"], &["status", "--porcelain"]] {
@@ -350,7 +346,6 @@ fn revert(dir: &Path) -> Result<(), String> {
     expect("the state after a revert", states.remove(0), states.remove(0))
 }
 
-/// A bare origin with one commit, a working copy of it (`work`), and a second copy that pushes (`other`).
 fn world(dir: &Path) -> Result<(PathBuf, PathBuf, PathBuf), String> {
     let (origin, work, other) = (dir.join("origin.git"), dir.join("work"), dir.join("other"));
     fs::create_dir_all(dir).map_err(|error| error.to_string())?;
@@ -399,7 +394,6 @@ fn pull_up_to_date(dir: &Path) -> Result<(), String> {
     expect("HEAD after a pull without news", head(&work)?, before)
 }
 
-/// Two worlds that get the same pushes, so that a pull by the engine in one and by `git` in the other can be compared.
 fn twins(dir: &Path, local: impl Fn(&Path) -> Result<(), String>, remote: impl Fn(&Path) -> Result<(), String>) -> Result<(PathBuf, PathBuf), String> {
     let mut works = Vec::new();
     for side in ["engine", "git"] {

@@ -37,7 +37,6 @@ pub fn accessor(class: &str, name: &str) -> Option<Accessor> {
     }
 }
 
-/// `BOARD_ITEM::GetPosition`.
 pub fn position(item: &ItemRef) -> Option<V2> {
     Some(match item {
         ItemRef::Footprint(f) => f.pos,
@@ -135,7 +134,6 @@ pub fn layer(item: &ItemRef) -> Option<PcbLayerId> {
     })
 }
 
-/// The `SetLayer` of each class; a footprint changes layer by `SetLayerAndFlip`, which flips every child.
 fn set_layer(item: &mut ItemMut, layer: PcbLayerId) -> Done {
     match item {
         ItemMut::Footprint(f) if f.layer != layer => return unported(FLIP),
@@ -197,7 +195,6 @@ fn locked(item: &ItemRef) -> Option<bool> {
     })
 }
 
-/// `BOARD_ITEM::IsLocked`: a locked parent group locks the item, and the footprint editor's board never locks. A footprint answers its own flag.
 fn is_locked(cx: &Cx, item: &ItemRef) -> Option<bool> {
     let flag = locked(item)?;
     Some(match item {
@@ -294,7 +291,6 @@ fn net_of(item: &ItemRef) -> Option<i32> {
     })
 }
 
-/// `IsOnCopperLayer` of the items that carry a net.
 fn is_on_copper(item: &ItemMut) -> bool {
     match item {
         ItemMut::PcbShape(s) => s.layer.is_copper(),
@@ -494,7 +490,6 @@ fn pcb_text(name: &str) -> Option<Accessor> {
     }
 }
 
-/// `PCB_SHAPE::SetIsProxyItem` without the entered pad.
 fn set_is_proxy_item(shape: &mut crate::pcb::shape::EdaShape, proxy: bool) {
     if proxy && !shape.proxy_item {
         shape.stroke.width = if shape.shape == crate::pcb::shape::ShapeType::Segment { mm_to_iu(0.5) } else { 1 };
@@ -609,7 +604,6 @@ fn via_mut<'a>(item: &'a mut ItemMut) -> &'a mut Via {
     }
 }
 
-/// `TENTING_MODE`, `COVERING_MODE` and `PLUGGING_MODE`: unset is from the board stackup, then the first mode, then the second.
 fn mode_of(value: Option<bool>) -> i32 {
     match value {
         None => 0,

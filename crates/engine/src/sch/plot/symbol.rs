@@ -21,7 +21,6 @@ use super::shape::{Frame, dim, plot_shape};
 use super::text::{plot_lib_text, plot_lib_text_box};
 use super::{DEFAULT_LINE_WIDTH_MILS, MILS, PlotContext};
 
-/// What `SCH_SYMBOL::Plot` copies from the symbol into its temporary library symbol.
 pub struct LibPlot<'a> {
     pub lib: &'a LibSymbol,
     pub unit: i32,
@@ -29,12 +28,9 @@ pub struct LibPlot<'a> {
     pub transform: Transform,
     pub offset: V2,
     pub dimmed: bool,
-    /// The symbol, for pin names and for text variables in body text. `None` for a library export.
     pub symbol: Option<&'a Symbol>,
 }
 
-/// The name, type and shape of a library pin as the symbol's pin overrides them (`SCH_PIN::GetShownName`,
-/// `GetType`, `GetShape`).
 fn plot_pin_for<'a>(pin: &'a Pin, symbol: Option<&Symbol>) -> PlotPin<'a> {
     let mut out = PlotPin { pin, name: pin.name.clone(), kind: pin.kind, shape: pin.shape };
     if let Some(symbol_pin) = symbol.and_then(|symbol| symbol.pins.iter().find(|p| p.number == pin.number))
@@ -56,7 +52,6 @@ fn item_selected(item: &LibItem, unit: i32, body_style: i32) -> bool {
     !(unit != 0 && item.unit() != 0 && item.unit() != unit) && !(body_style != 0 && item.body_style() != 0 && item.body_style() != body_style)
 }
 
-/// `LIB_SYMBOL::Plot`.
 pub fn plot_lib_symbol(plotter: &mut dyn Plotter, plot: &LibPlot, background: bool, ctx: &PlotContext) {
     let mut color = ctx.render.layer_color(LAYER_DEVICE);
     if plot.dimmed {
@@ -89,7 +84,6 @@ pub fn plot_lib_symbol(plotter: &mut dyn Plotter, plot: &LibPlot, background: bo
     }
 }
 
-/// `SCH_SYMBOL::Plot`.
 pub fn plot_symbol(plotter: &mut dyn Plotter, symbol: &Symbol, background: bool, ctx: &PlotContext) {
     if background {
         return;
@@ -136,7 +130,6 @@ pub fn plot_symbol(plotter: &mut dyn Plotter, symbol: &Symbol, background: bool,
     }
 }
 
-/// The second plot of an overlapping symbol's fields and pins in `SCH_SCREEN::Plot`.
 pub fn plot_overlapping_symbol(plotter: &mut dyn Plotter, symbol: &Symbol, ctx: &PlotContext) {
     let lib = ctx.lib_symbol(symbol);
     plotter.set_current_line_width(super::effective_pen_width(0, ctx.render), None);
@@ -160,8 +153,6 @@ pub fn plot_overlapping_symbol(plotter: &mut dyn Plotter, symbol: &Symbol, ctx: 
     }
 }
 
-/// The icon that `SCH_SYMBOL::Plot` and `SCH_SCREEN::Plot` draw after the visible value field of a symbol for which
-/// `IsSymbolLikePowerLocalLabel` holds: a local power symbol with one pin, of type power input.
 fn plot_local_power_icon_after(plotter: &mut dyn Plotter, field: &Field, symbol: &Symbol, lib: &LibSymbol, ctx: &PlotContext) {
     if field.id != FieldId::Value || !field.text.visible || lib.power != PowerKind::Local {
         return;
@@ -184,8 +175,6 @@ fn plot_local_power_icon_after(plotter: &mut dyn Plotter, field: &Field, symbol:
     }
 }
 
-/// `plotLocalPowerIcon` over the shapes of `SCH_SYMBOL::BuildLocalPowerIconShape`. The shapes store `VECTOR2I`, which
-/// truncates the `VECTOR2D` points.
 fn plot_local_power_icon(plotter: &mut dyn Plotter, pos: V2D, size: f64, rotate: bool) {
     let line_width = (size / 10.0) as i32;
     let x_right = size / 1.6180339887;
@@ -215,8 +204,6 @@ fn plot_local_power_icon(plotter: &mut dyn Plotter, pos: V2D, size: f64, rotate:
     plotter.circle(place(center), radius * 2, FillT::FilledShape, line_width);
 }
 
-/// `SCH_SYMBOL::PlotDNP`: a cross over the body, widened toward the pin ends. A symbol without a library symbol has
-/// the dummy body.
 fn plot_dnp(plotter: &mut dyn Plotter, symbol: &Symbol, lib: Option<&LibSymbol>, ctx: &PlotContext) {
     let unit = ctx.symbol_unit(symbol);
     let bbox = symbol_body_bbox(symbol, lib, unit, false, ctx);
@@ -224,7 +211,6 @@ fn plot_dnp(plotter: &mut dyn Plotter, symbol: &Symbol, lib: Option<&LibSymbol>,
     plot_dnp_cross(plotter, bbox, &pins, ctx);
 }
 
-/// The DNP cross of `SCH_SYMBOL::PlotDNP` and `SCH_SHEET::Plot` over `bbox`, widened toward the edges of `pins`.
 pub(super) fn plot_dnp_cross(plotter: &mut dyn Plotter, mut bbox: Box2I, pins: &Box2I, ctx: &PlotContext) {
     let mut margin_x = (bbox.x() - pins.x()).max(pins.end().x - bbox.end().x) as f64;
     let mut margin_y = (bbox.y() - pins.y()).max(pins.end().y - bbox.end().y) as f64;

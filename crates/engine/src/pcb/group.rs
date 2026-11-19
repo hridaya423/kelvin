@@ -12,7 +12,6 @@ use super::out::{quote, Out};
 use super::parser::Parser;
 use super::sort::stable_sort_by_less;
 
-/// A group. Before `resolve_groups`, `members` holds the uuids the file lists; after it, the items that joined.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
     pub name: String,
@@ -23,7 +22,6 @@ pub struct Group {
 }
 
 impl Group {
-    /// `PCB_GROUP::GetLayerSet`: the union of the members' layer sets.
     pub fn layer_set(&self, items: &HashMap<Kiid, Lset>, groups: &HashMap<Kiid, &Group>, depth: usize) -> Lset {
         let mut layers = Lset::EMPTY;
         for member in &self.members {
@@ -38,9 +36,6 @@ impl Group {
 }
 
 impl super::board::Board {
-    /// The items for which the parent-group part of `BOARD_ITEM::IsLocked` holds: every member, at any depth, of a
-    /// locked group or tuning pattern of the board or of a footprint. KiCad's writer prints `IsLocked()`, so it
-    /// saves these items locked.
     pub fn group_locked_items(&self) -> HashSet<Kiid> {
         let owners = self.groups.iter().map(|group| (group.uuid, group.locked, &group.members));
         let owners = owners.chain(self.generators.iter().map(|generator| (generator.uuid, generator.locked, &generator.members)));
@@ -62,8 +57,6 @@ impl super::board::Board {
     }
 }
 
-/// `resolveGroups` for the groups and generators of one owner, groups first. `scope` holds the uuids of the owner's
-/// other items. An item joins one group: a later group takes it from an earlier one, as `EDA_GROUP::AddItem` does.
 pub fn resolve_groups(groups: &mut [Group], generators: &mut [Generator], scope: &HashSet<Kiid>) {
     let mut entries: Vec<(Kiid, &mut Vec<Kiid>)> = groups
         .iter_mut()
@@ -100,7 +93,6 @@ pub fn resolve_groups(groups: &mut [Group], generators: &mut [Generator], scope:
 }
 
 impl Parser<'_> {
-    /// `parseGROUP`: the current token is `group`.
     pub fn parse_group(&mut self) -> Result<Group> {
         let mut group = Group { name: String::new(), uuid: Kiid::random(), locked: false, lib_id: None, members: Vec::new() };
         let mut tok = self.next()?;
@@ -154,7 +146,6 @@ impl Parser<'_> {
     }
 }
 
-/// `BOARD_ITEM::ptr_cmp` for groups. Equal keys keep file order, where KiCad compares pointers.
 fn ptr_cmp_groups(a: &(&Group, Lset), b: &(&Group, Lset)) -> bool {
     if a.1 != b.1 {
         return a.1.seq() < b.1.seq();
@@ -163,7 +154,6 @@ fn ptr_cmp_groups(a: &(&Group, Lset), b: &(&Group, Lset)) -> bool {
 }
 
 impl Out<'_> {
-    /// Writes an owner's groups in `ptr_cmp` order. `items` gives the layer sets of the owner's other items.
     pub fn format_groups(&mut self, groups: &[Group], items: &HashMap<Kiid, Lset>) {
         let by_uuid: HashMap<Kiid, &Group> = groups.iter().map(|group| (group.uuid, group)).collect();
         let mut sorted: Vec<(&Group, Lset)> = groups.iter().map(|group| (group, group.layer_set(items, &by_uuid, 0))).collect();
@@ -173,7 +163,6 @@ impl Out<'_> {
         }
     }
 
-    /// `format( const PCB_GROUP* )`. A group with no members is not written.
     fn format_group(&mut self, group: &Group) {
         if group.members.is_empty() {
             return;

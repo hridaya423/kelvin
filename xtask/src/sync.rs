@@ -21,22 +21,16 @@ fn reports(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// The kinds of report rows whose changes `DRC_TEST_PROVIDER_SCHEMATIC_PARITY` does not check: it compares
-/// references, values, footprint links, the DNP and BOM attributes, the fields and the pad nets, and nothing else.
-/// An added net, or a removed unused one, changes no pad. Each kind here was seen on a corpus board without parity violations.
 const UNCHECKED: [&str; 7] =
     ["update_sheetname", "update_sheetfile", "update_units", "exclude_from_pos_files", "blank", "add_net", "remove_net"];
 
 enum Outcome {
     NoOp,
-    /// Changes of kinds that the parity test does not check, with the count of each kind.
     Unchecked(BTreeMap<String, usize>),
     Changed(String),
     Failed(String),
 }
 
-/// The fields that the parity test compares, with a blank datasheet left out: the test reads `~` and an empty text
-/// as equal (`isBlank`), while `BOARD_NETLIST_UPDATER::updateFootprintParameters` writes the symbol's text.
 fn compared_fields(board: &Board, uuid: &str) -> Option<BTreeMap<String, String>> {
     let footprint = board.footprints.iter().find(|footprint| footprint.uuid.to_string() == uuid)?;
     Some(
@@ -50,7 +44,6 @@ fn compared_fields(board: &Board, uuid: &str) -> Option<BTreeMap<String, String>
     )
 }
 
-/// `board.update_from_schematic` with the dialog's defaults on the project of `board`, which the engine only reads.
 fn update(board: &Path) -> Outcome {
     let mut engine = match Engine::open(board) {
         Ok(engine) => engine,
@@ -95,9 +88,6 @@ fn update(board: &Path) -> Outcome {
     Outcome::Unchecked(kinds)
 }
 
-/// The no-op part of `docs/briefs/sync.md`'s gate: every corpus project with a schematic and a board, whose report
-/// from `kicad-cli pcb drc --schematic-parity` (the store under `KELVIN_ORACLE/drc`) holds no parity violation, must
-/// come out of Update PCB from Schematic without a change that the parity test checks.
 pub fn compare(args: &[&str]) -> ExitCode {
     let filter = args.first().copied();
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");

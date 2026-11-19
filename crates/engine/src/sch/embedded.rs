@@ -19,12 +19,10 @@ pub enum EmbeddedFileType {
 pub struct EmbeddedFile {
     pub name: String,
     pub kind: EmbeddedFileType,
-    /// The zstd-compressed, base64-encoded content as the file stores it.
     pub compressed_encoded_data: String,
     pub data_hash: String,
 }
 
-/// Keyed by file name, as KiCad's `std::map` keeps them.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EmbeddedFiles(pub BTreeMap<String, EmbeddedFile>);
 

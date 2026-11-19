@@ -6,7 +6,6 @@ use super::PcadError;
 const ACCEL_ASCII_KEYWORD: &[u8] = b"ACCEL_ASCII";
 pub const ROOT_NAME: &str = "www.lura.sk";
 
-/// A `wxXmlNode`: an element, or the text node that holds an element's content.
 pub struct XNode {
     pub name: String,
     pub text: Option<String>,
@@ -17,7 +16,6 @@ pub struct XNode {
     next: Option<usize>,
 }
 
-/// The tree that `LoadInputFile` builds, with node indices in place of `XNODE*`.
 pub struct XDoc {
     nodes: Vec<XNode>,
     pub root: usize,
@@ -32,7 +30,6 @@ enum Tok {
     Other,
 }
 
-/// `DSNLEXER` over the lines of a file, as `FILE_LINE_READER` gives them.
 struct Lexer<'a> {
     rest: &'a [u8],
     line: &'a [u8],
@@ -179,7 +176,6 @@ const CP1251_HIGH: [u16; 64] = [
     0x0458, 0x0405, 0x0455, 0x0457,
 ];
 
-/// `wxString( aText, wxCSConv( "windows-1251" ) )`: the text ends at its first NUL.
 fn from_cp1251(text: &[u8]) -> String {
     text.iter()
         .take_while(|&&b| b != 0)
@@ -221,7 +217,6 @@ impl XDoc {
         self.nodes[node].next
     }
 
-    /// `wxXmlNode::GetAttribute( "Name", &value )`: `value` keeps its text when the node has no name attribute.
     pub fn attribute(&self, node: usize, value: &mut String) -> bool {
         match &self.nodes[node].attribute {
             Some(name) => {
@@ -232,7 +227,6 @@ impl XDoc {
         }
     }
 
-    /// `wxXmlNode::GetNodeContent`: the content of the first text child.
     pub fn content(&self, node: usize) -> String {
         let mut child = self.children(node);
         while let Some(at) = child {
@@ -244,7 +238,6 @@ impl XDoc {
         String::new()
     }
 
-    /// `FindNode`: the first child whose name equals `tag`, ignoring case.
     pub fn find(&self, node: usize, tag: &str) -> Option<usize> {
         let mut child = self.children(node);
         while let Some(at) = child {
@@ -256,7 +249,6 @@ impl XDoc {
         None
     }
 
-    /// The node named `www.lura.sk` above `node`, or `None` when the walk leaves the tree.
     pub fn top(&self, node: usize) -> Option<usize> {
         let mut at = Some(node);
         while let Some(index) = at {
@@ -268,8 +260,6 @@ impl XDoc {
         None
     }
 
-    /// `LoadInputFile`: the DSN tokens of a P-CAD ASCII file as a tree. A string token adds to the name attribute of the
-    /// open node; any other text adds to the content of the last node created, which need not be the open one.
     pub fn load(bytes: &[u8]) -> Result<XDoc, PcadError> {
         if !bytes.starts_with(ACCEL_ASCII_KEYWORD) {
             return Err(PcadError("Unknown file type".into()));

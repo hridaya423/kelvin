@@ -20,7 +20,6 @@ fn factor(differ: bool) -> f64 {
     if differ { 0.9 } else { 1.0 }
 }
 
-/// `alg::longest_common_subset`: the length of the longest run that both sequences hold.
 fn longest_common_subset<T: PartialEq>(a: &[T], b: &[T]) -> usize {
     let mut table = vec![vec![0usize; b.len() + 1]; a.len() + 1];
     let mut longest = 0;
@@ -35,7 +34,6 @@ fn longest_common_subset<T: PartialEq>(a: &[T], b: &[T]) -> usize {
     longest
 }
 
-/// Each point as the step from the one before it, from the origin for the first.
 fn steps(points: impl Iterator<Item = V2>) -> Vec<V2> {
     let mut last = V2::default();
     points
@@ -92,7 +90,6 @@ fn padstack_similarity(a: &Padstack, b: &Padstack) -> f64 {
     similarity
 }
 
-/// `PAD::Similarity`. Both pads are in footprints of one identifier, as `ExchangeFootprint` compares them.
 pub(super) fn pad_similarity(a: &Pad, b: &Pad) -> f64 {
     let mut similarity = 1.0;
     similarity *= factor(a.pos != b.pos);
@@ -100,7 +97,6 @@ pub(super) fn pad_similarity(a: &Pad, b: &Pad) -> f64 {
     similarity * padstack_similarity(&a.padstack, &b.padstack)
 }
 
-/// `EDA_SHAPE::Similarity`, with the Bezier points of both shapes at the board's maximum error.
 fn eda_shape_similarity(a: &EdaShape, b: &EdaShape, max_error: i32) -> f64 {
     if a.shape != b.shape {
         return 0.0;
@@ -122,8 +118,6 @@ fn eda_shape_similarity(a: &EdaShape, b: &EdaShape, max_error: i32) -> f64 {
     similarity * sequence_similarity(&steps(poly_set_vertices(&a.poly)), &steps(poly_set_vertices(&b.poly)))
 }
 
-/// `PCB_SHAPE::Similarity`. The flags, the forced visibility and the knockout of a shape in a footprint are the
-/// same in both.
 fn shape_similarity(a: &Shape, b: &Shape, max_error: i32) -> f64 {
     let mut similarity = 1.0;
     similarity *= factor(a.layer != b.layer);
@@ -134,7 +128,6 @@ fn shape_similarity(a: &Shape, b: &Shape, max_error: i32) -> f64 {
     similarity * eda_shape_similarity(&a.base, &b.base, max_error)
 }
 
-/// `TEXT_ATTRIBUTES::operator==`. The board file stores neither the colour nor the underline.
 fn same_attributes(a: &EdaText, b: &EdaText) -> bool {
     a.font_name == b.font_name
         && a.size == b.size
@@ -150,7 +143,6 @@ fn same_attributes(a: &EdaText, b: &EdaText) -> bool {
         && a.keep_upright == b.keep_upright
 }
 
-/// `EDA_TEXT::Levenshtein`: 0 when either text is empty.
 fn levenshtein(a: &str, b: &str) -> f64 {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let (m, n) = (a.len(), b.len());
@@ -176,17 +168,14 @@ fn levenshtein(a: &str, b: &str) -> f64 {
     1.0 - distance[m][n] as f64 / m.max(n) as f64
 }
 
-/// `EDA_TEXT::Similarity`.
 fn eda_text_similarity(a: &EdaText, b: &EdaText) -> f64 {
     factor(!same_attributes(a, b)) * factor(a.pos != b.pos) * levenshtein(&a.text, &b.text)
 }
 
-/// `PCB_FIELD::IsMandatory`: the reference, the value, the datasheet and the description.
 pub(super) fn is_mandatory(field: &Field) -> bool {
     matches!(field.id, FieldId::Reference | FieldId::Value | FieldId::Datasheet | FieldId::Description)
 }
 
-/// `PCB_FIELD::Similarity`.
 pub(super) fn field_similarity(a: &Field, b: &Field) -> f64 {
     if a.text.uuid == b.text.uuid {
         return 1.0;
@@ -200,7 +189,6 @@ pub(super) fn field_similarity(a: &Field, b: &Field) -> f64 {
     eda_text_similarity(&a.text.base, &b.text.base)
 }
 
-/// `PCB_TEXTBOX::Similarity`.
 fn textbox_similarity(a: &TextBox, b: &TextBox) -> f64 {
     let mut similarity = 1.0;
     similarity *= factor(a.border_enabled != b.border_enabled);
@@ -211,8 +199,6 @@ fn textbox_similarity(a: &TextBox, b: &TextBox) -> f64 {
     similarity * eda_text_similarity(&a.text, &b.text)
 }
 
-/// `BOARD_ITEM::Similarity` of two drawings of a footprint. A dimension, a reference image, a table and a barcode
-/// are not ported and match nothing.
 pub(super) fn drawing_similarity(a: &Drawing, b: &Drawing, max_error: i32) -> f64 {
     match (a, b) {
         (Drawing::Shape(a), Drawing::Shape(b)) => shape_similarity(a, b, max_error),
@@ -222,7 +208,6 @@ pub(super) fn drawing_similarity(a: &Drawing, b: &Drawing, max_error: i32) -> f6
     }
 }
 
-/// `ZONE::Similarity`. The teardrop parameters of a zone in a footprint are the same in both.
 pub(super) fn zone_similarity(a: &Zone, b: &Zone) -> f64 {
     if a.is_rule_area != b.is_rule_area {
         return 0.0;
@@ -246,12 +231,10 @@ pub(super) fn zone_similarity(a: &Zone, b: &Zone) -> f64 {
     similarity * sequence_similarity(&corners(a), &corners(b))
 }
 
-/// `PCB_POINT::Similarity`.
 pub(super) fn point_similarity(a: &Point, b: &Point) -> f64 {
     factor(a.pos != b.pos) * factor(a.size != b.size) * factor(a.layer != b.layer)
 }
 
-/// A child of a footprint, as `PCB_GROUP::Similarity` meets its members.
 #[derive(Clone, Copy)]
 enum Child<'a> {
     Pad(&'a Pad),
@@ -287,7 +270,6 @@ fn child_similarity(a: Child, a_fp: &Footprint, b: Child, b_fp: &Footprint, max_
     }
 }
 
-/// `PCB_GROUP::Similarity`: the mean over this group's members of their summed similarity to the other's members.
 pub(super) fn group_similarity(a: &Group, a_fp: &Footprint, b: &Group, b_fp: &Footprint, max_error: i32) -> f64 {
     let mut similarity = 0.0;
     for item in a.members.iter().filter_map(|&id| child(a_fp, id)) {
@@ -298,8 +280,6 @@ pub(super) fn group_similarity(a: &Group, a_fp: &Footprint, b: &Group, b_fp: &Fo
     similarity / a.members.len() as f64
 }
 
-/// `matchItemsBySimilarity`: candidate pairs with a positive score, best first, each item taken once. KiCad breaks
-/// ties by pointer; the items' list order stands in for it.
 pub(super) fn match_by_similarity(existing: usize, new: usize, score: impl Fn(usize, usize) -> f64) -> Vec<(usize, usize)> {
     let mut candidates: Vec<(usize, usize, f64)> = Vec::new();
     for e in 0..existing {

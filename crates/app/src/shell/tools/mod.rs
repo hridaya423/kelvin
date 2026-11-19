@@ -35,32 +35,18 @@ pub use select::{Area, Modifiers, Picked};
 pub use sheet::SheetEditor;
 pub use symbol::SymbolEditor;
 
-/// What a canvas gives the tools. The board and the schematic implement it; an editor that hosts the tools on its
-/// own canvas implements it too, and `editor` returns it while its view shows.
 pub trait Editor {
-    /// The index of the canvas in `State::canvases`.
     fn canvas(&self) -> usize;
-    /// Nanometres per internal unit of the document: 1 for a board, 100 for a schematic or a symbol.
     fn nm_per_iu(&self) -> f64;
-    /// The rows of the editor's selection filter.
     fn filter_rows(&self) -> &'static [Row];
-    /// `selectPoint`'s collector at `at`, within `accuracy` internal units, with the filter and the heuristics.
     fn point(&self, s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked;
-    /// `SelectMultiple`: the items that a box or a lasso takes.
     fn area(&self, s: &State, area: &Area) -> Vec<Kiid>;
-    /// The snap anchors of the items whose boxes meet `lo`..`hi`, among the top-level items for which `keep` holds.
     fn anchors(&self, s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> Vec<Anchor>;
-    /// The origin of the grid.
     fn grid_origin(&self, s: &State) -> V2;
-    /// The selection as a move takes it: `RequestSelection` with the move's filters.
     fn moving(&self, s: &State) -> Moving;
-    /// A point or a vector of the canvas in the document's coordinates, and back: the board view mirrors x while it is
-    /// flipped.
     fn mirror(&self, s: &State, p: V2) -> V2;
 }
 
-/// The items of a move: the top-level ids that the `item.move` command names, the scene handles that the preview
-/// shifts, and the count of locked items left out.
 #[derive(Debug, Default)]
 pub struct Moving {
     pub ids: Vec<Kiid>,
@@ -68,7 +54,6 @@ pub struct Moving {
     pub locked: usize,
 }
 
-/// The editor of the shown view.
 pub fn editor(s: &State) -> &'static dyn Editor {
     match s.ui.view {
         View::Board | View::Board3d | View::Gerber => &BoardEditor(BOARD),
@@ -83,7 +68,6 @@ fn editing(s: &State) -> bool {
     matches!(s.ui.view, View::Board | View::Schematic | View::Footprint | View::Symbol)
 }
 
-/// The tool on top of the selection tool.
 pub enum Active {
     SymbolDraw(symbol_draw::Draw),
     SheetDraw(sheet_draw::Draw),
@@ -97,11 +81,8 @@ pub enum Active {
 pub struct Tools {
     pub active: Option<Active>,
     pub select: select::Select,
-    /// The mode of the router, which the next route starts in.
     router_mode: route::Mode,
-    /// The camera that the overlay was laid out for, so that a pan or zoom lays it out again.
     camera: Option<(usize, [f64; 2], f64)>,
-    /// The selection filter marks rows, so that the view drops the marks when they end.
     flashing: bool,
 }
 
@@ -109,13 +90,11 @@ fn canvas(s: &State) -> &Canvas {
     &s.canvases[editor(s).canvas()]
 }
 
-/// The world point under a point of the canvas, in internal units.
 pub fn world(s: &State, point: [f32; 2]) -> V2 {
     let w = canvas(s).world_at([f64::from(point[0]), f64::from(point[1])]);
     V2::new(w[0].round() as i32, w[1].round() as i32)
 }
 
-/// The canvas point of a world point.
 pub fn screen(s: &State, at: V2) -> [f32; 2] {
     let c = canvas(s);
     let viewport = c.viewport();
@@ -125,12 +104,10 @@ pub fn screen(s: &State, at: V2) -> [f32; 2] {
     ]
 }
 
-/// Internal units per canvas point.
 pub fn per_point(s: &State) -> f64 {
     1.0 / canvas(s).points_per_nm
 }
 
-/// The left button on the canvas: to the active tool, else to the selection tool.
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     if s.agents.pending.is_some() {
         return;
@@ -164,7 +141,6 @@ pub fn secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
     }
 }
 
-/// The pointer over the canvas.
 pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
     s.ui.pointer = Some(point);
     let changed = match s.tools.active {
@@ -181,8 +157,6 @@ pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
     }
 }
 
-/// Escape: the open menu or lasso closes; the active tool cancels its operation, else leaves the stack; the selection
-/// tool clears the selection, else the net highlight (`m_ESCClearsNetHighlight`, true by default).
 pub fn cancel(s: &mut State) {
     if s.tools.select.clarify.is_some() || s.tools.select.lasso.is_some() {
         s.tools.select.cancel();
@@ -203,12 +177,10 @@ pub fn cancel(s: &mut State) {
     }
 }
 
-/// Whether a move runs, so that undo restores the items instead of stepping the history.
 pub fn moving(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Move(_)))
 }
 
-/// Keys that the open menu or the running lasso take before the keymap.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.tools.select.clarify.is_some() {
         tx.instant();
@@ -220,8 +192,6 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     symbol_draw::on_key(s, &ev.key, tx) || sheet_draw::on_key(s, &ev.key)
 }
 
-/// `ACTIONS::measureTool`: pushes the measure tool on the board, unless it is the current tool. The schematic editor
-/// has no measure tool.
 pub fn start_measure(s: &mut State) {
     if matches!(s.ui.view, View::Board | View::Footprint) && !matches!(s.tools.active, Some(Active::Measure(_))) {
         s.tools.select.cancel();
@@ -229,7 +199,6 @@ pub fn start_measure(s: &mut State) {
     }
 }
 
-/// `PCB_ACTIONS::move` and `SCH_ACTIONS::move`: moves the selection, or the item under the pointer, with the pointer.
 pub fn start_move(s: &mut State) {
     if s.tools.active.is_none()
         && editing(s)
@@ -300,12 +269,10 @@ pub fn selection_tool(s: &mut State) {
     s.tools.active = None;
 }
 
-/// The scenes of the routing tool.
 pub fn route_scene(s: &mut State, kind: &str) {
     route::scene(s, kind);
 }
 
-/// The scenes of the drawing tools.
 pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
     let kind = match kind {
         "line" => draw::Kind::Line,
@@ -316,32 +283,26 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
     draw::scene(s, kind, state);
 }
 
-/// The actions of the drawing tools, which take the keys of the routing tool while one of them is the tool.
 pub fn draw_action(s: &mut State, a: Action) -> bool {
     draw::action(s, a)
 }
 
-/// Whether a drawing tool is the active tool.
 pub fn drawing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Draw(_)))
 }
 
-/// Whether a route is in progress.
 pub fn routing(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Route(r)) if r.routing())
 }
 
-/// Whether the routing tool is the active tool.
 pub fn routing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Route(_)))
 }
 
-/// The actions of the routing tool, and the layer actions while a route is in progress. True when the tool took it.
 pub fn route_action(s: &mut State, a: Action) -> bool {
     route::action(s, a)
 }
 
-/// `ACTIONS::selectSetRect` and `ACTIONS::selectSetLasso`.
 pub fn set_lasso_mode(s: &mut State, lasso: bool) {
     selection_tool(s);
     s.tools.select.mode = if lasso { select::Mode::Lasso } else { select::Mode::Rect };
@@ -355,8 +316,6 @@ pub fn select_net(s: &mut State) {
     select::select_net(s);
 }
 
-/// The long-press timer of the selection tool, the flash of the selection filter, and a layout of the overlay after a
-/// camera move.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let expired = select::poll(s, now);
     if let Some(due) = s.tools.select.press_due() {
@@ -376,7 +335,6 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     expired || moved || flash_ended
 }
 
-/// The tool graphics over the canvas, in canvas points: KiCad's preview items.
 pub fn overlay(s: &State) -> Vec<El> {
     match &s.tools.active {
         Some(Active::SymbolDraw(d)) => symbol_draw::overlay(s, d),
@@ -389,7 +347,6 @@ pub fn overlay(s: &State) -> Vec<El> {
     }
 }
 
-/// Floating parts of the tools above the panels: the disambiguation menu and the selection filter.
 pub fn layer(s: &State) -> Vec<El> {
     let mut out = Vec::new();
     if s.tools.select.filter_open {
@@ -401,7 +358,6 @@ pub fn layer(s: &State) -> Vec<El> {
     out
 }
 
-/// The tool name in the status strip, as `PushTool` shows the action's friendly name.
 pub fn status(s: &State) -> Option<String> {
     if let Some(Active::Draw(d)) = &s.tools.active {
         return Some(draw::status(s, d));

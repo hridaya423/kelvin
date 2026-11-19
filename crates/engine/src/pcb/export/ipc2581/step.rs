@@ -19,7 +19,6 @@ use super::super::Severity;
 use super::xml::NodeId;
 use super::Ipc2581Writer;
 
-/// `mixBackdrillIntoPadstackHash`.
 fn backdrill_key(padstack: &Padstack) -> String {
     format!(
         " backdrill {:?} {:?} {:?} {:?}",
@@ -27,18 +26,15 @@ fn backdrill_key(padstack: &Padstack) -> String {
     )
 }
 
-/// `PAD::HasHole`.
 pub(super) fn has_hole(pad: &Pad) -> bool {
     let drill = pad.padstack.drill.size;
     drill.x > 0 && drill.y > 0
 }
 
-/// `PAD::HasDrilledHole`.
 pub(super) fn has_drilled_hole(pad: &Pad) -> bool {
     has_hole(pad) && pad.padstack.drill.size.x == pad.padstack.drill.size.y
 }
 
-/// A circle of the given radius at `start`, as `PCB_SHAPE( nullptr, SHAPE_T::CIRCLE )` with its start and end set.
 pub(super) fn circle_shape(start: V2, end: V2) -> Shape {
     let mut shape = Shape::new(ShapeType::Circle);
     shape.base.start = start;
@@ -47,31 +43,26 @@ pub(super) fn circle_shape(start: V2, end: V2) -> Shape {
 }
 
 impl<'a> Ipc2581Writer<'a> {
-    /// `PAD::FlashLayer` for a pad on the board.
     pub(super) fn board_pad_flash(&self, footprint: usize, pad: usize) -> impl Fn(PcbLayerId) -> bool + 'a {
         let (board, connectivity) = (self.board, self.connectivity);
         let item = ItemRef::Pad { footprint: footprint as u32, pad: pad as u32 };
         move |layer| connectivity.flash_layer(board, item, layer)
     }
 
-    /// `PCB_VIA::FlashLayer` for a via on the board.
     pub(super) fn via_flash(&self, track: usize) -> impl Fn(PcbLayerId) -> bool + 'a {
         let (board, connectivity) = (self.board, self.connectivity);
         let item = ItemRef::Track(track as u32);
         move |layer| connectivity.flash_layer(board, item, layer)
     }
 
-    /// `ipcPadstackHash( const PAD* )`.
     pub(super) fn pad_padstack_key(&self, pad: &Pad, footprint: Option<&Footprint>, flash: impl Fn(PcbLayerId) -> bool) -> String {
         format!("{}{}", pad_key(self.board, pad, footprint, 0, flash), backdrill_key(&pad.padstack))
     }
 
-    /// `ipcPadstackHash( const PCB_VIA* )`.
     pub(super) fn via_padstack_key(&self, via: &Via, flash: impl Fn(PcbLayerId) -> bool) -> String {
         format!("{}{}", via_key(self.board, via, flash), backdrill_key(&via.padstack))
     }
 
-    /// `pinName`. `index` is the pad's index in its footprint.
     pub(super) fn pin_name(&self, pad: &Pad, index: usize) -> String {
         let mut name = pad.number.clone();
         let ii = if name.is_empty() { index } else { 0 };
@@ -83,7 +74,6 @@ impl<'a> Ipc2581Writer<'a> {
         self.sanitize_id(&name)
     }
 
-    /// `componentName` for the board footprint with the given index.
     pub(super) fn component_name(&mut self, index: usize) -> String {
         if let Some(name) = self.footprint_refdes_reverse_dict.get(&index) {
             return name.clone();
@@ -149,7 +139,6 @@ impl<'a> Ipc2581Writer<'a> {
         self.add_polygon_cutouts(profile, outline.cpolygon(0));
     }
 
-    /// `addPad` for the pad with index `pad` of the board footprint `footprint`.
     pub(super) fn add_pad(&mut self, node: NodeId, footprint: usize, pad: usize, layer: PcbLayerId) {
         let board = self.board;
         let fp = &board.footprints[footprint];
@@ -171,7 +160,6 @@ impl<'a> Ipc2581Writer<'a> {
         self.add_attribute(pin_ref, "pin", &pin);
     }
 
-    /// `addVia` for the via with index `track` of `Board::tracks`.
     pub(super) fn add_via(&mut self, node: NodeId, track: usize, via: &Via, layer: PcbLayerId) {
         let flash = self.via_flash(track);
         if !flash(layer) {
@@ -190,7 +178,6 @@ impl<'a> Ipc2581Writer<'a> {
         self.add_pad_shape(pad_node, &dummy, None, layer, dummy_flash);
     }
 
-    /// `addPadStack( aPadNode, const PAD* )`.
     pub(super) fn add_padstack_for_pad(&mut self, pad_node: NodeId, pad: &Pad, footprint: Option<&Footprint>, flash: &dyn Fn(PcbLayerId) -> bool) {
         let key = self.pad_padstack_key(pad, footprint, flash);
         let name = format!("PADSTACK_{}", self.padstack_dict.len() + 1);
@@ -239,7 +226,6 @@ impl<'a> Ipc2581Writer<'a> {
         }
     }
 
-    /// `addPadStack( aContentNode, const PCB_VIA* )`.
     pub(super) fn add_padstack_for_via(&mut self, node: NodeId, via: &Via, flash: &dyn Fn(PcbLayerId) -> bool) {
         let key = self.via_padstack_key(via, flash);
         let name = format!("PADSTACK_{}", self.padstack_dict.len() + 1);

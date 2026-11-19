@@ -4,7 +4,6 @@ use super::binary_parser::parse_property_tokens;
 use super::parser_utils::{altium_property_to_kicad_string, wx_trim_end};
 use super::props_utils::Props;
 
-/// `ALTIUM_ASCII_PARSER` over the bytes of a file: `std::getline` splits at `\n` and keeps a `\r`.
 pub struct AltiumAsciiParser<'a> {
     input: &'a [u8],
     pos: usize,

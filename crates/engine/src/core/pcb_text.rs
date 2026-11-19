@@ -43,7 +43,6 @@ pub(super) const ADD_TEXT: CommandDef = CommandDef {
     run: add_text,
 };
 
-/// The text defaults of one layer class: size, thickness, italic, keep upright.
 pub(super) struct TextDefaults {
     pub(super) size: V2,
     pub(super) thickness: i32,
@@ -51,8 +50,6 @@ pub(super) struct TextDefaults {
     pub(super) upright: bool,
 }
 
-/// The `defaults` text parameters of the layer's class (`GetLayerClass`), read as `PARAM_SCALED` and `PARAM<bool>`
-/// read them. Edge and courtyard layers have no parameters and keep the values of the settings constructor.
 pub(super) fn text_defaults(project: Option<&Project>, layer: PcbLayerId) -> TextDefaults {
     let class = if layer == F_SILKS || layer == B_SILKS {
         Some(("silk", 1.0, 0.1))
@@ -92,23 +89,18 @@ pub(super) fn text_defaults(project: Option<&Project>, layer: PcbLayerId) -> Tex
     }
 }
 
-/// `BOARD::IsBackLayer`.
 pub(super) fn is_back_layer(board: &Board, layer: PcbLayerId) -> bool {
     layer.is_back() || board.layer_type(layer) == LayerType::Back
 }
 
-/// `NoPrintableChars`.
 fn no_printable_chars(text: &str) -> bool {
     text.trim_matches([' ', '\t', '\n', '\r', '\u{b}', '\u{c}']).is_empty()
 }
 
-/// Whether `FOOTPRINT::ResolveTextVar` resolves the token.
 fn footprint_resolves(board: &Board, footprint: &Footprint, token: &str) -> bool {
     footprint_resolve(board, footprint, &mut token.to_string(), 0)
 }
 
-/// `BOARD::ConvertCrossReferencesToKIIDs`: `${REF:TOKEN}` becomes `${UUID:TOKEN}` when the footprint with that
-/// reference resolves the token.
 fn convert_cross_references_to_kiids(board: &Board, source: &str) -> String {
     let chars: Vec<char> = source.chars().collect();
     let mut newbuf = String::with_capacity(source.len());
@@ -155,8 +147,6 @@ fn convert_cross_references_to_kiids(board: &Board, source: &str) -> String {
     newbuf
 }
 
-/// `PlaceText`: a text with the attributes of the layer, then `DIALOG_TEXT_PROPERTIES::TransferDataFromWindow` on
-/// the multi-line text of a board text (the Windows build drops carriage returns) with every other field unchanged.
 fn add_text(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let layer = drawing_layer(commit, args)?;
     let at = point(args, "at")?;

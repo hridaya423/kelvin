@@ -188,7 +188,6 @@ pub(super) const LIB_SYMBOL_CHECK: QueryDef = QueryDef {
     run: lib_symbol_check,
 };
 
-/// A library symbol taken out for an edit: the command changes `symbol` and stores it back with `store`.
 pub(super) struct Edit {
     pub doc: DocId,
     pub name: String,
@@ -203,7 +202,6 @@ impl Edit {
         Ok(Edit { doc, name, symbol })
     }
 
-    /// As `open`, for a command that changes the drawing: a derived symbol draws its parent's items.
     pub(super) fn open_drawing(commit: &mut Commit, args: &Args) -> Result<Edit, CommandError> {
         let edit = Edit::open(commit, args)?;
         if edit.symbol.is_derived {
@@ -247,7 +245,6 @@ fn symbol_library_create(commit: &mut Commit, args: &Args) -> Result<(), Command
     Ok(())
 }
 
-/// `NormalizePath` against the project directory: a file below it is written relative to `${KIPRJMOD}`.
 fn normalize_path(file: &Path, project_dir: &Path) -> String {
     match file.parent().and_then(|dir| dir.strip_prefix(project_dir).ok()) {
         Some(relative) => {
@@ -263,8 +260,6 @@ fn normalize_path(file: &Path, project_dir: &Path) -> String {
     }
 }
 
-/// The library table row that `SYMBOL_LIBRARY_MANAGER::addLibrary` writes for a new library, added after the library
-/// file is written. A table that does not exist yet starts empty.
 pub(super) fn write_table_row(design: &mut Design, index: usize) -> std::io::Result<()> {
     use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
     let doc = &design.libraries[index];
@@ -491,7 +486,6 @@ fn item_json(item: &LibItem) -> Value {
     value
 }
 
-/// The draw item of `id` in the symbol.
 pub(super) fn item_index(symbol: &LibSymbol, id: Kiid, arg: &str) -> Result<usize, CommandError> {
     symbol
         .items

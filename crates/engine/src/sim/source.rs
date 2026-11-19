@@ -11,7 +11,6 @@ fn is_word_char(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_'
 }
 
-/// Rewrites the numbers of a brace expression from SI to SPICE notation.
 fn rewrite_brace_expression(brace: &str) -> String {
     let s = brace.as_bytes();
     let mut result = String::new();
@@ -68,7 +67,6 @@ fn utf8_len(first: u8) -> usize {
     }
 }
 
-/// Converts each field of a PWL value to SPICE notation; brace expressions keep their spaces.
 fn format_pwl_values(input: &str) -> String {
     let s = input.as_bytes();
     let is_space = |c: u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
@@ -102,13 +100,11 @@ fn format_pwl_values(input: &str) -> String {
     result
 }
 
-/// `SPICE_GENERATOR_SOURCE::getParamValueString`.
 fn param_value_string(generator: &SpiceGenerator, name: &str, default: &str) -> String {
     let result = generator.model.find_param(name).map_or(String::new(), |p| value::to_spice(&p.value));
     if result.is_empty() { default.to_string() } else { result }
 }
 
-/// `SPICE_GENERATOR_SOURCE::ItemLine`.
 pub fn item_line(generator: &SpiceGenerator, item: &SpiceItem) -> String {
     use Type::*;
     let model = generator.model;
@@ -232,7 +228,6 @@ pub fn item_line(generator: &SpiceGenerator, item: &SpiceItem) -> String {
     generator.base_item_line(&item)
 }
 
-/// `SPICE_GENERATOR_SOURCE::TunerCommand`.
 pub fn tuner_command(generator: &SpiceGenerator, item: &SpiceItem, value: f64) -> String {
     match generator.model.get_type() {
         Type::V | Type::I => format!("alter @{}={}", generator.item_name(item), value::format_g(value)),
@@ -240,7 +235,6 @@ pub fn tuner_command(generator: &SpiceGenerator, item: &SpiceItem, value: f64) -
     }
 }
 
-/// `SIM_MODEL_SOURCE::GetPinNames`.
 pub fn pin_names(device_type: DeviceType) -> Vec<&'static str> {
     match device_type {
         DeviceType::E | DeviceType::G => vec!["+", "-", "C+", "C-"],
@@ -267,7 +261,6 @@ impl Infos {
         self.add(name, ValueType::Float, unit, default, description);
     }
 
-    /// `appendAcParamInfos` and `appendSpParamInfos`.
     fn finish(mut self, unit: &str) -> Vec<Arc<ParamInfo>> {
         for (name, info_unit, description) in [("ac", unit, "AC magnitude"), ("ph", "°", "AC phase")] {
             self.0.push(ParamInfo {
@@ -311,7 +304,6 @@ fn controlled(gain_unit: &str, current_controlled: bool) -> Vec<Arc<ParamInfo>> 
     infos.into_iter().map(Arc::new).collect()
 }
 
-/// `SIM_MODEL_SOURCE::makeParamInfos`.
 pub fn param_infos(model_type: Type) -> Vec<Arc<ParamInfo>> {
     use Type::*;
     let unit = match type_device(model_type) {

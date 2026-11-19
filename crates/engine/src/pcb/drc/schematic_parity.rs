@@ -14,7 +14,6 @@ use super::code::DrcCode;
 use super::provider::DrcRun;
 use super::report::{MarkerLayer, Violation};
 
-/// `DRC_TEST_PROVIDER_SCHEMATIC_PARITY::Run`.
 pub fn run(run: &mut DrcRun) -> bool {
     if !run.options.test_footprints {
         return true;
@@ -26,8 +25,6 @@ pub fn run(run: &mut DrcRun) -> bool {
     true
 }
 
-/// `testNetlist`: the differences between the board and the schematic's netlist, in report order, before the error
-/// limits.
 pub fn test_netlist(board: &Board, netlist: &Netlist) -> Vec<Violation> {
     let mut out = Vec::new();
     let marker = |code: DrcCode, items: Vec<crate::kiid::Kiid>, position: V2, message: String| {
@@ -143,8 +140,6 @@ pub fn test_netlist(board: &Board, netlist: &Netlist) -> Vec<Violation> {
     out
 }
 
-/// The custom field comparison of `testNetlist`: the first schematic field that the footprint lacks or holds with
-/// another text.
 fn field_mismatch(footprint: &super::super::footprint::Footprint, component_fields: &[(String, String)]) -> Option<String> {
     let fp_fields: HashMap<String, &str> = footprint
         .fields
@@ -170,7 +165,6 @@ fn field_mismatch(footprint: &super::super::footprint::Footprint, component_fiel
     None
 }
 
-/// `wxJoin( aArray, aSeparator )`: the separator and the backslash inside an item get a backslash before them.
 fn wx_join(items: &[String], separator: char) -> String {
     let escape = |item: &String| {
         let mut out = String::with_capacity(item.len());

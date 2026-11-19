@@ -12,7 +12,6 @@ use super::schematic::{SchReader, mils, parse_hex};
 
 const MAX_UNIT_COUNT_PER_PACKAGE: i64 = 676;
 
-/// `LIB_ID::Parse( aId, true )`: the item name's illegal characters become `_`.
 fn parse_lib_id_fixed(text: &str) -> LibId {
     let (nickname, item) = match text.find(':') {
         Some(at) => (&text[..at], &text[at + 1..]),
@@ -22,7 +21,6 @@ fn parse_lib_id_fixed(text: &str) -> LibId {
     LibId { lib_nickname: nickname.to_string(), item_name: item }
 }
 
-/// `SCH_SYMBOL::SetPosition`: the fields move with the symbol.
 fn set_position(symbol: &mut Symbol, position: V2) {
     let delta = V2::new(position.x - symbol.position.x, position.y - symbol.position.y);
     for field in &mut symbol.fields {
@@ -31,7 +29,6 @@ fn set_position(symbol: &mut Symbol, position: V2) {
     symbol.position = position;
 }
 
-/// `wxString::ToLong` in base 10: the whole text must be the number.
 fn to_long(text: &str) -> Option<i64> {
     let trimmed = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
     let digits = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);

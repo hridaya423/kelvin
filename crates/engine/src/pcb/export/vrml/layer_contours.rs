@@ -23,7 +23,6 @@ fn unported(what: &str, board: &Board, layer: PcbLayerId) -> ExportError {
     ExportError { message: format!("{what} on layer {} is not ported to Kelvin's 3D export", board.layer_name(layer)) }
 }
 
-/// `FOOTPRINT::TransformPadsToPolySet` for one board layer.
 pub(crate) fn transform_pads_to_poly_set(
     board: &Board,
     connectivity: &ConnectivityData,
@@ -62,7 +61,6 @@ pub(crate) fn transform_pads_to_poly_set(
     }
 }
 
-/// `FOOTPRINT::TransformFPShapesToPolySet` with texts and shapes and without private items.
 fn transform_fp_shapes_to_poly_set(
     board: &Board,
     footprint: &Footprint,
@@ -92,7 +90,6 @@ fn transform_fp_shapes_to_poly_set(
     Ok(())
 }
 
-/// `BOARD::ConvertBrdLayerToPolygonalContours`: the copper or graphic shapes of one layer, not merged.
 pub fn convert_brd_layer_to_polygonal_contours(
     board: &Board,
     connectivity: &ConnectivityData,

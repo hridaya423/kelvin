@@ -25,7 +25,6 @@ const RECT_CHAMFER_TOP_RIGHT: i32 = 2;
 const RECT_CHAMFER_BOTTOM_LEFT: i32 = 4;
 const RECT_CHAMFER_BOTTOM_RIGHT: i32 = 8;
 
-/// `BOARD::FlipLayer`, without the pairing of front and back user layers by name.
 pub fn flip_layer(board: &Board, layer: PcbLayerId) -> PcbLayerId {
     PcbLayerId(layer_id::flip_layer(layer.0, board.copper_layer_count))
 }
@@ -39,7 +38,6 @@ pub(crate) fn side_specific_mask() -> Lset {
         .or(Lset::all_cu())
 }
 
-/// `EDA_SHAPE::flip`.
 pub fn flip_eda_shape(shape: &mut EdaShape, centre: V2) {
     match shape.shape {
         ShapeType::Segment | ShapeType::Rectangle | ShapeType::Circle => {
@@ -68,7 +66,6 @@ pub fn flip_eda_shape(shape: &mut EdaShape, centre: V2) {
     }
 }
 
-/// `PCB_TEXT::Flip`.
 pub fn flip_text(board: &Board, text: &mut Text, centre: V2) {
     text.base.pos = mirror_y(text.base.pos, centre.y);
     text.base.set_text_angle(ANGLE_180 - text.base.angle);
@@ -78,7 +75,6 @@ pub fn flip_text(board: &Board, text: &mut Text, centre: V2) {
     }
 }
 
-/// `PCB_TEXTBOX::Flip`.
 fn flip_textbox(board: &Board, textbox: &mut TextBox, centre: V2) {
     flip_eda_shape(&mut textbox.shape, centre);
     textbox.layer = flip_layer(board, textbox.layer);
@@ -102,7 +98,6 @@ fn mirror_bit_flags(bitfield: &mut i32, a: i32, b: i32) {
     }
 }
 
-/// `PADSTACK::FlipLayers`. The solder mask and paste margins need no swap: a pad sets them on both sides.
 fn flip_padstack_layers(board: &Board, padstack: &mut Padstack) {
     match padstack.mode {
         PadstackMode::FrontInnerBack => {
@@ -130,7 +125,6 @@ fn flip_padstack_layers(board: &Board, padstack: &mut Padstack) {
     std::mem::swap(&mut padstack.front_post_machining, &mut padstack.back_post_machining);
 }
 
-/// `PAD::Flip`, with the parent footprint's orientation already cleared.
 pub fn flip_pad(board: &Board, pad: &mut Pad, centre: V2) {
     pad.pos = mirror_y(pad.pos, centre.y);
     let padstack = &mut pad.padstack;
@@ -161,7 +155,6 @@ pub fn flip_pad(board: &Board, pad: &mut Pad, centre: V2) {
     }
 }
 
-/// `ZONE::Flip( aCentre, FLIP_DIRECTION::TOP_BOTTOM )`, without the hatching and the layer properties.
 fn flip_zone(board: &Board, zone: &mut Zone, centre: V2) {
     let mirror_chain = |chain: &mut LineChain| {
         for point in &mut chain.points {
@@ -188,7 +181,6 @@ fn flip_zone(board: &Board, zone: &mut Zone, centre: V2) {
     zone.layers = flipped;
 }
 
-/// `FOOTPRINT::Flip( GetPosition(), FLIP_DIRECTION::TOP_BOTTOM )`.
 pub fn flip_footprint(board: &Board, footprint: &mut Footprint) {
     let centre = footprint.pos;
     footprint.layer = flip_layer(board, footprint.layer);

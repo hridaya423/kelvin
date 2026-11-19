@@ -17,7 +17,6 @@ fn to_json(field: &TemplateField) -> Value {
     json!({ "name": field.name, "visible": field.visible, "url": field.url })
 }
 
-/// The Field Name Templates page of Schematic Setup.
 pub fn read_field_name_templates(file: &ProjectFile) -> Value {
     json!({ "templates": template_fields(file.get(FIELD_NAMES)).iter().map(to_json).collect::<Vec<_>>() })
 }

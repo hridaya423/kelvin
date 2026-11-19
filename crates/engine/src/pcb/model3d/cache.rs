@@ -19,8 +19,6 @@ struct CacheEntry {
     model: Option<S3dModel>,
 }
 
-/// `S3D_CACHE` of one project: the resolver of model file names, the footprint libraries of the project, and one
-/// entry per resolved model file.
 pub struct ModelCache {
     resolver: FilenameResolver,
     plugins: PluginManager,
@@ -33,8 +31,6 @@ fn modified(path: &Path) -> Option<SystemTime> {
 }
 
 impl ModelCache {
-    /// The cache of a board in `board_dir`: the environment and footprint library table of its project, or the
-    /// process environment without a project.
     pub fn new(project: Option<&Project>, board_dir: &Path) -> ModelCache {
         let environment = project.map_or_else(Environment::from_process, |project| project.environment.clone());
         let footprint_libraries = project
@@ -43,7 +39,6 @@ impl ModelCache {
         ModelCache { resolver: FilenameResolver::new(environment, Some(board_dir)), plugins: PluginManager::default(), footprint_libraries, entries: HashMap::new() }
     }
 
-    /// `BOARD_ADAPTER::GetFootprintLibraryPath`: the path of the footprint's library, or empty.
     pub fn footprint_library_path(&self, footprint: &Footprint) -> String {
         self.footprint_libraries
             .iter()
@@ -52,8 +47,6 @@ impl ModelCache {
             .unwrap_or_default()
     }
 
-    /// `S3D_CACHE::GetModel` in the GUI: a model file that the resolver does not find gives no model (KiCad
-    /// substitutes a STEP model only without a GUI). A file whose modification time changed is loaded again.
     pub fn get_model(&mut self, file_name: &str, base_path: &str) -> Option<&S3dModel> {
         let full = self.resolver.resolve_path(file_name, base_path)?;
         let mod_time = modified(&full);

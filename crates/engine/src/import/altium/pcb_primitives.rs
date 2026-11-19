@@ -24,7 +24,6 @@ use super::parser_pcb_records::{AArc6, AFill6, ATrack6};
 use super::pcb::{file_poly_set, is_altium_layer_a_plane, is_altium_layer_copper, AltiumPcb, CopperFallback, PendingComponentCopper};
 use super::AltiumError;
 
-/// `ALTIUM_PCB::ConvertArcs6ToPcbShape`.
 pub fn arc_shape(elem: &AArc6) -> Shape {
     let mut shape = Shape::new(ShapeType::Arc);
     if elem.startangle == 0.0 && elem.endangle == 360.0 {
@@ -60,7 +59,6 @@ fn fill_center(elem: &AFill6) -> V2 {
     V2::new(elem.pos1.x / 2 + elem.pos2.x / 2, elem.pos1.y / 2 + elem.pos2.y / 2)
 }
 
-/// `ALTIUM_PCB::ConvertFills6ToPcbShape`.
 pub fn fill_shape(elem: &AFill6, max_error: i32) -> Shape {
     let mut shape = Shape::new(ShapeType::Rectangle);
     shape.base.fill = FillType::FilledShape;
@@ -78,7 +76,6 @@ fn with_layer(mut shape: Shape, layer: PcbLayerId) -> Shape {
     shape
 }
 
-/// `ZONE::SetBorderDisplayStyle( DIAGONAL_EDGE, GetDefaultHatchPitch(), true )`, which the zone already has.
 pub fn polygon_zero(set: &ShapePolySet) -> Vec<crate::pcb::polyline::LineChain> {
     file_poly_set(set).into_iter().next().unwrap_or_default()
 }
@@ -143,7 +140,6 @@ impl AltiumPcb<'_> {
         }
     }
 
-    /// `ALTIUM_PCB::HelperGetSolderAndPasteMaskExpansions`.
     pub(super) fn helper_get_solder_and_paste_mask_expansions(
         &self,
         record_type: i32,
@@ -181,7 +177,6 @@ impl AltiumPcb<'_> {
         pairs
     }
 
-    /// `ALTIUM_PCB::HelperDeferComponentCopper`.
     pub(super) fn helper_defer_component_copper(
         &mut self,
         footprint: usize,
@@ -578,13 +573,11 @@ impl AltiumPcb<'_> {
     }
 }
 
-/// `EDA_ANGLE::IsCardinal90`.
 pub fn is_cardinal90(angle: EdaAngle) -> bool {
     let degrees = angle.normalized().0;
     degrees == 90.0 || degrees == 270.0
 }
 
-/// `PAD::AddPrimitivePoly`.
 pub fn add_primitive_poly(pad: &mut Pad, layer: PcbLayerId, poly: &ShapePolySet, thickness: i32, filled: bool) {
     let mut no_hole = ShapePolySet::new();
     no_hole.append_set(poly);

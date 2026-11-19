@@ -86,8 +86,6 @@ pub fn get_constraint_code(constraint_type: ConstraintName) -> &'static str {
     CODE_MAP.iter().find(|(ty, _)| *ty == constraint_type).map_or("", |(_, code)| code)
 }
 
-/// `GetConstraintTypeFromCode`. Three codes name two panels each; the first panel in the code map wins (see the
-/// progress file, "Decisions").
 pub fn get_constraint_type_from_code(code: &str) -> Option<ConstraintName> {
     CODE_MAP.iter().find(|(_, c)| *c == code).map(|(ty, _)| *ty)
 }
@@ -119,8 +117,6 @@ pub fn is_numeric_input_type(constraint_type: ConstraintName) -> bool {
     )
 }
 
-/// `CreateNumericConstraintData`: the numeric data of a panel. A panel without its own numeric class gets the plain
-/// numeric data.
 pub fn create_numeric_constraint_data(constraint_type: ConstraintName) -> NumericInput {
     use ConstraintName as P;
     let panel = match constraint_type {
@@ -152,7 +148,6 @@ pub fn format_error_message(error_count: i32, error_message: &str) -> String {
     format!("{error_count}. {error_message}\n")
 }
 
-/// A `RuleConverter` of `DRC_RULE_EDITOR_UTILS`.
 pub type RuleConverter = Box<dyn Fn(&Rule) -> Option<ConstraintData>>;
 
 fn generic_converter(rule: &Rule) -> Option<ConstraintData> {
@@ -214,12 +209,10 @@ fn via_style_converter(rule: &Rule) -> Option<ConstraintData> {
     Some(data)
 }
 
-/// The converters of `RegisterDefaultConverters`, in lookup order: each registration goes to the front.
 pub fn default_rule_converters() -> Vec<RuleConverter> {
     vec![Box::new(via_style_converter), Box::new(generic_converter)]
 }
 
-/// `DRC_RULE_EDITOR_UTILS::ParseRules` with the converters it consults in order.
 pub fn parse_rules(rules: &str, converters: &[RuleConverter]) -> Vec<ConstraintData> {
     let mut rules_text = rules.to_string();
     if !rules_text.contains("(version") {
@@ -242,7 +235,6 @@ pub fn parse_rules(rules: &str, converters: &[RuleConverter]) -> Vec<ConstraintD
         .collect()
 }
 
-/// `DRC_RULE_EDITOR_UTILS::SaveRules`.
 pub fn save_rules(filename: &Path, rules: &[ConstraintData], board: Option<&Board>) -> io::Result<()> {
     let mut content = "(version 1)\n".to_string();
 

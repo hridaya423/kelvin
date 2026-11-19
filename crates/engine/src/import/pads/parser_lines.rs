@@ -6,8 +6,6 @@ use super::stream::Iss;
 
 const M_PI: f64 = std::f64::consts::PI;
 
-/// A polygon corner line: `x y`, or `x1 y1 ab aa ax1 ay1 ax2 ay2` for an arc, whose start point is `x1 y1` and whose
-/// center is the middle of the bounding box. The points are shifted by `(xloc, yloc)`.
 pub(super) fn corner_points(line: &str, xloc: f64, yloc: f64) -> Vec<ArcPoint> {
     let mut ciss = Iss::new(line);
     let (mut dx, mut dy) = (0.0, 0.0);
@@ -40,7 +38,6 @@ pub(super) fn corner_points(line: &str, xloc: f64, yloc: f64) -> Vec<ArcPoint> {
 }
 
 impl Parser {
-    /// A circle piece: two lines hold the ends of a diameter. The point is the right end of the full circle.
     fn read_circle_piece(&mut self, corners: i32, xloc: f64, yloc: f64) -> ArcPoint {
         let (mut x1, mut y1, mut x2, mut y2) = (0.0, 0.0, 0.0, 0.0);
         if let Some(line) = self.read_line() {

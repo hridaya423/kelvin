@@ -31,13 +31,11 @@ pub fn geom_angle(angle: EdaAngle) -> GeomAngle {
     GeomAngle::degrees(angle.0)
 }
 
-/// The points of a file polyline as a kimath chain. Connectivity reads only the vertices.
 pub fn geom_chain(chain: &LineChain) -> ShapeLineChain {
     ShapeLineChain::from_points(&chain.points, chain.closed)
 }
 
 impl EdaShape {
-    /// `PCB_SHAPE::GetWidth`: a negative stroke width reads as 0.
     pub fn width(&self) -> i32 {
         self.stroke.width.max(0)
     }
@@ -50,7 +48,6 @@ impl EdaShape {
         matches!(self.fill, FillType::Hatch | FillType::ReverseHatch | FillType::CrossHatch)
     }
 
-    /// `EDA_SHAPE::GetRadius`.
     pub fn radius(&self) -> i32 {
         let mut radius = match self.shape {
             ShapeType::Arc => self.arc_center.distance(self.start),
@@ -63,7 +60,6 @@ impl EdaShape {
         ki_round(radius).max(1)
     }
 
-    /// `EDA_SHAPE::getCenter`.
     pub fn shape_center(&self, max_error: i32) -> V2 {
         match self.shape {
             ShapeType::Arc => self.arc_center,
@@ -78,7 +74,6 @@ impl EdaShape {
         [top_left, V2::new(bot_right.x, top_left.y), bot_right, V2::new(top_left.x, bot_right.y)]
     }
 
-    /// `EDA_SHAPE::buildBezierToSegmentsPointsList`.
     pub fn bezier_points(&self, max_error: i32) -> Vec<V2> {
         let control = [self.start, self.bezier_c1, self.bezier_c2, self.end]
             .iter()
@@ -87,7 +82,6 @@ impl EdaShape {
         bezier::flatten(control, max_error as f64).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect()
     }
 
-    /// `EDA_SHAPE::getBoundingBox`. A Bezier uses the curve points that `max_error` gives.
     pub fn bounding_box(&self, max_error: i32) -> Box2I {
         let mut bbox = Box2I::default();
         match self.shape {
@@ -165,7 +159,6 @@ impl EdaShape {
         }
     }
 
-    /// `EDA_SHAPE::makeEffectiveShapes( aEdgeOnly, false, false )`.
     pub fn make_effective_shapes(&self, edge_only: bool, proxy: bool, max_error: i32) -> Vec<GeomShape> {
         let mut shapes = Vec::new();
         let width = self.width();
@@ -247,7 +240,6 @@ impl EdaShape {
         shapes
     }
 
-    /// `EDA_SHAPE::TransformShapeToPolygon` without the hatching, as `PCB_SHAPE::TransformShapeToPolygon` calls it.
     pub fn transform_shape_to_polygon(&self, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc, proxy: bool) {
         let solid_fill = self.is_solid_fill() || self.is_hatched_fill() || proxy;
         let width = self.width() + 2 * clearance;
@@ -371,7 +363,6 @@ impl EdaShape {
 }
 
 impl Shape {
-    /// `PCB_SHAPE::GetConnectionPoints`.
     pub fn connection_points(&self, max_error: i32) -> Vec<V2> {
         let s = &self.base;
         if s.is_solid_fill() {
@@ -389,7 +380,6 @@ impl Shape {
         }
     }
 
-    /// `PCB_SHAPE::GetEffectiveShape`.
     pub fn effective_shape(&self, max_error: i32) -> ShapeCompound {
         ShapeCompound::from_shapes(self.base.make_effective_shapes(false, false, max_error))
     }

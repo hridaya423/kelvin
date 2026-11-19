@@ -74,7 +74,6 @@ pub enum DrcCode {
 use DrcCode::*;
 
 impl DrcCode {
-    /// `DRCE_FIRST` through `DRCE_LAST`.
     pub const ALL: [DrcCode; 67] = [
         UnconnectedItems,
         ShortingItems,
@@ -145,7 +144,6 @@ impl DrcCode {
         SchematicFieldsParity,
     ];
 
-    /// `DRC_ITEM::GetItemsWithSeverities`: `allItemTypes` before `heading_internal`, without the headings.
     pub const WITH_SEVERITIES: [DrcCode; 62] = [
         ShortingItems,
         TracksCrossing,

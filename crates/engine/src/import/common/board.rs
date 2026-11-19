@@ -5,7 +5,6 @@ use crate::pcb::board::Board;
 use crate::pcb::layer::{PcbLayerId, B_CRTYD, B_SILKS, EDGE_CUTS, F_CRTYD, F_SILKS};
 use crate::pcb::units::mm_to_iu;
 
-/// `BOARD::SetLayerName`.
 pub fn set_layer_name(board: &mut Board, layer: PcbLayerId, name: &str) {
     if name.is_empty() {
         board.layers[layer.0 as usize].user_name.clear();
@@ -14,7 +13,6 @@ pub fn set_layer_name(board: &mut Board, layer: PcbLayerId, name: &str) {
     }
 }
 
-/// `BOARD_DESIGN_SETTINGS::GetLineThickness` with the default values.
 pub fn line_thickness(layer: PcbLayerId) -> i32 {
     if layer == F_SILKS || layer == B_SILKS {
         mm_to_iu(0.1)

@@ -14,7 +14,6 @@ use super::inspection::{InspectError, Inspector, ReportPage};
 use super::item_props::{has_drilled_hole, has_hole, is_connected, is_on_copper_layer, pad_of, zone_of};
 use super::silk_clearance::is_tented;
 
-/// `LSET::PhysicalLayersMask`: the copper layers and the silkscreen, mask, adhesive and paste layers.
 fn physical_layers_mask() -> Lset {
     Lset::all_cu().or(Lset::of(&[B_SILKS, B_MASK, B_ADHES, B_PASTE, F_SILKS, F_MASK, F_ADHES, F_PASTE]))
 }
@@ -40,7 +39,6 @@ impl Inspector<'_> {
         }
     }
 
-    /// The `checkFootprint` of `reportClearance`: the pad that stands for a footprint with one logical pad.
     fn single_pad(&self, footprint: ItemId) -> ItemId {
         let ItemId::Footprint(index) = footprint else { return footprint };
         let fp = &self.board.board.footprints[index as usize];
@@ -57,7 +55,6 @@ impl Inspector<'_> {
         }
     }
 
-    /// `BOARD_INSPECTION_TOOL::reportClearance`: the pages of the clearance resolution between `item_a` and `item_b`.
     pub fn inspect_clearance(&self, item_a: ItemId, item_b: ItemId) -> Result<Vec<ReportPage>, InspectError> {
         use DrcConstraintType::*;
         let board = self.board.board;

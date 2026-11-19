@@ -39,7 +39,6 @@ pub struct Condition {
     pub secondary: String,
 }
 
-/// `COMPONENT_CLASS_ASSIGNMENT_DATA`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComponentClassAssignment {
     pub component_class: String,
@@ -47,7 +46,6 @@ pub struct ComponentClassAssignment {
     pub conditions: Vec<Condition>,
 }
 
-/// `COMPONENT_CLASS_SETTINGS`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ComponentClassSettings {
     pub enable_sheet_component_classes: bool,
@@ -67,8 +65,6 @@ impl ComponentClassSettings {
         settings
     }
 
-    /// The assignments that `COMPONENT_CLASS_MANAGER::SyncDynamicComponentClassAssignments` compiles: the project's,
-    /// then one per sheet name of the footprints when sheet classes are enabled.
     pub fn all_assignments(&self, footprints: &[Footprint]) -> Vec<ComponentClassAssignment> {
         let mut all = self.assignments.clone();
         if self.enable_sheet_component_classes {
@@ -116,7 +112,6 @@ fn wx_trim(text: &str) -> &str {
     text.trim_matches([' ', '\t', '\r', '\n', '\x0b', '\x0c'])
 }
 
-/// `wxSplit` with the default escape character.
 pub fn wx_split(text: &str, separator: char) -> Vec<String> {
     let mut parts = Vec::new();
     let mut current = String::new();
@@ -151,7 +146,6 @@ impl ConditionType {
         ConditionType::SheetName,
     ];
 
-    /// `COMPONENT_CLASS_ASSIGNMENT_DATA::GetConditionName`.
     pub fn name(self) -> &'static str {
         match self {
             ConditionType::Reference => "REFERENCE",
@@ -170,8 +164,6 @@ impl ConditionType {
 }
 
 impl ComponentClassAssignment {
-    /// `COMPONENT_CLASS_SETTINGS::saveAssignment`. A condition without data, and an assignment without conditions,
-    /// write `null`, as an unset `nlohmann::json` does.
     pub fn save(&self) -> Value {
         let mut conditions = serde_json::Map::new();
         for condition in &self.conditions {
@@ -198,13 +190,10 @@ impl ComponentClassAssignment {
         })
     }
 
-    /// Whether `COMPONENT_CLASS_MANAGER::CompileAssignmentRule` gives a rule, as `PANEL_ASSIGN_COMPONENT_CLASSES::
-    /// Validate` asks.
     pub fn compiles(&self) -> bool {
         compile_assignment_rule(self).is_some()
     }
 
-    /// `COMPONENT_CLASS_ASSIGNMENT_DATA::GetAssignmentInDRCLanguage`.
     pub fn assignment_in_drc_language(&self) -> String {
         if self.component_class.is_empty() {
             return String::new();
@@ -279,15 +268,12 @@ fn condition_expression(condition: &Condition) -> Option<String> {
     Some(expression)
 }
 
-/// `COMPONENT_CLASS`: the constituent class names, sorted as `COMPONENT_CLASS_MANAGER::sortClassNames` sorts them.
-/// A footprint without classes has the empty class.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ComponentClass {
     constituents: Vec<String>,
 }
 
 impl ComponentClass {
-    /// `GetEffectiveStaticComponentClass` and `GetCombinedComponentClass` of a set of names.
     pub fn of<'a>(names: impl IntoIterator<Item = &'a str>) -> ComponentClass {
         let mut constituents: Vec<String> = names.into_iter().collect::<BTreeSet<_>>().into_iter().map(String::from).collect();
         constituents.sort_by(|a, b| wx_cmp(a, b));
@@ -298,7 +284,6 @@ impl ComponentClass {
         &self.constituents
     }
 
-    /// `GetName`: `GetFullClassNameForConstituents`.
     pub fn name(&self) -> String {
         self.constituents.join(",")
     }
@@ -312,7 +297,6 @@ impl ComponentClass {
     }
 }
 
-/// `COMPONENT_CLASS_MANAGER::CompileAssignmentRule`.
 fn compile_assignment_rule(assignment: &ComponentClassAssignment) -> Option<ComponentClassAssignmentRule<PcbExpr>> {
     let source = assignment.assignment_in_drc_language();
     if source.is_empty() {
@@ -328,8 +312,6 @@ fn compile_assignment_rule(assignment: &ComponentClassAssignment) -> Option<Comp
     parsed.pop().flatten()
 }
 
-/// `COMPONENT_CLASS_MANAGER::SyncDynamicComponentClassAssignments`, then `GetCombinedComponentClass` of each
-/// footprint: its static classes and the classes of the assignment rules that match it.
 pub fn combined_component_classes(board: &ExprBoard, settings: &ComponentClassSettings) -> Vec<ComponentClass> {
     let rules: Vec<_> = settings.all_assignments(&board.board.footprints).iter().filter_map(compile_assignment_rule).collect();
     (0..board.board.footprints.len())

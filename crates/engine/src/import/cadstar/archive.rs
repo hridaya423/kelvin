@@ -20,7 +20,6 @@ pub type Result<T> = std::result::Result<T, IoError>;
 
 pub const UNDEFINED_VALUE: i64 = -1;
 
-/// An `XNODE` as `LoadArchiveFile` builds it: `attrs[i]` is the attribute `attr<i>`. The name of each child is an attribute too.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct XNode {
     pub name: String,
@@ -48,7 +47,6 @@ pub fn parsing_error(param: &str, location: &str) -> IoError {
     IoError(format!("Unable to parse '{param}' in '{location}'"))
 }
 
-/// The messages that KiCad sends to `wxLog` during an import.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Log {
     pub messages: Vec<LogMessage>,
@@ -89,7 +87,6 @@ impl Log {
     }
 }
 
-/// The messages of `log` as kicad-cli prints the wxLog calls that made them.
 pub fn wx_log_lines(log: &Log, wx_log: &mut WxLog) {
     for message in &log.messages {
         match message.severity {
@@ -106,7 +103,6 @@ const WINDOWS_1252_HIGH: [char; 32] = [
     '\u{2013}', '\u{2014}', '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}', '\u{009D}', '\u{017E}', '\u{0178}',
 ];
 
-/// `wxCSConv( "windows-1252" )` over the bytes that `wxFopen( ..., "rt" )` reads on Windows, where a CR before LF is dropped.
 pub fn decode_windows_1252(bytes: &[u8]) -> String {
     let mut text = String::with_capacity(bytes.len());
     for (i, &byte) in bytes.iter().enumerate() {
@@ -123,7 +119,6 @@ fn not_valid() -> IoError {
     IoError("The selected file is not valid or might be corrupt!".to_string())
 }
 
-/// `CADSTAR_ARCHIVE_PARSER::LoadArchiveFile` on the decoded text of the file.
 pub fn load_archive_file(text: &str, file_type_identifier: &str) -> Result<XNode> {
     let mut lexer = Lexer::new(text);
     let mut stack: Vec<XNode> = Vec::new();
@@ -172,7 +167,6 @@ pub fn load_archive_file(text: &str, file_type_identifier: &str) -> Result<XNode
     root.ok_or_else(not_valid)
 }
 
-/// `wxString::ToLong` with base 10 where `long` has 32 bits.
 pub fn to_long(text: &str) -> Option<i64> {
     let trimmed = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
     let (negative, digits) = match trimmed.as_bytes().first() {
@@ -221,7 +215,6 @@ pub fn check_no_child_nodes(node: &XNode, log: &mut Log) {
     }
 }
 
-/// `CheckNoNextNodes` on child `index` of `parent`.
 pub fn check_no_next_nodes(parent: &XNode, index: usize, log: &mut Log) {
     if let Some(next) = parent.children.get(index + 1) {
         log.warn_unknown_node(&next.name, &parent.name);
@@ -245,7 +238,6 @@ pub fn get_number_of_steps_for_reporting(root: &XNode, sub_node_children_to_coun
     retval
 }
 
-/// `std::map::insert`: an existing key keeps its value.
 pub fn insert_first<K: Ord, V>(map: &mut std::collections::BTreeMap<K, V>, key: K, value: V) {
     map.entry(key).or_insert(value);
 }

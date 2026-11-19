@@ -27,12 +27,10 @@ use super::super::table::Table;
 use super::super::track::{BoardTrack, Track};
 use super::{is_point_on_ends, track_at, TdTrack, TeardropManager};
 
-/// `TRACK_BUFFER::idxFromLayNet`.
 fn idx_from_lay_net(layer: PcbLayerId, netcode: i32) -> i32 {
     (netcode << 8) + (layer.0 & 0xFF)
 }
 
-/// The pad behind `item`, if it is one.
 pub(super) fn pad_of(board: &Board, item: ItemId) -> Option<&Pad> {
     match item {
         ItemId::Pad { footprint, pad } => Some(&board.footprints[footprint as usize].pads[pad as usize]),
@@ -40,7 +38,6 @@ pub(super) fn pad_of(board: &Board, item: ItemId) -> Option<&Pad> {
     }
 }
 
-/// `TEARDROP_MANAGER::GetWidth`.
 pub(super) fn get_width(board: &Board, item: ItemId, layer: PcbLayerId) -> i32 {
     match item {
         ItemId::Pad { .. } => {
@@ -55,7 +52,6 @@ pub(super) fn get_width(board: &Board, item: ItemId, layer: PcbLayerId) -> i32 {
     }
 }
 
-/// `TEARDROP_MANAGER::IsRound`.
 pub(super) fn is_round(board: &Board, item: ItemId, layer: PcbLayerId) -> bool {
     match pad_of(board, item) {
         Some(pad) => {
@@ -67,7 +63,6 @@ pub(super) fn is_round(board: &Board, item: ItemId, layer: PcbLayerId) -> bool {
     }
 }
 
-/// `GetPosition` of a pad, a via or a track.
 pub(super) fn position_of(board: &Board, item: ItemId) -> V2 {
     match item {
         ItemId::Pad { .. } => pad_of(board, item).expect("a pad").pos,
@@ -79,7 +74,6 @@ pub(super) fn position_of(board: &Board, item: ItemId) -> V2 {
     }
 }
 
-/// `HitTest( aPosition, aAccuracy )` of a pad, a via or a track.
 pub(super) fn hit_test(board: &Board, item: ItemId, position: V2, accuracy: i32, max_error: i32) -> bool {
     match item {
         ItemId::Pad { .. } => pad_of(board, item).expect("a pad").hit_test(position, accuracy, max_error),
@@ -91,8 +85,6 @@ pub(super) fn hit_test(board: &Board, item: ItemId, position: V2, accuracy: i32,
     }
 }
 
-/// The pad, via or track outline that teardrops meet: a circle of `GetWidth / 2` for a round anchor, else the pad
-/// shape on `layer`.
 pub(super) fn anchor_polygon(board: &Board, item: ItemId, position: V2, layer: PcbLayerId, max_error: i32) -> ShapePolySet {
     let mut buffer = ShapePolySet::new();
     if is_round(board, item, layer) {
@@ -103,12 +95,10 @@ pub(super) fn anchor_polygon(board: &Board, item: ItemId, position: V2, layer: P
     buffer
 }
 
-/// `BOARD_CONNECTED_ITEM::GetNetCode` of a connected item, `NETINFO_LIST::UNCONNECTED` for any other.
 fn copper_netcode(board: &Board, item: ItemId) -> i32 {
     item.net(board).unwrap_or(0)
 }
 
-/// `TEARDROP_MANAGER::pairClearance`: the clearance that the source track owes `item` on `layer`, less the DRC epsilon.
 fn pair_clearance(
     cache: &mut HashMap<(u32, ItemId, PcbLayerId), i32>,
     engine: &DrcEngine,
@@ -124,13 +114,11 @@ fn pair_clearance(
     })
 }
 
-/// The children that `RunOnChildren( RECURSE )` gives for a table: its cells.
 fn table_cells(table: &Table, cell: impl Fn(u32) -> ItemId) -> Vec<ItemId> {
     (0..table.cells.len() as u32).map(cell).collect()
 }
 
 impl TeardropManager<'_> {
-    /// `TEARDROP_MANAGER::BuildTrackCaches`.
     pub(super) fn build_track_caches(&mut self, board: &Board) {
         let expr = self.expr(board);
         for (index, item) in board.tracks.iter().enumerate() {
@@ -142,7 +130,6 @@ impl TeardropManager<'_> {
         self.put_back(expr);
     }
 
-    /// `TEARDROP_MANAGER::ensureCopperIndex`: every copper item, and of the zones only the teardrops.
     pub(super) fn ensure_copper_index(&mut self, expr: &ExprBoard) {
         if self.copper_rtree.is_some() {
             return;
@@ -188,13 +175,11 @@ impl TeardropManager<'_> {
         self.copper_rtree = Some(tree);
     }
 
-    /// `TEARDROP_MANAGER::zoneConnections`: per filled island of the zone on `layer`, what the island reaches.
     fn zone_connections(&mut self, zone: u32, layer: PcbLayerId) -> &Vec<BTreeSet<ItemRef>> {
         let connectivity = self.connectivity;
         self.zone_connection_cache.entry((zone, layer)).or_insert_with(|| connectivity.zone_island_connections(ItemRef::Zone(zone), layer))
     }
 
-    /// `TEARDROP_MANAGER::areItemsInSameZone`: one island of a zone with the track's net reaches both items.
     pub(super) fn are_items_in_same_zone(&mut self, board: &Board, pad_or_via: ItemRef, index: u32, track: &Track) -> bool {
         let layer = track.layer;
         for (z, zone) in board.zones.iter().enumerate() {
@@ -209,7 +194,6 @@ impl TeardropManager<'_> {
         false
     }
 
-    /// `TEARDROP_MANAGER::collidesWithOtherNets`. `track` is a stub or the source track; with the anchor it is exempt.
     fn collides_with_other_nets(&mut self, expr: &ExprBoard, points: &[V2], source: u32, other: ItemId, track: &TdTrack) -> bool {
         if points.len() < 3 {
             return false;
@@ -256,8 +240,6 @@ impl TeardropManager<'_> {
         })
     }
 
-    /// `TEARDROP_MANAGER::computeFittedTeardropPolygon`: the requested shape, else the widest shape between the track
-    /// width and the requested width that clears the copper of other nets, by bisection.
     pub(super) fn compute_fitted_teardrop_polygon(
         &mut self,
         expr: &ExprBoard,
@@ -301,8 +283,6 @@ impl TeardropManager<'_> {
         (!fitted.is_empty()).then_some(fitted)
     }
 
-    /// `TEARDROP_MANAGER::findTouchingTrack`: the track other than `track_ref` and `source` with an end at `end_point`;
-    /// at a Y junction the longest. Gives the track and the end it touches with.
     pub(super) fn find_touching_track(&self, board: &Board, track_ref: &TdTrack, source: u32, end_point: V2) -> Option<(u32, u32)> {
         let layer = track_ref.track.layer;
         let ref_shape = track_ref.track.effective_shape(layer, board);
@@ -335,8 +315,6 @@ impl TeardropManager<'_> {
     }
 }
 
-/// `TEARDROP_MANAGER::computeChordThroughShape`: the length of the copper span of `other` that the track's extended
-/// centre line crosses at `inside_point`; `i32::MAX` for an arc, a degenerate track, or no crossing.
 pub(super) fn compute_chord_through_shape(board: &Board, max_error: i32, track: &Track, other: ItemId, layer: PcbLayerId, inside_point: V2) -> i32 {
     if track.is_arc() {
         return i32::MAX;

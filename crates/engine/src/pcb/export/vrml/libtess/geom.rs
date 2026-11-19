@@ -29,7 +29,6 @@ pub fn vert_l1_dist(u: St, v: St) -> f64 {
     abs(u.s - v.s) + abs(u.t - v.t)
 }
 
-/// `__gl_edgeEval`.
 pub fn edge_eval(u: St, v: St, w: St) -> f64 {
     let gap_l = v.s - u.s;
     let gap_r = w.s - v.s;
@@ -43,7 +42,6 @@ pub fn edge_eval(u: St, v: St, w: St) -> f64 {
     0.0
 }
 
-/// `__gl_edgeSign`.
 pub fn edge_sign(u: St, v: St, w: St) -> f64 {
     let gap_l = v.s - u.s;
     let gap_r = w.s - v.s;
@@ -53,7 +51,6 @@ pub fn edge_sign(u: St, v: St, w: St) -> f64 {
     0.0
 }
 
-/// `__gl_transEval`.
 pub fn trans_eval(u: St, v: St, w: St) -> f64 {
     let gap_l = v.t - u.t;
     let gap_r = w.t - v.t;
@@ -67,7 +64,6 @@ pub fn trans_eval(u: St, v: St, w: St) -> f64 {
     0.0
 }
 
-/// `__gl_transSign`.
 pub fn trans_sign(u: St, v: St, w: St) -> f64 {
     let gap_l = v.t - u.t;
     let gap_r = w.t - v.t;
@@ -77,7 +73,6 @@ pub fn trans_sign(u: St, v: St, w: St) -> f64 {
     0.0
 }
 
-/// `RealInterpolate`.
 fn interpolate(mut a: f64, x: f64, mut b: f64, y: f64) -> f64 {
     a = if a < 0.0 { 0.0 } else { a };
     b = if b < 0.0 { 0.0 } else { b };
@@ -88,7 +83,6 @@ fn interpolate(mut a: f64, x: f64, mut b: f64, y: f64) -> f64 {
     }
 }
 
-/// `__gl_edgeIntersect`: the intersection of the edges (o1,d1) and (o2,d2), inside both bounding rectangles.
 pub fn edge_intersect(mut o1: St, mut d1: St, mut o2: St, mut d2: St) -> St {
     let mut v = St { s: 0.0, t: 0.0 };
     if !vert_leq(o1, d1) {

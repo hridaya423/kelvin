@@ -14,7 +14,6 @@ pub type VariableCallback<'a> = dyn Fn(&str) -> Result<Value, String> + 'a;
 
 pub struct EvalVisitor<'a> {
     pub callback: Option<&'a VariableCallback<'a>>,
-    /// The directory of `TEXT_EVAL_VCS::GetContextPath`.
     pub vcs_context: &'a Path,
 }
 
@@ -23,13 +22,11 @@ fn random_unit() -> f64 {
     (bits >> 11) as f64 / (1u64 << 53) as f64
 }
 
-/// `fmt::format( "{:.{}f}" )`: a negative precision throws, which fails the expression.
 fn fixed(value: f64, decimals: i32) -> Result<String, String> {
     let decimals = usize::try_from(decimals).map_err(|_| "negative precision".to_string())?;
     Ok(format!("{value:.decimals$}"))
 }
 
-/// `wxString::BeforeFirst`, `BeforeLast`, `AfterFirst`, `AfterLast`.
 fn split_at_char(text: &str, separator: char, last: bool, before: bool) -> String {
     let found = if last { text.rfind(separator) } else { text.find(separator) };
     match found {
@@ -41,7 +38,6 @@ fn split_at_char(text: &str, separator: char, last: bool, before: bool) -> Strin
 }
 
 impl EvalVisitor<'_> {
-    /// `EVAL_VISITOR::operator()`.
     pub fn evaluate(&self, node: &Node) -> Result<Value, String> {
         match node {
             Node::Number(value) => Ok(Value::Number(*value)),
@@ -67,7 +63,6 @@ impl EvalVisitor<'_> {
         }
     }
 
-    /// `EVAL_VISITOR::evaluateFunction`.
     fn evaluate_function(&self, name: &str, args: &[Node]) -> Result<Value, String> {
         if args.is_empty() {
             match name {
@@ -190,7 +185,6 @@ impl EvalVisitor<'_> {
     }
 }
 
-/// The commit date functions: an empty result without a commit, else the date of the commit time.
 fn vcs_date(context: &Path, path: &str, format: &str) -> Result<Value, String> {
     let timestamp = vcs::commit_timestamp(context, path);
     if timestamp == 0 {
@@ -199,7 +193,6 @@ fn vcs_date(context: &Path, path: &str, format: &str) -> Result<Value, String> {
     Ok(Value::Text(date::format_date((timestamp / (24 * 3600)) as i32, format)))
 }
 
-/// `DOC_PROCESSOR::Process`: the text of the document and whether an expression failed.
 pub fn process(doc: &Doc, visitor: &EvalVisitor) -> (String, bool) {
     let mut result = String::new();
     let mut had_errors = false;

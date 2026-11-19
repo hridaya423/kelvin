@@ -30,8 +30,6 @@ pub const TR_OP_JNZ: i32 = 0x402;
 
 pub type ErrorCallback = Box<dyn FnMut(&str, i32) + Send>;
 
-/// The per-evaluation state of a `CONTEXT` subclass, as a type that may borrow what it evaluates against.
-/// Compiled code names the family, so it holds no borrow itself.
 pub trait EnvFamily: 'static {
     type Env<'a>;
 }
@@ -48,7 +46,6 @@ pub trait VarRef<F: EnvFamily> {
 
 pub type FuncCall<F> = Arc<dyn Fn(&mut Context<'_, F>, Option<&dyn VarRef<F>>) + Send + Sync>;
 
-/// The extension points of `UCODE`: `CreateVarRef` and `CreateFuncCall`.
 pub trait Resolver<F: EnvFamily> {
     fn create_var_ref(&mut self, var: &str, field: &str) -> Option<Box<dyn VarRef<F>>>;
     fn create_func_call(&mut self, name: &str) -> Option<FuncCall<F>>;
@@ -58,7 +55,6 @@ pub trait Resolver<F: EnvFamily> {
     }
 }
 
-/// Port of the `UCODE` base class: nothing resolves.
 pub struct NullResolver;
 
 impl<F: EnvFamily> Resolver<F> for NullResolver {
@@ -124,7 +120,6 @@ impl<'a, F: EnvFamily> Context<'a, F> {
         self.error_callback.is_some()
     }
 
-    /// A C++ exception inside an operation: `UCODE::Run` stops and returns 0.
     pub fn throw(&mut self) {
         self.thrown = true;
     }
@@ -221,7 +216,6 @@ impl<F: EnvFamily> Uop<F> {
         }
     }
 
-    /// Returns the next instruction index, or -1 to fall through.
     pub fn exec(&self, ctx: &mut Context<'_, F>) -> i32 {
         match self.op {
             TR_OP_JZ => {

@@ -27,7 +27,6 @@ pub const DEFAULT_PINNAME_SIZE: f64 = 50.0;
 pub const DEFAULT_PINNUM_SIZE: f64 = 50.0;
 pub const ARC_LOW_DEF_MM: f64 = 0.02;
 
-/// `GetRelativePosition`.
 pub fn get_relative_position(position: V2, symbol_position: V2, transform: &Transform) -> V2 {
     let inverse = inverse_transform(transform);
     transform_coordinate(&inverse, position - symbol_position)
@@ -37,7 +36,6 @@ pub fn color_of(color: Color4d) -> Color {
     Color { r: color.r, g: color.g, b: color.b, a: color.a }
 }
 
-/// `GetColorFromInt`.
 pub fn get_color_from_int(color: i32) -> Color4d {
     let red = color & 0x0000FF;
     let green = (color & 0x00FF00) >> 8;
@@ -45,7 +43,6 @@ pub fn get_color_from_int(color: i32) -> Color4d {
     Color4d::css_rgba(red, green, blue, 1.0)
 }
 
-/// `GetPlotDashType`.
 pub fn get_plot_dash_type(style: i32) -> LineStyle {
     match style {
         line_style::SOLID => LineStyle::Solid,
@@ -56,12 +53,10 @@ pub fn get_plot_dash_type(style: i32) -> LineStyle {
     }
 }
 
-/// `SetSchShapeLine`.
 pub fn set_sch_shape_line(border: &AschBorder, shape: &mut Shape) {
     shape.stroke = Stroke { width: border.line_width, style: LineStyle::Solid, color: color_of(get_color_from_int(border.color)) };
 }
 
-/// `SetSchShapeFillAndColor`.
 pub fn set_sch_shape_fill_and_color(fill: &AschFill, shape: &mut Shape) {
     if !fill.is_solid {
         shape.fill.kind = FillType::None;
@@ -74,7 +69,6 @@ pub fn set_sch_shape_fill_and_color(fill: &AschFill, shape: &mut Shape) {
     }
 }
 
-/// `SetLibShapeLine`.
 pub fn set_lib_shape_line(border: &AschBorder, shape: &mut Shape, kind: i32) {
     let alt_default_color = Color4d::from_eda_color(EdaColor::PureBlue);
     let default_color = match kind {
@@ -95,7 +89,6 @@ pub fn set_lib_shape_line(border: &AschBorder, shape: &mut Shape, kind: i32) {
     shape.stroke = stroke;
 }
 
-/// `SetLibShapeFillAndColor`.
 pub fn set_lib_shape_fill_and_color(fill: &AschFill, shape: &mut Shape, kind: i32, stroke_color: i32) {
     let mut bgcolor = get_color_from_int(fill.area_color);
     let default_bgcolor = match kind {
@@ -124,7 +117,6 @@ pub fn set_lib_shape_fill_and_color(fill: &AschFill, shape: &mut Shape, kind: i3
     }
 }
 
-/// `SetTextPositioning`.
 pub fn set_text_positioning(text: &mut EdaText, justification: i32, orientation: i32) {
     let vertical = match justification {
         justification::CENTER_LEFT | justification::CENTER_CENTER | justification::CENTER_RIGHT => VAlign::Center,
@@ -153,7 +145,6 @@ pub fn set_text_positioning(text: &mut EdaText, justification: i32, orientation:
     text.angle = angle;
 }
 
-/// `hjustify *= -1` and `EDA_TEXT::FlipHJustify`.
 pub fn flip_h(align: HAlign) -> HAlign {
     match align {
         HAlign::Left => HAlign::Right,
@@ -162,7 +153,6 @@ pub fn flip_h(align: HAlign) -> HAlign {
     }
 }
 
-/// `-GetVertJustify()`.
 pub fn flip_v(align: VAlign) -> VAlign {
     match align {
         VAlign::Top => VAlign::Bottom,
@@ -171,7 +161,6 @@ pub fn flip_v(align: VAlign) -> VAlign {
     }
 }
 
-/// `AdjustFieldForSymbolOrientation`.
 pub fn adjust_field_for_symbol_orientation(text: &mut EdaText, symbol_orientation: i32, is_mirrored: bool) {
     let is_horizontal = text.angle == 0.0;
     if symbol_orientation == 1 {
@@ -192,7 +181,6 @@ pub fn adjust_field_for_symbol_orientation(text: &mut EdaText, symbol_orientatio
     }
 }
 
-/// `AdjustTextForSymbolOrientation`.
 pub fn adjust_text_for_symbol_orientation(text: &mut EdaText, symbol_orientation: i32, is_mirrored: bool) {
     let rotations = symbol_orientation % 4;
     if is_mirrored {
@@ -207,7 +195,6 @@ pub fn adjust_text_for_symbol_orientation(text: &mut EdaText, symbol_orientation
     }
 }
 
-/// `fixupSymbolPinNameNumbers` for a library symbol.
 pub fn fixup_symbol_pin_name_numbers(symbol: &mut LibSymbol) {
     let mut names_visible = false;
     let mut numbers_visible = false;
@@ -239,7 +226,6 @@ pub fn fixup_symbol_pin_name_numbers(symbol: &mut LibSymbol) {
     }
 }
 
-/// `LIB_SYMBOL::FixupDrawItems`.
 pub fn fixup_draw_items(symbol: &mut LibSymbol, max_error: i32) {
     let bbox_of = |symbol: &LibSymbol, item: &LibItem| match item {
         LibItem::Shape(shape) => shape_bbox(shape, max_error),
@@ -272,8 +258,6 @@ pub fn fixup_draw_items(symbol: &mut LibSymbol, max_error: i32) {
     }
 }
 
-/// `TransformEllipseToBeziers` for `ELLIPSE<int>` and `BEZIER<int>`: the doubles truncate to `int` after the
-/// transformation.
 pub fn ellipse_to_beziers(center: V2, major: i32, minor: i32, start: EdaAngle, end: EdaAngle) -> Vec<[V2; 4]> {
     let ellipse = Ellipse {
         center: GeomV2D::new(f64::from(center.x), f64::from(center.y)),
@@ -289,7 +273,6 @@ pub fn ellipse_to_beziers(center: V2, major: i32, minor: i32, start: EdaAngle, e
     beziers.into_iter().map(|b| [to_int(b.start), to_int(b.c1), to_int(b.c2), to_int(b.end)]).collect()
 }
 
-/// `BEZIER_POLY( points ).GetPoly( out )` with the default error of 10.
 pub fn bezier_poly(points: &[V2]) -> Vec<V2> {
     let control: Vec<V2D> = points.iter().map(|p| V2D::new(f64::from(p.x), f64::from(p.y))).collect();
     flatten(control, 10.0).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect()

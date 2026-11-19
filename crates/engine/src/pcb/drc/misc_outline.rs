@@ -18,8 +18,6 @@ use super::report::{MarkerLayer, Violation};
 
 const DEFAULT_CHAINING_EPSILON_MM: f64 = 0.01;
 
-/// The Edge.Cuts shapes that `PCB_TYPE_COLLECTOR` collects for `PCB_SHAPE_T`: the footprints' shapes, then the
-/// board's.
 fn edge_shapes<'a>(run: &DrcRun<'a>) -> Vec<(ItemId, &'a EdaShape)> {
     let pcb = run.board.board;
     let mut shapes = Vec::new();
@@ -46,7 +44,6 @@ fn effective(shape: &EdaShape, max_error: i32) -> ShapeCompound {
     ShapeCompound::from_shapes(shape.make_effective_shapes(false, false, max_error))
 }
 
-/// `findClosestOutlineGap`: the pair of Edge.Cuts shapes with the smallest gap, its midpoint and the gap.
 fn find_closest_outline_gap(shapes: &[(ItemId, &EdaShape)], max_error: i32) -> Option<(usize, usize, V2, i32)> {
     let mut best: Option<(usize, usize, V2, i32)> = None;
     for ii in 0..shapes.len() {
@@ -65,7 +62,6 @@ fn find_closest_outline_gap(shapes: &[(ItemId, &EdaShape)], max_error: i32) -> O
     best
 }
 
-/// The error handler of `testOutline`: the marker of one outline error.
 fn outline_marker(run: &DrcRun, shapes: &[(ItemId, &EdaShape)], error: OutlineError<usize>) -> Violation {
     let max_error = run.board.design.max_error;
     let (mut a, mut b) = (error.a, error.b);
@@ -118,8 +114,6 @@ fn outline_marker(run: &DrcRun, shapes: &[(ItemId, &EdaShape)], error: OutlineEr
     violation
 }
 
-/// The marker of an outline failure that no handler call explains, on the board itself. KiCad puts it at the
-/// centre of `BOARD::GetBoundingBox`; the port takes the box of the physical items, which only exclusions read.
 fn board_marker(run: &DrcRun, detail: &str) -> Violation {
     let center = compute_bounding_box(run.board.board, &BoardVisibility::default(), false, true).center();
     let uuids = vec![run.state.board_uuid];
@@ -128,7 +122,6 @@ fn board_marker(run: &DrcRun, detail: &str) -> Violation {
     violation
 }
 
-/// `testOutline`.
 pub fn test_outline(run: &mut DrcRun) {
     let shapes = edge_shapes(run);
     let edge: Vec<&EdaShape> = shapes.iter().map(|(_, shape)| *shape).collect();

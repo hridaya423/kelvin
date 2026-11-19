@@ -18,13 +18,11 @@ pub struct Point {
     pub uuid: Kiid,
 }
 
-/// `PCB_POINT::cmp_points`. Equal keys keep file order, where KiCad compares pointers.
 pub fn cmp_points(a: &&Point, b: &&Point) -> bool {
     (a.layer, a.pos.x, a.pos.y, a.size, a.uuid) < (b.layer, b.pos.x, b.pos.y, b.size, b.uuid)
 }
 
 impl Parser<'_> {
-    /// `parsePCB_POINT`: the current token is `point`. The position is kept as written, also in a footprint.
     pub fn parse_point(&mut self) -> Result<Point> {
         let mut point = Point { pos: V2::default(), size: mm_to_iu(1.0), layer: F_CU, locked: false, uuid: Kiid::random() };
         while self.next()? != Tok::Right {

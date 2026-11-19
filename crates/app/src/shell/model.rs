@@ -31,15 +31,12 @@ pub struct LayerRow {
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub enum PropValue {
     Text(String),
-    /// Internal units of the document; the inspector formats them in the user's units.
     Distance { iu: i64, schematic: bool, area: bool },
     Time { iu: i64 },
     Flag(bool),
     Color { css: String, hex: String },
     Mixed,
-    /// The engine has no getter for the property yet.
     Unavailable,
-    /// A board layer under the board's name for it, with the layer's colour beside it.
     Layer { id: i32, name: String },
 }
 
@@ -56,7 +53,6 @@ pub struct PropertyGroup {
     pub props: Vec<Property>,
 }
 
-/// A button below the property list: the buttons of `DIALOG_SYMBOL_PROPERTIES` that run a command on the symbol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SymbolAction {
     UpdateFromLibrary,
@@ -79,7 +75,6 @@ impl SymbolAction {
     }
 }
 
-/// What the inspector shows for the selection.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct Selection {
     pub kind: String,
@@ -100,25 +95,18 @@ pub enum Severity {
 pub struct Violation {
     pub id: u32,
     pub severity: Severity,
-    /// The title of the rule, as the ERC or DRC settings list it.
     pub rule: String,
     pub message: String,
     pub items: Vec<String>,
     pub ids: Vec<Kiid>,
     pub place: Place,
-    /// The marker's position, or the first item's when the violation has no marker.
     pub at: V2,
-    /// The hierarchy paths of the sheets that draw the ERC marker: every sheet of the marker's screen, or only its own
-    /// sheet when the marker is sheet-specific. Empty on the board.
     pub sheets: Vec<String>,
 }
 
-/// The document that shows a violation.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub enum Place {
-    /// The hierarchy path of the sheet that a travel to the violation shows.
     Sheet(String),
-    /// The board; `marker` when a marker shows it there, as for every DRC violation except an unconnected item.
     Board { marker: bool },
 }
 
@@ -130,14 +118,12 @@ pub struct NetEntry {
     pub class: String,
 }
 
-/// A symbol instance on one sheet of the hierarchy.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct SymbolRef {
     pub id: Kiid,
     pub sheet: usize,
 }
 
-/// A footprint and the symbols with its path: one component in both views.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct ComponentEntry {
     pub reference: String,
@@ -183,7 +169,6 @@ pub struct CursorStatus {
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct Document {
     pub project: String,
-    /// The stackup rows, then the technical ones.
     pub layers: Vec<LayerRow>,
     pub stackup: usize,
     pub active_layer: LayerId,
@@ -223,7 +208,6 @@ fn text(v: &Value) -> String {
 }
 
 impl Document {
-    /// The panels' data for an open project, read through the engine's queries as an agent reads it.
     pub fn from_engine(engine: &Engine, hierarchy: &[String]) -> Document {
         let summary = query(engine, "summary");
         let directory = text(&summary["directory"]);
@@ -304,8 +288,6 @@ impl Document {
     }
 }
 
-/// The physical stackup from the top (silkscreen, mask, copper down to the bottom mirror, then the outline) first, the
-/// technical layers after it in layer order.
 fn stackup_rank(id: LayerId) -> (u8, u8) {
     const TOP: [LayerId; 2] = [LayerId::F_SILKS, LayerId::F_MASK];
     const BOTTOM: [LayerId; 3] = [LayerId::B_MASK, LayerId::B_SILKS, LayerId::EDGE_CUTS];

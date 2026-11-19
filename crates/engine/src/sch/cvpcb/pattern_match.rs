@@ -39,7 +39,6 @@ fn wildcard_regex(pattern: &str, anchored: bool) -> String {
     regex
 }
 
-/// `EDA_PATTERN_MATCH_WILDCARD_ANCHORED`.
 pub struct WildcardAnchored {
     pattern: String,
     regex: Option<Regex>,
@@ -54,8 +53,6 @@ impl WildcardAnchored {
         &self.pattern
     }
 
-    /// `Find`: a compiled expression matches the whole candidate; an expression that did not compile falls back to the
-    /// pattern as a substring, as `EDA_PATTERN_MATCH_REGEX::Find` does.
     pub fn find(&self, candidate: &str) -> bool {
         match &self.regex {
             Some(regex) => regex.is_match(candidate),
@@ -101,7 +98,6 @@ fn unit(name: &str) -> Option<f64> {
 }
 
 impl Matcher {
-    /// `EDA_PATTERN_MATCH_REGEX::SetPattern`: an explicit expression, `^...$` or `/.../`.
     fn regex(pattern: &str) -> Option<Matcher> {
         let source = if pattern.starts_with('^') && pattern.ends_with('$') {
             pattern.to_string()
@@ -113,12 +109,10 @@ impl Matcher {
         Regex::new(&source).ok().map(Matcher::Regex)
     }
 
-    /// `EDA_PATTERN_MATCH_WILDCARD::SetPattern`.
     fn wildcard(pattern: &str) -> Option<Matcher> {
         Regex::new(&wildcard_regex(pattern, false)).ok().map(Matcher::Wildcard)
     }
 
-    /// `EDA_PATTERN_MATCH_RELATIONAL::SetPattern`.
     fn relational(pattern: &str) -> Option<Matcher> {
         let expression = Regex::new(r"^(\w+)(<=|>=|<|=|>)([-+]?[\d.]*)(\w*)$").expect("the expression is valid");
         let captures = expression.captures(pattern)?;
@@ -134,7 +128,6 @@ impl Matcher {
         Some(Matcher::Relational { key: captures[1].to_lowercase(), relation, value })
     }
 
-    /// The start of the first match in the candidate.
     fn find(&self, candidate: &str) -> Option<usize> {
         match self {
             Matcher::Regex(regex) | Matcher::Wildcard(regex) => regex.find(candidate).map(|found| found.start()),
@@ -171,7 +164,6 @@ impl Matcher {
     }
 }
 
-/// `EDA_COMBINED_MATCHER( aPattern, CTX_LIBITEM )`.
 pub struct CombinedMatcher {
     pattern: String,
     matchers: Vec<Matcher>,
@@ -190,7 +182,6 @@ impl CombinedMatcher {
         self.matchers.iter().filter_map(|matcher| matcher.find(term)).min()
     }
 
-    /// `ScoreTerms`: the terms are normalised first, as the first call does.
     pub fn score_terms(&self, terms: &[SearchTerm]) -> i32 {
         let mut score = 0;
         for term in terms {

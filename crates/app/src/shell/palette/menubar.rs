@@ -509,7 +509,6 @@ pub const SCHEMATIC: &[Menu] = &[
     HELP,
 ];
 
-/// `FOOTPRINT_EDIT_FRAME::doReCreateMenuBar`.
 pub const SYMBOL: &[Menu] = &[
     Menu(
         "File",
@@ -729,8 +728,6 @@ pub const FOOTPRINT: &[Menu] = &[
     HELP,
 ];
 
-/// The items that the menu bars add with `ACTION_MENU::CHECK`, without the two zone modes that only the advanced setting
-/// `m_ExtraZoneDisplayModes` shows.
 const CHECKS: &[&str] = &[
     "3DViewer.Control.noGrid",
     "3DViewer.Control.show10mmGrid",
@@ -774,7 +771,6 @@ const CHECKS: &[&str] = &[
     "eeschema.EditorControl.togglePinAltIcons",
 ];
 
-/// The check mark of a handled `CHECK` item, from the condition that the frame registers for it.
 fn checked(s: &State, action: Action) -> Option<bool> {
     match action {
         Action::ToggleInspector => Some(s.ui.inspector_open),
@@ -786,7 +782,6 @@ fn checked(s: &State, action: Action) -> Option<bool> {
     }
 }
 
-/// `EDA_3D_VIEWER_FRAME::doReCreateMenuBar`.
 pub const VIEWER3D: &[Menu] = &[
     Menu("File", &[A("3DViewer.Control.exportImage"), Sep, Close]),
     Menu("Edit", &[A("3DViewer.Control.copyToClipboard")]),
@@ -884,8 +879,6 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
     }
 }
 
-/// The menu bar of the view as palette groups, one per menu in KiCad's order. A submenu item carries its submenu
-/// in its label; separators are not rows.
 pub fn groups(s: &State, q: &str) -> Vec<Group> {
     bar(s)
         .iter()

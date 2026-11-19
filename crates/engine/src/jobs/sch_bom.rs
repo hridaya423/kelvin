@@ -14,7 +14,6 @@ use crate::settings::params::ParamValue;
 use super::bom_model::{DataModel, ITEM_NUMBER_VARIABLE, QUANTITY_VARIABLE, Reference, check_annotation, generated_field_display_name};
 use super::{ExportSchBom, Job};
 
-/// Runs the BOM job. `None` for a job of another kind.
 pub fn run(job: &Job) -> Option<JobOutcome> {
     let Job::ExportSchBom(job) = job else { return None };
     let mut reporter = Reporter::default();
@@ -30,7 +29,6 @@ fn export_bom(job: &ExportSchBom, reporter: &mut Reporter) -> i32 {
     })
 }
 
-/// `ERC_TESTER::TestDuplicateSheetNames( false )`.
 fn duplicate_sheet_names(netlist: &Netlist) -> usize {
     let design = netlist.design;
     let mut count = 0;
@@ -77,7 +75,6 @@ fn project_list<T: ParamValue>(netlist: &Netlist, key: &str) -> Vec<T> {
     entries.iter().filter_map(T::from_json).collect()
 }
 
-/// The `m_TemplateFieldNames` of the schematic settings: the names of the project, in order.
 fn template_field_names(netlist: &Netlist) -> Vec<String> {
     let Some(serde_json::Value::Array(entries)) = netlist.loaded.project.as_ref().and_then(|project| project.get("schematic.drawing.field_names")) else {
         return Vec::new();
@@ -200,7 +197,6 @@ fn build_bom(job: &ExportSchBom, netlist: &Netlist, reporter: &mut Reporter) -> 
     OK
 }
 
-/// The preset the job's own options describe.
 fn job_preset(job: &ExportSchBom, model: &DataModel) -> BomPreset {
     let normalize = |name: &str| -> String {
         if name.is_empty() {

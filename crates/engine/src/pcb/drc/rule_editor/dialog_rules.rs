@@ -6,8 +6,6 @@ use super::rule_loader::LoadedPanelEntry;
 use crate::libeval::layers::{LayerSet, PCB_LAYER_ID_COUNT};
 use crate::pcb::layer::PcbLayerId;
 
-/// The constraint nodes of `GetDefaultRuleTreeItems`, in tree order. A loaded rule whose panel has no node here is
-/// not shown and is not saved again.
 pub const RULE_TREE_CONSTRAINTS: [ConstraintName; 27] = [
     ConstraintName::MinimumClearance,
     ConstraintName::CopperToEdgeClearance,
@@ -38,19 +36,16 @@ pub const RULE_TREE_CONSTRAINTS: [ConstraintName; 27] = [
     ConstraintName::CustomRule,
 ];
 
-/// A rule node of the dialog's tree: its panel and its data.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RuleNode {
     pub panel_type: ConstraintName,
     pub data: ConstraintData,
 }
 
-/// `DIALOG_DRC_RULE_EDITOR::LoadExistingRules`: the rule nodes of the loaded entries.
 pub fn load_existing_rules(entries: Vec<LoadedPanelEntry>) -> Vec<RuleNode> {
     entries.into_iter().filter(|entry| RULE_TREE_CONSTRAINTS.contains(&entry.panel_type)).filter_map(rule_node).collect()
 }
 
-/// `load_existing_rules` without dropping the rules whose panel has no node in KiCad's tree.
 pub fn load_rules_kept(entries: Vec<LoadedPanelEntry>) -> Vec<RuleNode> {
     entries.into_iter().filter_map(rule_node).collect()
 }
@@ -68,8 +63,6 @@ fn rule_node(entry: LoadedPanelEntry) -> Option<RuleNode> {
     Some(RuleNode { panel_type: entry.panel_type, data })
 }
 
-/// The entries that `DIALOG_DRC_RULE_EDITOR::SaveRulesToFile` gives the saver. A new rule that was never saved is
-/// left out.
 pub fn rules_to_save(nodes: &[RuleNode]) -> Vec<LoadedPanelEntry> {
     nodes
         .iter()

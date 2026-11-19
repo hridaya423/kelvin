@@ -27,6 +27,7 @@ Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db5
 - `State::switch_project` keeps the palette session (recent commands) across projects, as it keeps the keymap.
 - `Action::RunDrc` has the palette's disabled reasons: "Open a project first." and "The project has no board."
 - Merge of `dev-next` (the schematic lane base): the commit model keeps both sides. `Picker` has the setup arms (`Project`, `BoardSettings`, `Rules`) and dev-next's arms (`SchVariants`, `BoardVariants`, `Library`); `Commit::finish` gives the pickers, the edited project file, the rules text and the staged library files. `Engine::apply` writes the rules file first and the design-block files second; a failure of either puts the design and the project file back. A save of the project file writes the schematic variant list too, as KiCad writes every project parameter on each save.
+- Merge of `dev-next` `9685d547` (lanes board, interchange, schematic) in `f81bc5ea`: the registries keep both sides. `Picker` gains dev-next's `Target` and `PadMaster`. `Commit::finish` returns a `Finished` struct (pickers, edited project file, rules text, command outputs, staged files) in place of a tuple of five. `Engine::run` returns the rules file and the outputs. `Engine::apply` ends a route first, then writes the rules file, the design-block files, and reloads the library tables. The route commit uses `Engine::diff`, so its diff lists project changes as every other diff does.
 
 ## Lane base results
 
@@ -39,6 +40,6 @@ On `e9900d87` (dev-next `ad61fa49` merged): engine 1,113 passed and 1 failed (th
 
 ## Next three steps
 
-1. setup-panels slice 2: run the engine setup tests and the app build on `fc058837` (Tuning Profiles), snapshot `board-setup-tuning` and `board-setup-tuning-profile`, judge them, merge `dev-next`, run the full tests, report ui-layers 1b and setup-panels slice 2.
-2. setup-panels slice 2, rest: Embedded Files; the profile choice on Net Classes. The zone part of Defaults waits for the `PANEL_ZONE_PROPERTIES` port of dialogs-pcb.
-3. setup-panels slice 3 (schematic setup pages, preferences), then project-manager slice 2, dialogs-pcb and dialogs-sch.
+1. "merged dev-next": read `D:/kelvin/shell/test-merge.log` (engine, app, render and cli tests on `f81bc5ea`), fix failures, build the app, report the head and the numbers to the orchestrator.
+2. Report ui-layers 1b and setup-panels slice 2 with the judged snapshots `D:/kelvin/snaps/setup-panels/jetson-board-setup-profiles.png`, `-tuning-profile.png`, `-severities.png` (the page tree scrolls now; the grid headers align).
+3. setup-panels slice 3: apply `D:/kelvin/shell/sch_formatting_patch.py` (Schematic Setup Formatting page, `schematic_formatting.set`, the design reads the project settings after each change and undo), test, snapshot, then the other schematic pages.

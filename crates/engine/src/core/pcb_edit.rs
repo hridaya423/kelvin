@@ -313,7 +313,7 @@ fn item_mirror(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-fn drawing_uuid(drawing: &mut Drawing) -> &mut Kiid {
+pub(super) fn drawing_uuid(drawing: &mut Drawing) -> &mut Kiid {
     match drawing {
         Drawing::Shape(shape) => &mut shape.uuid,
         Drawing::Text(text) => &mut text.uuid,

@@ -211,7 +211,8 @@ fn courtyard_function(
         return;
     };
     let layer = ctx.env.layer;
-    let memoize = selector != "A" && selector != "B";
+    let transient = board.is_transient(item);
+    let memoize = !transient && selector != "A" && selector != "B";
     let key = (item, selector.clone(), layer, ctx.env.constraint);
     if memoize {
         if let Some(&whole) = board.memo.borrow().courtyard_results[which as usize].get(&key) {
@@ -220,12 +221,16 @@ fn courtyard_function(
         }
     }
     let result = search_footprints_near_item(board, &selector, ctx, item, |footprint| {
-        if let Some(&cached) = board.memo.borrow().courtyard[which as usize].get(&(footprint, item)) {
-            return cached;
+        if !transient {
+            if let Some(&cached) = board.memo.borrow().courtyard[which as usize].get(&(footprint, item)) {
+                return cached;
+            }
         }
         let flipped = board.board.footprints[footprint].is_flipped();
         let hit = sides(flipped).iter().any(|&side| collides_with_courtyard(board, item, layer, footprint, side));
-        board.memo.borrow_mut().courtyard[which as usize].insert((footprint, item), hit);
+        if !transient {
+            board.memo.borrow_mut().courtyard[which as usize].insert((footprint, item), hit);
+        }
         hit
     });
     if memoize {
@@ -347,7 +352,8 @@ fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
         return;
     };
     let layer = ctx.env.layer;
-    let memoize = selector != "A" && selector != "B";
+    let transient = board.is_transient(item);
+    let memoize = !transient && selector != "A" && selector != "B";
     let key = (item, selector.clone(), layer, ctx.env.constraint);
     if memoize {
         if let Some(&whole) = board.memo.borrow().area_results.get(&key) {
@@ -375,7 +381,7 @@ fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
         let mut to_compute = Vec::new();
         let mut any = false;
         for test_layer in test_layers.ui_order() {
-            match board.memo.borrow().area.get(&(area, item, test_layer)) {
+            match board.memo.borrow().area.get(&(area, item, test_layer)).filter(|_| !transient) {
                 Some(true) => {
                     any = true;
                     break;
@@ -387,7 +393,9 @@ fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
         if !any {
             for test_layer in to_compute {
                 let collides = collides_with_area(ctx, board, item, test_layer, area, area_layers, for_keepout);
-                board.memo.borrow_mut().area.insert((area, item, test_layer), collides);
+                if !transient {
+                    board.memo.borrow_mut().area.insert((area, item, test_layer), collides);
+                }
                 any |= collides;
             }
         }
@@ -440,7 +448,8 @@ fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
         return;
     };
     let layer = ctx.env.layer;
-    let memoize = selector != "A" && selector != "B";
+    let transient = board.is_transient(item);
+    let memoize = !transient && selector != "A" && selector != "B";
     let key = (item, selector.clone(), layer, ctx.env.constraint);
     if memoize {
         if let Some(&whole) = board.memo.borrow().enclosed_results.get(&key) {
@@ -461,7 +470,7 @@ fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
         if !board.bounding_box(area).intersects(&item_bbox) {
             return false;
         }
-        if let Some(&cached) = board.memo.borrow().enclosed.get(&(area, item, layer)) {
+        if let Some(&cached) = board.memo.borrow().enclosed.get(&(area, item, layer)).filter(|_| !transient) {
             return cached;
         }
         let mut item_shape = ShapePolySet::new();
@@ -481,7 +490,9 @@ fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
             item_shape.boolean_subtract(&board.zone_outline(area));
             item_shape.is_empty()
         };
-        board.memo.borrow_mut().enclosed.insert((area, item, layer), enclosed);
+        if !transient {
+            board.memo.borrow_mut().enclosed.insert((area, item, layer), enclosed);
+        }
         enclosed
     });
     if memoize {

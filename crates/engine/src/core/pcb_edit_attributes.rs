@@ -8,8 +8,7 @@ use crate::kiid::Kiid;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::F_CU;
 use crate::pcb::track::{BoardTrack, ViaType};
-use crate::pcb::units::mm_to_iu;
-use crate::router::pns_kicad_iface::get_effective_net_class;
+use crate::pcb::net_settings::NetSettings;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -100,12 +99,9 @@ fn justify_text(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 /// The microvia diameter and drill of the via's effective net class, `GetuViaDiameter` and `GetuViaDrill`.
 fn microvia_size(commit: &Commit, net: i32) -> Result<(i32, i32), CommandError> {
     let project = commit.project().ok_or_else(|| CommandError::Refused("a microvia's sizes need the project's net classes".to_string()))?;
-    let settings = project.file.net_settings();
-    let class = get_effective_net_class(&settings, commit.design().pcb().net_name(net))
-        .map_err(|error| CommandError::Refused(format!("{error}: the microvia's net class is not known")))?;
-    let found = settings.classes.iter().rev().find(|nc| nc.name == class);
-    let size = |value: Option<f64>| value.map_or(-1, mm_to_iu);
-    Ok((size(found.and_then(|nc| nc.microvia_diameter)), size(found.and_then(|nc| nc.microvia_drill))))
+    let board = commit.design().pcb();
+    let class = NetSettings::load(Some(&project.file), &board.legacy).effective_net_class(board.net_name(net));
+    Ok((class.uvia_diameter.get(), class.uvia_drill.get()))
 }
 
 /// `EDIT_TOOL::ChangeTrackWidth` with the track width and via size index 0.

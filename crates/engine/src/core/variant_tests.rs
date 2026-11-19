@@ -144,3 +144,19 @@ fn board_variants_follow_kicad() {
     assert_eq!(field(&item(&reopened, &fp, "Y"), "Value"), "X-value");
     assert_eq!(item(&reopened, &fp, "Y")["attributes"]["dnp"], json!(true));
 }
+
+#[test]
+fn attribute_toggles_change_the_current_variant() {
+    let (mut engine, _dir) = open("toggle");
+    let r1 = symbol_id(&engine, "R1");
+    let dnp = |engine: &Engine, variant: &str| item(engine, &r1, variant)["attributes"]["dnp"].as_bool().unwrap();
+    let (base, in_a) = (dnp(&engine, ""), dnp(&engine, "Variant A"));
+
+    apply(&mut engine, "variant.set_current", json!({ "editor": "schematic", "name": "Variant A" }));
+    apply(&mut engine, "item.set_attribute", json!({ "ids": [r1], "attribute": "dnp" }));
+    assert_eq!((dnp(&engine, ""), dnp(&engine, "Variant A")), (base, !in_a));
+
+    apply(&mut engine, "variant.set_current", json!({ "editor": "schematic", "name": "" }));
+    apply(&mut engine, "item.set_attribute", json!({ "ids": [r1], "attribute": "dnp" }));
+    assert_eq!((dnp(&engine, ""), dnp(&engine, "Variant A")), (!base, !in_a));
+}

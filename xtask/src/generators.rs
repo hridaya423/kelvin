@@ -1,0 +1,223 @@
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Instant;
+use std::{env, fs};
+
+use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::generator::{Generator, TuningPattern};
+use kelvin_engine::pcb::track::BoardTrack;
+use serde_json::json;
+
+fn boards(dir: &Path, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    paths.sort();
+    for path in paths {
+        if path.is_dir() {
+            boards(&path, found);
+        } else if path.extension().is_some_and(|e| e == "kicad_pcb") && fs::read_to_string(&path).is_ok_and(|text| text.contains("(generated")) {
+            found.push(path);
+        }
+    }
+}
+
+type Counts = BTreeMap<String, usize>;
+
+fn gcd(a: i64, b: i64) -> i64 {
+    if b == 0 { a.abs() } else { gcd(b, a % b) }
+}
+
+/// The tracks by what a rebuild must give back, with their counts: the identifier is left out, since
+/// `createBoardItem` makes a new one. With `join`, the straight tracks of one layer, net and width that lie on one
+/// line and touch are one interval: KiCad 10's `SHAPE_LINE_CHAIN::Simplify` keeps a vertex whose next vertex belongs
+/// to an arc, and the corpus files hold one segment there, from an older simplification.
+fn tracks<'a>(items: impl Iterator<Item = &'a BoardTrack>, join: bool) -> Counts {
+    let mut counts = Counts::new();
+    let mut lines: BTreeMap<(i32, i32, i32, bool, i64, i64, i64), Vec<(i64, i64)>> = BTreeMap::new();
+    for track in items {
+        let key = match track {
+            BoardTrack::Track(t) if join && t.mid.is_none() && t.start != t.end => {
+                let (dx, dy) = (i64::from(t.end.x - t.start.x), i64::from(t.end.y - t.start.y));
+                let g = gcd(dx, dy);
+                let (mut ux, mut uy) = (dx / g, dy / g);
+                if ux < 0 || (ux == 0 && uy < 0) {
+                    (ux, uy) = (-ux, -uy);
+                }
+                let along = |x: i32, y: i32| ux * i64::from(x) + uy * i64::from(y);
+                let offset = ux * i64::from(t.start.y) - uy * i64::from(t.start.x);
+                let (a, b) = (along(t.start.x, t.start.y), along(t.end.x, t.end.y));
+                lines.entry((t.layer.0, t.net, t.width, t.locked, ux, uy, offset)).or_default().push((a.min(b), a.max(b)));
+                continue;
+            }
+            BoardTrack::Track(t) => format!("track {} {} {} {:?} {:?} {:?} {}", t.layer.0, t.net, t.width, t.start, t.mid, t.end, t.locked),
+            BoardTrack::Via(v) => format!("via {} {:?}", v.net, v.pos),
+        };
+        *counts.entry(key).or_insert(0) += 1;
+    }
+    for (line, mut spans) in lines {
+        spans.sort();
+        let mut joined: Vec<(i64, i64)> = Vec::new();
+        for (a, b) in spans {
+            match joined.last_mut() {
+                Some(last) if a <= last.1 => last.1 = last.1.max(b),
+                _ => joined.push((a, b)),
+            }
+        }
+        for (a, b) in joined {
+            *counts.entry(format!("line {line:?} {a} {b}")).or_insert(0) += 1;
+        }
+    }
+    counts
+}
+
+fn surplus(a: &Counts, b: &Counts) -> usize {
+    a.iter().map(|(key, count)| count.saturating_sub(b.get(key).copied().unwrap_or(0))).sum()
+}
+
+fn members<'a>(generator: &Generator, by_uuid: &HashMap<Kiid, &'a BoardTrack>) -> Vec<&'a BoardTrack> {
+    generator.members.iter().filter_map(|member| by_uuid.get(member).copied()).collect()
+}
+
+/// The properties of the pattern that differ after the rebuild. A length of 0 before is a file of KiCad 9 or older,
+/// which writes no `last_tuning_length`.
+fn differences(before: &TuningPattern, after: &TuningPattern) -> Vec<&'static str> {
+    let points = |chain: &Option<kelvin_engine::pcb::polyline::LineChain>| chain.as_ref().map(|c| c.points.clone());
+    let fields: [(&'static str, bool); 16] = [
+        ("origin", before.origin == after.origin),
+        ("end", before.end == after.end),
+        ("initial_side", before.initial_side == after.initial_side),
+        ("last_status", before.status == after.status),
+        ("max_amplitude", before.max_amplitude == after.max_amplitude),
+        ("min_amplitude", before.min_amplitude == after.min_amplitude),
+        ("min_spacing", before.spacing == after.spacing),
+        ("target_length", before.target_length == after.target_length),
+        ("target_delay", before.target_delay == after.target_delay),
+        ("target_skew", before.target_skew == after.target_skew),
+        ("last_track_width", before.track_width == after.track_width),
+        ("last_diff_pair_gap", before.diff_pair_gap == after.diff_pair_gap),
+        ("last_tuning_length", before.tuning_length == 0 || before.tuning_length == after.tuning_length),
+        ("last_netname", before.last_net_name.is_empty() || before.last_net_name == after.last_net_name),
+        ("base_line", points(&before.base_line) == points(&after.base_line)),
+        ("base_line_coupled", points(&before.base_line_coupled) == points(&after.base_line_coupled)),
+    ];
+    fields.into_iter().filter(|(_, same)| !same).map(|(name, _)| name).collect()
+}
+
+/// The generators gate: `board.regenerate_generators` on each corpus board that holds a generator must give back the
+/// tracks, the members and the pattern properties that the file holds. Tracks are compared strictly and with
+/// collinear touching segments joined (see `tracks`); a board is equal when the joined tracks, the joined members of
+/// each pattern and its properties are. Argument: a part of the board path, which runs fewer boards and prints the
+/// differences.
+pub fn compare(args: &[&str]) -> ExitCode {
+    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let mut found = Vec::new();
+    boards(&root.join("demos"), &mut found);
+    boards(&root.join("qa/data"), &mut found);
+    found.retain(|path| args.first().is_none_or(|filter| path.to_string_lossy().contains(filter)));
+    let detailed = args.first().is_some();
+
+    let started = Instant::now();
+    let (mut equal_boards, mut different_boards, mut failed_boards, mut strict_boards) = (0, 0, 0, 0);
+    let (mut generators, mut equal_patterns) = (0, 0);
+    let mut fields: BTreeMap<&'static str, usize> = BTreeMap::new();
+
+    for path in &found {
+        let shown = path.strip_prefix(&root).unwrap_or(path).display().to_string().replace('\\', "/");
+        let board_started = Instant::now();
+        let mut engine = match Engine::open(path) {
+            Ok(engine) => engine,
+            Err(error) => {
+                failed_boards += 1;
+                println!("{shown}: does not open: {error}");
+                continue;
+            }
+        };
+        let before: Board = engine.design().pcb().clone();
+        let call = Call { command: "board.regenerate_generators".into(), args: json!({}) };
+        if let Err(error) = engine.apply_batch(&[call]) {
+            failed_boards += 1;
+            println!("{shown}: refused: {}", error.error);
+            continue;
+        }
+        let after = engine.design().pcb();
+        let old_tracks: HashMap<Kiid, &BoardTrack> = before.tracks.iter().map(|t| (t.uuid(), t)).collect();
+        let new_tracks: HashMap<Kiid, &BoardTrack> = after.tracks.iter().map(|t| (t.uuid(), t)).collect();
+
+        let mut equal = 0;
+        for generator in &before.generators {
+            let Some(rebuilt) = after.generators.iter().find(|g| g.uuid == generator.uuid) else { continue };
+            let mut differing = differences(&generator.pattern, &rebuilt.pattern);
+            let old_members = tracks(members(generator, &old_tracks).into_iter(), true);
+            let new_members = tracks(members(rebuilt, &new_tracks).into_iter(), true);
+            if old_members != new_members {
+                differing.push("members");
+            }
+            if differing.is_empty() {
+                equal += 1;
+            }
+            if detailed {
+                let (a, b) = (&generator.pattern, &rebuilt.pattern);
+                println!(
+                    "  {}: length {} -> {}, status {:?} -> {:?}, members {} -> {}, differs {differing:?}",
+                    generator.uuid,
+                    a.tuning_length,
+                    b.tuning_length,
+                    a.status,
+                    b.status,
+                    generator.members.len(),
+                    rebuilt.members.len()
+                );
+            }
+            for field in differing {
+                *fields.entry(field).or_insert(0) += 1;
+            }
+        }
+        generators += before.generators.len();
+        equal_patterns += equal;
+
+        let (old, new) = (tracks(before.tracks.iter(), false), tracks(after.tracks.iter(), false));
+        let (missing, extra) = (surplus(&old, &new), surplus(&new, &old));
+        let (old_joined, new_joined) = (tracks(before.tracks.iter(), true), tracks(after.tracks.iter(), true));
+        let (missing_joined, extra_joined) = (surplus(&old_joined, &new_joined), surplus(&new_joined, &old_joined));
+        if detailed {
+            for (key, count) in &old_joined {
+                if *count > new_joined.get(key).copied().unwrap_or(0) {
+                    println!("  missing {key}");
+                }
+            }
+            for (key, count) in &new_joined {
+                if *count > old_joined.get(key).copied().unwrap_or(0) {
+                    println!("  extra {key}");
+                }
+            }
+        }
+        if missing == 0 && extra == 0 {
+            strict_boards += 1;
+        }
+        if missing_joined == 0 && extra_joined == 0 && equal == before.generators.len() {
+            equal_boards += 1;
+        } else {
+            different_boards += 1;
+        }
+        println!(
+            "{shown}: generators {}, equal {equal}; tracks {} -> {}, strict missing {missing} extra {extra}, joined missing {missing_joined} extra {extra_joined}; {:.1} s",
+            before.generators.len(),
+            before.tracks.len(),
+            after.tracks.len(),
+            board_started.elapsed().as_secs_f64()
+        );
+    }
+
+    for (field, count) in &fields {
+        println!("differs {count}: {field}");
+    }
+    println!(
+        "generators-compare: boards {} (equal {equal_boards}, different {different_boards}, failed {failed_boards}; strictly equal tracks {strict_boards}); generators {generators}, equal {equal_patterns}; {:.1} s",
+        found.len(),
+        started.elapsed().as_secs_f64()
+    );
+    if different_boards == 0 && failed_boards == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}

@@ -1,0 +1,340 @@
+// Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp, with the document checks of common/api/api_handler_editor.cpp.
+
+mod commit;
+mod info;
+mod items;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use kelvin_engine::core::Engine;
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::board::Board;
+
+use crate::board::BoardCtx;
+use crate::editor::{reject_if_multiple_editors, Commits};
+use crate::enums::{kicad_t_from_proto, KicadT};
+use crate::kiapi::board::commands as bc;
+use crate::kiapi::common::commands as cmd;
+use crate::kiapi::common::types as ct;
+use crate::kiapi::common::{ApiRequest, ApiResponseStatus, ApiStatusCode};
+use crate::server::{bad_request, run, status, unhandled, ApiResult};
+
+pub use commit::type_name_from_any;
+pub use items::{drawing_type, resolve_item, ItemRef};
+
+/// The requests that KiCad's board handler registers and that this port does not answer yet.
+const NOT_PORTED: &[&str] = &[
+    "kiapi.common.commands.RunAction",
+    "kiapi.common.commands.SaveCopyOfDocument",
+    "kiapi.common.commands.RevertDocument",
+    "kiapi.common.commands.GetSelection",
+    "kiapi.common.commands.ClearSelection",
+    "kiapi.common.commands.AddToSelection",
+    "kiapi.common.commands.RemoveFromSelection",
+    "kiapi.board.commands.GetBoardStackup",
+    "kiapi.board.commands.SetBoardEnabledLayers",
+    "kiapi.board.commands.GetEmbeddedFiles",
+    "kiapi.board.commands.AddEmbeddedFiles",
+    "kiapi.board.commands.SetEmbeddedFiles",
+    "kiapi.board.commands.GetGraphicsDefaults",
+    "kiapi.common.commands.GetBoundingBox",
+    "kiapi.board.commands.GetPadShapeAsPolygon",
+    "kiapi.board.commands.CheckPadstackPresenceOnLayers",
+    "kiapi.common.commands.SetTitleBlockInfo",
+    "kiapi.common.commands.ExpandTextVariables",
+    "kiapi.board.commands.SetBoardOrigin",
+    "kiapi.board.commands.InteractiveMoveItems",
+    "kiapi.board.commands.FlipItems",
+    "kiapi.board.commands.GetConnectedItems",
+    "kiapi.board.commands.GetNetClassForNets",
+    "kiapi.board.commands.RefillZones",
+    "kiapi.common.commands.SaveDocumentToString",
+    "kiapi.common.commands.SaveSelectionToString",
+    "kiapi.common.commands.ParseAndCreateItemsFromString",
+    "kiapi.board.commands.GetVisibleLayers",
+    "kiapi.board.commands.SetVisibleLayers",
+    "kiapi.board.commands.GetActiveLayer",
+    "kiapi.board.commands.SetActiveLayer",
+    "kiapi.board.commands.GetBoardEditorAppearanceSettings",
+    "kiapi.board.commands.SetBoardEditorAppearanceSettings",
+    "kiapi.board.commands.InjectDrcError",
+    "kiapi.common.commands.AddVariant",
+    "kiapi.common.commands.DeleteVariant",
+    "kiapi.common.commands.RenameVariant",
+    "kiapi.common.commands.CopyVariant",
+    "kiapi.common.commands.SetVariantDescription",
+    "kiapi.common.commands.SetCurrentVariant",
+    "kiapi.common.commands.HitTest",
+];
+
+/// `API_HANDLER_PCB`. The board's identifier is made when the handler is, as `BOARD`'s is when KiCad loads a board.
+pub struct PcbHandler {
+    pub board_uuid: Kiid,
+    commits: Commits,
+}
+
+fn board(engine: &Engine) -> (&Path, &Board) {
+    let (path, board) = engine.design().board.as_ref().expect("the board handler serves a board");
+    (path, board)
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or(String::new(), |name| name.to_string_lossy().into_owned())
+}
+
+impl PcbHandler {
+    pub fn new() -> PcbHandler {
+        PcbHandler { board_uuid: Kiid::random(), commits: Commits::default() }
+    }
+
+    /// `API_HANDLER::Handle` over the board handlers. `None` for a request type that it does not register.
+    pub fn handle(&mut self, type_name: &str, request: &ApiRequest, engine: &mut Engine) -> Option<ApiResult> {
+        Some(match type_name {
+            "kiapi.common.commands.GetOpenDocuments" => run(request, |_, request| handle_get_open_documents(engine, &request)),
+            "kiapi.common.commands.GetItems" => run(request, |_, request| self.handle_get_items(engine, &request)),
+            "kiapi.common.commands.GetItemsById" => run(request, |_, request| self.handle_get_items_by_id(engine, &request)),
+            "kiapi.common.commands.GetTitleBlockInfo" => run(request, |_, request| self.handle_get_title_block_info(engine, &request)),
+            "kiapi.common.commands.SaveDocument" => run(request, |_, request| self.handle_save_document(engine, &request)),
+            "kiapi.common.commands.GetVariants" => run(request, |_, request| self.handle_get_variants(engine, &request)),
+            "kiapi.common.commands.GetCurrentVariant" => run(request, |_, request| self.handle_get_current_variant(engine, &request)),
+            "kiapi.board.commands.GetNets" => run(request, |_, request: bc::GetNets| self.handle_get_nets(engine, &request)),
+            "kiapi.board.commands.GetItemsByNet" => run(request, |_, request: bc::GetItemsByNet| self.handle_get_items_by_net(engine, &request)),
+            "kiapi.board.commands.GetItemsByNetClass" => {
+                run(request, |_, request: bc::GetItemsByNetClass| self.handle_get_items_by_net_class(engine, &request))
+            }
+            "kiapi.board.commands.GetBoardEnabledLayers" => {
+                run(request, |_, request: bc::GetBoardEnabledLayers| self.handle_get_board_enabled_layers(engine, &request))
+            }
+            "kiapi.board.commands.GetBoardOrigin" => run(request, |_, request: bc::GetBoardOrigin| self.handle_get_board_origin(engine, &request)),
+            "kiapi.board.commands.GetBoardLayerName" => run(request, |_, request: bc::GetBoardLayerName| self.handle_get_board_layer_name(engine, &request)),
+            "kiapi.board.commands.GetBoardLayerByName" => {
+                run(request, |_, request: bc::GetBoardLayerByName| self.handle_get_board_layer_by_name(engine, &request))
+            }
+            "kiapi.common.commands.BeginCommit" => run(request, |client, request| self.handle_begin_commit(engine, client, &request)),
+            "kiapi.common.commands.EndCommit" => run(request, |client, request| self.handle_end_commit(engine, client, &request)),
+            "kiapi.common.commands.CreateItems" => run(request, |client, request| self.handle_create_items(engine, client, &request)),
+            "kiapi.common.commands.UpdateItems" => run(request, |client, request| self.handle_update_items(engine, client, &request)),
+            "kiapi.common.commands.DeleteItems" => run(request, |client, request| self.handle_delete_items(engine, client, &request)),
+            name if NOT_PORTED.contains(&name) => Err(status(ApiStatusCode::AsUnimplemented, format!("Kelvin does not answer {name} yet"))),
+            _ => return None,
+        })
+    }
+
+    /// `API_HANDLER_EDITOR::validateItemHeaderDocument`: the container that the header names, if any.
+    fn validate_item_header_document(engine: &Engine, header: Option<&ct::ItemHeader>) -> Result<Option<Kiid>, ApiResponseStatus> {
+        let header = header.cloned().unwrap_or_default();
+        let Some(document) = header.document.filter(|document| document.r#type() == ct::DocumentType::DoctypePcb) else {
+            return Err(unhandled());
+        };
+        if !validate_document_internal(engine, &document) {
+            let name = match &document.identifier {
+                Some(ct::document_specifier::Identifier::BoardFilename(name)) => name.clone(),
+                _ => String::new(),
+            };
+            return Err(bad_request(format!("the requested document {name} is not open")));
+        }
+        Ok(header.container.map(|container| Kiid::parse(&container.value).unwrap_or_else(Kiid::random)))
+    }
+
+    /// `API_HANDLER_EDITOR::handleBeginCommit`.
+    fn handle_begin_commit(&mut self, engine: &Engine, client: &str, request: &cmd::BeginCommit) -> Result<cmd::BeginCommitResponse, ApiResponseStatus> {
+        if request.header.is_none()
+            && let Some(error) = reject_if_multiple_editors(engine, "BeginCommit")
+        {
+            return Err(error);
+        }
+        if let Some(header) = &request.header {
+            Self::validate_item_header_document(engine, Some(header))?;
+        }
+        self.commits.begin(client)
+    }
+
+    /// `API_HANDLER_EDITOR::handleEndCommit`.
+    fn handle_end_commit(&mut self, engine: &mut Engine, client: &str, request: &cmd::EndCommit) -> Result<cmd::EndCommitResponse, ApiResponseStatus> {
+        if request.header.is_none()
+            && let Some(error) = reject_if_multiple_editors(engine, "EndCommit")
+        {
+            return Err(error);
+        }
+        if let Some(header) = &request.header {
+            Self::validate_item_header_document(engine, Some(header))?;
+        }
+        self.commits.end(engine, client, request)
+    }
+
+    /// `API_HANDLER_EDITOR::handleCreateItems`.
+    fn handle_create_items(&mut self, engine: &mut Engine, client: &str, request: &cmd::CreateItems) -> Result<cmd::CreateItemsResponse, ApiResponseStatus> {
+        Self::validate_item_header_document(engine, request.header.as_ref())?;
+        let results = self.handle_create_update_items_internal(true, client, engine, request.header.as_ref(), &request.items)?;
+        let created_items =
+            results.into_iter().map(|(status, item)| cmd::ItemCreationResult { status: Some(status), item: Some(item) }).collect();
+        Ok(cmd::CreateItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, created_items })
+    }
+
+    /// `API_HANDLER_EDITOR::handleUpdateItems`.
+    fn handle_update_items(&mut self, engine: &mut Engine, client: &str, request: &cmd::UpdateItems) -> Result<cmd::UpdateItemsResponse, ApiResponseStatus> {
+        Self::validate_item_header_document(engine, request.header.as_ref())?;
+        let results = self.handle_create_update_items_internal(false, client, engine, request.header.as_ref(), &request.items)?;
+        let updated_items =
+            results.into_iter().map(|(status, item)| cmd::ItemUpdateResult { status: Some(status), item: Some(item) }).collect();
+        Ok(cmd::UpdateItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, updated_items })
+    }
+
+    /// `API_HANDLER_EDITOR::handleDeleteItems`. The results come in the order of the identifiers.
+    fn handle_delete_items(&mut self, engine: &mut Engine, client: &str, request: &cmd::DeleteItems) -> Result<cmd::DeleteItemsResponse, ApiResponseStatus> {
+        if Self::validate_item_header_document(engine, request.header.as_ref()).is_err() {
+            return Err(unhandled());
+        }
+        let mut items_to_delete: BTreeMap<Kiid, cmd::ItemDeletionStatus> = request
+            .item_ids
+            .iter()
+            .filter(|id| !id.value.is_empty())
+            .map(|id| (Kiid::parse(&id.value).unwrap_or_else(Kiid::random), cmd::ItemDeletionStatus::IdsNonexistent))
+            .collect();
+        if items_to_delete.is_empty() {
+            return Err(bad_request("no valid items to delete were given"));
+        }
+        self.delete_items_internal(engine, client, &mut items_to_delete)?;
+        let deleted_items = items_to_delete
+            .into_iter()
+            .map(|(id, status)| cmd::ItemDeletionResult { id: Some(ct::Kiid { value: id.to_string() }), status: status as i32 })
+            .collect();
+        Ok(cmd::DeleteItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, deleted_items })
+    }
+
+    fn handle_get_items(&self, engine: &Engine, request: &cmd::GetItems) -> Result<cmd::GetItemsResponse, ApiResponseStatus> {
+        if Self::validate_item_header_document(engine, request.header.as_ref()).is_err() {
+            return Err(unhandled());
+        }
+        let (_, board) = board(engine);
+        let mut items: Vec<ItemRef> = Vec::new();
+        let mut types_requested: BTreeSet<KicadT> = BTreeSet::new();
+        let mut types_inserted: BTreeSet<KicadT> = BTreeSet::new();
+        let mut handled_anything = false;
+        const DIMENSIONS: [KicadT; 5] =
+            [KicadT::PcbDimAligned, KicadT::PcbDimCenter, KicadT::PcbDimRadial, KicadT::PcbDimOrthogonal, KicadT::PcbDimLeader];
+        for kicad_type in request.types.iter().filter_map(|&value| kicad_t_from_proto(value)) {
+            types_requested.insert(kicad_type);
+            if types_inserted.contains(&kicad_type) {
+                continue;
+            }
+            match kicad_type {
+                KicadT::PcbTrace | KicadT::PcbArc | KicadT::PcbVia => {
+                    handled_anything = true;
+                    items.extend(board.tracks.iter().map(ItemRef::Track));
+                    types_inserted.extend([KicadT::PcbTrace, KicadT::PcbArc, KicadT::PcbVia]);
+                }
+                KicadT::PcbPad => {
+                    handled_anything = true;
+                    for footprint in &board.footprints {
+                        items.extend(footprint.pads.iter().map(|pad| ItemRef::Pad(pad, footprint)));
+                    }
+                    types_inserted.insert(KicadT::PcbPad);
+                }
+                KicadT::PcbFootprint => {
+                    handled_anything = true;
+                    items.extend(board.footprints.iter().map(ItemRef::Footprint));
+                    types_inserted.insert(KicadT::PcbFootprint);
+                }
+                KicadT::PcbShape | KicadT::PcbTable | KicadT::PcbText | KicadT::PcbTextbox | KicadT::PcbBarcode | KicadT::PcbReferenceImage => {
+                    handled_anything = true;
+                    let before = items.len();
+                    items.extend(board.drawings.iter().filter(|drawing| drawing_type(drawing) == kicad_type).map(|drawing| ItemRef::Drawing(drawing, None)));
+                    if items.len() > before {
+                        types_inserted.insert(kicad_type);
+                    }
+                }
+                KicadT::PcbDimension => {
+                    handled_anything = true;
+                    let before = items.len();
+                    items.extend(
+                        board.drawings.iter().filter(|drawing| DIMENSIONS.contains(&drawing_type(drawing))).map(|drawing| ItemRef::Drawing(drawing, None)),
+                    );
+                    types_requested.extend(DIMENSIONS);
+                    if items.len() > before {
+                        types_inserted.extend(DIMENSIONS);
+                    }
+                }
+                KicadT::PcbZone => {
+                    handled_anything = true;
+                    items.extend(board.zones.iter().map(|zone| ItemRef::Zone(zone, None)));
+                    types_inserted.insert(KicadT::PcbZone);
+                }
+                KicadT::PcbGroup => {
+                    handled_anything = true;
+                    items.extend(board.groups.iter().map(|group| ItemRef::Group(group, None)));
+                    types_inserted.insert(KicadT::PcbGroup);
+                }
+                KicadT::PcbPoint => {
+                    handled_anything = true;
+                    items.extend(board.points.iter().map(|point| ItemRef::Point(point, None)));
+                    types_inserted.insert(KicadT::PcbPoint);
+                }
+                _ => {}
+            }
+        }
+        if !handled_anything {
+            return Err(bad_request("none of the requested types are valid for a Board object"));
+        }
+        let ctx = BoardCtx::new(board, self.board_uuid);
+        let items = items
+            .into_iter()
+            .filter(|item| item.kicad_type().is_some_and(|kicad_type| types_requested.contains(&kicad_type)))
+            .map(|item| item.pack(&ctx))
+            .collect();
+        Ok(cmd::GetItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, items })
+    }
+
+    fn handle_get_items_by_id(&self, engine: &Engine, request: &cmd::GetItemsById) -> Result<cmd::GetItemsResponse, ApiResponseStatus> {
+        if Self::validate_item_header_document(engine, request.header.as_ref()).is_err() {
+            return Err(unhandled());
+        }
+        let (_, board) = board(engine);
+        let items: Vec<ItemRef> = request
+            .items
+            .iter()
+            .filter_map(|id| Kiid::parse(&id.value))
+            .filter_map(|id| resolve_item(board, self.board_uuid, id))
+            .collect();
+        if items.is_empty() {
+            return Err(bad_request("none of the requested IDs were found or valid"));
+        }
+        let ctx = BoardCtx::new(board, self.board_uuid);
+        let items = items.into_iter().map(|item| item.pack(&ctx)).collect();
+        Ok(cmd::GetItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, items })
+    }
+}
+
+/// `API_HANDLER_PCB::validateDocumentInternal`: a board document of the open board's file name.
+fn validate_document_internal(engine: &Engine, document: &ct::DocumentSpecifier) -> bool {
+    if document.r#type() != ct::DocumentType::DoctypePcb {
+        return false;
+    }
+    let name = match &document.identifier {
+        Some(ct::document_specifier::Identifier::BoardFilename(name)) => name.as_str(),
+        _ => "",
+    };
+    name == file_name(board(engine).0)
+}
+
+/// `PROJECT::GetProjectName`: the project file's name, or the board's when the board opened alone.
+fn project_name(engine: &Engine) -> String {
+    match &engine.project {
+        Some(project) => project.name.clone(),
+        None => board(engine).0.file_stem().map_or(String::new(), |stem| stem.to_string_lossy().into_owned()),
+    }
+}
+
+fn handle_get_open_documents(engine: &Engine, request: &cmd::GetOpenDocuments) -> Result<cmd::GetOpenDocumentsResponse, ApiResponseStatus> {
+    if request.r#type() != ct::DocumentType::DoctypePcb {
+        return Err(unhandled());
+    }
+    let directory = format!("{}{}", engine.design().dir.display(), std::path::MAIN_SEPARATOR);
+    let document = ct::DocumentSpecifier {
+        r#type: ct::DocumentType::DoctypePcb as i32,
+        project: Some(ct::ProjectSpecifier { name: project_name(engine), path: directory }),
+        identifier: Some(ct::document_specifier::Identifier::BoardFilename(file_name(board(engine).0))),
+    };
+    Ok(cmd::GetOpenDocumentsResponse { documents: vec![document] })
+}

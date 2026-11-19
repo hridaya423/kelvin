@@ -1,10 +1,20 @@
-//! `cargo xtask import-compare <format> [filter]`: imports every corpus file that the format's plugin reads, with
-//! `kicad-cli pcb import` and with Kelvin, and compares the saved boards, the JSON reports, the console output, the
-//! exit codes, and the design rules file that an import may write next to its input.
+//! `cargo xtask import-compare <format> [filter]`: imports every corpus file that the format's plugins read, with
+//! kicad-cli and with Kelvin, and compares the results. A board goes through `pcb import`: the comparison covers the
+//! saved board, the JSON report, the console output, the exit code, and the design rules file that an import may write
+//! next to its input. A footprint library goes through `fp upgrade --output <dir>.pretty`: the comparison covers the
+//! console output, the exit code, and every footprint file of the new library. A symbol library goes through
+//! `sym upgrade --output <file>.kicad_sym`: the comparison covers the console output, the exit code, and the new library
+//! file, byte for byte. Its results are kept under the library's path with `.sym` appended.
 //!
 //! KiCad gives every imported item a random uuid, and the board writer orders footprints, zones, and graphics by uuid.
 //! The comparison therefore masks uuids and compares the children of the board and of each footprint as multisets.
-//! The console of kicad-cli on Windows ends its lines with CR LF; the comparison reads them as LF.
+//! The console of kicad-cli on Windows ends its lines with CR LF; the comparison reads them as LF. A `wxLog` message
+//! starts with the time of the run, which the comparison masks.
+//! A random (version 4) uuid inside a string is masked; a uuid that an importer derives from its source is compared.
+//! Group members are sorted. Render caches come from two font rasterisers: the comparison keeps their text, angle
+//! and polygon sizes, and their points must agree within `RENDER_CACHE_TOLERANCE` millimetres.
+//! A plugin is named by its letters and digits (`eagle`, `easyedajlcedastd`) or by its `--format` value; one that
+//! `kicad-cli` reaches only by detection runs with `--format auto`.
 //! KiCad's output is cached under `$KELVIN_ORACLE/import-<format>`; delete a file's directory there to refresh it.
 
 use std::path::{Path, PathBuf};
@@ -12,55 +22,108 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 use std::{env, fs};
 
-use kelvin_engine::import::common::pcbnew_jobs_handler::PLUGINS;
-use kelvin_engine::sexpr::{self, Node};
+use kelvin_engine::import::common::eeschema_jobs_handler::SYMBOL_LIBRARY_PLUGINS;
+use kelvin_engine::import::common::pcbnew_jobs_handler::{ImportPlugin, LIBRARY_PLUGINS, PLUGINS};
+use kelvin_engine::jobs::ImportFormat;
+use kelvin_engine::sexpr::{self, List, Node};
 use serde_json::Value;
 
-const OUTPUTS: [&str; 5] = ["board.kicad_pcb", "report.json", "stdout.txt", "stderr.txt", "code.txt"];
+const CONSOLE: [&str; 3] = ["stdout.txt", "stderr.txt", "code.txt"];
+const BOARD: &str = "board.kicad_pcb";
+const REPORT: &str = "report.json";
+const LIBRARY: &str = "lib.pretty";
+const SYMBOL_LIBRARY: &str = "lib.kicad_sym";
+const RULES_FILE: &str = "rules.kicad_dru";
 const INPUT_TOKEN: &str = "<input>";
 const OUTPUT_TOKEN: &str = "<output>";
-const RULES_FILE: &str = "rules.kicad_dru";
+const RENDER_CACHE_TOLERANCE: f64 = 0.025;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Board,
+    Library,
+    SymbolLibrary,
+}
 
 pub fn compare(args: &[&str]) -> ExitCode {
     let Some(format) = args.first() else {
         eprintln!("usage: cargo xtask import-compare <format> [filter]");
         return ExitCode::FAILURE;
     };
-    let Some(plugin) = PLUGINS.iter().find(|p| p.name.eq_ignore_ascii_case(format)) else {
+    let named = |p: &&ImportPlugin| {
+        slug(p.name) == slug(format) || (p.format != ImportFormat::Auto && p.format.json_value().as_str() == Some(*format))
+    };
+    let plugin = PLUGINS.iter().find(named);
+    let symbol_library = match plugin {
+        Some(plugin) => SYMBOL_LIBRARY_PLUGINS.iter().find(|p| p.name == plugin.name),
+        None => SYMBOL_LIBRARY_PLUGINS.iter().find(|p| slug(p.name) == slug(format)),
+    };
+    let Some(name) = plugin.map(|p| p.name).or(symbol_library.map(|p| p.name)) else {
         eprintln!("no ported importer for format '{format}'");
         return ExitCode::FAILURE;
     };
+    let format = &slug(name);
+    let library = LIBRARY_PLUGINS.iter().find(|p| p.name == name);
+    let cli_format = plugin.map_or(String::new(), |p| p.format.json_value().as_str().expect("a format has a name").to_string());
     let filter = args.get(1);
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(format!("import-{format}"));
-    let files: Vec<PathBuf> = corpus_files(&ref_root)
+    let cases: Vec<(PathBuf, Kind)> = corpus_files(&ref_root)
         .into_iter()
-        .filter(|path| (plugin.can_read_board)(path))
         .filter(|path| filter.is_none_or(|f| path.to_string_lossy().replace('\\', "/").contains(f)))
+        .flat_map(|path| {
+            let mut kinds = Vec::new();
+            if plugin.is_some_and(|p| (p.can_read_board)(&path)) {
+                kinds.push((path.clone(), Kind::Board));
+            }
+            if library.is_some_and(|l| (l.can_read_library)(&path)) {
+                kinds.push((path.clone(), Kind::Library));
+            }
+            if symbol_library.is_some_and(|l| (l.can_read_library)(&path)) {
+                kinds.push((path, Kind::SymbolLibrary));
+            }
+            kinds
+        })
         .collect();
     let (mut equal, mut failed) = (0, Vec::new());
-    for path in &files {
-        let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root");
+    for (path, kind) in &cases {
+        let mut relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root").as_os_str().to_owned();
+        if *kind == Kind::SymbolLibrary {
+            relative.push(".sym");
+        }
+        let relative = Path::new(&relative);
         let shown = relative.to_string_lossy().replace('\\', "/");
         let oracle = root.join("kicad").join(relative);
-        if !OUTPUTS.iter().all(|name| oracle.join(name).exists()) && !run_kicad(format, path, &oracle, &root.join("work")) {
+        if !CONSOLE.iter().all(|name| oracle.join(name).exists()) && !run_kicad(&cli_format, *kind, path, &oracle, &root.join("work")) {
             failed.push(format!("{shown}: kicad-cli did not finish"));
             continue;
         }
         let ours = root.join("kelvin").join(relative);
-        run_kelvin(format, path, &ours, &root.join("work-kelvin"));
-        let differences = differences(&oracle, &ours, &root.join("diff").join(relative));
+        run_kelvin(&cli_format, *kind, path, &ours, &root.join("work-kelvin"));
+        let differences = differences(*kind, &oracle, &ours, &root.join("diff").join(relative));
         if differences.is_empty() {
             equal += 1;
         } else {
             failed.push(format!("{shown}:\n    {}", differences.join("\n    ")));
         }
     }
-    println!("import-compare {format}: equal {equal} of {}", files.len());
+    let count = |k: Kind| cases.iter().filter(|(_, kind)| *kind == k).count();
+    println!(
+        "import-compare {format}: equal {equal} of {} ({} boards, {} footprint libraries, {} symbol libraries)",
+        cases.len(),
+        count(Kind::Board),
+        count(Kind::Library),
+        count(Kind::SymbolLibrary)
+    );
     for failure in &failed {
         println!("FAIL {failure}");
     }
     if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+/// A plugin name as a command argument and a directory name: its letters and digits, in lower case.
+fn slug(name: &str) -> String {
+    name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
 }
 
 fn corpus_files(ref_root: &Path) -> Vec<PathBuf> {
@@ -80,68 +143,79 @@ fn corpus_files(ref_root: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// Copies the input into an empty work directory, so that the rules file an import writes beside it can be found.
-fn stage_input(input: &Path, work: &Path) -> PathBuf {
+/// Copies the input into an empty work directory, so that the rules file an import writes beside it can be found. A
+/// symbol library takes the `.csa` files of its folder along: a CADSTAR parts library reads the schematic archive
+/// beside it (`SCH_IO_CADSTAR_ARCHIVE::ensureLoadedLibrary`).
+fn stage_input(kind: Kind, input: &Path, work: &Path) -> PathBuf {
     let _ = fs::remove_dir_all(work);
     fs::create_dir_all(work).expect("create work directory");
     let staged = work.join(input.file_name().expect("an input file has a name"));
     fs::copy(input, &staged).expect("copy input file");
+    if kind == Kind::SymbolLibrary {
+        let folder = input.parent().expect("an input file has a folder");
+        for entry in fs::read_dir(folder).expect("read input folder").flatten() {
+            let path = entry.path();
+            if path.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csa")) {
+                fs::copy(&path, work.join(entry.file_name())).expect("copy schematic archive");
+            }
+        }
+    }
     staged
 }
 
-fn import_args(format: &str, input: &Path, out: &Path) -> Vec<String> {
-    let path = |p: PathBuf| p.to_string_lossy().into_owned();
-    vec![
-        "pcb".into(),
-        "import".into(),
-        "--format".into(),
-        format.into(),
-        "--report-format".into(),
-        "json".into(),
-        "--report-file".into(),
-        path(out.join("report.json")),
-        "-o".into(),
-        path(out.join("board.kicad_pcb")),
-        path(input.to_path_buf()),
-    ]
+fn output_path(kind: Kind, out: &Path) -> PathBuf {
+    out.join(match kind {
+        Kind::Board => BOARD,
+        Kind::Library => LIBRARY,
+        Kind::SymbolLibrary => SYMBOL_LIBRARY,
+    })
+}
+
+fn cli_args(format: &str, kind: Kind, input: &Path, out: &Path) -> Vec<String> {
+    let path = |p: &Path| p.to_string_lossy().into_owned();
+    let mut args: Vec<String> = match kind {
+        Kind::Board => ["pcb", "import", "--format", format, "--report-format", "json", "--report-file"]
+            .into_iter()
+            .map(str::to_string)
+            .chain([path(&out.join(REPORT)), "-o".to_string()])
+            .collect(),
+        Kind::Library => vec!["fp".into(), "upgrade".into(), "--output".into()],
+        Kind::SymbolLibrary => vec!["sym".into(), "upgrade".into(), "--output".into()],
+    };
+    args.push(path(&output_path(kind, out)));
+    args.push(path(input));
+    args
 }
 
 /// Replaces the run's paths, as either tool prints them, with fixed tokens.
-fn mask_paths(text: &str, input: &Path, out: &Path) -> String {
-    let board = out.join("board.kicad_pcb");
-    let mut text = text.replace("
-", "
-");
-    for (path, token) in [(board.as_path(), OUTPUT_TOKEN), (input, INPUT_TOKEN)] {
+fn mask_paths(text: &str, input: &Path, output: &Path) -> String {
+    let mut text = text.to_string();
+    for (path, token) in [(output, OUTPUT_TOKEN), (input, INPUT_TOKEN)] {
         let shown = path.to_string_lossy().into_owned();
         text = text.replace(&shown, token).replace(&shown.replace('/', "\\"), token);
     }
     text
 }
 
-fn store_outputs(out: &Path, input: &Path, code: i32, stdout: &str, stderr: &str) {
-    fs::write(out.join("stdout.txt"), mask_paths(stdout, input, out)).expect("write stdout");
-    fs::write(out.join("stderr.txt"), mask_paths(stderr, input, out)).expect("write stderr");
+fn store_outputs(kind: Kind, out: &Path, input: &Path, code: i32, stdout: &str, stderr: &str) {
+    let output = output_path(kind, out);
+    fs::write(out.join("stdout.txt"), mask_paths(stdout, input, &output)).expect("write stdout");
+    fs::write(out.join("stderr.txt"), mask_paths(stderr, input, &output)).expect("write stderr");
     fs::write(out.join("code.txt"), code.to_string()).expect("write exit code");
     let _ = fs::remove_file(out.join(RULES_FILE));
     if let Ok(rules) = fs::read(input.with_extension("kicad_dru")) {
         fs::write(out.join(RULES_FILE), rules).expect("write rules");
     }
-    for name in ["board.kicad_pcb", "report.json"] {
-        if !out.join(name).exists() {
-            fs::write(out.join(name), "").expect("write empty output");
-        }
-    }
 }
 
-fn run_kicad(format: &str, input: &Path, out: &Path, work: &Path) -> bool {
-    let staged = stage_input(input, work);
+fn run_kicad(format: &str, kind: Kind, input: &Path, out: &Path, work: &Path) -> bool {
+    let staged = stage_input(kind, input, work);
     let _ = fs::remove_dir_all(out);
     fs::create_dir_all(out).expect("create oracle directory");
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let (stdout, stderr) = (work.join("stdout.log"), work.join("stderr.log"));
     let mut command = Command::new(cli);
-    command.args(import_args(format, &staged, out));
+    command.args(cli_args(format, kind, &staged, out));
     command.stdin(Stdio::null());
     command.stdout(fs::File::create(&stdout).expect("create stdout log"));
     command.stderr(fs::File::create(&stderr).expect("create stderr log"));
@@ -150,7 +224,7 @@ fn run_kicad(format: &str, input: &Path, out: &Path, work: &Path) -> bool {
         return false;
     };
     let read = |p: &Path| String::from_utf8_lossy(&fs::read(p).unwrap_or_default()).into_owned();
-    store_outputs(out, &staged, code, &read(&stdout), &read(&stderr));
+    store_outputs(kind, out, &staged, code, &read(&stdout), &read(&stderr));
     let _ = fs::remove_dir_all(work);
     true
 }
@@ -171,51 +245,104 @@ fn run_with_timeout(command: &mut Command, limit: Duration) -> Option<i32> {
     }
 }
 
-fn run_kelvin(format: &str, input: &Path, out: &Path, work: &Path) {
-    let staged = stage_input(input, work);
+fn run_kelvin(format: &str, kind: Kind, input: &Path, out: &Path, work: &Path) {
+    let staged = stage_input(kind, input, work);
     let _ = fs::remove_dir_all(out);
     fs::create_dir_all(out).expect("create output directory");
-    let argv: Vec<String> = std::iter::once("kelvin".to_string()).chain(import_args(format, &staged, out)).collect();
+    let argv: Vec<String> = std::iter::once("kelvin".to_string()).chain(cli_args(format, kind, &staged, out)).collect();
     match std::panic::catch_unwind(|| kelvin_cli::cli::execute(&argv)) {
-        Ok(outcome) => store_outputs(out, &staged, outcome.code, &outcome.stdout, &outcome.stderr),
-        Err(_) => store_outputs(out, &staged, -1, "", "panicked\n"),
+        Ok(outcome) => store_outputs(kind, out, &staged, outcome.code, &outcome.stdout, &outcome.stderr),
+        Err(_) => store_outputs(kind, out, &staged, -1, "", "panicked\n"),
     }
     let _ = fs::remove_dir_all(work);
 }
 
-fn differences(oracle: &Path, ours: &Path, diff_dir: &Path) -> Vec<String> {
-    let read = |dir: &Path, name: &str| String::from_utf8_lossy(&fs::read(dir.join(name)).unwrap_or_default()).into_owned();
+/// Replaces the local time that wxLog writes in front of each line, `HH:MM:SS: `, with a fixed token.
+fn mask_clock(text: &str) -> String {
+    text.split_inclusive('\n')
+        .map(|line| {
+            let b = line.as_bytes();
+            let clock = b.len() >= 10
+                && [0, 1, 3, 4, 6, 7].iter().all(|&i| b[i].is_ascii_digit())
+                && b[2] == b':'
+                && b[5] == b':'
+                && &b[8..10] == b": ";
+            if clock { format!("<clock>{}", &line[8..]) } else { line.to_string() }
+        })
+        .collect()
+}
+
+fn read_text(path: &Path) -> String {
+    String::from_utf8_lossy(&fs::read(path).unwrap_or_default()).into_owned()
+}
+
+fn differences(kind: Kind, oracle: &Path, ours: &Path, diff_dir: &Path) -> Vec<String> {
     let mut found = Vec::new();
-    for name in ["code.txt", "stdout.txt", "stderr.txt", RULES_FILE] {
-        let (theirs, mine) = (read(oracle, name).replace("\r\n", "\n"), read(ours, name));
+    for name in CONSOLE.iter().copied().chain([RULES_FILE]) {
+        let (theirs, mine) = (mask_clock(&read_text(&oracle.join(name)).replace("\r\n", "\n")), mask_clock(&read_text(&ours.join(name))));
         if theirs != mine {
             found.push(format!("{name}: kicad {theirs:?}, kelvin {mine:?}"));
         }
     }
-    let json = |text: String| serde_json::from_str::<Value>(&text).unwrap_or(Value::String(text));
-    if json(read(oracle, "report.json")) != json(read(ours, "report.json")) {
-        found.push("report.json differs".to_string());
-    }
-    let (theirs, mine) = (canonical_board(&read(oracle, "board.kicad_pcb")), canonical_board(&read(ours, "board.kicad_pcb")));
-    if theirs != mine {
-        let _ = fs::create_dir_all(diff_dir);
-        let _ = fs::write(diff_dir.join("kicad.txt"), theirs.join("\n"));
-        let _ = fs::write(diff_dir.join("kelvin.txt"), mine.join("\n"));
-        let (only_theirs, only_mine) = multiset_difference(&theirs, &mine);
-        found.push(format!(
-            "board: {} lines only in kicad, {} only in kelvin; canonical forms in {}",
-            only_theirs.len(),
-            only_mine.len(),
-            diff_dir.display()
-        ));
-        for line in only_theirs.iter().take(3) {
-            found.push(format!("  kicad:  {}", shorten(line)));
+    match kind {
+        Kind::Board => {
+            let json = |text: String| serde_json::from_str::<Value>(&text).unwrap_or(Value::String(text));
+            if json(read_text(&oracle.join(REPORT))) != json(read_text(&ours.join(REPORT))) {
+                found.push("report.json differs".to_string());
+            }
+            let (theirs, mine) = (read_text(&oracle.join(BOARD)), read_text(&ours.join(BOARD)));
+            found.extend(render_cache_differences(&theirs, &mine));
+            compare_canonical("board", &canonical_children(&theirs), &canonical_children(&mine), diff_dir, &mut found);
         }
-        for line in only_mine.iter().take(3) {
-            found.push(format!("  kelvin: {}", shorten(line)));
+        Kind::Library => {
+            let (theirs, mine) = (library_files(&oracle.join(LIBRARY)), library_files(&ours.join(LIBRARY)));
+            if theirs.keys().ne(mine.keys()) {
+                found.push(format!("footprint files: kicad {:?}, kelvin {:?}", theirs.keys().collect::<Vec<_>>(), mine.keys().collect::<Vec<_>>()));
+            }
+            for (name, text) in &theirs {
+                if let Some(ours) = mine.get(name) {
+                    compare_canonical(name, &canonical_children(text), &canonical_children(ours), &diff_dir.join(name), &mut found);
+                }
+            }
+        }
+        Kind::SymbolLibrary => {
+            let (theirs, mine) = (read_text(&oracle.join(SYMBOL_LIBRARY)).replace("\r\n", "\n"), read_text(&ours.join(SYMBOL_LIBRARY)));
+            if theirs != mine {
+                let _ = fs::create_dir_all(diff_dir);
+                let _ = fs::write(diff_dir.join("kicad.kicad_sym"), &theirs);
+                let _ = fs::write(diff_dir.join("kelvin.kicad_sym"), &mine);
+                found.push(format!("{SYMBOL_LIBRARY} differs; see {}", diff_dir.display()));
+            }
         }
     }
     found
+}
+
+fn library_files(dir: &Path) -> std::collections::BTreeMap<String, String> {
+    let Ok(entries) = fs::read_dir(dir) else { return Default::default() };
+    entries.flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), read_text(&e.path()))).collect()
+}
+
+fn compare_canonical(what: &str, theirs: &[String], mine: &[String], diff_dir: &Path, found: &mut Vec<String>) {
+    if theirs == mine {
+        return;
+    }
+    let _ = fs::create_dir_all(diff_dir);
+    let _ = fs::write(diff_dir.join("kicad.txt"), theirs.join("\n"));
+    let _ = fs::write(diff_dir.join("kelvin.txt"), mine.join("\n"));
+    let (only_theirs, only_mine) = multiset_difference(theirs, mine);
+    found.push(format!(
+        "{what}: {} lines only in kicad, {} only in kelvin; canonical forms in {}",
+        only_theirs.len(),
+        only_mine.len(),
+        diff_dir.display()
+    ));
+    for line in only_theirs.iter().take(3) {
+        found.push(format!("  kicad:  {}", shorten(line)));
+    }
+    for line in only_mine.iter().take(3) {
+        found.push(format!("  kelvin: {}", shorten(line)));
+    }
 }
 
 fn shorten(line: &str) -> String {
@@ -253,26 +380,107 @@ fn multiset_difference(a: &[String], b: &[String]) -> (Vec<String>, Vec<String>)
     (only_a, only_b)
 }
 
-/// One line per child of the board, sorted; a footprint is one line whose children are sorted.
-fn canonical_board(text: &str) -> Vec<String> {
+/// One line per child of the file's root list, sorted; a footprint inside is one line whose children are sorted.
+fn canonical_children(text: &str) -> Vec<String> {
     let Ok(root) = sexpr::parse(text) else { return vec![text.to_string()] };
-    let board = if root.name() == "kicad_pcb" { &root } else { root.child("kicad_pcb").unwrap_or(&root) };
-    let mut lines: Vec<String> = board.args().iter().map(canonical).collect();
+    let top = if root.name().is_empty() { root.children().next().unwrap_or(&root) } else { &root };
+    let mut lines: Vec<String> = top.args().iter().map(canonical).collect();
     lines.sort();
     lines
 }
 
 fn canonical(node: &Node) -> String {
     match node {
-        Node::Atom(atom) if atom.quoted => format!("\"{}\"", atom.raw),
-        Node::Atom(atom) => atom.raw.to_string(),
+        Node::Atom(atom) if atom.quoted => format!("\"{}\"", mask_uuid4(atom.raw)),
+        Node::Atom(atom) => mask_uuid4(atom.raw),
         Node::List(list) if matches!(list.name(), "uuid" | "tstamp") => format!("({} *)", list.name()),
+        Node::List(list) if list.name() == "render_cache" => {
+            let (head, polygons) = render_cache(list);
+            let sizes: Vec<usize> = polygons.iter().map(Vec::len).collect();
+            format!("(render_cache {head} {sizes:?})")
+        }
         Node::List(list) => {
             let mut items: Vec<String> = list.args().iter().map(canonical).collect();
-            if list.name() == "footprint" {
+            if matches!(list.name(), "footprint" | "group" | "members") {
                 items.sort();
             }
             format!("({} {})", list.name(), items.join(" "))
         }
     }
+}
+
+/// Masks each random (version 4) uuid inside a string, such as the first part of a footprint path or a generator
+/// member. A uuid that an importer derives from its source keeps its value.
+fn mask_uuid4(text: &str) -> String {
+    let is_uuid4 = |w: &[u8]| {
+        w.iter().enumerate().all(|(i, &b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() })
+            && w[14] == b'4'
+            && matches!(w[19].to_ascii_lowercase(), b'8' | b'9' | b'a' | b'b')
+    };
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if index + 36 <= bytes.len() && is_uuid4(&bytes[index..index + 36]) {
+            out.push_str("<uuid4>");
+            index += 36;
+        } else {
+            let ch = text[index..].chars().next().expect("index is on a char boundary");
+            out.push(ch);
+            index += ch.len_utf8();
+        }
+    }
+    out
+}
+
+type RenderCache = (String, Vec<Vec<(f64, f64)>>);
+
+fn render_cache(list: &List) -> RenderCache {
+    let head: Vec<String> = list.args().iter().take(2).map(canonical).collect();
+    let mut polygons = Vec::new();
+    for polygon in list.children().filter(|c| c.name() == "polygon") {
+        let mut points = Vec::new();
+        for xy in polygon.children().filter(|c| c.name() == "pts").flat_map(List::children) {
+            if let (Some(x), Some(y)) = (xy.atom(0).and_then(|a| a.f64()), xy.atom(1).and_then(|a| a.f64())) {
+                points.push((x, y));
+            }
+        }
+        polygons.push(points);
+    }
+    (head.join(" "), polygons)
+}
+
+fn collect_render_caches(list: &List, caches: &mut Vec<RenderCache>) {
+    for child in list.children() {
+        if child.name() == "render_cache" {
+            caches.push(render_cache(child));
+        } else {
+            collect_render_caches(child, caches);
+        }
+    }
+}
+
+/// The render caches of both boards, paired in the order of their text, angle and first point, must agree within
+/// `RENDER_CACHE_TOLERANCE`. The board comparison has already checked their text and polygon sizes.
+fn render_cache_differences(theirs: &str, mine: &str) -> Vec<String> {
+    let caches = |text: &str| {
+        let mut caches = Vec::new();
+        if let Ok(root) = sexpr::parse(text) {
+            collect_render_caches(&root, &mut caches);
+        }
+        let first = |c: &RenderCache| c.1.first().and_then(|p| p.first()).map_or((0, 0), |p| ((p.0 * 10.0).round() as i64, (p.1 * 10.0).round() as i64));
+        caches.sort_by(|a, b| a.0.cmp(&b.0).then(first(a).cmp(&first(b))));
+        caches
+    };
+    let (theirs, mine) = (caches(theirs), caches(mine));
+    let mut largest = 0.0f64;
+    for (a, b) in theirs.iter().zip(&mine) {
+        for (p, q) in a.1.iter().flatten().zip(b.1.iter().flatten()) {
+            largest = largest.max((p.0 - q.0).abs()).max((p.1 - q.1).abs());
+        }
+    }
+    if largest > RENDER_CACHE_TOLERANCE {
+        return vec![format!("render caches: a point differs by {largest:.4} mm, more than {RENDER_CACHE_TOLERANCE} mm")];
+    }
+    Vec::new()
 }

@@ -1,0 +1,220 @@
+// The schematic gate of the Eagle plugin. `kicad-cli` imports no Eagle schematic, so each import is checked by
+// Kelvin's re-save, by the item counts of its source, and by a `kicad-cli` re-save of each page and of the project
+// library.
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::Duration;
+
+use kelvin_engine::import::common::wx_log::WxLog;
+use kelvin_engine::import::eagle::sch_io_eagle::{can_read_schematic_file, load_schematic_file};
+use kelvin_engine::import::eagle::xml::{parse_document, XmlNode};
+use kelvin_engine::sch::items::LineLayer;
+use kelvin_engine::sch::screen::SchItem;
+use kelvin_engine::sch::{parse_schematic, parse_symbol_lib, write_screen, write_symbol_lib, Screen};
+
+use crate::import_easyeda::first_line_difference;
+
+const CORPUS_DIRS: &[&str] = &["kicad/qa/data/eeschema/io/eagle", "kicad/qa/data/pcbnew/plugins/eagle"];
+
+fn ref_root() -> PathBuf {
+    PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml"))
+}
+
+fn work_root() -> PathBuf {
+    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("import-eagle")
+}
+
+fn kicad_cli() -> String {
+    env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml")
+}
+
+/// The `.sch` files of the corpus directories and of their subdirectories.
+fn corpus() -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut dirs: Vec<PathBuf> = CORPUS_DIRS.iter().map(|dir| ref_root().join(dir)).collect();
+    while let Some(dir) = dirs.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for path in entries.flatten().map(|entry| entry.path()) {
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("sch")) {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+fn safe_name(name: &str) -> String {
+    name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect()
+}
+
+pub fn run(args: &[&str]) -> ExitCode {
+    match args {
+        ["sch", rest @ ..] if rest.len() <= 1 => sch_compare(rest.first().copied()),
+        _ => {
+            eprintln!("usage: cargo xtask import-eagle sch [filter]");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Symbols, wire and bus lines, junctions, and labels of one page.
+type ItemCounts = [usize; 4];
+
+fn children<'a>(node: &'a XmlNode, name: &'a str) -> impl Iterator<Item = &'a XmlNode> {
+    node.children.iter().filter(move |child| child.name == name)
+}
+
+fn grandchildren<'a>(node: &'a XmlNode, list: &'a str, name: &'a str) -> impl Iterator<Item = &'a XmlNode> {
+    children(node, list).flat_map(move |list| children(list, name))
+}
+
+/// The counts that each Eagle sheet gives: its instances, the wires of its net and bus segments on the wire and bus
+/// layers, its junctions, and its explicit labels, which are the least number of labels.
+fn source_counts(file: &Path) -> Result<Vec<ItemCounts>, String> {
+    let text = String::from_utf8_lossy(&fs::read(file).map_err(|error| error.to_string())?).into_owned();
+    let root = parse_document(&text).map_err(|error| error.to_string())?;
+    let schematic = root.child("drawing").and_then(|drawing| drawing.child("schematic")).ok_or("no schematic")?;
+    let mut pages = Vec::new();
+    for sheet in grandchildren(schematic, "sheets", "sheet") {
+        let segments: Vec<&XmlNode> = grandchildren(sheet, "nets", "net")
+            .chain(grandchildren(sheet, "busses", "bus"))
+            .flat_map(|net| children(net, "segment"))
+            .collect();
+        let lines = segments
+            .iter()
+            .flat_map(|segment| children(segment, "wire"))
+            .filter(|wire| matches!(wire.attr("layer"), "91" | "92"))
+            .count();
+        let junctions = segments.iter().map(|segment| children(segment, "junction").count()).sum();
+        let labels = segments.iter().map(|segment| children(segment, "label").count()).sum();
+        pages.push([grandchildren(sheet, "instances", "instance").count(), lines, junctions, labels]);
+    }
+    Ok(pages)
+}
+
+fn screen_counts(screen: &Screen) -> ItemCounts {
+    let mut counts = [0; 4];
+    for item in &screen.items {
+        match item {
+            SchItem::Symbol(_) => counts[0] += 1,
+            SchItem::Line(line) if line.layer != LineLayer::Notes => counts[1] += 1,
+            SchItem::Junction(_) => counts[2] += 1,
+            SchItem::Label(_) => counts[3] += 1,
+            _ => {}
+        }
+    }
+    counts
+}
+
+/// `kicad-cli <kind> upgrade --force` of a private copy of `text`: the difference from `expected`, if any.
+fn kicad_resave(kind: &str, dir: &Path, name: &str, text: &str, expected: &str) -> Option<String> {
+    fs::create_dir_all(dir).expect("create a private directory");
+    let copy = dir.join(name);
+    fs::write(&copy, text).expect("write the copy for KiCad");
+    let written = fs::metadata(&copy).and_then(|meta| meta.modified()).ok();
+    let log = dir.join(format!("{name}.log"));
+    let mut command = Command::new(kicad_cli());
+    command.args([kind, "upgrade", "--force"]).arg(&copy);
+    command.stdout(Stdio::from(fs::File::create(&log).expect("create the log"))).stderr(Stdio::null());
+    if !crate::run_with_timeout(&mut command, Duration::from_secs(600)) {
+        return Some(format!("kicad-cli {kind} upgrade timed out on {name}"));
+    }
+    if fs::metadata(&copy).and_then(|meta| meta.modified()).ok() == written {
+        return Some(format!("KiCad did not re-save {name}: {}", fs::read_to_string(&log).unwrap_or_default().trim()));
+    }
+    let resaved = fs::read_to_string(&copy).unwrap_or_default();
+    first_line_difference(expected, &resaved)
+        .map(|(line, ours, theirs)| format!("KiCad's re-save of {name} differs at line {line}: ours {ours:?}, KiCad {theirs:?}"))
+}
+
+/// The schematic gate. Each page is saved as the editor saves a top-level sheet; its text must read back and save
+/// byte-identical in Kelvin, and `kicad-cli sch upgrade --force` on a private copy must re-save it byte-identical. That
+/// re-save loads the page into a fresh sheet, which is not the schematic's first top-level sheet, so it writes no
+/// `(embedded_fonts ...)` (`sch_io_kicad_sexpr.cpp:537`); the line is removed from Kelvin's text first. The project
+/// library must re-save byte-identical through `kicad-cli sym upgrade --force`. The page counts must equal the counts of
+/// the Eagle sheets, with at least as many labels as the source has.
+fn sch_compare(filter: Option<&str>) -> ExitCode {
+    let (mut passed, mut refused, mut failed) = (0, 0, 0);
+    for file in corpus() {
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        if filter.is_some_and(|f| !name.contains(f)) {
+            continue;
+        }
+        if !can_read_schematic_file(&file) {
+            refused += 1;
+            println!("{name}: not an Eagle schematic");
+            continue;
+        }
+        let private = work_root().join(safe_name(&name));
+        let _ = fs::remove_dir_all(&private);
+        let stem = file.file_stem().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let mut log = WxLog::default();
+        let imported = match load_schematic_file(&file, &private, &stem, &mut log) {
+            Ok(imported) => imported,
+            Err(error) => {
+                failed += 1;
+                println!("{name}: FAIL: the import fails: {error}");
+                continue;
+            }
+        };
+        let mut problems = Vec::new();
+        let source = source_counts(&file);
+        let mut counts = Vec::new();
+        for (index, loaded) in imported.schematic.screens.iter().enumerate() {
+            let page_name = loaded.file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+            let context = imported.schematic.save_context(index);
+            let text = write_screen(&loaded.screen, &context);
+            match parse_schematic(&text) {
+                Ok(reread) => {
+                    if let Some((line, a, b)) = first_line_difference(&text, &write_screen(&reread, &context)) {
+                        problems.push(format!("Kelvin's re-save of {page_name} differs at line {line}: {a:?} / {b:?}"));
+                    }
+                }
+                Err(error) => problems.push(format!("Kelvin cannot read {page_name}: {error}")),
+            }
+            fs::create_dir_all(&private).expect("create a private directory");
+            fs::write(private.join(&page_name), &text).expect("write the page");
+            let expected: String =
+                text.lines().filter(|line| *line != "\t(embedded_fonts no)").map(|line| format!("{line}\n")).collect();
+            problems.extend(kicad_resave("sch", &private.join(format!("kicad-{}", index + 1)), &page_name, &text, &expected));
+            let ours = screen_counts(&loaded.screen);
+            match source.as_ref().map(|pages| pages.get(index)) {
+                Ok(Some(theirs)) if ours[..3] == theirs[..3] && ours[3] >= theirs[3] => {}
+                Ok(theirs) => problems.push(format!("{page_name}: items {ours:?}, source {theirs:?}")),
+                Err(error) => problems.push(format!("source counts: {error}")),
+            }
+            counts.push(ours);
+        }
+        let library_name = format!("{}.kicad_sym", imported.library_name);
+        let library = write_symbol_lib(&imported.library);
+        match parse_symbol_lib(&library) {
+            Ok(reread) => {
+                if let Some((line, a, b)) = first_line_difference(&library, &write_symbol_lib(&reread)) {
+                    problems.push(format!("Kelvin's re-save of {library_name} differs at line {line}: {a:?} / {b:?}"));
+                }
+            }
+            Err(error) => problems.push(format!("Kelvin cannot read {library_name}: {error}")),
+        }
+        fs::write(private.join(&library_name), &library).expect("write the library");
+        problems.extend(kicad_resave("sym", &private.join("kicad-lib"), &library_name, &library, &library));
+        let markers = imported.bus_entry_needed.len();
+        if problems.is_empty() {
+            passed += 1;
+            println!("{name}: pass; pages {}, items {counts:?}, bus entry markers {markers}, log lines {}", counts.len(), log.lines.len());
+        } else {
+            failed += 1;
+            println!("{name}: FAIL");
+            for problem in problems {
+                println!("  {problem}");
+            }
+        }
+    }
+    println!("import-eagle sch: {passed} pass, {refused} not an Eagle schematic, {failed} failed");
+    if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}

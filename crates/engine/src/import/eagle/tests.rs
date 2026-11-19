@@ -1,17 +1,22 @@
-// Port of KiCad 10.0.8 qa/tests/pcbnew/pcb_io/eagle/test_eagle_board_import.cpp and test_eagle_managed_lib_naming.cpp.
+// Port of KiCad 10.0.8 qa/tests/pcbnew/pcb_io/eagle/test_eagle_board_import.cpp, test_eagle_lbr_import.cpp,
+// test_eagle_managed_lib_naming.cpp, and the footprint part of qa/pcbnew_utils/board_test_utils.cpp (CheckFootprint).
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::pcb::board::Board;
+use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
-use crate::pcb::layer::F_SILKS;
+use crate::pcb::layer::*;
+use crate::pcb::shape::ShapeType;
 use crate::pcb::text::{FieldId, HAlign, VAlign};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::trigo::EdaAngle;
 
+use super::super::common::wx_log::WxLog;
 use super::pcb_io_eagle::load_board;
+use super::pcb_io_eagle_library::{footprint_enumerate, footprint_load};
 
 fn test_data(relative: &str) -> PathBuf {
     let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
@@ -26,7 +31,7 @@ fn load_copy(relative: &str, work: &str) -> (Board, PathBuf) {
     fs::create_dir_all(&dir).unwrap();
     let copy = dir.join(source.file_name().unwrap());
     fs::copy(&source, &copy).unwrap();
-    let board = load_board(&copy).unwrap_or_else(|error| panic!("loading {}: {error}", source.display()));
+    let board = load_board(&copy, &mut WxLog::default()).unwrap_or_else(|error| panic!("loading {}: {error}", source.display()));
     (board, copy)
 }
 
@@ -71,6 +76,97 @@ fn text_justification() {
     }
     assert_eq!(top_pin_label_count, 2);
     let _ = fs::remove_dir_all(copy.parent().unwrap());
+}
+
+/// `KI_TEST::CheckFootprint`: the footprint attributes, the counts of each kind of child, and the pads and shapes,
+/// each compared as a sorted list.
+fn check_footprint(expected: &Footprint, fp: &Footprint) {
+    assert_eq!(expected.pos, fp.pos);
+    assert_eq!(expected.orient, fp.orient);
+    assert_eq!(expected.reference(), fp.reference());
+    assert_eq!(expected.value(), fp.value());
+    assert_eq!(expected.lib_description, fp.lib_description);
+    assert_eq!(expected.keywords, fp.keywords);
+    assert_eq!(expected.attributes, fp.attributes);
+    assert_eq!(expected.fields.len(), fp.fields.len());
+    assert_eq!(expected.pads.len(), fp.pads.len());
+    assert_eq!(expected.drawings.len(), fp.drawings.len());
+    assert_eq!(expected.zones.len(), fp.zones.len());
+    assert_eq!(expected.groups.len(), fp.groups.len());
+    assert_eq!(expected.models.len(), fp.models.len());
+    let pads = |f: &Footprint| {
+        let mut pads: Vec<String> = f
+            .pads
+            .iter()
+            .map(|p| format!("{} {:?} {:?} {:?} {:?} {:?} {:?}", p.number, p.pos, p.size(F_CU), p.shape(F_CU), p.padstack.drill.size, p.padstack.layer_set, p.padstack.orientation))
+            .collect();
+        pads.sort();
+        pads
+    };
+    assert_eq!(pads(expected), pads(fp));
+    let shapes = |f: &Footprint| {
+        let mut shapes: Vec<String> = f
+            .drawings
+            .iter()
+            .filter_map(|d| match d {
+                Drawing::Shape(s) => Some(format!("{:?} {:?} {:?} {:?} {}", s.layer, s.base.shape, s.base.start, s.base.end, s.base.stroke.width)),
+                _ => None,
+            })
+            .collect();
+        shapes.sort();
+        shapes
+    };
+    assert_eq!(shapes(expected), shapes(fp));
+}
+
+#[test]
+fn eagle_lbr_lib_import() {
+    let library = test_data("lbr/SparkFun-GPS.lbr");
+    let gold = test_data("lbr/SparkFun-GPS.pretty");
+    let names = footprint_enumerate(&library, &mut WxLog::default());
+    let gold_count = fs::read_dir(&gold).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "kicad_mod")).count();
+    assert_eq!(names.len(), gold_count);
+    for name in &names {
+        let fp = footprint_load(&library, name).unwrap_or_else(|| panic!("load {name}"));
+        assert_eq!(fp.reference(), "REF**", "{name}");
+        assert_eq!(fp.value(), name, "{name}");
+        let text = fs::read_to_string(gold.join(format!("{name}.kicad_mod"))).unwrap();
+        let expected = crate::pcb::parse_footprint(&text).unwrap();
+        check_footprint(&expected, &fp);
+    }
+}
+
+#[test]
+fn user_layer_mapping() {
+    let fp = footprint_load(&test_data("lbr/user-layers-test.lbr"), "USER_LAYERS_TEST").expect("the footprint loads");
+    let checks = [
+        (-5_000_000, ECO1_USER),
+        (-7_000_000, ECO2_USER),
+        (-9_000_000, DWGS_USER),
+        (-11_000_000, MARGIN),
+        (-13_000_000, USER_1),
+        (-15_000_000, PcbLayerId(USER_1.0 + 2)),
+        (-17_000_000, PcbLayerId(USER_1.0 + 4)),
+        (-19_000_000, PcbLayerId(USER_1.0 + 6)),
+        (-21_000_000, PcbLayerId(USER_1.0 + 8)),
+        (-23_000_000, PcbLayerId(USER_1.0 + 10)),
+        (-25_000_000, PcbLayerId(USER_1.0 + 12)),
+        (-27_000_000, PcbLayerId(USER_1.0 + 14)),
+        (-29_000_000, PcbLayerId(USER_1.0 + 16)),
+    ];
+    let mut lines_by_y = BTreeMap::new();
+    for drawing in &fp.drawings {
+        let Drawing::Shape(shape) = drawing else { continue };
+        if shape.base.shape != ShapeType::Segment {
+            continue;
+        }
+        let y_mid = (shape.base.start.y + shape.base.end.y) / 2;
+        assert!(lines_by_y.insert(y_mid, shape.layer).is_none(), "duplicate segment at y={y_mid}");
+    }
+    assert_eq!(lines_by_y.len(), checks.len());
+    for (y, layer) in checks {
+        assert_eq!(lines_by_y.get(&y), Some(&layer), "line at y={y}");
+    }
 }
 
 #[test]

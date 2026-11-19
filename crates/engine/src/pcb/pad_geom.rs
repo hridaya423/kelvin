@@ -307,7 +307,7 @@ impl Pad {
             return false;
         }
         let mut poly = ShapePolySet::new();
-        self.transform_shape_to_polygon(&mut poly, layer, 0, max_error, ErrorLoc::Inside);
+        self.transform_shape_to_polygon(&mut poly, layer, 0, max_error, ErrorLoc::Inside, max_error);
         poly.contains(position, -1, accuracy, false)
     }
 

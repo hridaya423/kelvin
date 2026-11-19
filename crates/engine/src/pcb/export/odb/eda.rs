@@ -250,7 +250,7 @@ impl EdaData {
         } else if front.outline_count() > 0 {
             front
         } else {
-            bounding_hull(board, &fp)
+            bounding_hull(board, &fp).unwrap_or_else(ShapePolySet::new)
         };
         let outlines =
             (0..outline.outline_count()).map(|index| Outline(SurfaceData::new(outline.cpolygon(index), FillType::FilledShape))).collect();

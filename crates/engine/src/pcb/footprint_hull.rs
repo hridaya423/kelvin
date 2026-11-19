@@ -45,7 +45,7 @@ pub fn bounding_hull(board: &Board, footprint: &Footprint) -> Option<ShapePolySe
     }
     for pad in &footprint.pads {
         for layer in pad.padstack.unique_layers() {
-            pad.transform_shape_to_polygon(&mut raw, layer, 0, ARC_LOW_DEF, ErrorLoc::Outside);
+            pad.transform_shape_to_polygon(&mut raw, layer, 0, ARC_LOW_DEF, ErrorLoc::Outside, board.design.max_error);
         }
         transform_hole_to_polygon(pad, &mut raw, 0, ARC_LOW_DEF, ErrorLoc::Outside);
     }
@@ -92,10 +92,10 @@ pub fn polygon_area(poly: &mut ShapePolySet) -> f64 {
 }
 
 /// `FOOTPRINT::TransformPadsToPolySet` on `UNDEFINED_LAYER` without a clearance, where every pad flashes.
-pub fn transform_pads_to_poly_set(footprint: &Footprint, buffer: &mut ShapePolySet, max_error: i32, error_loc: ErrorLoc) {
+pub fn transform_pads_to_poly_set(board: &Board, footprint: &Footprint, buffer: &mut ShapePolySet, max_error: i32, error_loc: ErrorLoc) {
     for pad in &footprint.pads {
         for layer in pad.padstack.unique_layers() {
-            pad.transform_shape_to_polygon(buffer, layer, 0, max_error, error_loc);
+            pad.transform_shape_to_polygon(buffer, layer, 0, max_error, error_loc, board.design.max_error);
         }
     }
 }

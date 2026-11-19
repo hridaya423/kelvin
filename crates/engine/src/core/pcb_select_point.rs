@@ -453,7 +453,7 @@ fn coverage_area(scope: &Scope, candidate: Candidate, text_margin: i32) -> Optio
         Candidate::Pad(_, pad) => {
             for layer in pad.padstack.unique_layers() {
                 let mut layer_poly = ShapePolySet::new();
-                pad.transform_shape_to_polygon(&mut layer_poly, layer, 0, ARC_LOW_DEF, ErrorLoc::Outside);
+                pad.transform_shape_to_polygon(&mut layer_poly, layer, 0, ARC_LOW_DEF, ErrorLoc::Outside, board.design.max_error);
                 poly.boolean_add(&layer_poly);
             }
         }
@@ -529,7 +529,7 @@ fn coverage_ratio(scope: &Scope, footprint: &Footprint, collector: &[Candidate],
     let board = scope.board;
     let mut footprint_region = bounding_hull(board, footprint)?;
     let mut covered = ShapePolySet::new();
-    transform_pads_to_poly_set(footprint, &mut covered, ARC_LOW_DEF, ErrorLoc::Outside);
+    transform_pads_to_poly_set(board, footprint, &mut covered, ARC_LOW_DEF, ErrorLoc::Outside);
     transform_fp_texts_to_poly_set(board, footprint, &mut covered, text_margin, ARC_LOW_DEF, ErrorLoc::Outside)?;
     for &candidate in collector {
         let own = match candidate {

@@ -1,6 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
+use kelvin_engine::core::sch_edit::group_boxes;
+use kelvin_engine::core::{Design, DocId};
 use kelvin_engine::geom::V2;
+use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::project::Project;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
@@ -17,6 +20,7 @@ use kelvin_render::sch::{
 };
 use kelvin_render::{Emphasis, Handle, Scene};
 
+use super::groups::Groups;
 use super::{State, View};
 use super::keymap::Action;
 
@@ -41,6 +45,9 @@ pub struct Sheets {
     pub forward: Vec<usize>,
     pub items: Vec<ItemHandles>,
     pub page_size: V2,
+    /// The groups of the current sheet and the one that the user entered, as `SCH_SELECTION_TOOL::m_enteredGroup`.
+    pub groups: Groups,
+    pub entered: Option<Kiid>,
     owner: HashMap<u32, usize>,
     backgrounds: HashSet<Handle>,
     nets: Vec<SheetNets>,
@@ -77,6 +84,8 @@ impl Sheets {
             forward: Vec::new(),
             items: Vec::new(),
             page_size: V2::ZERO,
+            groups: Groups::default(),
+            entered: None,
             owner: HashMap::new(),
             backgrounds: HashSet::new(),
             nets,
@@ -88,8 +97,15 @@ impl Sheets {
 
     /// Builds the scene of the current sheet in `colors`. Selection shows as scene emphasis, so the world size of a
     /// pixel, which sizes KiCad's selection shadows, is taken at a page that fills the canvas.
-    pub fn build(&mut self, schematic: &Schematic, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings) -> Scene {
-        let built = self.scene_of(schematic, colors, cfg);
+    pub fn build(&mut self, design: &Design, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings) -> Scene {
+        let schematic = design.schematic.as_ref().expect("a sheet scene is built for a loaded schematic");
+        self.groups = Groups::of(self.screen(schematic));
+        if self.entered.is_some_and(|group| !self.groups.is_group(group)) {
+            self.entered = None;
+        }
+        let boxes: HashMap<Kiid, Box2I> = group_boxes(design, DocId::Screen(schematic.hierarchy[self.current].screen)).into_iter().collect();
+        self.groups.boxes = boxes.iter().map(|(&id, b)| (id, (b.origin(), b.end()))).collect();
+        let built = self.scene_with(schematic, colors, cfg, boxes);
         self.owner = built.items.iter().enumerate().flat_map(|(k, item)| item.handles.iter().map(move |h| (h.0, k))).collect();
         self.items = built.items;
         self.page_size = built.page_size;
@@ -100,6 +116,11 @@ impl Sheets {
     /// The current sheet of `schematic`, which may be a proposed version of the design, as a scene, with the user's
     /// appearance settings `cfg`, the net highlight and the markers of the last check.
     pub fn scene_of(&self, schematic: &Schematic, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings) -> SheetScene {
+        self.scene_with(schematic, colors, cfg, HashMap::new())
+    }
+
+    /// `scene_of` with the boxes of the groups, whose frames the painter draws.
+    fn scene_with(&self, schematic: &Schematic, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings, boxes: HashMap<Kiid, Box2I>) -> SheetScene {
         let mut context = SheetContext::new(schematic, self.current, &self.settings.text_vars);
         context.drawing_sheet = self.drawing_sheet.clone();
         let mut render = SchRenderSettings::editor(&self.settings);
@@ -107,6 +128,7 @@ impl Sheets {
         render.layer_colors = colors.into_iter().collect();
         render.world_per_pixel = f64::from(context.page_size().x) / FIT_PIXELS;
         let mut connectivity = Connectivity::defaults(&self.settings);
+        connectivity.group_boxes = boxes;
         if let Some(nets) = self.nets.get(self.current) {
             nets.apply(&mut connectivity);
         }
@@ -133,19 +155,34 @@ impl Sheets {
         box_of(scene, &self.items[item].handles)
     }
 
+    /// The box of the items in `ids`, and of the frame of the entered group, whose name tab lies above its members.
     pub fn bounds(&self, scene: &Scene, ids: &HashSet<Kiid>) -> Option<(V2, V2)> {
-        (0..self.items.len()).filter(|&k| ids.contains(&self.items[k].uuid)).filter_map(|k| self.bounds_of(scene, k)).reduce(join)
+        (0..self.items.len())
+            .filter(|&k| ids.contains(&self.items[k].uuid) || (!ids.is_empty() && self.entered == Some(self.items[k].uuid)))
+            .filter_map(|k| self.bounds_of(scene, k))
+            .reduce(join)
     }
 
     /// Selected items draw bright and the rest dims; with no selection everything draws as usual. A selected item's fill
-    /// stays as it is, as KiCad keeps it translucent, so it does not cover the item's pins and text.
+    /// stays as it is, as KiCad keeps it translucent, so it does not cover the item's pins and text. The frame of a
+    /// group shows while the group is selected on its own or entered (`draw( SCH_GROUP )`), and the members of a
+    /// selected group draw bright with it.
     pub fn emphasize(&self, scene: &mut Scene, selected: &HashSet<Kiid>) {
         let any = self.items.iter().any(|item| selected.contains(&item.uuid));
         scene.dim_normal = any;
+        let carried: HashSet<Kiid> = selected.iter().flat_map(|&id| self.groups.descendants(id)).collect();
         for item in &self.items {
-            let emphasis = if selected.contains(&item.uuid) { Emphasis::Highlight } else { Emphasis::Normal };
+            let id = item.uuid;
+            let emphasis = if self.groups.is_group(id) {
+                let framed = selected.contains(&id) && !self.groups.parent(id).is_some_and(|parent| selected.contains(&parent)) || self.entered == Some(id);
+                if framed { Emphasis::Keep } else { Emphasis::Hidden }
+            } else if selected.contains(&id) || carried.contains(&id) {
+                Emphasis::Highlight
+            } else {
+                Emphasis::Normal
+            };
             for &h in &item.handles {
-                scene.set_emphasis(h, if self.backgrounds.contains(&h) { Emphasis::Normal } else { emphasis });
+                scene.set_emphasis(h, if self.backgrounds.contains(&h) && emphasis == Emphasis::Highlight { Emphasis::Normal } else { emphasis });
             }
         }
     }
@@ -157,6 +194,7 @@ impl Sheets {
         self.back.push(self.current);
         self.forward.clear();
         self.current = index;
+        self.entered = None;
         true
     }
 
@@ -164,6 +202,7 @@ impl Sheets {
         let Some(index) = self.back.pop() else { return false };
         self.forward.push(self.current);
         self.current = index;
+        self.entered = None;
         true
     }
 
@@ -171,6 +210,7 @@ impl Sheets {
         let Some(index) = self.forward.pop() else { return false };
         self.back.push(self.current);
         self.current = index;
+        self.entered = None;
         true
     }
 

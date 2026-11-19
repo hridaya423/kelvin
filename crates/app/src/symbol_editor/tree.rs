@@ -128,6 +128,10 @@ fn filter_field(s: &State) -> El {
                 s.step_symbol_unit(if ev.key == Key::PageDown { 1 } else { -1 });
                 true
             }
+            Key::Tab => {
+                s.step_symbol_field(if ev.mods.shift { -1 } else { 1 }, tx);
+                true
+            }
             Key::Escape => s.clear_symbol_filter(),
             _ => false,
         });
@@ -166,7 +170,7 @@ fn failure(s: &State) -> Option<El> {
             .gap(2.0)
             .radius(radius::ROW)
             .fill(c.well)
-            .child(text(format!("{nickname} did not load")).font(ty::LABEL_STRONG).color(c.error))
+            .child(text(format!("{nickname} did not load")).font(ty::LABEL_STRONG).color(c.ink))
             .child(text(format!("{cause}. Fix its path in Preferences > Manage Symbol Libraries, then press its row to try again.")).font(ty::LABEL).color(c.ink_muted).wrap()),
     )
 }

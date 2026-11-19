@@ -12,7 +12,7 @@ use crate::pcb::export::{Reporter, Severity};
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::{write_symbol_lib, SymbolLib, GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION};
 
-use super::super::{cadstar, eagle, pads};
+use super::super::{altium, cadstar, eagle, pads};
 use super::wx_log::WxLog;
 
 /// A `SCH_IO` plugin that reads a foreign symbol library. An error of `enumerate_symbol_lib` is any exception KiCad
@@ -24,6 +24,11 @@ pub struct SymbolLibraryPlugin {
 }
 
 pub const SYMBOL_LIBRARY_PLUGINS: &[SymbolLibraryPlugin] = &[
+    SymbolLibraryPlugin {
+        name: "Altium Designer",
+        can_read_library: altium::sch_lib::can_read_library,
+        enumerate_symbol_lib: altium::sch_lib::enumerate_symbol_lib,
+    },
     SymbolLibraryPlugin {
         name: cadstar::sch_io::FORMAT_NAME,
         can_read_library: cadstar::sch_io::can_read_library,

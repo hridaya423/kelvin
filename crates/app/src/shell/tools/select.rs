@@ -242,6 +242,10 @@ fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
     if s.shown_selection().is_empty() {
         select_point(s, point, mods);
     }
+    if s.selected_group().is_some() {
+        s.enter_group();
+        return;
+    }
     let shown = s.shown_selection();
     let sheet = match (shown.as_slice(), &s.sheets, s.engine.as_ref().and_then(|e| e.design().schematic.as_ref())) {
         ([id], Some(sheets), Some(schematic)) if s.ui.view == View::Schematic && super::super::sheets::is_sheet(schematic, sheets, *id) => sheets.child(*id),
@@ -272,12 +276,23 @@ pub fn select_point_where(s: &mut State, point: [f32; 2], mods: Modifiers, keep:
         }
         return;
     }
+    leave_group_for(s, at, &picked.kept);
     match picked.kept.len() {
         0 | 1 => {
             let ids: Vec<Kiid> = picked.kept.iter().map(|c| c.id).collect();
             apply(s, &ids, mods);
         }
         _ => s.tools.select.clarify = Some(clarify::Menu::new(point, picked, mods)),
+    }
+}
+
+/// `SelectPoint`: a click outside the box of the entered group that takes nothing of the group leaves the group.
+fn leave_group_for(s: &mut State, at: V2, kept: &[Candidate]) {
+    let Some(sheets) = &s.sheets else { return };
+    let Some(entered) = sheets.entered else { return };
+    let outside = sheets.groups.boxes.get(&entered).is_some_and(|&(lo, hi)| at.x < lo.x || at.x > hi.x || at.y < lo.y || at.y > hi.y);
+    if outside && !kept.iter().any(|c| sheets.groups.parent(c.id) == Some(entered)) {
+        s.leave_group(false);
     }
 }
 

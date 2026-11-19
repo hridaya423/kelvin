@@ -334,7 +334,7 @@ fn run_workbook(netlist: &Netlist, ngspice: &Ngspice) -> Result<Vec<String>, Str
     }
     let mut lines = Vec::new();
     for index in 0..workbook.tabs.len() {
-        let run = workbook.run_tab(netlist, ngspice, index, &[], &[], Some(TIMEOUT)).map_err(|error| error.0)?;
+        let run = workbook.run_tab(netlist, ngspice, index, &[], &[], &[], Some(TIMEOUT)).map_err(|error| error.0)?;
         let kept = workbook.tabs[index].plot.as_ref().map_or(0, |plot| plot.traces.len());
         let measurements: Vec<String> = workbook.tabs[index]
             .plot

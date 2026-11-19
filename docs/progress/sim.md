@@ -23,7 +23,8 @@ models as KiCad and disables OSDI.
 
 ## Gate numbers
 
-`cargo xtask sim-compare` (see `xtask/src/sim.rs`). Last full run at `f7a51d7` (slice 1 head plus the plot tab state):
+`cargo run --release -p xtask -- sim-compare` (see `xtask/src/sim.rs`). Last full run at `526a8cfe` (lane
+`schematic`, branch `t3/schematic-lane-port`), exit 1 because of the two slice 3 cases:
 
 - KiCad QA simulation tests (`qa/tests/spice/test_netlist_exporter_spice.cpp`, `test_sim_regressions.cpp`, with
   their tolerances): 18 passed (94 values), 1 failed. The failure is issue16223, an IBIS model (slice 3).
@@ -32,13 +33,14 @@ models as KiCad and disables OSDI.
 - Export checks: 5 passed, 0 failed (RepeatedExportIsDeterministic x3, SharedSubcktModelKeepsItsName,
   FFTCommandNotBareInNetlist).
 - Corpus (every `spice_netlists` and `demos/simulation` project; KiCad's netlist from the netlist oracle and Kelvin's
-  netlist both run in ngspice, every vector of the current plot compared): 28 projects equal (466 vectors identical,
-  49 within 1e-9 relative, 16 within ngspice's `reltol` 1e-3 and `abstol` 1e-12), 3 different, 1 without a plot from
-  either netlist (sources), 3 without a KiCad netlist (chirp, instance_params, Q17ng: KiCad's export fails).
-  The 3 different: legacy_sources and v_i_sources use random noise sources (`trnoise`, `trrandom`); the gate now
-  runs both netlists after `setseed 1`, as KiCad's QA fixture does (not yet measured). ibis needs kibis (slice 3).
-- Workbooks (13 `.wbk` files under `demos`): 12 equal after load and save, 1 different (Class-D, cursor formats);
-  the gate now states the cursor rule below (not yet measured).
+  netlist both run in ngspice, every vector of the current plot compared): 30 projects equal (469 vectors identical,
+  49 within 1e-9 relative, 16 within ngspice's `reltol` 1e-3 and `abstol` 1e-12, 6 that two runs of KiCad's own
+  netlist give differently), 1 different, 1 without a plot from either netlist (sources), 3 without a KiCad netlist
+  (chirp, instance_params, Q17ng: KiCad's export fails). The 1 different is ibis (slice 3). The 6 unrepeatable
+  vectors are `/itrnoise`, `/vtrnoise` and `v8#branch` of legacy_sources and v_i_sources (see Decisions).
+- Simulator on the project's workbook: 29 projects ran every tab, 3 failed (dual_subckt and legacy_pspice have no
+  simulation command and no workbook, as in KiCad; ibis needs kibis).
+- Workbooks (13 `.wbk` files under `demos`): 13 saved as KiCad 10 saves them, 0 failed.
 
 `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` at merge `20c61a5`: 974 passed, 0 failed.
 

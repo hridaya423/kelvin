@@ -4,7 +4,7 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 ## State
 
-Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo). ui-layers slice 1b (layer colour edit) is done: the theme gate passes (`docs/progress/ui-layers.md`). The scope in work is setup-panels slice 3 (Schematic Setup): every page except Embedded Files is in the app, with Import Settings and Reset to Defaults (`docs/progress/setup-panels.md`).
+Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo), ui-layers slice 1b (layer colour edit), setup-panels slice 3 (Schematic Setup: every page except Embedded Files, with Import Settings and Reset to Defaults), project-manager slice 2 (Manager key area, Schematic Editor and PCB Editor launchers, Unarchive on the start screen). The scope in work is dialogs-pcb slice 1 (`docs/progress/dialogs-pcb.md`): the palette dialog form, Move Item, Create Array, Outset Items.
 
 | Scope | Branch | Head merged | WIP commit |
 | --- | --- | --- | --- |
@@ -40,8 +40,10 @@ On `f81bc5ea` (dev-next `9685d547` merged): 1,391 passed, 0 failed, 2 ignored (e
 
 On `8d8cd46d` (setup-panels slice 3: Field Name Templates, Pin Conflicts Map, Bus Alias Definitions, Reset to Defaults; `dev-next` `8ec3e9ef` merged): 1,400 passed, 0 failed, 2 ignored (engine 1,239 lib and 100 integration, app 43, render 2, cli 16).
 
+On `728124bc` (project-manager slice 2; `dev-next` `8ec3e9ef` already merged): 1,401 passed, 1 failed, 2 ignored. The failure is `geom::tests::test_poly_triangulation::performance_regression`, a timing test (time ratio 150 at size 100 under the load of other streams); it passes alone on the same head.
+
 ## Next three steps
 
-1. Embedded Files (`panel_embedded_files`, `11-dialogs.md` line 200; Board Setup and Schematic Setup): read `common/dialogs/panel_embedded_files.cpp` and `common/embedded_files.cpp`; the engine needs the zstd, base64 and MMH3 parts of `EMBEDDED_FILES` (check whether `zstd-safe` on dev-next and the engine already hold them).
-2. The remaining slice-2 items: the zone part of Defaults (it waits for dialogs-pcb's `PANEL_ZONE_PROPERTIES` port; check dev-next), the profile choice on Net Classes (`UpdateDelayProfileNames`).
-3. Before the next report: merge `dev-next`, run the full tests, set the ledger rows (rule 14), send the report. Tell the orchestrator that row `dialog_sch_import_settings` (11-dialogs.md line 138) has stream `import-eagle`; it is the Schematic Setup import sheet.
+1. dialogs-pcb slice 1: `crates/app/src/dialogs/` (the `Dialog` and `Control` tables, remembered state in `kicad_common.json` `dialog.controls`), the palette form's dialog mode, Move Item, Create Array, Outset Items; key rows `pcbnew.InteractiveEdit.moveExact` (shift+m), `pcbnew.Array.createArray` (mod+t), `pcbnew.Convert.outsetItems`; snapshots of each in its default and error state; ledger rows.
+2. dialogs-sch slice 1: the same form for Annotate (`schematic.annotate`) and Find and Replace (`schematic.find`, `schematic.replace_all`).
+3. Round 2: setup-panels Embedded Files (`panel_embedded_files`), the zone part of Defaults, the Net Classes profile choice. Tell the orchestrator that row `dialog_sch_import_settings` (11-dialogs.md line 138) has stream `import-eagle`.

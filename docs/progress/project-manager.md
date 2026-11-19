@@ -43,6 +43,16 @@ Engine operations (`crates/engine/src/core/project.rs`, table `PROJECT_OPS`, run
 
 - `CreateProject` renames every folder in the destination path that has the template's base name, so the template test gives each project a folder named `p<index>`.
 - The bench and the snapshots skip the board canvas while the manager covers the window (`stage::view` is left out of the tree).
+- One window holds the manager and the editors, so a launcher does not start a program: it hides the manager and shows the editor view. Kelvin has two of KiCad's nine launchers; the others wait for their programs.
+- The manager test uses a private project copy: Close Project may write a backup next to the project.
+
+### Slice 2 (lane shell)
+
+- Key areas: `keymap::Scope` has `Manager`, and `keymap::Area` (Board, Schematic, Manager) says where keys go. `State::area()` is Manager while the manager is shown. The keymap, the palette search and the context menu filter with `Scope::applies(area)`.
+- Schematic Editor (mod+e) and PCB Editor (mod+p) are Manager-scope rows, as `KICAD_MANAGER_ACTIONS::editSchematic` and `editPCB` are. With a project, the manager closes and the editor view shows. Without a project, a toast gives KiCad's message ("Create (or open) a project to edit a schematic.").
+- The files pane has the two launcher buttons of `PANEL_KICAD_LAUNCHER` with KiCad's help texts and the key in brackets. They replace the old "Open editor" button.
+- The start screen has an Unarchive Project row.
+- Test `shell::manager_tests::the_editor_actions_need_a_project_and_close_project_returns_to_the_start_screen` on the private copy `D:/kelvin/shell/projects/pic_programmer`.
 
 ### Plugin and content manager (slice 3, engine side started)
 
@@ -78,7 +88,8 @@ Snapshots (`D:/kelvin/snaps/project-manager/`), judged by eye:
 
 ## Remains
 
-- Slice 2: import of non-KiCad projects through the importer streams (none merged in dev-next yet), the jobset panel (the jobset file model is in `crates/engine/src/jobs/jobset.rs`; running waits for cli-jobs), local history (incremental backups) and git status after vcs merges, the Unarchive entry on the start screen.
+- Slice 2 remains: import of non-KiCad projects through the importer streams, the jobset panel (the jobset file model is in `crates/engine/src/jobs/jobset.rs`; running waits for cli-jobs), local history (incremental backups) and git status after vcs merges.
+- Template selector (`dialog_template_selector`, partial): the recent-templates list, the search box, the All/User/System/Other filter, Browse and Clear of another template folder, Go Back.
 - Slice 3: the PCM panel in the app; network downloads; schema validation; library auto-add; remote symbol providers if 10.0.8 ships them.
 - Editors that Kelvin lacks (symbol, footprint, drawing sheet, Gerber viewer) open their files with the system's application from the tree.
 - Parity rows owned by project-manager: `docs/parity/05-actions-apps.md` (new, open, close, demo, archive, unarchive, browse: done in slice 1; jobset actions: slice 2), `11-dialogs.md` (template selector: slice 1; jobset dialogs; PCM dialogs; start wizard, maintenance, update notice), `12-programs.md` (tree, templates, PCM, update manager, start wizard, remote providers), `13-core.md` (archiver: done; atomic save and lock: lock done), `08-formats.md` (autosave, backup zip and lock: zip backup and lock done).

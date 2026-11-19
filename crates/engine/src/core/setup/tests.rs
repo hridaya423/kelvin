@@ -396,6 +396,7 @@ fn every_page_written_back_unchanged_keeps_the_bytes() {
         ("board_defaults", "board_defaults.set"),
         ("board_stackup", "board_stackup.set"),
         ("board_finish", "board_finish.set"),
+        ("schematic_formatting", "schematic_formatting.set"),
     ];
     for project in ["pic_programmer", "video", "complex_hierarchy"] {
         let Some((mut engine, pro, before)) = open_copy(project, &format!("unchanged-{project}")) else { return };
@@ -503,4 +504,29 @@ fn tuning_profile_calculation_follows_the_stackup() {
     );
     let pair = calculate(json!({ "type": "differential", "target_impedance": 90.0, "signal_layer": "F.Cu", "bottom_reference_layer": "In1.Cu", "diff_pair_gap": 150_000, "solve": "width" })).unwrap();
     assert!(pair["width"].as_i64().unwrap() > 0 && pair["delay"].as_i64().unwrap() > 0, "{pair}");
+}
+
+#[test]
+fn schematic_formatting_writes_the_drawing_keys_and_the_design_reads_them() {
+    let Some((mut engine, pro, _)) = open_copy("complex_hierarchy", "sch-formatting") else { return };
+    let page = engine.query("setup", &json!({ "page": "schematic_formatting" })).unwrap();
+    assert_eq!((page["connection_grid_size"].clone(), page["default_text_size"].clone(), page["junction_size_choice"].clone()), (json!(12_700), json!(12_700), json!(3)));
+    assert_eq!(page["operating_point_overlay_v_range"], "~V");
+    apply(
+        &mut engine,
+        "schematic_formatting.set",
+        json!({ "default_text_size": 15_240, "intersheets_ref_show": true, "operating_point_overlay_v_range": "mV", "text_offset_ratio": 0.2 }),
+    );
+    assert_eq!(engine.design().drawing.default_text_size, 15_240);
+    assert!(engine.design().drawing.intersheets_ref_show);
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    let drawing = &file["schematic"]["drawing"];
+    assert_eq!(
+        (drawing["default_text_size"].clone(), drawing["intersheets_ref_show"].clone(), drawing["operating_point_overlay_v_range"].clone(), drawing["text_offset_ratio"].clone()),
+        (json!(60.0), json!(true), json!("mV"), json!(0.2))
+    );
+    engine.undo().unwrap();
+    assert_eq!(engine.design().drawing.default_text_size, 12_700);
+    let call = Call { command: "schematic_formatting.set".to_string(), args: json!({ "connection_grid_size": 2_540 }) };
+    assert_eq!(engine.apply_batch(&[call]).unwrap_err().error.to_string(), "Connection grid must be at least 25 mils.");
 }

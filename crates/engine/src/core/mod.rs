@@ -361,13 +361,7 @@ impl Engine {
         load_errors.extend(library_manager.problems().iter().map(|problem| format!("{}: {}", problem.table.display(), problem.message)));
         let mut design = Design::new(dir, schematic, board, library_manager);
         if let Some(project) = &project {
-            design.annotation = sch::annotate::AnnotationSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_i64()));
-            design.drawing = sch::bounding_box::DrawingSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_f64()));
-            design.drawing.intersheets_ref_show =
-                project.file.get("schematic.drawing.intersheets_ref_show").and_then(|value| value.as_bool()).unwrap_or(false);
-            design.drawing.template_field_names = sch_fields::template_field_names(project.file.get("schematic.drawing.field_names"));
-            design.text_vars = project.file.text_variables();
-            design.bus_aliases = project.file.bus_aliases();
+            read_project_settings(&mut design, &project.file);
             design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
                 .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
             let tracker = &mut design.refdes_tracker;
@@ -437,14 +431,14 @@ impl Engine {
             let other = std::fs::read_to_string(&path).ok();
             if other.as_deref() != Some(text.as_str()) {
                 if let Err(error) = std::fs::write(&path, &text) {
-                    put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
+                    self.put_back(pickers);
                     return Err(refuse(format!("Cannot save design rules to '{}': {error}", path.display())));
                 }
                 pickers.push(Picker::Rules { path, other });
             }
         }
         if let Err(error) = crate::design_block::apply(&files) {
-            put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
+            self.put_back(pickers);
             return Err(refuse(error.0));
         }
         let table_written = |op: &crate::design_block::FileOp| {
@@ -473,7 +467,7 @@ impl Engine {
         let (pickers, ..) = self.run(calls)?;
         let diff = self.diff(&pickers);
         let seen = look(&self.design, &diff);
-        put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
+        self.put_back(pickers);
         Ok((diff, seen))
     }
 
@@ -621,12 +615,25 @@ impl Engine {
         let Finished { mut pickers, edited, rules, outputs, files } = commit.finish();
         if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
             pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });
+            read_project_settings(&mut self.design, &project.file);
         }
         Ok((pickers, rules_path.zip(rules), outputs, files))
     }
 
+    /// Puts the design and the project file back as the pickers say. The design reads the project values again when the
+    /// project file changed.
+    fn put_back(&mut self, pickers: Vec<Picker>) -> Vec<Picker> {
+        let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
+        if let Some(project) = &self.project
+            && pickers.iter().any(|picker| matches!(picker, Picker::Project { .. }))
+        {
+            read_project_settings(&mut self.design, &project.file);
+        }
+        pickers
+    }
+
     fn restore(&mut self, entry: Entry, verb: &str, redo: bool) -> Applied {
-        let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), entry.pickers);
+        let pickers = self.put_back(entry.pickers);
         let diff = self.diff(&pickers);
         self.record(&pickers);
         let description = format!("{verb} {}", entry.label);
@@ -645,6 +652,17 @@ impl Engine {
         let project = self.project.as_ref().map(|p| (p.path.file_name().and_then(|n| n.to_str()).unwrap_or_default(), &p.file));
         diff(&self.design, project, pickers)
     }
+}
+
+/// The project values that the open design keeps. KiCad applies them when Schematic Setup or Board Setup closes, so the
+/// design reads them again after each change of the project file, and after its undo and redo.
+fn read_project_settings(design: &mut Design, file: &crate::project::project_file::ProjectFile) {
+    design.annotation = sch::annotate::AnnotationSettings::from_project(|key| file.get(key).and_then(|value| value.as_i64()));
+    design.drawing = sch::bounding_box::DrawingSettings::from_project(|key| file.get(key).and_then(|value| value.as_f64()));
+    design.drawing.intersheets_ref_show = file.get("schematic.drawing.intersheets_ref_show").and_then(|value| value.as_bool()).unwrap_or(false);
+    design.drawing.template_field_names = sch_fields::template_field_names(file.get("schematic.drawing.field_names"));
+    design.text_vars = file.text_variables();
+    design.bus_aliases = file.bus_aliases();
 }
 
 /// `EESCHEMA_HELPERS::LoadSchematic`: the top-level sheets with KiCad's post-load fix-ups (symbol and sheet

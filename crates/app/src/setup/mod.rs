@@ -14,6 +14,7 @@ mod mask_paste;
 mod net_classes;
 mod profiles;
 mod rules;
+mod sch_formatting;
 mod severities;
 mod sizes;
 mod stackup;
@@ -75,6 +76,7 @@ pub enum Body {
     Finish(finish::Draft),
     Hatch(hatch::Draft),
     Profiles(profiles::Draft),
+    SchFormatting(sch_formatting::Draft),
 }
 
 /// One page of the tree: where it sits, the setup query page that fills it, the import option that covers it, the
@@ -176,6 +178,7 @@ fn layout(kind: Kind) -> Vec<Layout> {
             ("Design Rules", "Violation Severity", "board_severities", "Violation severities", "drc_severities.set"),
         ],
         Kind::Schematic => vec![
+            ("General", "Formatting", "schematic_formatting", "Formatting preferences", "schematic_formatting.set"),
             ("Electrical Rules", "Violation Severity", "schematic_severities", "Violation severities", "erc_severities.set"),
             ("Project", "Net Classes", "net_classes", "Net classes", "net_classes.set"),
             ("Project", "Text Variables", "text_variables", "Text variables", "text_variables.set"),
@@ -202,6 +205,7 @@ fn fill(kind: Kind, query: &str, value: &Value, units: EdaUnits) -> Body {
         "board_finish" => Body::Finish(finish::Draft::load(value)),
         "zone_hatch_offsets" => Body::Hatch(hatch::Draft::load(value, units)),
         "tuning_profiles" => Body::Profiles(profiles::Draft::load(value, units)),
+        "schematic_formatting" => Body::SchFormatting(sch_formatting::Draft::load(value)),
         _ => unreachable!("a page of the layout"),
     }
 }
@@ -226,6 +230,7 @@ impl Body {
             Body::Finish(d) => Ok(d.args()),
             Body::Hatch(d) => Ok(d.args(units)),
             Body::Profiles(d) => Ok(d.args(units)),
+            Body::SchFormatting(d) => Ok(d.args()),
         }
     }
 }
@@ -493,6 +498,7 @@ fn page_view(s: &State, d: &Dialog, room: f32, layer: &mut Vec<El>) -> El {
         Body::Finish(draft) => draft.view(s, k, layer),
         Body::Hatch(draft) => draft.view(s, k, d.units),
         Body::Profiles(draft) => draft.view(s, k, d.units, layer),
+        Body::SchFormatting(draft) => draft.view(s, k, layer),
     };
     col()
         .key(format!("setup-body-{}", d.current))

@@ -2,7 +2,7 @@
 // common/widgets/margin_offset_binder.cpp for the fields of the setup pages.
 
 use kelvin_engine::libeval::numeric::NumericEvaluator;
-use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE, double_value_from_string_units, format_g};
+use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE, SCH_IU_SCALE, double_value_from_string_units, format_g};
 use kelvin_engine::properties::units::{string_from_value, value_from_string};
 use rune::{El, TextEdit, row, text};
 use rune_kit::{Kit, TextInput};
@@ -20,6 +20,7 @@ pub struct Length {
     shown: String,
     value: Option<i64>,
     kind: EdaDataType,
+    scale: &'static IuScale,
 }
 
 pub fn units_label(units: EdaUnits) -> &'static str {
@@ -37,8 +38,17 @@ impl Length {
 
     /// A value of another data type in the units of that type, as a delay in ps/cm.
     pub fn of(value: Option<i64>, units: EdaUnits, kind: EdaDataType) -> Length {
-        let shown = value.map_or_else(String::new, |v| string_from_value(&PCB_IU_SCALE, units, v as f64, false, kind));
-        Length { edit: TextEdit::new(&shown), shown, value, kind }
+        Length::scaled(value, units, kind, &PCB_IU_SCALE)
+    }
+
+    /// A schematic length, in 100 nm units.
+    pub fn schematic(value: Option<i64>, units: EdaUnits) -> Length {
+        Length::scaled(value, units, EdaDataType::Distance, &SCH_IU_SCALE)
+    }
+
+    fn scaled(value: Option<i64>, units: EdaUnits, kind: EdaDataType, scale: &'static IuScale) -> Length {
+        let shown = value.map_or_else(String::new, |v| string_from_value(scale, units, v as f64, false, kind));
+        Length { edit: TextEdit::new(&shown), shown, value, kind, scale }
     }
 
     pub fn changed(&self) -> bool {
@@ -56,7 +66,7 @@ impl Length {
         }
         let mut evaluator = NumericEvaluator::new(units);
         let value = if evaluator.process(typed) { evaluator.result().to_string() } else { typed.to_string() };
-        Some(value_from_string(&PCB_IU_SCALE, units, &value, self.kind))
+        Some(value_from_string(self.scale, units, &value, self.kind))
     }
 }
 
@@ -88,11 +98,12 @@ impl Number {
 }
 
 /// A unitless number as `StringFromValue( unityScale, EDA_UNITS::UNSCALED, … )` writes it and
-/// `DoubleValueFromString` reads it.
+/// `DoubleValueFromString` reads it, or a fraction in percent as `EDA_UNITS::PERCENT` writes it.
 pub struct Ratio {
     pub edit: TextEdit,
     shown: String,
     value: f64,
+    units: EdaUnits,
 }
 
 const UNITY: IuScale = IuScale::new(1.0);
@@ -100,14 +111,20 @@ const UNITY: IuScale = IuScale::new(1.0);
 impl Ratio {
     pub fn new(value: f64) -> Ratio {
         let shown = string_from_value(&UNITY, EdaUnits::Unscaled, value, false, EdaDataType::Distance);
-        Ratio { edit: TextEdit::new(&shown), shown, value }
+        Ratio { edit: TextEdit::new(&shown), shown, value, units: EdaUnits::Unscaled }
+    }
+
+    pub fn percent(fraction: f64) -> Ratio {
+        let shown = string_from_value(&UNITY, EdaUnits::Percent, fraction * 100.0, false, EdaDataType::Distance);
+        Ratio { edit: TextEdit::new(&shown), shown, value: fraction, units: EdaUnits::Percent }
     }
 
     pub fn get(&self) -> f64 {
         if self.edit.text == self.shown {
             return self.value;
         }
-        double_value_from_string_units(&UNITY, EdaUnits::Unscaled, &self.edit.text, EdaDataType::Distance)
+        let value = double_value_from_string_units(&UNITY, self.units, &self.edit.text, EdaDataType::Distance);
+        if self.units == EdaUnits::Percent { value / 100.0 } else { value }
     }
 }
 

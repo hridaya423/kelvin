@@ -1,13 +1,14 @@
 // Port of KiCad 10.0.8 eeschema/sch_design_block_utils.cpp, the design block placement of
 // SCH_DRAWING_TOOLS::ImportSheet (eeschema/tools/sch_drawing_tools.cpp, with designBlockAnchor),
 // SCH_EDIT_FRAME::LoadSheetFromFile (eeschema/sheet.cpp) for a design block, SCH_SCREENS::ReplaceDuplicateTimeStamps
-// (eeschema/sch_screen.cpp) and UniqueGroupName (eeschema/tools/sch_tool_utils.cpp).
+// (eeschema/sch_screen.cpp), UniqueGroupName and UniqueSheetName (eeschema/tools/sch_tool_utils.cpp), and the
+// design block case of SCH_DRAWING_TOOLS::DrawSheet with SCH_EDIT_FRAME::ChangeSheetFile (eeschema/sheet.cpp).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 
-use crate::design_block::DesignBlock;
+use crate::design_block::{DesignBlock, FileOp};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sch::annotate::{SymbolFilter, clear_annotation};
@@ -49,6 +50,29 @@ pub(super) const UPDATE_FROM_SHEET: CommandDef = CommandDef {
     args: &[BLOCK, SHEET, DESCRIPTION, KEYWORDS, FIELDS, OVERWRITE],
     kicad_actions: &["eeschema.SchDesignBlockControl.updateDesignBlockFromSheet"],
     run: update_from_sheet_command,
+};
+
+pub(super) const PLACE_AS_SHEET: CommandDef = CommandDef {
+    name: "design_block.place_as_sheet",
+    title: "Draw sheet from design block",
+    description: "Draws a hierarchical sheet whose file is a copy of a design block's schematic, as Draw Sheet from \
+                  Design Block does. The sheet takes the block name, made unique among the sheets of the page, and the \
+                  block's default fields as hidden fields; its file is the block's schematic file name next to the \
+                  document. A file that the schematic uses or that exists is refused, where KiCad asks to link to it.",
+    args: &[
+        BLOCK,
+        ArgDef::new("document", ArgKind::Text, "The schematic document, as summary names it.").required(),
+        ArgDef::new("page", ArgKind::Text, "The page number of the sheet when several sheets use the document's file."),
+        ArgDef::new("at", ArgKind::Point, "The top left corner in nanometres.").required(),
+        ArgDef::new("size", ArgKind::Point, "The width and height in nanometres.").required(),
+        ArgDef::new("name", ArgKind::Text, "The sheet name; left out, the block name made unique on the page."),
+        ArgDef::new("file", ArgKind::Text, "The sheet file relative to the document's directory; left out, the block's file name."),
+        ArgDef::new("place_as_group", ArgKind::Bool, "Put the sheet in a group linked to the block.").default("true"),
+        ArgDef::new("keep_annotations", ArgKind::Bool, "Keep the references that the block's symbols have.").default("false"),
+        ArgDef::new("auto_annotate", ArgKind::Bool, "Annotate the symbols of the sheet, as the automatic annotation setting does.").default("true"),
+    ],
+    kicad_actions: &["eeschema.InteractiveDrawing.drawSheetFromDesignBlock"],
+    run: place_as_sheet,
 };
 
 const NESTED: &str = "Design blocks with nested sheets are not supported.";
@@ -569,8 +593,14 @@ pub(super) fn place(commit: &mut Commit, block: &DesignBlock, placement: &Placem
     if selected.is_empty() {
         return Ok(());
     }
+    annotate_placed(commit, doc, &current, &selected, auto_annotate)
+}
+
+/// The annotation after a placement: the new symbols numbered with reset, the non-power ones only when the automatic
+/// annotation applies.
+fn annotate_placed(commit: &mut Commit, doc: DocId, current: &KiidPath, selected: &[Kiid], auto_annotate: bool) -> Result<(), CommandError> {
     let document = commit.design().name(doc);
-    let page = commit.design().schematic().hierarchy.iter().find(|path| path.path == current).map(|path| path.page_number.clone());
+    let page = commit.design().schematic().hierarchy.iter().find(|path| path.path == *current).map(|path| path.page_number.clone());
     let ids: Vec<String> = selected.iter().map(Kiid::to_string).collect();
     let call = json!({ "scope": "selection", "document": document, "page": page, "ids": ids, "reset": true });
     let args = Args::parse(sch_annotate::ANNOTATE.args, &call)?;
@@ -578,6 +608,76 @@ pub(super) fn place(commit: &mut Commit, block: &DesignBlock, placement: &Placem
         sch_annotate::annotate_filtered(commit, &args, SymbolFilter::NonPower)?;
     }
     sch_annotate::annotate_filtered(commit, &args, SymbolFilter::Power)
+}
+
+/// `UniqueSheetName`: the base name, else the base name with the first number that no sheet of the screen uses, in
+/// any case.
+fn unique_sheet_name(design: &Design, doc: DocId, base: &str) -> String {
+    let existing: BTreeSet<String> = design.screen(doc).sheets().map(|sheet| sheet.name().to_lowercase()).collect();
+    if !existing.contains(&base.to_lowercase()) {
+        return base.to_string();
+    }
+    (1..).map(|n| format!("{base}{n}")).find(|candidate| !existing.contains(&candidate.to_lowercase())).expect("an unused name")
+}
+
+/// `SCH_DRAWING_TOOLS::DrawSheet` for `drawSheetFromDesignBlock`: `ChangeSheetFile` copies the block's schematic to
+/// the sheet's file and `LoadSheetFromFile` loads it as the sheet's screen.
+fn place_as_sheet(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = parse_block_id(args, "block")?;
+    let block = super::linked_block(commit, &id)?;
+    let doc = commit.design().document(args.text("document"))?;
+    let DocId::Screen(parent) = doc else {
+        return Err(CommandError::argument("document", "a sheet from a design block goes on a schematic document".to_string()));
+    };
+    let source = block.schematic_file.clone().unwrap_or_default();
+    if !source.is_file() {
+        return Err(CommandError::Refused(format!("File '{}' does not exist.", source.display())));
+    }
+    let placement = super::placement(args, doc);
+    let design = commit.design();
+    let current = current_path(design, doc, placement.page.as_deref())?;
+    let name = match args.opt_text("name") {
+        Some(name) => name.to_string(),
+        None => unique_sheet_name(design, doc, &id.item_name),
+    };
+    let file_name = match args.opt_text("file") {
+        Some(file) => file.replace('\\', "/"),
+        None => format!("{}.kicad_sch", file_stem(&source.to_string_lossy())),
+    };
+    if !file_name.ends_with(".kicad_sch") || file_name.trim().len() <= ".kicad_sch".len() {
+        return Err(CommandError::argument("file", format!("{file_name:?} does not end in .kicad_sch")));
+    }
+    let position = super::super::sch_create::point_iu("at", args.point("at"))?;
+    let size = super::super::sch_create::point_iu("size", args.point("size"))?;
+    if size.x <= 0 || size.y <= 0 {
+        return Err(CommandError::argument("size", "the width and the height are positive".to_string()));
+    }
+    let parent_dir = design.schematic().screens[parent].file.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+    let absolute = crate::sch::hierarchy::normalize(&parent_dir.join(&file_name));
+    if design.schematic().screens.iter().any(|screen| screen.file == absolute) || absolute.exists() {
+        return Err(CommandError::Refused(format!("'{}' already exists.", file_name.rsplit('/').next().unwrap_or(&file_name))));
+    }
+    let text = std::fs::read_to_string(&source).map_err(|_| CommandError::Refused(format!("Error loading schematic '{}'.", source.display())))?;
+    let mut loaded =
+        crate::sch::parse_schematic(&text).map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", source.display())))?;
+    if loaded.items.iter().any(|item| matches!(item, SchItem::Sheet(_))) {
+        return Err(CommandError::Refused(NESTED.to_string()));
+    }
+    let taken: BTreeSet<Kiid> = design.documents().into_iter().flat_map(|other| design.reader_ids(other)).collect();
+    replace_duplicate_ids(&mut loaded.items, &taken);
+    let sheet = super::super::sch_create::new_sheet(design, doc, &name, &file_name, position, size, &block.fields);
+    let sheet_id = sheet.uuid;
+    commit.stage_files(vec![FileOp::Write { path: absolute.clone(), text }]);
+    commit.new_screen(absolute, loaded);
+    commit.add(doc, Item::Sch(SchItem::Sheet(sheet)))?;
+    super::super::sch_create::add_new_symbol_instances(commit, sheet_id)?;
+    annotate_placed(commit, doc, &current, &[sheet_id], placement.auto_annotate && !placement.keep_annotations)?;
+    if placement.place_as_group {
+        let name = unique_group_name(&group_names(commit.design(), doc), &id.item_name);
+        let group = Group { name, uuid: Kiid::random(), design_block: Some(id.clone()), members: vec![sheet_id] };
+        commit.add(doc, Item::Sch(SchItem::Group(group)))?;
+    }
+    Ok(())
 }
 
 /// The sheet path that the placement works on: the page that `page` names, else the first sheet of the document.

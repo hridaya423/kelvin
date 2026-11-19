@@ -351,6 +351,7 @@ pub static COMMANDS: &[CommandDef] = &[
     design_block::SAVE_TO_LINKED,
     design_block::PLACE,
     design_block::PLACE_LINKED,
+    design_block::PLACE_AS_SHEET,
 ];
 
 pub fn find_command(name: &str) -> Option<&'static CommandDef> {

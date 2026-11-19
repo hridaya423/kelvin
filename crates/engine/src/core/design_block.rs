@@ -79,6 +79,7 @@ pub(super) const SET_PROPERTIES: CommandDef = CommandDef {
 
 pub(super) const SAVE_SHEET: CommandDef = sch::SAVE_SHEET;
 pub(super) const UPDATE_FROM_SHEET: CommandDef = sch::UPDATE_FROM_SHEET;
+pub(super) const PLACE_AS_SHEET: CommandDef = sch::PLACE_AS_SHEET;
 pub(super) const SAVE_BOARD: CommandDef = pcb::SAVE_BOARD;
 pub(super) const UPDATE_FROM_BOARD: CommandDef = pcb::UPDATE_FROM_BOARD;
 

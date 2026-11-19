@@ -1,0 +1,225 @@
+// Port of KiCad 10.0.8 eeschema/files-io.cpp (SCH_EDIT_FRAME::importFile) and eeschema/sch_footprint_field_reconciler.cpp
+// for the schematic loaders of Eagle, CADSTAR and PADS, as a save leaves the result on disk.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use crate::import::cadstar::sch_load as cadstar_load;
+use crate::import::common::wx_log::WxLog;
+use crate::import::eagle::sch_io_eagle;
+use crate::import::pads::sch_load as pads_load;
+use crate::library::LibraryManager;
+use crate::project::library_table::LibraryTableType;
+use crate::project::project_file::ProjectFile;
+use crate::sch::field::FieldId;
+use crate::sch::hierarchy::Schematic;
+use crate::sch::screen::SchItem;
+use crate::sch::{SymbolLib, write_screen, write_symbol_lib};
+
+use super::commit::Commit;
+use super::design::{Design, DocId};
+use super::project_import::{kicad_row, project_table, refused, write};
+use super::{CommandError, sch_wire};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum SchematicFormat {
+    Eagle,
+    Cadstar,
+    Pads,
+}
+
+impl SchematicFormat {
+    pub(super) fn parse(name: &str) -> Option<SchematicFormat> {
+        match name {
+            "eagle" => Some(SchematicFormat::Eagle),
+            "cadstar" => Some(SchematicFormat::Cadstar),
+            "pads" => Some(SchematicFormat::Pads),
+            _ => None,
+        }
+    }
+}
+
+/// What a plugin's `LoadSchematicFile` leaves besides the pages.
+struct Loaded {
+    schematic: Schematic,
+    sheet_names: Vec<String>,
+    library: Option<(String, SymbolLib)>,
+    text_variables: Vec<(String, String)>,
+    bus_aliases: Vec<(String, Vec<String>)>,
+    subpart_id_separator: Option<char>,
+}
+
+fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, log: &mut WxLog) -> Result<Loaded, String> {
+    match format {
+        SchematicFormat::Eagle => {
+            let imported = sch_io_eagle::load_schematic_file(input, dir, project_name, log).map_err(|error| error.to_string())?;
+            Ok(Loaded {
+                schematic: imported.schematic,
+                sheet_names: imported.sheet_names,
+                library: Some((imported.library_name, imported.library)),
+                text_variables: Vec::new(),
+                bus_aliases: Vec::new(),
+                subpart_id_separator: None,
+            })
+        }
+        SchematicFormat::Cadstar => {
+            let imported = cadstar_load::load_schematic_file(input, dir, project_name, log).map_err(|error| error.to_string())?;
+            Ok(Loaded {
+                sheet_names: vec![String::new()],
+                schematic: imported.schematic,
+                library: Some((imported.library_name, imported.library)),
+                text_variables: imported.text_vars.into_iter().collect(),
+                bus_aliases: imported.bus_aliases.into_iter().collect(),
+                subpart_id_separator: None,
+            })
+        }
+        SchematicFormat::Pads => {
+            let imported = pads_load::load_schematic_file(input, dir, project_name, log)?;
+            Ok(Loaded {
+                sheet_names: vec![String::new()],
+                schematic: imported.schematic,
+                library: None,
+                text_variables: Vec::new(),
+                bus_aliases: Vec::new(),
+                subpart_id_separator: imported.subpart_id_separator,
+            })
+        }
+    }
+}
+
+/// `SCH_FOOTPRINT_FIELD_RECONCILER::Reconcile` with no source libraries: a footprint assignment with a name moves to the
+/// cache library. Returns the number of assignments that moved.
+fn relink_footprint_fields(schematic: &mut Schematic, cache: &str) -> usize {
+    let mut relinked = 0;
+    for loaded in &mut schematic.screens {
+        for item in &mut loaded.screen.items {
+            let SchItem::Symbol(symbol) = item else { continue };
+            let field = symbol.field_mut(FieldId::Footprint);
+            if field.text.text.is_empty() {
+                continue;
+            }
+            let Ok(mut id) = crate::sch::common::LibId::parse(&field.text.text) else { continue };
+            if id.item_name.is_empty() {
+                continue;
+            }
+            id.lib_nickname = cache.to_string();
+            let text = id.format();
+            field.set_text(&text);
+            relinked += 1;
+        }
+    }
+    relinked
+}
+
+/// `RecalculateConnections( nullptr, GLOBAL_CLEANUP )`: the cleanup of every screen of the hierarchy.
+fn clean_up_hierarchy(schematic: Schematic, dir: &Path) -> Result<Schematic, CommandError> {
+    let screens: BTreeSet<usize> = schematic.hierarchy.iter().map(|path| path.screen).collect();
+    let mut design = Design::new(dir.to_path_buf(), Some(schematic), None, LibraryManager::for_directory(Some(dir)));
+    let mut commit = Commit::new(&mut design, None);
+    for screen in screens {
+        if let Err(error) = sch_wire::clean_up(&mut commit, DocId::Screen(screen)) {
+            commit.revert();
+            return Err(error);
+        }
+    }
+    commit.finish();
+    Ok(design.schematic.take().expect("the design holds the schematic that it was made with"))
+}
+
+pub(super) struct SchematicResult {
+    pub files: Vec<PathBuf>,
+    pub library_file: Option<PathBuf>,
+    pub relinked: usize,
+    pub log: Vec<String>,
+}
+
+/// The schematic editor's `importFile` and the plugin's project library, written as a save leaves them: the pages, the
+/// symbol library and its table row, and the project's top-level sheet list, text variables, bus aliases and subpart
+/// separator. An empty `cache` is an import from the schematic editor, which has no footprint cache to point to.
+pub(super) fn import_schematic(
+    format: SchematicFormat,
+    input: &Path,
+    project_file: &Path,
+    project_name: &str,
+    cache: &str,
+) -> Result<SchematicResult, CommandError> {
+    let dir = project_file.parent().unwrap_or(Path::new(""));
+    let mut log = WxLog::default();
+    let imported = load(format, input, dir, project_name, &mut log)
+        .map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", input.display())))?;
+    let mut schematic = imported.schematic;
+    let relinked = if cache.is_empty() { 0 } else { relink_footprint_fields(&mut schematic, cache) };
+    let top = schematic.top_levels[0].screen;
+    schematic.screens[top].file = dir.join(format!("{project_name}.kicad_sch"));
+    let schematic = clean_up_hierarchy(schematic, dir)?;
+
+    let library_file = match &imported.library {
+        Some((name, library)) => {
+            let file = dir.join(format!("{name}.kicad_sym"));
+            write(&file, &write_symbol_lib(library))?;
+            let (table_file, mut table) = project_table(dir, LibraryTableType::Symbol)?;
+            if table.row(name).is_none() {
+                table.rows.push(kicad_row(name, &format!("{name}.kicad_sym"), ""));
+            }
+            write(&table_file, &table.write())?;
+            Some(file)
+        }
+        None => None,
+    };
+
+    let mut files = Vec::new();
+    for (index, loaded) in schematic.screens.iter().enumerate() {
+        write(&loaded.file, &write_screen(&loaded.screen, &schematic.save_context(index)))?;
+        files.push(loaded.file.clone());
+    }
+    let top_levels: Vec<Value> = schematic
+        .top_levels
+        .iter()
+        .zip(&imported.sheet_names)
+        .map(|(top, name)| {
+            let file = schematic.screens[top.screen].file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            json!({ "filename": file, "name": name, "uuid": top.uuid.to_string() })
+        })
+        .collect();
+    let mut project = ProjectFile::parse(&fs::read_to_string(project_file).map_err(refused)?).map_err(refused)?;
+    project.set("schematic.top_level_sheets", Value::Array(top_levels));
+    if !imported.text_variables.is_empty() {
+        let mut variables = project.text_variables();
+        variables.extend(imported.text_variables);
+        project.set_text_variables(&variables);
+    }
+    if !imported.bus_aliases.is_empty() {
+        let mut aliases = project.bus_aliases();
+        aliases.extend(imported.bus_aliases);
+        project.set("schematic.bus_aliases", json!(aliases));
+    }
+    if let Some(separator) = imported.subpart_id_separator {
+        project.set("schematic.subpart_id_separator", json!(u32::from(separator)));
+    }
+    write(project_file, &project.write())?;
+    Ok(SchematicResult { files, library_file, relinked, log: log.lines })
+}
+
+/// `project.import_schematic`: `SCH_EDIT_FRAME::importFile` into the open project. The schematic of the project is
+/// replaced by the loaded one: the root page takes `<project>.kicad_sch`, and the project's top-level sheet list is
+/// the loaded one. KiCad's save leaves other pages of the old schematic on disk, and so does this command.
+pub(super) fn import_into_project(format: SchematicFormat, input: &Path, project_file: &Path) -> Result<Value, CommandError> {
+    if !input.is_file() {
+        return Err(CommandError::Refused(format!("No loader can read the specified file: '{}'.", input.display())));
+    }
+    if !project_file.is_file() {
+        return Err(CommandError::Refused(format!("The project '{}' does not exist.", project_file.display())));
+    }
+    let project_name = project_file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let result = import_schematic(format, input, project_file, &project_name, "")?;
+    Ok(json!({
+        "project": project_file,
+        "schematics": result.files,
+        "symbol_library": result.library_file,
+        "log": result.log,
+        "log_text": result.log.join("\n"),
+    }))
+}

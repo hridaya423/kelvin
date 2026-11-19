@@ -23,7 +23,7 @@ const LIBRARY_NAME: &str = "pads_import";
 
 /// The files whose import has a symbol with a backslash in its name. `LIB_ID` refuses that character, so KiCad's loader
 /// cannot read the page that its own importer writes: Kelvin and KiCad must both refuse it, with the same two messages.
-const KICAD_REFUSES_ITS_OUTPUT: &[&str] = &["issue23420_codepage_schematic.txt"];
+pub const KICAD_REFUSES_ITS_OUTPUT: &[&str] = &["issue23420_codepage_schematic.txt"];
 
 fn work_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("import-pads-sch")

@@ -29,6 +29,7 @@ mod fab;
 mod fab_export;
 mod import_cadstar_sch;
 mod import_pads_sch;
+mod import_project_sch;
 mod import_eagle;
 mod import_eagle_project;
 mod import_easyeda;
@@ -146,6 +147,7 @@ fn main() -> ExitCode {
         ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),
         ["import-cadstar", rest @ ..] => import_cadstar_sch::run(rest),
         ["import-pads", rest @ ..] => import_pads_sch::run(rest),
+        ["import-project-sch", rest @ ..] => import_project_sch::run(rest),
         ["import-altium", rest @ ..] => import_altium_sch::run(rest),
         ["import-eagle", rest @ ..] => import_eagle::run(rest),
         ["import-easyeda", rest @ ..] => import_easyeda::run(rest),

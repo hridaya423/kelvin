@@ -1,0 +1,180 @@
+// The project gate of the CADSTAR and PADS schematic imports (`project.import`) and of the import into an open project
+// (`project.import_schematic`). `kicad-cli` imports no such project, so the gate checks the result in itself: each page
+// re-saves byte-identical through `kicad-cli sch upgrade --force`, the project lists its top-level sheets, Kelvin opens
+// it without a load error, and the import into a project made by `project.new` writes the same number of pages and the
+// same log.
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use kelvin_engine::core::project::project_op;
+use kelvin_engine::core::Engine;
+use kelvin_engine::import::pads::common::{detect_pads_file_type, PadsFileKind};
+use serde_json::{json, Value};
+
+use crate::import_cadstar_sch::EXPECTED_ERRORS;
+use crate::import_eagle::{kicad_resave, safe_name};
+use crate::import_pads_sch::KICAD_REFUSES_ITS_OUTPUT;
+
+fn root(name: &str) -> PathBuf {
+    PathBuf::from(env::var(name).unwrap_or_else(|_| panic!("{name} is set in .cargo/config.toml")))
+}
+
+fn corpus() -> Vec<(&'static str, PathBuf)> {
+    let reference = root("KELVIN_REF");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import");
+    let mut files = Vec::new();
+    for (format, dir, pads) in [
+        ("cadstar", reference.join("kicad/qa/data/eeschema/io/cadstar"), false),
+        ("cadstar", fixtures.join("cadstar"), false),
+        ("pads", reference.join("kicad/qa/data/eeschema/plugins/pads"), true),
+        ("pads", fixtures.join("padslogic"), true),
+    ] {
+        for path in fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()) {
+            let extension = path.extension().map(|ext| ext.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let wanted = if pads {
+                ["asc", "txt"].contains(&extension.as_str()) && detect_pads_file_type(&path) == PadsFileKind::SchematicAscii
+            } else {
+                extension == "csa"
+            };
+            if wanted {
+                files.push((format, path));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+fn read_text(path: &Path) -> String {
+    fs::read_to_string(path).unwrap_or_default()
+}
+
+/// The PADS loader gives the units of one part the same identifier, and the readers renumber the second on every read, so
+/// KiCad's re-save of such a page differs (`import-pads sch` explains this).
+fn has_shared_identifiers(text: &str) -> bool {
+    let mut seen = std::collections::BTreeSet::new();
+    text.lines().filter(|line| line.trim_start().starts_with("(uuid \"")).any(|line| !seen.insert(line.trim().to_string()))
+}
+
+fn lines(value: &Value) -> Vec<&str> {
+    value.as_array().into_iter().flatten().filter_map(Value::as_str).collect()
+}
+
+pub fn run(args: &[&str]) -> ExitCode {
+    let filter = match args {
+        [] => None,
+        [filter] => Some(*filter),
+        _ => {
+            eprintln!("usage: cargo xtask import-project-sch [filter]");
+            return ExitCode::FAILURE;
+        }
+    };
+    let work = root("KELVIN_ORACLE").join("import-project-sch");
+    let (mut passed, mut refused, mut failed) = (0, 0, 0);
+    for (format, input) in corpus() {
+        let name = input.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        if filter.is_some_and(|f| !name.contains(f)) {
+            continue;
+        }
+        let private = work.join(safe_name(&format!("{format}-{name}")));
+        let _ = fs::remove_dir_all(&private);
+        let project_file = private.join("imported").join("project.kicad_pro");
+        let args = json!({ "format": format, "input": input, "path": project_file, "create_folder": false });
+        let result = match project_op("project.import", &args) {
+            Ok(result) => result,
+            Err(error) => {
+                if EXPECTED_ERRORS.iter().any(|(file, _)| *file == name) {
+                    refused += 1;
+                    println!("{name}: refused as KiCad's loader refuses it: {error}");
+                } else {
+                    failed += 1;
+                    println!("{name}: FAIL: the import fails: {error}");
+                }
+                continue;
+            }
+        };
+        let mut problems = Vec::new();
+        let mut shared = 0;
+        let refuses_own_page = KICAD_REFUSES_ITS_OUTPUT.contains(&name.as_str());
+        let pages: Vec<PathBuf> = lines(&result["schematics"]).into_iter().map(PathBuf::from).collect();
+        if !refuses_own_page {
+            let resave = private.join("kicad-resave");
+            for (index, page) in pages.iter().enumerate() {
+                let page_name = page.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+                let text = read_text(page);
+                if has_shared_identifiers(&text) {
+                    shared += 1;
+                    continue;
+                }
+                let expected: String = text.lines().filter(|line| *line != "\t(embedded_fonts no)").map(|line| format!("{line}\n")).collect();
+                let dir = resave.join(format!("sch-{index}"));
+                fs::create_dir_all(&dir).expect("create a private directory");
+                fs::write(dir.join("project.kicad_pro"), "{}\n").expect("write the project file");
+                problems.extend(kicad_resave("sch", &dir, &page_name, &text, &expected));
+            }
+        }
+        if let Some(library) = result["symbol_library"].as_str() {
+            let text = read_text(Path::new(library));
+            let file = Path::new(library).file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+            problems.extend(kicad_resave("sym", &private.join("kicad-resave").join("sym"), &file, &text, &text));
+        }
+        if !read_text(&project_file).contains("top_level_sheets") {
+            problems.push("the project file has no top_level_sheets".to_string());
+        }
+        match Engine::open(&project_file) {
+            Ok(engine) => problems.extend(engine.load_errors().into_iter().filter(|_| !refuses_own_page).map(|error| format!("Kelvin opens the project with an error: {error}"))),
+            Err(error) => problems.push(format!("Kelvin cannot open the project: {error}")),
+        }
+        if result["log_text"].as_str() != Some(lines(&result["log"]).join("\n").as_str()) {
+            problems.push("log_text is not the log lines joined".to_string());
+        }
+
+        let open = private.join("open").join("open.kicad_pro");
+        match project_op("project.new", &json!({ "path": open, "create_folder": false })) {
+            Err(error) => problems.push(format!("project.new fails: {error}")),
+            Ok(_) => match project_op("project.import_schematic", &json!({ "project": open, "format": format, "input": input })) {
+                Err(error) => problems.push(format!("project.import_schematic fails: {error}")),
+                Ok(into) => {
+                    if lines(&into["schematics"]).len() != pages.len() || lines(&into["log"]).len() != lines(&result["log"]).len() {
+                        problems.push(format!(
+                            "the import into the project writes {} pages and {} log lines, the project import {} and {}",
+                            lines(&into["schematics"]).len(),
+                            lines(&into["log"]).len(),
+                            pages.len(),
+                            lines(&result["log"]).len()
+                        ));
+                    }
+                    match Engine::open(&open) {
+                        Ok(engine) => problems.extend(engine.load_errors().into_iter().filter(|_| !refuses_own_page).map(|error| format!("Kelvin opens the open project with an error: {error}"))),
+                        Err(error) => problems.push(format!("Kelvin cannot open the open project: {error}")),
+                    }
+                    let first = into["schematics"][0].as_str().unwrap_or_default();
+                    if Path::new(first).file_name().and_then(|n| n.to_str()) != Some("open.kicad_sch") {
+                        problems.push(format!("the root page is {first}, not open.kicad_sch"));
+                    }
+                }
+            },
+        }
+
+        if problems.is_empty() {
+            passed += 1;
+            println!(
+                "{name}: pass; pages {}, library {}, log lines {}, pages with shared identifiers {shared}",
+                pages.len(),
+                result["symbol_library"].as_str().is_some(),
+                lines(&result["log"]).len()
+            );
+        } else {
+            failed += 1;
+            println!("{name}: FAIL");
+            for problem in problems {
+                println!("  {problem}");
+            }
+        }
+    }
+    println!("import-project-sch: {passed} pass, {refused} refused as KiCad refuses, {failed} failed");
+    if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}

@@ -53,6 +53,7 @@ mod route_steps;
 pub mod pcb_transform;
 pub mod project;
 mod project_import;
+mod project_import_sch;
 mod project_pcm;
 pub mod queries;
 pub mod sch_align;

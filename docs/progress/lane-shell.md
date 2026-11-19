@@ -44,6 +44,8 @@ On `8d8cd46d` (setup-panels slice 3: Field Name Templates, Pin Conflicts Map, Bu
 
 On `728124bc` (project-manager slice 2; `dev-next` `8ec3e9ef` already merged): 1,401 passed, 1 failed, 2 ignored. The failure is `geom::tests::test_poly_triangulation::performance_regression`, a timing test (time ratio 150 at size 100 under the load of other streams); it passes alone on the same head.
 
+On `9bc51726` (`dev-next` `72dbd027` merged in `865e8274`; dialogs-pcb slice 1): 1,479 passed, 0 failed, 2 ignored (engine 1,313 lib and 100 integration, app 48, render 2, cli 16).
+
 ## Next three steps
 
 1. After the orchestrator's "continue": report dialogs-pcb slice 1 (built, tested and judged on the merged head), then dialogs-sch slice 1.

@@ -34,3 +34,13 @@ Snapshots in `D:/kelvin/snaps/board/`, all judged by eye (2026-11-19):
 - The preview draws in the colour of the active layer at 0.8 opacity, as the router's preview does.
 - Not read yet: `editing.pcb_angle_snap_mode` (the app treats it as direct, KiCad's default) and the clamp of far points (`getClampedCoords`).
 - Open in this slice: Draw Bezier, Polygons (graphic), Text and Text Box, Vias, Zones, Rule Areas, Dimensions, Place Point, the footprint editor's own drawing (its commands are `footprint_item.*`), the right-click menu of the tool, the properties dialog during a draw (`E`).
+
+## design-slop audit (audit mode, 2026-11-19)
+
+Checked on the `draw-*` snapshots and the live sheet. The surface is a dense desktop tool with no marketing parts, so the checks were: invented decoration, a card where a plain label does, colour outside the theme, state that the picture hides.
+
+- No gradient, glow, blob, icon card, pill or emoji. The only new surface is the readout card, which is the ruler's card (same surface, same mono type, same placement rule away from the origin).
+- Colour: the shape takes the layer colour, the guides take the theme's accent at 0.6, the halo takes the theme's ground. No colour literal.
+- State: tool, layer, width and the next click are in the strip; the shape and the numbers are at the cursor. Nothing hides the state.
+- Faults found and corrected: preview lost over same-colour copper (halo); empty glyph box for theta (label words).
+- Faults left, with the reason: the strip line is long (about 90 characters with the layer and the hint) and was judged only at 1440 px; at a narrow window it may meet the keymap name. A narrow-window snapshot is open. The first point of a line has no marker of its own until the rubber band leaves it; KiCad shows none either.

@@ -31,8 +31,9 @@ pub fn double_to_string(number: f64) -> String {
     format!("{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum IbisCorner {
+    #[default]
     Typ = 0,
     Min = 1,
     Max = 2,

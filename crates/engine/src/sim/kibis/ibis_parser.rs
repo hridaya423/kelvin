@@ -19,7 +19,7 @@ pub fn compare_ibis_word(a: &str, b: &str) -> bool {
 
 /// `std::stod`: the number that `strtod` reads at the start of `text` and the bytes it used; `None` where `stod`
 /// throws (nothing read, or out of range).
-fn stod(text: &str) -> Option<(f64, usize)> {
+pub(super) fn stod(text: &str) -> Option<(f64, usize)> {
     let bytes = text.as_bytes();
     let start = bytes.iter().take_while(|&&b| is_space(b)).count();
     let mut at = start;

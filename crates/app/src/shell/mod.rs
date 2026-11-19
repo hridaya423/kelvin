@@ -1355,6 +1355,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("inspect-text-edit", |s| inspector::scene(s, "text", true)),
     ("inspect-symbol", |s| inspector::scene(s, "symbol", false)),
     ("inspect-symbol-edit", |s| inspector::scene(s, "symbol", true)),
+    ("inspect-symbol-field", |s| inspector::scene(s, "symbol-field", true)),
     ("inspect-label", |s| inspector::scene(s, "label", false)),
     ("inspect-label-edit", |s| inspector::scene(s, "label", true)),
     ("inspect-sheet", |s| inspector::scene(s, "sheet", false)),

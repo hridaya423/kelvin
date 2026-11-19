@@ -1,5 +1,6 @@
 //! `cargo xtask import-compare <format> [filter]`: imports every corpus file that the format's plugins read, with
-//! kicad-cli and with Kelvin, and compares the results. A board goes through `pcb import`: the comparison covers the
+//! kicad-cli and with Kelvin, and compares the results. The hand-written inputs in `xtask/fixtures/import` join the
+//! corpus, for code that no corpus file reaches. A board goes through `pcb import`: the comparison covers the
 //! saved board, the JSON report, the console output, the exit code, and the design rules file that an import may write
 //! next to its input. A footprint library goes through `fp upgrade --output <dir>.pretty`: the comparison covers the
 //! console output, the exit code, and every footprint file of the new library. A symbol library goes through
@@ -92,7 +93,12 @@ pub fn compare(args: &[&str]) -> ExitCode {
         .collect();
     let (mut equal, mut failed, mut crashed_cases) = (0, Vec::new(), Vec::new());
     for (path, kind) in &cases {
-        let mut relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root").as_os_str().to_owned();
+        let mut relative = path
+            .strip_prefix(&ref_root)
+            .or_else(|_| path.strip_prefix(env!("CARGO_MANIFEST_DIR")))
+            .expect("corpus files are under the reference root or the fixtures")
+            .as_os_str()
+            .to_owned();
         match kind {
             Kind::Board => {}
             Kind::Library => relative.push(".fp"),
@@ -144,7 +150,7 @@ fn slug(name: &str) -> String {
 
 fn corpus_files(ref_root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    let mut pending = vec![ref_root.join("demos"), ref_root.join("qa/data")];
+    let mut pending = vec![ref_root.join("demos"), ref_root.join("qa/data"), Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import")];
     while let Some(dir) = pending.pop() {
         for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten() {
             let path = entry.path();

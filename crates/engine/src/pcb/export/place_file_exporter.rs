@@ -203,14 +203,13 @@ impl<'a> PlaceFileExporter<'a> {
             buffer.push('\n');
             let _ = writeln!(
                 buffer,
-                "{}  {}  {}  {:>9.9}  {:>9.9}  {:>8.8}  {}",
+                "{}  {}  {}  {:>9.9}  {:>9.9}  {:>8.8}  Side",
                 left("# Ref", len_ref_text),
                 left("Val", len_val_text),
                 left("Package", len_pkg_text),
                 "PosX",
                 "PosY",
-                "Rot",
-                "Side"
+                "Rot"
             );
             for item in &list {
                 let mut pos = item.footprint.pos - self.place_offset;

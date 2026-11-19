@@ -147,18 +147,17 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1, after the plot-2 slice report of 2026-11-19 (label text box cache, corrected plot oracle; head `f9133d18` for
-the code). `dev-next` is `8ec3e9ef`, merged.
+Round 1. Reported on 2026-11-19: the plot-2 slice (text box cache, plot oracle inputs) and the font-hinting slice
+(gates on the merged head, `0d167fa1`). Since then: the footprint report and the `.cmp` file (`bba61058`, unit tests;
+rows in `02-actions-pcb.md` and `08-formats.md`). `dev-next` is `8ec3e9ef`, merged.
 
 ## Next three steps
 
-1. font-hinting: `render-cache-compare` (`cargo xtask render-cache-compare`) on the release build of the head and the
-   `font_oracle` test; record in `font-hinting.md`; report the slice with its parity rows (`13-core.md`).
-2. plot-2 tree order: measure the lead in `plot.md` (a symbol re-insert takes the non-reference field boxes from the
+1. plot-2 tree order: measure the lead in `plot.md` (a symbol re-insert takes the non-reference field boxes from the
    `EDA_TEXT::GetTextBox` cache) on `issue19646` `RESOLVER` with `cargo xtask plot-order`.
-3. fab-export: port the footprint report (`GenFootprintsReport`) and the `.cmp` file
-   (`export_footprint_associations.cpp`), each with a gate against a GUI-free source of truth or a unit test from
-   KiCad's QA, and set their parity rows.
+2. fab-export: report the slice (footprint report and `.cmp`) with the next merge of `dev-next` and the tests; run
+   `fab-export-compare pos` once on the next release build (the `Side` header literal moved into the format string).
+3. cli-jobs: the interf_u PNG bytes (libpng filter choice and zlib deflate), or record why they stay open.
 
 ## Last report
 

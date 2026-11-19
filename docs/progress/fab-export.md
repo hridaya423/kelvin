@@ -297,3 +297,7 @@ drill` 23 and 0 (`docs/progress/cli-jobs.md`).
   `qa/data/pcbnew/issue2528.kicad_pcb` (five resistors in four groups and a transistor), with the expected text
   written from KiCad's code.
 - Not connected: the action `pcbnew.EditorControl.generateBOM` and its file dialog (app).
+- Gate after these ports, on the release build of `6f26eeac` (`compare-lane.sh`, tag `o6`, log
+  `D:/kelvin/fab-export/compare-o6-pos.log`): `pos` 269 equal, 0 different, 0 KiCad failed (the `Side` header literal
+  moved into the format string). `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on
+  `6f26eeac`: 1,331 passed, 0 failed, 2 ignored.

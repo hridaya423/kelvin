@@ -57,6 +57,9 @@ fn trace_tuning_paths() {
                         for i in 0..line.line.point_count() {
                             eprintln!("pt {:?}", line.line.cpoint(i));
                         }
+                        for arc in line.line.carcs() {
+                            eprintln!("arc {:?} {:?} {:?} centre {:?} radius {} length {}", arc.p0(), arc.arc_mid(), arc.p1(), arc.center(), arc.radius(), arc.length());
+                        }
                     }
                 }
                 None => eprintln!("item kind {} at {:?} layers {:?}", item.kind(), item.anchor(0), item.layers()),

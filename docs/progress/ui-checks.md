@@ -52,3 +52,15 @@ Evidence (2026-11-19 17:20): `cargo test -j 4 --release -p kelvin-app` after the
 
 The saved report is `DrcInput::report` and `erc_report_file`, the code behind `drc.report` and `erc.report`; the `cli-jobs-compare` gate compares that code with `kicad-cli` (see lane-checks.md for its numbers).
 
+
+## Slice 2b: triage (2026-11-19 18:40)
+
+Orchestrator review of the slice 2 snapshots (`s11-checks-menu.png`, `s11-checks-detail.png`): the menu scene opened at the top left over the Layers panel; two menu labels were cut off; the rows of one rule differ only by the reference at the right.
+
+Who, how often, shortest path. The user is an engineer who has just run ERC or DRC and must decide, marker by marker, what to fix, what to exclude, and which test to loosen. A run lists 40 to 1,000 markers of one to ten rules; the same rule fills most of the list. The task repeats at every design session and at every release check. The shortest path is the keyboard loop: F8 to the next marker (the canvas travels to it), read one line that says what is different about this marker, then act on it (the buttons of the detail, or the menu) and press F8 again. The pointer path is a click on a row, and a right-click for the menu. KiCad's dialog is a flat tree of rows that all read the same; it is the list of functions, not the model.
+
+Decisions:
+
+- Rows: the reference (`C2`, `R14`) leads, in the strong weight, because it is what the user scans for; the muted text after it is the part of the message that the other markers of the rule do not share. The cut keeps the word before the first difference and shows an ellipsis (`…library 'Capacitor_THT'`, `actual 0.2296 mm)`). A rule that has a run of two or more markers gets a header row with its title and the count. A single marker of a rule shows the rule title as its text, with no header. The order of the markers stays KiCad's, so F8 and Shift+F8 walk the list in the order that the dialog uses; a header never breaks that order.
+- The menu takes the width of its longest label, 280 to 440 points. Labels are shorter than KiCad's: `Make ‘rule’ an error`, `Ignore ‘rule’`, `Exclude every ‘rule’ violation`. The full rule title stays in the detail of the marker.
+- The menu opens at the pointer (a right-click) or at the bottom left of the focused row (the Menu key or Shift+F10, which Rune routes to the row's secondary press). Marker rows are focusable for this. The snapshot scene opens the menu at the first row, as the pointer would.

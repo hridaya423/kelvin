@@ -76,6 +76,8 @@ struct ToolState {
     start_with_via: bool,
     route_layer_top: PcbLayerId,
     route_layer_bottom: PcbLayerId,
+    /// `TOOL_BASE::highlightNets`: the nets that the editor highlights while the tool routes or drags.
+    highlight: Vec<NetHandle>,
 }
 
 /// The interactive router of one board: KiCad's `ROUTER_TOOL` with its `PNS_KICAD_IFACE` and `ROUTER`, over a copy
@@ -114,6 +116,7 @@ impl RouterTool {
             start_with_via: false,
             route_layer_top: F_CU,
             route_layer_bottom: B_CU,
+            highlight: Vec::new(),
         };
         Ok(RouterTool { base, state })
     }
@@ -130,6 +133,12 @@ impl RouterTool {
     /// `ROUTER::SetMode` for single tracks with the routing mode (`ChangeRouterMode`).
     pub fn set_mode(&mut self, mode: PnsMode) {
         self.with(|_, router, _| router.settings_mut().set_mode(mode));
+    }
+
+    /// The board net codes that the editor highlights now (`highlightNets`): the net of the item a route or drag
+    /// started on, until it ends.
+    pub fn highlight(&self) -> Vec<i32> {
+        self.state.highlight.iter().map(|net| net_code(*net)).collect()
     }
 
     /// The board editor's size choice, to keep for the next tool.
@@ -227,6 +236,7 @@ impl RouterTool {
                 state.start_item = None;
                 return Err(RouteFailure::new(router.failure_reason(), start));
             }
+            state.highlight = closest.map(|id| router.get_world().item(id).net()).filter(|net| !net.is_null()).into_iter().collect();
             router.move_to(start, None);
             Ok(())
         })
@@ -351,6 +361,7 @@ impl RouterTool {
             router.stop_routing();
             state.start_item = None;
             state.end_item = None;
+            state.highlight.clear();
             state.active_layer = state.original_active_layer;
         });
     }
@@ -477,6 +488,7 @@ impl RouterTool {
             router.stop_routing();
             state.start_item = None;
             state.end_item = None;
+            state.highlight.clear();
             state.active_layer = state.original_active_layer;
         });
     }
@@ -552,9 +564,14 @@ fn prepare_interactive(iface: &KicadIface<'_>, router: &mut Router<'_>, state: &
     );
     router.update_sizes(&sizes);
 
+    if let Some(net) = state.start_item.map(|id| router.get_world().item(id).net()).filter(|net| !net.is_null()) {
+        state.highlight = vec![net];
+    }
+
     if !router.start_routing(state.start_snap, state.start_item, pns_layer) {
         let failure = RouteFailure::new(router.failure_reason(), state.start_snap);
         state.active_layer = state.original_active_layer;
+        state.highlight.clear();
         return Err(failure);
     }
     state.end_item = None;

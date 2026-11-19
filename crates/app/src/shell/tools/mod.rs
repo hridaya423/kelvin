@@ -5,6 +5,7 @@
 
 mod board;
 mod clarify;
+mod draw;
 mod edit;
 mod filter;
 mod grid;
@@ -83,6 +84,7 @@ pub enum Active {
     Measure(measure::Measure),
     Move(edit::Move),
     Route(route::Route),
+    Draw(draw::Draw),
 }
 
 #[derive(Default)]
@@ -137,6 +139,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::Measure(_)) => measure::primary(s, d, tx.mods()),
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
+        Some(Active::Draw(_)) => draw::primary(s, d, tx.mods()),
         None => select::primary(s, d, tx),
     }
 }
@@ -160,6 +163,7 @@ pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Measure(_)) => measure::moved(s, point, tx.mods()),
         Some(Active::Move(_)) => edit::moved(s, point, tx.mods()),
         Some(Active::Route(_)) => route::moved(s, point, tx.mods()),
+        Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         None => select::moved(s, point),
     };
     if !changed {
@@ -179,6 +183,7 @@ pub fn cancel(s: &mut State) {
         Some(Active::Measure(m)) if m.measuring() => m.cancel(),
         Some(Active::Move(_)) => edit::cancel(s),
         Some(Active::Route(_)) => route::cancel(s),
+        Some(Active::Draw(_)) => draw::cancel(s),
         Some(_) => s.tools.active = None,
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
         None if s.sheets.as_ref().is_some_and(|x| x.entered.is_some()) => s.leave_group(false),
@@ -234,18 +239,30 @@ pub fn selection_tool(s: &mut State) {
     s.tools.active = None;
 }
 
-/// The scenes of the routing tool: the board with the router in `mode` ("shove", "highlight" or "walkaround"), and with
-/// `pushed` the tool as a menu pushes it, waiting for the first click.
-pub fn route_scene(s: &mut State, mode: &str, pushed: bool) {
-    s.ui.view = View::Board;
-    s.tools.router_mode = match mode {
-        "shove" => route::Mode::Shove,
-        "highlight" => route::Mode::MarkObstacles,
-        _ => route::Mode::Walkaround,
+/// The scenes of the routing tool.
+pub fn route_scene(s: &mut State, kind: &str) {
+    route::scene(s, kind);
+}
+
+/// The scenes of the drawing tools.
+pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
+    let kind = match kind {
+        "line" => draw::Kind::Line,
+        "rectangle" => draw::Kind::Rectangle,
+        "circle" => draw::Kind::Circle,
+        _ => draw::Kind::Arc,
     };
-    if pushed {
-        s.tools.active = Some(Active::Route(route::Route::default()));
-    }
+    draw::scene(s, kind, state);
+}
+
+/// The actions of the drawing tools, which take the keys of the routing tool while one of them is the tool.
+pub fn draw_action(s: &mut State, a: Action) -> bool {
+    draw::action(s, a)
+}
+
+/// Whether a drawing tool is the active tool.
+pub fn drawing_tool(s: &State) -> bool {
+    matches!(s.tools.active, Some(Active::Draw(_)))
 }
 
 /// Whether a route is in progress.
@@ -304,6 +321,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Measure(m)) => measure::overlay(s, m),
         Some(Active::Move(m)) => edit::overlay(s, m),
         Some(Active::Route(r)) => route::overlay(s, r),
+        Some(Active::Draw(d)) => draw::overlay(s, d),
         None => select::overlay(s),
     }
 }
@@ -322,11 +340,16 @@ pub fn layer(s: &State) -> Vec<El> {
 
 /// The tool name in the status strip, as `PushTool` shows the action's friendly name.
 pub fn status(s: &State) -> Option<String> {
+    if let Some(Active::Draw(d)) = &s.tools.active {
+        return Some(draw::status(s, d));
+    }
     let action = match &s.tools.active {
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::Move(_)) => Action::Move,
+        Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,
         Some(Active::Route(_)) => Action::RouteSingleTrack,
+        Some(Active::Draw(_)) => return None,
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
     };
     let name = s.keymap.binding(action).name.clone();

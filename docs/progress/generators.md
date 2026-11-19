@@ -69,13 +69,14 @@ Done (tests pass on `0295aa5b`):
 
 ## Slice 6: creation of a tuning pattern
 
-Done (the generator tests, 6 of 6, pass on `3103b514`; the full run on `0295aa5b` passed all others):
+Done (the generator tests, 8 of 8, pass on `af36b189`; the full run on `0295aa5b` passed all others):
 
 - `router/pcb_tuning_pattern/` is a directory now: `mod.rs` (the former file), `create.rs`, and `tests.rs` (the module's tests, which reach its private items).
 - `create.rs`: `CreateNew` and the constructor (the mode's meander defaults of the board design settings: the project's `board.design_settings.tuning_pattern_settings` entry as `read_settings` reads it, from `MEANDER_SETTINGS()`; without the entry, a spacing of 0.6 mm, 1 mm for a pair), `initBaseLine`, `initBaseLines` (the coupled line in both pair modes, on `DpCoupledNet`), the `m_updateSideFromEnd` branch of `EditStart`, and `place`, the clicks of `DRAWING_TOOL::PlaceTuningPattern`.
 - `mod.rs`: `EditStart` makes the base lines when they are not valid, then runs the side branch. `Update` makes them when they are not valid, else resets the lines to them, and returns false without a base line (`wxCHECK`). `regenerate` no longer refuses a pattern without valid base lines.
 - `core/pcb_generators.rs`: the command `board.place_tuning_pattern` (`track`, `at`, `to`, `mode`; kicad_actions `TuneSingleTrack`, `TuneDiffPair`, `TuneDiffPairSkew`). A member track of a generator is refused with KiCad's message. The rebuild, the move, the point editor, the delete and the placement share `stage_changes` and `tuning_entry`.
 - Test: `placing_a_tuning_pattern_where_one_was_deleted_rebuilds_it` (issue17971). A track inside the pattern is refused. After the delete, a diff-pair pattern from the old origin to a cursor 0.5 mm right of the old end must give the old ends, base lines, side (left), width, gap and length (28,929,494 nm), and the same tracks as a rebuild of the old pattern. Its status is tuned where the rebuild's is too short: a new pattern's target band runs from 0 to unconstrained (`SetTargetLength( LENGTH_UNCONSTRAINED )`), and the KiCad 8 file's from 999,999.9 to 1,000,000.1 mm. Undo restores the board.
+- Tests `a_placed_single_track_pattern_regenerates_to_the_same_tracks` (`tuning_generators_load_save`, mode `single`) and `a_placed_skew_pattern_regenerates_to_the_same_tracks` (`drc_skew` pattern `4f688789`, mode `diff_pair_skew`, among two other patterns). After the delete, a pattern placed from the old origin to a cursor 0.5 mm beside the old end, on the side of the old pattern, is tuned, keeps the old ends, base line and side, takes the default spacing of 0.6 mm (the test boards come without their project), and has more than one member; the skew pattern names `/net3_P`. A rebuild of only the new pattern gives the same pattern and the same tracks. The settings of the corpus patterns are not the defaults (amplitude 1.26 or 2 mm, spacing 0.52 mm, corner radius 100 %), so these tests cannot compare the tracks with the file's.
 
 Decisions:
 

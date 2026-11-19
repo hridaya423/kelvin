@@ -58,8 +58,8 @@ impl<'a> ExcellonWriter<'a> {
         self.base.base_drill_file_name(span, npth, merge_pth_npth)
     }
 
-    /// `CreateDrillandMapFilesSet` without the map files, which need a plotter.
-    pub fn create_drill_files(&mut self, plot_directory: &Path, reporter: &mut Reporter) -> bool {
+    /// `CreateDrillandMapFilesSet`, which always writes the drill files.
+    pub fn create_drilland_map_files_set(&mut self, plot_directory: &Path, gen_map: bool, reporter: &mut Reporter) -> bool {
         let mut success = true;
         let mut hole_sets = self.base.get_unique_layer_pairs();
         if !self.base.merge_pth_npth {
@@ -95,6 +95,9 @@ impl<'a> ExcellonWriter<'a> {
                     break;
                 }
             }
+        }
+        if gen_map {
+            success &= self.base.create_map_files_set(plot_directory, reporter);
         }
         reporter.report("Done.", Severity::Info);
         success

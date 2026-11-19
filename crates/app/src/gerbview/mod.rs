@@ -613,6 +613,16 @@ pub fn highlight_middle_net(s: &mut State) {
     s.run(Action::GerbHighlightNet);
 }
 
+pub fn highlight_middle_component(s: &mut State) {
+    s.gerbview.selected = middle_item(s, |image, item| net_attributes(image, item).is_some_and(|a| !a.component.is_empty()));
+    s.run(Action::GerbHighlightComponent);
+}
+
+pub fn highlight_middle_attribute(s: &mut State) {
+    s.gerbview.selected = middle_item(s, |image, item| !matches!(item.shape, Shape::Region { .. }) && image.apertures.get(&item.dcode).is_some_and(|a| !a.function.is_empty()));
+    s.run(Action::GerbHighlightAttribute);
+}
+
 pub fn highlight_middle_dcode(s: &mut State) {
     s.gerbview.selected = middle_item(s, |_, item| matches!(item.shape, Shape::Flash { .. }));
     s.run(Action::GerbHighlightDCode);

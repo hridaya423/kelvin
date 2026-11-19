@@ -1165,6 +1165,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("gerber-select", gerbview::select_middle_item),
     ("gerber-highlight", gerbview::highlight_middle_net),
     ("gerber-dcode", gerbview::highlight_middle_dcode),
+    ("gerber-highlight-component", gerbview::highlight_middle_component),
+    ("gerber-highlight-attribute", gerbview::highlight_middle_attribute),
+    ("gerber-highlight-cleared", |s| {
+        gerbview::highlight_middle_net(s);
+        s.run(Action::GerbHighlightClear);
+    }),
+    ("gerber-reload", |s| s.run(Action::GerbReload)),
     ("gerber-hidden", gerbview::hide_every_other),
     ("gerber-active", |s| {
         s.run(Action::GerbLayerPrev);

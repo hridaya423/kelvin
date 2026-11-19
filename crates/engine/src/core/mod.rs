@@ -55,6 +55,7 @@ pub mod sch_cvpcb;
 pub mod sch_delete;
 pub mod sch_drag;
 pub mod sch_draw;
+pub mod sch_place;
 pub mod sch_edit;
 pub mod sch_fields;
 pub mod sch_find;

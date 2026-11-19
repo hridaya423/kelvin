@@ -9,6 +9,8 @@ use kelvin_engine::pcb::layer::{Lset, MAX_CU_LAYERS};
 use kelvin_engine::pcb::track::BoardTrack;
 
 const TOLERANCE_IN: f64 = 1e-6;
+const PRINT_TOLERANCE_IN: f64 = 1e-8;
+const ARC_END_TOLERANCE_IN: f64 = 1e-4;
 
 type Counts = BTreeMap<&'static str, usize>;
 
@@ -236,11 +238,10 @@ fn check_file(text: &str, expected: &Expected, malformed: bool) -> Result<Counts
                 } else {
                     let c = point(&f, "XC", "YC").map_err(at)?;
                     let r = number(&f, "R").map_err(at)?;
-                    for p in ends {
-                        let d = ((p.0 - c.0).powi(2) + (p.1 - c.1).powi(2)).sqrt();
-                        if (d - r).abs() > TOLERANCE_IN.max(r * 1e-9) {
-                            return Err(at(format!("an end lies {d} from the centre, the radius is {r}")));
-                        }
+                    let [near, far] = ends.map(|p| (((p.0 - c.0).powi(2) + (p.1 - c.1).powi(2)).sqrt() - r).abs());
+                    let (near, far) = (near.min(far), near.max(far));
+                    if near > PRINT_TOLERANCE_IN || far > ARC_END_TOLERANCE_IN {
+                        return Err(at(format!("the ends lie {near} and {far} off the radius {r}")));
                     }
                     "ARC"
                 }

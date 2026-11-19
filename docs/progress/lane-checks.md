@@ -165,7 +165,9 @@ Next steps:
 
 ## Last report
 
-"Round 4 slice 4" (2026-11-19, about 06:30): the four ERC files (3 now pointer order with proof runs, 1 open), `CheckNetTies`, the order class of `cli-jobs-compare`, the stray `.kicad_prl` files in the reference tree. Ledger: 06-drc `shorting_items` and the footprint checks provider done; 07-erc `pin_not_connected` done, `bus_to_net_conflict` partial; 01-cli `pcb drc` partial with new numbers.
+"ui-checks slice 3" (2026-11-19, evening): resolution reports (clearance, constraints, violation), footprint compare (`FootprintNeedsUpdate` with a reporter, shared with the DRC parity test) and symbol compare, as engine queries and panel pages. Gate numbers at the commit "docs: ui-checks slice 3 report": app 124 passed; engine 1,421 passed, 0 failed, 2 ignored; cli and xtask suites pass; `cargo xtask comments` 0 forbidden; DRC oracle 301 equal; reference tree clean. Snapshots, corrected faults, design-slop audit and the differences from KiCad are in `docs/progress/ui-checks.md`, section "Slice 3: done".
+
+Before: "Round 4 slice 4" (2026-11-19, about 06:30): the four ERC files (3 now pointer order with proof runs, 1 open), `CheckNetTies`, the order class of `cli-jobs-compare`, the stray `.kicad_prl` files in the reference tree. Ledger: 06-drc `shorting_items` and the footprint checks provider done; 07-erc `pin_not_connected` done, `bus_to_net_conflict` partial; 01-cli `pcb drc` partial with new numbers.
 
 Before: "Round 4 slices 2 and 3" (2026-11-19 05:20): head `d8523593` + this line; dev-next `1ead06fb` is merged. Tests at `d8523593`: engine library 1,367 passed, 0 failed, 2 ignored; every other engine, CLI and xtask binary passed. `cli-jobs-compare`: `pcb drc` 48 equal, 25 different of 73; `sch erc` 58 equal, 2 different of 60. Ledger: 01-cli `kicad-cli pcb drc` and `kicad-cli sch erc` partial with new notes; 02-actions-pcb Design Rules Checker partial; 04-actions-common Exclude Marker done, Previous and Next Marker partial.
 

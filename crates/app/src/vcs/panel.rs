@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 common/dialogs/git/dialog_git_commit.cpp, dialog_git_switch.cpp, dialog_git_repository.cpp and
 // kicad/local_history_pane.cpp: their fields, labels and checks, laid out as Kelvin's version control panel.
 
-use rune::{Cursor, El, ScrollSpec, col, el, icon, row, spacer, text};
+use rune::{Cursor, El, GrowthSpec, ScrollSpec, col, el, icon, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, Kit, TextArea, TextInput};
 use serde_json::json;
 
@@ -190,9 +190,16 @@ fn changes(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
     let list = if count == 0 {
         el().px(PAD).pb(8.0).child(quiet(format!("No changes. The project files match {}.", info.branch), c))
     } else {
-        let rows = col().children(info.changes.iter().enumerate().map(|(i, change)| change_row(v, change, i, k, c)));
-        let tall = count as f32 > VISIBLE_CHANGES;
-        if tall { rows.max_h(space::ROW_H * VISIBLE_CHANGES).scroll(ScrollSpec { stick_bottom: false }) } else { rows }
+        let rows = col().key("vcs-changes").growth(GrowthSpec::default()).virtual_rows(
+            count,
+            space::ROW_H,
+            |s: &State, i| s.vcs.info.as_ref().map_or_else(String::new, |info| info.changes[i].path.clone()).into(),
+            |s: &State, i| {
+                let info = s.vcs.info.as_ref().expect("a listed change has its info");
+                change_row(&s.vcs, &info.changes[i], i, &kit(&s.theme.c), &s.theme.c)
+            },
+        );
+        rows.max_h(space::ROW_H * (count as f32).min(VISIBLE_CHANGES)).scroll(ScrollSpec { stick_bottom: false })
     };
     let selected = v.selected().len();
     let label = match (v.amend, selected) {

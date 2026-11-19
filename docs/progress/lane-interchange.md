@@ -47,6 +47,23 @@ Round 3, from import-eagle. The vcs panel slice of round 2 is reported (below); 
 
 ## Note for the orchestrator
 
+The 65 `api-compare` failures on `32f66a0b`, by item type (orchestrator's message of 06:14, note 1). Log: `D:/kelvin/tmp/api-compare-32f66a0b.log`. Each one is in the commit script: an UpdateItems or a delete-and-create, followed by a read back. The API's commit path stages `item.replace` and `item.add` with the item written as board text. The engine then parses that text, and the parse loses what a board file does not hold. In every case the writer and the parser do what KiCad's do: these are not writer or parser faults, and none is in this lane's code. The single fix is an engine add and replace from the typed item, the need of lane `board` (owner of `item.add` and `item.replace` in `core/commands.rs`). The API then calls it in place of the text, as KiCad adds or replaces the deserialized item.
+
+| Item type | Loss | Failures | Boards | Why the text loses it | Where the fix goes |
+| --- | --- | --- | --- | --- | --- |
+| FootprintInstance (its pads) | the uuid of each custom-shape primitive of a pad | 42 (21 update, 21 delete and create) | 21 | board files hold no uuid for a pad's custom-shape primitive; the parse makes a new one, as KiCad's does | lane `board`: typed add and replace |
+| FootprintInstance (its drawings) | the order of the footprint's drawings | 14 (7, 7) | 7 hand-edited boards | the writer sorts drawings with `FOOTPRINT::cmp_drawings`, as KiCad's does; these boards hold another order | lane `board` |
+| FootprintInstance | the data of its embedded files | 4 (2, 2) | 2 | the writer writes a footprint's embedded files without data, as KiCad's does; only a whole-board load fills them in (`BOARD::FixupEmbeddedData`) | lane `board` |
+| Board text after the update of every item | the same embedded file data, seen in the saved board | 2 | the same 2 | as above | lane `board` |
+| Zone | the hatch smoothing ratio | 2 (1, 1) | 1 | the writer leaves it out at smoothing level 0, as KiCad's does; the parse reads the default 0.1 | lane `board` |
+| FootprintInstance (its zones) | a rule area's layers outside the board's enabled layers | 1 (update) | 1 | the writer masks a zone's layers with the enabled layers (`format( const ZONE* )`), as KiCad's does | lane `board` |
+
+Rule 16 check (orchestrator's message of 06:11), on `a998254a`: both direct calls of `kelvin_cli::cli::execute` in this lane run on private copies only, so neither needs `execute_in_reference`.
+
+- `xtask/src/import_compare.rs:275` (`run_kelvin`): the argv names the file that `stage_input` copied into `$KELVIN_ORACLE/import-<format>/work-kelvin/`, with the `.csa` files of a CADSTAR symbol library folder beside it. The work directory is deleted after the run. `run_kicad` does the same in `work/`.
+- `xtask/src/import_misc.rs:126` (`compare_legacy_schematics`): the argv names the root that `copy_project` copied, with its directory, into `$KELVIN_ORACLE/import-misc/kicad_legacy_sch/work/`. `kicad_cli` runs on the same copy.
+- `git -C D:/kelvin/ref/kicad status --short --ignored` printed nothing at 06:11. That was after this lane's last gate runs (`api-compare` and `cargo xtask vcs` on `32f66a0b`, 05:13 to 05:35). `api-compare` loads its boards through the engine from copies under `$KELVIN_ORACLE/ipc-api`. `cargo xtask vcs` builds its repositories under `D:/kelvin/tmp`.
+
 Two tool descriptions outside this lane lost their line continuations, as two vcs ones did (fixed here in `core/vcs.rs`): `item.set` in `crates/engine/src/core/commands.rs:118` and `item.properties` in `crates/engine/src/core/queries.rs:143` hold runs of 23 spaces inside the text. The MCP server sends them to agents as they are.
 
 ## Last report

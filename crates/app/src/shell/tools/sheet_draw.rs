@@ -26,6 +26,7 @@ const WIRE_WIDTH: f64 = 1_524.0;
 const BUS_WIDTH: f64 = 3_048.0;
 const JUNCTION_DIAMETER: f64 = 9_144.0;
 const NO_CONNECT_SIZE: f64 = 12_192.0;
+const BUS_ENTRY: i32 = 25_400;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -39,6 +40,12 @@ pub enum Kind {
     HierLabel,
     Symbol,
     Power,
+    Text,
+    Rectangle,
+    Circle,
+    Arc,
+    Sheet,
+    BusEntry,
 }
 
 pub struct Placing {
@@ -60,6 +67,12 @@ impl Kind {
             Kind::HierLabel => Action::PlaceHierLabel,
             Kind::Symbol => Action::PlaceSymbol,
             Kind::Power => Action::PlacePower,
+            Kind::Text => Action::PlaceSchText,
+            Kind::Rectangle => Action::SymbolRectangle,
+            Kind::Circle => Action::SymbolCircle,
+            Kind::Arc => Action::SymbolArc,
+            Kind::Sheet => Action::DrawSheet,
+            Kind::BusEntry => Action::PlaceBusEntry,
         }
     }
 
@@ -75,8 +88,18 @@ impl Kind {
     fn grid(self) -> &'static str {
         match self {
             Kind::Wire | Kind::Bus | Kind::Junction => "wires",
-            Kind::Line => "graphics",
+            Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc => "graphics",
+            Kind::Text => "text",
+            Kind::BusEntry => "wires",
             _ => "connectable",
+        }
+    }
+
+    fn corners(self) -> Option<usize> {
+        match self {
+            Kind::Rectangle | Kind::Circle | Kind::Sheet => Some(2),
+            Kind::Arc => Some(3),
+            _ => None,
         }
     }
 
@@ -95,16 +118,20 @@ pub struct Draw {
     segments: Vec<(V2, V2)>,
     cursor: Option<(V2, bool)>,
     pub placing: Option<Placing>,
+    corners: Vec<V2>,
+    entry: usize,
 }
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None, placing: None }
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0 }
     }
 
     pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None };
-        if let Some(&first) = points.first() {
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0 };
+        if kind.corners().is_some() {
+            draw.corners = points.to_vec();
+        } else if let Some(&first) = points.first() {
             draw.click(first);
             for &point in &points[1..] {
                 draw.follow(point);
@@ -120,7 +147,7 @@ impl Draw {
     }
 
     pub fn drawing(&self) -> bool {
-        !self.segments.is_empty()
+        !self.segments.is_empty() || !self.corners.is_empty()
     }
 
     pub fn hint(&self) -> String {
@@ -131,6 +158,14 @@ impl Draw {
             (Kind::Wire | Kind::Bus | Kind::Line, false) => "click where it starts",
             (Kind::Wire | Kind::Bus | Kind::Line, true) => "click to bend; double-click, Enter or a pin ends it; / turns the corner",
             (Kind::Junction, _) => "click to place a junction",
+            (Kind::Text, _) => "click where the text goes",
+            (Kind::BusEntry, _) => "click to place the entry; R turns it, X and Y mirror it",
+            (Kind::Rectangle | Kind::Sheet, false) => "click the first corner",
+            (Kind::Rectangle | Kind::Sheet, true) => "click the opposite corner",
+            (Kind::Circle, false) => "click the centre",
+            (Kind::Circle, true) => "click a point on the circle",
+            (Kind::Arc, false) => "click the start",
+            (Kind::Arc, true) => "click the next point of the arc",
             (Kind::NoConnect, _) => "click a pin to place a no-connect flag",
             _ => "click where the label goes",
         };
@@ -264,6 +299,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     }
     match d.phase {
         Phase::Down => press(s, kind, at, tx),
+        Phase::Up if !d.cancelled() && kind.corners() == Some(2) && d.dx.hypot(d.dy) > 4.0 && draw(s).is_some_and(|t| t.corners.len() == 1) => press(s, kind, at, tx),
         Phase::Up if !d.cancelled() && d.clicks >= 2 && kind.chain().is_some() => {
             if let Some(draw) = draw(s) {
                 draw.follow(at);
@@ -275,6 +311,16 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
 }
 
 fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
+    if let Some(count) = kind.corners() {
+        let Some(d) = draw(s) else { return };
+        if d.corners.last() != Some(&at) {
+            d.corners.push(at);
+        }
+        if d.corners.len() == count {
+            finish_corners(s, tx);
+        }
+        return;
+    }
     let Some((layer, _)) = kind.chain() else { return place(s, kind, at, tx) };
     let ends_here = draw(s).is_some_and(|d| d.drawing()) && terminal(s, layer, at);
     let Some(d) = draw(s) else { return };
@@ -296,6 +342,18 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         ghost(s);
         return;
     }
+    if kind == Kind::Text {
+        s.open_symbol_form("text.add", tx);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.preset_point("at", nm(at));
+        }
+        return;
+    }
+    if kind == Kind::BusEntry {
+        let direction = draw(s).map_or(ENTRIES[0], |d| ENTRIES[d.entry]);
+        s.engine_call(Call { command: "bus_entry.add".into(), args: json!({ "document": document, "at": nm(at), "direction": direction }) });
+        return;
+    }
     if let Some(label) = kind.label() {
         s.open_symbol_form("label.add", tx);
         if let Some(form) = s.palette.form.as_mut() {
@@ -307,6 +365,38 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     let command = if kind == Kind::Junction { "junction.add" } else { "no_connect.add" };
     s.engine_call(Call { command: command.into(), args: json!({ "document": document, "at": nm(at) }) });
 }
+
+fn finish_corners(s: &mut State, tx: &mut Tx) {
+    let Some(d) = draw(s) else { return };
+    let (kind, corners) = (d.kind, std::mem::take(&mut d.corners));
+    let Some(document) = sheet_of(s).0 else { return };
+    if kind == Kind::Sheet {
+        let [a, b] = [corners[0], corners[1]];
+        let (lo, size) = (V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new((a.x - b.x).abs(), (a.y - b.y).abs()));
+        if size.x == 0 || size.y == 0 {
+            return;
+        }
+        s.open_symbol_form("sheet.add", tx);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.preset_point("at", nm(lo));
+            form.preset_point("size", nm(size));
+        }
+        return;
+    }
+    commit_shape(s, kind, corners, &document);
+}
+
+fn commit_shape(s: &mut State, kind: Kind, corners: Vec<V2>, document: &str) {
+    let name = match kind {
+        Kind::Rectangle => "rectangle",
+        Kind::Circle => "circle",
+        _ => "arc",
+    };
+    let points: Vec<[i64; 2]> = corners.into_iter().map(nm).collect();
+    s.engine_call(Call { command: "shape.add".into(), args: json!({ "document": document, "kind": name, "points": points }) });
+}
+
+const ENTRIES: [&str; 4] = ["down_right", "up_right", "up_left", "down_left"];
 
 fn place_call(s: &mut State, at: V2) -> Option<Call> {
     let document = sheet_of(s).0?;
@@ -379,7 +469,10 @@ pub fn on_key(s: &mut State, key: &Key) -> bool {
 
 pub fn cancel(s: &mut State) {
     match draw(s) {
-        Some(d) if d.drawing() => d.segments.clear(),
+        Some(d) if d.drawing() => {
+            d.segments.clear();
+            d.corners.clear();
+        }
         _ => {
             let placing = draw(s).is_some_and(|d| d.placing.is_some());
             s.tools.active = None;
@@ -392,6 +485,16 @@ pub fn cancel(s: &mut State) {
 
 pub fn action(s: &mut State, a: Action) -> bool {
     let Some(d) = draw(s) else { return false };
+    if d.kind == Kind::BusEntry {
+        match a {
+            Action::Rotate => d.entry = (d.entry + 1) % 4,
+            Action::RotateCw => d.entry = (d.entry + 3) % 4,
+            Action::MirrorH => d.entry = [3, 2, 1, 0][d.entry],
+            Action::MirrorV => d.entry = [1, 0, 3, 2][d.entry],
+            _ => return false,
+        }
+        return true;
+    }
     if let Some(placing) = d.placing.as_mut() {
         match a {
             Action::Rotate => placing.angle = (placing.angle + 90) % 360,
@@ -444,6 +547,37 @@ fn preview(s: &State, d: &Draw, cursor: V2) -> Shape {
             shape = shape.line([p[0] - half, p[1] - half], [p[0] + half, p[1] + half], width, LineCap::Round, color);
             shape = shape.line([p[0] - half, p[1] + half], [p[0] + half, p[1] - half], width, LineCap::Round, color);
         }
+        Kind::BusEntry => {
+            let (dx, dy) = [(1, 1), (1, -1), (-1, -1), (-1, 1)][d.entry];
+            let end = screen(s, V2::new(cursor.x + dx * BUS_ENTRY, cursor.y + dy * BUS_ENTRY));
+            shape = shape.line(p, end, width, LineCap::Round, color);
+        }
+        Kind::Rectangle | Kind::Sheet => {
+            if let [first] = d.corners.as_slice() {
+                let corners = [*first, V2::new(cursor.x, first.y), cursor, V2::new(first.x, cursor.y)];
+                shape = shape.stroke_with(corners.iter().map(|&q| screen(s, q)).collect::<Vec<_>>(), true, width, LineCap::Round, color);
+            }
+        }
+        Kind::Circle => {
+            if let [centre] = d.corners.as_slice() {
+                let radius = f64::from(centre.x - cursor.x).hypot(f64::from(centre.y - cursor.y));
+                let ring: Vec<[f32; 2]> = (0..=48)
+                    .map(|k| {
+                        let t = std::f64::consts::TAU * f64::from(k) / 48.0;
+                        screen(s, V2::new((f64::from(centre.x) + radius * t.cos()).round() as i32, (f64::from(centre.y) + radius * t.sin()).round() as i32))
+                    })
+                    .collect();
+                shape = shape.stroke_with(ring, false, width, LineCap::Round, color);
+            }
+        }
+        Kind::Arc => match d.corners.as_slice() {
+            [start, mid] => {
+                let points = super::symbol_draw::arc(*start, *mid, cursor).into_iter().map(|q| screen(s, V2::new(q[0].round() as i32, q[1].round() as i32)));
+                shape = shape.stroke_with(points.collect::<Vec<_>>(), false, width, LineCap::Round, color);
+            }
+            [start] => shape = shape.line(screen(s, *start), p, width, LineCap::Round, color),
+            _ => {}
+        },
         _ => {}
     }
     shape
@@ -534,6 +668,22 @@ mod tests {
         let placed = after.iter().find(|symbol| symbol.position == v(50_800, 50_800)).expect("the symbol is at the click");
         assert_eq!(placed.lib_id.format(), hit.lib_id);
         assert_ne!(placed.transform, kelvin_engine::sch::symbol::Transform::IDENTITY);
+    }
+
+    #[test]
+    fn a_rectangle_and_a_bus_entry_are_one_command_each() {
+        let Some(mut s) = schematic() else { return };
+        let before = items(&s).len();
+        s.run(Action::SymbolRectangle);
+        assert_eq!(draw(&mut s).map(|d| d.kind), Some(Kind::Rectangle));
+        let document = sheet_of(&s).0.unwrap();
+        commit_shape(&mut s, Kind::Rectangle, vec![v(50_800, 50_800), v(101_600, 76_200)], &document);
+        assert_eq!(items(&s).len(), before + 1);
+        s.run(Action::PlaceBusEntry);
+        s.run(Action::Rotate);
+        assert_eq!(draw(&mut s).map(|d| d.entry), Some(1));
+        s.engine_call(Call { command: "bus_entry.add".into(), args: json!({ "document": document, "at": nm(v(152_400, 152_400)), "direction": ENTRIES[1] }) });
+        assert_eq!(items(&s).len(), before + 2);
     }
 
     #[test]

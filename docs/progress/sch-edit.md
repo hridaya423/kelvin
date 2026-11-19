@@ -25,6 +25,16 @@ Snapshots judged (`D:/kelvin/symbol-editor/ui/snaps/`): `sheet-tool-wire-start`,
 below the tabs now). Tests: 5 in `sheet_draw` (corner posture, click, posture key, undo segment, one wire command and one
 undo step with a terminal point, rotate and undo on pic_programmer), 2 in `sch_terminal`, the keymap conflict test.
 
+### Text, sheets, bus entries and shapes on the sheet (2026-11-19 23:40)
+
+`sheet_draw.rs` grew Text (T, the `text.add` form with the place filled), Draw Hierarchical Sheets (S; two corners, then the `sheet.add` form with
+`at` and `size` filled), Place Wire to Bus Entries (Z; R, Shift+R, X, Y turn the entry through the four diagonals), and Draw Rectangles, Circles and
+Arcs (`shape.add`; rectangle and circle also by drag). The three shape actions are the symbol editor's actions: one row each, in both views.
+The strip groups its 16 tools: symbols, wiring, labels and sheet, graphics. Snapshots judged: `sheet-tool-rectangle`, `sheet-tool-arc`,
+`sheet-tool-sheet`, `sheet-tool-bus-entry`; fault corrected: the 16 tools ran on without a gap (dividers between the groups). Test:
+`a_rectangle_and_a_bus_entry_are_one_command_each`. Open: sheet pins (the click over a sheet, `sheet_pin.add`), Bezier, text boxes, tables, images,
+rule areas, the second click of text and labels; Properties on double click.
+
 ### Place Symbols and Place Power Symbols (2026-11-19 23:10)
 
 `shell/chooser.rs`: the symbol chooser (A, P; P starts with the filter `power `). The filter runs the engine's `library_search` on every edit

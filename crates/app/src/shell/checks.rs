@@ -1,17 +1,18 @@
+mod edit;
 mod run;
 
+pub use edit::{CheckPick, pick};
 pub use run::{Checker, Checks, Row, Section};
 
 use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
-use rune::{Color, Cursor, El, GrowthSpec, Icon, ScrollSpec, col, el, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, Progress, SegmentedControl};
+use rune::{Color, Cursor, El, GrowthSpec, Icon, Key, ScrollSpec, col, el, row, spacer, text};
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, Progress, SegmentedControl, TextInput};
 
 use super::chrome::{face, glide, hovered, icon_button, surface};
 use super::keymap::Action;
 use super::model::{Severity, Violation};
 use super::{List, State, icons};
-use crate::setup::rule_editor::kit;
-use crate::theme::{Colors, motion, radius, space, text as ty};
+use crate::theme::{Colors, kit, motion, radius, space, text as ty};
 
 const VISIBLE_ROWS: f32 = 12.0;
 const MIN_ROWS: f32 = 5.0;
@@ -185,6 +186,7 @@ fn violation_row(s: &State, v: &Violation, c: &Colors) -> El {
         .motion(motion::FAST)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut State| s.travel_to_violation(id))
+        .on_secondary_press(move |s: &mut State, at, _| edit::marker_menu(s, id, [at.x, at.y]))
         .help(v.message.clone())
         .child(el().size(10.0, 10.0).center().child(severity_mark(v.severity, c)))
         .child(text(v.rule.clone()).font(ty::LABEL).color(if v.severity == Severity::Exclusion { c.ink_muted } else { c.ink }).truncate().shrink())
@@ -236,6 +238,10 @@ fn ignored_row(s: &State, index: usize, c: &Colors) -> El {
         .px(space::ROW_PAD)
         .gap(10.0)
         .items_center()
+        .radius(radius::ROW)
+        .hover(c.hover)
+        .on_secondary_press(move |s: &mut State, at, _| edit::ignored_menu(s, index, [at.x, at.y]))
+        .help("Right-click to change the severity of this test")
         .child(el().size(10.0, 10.0).center().child(el().size(6.0, 1.5).radius(0.75).fill(c.ink_muted)))
         .child(text(title).font(ty::LABEL).color(c.ink_muted).truncate().shrink())
 }
@@ -258,8 +264,49 @@ fn list_key(s: &State, i: usize) -> String {
     }
 }
 
-fn detail(s: &State, v: &Violation, c: &Colors) -> El {
+/// The exclusion comment in edit: the text field, and the buttons that keep or drop it.
+fn comment_field(s: &State, v: &Violation, k: &Kit) -> Option<El> {
+    let edit = edit::comment_of(s, v.id)?;
+    let keep = if edit.excluded { "Save comment" } else { "Exclude with comment" };
+    let field = TextInput::new(&edit.edit)
+        .placeholder("Exclusion comment")
+        .label("Exclusion comment")
+        .width(None)
+        .on_edit(|s: &mut State| &mut s.checks.comment.as_mut().expect("the comment shows while it is in edit").edit)
+        .on_submit(|s: &mut State, _| edit::commit_comment(s))
+        .on_key(|s: &mut State, ev: &rune::KeyEvent, _| {
+            let cancel = ev.key == Key::Escape && s.checks.comment.is_some();
+            if cancel {
+                s.checks.comment = None;
+            }
+            cancel
+        })
+        .build(k)
+        .key(edit::COMMENT_FIELD);
+    let keep = Button::new(keep).control_size(ControlSize::Small).on_press(|s: &mut State| edit::commit_comment(s)).build(k).key("checks-comment-keep");
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(|s: &mut State| s.checks.comment = None).build(k).key("checks-comment-cancel");
+    Some(col().gap(6.0).child(field).child(row().gap(4.0).child(keep).child(cancel)))
+}
+
+/// The actions of the marker's menu that one press does: exclusion, its comment, and delete.
+fn marker_actions(s: &State, v: &Violation, k: &Kit) -> El {
+    let id = v.id;
+    let excluded = v.severity == Severity::Exclusion;
+    let button = |key: &str, label: &str, pick: CheckPick| {
+        Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(move |s: &mut State| edit::pick_now(s, pick.clone())).build(k).key(key.to_owned())
+    };
+    let first = if excluded { button("checks-include", "Remove exclusion", CheckPick::RemoveExclusion(id)) } else { button("checks-exclude", "Exclude", CheckPick::Exclude(id)) };
+    let commented = s.checks.node(id).and_then(|node| node.comment.as_ref()).is_some();
+    row().gap(2.0)
+        .child(first)
+        .child(button("checks-comment", if commented { "Edit comment" } else { "Add comment" }, CheckPick::Comment(id)))
+        .child(spacer())
+        .child(button("checks-delete", "Delete", CheckPick::Delete(id)))
+}
+
+fn detail(s: &State, v: &Violation, k: &Kit, c: &Colors) -> El {
     let comment = s.checks.node(v.id).and_then(|node| node.comment.clone());
+    let editing = comment_field(s, v, k);
     col().key("violation-detail")
         .mx(4.0)
         .mb(4.0)
@@ -271,7 +318,8 @@ fn detail(s: &State, v: &Violation, c: &Colors) -> El {
         .child(text(v.rule.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap())
         .child(text(v.message.clone()).font(ty::LABEL).color(c.ink).wrap())
         .children(v.items.iter().map(|item| text(item.clone()).font(ty::LABEL).color(c.ink_muted).wrap()))
-        .children(comment.map(|comment| text(comment).font(ty::LABEL).color(c.ink_muted).wrap()))
+        .children(if editing.is_none() { comment.map(|comment| text(comment).font(ty::LABEL).color(c.ink_muted).wrap()) } else { None })
+        .children(editing.or_else(|| Some(marker_actions(s, v, k))))
 }
 
 fn note(title: &str, line: String, c: &Colors) -> El {
@@ -292,12 +340,21 @@ fn empty_page(s: &State) -> &'static str {
 }
 
 /// `m_drcStatusBar` after a run: how long it took or when it was canceled, and the reason of an empty page.
-fn status(s: &State, c: &Colors) -> Option<El> {
+fn status(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     let (seconds, cancelled) = s.checks.finished()?;
     let elapsed = if seconds >= 60.0 { format!("{} min {} s", seconds as u64 / 60, seconds as u64 % 60) } else { format!("{seconds:.2} s") };
     let line = if cancelled { format!("Canceled after {elapsed}. The lists hold what the tests found before.") } else { format!("Completed in {elapsed}.") };
     let line = if s.checks.rows.is_empty() { format!("{} {line}", empty_page(s)) } else { line };
-    Some(col().key("checks-status").px(12.0).pt(4.0).pb(10.0).child(text(line).font(ty::LABEL).color(c.ink_muted).wrap()))
+    let exclusions = s.checks.badges().is_some_and(|badges| badges[2].0 > 0);
+    let action = |key: &str, label: &str, pick: CheckPick| {
+        Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(move |s: &mut State| edit::pick_now(s, pick.clone())).build(k).key(key.to_owned())
+    };
+    let actions = row()
+        .gap(2.0)
+        .child(action("checks-save", "Save report", CheckPick::Save))
+        .child(action("checks-delete-all", "Delete all markers", CheckPick::DeleteAll(false)))
+        .children(exclusions.then(|| action("checks-delete-everything", "Delete exclusions too", CheckPick::DeleteAll(true))));
+    Some(col().key("checks-status").px(12.0).pt(4.0).pb(10.0).gap(4.0).child(text(line).font(ty::LABEL).color(c.ink_muted).wrap()).child(actions))
 }
 
 fn list(s: &State, c: &Colors) -> El {
@@ -358,7 +415,7 @@ pub fn view(s: &State) -> El {
         note("Not checked yet", format!("Run {} to show the {} markers here and on the canvas.", shown.short(), shown.name()), c)
     } else {
         let rows = (!s.checks.rows.is_empty()).then(|| list(s, c));
-        col().shrink().child(page_tabs(s, c)).children(rows).children(status(s, c))
+        col().shrink().child(page_tabs(s, c)).children(rows).children(status(s, &k, c))
     };
     let face = face(col(), "checks-face").shrink().child(header(s, &k, c)).child(filter(s, &k, c));
     let face = if shown == Checker::Design && available == Some(true) { face.child(options(s, &k)) } else { face };
@@ -369,5 +426,5 @@ pub fn view(s: &State) -> El {
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
         .child(face.child(body))
-        .children(selected.map(|v| detail(s, v, c)))
+        .children(selected.map(|v| detail(s, v, &k, c)))
 }

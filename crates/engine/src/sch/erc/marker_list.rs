@@ -29,6 +29,8 @@ pub struct ErcLists {
 /// shows the sheet of its main item when the marker shows there, else the first of its sheets.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ErcMarker {
+    /// The place of the marker in the list that the run returned.
+    pub raw: usize,
     pub node: MarkerNode,
     pub code: ErcCode,
     pub position: V2,
@@ -74,16 +76,50 @@ impl ErcMarkers {
                 let shows = |k: usize| item.specific_sheet.map_or(design.sheets[k].screen == marker.screen, |specific| specific == k);
                 let sheets: Vec<String> = hierarchy.iter().copied().filter(|&k| shows(k)).map(path).collect();
                 let sheet = item.main_sheet.filter(|&k| shows(k)).map(path).or_else(|| sheets.first().cloned()).unwrap_or_default();
-                ErcMarker { node, code: item.code, position: marker.position, sheet, sheets }
+                ErcMarker { raw: index, node, code: item.code, position: marker.position, sheet, sheets }
             })
             .collect();
-        let ignored = ErcCode::WITH_SEVERITIES
-            .iter()
-            .copied()
-            .filter(|&code| settings.severity(code) == RPT_SEVERITY_IGNORE)
-            .map(|code| (code, format!(" \u{2022} {}", code.title())))
-            .collect();
-        ErcMarkers { markers: listed, errors, warnings, exclusions, ignored }
+        ErcMarkers { markers: listed, errors, warnings, exclusions, ignored: ignored_tests(settings) }
+    }
+
+    /// The dialog after the user changed the exclusions or the severities of tests, as the context menu of the
+    /// dialog changes them: a marker that an exclusion covers takes the exclusion, a marker of a test that is now
+    /// ignored leaves the lists, and the badges and the ignored tests follow. A test that is no longer ignored
+    /// brings no marker back before the next run. True when anything changed.
+    pub fn apply_settings(&mut self, settings: &ErcSettings) -> bool {
+        let before = self.clone();
+        self.markers.retain_mut(|marker| {
+            let severity = settings.severity(marker.code);
+            if severity == RPT_SEVERITY_IGNORE {
+                return false;
+            }
+            marker.node.set_code_severity(severity, true);
+            let excluded = settings.exclusions.contains(&marker.node.key);
+            marker.node.set_excluded(excluded, settings.exclusion_comments.get(&marker.node.key).map_or("", String::as_str));
+            true
+        });
+        self.ignored = ignored_tests(settings);
+        self.recount();
+        *self != before
+    }
+
+    fn recount(&mut self) {
+        let total = |severity: i32| self.markers.iter().filter(|marker| marker.node.severity == severity).count();
+        (self.errors, self.warnings, self.exclusions) = (total(RPT_SEVERITY_ERROR), total(RPT_SEVERITY_WARNING), total(RPT_SEVERITY_EXCLUSION));
+    }
+
+    /// `DIALOG_ERC::OnDeleteOneClick`: the marker leaves the dialog.
+    pub fn delete(&mut self, index: usize) {
+        if index < self.markers.len() {
+            self.markers.remove(index);
+            self.recount();
+        }
+    }
+
+    /// `DIALOG_ERC::deleteAllMarkers`: the markers leave the dialog, the exclusions too when `with_exclusions`.
+    pub fn delete_all(&mut self, with_exclusions: bool) {
+        self.markers.retain(|marker| !with_exclusions && marker.node.severity == RPT_SEVERITY_EXCLUSION);
+        self.recount();
     }
 
     /// The markers that the tree shows with the severity filter: at most `TREE_LIMIT`.
@@ -118,6 +154,16 @@ impl ErcMarkers {
             ignored: self.ignored.clone(),
         }
     }
+}
+
+/// The ignored tests list: each test with a severity that the settings ignore.
+fn ignored_tests(settings: &ErcSettings) -> Vec<(ErcCode, String)> {
+    ErcCode::WITH_SEVERITIES
+        .iter()
+        .copied()
+        .filter(|&code| settings.severity(code) == RPT_SEVERITY_IGNORE)
+        .map(|code| (code, format!(" \u{2022} {}", code.title())))
+        .collect()
 }
 
 /// The lists of the dialog after a run with the severities of its filter.

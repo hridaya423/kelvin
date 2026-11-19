@@ -488,6 +488,7 @@ impl State {
         self.rebuild_footprint(false);
         let ids = std::mem::take(&mut self.selected);
         self.set_selection(ids);
+        self.sync_check_settings();
     }
 
     /// Builds the board scene again, because an added or removed item shifts the indices that the scene keeps.

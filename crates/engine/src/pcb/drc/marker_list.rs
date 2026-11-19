@@ -1,14 +1,17 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_drc.cpp: the lists of the dialog after a run (UpdateData,
 // updateDisplayedCounts, the ignored tests list).
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::geom::V2;
-use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_WARNING};
+use crate::libeval::drc_rule::Severity;
+use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use crate::rc_tree::{MarkerNode, Page, TREE_LIMIT, tab_title};
 
 use super::super::design_settings::BoardDesignSettings;
 use super::code::DrcCode;
 use super::engine::DrcEngine;
-use super::report::{MarkerType, Providers, ReportContext, SEVERITY_ERROR, SEVERITY_EXCLUSION, SEVERITY_WARNING, Violation};
+use super::report::{MarkerType, Providers, ReportContext, SEVERITY_ERROR, SEVERITY_EXCLUSION, SEVERITY_WARNING, Violation, matching_exclusion};
 
 /// The dialog after a run: the three marker pages, the badges, and the ignored tests.
 #[derive(Debug, Clone, PartialEq)]
@@ -65,6 +68,10 @@ pub struct DrcMarker {
     pub code: DrcCode,
     pub position: V2,
     pub page: DrcPage,
+    /// The name of the rule that the marker breaks, when the rule is not implicit (`GetViolatingRule`).
+    pub rule: Option<String>,
+    /// The severity of the marker is the one that the board setup gives its test: no rule and no generic code sets it.
+    follows_test: bool,
 }
 
 impl DrcMarker {
@@ -114,7 +121,15 @@ impl DrcMarkers {
         let markers = [(DrcPage::Violations, &providers.markers), (DrcPage::Unconnected, &providers.ratsnest), (DrcPage::Parity, &providers.parity)]
             .into_iter()
             .flat_map(|(page, list)| list.iter().map(move |&i| (page, &violations[i])))
-            .map(|(page, violation)| DrcMarker { node: marker_node(context, violation), code: violation.code, position: violation.position, page })
+            .map(|(page, violation)| DrcMarker {
+                node: marker_node(context, violation),
+                code: violation.code,
+                position: violation.position,
+                page,
+                rule: violation.rule.as_ref().filter(|rule| !rule.implicit).map(|rule| rule.name.clone()),
+                follows_test: !matches!(violation.code, DrcCode::GenericWarning | DrcCode::GenericError)
+                    && violation.rule.as_ref().is_none_or(|rule| rule.severity == Severity::Undefined),
+            })
             .collect::<Vec<_>>();
         let counted = |marker: &&DrcMarker| footprint_tests_run || marker.page != DrcPage::Parity;
         let total = |severity: i32| markers.iter().filter(counted).filter(|marker| marker.node.severity & severity > 0).count();
@@ -134,6 +149,56 @@ impl DrcMarkers {
             footprint_tests_run,
             ignored: ignored_tests(design),
         }
+    }
+
+    /// The dialog after the user changed the exclusions or the severities of tests, as the context menu of the
+    /// dialog changes them: a marker that an exclusion covers takes the exclusion, a marker of a test that is now
+    /// ignored leaves the lists, and the badges and the ignored tests follow. A test that is no longer ignored
+    /// brings no marker back before the next run. True when anything changed.
+    pub fn apply_settings(&mut self, exclusions: &BTreeMap<String, String>, severities: &BTreeMap<DrcCode, Severity>) -> bool {
+        let before = self.clone();
+        let exclusions: BTreeMap<String, String> = exclusions
+            .iter()
+            .map(|(key, comment)| (Violation::deserialize(key).map_or_else(|| key.clone(), |violation| violation.serialize()), comment.clone()))
+            .collect();
+        let mut unconnected: BTreeSet<&String> = exclusions.keys().collect();
+        self.markers.retain_mut(|marker| {
+            let severity = severities.get(&marker.code).copied().unwrap_or(Severity::Error);
+            if marker.follows_test && severity == Severity::Ignore {
+                return false;
+            }
+            marker.node.set_code_severity(severity as i32, marker.follows_test);
+            let found = matching_exclusion(&marker.node.key, &exclusions, &mut unconnected);
+            marker.node.set_excluded(found.is_some(), found.map_or("", |key| &exclusions[key]));
+            true
+        });
+        self.ignored = DrcCode::WITH_SEVERITIES
+            .into_iter()
+            .filter(|code| severities.get(code) == Some(&Severity::Ignore))
+            .map(|code| (code, format!(" \u{2022} {}", code.title())))
+            .collect();
+        self.recount();
+        *self != before
+    }
+
+    fn recount(&mut self) {
+        let counted = |marker: &&DrcMarker| self.footprint_tests_run || marker.page != DrcPage::Parity;
+        let total = |severity: i32| self.markers.iter().filter(counted).filter(|marker| marker.node.severity & severity > 0).count();
+        (self.errors, self.warnings, self.exclusions) = (total(RPT_SEVERITY_ERROR), total(RPT_SEVERITY_WARNING), total(SEVERITY_EXCLUSION));
+    }
+
+    /// `DIALOG_DRC::OnDeleteOneClick`: the marker leaves the dialog.
+    pub fn delete(&mut self, index: usize) {
+        if index < self.markers.len() {
+            self.markers.remove(index);
+            self.recount();
+        }
+    }
+
+    /// `DIALOG_DRC::deleteAllMarkers`: the markers leave the dialog, the exclusions too when `with_exclusions`.
+    pub fn delete_all(&mut self, with_exclusions: bool) {
+        self.markers.retain(|marker| !with_exclusions && marker.node.severity == RPT_SEVERITY_EXCLUSION);
+        self.recount();
     }
 
     /// The markers that the page's tree shows with the severity filter: at most `TREE_LIMIT`.

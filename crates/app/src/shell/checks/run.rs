@@ -25,6 +25,7 @@ use serde_json::json;
 
 use super::super::model::{Place, Severity, Units, Violation};
 use super::super::{BOARD, MARKER_REACH_NM, SCH_IU_NM, State, View};
+use super::edit::CommentEdit;
 use super::row_key;
 
 /// A headless run shows a check in progress until this long after its start, then waits for it, so that snapshots
@@ -130,7 +131,8 @@ pub struct Finished<T> {
 
 enum Outcome {
     Design(Finished<DrcMarkers>),
-    Electrical(Finished<ErcMarkers>, Vec<ScreenMarker>),
+    /// The markers, and the marker that each item of the run's list draws on its sheets.
+    Electrical(Finished<ErcMarkers>, Vec<Option<ScreenMarker>>),
 }
 
 pub struct Running {
@@ -157,6 +159,13 @@ pub struct Checks {
     pub report_all_track_errors: bool,
     pub rows: Vec<Row>,
     scroll_to: Option<u32>,
+    /// The `SCH_MARKER` of each item of the last ERC run, as the run listed them; none for a marker that the
+    /// sheets do not draw or that was deleted.
+    pub(super) erc_drawn: Vec<Option<ScreenMarker>>,
+    /// The exclusion comment in edit.
+    pub comment: Option<CommentEdit>,
+    /// Save report was asked; the next frame opens the file dialog.
+    pub(super) save_asked: bool,
 }
 
 impl Default for Checks {
@@ -173,6 +182,9 @@ impl Default for Checks {
             report_all_track_errors: false,
             rows: Vec::new(),
             scroll_to: None,
+            erc_drawn: Vec::new(),
+            comment: None,
+            save_asked: false,
         }
     }
 }
@@ -332,7 +344,7 @@ fn spawn(name: &str, waker: Option<Waker>, check: impl FnOnce() -> Result<Outcom
 }
 
 impl State {
-    fn report_units(&self) -> (EdaUnits, ErcUnits) {
+    pub(super) fn report_units(&self) -> (EdaUnits, ErcUnits) {
         match self.doc.cursor.units {
             Units::Mm => (EdaUnits::Mm, ErcUnits::Mm),
             Units::Mil => (EdaUnits::Mils, ErcUnits::Mils),
@@ -344,6 +356,7 @@ impl State {
         self.checks.shown = checker;
         self.checks.running = Some(Running { checker, progress, result, started: self.ui.now });
         self.ui.selected_violation = None;
+        self.checks.comment = None;
     }
 
     /// `DIALOG_ERC::OnRunERCClick` on the open schematic, on its own thread.
@@ -361,7 +374,7 @@ impl State {
         let result = spawn("kelvin-erc", self.waker.clone(), move || {
             let started = Instant::now();
             let (markers, shown) = run_erc(&loaded, Some(&reporter), |netlist, settings, markers| {
-                (ErcMarkers::new(netlist, settings, markers, units), markers.iter().filter_map(|marker| ScreenMarker::new(marker, settings)).collect())
+                (ErcMarkers::new(netlist, settings, markers, units), markers.iter().map(|marker| ScreenMarker::new(marker, settings)).collect())
             })
             .map_err(|error| error.to_string())?;
             let seconds = started.elapsed().as_secs_f64();
@@ -411,6 +424,7 @@ impl State {
         if let Some(id) = self.checks.scroll_to.take() {
             tx.scroll_into_view(row_key(id));
         }
+        self.ask_report(tx);
         let Some(running) = &self.checks.running else { return false };
         let received = match (rune::is_headless(), self.ui.now >= running.started + HEADLESS_WAIT) {
             (true, false) => {
@@ -442,12 +456,10 @@ impl State {
                 self.checks.drc = Some(finished);
                 (cancelled, self.checks.badges())
             }
-            Ok(Outcome::Electrical(finished, shown)) => {
+            Ok(Outcome::Electrical(finished, drawn)) => {
                 let cancelled = finished.cancelled;
                 self.checks.erc = Some(finished);
-                if let Some(sheets) = self.sheets.as_mut() {
-                    sheets.markers = shown;
-                }
+                self.checks.erc_drawn = drawn;
                 (cancelled, self.checks.badges())
             }
             Err(message) => {
@@ -459,9 +471,8 @@ impl State {
             let title = if cancelled { checker.canceled() } else { checker.done() };
             self.toast(title, format!("{errors} errors, {warnings} warnings."), false);
         }
-        self.sync_checks();
-        self.mark_board();
-        self.rebuild_sheet();
+        self.checks.comment = None;
+        self.show_markers();
     }
 
     /// The rows of the checks list and the violations that the palette searches, after a run or a change of the
@@ -577,3 +588,7 @@ impl State {
 #[cfg(test)]
 #[path = "run_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "edit_tests.rs"]
+mod edit_tests;

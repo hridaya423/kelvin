@@ -314,14 +314,39 @@ impl DrcInput {
     }
 }
 
-fn with_drc<T>(engine: &Engine, args: &Args, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> Result<T, CommandError> {
+impl DrcInput {
+    /// The report file that Save of the DRC window writes: the text or JSON report of kicad-cli pcb drc, with the
+    /// markers that `severities` shows.
+    pub fn report(self, options: RunOptions, severities: i32, json: bool, progress: Option<&ProgressReporter>) -> String {
+        self.run(options, progress, |context, _, violations, _| {
+            let providers = Providers::new(violations, context.board.design, severities);
+            if json { context.json_report(violations, &providers, severities) } else { context.text_report(violations, &providers, severities) }
+        })
+    }
+}
+
+/// The report file that Save of the ERC window writes.
+pub fn erc_report_file(loaded: &LoadedSchematic, severities: i32, units: Units, json: bool, progress: Option<&ProgressReporter>) -> Result<String, CommandError> {
+    run_erc(loaded, progress, |netlist, settings, markers| {
+        if json {
+            report::json_report(netlist, settings, markers, severities, units)
+        } else {
+            report::text_report(netlist, settings, markers, severities, units)
+        }
+    })
+}
+
+fn drc_options(args: &Args) -> RunOptions {
     let units = match args.text("units") {
         "mils" => EdaUnits::Mils,
         "in" => EdaUnits::Inch,
         _ => EdaUnits::Mm,
     };
-    let options = RunOptions { units, report_all_track_errors: args.bool("all_track_errors"), test_footprints: args.bool("parity") };
-    Ok(DrcInput::new(engine)?.run(options, None, use_run))
+    RunOptions { units, report_all_track_errors: args.bool("all_track_errors"), test_footprints: args.bool("parity") }
+}
+
+fn with_drc<T>(engine: &Engine, args: &Args, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> Result<T, CommandError> {
+    Ok(DrcInput::new(engine)?.run(drc_options(args), None, use_run))
 }
 
 fn drc_markers(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
@@ -341,13 +366,8 @@ fn drc_markers(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 }
 
 fn drc_report(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let severities = severity_bits(args)?;
-    let json = args.text("format") == "json";
-    with_drc(engine, args, |context, _, violations, _| {
-        let providers = Providers::new(violations, context.board.design, severities);
-        let text = if json { context.json_report(violations, &providers, severities) } else { context.text_report(violations, &providers, severities) };
-        json!({ "format": args.text("format"), "text": text })
-    })
+    let text = DrcInput::new(engine)?.report(drc_options(args), severity_bits(args)?, args.text("format") == "json", None);
+    Ok(json!({ "format": args.text("format"), "text": text }))
 }
 
 /// The names of the top-level sheets as `EESCHEMA_HELPERS::LoadSchematic` gives them: the project's list when the
@@ -421,16 +441,8 @@ fn erc_markers(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 }
 
 fn erc_report(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let severities = severity_bits(args)?;
-    let units = erc_units(args);
-    with_erc(engine, |netlist, settings, markers| {
-        let text = if args.text("format") == "json" {
-            report::json_report(netlist, settings, markers, severities, units)
-        } else {
-            report::text_report(netlist, settings, markers, severities, units)
-        };
-        json!({ "format": args.text("format"), "text": text })
-    })
+    let text = erc_report_file(&erc_input(engine)?, severity_bits(args)?, erc_units(args), args.text("format") == "json", None)?;
+    Ok(json!({ "format": args.text("format"), "text": text }))
 }
 
 fn drc_marker(args: &Args) -> Result<&str, CommandError> {

@@ -41,6 +41,8 @@ pub enum Emphasis {
     Dim,
     /// Drawn as `Normal` even while `Scene::dim_normal` dims the rest.
     Keep,
+    /// Drawn with no opacity: an item that a preview replaces (the items that the router shoves).
+    Hidden,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -380,6 +382,7 @@ impl Scene {
             Emphasis::Highlight => 1,
             Emphasis::Dim => 2,
             Emphasis::Keep => 3,
+            Emphasis::Hidden => 4,
         };
         let word = id / 4;
         let shift = (id % 4) * 8;

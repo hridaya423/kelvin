@@ -9,9 +9,13 @@ use crate::project::env_vars::Environment;
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::project::user_settings_dir;
 
+use crate::library::footprint::read_footprint;
+
 use super::super::expr::item::ItemId;
+use super::super::footprint::Footprint;
 use super::super::layer::UNDEFINED_LAYER;
 use super::code::DrcCode;
+use super::footprint_needs_update::footprint_needs_update;
 use super::provider::DrcRun;
 
 const FP_LIB_TABLE: &str = "fp-lib-table";
@@ -77,6 +81,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     let libraries = &run.state.footprint_libraries;
     let board = run.board.board;
     let mut lookups: HashMap<String, Lookup> = HashMap::new();
+    let mut cache: HashMap<(String, String), Option<Footprint>> = HashMap::new();
     for (index, footprint) in board.footprints.iter().enumerate() {
         if run.is_error_limit_exceeded(DrcCode::LibFootprintIssues) && run.is_error_limit_exceeded(DrcCode::LibFootprintMismatch) {
             return true;
@@ -90,18 +95,30 @@ pub fn run(run: &mut DrcRun) -> bool {
             None => Lookup::NoRow,
             Some(row) => libraries.loaded_dir(row).map_or(Lookup::NotEnabled, Lookup::Loaded),
         });
-        let message = match lookup {
-            Lookup::NoRow => format!("The current configuration does not include the footprint library '{}'", unescape_string(lib_name)),
-            Lookup::NotEnabled => format!("The footprint library '{}' is not enabled in the current configuration", unescape_string(lib_name)),
+        let (code, message) = match lookup {
+            Lookup::NoRow => (
+                DrcCode::LibFootprintIssues,
+                format!("The current configuration does not include the footprint library '{}'", unescape_string(lib_name)),
+            ),
+            Lookup::NotEnabled => (
+                DrcCode::LibFootprintIssues,
+                format!("The footprint library '{}' is not enabled in the current configuration", unescape_string(lib_name)),
+            ),
             Lookup::Loaded(dir) => {
-                if dir.join(format!("{fp_name}.kicad_mod")).is_file() {
-                    continue;
+                let library = cache.entry((lib_name.clone(), fp_name.clone())).or_insert_with(|| read_footprint(lib_name, fp_name, &dir.join(format!("{fp_name}.kicad_mod"))).ok());
+                match library {
+                    None => (DrcCode::LibFootprintIssues, format!("Footprint '{fp_name}' not found in library '{lib_name}'")),
+                    Some(library) => {
+                        if run.is_error_limit_exceeded(DrcCode::LibFootprintMismatch) || footprint_needs_update(board, footprint, library, run.board.design.max_error) != Some(true) {
+                            continue;
+                        }
+                        (DrcCode::LibFootprintMismatch, format!("Footprint '{fp_name}' does not match copy in library '{lib_name}'"))
+                    }
                 }
-                format!("Footprint '{fp_name}' not found in library '{lib_name}'")
             }
         };
         let item = ItemId::Footprint(index as u32);
-        let mut violation = run.item(DrcCode::LibFootprintIssues, &[item], run.board.footprint_center(index), UNDEFINED_LAYER);
+        let mut violation = run.item(code, &[item], run.board.footprint_center(index), UNDEFINED_LAYER);
         violation.message = message;
         run.report_violation(violation);
     }

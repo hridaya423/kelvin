@@ -118,10 +118,10 @@ pub(super) fn from_utf8(text: &str) -> String {
 
 pub(super) fn model_chain(chain: &ShapeLineChain) -> crate::pcb::polyline::LineChain {
     let mut out = crate::pcb::polyline::LineChain::default();
+    out.set_closed(chain.is_closed());
     for i in 0..chain.point_count() {
         out.append(chain.cpoint(i));
     }
-    out.set_closed(chain.is_closed());
     out
 }
 

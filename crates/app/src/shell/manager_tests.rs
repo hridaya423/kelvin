@@ -4,7 +4,7 @@ use super::keymap::{Action, Area};
 use super::{State, View, open};
 use crate::project_manager::Files;
 
-const PIC: &str = "D:/kelvin/ref/kicad/demos/pic_programmer/pic_programmer.kicad_pro";
+const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
 #[test]
 fn the_editor_actions_need_a_project_and_close_project_returns_to_the_start_screen() {

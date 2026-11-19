@@ -6,6 +6,14 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-19 20:48, File > Import > Non-KiCad Schematic
+
+- Model `claude-sonnet-5-5`, branch `t3/shell-symbol-properties`, `dev-next` merged at 20:14 (app compiles). Who/how often/shortest path: the engineer who moves a design from Eagle, once per project; File > Import, type the .sch path, Enter; the new project opens.
+- What it is: `shell/import.rs`, the form of the project import (`JobSpec` with `opens`): one field, the .sch of an Eagle project; Enter runs `project.import` (format eagle, project beside the file, board of the same name too) and opens the project through the project manager. A file that is not a .sch or does not exist gets KiCad's "No loader can read the specified file". Button and footer say Import (`JobSpec.verb`), Plot for the plot.
+- Gates: `cargo test -j 4 --release -p kelvin-app`: 110 passed, 0 failed (new: the import form test, runs the Eagle test file from the corpus through a private copy). `cargo check --all-targets`: no warnings.
+- Snapshots judged: `D:/kelvin/snaps/import/i-import-non-kicad.png`, `i-import-non-kicad-refused.png`. Faults corrected: the placeholder, the footer and the button said export. `design-slop` audit: clean.
+- Differences from KiCad (see "For the orchestrator"): KiCad replaces the open schematic in memory when a project is open; the engine has no command for that, so Kelvin makes a new project (KiCad's standalone behaviour, `setProject`). Only Eagle is read by `project.import`; the CADSTAR and PADS loaders exist in the engine but have no project import. The import log is counted, not shown.
+
 ### 2026-11-19 20:14, order (d): Plot Schematic
 
 - Model `claude-sonnet-5-5`, branch `t3/shell-symbol-properties`. Task note before the code: `docs/progress/dialogs-sch.md`, "Slice 4". Skills loaded as in the 18:14 report.
@@ -158,6 +166,7 @@ The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a que
 
 Needs of other lanes, and decisions to check.
 
+- Need of lane interchange (2026-11-19, `importNonKicadSchematic`): (1) `project.import` formats `cadstar`, `pads`, and the rest that `SCH_FILE_T` lists (the loaders `import::cadstar::sch_load::load_schematic_file`, `import::pads::sch_load::load_schematic_file` exist); (2) a command that replaces the open project's schematic with a loaded one, as `SCH_EDIT_FRAME::importFile` does when a project is open (the form then asks KiCad's "This operation replaces the contents of the current schematic" question); (3) the import log as text, for the report that KiCad shows.
 - Need of lane schematic (2026-11-19, `dialog_plot_schematic`): the plot job reads the saved files, so the plot form warns when the schematic has unsaved changes. A plot from the in-memory design (as `SCH_PLOTTER` does) removes the warning. Also: a keymap action for Specctra DSN export (`pcbnew.EditorControl.exportSpecctraDSN`) has no row in `keymap.rs` of the shell; lane pcb owns it.
 - Need of lane schematic (2026-11-19, `dialog_symbol_properties`): (1) a command that sets the alternate of a placed pin (`SCH_PIN::SetAlt`, then `SyncOtherUnits`); (2) a command that adds, deletes and reorders the fields of one symbol and sets a field's text attributes (`TransferDataFromWindow`); (3) the simulation model parameters as a query and a command. Until then the inspector shows the pin table read-only and the fields' text only.
 - Order of lane interchange (the orchestrator, 2026-11-19 16:58), done after `dialog_symbol_fields_table`: File > Import > Non-KiCad Schematic through `import::cadstar::sch_load::load_schematic_file` and `import::eagle::sch_io_eagle::load_schematic_file`, as `SCH_EDIT_FRAME::importFile` does after the load.

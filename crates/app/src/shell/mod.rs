@@ -1,6 +1,7 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
 mod export;
+mod import;
 mod plot;
 mod agent;
 mod attach;
@@ -725,7 +726,7 @@ impl State {
             return;
         }
         let view = self.ui.view.canvas();
-        if self.ui.view == View::Board && tools::route_action(self, a) {
+        if self.ui.view == View::Board && (tools::draw_action(self, a) || tools::route_action(self, a)) {
             return;
         }
         if self.ui.view == View::Gerber && self.gerbview_takes(a) {
@@ -783,6 +784,7 @@ impl State {
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
             Action::Plot => self.plot(),
+            Action::ImportNonKicadSchematic => self.import_non_kicad_schematic(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().filter_map(|i| sheets.groups.promote(i.uuid, sheets.entered)).collect(),
@@ -1271,9 +1273,21 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
-    ("route-tool", |s| tools::route_scene(s, "walkaround", true)),
-    ("route-shove", |s| tools::route_scene(s, "shove", false)),
-    ("route-highlight", |s| tools::route_scene(s, "highlight", false)),
+    ("route-tool-idle", |s| tools::route_scene(s, "idle")),
+    ("route-tool", |s| tools::route_scene(s, "head")),
+    ("route-shove", |s| tools::route_scene(s, "shove")),
+    ("route-highlight", |s| tools::route_scene(s, "highlight")),
+    ("route-drag", |s| tools::route_scene(s, "drag")),
+    ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
+    ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),
+    ("draw-line", |s| tools::draw_scene(s, "line", "started")),
+    ("draw-line-commit", |s| tools::draw_scene(s, "line", "commit")),
+    ("draw-rectangle", |s| tools::draw_scene(s, "rectangle", "started")),
+    ("draw-rectangle-commit", |s| tools::draw_scene(s, "rectangle", "commit")),
+    ("draw-circle", |s| tools::draw_scene(s, "circle", "started")),
+    ("draw-arc-radius", |s| tools::draw_scene(s, "arc", "arc-radius")),
+    ("draw-arc", |s| tools::draw_scene(s, "arc", "started")),
+    ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
     ("technical", |s| {
         s.ui.view = View::Board;
         s.ui.technical_open = true;
@@ -1583,6 +1597,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-fields-table-none", crate::fields_table::scenes::none),
     ("plot-schematic", plot::scenes::open),
     ("plot-schematic-current", plot::scenes::current),
+    ("import-non-kicad", import::scenes::open),
+    ("import-non-kicad-refused", import::scenes::refused),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-empty", export::scenes::empty),
@@ -1634,6 +1650,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-edited", |s| symbol_editor::scene(s, "edited")),
     ("symbol-field", |s| symbol_editor::scene(s, "field")),
     ("symbol-field-error", |s| symbol_editor::scene(s, "field-error")),
+    ("footprint-edit-library", |s| footprint_editor::scene(s, "edit-library")),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

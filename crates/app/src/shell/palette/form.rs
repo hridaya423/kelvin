@@ -69,6 +69,12 @@ pub struct Export {
     pub notice: Option<String>,
 }
 
+impl Export {
+    pub fn verb(&self) -> &'static str {
+        self.spec.job.map_or("Export", |job| job.verb)
+    }
+}
+
 /// An export that is an engine job and not a query: the arguments carry the job's parameter names.
 pub struct JobSpec {
     pub title: &'static str,
@@ -83,6 +89,11 @@ pub struct JobSpec {
     /// Runs the job with the arguments (and `current_page`, the page of the sheet shown) and writes into the output; the
     /// files written and the job's messages.
     pub run: fn(&Engine, &Value, &Path) -> Result<(Vec<String>, Vec<String>), String>,
+    /// The first file written is a project file, and the project opens.
+    pub opens: bool,
+    /// What the button and the footer call the action, and what the output field shows when it is empty.
+    pub verb: &'static str,
+    pub placeholder: &'static str,
 }
 
 /// Whether an argument shows for the values that the form holds now.
@@ -759,7 +770,7 @@ fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
 fn footer(form: &Form, c: &Colors) -> El {
     let (words, color) = match &form.outcome {
         Outcome::Missing(names) if names.is_empty() => (String::new(), c.ink_muted),
-        Outcome::Missing(names) => (format!("Fill {} to {}.", names.join(", "), if form.export.is_some() { "export" } else { "preview" }), c.ink_muted),
+        Outcome::Missing(names) => (format!("Fill {} to {}.", names.join(", "), form.export.as_ref().map_or("preview".to_owned(), |export| export.verb().to_lowercase())), c.ink_muted),
         Outcome::Preview(diff) => (summary(diff), c.ink),
         Outcome::Ready(words) => (words.clone(), c.ink),
         Outcome::Invalid => ("Correct the marked field.".into(), c.error),
@@ -778,7 +789,7 @@ fn footer(form: &Form, c: &Colors) -> El {
                 .items_center()
                 .opacity(if ready { 1.0 } else { 0.4 })
                 .child(caps(c, &["\u{21b5}".into()]))
-                .child(text(if form.export.is_some() { "Export" } else { "Apply" }).font(ty::LABEL).color(c.ink_muted)),
+                .child(text(form.export.as_ref().map_or("Apply", |export| export.verb())).font(ty::LABEL).color(c.ink_muted)),
         );
     };
     let enter_cap = || caps(c, &["\u{21b5}".into()]);

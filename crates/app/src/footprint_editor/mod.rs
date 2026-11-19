@@ -345,6 +345,14 @@ pub fn scene(s: &mut State, name: &str) {
             s.ui.palette_open = true;
             s.ui.query = TextEdit::new(if name == "menu" { "/place" } else { "/export" });
         }
+        "edit-library" => {
+            s.ui.view = View::Board;
+            let picked = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, b)| b.footprints.iter().find(|f| f.reference() == "U1")).map(|f| f.uuid);
+            if let Some(id) = picked {
+                s.set_selection(std::iter::once(id).collect());
+                s.edit_library_footprint();
+            }
+        }
         "filter" => {
             s.footprint_editor.filter = TextEdit::new("soic-8 3.9x4.9");
             s.footprint_rows();

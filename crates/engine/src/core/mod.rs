@@ -40,7 +40,7 @@ mod pcb_net_query;
 mod pcb_create;
 mod pcb_dimension;
 mod pcb_via;
-mod pcb_draw;
+pub mod pcb_draw;
 mod pcb_barcode;
 mod pcb_text;
 mod pcb_track;
@@ -619,11 +619,13 @@ impl Engine {
         let tool = self.route.tool.as_mut().expect("the tool was made above");
         let note = (def.run)(tool, self.design.pcb(), &args)?;
         let status = tool.status();
+        let nets = tool.highlight();
         let changes = tool.take_changes();
         let applied = if changes.is_empty() { None } else { Some(self.commit_route(changes)?) };
         Ok(RouteStep {
             applied,
             routing: status.routing,
+            nets,
             layer: self.design.pcb().layer_name(status.active_layer).to_string(),
             start: [status.start.x, status.start.y],
             end: [status.end.x, status.end.y],

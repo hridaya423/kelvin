@@ -3,8 +3,9 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::palette::form::{self, Input, Outcome};
-use super::{State, open, select_footprints};
+use super::{State, View, open, select_footprints};
 use crate::dialogs::pcb::{CREATE_ARRAY, MOVE_EXACT, OUTSET};
+use crate::dialogs::sch::{ANNOTATE, FIND_REPLACE, INCREMENT};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
@@ -124,4 +125,116 @@ fn a_save_keeps_the_other_dialogs_and_replaces_the_controls_it_names() {
     let mut empty = Value::Null;
     crate::dialogs::merge(&mut empty, "Outset Items", saved.as_object().unwrap());
     assert_eq!(empty, json!({ "Outset Items": { "x": 2, "polar": true } }));
+}
+
+fn schematic() -> Option<State> {
+    let mut s = board()?;
+    s.set_view(View::Schematic);
+    Some(s)
+}
+
+fn choose(s: &mut State, name: &str, value: &str) {
+    s.palette.form.as_mut().unwrap().choose(name, value);
+    form::check(s);
+}
+
+fn annotation_errors(s: &State, kind: &str) -> usize {
+    let errors = s.engine.as_ref().unwrap().query("annotation.check", &json!({})).unwrap();
+    errors.as_array().unwrap().iter().filter(|e| e["kind"] == kind).count()
+}
+
+fn footer(s: &State) -> String {
+    match &s.palette.form.as_ref().unwrap().outcome {
+        Outcome::Missing(names) => format!("missing {}", names.join(", ")),
+        Outcome::Preview(diff) => format!("{} changed", diff.modified.len()),
+        Outcome::Invalid => "invalid".into(),
+        Outcome::Failed(message) => message.clone(),
+    }
+}
+
+#[test]
+fn annotate_clears_and_annotates_in_one_open_dialog_and_keeps_its_options_where_kicad_does() {
+    let Some(mut s) = schematic() else { return };
+    crate::dialogs::open(&mut s, &ANNOTATE);
+    assert_eq!(
+        args(&s),
+        json!({ "scope": "all", "recursive": true, "order": "x", "method": "incremental", "start_number": 0, "reset": false, "regroup_units": false })
+    );
+    choose(&mut s, "scope", "sheet");
+    let (document, page) = (args(&s)["document"].clone(), args(&s)["page"].clone());
+    assert_eq!(document, json!("pic_programmer.kicad_sch"));
+    assert!(page.is_string());
+    choose(&mut s, "scope", "all");
+
+    (ANNOTATE.buttons[0].press)(&mut s);
+    assert!(s.palette.form.is_some() && s.ui.palette_open, "Clear Annotation leaves the dialog open");
+    assert!(annotation_errors(&s, "unannotated") > 0);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_some() && s.ui.palette_open, "Annotate leaves the dialog open");
+    assert_eq!(annotation_errors(&s, "unannotated"), 0);
+    assert_eq!(footer(&s), "0 changed");
+
+    choose(&mut s, "options", "reset");
+    toggle(&mut s, "regroup_units", true);
+    choose(&mut s, "order", "y");
+    assert_eq!((args(&s)["reset"].clone(), args(&s)["regroup_units"].clone()), (json!(true), json!(true)));
+    form::close(&mut s);
+    assert!(s.palette.form.is_none() && !s.ui.palette_open);
+    assert_eq!((s.ui.eeschema.annotation_options, s.ui.eeschema.annotation_regroup_units), (1, true));
+    let annotation = &s.engine.as_ref().unwrap().design().annotation;
+    assert_eq!(annotation.sort_order, kelvin_engine::sch::annotate::AnnotateOrder::YPosition, "the project takes the order");
+
+    crate::dialogs::open(&mut s, &ANNOTATE);
+    assert_eq!((args(&s)["order"].clone(), args(&s)["reset"].clone()), (json!("y"), json!(true)));
+}
+
+#[test]
+fn increment_annotations_names_its_controls_and_shows_the_engines_errors_at_them() {
+    let Some(mut s) = schematic() else { return };
+    crate::dialogs::open(&mut s, &INCREMENT);
+    assert_eq!(footer(&s), "missing Start reference designator");
+    fill(&mut s, "first", "U");
+    assert_eq!(error(&s, "first").as_deref(), Some("U ends in neither a number nor ?"));
+    fill(&mut s, "first", "U1");
+    fill(&mut s, "increment", "65");
+    assert_eq!(error(&s, "increment").as_deref(), Some("the increment is 1 to 64"));
+    fill(&mut s, "increment", "1");
+    choose(&mut s, "sheets", "all");
+    assert_eq!(args(&s), json!({ "first": "U1", "increment": 1, "all_sheets": true }));
+    assert!(matches!(s.palette.form.as_ref().unwrap().outcome, Outcome::Preview(ref diff) if !diff.modified.is_empty()));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none() && s.engine.as_ref().unwrap().can_undo());
+}
+
+#[test]
+fn find_next_walks_the_matches_in_page_order_and_wraps_and_replace_all_keeps_the_dialog_open() {
+    let Some(mut s) = schematic() else { return };
+    crate::dialogs::sch::find::next(&mut s, false);
+    assert!(s.palette.form.as_ref().is_some_and(|f| f.dialog.is_some_and(|d| std::ptr::eq(d, &FIND_REPLACE))), "no text opens the dialog");
+    fill(&mut s, "find", "BAT43");
+    let found = s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": "BAT43" })).unwrap();
+    let items: Vec<String> = found["matches"].as_array().unwrap().iter().map(|m| m["item"].as_str().unwrap().to_owned()).collect();
+    assert!(items.len() > 1);
+    let selected = |s: &State| s.selected.iter().map(ToString::to_string).collect::<Vec<_>>();
+    for item in &items {
+        form::enter(&mut s);
+        assert_eq!(selected(&s), [item.clone()]);
+    }
+    form::enter(&mut s);
+    assert_eq!(selected(&s), [items[0].clone()]);
+    assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("Reached end of schematic."));
+    crate::dialogs::sch::find::next(&mut s, true);
+    assert_eq!(selected(&s), [items[items.len() - 1].clone()], "Find Previous goes back from the first match to the last");
+
+    fill(&mut s, "replace", "BAT54");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_some(), "Replace All leaves the dialog open");
+    let replaced = s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": "BAT54" })).unwrap();
+    assert_eq!(replaced["matches"].as_array().unwrap().len(), items.len());
+    form::close(&mut s);
+    assert_eq!(s.ui.eeschema.base.params.find_replace_replace_string, "BAT54");
+
+    s.ui.eeschema.base.params.find_replace_find_string = "QQQ".into();
+    crate::dialogs::sch::find::next(&mut s, false);
+    assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("No matches found."));
 }

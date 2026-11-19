@@ -1153,6 +1153,16 @@ fn select_footprints(s: &mut State, references: &[&str]) {
 /// A dialog of the board editor over U1 and U2 of the board, with text typed into its controls and its switches set.
 fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     select_footprints(s, &["U1", "U2"]);
+    fill_dialog(s, action, typed, switched);
+}
+
+/// A dialog of the schematic editor on the root sheet, with text typed into its controls and its switches set.
+fn sch_dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
+    s.set_view(View::Schematic);
+    fill_dialog(s, action, typed, switched);
+}
+
+fn fill_dialog(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     s.run(action);
     let Some(form) = s.palette.form.as_mut() else { return };
     for (name, text) in typed {
@@ -1213,6 +1223,20 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("create-array-error", |s| dialog_scene(s, Action::CreateArray, &[("nx", "five")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
+    ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
+    ("annotate-reset", |s| sch_dialog_scene(s, Action::Annotate, &[], &["options", "order"])),
+    ("annotate-error", |s| sch_dialog_scene(s, Action::Annotate, &[("start_number", "ten")], &[])),
+    ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
+    ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
+    ("find-replace", |s| sch_dialog_scene(s, Action::FindAndReplace, &[("find", "BAT43"), ("replace", "BAT54")], &[])),
+    ("find-replace-found", |s| {
+        sch_dialog_scene(s, Action::FindAndReplace, &[("find", "BAT43")], &[]);
+        palette::form::enter(s);
+    }),
+    ("find-replace-none", |s| {
+        sch_dialog_scene(s, Action::FindAndReplace, &[("find", "QQQ")], &[]);
+        palette::form::enter(s);
+    }),
     ("proposal", propose_move),
     ("collapsed", |s| {
         s.ui.hierarchy_open = false;

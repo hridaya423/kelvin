@@ -14,7 +14,7 @@ use crate::sch::bounding_box::{text_bbox, text_item, text_offset, DrawingSetting
 use crate::sch::common::{unescape_string, EdaText, FillType, HAlign, LineStyle, Stroke, VAlign};
 use crate::sch::field::{Field, FieldId};
 use crate::sch::format::IU_PER_MM;
-use crate::sch::label::SpinStyle;
+use crate::sch::label::{set_spin_style, SpinStyle};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinShape, PinType};
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::text::Text;
@@ -28,7 +28,7 @@ use super::archive_parser::{
 use super::sch_loader::{add_new_field_to_symbol, CadstarSchArchiveLoader, PART_NAME_FIELD_NAME};
 
 /// `ARC_ACCURACY`: 0.01 mm.
-const ARC_ACCURACY: i32 = (IU_PER_MM * 0.01) as i32;
+pub(super) const ARC_ACCURACY: i32 = (IU_PER_MM * 0.01) as i32;
 /// The text code of a field that has no location of its own.
 const DEFAULT_TEXT_CODE: &str = "TC1";
 
@@ -37,6 +37,8 @@ const DEFAULT_TEXT_CODE: &str = "TC1";
 pub(super) enum TextKind {
     Field,
     Text,
+    /// A label, and whether it keeps its text centred vertically.
+    Label(bool),
 }
 
 impl CadstarSchArchiveLoader {
@@ -195,7 +197,7 @@ impl CadstarSchArchiveLoader {
     }
 
     /// `applyToLibraryFieldAttribute`.
-    fn apply_to_library_field_attribute(&self, location: &AttributeLocation, symbol_origin: V2, field: &mut Field) {
+    pub(super) fn apply_to_library_field_attribute(&self, location: &AttributeLocation, symbol_origin: V2, field: &mut Field) {
         field.text.pos = self.get_kicad_library_point(location.position.v2(), symbol_origin);
         self.apply_text_settings(&mut field.text, TextKind::Field, &location.text_code_id, location.alignment, location.orient_angle, location.mirror);
     }
@@ -220,7 +222,8 @@ impl CadstarSchArchiveLoader {
     }
 
     /// `applyTextSettings`. The justification is not used, as in KiCad. A field keeps its position and takes an angle
-    /// of 0 or 90 degrees; a text moves so that its box stays where the CADSTAR anchor put it.
+    /// of 0 or 90 degrees; a text moves so that its box stays where the CADSTAR anchor put it; a label keeps its position,
+    /// which its connection needs, and takes the spin style.
     pub(super) fn apply_text_settings(&self, text: &mut EdaText, kind: TextKind, text_code_id: &str, alignment: Alignment, orient_angle: i64, mirrored: bool) {
         self.apply_text_code_if_exists(text, text_code_id);
         text.angle = self.get_angle(orient_angle).as_degrees();
@@ -253,11 +256,12 @@ impl CadstarSchArchiveLoader {
                 };
                 text.v_align = VAlign::Bottom;
             }
+            TextKind::Label(centers_vertically) => set_spin_style(text, spin, centers_vertically),
         }
     }
 
     /// `getSpinStyle( long long, bool )`: a mirrored text turns by 180 degrees.
-    fn get_spin_style(&self, cadstar_orientation: i64, mirror: bool) -> SpinStyle {
+    pub(super) fn get_spin_style(&self, cadstar_orientation: i64, mirror: bool) -> SpinStyle {
         let spin_style = spin_style_of(self.get_angle(cadstar_orientation));
         if mirror { rotate_ccw(rotate_ccw(spin_style)) } else { spin_style }
     }
@@ -339,7 +343,7 @@ fn fix_text_position_no_alignment(text: &mut EdaText) {
 }
 
 /// `getSpinStyle( const EDA_ANGLE& )`.
-fn spin_style_of(orientation: EdaAngle) -> SpinStyle {
+pub(super) fn spin_style_of(orientation: EdaAngle) -> SpinStyle {
     let degrees = orientation.normalized180().as_degrees();
     if (-45.0..=45.0).contains(&degrees) {
         SpinStyle::Right
@@ -363,7 +367,7 @@ fn rotate_ccw(spin_style: SpinStyle) -> SpinStyle {
 }
 
 /// `mirrorX`: left and right change places.
-fn mirror_x(alignment: Alignment) -> Alignment {
+pub(super) fn mirror_x(alignment: Alignment) -> Alignment {
     match alignment {
         Alignment::NoAlignment | Alignment::BottomLeft => Alignment::BottomRight,
         Alignment::CenterLeft => Alignment::CenterRight,
@@ -376,7 +380,7 @@ fn mirror_x(alignment: Alignment) -> Alignment {
 }
 
 /// `rotate180`.
-fn rotate180(alignment: Alignment) -> Alignment {
+pub(super) fn rotate180(alignment: Alignment) -> Alignment {
     match alignment {
         Alignment::NoAlignment | Alignment::BottomLeft => Alignment::TopRight,
         Alignment::BottomCenter => Alignment::TopCenter,

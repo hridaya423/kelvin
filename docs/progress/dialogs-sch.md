@@ -88,3 +88,13 @@ Tests: engine `core::sch_fields_table_tests` (2); app `the_fields_table_sorts_fi
 Snapshots (`D:/kelvin/snaps/fields-table/`, judged): `s3-symbol-fields-table.png`, `s3-2x-symbol-fields-table.png`, `s3-symbol-fields-table-filter.png`, `s3-symbol-fields-table-edit.png`.
 
 Faults found by looking and fixed: the checkbox labels showed beside the boxes and cluttered the field list (now the accessible label only); the sort arrow was missing for a preset without a sort field.
+
+## Slice 3b: the table by keyboard, and the field list (18:40, written before the code)
+
+The user's task (the rule of 2026-11-19, step 2):
+
+- Who: the engineer who prepares a BOM or fixes a property for many symbols (the value, the footprint, a part number) before a release.
+- How often: a few times in a project, in bursts. A burst is tens to hundreds of cell edits in one sitting; field changes (a new column, a rename, a removal) happen once or twice in a project.
+- Shortest path: open the table by the key or the palette, type in the filter (the filter has the focus on opening), press Down to enter the grid, type the new text over the active cell, Enter (the edit commits and the next row of the column is active), and so on; Escape leaves the cell. Nothing else is needed for the common case. Slice 3a was pointer-only; that was a miss against section 2 of the design bar and this slice corrects it.
+- Field changes live where the fields are: the field list on the left. A press on a field opens its name, label and order inline under it. No dialog opens over the table, and no confirmation asks for a removal: the table's edits are history steps, and the footer offers Undo.
+- States designed: filter with no match (done), no symbol in scope (done), cell in edit, read-only cell (status line names the reason), field selected, mandatory or generated field selected (name and removal disabled with the reason), a name that the table refuses (inline error under the input, KiCad's message), many rows (virtual list; the keyboard reveals a row), long text (truncated with help).

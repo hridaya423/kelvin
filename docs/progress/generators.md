@@ -22,7 +22,7 @@ Decisions:
 
 ## Slice 2: delete and layer of a tuning pattern
 
-Done (code, not yet built at the time of writing):
+Done (tests pass on `0295aa5b`):
 
 - `router/pcb_tuning_pattern.rs`: `removeToBaseline` (the line through the base line's ends gives way, in the root world, to the line with the base line in place; the interface hears of each old link as removed and each new link as added), `Remove` (both base lines for a pair; `recoverBaseline` when no line passes the ends) and `recoverBaseline` (the segments and arcs within the outline give way to the base lines at the narrowest width that the outline touches, 0.1 mm without one). `pub fn remove` gives the board changes of every change set, unfiltered, as `Remove` stages them.
 - `core/pcb_generators.rs`: `remove_generators`, the generator-only branch of `EDIT_TOOL::DeleteItems`: for each generator in turn, `genRemove` on the board that the previous one left, then the generator goes. `board_item.delete` calls it when only tuning patterns are named, in place of the refusal; the action `pcbnew.Generator.genRemove` maps to `board_item.delete`.
@@ -36,7 +36,7 @@ Decisions:
 
 ## Slice 3: move of a lone tuning pattern
 
-Done (code, not yet built at the time of writing):
+Done (tests pass on `0295aa5b`):
 
 - `router/pcb_tuning_pattern.rs`: `regenerate` takes a movement: `EditStart`, then `PCB_TUNING_PATTERN::Move` under `IN_EDIT` (origin and end move; tracks and base lines stay), `Update` and `EditFinish`. The rebuild passes no movement.
 - `core/pcb_generators.rs`: `board.move_tuning_pattern` (`id`, `dx`, `dy`), the lone-generator branch of `EDIT_TOOL::doMoveSelection` (`genStartEdit`, `Move`, `genUpdateEdit`, `genFinishEdit`, one commit). A locked pattern is refused, as the move tool moves nothing. The per-generator commit code is shared with the rebuild (`edit`).
@@ -49,7 +49,7 @@ Decisions:
 
 ## Slice 4: the generators manager
 
-Done (code, not yet built at the time of writing):
+Done (tests pass on `0295aa5b`):
 
 - `core/pcb_generators.rs`: the query `board.generators`, the table of `DIALOG_GENERATORS::RebuildModels`: one table per generator name in name order (`std::map<wxString, ...>`), one row per generator in uuid order (`std::map<KIID, ...>`, byte order), with the net (`m_lastNetName`) and the tuning text (`m_tuningInfo` as `SetProperties` makes it from the loaded length and status: `MessageTextFromValue` in mm, or ps in the time domain, then the status; empty for a length of 0). The dialog's buttons are `board.regenerate_generators` with and without ids.
 - Test: `the_generators_query_lists_the_manager_table` (issue17971, a KiCad 8 file without a tuned length: empty text; diff_pair_uncoupled_tuning_drc: "42.7173 mm (tuned)").
@@ -61,7 +61,7 @@ Decisions:
 
 ## Slice 5: the point editor on a tuning pattern
 
-Done (code, not yet built at the time of writing):
+Done (tests pass on `0295aa5b`):
 
 - `router/pcb_tuning_pattern.rs`: `MakeEditPoints` (origin, end, amplitude handle, spacing handle; on the centre line of a pair) and `UpdateFromEditPoints` (the origin and the end from their points; the active amplitude handle sets the maximum amplitude and the side, the active spacing handle the spacing, both truncated to 0.01 mm by KiCad's integer division `value / mmToIU( 0.01 )`), with `SetMaxAmplitude`'s clamps. `regenerate` takes a `PatternEdit` (`Rebuild`, `Move`, `MovePoint`); the points are made before `EditStart`, as the point editor makes them on selection.
 - `core/pcb_corner.rs`: `board_item.edit_points` lists the four points of a tuning pattern, and `board_item.move_point` with `point` 0 to 3 runs `genStartEdit`, `UpdateFromEditPoints`, `genUpdateEdit` and `genFinishEdit` in one commit (`pcb_generators::move_point`).
@@ -69,13 +69,13 @@ Done (code, not yet built at the time of writing):
 
 ## Slice 6: creation of a tuning pattern
 
-Done (code, not yet built at the time of writing):
+Done (the generator tests, 6 of 6, pass on `3103b514`; the full run on `0295aa5b` passed all others):
 
 - `router/pcb_tuning_pattern/` is a directory now: `mod.rs` (the former file), `create.rs`, and `tests.rs` (the module's tests, which reach its private items).
 - `create.rs`: `CreateNew` and the constructor (the mode's meander defaults of the board design settings: the project's `board.design_settings.tuning_pattern_settings` entry as `read_settings` reads it, from `MEANDER_SETTINGS()`; without the entry, a spacing of 0.6 mm, 1 mm for a pair), `initBaseLine`, `initBaseLines` (the coupled line in both pair modes, on `DpCoupledNet`), the `m_updateSideFromEnd` branch of `EditStart`, and `place`, the clicks of `DRAWING_TOOL::PlaceTuningPattern`.
 - `mod.rs`: `EditStart` makes the base lines when they are not valid, then runs the side branch. `Update` makes them when they are not valid, else resets the lines to them, and returns false without a base line (`wxCHECK`). `regenerate` no longer refuses a pattern without valid base lines.
 - `core/pcb_generators.rs`: the command `board.place_tuning_pattern` (`track`, `at`, `to`, `mode`; kicad_actions `TuneSingleTrack`, `TuneDiffPair`, `TuneDiffPairSkew`). A member track of a generator is refused with KiCad's message. The rebuild, the move, the point editor, the delete and the placement share `stage_changes` and `tuning_entry`.
-- Test: `placing_a_tuning_pattern_where_one_was_deleted_rebuilds_it` (issue17971). A track inside the pattern is refused. After the delete, a diff-pair pattern from the old origin to a cursor 0.5 mm right of the old end must give the old ends, base lines, side (left), width, gap, status and length, and the same tracks as a rebuild of the old pattern. Undo restores the board.
+- Test: `placing_a_tuning_pattern_where_one_was_deleted_rebuilds_it` (issue17971). A track inside the pattern is refused. After the delete, a diff-pair pattern from the old origin to a cursor 0.5 mm right of the old end must give the old ends, base lines, side (left), width, gap and length (28,929,494 nm), and the same tracks as a rebuild of the old pattern. Its status is tuned where the rebuild's is too short: a new pattern's target band runs from 0 to unconstrained (`SetTargetLength( LENGTH_UNCONSTRAINED )`), and the KiCad 8 file's from 999,999.9 to 1,000,000.1 mm. Undo restores the board.
 
 Decisions:
 

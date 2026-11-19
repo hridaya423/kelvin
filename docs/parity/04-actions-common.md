@@ -30,8 +30,8 @@ Status, stream and note: set by the ledger run of 2026-11-17 and updated at 20:1
 | `common.InteractiveSelection.reselectItem` (internal event, no label) | common/tool/actions.cpp | app-tools | S | app | none | in progress |  |
 | `common.InteractiveSelection.clear` (internal event, no label) | common/tool/actions.cpp | app-tools | S | app | none | in progress |  |
 | `common.InteractiveSelection.selectionMenu` (internal event, no label) | common/tool/actions.cpp | app-tools | S | app | none | in progress |  |
-| Group Items (`common.Interactive.group`; Group the selected items so that they are treated as a single item) | common/tool/actions.cpp | pcb-edit | S | engine | none | in progress |  |
-| Ungroup Items (`common.Interactive.ungroup`; Ungroup any selected groups) | common/tool/actions.cpp | pcb-edit | S | engine | none | in progress |  |
+| Group Items (`common.Interactive.group`; Group the selected items so that they are treated as a single item) | common/tool/actions.cpp | pcb-edit | S | engine | none | done | `board_item.group`; gate `pcb-edit-oracle 1 2000` (pcb-edit.md); test in `core/pcb_delete_tests.rs` |
+| Ungroup Items (`common.Interactive.ungroup`; Ungroup any selected groups) | common/tool/actions.cpp | pcb-edit | S | engine | none | done | `board_item.ungroup`; gate `pcb-edit-oracle 1 2000` (pcb-edit.md); test in `core/pcb_tests.rs` |
 | Add Items (`common.Interactive.addToGroup`; Add items to group) | common/tool/actions.cpp | pcb-edit | S | engine | none | in progress |  |
 | Remove Items (`common.Interactive.removeFromGroup`; Remove items from group) | common/tool/actions.cpp | pcb-edit | S | engine | none | in progress |  |
 | Enter Group (`common.Interactive.groupEnter`; Enter the group to edit items) | common/tool/actions.cpp | pcb-edit | S | engine | none | in progress |  |

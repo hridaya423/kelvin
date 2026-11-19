@@ -13,10 +13,10 @@ CARGO_TARGET_DIR=C:/kelvin-build/target-board TMP=D:/kelvin/tmp TEMP=D:/kelvin/t
 - zones slice and sync slice reported (2026-11-18, head `9bb0adf`). The swap commands `board.swap_pad_nets` and `board.swap_gate_nets` (`core/pcb_swap_nets.rs`) are in and tested. The kept-connectivity class of `issue25521_zone_names` is KiCad's own anchor asymmetry, not a defect (`pcb-edit.md`).
 - footprint-editor slice reported (2026-11-18, head `c8bf574`): `fp-edit-oracle` seeds 1 and 2, 0 different.
 - pcb-io-2 has no workable item this round: item 3 waits for the `cleanup` scope, item 6 needs FreeType hinting, and the stock-library upgrade run is too long for a slice (`pcb-io-2.md`).
-- generators (`docs/progress/generators.md`): slice 1, the rebuild of tuning patterns and the gate `generators-compare`; slice 2, the delete of tuning patterns alone (`genRemove`) and the pattern's Layer moving its members; slice 3, `board.move_tuning_pattern`; slice 4, the query `board.generators` (the Generators Manager table); slice 5, the point editor on a pattern; slice 6, `board.place_tuning_pattern` (the tuning tools, `CreateNew`, `initBaseLines`). Slices 1 to 3 have run the release gate; slices 3 to 6 wait for the full test run.
+- generators (`docs/progress/generators.md`): slice 1, the rebuild of tuning patterns and the gate `generators-compare`; slice 2, the delete of tuning patterns alone (`genRemove`) and the pattern's Layer moving its members; slice 3, `board.move_tuning_pattern`; slice 4, the query `board.generators` (the Generators Manager table); slice 5, the point editor on a pattern; slice 6, `board.place_tuning_pattern` (the tuning tools, `CreateNew`, `initBaseLines`). Slices 1 to 6 are reported (2026-11-19 02:15, head `3103b514` plus the progress commit).
 - 2026-11-19: the orchestrator merged head `e643a174` into `dev-next`; `dev` and `dev-next` are at `8ec3e9ef`, and the lane branch fast-forwarded to it. The orchestrator's three changes in lane code: `unsafe impl Send for ToolBase` (`router/pns_tool_base.rs`), `library_dir` in `core/footprint_edit/library.rs` reads `design.library_manager`, and `DocId::Footprint(_)` arms in three schematic files. Every footprint library lookup goes through `design.library_manager`.
 - `ToolBase: Send` (the SAFETY note now says this, and `ToolBase::with` and `RouterTool::with` require a `Send` result since `44c0844c`, so an `Rc` cannot leave through them): the cell holds `Rc` values (the compiled rule closures of `DrcEngine`, `Rc<NetClass>`, `Rc<ComponentClass>`, `Rc<LayerChoices>` and the zone outline caches of `ExprState`), so "it holds no `Rc`" is false. The impl is still sound while every `Rc` in the cell is made inside it (`BoardRules::new` builds from a board clone and loaded settings) and no clone leaves the `Engine`; the engine has no `thread_local!`. To keep `Engine: Send`: no public function of `ToolBase`, `RouterTool`, `KicadIface` or `BoardRules` may hand an `Rc` (or a value that holds one, such as a `libeval` `Value`) to a caller that keeps it outside the engine, and no `thread_local!` cache may share an `Rc` with the rule engine.
-- Rule 14 (parity ledger): rows set with each report from now on.
+- Rule 14 (parity ledger): rows set with each report from now on. 2026-11-19: 101 rows of scopes router, router-board, pcb-edit, zones and footprint-editor set (65 done, 32 partial, 4 in progress). The scripts that map rows to commands and tests were session files; the rule they follow: a row is done when every command it names has a unit test or a gate, partial when the row is a tool loop (app, M or L) or a part is open, and in progress when no test names a command.
 
 ## Step 0
 
@@ -37,11 +37,18 @@ The merged head built at once: no compile error and no warning, so no merge fix 
 
 ## Next three steps
 
-1. generators: the end of the release gate (log `D:/kelvin/tmp/board-gen.log`); then the full tests on the head with slices 3 to 6, `git merge dev-next`, the ledger rows (rule 14), and the report of generators slices 1 to 6 with the heads of the earlier slices (draft in the session scratchpad; its content is in this file and `generators.md`).
-2. generators: the rebuild differences, from the fastest reproducer up: One-Air-Max (1 of 2 patterns; the /USB_D- rebuild gives a straight line; its path runs through the inline pad of C72, which KiCad 10 walks through and KiCad 9, which wrote the file, did not), then CM5 (5 of 15), then jetson (150 of 167). Run the built `C:/kelvin-build/target-board/release/xtask.exe generators-compare One-Air-Max` for the per-pattern lengths.
+1. generators: trace the rebuild length of One-Air-Max `d5087ea6` (39.223383 mm against 38.157 mm of tracks on KiCad 10's path): the via height (1.2 mm stackup, `use_height_for_length_calcs` true), the clipping in the end pads and the via (0.8 mm). Then issue18045 `a715d456` (skew 1.012 mm, a KiCad 8 file) and CM5 (5 of 15, a 9.99 file). Details: `KELVIN_REF=D:/kelvin/ref C:/kelvin-build/target-board/release/xtask.exe generators-compare <part of the path>` (the binary is of `946abec9`; rebuild it after a router change).
+2. generators: tests of `board.place_tuning_pattern` in modes `single` and `diff_pair_skew`; the cost of a new `ToolBase` for each pattern (6.7 s a pattern on jetson).
 3. pcb-edit: `teardrop_arc_anchor` #349 (an unconnected edge only Kelvin has, for a fresh build too).
 
 ## Last report
+
+generators slices 1 to 6, 2026-11-19 02:15: tested head `3103b514`; `dev-next` (`8ec3e9ef`) has nothing new to merge.
+
+- Gate (release, `946abec9`): `generators-compare`: 13 boards (equal 4, different 9, failed 0); 379 patterns, 38 equal; 2,082.9 s. Of the 2 boards that KiCad 10 wrote, 3 of 4 patterns are equal. The other 11 were written by KiCad 7.99 to 9.99, whose tuning path is shorter than KiCad 10's (`generators.md`).
+- Tests (debug): on `0295aa5b`, 1,317 passed, 1 failed (the new placement test, whose status assertion was wrong), 2 ignored; on `3103b514`, the 6 generator tests pass.
+- Ledger: 101 rows (65 done, 32 partial, 4 in progress).
+- Remains: the rebuild differences, the placement modes single and skew, the per-pattern cost; the interactive tools in the app (lane `shell`).
 
 footprint-editor slice, 2026-11-18: tested head `c8bf574`; `dev-next` (`ad61fa4`) has nothing new to merge.
 

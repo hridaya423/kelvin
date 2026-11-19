@@ -204,22 +204,13 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 1, Specctra slice (orchestrator 04:42, 05:10, 06:16). DSN export done (`51f83ce2`, `81c41347`):
-`specctra/export.rs` and `export_image.rs` port `specctra_export.cpp`; the query `board.export_specctra_dsn` exposes
-it. Gate `cargo xtask specctra-compare`: 26 equal, 0 different, 0 failed (17 demos, 9 QA boards; six QA oracle files
-added today, one KiCad process each). The `openair-max` oracle file was stale: KiCad's `static const LSET all_cu` in
-`makePADSTACK` kept the copper count of the first board of the oracle process; a fresh process writes what Kelvin
-writes (`specctra.md`, "Board to DSN conversion").
+Round 2. The scopes `plot-2`, `fab-export`, `board-plot`, `barcode`, `cli-jobs`, `font-hinting` and the Specctra slice have each had a slice; the open items are in each scope's progress file ("Not done" and "Remaining"). The scope in work: `cli-jobs`, jobs behind the exporters that the lane merged.
 
 ## Next three steps
 
-1. SES import: port `specctra_import.cpp` (`makeTRACK`, `makeARC`, `makeVIA`, `FromSESSION`,
-   `ImportSpecctraSession`) into `crates/engine/src/specctra/`.
-2. A gate: a session built from each oracle DSN (placement and wiring as a router returns them), imported by KiCad's
-   Python (`pcbnew.ImportSpecctraSES`, private copy, timeout) and by Kelvin; the saved boards compared with new item
-   uuids masked.
-3. Then the small Gerber drill writer (`pcb/export/plotter_gerber.rs`) replaced by the full plotter of
-   `plot/gerber.rs`, with the drill gate (581 equal) as the proof.
+1. `cli-jobs`: read "Remaining" and "Not done" in `docs/progress/cli-jobs.md` and take the open item that has a KiCad oracle.
+2. `plot-2`, `board-plot`: the files that still differ in the gates of the last reports (`plot.md`, `board-plot.md`).
+3. `fab-export`: `Rule areas` flags for the BOM and the other items in "Not done".
 
 ## Last report
 
@@ -249,6 +240,16 @@ passed; plot-2 slice, head `bf000b86`.
 ## Reports
 
 Newest first.
+
+### Specctra slice, 2026-11-19 18:10
+
+Model `claude-sonnet-5-5`, branch `t3/specctra-ses-import`. Head: this commit; code `3bbe372d` (merged into `dev-next` by the orchestrator at 17:5x; `dev-next` `93777af8` merged back by fast-forward, no conflict, `Cargo.lock` unchanged).
+
+- SES import: `specctra/import.rs` checked against `specctra_import.cpp`, plus the command `board.import_specctra_session` (`core/pcb_specctra.rs`, unit test `import_specctra_session_moves_the_footprint_and_replaces_the_tracks`). Gate `cargo xtask specctra-ses-compare` (KiCad `ImportSpecctraSES` and `SaveBoard` as oracle, one board per process, 26 boards): 23 equal, 0 different, 0 failed, 3 without oracle (`jetson`, `microwave`, `openair-max`: KiCad does not return in 420 s). 51,648 tracks and vias, 0 skipped. The first run was 12 equal, 11 different; the causes are in `specctra.md`, "Session to board conversion": `BuildConnectivity` at the end of the import (net propagation of free vias), the project's net class drill for a via without a drill, the layer flip of footprint points, and the gate's masks (new uuids, zone order). Two of the causes are in code that other lanes own, and I changed them by the smallest edit: `pcb/text_vars.rs::set_project` and `pcb/legacy_settings.rs` (the via drill of the project net class, read by every `Via::drill_value` caller), and `pcb/footprint_flip.rs` (the layer of a footprint point flips, as `PCB_POINT::Flip` does; `board.flip` already did).
+- Gerber drill writer: `pcb/export/plotter_gerber.rs` is gone. `gendrill_gerber_writer.rs` uses `plot/gerber.rs` (`GerberPlotter`) and `plot/gerber_metadata.rs`; `gbr_make_project_guid_from_string` moved to `gerber_metadata.rs`. Drill gate (`fab-export-compare drill` on the debug build, 44 boards, one process per board): 581 equal, 0 different, 0 KiCad failed (log `D:/kelvin/output/compare-drill.log`).
+- `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `93777af8` with this commit's docs: 1,532 passed, 0 failed, 2 ignored (engine library 1,407; CLI 18 + 1 + 1; xtask 5; the engine integration tests). `cargo check -j 4 -p kelvin-engine -p kelvin-cli -p xtask --all-targets`: no error. `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing.
+- Ledger: `02-actions-pcb.md` rows 158 and 159 and `08-formats.md` rows 68 and 69 are `done`.
+- Scope `specctra` is finished for lane `output`: both converters are ported and gated.
 
 ### Takeover, 2026-11-19 16:48
 

@@ -80,3 +80,17 @@ fn moving_a_lone_tuning_pattern_slides_it_along_its_line() {
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+#[test]
+fn the_generators_query_lists_the_manager_table() {
+    let engine = corpus_board(ISSUE_17971);
+    let listed = engine.query("board.generators", &json!({})).unwrap();
+    assert_eq!(
+        listed,
+        json!({ "tables": [{ "name": "Tuning Pattern", "rows": [{ "id": PATTERN, "net": "/D-", "tuning": "" }] }] })
+    );
+
+    let engine = corpus_board("qa/data/pcbnew/diff_pair_uncoupled_tuning_drc.kicad_pcb");
+    let listed = engine.query("board.generators", &json!({})).unwrap();
+    assert_eq!(listed["tables"][0]["rows"][0]["tuning"], json!("42.7173 mm (tuned)"));
+}

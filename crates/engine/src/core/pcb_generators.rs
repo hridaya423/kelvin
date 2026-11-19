@@ -1,16 +1,21 @@
 // Port of KiCad 10.0.8 pcbnew/tools/generator_tool.cpp (RegenerateAllOfType, RegenerateSelected and GenEditAction),
-// and of the lone-generator branch of EDIT_TOOL::doMoveSelection in pcbnew/tools/edit_tool_move_fct.cpp.
+// of the lone-generator branch of EDIT_TOOL::doMoveSelection in pcbnew/tools/edit_tool_move_fct.cpp, and of the
+// table of pcbnew/dialogs/dialog_generators.cpp (DIALOG_GENERATORS::RebuildModels, PCB_TUNING_PATTERN::GetRowData).
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde_json::{json, Value as Json};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
-use crate::pcb::generator::TuningStatus;
+use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
+use crate::pcb::generator::{TuningPattern, TuningStatus};
+use crate::properties::units::message_text_from_value;
 use crate::router::pcb_tuning_pattern::{self, regenerate, PatternChange};
 
-use super::CommandError;
+use super::queries::QueryDef;
+use super::{CommandError, Engine};
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
@@ -158,4 +163,50 @@ pub(super) fn remove_generators(commit: &mut Commit, ids: &[Kiid]) -> Result<(),
     }
 
     Ok(())
+}
+
+pub(super) const GENERATORS: QueryDef = QueryDef {
+    name: "board.generators",
+    title: "Generators",
+    description: "The board's generators as KiCad's Generators Manager lists them: one table for each generator name, \
+                  in name order, with one row for each generator in uuid order. A tuning pattern's row gives the net \
+                  of its last tuning and the tuning text, the tuned length in millimetres (picoseconds in the time \
+                  domain) and the status; the text is empty when the file gave no tuned length. \
+                  board.regenerate_generators does what the dialog's rebuild buttons do.",
+    args: &[],
+    run: generators,
+};
+
+/// `m_tuningInfo` as `PCB_TUNING_PATTERN::SetProperties` makes it from a loaded length and status.
+fn tuning_info(pattern: &TuningPattern) -> String {
+    if pattern.tuning_length == 0 {
+        return String::new();
+    }
+    let status = match pattern.status {
+        TuningStatus::TooLong => "too long",
+        TuningStatus::TooShort => "too short",
+        TuningStatus::Tuned => "tuned",
+    };
+    let units = if pattern.is_time_domain { EdaUnits::Ps } else { EdaUnits::Mm };
+    let length = message_text_from_value(&PCB_IU_SCALE, units, pattern.tuning_length as f64, true, EdaDataType::Distance);
+    format!("{length} ({status})")
+}
+
+fn generators(engine: &Engine, _: &Args) -> Result<Json, CommandError> {
+    let design = engine.design();
+    if design.connectivity().is_none() {
+        return Err(CommandError::Refused("the design has no board".to_string()));
+    }
+    let mut tables: BTreeMap<&str, BTreeMap<Kiid, Json>> = BTreeMap::new();
+    for generator in &design.pcb().generators {
+        let row = json!({
+            "id": generator.uuid.to_string(),
+            "net": generator.pattern.last_net_name,
+            "tuning": tuning_info(&generator.pattern),
+        });
+        tables.entry(generator.name.as_str()).or_default().insert(generator.uuid, row);
+    }
+    let tables: Vec<Json> =
+        tables.into_iter().map(|(name, rows)| json!({ "name": name, "rows": rows.into_values().collect::<Vec<_>>() })).collect();
+    Ok(json!({ "tables": tables }))
 }

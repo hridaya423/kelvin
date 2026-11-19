@@ -47,6 +47,18 @@ Decisions:
 - One move step. KiCad's interactive drag runs `Move` and `genUpdateEdit` for each mouse motion, and each `Update` starts from the base line that the previous one left; an agent gives the final offset once. The app's drag loop can call the command per step if it wants KiCad's intermediate states.
 - `item.move` (engine-core's raw move) of a generator stays a rigid move of the pattern and its members, as `board_item.move_exact` is in KiCad (`PCB_TUNING_PATTERN::Move` without `IN_EDIT`).
 
+## Slice 4: the generators manager
+
+Done (code, not yet built at the time of writing):
+
+- `core/pcb_generators.rs`: the query `board.generators`, the table of `DIALOG_GENERATORS::RebuildModels`: one table per generator name in name order (`std::map<wxString, ...>`), one row per generator in uuid order (`std::map<KIID, ...>`, byte order), with the net (`m_lastNetName`) and the tuning text (`m_tuningInfo` as `SetProperties` makes it from the loaded length and status: `MessageTextFromValue` in mm, or ps in the time domain, then the status; empty for a length of 0). The dialog's buttons are `board.regenerate_generators` with and without ids.
+- Test: `the_generators_query_lists_the_manager_table` (issue17971, a KiCad 8 file without a tuned length: empty text; diff_pair_uncoupled_tuning_drc: "42.7173 mm (tuned)").
+
+Decisions:
+
+- The empty column that `PCB_GENERATOR::GetRowData` adds (`{ {} }` without `GENERATOR_ORDER`) is left out: it has no name and no value. The UUID column, hidden in the dialog, is the row's `id`.
+- After a rebuild in the session, KiCad's text uses the user's units (`Update`); the engine has no user units, so the query always gives the loaded form.
+
 ## Gate numbers
 
 (pending the first run)

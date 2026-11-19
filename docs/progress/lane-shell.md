@@ -6,6 +6,12 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-19 16:55, takeover by a new agent (Claude Sonnet 5.5, `claude-sonnet-5-5`)
+
+- Branch `t3/shell-symbol-properties`. `git merge --no-ff t3/shell-lane-implementation` (head `24d1ba23`, 3 commits not on `dev`) in `dd2053b0`: one conflict, in `shell/mod.rs` `poll` (the footprint reveal from `dev` and the inspector focus of the old lane): both lines kept. No other conflict.
+- Tests on `dd2053b0`, release profile: `cargo test -j 4 --release --no-fail-fast -p kelvin-app`: 89 passed, 0 failed, 0 ignored. The merge changes no file of `crates/engine`, so no engine test ran. The old worktree has no uncommitted file (task statement); nothing changed there.
+- Next: dialogs-sch slice 2, `dialog_symbol_properties` (inspector first).
+
 ### 2026-11-19 07:17, the editors' settings files
 
 - Head `ce8dd753` (`dev-next` `67afacef` merged: 51 files, none in `crates/app`, no `Cargo.lock` change, no conflict). Code in `9f101822`.

@@ -20,7 +20,7 @@ use kelvin_engine::settings::layer_ids::*;
 
 use super::context::Owner;
 use super::dangling::transform_coordinate;
-use super::gal::Prim;
+use super::gal::{Prim, tag_part};
 use super::painter::Painter;
 use super::settings::{DEFAULT_LINE_WIDTH_MILS, EXCLUDE_FROM_SIMULATION_LINE_WIDTH_MILS};
 use super::pins::{mirror_pin, pin_root, rotate_pin_ccw, stacked_text_side_flipped, target_pin_radius, PinParent, PlacedPin};
@@ -438,8 +438,12 @@ impl Painter<'_> {
                 continue;
             }
             if !shadows || self.settings.draw_selected_children {
-                for field in &symbol.fields {
+                for (k, field) in symbol.fields.iter().enumerate() {
+                    let start = out.len();
                     self.draw_field(out, item, field, FieldOwner::Symbol(symbol, cached), layer, dnp);
+                    if self.settings.tag_parts {
+                        tag_part(out, start, lib.items.len() + k);
+                    }
                 }
             }
             if is_fields_layer(layer) {
@@ -447,7 +451,7 @@ impl Painter<'_> {
             }
             let (items, parent) = placed.get_or_insert_with(|| self.place_symbol_items(symbol, lib, unit));
             for kind in 0..4 {
-                for entry in items.iter() {
+                for (k, entry) in items.iter().enumerate() {
                     let rank = match entry {
                         Placed::Shape(_) => 0,
                         Placed::Text(_) => 1,
@@ -464,6 +468,7 @@ impl Painter<'_> {
                     if symbol.body_style != 0 && body != 0 && symbol.body_style != body {
                         continue;
                     }
+                    let start = out.len();
                     match entry {
                         Placed::Shape(shape) => self.draw_shape(out, item, shape, symbol.uuid, LAYER_DEVICE, layer, dnp),
                         Placed::Text(text) => {
@@ -479,6 +484,9 @@ impl Painter<'_> {
                         }
                         Placed::TextBox(text_box) => self.draw_text_box(out, item, text_box, Owner::Symbol(symbol, cached), LAYER_DEVICE, layer, dnp, false),
                         Placed::Pin(pin) => self.draw_pin(out, item, pin, parent, layer, dnp),
+                    }
+                    if self.settings.tag_parts {
+                        tag_part(out, start, k);
                     }
                 }
             }

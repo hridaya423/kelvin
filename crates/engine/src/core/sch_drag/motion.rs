@@ -104,7 +104,7 @@ impl Drag<'_> {
     }
 
     /// `SCH_MOVE_TOOL::moveItem` in DRAG mode, with `MoveSchematicItem` for lines and sheet pins.
-    fn move_item(&mut self, node: Node, delta: V2) {
+    pub(super) fn move_item(&mut self, node: Node, delta: V2) {
         match node {
             Node::Item(index) => match self.kind(node) {
                 Kind::Wire | Kind::Bus | Kind::Notes => {

@@ -436,7 +436,7 @@ impl Shape {
             layer: F_CU,
             has_solder_mask: false,
             local_solder_mask_margin: None,
-            net: -1,
+            net: 0,
             locked: false,
             uuid: Kiid::random(),
         }
@@ -445,7 +445,7 @@ impl Shape {
     pub fn set_layer(&mut self, layer: PcbLayerId) {
         self.layer = layer;
         if !layer.is_copper() {
-            self.net = -1;
+            self.net = 0;
         }
     }
 

@@ -1,0 +1,40 @@
+# FORMAT 32
+.RES/0805 (R-100):3 ;A resistor
+RES0805 (wide)
+*VALUE 10k
+*PNM 1=A1 2=A2
+*PLB 1="IN" 2="'OUT"
+*STM R
+*SPI (RES) 10k
+*PAC (RES) Accepted
+*userAttr someValue
+$SchAttr(s1)
+%PcbAttr(p1)
+@BothAttr(b1)
+~PartAttr(pa1)
+RES
+1.0!I 2.0!N
+/VCC 3.0!P
+/GND 4.0 5.0 6.0 7.0 8.0 9.0 10.0 11.0 12.0 13.0
+
+.DUALGATE :1 ;Two gates
+DIP8
+*PLB 1="CLK" 2="'RST"
+*STM U
+*NPV
+GATE
+1.0!T 2.0!TD
+GATE (ALT)
+3.0!TI 4.0!Q
+
+.MISSING :1 ;Missing symbol
+SOIC
+*STM X
+NOSUCH
+1.0
+
+.WRONGPINS :1 ;Pin count mismatch
+SOIC
+*STM X
+RES
+1.0

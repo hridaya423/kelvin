@@ -29,19 +29,55 @@ Tests on `ce25850d` (lane base) (`cargo test -j 4 --no-fail-fast -p kelvin-engin
 
 ## Now
 
-Round 2, scope: import-eagle.
+Round 2, scope: ipc-api (the round-trip failures of `api-compare`: each kept KiCad behaviour and model gap into the comparison, then fix what is left).
 
 ## Next three steps
 
-1. import-eagle slice 3: the schematic import as an engine command that writes the pages, the project library and the library table (`SCH_EDIT_FRAME::importFile` of `eeschema/files-io.cpp`), then the project import (`kicad/import_proj.cpp`).
-2. import-misc: the next open row of `docs/progress/import-misc.md`.
-3. import-altium slice 2 (plan in `docs/progress/import-altium.md`).
+1. ipc-api round 2: run `api-compare` on a few boards of each failing kind (zone, footprint, text, text box, shape, table) to list the causes; put each kept KiCad behaviour (`UnpackPolyLine` merges a repeated last point, the zone lock that `ZONE::Deserialize` does not read, the unconnected zone net) and each model gap into the comparison; fix the port where it differs from KiCad. Gate: the whole corpus, against 2,049 failures on `92647ddc`.
+2. vcs: the UI under `crates/app/src/vcs/` (rule 13: build first), with `--snap` snapshots.
+3. Round 3, from import-eagle: the next slice of each scope; import-cadstar-pads part C3 (`Load`, the schematic) and then PADS.
+
+## Orchestrator, 2026-11-19 01:12: what the next report must hold (answered in the report of 02:00, below)
+
+- `git merge dev-next` first (dev-next `9685d547` holds this lane's `c0f5f90f` and lanes board and schematic; the orchestrator's message of 00:57 gives `dev` and `dev-next` at `8ec3e9ef`, with this lane on `dev`: 1,313 passed, 0 failed, 2 ignored).
+- Rule 14 of `lanes.md` (00:57): each slice report sets the Status and Note of its rows in `docs/parity/` (`done` needs a gate number or a test in the note); do not change the columns Size and Surface; do not edit `docs/parity.md`. The note on `item.set` and `item.properties` went to lane checks.
+- `api-compare` on the merged head: say whether a response changed. The orchestrator changed `crates/api/src/board/zone.rs` (`zone_connection_to_proto` and `zone_connection_from_proto` follow `api_pcb_enums.cpp`: `ZCS_UNKNOWN` and `ZCS_INHERITED` give `ZoneConnection::Inherited`) and added `unsafe impl Send for ToolBase {}` in `router/pns_tool_base.rs`, so that `Engine` stays `Send` for the API server and `xtask/src/api.rs`. Keep the server's need for `Engine: Send`.
+- On dev-next, `Design::footprint_libraries` and `Design::symbol_libraries` are gone (use `design.library_manager`), and `DocId::Footprint(_)` is a new variant.
+- One line per slice reported between 21:00 and 01:12, with its head and gate numbers (the orchestrator's session was down and did not get them): import-eagle slice 2, import-misc slice 1, import-altium slice 1, import-easyeda slice 2 part 1, import-cadstar-pads slice 2 parts A to C1, ipc-api board queries, vcs slice 1, import-eagle project-import plan.
 
 ## Note for the orchestrator
 
 Two tool descriptions outside this lane lost their line continuations, as two vcs ones did (fixed here in `core/vcs.rs`): `item.set` in `crates/engine/src/core/commands.rs:118` and `item.properties` in `crates/engine/src/core/queries.rs:143` hold runs of 23 spaces inside the text. The MCP server sends them to agents as they are.
 
 ## Last report
+
+Report of 2026-11-19, 02:43 (one slice; `dev-next` is still `8ec3e9ef`, already merged):
+
+- import-cadstar-pads part C2 (`loadSymdef` and the rest of `loadLibPart` of `cadstar_sch_archive_loader.cpp`), code `b5e470f8`. `import-compare cadstarschematicarchive` equal 14 of 14: the 12 corpus libraries, and two hand-written archives with symbol definitions (`xtask/fixtures/import/cadstar/`, format versions 9 and 8) beside a parts library of four parts, byte-identical to kicad-cli (2 parts loaded with a fractured cutout, arcs, rotated, mirrored and multi-line texts, attribute fields and ten hidden pins; 2 parts refused with KiCad's two messages). The harness reads `xtask/fixtures/import` beside the corpus. Surprise, explained: in format version 8 the angles are tenths of a degree, so `ORIENT 90000` is 9000 degrees and every text of that fixture lies flat. Parity: the CADSTAR schematic rows stay partial (the schematic load, part C3, is open), with the new numbers.
+- Tests on `b5e470f8`: 1,317 passed, 0 failed, 2 ignored, in 19 binaries.
+
+Report of 2026-11-19, 02:13 (two slices; `dev-next` is still `8ec3e9ef`, already merged):
+
+- import-easyeda slice 3 (the Std and Pro footprint libraries through `fp upgrade`), code `ddae4e24`, head `aef5804e`. `import-compare easyedajlcedastd` equal 3 of 6: the 3 boards; on the 3 libraries kicad-cli 10.0.8 crashes (0xC0000005) in `PAD::Flip`, which calls `GetBoard()->FlipLayer` on a library footprint that has no board, at the first bottom-side footprint; Kelvin's library holds every footprint file kicad-cli wrote before the crash, equal (40 footprints), and saves the flipped rest. `import-compare easyedajlcedapro` equal 10 of 11: 4 boards, 6 libraries (the 4 Pro projects, 230 footprints; 2 foreign `.zip` files that both tools refuse); the eleventh is the Std crash case. Gate exit 0 for both. Harness: a library case is kept under `<path>.fp`; a kicad-cli crash counts apart and must hold what kicad-cli wrote. Found the cause of the earlier `sym upgrade` stdout surprise: `REPORTER::Report( const char*, SEVERITY )` drops the severity; `fp upgrade` prints "Unable to convert library" on stdout for the same reason. Parity: EasyEDA Std board and library, Pro project: done.
+- import-cadstar-pads (the CADSTAR PCB archive as a footprint library), head `8644c69b`. `import-compare cadstar` equal 6 of 6 (3 boards, 3 libraries: 1 footprint, and 2 board archives that both tools refuse). `import-qa-cadstar` 0 failures. `eagle` 8 of 8. Parity: the CADSTAR PCB note now names the libraries.
+- Tests on `8644c69b`: 1,317 passed, 0 failed, 2 ignored, in 19 binaries.
+
+Report of 2026-11-19, 02:00 (two slices, and the answers to the orchestrator's message of 01:12):
+
+- Merge: `dev-next` `8ec3e9ef` is in the lane head; the merge was clean. The zone connection mapping of `crates/api/src/board/zone.rs` and `unsafe impl Send for ToolBase {}` are kept, and the API server still needs `Engine: Send`.
+- `api-compare` on the merged head (built at `5f65707e`): no response changed against the baseline of `92647ddc`. 295 boards (9 over 4 MB, 3 that kicad-cli fails on); 41,316 responses, 41,088 equal, 2,049 failures: round trip zone 1,215, footprint 507, text 78, textbox 14, shape 4, table 3; commit script 61, 57, 57, 32, 14, 7. Every response of the request script is equal.
+- import-misc slice 2 (the Fabmaster board importer), head `5f65707e`. `import-compare fabmaster` equal 4 of 4 (board, report, stdout, stderr, exit code); the 6 tests of `test_fabmaster_import.cpp` pass. Shared edits: `import/common/board.rs` (`set_layer_name`, `line_thickness`; the copies in Eagle and EasyEDA are gone) and `import/common/wx_log.rs` (no second line feed). After them: `altium` 7 of 7, `cadstar` 3 of 3, `eagle` 8 of 8, `easyedajlcedastd` 3 of 3, `easyedajlcedapro` 4 of 4, `legacy` 10 of 10, `pcad` 1 of 1. Parity: Fabmaster done (08-formats, 14-unassigned). Details in `docs/progress/import-misc.md`.
+- import-altium slice 2 (the Circuit Studio, Circuit Maker and SolidWorks board plugins), code `8520b420`, head `24bb7f84`. `import-compare altiumcircuitstudio` equal 1 of 1; `altiumcircuitmaker` and `solidworkspcb` 0 of 0 (the corpus has no such board); `altium` 7 of 7. Six forced or detected formats on private copies of the four `fakeboard` files give the same stdout, stderr and exit code 2 in both tools. Parity: CircuitStudio, CircuitMaker and SolidWorks done; the notes of the last two say that the corpus has no board. Details in `docs/progress/import-altium.md`.
+- Tests on `24bb7f84` (`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`): 1,317 passed, 0 failed, 2 ignored, in 19 binaries. The same numbers on `5f65707e`.
+- Heads of the slices reported between 21:00 and 01:12, one line each:
+  - import-eagle slice 2 (Eagle schematic import), `7143a95d`: `import-eagle sch` 3 of 3, `import-compare eagle` 8 of 8.
+  - import-misc slice 1 (legacy and P-CAD gates), `e4e14f71`: `import-compare legacy` 10 of 10, `pcad` 1 of 1; `import-misc kicad_legacy_sch` 15 roots, SVG equal 26 and order 3, ERC equal 13 and different 1, both reject 1.
+  - import-altium slice 1 (Altium Designer board), `2570a18f`: `import-compare altium` 7 of 7.
+  - import-easyeda slice 2 part 1 (EasyEDA Pro board), `cc80c348`: `import-compare easyedajlcedapro` 4 of 4.
+  - import-cadstar-pads slice 2 parts A to C1, `ecdc6c83`: `import-compare cadstarschematicarchive` 12 of 12, `cadstar` 3 of 3, `import-qa-cadstar` 0 failures.
+  - ipc-api board queries, `0fef0670`: `api-compare` request script all equal (13 new requests); 41,316 responses, 41,088 equal.
+  - vcs slice 1, `9daf16f4`: `cargo xtask vcs` 21 of 21.
+  - import-eagle project-import plan, `89af53a3`: the flow is read and planned; it waits for a new-project writer of lane shell. No gate.
 
 vcs slice 1 of the lane, head `9daf16f4`, 2026-11-19. `cargo xtask vcs` 21 of 21 against real `git` on the lane head (the savers, the size limit and the board merge compiled first at the lane base). Parity: local history core and board merge are done; the Git core stays partial (the secret store is ported, and its two tests write to the Windows Credential Manager, so they are ignored here). The descriptions of `vcs.pcb_merge` and `vcs.remove` had lost their line continuations; fixed. Tests 1,242 passed, 0 failed, 2 ignored; 75 of them are vcs tests. Open: the UI under `crates/app/src/vcs/` (rule 13); details in `docs/progress/vcs.md`.
 

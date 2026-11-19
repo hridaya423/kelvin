@@ -81,15 +81,7 @@ pub fn kind(item: &SchItem) -> &'static str {
 /// `SCH_ITEM::Move` of each item kind. A group's members are items of their own; the caller moves them.
 pub fn move_item(item: &mut SchItem, delta: V2) {
     match item {
-        SchItem::Symbol(symbol) => {
-            if delta == V2::ZERO {
-                return;
-            }
-            symbol.position += delta;
-            for field in &mut symbol.fields {
-                offset(&mut field.text, delta);
-            }
-        }
+        SchItem::Symbol(symbol) => symbol.move_by(delta),
         SchItem::Sheet(sheet) => {
             sheet.position += delta;
             for pin in &mut sheet.pins {

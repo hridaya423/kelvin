@@ -3,6 +3,7 @@
 pub mod circuit_model;
 pub mod frame;
 pub mod measure;
+pub mod multi_run;
 pub mod ngspice;
 pub mod plot_tab;
 pub mod queries;

@@ -7,8 +7,16 @@ use std::{env, fs};
 use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
-use kelvin_engine::pcb::generator::{Generator, TuningPattern};
+use kelvin_engine::pcb::generator::{Generator, TuningMode, TuningPattern};
 use kelvin_engine::pcb::track::BoardTrack;
+use kelvin_engine::project::project_file::ProjectFile;
+use kelvin_engine::router::pns_item::{BoardItemKind, BoardItemRef, ItemId, ARC_T, SEGMENT_T};
+use kelvin_engine::router::pns_kicad_iface::{net_code, net_handle, BoardRules, KicadIface};
+use kelvin_engine::router::pns_meander_placer_base::pad_to_die;
+use kelvin_engine::router::pns_node::World;
+use kelvin_engine::router::pns_router::{Router, RouterIface};
+use kelvin_engine::router::pns_routing_settings::RoutingSettings;
+use kelvin_engine::router::pns_topology::Topology;
 use serde_json::json;
 
 fn boards(dir: &Path, found: &mut Vec<PathBuf>) {
@@ -106,6 +114,93 @@ fn differences(before: &TuningPattern, after: &TuningPattern) -> Vec<&'static st
     fields.into_iter().filter(|(_, same)| !same).map(|(name, _)| name).collect()
 }
 
+fn stored_tunings(text: &str) -> HashMap<Kiid, (i64, i64)> {
+    let mut stored = HashMap::new();
+    for chunk in text.split("(generated").skip(1) {
+        let field = |name: &str| chunk.split_once(&format!("({name} \"")).and_then(|(_, rest)| rest.split_once('"')).map(|(value, _)| value);
+        let Some(uuid) = field("uuid").and_then(Kiid::parse) else { continue };
+        let length = chunk.split_once("(last_tuning_length ").and_then(|(_, rest)| rest.split_once(')')).and_then(|(mm, _)| mm.parse::<f64>().ok());
+        if let Some(mm) = length {
+            stored.insert(uuid, ((mm * 1e6).round() as i64, 1));
+            continue;
+        }
+        let Some(tuning) = field("last_tuning") else { continue };
+        let Some((number, unit)) = tuning.split_once(' ') else { continue };
+        let scale = match unit.split(' ').next() {
+            Some("mm") => 1e6,
+            Some("mils") => 25_400.0,
+            _ => continue,
+        };
+        let Ok(value) = number.parse::<f64>() else { continue };
+        let decimals = number.split_once('.').map_or(0, |(_, digits)| digits.len() as i32);
+        stored.insert(uuid, ((value * scale).round() as i64, (0.5 * 10f64.powi(-decimals) * scale).ceil() as i64 + 1));
+    }
+    stored
+}
+
+fn file_tunings(path: &Path, board: &Board) -> HashMap<Kiid, i64> {
+    let mut measured = HashMap::new();
+    let project = fs::read_to_string(path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+    let rules_path = path.with_extension("kicad_dru");
+    let rules = BoardRules::new(board, project.as_ref(), rules_path.exists().then_some(rules_path.as_path()));
+    let Ok(iface) = KicadIface::new(board, &rules, project.as_ref(), true) else { return measured };
+    let mut router = Router::new(&iface);
+    router.load_settings(RoutingSettings::default());
+    router.sync_world();
+    let world = router.get_world();
+    let topo = Topology::new(World::ROOT, Some(&iface));
+    let resolver = iface.get_rule_resolver().expect("the board adapter has a rule resolver");
+
+    let item_of = |uuid: Kiid| {
+        let parent = BoardItemRef { uuid, kind: BoardItemKind::Other, layer: 0, net: None, has_solder_mask: false, local_solder_mask_margin: None };
+        world.find_items_by_parent(World::ROOT, Some(&parent)).first().copied()
+    };
+    let length = |start: ItemId| {
+        let (mut start_pad, mut end_pad) = (None, None);
+        let path = topo.assemble_tuning_path(world, &iface, iface.tuning_board_items(), start, Some(&mut start_pad), Some(&mut end_pad));
+        let solid = |id: Option<ItemId>| id.and_then(|id| world.item(id).as_solid());
+        i64::from(pad_to_die(world, [start_pad, end_pad]).0) + iface.calculate_routed_path_length(world, &path, solid(start_pad), solid(end_pad), None)
+    };
+
+    for generator in &board.generators {
+        let pattern = &generator.pattern;
+        let Some(base_net) = board.nets.iter().position(|name| *name == pattern.last_net_name) else { continue };
+        if pattern.is_time_domain {
+            continue;
+        }
+        let member_on = |net: usize| {
+            generator.members.iter().find_map(|member| {
+                board.tracks.iter().find_map(|track| match track {
+                    BoardTrack::Track(t) if t.uuid == *member && t.net as usize == net => item_of(t.uuid),
+                    _ => None,
+                })
+            })
+        };
+        let Some(base) = member_on(base_net) else { continue };
+        let coupled_net = resolver.dp_coupled_net(net_handle(base_net as i32));
+        let value = match pattern.tuning_mode {
+            TuningMode::Single => length(base),
+            TuningMode::DiffPair => {
+                let Ok(coupled_code) = usize::try_from(net_code(coupled_net)) else { continue };
+                let Some(coupled) = member_on(coupled_code) else { continue };
+                length(base).max(length(coupled))
+            }
+            TuningMode::DiffPairSkew => {
+                let Some(point) = pattern.base_line_coupled.as_ref().and_then(|chain| chain.points.first()) else { continue };
+                let hits = world.hit_test(World::ROOT, *point);
+                let coupled = hits.items.iter().filter_map(|entry| entry.stored()).find(|id| {
+                    let item = world.item(*id);
+                    (item.kind() == SEGMENT_T || item.kind() == ARC_T) && item.net() == coupled_net
+                });
+                let Some(coupled) = coupled else { continue };
+                length(base) - length(coupled)
+            }
+        };
+        measured.insert(generator.uuid, value);
+    }
+    measured
+}
+
 /// The generators gate: `board.regenerate_generators` on each corpus board that holds a generator must give back the
 /// tracks, the members and the pattern properties that the file holds. Tracks are compared strictly and with
 /// collinear touching segments joined (see `tracks`); a board is equal when the joined tracks, the joined members of
@@ -122,6 +217,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let started = Instant::now();
     let (mut equal_boards, mut different_boards, mut failed_boards, mut strict_boards) = (0, 0, 0, 0);
     let (mut generators, mut equal_patterns) = (0, 0);
+    let (mut reproduced, mut not_reproduced, mut differing_not_reproduced) = (0, 0, 0);
     let mut fields: BTreeMap<&'static str, usize> = BTreeMap::new();
 
     for path in &found {
@@ -136,6 +232,8 @@ pub fn compare(args: &[&str]) -> ExitCode {
             }
         };
         let before: Board = engine.design().pcb().clone();
+        let stored = stored_tunings(&fs::read_to_string(path).unwrap_or_default());
+        let measured = file_tunings(path, &before);
         let call = Call { command: "board.regenerate_generators".into(), args: json!({}) };
         if let Err(error) = engine.apply_batch(&[call]) {
             failed_boards += 1;
@@ -147,6 +245,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let new_tracks: HashMap<Kiid, &BoardTrack> = after.tracks.iter().map(|t| (t.uuid(), t)).collect();
 
         let mut equal = 0;
+        let (mut board_reproduced, mut board_not_reproduced) = (0, 0);
         for generator in &before.generators {
             let Some(rebuilt) = after.generators.iter().find(|g| g.uuid == generator.uuid) else { continue };
             let mut differing = differences(&generator.pattern, &rebuilt.pattern);
@@ -158,17 +257,30 @@ pub fn compare(args: &[&str]) -> ExitCode {
             if differing.is_empty() {
                 equal += 1;
             }
+            let file_value = stored.get(&generator.uuid).zip(measured.get(&generator.uuid));
+            match file_value.map(|(&(value, step), &kicad_10)| (kicad_10 - value).abs() <= step) {
+                Some(true) => board_reproduced += 1,
+                Some(false) => {
+                    board_not_reproduced += 1;
+                    if !differing.is_empty() {
+                        differing_not_reproduced += 1;
+                    }
+                }
+                None => {}
+            }
             if detailed {
                 let (a, b) = (&generator.pattern, &rebuilt.pattern);
                 println!(
-                    "  {}: length {} -> {}, status {:?} -> {:?}, members {} -> {}, differs {differing:?}",
+                    "  {}: length {} -> {}, status {:?} -> {:?}, members {} -> {}, file {:?} measured {:?}, differs {differing:?}",
                     generator.uuid,
                     a.tuning_length,
                     b.tuning_length,
                     a.status,
                     b.status,
                     generator.members.len(),
-                    rebuilt.members.len()
+                    rebuilt.members.len(),
+                    stored.get(&generator.uuid).map(|stored| stored.0),
+                    measured.get(&generator.uuid)
                 );
             }
             for field in differing {
@@ -177,6 +289,8 @@ pub fn compare(args: &[&str]) -> ExitCode {
         }
         generators += before.generators.len();
         equal_patterns += equal;
+        reproduced += board_reproduced;
+        not_reproduced += board_not_reproduced;
 
         let (old, new) = (tracks(before.tracks.iter(), false), tracks(after.tracks.iter(), false));
         let (missing, extra) = (surplus(&old, &new), surplus(&new, &old));
@@ -203,7 +317,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             different_boards += 1;
         }
         println!(
-            "{shown}: generators {}, equal {equal}; tracks {} -> {}, strict missing {missing} extra {extra}, joined missing {missing_joined} extra {extra_joined}; {:.1} s",
+            "{shown}: generators {}, equal {equal}, file values reproduced {board_reproduced} not {board_not_reproduced}; tracks {} -> {}, strict missing {missing} extra {extra}, joined missing {missing_joined} extra {extra_joined}; {:.1} s",
             before.generators.len(),
             before.tracks.len(),
             after.tracks.len(),
@@ -214,6 +328,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
     for (field, count) in &fields {
         println!("differs {count}: {field}");
     }
+    println!(
+        "file values measured by the tuning path: reproduced {reproduced}, not reproduced {not_reproduced} ({differing_not_reproduced} of them differ after the rebuild)"
+    );
     println!(
         "generators-compare: boards {} (equal {equal_boards}, different {different_boards}, failed {failed_boards}; strictly equal tracks {strict_boards}); generators {generators}, equal {equal_patterns}; {:.1} s",
         found.len(),

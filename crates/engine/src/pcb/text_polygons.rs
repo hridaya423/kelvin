@@ -6,8 +6,10 @@ use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::{ErrorLoc, Shape};
 use crate::geom::shape_compound::ShapeCompound;
+use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_segment::ShapeSegment;
+use crate::geom::shape_simple::ShapeSimple;
 use crate::geom::V2;
 
 use super::board::Board;
@@ -108,58 +110,79 @@ pub fn simplified_text_shape(text: &EdaText, shown: &str, rotation: EdaAngle, ma
     shape
 }
 
-fn append_polygon(buffer: &mut ShapePolySet, outline: &[V2], holes: &[&[V2]]) {
-    let index = buffer.new_outline();
-    for &point in outline {
-        buffer.append(point, index, -1);
+/// One outline glyph as a polygon set: per polygon, its outline and then its holes.
+fn glyph_poly_set(polygons: impl IntoIterator<Item = Vec<Vec<V2>>>) -> ShapePolySet {
+    let mut set = ShapePolySet::new();
+    for chains in polygons {
+        let Some((outline, holes)) = chains.split_first() else { continue };
+        let index = set.add_outline(&ShapeLineChain::from_points(outline, true));
+        for hole in holes {
+            set.add_hole(&ShapeLineChain::from_points(hole, true), index);
+        }
     }
-    for hole in holes {
-        let hole_index = buffer.new_hole(index);
-        for &point in *hole {
-            buffer.append(point, index, hole_index);
+    set
+}
+
+/// `OUTLINE_GLYPH::Triangulate` into the triangulation callback of `GetEffectiveTextShape`: a `SHAPE_SIMPLE` per
+/// triangle of the glyph.
+fn add_glyph_triangles(compound: &mut ShapeCompound, mut glyph: ShapePolySet) {
+    glyph.cache_triangulation(false, false);
+    for poly in 0..glyph.triangulated_poly_count() as i32 {
+        let triangles = glyph.triangulated_polygon(poly);
+        for index in 0..triangles.get_triangle_count() {
+            let (a, b, c) = triangles.get_triangle(index);
+            let mut triangle = ShapeSimple::new();
+            for point in [a, b, c] {
+                triangle.append(point);
+            }
+            compound.add_shape(Shape::Simple(triangle));
         }
     }
 }
 
-/// `EDA_TEXT::GetEffectiveTextShape( true )` of a board text: a segment of the pen width for each stroke, and for an
-/// outline font its polygons, which cover what KiCad's triangles cover.
+/// `EDA_TEXT::GetEffectiveTextShape( true )`: a segment per stroke, the triangles of each outline glyph.
 pub fn effective_text_shape(board: &Board, footprint: Option<&Footprint>, text: &Text) -> ShapeCompound {
     let base = &text.base;
     let shown = shown_text(board, footprint, text, 0);
     let rotation = draw_rotation(base, footprint.is_some());
     let pen_width = base.effective_pen_width();
-    let mut shape = ShapeCompound::new();
-    let mut outlines = ShapePolySet::new();
+    let mut compound = ShapeCompound::new();
     let cache = base.render_cache.as_ref().filter(|c| base.is_outline_font() && c.text == shown && c.angle == rotation);
     if let Some(cache) = cache {
-        for polygon in cache.glyphs.iter().flatten() {
-            if let Some((outline, holes)) = polygon.split_first() {
-                let holes: Vec<&[V2]> = holes.iter().map(|hole| hole.points.as_slice()).collect();
-                append_polygon(&mut outlines, &outline.points, &holes);
-            }
+        for glyph in &cache.glyphs {
+            let polygons = glyph.iter().map(|polygon| polygon.iter().map(|chain| chain.points.clone()).collect());
+            add_glyph_triangles(&mut compound, glyph_poly_set(polygons));
         }
-    } else {
-        let font = get_font(&base.font_name, base.bold, base.italic, &[]);
-        for glyph in font.draw(&shown, base.pos, V2::ZERO, &attributes(base, rotation), &Metrics::DEFAULT) {
-            match &glyph {
-                Glyph::Stroke(_) => {
-                    for segment in glyph.stroke_segments() {
-                        shape.add_shape(Shape::Segment(ShapeSegment::new(segment.start, segment.end, pen_width)));
-                    }
+        return compound;
+    }
+    let font = get_font(&base.font_name, base.bold, base.italic, &[]);
+    for glyph in font.draw(&shown, base.pos, V2::ZERO, &attributes(base, rotation), &Metrics::DEFAULT) {
+        match &glyph {
+            Glyph::Stroke(_) => {
+                for segment in glyph.stroke_segments() {
+                    compound.add_shape(Shape::Segment(ShapeSegment::new(segment.start, segment.end, pen_width)));
                 }
-                Glyph::Outline(outline) => {
-                    for polygon in &outline.polygons {
-                        let holes: Vec<&[V2]> = polygon.holes.iter().map(Vec::as_slice).collect();
-                        append_polygon(&mut outlines, &polygon.outline, &holes);
-                    }
-                }
+            }
+            Glyph::Outline(outline) => {
+                let polygons = outline
+                    .polygons
+                    .iter()
+                    .map(|polygon| std::iter::once(polygon.outline.clone()).chain(polygon.holes.iter().cloned()).collect());
+                add_glyph_triangles(&mut compound, glyph_poly_set(polygons));
             }
         }
     }
-    if outlines.outline_count() > 0 {
-        shape.add_shape(Shape::PolySet(outlines));
+    compound
+}
+
+/// `PCB_TEXT::GetEffectiveShape`.
+pub fn text_effective_shape(board: &Board, footprint: Option<&Footprint>, text: &Text, max_error: i32) -> Shape {
+    if text.knockout {
+        let mut shape = ShapePolySet::new();
+        text_to_poly_set(board, footprint, text, true, &mut shape, 0, max_error, ErrorLoc::Inside);
+        return Shape::PolySet(shape);
     }
-    shape
+    Shape::Compound(effective_text_shape(board, footprint, text))
 }
 
 /// `PCB_TEXT::buildBoundingHull`.

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use kelvin_engine::core::pcb_item::{write_item_with_nets, BoardRef};
 use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::import::common::render_cache::{fill_drawing_render_cache, fill_footprint_render_caches};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::expr::item::find_by_uuid;
@@ -17,7 +18,7 @@ use kelvin_engine::pcb::pad::Pad;
 use kelvin_engine::pcb::point::Point;
 use kelvin_engine::pcb::text::{Field, FieldId, Text};
 use kelvin_engine::pcb::track::{BoardTrack, Via};
-use kelvin_engine::pcb::zone::Zone;
+use kelvin_engine::pcb::zone::{TeardropType, Zone};
 use prost_types::Any;
 use serde_json::json;
 
@@ -229,7 +230,7 @@ fn deserialize(kind: KicadT, any: &Any, container: Container, board: &Board, boa
         KicadT::PcbArc => NewItem::Track(BoardTrack::Track(unpack_arc(&unpack_any::<bt::Arc>(any)?, nets))),
         KicadT::PcbVia => NewItem::Track(BoardTrack::Via(unpack_via(&unpack_any::<bt::Via>(any)?, Via::new(), nets)?)),
         KicadT::PcbPoint => NewItem::Point(unpack_point(&unpack_any::<bt::ReferencePoint>(any)?)),
-        KicadT::PcbZone => NewItem::Zone(unpack_zone(&unpack_any::<bt::Zone>(any)?, Zone::new(), nets)?),
+        KicadT::PcbZone => NewItem::Zone(unpack_zone(&unpack_any::<bt::Zone>(any)?, frame.is_some(), nets)?),
         KicadT::PcbGroup => {
             let msg = unpack_any::<bt::Group>(any)?;
             NewItem::Group(unpack_group(&msg, |id| resolve_item(board, board_uuid, id).is_some()))
@@ -343,6 +344,22 @@ fn call(command: &str, args: serde_json::Value) -> Call {
     Call { command: command.to_string(), args }
 }
 
+/// The text of a board item for `item.add` and `item.replace`, with the render caches that KiCad's writer builds as
+/// it saves. KiCad's writer leaves out the uuid of a teardrop zone, and the engine finds the item by the uuid of the
+/// text, so the text of a teardrop zone gets its uuid back.
+fn item_text(board: &Board, nets: &[String], item: &mut NewItem) -> Option<String> {
+    match item {
+        NewItem::Drawing(drawing) => fill_drawing_render_cache(board, drawing),
+        NewItem::Footprint(footprint) => fill_footprint_render_caches(board, footprint),
+        _ => {}
+    }
+    let text = write_item_with_nets(board, nets, item.board_ref()?);
+    Some(match item {
+        NewItem::Zone(zone) if zone.teardrop_type != TeardropType::None => text.replacen("(zone", &format!("(zone (uuid \"{}\")", zone.uuid), 1),
+        _ => text,
+    })
+}
+
 impl PcbHandler {
     /// `handleCreateUpdateItemsInternal`: the status and the message of each item, in request order.
     pub(super) fn handle_create_update_items_internal(
@@ -431,8 +448,7 @@ impl PcbHandler {
                     }
                     Container::Board | Container::Table => {
                         let packed = item.item_ref(None).pack(&ctx);
-                        if let Some(item_ref) = item.board_ref() {
-                            let text = write_item_with_nets(board, &nets, item_ref);
+                        if let Some(text) = item_text(board, &nets, &mut item) {
                             pending.calls.push(call("item.add", json!({ "document": document, "text": text })));
                         }
                         results.push((ok, packed));
@@ -465,8 +481,7 @@ impl PcbHandler {
                 ItemRef::Board | ItemRef::Generator(_) => item.item_ref(None).pack(&ctx),
                 ItemRef::Track(_) | ItemRef::Drawing(_, None) | ItemRef::Zone(_, None) | ItemRef::Group(_, None) | ItemRef::Point(_, None) => {
                     let packed = item.item_ref(None).pack(&ctx);
-                    if let Some(item_ref) = item.board_ref() {
-                        let text = write_item_with_nets(board, &nets, item_ref);
+                    if let Some(text) = item_text(board, &nets, &mut item) {
                         pending.calls.push(call("item.replace", json!({ "id": id.to_string(), "text": text })));
                     }
                     packed

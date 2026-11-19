@@ -122,14 +122,19 @@ pub fn fill_footprint_render_caches(board: &Board, footprint: &mut Footprint) {
     }
 }
 
+/// The render cache that saving writes for `drawing`, a drawing of `board` outside a footprint.
+pub fn fill_drawing_render_cache(board: &Board, drawing: &mut Drawing) {
+    if let Some(cache) = drawing_render_cache(board, None, drawing) {
+        set_drawing_render_cache(drawing, cache);
+    }
+}
+
 /// The render caches that saving `board` writes for its outline-font texts. KiCad's writer builds them as it saves;
 /// Kelvin's writer saves the cache that an item holds, so an importer fills them before the board is saved.
 pub fn fill_render_caches(board: &mut Board) {
     let full = board.clone();
     for drawing in &mut board.drawings {
-        if let Some(cache) = drawing_render_cache(&full, None, drawing) {
-            set_drawing_render_cache(drawing, cache);
-        }
+        fill_drawing_render_cache(&full, drawing);
     }
     for footprint in &mut board.footprints {
         fill_footprint_render_caches(&full, footprint);

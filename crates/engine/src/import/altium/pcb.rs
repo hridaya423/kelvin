@@ -252,6 +252,8 @@ pub struct AltiumPcb<'a> {
     pub board: &'a mut Board,
     pub has_board: bool,
     pub net_settings: NetSettings,
+    /// False for a plugin that leaves `m_reporter` null: `report` then drops its messages.
+    pub has_reporter: bool,
     pub reporter: Reporter,
     pub(super) log: Log,
     pub(super) components: Vec<usize>,
@@ -310,6 +312,7 @@ impl<'a> AltiumPcb<'a> {
             board,
             has_board,
             net_settings: NetSettings::default(),
+            has_reporter: true,
             reporter: Reporter::default(),
             log: Log::new(),
             components: Vec::new(),
@@ -338,7 +341,9 @@ impl<'a> AltiumPcb<'a> {
     }
 
     pub(super) fn report(&mut self, message: impl Into<String>, severity: Severity) {
-        self.reporter.report(message.into(), severity);
+        if self.has_reporter {
+            self.reporter.report(message.into(), severity);
+        }
     }
 
     /// The `wxLogError` messages of the record readers, in the order they were sent.

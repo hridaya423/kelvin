@@ -170,9 +170,18 @@ impl Document {
     }
 }
 
+/// `PARSE_VALUE` of a `std::optional<std::map<wxString, wxString>>` member: KiCad's optional serializer reads null as
+/// no value.
+pub fn json_optional_string_map(json: Option<&Value>) -> Result<Option<BTreeMap<String, String>>, IoError> {
+    match json {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => json_string_map(value).map(Some),
+    }
+}
+
 /// `EASYEDA::DOCUMENT_SYM`.
 pub fn document_sym_c_para(json: &Value) -> Result<Option<BTreeMap<String, String>>, IoError> {
-    json.get("c_para").map(json_string_map).transpose()
+    json_optional_string_map(json.get("c_para"))
 }
 
 /// `EASYEDA::DOCUMENT_SCHEMATICS`.

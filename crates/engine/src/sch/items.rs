@@ -166,6 +166,42 @@ impl Table {
     pub fn row_count(&self) -> i32 {
         if self.column_count == 0 { 0 } else { self.cells.len() as i32 / self.column_count }
     }
+
+    pub fn column_width(&self, column: i32) -> i32 {
+        self.column_widths.get(&column).copied().unwrap_or(0)
+    }
+
+    pub fn row_height(&self, row: i32) -> i32 {
+        self.row_heights.get(&row).copied().unwrap_or(0)
+    }
+
+    /// `SCH_TABLE::Normalize`: lay every cell out from the position of the first cell.
+    pub fn normalize(&mut self) {
+        let origin = self.cells.first().map_or(V2::new(0, 0), |cell| cell.start);
+        let mut y = origin.y;
+        for row in 0..self.row_count() {
+            let mut x = origin.x;
+            let row_height = self.row_height(row);
+            for column in 0..self.column_count {
+                let column_width = self.column_width(column);
+                let index = (row * self.column_count + column) as usize;
+                let Some(cell) = self.cells.get(index) else { continue };
+                let angle = crate::geom::eda_angle::EdaAngle::degrees(cell.text.angle);
+                let position = crate::geom::trigo::get_rotated_around(V2::new(x, y), origin, angle);
+                let mut end = V2::new(x + column_width, y + row_height);
+                if let Some((column_span, row_span)) = cell.span.filter(|(column_span, row_span)| *column_span > 1 || *row_span > 1) {
+                    end.x += (column + 1..column + column_span).map(|c| self.column_width(c)).sum::<i32>();
+                    end.y += (row + 1..row + row_span).map(|r| self.row_height(r)).sum::<i32>();
+                }
+                let end = crate::geom::trigo::get_rotated_around(end, origin, angle);
+                let cell = &mut self.cells[index];
+                cell.start = position;
+                cell.end = end;
+                x += column_width;
+            }
+            y += row_height;
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

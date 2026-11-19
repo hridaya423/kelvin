@@ -191,7 +191,7 @@ impl Via {
             pos: V2::default(),
             via_type: ViaType::Through,
             padstack,
-            net: -1,
+            net: 0,
             locked: false,
             is_free: false,
             zone_layer_overrides: BTreeMap::new(),
@@ -282,7 +282,7 @@ impl Parser<'_> {
             layer: F_CU,
             has_solder_mask: false,
             local_solder_mask_margin: None,
-            net: -1,
+            net: 0,
             locked: false,
             uuid: Kiid::random(),
         };

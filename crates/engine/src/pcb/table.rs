@@ -53,6 +53,49 @@ impl Table {
         self.row_heights.get(row).copied().unwrap_or(0)
     }
 
+    pub fn set_col_width(&mut self, col: usize, width: i32) {
+        set_at(&mut self.col_widths, col, width);
+    }
+
+    pub fn set_row_height(&mut self, row: usize, height: i32) {
+        set_at(&mut self.row_heights, row, height);
+    }
+
+    /// `PCB_TABLE::Normalize` of a table whose cells have no text angle: the cells keep the centre of the first cell.
+    pub fn normalize(&mut self) {
+        let Some(first) = self.cells.first() else { return };
+        let (start, end) = (first.textbox.shape.start, first.textbox.shape.end);
+        let stable_center = V2::new(start.x.min(end.x) + (start.x - end.x).abs() / 2, start.y.min(end.y) + (start.y - end.y).abs() / 2);
+        let (column_span, row_span) = (first.col_span, first.row_span);
+        let first_width: i32 = (0..column_span.max(1) as usize).map(|column| self.col_width(column)).sum();
+        let first_height: i32 = (0..row_span.max(1) as usize).map(|row| self.row_height(row)).sum();
+        let origin = V2::new(stable_center.x - first_width / 2, stable_center.y - first_height / 2);
+        let columns = self.columns();
+        let mut y = origin.y;
+        for row in 0..self.row_count() {
+            let mut x = origin.x;
+            let row_height = self.row_height(row);
+            for column in 0..columns {
+                let column_width = self.col_width(column);
+                let Some(cell) = self.cells.get(row * columns + column) else { continue };
+                let mut cell_width = column_width;
+                let mut cell_height = row_height;
+                if cell.col_span > 1 || cell.row_span > 1 {
+                    cell_width += (column + 1..column + cell.col_span.max(1) as usize).map(|c| self.col_width(c)).sum::<i32>();
+                    cell_height += (row + 1..row + cell.row_span.max(1) as usize).map(|r| self.row_height(r)).sum::<i32>();
+                }
+                let cell = &mut self.cells[row * columns + column].textbox;
+                if cell.shape.start != V2::new(x, y) || cell.shape.end != V2::new(x + cell_width, y + cell_height) {
+                    cell.shape.start = V2::new(x, y);
+                    cell.shape.end = V2::new(x + cell_width, y + cell_height);
+                    cell.text.render_cache = None;
+                }
+                x += column_width;
+            }
+            y += row_height;
+        }
+    }
+
     /// `PCB_TABLE::Compare`.
     pub fn compare(&self, other: &Table) -> i32 {
         let mut diff = (self.cells.len() as i32).wrapping_sub(other.cells.len() as i32);

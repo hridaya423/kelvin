@@ -245,3 +245,19 @@ Earlier: "plot-2: text box cache and oracle inputs", head `f9133d18` (code): `qa
 SVG, PS and DXF 207 of 228; `cargo test` on `785df030`: 1,327 passed, 0 failed, 2 ignored. "merged dev-next", head
 `91736241` (1,327 passed), with the cli-jobs slice; board-plot and fab-export slices, head `70aa5037`, 1,209 tests
 passed; plot-2 slice, head `bf000b86`.
+
+## Reports
+
+Newest first.
+
+### Takeover, 2026-11-19 16:48
+
+Model `claude-sonnet-5-5`. Branch `t3/specctra-ses-import`. `git merge --no-ff t3/output-lane-port` (head `e6e9e94b`, 3 commits) merged with no conflict (`683bb1fe`).
+
+`cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on `683bb1fe`: 1,380 passed, 6 failed, 2 ignored in the engine library; CLI 18 + 1 + 1, the engine integration tests, and xtask all pass. The 6 failures are `project::manager_tests` (5) and `project::pcm_tests` (2 of them in the first run, 1 of them in the second): they write to the fixed directory `D:/kelvin/tmp/project-manager/engine` and race with each other when the library tests run in parallel (the errors are `NotFound` on that directory). `cargo test -p kelvin-engine --lib -- project:: --test-threads=1`: 35 passed, 0 failed. The lane does not touch `project`; the shell lane owns it.
+
+SES import: `specctra/import.rs` read against `specctra_import.cpp` line by line (`scale`, `mapPt`, `makeTRACK`, `makeARC`, `makeVIA`, `FromSESSION`, `ImportSpecctraSession`): the port matches. `DeleteMARKERs` needs no code: the board model stores no DRC markers.
+
+## For the orchestrator
+
+- `xtask`/engine tests of `project::manager_tests` and `project::pcm_tests` share `D:/kelvin/tmp/project-manager/engine`; they fail when they run in parallel or when two lanes run them at once (shell lane).

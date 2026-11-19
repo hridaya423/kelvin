@@ -32,6 +32,7 @@ mod pcb_outset;
 mod pcb_array;
 mod pcb_pack;
 mod pcb_swap;
+mod pcb_specctra;
 mod pcb_swap_nets;
 mod pcb_expand;
 mod pcb_net_query;

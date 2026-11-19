@@ -129,6 +129,8 @@ fn main() -> ExitCode {
         ["hyperlynx-check"] => hyperlynx::check(None),
         ["hyperlynx-check", filter] => hyperlynx::check(Some(filter)),
         ["specctra-compare", rest @ ..] if rest.len() <= 1 => specctra::compare(rest),
+        ["specctra-ses-make", rest @ ..] if rest.len() <= 1 => specctra::ses_make(rest),
+        ["specctra-ses-compare", rest @ ..] if rest.len() <= 1 => specctra::ses_compare(rest),
         ["idf-check"] => idf::check(None),
         ["idf-check", filter] => idf::check(Some(filter)),
         ["render3d-compare", rest @ ..] if rest.len() <= 1 => render3d::compare(false, rest.first().copied()),

@@ -3,6 +3,9 @@
 // (createNewRuleArea, OnComplete), and common/preview_items/polygon_geom_manager.cpp (AddPoint, updateTemporaryLines,
 // build45DegLeader).
 
+#[cfg(test)]
+mod tests;
+
 use std::path::Path;
 
 use crate::geom::V2;

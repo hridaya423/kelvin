@@ -108,14 +108,14 @@ fn c_strtol(text: &str) -> Option<(i64, usize, bool)> {
 }
 
 /// `wxString::ToDouble`: the value of the number at the start of the text, and whether the whole text is that number.
-fn wx_to_double(text: &str) -> (f64, bool) {
+pub fn wx_to_double(text: &str) -> (f64, bool) {
     match c_strtod(text) {
         Some((value, end, out_of_range)) => (value, end == text.len() && !out_of_range),
         None => (0.0, false),
     }
 }
 
-fn wx_to_long(text: &str) -> Option<i64> {
+pub fn wx_to_long(text: &str) -> Option<i64> {
     match c_strtol(text) {
         Some((value, end, false)) if end == text.len() => Some(value),
         _ => None,

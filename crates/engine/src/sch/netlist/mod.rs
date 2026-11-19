@@ -60,9 +60,23 @@ pub fn export_file(file: &Path, format: SchNetlistFormat, variant_names: &[Strin
     export_loaded(&load_with_variant(file, variant_names)?, format)
 }
 
+/// `JobExportNetlist`: the schematic of `load_with_variant` with its netlist handed to `use_netlist`.
+pub fn with_variant_netlist<T>(
+    file: &Path,
+    variant_names: &[String],
+    use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>,
+) -> Result<T, String> {
+    with_loaded(&load_with_variant(file, variant_names)?, use_netlist)
+}
+
 /// `kicad-cli sch export python-bom` (`JobExportPythonBom`): the XML netlist without the symbols excluded from the BOM.
 pub fn export_python_bom(file: &Path) -> Result<String, String> {
-    with_netlist(file, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM).to_xml()))
+    with_netlist(file, python_bom)
+}
+
+/// The XML netlist that `JobExportPythonBom` writes.
+pub fn python_bom(netlist: &mut Netlist) -> Result<String, String> {
+    Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM).to_xml())
 }
 
 /// The netlist text of a schematic that `LoadSchematic` left in memory.

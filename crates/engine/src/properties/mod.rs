@@ -12,6 +12,7 @@ pub mod acc_shape;
 pub mod acc_table;
 pub mod access;
 pub mod core;
+pub mod effects;
 pub mod enums;
 pub mod field_justify;
 pub mod item;
@@ -25,7 +26,7 @@ pub mod via_validators;
 pub mod walk;
 
 pub use core::{Class, Listed, Property};
-pub use item::{Cx, ItemMut, ItemRef, Kind};
+pub use item::{Cx, ItemMut, ItemRef, Kind, NetStyle};
 pub use value::{Choices, CoordType, Display, PropError, Value, ValueKind};
 
 pub(crate) mod prelude {

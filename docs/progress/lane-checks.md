@@ -1,0 +1,73 @@
+# Lane checks
+
+Branch `t3/port-checks-lane`. Build directory `C:/kelvin-build/target-checks`. Brief `docs/briefs/lane-checks.md`. Scopes in round order: drc-clearance, drc-misc, properties-2, erc, drc-rule-editor; ui-checks waits for slice 2 of `app-wire` on `dev-next`.
+
+## Step 0 (2026-11-18): lane base
+
+Merged in this order with `git merge --no-ff`:
+
+| Scope | Branch | Head | Conflicts and what was done |
+| --- | --- | --- | --- |
+| drc-clearance | `t3/drc-clearance-providers` | `bbb0123` | `text_polygons.rs`: two ports of `PCB_TEXT::TransformTextToPolySet`; kept the zones one (buffer, knockout flag), the solder mask provider calls it. `acc_pcb.rs`: kept dev's zone `Layer` accessor with its setter; the shared getter now follows `ZONE::GetLayer`. `xtask/src/drc.rs`: kept the longer error line. |
+| drc-misc | `t3/implement-drc-misc-providers` | `ee0dfbd` | `drc/mod.rs`, `drc/registry.rs`: both provider sets, every provider registered with its `run`. `xtask/src/drc.rs`: kept `drop_capped_threaded` and `private_copy`. After the merge `zone_connections.rs` read `CN_ITEM::net(pcb)`; dev caches the net, so it calls `net()`. |
+| properties-2 | `t3/port-properties-2` | `ee11f5f` | dev and the branch renamed one barcode text helper differently; kept dev's `simplified_text_shape`. |
+| erc | `t3/erc-export-compare-gate` | `c658d2e` | none |
+| drc-rule-editor | `t3/drc-rule-editor` | `d0f6948` | `core/commands.rs`, `core/mod.rs`, `core/design.rs`, `core/commit.rs`: both sides kept (the resolution of the saved branch `drc-rule-editor-merge-523f5ac`). |
+
+WIP commits: only drc-clearance ended with one; see `docs/progress/drc-clearance.md`, section "Step 0". The properties-2 barcode setters (`de09740`, "not yet built") build, and their 4 tests pass.
+
+After the five merges: `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` 1,062 passed, 0 failed (engine library 1,010); `cargo test --release -p kelvin-app` 6 passed. The rule editor draws on the merged app (`D:/kelvin/snaps/checks/base-rule-editor-hole-size.png`, judged: the hole-size rule shows read-only with its file text).
+
+Then `git merge dev-next` (`21a1c0e`, the schematic lane base and the design bar), at `1830c38`. Conflicts: `core/commands.rs`, `core/queries.rs`, `core/mod.rs`, `core/design.rs`, `core/commit.rs` (both sides; the rule file picker writes no document, `Picker::doc` is `None` as for the schematic variants), `core/tests.rs` (both test sets), `drc/geometry.rs` and `drc/misc.rs` (`shown_text` moved to `pcb::text_vars`), `cli/sch_jobs.rs` (the netlist job keeps the ERC annotation warnings and dev-next's variant choice through the new `sch::netlist::with_variant_netlist`).
+
+Lane base head `b085eac`: engine, CLI and xtask 1,217 passed, 0 failed (engine library 1,098); app release 6 passed, 0 failed. Between the merges and this head: 16 KiCad DRC tests ported (see `drc-clearance.md`), and two fixes they found (rule severity `exclusion` reported as excluded; the arc bounding box adds the radius in wrapping `int`).
+
+## Round 1
+
+Scopes in work: drc-clearance and drc-misc, gated together (`drc-compare` covers the types of both).
+
+Done in round 1: the part 2 and part 3 test ports pass; the gate rules for KiCad's thread pool, heap order and random uuids, and the store of other kicad-cli runs (`D:/kelvin/oracle/drc-runs`); fixes for starved thermal names, `fromTo()`, drawing sheet text variables, assertion rule names, text box descriptions, malformed courtyards, the default net code 0, barcode DRC geometry, the parity netlist of multi-top-level projects, the project and its text variables in the DRC job (with legacy `.pro` files), and the triangles of outline glyphs. Details and evidence: `drc-clearance.md` and `drc-misc.md`, section Decisions.
+
+Gates at `2db36af4` (code; later commits are documents): `drc-compare` 301 equal, 0 different, 6 without an oracle, 0 errors; `roundtrip kicad_pcb` 171 identical, 134 legacy, 2 failed (`fakeboard` is not a board; KiCad 10.0.8 ships `teardrop_offcenter_two_segment.kicad_pcb` with trailing text); `pcb-roundtrip` 597 identical, 47 re-save only, 3 rejected by both, 5 different (the five render-cache files), 0 errors, as before; `connectivity-compare` 181 + 120 equal, 0 different, 0 errors; tests 1,232 passed, 0 failed.
+
+## Round 2
+
+Scope done: properties-2 (`properties-2.md`). Barcode setters, `FOOTPRINT.Component Class`, and the merge of the properties-2 target path with pcb-edit's completions in `item.set` and `item.properties`. 7 incomplete accessors remain; each one waits for another lane.
+
+Merge of dev-next `9685d547` and `8ec3e9ef` at `ed34eafa`. Decisions:
+
+- `item.set`: a board item whose property `pcb_property::completes` goes through `pcb_property::set_property` (footprint position, orientation and layer with the children; the group lock). Every other property goes through `item_properties::set_property` and the effects list.
+- `item.properties`: `kind` is the file keyword (`item.kind()`, or `pcb_property::child_kind_of` for a board child), and the JSON names the holder.
+- The sync lane's `pcb/netlist_reader/` replaces the file `pcb/netlist_reader.rs` of this lane.
+- DRC tests fill zones as `KI_TEST::FillZones` does (`fill_zones` in `pcb/drc/tests.rs`, through `zone_fill::with_board_rules`): the board lane's `fill_all_zones` now runs the teardrop update first, as `ZONE_FILLER_TOOL::FillAllZones` does, and KiCad's tests do not.
+- `#[cfg(test)]` is back on `mod sch_text_tests` and `mod tests` in `core/mod.rs`.
+- The descriptions of `item.set` and `item.properties` keep their line continuations.
+
+Open in drc-clearance and drc-misc (written down with reasons in the scope files): effective shapes of text boxes, tables and dimensions; solder mask rules on track shapes on mask layers; the interactive courtyard provider; the KiCad tests not yet ported.
+
+## Round 3
+
+Scope done: erc pass 4 (`erc.md`, section "Pass 4"). Gate 11 at `a51bba83`: `erc-compare` equal 360, pointer order 58, different 4, no oracle 2 (record before: 357, 56, 9). Fixes: `RunERC` re-resolves drivers before the bus checks (`issue25406`); `ERC_TESTER` builds `m_refMap` in its constructor (4 multi-unit files); the gate masks every `kicad-cli` work directory; the interrupted pass-3 `erc-oracle` run is completed (83 files). New test of `erc::run_dialog`. Ledger `07-erc.md`: 71 done, 8 partial.
+
+Other gates at `d2aaaf0d`: tests engine library 1,234 passed, 0 failed, 2 ignored, all other binaries passed; `sch-roundtrip` 689 identical, 0 different, 0 errors, 2 rejected as newer; `cargo xtask rule-editor` 54 files, KiCad as loaded 50 / 4, every rule edited 43 / 11, Kelvin as loaded 53 / 1.
+
+drc-rule-editor slice 2 (lane brief scope 5): `hole_size` rules show read-only and save unchanged, and the footer names rules that the save merges (both in the stream's slice 2, merged at step 0). Snapshots judged: `D:/kelvin/snaps/checks/round3-rule-editor-hole-size.png` (read-only rule text and notice), `round3-rule-editor-merge.png` (the `mains1` notice), `round3-rule-editor-group.png` (the group header table). Polish items seen: the tree does not scroll a rule that a scene selects into view; the value fields of two condition rows have different widths. Ledger: the action and the group header rows done; the dialog (Show Matches), the rule panel (syntax help) and the base dialog (move up and down) partial.
+
+`drc-compare` at `6ae3c562` (dev-next merged): 301 boards equal, 0 different, 6 without an oracle, 0 errors; every per-type count equals the `2db36af4` record. 9.2 minutes.
+
+Gates at `bff28d24` (release xtask): `roundtrip kicad_pcb` 171 identical, 134 legacy, 2 failed (the same two); `pcb-roundtrip` 597 identical, 47 re-save only, 3 rejected by both, 5 different (the five render-cache files: jetson, RoyalBlue54L-Feather, tinytapeout-demo, issue14549, issue22475), 0 errors; `connectivity-compare` 181 + 120 equal, 0 different, 6 without an oracle, 0 errors. All equal the round 1 record.
+
+`core-fuzz` at `bff28d24`: boards 215 files, 10,750 steps, 0 failures; schematics 45 files, 2,208 steps, 1 failure on `issue24442.kicad_sch`. The failure is in the harness, not in the engine: the preview check applied the batch and then called `undo`, but an apply that changes nothing pushes no undo entry, so the `undo` took back the step before. Here an `item.autoplace_fields` of texts changed nothing, the `undo` removed the text that the step before added, and the next call refused that text's id. Fixed at `6e2af610`: the check undoes only when the apply advanced the revision. Also at `ae442a62`: a refused batch that changes the design now names the error and the first changed line. Debug `core-fuzz eeschema` after the fix: schematics 27 files, 1,350 steps, 0 failures; boards 7 files, 350 steps, 0 failures.
+
+Release `core-fuzz` at `ba4a5804` (the fix included), whole corpus: schematics 45 files, 2,250 steps, 163 rejected batches, 282 previews, 0 failures; boards 216 files, 10,800 steps, 480 rejected batches, 1,203 previews, 0 failures (not fuzzed: 28 without items, 54 not identical in pcb-roundtrip, 9 over 4,000,000 bytes); 1 board whose text depends on list order (`reverse_via`, reported, not a failure). The board of `issue24442` counts again: a schematic failure ends the fuzz of its project.
+
+`properties-sweep` of schematics and symbol libraries at `bff28d24`: 422 + 44 files, 0 failures (`properties-2.md`).
+
+Next steps:
+
+1. ui-checks when the orchestrator says that slice 2 of app-wire is on dev-next.
+2. Merge dev-next each time it moves; run the tests again.
+
+## Last report
+
+"drc-rule-editor slice 2" (2026-11-19 03:10): head `a30493cb` + this line; dev-next `8ec3e9ef` is merged and has not moved since. Tests at `a30493cb`: engine library 1,234 passed, 0 failed, 2 ignored; all other engine, CLI and xtask binaries passed; app release 6 passed. Gates as in Round 3 above. Follow-up at `ba4a5804`: the sweep of schematics and libraries and the release `core-fuzz` re-run, 0 failures each.

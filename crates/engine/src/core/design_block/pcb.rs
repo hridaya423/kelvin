@@ -266,7 +266,10 @@ pub(super) fn update_from_selection(commit: &mut Commit, id: &LibId, ids: &[Kiid
         group = linked.pop().map(|candidate| (candidate.uuid, candidate.lib_id, candidate.members));
     }
     let (selection, extra): (Vec<Kiid>, Vec<Kiid>) = match &group {
-        Some((uuid, _, members)) => (members.clone(), ids.iter().copied().filter(|member| member != uuid).collect()),
+        Some((uuid, _, members)) => {
+            let extra: Vec<Kiid> = ids.iter().copied().filter(|member| member != uuid).collect();
+            (extra.iter().chain(members).copied().collect(), extra)
+        }
         None => (ids.to_vec(), Vec::new()),
     };
     let block = existing_block(commit, id)?;

@@ -132,10 +132,10 @@ impl EdaShape {
         t1.normalize();
         t2.normalize();
         let c = self.arc_center;
-        let right = V2::new(c.x + radius, c.y);
-        let down = V2::new(c.x, c.y + radius);
-        let left = V2::new(c.x - radius, c.y);
-        let up = V2::new(c.x, c.y - radius);
+        let right = V2::new(c.x.wrapping_add(radius), c.y);
+        let down = V2::new(c.x, c.y.wrapping_add(radius));
+        let left = V2::new(c.x.wrapping_sub(radius), c.y);
+        let up = V2::new(c.x, c.y.wrapping_sub(radius));
         if t2 > t1 {
             if t1 < ANGLE_0 && t2 > ANGLE_0 {
                 bbox.merge_point(right);

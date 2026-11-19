@@ -382,10 +382,27 @@ impl ConnectivityAlgo {
         if self.list.is_dirty() {
             self.search_connections(board);
         }
-        self.collect_clusters(board, mode, exclude_zones, single_net)
+        let mut serial = self.next_cluster_serial;
+        let clusters = self.collect_clusters(board, mode, exclude_zones, single_net, &mut serial);
+        self.next_cluster_serial = serial;
+        clusters
     }
 
-    fn collect_clusters(&mut self, board: &Board, mode: ClusterSearchMode, exclude_zones: bool, single_net: i32) -> Vec<CnCluster> {
+    /// `SearchClusters( aMode, aExcludeZones, aSingleNet )` on connections that are up to date, for a holder of
+    /// shared access. The clusters take the next serials and do not use them up.
+    pub fn search_clean_clusters(&self, board: &Board, mode: ClusterSearchMode, exclude_zones: bool, single_net: i32) -> Vec<CnCluster> {
+        assert!(!self.list.is_dirty(), "a shared cluster search needs searched connections");
+        self.collect_clusters(board, mode, exclude_zones, single_net, &mut self.next_cluster_serial.clone())
+    }
+
+    fn collect_clusters(
+        &self,
+        board: &Board,
+        mode: ClusterSearchMode,
+        exclude_zones: bool,
+        single_net: i32,
+        serial: &mut u64,
+    ) -> Vec<CnCluster> {
         let within_any_net = mode != ClusterSearchMode::Propagate;
         let items = &self.list.items;
         let nets: Vec<i32> = items.iter().map(|item| item.net()).collect();
@@ -410,8 +427,8 @@ impl ConnectivityAlgo {
             if visited[root] {
                 continue;
             }
-            let mut cluster = CnCluster::new(self.next_cluster_serial);
-            self.next_cluster_serial += 1;
+            let mut cluster = CnCluster::new(*serial);
+            *serial += 1;
             visited[root] = true;
             let root_net = nets[root];
             queue.clear();

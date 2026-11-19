@@ -3,29 +3,52 @@
 pub mod annular_width;
 pub mod cache;
 pub mod code;
+pub mod connection_width;
 pub mod connectivity;
+pub mod copper_clearance;
+pub mod courtyard_clearance;
+pub mod creepage;
+mod creepage_graph;
+mod creepage_shapes;
 pub mod describe;
+pub mod diff_pair_coupling;
 pub mod disallow;
 pub mod dp_suffix;
+pub mod edge_clearance;
 pub mod engine;
 pub mod eval;
 pub mod footprint_checks;
 pub mod geometry;
 pub mod hole_size;
+pub mod hole_to_hole;
 pub mod item_props;
 pub mod job;
+pub mod library_parity;
+pub mod matched_length;
+pub mod misc;
+mod misc_outline;
+pub mod physical_clearance;
 pub mod provider;
 pub mod registry;
 pub mod report;
 pub mod rtree;
 pub mod rule_editor;
 pub mod run;
+pub mod schematic_parity;
+pub mod silk_clearance;
+pub mod sliver_checker;
+pub mod solder_mask;
 pub mod text_dims;
 pub mod text_mirroring;
 pub mod track_angle;
 pub mod track_segment_length;
 pub mod track_width;
 pub mod via_diameter;
+pub mod zone_connections;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_clearance;
+#[cfg(test)]
+mod tests_misc;

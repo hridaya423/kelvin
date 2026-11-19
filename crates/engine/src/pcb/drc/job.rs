@@ -10,9 +10,14 @@ use std::path::{Path, PathBuf};
 use crate::jobs::{Job, PcbDrc, RcFormat, RcUnits};
 use crate::kiid::Kiid;
 use crate::libeval::units::EdaUnits;
+use crate::project::drawing_sheet::DrawingSheet;
+use crate::project::env_vars::Environment;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
-use crate::sch::hierarchy::{load_schematic, LoadError};
+use crate::sch::eeschema_helpers::{loaded_from, same_file, LoadedSchematic};
+use crate::sch::hierarchy::{load_schematic, load_top_level_sheets, project_top_level_sheets, LoadError};
+use crate::sch::netlist::with_loaded;
+use crate::sch::netlist::xml::{XmlExporter, GNL_ALL, GNL_OPT_KICAD};
 use crate::sch::SchError;
 use crate::sexpr::{ParseError, ParseErrorKind};
 
@@ -24,12 +29,18 @@ use super::super::export::jobs::{absolute, ensure_path_exists, full_output_path,
 use super::super::export::{BoardFile, DateTime, Reporter, Severity};
 use super::super::expr::ExprBoard;
 use super::super::layer::{parse_hex_bits, Lset};
+use super::super::length_delay::length_delay_calculation::LengthDelayCalculation;
+use super::super::length_delay::tuning_profiles::read_tuning_profiles;
+use crate::router::pns_kicad_iface::length_board;
 use super::super::lexer::PcbError;
 use super::super::net_settings::NetSettings;
+use super::super::netlist_reader::{read_netlist, Netlist};
+use super::super::text_vars;
 use super::super::write_board;
 use super::super::zone::TeardropType;
 use super::super::zone_fill::{fill_board_zones, FillReport, MAX_REFILL_ITERATIONS};
 use super::engine::DrcEngine;
+use super::library_parity::FootprintLibraries;
 use super::provider::{BoardState, RunOptions};
 use super::report::{effective_exclusions, resolve_exclusions, Providers, ReportContext};
 use super::run::run_tests;
@@ -143,13 +154,29 @@ impl DrcBoard {
     /// nets. The error is the message of a failed load.
     pub fn load(path: &Path) -> Result<DrcBoard, String> {
         let mut board = read_board(path)?;
+        text_vars::set_project(&mut board, path);
         let full = absolute(path);
         let project = fs::read_to_string(full.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
         let design = BoardDesignSettings::load(project.as_ref(), &board);
         let net_settings = NetSettings::load(project.as_ref(), &board.legacy);
         let visible_layers = visible_layers(&board, &full.with_extension("kicad_prl"));
         let connectivity = build_connectivity(&mut board);
-        let state = BoardState { isolated_islands: BTreeMap::new(), unconnected: Vec::new(), visible_layers };
+        let footprint_libraries = FootprintLibraries::load(full.parent().unwrap_or(Path::new("")));
+        let profiles = project.as_ref().map(read_tuning_profiles).unwrap_or_default();
+        let mut length_calculation = LengthDelayCalculation::new(length_board(&board, &design));
+        length_calculation.synchronize_tuning_profile_properties(&profiles);
+        let tuning_profile_names = profiles.into_iter().map(|profile| profile.profile_name).filter(|name| !name.is_empty()).collect();
+        let state = BoardState {
+            isolated_islands: BTreeMap::new(),
+            unconnected: Vec::new(),
+            visible_layers,
+            netlist: None,
+            footprint_libraries,
+            tuning_profile_names,
+            board_uuid: Kiid::random(),
+            length_calculation,
+            drawing_sheet: None,
+        };
         Ok(DrcBoard { path: path.to_path_buf(), board, project, design, net_settings, connectivity, state })
     }
 
@@ -158,7 +185,17 @@ impl DrcBoard {
         let design = BoardDesignSettings::load(None, &board);
         let net_settings = NetSettings::load(None, &board.legacy);
         let connectivity = build_connectivity(&mut board);
-        let state = BoardState { isolated_islands: BTreeMap::new(), unconnected: Vec::new(), visible_layers: Lset(u128::MAX) };
+        let state = BoardState {
+            isolated_islands: BTreeMap::new(),
+            unconnected: Vec::new(),
+            visible_layers: Lset(u128::MAX),
+            netlist: None,
+            footprint_libraries: FootprintLibraries::default(),
+            tuning_profile_names: Default::default(),
+            board_uuid: Kiid::random(),
+            length_calculation: LengthDelayCalculation::new(length_board(&board, &design)),
+            drawing_sheet: None,
+        };
         DrcBoard { path: PathBuf::new(), board, project: None, design, net_settings, connectivity, state }
     }
 
@@ -211,6 +248,55 @@ pub fn refill_warning(max_iterations: usize) -> String {
     )
 }
 
+/// `generateSchematicNetlist` read by `KICAD_NETLIST_READER::LoadNetlist`.
+pub fn schematic_netlist(schematic: &Path) -> Result<Netlist, String> {
+    let loaded = read_schematic_from_file(schematic).map_err(|error| error.to_string())?;
+    with_loaded(&loaded, |netlist| read_netlist(&XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD)).map_err(|error| error.0))
+}
+
+/// `readSchematicFromFile`: `SetTopLevelSheets( { rootSheet } )` makes the file the one top-level sheet, so the
+/// other top-level sheets that the project lists stay out of the netlist. The load fix-ups are those of
+/// `LoadSchematic`.
+fn read_schematic_from_file(file: &Path) -> Result<LoadedSchematic, LoadError> {
+    let sch_file = std::path::absolute(file).map_err(|error| LoadError::Io { file: file.to_path_buf(), error })?;
+    let pro = sch_file.with_extension("kicad_pro");
+    let project_text = fs::read_to_string(&pro).ok();
+    let project = project_text.as_deref().and_then(|text| ProjectFile::parse(text).ok());
+    let project_dir = sch_file.parent().map(Path::to_path_buf).unwrap_or_default();
+    let stem = |path: &Path| path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let project_name = if project.is_some() { stem(&pro) } else { String::new() };
+    let top_name = match (&project_text, &project) {
+        (Some(text), Some(_)) => project_top_level_sheets(text, &project_dir, &project_name)
+            .into_iter()
+            .find(|info| same_file(&project_dir.join(&info.file_name), &sch_file))
+            .map(|info| info.name)
+            .filter(|name| !name.is_empty()),
+        _ => None,
+    };
+    let schematic = load_top_level_sheets(&[(sch_file.clone(), Kiid::NIL)], &project_name)?;
+    let instance_project = if project_name.is_empty() { stem(&sch_file) } else { project_name };
+    Ok(loaded_from(schematic, vec![top_name.unwrap_or_else(|| "Root".to_string())], &instance_project, project, project_dir))
+}
+
+/// The drawing sheet that `LoadBoard` loads into `DS_DATA_MODEL`: the project's board drawing sheet, or KiCad's
+/// default one when the project names none or the file does not load.
+fn board_drawing_sheet(board: &Path, project: Option<&ProjectFile>, reporter: &mut Reporter) -> DrawingSheet {
+    let name = project.map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
+    if name.is_empty() {
+        return DrawingSheet::default_sheet();
+    }
+    let dir = absolute(board).parent().map(Path::to_path_buf).unwrap_or_default();
+    let path = dir.join(Environment::from_process().expand(&name, true));
+    let loaded = match fs::read_to_string(&path) {
+        Ok(text) => DrawingSheet::parse(&text).map_err(|error| error.to_string()),
+        Err(_) => Err("File not found.".to_string()),
+    };
+    loaded.unwrap_or_else(|message| {
+        reporter.report(format!("Error loading drawing sheet '{name}': {message}"), Severity::Error);
+        DrawingSheet::default_sheet()
+    })
+}
+
 fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
     let input = Path::new(&job.rc.filename);
     let mut drc = match DrcBoard::load(input) {
@@ -220,6 +306,8 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
             return ERR_INVALID_INPUT_FILE;
         }
     };
+    drc.state.drawing_sheet = Some(board_drawing_sheet(input, drc.project.as_ref(), reporter));
+    drc.board.synchronize_properties();
     let board_file = BoardFile::new(&absolute(input));
     let mut base = job.base.clone();
     if base.output_path.is_empty() {
@@ -252,6 +340,13 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
                 reporter.report(format!("{}: Error: {}\n", log_time(), schematic_load_error(&error)), Severity::Error);
                 return ERR_EXCEPTION;
             }
+            match schematic_netlist(&schematic) {
+                Ok(netlist) => drc.state.netlist = Some(netlist),
+                Err(_) => {
+                    reporter.report("Failed to fetch schematic netlist for parity tests.\n", Severity::Error);
+                    check_parity = false;
+                }
+            }
         }
     }
 
@@ -273,7 +368,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
     if check_parity {
         reporter.report(format!("Found {} schematic parity issues\n", providers.parity.len()), Severity::Info);
     }
-    let context = ReportContext::new(&expr, units, Kiid::random(), input.to_string_lossy().into_owned(), DateTime::now().iso8601());
+    let context = ReportContext::new(&expr, units, drc.state.board_uuid,input.to_string_lossy().into_owned(), DateTime::now().iso8601());
     let report = if job.rc.format == RcFormat::Json {
         context.json_report(&violations, &providers, job.rc.severity)
     } else {

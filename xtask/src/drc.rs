@@ -12,6 +12,20 @@ use super::connectivity::{anchors, end_match, Match, Ours, Theirs};
 
 const SECTIONS: [&str; 3] = ["violations", "unconnected_items", "schematic_parity"];
 
+/// The types whose item order KiCad takes from a hash set of item pointers.
+const HASH_ORDERED_ITEMS: [&str; 1] = ["connection_width"];
+
+/// The types whose items depend on the order in which KiCad's thread pool reaches them: two runs of kicad-cli on one
+/// board can name different items. Creepage picks among equal-length paths of a graph that the pool builds; a solder
+/// mask bridge names the item that first claims an aperture or an item pair. The gate compares the number of items only.
+const RACE_CHOSEN_ITEMS: [&str; 2] = ["creepage", "solder_mask_bridge"];
+
+/// The types that name the first items of a `std::set<BOARD_CONNECTED_ITEM*>`: their order is the order of heap
+/// addresses. Two runs of kicad-cli on demos/vme-wren named different items for four of six uncoupled diff pairs.
+/// The gate compares the number of items only.
+const POINTER_ORDERED_ITEMS: [&str; 4] =
+    ["diff_pair_uncoupled_length_too_long", "length_out_of_range", "skew_out_of_range", "too_many_vias"];
+
 /// The uuids that a board file stores. KiCad gives the board and any item without a stored uuid a random one at each
 /// load; a board of KiCad 5 or older gets its uuids from time stamps.
 fn stored_uuids(source: &str) -> HashSet<&str> {
@@ -23,10 +37,11 @@ fn stored_uuids(source: &str) -> HashSet<&str> {
 }
 
 /// One marker of a report as the gate compares it: type, severity, description, excluded flag, and each item's
-/// description, position and uuid. A uuid that is random per load is left out.
+/// description, position and uuid. A uuid that is random per load is left out, and the items of its marker are
+/// sorted: the clearance and silk providers order a pair by `m_Uuid`.
 fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
     let ty = marker["type"].as_str().unwrap_or_default().to_string();
-    let items: Vec<Value> = marker["items"]
+    let mut items: Vec<Value> = marker["items"]
         .as_array()
         .into_iter()
         .flatten()
@@ -39,6 +54,13 @@ fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
             serde_json::json!([description, item["pos"]["x"], item["pos"]["y"], uuid])
         })
         .collect();
+    let random_uuid = items.iter().any(|item| item[3].is_null());
+    if HASH_ORDERED_ITEMS.contains(&ty.as_str()) || random_uuid {
+        items.sort_by_key(Value::to_string);
+    }
+    if RACE_CHOSEN_ITEMS.contains(&ty.as_str()) || POINTER_ORDERED_ITEMS.contains(&ty.as_str()) {
+        items = vec![Value::from(items.len())];
+    }
     let key = serde_json::json!([
         ty,
         marker["severity"],
@@ -152,8 +174,86 @@ fn pair_co_located_ties(path: &Path, extra: &mut Vec<String>, missing: &mut Vec<
     paired_theirs.len()
 }
 
-/// Runs the engine's `pcb drc` on every corpus board that has a stored kicad-cli report, and compares the markers
-/// of the ported types as multisets.
+/// The markers of the other kicad-cli runs of a board, stored under `<oracle>/drc-runs/<board path>/` where KiCad's own
+/// result changes between runs because it follows heap addresses.
+fn other_runs(dir: &Path, types: &BTreeSet<String>, stored: &HashSet<&str>) -> Vec<BTreeMap<String, usize>> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    entries
+        .flatten()
+        .filter_map(|entry| serde_json::from_str::<Value>(&fs::read_to_string(entry.path()).ok()?).ok())
+        .map(|run| markers(&run, types, stored))
+        .collect()
+}
+
+/// Pairs an extra marker of ours that another KiCad run holds with a missing marker of the same type that another
+/// KiCad run lacks: both are outcomes of KiCad itself. Returns the number of pairs.
+fn pair_run_variance(runs: &[BTreeMap<String, usize>], extra: &mut Vec<String>, missing: &mut Vec<String>) -> usize {
+    let mut pairs = 0;
+    extra.retain(|ours| {
+        let paired = missing.iter().position(|theirs| {
+            type_of(theirs) == type_of(ours)
+                && runs.iter().any(|run| run.contains_key(ours))
+                && runs.iter().any(|run| !run.contains_key(theirs))
+        });
+        let Some(at) = paired else { return true };
+        missing.remove(at);
+        pairs += 1;
+        false
+    });
+    pairs
+}
+
+/// The types that KiCad reports from a thread pool, with their error limits. When both reports reach the limit,
+/// KiCad's thread order chose which markers fill it, so the gate compares the count only.
+const THREADED_LIMITS: [(&str, usize); 8] = [
+    ("clearance", 499),
+    ("hole_clearance", 199),
+    ("shorting_items", 199),
+    ("tracks_crossing", 199),
+    ("zones_intersect", 199),
+    ("silk_over_copper", 199),
+    ("solder_mask_bridge", 199),
+    ("starved_thermal", 199),
+];
+
+/// Leaves out the one-sided markers of each threaded type that both reports hold at its limit; returns the number
+/// of types left out.
+fn drop_capped_threaded(
+    ours: &BTreeMap<String, usize>,
+    theirs: &BTreeMap<String, usize>,
+    extra: &mut Vec<String>,
+    missing: &mut Vec<String>,
+) -> usize {
+    let count = |set: &BTreeMap<String, usize>, ty: &str| set.iter().filter(|(key, _)| type_of(key) == ty).map(|(_, n)| n).sum::<usize>();
+    let capped: Vec<&str> =
+        THREADED_LIMITS.iter().filter(|(ty, limit)| count(ours, ty) == *limit && count(theirs, ty) == *limit).map(|(ty, _)| *ty).collect();
+    for list in [extra, missing] {
+        list.retain(|key| !capped.contains(&type_of(key).as_str()));
+    }
+    capped.len()
+}
+
+/// The files of the board's directory copied to `work`, as `xtask oracle` copied them for kicad-cli: subdirectories
+/// such as footprint libraries and sub-sheet folders stay behind. The engine writes nothing there, so the copy of
+/// the previous board serves while the directory stays the same. Returns the copied board.
+fn private_copy(board: &Path, work: &Path, copied: &mut Option<PathBuf>) -> PathBuf {
+    let project_dir = board.parent().expect("a file has a parent");
+    if copied.as_deref() != Some(project_dir) {
+        let _ = fs::remove_dir_all(work);
+        fs::create_dir_all(work).expect("create the work directory");
+        for entry in fs::read_dir(project_dir).expect("read the project directory").flatten() {
+            let path = entry.path();
+            if path.is_file() && !entry.file_name().to_string_lossy().starts_with('~') {
+                fs::copy(&path, work.join(entry.file_name())).expect("copy a project file");
+            }
+        }
+        *copied = Some(project_dir.to_path_buf());
+    }
+    work.join(board.file_name().expect("a board file has a name"))
+}
+
+/// Runs the engine's `pcb drc` on a private copy of every corpus board that has a stored kicad-cli report, and
+/// compares the markers of the ported types as multisets.
 pub fn compare(args: &[&str]) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("drc");
@@ -170,8 +270,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
             filter = Some(arg);
         }
     }
-    let (mut boards, mut missing, mut errors, mut ties) = (Vec::new(), 0, Vec::new(), 0);
+    let runs_root = oracle_root.with_file_name("drc-runs");
+    let (mut boards, mut missing, mut errors, mut ties, mut capped, mut variance) = (Vec::new(), 0, Vec::new(), 0, 0, 0);
     let (mut ours_by_type, mut theirs_by_type) = (BTreeMap::<String, usize>::new(), BTreeMap::<String, usize>::new());
+    let mut copied = None;
     for path in super::corpus(&["kicad_pcb"]) {
         let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root");
         let shown = relative.to_string_lossy().replace('\\', "/");
@@ -183,12 +285,13 @@ pub fn compare(args: &[&str]) -> ExitCode {
             continue;
         };
         let theirs: Value = serde_json::from_str(&oracle).expect("kicad-cli writes valid JSON");
-        let out = out_dir.join("report.json");
+        let out = out_dir.join(format!("report-{}.json", std::process::id()));
         let _ = fs::remove_file(&out);
+        let board = private_copy(&path, &out_dir.join("work"), &mut copied);
         let argv: Vec<String> = ["kicad-cli", "pcb", "drc", "--format", "json", "--severity-all", "--schematic-parity", "--output"]
             .into_iter()
             .map(str::to_string)
-            .chain([out.to_string_lossy().into_owned(), path.to_string_lossy().into_owned()])
+            .chain([out.to_string_lossy().into_owned(), board.to_string_lossy().into_owned()])
             .collect();
         let started = Instant::now();
         let outcome = super::execute_in_reference(&argv);
@@ -202,10 +305,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
                 errors.push(format!("{shown}: exit {}: {}", outcome.code, outcome.stderr.trim_end()));
                 continue;
             }
-            (Ok(_), Ok(text)) => match serde_json::from_str::<Value>(&text) {
+            (Ok(outcome), Ok(text)) => match serde_json::from_str::<Value>(&text) {
                 Ok(report) => report,
-                Err(e) => {
-                    errors.push(format!("{shown}: the report is not JSON: {e}"));
+                Err(error) => {
+                    errors.push(format!("{shown}: exit {}: report is not JSON ({error}): {}", outcome.code, outcome.stderr.trim_end()));
                     continue;
                 }
             },
@@ -223,6 +326,11 @@ pub fn compare(args: &[&str]) -> ExitCode {
         }
         let (mut extra, mut absent) = one_sided(&ours, &theirs);
         ties += pair_co_located_ties(&path, &mut extra, &mut absent);
+        capped += drop_capped_threaded(&ours, &theirs, &mut extra, &mut absent);
+        if !extra.is_empty() && !absent.is_empty() {
+            let runs = other_runs(&runs_root.join(relative).with_extension(""), &types, &stored);
+            variance += pair_run_variance(&runs, &mut extra, &mut absent);
+        }
         let differences =
             extra.iter().map(|key| format!("extra   {key}")).chain(absent.iter().map(|key| format!("missing {key}"))).collect();
         boards.push(Board { shown, differences });
@@ -230,11 +338,18 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let different: Vec<&Board> = boards.iter().filter(|b| !b.differences.is_empty()).collect();
     println!("boards: equal {}, different {}, no oracle {missing}, errors {}", boards.len() - different.len(), different.len(), errors.len());
     println!("unconnected items paired as co-located ties: {ties}");
+    println!("threaded types at their error limit, compared by count: {capped}");
+    println!("markers paired with another stored KiCad run: {variance}");
     println!("{:<40} {:>8} {:>8}", "type", "ours", "kicad");
     for ty in &types {
         let (a, b) = (ours_by_type.get(ty).copied().unwrap_or(0), theirs_by_type.get(ty).copied().unwrap_or(0));
         println!("{ty:<40} {a:>8} {b:>8}");
     }
+    let listing: String =
+        different.iter().flat_map(|board| board.differences.iter().map(move |line| format!("{} {line}\n", board.shown))).collect();
+    let listing_path = out_dir.join(format!("differences-{}.txt", std::process::id()));
+    fs::write(&listing_path, listing).expect("write the differences file");
+    println!("differences: {}", listing_path.display());
     for board in &different {
         println!("DIFF {} ({} differences)", board.shown, board.differences.len());
         for line in board.differences.iter().take(3) {

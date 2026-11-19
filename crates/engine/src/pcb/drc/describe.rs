@@ -23,8 +23,8 @@ use super::super::item::Drawing;
 use super::super::layer::*;
 use super::super::pad::{Pad, PadAttrib};
 use super::super::shape::{EdaShape, ShapeType};
-use super::super::text::{FieldId, Text};
-use super::super::text_vars::{field_shown_text, shown_text};
+use super::super::text::FieldId;
+use super::super::text_vars::{field_shown_text, shown_text, textbox_shown_text};
 use super::super::track::{Track, ViaType};
 use super::super::trigo::calc_arc_center;
 use super::super::zone::TeardropType;
@@ -82,11 +82,6 @@ pub(crate) fn layer_mask_describe(board: &Board, layers: Lset) -> String {
         }
     }
     "no layers".to_string()
-}
-
-fn text_shown(board: &Board, footprint: Option<&Footprint>, text: &super::super::text::EdaText, layer: PcbLayerId) -> String {
-    let text = Text { base: text.clone(), layer, knockout: false, locked: false, uuid: Kiid::default() };
-    shown_text(board, footprint, &text, 0)
 }
 
 fn pad_description(board: &Board, fp: &Footprint, pad: &Pad) -> String {
@@ -206,7 +201,7 @@ pub fn item_description(board: &Board, item: ItemId, units: EdaUnits) -> String 
             }
         }
         ItemRef::PcbTextBox(textbox) => {
-            format!("PCB text box '{}' on {}", text_shown(board, parent, &textbox.text, textbox.layer), board.layer_name(textbox.layer))
+            format!("PCB text box '{}' on {}", textbox_shown_text(board, parent, textbox, 0), board.layer_name(textbox.layer))
         }
         ItemRef::PcbTableCell(_) => {
             let (drawings, table, cell) = match item {

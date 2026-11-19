@@ -1,0 +1,130 @@
+// Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_sliver_checker.cpp.
+
+use crate::geom::shape::{ErrorLoc, ARC_LOW_DEF};
+use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::trigo::deg2rad;
+use crate::geom::vector2d::{V2, V2L};
+use crate::properties::ItemRef;
+
+use super::super::layer::{Lset, PcbLayerId};
+use super::super::text_polygons::text_to_polygon;
+use super::code::DrcCode;
+use super::item_props::zone_of;
+use super::misc::ALL_BASIC_ITEMS;
+use super::provider::DrcRun;
+
+const SLIVER_WIDTH_TOLERANCE: i64 = 80_000;
+const SLIVER_MINIMUM_LENGTH: i32 = 800;
+const SLIVER_ANGLE_TOLERANCE: f64 = 20.0;
+
+/// `build_layer_polys`: the copper of every basic item on `layer`, simplified.
+fn layer_poly(run: &DrcRun, layer: PcbLayerId) -> ShapePolySet {
+    let pcb = run.board.board;
+    let mut poly = ShapePolySet::new();
+    let mut layer_set = Lset::default();
+    layer_set.set(layer);
+    run.for_each_geometry_item(&ALL_BASIC_ITEMS, layer_set, |item| {
+        let footprint = item.parent_footprint().map(|fp| &pcb.footprints[fp]);
+        match item.view(pcb) {
+            ItemRef::Zone(_) => {
+                let zone = zone_of(pcb, item).expect("a zone item names a zone");
+                if !zone.is_rule_area && zone.fills.contains_key(&layer) {
+                    poly.append_set(&zone.fill_poly_set(layer));
+                }
+            }
+            ItemRef::PcbText(text) => text_to_polygon(pcb, footprint, text, &mut poly, 0, ARC_LOW_DEF, ErrorLoc::Inside),
+            ItemRef::PcbField(field) => text_to_polygon(pcb, footprint, &field.text, &mut poly, 0, ARC_LOW_DEF, ErrorLoc::Inside),
+            _ => run.board.transform_shape_to_polygon(item, &mut poly, layer, 0, ARC_LOW_DEF, ErrorLoc::Inside),
+        }
+        true
+    });
+    poly.simplify();
+    poly
+}
+
+fn area(p: V2, q: V2, r: V2) -> i64 {
+    (q.y as i64 - p.y as i64) * (r.x as i64 - q.x as i64) - (q.x as i64 - p.x as i64) * (r.y as i64 - q.y as i64)
+}
+
+/// The sliver points of one outline.
+fn slivers(pts: &[V2]) -> Vec<V2> {
+    let squared_width = SLIVER_WIDTH_TOLERANCE * SLIVER_WIDTH_TOLERANCE;
+    let cos_angle_tol = 2.0 * deg2rad(SLIVER_ANGLE_TOLERANCE).cos();
+    let min_len = SLIVER_MINIMUM_LENGTH;
+    let pt_count = pts.len();
+    let is_locally_inside = |a: usize, b: usize| {
+        let prev = (pt_count + a - 1) % pt_count;
+        let next = (a + 1) % pt_count;
+        if area(pts[prev], pts[a], pts[next]) < 0 {
+            area(pts[a], pts[b], pts[next]) >= 0 && area(pts[a], pts[prev], pts[b]) >= 0
+        } else {
+            area(pts[a], pts[b], pts[prev]) < 0 || area(pts[a], pts[next], pts[b]) < 0
+        }
+    };
+    let mut found = Vec::new();
+    if pt_count <= 5 {
+        return found;
+    }
+    let mut kk = 0;
+    while kk < pt_count {
+        let prior_index = (pt_count + kk - 1) % pt_count;
+        let mut next_index = (kk + 1) % pt_count;
+        let mut pt = pts[kk];
+        let pt_prior = pts[prior_index];
+        let mut v_prior = pt_prior - pt;
+        let mut forward_offset = 1;
+        let mut offset = 1;
+        while v_prior.x.abs() < min_len && v_prior.y.abs() < min_len && offset < pt_count {
+            pt = pts[(kk + offset) % pt_count];
+            offset += 1;
+            v_prior = pt_prior - pt;
+        }
+        if offset >= pt_count {
+            break;
+        }
+        let mut pt_after = pts[next_index];
+        let mut v_after = pt_after - pt;
+        while v_after.x.abs() < min_len && v_after.y.abs() < min_len && forward_offset < pt_count {
+            next_index = (kk + forward_offset) % pt_count;
+            forward_offset += 1;
+            pt_after = pts[next_index];
+            v_after = pt_after - pt;
+        }
+        kk += offset;
+        if V2L::from(v_prior).dot(V2L::from(v_after)) <= 0 || !is_locally_inside(prior_index, next_index) {
+            continue;
+        }
+        let v_included = pt_after - pt_prior;
+        let arm1 = V2L::from(v_prior).squared_euclidean_norm() as f64;
+        let arm2 = V2L::from(v_after).squared_euclidean_norm() as f64;
+        let opp = V2L::from(v_included).squared_euclidean_norm() as f64;
+        let cos_ang = ((opp - arm1 - arm2) / (arm1.sqrt() * arm2.sqrt())).abs();
+        if cos_ang > cos_angle_tol && 2.0 - cos_ang > f32::EPSILON as f64 && opp > squared_width as f64 {
+            found.push(pt);
+        }
+    }
+    found
+}
+
+/// `DRC_TEST_PROVIDER_SLIVER_CHECKER::Run`.
+pub fn run(run: &mut DrcRun) -> bool {
+    if run.is_error_limit_exceeded(DrcCode::CopperSliver) {
+        return true;
+    }
+    let pcb = run.board.board;
+    let layers = Lset::all_cu_mask(pcb.copper_layer_count).seq();
+    let polys: Vec<ShapePolySet> = layers.iter().map(|&layer| layer_poly(run, layer)).collect();
+    for (&layer, poly) in layers.iter().zip(&polys) {
+        if run.is_error_limit_exceeded(DrcCode::CopperSliver) {
+            continue;
+        }
+        for jj in 0..poly.outline_count() {
+            for pt in slivers(poly.coutline(jj).cpoints()) {
+                let mut violation = run.item(DrcCode::CopperSliver, &[], pt, layer);
+                violation.set_error_detail(&format!("({})", pcb.layer_name(layer)));
+                run.report_violation(violation);
+            }
+        }
+    }
+    true
+}

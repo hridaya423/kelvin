@@ -1,5 +1,7 @@
 pub mod ascii_parser;
 pub mod binary_parser;
+pub mod circuit_maker;
+pub mod circuit_studio;
 pub mod compound_file_reader;
 pub mod designer;
 pub mod parser_pcb;
@@ -17,6 +19,7 @@ pub mod pcb_texts;
 pub mod project_variants;
 pub mod props_utils;
 pub mod rule_transformer;
+pub mod solidworks;
 #[cfg(test)]
 mod tests;
 

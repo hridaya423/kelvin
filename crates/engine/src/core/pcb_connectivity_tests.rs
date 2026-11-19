@@ -22,7 +22,7 @@ fn edges(data: &ConnectivityData) -> Vec<Edge> {
 }
 
 /// An engine on a private copy of a corpus board, one copy per call, since tests on the same board run in parallel.
-fn corpus_board(relative: &str) -> Engine {
+pub(super) fn corpus_board(relative: &str) -> Engine {
     static COPIES: AtomicUsize = AtomicUsize::new(0);
     let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
     let source = Path::new(&reference).join("kicad").join(relative);

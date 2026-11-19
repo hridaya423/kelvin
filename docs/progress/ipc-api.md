@@ -19,9 +19,9 @@ Scope `ipc-api` of lane interchange (`docs/progress/lane-interchange.md`), branc
 
 The corpus is every `.kicad_pcb` under `demos` and `qa/data` up to 4 MB. A file that KiCad 10 wrote is copied; any other file is the output of `kicad-cli pcb upgrade` on a private copy. Per board:
 
-1. The serializer round trip of `qa/tests/api/test_api_proto.cpp` (BoardTypes, Padstacks): each track, arc, via, footprint, zone and drawing is packed, unpacked into a new item, and packed again. The two messages must be equal byte for byte, and the new item must equal the model item.
+1. The serializer round trip of `qa/tests/api/test_api_proto.cpp` (BoardTypes, Padstacks): each track, arc, via, footprint, zone and drawing is packed, unpacked into a new item, and packed again. The new item must equal the model item as KiCad's unpack gives it back (`deserialized` in `xtask/src/api.rs`, from the list "Kept KiCad behaviour" below, without render caches), and its message must equal the message of that item byte for byte.
 2. A request script through the NNG socket to a server on the board: GetVersion, Ping, GetOpenDocuments, GetItems for each type and for all types at once, GetItemsById for every footprint, pad, track and field whose uuid no other of these items has, the board queries (below), and the envelope errors (unparseable request, token mismatch, no inner message, unknown type, another document, no types). The expected responses come from an independent load of the board.
-3. The commit script: EndCommit without a commit, BeginCommit twice, EndCommit of another id, an UpdateItems of every top-level item in one commit (the saved board must be byte-identical afterwards), a dropped commit that deleted every footprint (the saved board must not change), a DeleteItems and a CreateItems of every item that no group holds (the items must come back equal), and the per-item and request errors of CreateItems, UpdateItems and DeleteItems.
+3. The commit script: EndCommit without a commit, BeginCommit twice, EndCommit of another id, an UpdateItems of every top-level item in one commit (each answer must be the item as KiCad's unpack gives it back, and the saved board must equal that board, written by Kelvin's writer), a dropped commit that deleted every footprint (the saved board must not change), a DeleteItems and a CreateItems of every item that no group holds (the items must come back equal), and the per-item and request errors of CreateItems, UpdateItems and DeleteItems.
 
 The board queries of the request script, per board:
 - GetNets without a filter, for each net class of the project and an unknown one, and for all of them at once. The expected order is the order of `NETINFO_LIST`: a `std::map` keyed by the net name, which `wxString` compares by UTF-16 code unit, with one net for each name. The expected net classes are `NET_SETTINGS::GetEffectiveNetClass` of each net, from the project's net settings.
@@ -66,6 +66,10 @@ These are the first recorded numbers: the stream did not record a run before the
 - A push that the engine refuses returns `AS_BAD_REQUEST` with the engine's error. KiCad's push does not fail.
 - DeleteItems of a group or a generator uses `board_item.ungroup` (the members stay), as `BOARD_COMMIT` removes only the group. A deleted footprint field is hidden, as `BOARD_COMMIT::Push` hides it.
 
+- The commit path fills the render caches of each item that it writes (`fill_drawing_render_cache`, `fill_footprint_render_caches` of `import/common/render_cache.rs`), because KiCad's writer builds them as it saves and Kelvin's writer saves the cache that an item holds. The unpacked item itself has none, as in KiCad.
+- KiCad's writer leaves out the uuid of a teardrop zone, and the engine's `item.replace` and `item.add` take the uuid from the text. The commit path puts the zone's uuid into the text of a teardrop zone, so that its update keeps the item, as KiCad's in-place update does.
+- The gate (lane round 2) compares with the board as KiCad's unpack gives it back, instead of the board as loaded, and compares a dropped commit with the board saved just before it, so that a failure of the update is not counted twice.
+
 - The board queries take each net's effective net class from `NetSettings::load` of the project file and the board's legacy settings, as `SynchronizeNetsAndNetClasses` sets `NETINFO_ITEM::m_netClass` when the board opens.
 - `GetNetItems` lists a net's items in pointer order in KiCad and in item order here (pads by footprint, then tracks, zones and shapes). The uuid dedup of GetItemsByNet and GetItemsByNetClass keeps the first item in that order.
 - The gate takes the expected items of a net from the connectivity of the server's own load: the same `net_items` that the handlers call. It checks the net lookup, the order of nets, the types, the dedup and the packing, not the connectivity itself.
@@ -74,7 +78,13 @@ These are the first recorded numbers: the stream did not record a run before the
 ## Kept KiCad behaviour that looks like a bug
 
 - `PackTextAttributes` does not set `visible`.
-- `ZONE::Deserialize` does not read the lock.
+- `ZONE::Deserialize` does not read the lock, and reads the copper settings only for a copper zone: a rule area keeps the clearance, the thermal settings and the other copper settings of a new zone. The fill islands are not packed.
+- A new zone has the net of `NETINFO_LIST::OrphanedItem`, whose code is 0 (not -1); a rule area keeps it. A zone made in a footprint starts as a rule area (`ZONE::ZONE` with a footprint parent), so a copper zone of a footprint comes back as a rule area.
+- `UnpackPolyLine` ends with `SetClosed( true )`, which merges a last point that repeats the first: a polygon that the file closes with its first point comes back one point shorter, in the message and in the saved board.
+- `SetArcGeometry` computes the arc centre from the start, `GetArcMid` and the end: the centre of a footprint arc, which the footprint's rotation rounded, comes back recomputed.
+- `PCB_TEXTBOX::Serialize` does not pack the stroke: a text box and a table cell come back with the stroke of a new one (0.1 mm, default style). It packs a polygon text box (a box that a non-cardinal rotation made a polygon) as its first corner and its end, and `Deserialize` makes a rectangle of them.
+- `FOOTPRINT::Serialize` splits each net tie group at commas and white space, and `Deserialize` joins the pad numbers with ", ".
+- No text's render cache is packed; KiCad's writer builds it again when it saves.
 - A footprint's groups are not serialized with it.
 - `handleCreateUpdateItemsInternal` ignores `CreateItems.container`; only the header's container counts.
 - EndCommit's message "the client {} does not has a commit in progress".
@@ -82,18 +92,15 @@ These are the first recorded numbers: the stream did not record a run before the
 
 ## Model gaps (the model cannot hold what the message says)
 
-- A pad's own lock; the padstack's "not post-machined" mode; back outer-layer mask and paste margins and the solder paste mode; an inherited zone connection; an invisible zone border; the design-block placement source; an unspecified teardrop type; a barcode's text thickness; a text box's stroke on unpack; the fills of polygons with holes; an override text that is not enabled.
+- A pad's own lock; the padstack's "not post-machined" mode; back outer-layer mask and paste margins and the solder paste mode; an inherited zone connection; an invisible zone border; the design-block placement source; an unspecified teardrop type; a barcode's text thickness; the fills of polygons with holes; an override text that is not enabled.
+- prost does not encode a `double` field that equals 0.0, so a -0.0 (a 3D model offset or rotation that the file writes as "-0") comes back as 0.0. KiCad's protobuf keeps the sign. The gate's expected board writes 0 there.
 - No decode or check of a reference image's data and no zstd check of embedded files.
 - GetNetClassForNets: `NETCLASS::Serialize` packs the PCB and schematic colors of a net class, and the engine's `NetClass` (`pcb/netclass.rs`, outside this scope's paths) has no color fields. The handler stays unported until the engine reads `pcb_color` and `schematic_color` of the project's net classes and carries them through the effective net class.
 
 ## Remaining, with reasons
 
-- The gate failures of "Gate results", from before the lane. Next ipc-api slice: put each kept KiCad behaviour and each listed model gap into the comparison, as `unconnected_drawing` does for an orphaned net, and fix what is left. Causes seen so far:
-  - A polygon whose last point repeats its first: `UnpackPolyLine` ends with `SetClosed( true )`, which merges the two points, so the round trip drops a point that the file has (footprint, shape, and the boards after the update of every item and after a dropped commit).
-  - Zone: the lock (`ZONE::Deserialize` does not read it, kept) and the net of an unconnected zone (0 in the model, -1 after the round trip).
-  - Text: the render cache is not packed, so the round-tripped text has none.
-  - Text box and table cell: the stroke on unpack (model gap above).
-  - A board that gives one uuid to several items: `item.replace` at EndCommit refuses them (EndCommit 14).
+- Need for lane `board` (rule 11): the engine's `item.replace` and `item.add` of a footprint on a board should run `BOARD::FixupEmbeddedData` (`Board::fixup_embedded_data` in `pcb/board.rs`), as the board load does. A board file writes a footprint's embedded files without their data, which the board's own embedded files hold, so a footprint that the API updates loses the data of its files (`demos/royalblue54L_feather`, `qa/data/pcbnew/api_kitchen_sink`: "board after the update of every item" and "items after the delete and the create"). KiCad updates the footprint in memory and keeps the data.
+- The rest of the gate failures of "Gate results", with their causes there.
 - Board handlers not ported yet (answer AS_UNIMPLEMENTED): RunAction, SaveCopyOfDocument, RevertDocument, the selection requests, GetBoardStackup, SetBoardEnabledLayers, the embedded-file requests, GetGraphicsDefaults, GetBoundingBox, GetPadShapeAsPolygon, CheckPadstackPresenceOnLayers, SetTitleBlockInfo, ExpandTextVariables, SetBoardOrigin, InteractiveMoveItems, FlipItems, GetConnectedItems, GetNetClassForNets (model gap above), RefillZones, SaveDocumentToString, SaveSelectionToString, ParseAndCreateItemsFromString, the visible and active layer requests, the appearance settings, InjectDrcError, the variant setters, HitTest.
 - GetConnectedItems: the engine's `connected_items` takes the board and the connectivity data mutably (it searches the clusters again), and the query handlers hold the engine read-only.
 - SaveDocument has no gate: the gate's boards are the cached oracle copies, which a save would overwrite.

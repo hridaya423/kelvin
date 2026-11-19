@@ -25,7 +25,13 @@ pub fn export_netlist(job: &ExportSchNetlist, out: &mut Outcome) -> Result<i32, 
         out.err("Failed to load schematic");
         return Ok(ERR_INVALID_INPUT_FILE);
     };
-    let text = match netlist::export_loaded(&loaded, job.format) {
+    let mut warnings = Warnings::new();
+    let written = netlist::with_loaded(&loaded, |netlist| {
+        warnings = erc::annotation::export_job_warnings(netlist);
+        netlist.write(job.format)
+    });
+    report_warnings(&warnings, out);
+    let text = match written {
         Err(messages) => {
             out.err(&messages);
             return Ok(ERR_UNKNOWN);
@@ -38,9 +44,10 @@ pub fn export_netlist(job: &ExportSchNetlist, out: &mut Outcome) -> Result<i32, 
 }
 
 pub fn export_python_bom(job: &ExportSchPythonBom, out: &mut Outcome) -> Result<i32, CliError> {
-    let Some(text) = load(&job.filename, out, netlist::export_python_bom) else {
+    let Some((warnings, text)) = load(&job.filename, out, |file| export_with_warnings(file, &[], netlist::python_bom)) else {
         return Ok(ERR_INVALID_INPUT_FILE);
     };
+    report_warnings(&warnings, out);
     let out_path = output_path(&job.base, &job.filename, "-bom", "xml");
     if let Some(code) = write_output(&out_path, &text, out) {
         return Ok(code);
@@ -77,7 +84,26 @@ fn text_mode(text: String) -> String {
     if cfg!(windows) { text.replace('\n', "\r\n") } else { text }
 }
 
-fn load(file: &str, out: &mut Outcome, export: impl FnOnce(&Path) -> Result<String, String>) -> Option<String> {
+type Warnings = Vec<&'static str>;
+
+fn export_with_warnings(
+    file: &Path,
+    variant_names: &[String],
+    export: impl FnOnce(&mut netlist::Netlist) -> Result<String, String>,
+) -> Result<(Warnings, String), String> {
+    netlist::with_variant_netlist(file, variant_names, |netlist| {
+        let warnings = erc::annotation::export_job_warnings(netlist);
+        export(netlist).map(|text| (warnings, text))
+    })
+}
+
+fn report_warnings(warnings: &Warnings, out: &mut Outcome) {
+    for warning in warnings {
+        out.out(warning);
+    }
+}
+
+fn load<T>(file: &str, out: &mut Outcome, export: impl FnOnce(&Path) -> Result<T, String>) -> Option<T> {
     match export(Path::new(file)) {
         Ok(text) => Some(text),
         Err(_) => {

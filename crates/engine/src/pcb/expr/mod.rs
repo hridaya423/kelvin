@@ -21,10 +21,12 @@ use crate::libeval::vm::{Context, EnvFamily, Resolver};
 
 use super::board::Board;
 use super::component_class::ComponentClass;
+use super::connectivity::from_to_cache::FromToCache;
 use super::connectivity::ConnectivityData;
 use super::design_settings::BoardDesignSettings;
 use super::drc::geometry::Courtyard;
 use super::drc::item_props::NetTieCache;
+use super::drc::provider::cn_item;
 use super::item::{PCB_TRACE_T, PCB_ZONE_T};
 use super::layer::{Lset, PcbLayerId, F_CU, PCB_LAYER_ID_COUNT};
 use super::net_settings::NetSettings;
@@ -92,6 +94,8 @@ pub struct ExprBoard<'a> {
     pub(crate) memo: RefCell<memo::FunctionMemo>,
     pub(crate) courtyard_index: OnceCell<RTree<u32, i32>>,
     items_by_uuid: OnceCell<HashMap<Kiid, ItemId>>,
+    /// `CONNECTIVITY_DATA::GetFromToCache`; `None` until a check rebuilds it, as KiCad's cache has no board before.
+    from_to: RefCell<Option<FromToCache>>,
     /// The first index in `board.tracks` of the items that carry `ROUTER_TRANSIENT`: the router's rule dummies.
     transient_tracks_from: usize,
 }
@@ -110,6 +114,7 @@ pub struct ExprState {
     courtyard_index: OnceCell<RTree<u32, i32>>,
     items_by_uuid: OnceCell<HashMap<Kiid, ItemId>>,
     transient_tracks_from: usize,
+    from_to: RefCell<Option<FromToCache>>,
 }
 
 impl<'a> ExprBoard<'a> {
@@ -142,6 +147,7 @@ impl<'a> ExprBoard<'a> {
             courtyard_index: OnceCell::new(),
             items_by_uuid: OnceCell::new(),
             transient_tracks_from: usize::MAX,
+            from_to: RefCell::default(),
         }
     }
 
@@ -173,6 +179,7 @@ impl<'a> ExprBoard<'a> {
             courtyard_index: self.courtyard_index,
             items_by_uuid: self.items_by_uuid,
             transient_tracks_from: self.transient_tracks_from,
+            from_to: self.from_to,
         }
     }
 
@@ -201,6 +208,23 @@ impl<'a> ExprBoard<'a> {
             courtyard_index: state.courtyard_index,
             items_by_uuid: state.items_by_uuid,
             transient_tracks_from: state.transient_tracks_from,
+            from_to: state.from_to,
+        }
+    }
+
+    /// `FROM_TO_CACHE::Rebuild`.
+    pub fn rebuild_from_to_cache(&self) {
+        let mut cache = FromToCache::default();
+        cache.rebuild(self.board);
+        *self.from_to.borrow_mut() = Some(cache);
+    }
+
+    /// `FROM_TO_CACHE::IsOnFromToPath`, the `fromTo()` of rule expressions.
+    pub fn is_on_from_to_path(&self, item: ItemId, from: &str, to: &str) -> bool {
+        let Some(item) = cn_item(item) else { return false };
+        match self.from_to.borrow_mut().as_mut() {
+            Some(cache) => cache.is_on_from_to_path(self.board, self.connectivity, item, from, to),
+            None => false,
         }
     }
 

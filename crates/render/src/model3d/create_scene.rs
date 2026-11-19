@@ -1,5 +1,5 @@
-// Port of KiCad 10.0.8 3d-viewer/3d_rendering/opengl/create_scene.cpp without the 3D models and the post-machined
-// holes, which the board adapter refuses.
+// Port of KiCad 10.0.8 3d-viewer/3d_rendering/opengl/create_scene.cpp without the post-machined holes, which the
+// board adapter refuses.
 
 use std::collections::BTreeMap;
 
@@ -9,6 +9,7 @@ use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::footprint_hull::transform_hole_to_polygon;
 use kelvin_engine::pcb::layer::*;
+use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 use kelvin_engine::pcb::model3d::viewer::brd_items::has_hole;
 use kelvin_engine::pcb::model3d::viewer::object_2d::{convert_polygon_to_triangles, Object2d, RoundSegment2d, Sfvec2f};
@@ -18,8 +19,10 @@ use kelvin_engine::pcb::track::{BoardTrack, ViaType};
 use super::camera::TrackBall;
 use super::circle_texture::SIZE_OF_CIRCLE_TEXTURE;
 use super::layer_triangles::{HoleIndex, RenderList, TriangleDisplayList};
+use super::model_3d::{MaterialMode, Model3d};
 
-/// The display lists that `RENDER_3D_OPENGL::reload` builds.
+/// The display lists that `RENDER_3D_OPENGL::reload` builds, and the 3D models of `load3dModels` by the file name of
+/// the footprint model.
 #[derive(Debug, Clone, Default)]
 pub struct OpenglScene {
     pub board: Option<RenderList>,
@@ -39,6 +42,7 @@ pub struct OpenglScene {
     pub pad_holes: Option<RenderList>,
     pub via_front_cover: Option<RenderList>,
     pub via_back_cover: Option<RenderList>,
+    pub models: BTreeMap<String, Model3d>,
 }
 
 pub(crate) fn is_physical_layer(layer: PcbLayerId) -> bool {
@@ -388,6 +392,30 @@ impl SceneBuilder<'_> {
 }
 
 /// `RENDER_3D_OPENGL::reload` after `BOARD_ADAPTER::InitSettings`.
+/// `RENDER_3D_OPENGL::load3dModels`: one model per file name of a shown footprint model that the cache loads. Nothing
+/// when no kind of footprint is shown.
+pub fn load_3d_models(adapter: &BoardAdapter, cache: &mut ModelCache) -> BTreeMap<String, Model3d> {
+    let mut models = BTreeMap::new();
+    let render = &adapter.cfg;
+    if !render.render_show_footprints_normal && !render.render_show_footprints_insert && !render.render_show_footprints_virtual {
+        return models;
+    }
+    let material_mode = MaterialMode::from_setting(render.render_material_mode);
+    for footprint in &adapter.board.footprints {
+        let footprint_base_path = cache.footprint_library_path(footprint);
+        for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
+            if models.contains_key(&model.filename) {
+                continue;
+            }
+            if let Some(loaded) = cache.get_model(&model.filename, &footprint_base_path) {
+                models.insert(model.filename.clone(), Model3d::new(loaded, material_mode));
+            }
+        }
+    }
+    models
+}
+
+/// `RENDER_3D_OPENGL::reload` up to the 3D models, which `load_3d_models` adds.
 pub fn reload(adapter: &BoardAdapter, camera: &mut TrackBall) -> OpenglScene {
     let builder = SceneBuilder { adapter };
     let layers = &adapter.layers;

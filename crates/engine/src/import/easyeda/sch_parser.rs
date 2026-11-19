@@ -21,7 +21,7 @@ use crate::sch::format::IU_PER_MILS;
 use crate::sch::items::{Junction, Line, LineLayer, NoConnect};
 use crate::sch::label::{set_spin_style, Label, LabelKind, LabelShape, SpinStyle};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinType, PowerKind};
-use crate::sch::screen::{PageType, SchItem, Screen};
+use crate::sch::screen::{SchItem, Screen};
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::symbol::{Symbol, SYM_MIRROR_X, SYM_ROTATE_CLOCKWISE, SYM_ROTATE_COUNTERCLOCKWISE};
 use crate::sch::text::Text;

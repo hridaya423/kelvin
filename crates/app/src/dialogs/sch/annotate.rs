@@ -2,10 +2,11 @@
 
 use kelvin_engine::core::{ArgDef, ArgKind, Call};
 use kelvin_engine::sch::annotate::{AnnotateAlgo, AnnotateOrder};
+use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use serde_json::{Value, json};
 
 use super::{current_sheet, on, text};
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, no_check, save_app_settings, title_key, unchanged};
 use crate::shell::State;
 use crate::shell::palette::form::{self, Form};
 
@@ -141,6 +142,7 @@ fn closed(s: &mut State, values: &Values) {
     };
     cfg.annotation_recursive = on(values, "recursive");
     cfg.annotation_regroup_units = on(values, "regroup_units");
+    save_app_settings(new_eeschema_settings, &s.ui.eeschema);
     let Some(engine) = s.engine.as_ref().filter(|e| e.project.is_some()) else { return };
     let annotation = &engine.design().annotation;
     let current = (

@@ -43,7 +43,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
-use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
+use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use kelvin_render::Scene;
 use kelvin_render::pcb::{ViewOptions, Visibility};
 use rune::{Color, Cursor, Cx, El, HelpLook, Icon, KeyEvent, LiveText, Shadow, TextEdit, Tx, Waker, col, color, el, icon, row, text};
@@ -142,7 +142,7 @@ pub struct Ui {
     pub grids: [Vec<i64>; 2],
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
-    /// The schematic editor's user settings, as `eeconfig()` gives them; Kelvin starts from KiCad's defaults.
+    /// The schematic editor's user settings, as `eeconfig()` gives them: `eeschema.json` of the settings folder.
     pub eeschema: EeschemaSettings,
 }
 
@@ -205,6 +205,7 @@ pub fn init() -> State {
     let (calculator, path) = crate::calculator::from_args(rune::extra_args());
     let mut s = State::blank();
     s.calculator = calculator;
+    s.ui.eeschema = crate::dialogs::app_settings(new_eeschema_settings);
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
             canvas.set_viewport([f64::from(width), f64::from(height - space::STATUS_H)]);

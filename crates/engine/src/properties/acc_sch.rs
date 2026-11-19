@@ -1,4 +1,4 @@
-// Getters and setters of the schematic classes (eeschema/sch_item.cpp, sch_symbol.cpp, sch_field.cpp, sch_line.cpp, sch_junction.cpp, sch_sheet.cpp, sch_text.cpp, sch_textbox.cpp, sch_bitmap.cpp, sch_group.cpp, sch_pin.cpp and the library symbol).
+// Port of KiCad 10.0.8 eeschema/sch_item.cpp, sch_symbol.cpp, sch_field.cpp, sch_line.cpp, sch_junction.cpp, sch_sheet.cpp, sch_text.cpp, sch_textbox.cpp, sch_bitmap.cpp, sch_group.cpp, sch_pin.cpp and the library symbol: the getters and setters of the schematic classes.
 
 use crate::geom::V2;
 use crate::sch::common::Color;

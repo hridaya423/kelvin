@@ -1,4 +1,4 @@
-// What the schematic item properties read from the symbol that owns an item (eeschema/lib_symbol.cpp: GetUnitDisplayName, GetBodyStyleDescription; eeschema/sch_symbol.cpp).
+// Port of KiCad 10.0.8, what the schematic item properties read from the symbol that owns an item (eeschema/lib_symbol.cpp: GetUnitDisplayName, GetBodyStyleDescription; eeschema/sch_symbol.cpp).
 
 use std::collections::BTreeMap;
 

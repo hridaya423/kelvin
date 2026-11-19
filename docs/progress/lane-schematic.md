@@ -116,6 +116,15 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-19 22:50, schematic view tools slice 1 and rule 20, model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `comment-check`, `comment-strip` and `dev-next` (rule 20 steps 1 to 6; the strip removed 94 comments in 18 files of mine; `cargo xtask comments`: 0 forbidden). Drive C: 2.3 GB of old artifacts deleted from `target-schematic/release/deps` as ordered; one stray `D:/kelvin/target` that an xtask call without `CARGO_TARGET_DIR` made was deleted.
+1. Engine: the query `terminal.point` (`SCH_SCREEN::IsTerminalPoint`), 2 tests; new test folder follows rule 19.
+2. App: wire, bus, graphic line (90-degree mode of `computeBreakPoint`, `/` posture, Backspace undo of a segment, Enter, End and double click end), junction and no-connect on one click, three label tools through the `label.add` form, tool strip under the tab bar, Rotate and Mirror on the sheet. Detail and open parts: `docs/progress/sch-edit.md`, "App tools slice 1".
+3. The keymap has `Scope::Sheet`, `Scope::Symbol`, `Area::Symbol`; the palette test lists the symbol view.
+Snapshots judged: `sheet-tool-wire-start`, `sheet-tool-wire`, `sheet-tool-wire-bent`, `sheet-tool-junction`, `sheet-tool-no-connect` (fault: the strip touched the tab bar; corrected). Tests: app 130 (129 before the palette fix, then 10 palette tests pass after it).
+Next: place symbol and power symbol (A, P) with the chooser, then text, sheets, shapes, properties.
+
 ### 2026-11-19 21:45, symbol view slice 2: select, move and draw tools, release test numbers, model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged with `dev-next` (round 6, `8e2020d1`) in `4e861564`. The board lane's `tools/draw.rs` and `Action::DrawRectangle`,

@@ -135,6 +135,15 @@ fn save_symbol_as(engine: &mut Engine) -> Result<(), String> {
     apply(engine, "lib_symbol.save_as", json!({ "symbol": "MAX202", "new_name": "MAX202 B" }))
 }
 
+fn pin_table(engine: &mut Engine) -> Result<(), String> {
+    let exported = engine.query("lib_symbol.pin_table", &json!({ "library": "Lib", "symbol": "74LS125", "units": "mm" })).map_err(|error| error.to_string())?;
+    apply(engine, "lib_pin.import_table", json!({ "symbol": "74LS125", "text": exported["csv"], "units": "mm" }))?;
+    let table = "Number	Name	Electrical Type	X Position	Y Position	Orientation
+3	K2	Passive	0	-200	Up
+";
+    apply(engine, "lib_pin.import_table", json!({ "symbol": "D", "text": table, "mode": "append" }))
+}
+
 const CASES: &[Case] = &[
     Case { name: "new_symbol", source: None, run: new_symbol_with_every_item, written: &[] },
     Case { name: "properties", source: Some(PIC), run: symbol_properties, written: &[] },
@@ -144,6 +153,7 @@ const CASES: &[Case] = &[
     Case { name: "import", source: Some(PIC), run: import, written: &[] },
     Case { name: "drawing", source: Some(PIC), run: drawing_edits, written: &[] },
     Case { name: "save_as", source: Some(COLDFIRE), run: save_symbol_as, written: &["Other.kicad_sym"] },
+    Case { name: "pin_table", source: Some(PIC), run: pin_table, written: &[] },
 ];
 
 fn prepare(dir: &Path, source: Option<&str>) -> Result<PathBuf, String> {

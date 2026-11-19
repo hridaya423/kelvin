@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_io/cadstar/cadstar_sch_archive_loader.cpp (loadFigures, loadTexts,
 // loadDocumentationSymbols, loadShapeVertices, loadFigure, getKiCadSchText, applyTransform).
 
-use crate::geom::eda_angle::EdaAngle;
+use crate::geom::eda_angle::{EdaAngle, ANGLE_0};
 use crate::geom::trigo::rotate_point_around;
 use crate::geom::util::ki_round;
 use crate::geom::V2;
@@ -29,7 +29,7 @@ struct Placement {
 }
 
 const IDENTITY: Placement =
-    Placement { move_vector: V2::ZERO, rotation: EdaAngle::ZERO, scaling_factor: 1.0, transform_centre: V2::ZERO, mirror_invert: false };
+    Placement { move_vector: V2::ZERO, rotation: ANGLE_0, scaling_factor: 1.0, transform_centre: V2::ZERO, mirror_invert: false };
 
 impl SchLoad<'_> {
     /// `loadFigures`.

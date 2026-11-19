@@ -296,7 +296,8 @@ impl SchLoad<'_> {
                             LabelShape::Unspecified
                         };
                         let screen = self.sheet_map.get(&sym.layer_id).ok_or_else(missing_key)?.screen;
-                        label_autoplace_fields(&mut net_label, &unescape_string(&net_label.text.text), &self.settings);
+                        let shown_text = unescape_string(&net_label.text.text);
+                        label_autoplace_fields(&mut net_label, &shown_text, &self.settings);
                         let items = &mut self.screens[screen].screen.items;
                         items.push(SchItem::Label(net_label));
                         let at = ItemRef { screen, item: items.len() - 1 };

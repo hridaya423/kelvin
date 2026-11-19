@@ -3,6 +3,7 @@
 
 mod assembly;
 mod colours;
+mod guard;
 
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -21,6 +22,7 @@ use truck_topology::compress::CompressedShell;
 use super::sg::{calc_triangle_normals, Appearance, FaceSet, Link, Scene, Shape, Transform};
 use assembly::{apply, Placements};
 use colours::{Colours, Rgb};
+use guard::Guard;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum StepError {
@@ -49,12 +51,13 @@ fn build(text: &str) -> Result<Scene, StepError> {
     let table = Table::from_data_section(section);
     let colours = Colours::read(&section.entities);
     let placements = Placements::read(&section.entities);
+    let guard = Guard::read(&section.entities);
     let scale = length_unit_scale(&section.entities);
     let mut shells: Vec<(&u64, &ShellHolder)> = table.shell.iter().collect();
     shells.sort_by_key(|(id, _)| **id);
     let mut meshes = Meshes::default();
     for (id, shell) in shells {
-        add_shell(&table, &colours, &placements, *id, shell, scale, &mut meshes)?;
+        add_shell(&table, &colours, &placements, &guard, *id, shell, scale, &mut meshes)?;
     }
     meshes.into_scene()
 }
@@ -173,7 +176,9 @@ fn face_entity(table: &Table, entry: &PlaceHolder<truck_stepio::r#in::FaceAnyHol
     }
 }
 
-fn add_shell(table: &Table, colours: &Colours, placements: &Placements, shell_id: u64, shell: &ShellHolder, scale: f64, meshes: &mut Meshes) -> Result<(), StepError> {
+fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &Guard, shell_id: u64, shell: &ShellHolder, scale: f64, meshes: &mut Meshes) -> Result<(), StepError> {
+    let kept = shell.cfs_faces.iter().filter(|entry| !face_entity(table, entry).is_some_and(|face| guard.drops(face))).cloned().collect();
+    let shell = &ShellHolder { label: shell.label.clone(), cfs_faces: kept };
     let Ok(whole) = table.to_compressed_shell(shell) else { return Ok(()) };
     check_finite(&whole)?;
     let tolerance = tolerance(&whole);

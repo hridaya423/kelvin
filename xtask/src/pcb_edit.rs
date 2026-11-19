@@ -349,9 +349,9 @@ pub fn oracle(args: &[&str]) -> ExitCode {
             match unconnected {
                 Some(Ok((lines, _))) if lines.is_empty() => tally.unconnected_equal += 1,
                 Some(Ok((lines, fresh))) => tally.unconnected_different.push(format!(
-                    "{name}: {} differences ({fresh} for a fresh build of the saved board), first {}; {sequence:?}",
+                    "{name}: {} differences ({fresh} for a fresh build of the saved board), the first {}; {sequence:?}",
                     lines.len(),
-                    lines[0]
+                    lines.iter().take(4).cloned().collect::<Vec<_>>().join(" | ")
                 )),
                 Some(Err(e)) => tally.kicad_failed.push(format!("{name}: {e}")),
                 None => {}

@@ -78,7 +78,8 @@ pub(super) const ANNOTATION_CLEAR: CommandDef = CommandDef {
     name: "annotation.clear",
     title: "Clear annotation",
     description: "Makes the references in a scope unannotated (R5 becomes R?), as the Clear Annotation button of KiCad's \
-                  Annotate Schematic dialog does. Returns the dialog's messages, one for each symbol that it clears.",
+                  Annotate Schematic dialog does. The selection scope takes the selected symbols and sheets, not the \
+                  symbols of a selected group. Returns the dialog's messages, one for each symbol that it clears.",
     args: &[SCOPE, DOCUMENT, PAGE, IDS, RECURSIVE],
     kicad_actions: &[],
     run: annotation_clear,
@@ -527,11 +528,11 @@ fn annotation_clear(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     let design = commit.design();
     let scope = parse_scope(args);
     let current = current_sheet(design, args, scope)?;
-    let (selected_symbols, selected_sheets) = selection(design, &current, args)?;
+    let (symbols, sheets) = selection(design, &current, args)?;
     let recursive = args.bool("recursive");
     let schematic = design.schematic();
     let mut targets: Vec<(usize, Kiid, KiidPath)> = Vec::new();
-    let mut whole_sheet = |path: &SheetPath| {
+    let whole_sheet = |targets: &mut Vec<(usize, Kiid, KiidPath)>, path: &SheetPath| {
         for item in &schematic.screens[path.screen].screen.items {
             if let SchItem::Symbol(symbol) = item {
                 targets.push((path.screen, symbol.uuid, path.path.clone()));
@@ -539,21 +540,23 @@ fn annotation_clear(commit: &mut Commit, args: &Args) -> Result<(), CommandError
         }
     };
     match scope {
-        AnnotateScope::All => schematic.hierarchy.iter().for_each(&mut whole_sheet),
+        AnnotateScope::All => schematic.hierarchy.iter().for_each(|path| whole_sheet(&mut targets, path)),
         AnnotateScope::CurrentSheet => {
-            whole_sheet(&current);
+            whole_sheet(&mut targets, &current);
             if recursive {
-                sub_sheets(schematic, &current, None).iter().for_each(&mut whole_sheet);
+                sub_sheets(schematic, &current, None).iter().for_each(|path| whole_sheet(&mut targets, path));
             }
         }
         AnnotateScope::Selection => {
-            if recursive {
-                sub_sheets(schematic, &current, Some(&selected_sheets)).iter().for_each(&mut whole_sheet);
+            let mut selected_sheets = Vec::new();
+            for &id in args.opt_ids("ids").unwrap_or_default() {
+                if symbols.contains(&id) {
+                    targets.push((current.screen, id, current.path.clone()));
+                } else if recursive && sheets.contains(&id) {
+                    selected_sheets.extend(sub_sheets(schematic, &current, Some(&[id])));
+                }
             }
-            let mut selected: Vec<(usize, Kiid, KiidPath)> =
-                selected_symbols.iter().map(|&id| (current.screen, id, current.path.clone())).collect();
-            selected.append(&mut targets);
-            targets = selected;
+            selected_sheets.iter().for_each(|path| whole_sheet(&mut targets, path));
         }
     }
     let texts = TextResolver::new(schematic, Vec::new(), design.text_vars.clone());

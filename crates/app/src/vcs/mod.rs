@@ -135,6 +135,14 @@ impl Default for Vcs {
     }
 }
 
+impl Info {
+    /// Whether the upstream branch holds the last commit, so that an amend rewrites published history: the check of
+    /// `onGitAmendCommit`, HEAD equal to the upstream or an ancestor of it.
+    pub fn head_published(&self) -> bool {
+        self.has_head && !self.upstream.is_empty() && !self.has_local_commits
+    }
+}
+
 impl Vcs {
     /// Whether the commit takes `change`: the user's choice, or KiCad's default of the files in the index.
     pub fn checked(&self, change: &Change) -> bool {
@@ -189,6 +197,18 @@ fn mark(status: &str) -> Option<Mark> {
     }
 }
 
+/// The time column of `LOCAL_HISTORY_PANE::RefreshHistory`: moments, minutes up to 90, hours up to a day, then the
+/// date.
+fn when(date: i64, now: i64, date_text: &str) -> String {
+    let minutes = (now - date) / 60;
+    match minutes {
+        ..1 => "Moments ago".to_owned(),
+        1..91 => format!("{minutes} minutes ago"),
+        _ if minutes / 60 < 24 => format!("{} hours ago", minutes / 60),
+        _ => date_text.to_owned(),
+    }
+}
+
 /// Reads everything the panel shows. A repository with no commit yet has no log; that is not an error.
 fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
     let repo = call(project, "vcs.repository", json!({}))?;
@@ -214,6 +234,7 @@ fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
     let marks = status["files"].as_array().into_iter().flatten().filter_map(|file| Some((text(file, "path"), mark(file["status"].as_str()?)?))).collect();
     let last = call(project, "vcs.log", json!({ "limit": 1 })).ok();
     let history = call(project, "vcs.history", json!({}))?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     let snapshots = history["snapshots"]
         .as_array()
         .into_iter()
@@ -221,7 +242,7 @@ fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
         .map(|snapshot| Snapshot {
             hash: text(snapshot, "hash"),
             title: text(snapshot, "summary"),
-            when: text(snapshot, "date_text"),
+            when: when(snapshot["date"].as_i64().unwrap_or(0), now, &text(snapshot, "date_text")),
             files: snapshot["files_changed"].as_u64().unwrap_or(0),
         })
         .collect();
@@ -238,7 +259,7 @@ fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
         author_email: text(&repo["author"], "email"),
         changes,
         branches: branches["branches"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_owned)).collect(),
-        last_message: last_commit.map(|commit| text(commit, "first_line")).unwrap_or_default(),
+        last_message: last_commit.map(|commit| text(commit, "message")).unwrap_or_default(),
         snapshots,
         marks,
     })
@@ -517,7 +538,17 @@ fn open_on(s: &mut State, section: Section) {
 
 #[cfg(test)]
 mod tests {
-    use super::author_parts;
+    use super::{author_parts, when};
+
+    #[test]
+    fn a_snapshot_time_reads_as_the_local_history_pane_writes_it() {
+        assert_eq!(when(1_000, 1_030, "d"), "Moments ago");
+        assert_eq!(when(0, 60, "d"), "1 minutes ago");
+        assert_eq!(when(0, 90 * 60 + 59, "d"), "90 minutes ago");
+        assert_eq!(when(0, 91 * 60, "d"), "1 hours ago");
+        assert_eq!(when(0, 24 * 3600 - 1, "d"), "23 hours ago");
+        assert_eq!(when(0, 24 * 3600, "2026-11-19"), "2026-11-19");
+    }
 
     #[test]
     fn the_author_field_splits_as_kicad_reads_it() {

@@ -64,8 +64,8 @@ pub static VCS_QUERIES: &[QueryDef] = &[
     QueryDef {
         name: "vcs.log",
         title: "Git log",
-        description: "Lists the commits that a revision reaches, newest first, with hash, first line of the message, author, \
-                      and author time as seconds and as KiCad prints it (UTC).",
+        description: "Lists the commits that a revision reaches, newest first, with hash, first line of the message, the \
+                      whole message, author, and author time as seconds and as KiCad prints it (UTC).",
         args: &[
             ArgDef::new("rev", ArgKind::Text, "The branch, tag, or hash to start from.").default("\"HEAD\""),
             ArgDef::new("limit", ArgKind::Integer, "The largest number of commits to list.").default("50"),
@@ -352,7 +352,9 @@ fn log(project: &VcsProject, args: &Args) -> Result<Value, CommandError> {
     let commits = repo.log(args.text("rev"), limit).map_err(refused)?;
     let commits: Vec<Value> = commits
         .iter()
-        .map(|commit| json!({ "hash": commit.sha, "first_line": commit.first_line, "author": commit.author, "date": commit.date, "date_text": commit.date_text }))
+        .map(|commit| {
+            json!({ "hash": commit.sha, "first_line": commit.first_line, "message": commit.message, "author": commit.author, "date": commit.date, "date_text": commit.date_text })
+        })
         .collect();
     Ok(json!({ "commits": commits }))
 }

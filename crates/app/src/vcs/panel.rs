@@ -202,7 +202,9 @@ fn changes(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         rows.max_h(space::ROW_H * (count as f32).min(VISIBLE_CHANGES)).scroll(ScrollSpec { stick_bottom: false })
     };
     let selected = v.selected().len();
+    let published = v.amend && info.head_published();
     let label = match (v.amend, selected) {
+        (true, _) if published => "Amend anyway".to_owned(),
         (true, _) => "Amend last commit".to_owned(),
         (false, 1) => "Commit 1 file".to_owned(),
         (false, n) => format!("Commit {n} files"),
@@ -242,6 +244,15 @@ fn changes(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         })
         .build(k)
         .key("vcs-amend");
+    let warning = published.then(|| {
+        text(format!(
+            "The last commit has already been pushed to {}. Amending rewrites public history. Anyone who pulled this commit will need to reset their copy.",
+            info.upstream
+        ))
+        .font(ty::LABEL)
+        .color(c.warning)
+        .wrap()
+    });
     let unsaved = s.doc.dirty.then(|| {
         row().gap(8.0)
             .items_center()
@@ -258,6 +269,7 @@ fn changes(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
                 .child(col().gap(4.0).child(field_label("Commit message", c)).child(message))
                 .child(col().gap(4.0).child(field_label("Author", c)).child(author))
                 .child(amend)
+                .children(warning)
                 .children(unsaved)
                 .child(row().child(spacer()).child(commit)),
         )
@@ -277,7 +289,7 @@ fn snapshot_row(s: &State, snapshot: &Snapshot, index: usize, k: &Kit, c: &Color
         .child(
             col().grow(1.0)
                 .min_w(0.0)
-                .child(text(snapshot.title.clone()).font(ty::LABEL).color(c.ink).truncate().help_when_truncated(snapshot.title.clone()))
+                .child(text(snapshot.title.clone()).font(ty::LABEL).color(if snapshot.title.starts_with("Autosave") { c.ink_muted } else { c.ink }).truncate().help_when_truncated(snapshot.title.clone()))
                 .child(text(format!("{} \u{b7} {files}", snapshot.when)).font(ty::FIGURE).color(c.ink_muted)),
         )
         .child(

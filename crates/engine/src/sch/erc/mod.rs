@@ -19,6 +19,7 @@ mod tests;
 mod texts;
 mod units;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::geom::V2;
@@ -39,6 +40,7 @@ pub struct Erc<'n, 'a> {
     pub settings: &'n ErcSettings,
     pub dangling: Dangling,
     pub screens: Screens,
+    ref_map: BTreeMap<String, Vec<units::Reference>>,
 }
 
 /// `kicad-cli sch erc --format json` without the output file: the report of a schematic file as `JobSchErc` writes it.
@@ -106,7 +108,9 @@ impl<'n, 'a> Erc<'n, 'a> {
         }
         let item_counts = netlist.loaded.schematic.screens.iter().map(|s| s.screen.items.len()).collect();
         let screens = Screens::new(netlist.load_trees(), item_counts);
-        Erc { netlist, settings, dangling, screens }
+        let mut erc = Erc { netlist, settings, dangling, screens, ref_map: BTreeMap::new() };
+        erc.ref_map = erc.multi_unit_symbols();
+        erc
     }
 
     /// `CONNECTION_GRAPH::RunERC`.

@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/generators/pcb_tuning_pattern.cpp (snapToNearestTrack, baselineValid, EditStart,
-// pickSegment, getPNSLine, resetToBaseline, Update, EditFinish, removeToBaseline, Remove, recoverBaseline, getOutline
-// and GetPNSMode), for a generator whose base lines are valid and whose tuning is not in the time domain, on the
-// router of pcbnew/tools/generator_tool_pns_proxy.cpp.
+// pickSegment, getPNSLine, resetToBaseline, Update, EditFinish, removeToBaseline, Remove, recoverBaseline,
+// MakeEditPoints, UpdateFromEditPoints, getOutline and GetPNSMode), for a generator whose base lines are valid and
+// whose tuning is not in the time domain, on the router of pcbnew/tools/generator_tool_pns_proxy.cpp.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -643,6 +643,79 @@ impl PcbTuningPattern {
         changes
     }
 
+    /// The offsets of a pair's centre line from the origin and from the end: half the way to the coupled base line.
+    fn centerline_offsets(&self) -> (V2, V2) {
+        match &self.base_line_coupled {
+            Some(coupled) if self.tuning_mode == TuningMode::DiffPair && coupled.segment_count() > 0 => {
+                ((coupled.cpoint(0) - self.origin) / 2.0, (coupled.clast_point() - self.end) / 2.0)
+            }
+            _ => (V2::ZERO, V2::ZERO),
+        }
+    }
+
+    /// The first segment of the base line (origin to end without one), moved to the centre line.
+    fn edit_base(&self, centerline_offset: V2) -> Seg {
+        let base = match &self.base_line {
+            Some(base_line) if base_line.segment_count() > 0 => base_line.csegment(0),
+            _ => Seg::new(self.origin, self.end),
+        };
+        Seg::new(base.a + centerline_offset, base.b + centerline_offset)
+    }
+
+    /// `MakeEditPoints`.
+    fn make_edit_points(&self) -> [V2; 4] {
+        let (centerline_offset, centerline_offset_end) = self.centerline_offsets();
+        let base = self.edit_base(centerline_offset);
+
+        let mut amplitude = self.settings.max_amplitude + ki_round(self.track_width as f64 / 2.0);
+        if self.tuning_mode == TuningMode::DiffPair {
+            amplitude += self.track_width + self.diff_pair_gap;
+        }
+        if self.settings.initial_side == MeanderSide::Left {
+            amplitude *= -1;
+        }
+
+        let width_handle_offset = (base.b - base.a).perpendicular().resize(amplitude);
+        let spacing_handle_offset = width_handle_offset + (base.b - base.a).resize(ki_round(self.settings.spacing as f64 * 1.5));
+
+        [self.origin + centerline_offset, self.end + centerline_offset_end, base.a + width_handle_offset, base.a + spacing_handle_offset]
+    }
+
+    /// `SetMaxAmplitude`: not below 0, and the minimum follows a maximum below it.
+    fn set_max_amplitude(&mut self, value: i32) {
+        self.settings.max_amplitude = value.max(0);
+        if self.settings.max_amplitude < self.settings.min_amplitude {
+            self.settings.min_amplitude = self.settings.max_amplitude;
+        }
+    }
+
+    /// `UpdateFromEditPoints`: the origin and the end from their points; the amplitude handle, when `active`, sets the
+    /// maximum amplitude and the side, and the spacing handle sets the spacing, both in steps of 0.01 mm.
+    fn update_from_edit_points(&mut self, points: &[V2; 4], active: usize) {
+        let (centerline_offset, centerline_offset_end) = self.centerline_offsets();
+        let base = self.edit_base(centerline_offset);
+        let step = 10_000;
+
+        self.origin = points[0] - centerline_offset;
+        self.end = points[1] - centerline_offset_end;
+
+        if active == 2 {
+            let w_handle = points[2];
+            let mut value = base.line_distance(w_handle, false);
+            value -= ki_round(self.track_width as f64 / 2.0);
+            if self.tuning_mode == TuningMode::DiffPair {
+                value -= self.track_width + self.diff_pair_gap;
+            }
+            self.set_max_amplitude(value / step * step);
+            self.settings.initial_side = if base.side(w_handle) < 0 { MeanderSide::Left } else { MeanderSide::Right };
+        }
+
+        if active == 3 {
+            let value = ki_round(Seg::new(base.a, points[2]).line_distance(points[3], false) as f64 / 1.5);
+            self.settings.spacing = value / step * step;
+        }
+    }
+
     /// `getOutline`: the area that the pattern may cover, around the base lines.
     fn get_outline(&self) -> ShapeLineChain {
         let Some(base_line) = &self.base_line else { return ShapeLineChain::new() };
@@ -736,19 +809,38 @@ impl PcbTuningPattern {
     }
 }
 
-/// `EditStart`, `Move` by `movement` while the generator holds `IN_EDIT` (the origin and the end move; the tracks and
-/// the base lines stay), `Update` and `EditFinish` of one generator, on a router whose world is synced from `board`.
-/// `GENERATOR_TOOL::RegenerateAllOfType` runs them without a movement; the move tool runs them on a lone generator
-/// (`genStartEdit`, `genUpdateEdit`, `genFinishEdit`).
+/// What changes a generator between `EditStart` and `Update`.
+#[derive(Clone, Copy, Debug)]
+pub enum PatternEdit {
+    /// `GENERATOR_TOOL::RegenerateAllOfType` and `RegenerateSelected`: nothing.
+    Rebuild,
+    /// The move tool on a lone generator: `Move` while the generator holds `IN_EDIT`, so that the origin and the end
+    /// move and the tracks and the base lines stay.
+    Move(V2),
+    /// One step of the point editor: `UpdateFromEditPoints` with the edit point `index` at `to` and active, and the
+    /// other points where `MakeEditPoints` put them.
+    MovePoint { index: usize, to: V2 },
+}
+
+/// `PCB_TUNING_PATTERN::MakeEditPoints` of the generator as the board holds it: the origin, the end, the amplitude
+/// handle and the spacing handle.
+pub fn edit_points(generator: &Generator) -> [V2; 4] {
+    PcbTuningPattern::new(generator).make_edit_points()
+}
+
+/// `EditStart`, the edit, `Update` and `EditFinish` of one generator, on a router whose world is synced from `board`,
+/// as the generator tool, the move tool (`genStartEdit`, `genUpdateEdit`, `genFinishEdit`) and the point editor run
+/// them.
 pub fn regenerate(
     board: &Board,
     project: Option<&ProjectFile>,
     rules_path: Option<&Path>,
     use_connected_track_width: bool,
     generator: &Generator,
-    movement: V2,
+    edit: PatternEdit,
 ) -> Result<Regenerated, String> {
     let mut pattern = PcbTuningPattern::new(generator);
+    let mut points = pattern.make_edit_points();
 
     if generator.pattern.is_time_domain {
         return Err("it tunes in the time domain, which the port does not tune".into());
@@ -765,8 +857,17 @@ pub fn regenerate(
     let changes = tool.with(|iface, router| -> Result<Vec<PatternChange>, String> {
         iface.clear_generator_changes();
         pattern.edit_start(board, iface, router)?;
-        pattern.origin += movement;
-        pattern.end += movement;
+        match edit {
+            PatternEdit::Rebuild => {}
+            PatternEdit::Move(movement) => {
+                pattern.origin += movement;
+                pattern.end += movement;
+            }
+            PatternEdit::MovePoint { index, to } => {
+                points[index] = to;
+                pattern.update_from_edit_points(&points, index);
+            }
+        }
         pattern.update(iface, router);
         Ok(pattern.edit_finish(iface, router))
     })?;

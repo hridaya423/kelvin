@@ -12,7 +12,7 @@ use crate::kiid::Kiid;
 use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
 use crate::pcb::generator::{TuningPattern, TuningStatus};
 use crate::properties::units::message_text_from_value;
-use crate::router::pcb_tuning_pattern::{self, regenerate, PatternChange};
+use crate::router::pcb_tuning_pattern::{self, regenerate, PatternChange, PatternEdit};
 
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
@@ -68,15 +68,15 @@ fn is_generator(commit: &Commit, id: Kiid) -> bool {
     commit.design().pcb().generators.iter().any(|generator| generator.uuid == id)
 }
 
-/// `EditStart`, `Move`, `Update` and `EditFinish` of the generator `uuid` on the board as the commit holds it, and the
-/// commit's changes: the router's removals and additions, the new members and the new properties. The output entry
-/// gives the tuning status and length.
-fn edit(commit: &mut Commit, uuid: Kiid, movement: V2) -> Result<Json, CommandError> {
+/// `EditStart`, the edit, `Update` and `EditFinish` of the generator `uuid` on the board as the commit holds it, and
+/// the commit's changes: the router's removals and additions, the new members and the new properties. The output
+/// entry gives the tuning status and length.
+fn run_edit(commit: &mut Commit, uuid: Kiid, edit: PatternEdit) -> Result<Json, CommandError> {
     let (rules_path, use_connected_track_width) = router_settings(commit);
     let board = commit.design().pcb();
     let generator = board.generators.iter().find(|generator| generator.uuid == uuid).expect("the generator is on the board");
     let project_file = commit.project().map(|p| &p.file);
-    let regenerated = regenerate(board, project_file, rules_path.as_deref(), use_connected_track_width, generator, movement)
+    let regenerated = regenerate(board, project_file, rules_path.as_deref(), use_connected_track_width, generator, edit)
         .map_err(|reason| CommandError::Refused(format!("generator {uuid}: {reason}")))?;
 
     let mut members = Vec::new();
@@ -122,7 +122,7 @@ fn regenerate_generators(commit: &mut Commit, args: &Args) -> Result<(), Command
 
     let mut report = Vec::new();
     for uuid in ids {
-        report.push(edit(commit, uuid, V2::ZERO)?);
+        report.push(run_edit(commit, uuid, PatternEdit::Rebuild)?);
     }
 
     commit.output(json!({ "generators": report }));
@@ -136,7 +136,15 @@ fn move_tuning_pattern(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     }
     refuse_locked(commit, &[id], "moves")?;
     let movement = commit.design().offset(DocId::Board, args.int("dx"), args.int("dy"))?;
-    let entry = edit(commit, id, movement)?;
+    let entry = run_edit(commit, id, PatternEdit::Move(movement))?;
+    commit.output(entry);
+    Ok(())
+}
+
+/// One step of `PCB_POINT_EDITOR` on a tuning pattern: `genStartEdit`, `UpdateFromEditPoints` with the point `index`
+/// at `to`, `genUpdateEdit` and `genFinishEdit`, in one commit.
+pub(super) fn move_point(commit: &mut Commit, id: Kiid, index: usize, to: V2) -> Result<(), CommandError> {
+    let entry = run_edit(commit, id, PatternEdit::MovePoint { index, to })?;
     commit.output(entry);
     Ok(())
 }

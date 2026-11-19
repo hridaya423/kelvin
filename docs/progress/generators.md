@@ -59,6 +59,14 @@ Decisions:
 - The empty column that `PCB_GENERATOR::GetRowData` adds (`{ {} }` without `GENERATOR_ORDER`) is left out: it has no name and no value. The UUID column, hidden in the dialog, is the row's `id`.
 - After a rebuild in the session, KiCad's text uses the user's units (`Update`); the engine has no user units, so the query always gives the loaded form.
 
+## Slice 5: the point editor on a tuning pattern
+
+Done (code, not yet built at the time of writing):
+
+- `router/pcb_tuning_pattern.rs`: `MakeEditPoints` (origin, end, amplitude handle, spacing handle; on the centre line of a pair) and `UpdateFromEditPoints` (the origin and the end from their points; the active amplitude handle sets the maximum amplitude and the side, the active spacing handle the spacing, both truncated to 0.01 mm by KiCad's integer division `value / mmToIU( 0.01 )`), with `SetMaxAmplitude`'s clamps. `regenerate` takes a `PatternEdit` (`Rebuild`, `Move`, `MovePoint`); the points are made before `EditStart`, as the point editor makes them on selection.
+- `core/pcb_corner.rs`: `board_item.edit_points` lists the four points of a tuning pattern, and `board_item.move_point` with `point` 0 to 3 runs `genStartEdit`, `UpdateFromEditPoints`, `genUpdateEdit` and `genFinishEdit` in one commit (`pcb_generators::move_point`).
+- Test: `the_point_editor_sets_the_amplitude_of_a_tuning_pattern` (issue17971: the four points as `MakeEditPoints` gives them, worked by hand; the amplitude handle 0.5 mm farther out gives 1.5 mm, left side; undo).
+
 ## Gate numbers
 
 (pending the first run)

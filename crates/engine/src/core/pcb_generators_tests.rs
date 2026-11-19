@@ -94,3 +94,27 @@ fn the_generators_query_lists_the_manager_table() {
     let listed = engine.query("board.generators", &json!({})).unwrap();
     assert_eq!(listed["tables"][0]["rows"][0]["tuning"], json!("42.7173 mm (tuned)"));
 }
+
+#[test]
+fn the_point_editor_sets_the_amplitude_of_a_tuning_pattern() {
+    let mut engine = corpus_board(ISSUE_17971);
+    let before = engine.design().render(DocId::Board);
+
+    let points = engine.query("board_item.edit_points", &json!({ "id": PATTERN })).unwrap();
+    assert_eq!(
+        points,
+        json!({
+            "points": [[165_030_000, 68_678_006], [165_030_000, 74_219_129], [166_580_002, 68_678_006], [166_580_002, 70_178_006]],
+            "lines": []
+        })
+    );
+
+    let drag = json!({ "id": PATTERN, "point": 2, "to": [167_080_002, 68_678_006] });
+    engine.apply_batch(&[call("board_item.move_point", drag)]).unwrap();
+    let pattern = &engine.design().pcb().generators[0].pattern;
+    assert_eq!(pattern.max_amplitude, 1_500_000);
+    assert_eq!(pattern.initial_side, crate::pcb::generator::MeanderSide::Left);
+
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

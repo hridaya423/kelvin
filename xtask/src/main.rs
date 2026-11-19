@@ -56,6 +56,7 @@ mod idf;
 mod render3d;
 mod router;
 mod sim;
+mod specctra;
 mod symbol_edit;
 mod rule_editor;
 mod vcs;
@@ -126,6 +127,7 @@ fn main() -> ExitCode {
         ["render-cache-compare", rest @ ..] if rest.len() <= 1 => font::render_cache_compare(rest.first().copied()),
         ["hyperlynx-check"] => hyperlynx::check(None),
         ["hyperlynx-check", filter] => hyperlynx::check(Some(filter)),
+        ["specctra-compare", rest @ ..] if rest.len() <= 1 => specctra::compare(rest),
         ["idf-check"] => idf::check(None),
         ["idf-check", filter] => idf::check(Some(filter)),
         ["render3d-compare", rest @ ..] if rest.len() <= 1 => render3d::compare(false, rest.first().copied()),

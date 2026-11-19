@@ -33,7 +33,10 @@ impl<'a> Iss<'a> {
             self.fail = true;
             return;
         }
-        self.skip_spaces();
+        let bytes = self.text.as_bytes();
+        while bytes.get(self.pos).is_some_and(|byte| is_space(*byte)) {
+            self.pos += 1;
+        }
         if self.pos >= self.text.len() {
             self.eof = true;
         }

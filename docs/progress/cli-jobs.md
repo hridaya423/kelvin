@@ -100,3 +100,48 @@ Masked lines in these runs: Gerber `TF.CreationDate` (1,072 lines over the Gerbe
 
 Before the line-end mask: gerbers, dxf and ps differed in 20 of 23 cases and svg in 10, each only by CRLF. `kicad-cli`
 writes CRLF in the deprecated single-file SVG mode and LF in `--mode-multi`.
+
+### All jobs (lane `output`, round 1)
+
+Logs in `D:/kelvin/cli-jobs`: the full run on the build of `43f77806` (`full-*.txt`), then the failing filters again on
+`525fa57d` (`r2-*.txt`), `66a86194` (`r3-*.txt`) and `7779a628` (`r4-1.txt`). Script: `run-filters.sh <tag> <filters>`.
+
+| Job | Equal | Different | Differences |
+| --- | --- | --- | --- |
+| `fp upgrade`, `pcb upgrade`, `sch upgrade`, `sym upgrade` | 30, 22, 30, 30 | 0 | |
+| `sch export bom` | 50 | 0 | |
+| `sch export netlist` | 40 | 0 | |
+| `sch export python-bom` | 30 | 0 | |
+| `sch export pdf`, `ps`, `dxf` | 30 each | 0 | |
+| `sch export svg` | 28 | 2 | interf_u: the PNG bytes of the embedded image (`plot.md`, "Bitmaps") |
+| `sch erc` | 28 | 2 | lane `checks`: the wire length of a JSON item description ignores `--units mils` |
+| `pcb drc` | 2 | 21 | lane `checks`: violations, the missing-board message, the report header (`lane-output.md`) |
+| `pcb export drill`, `pos`, `ipcd356`, `stats`, `gencad` | 23 each | 0 | |
+| board plot jobs | see the table above | | |
+| `jobset run` | 59 | 11 | the 10 `every-job` cases differ only in the DRC job (lane `checks`; interf_u also in its SVG image); openair-max `all-destinations` only in the ERC report order (lane `checks`) |
+
+Fixed in this round, from the first full run:
+
+- `sch export pdf|svg|ps|dxf` prints `Plotted to '<path>'.` per file and `Done.`, as `SCH_PLOTTER` reports them: the
+  PDF as the resolved output path, the other formats as the absolute file path, both with native separators.
+- The schematic plot resolves its output with `JOB::GetFullOutputPath` (the PDF default is `<root name>.pdf`), so a
+  jobset destination receives the files and `${PROJECTNAME}` expands.
+- The drill writers print native separators.
+- `getBoard` saves the project's local settings as `LoadBoard` does (`SETTINGS_MANAGER::LoadProject`), also for a board
+  that does not exist; eeschema's `LoadSchematic` loads the project only when the `.kicad_pro` exists
+  (`eeschema_helpers.cpp` line 113), so `open_project` keeps that rule.
+- GenCAD writes `BOARD::GetFileName`, the path as given to `getBoard`.
+- Schematic plots in a jobset: KiCad keeps one loaded schematic for the run (`m_cliSchematic`), and each plot re-inserts
+  the symbols of its sheets and of the root, so a later plot meets another item order. Before this, the PDF, PS and DXF
+  plots of a run with an SVG plot first differed in item order; `ExportSchPlot::earlier_plots` replays the earlier
+  plots (`plot.md`, "Plot order in a jobset").
+
+Masks added: the DRC report `** Created on `, the `"date": "` of the JSON reports, the drill report `Created on `,
+the IPC-2581 `<HistoryRecord ` and `<AvlHeader ` dates, the ODB++ EDA data date (`# 20…`). IPC-2581, ODB++ and GenCAD
+files compare in the canonical form of `fab-export-compare` (`fab_export::canonical_fab_output`): KiCad meets the
+footprints in heap-address order there. For GenCAD this is the `PART` and `PACKAGE` of a shape that several
+footprints share; two `kicad-cli` runs on the same board differ in them (complex_hierarchy, kit-dev-coldfire-xilinx_5213,
+pic_programmer: the cached `pcb export gencad` run against the cached jobset run).
+
+Not modelled: KiCad also keeps one board for the board jobs of a run (`m_cliBoard`). No gate case shows a board job
+that changes what a later job writes; Kelvin loads the board for each job.

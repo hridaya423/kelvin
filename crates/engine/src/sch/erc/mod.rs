@@ -25,7 +25,8 @@ use std::path::Path;
 use crate::geom::V2;
 use crate::geom::rtree::Cursor;
 use crate::sch::connectivity::dangling::Dangling;
-use crate::sch::netlist::{Netlist, with_netlist};
+use crate::sch::eeschema_helpers::load_schematic;
+use crate::sch::netlist::{Netlist, with_loaded};
 use crate::sch::screen::SchItem;
 
 use describe::Units;
@@ -45,13 +46,20 @@ pub struct Erc<'n, 'a> {
 
 /// `kicad-cli sch erc --format json` without the output file: the report of a schematic file as `JobSchErc` writes it.
 pub fn json_report_file(file: &Path, severities: i32, units: Units) -> Result<String, String> {
-    report_file(file, severities, units, true).map(|(report, _)| report)
+    report_file(file, severities, units, true, &BTreeMap::new()).map(|(report, _)| report)
 }
 
 /// The part of `JobSchErc` between loading the schematic and writing the file: the JSON or text report and the
-/// number of violations that the severities let through.
-pub fn report_file(file: &Path, severities: i32, units: Units, json: bool) -> Result<(String, usize), String> {
-    with_netlist(file, |netlist| {
+/// number of violations that the severities let through. `overrides` are the `-D` variables that
+/// `PROJECT::ApplyTextVars` adds to the project's text variables.
+pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overrides: &BTreeMap<String, String>) -> Result<(String, usize), String> {
+    let mut loaded = load_schematic(file).map_err(|error| error.to_string())?;
+    if let Some(project) = loaded.project.as_mut().filter(|_| !overrides.is_empty()) {
+        let mut variables = project.text_variables();
+        variables.extend(overrides.iter().map(|(name, value)| (name.clone(), value.clone())));
+        project.set_text_variables(&variables);
+    }
+    with_loaded(&loaded, |netlist| {
         let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
         let markers = run(netlist, &settings);
         let (shown, _) = report::provider(netlist, &settings, &markers, severities);

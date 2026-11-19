@@ -96,7 +96,7 @@ fn board_load_error(error: &PcbError, source: &str, text: &str) -> String {
 
 /// `PCB_IO_MGR::Load`. The error is the message that `getBoard` prints after "Failed to load board: ".
 fn read_board(path: &Path) -> Result<Board, String> {
-    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    let bytes = fs::read(path).map_err(|_| format!("Unable to open {} for reading.", path.display()))?;
     let text = String::from_utf8_lossy(&bytes);
     super::super::parse_board(&text).map_err(|error| board_load_error(&error, &path.to_string_lossy(), &text))
 }
@@ -299,6 +299,7 @@ fn board_drawing_sheet(board: &Path, project: Option<&ProjectFile>, reporter: &m
 
 fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
     let input = Path::new(&job.rc.filename);
+    crate::jobs::project_files::load_project(&job.rc.filename);
     let mut drc = match DrcBoard::load(input) {
         Ok(drc) => drc,
         Err(failure) => {
@@ -307,6 +308,9 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
         }
     };
     drc.state.drawing_sheet = Some(board_drawing_sheet(input, drc.project.as_ref(), reporter));
+    if let Some(project) = drc.board.project.as_mut() {
+        project.vars.text_vars.extend(job.base.var_overrides.iter().map(|(name, value)| (name.clone(), value.clone())));
+    }
     drc.board.synchronize_properties();
     let board_file = BoardFile::new(&absolute(input));
     let mut base = job.base.clone();
@@ -368,7 +372,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
     if check_parity {
         reporter.report(format!("Found {} schematic parity issues\n", providers.parity.len()), Severity::Info);
     }
-    let context = ReportContext::new(&expr, units, drc.state.board_uuid,input.to_string_lossy().into_owned(), DateTime::now().iso8601());
+    let context = ReportContext::new(&expr, units, drc.state.board_uuid, board_file.full_name(), DateTime::now().iso8601());
     let report = if job.rc.format == RcFormat::Json {
         context.json_report(&violations, &providers, job.rc.severity)
     } else {

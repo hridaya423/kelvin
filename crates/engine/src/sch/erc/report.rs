@@ -332,7 +332,7 @@ pub fn text_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
     let (filtered, _) = provider(netlist, settings, markers, severities);
     let hierarchy: Vec<usize> = netlist.loaded.hierarchy.clone();
     let labels = LabelText::new(&netlist.graph, &hierarchy, netlist.loaded.project.as_ref(), current_sheet(design));
-    let mut describer = Describer::new(&netlist.graph, labels);
+    let mut describer = Describer::new(&netlist.graph, labels, units);
     let map = item_map(netlist);
     let mut text = format!("ERC report ({}, Encoding UTF8)\n", netlist.date);
     text.push_str(&format!("Report includes: {}\n", format_severities(severities)));
@@ -384,7 +384,7 @@ pub fn json_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
     let (filtered, _) = provider(netlist, settings, markers, severities);
     let hierarchy: Vec<usize> = netlist.loaded.hierarchy.clone();
     let labels = LabelText::new(&netlist.graph, &hierarchy, netlist.loaded.project.as_ref(), current_sheet(design));
-    let mut describer = Describer::new(&netlist.graph, labels);
+    let mut describer = Describer::new(&netlist.graph, labels, units);
     let map = item_map(netlist);
     let mut sheets = Vec::new();
     for &sheet in &hierarchy {

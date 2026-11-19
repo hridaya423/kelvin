@@ -22,6 +22,7 @@ use crate::theme::{motion, radius, space, text as ty};
 use form::{Body, Event, Form, Panel};
 
 pub const NAV_W: f32 = 232.0;
+const COLUMN_MIN_W: f32 = 480.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
@@ -213,8 +214,8 @@ fn body(s: &State, calculator: &Calculator) -> El {
     let c = &s.theme.c;
     let form = calculator.current();
     let content = match form.panel.body {
-        Body::Rows(columns) => row().gap(space::EDGE * 2.0).items_start().children(columns.iter().map(|list| {
-            col().grow(1.0).min_w(0.0).padding(16.0).fill(c.panel).radius(radius::PANEL).border(0.5, c.edge).child(widgets::rows(s, calculator, form, list))
+        Body::Rows(columns) => row().flex_wrap().gap(space::EDGE * 2.0).items_start().children(columns.iter().map(|list| {
+            col().grow(1.0).min_w(COLUMN_MIN_W).padding(16.0).fill(c.panel).radius(radius::PANEL).border(0.5, c.edge).child(widgets::rows(s, calculator, form, list))
         })),
         Body::Custom(view) => view(s, calculator, form),
     };

@@ -160,7 +160,10 @@ pub(super) const LIB_SYMBOL_ITEMS: QueryDef = QueryDef {
 pub(super) const LIB_SYMBOL_CHECK: QueryDef = QueryDef {
     name: "lib_symbol.check",
     title: "Symbol checker",
-    description: "The messages of KiCad's symbol checker for a library symbol with its inheritance flattened, in                   KiCad's order and HTML markup: an empty or numbered reference prefix, duplicate pin numbers,                   power symbol rules, hidden power input pins, pins off the pin grid, and zero-size rectangles. An                   empty list is KiCad's \"No symbol issues found.\"",
+    description: "The messages of KiCad's symbol checker for a library symbol with its inheritance flattened, in \
+                  KiCad's order and HTML markup: an empty or numbered reference prefix, duplicate pin numbers, \
+                  power symbol rules, hidden power input pins, pins off the pin grid, and zero-size shapes. An \
+                  empty list is KiCad's message \"No symbol issues found.\".",
     args: &[
         LIBRARY,
         SYMBOL,

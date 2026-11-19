@@ -54,6 +54,7 @@ mod pns;
 mod model3d;
 mod hyperlynx;
 mod idf;
+mod step;
 mod render3d;
 mod router;
 mod sim;
@@ -129,6 +130,7 @@ fn main() -> ExitCode {
         ["hyperlynx-check"] => hyperlynx::check(None),
         ["hyperlynx-check", filter] => hyperlynx::check(Some(filter)),
         ["specctra-compare", rest @ ..] if rest.len() <= 1 => specctra::compare(rest),
+        ["step-check", rest @ ..] if rest.len() <= 2 => step::check(rest),
         ["idf-check"] => idf::check(None),
         ["idf-check", filter] => idf::check(Some(filter)),
         ["render3d-compare", rest @ ..] if rest.len() <= 1 => render3d::compare(render3d::Gate::Plain, rest.first().copied()),

@@ -1707,6 +1707,7 @@ dependencies = [
  "skrifa",
  "truck-meshalgo",
  "truck-stepio",
+ "truck-topology",
  "windows-sys 0.61.2",
  "zstd-safe",
 ]

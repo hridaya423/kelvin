@@ -452,7 +452,7 @@ impl Parser<'_> {
                     }
                     self.parse_dimension_text(&mut dim.text, frame)?;
                     if legacy {
-                        // KiCad's SetText clears the render cache, which calls Update() on a dimension, and
+                        // Forced by KiCad: SetText clears the render cache, which calls Update() on a dimension, and
                         // Update() replaces the text with the value in the dimension's units (inches, still).
                         dim.update();
                         let (units, found) = fetch_units_from_string(&dim.text.base.text)

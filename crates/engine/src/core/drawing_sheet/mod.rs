@@ -1,4 +1,4 @@
-// The commands and queries of the drawing sheet editor (pagelayout_editor): items are addressed by their index in the sheet, because a drawing sheet item has no uuid.
+// Port of KiCad 10.0.8 pagelayout_editor, the commands and queries of the drawing sheet editor: items are addressed by their index in the sheet, because a drawing sheet item has no uuid.
 
 mod geometry;
 mod properties;

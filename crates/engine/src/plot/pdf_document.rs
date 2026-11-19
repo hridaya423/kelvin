@@ -26,7 +26,7 @@ function ShM(aEntries) {
         return;
     }
 
-    // Fallback: some viewers return cName instead of cReturn
+    // Forced by PDF viewers: some return cName instead of cReturn
     var url = cChoice;
     if (url.substring(0, 4) != 'http' && url.substring(0, 4) != 'file') {
         var idx = url.indexOf('http');

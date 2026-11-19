@@ -1,4 +1,4 @@
-// Getters and setters of EDA_ITEM, EDA_TEXT and EDA_SHAPE (common/eda_item.cpp, common/eda_text.cpp, common/eda_shape.cpp).
+// Port of KiCad 10.0.8 common/eda_item.cpp, common/eda_text.cpp, common/eda_shape.cpp: the getters and setters of EDA_ITEM, EDA_TEXT and EDA_SHAPE.
 
 use crate::pcb::trigo::EdaAngle;
 

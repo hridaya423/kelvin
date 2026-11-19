@@ -1,4 +1,4 @@
-// The archives that KiCad writes: zip with wxZipOutputStream (deflated files and stored directories, no data
+// Port of the archives that KiCad 10.0.8 writes: zip with wxZipOutputStream (deflated files and stored directories, no data
 // descriptors, no extra fields) and gzipped tar with wxTarOutputStream.
 
 use std::io::{Read, Write};

@@ -1,5 +1,5 @@
-// PNG reading and writing for plotted bitmaps, standing in for wxImage's PNG handler (libpng 1.6 and zlib 1.3.1). The
-// written bytes are those of KiCad's handler: filter choice, sBIT chunk, IDAT chunking and deflate stream.
+// Port of wxImage's PNG handler (libpng 1.6, zlib 1.3.1) for plotted bitmaps, reading and writing. The written bytes
+// equal those of KiCad's handler: filter choice, sBIT chunk, IDAT chunking and deflate stream.
 
 use super::plotter::{ImageResolution, PlotImage};
 

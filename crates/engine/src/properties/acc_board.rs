@@ -1,4 +1,4 @@
-// Getters and setters of BOARD_ITEM, BOARD_CONNECTED_ITEM, PCB_TEXT, PCB_SHAPE, PCB_TRACK, PCB_VIA and FOOTPRINT (pcbnew/board_item.cpp, board_connected_item.cpp, pcb_text.cpp, pcb_shape.cpp, pcb_track.cpp, footprint.cpp).
+// Port of KiCad 10.0.8 pcbnew/board_item.cpp, board_connected_item.cpp, pcb_text.cpp, pcb_shape.cpp, pcb_track.cpp, footprint.cpp: the getters and setters of BOARD_ITEM, BOARD_CONNECTED_ITEM, PCB_TEXT, PCB_SHAPE, PCB_TRACK, PCB_VIA and FOOTPRINT.
 
 use crate::geom::V2;
 use crate::pcb::component_class::ComponentClass;

@@ -160,7 +160,7 @@ Source: `kicad/project_tree_pane.cpp` (`onRight`, `onGitRemoveVCS`), `kicad/proj
    (`State::vcs_toggle_integration`). Test `the_version_control_menu_follows_the_git_settings`.
 4. Row 140 of `12-programs.md` (and its twin in `14-unassigned.md`) is updated.
 
-Kept deviation: KiCad nests the branches in a "Switch to Branch" submenu; the shell's menu has one level, so the branches
+Difference from KiCad (accepted by the orchestrator, 2026-11-19): KiCad nests the branches in a "Switch to Branch" submenu; the shell's menu has one level, so the branches
 stand in the list after Commit File, as before. The help text of a branch row is the generic one ("Switch to a different
 branch"), not "Switch to branch <name>": the menu shows a help text only for a row that is off, and a branch row is never off.
 

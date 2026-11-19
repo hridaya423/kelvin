@@ -33,6 +33,10 @@ Round 3 is done up to PADS: Altium slice 3 (`import-compare altium` 12 of 12), t
 
 Order of the orchestrator at the stop of 2026-11-19: Altium slice 3, PADS, Eagle project import, the list of the 65 `api-compare` failures (it is written below, under "Earlier notes for the orchestrator"), the four vcs items.
 
+## Ledger step (2026-11-19, order of 19:31)
+
+Gate numbers on the lane head `93025a97`, all `cargo xtask import-compare <format>`: pads 35 of 35, eagle 8 of 8, altiumdesigner 12 of 12, altiumcircuitstudio 1 of 1, cadstarpcbarchive 6 of 6, pcad 1 of 1, fabmaster 4 of 4, legacy 10 of 10, easyedajlcedastd 3 of 6 (the 3 libraries: kicad-cli crashes in `PAD::Flip`, Kelvin equals what kicad-cli wrote), easyedajlcedapro 10 of 11 (the eleventh is the Std crash case). Rows set: `kicad-cli pcb import` (01-cli.md) done; Import Non-KiCad Board File (02-actions-pcb.md, engine side) done; automatic format detection (08-formats.md) stays partial, with its open parts named (KiCad's own format as a source; the GUI layer mapping dialog). Import Non-KiCad Schematic (03-actions-sch.md) stays in progress: the Altium and EasyEDA schematic loaders are open. The PADS, PADS Logic and CADSTAR schematic rows already read done. The `release` folder of `C:/kelvin-build/target-interchange` does not exist.
+
 ## Next three steps
 
 1. Files of this lane over 1,000 lines on `a3bd237f` (the earlier list is gone; `pcb_io_eagle.rs` is split): `import/altium/parser_pcb.rs` 1,180, `import/easyeda/pcb_parser.rs` 1,053, `import/kicad_legacy/board.rs` 1,047, `import/cadstar/parts_lib_parser.rs` 1,019. Split along the record kinds when the source allows.

@@ -183,6 +183,7 @@ pub enum Action {
     VersionControl,
     LocalHistory,
     RestoreLocalHistory,
+    FootprintEditor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -426,6 +427,7 @@ const ROWS: &[Row] = &[
     Row(Action::VersionControl, "kelvin.Shell.versionControl", "Version control", "File", Scope::Everywhere, ""),
     Row(Action::LocalHistory, "kicad.Control.showLocalHistory", "", "File", Scope::Everywhere, ""),
     Row(Action::RestoreLocalHistory, "kicad.Control.restoreLocalHistory", "", "File", Scope::Everywhere, ""),
+    Row(Action::FootprintEditor, "common.Control.showFootprintEditor", "", "View", Scope::Everywhere, ""),
 ];
 
 /// The engine command that a KiCad action runs, from the `kicad_actions` of the command registry.

@@ -19,7 +19,7 @@ use kelvin_render::Handle;
 use rune::{Drag, El, KeyEvent, Phase, PointerEvent, Tx};
 
 use super::keymap::Action;
-use super::{State, View};
+use super::{BOARD, FOOTPRINT, State, View};
 
 pub use board::{BoardEditor, description, engine_item};
 pub use filter::Row;
@@ -63,14 +63,15 @@ pub struct Moving {
 /// The editor of the shown view.
 pub fn editor(s: &State) -> &'static dyn Editor {
     match s.ui.view {
-        View::Board | View::Board3d | View::Gerber => &BoardEditor,
+        View::Board | View::Board3d | View::Gerber => &BoardEditor(BOARD),
+        View::Footprint => &BoardEditor(FOOTPRINT),
         View::Schematic => &SheetEditor,
     }
 }
 
 /// Whether the shown view is one of the two editors that host the tools.
 fn editing(s: &State) -> bool {
-    matches!(s.ui.view, View::Board | View::Schematic)
+    matches!(s.ui.view, View::Board | View::Schematic | View::Footprint)
 }
 
 /// The tool on top of the selection tool.
@@ -194,7 +195,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// `ACTIONS::measureTool`: pushes the measure tool on the board, unless it is the current tool. The schematic editor
 /// has no measure tool.
 pub fn start_measure(s: &mut State) {
-    if s.ui.view == View::Board && !matches!(s.tools.active, Some(Active::Measure(_))) {
+    if matches!(s.ui.view, View::Board | View::Footprint) && !matches!(s.tools.active, Some(Active::Measure(_))) {
         s.tools.select.cancel();
         s.tools.active = Some(Active::Measure(measure::Measure::default()));
     }

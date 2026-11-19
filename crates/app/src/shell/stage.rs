@@ -12,7 +12,7 @@ use serde_json::json;
 use super::model::Selection;
 use super::open::Opening;
 use super::probe;
-use super::{BOARD, GERBER, SHEET, State, View, gerbview, hierarchy, inspector, layers_panel, props, tools, viewer3d};
+use super::{BOARD, FOOTPRINT, GERBER, SHEET, State, View, footprint_editor, gerbview, hierarchy, inspector, layers_panel, props, tools, viewer3d};
 use crate::theme::{motion, radius, space, text as ty};
 
 const HIT_SLOP_POINTS: f64 = 4.0;
@@ -26,6 +26,7 @@ fn index_of(view: View) -> usize {
         View::Board | View::Board3d => BOARD,
         View::Schematic => SHEET,
         View::Gerber => GERBER,
+        View::Footprint => FOOTPRINT,
     }
 }
 
@@ -61,6 +62,10 @@ impl State {
         }
         if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
             pcb.emphasize(&mut self.canvases[BOARD].scene, board, &self.selected, self.net);
+        }
+        let fe = &mut self.footprint_editor;
+        if let (Some(pcb), Some(board)) = (fe.pcb.as_mut(), fe.board.as_ref()) {
+            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, board, &self.selected, None);
         }
     }
 
@@ -103,6 +108,7 @@ impl State {
         match (self.ui.view, &self.sheets, &self.pcb) {
             (View::Schematic, Some(sheets), _) => sheets.items.iter().map(|i| i.uuid).filter(|id| self.selected.contains(id)).collect(),
             (View::Board, _, Some(pcb)) => pcb.on_board(&self.selected),
+            (View::Footprint, _, _) => self.footprint_editor.pcb.as_ref().map(|pcb| pcb.on_board(&self.selected)).unwrap_or_default(),
             _ => Vec::new(),
         }
     }
@@ -122,7 +128,7 @@ impl State {
             return Some(Selection { kind: String::new(), reference: format!("{} objects selected", shown.len()), value: String::new(), groups });
         }
         let (kind, label) = match self.ui.view {
-            View::Board | View::Board3d | View::Gerber => tools::description(self, first)?,
+            View::Board | View::Board3d | View::Gerber | View::Footprint => tools::description(self, first)?,
             View::Schematic => {
                 let item = engine.query("item", &json!({ "id": first.to_string() })).ok()?;
                 (item["kind"].as_str().unwrap_or_default().to_owned(), item["label"].as_str().unwrap_or_default().to_owned())
@@ -224,8 +230,9 @@ impl State {
             View::Schematic => (self.ui.hierarchy_open, hierarchy::WIDTH),
             View::Gerber => (self.ui.layers_open && self.gerbview.loaded() > 0, gerbview::WIDTH),
             View::Board3d => (false, 0.0),
+            View::Footprint => (self.engine.is_some(), footprint_editor::WIDTH),
         };
-        let right_open = !matches!(view, View::Gerber | View::Board3d) && (self.ui.checks_open || (self.ui.inspector_open && self.doc.selection.is_some()));
+        let right_open = !matches!(view, View::Gerber | View::Board3d | View::Footprint) && (self.ui.checks_open || (self.ui.inspector_open && self.doc.selection.is_some()));
         let side = |open: bool, width: f32| if open { edge + f64::from(width) } else { 0.0 };
         [side(left_open, left_width), top, side(right_open, inspector::WIDTH), bottom]
     }
@@ -239,13 +246,17 @@ impl State {
                 Some(bounds) => bounds,
                 None => return,
             },
+            (View::Footprint, _, _) => match &self.footprint_editor.pcb {
+                Some(pcb) => pcb.extent,
+                None => return,
+            },
             _ => return,
         };
         self.frame(index_of(view), extent.0, extent.1, animate);
     }
 
     fn frame(&mut self, index: usize, lo: V2, hi: V2, animate: bool) {
-        let insets = self.panel_insets([View::Board, View::Schematic, View::Gerber][index]);
+        let insets = self.panel_insets([View::Board, View::Schematic, View::Gerber, View::Footprint][index]);
         let canvas = &mut self.canvases[index];
         if animate && canvas.viewport()[0] > 0.0 {
             let target = canvas.framing(lo, hi, insets);
@@ -340,6 +351,7 @@ pub fn view(s: &State) -> El {
     let content = match (&s.opening, s.ui.view) {
         (_, View::Gerber) => gerbview::stage(s),
         (Opening::Ready, View::Board3d) => viewer3d::stage(s),
+        (Opening::Ready, View::Footprint) => footprint_editor::stage(s),
         (Opening::Ready, View::Schematic) if s.sheets.is_some() => slot(SHEET),
         (Opening::Ready, View::Schematic) => notice(s, "notice", "This project has no schematic".into(), "Open its board with the switch at the top left.".into(), false),
         (Opening::Ready, View::Board) if s.board_drawn() => slot(BOARD),
@@ -348,7 +360,7 @@ pub fn view(s: &State) -> El {
         (Opening::Failed { path, message }, _) => notice(s, "notice", format!("{} did not open", file_name(path)), message.clone(), false),
         (Opening::Empty, _) => notice(s, "notice", "No project is open".into(), "Start Kelvin with a project: kelvin-app path/to/project.kicad_pro".into(), false),
     };
-    let centered = !matches!((&s.opening, s.ui.view), (_, View::Gerber) | (Opening::Ready, View::Board3d)) && (!matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true)));
+    let centered = !matches!((&s.opening, s.ui.view), (_, View::Gerber) | (Opening::Ready, View::Board3d | View::Footprint)) && (!matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true)));
     let area = if centered { area.center().child(content) } else { area.child(content) };
     area.children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s))
 }

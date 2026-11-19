@@ -26,7 +26,7 @@ use kelvin_render::Handle;
 use super::super::model::Units;
 use super::super::pcb::Pcb;
 use super::super::sheets::box_of;
-use super::super::{BOARD, State};
+use super::super::{BOARD, FOOTPRINT, State, View};
 use super::filter::{BOARD_ROWS, BoardKind, Row};
 use super::grid::{self, Anchor};
 use super::select::{self, Area, Candidate, Modifiers, Picked};
@@ -45,6 +45,34 @@ struct Hit {
     bounds: (V2, V2),
     /// For a footprint, the boxes of its pads and text, which `CoverageRatio` counts as covered.
     cover: Vec<(V2, V2)>,
+}
+
+/// The board that the tools read and the canvas that draws it: the board view's, or in the footprint editor
+/// (`m_isFootprintEditor`) the board of the open footprint.
+pub struct Host<'a> {
+    pub pcb: &'a Pcb,
+    pub board: &'a Board,
+    pub canvas: usize,
+    pub footprint_editor: bool,
+}
+
+impl Host<'_> {
+    /// `FilterCollectorForHierarchy`: a footprint child stands for its footprint, except in the footprint editor.
+    pub fn top(&self, item: ItemId) -> ItemId {
+        match item.parent_footprint() {
+            Some(f) if !self.footprint_editor => ItemId::Footprint(f as u32),
+            _ => item,
+        }
+    }
+}
+
+pub fn host(s: &State) -> Option<Host<'_>> {
+    if s.ui.view == View::Footprint {
+        let fe = &s.footprint_editor;
+        return Some(Host { pcb: fe.pcb.as_ref()?, board: fe.board.as_ref()?, canvas: FOOTPRINT, footprint_editor: true });
+    }
+    let (_, board) = s.engine.as_ref()?.design().board.as_ref()?;
+    Some(Host { pcb: s.pcb.as_ref()?, board, canvas: BOARD, footprint_editor: false })
 }
 
 /// The board item that a painted item is, in the engine's terms.
@@ -77,14 +105,18 @@ fn footprint_parts(board: &Board, f: usize) -> impl Iterator<Item = Painted> + '
 
 /// A board point or vector as the scene draws it, and back: the scene mirrors x while the board view is flipped.
 pub fn mirror(s: &State, p: V2) -> V2 {
-    if s.appearance.flipped { V2::new(-p.x, p.y) } else { p }
+    if s.appearance.flipped && s.ui.view != View::Footprint { V2::new(-p.x, p.y) } else { p }
 }
 
 /// `GENERAL_COLLECTORS_GUIDE::IgnoreFootprintsOnBack` and `IgnoreFootprintsOnFront`: a footprint, and every item in it,
-/// is not collected while the footprint layer of its side is hidden.
-fn footprint_shown(pcb: &Pcb, board: &Board, f: usize) -> bool {
+/// is not collected while the footprint layer of its side is hidden; in the footprint editor it always is
+/// (`isOnVisibleFootprintSide`).
+fn footprint_shown(host: &Host, f: usize) -> bool {
+    let (pcb, board) = (host.pcb, host.board);
     let side = board.footprints[f].side();
-    if side == B_CU {
+    if host.footprint_editor {
+        true
+    } else if side == B_CU {
         pcb.element_visible(LAYER_FOOTPRINTS_BK)
     } else if side == F_CU {
         pcb.element_visible(LAYER_FOOTPRINTS_FR)
@@ -93,21 +125,27 @@ fn footprint_shown(pcb: &Pcb, board: &Board, f: usize) -> bool {
     }
 }
 
-/// `Selectable` for a footprint child outside the footprint editor: only fields, pads and text select on their own.
-fn selects_alone(board: &Board, item: ItemId) -> bool {
-    item.parent_footprint().is_none() || matches!(item.kicad_type(board), PCB_FIELD_T | PCB_PAD_T | PCB_TEXT_T)
+/// `Selectable` for a footprint and its children: outside the footprint editor only fields, pads and text of a footprint
+/// select on their own; in it every child does, and the footprint itself never.
+fn selects_alone(host: &Host, item: ItemId) -> bool {
+    match item.parent_footprint() {
+        None => !host.footprint_editor || !matches!(item, ItemId::Footprint(_)),
+        Some(_) => host.footprint_editor || matches!(item.kicad_type(host.board), PCB_FIELD_T | PCB_PAD_T | PCB_TEXT_T),
+    }
 }
 
 /// The kind and the label of board item `id`, as the engine's `item` query gives them, without the file text that the
 /// query writes (a zone's text holds its whole fill). A footprint child, which the query does not take, reads as KiCad's
 /// type name (`EDA_ITEM::GetTypeDesc`) and `GetItemDescription`.
 pub fn description(s: &State, id: Kiid) -> Option<(String, String)> {
-    let design = s.engine.as_ref()?.design();
-    let (_, board) = design.board.as_ref()?;
-    if let Some((_, item)) = design.board_items().find(|(_, item)| item.uuid() == id) {
+    let host = host(s)?;
+    let board = host.board;
+    if !host.footprint_editor
+        && let Some((_, item)) = s.engine.as_ref()?.design().board_items().find(|(_, item)| item.uuid() == id)
+    {
         return Some((item.kind().to_owned(), pcb_item::label(item, board)));
     }
-    let child = s.pcb.as_ref()?.painted(&id).iter().filter_map(|&p| engine_item(p)).find(|i| i.parent_footprint().is_some() && i.uuid(board) == id)?;
+    let child = host.pcb.painted(&id).iter().filter_map(|&p| engine_item(p)).find(|i| i.parent_footprint().is_some() && i.uuid(board) == id)?;
     let kind = KICAD_T.iter().find(|&&(t, _)| t == kicad_t(&child.view(board))).map_or("", |&(_, name)| name);
     Some((kind.to_owned(), item_description(board, child, units(s))))
 }
@@ -140,8 +178,9 @@ fn candidates(board: &Board, hits: &[Hit], units: EdaUnits) -> Vec<Candidate> {
 /// `selectPoint`'s collector: the selectable items whose primitives pass within `accuracy` of `at`, with each
 /// footprint whose box holds `at`.
 pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
-    let (Some(pcb), Some((_, board))) = (&s.pcb, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return Picked::default() };
-    let scene = &s.canvases[BOARD].scene;
+    let Some(host) = host(s) else { return Picked::default() };
+    let (pcb, board) = (host.pcb, host.board);
+    let scene = &s.canvases[host.canvas].scene;
     let reach = accuracy.round() as i32;
     let mut hits: Vec<Hit> = Vec::new();
     let mut found: HashMap<ItemId, usize> = HashMap::new();
@@ -157,18 +196,20 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     };
     for (h, distance) in scene.hit_test(at, reach) {
         let Some(item) = pcb.item_of(h).and_then(engine_item) else { continue };
-        if item.parent_footprint().is_some_and(|f| !footprint_shown(pcb, board, f)) {
+        if item.parent_footprint().is_some_and(|f| !footprint_shown(&host, f)) {
             continue;
         }
-        if selects_alone(board, item) {
+        if selects_alone(&host, item) {
             add(&mut hits, item, distance, &[h]);
         }
-        if let Some(f) = item.parent_footprint() {
+        if let Some(f) = item.parent_footprint()
+            && !host.footprint_editor
+        {
             add(&mut hits, ItemId::Footprint(f as u32), distance, &[]);
         }
     }
     let grow = |(lo, hi): (V2, V2)| (V2::new(lo.x - reach, lo.y - reach), V2::new(hi.x + reach, hi.y + reach));
-    for f in (0..board.footprints.len()).filter(|&f| footprint_shown(pcb, board, f)) {
+    for f in (0..board.footprints.len()).filter(|&f| !host.footprint_editor && footprint_shown(&host, f)) {
         let Some(b) = pcb.footprint_box(f, false) else { continue };
         let (lo, hi) = grow(b);
         if at.x >= lo.x && at.x <= hi.x && at.y >= lo.y && at.y <= hi.y {
@@ -191,7 +232,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     }
     hits.sort_by_key(|h| h.item);
     let mut rejected = Vec::new();
-    hits.retain(|h| match s.tools.select.filter.board_rejects(BOARD, board, h.item, false) {
+    hits.retain(|h| match s.tools.select.filter.board_rejects(host.canvas, board, h.item, false) {
         Some(row) => {
             rejected.push(row);
             false
@@ -206,8 +247,8 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     }
     let mut more = Vec::new();
     if hits.len() > 1 && !mods.skip_heuristics {
-        let viewport = s.canvases[BOARD].viewport();
-        let per_point = 1.0 / s.canvases[BOARD].points_per_nm;
+        let viewport = s.canvases[host.canvas].viewport();
+        let per_point = 1.0 / s.canvases[host.canvas].points_per_nm;
         let screen = [viewport[0] * per_point, viewport[1] * per_point];
         let active = PcbLayerId(i32::from(s.doc.active_layer.0));
         more = guess(board, &mut hits, at, per_point, screen, active);
@@ -361,15 +402,35 @@ fn transfer(hits: &mut Vec<Hit>, set_aside: &mut Vec<Hit>, out: impl Fn(usize, &
 }
 
 /// `SelectMultiple`: footprints by their boxes with their text, the other items by their own; pads only when the area
-/// takes nothing else.
+/// takes nothing else. In the footprint editor, the children by their own boxes.
 pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
-    let (Some(pcb), Some((_, board))) = (&s.pcb, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return Vec::new() };
-    let scene = &s.canvases[BOARD].scene;
+    let Some(host) = host(s) else { return Vec::new() };
+    let (pcb, board) = (host.pcb, host.board);
+    let scene = &s.canvases[host.canvas].scene;
     let filter = &s.tools.select.filter;
     let shown = |item: Painted| box_of(scene, pcb.handles(item));
+    let held = |painted: Painted| match painted {
+        Painted::Zone(z) => shown(painted).is_some_and(|b| zone_taken(area, &board.zones[z].outline, b)),
+        Painted::FpZone(f, z) => shown(painted).is_some_and(|b| zone_taken(area, &board.footprints[f].zones[z].outline, b)),
+        _ => shown(painted).is_some_and(|b| area.takes(b)),
+    };
     let mut taken = Vec::new();
+    if host.footprint_editor {
+        for (f, fp) in board.footprints.iter().enumerate() {
+            let fields = (0..fp.fields.len()).map(move |k| Painted::FpField(f, k));
+            for painted in footprint_parts(board, f).skip(1).chain(fields) {
+                if let Some(item) = engine_item(painted)
+                    && held(painted)
+                    && filter.board_passes(host.canvas, board, item, true)
+                {
+                    taken.push(item.uuid(board));
+                }
+            }
+        }
+        return taken;
+    }
     let mut pads = Vec::new();
-    for (f, fp) in board.footprints.iter().enumerate().filter(|&(f, _)| footprint_shown(pcb, board, f)) {
+    for (f, fp) in board.footprints.iter().enumerate().filter(|&(f, _)| footprint_shown(&host, f)) {
         if let Some(b) = pcb.footprint_box(f, true)
             && area.takes(b)
             && filter.board_passes(BOARD, board, ItemId::Footprint(f as u32), true)
@@ -387,11 +448,7 @@ pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
     let loose = (0..board.tracks.len()).map(Painted::Track).chain((0..board.drawings.len()).map(Painted::Drawing)).chain((0..board.zones.len()).map(Painted::Zone)).chain((0..board.points.len()).map(Painted::Point));
     for painted in loose {
         let Some(item) = engine_item(painted) else { continue };
-        let held = match painted {
-            Painted::Zone(z) => shown(painted).is_some_and(|b| zone_taken(area, &board.zones[z].outline, b)),
-            _ => shown(painted).is_some_and(|b| area.takes(b)),
-        };
-        if held && filter.board_passes(BOARD, board, item, true) {
+        if held(painted) && filter.board_passes(BOARD, board, item, true) {
             taken.push(item.uuid(board));
         }
     }
@@ -447,11 +504,12 @@ pub fn net_items(s: &State) -> Vec<Kiid> {
     tracks.chain(shapes).filter(|&i| on_net(i)).map(|i| i.uuid(board)).collect()
 }
 
-pub struct BoardEditor;
+/// The tools on a board canvas: the board view's, or the footprint editor's.
+pub struct BoardEditor(pub usize);
 
 impl Editor for BoardEditor {
     fn canvas(&self) -> usize {
-        BOARD
+        self.0
     }
 
     fn nm_per_iu(&self) -> f64 {
@@ -475,7 +533,7 @@ impl Editor for BoardEditor {
     }
 
     fn grid_origin(&self, s: &State) -> V2 {
-        let origin = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map_or(V2::ZERO, |(_, b)| b.design.grid_origin);
+        let origin = host(s).map_or(V2::ZERO, |host| host.board.design.grid_origin);
         self.mirror(s, origin)
     }
 
@@ -485,14 +543,15 @@ impl Editor for BoardEditor {
 
     /// `RequestSelection` with the filters of `EDIT_TOOL::doMoveSelection`: a footprint child moves its footprint
     /// (`FilterCollectorForFreePads`, and `FilterCollectorForHierarchy` because the engine moves top-level items), and
-    /// locked items stay (`FilterCollectorForLockedItems`).
+    /// locked items stay (`FilterCollectorForLockedItems`). In the footprint editor the children move on their own, and
+    /// nothing is locked (`BOARD_ITEM::IsLocked` on the footprint holder board).
     fn moving(&self, s: &State) -> Moving {
-        let (Some(pcb), Some((_, board))) = (&s.pcb, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return Moving::default() };
-        let top = |item: ItemId| item.parent_footprint().map_or(item, |f| ItemId::Footprint(f as u32));
+        let Some(host) = host(s) else { return Moving::default() };
+        let (pcb, board) = (host.pcb, host.board);
         let painted: Vec<(Painted, ItemId)> = board_items(board).into_iter().filter_map(|p| Some((p, engine_item(p)?))).collect();
-        let picked: BTreeSet<ItemId> = painted.iter().map(|&(_, item)| item).filter(|&item| s.selected.contains(&item.uuid(board))).map(top).collect();
-        let (locked, kept): (BTreeSet<ItemId>, BTreeSet<ItemId>) = picked.into_iter().partition(|&item| locked(board, item));
-        let handles = painted.iter().filter(|&&(_, item)| kept.contains(&top(item))).flat_map(|&(p, _)| pcb.handles(p).iter().copied()).collect();
+        let picked: BTreeSet<ItemId> = painted.iter().map(|&(_, item)| item).filter(|&item| s.selected.contains(&item.uuid(board))).map(|item| host.top(item)).collect();
+        let (locked, kept): (BTreeSet<ItemId>, BTreeSet<ItemId>) = picked.into_iter().partition(|&item| !host.footprint_editor && locked(board, item));
+        let handles = painted.iter().filter(|&&(_, item)| kept.contains(&host.top(item))).flat_map(|&(p, _)| pcb.handles(p).iter().copied()).collect();
         Moving { ids: kept.iter().map(|item| item.uuid(board)).collect(), handles, locked: locked.len() }
     }
 }

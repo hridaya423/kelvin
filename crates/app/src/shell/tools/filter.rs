@@ -10,7 +10,7 @@ use kelvin_engine::pcb::expr::item::ItemId;
 use rune::{Color, Cursor, El, col, el, icon, row, text};
 use rune_kit::glyphs;
 
-use super::super::State;
+use super::super::{FOOTPRINT, State};
 use super::board;
 use crate::theme::{motion, radius, space, text as ty};
 
@@ -104,7 +104,7 @@ impl Filters {
     /// The row that rejects a board item, or `None` when the item passes: `PCB_SELECTION_TOOL::itemPassesFilter`.
     pub fn board_rejects(&self, canvas: usize, b: &Board, item: ItemId, multi_select: bool) -> Option<Row> {
         let off = |row: Row| self.is_off(canvas, row);
-        if off(Row::Locked) && board::locked(b, item) && (multi_select || !matches!(item, ItemId::Pad { .. })) {
+        if off(Row::Locked) && canvas != FOOTPRINT && board::locked(b, item) && (multi_select || !matches!(item, ItemId::Pad { .. })) {
             return Some(Row::Locked);
         }
         let row = match board::kind(b, item) {

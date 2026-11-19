@@ -245,6 +245,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let new_tracks: HashMap<Kiid, &BoardTrack> = after.tracks.iter().map(|t| (t.uuid(), t)).collect();
 
         let mut equal = 0;
+        let (mut board_reproduced, mut board_not_reproduced) = (0, 0);
         for generator in &before.generators {
             let Some(rebuilt) = after.generators.iter().find(|g| g.uuid == generator.uuid) else { continue };
             let mut differing = differences(&generator.pattern, &rebuilt.pattern);
@@ -258,9 +259,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
             }
             let file_value = stored.get(&generator.uuid).zip(measured.get(&generator.uuid));
             match file_value.map(|(&(value, step), &kicad_10)| (kicad_10 - value).abs() <= step) {
-                Some(true) => reproduced += 1,
+                Some(true) => board_reproduced += 1,
                 Some(false) => {
-                    not_reproduced += 1;
+                    board_not_reproduced += 1;
                     if !differing.is_empty() {
                         differing_not_reproduced += 1;
                     }
@@ -288,6 +289,8 @@ pub fn compare(args: &[&str]) -> ExitCode {
         }
         generators += before.generators.len();
         equal_patterns += equal;
+        reproduced += board_reproduced;
+        not_reproduced += board_not_reproduced;
 
         let (old, new) = (tracks(before.tracks.iter(), false), tracks(after.tracks.iter(), false));
         let (missing, extra) = (surplus(&old, &new), surplus(&new, &old));
@@ -314,7 +317,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             different_boards += 1;
         }
         println!(
-            "{shown}: generators {}, equal {equal}; tracks {} -> {}, strict missing {missing} extra {extra}, joined missing {missing_joined} extra {extra_joined}; {:.1} s",
+            "{shown}: generators {}, equal {equal}, file values reproduced {board_reproduced} not {board_not_reproduced}; tracks {} -> {}, strict missing {missing} extra {extra}, joined missing {missing_joined} extra {extra_joined}; {:.1} s",
             before.generators.len(),
             before.tracks.len(),
             after.tracks.len(),

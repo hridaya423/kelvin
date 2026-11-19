@@ -96,17 +96,14 @@ pub fn activate(s: &mut State, path: &Path) {
             }
         }
         FileKind::JsonProject | FileKind::LegacyProject => super::open(s, &path, false),
-        FileKind::SexprSchematic | FileKind::LegacySchematic if own => show(s, View::Schematic),
-        FileKind::SexprPcb | FileKind::LegacyPcb if own => show(s, View::Board),
+        FileKind::SexprSchematic | FileKind::LegacySchematic if own => show(s, Action::ViewSchematic),
+        FileKind::SexprPcb | FileKind::LegacyPcb if own => show(s, Action::ViewBoard),
         FileKind::SexprSchematic | FileKind::SexprPcb => super::open(s, &path, false),
         _ => launch(&path),
     }
 }
 
-fn show(s: &mut State, view: View) {
+fn show(s: &mut State, view: Action) {
     s.manager.shown = false;
-    s.run(match view {
-        View::Board => Action::ViewBoard,
-        View::Schematic => Action::ViewSchematic,
-    });
+    s.run(view);
 }

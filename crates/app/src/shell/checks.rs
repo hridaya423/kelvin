@@ -191,7 +191,7 @@ fn run_drc(path: &Path, board: Board) -> Result<Vec<Violation>, String> {
         }
     }
     violations.sort_by_key(|v| v.severity != Severity::Error);
-    Ok((violations, markers))
+    Ok(violations)
 }
 
 pub fn severity_mark(severity: Severity, c: &Colors) -> El {

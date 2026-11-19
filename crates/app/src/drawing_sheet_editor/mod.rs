@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::core::{Author, Call, CommandError, Engine, Transaction};
 use kelvin_engine::geom::V2;
 use kelvin_render::sch::DsHandle;
-use rune::{Cx, Drag, El, KeyEvent, Phase, TextEdit, Tx, el, row};
+use rune::{Cx, Drag, El, Phase, TextEdit, Tx, el, row};
 use serde_json::{Value, json};
 
 use super::{Action, Opening, SHEET, State, palette, space, toasts};
@@ -429,7 +429,7 @@ fn item_at(s: &State, point: [f32; 2]) -> Option<usize> {
     let ed = s.ds.as_ref()?;
     let slop = (HIT_SLOP_POINTS / s.canvases[SHEET].points_per_nm).round() as i32;
     let hits = s.canvases[SHEET].scene.hit_test(world(s, point), slop);
-    hits.iter().rev().find_map(|hit| ed.handles.iter().find(|h| h.handle == *hit && h.index == 0).map(|h| h.item))
+    hits.iter().rev().find_map(|(hit, _)| ed.handles.iter().find(|h| h.handle == *hit && h.index == 0).map(|h| h.item))
 }
 
 fn items_in(s: &State, a: [f32; 2], b: [f32; 2], touching: bool) -> Vec<usize> {

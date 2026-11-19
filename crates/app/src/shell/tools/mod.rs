@@ -63,9 +63,14 @@ pub struct Moving {
 /// The editor of the shown view.
 pub fn editor(s: &State) -> &'static dyn Editor {
     match s.ui.view {
-        View::Board => &BoardEditor,
+        View::Board | View::Board3d | View::Gerber => &BoardEditor,
         View::Schematic => &SheetEditor,
     }
+}
+
+/// Whether the shown view is one of the two editors that host the tools.
+fn editing(s: &State) -> bool {
+    matches!(s.ui.view, View::Board | View::Schematic)
 }
 
 /// The tool on top of the selection tool.
@@ -114,8 +119,8 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     if s.agents.pending.is_some() {
         return;
     }
-    if s.ui.view == View::Gerber {
-        if matches!(d.phase, Phase::Up) && !d.cancelled() && d.dx.hypot(d.dy) <= select::DRAG_SLOP {
+    if !editing(s) {
+        if s.ui.view == View::Gerber && matches!(d.phase, Phase::Up) && !d.cancelled() && d.dx.hypot(d.dy) <= select::DRAG_SLOP {
             s.select_gerber_at([d.x, d.y]);
         }
         return;
@@ -128,7 +133,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
 }
 
 pub fn secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
-    if s.agents.pending.is_some() {
+    if s.agents.pending.is_some() || !editing(s) {
         return;
     }
     tx.instant();
@@ -198,6 +203,7 @@ pub fn start_measure(s: &mut State) {
 /// `PCB_ACTIONS::move` and `SCH_ACTIONS::move`: moves the selection, or the item under the pointer, with the pointer.
 pub fn start_move(s: &mut State) {
     if s.tools.active.is_none()
+        && editing(s)
         && let Some(point) = s.ui.pointer
     {
         s.tools.select.cancel();

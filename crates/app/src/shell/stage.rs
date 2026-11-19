@@ -119,7 +119,7 @@ impl State {
             return Some(Selection { kind: String::new(), reference: format!("{} objects selected", shown.len()), value: String::new(), groups });
         }
         let (kind, label) = match self.ui.view {
-            View::Board => tools::description(self, first)?,
+            View::Board | View::Board3d | View::Gerber => tools::description(self, first)?,
             View::Schematic => {
                 let item = engine.query("item", &json!({ "id": first.to_string() })).ok()?;
                 (item["kind"].as_str().unwrap_or_default().to_owned(), item["label"].as_str().unwrap_or_default().to_owned())

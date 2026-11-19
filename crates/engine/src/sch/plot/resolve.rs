@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use crate::font::strings::{ExpandFlags, expand_text_vars, resolve_text_vars, restore_escaped_markers, unescape_string};
 use crate::sch::common::KiidPath;
-use crate::sch::field::{Field, FieldId};
+use crate::sch::field::{Field, FieldId, SHEET_MANDATORY_FIELDS};
 use crate::sch::label::{Label, LabelKind, LabelShape};
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::netlist::spice::convert_to_spice_markup;
@@ -570,11 +570,19 @@ impl PlotContext<'_> {
         restore_escaped_markers(&text)
     }
 
-    /// `SCH_TEXT::GetShownText` while the current sheet path is empty, as while the parser loads: no variable resolves.
-    pub fn text_shown_text_without_sheet(&self, raw: &str) -> String {
+    /// `SCH_TEXT::GetShownText` while the parser loads. The current sheet is then the unnamed top-level sheet of
+    /// `SCHEMATIC::CreateDefaultScreens`: its name and file fields and the title block of its screen are empty.
+    pub fn text_shown_text_while_loading(&self, raw: &str) -> String {
         let mut text = unescape_string(raw);
         if has_text_vars(&text) {
-            text = self.resolve_text(&text, &|_: &mut String| false, 0);
+            let resolver = |token: &mut String| -> bool {
+                if SHEET_MANDATORY_FIELDS.iter().any(|id| *token == id.canonical_name().to_uppercase()) {
+                    token.clear();
+                    return true;
+                }
+                title_block_var(&TitleBlock::default(), token, self.project)
+            };
+            text = self.resolve_text(&text, &resolver, 0);
         }
         restore_escaped_markers(&text)
     }

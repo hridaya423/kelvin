@@ -91,11 +91,11 @@ impl ScreenTree {
         self.insert_bbox(index, item, item_bbox(item, linked, ctx), ctx);
     }
 
-    /// `EE_RTREE::insert` while the parser loads the screen. The current sheet path is still empty, so a text resolves
-    /// no variable, and `EDA_TEXT::GetTextBox` keeps that box until the plot clears the caches.
+    /// `EE_RTREE::insert` while the parser loads the screen. A text resolves its variables on the placeholder sheet of
+    /// `CreateDefaultScreens`, and `EDA_TEXT::GetTextBox` keeps that box until the plot clears the caches.
     fn insert_parsed(&mut self, index: usize, item: &SchItem, linked: bool, ctx: &PlotContext) {
         let bbox = match item {
-            SchItem::Text(text) => text_bbox(&text.text, &ctx.text_shown_text_without_sheet(&text.text.text), ctx, &ctx.settings.font_metrics),
+            SchItem::Text(text) => text_bbox(&text.text, &ctx.text_shown_text_while_loading(&text.text.text), ctx, &ctx.settings.font_metrics),
             _ => item_bbox(item, linked, ctx),
         };
         self.insert_bbox(index, item, bbox, ctx);

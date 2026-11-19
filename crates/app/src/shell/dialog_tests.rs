@@ -59,7 +59,7 @@ fn move_item_turns_polar_coordinates_into_the_offset_and_remembers_its_values() 
         Input::Text(edit) => edit.text.clone(),
         _ => unreachable!(),
     };
-    assert_eq!((text("distance"), text("theta")), ("2.236".to_owned(), "63.4349".to_owned()));
+    assert_eq!((text("distance"), text("theta")), ("2.236068".to_owned(), "63.4349".to_owned()));
     assert_eq!(args(&s)["dx"], json!(1_000_000));
     assert_eq!(args(&s)["dy"], json!(2_000_000));
 

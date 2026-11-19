@@ -151,6 +151,14 @@ fn is_point_list(schema: &Value) -> bool {
     schema.get("type").and_then(Value::as_str) == Some("array") && schema.pointer("/items/type").and_then(Value::as_str) == Some("integer")
 }
 
+/// A length to the nanometre in the user's units, so that a value that the dialog computes keeps its precision.
+fn exact_length(nm: i64, units: Units) -> String {
+    match units {
+        Units::Mm => trim_zeros(&format!("{:.6}", nm as f64 / 1e6)),
+        Units::Mil => trim_zeros(&format!("{:.4}", nm as f64 / 25_400.0)),
+    }
+}
+
 fn trim_zeros(number: &str) -> String {
     if number.contains('.') { number.trim_end_matches('0').trim_end_matches('.').to_owned() } else { number.to_owned() }
 }
@@ -277,7 +285,7 @@ impl Form {
             match (&mut f.input, saved.get(f.def.name)) {
                 (Input::Text(edit), Some(Value::Number(n))) if is_length => {
                     if let Some(nm) = n.as_i64() {
-                        *edit = TextEdit::new(&trim_zeros(&length(nm, units).0));
+                        *edit = TextEdit::new(&exact_length(nm, units));
                     }
                 }
                 (Input::Text(edit), Some(Value::String(text))) if !is_length => *edit = TextEdit::new(text),
@@ -293,7 +301,7 @@ impl Form {
     }
 
     pub fn fill_length(&mut self, name: &str, nm: i64) {
-        let text = trim_zeros(&length(nm, self.units).0);
+        let text = exact_length(nm, self.units);
         self.fill(name, &text);
     }
 

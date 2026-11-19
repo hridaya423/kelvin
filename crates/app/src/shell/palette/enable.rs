@@ -45,6 +45,10 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         | Action::RouteAttemptFinish
         | Action::RouteContinueFromEnd
         | Action::RouteFinish
+        | Action::RouteWidthNext
+        | Action::RouteWidthPrev
+        | Action::RouteViaSizeNext
+        | Action::RouteViaSizePrev
         | Action::RouteModeShove
         | Action::RouteModeWalkaround
         | Action::RouteModeHighlight

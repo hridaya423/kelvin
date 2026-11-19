@@ -19,7 +19,7 @@ use super::super::keymap::Action;
 use super::super::model::LayerId;
 use super::super::{State, View};
 use super::grid::{self, Anchor, Snapper};
-use super::measure::{dimension_label, readout, units};
+use super::measure::{ANGLE, dimension_label, readout, units};
 use super::select::DRAG_SLOP;
 use super::{Active, editor, screen, world};
 
@@ -331,17 +331,21 @@ fn tool_action(s: &mut State, a: Action) -> bool {
 
 pub fn status(s: &State, d: &Draw) -> String {
     let name = s.keymap.binding(d.kind.action()).name.clone();
-    let Some((layer, width)) = self::layer(s, d) else { return name };
+    let Some((_, width)) = self::layer(s, d) else { return name };
     let width = dimension_label("", f64::from(width), units(s), true);
     let next = match (d.kind, d.points.len()) {
         (_, 0) => d.kind.first(),
-        (Kind::Line, _) => "click the next point · double-click or Esc to finish",
+        (Kind::Line, _) => "click the next point · Esc ends",
         (Kind::Rectangle, _) => "click the opposite corner",
         (Kind::Circle, _) => "click a point on the circle",
-        (Kind::Arc, 1) => "click the start of the arc",
-        (Kind::Arc, _) => "click the end of the arc · / switches the direction",
+        (Kind::Arc, 1) => "click the start",
+        (Kind::Arc, _) => "click the end · / flips",
     };
-    format!("{name} · {layer} · {width} · {next}")
+    format!("{name} · {width} · {next}")
+}
+
+fn halo_stroke(shape: Shape, points: Vec<[f32; 2]>, closed: bool, width: f32, ink: rune::Color, halo: rune::Color) -> Shape {
+    shape.stroke_with(points.clone(), closed, width + 4.0, LineCap::Round, halo).stroke_with(points, closed, width, LineCap::Round, ink)
 }
 
 fn circle(center: [f32; 2], radius: f32) -> Vec<[f32; 2]> {
@@ -372,6 +376,8 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     let Some(&origin) = d.points.first() else { return out };
     let scale = super::canvas(s).points_per_nm as f32;
     let to_screen = |p: V2| screen(s, editor(s).mirror(s, p));
+    let view = |p: V2| editor(s).mirror(s, p);
+    let halo = rune::Color { a: 0.7, ..c.ground };
     let Some((_, width)) = layer(s, d) else { return out };
     let ink = rune::Color { a: 0.8, ..s.layer_color(s.doc.active_layer) };
     let stroke = (width as f32 * scale).max(1.0);
@@ -383,42 +389,49 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     let (dx, dy) = (f64::from(vector.x), f64::from(vector.y));
     match d.kind {
         Kind::Line => {
-            shape = shape.stroke_with(vec![to_screen(origin), to_screen(end)], false, stroke, LineCap::Round, ink);
+            shape = halo_stroke(shape, vec![to_screen(origin), to_screen(end)], false, stroke, ink, halo);
             let angle = -dy.atan2(dx).to_degrees();
-            strings = vec![dimension_label("l", dx.hypot(dy), units(s), true), dimension_label("\u{3b8}", angle, EdaUnits::Degrees, true)];
+            strings = vec![dimension_label("l", dx.hypot(dy), units(s), true), dimension_label(ANGLE, angle, EdaUnits::Degrees, true)];
         }
         Kind::Rectangle => {
             let corners = [origin, V2::new(end.x, origin.y), end, V2::new(origin.x, end.y)].map(to_screen).to_vec();
-            shape = shape.stroke_with(corners, true, stroke, LineCap::Round, ink);
+            shape = halo_stroke(shape, corners, true, stroke, ink, halo);
             strings = vec![dimension_label("x", dx.abs(), units(s), true), dimension_label("y", dy.abs(), units(s), true)];
         }
         Kind::Circle => {
             let radius = (dx.hypot(dy) as f32) * scale;
-            shape = shape.stroke_with(circle(to_screen(origin), radius), true, stroke, LineCap::Round, ink);
+            shape = halo_stroke(shape, circle(to_screen(origin), radius), true, stroke, ink, halo);
             shape = shape.line(to_screen(origin), to_screen(end), 1.0, LineCap::Butt, guide);
             strings = vec![dimension_label("r", dx.hypot(dy), units(s), true)];
         }
         Kind::Arc => {
-            shape = shape.line(to_screen(origin), to_screen(d.points.get(1).copied().unwrap_or(end)), 1.0, LineCap::Butt, guide);
-            match d.points.get(1) {
-                None => strings = vec![dimension_label("r", dx.hypot(dy), units(s), true)],
-                Some(&start) => {
-                    let radius = f64::from((start - origin).euclidean_norm());
-                    let reach = if dx == 0.0 && dy == 0.0 { 1.0 } else { radius / dx.hypot(dy) };
-                    let ray = origin + V2::new((dx * reach) as i32, (dy * reach) as i32);
-                    shape = shape.line(to_screen(origin), to_screen(ray), 1.0, LineCap::Butt, guide);
-                    if let Some(points) = arc_points(origin, start, end, d.clockwise) {
-                        shape = shape.stroke_with(points.into_iter().map(to_screen).collect::<Vec<_>>(), false, stroke, LineCap::Round, ink);
-                    }
-                    let angle = subtended(degrees(start - origin), degrees(end - origin), d.clockwise);
-                    strings = vec![dimension_label("r", radius, units(s), true), dimension_label("\u{3b8}", angle, EdaUnits::Degrees, true)];
-                }
+            let first = d.points.get(1).copied();
+            shape = shape.line(to_screen(origin), to_screen(first.unwrap_or(end)), 1.0, LineCap::Butt, guide);
+            let Some(start) = first else {
+                let radius = dx.hypot(dy);
+                shape = shape.stroke_with(circle(to_screen(origin), radius as f32 * scale), true, 1.0, LineCap::Butt, guide);
+                let first_angle = (-degrees(vector)).rem_euclid(360.0);
+                let strings = vec![dimension_label("r", radius, units(s), true), dimension_label(ANGLE, first_angle, EdaUnits::Degrees, true)];
+                out.push(canvas(shape).key("draw").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+                out.push(readout(s, strings, view(origin), view(end), to_screen(end)));
+                return out;
+            };
+            let radius = f64::from((start - origin).euclidean_norm());
+            let reach = if dx == 0.0 && dy == 0.0 { 1.0 } else { radius / dx.hypot(dy) };
+            let ray = origin + V2::new((dx * reach) as i32, (dy * reach) as i32);
+            shape = shape.line(to_screen(origin), to_screen(ray), 1.0, LineCap::Butt, guide);
+            if let Some(points) = arc_points(origin, start, end, d.clockwise) {
+                shape = halo_stroke(shape, points.into_iter().map(to_screen).collect::<Vec<_>>(), false, stroke, ink, halo);
             }
+            let (start_angle, end_angle) = (degrees(start - origin), degrees(end - origin));
+            let sweep = subtended(start_angle, end_angle, d.clockwise);
+            let first_angle = -(start_angle - if d.clockwise { 360.0 } else { 0.0 });
+            let last_angle = (first_angle + sweep + 180.0).rem_euclid(360.0) - 180.0;
+            strings = vec![dimension_label("sweep", sweep, EdaUnits::Degrees, true), dimension_label(ANGLE, last_angle, EdaUnits::Degrees, true)];
         }
     }
     out.push(canvas(shape).key("draw").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
     if vector != V2::ZERO {
-        let view = |p: V2| editor(s).mirror(s, p);
         out.push(readout(s, strings, view(origin), view(end), to_screen(end)));
     }
     out
@@ -426,7 +439,7 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
 
 pub fn scene(s: &mut State, kind: Kind, state: &str) {
     s.ui.view = View::Board;
-    if let Some(row) = s.doc.layers.iter().find(|l| l.name == "F.SilkS") {
+    if let Some(row) = s.doc.layers.iter().find(|l| l.name == "F.Silkscreen") {
         s.doc.active_layer = row.id;
     }
     let mut d = Draw::new(kind);

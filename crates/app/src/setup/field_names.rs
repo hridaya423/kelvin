@@ -11,6 +11,7 @@ use crate::theme::{radius, text as ty};
 
 const NAME_W: f32 = 260.0;
 const FLAG_W: f32 = 64.0;
+const ROW_W: f32 = NAME_W + 2.0 * FLAG_W + 2.0 * 8.0 + 4.0;
 
 pub struct Row {
     name: TextEdit,
@@ -53,8 +54,8 @@ impl Draft {
 
     pub fn view(&self, s: &State, k: &Kit) -> El {
         let c = &s.theme.c;
-        let head = |label: &'static str, w: f32| text(label).font(ty::MICRO).color(c.ink_muted).w(w);
-        let header = row().gap(8.0).px(2.0).child(head("Name", NAME_W)).child(head("Visible", FLAG_W)).child(head("URL", FLAG_W));
+        let head = |label: &'static str, w: f32| row().w(w).child(text(label).font(ty::MICRO).color(c.ink_muted));
+        let header = row().gap(8.0).px(2.0).child(head("Name", NAME_W).pl(10.0)).child(head("Visible", FLAG_W)).child(head("URL", FLAG_W));
         let rows = self.rows.iter().enumerate().map(|(i, r)| {
             let flag = |on: bool, label: &'static str, pick: fn(&mut Row) -> &mut bool| {
                 row().w(FLAG_W).child(Checkbox::new(on).label(label).hide_label().on_toggle(move |s: &mut State| {
@@ -66,6 +67,7 @@ impl Draft {
             };
             row()
                 .key(format!("fieldname-{i}"))
+                .w(ROW_W)
                 .gap(8.0)
                 .padding(2.0)
                 .items_center()

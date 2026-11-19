@@ -382,10 +382,8 @@ pub fn scene_component_classes(s: &mut State) {
 }
 
 /// The Tuning Profiles page with a differential profile whose first track width is calculated from the stackup.
+/// Rows on the Field Name Templates page, which the scene opened.
 pub fn scene_field_names(s: &mut State) {
-    s.open_setup(Kind::Schematic);
-    let Some(d) = s.setup.as_mut() else { return };
-    d.current = d.page_index("Field Name Templates");
     field_names::scene(s);
 }
 

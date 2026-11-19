@@ -58,6 +58,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
             Some("Start the routing tool first.")
         }
         Action::DrawArcPosture | Action::DrawWidthUp | Action::DrawWidthDown | Action::DrawDeleteLastPoint if !super::super::tools::drawing_tool(s) => Some("Start a drawing tool first."),
+        Action::BreakTrack if s.ui.view != View::Board => Some("The board editor breaks tracks."),
+        Action::BreakTrack if !super::super::tools::breakable_track(s) => Some("Select one track segment or arc first."),
         Action::EditLibFpInFpEditor if s.ui.view == View::Footprint => Some("The open footprint is a library footprint."),
         Action::EditLibFpInFpEditor if s.selected_footprint().is_none() => Some("Select a footprint first."),
         Action::PlacePin | Action::SymbolLines | Action::PlaceText if s.ui.view != View::Symbol => Some("The symbol editor draws this."),

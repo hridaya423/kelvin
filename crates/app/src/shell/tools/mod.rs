@@ -304,6 +304,10 @@ pub fn routing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Route(_)))
 }
 
+pub fn breakable_track(s: &State) -> bool {
+    route::breakable(s)
+}
+
 pub fn route_action(s: &mut State, a: Action) -> bool {
     route::action(s, a)
 }

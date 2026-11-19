@@ -7,6 +7,7 @@ mod geometry;
 pub mod item;
 mod label_text;
 mod labels;
+pub mod marker_list;
 pub(crate) mod library;
 pub mod mismatch;
 mod pins;

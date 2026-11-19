@@ -66,7 +66,7 @@ pub fn item_uuid(netlist: &Netlist, item: ItemRef) -> Kiid {
 
 /// `SCH_SHEET_LIST::FillItemMap`: each identifier names the last item or child that has it, in the order of the
 /// hierarchy. Two sheet files can hold the same identifier, and the report then shows the item of the later sheet.
-fn item_map(netlist: &Netlist) -> HashMap<Kiid, ItemRef> {
+pub(super) fn item_map(netlist: &Netlist) -> HashMap<Kiid, ItemRef> {
     let mut map = HashMap::new();
     for &sheet in &netlist.loaded.hierarchy {
         let screen = netlist.design.sheets[sheet].screen;
@@ -85,7 +85,7 @@ fn item_map(netlist: &Netlist) -> HashMap<Kiid, ItemRef> {
     map
 }
 
-fn mapped(netlist: &Netlist, map: &HashMap<Kiid, ItemRef>, part: ItemRef) -> ItemRef {
+pub(super) fn mapped(netlist: &Netlist, map: &HashMap<Kiid, ItemRef>, part: ItemRef) -> ItemRef {
     match part.part {
         Part::Field(_) => part,
         _ => map.get(&item_uuid(netlist, part)).copied().unwrap_or(part),

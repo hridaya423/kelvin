@@ -155,8 +155,13 @@ impl DrcBoard {
     pub fn load(path: &Path) -> Result<DrcBoard, String> {
         let mut board = read_board(path)?;
         text_vars::set_project(&mut board, path);
+        let project = fs::read_to_string(absolute(path).with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+        Ok(DrcBoard::new(path, board, project))
+    }
+
+    /// The part of `LoadBoard` after the files are read: the board of `path` with the settings of `project`.
+    pub fn new(path: &Path, mut board: Board, project: Option<ProjectFile>) -> DrcBoard {
         let full = absolute(path);
-        let project = fs::read_to_string(full.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
         let design = BoardDesignSettings::load(project.as_ref(), &board);
         let net_settings = NetSettings::load(project.as_ref(), &board.legacy);
         let visible_layers = visible_layers(&board, &full.with_extension("kicad_prl"));
@@ -177,7 +182,7 @@ impl DrcBoard {
             length_calculation,
             drawing_sheet: None,
         };
-        Ok(DrcBoard { path: path.to_path_buf(), board, project, design, net_settings, connectivity, state })
+        DrcBoard { path: path.to_path_buf(), board, project, design, net_settings, connectivity, state }
     }
 
     /// A board without a project, file or local settings, such as the footprint editor's board: every layer visible.
@@ -337,6 +342,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
         }
         if !schematic.exists() {
             reporter.report("Failed to fetch schematic netlist for parity tests.\n", Severity::Error);
+            reporter.report("Schematic parity tests require a fully annotated schematic.\n", Severity::Error);
             check_parity = false;
         } else {
             let project_name = if drc.project.is_some() { board_file.name() } else { String::new() };

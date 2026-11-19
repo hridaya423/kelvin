@@ -6,7 +6,7 @@ Brief: `docs/briefs/lane-schematic.md`. Branch `t3/schematic-lane-port`. Build d
 
 Step 0 is done (lane base, 2026-11-18). The eight old branches are merged in the brief's order: library, sch-edit, text-vars, variants, symbol-editor, footprint-assignment, design-blocks, sim; then `dev-next` (`e13d6933`, documents only). Tests at the last code commit `715fe5a`: `cargo test -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,193 passed, 0 failed. The app crate was not built (the lane builds the engine, the CLI, and xtask); no app code matches `DocId` exhaustively or builds a struct that the merges changed.
 
-Round 1. Scope library: slices 1 to 3 reported at `431a00d` (gate numbers in `docs/progress/library.md`; tests 1,193 passed, 0 failed). The library no longer blocks the other scopes: its API is on the lane branch. Scope sch-edit: slices 3 (text conversions, justify, autoplace, label swaps, sheet pins, increment) and 4 (the clipboard) reported at `fd2aebd4` (gate numbers in `docs/progress/sch-edit.md`). Scope text-vars: slice 2 (the gate, 35 boards and 433 schematic roots) and the label tokens of slice 3 reported at `ccbdb8a3`. Scope variants: the gate and four fixes reported at `6251fe96` (gate numbers in `docs/progress/variants.md`). Scope symbol-editor: round 1 (symbol properties, library fields, update fields from the parent, save as, export, import, the symbol checker) reported at `13a72c19` (`cargo xtask symbol-edit`: 9 of 9 files equal). Scope in work: footprint-assignment.
+Round 1. Scope library: slices 1 to 3 reported at `431a00d` (gate numbers in `docs/progress/library.md`; tests 1,193 passed, 0 failed). The library no longer blocks the other scopes: its API is on the lane branch. Scope sch-edit: slices 3 (text conversions, justify, autoplace, label swaps, sheet pins, increment) and 4 (the clipboard) reported at `fd2aebd4` (gate numbers in `docs/progress/sch-edit.md`). Scope text-vars: slice 2 (the gate, 35 boards and 433 schematic roots) and the label tokens of slice 3 reported at `ccbdb8a3`. Scope variants: the gate and four fixes reported at `6251fe96` (gate numbers in `docs/progress/variants.md`). Scope symbol-editor: round 1 (symbol properties, library fields, update fields from the parent, save as, export, import, the symbol checker) reported at `13a72c19` (`cargo xtask symbol-edit`: 9 of 9 files equal). Scope footprint-assignment: slice 1 on the library crate reported at `ca4adbb1` (`cargo xtask fp-assign-gate`: 10 projects, 546 components, 0 differences). Scope design-blocks: round 1 (Draw Sheet from Design Block, the gate, the QA tests, two update fixes) reported at the head of the last report (`cargo xtask design-blocks`: equal 59, different 0, failed 0). The ledger rows of all seven scopes are set (rule 14, 122 rows). Scope in work: sim.
 
 
 ## Step 0: what each WIP commit held
@@ -26,11 +26,11 @@ Round 1. Scope library: slices 1 to 3 reported at `431a00d` (gate numbers in `do
 
 ## Next three steps
 
-1. footprint-assignment: build the footprint list on the library crate and the legacy conversion, run
-   `cargo xtask fp-assign-gate`, write its numbers in `docs/progress/footprint-assignment.md`; report.
-2. design-blocks: `design_block.place_as_sheet` (Draw Sheet from Design Block), the gate, the QA tests; record the
-   pcbnew Python oracle decision in `docs/progress/design-blocks.md`; report.
-3. sim: `cargo xtask sim-compare`; the `legacy_pot` text difference is an oracle artefact (see the last report); report.
+1. sim: `cargo run -j 4 --release -p xtask -- sim-compare` on the merged head; record the numbers in
+   `docs/progress/sim.md`; the `legacy_pot` text difference is the plot oracle's artefact (see "Found on the way").
+2. sim slice 2: cursor values, `UpdateTunerValue` as a command (`sim/model.rs` has `write_fields`, `get_tuner_param`,
+   `set_param_value_by_name`), a workbook query, the multi-run tuner; then slice 3, kibis.
+3. Round 2: the remaining lists of sch-edit, text-vars and symbol-editor, in that order.
 
 ## Last report
 

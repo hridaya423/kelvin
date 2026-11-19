@@ -101,6 +101,9 @@ Design Block, properties, a board selection, and the updates from the selection,
 - Update Design Block from Selection with a linked group in the selection saves the group's members and the other
   selected items, as both editors keep the other items in the selection after `selection.Remove( group )`; the other
   items then join the group. Before round 1 the port saved the members only.
+- Update Design Block from Current Sheet takes the description, keywords and fields, not the name: KiCad's properties
+  dialog of an update disables the name. Before round 1 the command read the undeclared `name` argument and panicked on
+  every call.
 
 ## Remaining
 

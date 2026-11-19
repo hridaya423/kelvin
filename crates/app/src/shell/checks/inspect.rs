@@ -129,7 +129,8 @@ pub fn kind_of(shown: Checker, code: &str) -> Option<&'static str> {
     if shown == Checker::Electrical {
         return (code == "lib_symbol_mismatch").then_some(COMPARE_SYMBOL);
     }
-    match Inspector::inspect_menu_kind(DrcCode::from_settings_key(code)?)? {
+    let code = DrcCode::from_settings_key(code).filter(|code| *code != DrcCode::StarvedThermal)?;
+    match Inspector::inspect_menu_kind(code)? {
         InspectKind::Clearance => Some("Clearance Resolution"),
         InspectKind::Constraints => Some("Constraints Resolution"),
         InspectKind::DiffFootprint => Some(COMPARE_FOOTPRINT),

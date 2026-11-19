@@ -594,6 +594,5 @@ pub fn view(s: &State) -> El {
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
         .child(face.child(body))
-        .children(selected.map(|v| detail(s, v, &k, c)))
-        .children(inspection(s, &k, c))
+        .child(col().key("checks-lower").shrink().scroll(ScrollSpec { stick_bottom: false }).children(selected.map(|v| detail(s, v, &k, c))).children(inspection(s, &k, c)))
 }

@@ -44,7 +44,23 @@ The worktree of each lane is listed by `git worktree list`. Uncommitted files st
 
 ### Lane agents since the resume
 
-LANE-TABLE-PLACEHOLDER
+The seven lane agents started between 16:32 and 16:34 on 2026-11-19 from `dev` `d52a61da`. Each `delegate_task` response and the thread list report `claude-sonnet-5-5` for all seven. A lane thread id is `thread:delegated-task:command%3Amcp%3A1203fe39-c617-4d8b-92d2-0e8e77099105%3Adelegate-task%3A<task id>`; the task id of `task_cancel` is the same string with `node:` in place of `thread:`. The worktrees are under `C:/Users/mukes/.t3/worktrees/kicadrust/`.
+
+| Lane | Lane branch (new) | Worktree (new) | Task id | Old lane branch (merged first, then kept) |
+| --- | --- | --- | --- | --- |
+| board | `t3/footprint-editor-tools` | `t3-1b4a2fe5-681fdc76393f0fda` | `82136ac9-bd25-4e5d-9b55-8736a016801c` | `t3/board-lane-port` |
+| schematic | `t3/schematic-lane-implementation` | `t3-87caedbd-7e8151f9bdb521f2` | `aa2464fe-32b8-4b72-b9a5-1b8f582e0548` | `t3/schematic-lane-port` |
+| checks | `t3/lane-checks-continuation` | `t3-b3f9efd7-8c516458ebbcce11` | `5fd05734-417b-470c-b40e-d62beca3d8d5` | `t3/port-checks-lane` |
+| output | `t3/specctra-ses-import` | `t3-d770cb6b-0c243262f3a8983d` | `234ac3e7-13c2-4526-88ed-13657d94cfc8` | `t3/output-lane-port` |
+| shell | `t3/shell-symbol-properties` | `t3-5d952b1e-98a44ebbb5eedc1c` | `ada074c9-10d1-43eb-9610-d7e3ecef9b02` | `t3/shell-lane-implementation` |
+| views | `t3/resume-views-lane` | `t3-d3e53ca0-98e4f8cb8a8319df` | `46384745-fe69-4055-ad16-69d00b08f5bb` | `t3/views-lane-implementation` |
+| interchange | `t3/altium-footprint-import` | `t3-0853f0dd-91ba15fc08728c3c` | `78530e5c-5629-47d6-861d-4d9ad65f8935` | `t3/interchange-lane-port` |
+
+The sweep and the merge round use the new lane branches: `t3/footprint-editor-tools t3/schematic-lane-implementation t3/lane-checks-continuation t3/specctra-ses-import t3/shell-symbol-properties t3/resume-views-lane t3/altium-footprint-import`. The title of each lane thread is "Kelvin lane <lane> (Sonnet 5.5)". The task text of each lane names the open orders at the stop; the lane agent writes its first report (model id, branch, merge result, test numbers, the fate of the uncommitted files) under `## Reports` in `docs/progress/lane-<lane>.md`.
+
+To start a lane again after its agent ends: `t3_thread_send` to its thread (the model of the thread stays `claude-sonnet-5-5`), or a new `delegate_task` with the same target and a task text that names the present lane branch as the old one (rule 18).
+
+Quality record of the Sonnet 5.5 lanes (for the relay; add a line per merge round): none yet.
 
 ## Lanes (since 2026-11-18): read this before anything else
 
@@ -87,7 +103,7 @@ The seven lane agents started at 20:40 on 2026-11-18 from `dev` `f3b9608` (1,047
 The user wants a full port of KiCad 10 to Rust, with a command core that agents and the UI share, a wgpu canvas, and a Rune UI that is far better than KiCad's. The user's instructions on 2026-11-16:
 
 - Run overnight without stopping. Ask the user nothing.
-- Parallelize with as many Claude Opus 5.5 and Claude Sonnet 5.5 subagents as useful. Never use an unversioned model alias.
+- Parallelize with Claude Sonnet 5.5 subagents (`claude-sonnet-5-5` only, the user's rule of 2026-11-19; at most seven at one time). Never use Fable, Opus, Sonnet 5, or an unversioned model alias for a child.
 - Excessive testing is not wanted. The oracle gates in `AGENTS.md` are the verification.
 - The name can come later. "Kelvin" is the working name the orchestrator chose (cold scale; the Kelvin connection is a precision measurement method in electronics). Alternates: Rime, Verglas.
 
@@ -100,7 +116,7 @@ The user wants a full port of KiCad 10 to Rust, with a command core that agents 
 5. If a gate regressed or the child left work undone, start a follow-up child with the exact failing output. Fix small things yourself.
 6. Launch the next streams whose dependencies are now on `dev`. Update the tables below. Commit.
 
-Launch children with `delegate_task`, `isolation: "worktree"`, `mode: "async"`, and `target: {"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5" | "claude-sonnet-5-5", "options": {"effort": ...}}`. Use Opus 5.5 at `xhigh` for the hardest ports and for design. Copy the brief style of the wave 1 briefs: read `AGENTS.md` first, stream name, build directory, owned paths, KiCad source list, gate, finish rules.
+Launch children with `delegate_task`, `isolation: "worktree"`, `mode: "async"`, and `target: {"providerInstanceId": "claudeAgent", "model": "claude-sonnet-5-5"}` (the user's rule of 2026-11-19: no other child model; no option, so the effort is the default `high`). Copy the brief style of the wave 1 briefs: read `AGENTS.md` first, stream name, build directory, owned paths, KiCad source list, gate, finish rules.
 
 ## Capacity limit of this machine
 
@@ -219,7 +235,7 @@ Stream state at 08:31 on 2026-11-17. Started by the session 3 orchestrator (they
   1. Nothing is deferred. Every roadmap row and every parity row gets a stream as soon as its inputs are on `dev` and a slot is free. When slots are fewer than ready streams: streams that block other streams first, then the largest areas.
   2. Merge in slices. A stream reports at each part that passes its gate on a committed head; the orchestrator merges it and resumes the same thread on the new `dev`. All running streams were told at 17:10 (and the stop that the 17:05 relay asked for was withdrawn at 17:25: barcode, properties-2, plot-2, and fab-export are resumed after their slice).
   3. Capacity is the only limit: raise the stream count in steps with a measurement between steps, while commit stays 15 GB below the limit (79.7 GB) and drive D has more than 10 GB free. The machine has 24 cores (32 logical); at 17:15 the load was low with ten streams, so the slow builds came from the disk.
-  4. One gate run on `dev` per merge; one docs commit per merge, numbers only; short briefs. Opus 5.5 `xhigh` for app-wire, the edit streams, drc, zones, router-board, and the hardest importers; Opus 5.5 `high` or Sonnet 5.5 `high` for the others, as each brief says.
+  4. One gate run on `dev` per merge; one docs commit per merge, numbers only; short briefs. The model choice of that day (Opus 5.5 or Sonnet 5.5 per brief) is replaced by the user's rule of 2026-11-19: `claude-sonnet-5-5` for every child.
   5. Completion is tracked in `docs/parity.md` and `docs/parity/*.md`; the stream `parity-ledger` (docs only) sets the row statuses from the progress files and assigns the unassigned rows. Re-run it after merges.
   6. Briefs: `docs/briefs/library.md`, `cli-jobs.md`, `sync.md`, and `wave5.md` (import-eagle, import-altium, import-easyeda, import-cadstar-pads, import-misc, 3d-model, sim, ipc-api, vcs, font-hinting, parity-ledger). Still to write when their inputs merge: the UI streams after app-wire's slice 1 (inspector, layers panel, checks panel, palette and keymap, tool overlays, then gerbview-ui, drawing-sheet-editor, calculator-ui, project-manager, footprint-assignment, dialogs by editor, 3d-viewer after 3d-model's slice 1), `sync` after the edit streams, generators and tuning patterns after router-board, design blocks, variants, the cleanup stream.
   7. The MacBook was unreachable at 17:14 (`t3_environment_links`); check again before each wave of UI streams.

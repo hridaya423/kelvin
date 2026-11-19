@@ -1,6 +1,22 @@
 # Lane checks
 
-Branch `t3/port-checks-lane`. Build directory `C:/kelvin-build/target-checks`. Brief `docs/briefs/lane-checks.md`. Scopes in round order: drc-clearance, drc-misc, properties-2, erc, drc-rule-editor; ui-checks waits for slice 2 of `app-wire` on `dev-next`.
+Branch `t3/lane-checks-continuation` (continues `t3/port-checks-lane`). Build directory `C:/kelvin-build/target-checks`. Brief `docs/briefs/lane-checks.md`. Scopes in round order: drc-clearance, drc-misc, properties-2, erc, drc-rule-editor; ui-checks waits for slice 2 of `app-wire` on `dev-next`.
+
+## Reports
+
+Newest first.
+
+### 2026-11-19 16:45, takeover base (model `claude-sonnet-5-5`)
+
+Branch `t3/lane-checks-continuation`, worktree `t3-b3f9efd7-8c516458ebbcce11`. The earlier agent stopped on 2026-11-19 at 07:28. `git merge --no-ff t3/port-checks-lane` (head `92f2341b`, 2 commits that were not on `dev`) merged without conflict at `f70b39fe` (29 files). The old worktree `t3-0facbc18-fb68a859614e992c` had no uncommitted file; nothing there was touched.
+
+Tests at `f70b39fe` (debug, `-p kelvin-engine -p kelvin-cli -p xtask`, log `D:/kelvin/tmp/checks-base-test.txt`): 1,508 passed, 4 failed, 2 ignored (engine library 1,383 passed, 4 failed, 2 ignored; every other binary passed). The 4 failures are `core::drawing_sheet::tests::every_scripted_change_of_every_sheet_writes_a_stable_file_and_undo_gives_back_the_bytes`, `project::manager_tests::every_stock_template_creates_a_project_by_kicads_rules`, `project::manager_tests::the_default_template_and_a_plain_project`, `project::pcm_tests::a_repository_on_disk_caches_and_its_packages_prepare`. Each writes to a fixed folder under `D:/kelvin/tmp` (`kelvin-ds-core-script`, `project-manager`, a pcm cache), and other lanes run the same tests at the same time. Run alone (`cargo test -p kelvin-engine --lib -- <the four names>`), all 4 pass (9 passed with the sibling tests of the two modules). So: 1,512 pass when no other lane runs them; the four tests are not safe to run beside another lane. App tests (`cargo test --release -p kelvin-app`) run with the slice 2 changes below.
+
+Next: (a) ui-checks slice 2, (b) `FootprintNeedsUpdate`, (c) layer limits of track and via properties, (d) `cli-jobs-compare pcb drc` again, (e) `ToolBase` `Send` soundness.
+
+## For the orchestrator
+
+- The four tests above write to fixed folders in `D:/kelvin/tmp` and fail when two lanes run them at once. A fix is a per-process folder (`TMP`/process id) in each test; they belong to `project` and `core::drawing_sheet` (lane shell and lane output?). Not changed here.
 
 ## Step 0 (2026-11-18): lane base
 
@@ -114,9 +130,11 @@ Slice 4 (`2751ea52`, `c7bcc90c`; dev-next `62f3548a` merged at `1a618484`):
 - The reference tree holds 190 stray `.kicad_prl` files, written 04:42 to 04:44 by `xtask text-vars` (it runs `kelvin sch export svg` on `D:/kelvin/ref` through `cli::execute`; `finish` calls `open_project`, which writes the default local settings). Reported to the orchestrator with the fix; nothing deleted. Until they are gone, every `cli-jobs-compare` board case shows "file only kicad: <name>.kicad_prl", because the cached KiCad runs predate them.
 - Orchestrator, 06:10: it deleted the 190 files (rule 16 of `lanes.md`), and lane schematic fixes `xtask text-vars`. `cli-jobs-compare pcb drc` again at `158fc630`: equal 48, equal apart from the violation order 12, different 13 of 73, as predicted. `xtask/src/drc_rules.rs` runs `cli::execute` only on the private copy that `Fixture::prepare` makes under `TMP/drc-rules/kelvin`. `erc_test_dynamic_power_symbol_subsheet` stays "different" with its reason.
 
+Slice 5, ui-checks slice 1 (`docs/progress/ui-checks.md`): the checks panel runs the engine's DRC and ERC path on a thread with a port of `PROGRESS_REPORTER_BASE` (phases and cancel), KiCad's three DRC options, the pages as tabs with their counts, the severity filter with badges, F8 and Shift+F8, and the markers on both canvases. The app's own run code is removed. Tests: engine `reporter_cancels_and_filters_after_the_run`; app `the_panel_lists_what_the_queries_list_and_steps_through_the_shown_page`, `a_cancelled_check_keeps_what_it_found_and_says_so`. Snapshots judged in `D:/kelvin/snaps/checks/`.
+
 Next steps:
 
-1. ui-checks (orchestrator, 05:07), in progress: `docs/progress/ui-checks.md` holds the plan, the decisions and the state. App builds and tests in release only (orchestrator, 06:08).
+1. ui-checks slice 2 (`docs/progress/ui-checks.md`): exclusions with comments, right-click actions, delete markers, save report in both formats; gate on five projects against `kicad-cli pcb drc` and `sch erc`. App builds and tests in release only (orchestrator, 06:08).
 2. `FootprintNeedsUpdate` (`drc_test_provider_library_parity.cpp` lines 124 to 1060 with `FOOTPRINT::cmp_drawings`, `cmp_pads`, `cmp_zones` and `NormalizeForCompare`): closes sonde_xilinx 6 and multichannel 6 of `pcb drc`.
 3. Properties (orchestrator, 05:20): the layer choices of `PCB_TRACK` layer, `PCB_VIA` top and bottom layers and backdrill must-cut layers are the board's enabled copper layers (`pcb_track.cpp` property registrations); `item.set` must refuse others; add the case to `properties-sweep`; then the board lane's `Properties...` row goes back to done.
 4. The other open rows: effective shapes of text boxes, tables and dimensions; mask expansion of tracks; `enclosedByArea` margins; rule file text variables and layer names; ERC rows; the 6 property rows.

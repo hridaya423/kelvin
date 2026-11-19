@@ -2,6 +2,29 @@
 
 Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build directory `C:/kelvin-build/target-shell`, release profile only. Snapshots: `D:/kelvin/snaps/<scope>/`. Scripts: `D:/kelvin/shell/` (`snap.sh`, `strip.sh`, `gate_move.py`, `scripts/*.json`); private project copies: `D:/kelvin/shell/projects/`.
 
+## Reports
+
+Newest first (rule 17).
+
+### 2026-11-19 16:42, takeover by a new agent (Claude Sonnet 5.5, `claude-sonnet-5-5`)
+
+- Branch `t3/shell-symbol-properties`. `git merge --no-ff t3/shell-lane-implementation` (head `24d1ba23`, 3 commits not on `dev`) in `dd2053b0`: one conflict, in `shell/mod.rs` `poll` (the footprint reveal from `dev` and the inspector focus of the old lane): both lines kept. No other conflict.
+- Tests on `dd2053b0`, release profile: `cargo test -j 4 --release --no-fail-fast -p kelvin-app`: 89 passed, 0 failed, 0 ignored. The merge changes no file of `crates/engine`, so no engine test ran. The old worktree has no uncommitted file (task statement); nothing changed there.
+- Next: dialogs-sch slice 2, `dialog_symbol_properties` (inspector first).
+
+### 2026-11-19 07:17, the editors' settings files
+
+- Head `ce8dd753` (`dev-next` `67afacef` merged: 51 files, none in `crates/app`, no `Cargo.lock` change, no conflict). Code in `9f101822`.
+- `crate::dialogs::app_settings` reads an editor's settings file through the engine's `JsonSettings` with KiCad's parameter names (`SETTINGS_MANAGER::GetAppSettings`); `save_app_settings` reads the file again and writes it, so the keys that Kelvin does not model stay. The app reads `eeschema.json` at start. The Annotate and Find and Replace dialogs write it when they close: their scope, recursion, options, regrouping and the search data (`annotation.*`, `find_replace.*`) now last across sessions and are shared with KiCad. Headless runs and tests keep KiCad's defaults, so snapshots do not depend on a user's file.
+- `pcbnew.json`: the same two functions serve it. No board dialog of Kelvin keeps a value there yet: KiCad's Move Exact, Create Array and Outset Items keep theirs in static members for the session, as Kelvin's dialogs do. The first users are the palette query form (lane views' exports) and the plot dialogs.
+- Tests on `ce8dd753`: 1,592 passed, 0 failed, 2 ignored (engine 1,382 lib and 100 integration, app 88, render 2, cli 20). New test `the_editor_settings_file_keeps_kicads_names_and_the_keys_kelvin_does_not_know`. `cargo check -p kelvin-app --all-targets`: clean but for the two known dead-code warnings of `import/altium/pcb_board.rs`.
+- Gate 4: no picture changes (the dialogs look as before).
+- Ledger rows: none change state; `dialog_annotate` and `dialog_sch_find` stay partial (their open items are the messages panel and the single Replace, which lane schematic's new commands serve at the next merge).
+
+### 2026-11-19 06:46, `kicad.Control.showCalculator`, the project tree's Git rows, `theme::kit`
+
+Head `d09f3bd9`; the full report was sent by message (tests on `540c7841`: 1,586 passed, 0 failed, 2 ignored).
+
 ## State
 
 Round 1. Step 0 is done: the lane base is merged with `dev-next` (merge `e873db59`). Reported: app-wire slice 2, the ui-palette check states, app-tools slice 1 (click path on jetson, move gate PASS), ui-inspector slice 2 (choice rule, field rows read-only, mixed undo), ui-layers slice 1b (layer colour edit), setup-panels slice 3 (Schematic Setup: every page except Embedded Files, with Import Settings and Reset to Defaults), project-manager slice 2 (Manager key area, Schematic Editor and PCB Editor launchers, Unarchive on the start screen). dialogs-pcb slice 1 is built (`docs/progress/dialogs-pcb.md`): the palette dialog form, Move Item, Create Array, Outset Items. `dev-next` `72dbd027` is merged (`865e8274`).
@@ -68,7 +91,13 @@ Lanes checks, board, schematic and views build their UIs on the shell (checks pa
 
 ## For the next merge of `dev-next`
 
-The orchestrator, 2026-11-19 06:14, from lane interchange (version control panel, on `dev-next`):
+The orchestrator, 2026-11-19 07:14, from lane schematic (`dev-next` `ad25eb41`):
+
+1. `schematic.annotate` and `annotation.clear` return `{"messages": [{"severity", "message"}]}` (severity `action` or `error`): build the Annotation Messages panel of the Annotate dialog (row 113 of `11-dialogs.md`).
+2. `schematic.replace` replaces one match (`document`, `sheet`, `item`, and `field` for a field, from a `schematic.find` match; returns `replaced`): the Replace button of Find and Replace and `common.Interactive.replaceAndFindNext` (row 93 of `04-actions-common.md`).
+3. The annotate preview gets a field with the true number of symbols that change: show it when it is there.
+
+The orchestrator, 2026-11-19 06:14, from lane interchange (version control panel, on `dev-next`), done:
 
 1. Done in `540c7841`: the project tree calls `vcs::tree_entry` for the status marks and `vcs::run_menu` from KiCad's Version Control submenu (`docs/progress/project-manager.md`).
 2. Done in `540c7841`: `theme::kit` is the rune-kit `Kit` (the rule editor's, with Kelvin's type scale); the rule editor and the version control panel use it. Decision: the setup dialog keeps its own kit, which has rune-kit's type scale (13-point small text), because a change would alter its judged pages. The polish phase unifies them with a snapshot comparison.
@@ -77,7 +106,12 @@ The orchestrator, 2026-11-19 06:14, from lane interchange (version control panel
 
 The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a query with arguments and writes its result to a chosen file. Lane views' IDF and HyperLynx exports (queries `board.export_idf` and `board.export_hyperlynx`, which take every setting of KiCad's dialogs) export with default values until then. The same form then serves the other exports (3D model formats, plots, fab output).
 
-## Needs of other lanes
+## For the orchestrator
+
+Needs of other lanes, and decisions to check.
+
+- Decision to check (2026-11-19): Kelvin writes `eeschema.json` when the Annotate or Find dialog closes; KiCad writes it when the schematic editor closes (`SaveSettings`). Kelvin has one window and no exit hook, so a dialog's close is the moment its values are known.
+
 
 - Lane interchange (2026-11-19), from the project tree's menu: the labels of `vcs::tree_entry` are not KiCad's ("Add project to version control" for "Add Project to Version Control...", "Other branch" for "Other..."); `Mark` has no Current, and KiCad marks a current file with a check; the menu has no "Disable Git Integration" row, and `git.enableGit` of the common settings is not read.
 - Lane schematic (2026-11-19): `common.Interactive.replaceAndFindNext` needs an engine command that replaces one match of the find, as `SCH_FIND_REPLACE_TOOL::ReplaceAndFindNext` does with `EDA_ITEM::Replace` on the found item (with the match's sheet path, for a reference). `schematic.replace_all` replaces every match. The Find and Replace dialog adds its Replace button when the command exists.

@@ -289,7 +289,7 @@ impl AltiumPcb<'_> {
         Ok(pads.len() - 1)
     }
 
-    fn convert_pads6_to_footprint_item(&mut self, footprint: usize, elem: &APad6) -> Result<(), AltiumError> {
+    pub(super) fn convert_pads6_to_footprint_item(&mut self, footprint: usize, elem: &APad6) -> Result<(), AltiumError> {
         if !is_pad_on_copper(elem) {
             let layer = self.non_copper_pad_layer(elem, Some(footprint));
             self.board.footprints[footprint].drawings.push(Drawing::Shape(helper_parse_pad6_non_copper(elem, layer, self.board.design.max_error)));

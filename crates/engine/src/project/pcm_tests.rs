@@ -7,7 +7,7 @@ use super::platform::LocalTime;
 use super::zip::ZipWriter;
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from("D:/kelvin/tmp/project-manager/pcm").join(name);
+    let dir = std::env::temp_dir().join(format!("kelvin-pcm-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("the scratch folder is writable");
     dir

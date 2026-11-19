@@ -325,6 +325,10 @@ impl<'a> ItemRef<'a> {
         self.base().rank
     }
 
+    pub fn marker(&self) -> i32 {
+        self.base().marker
+    }
+
     pub fn is_virtual(&self) -> bool {
         self.base().is_virtual
     }

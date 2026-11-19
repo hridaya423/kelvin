@@ -15,11 +15,13 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::export::{BoardFile, Reporter, Severity};
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::model3d::cache::ModelCache;
-use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, FOLLOW_PCB, FOLLOW_PLOT_SETTINGS, RANGE_SCALE_3D};
+use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, FOLLOW_PCB, FOLLOW_PLOT_SETTINGS, LEGACY_COLORS, RANGE_SCALE_3D};
 use kelvin_engine::pcb::units::mm_to_iu;
 use kelvin_engine::project::Project;
 use kelvin_engine::settings::color4d::Color4d;
-use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
+use kelvin_engine::settings::color_settings::ColorSettings;
+use kelvin_engine::settings::eda_3d_viewer_settings::{new_eda_3d_viewer_settings, Eda3dViewerSettings};
+use kelvin_engine::settings::settings_manager::{calculate_user_settings_path, Platform, SettingsManager};
 use kelvin_engine::settings::layer_ids::{LAYER_3D_BACKGROUND_BOTTOM, LAYER_3D_BACKGROUND_TOP};
 use kelvin_render::model3d::camera::{ProjectionType, TrackBall, View3dType};
 use kelvin_render::model3d::raytrace_buffer::real_buffer;
@@ -40,9 +42,36 @@ fn color(intensity: [f64; 3]) -> Color4d {
     Color4d::new(intensity[0], intensity[1], intensity[2], 1.0)
 }
 
-/// The render settings of the job, from the defaults of `EDA_3D_VIEWER_SETTINGS`.
-fn render_settings(job: &PcbRender) -> Eda3dViewerSettings {
-    let mut cfg = Eda3dViewerSettings::default();
+/// `GetAppSettings<EDA_3D_VIEWER_SETTINGS>( "3d_viewer" )` and `GetColorSettings( DEFAULT_THEME )`: the user's 3D
+/// viewer settings and theme. Kelvin reads these files and never writes them.
+fn user_settings() -> (Eda3dViewerSettings, ColorSettings) {
+    let path = calculate_user_settings_path(Platform::current(), &|name| std::env::var(name).ok(), true, true);
+    let mut settings = new_eda_3d_viewer_settings();
+    settings.write_file = false;
+    let _ = settings.load_from_file(Some(&path));
+    let theme = SettingsManager::new(path).get_color_settings("user").values.clone();
+    (settings.values, theme)
+}
+
+/// The render settings of the job: `m_Render`, `m_Camera` and `m_LayerPresets` of the user's settings, with the
+/// defaults for the rest.
+fn render_settings(job: &PcbRender, user: Eda3dViewerSettings) -> Eda3dViewerSettings {
+    let defaults = Eda3dViewerSettings::default();
+    let mut cfg = Eda3dViewerSettings {
+        base: defaults.base,
+        aui_show_layer_manager: defaults.aui_show_layer_manager,
+        aui_right_panel_width: defaults.aui_right_panel_width,
+        export_image_width: defaults.export_image_width,
+        export_image_height: defaults.export_image_height,
+        export_image_x_resolution: defaults.export_image_x_resolution,
+        export_image_y_resolution: defaults.export_image_y_resolution,
+        export_image_size_units: defaults.export_image_size_units,
+        export_image_resolution_units: defaults.export_image_resolution_units,
+        export_image_lock_aspect_ratio: defaults.export_image_lock_aspect_ratio,
+        use_stackup_colors: defaults.use_stackup_colors,
+        current_layer_preset: defaults.current_layer_preset,
+        ..user
+    };
     cfg.render_opengl_copper_thickness = true;
     if job.appearance_preset.is_empty() {
         cfg.render_show_footprints_not_in_posfile = true;
@@ -153,11 +182,19 @@ fn with_scene<R>(
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
     let (board, connectivity) = loaded_board(board, project.as_ref().map(|project| &project.file));
     let (board, connectivity) = (Arc::new(board), Arc::new(connectivity));
-    let mut adapter = BoardAdapter::new(board.clone(), connectivity, dimension_shapes, render_settings(job));
+    let (user, theme) = user_settings();
+    let mut adapter = BoardAdapter::new(board.clone(), connectivity, dimension_shapes, render_settings(job, user));
+    adapter.color_settings = theme;
     adapter.is_board_view = false;
     if job.appearance_preset == FOLLOW_PCB || job.appearance_preset == FOLLOW_PLOT_SETTINGS {
         let visible = adapter.visible_layers();
         adapter.set_visible_layers(&visible);
+    } else if let Some(preset) = adapter.cfg.find_preset(&job.appearance_preset).cloned() {
+        adapter.set_visible_layers(&preset.layers);
+        adapter.set_layer_colors(&preset.colors);
+        if preset.name.to_lowercase() == LEGACY_COLORS {
+            adapter.cfg.use_stackup_colors = false;
+        }
     }
     if job.bg_style == RenderBackground::Transparent || (job.bg_style == RenderBackground::Default && job.format == RenderFormat::Png) {
         adapter.color_overrides.insert(LAYER_3D_BACKGROUND_TOP, Color4d::new(1.0, 1.0, 1.0, 0.0));

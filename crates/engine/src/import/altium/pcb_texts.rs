@@ -241,7 +241,7 @@ impl AltiumPcb<'_> {
         }
     }
 
-    fn convert_texts6_to_footprint_item(&mut self, footprint: usize, elem: &AText6) {
+    pub(super) fn convert_texts6_to_footprint_item(&mut self, footprint: usize, elem: &AText6) {
         for layer in self.get_kicad_layers_to_iterate(elem.layer) {
             if elem.fonttype == text_type::BARCODE {
                 self.board.footprints[footprint].drawings.push(Drawing::Barcode(barcode(elem, layer)));

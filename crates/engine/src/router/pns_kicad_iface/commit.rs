@@ -296,6 +296,7 @@ impl KicadIface<'_> {
             generator.borrow_mut().sets.push(GeneratorChangeSet::default());
             return;
         }
+        self.record_erase_view();
         let mut changes = self.changes.borrow_mut();
         let mut commit = Vec::new();
         for (pad_uuid, (old, new)) in std::mem::take(&mut changes.fp_offsets) {

@@ -39,7 +39,7 @@ mod pcb_net_query;
 mod pcb_create;
 mod pcb_dimension;
 mod pcb_via;
-mod pcb_draw;
+pub mod pcb_draw;
 mod pcb_barcode;
 mod pcb_text;
 mod pcb_track;

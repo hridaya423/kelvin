@@ -695,7 +695,7 @@ impl State {
             return;
         }
         let view = self.ui.view.canvas();
-        if self.ui.view == View::Board && tools::route_action(self, a) {
+        if self.ui.view == View::Board && (tools::draw_action(self, a) || tools::route_action(self, a)) {
             return;
         }
         if self.ui.view == View::Gerber && self.gerbview_takes(a) {
@@ -1230,6 +1230,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
     ("route-drag", |s| tools::route_scene(s, "drag")),
     ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
+    ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),
+    ("draw-line", |s| tools::draw_scene(s, "line", "started")),
+    ("draw-line-commit", |s| tools::draw_scene(s, "line", "commit")),
+    ("draw-rectangle", |s| tools::draw_scene(s, "rectangle", "started")),
+    ("draw-rectangle-commit", |s| tools::draw_scene(s, "rectangle", "commit")),
+    ("draw-circle", |s| tools::draw_scene(s, "circle", "started")),
+    ("draw-arc-radius", |s| tools::draw_scene(s, "arc", "arc-radius")),
+    ("draw-arc", |s| tools::draw_scene(s, "arc", "started")),
+    ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
     ("technical", |s| {
         s.ui.view = View::Board;
         s.ui.technical_open = true;

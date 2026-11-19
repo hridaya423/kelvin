@@ -15,9 +15,13 @@ use std::collections::BTreeMap;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
-use crate::pcb::footprint::Footprint;
+use crate::pcb::footprint::{Footprint, StackupMode};
 use crate::pcb::group::Group;
 use crate::pcb::item::Drawing;
+use crate::pcb::layer::{
+    B_ADHES, B_CRTYD, B_CU, B_FAB, B_MASK, B_PASTE, B_SILKS, CMTS_USER, DWGS_USER, ECO1_USER, ECO2_USER, EDGE_CUTS, F_ADHES, F_CRTYD, F_CU, F_FAB, F_MASK, F_PASTE,
+    F_SILKS, IN1_CU, Lset, MARGIN,
+};
 use crate::pcb::pad::Pad;
 use crate::pcb::point::Point;
 use crate::pcb::text::Field;
@@ -93,6 +97,43 @@ pub fn child_position_and_label(child: Child) -> (Option<V2>, String) {
         Child::Point(point) => (Some(point.pos), String::new()),
         Child::Group(group) => (None, group.name.clone()),
     }
+}
+
+/// `FOOTPRINT_EDITOR_SETTINGS`' default of `design_settings.user_layer_count`, with no `default_footprint_layer_names`.
+const USER_DEFINED_LAYER_COUNT: usize = 4;
+
+/// `FOOTPRINT_EDIT_FRAME::AddFootprintToBoard` and `updateEnabledLayers`: the board that the footprint editor shows,
+/// which holds the footprint alone.
+pub fn editor_board(footprint: &Footprint) -> Board {
+    let mut board = Board::default();
+    let mut enabled = Lset::of(&[
+        B_ADHES, F_ADHES, B_PASTE, F_PASTE, B_SILKS, F_SILKS, B_MASK, F_MASK, B_CRTYD, F_CRTYD, B_FAB, F_FAB, DWGS_USER, CMTS_USER, ECO1_USER, ECO2_USER,
+        EDGE_CUTS, MARGIN,
+    ]);
+    board.set_copper_layer_count(footprint.stackup_layers.copper_only().count() as i32);
+    match footprint.stackup_mode {
+        StackupMode::ExpandInnerLayers => {
+            enabled = enabled.or(Lset::of(&[F_CU, IN1_CU, B_CU]));
+            board.layers[IN1_CU.0 as usize].user_name = "Inner layers".to_string();
+        }
+        StackupMode::CustomLayers => board.layers[IN1_CU.0 as usize].user_name = String::new(),
+    }
+    enabled = enabled.or(footprint.stackup_layers);
+    let child_layers = footprint
+        .fields
+        .iter()
+        .map(|field| Lset::of(&[field.text.layer]))
+        .chain(footprint.pads.iter().map(|pad| pad.padstack.layer_set))
+        .chain(footprint.drawings.iter().map(|drawing| Lset::of(&[drawing.layer()])))
+        .chain(footprint.zones.iter().map(|zone| zone.layers))
+        .chain(footprint.points.iter().map(|point| Lset::of(&[point.layer])));
+    for layers in child_layers {
+        enabled = enabled.or(layers.and(Lset::user_defined_layers()));
+    }
+    enabled = enabled.or(Lset::of(&Lset::user_defined_layers().seq()[..USER_DEFINED_LAYER_COUNT]));
+    board.set_enabled_layers(enabled);
+    board.footprints.push(footprint.clone());
+    board
 }
 
 /// The changes of the children of each library footprint that the pickers touch, so that a caller of the footprint

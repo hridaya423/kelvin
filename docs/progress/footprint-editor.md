@@ -67,6 +67,12 @@ Order: (A) view, canvas, panel, open, scene, snapshots; (B) selection, move, del
 - Gate 4: `footprint-edited` (scene: `footprints:TO-92` of the project library, pad 1 moved 1 mm by `footprint_item.move`: unsaved dot, status "Edited"), `footprint-saved` (script `fp_save.json`, Ctrl+S: toast "Saved TO-92.kicad_mod", status "Saved"). The saved file differs from the original in KiCad 10's header (`version 20260206`, `generator_version "10.0"`, `duplicate_pad_numbers_are_jumpers no`) and in pad 1's `(at 1 0)`. The first run, with the project-wide save, also wrote both schematic files and the `.kicad_prl`; that led to `save_footprint`. The snapshot project is a private copy, restored after each save run.
 - Snapshots, scale 1, first batch: `footprint-empty` printed no GPU line and was killed by the 300 s timeout without a file; `footprint-open` drew its first full frame 90 s after start (engine open 80 ms, GPU init 0.2 s). Re-runs took 7 to 8 s each. Cause not found; the next batches watch for it.
 
+### Part D (menu bar and Edit Library Footprint), 2026-11-19
+
+- The footprint editor menu bar is the `FOOTPRINT` table in `shell/palette/menubar.rs` (`menubar_footprint_editor.cpp`); snapshots `footprint-menu` (`/place`) and `footprint-menu-file` (`/export`) judged by eye.
+- `Action::EditLibFpInFpEditor` (Ctrl+Shift+E) opens the selected board footprint's library footprint in the editor (`edit_library_footprint`); no snapshot of that path yet (the script runner has no modifier keys in the key event).
+- Open: `EditFpInFpEditor` (Ctrl+E) needs `LoadFootprintFromBoard`.
+
 ## Remaining, in order
 
 1. The edits that slice 1 does not cover: every pad stack mode, custom pad primitives, the pad array (`DIALOG_CREATE_ARRAY` in the footprint editor), zones and groups in footprints, 3D model rows. Each needs a check against the code first: some may already pass through `footprint_item.add` and `footprint_item.replace`.

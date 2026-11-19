@@ -124,6 +124,9 @@ fn tone(shape: u32) -> vec2<f32> {
     if e == 1u {
         return vec2<f32>(1.0, 1.0);
     }
+    if e == 4u {
+        return vec2<f32>(0.0, 0.0);
+    }
     if e == 3u {
         return vec2<f32>(1.0, 0.0);
     }

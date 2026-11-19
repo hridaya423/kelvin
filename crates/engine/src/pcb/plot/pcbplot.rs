@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::pcb::board::Board;
-use crate::pcb::export::plotter_gerber::gbr_make_project_guid_from_string;
+use crate::plot::gerber_metadata::gbr_make_project_guid_from_string;
 use crate::pcb::export::{DateTime, BUILD_VERSION};
 use crate::pcb::layer::*;
 use crate::plot::Plotter;

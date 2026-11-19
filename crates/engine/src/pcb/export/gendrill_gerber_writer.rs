@@ -8,11 +8,15 @@ use crate::pcb::board::Board;
 use crate::pcb::layer::*;
 use crate::pcb::pad::PadProp;
 use crate::pcb::trigo::{rotate_point, EdaAngle, ANGLE_90};
-use crate::pcb::units::IU_PER_MM;
+use crate::pcb::units::{IU_PER_MILS, IU_PER_MM};
 
 use super::gendrill_writer_base::*;
-use super::plotter_gerber::{add_gerber_x2_header, ius_per_decimil, ApertureAttrib, GbrMetadata, GerberPlotter, GBR_NETINFO_CMP};
-use super::{jobs::native, BoardFile, Reporter, Severity};
+use crate::pcb::plot::pcbplot::add_gerber_x2_header;
+use crate::pcb::plot::start::gerber_plotter;
+use crate::plot::gerber::GerberPlotter;
+use crate::plot::gerber_metadata::{GbrApertureAttrib, GbrMetadata, GBR_NETINFO_CMP};
+use crate::plot::plotter::Plotter;
+use super::{jobs::native, BoardFile, DateTime, Reporter, Severity};
 
 pub struct GerberWriter<'a> {
     pub base: GendrillWriterBase<'a>,
@@ -115,12 +119,15 @@ impl<'a> GerberWriter<'a> {
         success
     }
 
+    /// The plotter set-up that `createProtectionFile` and `createDrillFile` share, up to `OpenFile`.
     fn new_plotter(&self) -> GerberPlotter {
-        let mut plotter = GerberPlotter::new();
-        plotter.use_x2_format(true);
-        plotter.use_x2_net_attributes(true);
-        add_gerber_x2_header(&mut plotter, self.base.pcb, &self.base.board_file);
-        plotter.set_viewport(self.base.offset, ius_per_decimil());
+        let date = DateTime::now();
+        let mut plotter = gerber_plotter(&date);
+        plotter.use_x2_format = true;
+        plotter.use_net_attributes = true;
+        plotter.disable_apert_macros = false;
+        add_gerber_x2_header(&mut plotter, self.base.pcb, &self.base.board_file.path, false, &date);
+        plotter.set_viewport(self.base.offset, IU_PER_MILS / 10.0, 1.0, false);
         plotter.set_gerber_coordinates_format(self.base.precision.rhs, false);
         plotter.set_creator("PCBNEW");
         plotter
@@ -140,7 +147,7 @@ impl<'a> GerberWriter<'a> {
         };
         plotter.add_line_to_header(&format!("%TF,FileFunction,Other,{name}*%"));
         plotter.add_line_to_header("%TF.FilePolarity,Positive*%");
-        plotter.start_plot();
+        plotter.start_plot("1");
         for hole in &self.base.hole_list_buffer {
             let HoleParent::Via(index) = hole.item_parent else { continue };
             let via = self.base.via(index);
@@ -159,11 +166,11 @@ impl<'a> GerberWriter<'a> {
             if skip {
                 continue;
             }
-            let mut metadata = GbrMetadata::new(ApertureAttrib::Other);
-            metadata.custom_attribute = attrib.to_string();
+            let mut metadata = GbrMetadata::default();
+            metadata.set_custom_aperture_attrib(attrib);
             plotter.flash_pad_circle(hole.hole_pos, diameter, Some(&metadata));
         }
-        plotter.end_plot()
+        finish(plotter)
     }
 
     fn create_drill_file(&self, is_npth: bool, span: &DrillSpan) -> String {
@@ -171,16 +178,16 @@ impl<'a> GerberWriter<'a> {
         let file_type = if is_npth { TypeFile::NpthFile } else { TypeFile::PthFile };
         plotter.add_line_to_header(&self.base.build_file_function_attribute_string(span, file_type, false));
         plotter.add_line_to_header("%TF.FilePolarity,Positive*%");
-        plotter.start_plot();
+        plotter.start_plot("1");
         let mut last_item_is_via = true;
         for hole in &self.base.hole_list_buffer {
             let hole_pos = hole.hole_pos;
-            let mut metadata = GbrMetadata::new(ApertureAttrib::None);
+            let mut metadata = GbrMetadata::default();
             match hole.item_parent {
                 HoleParent::Via(_) => {
-                    metadata.aperture = if hole.is_backdrill { ApertureAttrib::BackDrill } else { ApertureAttrib::ViaDrill };
+                    metadata.set_aperture_attrib(if hole.is_backdrill { GbrApertureAttrib::Backdrill } else { GbrApertureAttrib::ViaDrill });
                     if !last_item_is_via {
-                        plotter.end_block();
+                        plotter.end_block(None);
                     }
                     last_item_is_via = true;
                 }
@@ -188,14 +195,14 @@ impl<'a> GerberWriter<'a> {
                     last_item_is_via = false;
                     let footprint = &self.base.pcb.footprints[footprint];
                     let pad = &footprint.pads[pad];
-                    metadata.aperture = match pad.property {
-                        PadProp::Castellated => ApertureAttrib::CastellatedDrill,
-                        PadProp::Pressfit => ApertureAttrib::PressfitDrill,
-                        _ if hole.hole_shape != 0 => ApertureAttrib::CmpOblongDrill,
-                        _ => ApertureAttrib::CmpDrill,
-                    };
-                    metadata.netlist.cmpref = footprint.reference().to_string();
-                    metadata.netlist.net_attrib_type = GBR_NETINFO_CMP;
+                    metadata.set_aperture_attrib(match pad.property {
+                        PadProp::Castellated => GbrApertureAttrib::CastellatedDrill,
+                        PadProp::Pressfit => GbrApertureAttrib::PressfitDrill,
+                        _ if hole.hole_shape != 0 => GbrApertureAttrib::CmpOblongDrill,
+                        _ => GbrApertureAttrib::CmpDrill,
+                    });
+                    metadata.set_cmp_reference(footprint.reference());
+                    metadata.set_net_attrib_type(GBR_NETINFO_CMP);
                 }
             }
             if hole.hole_shape != 0 {
@@ -210,7 +217,7 @@ impl<'a> GerberWriter<'a> {
                 plotter.flash_pad_circle(hole_pos, diameter, Some(&metadata));
             }
         }
-        plotter.end_plot()
+        finish(plotter)
     }
 
     fn has_via_type(&self, feature: Ipc4761Feature) -> bool {
@@ -252,4 +259,10 @@ fn convert_oblong_to_segment(size: V2, orient: EdaAngle) -> (V2, V2) {
     let start = rotate_point(V2 { x: 0, y: deltaxy / 2 }, orient);
     let end = rotate_point(V2 { x: 0, y: -deltaxy / 2 }, orient);
     (start, end)
+}
+
+/// `plotter.EndPlot()`: the file text.
+fn finish(mut plotter: GerberPlotter) -> String {
+    plotter.end_plot();
+    String::from_utf8(plotter.base.out).expect("a Gerber file is text")
 }

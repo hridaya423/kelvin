@@ -1,0 +1,73 @@
+use serde_json::json;
+
+use super::Engine;
+
+const FONT: &str = "(effects (font (size 1.27 1.27)))";
+
+fn symbol(reference: &str, value: &str, uuid: u32, y: u32) -> String {
+    format!(
+        "(symbol (lib_id \"Device:R\") (at 50.8 {y} 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
+         (uuid \"aaaaaaaa-0000-4000-8000-0000000000{uuid:02}\") (property \"Reference\" \"{reference}\" (at 53.34 {y} 90) {FONT}) \
+         (property \"Value\" \"{value}\" (at 50.8 {y} 90) {FONT}) (property \"MPN\" \"x{reference}\" (at 50.8 {y} 0) {FONT}) \
+         (instances (project \"t\" (path \"/aaaaaaaa-0000-4000-8000-0000000000ff\" (reference \"{reference}\") (unit 1)))))"
+    )
+}
+
+fn open(name: &str) -> Engine {
+    let dir = std::env::temp_dir().join(format!("kelvin-core-fields-table-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("t.kicad_sch"),
+        format!(
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+             (uuid \"aaaaaaaa-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols (symbol \"Device:R\" \
+             (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"R\" (at 0 0 0) {FONT}) \
+             (property \"Value\" \"R\" (at 0 0 0) {FONT}))) {} {} {} (embedded_fonts no))\n",
+            symbol("R1", "10k", 20, 50),
+            symbol("R2", "10k", 21, 60),
+            symbol("R3", "4k7", 22, 70),
+        ),
+    )
+    .unwrap();
+    Engine::open(&dir.join("t.kicad_sch")).unwrap()
+}
+
+fn preset(group: bool) -> serde_json::Value {
+    json!({
+        "name": "t", "sort_field": "Reference", "sort_asc": true, "filter_string": "", "group_symbols": group,
+        "exclude_dnp": false, "include_excluded_from_bom": true,
+        "fields_ordered": [
+            { "name": "Reference", "label": "Reference", "show": true, "group_by": false },
+            { "name": "Value", "label": "Value", "show": true, "group_by": true },
+            { "name": "MPN", "label": "MPN", "show": true, "group_by": false },
+            { "name": "${QUANTITY}", "label": "Qty", "show": true, "group_by": false },
+        ],
+    })
+}
+
+#[test]
+fn the_table_groups_symbols_by_the_columns_of_its_preset_and_lists_the_columns_of_the_dialog() {
+    let engine = open("group");
+    let table = engine.query("symbol.fields_table", &json!({ "preset": preset(true) })).unwrap();
+    let names: Vec<&str> = table["columns"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(names[..4], ["Reference", "Value", "MPN", "${QUANTITY}"]);
+    assert!(names.contains(&"Footprint") && names.contains(&"${ITEM_NUMBER}"), "the other columns follow: {names:?}");
+    let cell = |row: usize, column: usize| table["rows"][row]["cells"][column].as_str().unwrap().to_owned();
+    assert_eq!(table["rows"].as_array().unwrap().len(), 2, "R1 and R2 share a value");
+    assert_eq!((cell(0, 0), cell(0, 1), cell(0, 3)), ("R1, R2".to_owned(), "10k".to_owned(), "2".to_owned()));
+    assert_eq!(cell(0, 2), "-- mixed values --");
+    assert_eq!((cell(1, 0), cell(1, 1), cell(1, 3)), ("R3".to_owned(), "4k7".to_owned(), "1".to_owned()));
+    assert_eq!(table["rows"][0]["symbols"].as_array().unwrap().len(), 2);
+
+    let flat = engine.query("symbol.fields_table", &json!({ "preset": preset(false) })).unwrap();
+    assert_eq!(flat["rows"].as_array().unwrap().len(), 3, "without grouping every symbol has its row");
+}
+
+#[test]
+fn the_sheet_scopes_need_a_document_and_the_root_sheet_holds_every_symbol() {
+    let engine = open("scope");
+    assert!(engine.query("symbol.fields_table", &json!({ "scope": "sheet" })).is_err());
+    let name = engine.design().name(super::design::DocId::Screen(0));
+    let sheet = engine.query("symbol.fields_table", &json!({ "scope": "sheet_down", "document": name, "preset": preset(false) })).unwrap();
+    assert_eq!(sheet["rows"].as_array().unwrap().len(), 3);
+}

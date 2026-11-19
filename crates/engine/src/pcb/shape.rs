@@ -363,6 +363,35 @@ impl EdaShape {
         }
     }
 
+    /// `PCB_SHAPE::Normalize`: a rectangle takes its corners in order, and a polygon that is a rectangle becomes one.
+    pub fn normalize(&mut self) {
+        match self.shape {
+            ShapeType::Rectangle => self.normalize_rect(),
+            ShapeType::Poly => {
+                let [outline] = self.poly.as_slice() else { return };
+                let Some(chain) = outline.first() else { return };
+                let points = &chain.points;
+                if points.len() != 4 || !chain.closed {
+                    return;
+                }
+                let seg = |i: usize| (points[i], points[(i + 1) % 4]);
+                let horizontal = |(a, b): (V2, V2)| a.y == b.y;
+                let vertical = |(a, b): (V2, V2)| a.x == b.x;
+                let (s0, s1) = (seg(0), seg(1));
+                if horizontal(s0) && vertical(s1) && horizontal(seg(2)) && vertical(seg(3)) {
+                    self.shape = ShapeType::Rectangle;
+                    self.start = V2::new(s0.0.x.min(s0.1.x), s1.0.y.min(s1.1.y));
+                    self.end = V2::new(s0.0.x.max(s0.1.x), s1.0.y.max(s1.1.y));
+                } else if vertical(s0) && horizontal(s1) && vertical(seg(2)) && horizontal(seg(3)) {
+                    self.shape = ShapeType::Rectangle;
+                    self.start = V2::new(s1.0.x.min(s1.1.x), s0.0.y.min(s0.1.y));
+                    self.end = V2::new(s1.0.x.max(s1.1.x), s0.0.y.max(s0.1.y));
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// `EDA_SHAPE::Compare`.
     pub fn compare(&self, other: &EdaShape) -> i32 {
         const EPSILON: i32 = 2;

@@ -2,6 +2,7 @@ pub mod parser;
 pub mod pcb_io_eagle;
 mod pcb_io_eagle_elements;
 pub mod pcb_io_eagle_library;
+mod pcb_io_eagle_load;
 mod pcb_io_eagle_package;
 pub mod sch_io_eagle;
 pub mod sch_io_eagle_library;

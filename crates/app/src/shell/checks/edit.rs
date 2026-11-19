@@ -147,22 +147,22 @@ pub fn marker_menu(s: &mut State, id: u32, at: [f32; 2]) {
         rows.push(item("Remove exclusion for this violation", CheckPick::RemoveExclusion(id)));
         rows.push(item("Edit exclusion comment", CheckPick::Comment(id)));
         if let Some(rule) = &subject.rule {
-            rows.push(item(format!("Remove all exclusions for violations of rule \u{2018}{rule}\u{2019}"), CheckPick::RemoveRule(id)));
+            rows.push(item(format!("Remove every exclusion of \u{2018}{rule}\u{2019}"), CheckPick::RemoveRule(id)));
         }
     } else {
         rows.push(item("Exclude this violation", CheckPick::Exclude(id)));
         rows.push(item("Exclude with comment", CheckPick::Comment(id)));
         if let Some(rule) = &subject.rule {
-            rows.push(item(format!("Exclude all violations of rule \u{2018}{rule}\u{2019}"), CheckPick::ExcludeRule(id)));
+            rows.push(item(format!("Exclude every \u{2018}{rule}\u{2019} violation"), CheckPick::ExcludeRule(id)));
         }
     }
     rows.push(Row::Separator);
     let title = subject.title;
     if subject.changes_severity {
-        let (level, to) = if subject.test_severity == RPT_SEVERITY_WARNING { (Level::Error, "Error") } else { (Level::Warning, "Warning") };
-        rows.push(item(format!("Change severity to {to} for all \u{2018}{title}\u{2019} violations"), CheckPick::Severity(subject.code.into(), level)));
+        let (level, to) = if subject.test_severity == RPT_SEVERITY_WARNING { (Level::Error, "an error") } else { (Level::Warning, "a warning") };
+        rows.push(item(format!("Make \u{2018}{title}\u{2019} {to}"), CheckPick::Severity(subject.code.into(), level)));
     }
-    rows.push(item(format!("Ignore all \u{2018}{title}\u{2019} violations"), CheckPick::Severity(subject.code.into(), Level::Ignore)));
+    rows.push(item(format!("Ignore \u{2018}{title}\u{2019}"), CheckPick::Severity(subject.code.into(), Level::Ignore)));
     rows.push(Row::Separator);
     if subject.pin_to_pin {
         rows.push(item("Edit pin-to-pin conflict map", CheckPick::Setup("Pin Conflicts Map")));

@@ -16,6 +16,8 @@ use super::{Target, disabled, open_form};
 use crate::theme::{motion, radius, space, text as ty};
 
 const WIDTH: f32 = 280.0;
+const WIDEST: f32 = 440.0;
+const CHAR_W: f32 = 7.4;
 const ROW_H: f32 = space::ROW_H;
 const RULE_H: f32 = 9.0;
 
@@ -278,12 +280,21 @@ fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     }
 }
 
+fn width(rows: &[Row]) -> f32 {
+    let wanted = rows.iter().map(|r| match r {
+        Row::Item { label, keys, .. } => label.chars().count() as f32 * CHAR_W + 52.0 + keys.iter().map(|k| k.chars().count() as f32 * CHAR_W + 14.0).sum::<f32>(),
+        _ => 0.0,
+    });
+    wanted.fold(WIDTH, f32::max).min(WIDEST)
+}
+
 fn height(rows: &[Row]) -> f32 {
     rows.iter().map(|r| if *r == Row::Separator { RULE_H } else { ROW_H }).sum::<f32>() + 2.0 * radius::SHEET_INSET
 }
 
 fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>) -> El {
     let c = &s.theme.c;
+    let sheet_width = width(rows);
     let items = rows.iter().enumerate().map(|(i, r)| match r {
         Row::Separator => el().h(RULE_H).py(4.0).px(6.0).child(el().h(0.5).w_full().fill(c.rule)),
         Row::Item { label, keys, pick: choice, disabled, checked } => {
@@ -334,7 +345,7 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>) -> El {
         }
     }).collect::<Vec<_>>();
     col().key(key)
-        .w(WIDTH)
+        .w(sheet_width)
         .padding(radius::SHEET_INSET)
         .fill(c.raised)
         .radius(radius::SHEET)
@@ -348,15 +359,17 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>) -> El {
 pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
     let menu = s.palette.menu.as_ref()?;
     let h = height(&menu.rows);
-    let x = menu.at[0].min(window[0] - WIDTH - space::EDGE).max(space::EDGE);
+    let menu_width = width(&menu.rows);
+    let x = menu.at[0].min(window[0] - menu_width - space::EDGE).max(space::EDGE);
     let y = menu.at[1].min(window[1] - h - space::EDGE).max(space::EDGE);
     let main = sheet(s, "context-menu".into(), &menu.rows, menu.open).pin(Some(x), Some(y), None, None);
     let sub = menu.open.and_then(|i| match &menu.rows[i] {
         Row::Submenu { rows, .. } => {
             let top = y + radius::SHEET_INSET + height(&menu.rows[..i]) - 2.0 * radius::SHEET_INSET;
             let sub_h = height(rows);
-            let right = x + WIDTH - 4.0;
-            let left = if right + WIDTH > window[0] - space::EDGE { x - WIDTH + 4.0 } else { right };
+            let sub_width = width(rows);
+            let right = x + menu_width - 4.0;
+            let left = if right + sub_width > window[0] - space::EDGE { x - sub_width + 4.0 } else { right };
             Some(sheet(s, "context-submenu".into(), rows, None).pin(Some(left), Some(top.min(window[1] - sub_h - space::EDGE).max(space::EDGE)), None, None))
         }
         _ => None,

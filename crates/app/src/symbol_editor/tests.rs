@@ -86,3 +86,33 @@ fn edit_library_symbol_opens_the_library_symbol_of_the_selected_schematic_symbol
     s.show_symbol_editor();
     assert_eq!(s.ui.view, View::Schematic);
 }
+
+#[test]
+fn a_field_edit_commits_through_lib_field_set_and_a_refusal_keeps_the_typed_text() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), false);
+    assert!(s.symbol_editor.fields.iter().any(|row| row.name == "Reference" && row.text == "R"));
+    assert!(!s.symbol_editor.edited);
+    s.symbol_editor.field_text = TextEdit::new("https://example.com/r.pdf");
+    s.symbol_editor.edit = Some(super::FieldEdit { name: "Datasheet".into(), error: None, armed: true });
+    assert!(s.commit_symbol_field());
+    assert!(s.symbol_editor.edit.is_none());
+    assert!(s.symbol_editor.fields.iter().any(|row| row.name == "Datasheet" && row.text == "https://example.com/r.pdf"));
+    assert!(s.symbol_editor.edited);
+    s.symbol_editor.field_text = TextEdit::new("123");
+    s.symbol_editor.edit = Some(super::FieldEdit { name: "Reference".into(), error: None, armed: true });
+    assert!(!s.commit_symbol_field());
+    assert_eq!(s.symbol_editor.field_text.text, "123");
+    assert!(s.symbol_editor.edit.as_ref().is_some_and(|edit| edit.error.is_some()));
+}
+
+#[test]
+fn the_pins_of_the_shown_unit_are_listed_in_number_order() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM358".into(), false);
+    let numbers: Vec<&str> = s.symbol_editor.pin_rows.iter().map(|pin| pin.number.as_str()).collect();
+    assert_eq!(numbers, ["1", "2", "3"]);
+    s.step_symbol_unit(1);
+    let numbers: Vec<&str> = s.symbol_editor.pin_rows.iter().map(|pin| pin.number.as_str()).collect();
+    assert_eq!(numbers, ["5", "6", "7"]);
+}

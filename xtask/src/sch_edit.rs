@@ -387,6 +387,18 @@ pub fn fuzz_calls(engine: &Engine, doc: DocId, ids: &[Kiid], below: &mut dyn FnM
                 vec![call("shape.remove_corner", json!({ "id": id, "at": corners[below(corners.len())] }))]
             }
         }
+        18 if below(3) == 0 => {
+            if below(2) == 0 {
+                let cells = ["A", "B", "${TITLE}"][..below(4).min(3)].to_vec();
+                vec![call("table.add", json!({ "document": document, "start": point(below), "end": point(below), "cells": cells }))]
+            } else {
+                let mut points: Vec<Value> = (0..3 + below(3)).map(|_| point(below)).collect();
+                if below(2) == 0 {
+                    points.push(points[0].clone());
+                }
+                vec![call("rule_area.add", json!({ "document": document, "points": points }))]
+            }
+        }
         18 => {
             let (kind, count) = [("rectangle", 2), ("circle", 2), ("arc", 3), ("bezier", 4)][below(4)];
             let mut points = Vec::new();

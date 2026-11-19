@@ -153,11 +153,7 @@ impl DrcBoard {
     /// `LoadBoard`: the board, its project settings and visible layers, and the connectivity that propagates the
     /// nets. The error is the message of a failed load.
     pub fn load(path: &Path) -> Result<DrcBoard, String> {
-        Ok(DrcBoard::new(path, read_board(path)?))
-    }
-
-    /// `LoadBoard` after the parse, for a board that `path` names but that is already in memory.
-    pub fn new(path: &Path, mut board: Board) -> DrcBoard {
+        let mut board = read_board(path)?;
         text_vars::set_project(&mut board, path);
         let project = fs::read_to_string(absolute(path).with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
         Ok(DrcBoard::new(path, board, project))

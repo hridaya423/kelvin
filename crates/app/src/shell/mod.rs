@@ -443,12 +443,14 @@ impl State {
         if self.check.is_some() {
             return;
         }
-        let Some((path, board)) = self.engine.as_ref().and_then(|e| e.design().board.clone()) else {
+        let engine = self.engine.as_ref();
+        let Some((path, board)) = engine.and_then(|e| e.design().board.clone()) else {
             self.toast("No board", "The design rules check needs a board.", false);
             return;
         };
+        let project = engine.and_then(|e| e.project.as_ref()).map(|p| p.file.clone());
         self.ui.checks_open = true;
-        self.check = Some((Checker::Design, checks::spawn_drc(path, board, self.waker.clone())));
+        self.check = Some((Checker::Design, checks::spawn_drc(path, board, project, self.waker.clone())));
     }
 
     /// Shows the result of a finished check. A headless run waits for it, so that strips are reproducible.

@@ -8,6 +8,8 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::drc::job::DrcBoard;
+use kelvin_engine::pcb::text_vars;
+use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::pcb::drc::provider::RunOptions;
 use kelvin_engine::pcb::drc::report::{Providers, ReportContext, SEVERITY_ERROR, SEVERITY_WARNING, effective_exclusions, resolve_exclusions};
 use kelvin_engine::pcb::drc::run::run_tests;
@@ -104,8 +106,8 @@ pub fn spawn_erc(loaded: LoadedSchematic, waker: Option<Waker>) -> CheckRun {
     spawn("kelvin-erc", waker, move || run_erc(&loaded))
 }
 
-pub fn spawn_drc(path: PathBuf, board: Board, waker: Option<Waker>) -> CheckRun {
-    spawn("kelvin-drc", waker, move || Ok((run_drc(&path, board)?, Vec::new())))
+pub fn spawn_drc(path: PathBuf, board: Board, project: Option<ProjectFile>, waker: Option<Waker>) -> CheckRun {
+    spawn("kelvin-drc", waker, move || Ok((run_drc(&path, board, project)?, Vec::new())))
 }
 
 /// One violation of a JSON report as `kicad-cli` writes it: its message and items.
@@ -170,10 +172,11 @@ fn run_erc(loaded: &LoadedSchematic) -> Result<(Vec<Violation>, Vec<ScreenMarker
     Ok((violations, shown))
 }
 
-/// `DIALOG_DRC` after `DRC_TOOL::RunTests`, with the options of `kicad-cli pcb drc`: the violations, which have
-/// markers, then the unconnected items, errors first.
-fn run_drc(path: &Path, board: Board) -> Result<Vec<Violation>, String> {
-    let mut drc = DrcBoard::new(path, board);
+/// `DIALOG_DRC` after `DRC_TOOL::RunTests` on the board in memory with the project settings in memory, with the
+/// options of `kicad-cli pcb drc`: the violations, which have markers, then the unconnected items, errors first.
+fn run_drc(path: &Path, mut board: Board, project: Option<ProjectFile>) -> Result<Vec<Violation>, String> {
+    text_vars::set_project(&mut board, path);
+    let mut drc = DrcBoard::new(path, board, project);
     drc.rebuild_connectivity();
     let expr = drc.expr_board();
     let engine = drc.engine(&expr);

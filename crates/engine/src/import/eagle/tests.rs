@@ -26,7 +26,7 @@ fn test_data(relative: &str) -> PathBuf {
 /// Loads a private copy, so that a rules file the import writes stays out of the reference tree.
 fn load_copy(relative: &str, work: &str) -> (Board, PathBuf) {
     let source = test_data(relative);
-    let dir = std::env::temp_dir().join(format!("kelvin-eagle-{work}"));
+    let dir = std::env::temp_dir().join(format!("kelvin-eagle-{work}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let copy = dir.join(source.file_name().unwrap());

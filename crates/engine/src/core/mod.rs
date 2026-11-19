@@ -311,15 +311,15 @@ impl Engine {
     /// An engine with no project and no document, for the queries that need none, such as the calculators.
     pub fn empty() -> Engine {
         Engine {
-            design: Design::new(PathBuf::new(), None, None),
+            design: Design::new(PathBuf::new(), None, None, no_libraries()),
             project: None,
+            route: route_steps::RouteSession::default(),
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
             modified: BTreeSet::new(),
             project_modified: false,
             load_errors: Vec::new(),
-            libraries: OnceLock::new(),
         }
     }
 
@@ -639,19 +639,24 @@ impl Engine {
 fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> {
     let bytes = std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?;
     let sheet = DrawingSheet::parse(&String::from_utf8_lossy(&bytes)).map_err(|error| OpenError::DrawingSheet { path: path.clone(), message: error.to_string() })?;
-    let mut design = Design::new(dir, None, None);
+    let mut design = Design::new(dir, None, None, no_libraries());
     design.drawing_sheet_doc = Some(design::DsDocument { path, state: design::DsState::new(sheet) });
     Ok(Engine {
         design,
         project: None,
+        route: route_steps::RouteSession::default(),
         undo: Vec::new(),
         redo: Vec::new(),
         revision: 0,
         modified: BTreeSet::new(),
         project_modified: false,
         load_errors: Vec::new(),
-        libraries: OnceLock::new(),
     })
+}
+
+/// A library manager that reads no table, for an engine that opens no schematic and no board.
+fn no_libraries() -> LibraryManager {
+    LibraryManager::new(crate::project::env_vars::Environment::from_process(), None, None, None)
 }
 
 /// `EESCHEMA_HELPERS::LoadSchematic`: the top-level sheets with KiCad's post-load fix-ups (symbol and sheet

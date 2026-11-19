@@ -92,3 +92,37 @@ Decisions:
 - One engine path. `EvalRules` gets KiCad's reporter path (a list of HTML lines, as `REPORTER::Report` receives them) and the inspection tool's reports are engine queries, so the app and the agent API show the same text. The app turns the small HTML subset (`h7`, `ul`, `li`, `i`, `b`, `a`, `&nbsp;`) into structured rows; it keeps no HTML.
 - Units: the engine's own messages use millimetres, as `DRC_ENGINE` (`UNITS_PROVIDER( pcbIUScale, EDA_UNITS::MM )`); the tool's lines use the frame's units, which a query parameter sets.
 - Delivery order: (a) engine reporter path of `EvalRules`, `EvalZoneConnection` and `ProcessAssertions`; (b) the three inspection reports as queries; (c) the panel: Inspect violation in the marker menu and the detail, Inspect actions on the selection; (d) `FootprintNeedsUpdate` with a reporter for the footprint compare, and its panel page; (e) the symbol compare. Each step is committed when it compiles.
+
+### Slice 3: done (2026-11-19)
+
+Delivered: (a) reporter path of `EvalRules`; (b) `pcb.inspect_clearance`, `pcb.inspect_constraints`, `pcb.inspect_violation`, `pcb.diff_footprint` and `sch.diff_symbol` as engine queries; (c) panel pages for each, `Inspect violation` in the marker menu and the marker detail; (d) `FootprintNeedsUpdate` with a reporter (`footprint_diff.rs`), shared with the DRC parity test, so the report and the DRC verdict always agree (tested); (e) the symbol compare with the ERC flag set (`diff_report.rs`).
+
+Snapshots judged (`D:/kelvin/snaps/checks/`): round 1 `s3-*`, round 2 `s3b-*`, round 3 `s3c-inspect-clearance-1x`, `s3c-inspect-diff-1x`, `s3c-inspect-symbol-1x`, `s3c-inspect-empty-1x`, `s3c-inspect-violation-1x` and `-2x` (RoyalBlue54L-Feather, 305 markers, the hardest list), plus `s3b-menu-1x`, `s3b-inspect-constraints-1x`.
+
+Faults found by looking, and corrected:
+
+| Priority | Class | Finding | Result |
+| --- | --- | --- | --- |
+| P1 | Quality defect | The marker menu covered the row it acts on (orchestrator, 21:00) | Fixed: the menu opens beside the row; the row keeps its selected state (`s3b-menu-1x`) |
+| P1 | Quality defect | With a long list the report opened below the window edge; the last lines and the Close button were out of reach | Fixed: the panel shrinks to the window, the part below the list scrolls, the report sits above the marker detail (`s3c-inspect-violation-1x`) |
+| P1 | Quality defect | A board report opened in the ERC tab | Fixed: `show_inspection` selects the checker of the report |
+| P2 | Quality defect | A long identifier (`CP_Axial_L18.0mm_...`) was clipped | Fixed: zero-width break after `_` |
+| P2 | Quality defect | The marker detail offered `Clearance Resolution` for a thermal-relief marker; the press showed a toast with no report | Fixed: the entry is hidden for `starved_thermal`. KiCad's `InspectDRCErrorMenuText` offers it, but its `InspectDRCError` has no case for it and returns without a report |
+| P3 | Finish | Message start with three full stops (orchestrator, 21:00) | The code already used the ellipsis character; the three dots in the picture were the font glyph |
+
+design-slop audit (audit mode) of the `s3c` files: one surface, one accent, no cards inside cards, no gradients, no icons as decoration, bullets are small squares, heading weight carries the hierarchy, no copy tics. No finding above P3. Kept: the report area shows about 230 points on a 900 point window when a marker detail and a 300-marker list are open together; the area scrolls and Close stays at its top.
+
+Keyboard: the actions are in the keymap (`pcbnew.InspectionTool.inspectClearance`, `inspectConstraints`, `diffFootprint`, `eeschema.InspectionTool.diffSymbol`) and in the palette; the marker menu opens with the Menu key at the row; Close, tabs and buttons are focusable.
+
+Decisions and differences from KiCad (all recorded, none hidden):
+
+- KiCad's two-item clearance report uses an interactive picker; Kelvin takes the current selection ("Select two items, then run Clearance Resolution" toast, KiCad wording) and runs.
+- `Fix violation` (`ID_FIX_VIOLATION`) is not ported; it belongs to the router lane's command set.
+- Pin, field and group order follows the order of the file; KiCad iterates pointer-ordered sets, so the order of equal-rank lines can differ.
+- The `$CONFIG` link of the library messages shows a toast: no library manager exists in this build.
+- The Visual tab of the footprint compare and of the symbol compare is not ported.
+- The ERC bus-syntax-help entry is not ported.
+- The symbol compare reads the project `sym-lib-table` only; global tables are not read, as in the kicad-cli ERC port.
+- `footprint_diff` returns no answer on an orientation failure; the report then prints no "No relevant differences" line, as KiCad.
+
+Gate numbers (release, `-j 4`): app 124 passed, 0 failed; engine 1,421 passed, 0 failed, 2 ignored; cli and xtask suites all pass (no failure in `checks-enginetest.log`); `cargo xtask comments`: 0 forbidden; DRC oracle gate unchanged at 301 equal; reference tree `git status --short --ignored`: empty.

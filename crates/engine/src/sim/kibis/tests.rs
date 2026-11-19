@@ -507,7 +507,7 @@ fn rectangular_driver_two_waveform_pairs_no_spurious_warning() {
     let param = KibisParameter { waveform: Some(waveform), ..KibisParameter::default() };
     let cache_dir = std::env::temp_dir().join(format!("kelvin-kibis-{}", std::process::id()));
     std::fs::create_dir_all(&cache_dir).expect("a temporary directory");
-    let cache_dir_text = format!("{}/", cache_dir.to_string_lossy().replace('\', "/"));
+    let cache_dir_text = format!("{}/", cache_dir.to_string_lossy().replace('\\', "/"));
     let mut result = String::new();
     let mut wave_reporter = Reporter::default();
     let _ = pin.write_spice_driver(&mut result, "DRIVER", model, &param, &cache_dir_text, &mut reporter, &mut wave_reporter);

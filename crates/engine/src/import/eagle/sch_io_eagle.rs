@@ -743,7 +743,7 @@ fn pin_physical_position(symbol: &Symbol, pin: &Pin) -> V2 {
 const MARKER_SCALING_FACTOR: i32 = 1500;
 const MARKER_SHAPE_SIZE: i64 = 13;
 
-fn page_size_iu(screen: &Screen) -> V2 {
+pub(crate) fn page_size_iu(screen: &Screen) -> V2 {
     let (width, height) = page_size_mils(screen);
     V2::new((width * IU_PER_MILS) as i32, (height * IU_PER_MILS) as i32)
 }
@@ -756,7 +756,7 @@ fn page_size_mils(screen: &Screen) -> (f64, f64) {
     }
 }
 
-fn set_page_size_mils(screen: &mut Screen, width: Option<i32>, height: Option<i32>) {
+pub(crate) fn set_page_size_mils(screen: &mut Screen, width: Option<i32>, height: Option<i32>) {
     let (mut width_mils, mut height_mils) = page_size_mils(screen);
     let mut user = screen.page.kind == PageType::User;
     if let Some(width) = width.map(f64::from).filter(|&w| w != width_mils) {
@@ -775,7 +775,7 @@ fn set_page_size_mils(screen: &mut Screen, width: Option<i32>, height: Option<i3
     }
 }
 
-fn iu_to_mils(iu: i32) -> i32 {
+pub(crate) fn iu_to_mils(iu: i32) -> i32 {
     let mils = f64::from(iu) / IU_PER_MILS;
     (if mils < 0.0 { mils - 0.5 } else { mils + 0.5 }) as i32
 }

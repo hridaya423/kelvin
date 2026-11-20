@@ -1,6 +1,6 @@
 # Printing: engine side
 
-Lane: output. Written 2026-11-20 before any code. Status: plan only.
+Lane: output. Written 2026-11-20 before any code. Status: engine plans written (`crates/engine/src/print/`), unit tests pin the rules; the picture check is not done.
 
 ## Scope
 
@@ -64,4 +64,11 @@ KiCad's print path needs a GUI, so `kicad-cli` has no oracle for it. Two checks 
 
 ## Log
 
-(empty)
+### 2026-11-20 10:30: engine plans
+
+- `print/mod.rs`: `PrintoutSettings` (load and save through `AppSettingsParams`: `printing.monochrome`, `title_block`, `scale`), `ScaleChoice` (fit is 0, one is 1, custom clamps to 0.01 through 100), `fit_scale`.
+- `print/board.rs`: `PcbnewPrintoutSettings` (layer set, mirror, drill marks, pagination, edge cuts on all pages, as item checkboxes; `set_layer_set_from_list` returns the page count as `setLayerSetFromList` does), `print_page` and `board_print_plan`. One page per layer takes the layer from `UIOrder()`; Edge.Cuts joins every page when the option is on; the title is the layer name for one layer and "Multiple Layers" otherwise. The fit scale is computed on the first page and kept for the later pages, as KiCad writes it back into its settings. The fit box is the sheet with a title block and `compute_bounding_box(false, false)` without; an empty box gives scale 1. The small drill mark is 0.35 mm (`SmallDrillMarkSize` of the advanced configuration). Hole walls draw for full marks in colour mode only.
+- `print/sch.rs`: `sch_print_plan` lists the sheets through `sort_by_page_numbers`, one page per sheet, always fit scale on the sheet size from the screen's page settings, the drawing sheet flag from `title_block`, the page number and first-page flag of the sheet. The paper size in IU truncates to whole mils before the conversion, as the `int` parameter of `SCH_PRINTOUT::milsToIU` does.
+- Not done: the colour theme application (`use_theme` is passed on as a theme name), the item-visibility list for `as item checkboxes` (the plan carries the flag; the renderer reads the board's own visibility), the picture check, and the app side (`page_to_scene`).
+- Tests: `cargo test -p kelvin-engine print::` (12 tests).
+

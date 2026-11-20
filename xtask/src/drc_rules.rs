@@ -91,11 +91,11 @@ fn oracle(fixture: &Fixture, oracle_dir: &Path, work: &Path) -> Result<Value, St
             let _ = fs::remove_dir_all(work);
             return Err("kicad-cli wrote no report".to_string());
         }
-        super::publish(&produced, &report);
+        super::publish_copy(&produced, &report);
         let _ = fs::remove_dir_all(work);
         let marker = work.with_file_name(format!("{}.fixture", fixture.name));
         fs::write(&marker, &inputs).expect("store the fixture text");
-        super::publish(&marker, &made_from);
+        super::publish_copy(&marker, &made_from);
         let _ = fs::remove_file(&marker);
     }
     serde_json::from_str(&fs::read_to_string(&report).expect("read the stored report")).map_err(|e| e.to_string())

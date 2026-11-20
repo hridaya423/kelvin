@@ -179,3 +179,27 @@ fn a_toast_title_that_is_too_long_ends_in_an_ellipsis_and_keeps_undo_and_its_key
     assert!(undo.rect[0] + undo.rect[2] <= toast.rect[0] + toast.rect[2] + 0.5, "the Undo row ends at {} but the toast at {}", undo.rect[0] + undo.rect[2], toast.rect[0] + toast.rect[2]);
     assert!(undo.visible[2] >= undo.rect[2] - 0.5, "the Undo row shows {} of {} points", undo.visible[2], undo.rect[2]);
 }
+
+#[test]
+fn a_dialog_taller_than_the_window_scrolls_its_fields_and_keeps_the_report_above_the_footer() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut rt = runtime(WIDTH, 900.0);
+    let scene = super::SCENES.iter().find(|(name, _)| *name == "cleanup-tracks").expect("the scene exists").1;
+    rt.update(|s: &mut State, _| {
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.manager.shown = false;
+        scene(s);
+    });
+    for _ in 0..90 {
+        rt.frame(1.0 / 60.0);
+    }
+    let [_, report_y, _, report_h] = rect_of(&rt, "arg-messages");
+    let [_, apply_y, _, apply_h] = rect_of(&rt, "dialog-apply");
+    let [_, card_y, _, card_h] = rect_of(&rt, "arg-form");
+    assert!(report_y + report_h <= apply_y + 0.5, "the report ends at {} and the footer starts at {apply_y}", report_y + report_h);
+    assert!(apply_y + apply_h <= card_y + card_h + 0.5, "the footer ends at {} and the dialog at {}", apply_y + apply_h, card_y + card_h);
+    assert!(card_y + card_h <= 900.0 - space::STATUS_H + 0.5, "the dialog ends at {}", card_y + card_h);
+}

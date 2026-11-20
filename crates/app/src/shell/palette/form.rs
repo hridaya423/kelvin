@@ -906,7 +906,7 @@ fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
         }
         fields = fields.child(dialog_row(form, i, control.help, control.beside, c));
     }
-    fields
+    if dialog.report.is_empty() { fields } else { fields.shrink().min_h(0.0) }
 }
 
 fn footer(form: &Form, c: &Colors) -> El {

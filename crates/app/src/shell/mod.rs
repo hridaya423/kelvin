@@ -1840,6 +1840,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::SchShowErcWarnings);
         s.run(Action::RunErc);
     }),
+    ("sheet-sim-marked", |s| s.set_view(View::Schematic)),
+    ("sheet-sim-unmarked", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::SchMarkSimExclusions);
+    }),
     ("sheet-hidden", |s| {
         s.set_view(View::Schematic);
         s.run(Action::SchShowHiddenPins);

@@ -114,6 +114,11 @@ impl State {
         t.export.opened_with = Some(t.export_view());
     }
 
+    pub(super) fn fields_table_load_format_presets(&mut self) {
+        let saved = self.engine.as_ref().and_then(|engine| engine.query("setup", &json!({ "page": "bom_presets" })).ok()).unwrap_or_default();
+        table(self).export.presets = listed(&saved);
+    }
+
     pub fn fields_table_tab(&mut self, tab: Tab) {
         let t = table(self);
         t.cell = None;
@@ -190,9 +195,8 @@ impl State {
         let result = self.engine_apply(Call { command: "bom_presets.set".into(), args: json!({ "bom_fmt_presets": list }) });
         match result {
             Ok(_) => {
-                let saved = self.engine.as_ref().and_then(|engine| engine.query("setup", &json!({ "page": "bom_presets" })).ok()).unwrap_or_default();
+                self.fields_table_load_format_presets();
                 let t = table(self);
-                t.export.presets = listed(&saved);
                 t.export.naming = None;
                 t.export.preset_error = None;
                 t.say(done, true);

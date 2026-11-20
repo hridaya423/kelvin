@@ -405,15 +405,15 @@ fn the_export_tab_previews_the_text_of_its_format_writes_it_and_opens_with_the_f
     let names = |s: &mut State| table(s).export.presets.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&mut s), ["CSV", "Semicolons", "TSV"], "the built-in format presets");
     let header = |s: &mut State| table(s).export.preview.lines().next().unwrap_or_default().to_owned();
-    assert!(header(&mut s).starts_with("\"Reference\",\"Qty\""), "the preview opens as CSV: {}", header(&mut s));
+    assert!(header(&mut s).starts_with("\"Reference\",\"Value\""), "the preview opens as CSV: {}", header(&mut s));
     assert!(table(&mut s).export.preview.lines().count() > 10, "one line for each row of the table, and the header");
 
     s.fields_table_apply_format("TSV");
-    assert!(header(&mut s).starts_with("Reference\tQty"), "{}", header(&mut s));
+    assert!(header(&mut s).starts_with("Reference\tValue"), "{}", header(&mut s));
     assert_eq!(table(&mut s).export.field.text, "\\t", "a tab shows as \\t in the delimiter");
     table(&mut s).export.field = rune::TextEdit::new(";");
     s.fields_table_preview();
-    assert!(header(&mut s).starts_with("Reference;Qty"), "{}", header(&mut s));
+    assert!(header(&mut s).starts_with("Reference;Value"), "{}", header(&mut s));
     assert_eq!(table(&mut s).export.current_preset(), None, "a delimiter that no preset has leaves a custom format");
 
     table(&mut s).export.naming = Some(rune::TextEdit::new("CSV"));

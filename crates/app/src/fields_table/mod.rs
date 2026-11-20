@@ -547,6 +547,7 @@ impl State {
                     t.columns.retain(|c| !c.user_field() || names.contains(&c.name.as_str()));
                 }
                 self.fields_table_load_presets();
+                self.fields_table_load_format_presets();
                 self.fields_table_load();
             }
             Err(reason) => t.refuse(format!("{} {reason}", if redo { "Nothing to redo." } else { "Nothing to undo." })),

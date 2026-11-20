@@ -175,9 +175,6 @@ impl Pcb {
         }
     }
 
-    pub fn ratsnest_lines(&self) -> usize {
-        self.ratsnest_shapes.len()
-    }
 
     fn with(&mut self, scene: &mut Scene, change: impl FnOnce(&mut BoardScene, &Inputs)) {
         std::mem::swap(scene, &mut self.builder.scene);

@@ -19,6 +19,14 @@ use crate::shell::palette::form::{self, Form};
 
 pub type Values = Map<String, Value>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Picker {
+    None,
+    Layer(&'static str),
+    Copper(&'static str),
+    Font(&'static str),
+}
+
 pub struct Control {
     pub def: ArgDef,
     pub label: &'static str,
@@ -26,11 +34,12 @@ pub struct Control {
     pub help: &'static str,
     pub choices: &'static [&'static str],
     pub beside: Option<(usize, &'static str)>,
+    pub picker: Picker,
 }
 
 impl Control {
     pub const fn new(def: ArgDef, label: &'static str, section: &'static str) -> Control {
-        Control { def, label, section, help: "", choices: &[], beside: None }
+        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None }
     }
 
     pub const fn help(self, help: &'static str) -> Control {
@@ -39,6 +48,10 @@ impl Control {
 
     pub const fn choices(self, choices: &'static [&'static str]) -> Control {
         Control { choices, ..self }
+    }
+
+    pub const fn picker(self, picker: Picker) -> Control {
+        Control { picker, ..self }
     }
 
     pub const fn beside(self, choice: usize, input: &'static str) -> Control {
@@ -53,6 +66,7 @@ pub struct Button {
 
 pub struct Dialog {
     pub report: &'static str,
+    pub idle: &'static str,
     pub title: &'static str,
     pub command: &'static str,
     pub controls: &'static [Control],
@@ -124,7 +138,7 @@ pub fn remember(s: &mut State) {
     (dialog.closed)(s, &values);
 }
 
-fn session_only() -> bool {
+pub fn session_only() -> bool {
     rune::is_headless() || cfg!(test)
 }
 

@@ -234,6 +234,36 @@ passed; plot-2 slice, head `bf000b86`.
 
 Newest first.
 
+### 2026-11-20 15:00: tag `ok/output` set, printing colour theme (model `claude-sonnet-5-5`)
+
+Head: the commit that `ok/output` names, after `git merge dev-next` (clean). On this head: `cargo check -j 4 --all-targets -p kelvin-engine -p kelvin-cli -p xtask` passes without a warning, the tests of the three crates pass (1,766 passed, 0 failed), `cargo xtask comments` reports 0 forbidden in 0 files. Slice: the board printout carries the colour theme chosen in the dialog (16 print tests). The engine side of printing is complete; the picture check and `page_to_scene` need a render hook and belong to the app lane.
+
+### 2026-11-20 14:10: tag `ok/output` set, printing item visibility (model `claude-sonnet-5-5`)
+
+Head: the commit that `ok/output` names, after `git merge dev-next` (clean). On this head: `cargo check -j 4 --all-targets -p kelvin-engine -p kelvin-cli -p xtask` passes without a warning of ours, the tests of the three crates pass (1,764 passed, 0 failed), `cargo xtask comments` reports 0 forbidden in 0 files. Slice: `BoardVisibility` holds the project's visible render items; each board print page lists the items it draws (15 print tests). Open in printing: colour theme, picture check, app side.
+
+### 2026-11-20 13:00: tag `ok/output` set, dashed shapes and tables (model `claude-sonnet-5-5`)
+
+Head: the commit that `ok/output` names, after `git merge dev-next` (clean). On this head: `cargo check -j 4 --all-targets -p kelvin-engine -p kelvin-cli -p xtask` passes with no warning of ours (the unused `U3dMesh` field is removed), the tests of the three crates pass (1,636 engine tests), `cargo xtask comments` reports 0 forbidden in 0 files. Gates: `model3d-compare glb-fixture`, `step-fixture` and `brep-fixture` 1 of 1 each; jobset `export-3d` 74 of 80 equal, 4 equal apart from the violation order, 2 different (OpenCASCADE message in the standard output). Ledger: nine 3D export rows in `docs/parity/01-cli.md` are `done` with their gate numbers.
+
+### 2026-11-20 11:15: tag `ok/output` set, 3D export and printing engine (model `claude-sonnet-5-5`)
+
+Head: the commit that `ok/output` names (`git rev-parse ok/output`), after `git merge dev-next` (clean). On this head: `cargo check -j 4 --all-targets -p kelvin-engine -p kelvin-cli -p xtask` passes; `cargo test --release -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` passes (1,753 tests, 0 failed); `cargo xtask comments`: 0 forbidden.
+
+Gate numbers (`cargo xtask model3d-compare <case>`, ten corpus boards, three for `-models`): glb, stl, ply, step, stpz, u3d, 3dpdf, brep, xao 10 of 10; step-layers, u3d-layers, brep-layers, xao-layers, xao-pads 10 of 10; step-models-board 3 of 3; step-models, u3d-models, 3dpdf-models, brep-models 2 of 3 (`kit-dev-coldfire-xilinx_5213`: the engine's STEP loader fault for STEP and BREP, open-shell model volumes for U3D). Detail in `docs/progress/3d-export.md`. Printing: `crates/engine/src/print/` with 12 unit tests (`docs/progress/printing.md`).
+
+### Orchestrator task of 2026-11-20 03:00: A1, A2, A3 (model `claude-sonnet-5-5`), in work
+
+This lane agent runs on `claude-sonnet-5-5`.
+
+- **A1, `pcb-scene-compare api_kitchen_sink` F.Fab 0.9612 and Edge.Cuts 0.9477.** Cause: one-pixel raster snapping of hairlines. Every differing pixel lies within 1 px of ink of the other picture, and the ink totals differ by 0.3 % (F.Fab) and 2.4 % (Edge.Cuts). KiCad's SVG and `pcb_snap` place the same hairline on a different pixel row, so the IoU of two thin lines falls although the geometry is equal. The gate now also passes a layer whose pixels match within 1 px at 0.999 or more (`MIN_MATCH` in `xtask/src/pcb_scene.rs`).
+- **A3, kelvin binary of the same build.** `cli-jobs-compare` takes the `kelvin` binary from the directory of the running `xtask` binary (`env::current_exe`). It fails when that binary is missing, or when `libkelvin_cli.rlib` of the same directory is newer than the binary. The literal rule "older than the xtask binary" does not work: cargo links `xtask` after `kelvin`, so `kelvin` is nearly always older by a second, also when it is current. The library file is what `kelvin` links, so its time is the right reference.
+- **A2, rule-area flags of the BOM.** `SCH_ITEM::ResolveDNP`, `ResolveExcludedFromBOM`, `ResolveExcludedFromBoard` are ported (`sch/netlist/mod.rs`) and used by the netlist XML and by the BOM rows (`jobs/bom_model.rs`). Fixture `xtask/fixtures/cli-jobs/rule-area` (R1, R2, R3 each inside one rule area, R4 outside); `cli-jobs-compare rule-area` takes it as an input.
+- **A2, DXF sketch mode.** `--use-contours` is ported in `plot/dxf.rs` (`set_sketch`, the sketch branches of segment, arc, rect, circle, filled circle and poly); `board-plot-compare` and `cli-jobs-compare` got a `contours` case.
+- **A2, hatching.** `pcb/shape_hatch.rs` ports `EDA_SHAPE::UpdateHatching` with `PCB_SHAPE::getHatchingKnockouts`; the plot calls it from three places (the layer polygon, the footprint shapes and `plot_shape`, whose hatched-fill tail was missing). Fixture `xtask/fixtures/board-plot/hatch`; `board-plot-compare` lists every directory of `xtask/fixtures/board-plot` as a board named `fixture-<name>`.
+- **A2, hatching gate (release `xtask`, run alone, 2026-11-20).** `board-plot-compare fixture-hatch` (line, cross and reverse hatch on silk, fab and mask; a footprint with a hatched shape; text and a line as knockouts): svg-multi 18 of 18 files equal, svg-single-bw 1 of 1, ps-multi 8 of 8, dxf-multi 8 of 8, dxf-contours 8 of 8, pdf-separate 8 of 8, pdf-multipage 1 of 1, gerbers (x2 and no-x2) 18 of 19 equal. The one different file was `hatch-job.gbrjob`: the fixture had no `(setup)` block, KiCad then keeps an empty stackup and omits the layer thicknesses, which Kelvin built from the default. A KiCad-written board always has a `(setup)` block; the fixture got one and the job file is equal (only the version line differs, as in every gate). Kelvin's behaviour for a board without any `(setup)` block is unchecked: no corpus file or KiCad-written file reaches it.
+- **A2, PS image mask: not reachable from a file.** `PS_PLOTTER::PlotImage` (`common/plotters/PS_plotter.cpp` 665 to 668) skips a pixel equal to the mask colour of the `wxImage`. KiCad stores every board and schematic image as PNG data, and the loader of that data (Kelvin: `tRNS` chunk to alpha) gives the image an alpha channel, not a mask colour. No file we can write reaches the mask branch, so there is no fixture, and Kelvin's `PlotImage` has no mask branch to port. Not tested against `kicad-cli`: if wxWidgets gives a mask colour for a PNG with one transparent colour, this is an open gap.
+
 ### Merged dev-next twice, 2026-11-20 03:40
 
 `dev-next` merged at the start of the slice (no conflict) and again at `472c7dab` (the settings guard of lane shell `project::protect_user_settings`, and `c3bd6b22` of this lane; no conflict). `cargo test --release -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on both merge heads: 1,570 passed, 0 failed. `cargo xtask comments`: 0 forbidden. `ok/output` is on the head of the second merge. The lane runs no `kelvin-app` test and no `--snap`.

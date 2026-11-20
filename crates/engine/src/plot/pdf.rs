@@ -99,6 +99,8 @@ pub struct PdfPlotter {
     pub(super) total_outline_nodes: i32,
     pub(super) stroke_fonts: PdfStrokeFontManager,
     pub(super) outline_fonts: PdfOutlineFontManager,
+    pub export_3d_mode: bool,
+    pub(super) model_3d_handle: i32,
 }
 
 pub fn encode_double(value: f64) -> String {
@@ -223,6 +225,8 @@ impl PdfPlotter {
             total_outline_nodes: 0,
             stroke_fonts: PdfStrokeFontManager::default(),
             outline_fonts: PdfOutlineFontManager::default(),
+            export_3d_mode: false,
+            model_3d_handle: -1,
         }
     }
 

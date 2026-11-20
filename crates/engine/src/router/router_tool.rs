@@ -54,6 +54,7 @@ pub enum LayerEvent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToolStatus {
     pub routing: bool,
+    pub corner_mode: CornerMode,
     pub active_layer: PcbLayerId,
     pub start: V2,
     pub end: V2,
@@ -152,7 +153,7 @@ impl RouterTool {
                 Some(placer) if routing => (placer.current_start(), placer.current_end()),
                 _ => (state.start_snap, state.end_snap),
             };
-            ToolStatus { routing, active_layer: state.active_layer, start, end }
+            ToolStatus { routing, corner_mode: router.settings().get_corner_mode(), active_layer: state.active_layer, start, end }
         })
     }
 

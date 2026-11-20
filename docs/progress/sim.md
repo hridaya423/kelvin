@@ -217,3 +217,24 @@ Open until the slice that owns them reports; the GUI rows stay open for the app 
 | Add Tuned Value | done (headless) | `--tune`, `--multi-run`, `sim.update_tuner_value` |
 | Simulator, Mark sim exclusions, Show OP voltages and currents, Stop Simulation, Probe, PNG, clipboard, to schematic, side panel, console panel, legend, dotted, dark mode | open | GUI (app stream) |
 | Dialogs: Ibis parser, Simulation Analysis, Format, Simulation Model Editor, User-defined Signals, Simulator preferences, Simulator frame, Tuner slider | open | GUI (app stream); their data paths are listed above |
+
+## Simulator window (app)
+
+Done on `t3/schematic-lane-implementation`: the window with the command field, Run Simulation, the signal list, the plot (`plot.rs`: nice ticks, log frequency axis, dB and degrees, two y axes), and the Console, Netlist and Operating point tabs. `sim.run` takes a `signals` list and returns the `traces`. A run without chosen signals plots the first two voltages. The run blocks the UI thread. Open: analysis tabs and the workbook, cursors, measurements, user signals, Probe and Tune tools, exports, legend, dotted secondary, dark mode, side panel and console toggles, the dialogs, the power axis, a worker thread.
+
+## How the application finds ngspice
+
+`Ngspice::locate_with` (query `sim.ngspice`, argument `ngspice` of `sim.run`) tries, in this order: the path that the user names in the Simulator window (saved in `ngspice_path.txt` in the user settings directory; not saved in tests and headless runs), the `KELVIN_NGSPICE` variable, the folders `ngspice/bin` and `ngspice` and the folder of the executable, then the `PATH`. If none holds a file, the window shows "The simulator program is missing" with a field for the path.
+
+Open item for the final report: a release build must ship ngspice. The plan is to put the ngspice-46 console build (BSD licence) in an `ngspice` folder beside the executable, so that the user needs no setting. The installer layout is not made yet. Until then a user without ngspice names its path in the window.
+
+## Plan: the simulator beside the schematic (probe and tune tools)
+
+KiCad's simulator is a separate frame that leaves the schematic editor usable. Probe adds a signal when the user clicks a wire or a pin in the schematic. Tune changes a component value from a slider and re-runs. Both need a live schematic, so a modal window cannot hold them.
+
+Plan, in this order:
+1. The window becomes a dock. In the schematic view it takes the right column (the place of the Checks panel) at a width of 480 to 640 px, with the same parts in a compact layout: command, plot, signal list, console tabs. The existing full-size layout stays as the "Expand" state, a floating window without the scrim, so that the plot gets room.
+2. Probe is a sheet tool (`Active::Probe`, key Shift+P, `eeschema.Simulation.probe`): the pointer shows the probe cursor; a click on a wire, a pin or a label resolves the net name with the engine (`sim.signals` names the voltages and currents) and calls `simulator_toggle`; a click on a symbol pin adds its current. The tool stays active until Esc, as in KiCad.
+3. Tune is a sheet tool (`eeschema.Simulation.tune`): a click on a resistor, capacitor or inductor opens a tuner row in the dock (slider, min, max, value) that calls `sim.update_tuner_value` and re-runs; the schematic shows the tuned value.
+4. The run moves to a worker thread (`Stop Simulation` needs it): the state keeps a channel; the dock shows the running state and the Stop button.
+Each step is its own slice with snapshots; this note is the plan that the 10:17 relay asked for before the tools.

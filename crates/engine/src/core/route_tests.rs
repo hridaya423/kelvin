@@ -326,3 +326,14 @@ fn the_layer_pair_is_checked_and_read_back() {
     let cycled = step(&mut engine, "route.cycle_layer_pair", json!({}));
     assert_eq!(cycled.note, None, "a board without presets has nothing to cycle to");
 }
+
+#[test]
+fn a_step_reports_the_corner_mode_of_the_router() {
+    let mut engine = board("route-corner-report", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    let started = step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    assert_eq!(started.corner_mode, "mitered_45");
+    let changed = step(&mut engine, "route.corner_mode", json!({ "mode": "rounded_90" }));
+    assert_eq!(changed.corner_mode, "rounded_90");
+    let next = step(&mut engine, "route.corner_mode", json!({ "mode": "next" }));
+    assert_ne!(next.corner_mode, "rounded_90");
+}

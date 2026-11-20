@@ -19,6 +19,32 @@ pub fn grouped(s: &mut State) {
     }
 }
 
+pub fn export(s: &mut State) {
+    open_on_sheet(s);
+    if s.fields_table.is_some() {
+        s.fields_table_tab(super::Tab::Export);
+    }
+}
+
+pub fn export_tsv(s: &mut State) {
+    export(s);
+    if s.fields_table.is_some() {
+        s.fields_table_apply_format("TSV");
+    }
+}
+
+pub fn export_naming(s: &mut State) {
+    export(s);
+    if s.fields_table.is_none() {
+        return;
+    }
+    table(s).export.field = TextEdit::new(";");
+    s.fields_table_preview();
+    s.fields_table_format_begin();
+    table(s).export.naming = Some(TextEdit::new("CSV"));
+    s.fields_table_format_save();
+}
+
 pub fn preset_naming(s: &mut State) {
     open_on_sheet(s);
     if s.fields_table.is_none() {

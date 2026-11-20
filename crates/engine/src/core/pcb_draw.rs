@@ -15,7 +15,7 @@ use crate::settings::params::{ParamScaled, Spec};
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
+use super::design::{Design, DocId, Item};
 use super::pcb_item::BoardItem;
 use super::pcb_property::layer_by_name;
 use super::pcb_transform::normalize_item;
@@ -173,7 +173,11 @@ pub fn line_thickness(project: Option<&Project>, layer: PcbLayerId) -> i32 {
 }
 
 pub(super) fn drawing_layer(commit: &Commit, args: &Args) -> Result<PcbLayerId, CommandError> {
-    let board = commit.design().pcb();
+    drawing_layer_of(commit.design(), args)
+}
+
+pub(super) fn drawing_layer_of(design: &Design, args: &Args) -> Result<PcbLayerId, CommandError> {
+    let board = design.pcb();
     let name = args.text("layer");
     layer_by_name(board, name)
         .filter(|&layer| board.enabled_layers.contains(layer))

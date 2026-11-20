@@ -118,6 +118,12 @@ pub struct NetEntry {
     pub class: String,
 }
 
+impl NetEntry {
+    pub fn label(&self) -> String {
+        kelvin_engine::sch::common::unescape_string(&self.name)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct SymbolRef {
     pub id: Kiid,

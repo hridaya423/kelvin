@@ -54,6 +54,9 @@ Gate numbers on the lane head `93025a97`, all `cargo xtask import-compare <forma
 
 ## For the orchestrator
 
+- Shared-type changes of slice 8, for the lanes that touch them: `LibSymbol` has two new fields, `source_lib_id` and `sub_library_name` (set in `LibSymbol::new`); `SymbolInfo` has `sub_library` (omitted from JSON when empty); `SymbolLibrary::load(row, loader)` takes a loader closure (the manager passes one that resolves a symbol through itself); `LibId::fix_illegal_chars` is new; `make_regular_polygon_points` rotates the integer vector as KiCad does. `sym upgrade` refuses `Database` and `HTTP` libraries ("Unable to convert library"), as `SCH_IO_MGR::ConvertLibrary` does.
+- New dependencies of `kelvin-engine`: `rusqlite` 0.43 (`bundled`, `column_decltype`; it builds SQLite from C, so the first build is slower) and `native-tls` 0.2 (SChannel on Windows).
+
 - Test failure on the `dev-next` merge `HEAD` of this lane (merge of `dev-next` at `1e909a67`): `core::pcb_tests::a_group_position_is_the_box_centre_and_setting_it_moves_every_member` (`pcb_tests.rs:958`, `unwrap` on `None`: the group has no "Position X" entry in `item.properties`). It fails on every run (full run and alone), so it is not a flaky test; the code of this lane does not touch `core/pcb*`. Logs: `D:/kelvin/tmp/test-interchange-3.log`, `D:/kelvin/tmp/test-group-position-1.log`. The tag `ok/interchange` stays on `c08d457c` (before that merge; its tests pass: 1,541 passed, 0 failed, 2 ignored).
 - EasyEDA, for lane shell (2026-11-20): `project.import` and `project.import_schematic` take `format` `easyeda` (Std `.json` or `.zip`) and `easyedapro` (Pro `.epro` or `.zip` project) and the optional text argument `sch_id`. A Pro project can hold several schematics: without `sch_id` the call is refused with the list of ids and names when there is more than one; `kelvin_engine::import::easyedapro::sch::schematic_choices(path)` returns the `(id, name)` pairs for a chooser (KiCad's `SCH_IO_EASYEDAPRO` asks the user the same way). The Pro import also writes the library `<ShortenLibName>.kicad_sym` with its `sym-lib-table` row; the result field `symbol_library` names it. `guess_schematic_file_type` should answer `easyedapro` for `.epro` files and for `.zip` files that hold `project.json` (`CanReadSchematicFile`).
 - Open dependency, for the owner of the row "Graphics import (DXF, SVG)" (lane pcb-edit, in progress): KiCad's EasyEDA Std and Pro schematic loaders (`Pimage` with an SVG, Pro `OBJ` records) and the Std/Pro symbol libraries draw SVG pictures through the SVG importer (nanosvg, `GRAPHICS_IMPORTER_LIB_SYMBOL`). Kelvin has none, so those pictures are skipped. It is the only difference of the 4 Pro and 2 Std symbol-library cases of `import-compare` (`easyedajlcedapro`: equal 13 of 18, `easyedajlcedastd`: equal 3 of 8). When that importer lands, call it from `easyeda/sch_parser.rs` and `easyedapro/sch_sheet.rs` (the places that skip the picture) and the cases close. Tell me if I should port it here instead.
@@ -91,6 +94,36 @@ Rule 16 check (orchestrator's message of 06:11), on `a998254a`: both direct call
 Two tool descriptions outside this lane lost their line continuations, as two vcs ones did (fixed here in `core/vcs.rs`): `item.set` in `crates/engine/src/core/commands.rs:118` and `item.properties` in `crates/engine/src/core/queries.rs:143` hold runs of 23 spaces inside the text. The MCP server sends them to agents as they are.
 
 ## Reports
+
+Build profile (decision of 2026-11-20, order of 10:00): one profile for everything, `release`. Commands: `cargo check --release -j 4`, `cargo test --release -j 4`, `cargo run -q -j 4 --release -p xtask -- <gate>`, `cargo build --release -j 4 -p kelvin-app`. The `debug` tree of `C:/kelvin-build/target-interchange` is deleted (1.6 GB) and the stale `release/deps` files (older builds of the same crate, 301 files, 1.9 GB) are pruned; drive C went from 40.8 GB to 50 GB free. Prune again after a `Cargo.lock` change and at the start of each slice (rule 15).
+
+Report of 2026-11-20, ipc-api slice 4 (branch `t3/altium-footprint-import`, commit `63b1ea47`):
+
+- Rows set to done in `12-programs.md`: IPC API commands GetTextVariables, SetTextVariables, ExpandTextVariables (project and board documents), GetPluginSettingsPath. Gate: `api-compare` on the whole corpus, 295 boards, responses 47,833, equal 47,833, failures 0 (the 65 earlier text-step failures are gone since `c99e0bb3`). Engine tests 1,619 passed; `cargo xtask comments` 0 forbidden.
+- Shared edits: `Engine::save_project` (the project half of `save`), and the argument `validate` of `text_variables.set` (default true). Details: `ipc-api.md`, "Slice 4".
+- Next: the other unported board handlers (title block, origin, stackup, graphics defaults, selection, layers) and the common GetTextExtents and GetTextAsShapes; then vcs rows.
+
+Report of 2026-11-20, round 25 items and ODBC (branch `t3/altium-footprint-import`):
+
+- Item 1 (two title blocks): KiCad sets an empty drawing sheet after a non-KiCad schematic import (`files-io.cpp:1596` to `1600`). Ported in `core/project_import_sch.rs`; details, source lines and the deviation (file written at the import, not at the next save): `import-misc.md`, "Drawing sheet after a non-KiCad schematic import". Gate `import-project-sch`: two new checks; snapshot judged: one title block.
+- Item 2 (open link): the open one of "Remote" and "Preferences" has a filled chip with ink text (`section_link` in `crates/app/src/vcs/panel.rs`). Judged in `D:/kelvin/snaps/interchange-vcs4/vcs-remote-https-1440x900-1x.png` and `vcs-prefs-1440x900-1x.png`.
+- Item 3 (`import-easyeda sch` count): `import-easyeda.md` holds the numbers and the command.
+- ODBC slice: `database/odbc.rs` binds `odbc32` by hand (Windows). Every driver except `SQLite3`, and every data source name, goes to the manager; `database::` tests 13 passed, 4 of them on the text driver of this machine. Details: `import-misc.md`, "ODBC". New signatures: `DatabaseConnection::new(connection_string, timeout, connect_now)` and `with_dsn(dsn, user, password, timeout, connect_now)`.
+- For the orchestrator: `project.import_schematic` now also writes `empty.kicad_wks` in the project folder; a lane that lists the files of an imported project should expect it.
+
+Report of 2026-11-20, vcs round 4 (sign-in fields and Git preferences; branch `t3/altium-footprint-import`):
+
+- Rows 217 (done), 218 and 219 (partial) of `11-dialogs.md` and 411 to 413 of `14-unassigned.md`. The remote form of the version control panel has the connection type, the HTTPS user name and password or token, the SSH key file and key password; a Preferences section has `git.enableGit`, the update interval (which now drives a fetch), and the commit author. Details, gate numbers and the judged snapshots: `docs/progress/vcs.md`, "Round 4 result". Gates: `cargo xtask vcs` 21 of 21; app tests 155 passed; `cargo xtask comments` 0 forbidden.
+- Shared edits: `crates/app/src/shell/mod.rs` (the scene table and `s.vcs_tick()` in the poll). New engine API for lane shell: `vcs::{git_preferences, set_git_preferences, default_ssh_key, repository_ssh_key, set_repository_login}`; `vcs.remote` has three new arguments.
+- Next: ODBC for drivers other than SQLite3 (plan below in `import-misc.md`), then the Allegro net-class passes and the Altium project import.
+
+Report of 2026-11-20, import-misc slice 8 (Allegro 15 of 15, database and HTTP libraries; branch `t3/altium-footprint-import`):
+
+- Allegro `.brd`: `cargo xtask import-compare allegro` equal 15 of 15. The last board (`CutiePi_V2_3`, a hexagon vertex off by 1 nm) came from `MakeRegularPolygonPoints`: `GetRotated` with a `VECTOR2D` resolves to the `VECTOR2I` overload, which rounds the rotated point before the centre is added. The fix is in `geom/shape_utils.rs` (shared code): Allegro 15 of 15 and Fabmaster 4 of 4 hold. FMA experiment of your 06:05 message: `math.fma` in all four orders gives `-73712585`, not `-73712584`, because the product with `p.x = 0` is exact; no contraction explains it, and `rotate_point_d` is unchanged. Evidence in `import-misc.md`.
+- `FmtVer::Unknown` is already gone from `import/allegro/structs.rs` in this tree.
+- Answer on `import-easyeda sch`: your numbers (2 pass, 8 not a schematic) are right; see the report of slice 5 below for why I counted 3 and 7.
+- Database and HTTP libraries (`.kicad_dbl`, `.kicad_httplib`): ported, 62 engine tests pass, rows set to partial with the open parts named (`import-misc.md`, "Done"). New dependencies in `crates/engine/Cargo.toml`: `rusqlite` (bundled SQLite, MIT) and `native-tls`.
+- Parity rows: 08-formats rows 25 and 26, 14-unassigned rows 538 to 540, 12-programs row 196 set to partial.
 
 Report of 2026-11-20, import-misc slice 7 (the gEDA board and footprint folder; branch `t3/altium-footprint-import`):
 

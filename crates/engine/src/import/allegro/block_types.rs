@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/allegro/convert/allegro_pcb_structs.h: the block structs. A field that no code reads
 // is read from the stream and dropped.
 
+#![allow(dead_code)]
+
 use std::collections::HashMap;
 
 use super::structs::{FmtVer, Header, LayerInfo};
@@ -157,12 +159,8 @@ pub mod pad_type {
     pub const HEXAGON_Y: u8 = 0x10;
     pub const TRIANGLE: u8 = 0x12;
     pub const SHAPE_SYMBOL: u8 = 0x16;
-    pub const FLASH: u8 = 0x17;
-    pub const DONUT: u8 = 0x19;
     pub const ROUNDED_RECTANGLE: u8 = 0x1b;
     pub const CHAMFERED_RECTANGLE: u8 = 0x1c;
-    pub const NSIDED_POLYGON: u8 = 0x1e;
-    pub const APERTURE_EXT: u8 = 0xee;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

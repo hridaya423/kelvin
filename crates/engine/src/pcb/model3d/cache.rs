@@ -47,6 +47,10 @@ impl ModelCache {
             .unwrap_or_default()
     }
 
+    pub fn resolve(&self, file_name: &str, base_path: &str) -> Option<PathBuf> {
+        self.resolver.resolve_path(file_name, base_path)
+    }
+
     pub fn get_model(&mut self, file_name: &str, base_path: &str) -> Option<&S3dModel> {
         let full = self.resolver.resolve_path(file_name, base_path)?;
         let mod_time = modified(&full);

@@ -52,6 +52,7 @@ pub struct RouteStep {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub applied: Option<Applied>,
     pub routing: bool,
+    pub corner_mode: &'static str,
     pub nets: Vec<i32>,
     pub layer: String,
     pub start: [i32; 2],
@@ -452,4 +453,13 @@ fn cycle_layer_pair(tool: &mut RouterTool, board: &Board, _: &Args) -> Result<Op
         Some(name) => name.clone(),
         None => format!("{} / {}", board.layer_name(presets[next].pair.layer_a), board.layer_name(presets[next].pair.layer_b)),
     }))
+}
+
+pub(super) fn corner_mode_name(mode: CornerMode) -> &'static str {
+    match mode {
+        CornerMode::Mitered45 => "mitered_45",
+        CornerMode::Rounded45 => "rounded_45",
+        CornerMode::Mitered90 => "mitered_90",
+        CornerMode::Rounded90 => "rounded_90",
+    }
 }

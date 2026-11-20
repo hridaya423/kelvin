@@ -253,3 +253,27 @@ Paths, Embedded files.
   (exit 0xC0000409). Start a build when more than 12 GB is free.
 - A test run compiles the engine from the files as they are when its rustc starts, and the app later. Do not edit app
   files that use new engine items while a build runs.
+
+### Preferences (2026-11-20, 07:10, lane shell, written before the code)
+
+The user's task:
+
+- Who: anyone who wants KiCad's behaviour on their desk: mouse buttons, the angle snap, the schematic display, the backup.
+- How often: once when they set up, then rarely; the change must stay for the next session.
+- Shortest path: Preferences > Preferences... (or the palette), pick the page, change, OK. Cancel and Esc leave the files.
+- Pages (this slice): Common (`kicad_common.json`), Mouse and Touchpad (`input.*` of the same file), PCB Editor > Editing Options (`pcbnew.json`), Schematic Editor > Display Options and Editing Options (`eeschema.json`). Every control is a row of a table (`preferences/pages.rs`) with the setting path that it reads and writes; the labels and the groups are KiCad's.
+- States designed: a check box, a list of options (one option stands on, in the accent wash), a number with its unit and a text field; a number that does not read (the field says "Enter a number.", the footer says so, OK is off); OK writes only the files that changed and only outside a headless run or a test (`dialogs::session_only`); the session takes the schematic options at once (`ui.eeschema`).
+- Done in the code: `preferences/` (state, page tables, view, scenes), `Action::OpenPreferences` (`common.SuiteControl.openPreferences`), test `preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_options_to_the_session`.
+- Open: Reset to Mouse Defaults and Reset to Trackpad Defaults; the left-click modifier tables; the sheet colours; Canvas scale and the icon scaling for fonts; Colors, Hotkeys and Origin and Axes pages; the common, PCB and mouse settings change nothing in the tools yet (the tools read their own constants), which is the larger part of the work.
+- Snapshots judged: `D:/kelvin/snaps/sheets/u-preferences.png`, `u-preferences-pcb.png`, `u-preferences-invalid.png`, `v-preferences-mouse.png`, `v-preferences-display.png`. Faults found by looking: the labels of two lists ran together (space below a list now); the text fields were too short for a path (340 px).
+
+
+## Manage Libraries and Configure Paths (2026-11-20)
+
+- `library_tables/`: the Manage Symbol Libraries and Manage Footprint Libraries dialog (`common.SuiteControl.showSymbolLibTable`, `showFootprintLibTable`). Two tabs, Global Libraries and Project Specific Libraries, as `panel_sym_lib_table.cpp` and `panel_fp_lib_table.cpp`; the columns are KiCad's (Enable, Show, Nickname, Library Path, Library Format, Options, Description); Add Row, Move Up, Move Down, Remove; Reset Libraries (global tab) loads the stock table; Available path substitutions lists the variables that the paths use, plus `KIPRJMOD` and the stock folder. OK checks as `LIB_TABLE_GRID_TRICKS::VerifyTable`: a row without a path is dropped, a nickname is required and takes no `:` or `\`, a repeated nickname is refused; then it writes `sym-lib-table` or `fp-lib-table` (the global one only outside headless runs and tests). The table is read and written by the engine's `LibraryTable`.
+- `configure_paths/`: Configure Paths (`common.SuiteControl.configurePaths`): the environment variables of `kicad_common.json` (`environment.vars`). The predefined names are fixed, other names are free (upper case letters, digits, underscore; `KIPRJMOD` is reserved); a variable that the system defines is marked and keeps its settings value; OK stores only what differs from the default, as `COMMON_SETTINGS` does.
+- Judged: `D:/kelvin/snaps/libtables/l-symbol-libraries.png`, `-project.png`, `-error.png`, `l-footprint-libraries.png`, `l-configure-paths.png`, `l-configure-paths-error.png`. Tests: `library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table`, `configure_paths_check_the_rows_and_ok_keeps_only_what_differs_from_the_defaults`.
+- Round 22 feedback (09:15): a filter field next to the tabs searches the nickname, the path and the description (Move Up and Move Down wait while a filter is set); Add Existing is the first action (a file chooser for `.kicad_sym` and `.lib`, a folder chooser for footprint libraries; it fills the nickname from the file name, the path with the longest matching variable of the substitutions list, and the format `KiCad` or `Legacy`; a nickname that is in the table is refused with a sentence); OK with a bad row names the row: the filter clears, the row scrolls into view, the nickname cell has the error ring and takes the focus. Judged: `D:/kelvin/snaps/libtables2/L-symbol-libraries-filter.png`, `L-bad-row-ok.png`. Test: `library_tables_filter_the_rows_add_an_existing_library_and_name_the_row_in_error`.
+- Migrate Libraries and the options editor: not in the dialog. Migrate Libraries converts the legacy `.lib` libraries of the table to the `.kicad_sym` format and needs an engine conversion command that writes the files (`kicad-cli sym upgrade` is the oracle); the options editor of KiCad edits the `Options` cell in a dialog, and Kelvin edits the text of the cell. Both stay open rows in the ledger.
+- Open: nested table rows, the 3D search paths grid, the variables that only the library tables name, the external-variable warning.
+- Preferences: search field and the note of an invalid field (round 19 feedback): see `docs/progress/lane-shell.md`.

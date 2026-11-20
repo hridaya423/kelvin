@@ -138,6 +138,16 @@ impl Placements {
             children.entry(parent).or_default().push((child, multiply(&to, &inverse(&from))));
             is_child.insert(child);
         }
+        for (_, record) in &records {
+            if record.name != "SHAPE_REPRESENTATION_RELATIONSHIP" {
+                continue;
+            }
+            let [_, _, first, second] = arguments(record) else { continue };
+            let (Some(first), Some(second)) = (entity(first), entity(second)) else { continue };
+            let (parent, child) = if solids.contains_key(&second) || !solids.contains_key(&first) { (first, second) } else { (second, first) };
+            children.entry(parent).or_default().push((child, IDENTITY));
+            is_child.insert(child);
+        }
         let mut by_shell = HashMap::new();
         let mut roots: Vec<u64> = children.keys().filter(|parent| !is_child.contains(parent)).copied().collect();
         roots.sort();
@@ -157,7 +167,10 @@ fn walk(rep: u64, matrix: &Matrix, solids: &HashMap<u64, Vec<u64>>, children: &H
         return;
     }
     for shell in solids.get(&rep).into_iter().flatten() {
-        out.entry(*shell).or_default().push(*matrix);
+        let placed = out.entry(*shell).or_default();
+        if !placed.contains(matrix) {
+            placed.push(*matrix);
+        }
     }
     let mut ordered: Vec<&(u64, Matrix)> = children.get(&rep).into_iter().flatten().collect();
     ordered.sort_by_key(|(child, _)| *child);

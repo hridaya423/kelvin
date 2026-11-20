@@ -202,6 +202,9 @@ pub static VCS_COMMANDS: &[VcsCommandDef] = &[
             ArgDef::new("url", ArgKind::Text, "The address of the remote repository.").required(),
             ArgDef::new("username", ArgKind::Text, "The user name to put in the address."),
             ArgDef::new("type", ArgKind::Text, "The connection type. Default: derived from the address.").values(&["https", "ssh", "local"]),
+            ArgDef::new("password", ArgKind::Text, "HTTPS: the password or token. It goes to the credential store of the system, never to a file."),
+            ArgDef::new("ssh_key", ArgKind::Text, "SSH: the path of the private key file."),
+            ArgDef::new("ssh_key_password", ArgKind::Text, "SSH: the password of an encrypted key. It goes to the credential store of the system."),
         ],
         run: remote,
     },
@@ -325,6 +328,12 @@ fn repository(project: &VcsProject, _: &Args) -> Result<Value, CommandError> {
         "upstream": repo.upstream_shorthand(),
         "remote": remote,
         "remote_url": remote_url,
+        "connection": vcs::conn_type(&remote_url).name(),
+        "remote_user": vcs::remote_user(&remote_url),
+        "has_password": vcs::stored_password(&remote_url),
+        "ssh_key": vcs::repository_ssh_key(&remote_url).unwrap_or_default(),
+        "ssh_key_has_password": vcs::repository_ssh_key(&remote_url).is_some_and(|key| vcs::has_key_password(&key)),
+        "default_ssh_key": vcs::default_ssh_key().unwrap_or_default(),
         "has_remote": repo.has_push_and_pull_remote(),
         "has_changes": repo.has_changed_files(),
         "has_local_commits": repo.has_local_commits(),
@@ -470,9 +479,42 @@ fn outcome(repo: &Repo, outcome: vcs::PullOutcome) -> Value {
 
 fn remote(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
     let repo = repo(project_of(project)?)?;
-    let url = args.text("url");
-    let conn_type = args.opt_text("type").and_then(vcs::ConnType::from_name).unwrap_or_else(|| vcs::conn_type(url));
-    let full = vcs::remote_url(url, args.opt_text("username").unwrap_or_default(), conn_type);
+    let typed = args.text("url");
+    let conn_type = args.opt_text("type").and_then(vcs::ConnType::from_name).unwrap_or_else(|| vcs::conn_type(typed));
+    let (url, username) = match (conn_type, args.opt_text("username").unwrap_or_default()) {
+        (vcs::ConnType::Https, "") => (vcs::address_without_user(typed), vcs::remote_user(typed)),
+        (vcs::ConnType::Https, username) => (vcs::address_without_user(typed), username.to_string()),
+        (_, username) => (typed.to_string(), username.to_string()),
+    };
+    let (url, username) = (url.as_str(), username.as_str());
+    let full = vcs::remote_url(url, username, conn_type);
+    let password = args.opt_text("password").unwrap_or_default();
+    let key = args.opt_text("ssh_key").unwrap_or_default();
+    let key_password = args.opt_text("ssh_key_password").unwrap_or_default();
+    match conn_type {
+        vcs::ConnType::Https if !password.is_empty() => {
+            if username.is_empty() {
+                return Err(refused("A password needs the user name that it belongs to."));
+            }
+            if !vcs::store_secret(&full, username, password) {
+                return Err(refused("The credential store of the system did not keep the password."));
+            }
+        }
+        vcs::ConnType::Ssh if !key.is_empty() => {
+            let text = std::fs::read_to_string(key).map_err(|_| refused(format!("The key file {key} cannot be read.")))?;
+            if !text.contains("PRIVATE KEY") {
+                return Err(refused(format!("{key} is not a valid SSH private key.")));
+            }
+            if vcs::is_private_key_encrypted(&text) && key_password.is_empty() && !vcs::has_key_password(key) {
+                return Err(refused(format!("The key {key} is encrypted: enter its password.")));
+            }
+            if !key_password.is_empty() && !vcs::store_key_password(key, key_password) {
+                return Err(refused("The credential store of the system did not keep the key password."));
+            }
+            vcs::set_repository_login(&full, "ssh", username, key).map_err(refused)?;
+        }
+        _ => {}
+    }
     repo.setup_remote(&full).map_err(refused)?;
     Ok(json!({ "origin": full }))
 }

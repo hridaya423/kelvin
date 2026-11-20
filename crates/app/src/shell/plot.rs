@@ -85,14 +85,14 @@ fn options(engine: &Engine) -> Vec<JobOption> {
     let themes = manager.get_color_settings_list();
     let chosen = themes.iter().position(|theme| theme.filename == current);
     vec![
-        JobOption { arg: "color_theme", values: themes.iter().map(|theme| theme.values.name().to_owned()).collect(), chosen },
+        JobOption { arg: "color_theme", values: themes.iter().map(|theme| theme.values.name().to_owned()).collect(), chosen, follows: Vec::new() },
         variants(engine, "variant_name"),
     ]
 }
 
 pub(super) fn variants(engine: &Engine, arg: &'static str) -> JobOption {
     let values = engine.design().schematic.as_ref().map(|_| engine.design().schematic().variants.names.iter().cloned().collect()).unwrap_or_default();
-    JobOption { arg, values, chosen: None }
+    JobOption { arg, values, chosen: None, follows: Vec::new() }
 }
 
 fn shown(values: &Value, name: &str) -> bool {

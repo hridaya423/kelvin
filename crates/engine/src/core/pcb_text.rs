@@ -1,5 +1,6 @@
-// Port of KiCad 10.0.8 pcbnew/tools/drawing_tool.cpp (PlaceText), pcbnew/dialogs/dialog_text_properties.cpp
-// (TransferDataFromWindow for a new board text), pcbnew/board.cpp (ConvertCrossReferencesToKIIDs, IsBackLayer),
+// Port of KiCad 10.0.8 pcbnew/tools/drawing_tool.cpp (PlaceText, DrawRectangle and drawShape for a text box),
+// pcbnew/dialogs/dialog_text_properties.cpp and dialog_textbox_properties.cpp
+// (TransferDataFromWindow for a new board text and a new text box), pcbnew/board.cpp (ConvertCrossReferencesToKIIDs, IsBackLayer),
 // pcbnew/board_design_settings.cpp (GetTextSize, GetTextThickness, GetTextItalic, GetTextUpright and their
 // `defaults` parameters) and include/gr_text.h (InferBold).
 
@@ -12,6 +13,7 @@ use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::{B_CRTYD, B_FAB, B_SILKS, EDGE_CUTS, F_CRTYD, F_FAB, F_SILKS, LayerType, PcbLayerId};
 use crate::pcb::text::{HAlign, Text, VAlign};
+use crate::pcb::textbox::TextBox;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::text_vars::footprint_resolve;
 use crate::pcb::units::mm_to_iu;
@@ -22,7 +24,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::pcb_draw::{drawing_layer, point};
+use super::pcb_draw::{drawing_layer, line_thickness, point};
 use super::pcb_item::BoardItem;
 use super::CommandError;
 
@@ -41,6 +43,20 @@ pub(super) const ADD_TEXT: CommandDef = CommandDef {
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.text"],
     run: add_text,
+};
+
+pub(super) const ADD_TEXT_BOX: CommandDef = CommandDef {
+    name: "board.add_text_box",
+    title: "Place a text box",
+    description: "Places a text box as KiCad's Draw Text Boxes tool does after its dialog closes with OK: a rectangle                   from one corner to the opposite one, normalized, with the line width of the layer, the text size,                   thickness, italic and keep-upright defaults of the layer's class in the board setup, bold when the                   thickness is nearer to a bold pen than to a normal one, mirrored on a back layer, aligned left and                   top. A cross-reference such as ${R1:VALUE} is stored with the footprint's id, as the dialog stores                   it. Equal corners are refused.",
+    args: &[
+        ArgDef::new("layer", ArgKind::Text, "The layer of the text box: a layer name of the board, such as F.SilkS.").required(),
+        ArgDef::new("start", ArgKind::Point, "One corner, [x, y] in nanometres.").required(),
+        ArgDef::new("end", ArgKind::Point, "The opposite corner, [x, y] in nanometres.").required(),
+        ArgDef::new("text", ArgKind::Text, "The text; a line break starts a new line.").default("\"\""),
+    ],
+    kicad_actions: &["pcbnew.InteractiveDrawing.textbox"],
+    run: add_text_box,
 };
 
 pub(super) struct TextDefaults {
@@ -172,4 +188,32 @@ fn add_text(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     base.text = escape_string(&convert_cross_references_to_kiids(board, &input), EscapeContext::QuotedStr);
     base.stroke_width = clamp_text_pen_size(base.stroke_width, base.size);
     commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Text(text))))
+}
+
+fn add_text_box(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let layer = drawing_layer(commit, args)?;
+    let (start, end) = (point(args, "start")?, point(args, "end")?);
+    if start == end {
+        return Err(CommandError::argument("end", "a text box with equal corners is not drawn".to_string()));
+    }
+    let board = commit.design().pcb();
+    let defaults = text_defaults(commit.project(), layer);
+    let mut text_box = TextBox::default();
+    text_box.layer = layer;
+    text_box.shape.stroke.width = line_thickness(commit.project(), layer);
+    (text_box.shape.start, text_box.shape.end) = (V2::new(start.x.min(end.x), start.y.min(end.y)), V2::new(start.x.max(end.x), start.y.max(end.y)));
+    let base = &mut text_box.text;
+    base.size = defaults.size;
+    base.stroke_width = defaults.thickness;
+    let min_size = defaults.size.x.min(defaults.size.y);
+    base.bold = (defaults.thickness - pen_size_for_bold(min_size)).abs() < (defaults.thickness - pen_size_for_normal(min_size)).abs();
+    base.italic = defaults.italic;
+    base.keep_upright = defaults.upright;
+    base.mirrored = is_back_layer(board, layer);
+    base.h_align = HAlign::Left;
+    base.v_align = VAlign::Top;
+    let input = args.text("text").replace(char::from(13), "");
+    base.text = escape_string(&convert_cross_references_to_kiids(board, &input), EscapeContext::QuotedStr);
+    base.stroke_width = clamp_text_pen_size(base.stroke_width, base.size);
+    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::TextBox(text_box))))
 }

@@ -428,10 +428,6 @@ impl LayerMapper {
         self.unmapped_layer
     }
 
-    pub fn is_layer_mapped(&self, layer: PcbLayerId) -> bool {
-        layer != self.unmapped_layer
-    }
-
     pub fn get_place_bounds(&mut self, board: &mut Board, top: bool) -> PcbLayerId {
         self.map_custom_layer_by_name(board, if top { "PLACE_BOUND_TOP" } else { "PLACE_BOUND_BOTTOM" })
     }
@@ -464,10 +460,6 @@ impl LayerMapper {
         set_user_defined_layer_count(board, self.user_defined_layer_count);
         set_layer_name(board, layer, name);
         layer
-    }
-
-    pub fn is_outline_layer(info: LayerInfo) -> bool {
-        (info.class == class::BOARD_GEOMETRY || info.class == class::DRAWING_FORMAT) && (info.subclass == sub::DFMT_OUTLINE || info.subclass == sub::BGEOM_OUTLINE)
     }
 
     pub fn rule_area_layers(&mut self, board: &mut Board, info: LayerInfo) -> Lset {

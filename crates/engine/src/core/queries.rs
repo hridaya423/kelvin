@@ -182,8 +182,15 @@ pub static QUERIES: &[QueryDef] = &[
         description: "Exports the schematic as KiCad's simulator does, runs ngspice, and returns the analysis, the current \
                       plot with its vectors, the signals that sim.trace takes, the operating points of an .op analysis, \
                       the integrated noise of a .noise analysis, the netlist, and the ngspice log.",
-        args: &sim::SIM_ARGS,
+        args: &sim::RUN_ARGS,
         run: sim::sim_run,
+    },
+    QueryDef {
+        name: "sim.ngspice",
+        title: "Find ngspice",
+        description: "Says whether the simulator program, ngspice, is found, and where: the path given, the KELVIN_NGSPICE variable, the folders beside the application, then the PATH.",
+        args: &sim::NGSPICE_ARGS,
+        run: sim::sim_ngspice,
     },
     QueryDef {
         name: "sim.signals",

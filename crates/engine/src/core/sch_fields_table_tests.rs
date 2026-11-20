@@ -71,3 +71,19 @@ fn the_sheet_scopes_need_a_document_and_the_root_sheet_holds_every_symbol() {
     let sheet = engine.query("symbol.fields_table", &json!({ "scope": "sheet_down", "document": name, "preset": preset(false) })).unwrap();
     assert_eq!(sheet["rows"].as_array().unwrap().len(), 3);
 }
+
+#[test]
+fn a_format_gives_the_text_of_the_export_tab_with_the_delimiters_of_the_format() {
+    let engine = open("export");
+    let format = |field: &str, string: &str| {
+        json!({ "name": "", "field_delimiter": field, "string_delimiter": string, "ref_delimiter": ",", "ref_range_delimiter": "", "keep_tabs": false, "keep_line_breaks": false })
+    };
+    let csv = engine.query("symbol.fields_table", &json!({ "preset": preset(true), "format": format(",", "\"") })).unwrap();
+    let text = csv["export"].as_str().unwrap();
+    assert!(text.starts_with("\"Reference\",\"Value\",\"MPN\",\"Qty\"\n"), "the header holds the labels of the shown columns: {text:?}");
+    assert!(text.contains("\"R1,R2\",\"10k\""), "a group lists its references with the reference delimiter: {text:?}");
+    let semicolons = engine.query("symbol.fields_table", &json!({ "preset": preset(true), "format": format(";", "'") })).unwrap();
+    assert!(semicolons["export"].as_str().unwrap().starts_with("'Reference';'Value';'MPN';'Qty'\n"));
+    assert!(engine.query("symbol.fields_table", &json!({ "preset": preset(true) })).unwrap().get("export").is_none());
+    assert!(engine.query("symbol.fields_table", &json!({ "format": { "name": "x" } })).is_err());
+}

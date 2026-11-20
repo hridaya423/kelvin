@@ -5,6 +5,7 @@ pub mod circuit_studio;
 pub mod compound_file_reader;
 pub mod designer;
 pub mod parser_pcb;
+pub mod parser_pcb_props;
 pub mod parser_pcb_records;
 pub mod parser_sch;
 pub mod parser_sch_items;

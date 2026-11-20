@@ -8,9 +8,10 @@ pub mod scenes;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::{Duration, Instant};
 
 use kelvin_engine::core::{VcsProject, vcs_call};
-use kelvin_engine::vcs::{flags, git_enabled, integration_disabled, set_integration_disabled};
+use kelvin_engine::vcs::{ConnType, GitPreferences, conn_type, flags, git_enabled, git_preferences, integration_disabled, is_private_key_encrypted, set_git_preferences, set_integration_disabled};
 use rune::TextEdit;
 use serde_json::{Value, json};
 
@@ -23,6 +24,7 @@ pub enum Section {
     Changes,
     Branches,
     Remote,
+    Preferences,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -80,6 +82,13 @@ pub struct Info {
     pub marks: BTreeMap<String, Mark>,
     pub git_off: bool,
     pub integration_disabled: bool,
+    pub connection: String,
+    pub remote_user: String,
+    pub has_password: bool,
+    pub ssh_key: String,
+    pub ssh_key_has_password: bool,
+    pub default_ssh_key: String,
+    pub preferences: Option<GitPreferences>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -94,6 +103,7 @@ enum After {
     Nothing,
     Reload,
     ClearCommit,
+    ClearSecrets,
 }
 
 struct Done {
@@ -116,7 +126,25 @@ pub struct Vcs {
     pub new_branch: TextEdit,
     pub remote_url: TextEdit,
     pub remote_user: TextEdit,
+    pub remote_kind: Option<usize>,
+    pub remote_password: TextEdit,
+    pub remote_key: TextEdit,
+    pub remote_key_password: TextEdit,
+    pub key: KeyState,
+    pub remote_ready: bool,
+    pub last_fetch: Instant,
+    pub prefs: GitPreferences,
+    pub pref_name: TextEdit,
+    pub pref_email: TextEdit,
+    pub pref_interval: TextEdit,
     job: Option<Receiver<Done>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeyState {
+    pub path: String,
+    pub readable: bool,
+    pub encrypted: bool,
 }
 
 impl Default for Vcs {
@@ -135,6 +163,17 @@ impl Default for Vcs {
             new_branch: TextEdit::new(""),
             remote_url: TextEdit::new(""),
             remote_user: TextEdit::new(""),
+            remote_kind: None,
+            remote_password: TextEdit::new(""),
+            remote_key: TextEdit::new(""),
+            remote_key_password: TextEdit::new(""),
+            key: KeyState::default(),
+            remote_ready: false,
+            last_fetch: Instant::now(),
+            prefs: GitPreferences { enable_git: true, update_interval: 5, use_default_author: true, author_name: String::new(), author_email: String::new() },
+            pref_name: TextEdit::new(""),
+            pref_email: TextEdit::new(""),
+            pref_interval: TextEdit::new(""),
             job: None,
         }
     }
@@ -153,6 +192,46 @@ impl Vcs {
 
     pub fn selected(&self) -> Vec<String> {
         self.info.iter().flat_map(|info| &info.changes).filter(|change| self.checked(change)).map(|change| change.path.clone()).collect()
+    }
+
+    pub fn remote_connection(&self) -> usize {
+        self.remote_kind.unwrap_or_else(|| match conn_type(self.remote_url.text.trim()) {
+            ConnType::Https => 0,
+            ConnType::Ssh => 1,
+            ConnType::Local => 2,
+        })
+    }
+
+    pub fn remote_block(&self, info: &Info) -> Option<&'static str> {
+        let address = self.remote_url.text.trim();
+        let user = self.remote_user.text.trim();
+        let password = !self.remote_password.text.is_empty();
+        let kind = self.remote_connection();
+        if address.is_empty() {
+            Some("Enter the address of the remote repository")
+        } else if kind == 0 && password && user.is_empty() && kelvin_engine::vcs::remote_user(address).is_empty() {
+            Some("Enter the user name that the password belongs to")
+        } else if kind == 1 && !self.remote_key.text.trim().is_empty() && !self.key.readable {
+            Some("The key file cannot be read")
+        } else if kind == 1 && self.key.encrypted && self.remote_key_password.text.is_empty() && !(info.ssh_key == self.key.path && info.ssh_key_has_password) {
+            Some("The key is encrypted: enter its password")
+        } else if !self.remote_changed(info) {
+            Some("This is the default remote")
+        } else {
+            None
+        }
+    }
+
+    pub fn remote_changed(&self, info: &Info) -> bool {
+        let address = self.remote_url.text.trim();
+        let kind = ["https", "ssh", "local"][self.remote_connection()];
+        let user = self.remote_user.text.trim();
+        address != kelvin_engine::vcs::address_without_user(&info.remote_url)
+            || (kind == "https" && user != info.remote_user)
+            || kind != info.connection
+            || !self.remote_password.text.is_empty()
+            || !self.remote_key_password.text.is_empty()
+            || (kind == "ssh" && self.remote_key.text.trim() != info.ssh_key && !(info.ssh_key.is_empty() && self.remote_key.text.trim() == info.default_ssh_key))
     }
 
     pub fn commit_block(&self) -> Option<&'static str> {
@@ -251,6 +330,13 @@ fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
         })
         .collect();
     let last_commit = last.as_ref().and_then(|log| log["commits"].get(0));
+    let preferences = git_preferences();
+    let preferences_read = preferences.clone();
+    let (author_name, author_email) = if preferences.use_default_author || (preferences.author_name.is_empty() && preferences.author_email.is_empty()) {
+        (text(&repo["author"], "name"), text(&repo["author"], "email"))
+    } else {
+        (preferences.author_name, preferences.author_email)
+    };
     Ok(Info {
         repository: true,
         prefix: text(&repo, "project_prefix"),
@@ -260,8 +346,8 @@ fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
         has_remote: repo["has_remote"] == true,
         has_local_commits: repo["has_local_commits"] == true,
         has_head: last_commit.is_some(),
-        author_name: text(&repo["author"], "name"),
-        author_email: text(&repo["author"], "email"),
+        author_name,
+        author_email,
         changes,
         branches: branches["branches"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_owned)).collect(),
         all_branches: branches["all"]
@@ -280,6 +366,13 @@ fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
         marks,
         git_off: false,
         integration_disabled: false,
+        connection: text(&repo, "connection"),
+        remote_user: text(&repo, "remote_user"),
+        has_password: repo["has_password"] == true,
+        ssh_key: text(&repo, "ssh_key"),
+        ssh_key_has_password: repo["ssh_key_has_password"] == true,
+        default_ssh_key: text(&repo, "default_ssh_key"),
+        preferences: Some(preferences_read),
     })
 }
 
@@ -297,7 +390,7 @@ fn report(name: &str, result: &Value) -> Outcome {
         ("vcs.commit" | "vcs.amend", _) => format!("Committed to {}.", text(result, "branch")),
         ("vcs.switch", _) => format!("Switched to {}.", text(result, "branch")),
         ("vcs.branch", _) => format!("Created {}.", text(result, "branch")),
-        ("vcs.remote", _) => format!("The default remote is {}.", text(result, "origin")),
+        ("vcs.remote", _) => format!("The default remote is {}.", kelvin_engine::vcs::address_without_user(&text(result, "origin"))),
         ("vcs.history_restore", _) => "Restored the snapshot. A snapshot before the restore keeps the files it replaced.".to_owned(),
         ("vcs.history_snapshot", _) => "Snapshot taken.".to_owned(),
         (_, false) if !message.is_empty() => message,
@@ -367,6 +460,7 @@ impl State {
                 };
                 let after = match (outcome.ok, name) {
                     (true, "vcs.commit" | "vcs.amend") => After::ClearCommit,
+                    (true, "vcs.remote") => After::ClearSecrets,
                     (true, _) if REWRITES.contains(&name) => After::Reload,
                     _ => After::Nothing,
                 };
@@ -392,6 +486,10 @@ impl State {
             self.vcs.toggled.clear();
             self.vcs.amend = false;
         }
+        if done.after == After::ClearSecrets {
+            self.vcs.remote_password = TextEdit::new("");
+            self.vcs.remote_key_password = TextEdit::new("");
+        }
         if done.outcome.is_some() {
             self.vcs.outcome = done.outcome;
         }
@@ -401,10 +499,16 @@ impl State {
                 if self.vcs.author.text.is_empty() && !info.author_name.is_empty() {
                     self.vcs.author = TextEdit::new(format!("{} <{}>", info.author_name, info.author_email));
                 }
+                if let Some(preferences) = &info.preferences {
+                    self.vcs.prefs = preferences.clone();
+                }
                 self.vcs.info = Some(info);
             }
             Err(error) if !error.is_empty() => self.vcs.load_error = Some(error),
             Err(_) => {}
+        }
+        if done.after == After::ClearSecrets {
+            self.vcs_prepare_remote();
         }
         if done.after == After::Reload {
             self.reopen();
@@ -412,10 +516,112 @@ impl State {
         true
     }
 
+    pub fn vcs_tick(&mut self) -> bool {
+        let prefs = &self.vcs.prefs;
+        let due = Duration::from_secs(prefs.update_interval.max(0) as u64 * 60);
+        let watching = prefs.enable_git && prefs.update_interval > 0;
+        let has_remote = self.vcs.info.as_ref().is_some_and(|info| info.repository && info.has_remote);
+        if self.vcs.job.is_some() || !watching || !has_remote || self.vcs.last_fetch.elapsed() < due {
+            return false;
+        }
+        self.vcs.last_fetch = Instant::now();
+        self.vcs_spawn(Some("Checking the remote".to_owned()), |project| {
+            let _ = call(project, "vcs.fetch", json!({}));
+            (None, After::Nothing)
+        });
+        true
+    }
+
+    pub fn vcs_pick(&mut self, tx: &mut rune::Tx) {
+        let options = rune::FileDialogOptions { title: "Choose the SSH private key".into(), ..rune::FileDialogOptions::default() };
+        tx.open_file(options, |s: &mut State, result, _| match result {
+            Ok(Some(path)) => {
+                s.vcs.remote_key = TextEdit::new(path.to_string_lossy().replace('\\', "/"));
+                s.vcs_check_key();
+            }
+            Ok(None) => {}
+            Err(error) => s.vcs.outcome = Some(Outcome { ok: false, text: format!("No file dialog: {error}. Type the path of the key."), force_push: false }),
+        });
+    }
+
+    pub fn vcs_check_key(&mut self) {
+        let path = self.vcs.remote_key.text.trim().to_owned();
+        let text = if path.is_empty() { None } else { std::fs::read_to_string(&path).ok() };
+        self.vcs.key = KeyState { readable: text.as_ref().is_some_and(|text| text.contains("PRIVATE KEY")), encrypted: text.as_deref().is_some_and(is_private_key_encrypted), path };
+    }
+
+    pub fn vcs_prepare_remote(&mut self) {
+        let info = self.vcs.info.clone().unwrap_or_default();
+        self.vcs.remote_url = TextEdit::new(kelvin_engine::vcs::address_without_user(&info.remote_url));
+        self.vcs.remote_user = TextEdit::new(info.remote_user.clone());
+        self.vcs.remote_kind = None;
+        self.vcs.remote_password = TextEdit::new("");
+        self.vcs.remote_key_password = TextEdit::new("");
+        let key = if info.ssh_key.is_empty() { info.default_ssh_key } else { info.ssh_key };
+        self.vcs.remote_key = TextEdit::new(key);
+        self.vcs.remote_ready = true;
+        self.vcs_check_key();
+    }
+
+    pub fn vcs_set_remote(&mut self) {
+        let Some(info) = self.vcs.info.clone() else { return };
+        if self.vcs.remote_block(&info).is_some() {
+            return;
+        }
+        let v = &self.vcs;
+        let kind = v.remote_connection();
+        let kind_name = ["https", "ssh", "local"][kind];
+        let mut args = json!({ "url": v.remote_url.text.trim(), "type": kind_name });
+        let user = v.remote_user.text.trim();
+        if kind != 2 && !user.is_empty() {
+            args["username"] = user.into();
+        }
+        if kind == 0 && !v.remote_password.text.is_empty() {
+            args["password"] = v.remote_password.text.clone().into();
+        }
+        if kind == 1 && !v.remote_key.text.trim().is_empty() {
+            args["ssh_key"] = v.remote_key.text.trim().into();
+            if !v.remote_key_password.text.is_empty() {
+                args["ssh_key_password"] = v.remote_key_password.text.clone().into();
+            }
+        }
+        self.vcs_run("vcs.remote", args, "Saving the remote");
+    }
+
+    pub fn vcs_prepare_preferences(&mut self) {
+        let prefs = git_preferences();
+        let own = !prefs.use_default_author && !(prefs.author_name.is_empty() && prefs.author_email.is_empty());
+        let (name, email) = match self.vcs.info.as_ref() {
+            Some(info) if !own => (info.author_name.clone(), info.author_email.clone()),
+            _ => (prefs.author_name.clone(), prefs.author_email.clone()),
+        };
+        self.vcs.pref_name = TextEdit::new(name);
+        self.vcs.pref_email = TextEdit::new(email);
+        self.vcs.pref_interval = TextEdit::new(prefs.update_interval.to_string());
+        self.vcs.prefs = prefs;
+    }
+
+    pub fn vcs_set_prefs(&mut self, change: impl FnOnce(&mut GitPreferences)) {
+        let mut next = self.vcs.prefs.clone();
+        change(&mut next);
+        if next == self.vcs.prefs {
+            return;
+        }
+        match set_git_preferences(&next) {
+            Ok(()) => {
+                self.vcs.prefs = next;
+                self.vcs_refresh();
+            }
+            Err(error) => self.vcs.outcome = Some(Outcome { ok: false, text: format!("The Git preferences were not saved: {error}"), force_push: false }),
+        }
+    }
+
+
     pub fn vcs_open_section(&mut self, section: Section) {
-        if section == Section::Remote {
-            let url = self.vcs.info.as_ref().map(|info| info.remote_url.clone()).unwrap_or_default();
-            self.vcs.remote_url = TextEdit::new(url);
+        match section {
+            Section::Remote if !self.vcs.remote_ready => self.vcs_prepare_remote(),
+            Section::Preferences => self.vcs_prepare_preferences(),
+            _ => {}
         }
         self.vcs.open = true;
         self.vcs.section = section;
@@ -579,7 +785,8 @@ fn open_on(s: &mut State, section: Section) {
 
 #[cfg(test)]
 mod tests {
-    use super::{author_parts, when};
+    use super::{Info, KeyState, Vcs, author_parts, when};
+    use rune::TextEdit;
 
     #[test]
     fn a_snapshot_time_reads_as_the_local_history_pane_writes_it() {
@@ -589,6 +796,63 @@ mod tests {
         assert_eq!(when(0, 91 * 60, "d"), "1 hours ago");
         assert_eq!(when(0, 24 * 3600 - 1, "d"), "23 hours ago");
         assert_eq!(when(0, 24 * 3600, "2026-11-19"), "2026-11-19");
+    }
+
+    fn form(address: &str, user: &str, password: &str) -> Vcs {
+        Vcs { remote_url: TextEdit::new(address), remote_user: TextEdit::new(user), remote_password: TextEdit::new(password), ..Vcs::default() }
+    }
+
+    fn with_remote() -> Info {
+        Info {
+            repository: true,
+            remote_url: "https://ada@example.com/team/board.git".into(),
+            connection: "https".into(),
+            remote_user: "ada".into(),
+            has_remote: true,
+            ..Info::default()
+        }
+    }
+
+    #[test]
+    fn the_remote_form_names_what_blocks_it_and_stays_off_when_nothing_changed() {
+        let info = with_remote();
+        assert_eq!(form("", "", "").remote_block(&info), Some("Enter the address of the remote repository"));
+        assert_eq!(form("https://example.com/team/board.git", "ada", "").remote_block(&info), Some("This is the default remote"));
+        assert_eq!(form("https://example.com/team/board.git", "ada", "token").remote_block(&info), None);
+        assert_eq!(form("https://example.com/team/board.git", "grace", "").remote_block(&info), None);
+        assert_eq!(form("https://example.com/other.git", "ada", "").remote_block(&info), None);
+        assert_eq!(form("https://example.com/x.git", "", "token").remote_block(&Info::default()), Some("Enter the user name that the password belongs to"));
+        assert_eq!(form("https://ada@example.com/x.git", "", "token").remote_block(&Info::default()), None);
+    }
+
+    #[test]
+    fn the_connection_comes_from_the_address_until_the_user_picks_one() {
+        let mut v = form("git@example.com:team/board.git", "", "");
+        assert_eq!(v.remote_connection(), 1);
+        v.remote_kind = Some(2);
+        assert_eq!(v.remote_connection(), 2);
+        assert_eq!(form("https://example.com/a", "", "").remote_connection(), 0);
+        assert_eq!(form("D:/remotes/board", "", "").remote_connection(), 2);
+    }
+
+    #[test]
+    fn an_encrypted_key_needs_its_password_unless_one_is_saved_and_an_unreadable_key_blocks() {
+        let mut info = with_remote();
+        info.connection = "ssh".into();
+        info.remote_url = "git@example.com:team/board.git".into();
+        info.remote_user = String::new();
+        let mut v = form("git@example.com:team/board.git", "", "");
+        v.remote_key = TextEdit::new("C:/keys/id");
+        v.key = KeyState { path: "C:/keys/id".into(), readable: false, encrypted: false };
+        assert_eq!(v.remote_block(&info), Some("The key file cannot be read"));
+        v.key = KeyState { path: "C:/keys/id".into(), readable: true, encrypted: true };
+        assert_eq!(v.remote_block(&info), Some("The key is encrypted: enter its password"));
+        v.remote_key_password = TextEdit::new("pass phrase");
+        assert_eq!(v.remote_block(&info), None);
+        v.remote_key_password = TextEdit::new("");
+        info.ssh_key = "C:/keys/id".into();
+        info.ssh_key_has_password = true;
+        assert_eq!(v.remote_block(&info), Some("This is the default remote"));
     }
 
     #[test]

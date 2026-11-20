@@ -183,13 +183,19 @@ fn compare_layer(ours: &Zone, theirs: &Zone, layer: PcbLayerId) -> Option<LayerD
 
 fn zone_pairs<'a>(ours: &'a Board, theirs: &'a Board) -> Vec<(usize, &'a Zone, &'a Zone)> {
     let kicad_pours: HashMap<_, &Zone> = theirs.zones.iter().filter(|zone| !zone.is_teardrop_area()).map(|zone| (zone.uuid, zone)).collect();
-    let mut pairs: Vec<(usize, &Zone, &Zone)> = ours
-        .zones
-        .iter()
-        .enumerate()
-        .filter(|(_, zone)| !zone.is_teardrop_area())
-        .filter_map(|(index, zone)| Some((index, zone, *kicad_pours.get(&zone.uuid)?)))
-        .collect();
+    let same_outline = |a: &Zone, b: &Zone| a.layers == b.layers && a.outline.iter().map(|chain| &chain.points).eq(b.outline.iter().map(|chain| &chain.points));
+    let mut taken: HashSet<_> = HashSet::new();
+    let mut pairs: Vec<(usize, &Zone, &Zone)> = Vec::new();
+    for (index, zone) in ours.zones.iter().enumerate().filter(|(_, zone)| !zone.is_teardrop_area()) {
+        let partner = kicad_pours
+            .get(&zone.uuid)
+            .copied()
+            .or_else(|| theirs.zones.iter().filter(|other| !other.is_teardrop_area() && !taken.contains(&other.uuid)).find(|other| same_outline(zone, other)));
+        if let Some(partner) = partner {
+            taken.insert(partner.uuid);
+            pairs.push((index, zone, partner));
+        }
+    }
     let mut our_teardrops: Vec<(usize, &Zone)> = ours.zones.iter().enumerate().filter(|(_, zone)| zone.is_teardrop_area()).collect();
     our_teardrops.sort_by(|a, b| {
         if ptr_cmp_zones(&a.1, &b.1) {
@@ -252,10 +258,18 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         let mut details = Vec::new();
         for (index, a, b) in pairs {
             let mut same = a.is_filled == b.is_filled;
-            let outline_points = |zone: &Zone| zone.outline.iter().map(|chain| chain.points.clone()).collect::<Vec<_>>();
+            let outline_points = |zone: &Zone| {
+                zone.outline
+                    .iter()
+                    .map(|chain| match chain.points.split_last() {
+                        Some((last, rest)) if rest.first() == Some(last) => rest.to_vec(),
+                        _ => chain.points.clone(),
+                    })
+                    .collect::<Vec<_>>()
+            };
             if outline_points(a) != outline_points(b) || a.priority != b.priority {
                 same = false;
-                let points = |zone: &Zone| zone.outline.iter().map(|chain| chain.points.len()).sum::<usize>();
+                let points = |zone: &Zone| outline_points(zone).iter().map(Vec::len).sum::<usize>();
                 details.push(format!(
                     "  zone {index} '{}' {}: outline points {} KiCad {}, priority {} KiCad {}{}",
                     a.name,
@@ -266,6 +280,11 @@ pub fn compare(rest: &[&str]) -> ExitCode {
                     b.priority,
                     if outline_points(a) == outline_points(b) { "" } else { ", outlines differ" }
                 ));
+                if outline_points(a) != outline_points(b) {
+                    let listed = |zone: &Zone| outline_points(zone).iter().flatten().map(|p| format!("({},{})", p.x, p.y)).collect::<Vec<_>>().join(" ");
+                    details.push(format!("    Kelvin outline: {}", listed(a)));
+                    details.push(format!("    KiCad outline:  {}", listed(b)));
+                }
             }
             let fill_layers: std::collections::BTreeSet<PcbLayerId> = a.fills.keys().chain(b.fills.keys()).copied().collect();
             for layer in fill_layers {

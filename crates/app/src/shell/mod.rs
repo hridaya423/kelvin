@@ -1796,6 +1796,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("import-non-kicad-refused", import::scenes::refused),
     ("import-non-kicad-unsupported", import::scenes::unsupported),
     ("import-non-kicad-report", import::scenes::report),
+    ("import-non-kicad-done", import::scenes::done),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-empty", export::scenes::empty),

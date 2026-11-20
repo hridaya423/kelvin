@@ -266,7 +266,7 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
         .items_center()
         .child(text(TITLE).font(ty::BODY_STRONG).color(c.ink))
         .child(spacer())
-        .child(pill(c, "probe", "Probe", crate::shell::tools::probing(s), |s: &mut State| s.run(crate::shell::keymap::Action::SimProbe)))
+        .child(pill(c, "probe", "Probe", s.probing(), |s: &mut State| s.run(crate::shell::keymap::Action::SimProbe)))
         .child(pill(c, "expand", "Expand", false, |s: &mut State| s.simulator_expand(true)))
         .child(pill(c, "close", "Close", false, |s: &mut State| s.close_simulator()));
     let console = simulator.console && room >= DOCK_CONSOLE_FROM;

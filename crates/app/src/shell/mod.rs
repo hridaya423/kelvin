@@ -603,6 +603,10 @@ impl State {
         }
     }
 
+    pub(crate) fn probing(&self) -> bool {
+        tools::probing(self)
+    }
+
     pub(crate) fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;

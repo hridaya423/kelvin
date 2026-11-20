@@ -547,10 +547,13 @@ fn a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_lts
     assert_eq!(guess_schematic_file_type(&asc), Some(SchematicFileType::Ltspice), "KiCad's order sends the .asc file to LTspice");
     let wrote = import_file(&mut s, &asc);
     assert!(wrote.starts_with("Imported into pic_programmer.kicad_pro"), "{wrote}");
-    std::fs::write(&asc, "Version 4\nSHEET 1 880 680\n").unwrap();
-    let ltspice = import_file(&mut s, &asc);
+    let (other, mut s) = project_copy("ltspice-asc").unwrap();
+    let ltspice_file = other.join("circuit.asc");
+    std::fs::write(&ltspice_file, "Version 4\nSHEET 1 880 680\n").unwrap();
+    let ltspice = import_file(&mut s, &ltspice_file);
     assert!(ltspice.starts_with("Kelvin has no loader for LTspice"), "{ltspice}");
     std::fs::remove_dir_all(&directory).unwrap();
+    std::fs::remove_dir_all(&other).unwrap();
 }
 
 #[test]

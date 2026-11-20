@@ -9,6 +9,7 @@ use crate::pcb::board::Board;
 use crate::pcb::layer::PcbLayerId;
 use crate::project::layer_pairs::{LayerPair, LayerPairSettings};
 use crate::router::pns_kicad_iface::SizeChoice;
+use crate::router::pns_routing_settings::RoutingSettings;
 use crate::router::pns_via::ViaType;
 use crate::router::router_tool::{LayerEvent, RouterTool};
 
@@ -30,6 +31,7 @@ pub(super) struct RouteSession {
     pub(super) tool: Option<RouterTool>,
     pub(super) size_choice: Option<SizeChoice>,
     pub(super) layer_pairs: Option<LayerPairSettings>,
+    pub(super) settings: Option<RoutingSettings>,
 }
 
 impl std::fmt::Debug for RouteSession {
@@ -40,9 +42,10 @@ impl std::fmt::Debug for RouteSession {
 
 impl RouteSession {
     pub(super) fn drop_tool(&mut self) {
-        if let Some(tool) = self.tool.take() {
+        if let Some(mut tool) = self.tool.take() {
             self.size_choice = Some(tool.size_choice());
             self.layer_pairs = Some(tool.layer_pairs());
+            self.settings = Some(tool.settings());
         }
     }
 }
@@ -77,12 +80,14 @@ pub static ROUTE_STEPS: &[StepDef] = &[
             ArgDef::new("layer", ArgKind::Text, "The active copper layer, such as F.Cu.").default("\"F.Cu\""),
             ArgDef::new("mode", ArgKind::Text, "The router mode.").default("\"walkaround\"").values(&["walkaround", "shove", "mark_obstacles"]),
             ArgDef::new("via", ArgKind::Bool, "Start with a through via, as the via key pressed before the click does.").default("false"),
+            ArgDef::new("diff_pair", ArgKind::Bool, "Route the differential pair of the item at `at`, as Route Differential Pair does: the head is two tracks.").default("false"),
             ArgDef::new("width", ArgKind::Integer, "A custom track width in nanometres."),
             ArgDef::new("via_diameter", ArgKind::Integer, "A custom via diameter in nanometres."),
             ArgDef::new("via_drill", ArgKind::Integer, "A custom via drill in nanometres."),
         ],
         kicad_actions: &[
             "pcbnew.InteractiveRouter.SingleTrack",
+            "pcbnew.InteractiveRouter.DiffPair",
         ],
         run: start,
     },
@@ -293,6 +298,44 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         run: place_via,
     },
     StepDef {
+        name: "route.set_settings",
+        title: "Router settings",
+        description: "Sets the options of the Interactive Router Settings dialog: the mode and the switches of the router.                       An option that is not given keeps its value. A route in progress takes them at once; they stay for the next routes.",
+        args: &[
+            ArgDef::new("mode", ArgKind::Text, "The router mode.").values(&["walkaround", "shove", "mark_obstacles"]),
+            ArgDef::new("shove_vias", ArgKind::Bool, "Shove vias (shove mode)."),
+            ArgDef::new("jump_over_obstacles", ArgKind::Bool, "Jump over movable obstacles (shove mode)."),
+            ArgDef::new("remove_loops", ArgKind::Bool, "Remove redundant tracks."),
+            ArgDef::new("smart_pads", ArgKind::Bool, "Optimize pad connections."),
+            ArgDef::new("smooth_dragged_segments", ArgKind::Bool, "Smooth dragged segments."),
+            ArgDef::new("optimize_entire_dragged_track", ArgKind::Bool, "Optimize the entire track being dragged."),
+            ArgDef::new("auto_posture", ArgKind::Bool, "Pick the posture of the next corner from the mouse."),
+            ArgDef::new("fix_all_segments", ArgKind::Bool, "Fix all segments when a route is fixed."),
+            ArgDef::new("allow_drc_violations", ArgKind::Bool, "Allow DRC violations (mark obstacles mode)."),
+            ArgDef::new("free_angle_mode", ArgKind::Bool, "Free angle mode (mark obstacles mode)."),
+        ],
+        kicad_actions: &["pcbnew.InteractiveRouter.SettingsDialog"],
+        run: |tool, _, args| {
+            let given = |name| args.opt_bool(name);
+            tool.change_settings(|settings| {
+                if let Some(value) = args.opt_text("mode") {
+                    settings.set_mode(mode(value));
+                }
+                if let Some(value) = given("shove_vias") { settings.shove_vias = value; }
+                if let Some(value) = given("jump_over_obstacles") { settings.jump_over_obstacles = value; }
+                if let Some(value) = given("remove_loops") { settings.remove_loops = value; }
+                if let Some(value) = given("smart_pads") { settings.smart_pads = value; }
+                if let Some(value) = given("smooth_dragged_segments") { settings.smooth_dragged_segments = value; }
+                if let Some(value) = given("optimize_entire_dragged_track") { settings.optimize_entire_dragged_track = value; }
+                if let Some(value) = given("auto_posture") { settings.auto_posture = value; }
+                if let Some(value) = given("fix_all_segments") { settings.fix_all_segments = value; }
+                if let Some(value) = given("allow_drc_violations") { settings.allow_drc_violations = value; }
+                if let Some(value) = given("free_angle_mode") { settings.free_angle_mode = value; }
+            });
+            Ok(None)
+        },
+    },
+    StepDef {
         name: "route.set_sizes",
         title: "Track and via sizes",
         description: "Chooses the track and via sizes, as the size menu of the routing tool does: `custom` with the \
@@ -344,6 +387,7 @@ fn start(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<Str
         return Err(CommandError::Refused("a route is in progress; fix, finish or cancel it first".to_string()));
     }
     tool.set_mode(mode(args.text("mode")));
+    tool.set_diff_pair(args.bool("diff_pair"));
     tool.set_active_layer(layer);
     if args.bool("via") {
         tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }).map_err(refusal)?;

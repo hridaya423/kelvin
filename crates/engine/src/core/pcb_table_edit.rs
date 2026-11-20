@@ -1,0 +1,135 @@
+// Port of KiCad 10.0.8 pcbnew/dialogs/dialog_table_properties.cpp (TransferDataFromWindow).
+
+use crate::kiid::Kiid;
+use crate::pcb::item::Drawing;
+use crate::pcb::shape::{LineStyle, Stroke};
+use crate::pcb::table::Table;
+use crate::pcb::text_cross_refs::convert_cross_references_to_kiids;
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::design::{DocId, Item};
+use super::pcb_draw::line_thickness;
+use super::pcb_item::BoardItem;
+use super::pcb_property::layer_by_name;
+use super::pcb_text::is_back_layer;
+use super::CommandError;
+
+const STYLES: [&str; 5] = ["solid", "dash", "dot", "dash_dot", "dash_dot_dot"];
+
+pub(super) const EDIT_TABLE: CommandDef = CommandDef {
+    name: "board.edit_table",
+    title: "Edit Table",
+    description: "Sets the cell texts and the table properties as KiCad's Table Properties dialog does when it closes with \
+                  OK. `cells` holds one text for each cell, row by row, in the order that the dialog shows: on a back \
+                  layer the columns run in the opposite order. A cell that another cell covers keeps no text. A \
+                  cross-reference such as ${R1:VALUE} is stored with the footprint's id. The layer of the table and of \
+                  each cell is set to `layer`. The border width is -1 (none) when neither the external border nor the \
+                  header border is on; the separator width is -1 when neither row lines nor column lines are on; a style \
+                  that is not set becomes solid. An argument that is not given keeps the value of the table.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The table.").required(),
+        ArgDef::new("layer", ArgKind::Text, "The layer of the table: a layer name of the board."),
+        ArgDef::new("locked", ArgKind::Bool, "Lock the table."),
+        ArgDef::new("external_border", ArgKind::Bool, "Draw the border around the table."),
+        ArgDef::new("header_border", ArgKind::Bool, "Draw the line under the first row."),
+        ArgDef::new("border_width", ArgKind::Integer, "The width of the border lines in nanometres."),
+        ArgDef::new("border_style", ArgKind::Text, "The line style of the border.").values(&STYLES),
+        ArgDef::new("row_lines", ArgKind::Bool, "Draw the lines between rows."),
+        ArgDef::new("column_lines", ArgKind::Bool, "Draw the lines between columns."),
+        ArgDef::new("separators_width", ArgKind::Integer, "The width of the lines between cells in nanometres."),
+        ArgDef::new("separators_style", ArgKind::Text, "The line style of the lines between cells.").values(&STYLES),
+        ArgDef::new("cells", ArgKind::Texts, "The text of each cell, row by row."),
+    ],
+    kicad_actions: &["pcbnew.InteractiveEdit.properties"],
+    run: edit_table,
+};
+
+fn style_of(name: Option<&str>, current: LineStyle) -> LineStyle {
+    match name {
+        Some("dash") => LineStyle::Dash,
+        Some("dot") => LineStyle::Dot,
+        Some("dash_dot") => LineStyle::DashDot,
+        Some("dash_dot_dot") => LineStyle::DashDotDot,
+        Some("solid") => LineStyle::Solid,
+        _ if current == LineStyle::Default => LineStyle::Solid,
+        _ => current,
+    }
+}
+
+fn stroke_of(on: bool, width: Option<i64>, style: Option<&str>, current: &Stroke, default_width: i32) -> Result<Stroke, CommandError> {
+    let mut stroke = current.clone();
+    stroke.width = if on {
+        let wanted = width.unwrap_or(if current.width < 0 { i64::from(default_width) } else { i64::from(current.width) });
+        i32::try_from(wanted.max(0)).map_err(|_| CommandError::argument("border_width", format!("{wanted} is not a line width")))?
+    } else {
+        -1
+    };
+    stroke.style = style_of(style, current.style);
+    Ok(stroke)
+}
+
+fn table_of(design: &super::design::Design, id: Kiid) -> Result<&Table, CommandError> {
+    design.pcb().drawings.iter().find_map(|drawing| match drawing {
+        Drawing::Table(table) if table.uuid == id => Some(table),
+        _ => None,
+    }).ok_or_else(|| CommandError::argument("id", format!("{id} is not a table of the board")))
+}
+
+fn edit_table(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let design = commit.design();
+    let board = design.pcb();
+    let current = table_of(design, id)?.clone();
+    let layer = match args.opt_text("layer") {
+        Some(name) => layer_by_name(board, name).filter(|&layer| board.enabled_layers.contains(layer)).ok_or_else(|| CommandError::argument("layer", format!("{name:?} is not an enabled layer of the board")))?,
+        None => current.layer,
+    };
+    let columns = usize::try_from(current.col_count).unwrap_or(0);
+    let rows = current.row_count();
+    let texts = match args.opt_texts("cells") {
+        Some(cells) if cells.len() != rows * columns => {
+            return Err(CommandError::argument("cells", format!("the table has {rows} rows and {columns} columns, so {} texts are needed, not {}", rows * columns, cells.len())));
+        }
+        Some(cells) => {
+            let back = is_back_layer(board, current.layer);
+            let mut texts = vec![String::new(); cells.len()];
+            for row in 0..rows {
+                for column in 0..columns {
+                    let target = row * columns + if back { columns - 1 - column } else { column };
+                    let cell = &current.cells[target];
+                    texts[target] = if cell.col_span == 0 || cell.row_span == 0 { String::new() } else { convert_cross_references_to_kiids(board, &cells[row * columns + column].replace('\r', "")) };
+                }
+            }
+            Some(texts)
+        }
+        None => None,
+    };
+    let external = args.opt_bool("external_border").unwrap_or(current.stroke_external);
+    let header = args.opt_bool("header_border").unwrap_or(current.stroke_header_separator);
+    let row_lines = args.opt_bool("row_lines").unwrap_or(current.stroke_rows);
+    let column_lines = args.opt_bool("column_lines").unwrap_or(current.stroke_columns);
+    let default_width = line_thickness(commit.project(), layer);
+    let border = stroke_of(external || header, args.opt_int("border_width"), args.opt_text("border_style"), &current.border_stroke, default_width)?;
+    let separators = stroke_of(row_lines || column_lines, args.opt_int("separators_width"), args.opt_text("separators_style"), &current.separators_stroke, default_width)?;
+    let locked = args.opt_bool("locked").unwrap_or(current.locked);
+    commit.modify(DocId::Board, id, |item| {
+        let Item::Board(BoardItem::Drawing(Drawing::Table(table))) = item else { return };
+        for (at, cell) in table.cells.iter_mut().enumerate() {
+            if let Some(texts) = &texts {
+                cell.textbox.text.text.clone_from(&texts[at]);
+                cell.textbox.text.render_cache = None;
+            }
+            cell.textbox.layer = layer;
+        }
+        table.layer = layer;
+        table.locked = locked;
+        table.stroke_external = external;
+        table.stroke_header_separator = header;
+        table.border_stroke = border;
+        table.stroke_rows = row_lines;
+        table.stroke_columns = column_lines;
+        table.separators_stroke = separators;
+    })
+}

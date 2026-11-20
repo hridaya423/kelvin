@@ -121,3 +121,36 @@ fn a_second_open_reuses_the_footprint_list_while_the_libraries_are_unchanged() {
     assert!(warm < cold);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_equivalence_files_pane_adds_orders_and_removes_files_of_the_project() {
+    let dir = std::env::temp_dir().join(format!("kelvin-footprint-assignment-equ-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
+    std::fs::write(
+        dir.join("p.kicad_sch"),
+        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("p.kicad_pcb"), kelvin_engine::pcb::write_board(&kelvin_engine::pcb::board::Board::default())).unwrap();
+    let mut s = State::blank();
+    s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    let document = sheet_of(&s).0.unwrap();
+    s.engine_call(Call { command: "symbol.place".into(), args: json!({ "document": document, "lib_id": "Device:R", "at": [50_000_000, 50_000_000], "annotate": true }) });
+    s.open_footprint_assignment_with(FootprintList::default());
+    s.fp_equ_toggle();
+    s.fp_equ_add_named("a.equ");
+    s.fp_equ_add_named("b.equ");
+    s.fp_equ_add_named("a.equ");
+    let project_files = |s: &State| s.engine.as_ref().unwrap().project.as_ref().unwrap().file.equivalence_files();
+    assert_eq!(project_files(&s), ["a.equ", "b.equ"]);
+    s.fp_equ_move(1, false);
+    assert_eq!(project_files(&s), ["b.equ", "a.equ"]);
+    s.fp_equ_move(1, true);
+    s.fp_equ_remove(0);
+    assert_eq!(project_files(&s), ["a.equ"]);
+    assert_eq!(s.assign.as_ref().unwrap().equ.as_ref().unwrap().files, ["a.equ"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

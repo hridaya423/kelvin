@@ -177,6 +177,7 @@ pub fn item_actions(items: &[Picked]) -> Vec<ItemAction> {
         [one] if matches!(one.item, ItemRef::Zone(zone) if zone.is_rule_area) => vec![ItemAction::RuleAreaProperties],
         [one] if matches!(one.item, ItemRef::Footprint(_)) => vec![ItemAction::FootprintProperties],
         [one] if matches!(one.item, ItemRef::Pad(_)) => vec![ItemAction::PadProperties],
+        [one] if matches!(one.item, ItemRef::PcbTable(_)) => vec![ItemAction::TableProperties],
         _ => Vec::new(),
     }
 }

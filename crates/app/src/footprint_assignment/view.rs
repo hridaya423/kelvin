@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use rune::{Color, Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
-use super::{Ask, Assign, TITLE};
+use super::{Ask, Assign, EquFiles, TITLE};
 use crate::shell::State;
 use crate::shell::PREVIEW;
 use crate::shell::chrome::{caps, group_label};
@@ -231,8 +231,55 @@ fn loading_pane(c: &Colors, a: &Assign) -> El {
         )
 }
 
+fn small(a: &Assign, key: String, title: &'static str, enabled: bool, press: impl Fn(&mut State) + 'static) -> El {
+    Button::new(title).variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!enabled).on_press(press).build(&a.kit).key(key)
+}
+
+fn equ_pane(c: &Colors, a: &Assign, equ: &EquFiles) -> El {
+    let last = equ.files.len().saturating_sub(1);
+    let rows = equ.files.iter().enumerate().map(|(at, file)| {
+        row().key(format!("fp-equ-row-{at}"))
+            .h(ROW_H + 4.0)
+            .px(12.0)
+            .gap(6.0)
+            .items_center()
+            .child(text(file.clone()).font(ty::LABEL).color(c.ink).truncate().min_w(0.0).grow(1.0))
+            .child(small(a, format!("fp-equ-up-{at}"), "Up", at > 0, move |s: &mut State| s.fp_equ_move(at, false)))
+            .child(small(a, format!("fp-equ-down-{at}"), "Down", at < last, move |s: &mut State| s.fp_equ_move(at, true)))
+            .child(small(a, format!("fp-equ-remove-{at}"), "Remove", true, move |s: &mut State| s.fp_equ_remove(at)))
+    });
+    let input = TextInput::new(&equ.input)
+        .width(None)
+        .label("Footprint association file")
+        .placeholder("File name, for example ${KIPRJMOD}/my.equ")
+        .text_style(ty::LABEL)
+        .height(28.0)
+        .on_edit(|s: &mut State| &mut s.assign.as_mut().expect("the tool is open while its input shows").equ.as_mut().expect("the pane is open while its input shows").input)
+        .on_key(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            let add = ev.key == Key::Enter;
+            if add {
+                s.fp_equ_add();
+            }
+            add
+        })
+        .build(&a.kit)
+        .key("fp-equ-input")
+        .autofocus();
+    let empty = equ.files.is_empty().then(|| text("The project names no association file.").font(ty::LABEL).color(c.ink_muted));
+    col().key("fp-equ-pane")
+        .grow(1.0)
+        .min_w(0.0)
+        .child(group_label(c, "Footprint association files"))
+        .child(col().px(12.0).pb(8.0).gap(4.0).child(text("Files are read in this order. ${KIPRJMOD} is the project folder.").font(ty::LABEL).color(c.ink_muted).wrap()).children(empty))
+        .child(col().grow(1.0).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
+        .child(row().px(12.0).py(8.0).gap(6.0).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(el().grow(1.0).min_w(0.0).child(input)).child(small(a, "fp-equ-add".to_owned(), "Add", !equ.input.text.trim().is_empty(), |s: &mut State| s.fp_equ_add())))
+}
+
 fn footprints(s: &State, a: &Assign, body: f32) -> El {
     let c = &s.theme.c;
+    if let Some(equ) = a.equ.as_ref() {
+        return equ_pane(c, a, equ);
+    }
     let rows = col().key("fp-candidate-rows").growth(GrowthSpec::default()).virtual_rows(a.candidates.len(), ROW_H, candidate_line_key, candidate_line);
     let note = (a.total > a.candidates.len()).then(|| text(format!("The first {} of {} footprints are listed; narrow the search.", a.candidates.len(), a.total)).font(ty::LABEL).color(c.ink_muted));
     if a.loading.is_some() {
@@ -254,7 +301,7 @@ fn footprints(s: &State, a: &Assign, body: f32) -> El {
 fn toolbar(s: &State, a: &Assign) -> El {
     let c = &s.theme.c;
     let search = TextInput::new(&a.search)
-        .width(Some(260.0))
+        .width(Some(160.0))
         .label("Search footprints")
         .placeholder("Search footprints")
         .text_style(ty::LABEL)
@@ -279,6 +326,7 @@ fn toolbar(s: &State, a: &Assign) -> El {
         .child(button(a, "fp-delete-all", "Delete All", true, |s| s.fp_ask_delete_all()))
         .child(button(a, "fp-previous", "Previous Unassigned", a.unassigned() > 0, |s| s.fp_step_unassigned(false)))
         .child(button(a, "fp-next", "Next Unassigned", a.unassigned() > 0, |s| s.fp_step_unassigned(true)))
+        .child(button(a, "fp-equ", if a.equ.is_some() { "Footprints" } else { "Equivalence Files" }, true, |s| s.fp_equ_toggle()))
         .child(spacer())
         .child(pill(c, "filters", "Symbol filters", "Show only the footprints that the symbol's footprint filters allow", a.filters.by_footprint_filters, |s| s.fp_toggle_filter(0)))
         .child(pill(c, "pins", "Pin count", "Show only the footprints that have as many pads as the symbol has pins", a.filters.by_pin_count, |s| s.fp_toggle_filter(1)))

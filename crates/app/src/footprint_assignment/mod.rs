@@ -31,6 +31,11 @@ const REPAINT: Duration = Duration::from_millis(100);
 const PREVIEW_SIZE: (u32, u32) = (360, 140);
 const PREVIEW_FIT: (u32, u32) = (232, 90);
 
+pub struct EquFiles {
+    pub files: Vec<String>,
+    pub input: TextEdit,
+}
+
 pub struct Row {
     pub id: String,
     pub name: String,
@@ -60,6 +65,7 @@ pub struct Assign {
     pub message: Option<String>,
     pub drawn: bool,
     pub ask: Option<Ask>,
+    pub equ: Option<EquFiles>,
     pub reveal: bool,
     pub loading: Option<Receiver<(i64, FootprintList)>>,
     pub progress: Arc<(AtomicUsize, AtomicUsize)>,
@@ -172,6 +178,7 @@ impl State {
             message: None,
             drawn: false,
             ask: None,
+            equ: None,
             reveal: true,
             loading,
             progress: Arc::new((AtomicUsize::new(0), AtomicUsize::new(0))),
@@ -179,6 +186,55 @@ impl State {
         }));
         self.fp_select(0);
         true
+    }
+
+    pub fn fp_equ_toggle(&mut self) {
+        let files = self.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.file.equivalence_files()).unwrap_or_default();
+        let assign = tool(self);
+        assign.equ = if assign.equ.is_some() { None } else { Some(EquFiles { files, input: TextEdit::new("") }) };
+    }
+
+    fn fp_equ_save(&mut self, files: Vec<String>) {
+        let call = Call { command: "footprint.set_equivalence_files".into(), args: json!({ "files": files }) };
+        match self.engine_apply(call) {
+            Ok(_) => tool(self).equ.iter_mut().for_each(|equ| equ.files = files.clone()),
+            Err(error) => tool(self).message = Some(error),
+        }
+    }
+
+    pub fn fp_equ_add(&mut self) {
+        let Some(equ) = tool(self).equ.as_mut() else { return };
+        let name = equ.input.text.trim().to_owned();
+        if name.is_empty() || equ.files.contains(&name) {
+            return;
+        }
+        let mut files = equ.files.clone();
+        files.push(name);
+        equ.input = TextEdit::new("");
+        self.fp_equ_save(files);
+    }
+
+    pub fn fp_equ_add_named(&mut self, name: &str) {
+        if let Some(equ) = tool(self).equ.as_mut() {
+            equ.input = TextEdit::new(name);
+        }
+        self.fp_equ_add();
+    }
+
+    pub fn fp_equ_remove(&mut self, at: usize) {
+        let Some(mut files) = tool(self).equ.as_ref().map(|equ| equ.files.clone()).filter(|files| at < files.len()) else { return };
+        files.remove(at);
+        self.fp_equ_save(files);
+    }
+
+    pub fn fp_equ_move(&mut self, at: usize, down: bool) {
+        let Some(mut files) = tool(self).equ.as_ref().map(|equ| equ.files.clone()) else { return };
+        let to = if down { at + 1 } else { at.wrapping_sub(1) };
+        if at >= files.len() || to >= files.len() {
+            return;
+        }
+        files.swap(at, to);
+        self.fp_equ_save(files);
     }
 
     pub fn fp_wait(&mut self) {

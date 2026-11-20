@@ -116,6 +116,26 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-21 00:30, netclass.assign command (scope sch-edit), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev` (already contained). Gate on this head, debug profile, `TMP` on drive C, builds started with at least 21 GB free (62 GB), every cargo command with the full prefix: comments 0 forbidden in 0 files, `cargo te` 1,701 passed 0 failed 3 ignored (the `kelvin-app` package: 224 passed), `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.
+1. New command `netclass.assign` (`patterns`, `netclass`; KiCad action `eeschema.InteractiveEdit.assignNetclass`): adds the pattern assignments to the project's net settings as `NET_SETTINGS::SetNetclassPatternAssignment` does (bus vector and bus group patterns expand to their members through `for_each_bus_member`; an assignment that exists is not added twice); a class that the project lacks is refused. Test `a_net_class_is_assigned_to_patterns_and_bus_members_once` (`D[0..1]` gives `D0` and `D1`). Ledger: Assign Netclass row set to partial. Open: the dialog in the app, the patterns of the selected nets (`getNetNamePattern` of `SCH_EDITOR_CONTROL::AssignNetclass`: bus prefix patterns, refusal of unlabeled nets), the highlight of the nets while the dialog is open.
+Next: the Assign Netclass dialog (selected nets to patterns), Rescue and Remap symbols (`eeschema/project_rescue.cpp`, 875 lines, legacy projects), plot export.
+
+### 2026-11-20 23:55, equivalence files pane of Assign Footprints (scope footprint-assignment), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev` (already contained). Gate on this head, debug profile, `TMP` on drive C, builds started with at least 21 GB free (62 GB), every cargo command with the full prefix: comments 0 forbidden in 0 files, `cargo te` 1,700 passed 0 failed 3 ignored (the `kelvin-app` package: 224 passed), `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.
+1. The toolbar button Equivalence Files of the Assign Footprints window shows the project's footprint association files with Up, Down and Remove for each file and an input with Add. Each change is one call of `footprint.set_equivalence_files` and one undo entry of the project; auto-association reads the list. Test `the_equivalence_files_pane_adds_orders_and_removes_files_of_the_project`. Snapshots judged: `footprint-assignment-equ-1x.png` (two files, Up and Down enabled as the position allows), `footprint-assignment-1x.png` (toolbar fits; the search box is 160 px wide now). Ledger: `11-dialogs.md`, `14-unassigned.md` notes. Open: the path substitution list, a file chooser.
+Next: Rescue and Remap symbols; plot export (PNG, clipboard).
+
+### 2026-11-20 23:20, operating point strip, Mark sim exclusions (scopes sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev` (`c133b566`). Gate on this head, debug profile, `TMP` on drive C, builds started with at least 21 GB free (64 GB), every cargo command with the full prefix: comments 0 forbidden in 0 files, `cargo te` 1,700 passed 0 failed 3 ignored (the `kelvin-app` package: 223 passed), `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.
+1. Round 41 on `simulator-op`: the tag `a72cfb00` that you merged is older than my corrections of round 40. In this head the lower tab "Operating point" is gone (values once, in the plot area), and the strip hides Cursor 1, Cursor 2, Legend, Dotted phase and current, and Dark plot when the analysis has no trace. Snapshot judged: `simulator-op-1x.png` (strip shows only Output panel).
+2. Mark Items Excluded from Simulation: View menu toggle and palette action, checked state, redraws (`SchMarkSimExclusions`; setting `appearance.mark_sim_exclusions`). Test `mark_sim_exclusions_is_a_checked_toggle_of_the_schematic_view`. Snapshots `sheet-sim-marked` and `sheet-sim-unmarked` on `demos/simulation/q17` differ over the excluded symbols (pixel difference box 346..998 by 365..578); judged by eye at 1x, the X marks are small at that scale.
+3. Order of 22:15: the line "D:/kelvin/target free since" is under `## For the orchestrator`; no cargo command of this lane lacked the prefix since.
+Next: Rescue and Remap symbols, the equivalence files dialog, plot export.
+
 ### 2026-11-20 22:45, simulator cursors in the workbook (scope sim, app, engine), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Gate on this head (merge of `dev` was already contained), debug profile, `TMP` on drive C, builds started with at least 21 GB free (62 GB): comments 0 forbidden in 0 files, `cargo te` 1,695 passed 0 failed 3 ignored, `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.

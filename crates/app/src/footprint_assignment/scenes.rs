@@ -20,3 +20,10 @@ pub fn assigned(s: &mut State) {
     open(s);
     s.fp_assign();
 }
+
+pub fn equ(s: &mut State) {
+    open(s);
+    s.fp_equ_toggle();
+    s.fp_equ_add_named("Resistor_SMD.equ");
+    s.fp_equ_add_named("${KIPRJMOD}/parts.equ");
+}

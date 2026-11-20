@@ -12,7 +12,7 @@ Heads: `ok/checks` at `372e7842` (check on engine, render, app, cli and xtask; t
 
 (d) drc-misc: the polygon arms of text boxes, table cells, tables, targets, dimensions and barcodes in `ExprBoard::transform_shape_to_polygon` (sliver checker and every provider that calls it); fixture `sliver-copper-items` equal. The `Violation report` row of `06-drc.md` is done on the 73-case gate above.
 
-(e) Open finding, not a fix yet: a polygon that crosses a table gives three `shorting_items` markers in Kelvin and one in KiCad (see `drc-misc.md`, round 17). I am reading it with a throwaway test.
+(e) Fixed: a polygon that crossed a table gave three `shorting_items` markers in Kelvin and one in KiCad; `textbox_shown_effective_shape` used the clamped `width()` instead of the raw stroke width, so table cells (stroke -1) had an outline. The table is in the `sliver-copper-items` fixture; 27 fixtures equal.
 
 ### 2026-11-20 07:55, round 17 (model `claude-sonnet-5-5`)
 

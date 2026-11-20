@@ -134,7 +134,7 @@ pub fn textbox_effective_shape(board: &Board, footprint: Option<&Footprint>, tex
 pub fn textbox_shown_effective_shape(board: &Board, textbox: &TextBox, shown: &str) -> ShapeCompound {
     let text = textbox_text(board, textbox);
     let mut compound = effective_shown_text_shape(&text.base, shown, textbox.text.angle);
-    if textbox.shape.width() >= 0 {
+    if textbox.shape.stroke.width >= 0 {
         for shape in textbox.shape.make_effective_shapes(false, false, board.design.max_error) {
             compound.add_shape(shape);
         }

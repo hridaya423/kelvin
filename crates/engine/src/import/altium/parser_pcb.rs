@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::binary_parser::AltiumBinaryParser;
 use super::props_utils::{
-    read_bool, read_double, read_int, read_kicad_unit, read_kicad_unit_checked, read_string, read_unicode_string, Props,
+    read_double, read_int, read_kicad_unit, read_kicad_unit_checked, read_string, Props,
 };
 use super::{AltiumError, Log};
 use crate::geom::vector2d::V2;

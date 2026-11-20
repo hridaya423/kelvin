@@ -2,11 +2,10 @@
 // A PEG matcher replaces PEGTL. As in PEGTL, an action runs as soon as its rule matches, and it stays applied when an
 // enclosing rule fails later; rules inside `not_at` run no action.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::mem::take;
 use std::path::Path;
 
-use super::archive_parts::{CadstarPinPosition, CadstarPinType};
 use super::parts_lib_model::*;
 
 pub(super) type Match = Result<bool, ParseError>;

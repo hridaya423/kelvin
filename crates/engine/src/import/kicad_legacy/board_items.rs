@@ -1,30 +1,17 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/kicad_legacy/pcb_io_kicad_legacy.cpp: loadZONE_CONTAINER, loadDIMENSION and loadPCB_TARGET.
 
-use std::collections::HashSet;
-use std::fs;
-use std::path::Path;
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::kiid::Kiid;
-use crate::pcb::board::Board;
 use crate::pcb::dimension::{Dimension, DimensionKind};
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
-use crate::pcb::overbar::convert_to_new_overbar_notation;
-use crate::pcb::page::{PageInfo, PageSizeType};
-use crate::pcb::page::TitleBlock;
-use crate::pcb::parser::Parser;
 use crate::pcb::polyline::LineChain;
-use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType, Stroke, ARC_HIGH_DEF};
+use crate::pcb::shape::ARC_HIGH_DEF;
 use crate::pcb::target::Target;
-use crate::pcb::text::{HAlign, Text, VAlign};
-use crate::pcb::track::{BoardTrack, Track, Via, ViaType};
-use crate::pcb::trigo::EdaAngle;
-use crate::pcb::units::{ki_round, mm_to_iu, IU_PER_MILS, IU_PER_MM};
 use crate::pcb::zone::{CornerSmoothing, HatchStyle, Zone, ZoneConnection, ZoneFill, ZoneFillMode};
-use super::super::common::wx_log::WxLog;
-use super::cline::{from_utf8, replace_illegal_file_name_chars, str_purge, CLine, LineReader};
+use super::cline::from_utf8;
 use super::IoError;
 use super::board::*;
 

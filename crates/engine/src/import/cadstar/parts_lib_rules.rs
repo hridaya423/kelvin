@@ -1,11 +1,11 @@
 // Port of KiCad 10.0.8 common/io/cadstar/cadstar_parts_lib_grammar.h and cadstar_parts_lib_parser.cpp: the grammar rules.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::mem::take;
 
 use super::archive_parts::{CadstarPinPosition, CadstarPinType};
 use super::parts_lib_model::*;
-use super::parts_lib_parser::{helper_string_to_long, Exclusion, Match, ParseError, Parser, State, RESERVED_WORDS_STAR_LINES};
+use super::parts_lib_parser::{Match, ParseError, Parser, State, RESERVED_WORDS_STAR_LINES};
 
 impl Parser {
     pub(super) fn hierarchy_node_index(&mut self) -> Match {

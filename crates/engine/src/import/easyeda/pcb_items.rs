@@ -1,35 +1,22 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/easyeda/pcb_io_easyeda_parser.cpp: the arc, 3D model, text and pad records.
 
 use std::collections::BTreeMap;
-use serde_json::Value;
-use crate::font::fontconfig::find_font_report;
 use crate::font::strings::{escape_string, EscapeContext};
-use crate::font::KICAD_FONT_NAME;
 use crate::geom::eda_angle::EdaAngle as GeomAngle;
-use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_line_chain::ShapeLineChain;
-use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
-use crate::kiid::Kiid;
-use crate::pcb::board::Board;
-use crate::pcb::fix_board_shape::connect_board_shapes;
 use crate::pcb::footprint::{Footprint, LibId, Model3d};
-use crate::pcb::group::Group;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib};
-use crate::pcb::padstack::{DrillShape, PadShape, Primitive};
-use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType, Stroke};
-use crate::pcb::text::{Field, FieldId, HAlign, Text, VAlign};
-use crate::pcb::track::{BoardTrack, Track, Via};
+use crate::pcb::padstack::{DrillShape, PadShape};
+use crate::pcb::text::{FieldId, HAlign, Text, VAlign};
 use crate::pcb::trigo::{EdaAngle, ANGLE_0, ANGLE_180};
-use crate::pcb::units::{format_g, mm_to_iu};
-use crate::pcb::zone::{IslandRemovalMode, Zone, ZoneConnection};
-use super::base::{arc_center, at, convert, transform_text_to_baseline, wx_atoi, wx_split, ParserBase};
-use super::common::{footprint_is_on_layer, footprint_layer_bbox, line_chain, set_poly_shape, unescape_html};
-use super::structs::{json_string, json_string_map};
+use crate::pcb::units::format_g;
+use super::base::{at, convert, transform_text_to_baseline, wx_split};
+use super::common::unescape_html;
 use super::IoError;
 use super::pcb_parser::*;
 
@@ -318,5 +305,4 @@ impl PcbParser {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
 }

@@ -116,6 +116,12 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 17:40, simulator run on a worker thread (scope sim, app and engine), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+1. The run does not hold the interface: `sim.run`'s work is `run_request` on a `RunRequest` (engine, `sim/simulator/queries.rs`), which the window runs on a thread (`simulator/job.rs`, polled with `take_simulation`). While it runs, Run Simulation becomes Stop Simulation; Stop kills ngspice (`CancelFlag` in `RunExtras`, checked in the ngspice wait loop) and the earlier plot stays; the footer says so. A second request while a run is busy runs after it. Headless runs and tests wait for the result, so the snapshots and tests stay deterministic. Test `a_long_run_stops_on_request_and_leaves_the_earlier_plot` (a `.tran 1n 1000` run, stopped after 300 ms); the 10 simulator tests pass.
+2. Ledger: Stop Simulation `done`. Limits: the first Probe before any run waits for that run; no progress bar (the footer says Running).
+Gate and tag follow this note.
+
 ### 2026-11-20 16:10, simulator tuner and the round 33 faults (scope sim, app, xtask), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev-next` (no conflict). Gate on the merged head: comments 0 forbidden, check 0, app tests 0 failed, rest 0 failed.

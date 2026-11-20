@@ -141,3 +141,30 @@ fn a_long_run_stops_on_request_and_leaves_the_earlier_plot() {
     assert_eq!(simulator.run, before);
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back() {
+    let Some((directory, mut s)) = demo_copy("tabs") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    let first = sim(&mut s).run.as_ref().unwrap().command.clone();
+    s.simulator_new_tab();
+    assert!(sim(&mut s).run.is_none() && sim(&mut s).tabs.len() == 2 && sim(&mut s).active == 1);
+    sim(&mut s).command = rune::TextEdit::new(".ac dec 10 1 1meg");
+    s.simulator_run();
+    assert_eq!(sim(&mut s).run.as_ref().unwrap().analysis, "Small-Signal Analysis");
+    s.simulator_select_tab(0);
+    assert_eq!(sim(&mut s).run.as_ref().unwrap().command, first);
+    s.simulator_save_workbook();
+    let file = directory.join("sallen_key.wbk");
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(saved.contains(".ac dec 10 1 1meg") && saved.contains(&first));
+    s.simulator_close_tab(1);
+    assert_eq!((sim(&mut s).tabs.len(), sim(&mut s).active), (1, 0));
+    s.simulator_open_workbook();
+    let simulator = sim(&mut s);
+    assert_eq!((simulator.tabs.len(), simulator.active), (2, 0));
+    assert_eq!(simulator.tabs[1].command, ".ac dec 10 1 1meg");
+    assert_eq!(simulator.run.as_ref().unwrap().command, first);
+    let _ = std::fs::remove_dir_all(&directory);
+}

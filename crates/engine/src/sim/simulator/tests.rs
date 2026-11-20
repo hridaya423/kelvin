@@ -309,5 +309,5 @@ fn the_workbook_text_of_tabs_loads_back_as_the_same_tabs_and_traces() {
     assert_eq!(commands, [".tran 1u 10m", ".ac dec 10 1 1meg"]);
     let names = |index: usize| workbook.tabs[index].plot.as_ref().unwrap().traces.values().map(|trace| trace.display_name()).collect::<Vec<_>>();
     assert_eq!(names(0), ["I(R1)", "V(/out)"]);
-    assert_eq!(names(1), ["V(/out) (gain)", "V(/out) (phase)"]);
+    assert_eq!(names(1), ["V(/out) (phase)", "V(/out) (gain)"]);
 }

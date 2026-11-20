@@ -3,6 +3,7 @@
 pub(crate) mod job;
 mod plot;
 pub mod scenes;
+mod tabs;
 mod view;
 
 use std::path::PathBuf;
@@ -16,6 +17,7 @@ use serde_json::{Value, json};
 
 pub use job::Running;
 pub use plot::Look;
+pub use tabs::Tab;
 pub use view::{DOCK_W, dock, view};
 
 use crate::dialogs::session_only;
@@ -173,6 +175,8 @@ impl Run {
 }
 
 pub struct Simulator {
+    pub tabs: Vec<Tab>,
+    pub active: usize,
     pub command: TextEdit,
     pub chosen: Vec<String>,
     pub tuners: Vec<Tuner>,
@@ -209,7 +213,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();

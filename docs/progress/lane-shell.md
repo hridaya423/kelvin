@@ -6,6 +6,11 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 21:30, round 36 corrections
+
+- Merged `dev` (`de37a5b1`). Set Teardrops: the row label "Action" is gone (the section header stays); number fields whose description says percent show `%` (Best length, Best width, Track width limit, and the percent fields of Pad Properties). Snapshot judged: `D:/kelvin/snaps/td3/t-teardrops-specified.png`.
+- Gates on the merged tree: `cargo te` 1,664 passed; `cargo ti` passed; `cargo to` passed (kelvin-app 206 passed); `cargo xtask comments` 0 forbidden.
+
 ### 2026-11-20 20:50, Rule Area Properties
 
 - Rule Area Properties is a dialog on `board.edit_zone` now: layers (one row per board layer), keepouts, placement (sheet picker, component class name, group picker), outline display, name, locked. A rule area has an inspector button for it.

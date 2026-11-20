@@ -997,6 +997,8 @@ impl State {
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
             Action::Annotate => crate::dialogs::open(self, &crate::dialogs::sch::ANNOTATE),
+            Action::UpdateSymbols => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_SYMBOLS),
+            Action::ChangeSymbols => crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS),
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
             Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
@@ -1361,6 +1363,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         (crate::dialogs::pcb::UPDATE_PCB.buttons[0].press)(s);
     }),
     ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
+    ("update-symbols", |s| sch_dialog_scene(s, Action::UpdateSymbols, &[], &[])),
+    ("update-symbols-match", |s| {
+        sch_dialog_scene(s, Action::UpdateSymbols, &[], &[]);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("scope", "reference");
+            form.fill("reference", "R*");
+        }
+        palette::form::check(s);
+    }),
+    ("change-symbols", |s| sch_dialog_scene(s, Action::ChangeSymbols, &[("reference", "R*"), ("new_lib_id", "Device:R_Small")], &[])),
     ("annotate-messages", |s| {
         sch_dialog_scene(s, Action::Annotate, &[], &[]);
         palette::form::apply(s);

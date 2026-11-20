@@ -1,0 +1,314 @@
+// Port of KiCad 10.0.8 cvpcb/cvpcb_mainframe.cpp (the symbol, footprint and library lists, the filters, the status line,
+// SaveFootprintAssociation) and cvpcb/tools/cvpcb_association_tool.cpp over the engine's footprint assignment model.
+
+pub mod scenes;
+mod view;
+
+use kelvin_engine::core::Call;
+use kelvin_engine::core::sch_cvpcb::{auto_associate, filter_status, read_components, read_footprints};
+use kelvin_engine::sch::cvpcb::associate::{Assignments, Association, FilterOptions};
+use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
+use kelvin_render::library::footprint_preview;
+use rune::TextEdit;
+use rune_kit::Kit;
+use serde_json::json;
+
+pub use view::view;
+
+use crate::shell::{PREVIEW, State};
+use crate::theme::kit;
+
+pub const TITLE: &str = "Assign Footprints";
+const LIMIT: usize = 400;
+const PREVIEW_SIZE: (u32, u32) = (320, 220);
+
+pub struct Row {
+    pub id: String,
+    pub name: String,
+    pub library: String,
+    pub pads: u32,
+    pub description: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    DeleteAll,
+    Discard,
+}
+
+pub struct Assign {
+    pub model: Assignments,
+    pub original: Vec<String>,
+    pub cursor: usize,
+    pub filters: FilterOptions,
+    pub library: String,
+    pub libraries: Vec<(String, usize)>,
+    pub search: TextEdit,
+    pub candidates: Vec<Row>,
+    pub total: usize,
+    pub chosen: usize,
+    pub status: String,
+    pub message: Option<String>,
+    pub drawn: bool,
+    pub ask: Option<Ask>,
+    pub reveal: bool,
+    pub kit: Kit,
+}
+
+impl Assign {
+    pub fn changes(&self) -> usize {
+        self.model.netlist.components.iter().zip(&self.original).filter(|(component, original)| component.fpid.format() != **original).count()
+    }
+
+    pub fn unassigned(&self) -> usize {
+        self.model.netlist.components.iter().filter(|component| component.fpid.is_empty()).count()
+    }
+
+    pub fn missing(&self, index: usize) -> bool {
+        self.model.missing_footprints().contains(&index)
+    }
+}
+
+fn tool(s: &mut State) -> &mut Assign {
+    s.assign.as_mut().expect("the footprint assignment tool is open")
+}
+
+impl State {
+    pub fn open_footprint_assignment(&mut self) {
+        let Some(engine) = self.engine.as_ref() else { return };
+        let netlist = match read_components(engine) {
+            Ok(netlist) => netlist,
+            Err(error) => {
+                self.toast(TITLE, error.to_string(), false);
+                return;
+            }
+        };
+        if netlist.components.is_empty() {
+            self.toast(TITLE, "The schematic has no symbol to assign a footprint to.", false);
+            return;
+        }
+        let footprints = read_footprints(engine);
+        let mut libraries: Vec<(String, usize)> = Vec::new();
+        for info in footprints.items() {
+            match libraries.iter_mut().find(|(nickname, _)| *nickname == info.nickname) {
+                Some((_, count)) => *count += 1,
+                None => libraries.push((info.nickname.clone(), 1)),
+            }
+        }
+        libraries.sort_by(|a, b| str_num_cmp_ignore_case(&a.0, &b.0));
+        let original = netlist.components.iter().map(|component| component.fpid.format()).collect();
+        let model = Assignments::new(netlist, footprints);
+        let kit = kit(&self.theme.c);
+        self.assign = Some(Box::new(Assign {
+            model,
+            original,
+            cursor: 0,
+            filters: FilterOptions::default(),
+            library: String::new(),
+            libraries,
+            search: TextEdit::new(""),
+            candidates: Vec::new(),
+            total: 0,
+            chosen: 0,
+            status: String::new(),
+            message: None,
+            drawn: false,
+            ask: None,
+            reveal: true,
+            kit,
+        }));
+        self.fp_select(0);
+    }
+
+    pub fn fp_close(&mut self) {
+        let Some(assign) = self.assign.as_mut() else { return };
+        if assign.changes() > 0 && assign.ask != Some(Ask::Discard) {
+            assign.ask = Some(Ask::Discard);
+            return;
+        }
+        self.assign = None;
+    }
+
+    pub fn fp_select(&mut self, index: usize) {
+        let assign = tool(self);
+        assign.cursor = index.min(assign.model.netlist.components.len().saturating_sub(1));
+        assign.ask = None;
+        self.fp_refresh(true);
+    }
+
+    pub fn fp_refresh(&mut self, follow_assignment: bool) {
+        let assign = tool(self);
+        let component = assign.model.netlist.components.get(assign.cursor);
+        let text = assign.search.text.trim().to_owned();
+        let found = assign.model.candidates(component, &assign.library, &text, assign.filters);
+        assign.total = found.len();
+        assign.status = filter_status(assign.filters, component, &assign.library, &text, found.len());
+        assign.candidates = found
+            .iter()
+            .take(LIMIT)
+            .map(|info| Row { id: info.lib_id(), name: info.name.clone(), library: info.nickname.clone(), pads: info.unique_pad_count(), description: info.description().to_owned() })
+            .collect();
+        let current = component.map(|component| component.fpid.format()).unwrap_or_default();
+        let at = assign.candidates.iter().position(|row| row.id == current);
+        assign.chosen = match (follow_assignment, at) {
+            (true, Some(at)) => at,
+            (true, None) => 0,
+            (false, _) => assign.chosen.min(assign.candidates.len().saturating_sub(1)),
+        };
+        assign.reveal = true;
+        self.fp_preview();
+    }
+
+    pub fn reveal_assignment(&mut self, tx: &mut rune::Tx) {
+        let Some(assign) = self.assign.as_mut().filter(|assign| std::mem::take(&mut assign.reveal)) else { return };
+        tx.scroll_into_view(view::symbol_row_key(assign, assign.cursor));
+        tx.scroll_into_view(view::candidate_row_key(assign, assign.chosen));
+    }
+
+    pub fn fp_choose(&mut self, index: usize) {
+        let assign = tool(self);
+        assign.chosen = index.min(assign.candidates.len().saturating_sub(1));
+        assign.reveal = true;
+        self.fp_preview();
+    }
+
+    fn fp_preview(&mut self) {
+        let id = self.assign.as_ref().and_then(|assign| assign.candidates.get(assign.chosen)).map(|row| row.id.clone());
+        let shown = id.zip(self.engine.as_ref()).and_then(|(id, engine)| engine.libraries().footprint(&id).ok()).and_then(|footprint| footprint_preview(&footprint, PREVIEW_SIZE));
+        let drawn = shown.is_some();
+        if let Some(shown) = shown {
+            let canvas = &mut self.canvases[PREVIEW];
+            canvas.scene = shown.scene;
+            canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
+        }
+        tool(self).drawn = drawn;
+    }
+
+    pub fn fp_toggle_filter(&mut self, which: usize) {
+        let assign = tool(self);
+        match which {
+            0 => assign.filters.by_footprint_filters = !assign.filters.by_footprint_filters,
+            1 => assign.filters.by_pin_count = !assign.filters.by_pin_count,
+            _ => assign.filters.by_library = !assign.filters.by_library,
+        }
+        self.fp_refresh(false);
+    }
+
+    pub fn fp_pick_library(&mut self, library: &str) {
+        let assign = tool(self);
+        assign.library = if assign.library == library { String::new() } else { library.to_owned() };
+        self.fp_refresh(false);
+    }
+
+    fn fp_associate(&mut self, index: usize, footprint: &str, first: bool) {
+        let assign = tool(self);
+        if let Err(message) = assign.model.associate_footprint(&Association::new(index, footprint), first, true) {
+            assign.message = Some(message);
+        }
+    }
+
+    pub fn fp_assign(&mut self) {
+        let assign = tool(self);
+        let Some(id) = assign.candidates.get(assign.chosen).map(|row| row.id.clone()) else { return };
+        let cursor = assign.cursor;
+        self.fp_associate(cursor, &id, true);
+        self.fp_step_unassigned(true);
+    }
+
+    pub fn fp_delete(&mut self) {
+        let cursor = tool(self).cursor;
+        self.fp_associate(cursor, "", true);
+        self.fp_refresh(true);
+    }
+
+    pub fn fp_ask_delete_all(&mut self) {
+        tool(self).ask = Some(Ask::DeleteAll);
+    }
+
+    pub fn fp_delete_all(&mut self) {
+        let count = tool(self).model.netlist.components.len();
+        for index in 0..count {
+            self.fp_associate(index, "", index == 0);
+        }
+        tool(self).ask = None;
+        self.fp_select(0);
+    }
+
+    pub fn fp_step_unassigned(&mut self, forward: bool) {
+        let found = {
+            let assign = tool(self);
+            let count = assign.model.netlist.components.len();
+            (1..count).map(|step| if forward { (assign.cursor + step) % count } else { (assign.cursor + count - step) % count }).find(|&index| assign.model.netlist.components[index].fpid.is_empty())
+        };
+        match found {
+            Some(index) => self.fp_select(index),
+            None => self.fp_refresh(true),
+        }
+    }
+
+    pub fn fp_undo(&mut self, redo: bool) {
+        let assign = tool(self);
+        if redo {
+            assign.model.redo_association();
+        } else {
+            assign.model.undo_association();
+        }
+        self.fp_refresh(true);
+    }
+
+    pub fn fp_auto(&mut self) {
+        let Some(engine) = self.engine.as_ref() else { return };
+        let assign = self.assign.as_mut().expect("the footprint assignment tool is open");
+        let (found, load_errors) = auto_associate(engine, &mut assign.model);
+        let mut message = format!("{} footprint/symbol equivalences found.", found.equivalences_found);
+        for line in load_errors.iter().chain(&found.errors) {
+            message.push(' ');
+            message.push_str(line);
+        }
+        assign.message = Some(message);
+        self.fp_refresh(true);
+    }
+
+    pub fn fp_save(&mut self, and_file: bool) -> bool {
+        let assign = tool(self);
+        let list: Vec<_> = assign
+            .model
+            .netlist
+            .components
+            .iter()
+            .zip(&assign.original)
+            .filter(|(component, original)| component.fpid.format() != **original)
+            .map(|(component, _)| json!({ "reference": component.reference, "footprint": component.fpid.format() }))
+            .collect();
+        if !list.is_empty() {
+            let call = Call { command: "symbol.assign_footprints".into(), args: json!({ "assignments": list }) };
+            if let Err(error) = self.engine_apply(call) {
+                tool(self).message = Some(error);
+                return false;
+            }
+        }
+        let assign = tool(self);
+        assign.original = assign.model.netlist.components.iter().map(|component| component.fpid.format()).collect();
+        assign.model.modified = false;
+        assign.ask = None;
+        assign.message = Some("The footprint assignments are in the schematic.".to_owned());
+        if and_file {
+            self.run(crate::shell::keymap::Action::Save);
+        }
+        true
+    }
+
+    pub fn fp_save_and_close(&mut self) {
+        if self.fp_save(false) {
+            self.assign = None;
+        }
+    }
+
+    pub fn fp_discard(&mut self) {
+        self.assign = None;
+    }
+
+    pub fn fp_keep_editing(&mut self) {
+        tool(self).ask = None;
+    }
+}

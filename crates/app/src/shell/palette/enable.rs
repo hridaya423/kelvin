@@ -77,6 +77,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::SymbolShowElectricalTypes | Action::SymbolShowPinNumbers if s.ui.view != View::Symbol => Some("The symbol editor changes this view."),
         Action::SymbolPreviousUnit | Action::SymbolNextUnit if s.ui.view != View::Symbol => Some("The symbol editor changes the unit."),
         Action::SymbolPreviousUnit | Action::SymbolNextUnit if s.symbol_editor.units < 2 => Some("The open symbol has one unit."),
+        Action::AssignFootprints if s.ui.view != View::Schematic => Some("The schematic editor assigns footprints."),
         Action::ToggleDesignBlocks if s.ui.view != View::Schematic => Some("The schematic editor shows this panel."),
         Action::SimProbe | Action::SimTune if s.ui.view != View::Schematic => Some("The schematic editor probes and tunes."),
         Action::SimProbe | Action::SimTune if s.simulator.is_none() => Some("Open the simulator first."),

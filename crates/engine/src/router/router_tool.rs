@@ -23,7 +23,7 @@ use super::pns_item::{BoardItemRef, ItemId, ItemKey, ItemRef, NetHandle, ANY_T, 
 use super::pns_itemset::ItemSet;
 use super::pns_kicad_iface::{net_code, BoardChange, KicadIface, KicadIfaceError, Preview, SizeChoice, ToolItem};
 use super::pns_layerset::PnsLayerRange;
-use super::pns_router::{Router, RouterIface};
+use super::pns_router::{Router, RouterIface, RouterMode};
 use super::pns_routing_settings::PnsMode;
 use super::pns_segment::Segment;
 use super::pns_tool_base::{pick_single_item, snap_to_item, ToolBase};
@@ -120,6 +120,19 @@ impl RouterTool {
 
     pub fn set_mode(&mut self, mode: PnsMode) {
         self.with(|_, router, _| router.settings_mut().set_mode(mode));
+    }
+
+    pub fn change_settings(&mut self, change: impl FnOnce(&mut super::pns_routing_settings::RoutingSettings)) {
+        self.with(|_, router, _| change(router.settings_mut()));
+    }
+
+    pub fn settings(&mut self) -> super::pns_routing_settings::RoutingSettings {
+        self.with(|_, router, _| router.settings().clone())
+    }
+
+    pub fn set_diff_pair(&mut self, diff_pair: bool) {
+        let mode = if diff_pair { RouterMode::RouteDiffPair } else { RouterMode::RouteSingle };
+        self.with(|_, router, _| router.set_mode(mode));
     }
 
     pub fn highlight(&self) -> Vec<i32> {
@@ -549,7 +562,12 @@ fn prepare_interactive(iface: &KicadIface<'_>, router: &mut Router<'_>, state: &
     router.update_sizes(&sizes);
 
     if let Some(net) = state.start_item.map(|id| router.get_world().item(id).net()).filter(|net| !net.is_null()) {
-        state.highlight = vec![net];
+        if router.mode() == RouterMode::RouteDiffPair {
+            let coupled = router.get_rule_resolver().map_or(NetHandle::NULL, |resolver| resolver.dp_coupled_net(net));
+            state.highlight = if coupled.is_null() { Vec::new() } else { vec![net, coupled] };
+        } else {
+            state.highlight = vec![net];
+        }
     }
 
     if !router.start_routing(state.start_snap, state.start_item, pns_layer) {

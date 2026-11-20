@@ -646,6 +646,9 @@ impl Engine {
             self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone(), self.route.layer_pairs.clone())?);
         }
         let tool = self.route.tool.as_mut().expect("the tool was made above");
+        if let Some(settings) = self.route.settings.take() {
+            tool.change_settings(|current| *current = settings);
+        }
         let note = (def.run)(tool, self.design.pcb(), &args)?;
         let status = tool.status();
         let nets = tool.highlight();

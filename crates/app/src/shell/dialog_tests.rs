@@ -1151,3 +1151,29 @@ fn the_zone_dialog_loads_the_zone_names_its_layers_and_ok_sets_the_fields_in_one
     assert_eq!((zone.layers.count(), zone.corner_radius, zone.fill_mode), (2, 1_500_000, kelvin_engine::pcb::zone::ZoneFillMode::HatchPattern));
     assert!(s.engine.as_ref().unwrap().can_undo(), "the edit is one undo step");
 }
+
+#[test]
+fn the_board_footprint_dialog_loads_the_footprint_and_ok_sets_the_values_in_one_step() {
+    use super::model::ItemAction;
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "footprint", false);
+    let selection = s.doc.selection.clone().expect("the footprint is described");
+    assert_eq!(selection.actions, [ItemAction::FootprintProperties], "the inspector offers the complete form");
+    s.item_action(ItemAction::FootprintProperties);
+    let loaded = args(&s);
+    assert_eq!((loaded["side"].as_str(), loaded["locked"].as_bool(), loaded["clearance"].is_null()), (Some("front"), Some(false), true));
+    let before_x = loaded["x"].as_i64().expect("the position is loaded");
+    fill(&mut s, "x", "100");
+    choose(&mut s, "side", "back");
+    toggle(&mut s, "dnp", true);
+    fill(&mut s, "clearance", "0.3");
+    let sent = args(&s);
+    assert_eq!((sent["x"].as_i64(), sent["side"].as_str(), sent["dnp"].as_bool(), sent["clearance"].as_i64()), (Some(100_000_000), Some("back"), Some(true), Some(300_000)));
+    assert_ne!(before_x, 100_000_000);
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_footprint_properties".into(), args: sent });
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let id = s.palette.form.as_ref().map(|form| form.ids[0].clone()).expect("the dialog stays open on the footprint");
+    let footprint = board.footprints.iter().find(|footprint| footprint.uuid.to_string() == id).unwrap();
+    assert_eq!((footprint.pos.x, footprint.layer.name().as_str(), footprint.clearance), (100_000_000, "B.Cu", Some(300_000)));
+    assert!(s.engine.as_ref().unwrap().can_undo(), "the edit is one undo step");
+}

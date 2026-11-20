@@ -1247,3 +1247,36 @@ fn edit_zone_sets_the_dialog_values_checks_them_and_is_one_undo_step() {
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+#[test]
+fn set_footprint_properties_sets_the_dialog_values_in_one_undo_step() {
+    use crate::pcb::footprint::{FP_DNP, FP_SMD};
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
+    let mut engine = board("footprint-properties", &footprint(&pad));
+    let before = engine.design().render(DocId::Board);
+    let id = the_footprint(&engine).uuid.to_string();
+    let run = |engine: &mut Engine, args: Value| {
+        let mut args = args;
+        args["selection"] = json!([id]);
+        engine.apply_batch(&[call("board.set_footprint_properties", args)])
+    };
+    run(
+        &mut engine,
+        json!({
+            "x": 20_000_000, "y": 30_000_000, "orientation": 90.0, "side": "back", "locked": true, "type": "smd", "dnp": true,
+            "clearance": 200_000, "solder_mask_margin": 50_000, "solder_paste_margin_ratio": 10.0, "allow_solder_mask_bridges": true, "zone_connection": "full",
+        }),
+    )
+    .unwrap();
+    let edited = the_footprint(&engine);
+    assert_eq!((edited.pos, edited.layer.name().as_str(), edited.locked), (V2::new(20_000_000, 30_000_000), "B.Cu", true));
+    assert_eq!(edited.orient.degrees(), 90.0);
+    assert_eq!(edited.attributes & (FP_SMD | FP_DNP), FP_SMD | FP_DNP);
+    assert_eq!((edited.clearance, edited.solder_mask_margin, edited.solder_paste_margin_ratio, edited.zone_connection, edited.allow_solder_mask_bridges), (Some(200_000), Some(50_000), Some(0.1), 2, true));
+    run(&mut engine, json!({ "clearance": null, "dnp": false })).unwrap();
+    assert_eq!((the_footprint(&engine).clearance, the_footprint(&engine).attributes & FP_DNP), (None, 0));
+    assert!(run(&mut engine, json!({ "clearance": -1 })).is_err());
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

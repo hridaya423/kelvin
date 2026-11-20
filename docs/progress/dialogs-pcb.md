@@ -102,3 +102,11 @@ Who and how often (rule 13, step b). A board designer edits a zone many times in
 - The inspector actions are now `ItemAction` (was `SymbolAction`): Update from library and Change symbol for a symbol, Zone properties for a zone.
 - Open: the Open Zone Manager button (Zone Manager is a separate row), the per-layer hatch offset grid, the rule area dialog (the keepout flags are rows of the inspector), the conversion settings.
 
+## Slice 9: Footprint Properties of the board (2026-11-20)
+
+Who and how often. A designer moves, rotates, flips and locks footprints all the time (canvas, inspector rows), sets Do not populate and the exclusions a few times per project, and sets clearance overrides or the zone connection of one footprint rarely. The inspector holds the frequent values inline; the dialog is the complete form for the rest, one undo step.
+
+- `board.set_footprint_properties` sets position, orientation, side (the flip of KiCad), locked, type, attributes, overrides, bridged mask and zone connection of the selected footprints in one commit. The values come through the property setters of the item, so the flip moves the children as the inspector does.
+- The dialog opens from the Footprint properties button of the inspector. It has no keymap row (KiCad names no action for it; E shows the inspector).
+- Open: see the parity row.
+

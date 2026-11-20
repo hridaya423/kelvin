@@ -2084,6 +2084,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-run", crate::simulator::scenes::run),
     ("simulator-dock", crate::simulator::scenes::dock),
     ("simulator-op", crate::simulator::scenes::op),
+    ("simulator-op-zoom", crate::simulator::scenes::op_zoom),
     ("simulator-tabs", crate::simulator::scenes::tabs),
     ("simulator-probe", crate::simulator::scenes::probe),
     ("simulator-tune", crate::simulator::scenes::tune),

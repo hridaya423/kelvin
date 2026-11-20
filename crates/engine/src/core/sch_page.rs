@@ -67,7 +67,7 @@ fn set_page_settings(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         page.set_portrait(portrait);
     }
     let texts = |block: &mut TitleBlock| {
-        let mut set = |name: &str, field: &mut String| {
+        let set = |name: &str, field: &mut String| {
             if let Some(value) = args.opt_text(name) {
                 *field = value.to_string();
             }

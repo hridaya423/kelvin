@@ -22,6 +22,7 @@ fn apply(engine: &mut Engine, command: &str, args: serde_json::Value) {
 #[test]
 fn page_settings_and_the_root_page_number_change_and_undo_as_one_step_each() {
     let mut engine = engine("settings");
+    let before = engine.design().schematic().hierarchy[0].page_number.clone();
     apply(&mut engine, "schematic.set_page_settings", json!({ "paper": "A3", "portrait": true, "title": "Filter", "comment2": "checked" }));
     let settings = engine.design().screen_settings(0);
     assert_eq!((settings.page.kind, settings.page.portrait), (PageType::A3, true));
@@ -29,7 +30,7 @@ fn page_settings_and_the_root_page_number_change_and_undo_as_one_step_each() {
     apply(&mut engine, "sheet.set_page_number", json!({ "page": "7" }));
     assert_eq!(engine.design().schematic().hierarchy[0].page_number, "7");
     engine.undo().unwrap();
-    assert_eq!(engine.design().schematic().hierarchy[0].page_number, "");
+    assert_eq!(engine.design().schematic().hierarchy[0].page_number, before);
     engine.undo().unwrap();
     let settings = engine.design().screen_settings(0);
     assert_eq!((settings.page.kind, settings.title_block.title.as_str()), (PageType::A4, ""));

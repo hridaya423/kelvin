@@ -21,6 +21,10 @@ const ROW_H: f32 = 28.0;
 const LIBRARY_W: f32 = 220.0;
 const SYMBOLS_W: f32 = 470.0;
 const PREVIEW_H: f32 = 200.0;
+const CAPTION_H: f32 = 36.0;
+const STATUS_H: f32 = 24.0;
+const NOTE_H: f32 = 24.0;
+const PREVIEW_CHROME: f32 = 16.0 + 8.0 + CAPTION_H + 0.5;
 const REFERENCE_W: f32 = 64.0;
 const VALUE_W: f32 = 116.0;
 
@@ -194,14 +198,14 @@ fn symbols(s: &State, a: &Assign, body: f32) -> El {
         .child(col().h(whole_rows(body)).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
 }
 
-fn preview(s: &State, a: &Assign) -> El {
+fn preview(s: &State, a: &Assign, well_h: f32) -> El {
     let c = &s.theme.c;
     let chosen = a.candidates.get(a.chosen);
-    let well = el().key("fp-preview").h(PREVIEW_H).grow(1.0).radius(radius::ROW).fill(c.well).clip_rounded(radius::ROW).children(a.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()));
+    let well = el().key("fp-preview").h(well_h).grow(1.0).radius(radius::ROW).fill(c.well).clip_rounded(radius::ROW).children(a.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()));
     let caption = chosen.map(|row| {
         col().gap(2.0).child(text(row.id.clone()).font(ty::LABEL_STRONG).color(c.ink).truncate()).children((!row.description.is_empty()).then(|| text(row.description.clone()).font(ty::LABEL).color(c.ink_muted).truncate()))
     });
-    col().key("fp-preview-pane").px(12.0).py(8.0).gap(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(row().child(well)).children(caption)
+    col().key("fp-preview-pane").px(12.0).py(8.0).gap(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(row().child(well)).child(col().h(CAPTION_H).children(caption))
 }
 
 fn loading_pane(c: &Colors, a: &Assign) -> El {
@@ -225,20 +229,23 @@ fn loading_pane(c: &Colors, a: &Assign) -> El {
         )
 }
 
-fn footprints(s: &State, a: &Assign) -> El {
+fn footprints(s: &State, a: &Assign, body: f32) -> El {
     let c = &s.theme.c;
     let rows = col().key("fp-candidate-rows").growth(GrowthSpec::default()).virtual_rows(a.candidates.len(), ROW_H, candidate_line_key, candidate_line);
     let note = (a.total > a.candidates.len()).then(|| text(format!("The first {} of {} footprints are listed; narrow the search.", a.candidates.len(), a.total)).font(ty::LABEL).color(c.ink_muted));
     if a.loading.is_some() {
         return loading_pane(c, a);
     }
+    let note_h = if note.is_some() { NOTE_H } else { 0.0 };
+    let available = body - space::ROW_H - STATUS_H - note_h - PREVIEW_CHROME;
+    let list_h = (((available - PREVIEW_H) / ROW_H).floor().max(1.0)) * ROW_H;
     col().grow(1.0)
         .min_w(0.0)
         .child(group_label(c, "Footprints"))
-        .child(col().px(12.0).pb(4.0).child(text(a.status.clone()).font(ty::LABEL).color(c.ink_muted).wrap()))
-        .child(col().grow(1.0).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
-        .children(note.map(|note| col().px(12.0).py(4.0).child(note)))
-        .child(preview(s, a))
+        .child(col().h(STATUS_H).px(12.0).child(text(a.status.clone()).font(ty::LABEL).color(c.ink_muted).truncate()))
+        .child(col().h(list_h).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
+        .children(note.map(|note| col().h(NOTE_H).px(12.0).child(note)))
+        .child(preview(s, a, (available - list_h).max(PREVIEW_H)))
 }
 
 fn toolbar(s: &State, a: &Assign) -> El {
@@ -336,7 +343,7 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         .label(TITLE)
         .child(title)
         .child(toolbar(s, a))
-        .child(row().grow(1.0).min_h(0.0).child(libraries(s, a, body)).child(symbols(s, a, body)).child(footprints(s, a)))
+        .child(row().grow(1.0).min_h(0.0).child(libraries(s, a, body)).child(symbols(s, a, body)).child(footprints(s, a, body)))
         .child(footer(s, a));
     el().key("footprint-assignment-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

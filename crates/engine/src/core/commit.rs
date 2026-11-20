@@ -438,7 +438,6 @@ impl<'a> Commit<'a> {
                 | Picker::Nets { .. }
                 | Picker::Screen { .. }
                 | Picker::ScreenSettings { .. }
-            | Picker::ScreenSettings { .. }
                 | Picker::Project { .. }
                 | Picker::BoardSettings { .. }
                     | Picker::SchVariants { .. }

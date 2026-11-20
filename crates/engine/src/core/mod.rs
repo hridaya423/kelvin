@@ -44,9 +44,12 @@ mod pcb_dimension;
 mod pcb_via;
 pub mod pcb_draw;
 mod pcb_barcode;
+mod pcb_global_delete;
+mod pcb_global_edit;
 pub(crate) mod pcb_text;
 mod pcb_track;
 mod pcb_zone_create;
+mod pcb_zone_derived;
 mod pcb_zone_manager;
 pub mod pcb_item;
 mod pcb_generators;
@@ -577,6 +580,12 @@ impl Engine {
             self.drc_rules_modified = false;
             written.push(path);
         }
+        written.extend(self.save_project()?);
+        Ok(written)
+    }
+
+    pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
+        let mut written = None;
         if self.project_modified
             && let Some(project) = &mut self.project
         {
@@ -584,7 +593,7 @@ impl Engine {
                 project.file.set("schematic.variants", schematic.variants.descriptions_json());
             }
             write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
-            written.push(project.path.clone());
+            written = Some(project.path.clone());
         }
         self.project_modified = false;
         Ok(written)
@@ -636,6 +645,10 @@ impl Engine {
             (None, Some(choice)) => choice.clone(),
             (None, None) => pcb_route::default_sizes(self.project.as_ref()),
         }
+    }
+
+    pub fn via_size(&self) -> (i32, i32) {
+        pcb_via::current_via_size(self.project.as_ref())
     }
 
     pub fn dimension_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::dimension::Dimension, CommandError> {

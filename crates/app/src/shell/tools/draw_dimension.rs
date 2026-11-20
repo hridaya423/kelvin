@@ -28,10 +28,10 @@ pub fn free_height(d: &Draw) -> bool {
     }
 }
 
-pub fn follow(d: &mut Draw, cursor: V2) {
+pub fn follow(d: &mut Draw, cursor: V2, constrain: bool) {
     let Some(&start) = d.points.first() else { return };
     let Some(&end) = d.points.get(1) else {
-        d.end = if d.kind == Kind::DimCenter { start + get_vector_snapped45(cursor - start, false) } else { cursor };
+        d.end = if d.kind == Kind::DimCenter || constrain { start + get_vector_snapped45(cursor - start, false) } else { cursor };
         if d.kind == Kind::DimOrthogonal {
             let bounds = Box2I::from_size(start, d.end - start);
             d.vertical = bounds.width() < bounds.height();
@@ -81,6 +81,14 @@ fn point(p: V2) -> Value {
 }
 
 pub fn args(d: &Draw) -> Option<Value> {
+    let mut args = base_args(d)?;
+    if d.kind != Kind::DimCenter {
+        args["arrow_direction"] = json!(if d.inward { "inward" } else { "outward" });
+    }
+    Some(args)
+}
+
+fn base_args(d: &Draw) -> Option<Value> {
     let &start = d.points.first()?;
     Some(match (d.kind, d.points.get(1)) {
         (Kind::DimAligned, Some(&end)) => json!({ "start": point(start), "end": point(end), "height": d.height }),
@@ -134,23 +142,23 @@ mod tests {
     #[test]
     fn an_aligned_height_is_the_cursor_distance_from_the_end_across_the_measured_line() {
         let mut d = started(Kind::DimAligned, &[V2::new(0, 0), V2::new(1000, 0)]);
-        follow(&mut d, V2::new(400, 250));
+        follow(&mut d, V2::new(400, 250), false);
         assert!((d.height - 250).abs() <= 1, "the cosine of a right angle leaves a rounding error that the cast to an integer keeps, as in KiCad");
-        follow(&mut d, V2::new(400, -90));
+        follow(&mut d, V2::new(400, -90), false);
         assert_eq!(d.height, -90);
     }
 
     #[test]
     fn an_orthogonal_dimension_measures_the_longer_side_until_the_cursor_leaves_the_box() {
         let mut d = started(Kind::DimOrthogonal, &[V2::new(0, 0)]);
-        follow(&mut d, V2::new(1000, 400));
+        follow(&mut d, V2::new(1000, 400), false);
         assert!(!d.vertical);
-        follow(&mut d, V2::new(300, -800));
+        follow(&mut d, V2::new(300, -800), false);
         assert!(d.vertical);
         d.points.push(V2::new(1000, 400));
-        follow(&mut d, V2::new(500, 200));
+        follow(&mut d, V2::new(500, 200), false);
         assert!(d.vertical, "inside the box the orientation stays");
-        follow(&mut d, V2::new(500, 900));
+        follow(&mut d, V2::new(500, 900), false);
         assert!(!d.vertical, "above or below the box it is horizontal");
         assert_eq!(d.height, 900);
     }
@@ -158,7 +166,16 @@ mod tests {
     #[test]
     fn a_center_mark_arm_keeps_to_a_multiple_of_45_degrees() {
         let mut d = started(Kind::DimCenter, &[V2::new(0, 0)]);
-        follow(&mut d, V2::new(1000, 300));
+        follow(&mut d, V2::new(1000, 300), false);
         assert_eq!(d.end, V2::new(1000, 0));
+    }
+
+    #[test]
+    fn the_angle_snap_setting_limits_the_end_of_an_aligned_dimension() {
+        let mut d = started(Kind::DimAligned, &[V2::new(0, 0)]);
+        follow(&mut d, V2::new(1000, 300), true);
+        assert_eq!(d.end, V2::new(1000, 0));
+        follow(&mut d, V2::new(1000, 300), false);
+        assert_eq!(d.end, V2::new(1000, 300));
     }
 }

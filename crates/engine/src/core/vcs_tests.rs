@@ -98,3 +98,24 @@ fn a_call_without_the_engine_answers_every_query_as_the_engine_does() {
     }
     assert!(matches!(vcs_call(None, "vcs.status", &json!({})), Err(CommandError::Refused(_))));
 }
+
+#[test]
+fn a_remote_with_a_password_or_key_checks_its_sign_in_before_it_changes_anything() {
+    let engine = project("signin");
+    run(&engine, "vcs.init", json!({}));
+    let refused = |args: Value| match vcs_command(Some(&engine), "vcs.remote", &args) {
+        Err(CommandError::Refused(message)) => message,
+        other => panic!("expected a refusal, got {other:?}"),
+    };
+    assert!(refused(json!({ "url": "https://example.com/x.git", "password": "secret" })).contains("user name"));
+    assert!(refused(json!({ "url": "git@example.com:x.git", "ssh_key": "C:/no/such/key" })).contains("cannot be read"));
+    let not_a_key = std::env::temp_dir().join("vcs").join(format!("not-a-key-{}", std::process::id()));
+    std::fs::write(&not_a_key, "hello\n").unwrap();
+    assert!(refused(json!({ "url": "git@example.com:x.git", "ssh_key": not_a_key.to_string_lossy() })).contains("not a valid SSH private key"));
+    let repository = engine.query("vcs.repository", &json!({})).unwrap();
+    assert_eq!(repository["has_remote"], false, "a refused sign-in leaves the repository without a remote");
+
+    assert_eq!(run(&engine, "vcs.remote", json!({ "url": "https://example.com/x.git", "username": "ada" }))["origin"], "https://ada@example.com/x.git");
+    let repository = engine.query("vcs.repository", &json!({})).unwrap();
+    assert_eq!((repository["connection"].as_str(), repository["remote_user"].as_str(), repository["has_password"].as_bool()), (Some("https"), Some("ada"), Some(false)));
+}

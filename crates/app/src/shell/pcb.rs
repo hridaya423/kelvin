@@ -37,6 +37,8 @@ pub struct Pcb {
     highlighted: Vec<(ItemId, Emphasis)>,
     hidden: Vec<ItemId>,
     ratsnest: LayerId,
+    ratsnest_shapes: Vec<Handle>,
+    hidden_nets: HashSet<i32>,
     edges: Vec<UnconnectedEdge>,
     marker_layers: [LayerId; 3],
     markers: Vec<(V2, Severity)>,
@@ -87,6 +89,8 @@ impl Pcb {
             highlighted: Vec::new(),
             hidden: Vec::new(),
             ratsnest,
+            ratsnest_shapes: Vec::new(),
+            hidden_nets: HashSet::new(),
             edges: Vec::new(),
             marker_layers,
             markers: Vec::new(),
@@ -150,12 +154,31 @@ impl Pcb {
         self.draw_ratsnest(scene);
     }
 
-    fn draw_ratsnest(&self, scene: &mut Scene) {
+    pub fn has_unconnected(&self, net: i32) -> bool {
+        self.edges.iter().any(|edge| edge.net == net)
+    }
+
+    fn draw_ratsnest(&mut self, scene: &mut Scene) {
+        for handle in self.ratsnest_shapes.drain(..) {
+            scene.remove(handle);
+        }
         let side = self.side();
-        for edge in self.edges.iter().filter(|e| e.visible) {
-            draw_ratsnest_edge(scene, self.ratsnest, side(edge.source_pos), side(edge.target_pos));
+        let shapes: Vec<Handle> = self
+            .edges
+            .iter()
+            .filter(|e| e.visible && !self.hidden_nets.contains(&e.net))
+            .flat_map(|edge| draw_ratsnest_edge(scene, self.ratsnest, side(edge.source_pos), side(edge.target_pos)))
+            .collect();
+        self.ratsnest_shapes = shapes;
+    }
+
+    pub fn hide_nets(&mut self, scene: &mut Scene, codes: HashSet<i32>) {
+        if codes != self.hidden_nets {
+            self.hidden_nets = codes;
+            self.draw_ratsnest(scene);
         }
     }
+
 
     fn with(&mut self, scene: &mut Scene, change: impl FnOnce(&mut BoardScene, &Inputs)) {
         std::mem::swap(scene, &mut self.builder.scene);
@@ -220,6 +243,7 @@ impl Pcb {
         self.extent = (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y));
         (self.ratsnest, self.marker_layers) = add_view_layers(&self.builder, scene);
         self.marker_shapes.clear();
+        self.ratsnest_shapes.clear();
         self.draw_ratsnest(scene);
         self.draw_markers(scene);
         scene.build_hit_index();
@@ -334,13 +358,12 @@ fn add_view_layers(builder: &BoardScene, scene: &mut Scene) -> (LayerId, [LayerI
     (ratsnest, MARKER_LAYERS.map(|layer| scene.add_layer(view_layer_style(builder, layer))))
 }
 
-fn draw_ratsnest_edge(scene: &mut Scene, layer: LayerId, a: V2, b: V2) {
+fn draw_ratsnest_edge(scene: &mut Scene, layer: LayerId, a: V2, b: V2) -> Vec<Handle> {
     if a == b {
         let (d, e) = (V2::new(CROSS_SIZE, CROSS_SIZE), V2::new(CROSS_SIZE, -CROSS_SIZE));
-        scene.insert(layer, &Shape::Hairline { a: a - d, b: a + d });
-        scene.insert(layer, &Shape::Hairline { a: a - e, b: a + e });
+        vec![scene.insert(layer, &Shape::Hairline { a: a - d, b: a + d }), scene.insert(layer, &Shape::Hairline { a: a - e, b: a + e })]
     } else {
-        scene.insert(layer, &Shape::Hairline { a, b });
+        vec![scene.insert(layer, &Shape::Hairline { a, b })]
     }
 }
 

@@ -48,6 +48,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
         Job::ExportPcbIpc2581(job) => job_export_ipc2581(job, &mut reporter),
         Job::ExportPcbOdb(job) => job_export_odb(job, &mut reporter),
         Job::ExportPcb3d(job) if job.format == Export3dFormat::Vrml => super::vrml::job_export_vrml(job, &mut reporter),
+        Job::ExportPcb3d(job) if job.format != Export3dFormat::Unknown => super::step::job_export_occt(job, &mut reporter),
         _ => return None,
     };
     Some(JobOutcome { code, reporter })

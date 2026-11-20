@@ -1,0 +1,4 @@
+# board: xtask/fixtures/drc-rules/boards/courtyard-cases.kicad_pcb
+# severity: missing_courtyard error
+# severity: courtyards_overlap error
+(version 1)

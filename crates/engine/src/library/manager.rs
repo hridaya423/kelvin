@@ -121,7 +121,7 @@ impl LibraryManager {
 
     pub fn symbol_library(&self, nickname: &str) -> Result<Arc<SymbolLibrary>, LibraryError> {
         let row = self.enabled_row(LibraryKind::Symbol, nickname)?;
-        cached(&self.symbols, row, || FileStamp::of(&row.path), SymbolLibrary::load)
+        cached(&self.symbols, row, || FileStamp::of(&row.path), |row| SymbolLibrary::load(row, &|id| self.symbol(&id.format()).ok()))
     }
 
     pub fn footprint_library(&self, nickname: &str) -> Result<Arc<FootprintLibrary>, LibraryError> {

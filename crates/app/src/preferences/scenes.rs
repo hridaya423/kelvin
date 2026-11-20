@@ -1,3 +1,5 @@
+use rune::TextEdit;
+
 use crate::shell::State;
 
 fn page(s: &mut State, index: usize) {
@@ -26,7 +28,12 @@ pub fn editing(s: &mut State) {
 }
 
 pub fn invalid(s: &mut State) {
-    page(s, 4);
-    s.preferences.as_mut().expect("open").edits[15] = rune::TextEdit::new("wide");
-    s.preferences_edited(15);
+    page(s, 0);
+    s.preferences.as_mut().expect("open").edits[4][15] = TextEdit::new("wide");
+    s.preferences_edited(4, 15);
+}
+
+pub fn search(s: &mut State) {
+    page(s, 0);
+    s.preferences.as_mut().expect("open").filter = TextEdit::new("grid");
 }

@@ -1,6 +1,7 @@
 mod enable;
 pub mod form;
 mod form_export;
+mod form_report;
 pub mod hotkeys;
 pub mod menu;
 pub mod menubar;
@@ -239,7 +240,7 @@ pub fn search(s: &State) -> Vec<Group> {
             .iter()
             .filter(|n| n.code > 0)
             .filter_map(|n| {
-                fuzzy(q, &n.name).map(|(score, matched)| Hit { target: Target::Net(n.code), label: n.name.clone(), matched, meta: format!("{} pads \u{b7} {}", n.pads, n.class), score, disabled: None })
+                fuzzy(q, &n.label()).map(|(score, matched)| Hit { target: Target::Net(n.code), label: n.label(), matched, meta: format!("{} pads \u{b7} {}", n.pads, n.class), score, disabled: None })
             })
             .collect();
         groups.push(Group { title: "Nets", hits: ranked(hits, if prefix.is_some() { 12 } else { 4 }) });

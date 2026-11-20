@@ -364,6 +364,8 @@ pub struct LibSymbol {
     pub embedded_fonts: bool,
     pub embedded_files: EmbeddedFiles,
     pub is_derived: bool,
+    pub source_lib_id: LibId,
+    pub sub_library_name: String,
 }
 
 impl LibSymbol {
@@ -402,6 +404,8 @@ impl LibSymbol {
             embedded_fonts: false,
             embedded_files: EmbeddedFiles::default(),
             is_derived: false,
+            source_lib_id: LibId::default(),
+            sub_library_name: String::new(),
         }
     }
 

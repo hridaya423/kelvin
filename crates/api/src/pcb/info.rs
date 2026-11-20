@@ -5,17 +5,21 @@
 use std::collections::BTreeSet;
 
 use kelvin_engine::core::Engine;
+use kelvin_engine::drawing_sheet::Clock;
+use kelvin_engine::font::strings::{expand_text_vars, ExpandFlags};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::board_connected_item::ItemRef as ConnectedRef;
 use kelvin_engine::pcb::item::{PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId, PCB_LAYER_ID_COUNT, RESCUE, UNDEFINED_LAYER};
 use kelvin_engine::pcb::net_settings::NetSettings;
+use kelvin_engine::pcb::text_vars::{board_resolve, set_project};
 use kelvin_engine::sch::connectivity::graph::wx_cmp;
 use prost_types::Any;
 
 use super::{board, validate_document_internal, ItemRef, PcbHandler};
 use crate::board::{pack_layer_set, BoardCtx};
+use crate::common::expand_environment;
 use crate::enums::{kicad_t_from_proto, layer_from_proto, layer_to_proto, KicadT};
 use crate::kiapi::board::commands as bc;
 use crate::kiapi::board::types as bt;
@@ -232,6 +236,24 @@ impl PcbHandler {
     pub(super) fn handle_get_current_variant(&self, engine: &Engine, request: &cmd::GetCurrentVariant) -> Result<cmd::CurrentVariantResponse, ApiResponseStatus> {
         validate_document(engine, request.document.as_ref())?;
         Ok(cmd::CurrentVariantResponse { name: None })
+    }
+
+    pub(super) fn handle_expand_text_variables(&self, engine: &Engine, request: &cmd::ExpandTextVariables) -> Result<cmd::ExpandTextVariablesResponse, ApiResponseStatus> {
+        validate_document(engine, request.document.as_ref())?;
+        let (path, board) = board(engine);
+        let mut board = board.clone();
+        set_project(&mut board, path);
+        let vars = board.project.as_ref().map(|project| project.vars.clone()).unwrap_or_default();
+        let clock = Clock::utc_now();
+        let text = request
+            .text
+            .iter()
+            .map(|source| {
+                let expanded = expand_text_vars(source, Some(&|token| board_resolve(&board, token, 0)), ExpandFlags::default(), 0);
+                if request.expand_env_vars { expand_environment(&expanded, &vars, &clock) } else { expanded }
+            })
+            .collect();
+        Ok(cmd::ExpandTextVariablesResponse { text })
     }
 
     pub(super) fn handle_save_document(&self, engine: &mut Engine, request: &cmd::SaveDocument) -> Result<(), ApiResponseStatus> {

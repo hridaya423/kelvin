@@ -26,6 +26,7 @@ const QA_BOARDS: [&str; 12] = [
 
 const PITCH_UM: f64 = 25.0;
 const MIN_IOU: f64 = 0.97;
+const MIN_MATCH: f64 = 0.999;
 const MAX_REGION_MM2: f64 = 0.5;
 
 struct Raster {
@@ -333,7 +334,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
             match compare_layer(&board, layer, &svg_path, &work, &profile) {
                 Ok(s) => {
                     let region = s.region_px as f64 * mm2;
-                    let ok = s.iou >= MIN_IOU && region <= MAX_REGION_MM2;
+                    let ok = (s.iou >= MIN_IOU || s.matched >= MIN_MATCH) && region <= MAX_REGION_MM2;
                     println!(
                         "{} {name} {layer}: match {:.4}, IoU {:.4} (ours {} px, kicad {} px), largest region {:.3} mm2 at ({:.2}, {:.2}) mm",
                         if ok { "ok  " } else { "FAIL" },

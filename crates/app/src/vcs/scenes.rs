@@ -63,3 +63,79 @@ pub fn dirty(s: &mut State) {
     open(s, Section::Changes);
     s.doc.dirty = true;
 }
+
+fn typed_remote(s: &mut State, address: &str, user: &str) {
+    open(s, Section::Remote);
+    s.vcs.remote_url = TextEdit::new(address);
+    s.vcs.remote_user = TextEdit::new(user);
+    s.vcs.remote_kind = None;
+    s.vcs_check_key();
+}
+
+pub fn remote_https(s: &mut State) {
+    typed_remote(s, "https://git.example.com/team/programmer-board.git", "ada");
+    s.vcs.remote_password = TextEdit::new("ghp_example_token");
+}
+
+pub fn remote_https_user_missing(s: &mut State) {
+    typed_remote(s, "https://git.example.com/team/programmer-board.git", "");
+    s.vcs.remote_password = TextEdit::new("ghp_example_token");
+}
+
+pub fn remote_ssh(s: &mut State) {
+    typed_remote(s, "git@git.example.com:team/programmer-board.git", "");
+    s.vcs.remote_key = TextEdit::new("");
+    s.vcs_check_key();
+}
+
+pub fn remote_ssh_missing_key(s: &mut State) {
+    typed_remote(s, "git@git.example.com:team/programmer-board.git", "");
+    s.vcs.remote_key = TextEdit::new("C:/Users/ada/.ssh/id_ed25519");
+    s.vcs_check_key();
+}
+
+pub fn remote_ssh_encrypted_key(s: &mut State) {
+    let key = std::env::temp_dir().join(format!("kelvin-scene-key-{}", std::process::id()));
+    let text = "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\nAAAA\n-----END RSA PRIVATE KEY-----\n";
+    if let Err(error) = std::fs::write(&key, text) {
+        eprintln!("kelvin: scene set-up key: {error}");
+    }
+    typed_remote(s, "git@git.example.com:team/programmer-board.git", "");
+    s.vcs.remote_key = TextEdit::new(key.to_string_lossy().replace('\\', "/"));
+    s.vcs_check_key();
+    let _ = std::fs::remove_file(&key);
+}
+
+pub fn remote_local(s: &mut State) {
+    typed_remote(s, "D:/remotes/programmer-board", "");
+}
+
+pub fn preferences(s: &mut State) {
+    open(s, Section::Preferences);
+}
+
+pub fn preferences_own_author(s: &mut State) {
+    open(s, Section::Preferences);
+    s.vcs.prefs.use_default_author = false;
+    s.vcs.pref_name = TextEdit::new("Ada Lovelace");
+    s.vcs.pref_email = TextEdit::new("ada@example.com");
+}
+
+pub fn preferences_bad_interval(s: &mut State) {
+    open(s, Section::Preferences);
+    s.vcs.pref_interval = TextEdit::new("90");
+}
+
+pub fn tracking_off(s: &mut State) {
+    open(s, Section::Changes);
+    if let Some(info) = s.vcs.info.as_mut() {
+        *info = super::Info { git_off: true, ..super::Info::default() };
+    }
+}
+
+pub fn integration_off(s: &mut State) {
+    open(s, Section::Changes);
+    if let Some(info) = s.vcs.info.as_mut() {
+        *info = super::Info { integration_disabled: true, ..super::Info::default() };
+    }
+}

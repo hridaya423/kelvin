@@ -63,12 +63,36 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 13:10, head after `2fd5f3e7` (`ok/board`; `dev-next` merged again, no conflict):
+
+- Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean; app 187 passed, 0 failed; engine library filtered to `zone_cutout` 1 passed and to `dimension` 5 passed; `cargo xtask comments` 0 forbidden (it prints a dead-code warning for `xtask/src/u3d_read.rs`, not this lane's file).
+- Add a Zone Cutout (Shift+C) and Add a Similar Zone (Ctrl+Shift+.): engine commands `board.add_zone_cutout` and `board.add_zone_similar` (ports of `performZoneCutout` and `createZoneFromExisting`, one test), draw tool kinds over the single selected zone, preview in the source zone's layer colour. Judged on pic_programmer's GND zone: `zc-preview`, `zc-commit`, `zs-commit`. Both ledger rows `done`. Fault left: the new zone is not selected afterwards; the action needs a selected zone (KiCad also takes the zone under the cursor).
+- Drawing tool right-click menu and Switch Dimension Arrows, Close Outline: in the 11:40 report; the `arrow_direction` argument of the dimension commands is the only engine change there.
+- Open in drawing tools: tables, Place Point (no engine command), leaders, the footprint editor's drawing, E during a draw, the zone and rule-area cards, the inline text prompt, the via size submenu, the via DRC check. Open in the router: as in the 11:40 report.
+- Disk: drive C 45 GB free; `debug` removed.
+
+Report, 2026-11-20 11:40, head after `d6eeed14` (`ok/board`; `dev-next` merged at `2495716d`, one conflict in `shell/pcb.rs` resolved by keeping both sides):
+
+- Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean, no warning; app 185 passed, 0 failed; engine library filtered to `dimension` 5 passed; `cargo xtask comments` 0 forbidden.
+- Router menu: Continue Routing and Attempt Finish show only while the routed net has a ratsnest edge (`hasOtherEnd`); judged in `route-menu` on pic_programmer (no ratsnest line, both hidden). The positive case is not judged on a snapshot: the CM5 demo was not run this round.
+- Drawing tools, right-click menu (`draw_menu()`, from `DRAWING_TOOL::Init`): Cancel, Clear Net Highlighting, Close Outline, Delete Last Point, Switch Arc Posture, Switch Dimension Arrows, Grid, each by the tool in use. New actions `DrawCloseOutline` and `DrawDimensionArrows`; the dimension commands take `arrow_direction` (default `outward`, as KiCad's new dimension). Judged: `draw-menu-polygon`, `draw-menu-dim`, `dm-plain` against `dm-toggled`. Two ledger rows (Close Outline, Switch Dimension Arrows) are `done`.
+- Open in drawing tools: tables, Place Point (no engine command), zone cutout and similar zone (no command), leaders, the footprint editor's drawing, E during a draw, the zone and rule-area cards, the inline text prompt, the via size submenu, the via DRC check. Open in the router: differential pairs, `RouteSelected` family, settings dialog, footprint drag, `m_TrackDragAction`, preset editing, the hotkey popup.
+- Disk: drive C 48.7 GB free; `debug` removed.
+
+Report, 2026-11-20 07:15, head `8d312091` (`ok/board`; `dev-next` merged at `e10bfd51`, with the orchestrator's `enable.rs` fix):
+
+- Tests, release only: app 165 passed, 0 failed; engine library filtered to `dimension` 5 passed and to `route` 135 passed; `cargo xtask comments` 0 forbidden. The merged tree was checked with `cargo check --release --all-targets` before the tag.
+- Draw Bezier Curve (Ctrl+Shift+B, strip button): the four clicks, the chain with the mirrored control point, handles, double click, Backspace. Ledger row `done`. Judged: `draw-bezier-control`, `draw-bezier`, `draw-bezier-commit` and `draw_bezier.json`.
+- Dimensions (aligned, orthogonal, center, radial; Ctrl+Shift+H for orthogonal; Place menu and palette): the preview is the engine's dimension (`Engine::dimension_preview` runs the builder of the command; test compares the preview with the committed dimension). Four ledger rows `done`. Judged: `draw-dim-*`, `draw_dimension.json`. Faults left: the preview text is a label in the interface font and not turned; the leader tool needs the text prompt.
+- Place Vias (Ctrl+Shift+X): a click places a via of the default size, the preview is the via ring. Ledger row stays `partial`: the DRC check of the via placer is not ported, nor the net menu.
+- Open in drawing tools: text boxes, tables, Place Point (the engine has no command), zone cutout and similar zone (no command), leaders, the footprint editor's drawing, the angle-snap setting, E during a draw, the tool right-click menu. Open in the router: as in the 05:30 report.
+
 Report, 2026-11-20 05:30, head `684eb6aa` (`ok/board`; `dev-next` merged, it holds `bc0c5165` and the DRC rules fixtures):
 
 - Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean; app 152 passed, 0 failed; engine library filtered to `route` 135 passed and to `layer_pair` 3 passed; `cargo xtask comments` 0 forbidden.
 - Two faults from the orchestrator's gate 4 are fixed. The size card button "Use custom values" is disabled, with the muted look, while a field shows an error, and Enter does nothing then (judged in `route-sizes-error`). The layer pair card shows the same-layer line once: the toast of `route.set_layer_pair` is dropped while the card is open, and KiCad's text "Warning: top and bottom layers are same." stays for the cycle key with no card open (judged in `route-pair-inner`).
 - Select Layer and Place Via (`tools/via_card.rs`) and the router right-click menu (`palette/menu.rs` `router_menu()`) are in: the entries of `ROUTER_TOOL::Init` in KiCad's order, a Track Corner Mode submenu with the check read from `RouteStep.corner_mode`. Judged: `route-menu`, `route-menu-corners`, `route-menu-sub`, `route-menu-corner-90` (a live right click, pick Track Corner Mode 90, the head ends in a right-angle corner). Notes in `router-board.md`.
-- Open in the menu: Continue Routing and Attempt Finish show without the `hasOtherEnd` test; Drag 45 and Drag Free are not built. Open in the router: differential pairs, `RouteSelected` family, settings dialog, footprint drag, `m_TrackDragAction`, preset editing, the hotkey popup after Shift+V.
+- Open in the menu: Continue Routing and Attempt Finish now follow `hasOtherEnd`; Drag 45 and Drag Free are not built. Open in the router: differential pairs, `RouteSelected` family, settings dialog, footprint drag, `m_TrackDragAction`, preset editing, the hotkey popup after Shift+V.
 - Next: drawing tools (vias, dimensions, Bezier, text boxes, tables, Place Point), then the router leftovers.
 
 Report, 2026-11-20 04:20, head `30e05fac` (`ok/board`; `dev-next` merged at `1d37b5ca`, which holds the merge fix `5f8e58d4`):

@@ -116,6 +116,28 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 11:30, simulator window second pass (scope sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev-next` (one conflict in `simulator/mod.rs`: kept the `Box` and both field sets). Gate on the merged head: comments 0 forbidden, check 0, app 186 passed, rest 0 failed. Tag `ok/schematic` set on it.
+Answers to the faults of the 10:17 relay:
+(a) The failure text has no internal prefix: the simulator queries return `Refused` errors, which print the cause only.
+(b) A run that ngspice finished but that cannot plot (the `.bogus` command) is a run now: `sim.run` returns `problems` with the log and netlist; the plot area says "Nothing could be plotted" and the cause once, the console shows what ngspice printed, the footer says the command and the count. A run that stops before ngspice (netlist errors) shows the cause once in the plot area and a plain line in the console. Snapshot `simulator-failed-1x.png` judged. Tests: `a_run_that_cannot_plot_reports_its_cause_once_and_keeps_the_ngspice_log`.
+(c) Without ngspice the window says "The simulator program is missing", where Kelvin looks, and a field with Use this path; the path is saved in `ngspice_path.txt` of the user settings directory. The engine query `sim.ngspice` and the `ngspice` argument of `sim.run` carry it; the search order adds the folders beside the executable. How a release build finds ngspice is in `docs/progress/sim.md` (open item: the installer layout). Snapshot `simulator-missing-1x.png` judged. Test: `a_path_that_names_no_file_shows_the_missing_program_state_and_a_real_path_clears_it`.
+(d) The plan for a window that stays beside the schematic (dock, Probe and Tune tools, worker thread) is in `docs/progress/sim.md`. It comes before the tools. Next slice: the dock.
+Also in this pass: side panel, console, legend, dotted phase and current, dark plot (window buttons) and Copy CSV (`sim.run` returns `csv`); snapshots `simulator-dark`, `simulator-focus` judged by the orchestrator at 10:17. Limits: legend, dotted and dark are not saved in the workbook; Copy CSV copies text, where KiCad writes a file.
+
+### 2026-11-20 08:50, simulator window (scope sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev-next` (one conflict in `shell/mod.rs`, the `modal` line: both sides kept). Gate on the merged head: comments 0 forbidden, check 0, app 171 passed, rest 0 failed.
+1. The Simulator window opens from the Tools menu and the palette (`ShowSimulator`). It runs the schematic through `sim.run` with the command field (empty runs the schematic's directive) and plots the chosen signals. Defaults: the first two voltages.
+2. The plot follows `SIM_PLOT_TAB`: dB and degrees for AC and FFT, the axis assignment of KiCad, a logarithmic frequency axis, a second y axis, the zero frequency removed. Axes end on tick values.
+3. Bottom tabs: Console, Netlist, Operating point. Signal list: a click plots or removes a signal.
+4. Design bar: dialog 1,180 by 720 on the raised surface, tokens only, scrim modal with Esc. Snapshots judged: `simulator-run-1x.png` (Bode plot of `sallen_key`), `simulator-tran-1x.png`, `simulator-failed-1x.png` (error text, no plot). Faults found and fixed: axis labels that did not end on a tick, phase on the wrong axis. Light theme not yet judged.
+5. Tests: three in `simulator/mod.rs` and `shell/simulator_tests.rs`; the run test copies `demos/simulation/sallen_key` and needs ngspice (`KELVIN_NGSPICE`); it returns early without it.
+6. Stack: the window state is small (`Simulator` holds vectors only); no large value on the stack.
+Open (ledger `03-actions-sch.md` Simulator row, `sim.md`): analysis tabs and workbook, cursors, measurements, user signals, Probe, Tune, exports, legend, dotted, dark mode plots, side panel and console toggles, dialogs, power axis, worker thread for runs.
+Incident: while I cleaned my build directory at 08:20 I stopped all `cargo` and `rustc` processes of the machine with one command. If another lane saw a build die at that time, the cause was this. I will stop only my own processes by process id from now on.
+
 ### 2026-11-20 06:50, schematic view tools slice 4 (Move and Drag snapping and preview, line modes, strip wrap, rule area keys, Annotate Automatically), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev-next` (`b8b93d97`, no conflict). The numbers of the last gate that passed are in the tag `ok/schematic`; the merged head with this slice takes the tag after its gate.

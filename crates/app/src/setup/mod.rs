@@ -303,7 +303,7 @@ impl State {
             })
             .collect();
         self.ui.palette_open = false;
-        self.setup = Some(Dialog { kind, pages, current: 0, fault: None, import: None, menu: None, units, kit: kit(&self.theme.c) });
+        self.setup = Some(Box::new(Dialog { kind, pages, current: 0, fault: None, import: None, menu: None, units, kit: kit(&self.theme.c) }));
     }
 
     pub fn apply_setup(&mut self) {

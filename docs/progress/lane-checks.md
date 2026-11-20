@@ -6,6 +6,28 @@ Branch `t3/lane-checks-continuation` (continues `t3/port-checks-lane`). Build di
 
 Newest first.
 
+### 2026-11-20 11:30, round 17 slice: time-domain length constraints (model `claude-sonnet-5-5`)
+
+(a) drc-misc: the `length` provider measures `totalDelay` for time-domain constraints (`checkLengths`, `checkSkews`), with TIME messages in ps and the net class of each item for the tuning profile. Fixtures `time-domain` and `time-domain-violations` equal (length 2/2, skew 1/1). Gates (release): `drc-rules` 29 fixtures equal; `drc-compare` 301 equal, 0 different, 6 without an oracle, 0 errors; engine tests 1,655 pass, 0 failed; `cargo xtask comments` 0 forbidden; reference tree clean. (b) drc-clearance: fixture `via-count` (too_many_vias 7/7) and `courtyard-cases` (the cases of the KiCad courtyard invalid and overlap tests; courtyards_overlap 2/2, malformed_courtyard 3/3, missing_courtyard 1/1) equal against `kicad-cli`; the `length` provider row is done. Also ported: the courtyard chaining and index tests (unit tests, `footprint_courtyard.rs`, `tests_clearance.rs`) and the silk rule area test (fixture `silk-rule-area`, equal). (c) drc-misc: `enclosedByArea` on a footprint includes the mask and paste margins of pads and the texts, text boxes, barcodes and fields of the layers of the area (shared with the plot port); fixture `enclosed-by-area-margins` equal (assertion_failure 2/2); the `enclosedByArea` row of `13-core.md` is done. Gates (release) after it: `drc-rules` 33 fixtures equal; `drc-compare` 301 equal, 0 different, 6 without an oracle, 0 errors; `board-plot-compare` all 8 modes equal (svg 39, ps 312, dxf 312, pdf 312 and 39, gerbers 57, 8 and 44 files); engine tests 1,658 pass, 0 failed; `cargo xtask comments` 0 forbidden. No KiCad code reads `DRC_LENGTH_REPORT` outside the provider (its log lines go to the aux reporter only), so the `Length report` row has no observable output. Next: the other open rows of `06-drc.md` (DRC marker items, length report, interactive courtyard clearance) and `07-erc.md`.
+
+### 2026-11-20 09:30, round 17 continued (model `claude-sonnet-5-5`)
+
+Heads: `ok/checks` at `372e7842` (check on engine, render, app, cli and xtask; tests: engine 1,555, app 152, render, cli and xtask pass, 0 failed; `cargo xtask comments` 0 forbidden; reference tree clean). Gates (release): `drc-compare` 301 equal, 0 different, 6 without an oracle, 0 errors; `drc-rules` 27 fixtures equal; `cli-jobs-compare "pcb drc"` 73 cases: 55 equal, 17 equal apart from the order, 1 different (the zone filler digit), 0 not run.
+
+(d) drc-misc: the polygon arms of text boxes, table cells, tables, targets, dimensions and barcodes in `ExprBoard::transform_shape_to_polygon` (sliver checker and every provider that calls it); fixture `sliver-copper-items` equal. The `Violation report` row of `06-drc.md` is done on the 73-case gate above.
+
+(e) Fixed: a polygon that crossed a table gave three `shorting_items` markers in Kelvin and one in KiCad; `textbox_shown_effective_shape` used the clamped `width()` instead of the raw stroke width, so table cells (stroke -1) had an outline. The table is in the `sliver-copper-items` fixture; 27 fixtures equal.
+
+### 2026-11-20 07:55, round 17 (model `claude-sonnet-5-5`)
+
+Heads: `ok/checks` at `53fe671d` (`dev-next` merged at `fb98d142`; check on engine, render, app, cli and xtask; tests: engine 1,555, app 152, cli and xtask pass, 0 failed; `cargo xtask comments` 0 forbidden). Earlier today: `c5db38c9` entered `dev` (orchestrator, 06:45).
+
+(a) properties-2: the rotated-cell branch of `PCB_TABLE::Normalize` is ported (`pcb/table.rs`); two unit tests stand in for an oracle (no corpus table has a rotated cell). Rows `PCB_TABLECELL` "Column Width" and "Row Height" done.
+
+(b) drc-misc: `GetPostMachiningKnockout` is ported once (`pcb/post_machining.rs`) and used by `IsBackdrilledOrPostMachined` of pads and vias and by the renderer; fixture `post-machining` equal with `track_on_post_machined_layer` 5/5. Fixture `net-tie-groups` equal with `footprint` 2/2. `cargo xtask drc-rules`: 26 fixtures equal. The solder paste margin rule rows are done on a source reading: no `kicad-cli` job sets `m_DRCEngine`, so no CLI output shows the margin (see `drc-misc.md`, round 17).
+
+(c) Surprise: the `cargo xtask` alias in `.cargo/config.toml` is `run -q -p xtask --` without `--release`, so the gates I ran that way (`drc-compare`, `drc-rules`) ran as debug builds with overflow checks (they took 40 minutes instead of 10); the `debug` tree is deleted again and the gates now run as `cargo run --release -q -j 4 -p xtask --`. `drc-compare` after (b) gave 300 equal and 1 error: the `VCU118` board panicked with `attempt to add with overflow` in `diff_pair_coupling.rs`. KiCad sums the coupled lengths in an `int`, which wraps; the port now wraps too. `VCU118` alone: equal; 301 equal, 6 without an oracle, 0 errors in total.
+
 ### 2026-11-20 04:30, jobset DRC order class and the rule editor sentence
 
 The orchestrator's 04:15 correction: no per-case proof is needed. In one line: `same_report_in_other_order` compares the violation blocks of each section as a multiset, so a value that only one side has keeps the case in "different". The proof below stays for reference. `ok/checks` is at `fd65f905` (check, tests: engine 1,543, app 152, cli and xtask pass; comments 0 forbidden). The rule editor snapshots (Show Matches (240) on `pic_programmer`, the empty-state sentence) are in `drc-rule-editor.md`. ERC: `TestTextVars` library symbol texts and the rule-area part of `ResolveExcludedFromSim` are ported with tests and `kicad-cli` checks; `erc-compare` 360 equal, 61 pointer order, 1 different (the known `bus_to_net_conflict` case), 0 failed.

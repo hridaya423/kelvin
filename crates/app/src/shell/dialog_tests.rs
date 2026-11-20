@@ -10,7 +10,7 @@ use super::model::PropValue;
 use super::props::Edit;
 use super::{State, View, open, select_footprints};
 use crate::dialogs::pcb::{CREATE_ARRAY, MOVE_EXACT, OUTSET};
-use crate::dialogs::sch::{ANNOTATE, FIND_REPLACE, INCREMENT};
+use crate::dialogs::sch::{ANNOTATE, CHANGE_SYMBOLS, FIND_REPLACE, INCREMENT, UPDATE_SYMBOLS};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
@@ -807,23 +807,283 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
     let mut s = State::blank();
     let (wires, mode, pitch) = (s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x);
     s.open_preferences();
+    s.preferences.as_mut().unwrap().filter = rune::TextEdit::new("CURSOR");
+    assert!(!s.preferences.as_ref().unwrap().matches().unwrap().is_empty(), "the search finds a label on any page, whatever the case");
+    s.preferences.as_mut().unwrap().filter = rune::TextEdit::new("zzz");
+    assert_eq!(s.preferences.as_ref().unwrap().matches(), Some(Vec::new()));
+    s.preferences_page(0);
+    assert!(s.preferences.as_ref().unwrap().matches().is_none(), "a page in the list clears the search");
     let cursors = |s: &State| s.preferences.as_ref().unwrap().common.values.appearance_use_custom_cursors;
     let custom = cursors(&s);
-    s.preferences_toggle(14);
+    s.preferences_toggle(0, 14);
     assert_eq!(cursors(&s), !custom, "Disable custom cursors writes the opposite of the setting");
     s.preferences_page(4);
-    s.preferences_toggle(4);
-    s.preferences_pick(1, 2);
-    s.preferences.as_mut().unwrap().edits[15] = rune::TextEdit::new("200");
-    s.preferences_edited(15);
-    s.preferences.as_mut().unwrap().edits[15] = rune::TextEdit::new("wide");
-    s.preferences_edited(15);
+    s.preferences_toggle(4, 4);
+    s.preferences_pick(4, 1, 2);
+    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("200");
+    s.preferences_edited(4, 15);
+    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("wide");
+    s.preferences_edited(4, 15);
+    let note = s.preferences.as_ref().unwrap().invalid_message();
+    assert!(note.contains("Schematic Editor: Editing Options"), "the note names the page: {note}");
     s.preferences_ok();
     assert!(s.preferences.is_some(), "a field that is not a number keeps the dialog open");
-    s.preferences.as_mut().unwrap().edits[15] = rune::TextEdit::new("200");
-    s.preferences_edited(15);
+    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("200");
+    s.preferences_edited(4, 15);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     assert_eq!((s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x), (!wires, 2, 200));
     assert_ne!((wires, mode, pitch), (!wires, 2, 200));
+}
+
+#[test]
+fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table() {
+    use kelvin_engine::library::LibraryKind;
+    use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
+    let Some((directory, mut s)) = project_copy("library-tables") else { return };
+    s.open_library_tables(LibraryKind::Symbol);
+    s.library_tables_tab(1);
+    let rows = |s: &State| s.library_tables.as_ref().unwrap().side().unwrap().entries.len();
+    let first = rows(&s);
+    assert!(first > 0, "the project of the demo has its own symbol library");
+    s.library_tables_add();
+    let added = first;
+    assert_eq!(s.library_tables_selected_key().map(|(row, _)| row), Some(format!("library-row-1-{added}")), "the new row is the row to scroll to and to type in");
+    assert!(s.library_tables.as_ref().unwrap().reveal, "adding a row, by any caller, asks the view to scroll to it");
+    s.reveal_library_row(&mut rune::Tx::default());
+    assert!(!s.library_tables.as_ref().unwrap().reveal, "the request is taken once");
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::URI).clone_from(&rune::TextEdit::new("${KIPRJMOD}/extra.kicad_sym"));
+    s.library_tables_ok();
+    assert!(s.library_tables.is_some(), "a library without a nickname keeps the dialog open");
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Library must have a nickname."));
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("a:b"));
+    s.library_tables_ok();
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Illegal character ':' in nickname 'a:b'."));
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("extra"));
+    s.library_tables_select(added);
+    s.library_tables_move(true);
+    assert_eq!(s.library_tables.as_ref().unwrap().selected, Some(added - 1));
+    let new = added - 1;
+    let duplicate = s.library_tables.as_ref().unwrap().side().unwrap().entries[added].cells[0].text.clone();
+    crate::library_tables::edit_of(&mut s, new, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new(duplicate.clone()));
+    s.library_tables_ok();
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some(format!("Multiple libraries cannot share the same nickname ('{duplicate}').").as_str()));
+    crate::library_tables::edit_of(&mut s, new, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("extra"));
+    s.library_tables_toggle(new, true);
+    s.library_tables_ok();
+    assert!(s.library_tables.is_none());
+    let written = LibraryTable::read(&directory.join("sym-lib-table"), LibraryTableType::Symbol).expect("OK writes the project table");
+    assert_eq!(written.rows.len(), first + 1);
+    let extra = written.row("extra").expect("the new row is written");
+    assert_eq!((extra.uri.as_str(), extra.hidden, extra.disabled), ("${KIPRJMOD}/extra.kicad_sym", true, false));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn configure_paths_check_the_rows_and_ok_keeps_only_what_differs_from_the_defaults() {
+    let mut s = State::blank();
+    s.open_configure_paths();
+    s.configure_paths_add();
+    let last = s.configure_paths.as_ref().unwrap().rows.len() - 1;
+    crate::configure_paths::edit_of(&mut s, last, true).clone_from(&rune::TextEdit::new("D:/libraries"));
+    s.configure_paths_ok();
+    assert_eq!(s.configure_paths.as_ref().unwrap().status.as_deref(), Some("Environment variable name cannot be empty."));
+    crate::configure_paths::edit_of(&mut s, last, false).clone_from(&rune::TextEdit::new("KIPRJMOD"));
+    s.configure_paths_ok();
+    assert_eq!(s.configure_paths.as_ref().unwrap().status.as_deref(), Some("The name KIPRJMOD is reserved, and cannot be used."));
+    crate::configure_paths::edit_of(&mut s, last, false).clone_from(&rune::TextEdit::new("my lib"));
+    s.configure_paths_ok();
+    assert_eq!(s.configure_paths.as_ref().unwrap().status.as_deref(), Some("A name takes upper case letters, digits and underscores only."));
+    crate::configure_paths::edit_of(&mut s, last, false).clone_from(&rune::TextEdit::new("MY_LIBS"));
+    s.configure_paths_select(last);
+    s.configure_paths_ok();
+    assert!(s.configure_paths.is_none());
+}
+
+#[test]
+fn update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_needs_the_new_identifier() {
+    let Some(mut s) = schematic() else { return };
+    crate::dialogs::open(&mut s, &UPDATE_SYMBOLS);
+    let all = args(&s);
+    assert_eq!(all["fields"], json!(["Footprint", "Datasheet", "Description"]));
+    assert_eq!(all["user_fields"], json!(true));
+    assert_eq!(all["reset_text"], json!(true));
+    assert_eq!(all["remove_extra"], json!(false));
+    assert!(all.get("reference").is_none() && all.get("ids").is_none());
+    let everything = footer(&s);
+    choose(&mut s, "scope", "reference");
+    fill(&mut s, "reference", "R*");
+    assert_eq!(args(&s)["reference"], json!("R*"));
+    assert_ne!(footer(&s), everything, "the match narrows the preview");
+    toggle(&mut s, "field_value", true);
+    toggle(&mut s, "user_fields", false);
+    let narrowed = args(&s);
+    assert_eq!(narrowed["fields"], json!(["Value", "Footprint", "Datasheet", "Description"]));
+    assert_eq!(narrowed["user_fields"], json!(false));
+    (UPDATE_SYMBOLS.buttons[0].press)(&mut s);
+    assert_eq!(args(&s)["remove_extra"], json!(true));
+    assert_eq!(args(&s)["reset_custom_power"], json!(true));
+    (UPDATE_SYMBOLS.buttons[1].press)(&mut s);
+    assert_eq!(args(&s)["reset_text"], json!(false));
+
+    crate::dialogs::open(&mut s, &CHANGE_SYMBOLS);
+    assert_eq!(footer(&s), "missing New library identifier");
+    fill(&mut s, "new_lib_id", "Device:R_Small");
+    assert_eq!(args(&s)["new_lib_id"], json!("Device:R_Small"));
+}
+
+#[test]
+fn library_tables_filter_the_rows_add_an_existing_library_and_name_the_row_in_error() {
+    use kelvin_engine::library::LibraryKind;
+    let Some((directory, mut s)) = project_copy("library-tables-add") else { return };
+    s.open_library_tables(LibraryKind::Symbol);
+    s.library_tables_tab(1);
+    let tables = |s: &State| s.library_tables.as_ref().unwrap().shown();
+    let all = tables(&s).len();
+    s.library_tables_add_existing(&directory.join("parts").join("Extra.kicad_sym"));
+    s.library_tables_add_existing(&directory.join("parts").join("Extra.kicad_sym"));
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("A library with the nickname 'Extra' is in the table already."));
+    assert_eq!(tables(&s).len(), all + 1);
+    let added = all;
+    let entry = &s.library_tables.as_ref().unwrap().side().unwrap().entries[added];
+    assert_eq!((entry.cells[0].text.as_str(), entry.cells[1].text.as_str(), entry.cells[2].text.as_str()), ("Extra", "${KIPRJMOD}/parts/Extra.kicad_sym", "KiCad"));
+    crate::library_tables::filter_of(&mut s).clone_from(&rune::TextEdit::new("extra"));
+    assert_eq!(tables(&s), [added]);
+    crate::library_tables::filter_of(&mut s).clone_from(&rune::TextEdit::new("nothing-has-this-text"));
+    assert!(tables(&s).is_empty());
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new(""));
+    s.library_tables_ok();
+    assert_eq!(s.library_tables.as_ref().unwrap().invalid, Some((1, added)), "the row in error is named");
+    assert!(s.library_tables.as_ref().unwrap().filter.text.is_empty(), "the filter does not hide it");
+    assert_eq!(s.library_tables_error_key(), Some((format!("library-row-1-{added}"), format!("library-cell-1-{added}-0"))));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn footprint_properties_shows_the_open_footprint_and_ok_sets_what_the_dialog_holds() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::FootprintProperties);
+    assert!(s.palette.form.is_none(), "the footprint editor is not open");
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    if s.footprint_editor.board.is_none() {
+        return;
+    }
+    s.run(Action::FootprintProperties);
+    let held = args(&s);
+    assert_eq!(held["document"], json!("footprints:TO-92"));
+    assert_eq!(held["type"], json!("through_hole"));
+    assert_eq!(held["dnp"], json!(false));
+    assert_eq!(held["clearance"], Value::Null);
+    let description = held["description"].as_str().unwrap().to_owned();
+    assert!(!description.is_empty(), "the description of the library footprint is shown");
+    fill(&mut s, "description", &format!("{description} edited"));
+    fill(&mut s, "clearance", "0.2");
+    fill(&mut s, "net_tie_pad_groups", "1, 2; 3");
+    toggle(&mut s, "dnp", true);
+    assert_eq!(args(&s)["net_tie_pad_groups"], json!(["1, 2", "3"]));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let footprint = &s.footprint_editor.board.as_ref().unwrap().footprints[0];
+    assert_eq!(footprint.lib_description, format!("{description} edited"));
+    assert_eq!(footprint.clearance, Some(200_000));
+    assert_ne!(footprint.attributes & kelvin_engine::pcb::footprint::FP_DNP, 0);
+    s.run(Action::FootprintProperties);
+    assert_eq!(args(&s)["dnp"], json!(true), "the dialog reads the footprint again");
+    assert_eq!(args(&s)["clearance"], json!(200_000));
+}
+
+#[test]
+fn the_nets_tab_lists_the_nets_hides_the_ratsnest_of_one_and_keeps_it_in_the_project_file() {
+    use super::layers_panel::{Appearance, nets, save_local};
+    let Some((directory, mut s)) = project_copy("nets-tab") else { return };
+    let named: Vec<String> = s.doc.nets.iter().filter(|net| !net.name.is_empty()).map(|net| net.name.clone()).collect();
+    assert!(named.len() > 3, "the demo board has nets");
+    assert_eq!(nets::shown(&s).len(), named.len());
+    s.net_filter = rune::TextEdit::new("vcc");
+    let matching = nets::shown(&s);
+    assert!(!matching.is_empty() && matching.len() < named.len());
+    assert!(matching.iter().all(|&at| s.doc.nets[at].name.to_lowercase().contains("vcc")));
+    s.toggle_net_ratsnest(&named[0]);
+    s.toggle_net_ratsnest(&named[1]);
+    s.toggle_net_ratsnest(&named[1]);
+    assert_eq!(s.appearance.hidden_nets.iter().collect::<Vec<_>>(), [&named[0]]);
+    let layers = s.doc.layers.clone();
+    let active = i32::from(s.doc.active_layer.0);
+    save_local(s.engine.as_mut().unwrap(), &s.appearance, &layers, active).expect("the local settings are written");
+    assert_eq!(Appearance::from_engine(s.engine.as_ref().unwrap()).hidden_nets, s.appearance.hidden_nets, "the file keeps the hidden nets");
+    let class = s.doc.nets.iter().find(|net| net.name == named[0]).unwrap().class.clone();
+    s.toggle_netclass_ratsnest(&class);
+    save_local(s.engine.as_mut().unwrap(), &s.appearance, &layers, active).expect("the local settings are written");
+    assert_eq!(Appearance::from_engine(s.engine.as_ref().unwrap()).hidden_netclasses, s.appearance.hidden_netclasses);
+    assert!(s.appearance.hidden_netclasses.contains(&class));
+    s.show_all_nets();
+    assert!(s.appearance.hidden_nets.is_empty() && s.appearance.hidden_netclasses.is_empty());
+    s.hide_other_nets();
+    assert!(s.appearance.hidden_nets.is_empty(), "no net is selected: nothing is hidden");
+    s.travel_to_net(s.doc.nets.iter().find(|net| net.name == named[2]).unwrap().code);
+    s.hide_other_nets();
+    assert_eq!(s.appearance.hidden_nets.len(), named.len() - 1);
+    assert!(!s.appearance.hidden_nets.contains(&named[2]));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_layer_menu_shows_and_hides_the_layers_of_its_presets_as_kicad_does() {
+    use super::layers_panel::layer_menu::{LayerPick, pick};
+    use kelvin_engine::pcb::layer::{B_CRTYD, B_CU, B_FAB, B_MASK, B_SILKS, EDGE_CUTS, F_CU, F_SILKS};
+    use kelvin_engine::settings::layer_id::is_copper_layer;
+    let Some(mut s) = board() else { return };
+    let visible = |s: &State| s.doc.layers.iter().filter(|l| l.visible).map(|l| i32::from(l.id.0)).collect::<Vec<_>>();
+    pick(&mut s, LayerPick::HideAll);
+    assert!(visible(&s).is_empty());
+    pick(&mut s, LayerPick::ShowAllCopper);
+    assert!(visible(&s).iter().all(|&id| is_copper_layer(id) || id == EDGE_CUTS.0));
+    assert!(visible(&s).contains(&F_CU.0) && visible(&s).contains(&EDGE_CUTS.0));
+    pick(&mut s, LayerPick::ShowAll);
+    assert_eq!(visible(&s).len(), s.doc.layers.len());
+    pick(&mut s, LayerPick::HideAllCopper);
+    assert!(visible(&s).iter().all(|&id| !is_copper_layer(id) && id != EDGE_CUTS.0));
+    assert!(visible(&s).contains(&i32::from(s.doc.active_layer.0)), "the active layer moves to a layer that stays visible");
+    pick(&mut s, LayerPick::Front);
+    let front = visible(&s);
+    assert!(front.contains(&F_CU.0) && front.contains(&F_SILKS.0) && front.contains(&EDGE_CUTS.0));
+    assert!(!front.contains(&B_CU.0) && !front.contains(&B_SILKS.0));
+    pick(&mut s, LayerPick::BackAssembly);
+    let mut back = visible(&s);
+    back.sort_unstable();
+    assert_eq!(back, [B_MASK.0, B_SILKS.0, EDGE_CUTS.0, B_CRTYD.0, B_FAB.0]);
+    s.doc.active_layer = super::model::LayerId(B_FAB.0 as u8);
+    pick(&mut s, LayerPick::HideAllButActive);
+    assert_eq!(visible(&s), [B_FAB.0]);
+}
+
+#[test]
+fn the_nets_tab_shows_and_filters_a_net_name_unescaped() {
+    use super::layers_panel::nets::shown;
+    let Some(mut s) = board() else { return };
+    let at = s.doc.nets.iter().position(|net| !net.name.is_empty()).expect("a named net");
+    s.doc.nets[at].name = "/VPP{slash}MCLR".to_owned();
+    assert_eq!(s.doc.nets[at].label(), "/VPP/MCLR");
+    s.net_filter = rune::TextEdit::new("vpp/mclr");
+    let listed = shown(&s);
+    assert!(listed.contains(&at) && listed.iter().all(|&net| s.doc.nets[net].label().to_lowercase().contains("vpp/mclr")));
+    s.net_filter = rune::TextEdit::new("{slash}");
+    assert!(shown(&s).is_empty(), "the filter matches the shown name, not the stored one");
+}
+
+#[test]
+fn the_text_dialog_offers_the_layers_of_the_board_and_the_fonts_instead_of_free_text() {
+    use super::palette::form::Form;
+    let Some(s) = board() else { return };
+    let form = Form::of_dialog(&s, &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS).expect("the form");
+    let field = |name: &str| form.fields.iter().find(|f| f.def.name == name).unwrap();
+    for name in ["filter_layer", "layer"] {
+        let offered: Vec<&str> = field(name).picks.iter().map(|pick| pick.value.as_str()).collect();
+        let board_layers: Vec<&str> = s.doc.layers.iter().map(|layer| layer.name.as_str()).collect();
+        assert_eq!(offered, board_layers, "{name} offers the layer names of the board");
+        assert!(field(name).picks.iter().all(|pick| pick.color.is_some()), "{name} shows a swatch for each layer");
+    }
+    assert_eq!(field("layer").pick_empty, "No change");
+    assert!(field("font").picks.iter().any(|pick| pick.value == "KiCad Font"));
 }

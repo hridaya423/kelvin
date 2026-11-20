@@ -1,0 +1,69 @@
+use super::{Panel, sim};
+use crate::shell::{State, View};
+
+fn opened(s: &mut State) {
+    s.set_view(View::Schematic);
+    s.open_simulator();
+}
+
+pub fn open(s: &mut State) {
+    opened(s);
+}
+
+pub fn run(s: &mut State) {
+    opened(s);
+    if s.simulator.is_some() {
+        s.simulator_run();
+    }
+}
+
+pub fn tran(s: &mut State) {
+    opened(s);
+    if s.simulator.is_some() {
+        sim(s).command = rune::TextEdit::new(".tran 1u 10m");
+        s.simulator_run();
+    }
+}
+
+pub fn ac(s: &mut State) {
+    opened(s);
+    if s.simulator.is_some() {
+        sim(s).command = rune::TextEdit::new(".ac dec 20 10 10meg");
+        s.simulator_run();
+    }
+}
+
+pub fn failed(s: &mut State) {
+    opened(s);
+    if s.simulator.is_some() {
+        sim(s).command = rune::TextEdit::new(".bogus");
+        s.simulator_run();
+    }
+}
+
+pub fn missing(s: &mut State) {
+    opened(s);
+    if s.simulator.is_some() {
+        sim(s).path = "C:/Spice64/bin/ngspice_con.exe".to_owned();
+        sim(s).path_input = rune::TextEdit::new("C:/Spice64/bin/ngspice_con.exe");
+        s.simulator_check_ngspice();
+    }
+}
+
+pub fn dark(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        for panel in [Panel::Legend, Panel::Dotted, Panel::Dark] {
+            s.simulator_flip(panel);
+        }
+    }
+}
+
+pub fn focus(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        for panel in [Panel::Side, Panel::Console, Panel::Legend] {
+            s.simulator_flip(panel);
+        }
+    }
+}

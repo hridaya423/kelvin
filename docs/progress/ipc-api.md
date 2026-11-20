@@ -6,7 +6,8 @@ Scope `ipc-api` of lane interchange (`docs/progress/lane-interchange.md`), branc
 
 - Slice 1 (transport, envelope, GetVersion, Ping, document list, GetItems): done. Gate numbers are below.
 - Slice 2 (board handlers, with create, update and delete inside a commit): BeginCommit, EndCommit, CreateItems, UpdateItems and DeleteItems are done. The board queries are done and gated (lane round 1): GetNets (with the net class filter), GetItemsByNet, GetItemsByNetClass, GetBoardEnabledLayers, GetBoardOrigin, GetBoardLayerName, GetBoardLayerByName, GetTitleBlockInfo, GetVariants, GetCurrentVariant. SaveDocument is ported without a gate. The other board handlers are open; see "Remaining".
-- Slice 3 (schematic and common handlers): open.
+- Slice 3 (schematic and common handlers): open. Its common part has started in slice 4.
+- Slice 4 (2026-11-20, common text handlers): GetTextVariables, SetTextVariables, ExpandTextVariables (project and board documents) and GetPluginSettingsPath are done and gated. Gate: `api-compare` on the whole corpus after the merge of `dev` (head `aba5ebea` plus the slice): 295 boards, responses 47,833, equal 47,833, failures 0. The 65 text-step failures of "Gate results" are gone on the merged tree; commit `c99e0bb3` (the commit stages typed items with `item.add_typed` and `item.replace_typed`) closed them.
 
 ## How to resume
 
@@ -30,6 +31,14 @@ The board queries of the request script, per board:
 - GetNets and GetItemsByNetClass for another document (the two errors).
 
 Gate numbers: see "Gate results".
+
+## Slice 4: the common text handlers
+
+Source: `common/api/api_handler_common.cpp` (handleGetTextVariables, handleSetTextVariables, handleExpandTextVariables, handleGetPluginSettingsPath) and `pcbnew/api/api_handler_pcb.cpp` (handleExpandTextVariables for a board document). Code: `crates/api/src/common.rs`, `crates/api/src/pcb/info.rs`; engine: `Engine::save_project` (the project half of `save`), and the argument `validate` of `text_variables.set` (the API accepts any name; the Setup page does not).
+
+Gate (`xtask/src/api/common_script.rs`, run by `api-compare` for every board): GetTextVariables for the project (the variables of the `.kicad_pro` read as JSON, or `AS_NOT_READY` without a project) and for a board document (no handler); ExpandTextVariables for the project with and without `expand_env_vars` (`${PROJECTNAME}`, `$(PROJECTNAME)`, up to five variables of the project, an unknown name, plain text) and for the board (`${FILENAME}`, `${PROJECTNAME}`, `${VARIANT}`, the document check); GetPluginSettingsPath (eight refused identifiers, three accepted ones, under a scratch `KICAD_CONFIG_HOME` that the gate sets, so no user setting changes); SetTextVariables with merge and replace on a private copy of each board under 300 KB, read back from the saved `.kicad_pro` and through GetTextVariables.
+
+Differences from KiCad, kept on purpose: the `${...}` resolver of a project document has no CURRENT_TIME beyond UTC (`Clock::utc_now`, as the other text paths of the engine); a board document's `ExpandTextVariables` clones the board and applies `set_project` to it, because the board of the live design carries no project data; SetTextVariables records an undo entry (the engine's `text_variables.set`) and writes only the project file, as `SaveProject` does.
 
 ## Gate results
 
@@ -123,12 +132,12 @@ These are the first recorded numbers: the stream did not record a run before the
   - a footprint zone's layers outside the board's enabled layers: the writer masks them (`format( const ZONE* )`);
   - a zone's hatch smoothing ratio: the writer leaves it out at smoothing level 0, and the parse reads the default 0.1.
   These are all 65 failures of "Gate results". Until then they stay open.
-- Board handlers not ported yet (answer AS_UNIMPLEMENTED): RunAction, SaveCopyOfDocument, RevertDocument, the selection requests, GetBoardStackup, SetBoardEnabledLayers, the embedded-file requests, GetGraphicsDefaults, GetBoundingBox, GetPadShapeAsPolygon, CheckPadstackPresenceOnLayers, SetTitleBlockInfo, ExpandTextVariables, SetBoardOrigin, InteractiveMoveItems, FlipItems, GetConnectedItems, GetNetClassForNets (model gap above), RefillZones, SaveDocumentToString, SaveSelectionToString, ParseAndCreateItemsFromString, the visible and active layer requests, the appearance settings, InjectDrcError, the variant setters, HitTest.
+- Board handlers not ported yet (answer AS_UNIMPLEMENTED): RunAction, SaveCopyOfDocument, RevertDocument, the selection requests, GetBoardStackup, SetBoardEnabledLayers, the embedded-file requests, GetGraphicsDefaults, GetBoundingBox, GetPadShapeAsPolygon, CheckPadstackPresenceOnLayers, SetTitleBlockInfo, SetBoardOrigin, InteractiveMoveItems, FlipItems, GetConnectedItems, GetNetClassForNets (model gap above), RefillZones, SaveDocumentToString, SaveSelectionToString, ParseAndCreateItemsFromString, the visible and active layer requests, the appearance settings, InjectDrcError, the variant setters, HitTest.
 - GetConnectedItems: the engine's `connected_items` takes the board and the connectivity data mutably (it searches the clusters again), and the query handlers hold the engine read-only.
 - SaveDocument has no gate: the gate's boards are the cached oracle copies, which a save would overwrite.
 - Group create of board items through CreateItems answers ISC_INVALID_TYPE "Kelvin does not create a group of board items through the API yet": the engine's `item.add` keeps only members from the same text. An UpdateItems of a group keeps its old members (`item.replace` keeps them).
 - A table cell in a table container is not created (no engine path).
-- The schematic editor requests and the common requests GetNetClasses, SetNetClasses, GetTextExtents, GetTextAsShapes, ExpandTextVariables, GetPluginSettingsPath, Get/SetTextVariables (slice 3).
+- The schematic editor requests and the common requests GetNetClasses, SetNetClasses, GetTextExtents, GetTextAsShapes (slice 3; the text variable and plugin path requests are done, see slice 4).
 - kicad-python's read-only examples against `kelvin api serve`: not run yet.
 
 ## Parity rows

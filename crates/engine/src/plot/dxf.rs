@@ -2,6 +2,7 @@
 
 use crate::font::{Font, Metrics, TextAttributes};
 use crate::geom::box2::Box2I;
+use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::convert_basic_shapes_to_polygon::{transform_oval_to_polygon, transform_round_chamfered_rect_to_polygon};
 use crate::geom::eda_angle::{ANGLE_90, EdaAngle};
 use crate::geom::shape::ErrorLoc;
@@ -96,9 +97,14 @@ pub struct DxfPlotter {
     plot_style_name_dict_handle: String,
     plot_style_normal_handle: String,
     pub layers_to_export: Vec<(i32, String)>,
+    sketch: bool,
 }
 
 impl DxfPlotter {
+    pub fn set_sketch(&mut self, sketch: bool) {
+        self.sketch = sketch;
+    }
+
     pub fn new() -> DxfPlotter {
         let mut plotter = DxfPlotter {
             base: PlotterBase::default(),
@@ -117,6 +123,7 @@ impl DxfPlotter {
             plot_style_name_dict_handle: String::new(),
             plot_style_normal_handle: String::new(),
             layers_to_export: Vec::new(),
+            sketch: false,
         };
         plotter.set_units(DxfUnits::Inch);
         plotter
@@ -706,29 +713,74 @@ $ANGDIR\n  70\n1\n  9\n$MEASUREMENT\n  70\n{}\n  9\n$INSUNITS\n  70\n{}\n  0\nEN
         self.base.pen_lastpos = pos;
     }
 
-    fn thick_segment(&mut self, start: V2, end: V2, _width: i32, _data: PlotData) {
-        self.move_to(start);
-        self.finish_to(end);
+    fn thick_segment(&mut self, start: V2, end: V2, width: i32, data: PlotData) {
+        if self.sketch && data.is_some() {
+            let mut outline_buffer = ShapePolySet::new();
+            transform_oval_to_polygon(&mut outline_buffer, start, end, width, self.base.plotter_arc_high_def(), ErrorLoc::Inside, 0);
+            let mut corner_list: Vec<V2> = outline_buffer.coutline(0).cpoints().to_vec();
+            if corner_list.first() != corner_list.last() {
+                corner_list.push(corner_list[0]);
+            }
+            self.plot_poly(&corner_list, FillT::NoFill, DXF_LINE_WIDTH, None);
+        } else {
+            self.move_to(start);
+            self.finish_to(end);
+        }
     }
 
-    fn thick_arc(&mut self, centre: V2D, start_angle: EdaAngle, angle: EdaAngle, radius: f64, _width: i32, _data: PlotData) {
-        self.arc(centre, start_angle, angle, radius, FillT::NoFill, DXF_LINE_WIDTH);
+    fn thick_arc(&mut self, centre: V2D, start_angle: EdaAngle, angle: EdaAngle, radius: f64, width: i32, data: PlotData) {
+        if self.sketch && data.is_some() {
+            self.arc(centre, start_angle, angle, radius - (width / 2) as f64, FillT::NoFill, DXF_LINE_WIDTH);
+            self.arc(centre, start_angle, angle, radius + (width / 2) as f64, FillT::NoFill, DXF_LINE_WIDTH);
+        } else {
+            self.arc(centre, start_angle, angle, radius, FillT::NoFill, DXF_LINE_WIDTH);
+        }
     }
 
-    fn thick_rect(&mut self, p1: V2, p2: V2, _width: i32, _data: PlotData) {
-        self.rect(p1, p2, FillT::NoFill, DXF_LINE_WIDTH, 0);
+    fn thick_rect(&mut self, p1: V2, p2: V2, width: i32, data: PlotData) {
+        if self.sketch && data.is_some() {
+            let mut offset_p1 = V2::new(p1.x - width / 2, p1.y - width / 2);
+            let mut offset_p2 = V2::new(p2.x + width / 2, p2.y + width / 2);
+            self.rect(offset_p1, offset_p2, FillT::NoFill, DXF_LINE_WIDTH, 0);
+            offset_p1.x += width;
+            offset_p1.y += width;
+            offset_p2.x -= width;
+            offset_p2.y -= width;
+            self.rect(offset_p1, offset_p2, FillT::NoFill, DXF_LINE_WIDTH, 0);
+        } else {
+            self.rect(p1, p2, FillT::NoFill, DXF_LINE_WIDTH, 0);
+        }
     }
 
-    fn thick_circle(&mut self, pos: V2, diametre: i32, _width: i32, _data: PlotData) {
-        self.circle(pos, diametre, FillT::NoFill, DXF_LINE_WIDTH);
+    fn thick_circle(&mut self, pos: V2, diametre: i32, width: i32, data: PlotData) {
+        if self.sketch && data.is_some() {
+            self.circle(pos, diametre - width, FillT::NoFill, DXF_LINE_WIDTH);
+            self.circle(pos, diametre + width, FillT::NoFill, DXF_LINE_WIDTH);
+        } else {
+            self.circle(pos, diametre, FillT::NoFill, DXF_LINE_WIDTH);
+        }
     }
 
-    fn filled_circle(&mut self, pos: V2, diametre: i32, _data: PlotData) {
-        self.circle(pos, diametre, FillT::FilledShape, 0);
+    fn filled_circle(&mut self, pos: V2, diametre: i32, data: PlotData) {
+        if self.sketch && data.is_some() {
+            self.circle(pos, diametre, FillT::NoFill, DXF_LINE_WIDTH);
+        } else {
+            self.circle(pos, diametre, FillT::FilledShape, 0);
+        }
     }
 
     fn thick_poly(&mut self, poly: &ShapePolySet, width: i32, data: PlotData) {
-        plotter::base_plot_poly_chain(self, poly.coutline(0), FillT::NoFill, width, data);
+        if self.sketch && data.is_some() {
+            let max_error = self.base.plotter_arc_high_def();
+            let mut outline = poly.clone_drop_triangulation();
+            outline.inflate(width / 2, CornerStrategy::RoundAllCorners, max_error, false);
+            plotter::base_plot_poly_chain(self, outline.coutline(0), FillT::NoFill, DXF_LINE_WIDTH, data);
+            let mut outline = poly.clone_drop_triangulation();
+            outline.deflate(width / 2, CornerStrategy::RoundAllCorners, max_error);
+            plotter::base_plot_poly_chain(self, outline.coutline(0), FillT::NoFill, DXF_LINE_WIDTH, data);
+        } else {
+            plotter::base_plot_poly_chain(self, poly.coutline(0), FillT::NoFill, width, data);
+        }
     }
 
     fn flash_pad_circle(&mut self, pos: V2, diametre: i32, _data: PlotData) {

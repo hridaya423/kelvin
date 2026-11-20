@@ -7,19 +7,8 @@ use crate::sch::common::{Color, FillType, LineStyle as SchStyle};
 use super::access::*;
 use super::core::Accessor;
 use super::effects::Effect;
-use super::item::{Cx, ItemMut, ItemRef};
-use super::value::{PropError, Rgba, Value};
-
-const ROTATED_CELLS: &str = "PCB_TABLE::Normalize of a table whose cells have a text angle: it rotates every cell about the centre of the first";
-
-fn emit_table_change(cx: &Cx, item: &ItemMut, effect: Effect) -> Result<(), PropError> {
-    if let ItemMut::PcbTableCell(cell) = item
-        && cell.textbox.text.angle.0 != 0.0
-    {
-        return Err(PropError::SetterIncomplete(ROTATED_CELLS));
-    }
-    cx.emit(effect)
-}
+use super::item::{ItemMut, ItemRef};
+use super::value::{Rgba, Value};
 
 fn pcb_style(style: PcbStyle) -> i32 {
     if style == PcbStyle::Default { PcbStyle::Solid as i32 } else { style as i32 }
@@ -193,8 +182,8 @@ pub fn sch_table_class(name: &str) -> Option<Accessor> {
 
 pub fn table_cell(name: &str) -> Option<Accessor> {
     match name {
-        "Column Width" => read_write(|cx, _| Ok(Value::Int(cx.cell_column_width)), |cx, i, v| emit_table_change(cx, i, Effect::ColumnWidth(int(v)))),
-        "Row Height" => read_write(|cx, _| Ok(Value::Int(cx.cell_row_height)), |cx, i, v| emit_table_change(cx, i, Effect::RowHeight(int(v)))),
+        "Column Width" => read_write(|cx, _| Ok(Value::Int(cx.cell_column_width)), |cx, _, v| cx.emit(Effect::ColumnWidth(int(v)))),
+        "Row Height" => read_write(|cx, _| Ok(Value::Int(cx.cell_row_height)), |cx, _, v| cx.emit(Effect::RowHeight(int(v)))),
         _ => None,
     }
 }

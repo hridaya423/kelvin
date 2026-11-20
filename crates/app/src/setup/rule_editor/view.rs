@@ -589,7 +589,7 @@ fn footer(s: &State, e: &RuleEditor) -> El {
                 Some(Matches::Count(count)) => format!("Show Matches ({count})"),
                 Some(Matches::Failed) => "Show Matches (error)".to_string(),
             })
-            .variant(ButtonVariant::Ghost)
+            .variant(ButtonVariant::Outline)
             .disabled(!e.draft().is_some_and(|d| !d.read_only))
             .on_press(|s: &mut State| s.show_matches())
             .build(k),

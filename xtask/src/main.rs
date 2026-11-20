@@ -313,7 +313,7 @@ fn run_kicad_check(kind: &str, design: &Path, out: &Path, work: &Path) -> bool {
     let finished = run_with_timeout(&mut command, Duration::from_secs(900));
     let published = finished && report.exists();
     if published {
-        publish(&report, out);
+        publish_copy(&report, out);
     }
     let _ = fs::remove_dir_all(work);
     published
@@ -327,7 +327,7 @@ fn run_name(name: &str) -> String {
     format!("{name}-{}", std::process::id())
 }
 
-fn publish(report: &Path, to: &Path) {
+fn publish_copy(report: &Path, to: &Path) {
     let temporary = to.with_file_name(format!("{}.{}.tmp", to.file_name().expect("a file has a name").to_string_lossy(), std::process::id()));
     fs::create_dir_all(to.parent().expect("a file has a parent")).expect("create the cache directory");
     fs::copy(report, &temporary).expect("copy the report beside its cache file");

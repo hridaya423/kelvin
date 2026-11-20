@@ -183,3 +183,13 @@ pub static PAGES: [Page; 5] = [
     Page { group: "Schematic Editor", title: "Display Options", file: File::Eeschema, rows: &SCH_DISPLAY },
     Page { group: "Schematic Editor", title: "Editing Options", file: File::Eeschema, rows: &SCH_EDITING },
 ];
+
+impl Row {
+    pub fn label(&self) -> Option<&'static str> {
+        match self {
+            Row::Group(_) => None,
+            Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Text(label, _) => Some(label),
+            Row::Number { label, .. } => Some(label),
+        }
+    }
+}

@@ -196,10 +196,10 @@ fn in_range(value: f64, range: Option<(f64, f64)>, period: Option<f64>) -> bool 
     }
 }
 
-fn boundary_points(piece: &Compressed, tolerance: f64, wire: &[CompressedEdgeIndex]) -> Vec<Point3> {
+fn boundary_points(piece: &Compressed, tolerance: f64, wire: &[CompressedEdgeIndex]) -> Option<Vec<Point3>> {
     let mut points = Vec::new();
     for index in wire {
-        let curve = &piece.edges[index.index].curve;
+        let curve = &piece.edges.get(index.index)?.curve;
         let mut positions: Vec<Point3> = PolylineCurve::from_curve(curve, curve.range_tuple(), tolerance).into_iter().collect();
         if !index.orientation {
             positions.reverse();
@@ -207,7 +207,7 @@ fn boundary_points(piece: &Compressed, tolerance: f64, wire: &[CompressedEdgeInd
         positions.pop();
         points.extend(positions);
     }
-    points
+    Some(points)
 }
 
 fn boundary_projects_onto_surface(piece: &Compressed, tolerance: f64, limit: f64) -> bool {
@@ -216,7 +216,7 @@ fn boundary_projects_onto_surface(piece: &Compressed, tolerance: f64, limit: f64
     let bounded = matches!(surface, Surface::BSplineSurface(_) | Surface::NurbsSurface(_));
     let (u_range, v_range) = surface.try_range_tuple();
     face.boundaries.iter().all(|wire| {
-        let mut points = boundary_points(piece, tolerance, wire);
+        let Some(mut points) = boundary_points(piece, tolerance, wire) else { return false };
         if let Some(&first) = points.first() {
             points.push(first);
         }

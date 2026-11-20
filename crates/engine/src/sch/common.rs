@@ -194,6 +194,10 @@ impl LibId {
     pub fn is_valid(&self) -> bool {
         !self.item_name.is_empty()
     }
+
+    pub fn fix_illegal_chars(name: &str) -> String {
+        name.chars().map(|c| if c.is_ascii() && !is_legal_char(c as u8) { '_' } else { c }).collect()
+    }
 }
 
 fn is_legal_char(byte: u8) -> bool {

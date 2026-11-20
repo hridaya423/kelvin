@@ -29,12 +29,13 @@ pub struct Preferences {
     pub pcbnew: JsonSettings<PcbnewSettings>,
     pub eeschema: JsonSettings<EeschemaSettings>,
     pub touched: [bool; 3],
-    pub edits: Vec<TextEdit>,
+    pub edits: Vec<Vec<TextEdit>>,
+    pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
     pub kit: Kit,
 }
 
-fn loaded<T: Params + Default>(new: fn() -> JsonSettings<T>) -> JsonSettings<T> {
+pub(crate) fn loaded<T: Params + Default>(new: fn() -> JsonSettings<T>) -> JsonSettings<T> {
     let mut settings = new();
     if !session_only() {
         let _ = settings.load_from_file(user_settings_dir().as_deref());
@@ -100,22 +101,38 @@ impl Preferences {
         }
     }
 
-    pub fn page_file(&self) -> File {
-        PAGES[self.page].file
+
+    fn edits_of(&self) -> Vec<Vec<TextEdit>> {
+        PAGES
+            .iter()
+            .map(|page| {
+                page.rows
+                    .iter()
+                    .map(|row| match row {
+                        Row::Number { path, scale, .. } => TextEdit::new(shown(self.json(page.file, path).and_then(Value::as_f64).unwrap_or_default() * scale)),
+                        Row::Text(_, path) => TextEdit::new(self.json(page.file, path).and_then(Value::as_str).unwrap_or_default()),
+                        _ => TextEdit::new(""),
+                    })
+                    .collect()
+            })
+            .collect()
     }
 
-    fn fill_edits(&mut self) {
-        let page = &PAGES[self.page];
-        let edits: Vec<TextEdit> = page
-            .rows
-            .iter()
-            .map(|row| match row {
-                Row::Number { path, scale, .. } => TextEdit::new(shown(self.json(page.file, path).and_then(Value::as_f64).unwrap_or_default() * scale)),
-                Row::Text(_, path) => TextEdit::new(self.json(page.file, path).and_then(Value::as_str).unwrap_or_default()),
-                _ => TextEdit::new(""),
-            })
-            .collect();
-        self.edits = edits;
+    pub fn matches(&self) -> Option<Vec<(usize, usize)>> {
+        let query = self.filter.text.trim().to_lowercase();
+        (!query.is_empty()).then(|| {
+            PAGES
+                .iter()
+                .enumerate()
+                .flat_map(|(page, entry)| entry.rows.iter().enumerate().filter(|(_, row)| row.label().is_some_and(|label| label.to_lowercase().contains(&query))).map(move |(index, _)| (page, index)))
+                .collect()
+        })
+    }
+
+    pub fn invalid_message(&self) -> String {
+        let Some(&(page, row)) = self.invalid.first() else { return String::new() };
+        let entry = &PAGES[page];
+        format!("\"{}\" on {}: {} is not a number.", entry.rows[row].label().unwrap_or_default(), entry.group, entry.title)
     }
 }
 
@@ -123,8 +140,12 @@ fn panel(s: &mut State) -> &mut Preferences {
     s.preferences.as_mut().expect("Preferences is open")
 }
 
-pub fn edit_of(s: &mut State, row: usize) -> &mut TextEdit {
-    &mut panel(s).edits[row]
+pub fn edit_of(s: &mut State, page: usize, row: usize) -> &mut TextEdit {
+    &mut panel(s).edits[page][row]
+}
+
+pub fn filter_of(s: &mut State) -> &mut TextEdit {
+    &mut panel(s).filter
 }
 
 impl State {
@@ -136,11 +157,12 @@ impl State {
             eeschema: loaded(new_eeschema_settings),
             touched: [false; 3],
             edits: Vec::new(),
+            filter: TextEdit::new(""),
             invalid: Vec::new(),
             kit: kit(&self.theme.c),
         };
-        preferences.fill_edits();
-        self.preferences = Some(preferences);
+        preferences.edits = preferences.edits_of();
+        self.preferences = Some(Box::new(preferences));
         self.ui.palette_open = false;
     }
 
@@ -151,19 +173,20 @@ impl State {
     pub fn preferences_page(&mut self, page: usize) {
         let preferences = panel(self);
         preferences.page = page;
-        preferences.fill_edits();
+        preferences.filter = TextEdit::new("");
     }
 
-    pub fn preferences_toggle(&mut self, row: usize) {
+    pub fn preferences_toggle(&mut self, page: usize, row: usize) {
         let preferences = panel(self);
-        let file = preferences.page_file();
-        match &PAGES[preferences.page].rows[row] {
+        let file = PAGES[page].file;
+        let item = &PAGES[page].rows[row];
+        match item {
             Row::Check(_, path) => {
-                let on = !preferences.flag(&PAGES[preferences.page].rows[row], file);
+                let on = !preferences.flag(item, file);
                 preferences.put(file, path, Value::Bool(on));
             }
             Row::Inverted(_, path) => {
-                let on = preferences.flag(&PAGES[preferences.page].rows[row], file);
+                let on = preferences.flag(item, file);
                 preferences.put(file, path, Value::Bool(on));
             }
             Row::Flag(_, path, on) => {
@@ -174,21 +197,21 @@ impl State {
         }
     }
 
-    pub fn preferences_pick(&mut self, row: usize, value: i64) {
+    pub fn preferences_pick(&mut self, page: usize, row: usize, value: i64) {
         let preferences = panel(self);
-        let file = preferences.page_file();
-        let Row::Pick(_, path, _) = &PAGES[preferences.page].rows[row] else { return };
+        let file = PAGES[page].file;
+        let Row::Pick(_, path, _) = &PAGES[page].rows[row] else { return };
         let as_flag = matches!(preferences.json(file, path), Some(Value::Bool(_)));
         preferences.put(file, path, if as_flag { Value::Bool(value != 0) } else { Value::from(value) });
     }
 
-    pub fn preferences_edited(&mut self, row: usize) {
+    pub fn preferences_edited(&mut self, page: usize, row: usize) {
         let preferences = panel(self);
-        let (page, file) = (preferences.page, preferences.page_file());
-        let text = preferences.edits[row].text.trim().to_owned();
+        let file = PAGES[page].file;
+        let text = preferences.edits[page][row].text.trim().to_owned();
         preferences.invalid.retain(|bad| *bad != (page, row));
         match &PAGES[page].rows[row] {
-            Row::Text(_, path) => preferences.put(file, path, Value::String(preferences.edits[row].text.clone())),
+            Row::Text(_, path) => preferences.put(file, path, Value::String(preferences.edits[page][row].text.clone())),
             Row::Number { path, scale, whole, .. } => match text.parse::<f64>() {
                 Ok(typed) if typed.is_finite() => {
                     let stored = typed / scale;
@@ -200,6 +223,14 @@ impl State {
             },
             _ => {}
         }
+    }
+
+    pub fn preferences_show_invalid(&mut self, tx: &mut rune::Tx) {
+        let preferences = panel(self);
+        let Some(&(page, row)) = preferences.invalid.first() else { return };
+        preferences.page = page;
+        preferences.filter = TextEdit::new("");
+        tx.scroll_into_view(format!("preferences-field-{page}-{row}"));
     }
 
     pub fn preferences_ok(&mut self) {

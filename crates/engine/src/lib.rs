@@ -1,11 +1,13 @@
 pub mod action;
 pub mod calc;
 pub mod core;
+pub mod database;
 pub mod design_block;
 pub mod drawing_sheet;
 pub mod font;
 pub mod geom;
 pub mod gerber;
+pub mod http_lib;
 pub mod import;
 pub mod jobs;
 pub mod kiid;

@@ -25,6 +25,8 @@ mod layers_panel;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
+mod stack_tests;
+#[cfg(test)]
 mod manager_tests;
 pub mod model;
 pub mod open;
@@ -186,7 +188,7 @@ pub struct State {
     pub agents: attach::Agents,
     pub checks: checks::Checks,
     pub tools: tools::Tools,
-    pub calculator: Option<crate::calculator::Calculator>,
+    pub calculator: Option<Box<crate::calculator::Calculator>>,
     connecting: Option<Receiver<Connected>>,
     pub waker: Option<Waker>,
     pending: Option<PathBuf>,
@@ -194,19 +196,21 @@ pub struct State {
     first_frame: bool,
     pub palette: palette::Session,
     pub appearance: layers_panel::Appearance,
-    pub setup: Option<crate::setup::Dialog>,
+    pub setup: Option<Box<crate::setup::Dialog>>,
     pub manager: crate::project_manager::Manager,
     pub gerbview: gerbview::Gerbview,
-    pub footprint_editor: footprint_editor::FootprintEditor,
+    pub footprint_editor: Box<footprint_editor::FootprintEditor>,
     pub symbol_editor: symbol_editor::SymbolEditor,
     pub chooser: Option<chooser::Chooser>,
     pub sheet_pin: Option<sheet_pin::Prompt>,
     pub ds: Option<drawing_sheet_editor::Editor>,
-    pub viewer3d: viewer3d::Viewer3d,
-    pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
-    pub fields_table: Option<crate::fields_table::FieldsTable>,
-    pub board_statistics: Option<crate::board_statistics::BoardStatistics>,
-    pub preferences: Option<crate::preferences::Preferences>,
+    pub viewer3d: Box<viewer3d::Viewer3d>,
+    pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
+    pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
+    pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
+    pub preferences: Option<Box<crate::preferences::Preferences>>,
+    pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,
+    pub configure_paths: Option<Box<crate::configure_paths::ConfigurePaths>>,
     pub statistics_options: crate::board_statistics::Options,
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
@@ -238,7 +242,7 @@ pub fn init() -> State {
     let args = rune::tooling::Args::parse();
     let (calculator, path) = crate::calculator::from_args(rune::extra_args());
     let mut s = State::blank();
-    s.calculator = calculator;
+    s.calculator = calculator.map(Box::new);
     s.ui.eeschema = crate::dialogs::app_settings(new_eeschema_settings);
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
@@ -337,16 +341,18 @@ impl State {
             setup: None,
             manager: crate::project_manager::Manager::default(),
             gerbview: gerbview::Gerbview::default(),
-            footprint_editor: footprint_editor::FootprintEditor::default(),
+            footprint_editor: Box::default(),
             symbol_editor: symbol_editor::SymbolEditor::default(),
             chooser: None,
             sheet_pin: None,
             ds: None,
-            viewer3d: viewer3d::Viewer3d::default(),
+            viewer3d: Box::default(),
             rule_editor: None,
             fields_table: None,
             board_statistics: None,
             preferences: None,
+            library_tables: None,
+            configure_paths: None,
             statistics_options: crate::board_statistics::Options::default(),
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
@@ -380,7 +386,7 @@ impl State {
         }
         self.doc = opened.doc;
         self.engine = Some(opened.engine);
-        self.viewer3d = viewer3d::Viewer3d::default();
+        self.viewer3d = Box::default();
         self.sheets = opened.sheets;
         if let Some(scene) = opened.sheet_scene {
             self.canvases[SHEET].scene = scene;
@@ -1004,6 +1010,9 @@ impl State {
             Action::DiffFootprint => self.diff_selected_footprint(),
             Action::BoardStatistics => self.open_board_statistics(),
             Action::OpenPreferences => self.open_preferences(),
+            Action::ManageSymbolLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Symbol),
+            Action::ManageFootprintLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Footprint),
+            Action::ConfigurePaths => self.open_configure_paths(),
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
@@ -1025,7 +1034,7 @@ impl State {
             Action::DsInspector | Action::DsPreviewSettings | Action::DsNormalMode | Action::DsEditMode | Action::DsAppend => {}
             Action::ShowCalculator => {
                 self.ui.palette_open = false;
-                self.calculator = self.calculator.is_none().then(|| crate::calculator::Calculator::new(None, false));
+                self.calculator = self.calculator.is_none().then(|| Box::new(crate::calculator::Calculator::new(None, false)));
             }
             gerber => self.run_gerbview(gerber),
         }
@@ -1085,7 +1094,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.board_statistics.is_some() || s.preferences.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1270,6 +1279,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -1850,6 +1861,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
     ("preferences-invalid", crate::preferences::scenes::invalid),
+    ("preferences-search", crate::preferences::scenes::search),
+    ("symbol-libraries", crate::library_tables::scenes::symbols),
+    ("symbol-libraries-project", crate::library_tables::scenes::project),
+    ("symbol-libraries-error", crate::library_tables::scenes::error),
+    ("footprint-libraries", crate::library_tables::scenes::footprints),
+    ("configure-paths", crate::configure_paths::scenes::open),
+    ("configure-paths-error", crate::configure_paths::scenes::error),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),
     ("symbol-fields-table", crate::fields_table::scenes::open),

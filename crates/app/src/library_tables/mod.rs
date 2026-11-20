@@ -238,6 +238,12 @@ impl State {
         Some((format!("library-row-{tab}-{row}"), format!("library-cell-{tab}-{row}-{NICKNAME}")))
     }
 
+    pub fn library_tables_selected_key(&self) -> Option<(String, String)> {
+        let tables = self.library_tables.as_ref()?;
+        let row = tables.selected?;
+        Some((format!("library-row-{}-{row}", tables.tab), format!("library-cell-{}-{row}-{NICKNAME}", tables.tab)))
+    }
+
     pub fn library_tables_add(&mut self) {
         let tables = panel(self);
         let tab = tables.tab;

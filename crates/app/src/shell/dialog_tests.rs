@@ -848,6 +848,7 @@ fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table(
     assert!(first > 0, "the project of the demo has its own symbol library");
     s.library_tables_add();
     let added = first;
+    assert_eq!(s.library_tables_selected_key().map(|(row, _)| row), Some(format!("library-row-1-{added}")), "the new row is the row to scroll to and to type in");
     crate::library_tables::edit_of(&mut s, added, crate::library_tables::URI).clone_from(&rune::TextEdit::new("${KIPRJMOD}/extra.kicad_sym"));
     s.library_tables_ok();
     assert!(s.library_tables.is_some(), "a library without a nickname keeps the dialog open");
@@ -1022,4 +1023,34 @@ fn the_nets_tab_lists_the_nets_hides_the_ratsnest_of_one_and_keeps_it_in_the_pro
     assert_eq!(s.appearance.hidden_nets.len(), named.len() - 1);
     assert!(!s.appearance.hidden_nets.contains(&named[2]));
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_layer_menu_shows_and_hides_the_layers_of_its_presets_as_kicad_does() {
+    use super::layers_panel::layer_menu::{LayerPick, pick};
+    use kelvin_engine::pcb::layer::{B_CRTYD, B_CU, B_FAB, B_MASK, B_SILKS, EDGE_CUTS, F_CU, F_SILKS};
+    use kelvin_engine::settings::layer_id::is_copper_layer;
+    let Some(mut s) = board() else { return };
+    let visible = |s: &State| s.doc.layers.iter().filter(|l| l.visible).map(|l| i32::from(l.id.0)).collect::<Vec<_>>();
+    pick(&mut s, LayerPick::HideAll);
+    assert!(visible(&s).is_empty());
+    pick(&mut s, LayerPick::ShowAllCopper);
+    assert!(visible(&s).iter().all(|&id| is_copper_layer(id) || id == EDGE_CUTS.0));
+    assert!(visible(&s).contains(&F_CU.0) && visible(&s).contains(&EDGE_CUTS.0));
+    pick(&mut s, LayerPick::ShowAll);
+    assert_eq!(visible(&s).len(), s.doc.layers.len());
+    pick(&mut s, LayerPick::HideAllCopper);
+    assert!(visible(&s).iter().all(|&id| !is_copper_layer(id) && id != EDGE_CUTS.0));
+    assert!(visible(&s).contains(&i32::from(s.doc.active_layer.0)), "the active layer moves to a layer that stays visible");
+    pick(&mut s, LayerPick::Front);
+    let front = visible(&s);
+    assert!(front.contains(&F_CU.0) && front.contains(&F_SILKS.0) && front.contains(&EDGE_CUTS.0));
+    assert!(!front.contains(&B_CU.0) && !front.contains(&B_SILKS.0));
+    pick(&mut s, LayerPick::BackAssembly);
+    let mut back = visible(&s);
+    back.sort_unstable();
+    assert_eq!(back, [B_MASK.0, B_SILKS.0, EDGE_CUTS.0, B_CRTYD.0, B_FAB.0]);
+    s.doc.active_layer = super::model::LayerId(B_FAB.0 as u8);
+    pick(&mut s, LayerPick::HideAllButActive);
+    assert_eq!(visible(&s), [B_FAB.0]);
 }

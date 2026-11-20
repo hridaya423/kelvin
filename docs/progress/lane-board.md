@@ -67,6 +67,19 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 22:10 (round 39 verdict answered, then DXF import), tagged `ok/board`:
+
+- Gates on the tree merged with `dev` (`bacd3cda`), debug, drive C 65 GB free: `cargo te` 1,708 passed, 0 failed, 3 ignored; `cargo ti` 12 + 12 + 6 + 3 + 8 + 13 + 4 + 8 + 6 + 14 + 13 + 1 passed, 0 failed; `cargo to` 215 + 18 + 1 + 1 + 44 + 6 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files.
+- Import Graphics dialog (the verdict's four points), design note and audit in `docs/progress/draw-board.md` ("Import Graphics dialog, second pass"):
+  1. Each scene writes its own files (`logo.svg`, `outline.dxf`, text kept as constants in `draw_import.rs`) into the project folder at its start, so a run on another copy of the project shows the same board.
+  2. The dialog is a designed one (`dialogs/pcb/import_graphics.rs`, `shell/palette/form_import.rs`): file field with Browse (a folder list inside the dialog, as no native chooser exists) and the last used files; the readout of what the file holds and its size at the present scale; scale with editable width and height that follow each other; the layer picker with swatch ("Active layer" first); "Place with the pointer" or "Place at position" with X and Y; KiCad's options with its words (group, fix discontinuities with tolerance, DXF units and line width, shown for DXF files only); an error in plain words beside the field, without a path. The footer says what Import will do. No scroll at 1440 x 900 for SVG, DXF, or a position.
+  3. Ledger row "Import Graphics..." stays `partial` until you pass the dialog (`02-actions-pcb.md`); the formats rows are updated for DXF (`08-formats.md`).
+  4. Scenes: `draw-import-form` (SVG chosen), `draw-import-dxf`, `draw-import-error` (unreadable file), `draw-import-browse`, `draw-import-position`, `draw-import` (items on the pointer; shapes and DXF text drawn), `draw-import-commit` (placed, 4 objects selected). All judged by eye in `D:/kelvin/snaps/board/`. Test: `import_graphics_keeps_scale_width_and_height_together_and_names_what_it_cannot_read`.
+- DXF import (engine): `import_gfx/dxflib.rs` (reader of the dxflib port), `dxf.rs` (plugin: lines, polylines with bulges, circles, arcs, ellipses, splines, points, blocks and inserts, TEXT, MTEXT), `tinyspline.rs`; the command takes `units` and `line_width`. Tests in `import_gfx/dxf_tests.rs`. Decisions: `%%C` becomes the diameter sign U+00D8 (the Windows behaviour of KiCad); invalid UTF-8 in a text gives an empty text as `wxString::FromUTF8` does.
+- Plain error words: the command says `Could not read 'name'.` with the name as typed, not the scratch path.
+- Faults left: no native file chooser; the folder list has no filter; the width is the bounding box including line width; the schematic, footprint and symbol importers are open.
+- Next: table properties dialog, then the app side of router and zones, then the Ctrl+E pad edit interface when the footprint editor has its pad tools.
+
 Report, 2026-11-20 21:10, head `ac6620b4` (`dev` `0137be99` merged), tagged `ok/board`:
 
 - Gates on the merged tree, debug, drive C 25 GB to 40 GB free at the build: `cargo te` 1,679 passed, 0 failed, 3 ignored; `cargo ti` 12 + 12 + 6 + 3 + 8 passed; `cargo to` 211 + 17 passed; `cargo xtask comments` 0 forbidden. The Import Graphics commits are in this head.

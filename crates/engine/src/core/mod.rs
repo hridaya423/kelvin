@@ -45,6 +45,7 @@ pub mod pcb_draw;
 mod pcb_barcode;
 mod pcb_global_delete;
 mod pcb_global_edit;
+mod pcb_global_tracks;
 mod pcb_swap_layers;
 mod pcb_text;
 mod pcb_track;

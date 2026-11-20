@@ -579,7 +579,7 @@ pub fn status(s: &State) -> Option<String> {
 
 pub fn table_properties_scene(s: &mut State, filled: bool) {
     let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap_or_default();
-    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "layer": layer, "start": [146_000_000, 80_000_000], "end": [206_000_000, 92_000_000] }) });
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "layer": layer, "start": [146_000_000, 80_000_000], "end": [236_000_000, 98_000_000] }) });
     let added = std::mem::take(&mut s.last_added).into_iter().collect();
     s.set_selection(added);
     s.item_action(super::model::ItemAction::TableProperties);

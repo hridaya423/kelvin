@@ -21,6 +21,10 @@ const ROW_H: f32 = 28.0;
 const LIBRARY_W: f32 = 220.0;
 const SYMBOLS_W: f32 = 470.0;
 const PREVIEW_H: f32 = 200.0;
+const CAPTION_H: f32 = 36.0;
+const STATUS_H: f32 = 24.0;
+const NOTE_H: f32 = 24.0;
+const PREVIEW_CHROME: f32 = 16.0 + 8.0 + CAPTION_H + 0.5;
 const REFERENCE_W: f32 = 64.0;
 const VALUE_W: f32 = 116.0;
 
@@ -28,11 +32,14 @@ fn assign(s: &State) -> Option<&Assign> {
     s.assign.as_deref()
 }
 
-fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State) + 'static) -> El {
-    el().key(format!("fp-pill-{key}"))
+fn pill(c: &Colors, key: &str, label: &str, hint: &str, on: bool, press: impl Fn(&mut State) + 'static) -> El {
+    let mark = el().w(14.0).h(14.0).radius(3.0).items_center().justify_center().border(1.0, if on { c.ink } else { c.ink_muted }).fill(if on { c.ink } else { Color::TRANSPARENT }).children(on.then(|| text("\u{2713}").font(ty::MICRO).color(c.raised)));
+    row().key(format!("fp-pill-{key}"))
         .h(28.0)
-        .px(12.0)
+        .px(10.0)
+        .gap(6.0)
         .items_center()
+        .help(hint.to_owned())
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
@@ -42,6 +49,7 @@ fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State)
         .checked(on)
         .label(label.to_owned())
         .on_press(move |s: &mut State| press(s))
+        .child(mark)
         .child(text(label.to_owned()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
 }
 
@@ -165,47 +173,79 @@ fn library_line(s: &State, a: &Assign, index: usize) -> El {
         .child(text(count.to_string()).font(ty::FIGURE).color(c.ink_muted))
 }
 
-fn libraries(s: &State, a: &Assign) -> El {
+fn whole_rows(body: f32) -> f32 {
+    (((body - space::ROW_H) / ROW_H).floor().max(1.0)) * ROW_H
+}
+
+fn libraries(s: &State, a: &Assign, body: f32) -> El {
     let c = &s.theme.c;
     let rows = (0..a.libraries.len()).map(|index| library_line(s, a, index));
+    let waiting = a.loading.is_some().then(|| col().px(12.0).py(4.0).child(text("Libraries appear when they are loaded.").font(ty::LABEL).color(c.ink_muted).wrap()));
     col().w(LIBRARY_W)
         .shrink()
         .border_sides([0.0, 0.0, 0.0, 0.5], c.rule)
         .child(group_label(c, "Libraries"))
-        .child(col().grow(1.0).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
+        .child(col().h(whole_rows(body)).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).children(rows).children(waiting))
 }
 
-fn symbols(s: &State, a: &Assign) -> El {
+fn symbols(s: &State, a: &Assign, body: f32) -> El {
     let c = &s.theme.c;
     let rows = col().key("fp-symbol-rows").growth(GrowthSpec::default()).virtual_rows(a.model.netlist.components.len(), ROW_H, symbol_line_key, symbol_line);
     col().w(SYMBOLS_W)
         .shrink()
         .border_sides([0.0, 0.0, 0.0, 0.5], c.rule)
         .child(group_label(c, &format!("Symbols \u{b7} {} without a footprint", a.unassigned())))
-        .child(col().grow(1.0).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
+        .child(col().h(whole_rows(body)).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
 }
 
-fn preview(s: &State, a: &Assign) -> El {
+fn preview(s: &State, a: &Assign, well_h: f32) -> El {
     let c = &s.theme.c;
     let chosen = a.candidates.get(a.chosen);
-    let well = el().key("fp-preview").h(PREVIEW_H).grow(1.0).radius(radius::ROW).fill(c.well).clip_rounded(radius::ROW).children(a.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()));
+    let well = el().key("fp-preview").h(well_h).grow(1.0).radius(radius::ROW).fill(c.well).clip_rounded(radius::ROW).children(a.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()));
     let caption = chosen.map(|row| {
         col().gap(2.0).child(text(row.id.clone()).font(ty::LABEL_STRONG).color(c.ink).truncate()).children((!row.description.is_empty()).then(|| text(row.description.clone()).font(ty::LABEL).color(c.ink_muted).truncate()))
     });
-    col().key("fp-preview-pane").px(12.0).py(8.0).gap(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(row().child(well)).children(caption)
+    col().key("fp-preview-pane").px(12.0).py(8.0).gap(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(row().child(well)).child(col().h(CAPTION_H).children(caption))
 }
 
-fn footprints(s: &State, a: &Assign) -> El {
+fn loading_pane(c: &Colors, a: &Assign) -> El {
+    let track_w = 320.0;
+    let fill = track_w * a.loading_fraction();
+    col().key("fp-loading")
+        .grow(1.0)
+        .min_w(0.0)
+        .child(group_label(c, "Footprints"))
+        .child(
+            col().grow(1.0)
+                .center()
+                .gap(12.0)
+                .px(24.0)
+                .role("status")
+                .label(a.loading_line())
+                .child(text("Load Footprint Libraries").font(ty::BODY_STRONG).color(c.ink))
+                .child(text(a.loading_line()).font(ty::LABEL).color(c.ink_muted))
+                .child(el().w(track_w).h(4.0).radius(2.0).fill(c.ink.alpha(0.1)).child(el().w(fill).h(4.0).radius(2.0).fill(c.ink_muted)))
+                .child(text("The symbols stay usable while the libraries load. Footprints appear here when the list is ready.").font(ty::LABEL).color(c.ink_muted).wrap().max_w(360.0)),
+        )
+}
+
+fn footprints(s: &State, a: &Assign, body: f32) -> El {
     let c = &s.theme.c;
     let rows = col().key("fp-candidate-rows").growth(GrowthSpec::default()).virtual_rows(a.candidates.len(), ROW_H, candidate_line_key, candidate_line);
     let note = (a.total > a.candidates.len()).then(|| text(format!("The first {} of {} footprints are listed; narrow the search.", a.candidates.len(), a.total)).font(ty::LABEL).color(c.ink_muted));
+    if a.loading.is_some() {
+        return loading_pane(c, a);
+    }
+    let note_h = if note.is_some() { NOTE_H } else { 0.0 };
+    let available = body - space::ROW_H - STATUS_H - note_h - PREVIEW_CHROME;
+    let list_h = (((available - PREVIEW_H) / ROW_H).floor().max(1.0)) * ROW_H;
     col().grow(1.0)
         .min_w(0.0)
         .child(group_label(c, "Footprints"))
-        .child(col().px(12.0).pb(4.0).child(text(a.status.clone()).font(ty::LABEL).color(c.ink_muted).wrap()))
-        .child(col().grow(1.0).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
-        .children(note.map(|note| col().px(12.0).py(4.0).child(note)))
-        .child(preview(s, a))
+        .child(col().h(STATUS_H).px(12.0).child(text(a.status.clone()).font(ty::LABEL).color(c.ink_muted).truncate()))
+        .child(col().h(list_h).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
+        .children(note.map(|note| col().h(NOTE_H).px(12.0).child(note)))
+        .child(preview(s, a, (available - list_h).max(PREVIEW_H)))
 }
 
 fn toolbar(s: &State, a: &Assign) -> El {
@@ -237,9 +277,9 @@ fn toolbar(s: &State, a: &Assign) -> El {
         .child(button(a, "fp-previous", "Previous Unassigned", a.unassigned() > 0, |s| s.fp_step_unassigned(false)))
         .child(button(a, "fp-next", "Next Unassigned", a.unassigned() > 0, |s| s.fp_step_unassigned(true)))
         .child(spacer())
-        .child(pill(c, "filters", "Symbol filters", a.filters.by_footprint_filters, |s| s.fp_toggle_filter(0)))
-        .child(pill(c, "pins", "Pin count", a.filters.by_pin_count, |s| s.fp_toggle_filter(1)))
-        .child(pill(c, "library", "Library", a.filters.by_library, |s| s.fp_toggle_filter(2)))
+        .child(pill(c, "filters", "Symbol filters", "Show only the footprints that the symbol's footprint filters allow", a.filters.by_footprint_filters, |s| s.fp_toggle_filter(0)))
+        .child(pill(c, "pins", "Pin count", "Show only the footprints that have as many pads as the symbol has pins", a.filters.by_pin_count, |s| s.fp_toggle_filter(1)))
+        .child(pill(c, "library", "Library", "Show only the footprints of the selected library", a.filters.by_library, |s| s.fp_toggle_filter(2)))
         .child(search)
 }
 
@@ -288,6 +328,7 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
     let Some(a) = assign(s) else { return el() };
     let w = WIDTH.min(window[0] - 2.0 * space::EDGE);
     let h = HEIGHT.min(window[1] - 2.0 * space::EDGE);
+    let body = h - HEADER_H - TOOLBAR_H - FOOTER_H;
     let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &["Esc".into()]));
     let sheet = col()
         .key("footprint-assignment")
@@ -302,7 +343,7 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         .label(TITLE)
         .child(title)
         .child(toolbar(s, a))
-        .child(row().grow(1.0).min_h(0.0).child(libraries(s, a)).child(symbols(s, a)).child(footprints(s, a)))
+        .child(row().grow(1.0).min_h(0.0).child(libraries(s, a, body)).child(symbols(s, a, body)).child(footprints(s, a, body)))
         .child(footer(s, a));
     el().key("footprint-assignment-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

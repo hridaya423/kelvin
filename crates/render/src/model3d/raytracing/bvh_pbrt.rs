@@ -126,13 +126,21 @@ impl BvhPbrt {
     }
 
     pub fn intersect(&self, objects: &[Object3d], ray: &Ray, hit_info: &mut HitInfo) -> bool {
+        self.traverse(objects, ray, hit_info, 0, true)
+    }
+
+    pub fn intersect_from_node(&self, objects: &[Object3d], ray: &Ray, hit_info: &mut HitInfo, acc_node_info: u32) -> bool {
+        self.traverse(objects, ray, hit_info, acc_node_info as usize, false)
+    }
+
+    fn traverse(&self, objects: &[Object3d], ray: &Ray, hit_info: &mut HitInfo, start_node: usize, record_node: bool) -> bool {
         if self.nodes.is_empty() {
             return false;
         }
         let mut hit = false;
         let mut todo = [0usize; MAX_TODOS];
         let mut todo_offset = 0;
-        let mut node_num = 0;
+        let mut node_num = start_node;
         loop {
             let node = &self.nodes[node_num];
             let hit_box = node.bounds.intersect(ray);
@@ -141,7 +149,9 @@ impl BvhPbrt {
                     for i in 0..node.n_primitives {
                         let index = self.primitives[node.offset + i];
                         if objects[index].intersect(index, ray, hit_info) {
-                            hit_info.acc_node_info = node_num as u32;
+                            if record_node {
+                                hit_info.acc_node_info = node_num as u32;
+                            }
                             hit = true;
                         }
                     }

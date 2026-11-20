@@ -66,8 +66,12 @@ fn label(editor: Editor) -> &'static str {
     }
 }
 
-fn new_name(design: &Design, editor: Editor, arg: &str, name: &str, renamed: Option<&str>) -> Result<String, CommandError> {
-    let name = strip_whitespace(name).to_string();
+fn prepared(args: &Args, text: &str) -> String {
+    if args.opt_bool("verbatim").unwrap_or(false) { text.to_string() } else { strip_whitespace(text).to_string() }
+}
+
+fn new_name(design: &Design, editor: Editor, arg: &str, args: &Args, renamed: Option<&str>) -> Result<String, CommandError> {
+    let name = prepared(args, args.text(arg));
     if name.is_empty() {
         return Err(CommandError::argument(arg, "a variant name cannot be empty".to_string()));
     }
@@ -136,8 +140,8 @@ fn change_footprints(commit: &mut Commit, change: impl Fn(&mut Footprint) -> boo
 
 pub fn variant_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let editor = editor(commit.design(), args)?;
-    let name = new_name(commit.design(), editor, "name", args.text("name"), None)?;
-    let description = strip_whitespace(args.opt_text("description").unwrap_or_default()).to_string();
+    let name = new_name(commit.design(), editor, "name", args, None)?;
+    let description = prepared(args, args.opt_text("description").unwrap_or_default());
     match editor {
         Editor::Schematic => {
             let mut list = schematic_list(commit.design());
@@ -145,14 +149,18 @@ pub fn variant_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
             if !description.is_empty() {
                 list.set_variant_description(&name, &description);
             }
-            list.set_current_variant(&name);
+            if !args.opt_bool("verbatim").unwrap_or(false) {
+                list.set_current_variant(&name);
+            }
             commit.set_sch_variants(list);
         }
         Editor::Board => {
             let mut list = board_list(commit.design());
             list.add_variant(&name);
             list.set_variant_description(&name, &description);
-            list.set_current_variant(&name);
+            if !args.opt_bool("verbatim").unwrap_or(false) {
+                list.set_current_variant(&name);
+            }
             put_board_list(commit, list);
         }
     }
@@ -189,7 +197,7 @@ pub fn variant_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
 pub fn variant_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let editor = editor(commit.design(), args)?;
     let old = known(commit.design(), editor, "name", args.text("name"))?;
-    let new = new_name(commit.design(), editor, "new_name", args.text("new_name"), Some(&old))?;
+    let new = new_name(commit.design(), editor, "new_name", args, Some(&old))?;
     if new == old {
         return Ok(());
     }
@@ -217,8 +225,8 @@ pub fn variant_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
 pub fn variant_copy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let editor = editor(commit.design(), args)?;
     let source = known(commit.design(), editor, "name", args.text("name"))?;
-    let new = new_name(commit.design(), editor, "new_name", args.text("new_name"), None)?;
-    let description = strip_whitespace(args.opt_text("description").unwrap_or_default()).to_string();
+    let new = new_name(commit.design(), editor, "new_name", args, None)?;
+    let description = prepared(args, args.opt_text("description").unwrap_or_default());
     match editor {
         Editor::Schematic => {
             change_sch_items(commit, |item| copy_item_variant(item, &source, &new))?;
@@ -247,7 +255,7 @@ pub fn variant_copy(commit: &mut Commit, args: &Args) -> Result<(), CommandError
 pub fn variant_set_description(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let editor = editor(commit.design(), args)?;
     let name = known(commit.design(), editor, "name", args.text("name"))?;
-    let description = strip_whitespace(args.text("description")).to_string();
+    let description = prepared(args, args.text("description"));
     match editor {
         Editor::Schematic => {
             let mut list = schematic_list(commit.design());

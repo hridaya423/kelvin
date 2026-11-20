@@ -8,6 +8,7 @@ mod info;
 mod items;
 mod session;
 mod stackup;
+mod variants;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -38,12 +39,6 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.board.commands.GetNetClassForNets",
     "kiapi.common.commands.SaveSelectionToString",
     "kiapi.board.commands.InjectDrcError",
-    "kiapi.common.commands.AddVariant",
-    "kiapi.common.commands.DeleteVariant",
-    "kiapi.common.commands.RenameVariant",
-    "kiapi.common.commands.CopyVariant",
-    "kiapi.common.commands.SetVariantDescription",
-    "kiapi.common.commands.SetCurrentVariant",
 ];
 
 pub struct PcbHandler {
@@ -105,6 +100,12 @@ impl PcbHandler {
             "kiapi.common.commands.SaveDocument" => run(request, |_, request| self.handle_save_document(engine, &request)),
             "kiapi.common.commands.GetVariants" => run(request, |_, request| self.handle_get_variants(engine, &request)),
             "kiapi.common.commands.GetCurrentVariant" => run(request, |_, request| self.handle_get_current_variant(engine, &request)),
+            "kiapi.common.commands.AddVariant" => run(request, |_, request| self.handle_add_variant(engine, &request)),
+            "kiapi.common.commands.DeleteVariant" => run(request, |_, request| self.handle_delete_variant(engine, &request)),
+            "kiapi.common.commands.RenameVariant" => run(request, |_, request| self.handle_rename_variant(engine, &request)),
+            "kiapi.common.commands.CopyVariant" => run(request, |_, request| self.handle_copy_variant(engine, &request)),
+            "kiapi.common.commands.SetVariantDescription" => run(request, |_, request| self.handle_set_variant_description(engine, &request)),
+            "kiapi.common.commands.SetCurrentVariant" => run(request, |_, request| self.handle_set_current_variant(engine, &request)),
             "kiapi.board.commands.FlipItems" => run(request, |client, request| self.handle_flip_items(engine, client, &request)),
             "kiapi.board.commands.GetConnectedItems" => {
                 run(request, |_, request: bc::GetConnectedItems| self.handle_get_connected_items(engine, &request))

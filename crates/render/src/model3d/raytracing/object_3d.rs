@@ -46,6 +46,17 @@ impl Object3d {
         self.material = material;
     }
 
+    pub fn set_color(&mut self, color: Vec3) {
+        match &mut self.shape {
+            Shape3d::Cylinder(cylinder) => cylinder.diffuse_color = color,
+            Shape3d::LayerItem(item) => item.diffuse_color = color,
+            Shape3d::RoundSegment(segment) => segment.diffuse_color = color,
+            Shape3d::DummyBlock(block) => block.diffuse_color = color,
+            Shape3d::XyPlane(plane) => plane.diffuse_color = color,
+            Shape3d::Triangle(triangle) => triangle.set_color(color),
+        }
+    }
+
     pub fn diffuse_color(&self, hit_info: &HitInfo) -> Vec3 {
         match &self.shape {
             Shape3d::Cylinder(cylinder) => cylinder.diffuse_color,

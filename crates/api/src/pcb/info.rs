@@ -288,11 +288,6 @@ impl PcbHandler {
         Ok(cmd::VariantsResponse { document: request.document.clone(), variants })
     }
 
-    pub(super) fn handle_get_current_variant(&self, engine: &Engine, request: &cmd::GetCurrentVariant) -> Result<cmd::CurrentVariantResponse, ApiResponseStatus> {
-        validate_document(engine, request.document.as_ref())?;
-        Ok(cmd::CurrentVariantResponse { name: None })
-    }
-
     pub(super) fn handle_get_graphics_defaults(&self, engine: &Engine, request: &bc::GetGraphicsDefaults) -> Result<bc::GraphicsDefaultsResponse, ApiResponseStatus> {
         validate_document(engine, request.board.as_ref())?;
         let classes = [

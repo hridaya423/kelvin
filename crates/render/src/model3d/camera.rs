@@ -277,14 +277,37 @@ impl TrackBall {
         inside.then(|| self.make_ray(window_pos))
     }
 
-    fn make_ray(&self, window_pos: [i32; 2]) -> (Vec3, Vec3) {
-        let scr = |position: i32, size: i32| 2.0 * ((position as f32 + 0.5) / (size as f32 - 0.0)) - 1.0;
-        let half_right_nw = glm::scale(self.right, self.frustum.nw * 0.5);
-        let half_up_nh = glm::scale(self.up, self.frustum.nh * 0.5);
+    pub fn make_ray(&self, window_pos: [i32; 2]) -> (Vec3, Vec3) {
         let nc = glm::sub(self.pos, glm::scale(self.dir, self.frustum.near_d));
-        let up_ny = glm::scale(half_up_nh, scr(window_pos[1], self.window_size[1]));
-        let right_nx = glm::scale(half_right_nw, scr(window_pos[0], self.window_size[0]));
-        let origin = glm::add(glm::add(nc, up_ny), right_nx);
+        let origin = glm::add(glm::add(nc, self.up_ny(window_pos[1])), self.right_nx(window_pos[0]));
+        self.direction_from(origin)
+    }
+
+    pub fn make_ray_f(&self, window_pos: [f32; 2]) -> (Vec3, Vec3) {
+        let floor = [window_pos[0].floor(), window_pos[1].floor()];
+        let relative = [window_pos[0] - floor[0], window_pos[1] - floor[1]];
+        let (ix, iy) = (floor[0] as i32, floor[1] as i32);
+        let up_plus_right = glm::add(
+            glm::add(glm::add(glm::scale(self.up_ny(iy), 1.0 - relative[1]), glm::scale(self.up_ny(iy + 1), relative[1])), glm::scale(self.right_nx(ix), 1.0 - relative[0])),
+            glm::scale(self.right_nx(ix + 1), relative[0]),
+        );
+        let nc = glm::sub(self.pos, glm::scale(self.dir, self.frustum.near_d));
+        self.direction_from(glm::add(up_plus_right, nc))
+    }
+
+    fn scr(position: i32, size: i32) -> f32 {
+        2.0 * ((position as f32 + 0.5) / (size as f32 - 0.0)) - 1.0
+    }
+
+    fn up_ny(&self, y: i32) -> Vec3 {
+        glm::scale(glm::scale(self.up, self.frustum.nh * 0.5), TrackBall::scr(y, self.window_size[1]))
+    }
+
+    fn right_nx(&self, x: i32) -> Vec3 {
+        glm::scale(glm::scale(self.right, self.frustum.nw * 0.5), TrackBall::scr(x, self.window_size[0]))
+    }
+
+    fn direction_from(&self, origin: Vec3) -> (Vec3, Vec3) {
         let direction = match self.projection_type {
             ProjectionType::Perspective => glm::normalize(glm::sub(origin, self.pos)),
             ProjectionType::Ortho => self.dir.map(|d| -d + f32::EPSILON),

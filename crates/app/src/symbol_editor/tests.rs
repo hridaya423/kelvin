@@ -37,6 +37,9 @@ fn a_symbol_opens_with_its_units_and_steps_through_them_in_a_ring() {
     assert_eq!(s.canvases[crate::shell::SYMBOL].scene.primitive_count(), with_types);
     s.run(crate::shell::keymap::Action::SymbolShowPinNumbers);
     assert!(s.symbol_editor.pin_numbers_forced);
+    let synced = s.synced_pins_on();
+    s.run(crate::shell::keymap::Action::SymbolSyncedPins);
+    assert_eq!(s.synced_pins_on(), !synced);
     s.run(crate::shell::keymap::Action::SymbolNextUnit);
     assert_eq!(s.symbol_editor.unit, 1);
     s.run(crate::shell::keymap::Action::SymbolPreviousUnit);
@@ -126,4 +129,20 @@ fn the_pins_of_the_shown_unit_are_listed_in_number_order() {
     s.step_symbol_unit(1);
     let numbers: Vec<&str> = s.symbol_editor.pin_rows.iter().map(|pin| pin.number.as_str()).collect();
     assert_eq!(numbers, ["5", "6", "7"]);
+}
+
+#[test]
+fn the_next_and_previous_symbol_walk_the_listed_symbols_and_stop_at_the_ends() {
+    let Some(mut s) = editor() else { return };
+    s.symbol_editor.filter = TextEdit::new("lm358");
+    s.symbol_filter_changed();
+    s.activate_symbol_row();
+    let first = s.symbol_editor.open.clone();
+    let listed = s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Symbol { .. })).count();
+    s.step_symbol(-1);
+    assert_eq!(s.symbol_editor.open, first, "the first listed symbol has no previous one");
+    s.step_symbol(1);
+    assert_eq!(s.symbol_editor.open != first, listed > 1);
+    s.step_symbol(-1);
+    assert_eq!(s.symbol_editor.open, first);
 }

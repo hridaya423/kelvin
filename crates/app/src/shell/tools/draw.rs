@@ -27,6 +27,7 @@ use super::super::{State, View};
 use super::draw_dimension;
 use super::draw_marks;
 use super::draw_table;
+use super::via_net_card;
 use super::grid::{self, Anchor, Snapper};
 use super::measure::{ANGLE, dimension_label, readout, units};
 use super::select::DRAG_SLOP;
@@ -370,6 +371,9 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Phase::Up => {
             moved(s, [d.x, d.y], mods);
             if d.dx.hypot(d.dy) <= DRAG_SLOP {
+                if via_net_card::close(s) {
+                    return;
+                }
                 if draw(s).is_some_and(|draw| draw.kind == Kind::Text) {
                     place_text(s, tx);
                 } else if draw(s).is_some_and(|draw| draw.kind == Kind::TextBox && draw.started() && draw.end != draw.points[0]) {
@@ -438,6 +442,9 @@ fn click(s: &mut State, double: bool) {
     let (kind, end) = (d.kind, d.end);
     let snapped = d.cursor.is_some_and(|(_, anchor)| anchor.is_some());
     if kind == Kind::Via {
+        if via_net_card::ask(s, end) {
+            return;
+        }
         s.engine_call(Call { command: kind.command().into(), args: json!({ "at": at_json(end) }) });
         return;
     }

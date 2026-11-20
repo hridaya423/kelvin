@@ -169,6 +169,31 @@ fn chosen_net(board: &Board, nets: &BTreeSet<i32>, args: &Args) -> Result<i32, C
         .ok_or_else(|| CommandError::argument("net", format!("{name:?} is not one of the zone nets {names:?} at the point")))
 }
 
+fn host_net(board: &Board, via: &Via, lset: Lset) -> (Option<Track>, Option<i32>) {
+    let track = find_track(board, via, lset).cloned();
+    let pad_net = find_pad(board, via, lset).map(|pad| pad.net);
+    let shape_net = find_graphic(board, via, lset).map(|shape| shape.net).filter(|&net| net > 0);
+    let net = match (&track, pad_net, shape_net) {
+        (Some(track), _, _) => Some(track.net),
+        (None, Some(net), _) | (None, None, Some(net)) => Some(net),
+        (None, None, None) => None,
+    };
+    (track, net)
+}
+
+pub(super) fn ambiguous_zone_nets(board: &Board, project: Option<&Project>, at: V2) -> Vec<String> {
+    let via = create_via(current_via_size(project), at);
+    let lset = via.board_layer_set(board);
+    if host_net(board, &via, lset).1.is_some() {
+        return Vec::new();
+    }
+    let nets = stitched_zone_nets(board, &via, lset);
+    if nets.len() < 2 {
+        return Vec::new();
+    }
+    nets.iter().map(|&net| board.net_name(net).to_string()).collect()
+}
+
 fn add_via(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let [x, y] = args.point("at");
     let at = V2::new(coordinate(x)?, coordinate(y)?);
@@ -176,14 +201,7 @@ fn add_via(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut via = create_via(size, at);
     let board = commit.design().pcb();
     let lset = via.board_layer_set(board);
-    let track = find_track(board, &via, lset).cloned();
-    let pad_net = find_pad(board, &via, lset).map(|pad| pad.net);
-    let shape_net = find_graphic(board, &via, lset).map(|shape| shape.net).filter(|&net| net > 0);
-    let net = match (&track, pad_net, shape_net) {
-        (Some(track), _, _) => Some(track.net),
-        (None, Some(net), _) | (None, None, Some(net)) => Some(net),
-        (None, None, None) => None,
-    };
+    let (track, net) = host_net(board, &via, lset);
     let mut asked = false;
     match net {
         Some(net) => via.net = net,

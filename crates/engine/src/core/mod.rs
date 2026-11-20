@@ -657,6 +657,10 @@ impl Engine {
         pcb_via::current_via_size(self.project.as_ref())
     }
 
+    pub fn via_zone_nets(&self, at: crate::geom::V2) -> Vec<String> {
+        self.design.board.as_ref().map_or_else(Vec::new, |(_, board)| pcb_via::ambiguous_zone_nets(board, self.project.as_ref(), at))
+    }
+
     pub fn dimension_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::dimension::Dimension, CommandError> {
         pcb_dimension::dimension_preview(&self.design, self.project.as_ref(), command, args)
     }

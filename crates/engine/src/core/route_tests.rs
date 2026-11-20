@@ -267,6 +267,21 @@ fn router_settings_are_set_by_name_and_survive_an_edit() {
 }
 
 #[test]
+fn the_differential_pair_dimensions_are_chosen_and_stay_after_the_route_ends() {
+    let mut engine = pair_board("route-pair-sizes");
+    step(&mut engine, "route.set_sizes", json!({ "choice": "diff_pair_custom", "diff_pair_width": 150_000, "diff_pair_gap": 250_000 }));
+    let choice = engine.route_sizes();
+    assert!(choice.use_custom_diff_pair && !choice.use_net_class_diff_pair());
+    assert_eq!((choice.custom_diff_pair.width, choice.custom_diff_pair.gap, choice.custom_diff_pair.via_gap), (150_000, 250_000, 250_000));
+    assert!(engine.route_step("route.set_sizes", &json!({ "choice": "diff_pair_custom", "diff_pair_gap": 0 })).is_err());
+
+    step(&mut engine, "route.set_sizes", json!({ "choice": "diff_pair_net_class" }));
+    assert!(engine.route_sizes().use_net_class_diff_pair());
+    step(&mut engine, "route.set_sizes", json!({ "choice": "diff_pair_list", "diff_pair_index": 0 }));
+    assert_eq!(engine.route_sizes().diff_pair_index, 0);
+}
+
+#[test]
 fn route_steps_are_well_formed() {
     let mut names = std::collections::BTreeSet::new();
     for def in ROUTE_STEPS {

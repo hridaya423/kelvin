@@ -75,7 +75,7 @@ pub struct Form {
     pub ids: Vec<String>,
     pub document: Option<String>,
     pub page: Option<String>,
-    pub export: Option<Export>,
+    pub export: Option<Box<Export>>,
     pub import: Option<Box<ImportDraft>>,
     pub table: Option<Box<TableDraft>>,
     pub creating: Option<Box<Creating>>,

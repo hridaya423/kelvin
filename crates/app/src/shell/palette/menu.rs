@@ -91,6 +91,10 @@ fn routing(s: &State) -> bool {
     tools::routing_now(s)
 }
 
+fn has_other_end(s: &State) -> bool {
+    tools::route_has_other_end(s)
+}
+
 fn not_routing(s: &State) -> bool {
     !tools::routing_now(s)
 }
@@ -106,8 +110,8 @@ fn router_menu() -> Vec<Entry> {
         ("pcbnew.InteractiveRouter.SingleTrack", not_routing as Condition),
         ("common.Interactive.finish", always),
         ("pcbnew.InteractiveRouter.UndoLastSegment", always),
-        ("pcbnew.InteractiveRouter.ContinueFromEnd", routing),
-        ("pcbnew.InteractiveRouter.AttemptFinish", routing),
+        ("pcbnew.InteractiveRouter.ContinueFromEnd", has_other_end),
+        ("pcbnew.InteractiveRouter.AttemptFinish", has_other_end),
         ("pcbnew.InteractiveRouter.BreakTrack", not_routing),
         ("pcbnew.InteractiveRouter.Drag45Degree", not_routing),
         ("pcbnew.InteractiveRouter.DragFreeAngle", not_routing),

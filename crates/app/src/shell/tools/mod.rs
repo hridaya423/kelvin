@@ -375,6 +375,10 @@ pub fn routing_now(s: &State) -> bool {
     route::routing_now(s)
 }
 
+pub fn route_has_other_end(s: &State) -> bool {
+    routing_now(s) && s.net.zip(s.pcb.as_ref()).is_some_and(|(net, pcb)| pcb.has_unconnected(net))
+}
+
 pub fn route_corner_mode(s: &State) -> Option<String> {
     route::corner_mode(s)
 }

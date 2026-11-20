@@ -15,8 +15,8 @@ use crate::kiapi::board::types as bt;
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::project as cp;
 use crate::kiapi::common::types as ct;
-use crate::kiapi::common::ApiResponseStatus;
-use crate::server::bad_request;
+use crate::kiapi::common::{ApiResponseStatus, ApiStatusCode};
+use crate::server::{bad_request, status};
 use kelvin_engine::pcb::layer::F_CU;
 
 fn distance(value: i32) -> ct::Distance {
@@ -27,7 +27,7 @@ fn color(value: &Color4d) -> ct::Color {
     ct::Color { r: value.r, g: value.g, b: value.b, a: value.a }
 }
 
-fn serialize(class: &NetClass) -> cp::NetClass {
+pub fn serialize(class: &NetClass) -> cp::NetClass {
     let mut board = cp::NetClassBoardSettings::default();
     board.clearance = class.clearance.value.map(distance);
     board.track_width = class.track_width.value.map(distance);
@@ -65,7 +65,7 @@ fn serialize(class: &NetClass) -> cp::NetClass {
     }
     let constituents = class.constituent_names();
     cp::NetClass {
-        name: class.name(),
+        name: class.raw_name().to_string(),
         priority: Some(class.priority),
         board: Some(board),
         schematic: Some(schematic),
@@ -82,7 +82,7 @@ fn settings(engine: &Engine) -> NetSettings {
 pub fn handle_get_net_classes(engine: &Engine) -> cmd::NetClassesResponse {
     let settings = settings(engine);
     let mut others: Vec<&NetClass> = settings.net_classes.values().collect();
-    others.sort_by(|a, b| wx_cmp(&a.name(), &b.name()));
+    others.sort_by(|a, b| wx_cmp(a.raw_name(), b.raw_name()));
     let net_classes = std::iter::once(&settings.default_net_class).chain(others).map(serialize).collect();
     cmd::NetClassesResponse { net_classes }
 }
@@ -133,6 +133,9 @@ fn entry(class: &cp::NetClass) -> serde_json::Value {
 }
 
 pub fn handle_set_net_classes(engine: &mut Engine, request: &cmd::SetNetClasses) -> Result<(), ApiResponseStatus> {
+    if engine.project.is_none() {
+        return Err(status(ApiStatusCode::AsNotReady, "no valid project is loaded, cannot set net classes".to_string()));
+    }
     let replace = request.merge_mode() == ct::MapMergeMode::MmmReplace;
     let existing: BTreeSet<String> = if replace { BTreeSet::new() } else { settings(engine).net_classes.keys().cloned().collect() };
     let rejected = request.net_classes.iter().position(|class| class.r#type() == cp::NetClassType::NctImplicit);
@@ -148,4 +151,17 @@ pub fn handle_set_net_classes(engine: &mut Engine, request: &cmd::SetNetClasses)
         Some(at) => Err(bad_request(format!("could not unpack netclass '{}'", request.net_classes[at].name))),
         None => Ok(()),
     }
+}
+
+pub fn handle_get_net_class_for_nets(engine: &Engine, request: &crate::kiapi::board::commands::GetNetClassForNets) -> crate::kiapi::board::commands::NetClassForNetsResponse {
+    let settings = settings(engine);
+    let mut response = crate::kiapi::board::commands::NetClassForNetsResponse::default();
+    let Some((_, board)) = engine.design().board.as_ref() else { return response };
+    for net in &request.net {
+        if !board.nets.iter().any(|known| *known == net.name) {
+            continue;
+        }
+        response.classes.entry(net.name.clone()).or_insert_with(|| serialize(&settings.effective_net_class(&net.name)));
+    }
+    response
 }

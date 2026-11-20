@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use kelvin_api::kiapi::board::commands as cmd_board;
 use kelvin_api::kiapi::board::types as bt;
 use kelvin_api::kiapi::common::commands as cmd;
 use kelvin_api::kiapi::common::project as cp;
@@ -8,6 +9,8 @@ use kelvin_api::kiapi::common::types as ct;
 use kelvin_api::kiapi::common::{ApiResponse, ApiStatusCode};
 use kelvin_api::nng::RequestClient;
 use kelvin_api::server::ApiServer;
+use kelvin_engine::pcb::net_settings::NetSettings;
+use kelvin_engine::pcb::netclass::NetClass;
 use kelvin_engine::settings::color4d::Color4d;
 use serde_json::Value;
 
@@ -197,6 +200,7 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
     if version < 5 {
         return;
     }
+    for_nets(&mut send, shared, token);
     let mut model = Model { default: built_in_default(), others: BTreeMap::new() };
     if let Some(Value::Array(classes)) = settings.as_ref().and_then(|settings| settings.get("classes")) {
         for entry in classes {
@@ -216,6 +220,7 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
     let replace = ct::MapMergeMode::MmmReplace;
     let colour = |r: u32, g: u32, b: u32| ct::Color { r: f64::from(r) / 255.0, g: f64::from(g) / 255.0, b: f64::from(b) / 255.0, a: 1.0 };
 
+    let has_project = with_server(shared, |api| api.engine.project.is_some());
     let added = cp::NetClass {
         name: "ApiClassA".to_string(),
         priority: Some(5),
@@ -245,6 +250,15 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
         r#type: cp::NetClassType::NctExplicit as i32,
         constituents: Vec::new(),
     };
+    if !has_project {
+        send(
+            "SetNetClasses (no project)",
+            set(vec![added], merge),
+            error(token, ApiStatusCode::AsNotReady, "no valid project is loaded, cannot set net classes"),
+        );
+        send("GetNetClasses (no project, unchanged)", get(), ok(token, &model.list()));
+        return;
+    }
     model.apply(&added, false);
     send("SetNetClasses (merge, a new class)", set(vec![added.clone()], merge), ok(token, &()));
     send("GetNetClasses (added)", get(), ok(token, &model.list()));
@@ -294,4 +308,46 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
 
     send("SetNetClasses (replace, the original list)", set(original.clone(), replace), ok(token, &()));
     send("GetNetClasses (restored)", get(), ok(token, &cmd::NetClassesResponse { net_classes: original }));
+}
+
+fn fields_of(class: &NetClass) -> Fields {
+    let value = |param: &kelvin_engine::pcb::netclass::Param| param.value.map(i64::from);
+    let colour = |color: &Color4d| (*color != Color4d::UNSPECIFIED).then_some((color.r, color.g, color.b, color.a));
+    Fields {
+        priority: class.priority,
+        clearance: value(&class.clearance),
+        track_width: value(&class.track_width),
+        diff_pair_width: value(&class.diff_pair_width),
+        diff_pair_gap: value(&class.diff_pair_gap),
+        diff_pair_via_gap: value(&class.diff_pair_via_gap),
+        via_diameter: value(&class.via_diameter),
+        via_drill: value(&class.via_drill),
+        pcb_color: colour(&class.pcb_color),
+        tuning_profile: class.tuning_profile.clone(),
+        wire_width: value(&class.wire_width),
+        bus_width: value(&class.bus_width),
+        schematic_color: colour(&class.schematic_color),
+    }
+}
+
+fn for_nets(send: &mut impl FnMut(&str, Vec<u8>, ApiResponse), shared: &Arc<Mutex<Option<ApiServer>>>, token: &str) {
+    let (board, settings) = with_server(shared, |api| {
+        let board = api.engine.design().board.clone().expect("a board").1;
+        let settings = NetSettings::load(api.engine.project.as_ref().map(|project| &project.file), &board.legacy);
+        (board, settings)
+    });
+    let mut names: Vec<String> = board.nets.iter().take(6).cloned().collect();
+    names.push("ApiNoSuchNet".to_string());
+    names.push(board.nets.first().cloned().unwrap_or_default());
+    let mut expected = cmd_board::NetClassForNetsResponse::default();
+    for name in names.iter().filter(|name| board.nets.contains(name)) {
+        let class = settings.effective_net_class(name);
+        let mut message = proto(class.raw_name(), &fields_of(&class));
+        let constituents = class.constituent_names();
+        message.r#type = if constituents.len() <= 1 { cp::NetClassType::NctExplicit } else { cp::NetClassType::NctImplicit } as i32;
+        message.constituents = constituents.to_vec();
+        expected.classes.entry(name.clone()).or_insert(message);
+    }
+    let request_nets = names.into_iter().map(|name| bt::Net { code: None, name }).collect();
+    send("GetNetClassForNets", request(token, &cmd_board::GetNetClassForNets { net: request_nets }), ok(token, &expected));
 }

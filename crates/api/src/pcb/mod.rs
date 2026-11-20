@@ -36,7 +36,6 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.board.commands.AddEmbeddedFiles",
     "kiapi.board.commands.SetEmbeddedFiles",
     "kiapi.board.commands.InteractiveMoveItems",
-    "kiapi.board.commands.GetNetClassForNets",
     "kiapi.common.commands.SaveSelectionToString",
     "kiapi.board.commands.InjectDrcError",
 ];
@@ -109,6 +108,9 @@ impl PcbHandler {
             "kiapi.board.commands.FlipItems" => run(request, |client, request| self.handle_flip_items(engine, client, &request)),
             "kiapi.board.commands.GetConnectedItems" => {
                 run(request, |_, request: bc::GetConnectedItems| self.handle_get_connected_items(engine, &request))
+            }
+            "kiapi.board.commands.GetNetClassForNets" => {
+                run(request, |_, request: bc::GetNetClassForNets| Ok(crate::net_classes::handle_get_net_class_for_nets(engine, &request)))
             }
             "kiapi.board.commands.GetNets" => run(request, |_, request: bc::GetNets| self.handle_get_nets(engine, &request)),
             "kiapi.board.commands.GetItemsByNet" => run(request, |_, request: bc::GetItemsByNet| self.handle_get_items_by_net(engine, &request)),

@@ -137,6 +137,10 @@ impl NetClass {
         self.constituents = names;
     }
 
+    pub fn raw_name(&self) -> &str {
+        &self.name
+    }
+
     pub fn name(&self) -> String {
         if self.constituents.len() == 1 { self.name.clone() } else { self.constituents.join(",") }
     }
@@ -179,6 +183,12 @@ impl NetClass {
             if let Some(value) = source.value {
                 target.set(value, &parent);
             }
+        }
+        if !nc.is_default() && nc.pcb_color != Color4d::UNSPECIFIED {
+            self.pcb_color = nc.pcb_color.clone();
+        }
+        if !nc.is_default() && nc.schematic_color != Color4d::UNSPECIFIED {
+            self.schematic_color = nc.schematic_color.clone();
         }
         if nc.has_tuning_profile() {
             self.tuning_profile = nc.tuning_profile.clone();

@@ -13,18 +13,18 @@ State of the row files on 2026-11-20, computed by `cargo xtask parity 2026-11-20
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1485 | 3178 | 60.6 % | 71.3 % | 69.5 % |
-| app | 818 | 1966 | 23.8 % | 40.6 % | 29.3 % |
-| **both** | 2303 | 5144 | 46.5 % | 59.5 % | 55.2 % |
+| engine | 1485 | 3178 | 60.7 % | 71.3 % | 69.8 % |
+| app | 818 | 1966 | 24.4 % | 40.9 % | 29.8 % |
+| **both** | 2303 | 5144 | 46.8 % | 59.7 % | 55.6 % |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 42 | 126 | 35.7 % | 57.1 % | 35.7 % |
-| Actions: PCB editor and footprint editor | 357 | 594 | 25.1 % | 38.3 % | 26.9 % |
+| Actions: PCB editor and footprint editor | 357 | 594 | 27.1 % | 39.3 % | 28.0 % |
 | Actions: schematic editor, symbol editor and simulator | 226 | 343 | 58.3 % | 71.1 % | 59.3 % |
 | Actions: shared framework | 189 | 218 | 16.5 % | 24.1 % | 15.9 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 75.4 % | 78.4 % | 73.4 % |
-| Design rule checks | 186 | 275 | 82.2 % | 89.5 % | 83.9 % |
+| Design rule checks | 186 | 275 | 83.6 % | 90.2 % | 86.0 % |
 | Electrical rule checks | 79 | 135 | 97.0 % | 98.5 % | 97.5 % |
 | File formats, importers, exporters, plotters, netlists | 96 | 694 | 51.3 % | 68.3 % | 54.2 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |

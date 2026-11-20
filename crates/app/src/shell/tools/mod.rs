@@ -576,3 +576,15 @@ pub fn status(s: &State) -> Option<String> {
         _ => name,
     })
 }
+
+pub fn table_properties_scene(s: &mut State, filled: bool) {
+    draw::scene(s, draw::Kind::Table, "commit");
+    s.item_action(super::model::ItemAction::TableProperties);
+    let samples = ["Layer", "Width", "Clearance", "Note", "F.Cu", "0.25", "0.2", "Signal", "In1.Cu", "0.2", "0.2", "Ground\\nplane", "B.Cu", "0.25", "${R1:VALUE}", ""];
+    if let Some(draft) = s.palette.form.as_mut().and_then(|form| form.table.as_mut()).filter(|_| filled) {
+        for (cell, sample) in draft.cells.iter_mut().zip(samples) {
+            *cell = rune::TextEdit::new(sample);
+        }
+    }
+    crate::shell::palette::form::check(s);
+}

@@ -1722,6 +1722,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),
     ("rule-editor-hole-size", crate::setup::rule_editor::scenes::hole_size),
     ("rule-editor-filter", crate::setup::rule_editor::scenes::filter),
+    ("rule-editor-matches", crate::setup::rule_editor::scenes::matches),
     ("rule-editor-error", crate::setup::rule_editor::scenes::error),
     ("rule-editor-delete", crate::setup::rule_editor::scenes::delete),
     ("rule-editor-unsaved", crate::setup::rule_editor::scenes::unsaved),

@@ -9,7 +9,7 @@ use kelvin_engine::pcb::drc::rule_editor::validators::{NumericCtrlState, validat
 use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, IconButton, IconButtonVariant, Select, SelectAppearance, TextArea, TextInput};
 
-use super::{Draft, Fields, Prompt, RowDraft, RuleEditor, TITLE, draft_mut, edited, editor, switch_time_domain};
+use super::{Draft, Fields, Matches, Prompt, RowDraft, RuleEditor, TITLE, draft_mut, edited, editor, switch_time_domain};
 use crate::shell::chrome::{caps, glide, hovered};
 use crate::shell::icons;
 use crate::shell::{List, State};
@@ -583,6 +583,17 @@ fn footer(s: &State, e: &RuleEditor) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .children(message)
         .child(spacer())
+        .child(
+            Button::new(match e.matches {
+                None => "Show Matches".to_string(),
+                Some(Matches::Count(count)) => format!("Show Matches ({count})"),
+                Some(Matches::Failed) => "Show Matches (error)".to_string(),
+            })
+            .variant(ButtonVariant::Ghost)
+            .disabled(!e.draft().is_some_and(|d| !d.read_only))
+            .on_press(|s: &mut State| s.show_matches())
+            .build(k),
+        )
         .child(Button::new("Close").variant(ButtonVariant::Ghost).on_press(|s: &mut State| s.close_rule_editor()).build(k))
         .child(Button::new("Save").variant(ButtonVariant::Submit).disabled(!can_save).on_press(|s: &mut State| s.save_rule()).build(k))
 }

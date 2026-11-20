@@ -333,7 +333,7 @@ impl ConnectivityAlgo {
                 if via.conditionally_flashed(layer) && via.zone_layer_override(layer) == ZoneLayerOverride::ForceNoZoneConnection {
                     return;
                 }
-                if via.is_backdrilled_or_post_machined(layer) {
+                if via.is_backdrilled_or_post_machined(layer, board) {
                     return;
                 }
             }

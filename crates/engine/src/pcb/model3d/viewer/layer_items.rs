@@ -18,9 +18,14 @@ use crate::pcb::item::Drawing;
 use crate::pcb::item_polygons::pad_effective_polygon;
 use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib};
+use crate::pcb::plot::brditems_textbox::textbox_text_to_poly_set;
+use crate::pcb::shape_hatch::transform_shape_to_poly_set;
+use crate::pcb::table_geom::draw_borders;
+use crate::pcb::textbox::TextBox;
 use crate::pcb::padstack::PadShape;
 use crate::pcb::text::FieldId;
 use crate::pcb::text_polygons::text_to_poly_set;
+use crate::pcb::text_vars::{table_cell_shown_text, textbox_shown_text};
 use crate::pcb::track::{BoardTrack, ViaType};
 use crate::pcb::track_geom::is_solder_mask_layer;
 use crate::pcb::units::ki_round;
@@ -138,10 +143,7 @@ impl BoardAdapter {
                             margin = margin.max(-shape.base.width() / 2);
                         }
                     }
-                    if shape.base.is_hatched_fill() {
-                        return Err(ViewerError::unported("A hatched footprint shape"));
-                    }
-                    shape.base.transform_shape_to_polygon(buffer, margin, max_error, ErrorLoc::Inside, false);
+                    transform_shape_to_poly_set(&self.board, shape, Some(footprint), buffer, margin, max_error, ErrorLoc::Inside);
                 }
                 Drawing::Barcode(barcode) if barcode.layer == layer => {
                     barcode.transform_shape_to_polygon(&self.board, Some(footprint), buffer, layer, 0, max_error, ErrorLoc::Inside)
@@ -188,7 +190,7 @@ impl BoardAdapter {
                         text_to_poly_set(&self.board, Some(footprint), text, text.knockout, buffer, 0, max_error, ErrorLoc::Inside);
                     }
                 }
-                Drawing::TextBox(_) if item.layer() == layer => return Err(ViewerError::unported("A footprint text box")),
+                Drawing::TextBox(textbox) if textbox.layer == layer => self.textbox_to_poly_set(textbox, Some(footprint), buffer),
                 _ => {}
             }
         }
@@ -216,6 +218,15 @@ impl BoardAdapter {
         self.transform_fp_shapes_to_poly_set(footprint, layer, buffer)
     }
 
+    fn textbox_to_poly_set(&self, textbox: &TextBox, footprint: Option<&Footprint>, buffer: &mut ShapePolySet) {
+        let max_error = self.max_error();
+        if textbox.border_enabled {
+            textbox.shape.transform_shape_to_polygon(buffer, 0, max_error, ErrorLoc::Inside, false);
+        }
+        let shown = textbox_shown_text(&self.board, footprint, textbox, 0);
+        buffer.append_set(&textbox_text_to_poly_set(&self.board, textbox, &shown, max_error));
+    }
+
     fn drawing_contours(
         &self,
         item: &Drawing,
@@ -227,17 +238,22 @@ impl BoardAdapter {
         let max_error = self.max_error();
         match item {
             Drawing::Shape(shape) => {
-                if shape.base.is_hatched_fill() {
-                    return Err(ViewerError::unported("A hatched shape"));
-                }
-                shape.base.transform_shape_to_polygon(buffer, margin, max_error, ErrorLoc::Inside, false);
+                transform_shape_to_poly_set(&self.board, shape, None, buffer, margin, max_error, ErrorLoc::Inside);
             }
             Drawing::Text(text) => text_to_poly_set(&self.board, None, text, text.knockout, buffer, 0, max_error, ErrorLoc::Inside),
             Drawing::Barcode(barcode) => {
                 barcode.transform_shape_to_polygon(&self.board, None, buffer, layer, 0, barcode_error, ErrorLoc::Inside)
             }
-            Drawing::TextBox(_) => return Err(ViewerError::unported("A text box")),
-            Drawing::Table(_) => return Err(ViewerError::unported("A table")),
+            Drawing::TextBox(textbox) => self.textbox_to_poly_set(textbox, None, buffer),
+            Drawing::Table(table) => {
+                for (index, cell) in table.cells.iter().enumerate() {
+                    let shown = table_cell_shown_text(&self.board, None, table, index, 0);
+                    buffer.append_set(&textbox_text_to_poly_set(&self.board, &cell.textbox, &shown, max_error));
+                }
+                for (a, b, line) in draw_borders(&self.board, table) {
+                    transform_oval_to_polygon(buffer, a, b, line.width, max_error, ErrorLoc::Inside, 0);
+                }
+            }
             Drawing::Dimension(dimension) => {
                 text_to_poly_set(&self.board, None, &dimension.text, dimension.text.knockout, buffer, 0, max_error, ErrorLoc::Inside);
                 for shape in self.dimension_shapes_of(dimension, None) {
@@ -254,7 +270,7 @@ impl BoardAdapter {
 
     fn add_drawing(&self, item: &Drawing, container: &mut Vec<Object2d>, layer: PcbLayerId) -> Result<(), ViewerError> {
         match item {
-            Drawing::Shape(shape) => self.add_shape(shape, container, layer)?,
+            Drawing::Shape(shape) => self.add_shape(shape, container, layer, None),
             Drawing::Text(text) => self.add_text(text, None, container),
             Drawing::Barcode(barcode) => {
                 let mut shape = ShapePolySet::new();
@@ -262,8 +278,8 @@ impl BoardAdapter {
                 shape.simplify();
                 convert_polygon_to_triangles(&mut shape, container, self.biu_to_3d_units as f32);
             }
-            Drawing::TextBox(_) => return Err(ViewerError::unported("A text box")),
-            Drawing::Table(_) => return Err(ViewerError::unported("A table")),
+            Drawing::TextBox(textbox) => self.add_text_box(textbox, None, container),
+            Drawing::Table(table) => self.add_table(table, None, container),
             Drawing::Dimension(dimension) => self.add_dimension(dimension, None, container),
             Drawing::Target(_) | Drawing::ReferenceImage(_) => {}
         }

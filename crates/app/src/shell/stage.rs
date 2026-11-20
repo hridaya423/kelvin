@@ -120,9 +120,12 @@ impl State {
         let (groups, actions) = match (self.ui.view, &self.sheets, &engine.design().schematic, &engine.design().board) {
             (View::Schematic, Some(sheets), Some(schematic), _) => {
                 let picked = props::screen_items(sheets.screen(schematic), &shown, &schematic.hierarchy[sheets.current].path);
-                (props::groups(&picked, None), props::symbol_actions(&picked))
+                (props::groups(&picked, None), props::item_actions(&picked))
             }
-            (View::Board, _, _, Some((_, board))) => (props::groups(&props::board_items(board, &self.selected), Some(board)), Vec::new()),
+            (View::Board, _, _, Some((_, board))) => {
+                let picked = props::board_items(board, &self.selected);
+                (props::groups(&picked, Some(board)), props::item_actions(&picked))
+            }
             _ => (Vec::new(), Vec::new()),
         };
         if shown.len() > 1 {

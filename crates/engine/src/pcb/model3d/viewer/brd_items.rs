@@ -17,6 +17,12 @@ use crate::pcb::dimension::Dimension;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_polygons::pad_effective_polygon;
+use crate::pcb::plot::brditems_textbox::{textbox_text, textbox_text_to_poly_set};
+use crate::pcb::plot::stroke::stroke;
+use crate::pcb::shape_hatch::shape_hatching;
+use crate::pcb::table::Table;
+use crate::pcb::table_geom::draw_borders;
+use crate::pcb::textbox::TextBox;
 use crate::pcb::layer::*;
 use crate::pcb::pad::Pad;
 use crate::pcb::pad_geom::PadEffectiveShape;
@@ -24,8 +30,10 @@ use crate::pcb::padstack::PadShape;
 use crate::pcb::shape::{LineStyle, Shape, ShapeType};
 use crate::pcb::text::{FieldId, Text};
 use crate::pcb::text_polygons::{attributes, draw_rotation, text_to_poly_set};
-use crate::pcb::text_vars::shown_text;
+use crate::pcb::text_vars::{shown_text, table_cell_shown_text, textbox_shown_text};
+use crate::plot::render_settings::RenderSettings;
 use crate::pcb::track::{BoardTrack, Track};
+use crate::pcb::trigo::EdaAngle;
 use crate::pcb::track_geom::is_solder_mask_layer;
 use crate::pcb::units::ki_round;
 use crate::pcb::zone::Zone;
@@ -85,7 +93,6 @@ impl BoardAdapter {
     }
 
     pub fn add_text(&self, text: &Text, footprint: Option<&Footprint>, container: &mut Vec<Object2d>) {
-        let pen_width_3du = self.to_3du(text.base.effective_pen_width()) as f32;
         let shown = shown_text(&self.board, footprint, text, 0);
         if text.knockout {
             let mut final_poly = ShapePolySet::new();
@@ -94,6 +101,47 @@ impl BoardAdapter {
             return;
         }
         let rotation = draw_rotation(&text.base, footprint.is_some());
+        self.add_shown_text(text, &shown, rotation, container);
+    }
+
+    pub fn add_text_box(&self, textbox: &TextBox, footprint: Option<&Footprint>, container: &mut Vec<Object2d>) {
+        let shown = textbox_shown_text(&self.board, footprint, textbox, 0);
+        if footprint.is_none() && textbox.knockout {
+            let mut final_poly = textbox_text_to_poly_set(&self.board, textbox, &shown, self.max_error());
+            convert_polygon_to_triangles(&mut final_poly, container, self.biu_to_3d_units_f32());
+        } else {
+            self.add_shown_text(&textbox_text(&self.board, textbox), &shown, textbox.text.angle, container);
+        }
+        if !textbox.border_enabled {
+            return;
+        }
+        let mut shape = Shape::new(textbox.shape.shape);
+        shape.base = textbox.shape.clone();
+        shape.layer = textbox.layer;
+        if textbox.shape.shape == ShapeType::Rectangle {
+            self.add_shape_with_style(&shape, container, UNDEFINED_LAYER, footprint);
+        } else {
+            let mut poly_list = ShapePolySet::new();
+            textbox.shape.transform_shape_to_polygon_with_fill(&mut poly_list, 0, self.max_error(), ErrorLoc::Inside, false, true);
+            convert_polygon_to_triangles(&mut poly_list, container, self.biu_to_3d_units_f32());
+        }
+    }
+
+    pub fn add_table(&self, table: &Table, footprint: Option<&Footprint>, container: &mut Vec<Object2d>) {
+        for (a, b, line) in draw_borders(&self.board, table) {
+            add_round_segment_2d(container, self.to_sfvec2f(a), self.to_sfvec2f(b), self.to_3du(line.width) as f32);
+        }
+        for (index, cell) in table.cells.iter().enumerate() {
+            if cell.col_span > 0 && cell.row_span > 0 {
+                let shown = table_cell_shown_text(&self.board, footprint, table, index, 0);
+                self.add_shown_text(&textbox_text(&self.board, &cell.textbox), &shown, cell.textbox.text.angle, container);
+            }
+        }
+    }
+
+    fn add_shown_text(&self, text: &Text, shown: &str, rotation: EdaAngle, container: &mut Vec<Object2d>) {
+        let pen_width_3du = self.to_3du(text.base.effective_pen_width()) as f32;
+        let shown = shown.to_string();
         let cache = text.base.render_cache.as_ref().filter(|c| text.base.is_outline_font() && c.text == shown && c.angle == rotation);
         if let Some(cache) = cache {
             for glyph in &cache.glyphs {
@@ -186,10 +234,10 @@ impl BoardAdapter {
                         self.add_text(text, Some(footprint), container);
                     }
                 }
-                Drawing::TextBox(_) if item.layer() == layer => return Err(ViewerError::unported("A footprint text box")),
-                Drawing::Table(_) if item.layer() == layer => return Err(ViewerError::unported("A footprint table")),
+                Drawing::TextBox(textbox) if textbox.layer == layer => self.add_text_box(textbox, Some(footprint), container),
+                Drawing::Table(table) if table.layer == layer => self.add_table(table, Some(footprint), container),
                 Drawing::Dimension(dimension) if item.layer() == layer => self.add_dimension(dimension, Some(footprint), container),
-                Drawing::Shape(shape) if shape.layer_set().contains(layer) => self.add_shape(shape, container, layer)?,
+                Drawing::Shape(shape) if shape.layer_set().contains(layer) => self.add_shape(shape, container, layer, Some(footprint)),
                 Drawing::Barcode(barcode) if barcode.layer == layer => self.add_bar_code(barcode, Some(footprint), container),
                 _ => {}
             }
@@ -403,7 +451,11 @@ impl BoardAdapter {
         margin
     }
 
-    pub fn add_shape(&self, shape: &Shape, container: &mut Vec<Object2d>, layer: PcbLayerId) -> Result<(), ViewerError> {
+    pub fn add_shape(&self, shape: &Shape, container: &mut Vec<Object2d>, layer: PcbLayerId, parent: Option<&Footprint>) {
+        self.add_shape_with_style(shape, container, layer, parent)
+    }
+
+    fn add_shape_with_style(&self, shape: &Shape, container: &mut Vec<Object2d>, layer: PcbLayerId, parent: Option<&Footprint>) {
         let base = &shape.base;
         let mut line_style = base.stroke.style;
         let mut linewidth = base.width();
@@ -420,88 +472,100 @@ impl BoardAdapter {
                 is_hatched_fill = false;
             }
         }
-        if !matches!(line_style, LineStyle::Default | LineStyle::Solid) {
-            return Err(ViewerError::unported("A dashed or dotted line"));
-        }
-        if is_hatched_fill {
-            return Err(ViewerError::unported("A hatched fill"));
-        }
         let max_error = self.max_error();
         let linewidth_3du = self.to_3du(linewidth) as f32;
         let segment = |container: &mut Vec<Object2d>, a: V2, b: V2| {
             add_round_segment_2d(container, self.to_sfvec2f(a), self.to_sfvec2f(b), linewidth_3du)
         };
-        match base.shape {
-            ShapeType::Circle => {
-                let center_3du = self.to_sfvec2f(base.shape_center(max_error));
-                let radius_3du = self.to_3du(base.radius());
-                let inner_r_3du = (radius_3du - f64::from(linewidth_3du) / 2.0) as f32;
-                let outer_r_3du = (radius_3du + f64::from(linewidth_3du) / 2.0) as f32;
-                if is_solid_fill || inner_r_3du <= 0.0 {
-                    add_filled_circle_2d(container, center_3du, outer_r_3du);
-                } else {
-                    add_ring_2d(container, center_3du, inner_r_3du, outer_r_3du);
+        if matches!(line_style, LineStyle::Default | LineStyle::Solid) || is_solid_fill {
+            match base.shape {
+                ShapeType::Circle => {
+                    let center_3du = self.to_sfvec2f(base.shape_center(max_error));
+                    let radius_3du = self.to_3du(base.radius());
+                    let inner_r_3du = (radius_3du - f64::from(linewidth_3du) / 2.0) as f32;
+                    let outer_r_3du = (radius_3du + f64::from(linewidth_3du) / 2.0) as f32;
+                    if is_solid_fill || inner_r_3du <= 0.0 {
+                        add_filled_circle_2d(container, center_3du, outer_r_3du);
+                    } else {
+                        add_ring_2d(container, center_3du, inner_r_3du, outer_r_3du);
+                    }
                 }
-            }
-            ShapeType::Rectangle if is_solid_fill => {
-                let mut poly_list = ShapePolySet::new();
-                base.transform_shape_to_polygon(&mut poly_list, 0, max_error, ErrorLoc::Inside, false);
-                poly_list.simplify();
-                if margin != 0 {
-                    poly_list.inflate(margin, CornerStrategy::RoundAllCorners, max_error, false);
+                ShapeType::Rectangle if is_solid_fill => {
+                    let mut poly_list = ShapePolySet::new();
+                    base.transform_shape_to_polygon(&mut poly_list, 0, max_error, ErrorLoc::Inside, false);
+                    poly_list.simplify();
+                    if margin != 0 {
+                        poly_list.inflate(margin, CornerStrategy::RoundAllCorners, max_error, false);
+                    }
+                    convert_polygon_to_triangles(&mut poly_list, container, self.biu_to_3d_units_f32());
                 }
-                convert_polygon_to_triangles(&mut poly_list, container, self.biu_to_3d_units_f32());
-            }
-            ShapeType::Rectangle if base.corner_radius > 0 => {
-                let (w, h) = (base.end.x - base.start.x, base.end.y - base.start.y);
-                let rr = RoundRect::new(ShapeRect::from_pos_size(base.start, w, h), base.corner_radius, false);
-                let mut poly = ShapePolySet::new();
-                rr.transform_to_polygon(&mut poly, max_error);
-                let mut r_outline: ShapeLineChain = poly.coutline(0).clone();
-                r_outline.set_closed(true);
-                for ii in 0..r_outline.point_count() {
-                    segment(container, r_outline.cpoint(ii), r_outline.cpoint(ii + 1));
+                ShapeType::Rectangle if base.corner_radius > 0 => {
+                    let (w, h) = (base.end.x - base.start.x, base.end.y - base.start.y);
+                    let rr = RoundRect::new(ShapeRect::from_pos_size(base.start, w, h), base.corner_radius, false);
+                    let mut poly = ShapePolySet::new();
+                    rr.transform_to_polygon(&mut poly, max_error);
+                    let mut r_outline: ShapeLineChain = poly.coutline(0).clone();
+                    r_outline.set_closed(true);
+                    for ii in 0..r_outline.point_count() {
+                        segment(container, r_outline.cpoint(ii), r_outline.cpoint(ii + 1));
+                    }
+                    segment(container, r_outline.clast_point(), r_outline.cpoint(0));
                 }
-                segment(container, r_outline.clast_point(), r_outline.cpoint(0));
-            }
-            ShapeType::Rectangle => {
-                let pts = base.rect_corners();
-                for i in 0..4 {
-                    segment(container, pts[i], pts[(i + 1) % 4]);
+                ShapeType::Rectangle => {
+                    let pts = base.rect_corners();
+                    for i in 0..4 {
+                        segment(container, pts[i], pts[(i + 1) % 4]);
+                    }
                 }
-            }
-            ShapeType::Arc => {
-                let seg_count = self.circle_segment_count(base.bounding_box(max_error).size_max() as i32);
-                let arc_angle = GeomAngle::degrees(base.arc_angle().degrees());
-                self.create_arc_segments(base.arc_center, base.start, arc_angle, seg_count as i32, linewidth, container);
-            }
-            ShapeType::Segment => segment(container, base.start, base.end),
-            ShapeType::Bezier | ShapeType::Poly if base.shape == ShapeType::Bezier || is_solid_fill => {
-                let mut poly_list = ShapePolySet::new();
-                base.transform_shape_to_polygon(&mut poly_list, 0, max_error, ErrorLoc::Inside, false);
-                poly_list.simplify();
-                if poly_list.is_empty() {
-                    return Ok(());
+                ShapeType::Arc => {
+                    let seg_count = self.circle_segment_count(base.bounding_box(max_error).size_max() as i32);
+                    let arc_angle = GeomAngle::degrees(base.arc_angle().degrees());
+                    self.create_arc_segments(base.arc_center, base.start, arc_angle, seg_count as i32, linewidth, container);
                 }
-                if margin != 0 {
-                    let corner = if margin >= 0 { CornerStrategy::RoundAllCorners } else { CornerStrategy::AllowAcuteCorners };
-                    poly_list.inflate(margin, corner, max_error, false);
+                ShapeType::Segment => segment(container, base.start, base.end),
+                ShapeType::Bezier | ShapeType::Poly if base.shape == ShapeType::Bezier || is_solid_fill => {
+                    let mut poly_list = ShapePolySet::new();
+                    base.transform_shape_to_polygon(&mut poly_list, 0, max_error, ErrorLoc::Inside, false);
+                    poly_list.simplify();
+                    if poly_list.is_empty() {
+                        return;
+                    }
+                    if margin != 0 {
+                        let corner = if margin >= 0 { CornerStrategy::RoundAllCorners } else { CornerStrategy::AllowAcuteCorners };
+                        poly_list.inflate(margin, corner, max_error, false);
+                    }
+                    convert_polygon_to_triangles(&mut poly_list, container, self.biu_to_3d_units_f32());
                 }
-                convert_polygon_to_triangles(&mut poly_list, container, self.biu_to_3d_units_f32());
-            }
-            ShapeType::Bezier | ShapeType::Poly => {
-                let mut pts: Vec<V2> = base.poly.iter().filter_map(|polygon| polygon.first()).flat_map(|o| o.points.iter().copied()).collect();
-                while pts.len() < 4 {
-                    let last = *pts.last().expect("a polygon shape has a point");
-                    pts.push(last + V2::new(10, 10));
+                ShapeType::Bezier | ShapeType::Poly => {
+                    let mut pts: Vec<V2> = base.poly.iter().filter_map(|polygon| polygon.first()).flat_map(|o| o.points.iter().copied()).collect();
+                    while pts.len() < 4 {
+                        let last = *pts.last().expect("a polygon shape has a point");
+                        pts.push(last + V2::new(10, 10));
+                    }
+                    for i in 0..pts.len() - 1 {
+                        segment(container, pts[i], pts[i + 1]);
+                    }
+                    segment(container, pts[pts.len() - 1], pts[0]);
                 }
-                for i in 0..pts.len() - 1 {
-                    segment(container, pts[i], pts[i + 1]);
-                }
-                segment(container, pts[pts.len() - 1], pts[0]);
             }
         }
-        Ok(())
+        if line_style != LineStyle::Default && line_style != LineStyle::Solid {
+            let mut settings = RenderSettings::default();
+            settings.dash_length_ratio = self.board.plot_params.dashed_line_dash_ratio;
+            settings.gap_length_ratio = self.board.plot_params.dashed_line_gap_ratio;
+            let geometry = if base.shape == ShapeType::Bezier {
+                vec![GeomShape::LineChain(ShapeLineChain::from_points(&base.bezier_points(max_error), false))]
+            } else {
+                base.make_effective_shapes(true, false, max_error)
+            };
+            for piece in &geometry {
+                stroke(piece, line_style, base.width(), &settings, &mut |a, b| segment(container, a, b));
+            }
+        }
+        if is_hatched_fill {
+            let mut hatching = shape_hatching(&self.board, shape, parent);
+            convert_polygon_to_triangles(&mut hatching, container, self.biu_to_3d_units_f32());
+        }
     }
 
     pub fn add_solid_areas_shapes(&self, zone: &Zone, container: &mut Vec<Object2d>, layer: PcbLayerId) {

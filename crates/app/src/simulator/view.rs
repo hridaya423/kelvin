@@ -2,11 +2,11 @@
 
 use std::borrow::Cow;
 
-use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, spacer, text};
+use rune::{Cursor, Drag, El, GrowthSpec, Key, KeyEvent, Phase, ScrollSpec, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
-use super::plot::{plot, trace_color};
-use super::{Bottom, NOT_FOUND, Panel, Run, TITLE, sim};
+use super::plot::{self, plot, trace_color};
+use super::{Bottom, NOT_FOUND, Panel, Run, TITLE, Tuner, sim};
 use crate::shell::State;
 use crate::shell::chrome::{caps, surface};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -21,7 +21,11 @@ pub const DOCK_W: f32 = 520.0;
 const DOCK_PLOT_MAX: f32 = 240.0;
 const DOCK_PLOT_MIN: f32 = 170.0;
 const DOCK_CONSOLE_FROM: f32 = 620.0;
-const DOCK_BOTTOM_H: f32 = 108.0;
+const DOCK_BOTTOM_MIN: f32 = 64.0;
+const DOCK_BOTTOM_MAX: f32 = 240.0;
+const DOCK_SIGNALS_MIN: f32 = 152.0;
+const TABS_H: f32 = 28.0;
+const LINE_H: f32 = ROW_H - 8.0;
 const BOTTOM_H: f32 = 170.0;
 const VIEW_H: f32 = 32.0;
 const ROW_H: f32 = 24.0;
@@ -156,7 +160,7 @@ fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State)
 
 fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
-    let look = simulator.look;
+    let look = simulator.shown_look();
     let copy = simulator.run.as_ref().and_then(|run| run.csv.clone()).map(|csv| {
         el().key("sim-copy-csv")
             .h(22.0)
@@ -184,6 +188,47 @@ fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
         .children(copy)
 }
 
+fn tuner_row(c: &Colors, tuner: &Tuner, w: f32) -> El {
+    let (reference, min, max) = (tuner.reference.clone(), tuner.min, tuner.max);
+    let track_w = w - 32.0 - 24.0 - 44.0 - 64.0 - 92.0 - 4.0 * 8.0;
+    let fraction = if max > min { ((tuner.value - min) / (max - min)).clamp(0.0, 1.0) as f32 } else { 0.0 };
+    let fill = track_w * fraction;
+    let slide = reference.clone();
+    let slider = el()
+        .key(format!("sim-tuner-slider-{reference}"))
+        .size(track_w, ROW_H)
+        .cursor(Cursor::Pointer)
+        .help(format!("Tune {reference}"))
+        .on_drag(move |s: &mut State, d: &mut Drag, _| {
+            if d.phase == Phase::Up && d.cancelled() {
+                return;
+            }
+            s.simulator_tuner_set(&slide, min + f64::from((d.x / d.w).clamp(0.0, 1.0)) * (max - min));
+            if d.phase == Phase::Up {
+                s.simulator_run();
+            }
+        })
+        .child(el().pin(Some(0.0), Some(ROW_H / 2.0 - 2.0), Some(0.0), None).h(4.0).radius(2.0).fill(c.ink.alpha(0.1)))
+        .child(el().pin(Some(0.0), Some(ROW_H / 2.0 - 2.0), None, None).w(fill).h(4.0).radius(2.0).fill(c.ink_muted))
+        .child(el().pin(Some(fill - 5.0), Some(ROW_H / 2.0 - 5.0), None, None).size(10.0, 10.0).radius(5.0).fill(c.ink));
+    let (save, remove) = (reference.clone(), reference.clone());
+    row().key(format!("sim-tuner-{reference}"))
+        .h(ROW_H + 4.0)
+        .px(16.0)
+        .gap(8.0)
+        .items_center()
+        .child(text(reference.clone()).font(ty::LABEL_STRONG).color(c.ink).w(44.0))
+        .child(slider)
+        .child(text(plot::engineering(tuner.value)).font(ty::FIGURE).color(c.ink).w(64.0))
+        .child(pill(c, &format!("tuner-save-{save}"), "Save value", false, move |s: &mut State| s.simulator_tuner_save(&save)).w(92.0))
+        .child(pill(c, &format!("tuner-remove-{remove}"), "\u{d7}", false, move |s: &mut State| s.simulator_tuner_remove(&remove)).w(24.0).px(0.0).justify_center())
+}
+
+fn tuners(s: &State, c: &Colors, w: f32) -> Option<El> {
+    let simulator = s.simulator.as_ref().filter(|simulator| !simulator.tuners.is_empty())?;
+    Some(col().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).children(simulator.tuners.iter().map(|tuner| tuner_row(c, tuner, w))))
+}
+
 fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     if let Some(problem) = simulator.missing.as_ref() {
@@ -193,7 +238,7 @@ fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
         return col().w(w).h(h).center().gap(4.0).px(24.0).child(text("The simulation did not run").font(ty::BODY_STRONG).color(c.ink)).child(text(message.clone()).font(ty::LABEL).color(c.ink_muted).wrap());
     }
     match simulator.run.as_ref() {
-        Some(run) if !run.traces.is_empty() => plot(c, run, simulator.look, w, h),
+        Some(run) if !run.traces.is_empty() => plot(c, run, simulator.shown_look(), w, h),
         Some(run) if !run.problems.is_empty() => col()
             .w(w)
             .h(h)
@@ -266,11 +311,15 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
         .items_center()
         .child(text(TITLE).font(ty::BODY_STRONG).color(c.ink))
         .child(spacer())
+        .child(pill(c, "tune", "Tune", s.tuning(), |s: &mut State| s.run(crate::shell::keymap::Action::SimTune)))
         .child(pill(c, "probe", "Probe", s.probing(), |s: &mut State| s.run(crate::shell::keymap::Action::SimProbe)))
         .child(pill(c, "expand", "Expand", false, |s: &mut State| s.simulator_expand(true)))
         .child(pill(c, "close", "Close", false, |s: &mut State| s.close_simulator()));
     let console = simulator.console && room >= DOCK_CONSOLE_FROM;
     let plot_h = (room * 0.3).clamp(DOCK_PLOT_MIN, DOCK_PLOT_MAX);
+    let tuner_rows = simulator.tuners.len() as f32 * (ROW_H + 4.0);
+    let spare = room - (HEADER_H - 8.0) - TOOLBAR_H - plot_h - 2.0 * space::EDGE - VIEW_H - tuner_rows - TABS_H - DOCK_SIGNALS_MIN;
+    let console_h = ((spare / LINE_H).floor() * LINE_H).clamp(DOCK_BOTTOM_MIN, DOCK_BOTTOM_MAX);
     Some(
         surface(c)
             .key("simulator-dock")
@@ -283,9 +332,10 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
             .child(toolbar(s, c, true))
             .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, plot_h)))
             .child(view_strip(s, c, true, room >= DOCK_CONSOLE_FROM))
+            .children(tuners(s, c, DOCK_W))
             .child(signals(s, c, DOCK_W, false).grow(1.0).min_h(0.0))
             .children(console.then(|| tabs(s, c)))
-            .children(console.then(|| col().h(DOCK_BOTTOM_H).child(bottom_body(s, c)))),
+            .children(console.then(|| col().h(console_h).child(bottom_body(s, c)))),
     )
 }
 
@@ -303,6 +353,7 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         .grow(1.0)
         .min_w(0.0)
         .child(view_strip(s, c, false, true))
+        .children(tuners(s, c, w - SIDE_W - 2.0 * space::EDGE))
         .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, plot_h)))
         .children(console.then(|| tabs(s, c)))
         .children(console.then(|| col().h(BOTTOM_H).child(bottom_body(s, c))));

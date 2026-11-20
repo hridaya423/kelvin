@@ -6,6 +6,29 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 21:00, Dimension Properties and Zone Properties
+
+- Rule 21 on this head: `cargo test -j 4 --release --no-fail-fast -p kelvin-engine`: 1,649 passed, 0 failed; app tests 196 passed; comments 0 forbidden.
+- Dimension Properties: done; the inspector holds every function; a test pins the rows (`D:/kelvin/snaps/dimprops/a-inspect-dimension.png`).
+- Zone Properties: engine command `board.edit_zone`, the Copper and Non Copper dialogs, a Zone properties button in the inspector of a zone. Judged `D:/kelvin/snaps/zoneprops2/z-zone-properties.png`, `tall-zone-properties-hatched.png`, `D:/kelvin/snaps/zoneprops/z-inspect-zone.png`. Open: Open Zone Manager button, per-layer hatch offsets, rule area dialog. The dialogs have no palette row because KiCad names no action for them (they open from Properties and the inspector button).
+- Next: Footprint Properties, Set Teardrops, Pad Properties.
+
+### 2026-11-20 19:30, tag check and tool strip at 960 points
+
+- Rule 21: `cargo test -j 4 --release --no-fail-fast -p kelvin-engine` on `bad06f49`: 1,648 passed, 0 failed, 2 ignored in the lib; every integration target ok.
+- At 960 points the right column starts under the board tool strip, so the inspector title is whole. Layout test extended; fails without the rule. App tests 194 passed; comments 0 forbidden.
+- Next: Dimension Properties, Zone properties, Footprint Properties, Set Teardrops, Pad Properties.
+
+### 2026-11-20 18:10, right column and Swap Layers rows
+
+- Merged `dev-next` (no conflict; `core/mod.rs` keeps `pcb_text` and the five global-edit modules). Gate on the merged head: comments 0 forbidden, app tests 194 passed, 0 failed.
+- Fault 1 fixed: the right column never cuts a card. Checks takes a compact form when the room is short, and the inspector list scrolls with a fade. Layout tests at 1440x900 and 960x640 fail on the old layout. Details: `docs/progress/ui-inspector.md`. Open: at 960 points wide the tool strip covers the inspector title.
+- Fault 2 fixed: Swap Layers source rows use the board's layer names with the colour chip.
+
+### 2026-11-20 16:40, Remove Unused Pads
+
+- New: Remove Unused Pads (engine command and dialog). Judged `D:/kelvin/snaps/globaledit/up-unused-pads.png`. Details: `docs/progress/dialogs-pcb.md`, slice 7.
+
 ### 2026-11-20 16:00, Set Track and Via Properties
 
 - New: Set Track and Via Properties (engine command `board.edit_tracks_and_vias` and dialog with net, net class and copper layer pickers). Judged `D:/kelvin/snaps/globaledit/tv-edit-tracks-vias.png` (nets show unescaped, the footer counts 370 changed items). Details and open items: `docs/progress/dialogs-pcb.md`, slice 6.

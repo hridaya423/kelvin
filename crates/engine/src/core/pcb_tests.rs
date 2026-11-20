@@ -1218,3 +1218,71 @@ fn edit_tracks_and_vias_sets_widths_and_via_sizes_by_scope_and_filter() {
     assert!(run(&mut engine, json!({ "filter_net": "NOPE" })).is_err());
     assert!(run(&mut engine, json!({ "layer": "F.SilkS" })).is_err(), "a track moves to a copper layer only");
 }
+
+#[test]
+fn remove_unused_pad_layers_sets_the_mode_of_through_hole_pads_and_restores_it() {
+    use crate::pcb::padstack::UnconnectedLayerMode as Mode;
+    let pad = "(pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\" \"*.Mask\") (uuid \"cccccccc-0000-4000-8000-000000000071\"))";
+    let smd = "(pad \"2\" smd rect (at 2 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\") (uuid \"cccccccc-0000-4000-8000-000000000072\"))";
+    let mut engine = board("unused-pads", &footprint(&format!("{pad} {smd}")));
+    let modes = |engine: &Engine| the_footprint(engine).pads.iter().map(|pad| pad.padstack.unconnected_layer_mode).collect::<Vec<_>>();
+    let run = |engine: &mut Engine, args: Value| engine.apply_batch(&[call("board.remove_unused_pad_layers", args)]).unwrap();
+    let before = modes(&engine);
+    run(&mut engine, json!({}));
+    assert_eq!(modes(&engine), [Mode::RemoveExceptStartAndEnd, before[1]], "the through-hole pad keeps its external layers, the SMD pad stays");
+    run(&mut engine, json!({ "preserve_external": false }));
+    assert_eq!(modes(&engine)[0], Mode::RemoveAll);
+    run(&mut engine, json!({ "pads": false, "action": "remove" }));
+    assert_eq!(modes(&engine)[0], Mode::RemoveAll, "pads are out of the scope");
+    run(&mut engine, json!({ "action": "restore" }));
+    assert_eq!(modes(&engine)[0], Mode::KeepAll);
+    run(&mut engine, json!({ "selection": ["cccccccc-0000-4000-8000-000000000099"] }));
+    assert_eq!(modes(&engine)[0], Mode::KeepAll, "a selection that holds no pad changes nothing");
+}
+
+#[test]
+fn edit_zone_sets_the_dialog_values_checks_them_and_is_one_undo_step() {
+    use crate::pcb::layer::{B_CU, F_CU, Lset};
+    use crate::pcb::zone::{CornerSmoothing, HatchStyle, ZoneConnection, ZoneFillMode};
+    const ZONE: &str = "cccccccc-0000-4000-8000-000000000060";
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
+    let mut engine = board("edit-zone", &format!("{}\n{}", footprint(&pad), filled_zone("N3", "F.Cu", 20, ZONE)));
+    let before = engine.design().render(DocId::Board);
+    let edit = |engine: &mut Engine, args: Value| {
+        let mut args = args;
+        args["selection"] = json!([ZONE]);
+        engine.apply_batch(&[call("board.edit_zone", args)])
+    };
+    let zone = |engine: &Engine| engine.design().pcb().zones[0].clone();
+    edit(
+        &mut engine,
+        json!({
+            "layers": ["F.Cu", "B.Cu"], "name": "Ground", "net": "N2", "locked": true, "fill_mode": "hatched", "hatch_width": 1_000_000, "hatch_gap": 1_500_000,
+            "clearance": 300_000, "min_width": 200_000, "pad_connection": "full", "spoke_width": 400_000, "island_removal": "area", "min_island_area": 2.0,
+            "corner_smoothing": "fillet", "corner_radius": 800_000, "outline_style": "full", "outline_hatch_pitch": 1_000_000,
+        }),
+    )
+    .unwrap();
+    let edited = zone(&engine);
+    assert_eq!((edited.layers, edited.name.as_str(), engine.design().pcb().net_name(edited.net), edited.locked), (Lset::of(&[F_CU, B_CU]), "Ground", "N2", true));
+    assert_eq!((edited.fill_mode, edited.pad_connection, edited.corner_smoothing), (ZoneFillMode::HatchPattern, ZoneConnection::Full, CornerSmoothing::Fillet));
+    assert_eq!((edited.clearance, edited.min_thickness, edited.thermal_spoke_width, edited.corner_radius, edited.hatch_pitch), (300_000, 200_000, 400_000, 800_000, 1_000_000));
+    assert_eq!((edited.hatch_style, edited.min_island_area), (HatchStyle::DiagonalFull, 2_000_000_000_000));
+    edit(&mut engine, json!({ "corner_smoothing": "none" })).unwrap();
+    assert_eq!(zone(&engine).corner_radius, 0, "no smoothing has no radius");
+    for bad in [
+        json!({ "layers": [] }),
+        json!({ "layers": ["Nowhere"] }),
+        json!({ "net": "N9" }),
+        json!({ "clearance": 26_000_000 }),
+        json!({ "min_width": 10_000 }),
+        json!({ "spoke_width": 100_000 }),
+        json!({ "hatch_gap": 100_000 }),
+        json!({ "outline_hatch_pitch": 50_000 }),
+    ] {
+        assert!(edit(&mut engine, bad.clone()).is_err(), "{bad} is refused");
+    }
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

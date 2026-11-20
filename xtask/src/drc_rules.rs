@@ -81,17 +81,22 @@ fn oracle(fixture: &Fixture, oracle_dir: &Path, work: &Path) -> Result<Value, St
     fs::read(&fixture.board).map_err(|e| format!("{}: {e}", fixture.board.display()))?.hash(&mut hasher);
     let inputs = format!("{}# board hash: {:016x}\n", fixture.text, hasher.finish());
     if fs::read_to_string(&made_from).ok() != Some(inputs.clone()) || !report.exists() {
-        let _ = fs::remove_file(&report);
         let board = fixture.prepare(work);
+        let produced = work.join("oracle-report.json");
         let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set");
         let mut command = Command::new(cli);
-        command.args(drc_args(&report, &board)).stdout(Stdio::null()).stderr(Stdio::null());
+        command.args(drc_args(&produced, &board)).stdout(Stdio::null()).stderr(Stdio::null());
         let finished = super::run_with_timeout(&mut command, Duration::from_secs(900));
-        let _ = fs::remove_dir_all(work);
-        if !finished || !report.exists() {
+        if !finished || !produced.exists() {
+            let _ = fs::remove_dir_all(work);
             return Err("kicad-cli wrote no report".to_string());
         }
-        fs::write(&made_from, &inputs).expect("store the fixture text");
+        super::publish_copy(&produced, &report);
+        let _ = fs::remove_dir_all(work);
+        let marker = work.with_file_name(format!("{}.fixture", fixture.name));
+        fs::write(&marker, &inputs).expect("store the fixture text");
+        super::publish_copy(&marker, &made_from);
+        let _ = fs::remove_file(&marker);
     }
     serde_json::from_str(&fs::read_to_string(&report).expect("read the stored report")).map_err(|e| e.to_string())
 }
@@ -126,7 +131,7 @@ fn all_types(report: &Value) -> BTreeMap<String, usize> {
 pub fn compare(args: &[&str]) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
     let oracle_dir = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("drc-rules");
-    let work_root = PathBuf::from(env::var("TMP").unwrap_or_else(|_| "D:/kelvin/tmp".to_string())).join("drc-rules");
+    let work_root = super::tmp_root().join(super::run_name("drc-rules"));
     fs::create_dir_all(&oracle_dir).expect("create the oracle directory");
     let types: BTreeSet<String> = ported_codes().into_iter().map(|code| code.settings_key().to_string()).collect();
     let mut paths: Vec<PathBuf> = fs::read_dir(FIXTURES)
@@ -178,5 +183,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
         }
     }
     println!("fixtures: equal {equal}, different {different}, errors {errors}");
-    if different == 0 && errors == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    if different == 0 && errors == 0 {
+        let _ = fs::remove_dir_all(&work_root);
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }

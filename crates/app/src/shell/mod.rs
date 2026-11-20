@@ -39,6 +39,7 @@ mod pcb;
 mod probe;
 mod props;
 mod chooser;
+mod design_blocks;
 mod board_strip;
 mod sheet_pin;
 mod sheet_strip;
@@ -207,6 +208,7 @@ pub struct State {
     pub footprint_editor: Box<footprint_editor::FootprintEditor>,
     pub symbol_editor: symbol_editor::SymbolEditor,
     pub chooser: Option<chooser::Chooser>,
+    pub design_blocks: Option<Box<design_blocks::Panel>>,
     pub sheet_pin: Option<sheet_pin::Prompt>,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: Box<viewer3d::Viewer3d>,
@@ -352,6 +354,7 @@ impl State {
             footprint_editor: Box::default(),
             symbol_editor: symbol_editor::SymbolEditor::default(),
             chooser: None,
+            design_blocks: None,
             sheet_pin: None,
             ds: None,
             viewer3d: Box::default(),
@@ -726,7 +729,12 @@ impl State {
     }
 
     pub(crate) fn engine_call(&mut self, call: Call) {
-        match self.engine_apply(call) {
+        let blocks = call.command.starts_with("design_block.");
+        let applied = self.engine_apply(call);
+        if blocks {
+            design_blocks::reload(self);
+        }
+        match applied {
             Ok(Some((description, count))) => self.toast(description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true),
             Ok(None) => {}
             Err(error) => self.toast("Not done", error, false),
@@ -812,6 +820,7 @@ impl State {
             Action::HighlightNet => self.highlight_net_under_pointer(),
             Action::ClearHighlight => self.set_net(None),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
+            Action::ToggleDesignBlocks => design_blocks::toggle(self),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
@@ -1233,7 +1242,10 @@ fn left(s: &State, room: f32) -> Option<El> {
     }
     match (s.ui.view, &s.sheets) {
         (View::Board, _) if !s.doc.layers.is_empty() => Some(if s.ui.layers_open { layers_panel::view(s, room) } else { layers_panel::collapsed(s) }),
-        (View::Schematic, Some(sheets)) => Some(if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) }),
+        (View::Schematic, Some(sheets)) => {
+            let sheets = if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) };
+            Some(col().gap(8.0).child(sheets).children(design_blocks::view(s)))
+        }
         (View::Board3d, _) if s.viewer3d.built.is_some() => if s.viewer3d.panel_shown() { viewer3d::appearance::view(s, room) } else { Some(viewer3d::appearance::collapsed(s)) },
         _ => None,
     }
@@ -1750,6 +1762,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-plain", |s| s.set_view(View::Schematic)),
     ("sheet-chooser", |s| chooser::scene(s, "lm358", false)),
     ("sheet-chooser-blocks", chooser::blocks_scene),
+    ("sheet-design-blocks", design_blocks::scene),
     ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
     ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),

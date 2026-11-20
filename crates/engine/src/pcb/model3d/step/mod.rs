@@ -245,10 +245,10 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
         if piece.faces.len() != 1 {
             continue;
         }
+        clamp_surface(&mut piece.faces[0].surface);
         if !boundary_projects_onto_surface(&piece, tolerance, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE) {
             continue;
         }
-        clamp_surface(&mut piece.faces[0].surface);
         let polygon = piece.robust_triangulation(tolerance).to_polygon();
         let colour = face_entity(table, entry).and_then(|face| colours.of_face(face, shell_id));
         let mesh = meshes.mesh(colour);

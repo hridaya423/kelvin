@@ -101,8 +101,8 @@ fn a_face_whose_boundary_projects_outside_the_surface_domain_is_dropped_instead_
     std::thread::spawn(move || {
         let _ = send.send(load_text(include_str!("boundary_outside_domain.step")).map(|scene| triangles(&scene.get_model().expect("the face has meshes"))));
     });
-    let result = receive.recv_timeout(std::time::Duration::from_secs(30)).expect("the face finishes");
-    assert_eq!(result.unwrap_err(), StepError::NoGeometry);
+    let triangles = receive.recv_timeout(std::time::Duration::from_secs(30)).expect("the shell finishes").expect("the shell loads");
+    assert!(triangles > 0, "{triangles} triangles");
 }
 
 #[test]

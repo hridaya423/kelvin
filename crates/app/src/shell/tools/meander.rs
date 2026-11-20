@@ -286,7 +286,7 @@ pub fn overlay(s: &State, m: &Meander) -> Vec<El> {
     }
     out.push(canvas(shape).key("tune").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
     if let (Some((_, first)), Some(Ok(pattern))) = (m.picked, &m.preview) {
-        let lines = vec![dimension_label("", f64::from(pattern.length), units(s), true), status_word(pattern.status).to_owned()];
+        let lines = vec![dimension_label("", pattern.length as f64, units(s), true), status_word(pattern.status).to_owned()];
         out.push(readout(s, lines, first, m.cursor, to_screen(m.cursor)));
     }
     out

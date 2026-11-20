@@ -134,3 +134,13 @@ Who and how often. A footprint designer edits pads all day (number, size, shape,
 
 - The test `the_property_tables_hold_every_function_of_the_board_item_dialogs_and_each_is_writable` checks that the property tables of text, text box, shape, target, reference image, table, and barcode hold every function of the matching KiCad dialog, and that each property is writable.
 - The inspector replaces those dialogs; the parity rows for Text, Text Box, Shape, Target, Reference Image, Table, and Barcode are done. Table Cell is partial: table cells are not selectable in the inspector.
+
+## Slice 13: Rule Area Properties (2026-11-20)
+
+- Who and how often: a designer sets the keepouts and the placement source of a rule area a few times per board, right after drawing it. The inspector of a rule area already holds the keepout, placement, name and locked rows; the dialog is the complete form with the layers and the outline display.
+- Engine: `board.edit_zone` takes `keepout_tracks`, `keepout_vias`, `keepout_pads`, `keepout_zone_fills`, `keepout_footprints`, `placement` (none, sheet, component_class, group) and `placement_source`. They apply to rule areas only. A changed name is made unique, as KiCad does; an unchanged name stays. Placement none clears the source and keeps the source type.
+- Dialog `dialogs/pcb/rule_area_properties.rs`: every layer of the board has a row (a new `Control::row`), as in KiCad's layer list. The sheet name and the group name have pickers (`Picker::Sheets`, `Picker::Groups`). The component class is a free name.
+- The inspector of a rule area has the button Rule area properties.
+- Tests: `edit_zone_sets_the_keepout_and_placement_of_a_rule_area_and_keeps_its_name_unique`, `the_rule_area_dialog_loads_the_keepouts_and_ok_sets_keepouts_placement_and_layers_in_one_step`, `the_rule_area_scene_shows_the_keepouts_and_the_placement_source_whole`.
+- Snapshots judged: `D:/kelvin/snaps/ra1/r-rule-area-properties.png`, `r-rule-area-properties-placement.png`.
+- Open: a component class picker; the convert-to-rule-area settings (bounding hull or centerline).

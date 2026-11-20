@@ -6,6 +6,13 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 20:50, Rule Area Properties
+
+- Rule Area Properties is a dialog on `board.edit_zone` now: layers (one row per board layer), keepouts, placement (sheet picker, component class name, group picker), outline display, name, locked. A rule area has an inspector button for it.
+- The property tables of the board item dialogs (text, text box, shape, target, reference image, table, barcode) have a test; their parity rows are done.
+- Snapshots judged: `D:/kelvin/snaps/ra1/r-rule-area-properties.png`, `r-rule-area-properties-placement.png`.
+- Next: Zone Manager, Exchange Footprints, remainders of Edit Text, Delete Items and Track and Via properties.
+
 ### 2026-11-20 20:10, Pad Properties
 
 - A selected pad had no inspector. It has one now (the rows of the property tables) with a Pad properties button; the complete form is the dialog `dialogs/pcb/pad_properties.rs` on the commands `board.set_pad_properties` and `footprint.set_pad_properties`. Judged `D:/kelvin/snaps/pad3/p-pad-properties.png`, `p-inspect-pad.png`. Details: `docs/progress/dialogs-pcb.md`, slice 11.

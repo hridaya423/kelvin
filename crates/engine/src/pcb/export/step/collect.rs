@@ -38,15 +38,14 @@ use crate::pcb::export::ExportError;
 use crate::pcb::model3d::cache::ModelCache;
 
 use super::component::{add_components, ComponentSettings};
+use super::cuts::is_layer_in_backdrill_span;
 use super::model::{Body, StepModel};
+use crate::geom::shape_segment::ShapeSegment;
+use crate::pcb::padstack::{Padstack, PostMachiningMode};
 
 const PLATING_THICKNESS: i32 = 25_000;
 const SIMPLIFICATION_LEVEL: i32 = 50;
 const OUTLINE_SIMPLIFY: i32 = 3_000;
-
-fn unported(what: &str) -> ExportError {
-    ExportError { message: format!("{what} is not ported to Kelvin's 3D export") }
-}
 
 pub struct Built {
     pub bodies: Vec<Body>,
@@ -107,7 +106,7 @@ pub fn build_board_3d_shapes(board: &Board, connectivity: &ConnectivityData, par
     model.fuse_shapes = params.fuse_shapes;
     let mut collector = Collector { board, connectivity, params, layers, model, poly_shapes: BTreeMap::new(), poly_holes: BTreeMap::new(), cache, components: Vec::new(), warnings: Vec::new(), mesh_format };
     for (index, footprint) in board.footprints.iter().enumerate() {
-        collector.build_footprint_3d_shapes(index, footprint)?;
+        collector.build_footprint_3d_shapes(index, footprint, &outlines_no_arcs)?;
     }
     for track in &board.tracks {
         collector.build_track_3d_shape(track)?;
@@ -171,14 +170,11 @@ impl Collector<'_> {
         }
     }
 
-    fn build_footprint_3d_shapes(&mut self, fp_index: usize, footprint: &Footprint) -> Result<(), ExportError> {
+    fn build_footprint_3d_shapes(&mut self, fp_index: usize, footprint: &Footprint, clip: &ShapePolySet) -> Result<(), ExportError> {
         let board = self.board;
         let max_error = board.design.max_error;
         let mut pads_matching = Vec::new();
         for (pad_index, pad) in footprint.pads.iter().enumerate() {
-            if pad.property == PadProp::Castellated {
-                return Err(unported("A castellated pad"));
-            }
             let hole = pad.effective_hole_shape();
             let has_hole = pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0;
             if has_hole {
@@ -200,19 +196,14 @@ impl Collector<'_> {
                         self.holes(B_SILKS).append_set(&silk_hole);
                     }
                 }
-                if pad.padstack.secondary_drill.size.x > 0 || pad.padstack.tertiary_drill.size.x > 0 {
-                    return Err(unported("A backdrill"));
-                }
-                if pad.padstack.front_post_machining.mode.is_some() || pad.padstack.back_post_machining.mode.is_some() {
-                    return Err(unported("A counterbore or countersink"));
-                }
+                self.add_drill_features(pad.pos, &pad.padstack, pad.padstack.layer_set);
             }
             let net = board.net_name(pad.net);
             if !self.net_matches(net) {
                 continue;
             }
             if self.params.export_pads {
-                self.add_pad(fp_index, pad_index, footprint, pad, net);
+                self.add_pad(fp_index, pad_index, footprint, pad, net, (pad.property == PadProp::Castellated).then_some(clip));
             }
             pads_matching.push(pad);
         }
@@ -255,7 +246,58 @@ impl Collector<'_> {
         Ok(())
     }
 
-    fn add_pad(&mut self, fp_index: usize, pad_index: usize, footprint: &Footprint, pad: &Pad, net: &str) {
+    fn add_drill_features(&mut self, position: V2, padstack: &Padstack, layer_set: Lset) {
+        let max_error = self.board.design.max_error;
+        for drill in [&padstack.secondary_drill, &padstack.tertiary_drill] {
+            if drill.size.x <= 0 {
+                continue;
+            }
+            let backdrill = ShapeSegment::new(position, position, drill.size.x);
+            self.model.add_backdrill(&backdrill, drill.start, drill.end);
+            let mut polygon = ShapePolySet::new();
+            backdrill.transform_to_polygon(&mut polygon, max_error, ErrorLoc::Inside);
+            for layer in layer_set.seq() {
+                if is_layer_in_backdrill_span(layer, drill.start, drill.end) {
+                    self.holes(layer).append_set(&polygon);
+                }
+            }
+            for (copper, silk, mask) in [(F_CU, F_SILKS, F_MASK), (B_CU, B_SILKS, B_MASK)] {
+                if is_layer_in_backdrill_span(copper, drill.start, drill.end) {
+                    self.holes(silk).append_set(&polygon);
+                    self.holes(mask).append_set(&polygon);
+                }
+            }
+        }
+        for (machining, front) in [(&padstack.front_post_machining, true), (&padstack.back_post_machining, false)] {
+            let Some(mode) = machining.mode else { continue };
+            let valid = machining.size > 0
+                && match mode {
+                    PostMachiningMode::Counterbore => machining.depth > 0,
+                    PostMachiningMode::Countersink => machining.angle > 0,
+                };
+            if !valid {
+                continue;
+            }
+            let angle = if mode == PostMachiningMode::Countersink { machining.angle } else { 0 };
+            if mode == PostMachiningMode::Counterbore {
+                self.model.add_counterbore(position, machining.size, machining.depth, front);
+            } else {
+                self.model.add_countersink(position, machining.size, machining.depth, machining.angle, front);
+            }
+            for (layer, diameter) in self.model.copper_layer_knockouts(machining.size, machining.depth, angle, front) {
+                let mut polygon = ShapePolySet::new();
+                transform_circle_to_polygon(&mut polygon, position, diameter / 2, max_error, ErrorLoc::Inside);
+                self.holes(PcbLayerId(layer)).append_set(&polygon);
+            }
+            let mut polygon = ShapePolySet::new();
+            transform_circle_to_polygon(&mut polygon, position, machining.size / 2, max_error, ErrorLoc::Inside);
+            let (silk, mask) = if front { (F_SILKS, F_MASK) } else { (B_SILKS, B_MASK) };
+            self.holes(silk).append_set(&polygon);
+            self.holes(mask).append_set(&polygon);
+        }
+    }
+
+    fn add_pad(&mut self, fp_index: usize, pad_index: usize, footprint: &Footprint, pad: &Pad, net: &str, clip: Option<&ShapePolySet>) {
         let board = self.board;
         let max_error = board.design.max_error;
         let mut layer_polygons = Vec::new();
@@ -268,9 +310,13 @@ impl Collector<'_> {
             }
             let mut polygons = ShapePolySet::new();
             pad.transform_shape_to_polygon(&mut polygons, layer, 0, max_error, ErrorLoc::Inside, max_error);
+            if let Some(clip) = clip {
+                polygons.clear_arcs();
+                polygons.boolean_intersection(clip);
+            }
             layer_polygons.push((layer, polygons));
         }
-        self.model.add_pad_shape(pad, footprint.reference(), &layer_polygons, net);
+        self.model.add_pad_shape(pad, footprint.reference(), &layer_polygons, net, clip);
         if self.params.export_soldermask {
             for layer in pad.padstack.layer_set.seq() {
                 if layer != F_MASK && layer != B_MASK {
@@ -354,12 +400,11 @@ impl Collector<'_> {
             }
         }
         self.model.add_hole(&hole, PLATING_THICKNESS, !self.params.fill_all_vias, self.params.cut_vias_in_body);
-        if via.padstack.secondary_drill.size.x > 0 || via.padstack.tertiary_drill.size.x > 0 {
-            return Err(unported("A via backdrill"));
-        }
-        if via.padstack.front_post_machining.mode.is_some() || via.padstack.back_post_machining.mode.is_some() {
-            return Err(unported("A via counterbore or countersink"));
-        }
+        let via_layers = Lset::all_cu().seq().filter(|&layer| via.is_on_layer(layer, board)).fold(Lset::EMPTY, |mut set, layer| {
+            set.set(layer);
+            set
+        });
+        self.add_drill_features(via.pos, &via.padstack, via_layers);
         Ok(())
     }
 

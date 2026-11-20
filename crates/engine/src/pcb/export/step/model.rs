@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
+use crate::geom::convert_basic_shapes_to_polygon::{transform_circle_to_polygon, transform_oval_to_polygon};
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_segment::ShapeSegment;
@@ -12,12 +12,14 @@ use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::setup::Stackup;
 
+use super::cuts::Cutout;
 use super::zplace::ZPlacement;
 
 const PAD_EXTRA_THICKNESS: f64 = 0.005;
 
 #[derive(Clone)]
 pub struct Solid {
+    pub cuts: Vec<Rc<Cutout>>,
     pub polygons: ShapePolySet,
     pub z: f64,
     pub thickness: f64,
@@ -70,12 +72,14 @@ pub struct StepModel {
     pub warnings: Vec<String>,
     pub pad_points: Vec<PadPoint>,
     pub fuse_shapes: bool,
-    board_outlines: Vec<Solid>,
+    pub(super) board_outlines: Vec<Solid>,
     board_cutouts: ShapePolySet,
+    pub(super) board_partial: Vec<Rc<Cutout>>,
+    pub(super) copper_partial: Vec<Rc<Cutout>>,
     copper_cutouts: ShapePolySet,
     copper: BTreeMap<String, Vec<Solid>>,
-    copper_pads: BTreeMap<String, Vec<Solid>>,
-    copper_vias: BTreeMap<String, Vec<Solid>>,
+    pub(super) copper_pads: BTreeMap<String, Vec<Solid>>,
+    pub(super) copper_vias: BTreeMap<String, Vec<Solid>>,
     front_silk: Vec<Solid>,
     back_silk: Vec<Solid>,
     front_mask: Vec<Solid>,
@@ -97,6 +101,8 @@ impl StepModel {
             fuse_shapes: false,
             board_outlines: Vec::new(),
             board_cutouts: ShapePolySet::new(),
+            board_partial: Vec::new(),
+            copper_partial: Vec::new(),
             copper_cutouts: ShapePolySet::new(),
             copper: BTreeMap::new(),
             copper_pads: BTreeMap::new(),
@@ -119,14 +125,14 @@ impl StepModel {
             if polygon.is_empty() {
                 continue;
             }
-            shapes.push(Solid { polygons: ShapePolySet::from_polygon(polygon), z, thickness });
+            shapes.push(Solid { polygons: ShapePolySet::from_polygon(polygon), z, thickness, cuts: Vec::new() });
         }
     }
 
     fn thick_segment(&self, a: V2, b: V2, width: i32, thickness: f64, z: f64) -> Solid {
         let mut polygons = ShapePolySet::new();
         transform_oval_to_polygon(&mut polygons, a, b, width, self.max_error, ErrorLoc::Inside, 0);
-        Solid { polygons, z, thickness }
+        Solid { polygons, z, thickness, cuts: Vec::new() }
     }
 
     pub fn add_polygon_shapes(&mut self, polygons: &ShapePolySet, layer: PcbLayerId, net: &str) {
@@ -149,7 +155,7 @@ impl StepModel {
         }
     }
 
-    pub fn add_pad_shape(&mut self, pad: &Pad, reference: &str, layer_polygons: &[(PcbLayerId, ShapePolySet)], net: &str) {
+    pub fn add_pad_shape(&mut self, pad: &Pad, reference: &str, layer_polygons: &[(PcbLayerId, ShapePolySet)], net: &str, clip: Option<&ShapePolySet>) {
         let mut pad_shapes = Vec::new();
         for (layer, polygons) in layer_polygons {
             let (z, mut thickness) = self.z().layer(*layer);
@@ -184,7 +190,23 @@ impl StepModel {
             let bottom = back_position.min(back_position + back_thickness);
             let hole = pad.effective_hole_shape();
             let width = pad.padstack.drill.size.x.min(pad.padstack.drill.size.y);
-            pad_shapes.push(self.thick_segment(hole.get_seg().a, hole.get_seg().b, width, top - bottom, bottom));
+            let seg = hole.get_seg();
+            match clip {
+                None => pad_shapes.push(self.thick_segment(seg.a, seg.b, width, top - bottom, bottom)),
+                Some(clip) => {
+                    let mut hole_polygon = ShapePolySet::new();
+                    if seg.a == seg.b {
+                        transform_circle_to_polygon(&mut hole_polygon, seg.a, width / 2, self.max_error, ErrorLoc::Outside);
+                    } else {
+                        transform_oval_to_polygon(&mut hole_polygon, seg.a, seg.b, width, self.max_error, ErrorLoc::Outside, 0);
+                    }
+                    hole_polygon.clear_arcs();
+                    hole_polygon.boolean_intersection(clip);
+                    let mut wall = Vec::new();
+                    Self::make_shapes(&mut wall, &hole_polygon, top - bottom, bottom);
+                    pad_shapes.extend(wall.into_iter().next());
+                }
+            }
         }
         self.copper_pads.entry(net.to_string()).or_default().extend(pad_shapes);
     }
@@ -226,6 +248,7 @@ impl StepModel {
                 solid.polygons.boolean_subtract(&self.copper_cutouts);
             }
         }
+        self.attach_cuts();
         let materials = Materials::new(self);
         let mut bodies = imports;
         let push_compound = |bodies: &mut Vec<Body>, solids: Vec<Solid>, material: Material, shape_name: &str, label: &'static str, pcb_name: &str| {
@@ -236,13 +259,13 @@ impl StepModel {
         };
         let flatten = |map: &BTreeMap<String, Vec<Solid>>| map.values().flatten().cloned().collect::<Vec<Solid>>();
         if self.fuse_shapes {
-            let mut nets: BTreeMap<&String, Vec<&Solid>> = BTreeMap::new();
+            let mut nets: BTreeMap<&String, Vec<Solid>> = BTreeMap::new();
             for map in [&self.copper, &self.copper_pads, &self.copper_vias] {
                 for (net, solids) in map {
-                    nets.entry(net).or_default().extend(solids.iter());
+                    nets.entry(net).or_default().extend(solids.iter().flat_map(super::cuts::split_into_slabs));
                 }
             }
-            let fused: Vec<Solid> = nets.values().flat_map(|solids| fuse_solids(solids)).collect();
+            let fused: Vec<Solid> = nets.values().flat_map(|solids| fuse_solids(&solids.iter().collect::<Vec<_>>())).collect();
             push_compound(&mut bodies, fused, materials.copper, "copper", "Copper", &self.pcb_name);
         } else {
             push_compound(&mut bodies, flatten(&self.copper), materials.copper, "copper", "Copper", &self.pcb_name);

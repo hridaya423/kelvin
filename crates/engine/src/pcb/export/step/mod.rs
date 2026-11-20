@@ -4,6 +4,7 @@ pub mod brep;
 pub mod collect;
 pub mod colors;
 pub mod component;
+pub mod cuts;
 pub mod mesh;
 pub mod mesh_formats;
 pub mod prism;

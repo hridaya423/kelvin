@@ -177,6 +177,7 @@ pub struct Draw {
     locked: bool,
     width: Option<(LayerId, i32)>,
     net: Option<i32>,
+    settings: Option<Value>,
     source: Option<Kiid>,
     pub(super) table: std::cell::RefCell<Option<(String, kelvin_engine::pcb::table::Table)>>,
     pub(super) import: Option<(Value, Imported)>,
@@ -184,7 +185,7 @@ pub struct Draw {
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, vertical: false, angle_snap: false, height: 0, inward: false, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None, source: None, table: Default::default(), import: None }
+        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, vertical: false, angle_snap: false, height: 0, inward: false, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None, settings: None, source: None, table: Default::default(), import: None }
     }
 
     pub fn kind(&self) -> Kind {
@@ -195,12 +196,19 @@ impl Draw {
         self.kind == Kind::Zone
     }
 
-    pub fn net(&self) -> Option<i32> {
-        self.net
+    pub fn first_corner(&self) -> Option<V2> {
+        self.points.first().copied()
     }
 
-    pub fn set_net(&mut self, net: Option<i32>) {
-        self.net = net;
+    pub fn set_settings(&mut self, settings: Value, net: Option<i32>) {
+        self.settings = Some(settings);
+        if self.kind == Kind::Zone {
+            self.net = net;
+        }
+    }
+
+    pub fn abandon_outline(&mut self) {
+        self.reset();
     }
 
     pub fn can_close_outline(&self) -> bool {
@@ -230,6 +238,7 @@ impl Draw {
         self.segments.clear();
         self.clockwise = false;
         self.locked = false;
+        self.settings = None;
     }
 }
 
@@ -276,7 +285,7 @@ pub fn start(s: &mut State, kind: Kind) {
     let mut d = fresh(kind);
     d.source = source;
     if kind == Kind::Zone {
-        d.net = super::zone_card::start_net(s);
+        d.net = super::zone_settings::start_net(s);
     }
     s.tools.active = Some(Active::Draw(d));
 }
@@ -494,6 +503,9 @@ fn click(s: &mut State, double: bool) {
     }
     let Some(&origin) = d.points.first() else {
         d.points.push(end);
+        if matches!(kind, Kind::Zone | Kind::RuleArea) {
+            super::zone_settings::ask(s);
+        }
         return;
     };
     match kind {
@@ -598,7 +610,7 @@ fn bezier_click(s: &mut State, double: bool) {
 fn finish_outline(s: &mut State) {
     let Some(d) = draw(s) else { return };
     let corners: Vec<Value> = d.points.iter().map(|&p| at_json(p)).collect();
-    let (kind, zone_net, source) = (d.kind, d.net, d.source);
+    let (kind, zone_net, source, settings) = (d.kind, d.net, d.source, d.settings.take());
     d.reset();
     if corners.len() < 3 {
         return;
@@ -607,11 +619,10 @@ fn finish_outline(s: &mut State) {
     if let (Some(zone), true) = (source, matches!(kind, Kind::ZoneCutout | Kind::ZoneSimilar)) {
         args["zone"] = json!(zone.to_string());
     }
+    if let Some(settings) = settings {
+        args["settings"] = settings;
+    }
     if kind == Kind::Zone {
-        let net = zone_net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map(|n| n.name.clone());
-        if let Some(name) = net.filter(|name| !name.is_empty()) {
-            args["net"] = json!(name);
-        }
         s.tools.zone_net = zone_net;
     }
     commit(s, args);
@@ -954,7 +965,7 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
     }
     let mut d = Draw::new(kind);
     if kind == Kind::Zone {
-        d.net = super::zone_card::start_net(s);
+        d.net = super::zone_settings::start_net(s);
     }
     if matches!(kind, Kind::ZoneCutout | Kind::ZoneSimilar) {
         d.source = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.zones.first().map(|zone| zone.uuid));
@@ -964,6 +975,7 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
     let at = |x: f64, y: f64| V2::new((centre[0] + x * 1e6) as i32, (centre[1] + y * 1e6) as i32);
     match (state, kind) {
         ("idle", _) => {}
+        ("settings", _) => d.points = vec![at(-14.0, -6.0)],
         ("arc-radius", _) => {
             d.points = vec![at(0.0, 0.0)];
             d.end = at(9.0, -6.0);
@@ -1025,6 +1037,9 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
         }
     }
     s.tools.active = Some(Active::Draw(d));
+    if state == "settings" {
+        super::zone_settings::ask(s);
+    }
     if state == "commit" {
         if kind.outline() {
             finish_outline(s);

@@ -14,7 +14,7 @@ mod pair_card;
 mod via_card;
 mod via_net_card;
 mod size_card;
-mod zone_card;
+pub mod zone_settings;
 mod edit;
 mod filter;
 mod grid;
@@ -519,9 +519,6 @@ pub fn layer(s: &State) -> Vec<El> {
     }
     if let Some(menu) = &s.tools.select.clarify {
         out.push(clarify::view(s, menu));
-    }
-    if let Some(Active::Draw(d)) = &s.tools.active {
-        out.extend(zone_card::view(s, d));
     }
     if let Some(card) = &s.tools.sizes {
         out.extend(size_card::view(s, card));

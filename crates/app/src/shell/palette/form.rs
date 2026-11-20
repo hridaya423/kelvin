@@ -57,6 +57,13 @@ pub enum Outcome {
     Failed(String),
 }
 
+pub struct Creating {
+    pub command: &'static str,
+    pub base: Value,
+    pub layer: kelvin_engine::pcb::layer::PcbLayerId,
+    pub net: i32,
+}
+
 pub struct Form {
     pub name: &'static str,
     pub title: &'static str,
@@ -71,6 +78,7 @@ pub struct Form {
     pub export: Option<Export>,
     pub import: Option<Box<ImportDraft>>,
     pub table: Option<Box<TableDraft>>,
+    pub creating: Option<Box<Creating>>,
     pub messages: Vec<(String, String)>,
     pub filter: usize,
     pub changed: Option<usize>,
@@ -335,6 +343,7 @@ impl Form {
             export: None,
             import: None,
             table: None,
+            creating: None,
             messages: Vec::new(),
             filter: 0,
             changed: None,
@@ -434,7 +443,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, messages: Vec::new(), filter: 0, changed: None, cursor: None })
+        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), filter: 0, changed: None, cursor: None })
     }
 
     pub fn values(&self) -> Values {
@@ -513,7 +522,16 @@ impl Form {
             Some(dialog) => (dialog.args)(&self.values(), self),
             None => self.fields.iter().filter_map(|f| Some((f.def.name.to_owned(), f.value(self.units)?))).collect(),
         };
-        Call { command: self.name.to_owned(), args: Value::Object(args) }
+        match &self.creating {
+            Some(creating) => {
+                let mut args = args;
+                args.remove("selection");
+                let mut call = creating.base.clone();
+                call["settings"] = Value::Object(args);
+                Call { command: creating.command.to_owned(), args: call }
+            }
+            None => Call { command: self.name.to_owned(), args: Value::Object(args) },
+        }
     }
 
     fn refusal(&self) -> Option<(usize, String)> {
@@ -647,6 +665,14 @@ pub fn apply(s: &mut State) {
         crate::shell::tools::begin_import(s, call.args);
         return;
     }
+    if form.creating.is_some() {
+        let settings = call.args["settings"].clone();
+        crate::dialogs::remember(s);
+        s.palette.form = None;
+        s.ui.palette_open = false;
+        crate::shell::tools::zone_settings::settled(s, settings);
+        return;
+    }
     let target = super::Target::Engine(form.name);
     let modeless = form.dialog.is_some_and(|d| d.modeless);
     if !modeless {
@@ -684,8 +710,12 @@ pub fn enter(s: &mut State) {
 
 pub fn close(s: &mut State) {
     crate::dialogs::remember(s);
+    let creating = s.palette.form.as_ref().is_some_and(|f| f.creating.is_some());
     if s.palette.form.take().is_some_and(|f| f.dialog.is_some() || f.export.as_ref().is_some_and(|export| export.log.is_some())) {
         s.ui.palette_open = false;
+    }
+    if creating {
+        crate::shell::tools::zone_settings::abandon(s);
     }
 }
 

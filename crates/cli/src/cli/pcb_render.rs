@@ -1,5 +1,5 @@
-// Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobExportRender). Kelvin draws the picture with the OpenGL
-// renderer of its 3D viewer until the ray tracer port (`trace_picture`) passes the render gate.
+// Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobExportRender). The picture comes from the port of the ray
+// tracer of the 3D viewer, as in kicad-cli (RENDER_3D_RAYTRACE_RAM); `frame_times` measures the OpenGL renderer.
 
 use std::fs;
 use std::path::Path;
@@ -26,7 +26,7 @@ use kelvin_render::model3d::raytrace_buffer::real_buffer;
 use kelvin_render::model3d::create_scene::{self, OpenglScene};
 use kelvin_render::model3d::raytracing::render::{render_picture, TraceSettings, TracedPicture};
 use kelvin_render::model3d::raytracing::scene as raytrace_scene;
-use kelvin_render::model3d::{dimension_shapes, encode_jpeg, encode_png, render_rgba, Headless3d};
+use kelvin_render::model3d::{dimension_shapes, encode_jpeg, encode_png, Headless3d};
 
 use super::common::ERR_ARGS;
 
@@ -67,7 +67,6 @@ fn render_settings(job: &PcbRender, user: Eda3dViewerSettings) -> Eda3dViewerSet
         current_layer_preset: defaults.current_layer_preset,
         ..user
     };
-    cfg.render_opengl_copper_thickness = true;
     if job.appearance_preset.is_empty() {
         cfg.render_show_footprints_not_in_posfile = true;
         cfg.render_show_footprints_dnp = true;
@@ -123,7 +122,7 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
         return ERR_ARGS;
     }
     let window = (job.width as u32, job.height as u32);
-    let Some((real_size, offset)) = real_buffer(window) else {
+    let Some((real_size, _)) = real_buffer(window) else {
         reporter.report("Invalid image dimensions", Severity::Error);
         return ERR_ARGS;
     };
@@ -144,10 +143,8 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    let picture = with_scene(job, &board, &board_file, reporter, |adapter, scene, camera| {
-        crop(&render_rgba(adapter, scene, camera, window), window, real_size, offset)
-    });
-    let Some(rgba) = picture else {
+    let picture = trace_picture(job, &board, &board_file, reporter);
+    let Some(rgba) = picture.map(|picture| picture.top_down_rgba()) else {
         reporter.report("Error creating 3D render image\n", Severity::Error);
         return ERR_UNKNOWN;
     };
@@ -164,12 +161,14 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
     }
 }
 
-fn prepare_adapter(job: &PcbRender, board: &Board, board_file: &BoardFile, reporter: &mut Reporter) -> Option<(BoardAdapter, Option<Project>)> {
+fn prepare_adapter(job: &PcbRender, board: &Board, board_file: &BoardFile, reporter: &mut Reporter, opengl_copper_thickness: bool) -> Option<(BoardAdapter, Option<Project>)> {
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
     let (board, connectivity) = loaded_board(board, project.as_ref().map(|project| &project.file));
     let (board, connectivity) = (Arc::new(board), Arc::new(connectivity));
     let (user, theme) = user_settings();
-    let mut adapter = BoardAdapter::new(board.clone(), connectivity, dimension_shapes, render_settings(job, user));
+    let mut cfg = render_settings(job, user);
+    cfg.render_opengl_copper_thickness = opengl_copper_thickness;
+    let mut adapter = BoardAdapter::new(board.clone(), connectivity, dimension_shapes, cfg);
     adapter.color_settings = theme;
     adapter.is_board_view = false;
     if job.appearance_preset == FOLLOW_PCB || job.appearance_preset == FOLLOW_PLOT_SETTINGS {
@@ -221,7 +220,7 @@ fn place_camera(job: &PcbRender, adapter: &BoardAdapter, camera: &mut TrackBall)
 }
 
 pub fn trace_picture(job: &PcbRender, board: &Board, board_file: &BoardFile, reporter: &mut Reporter) -> Option<TracedPicture> {
-    let (adapter, project) = prepare_adapter(job, board, board_file, reporter)?;
+    let (adapter, project) = prepare_adapter(job, board, board_file, reporter, false)?;
     let reload_started = Instant::now();
     let mut camera = new_camera(job);
     let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
@@ -244,7 +243,7 @@ fn with_scene<R>(
     reporter: &mut Reporter,
     draw: impl FnOnce(&BoardAdapter, &OpenglScene, &mut TrackBall) -> R,
 ) -> Option<R> {
-    let (adapter, project) = prepare_adapter(job, board, board_file, reporter)?;
+    let (adapter, project) = prepare_adapter(job, board, board_file, reporter, true)?;
     let reload_started = Instant::now();
     let mut camera = new_camera(job);
     let mut scene = create_scene::reload(&adapter, &mut camera);
@@ -285,12 +284,6 @@ pub fn frame_times(job: &PcbRender, frames: usize, step: f32) -> Result<FrameTim
         })
     });
     times.ok_or_else(|| reporter.messages.iter().filter(|(severity, _)| *severity == Severity::Error).map(|(_, message)| message.as_str()).collect::<Vec<_>>().join(""))
-}
-
-fn crop(rgba: &[u8], window: (u32, u32), size: (u32, u32), offset: (u32, u32)) -> Vec<u8> {
-    let top = (window.1 - size.1 - offset.1) as usize;
-    let (left, width, stride) = (offset.0 as usize * 4, size.0 as usize * 4, window.0 as usize * 4);
-    (top..top + size.1 as usize).flat_map(|row| &rgba[row * stride + left..row * stride + left + width]).copied().collect()
 }
 
 fn deg2rad(deg: f64) -> f64 {

@@ -600,6 +600,13 @@ pub fn apply(s: &mut State) {
         return;
     }
     let call = form.call();
+    if call.command == "board.import_graphics" && call.args.get("at").is_none() && call.args.get("origin").is_none() {
+        crate::dialogs::remember(s);
+        s.palette.form = None;
+        s.ui.palette_open = false;
+        crate::shell::tools::begin_import(s, call.args);
+        return;
+    }
     let target = super::Target::Engine(form.name);
     let modeless = form.dialog.is_some_and(|d| d.modeless);
     if !modeless {

@@ -17,8 +17,8 @@ use crate::pcb::shape::{EdaShape, Shape};
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
-use super::pcb_draw::{checked_point, drawing_layer};
+use super::design::{Design, DocId, Item};
+use super::pcb_draw::{checked_point, drawing_layer_of};
 use super::pcb_item::{BoardItem, position};
 use super::CommandError;
 
@@ -44,8 +44,18 @@ pub(super) const IMPORT_GRAPHICS: CommandDef = CommandDef {
     run: import_graphics,
 };
 
-fn import_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let layer = drawing_layer(commit, args)?;
+pub struct Imported {
+    pub shapes: Vec<Shape>,
+    pub group: bool,
+    pub anchor: V2,
+}
+
+pub fn import_preview(design: &Design, json: &serde_json::Value) -> Result<Imported, CommandError> {
+    build(design, &Args::parse(IMPORT_GRAPHICS.args, json)?)
+}
+
+fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
+    let layer = drawing_layer_of(design, args)?;
     let scale = args.number("scale");
     if scale <= 0.0 {
         return Err(CommandError::argument("scale", "Import scale must be a positive number.".to_string()));
@@ -59,7 +69,7 @@ fn import_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     if extension != "svg" {
         return Err(CommandError::argument("file", "There is no plugin to handle this file type.".to_string()));
     }
-    let path = if path.is_absolute() { path.to_path_buf() } else { commit.design().dir.join(path) };
+    let path = if path.is_absolute() { path.to_path_buf() } else { design.dir.join(path) };
     let data = std::fs::read(&path).map_err(|_| CommandError::argument("file", format!("Could not read '{}'.", path.display())))?;
 
     let mut importer = PcbImporter::new(layer);
@@ -90,8 +100,14 @@ fn import_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     }
 
     let group = args.bool("group") && shapes.len() >= 2;
+    let anchor = top_left_position(design, &shapes, group);
+    Ok(Imported { shapes, group, anchor })
+}
+
+fn import_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let Imported { mut shapes, group, anchor } = build(commit.design(), args)?;
     if let Some(at) = args.opt_point("at") {
-        let delta = checked_point("at", at)? - top_left_position(commit, &shapes, group);
+        let delta = checked_point("at", at)? - anchor;
         for shape in &mut shapes {
             shape.base.move_by(delta);
         }
@@ -108,8 +124,8 @@ fn import_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     Ok(())
 }
 
-fn top_left_position(commit: &Commit, shapes: &[Shape], group: bool) -> V2 {
-    let board = commit.design().pcb();
+fn top_left_position(design: &Design, shapes: &[Shape], group: bool) -> V2 {
+    let board = design.pcb();
     let mut candidates: Vec<V2> = Vec::new();
     if group {
         let mut bounds = Box2I::default();

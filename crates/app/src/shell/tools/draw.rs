@@ -533,6 +533,9 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
         s.doc.active_layer = row.id;
     }
     let mut d = Draw::new(kind);
+    if kind == Kind::Zone {
+        d.net = super::zone_card::start_net(s);
+    }
     let centre = s.canvases[super::super::BOARD].center;
     let at = |x: f64, y: f64| V2::new((centre[0] + x * 1e6) as i32, (centre[1] + y * 1e6) as i32);
     match (state, kind) {

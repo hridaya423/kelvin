@@ -1371,6 +1371,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
     ("draw-polygon", |s| tools::draw_scene(s, "polygon", "started")),
     ("draw-polygon-commit", |s| tools::draw_scene(s, "polygon", "commit")),
+    ("draw-zone-idle", |s| tools::draw_scene(s, "zone", "idle")),
     ("draw-zone", |s| tools::draw_scene(s, "zone", "started")),
     ("draw-zone-commit", |s| tools::draw_scene(s, "zone", "commit")),
     ("draw-rule-area", |s| tools::draw_scene(s, "rule-area", "started")),

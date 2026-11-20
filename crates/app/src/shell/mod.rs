@@ -25,6 +25,8 @@ mod layers_panel;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
+mod layout_tests;
+#[cfg(test)]
 mod stack_tests;
 #[cfg(test)]
 mod manager_tests;
@@ -1192,6 +1194,7 @@ fn right(s: &State, room: f32) -> El {
     if s.ui.view == View::Board3d {
         return column;
     }
+    //FIXOFF
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
             inspector::view(s, sel)

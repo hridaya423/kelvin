@@ -11,7 +11,9 @@ use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
 use super::super::track::BoardTrack;
 use super::cache::DrcCaches;
-use super::engine::{DrcConstraintType, DrcEngine};
+use crate::libeval::drc_rule::DrcConstraintType;
+
+use super::engine::DrcEngine;
 use super::provider::{BoardState, DrcRun, RunOptions};
 use super::registry::PROVIDERS;
 use super::report::Violation;

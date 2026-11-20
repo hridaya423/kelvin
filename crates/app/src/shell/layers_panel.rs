@@ -1,6 +1,6 @@
 pub mod appearance;
 pub mod colors;
-mod nets;
+pub mod nets;
 mod objects;
 
 use kelvin_render::pcb::HighContrastMode;

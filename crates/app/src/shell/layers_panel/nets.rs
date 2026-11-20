@@ -12,7 +12,7 @@ use super::WIDTH;
 use crate::theme::{radius, space, text as ty};
 
 const ROW_H: f32 = space::ROW_H;
-const TOOLBAR_H: f32 = 76.0;
+const TOOLBAR_H: f32 = 68.0;
 
 pub fn shown(s: &State) -> Vec<usize> {
     let needle = s.net_filter.text.trim().to_lowercase();

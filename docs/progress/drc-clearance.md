@@ -107,4 +107,4 @@ Fixes that these tests found:
 - Fixture `xtask/fixtures/drc-rules/mask-expansion.kicad_dru`: `cargo xtask drc-rules mask-expansion` equal.
 - Gate at 88747828: `drc-compare` 301 boards equal, 0 different, 6 without an oracle, 0 errors; the per-type counts equal the record. Reference tree clean.
 - Jobset DRC (orchestrator 01:30 and 02:10, items 1 to 3): `microwave`, `multichannel_mixer` and `One-Air-Max` `every-job` differ from KiCad only in the order of the violations. The sorted lists of violation blocks are equal (24, 103 and 477 blocks, none on one side only). `cli-jobs-compare` compared the report text in file order for a jobset run; it now treats `out/drc/*.rpt` of a jobset run as an order class, as the `pcb drc` job already did. Result: 70 cases, 66 equal, 4 equal apart from the order, 0 different.
-- Still open: `enclosedByArea` margins.
+- Nothing open in this scope (`enclosedByArea` margins done, see `drc-misc.md`).

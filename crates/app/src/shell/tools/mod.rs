@@ -8,6 +8,7 @@ mod clarify;
 mod draw;
 mod draw_dimension;
 mod draw_marks;
+mod draw_import;
 mod draw_table;
 mod pair_card;
 mod via_card;
@@ -368,6 +369,10 @@ pub fn route_scene(s: &mut State, kind: &str) {
     route::scene(s, kind);
 }
 
+pub fn begin_import(s: &mut State, args: serde_json::Value) {
+    draw_import::begin(s, args);
+}
+
 pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
     let kind = match kind {
         "line" => draw::Kind::Line,
@@ -395,6 +400,10 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         _ => draw::Kind::Arc,
     };
     draw::scene(s, kind, state);
+}
+
+pub fn import_scene(s: &mut State, state: &str) {
+    draw_import::scene(s, state);
 }
 
 pub fn draw_action(s: &mut State, a: Action) -> bool {

@@ -6,7 +6,7 @@ use kelvin_engine::pcb::zone::{CornerSmoothing, HatchStyle, IslandRemovalMode, Z
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -109,6 +109,14 @@ const fn non_copper_controls() -> [Control; NON_COPPER_COUNT] {
     controls
 }
 
+static MANAGER_BUTTON: [Button; 1] = [Button { label: "Open Zone Manager", press: open_zone_manager }];
+
+fn open_zone_manager(s: &mut State) {
+    s.palette.form = None;
+    s.ui.palette_open = false;
+    s.run(crate::shell::keymap::Action::ZoneManager);
+}
+
 static COPPER_FORM: [Control; COPPER_COUNT] = copper_controls();
 static NON_COPPER_FORM: [Control; NON_COPPER_COUNT] = non_copper_controls();
 
@@ -125,7 +133,7 @@ pub static COPPER_ZONE_PROPERTIES: Dialog = Dialog {
     key: title_key,
     check: no_check,
     apply: "OK",
-    buttons: &[],
+    buttons: &MANAGER_BUTTON,
     default: None,
     modeless: false,
     selection: true,

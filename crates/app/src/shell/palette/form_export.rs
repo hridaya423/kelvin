@@ -75,6 +75,7 @@ impl Form {
             document: None,
             page: super::form::sheet_of(s).1,
             messages: Vec::new(),
+            pool: Vec::new(),
             filter: 0,
             changed: None,
             cursor: None,

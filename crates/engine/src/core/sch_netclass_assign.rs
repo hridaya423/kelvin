@@ -24,9 +24,9 @@ pub(super) const NETCLASS_ASSIGNMENT: QueryDef = QueryDef {
     description: "Returns the data of KiCad's Assign Netclass dialog. With ids (the selection: wires, buses, labels, junctions, \
                   symbol pins, and sheet pins of one sheet) it returns the net name patterns of the selection and the pattern \
                   that the dialog proposes for them; it refuses a selection with no connection and a selection with a net that \
-                  has no label or power pin. It always returns the netclasses that the project offers (Default first) and the \
-                  nets that match the pattern (the given pattern, else the proposed one) among the nets that a netclass may \
-                  be assigned to. The command netclass.assign makes the assignment.",
+                  has no label or power pin. It always returns the netclasses that the project offers (Default first), \
+                  the nets that a netclass may be assigned to (candidates), and those that match the pattern (the given \
+                  pattern, else the proposed one). The command netclass.assign makes the assignment.",
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The selection of one sheet."),
         ArgDef::new("page", ArgKind::Text, "The page number of the sheet, for a file that several sheets use."),
@@ -76,7 +76,7 @@ fn netclass_assignment(engine: &Engine, args: &Args) -> Result<Value, CommandErr
         named.sort();
         netclasses.extend(named);
     }
-    Ok(json!({ "patterns": patterns, "pattern": proposed, "netclasses": netclasses, "matching": matching }))
+    Ok(json!({ "patterns": patterns, "pattern": proposed, "netclasses": netclasses, "candidates": candidates, "matching": matching }))
 }
 
 fn graph_id(graph: &ConnectionGraph, screen: &crate::sch::screen::Screen, screen_index: usize, node: Node) -> Option<ItemId> {

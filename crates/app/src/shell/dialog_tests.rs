@@ -1384,3 +1384,42 @@ fn the_cleanup_tracks_dialog_starts_with_every_action_on_previews_the_changes_an
     s.run(Action::Undo);
     assert_eq!(tracks(&s), before, "one undo step");
 }
+
+#[test]
+fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it_and_select_the_zone() {
+    let path = Path::new("D:/kelvin/ref/kicad/demos/stickhub/StickHub.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    s.run(Action::ZoneManager);
+    let order = |s: &State| crate::dialogs::pcb::zone_manager::order(s.palette.form.as_ref().unwrap());
+    let priorities = |s: &State| -> Vec<String> {
+        let form = s.palette.form.as_ref().unwrap();
+        order(s).iter().map(|at| match &form.fields[*at].input {
+            Input::Text(edit) => edit.text.clone(),
+            _ => String::new(),
+        }).collect()
+    };
+    assert_eq!(priorities(&s), ["5", "3", "2", "0", "0"], "highest priority first");
+    let rows = order(&s);
+    assert_eq!(s.palette.form.as_ref().unwrap().cursor, Some(rows[0]), "the first row has the focus");
+    crate::dialogs::pcb::zone_manager::select(&mut s, rows[2]);
+    let zone = s.palette.form.as_ref().unwrap().fields[rows[2]].source.as_ref().unwrap().value.clone();
+    assert!(s.selected.iter().any(|id| id.to_string() == zone), "the zone of the row is selected on the canvas");
+    crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Up);
+    assert_eq!(order(&s)[1], rows[2], "Up moves the zone one row higher");
+    assert_eq!(priorities(&s), ["4", "3", "2", "1", "0"], "two zones of one priority are numbered apart when a zone moves");
+    crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Top);
+    assert_eq!(order(&s)[0], rows[2]);
+    crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Bottom);
+    assert_eq!(order(&s)[4], rows[2]);
+    assert_eq!(priorities(&s), ["4", "3", "2", "1", "0"]);
+    let sent = args(&s);
+    assert_eq!(sent["priorities"][&zone].as_u64(), Some(0), "the moved zone is last");
+    (crate::dialogs::pcb::ZONE_MANAGER.buttons[0].press)(&mut s);
+    assert_eq!(s.palette.form.as_ref().and_then(|f| f.dialog).map(|d| d.title), Some("Copper Zone Properties"), "the properties of the chosen zone open after the order is applied");
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    assert!(board.zones.iter().any(|zone| zone.priority == 4), "the order is applied");
+}

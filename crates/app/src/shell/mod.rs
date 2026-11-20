@@ -1549,7 +1549,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         (crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS.buttons[0].press)(s);
     }),
     ("toast-long-title", |s| s.toast("Update or change footprints from the library", "2 items changed.", true)),
-    ("zone-manager", |s| dialog_scene(s, Action::ZoneManager, &[], &[])),
+    ("zone-manager", |s| {
+        dialog_scene(s, Action::ZoneManager, &[], &[]);
+        let rows = s.palette.form.as_ref().map(|form| crate::dialogs::pcb::zone_manager::order(form)).unwrap_or_default();
+        if let Some(&row) = rows.get(2) {
+            crate::dialogs::pcb::zone_manager::select(s, row);
+            crate::dialogs::pcb::zone_manager::move_selected(s, crate::dialogs::pcb::zone_manager::Move::Up);
+        }
+    }),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {

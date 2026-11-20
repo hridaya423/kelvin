@@ -69,6 +69,7 @@ pub struct Form {
     pub messages: Vec<(String, String)>,
     pub filter: usize,
     pub changed: Option<usize>,
+    pub cursor: Option<usize>,
 }
 
 pub struct Export {
@@ -330,6 +331,7 @@ impl Form {
             messages: Vec::new(),
             filter: 0,
             changed: None,
+            cursor: None,
         }
     }
 
@@ -418,7 +420,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, messages: Vec::new(), filter: 0, changed: None })
+        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, messages: Vec::new(), filter: 0, changed: None, cursor: None })
     }
 
     pub fn values(&self) -> Values {
@@ -679,7 +681,7 @@ fn changed(s: &mut State, name: &'static str) {
 }
 
 
-fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Colors) -> El {
+pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Colors) -> El {
     let input = text_input(edit, ty::BODY)
         .key(format!("arg-{}", field.def.name))
         .label(field.label)
@@ -897,12 +899,16 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
         .children(error)
 }
 
-fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
+fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
     let values = form.values();
     let mut fields = col().key("arg-fields").w_full().max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }).px(12.0).py(10.0).gap(8.0);
     let mut section = "";
+    let zones = crate::dialogs::pcb::zone_manager::order(form);
+    if !zones.is_empty() {
+        fields = fields.child(super::form_zone::toolbar(c)).children(zones.iter().map(|&at| super::form_zone::zone_row(s, form, at, c)));
+    }
     for (i, control) in dialog.controls.iter().enumerate() {
-        if !(dialog.shown)(&values, control.def.name) || dialog.controls.iter().any(|other| other.beside.is_some_and(|(_, name)| name == control.def.name)) {
+        if control.zone.is_some() || !(dialog.shown)(&values, control.def.name) || dialog.controls.iter().any(|other| other.beside.is_some_and(|(_, name)| name == control.def.name)) {
             continue;
         }
         if control.section != section {
@@ -979,7 +985,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
     let about = (form.dialog.is_none() && !form.export.as_ref().is_some_and(|export| export.log.is_some())).then(|| el().w_full().px(12.0).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
     let reported = form.export.as_ref().is_some_and(|export| export.log.is_some());
     let fields = match form.dialog {
-        Some(dialog) => dialog_fields(form, dialog, room, c),
+        Some(dialog) => dialog_fields(s, form, dialog, room, c),
         None if reported => col().key("arg-fields"),
         None => {
             let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).filter(|&i| form.export.as_ref().is_none_or(|e| (e.spec.shown)(&Value::Object(form.values()), form.fields[i].def.name))).map(|i| field_view(form, i, c)));

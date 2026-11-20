@@ -16,7 +16,7 @@ mod swap_layers;
 mod teardrops;
 mod unused_pads;
 mod update_pcb;
-mod zone_manager;
+pub mod zone_manager;
 mod zone_properties;
 
 use super::Dialog;

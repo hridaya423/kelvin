@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 eeschema/sch_screen.cpp (SCH_SCREEN::Plot), eeschema/sch_render_settings.cpp,
 // eeschema/schematic_settings.cpp (the settings that plotting reads) and eeschema/sch_plotter.h (SCH_PLOT_OPTS).
 
+use crate::plot::dxf::DxfUnits;
+
 pub(crate) mod eda_text;
 pub(crate) mod field;
 mod items;
@@ -74,6 +76,7 @@ pub struct SchPlotOpts {
     pub output_directory: String,
     pub output_file: String,
     pub variant: String,
+    pub dxf_units: DxfUnits,
 }
 
 impl Default for SchPlotOpts {
@@ -93,6 +96,7 @@ impl Default for SchPlotOpts {
             output_directory: String::new(),
             output_file: String::new(),
             variant: String::new(),
+            dxf_units: DxfUnits::Inch,
         }
     }
 }

@@ -1742,6 +1742,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
+    ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),
     ("symbol-fields-table-filter", crate::fields_table::scenes::filter),
     ("symbol-fields-table-edit", crate::fields_table::scenes::edit),
     ("symbol-fields-table-edited", crate::fields_table::scenes::edited),

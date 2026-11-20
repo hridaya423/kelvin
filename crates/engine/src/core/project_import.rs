@@ -183,7 +183,7 @@ pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path,
     create_new_project(&project_file, false, &Environment::from_process()).map_err(refused)?;
     let cache = cache_nickname(&project_name);
 
-    let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, if format == SchematicFormat::Eagle { &cache } else { "" })).transpose()?;
+    let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, if format == SchematicFormat::Eagle { &cache } else { "" }, WxLog::default())).transpose()?;
     let board = board_input.map(|file| import_board(&file, &project_file, &project_name, &cache)).transpose()?;
 
     let mut log: Vec<String> = Vec::new();

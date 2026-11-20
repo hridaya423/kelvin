@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_symbol_fields_table_base.cpp: the view controls grid (Show, Group by, label), the Add, Rename and Remove Field buttons, and the DNP and BOM items of the menu, as a list that opens its field in place.
 
-use rune::{Cursor, El, Key, ScrollSpec, col, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconButtonVariant, Select, SelectAppearance, TextInput};
+use rune::{Color, Cursor, El, Key, ScrollSpec, col, row, spacer, text};
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconButtonVariant, TextInput};
 
 use super::{Column, FieldsTable, table};
 use crate::shell::chrome::group_label;
@@ -161,24 +161,33 @@ fn include(t: &FieldsTable, c: &Colors) -> El {
     col().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(group_label(c, "Include in the table")).child(line(dnp, "Do not populate (DNP)")).child(line(bom, "Excluded from the BOM"))
 }
 
-fn presets(t: &FieldsTable, c: &Colors, layer: &mut Vec<El>) -> El {
-    let k = &t.kit;
-    let names: Vec<&str> = t.presets.iter().map(|p| p.name.as_str()).collect();
-    let current = t.current_preset();
-    let select = Select::new("fields-preset", &names)
-        .appearance(SelectAppearance::Field)
-        .width(SIDE_W - 2.0 * space::ROW_PAD)
-        .current(current.map(|at| names[at]))
-        .placeholder("Custom view")
-        .label("BOM preset")
-        .open(t.preset_menu)
-        .on_toggle(|s: &mut State| {
-            let t = table(s);
-            t.preset_menu = !t.preset_menu;
+fn preset_row(at: usize, name: &str, on: bool, c: &Colors) -> El {
+    row().key(format!("fields-preset-{at}"))
+        .h(ROW_H)
+        .px(space::ROW_PAD)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
+        .hover(c.hover)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("radio")
+        .checked(on)
+        .label(name.to_owned())
+        .motion(motion::FAST)
+        .child(text(name.to_owned()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }).truncate().grow(1.0).min_w(0.0))
+        .on_press({
+            let name = name.to_owned();
+            move |s: &mut State| s.fields_table_apply_preset(&name)
         })
-        .on_close(|s: &mut State| table(s).preset_menu = false)
-        .on_choose(|s: &mut State, chosen, _| s.fields_table_apply_preset(chosen))
-        .build(k, layer);
+}
+
+fn presets(t: &FieldsTable, c: &Colors) -> El {
+    let k = &t.kit;
+    let current = t.current_preset();
+    let list = t.presets.iter().enumerate().map(|(at, preset)| preset_row(at, &preset.name, current == Some(at), c));
+    let list = col().px(4.0).max_h(ROW_H * 5.0).scroll(ScrollSpec { stick_bottom: false }).children(list);
+    let title = row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text("Preset").font(ty::MICRO).color(c.ink_muted)).child(spacer()).children(current.is_none().then(|| text("Custom view").font(ty::MICRO).color(c.ink_muted)));
     let user = current.and_then(|at| t.presets.get(at)).is_some_and(|p| !p.read_only);
     let actions = match &t.naming {
         None => {
@@ -226,15 +235,15 @@ fn presets(t: &FieldsTable, c: &Colors, layer: &mut Vec<El>) -> El {
         }
     };
     let error = t.preset_error.as_ref().map(|message| text(message.clone()).font(ty::LABEL).color(c.error).wrap().w_full());
-    col().px(space::ROW_PAD).pb(8.0).gap(6.0).child(group_label(c, "Preset")).child(select).child(actions).children(error)
+    col().pb(8.0).gap(6.0).child(title).child(list).child(col().px(space::ROW_PAD).gap(6.0).child(actions).children(error))
 }
 
-pub fn controls(t: &FieldsTable, c: &Colors, layer: &mut Vec<El>) -> El {
+pub fn controls(t: &FieldsTable, c: &Colors) -> El {
     let rows = t.columns.iter().enumerate().map(|(at, column)| field_row(t, at, column, c));
     let titles = row().h(space::ROW_H).px(space::ROW_PAD).gap(8.0).items_center().child(text("Show").font(ty::MICRO).color(c.ink_muted)).child(spacer()).child(text("Group by").font(ty::MICRO).color(c.ink_muted));
     col().w(SIDE_W)
         .border_sides([0.0, 0.5, 0.0, 0.0], c.rule)
-        .child(presets(t, c, layer))
+        .child(presets(t, c))
         .child(group_label(c, "Fields"))
         .child(titles)
         .child(col().grow(1.0).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))

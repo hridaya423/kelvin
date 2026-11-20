@@ -64,6 +64,13 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 20:05, head `Drawing tools: Add Barcode` (`ok/board`; `dev-next` merged, up to date or clean):
+
+- Tests, debug: app 198 passed, 0 failed; `cargo xtask comments` 0 forbidden; the engine was not changed since the 19:25 report (`cargo te` 1,654 passed).
+- Add Barcode: app tool `Kind::Barcode` over the existing `board.add_barcode` (click, form with layer and position filled). Ledger row stays `partial` (generic form, the new barcode is not selected). Registered scene: `draw-barcode-idle`; live scripts `draw_barcode.json` (form) and `draw_barcode_commit.json` (QR code of 40 mm placed, history row, toast): judged, passing.
+- Loop time: app edit to `cargo build --bin kelvin-app` 35 s.
+- Open in drawing tools: the Select Via Size submenu and via size keys in the via tool (the shared size state lives in the route session; needs an engine-level state), the table properties dialog, board characteristics and stackup tables, reference images, import graphics, the footprint editor's drawing, E during a draw, the zone and rule-area cards. Open in the router: as before.
+
 Report, 2026-11-20 19:25, head `Place Vias: the Select Net card` plus the `dev-next` merge (`ok/board`):
 
 - Tests, debug, on the merged head: `cargo te` 1,654 passed, 0 failed, 3 ignored; `cargo ti` and `cargo to` pass (app 198 passed, 0 failed); `cargo xtask comments` 0 forbidden.

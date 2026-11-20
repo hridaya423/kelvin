@@ -99,7 +99,8 @@ pub fn measure(form: &mut Form, engine: &Engine) {
     (draft.native, draft.shapes, draft.texts) = match found {
         Some(imported) => {
             let texts = imported.items.iter().filter(|item| matches!(item, Drawing::Text(_))).count();
-            (Some((imported.bounds.width() as f64, imported.bounds.height() as f64)), imported.items.len() - texts, texts)
+            let micrometres = |nm: i64| (nm as f64 / 1000.0).round() * 1000.0;
+            (Some((micrometres(imported.bounds.width()), micrometres(imported.bounds.height()))), imported.items.len() - texts, texts)
         }
         None => (None, 0, 0),
     };

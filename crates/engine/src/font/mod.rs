@@ -42,12 +42,22 @@ pub fn font_choices(eeschema: bool) -> Vec<String> {
 
 type FontKey = (String, bool, bool);
 
+fn font_cache() -> &'static Mutex<HashMap<FontKey, Font>> {
+    static CACHE: OnceLock<Mutex<HashMap<FontKey, Font>>> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+pub fn add_font_files(embedded_files: &[PathBuf]) {
+    if fontconfig::add_font_files(embedded_files) {
+        font_cache().lock().expect("font cache lock").clear();
+    }
+}
+
 pub fn get_font(name: &str, bold: bool, italic: bool, embedded_files: &[PathBuf]) -> Font {
     if name.is_empty() || name.starts_with(KICAD_FONT_NAME) {
         return Font::Stroke(stroke::StrokeFont::default_font());
     }
-    static CACHE: OnceLock<Mutex<HashMap<FontKey, Font>>> = OnceLock::new();
-    let mut cache = CACHE.get_or_init(Default::default).lock().expect("font cache lock");
+    let mut cache = font_cache().lock().expect("font cache lock");
     cache
         .entry((name.to_string(), bold, italic))
         .or_insert_with(|| match outline::OutlineFont::load(name, bold, italic, embedded_files) {

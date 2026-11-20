@@ -299,7 +299,7 @@ fn the_workbook_text_of_tabs_loads_back_as_the_same_tabs_and_traces() {
     use super::workbook::Workbook;
     use crate::core::Engine;
     let tabs = serde_json::json!([
-        { "command": ".tran 1u 10m", "signals": ["V(/out)", "I(R1)"] },
+        { "command": ".tran 1u 10m", "signals": ["V(/out)", "I(R1)"], "cursors": [0.001, null] },
         { "command": ".ac dec 10 1 1meg", "signals": ["V(/out) (gain)", "V(/out) (phase)"] },
     ]);
     let reply = Engine::empty().query("sim.workbook_text", &serde_json::json!({ "tabs": tabs })).unwrap();
@@ -310,4 +310,6 @@ fn the_workbook_text_of_tabs_loads_back_as_the_same_tabs_and_traces() {
     let names = |index: usize| workbook.tabs[index].plot.as_ref().unwrap().traces.values().map(|trace| trace.display_name()).collect::<Vec<_>>();
     assert_eq!(names(0), ["I(R1)", "V(/out)"]);
     assert_eq!(names(1), ["V(/out) (phase)", "V(/out) (gain)"]);
+    assert!(workbook.tabs[0].plot.as_ref().unwrap().traces.values().all(|trace| trace.cursors.get(&1) == Some(&0.001) && trace.cursors.get(&2).is_none()));
+    assert!(workbook.tabs[1].plot.as_ref().unwrap().traces.values().all(|trace| trace.cursors.is_empty()));
 }

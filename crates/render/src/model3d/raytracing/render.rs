@@ -6,7 +6,7 @@
 // random numbers come from one generator per block, so a picture is the same on each run. The blocks run in rows,
 // not on the Hilbert curve of the C++, because the picture is written when all blocks are done.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use super::color_space::{convert_linear_to_srgb, convert_srgb_to_linear};
@@ -411,7 +411,7 @@ impl TracedPicture {
     }
 }
 
-pub fn render_picture(scene: &RaytraceScene, camera: &TrackBall, settings: &TraceSettings, bg_color_top: Vec4, bg_color_bottom: Vec4, window_size: [u32; 2], threads: usize) -> Option<TracedPicture> {
+pub fn render_picture(scene: &RaytraceScene, camera: &TrackBall, settings: &TraceSettings, bg_color_top: Vec4, bg_color_bottom: Vec4, window_size: [u32; 2], threads: usize, cancel: &AtomicBool) -> Option<TracedPicture> {
     let (real_size, offset) = real_buffer((window_size[0], window_size[1]))?;
     let (real_size, offset) = ([real_size.0, real_size.1], [offset.0, offset.1]);
     let mut lights = scene.lights.clone();
@@ -439,7 +439,7 @@ pub fn render_picture(scene: &RaytraceScene, camera: &TrackBall, settings: &Trac
                 let mut local = Vec::new();
                 loop {
                     let index = next_block.fetch_add(1, Ordering::Relaxed);
-                    if index >= block_count {
+                    if index >= block_count || cancel.load(Ordering::Relaxed) {
                         break;
                     }
                     let block_pos = [(index % blocks_x * RAYPACKET_DIM) as u32, (index / blocks_x * RAYPACKET_DIM) as u32];
@@ -449,6 +449,9 @@ pub fn render_picture(scene: &RaytraceScene, camera: &TrackBall, settings: &Trac
             });
         }
     });
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
     let width = real_size[0] as usize;
     let mut rgba = vec![0u8; width * real_size[1] as usize * 4];
     let mut shader = settings.post_processing.then(|| PostShaderSsao::new(real_size));

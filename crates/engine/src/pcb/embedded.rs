@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::import::common::embedded_files::register_font_files;
+
 use super::lexer::{Lexer, Result, Tok};
 use super::out::{quote, Out};
 use super::parser::Parser;
@@ -37,6 +39,9 @@ impl Parser<'_> {
         self.lx.set_knows_bar(true);
         let result = self.parse_embedded_file_list(files);
         self.lx.set_knows_bar(knew_bar);
+        register_font_files(
+            files.values().filter(|file| file.file_type == EmbeddedFileType::Font).map(|file| (file.name.as_str(), file.compressed_encoded_data.as_str(), file.data_hash.as_str())),
+        );
         result
     }
 

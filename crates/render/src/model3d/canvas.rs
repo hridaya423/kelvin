@@ -24,6 +24,7 @@ struct Targets {
     size: (u32, u32),
     multisampled: wgpu::TextureView,
     depth: wgpu::TextureView,
+    resolved_texture: wgpu::Texture,
     resolved: wgpu::TextureView,
     bind: wgpu::BindGroup,
 }
@@ -121,6 +122,43 @@ impl Canvas3d {
         self.state = GlState::default();
     }
 
+    fn ensure_targets(&mut self, device: &wgpu::Device, size: (u32, u32)) {
+        let size = (size.0.max(1), size.1.max(1));
+        if self.targets.as_ref().is_some_and(|targets| targets.size == size) {
+            return;
+        }
+        let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let resolved_texture = texture(device, "model3d window", size, TARGET_FORMAT, 1, attachment | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
+        let resolved = resolved_texture.create_view(&Default::default());
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("model3d composite"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.placement.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&resolved) },
+            ],
+        });
+        self.targets = Some(Targets {
+            size,
+            multisampled: texture(device, "model3d color", size, TARGET_FORMAT, SAMPLE_COUNT, attachment).create_view(&Default::default()),
+            depth: texture(device, "model3d depth", size, DEPTH_STENCIL_FORMAT, SAMPLE_COUNT, attachment).create_view(&Default::default()),
+            resolved_texture,
+            resolved,
+            bind,
+        });
+    }
+
+    pub fn show_picture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, rgba: &[u8], size: (u32, u32)) {
+        self.ensure_targets(device, size);
+        let targets = self.targets.as_ref().expect("made above");
+        queue.write_texture(
+            targets.resolved_texture.as_image_copy(),
+            rgba,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * 4), rows_per_image: Some(size.1) },
+            wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+        );
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
@@ -133,26 +171,7 @@ impl Canvas3d {
         navigator: &SpheresGizmo,
         size: (u32, u32),
     ) {
-        let size = (size.0.max(1), size.1.max(1));
-        if self.targets.as_ref().is_none_or(|targets| targets.size != size) {
-            let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
-            let resolved = texture(device, "model3d window", size, TARGET_FORMAT, 1, attachment | wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default());
-            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("model3d composite"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: self.placement.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&resolved) },
-                ],
-            });
-            self.targets = Some(Targets {
-                size,
-                multisampled: texture(device, "model3d color", size, TARGET_FORMAT, SAMPLE_COUNT, attachment).create_view(&Default::default()),
-                depth: texture(device, "model3d depth", size, DEPTH_STENCIL_FORMAT, SAMPLE_COUNT, attachment).create_view(&Default::default()),
-                resolved,
-                bind,
-            });
-        }
+        self.ensure_targets(device, size);
         let targets = self.targets.as_ref().expect("made above");
         let frame = redraw(adapter, lists, &mut self.state, camera, Some(navigator));
         self.renderer.prepare(device, queue, &frame);

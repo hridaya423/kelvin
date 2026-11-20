@@ -218,6 +218,7 @@ pub struct State {
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
     pub simulator: Option<Box<crate::simulator::Simulator>>,
     pub assign: Option<Box<crate::footprint_assignment::Assign>>,
+    pub footprint_cache: Option<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
     pub preferences: Option<Box<crate::preferences::Preferences>>,
     pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,
@@ -365,6 +366,7 @@ impl State {
             fields_table: None,
             simulator: None,
             assign: None,
+            footprint_cache: None,
             board_statistics: None,
             preferences: None,
             library_tables: None,
@@ -1710,6 +1712,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
     }),
     ("draw-import-form", |s| tools::import_scene(s, "form")),
+    ("draw-import-dxf", |s| tools::import_scene(s, "dxf")),
+    ("draw-import-error", |s| tools::import_scene(s, "error")),
+    ("draw-import-browse", |s| tools::import_scene(s, "browse")),
+    ("draw-import-position", |s| tools::import_scene(s, "position")),
     ("draw-import", |s| tools::import_scene(s, "started")),
     ("draw-import-commit", |s| tools::import_scene(s, "commit")),
     ("draw-table", |s| tools::draw_scene(s, "table", "started")),
@@ -2010,6 +2016,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::V3dGrid5mm);
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("/grid");
+    }),
+    ("3d-raytraced", |s| turned_3d(s, &[Action::V3dToggleRaytracing])),
+    ("3d-raytraced-top", |s| {
+        s.run(Action::View3d);
+        s.run(Action::V3dToggleRaytracing);
     }),
     ("3d-ortho", |s| {
         s.run(Action::View3d);

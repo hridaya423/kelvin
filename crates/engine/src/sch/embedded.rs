@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::import::common::embedded_files::register_font_files;
 use crate::sexpr::{List, Writer};
 
 use super::read::{R, expect_list, parse_err, string_arg, token};
@@ -82,6 +83,9 @@ pub fn parse_embedded(list: &List<'_>, files: &mut EmbeddedFiles) -> R<()> {
             files.0.insert(file.name.clone(), file);
         }
     }
+    register_font_files(
+        files.0.values().filter(|file| file.kind == EmbeddedFileType::Font).map(|file| (file.name.as_str(), file.compressed_encoded_data.as_str(), file.data_hash.as_str())),
+    );
     Ok(())
 }
 

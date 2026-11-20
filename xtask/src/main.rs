@@ -102,8 +102,11 @@ fn main() -> ExitCode {
 }
 
 fn keep_kicad_cli_out_of_the_user_settings() {
+    let private = env::var("KELVIN_KICAD_CONFIG").expect("KELVIN_KICAD_CONFIG is set in .cargo/config.toml");
+    if env::var_os("KICAD_CACHE_HOME").is_none() {
+        unsafe { env::set_var("KICAD_CACHE_HOME", Path::new(&private).with_file_name("kicad-cache")) };
+    }
     if env::var_os("KICAD_CONFIG_HOME").is_none() {
-        let private = env::var("KELVIN_KICAD_CONFIG").expect("KELVIN_KICAD_CONFIG is set in .cargo/config.toml");
         unsafe { env::set_var("KICAD_CONFIG_HOME", private) };
     }
 }

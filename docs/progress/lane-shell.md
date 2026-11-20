@@ -6,6 +6,14 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 23:50, Zone Manager, Cleanup Graphics and the toast ellipsis
+
+- Round 38 correction: a long toast title ends in an ellipsis and Undo with its keys stays whole, for every toast (`shell/toasts.rs`). Scene `toast-long-title`; the layout test fails without the fix. The report label has no colon.
+- New: Zone Manager (`zone.set_priorities`, dialog with the priority rows, Auto-assign, Refill) and Cleanup Graphics (`board.cleanup_graphics`, dialog with Preview). Both are partial in `docs/parity/11-dialogs.md` with the open items listed.
+- Gates at this head: `cargo te` 1,673 pass; `cargo ti` and `cargo to` pass; app tests 214 pass; `cargo xtask comments` 0 forbidden.
+- Snapshots judged: `D:/kelvin/snaps/toast1/`, `zm1/`, `zm2/`.
+- Next: Cleanup Tracks and Vias, then the Edit Text, Delete Items and Track/Via remainders.
+
 ### 2026-11-20 22:40, Update and Change Footprints
 
 - New engine command `board.exchange_footprints` and two dialogs (Update Footprints from Library, Change Footprints) with the scope, the eight options, Check all and Uncheck all, and the report. The netlist updater keeps its behaviour through `ExchangeFlags::ALL`.

@@ -131,7 +131,7 @@ fn dashed(points: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
     pieces
 }
 
-fn legend(c: &Colors, run: &Run, look: Look, top: f32, right: f32) -> El {
+fn legend(c: &Colors, run: &Run, top: f32, right: f32) -> El {
     let width = run.traces.iter().map(|t| t.signal.chars().count()).max().unwrap_or(0) as f32 * 7.0 + 44.0;
     let rows = run.traces.iter().enumerate().map(|(index, trace)| {
         let swatch = el().w(16.0).h(3.0).radius(1.5).fill(trace_color(index));
@@ -200,6 +200,6 @@ pub fn plot(c: &Colors, run: &Run, look: Look, w: f32, h: f32) -> El {
         }
     }
     let well = look.dark.then(|| el().pin(Some(x0), Some(y0), Some(w - x1), Some(h - y1)).fill(oklch(0.12, 0.0, 0.0)));
-    let key = look.legend.then(|| legend(c, run, look, y0 + 8.0, RIGHT + 8.0));
+    let key = look.legend.then(|| legend(c, run, y0 + 8.0, RIGHT + 8.0));
     el().w(w).h(h).children(well).child(canvas(shape).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))).children(labels).children(key)
 }

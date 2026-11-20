@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobExportStep for the OpenCASCADE formats) and pcbnew/exporters/step/exporter_step.cpp (Export).
 
+pub mod brep;
 pub mod collect;
 pub mod colors;
 pub mod component;
@@ -67,7 +68,7 @@ pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
     let origin = collect::origin_for(&board, job);
     let file_name = out_path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let stem = out_path.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let bytes = match write_format(job.format, &built.bodies, origin, &mesh_formats::OutputName { file_name: &file_name, stem: &stem }) {
+    let bytes = match write_format(job.format, &built.bodies, &built.pad_points, origin, &mesh_formats::OutputName { file_name: &file_name, stem: &stem }) {
         Ok(bytes) => bytes,
         Err(message) => {
             reporter.report(format!("{message}\n"), Severity::Error);
@@ -83,12 +84,14 @@ pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
 
 const GENERATOR: &str = "KiCad 10.0.8-kelvin";
 
-fn write_format(format: Export3dFormat, bodies: &[model::Body], origin: crate::geom::V2, name: &mesh_formats::OutputName<'_>) -> Result<Vec<u8>, String> {
+fn write_format(format: Export3dFormat, bodies: &[model::Body], pad_points: &[model::PadPoint], origin: crate::geom::V2, name: &mesh_formats::OutputName<'_>) -> Result<Vec<u8>, String> {
     match format {
         Export3dFormat::Stl => Ok(mesh_formats::write_stl(bodies, origin)),
         Export3dFormat::Ply => Ok(mesh_formats::write_ply(bodies, origin, name, GENERATOR)),
         Export3dFormat::Glb => Ok(mesh_formats::write_glb(bodies, origin, name, GENERATOR)),
         Export3dFormat::Step => Ok(step_writer::write_step(bodies, origin, &step_writer::StepNames { file_name: name.file_name, product_name: name.stem }, GENERATOR)),
+        Export3dFormat::Brep => Ok(brep::write_brep(bodies, origin)),
+        Export3dFormat::Xao => Ok(brep::write_xao(bodies, pad_points, origin, name.stem)),
         Export3dFormat::U3d => Ok(u3d::write_u3d(bodies, origin).bytes),
         Export3dFormat::Pdf => Ok(pdf3d::write_pdf(bodies, origin, name.file_name)),
         Export3dFormat::Stpz => Ok(step_writer::gzip(&step_writer::write_step(bodies, origin, &step_writer::StepNames { file_name: name.file_name, product_name: name.stem }, GENERATOR))),

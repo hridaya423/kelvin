@@ -12,14 +12,16 @@ use crate::pcb::model3d::cache::ModelCache;
 use crate::pcb::model3d::s3d_model::S3dModel;
 
 use super::mesh::{Point, Triangle};
-use super::model::{Body, Material, Part};
+use std::rc::Rc;
+
+use super::model::{Body, Instance, Material, Part};
 use super::zplace::ZPlacement;
 
 const BOARD_OFFSET: f64 = 0.05;
 
 const SUBSTITUTE_EXTENSIONS: &[&str] = &["stp", "step", "STP", "STEP", "Stp", "Step", "stpz", "stpZ", "STPZ", "step.gz", "stp.gz", "iges", "IGES", "igs", "IGS"];
 
-type Affine = [[f64; 4]; 3];
+pub type Affine = [[f64; 4]; 3];
 
 fn compose(a: &Affine, b: &Affine) -> Affine {
     let mut out = [[0.0; 4]; 3];
@@ -123,7 +125,7 @@ fn single_sided(triangles: Vec<Triangle>) -> Vec<Triangle> {
     kept
 }
 
-fn parts_of(model: &S3dModel, matrix: &Affine, scale: [f64; 3]) -> Vec<Part> {
+fn local_parts(model: &S3dModel, scale: [f64; 3]) -> Vec<Part> {
     let mut parts: Vec<Part> = Vec::new();
     for mesh in &model.meshes {
         let diffuse = model.materials.get(mesh.material_idx as usize).map_or(([0.6; 3], 0.0), |material| (material.diffuse, material.transparency));
@@ -131,8 +133,7 @@ fn parts_of(model: &S3dModel, matrix: &Affine, scale: [f64; 3]) -> Vec<Part> {
         let material = Material { name: "component", color: [linear[0], linear[1], linear[2], 1.0 - diffuse.1], metallic: 0.0, roughness: 0.0 };
         let corner = |index: u32| {
             let position = mesh.positions[index as usize];
-            let scaled = [f64::from(position[0]) * scale[0], f64::from(position[1]) * scale[1], f64::from(position[2]) * scale[2]];
-            apply(matrix, scaled)
+            [f64::from(position[0]) * scale[0], f64::from(position[1]) * scale[1], f64::from(position[2]) * scale[2]]
         };
         let triangles = single_sided(mesh.face_idx.chunks_exact(3).map(|face| [corner(face[0]), corner(face[1]), corner(face[2])]).collect());
         if triangles.is_empty() {
@@ -141,6 +142,10 @@ fn parts_of(model: &S3dModel, matrix: &Affine, scale: [f64; 3]) -> Vec<Part> {
         parts.push(Part { material, triangles });
     }
     parts
+}
+
+fn placed(parts: &[Part], matrix: &Affine) -> Vec<Part> {
+    parts.iter().map(|part| Part { material: part.material, triangles: part.triangles.iter().map(|triangle| triangle.map(|corner| apply(matrix, corner))).collect() }).collect()
 }
 
 pub struct ComponentSettings<'a> {
@@ -198,11 +203,16 @@ pub fn add_components(settings: &ComponentSettings<'_>, cache: &mut ModelCache, 
         };
         let rotation_radians = model.rotation.map(f64::to_radians);
         let matrix = model_location(&settings.z, footprint.layer == B_CU, position, footprint.orient.as_radians(), model.offset, rotation_radians);
-        let parts = parts_of(loaded, &matrix, scale);
+        let key = format!("{}_{}_{}_{}", file.to_string_lossy(), scale[0], scale[1], scale[2]);
+        let local = match bodies.iter().find_map(|body| body.instance.as_ref().filter(|instance| instance.key == key)) {
+            Some(instance) => Rc::clone(&instance.parts),
+            None => Rc::new(local_parts(loaded, scale)),
+        };
+        let parts = placed(&local, &matrix);
         if parts.is_empty() {
             continue;
         }
         let name = if reference.is_empty() { base_name(&model.filename).to_string() } else { reference.clone() };
-        bodies.push(Body { name, label: "Component", material: parts[0].material, solids: Vec::new(), parts });
+        bodies.push(Body { name, product: base_name(&model.filename).to_string(), label: "Component", material: parts[0].material, solids: Vec::new(), parts, instance: Some(Instance { key, matrix, parts: local }) });
     }
 }

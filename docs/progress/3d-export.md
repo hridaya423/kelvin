@@ -44,3 +44,26 @@ Gate `model3d-compare <format>` (release `xtask`, boards with the models strippe
 The triangle counts differ (OpenCASCADE meshes a cylinder wall with a 0.14 mm deflection; Kelvin keeps the polygon approximation), the measures agree.
 
 Not done: component models, the options, STEP and the other formats.
+
+### 2026-11-20 06:45: components, options, fuse, STEP, STPZ, U3D, 3D PDF
+
+Code: `pcb/export/step/component.rs` (`AddComponent`, `getModelLocation`, DNP, unspecified, board-only, component filter, `--subst-models`), `step_writer.rs` (AP214 assembly: one product per body, prisms as planar B-rep faces with shared edges, `OPEN_SHELL` for flat bodies and for model meshes, colours as `STYLED_ITEM`, STPZ as gzip), `prism.rs` (the planar faces of a prism, shared by the STEP writer and later the BREP writer), `u3d.rs` and `u3d_stream.rs` (port of `pcbnew/exporters/u3d/`: the bit-stream writer with its arithmetic coder, the context manager, the data blocks, the mesh per colour and group per body), `pdf3d.rs` (WritePDF: U3D stream, four views, A3 page). The PDF plotter (`plot/pdf_document.rs`) got `export_3d_mode` and `plot_3d_model` (the three branches that `m_3dExportMode` adds, and `Plot3DModel`).
+
+Gate: the readers are in `xtask/src/model3d_export.rs` (GLB, STL, PLY, STEP through the engine's STEP loader) and `xtask/src/u3d_read.rs` (a U3D decoder written for the gate: block parser and a range decoder; it reads KiCad's U3D files, which is the check that the decoder and, through Kelvin's files, the port agree with the ECMA-363 stream). The 3D PDF reader inflates the `/Subtype /U3D` stream and calls the same decoder.
+
+| case | boards equal | note |
+| --- | --- | --- |
+| step, stpz | 10 of 10 | body names (product names), colours, bbox, area, volume |
+| step-layers | 10 of 10 | all copper, silkscreen and mask bodies |
+| step-models-board | 3 of 3 | boards with models, `--board-only` |
+| u3d, 3dpdf | 10 of 10 | per body (group) name, colour, bbox, area, volume |
+| u3d-layers | 10 of 10 | |
+| u3d-models, 3dpdf-models | 2 of 3 | `kit-dev-coldfire-xilinx_5213`: C212 and C215 differ in volume (model meshes that are open shells; also the case in `glb-models`) |
+| step-models | see below | |
+
+Differences kept on purpose:
+
+- KiCad writes no style for a white colour. Kelvin follows (a body whose colour is exactly white gets no `STYLED_ITEM`).
+- The STEP product names inside a model file (KiCad keeps the product tree of the model: for example `CQ assembly` and the sanitised name of the part) are not reproduced: Kelvin's loader flattens a model to meshes. The gate compares the names of the board bodies, the root product and the footprint products, and requires that every name Kelvin writes exists in KiCad's file.
+- Kelvin writes the model meshes as open shells of triangles; the STEP of a board with models is therefore several times larger than KiCad's.
+- The U3D mesh of a body has shared vertices across its faces, OpenCASCADE writes the vertices per face. Counts of triangles differ; the measures agree.

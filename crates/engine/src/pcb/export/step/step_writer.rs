@@ -2,9 +2,10 @@
 
 use std::collections::HashMap;
 
+use super::component::Affine;
 use super::mesh::{Point, Triangle};
 use super::model::{Body, Material, Solid};
-use super::prism::prism_faces;
+use super::prism::{prism_faces, triangle_specs};
 use crate::geom::V2;
 use crate::pcb::export::DateTime;
 
@@ -133,22 +134,7 @@ fn solid_faces(topology: &mut Topology<'_>, solid: &Solid, origin: V2) -> (Vec<u
 }
 
 fn triangle_faces(topology: &mut Topology<'_>, triangles: &[Triangle]) -> Vec<usize> {
-    let mut faces = Vec::new();
-    for triangle in triangles {
-        let [a, b, c] = *triangle;
-        let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-        let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-        let length = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
-        if length < 1e-9 || key(a) == key(b) || key(b) == key(c) || key(a) == key(c) {
-            continue;
-        }
-        let normal = [cross[0] / length, cross[1] / length, cross[2] / length];
-        let edge_length = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt();
-        let reference = [u[0] / edge_length, u[1] / edge_length, u[2] / edge_length];
-        faces.push(topology.face(&[vec![a, b, c]], normal, reference));
-    }
-    faces
+    triangle_specs(triangles).iter().map(|spec| topology.face(&spec.loops, spec.normal, spec.reference)).collect()
 }
 
 fn style(writer: &mut Writer, material: Material, item: usize) -> usize {
@@ -179,6 +165,7 @@ pub fn write_step(bodies: &[Body], origin: V2, names: &StepNames<'_>, generator:
     let x_axis = writer.add("DIRECTION('',(1.,0.,0.))");
     let identity = writer.add(&format!("AXIS2_PLACEMENT_3D('',#{origin_point},#{z_axis},#{x_axis})"));
 
+    #[derive(Clone, Copy)]
     struct Product {
         definition: usize,
         representation: usize,
@@ -196,13 +183,12 @@ pub fn write_step(bodies: &[Body], origin: V2, names: &StepNames<'_>, generator:
         Product { definition, representation }
     };
 
-    let mut children: Vec<(String, Product, Vec<usize>)> = Vec::new();
-    for body in bodies {
+    let build = |writer: &mut Writer, body: &Body| -> Option<Product> {
         let mut items = Vec::new();
         let mut styled = Vec::new();
         let mut surface = false;
         {
-            let mut topology = Topology::new(&mut writer);
+            let mut topology = Topology::new(writer);
             let mut shells: Vec<(Vec<usize>, bool, Material)> = Vec::new();
             for solid in &body.solids {
                 let (faces, flat) = solid_faces(&mut topology, solid, origin);
@@ -210,7 +196,8 @@ pub fn write_step(bodies: &[Body], origin: V2, names: &StepNames<'_>, generator:
                     shells.push((faces, flat, body.material));
                 }
             }
-            for part in &body.parts {
+            let parts = body.instance.as_ref().map_or(&body.parts, |instance| &*instance.parts);
+            for part in parts {
                 let faces = triangle_faces(&mut topology, &part.triangles);
                 if !faces.is_empty() {
                     shells.push((faces, true, part.material));
@@ -220,10 +207,10 @@ pub fn write_step(bodies: &[Body], origin: V2, names: &StepNames<'_>, generator:
                 let list = faces.iter().map(|face| format!("#{face}")).collect::<Vec<_>>().join(",");
                 let item = if open {
                     let shell = topology.writer.add(&format!("OPEN_SHELL('',({list}))"));
-                    topology.writer.add(&format!("SHELL_BASED_SURFACE_MODEL('{}',(#{shell}))", quote(&body.name)))
+                    topology.writer.add(&format!("SHELL_BASED_SURFACE_MODEL('{}',(#{shell}))", quote(&body.product)))
                 } else {
                     let shell = topology.writer.add(&format!("CLOSED_SHELL('',({list}))"));
-                    topology.writer.add(&format!("MANIFOLD_SOLID_BREP('{}',#{shell})", quote(&body.name)))
+                    topology.writer.add(&format!("MANIFOLD_SOLID_BREP('{}',#{shell})", quote(&body.product)))
                 };
                 items.push(item);
                 surface |= open;
@@ -231,20 +218,46 @@ pub fn write_step(bodies: &[Body], origin: V2, names: &StepNames<'_>, generator:
             }
         }
         if items.is_empty() {
-            continue;
+            return None;
         }
-        let made = product(&mut writer, &body.name, items.clone(), surface);
-        let styles: Vec<usize> = styled.into_iter().filter(|(_, material)| material.color[..3].iter().any(|channel| *channel < 0.99999)).map(|(item, material)| style(&mut writer, material, item)).collect();
+        let made = product(writer, &body.product, items, surface);
+        let styles: Vec<usize> = styled.into_iter().filter(|(_, material)| material.color[..3].iter().any(|channel| *channel < 0.99999)).map(|(item, material)| style(writer, material, item)).collect();
         if !styles.is_empty() {
             writer.add(&format!("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',({}),#{context})", styles.iter().map(|s| format!("#{s}")).collect::<Vec<_>>().join(",")));
         }
-        children.push((body.name.clone(), made, items));
+        Some(made)
+    };
+
+    let mut shared: HashMap<&str, Product> = HashMap::new();
+    let mut children: Vec<(&str, Product, Option<Affine>)> = Vec::new();
+    for body in bodies {
+        let key = body.instance.as_ref().map(|instance| instance.key.as_str());
+        let made = match key.and_then(|key| shared.get(key)) {
+            Some(made) => *made,
+            None => {
+                let Some(made) = build(&mut writer, body) else { continue };
+                if let Some(key) = key {
+                    shared.insert(key, made);
+                }
+                made
+            }
+        };
+        children.push((body.name.as_str(), made, body.instance.as_ref().map(|instance| instance.matrix)));
     }
     let root = product(&mut writer, &format!("{} 1", names.product_name), Vec::new(), false);
-    for (index, (name, child, _)) in children.iter().enumerate() {
+    for (index, (name, child, matrix)) in children.iter().enumerate() {
         let usage = writer.add(&format!("NEXT_ASSEMBLY_USAGE_OCCURRENCE('{0}','{1}','{1}',#{2},#{3},$)", index + 1, quote(name), root.definition, child.definition));
         let shape = writer.add(&format!("PRODUCT_DEFINITION_SHAPE('','',#{usage})"));
-        let transformation = writer.add(&format!("ITEM_DEFINED_TRANSFORMATION('','',#{identity},#{identity})"));
+        let placement = match matrix {
+            None => identity,
+            Some(m) => {
+                let location = writer.add(&format!("CARTESIAN_POINT('',({},{},{}))", number(m[0][3]), number(m[1][3]), number(m[2][3])));
+                let z = writer.add(&format!("DIRECTION('',({},{},{}))", number(m[0][2]), number(m[1][2]), number(m[2][2])));
+                let x = writer.add(&format!("DIRECTION('',({},{},{}))", number(m[0][0]), number(m[1][0]), number(m[2][0])));
+                writer.add(&format!("AXIS2_PLACEMENT_3D('',#{location},#{z},#{x})"))
+            }
+        };
+        let transformation = writer.add(&format!("ITEM_DEFINED_TRANSFORMATION('','',#{identity},#{placement})"));
         let relation = writer.add(&format!("(REPRESENTATION_RELATIONSHIP('','',#{},#{})REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{transformation})SHAPE_REPRESENTATION_RELATIONSHIP())", child.representation, root.representation));
         writer.add(&format!("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{relation},#{shape})"));
     }

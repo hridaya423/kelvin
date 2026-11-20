@@ -43,6 +43,7 @@ fn unported(what: &str) -> ExportError {
 
 pub struct Built {
     pub bodies: Vec<Body>,
+    pub pad_points: Vec<super::model::PadPoint>,
     pub warnings: Vec<String>,
 }
 
@@ -119,7 +120,7 @@ pub fn build_board_3d_shapes(board: &Board, connectivity: &ConnectivityData, par
     let mut collector_model = collector.model;
     let bodies = collector_model.create_pcb(&outlines, params.export_board_body, components);
     warnings.extend(collector_model.warnings);
-    Ok(Built { bodies, warnings })
+    Ok(Built { bodies, pad_points: collector_model.pad_points, warnings })
 }
 
 impl Collector<'_> {
@@ -262,7 +263,7 @@ impl Collector<'_> {
             pad.transform_shape_to_polygon(&mut polygons, layer, 0, max_error, ErrorLoc::Inside, max_error);
             layer_polygons.push((layer, polygons));
         }
-        self.model.add_pad_shape(pad, &layer_polygons, net);
+        self.model.add_pad_shape(pad, footprint.reference(), &layer_polygons, net);
         if self.params.export_soldermask {
             for layer in pad.padstack.layer_set.seq() {
                 if layer != F_MASK && layer != B_MASK {

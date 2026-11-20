@@ -41,7 +41,11 @@ pub(crate) const FORMATS: &[(&str, &str, &str, &[&str])] = &[
     ("3dpdf-models", "3dpdf", "pdf", &[]),
     ("u3d-layers", "u3d", "u3d", BOARD_LAYERS),
     ("brep", "brep", "brep", &[]),
+    ("brep-layers", "brep", "brep", BOARD_LAYERS),
+    ("brep-models", "brep", "brep", &[]),
     ("xao", "xao", "xao", &[]),
+    ("xao-pads", "xao", "xao", &["--include-pads"]),
+    ("xao-layers", "xao", "xao", BOARD_LAYERS),
     ("u3d", "u3d", "u3d", &[]),
     ("3dpdf", "3dpdf", "pdf", &[]),
 ];
@@ -395,7 +399,8 @@ fn inflate_gzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
 
 fn step_products(text: &str) -> Vec<String> {
     let mut names = Vec::new();
-    for part in text.split("PRODUCT('").skip(1) {
+    for part in text.split("PRODUCT(").skip(1) {
+        let Some(part) = part.trim_start().strip_prefix('\'') else { continue };
         let mut name = String::new();
         let mut chars = part.chars().peekable();
         while let Some(c) = chars.next() {
@@ -408,7 +413,7 @@ fn step_products(text: &str) -> Vec<String> {
             }
             name.push(c);
         }
-        names.push(name);
+        names.push(name.replace(['\r', '\n'], ""));
     }
     names
 }
@@ -438,6 +443,16 @@ fn read_step(bytes: &[u8], scratch: &Path) -> Result<Vec<Piece>, String> {
     let model = scene.get_model().ok_or("the STEP file has no meshes")?;
     let mut triangles = Vec::new();
     for mesh in &model.meshes {
+        if env::var_os("KELVIN_GATE_DEBUG").is_some() {
+            let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for position in &mesh.positions {
+                for axis in 0..3 {
+                    low[axis] = low[axis].min(position[axis]);
+                    high[axis] = high[axis].max(position[axis]);
+                }
+            }
+            eprintln!("mesh {} positions, {} faces, {low:?} {high:?}", mesh.positions.len(), mesh.face_idx.len() / 3);
+        }
         for face in mesh.face_idx.chunks_exact(3) {
             let point = |i: u32| mesh.positions[i as usize].map(f64::from);
             triangles.push([point(face[0]), point(face[1]), point(face[2])]);
@@ -548,6 +563,63 @@ fn compare_pieces(format: &str, expected: &[Piece], actual: &[Piece]) -> Vec<Str
     differences
 }
 
+fn brep_source(format: &str, path: &Path) -> Result<String, String> {
+    let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if format == "xao" { crate::brep_read::brep_in_xao(&text).map(str::to_string) } else { Ok(text) }
+}
+
+fn brep_differences(format: &str, expected_path: &Path, actual_path: &Path, reference: &Path) -> Result<(Vec<String>, String), String> {
+    let kicad = crate::brep_read::read_brep(&brep_source(format, expected_path)?)?;
+    let kelvin = crate::brep_read::read_brep(&brep_source(format, actual_path)?)?;
+    let mut differences = Vec::new();
+    let with_models = reference.to_string_lossy().contains("-models");
+    if !with_models && kicad.solids.len() != kelvin.solids.len() {
+        differences.push(format!("{} solids and shells in KiCad and {} in Kelvin", kicad.solids.len(), kelvin.solids.len()));
+    } else if !with_models && kicad.solids.iter().all(|solid| solid.area.is_some()) {
+        let sorted = |solids: &[crate::brep_read::BrepSolid]| {
+            let mut boxes: Vec<(Point, Point)> = solids.iter().map(|solid| (solid.min, solid.max)).collect();
+            boxes.sort_by(|a, b| f64_triplet_order(&a.0, &b.0).then(f64_triplet_order(&a.1, &b.1)));
+            boxes
+        };
+        for (index, (a, b)) in sorted(&kicad.solids).iter().zip(sorted(&kelvin.solids).iter()).enumerate() {
+            for axis in 0..3 {
+                if (a.0[axis] - b.0[axis]).abs() > BBOX_TOLERANCE_MM || (a.1[axis] - b.1[axis]).abs() > BBOX_TOLERANCE_MM {
+                    differences.push(format!("solid {index}: bbox {} is {:.3}..{:.3} in KiCad and {:.3}..{:.3} in Kelvin", ["x", "y", "z"][axis], a.0[axis], a.1[axis], b.0[axis], b.1[axis]));
+                }
+            }
+        }
+    }
+    if env::var_os("KELVIN_GATE_DEBUG").is_some() {
+        for (label, brep) in [("KiCad", &kicad), ("Kelvin", &kelvin)] {
+            for solid in &brep.solids {
+                eprintln!("{label}: closed {} area {:?} volume {:?} {:?} {:?}", solid.closed, solid.area, solid.volume, solid.min, solid.max);
+            }
+        }
+    }
+    let pieces = read_step(&fs::read(reference).map_err(|error| format!("{}: {error}", reference.display()))?, &reference.with_extension("scratch.step"))?;
+    let expected = stats(&pieces.iter().flat_map(|piece| piece.triangles.iter().copied()).collect::<Vec<_>>());
+    let (mut min, mut max) = ([f64::MAX; 3], [f64::MIN; 3]);
+    for solid in &kelvin.solids {
+        for axis in 0..3 {
+            min[axis] = min[axis].min(solid.min[axis]);
+            max[axis] = max[axis].max(solid.max[axis]);
+        }
+    }
+    let area = kelvin.solids.iter().map(|solid| solid.area).sum::<Option<f64>>().ok_or("Kelvin's BREP has a face that is not planar")?;
+    let volume = if with_models { expected.volume } else { kelvin.solids.iter().filter(|solid| solid.closed).map(|solid| solid.volume).sum::<Option<f64>>().ok_or("Kelvin's BREP has a solid without a volume")? };
+    let actual = Stats { min, max, area, volume, triangles: 0 };
+    compare_stats("total (KiCad STEP of the same options)", &expected, &actual, &mut differences, false);
+    if format == "xao" {
+        let groups = |path: &Path| fs::read_to_string(path).map(|text| crate::brep_read::xao_groups(&text)).map_err(|error| error.to_string());
+        let (a, b) = (groups(expected_path)?, groups(actual_path)?);
+        if a != b {
+            differences.push(format!("groups {a:?} in KiCad and {b:?} in Kelvin"));
+        }
+    }
+    let summary = format!("{} solids, KiCad STEP area {:.1} volume {:.1}, Kelvin BREP area {:.1} volume {:.1}", kelvin.solids.len(), expected.area, expected.volume, actual.area, actual.volume);
+    Ok((differences, summary))
+}
+
 pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
     let Some(&(_, format, extension, options)) = FORMATS.iter().find(|(name, _, _, _)| *name == case) else {
         return ExitCode::FAILURE;
@@ -583,6 +655,27 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
             .collect();
         let outcome = kelvin_cli::cli::execute(&argv);
         let seconds = started.elapsed().as_secs_f64();
+        if matches!(format, "brep" | "xao") {
+            let reference = work.join(format!("kicad-{case}-ref.step"));
+            if !reference.exists() {
+                let mut command = Command::new(&cli);
+                command.args(["pcb", "export", "step"]).args(options).arg("-o").arg(&reference).arg(&copy);
+                let code = run_with_timeout(&mut command);
+                println!("{stem}: kicad-cli step reference exit {code:?}");
+            }
+            let (differences, summary) = brep_differences(format, &expected_path, &actual_path, &reference).unwrap_or_else(|error| (vec![format!("{error} (Kelvin exit {}: {}{})", outcome.code, outcome.stdout, outcome.stderr)], String::new()));
+            if differences.is_empty() {
+                equal += 1;
+                println!("{stem}: equal ({summary}, Kelvin {seconds:.1} s)");
+            } else {
+                println!("{stem}: {} differences ({summary}, Kelvin {seconds:.1} s)", differences.len());
+                for difference in differences.iter().take(25) {
+                    println!("  {difference}");
+                }
+                failed.push(stem);
+            }
+            continue;
+        }
         let (expected, actual) = (read_pieces(format, &expected_path), read_pieces(format, &actual_path));
         let (expected, actual) = match (expected, actual) {
             (Ok(expected), Ok(actual)) => (expected, actual),

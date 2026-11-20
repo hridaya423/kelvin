@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/exporters/step/step_pcb_model.cpp (AddPolygonShapes, AddPadShape, AddHole, AddBarrel, MakeShapes, MakeShapeAsThickSegment, CreatePCB).
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
 use crate::geom::shape::ErrorLoc;
@@ -35,12 +36,27 @@ pub struct Part {
     pub triangles: Vec<super::mesh::Triangle>,
 }
 
+pub struct PadPoint {
+    pub name: String,
+    pub position: V2,
+    pub z: f64,
+    pub test_z: f64,
+}
+
+pub struct Instance {
+    pub key: String,
+    pub matrix: super::component::Affine,
+    pub parts: Rc<Vec<Part>>,
+}
+
 pub struct Body {
     pub name: String,
+    pub product: String,
     pub label: &'static str,
     pub material: Material,
     pub solids: Vec<Solid>,
     pub parts: Vec<Part>,
+    pub instance: Option<Instance>,
 }
 
 pub struct StepModel {
@@ -52,6 +68,7 @@ pub struct StepModel {
     pub copper_color: [f32; 3],
     pub pad_color: [f32; 3],
     pub warnings: Vec<String>,
+    pub pad_points: Vec<PadPoint>,
     pub fuse_shapes: bool,
     board_outlines: Vec<Solid>,
     board_cutouts: ShapePolySet,
@@ -76,6 +93,7 @@ impl StepModel {
             copper_color,
             pad_color,
             warnings: Vec::new(),
+            pad_points: Vec::new(),
             fuse_shapes: false,
             board_outlines: Vec::new(),
             board_cutouts: ShapePolySet::new(),
@@ -131,8 +149,9 @@ impl StepModel {
         }
     }
 
-    pub fn add_pad_shape(&mut self, pad: &Pad, layer_polygons: &[(PcbLayerId, ShapePolySet)], net: &str) {
+    pub fn add_pad_shape(&mut self, pad: &Pad, reference: &str, layer_polygons: &[(PcbLayerId, ShapePolySet)], net: &str) {
         let mut pad_shapes = Vec::new();
+        let mut test_z: Option<f64> = None;
         for (layer, polygons) in layer_polygons {
             let (z, mut thickness) = self.z().layer(*layer);
             if self.extra_pad_thickness {
@@ -143,6 +162,15 @@ impl StepModel {
                 }
             }
             Self::make_shapes(&mut pad_shapes, polygons, thickness, z);
+            if self.extra_pad_thickness && !polygons.is_empty() {
+                let top = z + thickness;
+                let test_z = *test_z.get_or_insert(top);
+                if *layer == F_CU || *layer == B_CU {
+                    let side = if *layer == F_CU { 'F' } else { 'B' };
+                    let short_net = net.rsplit('/').next().unwrap_or(net);
+                    self.pad_points.push(PadPoint { name: format!("Pad_{side}_{reference}_{}_{short_net}", pad.number), position: pad.pos, z: top, test_z });
+                }
+            }
         }
         if pad.attribute == PadAttrib::Pth && pad.is_on_layer(F_CU) && pad.is_on_layer(B_CU) {
             let (front_position, mut front_thickness) = self.z().layer(F_CU);
@@ -203,7 +231,7 @@ impl StepModel {
             if solids.is_empty() {
                 return;
             }
-            bodies.push(Body { name: format!("{pcb_name}_{shape_name}"), label, material, solids, parts: Vec::new() });
+            bodies.push(Body { name: format!("{pcb_name}_{shape_name}"), product: format!("{pcb_name}_{shape_name}"), label, material, solids, parts: Vec::new(), instance: None });
         };
         let flatten = |map: &BTreeMap<String, Vec<Solid>>| map.values().flatten().cloned().collect::<Vec<Solid>>();
         if self.fuse_shapes {
@@ -228,7 +256,7 @@ impl StepModel {
             let count = self.board_outlines.len();
             for (index, solid) in self.board_outlines.iter().enumerate() {
                 let suffix = if count > 1 { format!("_{}", index + 1) } else { String::new() };
-                bodies.push(Body { name: format!("{}_PCB{suffix}", self.pcb_name), label: "Body", material: materials.board, solids: vec![solid.clone()], parts: Vec::new() });
+                bodies.push(Body { name: format!("{}_PCB{suffix}", self.pcb_name), product: format!("{}_PCB{suffix}", self.pcb_name), label: "Body", material: materials.board, solids: vec![solid.clone()], parts: Vec::new(), instance: None });
             }
         }
         bodies

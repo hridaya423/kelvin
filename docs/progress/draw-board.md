@@ -191,3 +191,14 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 ## Registered scenes for Add Barcode (2026-11-20)
 
 - `draw-barcode-idle` (the base for the two live scripts).
+
+## Add Board Characteristics and Add Stackup Table (2026-11-20)
+
+- Port: `DRAWING_TOOL::DrawBoardCharacteristics` and `DrawStackupTable` with `PCB_TABLE::Autosize`. Engine: `core/pcb_table_board.rs` builds both tables (`board.add_board_characteristics`, `board.add_stackup_table`): header cell of four columns, data cells with the board statistics (`compute_board_statistics`) or the stackup layers, column widths and row heights from the text extents plus the margins. `Engine::board_table_preview` gives the same table without a commit. Test: `board_tables_are_sized_to_their_text_and_start_at_the_point`.
+- App: `Kind::Characteristics` and `Kind::StackupTable` (actions `DrawCharacteristics`, `DrawStackupTable`, Place menu, no key in KiCad). The tool shows the cell rectangles of the table at the cursor; one click places the table with its top-left corner there and the tool ends. Units follow the app (mm or mils).
+- Judged: `draw-characteristics`, `draw-stackup` (preview rectangles at the cursor), `characteristics-commit` and `stackup-commit` (live scripts `draw_characteristics_commit.json` and `draw_stackup_commit.json` on the idle scenes: the placed table with its text, history row, toast).
+- Faults left: the preview shows rectangles without the text; the new table is not selected after placing; the unit "inch" is not mapped from the app.
+
+## Registered scenes for Characteristics and Stackup (2026-11-20)
+
+- `draw-characteristics`, `draw-stackup` (started), `draw-characteristics-idle`, `draw-stackup-idle` (bases for the live scripts).

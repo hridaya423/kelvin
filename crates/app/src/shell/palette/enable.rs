@@ -62,7 +62,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         }
         Action::DrawArcPosture | Action::DrawWidthUp | Action::DrawWidthDown | Action::DrawDeleteLastPoint | Action::DrawCloseOutline | Action::DrawDimensionArrows if !super::super::tools::drawing_tool(s) => Some("Start a drawing tool first."),
         Action::DrawTable if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and board editors draw this."),
-        Action::DrawPoint if s.ui.view != View::Board => Some("The board editor draws this."),
+        Action::DrawPoint | Action::DrawCharacteristics | Action::DrawStackupTable if s.ui.view != View::Board => Some("The board editor draws this."),
         Action::DrawZoneCutout | Action::DrawSimilarZone if s.ui.view != View::Board => Some("The board editor draws this."),
         Action::DrawZoneCutout | Action::DrawSimilarZone if super::super::tools::selected_zone(s).is_none() => Some("Select one zone first."),
         Action::BreakTrack if s.ui.view != View::Board => Some("The board editor breaks tracks."),

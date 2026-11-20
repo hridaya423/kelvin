@@ -42,6 +42,7 @@ mod pcb_expand;
 mod pcb_net_query;
 mod pcb_create;
 mod pcb_dimension;
+mod pcb_table_board;
 mod pcb_via;
 mod pcb_via_drc;
 pub mod pcb_draw;
@@ -662,6 +663,10 @@ impl Engine {
 
     pub fn via_zone_nets(&self, at: crate::geom::V2) -> Vec<String> {
         self.design.board.as_ref().map_or_else(Vec::new, |(_, board)| pcb_via::ambiguous_zone_nets(board, self.project.as_ref(), at))
+    }
+
+    pub fn board_table_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::table::Table, CommandError> {
+        pcb_table_board::board_table_preview(&self.design, self.project.as_ref(), command, args)
     }
 
     pub fn dimension_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::dimension::Dimension, CommandError> {

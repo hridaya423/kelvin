@@ -388,6 +388,8 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "point" => draw::Kind::Point,
         "table" => draw::Kind::Table,
         "barcode" => draw::Kind::Barcode,
+        "characteristics" => draw::Kind::Characteristics,
+        "stackup" => draw::Kind::StackupTable,
         "textbox" => draw::Kind::TextBox,
         "orthogonal" => draw::Kind::DimOrthogonal,
         "center" => draw::Kind::DimCenter,

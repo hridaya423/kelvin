@@ -241,8 +241,8 @@ fn actions(s: &State, panel: &Panel) -> El {
             button(s, "save-selection", "Save selection", !s.shown_selection().is_empty(), |s| save(s, "design_block.save_selection")),
         ))
         .child(pair(
-            button(s, "update-sheet", "Update from sheet", chosen, |s| update(s, "design_block.update_from_sheet")),
-            button(s, "update-selection", "Update from selection", chosen && !s.shown_selection().is_empty(), |s| update(s, "design_block.update_from_selection")),
+            button(s, "update-sheet", "Update sheet", chosen, |s| update(s, "design_block.update_from_sheet")),
+            button(s, "update-selection", "Update selection", chosen && !s.shown_selection().is_empty(), |s| update(s, "design_block.update_from_selection")),
         ))
         .child(pair(
             button(s, "properties", "Properties", chosen, |s| act_on_block(s, "design_block.set_properties")),
@@ -284,7 +284,7 @@ pub fn view(s: &State) -> Option<El> {
             .key("design-blocks")
             .w(WIDTH)
             .clip_rounded(radius::PANEL)
-            .child(face(col(), "design-blocks-face").child(header).child(col().px(8.0).pb(4.0).child(filter)).child(tree(s, panel)).children(detail(s, panel)).child(actions(s, panel))),
+            .child(face(col(), "design-blocks-face").child(header).child(col().px(8.0).pb(4.0).child(row().h(space::CONTROL - 8.0).px(8.0).items_center().radius(radius::ROW).fill(c.well).child(filter.grow(1.0)))).child(tree(s, panel)).children(detail(s, panel)).child(actions(s, panel))),
     )
 }
 

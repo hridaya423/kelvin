@@ -286,10 +286,22 @@ impl<'a> Commit<'a> {
     }
 
     pub fn modify(&mut self, doc: DocId, id: Kiid, change: impl FnOnce(&mut Item)) -> Result<(), CommandError> {
+        self.modify_with(doc, id, false, change)
+    }
+
+    pub fn modify_changed(&mut self, doc: DocId, id: Kiid, change: impl FnOnce(&mut Item)) -> Result<(), CommandError> {
+        self.modify_with(doc, id, true, change)
+    }
+
+    fn modify_with(&mut self, doc: DocId, id: Kiid, only_if_changed: bool, change: impl FnOnce(&mut Item)) -> Result<(), CommandError> {
         let slot = self.design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
         let mut item = self.design.get(doc, slot);
         let (kind, old_lib, old_ids) = (item.kind(), lib_name(&item), item.ids());
+        let unchanged = item.clone();
         change(&mut item);
+        if only_if_changed && item == unchanged {
+            return Ok(());
+        }
         if item.uuid() != id || item.kind() != kind {
             return Err(CommandError::Refused(format!("a change keeps the identifier and the kind of {kind} {id}")));
         }

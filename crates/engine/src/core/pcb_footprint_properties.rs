@@ -3,6 +3,7 @@
 use serde_json::{Value as Json, json};
 
 use crate::kiid::Kiid;
+use crate::pcb::layer::B_CU;
 use crate::pcb::footprint::{FP_BOARD_ONLY, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES, FP_SMD, FP_THROUGH_HOLE};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -79,10 +80,10 @@ fn set_footprint_properties(commit: &mut Commit, args: &Args) -> Result<(), Comm
     let ratio = match args.opt_json("solder_paste_margin_ratio") {
         None => None,
         Some(Json::Null) => Some(None),
-        Some(value) => Some(Some(value.as_f64().ok_or_else(|| bad("solder_paste_margin_ratio", "expected null or a number"))? / 100.0)),
+        Some(value) => Some(Some(super::pcb_pad_properties::fraction(value.as_f64().ok_or_else(|| bad("solder_paste_margin_ratio", "expected null or a number"))?))),
     };
     for id in ids {
-        commit.modify(DocId::Board, id, |slot| {
+        commit.modify_changed(DocId::Board, id, |slot| {
             let Item::Board(BoardItem::Footprint(footprint)) = slot else { return };
             if let Some(value) = clearance {
                 footprint.clearance = value;
@@ -125,15 +126,16 @@ fn set_footprint_properties(commit: &mut Commit, args: &Args) -> Result<(), Comm
                 footprint.locked = locked;
             }
         })?;
-        for (name, property) in [("x", "Position X"), ("y", "Position Y")] {
-            if let Some(value) = args.opt_int(name) {
+        let current = commit.design().pcb().footprints.iter().find(|footprint| footprint.uuid == id).map(|footprint| (footprint.pos, footprint.orient, footprint.layer)).ok_or(CommandError::UnknownItem(id))?;
+        for (name, property, held) in [("x", "Position X", i64::from(current.0.x)), ("y", "Position Y", i64::from(current.0.y))] {
+            if let Some(value) = args.opt_int(name).filter(|value| *value != held) {
                 set_item_property(commit, id, None, property, &json!(value))?;
             }
         }
-        if let Some(angle) = args.opt_number("orientation") {
+        if let Some(angle) = args.opt_number("orientation").filter(|angle| (angle - current.1.degrees()).rem_euclid(360.0).min(360.0 - (angle - current.1.degrees()).rem_euclid(360.0)) > 1e-9) {
             set_item_property(commit, id, None, "Orientation", &json!(angle))?;
         }
-        if let Some(side) = args.opt_text("side") {
+        if let Some(side) = args.opt_text("side").filter(|side| (*side == "back") != (current.2 == B_CU)) {
             set_item_property(commit, id, None, "Layer", &json!(if side == "back" { "B.Cu" } else { "F.Cu" }))?;
         }
     }

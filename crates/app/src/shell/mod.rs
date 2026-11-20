@@ -1593,6 +1593,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-textbox-idle", |s| tools::draw_scene(s, "textbox", "idle")),
     ("draw-textbox", |s| tools::draw_scene(s, "textbox", "started")),
     ("draw-point", |s| tools::draw_scene(s, "point", "started")),
+    ("draw-image-idle", |s| tools::draw_scene(s, "image", "idle")),
     ("draw-barcode-idle", |s| tools::draw_scene(s, "barcode", "idle")),
     ("draw-characteristics", |s| tools::draw_scene(s, "characteristics", "started")),
     ("draw-stackup", |s| tools::draw_scene(s, "stackup", "started")),
@@ -1691,6 +1692,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("inspect-footprint", |s| inspector::scene(s, "footprint", false)),
     ("inspect-footprint-edit", |s| inspector::scene(s, "footprint", true)),
     ("inspect-pad", |s| inspector::scene(s, "pad", false)),
+    ("pad-properties", |s| {
+        inspector::scene(s, "pad", false);
+        s.item_action(model::ItemAction::PadProperties);
+    }),
     ("inspect-zone", |s| inspector::scene(s, "zone", false)),
     ("inspect-zone-edit", |s| inspector::scene(s, "zone", true)),
     ("inspect-dimension", |s| inspector::scene(s, "dimension", false)),

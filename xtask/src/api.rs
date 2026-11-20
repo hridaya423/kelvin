@@ -61,7 +61,7 @@ struct Kind {
 }
 
 #[derive(Default)]
-struct Tally {
+pub(crate) struct Tally {
     kinds: BTreeMap<&'static str, Kind>,
     responses: usize,
     responses_equal: usize,
@@ -411,7 +411,7 @@ const SCRIPT_TYPES: [KicadT; 15] = [
     KicadT::PcbPoint,
 ];
 
-struct Snapshot {
+pub(crate) struct Snapshot {
     path: PathBuf,
     board: Board,
     project_name: String,

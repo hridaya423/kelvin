@@ -3,11 +3,14 @@
 // POLY_FILL_RULE).
 
 use crate::geom::box2::Box2D;
+use crate::geom::eda_angle::EdaAngle;
+use crate::geom::matrix3x3::Matrix3x3D;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::{V2, V2D};
 use crate::pcb::shape::LineStyle;
+use crate::pcb::text::{HAlign, VAlign};
 
 use super::pcb::PcbImporter;
 
@@ -31,6 +34,12 @@ pub struct ImportedStroke {
     pub color: Color4,
 }
 
+impl ImportedStroke {
+    pub fn width(width: f64) -> ImportedStroke {
+        ImportedStroke { width, style: LineStyle::Default, color: Color4::UNSPECIFIED }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolyFillRule {
     NonZero,
@@ -48,18 +57,83 @@ pub struct ImportedPolygon {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ImportedShape {
+    Line { start: V2D, end: V2D, stroke: ImportedStroke },
+    Circle { center: V2D, radius: f64, stroke: ImportedStroke, filled: bool, fill_color: Color4 },
+    Arc { center: V2D, start: V2D, angle: EdaAngle, stroke: ImportedStroke },
     Polygon(ImportedPolygon),
+    Text { origin: V2D, text: String, height: f64, width: f64, thickness: f64, orientation: f64, h_justify: HAlign, v_justify: VAlign },
     Spline { start: V2D, control1: V2D, control2: V2D, end: V2D, stroke: ImportedStroke },
 }
 
 impl ImportedShape {
+    pub fn transform(&mut self, transform: &Matrix3x3D, translation: V2D) {
+        let apply = |point: V2D| transform.mul_point(point) + translation;
+        match self {
+            ImportedShape::Line { start, end, .. } => {
+                *start = apply(*start);
+                *end = apply(*end);
+            }
+            ImportedShape::Circle { center, radius, .. } => {
+                let new_center = apply(*center);
+                let new_radius = transform.mul_point(V2D::new(*radius, 0.0));
+                *center = new_center;
+                *radius = new_radius.euclidean_norm();
+            }
+            ImportedShape::Arc { center, start, .. } => {
+                *start = apply(*start);
+                *center = apply(*center);
+            }
+            ImportedShape::Polygon(polygon) => {
+                for vertex in &mut polygon.vertices {
+                    *vertex = apply(*vertex);
+                }
+            }
+            ImportedShape::Text { origin, width, height, .. } => {
+                *origin = apply(*origin);
+                let size = transform.mul_point(V2D::new(*width, *height));
+                *width = size.x;
+                *height = size.y;
+            }
+            ImportedShape::Spline { start, control1, control2, end, .. } => {
+                *start = apply(*start);
+                *control1 = apply(*control1);
+                *control2 = apply(*control2);
+                *end = apply(*end);
+            }
+        }
+    }
+
     fn bounding_box(&self) -> Box2D {
         let mut bounds = Box2D::default();
         match self {
+            ImportedShape::Line { start, end, .. } => {
+                bounds.merge_point(*start);
+                bounds.merge_point(*end);
+            }
+            ImportedShape::Circle { center, radius, .. } => {
+                bounds.merge_point(*center - V2D::new(*radius, *radius));
+                bounds.merge_point(*center + V2D::new(*radius, *radius));
+            }
+            ImportedShape::Arc { center, start, angle, stroke } => {
+                let width = stroke.width;
+                bounds.merge_point(*start + V2D::new(width, width));
+                bounds.merge_point(*start - V2D::new(width, width));
+                let mut degrees = 0.0;
+                while degrees < angle.as_degrees() {
+                    let ang = EdaAngle::degrees(degrees);
+                    let origin = *center + *start;
+                    bounds.merge_point(V2D::new(origin.x * ang.cos() + origin.y * ang.sin(), origin.x * ang.sin() - origin.y * ang.cos()));
+                    degrees += 5.0;
+                }
+            }
             ImportedShape::Polygon(polygon) => {
                 for &vertex in &polygon.vertices {
                     bounds.merge_point(vertex);
                 }
+            }
+            ImportedShape::Text { origin, text, height, width, .. } => {
+                bounds.merge_point(*origin);
+                bounds.merge_point(*origin + V2D::new(*width * text.chars().count() as f64, *height));
             }
             ImportedShape::Spline { start, end, .. } => {
                 bounds.merge_point(*start);
@@ -79,6 +153,27 @@ pub struct Buffer {
 impl Buffer {
     pub fn new_shape(&mut self, rule: PolyFillRule) {
         self.shape_fill_rules.push(rule);
+    }
+
+    pub fn add_line(&mut self, start: V2D, end: V2D, stroke: ImportedStroke) {
+        self.shapes.push(ImportedShape::Line { start, end, stroke });
+    }
+
+    pub fn add_circle(&mut self, center: V2D, radius: f64, stroke: ImportedStroke, filled: bool, fill_color: Color4) {
+        self.shapes.push(ImportedShape::Circle { center, radius, stroke, filled, fill_color });
+    }
+
+    pub fn add_arc(&mut self, center: V2D, start: V2D, angle: EdaAngle, stroke: ImportedStroke) {
+        self.shapes.push(ImportedShape::Arc { center, start, angle, stroke });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_text(&mut self, origin: V2D, text: &str, height: f64, width: f64, thickness: f64, orientation: f64, h_justify: HAlign, v_justify: VAlign) {
+        self.shapes.push(ImportedShape::Text { origin, text: text.to_string(), height, width, thickness, orientation, h_justify, v_justify });
+    }
+
+    pub fn add_shape(&mut self, shape: ImportedShape) {
+        self.shapes.push(shape);
     }
 
     pub fn add_polygon(&mut self, vertices: &[V2D], stroke: ImportedStroke, filled: bool, fill_color: Color4) {
@@ -149,6 +244,12 @@ impl Buffer {
         }
         for shape in &self.shapes {
             match shape {
+                ImportedShape::Line { start, end, stroke } => importer.add_line(*start, *end, *stroke),
+                ImportedShape::Circle { center, radius, stroke, filled, .. } => importer.add_circle(*center, *radius, *stroke, *filled),
+                ImportedShape::Arc { center, start, angle, stroke } => importer.add_arc(*center, *start, *angle, *stroke),
+                ImportedShape::Text { origin, text, height, width, thickness, orientation, h_justify, v_justify } => {
+                    importer.add_text(*origin, text, *height, *width, *thickness, *orientation, *h_justify, *v_justify)
+                }
                 ImportedShape::Polygon(polygon) => importer.add_polygon(&polygon.vertices, polygon.stroke, polygon.filled),
                 ImportedShape::Spline { start, control1, control2, end, stroke } => importer.add_spline(*start, *control1, *control2, *end, *stroke),
             }

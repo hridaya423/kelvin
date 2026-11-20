@@ -26,6 +26,7 @@ impl Viewer3dGpu {
         let Some(rect) = slot_rect(&f.rt.instances, MARK) else { return };
         let key = f.device_key();
         let (device, queue) = (f.device, f.queue);
+        let waker = f.rt.state.waker.clone();
         let viewer = &mut f.rt.state.viewer3d;
         let Some(built) = &viewer.built else { return };
         if self.gpu.as_ref().is_none_or(|gpu| gpu.key != key) {
@@ -40,6 +41,15 @@ impl Viewer3dGpu {
         viewer.scale = f.rt.env.scale;
         viewer.camera.set_cur_window_size([size.0 as i32, size.1 as i32]);
         viewer.gizmo.set_viewport(0, 0, size.0 as i32, size.1 as i32);
+        if viewer.cfg.render_engine != 0 {
+            if let Some(input) = &built.raytrace {
+                viewer.tracing.advance(input, &viewer.camera, [size.0, size.1], viewer.generation, waker);
+                if let Some(picture) = &viewer.tracing.picture {
+                    gpu.canvas.show_picture(device, queue, &picture.rgba, (picture.size[0], picture.size[1]));
+                    return;
+                }
+            }
+        }
         gpu.canvas.render(device, queue, f.encoder, &built.adapter, &built.lists, &viewer.camera, &viewer.gizmo, size);
     }
 

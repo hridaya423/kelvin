@@ -47,8 +47,9 @@ fn set_embedded_files(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
             compressed_encoded_data: text(entry, "data"),
             data_hash: text(entry, "data_hash"),
         };
-        let checked = decompress_and_decode(&file, true).ok_or_else(|| CommandError::Refused("embedded file validation failed".to_string()))?;
-        add_file(&mut unpacked, checked);
+        let (_, hash) = decompress_and_decode(&file.compressed_encoded_data, &file.data_hash, true)
+            .ok_or_else(|| CommandError::Refused("embedded file validation failed".to_string()))?;
+        add_file(&mut unpacked, EmbeddedFile { data_hash: hash, ..file });
     }
     let replace = args.opt_bool("replace").unwrap_or(false);
     commit.edit_board_embedded_files(|files, embedded_fonts| {

@@ -183,6 +183,7 @@ fn plot_hidden_elements() -> HashSet<i32> {
         LAYER_RATSNEST,
         LAYER_DRAWINGSHEET,
         LAYER_POINTS,
+        LAYER_DRAW_BITMAPS,
         LAYER_NON_PLATEDHOLES,
         LAYER_PAD_HOLEWALLS,
         LAYER_VIA_HOLEWALLS,

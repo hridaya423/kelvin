@@ -285,3 +285,22 @@ pub(super) fn net_classes_merge(commit: &mut Commit, args: &Args) -> Result<(), 
         Ok(())
     })
 }
+
+pub(super) fn netclass_assign(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let class = args.text("netclass").to_string();
+    commit.edit_project(|file| {
+        let mut settings = file.net_settings();
+        if !settings.classes.iter().any(|known| known.name == class) {
+            return Err(CommandError::argument("netclass", format!("the project has no net class {class:?}")));
+        }
+        for pattern in args.texts("patterns") {
+            for_each_bus_member(pattern, &mut |member| {
+                if !settings.netclass_patterns.iter().any(|known| known.pattern == member && known.netclass == class) {
+                    settings.netclass_patterns.push(NetClassPattern { pattern: member.to_string(), netclass: class.clone() });
+                }
+            });
+        }
+        file.set_net_settings(&settings);
+        Ok(())
+    })
+}

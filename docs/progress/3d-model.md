@@ -124,7 +124,7 @@ Decisions and KiCad behaviour kept:
 
 ## Slice 2: IDFv3 export (views lane, 2026-11-19)
 
-State: done in the engine for every corpus board. Open: footprints with an `.idf` 3D model (below).
+State: done in the engine, with footprints that have an `.idf` 3D model (slice 6 below).
 
 - `crates/engine/src/pcb/export/idf_common.rs`: port of `utils/idftools/idf_common.cpp` (`IDF_POINT`, `IDF_SEGMENT`,
   `IDF_OUTLINE`, `IDF3::GetOutline`, `IDF_DRILL_DATA`) and `CompareToken`.
@@ -136,7 +136,7 @@ State: done in the engine for every corpus board. Open: footprints with an `.idf
   `{ emn, emp }`. A failure is KiCad's "IDF Export Failed:" text.
 - Gate `cargo xtask idf-check [filter]`, debug build, at `48630ede`: 304 boards
   exported in mm and in thou, 3 not parsed by the engine, 0 failed; 604 outline loops and 17,909 drilled holes (mm).
-- Unit tests `pcb::export::export_idf::tests` (2): a hand-traced board with a rectangle outline, a circular cutout, a
+- Unit tests `pcb::export::export_idf::tests` (the first 2): a hand-traced board with a rectangle outline, a circular cutout, a
   round PTH drill, an NPTH hole and an oval drill, in mm and in thou.
 
 As for HyperLynx, no KiCad output exists to compare with: KiCad writes IDF only from the board editor's File > Export
@@ -159,13 +159,27 @@ KiCad behaviour kept:
 - Loops are written counterclockwise for the board (index 0) and clockwise for cutouts; a loop the other way round is
   written backwards, and the first point is copied to the last.
 
-Open:
+Slice 6 (output lane, 2026-11-20): footprints with an `.idf` 3D model.
 
-- A footprint whose shown 3D model file ends in `.idf` or `.IDF` would add a component outline (`.ELECTRICAL` in the
-  `.emp` file) and a `.PLACEMENT` section. Reading `.idf` files is not ported: no corpus board has such a model, and
-  KiCad ships none. Kelvin returns an error for such a footprint. KiCad checks the extension of the resolved path and
-  skips a model it cannot find; Kelvin checks the extension of the file name, so it also refuses a missing `.idf` file.
-  A later port can gate the reader on `utils/idftools/idf_examples/test_idf2.emp`, which KiCad wrote.
+- `export_idf.rs` now ports `idf_export_footprint` to its end: the model loop resolves each shown model with the
+  filename resolver and the footprint library path, skips files whose resolved extension is not `idf` or `IDF`, takes the
+  reference (or `NOREFDESn<counter>` for an empty or `~` reference), reads the outline once per file and once per UID
+  (`GetComponentOutline`, `MatchCompOutline`, the duplicate-UID error), places the component (`SetPosition` once, the
+  conflict error when a second footprint has the same reference at another place, side or angle) and adds the outline
+  data with the offsets rotated for the top or the bottom side. The writers add the component outlines to the `.emp`
+  file (`IDF3_COMP_OUTLINE::writeData`, in the unit of the `.idf` file, properties sorted by name) and the `.PLACEMENT`
+  section to the `.emn` file (`IDF3_COMP_OUTLINE_DATA::writePlaceData`, `NOREFDES` for numbered references).
+- `model3d/idf_outlines.rs` keeps what the exporter needs: component type, geometry, part, unit, comments, properties.
+- No oracle: `kicad-cli` has no IDF export. Tests `export_idf::tests` (7): two hand-made `.idf` files (an
+  `.ELECTRICAL` box in mm with properties, a `.MECHANICAL` can in thou), one footprint on top turned 90 degrees and one
+  on the bottom turned 30 degrees; every number in the expected files was computed by hand from the rules in
+  `idf_parser.cpp` and `export_idf.cpp`; the reference without text; the reference conflict message; the duplicate UID.
+  The 16 outlines of `utils/idftools/idf_examples/test_idf2.emp` (written by KiCad 2014) read, and survive a write and a
+  read. The 2014 writer used 3 decimals and the loop number 1 for the one outline, so its text is not a byte oracle.
+- The mesh that the 3D viewer builds from an `.idf` model is the plugin loader of `model3d/idf.rs`; its test
+  (`model3d::tests`) pins vertex and face counts, bounds and the palette against the plugin's rules.
+- Error texts: KiCad prefixes them with `__FILE__` of its build and the file position; Kelvin writes the source file
+  name and line of KiCad 10.0.8 and no file position.
 
 ## Slice 3, part 2: the VRML export of the board in memory (views lane, 2026-11-19)
 

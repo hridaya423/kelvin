@@ -186,8 +186,16 @@ fn selected_zone<'a>(s: &'a State, ids: &[String]) -> Option<&'a Zone> {
     board.zones.iter().find(|zone| ids.iter().any(|id| *id == zone.uuid.to_string()))
 }
 
+pub(super) fn subject(s: &State, form: &Form) -> Option<Zone> {
+    let Some(creating) = &form.creating else { return selected_zone(s, &form.ids).cloned() };
+    let mut zone = s.engine.as_ref()?.zone_template(creating.layer, creating.command == "board.add_rule_area")?;
+    zone.net = creating.net;
+    Some(zone)
+}
+
 fn load(s: &State, form: &mut Form) {
-    let Some(zone) = selected_zone(s, &form.ids) else { return };
+    let Some(zone) = subject(s, form) else { return };
+    let zone = &zone;
     let copper: Vec<_> = s.doc.layers.iter().filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0))).collect();
     if form.fields.iter().any(|field| field.def.name == "copper_layers") {
         form.fill("copper_layers", &copper.len().to_string());

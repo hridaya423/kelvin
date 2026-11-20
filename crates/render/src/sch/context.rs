@@ -365,7 +365,8 @@ mod tests {
 
     #[test]
     fn a_directive_label_inside_a_rule_area_shows_the_attributes_of_the_area() {
-        let directory = std::env::temp_dir().join(format!("kelvin-rule-area-tokens-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("a_directive_label_inside_a_rule_area-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
         let file = directory.join("area.kicad_sch");
         std::fs::write(&file, include_str!("rule_area_tokens.kicad_sch")).unwrap();

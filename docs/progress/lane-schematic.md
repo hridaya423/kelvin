@@ -116,6 +116,12 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-21 00:30, netclass.assign command (scope sch-edit), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev` (already contained). Gate on this head, debug profile, `TMP` on drive C, builds started with at least 21 GB free (62 GB), every cargo command with the full prefix: comments 0 forbidden in 0 files, `cargo te` 1,701 passed 0 failed 3 ignored (the `kelvin-app` package: 224 passed), `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.
+1. New command `netclass.assign` (`patterns`, `netclass`; KiCad action `eeschema.InteractiveEdit.assignNetclass`): adds the pattern assignments to the project's net settings as `NET_SETTINGS::SetNetclassPatternAssignment` does (bus vector and bus group patterns expand to their members through `for_each_bus_member`; an assignment that exists is not added twice); a class that the project lacks is refused. Test `a_net_class_is_assigned_to_patterns_and_bus_members_once` (`D[0..1]` gives `D0` and `D1`). Ledger: Assign Netclass row set to partial. Open: the dialog in the app, the patterns of the selected nets (`getNetNamePattern` of `SCH_EDITOR_CONTROL::AssignNetclass`: bus prefix patterns, refusal of unlabeled nets), the highlight of the nets while the dialog is open.
+Next: the Assign Netclass dialog (selected nets to patterns), Rescue and Remap symbols (`eeschema/project_rescue.cpp`, 875 lines, legacy projects), plot export.
+
 ### 2026-11-20 23:55, equivalence files pane of Assign Footprints (scope footprint-assignment), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev` (already contained). Gate on this head, debug profile, `TMP` on drive C, builds started with at least 21 GB free (62 GB), every cargo command with the full prefix: comments 0 forbidden in 0 files, `cargo te` 1,700 passed 0 failed 3 ignored (the `kelvin-app` package: 224 passed), `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.

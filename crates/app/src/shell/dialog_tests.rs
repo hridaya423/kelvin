@@ -9,7 +9,7 @@ use super::keymap::Action;
 use super::model::PropValue;
 use super::props::Edit;
 use super::{State, View, open, select_footprints};
-use crate::dialogs::pcb::{CREATE_ARRAY, IMPORT_GRAPHICS, MOVE_EXACT, OUTSET, TABLE_PROPERTIES};
+use crate::dialogs::pcb::{CREATE_ARRAY, IMPORT_GRAPHICS, MOVE_EXACT, OUTSET};
 use crate::dialogs::sch::{ANNOTATE, CHANGE_SYMBOLS, FIND_REPLACE, INCREMENT, UPDATE_SYMBOLS};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
@@ -1385,7 +1385,7 @@ fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_canno
 }
 
 #[test]
-fn table_properties_edit_the_cell_texts_and_the_border_() {
+fn table_properties_edit_the_cell_texts_and_the_border() {
     let Some(mut s) = board() else { return };
     let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
     s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });

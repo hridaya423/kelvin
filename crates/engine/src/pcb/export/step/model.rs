@@ -40,6 +40,7 @@ pub struct PadPoint {
     pub name: String,
     pub position: V2,
     pub z: f64,
+    pub outline: Vec<V2>,
 }
 
 pub struct Instance {
@@ -162,10 +163,13 @@ impl StepModel {
             Self::make_shapes(&mut pad_shapes, polygons, thickness, z);
             if self.extra_pad_thickness && !polygons.is_empty() {
                 let top = z + thickness;
-                if *layer == F_CU || *layer == B_CU {
+                let mut working = polygons.clone();
+                working.simplify();
+                let outline = working.cpolygons().find_map(|polygon| polygon.iter().next().map(|chain| chain.cpoints().to_vec())).unwrap_or_default();
+                if (*layer == F_CU || *layer == B_CU) && !outline.is_empty() {
                     let side = if *layer == F_CU { 'F' } else { 'B' };
                     let short_net = net.rsplit('/').next().unwrap_or(net);
-                    self.pad_points.push(PadPoint { name: format!("Pad_{side}_{reference}_{}_{short_net}", pad.number), position: pad.pos, z: top });
+                    self.pad_points.push(PadPoint { name: format!("Pad_{side}_{reference}_{}_{short_net}", pad.number), position: pad.pos, z: top, outline });
                 }
             }
         }

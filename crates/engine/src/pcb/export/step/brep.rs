@@ -247,32 +247,87 @@ pub fn write_xao(bodies: &[Body], pad_points: &[PadPoint], origin: V2, name: &st
     text.into_bytes()
 }
 
+fn loop_points(shapes: &Shapes, wire: usize) -> Vec<Point> {
+    shapes.nodes[wire].children.iter().map(|&(edge, forward)| shapes.nodes[shapes.nodes[edge].children[usize::from(!forward)].0].point).collect()
+}
+
+fn cross_2d(o: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+}
+
+fn on_segment(a: [f64; 2], b: [f64; 2], p: [f64; 2], tolerance: f64) -> bool {
+    let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+    if length < tolerance {
+        return (p[0] - a[0]).abs() < tolerance && (p[1] - a[1]).abs() < tolerance;
+    }
+    cross_2d(a, b, p).abs() / length < tolerance && p[0] >= a[0].min(b[0]) - tolerance && p[0] <= a[0].max(b[0]) + tolerance && p[1] >= a[1].min(b[1]) - tolerance && p[1] <= a[1].max(b[1]) + tolerance
+}
+
+fn segments_touch(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2], tolerance: f64) -> bool {
+    let (d1, d2, d3, d4) = (cross_2d(a, b, c), cross_2d(a, b, d), cross_2d(c, d, a), cross_2d(c, d, b));
+    if ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0)) && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0)) {
+        return true;
+    }
+    on_segment(a, b, c, tolerance) || on_segment(a, b, d, tolerance) || on_segment(c, d, a, tolerance) || on_segment(c, d, b, tolerance)
+}
+
+fn inside(polygon: &[[f64; 2]], point: [f64; 2]) -> bool {
+    let mut result = false;
+    for index in 0..polygon.len() {
+        let (a, b) = (polygon[index], polygon[(index + 1) % polygon.len()]);
+        if (a[1] > point[1]) != (b[1] > point[1]) && point[0] < (b[0] - a[0]) * (point[1] - a[1]) / (b[1] - a[1]) + a[0] {
+            result = !result;
+        }
+    }
+    result
+}
+
 fn pad_groups(shapes: &Shapes, order: &[usize], pad_points: &[PadPoint], origin: V2) -> BTreeMap<String, Vec<usize>> {
     const TOLERANCE: f64 = 1e-7;
-    let mut points: BTreeMap<&str, Vec<([f64; 2], f64)>> = BTreeMap::new();
+    struct Target {
+        point: [f64; 2],
+        z: f64,
+        outline: Vec<[f64; 2]>,
+    }
+    let mut targets: BTreeMap<&str, Vec<Target>> = BTreeMap::new();
     for pad in pad_points {
-        points.entry(&pad.name).or_default().push((to_mm(pad.position, origin), pad.z));
+        let outline = pad.outline.iter().map(|&point| to_mm(point, origin)).collect();
+        targets.entry(&pad.name).or_default().push(Target { point: to_mm(pad.position, origin), z: pad.z, outline });
     }
     let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     let faces = order.iter().filter(|&&id| shapes.nodes[id].kind == Kind::Face);
     for (face_index, &face) in faces.enumerate() {
-        let mut corners = shapes.nodes[face].children.iter().flat_map(|&(wire, _)| shapes.nodes[wire].children.iter()).map(|&(edge, _)| shapes.nodes[shapes.nodes[edge].children[0].0].point);
-        let Some(first) = corners.next() else { continue };
-        let (mut low, mut high, mut flat) = (first, first, true);
-        for corner in corners {
+        let loops: Vec<Vec<Point>> = shapes.nodes[face].children.iter().map(|&(wire, _)| loop_points(shapes, wire)).collect();
+        let Some(outer) = loops.first().filter(|points| !points.is_empty()) else { continue };
+        let (mut low, mut high) = (outer[0], outer[0]);
+        for corner in outer {
             for axis in 0..3 {
                 low[axis] = low[axis].min(corner[axis]);
                 high[axis] = high[axis].max(corner[axis]);
             }
-            flat &= (corner[2] - first[2]).abs() < TOLERANCE;
         }
-        if !flat {
-            continue;
-        }
-        for (key, pairs) in &points {
-            for &([x, y], z) in pairs {
-                let inside = x >= low[0] - TOLERANCE && x <= high[0] + TOLERANCE && y >= low[1] - TOLERANCE && y <= high[1] + TOLERANCE;
-                if inside && (first[2] - z).abs() < TOLERANCE {
+        for (key, pads) in &targets {
+            for pad in pads {
+                let [x, y] = pad.point;
+                if x < low[0] - TOLERANCE || x > high[0] + TOLERANCE || y < low[1] - TOLERANCE || y > high[1] + TOLERANCE || pad.z < low[2] - TOLERANCE || pad.z > high[2] + TOLERANCE {
+                    continue;
+                }
+                let flat = high[2] - low[2] < TOLERANCE;
+                let touches = if flat {
+                    let ring: Vec<[f64; 2]> = outer.iter().map(|corner| [corner[0], corner[1]]).collect();
+                    let crossing = (0..ring.len()).any(|i| (0..pad.outline.len()).any(|j| segments_touch(ring[i], ring[(i + 1) % ring.len()], pad.outline[j], pad.outline[(j + 1) % pad.outline.len()], TOLERANCE)));
+                    crossing || inside(&ring, pad.outline[0]) || inside(&pad.outline, ring[0])
+                } else {
+                    (0..outer.len()).any(|i| {
+                        let (a, b) = (outer[i], outer[(i + 1) % outer.len()]);
+                        if (a[2] - pad.z).abs() > TOLERANCE || (b[2] - pad.z).abs() > TOLERANCE {
+                            return false;
+                        }
+                        let (a, b) = ([a[0], a[1]], [b[0], b[1]]);
+                        (0..pad.outline.len()).any(|j| segments_touch(a, b, pad.outline[j], pad.outline[(j + 1) % pad.outline.len()], TOLERANCE)) || inside(&pad.outline, a)
+                    })
+                };
+                if touches {
                     groups.entry((*key).to_string()).or_default().push(face_index);
                 }
             }

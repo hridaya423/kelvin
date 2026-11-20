@@ -157,6 +157,7 @@ const JOBS: &[JobSpec] = &[
         sets: &[
             ("default", &["-l", "F.Cu,Edge.Cuts", "-o", "dxf/test.dxf"]),
             ("multi-mm", &["--mode-multi", "--ou", "mm", "-l", "F.Cu,B.Cu", "-o", "dxf/"]),
+            ("contours", &["--use-contours", "-l", "F.Cu,Edge.Cuts", "-o", "dxf/test.dxf"]),
             ("missing-input", &["-l", "F.Cu", "-o", "dxf/test.dxf"]),
         ],
     },
@@ -217,9 +218,13 @@ fn project_inputs(source: Source, filter: Option<&str>) -> Vec<Input> {
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos");
     let extension = if source == Source::Pcb { "kicad_pcb" } else { "kicad_sch" };
     let names: &[&str] = if source == Source::Pcb { &PCB_PROJECTS } else { &SCH_PROJECTS };
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/cli-jobs");
+    let mut fixture_names: Vec<String> = fs::read_dir(&fixtures).map(|entries| entries.flatten().filter_map(|entry| entry.file_name().into_string().ok()).collect()).unwrap_or_default();
+    fixture_names.sort();
+    let mut directories: Vec<(String, PathBuf)> = names.iter().map(|name| (name.to_string(), demos.join(name))).collect();
+    directories.extend(fixture_names.into_iter().map(|name| (name.clone(), fixtures.join(name))));
     let mut inputs = Vec::new();
-    for name in names {
-        let directory = demos.join(name);
+    for (name, directory) in directories {
         let mut files: Vec<String> = fs::read_dir(&directory)
             .map(|entries| {
                 entries

@@ -17,7 +17,7 @@ use crate::jobs::SchNetlistFormat;
 use crate::project::library_table::{LibraryTable, LibraryTableType};
 use crate::sch::connectivity::design::Design;
 use crate::sch::connectivity::graph::ConnectionGraph;
-use crate::sch::connectivity::items::build_items;
+use crate::sch::connectivity::items::{build_items, symbol_pins};
 use crate::sch::connectivity::netclass::{NetClasses, label_assignments};
 use crate::sch::connectivity::rule_area::{RuleArea, screen_rule_areas};
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic};
@@ -25,6 +25,8 @@ use crate::sch::field::FieldParent;
 use crate::sch::plot::job::screen_load_trees;
 use crate::sch::symbol::Variant;
 use crate::geom::rtree::RTree;
+use crate::geom::V2;
+use base::SymbolRef;
 
 use xml::{GNL_ALL, GNL_OPT_BOM, GNL_OPT_KICAD, XmlExporter};
 
@@ -178,6 +180,30 @@ impl<'a> Netlist<'a> {
                 vec![("Sheetname".to_string(), name), ("Sheetfile".to_string(), file.to_string_lossy().replace('\\', "/"))]
             }
         }
+    }
+
+    pub fn symbol_box(&self, s: SymbolRef<'a>, sheet: usize) -> (V2, V2) {
+        let pins = symbol_pins(&self.graph.table, self.design, s.0, s.1, s.2, sheet);
+        pins.iter().map(|&pin| self.graph.item(pin).position()).fold((s.2.position, s.2.position), |(min, max), p| {
+            (V2 { x: min.x.min(p.x), y: min.y.min(p.y) }, V2 { x: max.x.max(p.x), y: max.y.max(p.y) })
+        })
+    }
+
+    pub fn rule_area_flag(&self, s: SymbolRef<'a>, sheet: usize, of_area: impl Fn(&crate::sch::items::RuleArea) -> bool) -> bool {
+        let (min, max) = self.symbol_box(s, sheet);
+        self.rule_areas[s.0].iter().any(|area| of_area(area.area) && area.collides_box(min, max))
+    }
+
+    pub fn resolve_excluded_from_bom(&self, s: SymbolRef<'a>, sheet: usize) -> bool {
+        s.2.excluded_from_bom || self.rule_area_flag(s, sheet, |area| area.excluded_from_bom)
+    }
+
+    pub fn resolve_excluded_from_board(&self, s: SymbolRef<'a>, sheet: usize) -> bool {
+        s.2.excluded_from_board || self.rule_area_flag(s, sheet, |area| area.excluded_from_board)
+    }
+
+    pub fn resolve_dnp(&self, s: SymbolRef<'a>, sheet: usize) -> bool {
+        s.2.dnp || self.rule_area_flag(s, sheet, |area| area.dnp)
     }
 
     pub fn sheet_flag(&self, sheet: usize, variant: &str, of_variant: impl Fn(&Variant) -> bool, of_sheet: impl Fn(&crate::sch::sheet::Sheet) -> bool) -> bool {

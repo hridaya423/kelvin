@@ -28,6 +28,7 @@ const CASES: &[Case] = &[
     Case { command: "svg", name: "single-bw", args: &["--mode-single", "--black-and-white", "--exclude-drawing-sheet", "--layers", "F.Cu,F.SilkS,F.Mask,Edge.Cuts"], reuse: None, boards: None, single_file: true },
     Case { command: "ps", name: "multi", args: &["--mode-multi", "--layers", SOME_LAYERS], reuse: None, boards: None, single_file: false },
     Case { command: "dxf", name: "multi", args: &["--mode-multi", "--layers", SOME_LAYERS], reuse: None, boards: None, single_file: false },
+    Case { command: "dxf", name: "contours", args: &["--mode-multi", "--use-contours", "--layers", SOME_LAYERS], reuse: None, boards: None, single_file: false },
     Case { command: "pdf", name: "separate", args: &["--mode-separate", "--layers", SOME_LAYERS], reuse: None, boards: None, single_file: false },
     Case { command: "pdf", name: "multipage", args: &["--mode-multipage", "--include-border-title", "--layers", SOME_LAYERS], reuse: None, boards: None, single_file: true },
 ];

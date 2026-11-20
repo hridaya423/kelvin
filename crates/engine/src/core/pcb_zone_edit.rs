@@ -3,7 +3,7 @@
 use crate::kiid::Kiid;
 use crate::pcb::layer::{Lset, PcbLayerId};
 use crate::pcb::units::mm_to_iu;
-use crate::pcb::zone::{CornerSmoothing, HatchStyle, IslandRemovalMode, ZoneConnection, ZoneFillMode};
+use crate::pcb::zone::{CornerSmoothing, HatchStyle, IslandRemovalMode, PlacementSource, ZoneConnection, ZoneFillMode};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -11,6 +11,7 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
 use super::pcb_property::layer_by_name;
+use super::pcb_zone_derived::unique_zone_name;
 use super::CommandError;
 
 const EMPTY: &str = "Without it the zone keeps its value.";
@@ -25,7 +26,7 @@ pub(super) const EDIT_ZONE: CommandDef = CommandDef {
     description: "Sets the properties of the selected zones in one step, as KiCad's Copper Zone Properties and Non Copper Zone \
                   Properties dialogs do: the layers, the name, the net, locked, the fill mode and its hatch values, the clearance \
                   and minimum width, the pad connection with the thermal relief values, the island removal, the corner smoothing \
-                  and the outline display with its hatch pitch. An argument that is absent leaves the value of the zone as it is. \
+                  and the outline display with its hatch pitch. For a rule area it also sets, as KiCad's Rule Area Properties dialog does, \n                  what the area keeps out (keepout_tracks, keepout_vias, keepout_pads, keepout_zone_fills, keepout_footprints) and its \n                  placement source (placement and placement_source); a changed name is made unique. An argument that is absent leaves the value of the zone as it is. \
                   The checks are those of the dialog: at least one layer, a clearance up to 25 mm, a minimum width of 0.025 mm or \
                   more, a thermal spoke width of at least the minimum width, hatch width and gap of at least the minimum width in \
                   a hatched zone, and an outline hatch pitch from 0.1 mm to 2 mm.",
@@ -52,6 +53,14 @@ pub(super) const EDIT_ZONE: CommandDef = CommandDef {
         ArgDef::new("corner_radius", ArgKind::Integer, "The chamfer distance or fillet radius in nanometres."),
         ArgDef::new("outline_style", ArgKind::Text, EMPTY).values(&["none", "edge", "full"]),
         ArgDef::new("outline_hatch_pitch", ArgKind::Integer, "The outline hatch pitch in nanometres."),
+        ArgDef::new("keepout_tracks", ArgKind::Bool, "A rule area: no tracks."),
+        ArgDef::new("keepout_vias", ArgKind::Bool, "A rule area: no vias."),
+        ArgDef::new("keepout_pads", ArgKind::Bool, "A rule area: no pads."),
+        ArgDef::new("keepout_zone_fills", ArgKind::Bool, "A rule area: no copper pour."),
+        ArgDef::new("keepout_footprints", ArgKind::Bool, "A rule area: no footprints."),
+        ArgDef::new("placement", ArgKind::Text, "A rule area: the kind of source that places footprints in it. None turns the placement area off and clears the source.")
+            .values(&["none", "sheet", "component_class", "group"]),
+        ArgDef::new("placement_source", ArgKind::Text, "A rule area: the sheet name, component class or group name of the placement."),
     ],
     kicad_actions: &["pcbnew.InteractiveEdit.properties"],
     run: edit_zone,
@@ -110,13 +119,18 @@ fn edit_zone(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     for id in ids {
+        let name = args.opt_text("name").map(|name| {
+            let board = commit.design().pcb();
+            let zone = board.zones.iter().find(|zone| zone.uuid == id).expect("the zone was listed above");
+            if zone.is_rule_area && zone.name != name { unique_zone_name(board, name) } else { name.to_string() }
+        });
         commit.modify_changed(DocId::Board, id, |slot| {
             let Item::Board(BoardItem::Zone(zone)) = slot else { return };
             if let Some(layers) = layers {
                 zone.set_layer_set(layers);
             }
-            if let Some(name) = args.opt_text("name") {
-                zone.name = name.to_string();
+            if let Some(name) = &name {
+                zone.name.clone_from(name);
             }
             if let Some(net) = net.filter(|_| !zone.is_rule_area) {
                 zone.net = net;
@@ -181,6 +195,29 @@ fn edit_zone(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             }
             if let Some(radius) = corner_radius {
                 zone.corner_radius = radius;
+            }
+            if zone.is_rule_area {
+                for (argument, held) in [
+                    ("keepout_tracks", &mut zone.do_not_allow_tracks),
+                    ("keepout_vias", &mut zone.do_not_allow_vias),
+                    ("keepout_pads", &mut zone.do_not_allow_pads),
+                    ("keepout_zone_fills", &mut zone.do_not_allow_zone_fills),
+                    ("keepout_footprints", &mut zone.do_not_allow_footprints),
+                ] {
+                    if let Some(value) = args.opt_bool(argument) {
+                        *held = value;
+                    }
+                }
+                if let Some(placement) = args.opt_text("placement") {
+                    zone.placement_enabled = placement != "none";
+                    zone.placement_source = if zone.placement_enabled { args.opt_text("placement_source").unwrap_or_default().to_string() } else { String::new() };
+                    match placement {
+                        "sheet" => zone.placement_source_type = PlacementSource::Sheetname,
+                        "component_class" => zone.placement_source_type = PlacementSource::ComponentClass,
+                        "group" => zone.placement_source_type = PlacementSource::GroupPlacement,
+                        _ => {}
+                    }
+                }
             }
             if zone.corner_smoothing == CornerSmoothing::None {
                 zone.corner_radius = 0;

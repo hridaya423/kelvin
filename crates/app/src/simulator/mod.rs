@@ -3,6 +3,7 @@
 pub(crate) mod job;
 mod plot;
 pub mod scenes;
+mod tabs;
 mod view;
 
 use std::path::PathBuf;
@@ -16,6 +17,7 @@ use serde_json::{Value, json};
 
 pub use job::Running;
 pub use plot::Look;
+pub use tabs::Tab;
 pub use view::{DOCK_W, dock, view};
 
 use crate::dialogs::session_only;
@@ -94,6 +96,7 @@ pub struct Run {
     pub log: Vec<String>,
     pub netlist: Vec<String>,
     pub points: Vec<(String, String)>,
+    pub values: Vec<(String, f64)>,
     pub csv: Option<String>,
     pub problems: Vec<String>,
 }
@@ -164,6 +167,7 @@ impl Run {
             traces,
             log: lines("log"),
             netlist: lines("netlist"),
+            values: reply["operating_points"].as_array().map(|items| items.iter().filter_map(|p| Some((p["key"].as_str()?.to_owned(), p["value"].as_f64()?))).collect()).unwrap_or_default(),
             points: reply["operating_points"]
                 .as_array()
                 .map(|items| items.iter().map(|p| (p["signal"].as_str().unwrap_or_default().to_owned(), p["text"].as_str().unwrap_or_default().to_owned())).collect())
@@ -173,6 +177,8 @@ impl Run {
 }
 
 pub struct Simulator {
+    pub tabs: Vec<Tab>,
+    pub active: usize,
     pub command: TextEdit,
     pub chosen: Vec<String>,
     pub tuners: Vec<Tuner>,
@@ -209,7 +215,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();
@@ -234,6 +240,7 @@ impl State {
     pub fn close_simulator(&mut self) {
         self.simulator_stop();
         self.simulator = None;
+        self.simulator_show_operating_points(Vec::new());
     }
 
     pub fn simulator_toggle(&mut self, signal: &str) {
@@ -250,6 +257,16 @@ impl State {
                 self.simulator_run();
             }
         }
+    }
+
+    pub fn simulator_show_operating_points(&mut self, values: Vec<(String, f64)>) {
+        let (Some(engine), Some(sheets)) = (self.engine.as_ref(), self.sheets.as_mut()) else { return };
+        let Some(schematic) = engine.design().schematic.as_ref() else { return };
+        if sheets.op_values.is_empty() && values.is_empty() {
+            return;
+        }
+        sheets.set_operating_points(schematic, engine.project.as_ref(), values.into_iter().collect());
+        self.rebuild_sheet();
     }
 
     pub fn simulator_expand(&mut self, on: bool) {

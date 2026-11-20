@@ -1,0 +1,303 @@
+// Port of KiCad 10.0.8 3d-viewer/3d_rendering/raytracing/shapes3D/bbox_3d.cpp and bbox_3d_ray.cpp. The ray slope test of
+// bbox_3d_ray.cpp writes one branch per ray classification; each branch is the same test with the bounds that the signs of
+// the direction choose, so `intersect` derives the branch from the signs.
+
+use crate::model3d::glm::{add, scale, sub, Mat4, Vec3};
+
+use super::fastmath::{next_float_down, next_float_up};
+use super::ray::Ray;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BoundingBox3d {
+    pub min: Vec3,
+    pub max: Vec3,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Sign {
+    Minus,
+    Zero,
+    Plus,
+}
+
+fn direction_sign(component: f32) -> Sign {
+    if component < 0.0 {
+        Sign::Minus
+    } else if component == 0.0 {
+        Sign::Zero
+    } else {
+        Sign::Plus
+    }
+}
+
+fn slope_and_offset(ray: &Ray, independent: usize, dependent: usize) -> (f32, f32) {
+    match (independent, dependent) {
+        (0, 1) => (ray.jbyi, ray.c_xy),
+        (0, 2) => (ray.kbyi, ray.c_xz),
+        (1, 0) => (ray.ibyj, ray.c_yx),
+        (1, 2) => (ray.kbyj, ray.c_yz),
+        (2, 0) => (ray.ibyk, ray.c_zx),
+        _ => (ray.jbyk, ray.c_zy),
+    }
+}
+
+impl Default for BoundingBox3d {
+    fn default() -> BoundingBox3d {
+        BoundingBox3d::reset()
+    }
+}
+
+impl BoundingBox3d {
+    pub fn reset() -> BoundingBox3d {
+        BoundingBox3d { min: [f32::MAX; 3], max: [-f32::MAX; 3] }
+    }
+
+    pub fn from_point(point: Vec3) -> BoundingBox3d {
+        BoundingBox3d { min: point, max: point }
+    }
+
+    pub fn new(point_min: Vec3, point_max: Vec3) -> BoundingBox3d {
+        BoundingBox3d {
+            min: std::array::from_fn(|axis| point_min[axis].min(point_max[axis])),
+            max: std::array::from_fn(|axis| point_min[axis].max(point_max[axis])),
+        }
+    }
+
+    pub fn is_initialized(&self) -> bool {
+        !(self.min.iter().any(|value| *value == f32::MAX) || self.max.iter().any(|value| *value == -f32::MAX))
+    }
+
+    pub fn union_point(&mut self, point: Vec3) {
+        for axis in 0..3 {
+            self.min[axis] = self.min[axis].min(point[axis]);
+            self.max[axis] = self.max[axis].max(point[axis]);
+        }
+    }
+
+    pub fn union(&mut self, other: &BoundingBox3d) {
+        for axis in 0..3 {
+            self.min[axis] = self.min[axis].min(other.min[axis]);
+            self.max[axis] = self.max[axis].max(other.max[axis]);
+        }
+    }
+
+    pub fn center(&self) -> Vec3 {
+        scale(add(self.max, self.min), 0.5)
+    }
+
+    pub fn center_axis(&self, axis: usize) -> f32 {
+        (self.max[axis] + self.min[axis]) * 0.5
+    }
+
+    pub fn extent(&self) -> Vec3 {
+        sub(self.max, self.min)
+    }
+
+    pub fn max_dimension(&self) -> usize {
+        let extent = self.extent();
+        let mut result = 0;
+        if extent[1] > extent[0] {
+            result = 1;
+        }
+        if extent[2] > extent[1] {
+            result = 2;
+        }
+        result
+    }
+
+    pub fn get_max_dimension(&self) -> f32 {
+        let extent = self.extent();
+        extent[0].max(extent[1]).max(extent[2])
+    }
+
+    pub fn surface_area(&self) -> f32 {
+        let extent = self.extent();
+        2.0 * (extent[0] * extent[2] + extent[0] * extent[1] + extent[1] * extent[2])
+    }
+
+    pub fn scale(&mut self, factor: f32) {
+        let center = self.center();
+        self.min = add(scale(sub(self.min, center), factor), center);
+        self.max = add(scale(sub(self.max, center), factor), center);
+    }
+
+    pub fn scale_next_up(&mut self) {
+        self.min = self.min.map(next_float_down);
+        self.max = self.max.map(next_float_up);
+    }
+
+    pub fn scale_next_down(&mut self) {
+        self.min = self.min.map(next_float_up);
+        self.max = self.max.map(next_float_down);
+    }
+
+    pub fn intersects(&self, other: &BoundingBox3d) -> bool {
+        (0..3).all(|axis| self.max[axis] >= other.min[axis] && self.min[axis] <= other.max[axis])
+    }
+
+    pub fn inside_point(&self, point: Vec3) -> bool {
+        (0..3).all(|axis| point[axis] >= self.min[axis] && point[axis] <= self.max[axis])
+    }
+
+    pub fn inside(&self, other: &BoundingBox3d) -> bool {
+        self.inside_point(other.min) && self.inside_point(other.max)
+    }
+
+    pub fn volume(&self) -> f32 {
+        let extent = self.extent();
+        extent[0] * extent[1] * extent[2]
+    }
+
+    pub fn offset(&self, p: Vec3) -> Vec3 {
+        let extent = self.extent();
+        std::array::from_fn(|axis| (p[axis] - self.min[axis]) / extent[axis])
+    }
+
+    pub fn intersect_range(&self, ray: &Ray) -> Option<(f32, f32)> {
+        let bounds = [self.min, self.max];
+        let near = |axis: usize| bounds[usize::from(ray.dir_is_neg[axis])][axis];
+        let far = |axis: usize| bounds[1 - usize::from(ray.dir_is_neg[axis])][axis];
+        let mut tmin = (near(0) - ray.origin[0]) * ray.inv_dir[0];
+        let mut tmax = (far(0) - ray.origin[0]) * ray.inv_dir[0];
+        let tymin = (near(1) - ray.origin[1]) * ray.inv_dir[1];
+        let tymax = (far(1) - ray.origin[1]) * ray.inv_dir[1];
+        if tmin > tymax || tymin > tmax {
+            return None;
+        }
+        tmin = if tymin > tmin { tymin } else { tmin };
+        tmax = if tymax < tmax { tymax } else { tmax };
+        let tzmin = (near(2) - ray.origin[2]) * ray.inv_dir[2];
+        let tzmax = (far(2) - ray.origin[2]) * ray.inv_dir[2];
+        if tmin > tzmax || tzmin > tmax {
+            return None;
+        }
+        tmin = if tzmin > tmin { tzmin } else { tmin };
+        tmin = if tmin < 0.0 { 0.0 } else { tmin };
+        tmax = if tzmax < tmax { tzmax } else { tmax };
+        Some((tmin, tmax))
+    }
+
+    pub fn intersect(&self, ray: &Ray) -> Option<f32> {
+        let signs = ray.dir.map(direction_sign);
+        for axis in 0..3 {
+            let origin = ray.origin[axis];
+            let outside = match signs[axis] {
+                Sign::Minus => origin < self.min[axis],
+                Sign::Plus => origin > self.max[axis],
+                Sign::Zero => origin < self.min[axis] || origin > self.max[axis],
+            };
+            if outside {
+                return None;
+            }
+        }
+        for independent in 0..3 {
+            for dependent in 0..3 {
+                if independent == dependent || signs[independent] == Sign::Zero || signs[dependent] == Sign::Zero {
+                    continue;
+                }
+                let independent_bound = if signs[independent] == Sign::Minus { self.min[independent] } else { self.max[independent] };
+                let dependent_bound = if signs[dependent] == Sign::Minus { self.max[dependent] } else { self.min[dependent] };
+                let (slope, offset) = slope_and_offset(ray, independent, dependent);
+                let value = slope * independent_bound - dependent_bound + offset;
+                let rejected = if signs[dependent] == Sign::Minus { value > 0.0 } else { value < 0.0 };
+                if rejected {
+                    return None;
+                }
+            }
+        }
+        let mut t: Option<f32> = None;
+        for axis in 0..3 {
+            if signs[axis] == Sign::Zero {
+                continue;
+            }
+            let entry = if signs[axis] == Sign::Minus { self.max[axis] } else { self.min[axis] };
+            let candidate = (entry - ray.origin[axis]) * ray.inv_dir[axis];
+            t = Some(match t {
+                Some(current) if candidate <= current => current,
+                _ => candidate,
+            });
+        }
+        t
+    }
+
+    pub fn hits(&self, ray: &Ray) -> bool {
+        self.intersect(ray).is_some()
+    }
+
+    pub fn apply_transformation(&mut self, matrix: &Mat4) {
+        let transform = |point: Vec3| -> Vec3 {
+            let column = |row: usize| matrix[0][row] * point[0] + matrix[1][row] * point[1] + matrix[2][row] * point[2] + matrix[3][row];
+            [column(0), column(1), column(2)]
+        };
+        let (v1, v2) = (transform(self.min), transform(self.max));
+        *self = BoundingBox3d::reset();
+        self.union_point(v1);
+        self.union_point(v2);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unit_box() -> BoundingBox3d {
+        BoundingBox3d::new([1.0, 1.0, 1.0], [3.0, 3.0, 3.0])
+    }
+
+    #[test]
+    fn the_slope_test_gives_the_entry_distance_of_a_ray_that_hits_the_box() {
+        let bounds = unit_box();
+        let ray = Ray::init([0.0, 2.0, 2.0], [1.0, 0.0, 0.0]);
+        assert_eq!(bounds.intersect(&ray), Some(1.0));
+        let ray = Ray::init([5.0, 5.0, 5.0], [-1.0, -1.0, -1.0]);
+        assert_eq!(bounds.intersect(&ray), Some(2.0));
+        let miss = Ray::init([0.0, 2.0, 4.0], [1.0, 0.0, 0.0]);
+        assert_eq!(bounds.intersect(&miss), None);
+        let away = Ray::init([0.0, 2.0, 2.0], [-1.0, 0.0, 0.0]);
+        assert_eq!(bounds.intersect(&away), None);
+    }
+
+    #[test]
+    fn the_slope_test_and_the_slab_test_agree_on_hit_and_miss_for_rays_in_all_directions() {
+        let bounds = unit_box();
+        let mut disagreements = 0;
+        for ix in -2i32..=2 {
+            for iy in -2i32..=2 {
+                for iz in -2i32..=2 {
+                    if ix == 0 && iy == 0 && iz == 0 {
+                        continue;
+                    }
+                    for origin in [[0.0, 0.0, 0.0], [2.0, 2.0, -3.0], [5.0, 0.5, 2.0], [2.0, 2.0, 2.0], [4.0, 4.0, 4.0], [-1.0, 2.5, 3.5]] {
+                        let ray = Ray::init(origin, [ix as f32, iy as f32, iz as f32]);
+                        let slope = bounds.intersect(&ray);
+                        let slab = bounds.intersect_range(&ray).filter(|(near, far)| far >= near);
+                        let inside = bounds.inside_point(origin);
+                        if !inside && slope.is_some() != slab.is_some() {
+                            disagreements += 1;
+                        }
+                        if let (Some(t), Some((t0, _))) = (slope, slab) {
+                            if !inside {
+                                assert!((t - t0).abs() <= 1e-4 * t0.abs().max(1.0), "{origin:?} {ix} {iy} {iz}: {t} {t0}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(disagreements, 0);
+    }
+
+    #[test]
+    fn a_box_unions_scales_and_reports_its_dimensions() {
+        let mut bounds = BoundingBox3d::reset();
+        assert!(!bounds.is_initialized());
+        bounds.union_point([0.0, 0.0, 0.0]);
+        bounds.union(&BoundingBox3d::new([4.0, 1.0, 2.0], [0.0, 0.0, 0.0]));
+        assert_eq!(bounds.extent(), [4.0, 1.0, 2.0]);
+        assert_eq!(bounds.max_dimension(), 2);
+        assert_eq!(bounds.surface_area(), 2.0 * (8.0 + 4.0 + 2.0));
+        bounds.scale(0.5);
+        assert_eq!(bounds.extent(), [2.0, 0.5, 1.0]);
+        assert_eq!(bounds.center(), [2.0, 0.5, 1.0]);
+    }
+}

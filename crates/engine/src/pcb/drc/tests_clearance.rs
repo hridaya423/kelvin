@@ -354,3 +354,83 @@ fn courtyard_index_matches_a_brute_force_scan() {
     expr.query_courtyard_index(&query(-50.0, -50.0, 250.0, 250.0), |footprint| all.insert(footprint));
     assert_eq!(all, BTreeSet::from([0, 1, 2, 3]));
 }
+
+#[test]
+fn interactive_courtyard_conflicts_of_overlapping_footprints() {
+    use std::collections::BTreeSet;
+
+    use crate::pcb::expr::item::ItemId;
+
+    let mut board = crate::pcb::board::Board::default();
+    for position in [(0.0, 0.0), (1.0, 0.0), (20.0, 0.0), (2.0, 0.0)] {
+        board.footprints.push(courtyard_footprint(Some(position), (2.0, 2.0)));
+    }
+    let drc = DrcBoard::from_board(board);
+    let expr = drc.expr_board();
+    let engine = drc.engine(&expr);
+    let conflicts = |moving: &[usize]| super::interactive_courtyard_clearance::interactive_courtyard_conflicts(&engine, &expr, moving);
+    let footprints = |indices: &[u32]| indices.iter().map(|&index| ItemId::Footprint(index)).collect::<BTreeSet<_>>();
+    assert_eq!(conflicts(&[0]), footprints(&[0, 1]));
+    assert_eq!(conflicts(&[2]), BTreeSet::new());
+    assert_eq!(conflicts(&[0, 1]), footprints(&[1, 3]));
+}
+
+#[test]
+fn interactive_courtyard_conflicts_include_every_courtyard_marker_of_a_board() {
+    use crate::pcb::expr::item::ItemId;
+
+    let codes = [DrcCode::OverlappingFootprints, DrcCode::PthInCourtyard, DrcCode::NpthInCourtyard];
+    let mut drc = qa_board("issue21746/issue21746");
+    ignore(&mut drc, &DrcCode::ALL);
+    for code in codes {
+        drc.design.set_severity(code, Severity::Error);
+    }
+    let violations: Vec<Violation> = run(&mut drc).into_iter().filter(|v| codes.contains(&v.code)).collect();
+    assert!(!violations.is_empty());
+    let map = item_map(&drc.board);
+    let expr = drc.expr_board();
+    let engine = drc.engine(&expr);
+    for violation in &violations {
+        let owners: Vec<usize> = violation
+            .items
+            .iter()
+            .filter_map(|uuid| match map[uuid] {
+                ItemId::Footprint(index) => Some(index as usize),
+                other => other.parent_footprint(),
+            })
+            .collect();
+        assert_eq!(owners.len(), 2, "{violation:?}");
+        let found = super::interactive_courtyard_clearance::interactive_courtyard_conflicts(&engine, &expr, &owners[..1]);
+        assert!(found.contains(&ItemId::Footprint(owners[1] as u32)), "{violation:?}");
+    }
+}
+
+#[test]
+fn interactive_courtyard_conflicts_with_a_footprint_keepout() {
+    use std::collections::BTreeSet;
+
+    use crate::geom::V2;
+    use crate::pcb::expr::item::ItemId;
+    use crate::pcb::layer::{Lset, F_CU};
+    use crate::pcb::polyline::LineChain;
+    use crate::pcb::units::mm_to_iu;
+    use crate::pcb::zone::Zone;
+
+    let mut board = crate::pcb::board::Board::default();
+    for position in [(0.0, 0.0), (20.0, 0.0)] {
+        board.footprints.push(courtyard_footprint(Some(position), (2.0, 2.0)));
+    }
+    let mut zone = Zone::new();
+    zone.is_rule_area = true;
+    zone.do_not_allow_footprints = true;
+    zone.layers = Lset::of(&[F_CU]);
+    let corner = |x: f64, y: f64| V2::new(mm_to_iu(x), mm_to_iu(y));
+    zone.outline = vec![LineChain { points: vec![corner(-5.0, -5.0), corner(5.0, -5.0), corner(5.0, 5.0), corner(-5.0, 5.0)], closed: true, ..LineChain::default() }];
+    board.zones.push(zone);
+    let drc = DrcBoard::from_board(board);
+    let expr = drc.expr_board();
+    let engine = drc.engine(&expr);
+    let conflicts = |moving: &[usize]| super::interactive_courtyard_clearance::interactive_courtyard_conflicts(&engine, &expr, moving);
+    assert_eq!(conflicts(&[0]), BTreeSet::from([ItemId::Footprint(0), ItemId::Zone(0)]));
+    assert_eq!(conflicts(&[1]), BTreeSet::new());
+}

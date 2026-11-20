@@ -88,7 +88,7 @@ pub(crate) fn private_work(shared: PathBuf) -> PathBuf {
     path
 }
 
-pub(crate) fn publish(temporary: &Path, final_path: &Path) -> std::io::Result<()> {
+pub(crate) fn publish_file(temporary: &Path, final_path: &Path) -> std::io::Result<()> {
     fs::rename(temporary, final_path).or_else(|_| fs::copy(temporary, final_path).map(|_| ()).and_then(|()| fs::remove_file(temporary)))
 }
 

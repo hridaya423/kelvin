@@ -24,10 +24,6 @@ impl RawBoard {
         self.string_table.get(&key).map(|bytes| wx(bytes)).unwrap_or_default()
     }
 
-    pub fn resolve_string(&self, key: u32) -> Option<String> {
-        self.string_table.get(&key).map(|bytes| wx(bytes))
-    }
-
     pub fn is_sentinel(&self, key: u32) -> bool {
         self.sentinels.contains(&key)
     }

@@ -46,6 +46,7 @@ pub mod pcb_draw;
 mod pcb_barcode;
 mod pcb_global_delete;
 mod pcb_global_edit;
+mod pcb_swap_layers;
 pub(crate) mod pcb_text;
 mod pcb_track;
 mod pcb_zone_create;

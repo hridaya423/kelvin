@@ -72,3 +72,9 @@ The user's task (the rule of 2026-11-19, step 2):
 - App: the dialog with Items to Delete, Filter Settings and Layers (All layers, or Current layer only with the layer picker prefilled with the active layer). Menu: Edit > Delete Items; scene `delete-items`.
 - Open: Markers, tuning patterns without members.
 
+## Slice 5: Swap Layers (2026-11-20)
+
+- Engine: `board.swap_layers` takes `map`, an object from copper layer names to copper layer names. Tracks take the new layer, blind and buried vias take the new pair, zones take the mapped layer set, board drawings take the new layer through the one property setter (`Layer`). Through vias, footprint items and tuning pattern members stay. A layer that is not an enabled copper layer is refused.
+- App: the dialog has a row for each of the 32 possible copper layers; `shown` hides the rows that the board does not have (the hidden field `copper_layers`, set by `load`, holds the count). `Picker::Copper` lists the copper layers with their swatches. Menu: Edit > Swap Layers; scene `swap-layers`.
+- Open: none known.
+

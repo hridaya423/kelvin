@@ -23,6 +23,7 @@ pub type Values = Map<String, Value>;
 pub enum Picker {
     None,
     Layer(&'static str),
+    Copper(&'static str),
     Font(&'static str),
 }
 

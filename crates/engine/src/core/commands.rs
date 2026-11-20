@@ -332,6 +332,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_text::ADD_TEXT_BOX,
     super::pcb_global_edit::EDIT_TEXT_AND_GRAPHICS,
     super::pcb_global_delete::DELETE_ITEMS,
+    super::pcb_swap_layers::SWAP_LAYERS,
     pcb_barcode::ADD_BARCODE,
     pcb_barcode::EDIT_BARCODE,
     pcb_track::ADD_TRACK,

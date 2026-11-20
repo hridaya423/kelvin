@@ -203,6 +203,7 @@ pub struct State {
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
     pub fields_table: Option<crate::fields_table::FieldsTable>,
     pub board_statistics: Option<crate::board_statistics::BoardStatistics>,
+    pub preferences: Option<crate::preferences::Preferences>,
     pub statistics_options: crate::board_statistics::Options,
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
@@ -340,6 +341,7 @@ impl State {
             rule_editor: None,
             fields_table: None,
             board_statistics: None,
+            preferences: None,
             statistics_options: crate::board_statistics::Options::default(),
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
@@ -973,6 +975,7 @@ impl State {
             Action::InspectConstraints => self.inspect_constraints(),
             Action::DiffFootprint => self.diff_selected_footprint(),
             Action::BoardStatistics => self.open_board_statistics(),
+            Action::OpenPreferences => self.open_preferences(),
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
@@ -1054,7 +1057,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.board_statistics.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.board_statistics.is_some() || s.preferences.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1237,6 +1240,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -1776,6 +1780,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new(">layer");
     }),
+    ("preferences", crate::preferences::scenes::open),
+    ("preferences-mouse", crate::preferences::scenes::mouse),
+    ("preferences-pcb", crate::preferences::scenes::pcb),
+    ("preferences-display", crate::preferences::scenes::display),
+    ("preferences-editing", crate::preferences::scenes::editing),
+    ("preferences-invalid", crate::preferences::scenes::invalid),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),
     ("symbol-fields-table", crate::fields_table::scenes::open),

@@ -801,3 +801,29 @@ fn update_pcb_reports_a_dry_run_changes_nothing_and_update_pcb_keeps_the_dialog_
     assert_eq!(footprints(&s), before, "the board of the demo has every footprint of its schematic");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_options_to_the_session() {
+    let mut s = State::blank();
+    let (wires, mode, pitch) = (s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x);
+    s.open_preferences();
+    let cursors = |s: &State| s.preferences.as_ref().unwrap().common.values.appearance_use_custom_cursors;
+    let custom = cursors(&s);
+    s.preferences_toggle(14);
+    assert_eq!(cursors(&s), !custom, "Disable custom cursors writes the opposite of the setting");
+    s.preferences_page(4);
+    s.preferences_toggle(4);
+    s.preferences_pick(1, 2);
+    s.preferences.as_mut().unwrap().edits[15] = rune::TextEdit::new("200");
+    s.preferences_edited(15);
+    s.preferences.as_mut().unwrap().edits[15] = rune::TextEdit::new("wide");
+    s.preferences_edited(15);
+    s.preferences_ok();
+    assert!(s.preferences.is_some(), "a field that is not a number keeps the dialog open");
+    s.preferences.as_mut().unwrap().edits[15] = rune::TextEdit::new("200");
+    s.preferences_edited(15);
+    s.preferences_ok();
+    assert!(s.preferences.is_none());
+    assert_eq!((s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x), (!wires, 2, 200));
+    assert_ne!((wires, mode, pitch), (!wires, 2, 200));
+}

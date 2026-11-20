@@ -4,7 +4,7 @@ pub mod scenes;
 mod view;
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use kelvin_engine::library::LibraryKind;
 use kelvin_engine::project::env_vars::Environment;
@@ -44,6 +44,8 @@ pub struct LibraryTables {
     pub tab: usize,
     pub sides: [Option<Side>; 2],
     pub selected: Option<usize>,
+    pub filter: TextEdit,
+    pub invalid: Option<(usize, usize)>,
     pub status: Option<String>,
     pub substitutions: Vec<(String, String)>,
     pub kit: Kit,
@@ -59,6 +61,13 @@ impl LibraryTables {
 
     pub fn side(&self) -> Option<&Side> {
         self.sides[self.tab].as_ref()
+    }
+
+    pub fn shown(&self) -> Vec<usize> {
+        let Some(side) = self.side() else { return Vec::new() };
+        let needle = self.filter.text.trim().to_lowercase();
+        let matches = |entry: &Entry| [NICKNAME, URI, DESCRIPTION].iter().any(|&column| entry.cells[column].text.to_lowercase().contains(&needle));
+        (0..side.entries.len()).filter(|&row| needle.is_empty() || matches(&side.entries[row])).collect()
     }
 }
 
@@ -154,10 +163,22 @@ fn panel(s: &mut State) -> &mut LibraryTables {
     s.library_tables.as_mut().expect("the library tables are open")
 }
 
+pub fn filter_of(s: &mut State) -> &mut TextEdit {
+    &mut panel(s).filter
+}
+
 pub fn edit_of(s: &mut State, row: usize, column: usize) -> &mut TextEdit {
     let tables = panel(s);
     let tab = tables.tab;
     &mut tables.sides[tab].as_mut().expect("the tab has a table").entries[row].cells[column]
+}
+
+fn shortened(path: &str, substitutions: &[(String, String)]) -> String {
+    let best = substitutions.iter().filter(|(_, value)| !value.is_empty()).filter_map(|(name, value)| {
+        let value = value.replace('\\', "/");
+        path.strip_prefix(value.trim_end_matches('/')).filter(|rest| rest.starts_with('/')).map(|rest| (value.len(), format!("{name}{rest}")))
+    });
+    best.max_by_key(|(length, _)| *length).map_or_else(|| path.to_owned(), |(_, short)| short)
 }
 
 fn illegal_character(nickname: &str) -> Option<char> {
@@ -171,6 +192,8 @@ impl State {
             tab: 0,
             sides: [Some(global_side(kind)), project_side(self, kind)],
             selected: None,
+            filter: TextEdit::new(""),
+            invalid: None,
             status: None,
             substitutions: Vec::new(),
             kit: kit(&self.theme.c),
@@ -188,11 +211,14 @@ impl State {
         let tables = panel(self);
         tables.tab = tab;
         tables.selected = None;
+        tables.invalid = None;
         tables.status = None;
     }
 
     pub fn library_tables_select(&mut self, row: usize) {
-        panel(self).selected = Some(row);
+        let tables = panel(self);
+        tables.selected = Some(row);
+        tables.invalid = None;
     }
 
     pub fn library_tables_toggle(&mut self, row: usize, visible: bool) {
@@ -207,6 +233,11 @@ impl State {
         tables.selected = Some(row);
     }
 
+    pub fn library_tables_error_key(&self) -> Option<(String, String)> {
+        let (tab, row) = self.library_tables.as_ref()?.invalid?;
+        Some((format!("library-row-{tab}-{row}"), format!("library-cell-{tab}-{row}-{NICKNAME}")))
+    }
+
     pub fn library_tables_add(&mut self) {
         let tables = panel(self);
         let tab = tables.tab;
@@ -214,6 +245,26 @@ impl State {
         let blank = LibraryTableRow { library_type: "KiCad".to_owned(), ..LibraryTableRow::default() };
         side.entries.push(entry_of(&blank));
         tables.selected = Some(side.entries.len() - 1);
+        tables.filter = TextEdit::new("");
+    }
+
+    pub fn library_tables_add_existing(&mut self, path: &Path) {
+        let tables = panel(self);
+        let tab = tables.tab;
+        let name = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+        let legacy = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("lib"));
+        let uri = shortened(&path.to_string_lossy().replace('\\', "/"), &tables.substitutions);
+        let Some(side) = tables.sides[tab].as_mut() else { return };
+        if side.entries.iter().any(|entry| entry.cells[NICKNAME].text.trim() == name) {
+            tables.status = Some(format!("A library with the nickname '{name}' is in the table already."));
+            return;
+        }
+        let blank = LibraryTableRow { nickname: name, uri, library_type: if legacy { "Legacy" } else { "KiCad" }.to_owned(), ..LibraryTableRow::default() };
+        side.entries.push(entry_of(&blank));
+        tables.selected = Some(side.entries.len() - 1);
+        tables.filter = TextEdit::new("");
+        tables.invalid = None;
+        tables.status = None;
     }
 
     pub fn library_tables_remove(&mut self) {
@@ -267,6 +318,8 @@ impl State {
                 if let Some(message) = message {
                     tables.tab = tab;
                     tables.selected = Some(row);
+                    tables.invalid = Some((tab, row));
+                    tables.filter = TextEdit::new("");
                     tables.status = Some(message);
                     return false;
                 }

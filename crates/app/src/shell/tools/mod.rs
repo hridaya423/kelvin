@@ -239,6 +239,10 @@ pub fn unfold_scene(s: &mut State, chain: bool) {
     sheet_draw::scene_unfold(s, chain);
 }
 
+pub fn refresh_sheet_draw(s: &mut State) {
+    sheet_draw::refresh(s);
+}
+
 pub fn drag_scene(s: &mut State) {
     sheet_draw::scene_drag(s);
 }

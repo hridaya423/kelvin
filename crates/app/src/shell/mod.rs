@@ -830,6 +830,16 @@ impl State {
             Action::PlaceHierLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::HierLabel),
             Action::SheetUndoSegment => self.run(Action::Delete),
             Action::SheetPosture => {}
+            Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
+                let mode = match a {
+                    Action::LineModeFree => 0,
+                    Action::LineMode90 => 1,
+                    Action::LineMode45 => 2,
+                    _ => (self.ui.eeschema.drawing_line_mode + 1) % 3,
+                };
+                self.ui.eeschema.drawing_line_mode = mode;
+                tools::refresh_sheet_draw(self);
+            }
             Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if self.ui.view == View::Schematic => {
                 let ids: Vec<String> = self.shown_selection().iter().map(Kiid::to_string).collect();
                 if !ids.is_empty() {

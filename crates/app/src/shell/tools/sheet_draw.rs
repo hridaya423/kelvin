@@ -147,15 +147,20 @@ pub struct Draw {
     entry: usize,
     unfold: Option<Unfold>,
     block: Option<String>,
+    mode: i32,
+    posture: bool,
 }
+
+const LINE_MODE_FREE: i32 = 0;
+const LINE_MODE_45: i32 = 2;
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None }
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode: 1, posture: false }
     }
 
     pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None };
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode: 1, posture: false };
         if kind.corners().is_some() {
             draw.corners = points.to_vec();
         } else if let Some(&first) = points.first() {
@@ -192,7 +197,7 @@ impl Draw {
         }
         let hint = match (self.kind, self.drawing()) {
             (Kind::Wire | Kind::Bus | Kind::Line, false) => "click where it starts",
-            (Kind::Wire | Kind::Bus | Kind::Line, true) => "click to bend; double-click, Enter or a pin ends it; / turns the corner",
+            (Kind::Wire | Kind::Bus | Kind::Line, true) => "click to bend; double-click, Enter or a pin ends it; / turns the corner; Shift+Space changes the line mode",
             (Kind::Junction, _) => "click to place a junction",
             (Kind::Text, _) => "click where the text goes",
             (Kind::SheetPin, _) => "click on the edge of a sheet",
@@ -222,18 +227,48 @@ impl Draw {
             return;
         }
         let (start, end) = self.segments[n - 2];
-        let (dx, dy) = (at.x - start.x, at.y - start.y);
-        let (prefer_horizontal, prefer_vertical) = (end.x != start.x, end.y != start.y);
-        let vertical = V2::new(start.x, at.y);
-        let horizontal = V2::new(at.x, start.y);
-        let corner = match (prefer_vertical, prefer_horizontal) {
-            (true, _) => vertical,
-            (false, true) => horizontal,
-            _ if dx.abs() < dy.abs() => vertical,
-            _ => horizontal,
+        if self.mode == LINE_MODE_FREE {
+            self.segments[n - 2].1 = at;
+            self.segments[n - 1] = (at, at);
+            return;
+        }
+        let forty_five = self.mode == LINE_MODE_45;
+        let posture = self.posture;
+        let delta = at - start;
+        let (x_dir, y_dir) = (if delta.x > 0 { 1 } else { -1 }, if delta.y > 0 { 1 } else { -1 });
+        let (next_start, next_end) = self.segments[n - 1];
+        let (mut prefer_horizontal, mut prefer_vertical) = if forty_five && posture {
+            (next_end.x != next_start.x, next_end.y != next_start.y)
+        } else {
+            (end.x != start.x, end.y != start.y)
         };
-        self.segments[n - 2].1 = corner;
-        self.segments[n - 1] = (corner, at);
+        let break_vertical = || match (forty_five, posture) {
+            (true, false) => V2::new(start.x, at.y - y_dir * delta.x.abs()),
+            (true, true) => V2::new(at.x, start.y + y_dir * delta.x.abs()),
+            _ => V2::new(start.x, at.y),
+        };
+        let break_horizontal = || match (forty_five, posture) {
+            (true, false) => V2::new(at.x - x_dir * delta.y.abs(), start.y),
+            (true, true) => V2::new(start.x + x_dir * delta.y.abs(), at.y),
+            _ => V2::new(at.x, start.y),
+        };
+        let mut mid = V2::ZERO;
+        if prefer_vertical {
+            mid = break_vertical();
+        } else if prefer_horizontal {
+            mid = break_horizontal();
+        }
+        let from_mid = mid - start;
+        if forty_five && !posture && ((from_mid.x < 0) != (delta.x < 0) || (from_mid.y < 0) != (delta.y < 0)) {
+            (prefer_vertical, prefer_horizontal) = (false, false);
+        } else if forty_five && posture && (from_mid.x.abs() > delta.x.abs() || from_mid.y.abs() > delta.y.abs()) {
+            (prefer_vertical, prefer_horizontal) = (false, false);
+        }
+        if !prefer_horizontal && !prefer_vertical {
+            mid = if delta.x.abs() < delta.y.abs() { break_vertical() } else { break_horizontal() };
+        }
+        self.segments[n - 2].1 = mid;
+        self.segments[n - 1] = (mid, at);
     }
 
     fn track(&mut self, at: V2) {
@@ -256,6 +291,9 @@ impl Draw {
         if !null(self.segments[n - 1]) || !null(self.segments[n - 2]) {
             self.segments[n - 1].1 = at;
             self.segments.push((at, at));
+            if self.mode == LINE_MODE_45 {
+                self.segments.push((at, at));
+            }
         }
     }
 
@@ -283,6 +321,12 @@ impl Draw {
     fn switch_posture(&mut self) {
         let n = self.segments.len();
         if n < 2 {
+            return;
+        }
+        if self.mode == LINE_MODE_45 {
+            self.posture = !self.posture;
+            let at = self.segments[n - 1].1;
+            self.follow(at);
             return;
         }
         let (second, first) = (self.segments[n - 1], self.segments[n - 2]);
@@ -335,7 +379,24 @@ fn terminal(s: &State, layer: &str, at: V2) -> bool {
     engine.query("terminal.point", &json!({ "document": document, "at": nm(at), "layer": layer })).is_ok_and(|reply| reply["terminal"] == true)
 }
 
+pub fn refresh(s: &mut State) {
+    sync_line_mode(s);
+    if let Some(d) = draw(s)
+        && let Some((at, _)) = d.cursor
+    {
+        d.track(at);
+    }
+}
+
+fn sync_line_mode(s: &mut State) {
+    let mode = s.ui.eeschema.drawing_line_mode;
+    if let Some(d) = draw(s) {
+        d.mode = mode;
+    }
+}
+
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
+    sync_line_mode(s);
     let Some(kind) = draw(s).map(|d| d.kind) else { return false };
     let (at, anchored) = snap(s, kind, point, mods);
     let mut moved_to = false;
@@ -351,6 +412,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
 }
 
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
+    sync_line_mode(s);
     let Some(kind) = draw(s).map(|d| d.kind) else { return };
     let (at, anchored) = snap(s, kind, [d.x, d.y], tx.mods());
     if let Some(draw) = draw(s) {
@@ -866,6 +928,7 @@ pub fn cancel(s: &mut State) {
 }
 
 pub fn action(s: &mut State, a: Action) -> bool {
+    sync_line_mode(s);
     let Some(d) = draw(s) else { return false };
     if d.kind == Kind::BusEntry {
         match a {
@@ -1383,6 +1446,50 @@ mod tests {
         assert_eq!(d.segments, vec![(v(0, 0), v(60, 0)), (v(60, 0), v(60, 90))]);
         d.follow(v(30, 0));
         assert_eq!(d.points(), vec![v(0, 0), v(30, 0)]);
+    }
+
+    #[test]
+    fn free_mode_draws_one_diagonal_segment_per_click() {
+        let mut d = Draw::new(Kind::Wire);
+        d.mode = LINE_MODE_FREE;
+        d.click(v(0, 0));
+        d.follow(v(100, 40));
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 40)]);
+        d.click(v(100, 40));
+        d.follow(v(150, 90));
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 40), v(150, 90)]);
+        assert!(d.undo_last_segment());
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 40)]);
+    }
+
+    #[test]
+    fn forty_five_mode_bends_at_forty_five_degrees_and_places_both_segments_at_a_click() {
+        let mut d = Draw::new(Kind::Wire);
+        d.mode = LINE_MODE_45;
+        d.click(v(0, 0));
+        d.follow(v(100, 40));
+        assert_eq!(d.points(), vec![v(0, 0), v(60, 0), v(100, 40)]);
+        d.posture = true;
+        d.follow(v(100, 40));
+        assert_eq!(d.points(), vec![v(0, 0), v(40, 40), v(100, 40)]);
+        d.click(v(100, 40));
+        assert_eq!(d.segments.len(), 4);
+        d.follow(v(100, 90));
+        assert_eq!(d.points().first(), Some(&v(0, 0)));
+        assert_eq!(d.points().last(), Some(&v(100, 90)));
+    }
+
+    #[test]
+    fn the_line_mode_actions_set_the_setting_and_next_goes_round() {
+        let Some(mut s) = schematic() else { return };
+        s.run(Action::LineModeFree);
+        assert_eq!(s.ui.eeschema.drawing_line_mode, 0);
+        s.run(Action::LineModeNext);
+        assert_eq!(s.ui.eeschema.drawing_line_mode, 1);
+        s.run(Action::LineMode45);
+        assert_eq!(s.checked(Action::LineMode45), Some(true));
+        s.run(Action::LineModeNext);
+        assert_eq!(s.ui.eeschema.drawing_line_mode, 0);
     }
 
     #[test]

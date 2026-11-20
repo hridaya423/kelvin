@@ -272,7 +272,7 @@ Read from `docs/parity/01` to `13` after `git merge dev-next` (rows whose stream
 | XL | Outline font and decomposer (13-core, font-hinting) | partial | CFF fonts and the tofu glyph | 9 |
 | XL | Connection graph (13-core, plot-2) | partial | `test_resolve_drivers.cpp`, 5 cases not ported; `nested_groups` is KiCad's pointer order | 10 |
 | L | VRML export (08-formats) | partial | the STEP model that replaces a missing VRML file | 1 |
-| L | IDF export (08-formats) | partial | footprints with an `.idf` model (no corpus board; no oracle for the writer) | 6 |
+| L | IDF export (08-formats) | done | footprints with an `.idf` model: ported, 7 unit tests with hand-computed numbers, test_idf2.emp read (no kicad-cli oracle) | 6 |
 | L | 3D Export and Export 3D Model dialogs (11-dialogs) | in progress | app side (shell lane); the engine options exist | report only |
 | L | BOM export (08-formats) | partial | variants have no gate case | 7 |
 | L | Fab plot of the schematic (08-formats) | partial | `legacy_pot` (`MigrateSimModel`, lane schematic); 20 demo SVGs equal in pixels only | 8 |

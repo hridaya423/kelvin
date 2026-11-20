@@ -1,0 +1,310 @@
+// Port of KiCad 10.0.8 pcbnew/tools/drawing_tool.cpp DRAWING_TOOL::PlaceTuningPattern with pcbnew/generators/pcb_tuning_pattern.cpp (the first click picks the track, the cursor sets the end and the side of the pattern, the second click places it).
+
+use std::collections::HashSet;
+
+use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::geom::V2;
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::generator::TuningStatus;
+use kelvin_engine::pcb::track::{BoardTrack, Track};
+use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas};
+use serde_json::json;
+
+use super::super::keymap::Action;
+use super::super::State;
+use super::grid::{self, Snapper};
+use super::measure::{dimension_label, readout, units};
+use super::select::DRAG_SLOP;
+use super::{Active, editor, per_point, screen, world};
+
+const PICK_SLOP: f64 = 3.0;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    Single,
+    DiffPair,
+    DiffPairSkew,
+}
+
+impl Mode {
+    fn arg(self) -> &'static str {
+        match self {
+            Mode::Single => "single",
+            Mode::DiffPair => "diff_pair",
+            Mode::DiffPairSkew => "diff_pair_skew",
+        }
+    }
+
+    fn action(self) -> Action {
+        match self {
+            Mode::Single => Action::TuneSingleTrack,
+            Mode::DiffPair => Action::TuneDiffPair,
+            Mode::DiffPairSkew => Action::TuneDiffPairSkew,
+        }
+    }
+
+    fn of(action: Action) -> Option<Mode> {
+        [Mode::Single, Mode::DiffPair, Mode::DiffPairSkew].into_iter().find(|mode| mode.action() == action)
+    }
+}
+
+struct Stroke {
+    points: Vec<V2>,
+    width: i32,
+    layer: i32,
+}
+
+struct Pattern {
+    strokes: Vec<Stroke>,
+    status: TuningStatus,
+    length: i32,
+}
+
+#[derive(Default)]
+pub struct Meander {
+    mode: Mode,
+    picked: Option<(Kiid, V2)>,
+    hover: Option<Kiid>,
+    cursor: V2,
+    snapper: Snapper,
+    preview: Option<Result<Pattern, String>>,
+    masked: Option<Stroke>,
+}
+
+fn state(s: &mut State) -> Option<&mut Meander> {
+    match &mut s.tools.active {
+        Some(Active::Meander(m)) => Some(m),
+        _ => None,
+    }
+}
+
+pub fn action(s: &mut State, a: Action) -> bool {
+    let Some(mode) = Mode::of(a) else { return false };
+    start(s, mode);
+    true
+}
+
+pub fn start(s: &mut State, mode: Mode) {
+    if s.ui.view != super::super::View::Board || s.engine.is_none() {
+        return;
+    }
+    if !matches!(s.tools.active, Some(Active::Meander(_))) {
+        if s.tools.active.is_some() {
+            super::cancel(s);
+            s.tools.active = None;
+        }
+        s.tools.select.cancel();
+        s.tools.active = Some(Active::Meander(Meander::default()));
+    }
+    if let Some(m) = state(s) {
+        m.mode = mode;
+        m.picked = None;
+        m.preview = None;
+        m.masked = None;
+    }
+    if let Some(point) = s.ui.pointer {
+        moved(s, point, Mods::default());
+    }
+}
+
+pub fn cancel(s: &mut State) {
+    match state(s) {
+        Some(m) if m.picked.is_some() => {
+            m.picked = None;
+            m.preview = None;
+            m.masked = None;
+        }
+        _ => s.tools.active = None,
+    }
+}
+
+fn stroke(track: &Track) -> Stroke {
+    let points = match track.mid {
+        None => vec![track.start, track.end],
+        Some(mid) => arc_points(track.start, mid, track.end),
+    };
+    Stroke { points, width: track.width, layer: track.layer.0 }
+}
+
+fn arc_points(start: V2, mid: V2, end: V2) -> Vec<V2> {
+    let (ax, ay, bx, by, cx, cy) = (f64::from(start.x), f64::from(start.y), f64::from(mid.x), f64::from(mid.y), f64::from(end.x), f64::from(end.y));
+    let d = 2.0 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+    if d.abs() < 1e-9 {
+        return vec![start, end];
+    }
+    let ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d;
+    let uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d;
+    let radius = (ax - ux).hypot(ay - uy);
+    let angle = |x: f64, y: f64| (y - uy).atan2(x - ux);
+    let (a0, a1, a2) = (angle(ax, ay), angle(bx, by), angle(cx, cy));
+    let tau = std::f64::consts::TAU;
+    let ccw = |from: f64, to: f64| (to - from).rem_euclid(tau);
+    let sweep = if ccw(a0, a1) <= ccw(a0, a2) { ccw(a0, a2) } else { ccw(a0, a2) - tau };
+    let steps = ((sweep.abs() / tau * 64.0).ceil() as usize).max(4);
+    (0..=steps)
+        .map(|k| {
+            let a = a0 + sweep * k as f64 / steps as f64;
+            V2::new((ux + radius * a.cos()).round() as i32, (uy + radius * a.sin()).round() as i32)
+        })
+        .collect()
+}
+
+fn track_at(s: &State, at: V2) -> Option<Kiid> {
+    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
+    let accuracy = (per_point(s) * PICK_SLOP) as i32;
+    let active = i32::from(s.doc.active_layer.0);
+    let hits: Vec<&Track> = board.tracks.iter().filter_map(|track| match track {
+        BoardTrack::Track(track) if track.hit_test(at, accuracy) => Some(track),
+        _ => None,
+    }).collect();
+    hits.iter().find(|track| track.layer.0 == active).or(hits.first()).map(|track| track.uuid)
+}
+
+fn snap(s: &mut State, point: [f32; 2], mods: Mods) -> V2 {
+    let at = world(s, point);
+    let Some(m) = state(s) else { return at };
+    let mut snapper = m.snapper;
+    let (pos, _) = grid::best_snap(s, at, mods, &mut snapper, &|_| true);
+    if let Some(m) = state(s) {
+        m.snapper = snapper;
+    }
+    pos
+}
+
+fn place_call(mode: Mode, track: Kiid, at: V2, to: V2) -> Call {
+    Call { command: "board.place_tuning_pattern".into(), args: json!({ "track": track.to_string(), "at": [at.x, at.y], "to": [to.x, to.y], "mode": mode.arg() }) }
+}
+
+fn preview(engine: &mut Engine, call: Call) -> Result<Pattern, String> {
+    engine
+        .preview_batch_with(&[call], |design, diff| {
+            let added: HashSet<String> = diff.added.iter().map(|change| change.id.clone()).collect();
+            let board = design.pcb();
+            let strokes = board
+                .tracks
+                .iter()
+                .filter_map(|track| match track {
+                    BoardTrack::Track(track) if added.contains(&track.uuid.to_string()) => Some(stroke(track)),
+                    _ => None,
+                })
+                .collect();
+            let pattern = board.generators.iter().find(|generator| added.contains(&generator.uuid.to_string())).map(|generator| &generator.pattern);
+            Pattern { strokes, status: pattern.map_or(TuningStatus::Tuned, |pattern| pattern.status), length: pattern.map_or(0, |pattern| pattern.tuning_length) }
+        })
+        .map(|(_, pattern)| pattern)
+        .map_err(|failure| failure.error.to_string())
+}
+
+fn refresh(s: &mut State) {
+    let Some((mode, Some((track, at)), to)) = state(s).map(|m| (m.mode, m.picked, m.cursor)) else { return };
+    let masked = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| {
+        board.tracks.iter().find_map(|candidate| match candidate {
+            BoardTrack::Track(candidate) if candidate.uuid == track => Some(stroke(candidate)),
+            _ => None,
+        })
+    });
+    let Some(engine) = s.engine.as_mut() else { return };
+    let result = preview(engine, place_call(mode, track, at, to));
+    if let Some(m) = state(s) {
+        m.preview = Some(result);
+        m.masked = masked;
+    }
+}
+
+pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
+    let at = snap(s, point, mods);
+    let hover = track_at(s, at);
+    let Some(m) = state(s) else { return false };
+    let changed = m.cursor != at || m.hover != hover;
+    m.cursor = at;
+    m.hover = hover;
+    if changed && m.picked.is_some() {
+        refresh(s);
+    }
+    true
+}
+
+pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
+    let at = snap(s, [d.x, d.y], mods);
+    if !matches!(d.phase, Phase::Up) || d.cancelled() || d.dx.hypot(d.dy) > DRAG_SLOP {
+        return;
+    }
+    let Some(m) = state(s) else { return };
+    m.cursor = at;
+    match m.picked {
+        None => {
+            if let Some(track) = track_at(s, at)
+                && let Some(m) = state(s)
+            {
+                m.picked = Some((track, at));
+                m.preview = None;
+                refresh(s);
+            }
+        }
+        Some((track, first)) => {
+            let mode = m.mode;
+            s.engine_call(place_call(mode, track, first, at));
+            if let Some(m) = state(s) {
+                m.picked = None;
+                m.preview = None;
+                m.masked = None;
+            }
+        }
+    }
+}
+
+pub fn overlay(s: &State, m: &Meander) -> Vec<El> {
+    let c = &s.theme.c;
+    let scale = super::canvas(s).points_per_nm as f32;
+    let to_screen = |p: V2| screen(s, editor(s).mirror(s, p));
+    let mut out = Vec::new();
+    let mut shape = Shape::new();
+    let line = |shape: Shape, stroke: &Stroke, width: f32, color: rune::Color| {
+        shape.stroke_with(stroke.points.iter().map(|&p| to_screen(p)).collect::<Vec<_>>(), false, width.max(1.0), LineCap::Round, color)
+    };
+    if m.picked.is_none() {
+        let hovered = m.hover.and_then(|id| {
+            let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
+            board.tracks.iter().find_map(|track| match track {
+                BoardTrack::Track(track) if track.uuid == id => Some(stroke(track)),
+                _ => None,
+            })
+        });
+        if let Some(hovered) = hovered {
+            shape = line(shape, &hovered, hovered.width as f32 * scale + 6.0, rune::Color { a: 0.35, ..c.accent });
+        }
+    }
+    if let Some(masked) = &m.masked {
+        shape = line(shape, masked, masked.width as f32 * scale + 2.0, c.ground);
+    }
+    if let Some(Ok(pattern)) = &m.preview {
+        for part in &pattern.strokes {
+            let color = rune::Color { a: 0.9, ..s.layer_color(super::super::model::LayerId(part.layer as u8)) };
+            shape = line(shape, part, part.width as f32 * scale, color);
+        }
+    }
+    out.push(canvas(shape).key("tune").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+    if let (Some((_, first)), Some(Ok(pattern))) = (m.picked, &m.preview) {
+        let lines = vec![dimension_label("", f64::from(pattern.length), units(s), true), status_word(pattern.status).to_owned()];
+        out.push(readout(s, lines, first, m.cursor, to_screen(m.cursor)));
+    }
+    out
+}
+
+fn status_word(status: TuningStatus) -> &'static str {
+    match status {
+        TuningStatus::TooLong => "too long",
+        TuningStatus::TooShort => "too short",
+        TuningStatus::Tuned => "tuned",
+    }
+}
+
+pub fn status(s: &State, m: &Meander) -> String {
+    let name = s.keymap.binding(m.mode.action()).name.clone();
+    match (m.picked, &m.preview) {
+        (None, _) => format!("{name} · click the track to tune"),
+        (Some(_), Some(Err(reason))) => format!("{name} · {reason} · Esc picks again"),
+        (Some(_), _) => format!("{name} · move to set the end and the side · click places it · Esc picks again"),
+    }
+}

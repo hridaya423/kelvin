@@ -78,6 +78,7 @@ pub fn open(s: &mut State) {
     let shown = |nm: i32| TextEdit::new(&length(i64::from(nm), units).0);
     let mut width = shown(sizes.custom_track_width);
     width.set_selection(0, width.text.len());
+    s.tools.pair_card = false;
     s.tools.sizes = Some(SizeCard { width, diameter: shown(sizes.custom_via_size.diameter), drill: shown(sizes.custom_via_size.drill), error: None, focus: true });
 }
 
@@ -95,7 +96,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn choose(s: &mut State, args: serde_json::Value) {
-    match route::set_sizes(s, args) {
+    match route::session_step(s, "route.set_sizes", args, "Track and via sizes") {
         Ok(()) => close(s),
         Err(error) => s.toast("Track and via sizes", error.to_string(), false),
     }
@@ -114,7 +115,7 @@ fn apply(s: &mut State) {
             }
         }
     }
-    match route::set_sizes(s, args) {
+    match route::session_step(s, "route.set_sizes", args, "Track and via sizes") {
         Ok(()) => close(s),
         Err(CommandError::Argument { name, reason }) => {
             if let Some(card) = s.tools.sizes.as_mut() {
@@ -154,6 +155,10 @@ impl Rows<'_> {
 }
 
 fn entry(s: &State, key: String, label: String, on: bool, args: serde_json::Value) -> El {
+    menu_row(s, key, label, on, move |s: &mut State| choose(s, args.clone()))
+}
+
+pub(super) fn menu_row(s: &State, key: String, label: String, on: bool, press: impl Fn(&mut State) + 'static) -> El {
     let c = &s.theme.c;
     row()
         .key(key)
@@ -166,13 +171,13 @@ fn entry(s: &State, key: String, label: String, on: bool, args: serde_json::Valu
         .motion(motion::FAST)
         .cursor(Cursor::Pointer)
         .role("menuitem")
-        .on_press(move |s: &mut State| choose(s, args.clone()))
+        .on_press(press)
         .child(el().w(16.0).children(on.then(|| icon(&rune_kit::glyphs::CHECK, 14.0).color(c.ink))))
         .child(text(label).font(ty::LABEL).color(c.ink).truncate())
         .child(spacer())
 }
 
-fn heading(s: &State, label: &str) -> El {
+pub(super) fn heading(s: &State, label: &str) -> El {
     let c = &s.theme.c;
     row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(label.to_owned()).font(ty::MICRO).color(c.ink_muted))
 }

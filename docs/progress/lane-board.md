@@ -63,6 +63,18 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 04:20, head `30e05fac` (`ok/board`; `dev-next` merged at `1d37b5ca`, which holds the merge fix `5f8e58d4`):
+
+- Tests, release only, on this head: app `cargo test -j 4 --release -p kelvin-app` 152 passed, 0 failed; engine library, filtered to `route`, `layer_pair` and `project`: 197 passed, 0 failed. `cargo xtask comments`: 0 forbidden. The full engine, cli and xtask run was not repeated this round (the changes in the engine are the router session and the project settings).
+- Size card (`tools/size_card.rs`, key Q, `CustomTrackViaSize`): the starting width, the net class values, the track width and via size lists with their checks, and the three custom fields, checked as `DIALOG_TRACK_VIA_SIZE` checks them. Engine: `Engine::route_sizes`, the checks in `route.set_sizes`, the description of the choice in the note; test `custom_sizes_are_checked_and_stay_after_the_route_ends`. Snapshots judged: `route-sizes`, `route-sizes-error`, `route-sizes-custom-open`. Faults corrected: the first typed digit went after the text (the width is selected on open); "net class via" became "net class via size". Notes in `router-board.md`.
+- Layer pair (`project/layer_pairs.rs`, `tools/pair_card.rs`): `LAYER_PAIR_SETTINGS` ported with the `board.layer_pairs` list of the project file; the routing tool and the session keep it; steps `route.set_layer_pair` and `route.cycle_layer_pair`; app card, Shift+V, the V key outside a route follows the pair, the status strip names a pair that is not F.Cu / B.Cu. Two unit tests and `the_layer_pair_is_checked_and_read_back`. Snapshots judged on the CM5 demo: `cm5-route-pair`, `cm5-route-pair-inner`. Open: add, remove, rename and enable presets and save them in the project file.
+- Second oracle, full run (`cargo xtask generators-pcbnew`, 3,108 s): 13 boards, 4 equal, 9 different, 0 failed; pattern nets 262 (71 equal); other nets 3,451 (3,416 equal). The 9 boards are the ones that `generators-compare` already lists. 35 other nets differ, on boards with pattern nets that differ; the cause is not examined. Numbers and the reading are in `generators.md`. The stale work folder is gone.
+- Ledger (rule 14): Set Layer Pair (partial), Cycle Layer Pair Presets (partial), Custom Track/Via Size (new row, partial).
+- Merge: `dev-next` merged before this work; the merge fix of the orchestrator (`Form::fill` in `place_text`, one `RULE_AREA` glyph) is in the head. The rule-area glyph has its dashes now (fault of the last report closed).
+- Disk: drive C 49.7 GB free at 04:12; build directory `debug` removed after each `cargo run xtask`.
+- Faults left: the text form of the Draw Text tool is the generic command form; no pushed track in `route-shove`; the status strip overflows at 900 px.
+- Next: the router leftovers (`SelLayerAndPlaceVia`, differential pairs, `RouteSelected`, the settings dialog, the right-click menu), vias, dimensions, Bezier, text boxes, tables, Place Point, the footprint editor drawing tools.
+
 Report, 2026-11-20 02:30, head `43e085ab` (`ok/board`; `dev-next` `472c7dab` merged at `5ff2d1e0`, `2833a4e4` and `472c7dab`):
 
 - Tests, release only: app `cargo test -j 4 --release -p kelvin-app` 149 passed, 0 failed (on this head). Engine, cli, xtask on the head before the last two app-only slices (`316ec2e3`): engine 1,443 passed, cli and xtask pass, one failure outside this lane (`a_group_position_is_the_box_centre...`, see "For the orchestrator"). `cargo check --all-targets` clean, `cargo xtask comments` 0 forbidden (run with the built `xtask.exe` while the oracle holds the build of `release/xtask.exe`).

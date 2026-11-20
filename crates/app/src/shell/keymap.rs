@@ -286,7 +286,6 @@ pub enum Action {
     DrawBezier,
     DrawVia,
     DrawPoint,
-    DrawTable,
     DrawAlignedDimension,
     DrawOrthogonalDimension,
     DrawCenterDimension,

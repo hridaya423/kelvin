@@ -61,7 +61,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
             Some("Start the routing tool first.")
         }
         Action::DrawArcPosture | Action::DrawWidthUp | Action::DrawWidthDown | Action::DrawDeleteLastPoint | Action::DrawCloseOutline | Action::DrawDimensionArrows if !super::super::tools::drawing_tool(s) => Some("Start a drawing tool first."),
-        Action::DrawPoint | Action::DrawTable if s.ui.view != View::Board => Some("The board editor draws this."),
+        Action::DrawTable if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and board editors draw this."),
+        Action::DrawPoint if s.ui.view != View::Board => Some("The board editor draws this."),
         Action::DrawZoneCutout | Action::DrawSimilarZone if s.ui.view != View::Board => Some("The board editor draws this."),
         Action::DrawZoneCutout | Action::DrawSimilarZone if super::super::tools::selected_zone(s).is_none() => Some("Select one zone first."),
         Action::BreakTrack if s.ui.view != View::Board => Some("The board editor breaks tracks."),
@@ -72,7 +73,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc if !matches!(s.ui.view, View::Symbol | View::Schematic) => Some("The schematic and symbol editors draw this."),
         Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if !matches!(s.ui.view, View::Symbol | View::Schematic) => Some("The schematic and symbol editors do this."),
         Action::DrawBezier | Action::DrawTextBox if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and board editors draw this."),
-        Action::DrawWires | Action::DrawBuses | Action::DrawGraphicLines | Action::PlaceJunction | Action::PlaceNoConnect | Action::PlaceLabel | Action::PlaceGlobalLabel | Action::PlaceHierLabel | Action::DragKeep | Action::PlaceNextUnit | Action::PlaceSheetPin | Action::UnfoldBus | Action::PlaceDesignBlock | Action::DrawSheetFromBlock | Action::DrawTable | Action::PlaceImage | Action::PlaceClassLabel | Action::PlaceSymbol | Action::PlacePower | Action::PlaceSchText | Action::DrawSheet | Action::PlaceBusEntry | Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext | Action::AnnotateAuto if s.ui.view != View::Schematic => Some("The schematic editor draws this."),
+        Action::DrawWires | Action::DrawBuses | Action::DrawGraphicLines | Action::PlaceJunction | Action::PlaceNoConnect | Action::PlaceLabel | Action::PlaceGlobalLabel | Action::PlaceHierLabel | Action::DragKeep | Action::PlaceNextUnit | Action::PlaceSheetPin | Action::UnfoldBus | Action::PlaceDesignBlock | Action::DrawSheetFromBlock | Action::PlaceImage | Action::PlaceClassLabel | Action::PlaceSymbol | Action::PlacePower | Action::PlaceSchText | Action::DrawSheet | Action::PlaceBusEntry | Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext | Action::AnnotateAuto if s.ui.view != View::Schematic => Some("The schematic editor draws this."),
         Action::SimProbe if s.ui.view != View::Schematic => Some("The schematic editor probes."),
         Action::SimProbe if s.simulator.is_none() => Some("Open the simulator first."),
         Action::UnfoldBus if super::super::tools::find_bus(s).is_none() => Some("Select a bus, or point at one."),

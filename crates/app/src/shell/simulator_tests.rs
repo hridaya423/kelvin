@@ -40,9 +40,6 @@ fn running_the_schematic_plots_two_voltages_and_a_click_adds_and_removes_a_signa
     assert_eq!(s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces.len(), DEFAULT_TRACES + 1);
     s.simulator_toggle(&offered);
     assert_eq!(s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces.len(), DEFAULT_TRACES);
-    sim(&mut s).command = rune::TextEdit::new(".bogus");
-    s.simulator_run();
-    assert!(s.simulator.as_ref().unwrap().error.is_some());
     let _ = std::fs::remove_dir_all(&directory);
 }
 

@@ -40,6 +40,7 @@ pub mod registry;
 pub mod report;
 pub mod rtree;
 pub mod rule_editor;
+pub mod show_matches;
 pub mod run;
 pub mod schematic_parity;
 pub mod silk_clearance;

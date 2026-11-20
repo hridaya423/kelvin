@@ -14,7 +14,9 @@ use crate::libeval::units::EdaUnits;
 use crate::pcb::board::Board;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::code::DrcCode;
-use crate::pcb::drc::engine::DrcEngine;
+use crate::kiid::Kiid;
+use crate::pcb::drc::describe::item_description;
+use crate::pcb::drc::engine::{DrcEngine, RulesError};
 use crate::pcb::drc::inspection::Inspector;
 use crate::pcb::layer::F_CU;
 use crate::pcb::drc::job::{DrcBoard, board_drawing_sheet, schematic_netlist};
@@ -22,6 +24,7 @@ use crate::pcb::drc::marker_list::drc_lists;
 use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::drc::report::{Providers, ReportContext, Violation, effective_exclusions, resolve_exclusions};
 use crate::pcb::drc::run::run_tests;
+use crate::pcb::drc::show_matches::get_items_matching_rule;
 use crate::pcb::export::{BoardFile, DateTime, Reporter};
 use crate::pcb::text_vars;
 use crate::progress_reporter::ProgressReporter;
@@ -305,6 +308,36 @@ impl DrcInput {
 }
 
 impl DrcInput {
+    pub fn matching_items(self, text: Option<&str>, index: usize, units: EdaUnits) -> Result<(String, Vec<(Kiid, String)>), CommandError> {
+        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        text_vars::set_project(&mut board, &path);
+        board.synchronize_properties();
+        let mut drc = DrcBoard::new(&path, board, project);
+        drc.rebuild_connectivity();
+        let expr = drc.expr_board();
+        let rules = text.map(str::to_string).or(rules);
+        let (engine, error) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
+        if let Some(error) = error {
+            let reason = match error {
+                RulesError::Parse(error) => error.to_string(),
+                RulesError::Compile { rule, expression } => format!("rule '{rule}': cannot compile '{expression}'"),
+            };
+            return Err(CommandError::argument("text", reason));
+        }
+        expr.rebuild_from_to_cache();
+        let rule = engine
+            .rules
+            .iter()
+            .filter(|rule| !rule.is_implicit())
+            .nth(index)
+            .ok_or_else(|| CommandError::argument("index", format!("the rules have no rule {index}")))?;
+        let items = get_items_matching_rule(&expr, rule)
+            .into_iter()
+            .map(|item| (item.uuid(expr.board), item_description(expr.board, item, units)))
+            .collect();
+        Ok((rule.name.clone(), items))
+    }
+
     pub fn inspect<T>(self, units: EdaUnits, active: &str, use_inspector: impl FnOnce(&Inspector) -> T) -> T {
         let DrcInput { path, mut board, project, rules, rules_file } = self;
         text_vars::set_project(&mut board, &path);

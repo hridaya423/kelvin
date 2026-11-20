@@ -5,6 +5,7 @@ use crate::pcb::board::Board;
 use crate::pcb::footprint_bbox::BoardVisibility;
 use crate::pcb::layer::{Lset, B_CU, EDGE_CUTS, F_CU, F_SILKS};
 use crate::settings::app_settings_params::AppSettingsParams;
+use crate::settings::layer_ids::{LAYER_DRAWINGSHEET, LAYER_DRC_EXCLUSION, LAYER_PADS, LAYER_TRACKS, LAYER_VIA_THROUGH, LAYER_VIAS};
 
 const LETTER: PaperSize = PaperSize { width_inches: 11.0, height_inches: 8.5 };
 
@@ -115,9 +116,9 @@ fn via_layers_show_only_with_a_copper_layer() {
     let board = Board::default();
     let mut settings = PcbnewPrintoutSettings::default();
     settings.set_layer_set_from_list(&[F_SILKS], false);
-    assert!(!board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER)[0].via_layers_visible);
+    assert!(!board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER)[0].items.contains(&LAYER_VIA_THROUGH));
     settings.set_layer_set_from_list(&[F_SILKS, F_CU], false);
-    assert!(board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER)[0].via_layers_visible);
+    assert!(board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER)[0].items.contains(&LAYER_VIA_THROUGH));
 }
 
 #[test]
@@ -166,4 +167,35 @@ fn a_schematic_prints_one_fitted_page_per_sheet() {
     let expected = (page.paper_iu.0 as f64 / page.sheet_iu.0 as f64).min(page.paper_iu.1 as f64 / page.sheet_iu.1 as f64);
     assert_eq!(page.scale, expected);
     assert!(page.is_first_page && page.print_drawing_sheet && page.monochrome && page.background_white && !page.pins_electrical_type);
+}
+
+#[test]
+fn item_checkboxes_make_the_page_follow_the_board_visibility() {
+    let board = Board::default();
+    let mut settings = PcbnewPrintoutSettings::default();
+    settings.set_layer_set_from_list(&[F_CU], false);
+    settings.as_item_checkboxes = true;
+    let mut visibility = BoardVisibility::default();
+    let page = &board_print_plan(&board, &visibility, &settings, LETTER)[0];
+    assert!(page.items.contains(&LAYER_TRACKS) && page.items.contains(&LAYER_VIA_THROUGH));
+    assert!(!page.items.contains(&LAYER_DRC_EXCLUSION) && !page.items.contains(&LAYER_DRAWINGSHEET));
+    visibility.visible_items.retain(|&item| item != LAYER_TRACKS && item != LAYER_VIA_THROUGH);
+    let page = &board_print_plan(&board, &visibility, &settings, LETTER)[0];
+    assert!(!page.items.contains(&LAYER_TRACKS) && !page.items.contains(&LAYER_VIA_THROUGH));
+    assert!(page.items.contains(&LAYER_PADS));
+    settings.as_item_checkboxes = false;
+    let page = &board_print_plan(&board, &visibility, &settings, LETTER)[0];
+    assert!(page.items.contains(&LAYER_TRACKS) && page.items.contains(&LAYER_VIA_THROUGH));
+}
+
+#[test]
+fn the_visible_items_of_the_project_override_the_defaults() {
+    let defaults = BoardVisibility::default();
+    assert!(defaults.is_element_visible(LAYER_TRACKS) && !defaults.is_element_visible(LAYER_DRC_EXCLUSION));
+    let mut local = crate::project::local_settings::LocalSettings::new_default("t.kicad_prl");
+    local.set("board.visible_items", serde_json::json!(["vias", "drc_exclusions"]));
+    let visibility = BoardVisibility::from_local_settings(&local);
+    assert!(!visibility.is_element_visible(LAYER_TRACKS));
+    assert!(visibility.is_element_visible(LAYER_VIAS) && visibility.is_element_visible(LAYER_DRC_EXCLUSION));
+    assert!(visibility.is_element_visible(LAYER_VIA_THROUGH));
 }

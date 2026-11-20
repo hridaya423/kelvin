@@ -118,6 +118,16 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-20 20:15, "3D viewer: model substitution (wrl to step)", model `claude-sonnet-5-5`, branch
+  `t3/resume-views-lane`, tag `ok/views` at the commit "3d-cache: wrl to step model substitution" (dev-next merged, nothing
+  newer). Debug loop: `cargo te` 1,656 passed, 3 ignored; `cargo ti` ok; `cargo to` 230 passed; `cargo xtask comments` 0.
+  Done: `crates/engine/src/pcb/model3d/substitution.rs` ports `model_substitution_helpers.cpp` (STEP catalog, stem
+  normalization, same-parent-folder preference) and the loop-safe file walk; `ModelCache::substitute_missing_wrl` applies it
+  when the resolver finds no file for a wrl or wrz; `kelvin pcb render` turns it on, the app does not (KiCad substitutes only
+  outside the GUI). New public items: `FilenameResolver::search_paths`, `project_path`. Open: the STEP export in lane output
+  builds its own `ModelCache` (`crates/engine/src/pcb/export/step/mod.rs:58`) and needs the same call for `--subst-models`.
+  Evidence: one unit test with a private temp folder, removed before and after the run. No picture changes, so no snapshots.
+
 - 2026-11-20 19:35, "3D viewer: post-machined, backdrilled and capped holes", model `claude-sonnet-5-5`, branch
   `t3/resume-views-lane`, tag `ok/views` at `206ea2ca` (dev-next `216ff80c` merged, nothing newer). Debug loop: `cargo te`
   1,655 passed, 3 ignored; `cargo ti` ok (one run failed the timing test `text_eval_parser_vcs`, 2.7 s against 2 s, under load;

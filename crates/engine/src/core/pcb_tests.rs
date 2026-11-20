@@ -516,6 +516,10 @@ fn add_via_takes_nets_and_splits_tracks() {
     let via = the_vias(&engine).pop().unwrap();
     assert_eq!((via.net, via.is_free, via.width(crate::pcb::layer::F_CU), via.padstack.drill.size.x), (0, false, 800_000, 400_000));
     assert!(place(&mut engine, json!({ "at": [mm(60), mm(60)], "diameter": 800_000 })).is_err());
+    let refused = place(&mut engine, json!({ "at": [mm(9), mm(10) + 800_000] })).unwrap_err().error.to_string();
+    assert!(refused.contains("violates DRC"), "{refused}");
+    place(&mut engine, json!({ "at": [mm(9), mm(12)] })).unwrap();
+    engine.undo().unwrap();
     assert!(place(&mut engine, json!({ "at": [mm(60), mm(60)], "diameter": 400_000, "drill": 400_000 })).is_err());
     for _ in 0..6 {
         engine.undo().unwrap();

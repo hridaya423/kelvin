@@ -42,6 +42,7 @@ mod pcb_net_query;
 mod pcb_create;
 mod pcb_dimension;
 mod pcb_via;
+mod pcb_via_drc;
 pub mod pcb_draw;
 mod pcb_barcode;
 mod pcb_global_delete;

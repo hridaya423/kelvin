@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/tools/drawing_tool.cpp (DrawVia: VIA_PLACER::CreateItem, findTrack, findPad,
 // findGraphic, findStitchedZoneNet, PlaceItem), pcbnew/board_design_settings.cpp (GetCurrentViaSize,
-// GetCurrentViaDrill) and pcbnew/pcb_track.cpp (ValidateViaParameters for a diameter and a drill).
+// GetCurrentViaDrill) and pcbnew/pcb_track.cpp (ValidateViaParameters for a diameter and a drill). The DRC check of
+// the new via is in pcb_via_drc.rs.
 
 use std::collections::BTreeSet;
 
@@ -24,6 +25,7 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_create::coordinate;
 use super::pcb_item::{BoardItem, shape_position};
+use super::pcb_via_drc::violates_drc;
 use super::CommandError;
 
 pub(super) const ADD_VIA: CommandDef = CommandDef {
@@ -33,7 +35,7 @@ pub(super) const ADD_VIA: CommandDef = CommandDef {
                   track under it, else of the pad, else of a copper graphic with a net, else of the filled zone at \
                   the point; a via on a zone net is free. A via inside a straight track, off its ends, splits the \
                   track there. The size is the via size of the default net class, or the custom diameter and drill. \
-                  KiCad's DRC check of the new via is not ported: a via that violates DRC is placed.",
+                  A via that violates DRC (a clearance or hole clearance of the board's rules, a rule area that \n                  keeps vias out, a disallow rule) is refused, as KiCad refuses it with its router setting for DRC \n                  violations off.",
     args: &[
         ArgDef::new("at", ArgKind::Point, "The via's centre, [x, y] in nanometres.").required(),
         ArgDef::new("diameter", ArgKind::Integer, "A custom via diameter in nanometres, given with drill."),
@@ -198,6 +200,10 @@ fn add_via(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     if !asked && args.opt_text("net").is_some() {
         return Err(CommandError::argument("net", "only a point covered by filled zones of more than one net takes a net".to_string()));
+    }
+    let rules_path = commit.design().file(DocId::Board).with_extension("kicad_dru");
+    if violates_drc(board, commit.project(), rules_path.is_file().then_some(rules_path.as_path()), via.clone()) {
+        return Err(CommandError::Refused("Via location violates DRC.".to_string()));
     }
     commit.add(DocId::Board, Item::Board(BoardItem::Track(BoardTrack::Via(via))))?;
     let Some(track) = track else { return Ok(()) };

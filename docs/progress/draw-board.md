@@ -169,3 +169,9 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 ## Registered scenes for Draw Leaders (2026-11-20)
 
 - `draw-leader`, `draw-leader-idle` (the base for the live scripts of the form and the commit).
+
+## Via DRC check (2026-11-20)
+
+- Port: `VIA_PLACER::hasDRCViolation` and `checkDRCViolation`. `board.add_via` (`core/pcb_via_drc.rs`) builds the rule engine on a copy of the board with the via added, then tests every item except non-rule-area zones, footprints, groups and hidden text: a rule area that keeps vias out, the clearance rule on each copper layer of the item (same net skips), the hole clearance, then the disallow constraint. A violation refuses the command with "Via location violates DRC." (the toast "Not done"). Test: `add_via_takes_nets_and_splits_tracks` (a via that touches a pad of another net is refused; one 1.5 mm away is placed).
+- Cost measured in a release build on CM5_MINIMA_3 (the largest demo): 34 to 41 ms per via.
+- Open: KiCad's router setting "Allow DRC violations" (mark obstacles mode) lets the via through; Kelvin has no such setting in the command, so a violating via is always refused. No scene: the refusal is a toast already shown by other refusals; the rule-area keepout path has no test.

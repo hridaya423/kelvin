@@ -28,15 +28,16 @@ use super::super::pad::PadAttrib;
 use super::super::pad_geom::{PadEffectiveShape, PadShapes};
 use super::super::shape::EdaShape;
 use super::super::text::{FieldId, Text};
-use super::super::dimension_geom::{dimension_bbox, dimension_effective_shape};
+use super::super::dimension_geom::{dimension_bbox, dimension_effective_shape, dimension_to_polygon};
 use super::super::table_geom::table_effective_shape;
-use super::super::textbox_geom::{textbox_effective_shape, textbox_shown_effective_shape};
+use super::super::textbox_geom::{textbox_effective_shape, textbox_shape_to_polygon, textbox_shown_effective_shape};
 use super::super::text_polygons::{attributes, draw_rotation, knockout_text_margin, text_effective_shape};
 use super::super::text_vars::{shown_text, table_cell_shown_text};
 use super::super::track::Via;
 use super::super::track_geom::is_solder_mask_layer;
 use super::super::units::mm_to_iu;
 use super::super::zone::Zone;
+use super::super::zone_fill::items::{table_to_polygon, target_to_polygon};
 
 #[derive(Debug, Clone, Default)]
 pub struct Courtyard {
@@ -423,6 +424,18 @@ impl ExprBoard<'_> {
                 }
             }
             ItemRef::PcbShape(shape) => shape.base.transform_shape_to_polygon(buffer, clearance, error, error_loc, false),
+            ItemRef::PcbTextBox(text_box) => textbox_shape_to_polygon(text_box, buffer, clearance, error, error_loc),
+            ItemRef::PcbTableCell(cell) => textbox_shape_to_polygon(&cell.textbox, buffer, clearance, error, error_loc),
+            ItemRef::PcbTable(table) => table_to_polygon(table, buffer, clearance, error, error_loc),
+            ItemRef::Target(target) => target_to_polygon(target, buffer, clearance, error, error_loc, false),
+            ItemRef::Dimension(dimension) => {
+                let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+                dimension_to_polygon(board, footprint, dimension, buffer, clearance, error, error_loc);
+            }
+            ItemRef::Barcode(barcode) => {
+                let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+                barcode.transform_shape_to_polygon(board, footprint, buffer, layer, clearance, error, error_loc);
+            }
             ItemRef::Zone(zone) => {
                 if !zone.fills.contains_key(&layer) {
                     return;

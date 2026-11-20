@@ -3,7 +3,7 @@
 // aIgnoreLineWidth, and the TransformShapeToPolygon of pcbnew/pcb_textbox.cpp, pcbnew/pcb_table.cpp and
 // pcbnew/pcb_target.cpp.
 
-use crate::geom::convert_basic_shapes_to_polygon::{transform_circle_to_polygon, transform_oval_to_polygon};
+use crate::geom::convert_basic_shapes_to_polygon::transform_circle_to_polygon;
 use crate::geom::convex_hull::build_convex_hull_of_poly_set;
 use crate::geom::eda_angle::EdaAngle;
 use crate::geom::shape::ErrorLoc;
@@ -21,7 +21,7 @@ use super::super::shape::{EdaShape, ShapeType};
 use super::super::table::Table;
 use super::super::target::Target;
 use super::super::text_polygons::{text_to_poly_set, text_to_polygon};
-use super::super::textbox::TextBox;
+use super::super::textbox_geom::textbox_shape_to_polygon;
 use super::super::trigo::ANGLE_45;
 use super::super::units::ki_round;
 use super::Filler;
@@ -100,19 +100,19 @@ impl Filler<'_, '_> {
             ItemRef::PcbText(text) => text,
             ItemRef::PcbField(field) => &field.text,
             ItemRef::PcbShape(shape) => {
-                shape_to_polygon(&shape.base, holes, gap, max_error, ignore_line_width);
+                shape_to_polygon(&shape.base, holes, gap, max_error, ErrorLoc::Outside, ignore_line_width);
                 return true;
             }
             ItemRef::PcbTextBox(text_box) => {
-                text_box_to_polygon(text_box, holes, gap, max_error);
+                textbox_shape_to_polygon(text_box, holes, gap, max_error, ErrorLoc::Outside);
                 return true;
             }
             ItemRef::PcbTable(table) => {
-                table_to_polygon(table, holes, gap, max_error);
+                table_to_polygon(table, holes, gap, max_error, ErrorLoc::Outside);
                 return true;
             }
             ItemRef::Target(target) => {
-                target_to_polygon(target, holes, gap, max_error, ignore_line_width);
+                target_to_polygon(target, holes, gap, max_error, ErrorLoc::Outside, ignore_line_width);
                 return true;
             }
             ItemRef::Barcode(barcode) => {
@@ -133,39 +133,17 @@ impl Filler<'_, '_> {
     }
 }
 
-fn shape_to_polygon(shape: &EdaShape, buffer: &mut ShapePolySet, clearance: i32, max_error: i32, ignore_line_width: bool) {
+pub(in crate::pcb) fn shape_to_polygon(shape: &EdaShape, buffer: &mut ShapePolySet, clearance: i32, max_error: i32, error_loc: ErrorLoc, ignore_line_width: bool) {
     if ignore_line_width && shape.stroke.width != 0 {
         let mut base = shape.clone();
         base.stroke.width = 0;
-        base.transform_shape_to_polygon(buffer, clearance, max_error, ErrorLoc::Outside, false);
+        base.transform_shape_to_polygon(buffer, clearance, max_error, error_loc, false);
     } else {
-        shape.transform_shape_to_polygon(buffer, clearance, max_error, ErrorLoc::Outside, false);
+        shape.transform_shape_to_polygon(buffer, clearance, max_error, error_loc, false);
     }
 }
 
-fn text_box_to_polygon(text_box: &TextBox, buffer: &mut ShapePolySet, clearance: i32, max_error: i32) {
-    let width = text_box.shape.width() + 2 * clearance;
-    let points: Vec<V2> = match text_box.shape.shape {
-        ShapeType::Rectangle => text_box.shape.rect_corners().to_vec(),
-        ShapeType::Poly => match text_box.shape.poly.first().and_then(|polygon| polygon.first()) {
-            Some(outline) => outline.points.clone(),
-            None => return,
-        },
-        _ => return,
-    };
-    let outline = buffer.new_outline();
-    for &point in &points {
-        buffer.append(point, outline, -1);
-    }
-    if text_box.border_enabled && width > 0 {
-        for (index, &start) in points.iter().enumerate() {
-            let end = points[(index + 1) % points.len()];
-            transform_oval_to_polygon(buffer, start, end, width, max_error, ErrorLoc::Outside, 0);
-        }
-    }
-}
-
-fn table_to_polygon(table: &Table, buffer: &mut ShapePolySet, clearance: i32, max_error: i32) {
+pub(in crate::pcb) fn table_to_polygon(table: &Table, buffer: &mut ShapePolySet, clearance: i32, max_error: i32, error_loc: ErrorLoc) {
     let mut gap = clearance;
     if table.stroke_columns || table.stroke_rows {
         gap = gap.max(clearance + table.separators_stroke.width / 2);
@@ -174,11 +152,11 @@ fn table_to_polygon(table: &Table, buffer: &mut ShapePolySet, clearance: i32, ma
         gap = gap.max(clearance + table.border_stroke.width / 2);
     }
     for cell in &table.cells {
-        text_box_to_polygon(&cell.textbox, buffer, gap, max_error);
+        textbox_shape_to_polygon(&cell.textbox, buffer, gap, max_error, error_loc);
     }
 }
 
-fn target_to_polygon(target: &Target, buffer: &mut ShapePolySet, clearance: i32, max_error: i32, ignore_line_width: bool) {
+pub(in crate::pcb) fn target_to_polygon(target: &Target, buffer: &mut ShapePolySet, clearance: i32, max_error: i32, error_loc: ErrorLoc, ignore_line_width: bool) {
     let size = ki_round(if target.is_x { f64::from(target.size) / 1.5 } else { f64::from(target.size) / 2.0 });
     let radius = ki_round(if target.is_x { f64::from(target.size) / 2.0 } else { f64::from(target.size) / 3.0 });
     let mut line1 = EdaShape::new(ShapeType::Segment);
@@ -194,6 +172,6 @@ fn target_to_polygon(target: &Target, buffer: &mut ShapePolySet, clearance: i32,
     for mut item in [line1, line2, circle] {
         item.stroke.width = target.width;
         item.move_by(target.pos);
-        shape_to_polygon(&item, buffer, clearance, max_error, ignore_line_width);
+        shape_to_polygon(&item, buffer, clearance, max_error, error_loc, ignore_line_width);
     }
 }

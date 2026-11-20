@@ -1,6 +1,7 @@
 mod enable;
 pub mod form;
 mod form_export;
+mod form_report;
 pub mod hotkeys;
 pub mod menu;
 pub mod menubar;
@@ -648,6 +649,18 @@ pub mod scenes {
     pub fn context_menu(s: &mut State) {
         select_first_component(s);
         super::menu::open(s, [720.0, 420.0]);
+    }
+
+    pub fn route_menu(s: &mut State) {
+        super::super::tools::route_scene(s, "head");
+        super::menu::open(s, [720.0, 300.0]);
+    }
+
+    pub fn route_menu_corners(s: &mut State) {
+        route_menu(s);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Track Corner Mode", .. }));
+        }
     }
 
     pub fn context_grid(s: &mut State) {

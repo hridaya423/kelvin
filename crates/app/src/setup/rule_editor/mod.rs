@@ -147,7 +147,7 @@ impl State {
         };
         editor.refresh_rows();
         self.ui.palette_open = false;
-        self.rule_editor = Some(editor);
+        self.rule_editor = Some(Box::new(editor));
     }
 
     pub fn select_rule_target(&mut self, target: Option<Target>) {

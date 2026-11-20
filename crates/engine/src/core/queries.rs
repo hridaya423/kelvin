@@ -182,7 +182,7 @@ pub static QUERIES: &[QueryDef] = &[
         description: "Exports the schematic as KiCad's simulator does, runs ngspice, and returns the analysis, the current \
                       plot with its vectors, the signals that sim.trace takes, the operating points of an .op analysis, \
                       the integrated noise of a .noise analysis, the netlist, and the ngspice log.",
-        args: &sim::SIM_ARGS,
+        args: &sim::RUN_ARGS,
         run: sim::sim_run,
     },
     QueryDef {

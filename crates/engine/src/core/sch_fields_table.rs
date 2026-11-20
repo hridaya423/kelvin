@@ -9,7 +9,7 @@ use crate::jobs::bom_model::{DataModel, ITEM_NUMBER_VARIABLE, QUANTITY_VARIABLE,
 use crate::sch::field::{FieldId, MANDATORY_FIELDS};
 use crate::sch::field::template_field_names;
 use crate::sch::netlist::with_loaded;
-use crate::settings::bom_settings::BomPreset;
+use crate::settings::bom_settings::{BomFmtPreset, BomPreset};
 use crate::settings::params::ParamValue;
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -38,6 +38,7 @@ pub(super) const SYMBOL_FIELDS_TABLE: QueryDef = QueryDef {
             ArgKind::Json,
             "A preset in the project file's shape: name, fields_ordered, sort_field, sort_asc, filter_string, group_symbols, exclude_dnp, include_excluded_from_bom.",
         ),
+        ArgDef::new("format", ArgKind::Json, "A BOM format preset in the project file's shape (field_delimiter, string_delimiter, ref_delimiter, ref_range_delimiter, keep_tabs, keep_line_breaks): the answer then holds `export`, the text that the Export tab of the dialog writes."),
         ArgDef::new("resolve", ArgKind::Bool, "Show the text with its variables resolved, as the cell tooltip does.").default("false"),
     ],
     run: symbol_fields_table,
@@ -74,6 +75,10 @@ fn symbol_fields_table(engine: &Engine, args: &Args) -> Result<Value, CommandErr
     let preset = match args.opt_json("preset") {
         Some(given) => BomPreset::from_json(given).ok_or_else(|| CommandError::argument("preset", "is not a BOM preset".to_string()))?,
         None => project_preset.unwrap_or_else(BomPreset::default_editing),
+    };
+    let format = match args.opt_json("format") {
+        Some(given) => Some(BomFmtPreset::from_json(given).ok_or_else(|| CommandError::argument("format", "is not a BOM format preset".to_string()))?),
+        None => None,
     };
     let template_names: Vec<String> =
         template_field_names(loaded.project.as_ref().and_then(|project| project.get("schematic.drawing.field_names"))).into_iter().map(|(name, _)| name).collect();
@@ -133,7 +138,11 @@ fn symbol_fields_table(engine: &Engine, args: &Args) -> Result<Value, CommandErr
                 json!({ "cells": row.cells, "symbols": symbols })
             })
             .collect();
-        Ok(json!({ "reference_column": FieldId::Reference.canonical_name(), "preset": preset.to_json(), "columns": columns, "rows": rows }))
+        let mut answer = json!({ "reference_column": FieldId::Reference.canonical_name(), "preset": preset.to_json(), "columns": columns, "rows": rows });
+        if let Some(format) = &format {
+            answer["export"] = json!(model.export(format));
+        }
+        Ok(answer)
     })
     .map_err(CommandError::Refused)
 }

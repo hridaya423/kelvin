@@ -613,6 +613,7 @@ impl Engine {
         Ok(RouteStep {
             applied,
             routing: status.routing,
+            corner_mode: route_steps::corner_mode_name(status.corner_mode),
             nets,
             layer: self.design.pcb().layer_name(status.active_layer).to_string(),
             start: [status.start.x, status.start.y],
@@ -635,6 +636,14 @@ impl Engine {
             (None, Some(choice)) => choice.clone(),
             (None, None) => pcb_route::default_sizes(self.project.as_ref()),
         }
+    }
+
+    pub fn via_size(&self) -> (i32, i32) {
+        pcb_via::current_via_size(self.project.as_ref())
+    }
+
+    pub fn dimension_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::dimension::Dimension, CommandError> {
+        pcb_dimension::dimension_preview(&self.design, self.project.as_ref(), command, args)
     }
 
     pub fn route_preview(&self) -> Option<crate::router::pns_kicad_iface::Preview> {

@@ -22,6 +22,7 @@ static CONTROLS: [Control; 7] = [
 
 pub static MOVE_EXACT: Dialog = Dialog {
     report: "",
+    idle: "",
     title: "Move Item",
     command: "board_item.move_exact",
     controls: &CONTROLS,

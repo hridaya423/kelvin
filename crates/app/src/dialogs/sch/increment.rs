@@ -18,6 +18,7 @@ static CONTROLS: [Control; 3] = [
 
 pub static INCREMENT: Dialog = Dialog {
     report: "",
+    idle: "",
     title: "Increment Annotations From",
     command: "annotation.increment",
     controls: &CONTROLS,

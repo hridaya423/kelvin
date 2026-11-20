@@ -13,8 +13,8 @@ use crate::settings::params::{Param, ParamEnum, Spec};
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
-use super::pcb_draw::{drawing_layer, line_thickness, point};
+use super::design::{Design, DocId, Item};
+use super::pcb_draw::{drawing_layer_of, line_thickness, point};
 use super::pcb_item::BoardItem;
 use super::pcb_text::{is_back_layer, text_defaults};
 use super::CommandError;
@@ -132,8 +132,7 @@ fn arrow_and_offset(project: Option<&Project>) -> (i32, i32) {
     (value("defaults.dimensions.arrow_length", mils_to_iu(50.0)), value("defaults.dimensions.extension_offset", mm_to_iu(0.5)))
 }
 
-fn new_dimension(commit: &Commit, layer: PcbLayerId, kind: DimensionKind, origin: V2) -> Dimension {
-    let project = commit.project();
+fn new_dimension(design: &Design, project: Option<&Project>, layer: PcbLayerId, kind: DimensionKind, origin: V2) -> Dimension {
     let mut dimension = Dimension::new(kind);
     if !matches!(dimension.kind, DimensionKind::Center) {
         let defaults = measurement_defaults(project);
@@ -146,7 +145,7 @@ fn new_dimension(commit: &Commit, layer: PcbLayerId, kind: DimensionKind, origin
     }
     let text = text_defaults(project, layer);
     dimension.text.layer = layer;
-    dimension.text.base.mirrored = is_back_layer(commit.design().pcb(), layer);
+    dimension.text.base.mirrored = is_back_layer(design.pcb(), layer);
     dimension.text.base.size = text.size;
     dimension.text.base.stroke_width = text.thickness;
     dimension.text.base.italic = text.italic;
@@ -174,51 +173,85 @@ fn height(args: &Args) -> Result<i32, CommandError> {
     i32::try_from(height).map_err(|_| CommandError::argument("height", format!("{height} is out of range")))
 }
 
+pub fn dimension_preview(design: &Design, project: Option<&Project>, command: &str, json: &serde_json::Value) -> Result<Dimension, CommandError> {
+    let definition = [ADD_DIMENSION_ALIGNED, ADD_DIMENSION_ORTHOGONAL, ADD_DIMENSION_CENTER, ADD_DIMENSION_RADIAL]
+        .into_iter()
+        .find(|definition| definition.name == command)
+        .ok_or_else(|| CommandError::Refused(format!("{command} is not a dimension command")))?;
+    let args = Args::parse(definition.args, json)?;
+    match command {
+        "board.add_dimension_aligned" => build_aligned(design, project, &args),
+        "board.add_dimension_orthogonal" => build_orthogonal(design, project, &args),
+        "board.add_dimension_center" => build_center(design, project, &args),
+        _ => build_radial(design, project, &args),
+    }
+}
+
 fn add_aligned(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let layer = drawing_layer(commit, args)?;
+    let dimension = build_aligned(commit.design(), commit.project(), args)?;
+    add_dimension(commit, dimension)
+}
+
+fn build_aligned(design: &Design, project: Option<&Project>, args: &Args) -> Result<Dimension, CommandError> {
+    let layer = drawing_layer_of(design, args)?;
     let (start, end) = measured_points(args, "start")?;
     let height = height(args)?;
-    let mut dimension = new_dimension(commit, layer, DimensionKind::Aligned { height: 0, extension_height: 0 }, start);
+    let mut dimension = new_dimension(design, project, layer, DimensionKind::Aligned { height: 0, extension_height: 0 }, start);
     dimension.end = end;
     if let DimensionKind::Aligned { height: h, .. } = &mut dimension.kind {
         *h = height;
     }
     dimension.update();
-    add_dimension(commit, dimension)
+    Ok(dimension)
 }
 
 fn add_orthogonal(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let layer = drawing_layer(commit, args)?;
+    let dimension = build_orthogonal(commit.design(), commit.project(), args)?;
+    add_dimension(commit, dimension)
+}
+
+fn build_orthogonal(design: &Design, project: Option<&Project>, args: &Args) -> Result<Dimension, CommandError> {
+    let layer = drawing_layer_of(design, args)?;
     let (start, end) = measured_points(args, "start")?;
     let height = height(args)?;
     let kind = DimensionKind::Orthogonal { height: 0, extension_height: 0, vertical: false };
-    let mut dimension = new_dimension(commit, layer, kind, start);
+    let mut dimension = new_dimension(design, project, layer, kind, start);
     dimension.end = end;
     if let DimensionKind::Orthogonal { height: h, vertical, .. } = &mut dimension.kind {
         (*h, *vertical) = (height, args.bool("vertical"));
     }
     dimension.update();
-    add_dimension(commit, dimension)
+    Ok(dimension)
 }
 
 fn add_center(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let layer = drawing_layer(commit, args)?;
-    let (center, end) = measured_points(args, "center")?;
-    let mut dimension = new_dimension(commit, layer, DimensionKind::Center, center);
-    dimension.end = center + get_vector_snapped45(end - center, false);
-    dimension.update();
+    let dimension = build_center(commit.design(), commit.project(), args)?;
     add_dimension(commit, dimension)
 }
 
-fn add_radial(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let layer = drawing_layer(commit, args)?;
+fn build_center(design: &Design, project: Option<&Project>, args: &Args) -> Result<Dimension, CommandError> {
+    let layer = drawing_layer_of(design, args)?;
     let (center, end) = measured_points(args, "center")?;
-    let mut dimension = new_dimension(commit, layer, DimensionKind::Radial { leader_length: 0 }, center);
+    let mut dimension = new_dimension(design, project, layer, DimensionKind::Center, center);
+    dimension.end = center + get_vector_snapped45(end - center, false);
+    dimension.update();
+    Ok(dimension)
+}
+
+fn add_radial(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let dimension = build_radial(commit.design(), commit.project(), args)?;
+    add_dimension(commit, dimension)
+}
+
+fn build_radial(design: &Design, project: Option<&Project>, args: &Args) -> Result<Dimension, CommandError> {
+    let layer = drawing_layer_of(design, args)?;
+    let (center, end) = measured_points(args, "center")?;
+    let mut dimension = new_dimension(design, project, layer, DimensionKind::Radial { leader_length: 0 }, center);
     dimension.end = end;
     let DimensionKind::Radial { leader_length } = dimension.kind else { unreachable!("a radial dimension") };
     let knee = end + (end - center).resize(leader_length);
     let offset = dimension.arrow_length * 10;
     dimension.text.base.pos = knee + V2::new(if end.x < center.x { -offset } else { offset }, 0);
     dimension.update();
-    add_dimension(commit, dimension)
+    Ok(dimension)
 }

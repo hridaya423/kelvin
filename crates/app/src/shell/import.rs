@@ -113,6 +113,11 @@ pub mod scenes {
         enter_path(s, "D:/kelvin/ref/kicad/qa/data/eeschema/plugins/altium/issue22943/1_cover.SchDoc");
     }
 
+    pub fn done(s: &mut State) {
+        report(s);
+        form::close(s);
+    }
+
     pub fn unsupported(s: &mut State) {
         enter_path(s, "D:/kelvin/ref/kicad/qa/data/eeschema/io/geda/bezier_test.sch");
     }

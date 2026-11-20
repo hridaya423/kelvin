@@ -6,7 +6,9 @@
 mod board;
 mod clarify;
 mod draw;
+mod draw_dimension;
 mod pair_card;
+mod via_card;
 mod size_card;
 mod zone_card;
 mod edit;
@@ -85,6 +87,7 @@ pub struct Tools {
     zone_net: Option<i32>,
     sizes: Option<size_card::SizeCard>,
     pair_card: bool,
+    via_card: Option<&'static str>,
     pub select: select::Select,
     router_mode: route::Mode,
     camera: Option<(usize, [f64; 2], f64)>,
@@ -143,6 +146,9 @@ pub fn secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
         select::secondary(s, [e.x, e.y]);
         let at = e.window();
         super::palette::menu::open(s, [at.x, at.y]);
+    } else if routing_tool(s) {
+        let at = e.window();
+        super::palette::menu::open(s, [at.x, at.y]);
     }
 }
 
@@ -191,6 +197,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if pair_card::on_key(s, ev, tx) {
+        return true;
+    }
+    if via_card::on_key(s, ev, tx) {
         return true;
     }
     if s.tools.select.clarify.is_some() {
@@ -242,6 +251,14 @@ pub fn start_drag(s: &mut State) {
 
 pub fn unfold_scene(s: &mut State, chain: bool) {
     sheet_draw::scene_unfold(s, chain);
+}
+
+pub fn refresh_sheet_draw(s: &mut State) {
+    sheet_draw::refresh(s);
+}
+
+pub fn drag_scene(s: &mut State) {
+    sheet_draw::scene_drag(s);
 }
 
 pub fn next_unit_scene(s: &mut State) {
@@ -298,7 +315,7 @@ pub fn sheet_drawing_kind(s: &State) -> Option<SheetDrawKind> {
 pub fn sheet_draw_scene(s: &mut State, kind: SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
     let to = |&(x, y): &(i32, i32)| V2::new(x, y);
     let points: Vec<V2> = points.iter().map(to).collect();
-    s.tools.active = Some(Active::SheetDraw(sheet_draw::Draw::rigged(kind, &points, to(&cursor), anchored)));
+    s.tools.active = Some(Active::SheetDraw(sheet_draw::Draw::rigged(kind, &points, to(&cursor), anchored, s.ui.eeschema.drawing_line_mode)));
 }
 
 pub fn drawing(s: &State) -> Option<SymbolDrawKind> {
@@ -330,6 +347,13 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "polygon" => draw::Kind::Polygon,
         "zone" => draw::Kind::Zone,
         "rule-area" => draw::Kind::RuleArea,
+        "bezier" => draw::Kind::Bezier,
+        "aligned" => draw::Kind::DimAligned,
+        "via" => draw::Kind::Via,
+        "textbox" => draw::Kind::TextBox,
+        "orthogonal" => draw::Kind::DimOrthogonal,
+        "center" => draw::Kind::DimCenter,
+        "radial" => draw::Kind::DimRadial,
         _ => draw::Kind::Arc,
     };
     draw::scene(s, kind, state);
@@ -345,6 +369,14 @@ pub fn drawing_tool(s: &State) -> bool {
 
 pub fn routing(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Route(r)) if r.routing())
+}
+
+pub fn routing_now(s: &State) -> bool {
+    route::routing_now(s)
+}
+
+pub fn route_corner_mode(s: &State) -> Option<String> {
+    route::corner_mode(s)
 }
 
 pub fn routing_tool(s: &State) -> bool {
@@ -428,11 +460,17 @@ pub fn layer(s: &State) -> Vec<El> {
         out.extend(size_card::view(s, card));
     }
     out.extend(pair_card::view(s));
+    out.extend(via_card::view(s));
     out
 }
 
 pub fn sizes_scene(s: &mut State, kind: &str) {
     size_card::scene(s, kind);
+}
+
+pub fn via_scene(s: &mut State) {
+    route_scene(s, "head");
+    via_card::open(s, "through");
 }
 
 pub fn pair_scene(s: &mut State, kind: &str) {
@@ -447,6 +485,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::SymbolDraw(d)) => d.kind().action(),
         Some(Active::SheetDraw(d)) => d.kind().action(),
         Some(Active::Measure(_)) => Action::Measure,
+        Some(Active::Move(m)) if m.keeps_connections() => Action::DragKeep,
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,

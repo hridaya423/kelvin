@@ -86,13 +86,76 @@ fn a_face_on_a_bspline_surface_with_an_unclamped_knot_vector_is_triangulated_in_
 }
 
 #[test]
-fn a_face_whose_boundary_curves_leave_its_surface_is_dropped_instead_of_hanging_truck() {
+fn a_face_whose_boundary_curves_leave_its_surface_and_is_not_flat_is_left_out_instead_of_hanging_truck() {
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = send.send(load_text(include_str!("boundary_off_surface.step")).map(|scene| triangles(&scene.get_model().expect("the face has meshes"))));
     });
     let result = receive.recv_timeout(std::time::Duration::from_secs(30)).expect("the face finishes");
     assert_eq!(result.unwrap_err(), StepError::NoGeometry);
+}
+
+#[test]
+fn a_face_whose_boundary_projects_outside_the_surface_domain_is_filled_from_its_boundary_instead_of_hanging_truck() {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(load_text(include_str!("boundary_outside_domain.step")).map(|scene| triangles(&scene.get_model().expect("the face has meshes"))));
+    });
+    let triangles = receive.recv_timeout(std::time::Duration::from_secs(30)).expect("the shell finishes").expect("the shell loads");
+    assert!(triangles > 11, "{triangles} triangles");
+}
+
+fn normal_sum(positions: &[[f64; 3]], triangles: &[[usize; 3]]) -> [f64; 3] {
+    let mut sum = [0.0; 3];
+    for [a, b, c] in triangles {
+        let (p, q, r) = (positions[*a], positions[*b], positions[*c]);
+        let (u, v) = ([q[0] - p[0], q[1] - p[1], q[2] - p[2]], [r[0] - p[0], r[1] - p[1], r[2] - p[2]]);
+        sum[0] += u[1] * v[2] - u[2] * v[1];
+        sum[1] += u[2] * v[0] - u[0] * v[2];
+        sum[2] += u[0] * v[1] - u[1] * v[0];
+    }
+    sum
+}
+
+#[test]
+fn a_filled_face_winds_like_the_triangulated_one() {
+    let exchange = ruststep::parser::parse(CUBE).expect("the cube parses");
+    let table = Table::from_data_section(&exchange.data[0]);
+    let (_, shell) = table.shell.iter().next().expect("the cube has a shell");
+    for entry in &shell.cfs_faces {
+        let one = ShellHolder { label: shell.label.clone(), cfs_faces: vec![entry.clone()] };
+        let piece = table.to_compressed_shell(&one).expect("one face");
+        let polygon = piece.robust_triangulation(0.01).to_polygon();
+        let positions: Vec<[f64; 3]> = polygon.positions().iter().map(|p| [p.x, p.y, p.z]).collect();
+        let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
+        let expected = normal_sum(&positions, &triangles);
+        let filled = fill(&piece, 0.01).expect("the face is filled");
+        let actual = normal_sum(&filled.positions, &filled.triangles);
+        assert!(expected.iter().zip(actual).map(|(a, b)| a * b).sum::<f64>() > 0.0, "{expected:?} against {actual:?}");
+    }
+}
+
+#[test]
+fn a_model_with_unclamped_bspline_curves_loads_instead_of_failing_on_a_curve_that_is_not_finite() {
+    let triangles = triangles(&model(include_str!("unclamped_curves.step")));
+    assert!(triangles > 100, "{triangles} triangles");
+}
+
+#[test]
+fn a_face_with_a_parameter_curve_on_an_unclamped_spline_loads_instead_of_failing_on_a_curve_that_is_not_finite() {
+    let triangles = triangles(&model(include_str!("unclamped_pcurve_face.step")));
+    assert!(triangles > 10, "{triangles} triangles");
+}
+
+#[test]
+fn a_solid_behind_a_plain_representation_relationship_takes_the_placement_of_its_parent() {
+    let text = assembly(&[100.0]).replace("#220 = ADVANCED_BREP_SHAPE_REPRESENTATION('',(#200,#132),#999);", "#220 = SHAPE_REPRESENTATION('',(#200),#999);
+#222 = ADVANCED_BREP_SHAPE_REPRESENTATION('',(#200,#132),#999);
+#223 = SHAPE_REPRESENTATION_RELATIONSHIP('','',#220,#222);");
+    let placed = model(&text);
+    let low = placed.meshes.iter().flat_map(|mesh| &mesh.positions).map(|p| p[0]).fold(f32::MAX, f32::min);
+    assert!((low - 2540.0).abs() < 1e-2, "{low}");
+    assert_eq!(triangles(&placed), 12);
 }
 
 #[test]

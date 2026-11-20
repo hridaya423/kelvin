@@ -33,6 +33,7 @@ job_params! {
         param report_all_track_errors: bool = "report_all_track_errors" => false;
         param refill_zones: bool = "refill_zones" => false;
         param save_board: bool = "save_board" => false;
+        plain input_was_empty: bool = false;
     }
 }
 

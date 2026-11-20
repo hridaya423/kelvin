@@ -5,8 +5,12 @@ pub mod scenes;
 mod view;
 
 use kelvin_engine::core::Call;
-use kelvin_engine::core::sch_cvpcb::{auto_associate, filter_status, read_components, read_footprints};
+use kelvin_engine::core::sch_cvpcb::{auto_associate, filter_status, footprint_list, footprint_reader, read_components};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
+
 use kelvin_engine::sch::cvpcb::associate::{Assignments, Association, FilterOptions};
+use kelvin_engine::sch::cvpcb::footprints::FootprintList;
 use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
 use kelvin_render::library::footprint_preview;
 use rune::TextEdit;
@@ -20,7 +24,8 @@ use crate::theme::kit;
 
 pub const TITLE: &str = "Assign Footprints";
 const LIMIT: usize = 400;
-const PREVIEW_SIZE: (u32, u32) = (320, 220);
+const REPAINT: Duration = Duration::from_millis(100);
+const PREVIEW_SIZE: (u32, u32) = (520, 200);
 
 pub struct Row {
     pub id: String,
@@ -52,6 +57,7 @@ pub struct Assign {
     pub drawn: bool,
     pub ask: Option<Ask>,
     pub reveal: bool,
+    pub loading: Option<Receiver<FootprintList>>,
     pub kit: Kit,
 }
 
@@ -87,17 +93,20 @@ impl State {
             self.toast(TITLE, "The schematic has no symbol to assign a footprint to.", false);
             return;
         }
-        let footprints = read_footprints(engine);
-        let mut libraries: Vec<(String, usize)> = Vec::new();
-        for info in footprints.items() {
-            match libraries.iter_mut().find(|(nickname, _)| *nickname == info.nickname) {
-                Some((_, count)) => *count += 1,
-                None => libraries.push((info.nickname.clone(), 1)),
-            }
-        }
-        libraries.sort_by(|a, b| str_num_cmp_ignore_case(&a.0, &b.0));
+        let reader = footprint_reader(engine);
+        let (send, receive) = channel();
+        let waker = self.waker.clone();
+        std::thread::Builder::new()
+            .name("kelvin-footprint-list".into())
+            .spawn(move || {
+                let _ = send.send(footprint_list(&reader));
+                if let Some(waker) = waker {
+                    waker();
+                }
+            })
+            .expect("the footprint list thread starts");
         let original = netlist.components.iter().map(|component| component.fpid.format()).collect();
-        let model = Assignments::new(netlist, footprints);
+        let model = Assignments::new(netlist, FootprintList::default());
         let kit = kit(&self.theme.c);
         self.assign = Some(Box::new(Assign {
             model,
@@ -105,7 +114,7 @@ impl State {
             cursor: 0,
             filters: FilterOptions::default(),
             library: String::new(),
-            libraries,
+            libraries: Vec::new(),
             search: TextEdit::new(""),
             candidates: Vec::new(),
             total: 0,
@@ -115,9 +124,52 @@ impl State {
             drawn: false,
             ask: None,
             reveal: true,
+            loading: Some(receive),
             kit,
         }));
         self.fp_select(0);
+        if rune::is_headless() || cfg!(test) {
+            self.fp_wait();
+        }
+    }
+
+    pub fn fp_wait(&mut self) {
+        let Some(assign) = self.assign.as_ref().and_then(|assign| assign.loading.as_ref()) else { return };
+        let list = assign.recv().unwrap_or_default();
+        self.fp_loaded(list);
+    }
+
+    pub fn take_footprints(&mut self, tx: &mut rune::Tx) -> bool {
+        let Some(loading) = self.assign.as_ref().and_then(|assign| assign.loading.as_ref()) else { return false };
+        let list = match loading.try_recv() {
+            Ok(list) => list,
+            Err(TryRecvError::Empty) => {
+                tx.wake_after(REPAINT);
+                return true;
+            }
+            Err(TryRecvError::Disconnected) => FootprintList::default(),
+        };
+        self.fp_loaded(list);
+        true
+    }
+
+    fn fp_loaded(&mut self, list: FootprintList) {
+        let assign = tool(self);
+        assign.loading = None;
+        let mut libraries: Vec<(String, usize)> = Vec::new();
+        for info in list.items() {
+            match libraries.last_mut().filter(|(nickname, _)| *nickname == info.nickname) {
+                Some((_, count)) => *count += 1,
+                None => libraries.push((info.nickname.clone(), 1)),
+            }
+        }
+        libraries.sort_by(|a, b| str_num_cmp_ignore_case(&a.0, &b.0));
+        if !list.errors.is_empty() {
+            assign.message = Some(format!("{} footprint libraries or files did not read.", list.errors.len()));
+        }
+        assign.model.footprints = list;
+        assign.libraries = libraries;
+        self.fp_refresh(true);
     }
 
     pub fn fp_close(&mut self) {
@@ -142,7 +194,7 @@ impl State {
         let text = assign.search.text.trim().to_owned();
         let found = assign.model.candidates(component, &assign.library, &text, assign.filters);
         assign.total = found.len();
-        assign.status = filter_status(assign.filters, component, &assign.library, &text, found.len());
+        assign.status = if assign.loading.is_some() { "Reading the footprint libraries\u{2026}".to_owned() } else { filter_status(assign.filters, component, &assign.library, &text, found.len()) };
         assign.candidates = found
             .iter()
             .take(LIMIT)
@@ -160,7 +212,10 @@ impl State {
     }
 
     pub fn reveal_assignment(&mut self, tx: &mut rune::Tx) {
-        let Some(assign) = self.assign.as_mut().filter(|assign| std::mem::take(&mut assign.reveal)) else { return };
+        let Some(assign) = self.assign.as_mut() else { return };
+        if !std::mem::take(&mut assign.reveal) {
+            return;
+        }
         tx.scroll_into_view(view::symbol_row_key(assign, assign.cursor));
         tx.scroll_into_view(view::candidate_row_key(assign, assign.chosen));
     }

@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use crate::jobs::SchNetlistFormat;
 use crate::kiid::Kiid;
 use crate::library::LibraryKind;
+use crate::library::manager::LibraryManager;
 use crate::project::Project;
 use crate::sch::annotate::{Reference, SymbolFilter, sheet_symbols};
 use crate::sch::cvpcb::associate::{Assignments, AutoMatch, Association, FilterOptions};
@@ -148,8 +149,8 @@ pub fn read_components(engine: &Engine) -> Result<Netlist, CommandError> {
     component_list(engine.design(), engine.project.as_ref())
 }
 
-pub fn read_footprints(engine: &Engine) -> FootprintList {
-    footprint_list(engine.design())
+pub fn footprint_reader(engine: &Engine) -> LibraryManager {
+    engine.design().library_manager.fork()
 }
 
 pub fn auto_associate(engine: &Engine, model: &mut Assignments) -> (AutoMatch, Vec<String>) {
@@ -170,15 +171,15 @@ fn component_list(design: &Design, project: Option<&Project>) -> Result<Netlist,
     Netlist::read(&text).map_err(CommandError::Refused)
 }
 
-fn footprint_list(design: &Design) -> FootprintList {
-    let manager = &design.library_manager;
+pub fn footprint_list(manager: &LibraryManager) -> FootprintList {
+    manager.load_all(LibraryKind::Footprint);
     let rows = manager.rows(LibraryKind::Footprint).iter().filter(|row| !row.disabled);
     let libraries: Vec<_> = rows.map(|row| manager.footprint_library(&row.nickname).map_err(|error| error.to_string())).collect();
     FootprintList::read(&libraries)
 }
 
 fn assignments_of(design: &Design, project: Option<&Project>) -> Result<Assignments, CommandError> {
-    Ok(Assignments::new(component_list(design, project)?, footprint_list(design)))
+    Ok(Assignments::new(component_list(design, project)?, footprint_list(&design.library_manager)))
 }
 
 fn search_stack(design: &Design) -> Vec<PathBuf> {

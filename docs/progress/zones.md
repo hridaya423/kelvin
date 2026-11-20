@@ -73,3 +73,10 @@ Lane `board`, 2026-11-18, head `e5788e1` plus the lifetime fix (release build in
 - `ExprBoard::effective_shape` gives `SHAPE_NULL` for text, so copper text does not stop a teardrop in `collidesWithOtherNets` (KiCad indexes the text shape).
 - A teardrop mask whose expanded outline splits into several polygons keeps only the first polygon in `Zone::outline` (KiCad's writer saves only the first; the in-memory fill of KiCad uses all).
 - `BOARD_COMMIT::Push` updates stale teardrops after every edit (`RemoveTeardrops` and `UpdateTeardrops` with dirty lists); the port has only the full rebuild.
+
+## Lane checks, 2026-11-20 (engine side of zones since the order of 20:20)
+
+- New commands in `core/pcb_zone_tools.rs` (lane board: these are the engine side of the zone context menu): `zone.merge` (`mergeZones`, `ZoneMerge`, `BOARD::TestZoneIntersection`), `zone.duplicate` (`ZoneDuplicate`; the dialog's layers, name and net are arguments), `zone.move_priority` (`ZonePriorityMoveToTop`, `Raise`, `Lower`, `MoveToBottom` with `getOverlappingZones`, `buildPriorityMap`, `findCascadeZones`), `zone.unfill` (`ZoneUnfill` and `ZoneUnfillAll`), `zone.fill_selected` (`ZoneFill`). Five tests pass. `merge_filled` in `core/commands.rs` leaves the teardrops alone when the filler did not change them.
+- Not stored: `SetNeedRefill`. `zone.move_priority` lists the zones whose fill is stale (`needs_refill`); the caller decides when to fill again (KiCad's `BOARD_COMMIT::Push` marks stale zones dirty and the zone filler tool refills them later).
+- `zones-compare` prints the vertices that only one side has (`xtask/src/zones.rs`). On `issue14559`: zone 383 In2.Cu differs by 1 nm on points with y = 105,750,000 (Kelvin x 76,020,217 and 76,030,681; KiCad 76,020,218 and 76,030,682); zone 373 has 241 vertices only in Kelvin and 87 only in KiCad with a largest distance of 1 nm. A rounding difference in an arc or offset step; not yet traced.
+

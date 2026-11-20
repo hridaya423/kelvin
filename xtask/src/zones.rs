@@ -144,16 +144,21 @@ fn read_board(path: &Path) -> Result<Board, String> {
 struct LayerDiff {
     xor_area: f64,
     max_distance: f64,
+    ours_only: Vec<V2>,
+    theirs_only: Vec<V2>,
 }
 
 fn fill_points(zone: &Zone, layer: PcbLayerId) -> Vec<&[V2]> {
     zone.fills.get(&layer).map(|fill| fill.outlines.iter().map(|o| o.points.as_slice()).collect()).unwrap_or_default()
 }
 
-fn max_vertex_distance(from: &ShapePolySet, to: &ShapePolySet) -> f64 {
+fn lacking_vertices(from: &ShapePolySet, to: &ShapePolySet) -> Vec<V2> {
     let theirs: HashSet<V2> = to.cpolygons().iter().flatten().flat_map(|chain| chain.cpoints().iter().copied()).collect();
-    let lacking: Vec<V2> =
-        from.cpolygons().iter().flatten().flat_map(|chain| chain.cpoints().iter().copied()).filter(|p| !theirs.contains(p)).collect();
+    from.cpolygons().iter().flatten().flat_map(|chain| chain.cpoints().iter().copied()).filter(|p| !theirs.contains(p)).collect()
+}
+
+fn max_vertex_distance(from: &ShapePolySet, to: &ShapePolySet) -> f64 {
+    let lacking = lacking_vertices(from, to);
     if lacking.is_empty() || to.outline_count() == 0 {
         return 0.0;
     }
@@ -168,7 +173,12 @@ fn compare_layer(ours: &Zone, theirs: &Zone, layer: PcbLayerId) -> Option<LayerD
     let (a, b) = (ours.fill_poly_set(layer), theirs.fill_poly_set(layer));
     let mut xor = ShapePolySet::new();
     xor.boolean_xor_from(&a, &b);
-    Some(LayerDiff { xor_area: xor.area(), max_distance: max_vertex_distance(&a, &b).max(max_vertex_distance(&b, &a)) })
+    Some(LayerDiff {
+        xor_area: xor.area(),
+        max_distance: max_vertex_distance(&a, &b).max(max_vertex_distance(&b, &a)),
+        ours_only: lacking_vertices(&a, &b),
+        theirs_only: lacking_vertices(&b, &a),
+    })
 }
 
 fn zone_pairs<'a>(ours: &'a Board, theirs: &'a Board) -> Vec<(usize, &'a Zone, &'a Zone)> {
@@ -276,6 +286,14 @@ pub fn compare(rest: &[&str]) -> ExitCode {
                         diff.max_distance,
                         outlines(a),
                         outlines(b)
+                    ));
+                    let shown = |vertices: &[V2]| vertices.iter().take(4).map(|p| format!("({},{})", p.x, p.y)).collect::<Vec<_>>().join(" ");
+                    details.push(format!(
+                        "    vertices only in Kelvin ({}): {}; only in KiCad ({}): {}",
+                        diff.ours_only.len(),
+                        shown(&diff.ours_only),
+                        diff.theirs_only.len(),
+                        shown(&diff.theirs_only)
                     ));
                 } else if island_list(a) != island_list(b) {
                     same = false;

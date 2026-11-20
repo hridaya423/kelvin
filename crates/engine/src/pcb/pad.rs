@@ -55,6 +55,7 @@ pub struct Pad {
     pub zone_layer_overrides: BTreeMap<PcbLayerId, ZoneLayerOverride>,
     pub teardrop: Teardrop,
     pub uuid: Kiid,
+    pub entered: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +66,10 @@ pub enum ZoneLayerOverride {
 }
 
 impl Pad {
+    pub fn is_entered(&self) -> bool {
+        self.entered
+    }
+
     pub fn new(fp_pos: V2, board_copper_layers: i32) -> Pad {
         let mut padstack = Padstack::new();
         padstack.copper_layer_mut(F_CU).shape.size = V2 { x: mils_to_iu(60.0), y: mils_to_iu(60.0) };
@@ -92,6 +97,7 @@ impl Pad {
             zone_layer_overrides: copper_stack(board_copper_layers).into_iter().map(|l| (l, ZoneLayerOverride::None)).collect(),
             teardrop: Teardrop::default(),
             uuid: Kiid::random(),
+            entered: false,
         }
     }
 

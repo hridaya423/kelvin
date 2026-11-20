@@ -32,6 +32,8 @@ mod stack_tests;
 mod manager_tests;
 #[cfg(test)]
 mod simulator_tests;
+#[cfg(test)]
+mod assign_tests;
 pub mod model;
 pub mod open;
 pub(crate) mod palette;
@@ -39,6 +41,7 @@ mod pcb;
 mod probe;
 mod props;
 mod chooser;
+mod design_blocks;
 mod board_strip;
 mod sheet_pin;
 mod sheet_strip;
@@ -207,12 +210,14 @@ pub struct State {
     pub footprint_editor: Box<footprint_editor::FootprintEditor>,
     pub symbol_editor: symbol_editor::SymbolEditor,
     pub chooser: Option<chooser::Chooser>,
+    pub design_blocks: Option<Box<design_blocks::Panel>>,
     pub sheet_pin: Option<sheet_pin::Prompt>,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: Box<viewer3d::Viewer3d>,
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
     pub simulator: Option<Box<crate::simulator::Simulator>>,
+    pub assign: Option<Box<crate::footprint_assignment::Assign>>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
     pub preferences: Option<Box<crate::preferences::Preferences>>,
     pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,
@@ -352,12 +357,14 @@ impl State {
             footprint_editor: Box::default(),
             symbol_editor: symbol_editor::SymbolEditor::default(),
             chooser: None,
+            design_blocks: None,
             sheet_pin: None,
             ds: None,
             viewer3d: Box::default(),
             rule_editor: None,
             fields_table: None,
             simulator: None,
+            assign: None,
             board_statistics: None,
             preferences: None,
             library_tables: None,
@@ -726,7 +733,12 @@ impl State {
     }
 
     pub(crate) fn engine_call(&mut self, call: Call) {
-        match self.engine_apply(call) {
+        let blocks = call.command.starts_with("design_block.");
+        let applied = self.engine_apply(call);
+        if blocks {
+            design_blocks::reload(self);
+        }
+        match applied {
             Ok(Some((description, count))) => self.toast(description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true),
             Ok(None) => {}
             Err(error) => self.toast("Not done", error, false),
@@ -812,6 +824,15 @@ impl State {
             Action::HighlightNet => self.highlight_net_under_pointer(),
             Action::ClearHighlight => self.set_net(None),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
+            Action::ToggleDesignBlocks => design_blocks::toggle(self),
+            Action::AssignFootprints => self.open_footprint_assignment(),
+            Action::SymbolPreviousUnit => self.step_symbol_unit(-1),
+            Action::SymbolNextUnit => self.step_symbol_unit(1),
+            Action::SymbolShowElectricalTypes => {
+                self.symbol_editor.hide_electrical_types = !self.symbol_editor.hide_electrical_types;
+                self.rebuild_symbol(false);
+            }
+            Action::SymbolShowPinNumbers => self.symbol_editor.pin_numbers_forced = !self.symbol_editor.pin_numbers_forced,
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
@@ -1128,7 +1149,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.assign.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1151,7 +1172,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     let connected = s.take_connected();
-    let checked = s.take_check(tx) | s.take_simulation(tx);
+    let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, tx);
     let built = s.take_3d_build(now);
@@ -1173,6 +1194,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.reveal_footprint(tx);
     s.reveal_symbol(tx);
     s.reveal_library_row(tx);
+    s.reveal_assignment(tx);
     if std::mem::take(&mut s.ui.focus_properties)
         && let Some(first) = s.editable().into_iter().next()
     {
@@ -1236,7 +1258,10 @@ fn left(s: &State, room: f32) -> Option<El> {
     }
     match (s.ui.view, &s.sheets) {
         (View::Board, _) if !s.doc.layers.is_empty() => Some(if s.ui.layers_open { layers_panel::view(s, room) } else { layers_panel::collapsed(s) }),
-        (View::Schematic, Some(sheets)) => Some(if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) }),
+        (View::Schematic, Some(sheets)) => {
+            let sheets = if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) };
+            Some(col().gap(8.0).child(sheets).children(design_blocks::view(s)))
+        }
         (View::Board3d, _) if s.viewer3d.built.is_some() => if s.viewer3d.panel_shown() { viewer3d::appearance::view(s, room) } else { Some(viewer3d::appearance::collapsed(s)) },
         _ => None,
     }
@@ -1338,6 +1363,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.assign.as_ref().map(|_| crate::footprint_assignment::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
@@ -1594,6 +1620,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-textbox-idle", |s| tools::draw_scene(s, "textbox", "idle")),
     ("draw-textbox", |s| tools::draw_scene(s, "textbox", "started")),
     ("draw-point", |s| tools::draw_scene(s, "point", "started")),
+    ("draw-image-idle", |s| tools::draw_scene(s, "image", "idle")),
     ("draw-barcode-idle", |s| tools::draw_scene(s, "barcode", "idle")),
     ("draw-characteristics", |s| tools::draw_scene(s, "characteristics", "started")),
     ("draw-stackup", |s| tools::draw_scene(s, "stackup", "started")),
@@ -1801,6 +1828,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-plain", |s| s.set_view(View::Schematic)),
     ("sheet-chooser", |s| chooser::scene(s, "lm358", false)),
     ("sheet-chooser-blocks", chooser::blocks_scene),
+    ("sheet-design-blocks", design_blocks::scene),
     ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
     ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
@@ -2040,6 +2068,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("configure-paths-error", crate::configure_paths::scenes::error),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),
+    ("footprint-assignment", crate::footprint_assignment::scenes::open),
+    ("footprint-assignment-filtered", crate::footprint_assignment::scenes::filtered),
+    ("footprint-assignment-assigned", crate::footprint_assignment::scenes::assigned),
     ("simulator", crate::simulator::scenes::open),
     ("simulator-run", crate::simulator::scenes::run),
     ("simulator-dock", crate::simulator::scenes::dock),

@@ -49,6 +49,7 @@ mod pcb_via;
 mod pcb_via_drc;
 pub mod pcb_draw;
 mod pcb_barcode;
+mod pcb_image;
 mod pcb_global_delete;
 mod pcb_global_edit;
 mod pcb_global_tracks;
@@ -141,6 +142,8 @@ mod pcb_corner_tests;
 mod pcb_tests;
 #[cfg(test)]
 mod pcb_barcode_tests;
+#[cfg(test)]
+mod pcb_image_tests;
 #[cfg(test)]
 mod pcb_inspect_tests;
 #[cfg(test)]

@@ -53,6 +53,7 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## For the orchestrator
 
+- 2026-11-20 21:50: scratch and KiCad settings rules in force (merged `dev` at `d833bd62`; `TMP` and `TEMP` are `C:/kelvin-build/tmp-board` from now; no `kicad-cli` started).
 - Build change of 17:52 done: `dev-next` `ca4b6b51` merged, `release` folder deleted (build directory 3.0 GB, drive C 56.6 GB free). Loop times, debug with incremental compilation, first builds on the seeded directory: (1) `cargo te add_via`, first build to test result 167 s; (2) `cargo build --bin kelvin-app`, first build 184 s, then a snapshot with `debug/kelvin-app.exe` ran in a few seconds; (3) the full set before the tag: `cargo te` 1,650 passed in 229 s of run time, `cargo ti`, `cargo to` (app 191 passed in 90 s of run time), `cargo xtask comments` 0 forbidden. Times of an edit-to-result loop (after the first build) follow in the next report.
 - `ok/board` set at the merge of `dev-next` `2833a4e4` (2026-11-20 01:20) with ONE failing test that is not lane code, against rule 21's letter: `core::pcb_tests::a_group_position_is_the_box_centre_and_setting_it_moves_every_member` (added by `f3c28137`, lane checks, on `dev`) panics at `pcb_tests.rs:958` (`Option::unwrap` on a `None`: the group has no "Position X" row in `item.properties`). It fails in this lane's build and in the build of lane `shell` (`C:/kelvin-build/target-shell`, 01:17); lane `checks`' older build lacks the test. So it fails on `dev-next` itself. Everything else passes on this head (release): engine 1,443 passed, cli, xtask, and app (141, including `a_clearance_violation_opens_its_resolution_report...`, which failed on the earlier merge and passes after the fix in `dev-next`); `cargo check --all-targets` clean; `cargo xtask comments` 0 forbidden. I tagged because the failure is outside this lane and an untagged lane merges nothing; untag it if you want the rule applied to the letter.
 - Disk (01:13 order): pruned `C:/kelvin-build/target-board` at 01:19 (`debug` tree 0.83 GB, which a `cargo xtask ...` alias run had made, because the alias is `cargo run` without `--release`; and 257 stale files of `release/deps` and `release/examples`, 2.24 GB). Free space on C rose from 52.2 GB to 56.4 GB. From now on this lane runs the xtask with `cargo run -q -j 4 --release -p xtask -- ...`.
@@ -63,6 +64,14 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 - Keymap test `no_two_rows_of_one_view_share_a_key` got one exception: `pcbnew.Control.layerToggle` and `pcbnew.InteractiveRouter.PlaceVia` both have V in KiCad's default table. `ACTION_MANAGER::RunHotKey` runs the context action of the tool on the stack first, so the routing tool takes V while it is active; `route::action` does the same.
 
 ## Reports
+
+Report, 2026-11-20 21:55, head `Scratch and KiCad settings rules in force` (`dev` at `d833bd62` merged):
+
+- Tests, debug, with `TMP` on `C:/kelvin-build/tmp-board`: `cargo te` 1,656 passed, 0 failed, 3 ignored; `cargo ti` pass; `cargo to` 198 app tests passed; `cargo xtask comments` 0 forbidden. One earlier `cargo te` run (with `TMP` on drive D, before the merge) failed `project::pcm_tests::packages_install_update_keep_files_and_uninstall`; with the new `TMP` it passes alone and in the full set (the old scratch folder was the likely cause, rule 19). The scratch folder holds 24 MB after the full set.
+- Done: Place Reference Images. Engine `board.add_reference_image` (PNG file, base64, scale 1; test `a_reference_image_keeps_the_file_and_refuses_what_is_not_a_png`); the board painter now draws reference images (`crates/render/src/pcb/paint/image.rs`, also in the mirrored view); the app tool `Kind::ReferenceImage` (click, form with the file, Enter). Ledger row 26 is `partial` with the open items.
+- Scene registered: `draw-image-idle`. Judged by eye: `image-form-1x`, `image-commit-1x` (a 30 x 18 mm picture under the board, history row, toast).
+- Faults left: no file chooser; no image under the cursor before the click; PNG only; the new image is not selected; no render test of the mirrored view.
+- Next: Import Graphics (SVG/DXF importer: nothing exists in the engine; I will start with the engine reader), table properties dialog, then router leftovers.
 
 Report, 2026-11-20 21:10, head `Via size note` (`dev-next` merged, up to date):
 

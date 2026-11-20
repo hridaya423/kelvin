@@ -13,24 +13,24 @@ State of the row files on 2026-11-20, computed by `cargo xtask parity 2026-11-20
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1485 | 3178 | 63.6 % | 74.4 % | 72.4 % |
-| app | 818 | 1966 | 27.1 % | 45.1 % | 31.3 % |
-| **both** | 2303 | 5144 | 49.6 % | 63.2 % | 57.8 % |
+| engine | 1485 | 3178 | 63.9 % | 74.7 % | 73.1 % |
+| app | 818 | 1966 | 27.1 % | 45.4 % | 31.3 % |
+| **both** | 2303 | 5144 | 49.8 % | 63.5 % | 58.2 % |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 42 | 126 | 59.5 % | 79.8 % | 59.5 % |
-| Actions: PCB editor and footprint editor | 357 | 594 | 30.5 % | 43.2 % | 30.3 % |
-| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 59.8 % | 72.9 % | 61.5 % |
+| Actions: PCB editor and footprint editor | 357 | 594 | 30.5 % | 43.4 % | 30.3 % |
+| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 61.2 % | 74.3 % | 63.7 % |
 | Actions: shared framework | 189 | 218 | 16.5 % | 24.1 % | 15.9 % |
-| Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 75.4 % | 78.4 % | 73.4 % |
-| Design rule checks | 186 | 275 | 86.9 % | 93.5 % | 87.6 % |
+| Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 78.4 % | 81.7 % | 76.6 % |
+| Design rule checks | 186 | 275 | 88.0 % | 94.0 % | 88.2 % |
 | Electrical rule checks | 79 | 135 | 97.0 % | 98.5 % | 97.5 % |
 | File formats, importers, exporters, plotters, netlists | 96 | 694 | 55.3 % | 72.6 % | 56.2 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 99.4 % | 99.7 % | 99.4 % |
-| Dialogs and panels | 258 | 763 | 22.0 % | 36.4 % | 22.1 % |
-| Other programs and services | 190 | 637 | 30.8 % | 49.0 % | 47.4 % |
+| Dialogs and panels | 258 | 763 | 22.0 % | 36.9 % | 22.1 % |
+| Other programs and services | 190 | 637 | 30.8 % | 49.2 % | 47.4 % |
 | Core libraries and engines | 137 | 653 | 44.0 % | 67.9 % | 63.5 % |
 <!-- weighted:end -->
 

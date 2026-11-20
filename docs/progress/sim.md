@@ -191,6 +191,10 @@ IBIS (`crates/engine/src/sim/kibis/`, `crates/engine/src/sim/ibis.rs`):
 - The pullup-only branch of `getKuKdTwoWaveforms` names `VmeasIout`, `VmeasPC`, `VmeasGC` and `VmeasPU`, which its
   netlist does not define.
 
+## Plot cursors (app, 2026-11-20 21:30)
+
+Drag in the plot area to place the selected cursor (pills Cursor 1 and Cursor 2 in the view strip; Clear cursors). A vertical line and its number mark each cursor. The Cursors tab of the bottom panel lists the x value, the value of every plotted trace at that x (linear interpolation as `cursor_y`), and with both cursors the differences. Test `a_cursor_reads_a_trace_by_linear_interpolation_and_a_pixel_by_the_axis`; snapshot `simulator-cursors-1x.png` judged. Open: custom cursors beyond two, cursor formats, cursors saved in the workbook, snap to a sample, the cursor markers on the traces.
+
 ## Remaining
 
 - The GUI rows (app stream). The model dialog's IBIS paths (`SIM_MODEL_IBIS::ChangePin`,

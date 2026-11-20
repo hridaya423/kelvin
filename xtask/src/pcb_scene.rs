@@ -72,7 +72,7 @@ fn pcb_snap() -> PathBuf {
     if let Ok(path) = env::var("PCB_SNAP") {
         return PathBuf::from(path);
     }
-    let target = env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "D:/kelvin/target".to_string());
+    let target = env::var("CARGO_TARGET_DIR").expect("CARGO_TARGET_DIR is set (docs/briefs/lanes.md, rule 6)");
     PathBuf::from(target).join("debug/examples/pcb_snap.exe")
 }
 

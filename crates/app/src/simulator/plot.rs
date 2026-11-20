@@ -26,7 +26,7 @@ pub fn trace_color(index: usize) -> Color {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Axis {
+pub struct Axis {
     lo: f64,
     hi: f64,
     log: bool,
@@ -145,11 +145,30 @@ fn place(label: String, c: &Colors, x: f32, y: f32, w: f32, right: bool) -> El {
     if right { holder.justify_end().child(face) } else { holder.child(face) }
 }
 
-pub fn plot(c: &Colors, run: &Run, look: Look, w: f32, h: f32) -> El {
+pub fn x_axis_of(run: &Run) -> Axis {
+    let log_x = run.x_axis.to_lowercase().contains("freq");
+    Axis::fit(run.traces.iter().flat_map(decimated).map(|(x, _)| x).collect(), log_x)
+}
+
+impl Axis {
+    pub fn at_pixel(self, w: f32, px: f32) -> f64 {
+        let u = f64::from(((px - LEFT) / (w - LEFT - RIGHT)).clamp(0.0, 1.0));
+        if self.log { 10f64.powf(self.lo.log10() + u * (self.hi.log10() - self.lo.log10())) } else { self.lo + u * (self.hi - self.lo) }
+    }
+}
+
+pub fn value_at(trace: &Trace, x: f64) -> Option<f64> {
+    trace.x.windows(2).zip(trace.y.windows(2)).find_map(|(xs, ys)| {
+        let (low, high) = (xs[0].min(xs[1]), xs[0].max(xs[1]));
+        (x >= low && x <= high && xs[0] != xs[1]).then(|| ys[0] + (ys[1] - ys[0]) * (x - xs[0]) / (xs[1] - xs[0]))
+    })
+}
+
+pub fn plot(c: &Colors, run: &Run, look: Look, cursors: [Option<f64>; 2], w: f32, h: f32) -> El {
     let (x0, y0, x1, y1) = (LEFT, TOP, w - RIGHT, h - BOTTOM);
     let (pw, ph) = (x1 - x0, y1 - y0);
     let log_x = run.x_axis.to_lowercase().contains("freq");
-    let x_axis = Axis::fit(run.traces.iter().flat_map(decimated).map(|(x, _)| x).collect(), log_x);
+    let x_axis = x_axis_of(run);
     let y_axes: [Option<Axis>; 2] = [0, 1].map(|slot| {
         let values: Vec<f64> = run.traces.iter().filter(|t| t.axis == slot).flat_map(decimated).map(|(_, y)| y).collect();
         (!values.is_empty()).then(|| Axis::fit(values, false))
@@ -198,6 +217,13 @@ pub fn plot(c: &Colors, run: &Run, look: Look, w: f32, h: f32) -> El {
             shape = shape.stroke_with(points, false, 1.5, LineCap::Round, trace_color(index));
         }
     }
+    for (number, at) in cursors.iter().enumerate().filter_map(|(number, at)| Some((number, (*at)?))) {
+        let u = x_axis.at(at);
+        if (0.0..=1.0).contains(&u) {
+            shape = shape.line(corner(u, 0.0), corner(u, 1.0), 1.0, LineCap::Butt, frame);
+            labels.push(place((number + 1).to_string(), c, x0 + u * pw + 3.0, y0 + 2.0, 12.0, false));
+        }
+    }
     let well = look.dark.then(|| el().pin(Some(x0), Some(y0), Some(w - x1), Some(h - y1)).fill(oklch(0.12, 0.0, 0.0)));
     let key = look.legend.then(|| legend(c, run, y0 + 8.0, RIGHT + 8.0));
     el().w(w).h(h).children(well).child(canvas(shape).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))).children(labels).children(key)
@@ -205,7 +231,7 @@ pub fn plot(c: &Colors, run: &Run, look: Look, w: f32, h: f32) -> El {
 
 #[cfg(test)]
 mod tests {
-    use super::Axis;
+    use super::{Axis, Trace, value_at};
 
     #[test]
     fn a_logarithmic_axis_ends_on_the_data_and_ticks_the_decades_inside_it() {
@@ -214,5 +240,15 @@ mod tests {
         assert_eq!(axis.ticks().last(), Some(&1.0e6));
         let partial = Axis::fit(vec![3.0, 4.5e5], true);
         assert_eq!(partial.ticks(), vec![10.0, 100.0, 1.0e3, 1.0e4, 1.0e5]);
+    }
+
+    #[test]
+    fn a_cursor_reads_a_trace_by_linear_interpolation_and_a_pixel_by_the_axis() {
+        let trace = Trace { signal: "V(a)".into(), axis: 0, x: vec![0.0, 1.0, 3.0], y: vec![0.0, 2.0, 6.0] };
+        assert_eq!(value_at(&trace, 0.5), Some(1.0));
+        assert_eq!(value_at(&trace, 2.0), Some(4.0));
+        assert_eq!(value_at(&trace, 4.0), None);
+        let log = Axis::fit(vec![10.0, 1.0e4], true);
+        assert!((log.at_pixel(500.0, super::LEFT + (500.0 - super::LEFT - super::RIGHT) / 3.0) / 100.0 - 1.0).abs() < 1e-4);
     }
 }

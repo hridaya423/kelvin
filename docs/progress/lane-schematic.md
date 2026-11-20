@@ -116,6 +116,14 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 21:45, simulator plot cursors (scope sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev` (`9e8d879c`). Gate on this head `8c57f901`, debug profile, `TMP` on drive C, each build started with at least 21 GB free (91 GB): comments 0 forbidden in 0 files, `cargo te` 1,693 passed 0 failed 3 ignored, `cargo ti` 0 failed, `cargo to` 0 failed; `cargo test -p kelvin-app` 212 passed. Tag `ok/schematic` set on this head.
+1. Plot cursors in the Simulator: drag in the plot places the selected cursor (Cursor 1, Cursor 2, Clear cursors in the view strip); lines and numbers mark them; the new Cursors tab of the bottom panel lists x, each trace's value at x (linear interpolation) and, with two cursors, the differences. Test `a_cursor_reads_a_trace_by_linear_interpolation_and_a_pixel_by_the_axis`. Snapshot judged: `simulator-cursors-1x.png`. Open: more than two cursors, cursor formats, cursors in the workbook, snap to samples, markers on the traces (`docs/progress/sim.md`).
+2. Rule 22 (21:25) noted: this lane has not called `kicad-cli` directly in this round; every call goes through `cargo xtask` or the wrapper.
+Loop times: app build 53 s, `cargo test -p kelvin-app` 76 s, gate 7 min with the merged engine code.
+Next: the remaining symbol editor rows (Synchronized Pins Mode, SVG and PNG export), then sch-edit rows.
+
 ### 2026-11-20 21:05, Assign Footprints loading state, Page Settings, operating point panel corrections (scopes footprint-assignment, sch-edit, sim), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev` (`5b3bd674`, which contains `0137be99`). Gate on this head, debug profile, `TMP` on drive C, each build started with at least 24 GB free: comments 0 forbidden in 0 files, `cargo te` 1,672 passed 0 failed 3 ignored (the `kelvin-app` package: 211 passed), `cargo ti` 0 failed, `cargo to` 0 failed. Flaky folder-delete tests did not fail this time. Tag `ok/schematic` set on this head.

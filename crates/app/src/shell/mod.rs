@@ -839,6 +839,9 @@ impl State {
                 self.rebuild_symbol(false);
             }
             Action::SymbolShowPinNumbers => self.symbol_editor.pin_numbers_forced = !self.symbol_editor.pin_numbers_forced,
+            Action::SymbolPreviousSymbol => self.step_symbol(-1),
+            Action::SymbolNextSymbol => self.step_symbol(1),
+            Action::SymbolSyncedPins => self.symbol_editor.synced_pins = Some(!self.synced_pins_on()),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
@@ -1071,6 +1074,7 @@ impl State {
             Action::FlipBoard => self.flip_board(),
             Action::BoardSetup => self.open_setup(crate::setup::Kind::Board),
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
+            Action::PositionRelative => crate::dialogs::open(self, &crate::dialogs::pcb::POSITION_RELATIVE),
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
             Action::EditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS),
             Action::DeleteItems => crate::dialogs::open(self, &crate::dialogs::pcb::DELETE_ITEMS),
@@ -1082,6 +1086,7 @@ impl State {
             Action::ChangeFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::CHANGE_FOOTPRINTS),
             Action::ZoneManager => crate::dialogs::open(self, &crate::dialogs::pcb::ZONE_MANAGER),
             Action::CleanupGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_GRAPHICS),
+            Action::CleanupTracks => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
             Action::FootprintProperties => self.footprint_properties(),
@@ -1507,6 +1512,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("selection", select_first_component),
     ("move-exact", |s| dialog_scene(s, Action::MoveExact, &[("x", "2.54"), ("rotate", "90")], &[])),
     ("move-exact-polar", |s| dialog_scene(s, Action::MoveExact, &[("x", "1"), ("y", "2")], &["polar"])),
+    ("position-relative", |s| {
+        dialog_scene(s, Action::PositionRelative, &[("x", "2.54"), ("y", "-1"), ("reference_x", "100"), ("reference_y", "80")], &[]);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("reference", "point");
+        }
+        palette::form::check(s);
+    }),
     ("move-exact-error", |s| dialog_scene(s, Action::MoveExact, &[("x", "2.54 +"), ("y", "-1")], &[])),
     ("create-array", |s| dialog_scene(s, Action::CreateArray, &[], &[])),
     ("create-array-circular", |s| dialog_scene(s, Action::CreateArray, &[("centre_x", "100"), ("centre_y", "80")], &["kind", "full_circle"])),
@@ -1545,8 +1557,22 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         dialog_scene(s, Action::CleanupGraphics, &[], &["merge_rects", "delete_redundant"]);
         (crate::dialogs::pcb::CLEANUP_GRAPHICS.buttons[0].press)(s);
     }),
+    ("cleanup-tracks", |s| {
+        for _ in 0..2 {
+            s.engine_call(Call { command: "board.add_track".into(), args: json!({ "layer": "F.Cu", "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "width": 250_000 }) });
+        }
+        dialog_scene(s, Action::CleanupTracks, &[], &[]);
+        (crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS.buttons[0].press)(s);
+    }),
     ("toast-long-title", |s| s.toast("Update or change footprints from the library", "2 items changed.", true)),
-    ("zone-manager", |s| dialog_scene(s, Action::ZoneManager, &[], &[])),
+    ("zone-manager", |s| {
+        dialog_scene(s, Action::ZoneManager, &[], &[]);
+        let rows = s.palette.form.as_ref().map(|form| crate::dialogs::pcb::zone_manager::order(form)).unwrap_or_default();
+        if let Some(&row) = rows.get(2) {
+            crate::dialogs::pcb::zone_manager::select(s, row);
+            crate::dialogs::pcb::zone_manager::move_selected(s, crate::dialogs::pcb::zone_manager::Move::Up);
+        }
+    }),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {
@@ -1645,6 +1671,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-stackup-idle", |s| tools::draw_scene(s, "stackup", "idle")),
     ("draw-characteristics-commit", |s| tools::draw_scene(s, "characteristics", "commit")),
     ("draw-stackup-commit", |s| tools::draw_scene(s, "stackup", "commit")),
+    ("long-command-form", |s| {
+        palette::open_form(s, "board_defaults.set");
+        s.ui.palette_open = true;
+    }),
     ("draw-import-form", |s| tools::import_scene(s, "form")),
     ("draw-import", |s| tools::import_scene(s, "started")),
     ("draw-import-commit", |s| tools::import_scene(s, "commit")),
@@ -2105,6 +2135,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-op", crate::simulator::scenes::op),
     ("simulator-op-zoom", crate::simulator::scenes::op_zoom),
     ("simulator-tabs", crate::simulator::scenes::tabs),
+    ("simulator-cursors", crate::simulator::scenes::cursors),
     ("simulator-probe", crate::simulator::scenes::probe),
     ("simulator-tune", crate::simulator::scenes::tune),
     ("simulator-tran", crate::simulator::scenes::tran),

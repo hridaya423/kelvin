@@ -116,6 +116,12 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 23:55, equivalence files pane of Assign Footprints (scope footprint-assignment), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev` (already contained). Gate on this head, debug profile, `TMP` on drive C, builds started with at least 21 GB free (62 GB), every cargo command with the full prefix: comments 0 forbidden in 0 files, `cargo te` 1,700 passed 0 failed 3 ignored (the `kelvin-app` package: 224 passed), `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.
+1. The toolbar button Equivalence Files of the Assign Footprints window shows the project's footprint association files with Up, Down and Remove for each file and an input with Add. Each change is one call of `footprint.set_equivalence_files` and one undo entry of the project; auto-association reads the list. Test `the_equivalence_files_pane_adds_orders_and_removes_files_of_the_project`. Snapshots judged: `footprint-assignment-equ-1x.png` (two files, Up and Down enabled as the position allows), `footprint-assignment-1x.png` (toolbar fits; the search box is 160 px wide now). Ledger: `11-dialogs.md`, `14-unassigned.md` notes. Open: the path substitution list, a file chooser.
+Next: Rescue and Remap symbols; plot export (PNG, clipboard).
+
 ### 2026-11-20 23:20, operating point strip, Mark sim exclusions (scopes sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev` (`c133b566`). Gate on this head, debug profile, `TMP` on drive C, builds started with at least 21 GB free (64 GB), every cargo command with the full prefix: comments 0 forbidden in 0 files, `cargo te` 1,700 passed 0 failed 3 ignored (the `kelvin-app` package: 223 passed), `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.

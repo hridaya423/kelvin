@@ -43,11 +43,12 @@ pub struct Control {
     pub picker: Picker,
     pub source: Option<usize>,
     pub row: Option<usize>,
+    pub zone: Option<usize>,
 }
 
 impl Control {
     pub const fn new(def: ArgDef, label: &'static str, section: &'static str) -> Control {
-        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None, row: None }
+        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None, row: None, zone: None }
     }
 
     pub const fn help(self, help: &'static str) -> Control {
@@ -68,6 +69,10 @@ impl Control {
 
     pub const fn row(self, layer: usize) -> Control {
         Control { row: Some(layer), ..self }
+    }
+
+    pub const fn zone(self, row: usize) -> Control {
+        Control { zone: Some(row), ..self }
     }
 
     pub const fn beside(self, choice: usize, input: &'static str) -> Control {

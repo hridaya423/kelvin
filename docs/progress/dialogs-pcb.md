@@ -155,3 +155,24 @@ Who and how often. A footprint designer edits pads all day (number, size, shape,
 - Tests: `exchange_footprints_follows_the_dialog_scope_flags_and_report_in_one_undo_step`, `the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope_and_flags`.
 - Snapshots judged: `D:/kelvin/snaps/xf1/x-update-footprints-report.png`, `x-update-footprints.png`, `x-change-footprints.png`.
 - Open: the library browse buttons (the id is typed); a test for each text flag with a changed text in the engine test.
+
+## Slice 15: Zone Manager (2026-11-20)
+
+- Who and how often: a designer opens the manager when two or more copper zones overlap and the fill order matters, a few times per board.
+- Engine: `zone.set_priorities` takes a map from zone uuid to priority and sets copper zones only, in one undo step; a call that changes nothing makes no step.
+- Dialog `dialogs/pcb/zone_manager.rs`: rows in KiCad's order (priority descending, then uuid descending), up to 100 zones. A new `Control::zone` ties a row to the manager list. The buttons are Auto-assign priorities and Refill all zones.
+- Open: the filters, the preview canvas and the embedded properties panel; Auto-assign applies at once.
+- Snapshots judged: `D:/kelvin/snaps/zm1/z-zone-manager.png`, `D:/kelvin/snaps/zm2/` (stickhub, several zones).
+
+## Slice 16: Cleanup Graphics (2026-11-20)
+
+- Who and how often: a designer cleans up imported or drawn graphics once or twice per board, before the fab output.
+- Engine: `board.cleanup_graphics` with `merge_rects`, `delete_redundant`, `fix_board_outlines`, `tolerance` (default 2 mm) and `dry_run`; the output is the report. The tolerance, the null-shape test (500 nm) and the duplicate test follow KiCad.
+- Dialog `dialogs/pcb/cleanup_graphics.rs`: the Preview button runs a dry run and lists the changes; OK applies in one undo step.
+- Open: the pad merge of the footprint editor.
+- Snapshot judged: `D:/kelvin/snaps/zm1/z-cleanup-graphics.png`.
+
+## Round 38 correction: toast title
+
+- A toast title that is wider than its place now ends in an ellipsis (`shell/toasts.rs`), with the full title as help text, so Undo and its key hint stay whole. The report label of the footprint forms has no colon.
+- Test `a_toast_title_that_is_too_long_ends_in_an_ellipsis_and_keeps_undo_and_its_keys_whole`; snapshots `D:/kelvin/snaps/toast1/t-toast-long-title.png`, `t-update-footprints-report.png`.

@@ -89,7 +89,7 @@ static CHANGE_CONTROLS: [Control; 13] = [
 ];
 
 pub static UPDATE_FOOTPRINTS: Dialog = Dialog {
-    report: "Report:",
+    report: "Report",
     idle: "Update replaces the matching footprints by their library footprints.",
     title: "Update Footprints from Library",
     command: "board.exchange_footprints",
@@ -110,7 +110,7 @@ pub static UPDATE_FOOTPRINTS: Dialog = Dialog {
 };
 
 pub static CHANGE_FOOTPRINTS: Dialog = Dialog {
-    report: "Report:",
+    report: "Report",
     idle: "Change replaces the matching footprints by the new footprint.",
     title: "Change Footprints",
     command: "board.exchange_footprints",

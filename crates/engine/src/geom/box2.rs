@@ -568,6 +568,63 @@ impl Box2D {
         self.init
     }
 
+    pub fn end(&self) -> V2D {
+        V2D::new(self.pos.x + self.size.x, self.pos.y + self.size.y)
+    }
+
+    pub fn set_origin(&mut self, pos: V2D) {
+        self.pos = pos;
+        self.init = true;
+    }
+
+    pub fn set_size(&mut self, size: V2D) {
+        self.size = size;
+        self.init = true;
+    }
+
+    pub fn set_end(&mut self, pos: V2D) {
+        self.set_size(V2D::new(pos.x - self.pos.x, pos.y - self.pos.y));
+    }
+
+    pub fn merge(&mut self, rect: &Box2D) -> &mut Box2D {
+        if !self.init {
+            if rect.init {
+                self.pos = rect.pos;
+                self.size = rect.size;
+                self.init = true;
+            }
+            return self;
+        }
+        self.normalize();
+        let mut rect = *rect;
+        rect.normalize();
+        let mut end = self.end();
+        let rect_end = rect.end();
+        self.pos.x = self.pos.x.min(rect.pos.x);
+        self.pos.y = self.pos.y.min(rect.pos.y);
+        end.x = end.x.max(rect_end.x);
+        end.y = end.y.max(rect_end.y);
+        self.set_end(end);
+        self
+    }
+
+    pub fn merge_point(&mut self, p: V2D) -> &mut Box2D {
+        if !self.init {
+            self.pos = p;
+            self.size = V2D::new(0.0, 0.0);
+            self.init = true;
+            return self;
+        }
+        self.normalize();
+        let mut end = self.end();
+        self.pos.x = self.pos.x.min(p.x);
+        self.pos.y = self.pos.y.min(p.y);
+        end.x = end.x.max(p.x);
+        end.y = end.y.max(p.y);
+        self.set_end(end);
+        self
+    }
+
     pub fn inflate(&mut self, delta: f64) -> &mut Box2D {
         let (dx, dy) = (delta, delta);
         if self.size.x >= 0.0 {

@@ -1075,6 +1075,8 @@ impl State {
             Action::RemoveUnusedPads => crate::dialogs::open(self, &crate::dialogs::pcb::UNUSED_PADS),
             Action::UpdateFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_FOOTPRINTS),
             Action::ChangeFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::CHANGE_FOOTPRINTS),
+            Action::ZoneManager => crate::dialogs::open(self, &crate::dialogs::pcb::ZONE_MANAGER),
+            Action::CleanupGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_GRAPHICS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
             Action::FootprintProperties => self.footprint_properties(),
@@ -1531,6 +1533,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         dialog_scene(s, Action::UpdateFootprints, &[], &[]);
         palette::form::apply(s);
     }),
+    ("cleanup-graphics", |s| {
+        for _ in 0..2 {
+            s.engine_call(Call { command: "board.add_line".into(), args: json!({ "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "layer": "F.Silkscreen" }) });
+        }
+        dialog_scene(s, Action::CleanupGraphics, &[], &["merge_rects", "delete_redundant"]);
+        (crate::dialogs::pcb::CLEANUP_GRAPHICS.buttons[0].press)(s);
+    }),
+    ("toast-long-title", |s| s.toast("Update or change footprints from the library", "2 items changed.", true)),
+    ("zone-manager", |s| dialog_scene(s, Action::ZoneManager, &[], &[])),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {
@@ -1629,6 +1640,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-stackup-idle", |s| tools::draw_scene(s, "stackup", "idle")),
     ("draw-characteristics-commit", |s| tools::draw_scene(s, "characteristics", "commit")),
     ("draw-stackup-commit", |s| tools::draw_scene(s, "stackup", "commit")),
+    ("draw-import-form", |s| tools::import_scene(s, "form")),
+    ("draw-import", |s| tools::import_scene(s, "started")),
+    ("draw-import-commit", |s| tools::import_scene(s, "commit")),
     ("draw-table", |s| tools::draw_scene(s, "table", "started")),
     ("draw-table-commit", |s| tools::draw_scene(s, "table", "commit")),
     ("draw-via", |s| tools::draw_scene(s, "via", "started")),

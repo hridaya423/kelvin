@@ -1087,6 +1087,12 @@ impl State {
             Action::ZoneManager => crate::dialogs::open(self, &crate::dialogs::pcb::ZONE_MANAGER),
             Action::GeneratorsManager => crate::dialogs::open(self, &crate::dialogs::pcb::GENERATORS),
             Action::Reannotate => crate::dialogs::open(self, &crate::dialogs::pcb::REANNOTATE),
+            Action::FootprintAssociations => {
+                crate::dialogs::open(self, &crate::dialogs::pcb::FOOTPRINT_ASSOCIATIONS);
+                if self.palette.form.is_some() {
+                    palette::form::apply(self);
+                }
+            }
             Action::CleanupGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_GRAPHICS),
             Action::CleanupTracks => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
@@ -1599,6 +1605,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         fill_dialog(s, Action::Reannotate, &[], &[]);
         (crate::dialogs::pcb::REANNOTATE.buttons[0].press)(s);
     }),
+    ("footprint-associations", |s| dialog_scene(s, Action::FootprintAssociations, &[], &[])),
     ("generators", |s| fill_dialog(s, Action::GeneratorsManager, &[], &[])),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),

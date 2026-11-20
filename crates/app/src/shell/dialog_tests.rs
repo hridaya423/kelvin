@@ -1512,3 +1512,17 @@ fn the_reannotate_dialog_previews_the_change_log_and_reannotate_pcb_renumbers_in
     s.engine.as_mut().unwrap().undo().unwrap();
     assert_eq!(references(&s), before, "one undo step");
 }
+
+#[test]
+fn the_footprint_associations_dialog_lists_the_library_and_the_symbol_of_the_selected_footprint() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    s.run(Action::FootprintAssociations);
+    let form = s.palette.form.as_ref().expect("the dialog opens for a footprint");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Footprint Associations"));
+    let messages: Vec<&str> = form.messages.iter().map(|(_, message)| message.as_str()).collect();
+    assert!(messages.iter().any(|message| message.starts_with("Library: ")), "{messages:?}");
+    assert!(messages.iter().any(|message| message.starts_with("Footprint: ")), "{messages:?}");
+    assert!(messages.iter().any(|message| message.starts_with("Symbol:")), "{messages:?}");
+    assert!(!s.engine.as_ref().unwrap().can_undo(), "the dialog changes nothing");
+}

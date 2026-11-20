@@ -66,6 +66,7 @@ mod pcb_zone_create;
 mod pcb_zone_derived;
 mod pcb_cleanup_graphics;
 mod pcb_cleanup_tracks;
+mod pcb_associations;
 mod pcb_reannotate;
 mod pcb_position_relative;
 pub use pcb_position_relative::selection_anchor;

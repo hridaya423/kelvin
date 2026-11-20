@@ -259,6 +259,7 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
         output_directory: String::new(),
         output_file: String::new(),
         variant,
+        dxf_units: DxfUnits::Mm,
     };
     let earlier_sheet_lists = job.earlier_plots.iter().map(|earlier| sheet_list(&schematic, earlier)).collect();
     let sheet_list = sheet_list(&schematic, plot);
@@ -522,7 +523,7 @@ impl SchPlotSession {
         let ctx = self.context(sheet_index);
         let page = screen_page(ctx.screen());
         let mut plotter = DxfPlotter::new();
-        plotter.set_units(DxfUnits::Mm);
+        plotter.set_units(self.opts.dxf_units);
         plotter.set_render_settings(self.render.base.clone());
         plotter.set_page_settings(page_settings(&page));
         plotter.set_color_mode(!self.opts.black_and_white);
@@ -632,7 +633,12 @@ pub(super) fn text_mode(data: Vec<u8>) -> Vec<u8> {
 }
 
 pub fn run_export(job: &ExportSchPlot) -> Result<(Vec<String>, Vec<String>), SchPlotError> {
+    run_export_in(job, DxfUnits::Mm)
+}
+
+pub fn run_export_in(job: &ExportSchPlot, dxf_units: DxfUnits) -> Result<(Vec<String>, Vec<String>), SchPlotError> {
     let mut session = open_session(job)?;
+    session.opts.dxf_units = dxf_units;
     if job.plot.plot_format == SchPlotFormat::Pdf {
         let mut base = job.base.clone();
         if base.output_path.is_empty() {

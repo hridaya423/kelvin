@@ -221,9 +221,10 @@ pub(super) fn import_schematic(
     project_name: &str,
     cache: &str,
     sch_id: Option<&str>,
+    log: WxLog,
 ) -> Result<SchematicResult, CommandError> {
     let dir = project_file.parent().unwrap_or(Path::new(""));
-    let mut log = WxLog::default();
+    let mut log = log;
     let imported = load(format, input, dir, project_name, sch_id, &mut log)
         .map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", input.display())))?;
     let mut schematic = imported.schematic;
@@ -290,7 +291,7 @@ pub(super) fn import_into_project(format: SchematicFormat, input: &Path, project
         return Err(CommandError::Refused(format!("The project '{}' does not exist.", project_file.display())));
     }
     let project_name = project_file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let result = import_schematic(format, input, project_file, &project_name, "", sch_id)?;
+    let result = import_schematic(format, input, project_file, &project_name, "", sch_id, WxLog::untimed())?;
     Ok(json!({
         "project": project_file,
         "schematics": result.files,

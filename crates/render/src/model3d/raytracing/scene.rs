@@ -15,6 +15,7 @@ use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{Bbox3d, BoardAdapter, RANGE_SCALE_3D};
 use kelvin_engine::pcb::model3d::viewer::object_2d::{Object2d, Sfvec2f};
 use kelvin_engine::pcb::pad::PadAttrib;
+use kelvin_engine::pcb::padstack::{DrillShape, PostMachining, PostMachiningMode};
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::pcb::units::mm_to_iu;
 use kelvin_engine::settings::layer_id::map_pcb_layer_to_3d_layer;
@@ -33,9 +34,10 @@ use super::polygon_2d::convert_polygon_to_blocks;
 use super::scene_materials::{setup_materials, RaytraceMaterials};
 use super::shapes_2d::{Object2dTraced, Shape2d};
 use super::shapes_3d::cylinder::Cylinder;
+use super::shapes_3d::frustum::TruncatedCone;
 use super::shapes_3d::layer_item::{Item2d, LayerItem};
 use super::shapes_3d::triangle::Triangle;
-use crate::model3d::camera::TrackBall;
+use crate::model3d::camera::{TrackBall, DEFAULT_MAX_ZOOM};
 use crate::model3d::glm::{self, Mat4, Vec3};
 use crate::model3d::model_3d::{material_diffuse_to_color_cad, MaterialMode};
 
@@ -199,6 +201,7 @@ impl Builder<'_> {
                 self.objects.add(cylinder);
             }
         }
+        self.backfill_post_machine();
     }
 
     fn create_mask_layers(&mut self, soldermask_top: bool, soldermask_bottom: bool) {
@@ -294,6 +297,80 @@ impl Builder<'_> {
         });
         let copper = self.materials.copper.clone();
         self.add_layer_item(Item2d::Single(ring), top_z, bot_z, &copper, rgb(adapter.copper_color));
+        let hole_inner_radius = radius_bui as f32 * unit_scale;
+        let sides = [(&via.padstack.front_post_machining, front_depth, top_z + front_depth, true), (&via.padstack.back_post_machining, back_depth, bot_z - back_depth, false)];
+        for (machining, depth, surface_z, is_front) in sides {
+            self.add_post_machining_plating(machining, depth, surface_z, is_front, center, hole_inner_radius);
+        }
+    }
+
+    fn plating_thickness_3du(&self) -> f32 {
+        (f64::from(self.adapter.hole_plating_thickness()) * self.adapter.biu_to_3d_units) as f32
+    }
+
+    fn add_post_machining_plating(&mut self, machining: &PostMachining, depth: f32, surface_z: f32, is_front: bool, center: [f32; 2], hole_inner_radius: f32) {
+        let radius = 0.5 * machining.size as f32 * self.adapter.biu_to_3d_units as f32;
+        if depth <= 0.0 || radius <= hole_inner_radius {
+            return;
+        }
+        match machining.mode {
+            Some(PostMachiningMode::Counterbore) => self.add_counterbore_plating(center, radius, depth, surface_z, is_front),
+            Some(PostMachiningMode::Countersink) => self.add_countersink_plating(center, radius, hole_inner_radius, surface_z, depth, is_front),
+            None => {}
+        }
+    }
+
+    fn add_counterbore_plating(&mut self, center: [f32; 2], inner_radius: f32, depth: f32, surface_z: f32, is_front: bool) {
+        let plating_thickness = self.plating_thickness_3du();
+        if plating_thickness <= 0.0 || inner_radius <= 0.0 || depth <= 0.0 {
+            return;
+        }
+        let outer_radius = inner_radius + plating_thickness;
+        let z_other = if is_front { surface_z - depth } else { surface_z + depth };
+        let ring = Object2dTraced::from_object(&Object2d::Ring { center, inner_radius, outer_radius });
+        let copper = self.materials.copper.clone();
+        let color = rgb(self.adapter.copper_color);
+        self.add_layer_item(Item2d::Single(ring), surface_z.min(z_other), surface_z.max(z_other), &copper, color);
+    }
+
+    fn add_countersink_plating(&mut self, center: [f32; 2], top_inner_radius: f32, bottom_inner_radius: f32, surface_z: f32, depth: f32, is_front: bool) {
+        let plating_thickness = self.plating_thickness_3du();
+        if plating_thickness <= 0.0 || top_inner_radius <= 0.0 || bottom_inner_radius <= 0.0 || depth <= 0.0 {
+            return;
+        }
+        let top_outer_radius = top_inner_radius + plating_thickness;
+        let bottom_outer_radius = bottom_inner_radius + plating_thickness;
+        let z_other = if is_front { surface_z - depth } else { surface_z + depth };
+        let (z_top, z_bot) = (surface_z.max(z_other), surface_z.min(z_other));
+        let largest_diameter = 2.0 * top_inner_radius.max(bottom_inner_radius);
+        let segments = self.adapter.circle_segment_count_3du(largest_diameter).max(12);
+        let copper_color = convert_srgb_to_linear(rgb(self.adapter.copper_color));
+        let point = |radius: f32, angle: f32, z: f32| -> Vec3 { [center[0] + angle.cos() * radius, center[1] + angle.sin() * radius, z] };
+        let step = 2.0 * std::f32::consts::PI / segments as f32;
+        let ring_at = |index: u32| {
+            let angle = if index == segments { 0.0 } else { step * index as f32 };
+            [point(top_inner_radius, angle, z_top), point(bottom_inner_radius, angle, z_bot), point(top_outer_radius, angle, z_top), point(bottom_outer_radius, angle, z_bot)]
+        };
+        let mut previous = ring_at(0);
+        for index in 1..=segments {
+            let current = ring_at(index);
+            let [inner_top_prev, inner_bot_prev, outer_top_prev, outer_bot_prev] = previous;
+            let [inner_top_curr, inner_bot_curr, outer_top_curr, outer_bot_curr] = current;
+            self.add_copper_quad(inner_top_prev, inner_top_curr, inner_bot_curr, inner_bot_prev, copper_color);
+            self.add_copper_quad(outer_top_prev, outer_bot_prev, outer_bot_curr, outer_top_curr, copper_color);
+            self.add_copper_quad(outer_top_prev, outer_top_curr, inner_top_curr, inner_top_prev, copper_color);
+            self.add_copper_quad(outer_bot_prev, inner_bot_prev, inner_bot_curr, outer_bot_curr, copper_color);
+            previous = current;
+        }
+    }
+
+    fn add_copper_quad(&mut self, p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, color: Vec3) {
+        for (a, b, c) in [(p0, p1, p2), (p0, p2, p3)] {
+            let mut triangle = Triangle::object(a, b, c);
+            triangle.set_material(self.materials.copper.clone());
+            triangle.set_color(color);
+            self.objects.add(triangle);
+        }
     }
 
     fn insert_hole_pad(&mut self, pad: &kelvin_engine::pcb::pad::Pad) {
@@ -311,24 +388,25 @@ impl Builder<'_> {
         let back_depth = if pad.padstack.back_post_machining.mode.is_some() { pad.padstack.back_post_machining.depth as f32 * unit_scale } else { 0.0 };
         let top_z = adapter.layer_bottom_z_pos(F_CU) + adapter.front_copper_thickness_3du * 0.99 - front_depth;
         let bot_z = adapter.layer_bottom_z_pos(B_CU) - adapter.back_copper_thickness_3du * 0.99 + back_depth;
-        let (object_a, mut object_b): (Object2dTraced, Vec<Object2dTraced>) = if drill.x == drill.y {
-            let hole_center = [pad.pos.x as f32 * unit_scale, -(pad.pos.y as f32) * unit_scale];
+        let is_round_hole = drill.x == drill.y;
+        let hole_center = [pad.pos.x as f32 * unit_scale, -(pad.pos.y as f32) * unit_scale];
+        let mut hole_inner_radius = 0.0;
+        let (item_a, anti_outline_hits): (Item2d, Vec<Object2dTraced>) = if is_round_hole {
             let inner_radius = drill.x / 2;
             let outer_radius = inner_radius + plating;
+            hole_inner_radius = inner_radius as f32 * unit_scale;
             let ring = Object2dTraced::from_object(&Object2d::Ring {
                 center: hole_center,
                 inner_radius: inner_radius as f32 * unit_scale,
                 outer_radius: outer_radius as f32 * unit_scale,
             });
-            let anti_outline_hits = Builder::intersecting(&self.containers.antioutline, &ring.bbox);
-            if anti_outline_hits.is_empty() {
-                (ring, Vec::new())
+            let hits = Builder::intersecting(&self.containers.antioutline, &ring.bbox);
+            if hits.is_empty() {
+                (Item2d::Single(ring), hits)
             } else {
                 let inner_circle = Object2dTraced::from_object(&Object2d::FilledCircle { center: hole_center, radius: inner_radius as f32 * unit_scale });
                 let outer_circle = Object2dTraced::from_object(&Object2d::FilledCircle { center: hole_center, radius: outer_radius as f32 * unit_scale });
-                let mut object_b = vec![inner_circle];
-                object_b.extend(anti_outline_hits);
-                (outer_circle, object_b)
+                (Item2d::Csg(Box::new(LayerItem2d::new(outer_circle, vec![inner_circle]))), hits)
             }
         } else {
             let slot = pad.effective_hole_shape();
@@ -342,14 +420,122 @@ impl Builder<'_> {
                 end,
                 (width + plating * 2) as f32 * unit_scale,
             ));
-            let mut object_b = vec![inner_seg];
-            object_b.extend(Builder::intersecting(&self.containers.antioutline, &outer_seg.bbox));
-            (outer_seg, object_b)
+            let item = Item2d::Csg(Box::new(LayerItem2d::new(outer_seg, vec![inner_seg])));
+            let hits = Builder::intersecting(&self.containers.antioutline, &item.bbox());
+            (item, hits)
         };
-        let bbox = object_a.bbox;
-        object_b.extend(Builder::intersecting_that_intersect(&self.containers.th_ids, &object_a, &bbox));
+        let mut object_b: Vec<Object2dTraced> = Builder::intersecting(&self.containers.th_ids, &item_a.bbox()).into_iter().filter(|hole| item_a.intersects(&hole.bbox)).collect();
+        object_b.extend(anti_outline_hits);
+        let item = if object_b.is_empty() { item_a } else { Item2d::Csg(Box::new(LayerItem2d::from_item(item_a, object_b))) };
         let copper = self.materials.copper.clone();
-        self.add_layer_item(Builder::csg_or_single(object_a, object_b), top_z, bot_z, &copper, rgb(adapter.copper_color));
+        self.add_layer_item(item, top_z, bot_z, &copper, rgb(adapter.copper_color));
+        if is_round_hole {
+            let sides = [(&pad.padstack.front_post_machining, front_depth, top_z + front_depth, true), (&pad.padstack.back_post_machining, back_depth, bot_z - back_depth, false)];
+            for (machining, depth, surface_z, is_front) in sides {
+                self.add_post_machining_plating(machining, depth, surface_z, is_front, hole_center, hole_inner_radius);
+            }
+        }
+    }
+
+    fn backfill_post_machine(&mut self) {
+        let adapter = self.adapter;
+        let unit_scale = adapter.biu_to_3d_units as f32;
+        let plating_3du = adapter.hole_plating_thickness() as f32 * unit_scale;
+        let board_z_top = adapter.layer_bottom_z_pos(F_CU);
+        let board_z_bot = adapter.layer_bottom_z_pos(B_CU);
+        let board = &adapter.board;
+        for track in &board.tracks {
+            let BoardTrack::Via(via) = track else { continue };
+            let hole_inner_radius = via.drill_value(&board.legacy, board.net_name(via.net)) as f32 * unit_scale / 2.0;
+            let hole_outer_radius = hole_inner_radius + plating_3du;
+            let center = [via.pos.x as f32 * unit_scale, -(via.pos.y as f32) * unit_scale];
+            let (top_layer, bottom_layer) = via.layer_pair();
+            let via_z_top = adapter.layer_bottom_z_pos(top_layer);
+            let via_z_bot = adapter.layer_bottom_z_pos(bottom_layer);
+            let secondary = &via.padstack.secondary_drill;
+            if secondary.size.x > 0 && secondary.start.0 >= 0 && secondary.end.0 >= 0 {
+                let backdrill_radius = secondary.size.x as f32 * 0.5 * unit_scale;
+                if backdrill_radius > hole_outer_radius {
+                    let secondary_end_z = adapter.layer_bottom_z_pos(secondary.end);
+                    let (plug_z_top, plug_z_bot) = if secondary.start == F_CU { (secondary_end_z, via_z_bot) } else { (via_z_top, secondary_end_z) };
+                    if plug_z_top > plug_z_bot {
+                        self.add_plug_ring(center, hole_outer_radius, backdrill_radius, plug_z_bot, plug_z_top);
+                    }
+                }
+            }
+            self.add_post_machining_plugs(center, hole_outer_radius, via_z_top, via_z_bot, &via.padstack.front_post_machining, &via.padstack.back_post_machining);
+        }
+        for footprint in &board.footprints {
+            for pad in &footprint.pads {
+                if pad.attribute == PadAttrib::Npth || pad.padstack.drill.size.x <= 0 || pad.padstack.drill.size.y <= 0 || pad.padstack.drill.shape != DrillShape::Circle {
+                    continue;
+                }
+                let center = [pad.pos.x as f32 * unit_scale, -(pad.pos.y as f32) * unit_scale];
+                let hole_outer_radius = pad.padstack.drill.size.x as f32 * 0.5 * unit_scale + plating_3du;
+                self.add_post_machining_plugs(center, hole_outer_radius, board_z_top, board_z_bot, &pad.padstack.front_post_machining, &pad.padstack.back_post_machining);
+            }
+        }
+    }
+
+    fn add_plug_ring(&mut self, center: [f32; 2], inner_radius: f32, outer_radius: f32, z_min: f32, z_max: f32) {
+        let ring = Object2dTraced::from_object(&Object2d::Ring { center, inner_radius, outer_radius });
+        let epoxy = self.materials.epoxy_board.clone();
+        let color = rgb(self.adapter.board_body_color);
+        self.add_layer_item(Item2d::Single(ring), z_min, z_max, &epoxy, color);
+    }
+
+    fn add_plug_cone(&mut self, center: [f32; 2], z_min: f32, z_max: f32, radius_min: f32, radius_max: f32) {
+        let mut cone = TruncatedCone::object(center, z_min, z_max, radius_min, radius_max);
+        cone.set_material(self.materials.epoxy_board.clone());
+        cone.set_color(convert_srgb_to_linear(rgb(self.adapter.board_body_color)));
+        self.objects.add(cone);
+    }
+
+    fn countersink_inner_height(machining: &PostMachining, radial_diff: f32, total_height: f32) -> f32 {
+        let angle_rad = (machining.angle as f32 / 10.0 * std::f32::consts::PI / 180.0).max(0.01);
+        (radial_diff / angle_rad.tan()).min(total_height)
+    }
+
+    fn add_post_machining_plugs(&mut self, center: [f32; 2], hole_outer_radius: f32, z_top: f32, z_bot: f32, front: &PostMachining, back: &PostMachining) {
+        let unit_scale = self.adapter.biu_to_3d_units as f32;
+        if let Some(mode) = front.mode {
+            let radius = front.size as f32 * 0.5 * unit_scale;
+            let depth = front.depth as f32 * unit_scale;
+            if radius > hole_outer_radius && depth > 0.0 {
+                let pm_bottom_z = z_top - depth;
+                if pm_bottom_z > z_bot {
+                    if mode == PostMachiningMode::Countersink {
+                        let inner_height = Builder::countersink_inner_height(front, radius - hole_outer_radius, pm_bottom_z - z_bot);
+                        let z_inner_top = z_bot + inner_height;
+                        self.add_plug_cone(center, z_inner_top, pm_bottom_z, hole_outer_radius, radius);
+                        if z_inner_top > z_bot {
+                            self.add_plug_ring(center, hole_outer_radius, radius, z_bot, z_inner_top);
+                        }
+                    } else {
+                        self.add_plug_ring(center, hole_outer_radius, radius, z_bot, pm_bottom_z);
+                    }
+                }
+            }
+        }
+        if let Some(mode) = back.mode {
+            let radius = back.size as f32 * 0.5 * unit_scale;
+            let depth = back.depth as f32 * unit_scale;
+            if radius > hole_outer_radius && depth > 0.0 {
+                let pm_top_z = z_bot + depth;
+                if z_top > pm_top_z {
+                    if mode == PostMachiningMode::Countersink {
+                        let inner_height = Builder::countersink_inner_height(back, radius - hole_outer_radius, z_top - pm_top_z);
+                        let z_inner_bot = z_top - inner_height;
+                        self.add_plug_cone(center, pm_top_z, z_inner_bot, radius, hole_outer_radius);
+                        if z_inner_bot < z_top {
+                            self.add_plug_ring(center, hole_outer_radius, radius, z_inner_bot, z_top);
+                        }
+                    } else {
+                        self.add_plug_ring(center, hole_outer_radius, radius, pm_top_z, z_top);
+                    }
+                }
+            }
+        }
     }
 
     fn add_pads_and_vias(&mut self) {
@@ -624,6 +810,30 @@ fn create_lights(adapter: &BoardAdapter) -> (Vec<Light>, Option<usize>) {
     (lights, camera_light_index)
 }
 
+const MIN_DISTANCE_IU: f32 = 4.0 * IU_PER_MM as f32;
+
+fn set_zoom_range(container: &Container3d, adapter: &BoardAdapter, camera: &mut TrackBall) {
+    let ratio = (container.bbox.get_max_dimension() / RANGE_SCALE_3D).max(1.0);
+    let mut max_zoom = DEFAULT_MAX_ZOOM * ratio;
+    let mut min_zoom = (f64::from(MIN_DISTANCE_IU) * adapter.biu_to_3d_units / -f64::from(camera.camera_pos_init[2])) as f32;
+    if min_zoom > max_zoom {
+        std::mem::swap(&mut min_zoom, &mut max_zoom);
+    }
+    let zoom_ratio = max_zoom / min_zoom;
+    let mut steps = 3 * 3;
+    steps -= (zoom_ratio.ln() / 1.26f32.ln()).ceil() as i32;
+    steps = steps.max(0);
+    let increased_zoom = 1.26f32.powi(steps / 2);
+    max_zoom *= increased_zoom;
+    min_zoom /= increased_zoom;
+    if steps & 1 != 0 {
+        min_zoom /= 1.26;
+    }
+    min_zoom = min_zoom.min(1.0);
+    camera.max_zoom = max_zoom;
+    camera.min_zoom = min_zoom;
+}
+
 pub fn reload(adapter: &BoardAdapter, cache: &mut ModelCache, camera: &mut TrackBall) -> RaytraceScene {
     camera.set_board_look_at_pos(adapter.board_center);
     let materials = setup_materials(adapter);
@@ -679,6 +889,9 @@ pub fn reload(adapter: &BoardAdapter, cache: &mut ModelCache, camera: &mut Track
     add_floor(&mut builder);
     let (lights, camera_light) = create_lights(adapter);
     let container = builder.objects;
+    if !container.objects.is_empty() {
+        set_zoom_range(&container, adapter, camera);
+    }
     let accelerator = BvhPbrt::new(&container);
     RaytraceScene { container, accelerator, lights, camera_light, non_copper_layer_thickness: adapter.non_copper_layer_thickness_3du, materials }
 }

@@ -196,3 +196,9 @@ Who and how often. A footprint designer edits pads all day (number, size, shape,
 - Engine: `board_item.position_relative` (ids, reference grid_origin, item or point, offset). The anchor of the selection follows `POSITION_RELATIVE_TOOL::PositionRelative`. `core::selection_anchor` is public so that the dialog can load the current offset (Reset offset).
 - Dialog: reference choice with a footprint picker (`Picker::Footprints`) or a point, Cartesian or polar offset (same conversion as Move Item), Reset offset.
 - Not done in this slice: Offset Item (the dialog is only the vector step of the interactive Offset tool, which has no entry without that tool); Track and Via Dimensions (the Custom Track/Via Size card of the router, `shell/tools/size_card.rs`, already sets the same custom sizes: the row stays open until lane board confirms it covers `dialog_track_via_size`).
+
+## Slice 20: Generator Objects (2026-11-21)
+
+- Who and how often: a designer who routes length-tuned nets rebuilds the tuning patterns after a routing change, a few times per board. The dialog is the whole surface.
+- Dialog `dialogs/pcb/generators.rs`: a list of the generators (`Picker::Generators`), Rebuild selected, Rebuild this type (all generators of the name of the chosen one, in board order), Rebuild all (OK, no ids). All three call `board.regenerate_generators`; the action `pcbnew.Generator.showManager` was added to its `kicad_actions`. Scene `generators`.
+- Not done: the notebook with one table for each generator name; selection of several rows.

@@ -7,6 +7,7 @@
 
 pub mod appearance;
 mod gpu;
+mod raytrace;
 mod stage;
 
 use std::path::{Path, PathBuf};
@@ -26,6 +27,8 @@ use kelvin_engine::settings::color_settings::{ColorSettings, create_builtin_colo
 use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use kelvin_render::model3d::camera::{CameraInterpolation, ProjectionType, TrackBall, View3dType};
 use kelvin_render::model3d::glm::{self, Vec3};
+use kelvin_render::model3d::raytracing::render::TraceSettings;
+use kelvin_render::model3d::raytracing::scene::{self as raytrace_scene, RaytraceScene};
 use kelvin_render::model3d::render_3d_opengl::SceneLists;
 use kelvin_render::model3d::spheres_gizmo::SpheresGizmo;
 use kelvin_render::model3d::{create_scene, dimension_shapes};
@@ -47,6 +50,7 @@ const STAGES: [&str; 4] = ["Build board outline", "Load OpenGL: board", "Loading
 pub struct Built {
     pub adapter: BoardAdapter,
     pub lists: SceneLists,
+    pub raytrace: Option<raytrace::TraceInput>,
     pub warning: Option<String>,
     pub seconds: f64,
 }
@@ -72,6 +76,7 @@ pub struct Viewer3d {
     settings_loaded: bool,
     pub preset_name: rune::TextEdit,
     pub presets_open: bool,
+    pub tracing: raytrace::Tracing,
 }
 
 impl Default for Viewer3d {
@@ -92,6 +97,7 @@ impl Default for Viewer3d {
             settings_loaded: false,
             preset_name: rune::TextEdit::new(""),
             presets_open: false,
+            tracing: raytrace::Tracing::default(),
         }
     }
 }
@@ -119,7 +125,11 @@ fn build(board: Board, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, c
     scene.models = create_scene::load_3d_models(&adapter, &mut cache);
     stage.store(3, Ordering::Relaxed);
     let lists = SceneLists::new(&scene);
-    Ok(Built { adapter, lists, warning, seconds: started.elapsed().as_secs_f64() })
+    let raytrace = (adapter.cfg.render_engine == 1).then(|| {
+        let scene: RaytraceScene = raytrace_scene::reload(&adapter, &mut cache, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
+        raytrace::TraceInput { scene: Arc::new(scene), settings: TraceSettings::from_adapter(&adapter), background: [adapter.bg_color_top, adapter.bg_color_bot] }
+    });
+    Ok(Built { adapter, lists, raytrace, warning, seconds: started.elapsed().as_secs_f64() })
 }
 
 fn intersect(min: Vec3, max: Vec3, origin: Vec3, direction: Vec3) -> Option<f32> {
@@ -310,6 +320,16 @@ impl State {
         }
     }
 
+    fn toggle_raytracing(&mut self) -> bool {
+        let viewer = &mut self.viewer3d;
+        viewer.set_cfg(|cfg| cfg.render_engine = i32::from(cfg.render_engine == 0));
+        viewer.tracing.invalidate();
+        if viewer.cfg.render_engine != 0 && (viewer.running.is_some() || viewer.built.as_ref().is_some_and(|built| built.raytrace.is_none())) {
+            self.new_3d_display();
+        }
+        true
+    }
+
     fn new_3d_display(&mut self) {
         self.viewer3d.running = None;
         self.start_3d_build(true);
@@ -367,6 +387,7 @@ impl State {
             Action::V3dRotateZcw => viewer.camera.rotate_z(-rotation),
             Action::V3dRotateZccw => viewer.camera.rotate_z(rotation),
             Action::V3dToggleOrtho => viewer.camera.toggle_projection(),
+            Action::V3dToggleRaytracing => return self.toggle_raytracing(),
             Action::ZoomIn | Action::V3dZoomInCenter => viewer.zoom_step(ZOOM_STEP),
             Action::ZoomOut | Action::V3dZoomOutCenter => viewer.zoom_step(1.0 / ZOOM_STEP),
             Action::ZoomSelection | Action::SelectAll | Action::Delete | Action::V3dZoomRedraw => {}
@@ -402,6 +423,9 @@ impl State {
         }
         if action == Action::V3dToggleOrtho {
             return Some(self.viewer3d.camera.projection_type == ProjectionType::Ortho);
+        }
+        if action == Action::V3dToggleRaytracing {
+            return Some(cfg.render_engine != 0);
         }
         if action == Action::V3dShowLayersManager {
             return Some(cfg.aui_show_layer_manager);

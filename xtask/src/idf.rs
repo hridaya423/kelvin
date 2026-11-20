@@ -4,11 +4,13 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use kelvin_engine::pcb::board::Board;
-use kelvin_engine::pcb::export::export_idf::{board_reference_point, export_idf3, IdfOptions};
+use kelvin_engine::pcb::export::export_idf::{board_reference_point, export_idf3, IdfModels, IdfOptions};
 use kelvin_engine::pcb::export::idf_common::IdfUnit;
 use kelvin_engine::pcb::export::DateTime;
+use kelvin_engine::pcb::model3d::resolver::FilenameResolver;
 use kelvin_engine::pcb::pad::PadAttrib;
 use kelvin_engine::pcb::padstack::DrillShape;
+use kelvin_engine::project::env_vars::Environment;
 
 const DATE: DateTime = DateTime { year: 2026, month: 11, day: 19, hour: 4, minute: 30, second: 0 };
 
@@ -173,9 +175,11 @@ pub fn check(filter: Option<&str>) -> ExitCode {
         let expected = expected(&board);
         let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let (x_ref, y_ref) = board_reference_point(&board);
+        let resolver = FilenameResolver::new(Environment::from_process(), path.parent());
+        let models = IdfModels { resolver: &resolver, footprint_libraries: &[] };
         for unit in [IdfUnit::Mm, IdfUnit::Thou] {
             let options = IdfOptions { unit, x_ref, y_ref, include_unspecified: true, include_dnp: true };
-            let exported = catch_unwind(AssertUnwindSafe(|| export_idf3(&board, Path::new(&name), &options, &DATE)));
+            let exported = catch_unwind(AssertUnwindSafe(|| export_idf3(&board, Path::new(&name), &options, &models, &DATE)));
             let files = match exported {
                 Ok(Ok(files)) => files,
                 Ok(Err(error)) => {

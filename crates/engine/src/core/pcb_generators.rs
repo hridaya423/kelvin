@@ -37,7 +37,7 @@ pub(super) const REGENERATE: CommandDef = CommandDef {
                   generator's tuning status and tuned length in nanometres. A pattern without valid base lines gets \
                   them from the tracks at its ends first. A pattern that tunes in the time domain is refused.",
     args: &[ArgDef::new("ids", ArgKind::Ids, "The generators to rebuild, in order (KiCad's selection order); without it, all of them.")],
-    kicad_actions: &["pcbnew.Generator.regenerateAll", "pcbnew.Generator.regenerateAllTuning", "pcbnew.Generator.regenerateSelected"],
+    kicad_actions: &["pcbnew.Generator.showManager", "pcbnew.Generator.regenerateAll", "pcbnew.Generator.regenerateAllTuning", "pcbnew.Generator.regenerateSelected"],
     run: regenerate_generators,
 };
 

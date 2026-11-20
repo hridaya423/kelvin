@@ -118,6 +118,13 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-20 22:15, "Ray tracer open rows ported", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag `ok/views`
+  at the commit "3d-viewer: ray tracer ports truncated cone, ..." (`dev` `544cf9f1` merged). Debug loop: `cargo te` 1,693
+  passed; `cargo ti` 100 passed; `cargo to` 284 passed; `cargo xtask comments` 0; the KiCad reference folder is clean. Ported:
+  post-machining and backdrill backfill, counterbore and countersink plating, truncated cone, nested CSG for pad holes, zoom
+  range. Gate `render3d-compare-models`: 54 pictures, 54 within 2 % coverage, largest colour difference 0.9, 0 failed (before
+  this slice: 3.4). Open: item 4 of the round 40 verdict, the ray tracer in the app viewer (scene, selection and hover, Use
+  raytracing switch), judged by eye.
 - 2026-11-20 21:50, "Ray tracer port, sub-slice 3: scene, render loop, gate", model `claude-sonnet-5-5`, branch
   `t3/resume-views-lane`, tag `ok/views` at the commit "docs: ray tracer gate report" (`dev` `544cf9f1` merged). Debug loop:
   `cargo te` 1,693 passed, 3 ignored; `cargo ti` 100 passed; `cargo to` 284 passed; `cargo xtask comments` 0; the KiCad

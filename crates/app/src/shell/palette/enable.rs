@@ -58,6 +58,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
             Some("Start the routing tool first.")
         }
         Action::DrawArcPosture | Action::DrawWidthUp | Action::DrawWidthDown | Action::DrawDeleteLastPoint if !super::super::tools::drawing_tool(s) => Some("Start a drawing tool first."),
+        Action::BreakTrack if s.ui.view != View::Board => Some("The board editor breaks tracks."),
+        Action::BreakTrack if !super::super::tools::breakable_track(s) => Some("Select one track segment or arc first."),
         Action::EditLibFpInFpEditor if s.ui.view == View::Footprint => Some("The open footprint is a library footprint."),
         Action::EditLibFpInFpEditor if s.selected_footprint().is_none() => Some("Select a footprint first."),
         Action::PlacePin | Action::SymbolLines | Action::PlaceText if s.ui.view != View::Symbol => Some("The symbol editor draws this."),
@@ -72,6 +74,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if s.shown_selection().is_empty() => Some("Select something first."),
         Action::EditLibSymbol if s.ui.view == View::Symbol => Some("The open symbol is a library symbol."),
         Action::EditLibSymbol if s.selected_library_symbol().is_none() => Some("Select a symbol first."),
+        Action::GerbZoomPage if !s.gerbview.page_sheet => Some("Show the border and title block first."),
         Action::GroupEnter if s.selected_group().is_none() => Some("Select one group first."),
         Action::GroupLeave if s.entered_group().is_none() => Some("No group is entered."),
         Action::ViewBoard if !s.board_drawn() => Some("The project has no board."),

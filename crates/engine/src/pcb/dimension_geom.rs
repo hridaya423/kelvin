@@ -5,7 +5,8 @@ use crate::font::{Metrics, TextItem};
 use crate::geom::box2::Box2I;
 use crate::geom::circle::Circle;
 use crate::geom::convert_basic_shapes_to_polygon::{transform_circle_to_polygon, transform_oval_to_polygon};
-use crate::geom::shape::ErrorLoc;
+use crate::geom::shape::{ErrorLoc, Shape};
+use crate::geom::shape_compound::ShapeCompound;
 use crate::geom::seg::Seg;
 use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::shape_segment::ShapeSegment;
@@ -17,7 +18,7 @@ use super::board::Board;
 use super::dimension::{resize, scale, vector_norm, ArrowDirection, Dimension, DimensionKind, ARROW_ANGLE_DEGREES};
 use super::footprint::Footprint;
 use super::shape_geom::geom_angle;
-use super::text_polygons::attributes;
+use super::text_polygons::{attributes, effective_text_shape};
 use super::text_vars::shown_text;
 use super::trigo::{rotate_point, EdaAngle};
 
@@ -276,4 +277,16 @@ pub fn dimension_to_polygon(
             }
         }
     }
+}
+
+pub fn dimension_effective_shape(board: &Board, footprint: Option<&Footprint>, dim: &Dimension) -> ShapeCompound {
+    let mut compound = ShapeCompound::new();
+    compound.add_shape(Shape::Compound(effective_text_shape(board, footprint, &dim.text)));
+    for shape in dimension_shapes(board, footprint, dim) {
+        compound.add_shape(match shape {
+            DimShape::Segment(seg) => Shape::Segment(ShapeSegment::new(seg.a, seg.b, 0)),
+            DimShape::Circle(center, radius) => Shape::Circle(ShapeCircle::new(center, radius)),
+        });
+    }
+    compound
 }

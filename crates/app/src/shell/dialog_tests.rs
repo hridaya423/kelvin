@@ -171,10 +171,15 @@ fn annotate_clears_and_annotates_in_one_open_dialog_and_keeps_its_options_where_
     assert!(page.is_string());
     choose(&mut s, "scope", "all");
 
+    assert!(s.palette.form.as_ref().unwrap().messages.is_empty());
     (ANNOTATE.buttons[0].press)(&mut s);
     assert!(s.palette.form.is_some() && s.ui.palette_open, "Clear Annotation leaves the dialog open");
     assert!(annotation_errors(&s, "unannotated") > 0);
+    let cleared = s.palette.form.as_ref().unwrap().messages.len();
+    assert!(cleared > 0, "Clear Annotation reports each symbol that it clears");
     form::apply(&mut s);
+    let messages = &s.palette.form.as_ref().unwrap().messages;
+    assert_eq!(messages.last().map(|(_, text)| text.as_str()), Some("Annotation complete."), "Annotate replaces the messages with its own");
     assert!(s.palette.form.is_some() && s.ui.palette_open, "Annotate leaves the dialog open");
     assert_eq!(annotation_errors(&s, "unannotated"), 0);
     assert!(footer(&s).ends_with("changed"), "the dialog checks its values again");
@@ -412,7 +417,8 @@ fn an_export_form_writes_the_files_of_its_query_to_the_chosen_path_and_names_a_f
     };
     set(&mut s, std::path::Path::new(""));
     assert_eq!(footer(&s), "missing Output file");
-    let directory = std::env::temp_dir().join("kelvin-export-form-test");
+    let directory = std::env::temp_dir().join(format!("kelvin-export-form-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     set(&mut s, &directory.join("missing").join("board.emn"));
     form::apply(&mut s);
@@ -432,7 +438,7 @@ fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_
     let form = s.palette.form.as_ref().expect("File > Plot opens its form on the schematic view");
     assert_eq!(form.name, "sch.plot");
     assert!(matches!(form.outcome, Outcome::Ready(_)));
-    let directory = std::env::temp_dir().join("kelvin-plot-form-test");
+    let directory = std::env::temp_dir().join(format!("kelvin-plot-form-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     let set = |s: &mut State, path: &std::path::Path| {
         s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(path.to_string_lossy().as_ref());
@@ -462,7 +468,7 @@ fn the_import_form_makes_a_project_beside_an_eagle_schematic_and_refuses_another
     if !source.exists() {
         return;
     }
-    let directory = std::env::temp_dir().join("kelvin-import-form-test");
+    let directory = std::env::temp_dir().join(format!("kelvin-import-form-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let copy = directory.join("eagle-test.sch");
@@ -477,5 +483,49 @@ fn the_import_form_makes_a_project_beside_an_eagle_schematic_and_refuses_another
     set(&mut s, &copy);
     form::apply(&mut s);
     assert!(directory.join("eagle-test.kicad_pro").exists() && directory.join("eagle-test.kicad_sch").exists(), "the import writes the project and its schematic");
+    let _ = kelvin_engine::core::project_op("project.forget", &serde_json::json!({ "project": directory.join("eagle-test.kicad_pro") }));
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
+    let Some(mut s) = schematic() else { return };
+    s.generate_bom();
+    assert_eq!(s.palette.form.as_ref().expect("Tools > Generate BOM opens its form").name, "sch.bom");
+    let directory = std::env::temp_dir().join(format!("kelvin-bom-form-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("bom.csv");
+    s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(file.to_string_lossy().as_ref());
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "a written BOM closes the form: {}", s.ui.toasts.last().map(|t| t.detail.clone()).unwrap_or_default());
+    let text = std::fs::read_to_string(&file).unwrap();
+    let first = text.lines().next().unwrap_or_default();
+    assert!(first.starts_with("\"Reference\",\"Value\"") || first.contains("Reference"), "the header names the fields of the preset: {first}");
+    assert!(text.lines().count() > 3, "the BOM lists the groups of the design");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn replace_changes_the_current_match_then_finds_the_next_one() {
+    let Some(mut s) = schematic() else { return };
+    crate::dialogs::sch::find::next(&mut s, false);
+    fill(&mut s, "find", "BAT43");
+    fill(&mut s, "replace", "BAT54");
+    s.ui.eeschema.base.params.find_replace_find_string = "BAT43".into();
+    s.ui.eeschema.base.params.find_replace_replace_string = "BAT54".into();
+    let count = |s: &State, text: &str| s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": text })).unwrap()["matches"].as_array().unwrap().len();
+    let total = count(&s, "BAT43");
+    assert!(total > 2);
+    crate::dialogs::sch::find::replace_and_find_next(&mut s);
+    assert_eq!(count(&s, "BAT43"), total, "without a current match nothing is replaced");
+    form::enter(&mut s);
+    let first = s.find_after_item();
+    crate::dialogs::sch::find::replace_and_find_next(&mut s);
+    assert_eq!((count(&s, "BAT43"), count(&s, "BAT54")), (total - 1, 1), "one match is replaced");
+    assert_ne!(s.find_after_item(), first, "Find Next moves to the next match");
+    crate::dialogs::sch::find::replace_and_find_next(&mut s);
+    assert_eq!(count(&s, "BAT43"), total - 2, "the next Replace changes the match that Find Next selected");
+    assert!(s.engine.as_ref().unwrap().can_undo());
 }

@@ -266,3 +266,23 @@ fn parse_fixed(text: &str) -> LibId {
     let item_name = item.chars().map(|c| if legal(c) { c } else { '_' }).collect();
     LibId { lib_nickname: nickname.to_string(), item_name }
 }
+
+pub enum SymbolLookup {
+    NoRow,
+    Disabled,
+    Missing,
+    Found(crate::sch::lib_symbol::LibSymbol),
+}
+
+impl Libraries {
+    pub fn find_symbol(&mut self, nickname: &str, symbol_name: &str) -> SymbolLookup {
+        let Some(row) = self.symbols.as_ref().and_then(|table| table.row(nickname)).cloned() else { return SymbolLookup::NoRow };
+        if row.disabled {
+            return SymbolLookup::Disabled;
+        }
+        match self.symbol_lib(nickname, &row.library_type, &row.uri) {
+            None => SymbolLookup::Missing,
+            Some(lib) => lib.symbol(symbol_name).map_or(SymbolLookup::Missing, |symbol| SymbolLookup::Found(mismatch::flatten(lib, symbol))),
+        }
+    }
+}

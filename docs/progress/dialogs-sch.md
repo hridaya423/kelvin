@@ -124,3 +124,19 @@ Result (20:14):
 - Test: `the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_the_current_one`. `kelvin-app`: 107 passed, 0 failed.
 - Snapshots judged (`D:/kelvin/snaps/export/`): `p-plot-schematic.png` (PDF, all pages), `p-plot-schematic-current.png` (SVG, current sheet, PDF options hidden). Faults found by looking and corrected: the toggle rows took two lines each and pushed the options off the dialog (compact one-line rows for export forms); the PDF options showed for SVG (`shown`); the line width had no unit (label says mm). `design-slop` audit: no decorative layer, no card echo; the form is a plain list of KiCad's own controls. Accepted: Color theme and Design variant are empty fields whose help line says what empty means.
 - Open: Export units of the DXF options and "Open file after plot" (the shell opens no external program); a theme chooser in place of the theme name; plot from the in-memory design (see "For the orchestrator" in `lane-shell.md`).
+
+### Slice 3c, part 1: Generate BOM (2026-11-19, 21:45)
+
+- Who: the engineer who sends the BOM to purchasing or the assembler; each release. Shortest path: Tools > Generate BOM, Enter writes `<project>.csv` with Grouped By Value and CSV; a change is one choice.
+- `shell/bom.rs`: the form of `ExportSchBom` (`JobSpec`, as the plot) with the output file, the four BOM presets, the three format presets, Exclude DNP, the variant and the delimiter overrides. The job reads the saved files; the form warns about unsaved changes. Test `the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets`. Snapshot judged: `D:/kelvin/snaps/export/b-generate-bom.png`; fault corrected: the footer said "Writes into <file>" for a file (`JobSpec.file`).
+- Open in 3c: the project's own BOM presets and format presets as choices (the engine lists them in `schematic.bom_presets` and `schematic.bom_fmt_presets`; the argument list needs a dynamic choice), saving the table's view as a preset, the Export tab inside the fields table with the live text preview (needs `format` on `symbol.fields_table`), variants panel, inherited attribute cells, cross-probe.
+
+### Find and Replace: single Replace (2026-11-19, 22:05)
+
+- The dialog has a Replace button (`OnReplace`) and the action `common.Interactive.replaceAndFindNext` (palette, no default key): the match that Find selected is replaced through `schematic.replace` while it still matches, one history step; then Find Next runs from the nearest earlier match that is still in the list, so the matches after the replaced one are not skipped. With no current match nothing happens, as in KiCad. Test `replace_changes_the_current_match_then_finds_the_next_one`.
+
+### Annotate: the Annotation Messages panel and the true count (2026-11-19, 22:25)
+
+- The dialog has the panel of `m_MessageWindow` ("Annotation Messages:", 120 px, scrolls): Annotate and Clear Annotation clear it and fill it with the messages that the command returns (errors red, warnings amber); before the first run a hint says what it is for. `Dialog.report` names the panel; `Form.messages` holds the lines; `State.last_output` keeps the answer of the last `engine_apply`.
+- The footer count of a dialog whose command counts its changes (`changed` in the answer) reads that count: "124 symbols changed", "No reference changes." The diff holds every symbol that KiCad's commit records (the history step keeps its size). `Engine::preview_batch_output` returns the answer with the diff.
+- Test `annotate_clears_and_annotates_in_one_open_dialog_and_keeps_its_options_where_kicad_does` checks the messages. Snapshots judged: `D:/kelvin/snaps/annotate/m-annotate.png`, `m-annotate-cleared.png`, `m-annotate-messages.png`, `n-annotate.png`; no fault found beyond the count, which the second set shows corrected.

@@ -304,13 +304,7 @@ fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Op
 
 fn copper_only(prop: &'static Prop) -> bool {
     let owner = properties::all_classes().iter().find(|class| class.props.iter().any(|p| std::ptr::eq(p, prop))).map_or("", |class| class.name);
-    matches!(
-        (owner, prop.name),
-        ("BOARD_CONNECTED_ITEM", "Layer")
-            | ("PAD" | "PCB_VIA", "Bottom Backdrill Must-Cut" | "Top Backdrill Must-Cut")
-            | ("PCB_VIA", "Layer Top" | "Layer Bottom")
-            | ("PCB_TUNING_PATTERN", "Layer")
-    )
+    properties::layer_limit(owner, prop.name) == Some(properties::LayerLimit::EnabledCopper)
 }
 
 fn number(value: &Value) -> Option<f64> {
@@ -356,11 +350,7 @@ fn default(kind: ValueKind, value: Value, cx: &Cx, board: Option<&Board>) -> Pro
         }),
         (_, Value::Bool(b)) => PropValue::Flag(b),
         (_, Value::Str(s)) => text(unescape_string(&s)),
-        (_, Value::Color(c)) => {
-            let color = Color4d::new(c.r, c.g, c.b, c.a);
-            let w = color.to_colour();
-            PropValue::Color { css: color.to_css_string(), hex: format!("#{:02x}{:02x}{:02x}{:02x}", w.red, w.green, w.blue, w.alpha) }
-        }
+        (_, Value::Color(c)) => color_value(Color4d::new(c.r, c.g, c.b, c.a)),
         (_, Value::Double(v) | Value::OptDouble(Some(v))) => text(trimmed(v)),
         (_, Value::OptInt(None) | Value::OptDouble(None)) => text(String::new()),
         (_, Value::Int(v) | Value::Enum(v) | Value::OptInt(Some(v))) => text(v.to_string()),
@@ -370,7 +360,26 @@ fn default(kind: ValueKind, value: Value, cx: &Cx, board: Option<&Board>) -> Pro
     }
 }
 
+fn color_value(color: Color4d) -> PropValue {
+    let w = color.to_colour();
+    let unset = color.r == 0.0 && color.g == 0.0 && color.b == 0.0 && color.a == 0.0;
+    PropValue::Color { css: if unset { "Default".to_owned() } else { color.to_css_string() }, hex: format!("#{:02x}{:02x}{:02x}{:02x}", w.red, w.green, w.blue, w.alpha) }
+}
+
 pub fn trimmed(v: f64) -> String {
     let text = format!("{v:.6}");
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_colour_that_is_not_set_reads_as_default_and_a_set_colour_as_css() {
+        let PropValue::Color { css, .. } = color_value(Color4d::new(0.0, 0.0, 0.0, 0.0)) else { panic!("a colour") };
+        assert_eq!(css, "Default");
+        let PropValue::Color { css, .. } = color_value(Color4d::new(1.0, 0.0, 0.0, 1.0)) else { panic!("a colour") };
+        assert!(css.starts_with("rgb(255, 0, 0"), "{css}");
+    }
 }

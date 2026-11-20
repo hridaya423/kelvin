@@ -195,6 +195,7 @@ pub struct Checks {
     scroll_to: Option<u32>,
     pub(super) erc_drawn: Vec<Option<ScreenMarker>>,
     pub comment: Option<CommentEdit>,
+    pub inspection: Option<super::inspect::Inspection>,
     pub(super) save_asked: bool,
 }
 
@@ -215,6 +216,7 @@ impl Default for Checks {
             scroll_to: None,
             erc_drawn: Vec::new(),
             comment: None,
+            inspection: None,
             save_asked: false,
         }
     }

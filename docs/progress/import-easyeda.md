@@ -93,7 +93,6 @@ Shared edits: `import/common/pcbnew_jobs_handler.rs` (`LibraryPlugin` returns th
 
 ## Remaining
 
-- Slice 1: EasyEDA Std schematic and symbol import (`eeschema/sch_io/easyeda/`).
 - Slice 2, rest: the EasyEDA Pro schematic and symbol library (`eeschema/sch_io/easyedapro/`).
 - `GetImportedCachedLibraryFootprints` of Std and Pro: the board import dialog of pcbnew calls it to save the board's footprints into a library. kicad-cli never calls it.
 - The `pcb import` job of the `kelvin` binary: its `AUTO` format walks every importer, so it waits until the importer streams are on `dev-next`.
@@ -114,9 +113,27 @@ The scope is now part of lane interchange (`docs/progress/lane-interchange.md`).
 | --- | --- |
 | 08-formats: Import EasyEDA Std board and library | done: boards 3 of 3; libraries hold all that kicad-cli writes before its crash (see "Footprint libraries") |
 | 08-formats: Import EasyEDA Pro project | done: 10 of 11 (4 boards, 6 libraries; the eleventh is the Std crash case) |
-| 08-formats: Import EasyEDA Std schematic | open (slice 1) |
+| 08-formats: Import EasyEDA Std schematic | done (Slice 4, below) |
 | 08-formats: Import EasyEDA Pro schematic and library | open (slice 2) |
 | 14-unassigned 603: EasyEDA Pro project | done: as the 08-formats row |
 | 14-unassigned 611: EasyEDA Pro schematic and library | open (slice 2) |
 
 The row of 08-formats says that `kicad-cli pcb import` has no EasyEDA format. It has none by name, but `--format auto` finds both EasyEDA plugins through `CanReadBoard`.
+
+## Slice 4: the Std schematic in a project (2026-11-19)
+
+`import/easyeda/sch.rs` `load_schematic_file(path, project_dir, project_name)` is `SCH_IO_EASYEDA::LoadSchematicFile` into a new schematic: a file with one schematic loads into the root page (`<project>.kicad_sch`, page "1"); a file with several schematics gets one hierarchical sheet per `SCHEMATIC_SHEET` document on the root page, in the order of `LoadSchematic`: the sheet at 200 mils from the left and `200 + (150 + 200) * (page - 1)` mils from the top, size 500 by 150 mils, name the title (or the page number), file `EscapeString( title, CTX_FILENAME ).kicad_sch`, the parser's instance paths `[root, sheet]`. `SchParser::parse_schematic` takes the sheet path for that. Decision: the sub-sheet screens take the new project's folder (KiCad's loader leaves the source folder in their file names, which would save the pages beside the source file; the other loaders of this lane set the project folder too).
+
+- `cargo xtask import-easyeda sch`: 3 pass, 7 not a schematic, 0 failed. It now runs `check_import` (Kelvin's write, read, write, `kicad-cli sch upgrade --force` re-save of each page) and compares the item counts of all pages with the source shapes. The new fixture `xtask/fixtures/import/easyeda/two_sheets.json` (a copy of the watch schematic as sheet "Main", plus an 80-shape copy as sheet "Power/IO") gives 3 pages and the same counts as its source.
+- Judged by eye (`kicad-cli sch export pdf`, PyMuPDF at 70 dpi, `D:/kelvin/tmp/two_sheets_0.png` and `two_sheets_2.png`): the root page shows the two sheet symbols at the top left with their names and file names; the sheet page shows the watch schematic as in the single-sheet import. The name and file text of the two sheet symbols touch (the symbols are 350 mils apart).
+- `project.import` and `project.import_schematic` take `format` `easyeda` (the `.json` or `.zip` Std schematic): `cargo xtask import-project-sch` 26 pass, 3 refused as KiCad refuses, 0 failed.
+- Still open: the EasyEDA Pro schematic and symbol library (`eeschema/sch_io/easyedapro/`, 2,195 lines of C++).
+
+## Slice 5: the Pro schematic and symbol library (2026-11-20)
+
+`import/easyedapro/` gains `sch.rs` (`SCH_IO_EASYEDAPRO`: `LoadSchematicFile`, `EnumerateSymbolLib`, `LoadSymbol`, `CanReadSchematicFile`, `CanReadLibrary`), `sch_parser.rs` and `sch_sheet.rs` (`SCH_EASYEDAPRO_PARSER`: symbols, sheets, netports, power ports, bitmaps, fonts) and `sch_records.rs` (the project records). `load_schematic_file(path, project_dir, project_name, schematic_id, log)` reads one schematic of the project (the `sch_id` argument names it; a project with one schematic needs none), puts each sheet on its own page named `<id>_<escaped name>.kicad_sch` when the schematic has more than one sheet, writes `<ShortenLibName>.kicad_sym` with every project symbol, and keeps KiCad's order: the references of the last current sheet only, junction fixup on every screen, font messages once per font.
+
+- `SYMBOL_LIBRARY_PLUGINS` has the row "EasyEDA / JLCEDA Pro" after the Std row (registry order). `import-compare easyedajlcedapro`: equal 13 of 18 (4 boards, 7 footprint libraries, 7 symbol libraries); 1 `kicad-cli` crash on a footprint library where Kelvin's output holds everything written before the crash; the 4 symbol-library cases that differ differ only by the symbol units that `kicad-cli` draws from SVG pictures (the sheet frame logo of the project template, 17 filled polylines per picture). Every other line equals `kicad-cli sym upgrade`.
+- `convert_library` and the project library keep one symbol per name, the last one (`insert_by_name`), as KiCad's library cache does (`SaveSymbol` replaces a symbol of the same name). Before this, a project with two symbols of one name wrote both.
+- `project.import` and `project.import_schematic` take `format` `easyedapro` and the optional `sch_id`. `cargo xtask import-project-sch '#'` (the Pro cases, one per schematic of each corpus project): 14 pass, 0 failed. `kicad-cli` imports no schematic, so the pages have no oracle: the gate is Kelvin's write, `kicad-cli` re-save equal, the library re-save equal, Kelvin reopens the project without a load error, and the import into an open project writes the same pages. Judged by eye: page 2 of the Scanning Tunneling Microscope project (`kicad-cli sch export svg`, shown in the browser): parts, wires, net labels, power symbols and the frame are placed and oriented as a schematic should be.
+- Open: the SVG picture import (`Pimage` with an SVG, and the `OBJ` records): KiCad runs the SVG importer (nanosvg, `GRAPHICS_IMPORTER_LIB_SYMBOL`) on them. Kelvin has no SVG importer; the row "Graphics import (DXF, SVG)" of `08-formats.md` belongs to lane pcb-edit. The same gap fails 2 of 3 Std symbol-library cases. Until that importer exists the Std and Pro schematics and libraries skip these pictures. Two further known differences: a PNG picture is kept as it is (KiCad decodes and re-encodes it, so the bytes differ), and the rotation and flip of a picture follow its position only, as in KiCad.

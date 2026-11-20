@@ -311,6 +311,9 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "line" => draw::Kind::Line,
         "rectangle" => draw::Kind::Rectangle,
         "circle" => draw::Kind::Circle,
+        "polygon" => draw::Kind::Polygon,
+        "zone" => draw::Kind::Zone,
+        "rule-area" => draw::Kind::RuleArea,
         _ => draw::Kind::Arc,
     };
     draw::scene(s, kind, state);
@@ -330,6 +333,10 @@ pub fn routing(s: &State) -> bool {
 
 pub fn routing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Route(_)))
+}
+
+pub fn breakable_track(s: &State) -> bool {
+    route::breakable(s)
 }
 
 pub fn route_action(s: &mut State, a: Action) -> bool {

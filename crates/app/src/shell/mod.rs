@@ -1,6 +1,7 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
 mod export;
+mod bom;
 mod import;
 mod plot;
 mod agent;
@@ -200,6 +201,7 @@ pub struct State {
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
     pub fields_table: Option<crate::fields_table::FieldsTable>,
     pub find: crate::dialogs::sch::find::Tool,
+    pub last_output: serde_json::Value,
     pub vcs: crate::vcs::Vcs,
 }
 
@@ -325,6 +327,7 @@ impl State {
             rule_editor: None,
             fields_table: None,
             find: crate::dialogs::sch::find::Tool::default(),
+            last_output: serde_json::Value::Null,
             vcs: crate::vcs::Vcs::default(),
         }
     }
@@ -656,8 +659,12 @@ impl State {
     pub(crate) fn engine_apply(&mut self, call: Call) -> Result<Option<(String, usize)>, String> {
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
         match engine.apply_batch(&[call]) {
-            Ok(applied) if applied.diff.is_empty() => Ok(None),
+            Ok(applied) if applied.diff.is_empty() => {
+                self.last_output = applied.output.first().cloned().unwrap_or_default();
+                Ok(None)
+            }
             Ok(applied) => {
+                self.last_output = applied.output.first().cloned().unwrap_or_default();
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 let board = self.touches_board(&applied.diff);
                 self.refresh(board);
@@ -825,6 +832,7 @@ impl State {
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
             Action::Plot => self.plot(),
+            Action::GenerateBom => self.generate_bom(),
             Action::ImportNonKicadSchematic => self.import_non_kicad_schematic(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
@@ -943,6 +951,10 @@ impl State {
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
             Action::RunDrc => self.run_drc(),
+            Action::InspectClearance => self.inspect_clearance(),
+            Action::InspectConstraints => self.inspect_constraints(),
+            Action::DiffFootprint => self.diff_selected_footprint(),
+            Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
             Action::HighContrastToggle => self.toggle_high_contrast(),
             Action::HighContrastCycle => self.cycle_high_contrast(),
@@ -955,6 +967,7 @@ impl State {
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
             Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
+            Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
             Action::FindPrevious => crate::dialogs::sch::find::next(self, true),
             Action::SchematicSetup => self.open_setup(crate::setup::Kind::Schematic),
             Action::DsInspector | Action::DsPreviewSettings | Action::DsNormalMode | Action::DsEditMode | Action::DsAppend => {}
@@ -1294,6 +1307,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
     ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
+    ("annotate-messages", |s| {
+        sch_dialog_scene(s, Action::Annotate, &[], &[]);
+        palette::form::apply(s);
+    }),
+    ("annotate-cleared", |s| {
+        sch_dialog_scene(s, Action::Annotate, &[], &[]);
+        (crate::dialogs::sch::ANNOTATE.buttons[0].press)(s);
+    }),
     ("annotate-reset", |s| sch_dialog_scene(s, Action::Annotate, &[], &["options", "order"])),
     ("annotate-error", |s| sch_dialog_scene(s, Action::Annotate, &[("start_number", "ten")], &[])),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
@@ -1333,6 +1354,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-radius", |s| tools::draw_scene(s, "arc", "arc-radius")),
     ("draw-arc", |s| tools::draw_scene(s, "arc", "started")),
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
+    ("draw-polygon", |s| tools::draw_scene(s, "polygon", "started")),
+    ("draw-polygon-commit", |s| tools::draw_scene(s, "polygon", "commit")),
+    ("draw-zone", |s| tools::draw_scene(s, "zone", "started")),
+    ("draw-zone-commit", |s| tools::draw_scene(s, "zone", "commit")),
+    ("draw-rule-area", |s| tools::draw_scene(s, "rule-area", "started")),
     ("technical", |s| {
         s.ui.view = View::Board;
         s.ui.technical_open = true;
@@ -1369,6 +1395,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("checks-detail", |s| checks::scene(s, "detail")),
     ("checks-comment", |s| checks::scene(s, "comment")),
     ("checks-excluded", |s| checks::scene(s, "excluded")),
+    ("checks-inspect-violation", |s| checks::scene(s, "inspect-violation")),
+    ("checks-inspect-clearance", |s| checks::scene(s, "inspect-clearance")),
+    ("checks-inspect-constraints", |s| checks::scene(s, "inspect-constraints")),
+    ("checks-inspect-diff", |s| checks::scene(s, "inspect-diff")),
+    ("checks-inspect-symbol", |s| checks::scene(s, "inspect-symbol")),
+    ("checks-inspect-empty", |s| checks::scene(s, "inspect-empty")),
     ("checks-menu", |s| checks::scene(s, "menu")),
     ("checks-drc", |s| checks::scene(s, "drc")),
     ("palette-recent", palette::scenes::recent),
@@ -1457,6 +1489,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("manager", |s| crate::project_manager::scene(s, "manager")),
     ("manager-files", |s| crate::project_manager::scene(s, "files")),
+    ("manager-tree-menu", |s| crate::project_manager::scene(s, "tree-menu")),
+    ("manager-tree-rename", |s| crate::project_manager::scene(s, "tree-rename")),
+    ("manager-tree-folder", |s| crate::project_manager::scene(s, "tree-folder")),
     ("manager-locked", |s| crate::project_manager::scene(s, "locked")),
     ("manager-overwrite", |s| crate::project_manager::scene(s, "overwrite")),
     ("manager-error", |s| crate::project_manager::scene(s, "error")),
@@ -1648,6 +1683,50 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::Palette);
         s.ui.query = TextEdit::new(">sketch");
     }),
+    ("gerber-page-limits", |s| s.run(Action::GerbPageLimits)),
+    ("gerber-page-sheet", |s| s.run(Action::GerbBorderTitleBlock)),
+    ("gerber-page-both", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+    }),
+    ("gerber-page-zoom", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbZoomPage);
+    }),
+    ("gerber-page-a4", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+        s.run(Action::GerbPageA4);
+        s.run(Action::GerbZoomPage);
+    }),
+    ("gerber-page-a3", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageA3);
+        s.run(Action::GerbZoomPage);
+    }),
+    ("gerber-page-flip", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+        s.run(Action::GerbPageA4);
+        s.run(Action::GerbFlipView);
+        s.run(Action::GerbZoomPage);
+    }),
+    ("gerber-page-needs-sheet", |s| {
+        s.run(Action::Palette);
+        s.ui.query = TextEdit::new(">zoom to page");
+    }),
+    ("gerber-page-kicad", |s| {
+        s.run(Action::CycleLayerColors);
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+        s.run(Action::GerbPageA4);
+        s.run(Action::GerbZoomPage);
+    }),
+    ("gerber-page-palette", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::Palette);
+        s.ui.query = TextEdit::new(">page");
+    }),
     ("gerber-opacity", |s| s.run(Action::GerbForceOpacity)),
     ("gerber-kicad", |s| s.run(Action::CycleLayerColors)),
     ("gerber-palette", |s| {
@@ -1664,6 +1743,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-fields-table-none", crate::fields_table::scenes::none),
     ("plot-schematic", plot::scenes::open),
     ("plot-schematic-current", plot::scenes::current),
+    ("generate-bom", bom::scenes::open),
     ("import-non-kicad", import::scenes::open),
     ("import-non-kicad-refused", import::scenes::refused),
     ("export-idf", export::scenes::idf),

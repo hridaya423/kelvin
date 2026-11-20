@@ -1,8 +1,10 @@
 mod edit;
+mod inspect;
 mod run;
 
 pub use edit::{CheckPick, pick};
 pub use run::{Checker, Checks, Row, Section};
+use inspect::Block;
 
 use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use rune::{Color, Cursor, El, GrowthSpec, Icon, Key, ScrollSpec, col, el, row, spacer, text};
@@ -199,7 +201,7 @@ fn violation_row(s: &State, v: &Violation, detail: &str, c: &Colors) -> El {
         .focusable(true)
         .label(format!("{}, {}", v.rule, subject(s, v)))
         .on_press(move |s: &mut State| s.travel_to_violation(id))
-        .on_secondary_press(move |s: &mut State, at, _| edit::marker_menu(s, id, [at.x, at.y]))
+        .on_secondary_press_local(move |s: &mut State, at, _| edit::marker_menu(s, id, edit::row_rect(at)))
         .help(v.message.clone())
         .child(el().size(10.0, 10.0).center().child(severity_mark(v.severity, c)))
         .child(text(subject(s, v)).font(ty::LABEL_STRONG).color(if v.severity == Severity::Exclusion { c.ink_muted } else { c.ink }).truncate().w(54.0))
@@ -307,9 +309,12 @@ fn marker_actions(s: &State, v: &Violation, k: &Kit) -> El {
     };
     let first = if excluded { button("checks-include", "Remove exclusion", CheckPick::RemoveExclusion(id)) } else { button("checks-exclude", "Exclude", CheckPick::Exclude(id)) };
     let commented = s.checks.node(id).and_then(|node| node.comment.as_ref()).is_some();
-    row().gap(2.0)
+    let inspect = s.checks.subject(id).and_then(|subject| inspect::kind_of(s.checks.shown, subject.code));
+    row().flex_wrap()
+        .gap(2.0)
         .child(first)
         .child(button("checks-comment", if commented { "Edit comment" } else { "Add comment" }, CheckPick::Comment(id)))
+        .children(inspect.map(|kind| button("checks-inspect", kind, CheckPick::Inspect(id))))
         .child(spacer())
         .child(button("checks-delete", "Delete", CheckPick::Delete(id)))
 }
@@ -330,6 +335,95 @@ fn detail(s: &State, v: &Violation, k: &Kit, c: &Colors) -> El {
         .children(v.items.iter().map(|item| text(item.clone()).font(ty::LABEL).color(c.ink_muted).wrap()))
         .children(if editing.is_none() { comment.map(|comment| text(comment).font(ty::LABEL).color(c.ink_muted).wrap()) } else { None })
         .children(editing.or_else(|| Some(marker_actions(s, v, k))))
+}
+
+fn report_chip(key: String, label: &str, on: bool, c: &Colors, pick: impl Fn(&mut State) + 'static) -> El {
+    row().key(key)
+        .h(24.0)
+        .px(8.0)
+        .items_center()
+        .radius(radius::TIP)
+        .fill(if on { c.active } else { Color::TRANSPARENT })
+        .hover(c.hover)
+        .cursor(Cursor::Pointer)
+        .motion(motion::FAST)
+        .role("tab")
+        .checked(on)
+        .label(label.to_owned())
+        .focusable(true)
+        .on_press(move |s: &mut State| pick(s))
+        .child(text(label.to_owned()).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }))
+}
+
+fn follow(s: &mut State, target: &str) {
+    match target {
+        "CUSTOM_RULES" => s.run(Action::DrcRuleEditor),
+        "DRC" => s.run(Action::RunDrc),
+        _ => s.toast("Footprint libraries", "The library tables are the files fp-lib-table of the project and of the user settings. This build has no library manager to edit them.", false),
+    }
+}
+
+fn report_block(block: &Block, k: &Kit, c: &Colors) -> El {
+    match block {
+        Block::Heading(title) => text(title.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap(),
+        Block::Item(item) => row().gap(6.0).pl(4.0).child(el().size(4.0, 4.0).mt(6.0).radius(2.0).fill(c.ink_muted)).child(text(item.replace('_', "_\u{200b}")).font(ty::LABEL).color(c.ink_muted).wrap().shrink()),
+        Block::Text(line) => text(line.clone()).font(ty::LABEL).color(c.ink).wrap(),
+        Block::Link { before, label, target } => {
+            let target = target.clone();
+            let link = Button::new(label.clone()).variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(move |s: &mut State| follow(s, &target)).build(k);
+            col().child(text(before.clone()).font(ty::LABEL).color(c.ink).wrap()).child(row().child(link))
+        }
+        Block::Gap => el().h(4.0),
+    }
+}
+
+fn inspection(s: &State, k: &Kit, c: &Colors) -> Option<El> {
+    let report = s.checks.inspection.as_ref()?;
+    let page = report.shown()?;
+    let close = Button::new("Close")
+        .variant(ButtonVariant::Ghost)
+        .control_size(ControlSize::Small)
+        .on_press(|s: &mut State| s.checks.inspection = None)
+        .build(k)
+        .key("checks-inspection-close");
+    let pages = (report.pages.len() > 1).then(|| {
+        row().flex_wrap().gap(2.0).role("tablist").children(report.pages.iter().enumerate().map(|(i, page)| {
+            report_chip(format!("checks-inspection-page-{i}"), &page.title, i == report.page, c, move |s: &mut State| {
+                if let Some(report) = s.checks.inspection.as_mut() {
+                    report.page = i;
+                    report.layer = 0;
+                }
+            })
+        }))
+    });
+    let layers = (!page.layers.is_empty()).then(|| {
+        row().flex_wrap().gap(2.0).role("tablist").label("Layer").children(page.layers.iter().enumerate().map(|(i, (name, _))| {
+            report_chip(format!("checks-inspection-layer-{i}"), name, i == report.layer, c, move |s: &mut State| {
+                if let Some(report) = s.checks.inspection.as_mut() {
+                    report.layer = i;
+                }
+            })
+        }))
+    });
+    let answer = report.answer();
+    let answer = (!answer.is_empty()).then(|| col().key("checks-inspection-answer").gap(2.0).children(answer.into_iter().map(|line| text(line).font(ty::LABEL_STRONG).color(c.ink).wrap())));
+    let trace = col().key("checks-inspection-trace").gap(2.0).children(page.shown(report.layer).iter().map(|block| report_block(block, k, c)));
+    let trace = col().shrink().max_h(260.0).scroll(ScrollSpec { stick_bottom: false }).child(trace);
+    Some(
+        col().key("checks-inspection")
+            .mx(4.0)
+            .mb(4.0)
+            .padding(10.0)
+            .gap(8.0)
+            .radius(radius::ROW)
+            .fill(c.well)
+            .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
+            .child(row().items_center().child(text(report.title.clone()).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).child(close))
+            .children(pages)
+            .children(layers)
+            .children(answer)
+            .child(trace),
+    )
 }
 
 fn note(title: &str, line: String, c: &Colors) -> El {
@@ -394,6 +488,7 @@ pub fn scene(s: &mut State, name: &str) {
             s.show_page(Section::Ignored);
         }
         "detail" | "comment" | "excluded" | "menu" => marked(s, name),
+        name if name.starts_with("inspect-") => inspected(s, name),
         "drc" => {
             s.set_view(super::View::Board);
             s.run(Action::RunDrc);
@@ -401,6 +496,51 @@ pub fn scene(s: &mut State, name: &str) {
             s.ui.selected_violation = s.doc.violations.first().map(|v| v.id);
         }
         _ => {}
+    }
+}
+
+fn rival_tracks(s: &State) -> Option<(kelvin_engine::kiid::Kiid, kelvin_engine::kiid::Kiid)> {
+    use kelvin_engine::pcb::track::BoardTrack;
+    let engine = s.engine.as_ref()?;
+    let tracks: Vec<_> = engine.design().pcb().tracks.iter().filter_map(|t| if let BoardTrack::Track(t) = t { Some((t.uuid, t.net, t.layer)) } else { None }).collect();
+    tracks.iter().find_map(|(a, net, layer)| tracks.iter().find(|(_, other, same)| other != net && same == layer).map(|(b, _, _)| (*a, *b)))
+}
+
+fn inspected(s: &mut State, name: &str) {
+    if name == "inspect-symbol" {
+        s.set_view(super::View::Schematic);
+        let first = s.doc.components.iter().find_map(|c| c.symbols.first().map(|r| r.id));
+        s.selected.extend(first);
+        s.diff_selected_symbol();
+        return;
+    }
+    s.set_view(super::View::Board);
+    match name {
+        "inspect-violation" => {
+            s.run(Action::RunDrc);
+            s.wait_for_check();
+            let found = s.doc.violations.iter().map(|v| v.id).find(|id| {
+                s.checks.subject(*id).and_then(|subject| inspect::kind_of(Checker::Design, subject.code)).is_some_and(|kind| kind.ends_with("Resolution"))
+            });
+            if let Some(id) = found {
+                s.ui.selected_violation = Some(id);
+                s.inspect_violation(id);
+            }
+        }
+        "inspect-clearance" => {
+            s.selected.extend(rival_tracks(s).into_iter().flat_map(|(a, b)| [a, b]));
+            s.inspect_clearance();
+        }
+        "inspect-constraints" => {
+            s.selected.extend(rival_tracks(s).map(|(a, _)| a));
+            s.inspect_constraints();
+        }
+        "inspect-diff" => {
+            let footprint = s.engine.as_ref().and_then(|engine| engine.design().pcb().footprints.first().map(|fp| fp.uuid));
+            s.selected.extend(footprint);
+            s.diff_selected_footprint();
+        }
+        _ => s.inspect_clearance(),
     }
 }
 
@@ -415,7 +555,7 @@ fn marked(s: &mut State, name: &str) {
             s.toggle_severity(RPT_SEVERITY_EXCLUSION);
             edit::exclude(s, id, "Checked by hand on the bench");
         }
-        "menu" => edit::marker_menu(s, id, [1190.0, 190.0]),
+        "menu" => edit::marker_menu(s, id, [1136.0, 199.0, 1424.0, 199.0 + space::ROW_H]),
         _ => {}
     }
 }
@@ -443,16 +583,19 @@ pub fn view(s: &State) -> El {
         note("Not checked yet", format!("Run {} to show the {} markers here and on the canvas.", shown.short(), shown.name()), c)
     } else {
         let rows = (!s.checks.rows.is_empty()).then(|| list(s, c));
-        col().shrink().child(page_tabs(s, c)).children(rows).children(status(s, &k, c))
+        col().shrink().min_h(0.0).child(page_tabs(s, c)).children(rows).children(status(s, &k, c))
     };
-    let face = face(col(), "checks-face").shrink().child(header(s, &k, c)).child(filter(s, &k, c));
+    let face = face(col(), "checks-face").shrink().min_h(0.0).child(header(s, &k, c)).child(filter(s, &k, c));
     let face = if shown == Checker::Design && available == Some(true) { face.child(options(s, &k)) } else { face };
+    let (detail, inspection) = (selected.map(|v| detail(s, v, &k, c)), inspection(s, &k, c));
+    let lower = (detail.is_some() || inspection.is_some())
+        .then(|| col().key("checks-lower").shrink().min_h(160.0).scroll(ScrollSpec { stick_bottom: false }).children(inspection).children(detail));
     surface(c)
         .key("checks")
         .w(super::inspector::WIDTH)
-        .shrink()
+        .shrink().min_h(0.0)
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
         .child(face.child(body))
-        .children(selected.map(|v| detail(s, v, &k, c)))
+        .children(lower)
 }

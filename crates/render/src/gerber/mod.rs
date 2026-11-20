@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 gerbview/gerbview_painter.cpp (GERBVIEW_PAINTER::draw, GERBVIEW_RENDER_SETTINGS::GetColor), gerbview/gerbview_draw_panel_gal.cpp (SetTopLayer) and gerbview/gerber_draw_item.cpp (GetTextD_CodePrms, ViewGetLOD).
 
+mod page;
 mod shapes;
 
 use std::ops::Range;
@@ -11,6 +12,8 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::gerber::{Aperture, ApertureKind, DrawItem, GerberImage, IU_PER_MM, Shape as Item};
 
 use crate::scene::{Emphasis, Handle, Knockout, LayerId, LayerStyle, Rgb, Scene, Shape};
+
+pub use page::{Page, PageLook};
 
 const LOD_HIDE: f64 = f64::MAX;
 const DCODE_TEXT_THRESHOLD_MM: f64 = 3.0;
@@ -76,6 +79,7 @@ pub struct Look<'a> {
     pub order: &'a [usize],
     pub ghost: Option<Rgb>,
     pub dcodes: Option<Rgb>,
+    pub page: &'a [LayerId],
 }
 
 pub struct Gerbers {
@@ -241,6 +245,7 @@ impl Gerbers {
             scene.set_layer_style(drawn.dcode_layer, dcodes);
             order.push(drawn.dcode_layer);
         }
+        order.extend_from_slice(look.page);
         scene.set_layer_order(&order);
     }
 

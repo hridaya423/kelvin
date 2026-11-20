@@ -7,6 +7,7 @@ pub mod nng;
 pub mod pcb;
 pub mod sch;
 pub mod server;
+pub mod text;
 pub mod utils;
 
 #[allow(clippy::all, clippy::pedantic)]

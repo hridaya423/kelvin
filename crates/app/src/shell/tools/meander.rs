@@ -248,10 +248,11 @@ fn click(s: &mut State, at: V2) {
         }
         Some((track, first)) => {
             let mode = m.mode;
-            let tuned = match &m.preview {
-                Some(Ok(pattern)) => Some(format!("{}, {}.", dimension_label("", pattern.length as f64, units(s), true), status_word(pattern.status))),
+            let tuning = match &m.preview {
+                Some(Ok(pattern)) => Some((pattern.length, pattern.status)),
                 _ => None,
             };
+            let tuned = tuning.map(|(length, status)| format!("{}, {}.", dimension_label("", length as f64, units(s), true), status_word(status)));
             match s.engine_apply(place_call(mode, track, first, at)) {
                 Ok(Some((description, count))) => s.toast(description, tuned.unwrap_or_else(|| format!("{count} items changed.")), true),
                 Ok(None) => {}

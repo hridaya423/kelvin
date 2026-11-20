@@ -1504,10 +1504,14 @@ fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_canno
 
 #[test]
 fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_the_engine_command() {
-    let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue17971/issue17971.kicad_pcb");
+    let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue22536.kicad_pcb");
     if !path.is_file() {
         return;
     }
+    let mut empty = board().expect("pic_programmer");
+    empty.run(Action::GeneratorsManager);
+    assert!(empty.palette.form.is_none(), "a board without generators opens no dialog");
+    assert_eq!(empty.ui.toasts.last().map(|t| t.detail.as_str()), Some("The board has no generators."));
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.run(Action::GeneratorsManager);

@@ -169,6 +169,7 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
         SchematicFormat::Pads => (find_related_pads_files(input).schematic_file, None, "PADS Logic schematic"),
         SchematicFormat::Easyeda => (existing(input.to_path_buf()), None, "EasyEDA schematic"),
         SchematicFormat::Altium => (existing(input.to_path_buf()), None, ".SchDoc"),
+        SchematicFormat::Easyedapro => (existing(input.to_path_buf()), None, "EasyEDA Pro schematic"),
     };
     if schematic.is_none() && board.is_none() {
         return Err(CommandError::Refused(format!("'{}' has no {kind} file of its name.", input.display())));
@@ -176,14 +177,14 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
     Ok((schematic, board))
 }
 
-pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path, create_folder: bool) -> Result<Value, CommandError> {
+pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path, create_folder: bool, sch_id: Option<&str>) -> Result<Value, CommandError> {
     let (schematic_input, board_input) = source_files(format, input)?;
     let project_file = new_project_file(path, create_folder);
     let project_name = project_file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     create_new_project(&project_file, false, &Environment::from_process()).map_err(refused)?;
     let cache = cache_nickname(&project_name);
 
-    let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, if format == SchematicFormat::Eagle { &cache } else { "" })).transpose()?;
+    let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, if format == SchematicFormat::Eagle { &cache } else { "" }, sch_id)).transpose()?;
     let board = board_input.map(|file| import_board(&file, &project_file, &project_name, &cache)).transpose()?;
 
     let mut log: Vec<String> = Vec::new();

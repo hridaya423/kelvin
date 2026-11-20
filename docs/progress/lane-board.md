@@ -63,6 +63,14 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 16:50, head after the `dev-next` merge (`94fffb51`, `05338dc3`) that follows `Docs: Draw Tables slice` (`ok/board`):
+
+- Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean except the dead-code warning for `probe_click` (simulator lane); app 191 passed, 0 failed; engine library filtered to `add_table` 1 passed; `cargo xtask comments` 0 forbidden.
+- Draw Tables: engine `board.add_table` and `Engine::table_preview` (one test, `add_table_sizes_its_cells_from_the_text_size_and_the_second_corner`), draw tool `Kind::Table` (`draw_table.rs`), the `DrawTable` action now has a Board key row next to the schematic one. Ledger row `partial`: the table properties dialog (cell text, border and separator options) is not built.
+- Registered scenes (lane rule 13 step d): `draw-table` (the cell grid follows the cursor in the active layer colour, strip "Draw Tables · click the opposite corner") and `draw-table-commit` (history row "Draw a table", toast, tool back at the first corner). Both judged with `snap.sh` on pic_programmer and passing.
+- Open in drawing tools: the table properties dialog, Add Board Characteristics and Stackup tables, leaders, the footprint editor's drawing, E during a draw, the zone and rule-area cards, the inline text prompt, the via size submenu, the via DRC check, selecting the new zone after a cutout. Open in the router: as in the 11:40 report.
+- Disk: drive C 45 GB free.
+
 Report, 2026-11-20 15:30, head after the `dev-next` merge that follows `Docs: registered scenes` (`ok/board`):
 
 - Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean except one dead-code warning for `probe_click` in `shell/tools/mod.rs` (the simulator lane's function, not registered by its caller yet); app 191 passed, 0 failed; engine library filtered to `add_point` 1 passed (run before the last merge); `cargo xtask comments` 0 forbidden.

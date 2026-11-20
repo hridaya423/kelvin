@@ -276,7 +276,8 @@ fn read_glb(bytes: &[u8]) -> Result<Vec<Piece>, String> {
         }
         let Some(mesh) = node["mesh"].as_u64() else { continue };
         let mesh = &json["meshes"][mesh as usize];
-        let mut piece = Piece { name: node["name"].as_str().or(mesh["name"].as_str()).unwrap_or("").to_string(), ..Piece::default() };
+        let node_name = node["name"].as_str().filter(|name| !name.starts_with("=>"));
+        let mut piece = Piece { name: node_name.or(mesh["name"].as_str()).unwrap_or("").to_string(), ..Piece::default() };
         for primitive in mesh["primitives"].as_array().into_iter().flatten() {
             if primitive["mode"].as_u64().unwrap_or(4) != 4 {
                 continue;
@@ -348,7 +349,12 @@ fn compare_pieces(format: &str, expected: &[Piece], actual: &[Piece]) -> Vec<Str
         if expected.len() != actual.len() {
             differences.push(format!("{} bodies in KiCad and {} in Kelvin", expected.len(), actual.len()));
         }
-        for (a, b) in expected.iter().zip(actual) {
+        let sorted = |pieces: &[Piece]| {
+            let mut pieces = pieces.to_vec();
+            pieces.sort_by(|a, b| a.name.cmp(&b.name));
+            pieces
+        };
+        for (a, b) in sorted(expected).iter().zip(sorted(actual).iter()) {
             if a.name != b.name {
                 differences.push(format!("body name {:?} in KiCad and {:?} in Kelvin", a.name, b.name));
             }

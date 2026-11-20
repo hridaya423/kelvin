@@ -191,7 +191,7 @@ impl StepModel {
         }
         let materials = Materials::new(self);
         let mut bodies = imports;
-        let mut push_compound = |bodies: &mut Vec<Body>, solids: Vec<Solid>, material: Material, shape_name: &str, label: &'static str, pcb_name: &str| {
+        let push_compound = |bodies: &mut Vec<Body>, solids: Vec<Solid>, material: Material, shape_name: &str, label: &'static str, pcb_name: &str| {
             if solids.is_empty() {
                 return;
             }

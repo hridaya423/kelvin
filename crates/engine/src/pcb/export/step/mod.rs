@@ -3,6 +3,7 @@
 pub mod collect;
 pub mod colors;
 pub mod mesh;
+pub mod mesh_formats;
 pub mod model;
 pub mod zplace;
 
@@ -54,7 +55,9 @@ pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
         reporter.report(warning.clone(), Severity::Warning);
     }
     let origin = collect::origin_for(&board, job);
-    let bytes = match write_format(job.format, &built.bodies, origin, &board_file.name()) {
+    let file_name = out_path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = out_path.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let bytes = match write_format(job.format, &built.bodies, origin, &mesh_formats::OutputName { file_name: &file_name, stem: &stem }) {
         Ok(bytes) => bytes,
         Err(message) => {
             reporter.report(format!("{message}\n"), Severity::Error);
@@ -68,6 +71,13 @@ pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-fn write_format(format: Export3dFormat, _bodies: &[model::Body], _origin: crate::geom::V2, _name: &str) -> Result<Vec<u8>, String> {
-    Err(format!("{} is not ported to Kelvin's 3D export", default_extension(format)))
+const GENERATOR: &str = "KiCad 10.0.8-kelvin";
+
+fn write_format(format: Export3dFormat, bodies: &[model::Body], origin: crate::geom::V2, name: &mesh_formats::OutputName<'_>) -> Result<Vec<u8>, String> {
+    match format {
+        Export3dFormat::Stl => Ok(mesh_formats::write_stl(bodies, origin)),
+        Export3dFormat::Ply => Ok(mesh_formats::write_ply(bodies, origin, name, GENERATOR)),
+        Export3dFormat::Glb => Ok(mesh_formats::write_glb(bodies, origin, name, GENERATOR)),
+        _ => Err(format!("{} is not ported to Kelvin's 3D export", default_extension(format))),
+    }
 }

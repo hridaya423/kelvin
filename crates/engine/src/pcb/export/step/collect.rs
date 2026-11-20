@@ -26,7 +26,6 @@ use crate::pcb::shape_hatch::transform_shape_to_poly_set;
 use crate::pcb::text_polygons::text_to_poly_set;
 use crate::pcb::text_vars::textbox_shown_text;
 use crate::pcb::track::{BoardTrack, Via};
-use crate::pcb::export::vrml::layer_contours::transform_pads_to_poly_set;
 use crate::pcb::export::ExportError;
 
 use super::model::{Body, StepModel};

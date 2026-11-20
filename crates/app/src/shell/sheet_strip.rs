@@ -12,8 +12,8 @@ const BUTTON: f32 = 28.0;
 const GROUPS: [&[DrawKind]; 4] = [
     &[DrawKind::Symbol, DrawKind::Power],
     &[DrawKind::Wire, DrawKind::Bus, DrawKind::BusEntry, DrawKind::Junction, DrawKind::NoConnect],
-    &[DrawKind::Label, DrawKind::GlobalLabel, DrawKind::HierLabel, DrawKind::Text, DrawKind::Sheet, DrawKind::SheetPin],
-    &[DrawKind::Line, DrawKind::Rectangle, DrawKind::Circle, DrawKind::Arc],
+    &[DrawKind::Label, DrawKind::GlobalLabel, DrawKind::HierLabel, DrawKind::ClassLabel, DrawKind::Text, DrawKind::TextBox, DrawKind::Table, DrawKind::Sheet, DrawKind::SheetPin],
+    &[DrawKind::Line, DrawKind::Rectangle, DrawKind::Circle, DrawKind::Arc, DrawKind::Bezier, DrawKind::RuleArea, DrawKind::Image],
 ];
 
 fn glyph(kind: DrawKind) -> &'static Icon {
@@ -21,6 +21,12 @@ fn glyph(kind: DrawKind) -> &'static Icon {
         DrawKind::Text => &icons::TEXT,
         DrawKind::Sheet => &icons::SHEET,
         DrawKind::SheetPin => &icons::SHEET_PIN,
+        DrawKind::Bezier => &icons::BEZIER,
+        DrawKind::TextBox => &icons::TEXT_BOX,
+        DrawKind::Table => &icons::TABLE,
+        DrawKind::RuleArea => &icons::RULE_AREA,
+        DrawKind::Image => &icons::IMAGE,
+        DrawKind::ClassLabel => &icons::CLASS_LABEL,
         DrawKind::BusEntry => &icons::BUS_ENTRY,
         DrawKind::Rectangle => &icons::RECTANGLE,
         DrawKind::Circle => &icons::CIRCLE,

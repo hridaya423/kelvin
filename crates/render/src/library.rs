@@ -39,6 +39,24 @@ pub fn symbol_preview(lib: &LibSymbol, unit: i32, body_style: i32, size: (u32, u
     Some(Preview { scene: drawn.scene, camera: camera? })
 }
 
+pub fn schematic_preview(file: &std::path::Path, size: (u32, u32), style: impl FnOnce(&mut SchRenderSettings)) -> Option<Preview> {
+    let schematic = kelvin_engine::sch::hierarchy::load_schematic(file, "").ok()?;
+    let mut context = SheetContext::new(&schematic, 0, &[]);
+    context.drawing_sheet = DrawingSheet::empty_sheet();
+    let schematic_settings = SchematicSettings::default();
+    let connectivity = Connectivity::defaults(&schematic_settings);
+    let mut settings = SchRenderSettings::editor(&schematic_settings);
+    style(&mut settings);
+    settings.show_page_limits = false;
+    let first = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity);
+    let (min, max) = first.bounds?;
+    let mut camera = Camera::fit(min, max, size, 0.0);
+    camera.pixels_per_nm /= 1.2;
+    settings.world_per_pixel = 1.0 / camera.pixels_per_nm;
+    let built = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity);
+    Some(Preview { scene: built.scene, camera })
+}
+
 pub struct SymbolScene {
     pub scene: Scene,
     pub min: V2,

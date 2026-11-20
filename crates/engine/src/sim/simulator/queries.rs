@@ -262,7 +262,7 @@ pub const WORKBOOK_ARGS: [ArgDef; 3] = [
 pub const WORKBOOK_TEXT_ARGS: [ArgDef; 1] = [ArgDef::new(
     "tabs",
     ArgKind::Json,
-    "A list of {command, signals}: the analysis tabs of the workbook, each with its simulation command and the signals it plots, as sim.signals names them.",
+    "A list of {command, signals, cursors}: the analysis tabs of the workbook, each with its simulation command, the signals it plots, as sim.signals names them, and the x positions of cursor 1 and cursor 2 (null for a cursor that is not set).",
 )
 .required()];
 
@@ -274,10 +274,14 @@ pub fn sim_workbook_text(_engine: &Engine, args: &Args) -> Result<Value, Command
         let signals = tab["signals"].as_array().into_iter().flatten().filter_map(Value::as_str);
         let new = workbook.new_sim_tab(command);
         let sim_type = new.sim_type();
+        let cursors: Vec<(i64, f64)> = tab["cursors"].as_array().into_iter().flatten().enumerate().filter_map(|(at, x)| Some((at as i64 + 1, x.as_f64()?))).collect();
         if let Some(plot) = new.plot.as_mut() {
             for signal in signals {
                 let (vector, trace_type) = vector_name_from_signal_name(signal, sim_type, command, &Default::default());
                 plot.get_or_add_trace(sim_type, command, &vector, trace_type);
+            }
+            for trace in plot.traces.values_mut() {
+                trace.cursors.extend(cursors.iter().copied());
             }
         }
     }
@@ -317,6 +321,8 @@ fn tab_json(workbook: &Workbook, index: usize, run: Option<&TabRun>) -> Value {
                 measurement
             })
             .collect();
+        let saved = |number: i64| plot.traces.values().find_map(|trace| trace.cursors.get(&number).copied());
+        tab_js["saved_cursors"] = json!([saved(1), saved(2)]);
         tab_js["traces"] = json!(traces);
         tab_js["measurements"] = json!(measurements);
     }

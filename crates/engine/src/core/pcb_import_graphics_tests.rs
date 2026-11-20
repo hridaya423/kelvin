@@ -37,7 +37,7 @@ fn an_import_refuses_a_bad_scale_a_wrong_type_and_an_empty_file() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("empty.svg"), r#"<svg width="10mm" height="10mm"></svg>"#).unwrap();
     std::fs::write(dir.join("a.dxf"), "0\nEOF\n").unwrap();
-    for (file, scale, message) in [("empty.svg", 0.0, "positive"), ("a.dxf", 1.0, "no plugin"), ("empty.svg", 1.0, "No graphic items")] {
+    for (file, scale, message) in [("empty.svg", 0.0, "positive"), ("a.png", 1.0, "no plugin"), ("a.dxf", 1.0, "No graphic items"), ("empty.svg", 1.0, "No graphic items")] {
         let refused = engine.apply_batch(&[call("board.import_graphics", json!({ "layer": "Dwgs.User", "file": file, "scale": scale }))]);
         assert!(format!("{refused:?}").contains(message), "{file} {scale}: {refused:?}");
     }

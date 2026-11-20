@@ -38,7 +38,7 @@ fn bottom_lines(s: &State) -> &[String] {
     match simulator.bottom {
         Bottom::Console => &run.log,
         Bottom::Netlist => &run.netlist,
-        Bottom::Points | Bottom::Cursors => &[],
+        Bottom::Cursors => &[],
     }
 }
 
@@ -159,10 +159,9 @@ fn analysis_tabs(s: &State, c: &Colors) -> El {
 
 fn tabs(s: &State, c: &Colors) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
-    let shown: Vec<Bottom> = [Bottom::Console, Bottom::Netlist, Bottom::Points, Bottom::Cursors]
+    let shown: Vec<Bottom> = [Bottom::Console, Bottom::Netlist, Bottom::Cursors]
         .into_iter()
         .filter(|b| match b {
-            Bottom::Points => simulator.run.as_ref().is_some_and(|run| !run.points.is_empty()),
             Bottom::Cursors => simulator.cursors.iter().any(Option::is_some),
             _ => true,
         })
@@ -223,10 +222,6 @@ fn bottom_body(s: &State, c: &Colors, h: f32) -> El {
         let rows = simulator.run.as_ref().map(|run| cursor_rows(run, simulator.cursors)).unwrap_or_default();
         return col().grow(1.0).min_h(0.0).child(point_rows(c, &rows, h));
     }
-    if simulator.bottom == Bottom::Points {
-        let points = simulator.run.as_ref().map(|run| run.points.as_slice()).unwrap_or(&[]);
-        return col().grow(1.0).min_h(0.0).child(point_rows(c, points, h));
-    }
     let lines = bottom_lines(s);
     if lines.is_empty() {
         let note = if simulator.error.is_some() { "The run stopped before ngspice printed anything." } else { "Nothing to show yet." };
@@ -255,6 +250,7 @@ fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State)
 fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let look = simulator.shown_look();
+    let plotted = simulator.run.as_ref().is_some_and(|run| !run.traces.is_empty());
     let copy = simulator.run.as_ref().and_then(|run| run.csv.clone()).map(|csv| {
         el().key("sim-copy-csv")
             .h(22.0)
@@ -275,11 +271,11 @@ fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
         .items_center()
         .children((!compact).then(|| pill(c, "side", "Signals", simulator.side, |s: &mut State| s.simulator_flip(Panel::Side))))
         .children(console.then(|| pill(c, "console", "Output panel", simulator.console, |s: &mut State| s.simulator_flip(Panel::Console))))
-        .child(pill(c, "legend", "Legend", look.legend, |s: &mut State| s.simulator_flip(Panel::Legend)))
-        .child(pill(c, "dotted", if compact { "Dotted" } else { "Dotted phase and current" }, look.dotted, |s: &mut State| s.simulator_flip(Panel::Dotted)))
-        .child(pill(c, "dark", "Dark plot", look.dark, |s: &mut State| s.simulator_flip(Panel::Dark)))
-        .child(pill(c, "cursor-1", "Cursor 1", simulator.cursor == 0, |s: &mut State| s.simulator_cursor_pick(0)))
-        .child(pill(c, "cursor-2", "Cursor 2", simulator.cursor == 1, |s: &mut State| s.simulator_cursor_pick(1)))
+        .children(plotted.then(|| pill(c, "legend", "Legend", look.legend, |s: &mut State| s.simulator_flip(Panel::Legend))))
+        .children(plotted.then(|| pill(c, "dotted", if compact { "Dotted" } else { "Dotted phase and current" }, look.dotted, |s: &mut State| s.simulator_flip(Panel::Dotted))))
+        .children(plotted.then(|| pill(c, "dark", "Dark plot", look.dark, |s: &mut State| s.simulator_flip(Panel::Dark))))
+        .children(plotted.then(|| pill(c, "cursor-1", "Cursor 1", simulator.cursor == 0, |s: &mut State| s.simulator_cursor_pick(0))))
+        .children(plotted.then(|| pill(c, "cursor-2", "Cursor 2", simulator.cursor == 1, |s: &mut State| s.simulator_cursor_pick(1))))
         .children(simulator.cursors.iter().any(Option::is_some).then(|| pill(c, "cursor-clear", "Clear cursors", false, |s: &mut State| s.simulator_cursors_clear())))
         .child(spacer())
         .children(copy)

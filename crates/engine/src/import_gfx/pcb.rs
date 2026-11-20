@@ -1,12 +1,16 @@
 // Port of KiCad 10.0.8 pcbnew/import_gfx/graphics_importer_pcbnew.cpp (MapCoordinate, MapLineWidth, MapStrokeParams,
 // AddPolygon, AddSpline) and common/import_gfx/graphics_importer.cpp (the importer state, setupSplineOrLine).
 
+use crate::geom::eda_angle::EdaAngle;
 use crate::geom::seg::Seg;
+use crate::geom::trigo::rotate_point_d_around;
 use crate::geom::shape::ARC_HIGH_DEF;
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::{V2, V2D};
+use crate::pcb::item::Drawing;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
+use crate::pcb::text::{HAlign, Text, VAlign};
 use crate::pcb::shape::{FillType, Shape, ShapeType, Stroke, StrokeColor};
 use crate::pcb::units::mm_to_iu;
 
@@ -18,7 +22,7 @@ pub struct PcbImporter {
     pub import_offset_mm: V2D,
     pub millimeter_to_iu: f64,
     pub line_width_mm: f64,
-    pub items: Vec<Shape>,
+    pub items: Vec<Drawing>,
     pub messages: Vec<String>,
 }
 
@@ -33,6 +37,10 @@ impl PcbImporter {
             items: Vec::new(),
             messages: Vec::new(),
         }
+    }
+
+    pub fn shapes(&self) -> Vec<&Shape> {
+        self.items.iter().filter_map(|item| if let Drawing::Shape(shape) = item { Some(shape) } else { None }).collect()
     }
 
     pub fn report_msg(&mut self, message: String) {
@@ -64,6 +72,66 @@ impl PcbImporter {
         Stroke { width, style: stroke.style, color: stroke_color(stroke.color) }
     }
 
+    pub fn add_line(&mut self, start: V2D, end: V2D, stroke: ImportedStroke) {
+        let mut line = Shape::new(ShapeType::Segment);
+        line.set_layer(self.layer);
+        line.base.stroke = self.map_stroke_params(stroke);
+        line.base.start = self.map_coordinate(start);
+        line.base.end = self.map_coordinate(end);
+        if line.base.start == line.base.end {
+            return;
+        }
+        self.items.push(Drawing::Shape(line));
+    }
+
+    pub fn add_circle(&mut self, center: V2D, radius: f64, stroke: ImportedStroke, filled: bool) {
+        let mut circle = Shape::new(ShapeType::Circle);
+        if filled {
+            circle.base.fill = FillType::FilledShape;
+        }
+        circle.set_layer(self.layer);
+        circle.base.stroke = self.map_stroke_params(stroke);
+        circle.base.start = self.map_coordinate(center);
+        circle.base.end = self.map_coordinate(V2D::new(center.x + radius, center.y));
+        self.items.push(Drawing::Shape(circle));
+    }
+
+    pub fn add_arc(&mut self, center: V2D, start: V2D, angle: EdaAngle, stroke: ImportedStroke) {
+        let mut end = start;
+        let mut mid = start;
+        rotate_point_d_around(&mut end, center, -angle);
+        rotate_point_d_around(&mut mid, center, -angle / 2.0);
+        let mapped_center = self.map_coordinate(center);
+        let delta = mapped_center - self.map_coordinate(start);
+        let radius = V2D::new(f64::from(delta.x), f64::from(delta.y)).euclidean_norm();
+        let max_value = f64::from(i32::MAX) / 2.0;
+        if radius >= max_value {
+            self.add_line(start, end, stroke);
+            return;
+        }
+        let mut arc = Shape::new(ShapeType::Arc);
+        arc.set_layer(self.layer);
+        arc.base.set_arc_geometry(self.map_coordinate(start), self.map_coordinate(mid), self.map_coordinate(end));
+        arc.base.stroke = self.map_stroke_params(stroke);
+        self.items.push(Drawing::Shape(arc));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_text(&mut self, origin: V2D, text: &str, height: f64, width: f64, thickness: f64, orientation: f64, h_justify: HAlign, v_justify: VAlign) {
+        let mut item = Text::new_on_board();
+        item.layer = self.layer;
+        item.base.stroke_width = self.map_line_width(thickness);
+        item.base.pos = self.map_coordinate(origin);
+        item.base.set_text_angle(crate::pcb::trigo::EdaAngle(orientation));
+        let factor = self.import_scaling_factor();
+        item.base.size.x = (width * factor.x) as i32;
+        item.base.size.y = (height * factor.y) as i32;
+        item.base.v_align = v_justify;
+        item.base.h_align = h_justify;
+        item.base.text = text.to_string();
+        self.items.push(Drawing::Text(item));
+    }
+
     pub fn add_polygon(&mut self, vertices: &[V2D], stroke: ImportedStroke, filled: bool) {
         let mut chain = crate::geom::shape_line_chain::ShapeLineChain::new();
         for &vertex in vertices {
@@ -80,7 +148,7 @@ impl PcbImporter {
         polygon.base.poly = vec![vec![outline]];
         polygon.base.stroke = self.map_stroke_params(stroke);
         if polygon.base.is_poly_shape_valid() {
-            self.items.push(polygon);
+            self.items.push(Drawing::Shape(polygon));
         }
     }
 
@@ -93,7 +161,7 @@ impl PcbImporter {
         spline.base.bezier_c2 = self.map_coordinate(control2);
         spline.base.end = self.map_coordinate(end);
         if setup_spline_or_line(&mut spline, ARC_HIGH_DEF) {
-            self.items.push(spline);
+            self.items.push(Drawing::Shape(spline));
         }
     }
 }

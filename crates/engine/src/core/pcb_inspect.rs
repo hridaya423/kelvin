@@ -12,7 +12,9 @@ use crate::pcb::export::export_hyperlynx::write_hyperlynx;
 use crate::jobs::{ExportPcb3d, MillimetresInFile, VrmlUnits};
 use crate::pcb::export::vrml::board_vrml_text;
 use crate::pcb::export::{Reporter, Severity};
-use crate::pcb::export::export_idf::{board_reference_point, export_idf3, IdfOptions};
+use crate::pcb::export::export_idf::{board_reference_point, export_idf3, IdfModels, IdfOptions};
+use crate::pcb::model3d::resolver::FilenameResolver;
+use crate::project::env_vars::Environment;
 use crate::pcb::export::idf_common::IdfUnit;
 use crate::pcb::export::DateTime;
 use crate::pcb::units::mm_to_iu;
@@ -90,9 +92,9 @@ pub(super) const IDF: QueryDef = QueryDef {
     name: "board.export_idf",
     title: "Export IDFv3",
     description: "The IDFv3 board (.emn) and library (.emp) files that KiCad's File > Export > IDFv3 writes for the board: \
-                  the board outline and its cutouts (oval holes become cutouts), and the drilled holes. Coordinates are \
-                  in mm (or thou) from the reference point, y up. A footprint with an .idf 3D model is refused: reading \
-                  .idf component outlines is not ported.",
+                  the board outline and its cutouts (oval holes become cutouts), the drilled holes, and the footprints with \
+                  an .idf 3D model as placed component outlines. Coordinates are in mm (or thou) from the reference \
+                  point, y up.",
     args: &[
         ArgDef::new("units", ArgKind::Text, "The output units.").default("\"mm\"").values(&["mm", "thou"]),
         ArgDef::new("reference_point", ArgKind::Point, "The board reference point, [x, y] in nanometres. Without it, the centre of the board edges."),
@@ -114,7 +116,16 @@ fn idf(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     };
     let unit = if args.text("units") == "thou" { IdfUnit::Thou } else { IdfUnit::Mm };
     let options = IdfOptions { unit, x_ref, y_ref, include_unspecified: args.bool("include_unspecified"), include_dnp: args.bool("include_dnp") };
-    let files = export_idf3(board, design.file(DocId::Board), &options, &DateTime::now()).map_err(|error| CommandError::Refused(format!("IDF Export Failed:\n{error}")))?;
+    let board_path = design.file(DocId::Board);
+    let environment = engine.project.as_ref().map_or_else(Environment::from_process, |project| project.environment.clone());
+    let resolver = FilenameResolver::new(environment, board_path.parent());
+    let footprint_libraries: Vec<(String, std::path::PathBuf)> = engine
+        .project
+        .as_ref()
+        .map(|project| project.footprint_libraries().into_iter().map(|library| (library.nickname, library.path)).collect())
+        .unwrap_or_default();
+    let models = IdfModels { resolver: &resolver, footprint_libraries: &footprint_libraries };
+    let files = export_idf3(board, board_path, &options, &models, &DateTime::now()).map_err(|error| CommandError::Refused(format!("IDF Export Failed:\n{error}")))?;
     Ok(json!({ "emn": files.board, "emp": files.library }))
 }
 

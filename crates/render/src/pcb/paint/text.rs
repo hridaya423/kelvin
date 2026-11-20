@@ -178,6 +178,26 @@ pub fn textbox_polylines(tb: &TextBox) -> (Vec<Vec<V2>>, i32) {
     (lines, attrs.stroke_width)
 }
 
+pub fn text_polylines(t: &Text) -> (Vec<Vec<V2>>, i32) {
+    let base = &t.base;
+    let mut attrs = text_attributes(base, base.angle);
+    attrs.stroke_width = line_thickness(base.effective_pen_width());
+    let font = get_font(&base.font_name, base.bold, base.italic, &[]);
+    let mut lines = Vec::new();
+    for glyph in font.draw(&base.text, base.pos, V2::ZERO, &attrs, &Metrics::DEFAULT) {
+        match glyph {
+            Glyph::Stroke(g) => lines.extend(g.strokes.iter().map(|stroke| stroke.iter().map(|p| super::gal::v(p.x, p.y)).collect::<Vec<_>>())),
+            Glyph::Outline(g) => {
+                for polygon in &g.polygons {
+                    lines.push(polygon.outline.clone());
+                    lines.extend(polygon.holes.iter().cloned());
+                }
+            }
+        }
+    }
+    (lines, attrs.stroke_width)
+}
+
 fn is_side_specific(board: &kelvin_engine::pcb::board::Board, layer: PcbLayerId) -> bool {
     if layer.is_copper() || is_front_layer(layer.0) || is_back_layer(layer.0) {
         return true;

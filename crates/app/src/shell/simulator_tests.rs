@@ -155,6 +155,7 @@ fn analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back() {
     assert_eq!(sim(&mut s).run.as_ref().unwrap().analysis, "Small-Signal Analysis");
     s.simulator_select_tab(0);
     assert_eq!(sim(&mut s).run.as_ref().unwrap().command, first);
+    sim(&mut s).cursors = [Some(1.0e-3), None];
     s.simulator_save_workbook();
     let file = directory.join("sallen_key.wbk");
     let saved = std::fs::read_to_string(&file).unwrap();
@@ -166,6 +167,7 @@ fn analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back() {
     assert_eq!((simulator.tabs.len(), simulator.active), (2, 0));
     assert_eq!(simulator.tabs[1].command, ".ac dec 10 1 1meg");
     assert_eq!(simulator.run.as_ref().unwrap().command, first);
+    assert_eq!(simulator.cursors, [Some(1.0e-3), None]);
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -180,4 +182,13 @@ fn an_operating_point_run_puts_the_values_on_the_schematic_until_the_simulator_c
     s.close_simulator();
     assert!(s.sheets.as_ref().unwrap().op_values.is_empty());
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn mark_sim_exclusions_is_a_checked_toggle_of_the_schematic_view() {
+    use super::keymap::Action;
+    let mut s = State::blank();
+    let before = s.checked(Action::SchMarkSimExclusions).unwrap();
+    assert!(s.toggle_appearance(Action::SchMarkSimExclusions));
+    assert_eq!(s.checked(Action::SchMarkSimExclusions), Some(!before));
 }

@@ -228,7 +228,7 @@ impl<'a> Painter<'a> {
 }
 
 pub use misc::{board_outline_loops, nest_loops, paint_item};
-pub use text::{table_borders, textbox_polylines};
+pub use text::{table_borders, text_polylines, textbox_polylines};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ItemId {

@@ -5,7 +5,7 @@ pub mod scenes;
 mod view;
 
 use kelvin_engine::core::Call;
-use kelvin_engine::core::sch_cvpcb::{auto_associate, filter_status, footprint_list_counting, footprint_reader, read_components};
+use kelvin_engine::core::sch_cvpcb::{auto_associate, filter_status, footprint_list_counting, footprint_list_timestamp, footprint_reader, read_components};
 use kelvin_engine::library::LibraryKind;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -29,6 +29,12 @@ pub const TITLE: &str = "Assign Footprints";
 const LIMIT: usize = 400;
 const REPAINT: Duration = Duration::from_millis(100);
 const PREVIEW_SIZE: (u32, u32) = (360, 140);
+const PREVIEW_FIT: (u32, u32) = (232, 90);
+
+pub struct EquFiles {
+    pub files: Vec<String>,
+    pub input: TextEdit,
+}
 
 pub struct Row {
     pub id: String,
@@ -59,8 +65,9 @@ pub struct Assign {
     pub message: Option<String>,
     pub drawn: bool,
     pub ask: Option<Ask>,
+    pub equ: Option<EquFiles>,
     pub reveal: bool,
-    pub loading: Option<Receiver<FootprintList>>,
+    pub loading: Option<Receiver<(i64, FootprintList)>>,
     pub progress: Arc<(AtomicUsize, AtomicUsize)>,
     pub kit: Kit,
 }
@@ -103,11 +110,19 @@ impl State {
             return;
         }
         let progress = tool(self).progress.clone();
+        let cached = self.footprint_cache.clone();
         std::thread::Builder::new()
             .name("kelvin-footprint-list".into())
             .spawn(move || {
-                progress.1.store(reader.load_count(LibraryKind::Footprint), Ordering::Relaxed);
-                let _ = send.send(footprint_list_counting(&reader, &progress.0));
+                let stamp = footprint_list_timestamp(&reader);
+                let read = match cached {
+                    Some((known, list)) if known == stamp => list,
+                    _ => {
+                        progress.1.store(reader.load_count(LibraryKind::Footprint), Ordering::Relaxed);
+                        footprint_list_counting(&reader, &progress.0)
+                    }
+                };
+                let _ = send.send((stamp, read));
                 if let Some(waker) = waker {
                     waker();
                 }
@@ -128,11 +143,11 @@ impl State {
     #[cfg(test)]
     pub fn open_footprint_assignment_with(&mut self, list: FootprintList) {
         if self.start_footprint_assignment(None) {
-            self.fp_loaded(list);
+            self.fp_loaded(0, list);
         }
     }
 
-    fn start_footprint_assignment(&mut self, loading: Option<Receiver<FootprintList>>) -> bool {
+    fn start_footprint_assignment(&mut self, loading: Option<Receiver<(i64, FootprintList)>>) -> bool {
         let Some(engine) = self.engine.as_ref() else { return false };
         let netlist = match read_components(engine) {
             Ok(netlist) => netlist,
@@ -163,6 +178,7 @@ impl State {
             message: None,
             drawn: false,
             ask: None,
+            equ: None,
             reveal: true,
             loading,
             progress: Arc::new((AtomicUsize::new(0), AtomicUsize::new(0))),
@@ -172,27 +188,79 @@ impl State {
         true
     }
 
+    pub fn fp_equ_toggle(&mut self) {
+        let files = self.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.file.equivalence_files()).unwrap_or_default();
+        let assign = tool(self);
+        assign.equ = if assign.equ.is_some() { None } else { Some(EquFiles { files, input: TextEdit::new("") }) };
+    }
+
+    fn fp_equ_save(&mut self, files: Vec<String>) {
+        let call = Call { command: "footprint.set_equivalence_files".into(), args: json!({ "files": files }) };
+        match self.engine_apply(call) {
+            Ok(_) => tool(self).equ.iter_mut().for_each(|equ| equ.files = files.clone()),
+            Err(error) => tool(self).message = Some(error),
+        }
+    }
+
+    pub fn fp_equ_add(&mut self) {
+        let Some(equ) = tool(self).equ.as_mut() else { return };
+        let name = equ.input.text.trim().to_owned();
+        if name.is_empty() || equ.files.contains(&name) {
+            return;
+        }
+        let mut files = equ.files.clone();
+        files.push(name);
+        equ.input = TextEdit::new("");
+        self.fp_equ_save(files);
+    }
+
+    pub fn fp_equ_add_named(&mut self, name: &str) {
+        if let Some(equ) = tool(self).equ.as_mut() {
+            equ.input = TextEdit::new(name);
+        }
+        self.fp_equ_add();
+    }
+
+    pub fn fp_equ_remove(&mut self, at: usize) {
+        let Some(mut files) = tool(self).equ.as_ref().map(|equ| equ.files.clone()).filter(|files| at < files.len()) else { return };
+        files.remove(at);
+        self.fp_equ_save(files);
+    }
+
+    pub fn fp_equ_move(&mut self, at: usize, down: bool) {
+        let Some(mut files) = tool(self).equ.as_ref().map(|equ| equ.files.clone()) else { return };
+        let to = if down { at + 1 } else { at.wrapping_sub(1) };
+        if at >= files.len() || to >= files.len() {
+            return;
+        }
+        files.swap(at, to);
+        self.fp_equ_save(files);
+    }
+
     pub fn fp_wait(&mut self) {
         let Some(assign) = self.assign.as_ref().and_then(|assign| assign.loading.as_ref()) else { return };
-        let list = assign.recv().unwrap_or_default();
-        self.fp_loaded(list);
+        let (stamp, list) = assign.recv().unwrap_or_default();
+        self.fp_loaded(stamp, list);
     }
 
     pub fn take_footprints(&mut self, tx: &mut rune::Tx) -> bool {
         let Some(loading) = self.assign.as_ref().and_then(|assign| assign.loading.as_ref()) else { return false };
-        let list = match loading.try_recv() {
-            Ok(list) => list,
+        let (stamp, list) = match loading.try_recv() {
+            Ok(read) => read,
             Err(TryRecvError::Empty) => {
                 tx.wake_after(REPAINT);
                 return true;
             }
-            Err(TryRecvError::Disconnected) => FootprintList::default(),
+            Err(TryRecvError::Disconnected) => (0, FootprintList::default()),
         };
-        self.fp_loaded(list);
+        self.fp_loaded(stamp, list);
         true
     }
 
-    fn fp_loaded(&mut self, list: FootprintList) {
+    fn fp_loaded(&mut self, stamp: i64, list: FootprintList) {
+        if stamp != 0 {
+            self.footprint_cache = Some((stamp, list.clone()));
+        }
         let assign = tool(self);
         assign.loading = None;
         let mut libraries: Vec<(String, usize)> = Vec::new();
@@ -268,7 +336,7 @@ impl State {
 
     fn fp_preview(&mut self) {
         let id = self.assign.as_ref().and_then(|assign| assign.candidates.get(assign.chosen)).map(|row| row.id.clone());
-        let shown = id.zip(self.engine.as_ref()).and_then(|(id, engine)| engine.libraries().footprint(&id).ok()).and_then(|footprint| footprint_preview(&footprint, PREVIEW_SIZE));
+        let shown = id.zip(self.engine.as_ref()).and_then(|(id, engine)| engine.libraries().footprint(&id).ok()).and_then(|footprint| footprint_preview(&footprint, PREVIEW_FIT));
         let drawn = shown.is_some();
         if let Some(shown) = shown {
             let canvas = &mut self.canvases[PREVIEW];

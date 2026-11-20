@@ -193,7 +193,7 @@ IBIS (`crates/engine/src/sim/kibis/`, `crates/engine/src/sim/ibis.rs`):
 
 ## Plot cursors (app, 2026-11-20 21:30)
 
-Drag in the plot area to place the selected cursor (pills Cursor 1 and Cursor 2 in the view strip; Clear cursors). A vertical line and its number mark each cursor. The Cursors tab of the bottom panel lists the x value, the value of every plotted trace at that x (linear interpolation as `cursor_y`), and with both cursors the differences. Test `a_cursor_reads_a_trace_by_linear_interpolation_and_a_pixel_by_the_axis`; snapshot `simulator-cursors-1x.png` judged. Open: custom cursors beyond two, cursor formats, cursors saved in the workbook, snap to a sample, the cursor markers on the traces.
+Drag in the plot area to place the selected cursor (pills Cursor 1 and Cursor 2 in the view strip; Clear cursors). A vertical line and its number mark each cursor. The Cursors tab of the bottom panel lists the x value, the value of every plotted trace at that x (linear interpolation as `cursor_y`), and with both cursors the differences. Test `a_cursor_reads_a_trace_by_linear_interpolation_and_a_pixel_by_the_axis`; snapshot `simulator-cursors-1x.png` judged. Each tab keeps its two cursors. Save workbook writes them as `cursor1` and `cursor2` of every trace of the tab (`sim.workbook_text` argument `cursors`); Open workbook reads them back (`saved_cursors` of `sim.workbook`). Tests: `the_workbook_text_of_tabs_loads_back_as_the_same_tabs_and_traces`, `analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back`. Open: custom cursors beyond two, cursor formats, snap to a sample, the cursor markers on the traces, cursors per trace (the app places one x for all traces).
 
 ## Remaining
 

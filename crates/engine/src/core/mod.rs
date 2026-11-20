@@ -62,10 +62,12 @@ pub(crate) mod pcb_text;
 mod pcb_track;
 mod pcb_point;
 mod pcb_table_create;
+mod pcb_table_edit;
 mod pcb_zone_create;
 mod pcb_zone_derived;
 mod pcb_cleanup_graphics;
 mod pcb_cleanup_tracks;
+mod pcb_reannotate;
 mod pcb_position_relative;
 pub use pcb_position_relative::selection_anchor;
 mod pcb_zone_manager;
@@ -147,6 +149,8 @@ mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
 mod pcb_position_relative_tests;
 #[cfg(test)]
+mod pcb_reannotate_tests;
+#[cfg(test)]
 mod pcb_select_point_tests;
 #[cfg(test)]
 mod pcb_corner_tests;
@@ -158,6 +162,8 @@ mod pcb_barcode_tests;
 mod pcb_image_tests;
 #[cfg(test)]
 mod pcb_import_graphics_tests;
+#[cfg(test)]
+mod pcb_table_edit_tests;
 #[cfg(test)]
 mod pcb_inspect_tests;
 #[cfg(test)]
@@ -693,6 +699,11 @@ impl Engine {
 
     pub fn chosen_via_size(&self) -> Option<(i32, i32)> {
         self.route_sizes().chosen_via_size().filter(|size| size.drill > 0 && size.diameter > size.drill).map(|size| (size.diameter, size.drill))
+    }
+
+    pub fn zone_template(&self, layer: crate::pcb::layer::PcbLayerId, rule_area: bool) -> Option<crate::pcb::zone::Zone> {
+        let board = self.design.board.as_ref().map(|(_, board)| board)?;
+        Some(pcb_zone_create::zone_template(self.project.as_ref(), board, layer, rule_area))
     }
 
     pub fn via_zone_nets(&self, at: crate::geom::V2) -> Vec<String> {

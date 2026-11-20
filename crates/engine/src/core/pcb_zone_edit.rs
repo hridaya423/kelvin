@@ -76,6 +76,11 @@ fn edit_zone(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if ids.is_empty() {
         return Err(CommandError::argument("selection", "no zone is selected".to_string()));
     }
+    edit_zones(commit, args, ids)
+}
+
+pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Result<(), CommandError> {
+    let board = commit.design().pcb();
     let layers = match args.opt_texts("layers") {
         None => None,
         Some(names) => {

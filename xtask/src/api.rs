@@ -37,6 +37,7 @@ use prost_types::Any;
 mod board_edit_script;
 pub(crate) mod common_script;
 mod connected_script;
+mod document_script;
 mod expected;
 mod geometry_script;
 
@@ -160,6 +161,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     let _ = fs::remove_dir_all(&config_home);
     unsafe { env::set_var("KICAD_CONFIG_HOME", &config_home) };
     let set_variables_scratch = common_script::scratch("ipc-api-set-variables");
+    let documents_scratch = common_script::scratch("ipc-api-documents");
     let shared: Arc<Mutex<Option<ApiServer>>> = Arc::new(Mutex::new(None));
     let server = RequestServer::bind(&socket).unwrap_or_else(|e| panic!("{}: {e}", socket.display()));
     let served = Arc::clone(&shared);
@@ -220,6 +222,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         board_edit_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         common_script::run_stackup(&mut tally, &mut client, &name, &snapshot, &token);
         common_script::run_set_variables(&mut tally, &name, &copy, &set_variables_scratch);
+        document_script::run(&mut tally, &name, &copy, &documents_scratch);
         eprintln!("{name}: commit script at {:.1} s", started.elapsed().as_secs_f64());
         run_commit_script(&mut tally, &mut client, &socket, &shared, &name, &snapshot, board_uuid, &token);
         board_edit_script::run_flip(&mut tally, &mut client, &shared, &name, &snapshot, &token);
@@ -250,6 +253,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     }
     let _ = fs::remove_dir_all(&config_home);
     let _ = fs::remove_dir_all(&set_variables_scratch);
+    let _ = fs::remove_dir_all(&documents_scratch);
     let _ = fs::remove_file(&socket);
     if tally.failures.is_empty() && unread.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

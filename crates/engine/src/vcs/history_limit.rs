@@ -94,7 +94,7 @@ fn new_blob_bytes(git: &Git, commit: &str, seen: &mut HashSet<String>) -> u64 {
 
 const REMOVE_RETRY_PAUSES_MS: [u64; 5] = [0, 50, 100, 200, 400];
 
-fn remove_dir_retrying(path: &Path) -> bool {
+pub(super) fn remove_dir_retrying(path: &Path) -> bool {
     for pause in REMOVE_RETRY_PAUSES_MS {
         std::thread::sleep(std::time::Duration::from_millis(pause));
         if std::fs::remove_dir_all(path).is_ok() || !path.exists() {

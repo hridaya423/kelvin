@@ -1,5 +1,4 @@
-// Port of KiCad 10.0.8 3d-viewer/3d_rendering/opengl/create_scene.cpp without the post-machined holes, which the
-// board adapter refuses.
+// Port of KiCad 10.0.8 3d-viewer/3d_rendering/opengl/create_scene.cpp.
 
 use std::collections::BTreeMap;
 
@@ -21,12 +20,14 @@ use super::circle_texture::SIZE_OF_CIRCLE_TEXTURE;
 use super::grid::{generate_3d_grid, grid_size_mm, LineSegment};
 use super::layer_triangles::{HoleIndex, RenderList, TriangleDisplayList};
 use super::model_3d::{MaterialMode, Model3d};
+use super::post_machining::{append_via_barrels, backfill_post_machine, layer_z_pos};
 
 #[derive(Debug, Clone, Default)]
 pub struct OpenglScene {
     pub board: Option<RenderList>,
     pub anti_board: Option<RenderList>,
     pub board_with_holes: Option<RenderList>,
+    pub post_machine_plugs: Option<RenderList>,
     pub outer_through_holes: Option<RenderList>,
     pub outer_via_through_holes: Option<RenderList>,
     pub outer_through_hole_rings: Option<RenderList>,
@@ -65,7 +66,7 @@ fn add_filled_circle(dst: &mut TriangleDisplayList, center: Sfvec2f, radius: f32
     dst.layer_bot_segment_ends.add_triangle([x + f, y, z_bot], [x - f, y, z_bot], [x, y + f, z_bot]);
 }
 
-fn generate_ring(center: Sfvec2f, inner_radius: f32, outer_radius: f32, nr_sides_per_circle: u32, invert_order: bool) -> (Vec<Sfvec2f>, Vec<Sfvec2f>) {
+pub(super) fn generate_ring(center: Sfvec2f, inner_radius: f32, outer_radius: f32, nr_sides_per_circle: u32, invert_order: bool) -> (Vec<Sfvec2f>, Vec<Sfvec2f>) {
     let mut inner = Vec::with_capacity(nr_sides_per_circle as usize + 2);
     let mut outer = Vec::with_capacity(nr_sides_per_circle as usize + 2);
     let delta = 3600 / nr_sides_per_circle as i32;
@@ -115,7 +116,7 @@ fn add_round_segment(dst: &mut TriangleDisplayList, seg: &RoundSegment2d, z_top:
     dst.layer_bot_triangles.add_quad(p(right_end, z_bot), p(left_start, z_bot), p(left_end, z_bot), p(right_start, z_bot));
 }
 
-fn generate_cylinder(dst: &mut TriangleDisplayList, center: Sfvec2f, inner_radius: f32, outer_radius: f32, z_top: f32, z_bot: f32, nr_sides: u32) {
+pub(super) fn generate_cylinder(dst: &mut TriangleDisplayList, center: Sfvec2f, inner_radius: f32, outer_radius: f32, z_top: f32, z_bot: f32, nr_sides: u32) {
     let (inner, outer) = generate_ring(center, inner_radius, outer_radius, nr_sides, false);
     add_ring_quads(dst, &inner, &outer, z_top, z_bot);
     dst.add_to_middle_contours_points(&outer, z_bot, z_top, true, None);
@@ -158,9 +159,7 @@ struct SceneBuilder<'a> {
 
 impl SceneBuilder<'_> {
     fn layer_z_pos(&self, layer: PcbLayerId) -> (f32, f32) {
-        let bot = self.adapter.layer_bottom_z_pos(layer);
-        let top = self.adapter.layer_top_z_pos(layer);
-        if top < bot { (bot, top) } else { (top, bot) }
+        layer_z_pos(self.adapter, layer)
     }
 
     fn add_object_triangles(&self, dst: &mut TriangleDisplayList, object: &Object2d, z_top: f32, z_bot: f32) {
@@ -267,20 +266,7 @@ impl SceneBuilder<'_> {
             return None;
         }
         let mut triangles = TriangleDisplayList::default();
-        for via in self.vias() {
-            if via.via_type == ViaType::Through {
-                continue;
-            }
-            let drill = self.via_drill_value(via);
-            let holediameter = drill as f32 * unit_scale;
-            let nr_segments = self.adapter.circle_segment_count(drill);
-            let hole_inner_radius = holediameter / 2.0;
-            let via_center = [via.pos.x as f32 * unit_scale, -via.pos.y as f32 * unit_scale];
-            let (top_layer, bottom_layer) = via.layer_pair();
-            let (ztop, _) = self.layer_z_pos(top_layer);
-            let (_, zbot) = self.layer_z_pos(bottom_layer);
-            generate_cylinder(&mut triangles, via_center, hole_inner_radius, hole_inner_radius + plating_thickness_3d, ztop, zbot, nr_segments);
-        }
+        append_via_barrels(self.adapter, &mut triangles, plating_thickness_3d, unit_scale);
         Some(RenderList::new(&triangles, false, 0.0, 0.0))
     }
 
@@ -292,11 +278,14 @@ impl SceneBuilder<'_> {
         let max_error = self.adapter.max_error();
         let mut tht_outer_holes_poly = ShapePolySet::new();
         let mut tht_inner_holes_poly = ShapePolySet::new();
+        let mut capped_outer_vias_poly = ShapePolySet::new();
+        let mut capped_inner_vias_poly = ShapePolySet::new();
         for via in self.vias() {
             if via.via_type == ViaType::Through {
+                let capped = via.padstack.drill.is_capped == Some(true);
                 let drill = via.padstack.drill.size.x;
-                transform_circle_to_polygon(&mut tht_outer_holes_poly, via.pos, drill / 2 + plating_thickness, max_error, ErrorLoc::Inside);
-                transform_circle_to_polygon(&mut tht_inner_holes_poly, via.pos, drill / 2, max_error, ErrorLoc::Inside);
+                transform_circle_to_polygon(if capped { &mut capped_outer_vias_poly } else { &mut tht_outer_holes_poly }, via.pos, drill / 2 + plating_thickness, max_error, ErrorLoc::Inside);
+                transform_circle_to_polygon(if capped { &mut capped_inner_vias_poly } else { &mut tht_inner_holes_poly }, via.pos, drill / 2, max_error, ErrorLoc::Inside);
             }
         }
         for footprint in &self.adapter.board.footprints {
@@ -312,6 +301,8 @@ impl SceneBuilder<'_> {
         }
         tht_outer_holes_poly.boolean_subtract(&tht_inner_holes_poly);
         tht_outer_holes_poly.boolean_subtract(anti_board_polys);
+        tht_outer_holes_poly.boolean_add(&capped_outer_vias_poly);
+        tht_inner_holes_poly.boolean_add(&capped_inner_vias_poly);
         let mut holes_container = Vec::new();
         let mut triangulated = tht_outer_holes_poly.clone();
         convert_polygon_to_triangles(&mut triangulated, &mut holes_container, unit_scale);
@@ -354,17 +345,19 @@ impl SceneBuilder<'_> {
             let front_plugged = padstack.front_plugging == Some(true);
             let back_plugged = padstack.back_plugging == Some(true);
             let filled = padstack.drill.is_filled == Some(true) || padstack.drill.is_capped == Some(true);
+            let has_front_post_machining = padstack.front_post_machining.mode.is_some();
+            let has_back_post_machining = padstack.back_post_machining.mode.is_some();
             let has_front_backdrill = padstack.secondary_drill.start == F_CU;
             let has_back_backdrill = padstack.secondary_drill.start == B_CU;
             let depth = hole_radius * 0.3;
-            if front_covering && !has_front_backdrill {
+            if front_covering && !has_front_post_machining && !has_front_backdrill {
                 if filled || !front_plugged {
                     generate_disk(&mut front_cover, center, hole_radius, ztop, seg, true);
                 } else {
                     generate_dimple(&mut front_cover, center, hole_radius, ztop, depth, seg, true);
                 }
             }
-            if back_covering && !has_back_backdrill {
+            if back_covering && !has_back_post_machining && !has_back_backdrill {
                 if filled || !back_plugged {
                     generate_disk(&mut back_cover, center, hole_radius, zbot, seg, false);
                 } else {
@@ -419,7 +412,20 @@ pub fn reload(adapter: &BoardAdapter, camera: &mut TrackBall) -> OpenglScene {
     let mut board_poly_with_holes = adapter.board_poly.clone_drop_triangulation();
     board_poly_with_holes.boolean_subtract(&layers.th_od_polys);
     board_poly_with_holes.boolean_subtract(&layers.npth_od_polys);
+    for cut in [
+        &layers.front_counterbore_polys,
+        &layers.back_counterbore_polys,
+        &layers.front_countersink_polys,
+        &layers.back_countersink_polys,
+        &layers.backdrill_polys,
+        &layers.tertiary_drill_polys,
+    ] {
+        if cut.outline_count() > 0 {
+            board_poly_with_holes.boolean_subtract(cut);
+        }
+    }
     scene.board_with_holes = builder.create_board(&board_poly_with_holes, Some(&th_ids));
+    scene.post_machine_plugs = backfill_post_machine(adapter);
     let mut outer_poly_tht = layers.th_od_polys.clone_drop_triangulation();
     if layers.npth_od_polys.outline_count() > 0 {
         outer_poly_tht.boolean_add(&layers.npth_od_polys);
@@ -460,6 +466,13 @@ pub fn reload(adapter: &BoardAdapter, camera: &mut TrackBall) -> OpenglScene {
                 if *layer != B_MASK && *layer != F_MASK {
                     poly_list_subtracted.boolean_subtract(&layers.th_od_polys);
                     poly_list_subtracted.boolean_subtract(&layers.npth_od_polys);
+                    if *layer == F_CU {
+                        poly_list_subtracted.boolean_subtract(&layers.front_counterbore_polys);
+                        poly_list_subtracted.boolean_subtract(&layers.front_countersink_polys);
+                    } else if *layer == B_CU {
+                        poly_list_subtracted.boolean_subtract(&layers.back_counterbore_polys);
+                        poly_list_subtracted.boolean_subtract(&layers.back_countersink_polys);
+                    }
                 }
                 if cfg.render_subtract_mask_from_silk {
                     if *layer == B_SILKS && let Some(mask) = layers.layers_poly.get(&B_MASK) {
@@ -476,22 +489,27 @@ pub fn reload(adapter: &BoardAdapter, camera: &mut TrackBall) -> OpenglScene {
         }
     }
     if adapter.differentiate_plated_copper() {
-        let plated = |polys: &Option<ShapePolySet>| {
+        let plated = |polys: &Option<ShapePolySet>, cuts: [&ShapePolySet; 3]| {
             polys.as_ref().map(|polys| {
                 let mut poly = polys.clone_drop_triangulation();
                 poly.boolean_intersection(&adapter.board_poly);
                 poly.boolean_subtract(&layers.th_od_polys);
                 poly.boolean_subtract(&layers.npth_od_polys);
+                for cut in cuts {
+                    poly.boolean_subtract(cut);
+                }
                 poly
             })
         };
-        if let Some(poly) = plated(&layers.front_plated_copper_polys) {
+        let front_cuts = [&layers.front_counterbore_polys, &layers.front_countersink_polys, &layers.tertiary_drill_polys];
+        let back_cuts = [&layers.back_counterbore_polys, &layers.back_countersink_polys, &layers.backdrill_polys];
+        if let Some(poly) = plated(&layers.front_plated_copper_polys, front_cuts) {
             scene.plated_pads_front = builder.generate_layer_list(layers.plated_pads_front.as_deref(), Some(&poly), F_CU, None);
             if !scene.layers.contains_key(&F_CU) {
                 scene.layers.insert(F_CU, builder.generate_empty_layer_list(F_CU));
             }
         }
-        if let Some(poly) = plated(&layers.back_plated_copper_polys) {
+        if let Some(poly) = plated(&layers.back_plated_copper_polys, back_cuts) {
             scene.plated_pads_back = builder.generate_layer_list(layers.plated_pads_back.as_deref(), Some(&poly), B_CU, None);
             if !scene.layers.contains_key(&B_CU) {
                 scene.layers.insert(B_CU, builder.generate_empty_layer_list(B_CU));

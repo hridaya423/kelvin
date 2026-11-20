@@ -30,18 +30,24 @@ const fn layer_row(at: usize) -> Control {
     Control::new(ArgDef::new(LAYER_NAMES[at], ArgKind::Bool, "").default("false"), "", "Layers").source(at)
 }
 
-const SHARED: usize = 11;
+const SHARED: usize = OUTLINE + FILL;
 const HEAD: usize = 2;
 const COPPER_ONLY: usize = 6;
 const LOCKED: Control = Control::new(ArgDef::new("locked", ArgKind::Bool, "").default("false"), "Locked", "Zone");
 
 const SMOOTHING: Control = choice("corner_smoothing", &["none", "chamfer", "fillet"], &["None", "Chamfer", "Fillet"], "Corner smoothing", "Outline");
 
-const SHARED_CONTROLS: [Control; SHARED] = [
+const OUTLINE: usize = 4;
+const FILL: usize = 7;
+
+const OUTLINE_CONTROLS: [Control; OUTLINE] = [
     choice("outline_style", &["none", "edge", "full"], &["None", "Hatched edge", "Fully hatched"], "Outline display", "Outline"),
     length("outline_hatch_pitch", "Outline hatch pitch", "Outline"),
     SMOOTHING,
     length("corner_radius", "Chamfer distance or fillet radius", "Outline"),
+];
+
+const FILL_CONTROLS: [Control; FILL] = [
     length("min_width", "Minimum width", "Fill"),
     choice("fill_mode", &["solid", "hatched"], &["Solid fill", "Hatch pattern"], "Fill type", "Fill"),
     Control::new(ArgDef::new("hatch_orientation", ArgKind::Number, "An angle in degrees."), "Hatch orientation", "Fill"),
@@ -68,6 +74,16 @@ const COPPER_CONTROLS: [Control; COPPER_ONLY] = [
 const COPPER_COUNT: usize = HEAD + 1 + COPPER + 1 + COPPER_ONLY + SHARED;
 const NON_COPPER_COUNT: usize = 2 + SHARED;
 
+const fn copy<const N: usize>(into: &mut [Control], mut next: usize, from: [Control; N]) -> usize {
+    let mut at = 0;
+    while at < N {
+        into[next] = from[at];
+        next += 1;
+        at += 1;
+    }
+    next
+}
+
 const fn copper_controls() -> [Control; COPPER_COUNT] {
     let mut controls = [const { Control::new(ArgDef::new("copper_layers", ArgKind::Integer, ""), "", "") }; COPPER_COUNT];
     controls[0] = NAME_AND_NET[0];
@@ -78,30 +94,18 @@ const fn copper_controls() -> [Control; COPPER_COUNT] {
         controls[HEAD + 1 + at] = layer_row(at);
         at += 1;
     }
-    let mut next = HEAD + 1 + COPPER + 1;
-    let mut only = 0;
-    while only < COPPER_ONLY {
-        controls[next] = COPPER_CONTROLS[only];
-        next += 1;
-        only += 1;
-    }
-    let mut shared = 0;
-    while shared < SHARED {
-        controls[next] = SHARED_CONTROLS[shared];
-        next += 1;
-        shared += 1;
-    }
+    let next = HEAD + 1 + COPPER + 1;
+    let next = copy(&mut controls, next, FILL_CONTROLS);
+    let next = copy(&mut controls, next, COPPER_CONTROLS);
+    copy(&mut controls, next, OUTLINE_CONTROLS);
     controls
 }
 
 const fn non_copper_controls() -> [Control; NON_COPPER_COUNT] {
     let mut controls = [Control::new(ArgDef::new("layer", ArgKind::Text, ""), TECHNICAL, "Zone").picker(Picker::NonCopper("No layer")); NON_COPPER_COUNT];
     controls[1] = LOCKED;
-    let mut shared = 0;
-    while shared < SHARED {
-        controls[2 + shared] = SHARED_CONTROLS[shared];
-        shared += 1;
-    }
+    let next = copy(&mut controls, 2, FILL_CONTROLS);
+    copy(&mut controls, next, OUTLINE_CONTROLS);
     controls
 }
 

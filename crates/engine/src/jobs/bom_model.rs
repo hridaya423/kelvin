@@ -550,17 +550,17 @@ impl<'n, 'a> DataModel<'n, 'a> {
         let flag = |set: bool, message: &str| if set { message.to_string() } else { String::new() };
         let has_field = |name: &str| reference.symbol.fields.iter().any(|field| field.display_name().to_lowercase() == name.to_lowercase());
         let value = match token.as_str() {
-            "DNP" if !has_field("DNP") => flag(self.sheet_dnp(reference, variant) || self.dnp(reference, variant), "DNP"),
+            "DNP" if !has_field("DNP") => flag(self.sheet_dnp(reference, variant) || self.dnp(reference, variant) || self.rule_area_flag(reference, |area| area.dnp), "DNP"),
             "EXCLUDE_FROM_BOM" if !has_field("EXCLUDE_FROM_BOM") => {
-                flag(self.sheet_excluded_from_bom(reference, variant) || self.excluded_from_bom(reference, variant), "Excluded from BOM")
+                flag(self.sheet_excluded_from_bom(reference, variant) || self.excluded_from_bom(reference, variant) || self.rule_area_flag(reference, |area| area.excluded_from_bom), "Excluded from BOM")
             }
             "EXCLUDE_FROM_BOARD" if !has_field("EXCLUDE_FROM_BOARD") => {
                 let sheet = self.netlist.sheet_flag(reference.sheet, variant, |v| v.excluded_from_board, |s| s.excluded_from_board);
-                flag(sheet || self.excluded_from_board(reference, variant), "Excluded from board")
+                flag(sheet || self.excluded_from_board(reference, variant) || self.rule_area_flag(reference, |area| area.excluded_from_board), "Excluded from board")
             }
             "EXCLUDE_FROM_SIM" if !has_field("EXCLUDE_FROM_SIM") => {
                 let sheet = self.netlist.sheet_flag(reference.sheet, variant, |v| v.excluded_from_sim, |s| s.excluded_from_sim);
-                flag(sheet || self.excluded_from_sim(reference, variant), "Excluded from simulation")
+                flag(sheet || self.excluded_from_sim(reference, variant) || self.rule_area_flag(reference, |area| area.excluded_from_sim), "Excluded from simulation")
             }
             _ => return self.netlist.design.resolve_symbol_var(reference.screen, reference.symbol, reference.sheet, token, 1),
         };

@@ -698,6 +698,32 @@ fn add_bezier_keeps_the_control_points() {
 }
 
 #[test]
+fn add_table_sizes_its_cells_from_the_text_size_and_the_second_corner() {
+    let mut engine = board("table", &footprint(""));
+    let before = engine.design().render(DocId::Board);
+    let mm = |value: i32| value * 1_000_000;
+    let args = json!({ "layer": "F.SilkS", "start": [0, 0], "end": [mm(50), mm(12)] });
+    let preview = engine.table_preview(&args).unwrap();
+    engine.apply_batch(&[call("board.add_table", args)]).unwrap();
+    let table = match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Table(table) => table.clone(),
+        other => panic!("not a table: {other:?}"),
+    };
+    assert_eq!((table.col_count, table.row_count(), table.cells.len()), (3, 4, 12));
+    assert_eq!((table.col_width(0), table.row_height(0)), (16_666_666, mm(3)));
+    assert_eq!(table.cells[0].textbox.shape.start, V2::new(0, 0));
+    assert_eq!((table.border_stroke.width, table.separators_stroke.width), (100_000, 100_000));
+    assert_eq!(preview.cells.len(), table.cells.len());
+    let grid = json!({ "layer": "F.SilkS", "start": [0, 0], "end": [mm(50), mm(12)], "grid": [500_000, 500_000] });
+    assert_eq!(engine.table_preview(&grid).unwrap().col_width(0), 16_500_000);
+    let small = json!({ "layer": "F.SilkS", "start": [0, 0], "end": [mm(-3), mm(-2)] });
+    let small = engine.table_preview(&small).unwrap();
+    assert_eq!((small.col_count, small.row_count(), small.col_width(0), small.row_height(0)), (1, 1, mm(5), mm(3)));
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
 fn add_point_places_a_default_size_point_on_the_layer() {
     let mut engine = board("point", &footprint(""));
     let before = engine.design().render(DocId::Board);

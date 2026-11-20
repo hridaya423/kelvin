@@ -8,6 +8,7 @@ mod calculator;
 mod setup;
 mod project_manager;
 mod shell;
+mod simulator;
 mod theme;
 mod vcs;
 

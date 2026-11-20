@@ -10,7 +10,7 @@ use super::model::PropValue;
 use super::props::Edit;
 use super::{State, View, open, select_footprints};
 use crate::dialogs::pcb::{CREATE_ARRAY, MOVE_EXACT, OUTSET};
-use crate::dialogs::sch::{ANNOTATE, FIND_REPLACE, INCREMENT};
+use crate::dialogs::sch::{ANNOTATE, CHANGE_SYMBOLS, FIND_REPLACE, INCREMENT, UPDATE_SYMBOLS};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
@@ -894,4 +894,97 @@ fn configure_paths_check_the_rows_and_ok_keeps_only_what_differs_from_the_defaul
     s.configure_paths_select(last);
     s.configure_paths_ok();
     assert!(s.configure_paths.is_none());
+}
+
+#[test]
+fn update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_needs_the_new_identifier() {
+    let Some(mut s) = schematic() else { return };
+    crate::dialogs::open(&mut s, &UPDATE_SYMBOLS);
+    let all = args(&s);
+    assert_eq!(all["fields"], json!(["Footprint", "Datasheet", "Description"]));
+    assert_eq!(all["user_fields"], json!(true));
+    assert_eq!(all["reset_text"], json!(true));
+    assert_eq!(all["remove_extra"], json!(false));
+    assert!(all.get("reference").is_none() && all.get("ids").is_none());
+    let everything = footer(&s);
+    choose(&mut s, "scope", "reference");
+    fill(&mut s, "reference", "R*");
+    assert_eq!(args(&s)["reference"], json!("R*"));
+    assert_ne!(footer(&s), everything, "the match narrows the preview");
+    toggle(&mut s, "field_value", true);
+    toggle(&mut s, "user_fields", false);
+    let narrowed = args(&s);
+    assert_eq!(narrowed["fields"], json!(["Value", "Footprint", "Datasheet", "Description"]));
+    assert_eq!(narrowed["user_fields"], json!(false));
+    (UPDATE_SYMBOLS.buttons[0].press)(&mut s);
+    assert_eq!(args(&s)["remove_extra"], json!(true));
+    assert_eq!(args(&s)["reset_custom_power"], json!(true));
+    (UPDATE_SYMBOLS.buttons[1].press)(&mut s);
+    assert_eq!(args(&s)["reset_text"], json!(false));
+
+    crate::dialogs::open(&mut s, &CHANGE_SYMBOLS);
+    assert_eq!(footer(&s), "missing New library identifier");
+    fill(&mut s, "new_lib_id", "Device:R_Small");
+    assert_eq!(args(&s)["new_lib_id"], json!("Device:R_Small"));
+}
+
+#[test]
+fn library_tables_filter_the_rows_add_an_existing_library_and_name_the_row_in_error() {
+    use kelvin_engine::library::LibraryKind;
+    let Some((directory, mut s)) = project_copy("library-tables-add") else { return };
+    s.open_library_tables(LibraryKind::Symbol);
+    s.library_tables_tab(1);
+    let tables = |s: &State| s.library_tables.as_ref().unwrap().shown();
+    let all = tables(&s).len();
+    s.library_tables_add_existing(&directory.join("parts").join("Extra.kicad_sym"));
+    s.library_tables_add_existing(&directory.join("parts").join("Extra.kicad_sym"));
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("A library with the nickname 'Extra' is in the table already."));
+    assert_eq!(tables(&s).len(), all + 1);
+    let added = all;
+    let entry = &s.library_tables.as_ref().unwrap().side().unwrap().entries[added];
+    assert_eq!((entry.cells[0].text.as_str(), entry.cells[1].text.as_str(), entry.cells[2].text.as_str()), ("Extra", "${KIPRJMOD}/parts/Extra.kicad_sym", "KiCad"));
+    crate::library_tables::filter_of(&mut s).clone_from(&rune::TextEdit::new("extra"));
+    assert_eq!(tables(&s), [added]);
+    crate::library_tables::filter_of(&mut s).clone_from(&rune::TextEdit::new("nothing-has-this-text"));
+    assert!(tables(&s).is_empty());
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new(""));
+    s.library_tables_ok();
+    assert_eq!(s.library_tables.as_ref().unwrap().invalid, Some((1, added)), "the row in error is named");
+    assert!(s.library_tables.as_ref().unwrap().filter.text.is_empty(), "the filter does not hide it");
+    assert_eq!(s.library_tables_error_key(), Some((format!("library-row-1-{added}"), format!("library-cell-1-{added}-0"))));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn footprint_properties_shows_the_open_footprint_and_ok_sets_what_the_dialog_holds() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::FootprintProperties);
+    assert!(s.palette.form.is_none(), "the footprint editor is not open");
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    if s.footprint_editor.board.is_none() {
+        return;
+    }
+    s.run(Action::FootprintProperties);
+    let held = args(&s);
+    assert_eq!(held["document"], json!("footprints:TO-92"));
+    assert_eq!(held["type"], json!("through_hole"));
+    assert_eq!(held["dnp"], json!(false));
+    assert_eq!(held["clearance"], Value::Null);
+    let description = held["description"].as_str().unwrap().to_owned();
+    assert!(!description.is_empty(), "the description of the library footprint is shown");
+    fill(&mut s, "description", &format!("{description} edited"));
+    fill(&mut s, "clearance", "0.2");
+    fill(&mut s, "net_tie_pad_groups", "1, 2; 3");
+    toggle(&mut s, "dnp", true);
+    assert_eq!(args(&s)["net_tie_pad_groups"], json!(["1, 2", "3"]));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let footprint = &s.footprint_editor.board.as_ref().unwrap().footprints[0];
+    assert_eq!(footprint.lib_description, format!("{description} edited"));
+    assert_eq!(footprint.clearance, Some(200_000));
+    assert_ne!(footprint.attributes & kelvin_engine::pcb::footprint::FP_DNP, 0);
+    s.run(Action::FootprintProperties);
+    assert_eq!(args(&s)["dnp"], json!(true), "the dialog reads the footprint again");
+    assert_eq!(args(&s)["clearance"], json!(200_000));
 }

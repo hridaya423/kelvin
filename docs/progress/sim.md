@@ -217,3 +217,7 @@ Open until the slice that owns them reports; the GUI rows stay open for the app 
 | Add Tuned Value | done (headless) | `--tune`, `--multi-run`, `sim.update_tuner_value` |
 | Simulator, Mark sim exclusions, Show OP voltages and currents, Stop Simulation, Probe, PNG, clipboard, to schematic, side panel, console panel, legend, dotted, dark mode | open | GUI (app stream) |
 | Dialogs: Ibis parser, Simulation Analysis, Format, Simulation Model Editor, User-defined Signals, Simulator preferences, Simulator frame, Tuner slider | open | GUI (app stream); their data paths are listed above |
+
+## Simulator window (app)
+
+Done on `t3/schematic-lane-implementation`: the window with the command field, Run Simulation, the signal list, the plot (`plot.rs`: nice ticks, log frequency axis, dB and degrees, two y axes), and the Console, Netlist and Operating point tabs. `sim.run` takes a `signals` list and returns the `traces`. A run without chosen signals plots the first two voltages. The run blocks the UI thread. Open: analysis tabs and the workbook, cursors, measurements, user signals, Probe and Tune tools, exports, legend, dotted secondary, dark mode, side panel and console toggles, the dialogs, the power axis, a worker thread.

@@ -2,10 +2,10 @@
 
 use std::borrow::Cow;
 
-use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, col, el, row, spacer, text};
+use rune::{Color, Cursor, El, FileDialogOptions, GrowthSpec, ScrollSpec, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, TextInput};
 
-use super::{DESCRIPTION, FORMAT, LibraryTables, NICKNAME, OPTIONS, URI, edit_of};
+use super::{DESCRIPTION, FORMAT, LibraryTables, NICKNAME, OPTIONS, URI, edit_of, filter_of};
 use crate::shell::State;
 use crate::shell::chrome::{caps, group_label};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -50,6 +50,7 @@ fn toolbar(p: &LibraryTables, c: &Colors) -> El {
     let rows = p.side().map_or(0, |side| side.entries.len());
     let has_table = p.side().is_some();
     let row_ok = p.selected.is_some_and(|row| row < rows);
+    let movable = row_ok && p.filter.text.trim().is_empty();
     row().h(TABS_H)
         .px(16.0)
         .gap(8.0)
@@ -58,10 +59,28 @@ fn toolbar(p: &LibraryTables, c: &Colors) -> El {
         .child(tab(p, c, 0, "Global Libraries"))
         .child(tab(p, c, 1, "Project Specific Libraries"))
         .child(spacer())
+        .child(TextInput::new(&p.filter).width(Some(220.0)).label("Filter libraries").placeholder("Filter libraries").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&p.kit).key("library-filter"))
+        .child(Button::new("Add Existing").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!has_table).on_press_tx(add_existing).build(&p.kit).key("library-add-existing"))
         .child(tool(p, "library-add", "Add Row", has_table, |s| s.library_tables_add()))
-        .child(tool(p, "library-up", "Move Up", row_ok && p.selected != Some(0), |s| s.library_tables_move(true)))
-        .child(tool(p, "library-down", "Move Down", row_ok && p.selected.is_some_and(|row| row + 1 < rows), |s| s.library_tables_move(false)))
+        .child(tool(p, "library-up", "Move Up", movable && p.selected != Some(0), |s| s.library_tables_move(true)))
+        .child(tool(p, "library-down", "Move Down", movable && p.selected.is_some_and(|row| row + 1 < rows), |s| s.library_tables_move(false)))
         .child(tool(p, "library-remove", "Remove", row_ok, |s| s.library_tables_remove()))
+}
+
+fn add_existing(s: &mut State, tx: &mut Tx) {
+    let Some(p) = s.library_tables.as_ref() else { return };
+    let options = FileDialogOptions { title: "Add Existing Library".into(), directory: None, ..Default::default() };
+    if p.kind == LibraryKind::Symbol {
+        tx.open_file(options.filter("KiCad symbol libraries", &["kicad_sym"]).filter("Legacy symbol libraries", &["lib"]), answer);
+    } else {
+        tx.open_folder(options, answer);
+    }
+}
+
+fn answer(s: &mut State, result: rune::FileDialogResult, _: &mut Tx) {
+    if let Ok(Some(path)) = result {
+        s.library_tables_add_existing(&path);
+    }
 }
 
 fn head_cell(c: &Colors, title: &'static str, width: Option<f32>) -> El {
@@ -84,6 +103,7 @@ fn grid_head(c: &Colors) -> El {
 fn cell(p: &LibraryTables, tab: usize, row_index: usize, column: usize, width: Option<f32>) -> El {
     let Some(entry) = p.sides[tab].as_ref().and_then(|side| side.entries.get(row_index)) else { return el() };
     let input = TextInput::new(&entry.cells[column])
+        .invalid(column == NICKNAME && p.invalid == Some((tab, row_index)))
         .width(None)
         .label("Value")
         .text_style(ty::LABEL)
@@ -104,13 +124,18 @@ fn flag(p: &LibraryTables, row_index: usize, visible: bool, on: bool) -> El {
     row().w(FLAG_W).shrink().px(8.0).items_center().child(check)
 }
 
-fn line_key(s: &State, index: usize) -> Cow<'_, str> {
-    let tab = s.library_tables.as_ref().map_or(0, |p| p.tab);
-    Cow::Owned(format!("library-row-{tab}-{index}"))
+fn entry_at(p: &LibraryTables, position: usize) -> usize {
+    if p.filter.text.trim().is_empty() { position } else { p.shown().get(position).copied().unwrap_or(usize::MAX) }
 }
 
-fn line(s: &State, index: usize) -> El {
+fn line_key(s: &State, position: usize) -> Cow<'_, str> {
+    let Some(p) = s.library_tables.as_ref() else { return Cow::Borrowed("") };
+    Cow::Owned(format!("library-row-{}-{}", p.tab, entry_at(p, position)))
+}
+
+fn line(s: &State, position: usize) -> El {
     let Some(p) = s.library_tables.as_ref() else { return el() };
+    let index = entry_at(p, position);
     let c = &s.theme.c;
     let Some(entry) = p.side().and_then(|side| side.entries.get(index)) else { return el() };
     let on = p.selected == Some(index);
@@ -127,7 +152,7 @@ fn grid(p: &LibraryTables, c: &Colors) -> El {
         let note = if p.tab == 1 { "Open a project to edit the libraries of the project." } else { "The global library table is not available." };
         return col().grow(1.0).min_h(0.0).items_center().justify_center().child(text(note).font(ty::LABEL).color(c.ink_muted));
     };
-    let rows = col().key(format!("library-rows-{}", p.tab)).growth(GrowthSpec::default()).virtual_rows(side.entries.len(), ROW_H, line_key, line);
+    let rows = col().key(format!("library-rows-{}", p.tab)).growth(GrowthSpec::default()).virtual_rows(if p.filter.text.trim().is_empty() { side.entries.len() } else { p.shown().len() }, ROW_H, line_key, line);
     col().grow(1.0).min_h(0.0).child(grid_head(c)).child(col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
 }
 
@@ -136,6 +161,14 @@ fn substitutions(p: &LibraryTables, c: &Colors) -> El {
         row().key(format!("library-sub-{index}")).h(24.0).px(16.0).gap(16.0).items_center().child(text(name.clone()).font(ty::MONO).color(c.ink).w(260.0).shrink()).child(text(value.clone()).font(ty::MONO).color(c.ink_muted).truncate().grow(1.0).min_w(0.0))
     });
     col().h(SUBS_H).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(group_label(c, "Available path substitutions")).child(col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
+}
+
+fn ok(s: &mut State, tx: &mut Tx) {
+    s.library_tables_ok();
+    if let Some((row, cell)) = s.library_tables_error_key() {
+        tx.scroll_into_view(row);
+        tx.focus_when_shown(cell, true);
+    }
 }
 
 fn footer(p: &LibraryTables, c: &Colors) -> El {
@@ -150,7 +183,7 @@ fn footer(p: &LibraryTables, c: &Colors) -> El {
         .child(text(message).font(ty::LABEL).color(c.error).truncate().min_w(0.0).shrink())
         .child(spacer())
         .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_library_tables()).build(&p.kit).key("library-cancel"))
-        .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.library_tables_ok()).build(&p.kit).key("library-ok"))
+        .child(Button::new("OK").variant(ButtonVariant::Submit).on_press_tx(ok).build(&p.kit).key("library-ok"))
 }
 
 pub fn view(s: &State, p: &LibraryTables, window: [f32; 2]) -> El {

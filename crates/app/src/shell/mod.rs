@@ -25,9 +25,13 @@ mod layers_panel;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
+mod layout_tests;
+#[cfg(test)]
 mod stack_tests;
 #[cfg(test)]
 mod manager_tests;
+#[cfg(test)]
+mod simulator_tests;
 pub mod model;
 pub mod open;
 pub(crate) mod palette;
@@ -207,6 +211,7 @@ pub struct State {
     pub viewer3d: Box<viewer3d::Viewer3d>,
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
+    pub simulator: Option<Box<crate::simulator::Simulator>>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
     pub preferences: Option<Box<crate::preferences::Preferences>>,
     pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,
@@ -349,6 +354,7 @@ impl State {
             viewer3d: Box::default(),
             rule_editor: None,
             fields_table: None,
+            simulator: None,
             board_statistics: None,
             preferences: None,
             library_tables: None,
@@ -998,6 +1004,7 @@ impl State {
             | Action::ManagerCalculator => crate::project_manager::run(self, a),
             Action::DrcRuleEditor => self.open_rule_editor(),
             Action::SymbolFieldsTable => self.open_fields_table(),
+            Action::ShowSimulator => self.open_simulator(),
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
@@ -1024,7 +1031,10 @@ impl State {
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
+            Action::FootprintProperties => self.footprint_properties(),
             Action::Annotate => crate::dialogs::open(self, &crate::dialogs::sch::ANNOTATE),
+            Action::UpdateSymbols => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_SYMBOLS),
+            Action::ChangeSymbols => crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS),
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
             Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
@@ -1094,7 +1104,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.simulator.is_some() || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1118,7 +1128,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     let checked = s.take_check(tx);
-    let versioned = s.vcs_take();
+    let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, tx);
     let built = s.take_3d_build(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
@@ -1218,6 +1228,7 @@ fn right(s: &State, room: f32) -> El {
     if s.ui.view == View::Board3d {
         return column;
     }
+    column = column.w(inspector::WIDTH);
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
             inspector::view(s, sel)
@@ -1277,6 +1288,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(crate::project_manager::prompt(s))
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.simulator.as_ref().map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -1379,6 +1391,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.selected = odd.into_iter().collect();
         s.run(Action::PushPadSettings);
     }),
+    ("footprint-properties", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        s.run(Action::FootprintProperties);
+    }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
     ("update-pcb", |s| {
         s.set_view(View::Board);
@@ -1390,6 +1407,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         (crate::dialogs::pcb::UPDATE_PCB.buttons[0].press)(s);
     }),
     ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
+    ("update-symbols", |s| sch_dialog_scene(s, Action::UpdateSymbols, &[], &[])),
+    ("update-symbols-match", |s| {
+        sch_dialog_scene(s, Action::UpdateSymbols, &[], &[]);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("scope", "reference");
+            form.fill("reference", "R*");
+        }
+        palette::form::check(s);
+    }),
+    ("change-symbols", |s| sch_dialog_scene(s, Action::ChangeSymbols, &[("reference", "R*"), ("new_lib_id", "Device:R_Small")], &[])),
     ("annotate-messages", |s| {
         sch_dialog_scene(s, Action::Annotate, &[], &[]);
         palette::form::apply(s);
@@ -1865,11 +1892,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-libraries", crate::library_tables::scenes::symbols),
     ("symbol-libraries-project", crate::library_tables::scenes::project),
     ("symbol-libraries-error", crate::library_tables::scenes::error),
+    ("symbol-libraries-bad-row", crate::library_tables::scenes::bad_row),
+    ("symbol-libraries-filter", crate::library_tables::scenes::filter),
     ("footprint-libraries", crate::library_tables::scenes::footprints),
     ("configure-paths", crate::configure_paths::scenes::open),
     ("configure-paths-error", crate::configure_paths::scenes::error),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),
+    ("simulator", crate::simulator::scenes::open),
+    ("simulator-run", crate::simulator::scenes::run),
+    ("simulator-tran", crate::simulator::scenes::tran),
+    ("simulator-ac", crate::simulator::scenes::ac),
+    ("simulator-failed", crate::simulator::scenes::failed),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),
@@ -1922,6 +1956,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("vcs-amend", crate::vcs::scenes::amend),
     ("vcs-branches", crate::vcs::scenes::branches),
     ("vcs-remote", crate::vcs::scenes::remote),
+    ("vcs-remote-https", crate::vcs::scenes::remote_https),
+    ("vcs-remote-https-user-missing", crate::vcs::scenes::remote_https_user_missing),
+    ("vcs-remote-ssh", crate::vcs::scenes::remote_ssh),
+    ("vcs-remote-ssh-missing-key", crate::vcs::scenes::remote_ssh_missing_key),
+    ("vcs-remote-ssh-encrypted", crate::vcs::scenes::remote_ssh_encrypted_key),
+    ("vcs-remote-local", crate::vcs::scenes::remote_local),
+    ("vcs-prefs", crate::vcs::scenes::preferences),
+    ("vcs-prefs-own-author", crate::vcs::scenes::preferences_own_author),
+    ("vcs-prefs-bad-interval", crate::vcs::scenes::preferences_bad_interval),
+    ("vcs-tracking-off", crate::vcs::scenes::tracking_off),
+    ("vcs-integration-off", crate::vcs::scenes::integration_off),
     ("vcs-none", crate::vcs::scenes::none),
     ("vcs-error", crate::vcs::scenes::error),
     ("vcs-dirty", crate::vcs::scenes::dirty),

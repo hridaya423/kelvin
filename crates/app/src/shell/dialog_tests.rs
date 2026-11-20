@@ -559,8 +559,15 @@ fn a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_lts
 #[test]
 fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
     let Some(mut s) = schematic() else { return };
+    let mut saved = kelvin_engine::settings::bom_settings::BomPreset::attributes();
+    saved.name = "Attributes only".into();
+    s.engine_call(kelvin_engine::core::Call { command: "bom_presets.set".into(), args: json!({ "bom_presets": [kelvin_engine::settings::params::ParamValue::to_json(&saved)] }) });
     s.generate_bom();
     assert_eq!(s.palette.form.as_ref().expect("Tools > Generate BOM opens its form").name, "sch.bom");
+    choose(&mut s, "bom_preset_name", "Attributes only");
+    assert_eq!(s.palette.form.as_ref().unwrap().values()["bom_preset_name"], "Attributes only", "the project's own preset is a choice");
+    choose(&mut s, "bom_preset_name", "Grouped By Value");
+    choose(&mut s, "bom_format_preset_name", "Semicolons");
     let directory = std::env::temp_dir().join(format!("kelvin-bom-form-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
@@ -572,6 +579,7 @@ fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
     let text = std::fs::read_to_string(&file).unwrap();
     let first = text.lines().next().unwrap_or_default();
     assert!(first.starts_with("\"Reference\",\"Value\"") || first.contains("Reference"), "the header names the fields of the preset: {first}");
+    assert!(first.contains(';') && !first.contains(','), "the Semicolons format separates the fields: {first}");
     assert!(text.lines().count() > 3, "the BOM lists the groups of the design");
     let _ = std::fs::remove_dir_all(&directory);
 }

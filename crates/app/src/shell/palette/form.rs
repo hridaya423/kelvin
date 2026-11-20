@@ -347,6 +347,9 @@ impl Form {
                     let layer = if slot == 31 { copper.last() } else if slot + 1 < copper.len() { copper.get(slot) } else { None }?;
                     Some(Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) })
                 });
+                if let Some(row) = control.row {
+                    field.source = s.doc.layers.get(row).map(|layer| Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) });
+                }
                 match control.picker {
                     Picker::None => {}
                     Picker::Layer(any) => {
@@ -383,6 +386,18 @@ impl Form {
                         field.pick_empty = any;
                         let classes: std::collections::BTreeSet<_> = s.doc.nets.iter().map(|net| net.class.clone()).collect();
                         field.picks = classes.into_iter().map(|class| Pick { label: class.clone(), value: class, color: None }).collect();
+                    }
+                    Picker::Sheets(none) => {
+                        field.pick_empty = none;
+                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
+                        let names: std::collections::BTreeSet<_> = board.into_iter().flat_map(|board| board.footprints.iter().map(|footprint| footprint.sheetname.clone())).filter(|name| !name.is_empty()).collect();
+                        field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
+                    }
+                    Picker::Groups(none) => {
+                        field.pick_empty = none;
+                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
+                        let names: std::collections::BTreeSet<_> = board.into_iter().flat_map(|board| board.groups.iter().map(|group| group.name.clone())).filter(|name| !name.is_empty()).collect();
+                        field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
                     }
                     Picker::Font(none) => {
                         field.pick_empty = none;

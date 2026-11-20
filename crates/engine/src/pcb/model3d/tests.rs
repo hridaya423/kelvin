@@ -170,6 +170,6 @@ fn backdrilled_vias_give_polygons_cutouts_and_per_layer_holes_over_their_layer_r
     assert_eq!(layers.tertiary_drill_polys.outline_count(), 11);
     assert_eq!(layers.backdrill_cutouts.len(), 2);
     assert_eq!(layers.tertiary_drill_cutouts.len(), 2);
-    let per_layer: Vec<(i32, usize)> = layers.layer_hole_od_polys.iter().map(|(layer, polys)| (layer.0, polys.outline_count())).collect();
+    let per_layer: Vec<(i32, i32)> = layers.layer_hole_od_polys.iter().map(|(layer, polys)| (layer.0, polys.outline_count())).collect();
     assert_eq!(per_layer, [(0, 2), (2, 2), (4, 2), (6, 2), (8, 3), (10, 1), (12, 1), (14, 2), (16, 2), (18, 2)]);
 }

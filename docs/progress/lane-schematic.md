@@ -116,6 +116,13 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 22:45, simulator cursors in the workbook (scope sim, app, engine), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Gate on this head (merge of `dev` was already contained), debug profile, `TMP` on drive C, builds started with at least 21 GB free (62 GB): comments 0 forbidden in 0 files, `cargo te` 1,695 passed 0 failed 3 ignored, `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.
+1. Each analysis tab keeps its two cursors when the tab is parked and restored. Save workbook writes them as `cursor1` and `cursor2` of every trace of the tab (`sim.workbook_text` takes `cursors`); Open workbook reads them back (`sim.workbook` returns `saved_cursors`). Tests: `the_workbook_text_of_tabs_loads_back_as_the_same_tabs_and_traces` (extended), `analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back` (extended).
+2. Order of 22:15 (build setup): the command without a prefix was my hand-typed `cargo xtask comments 2>&1 | tail -1`; line under `## For the orchestrator`. All cargo commands carry the four variables from now on.
+Next: Rescue and Remap symbols, the equivalence files dialog, second-click label placement of sch-edit.
+
 ### 2026-11-20 22:30, footprint equivalence files command (scope footprint-assignment), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev` (already contained). Gate on this head, debug profile, `TMP` on drive C, builds started with at least 21 GB free (64 GB): comments 0 forbidden in 0 files, `cargo te` 1,695 passed 0 failed 3 ignored, `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.

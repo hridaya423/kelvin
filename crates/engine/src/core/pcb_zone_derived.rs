@@ -57,14 +57,14 @@ fn source_zone(commit: &Commit, args: &Args) -> Result<Zone, CommandError> {
         .ok_or_else(|| CommandError::argument("zone", format!("{id} is not a zone of the board")))
 }
 
-fn contour(chain: &ShapeLineChain) -> LineChain {
+pub(super) fn contour(chain: &ShapeLineChain) -> LineChain {
     let points = chain.cpoints().to_vec();
     let mut line = LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points, ..LineChain::default() };
     line.set_closed(true);
     line
 }
 
-fn unique_zone_name(board: &Board, base: &str) -> String {
+pub(super) fn unique_zone_name(board: &Board, base: &str) -> String {
     let in_use = |name: &str| board.zones.iter().any(|zone| zone.name == name);
     if base.is_empty() || !in_use(base) {
         return base.to_string();

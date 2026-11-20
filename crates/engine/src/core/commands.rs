@@ -395,6 +395,11 @@ pub static COMMANDS: &[CommandDef] = &[
     super::setup::BUS_ALIASES_SET,
     super::setup::BOM_PRESETS,
     super::pcb_zone_manager::AUTO_ASSIGN_PRIORITIES,
+    super::pcb_zone_tools::MERGE,
+    super::pcb_zone_tools::DUPLICATE,
+    super::pcb_zone_tools::MOVE_PRIORITY,
+    super::pcb_zone_tools::UNFILL,
+    super::pcb_zone_tools::FILL_SELECTED,
     super::pcb_specctra::IMPORT_SPECCTRA_SESSION,
     super::pcb_swap_nets::SWAP_PAD_NETS,
     super::pcb_swap_nets::SWAP_GATE_NETS,
@@ -627,9 +632,12 @@ pub(super) fn merge_filled(commit: &mut Commit, filled: &crate::pcb::board::Boar
             changes.push((new.uuid, BoardItem::Zone(new.clone())));
         }
     }
-    let stale_teardrops: Vec<Kiid> = board.zones.iter().filter(|zone| zone.is_teardrop_area()).map(|zone| zone.uuid).collect();
+    let old_teardrops: Vec<_> = board.zones.iter().filter(|zone| zone.is_teardrop_area()).collect();
+    let rebuilt_teardrops: Vec<_> = filled.zones.iter().filter(|zone| zone.is_teardrop_area()).collect();
+    let teardrops_changed = old_teardrops != rebuilt_teardrops;
+    let stale_teardrops: Vec<Kiid> = if teardrops_changed { old_teardrops.iter().map(|zone| zone.uuid).collect() } else { Vec::new() };
     let new_teardrops: Vec<BoardItem> =
-        filled.zones.iter().filter(|zone| zone.is_teardrop_area()).map(|zone| BoardItem::Zone(zone.clone())).collect();
+        if teardrops_changed { rebuilt_teardrops.iter().map(|zone| BoardItem::Zone((*zone).clone())).collect() } else { Vec::new() };
     for (old, new) in board.tracks.iter().zip(&filled.tracks) {
         if let (BoardTrack::Via(_), BoardTrack::Via(via)) = (old, new)
             && old != new

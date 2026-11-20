@@ -220,6 +220,7 @@ pub struct State {
     pub statistics_options: crate::board_statistics::Options,
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
+    pub last_added: Vec<kelvin_engine::kiid::Kiid>,
     pub vcs: crate::vcs::Vcs,
 }
 
@@ -364,6 +365,7 @@ impl State {
             statistics_options: crate::board_statistics::Options::default(),
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
+            last_added: Vec::new(),
             vcs: crate::vcs::Vcs::default(),
         }
     }
@@ -700,6 +702,7 @@ impl State {
     }
 
     pub(crate) fn engine_apply(&mut self, call: Call) -> Result<Option<(String, usize)>, String> {
+        self.last_added.clear();
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
         match engine.apply_batch(&[call]) {
             Ok(applied) if applied.diff.is_empty() => {
@@ -708,6 +711,7 @@ impl State {
             }
             Ok(applied) => {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();
+                self.last_added = applied.diff.added.iter().filter_map(|change| kelvin_engine::kiid::Kiid::parse(&change.id)).collect();
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 let board = self.touches_board(&applied.diff);
                 self.refresh(board);

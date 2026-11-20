@@ -548,6 +548,8 @@ fn finish_outline(s: &mut State) {
     commit(s, args);
     if matches!(kind, Kind::ZoneCutout | Kind::ZoneSimilar) {
         s.tools.active = None;
+        let added = std::mem::take(&mut s.last_added).into_iter().collect();
+        s.set_selection(added);
     }
 }
 

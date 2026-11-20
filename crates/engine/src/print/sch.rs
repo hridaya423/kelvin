@@ -2,7 +2,8 @@
 
 use super::{fit_scale, PaperSize};
 use crate::geom::V2;
-use crate::sch::format::mils_to_iu;
+use crate::drawing_sheet::page_info::{PageInfo, PageSizeType};
+use crate::sch::format::{mils_to_iu, IU_PER_MILS};
 use crate::sch::hierarchy::{sort_by_page_numbers, Schematic};
 use crate::settings::app_settings_params::AppSettingsParams;
 
@@ -58,8 +59,10 @@ pub fn sch_print_plan(schematic: &Schematic, settings: &SchPrintSettings, paper:
         .iter()
         .enumerate()
         .map(|(index, sheet)| {
-            let page = &schematic.screens[sheet.screen].screen.page;
-            let sheet_iu = (mils_to_iu(page.width_mils), mils_to_iu(page.height_mils));
+            let screen_page = &schematic.screens[sheet.screen].screen.page;
+            let kind = PageSizeType::from_name(screen_page.kind.name()).unwrap_or(PageSizeType::A4);
+            let page = PageInfo::new(kind, screen_page.portrait, (screen_page.width_mils, screen_page.height_mils));
+            let sheet_iu = ((page.width_mils * IU_PER_MILS) as i32, (page.height_mils * IU_PER_MILS) as i32);
             let scale = fit_scale((f64::from(paper_iu.0), f64::from(paper_iu.1)), (i64::from(sheet_iu.0), i64::from(sheet_iu.1))).unwrap_or(1.0);
             SchPage {
                 number: index + 1,

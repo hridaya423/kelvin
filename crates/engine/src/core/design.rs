@@ -750,6 +750,23 @@ impl Design {
         schematic.screens.len() - 1
     }
 
+    pub fn screen_settings(&self, index: usize) -> ScreenSettings {
+        let screen = &self.schematic().screens[index].screen;
+        ScreenSettings { page: screen.page.clone(), title_block: screen.title_block.clone(), root_page: screen.root_page.clone() }
+    }
+
+    pub(super) fn swap_screen_settings(&mut self, index: usize, settings: ScreenSettings) -> ScreenSettings {
+        let schematic = self.schematic.as_mut().expect("a screen belongs to a loaded schematic");
+        let screen = &mut schematic.screens[index].screen;
+        let old = ScreenSettings {
+            page: std::mem::replace(&mut screen.page, settings.page),
+            title_block: std::mem::replace(&mut screen.title_block, settings.title_block),
+            root_page: std::mem::replace(&mut screen.root_page, settings.root_page),
+        };
+        schematic.refresh_hierarchy();
+        old
+    }
+
     pub(super) fn swap_screen_file(&mut self, index: usize, file: PathBuf) -> PathBuf {
         let schematic = self.schematic.as_mut().expect("a screen belongs to a loaded schematic");
         std::mem::replace(&mut schematic.screens[index].file, file)
@@ -870,6 +887,13 @@ impl Design {
         }
         schematic.refresh_hierarchy();
     }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScreenSettings {
+    pub page: crate::sch::screen::PageInfo,
+    pub title_block: crate::sch::screen::TitleBlock,
+    pub root_page: Option<String>,
 }
 
 const FOOTPRINT_SLOT: Slot = Slot { list: List::Footprints, index: 0 };

@@ -7,7 +7,7 @@ use crate::pcb::footprint_bbox::{compute_bounding_box, BoardVisibility};
 use crate::pcb::layer::{Lset, PcbLayerId, EDGE_CUTS};
 use crate::pcb::units::{mm_to_iu, mils_to_iu};
 use crate::settings::app_settings_params::AppSettingsParams;
-use crate::settings::layer_ids::*;
+use crate::settings::layer_ids::{LAYER_ANCHOR, LAYER_DRAWINGSHEET, LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_SHAPES, LAYER_DRC_WARNING, LAYER_FILLED_SHAPES, LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR, LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_FP_VALUES, LAYER_GRID, LAYER_NON_PLATEDHOLES, LAYER_PAD_HOLEWALLS, LAYER_PAD_PLATEDHOLES, LAYER_PADS, LAYER_TRACKS, LAYER_VIA_BLIND, LAYER_VIA_BURIED, LAYER_VIA_HOLES, LAYER_VIA_HOLEWALLS, LAYER_VIA_MICROVIA, LAYER_VIA_THROUGH, LAYER_VIAS, LAYER_ZONES};
 
 pub const MULTIPLE_LAYERS: &str = "Multiple Layers";
 

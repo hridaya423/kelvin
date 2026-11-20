@@ -5,7 +5,7 @@ use crate::pcb::board::Board;
 use crate::pcb::footprint_bbox::BoardVisibility;
 use crate::pcb::layer::{Lset, B_CU, EDGE_CUTS, F_CU, F_SILKS};
 use crate::settings::app_settings_params::AppSettingsParams;
-use crate::settings::layer_ids::*;
+use crate::settings::layer_ids::{LAYER_DRAWINGSHEET, LAYER_DRC_EXCLUSION, LAYER_PADS, LAYER_TRACKS, LAYER_VIA_THROUGH, LAYER_VIAS};
 
 const LETTER: PaperSize = PaperSize { width_inches: 11.0, height_inches: 8.5 };
 
@@ -192,7 +192,7 @@ fn item_checkboxes_make_the_page_follow_the_board_visibility() {
 fn the_visible_items_of_the_project_override_the_defaults() {
     let defaults = BoardVisibility::default();
     assert!(defaults.is_element_visible(LAYER_TRACKS) && !defaults.is_element_visible(LAYER_DRC_EXCLUSION));
-    let mut local = crate::project::local_settings::LocalSettings::default();
+    let mut local = crate::project::local_settings::LocalSettings::new_default("t.kicad_prl");
     local.set("board.visible_items", serde_json::json!(["vias", "drc_exclusions"]));
     let visibility = BoardVisibility::from_local_settings(&local);
     assert!(!visibility.is_element_visible(LAYER_TRACKS));

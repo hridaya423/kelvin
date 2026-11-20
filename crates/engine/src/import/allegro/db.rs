@@ -81,6 +81,13 @@ fn read_objects(stream: &mut FileStream, board: &mut RawBoard, x27_end: usize) -
             }
             break;
         }
+        if let Ok(path) = std::env::var("KELVIN_ALG_TRACE") {
+            use std::io::Write;
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let kind = match &parsed { Parsed::Block(block) => block.block_type, _ => 0xFF };
+                let _ = writeln!(file, "{:02x} {:x} {:x}", kind, offset, stream.position());
+            }
+        }
         match parsed {
             Parsed::Unknown => {
                 return Err(format!(

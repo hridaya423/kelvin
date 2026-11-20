@@ -548,7 +548,7 @@ impl BlockParser<'_, '_> {
                 s.skip(3)?;
                 let key = s.read_u32()?;
                 let next = s.read_u32()?;
-                s.skip_u32(7)?;
+                s.skip_u32(6)?;
                 self.skip_if(V172, 1)?;
                 self.block(block_type, offset, key, next, Data::Other)
             }

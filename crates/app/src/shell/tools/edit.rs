@@ -121,7 +121,9 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let movement = cursor - m.origin;
     let by = movement - m.shown;
     m.shown = movement;
-    if by != V2::ZERO {
+    if by != V2::ZERO && m.keep_connections {
+        preview_drag(s);
+    } else if by != V2::ZERO {
         let handles = m.handles.clone();
         let index = editor(s).canvas();
         let scene = &mut s.canvases[index].scene;
@@ -158,7 +160,24 @@ pub fn cancel(s: &mut State) {
     }
 }
 
+fn offset(s: &State, m: &Move) -> (i64, i64) {
+    let moved = editor(s).mirror(s, m.shown);
+    let nm = editor(s).nm_per_iu();
+    ((f64::from(moved.x) * nm).round() as i64, (f64::from(moved.y) * nm).round() as i64)
+}
+
+fn preview_drag(s: &mut State) {
+    let Some(Active::Move(m)) = &s.tools.active else { return };
+    let (dx, dy) = offset(s, m);
+    let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
+    super::sheet_draw::show_preview(s, Call { command: "item.drag".into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) });
+}
+
 fn restore(s: &mut State, m: &Move) {
+    if m.keep_connections {
+        s.rebuild_sheet();
+        return;
+    }
     let index = editor(s).canvas();
     let scene = &mut s.canvases[index].scene;
     for &h in &m.handles {
@@ -168,11 +187,11 @@ fn restore(s: &mut State, m: &Move) {
 
 pub(super) fn commit(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
-    restore(s, &m);
-    let nm = editor(s).nm_per_iu();
+    if !m.keep_connections {
+        restore(s, &m);
+    }
     if m.shown != V2::ZERO {
-        let moved = editor(s).mirror(s, m.shown);
-        let (dx, dy) = ((f64::from(moved.x) * nm).round() as i64, (f64::from(moved.y) * nm).round() as i64);
+        let (dx, dy) = offset(s, &m);
         if s.ui.view == View::Symbol {
             s.symbol_edit_parts("lib_item.move", &m.ids, json!({ "dx": dx, "dy": dy }));
         } else {

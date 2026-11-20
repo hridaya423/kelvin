@@ -762,6 +762,10 @@ pub fn put_cursor(s: &mut State, at: V2) {
 fn ghost(s: &mut State) {
     let Some(cursor) = draw(s).and_then(|d| d.cursor).map(|(at, _)| at) else { return };
     let Some(call) = place_call(s, cursor) else { return };
+    show_preview(s, call);
+}
+
+pub(super) fn show_preview(s: &mut State, call: Call) {
     let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
     let (Some(engine), Some(sheets)) = (s.engine.as_mut(), s.sheets.as_ref()) else { return };
     let built = engine.preview_batch_with(&[call], |design, diff| {
@@ -1272,8 +1276,15 @@ mod tests {
         let (before, wires_before) = (symbol.position, wires(&s));
         s.set_selection([symbol.uuid].into_iter().collect());
         s.ui.pointer = Some([100.0, 100.0]);
+        let primitives = s.canvases[SHEET].scene.primitive_count();
         s.run(Action::DragKeep);
         assert!(matches!(&s.tools.active, Some(Active::Move(_))));
+        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        assert_eq!(wires(&s), wires_before, "the preview does not change the design");
+        crate::shell::tools::edit::cancel(&mut s);
+        assert_eq!(s.canvases[SHEET].scene.primitive_count(), primitives, "cancel puts the scene back");
+        s.run(Action::DragKeep);
         crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
         crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
         crate::shell::tools::edit::commit(&mut s);

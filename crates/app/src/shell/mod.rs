@@ -821,6 +821,8 @@ impl State {
             Action::ClearHighlight => self.set_net(None),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ToggleDesignBlocks => design_blocks::toggle(self),
+            Action::SymbolPreviousUnit => self.step_symbol_unit(-1),
+            Action::SymbolNextUnit => self.step_symbol_unit(1),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),

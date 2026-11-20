@@ -30,6 +30,10 @@ fn a_symbol_opens_with_its_units_and_steps_through_them_in_a_ring() {
     s.step_symbol_unit(-1);
     s.step_symbol_unit(-1);
     assert_eq!(s.symbol_editor.unit, 3);
+    s.run(crate::shell::keymap::Action::SymbolNextUnit);
+    assert_eq!(s.symbol_editor.unit, 1);
+    s.run(crate::shell::keymap::Action::SymbolPreviousUnit);
+    assert_eq!(s.symbol_editor.unit, 3);
     s.step_symbol_body_style(1);
     assert_eq!(s.symbol_editor.body_style, 1);
     assert!(s.symbol_editor.extent.is_some());

@@ -1,0 +1,362 @@
+// Port of KiCad 10.0.8 common/widgets/panel_design_block_chooser.cpp over the engine's design block queries: the
+// library tree with its search and the actions of the design block panel.
+
+use rune::{Color, Cursor, El, ScrollSpec, TextEdit, col, edit_access, row, spacer, text, text_input};
+use serde_json::{Value, json};
+
+use super::chrome::{face, group_label, icon_button, surface};
+use super::keymap::Action;
+use super::palette;
+use super::{State, icons, tools};
+use crate::theme::{motion, radius, space, text as ty};
+
+pub const WIDTH: f32 = super::hierarchy::WIDTH;
+const VISIBLE_ROWS: f32 = 9.0;
+const WIDE_W: f32 = WIDTH - 2.0 * 8.0;
+const BUTTON_W: f32 = (WIDE_W - 4.0) / 2.0;
+
+pub struct Panel {
+    pub filter: TextEdit,
+    pub libraries: Vec<String>,
+    pub blocks: Vec<Block>,
+    pub selected: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    pub id: String,
+    pub library: String,
+    pub name: String,
+    pub description: String,
+    pub keywords: String,
+    pub has_schematic: bool,
+    pub has_board: bool,
+}
+
+impl Panel {
+    fn shown(&self) -> impl Iterator<Item = &Block> {
+        let wanted = self.filter.text.trim().to_lowercase();
+        self.blocks.iter().filter(move |block| [&block.name, &block.library, &block.description, &block.keywords].iter().any(|field| field.to_lowercase().contains(&wanted)))
+    }
+
+    pub fn block(&self) -> Option<&Block> {
+        self.selected.as_ref().and_then(|id| self.blocks.iter().find(|block| &block.id == id))
+    }
+}
+
+pub fn toggle(s: &mut State) {
+    if s.design_blocks.take().is_some() {
+        return;
+    }
+    if s.engine.is_none() {
+        return;
+    }
+    s.design_blocks = Some(Box::new(Panel { filter: TextEdit::new(""), libraries: Vec::new(), blocks: Vec::new(), selected: None }));
+    reload(s);
+}
+
+pub fn reload(s: &mut State) {
+    let Some(engine) = s.engine.as_ref() else { return };
+    let libraries = engine.query("design_block.libraries", &json!({})).ok();
+    let list = engine.query("design_block.list", &json!({})).ok();
+    let Some(panel) = s.design_blocks.as_mut() else { return };
+    let text = |entry: &Value, key: &str| entry[key].as_str().unwrap_or_default().to_owned();
+    panel.libraries = libraries.iter().flat_map(|reply| reply["libraries"].as_array().into_iter().flatten()).map(|entry| text(entry, "nickname")).collect();
+    panel.blocks = list
+        .iter()
+        .flat_map(|reply| reply["blocks"].as_array().into_iter().flatten())
+        .map(|entry| Block {
+            id: text(entry, "id"),
+            library: text(entry, "library"),
+            name: text(entry, "name"),
+            description: text(entry, "description"),
+            keywords: text(entry, "keywords"),
+            has_schematic: entry["has_schematic"] == true,
+            has_board: entry["has_board"] == true,
+        })
+        .collect();
+    if panel.block().is_none() {
+        panel.selected = None;
+    }
+}
+
+fn select(s: &mut State, id: &str) {
+    if let Some(panel) = s.design_blocks.as_mut() {
+        panel.selected = Some(id.to_owned());
+    }
+}
+
+fn open_command(s: &mut State, command: &str, presets: &[(&str, String)]) {
+    palette::open_form(s, command);
+    let Some(form) = s.palette.form.as_mut() else { return };
+    for (name, value) in presets {
+        form.fill(name, value);
+    }
+    s.ui.palette_open = true;
+    palette::form::check(s);
+}
+
+fn current_sheet(s: &State) -> Option<String> {
+    s.sheets.as_ref().and_then(|sheets| sheets.entries.get(sheets.current)).map(|entry| entry.path.clone())
+}
+
+fn library_for_save(s: &State) -> Option<String> {
+    let panel = s.design_blocks.as_ref()?;
+    panel.block().map(|block| block.library.clone()).or_else(|| panel.libraries.first().cloned())
+}
+
+fn place(s: &mut State, sheet: bool) {
+    let Some(id) = s.design_blocks.as_ref().and_then(|panel| panel.block()).map(|block| block.id.clone()) else { return };
+    tools::selection_tool(s);
+    tools::start_block(s, id, sheet);
+}
+
+fn save(s: &mut State, command: &str) {
+    let Some(library) = library_for_save(s) else {
+        s.toast("No design block library", "Create a design block library first.", false);
+        return;
+    };
+    let mut presets = vec![("library", library)];
+    if command == "design_block.save_sheet" {
+        presets.extend(current_sheet(s).map(|sheet| ("sheet", sheet)));
+    }
+    open_command(s, command, &presets);
+}
+
+fn update(s: &mut State, command: &str) {
+    let Some(id) = s.design_blocks.as_ref().and_then(|panel| panel.block()).map(|block| block.id.clone()) else { return };
+    let mut presets = vec![("block", id)];
+    if command == "design_block.update_from_sheet" {
+        presets.extend(current_sheet(s).map(|sheet| ("sheet", sheet)));
+    }
+    open_command(s, command, &presets);
+}
+
+fn act_on_block(s: &mut State, command: &str) {
+    let Some(id) = s.design_blocks.as_ref().and_then(|panel| panel.block()).map(|block| block.id.clone()) else { return };
+    open_command(s, command, &[("block", id)]);
+}
+
+fn block_row(s: &State, block: &Block) -> El {
+    let c = &s.theme.c;
+    let lit = s.design_blocks.as_ref().is_some_and(|panel| panel.selected.as_deref() == Some(block.id.as_str()));
+    let id = block.id.clone();
+    row().key(format!("design-block-{}", block.id))
+        .h(space::ROW_H)
+        .pl(16.0)
+        .pr(space::ROW_PAD)
+        .gap(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if lit { c.accent_wash } else { Color::TRANSPARENT })
+        .motion(motion::FAST)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(format!("Design block {}", block.name))
+        .on_press(move |s: &mut State| select(s, &id))
+        .child(text(block.name.clone()).font(if lit { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate().min_w(0.0).grow(1.0))
+}
+
+fn tree(s: &State, panel: &Panel) -> El {
+    let c = &s.theme.c;
+    let shown: Vec<&Block> = panel.shown().collect();
+    let filtering = !panel.filter.text.trim().is_empty();
+    let mut list = col().key("design-blocks-list").px(4.0).pb(4.0);
+    for library in &panel.libraries {
+        let mine: Vec<&&Block> = shown.iter().filter(|block| &block.library == library).collect();
+        if filtering && mine.is_empty() {
+            continue;
+        }
+        list = list.child(group_label(c, &format!("{library} \u{b7} {}", mine.len()))).children(mine.into_iter().map(|block| block_row(s, block)));
+    }
+    let note = match (panel.libraries.is_empty(), shown.is_empty(), filtering) {
+        (true, _, _) => Some("No design block library is set up. New library creates one.".to_owned()),
+        (false, true, true) => Some(format!("No design block matches \u{201c}{}\u{201d}.", panel.filter.text.trim())),
+        (false, true, false) => Some("The libraries hold no design block. Save a sheet or a selection as one.".to_owned()),
+        _ => None,
+    };
+    list = list.children(note.map(|note| col().px(12.0).py(8.0).child(text(note).font(ty::LABEL).color(c.ink_muted).wrap())));
+    list.max_h(space::ROW_H * VISIBLE_ROWS + 40.0).scroll(ScrollSpec { stick_bottom: false })
+}
+
+fn detail(s: &State, panel: &Panel) -> Option<El> {
+    let c = &s.theme.c;
+    let block = panel.block()?;
+    let kinds = match (block.has_schematic, block.has_board) {
+        (true, true) => "Schematic and layout",
+        (true, false) => "Schematic",
+        (false, true) => "Layout",
+        (false, false) => "Empty",
+    };
+    let line = |value: &str| text(value.to_owned()).font(ty::LABEL).color(c.ink_muted).wrap();
+    Some(
+        col()
+            .key("design-block-detail")
+            .px(12.0)
+            .py(8.0)
+            .gap(2.0)
+            .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
+            .child(text(block.id.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap())
+            .children((!block.description.is_empty()).then(|| line(&block.description)))
+            .children((!block.keywords.is_empty()).then(|| line(&format!("Keywords: {}", block.keywords))))
+            .child(line(kinds)),
+    )
+}
+
+fn button(s: &State, key: &str, label: &str, enabled: bool, press: impl Fn(&mut State) + 'static) -> El {
+    sized_button(s, key, label, enabled, BUTTON_W, press)
+}
+
+fn sized_button(s: &State, key: &str, label: &str, enabled: bool, width: f32, press: impl Fn(&mut State) + 'static) -> El {
+    let c = &s.theme.c;
+    let button = row()
+        .key(format!("design-blocks-{key}"))
+        .w(width)
+        .h(space::ROW_H + 4.0)
+        .px(8.0)
+        .items_center()
+        .justify_center()
+        .radius(radius::ROW)
+        .fill(c.well)
+        .role("button")
+        .label(label.to_owned())
+        .child(text(label.to_owned()).font(ty::LABEL).color(if enabled { c.ink } else { c.ink_muted }).truncate());
+    if enabled {
+        button.cursor(Cursor::Pointer).hover(c.hover).motion(motion::FAST).on_press(move |s: &mut State| press(s))
+    } else {
+        button.opacity(0.5)
+    }
+}
+
+fn actions(s: &State, panel: &Panel) -> El {
+    let chosen = panel.block().is_some();
+    let placeable = panel.block().is_some_and(|block| block.has_schematic);
+    let pair = |left: El, right: El| row().gap(4.0).child(left).child(right);
+    col()
+        .key("design-block-actions")
+        .padding(8.0)
+        .gap(4.0)
+        .border_sides([0.5, 0.0, 0.0, 0.0], s.theme.c.rule)
+        .child(pair(
+            button(s, "place", "Place", placeable, |s| place(s, false)),
+            button(s, "place-sheet", "Place as sheet", placeable, |s| place(s, true)),
+        ))
+        .child(pair(
+            button(s, "save-sheet", "Save sheet", true, |s| save(s, "design_block.save_sheet")),
+            button(s, "save-selection", "Save selection", !s.shown_selection().is_empty(), |s| save(s, "design_block.save_selection")),
+        ))
+        .child(sized_button(s, "update-sheet", "Update from current sheet", chosen, WIDE_W, |s| update(s, "design_block.update_from_sheet")))
+        .child(sized_button(s, "update-selection", "Update from selection", chosen && !s.shown_selection().is_empty(), WIDE_W, |s| update(s, "design_block.update_from_selection")))
+        .child(pair(
+            button(s, "properties", "Properties", chosen, |s| act_on_block(s, "design_block.set_properties")),
+            button(s, "delete", "Delete", chosen, |s| act_on_block(s, "design_block.delete")),
+        ))
+        .child(sized_button(s, "new-library", "New library", true, WIDE_W, |s| open_command(s, "design_block.create_library", &[])))
+}
+
+pub fn view(s: &State) -> Option<El> {
+    let panel = s.design_blocks.as_ref()?;
+    let c = &s.theme.c;
+    let header = row()
+        .h(space::CONTROL)
+        .pl(12.0)
+        .pr(4.0)
+        .gap(2.0)
+        .items_center()
+        .child(text("Design Blocks").font(ty::LABEL_STRONG).color(c.ink))
+        .child(text(panel.blocks.len().to_string()).font(ty::FIGURE).color(c.ink_muted).ml(6.0))
+        .child(spacer())
+        .child(
+            icon_button(c, "design-blocks-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+                .help("Hide Design Blocks")
+                .on_press(|s: &mut State| s.run(Action::ToggleDesignBlocks)),
+        );
+    let filter = text_input(&panel.filter, ty::LABEL)
+        .key("design-blocks-filter")
+        .label("Filter design blocks")
+        .single_line()
+        .min_w(0.0)
+        .placeholder("Search design blocks", c.ink_muted)
+        .caret(c.accent, c.accent_wash)
+        .on_edit(edit_access(|s: &mut State| &mut s.design_blocks.as_mut().expect("the panel is open while its input shows").filter));
+    Some(
+        surface(c)
+            .key("design-blocks")
+            .w(WIDTH)
+            .clip_rounded(radius::PANEL)
+            .child(face(col(), "design-blocks-face").child(header).child(col().px(8.0).pb(4.0).child(row().h(space::CONTROL - 8.0).px(8.0).items_center().radius(radius::ROW).fill(c.well).child(filter.grow(1.0)))).child(tree(s, panel)).children(detail(s, panel)).child(actions(s, panel))),
+    )
+}
+
+pub fn scene(s: &mut State) {
+    super::chooser::make_blocks(s);
+    toggle(s);
+    let first = s.design_blocks.as_ref().and_then(|panel| panel.blocks.first()).map(|block| block.id.clone());
+    if let Some(id) = first {
+        select(s, &id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kelvin_engine::core::Call;
+    use serde_json::json;
+
+    use super::{Panel, place, select};
+    use crate::shell::keymap::Action;
+    use crate::shell::palette::form;
+    use crate::shell::{State, View, tools};
+
+    fn project(name: &str) -> (std::path::PathBuf, State) {
+        let dir = std::env::temp_dir().join(format!("kelvin-design-blocks-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
+        std::fs::write(
+            dir.join("p.kicad_sch"),
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("p.kicad_pcb"), kelvin_engine::pcb::write_board(&kelvin_engine::pcb::board::Board::default())).unwrap();
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        (dir, s)
+    }
+
+    fn call(s: &mut State, command: &str, args: serde_json::Value) {
+        s.engine_call(Call { command: command.into(), args });
+    }
+
+    fn names(panel: &Panel) -> Vec<String> {
+        panel.shown().map(|block| block.name.clone()).collect()
+    }
+
+    #[test]
+    fn the_panel_lists_the_blocks_searches_places_and_deletes() {
+        let (dir, mut s) = project("the_panel_lists");
+        call(&mut s, "design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }));
+        let root = s.engine.as_ref().unwrap().design().schematic().hierarchy[0].path.as_string();
+        call(&mut s, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": "Amp", "description": "An amplifier", "keywords": "gain" }));
+        call(&mut s, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": "Filter", "description": "A filter", "keywords": "lowpass" }));
+        s.run(Action::ToggleDesignBlocks);
+        let panel = s.design_blocks.as_ref().expect("the panel opens");
+        assert_eq!(panel.libraries, ["Blocks"]);
+        assert_eq!(names(panel), ["Amp", "Filter"]);
+        s.design_blocks.as_mut().unwrap().filter = rune::TextEdit::new("lowpass");
+        assert_eq!(names(s.design_blocks.as_ref().unwrap()), ["Filter"]);
+        s.design_blocks.as_mut().unwrap().filter = rune::TextEdit::new("");
+        select(&mut s, "Blocks:Amp");
+        place(&mut s, false);
+        assert!(s.tools.active.is_some(), "Place starts the block tool");
+        tools::selection_tool(&mut s);
+        super::act_on_block(&mut s, "design_block.delete");
+        assert_eq!(s.palette.form.as_ref().map(|form| form.name), Some("design_block.delete"));
+        form::apply(&mut s);
+        assert_eq!(names(s.design_blocks.as_ref().unwrap()), ["Filter"]);
+        assert!(s.design_blocks.as_ref().unwrap().selected.is_none());
+        s.run(Action::ToggleDesignBlocks);
+        assert!(s.design_blocks.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

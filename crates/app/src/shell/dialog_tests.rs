@@ -1205,3 +1205,34 @@ fn the_teardrops_dialog_loads_the_board_setup_targets_shows_values_for_specified
     assert!(u1.pads.iter().any(|pad| pad.teardrop.enabled && pad.teardrop.max_len == 2_500_000), "the pads of U1 hold the specified teardrop");
     assert!(board.footprints.iter().filter(|footprint| footprint.reference() != "U1").all(|footprint| footprint.pads.iter().all(|pad| pad.teardrop.max_len != 2_500_000)), "the other footprints keep their values");
 }
+
+#[test]
+fn the_pad_dialog_loads_the_pad_and_sends_back_values_that_change_nothing() {
+    use super::model::ItemAction;
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "pad", false);
+    let selection = s.doc.selection.clone().expect("the pad is described");
+    assert!(selection.groups.iter().flat_map(|g| &g.props).any(|p| p.name == "Pad Type"), "a pad has an inspector");
+    assert_eq!(selection.actions, [ItemAction::PadProperties], "the inspector offers the complete form");
+    s.item_action(ItemAction::PadProperties);
+    let sent = args(&s);
+    let before = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_pad_properties".into(), args: sent.clone() });
+    let after = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let id = sent["selection"][0].as_str().unwrap().to_owned();
+    let pad = |board: &kelvin_engine::pcb::board::Board| board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.uuid.to_string() == id).cloned().unwrap();
+    assert_eq!(pad(&before), pad(&after), "the loaded values give the same pad back: {sent:?}");
+    assert!(!s.engine.as_ref().unwrap().can_undo(), "a form that changes nothing makes no undo step");
+}
+
+#[test]
+fn the_footprint_and_zone_dialogs_send_back_the_loaded_values_without_an_undo_step() {
+    use super::model::ItemAction;
+    for (kind, action, command) in [("footprint", ItemAction::FootprintProperties, "board.set_footprint_properties"), ("zone", ItemAction::ZoneProperties, "board.edit_zone")] {
+        let Some(mut s) = board() else { return };
+        super::inspector::scene(&mut s, kind, false);
+        s.item_action(action);
+        s.engine_call(kelvin_engine::core::Call { command: command.into(), args: args(&s) });
+        assert!(!s.engine.as_ref().unwrap().can_undo(), "{command} with the loaded values makes no undo step");
+    }
+}

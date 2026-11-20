@@ -1,5 +1,6 @@
 mod board_statistics;
 mod configure_paths;
+mod footprint_assignment;
 mod library_tables;
 mod dialogs;
 mod fields_table;

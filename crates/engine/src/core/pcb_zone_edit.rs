@@ -110,7 +110,7 @@ fn edit_zone(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     for id in ids {
-        commit.modify(DocId::Board, id, |slot| {
+        commit.modify_changed(DocId::Board, id, |slot| {
             let Item::Board(BoardItem::Zone(zone)) = slot else { return };
             if let Some(layers) = layers {
                 zone.set_layer_set(layers);

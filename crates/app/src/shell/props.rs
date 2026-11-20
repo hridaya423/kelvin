@@ -104,11 +104,13 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
     });
     let zones = board.zones.iter().filter(|z| ids.contains(&z.uuid)).map(|z| (ItemRef::Zone(z), z.uuid));
     let points = board.points.iter().filter(|p| ids.contains(&p.uuid)).map(|p| (ItemRef::Point(p), p.uuid));
+    let pads = board.footprints.iter().flat_map(|f| &f.pads).filter(|p| ids.contains(&p.uuid)).map(|p| (ItemRef::Pad(p), p.uuid));
     footprints
         .chain(drawings)
         .chain(tracks)
         .chain(zones)
         .chain(points)
+        .chain(pads)
         .map(|(item, id)| Picked { item, around: Surroundings::of_board(board, Vec::new(), id), owner: Owner::default() })
         .collect()
 }
@@ -173,6 +175,7 @@ pub fn item_actions(items: &[Picked]) -> Vec<ItemAction> {
         [one] if matches!(one.item, ItemRef::SchSymbol(_)) => vec![ItemAction::UpdateFromLibrary, ItemAction::Change],
         [one] if matches!(one.item, ItemRef::Zone(zone) if !zone.is_rule_area) => vec![ItemAction::ZoneProperties],
         [one] if matches!(one.item, ItemRef::Footprint(_)) => vec![ItemAction::FootprintProperties],
+        [one] if matches!(one.item, ItemRef::Pad(_)) => vec![ItemAction::PadProperties],
         _ => Vec::new(),
     }
 }

@@ -74,6 +74,10 @@ impl Gal {
         }
     }
 
+    pub fn draw_bitmap(&mut self, min: V2, max: V2, image: std::sync::Arc<crate::scene::Image>) {
+        self.emit(Shape::Image { min, max, image });
+    }
+
     pub fn draw_line(&mut self, a: V2, b: V2) {
         let w = self.line_width;
         self.stroke_line(a, b, w);

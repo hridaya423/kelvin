@@ -30,9 +30,9 @@ pub(super) fn report_panel(form: &Form, c: &Colors) -> Option<El> {
             })
             .collect()
     };
-    let well = col().key("arg-messages").w_full().grow(1.0).min_h(DIALOG_MESSAGES_H).px(10.0).py(8.0).gap(4.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
+    let well = col().key("arg-messages").w_full().grow(1.0).min_h(DIALOG_MESSAGES_H - 48.0).px(10.0).py(8.0).gap(4.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
     let head = row().gap(6.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).children(FILTERS.iter().enumerate().map(|(index, (name, _))| filter_chip(form, index, name, c)));
-    Some(col().grow(1.0).min_h(DIALOG_MESSAGES_H + 40.0).px(12.0).pb(10.0).gap(6.0).child(head).child(well))
+    Some(col().grow(1.0).min_h(DIALOG_MESSAGES_H - 8.0).px(12.0).pb(10.0).gap(6.0).child(head).child(well))
 }
 
 const FILTERS: [(&str, &str); 5] = [("All", ""), ("Errors", "error"), ("Warnings", "warning"), ("Actions", "action"), ("Infos", "info")];

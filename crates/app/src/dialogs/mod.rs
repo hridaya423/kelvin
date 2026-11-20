@@ -125,7 +125,7 @@ pub fn remember(s: &mut State) {
     (dialog.closed)(s, &values);
 }
 
-fn session_only() -> bool {
+pub fn session_only() -> bool {
     rune::is_headless() || cfg!(test)
 }
 

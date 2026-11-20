@@ -484,6 +484,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::SymbolDraw(d)) => d.kind().action(),
         Some(Active::SheetDraw(d)) => d.kind().action(),
         Some(Active::Measure(_)) => Action::Measure,
+        Some(Active::Move(m)) if m.keeps_connections() => Action::DragKeep,
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,

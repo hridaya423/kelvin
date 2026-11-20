@@ -647,6 +647,7 @@ const ENTRIES: [&str; 4] = ["down_right", "up_right", "up_left", "down_left"];
 
 fn place_call(s: &mut State, at: V2) -> Option<Call> {
     let document = sheet_of(s).0?;
+    let annotate = s.ui.annotate_auto;
     let placing = draw(s)?.placing.as_ref()?;
     if placing.block {
         return Some(Call { command: "design_block.place".into(), args: json!({ "block": placing.lib_id, "document": document, "at": nm(at) }) });
@@ -656,7 +657,7 @@ fn place_call(s: &mut State, at: V2) -> Option<Call> {
     }
     Some(Call {
         command: "symbol.place".into(),
-        args: json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "angle": placing.angle, "mirror": placing.mirror, "annotate": true }),
+        args: json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "angle": placing.angle, "mirror": placing.mirror, "annotate": annotate }),
     })
 }
 
@@ -991,6 +992,19 @@ pub fn action(s: &mut State, a: Action) -> bool {
         }
         ghost(s);
         return true;
+    }
+    if d.kind == Kind::RuleArea && d.drawing() {
+        match a {
+            Action::SheetUndoSegment | Action::SheetDeleteLastPoint | Action::Delete | Action::Undo => {
+                d.corners.pop();
+                return true;
+            }
+            Action::SheetCloseOutline => {
+                finish_polygon(s);
+                return true;
+            }
+            _ => {}
+        }
     }
     match a {
         Action::SheetUndoSegment | Action::Delete if d.drawing() => {
@@ -1404,14 +1418,15 @@ mod tests {
         let primitives = s.canvases[SHEET].scene.primitive_count();
         s.run(Action::DragKeep);
         assert!(matches!(&s.tools.active, Some(Active::Move(_))));
+        assert_eq!(crate::shell::tools::status(&s).as_deref(), Some("Drag"));
         crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
-        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [101.0, 100.0], rune::Mods::default());
         assert_eq!(wires(&s), wires_before, "the preview does not change the design");
         crate::shell::tools::edit::cancel(&mut s);
         assert_eq!(s.canvases[SHEET].scene.primitive_count(), primitives, "cancel puts the scene back");
         s.run(Action::DragKeep);
         crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
-        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [101.0, 100.0], rune::Mods::default());
         crate::shell::tools::edit::commit(&mut s);
         let moved = items(&s).into_iter().find_map(|item| match item {
             SchItem::Symbol(other) if other.uuid == symbol.uuid => Some(other.position),
@@ -1503,6 +1518,32 @@ mod tests {
         left.click(v(0, 0));
         left.follow(v(0, 50));
         assert_eq!(left.points(), vec![v(0, 0), v(-10, 0), v(-10, 50)]);
+    }
+
+    #[test]
+    fn a_rule_area_drops_its_last_corner_and_closes_on_the_action() {
+        let Some(mut s) = schematic() else { return };
+        s.run(Action::DrawRuleArea);
+        for corner in [v(0, 0), v(100_000, 0), v(100_000, 100_000)] {
+            draw(&mut s).unwrap().corners.push(corner);
+        }
+        s.run(Action::SheetDeleteLastPoint);
+        assert_eq!(draw(&mut s).unwrap().corners.len(), 2);
+        draw(&mut s).unwrap().corners.push(v(100_000, 100_000));
+        draw(&mut s).unwrap().corners.push(v(0, 100_000));
+        let before = items(&s).len();
+        s.run(Action::SheetCloseOutline);
+        assert_eq!(items(&s).len(), before + 1);
+    }
+
+    #[test]
+    fn annotate_automatically_toggles_the_number_that_a_placed_symbol_gets() {
+        let Some(mut s) = schematic() else { return };
+        assert_eq!(s.checked(Action::AnnotateAuto), Some(true));
+        s.run(Action::AnnotateAuto);
+        assert_eq!(s.checked(Action::AnnotateAuto), Some(false));
+        s.run(Action::AnnotateAuto);
+        assert_eq!(s.checked(Action::AnnotateAuto), Some(true));
     }
 
     #[test]

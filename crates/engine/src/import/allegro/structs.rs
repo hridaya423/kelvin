@@ -3,7 +3,6 @@
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FmtVer {
-    Unknown,
     PreV16,
     V160,
     V162,

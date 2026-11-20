@@ -16,7 +16,8 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::layer::{PcbLayerId, B_CU, B_MASK, B_PASTE, F_CU, F_MASK, F_PASTE};
 use kelvin_engine::pcb::pad::{Pad, PadAttrib};
-use kelvin_engine::pcb::padstack::{PadShape, PostMachining, PostMachiningMode};
+use kelvin_engine::pcb::padstack::PadShape;
+use kelvin_engine::pcb::post_machining::post_machining_knockout;
 use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::settings::layer_ids::*;
 
@@ -180,71 +181,6 @@ fn copper_ordinal(board: &Board, layer: PcbLayerId) -> i32 {
     }
 }
 
-pub fn layer_distance(board: &Board, first: PcbLayerId, second: PcbLayerId) -> i32 {
-    if first == second {
-        return 0;
-    }
-    let (mut a, mut b) = (first, second);
-    if b != B_CU && (b.0 < a.0 || a == B_CU) {
-        std::mem::swap(&mut a, &mut b);
-    }
-    let mut total = 0;
-    let mut start = false;
-    for item in &board.design.stackup.items {
-        let layer = item.layer;
-        let defined = layer.0 >= 0;
-        if defined && !layer.is_copper() {
-            continue;
-        }
-        let mut half = false;
-        if !start && defined && layer == a {
-            start = true;
-            if a != F_CU && a != B_CU {
-                half = true;
-            }
-        } else if !start {
-            continue;
-        }
-        if start && defined && layer == b && b != F_CU && b != B_CU {
-            half = true;
-        }
-        for sub in &item.sublayers {
-            total += if half { sub.thickness / 2 } else { sub.thickness };
-        }
-        if defined && layer == b {
-            break;
-        }
-    }
-    total
-}
-
-pub fn post_machining_knockout(board: &Board, front: &PostMachining, back: &PostMachining, layer: PcbLayerId) -> i32 {
-    if !layer.is_copper() {
-        return 0;
-    }
-    for (pm, outer) in [(front, F_CU), (back, B_CU)] {
-        let Some(mode) = pm.mode else { continue };
-        if pm.size <= 0 {
-            continue;
-        }
-        let half_angle = f64::from(pm.angle) / 10.0 * std::f64::consts::PI / 180.0 / 2.0;
-        let mut depth = pm.depth;
-        if depth <= 0 && mode == PostMachiningMode::Countersink && pm.angle > 0 {
-            depth = (f64::from(pm.size) / 2.0 / half_angle.tan()) as i32;
-        }
-        if depth > 0 {
-            let dist = layer_distance(board, outer, layer);
-            if dist < depth {
-                if mode == PostMachiningMode::Countersink && pm.angle > 0 {
-                    return (pm.size - (2.0 * f64::from(dist) * half_angle.tan()) as i32).max(0);
-                }
-                return pm.size;
-            }
-        }
-    }
-    0
-}
-
 pub fn pad_is_backdrilled_or_post_machined(pad: &Pad, board: &Board, layer: PcbLayerId) -> bool {
     if !layer.is_copper() {
         return false;
@@ -264,7 +200,7 @@ pub fn pad_is_backdrilled_or_post_machined(pad: &Pad, board: &Board, layer: PcbL
             }
         }
     }
-    post_machining_knockout(board, &ps.front_post_machining, &ps.back_post_machining, layer) > 0
+    post_machining_knockout(board, ps, layer) > 0
 }
 
 pub fn pad_effective_shape(pad: &Pad, board: &Board, layer: PcbLayerId, max_error: i32) -> Vec<Part> {
@@ -536,7 +472,7 @@ impl Painter<'_> {
         }
         if !self.st.display.printing && pcb_layer.is_copper() && pad.padstack.drill.size.x > 0 {
             let hole = pad.pos + pad.padstack.copper_layer(pcb_layer).shape.offset;
-            let ko = post_machining_knockout(board, &pad.padstack.front_post_machining, &pad.padstack.back_post_machining, pcb_layer);
+            let ko = post_machining_knockout(board, &pad.padstack, pcb_layer);
             self.draw_post_machining_indicator(hole, ko, layer);
         }
         if is_clearance_layer(layer) && self.st.display.pad_clearance && !self.st.display.printing {
@@ -572,7 +508,7 @@ impl Painter<'_> {
             expansion(pcb_layer.0)
         };
         let mut simple = !outline_mode;
-        if pcb_layer.is_copper() && post_machining_knockout(board, &ps.front_post_machining, &ps.back_post_machining, pcb_layer) > 0 {
+        if pcb_layer.is_copper() && post_machining_knockout(board, ps, pcb_layer) > 0 {
             simple = false;
         }
         let mut parts = Vec::new();

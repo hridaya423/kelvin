@@ -5,6 +5,7 @@ pub mod database;
 pub mod design_block;
 pub mod drawing_sheet;
 pub mod font;
+pub mod fs_retry;
 pub mod geom;
 pub mod gerber;
 pub mod http_lib;

@@ -41,6 +41,7 @@ mod document_script;
 mod expected;
 mod geometry_script;
 mod session_script;
+mod variants_script;
 
 use expected::{deserialized, footprint_without_render_caches, without_render_caches};
 
@@ -228,6 +229,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         run_commit_script(&mut tally, &mut client, &socket, &shared, &name, &snapshot, board_uuid, &token);
         board_edit_script::run_flip(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         session_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
+        variants_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         eprintln!("{name}: done at {:.1} s", started.elapsed().as_secs_f64());
     }
     println!("boards: {boards}, over {BOARD_SIZE_LIMIT} bytes: {too_large}, kicad-cli failed: {}, unreadable: {}", oracle_failed.len(), unread.len());

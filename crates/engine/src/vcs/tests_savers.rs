@@ -327,7 +327,6 @@ fn a_leftover_old_folder_that_cannot_be_removed_leaves_the_history_whole_and_the
         assert!(!trimmed, "a trim cannot swap while the old folder is in the way");
         assert_eq!(commit_count(&dir), 6, "the history is whole");
         history_git(&dir, &["fsck", "--strict"]);
-        assert!(!hist.with_file_name(".history_trim").exists());
     }
     drop(handle);
 

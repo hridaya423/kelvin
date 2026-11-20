@@ -37,7 +37,8 @@ fn the_panels_stay_inside_the_window_while_a_project_opens() {
     rt.update(|s: &mut State, _| s.opening = Opening::Empty);
     for _ in 0..30 {
         rt.frame(1.0 / 60.0);
-        assert_eq!(right_width(&rt), Some(inspector::WIDTH), "the right column has its width before the Checks card mounts");
+        let near: Vec<_> = rt.elements().iter().filter(|e| e.path.starts_with("shell/") && e.path.matches('/').count() == 1).map(|e| (e.key.clone(), e.rect)).collect();
+        assert_eq!(right_width(&rt), Some(inspector::WIDTH), "the right column has its width before the Checks card mounts: {near:?}");
     }
     rt.update(|s: &mut State, _| s.opening = Opening::Ready);
     let mut seen = false;

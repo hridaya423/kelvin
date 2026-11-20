@@ -4,7 +4,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
 use super::{on, text};
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
 use crate::shell::State;
 use crate::shell::palette::form::{self, Form};
 
@@ -94,7 +94,7 @@ pub static UPDATE_SYMBOLS: Dialog = Dialog {
     default: None,
     modeless: false,
     selection: false,
-    load: no_load,
+    load: selected_first,
     closed: no_close,
 };
 
@@ -115,9 +115,15 @@ pub static CHANGE_SYMBOLS: Dialog = Dialog {
     default: None,
     modeless: false,
     selection: false,
-    load: no_load,
+    load: selected_first,
     closed: no_close,
 };
+
+fn selected_first(_: &State, form: &mut Form) {
+    if !form.ids.is_empty() {
+        form.choose("scope", "selection");
+    }
+}
 
 fn shown(values: &Values, name: &str) -> bool {
     !matches!(name, "reference" | "value" | "lib_id") || text(values, "scope") == name

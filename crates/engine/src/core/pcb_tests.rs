@@ -1361,3 +1361,66 @@ fn edit_teardrops_follows_the_dialog_filters_and_values_in_one_undo_step() {
     }
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+#[test]
+fn set_pad_properties_applies_the_dialog_values_with_its_checks_in_one_undo_step() {
+    use crate::pcb::layer::{B_CU, B_MASK, F_CU, F_MASK, F_PASTE, Lset};
+    use crate::pcb::pad::PadAttrib;
+    use crate::pcb::padstack::{DrillShape, PadShape};
+    const THROUGH: &str = "cccccccc-0000-4000-8000-000000000081";
+    const SURFACE: &str = "cccccccc-0000-4000-8000-000000000082";
+    let pads = format!(
+        "(pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\" \"*.Mask\") (net \"N2\") (uuid \"{THROUGH}\"))\n\
+         (pad \"2\" smd rect (at 2 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\" \"F.Paste\") (net \"N3\") (uuid \"{SURFACE}\"))"
+    );
+    let mut engine = board("pad-properties", &footprint(&pads));
+    let before = engine.design().render(DocId::Board);
+    let edit = |engine: &mut Engine, id: &str, args: Value| {
+        let mut args = args;
+        args["selection"] = json!([id]);
+        engine.apply_batch(&[call("board.set_pad_properties", args)])
+    };
+    let pad = |engine: &Engine, id: &str| engine.design().pcb().footprints[0].pads.iter().find(|pad| pad.uuid.to_string() == id).unwrap().clone();
+    edit(
+        &mut engine,
+        SURFACE,
+        json!({
+            "shape": "roundrect", "size_x": 2_000_000, "size_y": 1_500_000, "corner_ratio": 25, "number": "7", "net": "N2", "orientation": 90,
+            "clearance": 200_000, "solder_paste_margin_ratio": -10, "zone_connection": "thermal", "spoke_width": 300_000, "teardrops": true, "teardrop_max_length": 1_800_000,
+            "technical_layers": ["F.Mask", "F.Paste", "Eco1.User"], "fabrication_property": "testpoint",
+        }),
+    )
+    .unwrap();
+    let edited = pad(&engine, SURFACE);
+    let props = &edited.padstack.copper_layer(F_CU).shape;
+    assert_eq!((props.shape, props.size, props.round_rect_radius_ratio), (PadShape::RoundRect, V2::new(2_000_000, 1_500_000), 0.25));
+    assert_eq!((edited.number.as_str(), engine.design().pcb().net_name(edited.net), edited.padstack.orientation.degrees()), ("7", "N2", 90.0));
+    assert_eq!((edited.padstack.copper_layer(F_CU).clearance, edited.padstack.solder_paste_margin_ratio, edited.padstack.copper_layer(F_CU).zone_connection), (Some(200_000), Some(-0.1), Some(1)));
+    assert!(edited.teardrop.enabled && edited.teardrop.max_len == 1_800_000);
+    assert!(edited.padstack.layer_set.contains(F_CU) && edited.padstack.layer_set.contains(F_MASK) && edited.padstack.layer_set.contains(F_PASTE) && !edited.padstack.layer_set.contains(B_MASK));
+    edit(&mut engine, SURFACE, json!({ "clearance": null, "copper_layers": "back" })).unwrap();
+    let moved = pad(&engine, SURFACE);
+    assert_eq!((moved.padstack.copper_layer(F_CU).clearance, moved.padstack.layer_set.and(Lset::all_cu()) == Lset::of(&[B_CU])), (None, true));
+    edit(&mut engine, THROUGH, json!({ "hole_shape": "oblong", "hole_x": 1_000_000, "hole_y": 1_600_000, "shape": "oval", "size_y": 2_400_000, "offset_x": 100_000 })).unwrap();
+    let through = pad(&engine, THROUGH);
+    assert_eq!((through.padstack.drill.shape, through.padstack.drill.size, through.padstack.copper_layer(F_CU).shape.offset.x), (DrillShape::Oblong, V2::new(1_000_000, 1_600_000), 100_000));
+    edit(&mut engine, THROUGH, json!({ "type": "npth" })).unwrap();
+    let plain = pad(&engine, THROUGH);
+    assert_eq!((plain.attribute, plain.number.as_str(), plain.net), (PadAttrib::Npth, "", 0), "a pad that is not plated has no number and no net");
+    for (id, bad) in [
+        (SURFACE, json!({ "corner_ratio": 60 })),
+        (SURFACE, json!({ "size_x": 0 })),
+        (SURFACE, json!({ "type": "through_hole" })),
+        (SURFACE, json!({ "net": "N9" })),
+        (SURFACE, json!({ "shape": "trapezoid", "trapezoid_delta": 9_000_000 })),
+        (SURFACE, json!({ "copper_layers": "all" })),
+    ] {
+        assert!(edit(&mut engine, id, bad.clone()).is_err(), "{bad} is refused");
+    }
+    let both = engine.apply_batch(&[call("board.set_pad_properties", json!({ "selection": [THROUGH, SURFACE], "number": "3" }))]);
+    assert!(both.is_err(), "a number is set on one pad at a time");
+    for _ in 0..4 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

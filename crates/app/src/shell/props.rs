@@ -104,11 +104,13 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
     });
     let zones = board.zones.iter().filter(|z| ids.contains(&z.uuid)).map(|z| (ItemRef::Zone(z), z.uuid));
     let points = board.points.iter().filter(|p| ids.contains(&p.uuid)).map(|p| (ItemRef::Point(p), p.uuid));
+    let pads = board.footprints.iter().flat_map(|f| &f.pads).filter(|p| ids.contains(&p.uuid)).map(|p| (ItemRef::Pad(p), p.uuid));
     footprints
         .chain(drawings)
         .chain(tracks)
         .chain(zones)
         .chain(points)
+        .chain(pads)
         .map(|(item, id)| Picked { item, around: Surroundings::of_board(board, Vec::new(), id), owner: Owner::default() })
         .collect()
 }

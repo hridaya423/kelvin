@@ -87,7 +87,9 @@ pub fn scene(s: &mut State, kind: &str, edit: bool) {
         _ => None,
     };
     s.set_selection(ids.unwrap_or_default().into_iter().collect::<HashSet<_>>());
-    s.zoom_to_selection(false);
+    if kind != "pad" {
+        s.zoom_to_selection(false);
+    }
     let Some((name, typed)) = edit.then(|| edited(kind)).flatten() else { return };
     let mut tx = Tx::default();
     s.begin_edit(name, &mut tx);

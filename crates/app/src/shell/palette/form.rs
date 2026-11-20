@@ -439,6 +439,12 @@ impl Form {
         }
     }
 
+    pub fn preset_text(&mut self, name: &str, raw: &str) {
+        if let Some(Input::Text(edit)) = self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
+            *edit = TextEdit::new(raw);
+        }
+    }
+
     pub fn preset_choice(&mut self, name: &str, value: &str) {
         if let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) {
             let index = field.choices().iter().position(|c| c.as_str() == Some(value));

@@ -67,5 +67,4 @@ glyph!(SHEET_PIN, "kelvin-sheet-pin", r#"<rect x="2.5" y="3.5" width="8" height=
 glyph!(BEZIER, "kelvin-bezier", r#"<path d="M3 12.5C3 4 13 12 13 3.5"/><circle cx="3" cy="12.5" r="1" fill="currentColor" stroke="none"/><circle cx="13" cy="3.5" r="1" fill="currentColor" stroke="none"/>"#);
 glyph!(TEXT_BOX, "kelvin-text-box", r#"<rect x="2.5" y="3.5" width="11" height="9" rx="0.75"/><path d="M5.5 6.5H10.5M8 6.5V10.5"/>"#);
 glyph!(TABLE, "kelvin-table", r#"<rect x="2.5" y="3.5" width="11" height="9" rx="0.75"/><path d="M2.5 7H13.5M2.5 10H13.5M7 3.5V12.5"/>"#);
-glyph!(RULE_AREA, "kelvin-rule-area", r#"<path d="M3.5 4.5L12.5 3.5L13.5 11.5L5 12.5Z" stroke-dasharray="2 1.5"/>"#);
 glyph!(CLASS_LABEL, "kelvin-class-label", r#"<path d="M3 5.5H11L13 8L11 10.5H3Z"/><path d="M5.5 8H9"/>"#);

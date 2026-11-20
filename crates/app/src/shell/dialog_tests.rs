@@ -523,7 +523,7 @@ fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_tha
         assert!(wrote.starts_with("Imported into pic_programmer.kicad_pro"), "{source:?}: {wrote}");
         assert!(s.pending.is_some(), "the project reloads after the import");
         assert_ne!(std::fs::read_to_string(each.join("pic_programmer.kicad_sch")).unwrap(), before, "{source:?} replaces the schematic");
-        std::fs::remove_dir_all(&each).unwrap();
+        let _ = std::fs::remove_dir_all(&each);
     }
     let cover = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/plugins/altium/issue22943/1_cover.SchDoc");
     if cover.is_file() {
@@ -533,7 +533,7 @@ fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_tha
         assert_eq!(log.len(), 14);
         form::apply(&mut s);
         assert!(s.palette.form.is_none(), "Enter closes the report");
-        std::fs::remove_dir_all(&each).unwrap();
+        let _ = std::fs::remove_dir_all(&each);
     }
     let _ = std::fs::remove_dir_all(&directory);
 }

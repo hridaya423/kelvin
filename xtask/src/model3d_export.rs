@@ -569,6 +569,10 @@ fn compare_pieces(format: &str, expected: &[Piece], actual: &[Piece]) -> Vec<Str
             pieces
         };
         for (a, b) in sorted(expected).iter().zip(sorted(actual).iter()) {
+            if env::var_os("KELVIN_GATE_DEBUG").is_some() {
+                let (x, y) = (stats(&a.triangles), stats(&b.triangles));
+                eprintln!("{} / {}: area {:.3} vs {:.3} volume {:.3} vs {:.3} triangles {} vs {}", a.name, b.name, x.area, y.area, x.volume, y.volume, x.triangles, y.triangles);
+            }
             if a.name != b.name {
                 differences.push(format!("body name {:?} in KiCad and {:?} in Kelvin", a.name, b.name));
             }

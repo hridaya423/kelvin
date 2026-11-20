@@ -86,3 +86,52 @@ fn a_full_ellipse_makes_beziers_and_a_round_one_makes_a_circle() {
     assert_eq!(round.items.len(), 1);
     assert_eq!(round.items[0].base.shape, ShapeType::Circle);
 }
+
+fn spline(degree: u32, knots: &[f64], points: &[(f64, f64)]) -> String {
+    let mut text = format!("0\nSPLINE\n8\n0\n70\n8\n71\n{degree}\n72\n{}\n73\n{}\n74\n0\n", knots.len(), points.len());
+    for knot in knots {
+        text.push_str(&format!("40\n{knot}\n"));
+    }
+    for (x, y) in points {
+        text.push_str(&format!("10\n{x}\n20\n{y}\n30\n0\n"));
+    }
+    text
+}
+
+fn near(a: i32, b: i32) -> bool {
+    (a - b).abs() <= 2
+}
+
+#[test]
+fn a_cubic_spline_with_clamped_knots_is_one_bezier() {
+    let importer = import(&file(&spline(3, &[0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], &[(0.0, 0.0), (1.0, 2.0), (3.0, 2.0), (4.0, 0.0)])), DxfImportUnits::Mm);
+    assert_eq!(importer.items.len(), 1);
+    let curve = &importer.items[0].base;
+    assert_eq!(curve.shape, ShapeType::Bezier);
+    assert_eq!((curve.start.x, curve.start.y, curve.end.x, curve.end.y), (0, 0, 4_000_000, 0));
+    assert_eq!((curve.bezier_c1.x, curve.bezier_c1.y, curve.bezier_c2.x, curve.bezier_c2.y), (1_000_000, -2_000_000, 3_000_000, -2_000_000));
+}
+
+#[test]
+fn a_quadratic_spline_is_raised_to_a_cubic_bezier() {
+    let importer = import(&file(&spline(2, &[0.0, 0.0, 0.0, 1.0, 1.0, 1.0], &[(0.0, 0.0), (2.0, 4.0), (4.0, 0.0)])), DxfImportUnits::Mm);
+    assert_eq!(importer.items.len(), 1);
+    let curve = &importer.items[0].base;
+    assert!(near(curve.bezier_c1.x, 1_333_333) && near(curve.bezier_c1.y, -2_666_667), "{curve:?}");
+    assert!(near(curve.bezier_c2.x, 2_666_667) && near(curve.bezier_c2.y, -2_666_667), "{curve:?}");
+}
+
+#[test]
+fn a_spline_with_two_interior_knots_splits_into_beziers() {
+    let importer = import(&file(&spline(3, &[0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0], &[(0.0, 0.0), (1.0, 3.0), (3.0, 3.0), (5.0, 0.0), (6.0, 2.0)])), DxfImportUnits::Mm);
+    assert_eq!(importer.items.len(), 2);
+    assert!(importer.items.iter().all(|item| item.base.shape == ShapeType::Bezier));
+    assert_eq!(importer.items[0].base.end, importer.items[1].base.start);
+}
+
+#[test]
+fn a_spline_with_a_wrong_knot_count_is_reported_and_dropped() {
+    let importer = import(&file(&spline(3, &[0.0, 0.0, 1.0, 1.0], &[(0.0, 0.0), (1.0, 2.0), (3.0, 2.0), (4.0, 0.0)])), DxfImportUnits::Mm);
+    assert!(importer.items.is_empty());
+    assert_eq!(importer.messages, vec!["Invalid spline definition encountered".to_string()]);
+}

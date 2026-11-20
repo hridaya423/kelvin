@@ -11,6 +11,7 @@ use crate::geom::vector2d::V2D;
 use crate::geom::vector3::Vector3D;
 
 use super::buffer::{Buffer, Color4, ImportedShape, ImportedStroke};
+use super::tinyspline::{BSpline, BSplineType, SplineError, TS_POINT_EPSILON};
 use super::dxflib::{
     ArcData, Attributes, CircleData, ControlPointData, Creation, EllipseData, Extrusion, InsertData, LineData, ObjectType, PointData, PolylineData, SplineData, VertexData,
 };
@@ -70,14 +71,8 @@ struct EntityData {
     polyline_start: V2D,
     bulge_vertex: f64,
     spline_degree: u32,
-    spline_knots_count: u32,
-    spline_control_count: u32,
-    spline_fit_count: u32,
-    spline_tangent_start: [f64; 2],
-    spline_tangent_end: [f64; 2],
     spline_knots: Vec<f64>,
     spline_control_points: Vec<ControlPointData>,
-    spline_fit_points: Vec<V2D>,
 }
 
 pub struct DxfPlugin {
@@ -446,21 +441,12 @@ impl Creation for DxfPlugin {
             flag: data.flags,
             entity_type: Some(ObjectType::Spline),
             spline_degree: data.degree as u32,
-            spline_tangent_start: [data.tangent_start[0], data.tangent_start[1]],
-            spline_tangent_end: [data.tangent_end[0], data.tangent_end[1]],
-            spline_knots_count: data.n_knots as u32,
-            spline_control_count: data.n_control as u32,
-            spline_fit_count: data.n_fit as u32,
             ..EntityData::default()
         };
     }
 
     fn add_control_point(&mut self, data: &ControlPointData) {
         self.curr_entity.spline_control_points.push(*data);
-    }
-
-    fn add_fit_point(&mut self, x: f64, y: f64, _z: f64) {
-        self.curr_entity.spline_fit_points.push(V2D::new(x, y));
     }
 
     fn add_knot(&mut self, k: f64) {
@@ -519,5 +505,42 @@ impl Creation for DxfPlugin {
 }
 
 impl DxfPlugin {
-    fn insert_spline(&mut self, _width: f64) {}
+    fn insert_spline(&mut self, width: f64) {
+        let imax = self.curr_entity.spline_control_points.len();
+        if imax < 2 {
+            return;
+        }
+        let mut ctrlp = Vec::with_capacity(imax * 2);
+        for point in &self.curr_entity.spline_control_points {
+            ctrlp.push(point.x);
+            ctrlp.push(point.y);
+        }
+        let degree = self.curr_entity.spline_degree as usize;
+        let knots = &self.curr_entity.spline_knots;
+        let beziers = (|| -> Result<BSpline, SplineError> {
+            let mut spline = BSpline::new(imax, 2, degree, BSplineType::Clamped)?;
+            spline.set_control_points(&ctrlp)?;
+            spline.set_knots(knots)?;
+            if spline.deg < 3 {
+                spline = spline.elevate_degree(3 - spline.deg, TS_POINT_EPSILON)?;
+            }
+            spline.to_beziers()
+        })();
+        let Ok(beziers) = beziers else {
+            self.messages.push("Invalid spline definition encountered".to_string());
+            return;
+        };
+        let coords = &beziers.ctrlp;
+        let order = beziers.order();
+        let dim = beziers.dim;
+        let num_beziers = (coords.len() / dim) / order;
+        for i in 0..num_beziers {
+            let ii = i * dim * order;
+            let start = V2D::new(self.map_x(coords[ii]), self.map_y(coords[ii + 1]));
+            let bezier_control1 = V2D::new(self.map_x(coords[ii + 2]), self.map_y(coords[ii + 3]));
+            let bezier_control2 = if ii + 5 >= coords.len() { bezier_control1 } else { V2D::new(self.map_x(coords[ii + 4]), self.map_y(coords[ii + 5])) };
+            let end = if ii + 7 >= coords.len() { bezier_control2 } else { V2D::new(self.map_x(coords[ii + 6]), self.map_y(coords[ii + 7])) };
+            self.buffer().add_spline(start, bezier_control1, bezier_control2, end, ImportedStroke::width(width));
+        }
+    }
 }

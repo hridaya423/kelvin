@@ -4,6 +4,7 @@ pub mod dxflib;
 pub mod nanosvg;
 pub mod pcb;
 pub mod svg;
+pub mod tinyspline;
 
 #[cfg(test)]
 mod dxf_tests;

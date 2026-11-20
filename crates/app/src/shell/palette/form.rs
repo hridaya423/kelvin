@@ -963,6 +963,8 @@ fn footer(form: &Form, c: &Colors) -> El {
     bar.children(others).child(row().gap(6.0).items_center().children(primary.then(enter_cap)).child(run))
 }
 
+const ABOUT_H: f32 = 76.0;
+
 pub fn view(s: &State, form: &Form, room: f32) -> El {
     let c = &s.theme.c;
     let header = row()
@@ -981,7 +983,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         None if reported => col().key("arg-fields"),
         None => {
             let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).filter(|&i| form.export.as_ref().is_none_or(|e| (e.spec.shown)(&Value::Object(form.values()), form.fields[i].def.name))).map(|i| field_view(form, i, c)));
-            if form.export.is_some() { fields.max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }) } else { fields }
+            fields.max_h(room - if about.is_some() { ABOUT_H } else { 0.0 }).scroll(rune::ScrollSpec { stick_bottom: false })
         }
     };
     let empty = (form.fields.is_empty() && form.export.is_none()).then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));

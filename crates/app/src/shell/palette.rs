@@ -553,7 +553,10 @@ pub fn view(s: &State, window_h: f32) -> El {
             let top = window_h * DIALOG_TOP;
             (form::view(s, form, window_h - top - DIALOG_CHROME_H), form.dialog.map_or(form.title, |d| d.title), WIDTH, top)
         }
-        (None, Some(form)) => (form::view(s, form, f32::INFINITY), form.title, WIDTH, (window_h * 0.12).max(window_h * 0.5 - 220.0)),
+        (None, Some(form)) => {
+            let top = (window_h * 0.12).max(window_h * 0.5 - 220.0);
+            (form::view(s, form, window_h - top - DIALOG_CHROME_H), form.title, WIDTH, top)
+        }
         (None, None) => (list(s), "Command palette", WIDTH, (window_h * 0.12).max(window_h * 0.5 - 220.0)),
     };
     let sheet = col()

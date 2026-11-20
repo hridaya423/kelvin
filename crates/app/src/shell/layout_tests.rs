@@ -203,3 +203,25 @@ fn a_dialog_taller_than_the_window_scrolls_its_fields_and_keeps_the_report_above
     assert!(apply_y + apply_h <= card_y + card_h + 0.5, "the footer ends at {} and the dialog at {}", apply_y + apply_h, card_y + card_h);
     assert!(card_y + card_h <= 900.0 - space::STATUS_H + 0.5, "the dialog ends at {}", card_y + card_h);
 }
+
+#[test]
+fn a_command_form_with_many_parameters_scrolls_its_fields_and_keeps_the_footer_in_the_window() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut rt = runtime(WIDTH, 900.0);
+    let scene = super::SCENES.iter().find(|(name, _)| *name == "long-command-form").expect("the scene exists").1;
+    rt.update(|s: &mut State, _| {
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.manager.shown = false;
+        scene(s);
+    });
+    for _ in 0..90 {
+        rt.frame(1.0 / 60.0);
+    }
+    let [_, card_y, _, card_h] = rect_of(&rt, "arg-form");
+    let [_, fields_y, _, fields_h] = rect_of(&rt, "arg-fields");
+    assert!(card_y + card_h <= 900.0 - space::STATUS_H + 0.5, "the form with its footer ends at {} and the window body at {}", card_y + card_h, 900.0 - space::STATUS_H);
+    assert!(fields_y + fields_h <= card_y + card_h, "the fields end at {} and the form at {}", fields_y + fields_h, card_y + card_h);
+}

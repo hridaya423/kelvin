@@ -1648,6 +1648,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-stackup-idle", |s| tools::draw_scene(s, "stackup", "idle")),
     ("draw-characteristics-commit", |s| tools::draw_scene(s, "characteristics", "commit")),
     ("draw-stackup-commit", |s| tools::draw_scene(s, "stackup", "commit")),
+    ("long-command-form", |s| {
+        palette::open_form(s, "board_defaults.set");
+        s.ui.palette_open = true;
+    }),
     ("draw-import-form", |s| tools::import_scene(s, "form")),
     ("draw-import", |s| tools::import_scene(s, "started")),
     ("draw-import-commit", |s| tools::import_scene(s, "commit")),

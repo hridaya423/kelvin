@@ -1376,6 +1376,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
     ("route-sizes", |s| tools::sizes_scene(s, "open")),
     ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
+    ("route-via-layer", tools::via_scene),
     ("route-pair", |s| tools::pair_scene(s, "open")),
     ("route-pair-inner", |s| tools::pair_scene(s, "inner")),
     ("route-drag", |s| tools::route_scene(s, "drag")),

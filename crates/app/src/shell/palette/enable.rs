@@ -35,6 +35,9 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::RoutePlaceVia
         | Action::RoutePlaceBlindVia
         | Action::RoutePlaceMicroVia
+        | Action::RouteSelectLayerVia
+        | Action::RouteSelectLayerBlindVia
+        | Action::RouteSelectLayerMicroVia
         | Action::RouteSwitchPosture
         | Action::RouteCornerNext
         | Action::RouteCorner45

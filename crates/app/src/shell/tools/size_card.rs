@@ -79,6 +79,7 @@ pub fn open(s: &mut State) {
     let mut width = shown(sizes.custom_track_width);
     width.set_selection(0, width.text.len());
     s.tools.pair_card = false;
+    s.tools.via_card = None;
     s.tools.sizes = Some(SizeCard { width, diameter: shown(sizes.custom_via_size.diameter), drill: shown(sizes.custom_via_size.drill), error: None, focus: true });
 }
 

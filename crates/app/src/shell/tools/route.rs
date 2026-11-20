@@ -290,6 +290,14 @@ pub fn action(s: &mut State, a: Action) -> bool {
             super::size_card::open(s);
             return true;
         }
+        Action::RouteSelectLayerVia | Action::RouteSelectLayerBlindVia | Action::RouteSelectLayerMicroVia => {
+            super::via_card::open(s, match a {
+                Action::RouteSelectLayerVia => "through",
+                Action::RouteSelectLayerBlindVia => "blind",
+                _ => "micro",
+            });
+            return true;
+        }
         Action::RouteLayerPair => {
             super::pair_card::open(s);
             s.tools.sizes = None;
@@ -327,6 +335,14 @@ pub fn action(s: &mut State, a: Action) -> bool {
         step(s, name, args);
     }
     true
+}
+
+pub fn routing_now(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Route(r)) if r.routing)
+}
+
+pub fn place_via_on(s: &mut State, via_type: &str, layer: &str) {
+    step(s, "route.place_via", json!({ "type": via_type, "layer": layer }));
 }
 
 pub fn session_step(s: &mut State, name: &str, args: Value, title: &str) -> Result<(), CommandError> {

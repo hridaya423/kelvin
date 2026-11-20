@@ -442,13 +442,13 @@ pub fn scene(s: &mut State, name: &str) {
                         }
                     }
                     if let Some(path) = find(s, "csv") {
-                        files::context_menu(s, &path, [560.0, 280.0]);
+                        files::context_menu(s, &path, [820.0, 300.0]);
                     }
                 }
                 "tree-jobs" => {
                     if let Some(path) = find(s, "kicad_jobset") {
                         files::press(s, &path, rune::Mods::default());
-                        files::context_menu(s, &path, [560.0, 280.0]);
+                        files::context_menu(s, &path, [820.0, 300.0]);
                     }
                 }
                 _ => s.manager.prompt = find(s, "txt").map(|file| Prompt::ChooseEditor { files: vec![file] }),

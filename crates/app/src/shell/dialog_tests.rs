@@ -397,6 +397,84 @@ fn the_fields_table_applies_saves_and_deletes_bom_presets_and_opens_with_the_vie
 }
 
 #[test]
+fn push_pad_properties_gives_the_pads_of_the_footprint_the_settings_of_the_selected_pad() {
+    let Some(mut s) = schematic() else { return };
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    if s.footprint_editor.board.is_none() {
+        return;
+    }
+    s.run(Action::PushPadSettings);
+    assert!(s.palette.form.is_none(), "no pad is selected");
+    let pads = |s: &State| s.footprint_editor.board.as_ref().unwrap().footprints[0].pads.iter().map(|pad| (pad.uuid, pad.shape(kelvin_engine::pcb::layer::F_CU))).collect::<Vec<_>>();
+    let before = pads(&s);
+    let odd = before.iter().find(|(_, shape)| *shape != before[0].1).expect("TO-92 has pads of two shapes").0;
+    s.selected = std::iter::once(odd).collect();
+    s.run(Action::PushPadSettings);
+    let form = s.palette.form.as_ref().expect("a selected pad opens the dialog");
+    assert_eq!(form.name, "footprint.push_pad_settings");
+    assert!(form.values().values().all(|value| value == &json!(true)), "KiCad ticks the four filters");
+    for name in ["same_shape", "same_layers", "same_orientation", "same_type"] {
+        s.palette.form.as_mut().unwrap().toggle(name, false);
+    }
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "the change closes the dialog");
+    let after = pads(&s);
+    let target = before.iter().find(|(id, _)| *id == odd).unwrap().1;
+    assert!(after.iter().all(|(_, shape)| *shape == target), "every pad has the shape of the selected one: {after:?}");
+}
+
+#[test]
+fn the_export_tab_previews_the_text_of_its_format_writes_it_and_opens_with_the_format_it_closed_with() {
+    use crate::fields_table::{Tab, table};
+    let Some((directory, mut s)) = project_copy("export") else { return };
+    s.open_fields_table();
+    s.fields_table_tab(Tab::Export);
+    let names = |s: &mut State| table(s).export.presets.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&mut s), ["CSV", "Semicolons", "TSV"], "the built-in format presets");
+    let header = |s: &mut State| table(s).export.preview.lines().next().unwrap_or_default().to_owned();
+    assert!(header(&mut s).starts_with("\"Reference\",\"Value\""), "the preview opens as CSV: {}", header(&mut s));
+    assert!(table(&mut s).export.preview.lines().count() > 10, "one line for each row of the table, and the header");
+
+    s.fields_table_apply_format("TSV");
+    assert!(header(&mut s).starts_with("Reference\tValue"), "{}", header(&mut s));
+    assert_eq!(table(&mut s).export.field.text, "\\t", "a tab shows as \\t in the delimiter");
+    table(&mut s).export.field = rune::TextEdit::new(";");
+    s.fields_table_preview();
+    assert!(header(&mut s).starts_with("Reference;Value"), "{}", header(&mut s));
+    assert_eq!(table(&mut s).export.current_preset(), None, "a delimiter that no preset has leaves a custom format");
+
+    table(&mut s).export.naming = Some(rune::TextEdit::new("CSV"));
+    s.fields_table_format_save();
+    assert!(table(&mut s).export.preset_error.is_some(), "a built-in format preset is not replaced");
+    table(&mut s).export.naming = Some(rune::TextEdit::new("Semi plain"));
+    s.fields_table_format_save();
+    let current = |s: &mut State| table(s).export.current_preset().map(|at| table(s).export.presets[at].name.clone());
+    assert_eq!(current(&mut s).as_deref(), Some("Semi plain"));
+    s.fields_table_format_delete();
+    assert_eq!(names(&mut s), ["CSV", "Semicolons", "TSV"]);
+    s.fields_table_history(false);
+    assert!(names(&mut s).contains(&"Semi plain".to_owned()), "Undo brings the deleted format preset back");
+
+    table(&mut s).export.output = rune::TextEdit::new("");
+    s.fields_table_export();
+    assert_eq!(table(&mut s).status.as_ref().map(|status| status.text.as_str()), Some("No output file specified in Export tab."));
+    let file = directory.join("out").join("bom.txt");
+    table(&mut s).export.output = rune::TextEdit::new(file.to_string_lossy().as_ref());
+    s.fields_table_export();
+    let written = std::fs::read_to_string(&file).expect("Export writes the file and its directory");
+    assert_eq!(written, table(&mut s).export.preview, "the file holds the text of the preview");
+    assert!(table(&mut s).status.as_ref().is_some_and(|status| !status.error && status.text.starts_with("Wrote BOM output to")));
+
+    s.close_fields_table();
+    s.open_fields_table();
+    assert_eq!(table(&mut s).export.field.text, ";", "the table opens with the format that it closed with");
+    assert_eq!(table(&mut s).export.output.text, file.to_string_lossy(), "and with its output file");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_fields_table_edits_down_a_column_by_keyboard_and_adds_renames_and_removes_a_field() {
     use crate::fields_table::{Step, table};
     let Some(mut s) = schematic() else { return };
@@ -474,7 +552,7 @@ fn an_export_form_writes_the_files_of_its_query_to_the_chosen_path_and_names_a_f
     form::apply(&mut s);
     assert!(s.palette.form.is_none(), "a written export closes the form");
     assert!(directory.join("board.emn").exists() && directory.join("board.emp").exists(), "IDF writes the board and the library");
-    std::fs::remove_dir_all(&directory).unwrap();
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
@@ -501,7 +579,26 @@ fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_
     set(&mut s, &directory);
     form::apply(&mut s);
     assert!(directory.join("pic_programmer.pdf").exists(), "a PDF takes the name of the project");
-    std::fs::remove_dir_all(&directory).unwrap();
+
+    let dxf_units = |s: &mut State, units: Option<&str>| {
+        s.plot();
+        set(s, &directory);
+        choose(s, "format", "dxf");
+        s.palette.form.as_mut().unwrap().toggle("plot_all", false);
+        if let Some(units) = units {
+            choose(s, "dxf_units", units);
+        }
+        form::apply(s);
+        let file = std::fs::read_dir(&directory).unwrap().filter_map(Result::ok).map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "dxf")).expect("the plot wrote a DXF file");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        let at = lines.iter().position(|line| *line == "$INSUNITS").expect("the DXF header names its units");
+        lines[at + 2].to_owned()
+    };
+    assert_eq!(dxf_units(&mut s, None), "1", "the dialog plots a DXF in inches until the choice says otherwise");
+    assert_eq!(dxf_units(&mut s, Some("mm")), "4");
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 fn project_copy(tag: &str) -> Option<(PathBuf, State)> {
@@ -568,7 +665,7 @@ fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_tha
         assert!(wrote.starts_with("Imported into pic_programmer.kicad_pro"), "{source:?}: {wrote}");
         assert!(s.pending.is_some(), "the project reloads after the import");
         assert_ne!(std::fs::read_to_string(each.join("pic_programmer.kicad_sch")).unwrap(), before, "{source:?} replaces the schematic");
-        std::fs::remove_dir_all(&each).unwrap();
+        let _ = std::fs::remove_dir_all(&each);
     }
     let cover = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/plugins/altium/issue22943/1_cover.SchDoc");
     if cover.is_file() {
@@ -578,7 +675,7 @@ fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_tha
         assert_eq!(log.len(), 14);
         form::apply(&mut s);
         assert!(s.palette.form.is_none(), "Enter closes the report");
-        std::fs::remove_dir_all(&each).unwrap();
+        let _ = std::fs::remove_dir_all(&each);
     }
     let _ = std::fs::remove_dir_all(&directory);
 }
@@ -597,8 +694,8 @@ fn a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_lts
     std::fs::write(&ltspice_file, "Version 4\nSHEET 1 880 680\n").unwrap();
     let ltspice = import_file(&mut s, &ltspice_file);
     assert!(ltspice.starts_with("Kelvin has no loader for LTspice"), "{ltspice}");
-    std::fs::remove_dir_all(&directory).unwrap();
-    std::fs::remove_dir_all(&other).unwrap();
+    let _ = std::fs::remove_dir_all(&directory);
+    let _ = std::fs::remove_dir_all(&other);
 }
 
 #[test]
@@ -609,6 +706,14 @@ fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
     s.engine_call(kelvin_engine::core::Call { command: "bom_presets.set".into(), args: json!({ "bom_presets": [kelvin_engine::settings::params::ParamValue::to_json(&saved)] }) });
     s.generate_bom();
     assert_eq!(s.palette.form.as_ref().expect("Tools > Generate BOM opens its form").name, "sch.bom");
+    let hint = |s: &State, name: &str| s.palette.form.as_ref().unwrap().fields.iter().find(|f| f.def.name == name).and_then(|f| f.hint.clone());
+    assert_eq!(
+        ["field_delimiter", "string_delimiter", "ref_delimiter", "ref_range_delimiter"].map(|name| hint(&s, name)),
+        [Some(", (comma)".to_owned()), Some("\" (double quote)".to_owned()), Some(", (comma)".to_owned()), Some("none".to_owned())],
+        "an empty delimiter shows the value of the format preset that is chosen"
+    );
+    choose(&mut s, "bom_format_preset_name", "TSV");
+    assert_eq!((hint(&s, "field_delimiter").as_deref(), hint(&s, "string_delimiter").as_deref()), (Some("\\t (tab)"), Some("none")));
     choose(&mut s, "bom_preset_name", "Attributes only");
     assert_eq!(s.palette.form.as_ref().unwrap().values()["bom_preset_name"], "Attributes only", "the project's own preset is a choice");
     choose(&mut s, "bom_preset_name", "Grouped By Value");
@@ -621,7 +726,9 @@ fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
     form::check(&mut s);
     form::apply(&mut s);
     assert!(s.palette.form.is_none(), "a written BOM closes the form: {}", s.ui.toasts.last().map(|t| t.detail.clone()).unwrap_or_default());
-    let text = std::fs::read_to_string(&file).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap().replace("
+", "
+");
     let first = text.lines().next().unwrap_or_default();
     assert!(first.starts_with("\"Reference\",\"Value\"") || first.contains("Reference"), "the header names the fields of the preset: {first}");
     assert!(first.contains(';') && !first.contains(','), "the Semicolons format separates the fields: {first}");
@@ -650,4 +757,47 @@ fn replace_changes_the_current_match_then_finds_the_next_one() {
     crate::dialogs::sch::find::replace_and_find_next(&mut s);
     assert_eq!(count(&s, "BAT43"), total - 2, "the next Replace changes the match that Find Next selected");
     assert!(s.engine.as_ref().unwrap().can_undo());
+}
+
+#[test]
+fn board_statistics_shows_the_report_follows_its_options_and_writes_the_file() {
+    let Some((directory, mut s)) = project_copy("statistics") else { return };
+    s.set_view(View::Board);
+    s.open_board_statistics();
+    let panel = s.board_statistics.as_ref().expect("the board opens the panel");
+    assert!(panel.report.starts_with("PCB statistics report\n"), "{}", panel.report);
+    assert!(panel.output.text.ends_with("pic_programmer_report.txt"), "KiCad names the file <board>_report.txt: {}", panel.output.text);
+    let area = |s: &State| s.board_statistics.as_ref().unwrap().report.lines().find(|line| line.starts_with("- Area:")).map(str::to_owned);
+    let before = area(&s);
+    s.board_statistics_option(|o| o.subtract_holes_from_board = true);
+    assert_ne!(area(&s), before, "subtracting the holes changes the board area");
+    s.board_statistics_write();
+    let written = std::fs::read_to_string(directory.join("pic_programmer_report.txt")).expect("the report is written beside the board");
+    assert_eq!(written, s.board_statistics.as_ref().unwrap().report);
+    s.close_board_statistics();
+    s.open_board_statistics();
+    assert!(s.board_statistics.as_ref().unwrap().options.subtract_holes_from_board, "KiCad keeps the options for the session");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn update_pcb_reports_a_dry_run_changes_nothing_and_update_pcb_keeps_the_dialog_open() {
+    let Some((directory, mut s)) = project_copy("update-pcb") else { return };
+    s.set_view(View::Board);
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::UPDATE_PCB);
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    assert_eq!(form.name, "board.update_from_schematic");
+    assert!(form.messages.is_empty());
+    let values = form.values();
+    assert_eq!((values["replace_footprints"].clone(), values["update_fields"].clone(), values["delete_extra_footprints"].clone()), (json!(true), json!(true), json!(false)), "KiCad's first options");
+    let footprints = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.len();
+    let before = footprints(&s);
+    (crate::dialogs::pcb::UPDATE_PCB.buttons[0].press)(&mut s);
+    assert!(!s.palette.form.as_ref().unwrap().messages.is_empty(), "the dry run reports");
+    assert!(!s.engine.as_ref().unwrap().can_undo(), "the dry run changes nothing");
+    s.palette.form.as_mut().unwrap().toggle("delete_extra_footprints", true);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_some(), "the dialog stays open to show the report");
+    assert_eq!(footprints(&s), before, "the board of the demo has every footprint of its schematic");
+    let _ = std::fs::remove_dir_all(&directory);
 }

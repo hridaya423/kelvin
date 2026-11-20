@@ -82,7 +82,7 @@ Fixes that these tests found:
 - `pcb/drc/cache.rs`: `DrcCaches::zone_bbox`, the zone boxes computed once (`BOARD::m_ZoneBBoxCache`).
 - `xtask/src/drc.rs`: a type that KiCad reports from its thread pool (copper clearance, solder mask, zone connections) and that both reports hold at its error limit is compared by count: KiCad's thread order chose which markers fill the limit. The summary line counts these types. `qa/data/pcbnew/vme-wren` is such a board (499 clearance, 199 hole clearance).
 - `xtask/src/drc.rs`: a report that is not JSON is an error line, not a panic; each process writes its own report file (`report-<pid>.json`). The drc-misc stream's gate and this one wrote the same `report.json` before.
-- `pcb/drc/geometry.rs`: `ExprBoard::effective_shape` gives the text shape for texts and fields (it gave `SHAPE_NULL`). Text boxes, tables, dimensions and barcodes still give `SHAPE_NULL`.
+- `pcb/drc/geometry.rs`: `ExprBoard::effective_shape` gives the text shape for texts and fields (it gave `SHAPE_NULL`). Text boxes, tables and dimensions give their ported shapes since round 10 (see "Round 10").
 
 ## Decisions
 
@@ -96,6 +96,15 @@ Fixes that these tests found:
 - Solder mask bridge items come from KiCad's thread pool. Three kicad-cli runs on each of seven boards (2026-11-18, `D:/kelvin/tmp/maskrace`) named different items in the same markers; one-thread runs (`KICAD_CONFIG_HOME` with `MaximumThreads=1`) equal the port on all seven. The gate compares solder mask bridge markers by item count (`RACE_CHOSEN_ITEMS`).
 - A marker with an item whose uuid the board file does not store has its items sorted in the gate: copper clearance, physical clearance, hole-to-hole and silk clearance order a pair by `m_Uuid`, which KiCad draws at random for such an item at each load (`ZoneFill-4.0.7`, 35 silk overlap markers).
 - Board items start on net 0, `NETINFO_LIST::OrphanedItem()`. The port started pads, tracks, vias, shapes, text boxes and zones at -1, so two zones without a net token were on different nets and `testZonesToZones` skipped them (`issue22983`). `SetNetCode` with a negative code, or with no board, gives net 0; only a code that the board does not have gives -1.
-- Barcodes give their ported `GetEffectiveShape` and `GetBoundingBox` in the DRC geometry (`api_kitchen_sink`: the implicit barcode visual separation rule). Text boxes, tables and dimensions still give `SHAPE_NULL`.
+- Barcodes give their ported `GetEffectiveShape` and `GetBoundingBox` in the DRC geometry (`api_kitchen_sink`: the implicit barcode visual separation rule). Text boxes, tables and dimensions give their ported shapes since round 10 (see "Round 10").
 - Malformed courtyards are reported through the error handler of `ConvertOutlineToPolygon` (`Courtyard::outline_errors`). The neighbour shape of an open end comes from nanoflann's `knnSearch` order (`geom::nanoflann::KdTree2`): KiCad takes the first other shape among the eight nearest end points, and ties follow the tree's search order, not the end point index (`qa/data/pcbnew/vme-wren` IC10: four reports).
 - Machine memory: on 2026-11-17 near 20:45 the gate died with "memory allocation of 1048576 bytes failed" on vme-wren while other programs (a text-to-CAD app, a 33-process Python pool) held about 61 GB of commit. A rerun of vme-wren alone peaked at 654 MB.
+
+## Round 10 (2026-11-20)
+
+- Effective shapes: `textbox_effective_shape` (`pcb/textbox_geom.rs`: the text compound plus the border shapes when the stroke width is not negative), `table_effective_shape` (`pcb/table_geom.rs`: the table outline polygon plus the border segments) and `dimension_effective_shape` (`pcb/dimension_geom.rs`: the text compound plus the dimension's segments). `ExprBoard::effective_shape` and the bounding box in `pcb/drc/geometry.rs` use them; `effective_text_shape` delegates to `effective_shown_text_shape`.
+- Mask expansion of tracks: `PCB_TRACK::GetSolderMaskExpansion` evaluates the `solder_mask_expansion` rules. `drc/run.rs` fills `ExprBoard::track_mask_margins` when the rules hold such a rule; tracks on mask layers take the clamped margin in `effective_shape` and `transform_shape_to_polygon` (`track_geom.rs`, `effective_shape_with_mask_margin`).
+- Fixture `xtask/fixtures/drc-rules/mask-expansion.kicad_dru`: `cargo xtask drc-rules mask-expansion` equal.
+- Gate at 88747828: `drc-compare` 301 boards equal, 0 different, 6 without an oracle, 0 errors; the per-type counts equal the record. Reference tree clean.
+- Jobset DRC (orchestrator 01:30 and 02:10, items 1 to 3): `microwave`, `multichannel_mixer` and `One-Air-Max` `every-job` differ from KiCad only in the order of the violations. The sorted lists of violation blocks are equal (24, 103 and 477 blocks, none on one side only). `cli-jobs-compare` compared the report text in file order for a jobset run; it now treats `out/drc/*.rpt` of a jobset run as an order class, as the `pcb drc` job already did. Result: 70 cases, 66 equal, 4 equal apart from the order, 0 different.
+- Still open: `enclosedByArea` margins, rule file text variables and layer names, paste margins, the unported KiCad tests of solder mask expansion and courtyard.

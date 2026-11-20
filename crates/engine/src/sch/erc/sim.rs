@@ -1,7 +1,11 @@
 // Port of KiCad 10.0.8 eeschema/erc/erc.cpp (TestSimModelIssues) with SIM_LIB_MGR::CreateModel( aSheetPath, aSymbol )
 // of eeschema/sim/sim_lib_mgr.cpp.
 
+use crate::geom::V2;
+use crate::sch::bounding_box::{DrawingSettings, field_shown_text, symbol_bbox};
 use crate::sch::common::unescape_string;
+use crate::sch::connectivity::rule_area::screen_rule_areas;
+use crate::sch::symbol::Symbol;
 use crate::sch::netlist::spice::symbol_model_input;
 use crate::sim::lib_mgr::{SimLibMgr, sim_environment};
 use crate::sim::{Reporter, Severity};
@@ -28,7 +32,7 @@ impl Erc<'_, '_> {
             for index in self.screen_symbols(screen) {
                 let symbol = design.symbol(screen, index);
                 let reference = design.symbol_ref(screen, symbol, sheet, false);
-                if reference.starts_with('#') || symbol.excluded_from_sim {
+                if reference.starts_with('#') || self.resolve_excluded_from_sim(screen, symbol, sheet) {
                     continue;
                 }
                 let input = symbol_model_input(design, screen, symbol, sheet, current);
@@ -47,5 +51,16 @@ impl Erc<'_, '_> {
                 self.add_marker(item, position, screen);
             }
         }
+    }
+
+    fn resolve_excluded_from_sim(&self, screen: usize, symbol: &Symbol, sheet: usize) -> bool {
+        if symbol.excluded_from_sim {
+            return true;
+        }
+        let design = self.netlist.design;
+        let shown = |field: &crate::sch::field::Field| field_shown_text(field, &design.symbol_field_text(screen, symbol, field, sheet));
+        let bbox = symbol_bbox(symbol, design.lib_symbol(screen, symbol), DrawingSettings::default().max_error, &shown);
+        let (min, max) = (V2 { x: bbox.left(), y: bbox.top() }, V2 { x: bbox.right(), y: bbox.bottom() });
+        screen_rule_areas(&design.screen(screen).items).iter().any(|area| area.area.excluded_from_sim && area.collides_box(min, max))
     }
 }

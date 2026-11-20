@@ -11,7 +11,7 @@ const BUTTON: f32 = 28.0;
 
 const GROUPS: [&[Action]; 4] = [
     &[Action::RouteSingleTrack],
-    &[Action::DrawLine, Action::DrawRectangle, Action::DrawCircle, Action::DrawArc, Action::DrawPolygon],
+    &[Action::DrawLine, Action::DrawRectangle, Action::DrawCircle, Action::DrawArc, Action::DrawBezier, Action::DrawPolygon],
     &[Action::DrawZone, Action::DrawRuleArea],
     &[Action::DrawText, Action::Measure],
 ];
@@ -23,6 +23,7 @@ fn glyph(action: Action) -> &'static Icon {
         Action::DrawRectangle => &icons::RECTANGLE,
         Action::DrawCircle => &icons::CIRCLE,
         Action::DrawArc => &icons::ARC,
+        Action::DrawBezier => &icons::BEZIER,
         Action::DrawPolygon => &icons::POLYGON,
         Action::DrawZone => &icons::ZONE,
         Action::DrawRuleArea => &icons::RULE_AREA,

@@ -5,6 +5,7 @@ pub mod drawing_sheet;
 pub mod env_vars;
 pub mod history;
 pub mod json;
+pub mod layer_pairs;
 pub mod library_table;
 pub mod local_settings;
 pub mod lockfile;

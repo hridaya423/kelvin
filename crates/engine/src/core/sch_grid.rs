@@ -40,6 +40,7 @@ pub(super) const GRID_SNAP: QueryDef = QueryDef {
             .values(&["connectable", "wires", "text", "graphics"])
             .default("\"connectable\""),
         ArgDef::new("snap_to_grid", ArgKind::Bool, "KiCad's grid snapping setting.").default("true"),
+        ArgDef::new("skip", ArgKind::Ids, "Items that the cursor moves: their anchors are skipped, and the grid is the largest grid of these items, as for KiCad's selection grid."),
     ],
     run: grid_snap,
 };
@@ -137,20 +138,25 @@ fn grid_snap(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let design = engine.design();
     let doc = screen_document(design, args.text("document"))?;
     let origin = point_iu("at", args.point("at"))?;
-    let kind = match args.text("grid") {
+    let skip = args.opt_ids("skip").unwrap_or_default();
+    let work = Work::new(design, doc);
+    let mut kind = match args.text("grid") {
         "wires" => Grid::Wires,
         "text" => Grid::Text,
         "graphics" => Grid::Graphics,
         _ => Grid::Connectable,
     };
+    let skipped: Vec<Grid> = skip.iter().filter_map(|&id| work.get(id)).map(|item| item_grid(&work, &item)).collect();
+    if let Some(&widest) = skipped.iter().max_by_key(|&&grid| grid_size(grid)) {
+        kind = widest;
+    }
     let use_grid = args.bool("snap_to_grid");
     let snap_range = mils_to_iu(SNAP_RANGE);
     let snap_distance = f64::from(V2::new(snap_range, snap_range).euclidean_norm());
     let area = Box2I::new(V2::new(origin.x - snap_range / 2, origin.y - snap_range / 2), V2L::new(i64::from(snap_range), i64::from(snap_range)));
-    let work = Work::new(design, doc);
     let screen = design.screen(doc);
     let mut anchors = Vec::new();
-    for item in &screen.items {
+    for item in screen.items.iter().filter(|item| !skip.contains(&item.uuid())) {
         if work.bbox(item).intersects(&area) {
             compute_anchors(item, &work, &screen.lib_symbols, origin, use_grid, &mut anchors);
         }

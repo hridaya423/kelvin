@@ -2,6 +2,10 @@
 
 Branch `t3/schematic-edit-commands`. Build directory `C:/kelvin-build/target-sch-edit` since 19:08 on 2026-11-17 (the old one, `D:/kelvin/target-sch-edit`, stays for the orchestrator to remove). Every cargo command uses `-j 4`, `TMP=D:/kelvin/tmp`, `TEMP=D:/kelvin/tmp`, `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`, and builds `-p kelvin-engine -p kelvin-cli -p xtask`. Oracle work goes to `D:/kelvin/oracle/sch-edit/`. Keep edits to `core/args.rs`, `commands.rs`, `commit.rs`, `design.rs`, `mod.rs`, `queries.rs`, and `xtask/src/core.rs` append-only: pcb-edit merges on top.
 
+## Tool strip at narrow windows (2026-11-20 04:30, lane `schematic`)
+
+The strip holds 25 buttons: about 760 px. A window of 1,344 px or more keeps one row, centred, as before. Below 1,344 px the strip would lie over the Sheets panel and the Checks card, because the side panels take 264 px on the left and 320 px on the right. Therefore the strip then sits between the two panels and wraps onto as many rows as the free width needs (`shell/sheet_strip.rs`: `per_row` buttons per row, a separator never starts a row). At 1,024 px it takes two rows (14 and 11 slots; the picture shows both); neither panel is covered. The rows grow as the window shrinks, down to a floor of four buttons per row. The strip has no overflow menu: a tool must stay one click away. Picture: `D:/kelvin/symbol-editor/ui/snaps/sheet-strip-1024.png`; the 1,440 px picture `sheet-tool-bezier-1x.png` is unchanged. The board's strip (`board_strip.rs`, lane board) has the same overlap and keeps its single row.
+
 ## App tools slice 1 (2026-11-19 22:30, lane `schematic`): the schematic view's drawing tools
 
 Who: someone who draws a schematic. How often: wires, labels, junctions many times a minute; the rest less. Shortest path:

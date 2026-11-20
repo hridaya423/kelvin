@@ -8,7 +8,7 @@ use rune::{El, Key, TextEdit, col, edit_access, row, text, text_input};
 use serde_json::{Map, Value};
 
 use super::super::State;
-use super::form::{Export, ExportSpec, Field, Form, Outcome};
+use super::form::{Export, ExportSpec, Field, Form, Input, Outcome};
 use crate::theme::{Colors, radius, text as ty};
 
 const FIELD_H: f32 = 32.0;
@@ -57,6 +57,7 @@ impl Form {
                 Some(option) if option.values.is_empty() => None,
                 Some(option) => {
                     field.set_choices(&option.values, option.chosen);
+                    field.follows = option.follows.clone();
                     Some(field)
                 }
                 None => Some(field),
@@ -98,7 +99,28 @@ impl Form {
     }
 }
 
+fn follow_choices(form: &mut Form) {
+    let hints: Vec<(&'static str, Option<String>)> = form
+        .fields
+        .iter()
+        .filter(|field| !field.follows.is_empty())
+        .flat_map(|field| {
+            let chosen = match field.input {
+                Input::Choice(chosen) => chosen,
+                _ => None,
+            };
+            field.follows.iter().map(move |(name, texts)| (*name, chosen.and_then(|at| texts.get(at).cloned())))
+        })
+        .collect();
+    for (name, hint) in hints {
+        if let Some(field) = form.fields.iter_mut().find(|field| field.def.name == name) {
+            field.hint = hint;
+        }
+    }
+}
+
 pub fn check(form: &mut Form) {
+    follow_choices(form);
     for field in &mut form.fields {
         field.error = None;
     }

@@ -1,3 +1,4 @@
+pub mod allegro;
 pub mod altium;
 pub mod cadstar;
 pub mod common;
@@ -6,6 +7,7 @@ pub mod easyeda;
 pub mod easyedapro;
 pub mod fabmaster;
 pub mod geda;
+pub mod geda_pcb;
 pub mod kicad_legacy;
 pub mod ltspice;
 pub mod pcad;

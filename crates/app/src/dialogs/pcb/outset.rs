@@ -25,6 +25,7 @@ static CONTROLS: [Control; 9] = [
 
 pub static OUTSET: Dialog = Dialog {
     report: "",
+    idle: "",
     title: "Outset Items",
     command: "board_item.outset",
     controls: &CONTROLS,

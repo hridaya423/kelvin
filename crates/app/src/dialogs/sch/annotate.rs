@@ -20,7 +20,8 @@ static CONTROLS: [Control; 7] = [
         .choices(&["Keep existing annotations", "Reset existing annotations"]),
     Control::new(ArgDef::new("regroup_units", ArgKind::Bool, "").default("false"), "Regroup symbol units", ""),
     Control::new(ArgDef::new("method", ArgKind::Text, "").values(&["incremental", "sheet_x100", "sheet_x1000"]).default("\"incremental\""), "Numbering", "")
-        .choices(&["Use first free number after:", "First free after sheet number X 100", "First free after sheet number X 1000"]),
+        .choices(&["Use first free number after:", "First free after sheet number X 100", "First free after sheet number X 1000"])
+        .beside(0, "start_number"),
     Control::new(ArgDef::new("start_number", ArgKind::Integer, "").default("0"), "Use first free number after", ""),
 ];
 
@@ -28,6 +29,7 @@ static BUTTONS: [Button; 1] = [Button { label: "Clear Annotation", press: clear 
 
 pub static ANNOTATE: Dialog = Dialog {
     report: "Annotation Messages:",
+    idle: "Annotate or Clear Annotation reports here.",
     title: "Annotate Schematic",
     command: "schematic.annotate",
     controls: &CONTROLS,

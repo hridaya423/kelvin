@@ -25,11 +25,12 @@ pub struct Control {
     pub section: &'static str,
     pub help: &'static str,
     pub choices: &'static [&'static str],
+    pub beside: Option<(usize, &'static str)>,
 }
 
 impl Control {
     pub const fn new(def: ArgDef, label: &'static str, section: &'static str) -> Control {
-        Control { def, label, section, help: "", choices: &[] }
+        Control { def, label, section, help: "", choices: &[], beside: None }
     }
 
     pub const fn help(self, help: &'static str) -> Control {
@@ -38,6 +39,10 @@ impl Control {
 
     pub const fn choices(self, choices: &'static [&'static str]) -> Control {
         Control { choices, ..self }
+    }
+
+    pub const fn beside(self, choice: usize, input: &'static str) -> Control {
+        Control { beside: Some((choice, input)), ..self }
     }
 }
 
@@ -48,6 +53,7 @@ pub struct Button {
 
 pub struct Dialog {
     pub report: &'static str,
+    pub idle: &'static str,
     pub title: &'static str,
     pub command: &'static str,
     pub controls: &'static [Control],

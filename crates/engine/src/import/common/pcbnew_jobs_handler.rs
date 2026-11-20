@@ -21,7 +21,7 @@ use crate::pcb::trigo::ANGLE_0;
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
-use super::super::{altium, cadstar, eagle, easyeda, easyedapro, fabmaster, kicad_legacy, pads, pcad};
+use super::super::{allegro, altium, cadstar, eagle, easyeda, easyedapro, fabmaster, geda_pcb, kicad_legacy, pads, pcad};
 use super::render_cache::fill_footprint_render_caches;
 use super::string_utils::replace_illegal_file_name_chars;
 use super::wx_log::WxLog;
@@ -56,6 +56,12 @@ pub const PLUGINS: &[ImportPlugin] = &[
         name: "Legacy",
         can_read_board: kicad_legacy::board::can_read_board,
         load_board: |path, log| kicad_legacy::board::load_board_file(path, log).map_err(LoadError::Io),
+    },
+    ImportPlugin {
+        format: ImportFormat::Auto,
+        name: "Allegro",
+        can_read_board: allegro::can_read_board,
+        load_board: |path, log| allegro::load_board_file(path, log).map_err(LoadError::Io),
     },
     ImportPlugin {
         format: ImportFormat::Auto,
@@ -104,6 +110,12 @@ pub const PLUGINS: &[ImportPlugin] = &[
         name: "Fabmaster",
         can_read_board: fabmaster::can_read_board,
         load_board: |path, log| fabmaster::load_board(path, log).map_err(LoadError::Io),
+    },
+    ImportPlugin {
+        format: ImportFormat::Auto,
+        name: "gEDA / Lepton EDA",
+        can_read_board: geda_pcb::can_read_board,
+        load_board: |path, log| geda_pcb::load_board_file(path, log).map_err(LoadError::Io),
     },
     ImportPlugin {
         format: ImportFormat::Pcad,
@@ -183,6 +195,12 @@ pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
         can_read_library: easyedapro::pcb::can_read_library,
         footprint_enumerate: |path, _| easyedapro::pcb::footprint_enumerate(path).map_err(|error| error.0),
         footprint_load: |path, name, _| easyedapro::pcb::footprint_load(path, name).map_err(|error| error.0),
+    },
+    LibraryPlugin {
+        name: "gEDA / Lepton EDA",
+        can_read_library: geda_pcb::can_read_library,
+        footprint_enumerate: |path, log| geda_pcb::footprint_enumerate(path, log),
+        footprint_load: |path, name, log| geda_pcb::footprint_load(path, name, log),
     },
 ];
 

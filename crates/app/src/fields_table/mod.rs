@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_symbol_fields_table.cpp: the Edit tab of the symbol fields table, with its view controls (Show, Group by), the filter, the scope, Group symbols, the column sort, and the edit of a cell.
 
+mod export;
+mod export_view;
 mod fields;
 mod panel;
 mod presets;
@@ -11,6 +13,7 @@ use rune::{TextEdit, Tx};
 use rune_kit::Kit;
 use serde_json::{Map, Value, json};
 
+pub use export::Tab;
 pub use view::view;
 
 use crate::shell::State;
@@ -127,9 +130,10 @@ pub struct FieldsTable {
     pub status: Option<Status>,
     pub menu: bool,
     pub presets: Vec<presets::Preset>,
-    pub preset_menu: bool,
     pub naming: Option<TextEdit>,
     pub preset_error: Option<String>,
+    pub tab: export::Tab,
+    pub export: export::Export,
     opened_with: Option<Value>,
     pub kit: Kit,
 }
@@ -169,6 +173,19 @@ impl FieldsTable {
 
     pub fn includes_excluded_from_bom(&self) -> bool {
         self.settings.get("include_excluded_from_bom").and_then(Value::as_bool).unwrap_or(false)
+    }
+
+    fn query_args(&self) -> Value {
+        let mut args = json!({ "scope": self.scope.name() });
+        if self.scope != Scope::All
+            && let Some(document) = &self.document
+        {
+            args["document"] = json!(document);
+            if let Some(page) = &self.page {
+                args["page"] = json!(page);
+            }
+        }
+        args
     }
 
     fn preset(&self) -> Value {
@@ -226,14 +243,16 @@ impl State {
             status: None,
             menu: false,
             presets: Vec::new(),
-            preset_menu: false,
             naming: None,
             preset_error: None,
+            tab: export::Tab::Edit,
+            export: export::Export::blank(),
             opened_with: None,
             kit: kit(&self.theme.c),
         });
         self.ui.palette_open = false;
         self.fields_table_load_presets();
+        self.fields_table_load_formats();
         self.fields_table_load();
         let opened = table(self).view_json("");
         table(self).opened_with = Some(opened);
@@ -248,17 +267,9 @@ impl State {
 
     fn fields_table_query(&mut self, with_columns: bool) -> Option<Value> {
         let t = self.fields_table.as_ref()?;
-        let mut args = json!({ "scope": t.scope.name() });
+        let mut args = t.query_args();
         if with_columns && !t.columns.is_empty() {
             args["preset"] = t.preset();
-        }
-        if t.scope != Scope::All
-            && let Some(document) = &t.document
-        {
-            args["document"] = json!(document);
-            if let Some(page) = &t.page {
-                args["page"] = json!(page);
-            }
         }
         match self.engine.as_ref().map(|engine| engine.query("symbol.fields_table", &args))? {
             Ok(result) => Some(result),
@@ -310,6 +321,7 @@ impl State {
 
     pub fn close_fields_table(&mut self) {
         self.fields_table_persist_view();
+        self.fields_table_persist_export();
         self.fields_table = None;
     }
 
@@ -535,6 +547,7 @@ impl State {
                     t.columns.retain(|c| !c.user_field() || names.contains(&c.name.as_str()));
                 }
                 self.fields_table_load_presets();
+                self.fields_table_load_format_presets();
                 self.fields_table_load();
             }
             Err(reason) => t.refuse(format!("{} {reason}", if redo { "Nothing to redo." } else { "Nothing to undo." })),

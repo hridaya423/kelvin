@@ -405,7 +405,7 @@ fn dummy_body_bbox(max_error: i32) -> Box2I {
     bbox
 }
 
-fn transform_box(transform: &Transform, bbox: Box2I) -> Box2I {
+pub(crate) fn transform_box(transform: &Transform, bbox: Box2I) -> Box2I {
     corners(transform_coordinate(transform,bbox.origin()), transform_coordinate(transform,bbox.end()))
 }
 

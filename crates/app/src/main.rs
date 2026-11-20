@@ -1,3 +1,4 @@
+mod board_statistics;
 mod dialogs;
 mod fields_table;
 mod calculator;

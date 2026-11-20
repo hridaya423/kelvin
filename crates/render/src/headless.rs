@@ -76,30 +76,52 @@ pub fn render_rgba(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> 
     rgba
 }
 
+fn request_adapter(instance: &wgpu::Instance, power_preference: wgpu::PowerPreference) -> Option<wgpu::Adapter> {
+    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference, force_fallback_adapter: false, compatible_surface: None, apply_limit_buckets: false })).ok()
+}
+
+fn adapters(instance: &wgpu::Instance, backends: wgpu::Backends) -> Vec<wgpu::Adapter> {
+    if let Some(name) = std::env::var("WGPU_ADAPTER_NAME").ok().map(|n| n.to_lowercase()) {
+        let adapter = pollster::block_on(instance.enumerate_adapters(backends)).into_iter().find(|a| a.get_info().name.to_lowercase().contains(&name));
+        return vec![adapter.unwrap_or_else(|| panic!("no GPU adapter matches WGPU_ADAPTER_NAME={name}"))];
+    }
+    let preferred = wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::LowPower);
+    let mut found: Vec<wgpu::Adapter> = Vec::new();
+    for preference in [preferred, wgpu::PowerPreference::HighPerformance] {
+        if let Some(adapter) = request_adapter(instance, preference) {
+            if !found.iter().any(|a| a.get_info().name == adapter.get_info().name) {
+                found.push(adapter);
+            }
+        }
+    }
+    found
+}
+
 pub(crate) fn headless_device() -> (wgpu::Device, wgpu::Queue) {
     let backends = if cfg!(target_os = "windows") { wgpu::Backends::DX12 } else { wgpu::Backends::all() };
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
-    let named = std::env::var("WGPU_ADAPTER_NAME").ok().map(|n| n.to_lowercase());
-    let adapter = match named {
-        Some(name) => pollster::block_on(instance.enumerate_adapters(backends))
-            .into_iter()
-            .find(|a| a.get_info().name.to_lowercase().contains(&name))
-            .unwrap_or_else(|| panic!("no GPU adapter matches WGPU_ADAPTER_NAME={name}")),
-        None => pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::LowPower),
-            force_fallback_adapter: false,
-            compatible_surface: None,
-            apply_limit_buckets: false,
-        }))
-        .expect("a GPU adapter for headless rendering"),
-    };
-    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("kelvin headless"),
-        required_features: wgpu::Features::empty(),
-        required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
-        experimental_features: Default::default(),
-        memory_hints: wgpu::MemoryHints::MemoryUsage,
-        trace: Default::default(),
-    }))
-    .expect("a GPU device for headless rendering")
+    let candidates = adapters(&instance, backends);
+    assert!(!candidates.is_empty(), "a GPU adapter for headless rendering");
+    let mut failure = String::new();
+    for (index, adapter) in candidates.iter().enumerate() {
+        let request = wgpu::DeviceDescriptor {
+            label: Some("kelvin headless"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
+            experimental_features: Default::default(),
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            trace: Default::default(),
+        };
+        match pollster::block_on(adapter.request_device(&request)) {
+            Ok(pair) => return pair,
+            Err(error) => {
+                let name = adapter.get_info().name;
+                failure = format!("{name}: {error:?}");
+                if let Some(next) = candidates.get(index + 1) {
+                    eprintln!("headless GPU: no device on {name} ({error:?}); trying {}", next.get_info().name);
+                }
+            }
+        }
+    }
+    panic!("a GPU device for headless rendering ({failure})")
 }

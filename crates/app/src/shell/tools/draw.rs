@@ -711,7 +711,9 @@ fn arc_points(origin: V2, start: V2, end: V2, clockwise: bool) -> Option<Vec<V2>
 }
 
 fn point_overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
-    let (Some(_), Some((_, _))) = (s.engine.as_ref(), d.cursor) else { return out };
+    if d.cursor.is_none() {
+        return out;
+    }
     let c = &s.theme.c;
     let scale = super::canvas(s).points_per_nm as f32;
     let centre = screen(s, editor(s).mirror(s, d.end));

@@ -96,6 +96,7 @@ pub struct Run {
     pub log: Vec<String>,
     pub netlist: Vec<String>,
     pub points: Vec<(String, String)>,
+    pub values: Vec<(String, f64)>,
     pub csv: Option<String>,
     pub problems: Vec<String>,
 }
@@ -166,6 +167,7 @@ impl Run {
             traces,
             log: lines("log"),
             netlist: lines("netlist"),
+            values: reply["operating_points"].as_array().map(|items| items.iter().filter_map(|p| Some((p["key"].as_str()?.to_owned(), p["value"].as_f64()?))).collect()).unwrap_or_default(),
             points: reply["operating_points"]
                 .as_array()
                 .map(|items| items.iter().map(|p| (p["signal"].as_str().unwrap_or_default().to_owned(), p["text"].as_str().unwrap_or_default().to_owned())).collect())
@@ -238,6 +240,7 @@ impl State {
     pub fn close_simulator(&mut self) {
         self.simulator_stop();
         self.simulator = None;
+        self.simulator_show_operating_points(Vec::new());
     }
 
     pub fn simulator_toggle(&mut self, signal: &str) {
@@ -254,6 +257,16 @@ impl State {
                 self.simulator_run();
             }
         }
+    }
+
+    pub fn simulator_show_operating_points(&mut self, values: Vec<(String, f64)>) {
+        let (Some(engine), Some(sheets)) = (self.engine.as_ref(), self.sheets.as_mut()) else { return };
+        let Some(schematic) = engine.design().schematic.as_ref() else { return };
+        if sheets.op_values.is_empty() && values.is_empty() {
+            return;
+        }
+        sheets.set_operating_points(schematic, engine.project.as_ref(), values.into_iter().collect());
+        self.rebuild_sheet();
     }
 
     pub fn simulator_expand(&mut self, on: bool) {

@@ -106,3 +106,12 @@ pub fn tabs(s: &mut State) {
         s.simulator_expand(false);
     }
 }
+
+pub fn op(s: &mut State) {
+    opened(s);
+    if s.simulator.is_some() {
+        sim(s).command = rune::TextEdit::new(".op");
+        s.simulator_run();
+        s.simulator_expand(false);
+    }
+}

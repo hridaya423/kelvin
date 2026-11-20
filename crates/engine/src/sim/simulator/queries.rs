@@ -104,7 +104,13 @@ fn run_simulation(engine: &Engine, args: &Args, named: Option<&str>, tuners: &[(
 }
 
 fn op_point_json(point: &OpPoint) -> Value {
-    json!({ "signal": point.signal, "vector": point.vector, "value": point.value, "text": op_point_text(point) })
+    let inner = |signal: &str| signal.get(2..signal.len() - 1).unwrap_or_default().to_owned();
+    let key = match point.trace_type {
+        trace::VOLTAGE | trace::CURRENT => inner(&point.signal),
+        trace::POWER => format!("{}:power", inner(&point.signal)),
+        _ => point.signal.clone(),
+    };
+    json!({ "signal": point.signal, "key": key, "vector": point.vector, "value": point.value, "text": op_point_text(point) })
 }
 
 fn csv_of(simulation: &Simulation, signals: &[String]) -> Option<String> {

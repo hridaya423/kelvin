@@ -168,3 +168,16 @@ fn analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back() {
     assert_eq!(simulator.run.as_ref().unwrap().command, first);
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn an_operating_point_run_puts_the_values_on_the_schematic_until_the_simulator_closes() {
+    let Some((directory, mut s)) = demo_copy("op") else { return };
+    s.open_simulator();
+    sim(&mut s).command = rune::TextEdit::new(".op");
+    s.simulator_run();
+    let sheets = s.sheets.as_ref().unwrap();
+    assert!(sheets.op_values.keys().any(|key| key == "/lowpass"), "{:?}", sheets.op_values.keys().collect::<Vec<_>>());
+    s.close_simulator();
+    assert!(s.sheets.as_ref().unwrap().op_values.is_empty());
+    let _ = std::fs::remove_dir_all(&directory);
+}

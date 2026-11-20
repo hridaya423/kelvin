@@ -116,6 +116,16 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 19:45, Design Blocks panel, symbol editor items, Assign Footprints window (scopes design-blocks, symbol-editor, footprint-assignment), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev-next` and `dev` (head contains `d833bd62`). Gate on this head, debug profile, `TMP` on drive C: comments 0 forbidden, `cargo te` 1,654 passed 0 failed (second run), `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.
+1. Design Blocks panel in the schematic view (`shell/design_blocks.rs`): library tree, search, detail, place, save from selection, update, delete, properties. Test `the_panel_lists_the_blocks_searches_places_and_deletes`; snapshot `sheet-design-blocks`. Limits: no preview, no board panel, no double-click place.
+2. Symbol editor: previous and next unit (`SymbolPreviousUnit`, `SymbolNextUnit`), Show Pin Electrical Types (the renderer draws the type text as `SCH_PIN::GetPinElectricalTypeInfo` places it) and Show Pin Numbers (as in KiCad the toggle has no canvas effect). The menu-bar count test for the symbol bar is 64 now.
+3. Assign Footprints window (`footprint_assignment/`): three panes, filters, assign, delete, automatic association, next and previous unassigned, undo and redo, Save to Schematic (and File), Ctrl+S, Ctrl+Z. The footprint list reads on a worker thread over `LibraryManager::fork`. Test `the_tool_filters_assigns_undoes_and_saves_to_the_schematic`; snapshots `footprint-assignment`, `-filtered`, `-assigned`. Limits are in `docs/progress/footprint-assignment.md`.
+4. Surprise: the first full `cargo te` with `TMP` on drive C failed 4 tests that delete or rename folders (`pcm_tests::packages_install_update_keep_files_and_uninstall`, `vcs::tests::removing_the_repository_deletes_only_the_git_directory_when_asked`, `vcs::tests_history::a_restore_overlays_the_snapshot_and_keeps_what_it_replaces`, `vcs::tests_savers::a_leftover_old_folder_that_cannot_be_removed_leaves_the_history_whole_and_the_next_call_removes_it`; os error 123 on a `.git` path, a folder that still exists after a delete). The four pass alone (`cargo te vcs::`, `cargo te pcm_tests`) and the full set passed on a second run. Suspect: a folder in delete-pending state on drive C while other tests run (virus scan or indexer). One occurrence; not fixed.
+Ledger: footprint-assignment rows 118, 120, 121, 124, 125 set. Loop times: first build and test 240 s; app-only build 13 to 41 s; snapshot 6 to 15 s; comments 19 s, `cargo te` 116 s, `cargo ti` 8 s, `cargo to` 102 s.
+Next: simulator analysis tabs and workbook, cursors, then the remaining symbol editor and sch-edit rows.
+
 ### 2026-11-20 18:50, round 35 faults and the debug build rules (scope sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev-next` (no conflict). Gate on the merged head, debug profile: comments 0 forbidden, `cargo te` 1,654 passed 0 failed, `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.

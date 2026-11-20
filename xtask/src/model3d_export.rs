@@ -605,7 +605,7 @@ fn brep_differences(format: &str, expected_path: &Path, actual_path: &Path, refe
             max[axis] = max[axis].max(solid.max[axis]);
         }
     }
-    let area = kelvin.solids.iter().map(|solid| solid.area).sum::<Option<f64>>().ok_or("Kelvin's BREP has a face that is not planar")?;
+    let area = kelvin.solids.iter().map(|solid| solid.area.map(|area| if solid.flat { area * 2.0 } else { area })).sum::<Option<f64>>().ok_or("Kelvin's BREP has a face that is not planar")?;
     let volume = if with_models { expected.volume } else { kelvin.solids.iter().filter(|solid| solid.closed).map(|solid| solid.volume).sum::<Option<f64>>().ok_or("Kelvin's BREP has a solid without a volume")? };
     let actual = Stats { min, max, area, volume, triangles: 0 };
     compare_stats("total (KiCad STEP of the same options)", &expected, &actual, &mut differences, false);

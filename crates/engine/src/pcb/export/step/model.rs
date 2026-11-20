@@ -40,7 +40,6 @@ pub struct PadPoint {
     pub name: String,
     pub position: V2,
     pub z: f64,
-    pub test_z: f64,
 }
 
 pub struct Instance {
@@ -151,7 +150,6 @@ impl StepModel {
 
     pub fn add_pad_shape(&mut self, pad: &Pad, reference: &str, layer_polygons: &[(PcbLayerId, ShapePolySet)], net: &str) {
         let mut pad_shapes = Vec::new();
-        let mut test_z: Option<f64> = None;
         for (layer, polygons) in layer_polygons {
             let (z, mut thickness) = self.z().layer(*layer);
             if self.extra_pad_thickness {
@@ -164,11 +162,10 @@ impl StepModel {
             Self::make_shapes(&mut pad_shapes, polygons, thickness, z);
             if self.extra_pad_thickness && !polygons.is_empty() {
                 let top = z + thickness;
-                let test_z = *test_z.get_or_insert(top);
                 if *layer == F_CU || *layer == B_CU {
                     let side = if *layer == F_CU { 'F' } else { 'B' };
                     let short_net = net.rsplit('/').next().unwrap_or(net);
-                    self.pad_points.push(PadPoint { name: format!("Pad_{side}_{reference}_{}_{short_net}", pad.number), position: pad.pos, z: top, test_z });
+                    self.pad_points.push(PadPoint { name: format!("Pad_{side}_{reference}_{}_{short_net}", pad.number), position: pad.pos, z: top });
                 }
             }
         }

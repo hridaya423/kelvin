@@ -27,6 +27,7 @@ pub struct BrepSolid {
     pub area: Option<f64>,
     pub volume: Option<f64>,
     pub closed: bool,
+    pub flat: bool,
 }
 
 pub struct Brep {
@@ -231,7 +232,7 @@ fn solids_of(records: &[Record], table: &[Matrix], id: usize, matrix: &Matrix, a
         Kind::Face => {
             let mut walk = Walk { records, table, min: [f64::MAX; 3], max: [f64::MIN; 3], area: 0.0, volume: 0.0, planar: all_lines };
             walk.face(id, matrix, false);
-            out.push(BrepSolid { min: walk.min, max: walk.max, area: walk.planar.then_some(walk.area), volume: None, closed: false });
+            out.push(BrepSolid { min: walk.min, max: walk.max, area: walk.planar.then_some(walk.area), volume: None, closed: false, flat: true });
         }
         Kind::Solid | Kind::Shell => {
             let mut walk = Walk { records, table, min: [f64::MAX; 3], max: [f64::MIN; 3], area: 0.0, volume: 0.0, planar: all_lines };
@@ -245,7 +246,7 @@ fn solids_of(records: &[Record], table: &[Matrix], id: usize, matrix: &Matrix, a
                 walk.shell(shell, &shell_matrix);
             }
             let (area, volume) = (walk.area, walk.volume.abs());
-            out.push(BrepSolid { min: walk.min, max: walk.max, area: walk.planar.then_some(area), volume: (walk.planar && closed).then_some(volume), closed });
+            out.push(BrepSolid { min: walk.min, max: walk.max, area: walk.planar.then_some(area), volume: (walk.planar && closed).then_some(volume), closed, flat: false });
         }
         _ => {}
     }

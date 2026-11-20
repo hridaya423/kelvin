@@ -249,9 +249,9 @@ pub fn write_xao(bodies: &[Body], pad_points: &[PadPoint], origin: V2, name: &st
 
 fn pad_groups(shapes: &Shapes, order: &[usize], pad_points: &[PadPoint], origin: V2) -> BTreeMap<String, Vec<usize>> {
     const TOLERANCE: f64 = 1e-7;
-    let mut points: BTreeMap<&str, Vec<([f64; 2], f64, f64)>> = BTreeMap::new();
+    let mut points: BTreeMap<&str, Vec<([f64; 2], f64)>> = BTreeMap::new();
     for pad in pad_points {
-        points.entry(&pad.name).or_default().push((to_mm(pad.position, origin), pad.z, pad.test_z));
+        points.entry(&pad.name).or_default().push((to_mm(pad.position, origin), pad.z));
     }
     let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     let faces = order.iter().filter(|&&id| shapes.nodes[id].kind == Kind::Face);
@@ -270,9 +270,9 @@ fn pad_groups(shapes: &Shapes, order: &[usize], pad_points: &[PadPoint], origin:
             continue;
         }
         for (key, pairs) in &points {
-            for &([x, y], z, test_z) in pairs {
+            for &([x, y], z) in pairs {
                 let inside = x >= low[0] - TOLERANCE && x <= high[0] + TOLERANCE && y >= low[1] - TOLERANCE && y <= high[1] + TOLERANCE;
-                if inside && (first[2] - z).abs() < TOLERANCE && (first[2] - test_z).abs() < TOLERANCE {
+                if inside && (first[2] - z).abs() < TOLERANCE {
                     groups.entry((*key).to_string()).or_default().push(face_index);
                 }
             }

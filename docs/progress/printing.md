@@ -79,3 +79,9 @@ KiCad's print path needs a GUI, so `kicad-cli` has no oracle for it. Two checks 
 - `BoardPage.items` replaces the two flags of the first slice. It lists the render items drawn on the page, as `PCBNEW_PRINTOUT::setupViewLayers` sets them: with "as item checkboxes", the 21 listed items that the board shows; otherwise the ten always-on items, plus the four via items when the page has a copper layer. Drill marks add the hole items (and the hole walls for full marks in colour). The drawing sheet item follows the title block option.
 - Tests: `cargo test -p kelvin-engine print::` (15 tests).
 - Not done: colour theme application, the picture check, the app side (`page_to_scene`).
+
+### 2026-11-20 14:30: colour theme choice
+
+- `PcbnewPrintoutSettings.theme` and `BoardPage.theme` carry the print colour theme. `set_background_and_theme` follows the OK handler of `DIALOG_PRINT_PCBNEW`: it stores the background and use-theme flags in the application settings and in the printout settings, and takes the selected theme only when "use theme" is on (the editor's theme applies otherwise). The schematic page already carried its theme (`SchPage.theme`, from `use_theme` and `color_theme`).
+- Tests: `cargo test -p kelvin-engine print::` (16 tests).
+- Engine side complete. Open: the picture check and the app side (`page_to_scene`, the colours of a theme are the renderer's job). Both need a render hook in `kelvin-render` and belong to the app lane.

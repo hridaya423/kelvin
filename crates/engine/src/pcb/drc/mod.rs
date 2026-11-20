@@ -23,6 +23,7 @@ pub mod footprint_diff;
 pub mod footprint_needs_update;
 pub mod geometry;
 pub mod hole_size;
+pub mod interactive_courtyard_clearance;
 pub mod hole_to_hole;
 pub mod inspection;
 mod inspection_clearance;

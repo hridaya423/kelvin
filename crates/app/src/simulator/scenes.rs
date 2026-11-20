@@ -4,6 +4,17 @@ use crate::shell::{State, View};
 fn opened(s: &mut State) {
     s.set_view(View::Schematic);
     s.open_simulator();
+    if s.simulator.is_some() {
+        s.simulator_expand(true);
+    }
+}
+
+pub fn dock(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        s.simulator_expand(false);
+        s.simulator_flip(Panel::Legend);
+    }
 }
 
 pub fn open(s: &mut State) {
@@ -47,6 +58,14 @@ pub fn missing(s: &mut State) {
         sim(s).path = "C:/Spice64/bin/ngspice_con.exe".to_owned();
         sim(s).path_input = rune::TextEdit::new("C:/Spice64/bin/ngspice_con.exe");
         s.simulator_check_ngspice();
+    }
+}
+
+pub fn probe(s: &mut State) {
+    dock(s);
+    if s.simulator.is_some() {
+        s.run(crate::shell::keymap::Action::SimProbe);
+        s.simulator_probe("V(Net-_C1-Pad2_)");
     }
 }
 

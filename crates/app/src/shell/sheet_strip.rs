@@ -11,6 +11,10 @@ const BUTTON: f32 = 28.0;
 const SLOT: f32 = BUTTON + 2.0;
 const LEFT_PANEL: f32 = 264.0;
 const RIGHT_PANEL: f32 = 320.0;
+
+fn right_panel(s: &State) -> f32 {
+    if s.simulator.as_ref().is_some_and(|simulator| !simulator.expanded) { crate::simulator::DOCK_W } else { RIGHT_PANEL }
+}
 const FULL_WIDTH: f32 = 780.0;
 
 const GROUPS: [&[DrawKind]; 4] = [
@@ -73,7 +77,7 @@ fn strip(s: &State, window_w: f32) -> Option<El> {
         items.push((true, el().key(format!("sch-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge)));
         items.extend(group.iter().map(|&kind| (false, button(kind))));
     }
-    let room = window_w - LEFT_PANEL - RIGHT_PANEL;
+    let room = window_w - LEFT_PANEL - right_panel(s);
     if room >= FULL_WIDTH {
         return Some(pill(c).key("sch-tools").px(4.0).gap(2.0).children(items.into_iter().map(|(_, item)| item)));
     }
@@ -91,7 +95,7 @@ fn strip(s: &State, window_w: f32) -> Option<El> {
 }
 
 pub fn row_of(s: &State, window_w: f32) -> Option<El> {
-    let full = window_w - LEFT_PANEL - RIGHT_PANEL >= FULL_WIDTH;
+    let full = window_w - LEFT_PANEL - right_panel(s) >= FULL_WIDTH;
     let at = row().key("sch-tools-row").justify_center();
-    strip(s, window_w).map(|strip| if full { at.pin(Some(0.0), Some(space::TOOL_STRIP_TOP), Some(0.0), None).child(strip) } else { at.pin(Some(LEFT_PANEL), Some(space::TOOL_STRIP_TOP), Some(RIGHT_PANEL), None).child(strip) })
+    strip(s, window_w).map(|strip| if full { at.pin(Some(0.0), Some(space::TOOL_STRIP_TOP), Some(0.0), None).child(strip) } else { at.pin(Some(LEFT_PANEL), Some(space::TOOL_STRIP_TOP), Some(right_panel(s)), None).child(strip) })
 }

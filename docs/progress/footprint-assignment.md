@@ -5,8 +5,7 @@ Lane `schematic` (branch `t3/schematic-lane-port`, build directory `C:/kelvin-bu
 
 ## State
 
-Round 1 of lane `schematic`: slice 1 (engine) is done with the gate below. Slice 2 (the three-pane tool) waits for
-`app-tools`.
+Round 1 of lane `schematic`: slice 1 (engine) is done with the gate below. Slice 2 (the three-pane tool) is done in the app.
 
 ## Gate numbers
 
@@ -41,12 +40,20 @@ Done (committed, build result below):
   footprints without a library nickname (`readNetListAndFpFiles`, `guessNickname`). Test:
   `sch::cvpcb::associate::library_tests::a_footprint_filter_chooses_among_equivalent_footprints`.
 
+## Slice 2: the Assign Footprints window (app)
+
+Done (2026-11-20, lane `schematic`; code in `crates/app/src/footprint_assignment/`, test in `crates/app/src/shell/assign_tests.rs`):
+
+- Tools > Assign Footprints opens a modal three-pane window over the engine model (`Assignments`): the symbol list with the assigned footprint of each row, the footprint list with the library list, and a footprint preview that draws the chosen candidate (`footprint_preview`).
+- The footprint list reads on a worker thread over a forked library manager (`LibraryManager::fork`, `load_all` in parallel), because a read of the 155 stock libraries takes minutes on the hard disk. The window shows the list when the read ends.
+- Filters: by symbol footprint filters, by pin count, by the selected library; the search box filters the candidates by text. Assign (double click, Enter), delete (Delete), delete all (with a confirm row), automatic association, next and previous unassigned symbol, and the move to the next unassigned symbol after each assignment.
+- Undo and redo (buttons, Ctrl+Z, Ctrl+Shift+Z). Save to Schematic and Save to Schematic and File (buttons, Ctrl+S): one `symbol.assign_footprints` call, one undo entry. Close with unsaved changes asks Save, Discard, or Keep editing.
+- Test: `shell::assign_tests::the_tool_filters_assigns_undoes_and_saves_to_the_schematic` (filter by pin count, assign and advance, undo and redo, save checked through `read_components`, delete all, discard). Snapshots judged by eye: `footprint-assignment`, `footprint-assignment-filtered`, `footprint-assignment-assigned` (with `KICAD10_FOOTPRINT_DIR` pointing at a four-library copy, to keep the run short).
+
 ## Remaining
 
-- Slice 2: the three-pane tool, the footprint viewer with 3D preview, focus changes, next and previous unassigned
-  symbol, the filter buttons, the equivalence file table dialog (`DIALOG_CONFIG_EQUFILES`: the project's
-  `cvpcb.equivalence_files` list), `Save to Schematic` and `Save to Schematic and File` (the engine applies each
-  assignment to the schematic at once; the save is `Engine::save`).
+- Multi-selection of symbols (KiCad assigns one footprint to every selected symbol); the filters are not kept between runs.
+- The separate footprint viewer window and its 3D tab; the equivalence file table dialog (`DIALOG_CONFIG_EQUFILES`: the project's `cvpcb.equivalence_files` list); Tab to move focus between the panes (`changeFocus` rows 122 and 123).
 - `DIALOG_FP_CONFLICT_ASSIGNMENT_SELECTOR` is not reached in KiCad 10: cvpcb reads the netlist without a `.cmp` file, so
   no component has an alternative footprint. Nothing to port.
 

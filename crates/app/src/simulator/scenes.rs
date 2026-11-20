@@ -69,6 +69,17 @@ pub fn probe(s: &mut State) {
     }
 }
 
+pub fn tune(s: &mut State) {
+    dock(s);
+    if s.simulator.is_some() {
+        s.run(crate::shell::keymap::Action::SimTune);
+        s.simulator_tune("R1", None);
+        s.simulator_tuner_set("R1", 14_000.0);
+        s.simulator_tune("C1", None);
+        s.simulator_run();
+    }
+}
+
 pub fn dark(s: &mut State) {
     ac(s);
     if s.simulator.is_some() {

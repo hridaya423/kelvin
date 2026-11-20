@@ -37,7 +37,7 @@ pub enum StepError {
 
 const TOLERANCE_PER_DIAMETER: f64 = 0.001;
 const MINIMUM_TOLERANCE: f64 = 1e-4;
-const BOUNDARY_SAMPLES: u32 = 4;
+const RANGE_SLACK: f64 = 0.01;
 const BOUNDARY_LIMIT_PER_TOLERANCE: f64 = 10.0;
 const SEARCH_ITERATIONS: usize = 100;
 
@@ -170,17 +170,51 @@ fn tolerance(shell: &Compressed) -> f64 {
     (diameter * TOLERANCE_PER_DIAMETER).max(MINIMUM_TOLERANCE)
 }
 
-fn boundary_on_surface(piece: &Compressed, limit: f64) -> bool {
-    let surface = &piece.faces[0].surface;
-    piece.edges.iter().all(|edge| {
-        let (start, end) = edge.curve.range_tuple();
-        (0..=BOUNDARY_SAMPLES).all(|step| {
-            let point = edge.curve.subs(start + (end - start) * f64::from(step) / f64::from(BOUNDARY_SAMPLES));
-            surface
-                .search_parameter(point, None, SEARCH_ITERATIONS)
-                .or_else(|| surface.search_nearest_parameter(point, None, SEARCH_ITERATIONS))
-                .is_some_and(|(u, v)| surface.subs(u, v).distance(point) <= limit)
-        })
+fn project(surface: &Surface, point: Point3, hint: Option<(f64, f64)>) -> Option<(f64, f64)> {
+    surface
+        .search_parameter(point, hint, SEARCH_ITERATIONS)
+        .or_else(|| surface.search_parameter(point, None, SEARCH_ITERATIONS))
+        .or_else(|| surface.search_nearest_parameter(point, hint, SEARCH_ITERATIONS))
+        .or_else(|| surface.search_nearest_parameter(point, None, SEARCH_ITERATIONS))
+}
+
+fn in_range(value: f64, range: Option<(f64, f64)>, period: Option<f64>) -> bool {
+    match (range, period) {
+        (Some((low, high)), None) => {
+            let slack = (high - low) * RANGE_SLACK;
+            (low - slack..=high + slack).contains(&value)
+        }
+        _ => true,
+    }
+}
+
+fn boundary_projects_onto_surface(piece: &Compressed, tolerance: f64, limit: f64) -> bool {
+    let face = &piece.faces[0];
+    let surface = &face.surface;
+    let (u_range, v_range) = surface.try_range_tuple();
+    face.boundaries.iter().all(|wire| {
+        let mut points: Vec<Point3> = Vec::new();
+        for index in wire {
+            let curve = &piece.edges[index.index].curve;
+            let mut positions: Vec<Point3> = PolylineCurve::from_curve(curve, curve.range_tuple(), tolerance).into_iter().collect();
+            if !index.orientation {
+                positions.reverse();
+            }
+            positions.pop();
+            points.extend(positions);
+        }
+        if let Some(&first) = points.first() {
+            points.push(first);
+        }
+        let mut previous = None;
+        for point in points {
+            let Some((u, v)) = project(surface, point, previous) else { return false };
+            if surface.subs(u, v).distance(point) > limit || !in_range(u, u_range, surface.u_period()) || !in_range(v, v_range, surface.v_period()) {
+                return false;
+            }
+            previous = Some((u, v));
+        }
+        true
     })
 }
 
@@ -209,7 +243,7 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
         if piece.faces.len() != 1 {
             continue;
         }
-        if !boundary_on_surface(&piece, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE) {
+        if !boundary_projects_onto_surface(&piece, tolerance, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE) {
             continue;
         }
         clamp_surface(&mut piece.faces[0].surface);

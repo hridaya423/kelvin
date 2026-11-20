@@ -15,8 +15,8 @@ use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_render::sch::{
-    Connectivity, ItemHandles, NetHighlight, SchRenderSettings, SchematicSettings, ScreenMarker, SheetContext, SheetNets, SheetScene,
-    build_sheet_scene, cross_probe_connection, net_highlights, sheet_nets,
+    Connectivity, ItemHandles, NetHighlight, OperatingOverlay, SchRenderSettings, SchematicSettings, ScreenMarker, SheetContext, SheetNets, SheetScene,
+    build_sheet_scene, cross_probe_connection, net_highlights, operating_point_overlay, sheet_nets,
 };
 use kelvin_render::{Emphasis, Handle, Scene};
 
@@ -51,6 +51,8 @@ pub struct Sheets {
     pub markers: Vec<ScreenMarker>,
     pub highlighted: String,
     highlights: Vec<NetHighlight>,
+    pub op_values: HashMap<String, f64>,
+    operating: Vec<OperatingOverlay>,
 }
 
 impl Sheets {
@@ -87,6 +89,8 @@ impl Sheets {
             markers: Vec::new(),
             highlighted: String::new(),
             highlights: Vec::new(),
+            op_values: HashMap::new(),
+            operating: Vec::new(),
         }
     }
 
@@ -125,9 +129,22 @@ impl Sheets {
         if let Some(highlight) = self.highlights.get(self.current) {
             highlight.apply(&mut connectivity);
         }
+        if let Some(overlay) = self.operating.get(self.current) {
+            if cfg.appearance_show_op_voltages {
+                connectivity.operating_points.extend(overlay.voltages.clone());
+            }
+            if cfg.appearance_show_op_currents {
+                connectivity.operating_points.extend(overlay.currents.clone());
+            }
+        }
         let screen = schematic.hierarchy[self.current].screen;
         connectivity.markers = self.markers.iter().filter(|m| m.on_sheet(self.current, screen)).map(|m| m.marker.clone()).collect();
         build_sheet_scene(&context, &render, &self.settings, &connectivity)
+    }
+
+    pub fn set_operating_points(&mut self, schematic: &Schematic, project: Option<&Project>, values: HashMap<String, f64>) {
+        self.operating = if values.is_empty() { Vec::new() } else { operating_point_overlay(schematic, project.map(|p| &p.file), &self.settings, &values) };
+        self.op_values = values;
     }
 
     pub fn item_of(&self, handle: Handle) -> Option<usize> {
@@ -257,6 +274,8 @@ impl State {
             Action::SchShowErcErrors => &mut cfg.appearance_show_erc_errors,
             Action::SchShowErcExclusions => &mut cfg.appearance_show_erc_exclusions,
             Action::SchShowPinAltIcons => &mut cfg.appearance_show_pin_alt_icons,
+            Action::SchShowOpVoltages => &mut cfg.appearance_show_op_voltages,
+            Action::SchShowOpCurrents => &mut cfg.appearance_show_op_currents,
             _ => return false,
         };
         *flag = !*flag;
@@ -274,6 +293,8 @@ impl State {
             Action::SchShowErcErrors => cfg.appearance_show_erc_errors,
             Action::SchShowErcExclusions => cfg.appearance_show_erc_exclusions,
             Action::SchShowPinAltIcons => cfg.appearance_show_pin_alt_icons,
+            Action::SchShowOpVoltages => cfg.appearance_show_op_voltages,
+            Action::SchShowOpCurrents => cfg.appearance_show_op_currents,
             Action::AnnotateAuto => self.ui.annotate_auto,
             Action::LineModeFree => cfg.drawing_line_mode == 0,
             Action::LineMode90 => cfg.drawing_line_mode == 1,

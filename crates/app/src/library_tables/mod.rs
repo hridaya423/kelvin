@@ -281,9 +281,9 @@ impl State {
         }
         let Some(tables) = self.library_tables.take() else { return };
         let mut failed = Vec::new();
-        for side in tables.sides.iter().flatten() {
+        for (tab, side) in tables.sides.iter().enumerate().filter_map(|(tab, side)| Some((tab, side.as_ref()?))) {
             let rows: Vec<LibraryTableRow> = side.entries.iter().map(row_of).collect();
-            if rows == side.before || session_only() {
+            if rows == side.before || (tab == 0 && session_only()) {
                 continue;
             }
             let Some(path) = &side.path else { continue };

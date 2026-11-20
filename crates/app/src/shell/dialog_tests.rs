@@ -827,3 +827,63 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
     assert_eq!((s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x), (!wires, 2, 200));
     assert_ne!((wires, mode, pitch), (!wires, 2, 200));
 }
+
+#[test]
+fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table() {
+    use kelvin_engine::library::LibraryKind;
+    use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
+    let Some((directory, mut s)) = project_copy("library-tables") else { return };
+    s.open_library_tables(LibraryKind::Symbol);
+    s.library_tables_tab(1);
+    let rows = |s: &State| s.library_tables.as_ref().unwrap().side().unwrap().entries.len();
+    let first = rows(&s);
+    assert!(first > 0, "the project of the demo has its own symbol library");
+    s.library_tables_add();
+    let added = first;
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::URI).clone_from(&rune::TextEdit::new("${KIPRJMOD}/extra.kicad_sym"));
+    s.library_tables_ok();
+    assert!(s.library_tables.is_some(), "a library without a nickname keeps the dialog open");
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Library must have a nickname."));
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("a:b"));
+    s.library_tables_ok();
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Illegal character ':' in nickname 'a:b'."));
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("extra"));
+    s.library_tables_select(added);
+    s.library_tables_move(true);
+    assert_eq!(s.library_tables.as_ref().unwrap().selected, Some(added - 1));
+    let new = added - 1;
+    let duplicate = s.library_tables.as_ref().unwrap().side().unwrap().entries[added].cells[0].text.clone();
+    crate::library_tables::edit_of(&mut s, new, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new(duplicate.clone()));
+    s.library_tables_ok();
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some(format!("Multiple libraries cannot share the same nickname ('{duplicate}').").as_str()));
+    crate::library_tables::edit_of(&mut s, new, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("extra"));
+    s.library_tables_toggle(new, true);
+    s.library_tables_ok();
+    assert!(s.library_tables.is_none());
+    let written = LibraryTable::read(&directory.join("sym-lib-table"), LibraryTableType::Symbol).expect("OK writes the project table");
+    assert_eq!(written.rows.len(), first + 1);
+    let extra = written.row("extra").expect("the new row is written");
+    assert_eq!((extra.uri.as_str(), extra.hidden, extra.disabled), ("${KIPRJMOD}/extra.kicad_sym", true, false));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn configure_paths_check_the_rows_and_ok_keeps_only_what_differs_from_the_defaults() {
+    let mut s = State::blank();
+    s.open_configure_paths();
+    s.configure_paths_add();
+    let last = s.configure_paths.as_ref().unwrap().rows.len() - 1;
+    crate::configure_paths::edit_of(&mut s, last, true).clone_from(&rune::TextEdit::new("D:/libraries"));
+    s.configure_paths_ok();
+    assert_eq!(s.configure_paths.as_ref().unwrap().status.as_deref(), Some("Environment variable name cannot be empty."));
+    crate::configure_paths::edit_of(&mut s, last, false).clone_from(&rune::TextEdit::new("KIPRJMOD"));
+    s.configure_paths_ok();
+    assert_eq!(s.configure_paths.as_ref().unwrap().status.as_deref(), Some("The name KIPRJMOD is reserved, and cannot be used."));
+    crate::configure_paths::edit_of(&mut s, last, false).clone_from(&rune::TextEdit::new("my lib"));
+    s.configure_paths_ok();
+    assert_eq!(s.configure_paths.as_ref().unwrap().status.as_deref(), Some("A name takes upper case letters, digits and underscores only."));
+    crate::configure_paths::edit_of(&mut s, last, false).clone_from(&rune::TextEdit::new("MY_LIBS"));
+    s.configure_paths_select(last);
+    s.configure_paths_ok();
+    assert!(s.configure_paths.is_none());
+}

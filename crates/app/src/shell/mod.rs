@@ -1212,7 +1212,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     cx.help_look(tooltip(&s.theme));
     let window_h = cx.layout_size("shell").map_or(900.0, |[_, h]| h);
-    if std::env::var_os("KELVIN_LAYOUT_DEBUG").is_some() { eprintln!("LAYOUT shell={:?} palette={:?} checks={:?}", cx.layout_size("shell"), cx.layout_size("palette"), cx.layout_size("checks-card")); }
     let e = space::EDGE;
     let below_top = e + space::CONTROL + 8.0;
     let bottom = space::STATUS_H + e;

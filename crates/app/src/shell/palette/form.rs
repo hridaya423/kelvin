@@ -591,7 +591,7 @@ pub fn enter(s: &mut State) {
 
 pub fn close(s: &mut State) {
     crate::dialogs::remember(s);
-    if s.palette.form.take().is_some_and(|f| f.dialog.is_some()) {
+    if s.palette.form.take().is_some_and(|f| f.dialog.is_some() || f.export.as_ref().is_some_and(|export| export.log.is_some())) {
         s.ui.palette_open = false;
     }
 }

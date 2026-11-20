@@ -10,12 +10,12 @@ use crate::shell::State;
 use crate::shell::chrome::{caps, group_label};
 use crate::theme::{Colors, radius, space, text as ty};
 
-const WIDTH: f32 = 880.0;
+const WIDTH: f32 = 980.0;
 const HEIGHT: f32 = 660.0;
 const HEADER_H: f32 = 48.0;
 const FOOTER_H: f32 = 56.0;
 const TOOLBAR_H: f32 = 52.0;
-const SIDE_W: f32 = 280.0;
+const SIDE_W: f32 = 260.0;
 const ROW_H: f32 = 28.0;
 const LINE_H: f32 = 18.0;
 

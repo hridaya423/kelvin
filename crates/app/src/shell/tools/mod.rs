@@ -6,6 +6,7 @@
 mod board;
 mod clarify;
 mod draw;
+mod zone_card;
 mod edit;
 mod filter;
 mod grid;
@@ -79,6 +80,7 @@ pub enum Active {
 #[derive(Default)]
 pub struct Tools {
     pub active: Option<Active>,
+    zone_net: Option<i32>,
     pub select: select::Select,
     router_mode: route::Mode,
     camera: Option<(usize, [f64; 2], f64)>,
@@ -403,6 +405,9 @@ pub fn layer(s: &State) -> Vec<El> {
     }
     if let Some(menu) = &s.tools.select.clarify {
         out.push(clarify::view(s, menu));
+    }
+    if let Some(Active::Draw(d)) = &s.tools.active {
+        out.extend(zone_card::view(s, d));
     }
     out
 }

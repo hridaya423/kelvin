@@ -85,15 +85,28 @@ pub struct Draw {
     clockwise: bool,
     locked: bool,
     width: Option<(LayerId, i32)>,
+    net: Option<i32>,
 }
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, segments: Vec::new(), clockwise: false, locked: false, width: None }
+        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None }
     }
 
     pub fn kind(&self) -> Kind {
         self.kind
+    }
+
+    pub fn zone(&self) -> bool {
+        self.kind == Kind::Zone
+    }
+
+    pub fn net(&self) -> Option<i32> {
+        self.net
+    }
+
+    pub fn set_net(&mut self, net: Option<i32>) {
+        self.net = net;
     }
 
     pub fn started(&self) -> bool {
@@ -127,7 +140,11 @@ pub fn start(s: &mut State, kind: Kind) {
     }
     super::selection_tool(s);
     s.tools.select.cancel();
-    s.tools.active = Some(Active::Draw(Draw::new(kind)));
+    let mut d = Draw::new(kind);
+    if kind == Kind::Zone {
+        d.net = super::zone_card::start_net(s);
+    }
+    s.tools.active = Some(Active::Draw(d));
 }
 
 fn layer(s: &State, d: &Draw) -> Option<(String, i32)> {
@@ -274,17 +291,18 @@ fn click(s: &mut State, double: bool) {
 fn finish_outline(s: &mut State) {
     let Some(d) = draw(s) else { return };
     let corners: Vec<Value> = d.points.iter().map(|&p| at_json(p)).collect();
-    let kind = d.kind;
+    let (kind, zone_net) = (d.kind, d.net);
     d.reset();
     if corners.len() < 3 {
         return;
     }
     let mut args = json!({ "points": corners });
     if kind == Kind::Zone {
-        let net = s.net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map(|n| n.name.clone());
+        let net = zone_net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map(|n| n.name.clone());
         if let Some(name) = net.filter(|name| !name.is_empty()) {
             args["net"] = json!(name);
         }
+        s.tools.zone_net = zone_net;
     }
     commit(s, args);
 }
@@ -392,7 +410,11 @@ pub fn status(s: &State, d: &Draw) -> String {
         (Kind::Arc, 1) => "click the start",
         (Kind::Arc, _) => "click the end · / flips",
     };
-    if matches!(d.kind, Kind::Zone | Kind::RuleArea) {
+    if d.kind == Kind::Zone {
+        let net = d.net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map_or("no net".to_owned(), |n| n.name.clone());
+        return format!("{name} · {net} · {next}");
+    }
+    if d.kind == Kind::RuleArea {
         return format!("{name} · {next}");
     }
     format!("{name} · {width} · {next}")

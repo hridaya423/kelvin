@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/exporters/export_idf.cpp, with the board and library file writers of utils/idftools/idf_parser.cpp (IDF3_BOARD) and idf_outlines.cpp (BOARD_OUTLINE).
+// Port of KiCad 10.0.8 pcbnew/exporters/export_idf.cpp, with the board and library file writers of utils/idftools/idf_parser.cpp (IDF3_BOARD, IDF3_COMPONENT, IDF3_COMP_OUTLINE_DATA, GetComponentOutline, MatchCompOutline) and idf_outlines.cpp (BOARD_OUTLINE, IDF3_COMP_OUTLINE::writeData).
 
 use std::collections::BTreeMap;
 use std::f64::consts::{FRAC_PI_2, PI};

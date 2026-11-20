@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::pcb::model3d::idf_outlines::read_component_outline;
 use crate::project::env_vars::Environment;
 
 use super::*;
@@ -126,7 +127,7 @@ fn export_models(directory: &str, files: &[(&str, &str)], footprints: &[String])
     for (name, text) in files {
         std::fs::write(folder.join(name), text).expect("the outline file is written");
     }
-    let folder_text = folder.to_string_lossy().replace('\', "/");
+    let folder_text = folder.to_string_lossy().replace('\\', "/");
     let text = board_with(&footprints.iter().map(|footprint| footprint.replace("{DIR}", &folder_text)).collect::<Vec<_>>());
     let board = crate::pcb::parse_board(&text).expect("the test board parses");
     let options = IdfOptions { unit: IdfUnit::Mm, x_ref: 120.0, y_ref: 65.0, include_unspecified: true, include_dnp: true };
@@ -145,15 +146,6 @@ fn idf_models_become_library_outlines_and_placements() {
 LIBRARY_FILE 3.0 \"Created by KiCad 10.0.8-kelvin\" 2026/00/5.4:8:0 1
 .END_HEADER
 
-.MECHANICAL
-\"CAN\" \"TALL\" THOU 100.0
-0 0.0 0.0 0
-0 200.0 0.0 0
-0 200.0 100.0 0
-0 0.0 100.0 0
-0 0.0 0.0 0
-.END_MECHANICAL
-
 # Hand-made for Kelvin
 .ELECTRICAL
 \"BOX\" \"PART1\" MM 2.50000
@@ -165,6 +157,15 @@ LIBRARY_FILE 3.0 \"Created by KiCad 10.0.8-kelvin\" 2026/00/5.4:8:0 1
 PROP \"COLOR\" \"BLACK\"
 PROP \"VENDOR\" \"Kelvin\"
 .END_ELECTRICAL
+
+.MECHANICAL
+\"CAN\" \"TALL\" THOU 100.0
+0 0.0 0.0 0
+0 200.0 0.0 0
+0 200.0 100.0 0
+0 0.0 100.0 0
+0 0.0 0.0 0
+.END_MECHANICAL
 
 ";
     assert_eq!(files.library, expected_library);
@@ -204,4 +205,27 @@ fn two_files_with_one_geometry_and_part_but_different_shapes_are_refused() {
     let second = footprint_with_model("U2", "F.Cu", "121 65", "{DIR}/other.idf", "0 0 0", 0.0);
     let error = export_models("kelvin-idf-duplicate", &[("box.idf", BOX_OUTLINE), ("other.idf", &other)], &[first, second]).expect_err("the shapes differ");
     assert!(error.message.contains("duplicate UID for different Component Outlines: 'BOX_PART1'"), "{}", error.message);
+}
+
+#[test]
+fn the_outlines_in_kicads_example_library_read_and_survive_a_write_and_read() {
+    let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
+    let path = Path::new(&reference).join("kicad/utils/idftools/idf_examples/test_idf2.emp");
+    let text = std::fs::read_to_string(&path).expect("the example library exists");
+    let body = text.split_once(".END_HEADER\n\n").expect("the library has a header").1;
+    let sections: Vec<&str> = body.split_inclusive("\n\n").collect();
+    assert_eq!(sections.len(), 16);
+    for section in sections {
+        let mut outline = read_component_outline(section).expect("the section reads");
+        let header = section.lines().find(|line| line.starts_with('"')).expect("the section has a name line");
+        assert!(header.starts_with(&format!("\"{}\" \"{}\" ", outline.geometry, outline.part)), "{header}");
+        assert_eq!(outline.comp_type, CompType::Elec);
+        assert!(!outline.comments.is_empty());
+        let mut written = String::new();
+        write_component_outline(&mut written, &mut outline).expect("the section writes");
+        let again = read_component_outline(&written).expect("the written section reads");
+        assert_eq!((again.geometry, again.part, again.unit, again.comments, again.props), (outline.geometry, outline.part, outline.unit, outline.comments, outline.props));
+        assert!((again.thickness - outline.thickness).abs() < 1e-9, "{header}");
+        assert_eq!(again.outlines.len(), outline.outlines.len(), "{header}");
+    }
 }

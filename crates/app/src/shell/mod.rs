@@ -1086,7 +1086,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     let checked = s.take_check(tx);
-    let versioned = s.vcs_take();
+    let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, tx);
     let built = s.take_3d_build(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
@@ -1827,6 +1827,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("vcs-amend", crate::vcs::scenes::amend),
     ("vcs-branches", crate::vcs::scenes::branches),
     ("vcs-remote", crate::vcs::scenes::remote),
+    ("vcs-remote-https", crate::vcs::scenes::remote_https),
+    ("vcs-remote-https-user-missing", crate::vcs::scenes::remote_https_user_missing),
+    ("vcs-remote-ssh", crate::vcs::scenes::remote_ssh),
+    ("vcs-remote-ssh-missing-key", crate::vcs::scenes::remote_ssh_missing_key),
+    ("vcs-remote-ssh-encrypted", crate::vcs::scenes::remote_ssh_encrypted_key),
+    ("vcs-remote-local", crate::vcs::scenes::remote_local),
+    ("vcs-prefs", crate::vcs::scenes::preferences),
+    ("vcs-prefs-own-author", crate::vcs::scenes::preferences_own_author),
+    ("vcs-prefs-bad-interval", crate::vcs::scenes::preferences_bad_interval),
+    ("vcs-tracking-off", crate::vcs::scenes::tracking_off),
+    ("vcs-integration-off", crate::vcs::scenes::integration_off),
     ("vcs-none", crate::vcs::scenes::none),
     ("vcs-error", crate::vcs::scenes::error),
     ("vcs-dirty", crate::vcs::scenes::dirty),

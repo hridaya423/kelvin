@@ -95,6 +95,12 @@ Two tool descriptions outside this lane lost their line continuations, as two vc
 
 ## Reports
 
+Report of 2026-11-20, vcs round 4 (sign-in fields and Git preferences; branch `t3/altium-footprint-import`):
+
+- Rows 217 (done), 218 and 219 (partial) of `11-dialogs.md` and 411 to 413 of `14-unassigned.md`. The remote form of the version control panel has the connection type, the HTTPS user name and password or token, the SSH key file and key password; a Preferences section has `git.enableGit`, the update interval (which now drives a fetch), and the commit author. Details, gate numbers and the judged snapshots: `docs/progress/vcs.md`, "Round 4 result". Gates: `cargo xtask vcs` 21 of 21; app tests 155 passed; `cargo xtask comments` 0 forbidden.
+- Shared edits: `crates/app/src/shell/mod.rs` (the scene table and `s.vcs_tick()` in the poll). New engine API for lane shell: `vcs::{git_preferences, set_git_preferences, default_ssh_key, repository_ssh_key, set_repository_login}`; `vcs.remote` has three new arguments.
+- Next: ODBC for drivers other than SQLite3 (plan below in `import-misc.md`), then the Allegro net-class passes and the Altium project import.
+
 Report of 2026-11-20, import-misc slice 8 (Allegro 15 of 15, database and HTTP libraries; branch `t3/altium-footprint-import`):
 
 - Allegro `.brd`: `cargo xtask import-compare allegro` equal 15 of 15. The last board (`CutiePi_V2_3`, a hexagon vertex off by 1 nm) came from `MakeRegularPolygonPoints`: `GetRotated` with a `VECTOR2D` resolves to the `VECTOR2I` overload, which rounds the rotated point before the centre is added. The fix is in `geom/shape_utils.rs` (shared code): Allegro 15 of 15 and Fabmaster 4 of 4 hold. FMA experiment of your 06:05 message: `math.fma` in all four orders gives `-73712585`, not `-73712584`, because the product with `p.x = 0` is exact; no contraction explains it, and `rotate_point_d` is unchanged. Evidence in `import-misc.md`.

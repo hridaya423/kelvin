@@ -296,3 +296,67 @@ pub fn scene(s: &mut State) {
         select(s, &id);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use kelvin_engine::core::Call;
+    use serde_json::json;
+
+    use super::{Panel, place, select};
+    use crate::shell::keymap::Action;
+    use crate::shell::palette::form;
+    use crate::shell::{State, View, tools};
+
+    fn project(name: &str) -> (std::path::PathBuf, State) {
+        let dir = std::env::temp_dir().join(format!("kelvin-design-blocks-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
+        std::fs::write(
+            dir.join("p.kicad_sch"),
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("p.kicad_pcb"), kelvin_engine::pcb::write_board(&kelvin_engine::pcb::board::Board::default())).unwrap();
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        (dir, s)
+    }
+
+    fn call(s: &mut State, command: &str, args: serde_json::Value) {
+        s.engine_call(Call { command: command.into(), args });
+    }
+
+    fn names(panel: &Panel) -> Vec<String> {
+        panel.shown().map(|block| block.name.clone()).collect()
+    }
+
+    #[test]
+    fn the_panel_lists_the_blocks_searches_places_and_deletes() {
+        let (dir, mut s) = project("the_panel_lists");
+        call(&mut s, "design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }));
+        let root = s.engine.as_ref().unwrap().design().schematic().hierarchy[0].path.as_string();
+        call(&mut s, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": "Amp", "description": "An amplifier", "keywords": "gain" }));
+        call(&mut s, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": "Filter", "description": "A filter", "keywords": "lowpass" }));
+        s.run(Action::ToggleDesignBlocks);
+        let panel = s.design_blocks.as_ref().expect("the panel opens");
+        assert_eq!(panel.libraries, ["Blocks"]);
+        assert_eq!(names(panel), ["Amp", "Filter"]);
+        s.design_blocks.as_mut().unwrap().filter = rune::TextEdit::new("lowpass");
+        assert_eq!(names(s.design_blocks.as_ref().unwrap()), ["Filter"]);
+        s.design_blocks.as_mut().unwrap().filter = rune::TextEdit::new("");
+        select(&mut s, "Blocks:Amp");
+        place(&mut s, false);
+        assert!(s.tools.active.is_some(), "Place starts the block tool");
+        tools::selection_tool(&mut s);
+        super::act_on_block(&mut s, "design_block.delete");
+        assert_eq!(s.palette.form.as_ref().map(|form| form.name), Some("design_block.delete"));
+        form::apply(&mut s);
+        assert_eq!(names(s.design_blocks.as_ref().unwrap()), ["Filter"]);
+        assert!(s.design_blocks.as_ref().unwrap().selected.is_none());
+        s.run(Action::ToggleDesignBlocks);
+        assert!(s.design_blocks.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

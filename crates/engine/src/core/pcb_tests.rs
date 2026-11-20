@@ -1508,3 +1508,50 @@ fn edit_zone_sets_the_keepout_and_placement_of_a_rule_area_and_keeps_its_name_un
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+#[test]
+fn exchange_footprints_follows_the_dialog_scope_flags_and_report_in_one_undo_step() {
+    let mut engine = project_with_library();
+    let library = engine.design().dir.join("test.pretty");
+    std::fs::write(
+        library.join("C.kicad_mod"),
+        "(footprint \"C\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
+         (property \"Reference\" \"REF**\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000011\") \
+         (effects (font (size 1 1) (thickness 0.15)))) \
+         (property \"Value\" \"C\" (at 0 2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000012\") \
+         (effects (font (size 1 1) (thickness 0.15)))) \
+         (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000013\")) \
+         (pad \"2\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000014\")))",
+    )
+    .unwrap();
+    let run = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]);
+    run(&mut engine, "board.place_footprint", json!({ "footprint": "Test:R", "at": [5_000_000, 6_000_000] })).unwrap();
+    let id = the_footprint(&engine).uuid.to_string();
+    run(&mut engine, "board.set_footprint_properties", json!({ "selection": [id], "orientation": 90.0, "locked": true, "clearance": 200_000 })).unwrap();
+    let before = engine.design().render(DocId::Board);
+    let pad_id = the_footprint(&engine).pads[0].uuid;
+
+    let kept = run(&mut engine, "board.exchange_footprints", json!({ "mode": "change", "match": "all", "footprint": "Test:C", "reset_clearance_overrides": false })).unwrap();
+    let changed = the_footprint(&engine);
+    assert_eq!((changed.fpid.format().as_str(), changed.uuid.to_string(), changed.pos, changed.locked, changed.orient.degrees()), ("Test:C", id.clone(), V2::new(5_000_000, 6_000_000), true, 90.0));
+    assert_eq!((changed.pads.len(), changed.pads[0].uuid, changed.clearance), (2, pad_id, Some(200_000)), "the first pad keeps its identity, the clearance override stays");
+    assert_eq!(kept.output[0]["report"][0]["severity"], "action");
+    assert_eq!(kept.output[0]["report"][0]["message"].as_str().map(|m| m.contains("from 'Test:R' to 'Test:C'")), Some(true), "{kept:?}");
+
+    run(&mut engine, "board.exchange_footprints", json!({ "mode": "change", "match": "selected", "selection": [id], "footprint": "Test:R" })).unwrap();
+    assert_eq!((the_footprint(&engine).pads.len(), the_footprint(&engine).clearance), (1, None), "the clearance override comes from the library by default");
+
+    let again = run(&mut engine, "board.exchange_footprints", json!({ "mode": "update", "match": "reference", "pattern": "ref*" })).unwrap();
+    assert_eq!(again.output[0]["report"][0]["severity"], "info", "a footprint equal to its library item has no changes: {again:?}");
+    let none = run(&mut engine, "board.exchange_footprints", json!({ "mode": "update", "match": "library_id", "pattern": "Test:Z" })).unwrap();
+    assert!(none.output[0]["report"].as_array().unwrap().is_empty(), "no footprint has that library id");
+    let missing = run(&mut engine, "board.exchange_footprints", json!({ "mode": "change", "match": "all", "footprint": "Test:Z" })).unwrap();
+    assert_eq!(missing.output[0]["report"][0]["severity"], "error");
+    assert_eq!(the_footprint(&engine).fpid.format(), "Test:R", "a missing library footprint changes nothing");
+    assert!(run(&mut engine, "board.exchange_footprints", json!({ "mode": "change", "match": "all", "footprint": "R" })).is_err());
+
+    for _ in 0..2 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

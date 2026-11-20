@@ -92,16 +92,20 @@ fn new_blob_bytes(git: &Git, commit: &str, seen: &mut HashSet<String>) -> u64 {
         .sum()
 }
 
-const REMOVE_RETRY_PAUSES_MS: [u64; 5] = [0, 50, 100, 200, 400];
+const REMOVE_RETRY_PAUSES_MS: [u64; 9] = [0, 25, 50, 100, 200, 400, 800, 1600, 3200];
 
-pub(super) fn remove_dir_retrying(path: &Path) -> bool {
+pub(super) fn remove_dir_retrying(path: &Path) -> std::io::Result<()> {
+    let mut last = Ok(());
     for pause in REMOVE_RETRY_PAUSES_MS {
-        std::thread::sleep(std::time::Duration::from_millis(pause));
-        if std::fs::remove_dir_all(path).is_ok() || !path.exists() {
-            return true;
+        if pause > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(pause));
+        }
+        last = std::fs::remove_dir_all(path);
+        if last.is_ok() || !path.exists() {
+            return Ok(());
         }
     }
-    false
+    last
 }
 
 impl LocalHistory {
@@ -156,28 +160,28 @@ impl LocalHistory {
             }
         }
         let trim = self.swap_path("_trim");
-        let _ = std::fs::remove_dir_all(&trim);
+        let _ = remove_dir_retrying(&trim);
         if std::fs::create_dir_all(&trim).is_err() {
             return false;
         }
         match self.rebuild(&keep, &tags, &trim) {
             Some(()) => {}
             None => {
-                let _ = std::fs::remove_dir_all(&trim);
+                let _ = remove_dir_retrying(&trim);
                 return false;
             }
         }
         let old = self.swap_path("_old");
         if std::fs::rename(&self.history, &old).is_err() {
-            let _ = std::fs::remove_dir_all(&trim);
+            let _ = remove_dir_retrying(&trim);
             return false;
         }
         if std::fs::rename(&trim, &self.history).is_err() {
             let _ = std::fs::rename(&old, &self.history);
-            let _ = std::fs::remove_dir_all(&trim);
+            let _ = remove_dir_retrying(&trim);
             return false;
         }
-        remove_dir_retrying(&old);
+        let _ = remove_dir_retrying(&old);
         true
     }
 
@@ -192,7 +196,7 @@ impl LocalHistory {
         }
         for leftover in [old, self.swap_path("_trim")] {
             if leftover.exists() && self.history.is_dir() {
-                remove_dir_retrying(&leftover);
+                let _ = remove_dir_retrying(&leftover);
             }
         }
     }

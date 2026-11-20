@@ -43,7 +43,7 @@ pub(super) fn validate_document(engine: &Engine, document: Option<&ct::DocumentS
     Err(bad_request(format!("the requested document {name} is not open")))
 }
 
-fn parse_requested_item_types(types: &[i32]) -> Vec<KicadT> {
+pub(super) fn parse_requested_item_types(types: &[i32]) -> Vec<KicadT> {
     types.iter().filter_map(|&value| kicad_t_from_proto(value)).collect()
 }
 

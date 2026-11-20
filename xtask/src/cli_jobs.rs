@@ -575,7 +575,7 @@ fn run_in_copy(program: &Path, case: &Case, work: &Path, before: &BTreeMap<Strin
             let label = if *name == work_text { "<WORK>" } else { "<TEMP>" };
             text = text.replace(&name.replace('/', "\\"), label).replace(&name.replace('\\', "/"), label);
         }
-        mask_uuids(&text)
+        mask_uuids(&text).split('\n').map(|line| if line.starts_with("Export time ") { "Export time <SECONDS> s" } else { line }).collect::<Vec<_>>().join("\n")
     };
     Some(Run { code, stdout: clean(stdout), stderr: clean(stderr), changed, deleted })
 }
@@ -644,7 +644,6 @@ fn load(directory: &Path) -> Option<Run> {
 }
 
 const MASKED_LINES: &[(&str, &str)] = &[
-    ("3D export time", "Export time "),
     ("netlist date", "(date \""),
     ("netlist date", "<date>"),
     ("statistics report date", "- Date: "),

@@ -4,6 +4,7 @@
 mod assembly;
 mod clamp;
 mod colours;
+mod fill;
 mod guard;
 
 use std::collections::BTreeMap;
@@ -18,12 +19,13 @@ use truck_stepio::r#in::ruststep::{
     tables::PlaceHolder,
 };
 use truck_stepio::r#in::{ShellHolder, Table};
-use truck_topology::compress::CompressedShell;
+use truck_topology::compress::{CompressedEdgeIndex, CompressedShell};
 
 use super::sg::{calc_triangle_normals, Appearance, FaceSet, Link, Scene, Shape, Transform};
 use assembly::{apply, Placements};
 use clamp::clamp_surface;
 use colours::{Colours, Rgb};
+use fill::fill;
 use guard::Guard;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -188,22 +190,27 @@ fn in_range(value: f64, range: Option<(f64, f64)>, period: Option<f64>) -> bool 
     }
 }
 
+fn boundary_points(piece: &Compressed, tolerance: f64, wire: &[CompressedEdgeIndex]) -> Vec<Point3> {
+    let mut points = Vec::new();
+    for index in wire {
+        let curve = &piece.edges[index.index].curve;
+        let mut positions: Vec<Point3> = PolylineCurve::from_curve(curve, curve.range_tuple(), tolerance).into_iter().collect();
+        if !index.orientation {
+            positions.reverse();
+        }
+        positions.pop();
+        points.extend(positions);
+    }
+    points
+}
+
 fn boundary_projects_onto_surface(piece: &Compressed, tolerance: f64, limit: f64) -> bool {
     let face = &piece.faces[0];
     let surface = &face.surface;
     let bounded = matches!(surface, Surface::BSplineSurface(_) | Surface::NurbsSurface(_));
     let (u_range, v_range) = surface.try_range_tuple();
     face.boundaries.iter().all(|wire| {
-        let mut points: Vec<Point3> = Vec::new();
-        for index in wire {
-            let curve = &piece.edges[index.index].curve;
-            let mut positions: Vec<Point3> = PolylineCurve::from_curve(curve, curve.range_tuple(), tolerance).into_iter().collect();
-            if !index.orientation {
-                positions.reverse();
-            }
-            positions.pop();
-            points.extend(positions);
-        }
+        let mut points = boundary_points(piece, tolerance, wire);
         if let Some(&first) = points.first() {
             points.push(first);
         }
@@ -246,15 +253,18 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
             continue;
         }
         clamp_surface(&mut piece.faces[0].surface);
-        if !boundary_projects_onto_surface(&piece, tolerance, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE) {
-            continue;
-        }
-        let polygon = piece.robust_triangulation(tolerance).to_polygon();
+        let (corners, triangles) = if boundary_projects_onto_surface(&piece, tolerance, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE) {
+            let polygon = piece.robust_triangulation(tolerance).to_polygon();
+            let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
+            (polygon.positions().iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), triangles)
+        } else {
+            let Some(filled) = fill(&piece, tolerance) else { continue };
+            (filled.positions, filled.triangles)
+        };
         let colour = face_entity(table, entry).and_then(|face| colours.of_face(face, shell_id));
         let mesh = meshes.mesh(colour);
-        let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
         for matrix in &matrices {
-            let positions: Vec<[f64; 3]> = polygon.positions().iter().map(|p| apply(matrix, [p.x, p.y, p.z]).map(|c| c * scale)).collect();
+            let positions: Vec<[f64; 3]> = corners.iter().map(|p| apply(matrix, *p).map(|c| c * scale)).collect();
             let first = mesh.coords.len() as i32;
             mesh.coords.extend(&positions);
             for [a, b, c] in &triangles {

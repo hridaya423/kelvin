@@ -581,7 +581,7 @@ fn compare_vrml_library(expected: &str, actual: &str) -> Vec<String> {
         let (Some((e_low, e_high)), Some((a_low, a_high))) = (bounds(&e.vertices), bounds(&a.vertices)) else { continue };
         let off = (0..3).map(|k| (e_low[k] - a_low[k]).abs().max((e_high[k] - a_high[k]).abs())).fold(0.0, f64::max);
         if off > 0.05 {
-            differences.push(format!("material {key}: the box of kicad-cli {e_low:?} {e_high:?} and of Kelvin {a_low:?} {a_high:?} differ by {off:.3} mm"));
+            differences.push(format!("material {key}: the box of kicad-cli {e_low:?} {e_high:?} and of Kelvin {a_low:?} {a_high:?} differ by {off:.3} mm ({} and {} triangles)", e.triangles, a.triangles));
         }
     }
     differences

@@ -165,7 +165,7 @@ impl StepModel {
                 let top = z + thickness;
                 let mut working = polygons.clone();
                 working.simplify();
-                let outline = working.cpolygons().find_map(|polygon| polygon.iter().next().map(|chain| chain.cpoints().to_vec())).unwrap_or_default();
+                let outline = working.cpolygons().iter().find_map(|polygon| polygon.iter().next().map(|chain| chain.cpoints().to_vec())).unwrap_or_default();
                 if (*layer == F_CU || *layer == B_CU) && !outline.is_empty() {
                     let side = if *layer == F_CU { 'F' } else { 'B' };
                     let short_net = net.rsplit('/').next().unwrap_or(net);

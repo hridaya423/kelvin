@@ -67,3 +67,24 @@ Differences kept on purpose:
 - The STEP product names inside a model file (KiCad keeps the product tree of the model: for example `CQ assembly` and the sanitised name of the part) are not reproduced: Kelvin's loader flattens a model to meshes. The gate compares the names of the board bodies, the root product and the footprint products, and requires that every name Kelvin writes exists in KiCad's file.
 - Kelvin writes the model meshes as open shells of triangles; the STEP of a board with models is therefore several times larger than KiCad's.
 - The U3D mesh of a body has shared vertices across its faces, OpenCASCADE writes the vertices per face. Counts of triangles differ; the measures agree.
+
+### 2026-11-20 10:00: product sharing, BREP, XAO
+
+Changes since the entry above:
+
+- STEP keeps one product per distinct model (key: file name and scale) and one `NEXT_ASSEMBLY_USAGE_OCCURRENCE` with an `ITEM_DEFINED_TRANSFORMATION` per placed instance, as KiCad does. The instance name is the reference designator, the product name is the model's base name. `step-models` is now 2 of 3: `video` and `complex_hierarchy` equal. `kit-dev-coldfire-xilinx_5213` fails because the engine's STEP loader places one mesh of KiCad's own STEP near the origin; KiCad's STEP of that board has the same fault when read by the loader, so the gate cannot compare its bounding box. The same board passes `step-models-board` (3 of 3).
+- `pcb/export/step/brep.rs` writes BREP (OpenCASCADE `BRepTools::Write` text, format version 1) and XAO. Faces come from the same prism specs as the STEP writer (`prism.rs`). Kelvin writes explicit coordinates and no `Location`, KiCad writes one translation per prism; the geometry is equal. Zero-thickness shapes (silkscreen and mask) are bare faces under the root compound, as in KiCad's file. Component meshes are open shells.
+- XAO pad groups (`Pad_<F|B>_<reference>_<number>_<short net>`) follow `WriteXAO`: for each pad point on F.Cu or B.Cu (extra pad thickness on) every planar face is a member whose bounding box contains the pad centre at the top of the pad and that touches the pad outline in that plane. The distance test of `BRepExtrema_DistShapeShape` is replaced by a segment and polygon test on the outline of the first polygon of the pad; a vertical face that crosses the pad plane away from its own edges is not seen.
+
+Gate: `cargo xtask model3d-compare <case>`. The BREP gate has no OpenCASCADE reader. `xtask/src/brep_read.rs` parses the BREP text (shapes, locations, planes and lines) and gives per solid the bounding box from the vertices, and for planar models the area and the volume. KiCad's own BREP has cylinders, so its area and volume come from KiCad's STEP of the same options (`kicad-<case>-ref.step`, read by the engine's STEP loader). The gate compares: solid and face count (not for `-models`), per-solid bounding box when all KiCad solids are planar, total bounding box, area and volume against that STEP (the loader counts a bare face twice; Kelvin's BREP flat faces are counted twice for the comparison), and for XAO the list of groups with the number of faces in each.
+
+| case | boards equal | note |
+| --- | --- | --- |
+| brep, xao | 10 of 10 | one solid; area within 0.2 %, volume within 0.8 % |
+| brep-layers | 10 of 10 | all copper, silkscreen and mask: up to 1,499 solids and faces |
+| xao-layers | see the next entry | |
+| xao-pads | see the next entry | pad groups |
+| brep-models | 2 of 3 | `kit-dev-coldfire-xilinx_5213`: the loader fault above; volume is not compared (model meshes are open shells) |
+
+Boards that the gate cannot use: `Connector_Dsub` models (and every folder after `Transformer_THT`) are missing from the partial KiCad install, so a board that needs them has no model in KiCad's output. The `-models` cases use the three boards whose models exist (`STEP_BOARDS`).
+

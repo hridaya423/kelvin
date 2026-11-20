@@ -66,6 +66,10 @@ fn database(embedded_files: &[PathBuf]) -> std::sync::MutexGuard<'static, (fontd
     guard
 }
 
+pub fn add_font_files(embedded_files: &[PathBuf]) {
+    drop(database(embedded_files));
+}
+
 fn normalised(name: &str) -> String {
     name.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect()
 }

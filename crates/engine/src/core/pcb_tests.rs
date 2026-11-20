@@ -1556,3 +1556,26 @@ fn exchange_footprints_follows_the_dialog_scope_flags_and_report_in_one_undo_ste
     assert_eq!(engine.design().render(DocId::Board), before);
     let _ = std::fs::remove_file(library.join("C.kicad_mod"));
 }
+
+#[test]
+fn set_zone_priorities_sets_copper_zones_only_in_one_undo_step_and_changes_nothing_twice() {
+    const A: &str = "cccccccc-0000-4000-8000-0000000000a1";
+    const B: &str = "cccccccc-0000-4000-8000-0000000000b1";
+    let mut engine = board("zone-priorities", &format!("{}\n{}", filled_zone("N3", "F.Cu", 20, A), filled_zone("N2", "F.Cu", 40, B)));
+    let square = json!([[0, 0], [5_000_000, 0], [5_000_000, 5_000_000], [0, 5_000_000]]);
+    engine.apply_batch(&[call("board.add_rule_area", json!({ "layer": "F.Cu", "points": square }))]).unwrap();
+    let rule_area = engine.design().pcb().zones.iter().find(|zone| zone.is_rule_area).unwrap().uuid.to_string();
+    let before = engine.design().render(DocId::Board);
+    let priority = |engine: &Engine, id: &str| engine.design().pcb().zones.iter().find(|zone| zone.uuid.to_string() == id).unwrap().priority;
+    let set = |engine: &mut Engine, priorities: Value| engine.apply_batch(&[call("zone.set_priorities", json!({ "priorities": priorities }))]);
+    set(&mut engine, json!({ A: 3, B: 7 })).unwrap();
+    assert_eq!((priority(&engine, A), priority(&engine, B)), (3, 7));
+    set(&mut engine, json!({ A: 9 })).unwrap();
+    assert_eq!((priority(&engine, A), priority(&engine, B)), (9, 7), "a zone that is not named keeps its priority");
+    for bad in [json!({ rule_area.clone(): 1 }), json!({ "cccccccc-0000-4000-8000-0000000000ff": 1 }), json!({ A: -1 }), json!({ A: 1.5 }), json!([A])] {
+        assert!(set(&mut engine, bad.clone()).is_err(), "{bad} is refused");
+    }
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

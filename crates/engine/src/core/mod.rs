@@ -63,6 +63,7 @@ mod pcb_table_create;
 mod pcb_zone_create;
 mod pcb_zone_derived;
 mod pcb_zone_manager;
+mod pcb_zone_priorities;
 pub mod pcb_item;
 mod pcb_generators;
 mod pcb_route;

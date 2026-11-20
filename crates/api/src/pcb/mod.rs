@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp, with the document checks of common/api/api_handler_editor.cpp.
 
 mod commit;
+mod document;
 mod flip;
 mod geometry;
 mod info;
@@ -28,8 +29,6 @@ pub use items::{drawing_type, resolve_item, ItemRef};
 
 const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.RunAction",
-    "kiapi.common.commands.SaveCopyOfDocument",
-    "kiapi.common.commands.RevertDocument",
     "kiapi.common.commands.GetSelection",
     "kiapi.common.commands.ClearSelection",
     "kiapi.common.commands.AddToSelection",
@@ -40,10 +39,7 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.board.commands.SetEmbeddedFiles",
     "kiapi.board.commands.InteractiveMoveItems",
     "kiapi.board.commands.GetNetClassForNets",
-    "kiapi.board.commands.RefillZones",
-    "kiapi.common.commands.SaveDocumentToString",
     "kiapi.common.commands.SaveSelectionToString",
-    "kiapi.common.commands.ParseAndCreateItemsFromString",
     "kiapi.board.commands.GetVisibleLayers",
     "kiapi.board.commands.SetVisibleLayers",
     "kiapi.board.commands.GetActiveLayer",
@@ -93,6 +89,13 @@ impl PcbHandler {
             "kiapi.common.commands.ExpandTextVariables" => run(request, |_, request| self.handle_expand_text_variables(engine, &request)),
             "kiapi.common.commands.SetTitleBlockInfo" => run(request, |_, request| self.handle_set_title_block_info(engine, &request)),
             "kiapi.board.commands.SetBoardOrigin" => run(request, |_, request: bc::SetBoardOrigin| self.handle_set_board_origin(engine, &request)),
+            "kiapi.common.commands.SaveCopyOfDocument" => run(request, |_, request| self.handle_save_copy_of_document(engine, &request)),
+            "kiapi.common.commands.RevertDocument" => run(request, |_, request| self.handle_revert_document(engine, &request)),
+            "kiapi.board.commands.RefillZones" => run(request, |_, request: bc::RefillZones| self.handle_refill_zones(engine, &request)),
+            "kiapi.common.commands.SaveDocumentToString" => run(request, |_, request| self.handle_save_document_to_string(engine, &request)),
+            "kiapi.common.commands.ParseAndCreateItemsFromString" => {
+                run(request, |_, request| self.handle_parse_and_create_items_from_string(engine, &request))
+            }
             "kiapi.common.commands.SaveDocument" => run(request, |_, request| self.handle_save_document(engine, &request)),
             "kiapi.common.commands.GetVariants" => run(request, |_, request| self.handle_get_variants(engine, &request)),
             "kiapi.common.commands.GetCurrentVariant" => run(request, |_, request| self.handle_get_current_variant(engine, &request)),

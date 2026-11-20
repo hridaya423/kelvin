@@ -1,0 +1,114 @@
+// Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp (handleSaveCopyOfDocument, handleRevertDocument, handleRefillZones,
+// handleSaveDocumentToString, handleParseAndCreateItemsFromString) with PCB_EDIT_FRAME::SavePcbCopy of pcbnew/files.cpp,
+// SETTINGS_MANAGER::SaveProjectCopy of common/settings/settings_manager.cpp and CLIPBOARD_IO::SaveBoard of pcbnew/kicad_clipboard.cpp.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::pcb::{write_board, write_board_for_clipboard};
+use kelvin_engine::project::local_settings::LocalSettings;
+
+use super::info::validate_document;
+use super::{board, PcbHandler};
+use crate::kiapi::board::commands as bc;
+use crate::kiapi::common::commands as cmd;
+use crate::kiapi::common::{ApiResponseStatus, ApiStatusCode};
+use crate::server::{bad_request, status};
+
+fn base_directory(engine: &Engine) -> PathBuf {
+    match &engine.project {
+        Some(project) => project.path.parent().map(Path::to_path_buf).unwrap_or_default(),
+        None => board(engine).0.parent().map(Path::to_path_buf).unwrap_or_default(),
+    }
+}
+
+fn directory_is_writable(directory: &Path) -> bool {
+    fs::metadata(directory).is_ok_and(|meta| meta.is_dir() && !meta.permissions().readonly())
+}
+
+fn file_is_writable(file: &Path) -> bool {
+    fs::metadata(file).is_ok_and(|meta| !meta.permissions().readonly())
+}
+
+fn write_copy(engine: &Engine, destination: &Path, include_project: bool) -> std::io::Result<()> {
+    let (source, board) = board(engine);
+    fs::write(destination, write_board(board))?;
+    let project_file = destination.with_extension("kicad_pro");
+    if include_project
+        && !project_file.exists()
+        && let Some(project) = &engine.project
+    {
+        let name = destination.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut file = project.file.clone();
+        file.set("meta.filename", serde_json::json!(format!("{name}.kicad_pro")));
+        fs::write(&project_file, file.write())?;
+        let mut local = project.local_settings.clone().unwrap_or_else(|| LocalSettings::new_default(""));
+        local.set("meta.filename", serde_json::json!(format!("{name}.kicad_prl")));
+        fs::write(destination.with_extension("kicad_prl"), local.write())?;
+    }
+    let rules = source.with_extension("kicad_dru");
+    let copied_rules = destination.with_extension("kicad_dru");
+    if include_project && rules.exists() && !copied_rules.exists() {
+        fs::copy(&rules, &copied_rules)?;
+    }
+    Ok(())
+}
+
+impl PcbHandler {
+    pub(super) fn handle_save_copy_of_document(&self, engine: &mut Engine, request: &cmd::SaveCopyOfDocument) -> Result<(), ApiResponseStatus> {
+        validate_document(engine, request.document.as_ref())?;
+        let given = PathBuf::from(&request.path);
+        let destination = if given.is_absolute() { given } else { base_directory(engine).join(given) };
+        let shown = destination.display().to_string();
+        let writable_directory = destination.parent().is_some_and(directory_is_writable);
+        if request.path.is_empty() || !writable_directory {
+            return Err(bad_request(format!("save path '{shown}' could not be opened")));
+        }
+        let overwrite = request.options.as_ref().is_some_and(|options| options.overwrite);
+        if destination.is_file() && (!file_is_writable(&destination) || !overwrite) {
+            return Err(bad_request(format!("save path '{shown}' exists and cannot be overwritten")));
+        }
+        if destination.extension().is_none_or(|extension| extension != "kicad_pcb") {
+            return Err(bad_request(format!("save path '{shown}' must have a kicad_pcb extension")));
+        }
+        if board(engine).0 == destination {
+            return engine.save().map(|_| ()).map_err(|error| bad_request(error.to_string()));
+        }
+        let include_project = request.options.as_ref().is_none_or(|options| options.include_project);
+        write_copy(engine, &destination, include_project).map_err(|error| bad_request(error.to_string()))
+    }
+
+    pub(super) fn handle_revert_document(&self, engine: &mut Engine, request: &cmd::RevertDocument) -> Result<(), ApiResponseStatus> {
+        validate_document(engine, request.document.as_ref())?;
+        let path = board(engine).0.to_path_buf();
+        *engine = Engine::open(&path).map_err(|error| bad_request(error.to_string()))?;
+        Ok(())
+    }
+
+    pub(super) fn handle_refill_zones(&self, engine: &mut Engine, request: &bc::RefillZones) -> Result<(), ApiResponseStatus> {
+        validate_document(engine, request.board.as_ref())?;
+        if !request.zones.is_empty() {
+            return Err(status(ApiStatusCode::AsUnimplemented, ""));
+        }
+        engine
+            .apply_batch(&[Call { command: "zone.fill".to_string(), args: serde_json::json!({}) }])
+            .map(|_| ())
+            .map_err(|error| bad_request(error.to_string()))
+    }
+
+    pub(super) fn handle_save_document_to_string(&self, engine: &Engine, request: &cmd::SaveDocumentToString) -> Result<cmd::SavedDocumentResponse, ApiResponseStatus> {
+        validate_document(engine, request.document.as_ref())?;
+        let (_, board) = board(engine);
+        Ok(cmd::SavedDocumentResponse { document: request.document.clone(), contents: write_board_for_clipboard(board) })
+    }
+
+    pub(super) fn handle_parse_and_create_items_from_string(
+        &self,
+        engine: &Engine,
+        request: &cmd::ParseAndCreateItemsFromString,
+    ) -> Result<cmd::CreateItemsResponse, ApiResponseStatus> {
+        validate_document(engine, request.document.as_ref())?;
+        Ok(cmd::CreateItemsResponse::default())
+    }
+}

@@ -121,8 +121,8 @@ Newest first (rule 17 of `docs/briefs/lanes.md`).
 - 2026-11-20 20:15, "3D viewer: model substitution (wrl to step)", model `claude-sonnet-5-5`, branch
   `t3/resume-views-lane`, tag `ok/views` at the commit "3d-cache: wrl to step model substitution" (dev-next merged, nothing
   newer). Debug loop: `cargo te` 1,656 passed, 3 ignored; `cargo ti` ok; `cargo to` 230 passed; `cargo xtask comments` 0.
-  Done: `crates/engine/src/pcb/model3d/substitution.rs` ports `model_substitution_helpers.cpp` (STEP catalog, stem
-  normalization, same-parent-folder preference) and the loop-safe file walk; `ModelCache::substitute_missing_wrl` applies it
+  Done (the same feature came from lane output in parallel as `a0fefe0a`; `dev-next` kept that version, so the file is theirs now, with the same behaviour): `crates/engine/src/pcb/model3d/substitution.rs` ports `model_substitution_helpers.cpp` (STEP catalog, stem
+  normalization, same-parent-folder preference) and the loop-safe file walk; `ModelCache::substituting_missing_wrl` applies it
   when the resolver finds no file for a wrl or wrz; `kelvin pcb render` turns it on, the app does not (KiCad substitutes only
   outside the GUI). New public items: `FilenameResolver::search_paths`, `project_path`. Open: the STEP export in lane output
   builds its own `ModelCache` (`crates/engine/src/pcb/export/step/mod.rs:58`) and needs the same call for `--subst-models`.
@@ -276,6 +276,8 @@ Newest first (rule 17 of `docs/briefs/lanes.md`).
   `17ac44e7`.
 
 ## For the orchestrator
+
+2026-11-20 21:30: duplicate work. Lane output committed the wrl-to-step substitution (`a0fefe0a`) while my slice did the same; your merge into `dev-next` kept theirs. Nothing is lost; the ledger row and my 20:15 report name the kept version. Ray tracer port (slice 3) started: nine commits of pure maths and shapes under `crates/render/src/model3d/raytracing/`, 31 render tests; `BVH_PBRT`, the 3D container, the scene builder and the render loop are next.
 
 2026-11-20 20:40: scratch and KiCad settings rules in force. `dev` `d833bd62` merged (`65aaafdd`); `C:/kelvin-build/tmp-views` is the temporary directory of every command from now and was emptied; rule 15 applied; build directory 7.4 GB (budget 8 GB), drive C 24.7 GB free. The substitution slice (tag `ok/views` `e63008e0`) ran before the rule change, so its tests wrote under `D:/kelvin/tmp`.
 

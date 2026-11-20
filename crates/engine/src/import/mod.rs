@@ -7,6 +7,7 @@ pub mod easyedapro;
 pub mod fabmaster;
 pub mod geda;
 pub mod kicad_legacy;
+pub mod ltspice;
 pub mod pcad;
 pub mod pads;
 pub mod schematic_format;

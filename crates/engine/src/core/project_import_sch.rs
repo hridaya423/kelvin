@@ -14,6 +14,7 @@ use crate::import::eagle::sch_io_eagle;
 use crate::import::easyeda::sch as easyeda_load;
 use crate::import::easyedapro::sch as easyedapro_load;
 use crate::import::geda;
+use crate::import::ltspice;
 use crate::import::pads::sch_load as pads_load;
 use crate::library::LibraryManager;
 use crate::project::library_table::LibraryTableType;
@@ -37,6 +38,7 @@ pub(super) enum SchematicFormat {
     Easyeda,
     Easyedapro,
     Geda,
+    Ltspice,
 }
 
 impl SchematicFormat {
@@ -49,12 +51,13 @@ impl SchematicFormat {
             "easyeda" => Some(SchematicFormat::Easyeda),
             "easyedapro" => Some(SchematicFormat::Easyedapro),
             "geda" => Some(SchematicFormat::Geda),
+            "ltspice" => Some(SchematicFormat::Ltspice),
             _ => None,
         }
     }
 
     pub(super) fn is_project_format(self) -> bool {
-        self != SchematicFormat::Geda
+        !matches!(self, SchematicFormat::Geda | SchematicFormat::Ltspice)
     }
 }
 
@@ -134,6 +137,20 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
             Ok(Loaded {
                 sheet_names: vec![String::new()],
                 schematic,
+                library: None,
+                text_variables: Vec::new(),
+                bus_aliases: Vec::new(),
+                subpart_id_separator: None,
+            })
+        }
+        SchematicFormat::Ltspice => {
+            let imported = ltspice::load_schematic_file(input, dir, project_name);
+            for report in &imported.reports {
+                log.message(report);
+            }
+            Ok(Loaded {
+                sheet_names: vec![String::new()],
+                schematic: imported.schematic,
                 library: None,
                 text_variables: Vec::new(),
                 bus_aliases: Vec::new(),

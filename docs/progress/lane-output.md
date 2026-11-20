@@ -234,6 +234,12 @@ passed; plot-2 slice, head `bf000b86`.
 
 Newest first.
 
+### 2026-11-20 11:15: tag `ok/output` set, 3D export and printing engine (model `claude-sonnet-5-5`)
+
+Head: the commit that `ok/output` names (`git rev-parse ok/output`), after `git merge dev-next` (clean). On this head: `cargo check -j 4 --all-targets -p kelvin-engine -p kelvin-cli -p xtask` passes; `cargo test --release -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` passes (1,753 tests, 0 failed); `cargo xtask comments`: 0 forbidden.
+
+Gate numbers (`cargo xtask model3d-compare <case>`, ten corpus boards, three for `-models`): glb, stl, ply, step, stpz, u3d, 3dpdf, brep, xao 10 of 10; step-layers, u3d-layers, brep-layers, xao-layers, xao-pads 10 of 10; step-models-board 3 of 3; step-models, u3d-models, 3dpdf-models, brep-models 2 of 3 (`kit-dev-coldfire-xilinx_5213`: the engine's STEP loader fault for STEP and BREP, open-shell model volumes for U3D). Detail in `docs/progress/3d-export.md`. Printing: `crates/engine/src/print/` with 12 unit tests (`docs/progress/printing.md`).
+
 ### Orchestrator task of 2026-11-20 03:00: A1, A2, A3 (model `claude-sonnet-5-5`), in work
 
 This lane agent runs on `claude-sonnet-5-5`.

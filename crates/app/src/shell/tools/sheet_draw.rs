@@ -58,6 +58,7 @@ pub enum Kind {
 pub struct Placing {
     pub lib_id: String,
     pub unit_of: Option<Kiid>,
+    pub block: bool,
     pub angle: i32,
     pub mirror: &'static str,
 }
@@ -145,15 +146,16 @@ pub struct Draw {
     corners: Vec<V2>,
     entry: usize,
     unfold: Option<Unfold>,
+    block: Option<String>,
 }
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None }
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None }
     }
 
     pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None };
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None };
         if kind.corners().is_some() {
             draw.corners = points.to_vec();
         } else if let Some(&first) = points.first() {
@@ -179,6 +181,9 @@ impl Draw {
         if let Some(placing) = &self.placing {
             if placing.unit_of.is_some() {
                 return format!("click to place the next unit of {}", placing.lib_id);
+            }
+            if placing.block {
+                return format!("click to place the design block {}", placing.lib_id);
             }
             return format!("click to place {}; R turns it, X and Y mirror it", placing.lib_id);
         }
@@ -401,7 +406,7 @@ fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
 fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     let Some(document) = sheet_of(s).0 else { return };
     if let Some(call) = place_call(s, at) {
-        let once = draw(s).and_then(|d| d.placing.as_ref()).is_some_and(|p| p.unit_of.is_some());
+        let once = draw(s).and_then(|d| d.placing.as_ref()).is_some_and(|p| p.unit_of.is_some() || p.block);
         s.engine_call(call);
         if once {
             cancel(s);
@@ -453,6 +458,12 @@ fn finish_corners(s: &mut State, tx: &mut Tx) {
         let [a, b] = [corners[0], corners[1]];
         let (lo, size) = (V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new((a.x - b.x).abs(), (a.y - b.y).abs()));
         if size.x == 0 || size.y == 0 {
+            return;
+        }
+        let block = draw(s).and_then(|d| d.block.take());
+        if let Some(block) = block {
+            s.tools.active = None;
+            s.engine_call(Call { command: "design_block.place_as_sheet".into(), args: json!({ "block": block, "document": document, "at": nm(lo), "size": nm(size) }) });
             return;
         }
         s.open_symbol_form("sheet.add", tx);
@@ -534,6 +545,9 @@ const ENTRIES: [&str; 4] = ["down_right", "up_right", "up_left", "down_left"];
 fn place_call(s: &mut State, at: V2) -> Option<Call> {
     let document = sheet_of(s).0?;
     let placing = draw(s)?.placing.as_ref()?;
+    if placing.block {
+        return Some(Call { command: "design_block.place".into(), args: json!({ "block": placing.lib_id, "document": document, "at": nm(at) }) });
+    }
     if let Some(id) = placing.unit_of {
         return Some(Call { command: "symbol.place_unit".into(), args: json!({ "id": id.to_string(), "at": nm(at) }) });
     }
@@ -602,16 +616,30 @@ pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
     s.tools.active = Some(Active::SheetDraw(tool));
 }
 
+pub fn start_block(s: &mut State, block: String, sheet: bool) {
+    if sheet {
+        start(s, Kind::Sheet);
+        if let Some(d) = draw(s) {
+            d.block = Some(block);
+        }
+        return;
+    }
+    if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
+        return;
+    }
+    start_with(s, Kind::Symbol, Placing { lib_id: block, unit_of: None, block: true, angle: 0, mirror: "none" });
+}
+
 pub fn start_next_unit(s: &mut State) {
     let Some((id, lib_id)) = selected_symbol(s) else { return };
-    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), block: false, angle: 0, mirror: "none" });
 }
 
 pub fn start_placing(s: &mut State, lib_id: String, power: bool) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, angle: 0, mirror: "none" });
+    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, block: false, angle: 0, mirror: "none" });
 }
 
 fn start_with(s: &mut State, kind: Kind, placing: Placing) {
@@ -1179,6 +1207,53 @@ mod tests {
             }
             assert!(s.palette.form.is_some(), "{kind:?} opens its form");
         }
+    }
+
+    #[test]
+    fn a_design_block_is_chosen_with_a_preview_placed_once_and_drawn_as_a_sheet() {
+        use kelvin_engine::sch::screen::SchItem;
+        let dir = std::env::temp_dir().join(format!("kelvin-sheet-draw-a_design_block_is_chosen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("p.kicad_pro"), "{}
+").unwrap();
+        std::fs::write(
+            dir.join("p.kicad_sch"),
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))
+",
+        )
+        .unwrap();
+        std::fs::write(dir.join("p.kicad_pcb"), kelvin_engine::pcb::write_board(&kelvin_engine::pcb::board::Board::default())).unwrap();
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        let document = sheet_of(&s).0.unwrap();
+        staged(&mut s, "symbol.place", json!({ "document": document, "lib_id": "Device:R", "at": nm(v(500_000, 500_000)), "annotate": true }));
+        staged(&mut s, "design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }));
+        let root = s.engine.as_ref().unwrap().design().schematic().hierarchy[0].path.as_string();
+        staged(&mut s, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": "Amp", "description": "An amplifier", "keywords": "gain" }));
+        let counts = |s: &State| {
+            let all = items(s);
+            let sheets = all.iter().filter(|item| matches!(item, SchItem::Sheet(_))).count();
+            (all.iter().filter(|item| matches!(item, SchItem::Symbol(_))).count(), sheets)
+        };
+        let before = counts(&s);
+        s.run(Action::PlaceDesignBlock);
+        let chooser = s.chooser.as_ref().expect("the block chooser opens");
+        assert_eq!(chooser.hits.iter().map(|hit| hit.name.as_str()).collect::<Vec<_>>(), ["Amp"]);
+        assert!(chooser.drawn, "the block has a preview");
+        crate::shell::chooser::pick(&mut s, None);
+        assert_eq!(place_call(&mut s, v(900_000, 900_000)).map(|call| call.command), Some("design_block.place".to_owned()));
+        place(&mut s, Kind::Symbol, v(900_000, 900_000), &mut rune::Tx::default());
+        assert!(s.tools.active.is_none());
+        assert_eq!(counts(&s).0, before.0 + 1);
+        s.run(Action::DrawSheetFromBlock);
+        crate::shell::chooser::pick(&mut s, None);
+        draw(&mut s).unwrap().corners = vec![v(1_500_000, 500_000), v(2_000_000, 900_000)];
+        finish_corners(&mut s, &mut rune::Tx::default());
+        assert_eq!(counts(&s).1, before.1 + 1);
+        assert!(s.tools.active.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

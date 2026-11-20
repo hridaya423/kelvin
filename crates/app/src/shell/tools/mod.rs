@@ -248,6 +248,10 @@ pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
     sheet_draw::start_unfold(s, bus, member, at);
 }
 
+pub fn start_block(s: &mut State, block: String, sheet: bool) {
+    sheet_draw::start_block(s, block, sheet);
+}
+
 pub fn start_next_unit(s: &mut State) {
     sheet_draw::start_next_unit(s);
 }

@@ -96,6 +96,23 @@ pub(super) const SYMBOL_CONVERT_LEGACY_FOOTPRINTS: CommandDef = CommandDef {
     run: symbol_convert_legacy_footprints,
 };
 
+pub(super) const FOOTPRINT_SET_EQUIVALENCE_FILES: CommandDef = CommandDef {
+    name: "footprint.set_equivalence_files",
+    title: "Set footprint equivalence files",
+    description: "Replaces the project's list of footprint association files (.equ), as the Footprint association files                   dialog of the footprint assignment tool does. footprint.auto_associate and                   symbol.auto_assign_footprints read the list.",
+    args: &[ArgDef::new("files", ArgKind::Texts, "The .equ file names in search order; empty clears the list.").required()],
+    kicad_actions: &[],
+    run: footprint_set_equivalence_files,
+};
+
+fn footprint_set_equivalence_files(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let files: Vec<Value> = args.texts("files").iter().map(|file| json!(file)).collect();
+    commit.edit_project(|file| {
+        file.set("cvpcb.equivalence_files", Value::Array(files));
+        Ok(())
+    })
+}
+
 pub(super) const FOOTPRINT_LEGACY: QueryDef = QueryDef {
     name: "footprint.legacy",
     title: "Legacy footprint assignments",

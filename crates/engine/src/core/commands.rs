@@ -401,6 +401,8 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_zone_tools::MOVE_PRIORITY,
     super::pcb_zone_tools::UNFILL,
     super::pcb_zone_tools::FILL_SELECTED,
+    super::pcb_zone_priorities::SET_ZONE_PRIORITIES,
+    super::pcb_cleanup_graphics::CLEANUP_GRAPHICS,
     super::pcb_specctra::IMPORT_SPECCTRA_SESSION,
     super::pcb_swap_nets::SWAP_PAD_NETS,
     super::pcb_swap_nets::SWAP_GATE_NETS,

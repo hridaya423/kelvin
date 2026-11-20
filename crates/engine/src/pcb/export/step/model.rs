@@ -141,7 +141,7 @@ impl StepModel {
         }
         let (z, thickness) = self.z().layer(layer);
         let mut solids = Vec::new();
-        Self::make_shapes(&mut solids, polygons, thickness, z);
+        super::wire_check::make_shapes_checked(&mut solids, &mut self.warnings, polygons, true, thickness, z);
         if layer.is_copper() {
             self.copper.entry(net.to_string()).or_default().extend(solids);
         } else if layer == F_SILKS {
@@ -166,7 +166,7 @@ impl StepModel {
                     thickness -= PAD_EXTRA_THICKNESS;
                 }
             }
-            Self::make_shapes(&mut pad_shapes, polygons, thickness, z);
+            super::wire_check::make_shapes_checked(&mut pad_shapes, &mut self.warnings, polygons, true, thickness, z);
             if self.extra_pad_thickness && !polygons.is_empty() {
                 let top = z + thickness;
                 let mut working = polygons.clone();
@@ -203,7 +203,7 @@ impl StepModel {
                     hole_polygon.clear_arcs();
                     hole_polygon.boolean_intersection(clip);
                     let mut wall = Vec::new();
-                    Self::make_shapes(&mut wall, &hole_polygon, top - bottom, bottom);
+                    super::wire_check::make_shapes_checked(&mut wall, &mut self.warnings, &hole_polygon, true, top - bottom, bottom);
                     pad_shapes.extend(wall.into_iter().next());
                 }
             }
@@ -237,7 +237,7 @@ impl StepModel {
         if let Some(thickness) = fallback {
             self.warnings.push(format!("Board stackup does not define a board thickness; exporting a {thickness:.3} mm board body."));
         }
-        Self::make_shapes(&mut self.board_outlines, outline, thickness, z);
+        super::wire_check::make_shapes_checked(&mut self.board_outlines, &mut self.warnings, outline, false, thickness, z);
         if !self.board_cutouts.is_empty() {
             for solid in &mut self.board_outlines {
                 solid.polygons.boolean_subtract(&self.board_cutouts);

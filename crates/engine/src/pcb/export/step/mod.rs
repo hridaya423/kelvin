@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobExportStep for the OpenCASCADE formats) and pcbnew/exporters/step/exporter_step.cpp (Export).
 
+pub mod arc_approx;
 pub mod brep;
 pub mod collect;
 pub mod colors;
@@ -13,6 +14,7 @@ pub mod model;
 pub mod step_writer;
 pub mod u3d;
 pub mod u3d_stream;
+pub mod wire_check;
 pub mod zplace;
 
 use std::fs;

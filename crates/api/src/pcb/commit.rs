@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use kelvin_engine::core::pcb_item::{BoardItem, BoardRef};
+use kelvin_engine::core::pcb_item::BoardItem;
 use kelvin_engine::core::typed_items::{ADD_TYPED, REPLACE_TYPED};
 use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::import::common::render_cache::{fill_drawing_render_cache, fill_footprint_render_caches};
@@ -137,18 +137,6 @@ impl NewItem {
             NewItem::Pad(pad) => ItemRef::Pad(pad, footprint.expect("a pad belongs to a footprint")),
             NewItem::Field(field) => ItemRef::Field(field, footprint.expect("a field belongs to a footprint")),
         }
-    }
-
-    fn board_ref(&self) -> Option<BoardRef<'_>> {
-        Some(match self {
-            NewItem::Track(track) => BoardRef::Track(track),
-            NewItem::Drawing(drawing) => BoardRef::Drawing(drawing),
-            NewItem::Zone(zone) => BoardRef::Zone(zone),
-            NewItem::Point(point) => BoardRef::Point(point),
-            NewItem::Group(group) => BoardRef::Group(group),
-            NewItem::Footprint(footprint) => BoardRef::Footprint(footprint),
-            NewItem::Pad(_) | NewItem::Field(_) => return None,
-        })
     }
 }
 
@@ -371,7 +359,6 @@ impl PcbHandler {
                 None => return Err(bad_request(format!("The requested container {id} does not exist in this document"))),
             },
         };
-        let document = engine.design().name(kelvin_engine::core::design::DocId::Board);
         let pending = self.commits.current(client);
         let mut nets = pending.nets.take().unwrap_or_else(|| board.nets.clone());
         let ctx = BoardCtx::new(board, self.board_uuid);

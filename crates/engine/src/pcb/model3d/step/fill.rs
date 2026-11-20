@@ -46,7 +46,7 @@ fn outward_sign(piece: &Compressed, points: &[Point3], normal: Vector3) -> f64 {
 pub fn fill(piece: &Compressed, tolerance: f64) -> Option<Fill> {
     let face = &piece.faces[0];
     let [wire] = face.boundaries.as_slice() else { return None };
-    let mut points = boundary_points(piece, tolerance, wire);
+    let mut points = boundary_points(piece, tolerance, wire)?;
     points.dedup_by(|a, b| a.distance(*b) < COINCIDENT);
     if points.len() > 1 && points[0].distance(points[points.len() - 1]) < COINCIDENT {
         points.pop();

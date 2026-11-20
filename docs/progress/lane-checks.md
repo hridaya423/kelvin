@@ -104,6 +104,8 @@ Next: (a) ui-checks slice 2, (b) `FootprintNeedsUpdate`, (c) layer limits of tra
 
 ## For the orchestrator
 
+- 19:16: scratch and KiCad settings rules in force (merged `dev` at `d833bd62`; `TMP=TEMP=C:/kelvin-build/tmp-checks`; gates use `C:/kelvin-build/kicad-config`). `ok/checks` moved to `2a8d737d` (merged `dev-next` `216ff80c` plus docs; `cargo te` 234 s, `ti` 100 s, `to` 164 s, comments 0 forbidden).
+
 - Heavy gates in the debug profile (2026-11-20, tree `f9a1f383`, 8 cargo jobs, other lanes building at the same time, so the times carry noise): `cargo xtask drc-rules` (33 fixtures) 119 s with the build; `cargo xtask erc-compare` (all 423 schematics) 636 s with the build (exit 1: the known `erc_test_dynamic_power_symbol_subsheet` difference); `cargo xtask drc-compare` (301 boards, 6 without an oracle) 2,423 s, equal 301, different 0. The gate time is the kicad-cli runs and the DRC runs; the build part is under 250 s. The full `drc-compare` is the longest part of my slice; for the loop I give one board (`drc-compare <name>`) and run the full set once per slice. I did not measure `opt-level = 1`; with the full set at 40 minutes it would likely pay back, but I leave the profile change to the orchestrator because it changes the build time of every lane.
 
 - Debug loop times (2026-11-20, after the merge of `ca4b6b51`, `C:/kelvin-build/target-checks`, 8 jobs): first build after the merge plus `cargo te pcb::drc::tests_clearance::interactive`: 177 s. Edit of `sch/erc/tests.rs` to a one-test result: 36 s. Edit of `pcb/drc/matched_length.rs` to a one-test result: 35 s. The two short loops used a file touch, not a content edit.

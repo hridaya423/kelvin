@@ -1236,3 +1236,36 @@ fn the_footprint_and_zone_dialogs_send_back_the_loaded_values_without_an_undo_st
         assert!(!s.engine.as_ref().unwrap().can_undo(), "{command} with the loaded values makes no undo step");
     }
 }
+
+#[test]
+fn the_rule_area_dialog_loads_the_keepouts_and_ok_sets_keepouts_placement_and_layers_in_one_step() {
+    use super::model::ItemAction;
+    use kelvin_engine::pcb::zone::PlacementSource;
+    let Some(mut s) = board() else { return };
+    super::rule_area_scene(&mut s, false);
+    let form = s.palette.form.as_ref().expect("the rule area dialog is open");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Rule Area Properties"));
+    let labels: Vec<&str> = form.fields.iter().filter_map(|f| f.source.as_ref()).map(|pick| pick.label.as_str()).collect();
+    assert_eq!(labels.len(), s.doc.layers.len(), "every layer of the board has a row, copper and technical");
+    let loaded = args(&s);
+    assert_eq!((loaded["keepout_tracks"].as_bool(), loaded["keepout_zone_fills"].as_bool(), loaded["placement"].as_str(), loaded["name"].as_str()), (Some(true), Some(false), Some("none"), Some("Keepout")));
+    assert_eq!(loaded["layers"].as_array().map(Vec::len), Some(1));
+    assert!(loaded.get("sheet").is_none() && loaded["placement_source"] == json!(""), "the source of a disabled placement is empty");
+    toggle(&mut s, "keepout_tracks", false);
+    toggle(&mut s, "keepout_footprints", true);
+    toggle(&mut s, "area_layer_1", true);
+    choose(&mut s, "placement", "group");
+    fill(&mut s, "group", "Left");
+    choose(&mut s, "outline_style", "full");
+    fill(&mut s, "name", "Keepout 2");
+    let sent = args(&s);
+    assert_eq!(sent["layers"].as_array().map(Vec::len), Some(2));
+    assert_eq!((sent["placement"].as_str(), sent["placement_source"].as_str(), sent["outline_style"].as_str()), (Some("group"), Some("Left"), Some("full")));
+    s.engine_call(kelvin_engine::core::Call { command: "board.edit_zone".into(), args: sent });
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let area = board.zones.iter().find(|zone| zone.name == "Keepout 2").expect("the rule area is renamed");
+    assert_eq!((area.do_not_allow_tracks, area.do_not_allow_footprints, area.layers.count()), (false, true, 2));
+    assert_eq!((area.placement_enabled, area.placement_source_type, area.placement_source.as_str()), (true, PlacementSource::GroupPlacement, "Left"));
+    let selection = s.doc.selection.clone().expect("the rule area stays selected");
+    assert_eq!(selection.actions, [ItemAction::RuleAreaProperties], "the inspector offers the complete form of a rule area");
+}

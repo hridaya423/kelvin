@@ -697,6 +697,12 @@ pub fn apply(s: &mut State) {
     }
 }
 
+fn creating_summary(form: &Form) -> String {
+    let Some(creating) = &form.creating else { return String::new() };
+    let what = if creating.command == "board.add_rule_area" { "rule area" } else { "zone" };
+    format!("Draws a {what} on {}. Its outline follows.", creating.base["layer"].as_str().unwrap_or_default())
+}
+
 pub fn record_messages(s: &mut State) {
     let rows = s.last_output["messages"].as_array().or_else(|| s.last_output["report"].as_array());
     let messages: Vec<(String, String)> = rows
@@ -1029,6 +1035,7 @@ fn footer(form: &Form, c: &Colors) -> El {
         ),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
         Outcome::Preview(_) if form.import.is_some() => (form_import::summary(form), c.ink),
+        Outcome::Preview(_) if form.creating.is_some() => (creating_summary(form), c.ink),
         Outcome::Preview(diff) => (summary(diff, form.changed), c.ink),
         Outcome::Ready(words) => (words.clone(), c.ink),
         Outcome::Invalid => ("Correct the marked field.".into(), c.error),

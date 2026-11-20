@@ -76,3 +76,11 @@ Gate numbers of slice 2 were not recorded on the branch. The checks lane records
 
 - `PCB_GROUP` has no Position property: KiCad masks Position X, Position Y and Layer for it (`pcb_group.cpp:543`). The accessor stays off; the test that expected it was removed. Rule: read the property mask of the class before adding an accessor.
 - `Position X` and `Position Y` rows done in `10-properties.md`. Number Box and Thermal Spoke Template wait for the pad edit mode of the footprint editor (lane board).
+
+## Command-layer property rows (2026-11-20, order of 20:20)
+
+- The registry accessors of `Position X/Y` (footprint, tuning pattern), `Locked` (group, tuning pattern), `FOOTPRINT.Layer` and `FOOTPRINT.Orientation` declare `incomplete`, because a registry accessor has no board context. The command layer `core/pcb_property.rs` (`item.set`, `board_item.lock`) completes them: footprint position moves pads, drawings, zones and points (`move_footprint`); orientation and layer use `set_footprint_orientation` and `flip_item`; a group or generator lock reaches its members (`lock_item`).
+- Found and fixed: `PCB_GENERATOR::SetPosition` sets `m_origin` only (`pcb_generator.h:78`); `PCB_TUNING_PATTERN` has no override. `completed` refused the tuning pattern position for no reason; it accepts it now (test `a_tuning_pattern_position_sets_its_origin_only`). `PCB_GROUP` masks `Position X`, `Position Y` and `Layer` (`pcb_group.cpp:543`), so a group has no position property. The note of `MEMBER_POSITION` named the tuning pattern wrongly; it names the footprint only.
+- Commands added for lane board: none. The change is one line in `core/pcb_property.rs` (`completed`) and the test in `core/pcb_generators_tests.rs`.
+- Still blocked: `PCB_SHAPE` "Number Box" and "Thermal Spoke Template" (no `Pad::is_entered`).
+

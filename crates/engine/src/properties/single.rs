@@ -29,6 +29,7 @@ pub struct Surroundings {
     view: Option<SymbolView>,
     net_style: Option<NetStyle>,
     component_class: Option<String>,
+    pad_edit_mode: bool,
 }
 
 impl Surroundings {
@@ -52,6 +53,7 @@ impl Surroundings {
             copper_layer_count: board.copper_layer_count,
             enabled_layers: board.enabled_layers,
             in_locked_group: locked.contains(&id),
+            pad_edit_mode: board.footprints.iter().flat_map(|footprint| &footprint.pads).any(|pad| pad.entered),
             locked,
             generator,
             parent: Kiid::default().to_string(),
@@ -92,6 +94,7 @@ impl Surroundings {
             copper_layer_count: self.copper_layer_count,
             enabled_layers: self.enabled_layers,
             in_locked_group: self.in_locked_group,
+            pad_edit_mode: self.pad_edit_mode,
             generator: self.generator,
             symbol: self.view.as_ref(),
             part: self.part.as_ref(),

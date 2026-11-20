@@ -41,7 +41,7 @@ const ACCEPTED: &[&str] = &["Net", "Diameter", "Layer Top", "Layer Bottom", "Loc
 
 pub(super) fn completed(kind: Kind, name: &str) -> bool {
     match name {
-        "Position X" | "Position Y" => !matches!(kind, Kind::TuningPattern | Kind::PcbGroup),
+        "Position X" | "Position Y" => true,
         "Orientation" => kind == Kind::Footprint,
         "Layer" => matches!(
             kind,

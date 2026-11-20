@@ -1301,3 +1301,50 @@ fn the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope
     assert_eq!(args(&s)["remove_extra_texts"].as_bool(), Some(true), "Check all sets every option");
     assert!(s.engine.as_ref().unwrap().can_undo(), "the update is one undo step");
 }
+
+#[test]
+fn the_zone_manager_lists_the_copper_zones_by_priority_and_ok_sets_the_priorities_in_one_step() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::ZoneManager);
+    let form = s.palette.form.as_ref().expect("the zone manager opens without a selection");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Zone Manager"));
+    let rows: Vec<&str> = form.fields.iter().filter_map(|f| f.source.as_ref()).map(|pick| pick.label.as_str()).collect();
+    let zones = s.engine.as_ref().unwrap().design().pcb().zones.iter().filter(|zone| !zone.is_rule_area && zone.layers.and(kelvin_engine::pcb::layer::Lset::all_cu()).any()).count();
+    assert_eq!(rows.len(), zones, "every copper zone has a row: {rows:?}");
+    assert!(rows[0].contains("\u{b7}"), "a row names the zone, its net and its layers: {}", rows[0]);
+    let loaded = args(&s);
+    let priorities = loaded["priorities"].as_object().expect("the priorities are an object");
+    assert_eq!(priorities.len(), zones);
+    fill(&mut s, "zone_priority_0", "7");
+    let sent = args(&s);
+    assert!(sent["priorities"].as_object().unwrap().values().any(|priority| priority == 7), "{sent}");
+    s.engine_call(kelvin_engine::core::Call { command: "zone.set_priorities".into(), args: sent });
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    assert!(board.zones.iter().any(|zone| zone.priority == 7));
+    assert!(s.engine.as_ref().unwrap().can_undo(), "the priorities are one undo step");
+    super::inspector::scene(&mut s, "zone", false);
+    s.item_action(super::model::ItemAction::ZoneProperties);
+    let open = crate::dialogs::pcb::COPPER_ZONE_PROPERTIES.buttons.first().expect("the copper zone dialog has the manager button");
+    (open.press)(&mut s);
+    assert_eq!(s.palette.form.as_ref().and_then(|f| f.dialog).map(|d| d.title), Some("Zone Manager"));
+}
+
+#[test]
+fn the_cleanup_graphics_dialog_previews_the_changes_and_update_applies_them_in_one_step() {
+    let Some(mut s) = board() else { return };
+    let line = |at: i32| json!({ "start": [at * 1_000_000, 90_000_000], "end": [at * 1_000_000 + 5_000_000, 90_000_000], "layer": "F.Silkscreen" });
+    for _ in 0..2 {
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_line".into(), args: line(1) });
+    }
+    s.run(Action::CleanupGraphics);
+    assert_eq!(args(&s)["delete_redundant"].as_bool(), Some(false), "no option is on at the start");
+    assert!(error(&s, "tolerance").is_none());
+    toggle(&mut s, "delete_redundant", true);
+    (crate::dialogs::pcb::CLEANUP_GRAPHICS.buttons[0].press)(&mut s);
+    let messages = &s.palette.form.as_ref().unwrap().messages;
+    assert!(messages.iter().any(|(_, message)| message == "Remove duplicated graphic"), "{messages:?}");
+    let drawings = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().map_or(0, |(_, board)| board.drawings.len());
+    let before = drawings(&s);
+    form::apply(&mut s);
+    assert_eq!(drawings(&s), before - 1, "Update removes the duplicate");
+}

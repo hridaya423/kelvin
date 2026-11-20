@@ -1,0 +1,151 @@
+// Port of KiCad 10.0.8 pcbnew/tools/drawing_tool.cpp (PlaceImportedGraphics) and pcbnew/import_gfx/dialog_import_graphics.cpp
+// (TransferDataFromWindow).
+
+use std::path::Path;
+
+use crate::geom::V2;
+use crate::geom::box2::Box2I;
+use crate::geom::vector2d::V2D;
+use crate::import_gfx::{self, pcb::PcbImporter};
+use crate::kiid::Kiid;
+use crate::pcb::fix_board_shape::connect_board_shapes;
+use crate::pcb::group::Group;
+use crate::pcb::item::Drawing;
+use crate::pcb::item_bbox::drawing_bbox;
+use crate::pcb::shape::{EdaShape, Shape};
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::design::{Design, DocId, Item};
+use super::pcb_draw::{checked_point, drawing_layer_of};
+use super::pcb_item::{BoardItem, position};
+use super::CommandError;
+
+pub(super) const IMPORT_GRAPHICS: CommandDef = CommandDef {
+    name: "board.import_graphics",
+    title: "Import Graphics",
+    description: "Imports the graphic shapes of an SVG file as board graphics on a layer, as KiCad's Import Graphics \
+                  does: the file is read in millimetres at 96 dpi and multiplied by the scale; open shapes that meet \
+                  are joined within the tolerance; two items or more go in one group. With `at` the top left item \
+                  lands on that point, as the interactive placement does; with `origin` the import offset is set, as \
+                  the dialog's Place at does; with neither the file's own coordinates stay.",
+    args: &[
+        ArgDef::new("file", ArgKind::Text, "The SVG file; a relative name is relative to the project folder.").required(),
+        ArgDef::new("layer", ArgKind::Text, "The layer of the graphics: a layer name of the board, such as Dwgs.User.").required(),
+        ArgDef::new("scale", ArgKind::Number, "The import scale, positive.").default("1.0"),
+        ArgDef::new("at", ArgKind::Point, "The point of the cursor in nanometres: the top left item lands on it."),
+        ArgDef::new("origin", ArgKind::Point, "The place at point in nanometres: it sets the import offset."),
+        ArgDef::new("group", ArgKind::Bool, "Put the items in one group.").default("true"),
+        ArgDef::new("fix_discontinuities", ArgKind::Bool, "Trim and extend open shapes so that their ends meet.").default("true"),
+        ArgDef::new("tolerance", ArgKind::Integer, "The distance in nanometres within which open shapes meet.").default("1000000"),
+    ],
+    kicad_actions: &["pcbnew.InteractiveDrawing.placeImportedGraphics", "pcbnew.InteractiveDrawing.ddImportGraphics"],
+    run: import_graphics,
+};
+
+pub struct Imported {
+    pub shapes: Vec<Shape>,
+    pub group: bool,
+    pub anchor: V2,
+}
+
+pub fn import_preview(design: &Design, json: &serde_json::Value) -> Result<Imported, CommandError> {
+    build(design, &Args::parse(IMPORT_GRAPHICS.args, json)?)
+}
+
+fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
+    let layer = drawing_layer_of(design, args)?;
+    let scale = args.number("scale");
+    if scale <= 0.0 {
+        return Err(CommandError::argument("scale", "Import scale must be a positive number.".to_string()));
+    }
+    let name = args.text("file");
+    if name.is_empty() {
+        return Err(CommandError::argument("file", "Please select a file to import.".to_string()));
+    }
+    let path = Path::new(name);
+    let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or("").to_ascii_lowercase();
+    if extension != "svg" {
+        return Err(CommandError::argument("file", "There is no plugin to handle this file type.".to_string()));
+    }
+    let path = if path.is_absolute() { path.to_path_buf() } else { design.dir.join(path) };
+    let data = std::fs::read(&path).map_err(|_| CommandError::argument("file", format!("Could not read '{}'.", path.display())))?;
+
+    let mut importer = PcbImporter::new(layer);
+    importer.line_width_mm = 0.0;
+    if let Some([x, y]) = args.opt_point("origin") {
+        let iu_to_mm = 1.0 / importer.millimeter_to_iu;
+        importer.import_offset_mm = V2D::new(x as f64 / scale * iu_to_mm, y as f64 / scale * iu_to_mm);
+    }
+    import_gfx::import_svg(&data, scale, &mut importer);
+    if importer.items.is_empty() {
+        let mut message = String::new();
+        for warning in &importer.messages {
+            message.push_str(warning);
+            message.push('\n');
+        }
+        message.push_str("No graphic items found in file.");
+        return Err(CommandError::argument("file", message));
+    }
+    let mut shapes = importer.items;
+
+    if args.bool("fix_discontinuities") {
+        let tolerance = i32::try_from(args.int("tolerance")).unwrap_or(i32::MAX);
+        let mut bases: Vec<EdaShape> = shapes.iter().map(|shape| shape.base.clone()).collect();
+        connect_board_shapes(&mut bases, tolerance);
+        for (shape, base) in shapes.iter_mut().zip(bases) {
+            shape.base = base;
+        }
+    }
+
+    let group = args.bool("group") && shapes.len() >= 2;
+    let anchor = top_left_position(design, &shapes, group);
+    Ok(Imported { shapes, group, anchor })
+}
+
+fn import_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let Imported { mut shapes, group, anchor } = build(commit.design(), args)?;
+    if let Some(at) = args.opt_point("at") {
+        let delta = checked_point("at", at)? - anchor;
+        for shape in &mut shapes {
+            shape.base.move_by(delta);
+        }
+    }
+
+    let members: Vec<Kiid> = shapes.iter().map(|shape| shape.uuid).collect();
+    for shape in shapes {
+        commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(shape))))?;
+    }
+    if group {
+        let group = Group { name: String::new(), uuid: Kiid::random(), locked: false, lib_id: None, members };
+        commit.add(DocId::Board, Item::Board(BoardItem::Group(group)))?;
+    }
+    Ok(())
+}
+
+fn top_left_position(design: &Design, shapes: &[Shape], group: bool) -> V2 {
+    let board = design.pcb();
+    let mut candidates: Vec<V2> = Vec::new();
+    if group {
+        let mut bounds = Box2I::default();
+        for shape in shapes {
+            if let Some(bbox) = drawing_bbox(board, None, &Drawing::Shape(shape.clone())) {
+                bounds.merge(&bbox);
+            }
+        }
+        candidates.push(bounds.centre());
+    }
+    for shape in shapes {
+        if let Some(at) = position(BoardItem::Drawing(Drawing::Shape(shape.clone())).as_ref()) {
+            candidates.push(at);
+        }
+    }
+    let mut top_left = candidates[0];
+    for &candidate in &candidates[1..] {
+        if candidate.x < top_left.x || (candidate.x == top_left.x && candidate.y < top_left.y) {
+            top_left = candidate;
+        }
+    }
+    top_left
+}

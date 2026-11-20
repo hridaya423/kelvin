@@ -11,7 +11,7 @@ use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
 use super::pcb_transform::FlipContext;
 use super::{
-    CommandError, design_block, drawing_sheet, drc_rules, item_effects, item_properties, pcb_align, pcb_array, pcb_barcode, pcb_corner, pcb_image,
+    CommandError, design_block, drawing_sheet, drc_rules, item_effects, item_properties, pcb_align, pcb_array, pcb_barcode, pcb_corner, pcb_image, pcb_import_graphics,
     pcb_create, pcb_delete, pcb_dimension, pcb_table_board, pcb_draw, pcb_edit, pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item,
     pcb_modify_lines, pcb_origin, pcb_outset, pcb_pack, pcb_polygon_boolean, pcb_property, pcb_route, pcb_shape_edit, pcb_swap, pcb_text,
     pcb_point, pcb_table_create, pcb_track, pcb_via, pcb_zone_create, pcb_zone_derived, sch_align, sch_annotate, sch_clipboard, sch_create, sch_cvpcb, sch_delete, sch_draw,
@@ -345,6 +345,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_barcode::ADD_BARCODE,
     pcb_barcode::EDIT_BARCODE,
     pcb_image::ADD_REFERENCE_IMAGE,
+    pcb_import_graphics::IMPORT_GRAPHICS,
     pcb_track::ADD_TRACK,
     pcb_track::ADD_TRACK_ARC,
     pcb_zone_create::ADD_POLYGON,
@@ -396,6 +397,13 @@ pub static COMMANDS: &[CommandDef] = &[
     super::setup::BUS_ALIASES_SET,
     super::setup::BOM_PRESETS,
     super::pcb_zone_manager::AUTO_ASSIGN_PRIORITIES,
+    super::pcb_zone_tools::MERGE,
+    super::pcb_zone_tools::DUPLICATE,
+    super::pcb_zone_tools::MOVE_PRIORITY,
+    super::pcb_zone_tools::UNFILL,
+    super::pcb_zone_tools::FILL_SELECTED,
+    super::pcb_zone_priorities::SET_ZONE_PRIORITIES,
+    super::pcb_cleanup_graphics::CLEANUP_GRAPHICS,
     super::pcb_specctra::IMPORT_SPECCTRA_SESSION,
     super::pcb_swap_nets::SWAP_PAD_NETS,
     super::pcb_swap_nets::SWAP_GATE_NETS,
@@ -424,6 +432,8 @@ pub static COMMANDS: &[CommandDef] = &[
     super::footprint_edit::ITEM_MIRROR,
     super::footprint_edit::ITEM_DUPLICATE,
     super::footprint_edit::PLACE_PAD,
+    super::footprint_edit::EXPLODE_PAD,
+    super::footprint_edit::RECOMBINE_PAD,
     super::footprint_edit::RENUMBER_PADS,
     super::footprint_edit::COPY_PAD_SETTINGS,
     super::footprint_edit::APPLY_PAD_SETTINGS,
@@ -629,9 +639,12 @@ pub(super) fn merge_filled(commit: &mut Commit, filled: &crate::pcb::board::Boar
             changes.push((new.uuid, BoardItem::Zone(new.clone())));
         }
     }
-    let stale_teardrops: Vec<Kiid> = board.zones.iter().filter(|zone| zone.is_teardrop_area()).map(|zone| zone.uuid).collect();
+    let old_teardrops: Vec<_> = board.zones.iter().filter(|zone| zone.is_teardrop_area()).collect();
+    let rebuilt_teardrops: Vec<_> = filled.zones.iter().filter(|zone| zone.is_teardrop_area()).collect();
+    let teardrops_changed = old_teardrops != rebuilt_teardrops;
+    let stale_teardrops: Vec<Kiid> = if teardrops_changed { old_teardrops.iter().map(|zone| zone.uuid).collect() } else { Vec::new() };
     let new_teardrops: Vec<BoardItem> =
-        filled.zones.iter().filter(|zone| zone.is_teardrop_area()).map(|zone| BoardItem::Zone(zone.clone())).collect();
+        if teardrops_changed { rebuilt_teardrops.iter().map(|zone| BoardItem::Zone((*zone).clone())).collect() } else { Vec::new() };
     for (old, new) in board.tracks.iter().zip(&filled.tracks) {
         if let (BoardTrack::Via(_), BoardTrack::Via(via)) = (old, new)
             && old != new

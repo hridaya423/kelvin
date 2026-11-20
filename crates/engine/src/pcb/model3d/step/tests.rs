@@ -142,6 +142,12 @@ fn a_model_with_unclamped_bspline_curves_loads_instead_of_failing_on_a_curve_tha
 }
 
 #[test]
+fn a_face_with_a_parameter_curve_on_an_unclamped_spline_loads_instead_of_failing_on_a_curve_that_is_not_finite() {
+    let triangles = triangles(&model(include_str!("unclamped_pcurve_face.step")));
+    assert!(triangles > 10, "{triangles} triangles");
+}
+
+#[test]
 fn a_vertex_that_is_not_finite_gives_no_model_instead_of_a_loop_in_truck() {
     let text = CUBE.replace(CORNER, "(1.E999,10.000000,10.000000)");
     assert_eq!(load_text(&text).unwrap_err(), StepError::NonFinite);

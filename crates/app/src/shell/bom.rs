@@ -78,7 +78,11 @@ fn delimiter_hints(engine: &Engine, option: &mut JobOption) {
     let preset_of = |name: &str| built_in.iter().chain(saved["bom_fmt_presets"].as_array().into_iter().flatten()).find(|preset| preset["name"] == name).cloned().unwrap_or_default();
     let shown = |preset: &Value, key: &str| match preset[key].as_str().unwrap_or_default() {
         "" => "none".to_owned(),
-        "\t" => "\\t".to_owned(),
+        "\t" => "\\t (tab)".to_owned(),
+        "," => ", (comma)".to_owned(),
+        ";" => "; (semicolon)".to_owned(),
+        "\"" => "\" (double quote)".to_owned(),
+        "'" => "' (single quote)".to_owned(),
         text => text.to_owned(),
     };
     let presets: Vec<Value> = option.values.iter().map(|name| preset_of(name)).collect();

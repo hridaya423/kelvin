@@ -79,7 +79,7 @@ Decision: the table is a task with its own flow (a spreadsheet of every symbol),
 | Column label edit (label input of the open field); column move (the two arrows of the open field, in place of the drag) | done (3b) |
 | BOM view presets (choice, Save preset..., Delete preset, `savePresetsToSchematic`), the view kept in the project's `schematic.bom_settings` and reopened | done (3c) |
 | Variants panel (add, rename, copy, edit description, delete; the current variant) | open |
-| Export tab: delimiters, keep tabs and line breaks, format presets, output file, preview, Export | open |
+| Export tab: delimiters, keep tabs and line breaks, format presets (apply, save, delete), output file, preview, Export | done (3d) |
 | Attribute cells inherited from the sheet read-only (`rowAttributeInheritedFromSheet`) | open |
 | Selection sync with the canvas (`OnTableRangeSelected`, `OnSchItemsChanged`), the row of the selected symbol on opening | open |
 | `OnMenu`: Include DNP symbols, Include symbols excluded from the BOM as two checkboxes under the field list (cross-probe selection modes wait for the selection sync) | done, except cross-probe |
@@ -174,3 +174,11 @@ The user's task:
 - Layout: two tabs in the title row (Edit, Export). The Export tab keeps the left column (format presets, the four delimiters, Keep tabs, Keep line breaks) and the right side holds the output file and the Export button above the preview. The preview is monospace, scrolls both ways, and is not editable.
 - KiCad details kept: the preview and the export never include the symbols that are excluded from the BOM (`PreviewRefresh` switches the include flag off); a tab in a delimiter shows as `\t`; the file name keeps its variables (`${PROJECTNAME}`) and the project keeps it in `schematic.bom_export_filename`, the format in `schematic.bom_fmt_settings`.
 - Differences, deliberate: KiCad asks "Export unsaved data?" when the table has edits that the schematic has not got; the table of Kelvin edits the design at once, so there is nothing to ask. KiCad shows a modal "Wrote BOM output" box; Kelvin writes it in the footer.
+
+Done in 3d (04:50): `symbol.fields_table` takes `format` and answers `export` (the text of `DATA_MODEL::Export`); `bom_presets.set` takes `bom_fmt_settings` and `bom_export_filename`, and the `setup` query (page `bom_presets`) answers both. App: `fields_table/export.rs` (state, preview, presets, write), `export_view.rs` (tabs, left column, preview). The preview never lists the symbols that are excluded from the BOM (KiCad's `PreviewRefresh`).
+
+- Test `the_export_tab_previews_the_text_of_its_format_writes_it_and_opens_with_the_format_it_closed_with`; engine `a_format_gives_the_text_of_the_export_tab_with_the_delimiters_of_the_format`, `bom_presets_write_kicads_preset_form_and_keep_an_absent_list`.
+- Snapshots judged (`D:/kelvin/snaps/sheets/`): `i-symbol-fields-table-export.png` (CSV), `j-symbol-fields-table-export-tsv.png` (TSV, tabs in the preview), `i-symbol-fields-table-export-name.png` (a refused name). Fault found by looking: the open tab looked like the closed one (now a marked chip, as the presets).
+- Round 14 feedback on Generate BOM (orchestrator, 04:45): the four delimiter fields were empty and said "Empty keeps the format preset's". They show the value of the chosen format preset as the placeholder now (`, (comma)`, `" (double quote)`, `	 (tab)`, `none`), it follows the format preset choice, and the hints are short. Mechanism: `JobOption.follows` (a choice that sets the placeholder of other fields). Test: `the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets`.
+- Differences: no "Export unsaved data?" question (the table edits the design at once); a footer sentence instead of KiCad's modal "Wrote BOM output"; the file name expands only `${PROJECTNAME}` (KiCad expands every text variable and environment variable). Open: expand the other variables; variants panel, inherited attribute cells, cross-probe.
+

@@ -154,7 +154,7 @@ fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State)
         .child(text(label.to_owned()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
 }
 
-fn view_strip(s: &State, c: &Colors, compact: bool) -> El {
+fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let look = simulator.look;
     let copy = simulator.run.as_ref().and_then(|run| run.csv.clone()).map(|csv| {
@@ -176,7 +176,7 @@ fn view_strip(s: &State, c: &Colors, compact: bool) -> El {
         .gap(4.0)
         .items_center()
         .children((!compact).then(|| pill(c, "side", "Signals", simulator.side, |s: &mut State| s.simulator_flip(Panel::Side))))
-        .child(pill(c, "console", "Console", simulator.console, |s: &mut State| s.simulator_flip(Panel::Console)))
+        .children(console.then(|| pill(c, "console", "Console", simulator.console, |s: &mut State| s.simulator_flip(Panel::Console))))
         .child(pill(c, "legend", "Legend", look.legend, |s: &mut State| s.simulator_flip(Panel::Legend)))
         .child(pill(c, "dotted", if compact { "Dotted" } else { "Dotted phase and current" }, look.dotted, |s: &mut State| s.simulator_flip(Panel::Dotted)))
         .child(pill(c, "dark", "Dark plot", look.dark, |s: &mut State| s.simulator_flip(Panel::Dark)))
@@ -281,7 +281,7 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
             .child(head)
             .child(toolbar(s, c, true))
             .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, plot_h)))
-            .child(view_strip(s, c, true))
+            .child(view_strip(s, c, true, room >= DOCK_CONSOLE_FROM))
             .child(signals(s, c, DOCK_W, false).grow(1.0).min_h(0.0))
             .children(console.then(|| tabs(s, c)))
             .children(console.then(|| col().h(DOCK_BOTTOM_H).child(bottom_body(s, c)))),
@@ -301,7 +301,7 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
     let center = col()
         .grow(1.0)
         .min_w(0.0)
-        .child(view_strip(s, c, false))
+        .child(view_strip(s, c, false, true))
         .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, plot_h)))
         .children(console.then(|| tabs(s, c)))
         .children(console.then(|| col().h(BOTTOM_H).child(bottom_body(s, c))));

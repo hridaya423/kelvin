@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 
 use super::form_export;
 use super::form_import::{self, ImportDraft};
+use super::form_table::{self, TableDraft};
 use super::form_report::{counts, report_panel, summary};
 use super::super::chrome::caps;
 use super::super::model::{Units, length};
@@ -69,6 +70,7 @@ pub struct Form {
     pub page: Option<String>,
     pub export: Option<Export>,
     pub import: Option<ImportDraft>,
+    pub table: Option<TableDraft>,
     pub messages: Vec<(String, String)>,
     pub filter: usize,
     pub changed: Option<usize>,
@@ -331,6 +333,7 @@ impl Form {
             page: None,
             export: None,
             import: None,
+            table: None,
             messages: Vec::new(),
             filter: 0,
             changed: None,
@@ -422,7 +425,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, messages: Vec::new(), filter: 0, changed: None })
+        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, messages: Vec::new(), filter: 0, changed: None })
     }
 
     pub fn values(&self) -> Values {
@@ -912,6 +915,7 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
 fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
     let values = form.values();
     let mut fields = col().key("arg-fields").w_full().max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }).px(12.0).py(10.0).gap(8.0);
+    fields = fields.children(form_table::grid(form, c));
     let mut section = "";
     for (i, control) in dialog.controls.iter().enumerate() {
         if !(dialog.shown)(&values, control.def.name) || dialog.controls.iter().any(|other| other.beside.is_some_and(|(_, name)| name == control.def.name)) {

@@ -18,7 +18,7 @@ const STYLES: [&str; 5] = ["solid", "dash", "dot", "dash_dot", "dash_dot_dot"];
 const STYLE_LABELS: [&str; 5] = ["Solid", "Dash", "Dot", "Dash-dot", "Dash-dot-dot"];
 const WIDTH_HELP: &str = "Empty: the line width of the layer.";
 
-static CONTROLS: [Control; 11] = [
+static CONTROLS: [Control; 10] = [
     Control::new(ArgDef::new("layer", ArgKind::Text, ""), "Layer", "Table").picker(Picker::Layer("Keep")).help("Type to narrow the list."),
     Control::new(ArgDef::new("locked", ArgKind::Bool, "").default("false"), "Locked", "Table"),
     Control::new(ArgDef::new("external_border", ArgKind::Bool, "").default("false"), "External border", "Border"),
@@ -29,7 +29,6 @@ static CONTROLS: [Control; 11] = [
     Control::new(ArgDef::new("column_lines", ArgKind::Bool, "").default("false"), "Column lines", "Separators"),
     Control::new(ArgDef::new("separators_width", ArgKind::Integer, LENGTH), "Width", "Separators").help(WIDTH_HELP),
     Control::new(ArgDef::new("separators_style", ArgKind::Text, "").values(&STYLES).default("\"solid\""), "Style", "Separators").choices(&STYLE_LABELS),
-    Control::new(ArgDef::new("unused", ArgKind::Text, ""), "", ""),
 ];
 
 pub static TABLE_PROPERTIES: Dialog = Dialog {
@@ -61,7 +60,6 @@ fn shown(values: &Values, name: &str) -> bool {
     match name {
         "border_width" | "border_style" => on(values, "external_border") || on(values, "header_border"),
         "separators_width" | "separators_style" => on(values, "row_lines") || on(values, "column_lines"),
-        "unused" => false,
         _ => true,
     }
 }

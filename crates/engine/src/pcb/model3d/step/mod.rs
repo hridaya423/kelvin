@@ -191,6 +191,7 @@ fn in_range(value: f64, range: Option<(f64, f64)>, period: Option<f64>) -> bool 
 fn boundary_projects_onto_surface(piece: &Compressed, tolerance: f64, limit: f64) -> bool {
     let face = &piece.faces[0];
     let surface = &face.surface;
+    let bounded = matches!(surface, Surface::BSplineSurface(_) | Surface::NurbsSurface(_));
     let (u_range, v_range) = surface.try_range_tuple();
     face.boundaries.iter().all(|wire| {
         let mut points: Vec<Point3> = Vec::new();
@@ -209,7 +210,8 @@ fn boundary_projects_onto_surface(piece: &Compressed, tolerance: f64, limit: f64
         let mut previous = None;
         for point in points {
             let Some((u, v)) = project(surface, point, previous) else { return false };
-            if surface.subs(u, v).distance(point) > limit || !in_range(u, u_range, surface.u_period()) || !in_range(v, v_range, surface.v_period()) {
+            let outside = bounded && !(in_range(u, u_range, surface.u_period()) && in_range(v, v_range, surface.v_period()));
+            if outside || surface.subs(u, v).distance(point) > limit {
                 return false;
             }
             previous = Some((u, v));

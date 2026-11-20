@@ -1194,7 +1194,7 @@ fn right(s: &State, room: f32) -> El {
     if s.ui.view == View::Board3d {
         return column;
     }
-    //FIXOFF
+    column = column.w(inspector::WIDTH);
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
             inspector::view(s, sel)

@@ -99,6 +99,38 @@ fn not_routing(s: &State) -> bool {
     !tools::routing_now(s)
 }
 
+fn draw_can_close(s: &State) -> bool {
+    tools::draw_tool(s).is_some_and(|d| d.can_close_outline())
+}
+
+fn draw_can_undo_point(s: &State) -> bool {
+    tools::draw_tool(s).is_some_and(|d| d.can_undo_point())
+}
+
+fn draw_arc(s: &State) -> bool {
+    tools::draw_tool(s).is_some_and(|d| d.is_arc())
+}
+
+fn draw_dimension(s: &State) -> bool {
+    tools::draw_tool(s).is_some_and(|d| d.is_dimension())
+}
+
+fn draw_menu() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    add(&mut e, CancelTool, always, 1);
+    add(&mut e, Separator, always, 1);
+    add(&mut e, Action("pcbnew.EditorControl.clearHighlight"), have_highlight, 2);
+    add(&mut e, Separator, have_highlight, 2);
+    add(&mut e, Action("pcbnew.InteractiveDrawing.closeOutline"), draw_can_close, 200);
+    add(&mut e, Action("pcbnew.InteractiveDrawing.deleteLastPoint"), draw_can_undo_point, 200);
+    add(&mut e, Action("pcbnew.InteractiveDrawing.arcPosture"), draw_arc, 200);
+    add(&mut e, Action("pcbnew.InteractiveDrawing.changeDimensionArrows"), draw_dimension, 200);
+    add(&mut e, Separator, always, 500);
+    add(&mut e, Grid, always, 1000);
+    e
+}
+
 fn router_menu() -> Vec<Entry> {
     use Kind::*;
     let mut e = Vec::new();
@@ -321,6 +353,7 @@ pub fn rows(s: &State) -> Vec<Row> {
     let entries = match s.ui.view {
         View::Schematic => schematic_menu(),
         View::Board if tools::routing_tool(s) => router_menu(),
+        View::Board if tools::drawing_tool(s) => draw_menu(),
         _ => board_menu(),
     };
     evaluate(s, &entries)

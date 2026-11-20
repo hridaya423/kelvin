@@ -755,7 +755,11 @@ fn dimension_commands_take_the_board_defaults() {
     assert_eq!(radial.text.base.pos, V2::new(3_000_000 + 3_810_000 + 12_700_000, 0));
     assert!(radial.text.base.text.starts_with("R "), "{}", radial.text.base.text);
     assert!(place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [0, 0], "height": 0 })).is_err());
-    for _ in 0..4 {
+    assert_eq!(aligned.arrow_direction, crate::pcb::dimension::ArrowDirection::Outward);
+    place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(10), 0], "height": mm(2), "arrow_direction": "inward" })).unwrap();
+    assert_eq!(last_dimension(&engine).arrow_direction, crate::pcb::dimension::ArrowDirection::Inward);
+    assert!(place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(10), 0], "height": 0, "arrow_direction": "up" })).is_err());
+    for _ in 0..5 {
         engine.undo().unwrap();
     }
     assert_eq!(engine.design().render(DocId::Board), before);

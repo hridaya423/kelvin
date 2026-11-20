@@ -42,6 +42,7 @@ const MINIMUM_TOLERANCE: f64 = 1e-4;
 const RANGE_SLACK: f64 = 4.0;
 const BOUNDARY_LIMIT_PER_TOLERANCE: f64 = 10.0;
 const SEARCH_ITERATIONS: usize = 100;
+const BLOW_UP_DIAMETERS: f64 = 1.0;
 
 pub fn load_step(path: &Path) -> Result<Scene, StepError> {
     let bytes = std::fs::read(path).map_err(|_| StepError::Unreadable)?;
@@ -165,17 +166,36 @@ fn check_finite(shell: &Compressed) -> Result<(), StepError> {
     Ok(())
 }
 
-fn tolerance(shell: &Compressed) -> f64 {
-    let mut low = [f64::MAX; 3];
-    let mut high = [f64::MIN; 3];
-    for vertex in &shell.vertices {
-        for (axis, value) in [vertex.x, vertex.y, vertex.z].into_iter().enumerate() {
-            low[axis] = low[axis].min(value);
-            high[axis] = high[axis].max(value);
+struct Extent {
+    low: [f64; 3],
+    high: [f64; 3],
+}
+
+impl Extent {
+    fn of(shell: &Compressed) -> Extent {
+        let mut low = [f64::MAX; 3];
+        let mut high = [f64::MIN; 3];
+        for vertex in &shell.vertices {
+            for (axis, value) in [vertex.x, vertex.y, vertex.z].into_iter().enumerate() {
+                low[axis] = low[axis].min(value);
+                high[axis] = high[axis].max(value);
+            }
         }
+        Extent { low, high }
     }
-    let diameter = (0..3).map(|axis| (high[axis] - low[axis]).powi(2)).sum::<f64>().sqrt();
-    (diameter * TOLERANCE_PER_DIAMETER).max(MINIMUM_TOLERANCE)
+
+    fn diameter(&self) -> f64 {
+        (0..3).map(|axis| (self.high[axis] - self.low[axis]).powi(2)).sum::<f64>().sqrt()
+    }
+
+    fn tolerance(&self) -> f64 {
+        (self.diameter() * TOLERANCE_PER_DIAMETER).max(MINIMUM_TOLERANCE)
+    }
+
+    fn holds(&self, positions: &[[f64; 3]]) -> bool {
+        let margin = self.diameter() * BLOW_UP_DIAMETERS;
+        positions.iter().all(|position| (0..3).all(|axis| position[axis] >= self.low[axis] - margin && position[axis] <= self.high[axis] + margin))
+    }
 }
 
 fn project(surface: &Surface, point: Point3, hint: Option<(f64, f64)>) -> Option<(f64, f64)> {
@@ -250,7 +270,8 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
     let Ok(mut whole) = table.to_compressed_shell(shell) else { return Ok(()) };
     clamp_edges(&mut whole);
     check_finite(&whole)?;
-    let tolerance = tolerance(&whole);
+    let extent = Extent::of(&whole);
+    let tolerance = extent.tolerance();
     let both_sides = !colours.is_solid(shell_id);
     let matrices = placements.of_shell(shell_id);
     for entry in &shell.cfs_faces {
@@ -261,13 +282,17 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
         }
         clamp_edges(&mut piece);
         clamp_surface(&mut piece.faces[0].surface);
-        let (corners, triangles) = if boundary_projects_onto_surface(&piece, tolerance, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE) {
+        let meshed = boundary_projects_onto_surface(&piece, tolerance, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE).then(|| {
             let polygon = piece.robust_triangulation(tolerance).to_polygon();
             let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
             (polygon.positions().iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), triangles)
-        } else {
-            let Some(filled) = fill(&piece, tolerance) else { continue };
-            (filled.positions, filled.triangles)
+        });
+        let (corners, triangles) = match meshed.filter(|(positions, _)| extent.holds(positions)) {
+            Some(meshed) => meshed,
+            None => {
+                let Some(filled) = fill(&piece, tolerance) else { continue };
+                (filled.positions, filled.triangles)
+            }
         };
         let colour = face_entity(table, entry).and_then(|face| colours.of_face(face, shell_id));
         let mesh = meshes.mesh(colour);

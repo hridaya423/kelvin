@@ -30,15 +30,17 @@ fn the_panels_stay_inside_the_window_while_a_project_opens() {
     };
     let mut rt = rune::App::new(spec).headless_runtime((WIDTH, 900.0), Env::default());
     rt.frame(0.0);
-    rt.update(|s: &mut State, _| s.install(open::open(path, s.look(), None).unwrap()));
+    rt.update(|s: &mut State, _| {
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.manager.shown = false;
+    });
     for _ in 0..30 {
         rt.frame(1.0 / 60.0);
     }
     rt.update(|s: &mut State, _| s.opening = Opening::Empty);
     for _ in 0..30 {
         rt.frame(1.0 / 60.0);
-        let near: Vec<_> = rt.elements().iter().filter(|e| e.path.starts_with("shell/") && e.path.matches('/').count() == 1).map(|e| (e.key.clone(), e.rect)).collect();
-        assert_eq!(right_width(&rt), Some(inspector::WIDTH), "the right column has its width before the Checks card mounts: {near:?}");
+        assert_eq!(right_width(&rt), Some(inspector::WIDTH), "the right column has its width before the Checks card mounts");
     }
     rt.update(|s: &mut State, _| s.opening = Opening::Ready);
     let mut seen = false;

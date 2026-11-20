@@ -813,6 +813,27 @@ fn add_zone_and_rule_area_take_the_zone_defaults_and_a_free_priority() {
 }
 
 #[test]
+fn add_zone_and_rule_area_take_the_settings_of_the_dialog_in_one_step() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
+    let mut engine = board("zone_settings", &footprint(&pad));
+    let before = engine.design().render(DocId::Board);
+    let square = json!([[0, 0], [5_000_000, 0], [5_000_000, 5_000_000], [0, 5_000_000]]);
+    let settings = json!({ "name": "Shield", "net": "N2", "clearance": 300_000, "fill_mode": "hatched", "hatch_width": 400_000, "hatch_gap": 800_000, "locked": true });
+    engine.apply_batch(&[call("board.add_zone", json!({ "layer": "F.Cu", "points": square, "settings": settings }))]).unwrap();
+    let zone = engine.design().pcb().zones.last().unwrap().clone();
+    assert_eq!((zone.name.as_str(), engine.design().pcb().net_name(zone.net), zone.clearance, zone.fill_mode, zone.locked), ("Shield", "N2", 300_000, crate::pcb::zone::ZoneFillMode::HatchPattern, true));
+    engine.apply_batch(&[call("board.add_rule_area", json!({ "layer": "F.Cu", "points": square, "settings": { "keepout_vias": false, "keepout_zone_fills": true } }))]).unwrap();
+    let keepout = engine.design().pcb().zones.last().unwrap().clone();
+    assert!(keepout.is_rule_area && !keepout.do_not_allow_vias && keepout.do_not_allow_zone_fills && keepout.do_not_allow_tracks);
+    assert!(engine.apply_batch(&[call("board.add_zone", json!({ "layer": "F.Cu", "points": square, "settings": { "clearance": 99_000_000 } }))]).is_err());
+    let template = engine.zone_template(crate::pcb::layer::PcbLayerId(0), false).unwrap();
+    assert_eq!((template.clearance, template.is_rule_area, template.priority), (500_000, false, 2));
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
 fn dimension_commands_take_the_board_defaults() {
     let mut engine = board("dimension", &footprint(""));
     let before = engine.design().render(DocId::Board);

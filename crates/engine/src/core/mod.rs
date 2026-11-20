@@ -694,6 +694,11 @@ impl Engine {
         self.route_sizes().chosen_via_size().filter(|size| size.drill > 0 && size.diameter > size.drill).map(|size| (size.diameter, size.drill))
     }
 
+    pub fn zone_template(&self, layer: crate::pcb::layer::PcbLayerId, rule_area: bool) -> Option<crate::pcb::zone::Zone> {
+        let board = self.design.board.as_ref().map(|(_, board)| board)?;
+        Some(pcb_zone_create::zone_template(self.project.as_ref(), board, layer, rule_area))
+    }
+
     pub fn via_zone_nets(&self, at: crate::geom::V2) -> Vec<String> {
         self.design.board.as_ref().map_or_else(Vec::new, |(_, board)| pcb_via::ambiguous_zone_nets(board, self.project.as_ref(), at))
     }

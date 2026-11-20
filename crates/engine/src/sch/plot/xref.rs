@@ -17,7 +17,7 @@ use crate::sch::symbol::{Symbol, SymbolPin, Variant};
 use super::PlotContext;
 
 #[derive(Clone, Copy)]
-pub(super) enum Attribute {
+pub enum Attribute {
     ExcludedFromBom,
     ExcludedFromBoard,
     ExcludedFromSim,
@@ -25,7 +25,7 @@ pub(super) enum Attribute {
 }
 
 impl Attribute {
-    pub(super) fn of_token(token: &str) -> Option<Attribute> {
+    pub fn of_token(token: &str) -> Option<Attribute> {
         match token {
             "EXCLUDE_FROM_BOM" => Some(Attribute::ExcludedFromBom),
             "EXCLUDE_FROM_BOARD" => Some(Attribute::ExcludedFromBoard),
@@ -35,7 +35,7 @@ impl Attribute {
         }
     }
 
-    pub(super) fn shown(self, set: bool) -> String {
+    pub fn shown(self, set: bool) -> String {
         if !set {
             return String::new();
         }
@@ -61,7 +61,7 @@ impl Attribute {
         self.pick(variant.excluded_from_bom, variant.excluded_from_board, variant.excluded_from_sim, variant.dnp)
     }
 
-    fn of_rule_area(self, area: &RuleArea) -> bool {
+    pub fn of_rule_area(self, area: &RuleArea) -> bool {
         let area = area.area;
         self.pick(area.excluded_from_bom, area.excluded_from_board, area.excluded_from_sim, area.dnp)
     }
@@ -83,6 +83,10 @@ impl Attribute {
         let instance = sheet.instances.iter().find(|candidate| candidate.path.0 == instance);
         instance.and_then(|instance| instance.variants.get(variant)).map_or(own, |variant| self.of_variant(variant))
     }
+}
+
+pub fn directive_in_rule_area(items: &[SchItem], label: &Label, attribute: Attribute) -> bool {
+    screen_rule_areas(items).iter().filter(|area| area.directives.iter().any(|directive| directive.uuid == label.uuid)).any(|area| attribute.of_rule_area(area))
 }
 
 const PIN_FUNCTIONS: [&str; 9] = [
@@ -325,7 +329,6 @@ impl<'a> PlotContext<'a> {
     }
 
     pub(super) fn directive_attribute(&self, label: &Label, attribute: Attribute) -> bool {
-        let areas = screen_rule_areas(&self.screen().items);
-        areas.iter().filter(|area| area.directives.iter().any(|directive| directive.uuid == label.uuid)).any(|area| attribute.of_rule_area(area))
+        directive_in_rule_area(&self.screen().items, label, attribute)
     }
 }

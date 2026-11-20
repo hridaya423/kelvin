@@ -155,6 +155,7 @@ fn analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back() {
     assert_eq!(sim(&mut s).run.as_ref().unwrap().analysis, "Small-Signal Analysis");
     s.simulator_select_tab(0);
     assert_eq!(sim(&mut s).run.as_ref().unwrap().command, first);
+    sim(&mut s).cursors = [Some(1.0e-3), None];
     s.simulator_save_workbook();
     let file = directory.join("sallen_key.wbk");
     let saved = std::fs::read_to_string(&file).unwrap();
@@ -166,6 +167,7 @@ fn analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back() {
     assert_eq!((simulator.tabs.len(), simulator.active), (2, 0));
     assert_eq!(simulator.tabs[1].command, ".ac dec 10 1 1meg");
     assert_eq!(simulator.run.as_ref().unwrap().command, first);
+    assert_eq!(simulator.cursors, [Some(1.0e-3), None]);
     let _ = std::fs::remove_dir_all(&directory);
 }
 

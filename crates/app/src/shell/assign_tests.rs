@@ -83,3 +83,41 @@ fn the_tool_filters_assigns_undoes_and_saves_to_the_schematic() {
     assert!(s.assign.is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_second_open_reuses_the_footprint_list_while_the_libraries_are_unchanged() {
+    if std::env::var_os("KICAD10_FOOTPRINT_DIR").is_none() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("kelvin-footprint-assignment-reopen-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
+    std::fs::write(
+        dir.join("p.kicad_sch"),
+        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("p.kicad_pcb"), kelvin_engine::pcb::write_board(&kelvin_engine::pcb::board::Board::default())).unwrap();
+    let mut s = State::blank();
+    s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    let document = sheet_of(&s).0.unwrap();
+    s.engine_call(Call { command: "symbol.place".into(), args: json!({ "document": document, "lib_id": "Device:R", "at": [50_000_000, 50_000_000], "annotate": true }) });
+    let first = std::time::Instant::now();
+    s.open_footprint_assignment();
+    s.fp_wait();
+    let cold = first.elapsed();
+    assert!(s.footprint_cache.is_some());
+    s.footprint_cache.as_mut().unwrap().1.errors.push("cached".to_owned());
+    s.fp_close();
+    let second = std::time::Instant::now();
+    s.open_footprint_assignment();
+    s.fp_wait();
+    let warm = second.elapsed();
+    let read = s.footprint_cache.as_ref().unwrap().1.errors.iter().any(|error| error == "cached");
+    eprintln!("first open {cold:?}, second open {warm:?}");
+    assert!(read, "the second open took the cached list");
+    assert!(warm < cold);
+    let _ = std::fs::remove_dir_all(&dir);
+}

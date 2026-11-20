@@ -366,7 +366,8 @@ pub fn session_step(s: &mut State, name: &str, args: Value, title: &str) -> Resu
             r.preview = preview;
         }
     }
-    if let Some(note) = step.note {
+    let shown_in_card = s.tools.pair_card && name == "route.set_layer_pair";
+    if let Some(note) = step.note.filter(|_| !shown_in_card) {
         s.toast(title.to_owned(), note, false);
     }
     Ok(())

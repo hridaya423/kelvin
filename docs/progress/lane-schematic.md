@@ -116,6 +116,14 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 13:10, simulator dock and Probe tool (scope sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev-next` (no conflict). Gate on the merged head: comments 0 forbidden, check 0, app tests and rest tests 0 failed.
+1. The simulator is a dock now (fault (d) of the 10:17 relay): in the schematic view it takes the right column (520 px) and the schematic stays live beside it. Expand shows the former large window, Dock returns. A window under 620 px of room drops the console and shrinks the plot; the sheet tool strip leaves room for the dock (`right_panel` in `sheet_strip.rs`). Snapshots judged: `simulator-dock-1440-1x.png`, `simulator-dock-1100-1x.png` (fault found and fixed: the strip covered the dock header; the signal list and the console overlapped at 700 px).
+2. Probe (Shift+P, the Probe button in the dock): a click on a wire or junction plots its net voltage, a click on a pin plots the current of its symbol. Engine query `sim.probe` (x, y, threshold in sheet units). `Active::Probe` ends on Esc; the status bar tells the use. Snapshot `simulator-probe-1x.png` judged. Tests: `a_probe_click_on_a_wire_plots_its_voltage_and_a_click_on_nothing_plots_nothing` (also probes wire ends that meet pins).
+3. Limits: the dock does not shift the sheet view, so the schematic can lie under it until the user pans; probe works on the root sheet only; no net highlight under the pointer.
+Next: Tune (a tuner row in the dock, `sim.update_tuner_value`), the worker thread, analysis tabs.
+
 ### 2026-11-20 11:30, simulator window second pass (scope sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev-next` (one conflict in `simulator/mod.rs`: kept the `Box` and both field sets). Gate on the merged head: comments 0 forbidden, check 0, app 186 passed, rest 0 failed. Tag `ok/schematic` set on it.

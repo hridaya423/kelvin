@@ -41,8 +41,7 @@ impl Axis {
             return Axis { lo: if log { 1.0 } else { 0.0 }, hi: if log { 10.0 } else { 1.0 }, log };
         }
         if log {
-            let (lo, hi) = (lo.log10().floor(), hi.log10().ceil());
-            return Axis { lo: 10f64.powf(lo), hi: 10f64.powf(if hi > lo { hi } else { lo + 1.0 }), log };
+            return if hi > lo { Axis { lo, hi, log } } else { Axis { lo: lo / 10.0, hi: hi * 10.0, log } };
         }
         if hi - lo < f64::EPSILON * hi.abs().max(1.0) {
             return Axis { lo: lo - 0.5, hi: hi + 0.5, log };
@@ -60,8 +59,8 @@ impl Axis {
         if !self.log {
             return nice_ticks(self.lo, self.hi);
         }
-        let (first, last) = (self.lo.log10().round() as i32, self.hi.log10().round() as i32);
-        let stride = ((last - first) as usize).div_ceil(8).max(1);
+        let (first, last) = ((self.lo.log10() - 1e-9).ceil() as i32, (self.hi.log10() + 1e-9).floor() as i32);
+        let stride = (last - first).max(0).div_euclid(8) as usize + 1;
         (first..=last).step_by(stride).map(|k| 10f64.powi(k)).collect()
     }
 }
@@ -202,4 +201,18 @@ pub fn plot(c: &Colors, run: &Run, look: Look, w: f32, h: f32) -> El {
     let well = look.dark.then(|| el().pin(Some(x0), Some(y0), Some(w - x1), Some(h - y1)).fill(oklch(0.12, 0.0, 0.0)));
     let key = look.legend.then(|| legend(c, run, y0 + 8.0, RIGHT + 8.0));
     el().w(w).h(h).children(well).child(canvas(shape).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))).children(labels).children(key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Axis;
+
+    #[test]
+    fn a_logarithmic_axis_ends_on_the_data_and_ticks_the_decades_inside_it() {
+        let axis = Axis::fit(vec![1.0, 10.0, 1.0e6], true);
+        assert_eq!((axis.lo, axis.hi), (1.0, 1.0e6));
+        assert_eq!(axis.ticks().last(), Some(&1.0e6));
+        let partial = Axis::fit(vec![3.0, 4.5e5], true);
+        assert_eq!(partial.ticks(), vec![10.0, 100.0, 1.0e3, 1.0e4, 1.0e5]);
+    }
 }

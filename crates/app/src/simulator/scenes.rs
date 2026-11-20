@@ -13,7 +13,6 @@ pub fn dock(s: &mut State) {
     ac(s);
     if s.simulator.is_some() {
         s.simulator_expand(false);
-        s.simulator_flip(Panel::Legend);
     }
 }
 
@@ -69,10 +68,21 @@ pub fn probe(s: &mut State) {
     }
 }
 
+pub fn tune(s: &mut State) {
+    dock(s);
+    if s.simulator.is_some() {
+        s.run(crate::shell::keymap::Action::SimTune);
+        s.simulator_tune("R1", None);
+        s.simulator_tuner_set("R1", 14_000.0);
+        s.simulator_tune("C1", None);
+        s.simulator_run();
+    }
+}
+
 pub fn dark(s: &mut State) {
     ac(s);
     if s.simulator.is_some() {
-        for panel in [Panel::Legend, Panel::Dotted, Panel::Dark] {
+        for panel in [Panel::Dotted, Panel::Dark] {
             s.simulator_flip(panel);
         }
     }
@@ -81,7 +91,7 @@ pub fn dark(s: &mut State) {
 pub fn focus(s: &mut State) {
     ac(s);
     if s.simulator.is_some() {
-        for panel in [Panel::Side, Panel::Console, Panel::Legend] {
+        for panel in [Panel::Side, Panel::Console] {
             s.simulator_flip(panel);
         }
     }

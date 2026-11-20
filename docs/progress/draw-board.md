@@ -132,7 +132,8 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 - Who and how often: the designer who shapes a copper pour: a cutout around a keep-clear area or a similar zone on the other layer, a few per board. The path is select one zone, then Shift+C (cutout) or Ctrl+Shift+. (similar zone), then the corner clicks; double-click or a click on the first corner closes. With no single zone selected, the action is off with the reason "Select one zone first."
 - Port: `DRAWING_TOOL::DrawZone` with `ZONE_MODE::CUTOUT` and `ZONE_MODE::SIMILAR`, `ZONE_CREATE_HELPER::performZoneCutout` and `createZoneFromExisting`. Engine: `board.add_zone_cutout` strips the arcs, subtracts the cutout from the zone, and replaces the zone by one unfilled copy per outline that is left (same settings); `board.add_zone_similar` copies all settings of the source (layers, net, priority, clearance, thermal relief, keepout flags), makes the name unique (`GND` becomes `GND_1`, `GND_1` becomes `GND_2`), and is unfilled. Test `zone_cutout_and_similar_zone_derive_from_a_source_zone`. The tool ends after the commit, as KiCad's does.
 - Judged (pic_programmer, its GND zone): `zc-preview` (the preview in the layer colour of the source zone, the strip "Add a Zone Cutout · click the next corner · double-click closes"), `zc-commit` (history row "Add a zone cutout", toast "2 items changed", the zone outline with the cutout, unfilled). `zs-commit` (Ctrl+Shift+. : history row "Add a similar zone", toast "1 item changed", the new outline in the colour of the source layer). Scripts `zone_cutout.json`, `zone_cutout_commit.json`, `zone_similar.json`. Fault found and fixed: the preview used the colour of the active layer, not the zone's.
-- Faults left: the new zone is not selected after the cutout (KiCad selects it); KiCad takes the zone under the cursor when nothing is selected (`selectionCursor`), here the action needs the selection.
+- Fixed 2026-11-20: the new zones are selected after the cutout or the similar zone (`State::last_added` holds the ids that the last engine call added; `zc-commit` now shows the zone's properties panel).
+- Faults left: KiCad takes the zone under the cursor when nothing is selected (`selectionCursor`), here the action needs the selection.
 
 ## Place Point (2026-11-20)
 
@@ -145,3 +146,26 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 
 - `draw-menu` (the right-click menu of a polygon in work: Cancel, Close Outline, Delete Last Point, Grid), `draw-zone-cutout` (the preview over the selected GND zone), `draw-zone-cutout-commit` (history row "Add a zone cutout", toast, tool ended), `draw-zone-similar` (the preview of a similar zone), `draw-point` (the Place Point cross at the cursor; the commit is the live script `draw_point.json` on this scene). Scene helpers: `palette::scenes::draw_menu`, `tools::draw_scene` kinds `zone-cutout` and `zone-similar` (they select the first zone of the board). Judged with `snap.sh` on pic_programmer: all five pass; no fault found beyond those listed in the sections above.
 - Rule 13 step d from now on: every slice that adds an interface state registers a scene for it and names it in the report.
+
+## Draw Tables (2026-11-20)
+
+- Who and how often: the designer who adds a revision or notes table to the fab layers: rare, one or two per board. The path is the Draw menu or the palette, then the first corner, then the opposite corner; the tool stays active, Esc leaves. The action is shared with the schematic editor (`DrawTable`), which has its own tool.
+- Port: `DRAWING_TOOL::DrawTable`. Engine: `board.add_table` (layer, `start`, `end`, `grid`) builds the cell grid as KiCad does: the column count is the width over 15 text heights, the row count the height over 3 text heights, the cell size is at least 5 by 3 text sizes and rounds to the grid; the border and the row and column separators are on, with the default line width of the layer. `Engine::table_preview` runs the same builder, so the preview is the committed table. Test `add_table_sizes_its_cells_from_the_text_size_and_the_second_corner`.
+- Judged: `draw-table` (the cell grid follows the cursor in the colour of the active layer, the strip "Draw Tables · click the opposite corner"), `draw-table-commit` (history row "Draw a table", toast "1 item changed", the tool back at the first corner).
+- Open: the table properties dialog that KiCad opens after the second corner (cell text grid, border and separator options); the cell text is edited in the properties panel afterwards. The Add Board Characteristics and Add Stackup Table actions are not built.
+
+## Registered scenes for Draw Tables (2026-11-20)
+
+- `draw-table`, `draw-table-commit`.
+
+## Draw Leaders (2026-11-20)
+
+- Who and how often: the designer who labels a part of the board on a fab or comment layer ("pin 1", a connector name): a few per board. The path is the Place menu or the palette (no key in KiCad), the click on the arrow tip, the click on the end of the line, then the text in a form; Enter commits. The tool stays active.
+- Port: `DRAWING_TOOL::DrawDimension` with `PCB_DIM_LEADER` (no measurement attributes; the text offset is ten arrow lengths beyond the end, on the side that faces away from the start). Engine: `board.add_dimension_leader` (layer, start, end, text with the default "Leader"; test in `dimension_commands_take_the_board_defaults`). `Engine::dimension_preview` takes the leader too, so the preview is the committed leader. The board's measurement defaults do not apply to a leader, as in KiCad (`new_dimension` skips them).
+- The form opens with layer, start and end filled and the cursor in the text field (the generic command form; KiCad opens the dimension properties dialog). Fault found and fixed: a form that the tool fills opened with the footer "Fill ... to preview" and Apply off, because the check did not run after the presets; Draw Text, Draw Text Boxes and Draw Leaders now run it (`form::check`).
+- Judged: `draw-leader` (the preview with the text "Leader" beyond the end, strip "Draw Leaders · click the end of the line · a form takes the text"), `leader-form` (live on `draw-leader-idle`, script `draw_leader.json`: two clicks, the form with "1 added · dimension" and Apply on), `leader-commit` (script `draw_leader_commit.json`: text J1, history row "Draw a leader", toast).
+- Open: Switch Dimension Arrows does not apply to a leader (KiCad's leader has one arrow); the text border option; the dimension properties dialog.
+
+## Registered scenes for Draw Leaders (2026-11-20)
+
+- `draw-leader`, `draw-leader-idle` (the base for the live scripts of the form and the commit).

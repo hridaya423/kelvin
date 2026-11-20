@@ -220,6 +220,7 @@ pub struct State {
     pub statistics_options: crate::board_statistics::Options,
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
+    pub last_added: Vec<kelvin_engine::kiid::Kiid>,
     pub vcs: crate::vcs::Vcs,
 }
 
@@ -364,6 +365,7 @@ impl State {
             statistics_options: crate::board_statistics::Options::default(),
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
+            last_added: Vec::new(),
             vcs: crate::vcs::Vcs::default(),
         }
     }
@@ -607,6 +609,10 @@ impl State {
         tools::probing(self)
     }
 
+    pub(crate) fn tuning(&self) -> bool {
+        tools::tuning(self)
+    }
+
     pub(crate) fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;
@@ -700,6 +706,7 @@ impl State {
     }
 
     pub(crate) fn engine_apply(&mut self, call: Call) -> Result<Option<(String, usize)>, String> {
+        self.last_added.clear();
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
         match engine.apply_batch(&[call]) {
             Ok(applied) if applied.diff.is_empty() => {
@@ -708,6 +715,7 @@ impl State {
             }
             Ok(applied) => {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();
+                self.last_added = applied.diff.added.iter().filter_map(|change| kelvin_engine::kiid::Kiid::parse(&change.id)).collect();
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 let board = self.touches_board(&applied.diff);
                 self.refresh(board);
@@ -1012,6 +1020,7 @@ impl State {
             Action::SymbolFieldsTable => self.open_fields_table(),
             Action::ShowSimulator => self.open_simulator(),
             Action::SimProbe => tools::start_probe(self),
+            Action::SimTune => tools::start_tune(self),
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
@@ -1040,6 +1049,7 @@ impl State {
             Action::DeleteItems => crate::dialogs::open(self, &crate::dialogs::pcb::DELETE_ITEMS),
             Action::SwapLayers => crate::dialogs::open(self, &crate::dialogs::pcb::SWAP_LAYERS),
             Action::EditTracksAndVias => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TRACKS_AND_VIAS),
+            Action::RemoveUnusedPads => crate::dialogs::open(self, &crate::dialogs::pcb::UNUSED_PADS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
             Action::FootprintProperties => self.footprint_properties(),
@@ -1240,19 +1250,36 @@ fn right(s: &State, room: f32) -> El {
     if s.ui.view == View::Board3d {
         return column;
     }
-    if let Some(dock) = crate::simulator::dock(s, room - toasts::LANE).filter(|_| s.ui.view == View::Schematic) {
+    if let Some(dock) = crate::simulator::dock(s, room).filter(|_| s.ui.view == View::Schematic) {
         return column.w(crate::simulator::DOCK_W).child(dock);
     }
     column = column.w(inspector::WIDTH);
+    let room = room - toasts::LANE;
+    let checks_shown = matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol);
+    let mut compact_checks = false;
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
-            inspector::view(s, sel)
+            const GAP: f32 = 8.0;
+            let below = match (checks_shown, s.ui.checks_open) {
+                (false, _) => 0.0,
+                (true, false) => GAP + space::CONTROL,
+                (true, true) if room - inspector::natural_height(sel) - GAP >= checks::FULL_H => GAP + checks::FULL_H,
+                (true, true) => {
+                    compact_checks = true;
+                    GAP + checks::COMPACT_H
+                }
+            };
+            inspector::view(s, sel, inspector::rows_within(sel, room - below))
         } else {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
     }
-    if matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol) {
-        column = column.child(if s.ui.checks_open { checks::view(s) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
+    if checks_shown {
+        column = column.child(match (s.ui.checks_open, compact_checks) {
+            (false, _) => collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks),
+            (true, true) => checks::compact(s),
+            (true, false) => checks::view(s),
+        });
     }
     column
 }
@@ -1271,6 +1298,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let e = space::EDGE;
     let below_top = e + space::CONTROL + 8.0;
     let bottom = space::STATUS_H + e;
+    let right_top = if board_strip::crowds_right_column(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w)) { board_strip::BOTTOM + 8.0 } else { below_top };
     let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).children((!s.manager.shown).then(|| stage::view(s)));
     let manager = s.manager.shown.then(|| crate::project_manager::view(s, cx.layout_size("shell").unwrap_or([1440.0, 900.0])));
     if manager.is_some() {
@@ -1281,7 +1309,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(hud::identity(s).pin(Some(e), Some(e), None, None))
             .child(hud::search_trigger(s).pin(None, Some(e), Some(e), None))
             .children(crate::vcs::view(s, window_h - below_top - bottom).or_else(|| left(s, window_h - below_top - bottom)).map(|l| l.pin(Some(e), Some(below_top), None, None)))
-            .child(right(s, window_h - below_top - bottom).pin(None, Some(below_top), Some(e), None))
+            .child(right(s, window_h - right_top - bottom).pin(None, Some(right_top), Some(e), None))
             .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
     root.children(s.ui.panels.then(|| symbol_editor::tool_strip(s)).flatten())
@@ -1324,6 +1352,19 @@ fn select_footprints(s: &mut State, references: &[&str]) {
 fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     select_footprints(s, &["U1", "U2"]);
     fill_dialog(s, action, typed, switched);
+}
+
+fn zone_scene(s: &mut State, hatched: bool) {
+    inspector::scene(s, "zone", false);
+    s.item_action(model::ItemAction::ZoneProperties);
+    if let Some(form) = s.palette.form.as_mut() {
+        if hatched {
+            form.choose("fill_mode", "hatched");
+            let dialog = form.dialog.expect("a dialog form");
+            (dialog.changed)(form, "fill_mode");
+        }
+        palette::form::check(s);
+    }
 }
 
 fn sch_dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
@@ -1420,6 +1461,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("delete-items", |s| dialog_scene(s, Action::DeleteItems, &[], &["graphics", "layer_scope"])),
     ("swap-layers", |s| dialog_scene(s, Action::SwapLayers, &[("to_0", "bottom_layer"), ("to_31", "top_layer")], &[])),
     ("edit-tracks-vias", |s| dialog_scene(s, Action::EditTracksAndVias, &[("track_width", "0.3")], &[])),
+    ("zone-properties", |s| zone_scene(s, false)),
+    ("zone-properties-hatched", |s| zone_scene(s, true)),
+    ("unused-pads", |s| dialog_scene(s, Action::RemoveUnusedPads, &[], &["selected_only"])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {
         s.show_footprint_editor();
@@ -1509,12 +1553,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-textbox-idle", |s| tools::draw_scene(s, "textbox", "idle")),
     ("draw-textbox", |s| tools::draw_scene(s, "textbox", "started")),
     ("draw-point", |s| tools::draw_scene(s, "point", "started")),
+    ("draw-table", |s| tools::draw_scene(s, "table", "started")),
+    ("draw-table-commit", |s| tools::draw_scene(s, "table", "commit")),
     ("draw-via", |s| tools::draw_scene(s, "via", "started")),
     ("draw-via-commit", |s| tools::draw_scene(s, "via", "commit")),
     ("draw-dim-aligned", |s| tools::draw_scene(s, "aligned", "started")),
     ("draw-dim-orthogonal", |s| tools::draw_scene(s, "orthogonal", "started")),
     ("draw-dim-center", |s| tools::draw_scene(s, "center", "started")),
     ("draw-dim-radial", |s| tools::draw_scene(s, "radial", "started")),
+    ("draw-leader-idle", |s| tools::draw_scene(s, "leader", "idle")),
+    ("draw-leader", |s| tools::draw_scene(s, "leader", "started")),
     ("draw-dim-aligned-commit", |s| tools::draw_scene(s, "aligned", "commit")),
     ("draw-bezier-control", |s| tools::draw_scene(s, "bezier", "control")),
     ("draw-bezier", |s| tools::draw_scene(s, "bezier", "started")),
@@ -1945,6 +1993,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-run", crate::simulator::scenes::run),
     ("simulator-dock", crate::simulator::scenes::dock),
     ("simulator-probe", crate::simulator::scenes::probe),
+    ("simulator-tune", crate::simulator::scenes::tune),
     ("simulator-tran", crate::simulator::scenes::tran),
     ("simulator-ac", crate::simulator::scenes::ac),
     ("simulator-failed", crate::simulator::scenes::failed),

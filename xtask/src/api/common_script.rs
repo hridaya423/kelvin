@@ -30,7 +30,7 @@ fn project_document() -> ct::DocumentSpecifier {
     ct::DocumentSpecifier { r#type: ct::DocumentType::DoctypeProject as i32, project: None, identifier: None }
 }
 
-fn pcb_document(snapshot: &Snapshot) -> ct::DocumentSpecifier {
+pub(super) fn pcb_document(snapshot: &Snapshot) -> ct::DocumentSpecifier {
     let name = snapshot.path.file_name().expect("a board file").to_string_lossy().into_owned();
     ct::DocumentSpecifier {
         r#type: ct::DocumentType::DoctypePcb as i32,

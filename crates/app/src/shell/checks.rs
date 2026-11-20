@@ -18,6 +18,8 @@ use crate::theme::{Colors, kit, motion, radius, space, text as ty};
 
 const VISIBLE_ROWS: f32 = 12.0;
 const MIN_ROWS: f32 = 5.0;
+pub const FULL_H: f32 = 220.0;
+pub const COMPACT_H: f32 = space::CONTROL + space::ROW_H + 4.0;
 const CHECKERS: [Checker; 2] = [Checker::Electrical, Checker::Design];
 
 static PREVIOUS: Icon = Icon {
@@ -558,6 +560,18 @@ fn marked(s: &mut State, name: &str) {
         "menu" => edit::marker_menu(s, id, [1136.0, 199.0, 1424.0, 199.0 + space::ROW_H]),
         _ => {}
     }
+}
+
+pub fn compact(s: &State) -> El {
+    let c = &s.theme.c;
+    let k = panel_kit(c);
+    surface(c)
+        .key("checks")
+        .w(super::inspector::WIDTH)
+        .h(COMPACT_H)
+        .clip_rounded(radius::PANEL)
+        .motion(motion::MODERATE)
+        .child(face(col(), "checks-face").child(header(s, &k, c)).child(filter(s, &k, c)))
 }
 
 pub fn view(s: &State) -> El {

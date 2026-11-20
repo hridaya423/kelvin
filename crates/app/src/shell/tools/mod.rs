@@ -7,6 +7,8 @@ mod board;
 mod clarify;
 mod draw;
 mod draw_dimension;
+mod draw_marks;
+mod draw_table;
 mod pair_card;
 mod via_card;
 mod size_card;
@@ -81,6 +83,7 @@ pub enum Active {
     Route(route::Route),
     Draw(draw::Draw),
     Probe,
+    Tune,
 }
 
 #[derive(Default)]
@@ -135,7 +138,8 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
         Some(Active::Draw(_)) => draw::primary(s, d, tx),
-        Some(Active::Probe) => probe::primary(s, d),
+        Some(Active::Probe) => probe::primary(s, d, false),
+        Some(Active::Tune) => probe::primary(s, d, true),
         None => select::primary(s, d, tx),
     }
 }
@@ -164,7 +168,7 @@ pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Move(_)) => edit::moved(s, point, tx.mods()),
         Some(Active::Route(_)) => route::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
-        Some(Active::Probe) => false,
+        Some(Active::Probe | Active::Tune) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -227,8 +231,16 @@ pub fn probing(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Probe))
 }
 
+pub fn tuning(s: &State) -> bool {
+    matches!(s.tools.active, Some(Active::Tune))
+}
+
 pub fn start_probe(s: &mut State) {
-    probe::start(s);
+    probe::start(s, Active::Probe);
+}
+
+pub fn start_tune(s: &mut State) {
+    probe::start(s, Active::Tune);
 }
 
 pub fn probe_click(s: &mut State, point: [f32; 2]) {
@@ -369,10 +381,12 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "aligned" => draw::Kind::DimAligned,
         "via" => draw::Kind::Via,
         "point" => draw::Kind::Point,
+        "table" => draw::Kind::Table,
         "textbox" => draw::Kind::TextBox,
         "orthogonal" => draw::Kind::DimOrthogonal,
         "center" => draw::Kind::DimCenter,
         "radial" => draw::Kind::DimRadial,
+        "leader" => draw::Kind::DimLeader,
         _ => draw::Kind::Arc,
     };
     draw::scene(s, kind, state);
@@ -475,7 +489,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Move(m)) => edit::overlay(s, m),
         Some(Active::Route(r)) => route::overlay(s, r),
         Some(Active::Draw(d)) => draw::overlay(s, d),
-        Some(Active::Probe) => Vec::new(),
+        Some(Active::Probe | Active::Tune) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -526,6 +540,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,
         Some(Active::Route(_)) => Action::RouteSingleTrack,
         Some(Active::Draw(_)) => return None,
+        Some(Active::Tune) => return Some(format!("{} · click a resistor, capacitor, inductor or source to tune its value · Esc ends", s.keymap.binding(Action::SimTune).name.trim_end_matches("..."))),
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
     };

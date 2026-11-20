@@ -1,4 +1,6 @@
 # board: qa/data/pcbnew/issue23550/issue23550.kicad_pcb
+# path-chosen: fromTo
+# path-chosen: fromTo min
 (version 1)
 
 (rule "hasExactNetclass"

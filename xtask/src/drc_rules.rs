@@ -18,13 +18,14 @@ struct Fixture {
     text: String,
     board: PathBuf,
     severities: Vec<(String, String)>,
+    path_chosen: Vec<String>,
     rules: String,
 }
 
 impl Fixture {
     fn read(path: &Path, ref_root: &Path) -> Fixture {
         let text = fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let (mut board, mut severities, mut rules) = (None, Vec::new(), String::new());
+        let (mut board, mut severities, mut path_chosen, mut rules) = (None, Vec::new(), Vec::new(), String::new());
         for line in text.lines() {
             if let Some(rest) = line.strip_prefix("# board: ") {
                 let rest = rest.trim();
@@ -32,6 +33,8 @@ impl Fixture {
             } else if let Some(rest) = line.strip_prefix("# severity: ") {
                 let (key, value) = rest.trim().split_once(' ').expect("a severity line names a type and a severity");
                 severities.push((key.to_string(), value.to_string()));
+            } else if let Some(rest) = line.strip_prefix("# path-chosen: ") {
+                path_chosen.push(rest.trim().to_string());
             } else {
                 rules.push_str(line);
                 rules.push('\n');
@@ -39,7 +42,7 @@ impl Fixture {
         }
         let name = path.file_stem().expect("a fixture has a name").to_string_lossy().into_owned();
         let board = board.unwrap_or_else(|| panic!("{name}: no `# board:` line"));
-        Fixture { name, text, board, severities, rules }
+        Fixture { name, text, board, severities, path_chosen, rules }
     }
 
     fn prepare(&self, work: &Path) -> PathBuf {
@@ -110,6 +113,16 @@ fn ours(fixture: &Fixture, work: &Path) -> Result<Value, String> {
     serde_json::from_str(&text).map_err(|e| format!("the report is not JSON: {e}"))
 }
 
+fn mask_path_chosen_lengths(report: &mut Value, rules: &[String]) {
+    for marker in report["violations"].as_array_mut().into_iter().flatten() {
+        let Some(description) = marker["description"].as_str() else { continue };
+        let named = rules.iter().any(|rule| description.contains(&format!("(rule '{rule}' ")));
+        let Some(start) = description.find("actual ").filter(|_| named) else { continue };
+        let Some(end) = description[start..].find(" mm)") else { continue };
+        marker["description"] = Value::from(format!("{}actual ?{}", &description[..start], &description[start + end..]));
+    }
+}
+
 fn counts(set: &BTreeMap<String, usize>) -> BTreeMap<String, usize> {
     let mut by_type = BTreeMap::new();
     for (key, count) in set {
@@ -158,6 +171,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
         };
         let source = fs::read_to_string(&fixture.board).unwrap_or_default();
         let stored = stored_uuids(&source);
+        let (mut ours, mut theirs) = (ours, theirs);
+        mask_path_chosen_lengths(&mut ours, &fixture.path_chosen);
+        mask_path_chosen_lengths(&mut theirs, &fixture.path_chosen);
         let (ours_set, theirs_set) = (markers(&ours, &types, &stored), markers(&theirs, &types, &stored));
         let (mut extra, mut missing) = one_sided(&ours_set, &theirs_set);
         pair_co_located_ties(&fixture.board, &mut extra, &mut missing);

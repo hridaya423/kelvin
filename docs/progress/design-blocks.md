@@ -108,4 +108,4 @@ Design Block, properties, a board selection, and the updates from the selection,
 ## Remaining
 
 - Apply Layout (see above).
-- Slice 2: the panel with search and previews, the properties dialog, the library tree.
+- Slice 2 (done for the schematic view, 2026-11-20): `shell/design_blocks.rs`, the panel with search, tree, detail and the actions. Open: the preview in the panel, the board editor's panel, the properties dialog with the default fields table, double click to place.

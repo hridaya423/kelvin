@@ -73,6 +73,8 @@ pub struct SymbolEditor {
     pub parts: Vec<Part>,
     pub owner: HashMap<Handle, usize>,
     pub backgrounds: HashSet<Handle>,
+    pub hide_electrical_types: bool,
+    pub pin_numbers_forced: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -430,8 +432,10 @@ impl State {
         }).max().map_or(1, |largest| largest + 1).to_string();
         let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);
         let appearance = &self.ui.eeschema;
+        let electrical_types = !self.symbol_editor.hide_electrical_types;
         let shown = symbol_editor_scene(&symbol, unit, body_style, |render| {
             render.apply_appearance(appearance);
+            render.show_pins_electrical_type = electrical_types;
             render.layer_colors = colors.into_iter().collect();
         });
         let editor = &mut self.symbol_editor;

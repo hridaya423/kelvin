@@ -396,7 +396,7 @@ pub fn place_scene(s: &mut State, lib_id: &str, at: (i32, i32)) {
     tools::sheet_draw_scene_cursor(s, at);
 }
 
-pub fn blocks_scene(s: &mut State) {
+pub fn make_blocks(s: &mut State) {
     s.set_view(View::Schematic);
     let path = s.engine.as_ref().and_then(|engine| engine.design().schematic().hierarchy.get(1).map(|sheet| sheet.path.as_string()));
     let Some(path) = path else { return };
@@ -406,6 +406,10 @@ pub fn blocks_scene(s: &mut State) {
     ] {
         s.engine_call(kelvin_engine::core::Call { command: command.into(), args });
     }
+}
+
+pub fn blocks_scene(s: &mut State) {
+    make_blocks(s);
     open_blocks(s, false);
 }
 

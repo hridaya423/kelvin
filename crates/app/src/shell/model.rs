@@ -59,6 +59,7 @@ pub enum ItemAction {
     Change,
     ZoneProperties,
     FootprintProperties,
+    PadProperties,
 }
 
 impl ItemAction {
@@ -68,6 +69,7 @@ impl ItemAction {
             ItemAction::Change => "Change symbol\u{2026}",
             ItemAction::ZoneProperties => "Zone properties\u{2026}",
             ItemAction::FootprintProperties => "Footprint properties\u{2026}",
+            ItemAction::PadProperties => "Pad properties\u{2026}",
         }
     }
 
@@ -77,6 +79,7 @@ impl ItemAction {
             ItemAction::Change => format!("Change {reference} to another library symbol, as Change Symbol does."),
             ItemAction::ZoneProperties => format!("Edit the layers, outline, corners, fill and connection of {reference} in one form."),
             ItemAction::FootprintProperties => format!("Edit the position, side, attributes, clearances and zone connection of {reference} in one form."),
+            ItemAction::PadProperties => format!("Edit the type, shape, hole, layers, clearances, zone connection and teardrops of {reference} in one form."),
         }
     }
 }

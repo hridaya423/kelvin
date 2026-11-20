@@ -7,11 +7,11 @@ use crate::geom::box2::Box2I;
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2L;
 use crate::geom::V2;
-use crate::project::local_settings::LocalSettings;
+use crate::project::local_settings::{visible_user_layers, LocalSettings};
 use crate::sch::bounding_box::png_size;
 use crate::sch::items::{base64_decode, png_ppi};
-use crate::settings::layer_ids::{LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_FP_VALUES};
-use crate::settings::layer_settings_utils::render_layer_from_visibility_string;
+use crate::settings::layer_ids::{LAYER_ANCHOR, LAYER_AUX_ITEMS, LAYER_CONFLICTS_SHADOW, LAYER_CURSOR, LAYER_DRAW_BITMAPS, LAYER_DRAWINGSHEET, LAYER_DRC_ERROR, LAYER_DRC_SHAPES, LAYER_DRC_WARNING, LAYER_FILLED_SHAPES, LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR, LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_FP_VALUES, LAYER_GP_OVERLAY, LAYER_GRID, LAYER_GRID_AXES, LAYER_LOCKED_ITEM_SHADOW, LAYER_NON_PLATEDHOLES, LAYER_PAD_HOLEWALLS, LAYER_PAD_PLATEDHOLES, LAYER_PADS, LAYER_PCB_BACKGROUND, LAYER_POINTS, LAYER_RATSNEST, LAYER_SELECT_OVERLAY, LAYER_TRACKS, LAYER_VIA_BLIND, LAYER_VIA_BURIED, LAYER_VIA_HOLES, LAYER_VIA_HOLEWALLS, LAYER_VIA_MICROVIA, LAYER_VIA_THROUGH, LAYER_VIAS, LAYER_ZONES};
+use crate::settings::layer_settings_utils::VISIBILITY_LAYERS;
 
 use super::board::Board;
 use super::board_bbox::zone_bbox;
@@ -28,17 +28,57 @@ use super::text_vars::shown_text;
 use super::track::BoardTrack;
 use super::units::mm_to_iu;
 
+pub const DEFAULT_VISIBLE_ITEMS: [i32; 36] = [
+    LAYER_VIAS,
+    LAYER_VIA_MICROVIA,
+    LAYER_VIA_BLIND,
+    LAYER_VIA_BURIED,
+    LAYER_VIA_THROUGH,
+    LAYER_ANCHOR,
+    LAYER_RATSNEST,
+    LAYER_GRID,
+    LAYER_GRID_AXES,
+    LAYER_FOOTPRINTS_FR,
+    LAYER_FOOTPRINTS_BK,
+    LAYER_FP_TEXT,
+    LAYER_FP_VALUES,
+    LAYER_FP_REFERENCES,
+    LAYER_TRACKS,
+    LAYER_PAD_PLATEDHOLES,
+    LAYER_NON_PLATEDHOLES,
+    LAYER_PAD_HOLEWALLS,
+    LAYER_VIA_HOLES,
+    LAYER_VIA_HOLEWALLS,
+    LAYER_DRC_ERROR,
+    LAYER_DRC_WARNING,
+    LAYER_DRC_SHAPES,
+    LAYER_DRAWINGSHEET,
+    LAYER_GP_OVERLAY,
+    LAYER_SELECT_OVERLAY,
+    LAYER_PCB_BACKGROUND,
+    LAYER_CURSOR,
+    LAYER_AUX_ITEMS,
+    LAYER_DRAW_BITMAPS,
+    LAYER_PADS,
+    LAYER_ZONES,
+    LAYER_FILLED_SHAPES,
+    LAYER_LOCKED_ITEM_SHADOW,
+    LAYER_CONFLICTS_SHADOW,
+    LAYER_POINTS,
+];
+
 #[derive(Debug, Clone)]
 pub struct BoardVisibility {
     pub visible_layers: Lset,
     pub fp_values: bool,
     pub fp_references: bool,
     pub fp_text: bool,
+    pub visible_items: Vec<i32>,
 }
 
 impl Default for BoardVisibility {
     fn default() -> BoardVisibility {
-        BoardVisibility { visible_layers: Lset(u128::MAX >> (128 - PCB_LAYER_ID_COUNT)), fp_values: true, fp_references: true, fp_text: true }
+        BoardVisibility { visible_layers: Lset(u128::MAX >> (128 - PCB_LAYER_ID_COUNT)), fp_values: true, fp_references: true, fp_text: true, visible_items: DEFAULT_VISIBLE_ITEMS.to_vec() }
     }
 }
 
@@ -48,24 +88,21 @@ impl BoardVisibility {
         if let Some(bits) = settings.get("board.visible_layers").and_then(|v| v.as_str()).and_then(|hex| parse_hex_bits(hex, PCB_LAYER_ID_COUNT as u32)) {
             visibility.visible_layers = Lset(bits);
         }
-        let Some(entries) = settings.get("board.visible_items").and_then(|v| v.as_array()).filter(|a| !a.is_empty()) else {
+        let Some(value) = settings.get("board.visible_items") else {
             return visibility;
         };
-        let mut visible = Vec::new();
-        let mut none = false;
-        for entry in entries.iter().filter_map(|e| e.as_str()) {
-            if let Some(layer) = render_layer_from_visibility_string(entry) {
-                visible.push(layer);
-            } else if entry == "none" {
-                none = true;
-            }
-        }
-        if !visible.is_empty() || none {
-            visibility.fp_values = visible.contains(&LAYER_FP_VALUES);
-            visibility.fp_references = visible.contains(&LAYER_FP_REFERENCES);
-            visibility.fp_text = visible.contains(&LAYER_FP_TEXT);
-        }
+        let names: Vec<String> = value.as_array().into_iter().flatten().filter_map(|entry| entry.as_str().map(str::to_string)).collect();
+        let user = visible_user_layers(&names);
+        visibility.fp_values = user.contains(&LAYER_FP_VALUES);
+        visibility.fp_references = user.contains(&LAYER_FP_REFERENCES);
+        visibility.fp_text = user.contains(&LAYER_FP_TEXT);
+        visibility.visible_items.retain(|item| !VISIBILITY_LAYERS.iter().any(|(_, layer)| layer == item));
+        visibility.visible_items.extend(user);
         visibility
+    }
+
+    pub fn is_element_visible(&self, layer: i32) -> bool {
+        self.visible_items.contains(&layer)
     }
 
     fn is_layer_visible(&self, board: &Board, layer: PcbLayerId) -> bool {

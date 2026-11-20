@@ -72,3 +72,10 @@ KiCad's print path needs a GUI, so `kicad-cli` has no oracle for it. Two checks 
 - Not done: the colour theme application (`use_theme` is passed on as a theme name), the item-visibility list for `as item checkboxes` (the plan carries the flag; the renderer reads the board's own visibility), the picture check, and the app side (`page_to_scene`).
 - Tests: `cargo test -p kelvin-engine print::` (12 tests).
 
+
+### 2026-11-20 13:40: item visibility per page
+
+- `BoardVisibility` (`pcb/footprint_bbox.rs`) now holds the visible render items of the project (`board.visible_items`). The default set is `GAL_SET::DefaultVisible()`; the file overrides only the user visibility layers, through the existing `visible_user_layers`. `is_element_visible` answers `BOARD::IsElementVisible`.
+- `BoardPage.items` replaces the two flags of the first slice. It lists the render items drawn on the page, as `PCBNEW_PRINTOUT::setupViewLayers` sets them: with "as item checkboxes", the 21 listed items that the board shows; otherwise the ten always-on items, plus the four via items when the page has a copper layer. Drill marks add the hole items (and the hole walls for full marks in colour). The drawing sheet item follows the title block option.
+- Tests: `cargo test -p kelvin-engine print::` (15 tests).
+- Not done: colour theme application, the picture check, the app side (`page_to_scene`).

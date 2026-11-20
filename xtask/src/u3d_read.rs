@@ -7,7 +7,6 @@ const QUARTER: u32 = 0x4000;
 
 pub struct U3dMesh {
     pub group: String,
-    pub name: String,
     pub diffuse: [f32; 4],
     pub triangles: Vec<[[f64; 3]; 3]>,
 }
@@ -338,7 +337,7 @@ pub fn read_u3d(bytes: &[u8]) -> Result<Vec<U3dMesh>, String> {
             let corner = |index: u32| coords.get(index as usize).copied().ok_or_else(|| format!("U3D index {index} is outside {} positions", coords.len()));
             triangles.push([corner(face[0])?, corner(face[1])?, corner(face[2])?]);
         }
-        meshes.push(U3dMesh { group, name: node.clone(), diffuse, triangles });
+        meshes.push(U3dMesh { group, diffuse, triangles });
     }
     Ok(meshes)
 }

@@ -243,6 +243,7 @@ fn place_text(s: &mut State, tx: &mut Tx) {
         form.preset_point("at", [i64::from(at.x), i64::from(at.y)]);
         form.preset_text("layer", &layer);
     }
+    tx.focus_when_shown("arg-text".to_owned(), false);
 }
 
 fn on_shape_end(s: &State, at: V2) -> bool {
@@ -431,6 +432,7 @@ pub fn status(s: &State, d: &Draw) -> String {
         (Kind::Circle, _) => "click a point on the circle",
         (Kind::Arc, 1) => "click the start",
         (Kind::Arc, _) => "click the end · / flips",
+        (Kind::Text, _) => d.kind.first(),
     };
     if d.kind == Kind::Zone {
         let net = d.net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map_or("no net".to_owned(), |n| n.name.clone());

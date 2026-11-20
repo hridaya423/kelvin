@@ -13,7 +13,6 @@ pub fn dock(s: &mut State) {
     ac(s);
     if s.simulator.is_some() {
         s.simulator_expand(false);
-        s.simulator_flip(Panel::Legend);
     }
 }
 
@@ -83,7 +82,7 @@ pub fn tune(s: &mut State) {
 pub fn dark(s: &mut State) {
     ac(s);
     if s.simulator.is_some() {
-        for panel in [Panel::Legend, Panel::Dotted, Panel::Dark] {
+        for panel in [Panel::Dotted, Panel::Dark] {
             s.simulator_flip(panel);
         }
     }
@@ -92,7 +91,7 @@ pub fn dark(s: &mut State) {
 pub fn focus(s: &mut State) {
     ac(s);
     if s.simulator.is_some() {
-        for panel in [Panel::Side, Panel::Console, Panel::Legend] {
+        for panel in [Panel::Side, Panel::Console] {
             s.simulator_flip(panel);
         }
     }

@@ -62,7 +62,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             match export(root, format) {
                 Ok(written) => {
                     let written = normalize(&written, &ref_root());
-                    let expected = normalize(&expected, &work_root());
+                    let expected = normalize(&expected, &shared_work());
                     match first_difference(&written, &expected) {
                         None => tally.equal += 1,
                         Some(reason) => tally.different.push((display(root), reason)),
@@ -153,8 +153,22 @@ fn oracle_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("netlist")
 }
 
-fn work_root() -> PathBuf {
+fn shared_work() -> PathBuf {
     oracle_root().join("work")
+}
+
+fn work_root() -> PathBuf {
+    crate::private_work(shared_work())
+}
+
+fn root_forms(root: &Path) -> [String; 3] {
+    let root = root.to_string_lossy().to_string();
+    [root.replace('/', "\\").replace('\\', "\\\\"), root.replace('/', "\\"), root.replace('\\', "/")]
+}
+
+fn shared_paths(text: &str) -> String {
+    let (private, shared) = (root_forms(&work_root()), root_forms(&shared_work()));
+    private.iter().zip(&shared).fold(text.to_string(), |text, (from, to)| replace_ignore_ascii_case(&text, from, to))
 }
 
 fn display(path: &Path) -> String {
@@ -216,14 +230,20 @@ fn oracle(root: &Path, format: &str) -> Result<Option<String>, String> {
         fs::create_dir_all(out.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
         match report {
             Some((true, _)) if produced.exists() => {
-                fs::rename(&produced, &out).map_err(|e| e.to_string())?;
+                let text = String::from_utf8_lossy(&fs::read(&produced).map_err(|e| e.to_string())?).into_owned();
+                let temporary = out.with_extension(format!("{format}.tmp-{}", std::process::id()));
+                fs::write(&temporary, shared_paths(&text)).map_err(|e| e.to_string())?;
+                crate::publish(&temporary, &out).map_err(|e| e.to_string())?;
+                let _ = fs::remove_file(&produced);
             }
             other => {
                 let message = match other {
                     Some((_, text)) => text,
                     None => "timed out".to_string(),
                 };
-                fs::write(&failed, message).map_err(|e| e.to_string())?;
+                let temporary = failed.with_extension(format!("failed.tmp-{}", std::process::id()));
+                fs::write(&temporary, message).map_err(|e| e.to_string())?;
+                crate::publish(&temporary, &failed).map_err(|e| e.to_string())?;
                 return Ok(None);
             }
         }

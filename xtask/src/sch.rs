@@ -451,7 +451,7 @@ fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
         path.extension().and_then(|e| e.to_str()).unwrap_or_default()
     ));
     if !expected.exists() {
-        let work = oracle.join("work").join(&relative);
+        let work = crate::private_work(oracle.join("work")).join(&relative);
         fs::create_dir_all(work.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
         fs::copy(path, &work).map_err(|e| e.to_string())?;
         let mut permissions = fs::metadata(&work).map_err(|e| e.to_string())?.permissions();
@@ -475,7 +475,7 @@ fn upgraded_schematic(path: &Path) -> Result<String, String> {
     let relative = path.strip_prefix(ref_root()).map_err(|_| "not a corpus file".to_string())?;
     let expected = oracle.join(relative).with_extension("kicad_sch.expected");
     if !expected.exists() {
-        let work_root = oracle.join("work");
+        let work_root = crate::private_work(oracle.join("work"));
         for file in super::corpus(&["kicad_sch", "kicad_pro"]) {
             let copy = work_root.join(file.strip_prefix(ref_root()).expect("corpus files are under the reference root"));
             if !copy.exists() {
@@ -489,7 +489,8 @@ fn upgraded_schematic(path: &Path) -> Result<String, String> {
         let output = Command::new(cli).args(["sch", "upgrade", "--force"]).arg(&work).output().map_err(|e| e.to_string())?;
         let result = if output.status.success() {
             fs::create_dir_all(expected.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
-            fs::copy(&work, &expected).map(|_| ()).map_err(|e| e.to_string())
+            let temporary = expected.with_extension(format!("expected.tmp-{}", std::process::id()));
+            fs::copy(&work, &temporary).map_err(|e| e.to_string()).and_then(|_| crate::publish(&temporary, &expected).map_err(|e| e.to_string()))
         } else {
             Err(format!("kicad-cli failed: {}", String::from_utf8_lossy(&output.stderr).trim()))
         };

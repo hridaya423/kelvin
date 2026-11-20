@@ -181,10 +181,17 @@ pub struct Simulator {
     pub missing: Option<String>,
     pub bottom: Bottom,
     pub look: Look,
+    pub legend_docked: bool,
     pub side: bool,
     pub expanded: bool,
     pub console: bool,
     pub kit: Kit,
+}
+
+impl Simulator {
+    pub fn shown_look(&self) -> Look {
+        Look { legend: if self.expanded { self.look.legend } else { self.legend_docked }, ..self.look }
+    }
 }
 
 pub fn sim(s: &mut State) -> &mut Simulator {
@@ -197,7 +204,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), run: None, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look::default(), side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), run: None, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();
@@ -284,7 +291,8 @@ impl State {
         match panel {
             Panel::Side => simulator.side = !simulator.side,
             Panel::Console => simulator.console = !simulator.console,
-            Panel::Legend => simulator.look.legend = !simulator.look.legend,
+            Panel::Legend if simulator.expanded => simulator.look.legend = !simulator.look.legend,
+            Panel::Legend => simulator.legend_docked = !simulator.legend_docked,
             Panel::Dotted => simulator.look.dotted = !simulator.look.dotted,
             Panel::Dark => simulator.look.dark = !simulator.look.dark,
         }

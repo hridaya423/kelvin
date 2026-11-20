@@ -21,7 +21,11 @@ pub const DOCK_W: f32 = 520.0;
 const DOCK_PLOT_MAX: f32 = 240.0;
 const DOCK_PLOT_MIN: f32 = 170.0;
 const DOCK_CONSOLE_FROM: f32 = 620.0;
-const DOCK_BOTTOM_H: f32 = 108.0;
+const DOCK_BOTTOM_MIN: f32 = 64.0;
+const DOCK_BOTTOM_MAX: f32 = 240.0;
+const DOCK_SIGNALS_MIN: f32 = 152.0;
+const TABS_H: f32 = 28.0;
+const LINE_H: f32 = ROW_H - 8.0;
 const BOTTOM_H: f32 = 170.0;
 const VIEW_H: f32 = 32.0;
 const ROW_H: f32 = 24.0;
@@ -156,7 +160,7 @@ fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State)
 
 fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
-    let look = simulator.look;
+    let look = simulator.shown_look();
     let copy = simulator.run.as_ref().and_then(|run| run.csv.clone()).map(|csv| {
         el().key("sim-copy-csv")
             .h(22.0)
@@ -234,7 +238,7 @@ fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
         return col().w(w).h(h).center().gap(4.0).px(24.0).child(text("The simulation did not run").font(ty::BODY_STRONG).color(c.ink)).child(text(message.clone()).font(ty::LABEL).color(c.ink_muted).wrap());
     }
     match simulator.run.as_ref() {
-        Some(run) if !run.traces.is_empty() => plot(c, run, simulator.look, w, h),
+        Some(run) if !run.traces.is_empty() => plot(c, run, simulator.shown_look(), w, h),
         Some(run) if !run.problems.is_empty() => col()
             .w(w)
             .h(h)
@@ -313,6 +317,9 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
         .child(pill(c, "close", "Close", false, |s: &mut State| s.close_simulator()));
     let console = simulator.console && room >= DOCK_CONSOLE_FROM;
     let plot_h = (room * 0.3).clamp(DOCK_PLOT_MIN, DOCK_PLOT_MAX);
+    let tuner_rows = simulator.tuners.len() as f32 * (ROW_H + 4.0);
+    let spare = room - (HEADER_H - 8.0) - TOOLBAR_H - plot_h - 2.0 * space::EDGE - VIEW_H - tuner_rows - TABS_H - DOCK_SIGNALS_MIN;
+    let console_h = ((spare / LINE_H).floor() * LINE_H).clamp(DOCK_BOTTOM_MIN, DOCK_BOTTOM_MAX);
     Some(
         surface(c)
             .key("simulator-dock")
@@ -328,7 +335,7 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
             .children(tuners(s, c, DOCK_W))
             .child(signals(s, c, DOCK_W, false).grow(1.0).min_h(0.0))
             .children(console.then(|| tabs(s, c)))
-            .children(console.then(|| col().h(DOCK_BOTTOM_H).child(bottom_body(s, c)))),
+            .children(console.then(|| col().h(console_h).child(bottom_body(s, c)))),
     )
 }
 

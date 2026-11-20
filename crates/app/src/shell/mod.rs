@@ -1051,6 +1051,8 @@ impl State {
             Action::EditTracksAndVias => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TRACKS_AND_VIAS),
             Action::EditTeardrops => crate::dialogs::open(self, &crate::dialogs::pcb::TEARDROPS),
             Action::RemoveUnusedPads => crate::dialogs::open(self, &crate::dialogs::pcb::UNUSED_PADS),
+            Action::UpdateFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_FOOTPRINTS),
+            Action::ChangeFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::CHANGE_FOOTPRINTS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
             Action::FootprintProperties => self.footprint_properties(),
@@ -1497,6 +1499,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.item_action(model::ItemAction::FootprintProperties);
     }),
     ("unused-pads", |s| dialog_scene(s, Action::RemoveUnusedPads, &[], &["selected_only"])),
+    ("update-footprints", |s| dialog_scene(s, Action::UpdateFootprints, &[], &[])),
+    ("update-footprints-report", |s| {
+        dialog_scene(s, Action::UpdateFootprints, &[], &[]);
+        palette::form::apply(s);
+    }),
+    ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {
         s.show_footprint_editor();

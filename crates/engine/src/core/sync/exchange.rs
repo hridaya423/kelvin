@@ -13,7 +13,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::Lset;
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::text::{FieldId, Text};
-use crate::sch::embedded::EmbeddedFileType;
+use crate::pcb::embedded::EmbeddedFileType;
 
 use super::super::design::Design;
 use super::super::pcb_create::load_footprint;
@@ -259,9 +259,9 @@ pub(in crate::core) fn exchange_footprint(board: &Board, existing: &Footprint, n
         *updated |= new.models != existing.models;
     } else {
         new.models.clone_from(&existing.models);
-        for (name, file) in &existing.embedded_files.0 {
-            if file.kind == EmbeddedFileType::Model {
-                new.embedded_files.0.insert(name.clone(), file.clone());
+        for (name, file) in &existing.embedded_files {
+            if file.file_type == EmbeddedFileType::Model {
+                new.embedded_files.insert(name.clone(), file.clone());
             }
         }
     }

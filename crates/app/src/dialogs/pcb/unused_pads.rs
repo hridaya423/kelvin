@@ -30,7 +30,7 @@ pub static UNUSED_PADS: Dialog = Dialog {
     buttons: &[],
     default: None,
     modeless: false,
-    selection: true,
+    selection: false,
     load: no_load,
     closed: no_close,
 };

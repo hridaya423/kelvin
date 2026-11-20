@@ -2,6 +2,7 @@ mod board_footprint_properties;
 mod create_array;
 mod delete_items;
 mod edit_text_and_graphics;
+mod exchange_footprints;
 mod edit_tracks_and_vias;
 mod footprint_properties;
 mod move_exact;
@@ -21,6 +22,7 @@ pub use board_footprint_properties::BOARD_FOOTPRINT_PROPERTIES;
 pub use create_array::CREATE_ARRAY;
 pub use delete_items::DELETE_ITEMS;
 pub use edit_text_and_graphics::EDIT_TEXT_AND_GRAPHICS;
+pub use exchange_footprints::{CHANGE_FOOTPRINTS, UPDATE_FOOTPRINTS};
 pub use edit_tracks_and_vias::EDIT_TRACKS_AND_VIAS;
 pub use footprint_properties::FOOTPRINT_PROPERTIES;
 pub use move_exact::MOVE_EXACT;
@@ -34,7 +36,7 @@ pub use unused_pads::UNUSED_PADS;
 pub use update_pcb::UPDATE_PCB;
 pub use zone_properties::{COPPER_ZONE_PROPERTIES, NON_COPPER_ZONE_PROPERTIES, open_zone_properties};
 
-pub static DIALOGS: [&Dialog; 18] = [&MOVE_EXACT, &CREATE_ARRAY, &OUTSET, &PUSH_PAD, &UPDATE_PCB, &FOOTPRINT_PROPERTIES, &EDIT_TEXT_AND_GRAPHICS, &DELETE_ITEMS, &SWAP_LAYERS, &EDIT_TRACKS_AND_VIAS, &UNUSED_PADS, &COPPER_ZONE_PROPERTIES, &NON_COPPER_ZONE_PROPERTIES, &BOARD_FOOTPRINT_PROPERTIES, &TEARDROPS, &BOARD_PAD_PROPERTIES, &FOOTPRINT_PAD_PROPERTIES, &RULE_AREA_PROPERTIES];
+pub static DIALOGS: [&Dialog; 20] = [&MOVE_EXACT, &CREATE_ARRAY, &OUTSET, &PUSH_PAD, &UPDATE_PCB, &FOOTPRINT_PROPERTIES, &EDIT_TEXT_AND_GRAPHICS, &DELETE_ITEMS, &SWAP_LAYERS, &EDIT_TRACKS_AND_VIAS, &UNUSED_PADS, &COPPER_ZONE_PROPERTIES, &NON_COPPER_ZONE_PROPERTIES, &BOARD_FOOTPRINT_PROPERTIES, &TEARDROPS, &BOARD_PAD_PROPERTIES, &FOOTPRINT_PAD_PROPERTIES, &RULE_AREA_PROPERTIES, &UPDATE_FOOTPRINTS, &CHANGE_FOOTPRINTS];
 
 const LENGTH: &str = "A length in nanometres.";
 const ANGLE: &str = "An angle in degrees.";

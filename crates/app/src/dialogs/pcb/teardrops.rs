@@ -69,7 +69,7 @@ pub static TEARDROPS: Dialog = Dialog {
     buttons: &[],
     default: None,
     modeless: false,
-    selection: true,
+    selection: false,
     load,
     closed: no_close,
 };

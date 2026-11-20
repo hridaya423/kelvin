@@ -72,7 +72,7 @@ fn exchange_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
         reset_clearance_overrides: args.opt_bool("reset_clearance_overrides").unwrap_or(true),
         reset_3d_models: args.opt_bool("reset_3d_models").unwrap_or(true),
     };
-    let selection: Vec<Kiid> = args.opt_ids("selection").unwrap_or_default();
+    let selection: &[Kiid] = args.opt_ids("selection").unwrap_or_default();
     let pattern = args.opt_text("pattern").unwrap_or_default();
     let specified = LibId::parse(pattern);
     let matched = |footprint: &Footprint| match args.text("match") {

@@ -1550,8 +1550,9 @@ fn exchange_footprints_follows_the_dialog_scope_flags_and_report_in_one_undo_ste
     assert_eq!(the_footprint(&engine).fpid.format(), "Test:R", "a missing library footprint changes nothing");
     assert!(run(&mut engine, "board.exchange_footprints", json!({ "mode": "change", "match": "all", "footprint": "R" })).is_err());
 
-    for _ in 0..2 {
+    for _ in 0..3 {
         engine.undo().unwrap();
     }
     assert_eq!(engine.design().render(DocId::Board), before);
+    let _ = std::fs::remove_file(library.join("C.kicad_mod"));
 }

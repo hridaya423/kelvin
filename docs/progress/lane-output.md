@@ -234,6 +234,44 @@ passed; plot-2 slice, head `bf000b86`.
 
 Newest first.
 
+### 2026-11-20 18:55: tag `ok/output` set, 3D cuts, wire check, fuse, VRML substitution, BOM rule areas (model `claude-sonnet-5-5`)
+
+Every number below was measured on head `423ff315` (code identical to the tested merge `7c978108` of `dev-next` `216ff80c`; the commit after it changes documents only), debug profile.
+
+- Tests: `cargo te` 1,656 passed, 0 failed (3 ignored); `cargo ti` 100 passed, 0 failed; `cargo to` 229 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files.
+- Round 32 fault (BOM, rule area DNP column): `cli-jobs-compare "sch export bom"` 55 of 55 equal (measured on `0bf996b8`, before the later commits that do not touch `jobs/`). Cause: my own bug, not a merge. The text-variable path of `SCH_SYMBOL::ResolveTextVar` ignored the rule areas for `DNP`, `EXCLUDE_FROM_BOM`, `EXCLUDE_FROM_BOARD` and `EXCLUDE_FROM_SIM`; the `${DNP}` attribute column does not include them, as in KiCad.
+- `vrml` row: a missing `.wrl` or `.wrz` is replaced by a STEP model of the same normalised name (`model3d/substitution.rs`, port of the STEP catalog). `model3d-compare vrml-library` 3 of 3. Rows `01-cli` vrml and `08-formats` VRML export: done.
+- The 7 `cli-jobs-compare` differences of the full run: `jobset run` 2 (the OpenCASCADE message), `pcb drc` 1 and `sch erc` 2 (DRC refill-save rounding of the zone points in `One-Air-Max`, ERC order of power symbols; both outside my scopes: DRC and ERC lanes), BOM 2 (fixed above). The 2 `export-3d` differences are gone: `cli-jobs-compare "jobset run"` 80 cases, 76 equal, 4 equal apart from the violation order, 0 different. Reason: KiCad drops contours whose wire self-interferes; Kelvin now ports the arc approximation and the check (see `3d-export.md`, entry of 18:50).
+- Item 5 (cuts): `step-cuts`, `glb-cuts` and `brep-cuts` 3 of 3 on the fixture `xtask/fixtures/model3d/cuts.kicad_pcb` and the boards `backdrill` and `issue19325`. Item 6 (`pcb-scene-compare api_kitchen_sink` recheck): not run yet, it needs the render example build; next slice.
+- Fuse: `glb-fuse` and `step-fuse` 10 of 10. Other 3D gates: `step`, `glb`, `brep`, the `-layers` cases (step, glb, brep, xao, u3d, stl, ply) 10 of 10 each; the three fixture cases 1 of 1.
+- Still open in my scopes, in this order: item 6; IDF `.idf` models; BOM variants and `python-bom`; schematic plot rows (`legacy_pot`); fonts (CFF, embedded font loading); connection graph tests (`test_resolve_drivers.cpp`); jobset `pcb_render`; `kicad-cli version` (differs by design: write the reason).
+
+### 2026-11-20 15:30: open rows of the scopes of lane output, with slice order (model `claude-sonnet-5-5`)
+
+Read from `docs/parity/01` to `13` after `git merge dev-next` (rows whose stream is plot-2, fab-export, board-plot, barcode, cli-jobs, font-hinting or 3d-model and whose status is not `done`). Largest weight first.
+
+| Size | Row | Status | What is open | Slice |
+| --- | --- | --- | --- | --- |
+| XL | STEP and STEPZ export (08-formats) | in progress | ledger text only; gates are green. Castellated pads, backdrills, counter-bores and counter-sinks stop the exporter | 3 (with the other 3D rows) |
+| XL | 3D mesh and CAD exports: BREP, XAO, PLY, STL, GLB, U3D, 3D PDF (08-formats) | in progress | same as above | 3 |
+| XL | Outline font and decomposer (13-core, font-hinting) | partial | CFF fonts and the tofu glyph | 9 |
+| XL | Connection graph (13-core, plot-2) | partial | `test_resolve_drivers.cpp`, 5 cases not ported; `nested_groups` is KiCad's pointer order | 10 |
+| L | VRML export (08-formats) | partial | the STEP model that replaces a missing VRML file | 1 |
+| L | IDF export (08-formats) | partial | footprints with an `.idf` model (no corpus board; no oracle for the writer) | 6 |
+| L | 3D Export and Export 3D Model dialogs (11-dialogs) | in progress | app side (shell lane); the engine options exist | report only |
+| L | BOM export (08-formats) | partial | variants have no gate case | 7 |
+| L | Fab plot of the schematic (08-formats) | partial | `legacy_pot` (`MigrateSimModel`, lane schematic); 20 demo SVGs equal in pixels only | 8 |
+| M | `kicad-cli pcb export vrml`, VRML Export Options dialog, Export IDFv3 dialog | partial | as the VRML and IDF rows | 1, 6 |
+| M | `kicad-cli jobset run`, Job registry and dispatcher, `.kicad_jobset` | partial | `pcb_render` has no handler; non-VRML 3D formats now run; jobset files are canonical but not byte-identical (3 of 3); 2 differences left in `export-3d` | 2 |
+| M | `kicad-cli sch export bom`, `python-bom`, Legacy Python BOM, BOM plugin scripts | partial | variants; python-bom 29 different at the last measure (sch-connectivity); plugin scripts run an external Python | 7 |
+| M | `kicad-cli sch export svg/pdf/ps/dxf` | partial | `legacy_pot` | 8 |
+| M | `kicad-cli version` | partial | differs by design | write the reason |
+| M | Board print (13-core) | in progress | the engine side is done (16 tests); the picture needs the render function written under "For the orchestrator" | 5 |
+| M | Font lookup and fontconfig | partial | embedded font loading from board files | 9 |
+| S | Print and Plot actions (04), Export Footprint Association, Export GenCAD, Footprint Report, Show Board Statistics, Show Footprint Associations, IDF/VRML/STEP actions, Collect And Embed 3D Models, BOM actions, Export Netlist, job types `export_pcb_3d`, `export_pcb_gerber`, `pcb_drc`, `pcb_import`, `pcb_render`, `sch_erc` | partial or in progress | actions are the app side; job types follow slices 2 and 7 | with their groups |
+
+Slice order: 1 VRML STEP replacement; 2 the jobs differences and the OpenCASCADE message; 3 castellated pads, backdrills, counter-bores and counter-sinks (fixture, oracle, port, gate); 4 `pcb-scene-compare api_kitchen_sink` recheck; 5 render function for the print picture check (written, orchestrator); 6 IDF models; 7 BOM variants and python-bom; 8 schematic plot rows; 9 fonts; 10 connection graph tests.
+
 ### 2026-11-20 15:00: tag `ok/output` set, printing colour theme (model `claude-sonnet-5-5`)
 
 Head: the commit that `ok/output` names, after `git merge dev-next` (clean). On this head: `cargo check -j 4 --all-targets -p kelvin-engine -p kelvin-cli -p xtask` passes without a warning, the tests of the three crates pass (1,766 passed, 0 failed), `cargo xtask comments` reports 0 forbidden in 0 files. Slice: the board printout carries the colour theme chosen in the dialog (16 print tests). The engine side of printing is complete; the picture check and `page_to_scene` need a render hook and belong to the app lane.
@@ -317,6 +355,20 @@ Model `claude-sonnet-5-5`. Branch `t3/specctra-ses-import`. `git merge --no-ff t
 SES import: `specctra/import.rs` read against `specctra_import.cpp` line by line (`scale`, `mapPt`, `makeTRACK`, `makeARC`, `makeVIA`, `FromSESSION`, `ImportSpecctraSession`): the port matches. `DeleteMARKERs` needs no code: the board model stores no DRC markers.
 
 ## For the orchestrator
+
+- Build loop times (order of 2026-11-20 17:52; debug profile, seeded directory, my lane, drive C 62 GB free): (1) first `cargo te pcb::export::step` after the seed: 205 s (build 205 s, 0 tests matched: no unit test lives under that path); (2) `cargo xtask model3d-compare glb-fuse ecc83-pp_v2` after an xtask-only edit: 24 s (build and gate); (3) the same gate after an engine edit of two files (`model.rs`, `cuts.rs`): 126 s from edit to result, of which the gate run is about 2 s. The first gate build after the seed failed in 157 s because of the merge error below.
+- `dev-next` (`ca4b6b51`) does not build `xtask`: `xtask/src/main.rs` has two functions named `publish`, line 91 (`publish(temporary, final_path) -> io::Result<()>`, called as `crate::publish` by `legacy_lib.rs`, `netlist.rs`, `sch.rs`) and line 330 (`publish(report, to)`, from commit `31080de7`, called by `drc_rules.rs`, `erc.rs` and `main.rs`). Error `E0428`. I renamed the first to `publish_file` and its three callers on my branch (commit "xtask: the two publish functions ..."); the other lanes that touch these files will meet the same merge.
+
+- Render function for the picture check of a print page (asked 2026-11-20 14:32, item 7). The engine side gives `print::board::BoardPage` (`crates/engine/src/print/board.rs`). Needed from `kelvin-render`:
+
+  `pub fn render_print_page(board: &Board, inputs: &Inputs, page: &BoardPage, pixels_per_inch: f64) -> Vec<u8>` in `crates/render/src/pcb/print.rs`; the result is a PNG of the paper.
+
+  Input: the board, the render inputs, one `BoardPage`, and the paper resolution. Output: `page.paper_iu` at `pixels_per_inch` (1 inch = 25,400,000 nm), white paper, the board drawn with:
+  - the layers `page.layers` only, scale `page.scale` (1.0 = real size), the point `page.center` at the middle of the paper, x mirrored when `page.mirror`;
+  - every colour black on white when `page.black_white`, otherwise the colours of the theme `page.theme` (None: the editor theme) with alpha 1, and a white background unless `!page.background_white`;
+  - only the render items in `page.items` (the `LAYER_*` ids of `crates/engine/src/settings/layer_ids.rs`); the drawing sheet is drawn only when `page.print_drawing_sheet`;
+  - drill marks from `page.holes`: `None` draws no hole, `Some` with `mark_size > 0` draws a black disc of `mark_size` nm per hole, `Some` with `mark_size == 0` draws the real hole shape, and `walls` adds the hole walls.
+  `examples/pcb_snap.rs` already has `--layers`, `--flip`, `--plot`, `--mono` and `--holes`; the function is these options driven by a `BoardPage`. The gate compares this PNG with the same layer set from `kicad-cli pcb export svg` (shape coverage, as `pcb-scene-compare`).
 
 - Comment tool, `f26d0024`: it changed a line inside a string. `crates/engine/src/plot/pdf_document.rs` holds the PDF menu JavaScript in a raw string; its line `    // Fallback: some viewers return cName instead of cReturn` is output content, and the tool rewrote it to `// Forced by PDF viewers: ...`, so every PDF that Kelvin plots differed from KiCad's by that line (`cli-jobs-compare` jobset cases showed it in `out/pdf` and `out/sch-pdf`). I restored the line; `cargo xtask comments` still prints `0 forbidden`. A scan of the 19 `Forced by` lines of that commit for raw-string spans found no other case. `dev` carries the changed line; please restore it there too, and check that the strip of `79ea3833` left no other string content changed (the gates of the plot, fab-export and board-plot scopes show it as a difference in the output).
 

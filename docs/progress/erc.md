@@ -31,7 +31,7 @@ Branch `t3/erc-export-compare-gate`, merged with `dev-next`. Build directory `C:
 - `label_text.rs`: the shown text of labels: `INTERSHEET_REFS` (page refs built as `RecomputeIntersheetRefs` builds them), the `OP` token, label fields and project variables.
 - `report.rs` `text_report`: the `.rpt` of `GetTextReport`. `mod.rs` `report_file` returns the report and the violation count.
 - `crates/cli/src/cli/sch_jobs.rs` `erc`: the `sch erc` arm (`JobSchErc`): `<name>-erc.json` or `<name>-erc.rpt`, `Found %d violations`, `Saved ERC Report to %s`, exit 5 with `--exit-code-violations`, exit 3 with `Failed to load schematic`.
-- `tests.rs`: the tests of `qa/tests/eeschema/erc/` (27 tests, all pass). Not ported: `test_erc_signal_pin_to_pin.cpp` (not in KiCad's test build, and `GetPotentialSignals` does not exist in 10.0.8), `Issue22371LegacyLibrary` (needs the legacy `.lib` reader), and the two `Issue1768_NetlistPreferUserNet` cases (they test logic written inside the test file, not product code).
+- `tests.rs`: the tests of `qa/tests/eeschema/erc/` (27 tests, all pass). Not ported: `test_erc_signal_pin_to_pin.cpp` (not in KiCad's test build, and `GetPotentialSignals` does not exist in 10.0.8), and the two `Issue1768_NetlistPreferUserNet` cases (they test logic written inside the test file, not product code).
 - `Erc::new` builds an `ERC_TESTER` (with the directive-label dangling fix-up); `ErcSettings::set_severity` sets one severity.
 - `sch::netlist::with_netlist` is public and hands out `&mut Netlist`, so that the ERC can run on the netlist's connection graph.
 

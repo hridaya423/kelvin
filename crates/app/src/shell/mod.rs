@@ -1049,6 +1049,7 @@ impl State {
             Action::DeleteItems => crate::dialogs::open(self, &crate::dialogs::pcb::DELETE_ITEMS),
             Action::SwapLayers => crate::dialogs::open(self, &crate::dialogs::pcb::SWAP_LAYERS),
             Action::EditTracksAndVias => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TRACKS_AND_VIAS),
+            Action::EditTeardrops => crate::dialogs::open(self, &crate::dialogs::pcb::TEARDROPS),
             Action::RemoveUnusedPads => crate::dialogs::open(self, &crate::dialogs::pcb::UNUSED_PADS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
@@ -1148,7 +1149,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     let connected = s.take_connected();
-    let checked = s.take_check(tx);
+    let checked = s.take_check(tx) | s.take_simulation(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, tx);
     let built = s.take_3d_build(now);
@@ -1461,8 +1462,20 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("delete-items", |s| dialog_scene(s, Action::DeleteItems, &[], &["graphics", "layer_scope"])),
     ("swap-layers", |s| dialog_scene(s, Action::SwapLayers, &[("to_0", "bottom_layer"), ("to_31", "top_layer")], &[])),
     ("edit-tracks-vias", |s| dialog_scene(s, Action::EditTracksAndVias, &[("track_width", "0.3")], &[])),
+    ("teardrops", |s| dialog_scene(s, Action::EditTeardrops, &[], &[])),
+    ("teardrops-specified", |s| {
+        dialog_scene(s, Action::EditTeardrops, &[("length_percent", "80"), ("max_length", "2.5")], &[]);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("action", "specified");
+            form.choose("curved_edges", "yes");
+        }
+    }),
     ("zone-properties", |s| zone_scene(s, false)),
     ("zone-properties-hatched", |s| zone_scene(s, true)),
+    ("board-footprint-properties", |s| {
+        inspector::scene(s, "footprint", false);
+        s.item_action(model::ItemAction::FootprintProperties);
+    }),
     ("unused-pads", |s| dialog_scene(s, Action::RemoveUnusedPads, &[], &["selected_only"])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {

@@ -1,9 +1,11 @@
 // Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobExportStep for the OpenCASCADE formats) and pcbnew/exporters/step/exporter_step.cpp (Export).
 
+pub mod arc_approx;
 pub mod brep;
 pub mod collect;
 pub mod colors;
 pub mod component;
+pub mod cuts;
 pub mod mesh;
 pub mod mesh_formats;
 pub mod prism;
@@ -12,6 +14,7 @@ pub mod model;
 pub mod step_writer;
 pub mod u3d;
 pub mod u3d_stream;
+pub mod wire_check;
 pub mod zplace;
 
 use std::fs;
@@ -55,7 +58,7 @@ pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
     let (board, connectivity): (_, ConnectivityData) = loaded_board(&board, project.as_ref().map(|project| &project.file));
     let mesh_format = matches!(job.format, Export3dFormat::Glb | Export3dFormat::Ply | Export3dFormat::Stl | Export3dFormat::U3d | Export3dFormat::Pdf);
     let board_directory = board_file.path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-    let mut cache = ModelCache::new(project.as_ref(), &board_directory);
+    let mut cache = ModelCache::new(project.as_ref(), &board_directory).substituting_missing_wrl();
     let built = match collect::build_board_3d_shapes(&board, &connectivity, job, &board_file.name(), &mut cache, mesh_format) {
         Ok(built) => built,
         Err(error) => {

@@ -4,6 +4,7 @@ pub mod board_adapter;
 pub mod brd_items;
 pub mod layer_items;
 pub mod object_2d;
+mod post_machining;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewerError {

@@ -70,7 +70,7 @@ fn run_upgrade(library: &Path, out: &Path, work: &Path) -> bool {
         fs::create_dir_all(out.parent().expect("a file has a parent")).expect("create oracle directory");
         let temporary = out.with_extension(format!("kicad_sym.tmp-{}", std::process::id()));
         fs::copy(&converted, &temporary).expect("store the kicad-cli library");
-        crate::publish(&temporary, out).expect("publish the kicad-cli library");
+        crate::publish_file(&temporary, out).expect("publish the kicad-cli library");
     }
     let _ = fs::remove_dir_all(work);
     finished

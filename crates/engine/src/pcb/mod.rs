@@ -149,6 +149,15 @@ pub fn write_board(board: &board::Board) -> String {
     out.w.finish(FormatMode::Normal)
 }
 
+pub fn write_board_for_clipboard(board: &board::Board) -> String {
+    let mut out = Out::new(out::CTL_OMIT_INITIAL_COMMENTS, Some(board.copper_layer_count), &board.nets);
+    out.board_layers = Some(board.enabled_layers);
+    out.legacy = Some(&board.legacy);
+    out.board = Some(board);
+    out.format_board(board);
+    out.w.finish(FormatMode::CompactTextProperties)
+}
+
 pub fn write_footprint(footprint: &Footprint) -> String {
     let mut out = Out::new(CTL_FOR_LIBRARY, None, &[]);
     out.format_footprint(footprint, None);

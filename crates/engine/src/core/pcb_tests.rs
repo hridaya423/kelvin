@@ -28,16 +28,25 @@ pub(super) fn footprint(pads: &str) -> String {
 }
 
 pub(super) fn board(name: &str, text: &str) -> Engine {
+    open_board(name, text, false)
+}
+
+fn open_board(name: &str, text: &str, with_project: bool) -> Engine {
     static OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let index = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("kelvin-pcb-{name}-{}-{index}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("b.kicad_pcb");
     std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
+    if with_project {
+        std::fs::write(dir.join("b.kicad_pro"), "{}").unwrap();
+    }
     let mut engine = Engine::open(&file).unwrap();
     if !text.is_empty() {
         engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": text }))]).unwrap();
     }
+    let _ = std::fs::remove_dir_all(&dir);
     engine
 }
 
@@ -1317,5 +1326,78 @@ fn board_tables_are_sized_to_their_text_and_start_at_the_point() {
     assert!(engine.apply_batch(&[call("board.add_stackup_table", json!({ "layer": "Nope", "at": at }))]).is_err());
     engine.undo().unwrap();
     engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn set_footprint_properties_sets_the_dialog_values_in_one_undo_step() {
+    use crate::pcb::footprint::{FP_DNP, FP_SMD};
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
+    let mut engine = board("footprint-properties", &footprint(&pad));
+    let before = engine.design().render(DocId::Board);
+    let id = the_footprint(&engine).uuid.to_string();
+    let run = |engine: &mut Engine, args: Value| {
+        let mut args = args;
+        args["selection"] = json!([id]);
+        engine.apply_batch(&[call("board.set_footprint_properties", args)])
+    };
+    run(
+        &mut engine,
+        json!({
+            "x": 20_000_000, "y": 30_000_000, "orientation": 90.0, "side": "back", "locked": true, "type": "smd", "dnp": true,
+            "clearance": 200_000, "solder_mask_margin": 50_000, "solder_paste_margin_ratio": 10.0, "allow_solder_mask_bridges": true, "zone_connection": "full",
+        }),
+    )
+    .unwrap();
+    let edited = the_footprint(&engine);
+    assert_eq!((edited.pos, edited.layer.name().as_str(), edited.locked), (V2::new(20_000_000, 30_000_000), "B.Cu", true));
+    assert_eq!(edited.orient.degrees(), 90.0);
+    assert_eq!(edited.attributes & (FP_SMD | FP_DNP), FP_SMD | FP_DNP);
+    assert_eq!((edited.clearance, edited.solder_mask_margin, edited.solder_paste_margin_ratio, edited.zone_connection, edited.allow_solder_mask_bridges), (Some(200_000), Some(50_000), Some(0.1), 2, true));
+    run(&mut engine, json!({ "clearance": null, "dnp": false })).unwrap();
+    assert_eq!((the_footprint(&engine).clearance, the_footprint(&engine).attributes & FP_DNP), (None, 0));
+    assert!(run(&mut engine, json!({ "clearance": -1 })).is_err());
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn edit_teardrops_follows_the_dialog_filters_and_values_in_one_undo_step() {
+    const VIA: &str = "cccccccc-0000-4000-8000-000000000070";
+    const OTHER_VIA: &str = "cccccccc-0000-4000-8000-000000000071";
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
+    let via = |at: i32, net: &str, uuid: &str| format!("(via (at {at} 20) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"{net}\") (uuid \"{uuid}\"))");
+    let items = format!("{}\n{}\n{}", footprint(&pad), via(30, "N2", VIA), via(40, "N3", OTHER_VIA));
+    let mut engine = open_board("edit-teardrops", &items, true);
+    let before = engine.design().render(DocId::Board);
+    let enabled = |engine: &Engine| {
+        let board = engine.design().pcb();
+        let vias: Vec<bool> = board.tracks.iter().filter_map(|track| if let BoardTrack::Via(via) = track { Some(via.teardrop.enabled) } else { None }).collect();
+        (board.footprints[0].pads[0].teardrop.enabled, vias)
+    };
+    assert_eq!(enabled(&engine), (false, vec![false, false]));
+    engine.apply_batch(&[call("board.edit_teardrops", json!({ "action": "add", "net": "N3" }))]).unwrap();
+    assert_eq!(enabled(&engine), (false, vec![false, true]), "the net filter keeps the other items");
+    engine.apply_batch(&[call("board.edit_teardrops", json!({ "action": "add", "round_pads_only": true }))]).unwrap();
+    assert_eq!(enabled(&engine), (false, vec![true, true]), "the round filter skips the rectangular pad");
+    engine.apply_batch(&[call("board.edit_teardrops", json!({ "action": "add", "round_pads_only": false }))]).unwrap();
+    assert_eq!(enabled(&engine), (true, vec![true, true]));
+    engine.apply_batch(&[call("board.edit_teardrops", json!({ "action": "remove", "vias": false, "net": "N2" }))]).unwrap();
+    assert_eq!(enabled(&engine), (false, vec![true, true]), "remove touches the pads of the net only, because vias are off");
+    engine
+        .apply_batch(&[call("board.edit_teardrops", json!({ "action": "specified", "vias": true, "selected_only": true, "selection": [VIA], "max_length": 2_500_000, "length_percent": 80, "curved_edges": true }))])
+        .unwrap();
+    let board_after = engine.design().pcb();
+    let teardrops: Vec<_> = board_after.tracks.iter().filter_map(|track| if let BoardTrack::Via(via) = track { Some(via.teardrop) } else { None }).collect();
+    assert_eq!((teardrops[0].max_len, teardrops[0].best_length_ratio, teardrops[0].curved_edges), (2_500_000, 0.8, true));
+    assert_ne!(teardrops[1].max_len, 2_500_000, "the other via is not selected");
+    engine.apply_batch(&[call("board.edit_teardrops", json!({ "action": "remove_all", "net": "N9x" }))]).unwrap_err();
+    engine.apply_batch(&[call("board.edit_teardrops", json!({ "action": "remove_all" }))]).unwrap();
+    assert_eq!(enabled(&engine), (false, vec![false, false]), "remove all ignores the filters");
+    assert!(engine.apply_batch(&[call("board.edit_teardrops", json!({ "action": "specified", "track_to_track": true }))]).is_err());
+    for _ in 0..6 {
+        engine.undo().unwrap();
+    }
     assert_eq!(engine.design().render(DocId::Board), before);
 }

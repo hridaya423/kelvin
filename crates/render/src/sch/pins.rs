@@ -10,7 +10,8 @@ use kelvin_engine::sch::symbol::Transform;
 use kelvin_engine::geom::trigo::rotate_point_around;
 use kelvin_engine::geom::{V2, V2D};
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::sch::format::mils_to_iu;
+use kelvin_engine::sch::erc::describe::pin_type_text;
+use kelvin_engine::sch::format::{IU_PER_MM, mils_to_iu};
 use kelvin_engine::sch::lib_symbol::{Pin, PinOrientation, PinShape, PinType};
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::*;
@@ -170,6 +171,7 @@ struct PinLayout<'p> {
     name_thickness: i32,
     number_thickness: i32,
     number_text: String,
+    show_electrical_type: bool,
 }
 
 impl PinLayout<'_> {
@@ -283,6 +285,23 @@ impl PinLayout<'_> {
                 }
             }
         }
+        Some(info)
+    }
+
+    fn electrical_type_info(&self, shadow_width: f64) -> Option<TextInfo> {
+        if !self.show_electrical_type {
+            return None;
+        }
+        let size = (self.pin.pin.name_text_size * 3 / 4).max((0.7 * IU_PER_MM).round() as i32);
+        let thickness = size / 8;
+        let adjust = if self.face.is_outline() { 1.0 } else { 1.2 };
+        let shadow_offset = (shadow_width * adjust).round() as i32 / 2;
+        let mut x = -Self::pin_text_offset() - thickness / 2 + shadow_offset - target_pin_radius();
+        if is_pin_dangling(self.pin.kind, self.pin.dangling) {
+            x -= target_pin_radius() / 2;
+        }
+        let mut info = TextInfo { text: pin_type_text(self.pin.kind).to_owned(), size, thickness, position: V2::new(x, 0), halign: font::HAlign::Right, angle_vertical: false };
+        self.transform_text(&mut info);
         Some(info)
     }
 
@@ -458,6 +477,7 @@ impl Painter<'_> {
             name_thickness: name_stroke,
             number_thickness: number_stroke,
             number_text: format_stacked_pin_for_display(&pin.number, pin.length, pin.number_text_size, &face),
+            show_electrical_type: self.settings.show_pins_electrical_type,
         };
         let text_color = |drawn: i32| {
             let layer = if pin.visible { drawn } else { LAYER_HIDDEN };
@@ -473,6 +493,9 @@ impl Painter<'_> {
                 let center = V2D::from(icon.centre());
                 self.draw_alt_pin_modes_icon(out, item, layer, center, icon.width() as f64, true, info.angle_vertical, shadow_width as i32, &color);
             }
+        }
+        if let Some(info) = layout.electrical_type_info(shadow_width) {
+            self.draw_pin_text(out, item, layer, &face, &info, &text_color(LAYER_PRIVATE_NOTES), shadow_width);
         }
     }
 

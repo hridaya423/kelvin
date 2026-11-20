@@ -223,7 +223,7 @@ impl State {
         }
         let (left_open, left_width) = match view {
             View::Board => (self.ui.layers_open, layers_panel::WIDTH),
-            View::Schematic => (self.ui.hierarchy_open, hierarchy::WIDTH),
+            View::Schematic => (self.ui.hierarchy_open || self.design_blocks.is_some(), hierarchy::WIDTH),
             View::Gerber => (self.ui.layers_open && self.gerbview.loaded() > 0, gerbview::WIDTH),
             View::Board3d => (self.viewer3d.built.is_some() && self.viewer3d.panel_shown(), viewer3d::appearance::WIDTH),
             View::Footprint => (self.engine.is_some(), footprint_editor::WIDTH),

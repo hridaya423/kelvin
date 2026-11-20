@@ -58,6 +58,7 @@ pub enum Guess {
     Multiple,
 }
 
+#[derive(Default)]
 pub struct FootprintList {
     items: Vec<FootprintInfo>,
     pub errors: Vec<String>,

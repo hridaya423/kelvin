@@ -17,7 +17,7 @@ use super::painter::{ColorKey, Painter};
 
 const IU_PER_INCH: f64 = 254_000.0;
 
-pub(super) fn decode_png(data: &[u8], greyscale: bool) -> Option<Image> {
+pub(crate) fn decode_png(data: &[u8], greyscale: bool) -> Option<Image> {
     let mut decoder = png::Decoder::new(Cursor::new(data));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().ok()?;

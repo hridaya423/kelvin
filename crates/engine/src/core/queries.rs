@@ -233,6 +233,13 @@ pub static QUERIES: &[QueryDef] = &[
         run: sim::sim_workbook,
     },
     QueryDef {
+        name: "sim.workbook_text",
+        title: "Workbook text of analysis tabs",
+        description: "Returns the text that Save Workbook writes for a list of analysis tabs, each with its simulation command and the signals that it plots.",
+        args: &sim::WORKBOOK_TEXT_ARGS,
+        run: sim::sim_workbook_text,
+    },
+    QueryDef {
         name: "nets",
         title: "List nets",
         description: "Lists the board's nets with net code, name, effective net class, and pad count.",

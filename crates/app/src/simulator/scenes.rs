@@ -96,3 +96,22 @@ pub fn focus(s: &mut State) {
         }
     }
 }
+
+pub fn tabs(s: &mut State) {
+    tran(s);
+    if s.simulator.is_some() {
+        s.simulator_new_tab();
+        sim(s).command = rune::TextEdit::new(".ac dec 20 10 10meg");
+        s.simulator_run();
+        s.simulator_expand(false);
+    }
+}
+
+pub fn op(s: &mut State) {
+    opened(s);
+    if s.simulator.is_some() {
+        sim(s).command = rune::TextEdit::new(".op");
+        s.simulator_run();
+        s.simulator_expand(false);
+    }
+}

@@ -38,6 +38,12 @@ pub fn hole_size(s: &mut State) {
     select_first_rule(s, Some(ConstraintName::HoleSize));
 }
 
+pub fn matches(s: &mut State) {
+    if select_first_rule(s, None) {
+        s.show_matches();
+    }
+}
+
 pub fn filter(s: &mut State) {
     s.open_rule_editor();
     let e = editor(s);

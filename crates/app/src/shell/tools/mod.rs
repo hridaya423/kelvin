@@ -6,6 +6,7 @@
 mod board;
 mod clarify;
 mod draw;
+mod zone_card;
 mod edit;
 mod filter;
 mod grid;
@@ -79,6 +80,7 @@ pub enum Active {
 #[derive(Default)]
 pub struct Tools {
     pub active: Option<Active>,
+    zone_net: Option<i32>,
     pub select: select::Select,
     router_mode: route::Mode,
     camera: Option<(usize, [f64; 2], f64)>,
@@ -123,7 +125,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::Measure(_)) => measure::primary(s, d, tx.mods()),
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
-        Some(Active::Draw(_)) => draw::primary(s, d, tx.mods()),
+        Some(Active::Draw(_)) => draw::primary(s, d, tx),
         None => select::primary(s, d, tx),
     }
 }
@@ -228,6 +230,34 @@ pub fn start_drag(s: &mut State) {
     }
 }
 
+pub fn unfold_scene(s: &mut State, chain: bool) {
+    sheet_draw::scene_unfold(s, chain);
+}
+
+pub fn next_unit_scene(s: &mut State) {
+    sheet_draw::scene_next_unit(s);
+}
+
+pub fn sheet_pin_scene(s: &mut State, tx: &mut Tx) {
+    sheet_draw::scene_sheet_pin(s, tx);
+}
+
+pub fn find_bus(s: &State) -> Option<(Kiid, V2)> {
+    sheet_draw::find_bus(s)
+}
+
+pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
+    sheet_draw::start_unfold(s, bus, member, at);
+}
+
+pub fn start_next_unit(s: &mut State) {
+    sheet_draw::start_next_unit(s);
+}
+
+pub fn selected_sheet_symbol(s: &State) -> bool {
+    sheet_draw::selected_symbol(s).is_some()
+}
+
 pub fn start_symbol_place(s: &mut State, lib_id: String, power: bool) {
     sheet_draw::start_placing(s, lib_id, power);
 }
@@ -307,6 +337,15 @@ pub fn routing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Route(_)))
 }
 
+pub fn board_tool(s: &State) -> Option<Action> {
+    match &s.tools.active {
+        Some(Active::Draw(d)) => Some(d.kind().action()),
+        Some(Active::Measure(_)) => Some(Action::Measure),
+        Some(Active::Route(r)) if !r.dragging() => Some(Action::RouteSingleTrack),
+        _ => None,
+    }
+}
+
 pub fn breakable_track(s: &State) -> bool {
     route::breakable(s)
 }
@@ -366,6 +405,9 @@ pub fn layer(s: &State) -> Vec<El> {
     }
     if let Some(menu) = &s.tools.select.clarify {
         out.push(clarify::view(s, menu));
+    }
+    if let Some(Active::Draw(d)) = &s.tools.active {
+        out.extend(zone_card::view(s, d));
     }
     out
 }

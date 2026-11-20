@@ -32,6 +32,11 @@ glyph!(RECTANGLE, "kelvin-rectangle", r#"<rect x="2.5" y="4" width="11" height="
 glyph!(PIN, "kelvin-pin", r#"<path d="M2.5 8H9"/><circle cx="2.5" cy="8" r="1" fill="currentColor" stroke="none"/><path d="M10.5 3.5V12.5"/>"#);
 glyph!(CIRCLE, "kelvin-circle", r#"<circle cx="8" cy="8" r="5.25"/>"#);
 glyph!(ARC, "kelvin-arc", r#"<path d="M3 12.5A7 7 0 0 1 12.5 3"/><circle cx="3" cy="12.5" r="1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="3" r="1" fill="currentColor" stroke="none"/>"#);
+glyph!(ROUTE, "kelvin-route", r#"<path d="M2.5 11.5H6.5L9.5 6.5H12"/><circle cx="12.5" cy="6.5" r="1.5"/><circle cx="2.5" cy="11.5" r="1" fill="currentColor" stroke="none"/>"#);
+glyph!(POLYGON, "kelvin-polygon", r#"<path d="M3 11.5L4.5 4.5L10 3L13.5 8L9 13Z"/>"#);
+glyph!(ZONE, "kelvin-zone", r#"<path d="M3 12L4 4.5L12.5 3.5L13 11.5Z"/><path d="M4.5 9.5L9.5 4.5M7 12L12.75 6.25"/>"#);
+glyph!(RULE_AREA, "kelvin-rule-area", r#"<path d="M3 12L4 4.5L12.5 3.5L13 11.5Z" stroke-dasharray="2 1.5"/>"#);
+glyph!(RULER, "kelvin-ruler", r#"<path d="M2.5 10.5L10.5 2.5L13.5 5.5L5.5 13.5Z"/><path d="M5.5 7.5L7 9M7.5 5.5L9 7M3.5 9.5L4.5 10.5"/>"#);
 glyph!(POLYLINE, "kelvin-polyline", r#"<path d="M2.5 12L6 5L9.5 10L13.5 3.5"/>"#);
 glyph!(TEXT, "kelvin-text", r#"<path d="M3.5 4.5V3.5H12.5V4.5M8 3.5V12.5M6.25 12.5H9.75"/>"#);
 glyph!(IMAGE, "kelvin-image", r#"<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M2.5 11.25L6 8L9 10.75L10.75 9.25L13.5 11.5"/><circle cx="10.25" cy="5.75" r="1"/>"#);
@@ -58,3 +63,4 @@ glyph!(SYMBOL, "kelvin-symbol", r#"<rect x="5" y="4" width="6" height="8" rx="0.
 glyph!(POWER, "kelvin-power", r#"<path d="M8 2.5V8.5M4.5 8.5H11.5M5.75 11H10.25M7 13.5H9"/>"#);
 glyph!(SHEET, "kelvin-sheet", r#"<rect x="3" y="3.5" width="10" height="9" rx="0.75" stroke-dasharray="2 1.5"/><path d="M13 8H14.5"/>"#);
 glyph!(BUS_ENTRY, "kelvin-bus-entry", r#"<path d="M3 3.5H6L10 12.5H13"/><path d="M2.5 12.5H3.5" stroke-width="2.5"/>"#);
+glyph!(SHEET_PIN, "kelvin-sheet-pin", r#"<rect x="2.5" y="3.5" width="8" height="9" rx="0.75"/><path d="M10.5 8H14"/><path d="M12 6.25L14 8L12 9.75"/>"#);

@@ -16,18 +16,32 @@ fn root(name: &str) -> PathBuf {
     PathBuf::from(env::var(name).unwrap_or_else(|_| panic!("{name} is set in .cargo/config.toml")))
 }
 
-fn corpus() -> Vec<(&'static str, PathBuf)> {
+const KICAD_NORMALIZES_ON_LOAD: [&str; 2] = ["multislot_test.sch", "text_angle_test.sch"];
+
+type Case = (&'static str, PathBuf, Option<String>);
+
+fn corpus() -> Vec<Case> {
     let reference = root("KELVIN_REF");
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import");
-    let mut files = Vec::new();
+    let mut files: Vec<Case> = Vec::new();
+    let mut altium = Vec::new();
     for dir in ["kicad/qa/data/eeschema/plugins/altium", "kicad/qa/data/pcbnew/plugins/altium"].map(|dir| reference.join(dir)).into_iter().chain([fixtures.join("altium")]) {
-        altium_files(&dir, &mut files);
+        altium_files(&dir, &mut altium);
     }
+    files.extend(altium.into_iter().map(|(format, path)| (format, path, None)));
     for dir in [reference.join("kicad/qa/data/pcbnew/plugins/easyeda"), fixtures.join("easyeda")] {
         for path in fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()) {
             if kelvin_engine::import::easyeda::sch::can_read_schematic_file(&path) {
-                files.push(("easyeda", path));
+                files.push(("easyeda", path, None));
             }
+        }
+    }
+    for path in fs::read_dir(reference.join("kicad/qa/data/pcbnew/plugins/easyedapro")).into_iter().flatten().flatten().map(|entry| entry.path()) {
+        if !kelvin_engine::import::easyedapro::sch::can_read_schematic_file(&path) {
+            continue;
+        }
+        for (id, _) in kelvin_engine::import::easyedapro::sch::schematic_choices(&path).unwrap_or_default() {
+            files.push(("easyedapro", path.clone(), Some(id)));
         }
     }
     for (format, dir, pads) in [
@@ -44,7 +58,14 @@ fn corpus() -> Vec<(&'static str, PathBuf)> {
                 extension == "csa"
             };
             if wanted {
-                files.push((format, path));
+                files.push((format, path, None));
+            }
+        }
+    }
+    for dir in [reference.join("kicad/qa/data/eeschema/io/geda"), reference.join("kicad/qa/data/eeschema/io/geda/ayab")] {
+        for path in fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()) {
+            if kelvin_engine::import::geda::can_read_schematic_file(&path) {
+                files.push(("geda", path, None));
             }
         }
     }
@@ -78,6 +99,14 @@ fn has_aliased_fields(text: &str) -> bool {
     })
 }
 
+fn into_args(project: &Path, format: &str, input: &Path, sch_id: Option<&str>) -> Value {
+    let mut args = json!({ "project": project, "format": format, "input": input });
+    if let Some(id) = sch_id {
+        args["sch_id"] = json!(id);
+    }
+    args
+}
+
 fn lines(value: &Value) -> Vec<&str> {
     value.as_array().into_iter().flatten().filter_map(Value::as_str).collect()
 }
@@ -93,16 +122,29 @@ pub fn run(args: &[&str]) -> ExitCode {
     };
     let work = root("KELVIN_ORACLE").join("import-project-sch");
     let (mut passed, mut refused, mut failed) = (0, 0, 0);
-    for (format, input) in corpus() {
-        let name = input.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+    for (format, input, sch_id) in corpus() {
+        let file_name = input.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let name = match &sch_id {
+            Some(id) => format!("{file_name}#{id}"),
+            None => file_name,
+        };
         if filter.is_some_and(|f| !name.contains(f)) {
             continue;
         }
         let private = work.join(safe_name(&format!("{format}-{name}")));
         let _ = fs::remove_dir_all(&private);
         let project_file = private.join("imported").join("project.kicad_pro");
-        let args = json!({ "format": format, "input": input, "path": project_file, "create_folder": false });
-        let result = match project_op("project.import", &args) {
+        let mut args = json!({ "format": format, "input": input, "path": project_file, "create_folder": false });
+        if let Some(id) = &sch_id {
+            args["sch_id"] = json!(id);
+        }
+        let imported = if format == "geda" {
+            project_op("project.new", &json!({ "path": project_file, "create_folder": false }))
+                .and_then(|_| project_op("project.import_schematic", &into_args(&project_file, format, &input, None)))
+        } else {
+            project_op("project.import", &args)
+        };
+        let result = match imported {
             Ok(result) => result,
             Err(error) => {
                 if EXPECTED_ERRORS.iter().any(|(file, _)| *file == name) {
@@ -120,7 +162,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         let harness_sheets = lines(&result["log"]).iter().any(|line| line.contains("signal harness"));
         let refuses_own_page = KICAD_REFUSES_ITS_OUTPUT.contains(&name.as_str());
         let pages: Vec<PathBuf> = lines(&result["schematics"]).into_iter().map(PathBuf::from).collect();
-        if !refuses_own_page {
+        if !refuses_own_page && !KICAD_NORMALIZES_ON_LOAD.contains(&name.as_str()) {
             let resave = private.join("kicad-resave");
             for (index, page) in pages.iter().enumerate() {
                 let page_name = page.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
@@ -155,7 +197,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         let open = private.join("open").join("open.kicad_pro");
         match project_op("project.new", &json!({ "path": open, "create_folder": false })) {
             Err(error) => problems.push(format!("project.new fails: {error}")),
-            Ok(_) => match project_op("project.import_schematic", &json!({ "project": open, "format": format, "input": input })) {
+            Ok(_) => match project_op("project.import_schematic", &into_args(&open, format, &input, sch_id.as_deref())) {
                 Err(error) => problems.push(format!("project.import_schematic fails: {error}")),
                 Ok(into) => {
                     if lines(&into["schematics"]).len() != pages.len() || lines(&into["log"]).len() != lines(&result["log"]).len() {

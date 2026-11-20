@@ -33,6 +33,7 @@ mod pcb;
 mod probe;
 mod props;
 mod chooser;
+mod board_strip;
 mod sheet_strip;
 mod sheets;
 mod stage;
@@ -77,6 +78,7 @@ pub const SHEET: usize = 1;
 pub const GERBER: usize = 2;
 pub const FOOTPRINT: usize = 3;
 pub const SYMBOL: usize = 4;
+pub const PREVIEW: usize = 5;
 const HEADLESS_OPEN_AT: f64 = 0.3;
 const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
@@ -307,7 +309,7 @@ impl State {
             engine: None,
             sheets: None,
             pcb: None,
-            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
+            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
@@ -799,6 +801,9 @@ impl State {
             Action::SymbolLines => tools::start_symbol_draw(self, tools::SymbolDrawKind::Polyline),
             Action::PlaceText => tools::start_symbol_draw(self, tools::SymbolDrawKind::Text),
             Action::DragKeep => tools::start_drag(self),
+            Action::UnfoldBus => chooser::open_unfold(self),
+            Action::PlaceSheetPin => tools::start_sheet_draw(self, tools::SheetDrawKind::SheetPin),
+            Action::PlaceNextUnit => tools::start_next_unit(self),
             Action::PlaceSymbol => chooser::open(self, false),
             Action::PlaceSchText => tools::start_sheet_draw(self, tools::SheetDrawKind::Text),
             Action::DrawSheet => tools::start_sheet_draw(self, tools::SheetDrawKind::Sheet),
@@ -1208,6 +1213,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     root.children(s.ui.panels.then(|| symbol_editor::tool_strip(s)).flatten())
         .children(s.ui.panels.then(|| sheet_strip::row_of(s)).flatten())
+        .children(s.ui.panels.then(|| board_strip::row_of(s)).flatten())
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
@@ -1365,6 +1371,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
     ("draw-polygon", |s| tools::draw_scene(s, "polygon", "started")),
     ("draw-polygon-commit", |s| tools::draw_scene(s, "polygon", "commit")),
+    ("draw-zone-idle", |s| tools::draw_scene(s, "zone", "idle")),
     ("draw-zone", |s| tools::draw_scene(s, "zone", "started")),
     ("draw-zone-commit", |s| tools::draw_scene(s, "zone", "commit")),
     ("draw-rule-area", |s| tools::draw_scene(s, "rule-area", "started")),
@@ -1538,6 +1545,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("sheet-plain", |s| s.set_view(View::Schematic)),
     ("sheet-chooser", |s| chooser::scene(s, "lm358", false)),
+    ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
     ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
     ("sheet-chooser-power", |s| chooser::scene(s, "power gnd", true)),
@@ -1554,6 +1562,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-junction", |s| sheet_tool(s, tools::SheetDrawKind::Junction, &[], (1_905_000, 1_397_000), true)),
     ("sheet-tool-no-connect", |s| sheet_tool(s, tools::SheetDrawKind::NoConnect, &[], (1_905_000, 1_397_000), true)),
     ("sheet-tool-label", |s| sheet_tool(s, tools::SheetDrawKind::Label, &[], (1_905_000, 1_397_000), false)),
+    ("sheet-unfold-menu", |s| tools::unfold_scene(s, false)),
+    ("sheet-tool-unfold", |s| tools::unfold_scene(s, true)),
+    ("sheet-tool-next-unit", tools::next_unit_scene),
+    ("sheet-pin-form", |s| tools::sheet_pin_scene(s, &mut rune::Tx::default())),
     ("sheet-group-selected", |s| groups::scene(s, false, false)),
     ("sheet-group-entered", |s| groups::scene(s, false, true)),
     ("sheet-group-inner", |s| groups::scene(s, true, false)),
@@ -1765,6 +1777,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),
     ("rule-editor-hole-size", crate::setup::rule_editor::scenes::hole_size),
     ("rule-editor-filter", crate::setup::rule_editor::scenes::filter),
+    ("rule-editor-matches", crate::setup::rule_editor::scenes::matches),
     ("rule-editor-error", crate::setup::rule_editor::scenes::error),
     ("rule-editor-delete", crate::setup::rule_editor::scenes::delete),
     ("rule-editor-unsaved", crate::setup::rule_editor::scenes::unsaved),

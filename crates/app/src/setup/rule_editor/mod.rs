@@ -4,7 +4,7 @@ mod draft;
 pub mod scenes;
 mod view;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use kelvin_engine::core::{Author, Call, Transaction};
 use kelvin_engine::libeval::units::EdaUnits;
@@ -12,6 +12,9 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::drc::rule_editor::constraint_data::ConstraintData;
 use kelvin_engine::pcb::drc::rule_editor::enums::{ConstraintName, Mode};
 use kelvin_engine::pcb::drc::rule_editor::rule_loader::DrcRuleLoader;
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::drc::rule_editor::dialog_rules::rules_to_save;
+use kelvin_engine::pcb::drc::rule_editor::rule_saver::DrcRuleSaver;
 use kelvin_engine::pcb::drc::rule_editor::rule_tree::{RuleTree, Target, TreeRow, is_read_only};
 use rune::TextEdit;
 use rune_kit::Kit;
@@ -32,6 +35,11 @@ pub enum Prompt {
     Unsaved(Vec<String>),
 }
 
+pub enum Matches {
+    Count(usize),
+    Failed,
+}
+
 pub struct RuleEditor {
     pub tree: RuleTree,
     pub rows: Vec<TreeRow>,
@@ -43,6 +51,7 @@ pub struct RuleEditor {
     pub prompt: Option<Prompt>,
     pub menu: Option<String>,
     pub merged: Vec<String>,
+    pub matches: Option<Matches>,
     pub file: String,
     pub units: EdaUnits,
     pub kit: Kit,
@@ -62,6 +71,7 @@ pub fn edited(s: &mut State) {
     let e = editor(s);
     e.fault = None;
     e.note = None;
+    e.matches = None;
     if let Some(Target::Rule(id)) = e.selected
         && let Some(draft) = e.drafts.get_mut(&id)
     {
@@ -130,6 +140,7 @@ impl State {
             prompt: None,
             menu: None,
             merged: Vec::new(),
+            matches: None,
             file: rules["file"].as_str().unwrap_or_default().to_string(),
             units,
             kit: kit(&self.theme.c),
@@ -144,6 +155,7 @@ impl State {
         let e = editor(self);
         e.selected = target;
         e.fault = None;
+        e.matches = None;
         e.menu = None;
         if let Some(Target::Rule(id)) = target
             && !e.drafts.contains_key(&id)
@@ -240,6 +252,35 @@ impl State {
                 e.note = Some(format!("Rules saved. {} changes when you save the board.", e.file));
             }
             Err(error) => editor(self).fault = Some(error.error.to_string()),
+        }
+    }
+
+    pub fn show_matches(&mut self) {
+        let Some(board) = board(self).cloned() else { return };
+        let e = editor(self);
+        let Some(Target::Rule(id)) = e.selected else { return };
+        let (Some(draft), Some(rule)) = (e.drafts.get(&id), e.tree.rule(id)) else { return };
+        let mut node = rule.clone();
+        apply_draft(draft, &mut node.data, &board, e.units);
+        let rule_text = DrcRuleSaver::new().generate_rules_text(&rules_to_save(&[node]), Some(&board));
+        let ids = if rule_text.is_empty() {
+            Some(HashSet::new())
+        } else {
+            let args = json!({ "index": 0, "text": format!("(version 1)
+{rule_text}"), "units": "mm" });
+            self.engine.as_ref().and_then(|engine| engine.query("drc_rules.matches", &args).ok()).map(|found| {
+                found["items"].as_array().into_iter().flatten().filter_map(|item| item["id"].as_str().and_then(Kiid::parse)).collect::<HashSet<_>>()
+            })
+        };
+        let Some(ids) = ids else {
+            editor(self).matches = Some(Matches::Failed);
+            return;
+        };
+        editor(self).matches = Some(Matches::Count(ids.len()));
+        let any = !ids.is_empty();
+        self.set_selection(ids);
+        if any {
+            self.zoom_to_selection(true);
         }
     }
 

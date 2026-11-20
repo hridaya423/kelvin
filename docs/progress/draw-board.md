@@ -45,3 +45,43 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 - Faults found and corrected: preview lost over same-colour copper (halo); empty glyph box for theta (label words).
 - Fault found at 900 px width and half-corrected: the strip line ran off the right edge. The layer name left the tool text (the strip shows the active layer at its left already) and the hints are shorter ("click the next point · Esc ends"). At 900 px the right edge still cuts "Kelvin keys" and "Edited" while a tool shows its text: the right cluster of `hud.rs` does not shrink, and the routing tool's text has the same fault. Left open: a shrinking, clipped tool text in the strip (a change of the status strip, outside this slice).
 - Faults left: the first point of a line has no marker of its own until the rubber band leaves it; KiCad shows none either.
+
+## Outline tools: graphic polygon, filled zone, rule area (2026-11-20)
+
+- Who and how often: the same designer. A polygon is the odd silkscreen or fab shape and the board outline; a zone is a pour per net, a few per board; a rule area is a keep-out, rare. The shortest path is the hotkey, one click per corner, a double click to close. The zone and the rule area have a dialog in KiCad that opens at the first corner; that dialog is the dialogs lane's work, so this tool commits with the defaults of the board setup (as `board.add_zone` does).
+- Port: `DRAWING_TOOL::DrawZone` with `POLYGON_GEOM_MANAGER` (direct leader mode, KiCad's default; `AddPoint`, `NewPointClosesOutline`, `DeleteLastCorner`, scrap of fewer than three corners) and `ZONE_CREATE_HELPER::commitZone` (a graphic polygon is filled except on Edge.Cuts and the courtyards; the zone takes the highlighted net, or none). Keys: Ctrl+Shift+P (polygon), Ctrl+Shift+K (rule area); the zone has no key in this preset because KiCad's Ctrl+Shift+Z is Redo here (it has the palette and menu). Corner clicks: a click adds a corner, a click on the first corner or a double click closes and commits, Backspace removes the last corner, Esc drops the outline, a second Esc leaves the tool.
+- Open: the zone and rule area dialogs at the first corner, the cutout (`zoneCutout`) and similar-zone (`similarZone`) modes, the angle-snap leader modes (45 and 90 degrees), the self-intersection check when the setting forbids it (`m_intersectionsAllowed` is true for these tools), properties during the draw.
+
+### What a new zone gets today (2026-11-20, answer to the orchestrator's point 1)
+
+- Layer: the active layer at the last corner (`commit` reads it). A copper zone also needs a copper layer; on another layer the engine makes a non-copper zone.
+- Net: the highlighted net (`State::net`) when one is set, else none. KiCad also falls back to the net of the first selected item (`createNewZone`); this tool does not yet. A zone with no net is a valid zone but fills as an island rule: that is the case the orchestrator names ("a zone on the wrong net, or on none, without a question").
+- Everything else: the zone defaults of the board setup (clearance, minimum width, pad connection, fill type) and the first free copper priority (`board.add_zone`). A rule area gets no tracks, no vias, no pads; zone fills and footprints allowed.
+- Not asked: net, priority, clearance, fill. KiCad asks all of them in its dialog before the first corner.
+
+### Task note for the zone settings step (written before the code)
+
+- Who and how often: a board designer who pours a ground plane on each copper layer and a few power pours: 2 to 10 zones per board, nearly always in a short series on one net (GND on F.Cu, then GND on B.Cu). A rule area is rarer and its choices rarely change.
+- The mistake that costs most: a pour on the wrong net or on none. It fills, passes a quick look, and fails in the DRC or in the product.
+- Shortest path: the hotkey (or the strip button) arms the tool; a compact card at the strip names the net the zone will get, the layer and the priority; a click on the board starts the outline at once, so the card never blocks the drawing. The net starts as the highlighted net, then the net of the selected item, then the net of the last zone drawn (the last values as the start). With no start net the card says "No net" in the warning colour and the status line repeats it. Net is changed by typing in the card: a filter over the board's nets, Up and Down, Enter.
+- After the first corner the card folds into a chip in the status line ("GND · F.Cu · priority 1"), so that the state stays visible while the outline is drawn.
+- Rule area: the card holds the four keepout choices (tracks, vias, pads, copper pour) with the defaults of `board.add_rule_area`; footprints stay allowed.
+
+## Board tool strip (2026-11-20, rule of the orchestrator at 01:20)
+
+- Who and how often: every board designer, all session. The strip is for the mouse and for discovery: it shows what tools exist, which one is active, and the key of each (tooltip). Experts use the keys. The shortest path stays the key; the strip adds one click per tool and never a menu.
+- Place: `space::TOOL_STRIP_TOP`, centred, in a row pinned left, right and top, the same pill, the same 28 px buttons and 1 px dividers as the schematic and symbol strips (lane schematic's note). The strip shows in the board view when the project has a board, and hides with the panels.
+- Groups: Select; route single track; line, rectangle, circle, arc, polygon; filled zone, rule area, measure. Text, via, dimension and the other tools join the strip when their tools exist. The active tool is the pressed button; with no tool, Select is.
+- New glyphs in `shell/icons.rs`: route, polygon, zone, rule area, ruler. Snapshots judged: `draw-polygon`, `draw-zone-idle`, `draw-zone` at 1x and 2x (crop `strip-crop.png`): the glyphs read at 1x, the pressed state is clear. Fault left: the dashes of the rule area glyph do not draw (`stroke-dasharray` is ignored by the icon renderer), so the rule area and the zone differ only by the hatch.
+
+## Zone settings card (2026-11-20, point 1 of the orchestrator at 01:20)
+
+- The card appears with the zone tool, before the first corner, under the strip (`tools/zone_card.rs`). It names the net the zone will get and offers the candidates: the highlighted net, the net of the selected track or via, the net of the last zone, the three nets with most pads (usually GND and the supplies), and "No net". A click picks one. The first value is the highlighted net, then the selected item's net, then the last zone's net; with none of them it is "No net", in the warning colour, and the status line says "no net". The card leaves when the first corner is placed; the status line then carries the net ("Draw Filled Zones · GND · click the next corner · double-click closes"). `Tools::zone_net` keeps the last zone's net.
+- Open: the layer list (the active layer is the zone's layer; the card names it), the priority, clearance, minimum width, pad connection and fill type (they stay at the board setup's defaults; `board.add_zone` takes only layer, net and name), the rule area's keepout choices (`board.add_rule_area` has no arguments for them), typing a net name (the candidate list holds at most seven nets).
+- Snapshot judged: `draw-zone-idle` at 1x. Fault corrected: the title read "Zone on top_layer · net"; it reads "Net of the zone on top_layer".
+
+## Draw Text (2026-11-20)
+
+- Who and how often: the designer who labels the board (names, revision, polarity marks): a handful of texts per board, in a burst. The shortest path: Ctrl+Shift+T or the strip, one click, type, Enter; the tool stays for the next label.
+- Port: `DRAWING_TOOL::PlaceText`. KiCad opens its text dialog at the click and places the text at the click point unless the dialog moved it. Kelvin's form for the command `board.add_text` is that dialog: layer (the active layer) and position are filled in, the cursor is in the text field. Snapshots judged: `draw-text-form` (the form, focus on the text field after the fix: the first build focused the layer field because the presets came after the focus was chosen), `draw-text-commit` (the text "Hi" on the top layer, the toast, the history row, the tool still armed).
+- Fault left: the form is the generic command form (title `Place a text`, the command name, field names `layer`, `at`, `text`), longer than a text prompt needs. A small inline prompt at the click would be shorter; it is open.

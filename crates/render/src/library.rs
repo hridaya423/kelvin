@@ -28,9 +28,9 @@ pub struct Preview {
     pub camera: Camera,
 }
 
-pub fn symbol_preview(lib: &LibSymbol, unit: i32, body_style: i32, size: (u32, u32)) -> Option<Preview> {
+pub fn symbol_preview(lib: &LibSymbol, unit: i32, body_style: i32, size: (u32, u32), style: impl FnOnce(&mut SchRenderSettings)) -> Option<Preview> {
     let mut camera = None;
-    let drawn = symbol_scene(lib, unit, body_style, |_| {}, |min, max| {
+    let drawn = symbol_scene(lib, unit, body_style, style, |min, max| {
         let mut fitted = Camera::fit(min, max, size, 0.0);
         fitted.pixels_per_nm /= 1.2;
         camera = Some(fitted);

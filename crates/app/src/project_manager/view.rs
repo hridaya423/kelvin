@@ -1,7 +1,7 @@
 use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, col, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
 
-use super::files::{Files, activate, context_menu, mark};
+use super::files::{Files, context_menu, mark, press};
 use super::new::{button, pane};
 use super::{Pane, Prompt, Recent};
 use crate::shell::chrome::{caps, face, glide, hovered, pill, surface};
@@ -134,8 +134,11 @@ fn file_row(s: &State, files: &Files, i: usize) -> El {
     let shown = mark(s, &files.project, &r.item.path);
     let look = shown.map(|m| mark_look(m, c));
     let label = look.map_or_else(|| r.item.name.clone(), |(_, word, _)| format!("{}, {word}", r.item.name));
+    let picked = files.is_selected(&r.item.path);
     row().key(format!("file-{}", r.item.path.display()))
         .h(space::ROW_H)
+        .radius(radius::ROW)
+        .fill(if picked { c.accent_wash } else { rune::Color::TRANSPARENT })
         .pl(space::ROW_PAD + r.depth as f32 * 16.0)
         .pr(space::ROW_PAD)
         .gap(6.0)
@@ -143,7 +146,7 @@ fn file_row(s: &State, files: &Files, i: usize) -> El {
         .cursor(Cursor::Pointer)
         .role("treeitem")
         .label(label)
-        .on_press(move |s: &mut State| activate(s, &path))
+        .on_press_tx(move |s: &mut State, tx| press(s, &path, tx.mods()))
         .on_secondary_press(move |s: &mut State, at, _| context_menu(s, &menu_path, [at.x, at.y]))
         .child(chevron)
         .child(icon(kind_icon(r.item.kind, r.open), 14.0).color(if strong { c.ink } else { c.ink_muted }))
@@ -292,6 +295,21 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
                 button("prompt-cancel", "Cancel", false, c).on_press(|s: &mut State| s.manager.prompt = None),
                 button("prompt-ok", verb, true, c).on_press(super::tree_ops::commit_name),
             ], c);
+        }
+        Prompt::ChooseEditor { files } => {
+            let files = files.clone();
+            (
+                "Select Preferred Editor".into(),
+                "No default editor found, you must choose one.".into(),
+                vec![
+                    button("prompt-cancel", "Cancel", false, c).on_press(|s: &mut State| s.manager.prompt = None),
+                    button("prompt-ok", "Choose Editor...", true, c).on_press(move |s: &mut State| {
+                        s.manager.editing = files.clone();
+                        s.manager.prompt = None;
+                        s.manager.ask = Some(super::Ask::Editor);
+                    }),
+                ],
+            )
         }
         Prompt::Failed { title, message } => (title.clone(), message.clone(), vec![button("prompt-ok", "OK", true, c).on_press(|s: &mut State| s.manager.prompt = None)]),
     };

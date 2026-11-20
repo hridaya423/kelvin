@@ -273,11 +273,13 @@ fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Op
     if *value == PropValue::Unavailable {
         return Edit::ReadOnly(Some("Kelvin cannot read this property yet.".into()));
     }
+    let mut copper = false;
     for picked in items {
         let cx = picked.cx();
         let (Some(listed), Some(class)) = (properties::find_for(&cx, &picked.item, prop.name), properties::class_of(picked.item.kind())) else {
             return Edit::ReadOnly(None);
         };
+        copper |= properties::layer_limit(listed.owner.name, listed.prop.name) == Some(properties::LayerLimit::EnabledCopper);
         let accessor = accessor_of(&listed);
         if !listed.prop.read_only && accessor.is_some_and(|a| a.set.is_none()) {
             return Edit::ReadOnly(Some("Kelvin cannot set this property yet: the setter is not ported.".into()));
@@ -293,18 +295,13 @@ fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Op
     match (prop.kind, prop.display) {
         (_, Display::Net) | (ValueKind::Enum(Choices::Nets), _) => Edit::Choice { list: ChoiceList::Nets, current },
         (ValueKind::Enum(Choices::Fixed(list)), _) => Edit::Choice { list: ChoiceList::Fixed(list), current },
-        (ValueKind::Enum(Choices::AllLayers), _) => Edit::Choice { list: ChoiceList::Layers { copper: copper_only(prop) }, current },
+        (ValueKind::Enum(Choices::AllLayers), _) => Edit::Choice { list: ChoiceList::Layers { copper }, current },
         (ValueKind::Enum(Choices::FootprintLayers), _) => Edit::Choice { list: ChoiceList::Sides, current },
         (ValueKind::Enum(Choices::Dynamic), _) => Edit::ReadOnly(Some("Kelvin has no list of fonts yet.".into())),
         (ValueKind::Bool, _) => Edit::Toggle,
         (ValueKind::Color, _) => Edit::Color,
         _ => Edit::Field,
     }
-}
-
-fn copper_only(prop: &'static Prop) -> bool {
-    let owner = properties::all_classes().iter().find(|class| class.props.iter().any(|p| std::ptr::eq(p, prop))).map_or("", |class| class.name);
-    properties::layer_limit(owner, prop.name) == Some(properties::LayerLimit::EnabledCopper)
 }
 
 fn number(value: &Value) -> Option<f64> {

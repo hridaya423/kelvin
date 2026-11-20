@@ -15,6 +15,7 @@ path = "src/bin/canvas_spike.rs"
 [dependencies]
 kelvin-engine.workspace = true
 kelvin-render.workspace = true
+kelvin-cli = { path = "../cli" }
 rune = { workspace = true, features = ["tooling", "native-file-dialog"] }
 rune-kit.workspace = true
 wgpu.workspace = true

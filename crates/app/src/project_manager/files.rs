@@ -4,8 +4,9 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::project::tree::{FileKind, TreeItem, in_git_repository, list_dir, project_tree};
+use rune::Mods;
 
-use super::tree_ops::{self, can_change};
+use super::tree_ops;
 use crate::shell::keymap::Action;
 use crate::shell::palette::menu::{Menu, Pick, Row as MenuItem};
 use crate::shell::State;
@@ -24,6 +25,8 @@ pub struct Files {
     show_all_schematics: bool,
     open: HashSet<PathBuf>,
     pub rows: Vec<Row>,
+    pub selected: Vec<PathBuf>,
+    anchor: Option<PathBuf>,
 }
 
 impl Files {
@@ -35,6 +38,8 @@ impl Files {
             show_all_schematics: in_git_repository(project),
             open: HashSet::new(),
             rows: Vec::new(),
+            selected: Vec::new(),
+            anchor: None,
         };
         files.refresh();
         files
@@ -47,6 +52,32 @@ impl Files {
         self.open.retain(|dir| dir.is_dir());
         self.rows.clear();
         self.push(tree.items, 0);
+        let rows = &self.rows;
+        self.selected.retain(|path| rows.iter().any(|row| row.item.path == *path));
+    }
+
+    pub fn is_selected(&self, path: &Path) -> bool {
+        self.selected.iter().any(|selected| selected == path)
+    }
+
+    fn select(&mut self, path: &Path, mods: Mods) {
+        if mods.cmd || mods.ctrl {
+            match self.selected.iter().position(|selected| selected == path) {
+                Some(at) => {
+                    self.selected.remove(at);
+                }
+                None => self.selected.push(path.to_path_buf()),
+            }
+            self.anchor = Some(path.to_path_buf());
+        } else if mods.shift {
+            let at = |wanted: &Path| self.rows.iter().position(|row| row.item.path == wanted);
+            let from = self.anchor.as_deref().and_then(at).or_else(|| at(path)).unwrap_or(0);
+            let to = at(path).unwrap_or(from);
+            self.selected = self.rows[from.min(to)..=from.max(to)].iter().map(|row| row.item.path.clone()).collect();
+        } else {
+            self.selected = vec![path.to_path_buf()];
+            self.anchor = Some(path.to_path_buf());
+        }
     }
 
     fn push(&mut self, items: Vec<TreeItem>, depth: usize) {
@@ -80,6 +111,14 @@ pub fn launch(path: &Path) {
         "xdg-open"
     };
     let _ = std::process::Command::new(program).arg(path).spawn();
+}
+
+pub fn press(s: &mut State, path: &Path, mods: Mods) {
+    let Some(files) = s.manager.files.as_mut() else { return };
+    files.select(path, mods);
+    if !(mods.cmd || mods.ctrl || mods.shift) {
+        activate(s, path);
+    }
 }
 
 pub fn activate(s: &mut State, path: &Path) {
@@ -120,11 +159,12 @@ pub fn mark(s: &State, project: &Path, path: &Path) -> Option<Mark> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum TreePick {
     SwitchProject(PathBuf),
-    OpenDirectory(PathBuf),
+    OpenDirectory(Vec<PathBuf>),
     NewDirectory(PathBuf),
-    EditText(PathBuf),
+    EditText(Vec<PathBuf>),
+    RunJobs(PathBuf),
     Rename(PathBuf),
-    Delete(PathBuf),
+    Delete(Vec<PathBuf>),
     Vcs(MenuAction),
 }
 
@@ -155,34 +195,48 @@ fn vcs_items(rows: Vec<MenuRow>) -> Vec<MenuItem> {
 }
 
 pub fn context_menu(s: &mut State, path: &Path, at: [f32; 2]) {
-    let Some(files) = s.manager.files.as_ref() else { return };
-    let Some(row) = files.rows.iter().find(|r| r.item.path == path) else { return };
-    let path = row.item.path.clone();
-    let kind = row.item.kind;
-    let project = matches!(kind, FileKind::JsonProject | FileKind::LegacyProject);
-    let directory = kind == FileKind::Directory;
-    let switch = project && path != files.project;
-    let edit = !directory && !matches!(kind, FileKind::ZipArchive | FileKind::Pdf | FileKind::JobsetFile);
-    let change = can_change(kind);
+    let Some(files) = s.manager.files.as_mut() else { return };
+    if !files.is_selected(path) {
+        files.select(path, Mods::default());
+    }
+    let selection: Vec<(PathBuf, FileKind)> = files.rows.iter().filter(|row| files.is_selected(&row.item.path)).map(|row| (row.item.path.clone(), row.item.kind)).collect();
+    if selection.is_empty() {
+        return;
+    }
+    let many = selection.len() > 1;
+    let paths: Vec<PathBuf> = selection.iter().map(|(path, _)| path.clone()).collect();
+    let allowed = tree_ops::allowed(&selection, &files.project);
     let mut rows = Vec::new();
-    if switch {
-        rows.push(item("Switch to this Project", "Close all editors, and switch to the selected project", true, TreePick::SwitchProject(path.clone())));
+    if allowed.switch_to_project {
+        rows.push(item("Switch to this Project", "Close all editors, and switch to the selected project", true, TreePick::SwitchProject(paths[0].clone())));
         rows.push(MenuItem::Separator);
     }
-    if directory {
-        rows.push(item("New Directory...", "Create a New Directory", true, TreePick::NewDirectory(path.clone())));
-        rows.push(item("Open Directory in File Explorer", "Opens the directory in the default system file manager", true, TreePick::OpenDirectory(path.clone())));
+    if allowed.create_new_directory {
+        rows.push(item("New Directory...", "Create a New Directory", true, TreePick::NewDirectory(paths[0].clone())));
     }
-    if edit {
-        rows.push(item("Edit in a Text Editor", "Open the file in a Text Editor", true, TreePick::EditText(path.clone())));
+    if allowed.open_directory {
+        let label = if many { "Open Directories in File Explorer" } else { "Open Directory in File Explorer" };
+        rows.push(item(label, "Opens the directory in the default system file manager", true, TreePick::OpenDirectory(paths.clone())));
     }
-    if change {
-        rows.push(item("Rename File...", "Rename file", true, TreePick::Rename(path.clone())));
-        rows.push(MenuItem::Separator);
+    if allowed.edit {
+        rows.push(item("Edit in a Text Editor", "Open the file in a Text Editor", true, TreePick::EditText(paths.clone())));
+    }
+    if allowed.run_jobs && !many {
+        rows.push(item("Run Jobs", "Run the jobs of the jobset file", true, TreePick::RunJobs(paths[0].clone())));
+    }
+    let rename = allowed.rename && !many;
+    if rename {
+        rows.push(item("Rename File...", "Rename file", true, TreePick::Rename(paths[0].clone())));
+    }
+    if allowed.delete {
+        if allowed.switch_to_project || allowed.create_new_directory || allowed.open_directory || allowed.edit || rename {
+            rows.push(MenuItem::Separator);
+        }
         let label = if cfg!(target_os = "windows") { "Delete" } else { "Move to Trash" };
-        rows.push(item(label, "Delete the file and its content", true, TreePick::Delete(path.clone())));
+        rows.push(item(label, "Delete the file and its content", true, TreePick::Delete(paths.clone())));
     }
-    let (_, vcs) = tree_entry(s, &in_repository(s, &files.project, &path));
+    let project = files.project.clone();
+    let (_, vcs) = tree_entry(s, &in_repository(s, &project, &paths[0]));
     if !vcs.is_empty() {
         rows.push(MenuItem::Submenu { title: "Version Control", rows: vcs_items(vcs) });
     }
@@ -192,11 +246,12 @@ pub fn context_menu(s: &mut State, path: &Path, at: [f32; 2]) {
 pub fn pick(s: &mut State, choice: &TreePick) {
     match choice {
         TreePick::SwitchProject(path) => super::open(s, path, false),
-        TreePick::OpenDirectory(path) => launch(path),
+        TreePick::OpenDirectory(paths) => paths.iter().for_each(|path| launch(path)),
         TreePick::NewDirectory(path) => tree_ops::ask_new_directory(s, path),
-        TreePick::EditText(path) => tree_ops::edit_in_text_editor(path),
+        TreePick::EditText(paths) => tree_ops::edit_in_text_editor(s, paths),
+        TreePick::RunJobs(path) => super::jobs::run(s, path),
         TreePick::Rename(path) => tree_ops::ask_rename(s, path),
-        TreePick::Delete(path) => tree_ops::delete(s, path),
+        TreePick::Delete(paths) => paths.iter().for_each(|path| tree_ops::delete(s, path)),
         TreePick::Vcs(action) => {
             s.manager.shown = false;
             s.vcs_open_section(Section::Changes);

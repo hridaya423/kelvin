@@ -75,7 +75,7 @@ impl Form {
             page: super::form::sheet_of(s).1,
             messages: Vec::new(),
             changed: None,
-            export: Some(Export { spec, path: TextEdit::new(&output), replace: false, notice }),
+            export: Some(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None }),
         };
         for (name, value) in spec.initial {
             if !form.fill(name, value) {
@@ -110,21 +110,22 @@ pub fn check(form: &mut Form) {
     form.outcome = if missing.is_empty() {
         let target = Path::new(export.path.text.trim());
         let words = match export.spec.job {
-            Some(job) if job.opens => format!("Makes a new project beside {} and opens it.", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+            Some(job) if job.opens => format!("Imports {} and reloads the project.", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             Some(job) if job.file => format!("Writes {}.", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             Some(_) => format!("Writes into {}.", target.display()),
             None => format!("Writes {}.", names(&files_of(export.spec, target))),
         };
-        Outcome::Ready(match &export.notice {
-            Some(notice) => format!("{notice} {words}"),
-            None => words,
-        })
+        Outcome::Ready(words)
     } else {
         Outcome::Missing(missing)
     };
 }
 
 pub fn run(s: &mut State) {
+    if s.palette.form.as_ref().and_then(|form| form.export.as_ref()).is_some_and(|export| export.log.is_some()) {
+        super::form::close(s);
+        return;
+    }
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_ref()) else { return };
     check(form);
     if !matches!(form.outcome, Outcome::Ready(_)) {
@@ -141,7 +142,7 @@ pub fn run(s: &mut State) {
             if job.opens {
                 opens = files.first().map(PathBuf::from);
             }
-            let wrote = if job.opens { format!("Imported {} and opened the project.", count(&files)) } else { format!("Wrote {} into {}.", count(&files), first.display()) };
+            let wrote = if job.opens { format!("Imported into {} and reloaded it.", count(&files)) } else { format!("Wrote {} into {}.", count(&files), first.display()) };
             (wrote, notes)
         }),
         None => {
@@ -168,11 +169,29 @@ pub fn run(s: &mut State) {
     };
     match written {
         Ok((wrote, notes)) => {
+            let report = spec.job.is_some_and(|job| !job.report.is_empty());
+            let mut kept = if report && !notes.is_empty() { s.palette.form.take() } else { None };
             s.palette.form = None;
             s.ui.palette_open = false;
-            s.toast(title, if notes.is_empty() { wrote } else { format!("{wrote} {}", notes.join(" ")) }, false);
+            if kept.is_none() {
+                s.toast(title, if report || notes.is_empty() { wrote.clone() } else { format!("{wrote} {}", notes.join(" ")) }, false);
+            }
             if let Some(project) = opens {
-                crate::project_manager::open(s, &project, false);
+                if s.manager.project() == Some(project.as_path()) {
+                    let view = s.ui.view;
+                    s.switch_project(Some(project));
+                    s.keep_view = Some(view);
+                } else {
+                    crate::project_manager::open(s, &project, false);
+                }
+            }
+            if let Some(mut form) = kept.take() {
+                form.outcome = Outcome::Ready(wrote);
+                if let Some(export) = form.export.as_mut() {
+                    export.log = Some(notes);
+                }
+                s.palette.form = Some(form);
+                s.ui.palette_open = true;
             }
         }
         Err(message) => form.outcome = Outcome::Failed(plain(&message)),
@@ -255,5 +274,13 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
         format!("Also writes {} beside it.", also.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(" and "))
     };
     let head = row().gap(6.0).items_center().child(text(label).font(ty::LABEL_STRONG).color(c.ink));
-    Some(col().key("field-output").gap(6.0).w_full().child(head).child(boxed).children((!note.is_empty()).then(|| text(note).font(ty::LABEL).color(c.ink_muted).wrap())))
+    Some(
+        col().key("field-output")
+            .gap(6.0)
+            .w_full()
+            .child(head)
+            .child(boxed)
+            .children((!note.is_empty()).then(|| text(note).font(ty::LABEL).color(c.ink_muted).wrap()))
+            .children(export.notice.as_ref().map(|notice| text(notice.clone()).font(ty::LABEL).color(c.warning).wrap())),
+    )
 }

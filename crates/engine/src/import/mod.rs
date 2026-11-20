@@ -8,3 +8,4 @@ pub mod fabmaster;
 pub mod kicad_legacy;
 pub mod pcad;
 pub mod pads;
+pub mod schematic_format;

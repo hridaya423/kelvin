@@ -1177,3 +1177,31 @@ fn the_board_footprint_dialog_loads_the_footprint_and_ok_sets_the_values_in_one_
     assert_eq!((footprint.pos.x, footprint.layer.name().as_str(), footprint.clearance), (100_000_000, "B.Cu", Some(300_000)));
     assert!(s.engine.as_ref().unwrap().can_undo(), "the edit is one undo step");
 }
+
+#[test]
+fn the_teardrops_dialog_loads_the_board_setup_targets_shows_values_for_specified_and_turns_teardrops_on() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    s.run(Action::EditTeardrops);
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    let visible = |name: &str| form.values().get(name).is_some() && (form.dialog.expect("a dialog form").shown)(&form.values(), name);
+    assert!(!visible("max_length"), "the specified values show only for that action");
+    let loaded = args(&s);
+    assert_eq!((loaded["vias"].as_bool(), loaded["pth_pads"].as_bool(), loaded["smd_pads"].as_bool(), loaded["track_to_track"].as_bool()), (Some(true), Some(true), Some(true), Some(false)));
+    choose(&mut s, "action", "specified");
+    fill(&mut s, "max_length", "2.5");
+    fill(&mut s, "length_percent", "80");
+    choose(&mut s, "curved_edges", "yes");
+    toggle(&mut s, "selected_only", true);
+    let sent = args(&s);
+    assert_eq!((sent["action"].as_str(), sent["max_length"].as_i64(), sent["length_percent"].as_f64(), sent["curved_edges"].as_bool()), (Some("specified"), Some(2_500_000), Some(80.0), Some(true)));
+    assert!(sent["selection"].as_array().is_some_and(|ids| !ids.is_empty()), "selected items only sends the selection");
+    toggle(&mut s, "track_to_track", true);
+    assert!(s.palette.form.as_ref().is_some_and(|form| (form.dialog.expect("a dialog form").check)(&form.values()).is_some()), "track to track takes no specified values");
+    toggle(&mut s, "track_to_track", false);
+    s.engine_call(kelvin_engine::core::Call { command: "board.edit_teardrops".into(), args: args(&s) });
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let u1 = board.footprints.iter().find(|footprint| footprint.reference() == "U1").unwrap();
+    assert!(u1.pads.iter().any(|pad| pad.teardrop.enabled && pad.teardrop.max_len == 2_500_000), "the pads of U1 hold the specified teardrop");
+    assert!(board.footprints.iter().filter(|footprint| footprint.reference() != "U1").all(|footprint| footprint.pads.iter().all(|pad| pad.teardrop.max_len != 2_500_000)), "the other footprints keep their values");
+}

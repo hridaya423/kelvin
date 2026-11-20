@@ -110,3 +110,13 @@ Who and how often. A designer moves, rotates, flips and locks footprints all the
 - The dialog opens from the Footprint properties button of the inspector. It has no keymap row (KiCad names no action for it; E shows the inspector).
 - Open: see the parity row.
 
+## Slice 10: Set Teardrops (2026-11-20)
+
+Who and how often. A designer runs Set Teardrops a few times per board, before the fab output, on the whole board or on one net class. It is global and rare, so the complete dialog is the right surface; the inspector of a pad or via keeps its own teardrop rows for one item.
+
+- `board.edit_teardrops` ports `TransferDataFromWindow`, `visitItem`, `processItem` and `setSpecifiedParams`: it sets the target options in the project (`td_onvia`, `td_onpthpad`, `td_onsmdpad`, `td_ontrackend`, `td_onroundshapesonly`), changes the teardrop values of the vias and pads that pass the filters, switches track-to-track teardrops with the action, and rebuilds the teardrop zones with the new settings. The rebuild is always the full one; KiCad does it incrementally with filters, and the result is the same for the items that did not change.
+- The options persist in the project, as in KiCad: a round-pads-only filter or a via scope that one call sets stays set for the next call until the call changes it.
+- Form: Action, Specified Values (shown for the specified action), Scope, Filter Items. The order differs from KiCad so that the decision comes first and the values follow it.
+- Open: legacy teardrop zones (the command refuses the board; KiCad clears the flag), groups in the selected filter, the dynamic radio labels with existing only (the help says it), the Edit default values link.
+- Zone Properties (same session): Fill now comes before Electrical and Outline, so that the hatch fields show with the hatch pattern chosen at the default window size. KiCad's dialog has no hatch hole ratio field; it is a property in the inspector.
+

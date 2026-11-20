@@ -5,6 +5,7 @@ use kelvin_engine::pcb::model3d::viewer::object_2d::RaySeg2d;
 
 use super::bbox_2d::BoundingBox2d;
 use super::shapes_2d::{IntersectionResult, Object2dTraced};
+use super::shapes_3d::layer_item::Item2d;
 
 const BVH_CONTAINER2D_MAX_OBJ_PER_LEAF: usize = 4;
 
@@ -159,7 +160,7 @@ impl BvhContainer2d {
 
 #[derive(Debug, Clone)]
 pub struct LayerItem2d {
-    pub object_a: Object2dTraced,
+    pub object_a: Box<Item2d>,
     pub object_b: Vec<Object2dTraced>,
     pub bbox: BoundingBox2d,
     pub centroid: [f32; 2],
@@ -167,10 +168,14 @@ pub struct LayerItem2d {
 
 impl LayerItem2d {
     pub fn new(object_a: Object2dTraced, object_b: Vec<Object2dTraced>) -> LayerItem2d {
-        let mut bbox = object_a.bbox;
+        LayerItem2d::from_item(Item2d::Single(object_a), object_b)
+    }
+
+    pub fn from_item(object_a: Item2d, object_b: Vec<Object2dTraced>) -> LayerItem2d {
+        let mut bbox = object_a.bbox();
         bbox.scale_next_up();
         let centroid = bbox.center();
-        LayerItem2d { object_a, object_b, bbox, centroid }
+        LayerItem2d { object_a: Box::new(object_a), object_b, bbox, centroid }
     }
 
     pub fn intersects(&self, bbox: &BoundingBox2d) -> bool {

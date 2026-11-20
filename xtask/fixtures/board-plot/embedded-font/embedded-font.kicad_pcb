@@ -42,6 +42,8 @@
 	(gr_text "Mirrored Back" (at 130 132 0) (layer "B.SilkS") (uuid "00000000-0000-4000-8000-000000000008") (effects (font (face "Source Sans 3") (size 2 2) (thickness 0.3)) (justify left mirror)))
 	(gr_text "Line one\nLine two\nLine three" (at 128 112 0) (layer "F.SilkS") (uuid "00000000-0000-4000-8000-000000000009") (effects (font (face "Source Sans 3") (size 1.6 1.6) (thickness 0.2)) (justify left top)))
 	(gr_text "Knock" (at 150 125 0) (layer "F.SilkS" knockout) (uuid "00000000-0000-4000-8000-000000000010") (effects (font (face "Source Sans 3") (size 2 2) (thickness 0.3))))
+	(gr_text "Tofu ☃ 中 ✓ end" (at 100 131 0) (layer "F.SilkS") (uuid "00000000-0000-4000-8000-000000000020") (effects (font (face "Source Sans 3") (size 2 2) (thickness 0.3)) (justify left)))
+	(gr_text "Tofu bold ☃ ✓" (at 100 136 0) (layer "F.SilkS") (uuid "00000000-0000-4000-8000-000000000021") (effects (font (face "Source Sans 3") (size 2 2) (thickness 0.3) bold italic) (justify left)))
 	(footprint "Test:Texts"
 		(layer "F.Cu")
 		(uuid "00000000-0000-4000-8000-000000000011")

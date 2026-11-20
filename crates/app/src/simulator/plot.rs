@@ -7,8 +7,8 @@ use crate::theme::{Colors, text as ty};
 
 pub const LEFT: f32 = 62.0;
 pub const RIGHT: f32 = 62.0;
-const TOP: f32 = 10.0;
-const BOTTOM: f32 = 30.0;
+const TOP: f32 = 24.0;
+const BOTTOM: f32 = 48.0;
 const MAX_POINTS: usize = 3000;
 const TICKS: usize = 6;
 const HUES: [f32; 8] = [250.0, 45.0, 150.0, 320.0, 95.0, 200.0, 20.0, 285.0];
@@ -98,21 +98,15 @@ fn place(label: String, c: &Colors, x: f32, y: f32, w: f32, right: bool) -> El {
 pub fn plot(c: &Colors, run: &Run, w: f32, h: f32) -> El {
     let (x0, y0, x1, y1) = (LEFT, TOP, w - RIGHT, h - BOTTOM);
     let (pw, ph) = (x1 - x0, y1 - y0);
-    let units: Vec<&str> = run.traces.iter().map(|t| t.unit.as_str()).fold(Vec::new(), |mut seen, unit| {
-        if !seen.contains(&unit) {
-            seen.push(unit);
-        }
-        seen
-    });
     let log_x = run.x_axis.to_lowercase().contains("freq");
     let x_axis = Axis::fit(run.traces.iter().flat_map(decimated).map(|(x, _)| x).collect(), log_x);
-    let side = |index: usize| index.min(1);
-    let y_axes: Vec<Axis> = (0..units.len().min(2))
-        .map(|slot| Axis::fit(run.traces.iter().filter(|t| side(units.iter().position(|u| *u == t.unit).unwrap_or(0)) == slot).flat_map(decimated).map(|(_, y)| y).collect(), false))
-        .collect();
+    let y_axes: [Option<Axis>; 2] = [0, 1].map(|slot| {
+        let values: Vec<f64> = run.traces.iter().filter(|t| t.axis == slot).flat_map(decimated).map(|(_, y)| y).collect();
+        (!values.is_empty()).then(|| Axis::fit(values, false))
+    });
     let mut shape = Shape::new().view_box(w, h);
     let corner = |u: f32, v: f32| [x0 + u * pw, y1 - v * ph];
-    if let Some(axis) = y_axes.first() {
+    if let Some(axis) = y_axes[0].or(y_axes[1]) {
         for tick in axis.ticks() {
             let v = axis.at(tick);
             shape = shape.line(corner(0.0, v), corner(1.0, v), 1.0, LineCap::Butt, c.rule);
@@ -125,20 +119,22 @@ pub fn plot(c: &Colors, run: &Run, w: f32, h: f32) -> El {
     shape = shape.stroke_with(vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], true, 1.0, LineCap::Butt, c.edge);
     let mut labels: Vec<El> = Vec::new();
     for (slot, axis) in y_axes.iter().enumerate() {
-        let unit = units.iter().filter(|u| side(units.iter().position(|v| v == *u).unwrap_or(0)) == slot).copied().next().unwrap_or("");
+        let Some(axis) = axis else { continue };
         for tick in axis.ticks() {
             let y = y1 - axis.at(tick) * ph;
-            let label = format!("{}{}", engineering(tick), if slot == 0 { "" } else { unit });
+            let label = engineering(tick);
             labels.push(if slot == 0 { place(label, c, 0.0, y - 8.0, LEFT - 6.0, true) } else { place(label, c, x1 + 6.0, y - 8.0, RIGHT - 6.0, false) });
         }
+        let title = run.titles.y[slot].clone();
+        labels.push(if slot == 0 { place(title, c, 0.0, 0.0, LEFT + 120.0, false) } else { place(title, c, x1 - 120.0, 0.0, 120.0 + RIGHT, true) });
     }
     for tick in x_axis.ticks() {
         let x = x0 + x_axis.at(tick) * pw;
         labels.push(place(engineering(tick), c, x - 30.0, y1 + 6.0, 60.0, false).justify_center());
     }
+    labels.push(place(run.titles.x.clone(), c, x0, y1 + 24.0, pw, false).justify_center());
     for (index, trace) in run.traces.iter().enumerate() {
-        let slot = side(units.iter().position(|u| *u == trace.unit).unwrap_or(0));
-        let Some(y_axis) = y_axes.get(slot) else { continue };
+        let Some(y_axis) = y_axes[trace.axis.min(1)] else { continue };
         let points: Vec<[f32; 2]> = decimated(trace)
             .filter(|(x, y)| x.is_finite() && y.is_finite() && (!log_x || *x > 0.0))
             .map(|(x, y)| corner(x_axis.at(x).clamp(-0.05, 1.05), y_axis.at(y).clamp(-0.05, 1.05)))

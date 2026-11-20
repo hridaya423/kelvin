@@ -2,6 +2,7 @@ pub mod board;
 pub mod common;
 pub mod editor;
 pub mod enums;
+pub mod net_classes;
 pub mod nng;
 pub mod pcb;
 pub mod sch;

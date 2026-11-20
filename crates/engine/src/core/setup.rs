@@ -94,6 +94,23 @@ pub const NET_CLASSES: CommandDef = CommandDef {
     run: net_classes::net_classes_set,
 };
 
+pub const NET_CLASSES_MERGE: CommandDef = CommandDef {
+    name: "net_classes.merge",
+    title: "Merge net classes",
+    description: "Sets the given values of net classes of the project, as the IPC API command SetNetClasses does: a class                   that the project lacks is made, a value that an entry omits stays as it is, and with replace the classes                   other than Default are removed first. Lengths of the board are in nanometres, wire_width and bus_width                   are in schematic units (100 nm), colours are CSS texts. The priority of an entry that has none is 0.",
+    args: &[
+        ArgDef::new(
+            "classes",
+            ArgKind::Json,
+            "The entries: objects with name, priority, clearance, track_width, diff_pair_width, diff_pair_gap,              diff_pair_via_gap, via_diameter, via_drill, tuning_profile, pcb_color, wire_width, bus_width, schematic_color.",
+        )
+        .required(),
+        ArgDef::new("replace", ArgKind::Bool, "Remove the classes other than Default first."),
+    ],
+    kicad_actions: &[],
+    run: net_classes::net_classes_merge,
+};
+
 pub const BOARD_SEVERITIES: CommandDef = CommandDef {
     name: "drc_severities.set",
     title: "Set DRC severities",

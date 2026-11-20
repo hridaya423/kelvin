@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Map, Value};
 
 use crate::project::project_file::ProjectFile;
+use crate::settings::color4d::Color4d;
 use crate::sch::connectivity::graph::wx_cmp;
 use crate::sch::connectivity::netclass::{for_each_bus_member, Matcher};
 
@@ -202,6 +203,12 @@ fn read_net_class(name: &str, entry: &Value) -> NetClass {
     let mut nc = NetClass::new(name, false);
     if let Some(priority) = entry.get("priority").filter(|p| p.is_number()) {
         nc.priority = priority.as_i64().unwrap_or_else(|| priority.as_f64().unwrap_or_default() as i64) as i32;
+    }
+    if let Some(color) = entry.get("pcb_color").and_then(Color4d::from_json) {
+        nc.pcb_color = color;
+    }
+    if let Some(color) = entry.get("schematic_color").and_then(Color4d::from_json) {
+        nc.schematic_color = color;
     }
     if let Some(profile) = entry.get("tuning_profile").and_then(Value::as_str) {
         nc.tuning_profile = profile.to_string();

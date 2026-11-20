@@ -19,8 +19,6 @@ use crate::server::{bad_request, run, status, unhandled, ApiResult};
 pub const KICAD_VERSION: (u32, u32, u32) = (10, 0, 8);
 
 const NOT_PORTED: &[&str] = &[
-    "kiapi.common.commands.GetNetClasses",
-    "kiapi.common.commands.SetNetClasses",
     "kiapi.common.commands.GetTextExtents",
     "kiapi.common.commands.GetTextAsShapes",
 ];
@@ -39,6 +37,8 @@ impl CommonHandler {
             "kiapi.common.commands.Ping" => run(request, |_, _: cmd::Ping| Ok(())),
             "kiapi.common.commands.ExpandTextVariables" => run(request, |_, request: cmd::ExpandTextVariables| handle_expand_text_variables(engine, &request)),
             "kiapi.common.commands.GetPluginSettingsPath" => run(request, |_, request: cmd::GetPluginSettingsPath| handle_get_plugin_settings_path(&request)),
+            "kiapi.common.commands.GetNetClasses" => run(request, |_, _: cmd::GetNetClasses| Ok(crate::net_classes::handle_get_net_classes(engine))),
+            "kiapi.common.commands.SetNetClasses" => run(request, |_, request: cmd::SetNetClasses| crate::net_classes::handle_set_net_classes(engine, &request)),
             "kiapi.common.commands.GetTextVariables" => run(request, |_, request: cmd::GetTextVariables| handle_get_text_variables(engine, &request)),
             "kiapi.common.commands.SetTextVariables" => run(request, |_, request: cmd::SetTextVariables| handle_set_text_variables(engine, &request)),
             name if NOT_PORTED.contains(&name) => Err(status(ApiStatusCode::AsUnimplemented, format!("Kelvin does not answer {name} yet"))),

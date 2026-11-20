@@ -40,6 +40,7 @@ mod connected_script;
 mod document_script;
 mod expected;
 mod geometry_script;
+mod net_classes_script;
 mod session_script;
 mod variants_script;
 
@@ -230,6 +231,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         board_edit_script::run_flip(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         session_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         variants_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
+        net_classes_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         eprintln!("{name}: done at {:.1} s", started.elapsed().as_secs_f64());
     }
     println!("boards: {boards}, over {BOARD_SIZE_LIMIT} bytes: {too_large}, kicad-cli failed: {}, unreadable: {}", oracle_failed.len(), unread.len());

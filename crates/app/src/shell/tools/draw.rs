@@ -122,6 +122,7 @@ pub struct Draw {
     pub(super) points: Vec<V2>,
     pub(super) end: V2,
     pub(super) vertical: bool,
+    angle_snap: bool,
     pub(super) height: i32,
     segments: Vec<(V2, V2)>,
     clockwise: bool,
@@ -132,7 +133,7 @@ pub struct Draw {
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, vertical: false, height: 0, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None }
+        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, vertical: false, angle_snap: false, height: 0, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None }
     }
 
     pub fn kind(&self) -> Kind {
@@ -164,6 +165,12 @@ impl Draw {
     }
 }
 
+fn fresh(kind: Kind) -> Draw {
+    let mut d = Draw::new(kind);
+    d.angle_snap = crate::preferences::pcb_angle_snap_mode() != 0;
+    d
+}
+
 fn draw(s: &mut State) -> Option<&mut Draw> {
     match &mut s.tools.active {
         Some(Active::Draw(d)) => Some(d),
@@ -177,13 +184,13 @@ pub fn start(s: &mut State, kind: Kind) {
     }
     if let Some(d) = draw(s) {
         if d.kind != kind {
-            *d = Draw::new(kind);
+            *d = fresh(kind);
         }
         return;
     }
     super::selection_tool(s);
     s.tools.select.cancel();
-    let mut d = Draw::new(kind);
+    let mut d = fresh(kind);
     if kind == Kind::Zone {
         d.net = super::zone_card::start_net(s);
     }
@@ -200,8 +207,18 @@ pub(super) fn layer(s: &State, d: &Draw) -> Option<(String, i32)> {
 fn constrained(d: &Draw, at: V2, mods: Mods) -> V2 {
     match d.points.first() {
         Some(&origin) if matches!(d.kind, Kind::Rectangle | Kind::Circle | Kind::TextBox) && mods.cmd => origin + get_vector_snapped45(at - origin, d.kind != Kind::Circle),
+        Some(&origin) if d.kind == Kind::Line && d.angle_snap && !mods.cmd => origin + get_vector_snapped45(at - origin, false),
+        Some(&origin) if d.kind == Kind::Arc && d.angle_snap && !mods.cmd => snapped_direction(origin, at),
         _ => at,
     }
+}
+
+fn snapped_direction(origin: V2, at: V2) -> V2 {
+    let vector = at - origin;
+    let length = f64::from(vector.euclidean_norm());
+    let angle = (degrees(vector) / 45.0).round() * 45.0;
+    let (sin, cos) = angle.to_radians().sin_cos();
+    origin + V2::new((length * cos).round() as i32, (length * sin).round() as i32)
 }
 
 fn bezier_geometry(points: &[V2], cursor: V2) -> Option<(V2, V2, V2, V2)> {
@@ -272,7 +289,8 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
         follow_arc(d);
     }
     if d.kind.dimension() {
-        draw_dimension::follow(d, at);
+        let constrain = d.angle_snap && !mods.cmd;
+        draw_dimension::follow(d, at, constrain);
     }
     true
 }
@@ -584,7 +602,8 @@ pub fn status(s: &State, d: &Draw) -> String {
     if matches!(d.kind, Kind::RuleArea | Kind::Text | Kind::Via | Kind::TextBox) {
         return format!("{name} · {next}");
     }
-    format!("{name} · {width} · {next}")
+    let snap = if d.angle_snap && matches!(d.kind, Kind::Line | Kind::Arc) { " · constrained to H, V, 45" } else { "" };
+    format!("{name} · {width}{snap} · {next}")
 }
 
 pub(super) fn halo_stroke(shape: Shape, points: Vec<[f32; 2]>, closed: bool, width: f32, ink: rune::Color, halo: rune::Color) -> Shape {
@@ -778,13 +797,13 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
             d.points = vec![at(-14.0, 2.0), at(10.0, -6.0)];
             d.height = 0;
             let cursor = at(6.0, 10.0);
-            draw_dimension::follow(&mut d, cursor);
+            draw_dimension::follow(&mut d, cursor, false);
             d.end = cursor;
         }
         (_, Kind::DimCenter | Kind::DimRadial) => {
             d.points = vec![at(-4.0, 0.0)];
             let cursor = at(9.0, -4.0);
-            draw_dimension::follow(&mut d, cursor);
+            draw_dimension::follow(&mut d, cursor, false);
         }
         (_, Kind::Bezier) if state == "control" => {
             d.points = vec![at(-14.0, 5.0)];
@@ -835,6 +854,22 @@ mod tests {
         assert_eq!(bezier_geometry(&points, V2::new(1200, 100)), Some((points[0], points[1], points[2], V2::new(800, -100))));
         let curve = bezier_polyline(points[0], points[1], V2::new(800, -100), points[2]);
         assert_eq!((curve.first(), curve.last()), (Some(&points[0]), Some(&points[2])));
+    }
+
+    #[test]
+    fn the_angle_snap_setting_limits_a_line_and_an_arc_and_ctrl_lifts_it() {
+        let mut line = Draw::new(Kind::Line);
+        line.points = vec![V2::new(0, 0)];
+        let at = V2::new(1000, 300);
+        assert_eq!(constrained(&line, at, Mods::default()), at, "direct by default");
+        line.angle_snap = true;
+        assert_eq!(constrained(&line, at, Mods::default()), V2::new(1000, 0));
+        assert_eq!(constrained(&line, at, Mods { cmd: true, ..Mods::default() }), at);
+        let mut arc = Draw::new(Kind::Arc);
+        arc.angle_snap = true;
+        arc.points = vec![V2::new(0, 0)];
+        let snapped = constrained(&arc, V2::new(1000, 900), Mods::default());
+        assert!((snapped.x - snapped.y).abs() <= 1, "{snapped:?} is on the 45 degree ray");
     }
 
     #[test]

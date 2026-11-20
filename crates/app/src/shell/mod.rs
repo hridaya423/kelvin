@@ -1070,6 +1070,7 @@ impl State {
             Action::DeleteItems => crate::dialogs::open(self, &crate::dialogs::pcb::DELETE_ITEMS),
             Action::SwapLayers => crate::dialogs::open(self, &crate::dialogs::pcb::SWAP_LAYERS),
             Action::EditTracksAndVias => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TRACKS_AND_VIAS),
+            Action::EditTeardrops => crate::dialogs::open(self, &crate::dialogs::pcb::TEARDROPS),
             Action::RemoveUnusedPads => crate::dialogs::open(self, &crate::dialogs::pcb::UNUSED_PADS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
@@ -1487,8 +1488,20 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("delete-items", |s| dialog_scene(s, Action::DeleteItems, &[], &["graphics", "layer_scope"])),
     ("swap-layers", |s| dialog_scene(s, Action::SwapLayers, &[("to_0", "bottom_layer"), ("to_31", "top_layer")], &[])),
     ("edit-tracks-vias", |s| dialog_scene(s, Action::EditTracksAndVias, &[("track_width", "0.3")], &[])),
+    ("teardrops", |s| dialog_scene(s, Action::EditTeardrops, &[], &[])),
+    ("teardrops-specified", |s| {
+        dialog_scene(s, Action::EditTeardrops, &[("length_percent", "80"), ("max_length", "2.5")], &[]);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("action", "specified");
+            form.choose("curved_edges", "yes");
+        }
+    }),
     ("zone-properties", |s| zone_scene(s, false)),
     ("zone-properties-hatched", |s| zone_scene(s, true)),
+    ("board-footprint-properties", |s| {
+        inspector::scene(s, "footprint", false);
+        s.item_action(model::ItemAction::FootprintProperties);
+    }),
     ("unused-pads", |s| dialog_scene(s, Action::RemoveUnusedPads, &[], &["selected_only"])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {
@@ -1579,9 +1592,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-textbox-idle", |s| tools::draw_scene(s, "textbox", "idle")),
     ("draw-textbox", |s| tools::draw_scene(s, "textbox", "started")),
     ("draw-point", |s| tools::draw_scene(s, "point", "started")),
+    ("draw-barcode-idle", |s| tools::draw_scene(s, "barcode", "idle")),
+    ("draw-characteristics", |s| tools::draw_scene(s, "characteristics", "started")),
+    ("draw-stackup", |s| tools::draw_scene(s, "stackup", "started")),
+    ("draw-characteristics-idle", |s| tools::draw_scene(s, "characteristics", "idle")),
+    ("draw-stackup-idle", |s| tools::draw_scene(s, "stackup", "idle")),
     ("draw-table", |s| tools::draw_scene(s, "table", "started")),
     ("draw-table-commit", |s| tools::draw_scene(s, "table", "commit")),
     ("draw-via", |s| tools::draw_scene(s, "via", "started")),
+    ("draw-via-nets", tools::via_nets_scene),
     ("draw-via-commit", |s| tools::draw_scene(s, "via", "commit")),
     ("draw-dim-aligned", |s| tools::draw_scene(s, "aligned", "started")),
     ("draw-dim-orthogonal", |s| tools::draw_scene(s, "orthogonal", "started")),

@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::history::format_commit_date;
 use super::history_config::{HistoryConfig, local_history_dir};
+use super::history_limit::remove_dir_retrying;
 use super::{Git, Repo, VcsError};
 
 pub(super) const AUTHOR_NAME: &str = "KiCad";
@@ -398,7 +399,9 @@ impl LocalHistory {
             let _ = std::fs::remove_dir_all(&temp);
             return Err("Overlay failed, rolled back from backup".to_string());
         }
-        let _ = std::fs::remove_dir_all(&temp);
+        if std::fs::remove_dir_all(&temp).is_err() {
+            remove_dir_retrying(&temp);
+        }
         let result_files = collect_project_files(&self.project);
         self.commit_snapshot_locked(&result_files, &format!("Restored from {hash}"));
         self.tag_save_at_head("project");

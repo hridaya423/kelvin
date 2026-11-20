@@ -40,6 +40,7 @@ pub use commit::{BoardChange, BoardChanges, GeneratorChangeSet, GeneratorChanges
 pub use preview::{Preview, PreviewItem, PreviewShape};
 pub use length::{length_board, length_calculation_item, tuning_board_items};
 pub use rule_resolver::PcbnewRuleResolver;
+pub(crate) use rules::needs_connectivity;
 pub use rules::{BoardRules, DummyKind, DummyUpdate, RuleItem, ToolItem};
 pub use sizes::{DiffPairSize, SizeChoice, ViaSize};
 

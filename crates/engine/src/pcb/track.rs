@@ -125,7 +125,7 @@ pub fn cmp_tracks(a: &&BoardTrack, b: &&BoardTrack) -> bool {
     a.uuid() < b.uuid()
 }
 
-fn layer_range(start: PcbLayerId, stop: PcbLayerId, copper_count: i32) -> Vec<PcbLayerId> {
+pub(crate) fn layer_range(start: PcbLayerId, stop: PcbLayerId, copper_count: i32) -> Vec<PcbLayerId> {
     let count = copper_count.max(2);
     let last_inner = F_CU.0 + 2 * (count - 2) + 2;
     let next = |layer: i32, reverse: bool| -> i32 {

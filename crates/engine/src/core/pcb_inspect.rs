@@ -163,7 +163,7 @@ fn vrml(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     job.vrml_model_dir = args.text("models_dir").to_string();
     job.vrml_relative_paths = args.bool("relative_paths");
     let mut reporter = Reporter::default();
-    let text = board_vrml_text(design.pcb(), board_path, engine.project.as_ref(), &job, &out_path, &mut reporter)
+    let text = board_vrml_text(design.pcb(), board_path, engine.project.as_ref(), &job, &out_path, false, &mut reporter)
         .map_err(|error| CommandError::Refused(error.message))?
         .ok_or_else(|| CommandError::Refused("the model directory could not be made".to_string()))?;
     let messages: Vec<String> = reporter.messages.iter().filter(|(severity, _)| *severity != Severity::Info).map(|(_, message)| message.clone()).collect();

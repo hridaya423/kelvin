@@ -37,11 +37,12 @@ pub struct Control {
     pub choices: &'static [&'static str],
     pub beside: Option<(usize, &'static str)>,
     pub picker: Picker,
+    pub source: Option<usize>,
 }
 
 impl Control {
     pub const fn new(def: ArgDef, label: &'static str, section: &'static str) -> Control {
-        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None }
+        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None }
     }
 
     pub const fn help(self, help: &'static str) -> Control {
@@ -54,6 +55,10 @@ impl Control {
 
     pub const fn picker(self, picker: Picker) -> Control {
         Control { picker, ..self }
+    }
+
+    pub const fn source(self, copper: usize) -> Control {
+        Control { source: Some(copper), ..self }
     }
 
     pub const fn beside(self, choice: usize, input: &'static str) -> Control {

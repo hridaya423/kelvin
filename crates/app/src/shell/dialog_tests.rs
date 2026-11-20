@@ -1087,3 +1087,14 @@ fn the_text_dialog_offers_the_layers_of_the_board_and_the_fonts_instead_of_free_
     assert_eq!(field("layer").pick_empty, "No change");
     assert!(field("font").picks.iter().any(|pick| pick.value == "KiCad Font"));
 }
+
+#[test]
+fn the_swap_layers_dialog_names_its_source_rows_with_the_layer_names_of_the_board() {
+    use super::palette::form::Form;
+    let Some(s) = board() else { return };
+    let mut form = Form::of_dialog(&s, &crate::dialogs::pcb::SWAP_LAYERS).expect("the form");
+    (crate::dialogs::pcb::SWAP_LAYERS.load)(&s, &mut form);
+    let source = |name: &str| form.fields.iter().find(|f| f.def.name == name).and_then(|f| f.source.as_ref()).map(|pick| (pick.label.clone(), pick.color.is_some()));
+    assert_eq!(source("to_0"), Some(("top_layer".to_owned(), true)));
+    assert_eq!(source("to_31"), Some(("bottom_layer".to_owned(), true)));
+}

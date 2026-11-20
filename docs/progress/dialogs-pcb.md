@@ -89,3 +89,7 @@ The user's task (the rule of 2026-11-19, step 2):
 - Engine: `board.remove_unused_pad_layers` ports `updatePadsAndVias`: through-hole pads and the vias that can have unused layers (a through via on a board of more than two copper layers; a blind or buried via that spans more than one layer step) take the mode Remove all unused, or Remove unused but keep start and end when preserve_external is set, or Keep all when restoring. A selection may hold vias, pads and footprints.
 - App: the dialog and the scene `unused-pads`. Menu: Edit > Remove Unused Pads.
 
+## Swap Layers source rows (2026-11-20)
+
+- The source rows show the board's layer name with its colour chip (`Control::source`, `Field.source`), as `DIALOG_SWAP_LAYERS` does with `GetLayerName`. Test: `the_swap_layers_dialog_names_its_source_rows_with_the_layer_names_of_the_board`. Judged `D:/kelvin/snaps/inspfit3/a-swap-layers.png`.
+

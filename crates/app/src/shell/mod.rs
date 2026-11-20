@@ -1245,15 +1245,32 @@ fn right(s: &State, room: f32) -> El {
         return column.w(crate::simulator::DOCK_W).child(dock);
     }
     column = column.w(inspector::WIDTH);
+    let room = room - toasts::LANE;
+    let checks_shown = matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol);
+    let mut compact_checks = false;
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
-            inspector::view(s, sel)
+            const GAP: f32 = 8.0;
+            let below = match (checks_shown, s.ui.checks_open) {
+                (false, _) => 0.0,
+                (true, false) => GAP + space::CONTROL,
+                (true, true) if room - inspector::natural_height(sel) - GAP >= checks::FULL_H => GAP + checks::FULL_H,
+                (true, true) => {
+                    compact_checks = true;
+                    GAP + checks::COMPACT_H
+                }
+            };
+            inspector::view(s, sel, inspector::rows_within(sel, room - below))
         } else {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
     }
-    if matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol) {
-        column = column.child(if s.ui.checks_open { checks::view(s) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
+    if checks_shown {
+        column = column.child(match (s.ui.checks_open, compact_checks) {
+            (false, _) => collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks),
+            (true, true) => checks::compact(s),
+            (true, false) => checks::view(s),
+        });
     }
     column
 }

@@ -6,6 +6,12 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 18:10, right column and Swap Layers rows
+
+- Merged `dev-next` (no conflict; `core/mod.rs` keeps `pcb_text` and the five global-edit modules). Gate on the merged head: comments 0 forbidden, app tests 194 passed, 0 failed.
+- Fault 1 fixed: the right column never cuts a card. Checks takes a compact form when the room is short, and the inspector list scrolls with a fade. Layout tests at 1440x900 and 960x640 fail on the old layout. Details: `docs/progress/ui-inspector.md`. Open: at 960 points wide the tool strip covers the inspector title.
+- Fault 2 fixed: Swap Layers source rows use the board's layer names with the colour chip.
+
 ### 2026-11-20 16:40, Remove Unused Pads
 
 - New: Remove Unused Pads (engine command and dialog). Judged `D:/kelvin/snaps/globaledit/up-unused-pads.png`. Details: `docs/progress/dialogs-pcb.md`, slice 7.

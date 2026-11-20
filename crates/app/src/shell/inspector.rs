@@ -249,14 +249,28 @@ fn title(s: &State, sel: &Selection, c: &Colors) -> El {
         )
 }
 
-pub fn view(s: &State, sel: &Selection) -> El {
+const TITLE_H: f32 = space::CONTROL + 8.0;
+const ACTIONS_H: f32 = 44.0;
+
+pub fn rows_within(sel: &Selection, height: f32) -> usize {
+    let chrome = TITLE_H + 4.0 + if sel.actions.is_empty() { 0.0 } else { ACTIONS_H };
+    let fits = ((height - chrome) / space::ROW_H).floor().max(1.0) as usize;
+    fits.min(VISIBLE_ROWS as usize)
+}
+
+pub fn natural_height(sel: &Selection) -> f32 {
+    TITLE_H + 4.0 + space::ROW_H * entries(sel).count().min(VISIBLE_ROWS as usize) as f32 + if sel.actions.is_empty() { 0.0 } else { ACTIONS_H }
+}
+
+pub fn view(s: &State, sel: &Selection, rows: usize) -> El {
     let c = &s.theme.c;
     let count = entries(sel).count();
-    let least = space::ROW_H * (count as f32).min(MIN_ROWS) + 4.0;
+    let most = space::ROW_H * rows as f32 + 4.0;
+    let least = (space::ROW_H * (count as f32).min(MIN_ROWS) + 4.0).min(most);
     let list = (count > 0).then(|| {
         let rows_el = col().key("inspector-rows").growth(GrowthSpec::default()).virtual_rows(count, space::ROW_H, entry_key, entry_row);
         let list = col().key("inspector-list").px(4.0).pb(4.0).child(rows_el);
-        list.shrink().min_h(least).max_h(space::ROW_H * VISIBLE_ROWS + 4.0).scroll(ScrollSpec { stick_bottom: false })
+        list.shrink().min_h(least).max_h(most).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0)
     });
     let actions = (!sel.actions.is_empty()).then(|| row().gap(6.0).px(8.0).py(8.0).children(sel.actions.iter().map(|&a| action_button(c, a, &sel.reference))));
     surface(c)

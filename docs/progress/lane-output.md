@@ -344,6 +344,9 @@ SES import: `specctra/import.rs` read against `specctra_import.cpp` line by line
 
 ## For the orchestrator
 
+- Build loop times (order of 2026-11-20 17:52; debug profile, seeded directory, my lane, drive C 62 GB free): (1) first `cargo te pcb::export::step` after the seed: 205 s (build 205 s, 0 tests matched: no unit test lives under that path); (2) `cargo xtask model3d-compare glb-fuse ecc83-pp_v2` after an xtask-only edit: 24 s (build and gate); (3) the same gate after an engine edit of two files (`model.rs`, `cuts.rs`): 126 s from edit to result, of which the gate run is about 2 s. The first gate build after the seed failed in 157 s because of the merge error below.
+- `dev-next` (`ca4b6b51`) does not build `xtask`: `xtask/src/main.rs` has two functions named `publish`, line 91 (`publish(temporary, final_path) -> io::Result<()>`, called as `crate::publish` by `legacy_lib.rs`, `netlist.rs`, `sch.rs`) and line 330 (`publish(report, to)`, from commit `31080de7`, called by `drc_rules.rs`, `erc.rs` and `main.rs`). Error `E0428`. I renamed the first to `publish_file` and its three callers on my branch (commit "xtask: the two publish functions ..."); the other lanes that touch these files will meet the same merge.
+
 - Render function for the picture check of a print page (asked 2026-11-20 14:32, item 7). The engine side gives `print::board::BoardPage` (`crates/engine/src/print/board.rs`). Needed from `kelvin-render`:
 
   `pub fn render_print_page(board: &Board, inputs: &Inputs, page: &BoardPage, pixels_per_inch: f64) -> Vec<u8>` in `crates/render/src/pcb/print.rs`; the result is a PNG of the paper.

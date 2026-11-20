@@ -44,9 +44,10 @@ Gate numbers of slice 2 were not recorded on the branch. The checks lane records
 - `SCH_LABEL_BASE.Shape`: setting the shape of one hierarchical label changes the same-text labels that have another shape (`qa/data/eeschema/netlists/video/graphic.kicad_sch` has `RD-` and `WR-` with two shapes). Known change.
 - `EDA_TEXT.Font`: counted with the render cache changes.
 
-## Blocked by another stream (7)
+## Blocked by another stream
 
-- `BOARD_ITEM.Position X/Y`, `BOARD_ITEM.Locked` for `PCB_GROUP`: group members are board items, which the group's setter cannot reach. Blocked by pcb-edit: `core/pcb_property.rs` owns the completions of partial setters. On `t3/pcb-edit-commands` (`6fab8af2`, not on `dev-next` at `ad61fa49`), `item.set` completes the group lock (`lock_item`, which locks the members too); the group position stays refused there (`completed` leaves out `PcbGroup`).
+- `BOARD_ITEM.Position X/Y` for `PCB_GROUP`: KiCad masks both for the group (`pcbnew/pcb_group.cpp:543`, `propMgr.Mask( TYPE_HASH( PCB_GROUP ), TYPE_HASH( BOARD_ITEM ), _HKI( "Position X" ) )`), so a group has no Position property and nothing is open. An earlier note here said that `item.set` must move the members; it must not (found 2026-11-20 while porting `PCB_GROUP::SetPosition`; the port was dropped). The accessor note names what is really incomplete: a footprint position moves its children, which `pcb_property::complete` does.
+- `BOARD_ITEM.Locked` for `PCB_GROUP`: `item.set` completes it (`lock_item`, which locks the members too).
 - `FOOTPRINT.Layer`, `FOOTPRINT.Orientation`: the children turn and flip with the footprint. Blocked by pcb-edit: `complete` in `core/pcb_property.rs` does it with `pcb_transform::set_footprint_orientation` and `flip_item`, and `t3/pcb-edit-commands` (`6fab8af2`) wires it into `item.set`. The registry setters stay partial, because the transforms are in the core.
 - `PCB_SHAPE` Number Box and Thermal Spoke Template: the pad that the footprint editor has entered. They are never available outside the footprint editor, so no engine caller reaches the setter. Not blocked by a stream: the engine has no footprint editor.
 

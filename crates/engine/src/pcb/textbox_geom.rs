@@ -3,10 +3,15 @@
 
 use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
 use crate::geom::shape::ErrorLoc;
+use crate::geom::shape_compound::ShapeCompound;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 
 use super::board::Board;
+use super::footprint::Footprint;
+use super::plot::brditems_textbox::textbox_text;
+use super::text_polygons::effective_shown_text_shape;
+use super::text_vars::textbox_shown_text;
 use super::shape::{EdaShape, ShapeType};
 use super::text::{HAlign, VAlign};
 use super::textbox::TextBox;
@@ -120,4 +125,19 @@ pub fn textbox_shape_to_polygon(textbox: &TextBox, buffer: &mut ShapePolySet, cl
             transform_oval_to_polygon(buffer, points[ii], points[(ii + 1) % points.len()], width, max_error, error_loc, 0);
         }
     }
+}
+
+pub fn textbox_effective_shape(board: &Board, footprint: Option<&Footprint>, textbox: &TextBox) -> ShapeCompound {
+    textbox_shown_effective_shape(board, textbox, &textbox_shown_text(board, footprint, textbox, 0))
+}
+
+pub fn textbox_shown_effective_shape(board: &Board, textbox: &TextBox, shown: &str) -> ShapeCompound {
+    let text = textbox_text(board, textbox);
+    let mut compound = effective_shown_text_shape(&text.base, shown, textbox.text.angle);
+    if textbox.shape.width() >= 0 {
+        for shape in textbox.shape.make_effective_shapes(false, false, board.design.max_error) {
+            compound.add_shape(shape);
+        }
+    }
+    compound
 }

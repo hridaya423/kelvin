@@ -1,3 +1,4 @@
+use crate::geom::V2;
 use std::collections::HashSet;
 
 use crate::kiid::Kiid;
@@ -29,6 +30,7 @@ pub struct Surroundings {
     view: Option<SymbolView>,
     net_style: Option<NetStyle>,
     component_class: Option<String>,
+    group_centre: Option<V2>,
 }
 
 impl Surroundings {
@@ -68,6 +70,11 @@ impl Surroundings {
         self
     }
 
+    pub fn with_group_centre(mut self, centre: Option<V2>) -> Surroundings {
+        self.group_centre = centre;
+        self
+    }
+
     pub fn with_component_class(mut self, name: Option<String>) -> Surroundings {
         self.component_class = name;
         self
@@ -99,6 +106,7 @@ impl Surroundings {
             owner,
             net_style: self.net_style,
             component_class: self.component_class.as_deref(),
+            group_centre: self.group_centre,
             has_lib_part: self.part.is_some(),
             parent_multi_unit: self.part.as_ref().is_some_and(|part| part.unit_count > 1),
             parent_multi_body_style: self.part.as_ref().is_some_and(|part| part.is_multi_body_style()),

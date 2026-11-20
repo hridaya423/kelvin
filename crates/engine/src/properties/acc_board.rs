@@ -234,8 +234,8 @@ pub(super) fn board_item(name: &str) -> Option<Accessor> {
     match name {
         "Parent" => read_only(|cx, _| Ok(Value::Str(cx.parent.to_string()))),
         "Position X" => partial(
-            |_, i| match i {
-                ItemRef::PcbGroup(_) => unported(GROUP_POSITION),
+            |cx, i| match i {
+                ItemRef::PcbGroup(_) => cx.group_centre.map(|p| Value::Int(p.x)).ok_or(()).or_else(|_| unported(GROUP_POSITION)),
                 _ => position(i).map(|p| Value::Int(p.x)).ok_or(()).or_else(|_| unported("a position for this item kind")),
             },
             |_, i, v| {
@@ -249,8 +249,8 @@ pub(super) fn board_item(name: &str) -> Option<Accessor> {
             GROUP_POSITION,
         ),
         "Position Y" => partial(
-            |_, i| match i {
-                ItemRef::PcbGroup(_) => unported(GROUP_POSITION),
+            |cx, i| match i {
+                ItemRef::PcbGroup(_) => cx.group_centre.map(|p| Value::Int(p.y)).ok_or(()).or_else(|_| unported(GROUP_POSITION)),
                 _ => position(i).map(|p| Value::Int(p.y)).ok_or(()).or_else(|_| unported("a position for this item kind")),
             },
             |_, i, v| {

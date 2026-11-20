@@ -221,6 +221,13 @@ pub fn start_sheet_draw(s: &mut State, kind: SheetDrawKind) {
     sheet_draw::start(s, kind);
 }
 
+pub fn start_drag(s: &mut State) {
+    if s.ui.view == View::Schematic {
+        start_move(s);
+        edit::keep_connections(s);
+    }
+}
+
 pub fn start_symbol_place(s: &mut State, lib_id: String, power: bool) {
     sheet_draw::start_placing(s, lib_id, power);
 }

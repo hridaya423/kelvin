@@ -61,8 +61,7 @@ fn find_or_fail(path: &Path) -> Result<SchFile, IoError> {
 }
 
 pub fn can_read_schematic_file(path: &Path) -> bool {
-    let lower = path.to_string_lossy().to_lowercase();
-    if !lower.ends_with(".json") && !lower.ends_with(".zip") {
+    if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json")) {
         return false;
     }
     matches!(read_sch_file(path), Ok(Some(_)))

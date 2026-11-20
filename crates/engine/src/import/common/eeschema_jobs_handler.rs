@@ -12,7 +12,7 @@ use crate::pcb::export::{Reporter, Severity};
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::{write_symbol_lib, SymbolLib, GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION};
 
-use super::super::{altium, cadstar, eagle, pads};
+use super::super::{altium, cadstar, eagle, easyeda, pads};
 use super::wx_log::WxLog;
 
 pub struct SymbolLibraryPlugin {
@@ -36,6 +36,11 @@ pub const SYMBOL_LIBRARY_PLUGINS: &[SymbolLibraryPlugin] = &[
         name: "Eagle",
         can_read_library: eagle::sch_io_eagle_library::can_read_library,
         enumerate_symbol_lib: |path, log| eagle::sch_io_eagle_library::enumerate_symbol_lib(path, log).map_err(|e| e.to_string()),
+    },
+    SymbolLibraryPlugin {
+        name: "EasyEDA / JLCEDA Std",
+        can_read_library: easyeda::sch::can_read_schematic_file,
+        enumerate_symbol_lib: |path, _log| easyeda::sch::enumerate_symbols(path).map_err(|e| e.0),
     },
     SymbolLibraryPlugin {
         name: pads::sch_io::FORMAT_NAME,

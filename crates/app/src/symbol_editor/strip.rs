@@ -50,5 +50,5 @@ pub fn strip(s: &State) -> Option<El> {
 }
 
 pub fn row_of(s: &State) -> Option<El> {
-    strip(s).map(|strip| row().key("sym-tools-row").pin(Some(0.0), Some(space::EDGE), Some(0.0), None).justify_center().child(strip))
+    strip(s).map(|strip| row().key("sym-tools-row").pin(Some(0.0), Some(space::TOOL_STRIP_TOP), Some(0.0), None).justify_center().child(strip))
 }

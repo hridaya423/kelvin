@@ -258,6 +258,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+For lane `board` (tool strip, 23:50): the strip of every editing view stands at one place: `space::TOOL_STRIP_TOP` (`theme/mod.rs`, 58 px from the top: under the top bar), centred, in a row that is pinned left, right and top (`symbol_editor/strip.rs` and `shell/sheet_strip.rs` are the two examples; both use `chrome::pill` and `chrome::icon_button`, 28 px buttons, a 1 px divider with 3 px margin between groups). Put the board's strip at `space::TOOL_STRIP_TOP` too, as `.pin(Some(0.0), Some(space::TOOL_STRIP_TOP), Some(0.0), None).justify_center()` in `shell/mod.rs`, next to the two `.children(... strip ...)` lines.
+
 For lane `views` (render, 21:45): `crates/render/src/sch/` got one small edit for the symbol editor's tools. `Prim` has a
 `part: u32` (`NO_PART` = none), `SchRenderSettings.tag_parts` (default false) makes `draw_symbol` tag each draw item and
 field, `SheetScene.parts` lists the handles per part, and `SymbolScene` carries `parts` and `backgrounds`. With

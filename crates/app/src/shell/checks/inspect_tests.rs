@@ -7,7 +7,7 @@ use super::super::super::{State, View};
 use super::super::Checker;
 use super::{Block, blocks, kind_of};
 
-const PIC: &str = "D:/kelvin/ref/kicad/demos/pic_programmer";
+const DEMOS: &str = "D:/kelvin/ref/kicad/demos";
 
 fn copy_dir(source: &Path, target: &Path) {
     fs::create_dir_all(target).unwrap();
@@ -21,12 +21,12 @@ fn copy_dir(source: &Path, target: &Path) {
     }
 }
 
-fn opened(name: &str) -> (State, PathBuf) {
+fn opened(name: &str, project: &str) -> (State, PathBuf) {
     let dir = std::env::temp_dir().join(format!("kelvin-checks-inspect-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    copy_dir(Path::new(PIC), &dir);
+    copy_dir(&Path::new(DEMOS).join(project), &dir);
     let mut s = State::blank();
-    s.install(open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    s.install(open::open(&dir.join(format!("{project}.kicad_pro")), s.look(), None).unwrap());
     (s, dir)
 }
 
@@ -70,7 +70,7 @@ fn each_checker_offers_the_inspection_that_kicad_names_for_its_violations() {
 
 #[test]
 fn clearance_and_constraints_need_the_right_number_of_selected_items_and_say_so() {
-    let (mut s, dir) = opened("selection");
+    let (mut s, dir) = opened("selection", "pic_programmer");
     s.set_view(View::Board);
     s.inspect_clearance();
     assert!(s.checks.inspection.is_none());
@@ -81,7 +81,7 @@ fn clearance_and_constraints_need_the_right_number_of_selected_items_and_say_so(
 
 #[test]
 fn a_clearance_violation_opens_its_resolution_report_and_closing_it_clears_it() {
-    let (mut s, dir) = opened("violation");
+    let (mut s, dir) = opened("violation", "microwave");
     s.set_view(View::Board);
     s.run(Action::RunDrc);
     s.wait_for_check();
@@ -91,7 +91,7 @@ fn a_clearance_violation_opens_its_resolution_report_and_closing_it_clears_it() 
         .iter()
         .map(|v| v.id)
         .find(|id| s.checks.subject(*id).and_then(|subject| kind_of(Checker::Design, subject.code)).is_some_and(|kind| kind.ends_with("Resolution")))
-        .expect("pic_programmer has a violation with a resolution report");
+        .expect("microwave has a violation with a resolution report");
     s.inspect_violation(id);
     let report = s.checks.inspection.as_ref().expect("the report opens");
     assert_eq!(report.marker, Some(id));

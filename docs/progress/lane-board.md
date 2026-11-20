@@ -63,6 +63,15 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 18:10, head `Drawing tools: Draw Leaders` plus the `dev-next` merge (`ok/board`):
+
+- Tests, release only: app 191 passed, 0 failed; engine library `core::` 301 passed, 0 failed; `cargo build --release -p kelvin-app` clean except the `probe_click` dead-code warning (simulator lane); `cargo xtask comments` 0 forbidden.
+- Draw Leaders: engine `board.add_dimension_leader` (test inside `dimension_commands_take_the_board_defaults`), `Engine::dimension_preview` takes it, draw tool `Kind::DimLeader`, action `DrawLeader`; the text comes from the command form after the second click. Ledger row `done`.
+- Fixed: a form that a tool fills (Draw Text, Draw Text Boxes, Draw Leaders) opened with "Fill ... to preview" and Apply off, because `form::check` did not run after the presets. Fixed: the new zones are selected after a zone cutout or a similar zone (`State::last_added`); `draw-zone-cutout-commit` now shows the zone's properties panel.
+- Registered scenes (rule 13 step d): `draw-leader` (preview), `draw-leader-idle` (base for the live scripts `draw_leader.json`, the form with "1 added · dimension", and `draw_leader_commit.json`, history row "Draw a leader"). Judged with `snap.sh` and `shot.sh` on pic_programmer and passing. `draw-zone-cutout-commit` re-judged.
+- Open in drawing tools: the table properties dialog, Add Board Characteristics and Stackup tables, the footprint editor's drawing, E during a draw, the zone and rule-area cards, the via size submenu, the via DRC check, the dimension and text box dialogs (the tools use the generic form). Open in the router: as in the 11:40 report.
+- Disk: drive C 45 GB free.
+
 Report, 2026-11-20 16:50, head after the `dev-next` merge (`94fffb51`, `05338dc3`) that follows `Docs: Draw Tables slice` (`ok/board`):
 
 - Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean except the dead-code warning for `probe_click` (simulator lane); app 191 passed, 0 failed; engine library filtered to `add_table` 1 passed; `cargo xtask comments` 0 forbidden.

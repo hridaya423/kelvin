@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::core::{ArgDef, ArgKind, DocId, Engine};
 use kelvin_engine::jobs::{ExportSchBom, Job, sch_bom};
 use kelvin_engine::pcb::export::Severity;
+use kelvin_engine::settings::bom_settings::BomFmtPreset;
+use kelvin_engine::settings::params::ParamValue;
 use serde_json::{Value, json};
 
 use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, always};
@@ -16,10 +18,10 @@ const ARGS: [ArgDef; 8] = [
     ArgDef::new("bom_format_preset_name", ArgKind::Text, "Sets the delimiters.").default("\"CSV\""),
     ArgDef::new("exclude_dnp", ArgKind::Bool, "").default("false"),
     ArgDef::new("variant_name", ArgKind::Text, "None chosen takes the current variant."),
-    ArgDef::new("field_delimiter", ArgKind::Text, "Separates the fields of a line. Empty keeps the format preset's."),
-    ArgDef::new("string_delimiter", ArgKind::Text, "Wraps each field; one inside a field is doubled. Empty keeps the format preset's."),
-    ArgDef::new("ref_delimiter", ArgKind::Text, "Separates the references of one group. Empty keeps the format preset's."),
-    ArgDef::new("ref_range_delimiter", ArgKind::Text, "A run of references becomes a range with this delimiter; empty lists them all."),
+    ArgDef::new("field_delimiter", ArgKind::Text, "Separates the fields of a line."),
+    ArgDef::new("string_delimiter", ArgKind::Text, "Wraps each field."),
+    ArgDef::new("ref_delimiter", ArgKind::Text, "Separates the references of one group."),
+    ArgDef::new("ref_range_delimiter", ArgKind::Text, "Joins the ends of a run of references."),
 ];
 
 const JOB: JobSpec = JobSpec {
@@ -67,13 +69,30 @@ fn presets(engine: &Engine, arg: &'static str, list: &str, built_in: &[&str], ch
             values.push(name.to_owned());
         }
     }
-    JobOption { arg, values, chosen: Some(chosen) }
+    JobOption { arg, values, chosen: Some(chosen), follows: Vec::new() }
+}
+
+fn delimiter_hints(engine: &Engine, option: &mut JobOption) {
+    let saved = engine.query("setup", &json!({ "page": "bom_presets" })).unwrap_or_default();
+    let built_in: Vec<Value> = BomFmtPreset::built_in_presets().iter().map(ParamValue::to_json).collect();
+    let preset_of = |name: &str| built_in.iter().chain(saved["bom_fmt_presets"].as_array().into_iter().flatten()).find(|preset| preset["name"] == name).cloned().unwrap_or_default();
+    let shown = |preset: &Value, key: &str| match preset[key].as_str().unwrap_or_default() {
+        "" => "none".to_owned(),
+        "\t" => "\\t".to_owned(),
+        text => text.to_owned(),
+    };
+    let presets: Vec<Value> = option.values.iter().map(|name| preset_of(name)).collect();
+    option.follows = ["field_delimiter", "string_delimiter", "ref_delimiter", "ref_range_delimiter"].into_iter().map(|arg| (arg, presets.iter().map(|preset| shown(preset, arg)).collect())).collect();
 }
 
 fn options(engine: &Engine) -> Vec<JobOption> {
     vec![
         presets(engine, "bom_preset_name", "bom_presets", &["Default Editing", "Grouped By Value", "Grouped By Value and Footprint", "Attributes"], 1),
-        presets(engine, "bom_format_preset_name", "bom_fmt_presets", &["CSV", "TSV", "Semicolons"], 0),
+        {
+            let mut formats = presets(engine, "bom_format_preset_name", "bom_fmt_presets", &["CSV", "TSV", "Semicolons"], 0);
+            delimiter_hints(engine, &mut formats);
+            formats
+        },
         super::plot::variants(engine, "variant_name"),
     ]
 }

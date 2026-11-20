@@ -677,6 +677,14 @@ fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
     s.engine_call(kelvin_engine::core::Call { command: "bom_presets.set".into(), args: json!({ "bom_presets": [kelvin_engine::settings::params::ParamValue::to_json(&saved)] }) });
     s.generate_bom();
     assert_eq!(s.palette.form.as_ref().expect("Tools > Generate BOM opens its form").name, "sch.bom");
+    let hint = |s: &State, name: &str| s.palette.form.as_ref().unwrap().fields.iter().find(|f| f.def.name == name).and_then(|f| f.hint.clone());
+    assert_eq!(
+        ["field_delimiter", "string_delimiter", "ref_delimiter", "ref_range_delimiter"].map(|name| hint(&s, name)),
+        [Some(",".to_owned()), Some("\"".to_owned()), Some(",".to_owned()), Some("none".to_owned())],
+        "an empty delimiter shows the value of the format preset that is chosen"
+    );
+    choose(&mut s, "bom_format_preset_name", "TSV");
+    assert_eq!((hint(&s, "field_delimiter").as_deref(), hint(&s, "string_delimiter").as_deref()), (Some("\\t"), Some("none")));
     choose(&mut s, "bom_preset_name", "Attributes only");
     assert_eq!(s.palette.form.as_ref().unwrap().values()["bom_preset_name"], "Attributes only", "the project's own preset is a choice");
     choose(&mut s, "bom_preset_name", "Grouped By Value");

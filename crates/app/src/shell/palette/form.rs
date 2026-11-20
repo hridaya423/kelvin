@@ -32,6 +32,8 @@ pub struct Field {
     pub error: Option<String>,
     pub label: &'static str,
     pub(super) choice_labels: &'static [&'static str],
+    pub(super) follows: Vec<(&'static str, Vec<String>)>,
+    pub hint: Option<String>,
 }
 
 pub enum Outcome {
@@ -76,6 +78,7 @@ pub struct JobOption {
     pub arg: &'static str,
     pub values: Vec<String>,
     pub chosen: Option<usize>,
+    pub follows: Vec<(&'static str, Vec<String>)>,
 }
 
 pub struct JobSpec {
@@ -115,7 +118,7 @@ pub struct ExportSpec {
 impl Field {
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[] };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -629,7 +632,7 @@ fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Co
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .placeholder(field.placeholder(units), c.ink_muted)
+        .placeholder(field.hint.clone().unwrap_or_else(|| field.placeholder(units)), c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(move |s: &mut State| match s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
             Some(Input::Text(edit)) => edit,

@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use rune::{El, GrowthSpec, ScrollSpec, col, el, row, spacer, text};
+use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, TextInput};
 
 use super::export::Tab;
@@ -10,7 +10,7 @@ use super::panel::{Kind, PresetList, SIDE_W, presets};
 use super::{FieldsTable, table};
 use crate::shell::State;
 use crate::shell::chrome::group_label;
-use crate::theme::{Colors, radius, space, text as ty};
+use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const ROW_H: f32 = 28.0;
 const LINE_H: f32 = 18.0;
@@ -110,13 +110,21 @@ pub fn body(t: &FieldsTable, c: &Colors) -> El {
 pub fn tabs(t: &FieldsTable, c: &Colors) -> El {
     let tab = |key: &'static str, label: &'static str, which: Tab| {
         let on = t.tab == which;
-        Button::new(label)
-            .variant(if on { ButtonVariant::Neutral } else { ButtonVariant::Ghost })
-            .control_size(ControlSize::Small)
+        row().key(key)
+            .h(ROW_H)
+            .px(12.0)
+            .items_center()
+            .radius(radius::ROW)
+            .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
+            .hover(c.hover)
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .role("tab")
+            .checked(on)
+            .label(label)
+            .motion(motion::FAST)
+            .child(text(label).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
             .on_press(move |s: &mut State| s.fields_table_tab(which))
-            .build(&t.kit)
-            .key(key)
     };
-    let _ = c;
     row().gap(4.0).child(tab("fields-tab-edit", "Edit", Tab::Edit)).child(tab("fields-tab-export", "Export", Tab::Export))
 }

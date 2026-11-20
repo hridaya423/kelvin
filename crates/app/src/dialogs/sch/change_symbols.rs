@@ -20,9 +20,9 @@ static UPDATE_CONTROLS: [Control; 19] = [
     Control::new(ArgDef::new("scope", ArgKind::Text, "").values(&["all", "selection", "reference", "value", "lib_id"]).default("\"all\""), "Update", "").choices(&[
         "Update all symbols in schematic",
         "Update selected symbol(s)",
-        "Update symbols matching reference designator:",
-        "Update symbols matching value:",
-        "Update symbols matching library identifier:",
+        "Update symbols matching reference designator",
+        "Update symbols matching value",
+        "Update symbols matching library identifier",
     ]),
     pattern("reference", "Reference designator"),
     pattern("value", "Value"),
@@ -47,9 +47,9 @@ static UPDATE_CONTROLS: [Control; 19] = [
 static CHANGE_CONTROLS: [Control; 20] = [
     Control::new(ArgDef::new("scope", ArgKind::Text, "").values(&["selection", "reference", "value", "lib_id"]).default("\"reference\""), "Change", "").choices(&[
         "Change selected symbol(s)",
-        "Change symbols matching reference designator:",
-        "Change symbols matching value:",
-        "Change symbols matching library identifier:",
+        "Change symbols matching reference designator",
+        "Change symbols matching value",
+        "Change symbols matching library identifier",
     ]),
     pattern("reference", "Reference designator"),
     pattern("value", "Value"),
@@ -75,7 +75,7 @@ static CHANGE_CONTROLS: [Control; 20] = [
 const OPTIONS: [&str; 9] = ["remove_extra", "reset_empty", "reset_text", "reset_visibility", "reset_effects", "reset_positions", "reset_attributes", "reset_alternate_pins", "reset_custom_power"];
 const FIELDS: [(&str, &str); 5] = [("field_reference", "Reference"), ("field_value", "Value"), ("field_footprint", "Footprint"), ("field_datasheet", "Datasheet"), ("field_description", "Description")];
 
-static BUTTONS: [Button; 2] = [Button { label: "Check All Update Options", press: check_all }, Button { label: "Uncheck All Update Options", press: uncheck_all }];
+static BUTTONS: [Button; 2] = [Button { label: "Check all", press: check_all }, Button { label: "Uncheck all", press: uncheck_all }];
 
 pub static UPDATE_SYMBOLS: Dialog = Dialog {
     report: "",

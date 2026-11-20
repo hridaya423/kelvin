@@ -6,6 +6,11 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 11:50, round 25 faults
+
+- A. Add Row and Add Existing (Manage Libraries) scroll the new row into view and put the caret in its Nickname cell (`library_tables/view.rs::show_selected`; Add Existing only when the library was added, not when the nickname exists already). Judged: `D:/kelvin/snaps/libtables3/lt-add-row.png` (real click, script `D:/kelvin/shell/scripts/library_add_row.json`: row 224 in the picture, caret in the cell). Test line: `library_tables_selected_key` names the new row.
+- B. Update and Change Symbols: the two buttons are "Check all" and "Uncheck all", and the footer count stays on one line; the mode names have no colon. Judged: `D:/kelvin/snaps/libtables3/fx-update-symbols-match.png`.
+
 ### 2026-11-20 11:20, layer context menu
 
 - New: right press in the Layers tab opens KiCad's layer menu (all copper, all but active, non copper, all, front assembly, front, inner, back, back assembly). Details: `docs/progress/ui-layers.md`, section "Layer context menu". Judged: `D:/kelvin/snaps/layermenu/lm-layer-menu.png`. Test: `the_layer_menu_shows_and_hides_the_layers_of_its_presets_as_kicad_does`. App tests 164 passed at the slice head.

@@ -848,6 +848,7 @@ fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table(
     assert!(first > 0, "the project of the demo has its own symbol library");
     s.library_tables_add();
     let added = first;
+    assert_eq!(s.library_tables_selected_key().map(|(row, _)| row), Some(format!("library-row-1-{added}")), "the new row is the row to scroll to and to type in");
     crate::library_tables::edit_of(&mut s, added, crate::library_tables::URI).clone_from(&rune::TextEdit::new("${KIPRJMOD}/extra.kicad_sym"));
     s.library_tables_ok();
     assert!(s.library_tables.is_some(), "a library without a nickname keeps the dialog open");

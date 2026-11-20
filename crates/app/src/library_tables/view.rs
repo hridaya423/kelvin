@@ -46,6 +46,18 @@ fn tool(p: &LibraryTables, key: &'static str, title: &'static str, enabled: bool
     Button::new(title).variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!enabled).on_press(press).build(&p.kit).key(key)
 }
 
+fn add_row(s: &mut State, tx: &mut Tx) {
+    s.library_tables_add();
+    show_selected(s, tx);
+}
+
+fn show_selected(s: &State, tx: &mut Tx) {
+    if let Some((row, cell)) = s.library_tables_selected_key() {
+        tx.scroll_into_view(row);
+        tx.focus_when_shown(cell, true);
+    }
+}
+
 fn toolbar(p: &LibraryTables, c: &Colors) -> El {
     let rows = p.side().map_or(0, |side| side.entries.len());
     let has_table = p.side().is_some();
@@ -61,7 +73,7 @@ fn toolbar(p: &LibraryTables, c: &Colors) -> El {
         .child(spacer())
         .child(TextInput::new(&p.filter).width(Some(220.0)).label("Filter libraries").placeholder("Filter libraries").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&p.kit).key("library-filter"))
         .child(Button::new("Add Existing").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!has_table).on_press_tx(add_existing).build(&p.kit).key("library-add-existing"))
-        .child(tool(p, "library-add", "Add Row", has_table, |s| s.library_tables_add()))
+        .child(Button::new("Add Row").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!has_table).on_press_tx(add_row).build(&p.kit).key("library-add"))
         .child(tool(p, "library-up", "Move Up", movable && p.selected != Some(0), |s| s.library_tables_move(true)))
         .child(tool(p, "library-down", "Move Down", movable && p.selected.is_some_and(|row| row + 1 < rows), |s| s.library_tables_move(false)))
         .child(tool(p, "library-remove", "Remove", row_ok, |s| s.library_tables_remove()))
@@ -77,9 +89,12 @@ fn add_existing(s: &mut State, tx: &mut Tx) {
     }
 }
 
-fn answer(s: &mut State, result: rune::FileDialogResult, _: &mut Tx) {
+fn answer(s: &mut State, result: rune::FileDialogResult, tx: &mut Tx) {
     if let Ok(Some(path)) = result {
         s.library_tables_add_existing(&path);
+        if s.library_tables.as_ref().is_some_and(|p| p.status.is_none()) {
+            show_selected(s, tx);
+        }
     }
 }
 

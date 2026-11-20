@@ -116,6 +116,15 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-21 01:00, round 42 ledger sweep and State boxing (scopes footprint-assignment, sim, symbol-editor, design-blocks), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev` 711bce76 (already contained). Gate on this head (b54db59e), debug profile, 65 GB free at the start, every cargo command with the full prefix: comments 0 forbidden, `cargo te`, `cargo ti` and `cargo to` 0 failed (2,121 tests passed over all packages), tag `ok/schematic` set on this head.
+1. `State.footprint_cache` is boxed (`Option<Box<(i64, FootprintList)>>`): the `shell::stack_tests` size test passes again.
+2. Ledger sweep. `docs/parity/14-unassigned.md` held 59 rows of `Actions` and `Dialogs and panels` as `not started` although the same row (the same text) stood as `done` or `partial` in another file. A script copied status and note from the other file: 26 rows `done`, 20 rows `partial` (design blocks of both editors, Find and Replace, Find Next, Find Previous, and others). The row `cvpcb.Control.ShowEquFileTable` is `partial` in `05-actions-apps.md` and in `14-unassigned.md` (the pane exists; the file chooser and the path-substitution table do not).
+3. Rows that stay `not started` because the work is not done: Edit with Symbol Editor, Tab and Shift+Tab focus change of the Assign Footprints window, the Footprint Assignment Conflicts dialog, the Pin Table dialog, the symbol editor preference panels, Rescue and Remap symbols, Compare Symbol with Library, Export View as PNG.
+4. No uncommitted files remain (the four files of round 42 were committed in d30d8b5e and 48ad13b2). No code or test of this lane starts `kicad-cli` (rule 22 holds): the symbol SVG export and the plot code are native engine code, and my shell calls used `C:/kelvin-build/kcli`.
+Next: the Assign Netclass dialog, Rescue and Remap symbols, plot export, Edit with Symbol Editor.
+
 ### 2026-11-21 00:30, netclass.assign command (scope sch-edit), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev` (already contained). Gate on this head, debug profile, `TMP` on drive C, builds started with at least 21 GB free (62 GB), every cargo command with the full prefix: comments 0 forbidden in 0 files, `cargo te` 1,701 passed 0 failed 3 ignored (the `kelvin-app` package: 224 passed), `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.
@@ -429,6 +438,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 ## For the orchestrator
 
 Open: none.
+
+00:40 (verdict of round 42 received): merged `dev` 711bce76 (contained); `State.footprint_cache` is boxed (stack test passes); the ledger share rose by the sweep in the report of 01:00 (59 stale rows of `14-unassigned.md` set from their duplicates, `ShowEquFileTable` set `partial`); no uncommitted files remain; no code or test of this lane starts `kicad-cli` (rule 22 and `KICAD_CACHE_HOME` hold).
 
 D:/kelvin/target free since 22:14 (order of 22:15). No process of this lane runs there: the process list shows none with that path in its command line. The command with no prefix was my own `cargo xtask comments 2>&1 | tail -1`, typed by hand after the app tests (the gate script `C:/kelvin-build/gate-schematic.sh` exports `CARGO_TARGET_DIR`, `TMP`, `TEMP` and `KICAD_CLI` before its four cargo lines and is not the cause; `.cargo/config.toml` sets `target-dir` to `D:/kelvin/target` as the default). Every cargo command of this lane carries the full prefix from now on, also `cargo xtask comments`.
 

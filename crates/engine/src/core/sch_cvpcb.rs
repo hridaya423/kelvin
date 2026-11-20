@@ -96,6 +96,23 @@ pub(super) const SYMBOL_CONVERT_LEGACY_FOOTPRINTS: CommandDef = CommandDef {
     run: symbol_convert_legacy_footprints,
 };
 
+pub(super) const FOOTPRINT_SET_EQUIVALENCE_FILES: CommandDef = CommandDef {
+    name: "footprint.set_equivalence_files",
+    title: "Set footprint equivalence files",
+    description: "Replaces the project's list of footprint association files (.equ), as the Footprint association files                   dialog of the footprint assignment tool does. footprint.auto_associate and                   symbol.auto_assign_footprints read the list.",
+    args: &[ArgDef::new("files", ArgKind::Texts, "The .equ file names in search order; empty clears the list.").required()],
+    kicad_actions: &[],
+    run: footprint_set_equivalence_files,
+};
+
+fn footprint_set_equivalence_files(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let files: Vec<Value> = args.texts("files").iter().map(|file| json!(file)).collect();
+    commit.edit_project(|file| {
+        file.set("cvpcb.equivalence_files", Value::Array(files));
+        Ok(())
+    })
+}
+
 pub(super) const FOOTPRINT_LEGACY: QueryDef = QueryDef {
     name: "footprint.legacy",
     title: "Legacy footprint assignments",
@@ -173,6 +190,19 @@ fn component_list(design: &Design, project: Option<&Project>) -> Result<Netlist,
 
 pub fn footprint_list(manager: &LibraryManager) -> FootprintList {
     footprint_list_counting(manager, &std::sync::atomic::AtomicUsize::new(0))
+}
+
+pub fn footprint_library_timestamp(path: &Path) -> i64 {
+    let is_footprint = |entry: &std::fs::DirEntry| entry.path().extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_mod")) && !entry.file_name().to_string_lossy().starts_with('.');
+    std::fs::read_dir(path).into_iter().flatten().flatten().filter(is_footprint).fold(0i64, |sum, entry| {
+        let modified = entry.metadata().and_then(|meta| meta.modified()).ok().and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map_or(1, |age| age.as_secs() as i64 + 1);
+        sum.wrapping_add(modified)
+    })
+}
+
+pub fn footprint_list_timestamp(manager: &LibraryManager) -> i64 {
+    let name_key = |name: &str| name.bytes().fold(0i64, |key, byte| key.wrapping_mul(31).wrapping_add(i64::from(byte)));
+    manager.rows(LibraryKind::Footprint).iter().filter(|row| !row.disabled).fold(0i64, |sum, row| sum.wrapping_add(footprint_library_timestamp(&row.path)).wrapping_add(name_key(&row.nickname)))
 }
 
 pub fn footprint_list_counting(manager: &LibraryManager, done: &std::sync::atomic::AtomicUsize) -> FootprintList {
@@ -547,5 +577,26 @@ mod tests {
     fn a_cmp_file_gives_one_footprint_for_each_reference() {
         let text = "Cmp-Mod V01 Created by CvPcb\n\nBeginCmp\nTimeStamp = /5A1B2C3D;\nReference = R1;\nValue = 10k;\nIdModule  = Resistor_SMD:R_0805_2012Metric;\nEndCmp\n\nBeginCmp\nReference = C1;\nIdModule  = ;\nEndCmp\n\nEndListe\n";
         assert_eq!(cmp_blocks(text), [("R1".to_string(), "Resistor_SMD:R_0805_2012Metric".to_string()), ("C1".to_string(), String::new())]);
+    }
+}
+
+#[cfg(test)]
+mod timestamp_tests {
+    use super::footprint_library_timestamp;
+
+    #[test]
+    fn a_library_timestamp_changes_with_the_footprint_files_and_not_with_other_files() {
+        let dir = std::env::temp_dir().join(format!("kelvin-fp-timestamp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(footprint_library_timestamp(&dir), 0);
+        std::fs::write(dir.join("A.kicad_mod"), "(footprint \"A\")").unwrap();
+        let one = footprint_library_timestamp(&dir);
+        assert!(one > 0);
+        std::fs::write(dir.join("notes.txt"), "x").unwrap();
+        assert_eq!(footprint_library_timestamp(&dir), one);
+        std::fs::write(dir.join("B.kicad_mod"), "(footprint \"B\")").unwrap();
+        assert_ne!(footprint_library_timestamp(&dir), one);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -218,6 +218,7 @@ pub struct State {
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
     pub simulator: Option<Box<crate::simulator::Simulator>>,
     pub assign: Option<Box<crate::footprint_assignment::Assign>>,
+    pub footprint_cache: Option<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
     pub preferences: Option<Box<crate::preferences::Preferences>>,
     pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,
@@ -365,6 +366,7 @@ impl State {
             fields_table: None,
             simulator: None,
             assign: None,
+            footprint_cache: None,
             board_statistics: None,
             preferences: None,
             library_tables: None,
@@ -1085,6 +1087,7 @@ impl State {
             Action::UpdateFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_FOOTPRINTS),
             Action::ChangeFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::CHANGE_FOOTPRINTS),
             Action::ZoneManager => crate::dialogs::open(self, &crate::dialogs::pcb::ZONE_MANAGER),
+            Action::GeneratorsManager => crate::dialogs::open(self, &crate::dialogs::pcb::GENERATORS),
             Action::CleanupGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_GRAPHICS),
             Action::CleanupTracks => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
@@ -1573,6 +1576,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             crate::dialogs::pcb::zone_manager::move_selected(s, crate::dialogs::pcb::zone_manager::Move::Up);
         }
     }),
+    ("generators", |s| fill_dialog(s, Action::GeneratorsManager, &[], &[])),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {
@@ -1984,6 +1988,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::V3dGrid5mm);
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("/grid");
+    }),
+    ("3d-raytraced", |s| turned_3d(s, &[Action::V3dToggleRaytracing])),
+    ("3d-raytraced-top", |s| {
+        s.run(Action::View3d);
+        s.run(Action::V3dToggleRaytracing);
     }),
     ("3d-ortho", |s| {
         s.run(Action::View3d);

@@ -31,6 +31,7 @@ pub enum Picker {
     Sheets(&'static str),
     Groups(&'static str),
     Footprints(&'static str),
+    Generators(&'static str),
 }
 
 #[derive(Clone, Copy)]

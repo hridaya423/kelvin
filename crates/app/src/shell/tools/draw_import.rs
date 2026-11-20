@@ -45,20 +45,35 @@ pub fn start(s: &mut State, args: Value) {
         begin(s, args);
         return;
     }
-    s.engine_call(Call { command: Kind::ImportGraphics.command().into(), args });
-    let added = std::mem::take(&mut s.last_added).into_iter().collect();
-    s.set_selection(added);
+    let Some(imported) = s.engine.as_ref().and_then(|engine| engine.import_graphics_preview(&args).ok()) else { return };
+    commit(s, args, &imported.items);
 }
 
 pub fn place(s: &mut State) {
     let Some(Active::Draw(d)) = &s.tools.active else { return };
-    let (Some((args, _)), end) = (d.import.as_ref(), d.end) else { return };
+    let (Some((args, imported)), end) = (d.import.as_ref(), d.end) else { return };
     let mut args = args.clone();
+    let imported = imported.items.clone();
     args["at"] = json!([end.x, end.y]);
     s.tools.active = None;
-    s.engine_call(Call { command: Kind::ImportGraphics.command().into(), args });
+    commit(s, args, &imported.items);
+}
+
+fn commit(s: &mut State, args: Value, items: &[Drawing]) {
+    let grouped = args["group"].as_bool().unwrap_or(false);
+    match s.engine_apply(Call { command: Kind::ImportGraphics.command().into(), args }) {
+        Ok(Some((description, _))) => s.toast(description, summary(items, grouped), true),
+        Ok(None) => {}
+        Err(error) => s.toast("Not done", error, false),
+    }
     let added = std::mem::take(&mut s.last_added).into_iter().collect();
     s.set_selection(added);
+}
+
+fn summary(items: &[Drawing], grouped: bool) -> String {
+    let noun = if items.iter().all(|item| matches!(item, Drawing::Shape(_))) { "shape" } else { "item" };
+    let plural = if items.len() == 1 { "" } else { "s" };
+    format!("{} {noun}{plural} imported{}.", items.len(), if grouped && items.len() > 1 { " as one group" } else { "" })
 }
 
 pub fn overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {

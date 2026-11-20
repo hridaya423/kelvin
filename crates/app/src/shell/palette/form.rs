@@ -429,6 +429,11 @@ impl Form {
                         footprints.sort_by(|left, right| left.reference().cmp(right.reference()));
                         field.picks = footprints.into_iter().map(|footprint| Pick { label: format!("{}  {}", footprint.reference(), footprint.value()), value: footprint.uuid.to_string(), color: None }).collect();
                     }
+                    Picker::Generators(none) => {
+                        field.pick_empty = none;
+                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
+                        field.picks = board.into_iter().flat_map(|board| board.generators.iter()).map(|generator| Pick { label: format!("{}  \u{b7}  {}", generator.name, generator.pattern.last_net_name), value: generator.uuid.to_string(), color: None }).collect();
+                    }
                     Picker::Font(none) => {
                         field.pick_empty = none;
                         field.picks = kelvin_engine::font::font_choices(false).into_iter().map(|value| Pick { label: value.clone(), value, color: None }).collect();

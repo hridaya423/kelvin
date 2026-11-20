@@ -8,6 +8,7 @@ use crate::sch::std_sort;
 use super::LibId;
 use super::pattern_match::{CombinedMatcher, SearchTerm, WildcardAnchored};
 
+#[derive(Clone)]
 pub struct FootprintInfo {
     pub nickname: String,
     pub name: String,
@@ -58,7 +59,7 @@ pub enum Guess {
     Multiple,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct FootprintList {
     items: Vec<FootprintInfo>,
     pub errors: Vec<String>,

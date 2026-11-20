@@ -77,6 +77,16 @@ fn text_variables_replace_the_map() {
 }
 
 #[test]
+fn footprint_equivalence_files_replace_the_project_list() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "equfiles") else { return };
+    apply(&mut engine, "footprint.set_equivalence_files", json!({ "files": ["a.equ", "${KIPRJMOD}/b.equ"] }));
+    assert_eq!(engine.project.as_ref().unwrap().file.equivalence_files(), ["a.equ", "${KIPRJMOD}/b.equ"]);
+    assert!(saved(&mut engine, &pro).contains("\"equivalence_files\""));
+    apply(&mut engine, "footprint.set_equivalence_files", json!({ "files": [] }));
+    assert!(engine.project.as_ref().unwrap().file.equivalence_files().is_empty());
+}
+
+#[test]
 fn predefined_sizes_sort_and_lead_with_the_net_class_entry() {
     let Some((mut engine, pro, before)) = open_copy("pic_programmer", "sizes") else { return };
     let page = engine.query("setup", &json!({ "page": "predefined_sizes" })).unwrap();

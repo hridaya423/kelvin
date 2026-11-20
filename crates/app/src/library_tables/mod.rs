@@ -176,7 +176,7 @@ impl State {
             kit: kit(&self.theme.c),
         };
         tables.substitutions = substitutions(self, &tables);
-        self.library_tables = Some(tables);
+        self.library_tables = Some(Box::new(tables));
         self.ui.palette_open = false;
     }
 

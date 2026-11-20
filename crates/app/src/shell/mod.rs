@@ -25,6 +25,8 @@ mod layers_panel;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
+mod stack_tests;
+#[cfg(test)]
 mod manager_tests;
 pub mod model;
 pub mod open;
@@ -184,7 +186,7 @@ pub struct State {
     pub agents: attach::Agents,
     pub checks: checks::Checks,
     pub tools: tools::Tools,
-    pub calculator: Option<crate::calculator::Calculator>,
+    pub calculator: Option<Box<crate::calculator::Calculator>>,
     connecting: Option<Receiver<Connected>>,
     pub waker: Option<Waker>,
     pending: Option<PathBuf>,
@@ -192,20 +194,20 @@ pub struct State {
     first_frame: bool,
     pub palette: palette::Session,
     pub appearance: layers_panel::Appearance,
-    pub setup: Option<crate::setup::Dialog>,
+    pub setup: Option<Box<crate::setup::Dialog>>,
     pub manager: crate::project_manager::Manager,
     pub gerbview: gerbview::Gerbview,
-    pub footprint_editor: footprint_editor::FootprintEditor,
+    pub footprint_editor: Box<footprint_editor::FootprintEditor>,
     pub symbol_editor: symbol_editor::SymbolEditor,
     pub chooser: Option<chooser::Chooser>,
     pub ds: Option<drawing_sheet_editor::Editor>,
-    pub viewer3d: viewer3d::Viewer3d,
-    pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
-    pub fields_table: Option<crate::fields_table::FieldsTable>,
-    pub board_statistics: Option<crate::board_statistics::BoardStatistics>,
-    pub preferences: Option<crate::preferences::Preferences>,
-    pub library_tables: Option<crate::library_tables::LibraryTables>,
-    pub configure_paths: Option<crate::configure_paths::ConfigurePaths>,
+    pub viewer3d: Box<viewer3d::Viewer3d>,
+    pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
+    pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
+    pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
+    pub preferences: Option<Box<crate::preferences::Preferences>>,
+    pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,
+    pub configure_paths: Option<Box<crate::configure_paths::ConfigurePaths>>,
     pub statistics_options: crate::board_statistics::Options,
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
@@ -237,7 +239,7 @@ pub fn init() -> State {
     let args = rune::tooling::Args::parse();
     let (calculator, path) = crate::calculator::from_args(rune::extra_args());
     let mut s = State::blank();
-    s.calculator = calculator;
+    s.calculator = calculator.map(Box::new);
     s.ui.eeschema = crate::dialogs::app_settings(new_eeschema_settings);
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
@@ -335,11 +337,11 @@ impl State {
             setup: None,
             manager: crate::project_manager::Manager::default(),
             gerbview: gerbview::Gerbview::default(),
-            footprint_editor: footprint_editor::FootprintEditor::default(),
+            footprint_editor: Box::default(),
             symbol_editor: symbol_editor::SymbolEditor::default(),
             chooser: None,
             ds: None,
-            viewer3d: viewer3d::Viewer3d::default(),
+            viewer3d: Box::default(),
             rule_editor: None,
             fields_table: None,
             board_statistics: None,
@@ -379,7 +381,7 @@ impl State {
         }
         self.doc = opened.doc;
         self.engine = Some(opened.engine);
-        self.viewer3d = viewer3d::Viewer3d::default();
+        self.viewer3d = Box::default();
         self.sheets = opened.sheets;
         if let Some(scene) = opened.sheet_scene {
             self.canvases[SHEET].scene = scene;
@@ -1004,7 +1006,7 @@ impl State {
             Action::DsInspector | Action::DsPreviewSettings | Action::DsNormalMode | Action::DsEditMode | Action::DsAppend => {}
             Action::ShowCalculator => {
                 self.ui.palette_open = false;
-                self.calculator = self.calculator.is_none().then(|| crate::calculator::Calculator::new(None, false));
+                self.calculator = self.calculator.is_none().then(|| Box::new(crate::calculator::Calculator::new(None, false)));
             }
             gerber => self.run_gerbview(gerber),
         }
@@ -1795,6 +1797,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
     ("preferences-invalid", crate::preferences::scenes::invalid),
+    ("preferences-search", crate::preferences::scenes::search),
     ("symbol-libraries", crate::library_tables::scenes::symbols),
     ("symbol-libraries-project", crate::library_tables::scenes::project),
     ("symbol-libraries-error", crate::library_tables::scenes::error),

@@ -87,7 +87,7 @@ impl State {
     pub fn open_configure_paths(&mut self) {
         let common = loaded(new_common_settings);
         let rows = rows_of(&common);
-        self.configure_paths = Some(ConfigurePaths { common, rows, selected: None, status: None, kit: kit(&self.theme.c) });
+        self.configure_paths = Some(Box::new(ConfigurePaths { common, rows, selected: None, status: None, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
     }
 

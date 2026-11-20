@@ -67,6 +67,18 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 22:55 (Table Properties dialog; `dev` `c133b566` merged), tagged `ok/board`:
+
+- Gates on the merged tree, debug, drive C 63 GB free: `cargo te` 1,717 passed, 0 failed, 3 ignored; `cargo ti` 12 + 12 + 6 + 3 + 8 + 13 + 4 + 8 + 6 + 14 + 13 + 1 passed, 0 failed; `cargo to` 223 + 18 + 1 + 1 + 44 + 6 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files. The first `cargo to` on the merge failed on `state_stays_small` (State 32,832 bytes, limit 32,768): the import and table drafts of the form are boxed now.
+- Table Properties (order 3 of 20:55), note in `docs/progress/draw-board.md`:
+  - Engine `board.edit_table` (`core/pcb_table_edit.rs`): cell texts in the order of the dialog (back layer: columns reversed), covered cells without text, layer, locked, border and header border with width and style, row and column lines with width and style, KiCad's width -1 rules. Tests `pcb_table_edit_tests` (4).
+  - Fix on the way (`pcb/text_cross_refs.rs`): `ConvertCrossReferencesToKIIDs` had a nesting rule that 10.0.8 does not have and lacked the escaped expressions; both conversions are now a faithful port. DRC and the text commands use it; the 1,717 engine tests pass with it.
+  - App: inspector button "Table properties..." for one selected table; the dialog has the cell grid at the proportions of the table, then Table (layer picker, locked), Border and Separators with KiCad's enabling rules. Scenes `table-properties`, `table-properties-empty`, judged by eye. Test `table_properties_edit_the_cell_texts_and_the_border`.
+  - Decision: a cell is one line; a line break is typed as backslash n and shown the same way (lossless). Open: no Syntax help window, no dialog for tables of the footprint editor.
+- Ledger: "Draw Tables" row updated (`02-actions-pcb.md`), still `partial` for the open points above. "Import Graphics..." stays `partial` until you pass the dialog.
+- The Image converter is not in my work; nothing to hand over.
+- Next: the app side of router and zones, then the Ctrl+E pad edit interface when the footprint editor has its pad tools.
+
 Report, 2026-11-20 22:10 (round 39 verdict answered, then DXF import), tagged `ok/board`:
 
 - Gates on the tree merged with `dev` (`bacd3cda`), debug, drive C 65 GB free: `cargo te` 1,708 passed, 0 failed, 3 ignored; `cargo ti` 12 + 12 + 6 + 3 + 8 + 13 + 4 + 8 + 6 + 14 + 13 + 1 passed, 0 failed; `cargo to` 215 + 18 + 1 + 1 + 44 + 6 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files.

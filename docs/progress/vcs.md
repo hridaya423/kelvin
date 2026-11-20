@@ -171,3 +171,25 @@ shell's with this lane's paths): `vcs-manager-files.png` (M on the board and on 
 schematic, A on `assembly.md`, the green check on `pic_programmer.kicad_sym`, all aligned in one column) and
 `vcs-manager-vcs-menu.png` (KiCad's labels, the separators of `onRight`, "Disable Git Integration" last). No fault against
 `docs/design-bar.md` found.
+
+## Round 4: sign-in fields and Git preferences (2026-11-20, task note before code)
+
+Rows: `11-dialogs.md` 217 (Git Authentication Required), 218 (Git Repository), 219 (Git repos panel); `14-unassigned.md` 411 to 413.
+
+Who and how often. An engineer who connects a project to a Git host for the first time (once per project), and the same engineer when a push says "authentication failed" (a few times a year, after a token expires). Preferences (Git tracking on or off, author, update interval) change once per machine.
+
+Shortest path. Click "Set remote" in the panel. Type or paste the address. The panel reads the connection type from the address (HTTPS, SSH or a path) and shows only the fields of that type: HTTPS asks for the user name and the password or token; SSH asks for the key file, filled with the first of `~/.ssh/id_rsa`, `id_dsa`, `id_ecdsa` that exists (as `DIALOG_GIT_REPOSITORY`), and for the key password only when the key is encrypted (`is_private_key_encrypted`); a path asks for nothing more. One button, "Set remote", does it. The password goes to the system credential store at once and is never shown again or written to a file. The Git preferences are one more section of the same panel, reached from a "Preferences" link in the header; the fields write at once (no OK button).
+
+Why not KiCad's dialog flow. KiCad asks for a password in a modal "Authentication Required" dialog when a push fails. Kelvin runs `git` without a prompt, so it cannot stop in the middle of a push. The fields sit where the address is, before the first push; a failed push names the cause and offers the one command that fixes it ("Set remote").
+
+States to design: no repository; no remote; HTTPS without a user name; a stored password exists (field shows "Saved in the system credential store", a Replace link); SSH key missing on disk; encrypted key without a password; busy; the credential store refuses (error under the field); Git tracking off (the section says so, with the one switch).
+
+### Round 4 result (2026-11-20)
+
+Done: the remote form holds the sign-in (connection type, HTTPS user name and password or token, SSH key file with Browse, key password for an encrypted key) and a Preferences section holds the Git preferences. Engine: `vcs.remote` takes `password`, `ssh_key`, `ssh_key_password` and refuses a bad sign-in before it changes the remote; `vcs.repository` reports `connection`, `remote_user`, `has_password`, `ssh_key`, `ssh_key_has_password`, `default_ssh_key`; new `vcs/preferences.rs` (the `m_Git` block of `kicad_common.json`, the `git.repositories` entry of a key, the default key search) and `vcs/ssh.rs` (`-i` and `SSH_ASKPASS`). App: the update interval drives a fetch (`vcs_tick`), and a project with Git tracking off or Git integration off shows a note with the one button that turns it on.
+
+Evidence. `cargo xtask vcs`: 21 cases, 21 passed, 0 failed. Engine `vcs::` and `core::vcs`: 84 passed, 2 ignored. App: 155 passed, 0 failed (3 new). `cargo xtask comments`: 0 forbidden. The `SSH_ASKPASS` mechanism: `ssh-keygen -y` on an encrypted key with the askpass script (`.cmd`) printed the public key with the Git for Windows build; the Windows OpenSSH build refused the scratch key for its file permissions, so only the first build is checked.
+
+Snapshots judged (`D:/kelvin/snaps/interchange-vcs4/`, script `snap.sh`; contact sheets `sheet.png`, `sheet2.png`, `sheet3.png`): faults found and corrected: sync line and links on one row wrapped badly (links moved to a row of their own); the switch and checkbox descriptions ran past the panel edge (description moved under the label, as plain text); a disabled "Set remote" gave no reason (the reason shows beside the button, except for "default remote" and the missing-key case that the field already names); the key placeholder was clipped; a local path scene was mislabelled SSH (KiCad reads an address that ends in `.git` as SSH; the Connection control overrides it). `design-slop` audit: no gradient, glow, glass, pill, icon card or emoji; one accent. Two echoes removed (the key password note shows only with the key password field; the author hint that restated the checkbox). Not fixed: a long address is clipped at the field edge (P3).
+
+Kept deviations and open parts: no modal "Authentication Required" dialog (Kelvin never prompts); no repository `name` field and no table of every repository (Kelvin keeps one default remote, `origin`, for the open project); the HTTPS and SSH logins were not tried against a live server.

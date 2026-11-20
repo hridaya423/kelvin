@@ -5,6 +5,7 @@ mod inspection;
 mod sch_inspection;
 pub mod commands;
 pub mod commit;
+pub mod typed_items;
 mod design_block;
 pub mod design;
 pub mod drawing_sheet;
@@ -48,9 +49,11 @@ mod pcb_global_edit;
 mod pcb_global_tracks;
 mod pcb_unused_pad_layers;
 mod pcb_swap_layers;
-mod pcb_text;
+pub(crate) mod pcb_text;
 mod pcb_track;
+mod pcb_point;
 mod pcb_zone_create;
+mod pcb_zone_derived;
 mod pcb_zone_manager;
 pub mod pcb_item;
 mod pcb_generators;
@@ -467,8 +470,12 @@ impl Engine {
     }
 
     pub fn apply(&mut self, tx: Transaction) -> Result<Applied, BatchError> {
+        self.apply_typed(tx, typed_items::Typed::default())
+    }
+
+    pub fn apply_typed(&mut self, tx: Transaction, typed: typed_items::Typed) -> Result<Applied, BatchError> {
         self.end_route();
-        let (pickers, output, files) = self.run(&tx.calls)?;
+        let (pickers, output, files) = self.run(&tx.calls, typed)?;
         let refuse = |error: String| {
             let command = tx.calls.last().map_or(String::new(), |call| call.command.clone());
             BatchError { index: tx.calls.len().saturating_sub(1), command, error: CommandError::Refused(error) }
@@ -498,14 +505,14 @@ impl Engine {
     }
 
     pub fn preview_batch_output(&mut self, calls: &[Call]) -> Result<(Diff, Vec<Value>), BatchError> {
-        let (pickers, output, _) = self.run(calls)?;
+        let (pickers, output, _) = self.run(calls, typed_items::Typed::default())?;
         let diff = self.diff(&pickers);
         self.put_back(pickers);
         Ok((diff, output))
     }
 
     pub fn preview_batch_with<R>(&mut self, calls: &[Call], look: impl FnOnce(&Design, &Diff) -> R) -> Result<(Diff, R), BatchError> {
-        let (pickers, ..) = self.run(calls)?;
+        let (pickers, ..) = self.run(calls, typed_items::Typed::default())?;
         let diff = self.diff(&pickers);
         let seen = look(&self.design, &diff);
         self.put_back(pickers);
@@ -577,6 +584,12 @@ impl Engine {
             self.drc_rules_modified = false;
             written.push(path);
         }
+        written.extend(self.save_project()?);
+        Ok(written)
+    }
+
+    pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
+        let mut written = None;
         if self.project_modified
             && let Some(project) = &mut self.project
         {
@@ -584,7 +597,7 @@ impl Engine {
                 project.file.set("schematic.variants", schematic.variants.descriptions_json());
             }
             write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
-            written.push(project.path.clone());
+            written = Some(project.path.clone());
         }
         self.project_modified = false;
         Ok(written)
@@ -602,7 +615,7 @@ impl Engine {
         let def = find_route_step(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
         let args = Args::parse(def.args, args)?;
         if self.route.tool.is_none() {
-            self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone())?);
+            self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone(), self.route.layer_pairs.clone())?);
         }
         let tool = self.route.tool.as_mut().expect("the tool was made above");
         let note = (def.run)(tool, self.design.pcb(), &args)?;
@@ -613,12 +626,37 @@ impl Engine {
         Ok(RouteStep {
             applied,
             routing: status.routing,
+            corner_mode: route_steps::corner_mode_name(status.corner_mode),
             nets,
             layer: self.design.pcb().layer_name(status.active_layer).to_string(),
             start: [status.start.x, status.start.y],
             end: [status.end.x, status.end.y],
             note,
         })
+    }
+
+    pub fn route_layer_pairs(&self) -> crate::project::layer_pairs::LayerPairSettings {
+        match (&self.route.tool, &self.route.layer_pairs) {
+            (Some(tool), _) => tool.layer_pairs(),
+            (None, Some(settings)) => settings.clone(),
+            (None, None) => crate::project::layer_pairs::LayerPairSettings::from_project(self.project.as_ref().map(|p| &p.file)),
+        }
+    }
+
+    pub fn route_sizes(&self) -> crate::router::pns_kicad_iface::SizeChoice {
+        match (&self.route.tool, &self.route.size_choice) {
+            (Some(tool), _) => tool.size_choice(),
+            (None, Some(choice)) => choice.clone(),
+            (None, None) => pcb_route::default_sizes(self.project.as_ref()),
+        }
+    }
+
+    pub fn via_size(&self) -> (i32, i32) {
+        pcb_via::current_via_size(self.project.as_ref())
+    }
+
+    pub fn dimension_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::dimension::Dimension, CommandError> {
+        pcb_dimension::dimension_preview(&self.design, self.project.as_ref(), command, args)
     }
 
     pub fn route_preview(&self) -> Option<crate::router::pns_kicad_iface::Preview> {
@@ -658,12 +696,15 @@ impl Engine {
         (def.run)(self, &Args::parse(def.args, args)?)
     }
 
-    fn run(&mut self, calls: &[Call]) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
-        let mut commit = Commit::new(&mut self.design, self.project.as_ref());
+    fn run(&mut self, calls: &[Call], typed: typed_items::Typed) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed);
         for (index, call) in calls.iter().enumerate() {
-            let result = match find_command(&call.command) {
-                Some(def) => Args::parse(def.args, &call.args).and_then(|args| (def.run)(&mut commit, &args)),
-                None => Err(CommandError::UnknownCommand(call.command.clone())),
+            let result = match typed_items::run(&mut commit, &call.command, &call.args) {
+                Some(result) => result,
+                None => match find_command(&call.command) {
+                    Some(def) => Args::parse(def.args, &call.args).and_then(|args| (def.run)(&mut commit, &args)),
+                    None => Err(CommandError::UnknownCommand(call.command.clone())),
+                },
             };
             if let Err(error) = result {
                 commit.revert();

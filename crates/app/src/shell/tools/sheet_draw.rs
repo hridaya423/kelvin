@@ -47,11 +47,18 @@ pub enum Kind {
     Sheet,
     SheetPin,
     BusEntry,
+    Bezier,
+    TextBox,
+    Table,
+    RuleArea,
+    Image,
+    ClassLabel,
 }
 
 pub struct Placing {
     pub lib_id: String,
     pub unit_of: Option<Kiid>,
+    pub block: bool,
     pub angle: i32,
     pub mirror: &'static str,
 }
@@ -76,6 +83,12 @@ impl Kind {
             Kind::Sheet => Action::DrawSheet,
             Kind::SheetPin => Action::PlaceSheetPin,
             Kind::BusEntry => Action::PlaceBusEntry,
+            Kind::Bezier => Action::DrawBezier,
+            Kind::TextBox => Action::DrawTextBox,
+            Kind::Table => Action::DrawTable,
+            Kind::RuleArea => Action::DrawRuleArea,
+            Kind::Image => Action::PlaceImage,
+            Kind::ClassLabel => Action::PlaceClassLabel,
         }
     }
 
@@ -91,7 +104,7 @@ impl Kind {
     fn grid(self) -> &'static str {
         match self {
             Kind::Wire | Kind::Bus | Kind::Junction => "wires",
-            Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc => "graphics",
+            Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::TextBox | Kind::Table | Kind::RuleArea | Kind::Image => "graphics",
             Kind::Text => "text",
             Kind::BusEntry => "wires",
             _ => "connectable",
@@ -100,8 +113,9 @@ impl Kind {
 
     fn corners(self) -> Option<usize> {
         match self {
-            Kind::Rectangle | Kind::Circle | Kind::Sheet => Some(2),
+            Kind::Rectangle | Kind::Circle | Kind::Sheet | Kind::TextBox | Kind::Table => Some(2),
             Kind::Arc => Some(3),
+            Kind::Bezier => Some(4),
             _ => None,
         }
     }
@@ -111,6 +125,7 @@ impl Kind {
             Kind::Label => Some("label"),
             Kind::GlobalLabel => Some("global_label"),
             Kind::HierLabel => Some("hierarchical_label"),
+            Kind::ClassLabel => Some("netclass_flag"),
             _ => None,
         }
     }
@@ -131,15 +146,23 @@ pub struct Draw {
     corners: Vec<V2>,
     entry: usize,
     unfold: Option<Unfold>,
+    block: Option<String>,
+    mode: i32,
+    posture: bool,
+    pins: Vec<(V2, bool)>,
+    grid: i32,
 }
+
+const LINE_MODE_FREE: i32 = 0;
+const LINE_MODE_45: i32 = 2;
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None }
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode: 1, posture: false, pins: Vec::new(), grid: 0 }
     }
 
-    pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None };
+    pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool, mode: i32) -> Draw {
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode, posture: false, pins: Vec::new(), grid: 0 };
         if kind.corners().is_some() {
             draw.corners = points.to_vec();
         } else if let Some(&first) = points.first() {
@@ -166,6 +189,9 @@ impl Draw {
             if placing.unit_of.is_some() {
                 return format!("click to place the next unit of {}", placing.lib_id);
             }
+            if placing.block {
+                return format!("click to place the design block {}", placing.lib_id);
+            }
             return format!("click to place {}; R turns it, X and Y mirror it", placing.lib_id);
         }
         if self.unfold.is_some() {
@@ -173,7 +199,7 @@ impl Draw {
         }
         let hint = match (self.kind, self.drawing()) {
             (Kind::Wire | Kind::Bus | Kind::Line, false) => "click where it starts",
-            (Kind::Wire | Kind::Bus | Kind::Line, true) => "click to bend; double-click, Enter or a pin ends it; / turns the corner",
+            (Kind::Wire | Kind::Bus | Kind::Line, true) => "click to bend; double-click, Enter or a pin ends it; / turns the corner; Shift+Space changes the line mode",
             (Kind::Junction, _) => "click to place a junction",
             (Kind::Text, _) => "click where the text goes",
             (Kind::SheetPin, _) => "click on the edge of a sheet",
@@ -184,6 +210,13 @@ impl Draw {
             (Kind::Circle, true) => "click a point on the circle",
             (Kind::Arc, false) => "click the start",
             (Kind::Arc, true) => "click the next point of the arc",
+            (Kind::Bezier, false) => "click the start of the curve",
+            (Kind::Bezier, true) => "click the two control points, then the end",
+            (Kind::TextBox | Kind::Table, false) => "click the first corner",
+            (Kind::TextBox | Kind::Table, true) => "click the opposite corner",
+            (Kind::RuleArea, false) => "click the first corner",
+            (Kind::RuleArea, true) => "click the next corner; double-click or Enter closes the area",
+            (Kind::Image, _) => "click where the centre of the image goes",
             (Kind::NoConnect, _) => "click a pin to place a no-connect flag",
             _ => "click where the label goes",
         };
@@ -196,18 +229,56 @@ impl Draw {
             return;
         }
         let (start, end) = self.segments[n - 2];
-        let (dx, dy) = (at.x - start.x, at.y - start.y);
-        let (prefer_horizontal, prefer_vertical) = (end.x != start.x, end.y != start.y);
-        let vertical = V2::new(start.x, at.y);
-        let horizontal = V2::new(at.x, start.y);
-        let corner = match (prefer_vertical, prefer_horizontal) {
-            (true, _) => vertical,
-            (false, true) => horizontal,
-            _ if dx.abs() < dy.abs() => vertical,
-            _ => horizontal,
+        if self.mode == LINE_MODE_FREE {
+            self.segments[n - 2].1 = at;
+            self.segments[n - 1] = (at, at);
+            return;
+        }
+        let forced_side = self.pins.iter().find(|(position, _)| *position == start).map(|&(_, left)| left);
+        let mut at = at;
+        let forty_five = self.mode == LINE_MODE_45;
+        let posture = self.posture;
+        let delta = at - start;
+        let (x_dir, y_dir) = (if delta.x > 0 { 1 } else { -1 }, if delta.y > 0 { 1 } else { -1 });
+        let (next_start, next_end) = self.segments[n - 1];
+        let (mut prefer_horizontal, mut prefer_vertical) = if forty_five && posture {
+            (next_end.x != next_start.x, next_end.y != next_start.y)
+        } else {
+            (end.x != start.x, end.y != start.y)
         };
-        self.segments[n - 2].1 = corner;
-        self.segments[n - 1] = (corner, at);
+        if let Some(left) = forced_side {
+            if at.x == start.x {
+                at.x += if left { -self.grid } else { self.grid };
+            }
+            (prefer_horizontal, prefer_vertical) = (true, false);
+        }
+        let break_vertical = || match (forty_five, posture) {
+            (true, false) => V2::new(start.x, at.y - y_dir * delta.x.abs()),
+            (true, true) => V2::new(at.x, start.y + y_dir * delta.x.abs()),
+            _ => V2::new(start.x, at.y),
+        };
+        let break_horizontal = || match (forty_five, posture) {
+            (true, false) => V2::new(at.x - x_dir * delta.y.abs(), start.y),
+            (true, true) => V2::new(start.x + x_dir * delta.y.abs(), at.y),
+            _ => V2::new(at.x, start.y),
+        };
+        let mut mid = V2::ZERO;
+        if prefer_vertical {
+            mid = break_vertical();
+        } else if prefer_horizontal {
+            mid = break_horizontal();
+        }
+        let from_mid = mid - start;
+        if forty_five && !posture && ((from_mid.x < 0) != (delta.x < 0) || (from_mid.y < 0) != (delta.y < 0)) {
+            (prefer_vertical, prefer_horizontal) = (false, false);
+        } else if forty_five && posture && (from_mid.x.abs() > delta.x.abs() || from_mid.y.abs() > delta.y.abs()) {
+            (prefer_vertical, prefer_horizontal) = (false, false);
+        }
+        if !prefer_horizontal && !prefer_vertical {
+            mid = if delta.x.abs() < delta.y.abs() { break_vertical() } else { break_horizontal() };
+        }
+        self.segments[n - 2].1 = mid;
+        self.segments[n - 1] = (mid, at);
     }
 
     fn track(&mut self, at: V2) {
@@ -230,6 +301,9 @@ impl Draw {
         if !null(self.segments[n - 1]) || !null(self.segments[n - 2]) {
             self.segments[n - 1].1 = at;
             self.segments.push((at, at));
+            if self.mode == LINE_MODE_45 {
+                self.segments.push((at, at));
+            }
         }
     }
 
@@ -249,6 +323,11 @@ impl Draw {
             return false;
         }
         self.segments.pop();
+        if self.mode == LINE_MODE_FREE {
+            self.segments.pop();
+            let end = self.segments[self.segments.len() - 1].1;
+            self.segments.push((end, end));
+        }
         let at = self.segments[self.segments.len() - 1].1;
         self.follow(at);
         true
@@ -257,6 +336,12 @@ impl Draw {
     fn switch_posture(&mut self) {
         let n = self.segments.len();
         if n < 2 {
+            return;
+        }
+        if self.mode == LINE_MODE_45 {
+            self.posture = !self.posture;
+            let at = self.segments[n - 1].1;
+            self.follow(at);
             return;
         }
         let (second, first) = (self.segments[n - 1], self.segments[n - 2]);
@@ -309,7 +394,50 @@ fn terminal(s: &State, layer: &str, at: V2) -> bool {
     engine.query("terminal.point", &json!({ "document": document, "at": nm(at), "layer": layer })).is_ok_and(|reply| reply["terminal"] == true)
 }
 
+pub fn refresh(s: &mut State) {
+    sync_line_mode(s);
+    if let Some(d) = draw(s)
+        && let Some((at, _)) = d.cursor
+    {
+        d.track(at);
+    }
+}
+
+fn sheet_pins(s: &State) -> Vec<(V2, bool)> {
+    use kelvin_engine::sch::screen::SchItem;
+    use kelvin_engine::sch::sheet::SheetSide;
+    let Some(design) = s.engine.as_ref().map(|engine| engine.design()) else { return Vec::new() };
+    let Some(doc) = sheet_of(s).0.and_then(|document| design.document(&document).ok()) else { return Vec::new() };
+    design
+        .screen(doc)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Sheet(sheet) => Some(sheet),
+            _ => None,
+        })
+        .flat_map(|sheet| sheet.pins.iter())
+        .filter(|pin| matches!(pin.side, SheetSide::Left | SheetSide::Right))
+        .map(|pin| (pin.text.pos, pin.side == SheetSide::Left))
+        .collect()
+}
+
+fn sync_line_mode(s: &mut State) {
+    let mode = s.ui.eeschema.drawing_line_mode;
+    let grid = (s.grid() / 100) as i32;
+    let kind = draw(s).map(|d| d.kind);
+    let pins = if kind.is_some_and(|kind| kind.chain().is_some()) && draw(s).is_some_and(|d| d.pins.is_empty() && d.segments.len() <= 2) { sheet_pins(s) } else { Vec::new() };
+    if let Some(d) = draw(s) {
+        d.mode = mode;
+        d.grid = grid;
+        if !pins.is_empty() {
+            d.pins = pins;
+        }
+    }
+}
+
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
+    sync_line_mode(s);
     let Some(kind) = draw(s).map(|d| d.kind) else { return false };
     let (at, anchored) = snap(s, kind, point, mods);
     let mut moved_to = false;
@@ -325,6 +453,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
 }
 
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
+    sync_line_mode(s);
     let Some(kind) = draw(s).map(|d| d.kind) else { return };
     let (at, anchored) = snap(s, kind, [d.x, d.y], tx.mods());
     if let Some(draw) = draw(s) {
@@ -333,6 +462,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     match d.phase {
         Phase::Down => press(s, kind, at, tx),
         Phase::Up if !d.cancelled() && kind.corners() == Some(2) && d.dx.hypot(d.dy) > 4.0 && draw(s).is_some_and(|t| t.corners.len() == 1) => press(s, kind, at, tx),
+        Phase::Up if !d.cancelled() && d.clicks >= 2 && kind == Kind::RuleArea => finish_polygon(s),
         Phase::Up if !d.cancelled() && d.clicks >= 2 && kind.chain().is_some() => {
             if let Some(draw) = draw(s) {
                 draw.follow(at);
@@ -344,6 +474,14 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
 }
 
 fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
+    if kind == Kind::RuleArea {
+        if let Some(d) = draw(s)
+            && d.corners.last() != Some(&at)
+        {
+            d.corners.push(at);
+        }
+        return;
+    }
     if let Some(count) = kind.corners() {
         let Some(d) = draw(s) else { return };
         if d.corners.last() != Some(&at) {
@@ -371,7 +509,7 @@ fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
 fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     let Some(document) = sheet_of(s).0 else { return };
     if let Some(call) = place_call(s, at) {
-        let once = draw(s).and_then(|d| d.placing.as_ref()).is_some_and(|p| p.unit_of.is_some());
+        let once = draw(s).and_then(|d| d.placing.as_ref()).is_some_and(|p| p.unit_of.is_some() || p.block);
         s.engine_call(call);
         if once {
             cancel(s);
@@ -388,7 +526,14 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         return;
     }
     if kind == Kind::SheetPin {
-        sheet_pin(s, at, tx);
+        sheet_pin(s, at);
+        return;
+    }
+    if kind == Kind::Image {
+        s.open_symbol_form("image.add", tx);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.preset_point("at", nm(at));
+        }
         return;
     }
     if kind == Kind::BusEntry {
@@ -418,11 +563,29 @@ fn finish_corners(s: &mut State, tx: &mut Tx) {
         if size.x == 0 || size.y == 0 {
             return;
         }
+        let block = draw(s).and_then(|d| d.block.take());
+        if let Some(block) = block {
+            s.tools.active = None;
+            s.engine_call(Call { command: "design_block.place_as_sheet".into(), args: json!({ "block": block, "document": document, "at": nm(lo), "size": nm(size) }) });
+            return;
+        }
         s.open_symbol_form("sheet.add", tx);
         if let Some(form) = s.palette.form.as_mut() {
             form.preset_point("at", nm(lo));
             form.preset_point("size", nm(size));
         }
+        return;
+    }
+    if kind == Kind::TextBox {
+        s.open_symbol_form("text_box.add", tx);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.preset_point("start", nm(corners[0]));
+            form.preset_point("end", nm(corners[1]));
+        }
+        return;
+    }
+    if kind == Kind::Table {
+        s.engine_call(Call { command: "table.add".into(), args: json!({ "document": document, "start": nm(corners[0]), "end": nm(corners[1]) }) });
         return;
     }
     commit_shape(s, kind, corners, &document);
@@ -432,13 +595,22 @@ fn commit_shape(s: &mut State, kind: Kind, corners: Vec<V2>, document: &str) {
     let name = match kind {
         Kind::Rectangle => "rectangle",
         Kind::Circle => "circle",
+        Kind::Bezier => "bezier",
         _ => "arc",
     };
     let points: Vec<[i64; 2]> = corners.into_iter().map(nm).collect();
     s.engine_call(Call { command: "shape.add".into(), args: json!({ "document": document, "kind": name, "points": points }) });
 }
 
-fn sheet_edge(s: &State, at: V2) -> Option<(Kiid, &'static str, i64)> {
+struct SheetHit {
+    id: Kiid,
+    name: String,
+    side: &'static str,
+    offset: i64,
+    at: V2,
+}
+
+fn sheet_edge(s: &State, at: V2) -> Option<SheetHit> {
     use kelvin_engine::sch::screen::SchItem;
     let design = s.engine.as_ref()?.design();
     let doc = design.document(&sheet_of(s).0?).ok()?;
@@ -447,36 +619,45 @@ fn sheet_edge(s: &State, at: V2) -> Option<(Kiid, &'static str, i64)> {
         let SchItem::Sheet(sheet) = item else { return None };
         let (x, y) = (i64::from(at.x - sheet.position.x), i64::from(at.y - sheet.position.y));
         let (w, h) = (i64::from(sheet.size.x), i64::from(sheet.size.y));
-        let along = |a: i64, b: i64| (0..=b).contains(&a).then_some(a);
-        let sides = [("left", x.abs(), along(y, h)), ("right", (x - w).abs(), along(y, h)), ("top", y.abs(), along(x, w)), ("bottom", (y - h).abs(), along(x, w))];
-        sides.into_iter().filter(|(_, gap, along)| *gap <= margin && along.is_some()).min_by_key(|(_, gap, _)| *gap).map(|(side, _, along)| (sheet.uuid, side, along.unwrap_or(0) * 100))
+        if x < -margin || y < -margin || x > w + margin || y > h + margin {
+            return None;
+        }
+        let (down, across) = (y.clamp(0, h), x.clamp(0, w));
+        let sides = [("left", x.abs(), down), ("right", (x - w).abs(), down), ("top", y.abs(), across), ("bottom", (y - h).abs(), across)];
+        let (side, _, along) = sides.into_iter().min_by_key(|(_, gap, _)| *gap)?;
+        let edge = match side {
+            "left" => V2::new(sheet.position.x, sheet.position.y + along as i32),
+            "right" => V2::new(sheet.position.x + sheet.size.x, sheet.position.y + along as i32),
+            "top" => V2::new(sheet.position.x + along as i32, sheet.position.y),
+            _ => V2::new(sheet.position.x + along as i32, sheet.position.y + sheet.size.y),
+        };
+        Some(SheetHit { id: sheet.uuid, name: sheet.name().to_owned(), side, offset: along * 100, at: edge })
     })
 }
 
-fn sheet_pin(s: &mut State, at: V2, tx: &mut Tx) {
-    let Some((sheet, side, offset)) = sheet_edge(s, at) else {
-        s.toast("No sheet here", "Click on the edge of a sheet to place its pin.", false);
+fn sheet_pin(s: &mut State, at: V2) {
+    let Some(hit) = sheet_edge(s, at) else {
+        s.toast("No sheet here", "Click over a sheet.", false);
         return;
     };
-    s.open_symbol_form("sheet_pin.add", tx);
-    if let Some(form) = s.palette.form.as_mut() {
-        form.preset_text("sheet", &sheet.to_string());
-        form.preset_choice("side", side);
-        form.preset_length("offset", offset);
-    }
+    super::super::sheet_pin::open(s, hit.id, hit.name, hit.side, hit.offset);
 }
 
 const ENTRIES: [&str; 4] = ["down_right", "up_right", "up_left", "down_left"];
 
 fn place_call(s: &mut State, at: V2) -> Option<Call> {
     let document = sheet_of(s).0?;
+    let annotate = s.ui.annotate_auto;
     let placing = draw(s)?.placing.as_ref()?;
+    if placing.block {
+        return Some(Call { command: "design_block.place".into(), args: json!({ "block": placing.lib_id, "document": document, "at": nm(at) }) });
+    }
     if let Some(id) = placing.unit_of {
         return Some(Call { command: "symbol.place_unit".into(), args: json!({ "id": id.to_string(), "at": nm(at) }) });
     }
     Some(Call {
         command: "symbol.place".into(),
-        args: json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "angle": placing.angle, "mirror": placing.mirror, "annotate": true }),
+        args: json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "angle": placing.angle, "mirror": placing.mirror, "annotate": annotate }),
     })
 }
 
@@ -539,16 +720,30 @@ pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
     s.tools.active = Some(Active::SheetDraw(tool));
 }
 
+pub fn start_block(s: &mut State, block: String, sheet: bool) {
+    if sheet {
+        start(s, Kind::Sheet);
+        if let Some(d) = draw(s) {
+            d.block = Some(block);
+        }
+        return;
+    }
+    if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
+        return;
+    }
+    start_with(s, Kind::Symbol, Placing { lib_id: block, unit_of: None, block: true, angle: 0, mirror: "none" });
+}
+
 pub fn start_next_unit(s: &mut State) {
     let Some((id, lib_id)) = selected_symbol(s) else { return };
-    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), block: false, angle: 0, mirror: "none" });
 }
 
 pub fn start_placing(s: &mut State, lib_id: String, power: bool) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, angle: 0, mirror: "none" });
+    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, block: false, angle: 0, mirror: "none" });
 }
 
 fn start_with(s: &mut State, kind: Kind, placing: Placing) {
@@ -628,12 +823,58 @@ pub fn scene_next_unit(s: &mut State) {
     put_cursor(s, V2::new(2_032_000, 1_016_000));
 }
 
-pub fn scene_sheet_pin(s: &mut State, tx: &mut Tx) {
+pub fn scene_drag(s: &mut State) {
+    use kelvin_engine::sch::screen::SchItem;
     s.set_view(View::Schematic);
     let Some(document) = sheet_of(s).0 else { return };
-    let at = V2::new(1_270_000, 1_016_000);
-    staged(s, "sheet.add", json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": nm(at), "size": nm(V2::new(1_016_000, 762_000)) }));
-    place(s, Kind::SheetPin, V2::new(at.x, at.y + 254_000), tx);
+    let symbol = {
+        let Some(engine) = s.engine.as_ref() else { return };
+        let design = engine.design();
+        let Ok(doc) = design.document(&document) else { return };
+        design.screen(doc).items.iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        })
+    };
+    let Some(symbol) = symbol else { return };
+    s.set_selection([symbol].into_iter().collect());
+    s.ui.pointer = Some([700.0, 450.0]);
+    s.run(Action::DragKeep);
+    super::edit::moved(s, [700.0, 450.0], rune::Mods::default());
+    super::edit::moved(s, [780.0, 500.0], rune::Mods::default());
+}
+
+pub fn scene_sheet_pin(s: &mut State, labelled: bool, typed: &str) {
+    use kelvin_engine::sch::screen::SchItem;
+    s.set_view(View::Schematic);
+    let Some(document) = sheet_of(s).0 else { return };
+    if !labelled {
+        let at = V2::new(1_270_000, 1_016_000);
+        staged(s, "sheet.add", json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": nm(at), "size": nm(V2::new(1_016_000, 762_000)) }));
+        let hit = sheet_edge(s, V2::new(at.x, at.y + 254_000));
+        if let Some(hit) = hit {
+            super::super::sheet_pin::open(s, hit.id, hit.name, hit.side, hit.offset);
+        }
+        if let Some(prompt) = s.sheet_pin.as_mut() {
+            prompt.filter = rune::TextEdit::new(typed);
+        }
+        return;
+    }
+    let found = {
+        let Some(engine) = s.engine.as_ref() else { return };
+        let design = engine.design();
+        let Ok(doc) = design.document(&document) else { return };
+        design.screen(doc).items.iter().find_map(|item| match item {
+            SchItem::Sheet(sheet) if !sheet.pins.is_empty() => Some((sheet.uuid, sheet.name().to_owned(), sheet.pins.iter().take(3).map(|pin| pin.uuid.to_string()).collect::<Vec<_>>())),
+            _ => None,
+        })
+    };
+    let Some((id, name, pins)) = found else { return };
+    staged(s, "item.delete", json!({ "ids": pins }));
+    super::super::sheet_pin::open(s, id, name, "left", 25_400_000);
+    if let Some(prompt) = s.sheet_pin.as_mut() {
+        prompt.filter = rune::TextEdit::new(typed);
+    }
 }
 
 pub fn put_cursor(s: &mut State, at: V2) {
@@ -646,6 +887,10 @@ pub fn put_cursor(s: &mut State, at: V2) {
 fn ghost(s: &mut State) {
     let Some(cursor) = draw(s).and_then(|d| d.cursor).map(|(at, _)| at) else { return };
     let Some(call) = place_call(s, cursor) else { return };
+    show_preview(s, call);
+}
+
+pub(super) fn show_preview(s: &mut State, call: Call) {
     let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
     let (Some(engine), Some(sheets)) = (s.engine.as_mut(), s.sheets.as_ref()) else { return };
     let built = engine.preview_batch_with(&[call], |design, diff| {
@@ -684,8 +929,23 @@ fn finish(s: &mut State) {
     s.engine_call(Call { command: command.into(), args: json!({ "document": document, "points": points }) });
 }
 
+fn finish_polygon(s: &mut State) {
+    let Some(d) = draw(s) else { return };
+    let corners = std::mem::take(&mut d.corners);
+    let Some(document) = sheet_of(s).0 else { return };
+    if corners.len() < 3 {
+        return;
+    }
+    let points: Vec<[i64; 2]> = corners.into_iter().map(nm).collect();
+    s.engine_call(Call { command: "rule_area.add".into(), args: json!({ "document": document, "points": points }) });
+}
+
 pub fn on_key(s: &mut State, key: &Key) -> bool {
     let Some(d) = draw(s) else { return false };
+    if d.kind == Kind::RuleArea && matches!(key, Key::Enter | Key::End) && d.drawing() {
+        finish_polygon(s);
+        return true;
+    }
     if !matches!(key, Key::Enter | Key::End) || !d.drawing() {
         return false;
     }
@@ -710,6 +970,7 @@ pub fn cancel(s: &mut State) {
 }
 
 pub fn action(s: &mut State, a: Action) -> bool {
+    sync_line_mode(s);
     let Some(d) = draw(s) else { return false };
     if d.kind == Kind::BusEntry {
         match a {
@@ -731,6 +992,19 @@ pub fn action(s: &mut State, a: Action) -> bool {
         }
         ghost(s);
         return true;
+    }
+    if d.kind == Kind::RuleArea && d.drawing() {
+        match a {
+            Action::SheetUndoSegment | Action::SheetDeleteLastPoint | Action::Delete | Action::Undo => {
+                d.corners.pop();
+                return true;
+            }
+            Action::SheetCloseOutline => {
+                finish_polygon(s);
+                return true;
+            }
+            _ => {}
+        }
     }
     match a {
         Action::SheetUndoSegment | Action::Delete if d.drawing() => {
@@ -776,12 +1050,37 @@ fn preview(s: &State, d: &Draw, cursor: V2) -> Shape {
             shape = shape.line([p[0] - half, p[1] - half], [p[0] + half, p[1] + half], width, LineCap::Round, color);
             shape = shape.line([p[0] - half, p[1] + half], [p[0] + half, p[1] - half], width, LineCap::Round, color);
         }
+        Kind::SheetPin => {
+            if let Some(hit) = sheet_edge(s, cursor) {
+                let q = screen(s, hit.at);
+                let arm = 6.0;
+                shape = shape.fill(vec![[q[0] - arm, q[1]], [q[0], q[1] - arm], [q[0] + arm, q[1]], [q[0], q[1] + arm]], color);
+            }
+        }
         Kind::BusEntry => {
             let (dx, dy) = [(1, 1), (1, -1), (-1, -1), (-1, 1)][d.entry];
             let end = screen(s, V2::new(cursor.x + dx * BUS_ENTRY, cursor.y + dy * BUS_ENTRY));
             shape = shape.line(p, end, width, LineCap::Round, color);
         }
-        Kind::Rectangle | Kind::Sheet => {
+        Kind::Bezier => {
+            let mut controls: Vec<V2> = d.corners.clone();
+            controls.push(cursor);
+            shape = shape.stroke_with(controls.iter().map(|&q| screen(s, q)).collect::<Vec<_>>(), false, 1.0, LineCap::Round, s.theme.c.ink_muted);
+            if let [a, b, c, e] = controls.as_slice() {
+                let at = |t: f64| {
+                    let u = 1.0 - t;
+                    let mix = |f: fn(&V2) -> i32| u.powi(3) * f64::from(f(a)) + 3.0 * u * u * t * f64::from(f(b)) + 3.0 * u * t * t * f64::from(f(c)) + t.powi(3) * f64::from(f(e));
+                    screen(s, V2::new(mix(|q| q.x).round() as i32, mix(|q| q.y).round() as i32))
+                };
+                shape = shape.stroke_with((0..=48).map(|k| at(f64::from(k) / 48.0)).collect::<Vec<_>>(), false, width, LineCap::Round, color);
+            }
+        }
+        Kind::RuleArea => {
+            let mut outline: Vec<V2> = d.corners.clone();
+            outline.push(cursor);
+            shape = shape.stroke_with(outline.iter().map(|&q| screen(s, q)).collect::<Vec<_>>(), outline.len() > 2, width, LineCap::Round, color);
+        }
+        Kind::Rectangle | Kind::Sheet | Kind::TextBox | Kind::Table => {
             if let [first] = d.corners.as_slice() {
                 let corners = [*first, V2::new(cursor.x, first.y), cursor, V2::new(first.x, cursor.y)];
                 shape = shape.stroke_with(corners.iter().map(|&q| screen(s, q)).collect::<Vec<_>>(), true, width, LineCap::Round, color);
@@ -947,7 +1246,8 @@ mod tests {
     }
 
     #[test]
-    fn a_click_near_a_sheet_edge_finds_its_side_and_offset_and_opens_the_pin_form() {
+    fn a_click_on_a_sheet_finds_its_edge_and_the_prompt_adds_a_pin_there() {
+        use kelvin_engine::sch::screen::SchItem;
         let Some(mut s) = schematic() else { return };
         let document = sheet_of(&s).0.unwrap();
         s.canvases[SHEET].points_per_nm = 0.01;
@@ -955,13 +1255,24 @@ mod tests {
             command: "sheet.add".into(),
             args: json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": nm(v(127_000, 127_000)), "size": nm(v(254_000, 254_000)) }),
         });
-        let (_, side, offset) = sheet_edge(&s, v(127_004, 190_000)).expect("the click is on the left edge");
-        assert_eq!((side, offset), ("left", 6_300_000));
-        assert_eq!(sheet_edge(&s, v(381_000, 200_000)).map(|(_, side, _)| side), Some("right"));
-        assert_eq!(sheet_edge(&s, v(200_000, 127_000)).map(|(_, side, offset)| (side, offset)), Some(("top", 7_300_000)));
-        assert!(sheet_edge(&s, v(250_000, 250_000)).is_none());
+        let hit = sheet_edge(&s, v(127_004, 190_000)).expect("the click is on the left edge");
+        assert_eq!((hit.side, hit.offset, hit.name.as_str()), ("left", 6_300_000, "Power"));
+        assert_eq!(sheet_edge(&s, v(381_000, 200_000)).map(|hit| hit.side), Some("right"));
+        assert_eq!(sheet_edge(&s, v(200_000, 127_000)).map(|hit| (hit.side, hit.offset)), Some(("top", 7_300_000)));
+        let inside = sheet_edge(&s, v(150_000, 250_000)).expect("a click inside the sheet finds the nearest edge");
+        assert_eq!((inside.side, inside.at), ("left", v(127_000, 250_000)));
+        assert!(sheet_edge(&s, v(500_000, 500_000)).is_none());
         place(&mut s, Kind::SheetPin, v(127_004, 190_000), &mut rune::Tx::default());
-        assert!(s.palette.form.is_some());
+        let prompt = s.sheet_pin.as_ref().expect("the click opens the pin prompt");
+        assert!(prompt.labels.is_empty());
+        s.sheet_pin.as_mut().unwrap().filter = rune::TextEdit::new("CLK");
+        crate::shell::sheet_pin::pick(&mut s, None);
+        assert!(s.sheet_pin.is_none());
+        let pin = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Sheet(sheet) if sheet.name() == "Power" => sheet.pins.first().map(|pin| (pin.text.text.clone(), pin.text.pos)),
+            _ => None,
+        });
+        assert_eq!(pin, Some(("CLK".to_owned(), v(127_000, 190_000))));
     }
 
     #[test]
@@ -1000,6 +1311,95 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_area_a_bezier_and_a_table_are_one_item_each_and_the_image_and_flag_tools_open_their_forms() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let document = sheet_of(&s).0.unwrap();
+        let kinds = |s: &State| {
+            let mut found = (0, 0, 0);
+            for item in items(s) {
+                match item {
+                    SchItem::RuleArea(_) => found.0 += 1,
+                    SchItem::Table(_) => found.1 += 1,
+                    SchItem::Shape(shape) if shape.kind == kelvin_engine::sch::shape::ShapeKind::Bezier => found.2 += 1,
+                    _ => {}
+                }
+            }
+            found
+        };
+        let before = kinds(&s);
+        s.run(Action::DrawRuleArea);
+        assert_eq!(draw(&mut s).map(|d| d.kind), Some(Kind::RuleArea));
+        draw(&mut s).unwrap().corners = vec![v(600_000, 600_000), v(800_000, 600_000), v(800_000, 800_000)];
+        finish_polygon(&mut s);
+        s.run(Action::DrawBezier);
+        commit_shape(&mut s, Kind::Bezier, vec![v(100_000, 900_000), v(150_000, 800_000), v(200_000, 1_000_000), v(250_000, 900_000)], &document);
+        s.run(Action::DrawTable);
+        draw(&mut s).unwrap().corners = vec![v(1_000_000, 100_000), v(1_300_000, 160_000)];
+        finish_corners(&mut s, &mut rune::Tx::default());
+        let after = kinds(&s);
+        assert_eq!((after.0 - before.0, after.1 - before.1, after.2 - before.2), (1, 1, 1));
+        for kind in [Kind::Image, Kind::TextBox, Kind::ClassLabel] {
+            s.palette.form = None;
+            s.run(kind.action());
+            if kind == Kind::TextBox {
+                draw(&mut s).unwrap().corners = vec![v(100_000, 100_000), v(200_000, 150_000)];
+                finish_corners(&mut s, &mut rune::Tx::default());
+            } else {
+                place(&mut s, kind, v(300_000, 300_000), &mut rune::Tx::default());
+            }
+            assert!(s.palette.form.is_some(), "{kind:?} opens its form");
+        }
+    }
+
+    #[test]
+    fn a_design_block_is_chosen_with_a_preview_placed_once_and_drawn_as_a_sheet() {
+        use kelvin_engine::sch::screen::SchItem;
+        let dir = std::env::temp_dir().join(format!("kelvin-sheet-draw-a_design_block_is_chosen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("p.kicad_pro"), "{}
+").unwrap();
+        std::fs::write(
+            dir.join("p.kicad_sch"),
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))
+",
+        )
+        .unwrap();
+        std::fs::write(dir.join("p.kicad_pcb"), kelvin_engine::pcb::write_board(&kelvin_engine::pcb::board::Board::default())).unwrap();
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        let document = sheet_of(&s).0.unwrap();
+        staged(&mut s, "symbol.place", json!({ "document": document, "lib_id": "Device:R", "at": nm(v(500_000, 500_000)), "annotate": true }));
+        staged(&mut s, "design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }));
+        let root = s.engine.as_ref().unwrap().design().schematic().hierarchy[0].path.as_string();
+        staged(&mut s, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": "Amp", "description": "An amplifier", "keywords": "gain" }));
+        let counts = |s: &State| {
+            let all = items(s);
+            let sheets = all.iter().filter(|item| matches!(item, SchItem::Sheet(_))).count();
+            (all.iter().filter(|item| matches!(item, SchItem::Symbol(_))).count(), sheets)
+        };
+        let before = counts(&s);
+        s.run(Action::PlaceDesignBlock);
+        let chooser = s.chooser.as_ref().expect("the block chooser opens");
+        assert_eq!(chooser.hits.iter().map(|hit| hit.name.as_str()).collect::<Vec<_>>(), ["Amp"]);
+        assert!(chooser.drawn, "the block has a preview");
+        crate::shell::chooser::pick(&mut s, None);
+        assert_eq!(place_call(&mut s, v(900_000, 900_000)).map(|call| call.command), Some("design_block.place".to_owned()));
+        place(&mut s, Kind::Symbol, v(900_000, 900_000), &mut rune::Tx::default());
+        assert!(s.tools.active.is_none());
+        assert_eq!(counts(&s).0, before.0 + 1);
+        s.run(Action::DrawSheetFromBlock);
+        crate::shell::chooser::pick(&mut s, None);
+        draw(&mut s).unwrap().corners = vec![v(1_500_000, 500_000), v(2_000_000, 900_000)];
+        finish_corners(&mut s, &mut rune::Tx::default());
+        assert_eq!(counts(&s).1, before.1 + 1);
+        assert!(s.tools.active.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn drag_moves_the_selected_symbol_with_its_wires_and_undo_puts_them_back() {
         use kelvin_engine::sch::screen::SchItem;
         let Some(mut s) = schematic() else { return };
@@ -1015,10 +1415,18 @@ mod tests {
         let (before, wires_before) = (symbol.position, wires(&s));
         s.set_selection([symbol.uuid].into_iter().collect());
         s.ui.pointer = Some([100.0, 100.0]);
+        let primitives = s.canvases[SHEET].scene.primitive_count();
         s.run(Action::DragKeep);
         assert!(matches!(&s.tools.active, Some(Active::Move(_))));
+        assert_eq!(crate::shell::tools::status(&s).as_deref(), Some("Drag"));
         crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
-        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [101.0, 100.0], rune::Mods::default());
+        assert_eq!(wires(&s), wires_before, "the preview does not change the design");
+        crate::shell::tools::edit::cancel(&mut s);
+        assert_eq!(s.canvases[SHEET].scene.primitive_count(), primitives, "cancel puts the scene back");
+        s.run(Action::DragKeep);
+        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [101.0, 100.0], rune::Mods::default());
         crate::shell::tools::edit::commit(&mut s);
         let moved = items(&s).into_iter().find_map(|item| match item {
             SchItem::Symbol(other) if other.uuid == symbol.uuid => Some(other.position),
@@ -1028,6 +1436,39 @@ mod tests {
         assert_ne!(wires(&s), wires_before);
         s.history_apply(false).unwrap();
         assert_eq!(wires(&s), wires_before);
+    }
+
+    #[test]
+    fn move_carries_the_selected_symbol_alone_and_undo_puts_it_back() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let wires = |s: &State| items(s).into_iter().filter_map(|item| match item {
+            SchItem::Line(line) => Some((line.start, line.end)),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let place = |s: &State, id| items(s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.position),
+            _ => None,
+        });
+        let Some(id) = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        }) else { return };
+        let (before, wires_before) = (place(&s, id), wires(&s));
+        s.set_selection([id].into_iter().collect());
+        s.ui.pointer = Some([100.0, 100.0]);
+        s.run(Action::Move);
+        assert!(matches!(&s.tools.active, Some(Active::Move(_))));
+        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::commit(&mut s);
+        let after = place(&s, id).unwrap();
+        let before_at = before.unwrap();
+        assert_ne!(after, before_at);
+        assert!((after.x - before_at.x) % 12_700 == 0 && (after.y - before_at.y) % 12_700 == 0, "the move is a whole number of grid steps");
+        assert_eq!(wires(&s), wires_before, "Move leaves the wires where they were");
+        s.history_apply(false).unwrap();
+        assert_eq!(place(&s, id), before);
     }
 
     #[test]
@@ -1061,6 +1502,92 @@ mod tests {
         assert_eq!(d.segments, vec![(v(0, 0), v(60, 0)), (v(60, 0), v(60, 90))]);
         d.follow(v(30, 0));
         assert_eq!(d.points(), vec![v(0, 0), v(30, 0)]);
+    }
+
+    #[test]
+    fn a_wire_from_a_sheet_pin_leaves_horizontally_and_steps_off_the_edge() {
+        let mut d = Draw::new(Kind::Wire);
+        d.pins = vec![(v(0, 0), false)];
+        d.grid = 10;
+        d.click(v(0, 0));
+        d.follow(v(0, 50));
+        assert_eq!(d.points(), vec![v(0, 0), v(10, 0), v(10, 50)]);
+        let mut left = Draw::new(Kind::Wire);
+        left.pins = vec![(v(0, 0), true)];
+        left.grid = 10;
+        left.click(v(0, 0));
+        left.follow(v(0, 50));
+        assert_eq!(left.points(), vec![v(0, 0), v(-10, 0), v(-10, 50)]);
+    }
+
+    #[test]
+    fn a_rule_area_drops_its_last_corner_and_closes_on_the_action() {
+        let Some(mut s) = schematic() else { return };
+        s.run(Action::DrawRuleArea);
+        for corner in [v(0, 0), v(100_000, 0), v(100_000, 100_000)] {
+            draw(&mut s).unwrap().corners.push(corner);
+        }
+        s.run(Action::SheetDeleteLastPoint);
+        assert_eq!(draw(&mut s).unwrap().corners.len(), 2);
+        draw(&mut s).unwrap().corners.push(v(100_000, 100_000));
+        draw(&mut s).unwrap().corners.push(v(0, 100_000));
+        let before = items(&s).len();
+        s.run(Action::SheetCloseOutline);
+        assert_eq!(items(&s).len(), before + 1);
+    }
+
+    #[test]
+    fn annotate_automatically_toggles_the_number_that_a_placed_symbol_gets() {
+        let Some(mut s) = schematic() else { return };
+        assert_eq!(s.checked(Action::AnnotateAuto), Some(true));
+        s.run(Action::AnnotateAuto);
+        assert_eq!(s.checked(Action::AnnotateAuto), Some(false));
+        s.run(Action::AnnotateAuto);
+        assert_eq!(s.checked(Action::AnnotateAuto), Some(true));
+    }
+
+    #[test]
+    fn free_mode_draws_one_diagonal_segment_per_click() {
+        let mut d = Draw::new(Kind::Wire);
+        d.mode = LINE_MODE_FREE;
+        d.click(v(0, 0));
+        d.follow(v(100, 40));
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 40)]);
+        d.click(v(100, 40));
+        d.follow(v(150, 90));
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 40), v(150, 90)]);
+        assert!(d.undo_last_segment());
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 40)]);
+    }
+
+    #[test]
+    fn forty_five_mode_bends_at_forty_five_degrees_and_places_both_segments_at_a_click() {
+        let mut d = Draw::new(Kind::Wire);
+        d.mode = LINE_MODE_45;
+        d.click(v(0, 0));
+        d.follow(v(100, 40));
+        assert_eq!(d.points(), vec![v(0, 0), v(60, 0), v(100, 40)]);
+        d.posture = true;
+        d.follow(v(100, 40));
+        assert_eq!(d.points(), vec![v(0, 0), v(40, 40), v(100, 40)]);
+        d.click(v(100, 40));
+        assert_eq!(d.segments.len(), 4);
+        d.follow(v(100, 90));
+        assert_eq!(d.points().first(), Some(&v(0, 0)));
+        assert_eq!(d.points().last(), Some(&v(100, 90)));
+    }
+
+    #[test]
+    fn the_line_mode_actions_set_the_setting_and_next_goes_round() {
+        let Some(mut s) = schematic() else { return };
+        s.run(Action::LineModeFree);
+        assert_eq!(s.ui.eeschema.drawing_line_mode, 0);
+        s.run(Action::LineModeNext);
+        assert_eq!(s.ui.eeschema.drawing_line_mode, 1);
+        s.run(Action::LineMode45);
+        assert_eq!(s.checked(Action::LineMode45), Some(true));
+        s.run(Action::LineModeNext);
+        assert_eq!(s.ui.eeschema.drawing_line_mode, 0);
     }
 
     #[test]

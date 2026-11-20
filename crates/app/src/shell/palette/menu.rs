@@ -9,7 +9,8 @@ use kelvin_engine::properties::units::message_text_from_value;
 use rune::{Color, Cursor, El, col, el, icon, row, spacer, text};
 
 use super::super::chrome::caps;
-use super::super::keymap::{Scope, command_scope};
+use super::super::keymap::{Action, Scope, command_scope};
+use super::super::tools;
 use super::super::model::Units;
 use super::super::{BOARD, SHEET, State, View, icons};
 use super::{Target, disabled, open_form};
@@ -28,6 +29,9 @@ enum Kind {
     Action(&'static str),
     Grid,
     Separator,
+    CancelTool,
+    CornerModes,
+    SizeCard,
 }
 
 #[derive(Clone, Copy)]
@@ -81,6 +85,80 @@ fn one(s: &State) -> bool {
 
 fn add(entries: &mut Vec<Entry>, kind: Kind, condition: Condition, order: i32) {
     add_entry(entries, Entry { kind, condition, order });
+}
+
+fn has_other_end(s: &State) -> bool {
+    tools::route_has_other_end(s)
+}
+
+fn not_routing(s: &State) -> bool {
+    !tools::routing_now(s)
+}
+
+fn draw_can_close(s: &State) -> bool {
+    tools::draw_tool(s).is_some_and(|d| d.can_close_outline())
+}
+
+fn draw_can_undo_point(s: &State) -> bool {
+    tools::draw_tool(s).is_some_and(|d| d.can_undo_point())
+}
+
+fn draw_arc(s: &State) -> bool {
+    tools::draw_tool(s).is_some_and(|d| d.is_arc())
+}
+
+fn draw_dimension(s: &State) -> bool {
+    tools::draw_tool(s).is_some_and(|d| d.is_dimension())
+}
+
+fn draw_menu() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    add(&mut e, CancelTool, always, 1);
+    add(&mut e, Separator, always, 1);
+    add(&mut e, Action("pcbnew.EditorControl.clearHighlight"), have_highlight, 2);
+    add(&mut e, Separator, have_highlight, 2);
+    add(&mut e, Action("pcbnew.InteractiveDrawing.closeOutline"), draw_can_close, 200);
+    add(&mut e, Action("pcbnew.InteractiveDrawing.deleteLastPoint"), draw_can_undo_point, 200);
+    add(&mut e, Action("pcbnew.InteractiveDrawing.arcPosture"), draw_arc, 200);
+    add(&mut e, Action("pcbnew.InteractiveDrawing.changeDimensionArrows"), draw_dimension, 200);
+    add(&mut e, Separator, always, 500);
+    add(&mut e, Grid, always, 1000);
+    e
+}
+
+fn router_menu() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    add(&mut e, CancelTool, always, -1);
+    add(&mut e, Separator, always, -1);
+    add(&mut e, Action("pcbnew.EditorControl.clearHighlight"), have_highlight, -1);
+    add(&mut e, Separator, have_highlight, -1);
+    for (name, condition) in [
+        ("pcbnew.InteractiveRouter.SingleTrack", not_routing as Condition),
+        ("common.Interactive.finish", always),
+        ("pcbnew.InteractiveRouter.UndoLastSegment", always),
+        ("pcbnew.InteractiveRouter.ContinueFromEnd", has_other_end),
+        ("pcbnew.InteractiveRouter.AttemptFinish", has_other_end),
+        ("pcbnew.InteractiveRouter.BreakTrack", not_routing),
+        ("pcbnew.InteractiveRouter.Drag45Degree", not_routing),
+        ("pcbnew.InteractiveRouter.DragFreeAngle", not_routing),
+        ("pcbnew.InteractiveRouter.PlaceVia", always),
+        ("pcbnew.InteractiveRouter.PlaceBlindVia", always),
+        ("pcbnew.InteractiveRouter.PlaceMicroVia", always),
+        ("pcbnew.InteractiveRouter.SelLayerAndPlaceVia", always),
+        ("pcbnew.InteractiveRouter.SelLayerAndPlaceBlindVia", always),
+        ("pcbnew.InteractiveRouter.SelLayerAndPlaceMicroVia", always),
+        ("pcbnew.InteractiveRouter.SwitchPosture", always),
+    ] {
+        add(&mut e, Action(name), condition, -1);
+    }
+    add(&mut e, CornerModes, always, -1);
+    add(&mut e, Separator, always, -1);
+    add(&mut e, SizeCard, always, -1);
+    add(&mut e, Separator, always, -1);
+    add(&mut e, Grid, always, -1);
+    e
 }
 
 fn board_menu() -> Vec<Entry> {
@@ -154,6 +232,7 @@ pub enum Pick {
     Grid(usize),
     Tree(crate::project_manager::files::TreePick),
     Check(crate::shell::checks::CheckPick),
+    CancelTool,
     Layer(crate::shell::layers_panel::layer_menu::LayerPick),
 }
 
@@ -202,6 +281,15 @@ fn grid_rows(s: &State) -> Vec<Row> {
         .collect()
 }
 
+fn action_item(s: &State, name: &str, checked: Option<bool>) -> Option<Row> {
+    let (target, action) = (target_of(s, name)?, find_action(name)?);
+    let keys = match target {
+        Target::Command(a) => s.keymap.caps(a),
+        _ => Vec::new(),
+    };
+    Some(Row::Item { label: action.get_menu_label().to_owned(), keys, disabled: disabled(s, &target), pick: Pick::Run(target), checked })
+}
+
 fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut count = 0;
@@ -211,13 +299,33 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
         }
         match entry.kind {
             Kind::Action(name) => {
-                let (Some(target), Some(action)) = (target_of(s, name), find_action(name)) else { continue };
-                let keys = match target {
-                    Target::Command(a) => s.keymap.caps(a),
-                    _ => Vec::new(),
-                };
-                let label = action.get_menu_label().to_owned();
-                rows.push(Row::Item { label, keys, disabled: disabled(s, &target), pick: Pick::Run(target), checked: None });
+                let Some(item) = action_item(s, name, None) else { continue };
+                rows.push(item);
+                count += 1;
+            }
+            Kind::CancelTool => {
+                rows.push(Row::Item { label: "Cancel".to_owned(), keys: s.keymap.caps(Action::ClearSelection), pick: Pick::CancelTool, disabled: None, checked: None });
+                count += 1;
+            }
+            Kind::CornerModes => {
+                let current = tools::route_corner_mode(s);
+                let mut sub: Vec<Row> = Vec::new();
+                sub.extend(action_item(s, "pcbnew.InteractiveRouter.SwitchRoundingToNext", None));
+                sub.push(Row::Separator);
+                for (name, mode) in [
+                    ("pcbnew.InteractiveRouter.SwitchRounding45", "mitered_45"),
+                    ("pcbnew.InteractiveRouter.SwitchRoundingArc45", "rounded_45"),
+                    ("pcbnew.InteractiveRouter.SwitchRounding90", "mitered_90"),
+                    ("pcbnew.InteractiveRouter.SwitchRoundingArc90", "rounded_90"),
+                ] {
+                    sub.extend(action_item(s, name, Some(current.as_deref() == Some(mode))));
+                }
+                rows.push(Row::Submenu { title: "Track Corner Mode", rows: sub });
+                count += 1;
+            }
+            Kind::SizeCard => {
+                let keys = s.keymap.caps(Action::RouteCustomSize);
+                rows.push(Row::Item { label: "Track and Via Sizes...".to_owned(), keys, pick: Pick::Run(Target::Command(Action::RouteCustomSize)), disabled: None, checked: None });
                 count += 1;
             }
             Kind::Grid => {
@@ -239,7 +347,13 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
 }
 
 pub fn rows(s: &State) -> Vec<Row> {
-    evaluate(s, &if s.ui.view == View::Schematic { schematic_menu() } else { board_menu() })
+    let entries = match s.ui.view {
+        View::Schematic => schematic_menu(),
+        View::Board if tools::routing_tool(s) => router_menu(),
+        View::Board if tools::drawing_tool(s) => draw_menu(),
+        _ => board_menu(),
+    };
+    evaluate(s, &entries)
 }
 
 pub fn open(s: &mut State, at: [f32; 2]) {
@@ -265,6 +379,7 @@ fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         }
         Pick::Tree(choice) => crate::project_manager::files::pick(s, choice),
         Pick::Check(choice) => crate::shell::checks::pick(s, choice, tx),
+        Pick::CancelTool => tools::cancel(s),
         Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice),
     }
 }

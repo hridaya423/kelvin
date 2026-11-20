@@ -30,6 +30,8 @@ mod layout_tests;
 mod stack_tests;
 #[cfg(test)]
 mod manager_tests;
+#[cfg(test)]
+mod simulator_tests;
 pub mod model;
 pub mod open;
 pub(crate) mod palette;
@@ -38,6 +40,7 @@ mod probe;
 mod props;
 mod chooser;
 mod board_strip;
+mod sheet_pin;
 mod sheet_strip;
 mod sheets;
 mod stage;
@@ -168,6 +171,7 @@ pub struct Ui {
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
     pub eeschema: EeschemaSettings,
+    pub annotate_auto: bool,
 }
 
 pub struct State {
@@ -203,10 +207,12 @@ pub struct State {
     pub footprint_editor: Box<footprint_editor::FootprintEditor>,
     pub symbol_editor: symbol_editor::SymbolEditor,
     pub chooser: Option<chooser::Chooser>,
+    pub sheet_pin: Option<sheet_pin::Prompt>,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: Box<viewer3d::Viewer3d>,
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
+    pub simulator: Option<Box<crate::simulator::Simulator>>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
     pub preferences: Option<Box<crate::preferences::Preferences>>,
     pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,
@@ -314,6 +320,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
                 eeschema: EeschemaSettings::default(),
+                annotate_auto: true,
             },
             doc: Document::default(),
             engine: None,
@@ -344,10 +351,12 @@ impl State {
             footprint_editor: Box::default(),
             symbol_editor: symbol_editor::SymbolEditor::default(),
             chooser: None,
+            sheet_pin: None,
             ds: None,
             viewer3d: Box::default(),
             rule_editor: None,
             fields_table: None,
+            simulator: None,
             board_statistics: None,
             preferences: None,
             library_tables: None,
@@ -594,6 +603,10 @@ impl State {
         }
     }
 
+    pub(crate) fn probing(&self) -> bool {
+        tools::probing(self)
+    }
+
     pub(crate) fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;
@@ -818,6 +831,14 @@ impl State {
             Action::PlaceText => tools::start_symbol_draw(self, tools::SymbolDrawKind::Text),
             Action::DragKeep => tools::start_drag(self),
             Action::UnfoldBus => chooser::open_unfold(self),
+            Action::PlaceDesignBlock => chooser::open_blocks(self, false),
+            Action::DrawSheetFromBlock => chooser::open_blocks(self, true),
+            Action::DrawBezier => tools::start_sheet_draw(self, tools::SheetDrawKind::Bezier),
+            Action::DrawTextBox => tools::start_sheet_draw(self, tools::SheetDrawKind::TextBox),
+            Action::DrawTable => tools::start_sheet_draw(self, tools::SheetDrawKind::Table),
+            Action::DrawRuleArea => tools::start_sheet_draw(self, tools::SheetDrawKind::RuleArea),
+            Action::PlaceImage => tools::start_sheet_draw(self, tools::SheetDrawKind::Image),
+            Action::PlaceClassLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::ClassLabel),
             Action::PlaceSheetPin => tools::start_sheet_draw(self, tools::SheetDrawKind::SheetPin),
             Action::PlaceNextUnit => tools::start_next_unit(self),
             Action::PlaceSymbol => chooser::open(self, false),
@@ -834,7 +855,18 @@ impl State {
             Action::PlaceGlobalLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::GlobalLabel),
             Action::PlaceHierLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::HierLabel),
             Action::SheetUndoSegment => self.run(Action::Delete),
-            Action::SheetPosture => {}
+            Action::SheetPosture | Action::SheetDeleteLastPoint | Action::SheetCloseOutline => {}
+            Action::AnnotateAuto => self.ui.annotate_auto = !self.ui.annotate_auto,
+            Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
+                let mode = match a {
+                    Action::LineModeFree => 0,
+                    Action::LineMode90 => 1,
+                    Action::LineMode45 => 2,
+                    _ => (self.ui.eeschema.drawing_line_mode + 1) % 3,
+                };
+                self.ui.eeschema.drawing_line_mode = mode;
+                tools::refresh_sheet_draw(self);
+            }
             Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if self.ui.view == View::Schematic => {
                 let ids: Vec<String> = self.shown_selection().iter().map(Kiid::to_string).collect();
                 if !ids.is_empty() {
@@ -915,7 +947,11 @@ impl State {
                     Action::LayerPrev => self.step_layer(-1),
                     Action::LayerTop => self.doc.active_layer = LayerId::F_CU,
                     Action::LayerBottom => self.doc.active_layer = LayerId::B_CU,
-                    _ => self.doc.active_layer = if self.doc.active_layer == LayerId::F_CU { LayerId::B_CU } else { LayerId::F_CU },
+                    _ => {
+                        let pair = self.engine.as_ref().map(|engine| engine.route_layer_pairs().current_layer_pair());
+                        let (top, bottom) = pair.map_or((LayerId::F_CU, LayerId::B_CU), |pair| (LayerId(pair.layer_a.0 as u8), LayerId(pair.layer_b.0 as u8)));
+                        self.doc.active_layer = if self.doc.active_layer == top { bottom } else { top };
+                    }
                 }
                 self.show_layers();
             }
@@ -974,6 +1010,8 @@ impl State {
             | Action::ManagerCalculator => crate::project_manager::run(self, a),
             Action::DrcRuleEditor => self.open_rule_editor(),
             Action::SymbolFieldsTable => self.open_fields_table(),
+            Action::ShowSimulator => self.open_simulator(),
+            Action::SimProbe => tools::start_probe(self),
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
@@ -1078,7 +1116,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1102,7 +1140,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     let checked = s.take_check(tx);
-    let versioned = s.vcs_take();
+    let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, tx);
     let built = s.take_3d_build(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
@@ -1203,6 +1241,9 @@ fn right(s: &State, room: f32) -> El {
     if s.ui.view == View::Board3d {
         return column;
     }
+    if let Some(dock) = crate::simulator::dock(s, room - toasts::LANE).filter(|_| s.ui.view == View::Schematic) {
+        return column.w(crate::simulator::DOCK_W).child(dock);
+    }
     column = column.w(inspector::WIDTH);
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
@@ -1245,7 +1286,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
     root.children(s.ui.panels.then(|| symbol_editor::tool_strip(s)).flatten())
-        .children(s.ui.panels.then(|| sheet_strip::row_of(s)).flatten())
+        .children(s.ui.panels.then(|| sheet_strip::row_of(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w))).flatten())
         .children(s.ui.panels.then(|| board_strip::row_of(s)).flatten())
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
@@ -1254,6 +1295,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
         .children(chooser::view(s, window_h))
+        .children(sheet_pin::view(s, window_h))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
@@ -1262,6 +1304,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(crate::project_manager::prompt(s))
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -1449,6 +1492,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-shove", |s| tools::route_scene(s, "shove")),
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
+    ("route-sizes", |s| tools::sizes_scene(s, "open")),
+    ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
+    ("route-via-layer", tools::via_scene),
+    ("route-pair", |s| tools::pair_scene(s, "open")),
+    ("route-pair-inner", |s| tools::pair_scene(s, "inner")),
     ("route-drag", |s| tools::route_scene(s, "drag")),
     ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
     ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),
@@ -1460,6 +1508,19 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-radius", |s| tools::draw_scene(s, "arc", "arc-radius")),
     ("draw-arc", |s| tools::draw_scene(s, "arc", "started")),
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
+    ("draw-textbox-idle", |s| tools::draw_scene(s, "textbox", "idle")),
+    ("draw-textbox", |s| tools::draw_scene(s, "textbox", "started")),
+    ("draw-point", |s| tools::draw_scene(s, "point", "started")),
+    ("draw-via", |s| tools::draw_scene(s, "via", "started")),
+    ("draw-via-commit", |s| tools::draw_scene(s, "via", "commit")),
+    ("draw-dim-aligned", |s| tools::draw_scene(s, "aligned", "started")),
+    ("draw-dim-orthogonal", |s| tools::draw_scene(s, "orthogonal", "started")),
+    ("draw-dim-center", |s| tools::draw_scene(s, "center", "started")),
+    ("draw-dim-radial", |s| tools::draw_scene(s, "radial", "started")),
+    ("draw-dim-aligned-commit", |s| tools::draw_scene(s, "aligned", "commit")),
+    ("draw-bezier-control", |s| tools::draw_scene(s, "bezier", "control")),
+    ("draw-bezier", |s| tools::draw_scene(s, "bezier", "started")),
+    ("draw-bezier-commit", |s| tools::draw_scene(s, "bezier", "commit")),
     ("draw-polygon", |s| tools::draw_scene(s, "polygon", "started")),
     ("draw-polygon-commit", |s| tools::draw_scene(s, "polygon", "commit")),
     ("draw-zone-idle", |s| tools::draw_scene(s, "zone", "idle")),
@@ -1522,6 +1583,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("hotkeys-capture", palette::hotkeys::scene_capture),
     ("hotkeys-changed", palette::hotkeys::scene_changed),
     ("context-menu", palette::scenes::context_menu),
+    ("route-menu", palette::scenes::route_menu),
+    ("route-menu-corners", palette::scenes::route_menu_corners),
     ("context-grid", palette::scenes::context_grid),
     ("palette-menus", palette::scenes::menus),
     ("palette-menus-search", palette::scenes::menus_search),
@@ -1636,6 +1699,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("sheet-plain", |s| s.set_view(View::Schematic)),
     ("sheet-chooser", |s| chooser::scene(s, "lm358", false)),
+    ("sheet-chooser-blocks", chooser::blocks_scene),
     ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
     ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
@@ -1644,11 +1708,23 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-rectangle", |s| sheet_tool(s, tools::SheetDrawKind::Rectangle, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-circle", |s| sheet_tool(s, tools::SheetDrawKind::Circle, &[(1_270_000, 1_016_000)], (1_524_000, 1_270_000), false)),
     ("sheet-tool-arc", |s| sheet_tool(s, tools::SheetDrawKind::Arc, &[(1_270_000, 1_016_000), (1_524_000, 889_000)], (1_778_000, 1_016_000), false)),
+    ("sheet-tool-bezier", |s| sheet_tool(s, tools::SheetDrawKind::Bezier, &[(1_270_000, 1_016_000), (1_524_000, 635_000), (1_778_000, 1_397_000)], (2_032_000, 1_016_000), false)),
+    ("sheet-tool-rule-area", |s| sheet_tool(s, tools::SheetDrawKind::RuleArea, &[(1_270_000, 1_016_000), (1_905_000, 1_016_000), (1_905_000, 1_397_000)], (1_270_000, 1_397_000), false)),
+    ("sheet-tool-table", |s| sheet_tool(s, tools::SheetDrawKind::Table, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
+    ("sheet-tool-text-box", |s| sheet_tool(s, tools::SheetDrawKind::TextBox, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-sheet", |s| sheet_tool(s, tools::SheetDrawKind::Sheet, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-bus-entry", |s| sheet_tool(s, tools::SheetDrawKind::BusEntry, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire-start", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), true)),
     ("sheet-tool-wire-bent", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000), (1_905_000, 1_397_000)], (2_286_000, 1_905_000), false)),
+    ("sheet-tool-wire-45", |s| {
+        s.ui.eeschema.drawing_line_mode = 2;
+        sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000)], (2_286_000, 1_524_000), true);
+    }),
+    ("sheet-tool-wire-free", |s| {
+        s.ui.eeschema.drawing_line_mode = 0;
+        sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000)], (2_286_000, 1_524_000), true);
+    }),
     ("sheet-tool-bus", |s| sheet_tool(s, tools::SheetDrawKind::Bus, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-junction", |s| sheet_tool(s, tools::SheetDrawKind::Junction, &[], (1_905_000, 1_397_000), true)),
     ("sheet-tool-no-connect", |s| sheet_tool(s, tools::SheetDrawKind::NoConnect, &[], (1_905_000, 1_397_000), true)),
@@ -1656,7 +1732,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-unfold-menu", |s| tools::unfold_scene(s, false)),
     ("sheet-tool-unfold", |s| tools::unfold_scene(s, true)),
     ("sheet-tool-next-unit", tools::next_unit_scene),
-    ("sheet-pin-form", |s| tools::sheet_pin_scene(s, &mut rune::Tx::default())),
+    ("sheet-tool-drag", tools::drag_scene),
+    ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
+    ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
+    ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
     ("sheet-group-selected", |s| groups::scene(s, false, false)),
     ("sheet-group-entered", |s| groups::scene(s, false, true)),
     ("sheet-group-inner", |s| groups::scene(s, true, false)),
@@ -1860,6 +1939,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("configure-paths-error", crate::configure_paths::scenes::error),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),
+    ("simulator", crate::simulator::scenes::open),
+    ("simulator-run", crate::simulator::scenes::run),
+    ("simulator-dock", crate::simulator::scenes::dock),
+    ("simulator-probe", crate::simulator::scenes::probe),
+    ("simulator-tran", crate::simulator::scenes::tran),
+    ("simulator-ac", crate::simulator::scenes::ac),
+    ("simulator-failed", crate::simulator::scenes::failed),
+    ("simulator-dark", crate::simulator::scenes::dark),
+    ("simulator-missing", crate::simulator::scenes::missing),
+    ("simulator-focus", crate::simulator::scenes::focus),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),
@@ -1912,6 +2001,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("vcs-amend", crate::vcs::scenes::amend),
     ("vcs-branches", crate::vcs::scenes::branches),
     ("vcs-remote", crate::vcs::scenes::remote),
+    ("vcs-remote-https", crate::vcs::scenes::remote_https),
+    ("vcs-remote-https-user-missing", crate::vcs::scenes::remote_https_user_missing),
+    ("vcs-remote-ssh", crate::vcs::scenes::remote_ssh),
+    ("vcs-remote-ssh-missing-key", crate::vcs::scenes::remote_ssh_missing_key),
+    ("vcs-remote-ssh-encrypted", crate::vcs::scenes::remote_ssh_encrypted_key),
+    ("vcs-remote-local", crate::vcs::scenes::remote_local),
+    ("vcs-prefs", crate::vcs::scenes::preferences),
+    ("vcs-prefs-own-author", crate::vcs::scenes::preferences_own_author),
+    ("vcs-prefs-bad-interval", crate::vcs::scenes::preferences_bad_interval),
+    ("vcs-tracking-off", crate::vcs::scenes::tracking_off),
+    ("vcs-integration-off", crate::vcs::scenes::integration_off),
     ("vcs-none", crate::vcs::scenes::none),
     ("vcs-error", crate::vcs::scenes::error),
     ("vcs-dirty", crate::vcs::scenes::dirty),

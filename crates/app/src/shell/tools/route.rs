@@ -3,6 +3,7 @@
 // over the routing steps of the engine, and of pcbnew/router/router_preview_item.cpp (the preview of the head, its
 // clearance and its vias).
 
+use kelvin_engine::core::CommandError;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::track::BoardTrack;
@@ -62,6 +63,7 @@ pub struct Route {
     highlighting: bool,
     start_with_via: bool,
     preview: Preview,
+    corner_mode: String,
 }
 
 impl Route {
@@ -285,6 +287,27 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::RouteAttemptFinish => ("route.attempt_finish", json!({})),
         Action::RouteContinueFromEnd => ("route.continue_from_end", json!({})),
         Action::RouteFinish => ("route.finish", json!({})),
+        Action::RouteCustomSize => {
+            super::size_card::open(s);
+            return true;
+        }
+        Action::RouteSelectLayerVia | Action::RouteSelectLayerBlindVia | Action::RouteSelectLayerMicroVia => {
+            super::via_card::open(s, match a {
+                Action::RouteSelectLayerVia => "through",
+                Action::RouteSelectLayerBlindVia => "blind",
+                _ => "micro",
+            });
+            return true;
+        }
+        Action::RouteLayerPair => {
+            super::pair_card::open(s);
+            s.tools.sizes = None;
+            return true;
+        }
+        Action::RouteLayerPairCycle => {
+            super::pair_card::cycle(s);
+            return true;
+        }
         Action::RouteWidthNext => ("route.set_sizes", json!({ "choice": "track_width_next" })),
         Action::RouteWidthPrev => ("route.set_sizes", json!({ "choice": "track_width_prev" })),
         Action::RouteViaSizeNext => ("route.set_sizes", json!({ "choice": "via_size_next" })),
@@ -315,6 +338,41 @@ pub fn action(s: &mut State, a: Action) -> bool {
     true
 }
 
+pub fn corner_mode(s: &State) -> Option<String> {
+    match &s.tools.active {
+        Some(Active::Route(r)) if !r.corner_mode.is_empty() => Some(r.corner_mode.clone()),
+        Some(Active::Route(_)) => Some("mitered_45".to_owned()),
+        _ => None,
+    }
+}
+
+pub fn routing_now(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Route(r)) if r.routing)
+}
+
+pub fn place_via_on(s: &mut State, via_type: &str, layer: &str) {
+    step(s, "route.place_via", json!({ "type": via_type, "layer": layer }));
+}
+
+pub fn session_step(s: &mut State, name: &str, args: Value, title: &str) -> Result<(), CommandError> {
+    let engine = s.engine.as_mut().ok_or_else(|| CommandError::Refused("no board is open".to_owned()))?;
+    let step = engine.route_step(name, &args)?;
+    let preview = engine.route_preview().unwrap_or_default();
+    if route(s).is_some_and(|r| r.routing) {
+        if let Some(pcb) = s.pcb.as_mut() {
+            pcb.hide(&mut s.canvases[BOARD].scene, &preview.hidden);
+        }
+        if let Some(r) = route(s) {
+            r.preview = preview;
+        }
+    }
+    let shown_in_card = s.tools.pair_card && name == "route.set_layer_pair";
+    if let Some(note) = step.note.filter(|_| !shown_in_card) {
+        s.toast(title.to_owned(), note, false);
+    }
+    Ok(())
+}
+
 fn route(s: &mut State) -> Option<&mut Route> {
     match &mut s.tools.active {
         Some(Active::Route(r)) => Some(r),
@@ -341,6 +399,7 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
             }
             if let Some(r) = route(s) {
                 r.routing = step.routing;
+                r.corner_mode = step.corner_mode.to_owned();
                 r.preview = preview;
             }
             highlight(s, &step.nets);

@@ -35,6 +35,9 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::RoutePlaceVia
         | Action::RoutePlaceBlindVia
         | Action::RoutePlaceMicroVia
+        | Action::RouteSelectLayerVia
+        | Action::RouteSelectLayerBlindVia
+        | Action::RouteSelectLayerMicroVia
         | Action::RouteSwitchPosture
         | Action::RouteCornerNext
         | Action::RouteCorner45
@@ -57,7 +60,10 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         {
             Some("Start the routing tool first.")
         }
-        Action::DrawArcPosture | Action::DrawWidthUp | Action::DrawWidthDown | Action::DrawDeleteLastPoint if !super::super::tools::drawing_tool(s) => Some("Start a drawing tool first."),
+        Action::DrawArcPosture | Action::DrawWidthUp | Action::DrawWidthDown | Action::DrawDeleteLastPoint | Action::DrawCloseOutline | Action::DrawDimensionArrows if !super::super::tools::drawing_tool(s) => Some("Start a drawing tool first."),
+        Action::DrawPoint if s.ui.view != View::Board => Some("The board editor draws this."),
+        Action::DrawZoneCutout | Action::DrawSimilarZone if s.ui.view != View::Board => Some("The board editor draws this."),
+        Action::DrawZoneCutout | Action::DrawSimilarZone if super::super::tools::selected_zone(s).is_none() => Some("Select one zone first."),
         Action::BreakTrack if s.ui.view != View::Board => Some("The board editor breaks tracks."),
         Action::BreakTrack if !super::super::tools::breakable_track(s) => Some("Select one track segment or arc first."),
         Action::EditLibFpInFpEditor if s.ui.view == View::Footprint => Some("The open footprint is a library footprint."),
@@ -65,10 +71,13 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::PlacePin | Action::SymbolLines | Action::PlaceText if s.ui.view != View::Symbol => Some("The symbol editor draws this."),
         Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc if !matches!(s.ui.view, View::Symbol | View::Schematic) => Some("The schematic and symbol editors draw this."),
         Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if !matches!(s.ui.view, View::Symbol | View::Schematic) => Some("The schematic and symbol editors do this."),
-        Action::DrawWires | Action::DrawBuses | Action::DrawGraphicLines | Action::PlaceJunction | Action::PlaceNoConnect | Action::PlaceLabel | Action::PlaceGlobalLabel | Action::PlaceHierLabel | Action::DragKeep | Action::PlaceNextUnit | Action::PlaceSheetPin | Action::UnfoldBus | Action::PlaceSymbol | Action::PlacePower | Action::PlaceSchText | Action::DrawSheet | Action::PlaceBusEntry if s.ui.view != View::Schematic => Some("The schematic editor draws this."),
+        Action::DrawBezier | Action::DrawTextBox if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and board editors draw this."),
+        Action::DrawWires | Action::DrawBuses | Action::DrawGraphicLines | Action::PlaceJunction | Action::PlaceNoConnect | Action::PlaceLabel | Action::PlaceGlobalLabel | Action::PlaceHierLabel | Action::DragKeep | Action::PlaceNextUnit | Action::PlaceSheetPin | Action::UnfoldBus | Action::PlaceDesignBlock | Action::DrawSheetFromBlock | Action::DrawTable | Action::PlaceImage | Action::PlaceClassLabel | Action::PlaceSymbol | Action::PlacePower | Action::PlaceSchText | Action::DrawSheet | Action::PlaceBusEntry | Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext | Action::AnnotateAuto if s.ui.view != View::Schematic => Some("The schematic editor draws this."),
+        Action::SimProbe if s.ui.view != View::Schematic => Some("The schematic editor probes."),
+        Action::SimProbe if s.simulator.is_none() => Some("Open the simulator first."),
         Action::UnfoldBus if super::super::tools::find_bus(s).is_none() => Some("Select a bus, or point at one."),
         Action::PlaceNextUnit if !super::super::tools::selected_sheet_symbol(s) => Some("Select one symbol first."),
-        Action::SheetUndoSegment | Action::SheetPosture if !super::super::tools::sheet_drawing(s) => Some("Start the wire tool first."),
+        Action::SheetUndoSegment | Action::SheetPosture | Action::SheetDeleteLastPoint | Action::SheetCloseOutline if !super::super::tools::sheet_drawing(s) => Some("Start the wire tool first."),
         Action::PlacePin | Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc | Action::SymbolLines | Action::PlaceText if s.ui.view == View::Symbol && s.symbol_editor.open.is_none() => Some("Open a symbol first."),
         Action::PlacePin | Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc | Action::SymbolLines | Action::PlaceText if s.ui.view == View::Symbol && s.symbol_drawing_locked().is_some() => Some("The open symbol derives from another; its drawing is the parent's."),
         Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if s.shown_selection().is_empty() => Some("Select something first."),

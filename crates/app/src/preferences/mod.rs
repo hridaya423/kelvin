@@ -44,6 +44,15 @@ pub(crate) fn loaded<T: Params + Default>(new: fn() -> JsonSettings<T>) -> JsonS
     settings
 }
 
+pub fn pcb_angle_snap_mode() -> i64 {
+    let settings = loaded(new_pcbnew_settings);
+    match settings.doc.get_json("editing.pcb_angle_snap_mode") {
+        Some(Value::Bool(on)) => i64::from(*on),
+        Some(value) => value.as_i64().unwrap_or_default(),
+        None => 0,
+    }
+}
+
 fn shown(value: f64) -> String {
     let text = format!("{value:.6}");
     text.trim_end_matches('0').trim_end_matches('.').to_owned()

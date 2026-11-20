@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_table.cpp and pcbnew/pcb_tablecell.cpp, with parsePCB_TABLE and parsePCB_TABLECELL from pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp and format( const PCB_TABLE* ) of pcb_io_kicad_sexpr.cpp.
 
+use crate::core::pcb_item::move_text_box;
+use crate::core::pcb_transform::rotate_text_box;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
@@ -61,12 +63,17 @@ impl Table {
 
     pub fn normalize(&mut self) {
         let Some(first) = self.cells.first() else { return };
-        let (start, end) = (first.textbox.shape.start, first.textbox.shape.end);
-        let stable_center = V2::new(start.x.min(end.x) + (start.x - end.x).abs() / 2, start.y.min(end.y) + (start.y - end.y).abs() / 2);
+        let cell_angle = first.textbox.text.angle;
+        let stable_center = first.textbox.shape.bounding_box(0).centre();
         let (column_span, row_span) = (first.col_span, first.row_span);
         let first_width: i32 = (0..column_span.max(1) as usize).map(|column| self.col_width(column)).sum();
         let first_height: i32 = (0..row_span.max(1) as usize).map(|row| self.row_height(row)).sum();
         let origin = V2::new(stable_center.x - first_width / 2, stable_center.y - first_height / 2);
+        if cell_angle.0 != 0.0 {
+            for cell in &mut self.cells {
+                rotate_text_box(&mut cell.textbox, stable_center, -cell_angle, 0);
+            }
+        }
         let columns = self.columns();
         let mut y = origin.y;
         for row in 0..self.row_count() {
@@ -90,6 +97,18 @@ impl Table {
                 x += column_width;
             }
             y += row_height;
+        }
+        if cell_angle.0 != 0.0 {
+            for cell in &mut self.cells {
+                rotate_text_box(&mut cell.textbox, stable_center, cell_angle, 0);
+            }
+        }
+        let new_center = self.cells[0].textbox.shape.bounding_box(0).centre();
+        if new_center != stable_center {
+            let correction = stable_center - new_center;
+            for cell in &mut self.cells {
+                move_text_box(&mut cell.textbox, correction);
+            }
         }
     }
 
@@ -309,5 +328,70 @@ impl Out<'_> {
         }
         self.print(")");
         self.print(")");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pcb::item::Drawing;
+    use crate::pcb::trigo::EdaAngle;
+
+    fn cell(text: &str, start: (i32, i32), end: (i32, i32), uuid: u32) -> String {
+        format!(
+            "(table_cell \"{text}\" (start {} {}) (end {} {}) (margins 1 1 1 1) (span 1 1) (layer \"Dwgs.User\") (uuid \"00000000-0000-4000-8000-{uuid:012}\") (effects (font (size 1.27 1.27)) (justify left)))",
+            start.0, start.1, end.0, end.1
+        )
+    }
+
+    fn sample() -> Table {
+        let cells = [
+            cell("a", (20, 30), (36, 34), 1),
+            cell("b", (36, 30), (52, 34), 2),
+            cell("c", (20, 34), (36, 38), 3),
+            cell("d", (36, 34), (52, 38), 4),
+        ]
+        .join(" ");
+        let text = format!(
+            "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (table (column_count 2) (uuid \"00000000-0000-4000-8000-0000000000aa\") (layer \"Dwgs.User\") (border (external yes) (header yes) (stroke (width 0.15) (type dash))) (separators (rows no) (cols yes) (stroke (width 0.24) (type dash))) (column_widths 16 16) (row_heights 4 4) (cells {cells})))"
+        );
+        let board = crate::pcb::parse_board(&text).unwrap();
+        board
+            .drawings
+            .into_iter()
+            .find_map(|drawing| if let Drawing::Table(table) = drawing { Some(table) } else { None })
+            .unwrap()
+    }
+
+    fn rotated(angle: f64) -> Table {
+        let mut table = sample();
+        table.normalize();
+        let centre = table.cells[0].textbox.shape.bounding_box(0).centre();
+        for cell in &mut table.cells {
+            rotate_text_box(&mut cell.textbox, centre, EdaAngle(angle), 0);
+        }
+        table
+    }
+
+    #[test]
+    fn normalize_keeps_a_rotated_normalized_table() {
+        for angle in [90.0, 180.0, 270.0] {
+            let table = rotated(angle);
+            let mut again = table.clone();
+            again.normalize();
+            assert_eq!(again, table, "angle {angle}");
+        }
+    }
+
+    #[test]
+    fn column_width_change_keeps_the_centre_of_the_first_cell() {
+        for angle in [0.0, 90.0, 180.0] {
+            let mut table = rotated(angle);
+            let centre = table.cells[0].textbox.shape.bounding_box(0).centre();
+            table.set_col_width(0, 20_000_000);
+            table.normalize();
+            assert_eq!(table.cells[0].textbox.shape.bounding_box(0).centre(), centre, "angle {angle}");
+            assert_eq!(table.cells[0].textbox.text.angle, EdaAngle(angle).normalized(), "angle {angle}");
+        }
     }
 }

@@ -11,6 +11,7 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::footprint_hull::transform_hole_to_polygon;
 use crate::pcb::export::vrml::layer_contours::transform_pads_to_poly_set;
+use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::expr::item::ItemId;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
@@ -286,8 +287,9 @@ impl BoardAdapter {
         }
     }
 
-    pub fn create_layers(&mut self, footprint_bbox: &dyn Fn(usize) -> crate::geom::box2::Box2I) -> Result<(), ViewerError> {
+    pub fn create_layers(&mut self, footprint_bbox: &dyn Fn(usize) -> crate::geom::box2::Box2I, status: &mut Reporter) -> Result<(), ViewerError> {
         self.refuse_unported_holes()?;
+        status.report("Create tracks and vias", Severity::Info);
         let mut layers = Layers::default();
         let visibility_flags = self.visible_layers();
         let opengl_thickness = self.cfg.render_opengl_copper_thickness && self.cfg.render_engine == 0;
@@ -516,6 +518,7 @@ impl BoardAdapter {
         }
 
         if self.cfg.render_show_zones {
+            status.report("Create zones", Severity::Info);
             for zone in &self.board.zones {
                 for layer in zone.layers.seq() {
                     if differentiate && is_external_copper_layer(layer) && zone.fills.contains_key(&layer) {
@@ -550,7 +553,9 @@ impl BoardAdapter {
             enabled_flags.set(LAYER_3D_SOLDERMASK_BOTTOM, true);
         }
         let silk_line_width = self.silk_line_width;
+        status.report("Build Tech layers", Severity::Info);
         for layer in tech_layer_list() {
+            status.report(format!("Build Tech layer {}", layer.0), Severity::Info);
             if !self.is_3d_layer_enabled(layer, &enabled_flags) {
                 continue;
             }
@@ -678,7 +683,9 @@ impl BoardAdapter {
             }
         }
 
+        status.report("Simplifying copper layer polygons", Severity::Info);
         if differentiate {
+            status.report("Calculating plated copper", Severity::Info);
             let mut front = layers.front_plated_copper_polys.take().expect("plated polygons");
             let mut back = layers.back_plated_copper_polys.take().expect("plated polygons");
             if let Some(mask) = layers.layers_poly.get(&F_MASK) {
@@ -700,6 +707,10 @@ impl BoardAdapter {
         }
 
         if opengl_thickness {
+            let selected = layer_ids.iter().filter(|layer| !(differentiate && is_external_copper_layer(**layer))).count();
+            if selected > 0 {
+                status.report(format!("Simplifying {selected} copper layers"), Severity::Info);
+            }
             for layer in &layer_ids {
                 if differentiate && is_external_copper_layer(*layer) {
                     continue;
@@ -711,12 +722,14 @@ impl BoardAdapter {
             }
         }
 
+        status.report("Simplify holes contours", Severity::Info);
         for layer in &layer_ids {
             if let Some(poly) = layers.layer_hole_od_polys.get_mut(layer) {
                 poly.simplify();
                 layers.layer_hole_id_polys.get_mut(layer).expect("an inner hole polygon").simplify();
             }
         }
+        status.report("Build BVH for holes and vias", Severity::Info);
         self.layers = layers;
         Ok(())
     }

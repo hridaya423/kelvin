@@ -1,0 +1,10 @@
+# board: xtask/fixtures/drc-rules/boards/text-vars.kicad_pcb
+(version 1)
+
+(rule "by project variable"
+	(condition "A.Type == 'Pad'")
+	(constraint assertion "A.Name != '${PADNAME}'"))
+
+(rule "by title block"
+	(condition "A.Type == 'Pad'")
+	(constraint assertion "A.Name != '${TITLE}'"))

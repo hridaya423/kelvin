@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 eeschema/erc/erc.cpp (TestTextVars without the text items inside library symbols, TestFieldNameWhitespace).
+// Port of KiCad 10.0.8 eeschema/erc/erc.cpp (TestTextVars, TestFieldNameWhitespace).
 
 use std::collections::HashMap;
 
@@ -8,7 +8,11 @@ use crate::drawing_sheet::{
 use crate::geom::V2;
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::project::env_vars::Environment;
+use crate::sch::bounding_box::{DrawingSettings, text_bbox, text_box_bbox, transform_box};
+use crate::sch::common::unescape_string;
 use crate::sch::field::{Field, FieldId, strip_whitespace};
+use crate::sch::lib_symbol::LibItem;
+use crate::sch::symbol::Symbol;
 use crate::sch::screen::SchItem;
 
 use super::Erc;
@@ -65,6 +69,26 @@ impl Erc<'_, '_> {
         let field_ref = ItemRef { screen, index, part: Part::Field(field_index) };
         if !self.test_assertion(Some(field_ref), sheet, &field.text.text, field.text.pos) && has_variable(&environment.expand(&shown, true)) {
             self.unresolved_marker(ItemRef::whole(screen, index), sheet, field.text.pos);
+        }
+    }
+
+    fn test_lib_symbol_texts(&mut self, screen: usize, index: usize, symbol: &Symbol, sheet: usize, environment: &Environment) {
+        let design = self.netlist.design;
+        let Some(lib) = design.lib_symbol(screen, symbol) else { return };
+        let whole = ItemRef::whole(screen, index);
+        for item in &lib.items {
+            let (text, position, bbox) = match item {
+                LibItem::Text(text) => (&text.text.text, text.text.pos, text_bbox(&text.text, &unescape_string(&text.text.text))),
+                LibItem::TextBox(text_box) => (&text_box.text.text, text_box.start, text_box_bbox(text_box, DrawingSettings::default().max_error)),
+                _ => continue,
+            };
+            if self.test_assertion(Some(whole), sheet, text, position) {
+                continue;
+            }
+            if has_variable(&environment.expand(&design.lib_text_shown(lib, text, sheet), true)) {
+                let centre = transform_box(&symbol.transform, bbox).centre() + symbol.position;
+                self.unresolved_marker(whole, sheet, centre);
+            }
         }
     }
 
@@ -132,6 +156,7 @@ impl Erc<'_, '_> {
                             let shown = design.symbol_field_text(screen, symbol, field, sheet);
                             self.test_field_vars(screen, index, i, field, shown, sheet, &environment);
                         }
+                        self.test_lib_symbol_texts(screen, index, symbol, sheet, &environment);
                     }
                     SchItem::Label(label) => {
                         for (i, field) in label.fields.iter().enumerate() {

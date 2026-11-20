@@ -1,0 +1,72 @@
+// Port of KiCad 10.0.8 pcbnew/pcb_io/allegro/pcb_io_allegro.cpp.
+
+mod block_types;
+mod blocks;
+mod blocks_wide;
+mod builder;
+mod db;
+mod footprints;
+mod header;
+mod layers;
+mod pads;
+mod shapes;
+mod stream;
+mod structs;
+mod tracks;
+mod walker;
+mod zones;
+
+use std::fs;
+use std::path::Path;
+
+use crate::import::common::wx_log::WxLog;
+use crate::pcb::board::Board;
+
+use builder::Builder;
+
+fn has_binary_header(data: &[u8], header: &[u8], offset: usize) -> bool {
+    data.get(offset..offset + header.len()) == Some(header)
+}
+
+pub fn can_read_board(path: &Path) -> bool {
+    let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+    if !extension.eq_ignore_ascii_case("brd") {
+        return false;
+    }
+    let Ok(data) = fs::read(path) else { return false };
+    if has_binary_header(&data, b"all", 0xF8) {
+        return true;
+    }
+    [0x13, 0x14, 0x15, 0x16].iter().any(|major| has_binary_header(&data, &[*major, 0x00], 2))
+}
+
+pub fn load_board_from_data(data: &[u8], board: &mut Board, log: &mut WxLog) -> Result<(), String> {
+    let raw = db::parse(data)?;
+    let mut builder = Builder::new(&raw, board, log)?;
+    builder.cache_font_defs();
+    builder.setup_layers();
+    builder.create_nets();
+    builder.create_tracks();
+    builder.create_board_shapes();
+    builder.create_board_text();
+    builder.create_zones();
+    builder.create_tables();
+    builder.apply_zone_fills();
+    builder.create_footprints()?;
+    builder.enable_pad_teardrops();
+    Ok(())
+}
+
+pub fn load_board_file(path: &Path, log: &mut WxLog) -> Result<Board, String> {
+    let data = fs::read(path).map_err(|error| error.to_string())?;
+    if data.is_empty() {
+        return Err(format!("File is empty: {}", path.to_string_lossy()));
+    }
+    let mut board = Board::default();
+    board.file_name = path.to_string_lossy().into_owned();
+    load_board_from_data(&data, &mut board, log)?;
+    Ok(board)
+}
+
+#[cfg(test)]
+mod tests;

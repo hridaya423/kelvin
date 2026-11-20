@@ -2,7 +2,8 @@
 // kicad/local_history_pane.cpp: their fields, labels and checks, laid out as Kelvin's version control panel.
 
 use rune::{Cursor, El, GrowthSpec, ScrollSpec, col, el, icon, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, Kit, TextArea, TextInput};
+use kelvin_engine::vcs::UPDATE_INTERVAL_MAX;
+use rune_kit::{Button, ButtonVariant, Checkbox, Kit, SegmentedControl, Switch, TextArea, TextInput};
 use serde_json::json;
 
 use super::{Branch, Change, Info, Section, Snapshot, Vcs};
@@ -79,6 +80,20 @@ fn sync_line(info: &Info, c: &Colors) -> El {
     quiet(line, c)
 }
 
+fn section_link(key: &'static str, label: &'static str, help: &'static str, section: Section, open: bool, c: &Colors) -> El {
+    el().key(key)
+        .px(6.0)
+        .radius(radius::ROW)
+        .fill(if open { c.active } else { rune::Color::TRANSPARENT })
+        .hover(c.hover)
+        .press(c.active)
+        .cursor(Cursor::Pointer)
+        .motion(motion::FAST)
+        .help(help)
+        .on_press(move |s: &mut State| if s.vcs.section == section { s.vcs.section = Section::Changes } else { s.vcs_open_section(section) })
+        .child(text(label).font(ty::LABEL_STRONG).color(if open { c.ink } else { c.accent }))
+}
+
 fn header(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
     let idle = s.vcs.busy.is_none();
     let dirty = s.doc.dirty;
@@ -123,18 +138,12 @@ fn header(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         .pb(8.0)
         .gap(2.0)
         .child(row().h(space::CONTROL).gap(4.0).items_center().child(branch).child(spacer()).child(pull).child(push).child(hide_button(c)))
+        .child(row().px(6.0).child(col().grow(1.0).min_w(0.0).child(sync_line(info, c))))
         .child(
-            row().px(6.0)
-                .gap(8.0)
-                .items_center()
-                .child(col().grow(1.0).min_w(0.0).child(sync_line(info, c)))
-                .child(
-                    el().key("vcs-remote-open")
-                        .cursor(Cursor::Pointer)
-                        .help("Set or change the default remote URL and credentials")
-                        .on_press(|s: &mut State| if s.vcs.section == Section::Remote { s.vcs.section = Section::Changes } else { s.vcs_open_section(Section::Remote) })
-                        .child(text(if info.has_remote { "Remote" } else { "Set remote" }).font(ty::LABEL_STRONG).color(c.accent)),
-                ),
+            row().px(0.0)
+                .gap(4.0)
+                .child(section_link("vcs-remote-open", if info.has_remote { "Remote" } else { "Set remote" }, "Set or change the default remote address and sign-in", Section::Remote, s.vcs.section == Section::Remote, c))
+                .child(section_link("vcs-prefs-open", "Preferences", "Git tracking, update interval and commit author", Section::Preferences, s.vcs.section == Section::Preferences, c)),
         )
 }
 
@@ -408,54 +417,241 @@ fn branches(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         .child(row().px(PAD).pt(8.0).pb(PAD).gap(8.0).items_center().child(col().grow(1.0).min_w(0.0).child(field)).child(create))
 }
 
+const CONNECTIONS: [&str; 3] = ["HTTPS", "SSH", "Local"];
+
+fn labelled(label: &str, input: El, c: &Colors) -> El {
+    col().gap(4.0).child(field_label(label, c)).child(input)
+}
+
 fn remote(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
     let v = &s.vcs;
+    let busy = v.busy.is_some();
+    let kind = v.remote_connection();
+    let typed = v.remote_url.text.trim();
     let url = TextInput::new(&v.remote_url)
         .label("Remote address")
-        .placeholder("https://, ssh:// or a path")
+        .placeholder("https://, ssh:// or a folder path")
         .width(None)
-        .disabled(v.busy.is_some())
+        .disabled(busy)
         .on_edit(|s: &mut State| &mut s.vcs.remote_url)
+        .on_submit(|s: &mut State, _| s.vcs_set_remote())
         .build(k)
         .key("vcs-remote-url");
+    let connection = SegmentedControl::new(&CONNECTIONS, Some(kind))
+        .label("Connection")
+        .width(None)
+        .on_pick(|s: &mut State, i, _| {
+            s.vcs.remote_kind = Some(i);
+            s.vcs_check_key();
+        })
+        .build(k)
+        .key("vcs-remote-kind");
+    let same_address = typed == kelvin_engine::vcs::address_without_user(&info.remote_url);
+    let user_matches = v.remote_user.text.trim() == info.remote_user;
     let user = TextInput::new(&v.remote_user)
         .label("User name")
-        .placeholder("Optional")
+        .placeholder(if kind == 1 { "git" } else { "Needed for a password or token" })
         .width(None)
-        .disabled(v.busy.is_some())
+        .disabled(busy)
         .on_edit(|s: &mut State| &mut s.vcs.remote_user)
+        .on_submit(|s: &mut State, _| s.vcs_set_remote())
         .build(k)
         .key("vcs-remote-user");
-    let typed = v.remote_url.text.trim();
-    let unchanged = typed == info.remote_url && v.remote_user.text.trim().is_empty();
-    let set = Button::new("Set remote")
+    let saved_password = info.has_password && same_address && user_matches;
+    let password = TextInput::new(&v.remote_password)
+        .label("Password or token")
+        .placeholder(if saved_password { "Saved in the system credential store" } else { "Not saved yet" })
+        .secure()
+        .width(None)
+        .disabled(busy)
+        .on_edit(|s: &mut State| &mut s.vcs.remote_password)
+        .on_submit(|s: &mut State, _| s.vcs_set_remote())
+        .build(k)
+        .key("vcs-remote-password");
+    let key_missing = !v.remote_key.text.trim().is_empty() && !v.key.readable;
+    let key = TextInput::new(&v.remote_key)
+        .label("Private key file")
+        .placeholder("No key: use the SSH agent")
+        .width(None)
+        .invalid(key_missing)
+        .disabled(busy)
+        .on_edit(|s: &mut State| &mut s.vcs.remote_key)
+        .on_change(|s: &mut State, _| s.vcs_check_key())
+        .on_submit(|s: &mut State, _| s.vcs_set_remote())
+        .build(k)
+        .key("vcs-remote-key");
+    let browse = Button::new("Browse")
+        .variant(ButtonVariant::Outline)
+        .disabled(busy)
+        .help("Choose the private key file")
+        .on_press_tx(|s: &mut State, tx| s.vcs_pick(tx))
+        .build(k)
+        .key("vcs-remote-key-browse");
+    let key_saved = info.ssh_key_has_password && info.ssh_key == v.key.path;
+    let key_password = TextInput::new(&v.remote_key_password)
+        .label("Key password")
+        .placeholder(if key_saved { "Saved in the system credential store" } else { "Not saved yet" })
+        .secure()
+        .width(None)
+        .disabled(busy)
+        .on_edit(|s: &mut State| &mut s.vcs.remote_key_password)
+        .on_submit(|s: &mut State, _| s.vcs_set_remote())
+        .build(k)
+        .key("vcs-remote-key-password");
+
+    let block = v.remote_block(info);
+    let reason = block.filter(|reason| !reason.starts_with("This is the") && !reason.starts_with("Enter the address") && !reason.starts_with("The key file"));
+    let credentials_only = same_address && kind == ["https", "ssh", "local"].iter().position(|name| *name == info.connection).unwrap_or(2);
+    let set = Button::new(if credentials_only { "Save sign-in" } else { "Set remote" })
         .variant(ButtonVariant::Submit)
-        .disabled(typed.is_empty() || unchanged || v.busy.is_some())
-        .help(if typed.is_empty() {
-            "Enter the address of the remote repository"
-        } else if unchanged {
-            "This is the default remote"
-        } else {
-            "Make this the default remote for push and pull"
-        })
-        .on_press(|s: &mut State| {
-            let mut args = json!({ "url": s.vcs.remote_url.text.trim() });
-            let user = s.vcs.remote_user.text.trim().to_owned();
-            if !user.is_empty() {
-                args["username"] = user.into();
-            }
-            s.vcs_run("vcs.remote", args, "Setting the default remote");
-        })
+        .disabled(block.is_some() || busy)
+        .help(block.unwrap_or(if credentials_only { "Save the user name and password or key for this remote" } else { "Make this the default remote for push and pull" }))
+        .on_press(|s: &mut State| s.vcs_set_remote())
         .build(k)
         .key("vcs-remote-set");
+
+    let sign_in = match kind {
+        0 => col()
+            .gap(8.0)
+            .child(labelled("User name", user, c))
+            .child(labelled("Password or token", password, c))
+            .child(quiet("The password stays in the system credential store. Kelvin never writes it to a file.", c)),
+        1 => {
+            let encrypted = v.key.encrypted.then(|| col().gap(8.0).child(labelled("Key password", key_password, c)).child(quiet("A key password stays in the system credential store. Kelvin never writes it to a file.", c)));
+            let missing = key_missing.then(|| text("This file is missing or is not a private key.").font(ty::LABEL).color(c.error).wrap());
+            col()
+                .gap(8.0)
+                .child(labelled("User name", user, c))
+                .child(
+                    col().gap(4.0).child(field_label("Private key file", c)).child(row().gap(8.0).items_center().child(col().grow(1.0).min_w(0.0).child(key)).child(browse)).children(missing),
+                )
+                .children(encrypted)
+        }
+        _ => col().child(quiet("A folder path needs no sign-in.", c)),
+    };
     col().child(section_label(c, "Default remote")).child(
         col().px(PAD)
             .pb(PAD)
             .gap(8.0)
-            .child(col().gap(4.0).child(field_label("Remote address", c)).child(url))
-            .child(col().gap(4.0).child(field_label("User name", c)).child(user))
-            .child(quiet("Passwords and keys stay with Git's credential helper.", c))
-            .child(row().child(spacer()).child(set)),
+            .child(labelled("Remote address", url, c))
+            .children((!typed.is_empty()).then(|| labelled("Connection", connection, c)))
+            .children((!typed.is_empty()).then_some(sign_in))
+            .child(row().gap(8.0).items_center().child(match reason { Some(reason) => col().grow(1.0).min_w(0.0).child(quiet(reason, c)), None => spacer() }).child(set)),
+    )
+}
+
+fn preferences(s: &State, k: &Kit, c: &Colors) -> El {
+    let v = &s.vcs;
+    let p = &v.prefs;
+    let on = p.enable_git;
+    let tracking = row().gap(12.0).items_center().child(
+        col().grow(1.0)
+            .min_w(0.0)
+            .child(text("Git tracking").font(ty::LABEL_STRONG).color(c.ink))
+            .child(quiet("Show Git status in the project tree and check the remote on a timer.", c)),
+    )
+    .child(
+        Switch::new(on)
+            .label("Git tracking")
+            .hide_label()
+            .on_toggle(|s: &mut State| {
+                let enable = !s.vcs.prefs.enable_git;
+                s.vcs_set_prefs(move |p| p.enable_git = enable);
+            })
+            .build(k)
+            .key("vcs-pref-enable"),
+    );
+    let interval_ok = v.pref_interval.text.trim().parse::<i32>().is_ok_and(|minutes| (0..=UPDATE_INTERVAL_MAX).contains(&minutes));
+    let interval = TextInput::new(&v.pref_interval)
+        .label("Update interval in minutes")
+        .placeholder("5")
+        .width(None)
+        .invalid(!interval_ok)
+        .disabled(!on)
+        .on_edit(|s: &mut State| &mut s.vcs.pref_interval)
+        .on_change(|s: &mut State, _| {
+            if let Ok(minutes) = s.vcs.pref_interval.text.trim().parse::<i32>()
+                && (0..=UPDATE_INTERVAL_MAX).contains(&minutes)
+            {
+                s.vcs_set_prefs(move |p| p.update_interval = minutes);
+            }
+        })
+        .build(k)
+        .key("vcs-pref-interval");
+    let default_author = Checkbox::new(p.use_default_author)
+        .label("Use the author from Git's configuration")
+        .disabled(!on)
+        .on_toggle(|s: &mut State| {
+            let own = s.vcs.prefs.use_default_author;
+            let (name, email) = (s.vcs.pref_name.text.clone(), s.vcs.pref_email.text.clone());
+            s.vcs_set_prefs(move |p| {
+                p.use_default_author = !own;
+                if own {
+                    p.author_name = name;
+                    p.author_email = email;
+                }
+            });
+        })
+        .build(k)
+        .key("vcs-pref-default-author");
+    let custom = on && !p.use_default_author;
+    let name = TextInput::new(&v.pref_name)
+        .label("Author name")
+        .width(None)
+        .disabled(!custom)
+        .on_edit(|s: &mut State| &mut s.vcs.pref_name)
+        .on_change(|s: &mut State, _| {
+            let name = s.vcs.pref_name.text.clone();
+            s.vcs_set_prefs(move |p| p.author_name = name);
+        })
+        .build(k)
+        .key("vcs-pref-name");
+    let email = TextInput::new(&v.pref_email)
+        .label("Author e-mail")
+        .width(None)
+        .disabled(!custom)
+        .on_edit(|s: &mut State| &mut s.vcs.pref_email)
+        .on_change(|s: &mut State, _| {
+            let email = s.vcs.pref_email.text.clone();
+            s.vcs_set_prefs(move |p| p.author_email = email);
+        })
+        .build(k)
+        .key("vcs-pref-email");
+    let hint = if !interval_ok {
+        text(format!("Enter a whole number from 0 to {UPDATE_INTERVAL_MAX}.")).font(ty::LABEL).color(c.error).wrap()
+    } else {
+        quiet("0 turns the check off. The check only fetches: it never changes your files.", c)
+    };
+    col().child(section_label(c, "Git preferences")).child(
+        col().px(PAD)
+            .pb(PAD)
+            .gap(8.0)
+            .child(tracking)
+            .child(labelled("Update interval in minutes", interval, c))
+            .child(hint)
+            .child(rule(c))
+            .child(default_author)
+            .child(labelled("Author name", name, c))
+            .child(labelled("Author e-mail", email, c)),
+    )
+}
+
+fn git_off(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
+    let (title, line, label, key): (&str, &str, &str, &str) = if info.integration_disabled {
+        ("Git is off for this project", "Kelvin shows no Git status for this project and runs no remote checks. The repository is not changed.", "Turn on Git for this project", "vcs-integration-on")
+    } else {
+        ("Git tracking is off", "Kelvin shows no Git status and runs no remote checks. No repository is changed.", "Turn on Git tracking", "vcs-tracking-on")
+    };
+    let integration = info.integration_disabled;
+    col().child(note(title, line, c)).child(
+        row().px(PAD).pb(PAD).child(spacer()).child(
+            Button::new(label)
+                .variant(ButtonVariant::Submit)
+                .disabled(s.vcs.busy.is_some())
+                .on_press(move |s: &mut State| if integration { s.vcs_toggle_integration() } else { s.vcs_set_prefs(|p| p.enable_git = true) })
+                .build(k)
+                .key(key),
+        ),
     )
 }
 
@@ -484,12 +680,14 @@ pub fn view(s: &State, room: f32) -> Option<El> {
             row().px(PAD).pb(PAD).child(spacer()).child(Button::new("Try again").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.vcs_refresh()).build(&k)),
         ),
         (None, None) => note("Reading the repository", "Git is reading the status of the project files.", c),
+        (Some(info), None) if info.git_off || info.integration_disabled => col().child(git_off(s, info, &k, c)).children(outcome(s, &k, c)),
         (Some(info), None) if !info.repository => col().child(no_repository(s, &k, c)).children(outcome(s, &k, c)),
         (Some(info), None) => {
             let section = match s.vcs.section {
                 Section::Changes => col().child(changes(s, info, &k, c)).child(rule(c)).child(history(s, info, &k, c)),
                 Section::Branches => branches(s, info, &k, c),
                 Section::Remote => remote(s, info, &k, c),
+                Section::Preferences => preferences(s, &k, c),
             };
             col().child(header(s, info, &k, c)).children(outcome(s, &k, c)).child(rule(c)).child(section)
         }

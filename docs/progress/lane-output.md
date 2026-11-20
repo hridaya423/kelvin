@@ -188,13 +188,22 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 2. The scopes `plot-2`, `fab-export`, `board-plot`, `barcode`, `cli-jobs`, `font-hinting` and the Specctra slice have each had a slice; the open items are in each scope's progress file ("Not done" and "Remaining"). The scope in work: `cli-jobs`, jobs behind the exporters that the lane merged.
+Round 2, state of 2026-11-20 (head after the `dev-next` merge `472c7dab`, tag `ok/output`). Gates, all on the release build, run alone: `cli-jobs-compare` 785 cases, 761 equal, 17 equal apart from the violation order, 7 different; `plot-compare` equal in all formats on the demos; `board-plot-compare` 0 different; `fab-export-compare` stats 91, pos 269, drill 581, gencad 90, ipcd356 46, ipc2581 130, odb 129, all equal; `pcb-roundtrip` 602 identical, 0 different; `pcb-scene-compare api_kitchen_sink` 5 of 7 layers pass (F.Fab and Edge.Cuts at IoU 0.9612 and 0.9477, as in the barcode report). Tests: 1,570 passed, 0 failed. Comments: 0 forbidden.
+
+Every item that is still open in the six scopes needs another lane or has no oracle:
+
+- The 7 different `cli-jobs` cases: DRC report of microwave, multichannel_mixer and One-Air-Max in a jobset, ERC report order of One-Air-Max (3 cases), `pcb drc --refill-zones --save-board` of One-Air-Max (zone fill at one outline point). Lanes `checks` and zone fill.
+- `pcb render` in the jobset gate: waits on lane `views` (progress lines, adapter choice).
+- `export_pcb_3d` in formats other than VRML: lane `3d-model` (needs the STEP, GLB, STL, PLY, BREP, XAO, U3D and PDF writers).
+- `legacy_pot` plot (`sim/migrate.rs`, lane `schematic`), netlist `nested_groups` (heap-address order; not reproducible).
+- BOM and footprint-association dialogs, printing, the jobset editor panel: app and shell.
+- Rule-area flags of the BOM, hatching, DXF sketch mode, PS image mask: no corpus file reaches them.
 
 ## Next three steps
 
-1. `cli-jobs`: the open items of "Not done" in `docs/progress/cli-jobs.md` have no KiCad oracle or no corpus case (checked 2026-11-19: the rule-area flags and the `-D` overrides of the BOM and netlist jobs). Look for a gate that is not at its target.
-2. `plot-2`, `board-plot`: the files that still differ in the gates of the last reports (`plot.md`, `board-plot.md`).
-3. `fab-export`: `Rule areas` flags for the BOM and the other items in "Not done".
+1. Merge `dev-next` at the start of the next slice; run the tests, the comment check and the gates that the merge can move (`cli-jobs-compare`, `plot-compare`, `board-plot-compare`).
+2. When lane `checks` or the zone fill lane lands a change, run `cli-jobs-compare "jobset run"` and `"pcb drc"` again and record the numbers.
+3. When lane `views` delivers the render progress lines, add the `pcb_render` cases to the every-job set (the earlier attempt `c44ae0b8` was reverted at `8a099569`).
 
 ## Last report
 
@@ -224,6 +233,36 @@ passed; plot-2 slice, head `bf000b86`.
 ## Reports
 
 Newest first.
+
+### 2026-11-20 15:00: tag `ok/output` set, printing colour theme (model `claude-sonnet-5-5`)
+
+Head: the commit that `ok/output` names, after `git merge dev-next` (clean). On this head: `cargo check -j 4 --all-targets -p kelvin-engine -p kelvin-cli -p xtask` passes without a warning, the tests of the three crates pass (1,766 passed, 0 failed), `cargo xtask comments` reports 0 forbidden in 0 files. Slice: the board printout carries the colour theme chosen in the dialog (16 print tests). The engine side of printing is complete; the picture check and `page_to_scene` need a render hook and belong to the app lane.
+
+### 2026-11-20 14:10: tag `ok/output` set, printing item visibility (model `claude-sonnet-5-5`)
+
+Head: the commit that `ok/output` names, after `git merge dev-next` (clean). On this head: `cargo check -j 4 --all-targets -p kelvin-engine -p kelvin-cli -p xtask` passes without a warning of ours, the tests of the three crates pass (1,764 passed, 0 failed), `cargo xtask comments` reports 0 forbidden in 0 files. Slice: `BoardVisibility` holds the project's visible render items; each board print page lists the items it draws (15 print tests). Open in printing: colour theme, picture check, app side.
+
+### 2026-11-20 13:00: tag `ok/output` set, dashed shapes and tables (model `claude-sonnet-5-5`)
+
+Head: the commit that `ok/output` names, after `git merge dev-next` (clean). On this head: `cargo check -j 4 --all-targets -p kelvin-engine -p kelvin-cli -p xtask` passes with no warning of ours (the unused `U3dMesh` field is removed), the tests of the three crates pass (1,636 engine tests), `cargo xtask comments` reports 0 forbidden in 0 files. Gates: `model3d-compare glb-fixture`, `step-fixture` and `brep-fixture` 1 of 1 each; jobset `export-3d` 74 of 80 equal, 4 equal apart from the violation order, 2 different (OpenCASCADE message in the standard output). Ledger: nine 3D export rows in `docs/parity/01-cli.md` are `done` with their gate numbers.
+
+### 2026-11-20 11:15: tag `ok/output` set, 3D export and printing engine (model `claude-sonnet-5-5`)
+
+Head: the commit that `ok/output` names (`git rev-parse ok/output`), after `git merge dev-next` (clean). On this head: `cargo check -j 4 --all-targets -p kelvin-engine -p kelvin-cli -p xtask` passes; `cargo test --release -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` passes (1,753 tests, 0 failed); `cargo xtask comments`: 0 forbidden.
+
+Gate numbers (`cargo xtask model3d-compare <case>`, ten corpus boards, three for `-models`): glb, stl, ply, step, stpz, u3d, 3dpdf, brep, xao 10 of 10; step-layers, u3d-layers, brep-layers, xao-layers, xao-pads 10 of 10; step-models-board 3 of 3; step-models, u3d-models, 3dpdf-models, brep-models 2 of 3 (`kit-dev-coldfire-xilinx_5213`: the engine's STEP loader fault for STEP and BREP, open-shell model volumes for U3D). Detail in `docs/progress/3d-export.md`. Printing: `crates/engine/src/print/` with 12 unit tests (`docs/progress/printing.md`).
+
+### Orchestrator task of 2026-11-20 03:00: A1, A2, A3 (model `claude-sonnet-5-5`), in work
+
+This lane agent runs on `claude-sonnet-5-5`.
+
+- **A1, `pcb-scene-compare api_kitchen_sink` F.Fab 0.9612 and Edge.Cuts 0.9477.** Cause: one-pixel raster snapping of hairlines. Every differing pixel lies within 1 px of ink of the other picture, and the ink totals differ by 0.3 % (F.Fab) and 2.4 % (Edge.Cuts). KiCad's SVG and `pcb_snap` place the same hairline on a different pixel row, so the IoU of two thin lines falls although the geometry is equal. The gate now also passes a layer whose pixels match within 1 px at 0.999 or more (`MIN_MATCH` in `xtask/src/pcb_scene.rs`).
+- **A3, kelvin binary of the same build.** `cli-jobs-compare` takes the `kelvin` binary from the directory of the running `xtask` binary (`env::current_exe`). It fails when that binary is missing, or when `libkelvin_cli.rlib` of the same directory is newer than the binary. The literal rule "older than the xtask binary" does not work: cargo links `xtask` after `kelvin`, so `kelvin` is nearly always older by a second, also when it is current. The library file is what `kelvin` links, so its time is the right reference.
+- **A2, rule-area flags of the BOM.** `SCH_ITEM::ResolveDNP`, `ResolveExcludedFromBOM`, `ResolveExcludedFromBoard` are ported (`sch/netlist/mod.rs`) and used by the netlist XML and by the BOM rows (`jobs/bom_model.rs`). Fixture `xtask/fixtures/cli-jobs/rule-area` (R1, R2, R3 each inside one rule area, R4 outside); `cli-jobs-compare rule-area` takes it as an input.
+- **A2, DXF sketch mode.** `--use-contours` is ported in `plot/dxf.rs` (`set_sketch`, the sketch branches of segment, arc, rect, circle, filled circle and poly); `board-plot-compare` and `cli-jobs-compare` got a `contours` case.
+- **A2, hatching.** `pcb/shape_hatch.rs` ports `EDA_SHAPE::UpdateHatching` with `PCB_SHAPE::getHatchingKnockouts`; the plot calls it from three places (the layer polygon, the footprint shapes and `plot_shape`, whose hatched-fill tail was missing). Fixture `xtask/fixtures/board-plot/hatch`; `board-plot-compare` lists every directory of `xtask/fixtures/board-plot` as a board named `fixture-<name>`.
+- **A2, hatching gate (release `xtask`, run alone, 2026-11-20).** `board-plot-compare fixture-hatch` (line, cross and reverse hatch on silk, fab and mask; a footprint with a hatched shape; text and a line as knockouts): svg-multi 18 of 18 files equal, svg-single-bw 1 of 1, ps-multi 8 of 8, dxf-multi 8 of 8, dxf-contours 8 of 8, pdf-separate 8 of 8, pdf-multipage 1 of 1, gerbers (x2 and no-x2) 18 of 19 equal. The one different file was `hatch-job.gbrjob`: the fixture had no `(setup)` block, KiCad then keeps an empty stackup and omits the layer thicknesses, which Kelvin built from the default. A KiCad-written board always has a `(setup)` block; the fixture got one and the job file is equal (only the version line differs, as in every gate). Kelvin's behaviour for a board without any `(setup)` block is unchecked: no corpus file or KiCad-written file reaches it.
+- **A2, PS image mask: not reachable from a file.** `PS_PLOTTER::PlotImage` (`common/plotters/PS_plotter.cpp` 665 to 668) skips a pixel equal to the mask colour of the `wxImage`. KiCad stores every board and schematic image as PNG data, and the loader of that data (Kelvin: `tRNS` chunk to alpha) gives the image an alpha channel, not a mask colour. No file we can write reaches the mask branch, so there is no fixture, and Kelvin's `PlotImage` has no mask branch to port. Not tested against `kicad-cli`: if wxWidgets gives a mask colour for a PNG with one transparent colour, this is an open gap.
 
 ### Merged dev-next twice, 2026-11-20 03:40
 

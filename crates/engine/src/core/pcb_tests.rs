@@ -595,6 +595,23 @@ fn add_text_takes_the_layer_defaults_and_cross_references() {
 }
 
 #[test]
+fn add_text_box_normalizes_the_corners_and_takes_the_layer_defaults() {
+    let mut engine = board("text_box", &footprint(""));
+    let before = engine.design().render(DocId::Board);
+    let args = json!({ "layer": "F.SilkS", "start": [5_000_000, 4_000_000], "end": [1_000_000, 1_000_000], "text": "note ${R1:VALUE}" });
+    engine.apply_batch(&[call("board.add_text_box", args)]).unwrap();
+    let Drawing::TextBox(text_box) = engine.design().pcb().drawings.last().unwrap().clone() else { panic!("not a text box") };
+    assert_eq!((text_box.shape.start, text_box.shape.end), (V2::new(1_000_000, 1_000_000), V2::new(5_000_000, 4_000_000)));
+    assert_eq!(text_box.text.text, format!("note ${{{FOOTPRINT}:VALUE}}"));
+    assert_eq!((text_box.shape.stroke.width, text_box.text.size, text_box.text.stroke_width), (100_000, V2::new(1_000_000, 1_000_000), 100_000));
+    assert_eq!((text_box.text.h_align, text_box.text.v_align), (crate::pcb::text::HAlign::Left, crate::pcb::text::VAlign::Top));
+    let same = json!({ "layer": "F.SilkS", "start": [0, 0], "end": [0, 0] });
+    assert!(engine.apply_batch(&[call("board.add_text_box", same)]).is_err());
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
 fn add_track_takes_the_start_net_and_width_and_splits() {
     let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
     let mut engine = board("track", &format!("{}\n{}", footprint(&pad), track()));
@@ -681,6 +698,51 @@ fn add_bezier_keeps_the_control_points() {
 }
 
 #[test]
+fn add_point_places_a_default_size_point_on_the_layer() {
+    let mut engine = board("point", &footprint(""));
+    let before = engine.design().render(DocId::Board);
+    engine.apply_batch(&[call("board.add_point", json!({ "layer": "Cmts.User", "at": [3_000_000, 4_000_000] }))]).unwrap();
+    let point = engine.design().pcb().points.last().unwrap().clone();
+    assert_eq!((point.pos, point.size, point.locked), (V2::new(3_000_000, 4_000_000), 1_000_000, false));
+    assert!(engine.apply_batch(&[call("board.add_point", json!({ "layer": "Nope", "at": [0, 0] }))]).is_err());
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn zone_cutout_and_similar_zone_derive_from_a_source_zone() {
+    let zone_id = "cccccccc-0000-4000-8000-000000000050";
+    let zone = filled_zone("N3", "F.Cu", 20, zone_id).replace("(uuid ", "(name \"GND\") (priority 2) (uuid ");
+    let mut engine = board("zone-derived", &format!("{}
+{zone}", footprint("")));
+    let before = engine.design().render(DocId::Board);
+    let mm = |value: i32| value * 1_000_000;
+    let rect = |x0: i32, y0: i32, x1: i32, y1: i32| json!([[mm(x0), mm(y0)], [mm(x1), mm(y0)], [mm(x1), mm(y1)], [mm(x0), mm(y1)]]);
+    let place = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]);
+    place(&mut engine, "board.add_zone_similar", json!({ "zone": zone_id, "points": rect(0, 0, 5, 5) })).unwrap();
+    let similar = engine.design().pcb().zones.last().unwrap().clone();
+    assert_eq!((engine.design().pcb().net_name(similar.net), similar.priority, similar.name.as_str(), similar.is_filled), ("N3", 2, "GND_1", false));
+    assert!(similar.is_on_copper_layer());
+    place(&mut engine, "board.add_zone_similar", json!({ "zone": similar.uuid.to_string(), "points": rect(0, 0, 5, 5) })).unwrap();
+    assert_eq!(engine.design().pcb().zones.last().unwrap().name, "GND_2");
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    let count = engine.design().pcb().zones.len();
+    place(&mut engine, "board.add_zone_cutout", json!({ "zone": zone_id, "points": rect(23, 23, 27, 27) })).unwrap();
+    let zones = &engine.design().pcb().zones;
+    assert_eq!(zones.len(), count);
+    let holed = zones.last().unwrap();
+    assert_eq!((holed.outline.len(), holed.is_filled, holed.priority), (2, false, 2));
+    let holed_id = holed.uuid;
+    place(&mut engine, "board.add_zone_cutout", json!({ "zone": holed_id.to_string(), "points": rect(24, 15, 26, 35) })).unwrap();
+    assert_eq!(engine.design().pcb().zones.len(), count + 1);
+    assert!(place(&mut engine, "board.add_zone_cutout", json!({ "zone": zone_id, "points": rect(0, 0, 5, 5) })).is_err());
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
 fn add_zone_and_rule_area_take_the_zone_defaults_and_a_free_priority() {
     let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
     let zone = filled_zone("N3", "F.Cu", 20, "cccccccc-0000-4000-8000-000000000050");
@@ -718,8 +780,14 @@ fn dimension_commands_take_the_board_defaults() {
         Drawing::Dimension(dimension) => dimension.clone(),
         other => panic!("not a dimension: {other:?}"),
     };
-    place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(10), 0], "height": mm(2) })).unwrap();
+    let aligned_args = json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(10), 0], "height": mm(2) });
+    let preview = engine.dimension_preview("board.add_dimension_aligned", &aligned_args).unwrap();
+    place(&mut engine, "board.add_dimension_aligned", aligned_args).unwrap();
     let aligned = last_dimension(&engine);
+    let mut preview = preview;
+    preview.text.uuid = aligned.text.uuid;
+    assert_eq!(preview, aligned, "the preview is the dimension that the command commits");
+    assert!(engine.dimension_preview("board.add_track", &json!({})).is_err());
     assert!(matches!(aligned.kind, crate::pcb::dimension::DimensionKind::Aligned { height, .. } if height == mm(2)));
     assert!(aligned.text.base.text.contains("10"), "{}", aligned.text.base.text);
     assert_eq!((aligned.line_thickness, aligned.text.base.size.x, aligned.precision, aligned.suppress_zeroes), (100_000, 1_000_000, 4, true));
@@ -732,7 +800,11 @@ fn dimension_commands_take_the_board_defaults() {
     assert_eq!(radial.text.base.pos, V2::new(3_000_000 + 3_810_000 + 12_700_000, 0));
     assert!(radial.text.base.text.starts_with("R "), "{}", radial.text.base.text);
     assert!(place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [0, 0], "height": 0 })).is_err());
-    for _ in 0..4 {
+    assert_eq!(aligned.arrow_direction, crate::pcb::dimension::ArrowDirection::Outward);
+    place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(10), 0], "height": mm(2), "arrow_direction": "inward" })).unwrap();
+    assert_eq!(last_dimension(&engine).arrow_direction, crate::pcb::dimension::ArrowDirection::Inward);
+    assert!(place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(10), 0], "height": 0, "arrow_direction": "up" })).is_err());
+    for _ in 0..5 {
         engine.undo().unwrap();
     }
     assert_eq!(engine.design().render(DocId::Board), before);

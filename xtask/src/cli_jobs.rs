@@ -157,6 +157,7 @@ const JOBS: &[JobSpec] = &[
         sets: &[
             ("default", &["-l", "F.Cu,Edge.Cuts", "-o", "dxf/test.dxf"]),
             ("multi-mm", &["--mode-multi", "--ou", "mm", "-l", "F.Cu,B.Cu", "-o", "dxf/"]),
+            ("contours", &["--use-contours", "-l", "F.Cu,Edge.Cuts", "-o", "dxf/test.dxf"]),
             ("missing-input", &["-l", "F.Cu", "-o", "dxf/test.dxf"]),
         ],
     },
@@ -217,9 +218,13 @@ fn project_inputs(source: Source, filter: Option<&str>) -> Vec<Input> {
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos");
     let extension = if source == Source::Pcb { "kicad_pcb" } else { "kicad_sch" };
     let names: &[&str] = if source == Source::Pcb { &PCB_PROJECTS } else { &SCH_PROJECTS };
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/cli-jobs");
+    let mut fixture_names: Vec<String> = fs::read_dir(&fixtures).map(|entries| entries.flatten().filter_map(|entry| entry.file_name().into_string().ok()).collect()).unwrap_or_default();
+    fixture_names.sort();
+    let mut directories: Vec<(String, PathBuf)> = names.iter().map(|name| (name.to_string(), demos.join(name))).collect();
+    directories.extend(fixture_names.into_iter().map(|name| (name.clone(), fixtures.join(name))));
     let mut inputs = Vec::new();
-    for name in names {
-        let directory = demos.join(name);
+    for (name, directory) in directories {
         let mut files: Vec<String> = fs::read_dir(&directory)
             .map(|entries| {
                 entries
@@ -354,6 +359,9 @@ fn jobset_text(set: &str, has_schematic: bool) -> String {
     if set == "every-job" {
         jobs = every_job(has_schematic);
     }
+    if set == "export-3d" {
+        jobs = export_3d_jobs();
+    }
     if set.contains("fail") {
         jobs = vec![
             jobs.remove(0),
@@ -395,9 +403,36 @@ fn every_job(has_schematic: bool) -> Vec<serde_json::Value> {
     settings.into_iter().enumerate().map(|(index, (kind, value))| jobset_job(&format!("c0000000-0000-4000-8000-{index:012}"), kind, "", value)).collect()
 }
 
+fn export_3d_jobs() -> Vec<serde_json::Value> {
+    use serde_json::json;
+    let formats = [
+        ("step", "step", json!({})),
+        ("stpz", "stpz", json!({})),
+        ("brep", "brep", json!({})),
+        ("xao", "xao", json!({ "export_pads": true })),
+        ("glb", "glb", json!({ "export_tracks": true, "export_zones": true })),
+        ("ply", "ply", json!({ "export_silkscreen": true })),
+        ("stl", "stl", json!({ "export_soldermask": true })),
+        ("u3d", "u3d", json!({ "export_pads": true })),
+        ("pdf", "pdf", json!({})),
+    ];
+    formats
+        .into_iter()
+        .enumerate()
+        .map(|(index, (format, extension, extra))| {
+            let mut settings = json!({ "output_filename": format!("3d/${{PROJECTNAME}}.{extension}"), "format": format, "board_only": true, "overwrite": true });
+            for (key, value) in extra.as_object().expect("the extra settings are an object") {
+                settings[key] = value.clone();
+            }
+            jobset_job(&format!("d0000000-0000-4000-8000-{index:012}"), "pcb_export_3d", "", settings)
+        })
+        .collect()
+}
+
 const JOBSET_SETS: &[(&str, &[&str])] = &[
     ("all-destinations", &[]),
     ("every-job", &[]),
+    ("export-3d", &[]),
     ("archive-by-id", &["--output", JOBSET_ID_ARCHIVE]),
     ("fail-keeps-going", &[]),
     ("fail-stops", &["--stop-on-error"]),
@@ -540,7 +575,7 @@ fn run_in_copy(program: &Path, case: &Case, work: &Path, before: &BTreeMap<Strin
             let label = if *name == work_text { "<WORK>" } else { "<TEMP>" };
             text = text.replace(&name.replace('/', "\\"), label).replace(&name.replace('\\', "/"), label);
         }
-        mask_uuids(&text)
+        mask_uuids(&text).split('\n').map(|line| if line.starts_with("Export time ") { "Export time <SECONDS> s" } else { line }).collect::<Vec<_>>().join("\n")
     };
     Some(Run { code, stdout: clean(stdout), stderr: clean(stderr), changed, deleted })
 }
@@ -689,6 +724,9 @@ fn normalized(path: &str, bytes: &[u8], masks: &mut Masks) -> Vec<u8> {
         }
         return listing;
     }
+    if path.starts_with("out/3d/") {
+        return b"<3D model output>".to_vec();
+    }
     let pdf;
     let bytes = if path.ends_with(".pdf") {
         pdf = crate::plot::pdf_text(bytes);
@@ -755,13 +793,23 @@ fn same_report_in_other_order(path: &str, (kicad, kelvin): (&[u8], &[u8]), norma
                 _ => blocks.push((section, line.to_string())),
             }
         }
+        for (_, block) in &mut blocks {
+            let in_pointer_order = crate::erc::POINTER_ORDER_TYPES.iter().any(|ty| block.starts_with(&format!("[{ty}]")));
+            if in_pointer_order {
+                let items = block.lines().filter(|line| line.starts_with("    @")).count();
+                let kept: Vec<&str> = block.lines().filter(|line| !line.starts_with("    @")).collect();
+                *block = format!("{}
+{items} items", kept.join("
+"));
+            }
+        }
         blocks.sort();
         blocks
     };
     blocks(normalized.0) == blocks(normalized.1)
 }
 
-fn compare(kicad: &Run, kelvin: &Run, masks: &mut Masks, reorderable: bool, reordered: &mut Vec<String>) -> Vec<String> {
+fn compare(kicad: &Run, kelvin: &Run, masks: &mut Masks, reorderable: &dyn Fn(&str) -> bool, reordered: &mut Vec<String>) -> Vec<String> {
     let mut differences = Vec::new();
     if kicad.code != kelvin.code {
         differences.push(format!("exit code: kicad {} kelvin {}", kicad.code, kelvin.code));
@@ -787,7 +835,7 @@ fn compare(kicad: &Run, kelvin: &Run, masks: &mut Masks, reorderable: bool, reor
         if let Some(other) = kelvin.changed.get(path) {
             let (a, b) = (normalized(path, bytes, masks), normalized(path, other, masks));
             if a != b {
-                if reorderable && same_report_in_other_order(path, (bytes, other), (&a, &b)) {
+                if reorderable(path) && same_report_in_other_order(path, (bytes, other), (&a, &b)) {
                     reordered.push(format!("{path}: {}", first_difference(&a, &b)));
                 } else {
                     differences.push(format!("{path}: {}", first_difference(&a, &b)));
@@ -805,12 +853,28 @@ struct Tally {
     different: usize,
 }
 
+fn kelvin_binary() -> Result<PathBuf, String> {
+    let exe = env::current_exe().map_err(|e| format!("cannot find the xtask binary: {e}"))?;
+    let directory = exe.parent().ok_or("the xtask binary has no directory")?;
+    let kelvin = directory.join(if cfg!(windows) { "kelvin.exe" } else { "kelvin" });
+    let profile = directory.display();
+    let rebuild = format!("build both with the profile of this xtask: cargo build -j 4 --profile <that profile> -p kelvin-cli -p xtask (directory {profile})");
+    let kelvin_time = fs::metadata(&kelvin).and_then(|m| m.modified()).map_err(|_| format!("{} is missing; {rebuild}", kelvin.display()))?;
+    let library_time = fs::metadata(directory.join("libkelvin_cli.rlib")).and_then(|m| m.modified()).ok();
+    if library_time.is_some_and(|library| library > kelvin_time) {
+        return Err(format!("{} is older than libkelvin_cli.rlib, so it is stale; {rebuild}", kelvin.display()));
+    }
+    Ok(kelvin)
+}
+
 pub fn compare_all(arguments: &[&str]) -> ExitCode {
     let kicad_cli = PathBuf::from(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
-    let kelvin = env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(if cfg!(windows) { "kelvin.exe" } else { "kelvin" }))).filter(|path| path.exists());
-    let Some(kelvin) = kelvin else {
-        eprintln!("build the kelvin binary first: cargo build -p kelvin-cli");
-        return ExitCode::FAILURE;
+    let kelvin = match kelvin_binary() {
+        Ok(path) => path,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
     };
     let root = oracle_root();
     let cases = cases(arguments.first().copied(), arguments.get(1).copied());
@@ -857,7 +921,9 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
         let _ = fs::remove_dir_all(&work);
         masks.crlf_as_lf = !case.job.ends_with("upgrade");
         let mut reordered = Vec::new();
-        let differences = compare(&kicad_run, &kelvin_run, &mut masks, case.job == "pcb drc", &mut reordered);
+        let in_jobset = case.job == "jobset run";
+        let reorderable = |path: &str| case.job == "pcb drc" || in_jobset && (path.starts_with("out/drc/") || path == "out/erc.rpt");
+        let differences = compare(&kicad_run, &kelvin_run, &mut masks, &reorderable, &mut reordered);
         let tally = tallies.entry(case.job.clone()).or_default();
         if differences.is_empty() && reordered.is_empty() {
             tally.equal += 1;

@@ -281,7 +281,7 @@ pub(super) fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle) -> [V2; 4] 
     }
 }
 
-fn rotate_text_box(text_box: &mut TextBox, centre: V2, angle: EdaAngle, max_error: i32) {
+pub(crate) fn rotate_text_box(text_box: &mut TextBox, centre: V2, angle: EdaAngle, max_error: i32) {
     text_box.shape.rotate(centre, angle, max_error);
     let angle = (text_box.text.angle + angle).normalized();
     set_angle(&mut text_box.text, angle);

@@ -60,7 +60,7 @@ fn check_post_machined(run: &mut DrcRun) {
         for other in connected_parents(run, item, true) {
             let is_post_machined = match other.view(board) {
                 ItemRef::Pad(pad) => pad.is_backdrilled_or_post_machined(layer, board),
-                ItemRef::Via(via) => via.is_backdrilled_or_post_machined(layer),
+                ItemRef::Via(via) => via.is_backdrilled_or_post_machined(layer, board),
                 _ => false,
             };
             if !is_post_machined {

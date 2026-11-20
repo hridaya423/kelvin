@@ -478,6 +478,14 @@ impl<'n, 'a> DataModel<'n, 'a> {
         self.symbol_flag(reference, variant, |v| v.excluded_from_pos_files, reference.symbol.excluded_from_pos_files)
     }
 
+    fn rule_area_flag(&self, reference: &Reference<'a>, of_area: impl Fn(&crate::sch::items::RuleArea) -> bool) -> bool {
+        let items = &self.netlist.design.screen(reference.screen).items;
+        let Some(index) = items.iter().position(|item| matches!(item, crate::sch::screen::SchItem::Symbol(symbol) if std::ptr::eq(symbol, reference.symbol))) else {
+            return false;
+        };
+        self.netlist.rule_area_flag((reference.screen, index, reference.symbol), reference.sheet, of_area)
+    }
+
     fn sheet_dnp(&self, reference: &Reference, variant: &str) -> bool {
         self.netlist.sheet_flag(reference.sheet, variant, |v| v.dnp, |s| s.dnp)
     }
@@ -701,10 +709,12 @@ impl<'n, 'a> DataModel<'n, 'a> {
             {
                 continue;
             }
-            if self.exclude_dnp && self.in_any_variant(|variant| self.dnp(reference, variant) || self.sheet_dnp(reference, variant)) {
+            if self.exclude_dnp && self.in_any_variant(|variant| self.dnp(reference, variant) || self.rule_area_flag(reference, |area| area.dnp) || self.sheet_dnp(reference, variant)) {
                 continue;
             }
-            if !self.include_excluded && self.in_any_variant(|variant| self.excluded_from_bom(reference, variant) || self.sheet_excluded_from_bom(reference, variant)) {
+            if !self.include_excluded && self.in_any_variant(|variant| {
+                self.excluded_from_bom(reference, variant) || self.rule_area_flag(reference, |area| area.excluded_from_bom) || self.sheet_excluded_from_bom(reference, variant)
+            }) {
                 continue;
             }
             let sheets = &self.netlist.design.sheets;

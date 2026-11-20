@@ -315,8 +315,10 @@ impl DrcInput {
         let mut drc = DrcBoard::new(&path, board, project);
         drc.rebuild_connectivity();
         let expr = drc.expr_board();
-        let rules = text.map(str::to_string).or(rules);
-        let (engine, error) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
+        let (engine, error) = match text {
+            Some(draft) => DrcEngine::with_unexpanded_rules_text(&expr, Some(draft), &rules_file),
+            None => DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file),
+        };
         if let Some(error) = error {
             let reason = match error {
                 RulesError::Parse(error) => error.to_string(),

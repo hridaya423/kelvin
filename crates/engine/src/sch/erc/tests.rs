@@ -446,3 +446,96 @@ fn the_dialog_run_marks_the_first_unannotated_symbol_and_each_pair_of_equal_refe
     assert_eq!((dialog_unannotated, dialog_duplicates), (1, 3));
     assert_eq!(dialog_markers, cli_markers + 4);
 }
+
+fn simulation_issue_markers(rule_area: Option<(&str, bool)>) -> usize {
+    let rule_area = rule_area.map_or(String::new(), |(points, excluded)| {
+        let excluded = if excluded { "yes" } else { "no" };
+        format!(
+            "(rule_area (polyline (pts {points}) (stroke (width 0) (type dash)) (fill (type none)) \
+             (uuid 22222222-2222-4222-8222-222222222222)) (exclude_from_sim {excluded}))"
+        )
+    });
+    let text = format!(
+        "(kicad_sch (version 20250114) (generator \"eeschema\") (generator_version \"9.0\") \
+         (uuid 11111111-1111-4111-8111-111111111111) (paper \"A4\") \
+         (lib_symbols (symbol \"Device:R\" (property \"Reference\" \"R\" (at 0 0 0)) (property \"Value\" \"R\" (at 0 0 0)) \
+         (symbol \"R_1_1\" (pin passive line (at 0 3.81 270) (length 1.27) (name \"~\" (effects (font (size 1.27 1.27)))) \
+         (number \"1\" (effects (font (size 1.27 1.27))))) \
+         (pin passive line (at 0 -3.81 90) (length 1.27) (name \"~\" (effects (font (size 1.27 1.27)))) \
+         (number \"2\" (effects (font (size 1.27 1.27)))))))) \
+         (symbol (lib_id \"Device:R\") (at 50.8 50.8 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
+         (uuid 33333333-3333-4333-8333-333333333333) \
+         (property \"Reference\" \"R1\" (at 53.34 50.8 0)) (property \"Value\" \"10k\" (at 53.34 53.34 0)) \
+         (property \"Sim.Library\" \"missing.lib\" (at 50.8 50.8 0)) (property \"Sim.Name\" \"model\" (at 50.8 50.8 0)) \
+         (pin \"1\" (uuid 44444444-4444-4444-8444-444444444444)) (pin \"2\" (uuid 55555555-5555-4555-8555-555555555555)) \
+         (instances (project \"sim\" (path \"/11111111-1111-4111-8111-111111111111\" (reference \"R1\") (unit 1))))) \
+         {rule_area} (sheet_instances (path \"/\" (page \"1\"))))"
+    );
+    let folder = std::env::temp_dir().join(format!("kelvin-erc-sim-rule-area-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("the test folder is made");
+    let file = folder.join("sim.kicad_sch");
+    std::fs::write(&file, text).expect("the schematic is written");
+    let count = with_netlist(&file, |netlist| {
+        let mut settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
+        settings.set_severity(ErcCode::SimulationModel, RPT_SEVERITY_ERROR);
+        let mut tester = Erc::new(netlist, &settings);
+        tester.test_sim_model_issues();
+        let markers = tester.screens.into_markers();
+        Ok(markers.iter().filter(|marker| marker.item.code == ErcCode::SimulationModel).count())
+    })
+    .expect("the schematic loads");
+    let _ = std::fs::remove_dir_all(&folder);
+    count
+}
+
+#[test]
+fn a_symbol_inside_a_rule_area_that_is_excluded_from_simulation_has_no_model_check() {
+    let around = "(xy 40 40) (xy 60 40) (xy 60 60) (xy 40 60)";
+    let elsewhere = "(xy 100 100) (xy 120 100) (xy 120 120) (xy 100 120)";
+    assert_eq!(simulation_issue_markers(None), 1);
+    assert_eq!(simulation_issue_markers(Some((around, false))), 1);
+    assert_eq!(simulation_issue_markers(Some((elsewhere, true))), 1);
+    assert_eq!(simulation_issue_markers(Some((around, true))), 0);
+}
+
+fn unresolved_variable_markers(library_text: &str) -> usize {
+    let text = format!(
+        "(kicad_sch (version 20250114) (generator \"eeschema\") (generator_version \"9.0\") \
+         (uuid 11111111-1111-4111-8111-111111111111) (paper \"A4\") \
+         (lib_symbols (symbol \"Device:R\" (property \"Reference\" \"R\" (at 0 0 0)) (property \"Value\" \"R\" (at 0 0 0)) \
+         (symbol \"R_1_1\" (text \"{library_text}\" (at 1 2 0) (effects (font (size 1.27 1.27)))) \
+         (pin passive line (at 0 3.81 270) (length 1.27) (name \"~\" (effects (font (size 1.27 1.27)))) \
+         (number \"1\" (effects (font (size 1.27 1.27))))) \
+         (pin passive line (at 0 -3.81 90) (length 1.27) (name \"~\" (effects (font (size 1.27 1.27)))) \
+         (number \"2\" (effects (font (size 1.27 1.27)))))))) \
+         (symbol (lib_id \"Device:R\") (at 50.8 50.8 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
+         (uuid 33333333-3333-4333-8333-333333333333) \
+         (property \"Reference\" \"R1\" (at 53.34 50.8 0)) (property \"Value\" \"10k\" (at 53.34 53.34 0)) \
+         (pin \"1\" (uuid 44444444-4444-4444-8444-444444444444)) (pin \"2\" (uuid 55555555-5555-4555-8555-555555555555)) \
+         (instances (project \"sim\" (path \"/11111111-1111-4111-8111-111111111111\" (reference \"R1\") (unit 1))))) \
+         (sheet_instances (path \"/\" (page \"1\"))))"
+    );
+    let folder = std::env::temp_dir().join(format!("kelvin-erc-library-text-vars-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("the test folder is made");
+    let file = folder.join("vars.kicad_sch");
+    std::fs::write(&file, text).expect("the schematic is written");
+    let count = with_netlist(&file, |netlist| {
+        let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
+        let mut tester = Erc::new(netlist, &settings);
+        tester.test_text_vars();
+        let markers = tester.screens.into_markers();
+        Ok(markers.iter().filter(|marker| marker.item.code == ErcCode::UnresolvedVariable).count())
+    })
+    .expect("the schematic loads");
+    let _ = std::fs::remove_dir_all(&folder);
+    count
+}
+
+#[test]
+fn a_text_inside_a_library_symbol_with_an_unknown_variable_is_unresolved() {
+    assert_eq!(unresolved_variable_markers("plain text"), 0);
+    assert_eq!(unresolved_variable_markers("${VALUE}"), 0);
+    assert_eq!(unresolved_variable_markers("${NO_SUCH_FIELD}"), 1);
+}

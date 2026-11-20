@@ -8,6 +8,7 @@ const WIRE: &str = "cccccccc-0000-4000-8000-000000000001";
 
 fn engine(name: &str) -> Engine {
     let dir = std::env::temp_dir().join(format!("kelvin-sch-grid-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file: PathBuf = dir.join("t.kicad_sch");
     std::fs::write(
@@ -52,4 +53,15 @@ fn graphics_and_far_points_keep_the_point() {
     assert_eq!(graphics, json!({ "at": [100_000, 30_000], "grid": 1_270_000, "snapped_to": "none", "item": null }));
     let far = snap(&engine, [5_000_000, 5_000_000], "connectable", false);
     assert_eq!(far["snapped_to"], json!("none"));
+}
+
+#[test]
+fn the_items_that_move_do_not_attract_the_cursor() {
+    let engine = engine("skip");
+    let at = json!([100_000, 30_000]);
+    let kept = engine.query("grid.snap", &json!({ "document": "t.kicad_sch", "at": at, "snap_to_grid": false })).unwrap();
+    assert_eq!(kept["snapped_to"], json!("anchor"));
+    let skipped = engine.query("grid.snap", &json!({ "document": "t.kicad_sch", "at": at, "snap_to_grid": false, "skip": [WIRE] })).unwrap();
+    assert_eq!(skipped["snapped_to"], json!("none"));
+    assert_eq!(skipped["at"], at);
 }

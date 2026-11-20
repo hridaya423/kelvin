@@ -21,6 +21,7 @@ use crate::geom::util::ki_round;
 use crate::geom::{V2, V2L};
 
 use super::board::Board;
+use super::post_machining::post_machining_knockout;
 use super::layer::*;
 use super::pad::{Pad, PadAttrib, ZoneLayerOverride};
 use super::padstack::{DrillShape, PadShape, Padstack, PadstackMode, UnconnectedLayerMode, INNER_LAYERS};
@@ -460,6 +461,7 @@ impl Pad {
         let ps = &self.padstack;
         in_drill(ps.secondary_drill.start, ps.secondary_drill.end, ps.secondary_drill.size.x)
             || in_drill(ps.tertiary_drill.start, ps.tertiary_drill.end, ps.tertiary_drill.size.x)
+            || post_machining_knockout(board, ps, layer) > 0
     }
 }
 

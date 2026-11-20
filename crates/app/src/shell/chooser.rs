@@ -5,7 +5,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::library::search::{SearchHit, search};
 use kelvin_engine::library::LibraryKind;
-use kelvin_render::library::symbol_preview;
+use kelvin_render::library::{schematic_preview, symbol_preview};
 use rune::{Cursor, El, Key, TextEdit, col, edit_access, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
 use serde_json::json;
@@ -32,8 +32,14 @@ pub struct Chooser {
     pub cursor: usize,
     pub power: bool,
     pub unfold: Option<Unfold>,
+    pub blocks: Option<Blocks>,
     pub footprint: String,
     pub drawn: bool,
+}
+
+pub struct Blocks {
+    pub sheet: bool,
+    pub pool: Vec<SearchHit>,
 }
 
 pub struct Unfold {
@@ -45,7 +51,7 @@ pub struct Unfold {
 impl Chooser {
     fn new(power: bool) -> Chooser {
         let start = if power { "power " } else { "" };
-        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, footprint: String::new(), drawn: false }
+        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false }
     }
 
     pub fn hit(&self) -> Option<&SearchHit> {
@@ -59,6 +65,38 @@ pub fn open(s: &mut State, power: bool) {
     }
     tools::selection_tool(s);
     s.chooser = Some(Chooser::new(power));
+    search_again(s);
+}
+
+pub fn open_blocks(s: &mut State, sheet: bool) {
+    if s.ui.view != View::Schematic || s.engine.is_none() {
+        return;
+    }
+    let reply = s.engine.as_ref().and_then(|engine| engine.query("design_block.list", &json!({})).ok());
+    let text = |entry: &serde_json::Value, key: &str| entry[key].as_str().unwrap_or_default().to_owned();
+    let pool: Vec<SearchHit> = reply
+        .iter()
+        .flat_map(|reply| reply["blocks"].as_array().into_iter().flatten())
+        .filter(|entry| entry["has_schematic"] == true)
+        .map(|entry| SearchHit {
+            lib_id: text(entry, "id"),
+            library: text(entry, "library"),
+            name: text(entry, "name"),
+            description: text(entry, "description"),
+            keywords: text(entry, "keywords"),
+            score: 0,
+            exact: false,
+            pins: 0,
+        })
+        .collect();
+    if pool.is_empty() {
+        s.toast("No design blocks", "No design block library holds a block with a schematic. Save a sheet as a design block first.", false);
+        return;
+    }
+    tools::selection_tool(s);
+    let mut chooser = Chooser::new(false);
+    chooser.blocks = Some(Blocks { sheet, pool });
+    s.chooser = Some(chooser);
     search_again(s);
 }
 
@@ -103,7 +141,11 @@ pub fn open_unfold(s: &mut State) {
 pub fn search_again(s: &mut State) {
     let (Some(chooser), Some(engine)) = (s.chooser.as_mut(), s.engine.as_ref()) else { return };
     let text = chooser.filter.text.trim().to_owned();
-    if let Some(unfold) = &chooser.unfold {
+    if let Some(blocks) = &chooser.blocks {
+        let wanted = text.to_lowercase();
+        chooser.hits = blocks.pool.iter().filter(|hit| [&hit.name, &hit.description, &hit.keywords].iter().any(|field| field.to_lowercase().contains(&wanted))).cloned().collect();
+        chooser.total = chooser.hits.len();
+    } else if let Some(unfold) = &chooser.unfold {
         let wanted = text.to_lowercase();
         chooser.hits = unfold.members.iter().filter(|hit| hit.name.to_lowercase().contains(&wanted)).cloned().collect();
         chooser.total = chooser.hits.len();
@@ -119,9 +161,38 @@ pub fn search_again(s: &mut State) {
     refresh_preview(s);
 }
 
+fn refresh_block_preview(s: &mut State, block: Option<String>) {
+    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
+    let appearance = &s.ui.eeschema;
+    let file = block
+        .zip(s.engine.as_ref())
+        .and_then(|(block, engine)| engine.query("design_block.info", &json!({ "block": block })).ok())
+        .and_then(|info| info["schematic_file"].as_str().map(std::path::PathBuf::from));
+    let shown = file.and_then(|file| {
+        schematic_preview(&file, (PREVIEW_W as u32, PREVIEW_H as u32), |render| {
+            render.apply_appearance(appearance);
+            render.layer_colors = colors.into_iter().collect();
+        })
+    });
+    let drawn = shown.is_some();
+    if let Some(shown) = shown {
+        let canvas = &mut s.canvases[PREVIEW];
+        canvas.scene = shown.scene;
+        canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
+    }
+    if let Some(chooser) = s.chooser.as_mut() {
+        chooser.footprint.clear();
+        chooser.drawn = drawn;
+    }
+}
+
 fn refresh_preview(s: &mut State) {
     let Some(chooser) = s.chooser.as_ref() else { return };
     let lib_id = chooser.hit().map(|hit| hit.lib_id.clone()).filter(|_| chooser.unfold.is_none());
+    if chooser.blocks.is_some() {
+        refresh_block_preview(s, lib_id);
+        return;
+    }
     let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
     let appearance = &s.ui.eeschema;
     let loaded = lib_id.zip(s.engine.as_ref()).and_then(|(lib_id, engine)| engine.libraries().symbol(&lib_id).ok());
@@ -163,10 +234,12 @@ pub fn pick(s: &mut State, index: Option<usize>) {
     }
     let Some(lib_id) = chooser.hit().map(|hit| hit.lib_id.clone()) else { return };
     let (power, unfold) = (chooser.power, chooser.unfold.as_ref().map(|unfold| (unfold.bus, unfold.at)));
+    let block = chooser.blocks.as_ref().map(|blocks| blocks.sheet);
     s.chooser = None;
-    match unfold {
-        Some((bus, at)) => tools::start_unfold(s, bus, lib_id, at),
-        None => tools::start_symbol_place(s, lib_id, power),
+    match (unfold, block) {
+        (Some((bus, at)), _) => tools::start_unfold(s, bus, lib_id, at),
+        (_, Some(sheet)) => tools::start_block(s, lib_id, sheet),
+        _ => tools::start_symbol_place(s, lib_id, power),
     }
 }
 
@@ -202,7 +275,7 @@ fn preview(s: &State, chooser: &Chooser) -> El {
         .fill(c.well)
         .clip_rounded(radius::ROW)
         .children(chooser.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()));
-    let pins = hit.map(|hit| format!("{} {}", hit.pins, if hit.pins == 1 { "pin" } else { "pins" })).unwrap_or_default();
+    let pins = hit.map(|hit| if hit.pins == 0 { String::new() } else { format!(" · {} {}", hit.pins, if hit.pins == 1 { "pin" } else { "pins" }) }).unwrap_or_default();
     let line = |label: &'static str, value: String| {
         col()
             .gap(1.0)
@@ -211,7 +284,7 @@ fn preview(s: &State, chooser: &Chooser) -> El {
     };
     let mut details = col().key("chooser-detail").gap(8.0).w(PREVIEW_W).child(well);
     if let Some(hit) = hit {
-        details = details.child(col().gap(1.0).child(text(hit.name.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap()).child(text(format!("{} · {pins}", hit.lib_id)).font(ty::LABEL).color(c.ink_muted).wrap()));
+        details = details.child(col().gap(1.0).child(text(hit.name.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap()).child(text(format!("{}{pins}", hit.lib_id)).font(ty::LABEL).color(c.ink_muted).wrap()));
         if !hit.description.is_empty() {
             details = details.child(line("Description", hit.description.clone()));
         }
@@ -243,12 +316,12 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
     let c = &s.theme.c;
     let input = text_input(&chooser.filter, ty::BODY)
         .key(FILTER)
-        .label(if chooser.unfold.is_some() { "Filter members" } else { "Filter symbols" })
+        .label(if chooser.unfold.is_some() { "Filter members" } else if chooser.blocks.is_some() { "Filter design blocks" } else { "Filter symbols" })
         .single_line()
         .autofocus()
         .grow(1.0)
         .min_w(0.0)
-        .placeholder(if chooser.unfold.is_some() { "Filter members" } else { "Search symbols" }, c.ink_muted)
+        .placeholder(if chooser.unfold.is_some() { "Filter members" } else if chooser.blocks.is_some() { "Search design blocks" } else { "Search symbols" }, c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(|s: &mut State| &mut s.chooser.as_mut().expect("the chooser is open while its input shows").filter))
         .on_input_change(|s: &mut State, _| search_again(s))
@@ -269,10 +342,12 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
             }
             _ => false,
         });
-    let title = match (&chooser.unfold, chooser.power) {
-        (Some(_), _) => "Unfold from bus",
-        (None, true) => "Place power symbol",
-        (None, false) => "Place symbol",
+    let title = match (&chooser.unfold, &chooser.blocks, chooser.power) {
+        (Some(_), _, _) => "Unfold from bus",
+        (_, Some(blocks), _) if blocks.sheet => "Draw sheet from design block",
+        (_, Some(_), _) => "Place design block",
+        (None, None, true) => "Place power symbol",
+        (None, None, false) => "Place symbol",
     };
     let field = row().h(space::CONTROL).px(8.0).gap(8.0).items_center().radius(radius::ROW).fill(c.well).child(icon(&glyphs::SEARCH, 14.0).color(c.ink_muted)).child(input);
     let sheet = col()
@@ -320,3 +395,17 @@ pub fn place_scene(s: &mut State, lib_id: &str, at: (i32, i32)) {
     tools::start_symbol_place(s, lib_id.to_owned(), false);
     tools::sheet_draw_scene_cursor(s, at);
 }
+
+pub fn blocks_scene(s: &mut State) {
+    s.set_view(View::Schematic);
+    let path = s.engine.as_ref().and_then(|engine| engine.design().schematic().hierarchy.get(1).map(|sheet| sheet.path.as_string()));
+    let Some(path) = path else { return };
+    for (command, args) in [
+        ("design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "Scene blocks", "overwrite": true })),
+        ("design_block.save_sheet", json!({ "sheet": path, "library": "Blocks", "name": "Sockets", "description": "The sockets of the programmer", "keywords": "socket connector", "overwrite": true })),
+    ] {
+        s.engine_call(kelvin_engine::core::Call { command: command.into(), args });
+    }
+    open_blocks(s, false);
+}
+

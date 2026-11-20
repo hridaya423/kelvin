@@ -12,6 +12,7 @@ use crate::geom::{V2, V2D, V2L};
 use super::board::Board;
 use super::layer::*;
 use super::pad::ZoneLayerOverride;
+use super::post_machining::post_machining_knockout;
 use super::padstack::UnconnectedLayerMode;
 use super::track::{Track, Via};
 
@@ -170,18 +171,18 @@ impl Via {
         self.zone_layer_overrides.get(&layer).copied().unwrap_or(ZoneLayerOverride::None)
     }
 
-    pub fn is_backdrilled_or_post_machined(&self, layer: PcbLayerId) -> bool {
+    pub fn is_backdrilled_or_post_machined(&self, layer: PcbLayerId, board: &Board) -> bool {
         if !layer.is_copper() {
             return false;
         }
         [&self.padstack.secondary_drill, &self.padstack.tertiary_drill].iter().any(|d| {
             d.size.x > 0 && d.start != UNDEFINED_LAYER && d.end != UNDEFINED_LAYER && layer_range_contains(d.start, d.end, layer)
-        })
+        }) || post_machining_knockout(board, &self.padstack, layer) > 0
     }
 
     pub fn effective_shape(&self, layer: PcbLayerId, flash: bool, board: &Board) -> ShapeCircle {
         let drill_value = self.drill_value(&board.legacy, board.net_name(self.net));
-        if layer != UNDEFINED_LAYER && self.is_backdrilled_or_post_machined(layer) {
+        if layer != UNDEFINED_LAYER && self.is_backdrilled_or_post_machined(layer, board) {
             let ps = &self.padstack;
             let mut hole_size = 0;
             if ps.front_post_machining.mode.is_some() {

@@ -6,11 +6,16 @@
 mod board;
 mod clarify;
 mod draw;
+mod draw_dimension;
+mod pair_card;
+mod via_card;
+mod size_card;
 mod zone_card;
 mod edit;
 mod filter;
 mod grid;
 mod measure;
+mod probe;
 mod route;
 mod select;
 mod sheet;
@@ -75,12 +80,16 @@ pub enum Active {
     Move(edit::Move),
     Route(route::Route),
     Draw(draw::Draw),
+    Probe,
 }
 
 #[derive(Default)]
 pub struct Tools {
     pub active: Option<Active>,
     zone_net: Option<i32>,
+    sizes: Option<size_card::SizeCard>,
+    pair_card: bool,
+    via_card: Option<&'static str>,
     pub select: select::Select,
     router_mode: route::Mode,
     camera: Option<(usize, [f64; 2], f64)>,
@@ -126,6 +135,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
         Some(Active::Draw(_)) => draw::primary(s, d, tx),
+        Some(Active::Probe) => probe::primary(s, d),
         None => select::primary(s, d, tx),
     }
 }
@@ -137,6 +147,9 @@ pub fn secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
     tx.instant();
     if s.tools.active.is_none() {
         select::secondary(s, [e.x, e.y]);
+        let at = e.window();
+        super::palette::menu::open(s, [at.x, at.y]);
+    } else if routing_tool(s) || drawing_tool(s) {
         let at = e.window();
         super::palette::menu::open(s, [at.x, at.y]);
     }
@@ -151,6 +164,7 @@ pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Move(_)) => edit::moved(s, point, tx.mods()),
         Some(Active::Route(_)) => route::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
+        Some(Active::Probe) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -183,6 +197,15 @@ pub fn moving(s: &State) -> bool {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if size_card::on_key(s, ev, tx) {
+        return true;
+    }
+    if pair_card::on_key(s, ev, tx) {
+        return true;
+    }
+    if via_card::on_key(s, ev, tx) {
+        return true;
+    }
     if s.tools.select.clarify.is_some() {
         tx.instant();
         return clarify::on_key(s, ev);
@@ -198,6 +221,18 @@ pub fn start_measure(s: &mut State) {
         s.tools.select.cancel();
         s.tools.active = Some(Active::Measure(measure::Measure::default()));
     }
+}
+
+pub fn probing(s: &State) -> bool {
+    matches!(s.tools.active, Some(Active::Probe))
+}
+
+pub fn start_probe(s: &mut State) {
+    probe::start(s);
+}
+
+pub fn probe_click(s: &mut State, point: [f32; 2]) {
+    probe::click(s, point);
 }
 
 pub fn start_move(s: &mut State) {
@@ -234,12 +269,20 @@ pub fn unfold_scene(s: &mut State, chain: bool) {
     sheet_draw::scene_unfold(s, chain);
 }
 
+pub fn refresh_sheet_draw(s: &mut State) {
+    sheet_draw::refresh(s);
+}
+
+pub fn drag_scene(s: &mut State) {
+    sheet_draw::scene_drag(s);
+}
+
 pub fn next_unit_scene(s: &mut State) {
     sheet_draw::scene_next_unit(s);
 }
 
-pub fn sheet_pin_scene(s: &mut State, tx: &mut Tx) {
-    sheet_draw::scene_sheet_pin(s, tx);
+pub fn sheet_pin_scene(s: &mut State, labelled: bool, typed: &str) {
+    sheet_draw::scene_sheet_pin(s, labelled, typed);
 }
 
 pub fn find_bus(s: &State) -> Option<(Kiid, V2)> {
@@ -248,6 +291,10 @@ pub fn find_bus(s: &State) -> Option<(Kiid, V2)> {
 
 pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
     sheet_draw::start_unfold(s, bus, member, at);
+}
+
+pub fn start_block(s: &mut State, block: String, sheet: bool) {
+    sheet_draw::start_block(s, block, sheet);
 }
 
 pub fn start_next_unit(s: &mut State) {
@@ -284,7 +331,7 @@ pub fn sheet_drawing_kind(s: &State) -> Option<SheetDrawKind> {
 pub fn sheet_draw_scene(s: &mut State, kind: SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
     let to = |&(x, y): &(i32, i32)| V2::new(x, y);
     let points: Vec<V2> = points.iter().map(to).collect();
-    s.tools.active = Some(Active::SheetDraw(sheet_draw::Draw::rigged(kind, &points, to(&cursor), anchored)));
+    s.tools.active = Some(Active::SheetDraw(sheet_draw::Draw::rigged(kind, &points, to(&cursor), anchored, s.ui.eeschema.drawing_line_mode)));
 }
 
 pub fn drawing(s: &State) -> Option<SymbolDrawKind> {
@@ -316,6 +363,14 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "polygon" => draw::Kind::Polygon,
         "zone" => draw::Kind::Zone,
         "rule-area" => draw::Kind::RuleArea,
+        "bezier" => draw::Kind::Bezier,
+        "aligned" => draw::Kind::DimAligned,
+        "via" => draw::Kind::Via,
+        "point" => draw::Kind::Point,
+        "textbox" => draw::Kind::TextBox,
+        "orthogonal" => draw::Kind::DimOrthogonal,
+        "center" => draw::Kind::DimCenter,
+        "radial" => draw::Kind::DimRadial,
         _ => draw::Kind::Arc,
     };
     draw::scene(s, kind, state);
@@ -329,8 +384,31 @@ pub fn drawing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Draw(_)))
 }
 
+pub fn selected_zone(s: &State) -> Option<kelvin_engine::kiid::Kiid> {
+    draw::selected_zone(s)
+}
+
+pub fn draw_tool(s: &State) -> Option<&draw::Draw> {
+    match &s.tools.active {
+        Some(Active::Draw(d)) => Some(d),
+        _ => None,
+    }
+}
+
 pub fn routing(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Route(r)) if r.routing())
+}
+
+pub fn routing_now(s: &State) -> bool {
+    route::routing_now(s)
+}
+
+pub fn route_has_other_end(s: &State) -> bool {
+    routing_now(s) && s.net.zip(s.pcb.as_ref()).is_some_and(|(net, pcb)| pcb.has_unconnected(net))
+}
+
+pub fn route_corner_mode(s: &State) -> Option<String> {
+    route::corner_mode(s)
 }
 
 pub fn routing_tool(s: &State) -> bool {
@@ -368,6 +446,7 @@ pub fn select_net(s: &mut State) {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    size_card::poll(s, tx);
     let expired = select::poll(s, now);
     if let Some(due) = s.tools.select.press_due() {
         tx.wake_at(due);
@@ -394,6 +473,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Move(m)) => edit::overlay(s, m),
         Some(Active::Route(r)) => route::overlay(s, r),
         Some(Active::Draw(d)) => draw::overlay(s, d),
+        Some(Active::Probe) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -409,7 +489,25 @@ pub fn layer(s: &State) -> Vec<El> {
     if let Some(Active::Draw(d)) = &s.tools.active {
         out.extend(zone_card::view(s, d));
     }
+    if let Some(card) = &s.tools.sizes {
+        out.extend(size_card::view(s, card));
+    }
+    out.extend(pair_card::view(s));
+    out.extend(via_card::view(s));
     out
+}
+
+pub fn sizes_scene(s: &mut State, kind: &str) {
+    size_card::scene(s, kind);
+}
+
+pub fn via_scene(s: &mut State) {
+    route_scene(s, "head");
+    via_card::open(s, "through");
+}
+
+pub fn pair_scene(s: &mut State, kind: &str) {
+    pair_card::scene(s, kind);
 }
 
 pub fn status(s: &State) -> Option<String> {
@@ -420,17 +518,19 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::SymbolDraw(d)) => d.kind().action(),
         Some(Active::SheetDraw(d)) => d.kind().action(),
         Some(Active::Measure(_)) => Action::Measure,
+        Some(Active::Move(m)) if m.keeps_connections() => Action::DragKeep,
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,
         Some(Active::Route(_)) => Action::RouteSingleTrack,
         Some(Active::Draw(_)) => return None,
+        Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
     };
     let name = s.keymap.binding(action).name.clone();
     Some(match &s.tools.active {
-        Some(Active::Route(r)) if r.routing() => format!("{name} · {}", s.tools.router_mode.label()),
-        Some(Active::Route(_)) => format!("{name} · {} · click a pad, via or track to start", s.tools.router_mode.label()),
+        Some(Active::Route(r)) if r.routing() => format!("{name} · {}{}", s.tools.router_mode.label(), pair_card::suffix(s)),
+        Some(Active::Route(_)) => format!("{name} · {}{} · click a pad, via or track to start", s.tools.router_mode.label(), pair_card::suffix(s)),
         Some(Active::SymbolDraw(d)) => format!("{name} · {}", d.hint()),
         Some(Active::SheetDraw(d)) => format!("{name} · {}", d.hint()),
         _ => name,

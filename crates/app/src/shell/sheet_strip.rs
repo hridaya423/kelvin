@@ -1,4 +1,4 @@
-use rune::{El, Icon, el, row};
+use rune::{El, Icon, col, el, row};
 
 use super::tools::{self, SheetDrawKind as DrawKind};
 use super::chrome::{icon_button, pill};
@@ -8,12 +8,20 @@ use super::{State, View};
 use crate::theme::space;
 
 const BUTTON: f32 = 28.0;
+const SLOT: f32 = BUTTON + 2.0;
+const LEFT_PANEL: f32 = 264.0;
+const RIGHT_PANEL: f32 = 320.0;
+
+fn right_panel(s: &State) -> f32 {
+    if s.simulator.as_ref().is_some_and(|simulator| !simulator.expanded) { crate::simulator::DOCK_W } else { RIGHT_PANEL }
+}
+const FULL_WIDTH: f32 = 780.0;
 
 const GROUPS: [&[DrawKind]; 4] = [
     &[DrawKind::Symbol, DrawKind::Power],
     &[DrawKind::Wire, DrawKind::Bus, DrawKind::BusEntry, DrawKind::Junction, DrawKind::NoConnect],
-    &[DrawKind::Label, DrawKind::GlobalLabel, DrawKind::HierLabel, DrawKind::Text, DrawKind::Sheet, DrawKind::SheetPin],
-    &[DrawKind::Line, DrawKind::Rectangle, DrawKind::Circle, DrawKind::Arc],
+    &[DrawKind::Label, DrawKind::GlobalLabel, DrawKind::HierLabel, DrawKind::ClassLabel, DrawKind::Text, DrawKind::TextBox, DrawKind::Table, DrawKind::Sheet, DrawKind::SheetPin],
+    &[DrawKind::Line, DrawKind::Rectangle, DrawKind::Circle, DrawKind::Arc, DrawKind::Bezier, DrawKind::RuleArea, DrawKind::Image],
 ];
 
 fn glyph(kind: DrawKind) -> &'static Icon {
@@ -21,6 +29,12 @@ fn glyph(kind: DrawKind) -> &'static Icon {
         DrawKind::Text => &icons::TEXT,
         DrawKind::Sheet => &icons::SHEET,
         DrawKind::SheetPin => &icons::SHEET_PIN,
+        DrawKind::Bezier => &icons::BEZIER,
+        DrawKind::TextBox => &icons::TEXT_BOX,
+        DrawKind::Table => &icons::TABLE,
+        DrawKind::RuleArea => &icons::RULE_AREA,
+        DrawKind::Image => &icons::IMAGE,
+        DrawKind::ClassLabel => &icons::CLASS_LABEL,
         DrawKind::BusEntry => &icons::BUS_ENTRY,
         DrawKind::Rectangle => &icons::RECTANGLE,
         DrawKind::Circle => &icons::CIRCLE,
@@ -38,7 +52,7 @@ fn glyph(kind: DrawKind) -> &'static Icon {
     }
 }
 
-pub fn strip(s: &State) -> Option<El> {
+fn strip(s: &State, window_w: f32) -> Option<El> {
     if s.ui.view != View::Schematic || s.sheets.is_none() {
         return None;
     }
@@ -58,14 +72,30 @@ pub fn strip(s: &State) -> Option<El> {
             .help_keys(s.keymap.caps(action))
             .on_press(move |s: &mut State| s.run(action))
     };
-    let mut items = vec![select];
+    let mut items = vec![(false, select)];
     for (i, group) in GROUPS.iter().enumerate() {
-        items.push(el().key(format!("sch-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge));
-        items.extend(group.iter().map(|&kind| button(kind)));
+        items.push((true, el().key(format!("sch-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge)));
+        items.extend(group.iter().map(|&kind| (false, button(kind))));
     }
-    Some(pill(c).key("sch-tools").px(4.0).gap(2.0).children(items))
+    let room = window_w - LEFT_PANEL - right_panel(s);
+    if room >= FULL_WIDTH {
+        return Some(pill(c).key("sch-tools").px(4.0).gap(2.0).children(items.into_iter().map(|(_, item)| item)));
+    }
+    let per_row = (((room - 8.0) / SLOT).floor() as usize).max(4);
+    let mut rows: Vec<Vec<El>> = vec![Vec::new()];
+    for (gap, item) in items {
+        let last = rows.last_mut().expect("one row exists");
+        if last.len() == per_row {
+            rows.push(if gap { Vec::new() } else { vec![item] });
+        } else if !(gap && last.is_empty()) {
+            last.push(item);
+        }
+    }
+    Some(col().key("sch-tools").gap(4.0).items_center().children(rows.into_iter().enumerate().map(|(i, items)| pill(c).key(format!("sch-tools-{i}")).px(4.0).gap(2.0).children(items))))
 }
 
-pub fn row_of(s: &State) -> Option<El> {
-    strip(s).map(|strip| row().key("sch-tools-row").pin(Some(0.0), Some(space::TOOL_STRIP_TOP), Some(0.0), None).justify_center().child(strip))
+pub fn row_of(s: &State, window_w: f32) -> Option<El> {
+    let full = window_w - LEFT_PANEL - right_panel(s) >= FULL_WIDTH;
+    let at = row().key("sch-tools-row").justify_center();
+    strip(s, window_w).map(|strip| if full { at.pin(Some(0.0), Some(space::TOOL_STRIP_TOP), Some(0.0), None).child(strip) } else { at.pin(Some(LEFT_PANEL), Some(space::TOOL_STRIP_TOP), Some(right_panel(s)), None).child(strip) })
 }

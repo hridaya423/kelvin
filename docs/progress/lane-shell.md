@@ -6,6 +6,11 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 13:05, round 27 scenes
+
+- Add Row and Add Existing set `LibraryTables.reveal` in the state functions (`library_tables_add`, `library_tables_add_existing`); `poll` takes the flag and sends the scroll and the caret (`reveal_library_row`), so the click, the palette command, the key and the scene get it. The click handlers of the view are plain again. Judged: `D:/kelvin/snaps/libtables4/lt-symbol-libraries-bad-row.png` (row 224 in view, caret in its Nickname cell).
+- Scene `layer-menu` opens the menu under the active layer row: `D:/kelvin/snaps/layermenu/lm2-layer-menu.png`.
+
 ### 2026-11-20 12:40, net names unescaped, Edit Text and Graphic Properties
 
 - Round 26 fault: net names show through `unescape_string` now (`NetEntry::label`): Nets tab rows, filter match, tooltips, palette `#` hits, zone card, zone status line. The inspector already did. Names that go to the engine or the project file stay as stored. Test `the_nets_tab_shows_and_filters_a_net_name_unescaped` (a `/VPP{slash}MCLR` name).

@@ -1540,6 +1540,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         dialog_scene(s, Action::CleanupGraphics, &[], &["merge_rects", "delete_redundant"]);
         (crate::dialogs::pcb::CLEANUP_GRAPHICS.buttons[0].press)(s);
     }),
+    ("toast-long-title", |s| s.toast("Update or change footprints from the library", "2 items changed.", true)),
     ("zone-manager", |s| dialog_scene(s, Action::ZoneManager, &[], &[])),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),

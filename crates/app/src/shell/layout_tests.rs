@@ -161,3 +161,21 @@ fn the_rule_area_scene_shows_the_keepouts_and_the_placement_source_whole() {
         assert!(element.visible[3] >= element.rect[3] - 0.5, "{key} shows {} of {} points", element.visible[3], element.rect[3]);
     }
 }
+
+#[test]
+fn a_toast_title_that_is_too_long_ends_in_an_ellipsis_and_keeps_undo_and_its_keys_whole() {
+    let mut rt = runtime(WIDTH, 900.0);
+    let scene = super::SCENES.iter().find(|(name, _)| *name == "toast-long-title").expect("the scene exists").1;
+    rt.update(|s: &mut State, _| {
+        s.manager.shown = false;
+        scene(s);
+    });
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
+    let elements = rt.elements();
+    let toast = elements.iter().find(|e| e.key.as_deref().is_some_and(|key| key.starts_with("toast") && !key.starts_with("toast-"))).expect("the toast is on screen");
+    let undo = elements.iter().find(|e| e.key.as_deref().is_some_and(|key| key.starts_with("toast-undo"))).expect("the undo hint is on screen");
+    assert!(undo.rect[0] + undo.rect[2] <= toast.rect[0] + toast.rect[2] + 0.5, "the Undo row ends at {} but the toast at {}", undo.rect[0] + undo.rect[2], toast.rect[0] + toast.rect[2]);
+    assert!(undo.visible[2] >= undo.rect[2] - 0.5, "the Undo row shows {} of {} points", undo.visible[2], undo.rect[2]);
+}

@@ -116,6 +116,17 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 22:05, round 40 corrections, Synchronized Pins Mode, previous and next symbol (scopes footprint-assignment, sim, symbol-editor), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev` (`544cf9f1`). Gate on this head, debug profile, `TMP` on drive C, each build started with at least 21 GB free (64 GB): comments 0 forbidden in 0 files, `cargo te` 1,694 passed 0 failed 3 ignored, `cargo ti` 0 failed, `cargo to` 0 failed; `cargo test -p kelvin-app` 217 passed. Tag `ok/schematic` set on this head.
+1. Correction 1: the lower tab "Operating point" is gone; the values show only in the plot area (`simulator-op-1x.png` judged). The Cursor 1 and Cursor 2 pills show only when a plot exists.
+2. Correction 2: while the libraries load, the footprint names in the symbol list use the normal colour; red returns after the load ends (`footprint-assignment-loading-1x.png` judged: no red name).
+3. Correction 3, evidence against the premise: KiCad 10.0.8 has no `fp-info-cache` reader or writer. `ReadCacheFromFile` and `WriteCacheToFile` are not in `pcbnew/footprint_info_impl.cpp`, `common/footprint_info.cpp` or `include/footprint_info.h`; the name `fp-info-cache` occurs only in `common/local_history.cpp` and `common/git/git_init_handler.cpp` as an excluded file. KiCad's reuse is in memory: `ReadFootprintFiles` returns at once when `FOOTPRINT_LIBRARY_ADAPTER::GenerateTimestamp` (`pcbnew/footprint_library_adapter.cpp:220`: sum of `TimestampDir` of the `.kicad_mod` files plus a nickname hash) equals `m_list_timestamp`. Kelvin now ports that: `footprint_list_timestamp` and `footprint_library_timestamp` (`core/sch_cvpcb.rs`), the list kept in `State::footprint_cache`. Measured with four libraries (856 footprints, warm file cache): first open 716 ms, second open 12.8 ms (test `a_second_open_reuses_the_footprint_list_while_the_libraries_are_unchanged`, runs with `KICAD10_FOOTPRINT_DIR` set). I did not re-read the 15,472 stock footprints from a cold drive D. A new session reads again, as in KiCad. A disk cache would be a Kelvin addition with our own format; say if you want it.
+4. Correction 4: with more than 30 matches the preview takes 120 px instead of 200 px, so the list shows 12 rows instead of 9; the preview fits its box (`footprint-assignment-1x.png` judged). A movable divider is not built.
+5. Symbol editor: Synchronized Pins Mode (Edit menu item and palette action, checked state; the app passes `synchronized` to `lib_pin.add`, `lib_pin.set`, `lib_pin.repeat`, `lib_item.delete`), and Display Previous Symbol and Display Next Symbol (View menu). Ledger rows set to partial with notes. Surprise: the app does not know `units_locked`, so the default of the toggle ignores locked units.
+Loop times: app build 10 to 52 s, `cargo test -p kelvin-app` 76 to 104 s, gate 7 min.
+Next: Cursors in the workbook and more than two cursors, Edit with Symbol Editor, Rescue and Remap symbols, Config equivalence files dialog.
+
 ### 2026-11-20 21:45, simulator plot cursors (scope sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev` (`9e8d879c`). Gate on this head `8c57f901`, debug profile, `TMP` on drive C, each build started with at least 21 GB free (91 GB): comments 0 forbidden in 0 files, `cargo te` 1,693 passed 0 failed 3 ignored, `cargo ti` 0 failed, `cargo to` 0 failed; `cargo test -p kelvin-app` 212 passed. Tag `ok/schematic` set on this head.
@@ -384,6 +395,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 ## For the orchestrator
 
 Open: none.
+
+22:05 (verdict of round 40 received): item 3 of the verdict names a KiCad disk cache that does not exist in 10.0.8; evidence and what I built instead are in the report of 22:05.
 
 21:05 (order of 21:00 received): builds start at 21 GB or more, read in the same command, and use only the four loop commands. Drive C had 72 GB at the gate start. Report of 21:05 is at the top of `## Reports`. Surprise for the orchestrator: the round 38 verdict that KiCad draws operating point values as plain text does not match the source; see item 2 of that report.
 

@@ -40,7 +40,7 @@ fn cleanup_tracks_removes_duplicates_and_zero_length_tracks_and_merges_collinear
     .join("\n");
     let mut engine = board("cleanup-tracks", &items);
     let before = engine.design().render(DocId::Board);
-    assert!(clean(&mut engine, json!({})).is_empty(), "no option is on");
+    assert_eq!(clean(&mut engine, json!({ "dry_run": true })), ["Remove duplicate track"], "KiCad removes duplicate segments without any option");
     let options = json!({ "redundant_vias": true, "merge_collinear": true });
     let mut dry = options.clone();
     dry["dry_run"] = json!(true);
@@ -84,12 +84,26 @@ fn cleanup_tracks_removes_dangling_tracks_until_none_is_left_and_keeps_locked_an
 }
 
 #[test]
-fn cleanup_tracks_removes_a_via_on_a_through_hole_pad_a_track_inside_a_pad_and_a_track_that_shorts_two_nets() {
+fn cleanup_tracks_removes_a_via_on_a_through_hole_pad_and_a_track_inside_a_pad() {
     let pad = "(pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\") (net \"N1\") (uuid \"cccccccc-0000-4000-8000-000000000002\"))";
-    let items = [footprint(pad), via(1, (10.0, 10.0)), segment(2, (10.0, 10.0), (10.2, 10.0), "N1"), segment(3, (10.0, 10.0), (15.0, 10.0), "N2")].join("\n");
+    let items = [footprint(pad), via(1, (10.0, 10.0)), segment(2, (10.0, 10.0), (10.2, 10.0), "N1")].join("
+");
     let mut engine = board("cleanup-pads", &items);
-    let messages = clean(&mut engine, json!({ "redundant_vias": true, "tracks_in_pads": true, "remove_shorting": true }));
-    assert!(messages.contains(&"Remove redundant via".to_string()), "{messages:?}");
-    assert!(messages.contains(&"Remove track inside pad".to_string()), "{messages:?}");
-    assert!(messages.contains(&"Remove track shorting two nets".to_string()), "{messages:?}");
+    let before = engine.design().render(DocId::Board);
+    let messages = clean(&mut engine, json!({ "redundant_vias": true, "tracks_in_pads": true }));
+    assert_eq!(messages, ["Remove redundant via", "Remove track inside pad"]);
+    assert_eq!(track_count(&engine), 0);
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn cleanup_tracks_removes_a_track_that_touches_a_pad_of_another_net() {
+    let pads = "(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"cccccccc-0000-4000-8000-000000000002\"))                 (pad \"2\" smd rect (at 5 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"cccccccc-0000-4000-8000-000000000003\"))";
+    let items = [footprint(pads), segment(1, (10.0, 10.0), (15.0, 10.0), "N1")].join("
+");
+    let mut engine = board("cleanup-shorts", &items);
+    assert!(clean(&mut engine, json!({ "dry_run": true })).is_empty(), "the option is off");
+    assert_eq!(clean(&mut engine, json!({ "remove_shorting": true })), ["Remove track shorting two nets"]);
+    assert_eq!(track_count(&engine), 0);
 }

@@ -551,9 +551,12 @@ fn cleanup_tracks_and_vias(commit: &mut Commit, args: &Args) -> Result<(), Comma
         ),
     };
     let netclass = args.opt_text("netclass").filter(|name| !name.is_empty());
-    let net_settings = NetSettings::load(Some(commit.project_file()?), &board.legacy);
+    let net_settings = match netclass {
+        Some(_) => Some(NetSettings::load(Some(commit.project_file()?), &board.legacy)),
+        None => None,
+    };
     let selected = args.bool("selected_only").then(|| args.opt_ids("selection").unwrap_or_default().iter().copied().collect());
-    let filter = Filter { selected, net, netclass: netclass.map(|name| (&net_settings, name)), layer };
+    let filter = Filter { selected, net, netclass: net_settings.as_ref().zip(netclass), layer };
     let mut work = board.clone();
     let data = ConnectivityData::build(&mut work);
     let mut cleaner = Cleaner { board: work, data, filter, dry_run, deleted: HashSet::new(), removed: Vec::new(), merged: HashMap::new(), rows: Vec::new(), connected: HashMap::new() };

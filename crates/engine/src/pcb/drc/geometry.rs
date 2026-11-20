@@ -322,7 +322,7 @@ impl ExprBoard<'_> {
                 Shape::Compound(textbox_effective_shape(board, footprint, textbox))
             }
             ItemRef::PcbTable(table) => Shape::Compound(table_effective_shape(board, table)),
-            ItemRef::PcbDimension(dimension) => {
+            ItemRef::Dimension(dimension) => {
                 let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
                 Shape::Compound(dimension_effective_shape(board, footprint, dimension))
             }

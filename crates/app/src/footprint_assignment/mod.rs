@@ -29,6 +29,7 @@ pub const TITLE: &str = "Assign Footprints";
 const LIMIT: usize = 400;
 const REPAINT: Duration = Duration::from_millis(100);
 const PREVIEW_SIZE: (u32, u32) = (360, 140);
+const PREVIEW_FIT: (u32, u32) = (232, 90);
 
 pub struct Row {
     pub id: String,
@@ -268,7 +269,7 @@ impl State {
 
     fn fp_preview(&mut self) {
         let id = self.assign.as_ref().and_then(|assign| assign.candidates.get(assign.chosen)).map(|row| row.id.clone());
-        let shown = id.zip(self.engine.as_ref()).and_then(|(id, engine)| engine.libraries().footprint(&id).ok()).and_then(|footprint| footprint_preview(&footprint, PREVIEW_SIZE));
+        let shown = id.zip(self.engine.as_ref()).and_then(|(id, engine)| engine.libraries().footprint(&id).ok()).and_then(|footprint| footprint_preview(&footprint, PREVIEW_FIT));
         let drawn = shown.is_some();
         if let Some(shown) = shown {
             let canvas = &mut self.canvases[PREVIEW];

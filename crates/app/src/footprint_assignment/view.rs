@@ -21,6 +21,8 @@ const ROW_H: f32 = 28.0;
 const LIBRARY_W: f32 = 220.0;
 const SYMBOLS_W: f32 = 470.0;
 const PREVIEW_H: f32 = 200.0;
+const PREVIEW_COMPACT_H: f32 = 120.0;
+const MANY_MATCHES: usize = 30;
 const CAPTION_H: f32 = 36.0;
 const STATUS_H: f32 = 24.0;
 const NOTE_H: f32 = 24.0;
@@ -104,7 +106,7 @@ fn symbol_line(s: &State, index: usize) -> El {
     let Some(component) = a.model.netlist.components.get(index) else { return el() };
     let on = index == a.cursor;
     let footprint = component.fpid.format();
-    let missing = !footprint.is_empty() && a.missing(index);
+    let missing = a.loading.is_none() && !footprint.is_empty() && a.missing(index);
     let (shown, ink) = if footprint.is_empty() { ("not assigned".to_owned(), c.ink_muted.alpha(0.7)) } else if missing { (footprint, c.error) } else { (footprint, c.ink_muted) };
     let changed = a.original.get(index).is_some_and(|original| *original != component.fpid.format());
     row().h(ROW_H)
@@ -201,11 +203,11 @@ fn symbols(s: &State, a: &Assign, body: f32) -> El {
 fn preview(s: &State, a: &Assign, well_h: f32) -> El {
     let c = &s.theme.c;
     let chosen = a.candidates.get(a.chosen);
-    let well = el().key("fp-preview").h(well_h).grow(1.0).radius(radius::ROW).fill(c.well).clip_rounded(radius::ROW).children(a.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()));
+    let well = el().key("fp-preview").h(well_h).w(well_h * super::PREVIEW_SIZE.0 as f32 / super::PREVIEW_SIZE.1 as f32).radius(radius::ROW).fill(c.well).clip_rounded(radius::ROW).children(a.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()));
     let caption = chosen.map(|row| {
         col().gap(2.0).child(text(row.id.clone()).font(ty::LABEL_STRONG).color(c.ink).truncate()).children((!row.description.is_empty()).then(|| text(row.description.clone()).font(ty::LABEL).color(c.ink_muted).truncate()))
     });
-    col().key("fp-preview-pane").px(12.0).py(8.0).gap(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(row().child(well)).child(col().h(CAPTION_H).children(caption))
+    col().key("fp-preview-pane").px(12.0).py(8.0).gap(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(row().justify_center().child(well)).child(col().h(CAPTION_H).children(caption))
 }
 
 fn loading_pane(c: &Colors, a: &Assign) -> El {
@@ -238,14 +240,15 @@ fn footprints(s: &State, a: &Assign, body: f32) -> El {
     }
     let note_h = if note.is_some() { NOTE_H } else { 0.0 };
     let available = body - space::ROW_H - STATUS_H - note_h - PREVIEW_CHROME;
-    let list_h = (((available - PREVIEW_H) / ROW_H).floor().max(1.0)) * ROW_H;
+    let preview_h = if a.total > MANY_MATCHES { PREVIEW_COMPACT_H } else { PREVIEW_H };
+    let list_h = (((available - preview_h) / ROW_H).floor().max(1.0)) * ROW_H;
     col().grow(1.0)
         .min_w(0.0)
         .child(group_label(c, "Footprints"))
         .child(col().h(STATUS_H).px(12.0).child(text(a.status.clone()).font(ty::LABEL).color(c.ink_muted).truncate()))
         .child(col().h(list_h).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
         .children(note.map(|note| col().h(NOTE_H).px(12.0).child(note)))
-        .child(preview(s, a, (available - list_h).max(PREVIEW_H)))
+        .child(preview(s, a, (available - list_h).max(preview_h)))
 }
 
 fn toolbar(s: &State, a: &Assign) -> El {

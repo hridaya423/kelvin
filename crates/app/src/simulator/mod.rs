@@ -49,7 +49,6 @@ pub enum Panel {
 pub enum Bottom {
     Console,
     Netlist,
-    Points,
     Cursors,
 }
 
@@ -58,7 +57,6 @@ impl Bottom {
         match self {
             Bottom::Console => "Console",
             Bottom::Netlist => "Netlist",
-            Bottom::Points => "Operating point",
             Bottom::Cursors => "Cursors",
         }
     }

@@ -10,7 +10,7 @@ use kelvin_engine::sim::simulator::queries::{RunRequest, run_request, simulation
 use rune::Tx;
 use serde_json::Value;
 
-use super::{Bottom, DEFAULT_TRACES, Run, sim};
+use super::{DEFAULT_TRACES, Run, sim};
 use crate::shell::State;
 
 const OPTIONS: u32 = 2544;
@@ -132,7 +132,6 @@ impl State {
         match received {
             Ok((reply, chosen)) => {
                 let run = Run::from_json(&reply);
-                simulator.bottom = if run.points.is_empty() { simulator.bottom } else { Bottom::Points };
                 simulator.chosen = chosen;
                 simulator.run = Some(run);
                 simulator.error = None;

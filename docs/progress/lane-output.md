@@ -225,6 +225,10 @@ passed; plot-2 slice, head `bf000b86`.
 
 Newest first.
 
+### Merged dev-next twice, 2026-11-20 03:40
+
+`dev-next` merged at the start of the slice (no conflict) and again at `472c7dab` (the settings guard of lane shell `project::protect_user_settings`, and `c3bd6b22` of this lane; no conflict). `cargo test --release -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on both merge heads: 1,570 passed, 0 failed. `cargo xtask comments`: 0 forbidden. `ok/output` is on the head of the second merge. The lane runs no `kelvin-app` test and no `--snap`.
+
 ### Jobset DRC: the schematic comes from the job's own file name, 2026-11-20 01:50
 
 In a jobset run KiCad leaves the file name of a board job empty, and `PCBNEW_JOBS_HANDLER::JobExportDrc` builds the schematic path from `m_filename`. In a jobset it therefore finds no schematic, prints "Failed to fetch schematic netlist for parity tests." and runs no parity check. Kelvin filled the empty name with the project's board first and found the schematic, so it printed "Found N schematic parity issues". `PcbDrc` has a new plain field `input_was_empty`; `fill_input_file` sets it, and `job_export_drc` looks up the schematic from the empty name when it is set. A direct `kelvin pcb drc` does not go through `fill_input_file`: nothing changes for it.
@@ -232,6 +236,8 @@ In a jobset run KiCad leaves the file name of a board job empty, and `PCBNEW_JOB
 Gate `cli-jobs-compare "jobset run"` (release `xtask`, run alone): 70 cases, 66 equal, 4 different (before: 59 equal, 11 different; the 7 cases that now agree were all the parity difference). The 4 left: `microwave` and `multichannel_mixer` and `One-Air-Max` `every-job` (the DRC report lists other violations: lane checks), and `One-Air-Max` `all-destinations` (the ERC report lists two items in another order: lane checks). `cargo test --release -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask`: 1,567 passed, 0 failed. `cargo xtask comments`: 0 forbidden.
 
 Fault of the method, recorded: `cargo xtask` runs the debug `xtask`, which starts the debug `kelvin.exe` next to it. A gate run that builds only `--release` therefore measures a stale binary. Run `C:/kelvin-build/target-output/release/xtask.exe <gate>` after a release build. Four overlapping gate runs of mine also wrote into one scratch folder and made a log with false differences; the log of that run was discarded and the gate was run again alone.
+
+Full gate `cli-jobs-compare` on the head after the second `dev-next` merge (release `xtask`, run alone): 785 cases, 761 equal, 17 equal apart from the violation order, 7 different (before this slice: 753, 17, 15). The 7: the DRC report of microwave, multichannel_mixer and One-Air-Max in a jobset (other violations), the ERC report of One-Air-Max in a jobset and in `sch erc` mils and JSON cases (item order), and `pcb drc --refill-zones --save-board` of One-Air-Max (the zone fill differs at one outline point). All 7 belong to lanes `checks` and zone fill.
 
 Build directory: pruned at the order of 01:13 (the debug tree, `target-skdbg`, old executables in `release/deps`): 8.09 GB freed, `target-output` 9.5 GB to 2.1 GB, drive C 47.2 GB free after.
 

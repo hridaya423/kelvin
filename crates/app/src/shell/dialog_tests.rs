@@ -1054,3 +1054,17 @@ fn the_layer_menu_shows_and_hides_the_layers_of_its_presets_as_kicad_does() {
     pick(&mut s, LayerPick::HideAllButActive);
     assert_eq!(visible(&s), [B_FAB.0]);
 }
+
+#[test]
+fn the_nets_tab_shows_and_filters_a_net_name_unescaped() {
+    use super::layers_panel::nets::shown;
+    let Some(mut s) = board() else { return };
+    let at = s.doc.nets.iter().position(|net| !net.name.is_empty()).expect("a named net");
+    s.doc.nets[at].name = "/VPP{slash}MCLR".to_owned();
+    assert_eq!(s.doc.nets[at].label(), "/VPP/MCLR");
+    s.net_filter = rune::TextEdit::new("vpp/mclr");
+    let listed = shown(&s);
+    assert!(listed.contains(&at) && listed.iter().all(|&net| s.doc.nets[net].label().to_lowercase().contains("vpp/mclr")));
+    s.net_filter = rune::TextEdit::new("{slash}");
+    assert!(shown(&s).is_empty(), "the filter matches the shown name, not the stored one");
+}

@@ -30,7 +30,7 @@ pub fn start_net(s: &State) -> Option<i32> {
 }
 
 fn name_of(s: &State, net: i32) -> Option<String> {
-    s.doc.nets.iter().find(|n| n.code == net).map(|n| n.name.clone()).filter(|name| !name.is_empty())
+    s.doc.nets.iter().find(|n| n.code == net).filter(|n| !n.name.is_empty()).map(|n| n.label())
 }
 
 pub fn candidates(s: &State, chosen: Option<i32>) -> Vec<Candidate> {

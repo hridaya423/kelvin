@@ -6,6 +6,11 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 12:40, net names unescaped, Edit Text and Graphic Properties
+
+- Round 26 fault: net names show through `unescape_string` now (`NetEntry::label`): Nets tab rows, filter match, tooltips, palette `#` hits, zone card, zone status line. The inspector already did. Names that go to the engine or the project file stay as stored. Test `the_nets_tab_shows_and_filters_a_net_name_unescaped` (a `/VPP{slash}MCLR` name).
+- New: Edit Text and Graphic Properties (engine command `board.edit_text_and_graphics` and dialog); details and open items in `docs/progress/dialogs-pcb.md`, slice 3. Judged: `D:/kelvin/snaps/globaledit/ge-edit-text-graphics.png`, `ge-edit-text-graphics-defaults.png`. Tests: engine 1,521 lib tests pass, app 165.
+
 ### 2026-11-20 11:50, round 25 faults
 
 - A. Add Row and Add Existing (Manage Libraries) scroll the new row into view and put the caret in its Nickname cell (`library_tables/view.rs::show_selected`; Add Existing only when the library was added, not when the nickname exists already). Judged: `D:/kelvin/snaps/libtables3/lt-add-row.png` (real click, script `D:/kelvin/shell/scripts/library_add_row.json`: row 224 in the picture, caret in the cell). Test line: `library_tables_selected_key` names the new row.

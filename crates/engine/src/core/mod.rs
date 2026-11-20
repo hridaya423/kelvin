@@ -43,6 +43,7 @@ mod pcb_dimension;
 mod pcb_via;
 pub mod pcb_draw;
 mod pcb_barcode;
+mod pcb_global_edit;
 mod pcb_text;
 mod pcb_track;
 mod pcb_zone_create;

@@ -435,7 +435,7 @@ pub fn status(s: &State, d: &Draw) -> String {
         (Kind::Text, _) => d.kind.first(),
     };
     if d.kind == Kind::Zone {
-        let net = d.net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map_or("no net".to_owned(), |n| n.name.clone());
+        let net = d.net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map_or("no net".to_owned(), |n| n.label());
         return format!("{name} · {net} · {next}");
     }
     if matches!(d.kind, Kind::RuleArea | Kind::Text) {

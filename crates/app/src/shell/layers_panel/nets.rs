@@ -17,7 +17,7 @@ const GROUP_H: f32 = space::ROW_H;
 
 pub fn shown(s: &State) -> Vec<usize> {
     let needle = s.net_filter.text.trim().to_lowercase();
-    (0..s.doc.nets.len()).filter(|&at| !s.doc.nets[at].name.is_empty() && (needle.is_empty() || s.doc.nets[at].name.to_lowercase().contains(&needle))).collect()
+    (0..s.doc.nets.len()).filter(|&at| !s.doc.nets[at].name.is_empty() && (needle.is_empty() || s.doc.nets[at].label().to_lowercase().contains(&needle))).collect()
 }
 
 fn net_at(s: &State, position: usize) -> Option<usize> {
@@ -51,9 +51,9 @@ fn net_row(s: &State, position: usize) -> El {
         .fill(if lit { c.accent_wash } else { rune::Color::TRANSPARENT })
         .hover(c.hover)
         .cursor(Cursor::Pointer)
-        .help(format!("Jump to {} \u{b7} {} pads", net.name, net.pads))
+        .help(format!("Jump to {} \u{b7} {} pads", net.label(), net.pads))
         .on_press(move |s: &mut State| s.travel_to_net(code))
-        .child(weighted(&net.name, ty::LABEL, ty::LABEL_STRONG, lit, if visible { c.ink } else { c.ink_muted }).truncate().min_w(0.0).grow(1.0))
+        .child(weighted(&net.label(), ty::LABEL, ty::LABEL_STRONG, lit, if visible { c.ink } else { c.ink_muted }).truncate().min_w(0.0).grow(1.0))
         .child(text(net.pads.to_string()).font(ty::MICRO).color(c.ink_muted))
         .child(
             el().key(format!("eye-net-{code}"))
@@ -62,7 +62,7 @@ fn net_row(s: &State, position: usize) -> El {
                 .radius(radius::TIP)
                 .cursor(Cursor::Pointer)
                 .hover(c.hover)
-                .help(format!("Click to {} ratsnest for {}", if visible { "hide" } else { "show" }, net.name))
+                .help(format!("Click to {} ratsnest for {}", if visible { "hide" } else { "show" }, net.label()))
                 .on_press(move |s: &mut State| s.toggle_net_ratsnest(&toggle))
                 .child(swap(&glyphs::EYE, &glyphs::EYE_OFF, !visible, 16.0, if visible { c.ink_muted } else { c.ink_muted.alpha(0.7) })),
         )

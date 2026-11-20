@@ -9,11 +9,13 @@ use crate::geom::matrix3x3::Matrix3x3D;
 use crate::geom::trigo::rotate_point_d;
 use crate::geom::vector2d::V2D;
 use crate::geom::vector3::Vector3D;
+use crate::pcb::text::{HAlign, VAlign};
 
 use super::buffer::{Buffer, Color4, ImportedShape, ImportedStroke};
 use super::tinyspline::{BSpline, BSplineType, SplineError, TS_POINT_EPSILON};
 use super::dxflib::{
-    ArcData, Attributes, CircleData, ControlPointData, Creation, EllipseData, Extrusion, InsertData, LineData, ObjectType, PointData, PolylineData, SplineData, VertexData,
+    ArcData, Attributes, CircleData, ControlPointData, Creation, EllipseData, Extrusion, InsertData, LineData, MTextData, ObjectType, PointData, PolylineData, SplineData, StyleData,
+    TextData, VertexData,
 };
 
 const MIN_BULGE: f64 = 0.0218;
@@ -55,6 +57,11 @@ struct ImportLayer {
     line_weight: i32,
 }
 
+struct ImportStyle {
+    name: String,
+    width_factor: f64,
+}
+
 struct ImportBlock {
     name: String,
     base_x: f64,
@@ -82,6 +89,8 @@ pub struct DxfPlugin {
     current_unit: DxfImportUnits,
     layers: Vec<ImportLayer>,
     blocks: Vec<ImportBlock>,
+    styles: Vec<ImportStyle>,
+    mtext_content: String,
     current_block: Option<usize>,
     internal: Buffer,
     curr_entity: EntityData,
@@ -103,6 +112,8 @@ impl DxfPlugin {
             current_unit: unit,
             layers: vec![ImportLayer { name: String::new(), line_weight: DXF_IMPORT_LINEWEIGHT_BY_LW_DEFAULT }],
             blocks: Vec::new(),
+            styles: Vec::new(),
+            mtext_content: String::new(),
             current_block: None,
             internal: Buffer::default(),
             curr_entity: EntityData::default(),
@@ -502,6 +513,294 @@ impl Creation for DxfPlugin {
     fn add_ellipse(&mut self, data: &EllipseData) {
         self.add_ellipse_data(data);
     }
+
+    fn add_text_style(&mut self, data: &StyleData) {
+        self.styles.push(ImportStyle { name: from_utf8(&data.name), width_factor: data.width_factor });
+    }
+
+    fn add_text(&mut self, data: &TextData) {
+        let arb_axis = self.arbitrary_axis();
+        let ref_point_coords = Self::ocs_to_wcs(&arb_axis, Vector3D::new(data.ipx, data.ipy, data.ipz));
+        let sec_point_coords = Self::ocs_to_wcs(
+            &arb_axis,
+            Vector3D::new(if data.apx.is_nan() { 0.0 } else { data.apx }, if data.apy.is_nan() { 0.0 } else { data.apy }, if data.apz.is_nan() { 0.0 } else { data.apz }),
+        );
+        let mut ref_point = V2D::new(self.map_x(ref_point_coords.x), self.map_y(ref_point_coords.y));
+        let mut sec_point = V2D::new(self.map_x(sec_point_coords.x), self.map_y(sec_point_coords.y));
+        if (data.v_justification != 0 || data.h_justification != 0 || data.h_justification == 4) && data.h_justification != 3 && data.h_justification != 5 {
+            std::mem::swap(&mut sec_point, &mut ref_point);
+        }
+        let text = to_native_string(&from_utf8(&data.text));
+        let width_factor = self.import_style(&data.style).map(|style| style.width_factor);
+        let text_height = self.map_dim(data.height);
+        let mut char_width = text_height * 0.9;
+        if let Some(factor) = width_factor {
+            char_width *= factor;
+        }
+        let text_width = char_width * text.chars().count() as f64;
+        let text_thickness = text_height / 8.0;
+        let mut corners = TextCorners::default();
+        let mut v_justify = VAlign::Bottom;
+        match data.v_justification {
+            0 | 1 => {
+                v_justify = VAlign::Bottom;
+                corners.top_left.y = text_height;
+                corners.top_right.y = text_height;
+            }
+            2 => {
+                v_justify = VAlign::Center;
+                corners.bottom_right.y = -text_height / 2.0;
+                corners.bottom_left.y = -text_height / 2.0;
+                corners.top_left.y = text_height / 2.0;
+                corners.top_right.y = text_height / 2.0;
+            }
+            3 => {
+                v_justify = VAlign::Top;
+                corners.bottom_left.y = -text_height;
+                corners.bottom_right.y = -text_height;
+            }
+            _ => {}
+        }
+        let mut h_justify = HAlign::Left;
+        match data.h_justification {
+            0 | 3 | 5 => {
+                h_justify = HAlign::Left;
+                corners.bottom_right.x = text_width;
+                corners.top_right.x = text_width;
+            }
+            1 | 4 => {
+                h_justify = HAlign::Center;
+                corners.bottom_left.x = -text_width / 2.0;
+                corners.top_left.x = -text_width / 2.0;
+                corners.bottom_right.x = text_width / 2.0;
+                corners.top_right.x = text_width / 2.0;
+            }
+            2 => {
+                h_justify = HAlign::Right;
+                corners.bottom_left.x = -text_width;
+                corners.top_left.x = -text_width;
+            }
+            _ => {}
+        }
+        let angle_degree = data.angle * 180.0 / std::f64::consts::PI;
+        let placement = TextPlacement { origin: ref_point, height: text_height, width: char_width, thickness: text_thickness, angle_degree, h_justify, v_justify };
+        self.place_text(&text, placement, corners);
+    }
+
+    fn add_mtext_chunk(&mut self, text: &str) {
+        self.mtext_content.push_str(text);
+    }
+
+    fn add_mtext(&mut self, data: &MTextData) {
+        self.mtext_content.push_str(&data.text);
+        let text = to_native_string(&from_utf8(&self.mtext_content));
+        let width_factor = self.import_style(&data.style).map(|style| style.width_factor);
+        let text_height = self.map_dim(data.height);
+        let mut char_width = text_height * 0.9;
+        if let Some(factor) = width_factor {
+            char_width *= factor;
+        }
+        let text_width = char_width * text.chars().count() as f64;
+        let text_thickness = text_height / 8.0;
+        let mut corners = TextCorners::default();
+        let arb_axis = self.arbitrary_axis();
+        let text_pos_coords = Self::ocs_to_wcs(&arb_axis, Vector3D::new(data.ipx, data.ipy, data.ipz));
+        let text_pos = V2D::new(self.map_x(text_pos_coords.x), self.map_y(text_pos_coords.y));
+        let v_justify;
+        if data.attachment_point <= 3 {
+            v_justify = VAlign::Top;
+            corners.bottom_left.y = -text_height;
+            corners.bottom_right.y = -text_height;
+        } else if data.attachment_point <= 6 {
+            v_justify = VAlign::Center;
+            corners.bottom_right.y = -text_height / 2.0;
+            corners.bottom_left.y = -text_height / 2.0;
+            corners.top_left.y = text_height / 2.0;
+            corners.top_right.y = text_height / 2.0;
+        } else {
+            v_justify = VAlign::Bottom;
+            corners.top_left.y = text_height;
+            corners.top_right.y = text_height;
+        }
+        let h_justify;
+        if data.attachment_point % 3 == 1 {
+            h_justify = HAlign::Left;
+            corners.bottom_right.x = text_width;
+            corners.top_right.x = text_width;
+        } else if data.attachment_point % 3 == 2 {
+            h_justify = HAlign::Center;
+            corners.bottom_left.x = -text_width / 2.0;
+            corners.top_left.x = -text_width / 2.0;
+            corners.bottom_right.x = text_width / 2.0;
+            corners.top_right.x = text_width / 2.0;
+        } else {
+            h_justify = HAlign::Right;
+            corners.bottom_left.x = -text_width;
+            corners.top_left.x = -text_width;
+        }
+        let angle_degree = data.angle * 180.0 / std::f64::consts::PI;
+        let placement = TextPlacement { origin: text_pos, height: text_height, width: char_width, thickness: text_thickness, angle_degree, h_justify, v_justify };
+        self.place_text(&text, placement, corners);
+        self.mtext_content.clear();
+    }
+}
+
+#[derive(Default)]
+struct TextCorners {
+    bottom_left: V2D,
+    bottom_right: V2D,
+    top_left: V2D,
+    top_right: V2D,
+}
+
+struct TextPlacement {
+    origin: V2D,
+    height: f64,
+    width: f64,
+    thickness: f64,
+    angle_degree: f64,
+    h_justify: HAlign,
+    v_justify: VAlign,
+}
+
+impl DxfPlugin {
+    fn import_style(&self, name: &str) -> Option<&ImportStyle> {
+        let name = from_utf8(name);
+        if name.is_empty() {
+            return None;
+        }
+        self.styles.iter().find(|style| style.name == name)
+    }
+
+    fn place_text(&mut self, text: &str, placement: TextPlacement, mut corners: TextCorners) {
+        let angle_in_rads = placement.angle_degree * std::f64::consts::PI / 180.0;
+        let cosine = angle_in_rads.cos();
+        let sine = angle_in_rads.sin();
+        let TextPlacement { origin, height, width, thickness, angle_degree, h_justify, v_justify } = placement;
+        self.buffer().add_text(origin, text, height, width, thickness, angle_degree, h_justify, v_justify);
+        for corner in [&mut corners.bottom_left, &mut corners.bottom_right, &mut corners.top_left, &mut corners.top_right] {
+            corner.x = corner.x * cosine - corner.y * sine;
+            corner.y = corner.x * sine + corner.y * cosine;
+            *corner += origin;
+        }
+        self.update_image_limits(corners.bottom_left);
+        self.update_image_limits(corners.bottom_right);
+        self.update_image_limits(corners.top_left);
+        self.update_image_limits(corners.top_right);
+    }
+}
+
+fn from_utf8(text: &str) -> String {
+    let bytes: Option<Vec<u8>> = text.chars().map(|character| u8::try_from(u32::from(character)).ok()).collect();
+    bytes.and_then(|bytes| String::from_utf8(bytes).ok()).unwrap_or_default()
+}
+
+fn to_native_string(data: &str) -> String {
+    let characters: Vec<char> = data.chars().collect();
+    let length = characters.len();
+    let mut result = String::new();
+    let mut braces: i32 = 0;
+    let mut overbar_level: i32 = -1;
+    let mut i = 0;
+    while i < length {
+        match characters[i] {
+            '{' => braces += 1,
+            '}' => {
+                if overbar_level == braces {
+                    result.push('}');
+                    overbar_level = -1;
+                }
+                braces -= 1;
+            }
+            '^' => {
+                i += 1;
+                if i < length {
+                    match characters[i] {
+                        'I' => result.push('\t'),
+                        'J' => result.push('\u{8}'),
+                        ' ' => result.push('^'),
+                        _ => {}
+                    }
+                }
+            }
+            '\\' => {
+                i += 1;
+                if i < length {
+                    match characters[i] {
+                        'P' | 'X' => result.push('\n'),
+                        '~' => result.push('\u{00A0}'),
+                        'U' => {
+                            i += 2;
+                            let mut code_hex = String::new();
+                            while code_hex.chars().count() < 4 && i < length {
+                                code_hex.push(characters[i]);
+                                i += 1;
+                            }
+                            if !code_hex.is_empty() && code_hex.chars().all(|character| character.is_ascii_hexdigit()) {
+                                if let Some(character) = u32::from_str_radix(&code_hex, 16).ok().filter(|&value| value != 0).and_then(char::from_u32) {
+                                    result.push(character);
+                                }
+                            }
+                            i -= 1;
+                        }
+                        'S' => {
+                            i += 1;
+                            let mut stacked = String::new();
+                            while i < length {
+                                if characters[i] == ';' {
+                                    break;
+                                }
+                                stacked.push(characters[i]);
+                                i += 1;
+                            }
+                            if let Some((before, after)) = stacked.split_once('#') {
+                                result.push_str("^{");
+                                result.push_str(before);
+                                result.push_str("}/_{");
+                                result.push_str(after);
+                                result.push('}');
+                            } else {
+                                result.push_str(&stacked.replace("^ ", "/"));
+                            }
+                        }
+                        'O' => {
+                            if overbar_level == -1 {
+                                result.push_str("~{");
+                                overbar_level = braces;
+                            }
+                        }
+                        'o' => {
+                            if overbar_level == braces {
+                                result.push('}');
+                                overbar_level = -1;
+                            }
+                        }
+                        'L' | 'l' | 'K' | 'k' | 'N' => {}
+                        'p' | 'Q' | 'H' | 'W' | 'F' | 'f' | 'A' | 'C' | 'c' | 'T' => {
+                            while i < length {
+                                if characters[i] == ';' {
+                                    break;
+                                }
+                                i += 1;
+                            }
+                        }
+                        _ => {
+                            i += 1;
+                            if i < length {
+                                result.push(characters[i]);
+                            }
+                        }
+                    }
+                }
+            }
+            character => result.push(character),
+        }
+        i += 1;
+    }
+    if overbar_level != -1 {
+        result.push('}');
+    }
+    result.replace("%%c", "\u{D8}").replace("%%C", "\u{D8}").replace("%%d", "\u{B0}").replace("%%D", "\u{B0}").replace("%%p", "\u{B1}").replace("%%P", "\u{B1}")
 }
 
 impl DxfPlugin {

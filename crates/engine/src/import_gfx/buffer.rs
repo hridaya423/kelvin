@@ -10,6 +10,7 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::{V2, V2D};
 use crate::pcb::shape::LineStyle;
+use crate::pcb::text::{HAlign, VAlign};
 
 use super::pcb::PcbImporter;
 
@@ -60,6 +61,7 @@ pub enum ImportedShape {
     Circle { center: V2D, radius: f64, stroke: ImportedStroke, filled: bool, fill_color: Color4 },
     Arc { center: V2D, start: V2D, angle: EdaAngle, stroke: ImportedStroke },
     Polygon(ImportedPolygon),
+    Text { origin: V2D, text: String, height: f64, width: f64, thickness: f64, orientation: f64, h_justify: HAlign, v_justify: VAlign },
     Spline { start: V2D, control1: V2D, control2: V2D, end: V2D, stroke: ImportedStroke },
 }
 
@@ -85,6 +87,12 @@ impl ImportedShape {
                 for vertex in &mut polygon.vertices {
                     *vertex = apply(*vertex);
                 }
+            }
+            ImportedShape::Text { origin, width, height, .. } => {
+                *origin = apply(*origin);
+                let size = transform.mul_point(V2D::new(*width, *height));
+                *width = size.x;
+                *height = size.y;
             }
             ImportedShape::Spline { start, control1, control2, end, .. } => {
                 *start = apply(*start);
@@ -123,6 +131,10 @@ impl ImportedShape {
                     bounds.merge_point(vertex);
                 }
             }
+            ImportedShape::Text { origin, text, height, width, .. } => {
+                bounds.merge_point(*origin);
+                bounds.merge_point(*origin + V2D::new(*width * text.chars().count() as f64, *height));
+            }
             ImportedShape::Spline { start, end, .. } => {
                 bounds.merge_point(*start);
                 bounds.merge_point(*end);
@@ -153,6 +165,11 @@ impl Buffer {
 
     pub fn add_arc(&mut self, center: V2D, start: V2D, angle: EdaAngle, stroke: ImportedStroke) {
         self.shapes.push(ImportedShape::Arc { center, start, angle, stroke });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_text(&mut self, origin: V2D, text: &str, height: f64, width: f64, thickness: f64, orientation: f64, h_justify: HAlign, v_justify: VAlign) {
+        self.shapes.push(ImportedShape::Text { origin, text: text.to_string(), height, width, thickness, orientation, h_justify, v_justify });
     }
 
     pub fn add_shape(&mut self, shape: ImportedShape) {
@@ -230,6 +247,9 @@ impl Buffer {
                 ImportedShape::Line { start, end, stroke } => importer.add_line(*start, *end, *stroke),
                 ImportedShape::Circle { center, radius, stroke, filled, .. } => importer.add_circle(*center, *radius, *stroke, *filled),
                 ImportedShape::Arc { center, start, angle, stroke } => importer.add_arc(*center, *start, *angle, *stroke),
+                ImportedShape::Text { origin, text, height, width, thickness, orientation, h_justify, v_justify } => {
+                    importer.add_text(*origin, text, *height, *width, *thickness, *orientation, *h_justify, *v_justify)
+                }
                 ImportedShape::Polygon(polygon) => importer.add_polygon(&polygon.vertices, polygon.stroke, polygon.filled),
                 ImportedShape::Spline { start, control1, control2, end, stroke } => importer.add_spline(*start, *control1, *control2, *end, *stroke),
             }

@@ -13,7 +13,7 @@ use crate::pcb::fix_board_shape::connect_board_shapes;
 use crate::pcb::group::Group;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::drawing_bbox;
-use crate::pcb::shape::{EdaShape, Shape};
+use crate::pcb::shape::EdaShape;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -36,7 +36,7 @@ pub(super) const IMPORT_GRAPHICS: CommandDef = CommandDef {
         ArgDef::new("file", ArgKind::Text, "The SVG or DXF file; a relative name is relative to the project folder.").required(),
         ArgDef::new("layer", ArgKind::Text, "The layer of the graphics: a layer name of the board, such as Dwgs.User.").required(),
         ArgDef::new("scale", ArgKind::Number, "The import scale, positive.").default("1.0"),
-        ArgDef::new("units", ArgKind::Text, "The unit of a DXF file without units in its header: inches, feet, millimeters, centimeter or mils.").default("inches"),
+        ArgDef::new("units", ArgKind::Text, "The unit of a DXF file without units in its header: inches, feet, millimeters, centimeter or mils.").default("\"Inches\""),
         ArgDef::new("line_width", ArgKind::Number, "The line width in millimetres of DXF items that have none.").default("0.2"),
         ArgDef::new("at", ArgKind::Point, "The point of the cursor in nanometres: the top left item lands on it."),
         ArgDef::new("origin", ArgKind::Point, "The place at point in nanometres: it sets the import offset."),
@@ -49,7 +49,7 @@ pub(super) const IMPORT_GRAPHICS: CommandDef = CommandDef {
 };
 
 pub struct Imported {
-    pub shapes: Vec<Shape>,
+    pub items: Vec<Drawing>,
     pub group: bool,
     pub anchor: V2,
 }
@@ -106,34 +106,41 @@ fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
         message.push_str("No graphic items found in file.");
         return Err(CommandError::argument("file", message));
     }
-    let mut shapes = importer.items;
+    let mut items = importer.items;
 
     if args.bool("fix_discontinuities") {
         let tolerance = i32::try_from(args.int("tolerance")).unwrap_or(i32::MAX);
-        let mut bases: Vec<EdaShape> = shapes.iter().map(|shape| shape.base.clone()).collect();
+        let mut bases: Vec<EdaShape> = items.iter().filter_map(|item| if let Drawing::Shape(shape) = item { Some(shape.base.clone()) } else { None }).collect();
         connect_board_shapes(&mut bases, tolerance);
-        for (shape, base) in shapes.iter_mut().zip(bases) {
-            shape.base = base;
+        let mut bases = bases.into_iter();
+        for item in &mut items {
+            if let (Drawing::Shape(shape), Some(base)) = (item, bases.next()) {
+                shape.base = base;
+            }
         }
     }
 
-    let group = args.bool("group") && shapes.len() >= 2;
-    let anchor = top_left_position(design, &shapes, group);
-    Ok(Imported { shapes, group, anchor })
+    let group = args.bool("group") && items.len() >= 2;
+    let anchor = top_left_position(design, &items, group);
+    Ok(Imported { items, group, anchor })
 }
 
 fn import_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let Imported { mut shapes, group, anchor } = build(commit.design(), args)?;
+    let Imported { mut items, group, anchor } = build(commit.design(), args)?;
     if let Some(at) = args.opt_point("at") {
         let delta = checked_point("at", at)? - anchor;
-        for shape in &mut shapes {
-            shape.base.move_by(delta);
+        for item in &mut items {
+            match item {
+                Drawing::Shape(shape) => shape.base.move_by(delta),
+                Drawing::Text(text) => text.base.pos += delta,
+                _ => {}
+            }
         }
     }
 
-    let members: Vec<Kiid> = shapes.iter().map(|shape| shape.uuid).collect();
-    for shape in shapes {
-        commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(shape))))?;
+    let members: Vec<Kiid> = items.iter().map(Drawing::uuid).collect();
+    for item in items {
+        commit.add(DocId::Board, Item::Board(BoardItem::Drawing(item)))?;
     }
     if group {
         let group = Group { name: String::new(), uuid: Kiid::random(), locked: false, lib_id: None, members };
@@ -142,20 +149,20 @@ fn import_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     Ok(())
 }
 
-fn top_left_position(design: &Design, shapes: &[Shape], group: bool) -> V2 {
+fn top_left_position(design: &Design, items: &[Drawing], group: bool) -> V2 {
     let board = design.pcb();
     let mut candidates: Vec<V2> = Vec::new();
     if group {
         let mut bounds = Box2I::default();
-        for shape in shapes {
-            if let Some(bbox) = drawing_bbox(board, None, &Drawing::Shape(shape.clone())) {
+        for item in items {
+            if let Some(bbox) = drawing_bbox(board, None, item) {
                 bounds.merge(&bbox);
             }
         }
         candidates.push(bounds.centre());
     }
-    for shape in shapes {
-        if let Some(at) = position(BoardItem::Drawing(Drawing::Shape(shape.clone())).as_ref()) {
+    for item in items {
+        if let Some(at) = position(BoardItem::Drawing(item.clone()).as_ref()) {
             candidates.push(at);
         }
     }

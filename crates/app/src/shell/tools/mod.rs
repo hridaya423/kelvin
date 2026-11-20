@@ -125,7 +125,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::Measure(_)) => measure::primary(s, d, tx.mods()),
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
-        Some(Active::Draw(_)) => draw::primary(s, d, tx.mods()),
+        Some(Active::Draw(_)) => draw::primary(s, d, tx),
         None => select::primary(s, d, tx),
     }
 }

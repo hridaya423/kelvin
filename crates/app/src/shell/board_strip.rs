@@ -9,10 +9,11 @@ use crate::theme::space;
 
 const BUTTON: f32 = 28.0;
 
-const GROUPS: [&[Action]; 3] = [
+const GROUPS: [&[Action]; 4] = [
     &[Action::RouteSingleTrack],
     &[Action::DrawLine, Action::DrawRectangle, Action::DrawCircle, Action::DrawArc, Action::DrawPolygon],
-    &[Action::DrawZone, Action::DrawRuleArea, Action::Measure],
+    &[Action::DrawZone, Action::DrawRuleArea],
+    &[Action::DrawText, Action::Measure],
 ];
 
 fn glyph(action: Action) -> &'static Icon {
@@ -25,6 +26,7 @@ fn glyph(action: Action) -> &'static Icon {
         Action::DrawPolygon => &icons::POLYGON,
         Action::DrawZone => &icons::ZONE,
         Action::DrawRuleArea => &icons::RULE_AREA,
+        Action::DrawText => &icons::TEXT,
         _ => &icons::RULER,
     }
 }

@@ -13,7 +13,7 @@ use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::shape::{Shape as BoardShape, ShapeType};
 use kelvin_engine::pcb::trigo::{EdaAngle, rotate_point_about};
-use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas};
+use rune::{Drag, El, LineCap, Mods, Phase, Shape, Tx, canvas};
 use serde_json::{Value, json};
 
 use super::super::keymap::Action;
@@ -35,6 +35,7 @@ pub enum Kind {
     Polygon,
     Zone,
     RuleArea,
+    Text,
 }
 
 impl Kind {
@@ -47,6 +48,7 @@ impl Kind {
             Kind::Polygon => Action::DrawPolygon,
             Kind::Zone => Action::DrawZone,
             Kind::RuleArea => Action::DrawRuleArea,
+            Kind::Text => Action::DrawText,
         }
     }
 
@@ -63,6 +65,7 @@ impl Kind {
             Kind::Polygon => "board.add_polygon",
             Kind::Zone => "board.add_zone",
             Kind::RuleArea => "board.add_rule_area",
+            Kind::Text => "board.add_text",
         }
     }
 
@@ -70,6 +73,7 @@ impl Kind {
         match self {
             Kind::Line | Kind::Rectangle => "click the first point",
             Kind::Polygon | Kind::Zone | Kind::RuleArea => "click the first corner",
+            Kind::Text => "click where the text goes",
             Kind::Circle | Kind::Arc => "click the centre",
         }
     }
@@ -209,7 +213,8 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     true
 }
 
-pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
+pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
+    let mods = tx.mods();
     match d.phase {
         Phase::Down => {}
         Phase::Move => {
@@ -219,9 +224,24 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
         Phase::Up => {
             moved(s, [d.x, d.y], mods);
             if d.dx.hypot(d.dy) <= DRAG_SLOP {
-                click(s, d.clicks >= 2);
+                if draw(s).is_some_and(|draw| draw.kind == Kind::Text) {
+                    place_text(s, tx);
+                } else {
+                    click(s, d.clicks >= 2);
+                }
             }
         }
+    }
+}
+
+fn place_text(s: &mut State, tx: &mut Tx) {
+    let Some(d) = draw(s) else { return };
+    let at = d.end;
+    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
+    s.open_symbol_form("board.add_text", tx);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.preset_point("at", [i64::from(at.x), i64::from(at.y)]);
+        form.preset_text("layer", &layer);
     }
 }
 
@@ -239,6 +259,7 @@ fn click(s: &mut State, double: bool) {
         return;
     };
     match kind {
+        Kind::Text => {}
         Kind::Polygon | Kind::Zone | Kind::RuleArea => {
             if double || end == origin {
                 finish_outline(s);
@@ -362,6 +383,7 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::DrawPolygon => Kind::Polygon,
         Action::DrawZone => Kind::Zone,
         Action::DrawRuleArea => Kind::RuleArea,
+        Action::DrawText => Kind::Text,
         _ => return tool_action(s, a),
     };
     start(s, kind);
@@ -414,7 +436,7 @@ pub fn status(s: &State, d: &Draw) -> String {
         let net = d.net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map_or("no net".to_owned(), |n| n.name.clone());
         return format!("{name} · {net} · {next}");
     }
-    if d.kind == Kind::RuleArea {
+    if matches!(d.kind, Kind::RuleArea | Kind::Text) {
         return format!("{name} · {next}");
     }
     format!("{name} · {width} · {next}")
@@ -492,7 +514,7 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
             shape = shape.line(to_screen(origin), to_screen(end), 1.0, LineCap::Butt, guide);
             strings = vec![dimension_label("r", dx.hypot(dy), units(s), true)];
         }
-        Kind::Polygon | Kind::Zone | Kind::RuleArea => return out,
+        Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::Text => return out,
         Kind::Arc => {
             let first = d.points.get(1).copied();
             shape = shape.line(to_screen(origin), to_screen(first.unwrap_or(end)), 1.0, LineCap::Butt, guide);
@@ -565,6 +587,7 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
             d.points = vec![at(-14.0, -6.0), at(-2.0, -10.0), at(12.0, -4.0), at(14.0, 8.0)];
             d.end = at(-6.0, 10.0);
         }
+        (_, Kind::Text) => {}
         (_, Kind::Arc) => {
             d.points = vec![at(0.0, 0.0), at(10.0, 0.0)];
             d.end = at(-6.0, -8.0);

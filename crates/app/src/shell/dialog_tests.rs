@@ -927,3 +927,30 @@ fn update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_
     fill(&mut s, "new_lib_id", "Device:R_Small");
     assert_eq!(args(&s)["new_lib_id"], json!("Device:R_Small"));
 }
+
+#[test]
+fn library_tables_filter_the_rows_add_an_existing_library_and_name_the_row_in_error() {
+    use kelvin_engine::library::LibraryKind;
+    let Some((directory, mut s)) = project_copy("library-tables-add") else { return };
+    s.open_library_tables(LibraryKind::Symbol);
+    s.library_tables_tab(1);
+    let tables = |s: &State| s.library_tables.as_ref().unwrap().shown();
+    let all = tables(&s).len();
+    s.library_tables_add_existing(&directory.join("parts").join("Extra.kicad_sym"));
+    s.library_tables_add_existing(&directory.join("parts").join("Extra.kicad_sym"));
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("A library with the nickname 'Extra' is in the table already."));
+    assert_eq!(tables(&s).len(), all + 1);
+    let added = all;
+    let entry = &s.library_tables.as_ref().unwrap().side().unwrap().entries[added];
+    assert_eq!((entry.cells[0].text.as_str(), entry.cells[1].text.as_str(), entry.cells[2].text.as_str()), ("Extra", "${KIPRJMOD}/parts/Extra.kicad_sym", "KiCad"));
+    crate::library_tables::filter_of(&mut s).clone_from(&rune::TextEdit::new("extra"));
+    assert_eq!(tables(&s), [added]);
+    crate::library_tables::filter_of(&mut s).clone_from(&rune::TextEdit::new("nothing-has-this-text"));
+    assert!(tables(&s).is_empty());
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new(""));
+    s.library_tables_ok();
+    assert_eq!(s.library_tables.as_ref().unwrap().invalid, Some((1, added)), "the row in error is named");
+    assert!(s.library_tables.as_ref().unwrap().filter.text.is_empty(), "the filter does not hide it");
+    assert_eq!(s.library_tables_error_key(), Some((format!("library-row-1-{added}"), format!("library-cell-1-{added}-0"))));
+    let _ = std::fs::remove_dir_all(&directory);
+}

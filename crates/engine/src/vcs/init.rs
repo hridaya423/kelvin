@@ -3,7 +3,6 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::history_limit::remove_dir_retrying;
 use super::{Git, VcsError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,7 +65,7 @@ pub fn initialize_repository(path: &Path) -> Result<InitResult, VcsError> {
 pub fn remove_vcs(project: &Path, remove_git_directory: bool) -> Result<(), String> {
     let git_directory = project.join(".git");
     if remove_git_directory && git_directory.is_dir() {
-        remove_dir_retrying(&git_directory).map_err(|error| format!("{}: {error}", git_directory.display()))?;
+        crate::fs_retry::remove_dir_all(&git_directory).map_err(|error| format!("{}: {error}", git_directory.display()))?;
     }
     Ok(())
 }

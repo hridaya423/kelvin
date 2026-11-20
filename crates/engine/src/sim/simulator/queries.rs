@@ -14,6 +14,9 @@ use crate::sim::generator::SpiceGenerator;
 
 use super::frame::{OpPoint, Simulation, op_point_text, op_points, simulate, sort_signals, trace_data, vector_name_from_signal_name};
 use super::measure::RunExtras;
+use super::multi_run::new_multi_run_tuner;
+use crate::sim::spice_value::SpiceValue;
+use crate::sim::value;
 use super::plot_tab::{PlotTrace, export_csv, set_trace_data, trace_id};
 use super::ngspice::Ngspice;
 use super::workbook::{TabRun, Workbook, init_workbook};
@@ -39,11 +42,12 @@ pub const SIM_ARGS: [ArgDef; 3] = [
     ArgDef::new("timeout", ArgKind::Integer, "Seconds to wait for ngspice.").default("600"),
 ];
 
-pub const RUN_ARGS: [ArgDef; 5] = [
+pub const RUN_ARGS: [ArgDef; 6] = [
     SIM_ARGS[0],
     SIM_ARGS[1],
     SIM_ARGS[2],
     ArgDef::new("signals", ArgKind::Texts, "Signals as sim.signals names them; each comes back in `traces` from the same run."),
+    ArgDef::new("tuners", ArgKind::Texts, "Tuned values as REF=VALUE, such as R1=4.7k; the run applies them to the symbols as the simulator's tuner does."),
     ArgDef::new("ngspice", ArgKind::Text, "The ngspice program to run. Without it: the KELVIN_NGSPICE variable, the folders beside the application, then the PATH."),
 ];
 
@@ -52,6 +56,8 @@ pub const PROBE_ARGS: [ArgDef; 3] = [
     ArgDef::new("y", ArgKind::Integer, "The pointer position on the sheet, in sheet units of 100 nm.").required(),
     ArgDef::new("threshold", ArgKind::Integer, "The distance in sheet units within which a wire or pin is hit.").default("0"),
 ];
+
+pub const TUNER_ARGS: [ArgDef; 1] = [ArgDef::new("reference", ArgKind::Text, "The reference of the symbol to tune, such as R1.").required()];
 
 pub const NGSPICE_ARGS: [ArgDef; 1] = [ArgDef::new("path", ArgKind::Text, "A path to try. Without it: the places that sim.run searches.")];
 
@@ -69,12 +75,12 @@ fn loaded_schematic(engine: &Engine) -> Result<LoadedSchematic, CommandError> {
     load_schematic_with(&root_file, |_, _| Ok(schematic.clone())).map_err(|error| CommandError::Text(error.to_string()))
 }
 
-fn run_simulation(engine: &Engine, args: &Args, named: Option<&str>) -> Result<Simulation, CommandError> {
+fn run_simulation(engine: &Engine, args: &Args, named: Option<&str>, tuners: &[(String, f64)]) -> Result<Simulation, CommandError> {
     let ngspice = Ngspice::locate_with(named).map_err(|error| CommandError::Refused(error.0))?;
     let loaded = loaded_schematic(engine)?;
     let options = u32::try_from(args.int("options")).map_err(|_| CommandError::argument("options", "must be a positive 32-bit number".to_string()))?;
     let timeout = Some(Duration::from_secs(args.int("timeout").max(1) as u64));
-    with_loaded(&loaded, |netlist| simulate(netlist, &ngspice, args.text("command"), options, &RunExtras::default(), timeout).map_err(|error| error.0))
+    with_loaded(&loaded, |netlist| simulate(netlist, &ngspice, args.text("command"), options, &RunExtras { tuners: tuners.to_vec(), ..RunExtras::default() }, timeout).map_err(|error| error.0))
         .map_err(CommandError::Refused)
 }
 
@@ -127,13 +133,37 @@ pub fn sim_probe(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     Ok(found)
 }
 
+pub fn sim_tuner(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let loaded = loaded_schematic(engine)?;
+    let reference = args.text("reference");
+    with_loaded(&loaded, |netlist| {
+        let tuner = new_multi_run_tuner(netlist, reference).map_err(|error| error.0)?;
+        let mut exporter = SpiceExporter::new(netlist, false);
+        exporter.read_schematic_and_libraries();
+        let value = exporter
+            .items()
+            .iter()
+            .find(|(item, _)| item.ref_name == reference)
+            .and_then(|(_, model)| model.get_tuner_param())
+            .map(|param| SpiceValue::parse(&value::to_spice(&param.value)).to_double())
+            .unwrap_or(tuner.min);
+        Ok(json!({ "reference": reference, "value": value, "min": tuner.min, "max": tuner.max }))
+    })
+    .map_err(CommandError::Refused)
+}
+
 pub fn sim_ngspice(_: &Engine, args: &Args) -> Result<Value, CommandError> {
     let found = Ngspice::locate_with(args.opt_text("path"));
     Ok(json!({ "found": found.is_ok(), "path": found.as_ref().ok().map(|ngspice| ngspice.executable().display().to_string()), "problem": found.err().map(|error| error.0) }))
 }
 
 pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let simulation = run_simulation(engine, args, args.opt_text("ngspice"))?;
+    let mut tuners = Vec::new();
+    for text in args.texts("tuners") {
+        let (reference, value) = text.split_once('=').ok_or_else(|| CommandError::argument("tuners", format!("'{text}' is not REF=VALUE")))?;
+        tuners.push((reference.trim().to_owned(), SpiceValue::parse(value.trim()).to_double()));
+    }
+    let simulation = run_simulation(engine, args, args.opt_text("ngspice"), &tuners)?;
     let results = &simulation.results;
     let mut signals = simulation.signals.clone();
     sort_signals(&mut signals);
@@ -157,6 +187,7 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         "traces": traces,
         "csv": csv_of(&simulation, chosen),
         "problems": problems,
+        "tuner_messages": simulation.tuner_messages,
         "command": simulation.command,
         "type": type_to_name(simulation.sim_type, true),
         "analysis": type_to_name(simulation.sim_type, false),
@@ -174,7 +205,7 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 }
 
 pub fn sim_signals(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let simulation = run_simulation(engine, args, None)?;
+    let simulation = run_simulation(engine, args, None, &[])?;
     let mut signals = simulation.signals.clone();
     sort_signals(&mut signals);
     Ok(json!({ "command": simulation.command, "type": type_to_name(simulation.sim_type, true), "signals": signals }))
@@ -288,6 +319,6 @@ fn trace_json(simulation: &Simulation, signal: &str) -> Result<Value, CommandErr
 }
 
 pub fn sim_trace(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let simulation = run_simulation(engine, args, None)?;
+    let simulation = run_simulation(engine, args, None, &[])?;
     trace_json(&simulation, args.text("signal"))
 }

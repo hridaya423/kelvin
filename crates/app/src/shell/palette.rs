@@ -656,6 +656,11 @@ pub mod scenes {
         super::menu::open(s, [720.0, 300.0]);
     }
 
+    pub fn draw_menu(s: &mut State) {
+        super::super::tools::draw_scene(s, "polygon", "started");
+        super::menu::open(s, [720.0, 420.0]);
+    }
+
     pub fn route_menu_corners(s: &mut State) {
         route_menu(s);
         if let Some(menu) = s.palette.menu.as_mut() {

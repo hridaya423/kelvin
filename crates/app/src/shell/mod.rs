@@ -220,6 +220,7 @@ pub struct State {
     pub statistics_options: crate::board_statistics::Options,
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
+    pub last_added: Vec<kelvin_engine::kiid::Kiid>,
     pub vcs: crate::vcs::Vcs,
 }
 
@@ -364,6 +365,7 @@ impl State {
             statistics_options: crate::board_statistics::Options::default(),
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
+            last_added: Vec::new(),
             vcs: crate::vcs::Vcs::default(),
         }
     }
@@ -607,6 +609,10 @@ impl State {
         tools::probing(self)
     }
 
+    pub(crate) fn tuning(&self) -> bool {
+        tools::tuning(self)
+    }
+
     pub(crate) fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;
@@ -700,6 +706,7 @@ impl State {
     }
 
     pub(crate) fn engine_apply(&mut self, call: Call) -> Result<Option<(String, usize)>, String> {
+        self.last_added.clear();
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
         match engine.apply_batch(&[call]) {
             Ok(applied) if applied.diff.is_empty() => {
@@ -708,6 +715,7 @@ impl State {
             }
             Ok(applied) => {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();
+                self.last_added = applied.diff.added.iter().filter_map(|change| kelvin_engine::kiid::Kiid::parse(&change.id)).collect();
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 let board = self.touches_board(&applied.diff);
                 self.refresh(board);
@@ -1012,6 +1020,7 @@ impl State {
             Action::SymbolFieldsTable => self.open_fields_table(),
             Action::ShowSimulator => self.open_simulator(),
             Action::SimProbe => tools::start_probe(self),
+            Action::SimTune => tools::start_tune(self),
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
@@ -1241,7 +1250,7 @@ fn right(s: &State, room: f32) -> El {
     if s.ui.view == View::Board3d {
         return column;
     }
-    if let Some(dock) = crate::simulator::dock(s, room - toasts::LANE).filter(|_| s.ui.view == View::Schematic) {
+    if let Some(dock) = crate::simulator::dock(s, room).filter(|_| s.ui.view == View::Schematic) {
         return column.w(crate::simulator::DOCK_W).child(dock);
     }
     column = column.w(inspector::WIDTH);
@@ -1548,12 +1557,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-textbox-idle", |s| tools::draw_scene(s, "textbox", "idle")),
     ("draw-textbox", |s| tools::draw_scene(s, "textbox", "started")),
     ("draw-point", |s| tools::draw_scene(s, "point", "started")),
+    ("draw-table", |s| tools::draw_scene(s, "table", "started")),
+    ("draw-table-commit", |s| tools::draw_scene(s, "table", "commit")),
     ("draw-via", |s| tools::draw_scene(s, "via", "started")),
     ("draw-via-commit", |s| tools::draw_scene(s, "via", "commit")),
     ("draw-dim-aligned", |s| tools::draw_scene(s, "aligned", "started")),
     ("draw-dim-orthogonal", |s| tools::draw_scene(s, "orthogonal", "started")),
     ("draw-dim-center", |s| tools::draw_scene(s, "center", "started")),
     ("draw-dim-radial", |s| tools::draw_scene(s, "radial", "started")),
+    ("draw-leader-idle", |s| tools::draw_scene(s, "leader", "idle")),
+    ("draw-leader", |s| tools::draw_scene(s, "leader", "started")),
     ("draw-dim-aligned-commit", |s| tools::draw_scene(s, "aligned", "commit")),
     ("draw-bezier-control", |s| tools::draw_scene(s, "bezier", "control")),
     ("draw-bezier", |s| tools::draw_scene(s, "bezier", "started")),
@@ -1620,6 +1633,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("hotkeys-capture", palette::hotkeys::scene_capture),
     ("hotkeys-changed", palette::hotkeys::scene_changed),
     ("context-menu", palette::scenes::context_menu),
+    ("draw-menu", palette::scenes::draw_menu),
+    ("draw-zone-cutout", |s| tools::draw_scene(s, "zone-cutout", "started")),
+    ("draw-zone-cutout-commit", |s| tools::draw_scene(s, "zone-cutout", "commit")),
+    ("draw-zone-similar", |s| tools::draw_scene(s, "zone-similar", "started")),
     ("route-menu", palette::scenes::route_menu),
     ("route-menu-corners", palette::scenes::route_menu_corners),
     ("context-grid", palette::scenes::context_grid),
@@ -1980,6 +1997,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-run", crate::simulator::scenes::run),
     ("simulator-dock", crate::simulator::scenes::dock),
     ("simulator-probe", crate::simulator::scenes::probe),
+    ("simulator-tune", crate::simulator::scenes::tune),
     ("simulator-tran", crate::simulator::scenes::tran),
     ("simulator-ac", crate::simulator::scenes::ac),
     ("simulator-failed", crate::simulator::scenes::failed),

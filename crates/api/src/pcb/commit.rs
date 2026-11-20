@@ -312,11 +312,11 @@ fn staged_footprint<'a>(pending: &'a mut PendingCommit, footprint: &Footprint) -
     pending.footprints.entry(footprint.uuid).or_insert_with(|| footprint.clone())
 }
 
-fn item_status(code: cmd::ItemStatusCode, message: impl Into<String>) -> cmd::ItemStatus {
+pub(super) fn item_status(code: cmd::ItemStatusCode, message: impl Into<String>) -> cmd::ItemStatus {
     cmd::ItemStatus { code: code as i32, error_message: message.into() }
 }
 
-fn call(command: &str, args: serde_json::Value) -> Call {
+pub(super) fn call(command: &str, args: serde_json::Value) -> Call {
     Call { command: command.to_string(), args }
 }
 

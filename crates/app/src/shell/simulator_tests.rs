@@ -101,3 +101,24 @@ fn a_probe_click_on_a_wire_plots_its_voltage_and_a_click_on_nothing_plots_nothin
     assert!(simulator.chosen.iter().any(|name| name.starts_with(&signal)));
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_tuned_value_changes_the_plot_and_a_symbol_that_cannot_be_tuned_is_refused() {
+    let Some((directory, mut s)) = demo_copy("tune") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    let first = s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces[0].y.clone();
+    s.simulator_tune("R1", None);
+    let tuner = s.simulator.as_ref().unwrap().tuners[0].clone();
+    assert!(tuner.min > 0.0 && tuner.max > tuner.min && (tuner.value - tuner.max / 2.0).abs() < 1e-6 * tuner.max, "{tuner:?}");
+    s.simulator_tuner_set("R1", tuner.max);
+    s.simulator_run();
+    let tuned = s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces[0].y.clone();
+    assert_eq!(first.len(), tuned.len());
+    assert!(first.iter().zip(&tuned).any(|(a, b)| (a - b).abs() > 0.5), "the doubled resistor moves the response");
+    s.simulator_tune("U1", None);
+    assert_eq!(s.simulator.as_ref().unwrap().tuners.len(), 1);
+    s.simulator_tuner_remove("R1");
+    assert!(s.simulator.as_ref().unwrap().tuners.is_empty());
+    let _ = std::fs::remove_dir_all(&directory);
+}

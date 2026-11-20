@@ -34,8 +34,11 @@ use kelvin_engine::pcb::write_board;
 use prost::Message;
 use prost_types::Any;
 
-mod common_script;
+mod board_edit_script;
+pub(crate) mod common_script;
+mod connected_script;
 mod expected;
+mod geometry_script;
 
 use expected::{deserialized, footprint_without_render_caches, without_render_caches};
 
@@ -152,11 +155,11 @@ fn first_difference(a: &Any, b: &Any) -> String {
 pub fn compare(filter: Option<&str>) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("ipc-api");
-    let socket = PathBuf::from(env::var("TMP").unwrap_or_else(|_| env::temp_dir().to_string_lossy().into_owned())).join("ipc-api-gate.sock");
+    let socket = common_script::scratch("ipc-api-gate.sock");
     let config_home = common_script::config_home();
     let _ = fs::remove_dir_all(&config_home);
     unsafe { env::set_var("KICAD_CONFIG_HOME", &config_home) };
-    let set_variables_scratch = config_home.with_file_name("ipc-api-set-variables");
+    let set_variables_scratch = common_script::scratch("ipc-api-set-variables");
     let shared: Arc<Mutex<Option<ApiServer>>> = Arc::new(Mutex::new(None));
     let server = RequestServer::bind(&socket).unwrap_or_else(|e| panic!("{}: {e}", socket.display()));
     let served = Arc::clone(&shared);
@@ -209,9 +212,17 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         eprintln!("{name}: request script at {:.1} s", started.elapsed().as_secs_f64());
         run_script(&mut tally, &mut client, &name, &snapshot, board_uuid, &token);
         common_script::run_read_only(&mut tally, &mut client, &name, &snapshot, &token);
+        common_script::run_board_settings(&mut tally, &mut client, &name, &snapshot, &token);
+        let geometry = with_server(&shared, |api| geometry_script::expectations(&api.engine, &snapshot, &token));
+        geometry_script::send(&mut tally, &mut client, &name, geometry);
+        let connected = with_server(&shared, |api| connected_script::expectations(&api.engine, &snapshot, &name, &mut tally, &token, board_uuid));
+        geometry_script::send(&mut tally, &mut client, &name, connected);
+        board_edit_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
+        common_script::run_stackup(&mut tally, &mut client, &name, &snapshot, &token);
         common_script::run_set_variables(&mut tally, &name, &copy, &set_variables_scratch);
         eprintln!("{name}: commit script at {:.1} s", started.elapsed().as_secs_f64());
         run_commit_script(&mut tally, &mut client, &socket, &shared, &name, &snapshot, board_uuid, &token);
+        board_edit_script::run_flip(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         eprintln!("{name}: done at {:.1} s", started.elapsed().as_secs_f64());
     }
     println!("boards: {boards}, over {BOARD_SIZE_LIMIT} bytes: {too_large}, kicad-cli failed: {}, unreadable: {}", oracle_failed.len(), unread.len());
@@ -237,6 +248,9 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     for failure in &tally.failures {
         eprintln!("FAIL {failure}");
     }
+    let _ = fs::remove_dir_all(&config_home);
+    let _ = fs::remove_dir_all(&set_variables_scratch);
+    let _ = fs::remove_file(&socket);
     if tally.failures.is_empty() && unread.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 

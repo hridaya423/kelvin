@@ -63,6 +63,31 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 18:10, head `Drawing tools: Draw Leaders` plus the `dev-next` merge (`ok/board`):
+
+- Tests, release only: app 191 passed, 0 failed; engine library `core::` 301 passed, 0 failed; `cargo build --release -p kelvin-app` clean except the `probe_click` dead-code warning (simulator lane); `cargo xtask comments` 0 forbidden.
+- Draw Leaders: engine `board.add_dimension_leader` (test inside `dimension_commands_take_the_board_defaults`), `Engine::dimension_preview` takes it, draw tool `Kind::DimLeader`, action `DrawLeader`; the text comes from the command form after the second click. Ledger row `done`.
+- Fixed: a form that a tool fills (Draw Text, Draw Text Boxes, Draw Leaders) opened with "Fill ... to preview" and Apply off, because `form::check` did not run after the presets. Fixed: the new zones are selected after a zone cutout or a similar zone (`State::last_added`); `draw-zone-cutout-commit` now shows the zone's properties panel.
+- Registered scenes (rule 13 step d): `draw-leader` (preview), `draw-leader-idle` (base for the live scripts `draw_leader.json`, the form with "1 added · dimension", and `draw_leader_commit.json`, history row "Draw a leader"). Judged with `snap.sh` and `shot.sh` on pic_programmer and passing. `draw-zone-cutout-commit` re-judged.
+- Open in drawing tools: the table properties dialog, Add Board Characteristics and Stackup tables, the footprint editor's drawing, E during a draw, the zone and rule-area cards, the via size submenu, the via DRC check, the dimension and text box dialogs (the tools use the generic form). Open in the router: as in the 11:40 report.
+- Disk: drive C 45 GB free.
+
+Report, 2026-11-20 16:50, head after the `dev-next` merge (`94fffb51`, `05338dc3`) that follows `Docs: Draw Tables slice` (`ok/board`):
+
+- Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean except the dead-code warning for `probe_click` (simulator lane); app 191 passed, 0 failed; engine library filtered to `add_table` 1 passed; `cargo xtask comments` 0 forbidden.
+- Draw Tables: engine `board.add_table` and `Engine::table_preview` (one test, `add_table_sizes_its_cells_from_the_text_size_and_the_second_corner`), draw tool `Kind::Table` (`draw_table.rs`), the `DrawTable` action now has a Board key row next to the schematic one. Ledger row `partial`: the table properties dialog (cell text, border and separator options) is not built.
+- Registered scenes (lane rule 13 step d): `draw-table` (the cell grid follows the cursor in the active layer colour, strip "Draw Tables · click the opposite corner") and `draw-table-commit` (history row "Draw a table", toast, tool back at the first corner). Both judged with `snap.sh` on pic_programmer and passing.
+- Open in drawing tools: the table properties dialog, Add Board Characteristics and Stackup tables, leaders, the footprint editor's drawing, E during a draw, the zone and rule-area cards, the inline text prompt, the via size submenu, the via DRC check, selecting the new zone after a cutout. Open in the router: as in the 11:40 report.
+- Disk: drive C 45 GB free.
+
+Report, 2026-11-20 15:30, head after the `dev-next` merge that follows `Docs: registered scenes` (`ok/board`):
+
+- Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean except one dead-code warning for `probe_click` in `shell/tools/mod.rs` (the simulator lane's function, not registered by its caller yet); app 191 passed, 0 failed; engine library filtered to `add_point` 1 passed (run before the last merge); `cargo xtask comments` 0 forbidden.
+- Place Point: engine `board.add_point` (one test), draw tool `Kind::Point`, parity row `done`. Registered scene: `draw-point`.
+- Scenes ordered by the orchestrator (lane rule 13 step d), all judged with `snap.sh` on pic_programmer and passing: `draw-menu`, `draw-zone-cutout`, `draw-zone-cutout-commit`, `draw-zone-similar`, `draw-point`. The preview colour of the cutout follows the source zone's layer. Notes in `draw-board.md`.
+- Open in drawing tools: tables, leaders, the footprint editor's drawing, E during a draw, the zone and rule-area cards, the inline text prompt, the via size submenu, the via DRC check, selecting the new zone after a cutout. Open in the router: differential pairs, `RouteSelected` family, settings dialog, footprint drag, `m_TrackDragAction`, preset editing, the hotkey popup.
+- Disk: drive C 45 GB free; `debug` removed.
+
 Report, 2026-11-20 13:10, head after `2fd5f3e7` (`ok/board`; `dev-next` merged again, no conflict):
 
 - Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean; app 187 passed, 0 failed; engine library filtered to `zone_cutout` 1 passed and to `dimension` 5 passed; `cargo xtask comments` 0 forbidden (it prints a dead-code warning for `xtask/src/u3d_read.rs`, not this lane's file).

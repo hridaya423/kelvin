@@ -4,13 +4,14 @@
 
 use std::collections::BTreeSet;
 
-use kelvin_engine::core::Engine;
+use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::core::graphics_defaults;
 use kelvin_engine::drawing_sheet::Clock;
 use kelvin_engine::font::strings::{expand_text_vars, ExpandFlags};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::board_connected_item::ItemRef as ConnectedRef;
-use kelvin_engine::pcb::item::{PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
+use kelvin_engine::pcb::item::{Drawing, PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId, PCB_LAYER_ID_COUNT, RESCUE, UNDEFINED_LAYER};
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::text_vars::{board_resolve, set_project};
@@ -22,12 +23,13 @@ use crate::board::{pack_layer_set, BoardCtx};
 use crate::common::expand_environment;
 use crate::enums::{kicad_t_from_proto, layer_from_proto, layer_to_proto, KicadT};
 use crate::kiapi::board::commands as bc;
+use crate::kiapi::board::{BoardLayerClass, BoardLayerGraphicsDefaults, GraphicsDefaults};
 use crate::kiapi::board::types as bt;
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
 use crate::kiapi::common::ApiResponseStatus;
 use crate::server::{bad_request, unhandled};
-use crate::utils::pack_vector2;
+use crate::utils::{pack_vector2, unpack_vector2};
 
 pub(super) fn validate_document(engine: &Engine, document: Option<&ct::DocumentSpecifier>) -> Result<(), ApiResponseStatus> {
     let document = document.cloned().unwrap_or_default();
@@ -111,6 +113,25 @@ fn net_items(engine: &Engine, ctx: &BoardCtx, board: &Board, codes: impl Iterato
     items
 }
 
+fn connected_ref_by_uuid(board: &Board, uuid: Kiid) -> Option<ConnectedRef> {
+    for (footprint, item) in board.footprints.iter().enumerate() {
+        if let Some(pad) = item.pads.iter().position(|pad| pad.uuid == uuid) {
+            return Some(ConnectedRef::Pad { footprint: footprint as u32, pad: pad as u32 });
+        }
+    }
+    if let Some(index) = board.tracks.iter().position(|track| track.uuid() == uuid) {
+        return Some(ConnectedRef::Track(index as u32));
+    }
+    if let Some(index) = board.zones.iter().position(|zone| zone.uuid == uuid) {
+        return Some(ConnectedRef::Zone(index as u32));
+    }
+    board
+        .drawings
+        .iter()
+        .position(|drawing| matches!(drawing, Drawing::Shape(_)) && drawing.uuid() == uuid)
+        .map(|index| ConnectedRef::Shape(index as u32))
+}
+
 fn get_layer_id(board: &Board, name: &str) -> PcbLayerId {
     if let Some(index) = board.layers.iter().position(|layer| layer.name == name || layer.user_name == name) {
         return PcbLayerId(index as i32);
@@ -141,6 +162,40 @@ impl PcbHandler {
         let ctx = BoardCtx::new(board, self.board_uuid);
         let codes = request.nets.iter().filter_map(|net| board.nets.iter().position(|name| *name == net.name).map(|code| code as i32));
         let items = net_items(engine, &ctx, board, codes, &types);
+        Ok(cmd::GetItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, items })
+    }
+
+    pub(super) fn handle_get_connected_items(&self, engine: &Engine, request: &bc::GetConnectedItems) -> Result<cmd::GetItemsResponse, ApiResponseStatus> {
+        if Self::validate_item_header_document(engine, request.header.as_ref()).is_err() {
+            return Err(unhandled());
+        }
+        let parsed = parse_requested_item_types(&request.types);
+        let filter_by_type = !request.types.is_empty();
+        if filter_by_type && parsed.is_empty() {
+            return Err(bad_request("none of the requested types are valid for a Board object"));
+        }
+        let filter: BTreeSet<i32> = parsed.into_iter().filter_map(connectivity_type).collect();
+        let (_, board) = board(engine);
+        let sources: Vec<ConnectedRef> =
+            request.items.iter().filter_map(|id| Kiid::parse(&id.value)).filter_map(|uuid| connected_ref_by_uuid(board, uuid)).collect();
+        if sources.is_empty() {
+            return Err(bad_request("none of the requested IDs were found or valid connected items"));
+        }
+        let data = engine.design().connectivity().ok_or_else(|| bad_request("the board has no connectivity data"))?;
+        let ctx = BoardCtx::new(board, self.board_uuid);
+        let mut inserted: BTreeSet<Kiid> = BTreeSet::new();
+        let mut items = Vec::new();
+        for source in sources {
+            for connected in data.connected_items_clean(board, source, false, false) {
+                if filter_by_type && !filter.contains(&board.item_type(connected)) {
+                    continue;
+                }
+                let item = connected_item(board, connected);
+                if inserted.insert(item_uuid(item)) {
+                    items.push(item.pack(&ctx));
+                }
+            }
+        }
         Ok(cmd::GetItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, items })
     }
 
@@ -238,6 +293,34 @@ impl PcbHandler {
         Ok(cmd::CurrentVariantResponse { name: None })
     }
 
+    pub(super) fn handle_get_graphics_defaults(&self, engine: &Engine, request: &bc::GetGraphicsDefaults) -> Result<bc::GraphicsDefaultsResponse, ApiResponseStatus> {
+        validate_document(engine, request.board.as_ref())?;
+        let classes = [
+            BoardLayerClass::BlcSilkscreen,
+            BoardLayerClass::BlcCopper,
+            BoardLayerClass::BlcEdges,
+            BoardLayerClass::BlcCourtyard,
+            BoardLayerClass::BlcFabrication,
+            BoardLayerClass::BlcOther,
+        ];
+        let layers = classes
+            .into_iter()
+            .zip(graphics_defaults(engine.project.as_ref()))
+            .map(|(class, defaults)| BoardLayerGraphicsDefaults {
+                layer: class as i32,
+                line_thickness: Some(ct::Distance { value_nm: i64::from(defaults.line_thickness) }),
+                text: Some(ct::TextAttributes {
+                    size: Some(ct::Vector2 { x_nm: i64::from(defaults.text_size.x), y_nm: i64::from(defaults.text_size.y) }),
+                    stroke_width: Some(ct::Distance { value_nm: i64::from(defaults.text_thickness) }),
+                    italic: defaults.text_italic,
+                    keep_upright: defaults.text_upright,
+                    ..Default::default()
+                }),
+            })
+            .collect();
+        Ok(bc::GraphicsDefaultsResponse { defaults: Some(GraphicsDefaults { layers }) })
+    }
+
     pub(super) fn handle_expand_text_variables(&self, engine: &Engine, request: &cmd::ExpandTextVariables) -> Result<cmd::ExpandTextVariablesResponse, ApiResponseStatus> {
         validate_document(engine, request.document.as_ref())?;
         let (path, board) = board(engine);
@@ -254,6 +337,39 @@ impl PcbHandler {
             })
             .collect();
         Ok(cmd::ExpandTextVariablesResponse { text })
+    }
+
+    pub(super) fn handle_set_title_block_info(&self, engine: &mut Engine, request: &cmd::SetTitleBlockInfo) -> Result<(), ApiResponseStatus> {
+        validate_document(engine, request.document.as_ref())?;
+        let Some(block) = &request.title_block else { return Err(bad_request("SetTitleBlockInfo requires title_block")) };
+        let args = serde_json::json!({
+            "title": block.title,
+            "date": block.date,
+            "revision": block.revision,
+            "company": block.company,
+            "comment1": block.comment1,
+            "comment2": block.comment2,
+            "comment3": block.comment3,
+            "comment4": block.comment4,
+            "comment5": block.comment5,
+            "comment6": block.comment6,
+            "comment7": block.comment7,
+            "comment8": block.comment8,
+            "comment9": block.comment9,
+        });
+        engine.apply_batch(&[Call { command: "board.set_title_block".to_string(), args }]).map(|_| ()).map_err(|error| bad_request(error.to_string()))
+    }
+
+    pub(super) fn handle_set_board_origin(&self, engine: &mut Engine, request: &bc::SetBoardOrigin) -> Result<(), ApiResponseStatus> {
+        validate_document(engine, request.board.as_ref())?;
+        let kind = match request.r#type() {
+            bc::BoardOriginType::BotGrid => "grid",
+            bc::BoardOriginType::BotDrill => "drill",
+            bc::BoardOriginType::BotUnknown => return Err(bad_request("Unexpected origin type")),
+        };
+        let origin = unpack_vector2(request.origin.as_ref());
+        let args = serde_json::json!({ "type": kind, "point": [origin.x, origin.y] });
+        engine.apply_batch(&[Call { command: "board.set_origin".to_string(), args }]).map(|_| ()).map_err(|error| bad_request(error.to_string()))
     }
 
     pub(super) fn handle_save_document(&self, engine: &mut Engine, request: &cmd::SaveDocument) -> Result<(), ApiResponseStatus> {

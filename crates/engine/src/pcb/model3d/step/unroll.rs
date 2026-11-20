@@ -1,0 +1,145 @@
+use std::collections::HashMap;
+
+use truck_meshalgo::prelude::*;
+use truck_stepio::r#in::alias::{ElementarySurface, Surface};
+
+use super::fill::Fill;
+use super::{boundary_points, project, Compressed};
+use crate::geom::shape_line_chain::ShapeLineChain;
+use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::V2;
+
+const SLABS_PER_PERIOD: f64 = 24.0;
+const U_UNITS: f64 = 1e6;
+const V_UNITS: f64 = 1e5;
+const AREA_AGREEMENT: f64 = 0.02;
+const COINCIDENT: f64 = 1e-9;
+
+type Uv = (f64, f64);
+
+fn straight_in_v(surface: &Surface) -> bool {
+    matches!(surface, Surface::ElementarySurface(kind) if matches!(**kind, ElementarySurface::CylindricalSurface(_) | ElementarySurface::ConicalSurface(_)))
+}
+
+fn unwrapped(surface: &Surface, points: &[Point3], period: f64, limit: f64) -> Option<Vec<Uv>> {
+    let mut parameters: Vec<Uv> = Vec::with_capacity(points.len());
+    let mut hint = None;
+    for &point in points {
+        let (raw, v) = project(surface, point, hint)?;
+        if surface.subs(raw, v).distance(point) > limit {
+            return None;
+        }
+        hint = Some((raw, v));
+        let u = parameters.last().map_or(raw, |&(previous, _)| raw + period * ((previous - raw) / period).round());
+        parameters.push((u, v));
+    }
+    let (first, last) = (parameters.first()?, parameters.last()?);
+    ((first.0 - last.0).abs() < period / 2.0).then_some(parameters)
+}
+
+fn signed_area(polygon: &[Uv]) -> f64 {
+    (0..polygon.len())
+        .map(|i| {
+            let (a, b) = (polygon[i], polygon[(i + 1) % polygon.len()]);
+            a.0 * b.1 - b.0 * a.1
+        })
+        .sum::<f64>()
+        / 2.0
+}
+
+fn crossing(a: Uv, b: Uv, edge: f64) -> Uv {
+    (edge, a.1 + (b.1 - a.1) * (edge - a.0) / (b.0 - a.0))
+}
+
+fn clip(polygon: &[Uv], edge: f64, keep_above: bool) -> Vec<Uv> {
+    let inside = |p: Uv| if keep_above { p.0 >= edge } else { p.0 <= edge };
+    let mut clipped = Vec::new();
+    for i in 0..polygon.len() {
+        let (a, b) = (polygon[i], polygon[(i + 1) % polygon.len()]);
+        match (inside(a), inside(b)) {
+            (true, true) => clipped.push(b),
+            (true, false) => clipped.push(crossing(a, b, edge)),
+            (false, true) => {
+                clipped.push(crossing(a, b, edge));
+                clipped.push(b);
+            }
+            (false, false) => {}
+        }
+    }
+    clipped
+}
+
+fn grid(parameter: Uv) -> V2 {
+    V2::new((parameter.0 * U_UNITS).round() as i32, (parameter.1 * V_UNITS).round() as i32)
+}
+
+fn parameter_polygon(piece: &Compressed, tolerance: f64, limit: f64) -> Option<(Vec<Uv>, f64)> {
+    let face = &piece.faces[0];
+    let surface = &face.surface;
+    let period = surface.u_period().filter(|_| straight_in_v(surface))?;
+    let [wire] = face.boundaries.as_slice() else { return None };
+    let mut points = boundary_points(piece, tolerance, wire)?;
+    points.dedup_by(|a, b| a.distance(*b) < COINCIDENT);
+    if points.len() < 3 {
+        return None;
+    }
+    Some((unwrapped(surface, &points, period, limit)?, period))
+}
+
+fn u_span(polygon: &[Uv]) -> f64 {
+    let (low, high) = polygon.iter().fold((f64::MAX, f64::MIN), |(low, high), p| (low.min(p.0), high.max(p.0)));
+    high - low
+}
+
+pub fn winds_round(piece: &Compressed, tolerance: f64, limit: f64) -> bool {
+    parameter_polygon(piece, tolerance, limit).is_some_and(|(polygon, period)| u_span(&polygon) > period)
+}
+
+pub fn unroll(piece: &Compressed, tolerance: f64, limit: f64) -> Option<Fill> {
+    let face = &piece.faces[0];
+    let surface = &face.surface;
+    let (polygon, period) = parameter_polygon(piece, tolerance, limit)?;
+    let area = signed_area(&polygon).abs();
+    let slab = period / SLABS_PER_PERIOD;
+    let (low, high) = polygon.iter().fold((f64::MAX, f64::MIN), |(low, high), p| (low.min(p.0), high.max(p.0)));
+    let side = if face.orientation { 1.0 } else { -1.0 };
+    let mut positions: Vec<[f64; 3]> = Vec::new();
+    let mut triangles: Vec<[usize; 3]> = Vec::new();
+    let mut known: HashMap<V2, usize> = HashMap::new();
+    let mut covered = 0.0;
+    for index in (low / slab).floor() as i64..(high / slab).ceil() as i64 {
+        let (start, end) = (index as f64 * slab, (index + 1) as f64 * slab);
+        let piece_polygon = clip(&clip(&polygon, start, true), end, false);
+        if piece_polygon.len() < 3 {
+            continue;
+        }
+        let corners: Vec<V2> = piece_polygon.iter().map(|&p| grid(p)).collect();
+        let mut set = ShapePolySet::new();
+        set.add_outline(&ShapeLineChain::from_points(&corners, true));
+        set.cache_triangulation(false, false);
+        for polygon_index in 0..set.triangulated_poly_count() {
+            let triangulated = set.triangulated_polygon(polygon_index as i32);
+            for triangle in 0..triangulated.get_triangle_count() {
+                let (a, b, c) = triangulated.get_triangle(triangle);
+                let doubled = (i64::from(b.x) - i64::from(a.x)) * (i64::from(c.y) - i64::from(a.y)) - (i64::from(b.y) - i64::from(a.y)) * (i64::from(c.x) - i64::from(a.x));
+                if doubled == 0 {
+                    continue;
+                }
+                covered += (doubled as f64).abs() / 2.0 / (U_UNITS * V_UNITS);
+                let mut vertex = |corner: V2| {
+                    *known.entry(corner).or_insert_with(|| {
+                        let lifted = surface.subs(f64::from(corner.x) / U_UNITS, f64::from(corner.y) / V_UNITS);
+                        positions.push([lifted.x, lifted.y, lifted.z]);
+                        positions.len() - 1
+                    })
+                };
+                let (u, v) = (f64::from(a.x + b.x + c.x) / 3.0 / U_UNITS, f64::from(a.y + b.y + c.y) / 3.0 / V_UNITS);
+                let (a, b, c) = (vertex(a), vertex(b), vertex(c));
+                let [pa, pb, pc] = [a, b, c].map(|i| Point3::new(positions[i][0], positions[i][1], positions[i][2]));
+                let outward = side * (pb - pa).cross(pc - pa).dot(surface.normal(u, v));
+                triangles.push(if outward >= 0.0 { [a, b, c] } else { [a, c, b] });
+            }
+        }
+    }
+    ((covered - area).abs() <= area * AREA_AGREEMENT && !triangles.is_empty()).then_some(Fill { positions, triangles })
+}

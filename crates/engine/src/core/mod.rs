@@ -24,6 +24,7 @@ mod pcb_property;
 mod pcb_select;
 mod pcb_select_point;
 mod pcb_corner;
+mod pcb_origin;
 mod pcb_snap;
 mod pcb_inspect;
 mod pcb_shape_edit;
@@ -54,6 +55,7 @@ mod pcb_swap_layers;
 pub(crate) mod pcb_text;
 mod pcb_track;
 mod pcb_point;
+mod pcb_table_create;
 mod pcb_zone_create;
 mod pcb_zone_derived;
 mod pcb_zone_manager;
@@ -170,6 +172,7 @@ pub use args::{ArgDef, ArgKind, Args};
 pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use design::{Design, DocId, Item};
+pub use pcb_text::{GraphicsDefault, graphics_defaults};
 pub use project::{PROJECT_OPS, ProjectOpDef, project_op};
 pub use queries::{QUERIES, QueryDef, find_query};
 pub use route_steps::{ROUTE_STEPS, RouteStep, StepDef, find_route_step};
@@ -659,6 +662,10 @@ impl Engine {
 
     pub fn dimension_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::dimension::Dimension, CommandError> {
         pcb_dimension::dimension_preview(&self.design, self.project.as_ref(), command, args)
+    }
+
+    pub fn table_preview(&self, args: &serde_json::Value) -> Result<crate::pcb::table::Table, CommandError> {
+        pcb_table_create::table_preview(&self.design, self.project.as_ref(), args)
     }
 
     pub fn route_preview(&self) -> Option<crate::router::pns_kicad_iface::Preview> {

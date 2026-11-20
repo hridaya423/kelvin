@@ -116,6 +116,14 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 23:20, operating point strip, Mark sim exclusions (scopes sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev` (`c133b566`). Gate on this head, debug profile, `TMP` on drive C, builds started with at least 21 GB free (64 GB), every cargo command with the full prefix: comments 0 forbidden in 0 files, `cargo te` 1,700 passed 0 failed 3 ignored (the `kelvin-app` package: 223 passed), `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.
+1. Round 41 on `simulator-op`: the tag `a72cfb00` that you merged is older than my corrections of round 40. In this head the lower tab "Operating point" is gone (values once, in the plot area), and the strip hides Cursor 1, Cursor 2, Legend, Dotted phase and current, and Dark plot when the analysis has no trace. Snapshot judged: `simulator-op-1x.png` (strip shows only Output panel).
+2. Mark Items Excluded from Simulation: View menu toggle and palette action, checked state, redraws (`SchMarkSimExclusions`; setting `appearance.mark_sim_exclusions`). Test `mark_sim_exclusions_is_a_checked_toggle_of_the_schematic_view`. Snapshots `sheet-sim-marked` and `sheet-sim-unmarked` on `demos/simulation/q17` differ over the excluded symbols (pixel difference box 346..998 by 365..578); judged by eye at 1x, the X marks are small at that scale.
+3. Order of 22:15: the line "D:/kelvin/target free since" is under `## For the orchestrator`; no cargo command of this lane lacked the prefix since.
+Next: Rescue and Remap symbols, the equivalence files dialog, plot export.
+
 ### 2026-11-20 22:45, simulator cursors in the workbook (scope sim, app, engine), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Gate on this head (merge of `dev` was already contained), debug profile, `TMP` on drive C, builds started with at least 21 GB free (62 GB): comments 0 forbidden in 0 files, `cargo te` 1,695 passed 0 failed 3 ignored, `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.

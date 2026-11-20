@@ -1322,7 +1322,6 @@ fn the_zone_manager_lists_the_copper_zones_by_priority_and_ok_sets_the_prioritie
     let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
     assert!(board.zones.iter().any(|zone| zone.priority == 7));
     assert!(s.engine.as_ref().unwrap().can_undo(), "the priorities are one undo step");
-    s.run(Action::DrawZone);
     super::inspector::scene(&mut s, "zone", false);
     s.item_action(super::model::ItemAction::ZoneProperties);
     let open = crate::dialogs::pcb::COPPER_ZONE_PROPERTIES.buttons.first().expect("the copper zone dialog has the manager button");

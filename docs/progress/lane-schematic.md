@@ -403,6 +403,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+D:/kelvin/target free since 22:14 (order of 22:15). No process of this lane runs there: the process list shows none with that path in its command line. The command with no prefix was my own `cargo xtask comments 2>&1 | tail -1`, typed by hand after the app tests (the gate script `C:/kelvin-build/gate-schematic.sh` exports `CARGO_TARGET_DIR`, `TMP`, `TEMP` and `KICAD_CLI` before its four cargo lines and is not the cause; `.cargo/config.toml` sets `target-dir` to `D:/kelvin/target` as the default). Every cargo command of this lane carries the full prefix from now on, also `cargo xtask comments`.
+
 22:05 (verdict of round 40 received): item 3 of the verdict names a KiCad disk cache that does not exist in 10.0.8; evidence and what I built instead are in the report of 22:05.
 
 21:05 (order of 21:00 received): builds start at 21 GB or more, read in the same command, and use only the four loop commands. Drive C had 72 GB at the gate start. Report of 21:05 is at the top of `## Reports`. Surprise for the orchestrator: the round 38 verdict that KiCad draws operating point values as plain text does not match the source; see item 2 of that report.

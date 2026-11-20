@@ -11,11 +11,11 @@ pub struct Face {
     pub triangles: Vec<Triangle>,
 }
 
-fn to_mm(point: V2, origin: V2) -> [f64; 2] {
+pub(super) fn to_mm(point: V2, origin: V2) -> [f64; 2] {
     [f64::from(point.x.wrapping_sub(origin.x)) / 1e6, -f64::from(point.y.wrapping_sub(origin.y)) / 1e6]
 }
 
-fn signed_area(points: &[[f64; 2]]) -> f64 {
+pub(super) fn signed_area(points: &[[f64; 2]]) -> f64 {
     let mut sum = 0.0;
     for (index, a) in points.iter().enumerate() {
         let b = points[(index + 1) % points.len()];
@@ -24,7 +24,7 @@ fn signed_area(points: &[[f64; 2]]) -> f64 {
     sum / 2.0
 }
 
-fn contour_points(chain: &ShapeLineChain, origin: V2) -> Vec<[f64; 2]> {
+pub(super) fn contour_points(chain: &ShapeLineChain, origin: V2) -> Vec<[f64; 2]> {
     let mut points: Vec<[f64; 2]> = chain.cpoints().iter().map(|point| to_mm(*point, origin)).collect();
     if points.len() > 1 && points.first() == points.last() {
         points.pop();

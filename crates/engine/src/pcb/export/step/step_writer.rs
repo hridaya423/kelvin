@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use super::mesh::{Point, Triangle};
 use super::model::{Body, Material, Solid};
-use crate::geom::shape_line_chain::ShapeLineChain;
+use super::prism::prism_faces;
 use crate::geom::V2;
 use crate::pcb::export::DateTime;
 
@@ -39,27 +39,6 @@ fn quote(text: &str) -> String {
 
 fn linear_to_srgb(value: f32) -> f32 {
     if value <= 0.0031308 { value * 12.92 } else { 1.055 * value.powf(1.0 / 2.4) - 0.055 }
-}
-
-fn to_mm(point: V2, origin: V2) -> [f64; 2] {
-    [f64::from(point.x.wrapping_sub(origin.x)) / 1e6, -f64::from(point.y.wrapping_sub(origin.y)) / 1e6]
-}
-
-fn contour_points(chain: &ShapeLineChain, origin: V2) -> Vec<[f64; 2]> {
-    let mut points: Vec<[f64; 2]> = chain.cpoints().iter().map(|point| to_mm(*point, origin)).collect();
-    if points.len() > 1 && points.first() == points.last() {
-        points.pop();
-    }
-    points
-}
-
-fn signed_area(points: &[[f64; 2]]) -> f64 {
-    let mut sum = 0.0;
-    for (index, a) in points.iter().enumerate() {
-        let b = points[(index + 1) % points.len()];
-        sum += a[0] * b[1] - b[0] * a[1];
-    }
-    sum / 2.0
 }
 
 struct Topology<'a> {
@@ -148,58 +127,9 @@ impl<'a> Topology<'a> {
     }
 }
 
-fn prism_faces(topology: &mut Topology<'_>, solid: &Solid, origin: V2) -> (Vec<usize>, bool) {
-    let flat = solid.thickness == 0.0;
-    let (low, high) = (solid.z.min(solid.z + solid.thickness), solid.z.max(solid.z + solid.thickness));
-    let mut faces = Vec::new();
-    for polygon in solid.polygons.cpolygons() {
-        let mut traversals: Vec<Vec<[f64; 2]>> = Vec::new();
-        for (index, chain) in polygon.iter().enumerate() {
-            let mut points = contour_points(chain, origin);
-            if points.len() < 3 {
-                if index == 0 {
-                    break;
-                }
-                continue;
-            }
-            if (signed_area(&points) > 0.0) != (index == 0) {
-                points.reverse();
-            }
-            traversals.push(points);
-        }
-        if traversals.is_empty() {
-            continue;
-        }
-        let ring = |points: &Vec<[f64; 2]>, z: f64| -> Vec<Point> { points.iter().map(|p| [p[0], p[1], z]).collect() };
-        let top: Vec<Vec<Point>> = traversals.iter().map(|points| ring(points, high)).collect();
-        if flat {
-            let up = !solid.thickness.is_sign_negative();
-            if up {
-                faces.push(topology.face(&top, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]));
-            } else {
-                let reversed: Vec<Vec<Point>> = top.iter().map(|points| points.iter().rev().copied().collect()).collect();
-                faces.push(topology.face(&reversed, [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]));
-            }
-            continue;
-        }
-        faces.push(topology.face(&top, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]));
-        let bottom: Vec<Vec<Point>> = traversals.iter().map(|points| ring(points, low).into_iter().rev().collect()).collect();
-        faces.push(topology.face(&bottom, [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]));
-        for points in &traversals {
-            for index in 0..points.len() {
-                let (a, b) = (points[index], points[(index + 1) % points.len()]);
-                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-                let length = (dx * dx + dy * dy).sqrt();
-                if length == 0.0 {
-                    continue;
-                }
-                let normal = [dy / length, -dx / length, 0.0];
-                let quad = vec![[a[0], a[1], low], [b[0], b[1], low], [b[0], b[1], high], [a[0], a[1], high]];
-                faces.push(topology.face(&[quad], normal, [dx / length, dy / length, 0.0]));
-            }
-        }
-    }
-    (faces, flat)
+fn solid_faces(topology: &mut Topology<'_>, solid: &Solid, origin: V2) -> (Vec<usize>, bool) {
+    let (specs, flat) = prism_faces(solid, origin);
+    (specs.iter().map(|spec| topology.face(&spec.loops, spec.normal, spec.reference)).collect(), flat)
 }
 
 fn triangle_faces(topology: &mut Topology<'_>, triangles: &[Triangle]) -> Vec<usize> {
@@ -275,7 +205,7 @@ pub fn write_step(bodies: &[Body], origin: V2, names: &StepNames<'_>, generator:
             let mut topology = Topology::new(&mut writer);
             let mut shells: Vec<(Vec<usize>, bool, Material)> = Vec::new();
             for solid in &body.solids {
-                let (faces, flat) = prism_faces(&mut topology, solid, origin);
+                let (faces, flat) = solid_faces(&mut topology, solid, origin);
                 if !faces.is_empty() {
                     shells.push((faces, flat, body.material));
                 }
@@ -304,8 +234,10 @@ pub fn write_step(bodies: &[Body], origin: V2, names: &StepNames<'_>, generator:
             continue;
         }
         let made = product(&mut writer, &body.name, items.clone(), surface);
-        let styles: Vec<usize> = styled.into_iter().map(|(item, material)| style(&mut writer, material, item)).collect();
-        writer.add(&format!("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',({}),#{context})", styles.iter().map(|s| format!("#{s}")).collect::<Vec<_>>().join(",")));
+        let styles: Vec<usize> = styled.into_iter().filter(|(_, material)| material.color[..3].iter().any(|channel| *channel < 0.99999)).map(|(item, material)| style(&mut writer, material, item)).collect();
+        if !styles.is_empty() {
+            writer.add(&format!("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',({}),#{context})", styles.iter().map(|s| format!("#{s}")).collect::<Vec<_>>().join(",")));
+        }
         children.push((body.name.clone(), made, items));
     }
     let root = product(&mut writer, &format!("{} 1", names.product_name), Vec::new(), false);

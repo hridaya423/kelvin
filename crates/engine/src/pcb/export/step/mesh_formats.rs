@@ -10,7 +10,7 @@ pub struct OutputName<'a> {
     pub stem: &'a str,
 }
 
-fn body_parts(body: &Body, origin: V2) -> Vec<(Material, Vec<Triangle>)> {
+pub(super) fn body_parts(body: &Body, origin: V2) -> Vec<(Material, Vec<Triangle>)> {
     let mut parts: Vec<(Material, Vec<Triangle>)> = body.solids.iter().map(|solid| (body.material, solid_faces(solid, origin).into_iter().flat_map(|face| face.triangles).collect())).collect();
     parts.extend(body.parts.iter().map(|part| (part.material, part.triangles.clone())));
     parts

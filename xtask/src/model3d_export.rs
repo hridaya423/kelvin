@@ -36,6 +36,10 @@ pub(crate) const FORMATS: &[(&str, &str, &str, &[&str])] = &[
     ("step-layers", "step", "step", BOARD_LAYERS),
     ("stpz", "stpz", "stpz", &[]),
     ("step-models", "step", "step", &[]),
+    ("step-models-board", "step", "step", &["--board-only"]),
+    ("u3d-models", "u3d", "u3d", &[]),
+    ("3dpdf-models", "3dpdf", "pdf", &[]),
+    ("u3d-layers", "u3d", "u3d", BOARD_LAYERS),
     ("brep", "brep", "brep", &[]),
     ("xao", "xao", "xao", &[]),
     ("u3d", "u3d", "u3d", &[]),
@@ -390,15 +394,21 @@ fn inflate_gzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 fn step_products(text: &str) -> Vec<String> {
-    let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut names = Vec::new();
-    let mut rest = flat.as_str();
-    while let Some(at) = rest.find("= PRODUCT('").or_else(|| rest.find("=PRODUCT('")) {
-        let after = &rest[at..];
-        let start = after.find(''').expect("a quote") + 1;
-        let end = after[start..].find("','").map_or(0, |e| e) + start;
-        names.push(after[start..end].to_string());
-        rest = &after[end..];
+    for part in text.split("PRODUCT('").skip(1) {
+        let mut name = String::new();
+        let mut chars = part.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '\'' {
+                if chars.peek() == Some(&'\'') {
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            name.push(c);
+        }
+        names.push(name);
     }
     names
 }
@@ -439,9 +449,37 @@ fn read_step(bytes: &[u8], scratch: &Path) -> Result<Vec<Piece>, String> {
 fn step_meta(path: &Path) -> Result<(Vec<String>, Vec<[f64; 3]>), String> {
     let bytes = fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let text = String::from_utf8_lossy(&inflate_gzip(&bytes)?).into_owned();
-    let mut names = step_products(&text);
+    let root = format!("{} 1", path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default());
+    let mut names: Vec<String> = step_products(&text).into_iter().map(|name| if name == root { "<output> 1".to_string() } else { name }).collect();
     names.sort();
     Ok((names, step_colours(&text)))
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    haystack.get(from..)?.windows(needle.len()).position(|window| window == needle).map(|at| at + from)
+}
+
+fn u3d_in_pdf(pdf: &[u8]) -> Result<Vec<u8>, String> {
+    let object = find_bytes(pdf, b"/Subtype /U3D", 0).ok_or("the PDF has no U3D object")?;
+    let start = find_bytes(pdf, b"stream\n", object).ok_or("the U3D object has no stream")? + 7;
+    let end = find_bytes(pdf, b"\nendstream", start).ok_or("the U3D stream does not end")?;
+    miniz_oxide::inflate::decompress_to_vec_zlib(&pdf[start..end]).map_err(|error| format!("the U3D stream does not inflate: {error:?}"))
+}
+
+fn read_u3d_pieces(bytes: &[u8]) -> Result<Vec<Piece>, String> {
+    let mut pieces: Vec<Piece> = Vec::new();
+    for mesh in crate::u3d_read::read_u3d(bytes)? {
+        let colour = Some(mesh.diffuse.map(f64::from));
+        let triangles = mesh.triangles.into_iter();
+        match pieces.iter_mut().find(|piece| piece.name == mesh.group) {
+            Some(piece) => {
+                piece.mixed_colours |= piece.colour != colour;
+                piece.triangles.extend(triangles);
+            }
+            None => pieces.push(Piece { name: mesh.group, colour, mixed_colours: false, triangles: triangles.collect() }),
+        }
+    }
+    Ok(pieces)
 }
 
 fn read_pieces(format: &str, path: &Path) -> Result<Vec<Piece>, String> {
@@ -451,6 +489,8 @@ fn read_pieces(format: &str, path: &Path) -> Result<Vec<Piece>, String> {
         "stl" => read_stl(&bytes),
         "ply" => read_ply(&bytes),
         "step" | "stpz" => read_step(&bytes, &path.with_extension("scratch.step")),
+        "u3d" => read_u3d_pieces(&bytes),
+        "3dpdf" => read_u3d_pieces(&u3d_in_pdf(&bytes)?),
         other => Err(format!("{other} has no reader in the gate yet")),
     }
 }
@@ -482,7 +522,7 @@ fn is_board_body(name: &str) -> bool {
 
 fn compare_pieces(format: &str, expected: &[Piece], actual: &[Piece]) -> Vec<String> {
     let mut differences = Vec::new();
-    if format == "glb" {
+    if matches!(format, "glb" | "u3d" | "3dpdf") {
         if expected.len() != actual.len() {
             differences.push(format!("{} bodies in KiCad and {} in Kelvin", expected.len(), actual.len()));
         }
@@ -556,8 +596,20 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
         if matches!(format, "step" | "stpz") {
             match (step_meta(&expected_path), step_meta(&actual_path)) {
                 (Ok((expected_names, expected_colours)), Ok((actual_names, actual_colours))) => {
-                    if expected_names != actual_names {
-                        differences.push(format!("product names {expected_names:?} in KiCad and {actual_names:?} in Kelvin"));
+                    let mut unmatched = expected_names.clone();
+                    let extra: Vec<&String> = actual_names
+                        .iter()
+                        .filter(|name| match unmatched.iter().position(|candidate| candidate == *name) {
+                            Some(at) => {
+                                unmatched.remove(at);
+                                false
+                            }
+                            None => true,
+                        })
+                        .collect();
+                    unmatched.retain(|name| !case.contains("-models") || name == "<output> 1" || is_board_body(name));
+                    if !extra.is_empty() || !unmatched.is_empty() {
+                        differences.push(format!("product names: {unmatched:?} only in KiCad and {extra:?} only in Kelvin"));
                     }
                     let missing = |from: &[[f64; 3]], into: &[[f64; 3]]| from.iter().filter(|c| !into.iter().any(|d| (0..3).all(|i| (c[i] - d[i]).abs() < 0.01))).count();
                     if missing(&expected_colours, &actual_colours) > 0 || missing(&actual_colours, &expected_colours) > 0 {

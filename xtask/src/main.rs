@@ -58,6 +58,7 @@ mod pcb_edit;
 mod pns;
 mod model3d;
 mod model3d_export;
+mod u3d_read;
 mod hyperlynx;
 mod idf;
 mod step;

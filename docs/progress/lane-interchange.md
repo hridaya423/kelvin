@@ -95,6 +95,8 @@ Two tool descriptions outside this lane lost their line continuations, as two vc
 
 ## Reports
 
+Build profile (decision of 2026-11-20, order of 10:00): one profile for everything, `release`. Commands: `cargo check --release -j 4`, `cargo test --release -j 4`, `cargo run -q -j 4 --release -p xtask -- <gate>`, `cargo build --release -j 4 -p kelvin-app`. The `debug` tree of `C:/kelvin-build/target-interchange` is deleted (1.6 GB) and the stale `release/deps` files (older builds of the same crate, 301 files, 1.9 GB) are pruned; drive C went from 40.8 GB to 50 GB free. Prune again after a `Cargo.lock` change and at the start of each slice (rule 15).
+
 Report of 2026-11-20, vcs round 4 (sign-in fields and Git preferences; branch `t3/altium-footprint-import`):
 
 - Rows 217 (done), 218 and 219 (partial) of `11-dialogs.md` and 411 to 413 of `14-unassigned.md`. The remote form of the version control panel has the connection type, the HTTPS user name and password or token, the SSH key file and key password; a Preferences section has `git.enableGit`, the update interval (which now drives a fetch), and the commit author. Details, gate numbers and the judged snapshots: `docs/progress/vcs.md`, "Round 4 result". Gates: `cargo xtask vcs` 21 of 21; app tests 155 passed; `cargo xtask comments` 0 forbidden.

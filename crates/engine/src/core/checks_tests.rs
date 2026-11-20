@@ -178,3 +178,28 @@ fn reporter_cancels_and_filters_after_the_run() {
     assert!(partial < whole, "{partial} markers after the cancel, {whole} without it");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_rule_matches_the_items_of_its_constraint_that_its_condition_accepts() {
+    let (engine, dir) = open("rule-matches");
+    let board = engine.design().pcb();
+    let gnd = board.nets.iter().position(|name| name == "GND").expect("pic_programmer has a GND net") as i32;
+    let tracks = board.tracks.iter().filter(|track| match track {
+        crate::pcb::track::BoardTrack::Track(track) => track.net == gnd,
+        crate::pcb::track::BoardTrack::Via(via) => via.net == gnd,
+    });
+    let pads = board.footprints.iter().flat_map(|footprint| &footprint.pads).filter(|pad| pad.net == gnd);
+    let routing = tracks.count() + pads.count();
+    let rules = |constraint: &str| format!("(version 1)\n(rule \"gnd\"\n    (constraint {constraint})\n    (condition \"A.NetName == 'GND'\"))\n");
+    let matches = |text: String, index: i64| engine.query("drc_rules.matches", &json!({ "text": text, "index": index }));
+    let found = matches(rules("track_width (min 0.2mm)"), 0).unwrap();
+    assert_eq!((found["rule"].clone(), found["count"].as_u64()), (json!("gnd"), Some(routing as u64)));
+    assert_eq!(found["items"].as_array().unwrap().len(), routing);
+    let vias = board.tracks.iter().filter(|track| matches!(track, crate::pcb::track::BoardTrack::Via(via) if via.net == gnd)).count();
+    let pad_holes = board.footprints.iter().flat_map(|footprint| &footprint.pads).filter(|pad| pad.net == gnd && pad.padstack.drill.size.x > 0).count();
+    let holes = matches(rules("hole_size (min 0.2mm)"), 0).unwrap();
+    assert_eq!(holes["count"].as_u64(), Some((vias + pad_holes) as u64));
+    assert!(matches(rules("track_width (min 0.2mm)"), 1).is_err());
+    assert!(matches("(version 1)\n(rule \"broken\" (condition \"A.NetName ==\") (constraint track_width (min 1mm)))".to_string(), 0).is_err());
+    let _ = fs::remove_dir_all(&dir);
+}

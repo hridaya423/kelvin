@@ -79,10 +79,10 @@ pub static PROJECT_OPS: &[ProjectOpDef] = &[
     ProjectOpDef {
         name: "project.import_schematic",
         title: "Import schematic into project",
-        description: "Replaces the schematic of an existing project with a schematic imported from another application, as the schematic editor's File > Import > Non-KiCad Schematic does when a project is open: the root page takes the name <project>.kicad_sch, the pages, the symbol library of the format and the project's top-level sheet list are written, and the footprint fields stay as the loader made them. Pages of the old schematic with other names stay on disk, as after a save. Formats: eagle (.sch), cadstar (.csa), pads (a PADS Logic .asc or .txt file), altium (a .SchDoc file), easyeda (an EasyEDA Std .json or .zip file), easyedapro (an EasyEDA Pro .epro or .zip file). Returns the files written and the import log (`log` as lines, `log_text` as one text, for the report that KiCad shows).",
+        description: "Replaces the schematic of an existing project with a schematic imported from another application, as the schematic editor's File > Import > Non-KiCad Schematic does when a project is open: the root page takes the name <project>.kicad_sch, the pages, the symbol library of the format and the project's top-level sheet list are written, and the footprint fields stay as the loader made them. Pages of the old schematic with other names stay on disk, as after a save. Formats: eagle (.sch), cadstar (.csa), pads (a PADS Logic .asc or .txt file), altium (a .SchDoc file), easyeda (an EasyEDA Std .json or .zip file), easyedapro (an EasyEDA Pro .epro or .zip file), geda (a gEDA or Lepton-EDA .sch file; the sub-schematics that its source= attributes name become pages of the project), ltspice (an LTspice .asc file; each BLOCK symbol with an .asc file of its name becomes a sub-sheet page). Returns the files written and the import log (`log` as lines, `log_text` as one text, for the report that KiCad shows).",
         args: &[
             PROJECT,
-            ArgDef::new("format", ArgKind::Text, "The source format: eagle, cadstar, pads, altium, easyeda or easyedapro.").required(),
+            ArgDef::new("format", ArgKind::Text, "The source format: eagle, cadstar, pads, altium, easyeda, easyedapro, geda or ltspice.").required(),
             ArgDef::new("input", ArgKind::Text, "The schematic file to import (an absolute path).").required(),
             ArgDef::new("sch_id", ArgKind::Text, "Format easyedapro: the id of the schematic to import when the project holds several."),
         ],
@@ -271,11 +271,15 @@ fn new(args: &Args) -> Result<Value, CommandError> {
 
 fn schematic_format(args: &Args) -> Result<SchematicFormat, CommandError> {
     let name = args.text("format");
-    SchematicFormat::parse(name).ok_or_else(|| CommandError::argument("format", format!("{name:?} is not an import format; the formats are eagle, cadstar, pads, altium, easyeda and easyedapro")))
+    SchematicFormat::parse(name).ok_or_else(|| CommandError::argument("format", format!("{name:?} is not an import format; the formats are eagle, cadstar, pads, altium, easyeda, easyedapro, geda and ltspice")))
 }
 
 fn import(args: &Args) -> Result<Value, CommandError> {
-    super::project_import::import_project(schematic_format(args)?, Path::new(args.text("input")), Path::new(args.text("path")), flag(args, "create_folder")?, args.opt_text("sch_id"))
+    let format = schematic_format(args)?;
+    if !format.is_project_format() {
+        return Err(CommandError::argument("format", "geda and ltspice import a schematic only; use project.import_schematic".to_string()));
+    }
+    super::project_import::import_project(format, Path::new(args.text("input")), Path::new(args.text("path")), flag(args, "create_folder")?, args.opt_text("sch_id"))
 }
 
 fn import_schematic(args: &Args) -> Result<Value, CommandError> {

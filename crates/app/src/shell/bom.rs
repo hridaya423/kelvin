@@ -5,17 +5,15 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::core::{ArgDef, ArgKind, DocId, Engine};
 use kelvin_engine::jobs::{ExportSchBom, Job, sch_bom};
 use kelvin_engine::pcb::export::Severity;
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobSpec, always};
+use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, always};
 use super::plot::unsaved;
 use super::{State, View};
 
 const ARGS: [ArgDef; 8] = [
-    ArgDef::new("bom_preset_name", ArgKind::Text, "Sets the fields, their order, the grouping and the sort.")
-        .values(&["Default Editing", "Grouped By Value", "Grouped By Value and Footprint", "Attributes"])
-        .default("\"Grouped By Value\""),
-    ArgDef::new("bom_format_preset_name", ArgKind::Text, "Sets the delimiters.").values(&["CSV", "TSV", "Semicolons"]).default("\"CSV\""),
+    ArgDef::new("bom_preset_name", ArgKind::Text, "Sets the fields, their order, the grouping and the sort.").default("\"Grouped By Value\""),
+    ArgDef::new("bom_format_preset_name", ArgKind::Text, "Sets the delimiters.").default("\"CSV\""),
     ArgDef::new("exclude_dnp", ArgKind::Bool, "").default("false"),
     ArgDef::new("variant_name", ArgKind::Text, "None chosen takes the current variant."),
     ArgDef::new("field_delimiter", ArgKind::Text, "Separates the fields of a line. Empty keeps the format preset's."),
@@ -35,7 +33,7 @@ const JOB: JobSpec = JobSpec {
     run,
     opens: false,
     report: "",
-    options: |engine| vec![super::plot::variants(engine, "variant_name")],
+    options,
     file: true,
     verb: "Export",
     placeholder: "Path of the file to write",
@@ -60,6 +58,25 @@ const SPEC: ExportSpec = ExportSpec {
     ],
     choices: &[],
 };
+
+fn presets(engine: &Engine, arg: &'static str, list: &str, built_in: &[&str], chosen: usize) -> JobOption {
+    let saved = engine.query("setup", &json!({ "page": "bom_presets" })).unwrap_or_default();
+    let mut values: Vec<String> = built_in.iter().map(|name| (*name).to_owned()).collect();
+    for preset in saved[list].as_array().into_iter().flatten() {
+        if let Some(name) = preset["name"].as_str().filter(|name| !values.iter().any(|value| value == name)) {
+            values.push(name.to_owned());
+        }
+    }
+    JobOption { arg, values, chosen: Some(chosen) }
+}
+
+fn options(engine: &Engine) -> Vec<JobOption> {
+    vec![
+        presets(engine, "bom_preset_name", "bom_presets", &["Default Editing", "Grouped By Value", "Grouped By Value and Footprint", "Attributes"], 1),
+        presets(engine, "bom_format_preset_name", "bom_fmt_presets", &["CSV", "TSV", "Semicolons"], 0),
+        super::plot::variants(engine, "variant_name"),
+    ]
+}
 
 fn root_file(engine: &Engine) -> Option<PathBuf> {
     engine.design().schematic.as_ref()?;

@@ -76,6 +76,16 @@ fn a_face_with_a_hyperbola_edge_of_tiny_axes_is_left_out_instead_of_looping_in_t
 }
 
 #[test]
+fn a_face_on_a_bspline_surface_with_an_unclamped_knot_vector_is_triangulated_in_its_valid_domain() {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(load_text(include_str!("unclamped_face.step")).map(|scene| triangles(&scene.get_model().expect("the face has meshes"))));
+    });
+    let triangles = receive.recv_timeout(std::time::Duration::from_secs(30)).expect("the face finishes").expect("the face loads");
+    assert!(triangles > 100, "{triangles} triangles");
+}
+
+#[test]
 fn a_vertex_that_is_not_finite_gives_no_model_instead_of_a_loop_in_truck() {
     let text = CUBE.replace(CORNER, "(1.E999,10.000000,10.000000)");
     assert_eq!(load_text(&text).unwrap_err(), StepError::NonFinite);

@@ -19,6 +19,7 @@ use super::super::design_settings::BoardDesignSettings;
 use super::super::expr::item::ItemId;
 use super::super::expr::{ExprBoard, PcbExpr, PcbExprHost};
 use super::super::layer::{Lset, PcbLayerId, B_SILKS, F_SILKS};
+use super::super::length_delay::tuning_profiles::ProfileType;
 use super::super::netclass::NetClass;
 use super::super::units::mm_to_iu;
 use super::super::zone::Zone;
@@ -188,6 +189,14 @@ impl DrcEngine {
         netclass_rules.clearance.sort_by_key(|rule| rule.constraints[0].value.min());
         self.rules.append(&mut netclass_rules.clearance);
         self.rules.append(&mut netclass_rules.item_specific);
+        let mut tuning_rules = Vec::new();
+        for nc in std::iter::once(&board.net_settings.default_net_class).chain(board.net_settings.net_classes.values()) {
+            tuning_profile_rules(&mut tuning_rules, nc, bds);
+        }
+        for nc in composite_net_classes(board).values() {
+            tuning_profile_rules(&mut tuning_rules, nc, bds);
+        }
+        self.rules.append(&mut tuning_rules);
         self.netclass_clearances = netclass_rules.clearances;
         self.has_diff_pair_clearance_overrides = netclass_rules.diff_pair_clearance_overrides;
 
@@ -414,6 +423,44 @@ fn keepout_rule(zone: &Zone, reference: Option<String>) -> DrcRule<PcbExpr> {
         layer_condition: LayerSet(zone.layers.0),
         constraints: vec![constraint],
         ..DrcRule::default()
+    }
+}
+
+fn tuning_profile_rules(rules: &mut Vec<DrcRule<PcbExpr>>, nc: &NetClass, bds: &BoardDesignSettings) {
+    use DrcConstraintType::*;
+    if !nc.has_tuning_profile() {
+        return;
+    }
+    let Some(profile) = bds.tuning_profiles.iter().find(|profile| profile.profile_name == nc.tuning_profile) else { return };
+    let rule = |expression: String, constraint: DrcConstraint<PcbExpr>| DrcRule {
+        name: format!("tuning profile '{}'", profile.profile_name),
+        implicit_source: DrcImplicitSource::TuningProfile,
+        severity: bds.severity(DrcCode::TuningProfileImplicitRules),
+        condition: Some(DrcRuleCondition::new(&expression)),
+        constraints: vec![constraint],
+        ..DrcRule::default()
+    };
+    let fixed = |ty: DrcConstraintType, min_value: i32, value: i32| {
+        let mut constraint = min_opt(ty, min_value, value);
+        constraint.value.set_max(value);
+        constraint
+    };
+    for entry in profile.track_propagation_entries.iter().filter(|entry| entry.width > 0) {
+        let on_layer = format!("A.hasExactNetclass('{}') && A.Layer == '{}'", nc.name(), entry.signal_layer.name());
+        match profile.type_ {
+            ProfileType::Single => rules.push(rule(on_layer, fixed(TrackWidth, bds.track_min_width.max(entry.width), entry.width))),
+            ProfileType::Differential => {
+                if entry.diff_pair_gap <= 0 {
+                    continue;
+                }
+                let pair = format!("{on_layer} && A.inDiffPair('*')");
+                rules.push(rule(pair.clone(), fixed(TrackWidth, bds.track_min_width.max(entry.width), entry.width)));
+                rules.push(rule(pair, fixed(DiffPairGap, bds.min_clearance.max(entry.diff_pair_gap), entry.diff_pair_gap)));
+                if nc.clearance.value.is_some_and(|clearance| entry.diff_pair_gap < clearance) {
+                    rules.push(rule(format!("{on_layer} && AB.isCoupledDiffPair()"), min(Clearance, entry.diff_pair_gap)));
+                }
+            }
+        }
     }
 }
 

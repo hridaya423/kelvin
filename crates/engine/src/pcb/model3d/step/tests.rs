@@ -170,6 +170,27 @@ fn a_helical_strip_whose_triangles_cut_across_its_surface_is_left_out_instead_of
     assert_eq!(result.unwrap_err(), StepError::NoGeometry);
 }
 
+fn longest_edge(model: &S3dModel) -> f32 {
+    model
+        .meshes
+        .iter()
+        .flat_map(|mesh| {
+            mesh.face_idx.chunks(3).map(|triangle| {
+                let at = |i: usize| mesh.positions[triangle[i] as usize];
+                let distance = |a: [f32; 3], b: [f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
+                distance(at(0), at(1)).max(distance(at(1), at(2))).max(distance(at(2), at(0)))
+            })
+        })
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn a_strip_that_winds_around_a_cylinder_is_triangulated_in_slabs_of_its_unrolled_surface() {
+    let strip = model(include_str!("coil_cylinder_strip.step"));
+    assert!(triangles(&strip) > 40, "{} triangles", triangles(&strip));
+    assert!(longest_edge(&strip) < 8.0, "longest edge {}", longest_edge(&strip));
+}
+
 #[test]
 fn a_vertex_that_is_not_finite_gives_no_model_instead_of_a_loop_in_truck() {
     let text = CUBE.replace(CORNER, "(1.E999,10.000000,10.000000)");

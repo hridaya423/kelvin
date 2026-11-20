@@ -6,6 +6,7 @@ mod clamp;
 mod colours;
 mod fill;
 mod guard;
+mod unroll;
 
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -26,6 +27,7 @@ use assembly::{apply, Placements};
 use clamp::{clamp_curve, clamp_surface};
 use colours::{Colours, Rgb};
 use fill::fill;
+use unroll::{unroll, winds_round};
 use guard::Guard;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -43,6 +45,8 @@ const RANGE_SLACK: f64 = 4.0;
 const BOUNDARY_LIMIT_PER_TOLERANCE: f64 = 10.0;
 const SEARCH_ITERATIONS: usize = 100;
 const BLOW_UP_DIAMETERS: f64 = 1.0;
+const EDGE_SAMPLES: u32 = 16;
+const FACE_REACH_RATIO: f64 = 1.2;
 const CHORD_LIMIT_PER_TOLERANCE: f64 = 20.0;
 const CHORD_FOLD_FRACTION: f64 = 1.0;
 
@@ -171,19 +175,33 @@ fn check_finite(shell: &Compressed) -> Result<(), StepError> {
 struct Extent {
     low: [f64; 3],
     high: [f64; 3],
+    reach_low: [f64; 3],
+    reach_high: [f64; 3],
+}
+
+fn widen(low: &mut [f64; 3], high: &mut [f64; 3], point: [f64; 3]) {
+    for axis in 0..3 {
+        low[axis] = low[axis].min(point[axis]);
+        high[axis] = high[axis].max(point[axis]);
+    }
 }
 
 impl Extent {
-    fn of(shell: &Compressed) -> Extent {
+    fn of(shell: &Compressed, every_edge: bool) -> Extent {
         let mut low = [f64::MAX; 3];
         let mut high = [f64::MIN; 3];
         for vertex in &shell.vertices {
-            for (axis, value) in [vertex.x, vertex.y, vertex.z].into_iter().enumerate() {
-                low[axis] = low[axis].min(value);
-                high[axis] = high[axis].max(value);
+            widen(&mut low, &mut high, [vertex.x, vertex.y, vertex.z]);
+        }
+        let (mut reach_low, mut reach_high) = (low, high);
+        for edge in shell.edges.iter().filter(|edge| every_edge || edge.vertices.0 == edge.vertices.1) {
+            let (start, end) = edge.curve.range_tuple();
+            for step in 0..=EDGE_SAMPLES {
+                let point = edge.curve.subs(start + (end - start) * f64::from(step) / f64::from(EDGE_SAMPLES));
+                widen(&mut reach_low, &mut reach_high, [point.x, point.y, point.z]);
             }
         }
-        Extent { low, high }
+        Extent { low, high, reach_low, reach_high }
     }
 
     fn diameter(&self) -> f64 {
@@ -194,9 +212,22 @@ impl Extent {
         (self.diameter() * TOLERANCE_PER_DIAMETER).max(MINIMUM_TOLERANCE)
     }
 
+    fn reach(&self) -> f64 {
+        (0..3).map(|axis| (self.reach_high[axis] - self.reach_low[axis]).powi(2)).sum::<f64>().sqrt()
+    }
+
+    fn encloses(&self, positions: &[[f64; 3]], slack: f64) -> bool {
+        let (mut low, mut high) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for position in positions {
+            widen(&mut low, &mut high, *position);
+        }
+        let mesh = (0..3).map(|axis| (high[axis] - low[axis]).powi(2)).sum::<f64>().sqrt();
+        mesh <= self.reach() * FACE_REACH_RATIO + slack
+    }
+
     fn holds(&self, positions: &[[f64; 3]]) -> bool {
-        let margin = self.diameter() * BLOW_UP_DIAMETERS;
-        positions.iter().all(|position| (0..3).all(|axis| position[axis] >= self.low[axis] - margin && position[axis] <= self.high[axis] + margin))
+        let margin = self.reach() * BLOW_UP_DIAMETERS;
+        positions.iter().all(|position| (0..3).all(|axis| position[axis] >= self.reach_low[axis] - margin && position[axis] <= self.reach_high[axis] + margin))
     }
 }
 
@@ -289,7 +320,7 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
     let Ok(mut whole) = table.to_compressed_shell(shell) else { return Ok(()) };
     clamp_edges(&mut whole);
     check_finite(&whole)?;
-    let extent = Extent::of(&whole);
+    let extent = Extent::of(&whole, false);
     let tolerance = extent.tolerance();
     let both_sides = !colours.is_solid(shell_id);
     let matrices = placements.of_shell(shell_id);
@@ -301,7 +332,8 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
         }
         clamp_edges(&mut piece);
         clamp_surface(&mut piece.faces[0].surface);
-        let meshed = boundary_projects_onto_surface(&piece, tolerance, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE).then(|| {
+        let boundary_limit = tolerance * BOUNDARY_LIMIT_PER_TOLERANCE;
+        let meshed = (!winds_round(&piece, tolerance, boundary_limit) && boundary_projects_onto_surface(&piece, tolerance, boundary_limit)).then(|| {
             let polygon = piece.robust_triangulation(tolerance).to_polygon();
             (!has_folded_triangle(&piece.faces[0].surface, &polygon, tolerance * CHORD_LIMIT_PER_TOLERANCE)).then_some(polygon)
         });
@@ -309,8 +341,11 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
             let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
             (polygon.positions().iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), triangles)
         });
-        let inside = |(positions, _): &(Vec<[f64; 3]>, Vec<[usize; 3]>)| extent.holds(positions);
-        let Some((corners, triangles)) = meshed.filter(inside).or_else(|| fill(&piece, tolerance).map(|filled| (filled.positions, filled.triangles)).filter(inside)) else { continue };
+        let face_extent = Extent::of(&piece, true);
+        let inside = |(positions, _): &(Vec<[f64; 3]>, Vec<[usize; 3]>)| extent.holds(positions) && face_extent.encloses(positions, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE);
+        let unrolled = || unroll(&piece, tolerance, boundary_limit).map(|unrolled| (unrolled.positions, unrolled.triangles));
+        let filled = || fill(&piece, tolerance).map(|filled| (filled.positions, filled.triangles));
+        let Some((corners, triangles)) = meshed.filter(inside).or_else(|| unrolled().filter(inside)).or_else(|| filled().filter(inside)) else { continue };
         let colour = face_entity(table, entry).and_then(|face| colours.of_face(face, shell_id));
         let mesh = meshes.mesh(colour);
         for matrix in &matrices {

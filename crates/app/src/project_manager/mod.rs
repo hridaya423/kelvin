@@ -277,7 +277,7 @@ pub fn run(s: &mut State, action: Action) {
         Action::EditPcb => show_editor(s, action, Action::ViewBoard, "Create (or open) a project to edit a pcb."),
         Action::ManagerCalculator => {
             if s.calculator.is_none() {
-                s.calculator = Some(crate::calculator::Calculator::new(None, false));
+                s.calculator = Some(Box::new(crate::calculator::Calculator::new(None, false)));
             }
         }
         _ => {}

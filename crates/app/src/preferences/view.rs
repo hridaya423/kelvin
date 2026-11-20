@@ -1,10 +1,10 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp: the page list and the page of Preferences in Kelvin's look.
 
-use rune::{Color, Cursor, El, ScrollSpec, col, el, row, spacer, text};
+use rune::{Color, Cursor, El, Key, ScrollSpec, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, TextInput};
 
 use super::pages::{PAGES, Row};
-use super::{Preferences, TITLE, edit_of};
+use super::{Preferences, TITLE, edit_of, filter_of};
 use crate::shell::State;
 use crate::shell::chrome::{caps, group_label};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -21,18 +21,21 @@ const OPTION_H: f32 = 26.0;
 const ROW_H: f32 = 30.0;
 
 fn tree(p: &Preferences, c: &Colors) -> El {
-    let mut tree = col().w(TREE_W).px(8.0).py(4.0).gap(2.0).border_sides([0.0, 0.5, 0.0, 0.0], c.rule);
+    let search = TextInput::new(&p.filter).width(None).label("Search settings").placeholder("Search settings").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&p.kit).key("preferences-search");
+    let mut tree = col().w(TREE_W).px(8.0).py(8.0).gap(2.0).border_sides([0.0, 0.5, 0.0, 0.0], c.rule).child(row().pb(6.0).child(search.grow(1.0).min_w(0.0)));
     let mut group = "";
     for (index, page) in PAGES.iter().enumerate() {
         if page.group != group {
             group = page.group;
             tree = tree.child(group_label(c, group));
         }
-        let on = index == p.page;
+        let on = index == p.page && p.matches().is_none();
+        let broken = p.invalid.iter().any(|(bad, _)| *bad == index);
         tree = tree.child(
             row().key(format!("preferences-page-{index}"))
                 .h(ROW_H)
                 .px(12.0)
+                .gap(8.0)
                 .items_center()
                 .radius(radius::ROW)
                 .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
@@ -44,6 +47,7 @@ fn tree(p: &Preferences, c: &Colors) -> El {
                 .label(page.title)
                 .motion(motion::FAST)
                 .child(text(page.title).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
+                .children(broken.then(|| el().w(6.0).h(6.0).radius(3.0).fill(c.error)))
                 .on_press(move |s: &mut State| s.preferences_page(index)),
         );
     }
@@ -54,8 +58,8 @@ fn labelled(c: &Colors, label: &'static str, control: El) -> El {
     row().gap(12.0).items_start().px(space::ROW_PAD).min_h(OPTION_H).child(row().min_h(OPTION_H).items_center().w(LABEL_W).shrink().child(text(label).font(ty::LABEL).color(c.ink).wrap())).child(control)
 }
 
-fn option(c: &Colors, index: usize, value: i64, label: &'static str, on: bool) -> El {
-    row().key(format!("preferences-{index}-{value}"))
+fn option(c: &Colors, (page, index): (usize, usize), value: i64, label: &'static str, on: bool) -> El {
+    row().key(format!("preferences-{page}-{index}-{value}"))
         .h(OPTION_H)
         .px(10.0)
         .items_center()
@@ -69,54 +73,90 @@ fn option(c: &Colors, index: usize, value: i64, label: &'static str, on: bool) -
         .label(label)
         .motion(motion::FAST)
         .child(text(label).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
-        .on_press(move |s: &mut State| s.preferences_pick(index, value))
+        .on_press(move |s: &mut State| s.preferences_pick(page, index, value))
 }
 
-fn field(p: &Preferences, index: usize, unit: &'static str, width: f32, c: &Colors) -> El {
-    let input = TextInput::new(&p.edits[index])
+fn field(p: &Preferences, (page, index): (usize, usize), unit: &'static str, width: f32, c: &Colors) -> El {
+    let input = TextInput::new(&p.edits[page][index])
         .width(Some(width))
         .label("Value")
         .text_style(ty::LABEL)
         .height(28.0)
-        .on_edit(move |s: &mut State| edit_of(s, index))
-        .on_change(move |s: &mut State, _| s.preferences_edited(index))
+        .on_edit(move |s: &mut State| edit_of(s, page, index))
+        .on_change(move |s: &mut State, _| s.preferences_edited(page, index))
         .build(&p.kit)
-        .key(format!("preferences-field-{index}"));
-    let invalid = p.invalid.contains(&(p.page, index));
+        .key(format!("preferences-field-{page}-{index}"));
+    let invalid = p.invalid.contains(&(page, index));
     row().gap(8.0).items_center().child(input).children((!unit.is_empty()).then(|| text(unit).font(ty::LABEL).color(c.ink_muted))).children(invalid.then(|| text("Enter a number.").font(ty::LABEL).color(c.error)))
 }
 
-fn body_row(p: &Preferences, index: usize, item: &Row, c: &Colors) -> El {
-    let file = p.page_file();
+fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
+    let (page, index) = at;
+    let file = PAGES[page].file;
+    let item = &PAGES[page].rows[index];
     match item {
         Row::Group(title) => group_label(c, title).mt(10.0),
         Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) => {
             let on = p.flag(item, file);
-            let check = Checkbox::new(on).on_toggle(move |s: &mut State| s.preferences_toggle(index)).build(&p.kit).key(format!("preferences-check-{index}")).label(*label);
+            let check = Checkbox::new(on).on_toggle(move |s: &mut State| s.preferences_toggle(page, index)).build(&p.kit).key(format!("preferences-check-{page}-{index}")).label(*label);
             row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text(*label).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))
         }
         Row::Pick(label, path, options) => {
             let now = p.number_of(file, path);
-            labelled(c, label, col().gap(2.0).children(options.iter().map(|(value, name)| option(c, index, *value, name, *value == now)))).pb(8.0)
+            labelled(c, label, col().gap(2.0).children(options.iter().map(|(value, name)| option(c, at, *value, name, *value == now)))).pb(8.0)
         }
-        Row::Number { label, unit, .. } => labelled(c, label, field(p, index, unit, FIELD_W, c)),
-        Row::Text(label, _) => labelled(c, label, field(p, index, "", TEXT_W, c)),
+        Row::Number { label, unit, .. } => labelled(c, label, field(p, at, unit, FIELD_W, c)),
+        Row::Text(label, _) => labelled(c, label, field(p, at, "", TEXT_W, c)),
     }
 }
 
+fn found(p: &Preferences, c: &Colors, hits: &[(usize, usize)]) -> Vec<El> {
+    if hits.is_empty() {
+        return vec![text("No setting matches the search.").font(ty::LABEL).color(c.ink_muted).px(space::ROW_PAD).py(8.0)];
+    }
+    let mut rows = Vec::new();
+    let mut page = usize::MAX;
+    for &at in hits {
+        if at.0 != page {
+            page = at.0;
+            rows.push(group_label(c, &format!("{}: {}", PAGES[page].group, PAGES[page].title)).mt(10.0));
+        }
+        rows.push(body_row(p, at, c));
+    }
+    rows
+}
+
 fn body(p: &Preferences, c: &Colors, room: f32) -> El {
-    let rows = PAGES[p.page].rows.iter().enumerate().map(|(index, item)| body_row(p, index, item, c));
+    let rows = match p.matches() {
+        Some(hits) => found(p, c, &hits),
+        None => (0..PAGES[p.page].rows.len()).map(|index| body_row(p, (p.page, index), c)).collect(),
+    };
     col().grow(1.0).min_w(0.0).h(room).child(col().key("preferences-rows").grow(1.0).min_h(0.0).py(8.0).gap(4.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
 }
 
 fn footer(p: &Preferences, c: &Colors) -> El {
-    let note = if p.invalid.is_empty() { String::new() } else { "A field holds text that is not a number.".to_owned() };
+    let note = (!p.invalid.is_empty()).then(|| {
+        row().key("preferences-invalid")
+            .min_w(0.0)
+            .shrink()
+            .h(ROW_H)
+            .px(8.0)
+            .items_center()
+            .radius(radius::ROW)
+            .hover(c.hover)
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .role("button")
+            .label("Show the field")
+            .child(text(p.invalid_message()).font(ty::LABEL).color(c.error).truncate().min_w(0.0))
+            .on_press_tx(|s: &mut State, tx| s.preferences_show_invalid(tx))
+    });
     row().h(FOOTER_H)
         .px(16.0)
         .gap(12.0)
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-        .child(text(note).font(ty::LABEL).color(c.error).truncate().min_w(0.0).shrink())
+        .children(note)
         .child(spacer())
         .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_preferences()).build(&p.kit).key("preferences-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).disabled(!p.invalid.is_empty()).on_press(|s: &mut State| s.preferences_ok()).build(&p.kit).key("preferences-ok"))
@@ -141,7 +181,15 @@ pub fn view(s: &State, p: &Preferences, window: [f32; 2]) -> El {
         .label(TITLE)
         .child(title)
         .child(row().h(room).child(tree(p, c).h(room)).child(body(p, c, room)))
-        .child(footer(p, c));
+        .child(footer(p, c))
+        .on_key(|s: &mut State, ev, tx| {
+            let broken = s.preferences.as_ref().is_some_and(|p| !p.invalid.is_empty());
+            if ev.key == Key::Enter && broken {
+                tx.instant();
+                s.preferences_show_invalid(tx);
+            }
+            ev.key == Key::Enter && broken
+        });
     el().key("preferences-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(c.scrim)

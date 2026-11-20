@@ -115,3 +115,11 @@ fn a_reference_update_keeps_the_number_and_a_missing_symbol_changes_nothing() {
     assert_eq!(symbols[0], row("R1", "Lib:R", "", "-"));
     assert_eq!(symbols[1].2, "");
 }
+
+#[test]
+fn fields_with_user_fields_updates_the_named_fields_and_every_user_field() {
+    let mut engine = project("user-fields");
+    update(&mut engine, json!({ "fields": ["Datasheet"], "user_fields": true }));
+    let (_, symbols) = state(&engine);
+    assert_eq!(symbols, [row("R1", "Lib:R", "", "X1"), row("R2", "Lib:R", "", "X1")], "the footprint is not named, the user field MPN is updated");
+}

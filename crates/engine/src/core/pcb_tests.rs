@@ -595,6 +595,23 @@ fn add_text_takes_the_layer_defaults_and_cross_references() {
 }
 
 #[test]
+fn add_text_box_normalizes_the_corners_and_takes_the_layer_defaults() {
+    let mut engine = board("text_box", &footprint(""));
+    let before = engine.design().render(DocId::Board);
+    let args = json!({ "layer": "F.SilkS", "start": [5_000_000, 4_000_000], "end": [1_000_000, 1_000_000], "text": "note ${R1:VALUE}" });
+    engine.apply_batch(&[call("board.add_text_box", args)]).unwrap();
+    let Drawing::TextBox(text_box) = engine.design().pcb().drawings.last().unwrap().clone() else { panic!("not a text box") };
+    assert_eq!((text_box.shape.start, text_box.shape.end), (V2::new(1_000_000, 1_000_000), V2::new(5_000_000, 4_000_000)));
+    assert_eq!(text_box.text.text, format!("note ${{{FOOTPRINT}:VALUE}}"));
+    assert_eq!((text_box.shape.stroke.width, text_box.text.size, text_box.text.stroke_width), (100_000, V2::new(1_000_000, 1_000_000), 100_000));
+    assert_eq!((text_box.text.h_align, text_box.text.v_align), (crate::pcb::text::HAlign::Left, crate::pcb::text::VAlign::Top));
+    let same = json!({ "layer": "F.SilkS", "start": [0, 0], "end": [0, 0] });
+    assert!(engine.apply_batch(&[call("board.add_text_box", same)]).is_err());
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
 fn add_track_takes_the_start_net_and_width_and_splits() {
     let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
     let mut engine = board("track", &format!("{}\n{}", footprint(&pad), track()));

@@ -3,7 +3,6 @@ use serde_json::json;
 
 use super::super::State;
 use super::super::model::SymbolAction;
-use super::super::palette;
 
 impl State {
     pub fn symbol_action(&mut self, action: SymbolAction) {
@@ -13,8 +12,7 @@ impl State {
                 self.engine_call(Call { command: "symbol.update".into(), args: json!({ "ids": ids }) });
             }
             SymbolAction::Change => {
-                self.ui.palette_open = true;
-                palette::open_form(self, "symbol.update");
+                crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS);
             }
         }
     }

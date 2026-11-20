@@ -13,6 +13,8 @@ use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::{write_symbol_lib, SymbolLib, GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION};
 
 use super::super::{altium, cadstar, eagle, easyeda, easyedapro, pads};
+use crate::database::sch_io_database::can_read_library as can_read_database_library;
+use crate::http_lib::sch_io_http_lib::can_read_library as can_read_http_library;
 use super::wx_log::WxLog;
 
 pub struct SymbolLibraryPlugin {
@@ -52,7 +54,19 @@ pub const SYMBOL_LIBRARY_PLUGINS: &[SymbolLibraryPlugin] = &[
         can_read_library: pads::sch_io::can_read_library,
         enumerate_symbol_lib: |path, _log| pads::sch_io::enumerate_symbol_lib(path),
     },
+    SymbolLibraryPlugin {
+        name: "Database library",
+        can_read_library: can_read_database_library,
+        enumerate_symbol_lib: |_, _| Err(LIVE_BACKEND.to_string()),
+    },
+    SymbolLibraryPlugin {
+        name: "HTTP library",
+        can_read_library: can_read_http_library,
+        enumerate_symbol_lib: |_, _| Err(LIVE_BACKEND.to_string()),
+    },
 ];
+
+const LIVE_BACKEND: &str = "A database or HTTP library is a live backend, not a symbol file";
 
 pub fn run(job: &Job) -> Option<JobOutcome> {
     let Job::SymUpgrade(job) = job else { return None };

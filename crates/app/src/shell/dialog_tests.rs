@@ -10,7 +10,7 @@ use super::model::PropValue;
 use super::props::Edit;
 use super::{State, View, open, select_footprints};
 use crate::dialogs::pcb::{CREATE_ARRAY, MOVE_EXACT, OUTSET};
-use crate::dialogs::sch::{ANNOTATE, FIND_REPLACE, INCREMENT};
+use crate::dialogs::sch::{ANNOTATE, CHANGE_SYMBOLS, FIND_REPLACE, INCREMENT, UPDATE_SYMBOLS};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
@@ -807,23 +807,184 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
     let mut s = State::blank();
     let (wires, mode, pitch) = (s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x);
     s.open_preferences();
+    s.preferences.as_mut().unwrap().filter = rune::TextEdit::new("CURSOR");
+    assert!(!s.preferences.as_ref().unwrap().matches().unwrap().is_empty(), "the search finds a label on any page, whatever the case");
+    s.preferences.as_mut().unwrap().filter = rune::TextEdit::new("zzz");
+    assert_eq!(s.preferences.as_ref().unwrap().matches(), Some(Vec::new()));
+    s.preferences_page(0);
+    assert!(s.preferences.as_ref().unwrap().matches().is_none(), "a page in the list clears the search");
     let cursors = |s: &State| s.preferences.as_ref().unwrap().common.values.appearance_use_custom_cursors;
     let custom = cursors(&s);
-    s.preferences_toggle(14);
+    s.preferences_toggle(0, 14);
     assert_eq!(cursors(&s), !custom, "Disable custom cursors writes the opposite of the setting");
     s.preferences_page(4);
-    s.preferences_toggle(4);
-    s.preferences_pick(1, 2);
-    s.preferences.as_mut().unwrap().edits[15] = rune::TextEdit::new("200");
-    s.preferences_edited(15);
-    s.preferences.as_mut().unwrap().edits[15] = rune::TextEdit::new("wide");
-    s.preferences_edited(15);
+    s.preferences_toggle(4, 4);
+    s.preferences_pick(4, 1, 2);
+    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("200");
+    s.preferences_edited(4, 15);
+    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("wide");
+    s.preferences_edited(4, 15);
+    let note = s.preferences.as_ref().unwrap().invalid_message();
+    assert!(note.contains("Schematic Editor: Editing Options"), "the note names the page: {note}");
     s.preferences_ok();
     assert!(s.preferences.is_some(), "a field that is not a number keeps the dialog open");
-    s.preferences.as_mut().unwrap().edits[15] = rune::TextEdit::new("200");
-    s.preferences_edited(15);
+    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("200");
+    s.preferences_edited(4, 15);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     assert_eq!((s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x), (!wires, 2, 200));
     assert_ne!((wires, mode, pitch), (!wires, 2, 200));
+}
+
+#[test]
+fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table() {
+    use kelvin_engine::library::LibraryKind;
+    use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
+    let Some((directory, mut s)) = project_copy("library-tables") else { return };
+    s.open_library_tables(LibraryKind::Symbol);
+    s.library_tables_tab(1);
+    let rows = |s: &State| s.library_tables.as_ref().unwrap().side().unwrap().entries.len();
+    let first = rows(&s);
+    assert!(first > 0, "the project of the demo has its own symbol library");
+    s.library_tables_add();
+    let added = first;
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::URI).clone_from(&rune::TextEdit::new("${KIPRJMOD}/extra.kicad_sym"));
+    s.library_tables_ok();
+    assert!(s.library_tables.is_some(), "a library without a nickname keeps the dialog open");
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Library must have a nickname."));
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("a:b"));
+    s.library_tables_ok();
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Illegal character ':' in nickname 'a:b'."));
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("extra"));
+    s.library_tables_select(added);
+    s.library_tables_move(true);
+    assert_eq!(s.library_tables.as_ref().unwrap().selected, Some(added - 1));
+    let new = added - 1;
+    let duplicate = s.library_tables.as_ref().unwrap().side().unwrap().entries[added].cells[0].text.clone();
+    crate::library_tables::edit_of(&mut s, new, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new(duplicate.clone()));
+    s.library_tables_ok();
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some(format!("Multiple libraries cannot share the same nickname ('{duplicate}').").as_str()));
+    crate::library_tables::edit_of(&mut s, new, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("extra"));
+    s.library_tables_toggle(new, true);
+    s.library_tables_ok();
+    assert!(s.library_tables.is_none());
+    let written = LibraryTable::read(&directory.join("sym-lib-table"), LibraryTableType::Symbol).expect("OK writes the project table");
+    assert_eq!(written.rows.len(), first + 1);
+    let extra = written.row("extra").expect("the new row is written");
+    assert_eq!((extra.uri.as_str(), extra.hidden, extra.disabled), ("${KIPRJMOD}/extra.kicad_sym", true, false));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn configure_paths_check_the_rows_and_ok_keeps_only_what_differs_from_the_defaults() {
+    let mut s = State::blank();
+    s.open_configure_paths();
+    s.configure_paths_add();
+    let last = s.configure_paths.as_ref().unwrap().rows.len() - 1;
+    crate::configure_paths::edit_of(&mut s, last, true).clone_from(&rune::TextEdit::new("D:/libraries"));
+    s.configure_paths_ok();
+    assert_eq!(s.configure_paths.as_ref().unwrap().status.as_deref(), Some("Environment variable name cannot be empty."));
+    crate::configure_paths::edit_of(&mut s, last, false).clone_from(&rune::TextEdit::new("KIPRJMOD"));
+    s.configure_paths_ok();
+    assert_eq!(s.configure_paths.as_ref().unwrap().status.as_deref(), Some("The name KIPRJMOD is reserved, and cannot be used."));
+    crate::configure_paths::edit_of(&mut s, last, false).clone_from(&rune::TextEdit::new("my lib"));
+    s.configure_paths_ok();
+    assert_eq!(s.configure_paths.as_ref().unwrap().status.as_deref(), Some("A name takes upper case letters, digits and underscores only."));
+    crate::configure_paths::edit_of(&mut s, last, false).clone_from(&rune::TextEdit::new("MY_LIBS"));
+    s.configure_paths_select(last);
+    s.configure_paths_ok();
+    assert!(s.configure_paths.is_none());
+}
+
+#[test]
+fn update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_needs_the_new_identifier() {
+    let Some(mut s) = schematic() else { return };
+    crate::dialogs::open(&mut s, &UPDATE_SYMBOLS);
+    let all = args(&s);
+    assert_eq!(all["fields"], json!(["Footprint", "Datasheet", "Description"]));
+    assert_eq!(all["user_fields"], json!(true));
+    assert_eq!(all["reset_text"], json!(true));
+    assert_eq!(all["remove_extra"], json!(false));
+    assert!(all.get("reference").is_none() && all.get("ids").is_none());
+    let everything = footer(&s);
+    choose(&mut s, "scope", "reference");
+    fill(&mut s, "reference", "R*");
+    assert_eq!(args(&s)["reference"], json!("R*"));
+    assert_ne!(footer(&s), everything, "the match narrows the preview");
+    toggle(&mut s, "field_value", true);
+    toggle(&mut s, "user_fields", false);
+    let narrowed = args(&s);
+    assert_eq!(narrowed["fields"], json!(["Value", "Footprint", "Datasheet", "Description"]));
+    assert_eq!(narrowed["user_fields"], json!(false));
+    (UPDATE_SYMBOLS.buttons[0].press)(&mut s);
+    assert_eq!(args(&s)["remove_extra"], json!(true));
+    assert_eq!(args(&s)["reset_custom_power"], json!(true));
+    (UPDATE_SYMBOLS.buttons[1].press)(&mut s);
+    assert_eq!(args(&s)["reset_text"], json!(false));
+
+    crate::dialogs::open(&mut s, &CHANGE_SYMBOLS);
+    assert_eq!(footer(&s), "missing New library identifier");
+    fill(&mut s, "new_lib_id", "Device:R_Small");
+    assert_eq!(args(&s)["new_lib_id"], json!("Device:R_Small"));
+}
+
+#[test]
+fn library_tables_filter_the_rows_add_an_existing_library_and_name_the_row_in_error() {
+    use kelvin_engine::library::LibraryKind;
+    let Some((directory, mut s)) = project_copy("library-tables-add") else { return };
+    s.open_library_tables(LibraryKind::Symbol);
+    s.library_tables_tab(1);
+    let tables = |s: &State| s.library_tables.as_ref().unwrap().shown();
+    let all = tables(&s).len();
+    s.library_tables_add_existing(&directory.join("parts").join("Extra.kicad_sym"));
+    s.library_tables_add_existing(&directory.join("parts").join("Extra.kicad_sym"));
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("A library with the nickname 'Extra' is in the table already."));
+    assert_eq!(tables(&s).len(), all + 1);
+    let added = all;
+    let entry = &s.library_tables.as_ref().unwrap().side().unwrap().entries[added];
+    assert_eq!((entry.cells[0].text.as_str(), entry.cells[1].text.as_str(), entry.cells[2].text.as_str()), ("Extra", "${KIPRJMOD}/parts/Extra.kicad_sym", "KiCad"));
+    crate::library_tables::filter_of(&mut s).clone_from(&rune::TextEdit::new("extra"));
+    assert_eq!(tables(&s), [added]);
+    crate::library_tables::filter_of(&mut s).clone_from(&rune::TextEdit::new("nothing-has-this-text"));
+    assert!(tables(&s).is_empty());
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new(""));
+    s.library_tables_ok();
+    assert_eq!(s.library_tables.as_ref().unwrap().invalid, Some((1, added)), "the row in error is named");
+    assert!(s.library_tables.as_ref().unwrap().filter.text.is_empty(), "the filter does not hide it");
+    assert_eq!(s.library_tables_error_key(), Some((format!("library-row-1-{added}"), format!("library-cell-1-{added}-0"))));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn footprint_properties_shows_the_open_footprint_and_ok_sets_what_the_dialog_holds() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::FootprintProperties);
+    assert!(s.palette.form.is_none(), "the footprint editor is not open");
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    if s.footprint_editor.board.is_none() {
+        return;
+    }
+    s.run(Action::FootprintProperties);
+    let held = args(&s);
+    assert_eq!(held["document"], json!("footprints:TO-92"));
+    assert_eq!(held["type"], json!("through_hole"));
+    assert_eq!(held["dnp"], json!(false));
+    assert_eq!(held["clearance"], Value::Null);
+    let description = held["description"].as_str().unwrap().to_owned();
+    assert!(!description.is_empty(), "the description of the library footprint is shown");
+    fill(&mut s, "description", &format!("{description} edited"));
+    fill(&mut s, "clearance", "0.2");
+    fill(&mut s, "net_tie_pad_groups", "1, 2; 3");
+    toggle(&mut s, "dnp", true);
+    assert_eq!(args(&s)["net_tie_pad_groups"], json!(["1, 2", "3"]));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let footprint = &s.footprint_editor.board.as_ref().unwrap().footprints[0];
+    assert_eq!(footprint.lib_description, format!("{description} edited"));
+    assert_eq!(footprint.clearance, Some(200_000));
+    assert_ne!(footprint.attributes & kelvin_engine::pcb::footprint::FP_DNP, 0);
+    s.run(Action::FootprintProperties);
+    assert_eq!(args(&s)["dnp"], json!(true), "the dialog reads the footprint again");
+    assert_eq!(args(&s)["clearance"], json!(200_000));
 }

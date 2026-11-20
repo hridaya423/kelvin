@@ -18,6 +18,8 @@ zstd-safe = { version = "7.2", default-features = false }
 truck-stepio = "=0.3.0"
 truck-meshalgo = "=0.4.0"
 truck-topology = "=0.6.0"
+native-tls = "0.2"
+rusqlite = { version = "0.43", features = ["bundled", "column_decltype"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Security_Credentials"] }

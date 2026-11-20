@@ -82,6 +82,14 @@ pub enum ConnType {
 }
 
 impl ConnType {
+    pub fn name(self) -> &'static str {
+        match self {
+            ConnType::Https => "https",
+            ConnType::Ssh => "ssh",
+            ConnType::Local => "local",
+        }
+    }
+
     pub fn from_name(name: &str) -> Option<ConnType> {
         match name {
             "https" => Some(ConnType::Https),
@@ -198,8 +206,13 @@ fn network(git: &Git, args: &[&str], limit: Duration) -> Result<String, VcsError
         full.extend(config.iter().map(String::as_str));
     }
     full.extend(args);
+    let key_login = super::secrets::address_of(git, args).and_then(|url| super::ssh::ssh_environment(&url));
     let mut env: Vec<(&str, &str)> = if std::env::var_os("GIT_SSH_COMMAND").is_some() { Vec::new() } else { NETWORK_ENV.to_vec() };
     if let Some((_, variables)) = &login {
+        env.extend(variables.iter().map(|(name, value)| (name.as_str(), value.as_str())));
+    }
+    if let Some(variables) = &key_login {
+        env.retain(|(name, _)| *name != "GIT_SSH_COMMAND");
         env.extend(variables.iter().map(|(name, value)| (name.as_str(), value.as_str())));
     }
     git.run_with(&full, &env, b"", Some(limit))

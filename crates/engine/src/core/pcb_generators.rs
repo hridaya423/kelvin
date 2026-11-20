@@ -14,7 +14,7 @@ use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
 use crate::pcb::generator::{TuningMode, TuningPattern, TuningStatus};
 use crate::pcb::track::BoardTrack;
 use crate::properties::units::message_text_from_value;
-use crate::router::pcb_tuning_pattern::{self, regenerate, PatternChange, PatternEdit};
+use crate::router::pcb_tuning_pattern::{self, regenerate, PatternChange, PatternEdit, PlaceOptions};
 
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
@@ -80,6 +80,14 @@ pub(super) const PLACE: CommandDef = CommandDef {
             .default("\"single\""),
         ArgDef::new("spacing_steps", ArgKind::Integer, "Key presses of Increase Spacing (positive) or Decrease Spacing (negative) before the second click.").default("0"),
         ArgDef::new("amplitude_steps", ArgKind::Integer, "Key presses of Increase Amplitude (positive) or Decrease Amplitude (negative) before the second click.").default("0"),
+        ArgDef::new("min_amplitude", ArgKind::Integer, "Length Tuning Settings: the least amplitude of a meander in nanometres."),
+        ArgDef::new("max_amplitude", ArgKind::Integer, "Length Tuning Settings: the greatest amplitude of a meander in nanometres."),
+        ArgDef::new("spacing", ArgKind::Integer, "Length Tuning Settings: the spacing of the meanders in nanometres."),
+        ArgDef::new("corner_style", ArgKind::Text, "Length Tuning Settings: the corner style of a meander.").values(&["chamfer", "round"]),
+        ArgDef::new("corner_radius_percentage", ArgKind::Integer, "Length Tuning Settings: the corner radius in percent."),
+        ArgDef::new("single_sided", ArgKind::Bool, "Length Tuning Settings: put the meanders on one side only."),
+        ArgDef::new("override_custom_rules", ArgKind::Bool, "Length Tuning Settings: take target_length instead of the length rule of the net."),
+        ArgDef::new("target_length", ArgKind::Integer, "Length Tuning Settings: the target length in nanometres; it needs override_custom_rules."),
     ],
     kicad_actions: &[
         "pcbnew.LengthTuner.TuneSingleTrack",
@@ -89,6 +97,7 @@ pub(super) const PLACE: CommandDef = CommandDef {
         "pcbnew.lengthTuner.SpacingDecrease",
         "pcbnew.lengthTuner.AmplIncrease",
         "pcbnew.lengthTuner.AmplDecrease",
+        "pcbnew.LengthTuner.Settings",
     ],
     run: place_tuning_pattern,
 };
@@ -205,6 +214,33 @@ pub(super) fn remove_generators(commit: &mut Commit, ids: &[Kiid]) -> Result<(),
     Ok(())
 }
 
+fn place_options(args: &Args) -> Result<PlaceOptions, CommandError> {
+    let length = |name: &str| -> Result<Option<i32>, CommandError> {
+        args.opt_int(name)
+            .map(|value| i32::try_from(value).ok().filter(|&v| v >= 0).ok_or_else(|| CommandError::argument(name, format!("{value} is not a length"))))
+            .transpose()
+    };
+    let options = PlaceOptions {
+        spacing_steps: args.int("spacing_steps").clamp(-1000, 1000) as i32,
+        amplitude_steps: args.int("amplitude_steps").clamp(-1000, 1000) as i32,
+        min_amplitude: length("min_amplitude")?,
+        max_amplitude: length("max_amplitude")?,
+        spacing: length("spacing")?,
+        rounded: args.opt_text("corner_style").map(|style| style == "round"),
+        corner_radius_percentage: args.opt_int("corner_radius_percentage").map(|value| value.clamp(0, 100) as i32),
+        single_sided: args.opt_bool("single_sided"),
+        override_custom_rules: args.opt_bool("override_custom_rules"),
+        target_length: args.opt_int("target_length"),
+    };
+    if options.target_length.is_some() && options.override_custom_rules != Some(true) {
+        return Err(CommandError::argument("target_length", "A target length needs override_custom_rules.".to_string()));
+    }
+    if options.min_amplitude.zip(options.max_amplitude).is_some_and(|(least, greatest)| least > greatest) {
+        return Err(CommandError::argument("min_amplitude", "The least amplitude is more than the greatest.".to_string()));
+    }
+    Ok(options)
+}
+
 fn place_tuning_pattern(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("track");
     let (at, to) = (point(args, "at")?, point(args, "to")?);
@@ -213,6 +249,7 @@ fn place_tuning_pattern(commit: &mut Commit, args: &Args) -> Result<(), CommandE
         "diff_pair_skew" => TuningMode::DiffPairSkew,
         _ => TuningMode::Single,
     };
+    let options = place_options(args)?;
     let (rules_path, use_connected_track_width) = router_settings(commit);
     let board = commit.design().pcb();
     let picked = board.tracks.iter().find_map(|track| match track {
@@ -236,8 +273,7 @@ fn place_tuning_pattern(commit: &mut Commit, args: &Args) -> Result<(), CommandE
         mode,
         at,
         to,
-        args.int("spacing_steps").clamp(-1000, 1000) as i32,
-        args.int("amplitude_steps").clamp(-1000, 1000) as i32,
+        &options,
     )
         .map_err(|reason| CommandError::Refused(format!("the tuning pattern: {reason}")))?;
 

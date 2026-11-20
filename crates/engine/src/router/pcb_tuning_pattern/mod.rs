@@ -39,7 +39,7 @@ use super::pns_tool_base::ToolBase;
 
 mod create;
 
-pub use create::place;
+pub use create::{place, PlaceOptions};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternChange {

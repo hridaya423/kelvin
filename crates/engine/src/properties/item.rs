@@ -1,3 +1,4 @@
+use crate::geom::V2;
 use crate::pcb::barcode::Barcode;
 use crate::pcb::dimension::{Dimension, DimensionKind};
 use crate::pcb::footprint::Footprint;
@@ -126,6 +127,7 @@ pub struct Cx<'a> {
     pub owner: Owner,
     pub net_style: Option<NetStyle>,
     pub component_class: Option<&'a str>,
+    pub group_centre: Option<V2>,
     pub effects: Option<&'a super::effects::Sink>,
 }
 

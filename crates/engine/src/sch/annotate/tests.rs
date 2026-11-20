@@ -214,6 +214,30 @@ fn reference_list_does_not_mutate_empty_value() {
 }
 
 #[test]
+fn check_annotation_reports_extra_units_and_different_unit_values() {
+    let loaded = load("test_multiunit_reannotate_same_value");
+    let settings = settings(&loaded);
+    let path = loaded.schematic.hierarchy[loaded.hierarchy[0]].clone();
+    let ids = ["aa000001-0000-0000-0000-000000000001", "aa000001-0000-0000-0000-000000000002", "aa000001-0000-0000-0000-000000000003"];
+    let references = || {
+        let mut references = Vec::new();
+        for id in ids {
+            let (_, symbol) = find(&loaded.schematic, id);
+            append_symbol(&mut references, &loaded.schematic, &path, &symbol, SymbolFilter::All, false);
+        }
+        references
+    };
+    let kinds = |references: &mut Vec<Reference>| check_annotation(references, &settings).into_iter().map(|error| error.kind).collect::<Vec<_>>();
+    assert_eq!(kinds(&mut references()), vec![]);
+    let mut other_value = references();
+    other_value[1].value = "another value".to_string();
+    assert_eq!(kinds(&mut other_value), vec![AnnotationErrorKind::DifferentUnitValue]);
+    let mut extra_unit = references();
+    extra_unit[2].unit = 99;
+    assert_eq!(kinds(&mut extra_unit)[0], AnnotationErrorKind::ExtraUnits);
+}
+
+#[test]
 fn reannotate_same_value_multi_unit_preserves_grouping() {
     let mut loaded = load("test_multiunit_reannotate_same_value");
     let settings = settings(&loaded);

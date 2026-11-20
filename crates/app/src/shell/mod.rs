@@ -1345,6 +1345,19 @@ fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched:
     fill_dialog(s, action, typed, switched);
 }
 
+fn zone_scene(s: &mut State, hatched: bool) {
+    inspector::scene(s, "zone", false);
+    s.item_action(model::ItemAction::ZoneProperties);
+    if let Some(form) = s.palette.form.as_mut() {
+        if hatched {
+            form.choose("fill_mode", "hatched");
+            let dialog = form.dialog.expect("a dialog form");
+            (dialog.changed)(form, "fill_mode");
+        }
+        palette::form::check(s);
+    }
+}
+
 fn sch_dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     s.set_view(View::Schematic);
     fill_dialog(s, action, typed, switched);
@@ -1439,6 +1452,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("delete-items", |s| dialog_scene(s, Action::DeleteItems, &[], &["graphics", "layer_scope"])),
     ("swap-layers", |s| dialog_scene(s, Action::SwapLayers, &[("to_0", "bottom_layer"), ("to_31", "top_layer")], &[])),
     ("edit-tracks-vias", |s| dialog_scene(s, Action::EditTracksAndVias, &[("track_width", "0.3")], &[])),
+    ("zone-properties", |s| zone_scene(s, false)),
+    ("zone-properties-hatched", |s| zone_scene(s, true)),
     ("unused-pads", |s| dialog_scene(s, Action::RemoveUnusedPads, &[], &["selected_only"])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {

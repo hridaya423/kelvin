@@ -93,3 +93,12 @@ The user's task (the rule of 2026-11-19, step 2):
 
 - The source rows show the board's layer name with its colour chip (`Control::source`, `Field.source`), as `DIALOG_SWAP_LAYERS` does with `GetLayerName`. Test: `the_swap_layers_dialog_names_its_source_rows_with_the_layer_names_of_the_board`. Judged `D:/kelvin/snaps/inspfit3/a-swap-layers.png`.
 
+## Slice 8: Dimension Properties and Zone Properties (2026-11-20)
+
+Who and how often (rule 13, step b). A board designer edits a zone many times in a session: net, name, priority, clearance, minimum width, pad connection, thermal values. These stay inline in the inspector, one edit each, and they are undo steps. The layers of a zone, its outline display, its corner smoothing and its hatch values change rarely; the complete form holds them in one place with the other values. A dimension is edited a few times per board; every function of KiCad's dialog is already a row of its inspector.
+
+- Dimension Properties: no new surface. A test pins the rows of the inspector against the functions of the dialog.
+- Zone Properties: `board.edit_zone` applies the layers, name, net, lock, fill, clearance, thermal, island, corner and outline values in one commit, with the checks of the dialog (at least one layer, clearance up to 25 mm, minimum width of 0.025 mm or more, spoke width of at least the minimum width, hatch width and gap of at least the minimum width in a hatched zone, outline pitch from 0.1 to 2 mm). The Copper and the Non Copper dialog share the controls; the inspector of a zone has a Zone properties button and the palette lists both dialogs. The layer rows use the board's layer names with the colour chip (`Control::source`).
+- The inspector actions are now `ItemAction` (was `SymbolAction`): Update from library and Change symbol for a symbol, Zone properties for a zone.
+- Open: the Open Zone Manager button (Zone Manager is a separate row), the per-layer hatch offset grid, the rule area dialog (the keepout flags are rows of the inspector), the conversion settings.
+

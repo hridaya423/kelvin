@@ -344,7 +344,7 @@ impl Form {
                 field.choice_labels = control.choices;
                 field.source = control.source.and_then(|slot| {
                     let copper: Vec<_> = s.doc.layers.iter().filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0))).collect();
-                    let layer = if slot == 31 { copper.last() } else { copper.get(slot) }?;
+                    let layer = if slot == 31 { copper.last() } else if slot + 1 < copper.len() { copper.get(slot) } else { None }?;
                     Some(Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) })
                 });
                 match control.picker {
@@ -360,6 +360,16 @@ impl Form {
                             .layers
                             .iter()
                             .filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0)))
+                            .map(|layer| Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) })
+                            .collect();
+                    }
+                    Picker::NonCopper(none) => {
+                        field.pick_empty = none;
+                        field.picks = s
+                            .doc
+                            .layers
+                            .iter()
+                            .filter(|layer| !kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0)))
                             .map(|layer| Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) })
                             .collect();
                     }

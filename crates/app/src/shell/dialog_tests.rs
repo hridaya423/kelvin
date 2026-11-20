@@ -285,7 +285,7 @@ fn properties_opens_the_inspector_and_a_field_row_of_a_symbol_sets_the_field_as_
 #[test]
 fn a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog() {
     use kelvin_engine::sch::screen::SchItem;
-    use super::model::SymbolAction;
+    use super::model::ItemAction;
     let Some(mut s) = schematic() else { return };
     let symbol = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
@@ -294,13 +294,13 @@ fn a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog(
     };
     s.set_selection(std::collections::HashSet::from([symbol]));
     let selection = s.doc.selection.clone().expect("the symbol is described");
-    assert_eq!(selection.actions, [SymbolAction::UpdateFromLibrary, SymbolAction::Change]);
+    assert_eq!(selection.actions, [ItemAction::UpdateFromLibrary, ItemAction::Change]);
     let pins = selection.groups.iter().find(|g| g.title == "Pins").expect("a Pins group");
     let numbers: Vec<&str> = pins.props.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(numbers, ["Pin 1", "Pin 2", "Pin 3", "Pin 4", "Pin 5", "Pin 6", "Pin 7", "Pin 8", "Pin 9"]);
     assert!(pins.props.iter().all(|p| matches!(p.edit, Edit::ReadOnly(Some(_)))), "the electrical type is the reason of a read-only row");
 
-    s.symbol_action(SymbolAction::Change);
+    s.item_action(ItemAction::Change);
     let form = s.palette.form.as_ref().expect("Change symbol opens the form of symbol.update");
     assert_eq!(form.name, "symbol.update");
     assert_eq!(form.call().args["ids"], json!([symbol.to_string()]));
@@ -1097,4 +1097,57 @@ fn the_swap_layers_dialog_names_its_source_rows_with_the_layer_names_of_the_boar
     let source = |name: &str| form.fields.iter().find(|f| f.def.name == name).and_then(|f| f.source.as_ref()).map(|pick| (pick.label.clone(), pick.color.is_some()));
     assert_eq!(source("to_0"), Some(("top_layer".to_owned(), true)));
     assert_eq!(source("to_31"), Some(("bottom_layer".to_owned(), true)));
+}
+
+#[test]
+fn the_dimension_inspector_holds_every_function_of_kicads_dimension_properties_dialog() {
+    let path = Path::new("D:/kelvin/shell/projects/video/video.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    super::inspector::scene(&mut s, "dimension", false);
+    let selection = s.doc.selection.clone().expect("the dimension is described");
+    let names: Vec<&str> = selection.groups.iter().flat_map(|g| g.props.iter().map(|p| p.name.as_str())).collect();
+    for wanted in [
+        "Prefix", "Suffix", "Override Text", "Units", "Units Format", "Precision", "Suppress Trailing Zeroes", "Arrow Direction", "Line Thickness", "Arrow Length", "Extension Line Offset", "Extension Line Overshoot", "Layer",
+        "Font", "Width", "Height", "Thickness", "Position X", "Position Y", "Orientation", "Text Position", "Keep Aligned with Dimension",
+    ] {
+        assert!(names.contains(&wanted), "the inspector of a dimension has no {wanted} row: {names:?}");
+    }
+    assert!(selection.reference.contains("mm"), "the title carries the measured value");
+    for editable in ["Prefix", "Units", "Precision", "Text Position", "Font"] {
+        assert!(matches!(s.inspected(editable).map(|p| &p.edit), Some(edit) if !matches!(edit, super::props::Edit::ReadOnly(_))), "{editable} is editable");
+    }
+}
+
+#[test]
+fn the_zone_dialog_loads_the_zone_names_its_layers_and_ok_sets_the_fields_in_one_step() {
+    use super::model::ItemAction;
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "zone", false);
+    let selection = s.doc.selection.clone().expect("the zone is described");
+    assert_eq!(selection.actions, [ItemAction::ZoneProperties], "the inspector offers the complete form");
+    s.item_action(ItemAction::ZoneProperties);
+    let form = s.palette.form.as_ref().expect("the copper zone dialog is open");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Copper Zone Properties"));
+    let labels: Vec<&str> = form.fields.iter().filter_map(|f| f.source.as_ref()).map(|pick| pick.label.as_str()).collect();
+    assert_eq!(labels, ["top_layer", "bottom_layer"], "the layer rows carry the layer names of the board");
+    let loaded = args(&s);
+    assert_eq!((loaded["net"].as_str(), loaded["clearance"].as_i64(), loaded["fill_mode"].as_str(), loaded["outline_style"].as_str()), (Some("GND"), Some(508_000), Some("solid"), Some("edge")));
+    toggle(&mut s, "layer_0", true);
+    choose(&mut s, "fill_mode", "hatched");
+    choose(&mut s, "corner_smoothing", "fillet");
+    fill(&mut s, "corner_radius", "1.5");
+    choose(&mut s, "outline_style", "full");
+    fill(&mut s, "name", "Ground plane");
+    let sent = args(&s);
+    assert_eq!(sent["layers"], json!(["top_layer", "bottom_layer"]));
+    assert_eq!((sent["corner_radius"].as_i64(), sent["outline_style"].as_str(), sent["name"].as_str()), (Some(1_500_000), Some("full"), Some("Ground plane")));
+    s.engine_call(kelvin_engine::core::Call { command: "board.edit_zone".into(), args: sent });
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let zone = board.zones.iter().find(|zone| zone.name == "Ground plane").expect("the zone is renamed");
+    assert_eq!((zone.layers.count(), zone.corner_radius, zone.fill_mode), (2, 1_500_000, kelvin_engine::pcb::zone::ZoneFillMode::HatchPattern));
+    assert!(s.engine.as_ref().unwrap().can_undo(), "the edit is one undo step");
 }

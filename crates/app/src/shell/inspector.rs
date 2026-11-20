@@ -18,7 +18,7 @@ pub use scenes::scene;
 
 use super::chrome::{face, group_label, icon_button, surface};
 use super::keymap::Action;
-use super::model::{PropValue, Property, Selection, SymbolAction, Units};
+use super::model::{PropValue, Property, Selection, ItemAction, Units};
 use super::props::Edit;
 use super::{LayerId, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -182,7 +182,7 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     col().w_full().child(line).children(message)
 }
 
-fn action_button(c: &Colors, action: SymbolAction, reference: &str) -> El {
+fn action_button(c: &Colors, action: ItemAction, reference: &str) -> El {
     el().key(format!("inspector-{action:?}"))
         .grow(1.0)
         .h(28.0)
@@ -199,7 +199,7 @@ fn action_button(c: &Colors, action: SymbolAction, reference: &str) -> El {
         .help(action.help(reference))
         .motion(motion::FAST)
         .child(text(action.label()).font(ty::LABEL_STRONG).color(c.ink))
-        .on_press(move |s: &mut State| s.symbol_action(action))
+        .on_press(move |s: &mut State| s.item_action(action))
 }
 
 enum Entry<'a> {

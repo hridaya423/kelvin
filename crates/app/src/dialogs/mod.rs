@@ -24,11 +24,13 @@ pub enum Picker {
     None,
     Layer(&'static str),
     Copper(&'static str),
+    NonCopper(&'static str),
     Net(&'static str),
     NetClass(&'static str),
     Font(&'static str),
 }
 
+#[derive(Clone, Copy)]
 pub struct Control {
     pub def: ArgDef,
     pub label: &'static str,

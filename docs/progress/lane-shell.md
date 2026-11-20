@@ -6,6 +6,13 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 21:00, Dimension Properties and Zone Properties
+
+- Rule 21 on this head: `cargo test -j 4 --release --no-fail-fast -p kelvin-engine`: 1,649 passed, 0 failed; app tests 196 passed; comments 0 forbidden.
+- Dimension Properties: done; the inspector holds every function; a test pins the rows (`D:/kelvin/snaps/dimprops/a-inspect-dimension.png`).
+- Zone Properties: engine command `board.edit_zone`, the Copper and Non Copper dialogs, a Zone properties button in the inspector of a zone. Judged `D:/kelvin/snaps/zoneprops2/z-zone-properties.png`, `tall-zone-properties-hatched.png`, `D:/kelvin/snaps/zoneprops/z-inspect-zone.png`. Open: Open Zone Manager button, per-layer hatch offsets, rule area dialog. The dialogs have no palette row because KiCad names no action for them (they open from Properties and the inspector button).
+- Next: Footprint Properties, Set Teardrops, Pad Properties.
+
 ### 2026-11-20 19:30, tag check and tool strip at 960 points
 
 - Rule 21: `cargo test -j 4 --release --no-fail-fast -p kelvin-engine` on `bad06f49`: 1,648 passed, 0 failed, 2 ignored in the lib; every integration target ok.

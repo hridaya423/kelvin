@@ -9,16 +9,9 @@ use crate::shell::State;
 use crate::shell::palette::form::{self, Form};
 
 static CONTROLS: [Control; 13] = [
-    Control::new(ArgDef::new("sort", ArgKind::Text, "").values(&["0", "1", "2", "3", "4", "5", "6", "7"]).default("\"0\""), "Footprint order", "Footprint Order").choices(&[
-        "Horizontally: top left to bottom right",
-        "Horizontally: top right to bottom left",
-        "Horizontally: bottom left to top right",
-        "Horizontally: bottom right to top left",
-        "Vertically: top left to bottom right",
-        "Vertically: bottom left to top right",
-        "Vertically: top right to bottom left",
-        "Vertically: bottom right to top left",
-    ]),
+    Control::new(ArgDef::new("sort", ArgKind::Text, "").values(&["0", "1", "2", "3", "4", "5", "6", "7"]).default("\"0\""), "Footprint order", "Footprint Order")
+        .choices(&["Rows from top left", "Rows from top right", "Rows from bottom left", "Rows from bottom right", "Columns from top left", "Columns from bottom left", "Columns from top right", "Columns from bottom right"])
+        .help("Rows number one row after the other, columns one column after the other. The back side mirrors left and right."),
     Control::new(ArgDef::new("location", ArgKind::Text, "").values(&["footprint", "reference"]).default("\"footprint\""), "Based on location of", "Footprint Order").choices(&["Footprint", "Reference"]),
     Control::new(ArgDef::new("grid", ArgKind::Integer, LENGTH).default("0"), "Round locations to", "Footprint Order").help("A position is rounded to this grid before the sort. This helps with parts that are not aligned."),
     Control::new(ArgDef::new("scope", ArgKind::Text, "").values(&["all", "front", "back", "selection"]).default("\"all\""), "Reannotation scope", "Scope").choices(&["All", "Front", "Back", "Selection"]),
@@ -37,7 +30,7 @@ static CONTROLS: [Control; 13] = [
 static BUTTONS: [Button; 1] = [Button { label: "Preview changes", press: preview }];
 
 pub static REANNOTATE: Dialog = Dialog {
-    report: "Change log:",
+    report: "Change log",
     idle: "Preview changes lists the new references. Reannotate PCB makes the changes. Run Update Schematic from PCB after it.",
     title: "Geographical Reannotation",
     command: "board.reannotate",
@@ -52,7 +45,7 @@ pub static REANNOTATE: Dialog = Dialog {
     buttons: &BUTTONS,
     default: None,
     modeless: true,
-    selection: true,
+    selection: false,
     load,
     closed: no_close,
 };
@@ -66,7 +59,9 @@ fn args(values: &Values, form: &Form) -> Values {
     args.insert("grid_x".into(), json!(number("grid")));
     args.insert("grid_y".into(), json!(number("grid")));
     args.insert("scope".into(), json!(text("scope")));
-    args.insert("selection".into(), json!(form.ids));
+    if !form.ids.is_empty() {
+        args.insert("selection".into(), json!(form.ids));
+    }
     for name in ["exclude_locked", "remove_front_prefix", "remove_back_prefix", "accept_invalid"] {
         args.insert(name.into(), json!(values.get(name) == Some(&Value::Bool(true))));
     }

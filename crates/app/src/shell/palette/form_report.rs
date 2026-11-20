@@ -30,9 +30,9 @@ pub(super) fn report_panel(form: &Form, c: &Colors) -> Option<El> {
             })
             .collect()
     };
-    let well = col().key("arg-messages").w_full().grow(1.0).min_h(DIALOG_MESSAGES_H - 48.0).px(10.0).py(8.0).gap(4.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
+    let well = col().key("arg-messages").w_full().h(WELL_H).px(10.0).py(WELL_PAD).gap(WELL_GAP).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
     let head = row().gap(6.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).children(FILTERS.iter().enumerate().map(|(index, (name, _))| filter_chip(form, index, name, c)));
-    Some(col().grow(1.0).min_h(DIALOG_MESSAGES_H - 8.0).px(12.0).pb(10.0).gap(6.0).child(head).child(well))
+    Some(col().px(12.0).pt(8.0).pb(10.0).gap(6.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(head).child(well))
 }
 
 const FILTERS: [(&str, &str); 5] = [("All", ""), ("Errors", "error"), ("Warnings", "warning"), ("Actions", "action"), ("Infos", "info")];
@@ -90,6 +90,10 @@ pub(super) fn counts(messages: &[(String, String)]) -> String {
 }
 
 const DIALOG_MESSAGES_H: f32 = 120.0;
+const WELL_ROWS: f32 = 4.0;
+const WELL_PAD: f32 = 4.0;
+const WELL_GAP: f32 = 4.0;
+const WELL_H: f32 = WELL_PAD * 2.0 + WELL_ROWS * 16.0 + (WELL_ROWS - 1.0) * WELL_GAP;
 
 pub(super) fn summary(diff: &Diff, changed: Option<usize>) -> String {
     match changed {
@@ -99,7 +103,7 @@ pub(super) fn summary(diff: &Diff, changed: Option<usize>) -> String {
     }
     let (added, removed, modified) = (diff.added.len(), diff.removed.len(), diff.modified.len());
     if added + removed + modified == 0 {
-        return "No item changes.".into();
+        return "No changes.".into();
     }
     let parts: Vec<String> = [(added, "added"), (removed, "removed"), (modified, "changed")]
         .into_iter()

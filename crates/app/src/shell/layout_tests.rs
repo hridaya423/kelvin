@@ -202,6 +202,8 @@ fn a_dialog_taller_than_the_window_scrolls_its_fields_and_keeps_the_report_above
     assert!(report_y + report_h <= apply_y + 0.5, "the report ends at {} and the footer starts at {apply_y}", report_y + report_h);
     assert!(apply_y + apply_h <= card_y + card_h + 0.5, "the footer ends at {} and the dialog at {}", apply_y + apply_h, card_y + card_h);
     assert!(card_y + card_h <= 900.0 - space::STATUS_H + 0.5, "the dialog ends at {}", card_y + card_h);
+    assert!(((report_h - 8.0 + 4.0) / 20.0).fract() == 0.0, "the list of changes is {report_h} high: it ends on a whole row of 16 px with a 4 px gap, so that no row is cut");
+    assert!(card_y + card_h - (apply_y + apply_h) < 12.0, "the footer ends at {} and the dialog at {}: the dialog has no empty band below the footer", apply_y + apply_h, card_y + card_h);
 }
 
 #[test]

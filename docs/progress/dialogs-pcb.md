@@ -202,3 +202,12 @@ Who and how often. A footprint designer edits pads all day (number, size, shape,
 - Who and how often: a designer who routes length-tuned nets rebuilds the tuning patterns after a routing change, a few times per board. The dialog is the whole surface.
 - Dialog `dialogs/pcb/generators.rs`: a list of the generators (`Picker::Generators`), Rebuild selected, Rebuild this type (all generators of the name of the chosen one, in board order), Rebuild all (OK, no ids). All three call `board.regenerate_generators`; the action `pcbnew.Generator.showManager` was added to its `kicad_actions`. Scene `generators`.
 - Not done: the notebook with one table for each generator name; selection of several rows.
+
+## Slice 21: Geographical Reannotation and the round 41 corrections (2026-11-21)
+
+- Who and how often: a designer renumbers the references once, before the schematic back-annotation, when a placement is final. The dialog is the whole surface.
+- Engine: `board.reannotate` ports `BuildFootprintList`, `BuildChangeArray` and `ReannotateBoard`. The front and the back both start at 1 by default and KiCad's duplicate check refuses that on a board with parts on both sides: use a different back start (or 0 to continue). Empty or invalid references stop the command unless `accept_invalid` (KiCad asks "Reannotate anyway?").
+- Dialog: eight orders as chips (rows or columns from a corner), location, sort grid, scope, exclusions, start numbers, prefixes, Preview changes, Reannotate PCB. Scene `reannotate`.
+- Zone Manager: a move now swaps the priority values of two rows, as `SwapZonePriority` does (round 41 ruling: KiCad's exact behaviour). `Form.rows` keeps the order of the rows. The scene draws four overlapping zones on two nets and two layers. Buttons shortened (Edit properties, Auto-assign) so that the footer text stays on one line; "No item changes." is now "No changes.".
+- Report dialogs: the list is four whole rows high (no cut row), has no empty band below the footer, and the label has no colon. A picker field shows its choices only after a key in the field or a press on the arrow at its right end. Layout test `a_dialog_taller_than_the_window_scrolls_its_fields_and_keeps_the_report_above_the_footer` checks the whole rows and the band.
+

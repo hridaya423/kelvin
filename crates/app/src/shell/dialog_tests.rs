@@ -1404,24 +1404,26 @@ fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it
     };
     assert_eq!(priorities(&s), ["5", "3", "2", "0", "0"], "highest priority first");
     let rows = order(&s);
+    let third = s.palette.form.as_ref().unwrap().fields[rows[3]].source.as_ref().unwrap().value.clone();
     assert_eq!(s.palette.form.as_ref().unwrap().cursor, Some(rows[0]), "the first row has the focus");
     crate::dialogs::pcb::zone_manager::select(&mut s, rows[2]);
     let zone = s.palette.form.as_ref().unwrap().fields[rows[2]].source.as_ref().unwrap().value.clone();
     assert!(s.selected.iter().any(|id| id.to_string() == zone), "the zone of the row is selected on the canvas");
     crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Up);
     assert_eq!(order(&s)[1], rows[2], "Up moves the zone one row higher");
-    assert_eq!(priorities(&s), ["4", "3", "2", "1", "0"], "two zones of one priority are numbered apart when a zone moves");
+    assert_eq!(priorities(&s), ["5", "3", "2", "0", "0"], "the priority values stay with the rows: a move swaps the values of two zones, as KiCad does");
     crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Top);
     assert_eq!(order(&s)[0], rows[2]);
     crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Bottom);
     assert_eq!(order(&s)[4], rows[2]);
-    assert_eq!(priorities(&s), ["4", "3", "2", "1", "0"]);
+    assert_eq!(priorities(&s), ["5", "3", "2", "0", "0"], "equal numbers stay equal, so the last two zones are not ordered by the file");
     let sent = args(&s);
     assert_eq!(sent["priorities"][&zone].as_u64(), Some(0), "the moved zone is last");
     (crate::dialogs::pcb::ZONE_MANAGER.buttons[0].press)(&mut s);
     assert_eq!(s.palette.form.as_ref().and_then(|f| f.dialog).map(|d| d.title), Some("Copper Zone Properties"), "the properties of the chosen zone open after the order is applied");
     let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
-    assert!(board.zones.iter().any(|zone| zone.priority == 4), "the order is applied");
+    let fourth = board.zones.iter().find(|zone| zone.uuid.to_string() == third).expect("the zone is on the board");
+    assert_eq!(fourth.priority, 2, "the zone that moved up from row 4 took the number of the row");
 }
 
 #[test]
@@ -1489,4 +1491,24 @@ fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_t
         assert!(!s.ui.toasts.is_empty(), "button {button} calls the engine");
         assert!(s.ui.toasts.iter().all(|toast| toast.title != "Not done"), "button {button} rebuilds without an error: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
     }
+}
+
+#[test]
+fn the_reannotate_dialog_previews_the_change_log_and_reannotate_pcb_renumbers_in_one_undo_step() {
+    let Some(mut s) = board() else { return };
+    let references = |s: &State| -> Vec<String> { s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.reference().to_owned()).collect() };
+    let before = references(&s);
+    s.run(Action::Reannotate);
+    let sent = args(&s);
+    assert_eq!((sent["sort"].as_i64(), sent["scope"].as_str(), sent["front_start"].as_i64()), (Some(0), Some("all"), Some(1)));
+    fill(&mut s, "back_start", "1000");
+    (crate::dialogs::pcb::REANNOTATE.buttons[0].press)(&mut s);
+    let form = s.palette.form.as_ref().expect("the dialog stays open");
+    assert!(form.messages.iter().any(|(_, message)| message.contains(" -> ")), "the preview lists the new references: {:?} {:?}", form.messages, s.ui.toasts.last().map(|t| t.detail.clone()));
+    assert_eq!(references(&s), before, "the preview changes nothing");
+    form::apply(&mut s);
+    let renumbered = references(&s);
+    assert_ne!(renumbered, before, "Reannotate PCB renumbers the footprints");
+    s.engine.as_mut().unwrap().undo().unwrap();
+    assert_eq!(references(&s), before, "one undo step");
 }

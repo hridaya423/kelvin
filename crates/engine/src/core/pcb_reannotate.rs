@@ -27,7 +27,6 @@ const DESCENDING_FIRST: u8 = 0b010;
 const DESCENDING_SECOND: u8 = 0b001;
 const FRONT_DIRECTIONS: [u8; 8] = [0b100, 0b101, 0b110, 0b111, 0b000, 0b001, 0b010, 0b011];
 const BACK_DIRECTIONS: [u8; 8] = [0b101, 0b100, 0b111, 0b110, 0b010, 0b011, 0b000, 0b001];
-const RULE: &str = "-------------------------------------------------------------";
 
 pub(super) const REANNOTATE: CommandDef = CommandDef {
     name: "board.reannotate",
@@ -184,7 +183,6 @@ impl Run {
         let side = if footprints[0].front { "Front Footprints" } else { "Back Footprints" };
         let by = if use_footprint_location { "(sorted by footprint location)" } else { "(sorted by reference designator location)" };
         self.report("info", format!("{side} {by}"));
-        self.report("info", RULE.to_owned());
         for (index, footprint) in footprints.iter().enumerate() {
             self.report("info", format!("{} {} at {} (rounded to {})", index + 1, shown(&footprint.reference), coordinates(footprint.at), coordinates(footprint.rounded)));
         }
@@ -234,7 +232,6 @@ impl Run {
 
     fn log_change_plan(&mut self, excluded: &[String]) {
         self.report("info", "Reference Designator Prefixes in Use".to_owned());
-        self.report("info", RULE.to_owned());
         let prefixes: Vec<&str> = self.prefixes.iter().map(|info| info.prefix.as_str()).collect();
         let lines: Vec<String> = prefixes.chunks(16).map(|chunk| chunk.join(" ")).collect();
         for line in lines {
@@ -243,8 +240,6 @@ impl Run {
         if !excluded.is_empty() {
             self.report("info", format!("(Excluding {} from reannotation.)", excluded.join(" ")));
         }
-        self.report("action", "Change Log".to_owned());
-        self.report("action", RULE.to_owned());
         let lines: Vec<String> = self
             .changes
             .iter()

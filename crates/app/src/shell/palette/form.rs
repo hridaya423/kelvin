@@ -12,7 +12,7 @@ use super::form_report::{counts, report_panel, summary};
 use super::super::chrome::caps;
 use super::super::model::{Units, length};
 use super::super::{State, View};
-use crate::dialogs::{Dialog, Values};
+use crate::dialogs::{Dialog, Picker, Values};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const FIELD_H: f32 = 32.0;
@@ -35,6 +35,14 @@ pub struct Field {
     pub(super) choice_labels: &'static [&'static str],
     pub(super) follows: Vec<(&'static str, Vec<String>)>,
     pub hint: Option<String>,
+    pub picks: Vec<Pick>,
+    pub pick_empty: &'static str,
+}
+
+pub struct Pick {
+    pub value: String,
+    pub label: String,
+    pub color: Option<Color>,
 }
 
 pub enum Outcome {
@@ -120,7 +128,7 @@ pub struct ExportSpec {
 impl Field {
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "" };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -333,6 +341,38 @@ impl Form {
                 let mut field = Field::new(&control.def, schema);
                 field.label = control.label;
                 field.choice_labels = control.choices;
+                match control.picker {
+                    Picker::None => {}
+                    Picker::Layer(any) => {
+                        field.pick_empty = any;
+                        field.picks = s.doc.layers.iter().map(|layer| Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) }).collect();
+                    }
+                    Picker::Copper(stay) => {
+                        field.pick_empty = stay;
+                        field.picks = s
+                            .doc
+                            .layers
+                            .iter()
+                            .filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0)))
+                            .map(|layer| Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) })
+                            .collect();
+                    }
+                    Picker::Net(any) => {
+                        field.pick_empty = any;
+                        let mut nets: Vec<_> = s.doc.nets.iter().filter(|net| !net.name.is_empty()).collect();
+                        nets.sort_by_key(|net| net.label().to_lowercase());
+                        field.picks = nets.into_iter().map(|net| Pick { value: net.name.clone(), label: net.label(), color: None }).collect();
+                    }
+                    Picker::NetClass(any) => {
+                        field.pick_empty = any;
+                        let classes: std::collections::BTreeSet<_> = s.doc.nets.iter().map(|net| net.class.clone()).collect();
+                        field.picks = classes.into_iter().map(|class| Pick { label: class.clone(), value: class, color: None }).collect();
+                    }
+                    Picker::Font(none) => {
+                        field.pick_empty = none;
+                        field.picks = kelvin_engine::font::font_choices(false).into_iter().map(|value| Pick { label: value.clone(), value, color: None }).collect();
+                    }
+                }
                 let first = if control.def.default.is_some() { field.placeholder(units) } else { String::new() };
                 if let Input::Text(edit) = &mut field.input {
                     *edit = TextEdit::new(&first);
@@ -742,15 +782,58 @@ fn inline_input(form: &Form, name: &str, c: &Colors) -> El {
     text_field(field, at, edit, form.units, c).w(DIALOG_INLINE_W)
 }
 
+const PICKS_SHOWN: usize = 12;
+
+fn picker_chip(key: String, label: &str, color: Option<Color>, on: bool, c: &Colors) -> El {
+    let swatch = color.map(|color| el().size(10.0, 10.0).radius(2.0).fill(color).border(0.5, c.rule));
+    row().key(key)
+        .h(24.0)
+        .px(8.0)
+        .gap(6.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if on { c.active } else { Color::TRANSPARENT })
+        .border(0.5, if on { c.edge } else { c.rule })
+        .hover(c.hover)
+        .press(c.active)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("radio")
+        .checked(on)
+        .motion(motion::FAST)
+        .children(swatch)
+        .child(text(label.to_owned()).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }))
+}
+
+fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, c: &Colors) -> El {
+    let name = field.def.name;
+    let needle = edit.text.trim().to_lowercase();
+    let matching: Vec<(usize, &Pick)> = field.picks.iter().enumerate().filter(|(_, pick)| needle.is_empty() || pick.label.to_lowercase().contains(&needle)).collect();
+    let more = matching.len().saturating_sub(PICKS_SHOWN);
+    let set = move |value: String| {
+        move |s: &mut State| {
+            if let Some(Input::Text(edit)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
+                *edit = TextEdit::new(&value);
+            }
+            changed(s, name);
+        }
+    };
+    let empty = picker_chip(format!("pick-{name}-none"), field.pick_empty, None, edit.text.is_empty(), c).on_press(set(String::new()));
+    let chips = matching.into_iter().take(PICKS_SHOWN).map(|(at, pick)| picker_chip(format!("pick-{name}-{at}"), &pick.label, pick.color, edit.text == pick.value, c).on_press(set(pick.value.clone())));
+    let tail = (more > 0).then(|| text(format!("{more} more: type to narrow")).font(ty::LABEL).color(c.ink_muted));
+    col().gap(6.0).grow(1.0).min_w(0.0).child(input).child(row().flex_wrap().gap(6.0).items_center().child(empty).children(chips).children(tail))
+}
+
 fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usize, &'static str)>, c: &Colors) -> El {
     let field = &form.fields[index];
     let control = match &field.input {
+        Input::Text(edit) if !field.pick_empty.is_empty() => picker_field(field, index, edit, text_field(field, index, edit, form.units, c), c),
         Input::Text(edit) if field.def.kind == kelvin_engine::core::ArgKind::Text => text_field(field, index, edit, form.units, c).grow(1.0).min_w(0.0),
         Input::Text(edit) => text_field(field, index, edit, form.units, c).w(DIALOG_INPUT_W),
         Input::Choice(chosen) => choice_field(field, index, *chosen, inline.map(|(at, input)| (at, inline_input(form, input, c))), c).grow(1.0).min_w(0.0),
         Input::Toggle(on) => toggle_field(field, index, *on, c),
     };
-    let first_line = matches!(field.input, Input::Choice(_)).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
+    let first_line = (matches!(field.input, Input::Choice(_)) || !field.pick_empty.is_empty()).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
     let mut label = row().w(DIALOG_LABEL_W).items_center().child(text(field.label).font(ty::LABEL).color(c.ink).w_full().wrap());
     if let Some(height) = first_line {
         label = label.h(height);

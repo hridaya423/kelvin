@@ -6,9 +6,9 @@ use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, 
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
 use super::plot::{plot, trace_color};
-use super::{Bottom, Run, TITLE, sim};
+use super::{Bottom, NOT_FOUND, Panel, Run, TITLE, sim};
 use crate::shell::State;
-use crate::shell::chrome::caps;
+use crate::shell::chrome::{caps, surface};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 1180.0;
@@ -17,7 +17,13 @@ const HEADER_H: f32 = 48.0;
 const FOOTER_H: f32 = 56.0;
 const TOOLBAR_H: f32 = 52.0;
 const SIDE_W: f32 = 240.0;
+pub const DOCK_W: f32 = 520.0;
+const DOCK_PLOT_MAX: f32 = 240.0;
+const DOCK_PLOT_MIN: f32 = 170.0;
+const DOCK_CONSOLE_FROM: f32 = 620.0;
+const DOCK_BOTTOM_H: f32 = 108.0;
 const BOTTOM_H: f32 = 170.0;
+const VIEW_H: f32 = 32.0;
 const ROW_H: f32 = 24.0;
 
 fn bottom_lines(s: &State) -> &[String] {
@@ -62,7 +68,7 @@ fn signal_row(c: &Colors, run: &Run, chosen: &[String], signal: &str) -> El {
         .child(text(signal.to_owned()).font(if drawn { ty::LABEL_STRONG } else { ty::LABEL }).color(if drawn { c.ink } else { c.ink_muted }).truncate().min_w(0.0).shrink())
 }
 
-fn signals(s: &State, c: &Colors) -> El {
+fn signals(s: &State, c: &Colors, w: f32, bordered: bool) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let head = row().h(32.0).px(16.0).items_center().child(text("Signals").font(ty::LABEL_STRONG).color(c.ink));
     let body = match simulator.run.as_ref() {
@@ -70,10 +76,10 @@ fn signals(s: &State, c: &Colors) -> El {
         Some(_) => col().px(16.0).child(text("This analysis offers no signal.").font(ty::LABEL).color(c.ink_muted).wrap()),
         None => col().px(16.0).child(text("Run the simulation to list its signals.").font(ty::LABEL).color(c.ink_muted).wrap()),
     };
-    col().w(SIDE_W).shrink().border_sides([0.0, 0.0, 0.0, 0.5], c.rule).child(head).child(col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(body))
+    col().w(w).shrink().border_sides([0.0, 0.0, 0.0, if bordered { 0.5 } else { 0.0 }], c.rule).child(head).child(col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(body))
 }
 
-fn toolbar(s: &State, c: &Colors) -> El {
+fn toolbar(s: &State, c: &Colors, compact: bool) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let k = &simulator.kit;
     let command = TextInput::new(&simulator.command)
@@ -91,10 +97,10 @@ fn toolbar(s: &State, c: &Colors) -> El {
         .build(k)
         .key("sim-command")
         .grow(1.0)
-        .min_w(0.0)
-        .autofocus();
+        .min_w(0.0);
+    let command = if compact { command } else { command.autofocus() };
     let run = Button::new("Run Simulation").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_run()).build(k).key("sim-run");
-    let analysis = simulator.run.as_ref().map(|run| text(run.analysis.clone()).font(ty::LABEL).color(c.ink_muted));
+    let analysis = simulator.run.as_ref().filter(|_| !compact).map(|run| text(run.analysis.clone()).font(ty::LABEL).color(c.ink_muted));
     row().h(TOOLBAR_H).px(16.0).gap(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(command).children(analysis).child(run)
 }
 
@@ -125,29 +131,118 @@ fn bottom_body(s: &State, c: &Colors) -> El {
     }
     let lines = bottom_lines(s);
     if lines.is_empty() {
-        return col().grow(1.0).center().child(text("Nothing to show yet.").font(ty::LABEL).color(c.ink_muted));
+        let note = if simulator.error.is_some() { "The run stopped before ngspice printed anything." } else { "Nothing to show yet." };
+        return col().grow(1.0).center().child(text(note).font(ty::LABEL).color(c.ink_muted));
     }
     let rows = col().key("sim-lines").growth(GrowthSpec::default()).virtual_rows(lines.len(), ROW_H - 8.0, line_key, line_row);
     col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
 }
 
+fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State) + 'static) -> El {
+    el().key(format!("sim-view-{key}"))
+        .h(22.0)
+        .px(10.0)
+        .items_center()
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .motion(motion::FAST)
+        .role("button")
+        .label(format!("{label}, {}", if on { "on" } else { "off" }))
+        .fill(if on { c.accent_wash } else { rune::Color::TRANSPARENT })
+        .on_press(press)
+        .child(text(label.to_owned()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
+}
+
+fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
+    let Some(simulator) = s.simulator.as_ref() else { return el() };
+    let look = simulator.look;
+    let copy = simulator.run.as_ref().and_then(|run| run.csv.clone()).map(|csv| {
+        el().key("sim-copy-csv")
+            .h(22.0)
+            .px(10.0)
+            .items_center()
+            .radius(radius::ROW)
+            .cursor(Cursor::Pointer)
+            .hover(c.hover)
+            .motion(motion::FAST)
+            .role("button")
+            .label("Copy the plotted values as CSV")
+            .on_press_tx(move |_: &mut State, tx| tx.copy(csv.clone()))
+            .child(text("Copy CSV").font(ty::LABEL).color(c.ink))
+    });
+    row().h(VIEW_H)
+        .px(12.0)
+        .gap(4.0)
+        .items_center()
+        .children((!compact).then(|| pill(c, "side", "Signals", simulator.side, |s: &mut State| s.simulator_flip(Panel::Side))))
+        .children(console.then(|| pill(c, "console", "Console", simulator.console, |s: &mut State| s.simulator_flip(Panel::Console))))
+        .child(pill(c, "legend", "Legend", look.legend, |s: &mut State| s.simulator_flip(Panel::Legend)))
+        .child(pill(c, "dotted", if compact { "Dotted" } else { "Dotted phase and current" }, look.dotted, |s: &mut State| s.simulator_flip(Panel::Dotted)))
+        .child(pill(c, "dark", "Dark plot", look.dark, |s: &mut State| s.simulator_flip(Panel::Dark)))
+        .child(spacer())
+        .children(copy)
+}
+
 fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
+    if let Some(problem) = simulator.missing.as_ref() {
+        return missing(s, c, problem, w, h);
+    }
     if let Some(message) = simulator.error.as_ref() {
-        return col().w(w).h(h).center().gap(4.0).px(24.0).child(text("The simulation did not run").font(ty::BODY_STRONG).color(c.ink)).child(text(message.clone()).font(ty::LABEL).color(c.error).wrap());
+        return col().w(w).h(h).center().gap(4.0).px(24.0).child(text("The simulation did not run").font(ty::BODY_STRONG).color(c.ink)).child(text(message.clone()).font(ty::LABEL).color(c.ink_muted).wrap());
     }
     match simulator.run.as_ref() {
-        Some(run) if !run.traces.is_empty() => plot(c, run, w, h),
+        Some(run) if !run.traces.is_empty() => plot(c, run, simulator.look, w, h),
+        Some(run) if !run.problems.is_empty() => col()
+            .w(w)
+            .h(h)
+            .center()
+            .gap(4.0)
+            .px(24.0)
+            .child(text("Nothing could be plotted").font(ty::BODY_STRONG).color(c.ink))
+            .children(run.problems.iter().map(|problem| text(problem.clone()).font(ty::LABEL).color(c.ink_muted).wrap())),
         Some(_) => col().w(w).h(h).center().gap(4.0).child(text("No signal is plotted").font(ty::BODY_STRONG).color(c.ink)).child(text("Click a signal in the list to plot it.").font(ty::LABEL).color(c.ink_muted)),
         None => col().w(w).h(h).center().gap(4.0).child(text("Run the simulation").font(ty::BODY_STRONG).color(c.ink)).child(text("Press Run Simulation, or Enter in the command field.").font(ty::LABEL).color(c.ink_muted)),
     }
 }
 
+fn missing(s: &State, c: &Colors, problem: &str, w: f32, h: f32) -> El {
+    let Some(simulator) = s.simulator.as_ref() else { return el() };
+    let k = &simulator.kit;
+    let reason = (problem != NOT_FOUND).then(|| text(problem.to_owned()).font(ty::LABEL).color(c.error).wrap());
+    let path = TextInput::new(&simulator.path_input)
+        .width(None)
+        .label("Path of ngspice")
+        .placeholder("Path of ngspice, such as C:/Spice64/bin/ngspice_con.exe")
+        .on_edit(|s: &mut State| &mut sim(s).path_input)
+        .on_key(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            let enter = ev.key == Key::Enter;
+            if enter {
+                s.simulator_use_path();
+            }
+            enter
+        })
+        .build(k)
+        .key("sim-ngspice-path")
+        .grow(1.0)
+        .min_w(0.0);
+    let apply = Button::new("Use this path").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_use_path()).build(k).key("sim-ngspice-use");
+    col().w(w)
+        .h(h)
+        .center()
+        .gap(8.0)
+        .px(48.0)
+        .child(text("The simulator program is missing").font(ty::BODY_STRONG).color(c.ink))
+        .child(text("Kelvin runs simulations with ngspice and did not find it. Enter the path of the ngspice program. Kelvin also looks in its own folder, in a folder named ngspice beside it, and in the folders of the PATH.").font(ty::LABEL).color(c.ink_muted).wrap().max_w(520.0))
+        .children(reason)
+        .child(row().gap(8.0).items_center().w(520.0).child(path).child(apply))
+}
+
 fn footer(s: &State, c: &Colors) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let line = match (&simulator.run, &simulator.error) {
-        (_, Some(_)) => "The run failed.".to_owned(),
-        (Some(run), _) => format!("{} · {} plotted", run.command, run.traces.len()),
+        (Some(run), None) => format!("{} · {} plotted", run.command, run.traces.len()),
         _ => String::new(),
     };
     row().h(FOOTER_H)
@@ -160,20 +255,57 @@ fn footer(s: &State, c: &Colors) -> El {
         .child(Button::new("Close").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.close_simulator()).build(&simulator.kit))
 }
 
+pub fn dock(s: &State, room: f32) -> Option<El> {
+    let simulator = s.simulator.as_ref().filter(|simulator| !simulator.expanded)?;
+    let c = &s.theme.c;
+    let plot_w = DOCK_W - 2.0 * space::EDGE;
+    let head = row()
+        .h(HEADER_H - 8.0)
+        .px(16.0)
+        .gap(4.0)
+        .items_center()
+        .child(text(TITLE).font(ty::BODY_STRONG).color(c.ink))
+        .child(spacer())
+        .child(pill(c, "probe", "Probe", s.probing(), |s: &mut State| s.run(crate::shell::keymap::Action::SimProbe)))
+        .child(pill(c, "expand", "Expand", false, |s: &mut State| s.simulator_expand(true)))
+        .child(pill(c, "close", "Close", false, |s: &mut State| s.close_simulator()));
+    let console = simulator.console && room >= DOCK_CONSOLE_FROM;
+    let plot_h = (room * 0.3).clamp(DOCK_PLOT_MIN, DOCK_PLOT_MAX);
+    Some(
+        surface(c)
+            .key("simulator-dock")
+            .w(DOCK_W)
+            .h(room)
+            .clip_rounded(radius::PANEL)
+            .role("region")
+            .label(TITLE)
+            .child(head)
+            .child(toolbar(s, c, true))
+            .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, plot_h)))
+            .child(view_strip(s, c, true, room >= DOCK_CONSOLE_FROM))
+            .child(signals(s, c, DOCK_W, false).grow(1.0).min_h(0.0))
+            .children(console.then(|| tabs(s, c)))
+            .children(console.then(|| col().h(DOCK_BOTTOM_H).child(bottom_body(s, c)))),
+    )
+}
+
 pub fn view(s: &State, window: [f32; 2]) -> El {
     let c = &s.theme.c;
     let w = WIDTH.min(window[0] - 2.0 * space::EDGE);
     let h = HEIGHT.min(window[1] - 2.0 * space::EDGE);
     let room = h - HEADER_H - FOOTER_H - TOOLBAR_H;
-    let plot_w = w - SIDE_W - 2.0 * space::EDGE;
-    let plot_h = room - BOTTOM_H - 28.0 - 2.0 * space::EDGE;
-    let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &["Esc".into()]));
+    let side = s.simulator.as_ref().is_none_or(|simulator| simulator.side);
+    let console = s.simulator.as_ref().is_none_or(|simulator| simulator.console);
+    let plot_w = w - if side { SIDE_W } else { 0.0 } - 2.0 * space::EDGE;
+    let plot_h = room - VIEW_H - if console { BOTTOM_H + 28.0 } else { 0.0 } - 2.0 * space::EDGE;
+    let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(pill(c, "dock", "Dock", false, |s: &mut State| s.simulator_expand(false))).child(caps(c, &["Esc".into()]));
     let center = col()
         .grow(1.0)
         .min_w(0.0)
+        .child(view_strip(s, c, false, true))
         .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, plot_h)))
-        .child(tabs(s, c))
-        .child(col().h(BOTTOM_H).child(bottom_body(s, c)));
+        .children(console.then(|| tabs(s, c)))
+        .children(console.then(|| col().h(BOTTOM_H).child(bottom_body(s, c))));
     let sheet = col()
         .key("simulator")
         .w(w)
@@ -186,8 +318,8 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         .role("dialog")
         .label(TITLE)
         .child(title)
-        .child(toolbar(s, c))
-        .child(row().h(room).child(center).child(signals(s, c).h(room)))
+        .child(toolbar(s, c, false))
+        .child(row().h(room).child(center).children(side.then(|| signals(s, c, SIDE_W, true).h(room))))
         .child(footer(s, c));
     el().key("simulator-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

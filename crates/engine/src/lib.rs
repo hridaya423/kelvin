@@ -14,6 +14,7 @@ pub mod kiid;
 pub mod libeval;
 pub mod library;
 pub mod pcb;
+pub mod print;
 pub mod plot;
 pub mod project;
 pub mod progress_reporter;

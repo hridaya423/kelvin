@@ -186,6 +186,7 @@ pub struct State {
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
     pub net: Option<i32>,
+    pub net_filter: rune::TextEdit,
     probe_other: bool,
     pub cursor: LiveText,
     pub zoom: LiveText,
@@ -329,6 +330,7 @@ impl State {
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
+            net_filter: TextEdit::new(""),
             probe_other: false,
             cursor: LiveText::new(""),
             zoom: LiveText::new(""),
@@ -599,6 +601,10 @@ impl State {
         if self.sheets.as_mut().is_some_and(step) {
             self.show_sheet();
         }
+    }
+
+    pub(crate) fn probing(&self) -> bool {
+        tools::probing(self)
     }
 
     pub(crate) fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
@@ -1005,6 +1011,7 @@ impl State {
             Action::DrcRuleEditor => self.open_rule_editor(),
             Action::SymbolFieldsTable => self.open_fields_table(),
             Action::ShowSimulator => self.open_simulator(),
+            Action::SimProbe => tools::start_probe(self),
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
@@ -1029,6 +1036,10 @@ impl State {
             Action::BoardSetup => self.open_setup(crate::setup::Kind::Board),
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
+            Action::EditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS),
+            Action::DeleteItems => crate::dialogs::open(self, &crate::dialogs::pcb::DELETE_ITEMS),
+            Action::SwapLayers => crate::dialogs::open(self, &crate::dialogs::pcb::SWAP_LAYERS),
+            Action::EditTracksAndVias => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TRACKS_AND_VIAS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
             Action::FootprintProperties => self.footprint_properties(),
@@ -1104,7 +1115,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.simulator.is_some() || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1148,6 +1159,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let inspected = s.commit_blurred(tx);
     s.reveal_footprint(tx);
     s.reveal_symbol(tx);
+    s.reveal_library_row(tx);
     if std::mem::take(&mut s.ui.focus_properties)
         && let Some(first) = s.editable().into_iter().next()
     {
@@ -1228,6 +1240,9 @@ fn right(s: &State, room: f32) -> El {
     if s.ui.view == View::Board3d {
         return column;
     }
+    if let Some(dock) = crate::simulator::dock(s, room - toasts::LANE).filter(|_| s.ui.view == View::Schematic) {
+        return column.w(crate::simulator::DOCK_W).child(dock);
+    }
     column = column.w(inspector::WIDTH);
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
@@ -1288,7 +1303,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(crate::project_manager::prompt(s))
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.simulator.as_ref().map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -1365,6 +1380,23 @@ fn turned_3d(s: &mut State, actions: &[Action]) {
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}),
+    ("nets", |s| {
+        s.set_view(View::Board);
+        s.appearance.tab = layers_panel::appearance::Tab::Nets;
+        let hidden: Vec<String> = s.doc.nets.iter().filter(|net| !net.name.is_empty()).map(|net| net.name.clone()).skip(2).take(3).collect();
+        for name in hidden {
+            s.toggle_net_ratsnest(&name);
+        }
+    }),
+    ("layer-menu", |s| {
+        s.set_view(View::Board);
+        layers_panel::layer_menu::open(s, [110.0, 172.0]);
+    }),
+    ("nets-filtered", |s| {
+        s.set_view(View::Board);
+        s.appearance.tab = layers_panel::appearance::Tab::Nets;
+        s.net_filter = TextEdit::new("v");
+    }),
     ("palette", |s| {
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("r1");
@@ -1383,6 +1415,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("create-array", |s| dialog_scene(s, Action::CreateArray, &[], &[])),
     ("create-array-circular", |s| dialog_scene(s, Action::CreateArray, &[("centre_x", "100"), ("centre_y", "80")], &["kind", "full_circle"])),
     ("create-array-error", |s| dialog_scene(s, Action::CreateArray, &[("nx", "five")], &[])),
+    ("edit-text-graphics", |s| dialog_scene(s, Action::EditTextAndGraphics, &[("filter_reference", "U*"), ("text_height", "1.2")], &["selected_only"])),
+    ("edit-text-graphics-defaults", |s| dialog_scene(s, Action::EditTextAndGraphics, &[], &["action"])),
+    ("delete-items", |s| dialog_scene(s, Action::DeleteItems, &[], &["graphics", "layer_scope"])),
+    ("swap-layers", |s| dialog_scene(s, Action::SwapLayers, &[("to_0", "bottom_layer"), ("to_31", "top_layer")], &[])),
+    ("edit-tracks-vias", |s| dialog_scene(s, Action::EditTracksAndVias, &[("track_width", "0.3")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {
         s.show_footprint_editor();
@@ -1471,6 +1508,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
     ("draw-textbox-idle", |s| tools::draw_scene(s, "textbox", "idle")),
     ("draw-textbox", |s| tools::draw_scene(s, "textbox", "started")),
+    ("draw-point", |s| tools::draw_scene(s, "point", "started")),
     ("draw-via", |s| tools::draw_scene(s, "via", "started")),
     ("draw-via-commit", |s| tools::draw_scene(s, "via", "commit")),
     ("draw-dim-aligned", |s| tools::draw_scene(s, "aligned", "started")),
@@ -1901,9 +1939,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board-statistics-options", crate::board_statistics::scenes::options),
     ("simulator", crate::simulator::scenes::open),
     ("simulator-run", crate::simulator::scenes::run),
+    ("simulator-dock", crate::simulator::scenes::dock),
+    ("simulator-probe", crate::simulator::scenes::probe),
     ("simulator-tran", crate::simulator::scenes::tran),
     ("simulator-ac", crate::simulator::scenes::ac),
     ("simulator-failed", crate::simulator::scenes::failed),
+    ("simulator-dark", crate::simulator::scenes::dark),
+    ("simulator-missing", crate::simulator::scenes::missing),
+    ("simulator-focus", crate::simulator::scenes::focus),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),

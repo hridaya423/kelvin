@@ -186,6 +186,20 @@ pub static QUERIES: &[QueryDef] = &[
         run: sim::sim_run,
     },
     QueryDef {
+        name: "sim.probe",
+        title: "Probe the schematic",
+        description: "Says which simulation signal a probe click at a sheet position names, as KiCad's probe tool does: a wire or                       junction gives the voltage of its net, a symbol pin gives the current of its symbol. The signal is null when                       nothing is hit, for the ground net, and for a symbol without a current.",
+        args: &sim::PROBE_ARGS,
+        run: sim::sim_probe,
+    },
+    QueryDef {
+        name: "sim.ngspice",
+        title: "Find ngspice",
+        description: "Says whether the simulator program, ngspice, is found, and where: the path given, the KELVIN_NGSPICE variable, the folders beside the application, then the PATH.",
+        args: &sim::NGSPICE_ARGS,
+        run: sim::sim_ngspice,
+    },
+    QueryDef {
         name: "sim.signals",
         title: "List simulation signals",
         description: "Runs the simulation and lists its signals as KiCad's simulator offers them: voltages first, an AC \

@@ -58,3 +58,29 @@ The user's task (the rule of 2026-11-19, step 2):
 - Shortest path: File > Export > the format (or the palette), the form opens with KiCad's first values and an output file beside the board; Enter writes the file; the toast names the files. One key press from the menu when the defaults are right.
 - The form is the palette's argument form with one added field, the output file (an arguments form generated from the query's own arguments, so a new export query needs a row of the table and no screen). A file that exists is not asked about before the write: the export is a rewrite of a derived file next to the board, and the engine's output is the same on each run. A refusal (the query's, a write failure) shows in the footer in the form; the form stays open and keeps its input.
 - States: no project or no board (the menu item is disabled by `enable`; the form says it if it opens), required argument empty, query refused, write failed (names the file, the cause, and that another path can be typed), written (the toast).
+
+## Slice 3: Edit Text and Graphic Properties (2026-11-20)
+
+- Engine: `board.edit_text_and_graphics` visits fields, footprint and board texts, text boxes, dimensions and shapes by scope, filters them (layer, wildcard on the reference, wildcard on the library link, selected items with their footprint and group), and sets each property through the one setter of `item.set` (`set_item_property`), so every side effect of KiCad's setter stays. Action `defaults` applies the text size, thickness, italic, keep upright, mirrored-on-back and line width of the layer class (`text_defaults`, `line_thickness`). A text width or height under 0.001 mm or over 250 mm is refused, as in KiCad.
+- App: the palette form with the sections Scope, Filter Items, Action and Set to Specified Values; the three-state boxes of KiCad are choices (Leave unchanged, Yes, No); lengths are typed in the units of the board. Menu: Edit > Edit Text and Graphic Properties; scenes `edit-text-graphics`, `edit-text-graphics-defaults`.
+- Open (see the parity row): Center on footprint, text boxes' text size (the property names Width and Height belong to the shape there), table cells, barcodes, dimension defaults of the board setup, the footprint editor variant.
+- Round 28 fault: layer and font fields are pickers. `Control::picker(Picker::Layer(first) | Picker::Font(first))` makes a text field with a row of suggestion chips below it (a swatch and the board's layer name, or a font name), filtered by what is typed, twelve at most with a count of the rest, and a first chip with the empty value ("Any layer", "No change"). The picker is in the shared form (`palette/form.rs`, `picker_field`), so any dialog can use it. Test `the_text_dialog_offers_the_layers_of_the_board_and_the_fonts_instead_of_free_text`.
+
+## Slice 4: Delete Items (2026-11-20)
+
+- Engine: `board.delete_items` ports `DoGlobalDeletions`: zones and teardrops, drawings (graphics and board outlines by the locked and unlocked filters; texts only when no graphic kind is chosen, as in KiCad), footprints, tracks and vias by their filters, all of it on one layer or on every layer, and Clear board. One commit, one undo step.
+- App: the dialog with Items to Delete, Filter Settings and Layers (All layers, or Current layer only with the layer picker prefilled with the active layer). Menu: Edit > Delete Items; scene `delete-items`.
+- Open: Markers, tuning patterns without members.
+
+## Slice 5: Swap Layers (2026-11-20)
+
+- Engine: `board.swap_layers` takes `map`, an object from copper layer names to copper layer names. Tracks take the new layer, blind and buried vias take the new pair, zones take the mapped layer set, board drawings take the new layer through the one property setter (`Layer`). Through vias, footprint items and tuning pattern members stay. A layer that is not an enabled copper layer is refused.
+- App: the dialog has a row for each of the 32 possible copper layers; `shown` hides the rows that the board does not have (the hidden field `copper_layers`, set by `load`, holds the count). `Picker::Copper` lists the copper layers with their swatches. Menu: Edit > Swap Layers; scene `swap-layers`.
+- Open: none known.
+
+## Slice 6: Set Track and Via Properties (2026-11-20)
+
+- Engine: `board.edit_tracks_and_vias` visits tracks (and arcs) and vias by type, filters them by net, net class (the effective class, with its constituent classes), layer, track width, via diameter and selection, and sets width, via diameter, via drill, the annular ring mode and the track layer through the one property setter. Action `netclass` sets the track width or the via diameter and drill of the effective net class (microvias take the microvia values).
+- App: the dialog, with `Picker::Net` (unescaped names, stored names as values), `Picker::NetClass` and `Picker::Copper`. Menu: Edit > Set Track and Via Properties; scene `edit-tracks-vias`.
+- Open: KiCad takes width and via size from the preset lists of the board setup (`SetTrackSegmentWidth`); Kelvin takes numbers. Via protection features and custom rule values are not ported.
+

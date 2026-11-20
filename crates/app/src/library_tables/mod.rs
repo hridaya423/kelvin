@@ -47,6 +47,7 @@ pub struct LibraryTables {
     pub filter: TextEdit,
     pub invalid: Option<(usize, usize)>,
     pub status: Option<String>,
+    pub reveal: bool,
     pub substitutions: Vec<(String, String)>,
     pub kit: Kit,
 }
@@ -195,6 +196,7 @@ impl State {
             filter: TextEdit::new(""),
             invalid: None,
             status: None,
+            reveal: false,
             substitutions: Vec::new(),
             kit: kit(&self.theme.c),
         };
@@ -213,6 +215,16 @@ impl State {
         tables.selected = None;
         tables.invalid = None;
         tables.status = None;
+        tables.reveal = true;
+    }
+
+    pub fn reveal_library_row(&mut self, tx: &mut rune::Tx) {
+        if self.library_tables.as_mut().is_some_and(|tables| std::mem::take(&mut tables.reveal))
+            && let Some((row, cell)) = self.library_tables_selected_key()
+        {
+            tx.scroll_into_view(row);
+            tx.focus_when_shown(cell, true);
+        }
     }
 
     pub fn library_tables_select(&mut self, row: usize) {
@@ -238,6 +250,12 @@ impl State {
         Some((format!("library-row-{tab}-{row}"), format!("library-cell-{tab}-{row}-{NICKNAME}")))
     }
 
+    pub fn library_tables_selected_key(&self) -> Option<(String, String)> {
+        let tables = self.library_tables.as_ref()?;
+        let row = tables.selected?;
+        Some((format!("library-row-{}-{row}", tables.tab), format!("library-cell-{}-{row}-{NICKNAME}", tables.tab)))
+    }
+
     pub fn library_tables_add(&mut self) {
         let tables = panel(self);
         let tab = tables.tab;
@@ -246,6 +264,7 @@ impl State {
         side.entries.push(entry_of(&blank));
         tables.selected = Some(side.entries.len() - 1);
         tables.filter = TextEdit::new("");
+        tables.reveal = true;
     }
 
     pub fn library_tables_add_existing(&mut self, path: &Path) {

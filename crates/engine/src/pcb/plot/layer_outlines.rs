@@ -8,6 +8,7 @@ use crate::geom::shape::{ErrorLoc, Shape as GeomShape};
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
+use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::dimension::Dimension;
 use crate::pcb::dimension_geom::dimension_to_polygon;
@@ -16,6 +17,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::item_polygons::{geom_angle, pad_shape_pos, pad_to_polygon};
 use crate::pcb::text_polygons::draw_rotation;
 use crate::pcb::shape::LineStyle;
+use crate::pcb::shape_hatch::transform_shape_to_poly_set;
 use crate::pcb::table::Table;
 use crate::pcb::table_geom::draw_borders;
 use crate::pcb::text_vars::{shown_text, table_cell_shown_text, textbox_shown_text};
@@ -36,7 +38,7 @@ use super::stroke::stroke;
 
 const SMALL_DRILL_MARK_SIZE_MM: f64 = 0.35;
 
-pub(super) fn track_to_polygon(ctx: &PlotBoard, track: &BoardTrack, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, error: i32, error_loc: ErrorLoc) {
+pub(crate) fn track_to_polygon(board: &Board, track: &BoardTrack, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, error: i32, error_loc: ErrorLoc) {
     match track {
         BoardTrack::Via(via) => {
             let radius = via.width(layer) / 2 + clearance;
@@ -45,7 +47,7 @@ pub(super) fn track_to_polygon(ctx: &PlotBoard, track: &BoardTrack, buffer: &mut
         BoardTrack::Track(track) => {
             let mut width = track.width + 2 * clearance;
             if is_solder_mask_layer(layer) {
-                width += 2 * track.solder_mask_expansion(ctx.board);
+                width += 2 * track.solder_mask_expansion(board);
             }
             match track.mid {
                 Some(mid) => transform_arc_to_polygon(buffer, track.start, mid, track.end, width, error, error_loc),
@@ -57,10 +59,24 @@ pub(super) fn track_to_polygon(ctx: &PlotBoard, track: &BoardTrack, buffer: &mut
 
 pub(super) fn transform_pads_to_poly_set(ctx: &PlotBoard, fp_index: usize, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, max_error: i32, error_loc: ErrorLoc) {
     let board = ctx.board;
+    let flashed = |pad: usize| ctx.connectivity.flash_layer(board, ItemRef::Pad { footprint: fp_index as u32, pad: pad as u32 }, layer);
+    footprint_pads_to_poly_set(board, fp_index, buffer, layer, clearance, max_error, error_loc, flashed);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn footprint_pads_to_poly_set(
+    board: &Board,
+    fp_index: usize,
+    buffer: &mut ShapePolySet,
+    layer: PcbLayerId,
+    clearance: i32,
+    max_error: i32,
+    error_loc: ErrorLoc,
+    flashed: impl Fn(usize) -> bool,
+) {
     let footprint = &board.footprints[fp_index];
     for (pad_index, pad) in footprint.pads.iter().enumerate() {
-        let item = ItemRef::Pad { footprint: fp_index as u32, pad: pad_index as u32 };
-        if !ctx.connectivity.flash_layer(board, item, layer) {
+        if !flashed(pad_index) {
             continue;
         }
         let mut pad_clearance = V2::new(clearance, clearance);
@@ -88,8 +104,7 @@ pub(super) fn transform_pads_to_poly_set(ctx: &PlotBoard, fp_index: usize, buffe
     }
 }
 
-fn transform_fp_shapes_to_poly_set(ctx: &PlotBoard, footprint: &Footprint, buffer: &mut ShapePolySet, layer: PcbLayerId, error: i32, error_loc: ErrorLoc) {
-    let board = ctx.board;
+pub(crate) fn transform_fp_shapes_to_poly_set(board: &Board, footprint: &Footprint, buffer: &mut ShapePolySet, layer: PcbLayerId, error: i32, error_loc: ErrorLoc) {
     for item in &footprint.drawings {
         if footprint.private_layers.contains(item.layer()) {
             continue;
@@ -100,10 +115,7 @@ fn transform_fp_shapes_to_poly_set(ctx: &PlotBoard, footprint: &Footprint, buffe
                 buffer.append_set(&text_to_poly_set(text, &shown, draw_rotation(&text.base, true), 0, error, error_loc));
             }
             Drawing::Shape(shape) if shape.layer == layer => {
-                if shape.base.is_hatched_fill() {
-                    todo!("EDA_SHAPE::TransformShapeToPolygon with the hatching of a footprint shape");
-                }
-                shape.base.transform_shape_to_polygon(buffer, 0, error, error_loc, false);
+                transform_shape_to_poly_set(board, shape, Some(footprint), buffer, 0, error, error_loc);
             }
             Drawing::TextBox(textbox) if textbox.layer == layer => {
                 if textbox.border_enabled {
@@ -141,12 +153,19 @@ pub fn convert_brd_layer_to_polygonal_contours(ctx: &PlotBoard, layer: PcbLayerI
             BoardTrack::Track(track) => track.is_on_layer(layer),
         };
         if on_layer {
-            track_to_polygon(ctx, track, outlines, layer, 0, max_error, ErrorLoc::Inside);
+            track_to_polygon(board, track, outlines, layer, 0, max_error, ErrorLoc::Inside);
         }
     }
     for (fp_index, footprint) in board.footprints.iter().enumerate() {
+        for item in &footprint.drawings {
+            if let Drawing::Shape(shape) = item {
+                if shape.layer == layer && !footprint.private_layers.contains(shape.layer) && shape.base.is_hatched_fill() {
+                    todo!("EDA_SHAPE::TransformShapeToPolygon with the hatching of a footprint shape");
+                }
+            }
+        }
         transform_pads_to_poly_set(ctx, fp_index, outlines, layer, 0, max_error, ErrorLoc::Inside);
-        transform_fp_shapes_to_poly_set(ctx, footprint, outlines, layer, max_error, ErrorLoc::Inside);
+        transform_fp_shapes_to_poly_set(board, footprint, outlines, layer, max_error, ErrorLoc::Inside);
         for zone in &footprint.zones {
             if zone.layers.contains(layer) {
                 outlines.append_set(&zone.fill_poly_set(layer));

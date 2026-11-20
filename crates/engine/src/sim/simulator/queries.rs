@@ -1,13 +1,20 @@
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use crate::core::{ArgDef, ArgKind, Args, CommandError, Engine};
+use crate::geom::V2;
+use crate::sch::common::unescape_string;
+use crate::sch::connectivity::items::{ItemType, test_segment_hit};
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic_with};
+use crate::sch::netlist::spice::{SpiceExporter, convert_to_spice_markup};
 use crate::sch::netlist::with_loaded;
+use crate::sim::generator::SpiceGenerator;
 
 use super::frame::{OpPoint, Simulation, op_point_text, op_points, simulate, sort_signals, trace_data, vector_name_from_signal_name};
 use super::measure::RunExtras;
+use super::plot_tab::{PlotTrace, export_csv, set_trace_data, trace_id};
 use super::ngspice::Ngspice;
 use super::workbook::{TabRun, Workbook, init_workbook};
 use super::{trace, type_to_name};
@@ -32,12 +39,21 @@ pub const SIM_ARGS: [ArgDef; 3] = [
     ArgDef::new("timeout", ArgKind::Integer, "Seconds to wait for ngspice.").default("600"),
 ];
 
-pub const RUN_ARGS: [ArgDef; 4] = [
+pub const RUN_ARGS: [ArgDef; 5] = [
     SIM_ARGS[0],
     SIM_ARGS[1],
     SIM_ARGS[2],
     ArgDef::new("signals", ArgKind::Texts, "Signals as sim.signals names them; each comes back in `traces` from the same run."),
+    ArgDef::new("ngspice", ArgKind::Text, "The ngspice program to run. Without it: the KELVIN_NGSPICE variable, the folders beside the application, then the PATH."),
 ];
+
+pub const PROBE_ARGS: [ArgDef; 3] = [
+    ArgDef::new("x", ArgKind::Integer, "The pointer position on the sheet, in sheet units of 100 nm.").required(),
+    ArgDef::new("y", ArgKind::Integer, "The pointer position on the sheet, in sheet units of 100 nm.").required(),
+    ArgDef::new("threshold", ArgKind::Integer, "The distance in sheet units within which a wire or pin is hit.").default("0"),
+];
+
+pub const NGSPICE_ARGS: [ArgDef; 1] = [ArgDef::new("path", ArgKind::Text, "A path to try. Without it: the places that sim.run searches.")];
 
 pub const TRACE_ARGS: [ArgDef; 4] = [
     SIM_ARGS[0],
@@ -53,29 +69,94 @@ fn loaded_schematic(engine: &Engine) -> Result<LoadedSchematic, CommandError> {
     load_schematic_with(&root_file, |_, _| Ok(schematic.clone())).map_err(|error| CommandError::Text(error.to_string()))
 }
 
-fn run_simulation(engine: &Engine, args: &Args) -> Result<Simulation, CommandError> {
-    let ngspice = Ngspice::locate().map_err(|error| CommandError::Refused(error.0))?;
+fn run_simulation(engine: &Engine, args: &Args, named: Option<&str>) -> Result<Simulation, CommandError> {
+    let ngspice = Ngspice::locate_with(named).map_err(|error| CommandError::Refused(error.0))?;
     let loaded = loaded_schematic(engine)?;
     let options = u32::try_from(args.int("options")).map_err(|_| CommandError::argument("options", "must be a positive 32-bit number".to_string()))?;
     let timeout = Some(Duration::from_secs(args.int("timeout").max(1) as u64));
     with_loaded(&loaded, |netlist| simulate(netlist, &ngspice, args.text("command"), options, &RunExtras::default(), timeout).map_err(|error| error.0))
-        .map_err(CommandError::Text)
+        .map_err(CommandError::Refused)
 }
 
 fn op_point_json(point: &OpPoint) -> Value {
     json!({ "signal": point.signal, "vector": point.vector, "value": point.value, "text": op_point_text(point) })
 }
 
+fn csv_of(simulation: &Simulation, signals: &[String]) -> Option<String> {
+    let mut traces: BTreeMap<String, PlotTrace> = BTreeMap::new();
+    for signal in signals {
+        let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command, &Default::default());
+        let data = set_trace_data(simulation.sim_type, trace_data(simulation, &vector, trace_type).ok()?);
+        traces.insert(trace_id(&vector, data.trace_type), data);
+    }
+    export_csv(&simulation.results.get_x_axis(simulation.sim_type), &traces)
+}
+
+pub fn sim_probe(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let loaded = loaded_schematic(engine)?;
+    let point = V2::new(args.int("x") as i32, args.int("y") as i32);
+    let threshold = args.int("threshold") as i32;
+    let screen = loaded.schematic.top_levels[0].screen;
+    let found = with_loaded(&loaded, |netlist| {
+        let items = &netlist.graph.table.items;
+        let pin = items.iter().find(|item| item.screen == screen && item.ty == ItemType::Pin && item.position().x.abs_diff(point.x) as i32 <= threshold && item.position().y.abs_diff(point.y) as i32 <= threshold);
+        if let Some(pin) = pin {
+            let symbol = netlist.design.symbol(pin.screen, pin.index);
+            let reference = netlist.design.symbol_ref(pin.screen, symbol, 0, false);
+            let number = pin.pin.as_ref().and_then(|data| data.lib.as_ref()).map(|lib| lib.number.clone()).unwrap_or_default();
+            let mut exporter = SpiceExporter::new(netlist, false);
+            exporter.circuit_netlist(".op", 0);
+            let signal = exporter.items().iter().find(|(item, _)| item.ref_name == reference).and_then(|(item, model)| {
+                let names = SpiceGenerator::new(model).current_names(item);
+                match names.len() {
+                    0 => None,
+                    1 => names.into_iter().next(),
+                    _ => model.find_model_pin_index(&number).and_then(|index| names.into_iter().nth(index)),
+                }
+            });
+            return Ok(json!({ "kind": "current", "signal": signal, "reference": reference }));
+        }
+        let wire = items.iter().position(|item| {
+            item.screen == screen && matches!(item.ty, ItemType::Wire | ItemType::Junction) && test_segment_hit(point, item.start, item.end, threshold + item.pen_width / 2)
+        });
+        let net = wire.and_then(|id| netlist.graph.subgraph_for_item(id)).map(|sg| convert_to_spice_markup(&unescape_string(&netlist.graph.subgraph_net_name(sg))));
+        let signal = net.filter(|net| net != "GND" && net != "0").map(|net| format!("V({net})"));
+        Ok(json!({ "kind": "voltage", "signal": signal }))
+    })
+    .map_err(CommandError::Refused)?;
+    Ok(found)
+}
+
+pub fn sim_ngspice(_: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let found = Ngspice::locate_with(args.opt_text("path"));
+    Ok(json!({ "found": found.is_ok(), "path": found.as_ref().ok().map(|ngspice| ngspice.executable().display().to_string()), "problem": found.err().map(|error| error.0) }))
+}
+
 pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let simulation = run_simulation(engine, args)?;
+    let simulation = run_simulation(engine, args, args.opt_text("ngspice"))?;
     let results = &simulation.results;
     let mut signals = simulation.signals.clone();
     sort_signals(&mut signals);
     let operating_points: Vec<Value> = if simulation.sim_type == super::SimType::Op { op_points(results).iter().map(op_point_json).collect() } else { Vec::new() };
     let plot = results.plot(&results.current_plot);
-    let traces = args.texts("signals").iter().map(|signal| trace_json(&simulation, signal)).collect::<Result<Vec<_>, _>>()?;
+    let chosen = args.texts("signals");
+    let mut problems: Vec<String> = Vec::new();
+    let mut traces = Vec::new();
+    for signal in chosen {
+        match trace_json(&simulation, signal) {
+            Ok(trace) => traces.push(trace),
+            Err(error) => {
+                let problem = error.to_string();
+                if !problems.contains(&problem) {
+                    problems.push(problem);
+                }
+            }
+        }
+    }
     Ok(json!({
         "traces": traces,
+        "csv": csv_of(&simulation, chosen),
+        "problems": problems,
         "command": simulation.command,
         "type": type_to_name(simulation.sim_type, true),
         "analysis": type_to_name(simulation.sim_type, false),
@@ -93,7 +174,7 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 }
 
 pub fn sim_signals(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let simulation = run_simulation(engine, args)?;
+    let simulation = run_simulation(engine, args, None)?;
     let mut signals = simulation.signals.clone();
     sort_signals(&mut signals);
     Ok(json!({ "command": simulation.command, "type": type_to_name(simulation.sim_type, true), "signals": signals }))
@@ -184,7 +265,7 @@ pub fn sim_workbook(engine: &Engine, args: &Args) -> Result<Value, CommandError>
 
 fn trace_json(simulation: &Simulation, signal: &str) -> Result<Value, CommandError> {
     let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command, &Default::default());
-    let data = trace_data(simulation, &vector, trace_type).map_err(|error| CommandError::Text(error.0))?;
+    let data = trace_data(simulation, &vector, trace_type).map_err(|error| CommandError::Refused(error.0))?;
     let y_unit = match data.trace_type & trace::Y_AXIS_MASK {
         t if t & trace::AC_PHASE != 0 => "rad",
         t if t & trace::VOLTAGE != 0 => "V",
@@ -207,6 +288,6 @@ fn trace_json(simulation: &Simulation, signal: &str) -> Result<Value, CommandErr
 }
 
 pub fn sim_trace(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let simulation = run_simulation(engine, args)?;
+    let simulation = run_simulation(engine, args, None)?;
     trace_json(&simulation, args.text("signal"))
 }

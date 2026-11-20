@@ -4,17 +4,40 @@ mod plot;
 pub mod scenes;
 mod view;
 
+use std::path::PathBuf;
+
+use kelvin_engine::project::user_settings_dir;
 use rune::TextEdit;
 use rune_kit::Kit;
 use serde_json::{Value, json};
 
-pub use view::view;
+pub use plot::Look;
+pub use view::{DOCK_W, dock, view};
 
-use crate::shell::State;
+use crate::dialogs::session_only;
+use crate::shell::{State, View};
 use crate::theme::kit;
 
 pub const TITLE: &str = "Simulator";
+pub const NOT_FOUND: &str = kelvin_engine::sim::simulator::ngspice::NOT_FOUND;
+
+fn path_file() -> Option<PathBuf> {
+    user_settings_dir().filter(|_| !session_only()).map(|dir| dir.join("ngspice_path.txt"))
+}
+
+fn saved_path() -> String {
+    path_file().and_then(|file| std::fs::read_to_string(file).ok()).map(|text| text.trim().to_owned()).unwrap_or_default()
+}
 pub const DEFAULT_TRACES: usize = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Panel {
+    Side,
+    Console,
+    Legend,
+    Dotted,
+    Dark,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bottom {
@@ -58,6 +81,8 @@ pub struct Run {
     pub log: Vec<String>,
     pub netlist: Vec<String>,
     pub points: Vec<(String, String)>,
+    pub csv: Option<String>,
+    pub problems: Vec<String>,
 }
 
 fn magnitude_to_db(magnitude: f64) -> f64 {
@@ -117,6 +142,8 @@ impl Run {
         let lines = |key: &str| reply[key].as_str().unwrap_or_default().lines().map(str::to_owned).collect::<Vec<_>>();
         Run {
             titles: titles(kind, &traces),
+            csv: reply["csv"].as_str().map(str::to_owned),
+            problems: reply["problems"].as_array().map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
             command: text("command"),
             analysis: text("analysis"),
             x_axis: text("x_axis"),
@@ -137,7 +164,14 @@ pub struct Simulator {
     pub chosen: Vec<String>,
     pub run: Option<Run>,
     pub error: Option<String>,
+    pub path: String,
+    pub path_input: TextEdit,
+    pub missing: Option<String>,
     pub bottom: Bottom,
+    pub look: Look,
+    pub side: bool,
+    pub expanded: bool,
+    pub console: bool,
     pub kit: Kit,
 }
 
@@ -151,8 +185,26 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), run: None, error: None, bottom: Bottom::Console, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), run: None, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look::default(), side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
+        self.set_view(View::Schematic);
+        self.simulator_check_ngspice();
+    }
+
+    pub fn simulator_check_ngspice(&mut self) {
+        let Some(simulator) = self.simulator.as_ref() else { return };
+        let reply = self.engine.as_ref().and_then(|engine| engine.query("sim.ngspice", &json!({ "path": simulator.path })).ok());
+        let missing = reply.filter(|reply| reply["found"] != json!(true)).map(|reply| reply["problem"].as_str().unwrap_or(NOT_FOUND).to_owned());
+        sim(self).missing = missing;
+    }
+
+    pub fn simulator_use_path(&mut self) {
+        let path = sim(self).path_input.text.trim().to_owned();
+        sim(self).path = path.clone();
+        if let Some(file) = path_file() {
+            let _ = std::fs::write(file, &path);
+        }
+        self.simulator_check_ngspice();
     }
 
     pub fn close_simulator(&mut self) {
@@ -160,7 +212,8 @@ impl State {
     }
 
     pub fn simulator_run(&mut self) {
-        let Some(simulator) = self.simulator.as_ref() else { return };
+        self.simulator_check_ngspice();
+        let Some(simulator) = self.simulator.as_ref().filter(|simulator| simulator.missing.is_none()) else { return };
         let (command, chosen) = (simulator.command.text.clone(), simulator.chosen.clone());
         let mut reply = self.simulator_query(&command, &chosen);
         if let Some(Ok(first)) = reply.as_ref()
@@ -191,7 +244,7 @@ impl State {
 
     fn simulator_query(&self, command: &str, signals: &[String]) -> Option<Result<Value, String>> {
         let engine = self.engine.as_ref()?;
-        Some(engine.query("sim.run", &json!({ "command": command, "signals": signals })).map_err(|error| error.to_string()))
+        Some(engine.query("sim.run", &json!({ "command": command, "signals": signals, "ngspice": self.simulator.as_ref().map(|simulator| simulator.path.as_str()).unwrap_or_default() })).map_err(|error| error.to_string()))
     }
 
     pub fn simulator_toggle(&mut self, signal: &str) {
@@ -208,6 +261,40 @@ impl State {
                 self.simulator_run();
             }
         }
+    }
+
+    pub fn simulator_expand(&mut self, on: bool) {
+        sim(self).expanded = on;
+    }
+
+    pub fn simulator_flip(&mut self, panel: Panel) {
+        let simulator = sim(self);
+        match panel {
+            Panel::Side => simulator.side = !simulator.side,
+            Panel::Console => simulator.console = !simulator.console,
+            Panel::Legend => simulator.look.legend = !simulator.look.legend,
+            Panel::Dotted => simulator.look.dotted = !simulator.look.dotted,
+            Panel::Dark => simulator.look.dark = !simulator.look.dark,
+        }
+    }
+
+    pub fn simulator_probe(&mut self, signal: &str) {
+        if sim(self).run.is_none() {
+            self.simulator_run();
+        }
+        let simulator = sim(self);
+        let Some(run) = simulator.run.as_ref() else { return };
+        let offered: Vec<String> = run.signals.iter().filter(|name| name.as_str() == signal || name.strip_prefix(signal).is_some_and(|rest| rest.starts_with(" ("))).cloned().collect();
+        if offered.is_empty() {
+            self.toast(TITLE, &format!("{signal} is not a signal of this analysis."), false);
+            return;
+        }
+        let added: Vec<String> = offered.into_iter().filter(|name| !simulator.chosen.contains(name)).collect();
+        if added.is_empty() {
+            return;
+        }
+        simulator.chosen.extend(added);
+        self.simulator_run();
     }
 
     pub fn simulator_bottom(&mut self, bottom: Bottom) {
@@ -238,6 +325,15 @@ mod tests {
         assert!((gain.y[0] + 20.0).abs() < 1e-9 && gain.y[1].is_nan());
         assert!((phase.y[0] - 180.0).abs() < 1e-9);
         assert_eq!((run.titles.x.as_str(), run.titles.y[0].as_str()), ("Frequency (Hz)", "Gain (dB)"));
+    }
+
+    #[test]
+    fn a_dotted_line_alternates_three_units_drawn_and_four_units_gap() {
+        let pieces = plot::dashed(&[[0.0, 0.0], [20.0, 0.0]]);
+        let starts: Vec<f32> = pieces.iter().map(|piece| piece[0][0]).collect();
+        assert_eq!(starts, vec![0.0, 7.0, 14.0]);
+        assert!((pieces[0].last().unwrap()[0] - 3.0).abs() < 1e-4);
+        assert!((pieces[2].last().unwrap()[0] - 17.0).abs() < 1e-4);
     }
 
     #[test]

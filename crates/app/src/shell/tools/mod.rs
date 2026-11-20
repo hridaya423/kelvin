@@ -15,6 +15,7 @@ mod edit;
 mod filter;
 mod grid;
 mod measure;
+mod probe;
 mod route;
 mod select;
 mod sheet;
@@ -79,6 +80,7 @@ pub enum Active {
     Move(edit::Move),
     Route(route::Route),
     Draw(draw::Draw),
+    Probe,
 }
 
 #[derive(Default)]
@@ -133,6 +135,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
         Some(Active::Draw(_)) => draw::primary(s, d, tx),
+        Some(Active::Probe) => probe::primary(s, d),
         None => select::primary(s, d, tx),
     }
 }
@@ -146,7 +149,7 @@ pub fn secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
         select::secondary(s, [e.x, e.y]);
         let at = e.window();
         super::palette::menu::open(s, [at.x, at.y]);
-    } else if routing_tool(s) {
+    } else if routing_tool(s) || drawing_tool(s) {
         let at = e.window();
         super::palette::menu::open(s, [at.x, at.y]);
     }
@@ -161,6 +164,7 @@ pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Move(_)) => edit::moved(s, point, tx.mods()),
         Some(Active::Route(_)) => route::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
+        Some(Active::Probe) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -217,6 +221,18 @@ pub fn start_measure(s: &mut State) {
         s.tools.select.cancel();
         s.tools.active = Some(Active::Measure(measure::Measure::default()));
     }
+}
+
+pub fn probing(s: &State) -> bool {
+    matches!(s.tools.active, Some(Active::Probe))
+}
+
+pub fn start_probe(s: &mut State) {
+    probe::start(s);
+}
+
+pub fn probe_click(s: &mut State, point: [f32; 2]) {
+    probe::click(s, point);
 }
 
 pub fn start_move(s: &mut State) {
@@ -350,6 +366,7 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "bezier" => draw::Kind::Bezier,
         "aligned" => draw::Kind::DimAligned,
         "via" => draw::Kind::Via,
+        "point" => draw::Kind::Point,
         "textbox" => draw::Kind::TextBox,
         "orthogonal" => draw::Kind::DimOrthogonal,
         "center" => draw::Kind::DimCenter,
@@ -367,12 +384,27 @@ pub fn drawing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Draw(_)))
 }
 
+pub fn selected_zone(s: &State) -> Option<kelvin_engine::kiid::Kiid> {
+    draw::selected_zone(s)
+}
+
+pub fn draw_tool(s: &State) -> Option<&draw::Draw> {
+    match &s.tools.active {
+        Some(Active::Draw(d)) => Some(d),
+        _ => None,
+    }
+}
+
 pub fn routing(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Route(r)) if r.routing())
 }
 
 pub fn routing_now(s: &State) -> bool {
     route::routing_now(s)
+}
+
+pub fn route_has_other_end(s: &State) -> bool {
+    routing_now(s) && s.net.zip(s.pcb.as_ref()).is_some_and(|(net, pcb)| pcb.has_unconnected(net))
 }
 
 pub fn route_corner_mode(s: &State) -> Option<String> {
@@ -441,6 +473,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Move(m)) => edit::overlay(s, m),
         Some(Active::Route(r)) => route::overlay(s, r),
         Some(Active::Draw(d)) => draw::overlay(s, d),
+        Some(Active::Probe) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -491,6 +524,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,
         Some(Active::Route(_)) => Action::RouteSingleTrack,
         Some(Active::Draw(_)) => return None,
+        Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
     };
     let name = s.keymap.binding(action).name.clone();

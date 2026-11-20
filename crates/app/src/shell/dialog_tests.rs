@@ -1348,3 +1348,32 @@ fn the_cleanup_graphics_dialog_previews_the_changes_and_update_applies_them_in_o
     form::apply(&mut s);
     assert_eq!(drawings(&s), before - 1, "Update removes the duplicate");
 }
+
+#[test]
+fn the_cleanup_tracks_dialog_starts_with_every_action_on_previews_the_changes_and_update_applies_them_in_one_step() {
+    let Some(mut s) = board() else { return };
+    let track = json!({ "layer": "F.Cu", "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "width": 250_000 });
+    for _ in 0..2 {
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_track".into(), args: track.clone() });
+    }
+    let tracks = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().map_or(0, |(_, board)| board.tracks.len());
+    let before = tracks(&s);
+    s.run(Action::CleanupTracks);
+    let values = args(&s);
+    for name in ["remove_shorting", "redundant_vias", "dangling_vias", "merge_collinear", "dangling_tracks", "tracks_in_pads"] {
+        assert_eq!(values[name].as_bool(), Some(true), "{name} starts on");
+    }
+    assert_eq!(values["selected_only"].as_bool(), Some(false));
+    (crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS.buttons[0].press)(&mut s);
+    let messages = s.palette.form.as_ref().unwrap().messages.clone();
+    assert!(messages.iter().any(|(_, message)| message == "Remove duplicate track"), "{messages:?}");
+    assert!(messages.iter().any(|(_, message)| message == "Remove track not connected at both ends"), "{messages:?}");
+    assert_eq!(tracks(&s), before, "the preview changes nothing");
+    toggle(&mut s, "selected_only", true);
+    assert_eq!(args(&s)["selection"], json!([]), "without a selection the filter keeps every item out");
+    toggle(&mut s, "selected_only", false);
+    form::apply(&mut s);
+    assert_eq!(tracks(&s), before - 2, "the duplicate and the dangling track are gone");
+    s.run(Action::Undo);
+    assert_eq!(tracks(&s), before, "one undo step");
+}

@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp, with the document checks of common/api/api_handler_editor.cpp.
 
 mod commit;
+mod flip;
+mod geometry;
 mod info;
 mod items;
 mod stackup;
@@ -36,14 +38,7 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.board.commands.GetEmbeddedFiles",
     "kiapi.board.commands.AddEmbeddedFiles",
     "kiapi.board.commands.SetEmbeddedFiles",
-    "kiapi.common.commands.GetBoundingBox",
-    "kiapi.board.commands.GetPadShapeAsPolygon",
-    "kiapi.board.commands.CheckPadstackPresenceOnLayers",
-    "kiapi.common.commands.SetTitleBlockInfo",
-    "kiapi.board.commands.SetBoardOrigin",
     "kiapi.board.commands.InteractiveMoveItems",
-    "kiapi.board.commands.FlipItems",
-    "kiapi.board.commands.GetConnectedItems",
     "kiapi.board.commands.GetNetClassForNets",
     "kiapi.board.commands.RefillZones",
     "kiapi.common.commands.SaveDocumentToString",
@@ -62,7 +57,6 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.CopyVariant",
     "kiapi.common.commands.SetVariantDescription",
     "kiapi.common.commands.SetCurrentVariant",
-    "kiapi.common.commands.HitTest",
 ];
 
 pub struct PcbHandler {
@@ -90,12 +84,22 @@ impl PcbHandler {
             "kiapi.common.commands.GetItems" => run(request, |_, request| self.handle_get_items(engine, &request)),
             "kiapi.common.commands.GetItemsById" => run(request, |_, request| self.handle_get_items_by_id(engine, &request)),
             "kiapi.common.commands.GetTitleBlockInfo" => run(request, |_, request| self.handle_get_title_block_info(engine, &request)),
+            "kiapi.common.commands.HitTest" => run(request, |_, request| self.handle_hit_test(engine, &request)),
+            "kiapi.common.commands.GetBoundingBox" => run(request, |_, request| self.handle_get_bounding_box(engine, &request)),
+            "kiapi.board.commands.GetPadShapeAsPolygon" => run(request, |_, request| self.handle_get_pad_shape_as_polygon(engine, &request)),
+            "kiapi.board.commands.CheckPadstackPresenceOnLayers" => run(request, |_, request| self.handle_check_padstack_presence(engine, &request)),
             "kiapi.board.commands.GetBoardStackup" => run(request, |_, request: bc::GetBoardStackup| self.handle_get_stackup(engine, &request)),
             "kiapi.board.commands.GetGraphicsDefaults" => run(request, |_, request: bc::GetGraphicsDefaults| self.handle_get_graphics_defaults(engine, &request)),
             "kiapi.common.commands.ExpandTextVariables" => run(request, |_, request| self.handle_expand_text_variables(engine, &request)),
+            "kiapi.common.commands.SetTitleBlockInfo" => run(request, |_, request| self.handle_set_title_block_info(engine, &request)),
+            "kiapi.board.commands.SetBoardOrigin" => run(request, |_, request: bc::SetBoardOrigin| self.handle_set_board_origin(engine, &request)),
             "kiapi.common.commands.SaveDocument" => run(request, |_, request| self.handle_save_document(engine, &request)),
             "kiapi.common.commands.GetVariants" => run(request, |_, request| self.handle_get_variants(engine, &request)),
             "kiapi.common.commands.GetCurrentVariant" => run(request, |_, request| self.handle_get_current_variant(engine, &request)),
+            "kiapi.board.commands.FlipItems" => run(request, |client, request| self.handle_flip_items(engine, client, &request)),
+            "kiapi.board.commands.GetConnectedItems" => {
+                run(request, |_, request: bc::GetConnectedItems| self.handle_get_connected_items(engine, &request))
+            }
             "kiapi.board.commands.GetNets" => run(request, |_, request: bc::GetNets| self.handle_get_nets(engine, &request)),
             "kiapi.board.commands.GetItemsByNet" => run(request, |_, request: bc::GetItemsByNet| self.handle_get_items_by_net(engine, &request)),
             "kiapi.board.commands.GetItemsByNetClass" => {

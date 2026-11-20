@@ -63,6 +63,13 @@ fn compare_utf16(a: &str, b: &str) -> bool {
     a.encode_utf16().lt(b.encode_utf16())
 }
 
+pub struct Pdf3dView {
+    pub name: &'static str,
+    pub camera_matrix: [f32; 12],
+    pub camera_center: f32,
+    pub fov: f32,
+}
+
 impl PdfPlotter {
     fn out(&mut self, text: &str) {
         self.output.extend_from_slice(text.as_bytes());
@@ -138,14 +145,16 @@ impl PdfPlotter {
         let factor = 10.0 / self.base.iu_per_device_unit;
         self.base.paper_size = V2::new((clamp_to_i32(mils.x) as f64 * factor) as i32, (clamp_to_i32(mils.y) as f64 * factor) as i32);
         self.base.current_pen_width = 0;
-        self.page_stream_handle = self.start_pdf_stream(-1);
-        let line = format!(
-            "{} 0 0 {} 0 0 cm 1 J 1 j 0 0 0 rg 0 0 0 RG {} w\n",
-            encode_double(0.0072 * self.plot_scale_adj_x),
-            encode_double(0.0072 * self.plot_scale_adj_y),
-            encode_double(self.base.user_to_device_size(self.base.render_settings.default_pen_width as f64))
-        );
-        self.base.write(&line);
+        if !self.export_3d_mode {
+            self.page_stream_handle = self.start_pdf_stream(-1);
+            let line = format!(
+                "{} 0 0 {} 0 0 cm 1 J 1 j 0 0 0 rg 0 0 0 RG {} w\n",
+                encode_double(0.0072 * self.plot_scale_adj_x),
+                encode_double(0.0072 * self.plot_scale_adj_y),
+                encode_double(self.base.user_to_device_size(self.base.render_settings.default_pen_width as f64))
+            );
+            self.base.write(&line);
+        }
     }
 
     fn ps_paper_size(&self) -> V2D {
@@ -192,6 +201,13 @@ impl PdfPlotter {
             annot_handles.push(handle);
             self.hyperlink_menu_handles.insert(handle, (user_box, urls));
         }
+        let annot_3d_handle = if self.export_3d_mode {
+            let handle = self.alloc_pdf_object();
+            annot_handles.push(handle);
+            handle
+        } else {
+            -1
+        };
         let mut annot_array_handle = -1;
         if !annot_handles.is_empty() {
             annot_array_handle = self.start_pdf_object(-1);
@@ -219,6 +235,18 @@ impl PdfPlotter {
         s.push_str(">>\n");
         self.out(&s);
         self.close_pdf_object();
+        if self.export_3d_mode {
+            self.start_pdf_object(annot_3d_handle);
+            let line = format!(
+                "<<\n/Type /Annot\n/Subtype /3D\n/Rect [0 0 {} {}]\n/NM (3D Annotation)\n/3DD {} 0 R\n/3DV 0\n/3DA<</A/PO/D/PC/TB true/NP true>>\n/3DI true\n/P {} 0 R\n>>\n",
+                encode_double(paper.x),
+                encode_double(paper.y),
+                self.model_3d_handle,
+                page_handle
+            );
+            self.out(&line);
+            self.close_pdf_object();
+        }
         self.page_stream_handle = -1;
         let mut action_handle = self.emit_go_to_page(page_handle);
         let mut parent_node = 0;
@@ -641,9 +669,57 @@ impl PdfPlotter {
         self.emit_links();
     }
 
+    pub fn plot_3d_model(&mut self, model: &[u8], views: &[Pdf3dView]) {
+        let mut fov_handles: Vec<(f32, i32)> = Vec::new();
+        let mut view_handles = Vec::new();
+        for view in views {
+            let fov_handle = match fov_handles.iter().find(|(fov, _)| *fov == view.fov) {
+                Some((_, handle)) => *handle,
+                None => {
+                    let handle = self.alloc_pdf_object();
+                    fov_handles.push((view.fov, handle));
+                    self.start_pdf_object(handle);
+                    let line = format!("<<\n/FOV {}\n/PS /Min\n/Subtype /P\n>>\n", encode_double(f64::from(view.fov)));
+                    self.out(&line);
+                    self.close_pdf_object();
+                    handle
+                }
+            };
+            let view_handle = self.alloc_pdf_object();
+            self.start_pdf_object(view_handle);
+            let matrix: Vec<String> = view.camera_matrix.iter().map(|value| format!("{:.6}", f64::from(*value))).collect();
+            let line = format!(
+                "<<\n/Type /3DView\n/XN ({})\n/IN ({})\n/MS /M\n/C2W [{}]\n/CO {:.6}\n/NR false\n/BG<<\n/Type /3DBG\n/Subtype /SC\n/CS /DeviceRGB\n/C [1.000000 1.000000 1.000000]>>\n/P {} 0 R\n/LS<<\n/Type /3DLightingScheme\n/Subtype /CAD>>\n>>\n",
+                view.name,
+                view.name,
+                matrix.join(" "),
+                f64::from(view.camera_center),
+                fov_handle
+            );
+            self.out(&line);
+            self.close_pdf_object();
+            view_handles.push(view_handle);
+        }
+        self.model_3d_handle = self.start_pdf_object(-1);
+        let length_handle = self.alloc_pdf_object();
+        let references: String = view_handles.iter().map(|handle| format!("{handle} 0 R ")).collect();
+        let line = format!("<<\n/Type /3D\n/Subtype /U3D\n/DV 0\n/VA [{references}]\n/Length {length_handle} 0 R\n/Filter /FlateDecode\n>>\nstream\n");
+        self.out(&line);
+        let compressed = miniz_oxide::deflate::compress_to_vec_zlib(model, 9);
+        self.output.extend_from_slice(&compressed);
+        self.out("\nendstream\n");
+        self.close_pdf_object();
+        self.start_pdf_object(length_handle);
+        let line = format!("{}\n", compressed.len());
+        self.out(&line);
+        self.close_pdf_object();
+    }
+
     pub(super) fn end_plot_document(&mut self) -> bool {
         self.close_page();
-        self.end_plot_emit_resources();
+        if !self.export_3d_mode {
+            self.end_plot_emit_resources();
+        }
         self.start_pdf_object(self.page_tree_handle);
         let mut s = String::from("<<\n/Type /Pages\n/Kids [\n");
         for handle in &self.page_handles {
@@ -667,7 +743,7 @@ impl PdfPlotter {
         );
         self.out(&s);
         self.close_pdf_object();
-        let outline_handle = self.emit_outline();
+        let outline_handle = if self.export_3d_mode { -1 } else { self.emit_outline() };
         let catalog_handle = self.start_pdf_object(-1);
         let s = if outline_handle > 0 {
             format!(

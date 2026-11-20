@@ -130,16 +130,41 @@ impl<'a> DrcRun<'a> {
         ViolatingRule { name: rule.name.clone(), severity: rule.severity, implicit: rule.is_implicit() }
     }
 
+    fn units_from_type(&self, data_type: EdaDataType) -> EdaUnits {
+        match data_type {
+            EdaDataType::Time => EdaUnits::Ps,
+            _ => self.options.units,
+        }
+    }
+
     pub fn message_text(&self, value: f64) -> String {
-        message_text_from_value(&PCB_IU_SCALE, self.options.units, value, true, EdaDataType::Distance)
+        self.message_text_of(value, EdaDataType::Distance)
+    }
+
+    pub fn message_text_of(&self, value: f64, data_type: EdaDataType) -> String {
+        message_text_from_value(&PCB_IU_SCALE, self.units_from_type(data_type), value, true, data_type)
     }
 
     pub fn string_from_value(&self, value: f64, add_unit_label: bool) -> String {
-        string_from_value(&PCB_IU_SCALE, self.options.units, value, add_unit_label, EdaDataType::Distance)
+        self.string_from_value_of(value, add_unit_label, EdaDataType::Distance)
+    }
+
+    pub fn string_from_value_of(&self, value: f64, add_unit_label: bool, data_type: EdaDataType) -> String {
+        string_from_value(&PCB_IU_SCALE, self.units_from_type(data_type), value, add_unit_label, data_type)
     }
 
     pub fn format_msg(&self, format: &str, source: &str, constraint: f64, actual: f64) -> String {
-        self.format_msg_with(format, source, constraint, actual, None)
+        self.format_msg_typed(format, source, constraint, actual, EdaDataType::Distance)
+    }
+
+    pub fn format_msg_typed(&self, format: &str, source: &str, constraint: f64, actual: f64, data_type: EdaDataType) -> String {
+        let mut constraint_text = self.message_text_of(constraint, data_type);
+        let mut actual_text = self.message_text_of(actual, data_type);
+        if constraint_text == actual_text {
+            constraint_text = self.string_from_value_of(constraint, true, data_type);
+            actual_text = self.string_from_value_of(actual, true, data_type);
+        }
+        format_s(format, &[source, &constraint_text, &actual_text])
     }
 
     pub fn format_msg_with(&self, format: &str, source: &str, constraint: f64, actual: f64, additional: Option<&str>) -> String {

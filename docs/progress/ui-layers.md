@@ -11,7 +11,7 @@ Brief: `docs/briefs/ui.md`, sections "Rules for these streams" and `ui-layers`.
 | Slice | Content | State |
 | --- | --- | --- |
 | 1 | Objects tab, layer display options (inactive layers, flip board view), high contrast keys, `.kicad_prl` round trip, layer colour edit | done (1b: lane `shell`, 2026-11-18) |
-| 2 | Nets and net classes tab, layer presets and viewports in `.kicad_pro`, the layer context menu | not started |
+| 2 | Nets tab (net list, filter, ratsnest toggle per net, Show All, Hide Others; done 2026-11-20 10:50). Net classes list with a ratsnest toggle per class (also kept in the file). Open: net colours and the Net Display Options (the renderer has no net colours), layer presets and viewports in `.kicad_pro`. The layer context menu is done (see below) | partial |
 | 3 | Net inspector panel | not started |
 
 ## Slice 1: what is built
@@ -146,6 +146,20 @@ Display Options with "New Theme..."), `theme-new.png` (the User palette after Ne
 beside the F.Cu row, a defined colour chosen), `theme-middle.png` (middle click on the Ratsnest swatch in the Objects
 tab), `theme-edit.png` (F.Cu orange on the board and in the panel after OK).
 
+## Nets tab (2026-11-20, 10:50, task note before the code)
+
+- Who: the designer who checks one net on a dense board and wants the ratsnest of the other nets out of the way. How often: many times on a routing session. Shortest path: open the Nets tab, press a net name (the view jumps to it and highlights it), press Hide Others.
+- States: no nets (sentence), no match (sentence), nets hidden (eye off, name muted), net highlighted (washed row).
+- Done: `layers_panel/nets.rs` (virtual list, filter field, eye per net, Show All, Hide Others), `Appearance.hidden_nets` read from and written to `.kicad_prl` (`board.hidden_nets`), `Pcb::hide_nets` redraws the ratsnest without the hidden nets (the ratsnest shapes keep their handles now). Scenes `nets`, `nets-filtered`; judged `D:/kelvin/snaps/nets/n-nets.png`, `n-nets-filtered.png`. Test `the_nets_tab_lists_the_nets_hides_the_ratsnest_of_one_and_keeps_it_in_the_project_file`.
+- Not done, on purpose: the net swatches and the Net colors radios (All, Ratsnest, None) are left out because the renderer has no net colours (`docs/progress/pcb-scene.md`): a radio that nothing reads would be a dead control. The right-click menus of a net and a net class (Set Net Color, Select Tracks and Vias) are open. The class list shows the classes of the nets (`Default`, `POWER` on the demo board) with their counts; Show All also clears the hidden classes. The demo board has no unconnected ratsnest line, so the picture does not show the ratsnest change: the redraw is not covered by a test.
+
 ## Remains
 
 - Slices 2 and 3.
+
+## Layer context menu (2026-11-20)
+
+- A right press in the Layers tab opens the menu of `rebuildLayerContextMenu`: Show/Hide All Copper Layers, Hide All Layers But Active, Show/Hide All Non Copper Layers, Show/Hide All Layers, Show Only Front Assembly, Front, Inner (only on a board with inner copper), Back and Back Assembly Layers. The presets are `Lset` masks; the edge layer stays on in each "only" preset, as in KiCad.
+- A pick sets the visibility of the layers through `layers_panel/layer_menu.rs::pick`; when the active layer would be hidden, the active layer moves to a visible one.
+- Test: `the_layer_menu_shows_and_hides_the_layers_of_its_presets_as_kicad_does` (by layer id, because the user can rename layers). Judged: `D:/kelvin/snaps/layermenu/lm-layer-menu.png` (scene `layer-menu`; the scene puts the menu at a fixed point, a real press opens it at the pointer).
+- Open: the named layer presets of the preset list (Ctrl+Tab) and the viewports.

@@ -6,7 +6,9 @@ use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::util::ki_round;
+use crate::libeval::units::EdaDataType;
 use crate::libeval::drc_rule::{ConstraintOption, DrcConstraintType, Severity};
+use crate::project::project_file::NetClass as ProjectNetClass;
 use crate::properties::ItemRef;
 use crate::router::pns_kicad_iface::length_calculation_item;
 use crate::router::pns_topology_dp::TuningBoardItems;
@@ -32,6 +34,17 @@ struct Connection {
     items: Vec<ItemId>,
     via_count: i32,
     total: f64,
+    total_delay: f64,
+}
+
+impl Connection {
+    fn measure(&self, constraint: &Constraint) -> f64 {
+        if is_time_domain(constraint) {
+            self.total_delay
+        } else {
+            self.total
+        }
+    }
 }
 
 fn file_order(item: &ItemId) -> (u8, u32, u32) {
@@ -121,6 +134,14 @@ fn is_time_domain(constraint: &Constraint) -> bool {
     constraint.options >> ConstraintOption::TimeDomain as u8 & 1 == 1
 }
 
+fn data_type(constraint: &Constraint) -> EdaDataType {
+    if is_time_domain(constraint) {
+        EdaDataType::Time
+    } else {
+        EdaDataType::Distance
+    }
+}
+
 fn report(run: &mut DrcRun, code: DrcCode, constraint: &Constraint, ent: &Connection, items: &[ItemId], detail: Result<String, String>) {
     let first = ent.items[0];
     let mut violation = run.item(code, items, item_position(run.board, first), first.layer(run.board.board));
@@ -136,10 +157,11 @@ fn check_lengths(run: &mut DrcRun, constraint: &Constraint, connections: &[Conne
     let value = constraint.value;
     let name = constraint.name(run.engine);
     for ent in connections {
-        let detail = if value.has_min() && ent.total < value.min() as f64 {
-            run.format_msg("(%s min length %s; actual %s)", &name, value.min() as f64, ent.total)
-        } else if value.has_max() && ent.total > value.max() as f64 {
-            run.format_msg("(%s max length %s; actual %s)", &name, value.max() as f64, ent.total)
+        let actual = ent.measure(constraint);
+        let detail = if value.has_min() && actual < value.min() as f64 {
+            run.format_msg_typed("(%s min length %s; actual %s)", &name, value.min() as f64, actual, data_type(constraint))
+        } else if value.has_max() && actual > value.max() as f64 {
+            run.format_msg_typed("(%s max length %s; actual %s)", &name, value.max() as f64, actual, data_type(constraint))
         } else {
             continue;
         };
@@ -152,8 +174,8 @@ fn check_skews_impl(run: &mut DrcRun, constraint: &Constraint, connections: &[Co
     let mut reference: Option<usize> = None;
     let mut max_length = 0.0;
     for (index, ent) in connections.iter().enumerate() {
-        if reference.is_none() || ent.total > max_length {
-            max_length = ent.total;
+        if reference.is_none() || ent.measure(constraint) > max_length {
+            max_length = ent.measure(constraint);
             reference = Some(index);
         }
     }
@@ -161,7 +183,8 @@ fn check_skews_impl(run: &mut DrcRun, constraint: &Constraint, connections: &[Co
     let max_netname = connections[reference].netname.clone();
     let name = constraint.name(run.engine);
     for (index, ent) in connections.iter().enumerate() {
-        let skew = ki_round(ent.total - max_length);
+        let actual = ent.measure(constraint);
+        let skew = ki_round(actual - max_length);
         let (kind, limit) = if value.has_max() && skew.abs() > value.max() {
             ("max", value.max())
         } else if value.has_min() && index != reference && skew.abs() < value.min() {
@@ -171,10 +194,10 @@ fn check_skews_impl(run: &mut DrcRun, constraint: &Constraint, connections: &[Co
         };
         let detail = format!(
             "({name} {kind} skew {}; actual {}; target net length {} (from {max_netname}); actual {})",
-            run.message_text(limit as f64),
-            run.message_text(skew as f64),
-            run.message_text(max_length),
-            run.message_text(ent.total)
+            run.message_text_of(limit as f64, data_type(constraint)),
+            run.message_text_of(skew as f64, data_type(constraint)),
+            run.message_text_of(max_length, data_type(constraint)),
+            run.message_text_of(actual, data_type(constraint))
         );
         let last = *ent.items.last().expect("a connection has items");
         report(run, DrcCode::SkewOutOfRange, constraint, ent, &[last], Ok(detail));
@@ -261,10 +284,16 @@ pub fn run(run: &mut DrcRun) -> bool {
         }
         for (netcode, mut net_items) in net_map {
             net_items.sort_by_key(file_order);
+            let effective = run.board.effective_net_class(net_items[0]);
+            let net_class = ProjectNetClass {
+                name: effective.name(),
+                tuning_profile: effective.has_tuning_profile().then(|| effective.tuning_profile.clone()),
+                ..ProjectNetClass::default()
+            };
             let mut length_items: Vec<_> = net_items
                 .iter()
                 .filter_map(|&item| cn_item(item))
-                .map(|item| length_calculation_item(pcb, &tuning_items, run.board.connectivity, item, None))
+                .map(|item| length_calculation_item(pcb, &tuning_items, run.board.connectivity, item, Some(&net_class)))
                 .filter(|item| item.type_() != ItemType::Unknown)
                 .collect();
             let details = calc.calculate_length_details(
@@ -276,7 +305,8 @@ pub fn run(run: &mut DrcRun) -> bool {
                 LengthDelayDomainOpt::WithDelayDetail,
             );
             let total = details.track_length as f64 + details.via_length as f64 + details.pad_to_die_length as f64;
-            let ent = Connection { netcode, netname: pcb.net_name(netcode).to_string(), items: net_items, via_count: details.num_vias, total };
+            let total_delay = details.track_delay as f64 + details.via_delay as f64 + details.pad_to_die_delay as f64;
+            let ent = Connection { netcode, netname: pcb.net_name(netcode).to_string(), items: net_items, via_count: details.num_vias, total, total_delay };
             matches.entry(rule).or_default().push(ent);
         }
     }
@@ -289,7 +319,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         ];
         for (ty, check) in checks {
             if let Some(constraint) = find_constraint(run, rule, ty) {
-                if constraint.severity(run.engine) != Severity::Ignore && !is_time_domain(&constraint) {
+                if constraint.severity(run.engine) != Severity::Ignore {
                     check(run, &constraint, &connections);
                 }
             }

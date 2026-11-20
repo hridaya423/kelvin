@@ -1,0 +1,100 @@
+// Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobExportStep for the OpenCASCADE formats) and pcbnew/exporters/step/exporter_step.cpp (Export).
+
+pub mod brep;
+pub mod collect;
+pub mod colors;
+pub mod component;
+pub mod mesh;
+pub mod mesh_formats;
+pub mod prism;
+pub mod pdf3d;
+pub mod model;
+pub mod step_writer;
+pub mod u3d;
+pub mod u3d_stream;
+pub mod zplace;
+
+use std::fs;
+
+use crate::jobs::{Export3dFormat, ExportPcb3d};
+use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::model3d::cache::ModelCache;
+use crate::project::Project;
+
+use super::jobs::{ensure_path_exists, full_output_path, get_board, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
+use super::vrml::loaded_board;
+use super::{Reporter, Severity};
+
+fn default_extension(format: Export3dFormat) -> &'static str {
+    match format {
+        Export3dFormat::Step => "step",
+        Export3dFormat::Stpz => "stpz",
+        Export3dFormat::Brep => "brep",
+        Export3dFormat::Xao => "xao",
+        Export3dFormat::Glb => "glb",
+        Export3dFormat::Ply => "ply",
+        Export3dFormat::Stl => "stl",
+        Export3dFormat::U3d => "u3d",
+        _ => "pdf",
+    }
+}
+
+pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
+    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let mut base = job.base.clone();
+    if base.output_path.is_empty() {
+        base.working_output_path = format!("{}.{}", board_file.name(), default_extension(job.format));
+    }
+    let out_path = full_output_path(&base);
+    if !ensure_path_exists(&out_path, true) {
+        reporter.report("Failed to create output directory\n", Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
+    let (board, connectivity): (_, ConnectivityData) = loaded_board(&board, project.as_ref().map(|project| &project.file));
+    let mesh_format = matches!(job.format, Export3dFormat::Glb | Export3dFormat::Ply | Export3dFormat::Stl | Export3dFormat::U3d | Export3dFormat::Pdf);
+    let board_directory = board_file.path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+    let mut cache = ModelCache::new(project.as_ref(), &board_directory);
+    let built = match collect::build_board_3d_shapes(&board, &connectivity, job, &board_file.name(), &mut cache, mesh_format) {
+        Ok(built) => built,
+        Err(error) => {
+            reporter.report(format!("{}\n", error.message), Severity::Error);
+            return ERR_UNKNOWN;
+        }
+    };
+    for warning in &built.warnings {
+        reporter.report(warning.clone(), Severity::Warning);
+    }
+    let origin = collect::origin_for(&board, job);
+    let file_name = out_path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = out_path.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let bytes = match write_format(job.format, &built.bodies, &built.pad_points, origin, &mesh_formats::OutputName { file_name: &file_name, stem: &stem }) {
+        Ok(bytes) => bytes,
+        Err(message) => {
+            reporter.report(format!("{message}\n"), Severity::Error);
+            return ERR_UNKNOWN;
+        }
+    };
+    if fs::write(&out_path, bytes).is_err() {
+        reporter.report(format!("Could not write {}\n", out_path.to_string_lossy()), Severity::Error);
+        return ERR_UNKNOWN;
+    }
+    OK
+}
+
+const GENERATOR: &str = "KiCad 10.0.8-kelvin";
+
+fn write_format(format: Export3dFormat, bodies: &[model::Body], pad_points: &[model::PadPoint], origin: crate::geom::V2, name: &mesh_formats::OutputName<'_>) -> Result<Vec<u8>, String> {
+    match format {
+        Export3dFormat::Stl => Ok(mesh_formats::write_stl(bodies, origin)),
+        Export3dFormat::Ply => Ok(mesh_formats::write_ply(bodies, origin, name, GENERATOR)),
+        Export3dFormat::Glb => Ok(mesh_formats::write_glb(bodies, origin, name, GENERATOR)),
+        Export3dFormat::Step => Ok(step_writer::write_step(bodies, origin, &step_writer::StepNames { file_name: name.file_name, product_name: name.stem }, GENERATOR)),
+        Export3dFormat::Brep => Ok(brep::write_brep(bodies, origin)),
+        Export3dFormat::Xao => Ok(brep::write_xao(bodies, pad_points, origin, name.stem)),
+        Export3dFormat::U3d => Ok(u3d::write_u3d(bodies, origin).bytes),
+        Export3dFormat::Pdf => Ok(pdf3d::write_pdf(bodies, origin, name.file_name)),
+        Export3dFormat::Stpz => Ok(step_writer::gzip(&step_writer::write_step(bodies, origin, &step_writer::StepNames { file_name: name.file_name, product_name: name.stem }, GENERATOR))),
+        _ => Err(format!("{} is not ported to Kelvin's 3D export", default_extension(format))),
+    }
+}

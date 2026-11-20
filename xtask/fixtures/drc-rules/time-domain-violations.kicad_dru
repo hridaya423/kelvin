@@ -1,0 +1,22 @@
+# board: xtask/fixtures/drc-rules/boards/time-domain.kicad_pcb
+(version 1)
+
+(rule CLASS1
+   (condition "A.hasNetclass('CLASS1')")
+   (constraint length (min 100ps) (opt 29.84ps) (max 200ps))
+)
+
+(rule CLASS2
+   (condition "A.hasNetclass('CLASS2')")
+   (constraint length (min 10ps) (max 20ps))
+)
+
+(rule CLASS3
+   (condition "A.hasNetclass('CLASS3')")
+   (constraint length (max 59.69ps))
+)
+
+(rule CLASS7
+   (condition "A.hasNetclass('CLASS7')")
+   (constraint skew (min 1000ps) (max 3ps))
+)

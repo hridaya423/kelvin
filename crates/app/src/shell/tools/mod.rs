@@ -370,6 +370,10 @@ pub fn selection_tool(s: &mut State) {
     s.tools.active = None;
 }
 
+pub fn tune_scene(s: &mut State, state: &str) {
+    meander::scene(s, state);
+}
+
 pub fn route_scene(s: &mut State, kind: &str) {
     route::scene(s, kind);
 }

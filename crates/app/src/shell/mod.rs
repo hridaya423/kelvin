@@ -1709,6 +1709,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-zone", |s| tools::draw_scene(s, "zone", "started")),
     ("draw-zone-commit", |s| tools::draw_scene(s, "zone", "commit")),
     ("draw-rule-area", |s| tools::draw_scene(s, "rule-area", "started")),
+    ("tune-hover", |s| tools::tune_scene(s, "hover")),
+    ("tune-preview", |s| tools::tune_scene(s, "preview")),
+    ("tune-commit", |s| tools::tune_scene(s, "commit")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),
     ("draw-rule-area-settings", |s| tools::draw_scene(s, "rule-area", "settings")),
     ("technical", |s| {

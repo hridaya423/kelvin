@@ -72,7 +72,7 @@ pub struct Meander {
     masked: Option<Stroke>,
 }
 
-fn state(s: &mut State) -> Option<&mut Meander> {
+fn state_of(s: &mut State) -> Option<&mut Meander> {
     match &mut s.tools.active {
         Some(Active::Meander(m)) => Some(m),
         _ => None,
@@ -97,7 +97,7 @@ pub fn start(s: &mut State, mode: Mode) {
         s.tools.select.cancel();
         s.tools.active = Some(Active::Meander(Meander::default()));
     }
-    if let Some(m) = state(s) {
+    if let Some(m) = state_of(s) {
         m.mode = mode;
         m.picked = None;
         m.preview = None;
@@ -109,7 +109,7 @@ pub fn start(s: &mut State, mode: Mode) {
 }
 
 pub fn cancel(s: &mut State) {
-    match state(s) {
+    match state_of(s) {
         Some(m) if m.picked.is_some() => {
             m.picked = None;
             m.preview = None;
@@ -163,10 +163,10 @@ fn track_at(s: &State, at: V2) -> Option<Kiid> {
 
 fn snap(s: &mut State, point: [f32; 2], mods: Mods) -> V2 {
     let at = world(s, point);
-    let Some(m) = state(s) else { return at };
+    let Some(m) = state_of(s) else { return at };
     let mut snapper = m.snapper;
     let (pos, _) = grid::best_snap(s, at, mods, &mut snapper, &|_| true);
-    if let Some(m) = state(s) {
+    if let Some(m) = state_of(s) {
         m.snapper = snapper;
     }
     pos
@@ -197,7 +197,7 @@ fn preview(engine: &mut Engine, call: Call) -> Result<Pattern, String> {
 }
 
 fn refresh(s: &mut State) {
-    let Some((mode, Some((track, at)), to)) = state(s).map(|m| (m.mode, m.picked, m.cursor)) else { return };
+    let Some((mode, Some((track, at)), to)) = state_of(s).map(|m| (m.mode, m.picked, m.cursor)) else { return };
     let masked = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| {
         board.tracks.iter().find_map(|candidate| match candidate {
             BoardTrack::Track(candidate) if candidate.uuid == track => Some(stroke(candidate)),
@@ -206,7 +206,7 @@ fn refresh(s: &mut State) {
     });
     let Some(engine) = s.engine.as_mut() else { return };
     let result = preview(engine, place_call(mode, track, at, to));
-    if let Some(m) = state(s) {
+    if let Some(m) = state_of(s) {
         m.preview = Some(result);
         m.masked = masked;
     }
@@ -215,7 +215,7 @@ fn refresh(s: &mut State) {
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let at = snap(s, point, mods);
     let hover = track_at(s, at);
-    let Some(m) = state(s) else { return false };
+    let Some(m) = state_of(s) else { return false };
     let changed = m.cursor != at || m.hover != hover;
     m.cursor = at;
     m.hover = hover;
@@ -230,12 +230,12 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     if !matches!(d.phase, Phase::Up) || d.cancelled() || d.dx.hypot(d.dy) > DRAG_SLOP {
         return;
     }
-    let Some(m) = state(s) else { return };
+    let Some(m) = state_of(s) else { return };
     m.cursor = at;
     match m.picked {
         None => {
             if let Some(track) = track_at(s, at)
-                && let Some(m) = state(s)
+                && let Some(m) = state_of(s)
             {
                 m.picked = Some((track, at));
                 m.preview = None;
@@ -245,7 +245,7 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
         Some((track, first)) => {
             let mode = m.mode;
             s.engine_call(place_call(mode, track, first, at));
-            if let Some(m) = state(s) {
+            if let Some(m) = state_of(s) {
                 m.picked = None;
                 m.preview = None;
                 m.masked = None;
@@ -306,5 +306,65 @@ pub fn status(s: &State, m: &Meander) -> String {
         (None, _) => format!("{name} · click the track to tune"),
         (Some(_), Some(Err(reason))) => format!("{name} · {reason} · Esc picks again"),
         (Some(_), _) => format!("{name} · move to set the end and the side · click places it · Esc picks again"),
+    }
+}
+
+fn candidate(s: &mut State) -> Option<(Kiid, V2, V2)> {
+    let engine = s.engine.as_mut()?;
+    let board = engine.design().board.as_ref().map(|(_, board)| board)?;
+    let mut straight: Vec<(Kiid, V2, V2, i64)> = board
+        .tracks
+        .iter()
+        .filter_map(|track| match track {
+            BoardTrack::Track(track) if track.mid.is_none() && !board.generators.iter().any(|generator| generator.members.contains(&track.uuid)) => {
+                let length = i64::from((track.end - track.start).euclidean_norm());
+                Some((track.uuid, track.start, track.end, length))
+            }
+            _ => None,
+        })
+        .filter(|(_, _, _, length)| *length > 8_000_000)
+        .collect();
+    straight.sort_by_key(|(_, _, _, length)| std::cmp::Reverse(*length));
+    for (track, start, end, _) in straight.into_iter().take(40) {
+        let along = |t: f64| V2::new((f64::from(start.x) + f64::from(end.x - start.x) * t) as i32, (f64::from(start.y) + f64::from(end.y - start.y) * t) as i32);
+        let (dx, dy) = (f64::from(end.x - start.x), f64::from(end.y - start.y));
+        let norm = dx.hypot(dy);
+        let side = V2::new((-dy / norm * 1_500_000.0) as i32, (dx / norm * 1_500_000.0) as i32);
+        let (at, to) = (along(0.25), along(0.8) + side);
+        if preview(engine, place_call(Mode::Single, track, at, to)).is_ok_and(|pattern| pattern.strokes.len() > 3) {
+            return Some((track, at, to));
+        }
+    }
+    None
+}
+
+pub fn scene(s: &mut State, state: &str) {
+    s.ui.view = super::super::View::Board;
+    start(s, Mode::Single);
+    let Some((track, at, to)) = candidate(s) else { return };
+    let centre = V2::new((at.x + to.x) / 2, (at.y + to.y) / 2);
+    let canvas = &mut s.canvases[super::super::BOARD];
+    canvas.center = [f64::from(centre.x), f64::from(centre.y)];
+    canvas.points_per_nm = 700.0 / f64::from((to - at).euclidean_norm().max(8_000_000) as i32) / 1.4;
+    let Some(m) = state_of(s) else { return };
+    match state {
+        "hover" => {
+            m.hover = Some(track);
+            m.cursor = at;
+        }
+        _ => {
+            m.picked = Some((track, at));
+            m.cursor = to;
+            refresh(s);
+            if state == "commit" {
+                s.engine_call(place_call(Mode::Single, track, at, to));
+                if let Some(m) = state_of(s) {
+                    m.picked = None;
+                    m.preview = None;
+                    m.masked = None;
+                    m.cursor = to;
+                }
+            }
+        }
     }
 }

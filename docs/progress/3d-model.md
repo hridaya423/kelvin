@@ -232,7 +232,7 @@ is cut to [knot[degree], knot[len - degree - 1]] with `ucut` and `vcut` (knot in
 domain OpenCASCADE uses). The file then loads in 0.03 s with 4,183 triangles in 3 meshes. Regression test
 `a_face_on_a_bspline_surface_with_an_unclamped_knot_vector_is_triangulated_in_its_valid_domain` with the fixture
 `step/unclamped_face.step` (the face and what it references, 6 KB, a thread with a limit of 30 s). Unclamped curves
-are not handled: no file shows one (the 10 `B_SPLINE_CURVE_WITH_KNOTS` of this file are Bezier).
+are handled since 2026-11-20 05:55, see "Unclamped curves" below.
 
 ### Fourth hang: boundary curves that leave the surface (2026-11-20 03:30)
 
@@ -267,6 +267,18 @@ measured cases: `LairdTech_28C0236-0JW-10.step` `#322` (a closed rational surfac
 projects 2.2 spans outside and loads; PQFP face `#9722` projects 6 and 22 spans outside and hangs. Regression test
 `a_face_whose_boundary_projects_outside_the_surface_domain_is_filled_from_its_boundary_instead_of_hanging_truck` with
 `step/boundary_outside_domain.step` (the face and a large face for the tolerance, 0.039).
+
+### Unclamped curves (2026-11-20 05:55)
+
+The full-library run of 05:20 (head `fcdb9764`) finished: 7,141 files, 7,069 loaded, 72 not loaded (71 `NonFinite`, 1
+`Geometry`: `EasterEgg_EWG1308-2013_ClassA.step`), 18,711,159 triangles, no file over 60 s, slowest `Smolhaj_Scale_0.1.step`
+12.2 s, 0 suspect results. The 71 `NonFinite` models (16 `L_Coilcraft`, 13 `TestPoint_Loop`, 27 `Stocko_MKS`, ...) were a
+whole model missing in the 3D view. Cause, found with the scratch probe on `TestPoint_Loop_D3.80mm_Drill2.8mm.step`: the
+edges `#89` and the like are B-spline curves of degree 6 with the knot multiplicities (1, 6, 6, 1), a knot vector that is not
+clamped; `truck` takes the whole knot range, (-2 pi, 4 pi), as the parameter range and evaluates NaN at both ends. Fix
+(`step/clamp.rs`, `clamp_curve`): the curve is cut to [knot[degree], knot[len - degree - 1]] with `Cut::cut` before the finite
+check, the same domain as for surfaces. Test `a_model_with_unclamped_bspline_curves_loads_instead_of_failing_on_a_curve_that_is_not_finite`
+with the whole file `step/unclamped_curves.step` (47 KB). `step-check TestPoint_Loop`: 13 of 13 load (was 0 of 13).
 
 ### Filling a refused face (2026-11-20 05:45)
 

@@ -96,6 +96,10 @@ Shared edits of this slice (all in this lane's scopes):
 - Legacy hierarchy: KiCad's legacy reader has no ancestor check (a sheet that names an ancestor's file reuses that screen); Kelvin's shared loader reports the recursion. No corpus file shows it.
 - Bus-to-bus entries (`Entry Bus Bus`) load as wire entries: Kelvin's model has one bus entry kind. No corpus file has one.
 - Legacy footprint library (`.mod`, `LP_CACHE`): not yet ported.
-- allegro, geda, ltspice, ipc2581, odbpp, database, http_lib.
+- allegro, geda board (`pcbnew/pcb_io/geda`), ltspice, ipc2581, odbpp, database, http_lib.
+
+## gEDA schematic (2026-11-20)
+
+Done: `import/geda/` (see the report in `lane-interchange.md`). 62 QA tests pass; `import-project-sch .sch` 34 pass, 0 failed. Open: PNG-only pictures (no mirror or rotation), empty child page for a missing `source=` file. The gEDA board and footprint importer (`pcbnew/pcb_io/geda/pcb_io_geda.cpp`) is not started.
 - `pcb import` CLI job (shared with the eagle and altium streams).
 - Parity rows: 08-formats.md rows 25–28, 44, 45, 48, 56, 58; 12-programs.md rows 186, 196; 14-unassigned.md rows 349, 538–542, 606, 607, 610, 613, 615. All open until each format lands. Done: 08-formats.md row 46 and 14-unassigned.md row 608 (P-CAD).

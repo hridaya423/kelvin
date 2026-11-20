@@ -16,6 +16,8 @@ fn root(name: &str) -> PathBuf {
     PathBuf::from(env::var(name).unwrap_or_else(|_| panic!("{name} is set in .cargo/config.toml")))
 }
 
+const KICAD_NORMALIZES_ON_LOAD: [&str; 2] = ["multislot_test.sch", "text_angle_test.sch"];
+
 type Case = (&'static str, PathBuf, Option<String>);
 
 fn corpus() -> Vec<Case> {
@@ -57,6 +59,13 @@ fn corpus() -> Vec<Case> {
             };
             if wanted {
                 files.push((format, path, None));
+            }
+        }
+    }
+    for dir in [reference.join("kicad/qa/data/eeschema/io/geda"), reference.join("kicad/qa/data/eeschema/io/geda/ayab")] {
+        for path in fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()) {
+            if kelvin_engine::import::geda::can_read_schematic_file(&path) {
+                files.push(("geda", path, None));
             }
         }
     }
@@ -129,7 +138,13 @@ pub fn run(args: &[&str]) -> ExitCode {
         if let Some(id) = &sch_id {
             args["sch_id"] = json!(id);
         }
-        let result = match project_op("project.import", &args) {
+        let imported = if format == "geda" {
+            project_op("project.new", &json!({ "path": project_file, "create_folder": false }))
+                .and_then(|_| project_op("project.import_schematic", &into_args(&project_file, format, &input, None)))
+        } else {
+            project_op("project.import", &args)
+        };
+        let result = match imported {
             Ok(result) => result,
             Err(error) => {
                 if EXPECTED_ERRORS.iter().any(|(file, _)| *file == name) {
@@ -147,7 +162,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         let harness_sheets = lines(&result["log"]).iter().any(|line| line.contains("signal harness"));
         let refuses_own_page = KICAD_REFUSES_ITS_OUTPUT.contains(&name.as_str());
         let pages: Vec<PathBuf> = lines(&result["schematics"]).into_iter().map(PathBuf::from).collect();
-        if !refuses_own_page {
+        if !refuses_own_page && !KICAD_NORMALIZES_ON_LOAD.contains(&name.as_str()) {
             let resave = private.join("kicad-resave");
             for (index, page) in pages.iter().enumerate() {
                 let page_name = page.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();

@@ -75,6 +75,10 @@ pub fn fill_input_file(job: &mut Job, project: &Path) {
         }
         _ => "kicad_pcb",
     };
+    let was_empty = input_file(job).is_some_and(str::is_empty);
+    if let Job::PcbDrc(drc) = job {
+        drc.input_was_empty = was_empty;
+    }
     if let Some(filename) = input_file_mut(job).filter(|filename| filename.is_empty()) {
         *filename = project.with_extension(extension).to_string_lossy().into_owned();
     }

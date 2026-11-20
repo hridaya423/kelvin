@@ -23,7 +23,6 @@ use super::builder::{data_as, from_millidegrees, Builder};
 use super::layers::layer_is_zone;
 use super::structs::LayerInfo;
 
-#[derive(Clone, Copy)]
 fn arc_mid_point(start: V2, end: V2, center: V2, clockwise: bool) -> V2 {
     let mut start_angle = GeomAngle::from_vector(start - center);
     let mut end_angle = GeomAngle::from_vector(end - center);

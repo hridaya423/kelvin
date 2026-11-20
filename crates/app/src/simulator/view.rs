@@ -27,6 +27,7 @@ const DOCK_SIGNALS_MIN: f32 = 152.0;
 const TABS_H: f32 = 28.0;
 const STRIP_H: f32 = 32.0;
 const LINE_H: f32 = ROW_H - 8.0;
+const POINT_H: f32 = ROW_H - 4.0;
 const BOTTOM_H: f32 = 170.0;
 const VIEW_H: f32 = 32.0;
 const ROW_H: f32 = 24.0;
@@ -78,6 +79,7 @@ fn signals(s: &State, c: &Colors, w: f32, bordered: bool, rows: Option<usize>) -
     let head = row().h(32.0).px(16.0).items_center().child(text("Signals").font(ty::LABEL_STRONG).color(c.ink));
     let body = match simulator.run.as_ref() {
         Some(run) if !run.signals.is_empty() => col().px(8.0).gap(0.0).children(run.signals.iter().map(|signal| signal_row(c, run, &simulator.chosen, signal))),
+        Some(run) if !run.points.is_empty() => col().px(16.0).child(text("An operating point has no trace to plot. Its values are in the plot area and on the schematic.").font(ty::LABEL).color(c.ink_muted).wrap()),
         Some(_) => col().px(16.0).child(text("This analysis offers no signal.").font(ty::LABEL).color(c.ink_muted).wrap()),
         None => col().px(16.0).child(text("Run the simulation to list its signals.").font(ty::LABEL).color(c.ink_muted).wrap()),
     };
@@ -172,13 +174,18 @@ fn tabs(s: &State, c: &Colors) -> El {
     }))
 }
 
-fn bottom_body(s: &State, c: &Colors) -> El {
+fn point_rows(c: &Colors, points: &[(String, String)], h: f32) -> El {
+    let rows = ((h / POINT_H).floor().max(1.0)) * POINT_H;
+    col().h(rows).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(col().px(12.0).children(points.iter().map(|(signal, value)| {
+        row().h(POINT_H).gap(12.0).items_center().child(text(signal.clone()).font(ty::FIGURE).color(c.ink).w(180.0).shrink()).child(text(value.clone()).font(ty::FIGURE).color(c.ink_muted))
+    })))
+}
+
+fn bottom_body(s: &State, c: &Colors, h: f32) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     if simulator.bottom == Bottom::Points {
         let points = simulator.run.as_ref().map(|run| run.points.as_slice()).unwrap_or(&[]);
-        return col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(col().px(12.0).py(4.0).children(points.iter().map(|(signal, value)| {
-            row().h(ROW_H - 4.0).gap(12.0).items_center().child(text(signal.clone()).font(ty::FIGURE).color(c.ink).w(180.0).shrink()).child(text(value.clone()).font(ty::FIGURE).color(c.ink_muted))
-        })));
+        return col().grow(1.0).min_h(0.0).child(point_rows(c, points, h));
     }
     let lines = bottom_lines(s);
     if lines.is_empty() {
@@ -286,6 +293,11 @@ fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
     }
     match simulator.run.as_ref() {
         Some(run) if !run.traces.is_empty() => plot(c, run, simulator.shown_look(), w, h),
+        Some(run) if run.traces.is_empty() && !run.points.is_empty() => col()
+            .w(w)
+            .h(h)
+            .child(row().h(48.0).px(12.0).items_center().gap(12.0).child(text("Operating point").font(ty::BODY_STRONG).color(c.ink)).child(text("The values are also on the schematic.").font(ty::LABEL).color(c.ink_muted)))
+            .child(point_rows(c, &run.points, h - 48.0)),
         Some(run) if !run.problems.is_empty() => col()
             .w(w)
             .h(h)
@@ -388,7 +400,7 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
             .children(tuners(s, c, DOCK_W))
             .child(signals(s, c, DOCK_W, false, Some(signal_rows)))
             .children(console.then(|| tabs(s, c)))
-            .children(console.then(|| col().h(console_h).child(bottom_body(s, c)))),
+            .children(console.then(|| col().h(console_h).child(bottom_body(s, c, console_h)))),
     )
 }
 
@@ -409,7 +421,7 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         .children(tuners(s, c, w - SIDE_W - 2.0 * space::EDGE))
         .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, plot_h)))
         .children(console.then(|| tabs(s, c)))
-        .children(console.then(|| col().h(BOTTOM_H).child(bottom_body(s, c))));
+        .children(console.then(|| col().h(BOTTOM_H).child(bottom_body(s, c, BOTTOM_H))));
     let sheet = col()
         .key("simulator")
         .w(w)

@@ -827,6 +827,11 @@ impl State {
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ToggleDesignBlocks => design_blocks::toggle(self),
             Action::AssignFootprints => self.open_footprint_assignment(),
+            Action::PageSettings => {
+                palette::open_form(self, if self.ui.view == View::Schematic { "schematic.set_page_settings" } else { "board.set_title_block" });
+                self.ui.palette_open = true;
+                palette::form::check(self);
+            }
             Action::SymbolPreviousUnit => self.step_symbol_unit(-1),
             Action::SymbolNextUnit => self.step_symbol_unit(1),
             Action::SymbolShowElectricalTypes => {
@@ -2086,12 +2091,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board-statistics", crate::board_statistics::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),
     ("footprint-assignment", crate::footprint_assignment::scenes::open),
+    ("footprint-assignment-loading", crate::footprint_assignment::scenes::loading),
     ("footprint-assignment-filtered", crate::footprint_assignment::scenes::filtered),
     ("footprint-assignment-assigned", crate::footprint_assignment::scenes::assigned),
     ("simulator", crate::simulator::scenes::open),
     ("simulator-run", crate::simulator::scenes::run),
     ("simulator-dock", crate::simulator::scenes::dock),
     ("simulator-op", crate::simulator::scenes::op),
+    ("simulator-op-zoom", crate::simulator::scenes::op_zoom),
     ("simulator-tabs", crate::simulator::scenes::tabs),
     ("simulator-probe", crate::simulator::scenes::probe),
     ("simulator-tune", crate::simulator::scenes::tune),

@@ -172,7 +172,11 @@ fn component_list(design: &Design, project: Option<&Project>) -> Result<Netlist,
 }
 
 pub fn footprint_list(manager: &LibraryManager) -> FootprintList {
-    manager.load_all(LibraryKind::Footprint);
+    footprint_list_counting(manager, &std::sync::atomic::AtomicUsize::new(0))
+}
+
+pub fn footprint_list_counting(manager: &LibraryManager, done: &std::sync::atomic::AtomicUsize) -> FootprintList {
+    manager.load_all_counting(LibraryKind::Footprint, done);
     let rows = manager.rows(LibraryKind::Footprint).iter().filter(|row| !row.disabled);
     let libraries: Vec<_> = rows.map(|row| manager.footprint_library(&row.nickname).map_err(|error| error.to_string())).collect();
     FootprintList::read(&libraries)

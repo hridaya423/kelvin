@@ -5,6 +5,7 @@
 use kelvin_engine::pcb::model3d::viewer::object_2d::{Object2d, RaySeg2d, RoundSegment2d};
 
 use super::bbox_2d::BoundingBox2d;
+use super::polygon_2d::PolygonShape;
 use super::ray::intersect_segment;
 
 type Vec2 = [f32; 2];
@@ -90,6 +91,8 @@ pub enum Shape2d {
     RoundSegment(Box<RoundSegmentShape>),
     Polygon4pt { segments: [Vec2; 4], precalc_slope: [Vec2; 4], seg_normal: [Vec2; 4] },
     Triangle { p1: Vec2, p2: Vec2, p3: Vec2, inv_denominator: f32, p2y_minus_p3y: f32, p3x_minus_p2x: f32, p3y_minus_p1y: f32, p1x_minus_p3x: f32 },
+    Polygon(Box<PolygonShape>),
+    DummyBlock,
 }
 
 #[derive(Debug, Clone)]
@@ -212,7 +215,7 @@ impl Object2dTraced {
         match &self.shape {
             Shape2d::FilledCircle { center, radius_squared, .. } => bbox.intersects_circle(*center, *radius_squared),
             Shape2d::Ring { center, outer_radius_squared, .. } => bbox.intersects_circle(*center, *outer_radius_squared),
-            Shape2d::Polygon4pt { .. } | Shape2d::Triangle { .. } => self.bbox.intersects(bbox),
+            Shape2d::Polygon4pt { .. } | Shape2d::Triangle { .. } | Shape2d::Polygon(_) | Shape2d::DummyBlock => self.bbox.intersects(bbox),
             Shape2d::RoundSegment(round) => self.round_segment_intersects(round, bbox),
         }
     }
@@ -265,6 +268,8 @@ impl Object2dTraced {
                 }
                 odd_nodes
             }
+            Shape2d::Polygon(polygon) => polygon.is_point_inside(point),
+            Shape2d::DummyBlock => self.bbox.inside_point(point),
             Shape2d::Triangle { p3, inv_denominator, p2y_minus_p3y, p3x_minus_p2x, p3y_minus_p1y, p1x_minus_p3x, .. } => {
                 let point_minus_p3 = sub(point, *p3);
                 let a = (p2y_minus_p3y * point_minus_p3[0] + p3x_minus_p2x * point_minus_p3[1]) * inv_denominator;
@@ -291,7 +296,7 @@ impl Object2dTraced {
                 let inside = v.map(|corner| corner[0] * corner[0] + corner[1] * corner[1] <= *radius_squared);
                 classify(inside)
             }
-            Shape2d::Ring { .. } | Shape2d::Polygon4pt { .. } | Shape2d::Triangle { .. } => IntersectionResult::Misses,
+            Shape2d::Ring { .. } | Shape2d::Polygon4pt { .. } | Shape2d::Triangle { .. } | Shape2d::Polygon(_) | Shape2d::DummyBlock => IntersectionResult::Misses,
             Shape2d::RoundSegment(_) => {
                 if !self.bbox.intersects(bbox) {
                     return IntersectionResult::Misses;
@@ -371,7 +376,8 @@ impl Object2dTraced {
                 }
                 best.map(|(index, t)| (t, seg_normal[index]))
             }
-            Shape2d::Triangle { .. } => None,
+            Shape2d::Triangle { .. } | Shape2d::DummyBlock => None,
+            Shape2d::Polygon(polygon) => polygon.intersect(seg),
             Shape2d::RoundSegment(round) => self.round_segment_intersect(round, seg),
         }
     }

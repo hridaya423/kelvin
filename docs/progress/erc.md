@@ -188,3 +188,9 @@ Gate change (`xtask/src/erc.rs`, `equals_a_proof_run`): a file is "equal apart f
 ## Oracle store notes
 
 - `demos/jetson-agx-thor-baseboard/dcdc.json` was truncated and `demos/cm5_minima/CM5_MINIMA_3.json` was stale. Both were moved to `D:/kelvin/oracle/erc-work/stale/` and re-made with `cargo xtask oracle erc` on 2026-11-17.
+
+## Round 10 (2026-11-20)
+
+- `CheckAnnotation` reports `extra_units` and `unit_value_mismatch`: test `check_annotation_reports_extra_units_and_different_unit_values` (`sch/annotate/tests.rs`). `kicad-cli sch erc` does not call `CheckAnnotation`, so no oracle shows them; the ledger rows are done on that test.
+- Jobset ERC (orchestrator item 4, `One-Air-Max all-destinations`, `out/erc.rpt`): `[multiple_net_names]` names `#PWR066` in KiCad and `#PWR091` in Kelvin for the same net. KiCad iterates `std::set<SCH_ITEM*> m_drivers` (`connection_graph.h:267`), so the second driver in the report depends on pointer order. `multiple_net_names` is a proven pointer-order type (`issue22694`, above). `cli-jobs-compare` now compares the blocks of the types in `POINTER_ORDER_TYPES` by header, severity line and item count.
+- Still open: the rule-area part of `ResolveExcludedFromSim` in `sch/erc/sim.rs`, `TestTextVars` for library symbol texts, `pic_programmer` footprint_link_issues 44 vs 49.

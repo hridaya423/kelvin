@@ -16,6 +16,7 @@ use super::light::Light;
 use super::post_shader::PostShaderSsao;
 use super::ray::Ray;
 use super::scene::RaytraceScene;
+use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 use crate::model3d::camera::{ProjectionType, TrackBall};
 use crate::model3d::glm::{add, dot, normalize, scale, sub, Vec3};
 use crate::model3d::raytrace_buffer::real_buffer;
@@ -37,6 +38,23 @@ pub struct TraceSettings {
     pub spread_shadows: f32,
     pub spread_reflections: f32,
     pub spread_refractions: f32,
+}
+
+impl TraceSettings {
+    pub fn from_adapter(adapter: &BoardAdapter) -> TraceSettings {
+        let cfg = &adapter.cfg;
+        TraceSettings {
+            anti_aliasing: cfg.render_raytrace_anti_aliasing,
+            shadows: cfg.render_raytrace_shadows,
+            post_processing: cfg.render_raytrace_post_processing,
+            reflections: cfg.render_raytrace_reflections,
+            refractions: cfg.render_raytrace_refractions,
+            nrsamples_shadows: cfg.render_raytrace_nrsamples_shadows.max(1) as u32,
+            spread_shadows: cfg.render_raytrace_spread_shadows,
+            spread_reflections: cfg.render_raytrace_spread_reflections,
+            spread_refractions: cfg.render_raytrace_spread_refractions,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -383,6 +401,13 @@ impl Tracer<'_> {
             pixels[i] = final_color(color, !post);
         }
         BlockPixels { pixels, ssao }
+    }
+}
+
+impl TracedPicture {
+    pub fn top_down_rgba(&self) -> Vec<u8> {
+        let stride = self.size[0] as usize * 4;
+        self.rgba.chunks(stride).rev().flatten().copied().collect()
     }
 }
 

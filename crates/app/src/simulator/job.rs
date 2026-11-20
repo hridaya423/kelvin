@@ -54,7 +54,7 @@ impl State {
         self.simulator_wait();
     }
 
-    fn simulator_start(&mut self) {
+    pub(crate) fn simulator_start(&mut self) {
         if sim(self).running.is_some() {
             sim(self).rerun = true;
             return;

@@ -37,7 +37,7 @@ pub enum StepError {
 
 const TOLERANCE_PER_DIAMETER: f64 = 0.001;
 const MINIMUM_TOLERANCE: f64 = 1e-4;
-const RANGE_SLACK: f64 = 0.01;
+const RANGE_SLACK: f64 = 1.0;
 const BOUNDARY_LIMIT_PER_TOLERANCE: f64 = 10.0;
 const SEARCH_ITERATIONS: usize = 100;
 

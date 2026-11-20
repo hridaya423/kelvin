@@ -233,11 +233,12 @@ fn a_pad_is_recombined_with_the_shape_over_it_and_exploded_again() {
     assert_eq!(pad.shape(crate::pcb::layer::F_CU), crate::pcb::padstack::PadShape::Custom);
     assert_eq!(pad.padstack.copper_layer(crate::pcb::layer::F_CU).shape.anchor_shape, crate::pcb::padstack::PadShape::Rectangle);
     assert_eq!(pad.padstack.copper_layer(crate::pcb::layer::F_CU).custom_shapes.len(), 1);
-    assert!(combined.drawings.is_empty());
+    assert!(combined.drawings.is_empty() && !pad.entered);
     let other = combined.pads.iter().find(|pad| pad.uuid.to_string() == PAD_2).unwrap();
     assert_eq!(other.shape(crate::pcb::layer::F_CU), crate::pcb::padstack::PadShape::Rectangle);
 
     apply(&mut engine, "footprint.explode_pad", json!({ "id": PAD_1 }));
+    assert!(footprint(&engine, "Test:R").pads.iter().any(|pad| pad.entered));
     let exploded = footprint(&engine, "Test:R");
     let pad = exploded.pads.iter().find(|pad| pad.uuid.to_string() == PAD_1).unwrap();
     assert_eq!(pad.shape(crate::pcb::layer::F_CU), crate::pcb::padstack::PadShape::Rectangle);

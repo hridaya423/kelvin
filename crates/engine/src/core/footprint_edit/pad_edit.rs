@@ -78,6 +78,7 @@ fn explode_pad(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let index = pad_index(footprint, id)?;
         let layer = edit_layer(&footprint.pads[index]);
         let pad = &mut footprint.pads[index];
+        pad.entered = true;
         if pad.shape(F_CU) != PadShape::Custom {
             return Ok(());
         }
@@ -203,6 +204,7 @@ fn recombine_pad(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             index_in_drawings += 1;
             keep
         });
+        pad.entered = false;
         footprint.pads[index] = pad;
         Ok(())
     })

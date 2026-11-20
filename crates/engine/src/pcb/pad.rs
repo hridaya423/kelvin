@@ -55,6 +55,7 @@ pub struct Pad {
     pub zone_layer_overrides: BTreeMap<PcbLayerId, ZoneLayerOverride>,
     pub teardrop: Teardrop,
     pub uuid: Kiid,
+    pub entered: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +93,7 @@ impl Pad {
             zone_layer_overrides: copper_stack(board_copper_layers).into_iter().map(|l| (l, ZoneLayerOverride::None)).collect(),
             teardrop: Teardrop::default(),
             uuid: Kiid::random(),
+            entered: false,
         }
     }
 

@@ -354,6 +354,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_zone_derived::ADD_ZONE_CUTOUT,
     pcb_point::ADD_POINT,
     pcb_table_create::ADD_TABLE,
+    pcb_table_edit::EDIT_TABLE,
     pcb_zone_derived::ADD_ZONE_SIMILAR,
     pcb_dimension::ADD_DIMENSION_ALIGNED,
     pcb_dimension::ADD_DIMENSION_ORTHOGONAL,

@@ -188,13 +188,22 @@ Outside the lane, for the orchestrator:
 
 ## Now
 
-Round 2. The scopes `plot-2`, `fab-export`, `board-plot`, `barcode`, `cli-jobs`, `font-hinting` and the Specctra slice have each had a slice; the open items are in each scope's progress file ("Not done" and "Remaining"). The scope in work: `cli-jobs`, jobs behind the exporters that the lane merged.
+Round 2, state of 2026-11-20 (head after the `dev-next` merge `472c7dab`, tag `ok/output`). Gates, all on the release build, run alone: `cli-jobs-compare` 785 cases, 761 equal, 17 equal apart from the violation order, 7 different; `plot-compare` equal in all formats on the demos; `board-plot-compare` 0 different; `fab-export-compare` stats 91, pos 269, drill 581, gencad 90, ipcd356 46, ipc2581 130, odb 129, all equal; `pcb-roundtrip` 602 identical, 0 different; `pcb-scene-compare api_kitchen_sink` 5 of 7 layers pass (F.Fab and Edge.Cuts at IoU 0.9612 and 0.9477, as in the barcode report). Tests: 1,570 passed, 0 failed. Comments: 0 forbidden.
+
+Every item that is still open in the six scopes needs another lane or has no oracle:
+
+- The 7 different `cli-jobs` cases: DRC report of microwave, multichannel_mixer and One-Air-Max in a jobset, ERC report order of One-Air-Max (3 cases), `pcb drc --refill-zones --save-board` of One-Air-Max (zone fill at one outline point). Lanes `checks` and zone fill.
+- `pcb render` in the jobset gate: waits on lane `views` (progress lines, adapter choice).
+- `export_pcb_3d` in formats other than VRML: lane `3d-model` (needs the STEP, GLB, STL, PLY, BREP, XAO, U3D and PDF writers).
+- `legacy_pot` plot (`sim/migrate.rs`, lane `schematic`), netlist `nested_groups` (heap-address order; not reproducible).
+- BOM and footprint-association dialogs, printing, the jobset editor panel: app and shell.
+- Rule-area flags of the BOM, hatching, DXF sketch mode, PS image mask: no corpus file reaches them.
 
 ## Next three steps
 
-1. `cli-jobs`: the open items of "Not done" in `docs/progress/cli-jobs.md` have no KiCad oracle or no corpus case (checked 2026-11-19: the rule-area flags and the `-D` overrides of the BOM and netlist jobs). Look for a gate that is not at its target.
-2. `plot-2`, `board-plot`: the files that still differ in the gates of the last reports (`plot.md`, `board-plot.md`).
-3. `fab-export`: `Rule areas` flags for the BOM and the other items in "Not done".
+1. Merge `dev-next` at the start of the next slice; run the tests, the comment check and the gates that the merge can move (`cli-jobs-compare`, `plot-compare`, `board-plot-compare`).
+2. When lane `checks` or the zone fill lane lands a change, run `cli-jobs-compare "jobset run"` and `"pcb drc"` again and record the numbers.
+3. When lane `views` delivers the render progress lines, add the `pcb_render` cases to the every-job set (the earlier attempt `c44ae0b8` was reverted at `8a099569`).
 
 ## Last report
 

@@ -448,6 +448,7 @@ const ROWS: &[Row] = &[
     Row(Action::DrawText, "pcbnew.InteractiveDrawing.text", "", "Place", Scope::Board, "mod+shift+t"),
     Row(Action::DrawArc, "pcbnew.InteractiveDrawing.arc", "", "Place", Scope::Board, "mod+shift+a"),
     Row(Action::DrawBezier, "pcbnew.InteractiveDrawing.bezier", "", "Place", Scope::Board, "mod+shift+b"),
+    Row(Action::DrawTextBox, "pcbnew.InteractiveDrawing.textbox", "", "Place", Scope::Board, ""),
     Row(Action::DrawVia, "pcbnew.InteractiveDrawing.via", "", "Place", Scope::Board, "mod+shift+x"),
     Row(Action::DrawAlignedDimension, "pcbnew.InteractiveDrawing.alignedDimension", "", "Place", Scope::Board, ""),
     Row(Action::DrawOrthogonalDimension, "pcbnew.InteractiveDrawing.orthogonalDimension", "", "Place", Scope::Board, "mod+shift+h"),

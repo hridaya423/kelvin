@@ -1048,6 +1048,62 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shell::palette::form;
+
+    #[test]
+    fn a_zone_asks_for_its_properties_at_the_first_corner_and_commits_them_with_the_outline_in_one_step() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = View::Board;
+        s.doc.active_layer = s.doc.layers.iter().find(|row| row.name == "top_layer").unwrap().id;
+        let zones = |s: &State| s.engine.as_ref().unwrap().design().pcb().zones.len();
+        let before = zones(&s);
+        start(&mut s, Kind::Zone);
+        let corner = |s: &mut State, x: i32, y: i32| {
+            draw(s).unwrap().end = V2::new(x * 1_000_000, y * 1_000_000);
+            click(s, false);
+        };
+        corner(&mut s, 100, 80);
+        let form = s.palette.form.as_mut().expect("the first corner opens the zone dialog");
+        assert_eq!((form.dialog.map(|d| d.title), form.creating.is_some()), (Some("Copper Zone Properties"), true));
+        form.fill("name", "Shield");
+        form.choose("fill_mode", "hatched");
+        form::check(&mut s);
+        form::apply(&mut s);
+        assert!(s.palette.form.is_none(), "OK closes the dialog");
+        assert_eq!(zones(&s), before, "nothing is drawn before the outline closes");
+        corner(&mut s, 120, 80);
+        corner(&mut s, 120, 100);
+        corner(&mut s, 100, 100);
+        click(&mut s, true);
+        assert_eq!(zones(&s), before + 1);
+        let zone = s.engine.as_ref().unwrap().design().pcb().zones.last().unwrap().clone();
+        assert_eq!((zone.name.as_str(), zone.fill_mode), ("Shield", kelvin_engine::pcb::zone::ZoneFillMode::HatchPattern));
+        s.engine.as_mut().unwrap().undo().unwrap();
+        assert_eq!(zones(&s), before, "the zone and its settings are one undo step");
+    }
+
+    #[test]
+    fn closing_the_zone_dialog_drops_the_first_corner() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = View::Board;
+        start(&mut s, Kind::RuleArea);
+        draw(&mut s).unwrap().end = V2::new(100_000_000, 80_000_000);
+        click(&mut s, false);
+        assert_eq!(s.palette.form.as_ref().and_then(|f| f.dialog).map(|d| d.title), Some("Rule Area Properties"));
+        form::close(&mut s);
+        let d = draw(&mut s).expect("the tool stays active");
+        assert!(!d.started(), "the cancelled dialog leaves no corner");
+    }
 
     #[test]
     fn an_arc_keeps_its_posture_until_it_is_ninety_degrees_wide() {

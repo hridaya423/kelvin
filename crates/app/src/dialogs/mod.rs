@@ -144,6 +144,7 @@ pub fn open(s: &mut State, dialog: &'static Dialog) {
 pub fn open_new(s: &mut State, dialog: &'static Dialog, creating: crate::shell::palette::form::Creating) {
     let Some(mut form) = Form::of_dialog(s, dialog) else { return };
     form.ids.clear();
+    form.name = creating.command;
     form.creating = Some(Box::new(creating));
     show(s, dialog, form);
 }

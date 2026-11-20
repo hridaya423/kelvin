@@ -97,10 +97,15 @@ fn set_pad_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     pad_ids(commit, ids)?;
     let doc = children_document(commit.design(), ids)?;
     pad_properties::one_pad_values(args, ids.len())?;
-    modify_footprint(commit, doc, |footprint| {
-        for pad in footprint.pads.iter_mut().filter(|pad| ids.contains(&pad.uuid)) {
-            pad_properties::edit_pad(args, &[], pad)?;
-        }
+    let mut footprint = commit.design().footprint(doc).clone();
+    for pad in footprint.pads.iter_mut().filter(|pad| ids.contains(&pad.uuid)) {
+        pad_properties::edit_pad(args, &[], pad)?;
+    }
+    if footprint == *commit.design().footprint(doc) {
+        return Ok(());
+    }
+    modify_footprint(commit, doc, |held| {
+        *held = footprint;
         Ok(())
     })
 }

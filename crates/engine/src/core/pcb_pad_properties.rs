@@ -103,8 +103,12 @@ fn nullable(args: &Args, name: &str) -> Result<Option<Option<i32>>, CommandError
     }
 }
 
+pub(super) fn fraction(percent: f64) -> f64 {
+    (percent * 1e4).round() / 1e6
+}
+
 fn percent(args: &Args, name: &str) -> Option<f64> {
-    args.opt_number(name).map(|percent| percent / 100.0)
+    args.opt_number(name).map(fraction)
 }
 
 struct Edit<'a> {
@@ -351,7 +355,7 @@ impl Edit<'_> {
         match args.opt_json("solder_paste_margin_ratio") {
             None => {}
             Some(Json::Null) => pad.padstack.solder_paste_margin_ratio = None,
-            Some(value) => pad.padstack.solder_paste_margin_ratio = Some(value.as_f64().ok_or_else(|| bad("solder_paste_margin_ratio", "expected null or a number"))? / 100.0),
+            Some(value) => pad.padstack.solder_paste_margin_ratio = Some(fraction(value.as_f64().ok_or_else(|| bad("solder_paste_margin_ratio", "expected null or a number"))?)),
         }
         if let Some(mode) = args.opt_text("zone_custom_shape") {
             pad.padstack.custom_shape_in_zone_convexhull = mode == "convex_hull";
@@ -439,10 +443,15 @@ fn set_pad_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
         return Err(bad("selection", "no pad is selected"));
     }
     one_pad_values(args, found.len())?;
-    for (_, _, pad) in &mut found {
-        edit_pad(args, &board.nets, pad)?;
+    let mut changed = Vec::new();
+    for (footprint, index, mut pad) in found {
+        let original = pad.clone();
+        edit_pad(args, &board.nets, &mut pad)?;
+        if pad != original {
+            changed.push((footprint, index, pad));
+        }
     }
-    for (footprint, index, pad) in found {
+    for (footprint, index, pad) in changed {
         commit.modify(DocId::Board, footprint, |slot| {
             if let Item::Board(BoardItem::Footprint(footprint)) = slot {
                 footprint.pads[index] = pad;

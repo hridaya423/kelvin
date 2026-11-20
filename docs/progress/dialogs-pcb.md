@@ -120,3 +120,12 @@ Who and how often. A designer runs Set Teardrops a few times per board, before t
 - Open: legacy teardrop zones (the command refuses the board; KiCad clears the flag), groups in the selected filter, the dynamic radio labels with existing only (the help says it), the Edit default values link.
 - Zone Properties (same session): Fill now comes before Electrical and Outline, so that the hatch fields show with the hatch pattern chosen at the default window size. KiCad's dialog has no hatch hole ratio field; it is a property in the inspector.
 
+## Slice 11: Pad Properties (2026-11-20)
+
+Who and how often. A footprint designer edits pads all day (number, size, shape, layers, overrides), and a board designer edits a few pads per board (net, zone connection, teardrops). The inspector comes first: a selected pad had no inspector at all (`props::board_items` skipped pads), so the first change is to list pads there; its rows come from the property tables (position, net, orientation, type, shape, number, pin, size, corner radius, hole, fabrication property, copper layers, pad to die, overrides, zone connection, thermal values, backdrill, teardrops). The dialog is the complete form for the functions that have no row: trapezoid delta and axis, chamfered corners, the offset of the shape from the hole, the technical layers, the knockout of a custom pad and the layer choice per pad type.
+
+- `board.set_pad_properties` ports `transferDataToPad` for the normal padstack and the checks of `CheckPad`; `footprint.set_pad_properties` runs the same edit on a library footprint (no net). A call that changes nothing makes no undo step.
+- Percentages round to six decimals of the fraction (`fraction`), so the value the form loads and returns equals the stored ratio.
+- `Commit::modify_changed` skips a change that leaves the item equal. The footprint and zone commands use it, so their forms no longer add an undo step when they return the loaded values. `Commit::modify` keeps KiCad's behaviour (Annotate records every symbol).
+- Open: see the parity row.
+

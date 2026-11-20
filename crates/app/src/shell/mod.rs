@@ -1658,6 +1658,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("inspect-footprint", |s| inspector::scene(s, "footprint", false)),
     ("inspect-footprint-edit", |s| inspector::scene(s, "footprint", true)),
     ("inspect-pad", |s| inspector::scene(s, "pad", false)),
+    ("pad-properties", |s| {
+        inspector::scene(s, "pad", false);
+        s.item_action(model::ItemAction::PadProperties);
+    }),
     ("inspect-zone", |s| inspector::scene(s, "zone", false)),
     ("inspect-zone-edit", |s| inspector::scene(s, "zone", true)),
     ("inspect-dimension", |s| inspector::scene(s, "dimension", false)),

@@ -6,6 +6,13 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 20:10, Pad Properties
+
+- A selected pad had no inspector. It has one now (the rows of the property tables) with a Pad properties button; the complete form is the dialog `dialogs/pcb/pad_properties.rs` on the commands `board.set_pad_properties` and `footprint.set_pad_properties`. Judged `D:/kelvin/snaps/pad3/p-pad-properties.png`, `p-inspect-pad.png`. Details: `docs/progress/dialogs-pcb.md`, slice 11.
+- The footprint and zone forms no longer add an undo step when they return the loaded values (`Commit::modify_changed`).
+- Open for the next slice: the footprint editor has no inspector, so its pads reach the dialog through the palette only; Zone Manager; Exchange Footprints; the remainders of Edit Text, Delete Items and Track and Via.
+
+
 ### 2026-11-20 19:20, round 35 fault and Set Teardrops
 
 - Fault of round 35 fixed: `zone-properties-hatched` showed the same picture as `zone-properties` because the Fill section lay under the scroll fold of the dialog at 1440x900. Fill now comes before Electrical and Outline. The new layout test `the_hatched_zone_scene_shows_the_hatch_pattern_and_every_hatch_field_whole` fails with the old order and passes now (judged `D:/kelvin/snaps/td2/t-zone-properties-hatched.png`: Hatch pattern chosen, orientation, width, gap, smoothing effort and amount shown). KiCad's dialog has no hatch minimum hole ratio; it stays an inspector property.

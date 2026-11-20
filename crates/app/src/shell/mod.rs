@@ -607,6 +607,10 @@ impl State {
         tools::probing(self)
     }
 
+    pub(crate) fn tuning(&self) -> bool {
+        tools::tuning(self)
+    }
+
     pub(crate) fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;
@@ -1012,6 +1016,7 @@ impl State {
             Action::SymbolFieldsTable => self.open_fields_table(),
             Action::ShowSimulator => self.open_simulator(),
             Action::SimProbe => tools::start_probe(self),
+            Action::SimTune => tools::start_tune(self),
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };

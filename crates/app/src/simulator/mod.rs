@@ -6,6 +6,8 @@ mod view;
 
 use std::path::PathBuf;
 
+use kelvin_engine::core::Call;
+use kelvin_engine::kiid::Kiid;
 use kelvin_engine::project::user_settings_dir;
 use rune::TextEdit;
 use rune_kit::Kit;
@@ -54,6 +56,15 @@ impl Bottom {
             Bottom::Points => "Operating point",
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tuner {
+    pub reference: String,
+    pub symbol: Option<Kiid>,
+    pub value: f64,
+    pub min: f64,
+    pub max: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -162,6 +173,7 @@ impl Run {
 pub struct Simulator {
     pub command: TextEdit,
     pub chosen: Vec<String>,
+    pub tuners: Vec<Tuner>,
     pub run: Option<Run>,
     pub error: Option<String>,
     pub path: String,
@@ -185,7 +197,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), run: None, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look::default(), side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), run: None, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look::default(), side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();
@@ -244,7 +256,7 @@ impl State {
 
     fn simulator_query(&self, command: &str, signals: &[String]) -> Option<Result<Value, String>> {
         let engine = self.engine.as_ref()?;
-        Some(engine.query("sim.run", &json!({ "command": command, "signals": signals, "ngspice": self.simulator.as_ref().map(|simulator| simulator.path.as_str()).unwrap_or_default() })).map_err(|error| error.to_string()))
+        Some(engine.query("sim.run", &json!({ "command": command, "signals": signals, "tuners": self.simulator.as_ref().map(|simulator| simulator.tuners.iter().map(|t| format!("{}={}", t.reference, t.value)).collect::<Vec<_>>()).unwrap_or_default(), "ngspice": self.simulator.as_ref().map(|simulator| simulator.path.as_str()).unwrap_or_default() })).map_err(|error| error.to_string()))
     }
 
     pub fn simulator_toggle(&mut self, signal: &str) {
@@ -295,6 +307,39 @@ impl State {
         }
         simulator.chosen.extend(added);
         self.simulator_run();
+    }
+
+    pub fn simulator_tune(&mut self, reference: &str, symbol: Option<Kiid>) {
+        if sim(self).tuners.iter().any(|tuner| tuner.reference == reference) {
+            return;
+        }
+        let Some(reply) = self.engine.as_ref().map(|engine| engine.query("sim.tuner", &json!({ "reference": reference }))) else { return };
+        match reply {
+            Ok(reply) => {
+                let number = |key: &str| reply[key].as_f64().unwrap_or_default();
+                sim(self).tuners.push(Tuner { reference: reference.to_owned(), symbol, value: number("value"), min: number("min"), max: number("max") });
+                self.simulator_run();
+            }
+            Err(error) => self.toast(TITLE, error.to_string(), false),
+        }
+    }
+
+    pub fn simulator_tuner_set(&mut self, reference: &str, value: f64) {
+        if let Some(tuner) = sim(self).tuners.iter_mut().find(|tuner| tuner.reference == reference) {
+            tuner.value = value;
+        }
+    }
+
+    pub fn simulator_tuner_remove(&mut self, reference: &str) {
+        sim(self).tuners.retain(|tuner| tuner.reference != reference);
+        self.simulator_run();
+    }
+
+    pub fn simulator_tuner_save(&mut self, reference: &str) {
+        let Some(tuner) = sim(self).tuners.iter().find(|tuner| tuner.reference == reference).cloned() else { return };
+        if let Some(id) = tuner.symbol {
+            self.engine_call(Call { command: "sim.update_tuner_value".into(), args: json!({ "id": id, "value": format!("{}", tuner.value) }) });
+        }
     }
 
     pub fn simulator_bottom(&mut self, bottom: Bottom) {

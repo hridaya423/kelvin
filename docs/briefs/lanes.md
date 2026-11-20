@@ -7,9 +7,9 @@ The user set this rule on 2026-11-18: at most seven child agents run at one time
 | `board` | `lane-board.md` | board editing, router, zones, sync, footprint editor |
 | `schematic` | `lane-schematic.md` | libraries, schematic editing, text variables, variants, symbol editor, simulation |
 | `checks` | `lane-checks.md` | DRC, ERC, properties, the rule editor, the checks panel |
-| `output` | `lane-output.md` | plots, fab output, barcodes, jobs, fonts |
+| `output` | `lane-output.md` | plots, fab output, barcodes, jobs, fonts, 3D model export formats, printing (engine side) |
 | `shell` | `lane-shell.md` | the app shell, palette, tools, inspector, layers, setup, project manager, dialogs |
-| `views` | `lane-views.md` | 3D model data and viewer, schematic canvas items, Gerber viewer, drawing-sheet editor, calculator |
+| `views` | `lane-views.md` | 3D model loaders and viewer, schematic canvas items, Gerber viewer, drawing-sheet editor, calculator |
 | `interchange` | `lane-interchange.md` | importers, the IPC API, version control |
 
 ## Rules for every lane

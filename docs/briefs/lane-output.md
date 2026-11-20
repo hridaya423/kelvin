@@ -25,3 +25,11 @@ fab-export has 39 commits that never reached `dev`, and its last merge of `dev-n
 4. **barcode**. Brief `barcode.md`, progress `docs/progress/barcode.md`. Slice 1 is on `dev-next` (785 of 785 cases equal). Remaining: `pcb-scene-compare` on `api_kitchen_sink` and `issue24525` with a snapshot of each barcode kind judged by eye; `fab-export-compare` statistics; `pcb-roundtrip`; `cargo test -p kelvin-render`; the plot outputs through `Barcode::plot_polygons`.
 5. **cli-jobs**. Brief `cli-jobs.md`. Each exporter that this lane merges goes behind its job; slice 2 ports `fields_data_model.cpp` (the BOM rows).
 6. **font-hinting**. Brief `wave5.md`, section `font-hinting`. The gate `render-cache-compare` was added before the stop; run it and report.
+
+## Round 3, since 2026-11-20 03:00
+
+The six scopes above are closed (`docs/progress/lane-output.md`, "Now"). The order of the orchestrator of 03:00:
+
+7. **Leftovers.** The cause of the two `pcb-scene-compare api_kitchen_sink` layers under the threshold; fixtures for the code that no corpus file reaches (rule-area flags of the BOM, hatching, DXF sketch mode, the PS image mask); a gate uses the `kelvin` binary of the profile and build directory of the running `xtask`.
+8. **3d-export** (moved from lane `views`). The 3D model export formats: `pcb export step`, `stpz`, `brep`, `xao`, `glb`, `stl`, `ply`, `u3d`, `3dpdf`, the rest of `vrml`, every option of the command, and the jobs. Source: `pcbnew/exporters/step/`. No OpenCASCADE: the `truck` crates and Kelvin's own code. The gate `model3d-compare <format>` is geometric (bodies, names, colours, bounding boxes, area and volume within a stated tolerance) with a second, independent read of the STEP output. Progress: `docs/progress/3d-export.md`.
+9. **printing**, engine side (`pcbnew_printout.cpp`, `board_printout.cpp`, `sch_printout.cpp`): the pages for each option; lane `shell` builds the dialogs. Plan first, in `docs/progress/printing.md`.

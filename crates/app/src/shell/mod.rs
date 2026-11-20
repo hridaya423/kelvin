@@ -1688,6 +1688,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-import-commit", |s| tools::import_scene(s, "commit")),
     ("draw-table", |s| tools::draw_scene(s, "table", "started")),
     ("draw-table-commit", |s| tools::draw_scene(s, "table", "commit")),
+    ("table-properties", |s| tools::table_properties_scene(s, true)),
+    ("table-properties-empty", |s| tools::table_properties_scene(s, false)),
     ("draw-via", |s| tools::draw_scene(s, "via", "started")),
     ("draw-via-nets", tools::via_nets_scene),
     ("draw-via-commit", |s| tools::draw_scene(s, "via", "commit")),
@@ -1707,6 +1709,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-zone", |s| tools::draw_scene(s, "zone", "started")),
     ("draw-zone-commit", |s| tools::draw_scene(s, "zone", "commit")),
     ("draw-rule-area", |s| tools::draw_scene(s, "rule-area", "started")),
+    ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),
+    ("draw-rule-area-settings", |s| tools::draw_scene(s, "rule-area", "settings")),
     ("technical", |s| {
         s.ui.view = View::Board;
         s.ui.technical_open = true;

@@ -14,7 +14,7 @@ mod pair_card;
 mod via_card;
 mod via_net_card;
 mod size_card;
-mod zone_card;
+pub mod zone_settings;
 mod edit;
 mod filter;
 mod grid;
@@ -520,9 +520,6 @@ pub fn layer(s: &State) -> Vec<El> {
     if let Some(menu) = &s.tools.select.clarify {
         out.push(clarify::view(s, menu));
     }
-    if let Some(Active::Draw(d)) = &s.tools.active {
-        out.extend(zone_card::view(s, d));
-    }
     if let Some(card) = &s.tools.sizes {
         out.extend(size_card::view(s, card));
     }
@@ -575,4 +572,19 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::SheetDraw(d)) => format!("{name} · {}", d.hint()),
         _ => name,
     })
+}
+
+pub fn table_properties_scene(s: &mut State, filled: bool) {
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap_or_default();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "layer": layer, "start": [146_000_000, 80_000_000], "end": [236_000_000, 98_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    s.item_action(super::model::ItemAction::TableProperties);
+    let samples = ["Layer", "Width", "Clearance", "Note", "F.Cu", "0.25", "0.2", "Signal", "In1.Cu", "0.2", "0.2", "Ground\\nplane", "B.Cu", "0.25", "${R1:VALUE}", ""];
+    if let Some(draft) = s.palette.form.as_mut().and_then(|form| form.table.as_mut()).filter(|_| filled) {
+        for (cell, sample) in draft.cells.iter_mut().zip(samples) {
+            *cell = rune::TextEdit::new(sample);
+        }
+    }
+    crate::shell::palette::form::check(s);
 }

@@ -2,6 +2,7 @@ mod enable;
 pub mod form;
 mod form_export;
 pub mod form_import;
+pub mod form_table;
 mod form_report;
 mod form_zone;
 pub mod hotkeys;

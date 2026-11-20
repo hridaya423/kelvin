@@ -1350,6 +1350,70 @@ fn the_cleanup_graphics_dialog_previews_the_changes_and_update_applies_them_in_o
 }
 
 #[test]
+fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_cannot_read() {
+    let Some(mut s) = board() else { return };
+    let dir = std::env::temp_dir().join(format!("kelvin-import-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let svg = dir.join("box.svg");
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
+    crate::dialogs::open(&mut s, &IMPORT_GRAPHICS);
+    let active = args(&s)["layer"].as_str().map(str::to_owned).expect("the layer is the active layer");
+    assert!(!active.is_empty() && args(&s).get("origin").is_none(), "placing with the pointer sets no origin");
+
+    fill(&mut s, "file", "nowhere.svg");
+    assert_eq!(error(&s, "file").as_deref(), Some("Could not read 'nowhere.svg'."));
+
+    fill(&mut s, "file", &svg.to_string_lossy());
+    assert!(error(&s, "file").is_none());
+    let size = |s: &State, name: &str| s.palette.form.as_ref().unwrap().values()[name].as_i64().unwrap();
+    assert_eq!(size(&s, "width"), 20_100_000);
+    assert_eq!(size(&s, "height"), 10_100_000);
+
+    fill(&mut s, "width", "40.2");
+    let form = s.palette.form.as_mut().unwrap();
+    (form.dialog.unwrap().changed)(form, "width");
+    form::check(&mut s);
+    assert_eq!(args(&s)["scale"].as_f64(), Some(2.0));
+    assert_eq!(size(&s, "height"), 20_200_000);
+
+    let form = s.palette.form.as_mut().unwrap();
+    form.choose("placement", "position");
+    form.fill("x", "5");
+    form.fill("y", "6");
+    assert_eq!(args(&s)["origin"], json!([5_000_000, 6_000_000]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn table_properties_edit_the_cell_texts_and_the_border() {
+    let Some(mut s) = board() else { return };
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    s.item_action(super::model::ItemAction::TableProperties);
+    let form = s.palette.form.as_mut().expect("the dialog opens on the selected table");
+    assert_eq!(form.dialog.map(|d| d.title), Some("Table Properties"));
+    let draft = form.table.as_mut().expect("the grid is loaded");
+    let count = draft.cells.len();
+    draft.cells[0] = rune::TextEdit::new("Ref");
+    draft.cells[1] = rune::TextEdit::new("two\\nlines");
+    toggle(&mut s, "external_border", false);
+    toggle(&mut s, "header_border", false);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let table = |s: &State| {
+        s.engine.as_ref().unwrap().design().pcb().drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.clone()) } else { None }).unwrap()
+    };
+    let edited = table(&s);
+    assert_eq!(edited.cells.len(), count);
+    assert_eq!((edited.cells[0].textbox.text.text.as_str(), edited.cells[1].textbox.text.text.as_str()), ("Ref", "two\nlines"));
+    assert!(!edited.stroke_external && !edited.stroke_header_separator);
+    assert_eq!(edited.border_stroke.width, -1);
+    assert!(edited.stroke_rows, "the separators stay on");
+}
+
+#[test]
 fn the_cleanup_tracks_dialog_starts_with_every_action_on_previews_the_changes_and_update_applies_them_in_one_step() {
     let Some(mut s) = board() else { return };
     let track = json!({ "layer": "F.Cu", "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "width": 250_000 });
@@ -1463,41 +1527,6 @@ fn the_position_relative_dialog_counts_the_offset_from_the_reference_and_reset_l
     let moved: Vec<_> = board.footprints.iter().filter(|f| ["U1", "U2"].contains(&f.reference())).map(|f| (f.pos.x, f.pos.y)).collect();
     assert!(moved.contains(&(11_000_000, 22_000_000)), "the top-left footprint lies at the reference plus the offset: {moved:?}");
     assert!(s.engine.as_ref().unwrap().can_undo(), "one undo step");
-}
-
-#[test]
-fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_cannot_read() {
-    let Some(mut s) = board() else { return };
-    let dir = std::env::temp_dir().join(format!("kelvin-import-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let svg = dir.join("box.svg");
-    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
-    crate::dialogs::open(&mut s, &IMPORT_GRAPHICS);
-    let active = args(&s)["layer"].as_str().map(str::to_owned).expect("the layer is the active layer");
-    assert!(!active.is_empty() && args(&s).get("origin").is_none(), "placing with the pointer sets no origin");
-
-    fill(&mut s, "file", "nowhere.svg");
-    assert_eq!(error(&s, "file").as_deref(), Some("Could not read 'nowhere.svg'."));
-
-    fill(&mut s, "file", &svg.to_string_lossy());
-    assert!(error(&s, "file").is_none());
-    let size = |s: &State, name: &str| s.palette.form.as_ref().unwrap().values()[name].as_i64().unwrap();
-    assert_eq!(size(&s, "width"), 20_100_000);
-    assert_eq!(size(&s, "height"), 10_100_000);
-
-    fill(&mut s, "width", "40.2");
-    let form = s.palette.form.as_mut().unwrap();
-    (form.dialog.unwrap().changed)(form, "width");
-    form::check(&mut s);
-    assert_eq!(args(&s)["scale"].as_f64(), Some(2.0));
-    assert_eq!(size(&s, "height"), 20_200_000);
-
-    let form = s.palette.form.as_mut().unwrap();
-    form.choose("placement", "position");
-    form.fill("x", "5");
-    form.fill("y", "6");
-    assert_eq!(args(&s)["origin"], json!([5_000_000, 6_000_000]));
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

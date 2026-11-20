@@ -35,6 +35,15 @@ pub(crate) const FORMATS: &[(&str, &str, &str, &[&str])] = &[
     ("step", "step", "step", &[]),
     ("step-layers", "step", "step", BOARD_LAYERS),
     ("stpz", "stpz", "stpz", &[]),
+    ("step-fuse", "step", "step", &["--fuse-shapes", "--include-pads", "--include-tracks"]),
+    ("step-cut-vias", "step", "step", &["--cut-vias-in-body", "--include-tracks"]),
+    ("step-origin", "step", "step", &["--user-origin", "10x20mm"]),
+    ("step-net-filter", "step", "step", &["--net-filter", "GND", "--include-tracks", "--include-pads", "--include-zones"]),
+    ("glb-min-distance", "glb", "glb", &["--min-distance", "0.5mm"]),
+    ("glb-fixture", "glb", "glb", BOARD_LAYERS),
+    ("step-fixture", "step", "step", BOARD_LAYERS),
+    ("brep-fixture", "brep", "brep", BOARD_LAYERS),
+    ("glb-models-subst", "glb", "glb", &["--subst-models"]),
     ("step-models", "step", "step", &[]),
     ("step-models-board", "step", "step", &["--board-only"]),
     ("u3d-models", "u3d", "u3d", &[]),
@@ -50,6 +59,7 @@ pub(crate) const FORMATS: &[(&str, &str, &str, &[&str])] = &[
     ("3dpdf", "3dpdf", "pdf", &[]),
 ];
 
+const FIXTURE_BOARD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/model3d/dash-table.kicad_pcb");
 const BBOX_TOLERANCE_MM: f64 = 0.05;
 const RELATIVE_TOLERANCE: f64 = 0.03;
 const SMALL_AREA_MM2: f64 = 1.0;
@@ -629,7 +639,7 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let (mut boards, mut equal, mut failed) = (0, 0, Vec::new());
     let with_models = case.contains("-models");
-    let board_list = if with_models { STEP_BOARDS } else { BOARDS };
+    let board_list: &[&str] = if case.ends_with("-fixture") { &[FIXTURE_BOARD] } else if with_models { STEP_BOARDS } else { BOARDS };
     for relative_path in board_list.iter().filter(|b| filter.is_none_or(|f| b.contains(f))) {
         boards += 1;
         let board = demos.join(relative_path);

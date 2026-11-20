@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 common/database/database_connection.cpp and include/database/database_cache.h.
-// Forced by ODBC: the connection string names the driver. Kelvin reads `Driver={SQLite3}` with an embedded SQLite and refuses other drivers.
+// Forced by ODBC: the connection string names the driver. `Driver={SQLite3}` runs on an embedded SQLite, because the machine may have no ODBC SQLite driver; every other driver and every data source name goes to the ODBC manager of the platform (`odbc.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
 
+use super::odbc::OdbcBackend;
 use crate::pcb::units::format_g;
 
 pub type Row = BTreeMap<String, String>;
@@ -18,6 +19,10 @@ const SQL_VARCHAR: i32 = 12;
 const SQL_NUMERIC: i32 = 2;
 const SQL_DOUBLE: i32 = 8;
 const SQL_INTEGER: i32 = 4;
+
+pub(crate) fn format_double(value: f64) -> String {
+    format_g(value, 6).replace('e', "E")
+}
 
 fn unix_seconds() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64)
@@ -62,14 +67,96 @@ impl DatabaseCache {
 
 #[derive(Debug)]
 pub struct DatabaseConnection {
-    conn: Option<Connection>,
+    conn: Option<Backend>,
     dsn: String,
+    user: String,
+    password: String,
+    timeout: i32,
     connection_string: String,
     last_error: String,
     tables: BTreeMap<String, String>,
     column_cache: BTreeMap<String, BTreeMap<String, i32>>,
     quote_char: char,
     cache: DatabaseCache,
+}
+
+#[derive(Debug)]
+enum Backend {
+    Sqlite(Connection),
+    Odbc(OdbcBackend),
+}
+
+type Catalog = (String, String, Vec<(String, i32)>);
+
+impl Backend {
+    fn quote_char(&self) -> Option<char> {
+        match self {
+            Backend::Sqlite(_) => None,
+            Backend::Odbc(odbc) => odbc.quote_char(),
+        }
+    }
+
+    fn catalog(&self, table: &str) -> Result<Option<Catalog>, String> {
+        match self {
+            Backend::Sqlite(conn) => sqlite_catalog(conn, table),
+            Backend::Odbc(odbc) => match odbc.find_table(table)? {
+                Some((name, kind)) => {
+                    let columns = odbc.columns(&name)?;
+                    Ok(Some((name, kind, columns)))
+                }
+                None => Ok(None),
+            },
+        }
+    }
+
+    fn query(&self, query: &str, parameter: Option<&str>) -> Result<Vec<Row>, String> {
+        match self {
+            Backend::Sqlite(conn) => sqlite_query(conn, query, parameter),
+            Backend::Odbc(odbc) => odbc.query(query, parameter),
+        }
+    }
+}
+
+fn sqlite_catalog(conn: &Connection, table: &str) -> Result<Option<Catalog>, String> {
+    let found = conn
+        .query_row(
+            "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name LIKE ?1 ESCAPE '\\' ORDER BY name LIMIT 1",
+            [table.replace('\\', "\\\\")],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )
+        .map(Some)
+        .or_else(|error| match error {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            other => Err(other),
+        })
+        .map_err(|error| error.to_string())?;
+    let Some((key, kind)) = found else { return Ok(None) };
+    let columns: Result<Vec<(String, String)>, rusqlite::Error> = conn
+        .prepare(&format!("PRAGMA table_info(\"{}\")", key.replace('"', "\"\"")))
+        .and_then(|mut statement| statement.query_map([], |row| Ok((row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?.collect());
+    let columns = columns.map_err(|error| error.to_string())?.into_iter().map(|(name, declared)| (name, sql_type_of_declared(&declared))).collect();
+    Ok(Some((key, kind.to_uppercase(), columns)))
+}
+
+fn sqlite_query(conn: &Connection, query: &str, parameter: Option<&str>) -> Result<Vec<Row>, String> {
+    let mut statement = conn.prepare(query).map_err(|error| error.to_string())?;
+    let names: Vec<String> = statement.column_names().into_iter().map(String::from).collect();
+    let declared: Vec<i32> = statement.columns().map(|column| column.decl_type().map_or(SQL_VARCHAR, sql_type_of_declared)).collect();
+    let mut rows = match parameter {
+        Some(value) => statement.query([value]),
+        None => statement.query([]),
+    }
+    .map_err(|error| error.to_string())?;
+    let mut results = Vec::new();
+    while let Some(row) = rows.next().map_err(|error| error.to_string())? {
+        let mut result = Row::new();
+        for (index, name) in names.iter().enumerate() {
+            let value = row.get_ref(index).map_err(|error| error.to_string())?;
+            result.insert(name.clone(), value_text(value, declared[index]));
+        }
+        results.push(result);
+    }
+    Ok(results)
 }
 
 fn odbc_attributes(connection_string: &str) -> Vec<(String, String)> {
@@ -120,8 +207,8 @@ fn sqlite_text_of_real(value: f64) -> String {
 fn value_text(value: ValueRef<'_>, declared: i32) -> String {
     match value {
         ValueRef::Null | ValueRef::Blob(_) => String::new(),
-        ValueRef::Integer(number) if is_floating_type(declared) => format_g(number as f64, 6).replace('e', "E"),
-        ValueRef::Real(number) if is_floating_type(declared) => format_g(number, 6).replace('e', "E"),
+        ValueRef::Integer(number) if is_floating_type(declared) => format_double(number as f64),
+        ValueRef::Real(number) if is_floating_type(declared) => format_double(number),
         ValueRef::Integer(number) => number.to_string(),
         ValueRef::Real(number) => sqlite_text_of_real(number),
         ValueRef::Text(bytes) => String::from_utf8_lossy(bytes).into_owned(),
@@ -129,18 +216,22 @@ fn value_text(value: ValueRef<'_>, declared: i32) -> String {
 }
 
 impl DatabaseConnection {
-    pub fn new(connection_string: &str, connect_now: bool) -> DatabaseConnection {
+    pub fn new(connection_string: &str, timeout: i32, connect_now: bool) -> DatabaseConnection {
         let mut connection = DatabaseConnection::empty();
         connection.connection_string = connection_string.to_string();
+        connection.timeout = timeout;
         if connect_now {
             connection.connect();
         }
         connection
     }
 
-    pub fn with_dsn(data_source_name: &str, connect_now: bool) -> DatabaseConnection {
+    pub fn with_dsn(data_source_name: &str, user: &str, password: &str, timeout: i32, connect_now: bool) -> DatabaseConnection {
         let mut connection = DatabaseConnection::empty();
         connection.dsn = data_source_name.to_string();
+        connection.user = user.to_string();
+        connection.password = password.to_string();
+        connection.timeout = timeout;
         if connect_now {
             connection.connect();
         }
@@ -151,6 +242,9 @@ impl DatabaseConnection {
         DatabaseConnection {
             conn: None,
             dsn: String::new(),
+            user: String::new(),
+            password: String::new(),
+            timeout: 0,
             connection_string: String::new(),
             last_error: String::new(),
             tables: BTreeMap::new(),
@@ -173,22 +267,26 @@ impl DatabaseConnection {
                 return false;
             }
         }
+        if let Some(quote) = self.conn.as_ref().and_then(Backend::quote_char) {
+            self.quote_char = quote;
+        }
         self.tables.clear();
         true
     }
 
-    fn open(&self) -> Result<Connection, String> {
+    fn open(&self) -> Result<Backend, String> {
         if self.connection_string.is_empty() {
-            return Err(format!("Data source name {:?} is not available: Kelvin reads connection strings with Driver={{SQLite3}} only", self.dsn));
+            return OdbcBackend::connect("", &self.dsn, &self.user, &self.password, self.timeout).map(Backend::Odbc);
         }
         let attributes = odbc_attributes(&self.connection_string);
         let find = |names: &[&str]| attributes.iter().find(|(key, _)| names.contains(&key.as_str())).map(|(_, value)| value.as_str());
         let driver = find(&["driver"]).unwrap_or_default();
         if !driver.to_ascii_lowercase().starts_with("sqlite3") {
-            return Err(format!("Data source name not found and no ODBC driver {driver:?} is available: Kelvin reads Driver={{SQLite3}} only"));
+            return OdbcBackend::connect(&self.connection_string, "", "", "", self.timeout).map(Backend::Odbc);
         }
         let path = find(&["database", "dbq"]).ok_or_else(|| "The connection string has no Database".to_string())?;
         Connection::open_with_flags(Path::new(path), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+            .map(Backend::Sqlite)
             .map_err(|error| error.to_string())
     }
 
@@ -213,43 +311,21 @@ impl DatabaseConnection {
         let required_lower: BTreeSet<String> = required_columns.iter().map(|column| column.to_lowercase()).collect();
         let optional_lower: BTreeSet<String> = optional_columns.iter().map(|column| column.to_lowercase()).collect();
 
-        let found: Result<Option<(String, String)>, rusqlite::Error> = conn
-            .query_row(
-                "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name LIKE ?1 ESCAPE '\\' ORDER BY name LIMIT 1",
-                [table.replace('\\', "\\\\")],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-            )
-            .map(Some)
-            .or_else(|error| match error {
-                rusqlite::Error::QueryReturnedNoRows => Ok(None),
-                other => Err(other),
-            });
-        let (key, kind) = match found {
+        let (key, kind, columns) = match conn.catalog(table) {
             Ok(Some(found)) => found,
             Ok(None) => return false,
             Err(error) => {
-                self.last_error = error.to_string();
+                self.last_error = error;
                 return false;
             }
         };
 
-        let columns: Result<Vec<(String, String)>, rusqlite::Error> = conn
-            .prepare(&format!("PRAGMA table_info(\"{}\")", key.replace('"', "\"\"")))
-            .and_then(|mut statement| statement.query_map([], |row| Ok((row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?.collect());
-        let columns = match columns {
-            Ok(columns) => columns,
-            Err(error) => {
-                self.last_error = error.to_string();
-                return false;
-            }
-        };
-
-        self.tables.insert(key.clone(), kind.to_uppercase());
+        self.tables.insert(key.clone(), kind);
         let mut columns_in_catalog = BTreeSet::new();
-        for (name, declared) in columns {
+        for (name, data_type) in columns {
             let lower = name.to_lowercase();
             if required_lower.contains(&lower) || optional_lower.contains(&lower) {
-                self.column_cache.entry(key.clone()).or_default().insert(name, sql_type_of_declared(&declared));
+                self.column_cache.entry(key.clone()).or_default().insert(name, data_type);
                 columns_in_catalog.insert(lower);
             }
         }
@@ -272,24 +348,7 @@ impl DatabaseConnection {
 
     fn run_query(&self, query: &str, parameter: Option<&str>) -> Result<Vec<Row>, String> {
         let conn = self.conn.as_ref().ok_or_else(|| "Called a query without a valid connection".to_string())?;
-        let mut statement = conn.prepare(query).map_err(|error| error.to_string())?;
-        let names: Vec<String> = statement.column_names().into_iter().map(String::from).collect();
-        let declared: Vec<i32> = statement.columns().map(|column| column.decl_type().map_or(SQL_VARCHAR, sql_type_of_declared)).collect();
-        let mut rows = match parameter {
-            Some(value) => statement.query([value]),
-            None => statement.query([]),
-        }
-        .map_err(|error| error.to_string())?;
-        let mut results = Vec::new();
-        while let Some(row) = rows.next().map_err(|error| error.to_string())? {
-            let mut result = Row::new();
-            for (index, name) in names.iter().enumerate() {
-                let value = row.get_ref(index).map_err(|error| error.to_string())?;
-                result.insert(name.clone(), value_text(value, declared[index]));
-            }
-            results.push(result);
-        }
-        Ok(results)
+        conn.query(query, parameter)
     }
 
     pub fn select_one(&mut self, table: &str, where_clause: (&str, &str)) -> Option<Row> {

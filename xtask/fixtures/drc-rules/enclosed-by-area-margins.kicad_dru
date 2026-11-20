@@ -1,0 +1,18 @@
+# board: xtask/fixtures/drc-rules/boards/enclosed-by-area-margins.kicad_pcb
+(version 1)
+
+(rule "mask exact"
+	(condition "A.Type == 'Footprint' && A.Reference == 'FM'")
+	(constraint assertion "!A.enclosedByArea('MaskExact')"))
+
+(rule "mask wide"
+	(condition "A.Type == 'Footprint' && A.Reference == 'FW'")
+	(constraint assertion "!A.enclosedByArea('MaskWide')"))
+
+(rule "silk wide"
+	(condition "A.Type == 'Footprint' && A.Reference == 'FS'")
+	(constraint assertion "!A.enclosedByArea('SilkWide')"))
+
+(rule "silk small"
+	(condition "A.Type == 'Footprint' && A.Reference == 'FT'")
+	(constraint assertion "!A.enclosedByArea('SilkSmall')"))

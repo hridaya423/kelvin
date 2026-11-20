@@ -31,14 +31,14 @@ fn no_source(_: &LibId) -> Option<LibSymbol> {
 #[test]
 fn connect_disconnect_and_select_one() {
     let connection_string = connection_string();
-    let mut dc = DatabaseConnection::new(&connection_string, false);
+    let mut dc = DatabaseConnection::new(&connection_string, 2, false);
     assert!(dc.connect());
     assert!(dc.is_connected());
     dc.disconnect();
     assert!(!dc.is_connected());
     assert!(dc.connect());
     dc.disconnect();
-    drop(DatabaseConnection::new(&connection_string, true));
+    drop(DatabaseConnection::new(&connection_string, 2, true));
 
     assert!(dc.connect());
     assert!(dc.cache_table_info("Resistors", &names(&["Part ID", "MPN"]), &BTreeSet::new()));
@@ -54,7 +54,7 @@ fn connect_disconnect_and_select_one() {
 
 #[test]
 fn generated_columns_are_trusted() {
-    let mut dc = DatabaseConnection::new(&connection_string(), true);
+    let mut dc = DatabaseConnection::new(&connection_string(), 2, true);
     assert!(dc.is_connected());
     assert!(dc.cache_table_info("GeneratedTest", &names(&["part id", "value", "resistance", "fulldesc"]), &BTreeSet::new()));
 
@@ -65,7 +65,7 @@ fn generated_columns_are_trusted() {
 
 #[test]
 fn an_unknown_driver_does_not_connect() {
-    let mut dc = DatabaseConnection::new("Driver={No Such Driver};Database=x", false);
+    let mut dc = DatabaseConnection::new("Driver={No Such Driver};Database=x", 2, false);
     assert!(!dc.connect());
     assert!(!dc.is_connected());
     assert!(!dc.last_error().is_empty());

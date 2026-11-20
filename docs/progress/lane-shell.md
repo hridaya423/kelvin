@@ -6,6 +6,21 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 14:10, layer and font pickers, Delete Items
+
+- Round 28 fault: "By layer", "Layer" and "Font" of Edit Text and Graphic Properties are pickers now (swatch and board layer name, type to narrow, "No change" or "Any layer" first). The other value fields there were checked: bold, italic, keep upright and visible are choices (Leave unchanged, Yes, No); lengths are number fields. Judged `D:/kelvin/snaps/globaledit/pk2-edit-text-graphics.png`.
+- New: Delete Items (engine command `board.delete_items`, dialog). Judged `D:/kelvin/snaps/globaledit/pk-delete-items.png`. Details: `docs/progress/dialogs-pcb.md`, slice 4. Tests: engine delete test, app 166 pass.
+
+### 2026-11-20 13:05, round 27 scenes
+
+- Add Row and Add Existing set `LibraryTables.reveal` in the state functions (`library_tables_add`, `library_tables_add_existing`); `poll` takes the flag and sends the scroll and the caret (`reveal_library_row`), so the click, the palette command, the key and the scene get it. The click handlers of the view are plain again. Judged: `D:/kelvin/snaps/libtables4/lt-symbol-libraries-bad-row.png` (row 224 in view, caret in its Nickname cell).
+- Scene `layer-menu` opens the menu under the active layer row: `D:/kelvin/snaps/layermenu/lm2-layer-menu.png`.
+
+### 2026-11-20 12:40, net names unescaped, Edit Text and Graphic Properties
+
+- Round 26 fault: net names show through `unescape_string` now (`NetEntry::label`): Nets tab rows, filter match, tooltips, palette `#` hits, zone card, zone status line. The inspector already did. Names that go to the engine or the project file stay as stored. Test `the_nets_tab_shows_and_filters_a_net_name_unescaped` (a `/VPP{slash}MCLR` name).
+- New: Edit Text and Graphic Properties (engine command `board.edit_text_and_graphics` and dialog); details and open items in `docs/progress/dialogs-pcb.md`, slice 3. Judged: `D:/kelvin/snaps/globaledit/ge-edit-text-graphics.png`, `ge-edit-text-graphics-defaults.png`. Tests: engine 1,521 lib tests pass, app 165.
+
 ### 2026-11-20 11:50, round 25 faults
 
 - A. Add Row and Add Existing (Manage Libraries) scroll the new row into view and put the caret in its Nickname cell (`library_tables/view.rs::show_selected`; Add Existing only when the library was added, not when the nickname exists already). Judged: `D:/kelvin/snaps/libtables3/lt-add-row.png` (real click, script `D:/kelvin/shell/scripts/library_add_row.json`: row 224 in the picture, caret in the cell). Test line: `library_tables_selected_key` names the new row.

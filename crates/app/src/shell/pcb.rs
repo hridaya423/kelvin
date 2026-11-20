@@ -154,6 +154,10 @@ impl Pcb {
         self.draw_ratsnest(scene);
     }
 
+    pub fn has_unconnected(&self, net: i32) -> bool {
+        self.edges.iter().any(|edge| edge.net == net)
+    }
+
     fn draw_ratsnest(&mut self, scene: &mut Scene) {
         for handle in self.ratsnest_shapes.drain(..) {
             scene.remove(handle);

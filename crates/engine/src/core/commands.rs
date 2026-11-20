@@ -14,7 +14,7 @@ use super::{
     CommandError, design_block, drawing_sheet, drc_rules, item_effects, item_properties, pcb_align, pcb_array, pcb_barcode, pcb_corner,
     pcb_create, pcb_delete, pcb_dimension, pcb_draw, pcb_edit, pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item,
     pcb_modify_lines, pcb_outset, pcb_pack, pcb_polygon_boolean, pcb_property, pcb_route, pcb_shape_edit, pcb_swap, pcb_text,
-    pcb_track, pcb_via, pcb_zone_create, sch_align, sch_annotate, sch_clipboard, sch_create, sch_cvpcb, sch_delete, sch_draw,
+    pcb_track, pcb_via, pcb_zone_create, pcb_zone_derived, sch_align, sch_annotate, sch_clipboard, sch_create, sch_cvpcb, sch_delete, sch_draw,
     sch_edit, sch_fields, sch_find, sch_increment, sch_item, sch_justify, sch_label, sch_properties, sch_repeat, sch_sheet,
     sch_swap, sch_swap_labels, sch_symbol, symbol_edit, sync, variants,
 };
@@ -330,6 +330,8 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_draw::ADD_BEZIER,
     pcb_text::ADD_TEXT,
     pcb_text::ADD_TEXT_BOX,
+    super::pcb_global_edit::EDIT_TEXT_AND_GRAPHICS,
+    super::pcb_global_delete::DELETE_ITEMS,
     pcb_barcode::ADD_BARCODE,
     pcb_barcode::EDIT_BARCODE,
     pcb_track::ADD_TRACK,
@@ -337,6 +339,8 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_zone_create::ADD_POLYGON,
     pcb_zone_create::ADD_ZONE,
     pcb_zone_create::ADD_RULE_AREA,
+    pcb_zone_derived::ADD_ZONE_CUTOUT,
+    pcb_zone_derived::ADD_ZONE_SIMILAR,
     pcb_dimension::ADD_DIMENSION_ALIGNED,
     pcb_dimension::ADD_DIMENSION_ORTHOGONAL,
     pcb_dimension::ADD_DIMENSION_CENTER,
@@ -569,16 +573,19 @@ fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 }
 
 fn item_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let id = args.id("id");
+    set_item_property(commit, args.id("id"), args.opt_text("field"), args.text("property"), args.json("value"))
+}
+
+pub(super) fn set_item_property(commit: &mut Commit, id: Kiid, field: Option<&str>, property: &str, value: &serde_json::Value) -> Result<(), CommandError> {
     let (doc, holder) = item_properties::holder(commit.design(), id)?;
-    if doc == DocId::Board && pcb_property::completes(commit.design(), id, args.text("property")) {
+    if doc == DocId::Board && pcb_property::completes(commit.design(), id, property) {
         let context = FlipContext::new(commit.design().pcb());
-        return pcb_property::set_property(commit, &context, id, args.text("property"), args.json("value"));
+        return pcb_property::set_property(commit, &context, id, property, value);
     }
     let slot = commit.design().locate(doc, holder).ok_or(CommandError::UnknownItem(id))?;
     let mut item = commit.design().get(doc, slot);
-    let target = item_properties::Target { id, field: args.opt_text("field") };
-    let effects = item_properties::set_property(commit.design(), doc, &mut item, target, args.text("property"), args.json("value"))?;
+    let target = item_properties::Target { id, field };
+    let effects = item_properties::set_property(commit.design(), doc, &mut item, target, property, value)?;
     commit.modify(doc, holder, |slot| *slot = item)?;
     item_effects::apply(commit, doc, holder, effects)
 }

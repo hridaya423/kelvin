@@ -16,7 +16,8 @@ use super::super::component_class::wx_split;
 use super::super::drc::dp_suffix::match_dp_suffix;
 use super::super::drc::geometry::flash_layer;
 use super::super::drc::item_props::is_connected;
-use super::super::item::{Drawing, PCB_FOOTPRINT_T, PCB_PAD_T, PCB_VIA_T, PCB_ZONE_T};
+use super::super::item::{PCB_FOOTPRINT_T, PCB_PAD_T, PCB_VIA_T, PCB_ZONE_T};
+use super::super::plot::layer_outlines::{footprint_pads_to_poly_set, transform_fp_shapes_to_poly_set};
 use super::super::layer::{Lset, PcbLayerId, B_CU, B_SILKS, F_CU, F_SILKS, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
 use super::super::track::{Via, ViaType};
@@ -412,22 +413,9 @@ fn intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
 }
 
 fn footprint_to_poly_set(board: &ExprBoard, footprint: u32, layer: PcbLayerId, max_error: i32, buffer: &mut ShapePolySet) {
-    let fp = &board.board.footprints[footprint as usize];
-    for pad in 0..fp.pads.len() as u32 {
-        let item = ItemId::Pad { footprint, pad };
-        if flash_layer(board, item, layer) {
-            board.transform_shape_to_polygon(item, buffer, layer, 0, max_error, ErrorLoc::Outside);
-        }
-    }
-    for (d, drawing) in fp.drawings.iter().enumerate() {
-        if let Drawing::Shape(shape) = drawing {
-            if fp.private_layers.contains(shape.layer) || shape.layer != layer {
-                continue;
-            }
-            let item = ItemId::FpDrawing { footprint, drawing: d as u32 };
-            board.transform_shape_to_polygon(item, buffer, layer, 0, max_error, ErrorLoc::Outside);
-        }
-    }
+    let flashed = |pad: usize| flash_layer(board, ItemId::Pad { footprint, pad: pad as u32 }, layer);
+    footprint_pads_to_poly_set(board.board, footprint as usize, buffer, layer, 0, max_error, ErrorLoc::Outside, flashed);
+    transform_fp_shapes_to_poly_set(board.board, &board.board.footprints[footprint as usize], buffer, layer, max_error, ErrorLoc::Outside);
 }
 
 fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {

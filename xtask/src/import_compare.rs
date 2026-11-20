@@ -83,12 +83,12 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let relative = Path::new(&relative);
         let shown = relative.to_string_lossy().replace('\\', "/");
         let oracle = root.join("kicad").join(relative);
-        if !CONSOLE.iter().all(|name| oracle.join(name).exists()) && !run_kicad(&cli_format, *kind, path, &oracle, &root.join("work")) {
+        if !CONSOLE.iter().all(|name| oracle.join(name).exists()) && !run_kicad(&cli_format, *kind, path, &oracle, &root.join(format!("work-{}", std::process::id()))) {
             failed.push(format!("{shown}: kicad-cli did not finish"));
             continue;
         }
         let ours = root.join("kelvin").join(relative);
-        run_kelvin(&cli_format, *kind, path, &ours, &root.join("work-kelvin"));
+        run_kelvin(&cli_format, *kind, path, &ours, &root.join(format!("work-kelvin-{}", std::process::id())));
         let crashed = read_text(&oracle.join("code.txt")).trim() == KICAD_CRASH;
         let differences = differences(*kind, &oracle, &ours, &root.join("diff").join(relative), crashed);
         if differences.is_empty() && crashed {

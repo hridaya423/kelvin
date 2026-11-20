@@ -193,3 +193,19 @@ Evidence. `cargo xtask vcs`: 21 cases, 21 passed, 0 failed. Engine `vcs::` and `
 Snapshots judged (`D:/kelvin/snaps/interchange-vcs4/`, script `snap.sh`; contact sheets `sheet.png`, `sheet2.png`, `sheet3.png`): faults found and corrected: sync line and links on one row wrapped badly (links moved to a row of their own); the switch and checkbox descriptions ran past the panel edge (description moved under the label, as plain text); a disabled "Set remote" gave no reason (the reason shows beside the button, except for "default remote" and the missing-key case that the field already names); the key placeholder was clipped; a local path scene was mislabelled SSH (KiCad reads an address that ends in `.git` as SSH; the Connection control overrides it). `design-slop` audit: no gradient, glow, glass, pill, icon card or emoji; one accent. Two echoes removed (the key password note shows only with the key password field; the author hint that restated the checkbox). Not fixed: a long address is clipped at the field edge (P3).
 
 Kept deviations and open parts: no modal "Authentication Required" dialog (Kelvin never prompts); no repository `name` field and no table of every repository (Kelvin keeps one default remote, `origin`, for the open project); the HTTPS and SSH logins were not tried against a live server.
+
+## Size limit: the folder swap (2026-11-20, round 31 of the orchestrator)
+
+Fault: `LocalHistory::enforce_size_limit` dropped the results of `rename`, `rename` and `remove_dir_all`. On Windows a scanner or an indexer can hold a file of the old folder for a moment, so `remove_dir_all` failed and a complete copy of the old history stayed beside the project for ever (the test `the_size_limit_keeps_the_newest_commits_and_the_tagged_ones` failed once under load for this reason).
+
+KiCad (`common/local_history.cpp`, `LOCAL_HISTORY::EnforceSizeLimit`, the end of the function) does the same: `wxRenameFile( hist, backupOld ); wxRenameFile( trimPath, hist ); wxFileName::Rmdir( backupOld, wxPATH_RMDIR_RECURSIVE ); return true;` with no check. Kelvin differs on purpose, because the swap can lose the history or leave a second copy:
+
+- If the first rename fails, the trim folder is removed and the call returns false; the history is untouched.
+- If the second rename fails, the old folder is moved back, the trim folder is removed, and the call returns false.
+- The old folder is removed with a bounded retry (five tries, pauses of 0, 50, 100, 200 and 400 ms). If it still cannot be removed, the call still returns true (the history is the trimmed one) and the leftover waits for the next call.
+- At the start of every call (`recover_interrupted_swap`), a `.history_old` or `.history_trim` that an earlier run left is removed. If the `.history` folder is missing and `.history_old` exists (a run died between the two renames), `.history_old` is moved back first.
+
+Tests (`vcs::tests_savers`): `a_leftover_old_folder_that_cannot_be_removed_leaves_the_history_whole_and_the_next_call_removes_it` (on Windows a file of `.history_old` is held open with a share mode that forbids deletion; the call must leave 6 commits and a clean `fsck`, and the call after the release must remove the leftover and trim), and `an_interrupted_swap_that_lost_the_history_folder_is_restored_from_the_old_one`. The first test cannot hold a file of the old folder during the call itself (the old folder only exists after the first rename), so it holds a file of a leftover old folder; the code path that it covers is the same (the removal fails, the next call removes the rest). `vcs::tests_savers`: 15 passed, 3 of 3 runs.
+
+Gate scratch names (same round): `xtask vcs` now works in `$TMP/vcs-gate-<pid>` and removes it when all cases pass.
+

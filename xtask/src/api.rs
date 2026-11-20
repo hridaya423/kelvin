@@ -152,11 +152,11 @@ fn first_difference(a: &Any, b: &Any) -> String {
 pub fn compare(filter: Option<&str>) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("ipc-api");
-    let socket = PathBuf::from(env::var("TMP").unwrap_or_else(|_| env::temp_dir().to_string_lossy().into_owned())).join("ipc-api-gate.sock");
+    let socket = common_script::scratch("ipc-api-gate.sock");
     let config_home = common_script::config_home();
     let _ = fs::remove_dir_all(&config_home);
     unsafe { env::set_var("KICAD_CONFIG_HOME", &config_home) };
-    let set_variables_scratch = config_home.with_file_name("ipc-api-set-variables");
+    let set_variables_scratch = common_script::scratch("ipc-api-set-variables");
     let shared: Arc<Mutex<Option<ApiServer>>> = Arc::new(Mutex::new(None));
     let server = RequestServer::bind(&socket).unwrap_or_else(|e| panic!("{}: {e}", socket.display()));
     let served = Arc::clone(&shared);
@@ -239,6 +239,9 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     for failure in &tally.failures {
         eprintln!("FAIL {failure}");
     }
+    let _ = fs::remove_dir_all(&config_home);
+    let _ = fs::remove_dir_all(&set_variables_scratch);
+    let _ = fs::remove_file(&socket);
     if tally.failures.is_empty() && unread.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 

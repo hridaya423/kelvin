@@ -17,9 +17,13 @@ use super::{error, layer_id, ok, request, Snapshot, Tally};
 const SET_VARIABLES_BOARD_LIMIT: u64 = 300_000;
 const VARIABLES_EXPANDED: usize = 5;
 
-pub fn config_home() -> PathBuf {
+pub fn scratch(name: &str) -> PathBuf {
     let base = env::var("TMP").unwrap_or_else(|_| env::temp_dir().to_string_lossy().into_owned());
-    PathBuf::from(base).join("ipc-api-config")
+    PathBuf::from(base).join(format!("{name}-{}", std::process::id()))
+}
+
+pub fn config_home() -> PathBuf {
+    scratch("ipc-api-config")
 }
 
 fn project_document() -> ct::DocumentSpecifier {

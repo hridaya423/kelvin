@@ -97,6 +97,11 @@ Two tool descriptions outside this lane lost their line continuations, as two vc
 
 Build profile (decision of 2026-11-20, order of 10:00): one profile for everything, `release`. Commands: `cargo check --release -j 4`, `cargo test --release -j 4`, `cargo run -q -j 4 --release -p xtask -- <gate>`, `cargo build --release -j 4 -p kelvin-app`. The `debug` tree of `C:/kelvin-build/target-interchange` is deleted (1.6 GB) and the stale `release/deps` files (older builds of the same crate, 301 files, 1.9 GB) are pruned; drive C went from 40.8 GB to 50 GB free. Prune again after a `Cargo.lock` change and at the start of each slice (rule 15).
 
+Report of 2026-11-20, round 31 faults:
+
+- Scratch names: `api-compare` now uses `$TMP/ipc-api-gate.sock-<pid>`, `$TMP/ipc-api-config-<pid>` and `$TMP/ipc-api-set-variables-<pid>` (`common_script::scratch`). The other gates of this lane with a fixed scratch name are changed in the same commit: `xtask vcs` (`$TMP/vcs-gate-<pid>`, removed after a pass), `import-compare` (`work-<pid>` and `work-kelvin-<pid>` under the format's oracle folder), `import-misc` (`work-<pid>`), `import-project-sch` (`import-project-sch-<pid>`, removed after the run). Not changed, because they belong to other lanes: `xtask/src/drc.rs` (`$TMP/drc-compare`, `work`), `drc_rules.rs` (`$TMP/drc-rules`), `pcb_scene.rs` (`edge-pcb-scene`), `legacy_lib.rs`, `netlist.rs`, `sch.rs`, `sch_scene.rs` (fixed `work` folders under the oracle).
+- Size limit swap: see `vcs.md`, "Size limit: the folder swap".
+
 Report of 2026-11-20, ipc-api slice 4 (branch `t3/altium-footprint-import`, commit `63b1ea47`):
 
 - Rows set to done in `12-programs.md`: IPC API commands GetTextVariables, SetTextVariables, ExpandTextVariables (project and board documents), GetPluginSettingsPath. Gate: `api-compare` on the whole corpus, 295 boards, responses 47,833, equal 47,833, failures 0 (the 65 earlier text-step failures are gone since `c99e0bb3`). Engine tests 1,619 passed; `cargo xtask comments` 0 forbidden.

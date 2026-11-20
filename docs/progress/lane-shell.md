@@ -6,6 +6,10 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 11:20, layer context menu
+
+- New: right press in the Layers tab opens KiCad's layer menu (all copper, all but active, non copper, all, front assembly, front, inner, back, back assembly). Details: `docs/progress/ui-layers.md`, section "Layer context menu". Judged: `D:/kelvin/snaps/layermenu/lm-layer-menu.png`. Test: `the_layer_menu_shows_and_hides_the_layers_of_its_presets_as_kicad_does`. App tests 164 passed at the slice head.
+
 ### 2026-11-20 10:05, import layout shift (cause found), Manage Libraries round 22, Update and Change Symbols
 
 - Model `claude-sonnet-5-5`. Gates before the tag: app 161 tests passed, engine `sch_change_symbols` 3 passed, `cargo check --all-targets` clean, comments 0 forbidden.

@@ -1340,6 +1340,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             s.toggle_net_ratsnest(&name);
         }
     }),
+    ("layer-menu", |s| {
+        s.set_view(View::Board);
+        layers_panel::layer_menu::open(s, [1180.0, 300.0]);
+    }),
     ("nets-filtered", |s| {
         s.set_view(View::Board);
         s.appearance.tab = layers_panel::appearance::Tab::Nets;

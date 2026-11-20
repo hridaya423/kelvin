@@ -128,3 +128,12 @@ pub fn op_zoom(s: &mut State) {
     s.zoom_to_selection(false);
     s.selected.clear();
 }
+
+pub fn cursors(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        s.simulator_cursor_set(1.0e3);
+        s.simulator_cursor_pick(1);
+        s.simulator_cursor_set(2.0e4);
+    }
+}

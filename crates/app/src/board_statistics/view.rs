@@ -75,7 +75,7 @@ fn footer(p: &BoardStatistics, c: &Colors) -> El {
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(Button::new("Close").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.close_board_statistics()).build(&p.kit))
+        .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_board_statistics()).build(&p.kit))
 }
 
 pub fn view(s: &State, p: &BoardStatistics, window: [f32; 2]) -> El {

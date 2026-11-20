@@ -557,8 +557,8 @@ pub fn apply(s: &mut State) {
 }
 
 pub fn record_messages(s: &mut State) {
-    let messages: Vec<(String, String)> = s.last_output["messages"]
-        .as_array()
+    let rows = s.last_output["messages"].as_array().or_else(|| s.last_output["report"].as_array());
+    let messages: Vec<(String, String)> = rows
         .into_iter()
         .flatten()
         .map(|message| (message["severity"].as_str().unwrap_or("info").to_owned(), message["message"].as_str().or_else(|| message["text"].as_str()).unwrap_or_default().to_owned()))
@@ -810,7 +810,7 @@ fn report_panel(form: &Form, c: &Colors) -> Option<El> {
     }
     let title = form.dialog.map(|d| d.report).filter(|title| !title.is_empty())?;
     let lines: Vec<El> = if form.messages.is_empty() {
-        vec![text("Annotate or Clear Annotation reports here.").font(ty::LABEL).color(c.ink_muted)]
+        vec![text(form.dialog.map_or("", |d| d.idle)).font(ty::LABEL).color(c.ink_muted)]
     } else {
         form.messages
             .iter()

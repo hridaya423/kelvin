@@ -998,6 +998,7 @@ impl State {
             Action::InspectConstraints => self.inspect_constraints(),
             Action::DiffFootprint => self.diff_selected_footprint(),
             Action::BoardStatistics => self.open_board_statistics(),
+            Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
             Action::HighContrastToggle => self.toggle_high_contrast(),
@@ -1361,6 +1362,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::PushPadSettings);
     }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
+    ("update-pcb", |s| {
+        s.set_view(View::Board);
+        crate::dialogs::open(s, &crate::dialogs::pcb::UPDATE_PCB);
+    }),
+    ("update-pcb-report", |s| {
+        s.set_view(View::Board);
+        crate::dialogs::open(s, &crate::dialogs::pcb::UPDATE_PCB);
+        (crate::dialogs::pcb::UPDATE_PCB.buttons[0].press)(s);
+    }),
     ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
     ("annotate-messages", |s| {
         sch_dialog_scene(s, Action::Annotate, &[], &[]);
@@ -1839,6 +1849,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("import-non-kicad-refused", import::scenes::refused),
     ("import-non-kicad-unsupported", import::scenes::unsupported),
     ("import-non-kicad-report", import::scenes::report),
+    ("import-non-kicad-done", import::scenes::done),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-empty", export::scenes::empty),

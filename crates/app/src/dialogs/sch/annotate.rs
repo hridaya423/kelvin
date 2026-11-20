@@ -29,6 +29,7 @@ static BUTTONS: [Button; 1] = [Button { label: "Clear Annotation", press: clear 
 
 pub static ANNOTATE: Dialog = Dialog {
     report: "Annotation Messages:",
+    idle: "Annotate or Clear Annotation reports here.",
     title: "Annotate Schematic",
     command: "schematic.annotate",
     controls: &CONTROLS,

@@ -11,7 +11,7 @@ Brief: `docs/briefs/ui.md`, sections "Rules for these streams" and `ui-layers`.
 | Slice | Content | State |
 | --- | --- | --- |
 | 1 | Objects tab, layer display options (inactive layers, flip board view), high contrast keys, `.kicad_prl` round trip, layer colour edit | done (1b: lane `shell`, 2026-11-18) |
-| 2 | Nets tab (net list, filter, ratsnest toggle per net, Show All, Hide Others; done 2026-11-20 10:50). Open: net classes list, net colours and the Net Display Options (the renderer has no net colours), layer presets and viewports in `.kicad_pro`, the layer context menu | partial |
+| 2 | Nets tab (net list, filter, ratsnest toggle per net, Show All, Hide Others; done 2026-11-20 10:50). Net classes list with a ratsnest toggle per class (also kept in the file). Open: net colours and the Net Display Options (the renderer has no net colours), layer presets and viewports in `.kicad_pro`, the layer context menu | partial |
 | 3 | Net inspector panel | not started |
 
 ## Slice 1: what is built
@@ -151,7 +151,7 @@ tab), `theme-edit.png` (F.Cu orange on the board and in the panel after OK).
 - Who: the designer who checks one net on a dense board and wants the ratsnest of the other nets out of the way. How often: many times on a routing session. Shortest path: open the Nets tab, press a net name (the view jumps to it and highlights it), press Hide Others.
 - States: no nets (sentence), no match (sentence), nets hidden (eye off, name muted), net highlighted (washed row).
 - Done: `layers_panel/nets.rs` (virtual list, filter field, eye per net, Show All, Hide Others), `Appearance.hidden_nets` read from and written to `.kicad_prl` (`board.hidden_nets`), `Pcb::hide_nets` redraws the ratsnest without the hidden nets (the ratsnest shapes keep their handles now). Scenes `nets`, `nets-filtered`; judged `D:/kelvin/snaps/nets/n-nets.png`, `n-nets-filtered.png`. Test `the_nets_tab_lists_the_nets_hides_the_ratsnest_of_one_and_keeps_it_in_the_project_file`.
-- Not done, on purpose: the net swatches and the Net colors radios (All, Ratsnest, None) are left out because the renderer has no net colours (`docs/progress/pcb-scene.md`): a radio that nothing reads would be a dead control. The net class list and the right-click menu of a net (Set Net Color, Select Tracks and Vias in net) are open. The demo board has no unconnected ratsnest line, so the picture does not show the ratsnest change: the redraw is not covered by a test.
+- Not done, on purpose: the net swatches and the Net colors radios (All, Ratsnest, None) are left out because the renderer has no net colours (`docs/progress/pcb-scene.md`): a radio that nothing reads would be a dead control. The right-click menus of a net and a net class (Set Net Color, Select Tracks and Vias) are open. The class list shows the classes of the nets (`Default`, `POWER` on the demo board) with their counts; Show All also clears the hidden classes. The demo board has no unconnected ratsnest line, so the picture does not show the ratsnest change: the redraw is not covered by a test.
 
 ## Remains
 

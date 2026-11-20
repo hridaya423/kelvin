@@ -423,6 +423,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::footprint_edit::COPY_PAD_SETTINGS,
     super::footprint_edit::APPLY_PAD_SETTINGS,
     super::footprint_edit::PUSH_PAD_SETTINGS,
+    super::footprint_edit::SET_PAD_PROPERTIES,
     symbol_edit::SYMBOL_LIBRARY_CREATE,
     symbol_edit::LIB_SYMBOL_CREATE,
     symbol_edit::LIB_SYMBOL_DELETE,

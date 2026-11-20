@@ -4,7 +4,7 @@ use serde_json::Value as Json;
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
-use crate::pcb::board::Board;
+use crate::libeval::layers::layer_name;
 use crate::pcb::layer::{B_ADHES, B_CU, B_MASK, B_PASTE, B_SILKS, DWGS_USER, ECO1_USER, ECO2_USER, F_ADHES, F_CU, F_MASK, F_PASTE, F_SILKS, Lset, PcbLayerId};
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::padstack::{DrillShape, PadShape, PadstackMode, UnconnectedLayerMode};
@@ -15,25 +15,13 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
-use super::pcb_property::layer_by_name;
 use super::CommandError;
 
 const EMPTY: &str = "Without it the pad keeps its value.";
 
 const TECHNICAL: [PcbLayerId; 10] = [F_ADHES, B_ADHES, F_PASTE, B_PASTE, F_SILKS, B_SILKS, F_MASK, B_MASK, ECO1_USER, ECO2_USER];
 
-pub(super) const SET_PAD_PROPERTIES: CommandDef = CommandDef {
-    name: "board.set_pad_properties",
-    title: "Set pad properties",
-    description: "Sets the properties of one pad of the board, or the shared values of several pads, in one step, as KiCad's Pad \
-                  Properties dialog does for a pad with the normal padstack: the pad type and number, the net, the position and \
-                  orientation, the shape with its size, trapezoid delta, corner ratios, chamfered corners and offset, the hole, \
-                  the pad to die length and delay, the copper and technical layers, the fabrication property, the clearance, \
-                  solder mask and solder paste overrides (null clears an override), the connection to zones with its thermal \
-                  values, and the teardrop values. An argument that is absent leaves the value as it is. The checks are those \
-                  of the dialog. Not ported: the front, inner and back padstack modes, the custom pad primitives, the backdrill \
-                  and the post machining (the inspector holds the last two), and the reversal of a pad of a flipped footprint.",
-    args: &[
+pub(super) const ARGS: &[ArgDef] = &[
         ArgDef::new("selection", ArgKind::Ids, "The pads to edit.").required(),
         ArgDef::new("number", ArgKind::Text, "The pad number. Only for one pad."),
         ArgDef::new("type", ArgKind::Text, EMPTY).values(&["through_hole", "smd", "connector", "npth", "aperture"]),
@@ -81,7 +69,20 @@ pub(super) const SET_PAD_PROPERTIES: CommandDef = CommandDef {
         ArgDef::new("teardrop_width_percent", ArgKind::Number, "The best teardrop width in percent."),
         ArgDef::new("teardrop_max_width", ArgKind::Integer, "The maximum teardrop width in nanometres."),
         ArgDef::new("teardrop_curved_edges", ArgKind::Bool, EMPTY),
-    ],
+    ];
+
+pub(super) const SET_PAD_PROPERTIES: CommandDef = CommandDef {
+    name: "board.set_pad_properties",
+    title: "Set pad properties",
+    description: "Sets the properties of one pad of the board, or the shared values of several pads, in one step, as KiCad's Pad \
+                  Properties dialog does for a pad with the normal padstack: the pad type and number, the net, the position and \
+                  orientation, the shape with its size, trapezoid delta, corner ratios, chamfered corners and offset, the hole, \
+                  the pad to die length and delay, the copper and technical layers, the fabrication property, the clearance, \
+                  solder mask and solder paste overrides (null clears an override), the connection to zones with its thermal \
+                  values, and the teardrop values. An argument that is absent leaves the value as it is. The checks are those \
+                  of the dialog. Not ported: the front, inner and back padstack modes, the custom pad primitives, the backdrill \
+                  and the post machining (the inspector holds the last two), and the reversal of a pad of a flipped footprint.",
+    args: ARGS,
     kicad_actions: &["pcbnew.InteractiveEdit.properties"],
     run: set_pad_properties,
 };
@@ -108,7 +109,7 @@ fn percent(args: &Args, name: &str) -> Option<f64> {
 
 struct Edit<'a> {
     args: &'a Args,
-    board: &'a Board,
+    nets: &'a [String],
 }
 
 impl Edit<'_> {
@@ -116,7 +117,7 @@ impl Edit<'_> {
         if name.is_empty() {
             return Ok(0);
         }
-        self.board.nets.iter().position(|net| net == name).map(|code| code as i32).ok_or_else(|| bad("net", "the board has no net of that name"))
+        self.nets.iter().position(|net| net == name).map(|code| code as i32).ok_or_else(|| bad("net", "the board has no net of that name"))
     }
 
     fn copper_mask(&self, attribute: PadAttrib, aperture: bool, choice: Option<&str>, current: Lset) -> Result<Lset, CommandError> {
@@ -282,7 +283,7 @@ impl Edit<'_> {
             Some(names) => {
                 let mut layers = Lset::EMPTY;
                 for name in names {
-                    let layer = layer_by_name(self.board, name).filter(|layer| TECHNICAL.contains(layer) || *layer == DWGS_USER).ok_or_else(|| bad("technical_layers", "expected technical layers of a pad"))?;
+                    let layer = TECHNICAL.iter().chain(&[DWGS_USER]).copied().find(|layer| layer_name(layer.0) == *name).ok_or_else(|| bad("technical_layers", "expected technical layers of a pad"))?;
                     layers.set(layer);
                 }
                 layers
@@ -408,6 +409,21 @@ impl Edit<'_> {
     }
 }
 
+pub(super) fn edit_pad(args: &Args, nets: &[String], pad: &mut Pad) -> Result<(), CommandError> {
+    let before = pad.pos;
+    Edit { args, nets }.apply(pad)?;
+    pad.pos = V2 { x: length(args, "x")?.unwrap_or(before.x), y: length(args, "y")?.unwrap_or(before.y) };
+    Ok(())
+}
+
+pub(super) fn one_pad_values(args: &Args, count: usize) -> Result<(), CommandError> {
+    let identity = [("number", args.opt_text("number").is_some()), ("x", args.opt_int("x").is_some()), ("y", args.opt_int("y").is_some())];
+    match identity.iter().find(|(_, given)| *given && count > 1) {
+        Some((name, _)) => Err(bad(name, "the value is set on one pad at a time")),
+        None => Ok(()),
+    }
+}
+
 fn set_pad_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board = commit.design().pcb();
     let wanted: Vec<Kiid> = args.opt_ids("selection").unwrap_or_default().to_vec();
@@ -422,17 +438,9 @@ fn set_pad_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     if found.is_empty() {
         return Err(bad("selection", "no pad is selected"));
     }
-    let identity = [("number", args.opt_text("number").is_some()), ("x", args.opt_int("x").is_some()), ("y", args.opt_int("y").is_some())];
-    if let Some((name, _)) = identity.iter().find(|(_, given)| *given && found.len() > 1) {
-        return Err(bad(name, "the value is set on one pad at a time"));
-    }
-    let edit = Edit { args, board };
+    one_pad_values(args, found.len())?;
     for (_, _, pad) in &mut found {
-        let before = pad.pos;
-        edit.apply(pad)?;
-        let x = length(args, "x")?.unwrap_or(before.x);
-        let y = length(args, "y")?.unwrap_or(before.y);
-        pad.pos = V2 { x, y };
+        edit_pad(args, &board.nets, pad)?;
     }
     for (footprint, index, pad) in found {
         commit.modify(DocId::Board, footprint, |slot| {

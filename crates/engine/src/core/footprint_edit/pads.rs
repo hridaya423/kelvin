@@ -11,6 +11,7 @@ use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::CommandError;
+use super::super::pcb_pad_properties as pad_properties;
 use super::{children_document, footprint_document, modify_footprint};
 
 pub(in super::super) const PLACE_PAD: CommandDef = CommandDef {
@@ -81,6 +82,28 @@ pub(in super::super) const PUSH_PAD_SETTINGS: CommandDef = CommandDef {
     kicad_actions: &["pcbnew.PadTool.PushPadSettings"],
     run: push_pad_settings,
 };
+
+pub(in super::super) const SET_PAD_PROPERTIES: CommandDef = CommandDef {
+    name: "footprint.set_pad_properties",
+    title: "Set pad properties of a library footprint",
+    description: "Sets the properties of pads of a library footprint in one step, as KiCad's Pad Properties dialog does in the                   footprint editor. The arguments are those of board.set_pad_properties, except that a library pad has no net.",
+    args: pad_properties::ARGS,
+    kicad_actions: &["pcbnew.InteractiveEdit.properties"],
+    run: set_pad_properties,
+};
+
+fn set_pad_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let ids = args.ids("selection");
+    pad_ids(commit, ids)?;
+    let doc = children_document(commit.design(), ids)?;
+    pad_properties::one_pad_values(args, ids.len())?;
+    modify_footprint(commit, doc, |footprint| {
+        for pad in footprint.pads.iter_mut().filter(|pad| ids.contains(&pad.uuid)) {
+            pad_properties::edit_pad(args, &[], pad)?;
+        }
+        Ok(())
+    })
+}
 
 fn place_pad(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = footprint_document(commit.design(), args.text("document"))?;

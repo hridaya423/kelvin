@@ -18,7 +18,9 @@ const FOOTER_H: f32 = 56.0;
 const TOOLBAR_H: f32 = 52.0;
 const SIDE_W: f32 = 240.0;
 pub const DOCK_W: f32 = 520.0;
-const DOCK_PLOT_H: f32 = 240.0;
+const DOCK_PLOT_MAX: f32 = 240.0;
+const DOCK_PLOT_MIN: f32 = 170.0;
+const DOCK_CONSOLE_FROM: f32 = 620.0;
 const DOCK_BOTTOM_H: f32 = 108.0;
 const BOTTOM_H: f32 = 170.0;
 const VIEW_H: f32 = 32.0;
@@ -266,7 +268,8 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
         .child(spacer())
         .child(pill(c, "expand", "Expand", false, |s: &mut State| s.simulator_expand(true)))
         .child(pill(c, "close", "Close", false, |s: &mut State| s.close_simulator()));
-    let console = simulator.console;
+    let console = simulator.console && room >= DOCK_CONSOLE_FROM;
+    let plot_h = (room * 0.3).clamp(DOCK_PLOT_MIN, DOCK_PLOT_MAX);
     Some(
         surface(c)
             .key("simulator-dock")
@@ -277,7 +280,7 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
             .label(TITLE)
             .child(head)
             .child(toolbar(s, c, true))
-            .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, DOCK_PLOT_H)))
+            .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, plot_h)))
             .child(view_strip(s, c, true))
             .child(signals(s, c, DOCK_W, false).grow(1.0).min_h(0.0))
             .children(console.then(|| tabs(s, c)))

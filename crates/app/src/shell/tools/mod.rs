@@ -578,7 +578,10 @@ pub fn status(s: &State) -> Option<String> {
 }
 
 pub fn table_properties_scene(s: &mut State, filled: bool) {
-    draw::scene(s, draw::Kind::Table, "commit");
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap_or_default();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "layer": layer, "start": [146_000_000, 80_000_000], "end": [206_000_000, 92_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
     s.item_action(super::model::ItemAction::TableProperties);
     let samples = ["Layer", "Width", "Clearance", "Note", "F.Cu", "0.25", "0.2", "Signal", "In1.Cu", "0.2", "0.2", "Ground\\nplane", "B.Cu", "0.25", "${R1:VALUE}", ""];
     if let Some(draft) = s.palette.form.as_mut().and_then(|form| form.table.as_mut()).filter(|_| filled) {

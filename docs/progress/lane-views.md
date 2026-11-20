@@ -118,6 +118,19 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-20 18:35, "rule-area tokens of directive labels; first fast loop; final STEP numbers", model `claude-sonnet-5-5`,
+  branch `t3/resume-views-lane`, tag `ok/views` at `f3e9ef91` (dev-next `216ff80c` merged). Debug loop: `cargo te` 1,654
+  passed, 3 ignored; `cargo ti` ok; `cargo to` ok (13 test programs, 0 failed); `cargo xtask comments` 0 forbidden. Rule-area
+  tokens: a directive label shows DNP and the three EXCLUDE_FROM_* texts of the rule area that holds it (engine
+  `directive_in_rule_area`, used by the plot and by the painter); text equal to `kicad-cli sch export svg` on a private sheet
+  (`D:/kelvin/tmp/ra-private`); render test `a_directive_label_inside_a_rule_area_shows_the_attributes_of_the_area`. Ledger
+  rows set: schematic painter (`13-core.md`), 3D loaders (STEP done, IGES and .emn open), 3D builder (`12-programs.md`).
+  Full STEP run of the coil head (`D:/kelvin/views/step-check-all12.txt`): 7,141 of 7,141 files load, 0 not loaded;
+  19,050,660 triangles against 19,259,163 in gate 8 (1.08 percent fewer); 415 files differ from gate 8, 40 from gate 11.
+  Open ledger rows of the lane, largest first: capped, post-machined and back-drilled vias in the 3D builder (XL, needs
+  render crate work and a fixture), OpenGL selection and hover highlight (XL, with the ray tracer scene), IGES loader (XL),
+  gerbview-ui rows, the Dwgs.User colour (see `docs/progress/3d-viewer.md`).
+
 - 2026-11-20 17:20, "3D viewer: dashed strokes, hatched fills, text boxes, tables", model `claude-sonnet-5-5`, branch
   `t3/resume-views-lane`, tag `ok/views` at `9a2af66e` (feature commit `21e29086`; dev-next merged). Check
   (`--all-targets`, release: engine, CLI, render, xtask) passes; tests (release, same crates) all pass, engine 1,651
@@ -257,3 +270,5 @@ No change needed; the scene is the gate's state ("Follow plot settings", stackup
 Answered at 07:14: the IDF palette counter per model cache is accepted (the difference from KiCad's GUI is in the note
 of the 12-programs row "3D model cache and loaders"); the palette form for queries is on lane shell's list; the two
 Altium warnings are known. No open item.
+
+2026-11-20 18:35: first three loops of the debug profile (rule 6), first build included. `cargo te` 291 s (about 145 s of build, 147 s of tests); `cargo ti` 164 s; `cargo to` 120 s after the xtask fix of the merge (44 s to the first failure). Drive C had 49 GB free; the build directory held 3.0 GB after the release folder was deleted.

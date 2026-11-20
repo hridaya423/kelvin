@@ -6,6 +6,12 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 03:20, Position Relative To
+
+- New: `board_item.position_relative` and the Position Relative To dialog (reference grid origin, footprint or point; Cartesian or polar offset; Reset offset). Parity row partial. Snapshot `D:/kelvin/snaps/pr1/p-position-relative.png`.
+- Not started, with the reason: Offset Item is the vector step of the interactive Offset tool and has no entry of its own; Track and Via Dimensions looks covered by the Custom Track/Via Size card of the router (lane board): please confirm so that I can close the row.
+- Gates at this head: `cargo te` 1,697 pass; `cargo ti` and `cargo to` pass; app tests 219 pass; `cargo xtask comments` 0 forbidden.
+
 ### 2026-11-21 02:10, round 39 corrections and Cleanup Tracks and Vias
 
 - Merged `dev` `4393d708`.

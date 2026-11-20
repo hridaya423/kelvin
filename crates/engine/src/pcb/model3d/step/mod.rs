@@ -45,10 +45,11 @@ const RANGE_SLACK: f64 = 4.0;
 const BOUNDARY_LIMIT_PER_TOLERANCE: f64 = 10.0;
 const SEARCH_ITERATIONS: usize = 100;
 const BLOW_UP_DIAMETERS: f64 = 1.0;
+const WRAPPED_LIMIT_PER_TOLERANCE: f64 = 20.0;
+const WRAPPED_SHARE: f64 = 0.02;
+const MINIMUM_WRAPPED_TRIANGLES: usize = 3;
 const EDGE_SAMPLES: u32 = 16;
 const FACE_REACH_RATIO: f64 = 1.2;
-const CHORD_LIMIT_PER_TOLERANCE: f64 = 20.0;
-const CHORD_FOLD_FRACTION: f64 = 1.0;
 
 pub fn load_step(path: &Path) -> Result<Scene, StepError> {
     let bytes = std::fs::read(path).map_err(|_| StepError::Unreadable)?;
@@ -286,21 +287,24 @@ fn boundary_projects_onto_surface(piece: &Compressed, tolerance: f64, limit: f64
     })
 }
 
-fn has_folded_triangle(surface: &Surface, polygon: &PolygonMesh, limit: f64) -> bool {
+fn is_wrapped(surface: &Surface, polygon: &PolygonMesh, limit: f64) -> bool {
     if matches!(surface, Surface::ElementarySurface(kind) if matches!(**kind, ElementarySurface::Plane(_))) {
         return false;
     }
     let (positions, uvs) = (polygon.positions(), polygon.uv_coords());
-    polygon.faces().triangle_iter().any(|triangle| {
-        (0..3).any(|corner| {
+    let (mut wrapped, mut total) = (0usize, 0usize);
+    for triangle in polygon.faces().triangle_iter() {
+        total += 1;
+        let cuts = (0..3).any(|corner| {
             let (a, b) = (triangle[corner], triangle[(corner + 1) % 3]);
             let (Some(first), Some(second)) = (a.uv, b.uv) else { return false };
             let uv = (uvs[first] + uvs[second]) / 2.0;
-            let chord = positions[a.pos].midpoint(positions[b.pos]);
-            let deviation = surface.subs(uv.x, uv.y).distance(chord);
-            deviation > limit && deviation > CHORD_FOLD_FRACTION * positions[a.pos].distance(positions[b.pos])
-        })
-    })
+            let deviation = surface.subs(uv.x, uv.y).distance(positions[a.pos].midpoint(positions[b.pos]));
+            deviation > limit && deviation > positions[a.pos].distance(positions[b.pos])
+        });
+        wrapped += usize::from(cuts);
+    }
+    wrapped >= MINIMUM_WRAPPED_TRIANGLES && wrapped as f64 > total as f64 * WRAPPED_SHARE
 }
 
 fn face_entity(table: &Table, entry: &PlaceHolder<truck_stepio::r#in::FaceAnyHolder>) -> Option<u64> {
@@ -335,7 +339,7 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
         let boundary_limit = tolerance * BOUNDARY_LIMIT_PER_TOLERANCE;
         let meshed = (!winds_round(&piece, tolerance, boundary_limit) && boundary_projects_onto_surface(&piece, tolerance, boundary_limit)).then(|| {
             let polygon = piece.robust_triangulation(tolerance).to_polygon();
-            (!has_folded_triangle(&piece.faces[0].surface, &polygon, tolerance * CHORD_LIMIT_PER_TOLERANCE)).then_some(polygon)
+            (!is_wrapped(&piece.faces[0].surface, &polygon, tolerance * WRAPPED_LIMIT_PER_TOLERANCE)).then_some(polygon)
         });
         let meshed = meshed.flatten().map(|polygon| {
             let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();

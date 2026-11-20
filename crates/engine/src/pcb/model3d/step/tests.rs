@@ -164,12 +164,6 @@ fn a_face_whose_mesh_leaves_the_extent_of_its_shell_by_more_than_a_diameter_is_l
     assert_eq!(result.unwrap_err(), StepError::NoGeometry);
 }
 
-#[test]
-fn a_helical_strip_whose_triangles_cut_across_its_surface_is_left_out_instead_of_drawn_as_spikes() {
-    let result = load_text(include_str!("coil_strip_face.step"));
-    assert_eq!(result.unwrap_err(), StepError::NoGeometry);
-}
-
 fn longest_edge(model: &S3dModel) -> f32 {
     model
         .meshes
@@ -190,6 +184,12 @@ fn a_strip_that_winds_around_a_cylinder_is_triangulated_in_slabs_of_its_unrolled
     let strip = model(include_str!("coil_cylinder_strip.step"));
     assert!(triangles(&strip) > 40, "{} triangles", triangles(&strip));
     assert!(longest_edge(&strip) < 8.0, "longest edge {}", longest_edge(&strip));
+}
+
+#[test]
+fn a_helical_strip_whose_parameter_polygon_wraps_is_left_out_instead_of_drawn_as_spikes() {
+    let result = load_text(include_str!("coil_strip_face.step"));
+    assert_eq!(result.unwrap_err(), StepError::NoGeometry);
 }
 
 #[test]

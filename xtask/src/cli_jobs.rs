@@ -805,12 +805,28 @@ struct Tally {
     different: usize,
 }
 
+fn kelvin_binary() -> Result<PathBuf, String> {
+    let exe = env::current_exe().map_err(|e| format!("cannot find the xtask binary: {e}"))?;
+    let directory = exe.parent().ok_or("the xtask binary has no directory")?;
+    let kelvin = directory.join(if cfg!(windows) { "kelvin.exe" } else { "kelvin" });
+    let profile = directory.display();
+    let rebuild = format!("build both with the profile of this xtask: cargo build -j 4 --profile <that profile> -p kelvin-cli -p xtask (directory {profile})");
+    let kelvin_time = fs::metadata(&kelvin).and_then(|m| m.modified()).map_err(|_| format!("{} is missing; {rebuild}", kelvin.display()))?;
+    let library_time = fs::metadata(directory.join("libkelvin_cli.rlib")).and_then(|m| m.modified()).ok();
+    if library_time.is_some_and(|library| library > kelvin_time) {
+        return Err(format!("{} is older than libkelvin_cli.rlib, so it is stale; {rebuild}", kelvin.display()));
+    }
+    Ok(kelvin)
+}
+
 pub fn compare_all(arguments: &[&str]) -> ExitCode {
     let kicad_cli = PathBuf::from(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
-    let kelvin = env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(if cfg!(windows) { "kelvin.exe" } else { "kelvin" }))).filter(|path| path.exists());
-    let Some(kelvin) = kelvin else {
-        eprintln!("build the kelvin binary first: cargo build -p kelvin-cli");
-        return ExitCode::FAILURE;
+    let kelvin = match kelvin_binary() {
+        Ok(path) => path,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
     };
     let root = oracle_root();
     let cases = cases(arguments.first().copied(), arguments.get(1).copied());

@@ -149,6 +149,8 @@ pub struct Draw {
     block: Option<String>,
     mode: i32,
     posture: bool,
+    pins: Vec<(V2, bool)>,
+    grid: i32,
 }
 
 const LINE_MODE_FREE: i32 = 0;
@@ -156,11 +158,11 @@ const LINE_MODE_45: i32 = 2;
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode: 1, posture: false }
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode: 1, posture: false, pins: Vec::new(), grid: 0 }
     }
 
     pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool, mode: i32) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode, posture: false };
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode, posture: false, pins: Vec::new(), grid: 0 };
         if kind.corners().is_some() {
             draw.corners = points.to_vec();
         } else if let Some(&first) = points.first() {
@@ -232,6 +234,8 @@ impl Draw {
             self.segments[n - 1] = (at, at);
             return;
         }
+        let forced_side = self.pins.iter().find(|(position, _)| *position == start).map(|&(_, left)| left);
+        let mut at = at;
         let forty_five = self.mode == LINE_MODE_45;
         let posture = self.posture;
         let delta = at - start;
@@ -242,6 +246,12 @@ impl Draw {
         } else {
             (end.x != start.x, end.y != start.y)
         };
+        if let Some(left) = forced_side {
+            if at.x == start.x {
+                at.x += if left { -self.grid } else { self.grid };
+            }
+            (prefer_horizontal, prefer_vertical) = (true, false);
+        }
         let break_vertical = || match (forty_five, posture) {
             (true, false) => V2::new(start.x, at.y - y_dir * delta.x.abs()),
             (true, true) => V2::new(at.x, start.y + y_dir * delta.x.abs()),
@@ -393,10 +403,36 @@ pub fn refresh(s: &mut State) {
     }
 }
 
+fn sheet_pins(s: &State) -> Vec<(V2, bool)> {
+    use kelvin_engine::sch::screen::SchItem;
+    use kelvin_engine::sch::sheet::SheetSide;
+    let Some(design) = s.engine.as_ref().map(|engine| engine.design()) else { return Vec::new() };
+    let Some(doc) = sheet_of(s).0.and_then(|document| design.document(&document).ok()) else { return Vec::new() };
+    design
+        .screen(doc)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Sheet(sheet) => Some(sheet),
+            _ => None,
+        })
+        .flat_map(|sheet| sheet.pins.iter())
+        .filter(|pin| matches!(pin.side, SheetSide::Left | SheetSide::Right))
+        .map(|pin| (pin.text.pos, pin.side == SheetSide::Left))
+        .collect()
+}
+
 fn sync_line_mode(s: &mut State) {
     let mode = s.ui.eeschema.drawing_line_mode;
+    let grid = (s.grid() / 100) as i32;
+    let kind = draw(s).map(|d| d.kind);
+    let pins = if kind.is_some_and(|kind| kind.chain().is_some()) && draw(s).is_some_and(|d| d.pins.is_empty() && d.segments.len() <= 2) { sheet_pins(s) } else { Vec::new() };
     if let Some(d) = draw(s) {
         d.mode = mode;
+        d.grid = grid;
+        if !pins.is_empty() {
+            d.pins = pins;
+        }
     }
 }
 
@@ -1451,6 +1487,22 @@ mod tests {
         assert_eq!(d.segments, vec![(v(0, 0), v(60, 0)), (v(60, 0), v(60, 90))]);
         d.follow(v(30, 0));
         assert_eq!(d.points(), vec![v(0, 0), v(30, 0)]);
+    }
+
+    #[test]
+    fn a_wire_from_a_sheet_pin_leaves_horizontally_and_steps_off_the_edge() {
+        let mut d = Draw::new(Kind::Wire);
+        d.pins = vec![(v(0, 0), false)];
+        d.grid = 10;
+        d.click(v(0, 0));
+        d.follow(v(0, 50));
+        assert_eq!(d.points(), vec![v(0, 0), v(10, 0), v(10, 50)]);
+        let mut left = Draw::new(Kind::Wire);
+        left.pins = vec![(v(0, 0), true)];
+        left.grid = 10;
+        left.click(v(0, 0));
+        left.follow(v(0, 50));
+        assert_eq!(left.points(), vec![v(0, 0), v(-10, 0), v(-10, 50)]);
     }
 
     #[test]

@@ -25,10 +25,10 @@ struct Axis {
 }
 
 impl Axis {
-    fn fit(values: impl Iterator<Item = f64> + Clone, log: bool) -> Axis {
+    fn fit(values: Vec<f64>, log: bool) -> Axis {
         let usable = |v: &f64| v.is_finite() && (!log || *v > 0.0);
-        let lo = values.clone().filter(usable).fold(f64::INFINITY, f64::min);
-        let hi = values.filter(usable).fold(f64::NEG_INFINITY, f64::max);
+        let lo = values.iter().copied().filter(usable).fold(f64::INFINITY, f64::min);
+        let hi = values.iter().copied().filter(usable).fold(f64::NEG_INFINITY, f64::max);
         if !lo.is_finite() || !hi.is_finite() {
             return Axis { lo: if log { 1.0 } else { 0.0 }, hi: if log { 10.0 } else { 1.0 }, log };
         }
@@ -89,10 +89,6 @@ fn decimated(trace: &Trace) -> impl Iterator<Item = (f64, f64)> + '_ {
     trace.x.iter().zip(&trace.y).step_by(stride).map(|(x, y)| (*x, *y))
 }
 
-pub fn unit_label(unit: &str) -> &str {
-    if unit.is_empty() { "" } else { unit }
-}
-
 fn place(label: String, c: &Colors, x: f32, y: f32, w: f32, right: bool) -> El {
     let face = text(label).font(ty::FIGURE).color(c.ink_muted);
     let holder = row().w(w).h(16.0).pin(Some(x), Some(y), None, None);
@@ -109,10 +105,10 @@ pub fn plot(c: &Colors, run: &Run, w: f32, h: f32) -> El {
         seen
     });
     let log_x = run.x_axis.to_lowercase().contains("freq");
-    let x_axis = Axis::fit(run.traces.iter().flat_map(decimated).map(|(x, _)| x), log_x);
+    let x_axis = Axis::fit(run.traces.iter().flat_map(decimated).map(|(x, _)| x).collect(), log_x);
     let side = |index: usize| index.min(1);
     let y_axes: Vec<Axis> = (0..units.len().min(2))
-        .map(|slot| Axis::fit(run.traces.iter().filter(|t| side(units.iter().position(|u| *u == t.unit).unwrap_or(0)) == slot).flat_map(decimated).map(|(_, y)| y), false))
+        .map(|slot| Axis::fit(run.traces.iter().filter(|t| side(units.iter().position(|u| *u == t.unit).unwrap_or(0)) == slot).flat_map(decimated).map(|(_, y)| y).collect(), false))
         .collect();
     let mut shape = Shape::new().view_box(w, h);
     let corner = |u: f32, v: f32| [x0 + u * pw, y1 - v * ph];
@@ -132,7 +128,7 @@ pub fn plot(c: &Colors, run: &Run, w: f32, h: f32) -> El {
         let unit = units.iter().filter(|u| side(units.iter().position(|v| v == *u).unwrap_or(0)) == slot).copied().next().unwrap_or("");
         for tick in axis.ticks() {
             let y = y1 - axis.at(tick) * ph;
-            let label = format!("{}{}", engineering(tick), if slot == 0 { "" } else { unit_label(unit) });
+            let label = format!("{}{}", engineering(tick), if slot == 0 { "" } else { unit });
             labels.push(if slot == 0 { place(label, c, 0.0, y - 8.0, LEFT - 6.0, true) } else { place(label, c, x1 + 6.0, y - 8.0, RIGHT - 6.0, false) });
         }
     }

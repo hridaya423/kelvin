@@ -30,7 +30,7 @@ fn bottom_lines(s: &State) -> &[String] {
     }
 }
 
-fn line_key(s: &State, i: usize) -> Cow<'static, str> {
+fn line_key(s: &State, i: usize) -> Cow<'_, str> {
     let tab = s.simulator.as_ref().map_or(0, |simulator| simulator.bottom as usize);
     Cow::Owned(format!("sim-line-{tab}-{i}"))
 }

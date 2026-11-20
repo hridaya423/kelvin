@@ -118,6 +118,45 @@ pub fn expectations(engine: &Engine, snapshot: &Snapshot, token: &str) -> Vec<(S
     let pad_other = bc::GetPadShapeAsPolygon { board: Some(other.clone()), pads: Vec::new(), layer: layer_proto };
     out.push(("GetPadShapeAsPolygon (other board)".to_string(), request(token, &pad_other), error(token, ApiStatusCode::AsBadRequest, "the requested document other.kicad_pcb is not open")));
 
+    let hit = |item: Kiid, position: V2, tolerance: i32| cmd::HitTest {
+        header: header.clone(),
+        id: Some(uuid_of(item)),
+        position: Some(ct::Vector2 { x_nm: i64::from(position.x), y_nm: i64::from(position.y) }),
+        tolerance,
+    };
+    let verdict = |hit: bool| cmd::HitTestResponse { result: if hit { cmd::HitTestResult::HtrHit } else { cmd::HitTestResult::HtrNoHit } as i32 };
+    let far = V2::new(1_900_000_000, 1_900_000_000);
+    for track in &tracks {
+        let on_track = match track {
+            BoardTrack::Track(segment) => segment.mid.unwrap_or_else(|| V2::new((segment.start.x + segment.end.x) / 2, (segment.start.y + segment.end.y) / 2)),
+            BoardTrack::Via(via) => via.pos,
+        };
+        out.push(("HitTest (on a track or via)".to_string(), request(token, &hit(track.uuid(), on_track, 0)), ok(token, &verdict(true))));
+        out.push(("HitTest (far from a track or via)".to_string(), request(token, &hit(track.uuid(), far, 0)), ok(token, &verdict(false))));
+    }
+    for uuid in pad_ids.iter().take(40) {
+        let Some(ItemId::Pad { footprint, pad }) = expr.item_by_uuid(uuid) else { continue };
+        let pad = &board.footprints[footprint as usize].pads[pad as usize];
+        let reach = pad.bounding_radius(settings.max_error);
+        out.push(("HitTest (a pad within its radius)".to_string(), request(token, &hit(*uuid, pad.pos, reach)), ok(token, &verdict(true))));
+        out.push(("HitTest (far from a pad)".to_string(), request(token, &hit(*uuid, far, 0)), ok(token, &verdict(false))));
+    }
+    for &(index, uuid) in footprint_ids.iter().take(10) {
+        let centre = expr.footprint_bbox(index, false).centre();
+        out.push(("HitTest (centre of a footprint)".to_string(), request(token, &hit(uuid, centre, 0)), ok(token, &verdict(true))));
+        out.push(("HitTest (far from a footprint)".to_string(), request(token, &hit(uuid, far, 0)), ok(token, &verdict(false))));
+    }
+    for zone in board.zones.iter().filter(|zone| !shared.contains(&zone.uuid)).take(5) {
+        out.push(("HitTest (far from a zone)".to_string(), request(token, &hit(zone.uuid, far, 0)), ok(token, &verdict(false))));
+    }
+    out.push((
+        "HitTest (unknown id)".to_string(),
+        request(token, &hit(Kiid::random(), V2::new(0, 0), 0)),
+        error(token, ApiStatusCode::AsBadRequest, "the requested item ID is not present in the given document"),
+    ));
+    let elsewhere = cmd::HitTest { header: Some(ct::ItemHeader { document: Some(other.clone()), container: None, field_mask: None }), ..hit(Kiid::random(), V2::new(0, 0), 0) };
+    out.push(("HitTest (other board)".to_string(), request(token, &elsewhere), error(token, ApiStatusCode::AsUnhandled, "no handler available for request of type kiapi.common.commands.HitTest")));
+
     let layers = [F_CU, IN1_CU, B_CU, F_MASK];
     let mut entry_items: Vec<Kiid> = pad_ids.iter().copied().take(100).collect();
     entry_items.extend(board.tracks.iter().filter(|track| matches!(track, BoardTrack::Via(_)) && !shared.contains(&track.uuid())).map(BoardTrack::uuid).take(100));

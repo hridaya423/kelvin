@@ -34,7 +34,9 @@ use kelvin_engine::pcb::write_board;
 use prost::Message;
 use prost_types::Any;
 
+mod board_edit_script;
 mod common_script;
+mod connected_script;
 mod expected;
 mod geometry_script;
 
@@ -213,10 +215,14 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         common_script::run_board_settings(&mut tally, &mut client, &name, &snapshot, &token);
         let geometry = with_server(&shared, |api| geometry_script::expectations(&api.engine, &snapshot, &token));
         geometry_script::send(&mut tally, &mut client, &name, geometry);
+        let connected = with_server(&shared, |api| connected_script::expectations(&api.engine, &snapshot, &name, &mut tally, &token, board_uuid));
+        geometry_script::send(&mut tally, &mut client, &name, connected);
+        board_edit_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         common_script::run_stackup(&mut tally, &mut client, &name, &snapshot, &token);
         common_script::run_set_variables(&mut tally, &name, &copy, &set_variables_scratch);
         eprintln!("{name}: commit script at {:.1} s", started.elapsed().as_secs_f64());
         run_commit_script(&mut tally, &mut client, &socket, &shared, &name, &snapshot, board_uuid, &token);
+        board_edit_script::run_flip(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         eprintln!("{name}: done at {:.1} s", started.elapsed().as_secs_f64());
     }
     println!("boards: {boards}, over {BOARD_SIZE_LIMIT} bytes: {too_large}, kicad-cli failed: {}, unreadable: {}", oracle_failed.len(), unread.len());

@@ -6,9 +6,11 @@ use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::pcb::zone::{TeardropType, Zone};
 use serde_json::{Value, json};
 
+use rune::Color;
+
 use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
 use crate::shell::State;
-use crate::shell::palette::form::{Form, Pick};
+use crate::shell::palette::form::{Form, Input, Pick};
 
 const ROWS: usize = 100;
 const NAMES: [&str; ROWS] = ["zone_priority_0", "zone_priority_1", "zone_priority_2", "zone_priority_3", "zone_priority_4", "zone_priority_5", "zone_priority_6", "zone_priority_7", "zone_priority_8", "zone_priority_9", "zone_priority_10", "zone_priority_11", "zone_priority_12", "zone_priority_13", "zone_priority_14", "zone_priority_15", "zone_priority_16", "zone_priority_17", "zone_priority_18", "zone_priority_19", "zone_priority_20", "zone_priority_21", "zone_priority_22", "zone_priority_23", "zone_priority_24", "zone_priority_25", "zone_priority_26", "zone_priority_27", "zone_priority_28", "zone_priority_29", "zone_priority_30", "zone_priority_31", "zone_priority_32", "zone_priority_33", "zone_priority_34", "zone_priority_35", "zone_priority_36", "zone_priority_37", "zone_priority_38", "zone_priority_39", "zone_priority_40", "zone_priority_41", "zone_priority_42", "zone_priority_43", "zone_priority_44", "zone_priority_45", "zone_priority_46", "zone_priority_47", "zone_priority_48", "zone_priority_49", "zone_priority_50", "zone_priority_51", "zone_priority_52", "zone_priority_53", "zone_priority_54", "zone_priority_55", "zone_priority_56", "zone_priority_57", "zone_priority_58", "zone_priority_59", "zone_priority_60", "zone_priority_61", "zone_priority_62", "zone_priority_63", "zone_priority_64", "zone_priority_65", "zone_priority_66", "zone_priority_67", "zone_priority_68", "zone_priority_69", "zone_priority_70", "zone_priority_71", "zone_priority_72", "zone_priority_73", "zone_priority_74", "zone_priority_75", "zone_priority_76", "zone_priority_77", "zone_priority_78", "zone_priority_79", "zone_priority_80", "zone_priority_81", "zone_priority_82", "zone_priority_83", "zone_priority_84", "zone_priority_85", "zone_priority_86", "zone_priority_87", "zone_priority_88", "zone_priority_89", "zone_priority_90", "zone_priority_91", "zone_priority_92", "zone_priority_93", "zone_priority_94", "zone_priority_95", "zone_priority_96", "zone_priority_97", "zone_priority_98", "zone_priority_99"];
@@ -27,7 +29,7 @@ const fn controls() -> [Control; COUNT] {
 
 static CONTROLS: [Control; COUNT] = controls();
 
-static BUTTONS: [Button; 2] = [Button { label: "Auto-assign priorities", press: auto_assign }, Button { label: "Refill all zones", press: refill }];
+static BUTTONS: [Button; 3] = [Button { label: "Edit zone properties", press: properties }, Button { label: "Auto-assign priorities", press: auto_assign }, Button { label: "Refill all zones", press: refill }];
 
 pub static ZONE_MANAGER: Dialog = Dialog {
     report: "",
@@ -86,6 +88,7 @@ fn load(s: &State, form: &mut Form) {
     for (at, zone) in zones.iter().enumerate() {
         form.fill(NAMES[at], &zone.priority.to_string());
     }
+    form.cursor = order(form).first().copied();
 }
 
 fn args(values: &Values, form: &Form) -> Values {
@@ -108,4 +111,103 @@ fn auto_assign(s: &mut State) {
 
 fn refill(s: &mut State) {
     s.engine_call(Call { command: "zone.fill".into(), args: json!({}) });
+}
+
+pub struct Facts {
+    pub name: String,
+    pub net: String,
+    pub layers: Vec<(String, Color)>,
+    pub area_mm2: f64,
+    pub centre_mm: (f64, f64),
+}
+
+pub fn facts(s: &State, uuid: &str) -> Option<Facts> {
+    let board = board(s)?;
+    let zone = manager_zones(board).into_iter().find(|zone| zone.uuid.to_string() == uuid)?;
+    let layers = s.doc.layers.iter().filter(|layer| zone.layers.contains(PcbLayerId(i32::from(layer.id.0)))).map(|layer| (layer.name.clone(), s.layer_color(layer.id))).collect();
+    let outline = zone.outline.first();
+    let points = outline.map_or(&[][..], |chain| chain.points.as_slice());
+    let shoelace = |points: &[kelvin_engine::geom::V2]| (0..points.len()).map(|i| points[i].x as f64 * points[(i + 1) % points.len()].y as f64 - points[(i + 1) % points.len()].x as f64 * points[i].y as f64).sum::<f64>().abs() / 2.0;
+    let holes: f64 = zone.outline.iter().skip(1).map(|chain| shoelace(&chain.points)).sum();
+    let (min_x, max_x) = points.iter().fold((i32::MAX, i32::MIN), |(lo, hi), p| (lo.min(p.x), hi.max(p.x)));
+    let (min_y, max_y) = points.iter().fold((i32::MAX, i32::MIN), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)));
+    Some(Facts {
+        name: zone.name.clone(),
+        net: board.net_name(zone.net).to_owned(),
+        layers,
+        area_mm2: (shoelace(points) - holes) / 1.0e12,
+        centre_mm: (f64::from(min_x / 2 + max_x / 2) / 1.0e6, f64::from(min_y / 2 + max_y / 2) / 1.0e6),
+    })
+}
+
+pub fn order(form: &Form) -> Vec<usize> {
+    let mut rows: Vec<(usize, u64)> = form.fields.iter().enumerate().filter(|(_, field)| field.source.is_some() && field.def.name.starts_with("zone_priority_")).map(|(at, field)| (at, priority(field))).collect();
+    rows.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
+    rows.into_iter().map(|(at, _)| at).collect()
+}
+
+fn priority(field: &crate::shell::palette::form::Field) -> u64 {
+    match &field.input {
+        Input::Text(edit) => edit.text.trim().parse().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Move {
+    Top,
+    Up,
+    Down,
+    Bottom,
+}
+
+pub fn select(s: &mut State, field: usize) {
+    let Some(form) = s.palette.form.as_mut() else { return };
+    form.cursor = Some(field);
+    let Some(id) = form.fields.get(field).and_then(|field| field.source.as_ref()).and_then(|source| kelvin_engine::kiid::Kiid::parse(&source.value)) else { return };
+    s.set_selection(std::iter::once(id).collect());
+}
+
+pub fn move_selected(s: &mut State, movement: Move) {
+    let Some(form) = s.palette.form.as_mut() else { return };
+    let mut rows = order(form);
+    let Some(at) = form.cursor.and_then(|cursor| rows.iter().position(|row| *row == cursor)) else { return };
+    let to = match movement {
+        Move::Top => 0,
+        Move::Up => at.saturating_sub(1),
+        Move::Down => (at + 1).min(rows.len() - 1),
+        Move::Bottom => rows.len() - 1,
+    };
+    if to == at {
+        return;
+    }
+    let row = rows.remove(at);
+    rows.insert(to, row);
+    let mut values: Vec<u64> = rows.iter().map(|row| priority(&form.fields[*row])).collect();
+    values.sort_unstable_by(|left, right| right.cmp(left));
+    if values.windows(2).any(|pair| pair[0] == pair[1]) {
+        values = (0..rows.len() as u64).rev().collect();
+    }
+    for (row, value) in rows.iter().zip(values) {
+        let name = form.fields[*row].def.name;
+        form.fill(name, &value.to_string());
+    }
+    crate::shell::palette::form::check(s);
+}
+
+fn properties(s: &mut State) {
+    let Some(form) = s.palette.form.as_ref() else { return };
+    let Some(zone) = form.cursor.and_then(|cursor| form.fields.get(cursor)).and_then(|field| field.source.as_ref()).and_then(|source| kelvin_engine::kiid::Kiid::parse(&source.value)) else {
+        s.toast("Zone Manager", "Select a zone in the list first.", false);
+        return;
+    };
+    let call = form.call();
+    if let Err(error) = s.engine_apply(call) {
+        s.toast("Not done", error, false);
+        return;
+    }
+    s.palette.form = None;
+    s.ui.palette_open = false;
+    s.set_selection(std::iter::once(zone).collect());
+    s.item_action(crate::shell::model::ItemAction::ZoneProperties);
 }

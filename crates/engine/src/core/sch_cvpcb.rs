@@ -11,9 +11,10 @@ use serde_json::{Value, json};
 use crate::jobs::SchNetlistFormat;
 use crate::kiid::Kiid;
 use crate::library::LibraryKind;
+use crate::library::manager::LibraryManager;
 use crate::project::Project;
 use crate::sch::annotate::{Reference, SymbolFilter, sheet_symbols};
-use crate::sch::cvpcb::associate::{Assignments, Association, FilterOptions};
+use crate::sch::cvpcb::associate::{Assignments, AutoMatch, Association, FilterOptions};
 use crate::sch::cvpcb::equ::build_equivalence_list;
 use crate::sch::cvpcb::footprints::{FootprintInfo, FootprintList, Guess};
 use crate::sch::cvpcb::netlist::{Component, Netlist};
@@ -144,6 +145,22 @@ pub(super) const FOOTPRINT_AUTO_ASSOCIATE: QueryDef = QueryDef {
     run: footprint_auto_associate,
 };
 
+pub fn read_components(engine: &Engine) -> Result<Netlist, CommandError> {
+    component_list(engine.design(), engine.project.as_ref())
+}
+
+pub fn footprint_reader(engine: &Engine) -> LibraryManager {
+    engine.design().library_manager.fork()
+}
+
+pub fn auto_associate(engine: &Engine, model: &mut Assignments) -> (AutoMatch, Vec<String>) {
+    let project = engine.project.as_ref();
+    let files = project.map(|project| project.file.equivalence_files()).unwrap_or_default();
+    let environment = project.map_or_else(crate::project::env_vars::Environment::from_process, |project| project.environment.clone());
+    let (equivalences, load_errors) = build_equivalence_list(&files, &environment, &search_stack(engine.design()));
+    (model.automatic_footprint_matching(equivalences), load_errors)
+}
+
 fn component_list(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {
     let Some(schematic) = design.schematic.clone() else { return Err(CommandError::Refused("the project has no schematic".to_string())) };
     let top_names = vec!["Root".to_string(); schematic.top_levels.len()];
@@ -154,15 +171,15 @@ fn component_list(design: &Design, project: Option<&Project>) -> Result<Netlist,
     Netlist::read(&text).map_err(CommandError::Refused)
 }
 
-fn footprint_list(design: &Design) -> FootprintList {
-    let manager = &design.library_manager;
+pub fn footprint_list(manager: &LibraryManager) -> FootprintList {
+    manager.load_all(LibraryKind::Footprint);
     let rows = manager.rows(LibraryKind::Footprint).iter().filter(|row| !row.disabled);
     let libraries: Vec<_> = rows.map(|row| manager.footprint_library(&row.nickname).map_err(|error| error.to_string())).collect();
     FootprintList::read(&libraries)
 }
 
 fn assignments_of(design: &Design, project: Option<&Project>) -> Result<Assignments, CommandError> {
-    Ok(Assignments::new(component_list(design, project)?, footprint_list(design)))
+    Ok(Assignments::new(component_list(design, project)?, footprint_list(&design.library_manager)))
 }
 
 fn search_stack(design: &Design) -> Vec<PathBuf> {
@@ -242,7 +259,7 @@ fn footprint_row(info: &FootprintInfo) -> Value {
     })
 }
 
-fn filter_status(options: FilterOptions, component: Option<&Component>, library: &str, text: &str, matching: usize) -> String {
+pub fn filter_status(options: FilterOptions, component: Option<&Component>, library: &str, text: &str, matching: usize) -> String {
     let mut filters = String::new();
     let add = |filters: &mut String, name: &str, detail: String| {
         if !filters.is_empty() {

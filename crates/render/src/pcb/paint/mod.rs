@@ -3,6 +3,7 @@
 pub mod gal;
 mod barcode;
 mod geometry;
+mod image;
 mod pad;
 mod shape;
 mod text;

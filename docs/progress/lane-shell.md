@@ -6,6 +6,13 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 20:10, Pad Properties
+
+- A selected pad had no inspector. It has one now (the rows of the property tables) with a Pad properties button; the complete form is the dialog `dialogs/pcb/pad_properties.rs` on the commands `board.set_pad_properties` and `footprint.set_pad_properties`. Judged `D:/kelvin/snaps/pad3/p-pad-properties.png`, `p-inspect-pad.png`. Details: `docs/progress/dialogs-pcb.md`, slice 11.
+- The footprint and zone forms no longer add an undo step when they return the loaded values (`Commit::modify_changed`).
+- Open for the next slice: the footprint editor has no inspector, so its pads reach the dialog through the palette only; Zone Manager; Exchange Footprints; the remainders of Edit Text, Delete Items and Track and Via.
+
+
 ### 2026-11-20 19:20, round 35 fault and Set Teardrops
 
 - Fault of round 35 fixed: `zone-properties-hatched` showed the same picture as `zone-properties` because the Fill section lay under the scroll fold of the dialog at 1440x900. Fill now comes before Electrical and Outline. The new layout test `the_hatched_zone_scene_shows_the_hatch_pattern_and_every_hatch_field_whole` fails with the old order and passes now (judged `D:/kelvin/snaps/td2/t-zone-properties-hatched.png`: Hatch pattern chosen, orientation, width, gap, smoothing effort and amount shown). KiCad's dialog has no hatch minimum hole ratio; it stays an inspector property.
@@ -338,6 +345,9 @@ The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a que
 ## For the orchestrator
 
 Needs of other lanes, and decisions to check.
+
+- 2026-11-20 19:15 (lane shell): scratch and KiCad settings rules in force (merged `dev` `d833bd62`; `TMP` and `TEMP` are `C:/kelvin-build/tmp-shell`).
+- Flaky test, not of this lane: `vcs::tests_savers::a_leftover_old_folder_that_cannot_be_removed_leaves_the_history_whole_and_the_next_call_removes_it` failed once in a complete `cargo te` (assertion at `tests_savers.rs:330`, `.history_trim` still present) and passed twice alone (8 s and 27 s, slow file operations).
 
 - Loop times on the debug profile (2026-11-20, 18:00 to 18:15, lane shell): (1) first `cargo build --bin kelvin-app` after deleting `release`: 176 s; (2) first `cargo te core::pcb_tests::set_footprint`: 160 s including the build, the test itself 0.05 s; (3) complete `cargo te` after one engine test edit: 137 s of test run, 1,655 passed; `cargo ti` 23 s with build; `cargo to` (app tests 199 passed in 77 s) 2 min. `cargo xtask comments`: 29 s of build on the first call. A first call of `cargo to` after the merge of 18:12 failed to compile `xtask` (E0428, `publish` twice) until I merged `dev-next` again (`publish_copy`): the first merge of the step came from a `dev-next` head before that fix. The edit-to-snapshot times follow with the next slice. Build directory: 5.5 GB; drive C 60 GB free. Later loops (19:00 to 19:20): an edit in `crates/app` to `cargo build --bin kelvin-app`: 25 s; the same edit to a `cargo test -p kelvin-app <filter>` result: 33 to 43 s; an edit in `crates/engine` to a `cargo te <filter>` result: 28 to 30 s; a build after a `dev-next` merge that touched the engine: 2 min 2 s; three scenes with `--snap` on the debug build: 47 s.
 

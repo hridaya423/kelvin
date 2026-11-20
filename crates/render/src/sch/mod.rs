@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_painter.cpp and eeschema/sch_view.cpp: the schematic painter and the scene of one
 // sheet.
 
-mod bitmaps;
+pub(crate) mod bitmaps;
 mod build;
 mod context;
 mod dangling;

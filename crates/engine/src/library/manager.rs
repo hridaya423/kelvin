@@ -63,6 +63,20 @@ impl LibraryManager {
         manager
     }
 
+    pub fn fork(&self) -> LibraryManager {
+        LibraryManager {
+            environment: self.environment.clone(),
+            project_dir: self.project_dir.clone(),
+            settings_dir: self.settings_dir.clone(),
+            stock_dir: self.stock_dir.clone(),
+            symbol_rows: self.symbol_rows.clone(),
+            footprint_rows: self.footprint_rows.clone(),
+            problems: self.problems.clone(),
+            symbols: Mutex::default(),
+            footprints: Mutex::default(),
+        }
+    }
+
     pub fn reload_tables(&mut self) {
         let mut problems = Vec::new();
         let mut rows = |kind: LibraryKind| {

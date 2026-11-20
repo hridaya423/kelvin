@@ -72,9 +72,20 @@ pub fn fill_board_zones(board: &mut Board, path: &Path) -> FillReport {
     with_board_rules(board, path, fill_all_zones)
 }
 
+pub fn update_board_teardrops(board: &mut Board, path: &Path, project: &ProjectFile) {
+    with_project_rules(board, path, Some(project.clone()), |board, rules| {
+        update_teardrops(board, rules);
+        FillReport { refill_converged: true, unported_knockouts: 0 }
+    });
+}
+
 pub(crate) fn with_board_rules(board: &mut Board, path: &Path, run: impl FnOnce(&mut Board, &FillRules) -> FillReport) -> FillReport {
+    let project = std::fs::read_to_string(path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+    with_project_rules(board, path, project, run)
+}
+
+fn with_project_rules(board: &mut Board, path: &Path, project: Option<ProjectFile>, run: impl FnOnce(&mut Board, &FillRules) -> FillReport) -> FillReport {
     let read = |extension: &str| std::fs::read_to_string(path.with_extension(extension)).ok();
-    let project = read("kicad_pro").and_then(|text| ProjectFile::parse(&text).ok());
     let local = read("kicad_prl").and_then(|text| LocalSettings::parse(&text).ok());
     let design = BoardDesignSettings::load(project.as_ref(), board);
     let net_settings = NetSettings::load(project.as_ref(), &board.legacy);

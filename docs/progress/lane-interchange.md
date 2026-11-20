@@ -54,6 +54,9 @@ Gate numbers on the lane head `93025a97`, all `cargo xtask import-compare <forma
 
 ## For the orchestrator
 
+- Fast loop, first measured times (2026-11-20, drive C 48 GB free; debug profile, release folder deleted): (1) first `cargo xtask api-compare` build on the seeded directory: 3 min 7 s (it ended on the `publish` name clash of the merge, since fixed in `b9a33057`); (2) `cargo xtask api-compare <board>` after the xtask-only merge change: 36 s; (3) `cargo te` after the merge of `dev-next` (first engine build plus 1,654 tests): 4 min 55 s, of which the tests 118 s; (4) `cargo te vcs::` after an engine edit with a gate running beside it: 133 s (the tests 90 s). `cargo ti`: 50 s; `cargo to` (first app build included): 109 s.
+- `cargo te` found a flaky test in my vcs code (`a_restore_overlays_the_snapshot_and_keeps_what_it_replaces`: `remove_dir_all` of `_restore_temp` failed once on Windows and the result was ignored). `restore_commit` now removes the folder with the bounded retry of `history_limit`.
+
 - Shared-type changes of slice 8, for the lanes that touch them: `LibSymbol` has two new fields, `source_lib_id` and `sub_library_name` (set in `LibSymbol::new`); `SymbolInfo` has `sub_library` (omitted from JSON when empty); `SymbolLibrary::load(row, loader)` takes a loader closure (the manager passes one that resolves a symbol through itself); `LibId::fix_illegal_chars` is new; `make_regular_polygon_points` rotates the integer vector as KiCad does. `sym upgrade` refuses `Database` and `HTTP` libraries ("Unable to convert library"), as `SCH_IO_MGR::ConvertLibrary` does.
 - New dependencies of `kelvin-engine`: `rusqlite` 0.43 (`bundled`, `column_decltype`; it builds SQLite from C, so the first build is slower) and `native-tls` 0.2 (SChannel on Windows).
 

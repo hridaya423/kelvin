@@ -116,6 +116,20 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 18:50, round 35 faults and the debug build rules (scope sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev-next` (no conflict). Gate on the merged head, debug profile: comments 0 forbidden, `cargo te` 1,654 passed 0 failed, `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.
+1. Fault (a) of round 35: the dock ends the Signals list on a whole row (the list height is a whole number of rows, from the room that the plot, the tuners and the output panel leave); the list scrolls inside it. Judged in `simulator-dock` and `simulator-tune` (`--snap`): five whole rows above the tab row in both.
+2. Fault (b): the toggle beside Legend is named `Output panel`; the tab beside Netlist stays `Console`.
+3. The `xtask` names after the merge: `publish_file` (mine, in `main.rs`) and `publish_copy` (the cache copy of a gate report) both build.
+Ledger: no row changes. Next: analysis tabs and the workbook, cursors, then the scopes after sim.
+
+### 2026-11-20 17:40, simulator run on a worker thread (scope sim, app and engine), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+1. The run does not hold the interface: `sim.run`'s work is `run_request` on a `RunRequest` (engine, `sim/simulator/queries.rs`), which the window runs on a thread (`simulator/job.rs`, polled with `take_simulation`). While it runs, Run Simulation becomes Stop Simulation; Stop kills ngspice (`CancelFlag` in `RunExtras`, checked in the ngspice wait loop) and the earlier plot stays; the footer says so. A second request while a run is busy runs after it. Headless runs and tests wait for the result, so the snapshots and tests stay deterministic. Test `a_long_run_stops_on_request_and_leaves_the_earlier_plot` (a `.tran 1n 1000` run, stopped after 300 ms); the 10 simulator tests pass.
+2. Ledger: Stop Simulation `done`. Limits: the first Probe before any run waits for that run; no progress bar (the footer says Running).
+Gate and tag follow this note.
+
 ### 2026-11-20 16:10, simulator tuner and the round 33 faults (scope sim, app, xtask), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev-next` (no conflict). Gate on the merged head: comments 0 forbidden, check 0, app tests 0 failed, rest 0 failed.
@@ -331,6 +345,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 ## For the orchestrator
 
 Open: none.
+
+Loop times in the debug profile (lane `schematic`, 2026-11-20): (1) first build and `cargo test -p kelvin-app simulator` from the seeded directory 240 s; (2) edit of one app file, `cargo build --bin kelvin-app` and `--snap` of two scenes: build 96 s (the merge had changed the engine, so the engine and its dependents rebuilt), snapshots 15 s; (3) the gate on the merged head: `cargo xtask comments` 19 s, `cargo te` 174 s (compile plus 105 s of tests), `cargo ti` 5 s, `cargo to` 114 s.
 
 For lane `views` and every lane that edits `crates/app/src/shell/mod.rs` (01:15): `State.canvases` has a sixth canvas, `PREVIEW` (index 5), for the preview in the symbol chooser; its slot exists only while the chooser shows a drawn symbol. `kelvin_render::library::symbol_preview` takes a fifth argument, a style closure for `SchRenderSettings` (the CLI passes `|_| {}`).
 

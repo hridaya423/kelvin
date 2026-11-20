@@ -6,6 +6,14 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 19:20, round 35 fault and Set Teardrops
+
+- Fault of round 35 fixed: `zone-properties-hatched` showed the same picture as `zone-properties` because the Fill section lay under the scroll fold of the dialog at 1440x900. Fill now comes before Electrical and Outline. The new layout test `the_hatched_zone_scene_shows_the_hatch_pattern_and_every_hatch_field_whole` fails with the old order and passes now (judged `D:/kelvin/snaps/td2/t-zone-properties-hatched.png`: Hatch pattern chosen, orientation, width, gap, smoothing effort and amount shown). KiCad's dialog has no hatch minimum hole ratio; it stays an inspector property.
+- Scene name clash fixed: my board scene `footprint-properties` hid the footprint editor scene of the same name; it is now `board-footprint-properties`.
+- Set Teardrops: engine command `board.edit_teardrops`, dialog `dialogs/pcb/teardrops.rs`, palette row, scenes `teardrops` and `teardrops-specified` (`D:/kelvin/snaps/td2/t-teardrops-specified.png`). Details: `docs/progress/dialogs-pcb.md`, slice 10.
+- Next: Pad Properties (inspector first, then the dialog).
+
+
 ### 2026-11-20 21:00, Dimension Properties and Zone Properties
 
 - Rule 21 on this head: `cargo test -j 4 --release --no-fail-fast -p kelvin-engine`: 1,649 passed, 0 failed; app tests 196 passed; comments 0 forbidden.
@@ -330,6 +338,8 @@ The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a que
 ## For the orchestrator
 
 Needs of other lanes, and decisions to check.
+
+- Loop times on the debug profile (2026-11-20, 18:00 to 18:15, lane shell): (1) first `cargo build --bin kelvin-app` after deleting `release`: 176 s; (2) first `cargo te core::pcb_tests::set_footprint`: 160 s including the build, the test itself 0.05 s; (3) complete `cargo te` after one engine test edit: 137 s of test run, 1,655 passed; `cargo ti` 23 s with build; `cargo to` (app tests 199 passed in 77 s) 2 min. `cargo xtask comments`: 29 s of build on the first call. A first call of `cargo to` after the merge of 18:12 failed to compile `xtask` (E0428, `publish` twice) until I merged `dev-next` again (`publish_copy`): the first merge of the step came from a `dev-next` head before that fix. The edit-to-snapshot times follow with the next slice. Build directory: 5.5 GB; drive C 60 GB free. Later loops (19:00 to 19:20): an edit in `crates/app` to `cargo build --bin kelvin-app`: 25 s; the same edit to a `cargo test -p kelvin-app <filter>` result: 33 to 43 s; an edit in `crates/engine` to a `cargo te <filter>` result: 28 to 30 s; a build after a `dev-next` merge that touched the engine: 2 min 2 s; three scenes with `--snap` on the debug build: 47 s.
 
 - Need of lane interchange (2026-11-20, `importNonKicadSchematic`), left after the shell's slice: loaders for EasyEDA (`SCH_EASYEDA`), EasyEDA Pro (`SCH_EASYEDAPRO`), LTspice and gEDA behind `project.import_schematic` (the form names them as missing; `guess_schematic_file_type` already finds them). Done: formats `eagle`, `cadstar`, `pads`, `altium`, the open-project replace, the log as text.
 - Need of lane schematic (2026-11-19, `dialog_plot_schematic`): the plot job reads the saved files, so the plot form warns when the schematic has unsaved changes. A plot from the in-memory design (as `SCH_PLOTTER` does) removes the warning. Also: a keymap action for Specctra DSN export (`pcbnew.EditorControl.exportSpecctraDSN`) has no row in `keymap.rs` of the shell; lane pcb owns it.

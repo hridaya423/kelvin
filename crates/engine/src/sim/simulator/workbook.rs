@@ -527,7 +527,7 @@ impl Workbook {
             tab.last_sch_text_sim_command = sch_command;
         }
         let measurements = tab.plot.iter().flat_map(|plot| plot.measurements.iter().map(|(text, _)| text.clone())).collect();
-        let extras = RunExtras { user_defined_signals: self.user_defined_signals.clone(), measurements, tuners: tuners.to_vec(), fourier: fourier.to_vec() };
+        let extras = RunExtras { user_defined_signals: self.user_defined_signals.clone(), measurements, tuners: tuners.to_vec(), fourier: fourier.to_vec(), cancel: Default::default() };
         let multi = simulate_multi_run(netlist, ngspice, &tab.sim_command, tab.sim_options, &extras, multi_run, timeout)?;
         let simulation = multi.last();
         let sim_type = tab.sim_type();

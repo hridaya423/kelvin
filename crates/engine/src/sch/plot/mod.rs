@@ -19,6 +19,7 @@ mod text;
 #[cfg(test)]
 mod text_vars_tests;
 mod xref;
+pub use xref::{directive_in_rule_area, Attribute};
 #[cfg(test)]
 pub(crate) mod xref_tests;
 

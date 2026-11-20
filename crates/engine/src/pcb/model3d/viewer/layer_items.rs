@@ -1,5 +1,4 @@
-// Port of KiCad 10.0.8 3d-viewer/3d_canvas/create_layer_items.cpp. Post-machined, back-drilled and capped holes are
-// refused: no corpus board has them.
+// Port of KiCad 10.0.8 3d-viewer/3d_canvas/create_layer_items.cpp.
 
 use std::collections::BTreeMap;
 
@@ -36,6 +35,7 @@ use crate::settings::layer_ids::{
 use super::board_adapter::{BoardAdapter, DimensionShape, LayerFlags};
 use super::brd_items::has_hole;
 use super::object_2d::{convert_polygon_to_triangles, Object2d};
+use super::post_machining::ViaCenter;
 use super::ViewerError;
 
 #[derive(Debug, Clone, Default)]
@@ -49,6 +49,18 @@ pub struct Layers {
     pub npth_od_polys: ShapePolySet,
     pub via_th_od_polys: ShapePolySet,
     pub via_annuli_polys: ShapePolySet,
+    pub front_counterbore_polys: ShapePolySet,
+    pub back_counterbore_polys: ShapePolySet,
+    pub front_countersink_polys: ShapePolySet,
+    pub back_countersink_polys: ShapePolySet,
+    pub backdrill_polys: ShapePolySet,
+    pub tertiary_drill_polys: ShapePolySet,
+    pub front_counterbore_cutouts: Vec<Object2d>,
+    pub back_counterbore_cutouts: Vec<Object2d>,
+    pub front_countersink_cutouts: Vec<Object2d>,
+    pub back_countersink_cutouts: Vec<Object2d>,
+    pub backdrill_cutouts: Vec<Object2d>,
+    pub tertiary_drill_cutouts: Vec<Object2d>,
     pub th_ods: Vec<Object2d>,
     pub th_ids: Vec<Object2d>,
     pub via_annuli: Vec<Object2d>,
@@ -78,29 +90,6 @@ fn is_external_copper_layer(layer: PcbLayerId) -> bool {
 }
 
 impl BoardAdapter {
-    fn refuse_unported_holes(&self) -> Result<(), ViewerError> {
-        let drilled = |ps: &crate::pcb::padstack::Padstack| {
-            ps.front_post_machining.mode.is_some()
-                || ps.back_post_machining.mode.is_some()
-                || ps.secondary_drill.size.x > 0
-                || ps.tertiary_drill.size.x > 0
-        };
-        for track in &self.board.tracks {
-            if let BoardTrack::Via(via) = track {
-                if drilled(&via.padstack) {
-                    return Err(ViewerError::unported("A post-machined or back-drilled via"));
-                }
-                if via.padstack.drill.is_capped == Some(true) {
-                    return Err(ViewerError::unported("A capped via"));
-                }
-            }
-        }
-        if self.board.footprints.iter().flat_map(|f| &f.pads).any(|pad| drilled(&pad.padstack)) {
-            return Err(ViewerError::unported("A post-machined or back-drilled pad"));
-        }
-        Ok(())
-    }
-
     fn track_is_on_layer(&self, track: &BoardTrack, layer: PcbLayerId) -> bool {
         match track {
             BoardTrack::Via(via) => via.is_on_layer(layer, &self.board),
@@ -304,7 +293,6 @@ impl BoardAdapter {
     }
 
     pub fn create_layers(&mut self, footprint_bbox: &dyn Fn(usize) -> crate::geom::box2::Box2I, status: &mut Reporter) -> Result<(), ViewerError> {
-        self.refuse_unported_holes()?;
         status.report("Create tracks and vias", Severity::Info);
         let mut layers = Layers::default();
         let visibility_flags = self.visible_layers();
@@ -394,8 +382,11 @@ impl BoardAdapter {
                     if via.via_type != ViaType::Through {
                         hole_container.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
                     } else if layer == layer_ids[0] {
-                        layers.th_ods.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
-                        layers.via_th_ods.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
+                        let capped = via.padstack.drill.is_capped == Some(true);
+                        if !capped || !is_external_copper_layer(layer) {
+                            layers.th_ods.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
+                            layers.via_th_ods.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
+                        }
                         if self.cfg.render_clip_silk_on_via_annulus && ring_radius > 0.0 {
                             layers.via_annuli.push(Object2d::FilledCircle { center: via_center, radius: ring_radius });
                         }
@@ -403,6 +394,8 @@ impl BoardAdapter {
                             layers.th_ids.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius });
                         }
                     }
+                    let at = ViaCenter { center: via_center, hole_inner_radius, thickness };
+                    self.via_cutouts(&mut layers, &mut hole_container, via, layer, &layer_ids, &at);
                 }
                 if differentiate && layer == F_CU {
                     self.track_to_polygon(track, layers.front_plated_copper_polys.as_mut().expect("plated polygons"), F_CU, 0);
@@ -434,6 +427,7 @@ impl BoardAdapter {
                         transform_circle_to_polygon(&mut layers.via_annuli_polys, via.pos, hole_outer_ring_radius, max_error, ErrorLoc::Inside);
                     }
                 }
+                self.via_polygons(&mut layers, &mut outer, &mut inner, via, layer, holediameter, hole_outer_radius);
             }
             layers.layer_hole_od_polys.insert(layer, outer);
             layers.layer_hole_id_polys.insert(layer, inner);
@@ -473,6 +467,7 @@ impl BoardAdapter {
                     self.create_pad_hole_shape(pad, &mut layers.via_annuli, inflate);
                 }
                 self.create_pad_hole_shape(pad, &mut layers.th_ids, 0);
+                self.pad_cutouts(&mut layers, pad);
             }
         }
         if layers.hole_count > 0 {
@@ -496,6 +491,7 @@ impl BoardAdapter {
                     }
                     transform_hole_to_polygon(pad, &mut layers.npth_od_polys, 0, max_error, ErrorLoc::Inside);
                 }
+                self.pad_polygons(&mut layers, pad, inflate);
             }
         }
 

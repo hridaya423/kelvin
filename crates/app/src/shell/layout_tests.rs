@@ -115,3 +115,26 @@ fn the_panels_stay_inside_the_window_while_a_project_opens() {
     }
     assert!(seen, "the Checks card is on screen");
 }
+
+#[test]
+fn the_hatched_zone_scene_shows_the_hatch_pattern_and_every_hatch_field_whole() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut rt = runtime(WIDTH, 900.0);
+    let scene = super::SCENES.iter().find(|(name, _)| *name == "zone-properties-hatched").expect("the scene exists").1;
+    rt.update(|s: &mut State, _| {
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.manager.shown = false;
+        scene(s);
+    });
+    for _ in 0..90 {
+        rt.frame(1.0 / 60.0);
+    }
+    for name in ["fill_mode", "hatch_orientation", "hatch_width", "hatch_gap", "smoothing_level", "smoothing_value"] {
+        let key = format!("field-{name}");
+        let element = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key.as_str())).unwrap_or_else(|| panic!("{key} is on screen"));
+        assert!(element.visible[3] >= element.rect[3] - 0.5, "{key} shows {} of {} points", element.visible[3], element.rect[3]);
+    }
+}

@@ -13,6 +13,7 @@ use kelvin_engine::sch::hierarchy::{Schematic, SheetPath};
 use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::sch::sheet::Sheet;
 use kelvin_engine::sch::symbol::Symbol;
+use kelvin_engine::sch::plot::{directive_in_rule_area, Attribute};
 use kelvin_engine::sch::LibSymbol;
 
 use super::inputs::LabelNet;
@@ -161,6 +162,12 @@ impl<'a> SheetContext<'a> {
         };
         if let Some(value) = value {
             *token = value;
+            return true;
+        }
+        if label.kind == LabelKind::Directive
+            && let Some(attribute) = Attribute::of_token(token)
+        {
+            *token = attribute.shown(directive_in_rule_area(&self.screen.items, label, attribute));
             return true;
         }
         for field in &label.fields {
@@ -354,5 +361,28 @@ mod tests {
         let owner = Owner::Symbol(symbol, Some(&lib));
         assert_eq!(context.library_field_text(field, owner, true, 0), "U");
         assert_eq!(context.field_text(field, owner, true, 0), "UA");
+    }
+
+    #[test]
+    fn a_directive_label_inside_a_rule_area_shows_the_attributes_of_the_area() {
+        let directory = std::env::temp_dir().join(format!("a_directive_label_inside_a_rule_area-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("area.kicad_sch");
+        std::fs::write(&file, include_str!("rule_area_tokens.kicad_sch")).unwrap();
+        let loaded = kelvin_engine::sch::eeschema_helpers::load_schematic(&file).unwrap();
+        let context = SheetContext::new(&loaded.schematic, 0, &[]);
+        let label = context.items().iter().find_map(|item| match item {
+            SchItem::Label(label) if label.kind == LabelKind::Directive => Some(label),
+            _ => None,
+        });
+        let label = label.expect("the sheet holds a directive label");
+        let shown = |name: &str| {
+            let field = label.fields.iter().find(|f| f.name == name).expect("the field exists");
+            context.field_text(field, Owner::Label(label, LabelVars::default()), false, 0)
+        };
+        assert_eq!(shown("Netclass"), "DNP");
+        assert_eq!(shown("Component Class"), "Excluded from BOM|");
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 }

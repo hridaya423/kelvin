@@ -174,6 +174,7 @@ pub struct SceneLists {
     board: Option<usize>,
     anti_board: Option<usize>,
     board_with_holes: Option<usize>,
+    post_machine_plugs: Option<usize>,
     outer_through_holes: Option<usize>,
     outer_through_hole_rings: Option<usize>,
     outer_layer_holes: HashMap<PcbLayerId, usize>,
@@ -198,6 +199,7 @@ impl SceneLists {
         lists.board = lists.push_option(&scene.board);
         lists.anti_board = lists.push_option(&scene.anti_board);
         lists.board_with_holes = lists.push_option(&scene.board_with_holes);
+        lists.post_machine_plugs = lists.push_option(&scene.post_machine_plugs);
         lists.outer_through_holes = lists.push_option(&scene.outer_through_holes);
         lists.outer_through_hole_rings = lists.push_option(&scene.outer_through_hole_rings);
         for (layer, list) in &scene.outer_layer_holes {
@@ -759,6 +761,11 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
         recorder.materials.epoxy_board = epoxy;
         recorder.set_material(epoxy);
         if let Some(list) = lists.board_with_holes {
+            let thickness = adapter.board_body_thickness_3du;
+            recorder.apply_scale_position(list, -thickness / 2.0, thickness);
+            recorder.draw_all(list);
+        }
+        if let Some(list) = lists.post_machine_plugs {
             let thickness = adapter.board_body_thickness_3du;
             recorder.apply_scale_position(list, -thickness / 2.0, thickness);
             recorder.draw_all(list);

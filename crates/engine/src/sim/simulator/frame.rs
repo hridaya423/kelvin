@@ -123,7 +123,7 @@ pub fn simulate(
         input_dir: Some(netlist.loaded.project_dir.clone()),
         timeout,
     };
-    let mut results = ngspice.run(&session)?;
+    let mut results = ngspice.run_with(&session, extras.cancel.0.as_deref())?;
     let mut integrated_noise = Vec::new();
     if sim_type == SimType::Noise {
         for vector in results.all_vectors() {

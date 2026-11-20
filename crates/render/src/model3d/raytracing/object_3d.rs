@@ -11,6 +11,7 @@ use super::material::{Material, MaterialDefaults};
 use super::ray::Ray;
 use super::shapes_3d::cylinder::Cylinder;
 use super::shapes_3d::dummy_block::DummyBlock;
+use super::shapes_3d::frustum::TruncatedCone;
 use super::shapes_3d::layer_item::LayerItem;
 use super::shapes_3d::plane::XyPlane;
 use super::shapes_3d::round_segment::RoundSegment;
@@ -24,6 +25,7 @@ pub enum Shape3d {
     DummyBlock(DummyBlock),
     XyPlane(XyPlane),
     Triangle(Triangle),
+    TruncatedCone(TruncatedCone),
 }
 
 #[derive(Debug, Clone)]
@@ -54,6 +56,7 @@ impl Object3d {
             Shape3d::DummyBlock(block) => block.diffuse_color = color,
             Shape3d::XyPlane(plane) => plane.diffuse_color = color,
             Shape3d::Triangle(triangle) => triangle.set_color(color),
+            Shape3d::TruncatedCone(cone) => cone.diffuse_color = color,
         }
     }
 
@@ -65,6 +68,7 @@ impl Object3d {
             Shape3d::DummyBlock(block) => block.diffuse_color,
             Shape3d::XyPlane(plane) => plane.diffuse_color,
             Shape3d::Triangle(triangle) => triangle.diffuse_color(hit_info),
+            Shape3d::TruncatedCone(cone) => cone.diffuse_color,
         }
     }
 
@@ -83,6 +87,7 @@ impl Object3d {
             Shape3d::DummyBlock(block) => block.intersect(self, index, ray, hit_info),
             Shape3d::XyPlane(plane) => plane.intersect(self, index, ray, hit_info),
             Shape3d::Triangle(triangle) => triangle.intersect(self, index, ray, hit_info),
+            Shape3d::TruncatedCone(cone) => cone.intersect(self, index, ray, hit_info),
         }
     }
 
@@ -94,6 +99,7 @@ impl Object3d {
             Shape3d::DummyBlock(block) => block.intersect_p(self, ray, max_distance),
             Shape3d::XyPlane(plane) => plane.intersect_p(ray, max_distance),
             Shape3d::Triangle(triangle) => triangle.intersect_p(ray, max_distance),
+            Shape3d::TruncatedCone(cone) => cone.intersect_p(ray, max_distance),
         }
     }
 }

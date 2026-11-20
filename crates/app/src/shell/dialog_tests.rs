@@ -9,7 +9,7 @@ use super::keymap::Action;
 use super::model::PropValue;
 use super::props::Edit;
 use super::{State, View, open, select_footprints};
-use crate::dialogs::pcb::{CREATE_ARRAY, MOVE_EXACT, OUTSET};
+use crate::dialogs::pcb::{CREATE_ARRAY, IMPORT_GRAPHICS, MOVE_EXACT, OUTSET};
 use crate::dialogs::sch::{ANNOTATE, CHANGE_SYMBOLS, FIND_REPLACE, INCREMENT, UPDATE_SYMBOLS};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
@@ -1497,4 +1497,65 @@ fn the_fab_forms_write_gerber_layers_drill_files_and_placement_files_and_name_er
     form::apply(&mut s);
     assert!(std::fs::read_dir(&out).unwrap().filter_map(Result::ok).any(|e| e.path().extension().is_some_and(|x| x == "csv")), "the CSV placement files are written");
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_cannot_read() {
+    let Some(mut s) = board() else { return };
+    let dir = std::env::temp_dir().join(format!("kelvin-import-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let svg = dir.join("box.svg");
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
+    crate::dialogs::open(&mut s, &IMPORT_GRAPHICS);
+    let active = args(&s)["layer"].as_str().map(str::to_owned).expect("the layer is the active layer");
+    assert!(!active.is_empty() && args(&s).get("origin").is_none(), "placing with the pointer sets no origin");
+
+    fill(&mut s, "file", "nowhere.svg");
+    assert_eq!(error(&s, "file").as_deref(), Some("Could not read 'nowhere.svg'."));
+
+    fill(&mut s, "file", &svg.to_string_lossy());
+    assert!(error(&s, "file").is_none());
+    let size = |s: &State, name: &str| s.palette.form.as_ref().unwrap().values()[name].as_i64().unwrap();
+    assert_eq!(size(&s, "width"), 20_100_000);
+    assert_eq!(size(&s, "height"), 10_100_000);
+
+    fill(&mut s, "width", "40.2");
+    let form = s.palette.form.as_mut().unwrap();
+    (form.dialog.unwrap().changed)(form, "width");
+    form::check(&mut s);
+    assert_eq!(args(&s)["scale"].as_f64(), Some(2.0));
+    assert_eq!(size(&s, "height"), 20_200_000);
+
+    let form = s.palette.form.as_mut().unwrap();
+    form.choose("placement", "position");
+    form.fill("x", "5");
+    form.fill("y", "6");
+    assert_eq!(args(&s)["origin"], json!([5_000_000, 6_000_000]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_the_engine_command() {
+    let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue17971/issue17971.kicad_pcb");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    s.run(Action::GeneratorsManager);
+    let form = s.palette.form.as_ref().expect("the generators dialog opens");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Generator Objects"));
+    let generators = s.engine.as_ref().unwrap().design().pcb().generators.len();
+    let field = form.fields.iter().find(|f| f.def.name == "generator").expect("the generator list");
+    assert!(generators > 0);
+    assert_eq!(field.picks.len(), generators, "one row for each generator");
+    assert_eq!(args(&s), json!({}), "Rebuild all passes no ids");
+    let id = field.picks[0].value.clone();
+    s.palette.form.as_mut().unwrap().fill("generator", &id);
+    for button in 0..2 {
+        s.ui.toasts.clear();
+        (crate::dialogs::pcb::GENERATORS.buttons[button].press)(&mut s);
+        assert!(!s.ui.toasts.is_empty(), "button {button} calls the engine");
+        assert!(s.ui.toasts.iter().all(|toast| toast.title != "Not done"), "button {button} rebuilds without an error: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
+    }
 }

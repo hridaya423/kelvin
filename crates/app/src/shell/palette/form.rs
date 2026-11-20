@@ -8,6 +8,7 @@ use rune::{Color, Cursor, El, Key, TextEdit, col, edit_access, el, row, spacer, 
 use serde_json::{Map, Value, json};
 
 use super::form_export;
+use super::form_import::{self, ImportDraft};
 use super::form_report::{counts, report_panel, summary};
 use super::super::chrome::caps;
 use super::super::model::{Units, length};
@@ -15,8 +16,8 @@ use super::super::{State, View};
 use crate::dialogs::{Dialog, Picker, Values};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-const FIELD_H: f32 = 32.0;
-const DIALOG_LABEL_W: f32 = 190.0;
+pub(super) const FIELD_H: f32 = 32.0;
+pub(super) const DIALOG_LABEL_W: f32 = 190.0;
 const DIALOG_INPUT_W: f32 = 180.0;
 const DIALOG_INLINE_W: f32 = 84.0;
 
@@ -38,6 +39,7 @@ pub struct Field {
     pub hint: Option<String>,
     pub picks: Vec<Pick>,
     pub pick_empty: &'static str,
+    pub picks_shown: usize,
     pub source: Option<Pick>,
 }
 
@@ -67,6 +69,7 @@ pub struct Form {
     pub document: Option<String>,
     pub page: Option<String>,
     pub export: Option<Export>,
+    pub import: Option<Box<ImportDraft>>,
     pub messages: Vec<(String, String)>,
     pub filter: usize,
     pub changed: Option<usize>,
@@ -137,7 +140,7 @@ pub struct ExportSpec {
 impl Field {
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", source: None };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -341,6 +344,7 @@ impl Form {
             document: None,
             page: None,
             export: None,
+            import: None,
             messages: Vec::new(),
             filter: 0,
             changed: None,
@@ -426,6 +430,11 @@ impl Form {
                         footprints.sort_by(|left, right| left.reference().cmp(right.reference()));
                         field.picks = footprints.into_iter().map(|footprint| Pick { label: format!("{}  {}", footprint.reference(), footprint.value()), value: footprint.uuid.to_string(), color: None }).collect();
                     }
+                    Picker::Generators(none) => {
+                        field.pick_empty = none;
+                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
+                        field.picks = board.into_iter().flat_map(|board| board.generators.iter()).map(|generator| Pick { label: format!("{}  \u{b7}  {}", generator.name, generator.pattern.last_net_name), value: generator.uuid.to_string(), color: None }).collect();
+                    }
                     Picker::Font(none) => {
                         field.pick_empty = none;
                         field.picks = kelvin_engine::font::font_choices(false).into_iter().map(|value| Pick { label: value.clone(), value, color: None }).collect();
@@ -440,7 +449,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, messages: Vec::new(), filter: 0, changed: None, cursor: None })
+        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, messages: Vec::new(), filter: 0, changed: None, cursor: None })
     }
 
     pub fn values(&self) -> Values {
@@ -609,6 +618,7 @@ pub fn check(s: &mut State) {
     for field in &mut form.fields {
         field.error = None;
     }
+    form_import::measure(form, engine);
     let missing = form.missing();
     if !missing.is_empty() {
         form.outcome = Outcome::Missing(missing);
@@ -655,7 +665,10 @@ pub fn apply(s: &mut State) {
         return;
     }
     let call = form.call();
-    if call.command == "board.import_graphics" && call.args.get("at").is_none() && call.args.get("origin").is_none() {
+    if call.command == "board.import_graphics" {
+        if let Some(form) = s.palette.form.as_mut() {
+            form_import::remember_file(form);
+        }
         crate::dialogs::remember(s);
         s.palette.form = None;
         s.ui.palette_open = false;
@@ -715,6 +728,7 @@ pub(super) fn changed(s: &mut State, name: &'static str) {
 
 
 pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Colors) -> El {
+    let name = field.def.name;
     let input = text_input(edit, ty::BODY)
         .key(format!("arg-{}", field.def.name))
         .label(field.label)
@@ -729,7 +743,7 @@ pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Un
             Some(Input::Text(edit)) => edit,
             _ => &mut s.palette.spare,
         }))
-        .on_input_change(|s: &mut State, _| check(s))
+        .on_input_change(move |s: &mut State, _| changed(s, name))
         .on_input_key(|s: &mut State, ev, tx| match ev.key {
             Key::Enter => {
                 tx.instant();
@@ -861,7 +875,7 @@ fn inline_input(form: &Form, name: &str, c: &Colors) -> El {
     text_field(field, at, edit, form.units, c).w(DIALOG_INLINE_W)
 }
 
-const PICKS_SHOWN: usize = 12;
+pub(super) const PICKS_SHOWN: usize = 12;
 
 fn picker_chip(key: String, label: &str, color: Option<Color>, on: bool, c: &Colors) -> El {
     let swatch = color.map(|color| el().size(10.0, 10.0).radius(2.0).fill(color).border(0.5, c.rule));
@@ -888,7 +902,7 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, c: &Col
     let name = field.def.name;
     let needle = edit.text.trim().to_lowercase();
     let matching: Vec<(usize, &Pick)> = field.picks.iter().enumerate().filter(|(_, pick)| needle.is_empty() || pick.label.to_lowercase().contains(&needle)).collect();
-    let more = matching.len().saturating_sub(PICKS_SHOWN);
+    let more = matching.len().saturating_sub(field.picks_shown);
     let set = move |value: String| {
         move |s: &mut State| {
             if let Some(Input::Text(edit)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
@@ -898,13 +912,16 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, c: &Col
         }
     };
     let empty = picker_chip(format!("pick-{name}-none"), field.pick_empty, None, edit.text.is_empty(), c).on_press(set(String::new()));
-    let chips = matching.into_iter().take(PICKS_SHOWN).map(|(at, pick)| picker_chip(format!("pick-{name}-{at}"), &pick.label, pick.color, edit.text == pick.value, c).on_press(set(pick.value.clone())));
+    let chips = matching.into_iter().take(field.picks_shown).map(|(at, pick)| picker_chip(format!("pick-{name}-{at}"), &pick.label, pick.color, edit.text == pick.value, c).on_press(set(pick.value.clone())));
     let tail = (more > 0).then(|| text(format!("{more} more: type to narrow")).font(ty::LABEL).color(c.ink_muted));
     col().gap(6.0).grow(1.0).min_w(0.0).child(input).child(row().flex_wrap().gap(6.0).items_center().child(empty).children(chips).children(tail))
 }
 
 fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usize, &'static str)>, c: &Colors) -> El {
     let field = &form.fields[index];
+    if let Some(file) = form_import::file_row(form, index, c) {
+        return file;
+    }
     let control = match &field.input {
         Input::Text(edit) if !field.pick_empty.is_empty() => picker_field(field, index, edit, text_field(field, index, edit, form.units, c), c),
         Input::Text(edit) if field.def.kind == kelvin_engine::core::ArgKind::Text => text_field(field, index, edit, form.units, c).grow(1.0).min_w(0.0),
@@ -969,6 +986,7 @@ fn footer(form: &Form, c: &Colors) -> El {
             c.ink_muted,
         ),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
+        Outcome::Preview(_) if form.import.is_some() => (form_import::summary(form), c.ink),
         Outcome::Preview(diff) => (summary(diff, form.changed), c.ink),
         Outcome::Ready(words) => (words.clone(), c.ink),
         Outcome::Invalid => ("Correct the marked field.".into(), c.error),

@@ -96,17 +96,45 @@ fn substitute(path: &Path) -> Option<PathBuf> {
     SUBSTITUTE_EXTENSIONS.iter().map(|ext| directory.join(format!("{stem}.{ext}"))).find(|candidate| candidate.is_file())
 }
 
+fn srgb_to_linear(value: f32) -> f32 {
+    if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+}
+
+fn quantized(point: Point) -> [i64; 3] {
+    point.map(|value| (value * 1e4).round() as i64)
+}
+
+fn cyclic(a: [i64; 3], b: [i64; 3], c: [i64; 3]) -> [[i64; 3]; 3] {
+    [[a, b, c], [b, c, a], [c, a, b]].into_iter().min().expect("three rotations")
+}
+
+fn single_sided(triangles: Vec<Triangle>) -> Vec<Triangle> {
+    let mut seen: std::collections::HashSet<[[i64; 3]; 3]> = std::collections::HashSet::new();
+    let mut kept = Vec::with_capacity(triangles.len());
+    for triangle in triangles {
+        let [a, b, c] = triangle.map(quantized);
+        let forward = cyclic(a, b, c);
+        if seen.contains(&cyclic(a, c, b)) && !seen.contains(&forward) {
+            continue;
+        }
+        seen.insert(forward);
+        kept.push(triangle);
+    }
+    kept
+}
+
 fn parts_of(model: &S3dModel, matrix: &Affine, scale: [f64; 3]) -> Vec<Part> {
     let mut parts: Vec<Part> = Vec::new();
     for mesh in &model.meshes {
         let diffuse = model.materials.get(mesh.material_idx as usize).map_or(([0.6; 3], 0.0), |material| (material.diffuse, material.transparency));
-        let material = Material { name: "component", color: [diffuse.0[0], diffuse.0[1], diffuse.0[2], 1.0 - diffuse.1], metallic: 0.0, roughness: 0.0 };
+        let linear = diffuse.0.map(srgb_to_linear);
+        let material = Material { name: "component", color: [linear[0], linear[1], linear[2], 1.0 - diffuse.1], metallic: 0.0, roughness: 0.0 };
         let corner = |index: u32| {
             let position = mesh.positions[index as usize];
             let scaled = [f64::from(position[0]) * scale[0], f64::from(position[1]) * scale[1], f64::from(position[2]) * scale[2]];
             apply(matrix, scaled)
         };
-        let triangles: Vec<Triangle> = mesh.face_idx.chunks_exact(3).map(|face| [corner(face[0]), corner(face[1]), corner(face[2])]).collect();
+        let triangles = single_sided(mesh.face_idx.chunks_exact(3).map(|face| [corner(face[0]), corner(face[1]), corner(face[2])]).collect());
         if triangles.is_empty() {
             continue;
         }

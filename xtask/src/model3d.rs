@@ -27,7 +27,7 @@ pub(crate) const MODEL_BOARDS: &[&str] = &[
     "video/video.kicad_pcb",
 ];
 
-pub(crate) pub(crate) const STEP_BOARDS: &[&str] = &[
+pub(crate) const STEP_BOARDS: &[&str] = &[
     "complex_hierarchy/complex_hierarchy.kicad_pcb",
     "kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb",
     "video/video.kicad_pcb",

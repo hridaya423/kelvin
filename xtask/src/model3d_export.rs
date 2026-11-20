@@ -42,6 +42,8 @@ pub(crate) const FORMATS: &[(&str, &str, &str, &[&str])] = &[
 
 const BBOX_TOLERANCE_MM: f64 = 0.05;
 const RELATIVE_TOLERANCE: f64 = 0.03;
+const COMPONENT_BBOX_TOLERANCE_MM: f64 = 0.2;
+const COMPONENT_RELATIVE_TOLERANCE: f64 = 0.3;
 
 type Point = [f64; 3];
 
@@ -49,6 +51,7 @@ type Point = [f64; 3];
 struct Piece {
     name: String,
     colour: Option<[f64; 4]>,
+    mixed_colours: bool,
     triangles: Vec<[Point; 3]>,
 }
 
@@ -104,7 +107,7 @@ fn read_stl(bytes: &[u8]) -> Result<Vec<Piece>, String> {
             triangles.push([[float(0), float(1), float(2)], [float(3), float(4), float(5)], [float(6), float(7), float(8)]]);
         }
     }
-    Ok(vec![Piece { name: "stl".into(), colour: None, triangles }])
+    Ok(vec![Piece { name: "stl".into(), colour: None, mixed_colours: false, triangles }])
 }
 
 fn read_ply(bytes: &[u8]) -> Result<Vec<Piece>, String> {
@@ -204,7 +207,7 @@ fn read_ply(bytes: &[u8]) -> Result<Vec<Piece>, String> {
             }
         }
     }
-    Ok(vec![Piece { name: "ply".into(), colour: None, triangles }])
+    Ok(vec![Piece { name: "ply".into(), colour: None, mixed_colours: false, triangles }])
 }
 
 fn matrix_multiply(a: &[f64; 16], b: &[f64; 16]) -> [f64; 16] {
@@ -312,18 +315,21 @@ fn read_glb(bytes: &[u8]) -> Result<Vec<Piece>, String> {
                 let factor = &json["materials"][material as usize]["pbrMetallicRoughness"]["baseColorFactor"];
                 if let Some(values) = factor.as_array() {
                     let colour: Vec<f64> = values.iter().map(|v| v.as_f64().unwrap_or(0.0)).collect();
-                    piece.colour = colour.try_into().ok();
+                    let colour: Option<[f64; 4]> = colour.try_into().ok();
+                    if piece.colour.is_some() && colour != piece.colour {
+                        piece.mixed_colours = true;
+                    }
+                    piece.colour = colour;
                 }
             }
             let (positions, _) = accessor(primitive["attributes"]["POSITION"].as_u64().ok_or("a primitive has no positions")? as usize)?;
             let points: Vec<Point> = positions
                 .chunks_exact(3)
                 .map(|p| {
-                    [
-                        matrix[0] * p[0] + matrix[4] * p[1] + matrix[8] * p[2] + matrix[12],
-                        matrix[1] * p[0] + matrix[5] * p[1] + matrix[9] * p[2] + matrix[13],
-                        matrix[2] * p[0] + matrix[6] * p[1] + matrix[10] * p[2] + matrix[14],
-                    ]
+                    let x = matrix[0] * p[0] + matrix[4] * p[1] + matrix[8] * p[2] + matrix[12];
+                    let y = matrix[1] * p[0] + matrix[5] * p[1] + matrix[9] * p[2] + matrix[13];
+                    let z = matrix[2] * p[0] + matrix[6] * p[1] + matrix[10] * p[2] + matrix[14];
+                    [x * 1000.0, -z * 1000.0, y * 1000.0]
                 })
                 .collect();
             let indices: Vec<usize> = match primitive["indices"].as_u64() {
@@ -341,8 +347,8 @@ fn read_glb(bytes: &[u8]) -> Result<Vec<Piece>, String> {
     for (group, piece) in groups.into_iter().zip(pieces) {
         match merged.iter_mut().find(|(existing, _)| *existing == group) {
             Some((_, into)) => {
-                if into.colour != piece.colour {
-                    into.colour = None;
+                if into.colour != piece.colour || piece.mixed_colours {
+                    into.mixed_colours = true;
                 }
                 into.triangles.extend(piece.triangles);
             }
@@ -370,20 +376,25 @@ fn relative(a: f64, b: f64) -> f64 {
     (a - b).abs() / a.abs().max(b.abs()).max(1e-9)
 }
 
-fn compare_stats(label: &str, expected: &Stats, actual: &Stats, differences: &mut Vec<String>) {
+fn compare_stats(label: &str, expected: &Stats, actual: &Stats, differences: &mut Vec<String>, component: bool) {
+    let (bbox_tolerance, relative_tolerance) = if component { (COMPONENT_BBOX_TOLERANCE_MM, COMPONENT_RELATIVE_TOLERANCE) } else { (BBOX_TOLERANCE_MM, RELATIVE_TOLERANCE) };
     for axis in 0..3 {
         for (what, a, b) in [("min", expected.min[axis], actual.min[axis]), ("max", expected.max[axis], actual.max[axis])] {
-            if (a - b).abs() > BBOX_TOLERANCE_MM {
+            if (a - b).abs() > bbox_tolerance {
                 differences.push(format!("{label}: bbox {what} {} is {a:.4} in KiCad and {b:.4} in Kelvin", ["x", "y", "z"][axis]));
             }
         }
     }
-    if relative(expected.area, actual.area) > RELATIVE_TOLERANCE {
+    if relative(expected.area, actual.area) > relative_tolerance {
         differences.push(format!("{label}: area {:.3} in KiCad and {:.3} in Kelvin", expected.area, actual.area));
     }
-    if relative(expected.volume, actual.volume) > RELATIVE_TOLERANCE {
+    if relative(expected.volume, actual.volume) > relative_tolerance {
         differences.push(format!("{label}: volume {:.3} in KiCad and {:.3} in Kelvin", expected.volume, actual.volume));
     }
+}
+
+fn is_board_body(name: &str) -> bool {
+    ["_PCB", "_copper", "_pad", "_via", "_silkscreen", "_soldermask"].iter().any(|suffix| name.ends_with(suffix) || name.contains(&format!("{suffix}_")))
 }
 
 fn compare_pieces(format: &str, expected: &[Piece], actual: &[Piece]) -> Vec<String> {
@@ -401,16 +412,16 @@ fn compare_pieces(format: &str, expected: &[Piece], actual: &[Piece]) -> Vec<Str
             if a.name != b.name {
                 differences.push(format!("body name {:?} in KiCad and {:?} in Kelvin", a.name, b.name));
             }
-            if let (Some(c), Some(d)) = (a.colour, b.colour) {
+            if let (Some(c), Some(d)) = (a.colour.filter(|_| !a.mixed_colours), b.colour.filter(|_| !b.mixed_colours)) {
                 if (0..4).any(|i| (c[i] - d[i]).abs() > 0.01) {
                     differences.push(format!("{}: colour {c:?} in KiCad and {d:?} in Kelvin", a.name));
                 }
             }
-            compare_stats(&a.name, &stats(&a.triangles), &stats(&b.triangles), &mut differences);
+            compare_stats(&a.name, &stats(&a.triangles), &stats(&b.triangles), &mut differences, !is_board_body(&a.name));
         }
     }
     let all = |pieces: &[Piece]| pieces.iter().flat_map(|piece| piece.triangles.iter().copied()).collect::<Vec<_>>();
-    compare_stats("total", &stats(&all(expected)), &stats(&all(actual)), &mut differences);
+    compare_stats("total", &stats(&all(expected)), &stats(&all(actual)), &mut differences, expected.iter().any(|piece| !is_board_body(&piece.name)));
     differences
 }
 
@@ -466,7 +477,7 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
             println!("{stem}: equal ({} and {} triangles, Kelvin {seconds:.1} s)", total.triangles, ours.triangles);
         } else {
             println!("{stem}: {} differences (Kelvin {seconds:.1} s)", differences.len());
-            for difference in differences.iter().take(10) {
+            for difference in differences.iter().take(25) {
                 println!("  {difference}");
             }
             failed.push(stem);

@@ -24,6 +24,7 @@ pub enum Input {
     Text(TextEdit),
     Toggle(Option<bool>),
     Choice(Option<usize>),
+    Many(Vec<bool>),
 }
 
 pub struct Field {
@@ -91,6 +92,7 @@ pub struct JobOption {
     pub values: Vec<String>,
     pub chosen: Option<usize>,
     pub follows: Vec<(&'static str, Vec<String>)>,
+    pub ticked: Option<Vec<bool>>,
 }
 
 pub struct JobSpec {
@@ -108,6 +110,11 @@ pub struct JobSpec {
     pub options: fn(&Engine) -> Vec<JobOption>,
     pub verb: &'static str,
     pub placeholder: &'static str,
+    pub preview: fn(&Engine, &Value) -> Vec<String>,
+}
+
+pub fn no_preview(_: &Engine, _: &Value) -> Vec<String> {
+    Vec::new()
 }
 
 pub type Shown = fn(&Value, &str) -> bool;
@@ -139,6 +146,11 @@ impl Field {
             Input::Text(TextEdit::new(""))
         };
         field
+    }
+
+    pub(super) fn set_many(&mut self, picks: Vec<Pick>, ticked: Vec<bool>) {
+        self.picks = picks;
+        self.input = Input::Many(ticked);
     }
 
     pub(super) fn set_choices(&mut self, values: &[String], chosen: Option<usize>) {
@@ -221,6 +233,7 @@ impl Field {
         match &self.input {
             Input::Toggle(on) => on.map(Value::Bool),
             Input::Choice(index) => index.map(|i| self.choices()[i].clone()),
+            Input::Many(ticked) => Some(Value::Array(self.picks.iter().zip(ticked).filter(|(_, on)| **on).map(|(pick, _)| Value::String(pick.value.clone())).collect())),
             Input::Text(edit) => {
                 let raw = edit.text.trim();
                 (!raw.is_empty()).then(|| convert(&self.schema, raw, self.is_length(), units))
@@ -441,6 +454,7 @@ impl Form {
             Input::Text(edit) => Some(Value::String(edit.text.clone())),
             Input::Toggle(on) => on.map(Value::Bool),
             Input::Choice(index) => index.map(Value::from),
+            Input::Many(_) => f.value(self.units),
         };
         self.fields.iter().filter_map(|f| Some((f.def.name.to_owned(), saved(f)?))).collect()
     }
@@ -449,6 +463,12 @@ impl Form {
         let units = self.units;
         for f in &mut self.fields {
             let (is_length, choices) = (f.is_length(), f.choices().len());
+            if let (Input::Many(ticked), Some(Value::Array(names))) = (&mut f.input, saved.get(f.def.name)) {
+                for (on, pick) in ticked.iter_mut().zip(&f.picks) {
+                    *on = names.iter().any(|name| name.as_str() == Some(pick.value.as_str()));
+                }
+                continue;
+            }
             match (&mut f.input, saved.get(f.def.name)) {
                 (Input::Text(edit), Some(Value::Number(n))) if is_length => {
                     if let Some(nm) = n.as_i64() {
@@ -479,6 +499,12 @@ impl Form {
     pub fn toggle(&mut self, name: &str, on: bool) {
         if let Some(Input::Toggle(state)) = self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
             *state = Some(on);
+        }
+    }
+
+    pub fn tick_all(&mut self, name: &str, on: bool) {
+        if let Some(Input::Many(ticked)) = self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
+            ticked.iter_mut().for_each(|tick| *tick = on);
         }
     }
 
@@ -550,7 +576,7 @@ impl Form {
     }
 
     pub(super) fn missing(&self) -> Vec<&'static str> {
-        self.fields.iter().filter(|f| f.def.required && f.value(self.units).is_none()).map(|f| f.label).collect()
+        self.fields.iter().filter(|f| f.def.required && (f.value(self.units).is_none() || matches!(&f.input, Input::Many(ticked) if !ticked.contains(&true)))).map(|f| f.label).collect()
     }
 }
 
@@ -577,7 +603,7 @@ pub fn sheet_of(s: &State) -> (Option<String>, Option<String>) {
 pub fn check(s: &mut State) {
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_mut()) else { return };
     if form.export.is_some() {
-        form_export::check(form);
+        form_export::check(form, engine);
         return;
     }
     for field in &mut form.fields {
@@ -678,7 +704,7 @@ pub fn close(s: &mut State) {
     }
 }
 
-fn changed(s: &mut State, name: &'static str) {
+pub(super) fn changed(s: &mut State, name: &'static str) {
     if let Some(form) = s.palette.form.as_mut()
         && let Some(dialog) = form.dialog
     {
@@ -814,6 +840,7 @@ fn field_view(form: &Form, index: usize, c: &Colors) -> El {
         Input::Text(edit) => text_field(field, index, edit, form.units, c),
         Input::Choice(chosen) => choice_field(field, index, *chosen, None, c),
         Input::Toggle(on) => toggle_field(field, index, *on, c),
+        Input::Many(ticked) => super::form_many::many_field(field, index, ticked, c),
     };
     let head = row()
         .gap(6.0)
@@ -884,6 +911,7 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
         Input::Text(edit) => text_field(field, index, edit, form.units, c).w(DIALOG_INPUT_W),
         Input::Choice(chosen) => choice_field(field, index, *chosen, inline.map(|(at, input)| (at, inline_input(form, input, c))), c).grow(1.0).min_w(0.0),
         Input::Toggle(on) => toggle_field(field, index, *on, c),
+        Input::Many(ticked) => super::form_many::many_field(field, index, ticked, c),
     };
     let first_line = (matches!(field.input, Input::Choice(_)) || !field.pick_empty.is_empty()).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
     let mut label = row().w(DIALOG_LABEL_W).items_center().gap(6.0);

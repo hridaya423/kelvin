@@ -1,9 +1,12 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
 mod export;
+mod fab_board;
 mod bom;
 mod import;
+mod job_run;
 mod plot;
+mod plot_board;
 mod agent;
 mod attach;
 mod checks;
@@ -931,6 +934,7 @@ impl State {
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
+            Action::GenerateDrill | Action::GeneratePosition => self.fab_board(a),
             Action::Plot => self.plot(),
             Action::GenerateBom => self.generate_bom(),
             Action::ImportNonKicadSchematic => self.import_non_kicad_schematic(),
@@ -2153,12 +2157,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-fields-table-none", crate::fields_table::scenes::none),
     ("plot-schematic", plot::scenes::open),
     ("plot-schematic-current", plot::scenes::current),
+    ("plot-board", plot_board::scenes::open),
+    ("plot-board-pdf", plot_board::scenes::pdf),
+    ("plot-board-none", plot_board::scenes::none),
     ("generate-bom", bom::scenes::open),
     ("import-non-kicad", import::scenes::open),
     ("import-non-kicad-refused", import::scenes::refused),
     ("import-non-kicad-unsupported", import::scenes::unsupported),
     ("import-non-kicad-report", import::scenes::report),
     ("import-non-kicad-done", import::scenes::done),
+    ("drill-files", fab_board::scenes::drill),
+    ("drill-files-gerber", fab_board::scenes::drill_gerber),
+    ("placement-files", fab_board::scenes::position),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-empty", export::scenes::empty),

@@ -7,7 +7,7 @@ use kelvin_engine::import::pads::sch_io::can_read_schematic_file as pads_can_rea
 use kelvin_engine::import::schematic_format::{SchematicFileType, guess_schematic_file_type};
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobSpec, always};
+use super::palette::form::{ExportSpec, Form, JobSpec, always, no_preview};
 use super::{State, View};
 
 const ARGS: [ArgDef; 1] = [ArgDef::new("show_import_issues", ArgKind::Bool, "Shows the messages of the loader when the import is done.").default("true")];
@@ -27,6 +27,7 @@ const JOB: JobSpec = JobSpec {
     file: true,
     verb: "Import",
     placeholder: "Path of the schematic file",
+    preview: no_preview,
 };
 
 const SPEC: ExportSpec = ExportSpec {

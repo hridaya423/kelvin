@@ -3,12 +3,12 @@
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::args::schema;
-use kelvin_engine::core::find_query;
+use kelvin_engine::core::{Engine, find_query};
 use rune::{El, Key, TextEdit, col, edit_access, row, text, text_input};
 use serde_json::{Map, Value};
 
 use super::super::State;
-use super::form::{Export, ExportSpec, Field, Form, Input, Outcome};
+use super::form::{Export, ExportSpec, Field, Form, Input, JobSpec, Outcome, Pick};
 use crate::theme::{Colors, radius, text as ty};
 
 const FIELD_H: f32 = 32.0;
@@ -56,7 +56,13 @@ impl Form {
             .filter_map(|mut field| match options.iter().find(|option| option.arg == field.def.name) {
                 Some(option) if option.values.is_empty() => None,
                 Some(option) => {
-                    field.set_choices(&option.values, option.chosen);
+                    match &option.ticked {
+                        Some(ticked) => {
+                            let picks = option.values.iter().map(|value| Pick { value: value.clone(), label: value.clone(), color: s.doc.layers.iter().find(|layer| layer.name == *value).map(|layer| s.layer_color(layer.id)) }).collect();
+                            field.set_many(picks, ticked.clone());
+                        }
+                        None => field.set_choices(&option.values, option.chosen),
+                    }
                     field.follows = option.follows.clone();
                     Some(field)
                 }
@@ -85,7 +91,7 @@ impl Form {
                 form.choose(name, value);
             }
         }
-        check(&mut form);
+        check(&mut form, engine);
         Some(form)
     }
 
@@ -98,6 +104,16 @@ impl Form {
             args.insert("current_page".into(), Value::String(page.clone()));
         }
         Value::Object(args)
+    }
+}
+
+fn listing(job: &JobSpec, engine: &Engine, form: &Form) -> String {
+    let files = (job.preview)(engine, &Value::Object(form.values()));
+    match files.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, second, third, rest @ ..] if rest.len() > 1 => format!("{first}, {second}, {third} and {} more files", rest.len()),
+        [init @ .., last] => format!("{} and {last}", init.join(", ")),
     }
 }
 
@@ -121,7 +137,7 @@ fn follow_choices(form: &mut Form) {
     }
 }
 
-pub fn check(form: &mut Form) {
+pub fn check(form: &mut Form, engine: &Engine) {
     follow_choices(form);
     for field in &mut form.fields {
         field.error = None;
@@ -134,6 +150,7 @@ pub fn check(form: &mut Form) {
     form.outcome = if missing.is_empty() {
         let target = Path::new(export.path.text.trim());
         let words = match export.spec.job {
+            Some(job) if !listing(job, engine, form).is_empty() => format!("Writes {} into {}.", listing(job, engine, form), target.display()),
             Some(job) if job.opens => format!("Imports {} and reloads the project.", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             Some(job) if job.file => format!("Writes {}.", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             Some(_) => format!("Writes into {}.", target.display()),
@@ -151,7 +168,7 @@ pub fn run(s: &mut State) {
         return;
     }
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_ref()) else { return };
-    check(form);
+    check(form, engine);
     if !matches!(form.outcome, Outcome::Ready(_)) {
         return;
     }
@@ -261,8 +278,8 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
                 if let Some(export) = form.export.as_mut() {
                     export.replace = false;
                 }
-                check(form);
             }
+            super::form::check(s);
         })
         .on_input_key(|s: &mut State, ev, tx| match ev.key {
             Key::Enter => {

@@ -61,6 +61,14 @@ pub fn missing(s: &mut State) {
     }
 }
 
+pub fn probe(s: &mut State) {
+    dock(s);
+    if s.simulator.is_some() {
+        s.run(crate::shell::keymap::Action::SimProbe);
+        s.simulator_probe("V(Net-_C1-Pad2_)");
+    }
+}
+
 pub fn dark(s: &mut State) {
     ac(s);
     if s.simulator.is_some() {

@@ -24,6 +24,10 @@ fn call(command: &str, args: serde_json::Value) -> Call {
 }
 
 fn project(name: &str) -> (Engine, PathBuf) {
+    project_with(name, R)
+}
+
+fn project_with(name: &str, footprint_text: &str) -> (Engine, PathBuf) {
     let dir = std::env::temp_dir().join(format!("kelvin-fp-edit-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
@@ -33,7 +37,7 @@ fn project(name: &str) -> (Engine, PathBuf) {
         "(fp_lib_table (version 7) (lib (name \"Test\") (type \"KiCad\") (uri \"${KIPRJMOD}/test.pretty\") (options \"\") (descr \"\")))",
     )
     .unwrap();
-    std::fs::write(dir.join("test.pretty").join("R.kicad_mod"), R).unwrap();
+    std::fs::write(dir.join("test.pretty").join("R.kicad_mod"), footprint_text).unwrap();
     let engine = Engine::open(&dir.join("p.kicad_pro")).unwrap();
     (engine, dir.join("test.pretty"))
 }
@@ -210,4 +214,40 @@ fn set_pad_properties_edits_pads_of_a_library_footprint_in_one_undo_step_and_kee
     engine.undo().unwrap();
     assert_eq!(footprint(&engine, "Test:R").pads[0].shape(F_CU), PadShape::Rectangle);
     let _ = std::fs::remove_dir_all(library.parent().unwrap());
+}
+
+#[test]
+fn a_pad_is_recombined_with_the_shape_over_it_and_exploded_again() {
+    let with_shape = R.replace(
+        "(attr smd)",
+        "(attr smd) (fp_rect (start -1.2 -0.2) (end -0.3 0.2) (stroke (width 0.1) (type solid)) (fill yes) (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000005\"))",
+    );
+    let (mut engine, _library) = project_with("recombine", &with_shape);
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let opened = engine.design().render(doc(&engine, "Test:R"));
+    assert_eq!(footprint(&engine, "Test:R").drawings.len(), 1);
+
+    apply(&mut engine, "footprint.recombine_pad", json!({ "id": PAD_1 }));
+    let combined = footprint(&engine, "Test:R");
+    let pad = combined.pads.iter().find(|pad| pad.uuid.to_string() == PAD_1).unwrap();
+    assert_eq!(pad.shape(crate::pcb::layer::F_CU), crate::pcb::padstack::PadShape::Custom);
+    assert_eq!(pad.padstack.copper_layer(crate::pcb::layer::F_CU).shape.anchor_shape, crate::pcb::padstack::PadShape::Rectangle);
+    assert_eq!(pad.padstack.copper_layer(crate::pcb::layer::F_CU).custom_shapes.len(), 1);
+    assert!(combined.drawings.is_empty());
+    let other = combined.pads.iter().find(|pad| pad.uuid.to_string() == PAD_2).unwrap();
+    assert_eq!(other.shape(crate::pcb::layer::F_CU), crate::pcb::padstack::PadShape::Rectangle);
+
+    apply(&mut engine, "footprint.explode_pad", json!({ "id": PAD_1 }));
+    let exploded = footprint(&engine, "Test:R");
+    let pad = exploded.pads.iter().find(|pad| pad.uuid.to_string() == PAD_1).unwrap();
+    assert_eq!(pad.shape(crate::pcb::layer::F_CU), crate::pcb::padstack::PadShape::Rectangle);
+    assert!(pad.padstack.copper_layer(crate::pcb::layer::F_CU).custom_shapes.is_empty());
+    assert_eq!(exploded.drawings.len(), 1);
+    let crate::pcb::item::Drawing::Shape(shape) = &exploded.drawings[0] else { panic!("no shape") };
+    assert_eq!(shape.layer, crate::pcb::layer::F_CU);
+    assert_eq!((shape.base.start, shape.base.end), (V2::new(-1_200_000, -200_000), V2::new(-300_000, 200_000)));
+
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(doc(&engine, "Test:R")), opened);
 }

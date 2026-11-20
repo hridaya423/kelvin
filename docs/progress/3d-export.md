@@ -28,3 +28,19 @@ Plan:
 State: not started. See "Log" below.
 
 ## Log
+
+### 2026-11-20 05:00: body model and the mesh writers (STL, PLY, GLB), board only
+
+`pcb/export/step/` compiles and runs: `model.rs` (the bodies of `STEP_PCB_MODEL`: board body, copper, pads, vias, silkscreen, soldermask), `collect.rs` (`EXPORTER_STEP` collection of footprints, pads, tracks, zones, graphics), `zplace.rs` (stackup heights), `colors.rs`, `mesh.rs` (a prism of a polygon set becomes triangles), `mesh_formats.rs` (the three writers). The output layouts were read from `kicad-cli` files of `pic_programmer` (`D:/kelvin/output/m3d/o/`): STL is ASCII (`solid ` header, `%e` numbers), PLY is ASCII with RGB per vertex and a `SurfaceID` per face, GLB is metres and Y-up (x, z, -y), one mesh per body, one material per colour.
+
+Gate `model3d-compare <format>` (release `xtask`, boards with the models stripped, no options), 10 boards:
+
+| format | boards equal | note |
+| --- | --- | --- |
+| glb | 10 of 10 | body count, names, colours, per-body bbox (0.05 mm), area and volume (3 %) |
+| stl | 10 of 10 | total bbox, area, volume |
+| ply | 10 of 10 | total bbox, area, volume |
+
+The triangle counts differ (OpenCASCADE meshes a cylinder wall with a 0.14 mm deflection; Kelvin keeps the polygon approximation), the measures agree.
+
+Not done: component models, the options, STEP and the other formats.

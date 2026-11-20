@@ -118,11 +118,22 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-20 22:20, "Ray tracer port, sub-slices 1 and 2", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag
+  `ok/views` at the commit "docs: report of 22:20" (`dev` `de37a5b1` merged). Debug loop: `cargo te` 1,661 passed, 3 ignored;
+  `cargo ti` ok (12 programs); `cargo to` 262 passed; `cargo xtask comments` 0. Gate `render3d-compare-models`: 54 pictures, 54
+  within 2 % coverage, largest colour difference 132.9, 0 failed (unchanged; no picture changes in this slice, so no snapshots).
+  Done: `crates/render/src/model3d/raytracing/` with `ray`, `bbox_2d`, `bbox_3d`, `fastmath`, `perlin_noise`, `hit_info`,
+  `material` (Blinn-Phong and the normal generators), `object_3d`, `shapes_2d`, `shapes_3d/{dummy_block,plane,triangle,cylinder,
+  round_segment,layer_item}`, `container_2d` (BVH and CSG item), `container_3d`, `bvh_pbrt`; 33 unit tests. The slope test of the
+  box is derived from the signs of the direction and agrees with the slab test on 1,000+ rays. Also: `scan_directories` reads the
+  extra 3D search directories of the common settings. Open: the Perlin permutation follows libstdc++ and is unchecked against
+  the oracle. Next: sub-slice 3 (lights, `create_scene`, render loop).
+
 - 2026-11-20 20:15, "3D viewer: model substitution (wrl to step)", model `claude-sonnet-5-5`, branch
   `t3/resume-views-lane`, tag `ok/views` at the commit "3d-cache: wrl to step model substitution" (dev-next merged, nothing
   newer). Debug loop: `cargo te` 1,656 passed, 3 ignored; `cargo ti` ok; `cargo to` 230 passed; `cargo xtask comments` 0.
-  Done: `crates/engine/src/pcb/model3d/substitution.rs` ports `model_substitution_helpers.cpp` (STEP catalog, stem
-  normalization, same-parent-folder preference) and the loop-safe file walk; `ModelCache::substitute_missing_wrl` applies it
+  Done (the same feature came from lane output in parallel as `a0fefe0a`; `dev-next` kept that version, so the file is theirs now, with the same behaviour): `crates/engine/src/pcb/model3d/substitution.rs` ports `model_substitution_helpers.cpp` (STEP catalog, stem
+  normalization, same-parent-folder preference) and the loop-safe file walk; `ModelCache::substituting_missing_wrl` applies it
   when the resolver finds no file for a wrl or wrz; `kelvin pcb render` turns it on, the app does not (KiCad substitutes only
   outside the GUI). New public items: `FilenameResolver::search_paths`, `project_path`. Open: the STEP export in lane output
   builds its own `ModelCache` (`crates/engine/src/pcb/export/step/mod.rs:58`) and needs the same call for `--subst-models`.
@@ -276,6 +287,12 @@ Newest first (rule 17 of `docs/briefs/lanes.md`).
   `17ac44e7`.
 
 ## For the orchestrator
+
+2026-11-20 22:10: steps of the order of 19:40 done. (1) `dev` `de37a5b1` merged; the five files are the side of `dev`; my disk test of the STEP catalog moved to `substitution.rs`. (2) `cargo xtask render3d-compare-models` with the port of lane output: 54 pictures (9 boards), 54 within 2 % coverage, largest colour difference 132.9, 0 failed; the numbers equal the run with my port, no difference. (3) `scan_directories` now also reads `system.extra_3d_search_dirs` of the common settings (the user's `kicad_common.json`), after the resolver paths and `<project>/3dshapes` as in `gatherScanDirs`. (4) and (5) noted: `git log dev` before a port, `cargo to <filter>` for render tests. One `cargo to` run failed once with LNK1104 on `mcp-*.exe` (no process of mine held it); the rerun passed.
+
+2026-11-20 21:30: duplicate work. Lane output committed the wrl-to-step substitution (`a0fefe0a`) while my slice did the same; your merge into `dev-next` kept theirs. Nothing is lost; the ledger row and my 20:15 report name the kept version. Ray tracer port (slice 3) started: nine commits of pure maths and shapes under `crates/render/src/model3d/raytracing/`, 31 render tests; `BVH_PBRT`, the 3D container, the scene builder and the render loop are next.
+
+2026-11-20 20:40: scratch and KiCad settings rules in force. `dev` `d833bd62` merged (`65aaafdd`); `C:/kelvin-build/tmp-views` is the temporary directory of every command from now and was emptied; rule 15 applied; build directory 7.4 GB (budget 8 GB), drive C 24.7 GB free. The substitution slice (tag `ok/views` `e63008e0`) ran before the rule change, so its tests wrote under `D:/kelvin/tmp`.
 
 2026-11-20 03:40: signature change for lane output (message of 03:02 read; no export format is started here). `BoardAdapter::init_settings(&mut self, footprint_bbox, status: &mut Reporter)` now returns `Result<(), ViewerError>` (it returned `Result<Option<String>, _>`); the outline warning is a `Severity::Warning` message in `status`. `BoardAdapter::create_layers(&mut self, footprint_bbox, status: &mut Reporter)` gains the same parameter. The model loaders are unchanged: `load_step(&Path) -> Result<Scene, StepError>`, `ModelCache`, the VRML loader. A face with a boundary off its surface or a degenerate edge is now left out of a STEP model instead of hanging (`docs/progress/3d-model.md`, "Third hang" and "Fourth hang").
 

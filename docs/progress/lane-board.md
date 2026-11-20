@@ -67,6 +67,15 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 21:10, head `ac6620b4` (`dev` `0137be99` merged), tagged `ok/board`:
+
+- Gates on the merged tree, debug, drive C 25 GB to 40 GB free at the build: `cargo te` 1,679 passed, 0 failed, 3 ignored; `cargo ti` 12 + 12 + 6 + 3 + 8 passed; `cargo to` 211 + 17 passed; `cargo xtask comments` 0 forbidden. The Import Graphics commits are in this head.
+- Model part of the pad edit mode, for lane checks: `Pad.entered` and `Pad::is_entered()` exist. `Surroundings.pad_edit_mode` is true when any pad of a board footprint has `entered`, and it feeds `Cx.pad_edit_mode`. The rows "Number Box" and "Thermal Spoke Template" can read it now; the setter of the spoke template reads the spoke width override of the entered pad.
+- Commands: `footprint.explode_pad` (Edit Pad as Graphic Shapes: sets `entered`, turns the primitives into drawings on F.Cu, else B.Cu, else the first layer of the pad) and `footprint.recombine_pad` (Finish Pad Edit: touching shapes become primitives, `entered` is cleared). Test: `a_pad_is_recombined_with_the_shape_over_it_and_exploded_again`.
+- Deviations: recombine takes `Drawing::Shape` only (no PCB_TEXTBOX); explode does no group handling; there is no undo state for ENTERED beyond the pad field.
+- Not built: the Ctrl+E interface of the pad edit mode (info bar, dimming, toggle), because the app footprint editor has no drawing or pad tools yet.
+- Fault in my chain: the free-space read `[int](Get-PSDrive C).Free/1GB` overflows Int32; the form `[math]::Floor((Get-PSDrive C).Free/1GB)` works.
+
 Report, 2026-11-20 20:17, head `Import Graphics (SVG)` merged with `dev` `3ba682e7` (not built after the merge: drive C under the floor):
 
 - Done: Import Graphics for SVG. Engine `import_gfx/` (nanosvg, SVG plugin, buffer with nested polygon post-processing, board importer), the command `board.import_graphics` (file, layer, scale, at, origin, group, fix discontinuities with the tolerance), `Engine::import_graphics_preview`; `Box2D` got `merge`, `merge_point`, `set_origin`, `set_size`, `set_end`, `end` (the double box of `box2.h`). App: action `ImportGraphics` (File > Import > Graphics, Ctrl+Shift+F), the form, then the shapes follow the cursor and a click places them.

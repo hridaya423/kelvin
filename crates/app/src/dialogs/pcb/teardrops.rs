@@ -29,7 +29,7 @@ const fn value(name: &'static str, kind: ArgKind, hint: &'static str, label: &'s
 }
 
 static CONTROLS: [Control; 19] = [
-    Control::new(ArgDef::new("action", ArgKind::Text, "").values(&["add", "specified", "remove", "remove_all"]).default("\"add\""), "Action", "Action")
+    Control::new(ArgDef::new("action", ArgKind::Text, "").values(&["add", "specified", "remove", "remove_all"]).default("\"add\""), "", "Action")
         .choices(&["Add teardrops with default values for shape", "Add teardrops with specified values", "Remove teardrops", "Remove all teardrops"])
         .help("With existing teardrops only, the first two change existing teardrops and add none. Remove all ignores the filters. The defaults are on the Teardrops page of Board Setup."),
     yes_no("prefer_zone_connection", "Prefer zone connection"),

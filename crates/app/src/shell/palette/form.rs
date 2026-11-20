@@ -170,6 +170,8 @@ impl Field {
             Some(length(0, units).1)
         } else if self.kind() == Some("number") && self.def.description.contains("degrees") {
             Some("deg")
+        } else if self.kind() == Some("number") && self.def.description.contains("percent") {
+            Some("%")
         } else {
             None
         }

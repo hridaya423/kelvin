@@ -1191,6 +1191,9 @@ fn the_teardrops_dialog_loads_the_board_setup_targets_shows_values_for_specified
     choose(&mut s, "action", "specified");
     fill(&mut s, "max_length", "2.5");
     fill(&mut s, "length_percent", "80");
+    let units = s.doc.cursor.units;
+    let unit = |name: &str| s.palette.form.as_ref().unwrap().fields.iter().find(|f| f.def.name == name).and_then(|f| f.unit(units));
+    assert_eq!((unit("length_percent"), unit("width_percent"), unit("max_length")), (Some("%"), Some("%"), Some("mm")));
     choose(&mut s, "curved_edges", "yes");
     toggle(&mut s, "selected_only", true);
     let sent = args(&s);

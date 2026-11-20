@@ -474,7 +474,7 @@ fn an_export_form_writes_the_files_of_its_query_to_the_chosen_path_and_names_a_f
     form::apply(&mut s);
     assert!(s.palette.form.is_none(), "a written export closes the form");
     assert!(directory.join("board.emn").exists() && directory.join("board.emp").exists(), "IDF writes the board and the library");
-    std::fs::remove_dir_all(&directory).unwrap();
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
@@ -501,7 +501,26 @@ fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_
     set(&mut s, &directory);
     form::apply(&mut s);
     assert!(directory.join("pic_programmer.pdf").exists(), "a PDF takes the name of the project");
-    std::fs::remove_dir_all(&directory).unwrap();
+
+    let dxf_units = |s: &mut State, units: Option<&str>| {
+        s.plot();
+        set(s, &directory);
+        choose(s, "format", "dxf");
+        s.palette.form.as_mut().unwrap().toggle("plot_all", false);
+        if let Some(units) = units {
+            choose(s, "dxf_units", units);
+        }
+        form::apply(s);
+        let file = std::fs::read_dir(&directory).unwrap().filter_map(Result::ok).map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "dxf")).expect("the plot wrote a DXF file");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        let at = lines.iter().position(|line| *line == "$INSUNITS").expect("the DXF header names its units");
+        lines[at + 2].to_owned()
+    };
+    assert_eq!(dxf_units(&mut s, None), "1", "the dialog plots a DXF in inches until the choice says otherwise");
+    assert_eq!(dxf_units(&mut s, Some("mm")), "4");
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 fn project_copy(tag: &str) -> Option<(PathBuf, State)> {
@@ -597,8 +616,8 @@ fn a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_lts
     std::fs::write(&ltspice_file, "Version 4\nSHEET 1 880 680\n").unwrap();
     let ltspice = import_file(&mut s, &ltspice_file);
     assert!(ltspice.starts_with("Kelvin has no loader for LTspice"), "{ltspice}");
-    std::fs::remove_dir_all(&directory).unwrap();
-    std::fs::remove_dir_all(&other).unwrap();
+    let _ = std::fs::remove_dir_all(&directory);
+    let _ = std::fs::remove_dir_all(&other);
 }
 
 #[test]
@@ -621,7 +640,9 @@ fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
     form::check(&mut s);
     form::apply(&mut s);
     assert!(s.palette.form.is_none(), "a written BOM closes the form: {}", s.ui.toasts.last().map(|t| t.detail.clone()).unwrap_or_default());
-    let text = std::fs::read_to_string(&file).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap().replace("
+", "
+");
     let first = text.lines().next().unwrap_or_default();
     assert!(first.starts_with("\"Reference\",\"Value\"") || first.contains("Reference"), "the header names the fields of the preset: {first}");
     assert!(first.contains(';') && !first.contains(','), "the Semicolons format separates the fields: {first}");

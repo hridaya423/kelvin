@@ -37,6 +37,9 @@ pub enum StepError {
 
 const TOLERANCE_PER_DIAMETER: f64 = 0.001;
 const MINIMUM_TOLERANCE: f64 = 1e-4;
+const BOUNDARY_SAMPLES: u32 = 4;
+const BOUNDARY_LIMIT_PER_TOLERANCE: f64 = 10.0;
+const SEARCH_ITERATIONS: usize = 100;
 
 pub fn load_step(path: &Path) -> Result<Scene, StepError> {
     let bytes = std::fs::read(path).map_err(|_| StepError::Unreadable)?;
@@ -167,6 +170,20 @@ fn tolerance(shell: &Compressed) -> f64 {
     (diameter * TOLERANCE_PER_DIAMETER).max(MINIMUM_TOLERANCE)
 }
 
+fn boundary_on_surface(piece: &Compressed, limit: f64) -> bool {
+    let surface = &piece.faces[0].surface;
+    piece.edges.iter().all(|edge| {
+        let (start, end) = edge.curve.range_tuple();
+        (0..=BOUNDARY_SAMPLES).all(|step| {
+            let point = edge.curve.subs(start + (end - start) * f64::from(step) / f64::from(BOUNDARY_SAMPLES));
+            surface
+                .search_parameter(point, None, SEARCH_ITERATIONS)
+                .or_else(|| surface.search_nearest_parameter(point, None, SEARCH_ITERATIONS))
+                .is_some_and(|(u, v)| surface.subs(u, v).distance(point) <= limit)
+        })
+    })
+}
+
 fn face_entity(table: &Table, entry: &PlaceHolder<truck_stepio::r#in::FaceAnyHolder>) -> Option<u64> {
     let PlaceHolder::Ref(Name::Entity(id)) = entry else { return None };
     match table.oriented_face.get(id) {
@@ -190,6 +207,9 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
         let one = ShellHolder { label: shell.label.clone(), cfs_faces: vec![entry.clone()] };
         let Ok(mut piece) = table.to_compressed_shell(&one) else { continue };
         if piece.faces.len() != 1 {
+            continue;
+        }
+        if !boundary_on_surface(&piece, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE) {
             continue;
         }
         clamp_surface(&mut piece.faces[0].surface);

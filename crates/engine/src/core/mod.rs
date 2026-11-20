@@ -597,7 +597,7 @@ impl Engine {
         let def = find_route_step(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
         let args = Args::parse(def.args, args)?;
         if self.route.tool.is_none() {
-            self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone())?);
+            self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone(), self.route.layer_pairs.clone())?);
         }
         let tool = self.route.tool.as_mut().expect("the tool was made above");
         let note = (def.run)(tool, self.design.pcb(), &args)?;
@@ -614,6 +614,14 @@ impl Engine {
             end: [status.end.x, status.end.y],
             note,
         })
+    }
+
+    pub fn route_layer_pairs(&self) -> crate::project::layer_pairs::LayerPairSettings {
+        match (&self.route.tool, &self.route.layer_pairs) {
+            (Some(tool), _) => tool.layer_pairs(),
+            (None, Some(settings)) => settings.clone(),
+            (None, None) => crate::project::layer_pairs::LayerPairSettings::from_project(self.project.as_ref().map(|p| &p.file)),
+        }
     }
 
     pub fn route_sizes(&self) -> crate::router::pns_kicad_iface::SizeChoice {

@@ -6,6 +6,8 @@ use serde::Serialize;
 
 use crate::geom::direction45::CornerMode;
 use crate::pcb::board::Board;
+use crate::pcb::layer::PcbLayerId;
+use crate::project::layer_pairs::{LayerPair, LayerPairSettings};
 use crate::router::pns_kicad_iface::SizeChoice;
 use crate::router::pns_via::ViaType;
 use crate::router::router_tool::{LayerEvent, RouterTool};
@@ -27,11 +29,12 @@ pub struct StepDef {
 pub(super) struct RouteSession {
     pub(super) tool: Option<RouterTool>,
     pub(super) size_choice: Option<SizeChoice>,
+    pub(super) layer_pairs: Option<LayerPairSettings>,
 }
 
 impl std::fmt::Debug for RouteSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RouteSession").field("tool", &self.tool.is_some()).field("size_choice", &self.size_choice).finish()
+        f.debug_struct("RouteSession").field("tool", &self.tool.is_some()).field("size_choice", &self.size_choice).field("layer_pairs", &self.layer_pairs).finish()
     }
 }
 
@@ -39,6 +42,7 @@ impl RouteSession {
     pub(super) fn drop_tool(&mut self) {
         if let Some(tool) = self.tool.take() {
             self.size_choice = Some(tool.size_choice());
+            self.layer_pairs = Some(tool.layer_pairs());
         }
     }
 }
@@ -305,6 +309,25 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         kicad_actions: &["pcbnew.InteractiveRouter.CustomTrackViaSize", "pcbnew.EditorControl.trackViaSizeChanged"],
         run: set_sizes,
     },
+    StepDef {
+        name: "route.set_layer_pair",
+        title: "Layer pair",
+        description: "Sets the copper layer pair of the routing tool, as the dialog of Set Layer Pair does: the layer pair                       that the toggle key and the via keys use. A route in progress keeps its head; the next toggle or via                       uses the pair. The note warns when both layers are the same.",
+        args: &[
+            ArgDef::new("top", ArgKind::Text, "The first layer of the pair, such as F.Cu.").required(),
+            ArgDef::new("bottom", ArgKind::Text, "The second layer of the pair, such as B.Cu.").required(),
+        ],
+        kicad_actions: &["pcbnew.InteractiveRouter.SelectLayerPair"],
+        run: set_layer_pair,
+    },
+    StepDef {
+        name: "route.cycle_layer_pair",
+        title: "Cycle layer pair presets",
+        description: "Takes the next enabled layer pair of the project's presets as the layer pair of the routing tool,                       wrapping at the end. Nothing changes when fewer than two pairs are enabled.",
+        args: &[],
+        kicad_actions: &["pcbnew.Control.layerPairPresetCycle"],
+        run: cycle_layer_pair,
+    },
 ];
 
 pub fn find_route_step(name: &str) -> Option<&'static StepDef> {
@@ -403,4 +426,30 @@ fn set_sizes(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<Str
         }
     }
     Ok(Some(tool.size_choice().describe()))
+}
+
+fn pair_layer(board: &Board, args: &Args, name: &'static str) -> Result<PcbLayerId, CommandError> {
+    copper_layer(board, args.text(name)).map_err(|error| match error {
+        CommandError::Argument { reason, .. } => CommandError::argument(name, reason),
+        other => other,
+    })
+}
+
+fn set_layer_pair(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {
+    let pair = LayerPair::new(pair_layer(board, args, "top")?, pair_layer(board, args, "bottom")?);
+    tool.set_layer_pair(pair);
+    Ok((pair.layer_a == pair.layer_b).then(|| "Warning: top and bottom layers are same.".to_string()))
+}
+
+fn cycle_layer_pair(tool: &mut RouterTool, board: &Board, _: &Args) -> Result<Option<String>, CommandError> {
+    let (presets, current) = tool.layer_pairs().enabled_layer_pairs();
+    if presets.len() < 2 {
+        return Ok(None);
+    }
+    let next = (current.unwrap_or(0) + 1) % presets.len();
+    tool.set_layer_pair(presets[next].pair);
+    Ok(Some(match &presets[next].name {
+        Some(name) => name.clone(),
+        None => format!("{} / {}", board.layer_name(presets[next].pair.layer_a), board.layer_name(presets[next].pair.layer_b)),
+    }))
 }

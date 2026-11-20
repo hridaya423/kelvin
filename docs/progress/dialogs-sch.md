@@ -77,7 +77,7 @@ Decision: the table is a task with its own flow (a spreadsheet of every symbol),
 | The effective sort column when the project's preset has none: the reference, as the model falls back | done |
 | Add Field (name input under the field list), Rename Field (name input of the open field), Remove Field (button of the open field; no confirmation, the footer offers Undo): `symbol.add_field`, `symbol.rename_field` (new argument `keep_empty`, so that a field that was just added and is still empty survives a rename), `symbol.remove_field`. Mandatory and generated columns keep their name and stay; a name that a column has is refused with KiCad's message | done (3b) |
 | Column label edit (label input of the open field); column move (the two arrows of the open field, in place of the drag) | done (3b) |
-| BOM view presets (choice, `savePresetsToSchematic`), the preset kept in the project's `schematic.bom_settings` | open |
+| BOM view presets (choice, Save preset..., Delete preset, `savePresetsToSchematic`), the view kept in the project's `schematic.bom_settings` and reopened | done (3c) |
 | Variants panel (add, rename, copy, edit description, delete; the current variant) | open |
 | Export tab: delimiters, keep tabs and line breaks, format presets, output file, preview, Export | open |
 | Attribute cells inherited from the sheet read-only (`rowAttributeInheritedFromSheet`) | open |
@@ -149,3 +149,15 @@ Result (20:14):
 - The dialog has the panel of `m_MessageWindow` ("Annotation Messages:", 120 px, scrolls): Annotate and Clear Annotation clear it and fill it with the messages that the command returns (errors red, warnings amber); before the first run a hint says what it is for. `Dialog.report` names the panel; `Form.messages` holds the lines; `State.last_output` keeps the answer of the last `engine_apply`.
 - The footer count of a dialog whose command counts its changes (`changed` in the answer) reads that count: "124 symbols changed", "No reference changes." The diff holds every symbol that KiCad's commit records (the history step keeps its size). `Engine::preview_batch_output` returns the answer with the diff.
 - Test `annotate_clears_and_annotates_in_one_open_dialog_and_keeps_its_options_where_kicad_does` checks the messages. Snapshots judged: `D:/kelvin/snaps/annotate/m-annotate.png`, `m-annotate-cleared.png`, `m-annotate-messages.png`, `n-annotate.png`; no fault found beyond the count, which the second set shows corrected.
+
+## Slice 3c: the BOM presets of the Symbol Fields Table (2026-11-20, 03:30)
+
+The user's task: the engineer who prepares a BOM picks a view (which fields, which grouping, which sort) and wants the same view the next day, and wants to keep a view of their own for the next project release.
+
+- Shortest path: the preset list is at the top of the field panel; one press applies a preset; "Save as preset..." keeps the present view under a name; "Delete preset" removes the user preset that is current. A built-in preset cannot be replaced or deleted (KiCad's sentences). The table closes with its view saved in `schematic.bom_settings` and opens with it.
+- Decision, by looking: the first form was a drop-down (the kit's `Select`). The kit sizes its list to 160 points, so "Grouped By Value" and "Grouped By Value and Footprint" both showed as "Grouped By Val...". The presets are a list of rows in the panel now (at most five rows, then it scrolls); the current one is marked, and "Custom view" shows when no preset equals the view.
+- Engine: `bom_presets.set` takes `bom_settings`, the shape of one preset (the view that the table closed with). Test `the_fields_table_applies_saves_and_deletes_bom_presets_and_opens_with_the_view_it_closed_with` (apply, custom view after a sort or a grouping change, replace refused, save, restore, delete, Undo, reopen).
+- States: built-in only, user preset current, custom view, naming (input with Save; Escape cancels), refused name (error under the input), preset deleted (footer offers Undo).
+- Snapshots judged (`D:/kelvin/snaps/sheets/`): `g-symbol-fields-table.png` (the list, "Custom view"), `g-symbol-fields-table-preset-name.png` (naming with a refused name). Fault found by looking: the drop-down truncation above; the "Custom view" mark crowded the title (now at the right).
+- Open in 3d: format presets and the Export tab with its live preview (the table query needs a `format` argument that the schematic lane owns), variants panel, inherited attribute cells, cross-probe.
+

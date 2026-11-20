@@ -234,6 +234,22 @@ domain OpenCASCADE uses). The file then loads in 0.03 s with 4,183 triangles in 
 `step/unclamped_face.step` (the face and what it references, 6 KB, a thread with a limit of 30 s). Unclamped curves
 are not handled: no file shows one (the 10 `B_SPLINE_CURVE_WITH_KNOTS` of this file are Bezier).
 
+### Fourth hang: boundary curves that leave the surface (2026-11-20 03:30)
+
+The run after the third fix went to file 5,193 and stopped at `Inductor_THT_Wurth.3dshapes/L_Wurth_WE-HCFT-3521.step`
+(835 KB), which did not finish in 60 s. The trace of the face id before each `robust_triangulation` ends at `#8246`
+(107 faces traced, 106 done). Its surface `#68` is a rational B-spline surface (degrees 1 and 2, 21 quadratic spans in v,
+v in [0, 0.875]), the flat spiral top of a coil. The two boundary curves `#70` and `#72` are rational B-spline curves with
+24 spans (t in [0, 1]): they run three spans past the end of the surface. Their end points at t = 1, (-14.2, 6.72, 19.2)
+and (-7.2, 6.72, 19.2), have no parameter on the surface (`search_parameter` gives `None`), and the nearest-parameter
+search returns points 2.5 mm away ((-14.2, 4.18, 19.27)). The boundary polyline in the parameter plane is then wrong and
+the trimming never ends. The file itself is inconsistent; OpenCASCADE repairs the face with its tolerances.
+Fix (`step/mod.rs`, `boundary_on_surface`): the five sample points of every boundary curve are projected onto the
+surface; the face is left out when a point has no parameter or lies farther from the surface than ten tolerances
+(1 % of the shell diameter). Regression test
+`a_face_whose_boundary_curves_leave_its_surface_is_dropped_instead_of_hanging_truck` with the fixture
+`step/boundary_off_surface.step` (the face and what it references, 21 KB; a thread with a limit of 30 s).
+
 ## STEP reader evaluation (2026-11-19, orchestrator order of 06:18)
 
 Question: can a pure-Rust reader replace a binding to OpenCASCADE for the STEP models of KiCad's libraries? Candidate: the `truck` crates (`truck-stepio` 0.3.0 with `ruststep` 0.4.0, `truck-meshalgo` 0.4.0 for the tessellation). All are Apache-2.0, which is compatible with GPL-3.0-or-later. No dependency was added to the workspace: the scratch crate is `D:/kelvin/views/stepeval` (its own lock file and build directory, removed after the run). The harness parses the file, builds each shell, tessellates it with the tolerance of the crate's own `step-to-mesh` example (0.001 of the diameter) and prints the measures; each file runs in its own process with a limit of 120 s. Release build, the Intel UHD 770 machine (CPU only).

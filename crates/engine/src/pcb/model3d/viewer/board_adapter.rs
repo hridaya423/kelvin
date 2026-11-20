@@ -12,6 +12,7 @@ use crate::pcb::board_bbox::board_edges_bbox;
 use crate::pcb::board_outline::board_polygon_outlines;
 use crate::pcb::board_stackup::board_stackup;
 use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::dimension::Dimension;
 use crate::pcb::footprint_hull::transform_hole_to_polygon;
 use crate::pcb::export::vrml::exporter_vrml::{board_colors, find_color, finish_colors, mask_colors, silkscreen_colors};
@@ -321,9 +322,14 @@ impl BoardAdapter {
         self.cfg.render_plated_and_bare_copper
     }
 
-    pub fn init_settings(&mut self, footprint_bbox: &dyn Fn(usize) -> crate::geom::box2::Box2I) -> Result<Option<String>, ViewerError> {
+    pub fn init_settings(&mut self, footprint_bbox: &dyn Fn(usize) -> crate::geom::box2::Box2I, status: &mut Reporter) -> Result<(), ViewerError> {
+        status.report("Build board outline", Severity::Info);
         let have_outline = self.create_board_polygon();
-        let warning = (!have_outline).then(|| "Board outline is missing or malformed. Run DRC for a full analysis.".to_string());
+        if have_outline {
+            status.report("", Severity::Info);
+        } else {
+            status.report("Board outline is missing or malformed. Run DRC for a full analysis.", Severity::Warning);
+        }
         let mut bbbox = if have_outline {
             board_edges_bbox(&self.board)
         } else {
@@ -435,7 +441,8 @@ impl BoardAdapter {
             min: [c[0] - half[0], c[1] - half[1], self.layer_zcoord_top[&B_ADHES]],
             max: [c[0] + half[0], c[1] + half[1], self.layer_zcoord_top[&F_ADHES]],
         };
-        self.create_layers(footprint_bbox)?;
+        status.report("Create layers", Severity::Info);
+        self.create_layers(footprint_bbox, status)?;
         let colors = self.layer_colors();
         let color = |layer: i32| to_sfvec4f(&colors.get(&layer).cloned().unwrap_or_default());
         self.bg_color_top = color(LAYER_3D_BACKGROUND_TOP);
@@ -454,7 +461,7 @@ impl BoardAdapter {
         for layer in LAYER_3D_USER_1..=LAYER_3D_USER_45 {
             self.user_defined_layer_color[(layer - LAYER_3D_USER_1) as usize] = color(layer);
         }
-        Ok(warning)
+        Ok(())
     }
 
     pub fn default_colors(color_settings: &ColorSettings) -> BTreeMap<i32, Color4d> {

@@ -86,6 +86,16 @@ fn a_face_on_a_bspline_surface_with_an_unclamped_knot_vector_is_triangulated_in_
 }
 
 #[test]
+fn a_face_whose_boundary_curves_leave_its_surface_is_dropped_instead_of_hanging_truck() {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(load_text(include_str!("boundary_off_surface.step")).map(|scene| triangles(&scene.get_model().expect("the face has meshes"))));
+    });
+    let result = receive.recv_timeout(std::time::Duration::from_secs(30)).expect("the face finishes");
+    assert_eq!(result.unwrap_err(), StepError::NoGeometry);
+}
+
+#[test]
 fn a_vertex_that_is_not_finite_gives_no_model_instead_of_a_loop_in_truck() {
     let text = CUBE.replace(CORNER, "(1.E999,10.000000,10.000000)");
     assert_eq!(load_text(&text).unwrap_err(), StepError::NonFinite);

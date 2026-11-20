@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::core::{ArgDef, ArgKind, DocId, Engine};
 use kelvin_engine::jobs::{ExportSchPlot, SchPlotFormat};
 use kelvin_engine::project::{env_vars::stock_data_dir, user_settings_dir};
-use kelvin_engine::sch::plot::job::run_export;
+use kelvin_engine::plot::dxf::DxfUnits;
+use kelvin_engine::sch::plot::job::run_export_in;
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use kelvin_engine::settings::settings_manager::SettingsManager;
 use serde_json::{Value, json};
@@ -15,7 +16,7 @@ use super::{State, View};
 
 const IU_PER_MM: f64 = 10_000.0;
 
-const ARGS: [ArgDef; 12] = [
+const ARGS: [ArgDef; 13] = [
     ArgDef::new("format", ArgKind::Text, "").values(&["pdf", "svg", "dxf", "post"]).default("\"pdf\""),
     ArgDef::new("plot_all", ArgKind::Bool, "").default("true"),
     ArgDef::new("plot_drawing_sheet", ArgKind::Bool, "").default("true"),
@@ -25,6 +26,7 @@ const ARGS: [ArgDef; 12] = [
     ArgDef::new("min_pen_width", ArgKind::Number, "").default("0.0847"),
     ArgDef::new("color_theme", ArgKind::Text, ""),
     ArgDef::new("variant_name", ArgKind::Text, "None chosen plots the default variant."),
+    ArgDef::new("dxf_units", ArgKind::Text, "").values(&["inch", "mm"]).default("\"inch\""),
     ArgDef::new("pdf_property_popups", ArgKind::Bool, "").default("true"),
     ArgDef::new("pdf_hierarchical_links", ArgKind::Bool, "").default("true"),
     ArgDef::new("pdf_metadata", ArgKind::Bool, "").default("true"),
@@ -64,11 +66,12 @@ const SPEC: ExportSpec = ExportSpec {
         ("min_pen_width", "Minimum line width (mm)"),
         ("color_theme", "Color theme"),
         ("variant_name", "Design variant"),
+        ("dxf_units", "DXF export units"),
         ("pdf_property_popups", "Generate property popups"),
         ("pdf_hierarchical_links", "Generate clickable links for hierarchical elements"),
         ("pdf_metadata", "Generate metadata from AUTHOR and SUBJECT variables"),
     ],
-    choices: &[("format", &["PDF", "SVG", "DXF", "PostScript"]), ("page_size", &["Each sheet's size", "A4", "A"])],
+    choices: &[("format", &["PDF", "SVG", "DXF", "PostScript"]), ("page_size", &["Each sheet's size", "A4", "A"]), ("dxf_units", &["Inches", "Millimeters"])],
 };
 
 fn options(engine: &Engine) -> Vec<JobOption> {
@@ -93,7 +96,11 @@ pub(super) fn variants(engine: &Engine, arg: &'static str) -> JobOption {
 }
 
 fn shown(values: &Value, name: &str) -> bool {
-    !name.starts_with("pdf_") || values["format"].as_str().unwrap_or("pdf") == "pdf"
+    let format = values["format"].as_str().unwrap_or("pdf");
+    match name {
+        "dxf_units" => format == "dxf",
+        _ => !name.starts_with("pdf_") || format == "pdf",
+    }
 }
 
 fn root_file(engine: &Engine) -> Option<PathBuf> {
@@ -134,7 +141,8 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, 
     }
     let output = if plot_format == SchPlotFormat::Pdf { directory.join(root.with_extension("pdf").file_name().unwrap_or_default()) } else { directory.to_path_buf() };
     job.base.output_path = output.to_string_lossy().into_owned();
-    run_export(&job).map_err(|error| error.to_string())
+    let units = if args["dxf_units"].as_str() == Some("mm") { DxfUnits::Mm } else { DxfUnits::Inch };
+    run_export_in(&job, units).map_err(|error| error.to_string())
 }
 
 impl State {

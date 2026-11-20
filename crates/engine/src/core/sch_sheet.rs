@@ -37,7 +37,7 @@ pub(super) const SHEET_SET_PAGE_NUMBER: CommandDef = CommandDef {
                   number dialog does for a selected sheet. A page number holds letters and digits only. The root \
                   sheet's page number is not set by this command.",
     args: &[
-        ArgDef::new("id", ArgKind::Id, "The sheet.").required(),
+        ArgDef::new("id", ArgKind::Id, "The sheet; without it, the root sheet."),
         ArgDef::new("page", ArgKind::Text, "The new page number.").required(),
     ],
     kicad_actions: &["eeschema.EditorControl.editPageNumber"],
@@ -141,11 +141,17 @@ fn current_path(design: &Design, doc: DocId) -> Result<KiidPath, CommandError> {
 }
 
 fn sheet_set_page_number(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let id = args.id("id");
     let page = args.text("page");
     if let Some(bad) = page.chars().find(|c| !c.is_alphanumeric()) {
         return Err(CommandError::argument("page", format!("{bad:?} is not a letter or a digit")));
     }
+    let Some(id) = args.opt_id("id") else {
+        let root = commit.design().schematic().top_levels[0].screen;
+        return commit.edit_screen_settings(root, |settings| {
+            settings.root_page = Some(page.to_string());
+            Ok(())
+        });
+    };
     let (doc, sheet) = sheet_of(commit, id)?;
     let parent = current_path(commit.design(), doc)?;
     if sheet.page_number(&parent) == page {

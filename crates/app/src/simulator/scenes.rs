@@ -115,3 +115,16 @@ pub fn op(s: &mut State) {
         s.simulator_expand(false);
     }
 }
+
+pub fn op_zoom(s: &mut State) {
+    op(s);
+    let Some(ids) = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).map(|schematic| {
+        schematic.screens[0].screen.items.iter().filter_map(|item| match item {
+            kelvin_engine::sch::screen::SchItem::Symbol(symbol) if symbol.fields.iter().any(|field| field.text.text.starts_with(['R', 'C'])) => Some(symbol.uuid),
+            _ => None,
+        }).collect::<std::collections::HashSet<_>>()
+    }) else { return };
+    s.selected = ids;
+    s.zoom_to_selection(false);
+    s.selected.clear();
+}

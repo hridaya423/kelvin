@@ -1,7 +1,5 @@
-// Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobExportRender). Kelvin draws the picture with the
-// OpenGL renderer of its 3D viewer, so the ray-tracing settings of the job are kept in the settings without effect.
-// The ray tracer always draws the copper with its thickness; the OpenGL renderer does so with
-// `opengl_copper_thickness`, which the job therefore sets.
+// Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobExportRender). Kelvin draws the picture with the OpenGL
+// renderer of its 3D viewer until the ray tracer port (`trace_picture`) passes the render gate.
 
 use std::fs;
 use std::path::Path;
@@ -26,6 +24,8 @@ use kelvin_engine::settings::layer_ids::{LAYER_3D_BACKGROUND_BOTTOM, LAYER_3D_BA
 use kelvin_render::model3d::camera::{ProjectionType, TrackBall, View3dType};
 use kelvin_render::model3d::raytrace_buffer::real_buffer;
 use kelvin_render::model3d::create_scene::{self, OpenglScene};
+use kelvin_render::model3d::raytracing::render::{render_picture, TraceSettings, TracedPicture};
+use kelvin_render::model3d::raytracing::scene as raytrace_scene;
 use kelvin_render::model3d::{dimension_shapes, encode_jpeg, encode_png, render_rgba, Headless3d};
 
 use super::common::ERR_ARGS;
@@ -164,13 +164,7 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
     }
 }
 
-fn with_scene<R>(
-    job: &PcbRender,
-    board: &Board,
-    board_file: &BoardFile,
-    reporter: &mut Reporter,
-    draw: impl FnOnce(&BoardAdapter, &OpenglScene, &mut TrackBall) -> R,
-) -> Option<R> {
+fn prepare_adapter(job: &PcbRender, board: &Board, board_file: &BoardFile, reporter: &mut Reporter) -> Option<(BoardAdapter, Option<Project>)> {
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
     let (board, connectivity) = loaded_board(board, project.as_ref().map(|project| &project.file));
     let (board, connectivity) = (Arc::new(board), Arc::new(connectivity));
@@ -193,7 +187,6 @@ fn with_scene<R>(
         adapter.color_overrides.insert(LAYER_3D_BACKGROUND_BOTTOM, Color4d::new(1.0, 1.0, 1.0, 0.0));
     }
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
-    let reload_started = Instant::now();
     reporter.report("Loading…", Severity::Info);
     if let Err(error) = adapter.init_settings(&footprint_box, reporter) {
         reporter.report(error.message, Severity::Error);
@@ -201,14 +194,17 @@ fn with_scene<R>(
     }
     reporter.report("Load Raytracing: board", Severity::Info);
     reporter.report("Load Raytracing: layers", Severity::Info);
+    Some((adapter, project))
+}
+
+fn new_camera(job: &PcbRender) -> TrackBall {
     let mut camera = TrackBall::new(2.0 * RANGE_SCALE_3D);
     camera.set_projection(if job.perspective { ProjectionType::Perspective } else { ProjectionType::Ortho });
     camera.set_cur_window_size([job.width, job.height]);
-    let mut scene = create_scene::reload(&adapter, &mut camera);
-    let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
-    reporter.report("Loading 3D models...", Severity::Info);
-    scene.models = create_scene::load_3d_models(&adapter, &mut ModelCache::new(project.as_ref(), board_dir).substituting_missing_wrl());
-    reporter.report(format!("Reload time {:.3} s", reload_started.elapsed().as_secs_f64()), Severity::Info);
+    camera
+}
+
+fn place_camera(job: &PcbRender, adapter: &BoardAdapter, camera: &mut TrackBall) {
     let cm_to_3d = (adapter.biu_to_3d_units * f64::from(mm_to_iu(10.0))) as f32;
     camera.view_command_t1(view_command(job.side));
     let look_at = camera.lookat_pos_t1;
@@ -222,6 +218,41 @@ fn with_scene<R>(
     camera.interpolate(1.0);
     camera.set_t0_and_t1_current_t();
     camera.parameters_changed();
+}
+
+pub fn trace_picture(job: &PcbRender, board: &Board, board_file: &BoardFile, reporter: &mut Reporter) -> Option<TracedPicture> {
+    let (adapter, project) = prepare_adapter(job, board, board_file, reporter)?;
+    let reload_started = Instant::now();
+    let mut camera = new_camera(job);
+    let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
+    reporter.report("Loading 3D models...", Severity::Info);
+    let scene = raytrace_scene::reload(&adapter, &mut ModelCache::new(project.as_ref(), board_dir).substituting_missing_wrl(), &mut camera);
+    reporter.report(format!("Reload time {:.3} s", reload_started.elapsed().as_secs_f64()), Severity::Info);
+    place_camera(job, &adapter, &mut camera);
+    reporter.report("Rendering: 100 ", Severity::Info);
+    let render_started = Instant::now();
+    let threads = std::thread::available_parallelism().map_or(1, |count| count.get());
+    let picture = render_picture(&scene, &camera, &TraceSettings::from_adapter(&adapter), adapter.bg_color_top, adapter.bg_color_bot, [job.width as u32, job.height as u32], threads);
+    reporter.report(format!("Rendering time {:.3} s", render_started.elapsed().as_secs_f64()), Severity::Info);
+    picture
+}
+
+fn with_scene<R>(
+    job: &PcbRender,
+    board: &Board,
+    board_file: &BoardFile,
+    reporter: &mut Reporter,
+    draw: impl FnOnce(&BoardAdapter, &OpenglScene, &mut TrackBall) -> R,
+) -> Option<R> {
+    let (adapter, project) = prepare_adapter(job, board, board_file, reporter)?;
+    let reload_started = Instant::now();
+    let mut camera = new_camera(job);
+    let mut scene = create_scene::reload(&adapter, &mut camera);
+    let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
+    reporter.report("Loading 3D models...", Severity::Info);
+    scene.models = create_scene::load_3d_models(&adapter, &mut ModelCache::new(project.as_ref(), board_dir).substituting_missing_wrl());
+    reporter.report(format!("Reload time {:.3} s", reload_started.elapsed().as_secs_f64()), Severity::Info);
+    place_camera(job, &adapter, &mut camera);
     reporter.report("Rendering: 100 ", Severity::Info);
     let render_started = Instant::now();
     let picture = draw(&adapter, &scene, &mut camera);
@@ -289,5 +320,37 @@ fn view_command(side: RenderSide) -> View3dType {
         RenderSide::Right => View3dType::Right,
         RenderSide::Front => View3dType::Front,
         RenderSide::Back => View3dType::Back,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_ray_tracer_draws_a_demo_board_with_copper_and_models() {
+        let mut job = PcbRender::default();
+        job.width = 256;
+        job.height = 192;
+        job.quality = RenderQuality::Basic;
+        job.use_board_stackup_colors = false;
+        job.appearance_preset = FOLLOW_PLOT_SETTINGS.to_string();
+        let mut reporter = Reporter::default();
+        let scratch = std::env::temp_dir().join(format!("kelvin-rt-{}", std::process::id()));
+        fs::create_dir_all(&scratch).unwrap();
+        for name in ["pic_programmer.kicad_pcb", "pic_programmer.kicad_pro"] {
+            fs::copy(Path::new("D:/kelvin/ref/kicad/demos/pic_programmer").join(name), scratch.join(name)).unwrap();
+        }
+        let (board, board_file) = get_board(scratch.join("pic_programmer.kicad_pcb").to_str().unwrap(), &mut reporter).expect("the demo board loads");
+        let picture = trace_picture(&job, &board, &board_file, &mut reporter).expect("the ray tracer draws");
+        fs::remove_dir_all(&scratch).unwrap();
+        let rgba = picture.top_down_rgba();
+        assert_eq!(rgba.len(), picture.size[0] as usize * picture.size[1] as usize * 4);
+        let mut colours: Vec<[u8; 4]> = rgba.chunks_exact(4).map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]]).collect();
+        colours.sort_unstable();
+        colours.dedup();
+        assert!(colours.len() > 50, "{} colours", colours.len());
+        let board_pixel = &rgba[(130 * picture.size[0] as usize + 150) * 4..][..3];
+        assert_eq!(board_pixel, [68, 59, 37]);
     }
 }

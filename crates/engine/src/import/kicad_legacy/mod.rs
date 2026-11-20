@@ -2,6 +2,8 @@
 // S-expression files.
 
 pub mod board;
+mod board_items;
+pub mod library;
 mod cline;
 mod footprint;
 pub mod schematic;

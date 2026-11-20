@@ -718,8 +718,14 @@ fn dimension_commands_take_the_board_defaults() {
         Drawing::Dimension(dimension) => dimension.clone(),
         other => panic!("not a dimension: {other:?}"),
     };
-    place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(10), 0], "height": mm(2) })).unwrap();
+    let aligned_args = json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(10), 0], "height": mm(2) });
+    let preview = engine.dimension_preview("board.add_dimension_aligned", &aligned_args).unwrap();
+    place(&mut engine, "board.add_dimension_aligned", aligned_args).unwrap();
     let aligned = last_dimension(&engine);
+    let mut preview = preview;
+    preview.text.uuid = aligned.text.uuid;
+    assert_eq!(preview, aligned, "the preview is the dimension that the command commits");
+    assert!(engine.dimension_preview("board.add_track", &json!({})).is_err());
     assert!(matches!(aligned.kind, crate::pcb::dimension::DimensionKind::Aligned { height, .. } if height == mm(2)));
     assert!(aligned.text.base.text.contains("10"), "{}", aligned.text.base.text);
     assert_eq!((aligned.line_thickness, aligned.text.base.size.x, aligned.precision, aligned.suppress_zeroes), (100_000, 1_000_000, 4, true));

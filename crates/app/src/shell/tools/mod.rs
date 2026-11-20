@@ -6,6 +6,7 @@
 mod board;
 mod clarify;
 mod draw;
+mod draw_dimension;
 mod pair_card;
 mod via_card;
 mod size_card;
@@ -347,6 +348,10 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "zone" => draw::Kind::Zone,
         "rule-area" => draw::Kind::RuleArea,
         "bezier" => draw::Kind::Bezier,
+        "aligned" => draw::Kind::DimAligned,
+        "orthogonal" => draw::Kind::DimOrthogonal,
+        "center" => draw::Kind::DimCenter,
+        "radial" => draw::Kind::DimRadial,
         _ => draw::Kind::Arc,
     };
     draw::scene(s, kind, state);

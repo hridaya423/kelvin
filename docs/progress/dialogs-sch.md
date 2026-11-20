@@ -207,3 +207,16 @@ The user's task:
 - Done: engine `board.statistics` takes `format` (`text` answers `text`); `board_statistics/` (state, view, scenes); `Action::BoardStatistics`; tests `board_statistics_answers_the_report_file_of_the_dialog_as_text` (engine) and `board_statistics_shows_the_report_follows_its_options_and_writes_the_file` (app).
 - Snapshots judged: `D:/kelvin/snaps/sheets/m-board-statistics.png`, `m-board-statistics-options.png`. Fault found by looking: the file name in the field was cut (sheet now wider).
 
+## Slice 3g: Update PCB from Schematic (2026-11-20, 06:40, dialogs-pcb)
+
+The user's task:
+
+- Who: the designer who changed the schematic (a new part, a changed footprint, a renamed net) and brings the board up to date.
+- How often: many times in a project; the options stay the same.
+- Shortest path: open the dialog (F8 or the menu), press "Perform dry run", read what changes, press "Update PCB".
+- States designed: seven options with KiCad's first values (replace footprints and update fields on; the rest off); no report yet (a sentence that says what the two buttons do); a dry-run report; the report after the update (the dialog stays open, as KiCad's does); an engine refusal (the schematic is not annotated: toast "Not done" with the engine's sentence).
+- Done: `dialogs/pcb/update_pcb.rs` (a `Dialog` over `board.update_from_schematic`, the dry run is a button), `Dialog.idle` (the sentence of an empty report, so the Annotate sentence is not in the form code), `record_messages` reads `report` rows as well as `messages`.
+- Differences, deliberate: KiCad runs the dry run when the dialog opens and after each option; Kelvin runs it on the button (a dialog `load` has no engine write access). "Apply design block layouts" is left out: the engine does not port it.
+- Test: `update_pcb_reports_a_dry_run_changes_nothing_and_update_pcb_keeps_the_dialog_open`. Snapshots judged: `D:/kelvin/snaps/sheets/n-update-pcb.png`, `n-update-pcb-report.png`. No fault found; the report well scrolls and cuts a row at its edge, as every scroll well does.
+- Round 17 feedback (06:25): Close of the Symbol Fields Table is the quiet (Outline) button now, as the Export button of its tab is the filled one; the Board Statistics panel follows the same rule.
+

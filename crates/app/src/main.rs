@@ -1,6 +1,7 @@
 mod board_statistics;
 mod dialogs;
 mod fields_table;
+mod preferences;
 mod calculator;
 mod setup;
 mod project_manager;

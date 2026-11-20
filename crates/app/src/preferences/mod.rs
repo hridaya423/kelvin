@@ -1,0 +1,219 @@
+// Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
+
+mod pages;
+pub mod scenes;
+mod view;
+
+use kelvin_engine::project::user_settings_dir;
+use kelvin_engine::settings::common_settings::{CommonSettings, new_common_settings};
+use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
+use kelvin_engine::settings::json_settings::JsonSettings;
+use kelvin_engine::settings::params::Params;
+use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
+use rune::TextEdit;
+use rune_kit::Kit;
+use serde_json::Value;
+
+use pages::{File, PAGES, Row};
+pub use view::view;
+
+use crate::dialogs::session_only;
+use crate::shell::State;
+use crate::theme::kit;
+
+pub const TITLE: &str = "Preferences";
+
+pub struct Preferences {
+    pub page: usize,
+    pub common: JsonSettings<CommonSettings>,
+    pub pcbnew: JsonSettings<PcbnewSettings>,
+    pub eeschema: JsonSettings<EeschemaSettings>,
+    pub touched: [bool; 3],
+    pub edits: Vec<TextEdit>,
+    pub invalid: Vec<(usize, usize)>,
+    pub kit: Kit,
+}
+
+fn loaded<T: Params + Default>(new: fn() -> JsonSettings<T>) -> JsonSettings<T> {
+    let mut settings = new();
+    if !session_only() {
+        let _ = settings.load_from_file(user_settings_dir().as_deref());
+    }
+    settings.store();
+    settings
+}
+
+fn shown(value: f64) -> String {
+    let text = format!("{value:.6}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+impl Preferences {
+    fn json(&self, file: File, path: &str) -> Option<&Value> {
+        match file {
+            File::Common => self.common.doc.get_json(path),
+            File::Pcbnew => self.pcbnew.doc.get_json(path),
+            File::Eeschema => self.eeschema.doc.get_json(path),
+        }
+    }
+
+    fn put(&mut self, file: File, path: &str, value: Value) {
+        match file {
+            File::Common => {
+                self.common.doc.set(path, value);
+                self.common.load();
+            }
+            File::Pcbnew => {
+                self.pcbnew.doc.set(path, value);
+                self.pcbnew.load();
+            }
+            File::Eeschema => {
+                self.eeschema.doc.set(path, value);
+                self.eeschema.load();
+            }
+        }
+        self.touched[file as usize] = true;
+    }
+
+    pub fn number_of(&self, file: File, path: &str) -> i64 {
+        match self.json(file, path) {
+            Some(Value::Bool(on)) => i64::from(*on),
+            Some(value) => value.as_i64().unwrap_or_default(),
+            None => 0,
+        }
+    }
+
+    pub fn flag(&self, row: &Row, file: File) -> bool {
+        match row {
+            Row::Check(_, path) | Row::Flag(_, path, _) => self.number_of(file, path) != 0,
+            Row::Inverted(_, path) => self.number_of(file, path) == 0,
+            _ => false,
+        }
+    }
+
+    pub fn page_file(&self) -> File {
+        PAGES[self.page].file
+    }
+
+    fn fill_edits(&mut self) {
+        let page = &PAGES[self.page];
+        let edits: Vec<TextEdit> = page
+            .rows
+            .iter()
+            .map(|row| match row {
+                Row::Number { path, scale, .. } => TextEdit::new(shown(self.json(page.file, path).and_then(Value::as_f64).unwrap_or_default() * scale)),
+                Row::Text(_, path) => TextEdit::new(self.json(page.file, path).and_then(Value::as_str).unwrap_or_default()),
+                _ => TextEdit::new(""),
+            })
+            .collect();
+        self.edits = edits;
+    }
+}
+
+fn panel(s: &mut State) -> &mut Preferences {
+    s.preferences.as_mut().expect("Preferences is open")
+}
+
+pub fn edit_of(s: &mut State, row: usize) -> &mut TextEdit {
+    &mut panel(s).edits[row]
+}
+
+impl State {
+    pub fn open_preferences(&mut self) {
+        let mut preferences = Preferences {
+            page: 0,
+            common: loaded(new_common_settings),
+            pcbnew: loaded(new_pcbnew_settings),
+            eeschema: loaded(new_eeschema_settings),
+            touched: [false; 3],
+            edits: Vec::new(),
+            invalid: Vec::new(),
+            kit: kit(&self.theme.c),
+        };
+        preferences.fill_edits();
+        self.preferences = Some(preferences);
+        self.ui.palette_open = false;
+    }
+
+    pub fn close_preferences(&mut self) {
+        self.preferences = None;
+    }
+
+    pub fn preferences_page(&mut self, page: usize) {
+        let preferences = panel(self);
+        preferences.page = page;
+        preferences.fill_edits();
+    }
+
+    pub fn preferences_toggle(&mut self, row: usize) {
+        let preferences = panel(self);
+        let file = preferences.page_file();
+        match &PAGES[preferences.page].rows[row] {
+            Row::Check(_, path) => {
+                let on = !preferences.flag(&PAGES[preferences.page].rows[row], file);
+                preferences.put(file, path, Value::Bool(on));
+            }
+            Row::Inverted(_, path) => {
+                let on = preferences.flag(&PAGES[preferences.page].rows[row], file);
+                preferences.put(file, path, Value::Bool(on));
+            }
+            Row::Flag(_, path, on) => {
+                let now = preferences.number_of(file, path) != 0;
+                preferences.put(file, path, Value::from(if now { 0 } else { *on }));
+            }
+            _ => {}
+        }
+    }
+
+    pub fn preferences_pick(&mut self, row: usize, value: i64) {
+        let preferences = panel(self);
+        let file = preferences.page_file();
+        let Row::Pick(_, path, _) = &PAGES[preferences.page].rows[row] else { return };
+        let as_flag = matches!(preferences.json(file, path), Some(Value::Bool(_)));
+        preferences.put(file, path, if as_flag { Value::Bool(value != 0) } else { Value::from(value) });
+    }
+
+    pub fn preferences_edited(&mut self, row: usize) {
+        let preferences = panel(self);
+        let (page, file) = (preferences.page, preferences.page_file());
+        let text = preferences.edits[row].text.trim().to_owned();
+        preferences.invalid.retain(|bad| *bad != (page, row));
+        match &PAGES[page].rows[row] {
+            Row::Text(_, path) => preferences.put(file, path, Value::String(preferences.edits[row].text.clone())),
+            Row::Number { path, scale, whole, .. } => match text.parse::<f64>() {
+                Ok(typed) if typed.is_finite() => {
+                    let stored = typed / scale;
+                    let integer = *whole || preferences.json(file, path).is_some_and(Value::is_i64);
+                    let value = if integer { Value::from(stored.round() as i64) } else { Value::from((stored * 1e6).round() / 1e6) };
+                    preferences.put(file, path, value);
+                }
+                _ => preferences.invalid.push((page, row)),
+            },
+            _ => {}
+        }
+    }
+
+    pub fn preferences_ok(&mut self) {
+        let Some(mut preferences) = self.preferences.take() else { return };
+        if !preferences.invalid.is_empty() {
+            self.preferences = Some(preferences);
+            return;
+        }
+        if !session_only()
+            && let Some(dir) = user_settings_dir()
+        {
+            if preferences.touched[File::Common as usize] {
+                preferences.common.save_to_file(Some(&dir), false);
+            }
+            if preferences.touched[File::Pcbnew as usize] {
+                preferences.pcbnew.save_to_file(Some(&dir), false);
+            }
+            if preferences.touched[File::Eeschema as usize] {
+                preferences.eeschema.save_to_file(Some(&dir), false);
+            }
+        }
+        if preferences.touched[File::Eeschema as usize] {
+            self.ui.eeschema = preferences.eeschema.values.clone();
+        }
+    }
+}

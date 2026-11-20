@@ -242,7 +242,7 @@ fn footer(t: &FieldsTable, c: &Colors) -> El {
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
         .children(undo)
         .child(spacer())
-        .child(Button::new("Close").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.close_fields_table()).build(&t.kit))
+        .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_fields_table()).build(&t.kit))
 }
 
 pub fn view(s: &State, t: &FieldsTable, window: [f32; 2]) -> El {

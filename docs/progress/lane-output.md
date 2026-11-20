@@ -237,6 +237,8 @@ Gate `cli-jobs-compare "jobset run"` (release `xtask`, run alone): 70 cases, 66 
 
 Fault of the method, recorded: `cargo xtask` runs the debug `xtask`, which starts the debug `kelvin.exe` next to it. A gate run that builds only `--release` therefore measures a stale binary. Run `C:/kelvin-build/target-output/release/xtask.exe <gate>` after a release build. Four overlapping gate runs of mine also wrote into one scratch folder and made a log with false differences; the log of that run was discarded and the gate was run again alone.
 
+Full gate `cli-jobs-compare` on the head after the second `dev-next` merge (release `xtask`, run alone): 785 cases, 761 equal, 17 equal apart from the violation order, 7 different (before this slice: 753, 17, 15). The 7: the DRC report of microwave, multichannel_mixer and One-Air-Max in a jobset (other violations), the ERC report of One-Air-Max in a jobset and in `sch erc` mils and JSON cases (item order), and `pcb drc --refill-zones --save-board` of One-Air-Max (the zone fill differs at one outline point). All 7 belong to lanes `checks` and zone fill.
+
 Build directory: pruned at the order of 01:13 (the debug tree, `target-skdbg`, old executables in `release/deps`): 8.09 GB freed, `target-output` 9.5 GB to 2.1 GB, drive C 47.2 GB free after.
 
 ### PNG bytes equal KiCad's, 2026-11-19 23:10

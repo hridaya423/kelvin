@@ -118,7 +118,7 @@ Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the
 
 ### 2026-11-21 01:00, round 42 ledger sweep and State boxing (scopes footprint-assignment, sim, symbol-editor, design-blocks), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
-Merged `dev` 711bce76 (already contained). Gate on this head: pending at the time of writing; the line under `## For the orchestrator` states the result.
+Merged `dev` 711bce76 (already contained). Gate on this head (b54db59e), debug profile, 65 GB free at the start, every cargo command with the full prefix: comments 0 forbidden, `cargo te`, `cargo ti` and `cargo to` 0 failed (2,121 tests passed over all packages), tag `ok/schematic` set on this head.
 1. `State.footprint_cache` is boxed (`Option<Box<(i64, FootprintList)>>`): the `shell::stack_tests` size test passes again.
 2. Ledger sweep. `docs/parity/14-unassigned.md` held 59 rows of `Actions` and `Dialogs and panels` as `not started` although the same row (the same text) stood as `done` or `partial` in another file. A script copied status and note from the other file: 26 rows `done`, 20 rows `partial` (design blocks of both editors, Find and Replace, Find Next, Find Previous, and others). The row `cvpcb.Control.ShowEquFileTable` is `partial` in `05-actions-apps.md` and in `14-unassigned.md` (the pane exists; the file chooser and the path-substitution table do not).
 3. Rows that stay `not started` because the work is not done: Edit with Symbol Editor, Tab and Shift+Tab focus change of the Assign Footprints window, the Footprint Assignment Conflicts dialog, the Pin Table dialog, the symbol editor preference panels, Rescue and Remap symbols, Compare Symbol with Library, Export View as PNG.

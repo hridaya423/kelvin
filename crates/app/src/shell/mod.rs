@@ -839,6 +839,9 @@ impl State {
                 self.rebuild_symbol(false);
             }
             Action::SymbolShowPinNumbers => self.symbol_editor.pin_numbers_forced = !self.symbol_editor.pin_numbers_forced,
+            Action::SymbolPreviousSymbol => self.step_symbol(-1),
+            Action::SymbolNextSymbol => self.step_symbol(1),
+            Action::SymbolSyncedPins => self.symbol_editor.synced_pins = Some(!self.synced_pins_on()),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
@@ -2100,6 +2103,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-op", crate::simulator::scenes::op),
     ("simulator-op-zoom", crate::simulator::scenes::op_zoom),
     ("simulator-tabs", crate::simulator::scenes::tabs),
+    ("simulator-cursors", crate::simulator::scenes::cursors),
     ("simulator-probe", crate::simulator::scenes::probe),
     ("simulator-tune", crate::simulator::scenes::tune),
     ("simulator-tran", crate::simulator::scenes::tran),

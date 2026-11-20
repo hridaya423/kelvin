@@ -21,6 +21,14 @@ thread_local! {
     static IN_PROGRESS_LOADS: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 
+pub fn enter_load(key: &str) -> bool {
+    IN_PROGRESS_LOADS.with(|loads| loads.borrow_mut().insert(key.to_string()))
+}
+
+pub fn leave_load(key: &str) {
+    IN_PROGRESS_LOADS.with(|loads| loads.borrow_mut().remove(key));
+}
+
 pub fn in_progress_loads_len() -> usize {
     IN_PROGRESS_LOADS.with(|loads| loads.borrow().len())
 }
@@ -40,6 +48,10 @@ fn unix_seconds() -> i64 {
 fn parse_lib_id(text: &str) -> Option<LibId> {
     let id = LibId::parse(text).ok()?;
     (!id.lib_nickname.is_empty() && !id.item_name.is_empty()).then_some(id)
+}
+
+pub fn can_read_library(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("kicad_dbl"))
 }
 
 pub fn bool_from_any(value: &str) -> Option<bool> {
@@ -366,7 +378,7 @@ pub fn load_symbol_from_row(
 
         if let Some(id) = &symbol_id {
             let key = id.format();
-            if IN_PROGRESS_LOADS.with(|loads| loads.borrow_mut().insert(key.clone())) {
+            if enter_load(&key) {
                 guard_key = Some(key);
                 original = loader(id);
             }
@@ -377,7 +389,7 @@ pub fn load_symbol_from_row(
             symbol = Some(source);
         }
         if let Some(key) = guard_key {
-            IN_PROGRESS_LOADS.with(|loads| loads.borrow_mut().remove(&key));
+            leave_load(&key);
         }
     }
 

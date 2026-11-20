@@ -274,9 +274,7 @@ impl DatabaseConnection {
         let conn = self.conn.as_ref().ok_or_else(|| "Called a query without a valid connection".to_string())?;
         let mut statement = conn.prepare(query).map_err(|error| error.to_string())?;
         let names: Vec<String> = statement.column_names().into_iter().map(String::from).collect();
-        let declared: Vec<i32> = (0..names.len())
-            .map(|index| statement.columns().get(index).and_then(|column| column.decl_type()).map_or(SQL_VARCHAR, sql_type_of_declared))
-            .collect();
+        let declared: Vec<i32> = statement.columns().map(|column| column.decl_type().map_or(SQL_VARCHAR, sql_type_of_declared)).collect();
         let mut rows = match parameter {
             Some(value) => statement.query([value]),
             None => statement.query([]),

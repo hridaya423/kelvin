@@ -241,7 +241,11 @@ impl EdaShape {
     }
 
     pub fn transform_shape_to_polygon(&self, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc, proxy: bool) {
-        let solid_fill = self.is_solid_fill() || self.is_hatched_fill() || proxy;
+        self.transform_shape_to_polygon_with_fill(buffer, clearance, error, error_loc, proxy, false);
+    }
+
+    pub fn transform_shape_to_polygon_with_fill(&self, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc, proxy: bool, include_fill: bool) {
+        let solid_fill = self.is_solid_fill() || (self.is_hatched_fill() && !include_fill) || proxy;
         let width = self.width() + 2 * clearance;
         match self.shape {
             ShapeType::Circle => {

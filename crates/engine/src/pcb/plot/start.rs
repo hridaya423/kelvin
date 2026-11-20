@@ -25,7 +25,7 @@ use crate::settings::layer_ids::LAYER_DRAWINGSHEET;
 
 use super::brditems::{AnyPlotter, BoardPlotter};
 use super::layers::PlotBoard;
-use super::params::PlotParams;
+use super::params::{DxfOutlineMode, PlotParams};
 use super::pcbplot::add_gerber_x2_attribute;
 
 const KICAD_VERSION: &str = "10.0.8";
@@ -213,6 +213,7 @@ pub fn start_plot_board(
         AnyPlotter::Dxf(dxf) => {
             dxf.set_units(if opts.dxf_units_inch { DxfUnits::Inch } else { DxfUnits::Mm });
             dxf.layers_to_export = opts.layers_to_export.iter().map(|(layer, name)| (layer.0, name.clone())).collect();
+            dxf.set_sketch(opts.dxf_plot_mode == DxfOutlineMode::Sketch);
         }
         AnyPlotter::Ps(ps) => {
             ps.plot_scale_adj_x = opts.fine_scale_adjust_x;

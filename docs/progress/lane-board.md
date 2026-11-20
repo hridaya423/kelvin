@@ -64,6 +64,15 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 19:25, head `Place Vias: the Select Net card` plus the `dev-next` merge (`ok/board`):
+
+- Tests, debug, on the merged head: `cargo te` 1,654 passed, 0 failed, 3 ignored; `cargo ti` and `cargo to` pass (app 198 passed, 0 failed); `cargo xtask comments` 0 forbidden.
+- Edit-to-result times, debug with incremental compilation (after the first build): engine edit to `cargo te add_via` result 73 s (one engine edit in `pcb_via.rs`, `core/mod.rs` and a test); engine plus app edit to `cargo build --bin kelvin-app` 101 s; `cargo test -p kelvin-app` 165 s from an app edit (build 90 s, run 74 s). A snapshot with `debug/kelvin-app.exe` runs in under 10 s.
+- Via net menu: `Engine::via_zone_nets` (the rule of `board.add_via`, one test addition), card "Select Net:" in `tools/via_net_card.rs`: rows numbered 1 to 9, keys 1 to 9 pick, Esc or a canvas click cancels. Registered scene: `draw-via-nets` (judged, passing; nets are stand-ins because no demo has overlapping zone nets). Fault left: the card opens at the top centre, not at the cursor.
+- Earlier in this round (in the 18:40 report): the via DRC check and `via-refused` (live script on `draw-via`).
+- Open in drawing tools: the Select Via Size submenu, the table properties dialog, the board characteristics and stackup tables, the footprint editor's drawing, E during a draw, the zone and rule-area cards, the dimension, text and text box dialogs. Open in the router: differential pairs, `RouteSelected` family, settings dialog, footprint drag, `m_TrackDragAction`, preset editing, the hotkey popup.
+- Disk: build directory about 3 GB.
+
 Report, 2026-11-20 18:40, head `Place Vias: refuse a via that violates DRC` plus the `dev-next` merge `ca4b6b51` (`ok/board`):
 
 - Tests, debug (new loop): `cargo te` 1,650 passed, 0 failed, 2 ignored; `cargo ti` and `cargo to` pass (app 191 passed, 0 failed); `cargo xtask comments` 0 forbidden.

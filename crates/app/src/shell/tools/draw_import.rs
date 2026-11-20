@@ -37,6 +37,8 @@ pub fn place(s: &mut State) {
     args["at"] = json!([end.x, end.y]);
     s.tools.active = None;
     s.engine_call(Call { command: Kind::ImportGraphics.command().into(), args });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
 }
 
 pub fn overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {

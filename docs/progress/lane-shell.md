@@ -6,6 +6,14 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 05:00, the Export tab of the Symbol Fields Table, and the delimiter hint of Generate BOM (round 14 feedback)
+
+- Model `claude-sonnet-5-5`. `ok/shell` is set (app 151 passed, 0 failed; engine `sch_fields_table` 3 and `bom_presets` 1 passed; `cargo check --all-targets` clean; comments 0 forbidden). Details and snapshots: `docs/progress/dialogs-sch.md`, slice 3c and 3d.
+- Engine edits (small): `symbol.fields_table` argument `format` and answer `export`; `bom_presets.set` arguments `bom_fmt_settings` and `bom_export_filename`; the `setup` query (page `bom_presets`) answers them.
+- Generate BOM: the delimiter fields show the chosen format preset's characters as placeholders and the hints are short.
+- Windows note for the orchestrator: two app tests failed once with error 32 on a project copy that a State still held; those removals are best effort now.
+- Open in my scopes, in this order: variants panel and inherited attribute cells and cross-probe of the table; Open file after plot; plot from memory; the text variables of the BOM file name; the next ledger rows.
+
 ### 2026-11-20 03:00, three faults of round 10, and the BOM presets of the Symbol Fields Table
 
 - Model `claude-sonnet-5-5`. Fault (a), the Sheets panel: the sheet name was a `weighted` text (a transparent bold copy that sets the width, and the visible copy laid over it), and neither copy could elide. A name such as `POWER PROTECTION_MONITORING` of the Altium import (`1_cover.SchDoc`, 8 sheets) ran past the row and over the page number. Cause found in `shell/chrome.rs`: `weighted` fixed the width at the full text. Fix: both copies elide (`truncate`), the visible copy is pinned to the width of the wrapper, and the row gives the name `grow(1.0).min_w(0.0)` so the page number keeps its place. The collapsed pill elides its name too (`max_w(WIDTH)`). Judged: `D:/kelvin/snaps/sheets/a-import-non-kicad-report.png` (before: the name over the "6") and `c-import-non-kicad-report.png` (after: "POWER PROTECTION_MONIT…", page 6 in place), `e-annotate.png` (`complex_hierarchy`, three short names, unchanged).

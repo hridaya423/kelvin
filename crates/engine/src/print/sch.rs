@@ -2,7 +2,7 @@
 
 use super::{fit_scale, PaperSize};
 use crate::geom::V2;
-use crate::drawing_sheet::page_info::{PageInfo, PageSizeType};
+use crate::drawing_sheet::{PageInfo, PageSizeType};
 use crate::sch::format::{mils_to_iu, IU_PER_MILS};
 use crate::sch::hierarchy::{sort_by_page_numbers, Schematic};
 use crate::settings::app_settings_params::AppSettingsParams;

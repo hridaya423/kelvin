@@ -118,6 +118,24 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-20 01:58, "gerbview-ui slice 3 (page limits), STEP loader hangs", model `claude-sonnet-5-5`, branch
+  `t3/resume-views-lane`, head `fac35cd5` (tag `ok/views`; dev-next `472c7dab` merged). Check (`--all-targets`, release:
+  engine, render, app, xtask) passes; tests engine, CLI, xtask, render and app: 1,726 passed, 0 failed, 2 ignored;
+  `cargo xtask comments` 0 forbidden. `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing.
+  Gerber page limits: Show Page Limits, Border and Title Block and the page size (Full, A4, A3, A2, A, B, C) as footer
+  rows and chips of the layer panel and as commands; Zoom to Page (Kelvin command). The sheet is the default drawing
+  sheet from `build_draw_items`, mirrored about the page width under Flip Gerber View. Decisions, KiCad's rule that the
+  limits show only with the sheet, and the faults are in `docs/progress/gerbview-ui.md`, "Slice 3". Judged snapshots
+  (prefix `v3-ch`, complex_hierarchy set): `default`, `gerber-page-limits`, `-sheet`, `-zoom`, `-both`, `-a4`, `-a3`,
+  `-flip`, `-kicad`, `-palette`, `-needs-sheet` in `D:/kelvin/snaps/gerbview-ui/`. Faults corrected: no sheet visible at fit
+  zoom (Zoom to Page added); Zoom to Page ran while disabled. Faults left: KiCad's own dark-blue sheet on black has low
+  contrast. New tests: 3 in `render/src/gerber/page.rs`.
+  STEP loader: the group-box slice of `sch-scene-2` is in (head `1a1f8c6a`, accepted). The full-library `step-check`
+  found two more hangs, both with a cause in `truck`, both fixed: a face with a `HYPERBOLA` edge of semi axes near zero
+  (`DVI-D_Molex_74320-4004_Horizontal.step`; the face is left out) and a rational B-spline surface whose knot vector is
+  not clamped (`LairdTech_28C0236-0JW-10.step`; the surface is cut to its valid domain, the file loads in 0.03 s with
+  4,183 triangles). Details and the test fixture are in `docs/progress/3d-model.md`, "Third hang". The full-library
+  run after the second fix is still running; its numbers follow in the next report.
 - 2026-11-19 17:54, "VRML export of the board in memory; colour check of the 3D appearance snapshot", model
   `claude-sonnet-5-5`, branch `t3/resume-views-lane`. Query `board.export_vrml` (reads the design in memory),
   File > Export > VRML in the board view. Gate `model3d-compare` `-memory` formats: vrml 10 of 10, vrml-inline 10 of 10,

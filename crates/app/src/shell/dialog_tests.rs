@@ -9,7 +9,7 @@ use super::keymap::Action;
 use super::model::PropValue;
 use super::props::Edit;
 use super::{State, View, open, select_footprints};
-use crate::dialogs::pcb::{CREATE_ARRAY, IMPORT_GRAPHICS, MOVE_EXACT, OUTSET};
+use crate::dialogs::pcb::{CREATE_ARRAY, IMPORT_GRAPHICS, MOVE_EXACT, OUTSET, TABLE_PROPERTIES};
 use crate::dialogs::sch::{ANNOTATE, CHANGE_SYMBOLS, FIND_REPLACE, INCREMENT, UPDATE_SYMBOLS};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
@@ -1382,4 +1382,33 @@ fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_canno
     form.fill("y", "6");
     assert_eq!(args(&s)["origin"], json!([5_000_000, 6_000_000]));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn table_properties_edit_the_cell_texts_and_the_border_() {
+    let Some(mut s) = board() else { return };
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    s.item_action(super::model::ItemAction::TableProperties);
+    let form = s.palette.form.as_mut().expect("the dialog opens on the selected table");
+    assert_eq!(form.dialog.map(|d| d.title), Some("Table Properties"));
+    let draft = form.table.as_mut().expect("the grid is loaded");
+    let count = draft.cells.len();
+    draft.cells[0] = rune::TextEdit::new("Ref");
+    draft.cells[1] = rune::TextEdit::new("two\\nlines");
+    toggle(&mut s, "external_border", false);
+    toggle(&mut s, "header_border", false);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let table = |s: &State| {
+        s.engine.as_ref().unwrap().design().pcb().drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.clone()) } else { None }).unwrap()
+    };
+    let edited = table(&s);
+    assert_eq!(edited.cells.len(), count);
+    assert_eq!((edited.cells[0].textbox.text.text.as_str(), edited.cells[1].textbox.text.text.as_str()), ("Ref", "two\nlines"));
+    assert!(!edited.stroke_external && !edited.stroke_header_separator);
+    assert_eq!(edited.border_stroke.width, -1);
+    assert!(edited.stroke_rows, "the separators stay on");
 }

@@ -379,6 +379,7 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     super::setup::TEXT_VARIABLES,
     super::setup::NET_CLASSES,
+    super::setup::NETCLASS_ASSIGN,
     super::setup::BOARD_SEVERITIES,
     super::setup::SCHEMATIC_SEVERITIES,
     super::setup::CONSTRAINTS_SET,

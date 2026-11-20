@@ -72,6 +72,18 @@ pub const TEXT_VARIABLES: CommandDef = CommandDef {
     run: text_variables_set,
 };
 
+pub const NETCLASS_ASSIGN: CommandDef = CommandDef {
+    name: "netclass.assign",
+    title: "Assign net class",
+    description: "Assigns a net class to net name patterns, as the Assign Netclass dialog of the schematic editor does                   (NET_SETTINGS::SetNetclassPatternAssignment): a bus vector or bus group pattern becomes one pattern                   for each member, and a pattern already assigned to that class is not added again.",
+    args: &[
+        ArgDef::new("patterns", ArgKind::Texts, "The net name patterns.").required(),
+        ArgDef::new("netclass", ArgKind::Text, "The name of a net class of the project.").required(),
+    ],
+    kicad_actions: &["eeschema.InteractiveEdit.assignNetclass"],
+    run: net_classes::netclass_assign,
+};
+
 pub const NET_CLASSES: CommandDef = CommandDef {
     name: "net_classes.set",
     title: "Set net classes",

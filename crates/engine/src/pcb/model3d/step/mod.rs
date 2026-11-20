@@ -287,13 +287,8 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
             let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
             (polygon.positions().iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), triangles)
         });
-        let (corners, triangles) = match meshed.filter(|(positions, _)| extent.holds(positions)) {
-            Some(meshed) => meshed,
-            None => {
-                let Some(filled) = fill(&piece, tolerance) else { continue };
-                (filled.positions, filled.triangles)
-            }
-        };
+        let inside = |(positions, _): &(Vec<[f64; 3]>, Vec<[usize; 3]>)| extent.holds(positions);
+        let Some((corners, triangles)) = meshed.filter(inside).or_else(|| fill(&piece, tolerance).map(|filled| (filled.positions, filled.triangles)).filter(inside)) else { continue };
         let colour = face_entity(table, entry).and_then(|face| colours.of_face(face, shell_id));
         let mesh = meshes.mesh(colour);
         for matrix in &matrices {

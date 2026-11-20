@@ -233,6 +233,24 @@ pub struct LegacyBoard {
 }
 
 impl LegacyBoard {
+    pub fn for_library(source: &str, reader: LineReader, disk_to_biu: f64) -> LegacyBoard {
+        LegacyBoard {
+            reader,
+            source: source.to_string(),
+            board: Board::default(),
+            cu_count: 16,
+            version: 0,
+            disk_to_biu,
+            net_codes: Vec::new(),
+            via_drill: DEFAULT_VIA_DRILL,
+            uvia_drill: DEFAULT_UVIA_DRILL,
+            zone_clearance: mm_to_iu(0.5),
+            net_classes: HashSet::new(),
+            warnings: Vec::new(),
+            show_legacy_segment_zone_warning: true,
+        }
+    }
+
     pub fn read_line(&mut self) -> Option<CLine> {
         self.reader.read_line()
     }

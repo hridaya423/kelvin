@@ -37,7 +37,7 @@ const CASES: &[Case] = &[
 ];
 
 pub fn gate() -> ExitCode {
-    let root = PathBuf::from(env::var("TMP").unwrap_or_else(|_| "D:/kelvin/tmp".to_string())).join("vcs-gate");
+    let root = PathBuf::from(env::var("TMP").unwrap_or_else(|_| "D:/kelvin/tmp".to_string())).join(format!("vcs-gate-{}", std::process::id()));
     let (mut passed, mut failed) = (0, Vec::new());
     for (name, case) in CASES {
         let dir = root.join(name);
@@ -58,6 +58,9 @@ pub fn gate() -> ExitCode {
                 failed.push(format!("{name}: {error}"));
             }
         }
+    }
+    if failed.is_empty() {
+        let _ = fs::remove_dir_all(&root);
     }
     println!("vcs gate: {} cases, {passed} passed, {} failed", CASES.len(), failed.len());
     if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }

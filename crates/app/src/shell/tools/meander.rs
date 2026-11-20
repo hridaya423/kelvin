@@ -230,6 +230,10 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     if !matches!(d.phase, Phase::Up) || d.cancelled() || d.dx.hypot(d.dy) > DRAG_SLOP {
         return;
     }
+    click(s, at);
+}
+
+fn click(s: &mut State, at: V2) {
     let Some(m) = state_of(s) else { return };
     m.cursor = at;
     match m.picked {
@@ -244,7 +248,15 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
         }
         Some((track, first)) => {
             let mode = m.mode;
-            s.engine_call(place_call(mode, track, first, at));
+            let tuned = match &m.preview {
+                Some(Ok(pattern)) => Some(format!("{}, {}.", dimension_label("", pattern.length as f64, units(s), true), status_word(pattern.status))),
+                _ => None,
+            };
+            match s.engine_apply(place_call(mode, track, first, at)) {
+                Ok(Some((description, count))) => s.toast(description, tuned.unwrap_or_else(|| format!("{count} items changed.")), true),
+                Ok(None) => {}
+                Err(error) => s.toast("Not done", error, false),
+            }
             if let Some(m) = state_of(s) {
                 m.picked = None;
                 m.preview = None;
@@ -280,8 +292,10 @@ pub fn overlay(s: &State, m: &Meander) -> Vec<El> {
     }
     if let Some(Ok(pattern)) = &m.preview {
         for part in &pattern.strokes {
-            let color = rune::Color { a: 0.9, ..s.layer_color(super::super::model::LayerId(part.layer as u8)) };
-            shape = line(shape, part, part.width as f32 * scale, color);
+            shape = line(shape, part, part.width as f32 * scale + 8.0, rune::Color { a: 0.22, ..c.accent });
+        }
+        for part in &pattern.strokes {
+            shape = line(shape, part, part.width as f32 * scale, s.layer_color(super::super::model::LayerId(part.layer as u8)));
         }
     }
     out.push(canvas(shape).key("tune").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
@@ -357,14 +371,45 @@ pub fn scene(s: &mut State, state: &str) {
             m.cursor = to;
             refresh(s);
             if state == "commit" {
-                s.engine_call(place_call(Mode::Single, track, at, to));
+                click(s, to);
                 if let Some(m) = state_of(s) {
-                    m.picked = None;
-                    m.preview = None;
-                    m.masked = None;
                     m.cursor = to;
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_clicks_place_a_tuning_pattern_in_one_step_and_escape_goes_back_one_stage() {
+        let path = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/tuning_generators_load_save.kicad_pcb");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = crate::shell::View::Board;
+        let generators = |s: &State| s.engine.as_ref().unwrap().design().pcb().generators.len();
+        let before = generators(&s);
+        start(&mut s, Mode::Single);
+        let (track, at, to) = candidate(&mut s).expect("the board has a track that takes a pattern");
+        click(&mut s, at + V2::new(0, 0));
+        assert_eq!(state_of(&mut s).unwrap().picked.map(|(id, _)| id), Some(track), "the first click picks the track under it");
+        assert!(matches!(state_of(&mut s).unwrap().preview, Some(Ok(_))), "the picked track shows a preview");
+        cancel(&mut s);
+        assert!(state_of(&mut s).is_some_and(|m| m.picked.is_none()), "Esc goes back to picking");
+        click(&mut s, at);
+        state_of(&mut s).unwrap().cursor = to;
+        click(&mut s, to);
+        assert_eq!(generators(&s), before + 1);
+        assert!(state_of(&mut s).is_some_and(|m| m.picked.is_none()), "the tool waits for the next track");
+        s.engine.as_mut().unwrap().undo().unwrap();
+        assert_eq!(generators(&s), before, "the pattern and its tracks are one undo step");
+        cancel(&mut s);
+        assert!(s.tools.active.is_none(), "a second Esc ends the tool");
     }
 }

@@ -127,7 +127,7 @@ The one Kelvin difference is `issue20480`: the two `mains1` rules have one condi
 ## Slice 2 not ported, with reason
 
 - Move up and down and drag in the tree: KiCad does not save the order.
-- "Show Matches": the engine has no `GetItemsMatchingRule` yet.
+- "Show Matches": ported in round 10 (see below).
 - Bitmaps of the overlay panels, and the syntax help window of the custom rule panel.
 
 ## Slice 2 merge with dev-next (blocked)
@@ -153,3 +153,11 @@ The lane brief's slice 2 (`hole_size` rules read-only instead of dropped, no sil
 - Snapshots (release app at `6ae3c562`, 1440 × 900), judged by eye: `D:/kelvin/snaps/checks/round3-rule-editor-hole-size.png` (`issue6879`: the rule text read-only, the name disabled, the notice), `round3-rule-editor-merge.png` (`issue20480`: the `mains1` rule with its conditions and the footer notice), `round3-rule-editor-group.png` (the Minimum clearance group header table).
 - Polish items for the polish phase: a rule that a scene selects is not scrolled into view in the tree; the value fields of two condition rows have different widths.
 - Ledger: `02-actions-pcb.md` DRC Rule Editor done; `11-dialogs.md` group header done, rule panel partial (syntax help), base dialog partial (move up and down); `06-drc.md` group header rows done, dialog partial (Show Matches); the overlay panel rows stay partial (bitmaps).
+
+## Round 10: Show Matches (2026-11-20)
+
+KiCad's `DIALOG_DRC_RULE_EDITOR::highlightMatchingItems` generates the rule text of the open panel, parses it with `(version 1)` in front, asks `DRC_ENGINE::GetItemsMatchingRule`, selects the matches and zooms to them. The button shows `Show Matches (n)`, or `Show Matches (error)`; an edit resets the label.
+
+Kelvin: `State::show_matches` in `setup/rule_editor/mod.rs` applies the draft to a copy of the rule, generates its text with `DrcRuleSaver`, calls the query `drc_rules.matches` with that text, and runs `set_selection` and `zoom_to_selection` on the ids. A rule with no text selects nothing and shows 0. The button sits in the footer next to Close and is disabled for a read-only rule. Scene `rule-editor-matches`. Not done: the brighten effect of `FocusOnItems`.
+
+Snapshot `D:/kelvin/snaps/checks/r10-rule-editor-matches.png` (release app, 1440 x 900, `issue16566`), judged by eye: the button reads "Show Matches (1)", the board zoomed to the oval pad (the properties panel names Pad 2 of R1), the dialog is unchanged otherwise. Faults against `docs/design-bar.md`: Show Matches and Close are both ghost buttons side by side, so Show Matches reads as plain text; a secondary variant is a polish item. The app tests pass (149).

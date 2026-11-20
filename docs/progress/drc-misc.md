@@ -118,3 +118,11 @@ Not ported yet: `test_drc_lengths.cpp` `ViaElectricalSpan`, `test_drc_length_ite
 ## Kept KiCad behaviour
 
 - The value mismatch message has two `%s` and three arguments, so it prints the footprint reference and the footprint value: "Value (R1) doesn't match symbol value (10k)" names the footprint's value, not the symbol's.
+
+## Round 10 (2026-11-20)
+
+- Tuning profile implicit rules (`DRC_ENGINE::loadImplicitRules`, tuning profile part): `tuning_profile_rules` in `pcb/drc/engine.rs`, run after the netclass rules for the default, the named and the composite netclasses. A single-ended profile adds a `track_width` rule per signal layer; a differential profile adds `track_width`, `diff_pair_gap` and, when the gap is under the netclass clearance, a clearance rule for `AB.isCoupledDiffPair()`. The severity comes from `tuning_profile_track_geometries`; `BoardDesignSettings::tuning_profiles` is read from the project.
+- Fixture `xtask/fixtures/drc-rules/tuning-profile.kicad_dru` with board and project: `cargo xtask drc-rules tuning` at 88747828 equal (invalid_outline 1/1, track_dangling 5/5, track_width 2/2, unconnected_items 3/3).
+- `drc-compare` at 88747828: 301 boards equal, 0 different, 6 without an oracle, 0 errors.
+- Show Matches engine side: `pcb/drc/show_matches.rs` (`get_items_matching_rule`, `get_items_matching_condition`, the show-match domains of each constraint) and the query `drc_rules.matches` (`index`, optional `text`, `units`). Test `a_rule_matches_the_items_of_its_constraint_that_its_condition_accepts`.
+- Still open: `track_on_post_machined_layer` (stackup distances), time-domain length constraints, DRC marker items, length report.

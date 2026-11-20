@@ -63,6 +63,19 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 02:30, head `43e085ab` (`ok/board`; `dev-next` `472c7dab` merged at `5ff2d1e0`, `2833a4e4` and `472c7dab`):
+
+- Tests, release only: app `cargo test -j 4 --release -p kelvin-app` 149 passed, 0 failed (on this head). Engine, cli, xtask on the head before the last two app-only slices (`316ec2e3`): engine 1,443 passed, cli and xtask pass, one failure outside this lane (`a_group_position_is_the_box_centre...`, see "For the orchestrator"). `cargo check --all-targets` clean, `cargo xtask comments` 0 forbidden (run with the built `xtask.exe` while the oracle holds the build of `release/xtask.exe`).
+- Footprint scenes: cause found and fixed (`b27eedd2`, merged in round 8): the tuple pattern of `footprint_rows` loaded all 156 libraries on every call. `footprint-empty` 12 s to 0.95 s.
+- Drawing tools (`draw-board.md`): line, rectangle, circle, arc (rows done, 2026-11-20 00:00); graphic polygon (done), filled zone and rule area (partial), text (done). The outline tools are `DrawZone` over `POLYGON_GEOM_MANAGER`; the zone has a settings card for the net before the first corner (`tools/zone_card.rs`); the text tool opens the `board.add_text` form at the click.
+- Board tool strip (`shell/board_strip.rs`) at `space::TOOL_STRIP_TOP`: select, route, line, rectangle, circle, arc, polygon, zone, rule area, text, measure; five glyphs added.
+- Router: Break Track (engine `RouterTool::break_track`, step `route.break_track`, test; app action without a key), tests for attempt finish and continue from the other end (both rows done).
+- Second oracle for tuning patterns: `cargo xtask generators-pcbnew` (`xtask/src/generators.rs`, `generators_pcbnew.py`): KiCad's `pcbnew` module loads each corpus board and Kelvin's rebuild of a private copy and compares the copper length of every net (10 nm). First board measured: `cm5_minima/CM5_MINIMA_3`: pattern nets 12 (equal 7), other nets 84 (equal 84): the rebuild changes only the tuned nets, and 5 tuned nets differ, as the older-format boards of `generators-compare` do. The full run is in progress (`D:/kelvin/board-gen-pcbnew.log`); the numbers go to `generators.md` when it ends.
+- Ledger (rule 14): rows set: Draw Lines, Rectangles, Circles, Arcs, Polygons, Text (done); Zones, Rule Areas, Break Track (partial); Attempt Finish, Continue From End (done); size keys (partial).
+- Snapshots judged this round (`D:/kelvin/snaps/board/`): `draw-line`, `draw-arc` (1x, theta fixed), `draw-polygon`, `draw-zone-idle`, `draw-zone`, `strip-crop`, `draw-text-form`, `draw-text-commit`, `footprint-edit-library`. Faults corrected: card title, focus of the text field. Faults left: rule area glyph has no dashes; text form is the generic command form; no pushed track in `route-shove`.
+- Disk: build directory pruned at 01:19 (4.2 GB); drive C 55 GB free at 02:25.
+- Next: the router leftovers (layer pair, size menu and custom size, differential pairs, route selected), the tool right-click menu, vias, dimensions, Bezier, then the oracle numbers.
+
 lane takeover, 2026-11-19 16:52: session model `claude-sonnet-5-5`, branch `t3/footprint-editor-tools` (this worktree; the lane branch from now on), head `e7ab8dac`.
 
 - Merge: `git merge --no-ff t3/board-lane-port` (`959b2409`) in this worktree: `43aa9f16`, no conflict (7 files: `footprint_editor/mod.rs`, `shell/mod.rs`, `shell/stage.rs`, `core/footprint_edit.rs`, `core/footprint_edit/tests.rs`, `core/mod.rs`, `docs/progress/footprint-editor.md`). The old worktree `t3-749a7840-...` has no uncommitted file (checked by the orchestrator; left untouched).

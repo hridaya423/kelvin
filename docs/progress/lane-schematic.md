@@ -116,6 +116,20 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 01:15, schematic view tools slice 2 (chooser, placement, shapes, drag, next unit, sheet pins, unfold), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev-next` (`2833a4e4`, rule 21). Tag `ok/schematic` is set on the head that passed `cargo check --all-targets` (engine, render, cli, app), the tests of the four crates and `cargo xtask comments` (0 forbidden); the numbers are in the line at the end of this report.
+1. Symbol chooser (`shell/chooser.rs`): the dialog of Place Symbols and Place Power Symbols. It has a preview of the row under the selection (the engine's `symbol_preview` in a sixth canvas, `PREVIEW`), the description, the keywords and the default footprint. Up, Down, Enter and Escape are as before. Fault of the orchestrator's reading of round 9 corrected. Judged: `sheet-chooser` (LM358), `sheet-chooser-many` (STM32F407VGTx, 100 pins), `sheet-chooser-power` (GND). Fault found and corrected: the dialog changed its height with the length of the description; the body has a minimum height now.
+2. Placement tools: symbols and power symbols with the engine preview as the ghost (R, X, Y), text, sheet, bus entry and the shapes (rectangle, circle, arc), one strip (`shell/sheet_strip.rs`, `space::TOOL_STRIP_TOP`).
+3. Drag (G): the Move tool with the keep-connections flag; one `item.drag` on commit. Test with the wires of a symbol and one undo step.
+4. Place Next Symbol Unit: the tool on the selected symbol, ghost from `symbol.place_unit`, one click, the tool ends. Test.
+5. Sheet pins: a click near a sheet edge finds side and offset and opens the `sheet_pin.add` form with them filled. Test.
+6. Unfold from Bus (C): new engine query `bus.members` (2 tests), the member menu (the chooser with a filter), then the wire tool from the bus to one `bus.unfold`. Test; undo is one step.
+Sheet pins redone after the orchestrator's reading of s18: the raw form is gone. A click on a sheet opens `shell/sheet_pin.rs`: the sheet's name, the edge and the offset of the click in words, the hierarchical labels of the sheet file that have no pin (KiCad's words for the shapes), a filter that is also the name of a new pin with its shape chips. Judged `sheet-pin-form` (3 labels), `sheet-pin-form-none` (no label), `sheet-pin-form-new` (typed name). Drive C: pruned 1.3 GB of the build directory at 01:25 (`debug` tree and release files older than 90 minutes); 55 GB free after.
+Parity ledger rows set: Drag done; Place Next Symbol Unit done; Place Pins from Sheet and Unfold from Bus partial with their open items in the note. Judged scenes: `sheet-unfold-menu`, `sheet-tool-unfold`, `sheet-tool-next-unit`, `sheet-pin-form`.
+Open: light theme of the chooser not judged; no unit or footprint choice in the chooser; the unfold preview shows no label and no entry; the label sits at the first corner of the wire; the member menu is flat for group buses; labels, text and sheets open a form at the first click.
+Next: Properties on double click and E, second-click placement of labels and text, text boxes and tables, then design-blocks, sim, the symbol editor remainder.
+
 ### 2026-11-19 22:50, schematic view tools slice 1 and rule 20, model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `comment-check`, `comment-strip` and `dev-next` (rule 20 steps 1 to 6; the strip removed 94 comments in 18 files of mine; `cargo xtask comments`: 0 forbidden). Drive C: 2.3 GB of old artifacts deleted from `target-schematic/release/deps` as ordered; one stray `D:/kelvin/target` that an xtask call without `CARGO_TARGET_DIR` made was deleted.
@@ -257,6 +271,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 ## For the orchestrator
 
 Open: none.
+
+For lane `views` and every lane that edits `crates/app/src/shell/mod.rs` (01:15): `State.canvases` has a sixth canvas, `PREVIEW` (index 5), for the preview in the symbol chooser; its slot exists only while the chooser shows a drawn symbol. `kelvin_render::library::symbol_preview` takes a fifth argument, a style closure for `SchRenderSettings` (the CLI passes `|_| {}`).
 
 For lane `board` (tool strip, 23:50): the strip of every editing view stands at one place: `space::TOOL_STRIP_TOP` (`theme/mod.rs`, 58 px from the top: under the top bar), centred, in a row that is pinned left, right and top (`symbol_editor/strip.rs` and `shell/sheet_strip.rs` are the two examples; both use `chrome::pill` and `chrome::icon_button`, 28 px buttons, a 1 px divider with 3 px margin between groups). Put the board's strip at `space::TOOL_STRIP_TOP` too, as `.pin(Some(0.0), Some(space::TOOL_STRIP_TOP), Some(0.0), None).justify_center()` in `shell/mod.rs`, next to the two `.children(... strip ...)` lines.
 

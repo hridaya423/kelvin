@@ -214,6 +214,26 @@ confirm that it does not end. Cause, found by bisecting the 917 faces of its lar
 7.79e-6 and 2.43e-6 mm) never leaves `Table::to_compressed_shell`; meshing is not involved. The loader calls that
 function for the whole shell first, so the thread stays in it. The remaining 3,067 files were not checked.
 
+Fix of the second hang (commit `8230b685`): `step/guard.rs` leaves out the faces whose edge lies on a `HYPERBOLA` or
+`PARABOLA` with a semi axis under 1e-3 of the file unit. DVI-D then loads. The model has holes where such a face was.
+
+### Third hang: an unclamped B-spline surface (2026-11-20 00:25)
+
+The full-library run after the guard went to file 4,516 (4,487 loaded, 29 not loaded: 27 `Stocko_MKS_*`, `SW_SPST_FSMSM`,
+`SW_CK_JS202011CQN_DPDT_Straight`, all non-finite) and stopped at `Ferrite_THT.3dshapes/LairdTech_28C0236-0JW-10.step`
+(69 KB), which did not finish in 60 s. Cause, found with a trace of the face id before each `robust_triangulation`:
+the last face traced is `#322`. Its surface `#345` is a rational B-spline surface (9 x 3 control points, degrees 2 and 2)
+whose u knot vector is not clamped (multiplicities 1,2,2,2,2,2,1: the valid domain is [-pi, pi], the knot range
+[-3 pi / 2, 3 pi / 2]). `BSplineSurface::parameter_range` of truck returns the whole knot range; the surface division
+(`truck-geotrait` `algo::surface::parameter_division`) then samples outside the valid domain, where the weighted basis
+does not sum to one, finds the surface far from its bilinear cells everywhere and doubles the grid without a depth limit.
+Fix (`step/clamp.rs`): before the triangulation, a B-spline or NURBS surface whose knot vector is not clamped in u or v
+is cut to [knot[degree], knot[len - degree - 1]] with `ucut` and `vcut` (knot insertion in homogeneous coordinates, the
+domain OpenCASCADE uses). The file then loads in 0.03 s with 4,183 triangles in 3 meshes. Regression test
+`a_face_on_a_bspline_surface_with_an_unclamped_knot_vector_is_triangulated_in_its_valid_domain` with the fixture
+`step/unclamped_face.step` (the face and what it references, 6 KB, a thread with a limit of 30 s). Unclamped curves
+are not handled: no file shows one (the 10 `B_SPLINE_CURVE_WITH_KNOTS` of this file are Bezier).
+
 ## STEP reader evaluation (2026-11-19, orchestrator order of 06:18)
 
 Question: can a pure-Rust reader replace a binding to OpenCASCADE for the STEP models of KiCad's libraries? Candidate: the `truck` crates (`truck-stepio` 0.3.0 with `ruststep` 0.4.0, `truck-meshalgo` 0.4.0 for the tessellation). All are Apache-2.0, which is compatible with GPL-3.0-or-later. No dependency was added to the workspace: the scratch crate is `D:/kelvin/views/stepeval` (its own lock file and build directory, removed after the run). The harness parses the file, builds each shell, tessellates it with the tolerance of the crate's own `step-to-mesh` example (0.001 of the diameter) and prints the measures; each file runs in its own process with a limit of 120 s. Release build, the Intel UHD 770 machine (CPU only).

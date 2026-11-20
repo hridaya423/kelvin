@@ -755,13 +755,23 @@ fn same_report_in_other_order(path: &str, (kicad, kelvin): (&[u8], &[u8]), norma
                 _ => blocks.push((section, line.to_string())),
             }
         }
+        for (_, block) in &mut blocks {
+            let in_pointer_order = crate::erc::POINTER_ORDER_TYPES.iter().any(|ty| block.starts_with(&format!("[{ty}]")));
+            if in_pointer_order {
+                let items = block.lines().filter(|line| line.starts_with("    @")).count();
+                let kept: Vec<&str> = block.lines().filter(|line| !line.starts_with("    @")).collect();
+                *block = format!("{}
+{items} items", kept.join("
+"));
+            }
+        }
         blocks.sort();
         blocks
     };
     blocks(normalized.0) == blocks(normalized.1)
 }
 
-fn compare(kicad: &Run, kelvin: &Run, masks: &mut Masks, reorderable: bool, reordered: &mut Vec<String>) -> Vec<String> {
+fn compare(kicad: &Run, kelvin: &Run, masks: &mut Masks, reorderable: &dyn Fn(&str) -> bool, reordered: &mut Vec<String>) -> Vec<String> {
     let mut differences = Vec::new();
     if kicad.code != kelvin.code {
         differences.push(format!("exit code: kicad {} kelvin {}", kicad.code, kelvin.code));
@@ -787,7 +797,7 @@ fn compare(kicad: &Run, kelvin: &Run, masks: &mut Masks, reorderable: bool, reor
         if let Some(other) = kelvin.changed.get(path) {
             let (a, b) = (normalized(path, bytes, masks), normalized(path, other, masks));
             if a != b {
-                if reorderable && same_report_in_other_order(path, (bytes, other), (&a, &b)) {
+                if reorderable(path) && same_report_in_other_order(path, (bytes, other), (&a, &b)) {
                     reordered.push(format!("{path}: {}", first_difference(&a, &b)));
                 } else {
                     differences.push(format!("{path}: {}", first_difference(&a, &b)));
@@ -857,7 +867,9 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
         let _ = fs::remove_dir_all(&work);
         masks.crlf_as_lf = !case.job.ends_with("upgrade");
         let mut reordered = Vec::new();
-        let differences = compare(&kicad_run, &kelvin_run, &mut masks, case.job == "pcb drc", &mut reordered);
+        let in_jobset = case.job == "jobset run";
+        let reorderable = |path: &str| case.job == "pcb drc" || in_jobset && (path.starts_with("out/drc/") || path == "out/erc.rpt");
+        let differences = compare(&kicad_run, &kelvin_run, &mut masks, &reorderable, &mut reordered);
         let tally = tallies.entry(case.job.clone()).or_default();
         if differences.is_empty() && reordered.is_empty() {
             tally.equal += 1;

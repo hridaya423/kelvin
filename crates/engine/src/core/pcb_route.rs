@@ -99,9 +99,17 @@ pub(super) fn refusal(failure: RouteFailure) -> CommandError {
     CommandError::Refused(format!("{reason}: the route stops at [{}, {}]{blocked}", at.x, at.y))
 }
 
+fn auto_track_width(project: Option<&Project>) -> bool {
+    project.and_then(|p| p.local_settings.as_ref()).is_none_or(|settings| settings.board().auto_track_width)
+}
+
+pub(super) fn default_sizes(project: Option<&Project>) -> SizeChoice {
+    SizeChoice::new(project.map(|p| &p.file), auto_track_width(project))
+}
+
 pub(super) fn router_tool(design: &Design, project: Option<&Project>, size_choice: Option<SizeChoice>) -> Result<RouterTool, CommandError> {
     let project_file = project.map(|p| &p.file);
-    let auto_track_width = project.and_then(|p| p.local_settings.as_ref()).is_none_or(|settings| settings.board().auto_track_width);
+    let auto_track_width = auto_track_width(project);
     let rules_path = design.file(DocId::Board).with_extension("kicad_dru");
     RouterTool::new(design.pcb(), project_file, rules_path.is_file().then_some(rules_path.as_path()), auto_track_width, size_choice)
         .map_err(|e| CommandError::Refused(e.to_string()))

@@ -1,0 +1,3 @@
+# board: xtask/fixtures/drc-rules/boards/tuning-profile.kicad_pcb
+# severity: tuning_profile_track_geometries error
+(version 1)

@@ -2,6 +2,7 @@
 // truck-stepio and truck-meshalgo in place of OpenCASCADE.
 
 mod assembly;
+mod clamp;
 mod colours;
 mod guard;
 
@@ -21,6 +22,7 @@ use truck_topology::compress::CompressedShell;
 
 use super::sg::{calc_triangle_normals, Appearance, FaceSet, Link, Scene, Shape, Transform};
 use assembly::{apply, Placements};
+use clamp::clamp_surface;
 use colours::{Colours, Rgb};
 use guard::Guard;
 
@@ -186,10 +188,11 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
     let matrices = placements.of_shell(shell_id);
     for entry in &shell.cfs_faces {
         let one = ShellHolder { label: shell.label.clone(), cfs_faces: vec![entry.clone()] };
-        let Ok(piece) = table.to_compressed_shell(&one) else { continue };
+        let Ok(mut piece) = table.to_compressed_shell(&one) else { continue };
         if piece.faces.len() != 1 {
             continue;
         }
+        clamp_surface(&mut piece.faces[0].surface);
         let polygon = piece.robust_triangulation(tolerance).to_polygon();
         let colour = face_entity(table, entry).and_then(|face| colours.of_face(face, shell_id));
         let mesh = meshes.mesh(colour);

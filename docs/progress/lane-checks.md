@@ -6,6 +6,24 @@ Branch `t3/lane-checks-continuation` (continues `t3/port-checks-lane`). Build di
 
 Newest first.
 
+### 2026-11-20 02:30, round 10 (model `claude-sonnet-5-5`)
+
+Heads: `ok/checks` at `1dc9e2ab` (`dev-next` 472c7dab merged; check on engine, app, cli and xtask; tests: engine 1,445, app 149, cli and xtask all pass, 0 failed; `cargo xtask comments` 0 forbidden); an xtask commit follows it.
+
+(a) drc-clearance: effective shapes of text boxes, tables and dimensions; solder mask expansion of tracks by rule. `drc-compare` 301 equal, 0 different, 6 without an oracle, 0 errors. Ledger: clearance, edge_clearance, physical_clearance, silk_clearance, solder_mask_issues and `solder_mask_expansion` done.
+
+(b) drc-misc: tuning profile implicit rules (`tuning-profile` fixture equal) and the Show Matches engine port (`drc_rules.matches`). Rows `tuning_profile_track_geometries` and the implicit rules row done.
+
+(c) properties-2: group Position is masked by KiCad, so no accessor. Position X and Y rows done.
+
+(d) erc: `extra_units` and `unit_value_mismatch` rows done on a unit test (the CLI does not call `CheckAnnotation`).
+
+(e) drc-rule-editor: the Show Matches button, in `setup/rule_editor`.
+
+(f) Orchestrator items 1 to 4 of 02:10: all four are order differences, not wrong results. The sorted violation blocks of the three DRC reports are equal (24, 103, 477 blocks). The ERC difference is `multiple_net_names`, a proven pointer-order type (`std::set<SCH_ITEM*> m_drivers`). `cli-jobs-compare jobset`: 70 cases, 66 equal, 4 equal apart from the order, 0 different.
+
+Drive C: 53 to 60 GB free during the round; my build directory lost the `debug` tree (2.1 GB) and 84 old binaries (0.7 GB) at 01:20.
+
 ### 2026-11-19 19:50, steps a to e (model `claude-sonnet-5-5`)
 
 Heads: engine and docs at `77587ceb` plus the ui-checks commits to `HEAD` of the branch; `dev-next` merged at 17:07 (the four colliding tests are fixed there). Drive C: the `debug` build directory is deleted (orchestrator, 19:26); every build and test since runs in `release`.

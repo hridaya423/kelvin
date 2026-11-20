@@ -423,7 +423,7 @@ impl SizeChoice {
         let via = match self.via_dimensions.get(self.via_size_index) {
             Some(via) if self.via_size_index > 0 && !self.use_custom_track_via => format!("{} / {} mm", mm(via.diameter), mm(via.drill)),
             _ if self.use_custom_track_via => format!("{} / {} mm", mm(self.custom_via_size.diameter), mm(self.custom_via_size.drill)),
-            _ => "net class via".to_string(),
+            _ => "net class via size".to_string(),
         };
         format!("Track {track}, via {via}")
     }

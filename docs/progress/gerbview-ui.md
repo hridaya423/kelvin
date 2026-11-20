@@ -158,7 +158,10 @@ Built (`render/src/gerber/page.rs`, `app/src/gerbview/{display,mod,panel}.rs`, `
   disabled with "Show the border and title block first." while the sheet is off.
 
 Snapshots judged on the slice head (`D:/kelvin/snaps/gerbview-ui/`, script `D:/kelvin/views/gv2-snaps.sh`, prefix
-`v3-ch`, the complex_hierarchy set as in slice 2):
+`v3-ch`, the complex_hierarchy set as in slice 2). The `gerber-*` scenes need Gerber files on the command line, as every
+scene of the Gerber view does; without them the app opens the project's board view. The files of the snapshots are
+`D:/kelvin/oracle/fab/complex_hierarchy/gerber-x2/complex_hierarchy-{top_copper.gtl,bottom_copper.gbl,Edge_Cuts.gm1}` and
+`.../drill-separate/complex_hierarchy-PTH.drl`; for example `kelvin-app <the four files> --scene gerber-page-a4 --snap out.png`:
 
 | Snapshot | Shows |
 | --- | --- |

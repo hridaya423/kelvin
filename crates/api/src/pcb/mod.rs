@@ -3,6 +3,7 @@
 mod commit;
 mod info;
 mod items;
+mod stackup;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -31,7 +32,6 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.ClearSelection",
     "kiapi.common.commands.AddToSelection",
     "kiapi.common.commands.RemoveFromSelection",
-    "kiapi.board.commands.GetBoardStackup",
     "kiapi.board.commands.SetBoardEnabledLayers",
     "kiapi.board.commands.GetEmbeddedFiles",
     "kiapi.board.commands.AddEmbeddedFiles",
@@ -90,6 +90,7 @@ impl PcbHandler {
             "kiapi.common.commands.GetItems" => run(request, |_, request| self.handle_get_items(engine, &request)),
             "kiapi.common.commands.GetItemsById" => run(request, |_, request| self.handle_get_items_by_id(engine, &request)),
             "kiapi.common.commands.GetTitleBlockInfo" => run(request, |_, request| self.handle_get_title_block_info(engine, &request)),
+            "kiapi.board.commands.GetBoardStackup" => run(request, |_, request: bc::GetBoardStackup| self.handle_get_stackup(engine, &request)),
             "kiapi.board.commands.GetGraphicsDefaults" => run(request, |_, request: bc::GetGraphicsDefaults| self.handle_get_graphics_defaults(engine, &request)),
             "kiapi.common.commands.ExpandTextVariables" => run(request, |_, request| self.handle_expand_text_variables(engine, &request)),
             "kiapi.common.commands.SaveDocument" => run(request, |_, request| self.handle_save_document(engine, &request)),

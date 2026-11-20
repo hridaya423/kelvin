@@ -5,6 +5,7 @@
 mod board_rules;
 mod component_classes;
 mod defaults;
+mod enabled_layers;
 mod hatch;
 mod layers;
 mod net_classes;
@@ -41,6 +42,7 @@ use super::{CommandError, Engine};
 
 pub use board_rules::{global_targets, pad_defaults, set_global_targets, GlobalTargets, FORMATTING, MASK_PASTE, STYLE_FLAGS, TEARDROPS, TEARDROP_TARGETS, TUNING_KINDS, TUNING_PATTERNS};
 pub use component_classes::COMPONENT_CLASSES;
+pub use enabled_layers::SET_ENABLED_LAYERS;
 pub use defaults::{DEFAULTS, LAYER_CLASSES, LINE_WIDTH_RANGE, TEXT_SIZE_RANGE, check_layer_class};
 pub use hatch::HATCH_OFFSETS;
 pub use layers::LAYERS;

@@ -39,9 +39,11 @@ pub(crate) mod common_script;
 mod connected_script;
 mod document_script;
 mod embedded_script;
+mod enabled_layers_script;
 mod expected;
 mod geometry_script;
 mod net_classes_script;
+mod schematic_script;
 mod session_script;
 mod text_script;
 mod variants_script;
@@ -236,8 +238,12 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         net_classes_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         text_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         embedded_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
+        enabled_layers_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         eprintln!("{name}: done at {:.1} s", started.elapsed().as_secs_f64());
     }
+    let mut schematics = 0;
+    schematic_script::run_all(&mut tally, &mut client, &shared, &ref_root, filter, &mut schematics);
+    println!("schematics: {schematics}");
     println!("boards: {boards}, over {BOARD_SIZE_LIMIT} bytes: {too_large}, kicad-cli failed: {}, unreadable: {}", oracle_failed.len(), unread.len());
     for (kind, counts) in &tally.kinds {
         println!("{kind}: {} items, {} messages equal, {} objects equal", counts.items, counts.bytes_equal, counts.objects_equal);

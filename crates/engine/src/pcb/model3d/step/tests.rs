@@ -86,13 +86,13 @@ fn a_face_on_a_bspline_surface_with_an_unclamped_knot_vector_is_triangulated_in_
 }
 
 #[test]
-fn a_face_whose_boundary_curves_leave_its_surface_is_filled_from_its_boundary_instead_of_hanging_truck() {
+fn a_face_whose_boundary_curves_leave_its_surface_and_is_not_flat_is_left_out_instead_of_hanging_truck() {
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = send.send(load_text(include_str!("boundary_off_surface.step")).map(|scene| triangles(&scene.get_model().expect("the face has meshes"))));
     });
-    let triangles = receive.recv_timeout(std::time::Duration::from_secs(30)).expect("the face finishes").expect("the face is filled");
-    assert!(triangles > 100, "{triangles} triangles");
+    let result = receive.recv_timeout(std::time::Duration::from_secs(30)).expect("the face finishes");
+    assert_eq!(result.unwrap_err(), StepError::NoGeometry);
 }
 
 #[test]

@@ -227,7 +227,9 @@ fn private_copy(board: &Path, work: &Path, copied: &mut Option<PathBuf>) -> Path
 pub fn compare(args: &[&str]) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("drc");
-    let out_dir = PathBuf::from(env::var("TMP").unwrap_or_else(|_| "D:/kelvin/tmp".to_string())).join("drc-compare");
+    let listing_dir = super::tmp_root().join("drc-compare");
+    let out_dir = super::tmp_root().join(super::run_name("drc-compare"));
+    fs::create_dir_all(&listing_dir).expect("create the listing directory");
     fs::create_dir_all(&out_dir).expect("create the output directory");
     let mut filter = None;
     let mut types: BTreeSet<String> = ported_codes().into_iter().map(|code| code.settings_key().to_string()).collect();
@@ -255,7 +257,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             continue;
         };
         let theirs: Value = serde_json::from_str(&oracle).expect("kicad-cli writes valid JSON");
-        let out = out_dir.join(format!("report-{}.json", std::process::id()));
+        let out = out_dir.join("report.json");
         let _ = fs::remove_file(&out);
         let board = private_copy(&path, &out_dir.join("work"), &mut copied);
         let argv: Vec<String> = ["kicad-cli", "pcb", "drc", "--format", "json", "--severity-all", "--schematic-parity", "--output"]
@@ -317,7 +319,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     }
     let listing: String =
         different.iter().flat_map(|board| board.differences.iter().map(move |line| format!("{} {line}\n", board.shown))).collect();
-    let listing_path = out_dir.join(format!("differences-{}.txt", std::process::id()));
+    let listing_path = listing_dir.join(format!("differences-{}.txt", std::process::id()));
     fs::write(&listing_path, listing).expect("write the differences file");
     println!("differences: {}", listing_path.display());
     for board in &different {
@@ -329,5 +331,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
     for error in &errors {
         println!("ERROR {error}");
     }
-    if different.is_empty() && errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    if different.is_empty() && errors.is_empty() {
+        let _ = fs::remove_dir_all(&out_dir);
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }

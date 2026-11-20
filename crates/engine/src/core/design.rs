@@ -33,6 +33,7 @@ pub struct BoardSettings {
     pub copper_layer_count: i32,
     pub design: DesignSettings,
     pub plot: PlotParams,
+    pub title_block: crate::pcb::page::TitleBlock,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -770,6 +771,7 @@ impl Design {
             copper_layer_count: board.copper_layer_count,
             design: board.design.clone(),
             plot: board.plot_params.clone(),
+            title_block: board.title_block.clone(),
         }
     }
 
@@ -781,6 +783,7 @@ impl Design {
             copper_layer_count: std::mem::replace(&mut board.copper_layer_count, settings.copper_layer_count),
             design: std::mem::replace(&mut board.design, settings.design),
             plot: std::mem::replace(&mut board.plot_params, settings.plot),
+            title_block: std::mem::replace(&mut board.title_block, settings.title_block),
         }
     }
 

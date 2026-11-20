@@ -193,6 +193,13 @@ pub static QUERIES: &[QueryDef] = &[
         run: sim::sim_probe,
     },
     QueryDef {
+        name: "sim.tuner",
+        title: "Tuner of a symbol",
+        description: "The value that the simulator's tuner starts from for a symbol and the range of its slider: half to twice the value;                       0 to 1 for a potentiometer. Refused for a symbol that is not a passive R, L or C or a V or I source.",
+        args: &sim::TUNER_ARGS,
+        run: sim::sim_tuner,
+    },
+    QueryDef {
         name: "sim.ngspice",
         title: "Find ngspice",
         description: "Says whether the simulator program, ngspice, is found, and where: the path given, the KELVIN_NGSPICE variable, the folders beside the application, then the PATH.",

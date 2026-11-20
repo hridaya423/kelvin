@@ -1,5 +1,6 @@
 [build]
 target-dir = "D:/kelvin/target"
+jobs = 8
 
 [env]
 KELVIN_REF = "D:/kelvin/ref"
@@ -8,4 +9,7 @@ KICAD_CLI = "D:/KiCad/bin/kicad-cli.exe"
 KELVIN_NGSPICE = "D:/kelvin/tools/ngspice/bin/ngspice_con.exe"
 
 [alias]
-xtask = "run -q -p xtask --"
+xtask = "run -q --bin xtask --"
+te = "test -p kelvin-engine --lib"
+ti = ["test", "-p", "kelvin-engine", "-p", "kelvin-app", "--test", "*"]
+to = "test --no-fail-fast --workspace --exclude kelvin-engine"

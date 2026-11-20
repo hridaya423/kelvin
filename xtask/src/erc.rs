@@ -68,7 +68,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let filter = args.first().copied();
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
-    let work = oracle_root.join("erc-work").join("gate");
+    let work = oracle_root.join("erc-work").join(super::run_name("gate"));
     let masks = Masks::new(&oracle_root);
     let mut tally = Tally::default();
     let mut without_oracle = Vec::new();
@@ -145,7 +145,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             all.push_str(&format!("{name}\t{difference}\n"));
         }
     }
-    let all_path = oracle_root.join("erc-work").join("differences.txt");
+    let all_path = oracle_root.join("erc-work").join(super::run_name("differences") + ".txt");
     fs::write(&all_path, all).expect("write the difference list");
     println!("every difference: {}", all_path.display());
     let mut pointer_order = String::new();
@@ -155,7 +155,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             pointer_order.push_str(&format!("{name}\t{difference}\n"));
         }
     }
-    let pointer_path = oracle_root.join("erc-work").join("pointer-order.txt");
+    let pointer_path = oracle_root.join("erc-work").join(super::run_name("pointer-order") + ".txt");
     fs::write(&pointer_path, pointer_order).expect("write the pointer-order list");
     println!("pointer-order differences: {}", pointer_path.display());
     for (name, error) in &tally.kelvin_failed {
@@ -176,6 +176,7 @@ fn equals_a_proof_run(oracle_root: &Path, name: &str, written: &BTreeMap<String,
     let Ok(entries) = fs::read_dir(keep) else { return false };
     let runs: Vec<BTreeMap<String, Vec<Key>>> = entries
         .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "json"))
         .filter_map(|entry| fs::read_to_string(entry.path()).ok())
         .filter_map(|text| serde_json::from_str::<Value>(&text).ok())
         .map(|run| sheets(&run, &masks, stored))
@@ -257,7 +258,7 @@ pub fn oracle(args: &[&str]) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set");
-    let work = oracle_root.join("erc-work").join("oracle");
+    let work = oracle_root.join("erc-work").join(super::run_name("oracle"));
     let (mut stored, mut failed) = (0, Vec::new());
     for design in super::corpus(&["kicad_sch"]) {
         let relative = design.strip_prefix(&ref_root).expect("corpus files are under the reference root");
@@ -278,8 +279,7 @@ pub fn oracle(args: &[&str]) -> ExitCode {
         command.arg(work.join(design.file_name().expect("a design file has a name")));
         command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         if super::run_with_timeout(&mut command, std::time::Duration::from_secs(900)) && fresh.exists() {
-            fs::create_dir_all(out.parent().expect("a file has a directory")).expect("create the oracle directory");
-            fs::copy(&fresh, &out).expect("store the oracle file");
+            super::publish(&fresh, &out);
             stored += 1;
             println!("stored {name}");
         } else {
@@ -302,7 +302,7 @@ const ORACLE_WORK: [&str; 2] = [r"D:\kelvin\oracle\work-erc-", "D:/kelvin/oracle
 
 impl Masks {
     fn new(oracle_root: &Path) -> Masks {
-        let kelvin_work = ["gate", "proof", "oracle"]
+        let kelvin_work = ["gate-", "proof-", "oracle-", "gate", "proof", "oracle"]
             .iter()
             .flat_map(|dir| {
                 let display = oracle_root.join("erc-work").join(dir).display().to_string();
@@ -321,7 +321,14 @@ impl Masks {
             }
         }
         for work in &self.kelvin_work {
-            text = text.replace(work.as_str(), "<WORK>");
+            if work.ends_with('-') {
+                while let Some(start) = text.find(work.as_str()) {
+                    let digits = text[start + work.len()..].chars().take_while(char::is_ascii_digit).count();
+                    text.replace_range(start..start + work.len() + digits, "<WORK>");
+                }
+            } else {
+                text = text.replace(work.as_str(), "<WORK>");
+            }
         }
         text
     }
@@ -424,7 +431,7 @@ pub fn proof(args: &[&str]) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let name = design.strip_prefix(&ref_root).expect("corpus files are under the reference root").to_string_lossy().replace('\\', "/");
-    let work = oracle_root.join("erc-work").join("proof");
+    let work = oracle_root.join("erc-work").join(super::run_name("proof"));
     let keep = oracle_root.join("erc-work").join("pointer-proof").join(name.replace('/', "_"));
     fs::create_dir_all(&keep).expect("create the proof directory");
     copy_project(&design, &work);
@@ -434,8 +441,7 @@ pub fn proof(args: &[&str]) -> ExitCode {
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let mut reports = Vec::new();
     for run in 0..runs {
-        let out = keep.join(format!("run{run}.json"));
-        let _ = fs::remove_file(&out);
+        let out = work.join(format!("run{run}.json"));
         let mut command = std::process::Command::new(&cli);
         command.args(["sch", "erc", "--format", "json", "--severity-all", "--output"]).arg(&out).arg(&file);
         command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
@@ -443,6 +449,7 @@ pub fn proof(args: &[&str]) -> ExitCode {
             eprintln!("kicad-cli run {run} failed on {name}");
             return ExitCode::FAILURE;
         }
+        super::publish(&out, &keep.join(format!("run{run}.json")));
         let text = fs::read_to_string(&out).expect("read the kicad-cli report");
         reports.push(sheets(&serde_json::from_str(&text).expect("kicad-cli writes valid JSON"), &masks, &stored));
     }

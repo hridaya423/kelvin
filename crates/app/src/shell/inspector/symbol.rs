@@ -2,18 +2,19 @@ use kelvin_engine::core::Call;
 use serde_json::json;
 
 use super::super::State;
-use super::super::model::SymbolAction;
+use super::super::model::ItemAction;
 
 impl State {
-    pub fn symbol_action(&mut self, action: SymbolAction) {
+    pub fn item_action(&mut self, action: ItemAction) {
         match action {
-            SymbolAction::UpdateFromLibrary => {
+            ItemAction::UpdateFromLibrary => {
                 let ids: Vec<String> = self.shown_selection().iter().map(ToString::to_string).collect();
                 self.engine_call(Call { command: "symbol.update".into(), args: json!({ "ids": ids }) });
             }
-            SymbolAction::Change => {
+            ItemAction::Change => {
                 crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS);
             }
+            ItemAction::ZoneProperties => crate::dialogs::pcb::open_zone_properties(self),
         }
     }
 }

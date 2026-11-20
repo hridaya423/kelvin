@@ -992,6 +992,7 @@ impl State {
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
+            Action::PushPadSettings => self.push_pad_settings(),
             Action::Annotate => crate::dialogs::open(self, &crate::dialogs::sch::ANNOTATE),
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
             Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
@@ -1336,6 +1337,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("create-array-circular", |s| dialog_scene(s, Action::CreateArray, &[("centre_x", "100"), ("centre_y", "80")], &["kind", "full_circle"])),
     ("create-array-error", |s| dialog_scene(s, Action::CreateArray, &[("nx", "five")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
+    ("push-pad-properties", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let odd = s.footprint_editor.board.as_ref().and_then(|board| board.footprints[0].pads.first()).map(|pad| pad.uuid);
+        s.selected = odd.into_iter().collect();
+        s.run(Action::PushPadSettings);
+    }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
     ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
     ("annotate-messages", |s| {
@@ -1786,6 +1794,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),
+    ("symbol-fields-table-export", crate::fields_table::scenes::export),
+    ("symbol-fields-table-export-tsv", crate::fields_table::scenes::export_tsv),
+    ("symbol-fields-table-export-name", crate::fields_table::scenes::export_naming),
     ("symbol-fields-table-filter", crate::fields_table::scenes::filter),
     ("symbol-fields-table-edit", crate::fields_table::scenes::edit),
     ("symbol-fields-table-edited", crate::fields_table::scenes::edited),

@@ -397,6 +397,84 @@ fn the_fields_table_applies_saves_and_deletes_bom_presets_and_opens_with_the_vie
 }
 
 #[test]
+fn push_pad_properties_gives_the_pads_of_the_footprint_the_settings_of_the_selected_pad() {
+    let Some(mut s) = schematic() else { return };
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    if s.footprint_editor.board.is_none() {
+        return;
+    }
+    s.run(Action::PushPadSettings);
+    assert!(s.palette.form.is_none(), "no pad is selected");
+    let pads = |s: &State| s.footprint_editor.board.as_ref().unwrap().footprints[0].pads.iter().map(|pad| (pad.uuid, pad.shape(kelvin_engine::pcb::layer::F_CU))).collect::<Vec<_>>();
+    let before = pads(&s);
+    let odd = before.iter().find(|(_, shape)| *shape != before[0].1).expect("TO-92 has pads of two shapes").0;
+    s.selected = std::iter::once(odd).collect();
+    s.run(Action::PushPadSettings);
+    let form = s.palette.form.as_ref().expect("a selected pad opens the dialog");
+    assert_eq!(form.name, "footprint.push_pad_settings");
+    assert!(form.values().values().all(|value| value == &json!(true)), "KiCad ticks the four filters");
+    for name in ["same_shape", "same_layers", "same_orientation", "same_type"] {
+        s.palette.form.as_mut().unwrap().toggle(name, false);
+    }
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "the change closes the dialog");
+    let after = pads(&s);
+    let target = before.iter().find(|(id, _)| *id == odd).unwrap().1;
+    assert!(after.iter().all(|(_, shape)| *shape == target), "every pad has the shape of the selected one: {after:?}");
+}
+
+#[test]
+fn the_export_tab_previews_the_text_of_its_format_writes_it_and_opens_with_the_format_it_closed_with() {
+    use crate::fields_table::{Tab, table};
+    let Some((directory, mut s)) = project_copy("export") else { return };
+    s.open_fields_table();
+    s.fields_table_tab(Tab::Export);
+    let names = |s: &mut State| table(s).export.presets.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&mut s), ["CSV", "Semicolons", "TSV"], "the built-in format presets");
+    let header = |s: &mut State| table(s).export.preview.lines().next().unwrap_or_default().to_owned();
+    assert!(header(&mut s).starts_with("\"Reference\",\"Value\""), "the preview opens as CSV: {}", header(&mut s));
+    assert!(table(&mut s).export.preview.lines().count() > 10, "one line for each row of the table, and the header");
+
+    s.fields_table_apply_format("TSV");
+    assert!(header(&mut s).starts_with("Reference\tValue"), "{}", header(&mut s));
+    assert_eq!(table(&mut s).export.field.text, "\\t", "a tab shows as \\t in the delimiter");
+    table(&mut s).export.field = rune::TextEdit::new(";");
+    s.fields_table_preview();
+    assert!(header(&mut s).starts_with("Reference;Value"), "{}", header(&mut s));
+    assert_eq!(table(&mut s).export.current_preset(), None, "a delimiter that no preset has leaves a custom format");
+
+    table(&mut s).export.naming = Some(rune::TextEdit::new("CSV"));
+    s.fields_table_format_save();
+    assert!(table(&mut s).export.preset_error.is_some(), "a built-in format preset is not replaced");
+    table(&mut s).export.naming = Some(rune::TextEdit::new("Semi plain"));
+    s.fields_table_format_save();
+    let current = |s: &mut State| table(s).export.current_preset().map(|at| table(s).export.presets[at].name.clone());
+    assert_eq!(current(&mut s).as_deref(), Some("Semi plain"));
+    s.fields_table_format_delete();
+    assert_eq!(names(&mut s), ["CSV", "Semicolons", "TSV"]);
+    s.fields_table_history(false);
+    assert!(names(&mut s).contains(&"Semi plain".to_owned()), "Undo brings the deleted format preset back");
+
+    table(&mut s).export.output = rune::TextEdit::new("");
+    s.fields_table_export();
+    assert_eq!(table(&mut s).status.as_ref().map(|status| status.text.as_str()), Some("No output file specified in Export tab."));
+    let file = directory.join("out").join("bom.txt");
+    table(&mut s).export.output = rune::TextEdit::new(file.to_string_lossy().as_ref());
+    s.fields_table_export();
+    let written = std::fs::read_to_string(&file).expect("Export writes the file and its directory");
+    assert_eq!(written, table(&mut s).export.preview, "the file holds the text of the preview");
+    assert!(table(&mut s).status.as_ref().is_some_and(|status| !status.error && status.text.starts_with("Wrote BOM output to")));
+
+    s.close_fields_table();
+    s.open_fields_table();
+    assert_eq!(table(&mut s).export.field.text, ";", "the table opens with the format that it closed with");
+    assert_eq!(table(&mut s).export.output.text, file.to_string_lossy(), "and with its output file");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_fields_table_edits_down_a_column_by_keyboard_and_adds_renames_and_removes_a_field() {
     use crate::fields_table::{Step, table};
     let Some(mut s) = schematic() else { return };
@@ -628,6 +706,14 @@ fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
     s.engine_call(kelvin_engine::core::Call { command: "bom_presets.set".into(), args: json!({ "bom_presets": [kelvin_engine::settings::params::ParamValue::to_json(&saved)] }) });
     s.generate_bom();
     assert_eq!(s.palette.form.as_ref().expect("Tools > Generate BOM opens its form").name, "sch.bom");
+    let hint = |s: &State, name: &str| s.palette.form.as_ref().unwrap().fields.iter().find(|f| f.def.name == name).and_then(|f| f.hint.clone());
+    assert_eq!(
+        ["field_delimiter", "string_delimiter", "ref_delimiter", "ref_range_delimiter"].map(|name| hint(&s, name)),
+        [Some(", (comma)".to_owned()), Some("\" (double quote)".to_owned()), Some(", (comma)".to_owned()), Some("none".to_owned())],
+        "an empty delimiter shows the value of the format preset that is chosen"
+    );
+    choose(&mut s, "bom_format_preset_name", "TSV");
+    assert_eq!((hint(&s, "field_delimiter").as_deref(), hint(&s, "string_delimiter").as_deref()), (Some("\\t (tab)"), Some("none")));
     choose(&mut s, "bom_preset_name", "Attributes only");
     assert_eq!(s.palette.form.as_ref().unwrap().values()["bom_preset_name"], "Attributes only", "the project's own preset is a choice");
     choose(&mut s, "bom_preset_name", "Grouped By Value");

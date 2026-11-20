@@ -1,0 +1,95 @@
+use serde_json::{Value, json};
+
+use super::Engine;
+use super::design::DocId;
+use super::pcb_tests::{board, call, footprint};
+
+fn uuid(n: u32) -> String {
+    format!("dddddddd-0000-4000-8000-{n:012}")
+}
+
+fn segment(n: u32, (x1, y1): (f64, f64), (x2, y2): (f64, f64), net: &str) -> String {
+    format!("(segment (start {x1} {y1}) (end {x2} {y2}) (width 0.25) (layer \"F.Cu\") (net \"{net}\") (uuid \"{}\"))", uuid(n))
+}
+
+fn via(n: u32, (x, y): (f64, f64)) -> String {
+    format!("(via (at {x} {y}) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"N1\") (uuid \"{}\"))", uuid(n))
+}
+
+fn clean(engine: &mut Engine, args: Value) -> Vec<String> {
+    let applied = engine.apply_batch(&[call("board.cleanup_tracks_and_vias", args)]).unwrap();
+    applied.output[0]["report"].as_array().unwrap().iter().map(|row| row["message"].as_str().unwrap().to_string()).collect()
+}
+
+fn track_count(engine: &Engine) -> usize {
+    engine.design().pcb().tracks.len()
+}
+
+#[test]
+fn cleanup_tracks_removes_duplicates_and_zero_length_tracks_and_merges_collinear_segments_in_one_undo_step() {
+    let items = [
+        segment(1, (0.0, 0.0), (5.0, 0.0), "N1"),
+        segment(2, (5.0, 0.0), (10.0, 0.0), "N1"),
+        segment(3, (10.0, 0.0), (10.0, 5.0), "N1"),
+        segment(4, (0.0, 10.0), (5.0, 10.0), "N1"),
+        segment(5, (5.0, 10.0), (0.0, 10.0), "N1"),
+        segment(6, (20.0, 0.0), (20.0, 0.0), "N1"),
+        via(7, (30.0, 0.0)),
+        via(8, (30.0, 0.0)),
+    ]
+    .join("\n");
+    let mut engine = board("cleanup-tracks", &items);
+    let before = engine.design().render(DocId::Board);
+    assert!(clean(&mut engine, json!({})).is_empty(), "no option is on");
+    let options = json!({ "redundant_vias": true, "merge_collinear": true });
+    let mut dry = options.clone();
+    dry["dry_run"] = json!(true);
+    let messages = clean(&mut engine, dry);
+    assert_eq!(messages, ["Remove duplicate track", "Remove zero-length track", "Remove redundant via", "Merge co-linear tracks"]);
+    assert_eq!(engine.design().render(DocId::Board), before, "a dry run changes nothing");
+
+    assert_eq!(clean(&mut engine, options), messages);
+    assert_eq!(track_count(&engine), 4, "the second of two collinear segments, a duplicate, a null track and a via are gone");
+    let merged = engine.design().pcb().tracks.iter().find_map(|track| match track {
+        crate::pcb::track::BoardTrack::Track(track) if track.uuid.to_string() == uuid(1) => Some((track.start, track.end)),
+        _ => None,
+    });
+    assert_eq!(merged, Some((crate::geom::V2::new(0, 0), crate::geom::V2::new(10_000_000, 0))));
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before, "one undo step");
+}
+
+#[test]
+fn cleanup_tracks_removes_dangling_tracks_until_none_is_left_and_keeps_locked_and_filtered_items() {
+    let pad = "(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"cccccccc-0000-4000-8000-000000000002\"))";
+    let items = [
+        footprint(pad),
+        segment(1, (10.0, 10.0), (15.0, 10.0), "N1"),
+        segment(2, (15.0, 10.0), (15.0, 15.0), "N1"),
+        segment(3, (15.0, 10.0), (20.0, 10.0), "N1"),
+    ]
+    .join("\n");
+    let mut engine = board("cleanup-dangling", &items);
+    let before = engine.design().render(DocId::Board);
+    let dry = clean(&mut engine, json!({ "dangling_tracks": true, "dry_run": true }));
+    assert_eq!(dry, ["Remove track not connected at both ends"; 2], "a dry run does not see the track that becomes dangling");
+    assert_eq!(clean(&mut engine, json!({ "dangling_tracks": true, "layer": "B.Cu" })).len(), 0, "the layer filter keeps the tracks on F.Cu");
+    assert_eq!(clean(&mut engine, json!({ "dangling_tracks": true, "selected_only": true, "selection": [uuid(3)] })).len(), 1);
+    engine.undo().unwrap();
+    assert_eq!(clean(&mut engine, json!({ "dangling_tracks": true })).len(), 3);
+    assert_eq!(track_count(&engine), 0);
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+    assert!(engine.apply_batch(&[call("board.cleanup_tracks_and_vias", json!({ "net": "NoSuchNet" }))]).is_err());
+}
+
+#[test]
+fn cleanup_tracks_removes_a_via_on_a_through_hole_pad_a_track_inside_a_pad_and_a_track_that_shorts_two_nets() {
+    let pad = "(pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\") (net \"N1\") (uuid \"cccccccc-0000-4000-8000-000000000002\"))";
+    let items = [footprint(pad), via(1, (10.0, 10.0)), segment(2, (10.0, 10.0), (10.2, 10.0), "N1"), segment(3, (10.0, 10.0), (15.0, 10.0), "N2")].join("\n");
+    let mut engine = board("cleanup-pads", &items);
+    let messages = clean(&mut engine, json!({ "redundant_vias": true, "tracks_in_pads": true, "remove_shorting": true }));
+    assert!(messages.contains(&"Remove redundant via".to_string()), "{messages:?}");
+    assert!(messages.contains(&"Remove track inside pad".to_string()), "{messages:?}");
+    assert!(messages.contains(&"Remove track shorting two nets".to_string()), "{messages:?}");
+}

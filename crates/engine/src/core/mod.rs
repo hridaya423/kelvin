@@ -64,6 +64,7 @@ mod pcb_table_create;
 mod pcb_zone_create;
 mod pcb_zone_derived;
 mod pcb_cleanup_graphics;
+mod pcb_cleanup_tracks;
 mod pcb_zone_manager;
 mod pcb_zone_priorities;
 pub mod pcb_item;
@@ -135,6 +136,8 @@ mod pcb_delete_tests;
 mod pcb_generators_tests;
 #[cfg(test)]
 mod pcb_array_tests;
+#[cfg(test)]
+mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
 mod pcb_select_point_tests;
 #[cfg(test)]

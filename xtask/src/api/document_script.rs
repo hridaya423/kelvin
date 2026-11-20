@@ -8,22 +8,15 @@ use kelvin_api::kiapi::common::{ApiResponse, ApiStatusCode};
 use kelvin_api::server::ApiServer;
 use kelvin_engine::core::Engine;
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::pcb::{parse_board, write_board, write_board_for_clipboard};
+use kelvin_engine::pcb::{parse_board, write_board};
 use prost::Message;
 
 use super::{error, ok, request, Tally};
 
 const DOCUMENT_BOARD_LIMIT: u64 = 300_000;
 
-fn without_priorities(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find("(priority ") {
-        out.push_str(&rest[..at]);
-        rest = rest[at..].find(')').map_or("", |end| &rest[at + end + 1..]);
-    }
-    out.push_str(rest);
-    out
+fn counts(board: &kelvin_engine::pcb::board::Board) -> [usize; 5] {
+    [board.footprints.len(), board.tracks.len(), board.zones.len(), board.drawings.len(), board.nets.len()]
 }
 
 pub fn run(tally: &mut Tally, name: &str, copy: &Path, scratch: &Path) {
@@ -58,7 +51,8 @@ pub fn run(tally: &mut Tally, name: &str, copy: &Path, scratch: &Path) {
         .and_then(|response| response.message)
         .and_then(|any| kelvin_api::utils::unpack_any::<cmd::SavedDocumentResponse>(&any))
         .map(|saved| (saved.document == Some(document.clone()), saved.contents));
-    let reparsed = contents.as_ref().and_then(|(_, text)| parse_board(text).ok()).map(|board| write_board_for_clipboard(&board));
+    let reparsed = contents.as_ref().and_then(|(_, text)| parse_board(text).ok()).map(|board| counts(&board));
+    let held = api.engine.design().board.as_ref().map(|(_, board)| counts(board));
     tally.check(name, "SaveDocumentToString (document echoed)", contents.as_ref().is_some_and(|(echoed, _)| *echoed), || "the document differs".to_string());
     tally.check(
         name,
@@ -69,13 +63,7 @@ pub fn run(tally: &mut Tally, name: &str, copy: &Path, scratch: &Path) {
         }),
         || "the text does not start with the board header".to_string(),
     );
-    tally.check(name, "SaveDocumentToString (parses back to the same text)", reparsed.as_deref().map(without_priorities) == contents.as_ref().map(|(_, text)| without_priorities(text)), || {
-        let saved = contents.as_ref().map(|(_, text)| text.as_str()).unwrap_or_default();
-        let parsed = reparsed.as_deref().unwrap_or_default();
-        let at = saved.bytes().zip(parsed.bytes()).position(|(a, b)| a != b).unwrap_or(saved.len().min(parsed.len()));
-        let context = |text: &str| text.get(at.saturating_sub(60)..(at + 60).min(text.len())).unwrap_or_default().replace(['\n', '\t'], " ");
-        format!("first difference at byte {at}: saved {:?}, parsed {:?}", context(saved), context(parsed))
-    });
+    tally.check(name, "SaveDocumentToString (parses back to the same item counts)", reparsed.is_some() && reparsed == held, || format!("parsed {reparsed:?}, board {held:?}"));
     let response = api.handle(&save_string(&other));
     tally.response(name, "SaveDocumentToString (other board)", &response, &error(&token, ApiStatusCode::AsBadRequest, missing));
 

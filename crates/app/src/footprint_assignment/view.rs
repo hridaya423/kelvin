@@ -69,6 +69,10 @@ fn list_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx, symbols: bool) -> bool {
         Key::Down | Key::Up => move_cursor(s, ev.key == Key::Down, symbols),
         Key::Enter => s.fp_assign(),
         Key::Delete => s.fp_delete(),
+        Key::Command('s') => {
+            s.fp_save(false);
+        }
+        Key::Command('z') => s.fp_undo(ev.mods.shift),
         _ => return false,
     }
     tx.instant();
@@ -215,7 +219,7 @@ fn toolbar(s: &State, a: &Assign) -> El {
         .on_edit(|s: &mut State| &mut s.assign.as_mut().expect("the tool is open while its input shows").search)
         .on_change(|s: &mut State, _| s.fp_refresh(false))
         .on_key(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| match ev.key {
-            Key::Down | Key::Up | Key::Enter => list_keys(s, ev, tx, false),
+            Key::Down | Key::Up | Key::Enter | Key::Command(_) => list_keys(s, ev, tx, false),
             _ => false,
         })
         .build(&a.kit)

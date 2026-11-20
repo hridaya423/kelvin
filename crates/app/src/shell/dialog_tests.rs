@@ -9,7 +9,7 @@ use super::keymap::Action;
 use super::model::PropValue;
 use super::props::Edit;
 use super::{State, View, open, select_footprints};
-use crate::dialogs::pcb::{CREATE_ARRAY, MOVE_EXACT, OUTSET};
+use crate::dialogs::pcb::{CREATE_ARRAY, IMPORT_GRAPHICS, MOVE_EXACT, OUTSET};
 use crate::dialogs::sch::{ANNOTATE, CHANGE_SYMBOLS, FIND_REPLACE, INCREMENT, UPDATE_SYMBOLS};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
@@ -1347,4 +1347,39 @@ fn the_cleanup_graphics_dialog_previews_the_changes_and_update_applies_them_in_o
     let before = drawings(&s);
     form::apply(&mut s);
     assert_eq!(drawings(&s), before - 1, "Update removes the duplicate");
+}
+
+#[test]
+fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_cannot_read() {
+    let Some(mut s) = board() else { return };
+    let dir = std::env::temp_dir().join(format!("kelvin-import-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let svg = dir.join("box.svg");
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="#000" stroke-width="0.1"/></svg>"#).unwrap();
+    crate::dialogs::open(&mut s, &IMPORT_GRAPHICS);
+    let active = args(&s)["layer"].as_str().map(str::to_owned).expect("the layer is the active layer");
+    assert!(!active.is_empty() && args(&s).get("origin").is_none(), "placing with the pointer sets no origin");
+
+    fill(&mut s, "file", "nowhere.svg");
+    assert_eq!(error(&s, "file").as_deref(), Some("Could not read 'nowhere.svg'."));
+
+    fill(&mut s, "file", &svg.to_string_lossy());
+    assert!(error(&s, "file").is_none());
+    let size = |s: &State, name: &str| s.palette.form.as_ref().unwrap().values()[name].as_i64().unwrap();
+    assert_eq!(size(&s, "width"), 20_100_000);
+    assert_eq!(size(&s, "height"), 10_100_000);
+
+    fill(&mut s, "width", "40.2");
+    let form = s.palette.form.as_mut().unwrap();
+    (form.dialog.unwrap().changed)(form, "width");
+    form::check(&mut s);
+    assert_eq!(args(&s)["scale"].as_f64(), Some(2.0));
+    assert_eq!(size(&s, "height"), 20_200_000);
+
+    let form = s.palette.form.as_mut().unwrap();
+    form.choose("placement", "position");
+    form.fill("x", "5");
+    form.fill("y", "6");
+    assert_eq!(args(&s)["origin"], json!([5_000_000, 6_000_000]));
+    std::fs::remove_dir_all(&dir).unwrap();
 }

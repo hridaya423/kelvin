@@ -176,3 +176,16 @@ Who and how often. A footprint designer edits pads all day (number, size, shape,
 
 - A toast title that is wider than its place now ends in an ellipsis (`shell/toasts.rs`), with the full title as help text, so Undo and its key hint stay whole. The report label of the footprint forms has no colon.
 - Test `a_toast_title_that_is_too_long_ends_in_an_ellipsis_and_keeps_undo_and_its_keys_whole`; snapshots `D:/kelvin/snaps/toast1/t-toast-long-title.png`, `t-update-footprints-report.png`.
+
+## Slice 17: Cleanup Tracks and Vias (2026-11-21)
+
+- Who and how often: a designer cleans a routed board once before the fab output, or after an import. The dialog is the whole surface.
+- Engine: `board.cleanup_tracks_and_vias` ports `tracks_cleaner.cpp`: the work runs on a copy of the board, rebuilds the connectivity after each removal, repeats the dangling pass until none is left, and reports a row for each change. A dry run changes nothing. KiCad removes duplicate segments even with every option off; so does the command.
+- Dialog `dialogs/pcb/cleanup_tracks.rs`: six actions (all on at the start), filters (net, net class, layer, selected only), Preview changes, Update PCB. Scene `cleanup-tracks`.
+- Differences: the segment that stays after a merge is the first in the board file; the selection filter does not look at groups; refilling zones stays a separate step.
+- Fix in the shared form: a dialog with a report panel that is taller than the window now scrolls its fields and keeps the report above the footer (it overlapped before). Test `a_dialog_taller_than_the_window_scrolls_its_fields_and_keeps_the_report_above_the_footer` (fails without the fix).
+
+## Slice 18: Round 39 corrections (2026-11-21)
+
+- Generic command form: the fields scroll and the footer stays inside the window (`shell/palette.rs` gives the form its room). Scene `long-command-form` (`board_defaults.set`, 34 parameters); test `a_command_form_with_many_parameters_scrolls_its_fields_and_keeps_the_footer_in_the_window` (fails without the fix). Snapshot `D:/kelvin/snaps/zm4/p-long-command-form.png`.
+- Zone Manager: one ordered list with move buttons, facts per zone, canvas selection, Edit zone properties (see the parity row). Scene `zone-manager` runs on `StickHub` (five copper zones, two +5V zones on B.Cu).

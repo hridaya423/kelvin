@@ -37,7 +37,7 @@ const CASES: &[Case] = &[
 ];
 
 pub fn gate() -> ExitCode {
-    let root = PathBuf::from(env::var("TMP").unwrap_or_else(|_| "D:/kelvin/tmp".to_string())).join(format!("vcs-gate-{}", std::process::id()));
+    let root = super::tmp_root().join(super::run_name("vcs-gate"));
     let (mut passed, mut failed) = (0, Vec::new());
     for (name, case) in CASES {
         let dir = root.join(name);

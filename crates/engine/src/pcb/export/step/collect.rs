@@ -2,7 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use crate::geom::convert_basic_shapes_to_polygon::transform_circle_to_polygon;
+use crate::geom::convert_basic_shapes_to_polygon::{transform_circle_to_polygon, transform_oval_to_polygon};
+use crate::geom::shape::Shape as GeomShape;
+use crate::geom::shape_line_chain::ShapeLineChain;
+use crate::pcb::plot::stroke::stroke;
+use crate::pcb::shape_hatch::shape_hatching;
+use crate::pcb::table_geom::draw_borders;
+use crate::pcb::text_vars::table_cell_shown_text;
+use crate::plot::render_settings::RenderSettings;
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::{ErrorLoc, ShapeRef};
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -21,7 +28,7 @@ use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::plot::brditems_shapes::shape_solder_mask_expansion;
 use crate::pcb::plot::brditems_textbox::textbox_text_to_poly_set;
 use crate::pcb::plot::layer_outlines::{track_to_polygon, transform_fp_shapes_to_poly_set};
-use crate::pcb::shape::{LineStyle, Shape};
+use crate::pcb::shape::{LineStyle, Shape, ShapeType};
 use crate::pcb::shape_hatch::transform_shape_to_poly_set;
 use crate::pcb::text_polygons::text_to_poly_set;
 use crate::pcb::text_vars::textbox_shown_text;
@@ -413,7 +420,17 @@ impl Collector<'_> {
                 polygons.append_set(&textbox_text_to_poly_set(board, textbox, &shown, max_error));
                 self.shapes(layer, "").append_set(&polygons);
             }
-            Drawing::Table(_) => return Err(unported("A table")),
+            Drawing::Table(table) => {
+                let mut polygons = ShapePolySet::new();
+                for (index, cell) in table.cells.iter().enumerate() {
+                    let shown = table_cell_shown_text(board, None, table, index, 0);
+                    polygons.append_set(&textbox_text_to_poly_set(board, &cell.textbox, &shown, max_error));
+                }
+                for (a, b, stroke) in draw_borders(board, table) {
+                    transform_oval_to_polygon(&mut polygons, a, b, stroke.width, max_error, ErrorLoc::Inside, 0);
+                }
+                self.shapes(layer, "").append_set(&polygons);
+            }
             _ => {}
         }
         Ok(())
@@ -427,11 +444,30 @@ impl Collector<'_> {
         if layer.is_copper() && !self.net_matches(net) {
             return Ok(());
         }
-        if !matches!(shape.base.stroke.style, LineStyle::Default | LineStyle::Solid) {
-            return Err(unported("A dashed shape"));
-        }
         let mut polygons = ShapePolySet::new();
-        transform_shape_to_poly_set(board, shape, None, &mut polygons, 0, max_error, ErrorLoc::Inside);
+        if matches!(shape.base.stroke.style, LineStyle::Default | LineStyle::Solid) {
+            transform_shape_to_poly_set(board, shape, None, &mut polygons, 0, max_error, ErrorLoc::Inside);
+        } else {
+            let eda = &shape.base;
+            let geometry = if eda.shape == ShapeType::Bezier {
+                vec![GeomShape::LineChain(ShapeLineChain::from_points(&eda.bezier_points(max_error), false))]
+            } else {
+                eda.make_effective_shapes(true, false, max_error)
+            };
+            let mut settings = RenderSettings::default();
+            settings.dash_length_ratio = board.plot_params.dashed_line_dash_ratio;
+            settings.gap_length_ratio = board.plot_params.dashed_line_gap_ratio;
+            let width = eda.width();
+            for piece in &geometry {
+                stroke(piece, shape.base.stroke.style, width, &settings, &mut |a, b| transform_oval_to_polygon(&mut polygons, a, b, width, max_error, ErrorLoc::Inside, 0));
+            }
+            if eda.is_hatched_fill() {
+                let hatching = shape_hatching(board, shape, None);
+                for index in 0..hatching.outline_count() {
+                    polygons.add_outline(hatching.coutline(index));
+                }
+            }
+        }
         self.shapes(layer, net).append_set(&polygons);
         for mask in [F_MASK, B_MASK] {
             if self.params.export_soldermask && shape.layer_set().contains(mask) {

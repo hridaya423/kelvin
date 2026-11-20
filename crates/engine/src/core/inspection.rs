@@ -108,3 +108,23 @@ fn inspect_violation(engine: &Engine, args: &Args) -> Result<Value, CommandError
         Ok(pages_json(&pages))
     })
 }
+
+pub(super) const DIFF_FOOTPRINT: QueryDef = QueryDef {
+    name: "board.diff_footprint",
+    title: "Compare footprint with library",
+    description: "Reports how a footprint of the board differs from its library item, as Compare Footprint with Library \
+                  of the Inspect menu does: each property that differs, or that the library setting does not hold, and \
+                  the library that cannot be read. Returns the Summary page of the report.",
+    args: &[ITEM, UNITS],
+    run: diff_footprint,
+};
+
+fn diff_footprint(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    DrcInput::new(engine)?.inspect(units_arg(args), "F.Cu", |inspector| {
+        let item = item_of(inspector, args.text("item"), "item")?;
+        if !matches!(item, ItemId::Footprint(_)) {
+            return Err(CommandError::Refused("Select a footprint to diff with its library equivalent.".to_string()));
+        }
+        inspector.diff_footprint(item).map(|pages| pages_json(&pages)).map_err(inspect_error)
+    })
+}

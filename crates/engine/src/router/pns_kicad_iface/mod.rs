@@ -198,6 +198,10 @@ impl<'b> KicadIface<'b> {
         self.rules
     }
 
+    pub fn has_commits(&self) -> bool {
+        !self.changes.borrow().committed.is_empty()
+    }
+
     pub fn take_commits(&self) -> Vec<Vec<BoardChange>> {
         std::mem::take(&mut self.changes.borrow_mut().committed)
     }

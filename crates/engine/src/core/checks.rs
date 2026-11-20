@@ -315,7 +315,7 @@ impl DrcInput {
         let (engine, error) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
         let courtyard_error = expr.courtyards.iter().any(|courtyard| courtyard.is_malformed());
         let active = super::pcb_property::layer_by_name(expr.board, active).unwrap_or(F_CU);
-        let inspector = Inspector { engine: &engine, board: &expr, units, active, compile_error: error.is_some(), courtyard_error };
+        let inspector = Inspector { engine: &engine, board: &expr, units, active, compile_error: error.is_some(), courtyard_error, libraries: &drc.state.footprint_libraries };
         use_inspector(&inspector)
     }
 

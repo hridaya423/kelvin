@@ -6,6 +6,41 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-19 22:25, Annotate messages panel and the true count
+
+- Model `claude-sonnet-5-5`. Details: `docs/progress/dialogs-sch.md`, "Annotate: the Annotation Messages panel and the true count". Older open items "Annotation Messages panel" and "annotate preview true count" are done.
+- Gates: `cargo test -j 4 --release -p kelvin-app`: 123 passed, 0 failed. `cargo check --all-targets`: no warnings. Snapshots judged in `D:/kelvin/snaps/annotate/`.
+- Engine edit, smallest: `Engine::preview_batch_output` in `core/mod.rs`.
+
+### 2026-11-19 22:10, the orchestrator's five faults of 21:48, and single Replace
+
+- Model `claude-sonnet-5-5`, `dev-next` merged (no conflict). Disk: after the first full build on the new `dev-next`, I deleted from `target-shell/release/deps` and `examples` the `.exe`, `.pdb`, `kelvin` and `xtask` files older than 21:15 (152 files, 1.4 GB); C: has 53 GB free. Rule 19: my five file-writing tests take `<name>-<pid>` folders and delete them before use.
+- Faults, each judged on `D:/kelvin/snaps/export/q-*.png` (plot-schematic, import-non-kicad, import-non-kicad-refused, export-failed, generate-bom):
+  1. Plot Schematic: Color theme offers the installed themes (the editor's theme chosen), Design variant the project's variants (the field leaves the form when the project has none). `JobSpec.options`, `JobOption`.
+  2. Helper lines that repeat a label are gone from the plot, BOM and export forms; the heads say what the file holds. The output field's fixed line ("The file that the export writes.") is gone.
+  3. Import: the footer reads "Enter the schematic to import." (one missing output: "Enter the <name>."); the refused state reads "No loader can read the specified file. The import reads Eagle .sch files." and no longer cuts off.
+  4. `(os error 3)` and the doubled full stop are out of the failed-write message.
+  5. Inspector: a colour with four zero channels (`COLOR4D::UNSPECIFIED`) reads "Default". Test `a_colour_that_is_not_set_reads_as_default_and_a_set_colour_as_css`. I did not render the two-rectangle inspector; the test covers the value.
+- Single Replace (see `dialogs-sch.md`): Replace button and `common.Interactive.replaceAndFindNext`, test `replace_changes_the_current_match_then_finds_the_next_one`.
+- Gates: `cargo test -j 4 --release -p kelvin-app`: 123 passed, 0 failed. `cargo check --all-targets`: no warnings. Commits: one for fault 5, one for faults 1 to 4 (they share `form.rs` and `form_export.rs`).
+- Open in my scopes: Annotate messages panel and preview count, 3c rest (project presets as choices, Export tab with preview, variants panel, inherited cells, cross-probe), plot (DXF units, open after plot, in-memory plot), Run Jobs, several rows selected in the tree.
+
+### 2026-11-19 21:45, slice 3c part 1: Tools > Generate BOM
+
+- Model `claude-sonnet-5-5`, `dev-next` merged. Task note and result: `docs/progress/dialogs-sch.md`, "Slice 3c, part 1".
+- What it is: the BOM job as an argument form (`shell/bom.rs`), reachable from Tools > Generate BOM; Enter writes the CSV.
+- Gates: `cargo test -j 4 --release -p kelvin-app`: 121 passed, 0 failed. `cargo check --all-targets`: no warnings. Snapshot judged: `D:/kelvin/snaps/export/b-generate-bom.png`; `design-slop` audit: clean.
+- Open: see the slice note (project presets as choices, the Export tab with preview, variants, cross-probe).
+
+### 2026-11-19 21:36, order (e): the project tree's file rows
+
+- Model `claude-sonnet-5-5`, `dev-next` (`8e2020d1`) merged at 21:20 with no conflict. Details and task note: `docs/progress/project-manager.md`, "The tree's file rows". The orchestrator's note 1 is done: `props.rs` `copper_only` calls `properties::layer_limit`; the copy of the table is gone.
+- What it is: New Directory, Edit in a Text Editor, Rename File and Delete in the tree's right-click menu with KiCad's flags per file kind, and the name question inline (Enter, Esc, error under the input). Run Jobs is open.
+- Gates: `cargo test -j 4 --release -p kelvin-app`: 120 passed, 0 failed (new: the tree rows test; two manager tests follow the new first row of a file's menu). `cargo check --all-targets`: no warnings. One failure seen once was two test runs of mine at the same time on one temp folder; it passed alone.
+- Fault of my own test found and fixed: the import form test opened a project, and opening records it in the user's recent projects; the test forgets it now.
+- Snapshots judged: `t-manager-tree-menu.png`, `t-manager-tree-rename.png`, `t-manager-tree-folder.png` in `D:/kelvin/snaps/project-manager/`.
+- Next: slice 3c of the fields table, then the Annotate messages panel and single Replace.
+
 ### 2026-11-19 20:48, File > Import > Non-KiCad Schematic
 
 - Model `claude-sonnet-5-5`, branch `t3/shell-symbol-properties`, `dev-next` merged at 20:14 (app compiles). Who/how often/shortest path: the engineer who moves a design from Eagle, once per project; File > Import, type the .sch path, Enter; the new project opens.

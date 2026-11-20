@@ -1,5 +1,9 @@
-// Port of KiCad 10.0.8 pcbnew/pcb_table.cpp (DrawBorders).
+// Port of KiCad 10.0.8 pcbnew/pcb_table.cpp (DrawBorders, GetEffectiveShape).
 
+use crate::geom::shape::Shape;
+use crate::geom::shape_compound::ShapeCompound;
+use crate::geom::shape_segment::ShapeSegment;
+use crate::geom::shape_simple::ShapeSimple;
 use crate::geom::V2;
 
 use super::board::Board;
@@ -60,4 +64,26 @@ pub fn draw_borders(board: &Board, table: &Table) -> Vec<(V2, V2, Stroke)> {
         lines.push((bottom_left[3], top_left[0], stroke));
     }
     lines
+}
+
+pub fn table_effective_shape(board: &Board, table: &Table) -> ShapeCompound {
+    let mut compound = ShapeCompound::new();
+    let (rows, cols) = (table.row_count(), table.col_count.max(0) as usize);
+    if rows == 0 || cols == 0 {
+        return compound;
+    }
+    let cell = |row: usize, col: usize| &table.cells[row * cols + col];
+    let angle = cell(0, 0).textbox.text.angle;
+    let corners = |row: usize, col: usize| corners_in_sequence(&cell(row, col).textbox.shape, board.design.max_error, angle);
+    let (top_left, bottom_left, top_right, bottom_right) =
+        (corners(0, 0), corners(rows - 1, 0), corners(0, cols - 1), corners(rows - 1, cols - 1));
+    let mut outline = ShapeSimple::new();
+    for point in [top_left[3], top_right[2], bottom_right[2], bottom_left[3]] {
+        outline.append(point);
+    }
+    compound.add_shape(Shape::Simple(outline));
+    for (a, b, stroke) in draw_borders(board, table) {
+        compound.add_shape(Shape::Segment(ShapeSegment::new(a, b, stroke.width)));
+    }
+    compound
 }

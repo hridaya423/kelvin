@@ -15,6 +15,7 @@ use super::code::DrcCode;
 use super::describe::item_description;
 use super::engine::{escape_html, Constraint, DrcEngine};
 use super::item_props::{is_connected, pad_of};
+use super::library_parity::FootprintLibraries;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ReportPage {
@@ -36,6 +37,7 @@ pub struct Inspector<'a> {
     pub active: PcbLayerId,
     pub compile_error: bool,
     pub courtyard_error: bool,
+    pub libraries: &'a FootprintLibraries,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

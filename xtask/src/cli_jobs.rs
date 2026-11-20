@@ -628,10 +628,14 @@ const MASKED_LINES: &[(&str, &str)] = &[
     ("PostScript date", "%%CreationDate: "),
 ];
 
+fn own_scratch() -> String {
+    format!("scratch-{}", std::process::id())
+}
+
 fn same_run_directory(text: &str) -> String {
     let mut text = text.to_string();
     for separator in ["\\\\\\\\", "\\\\", "\\", "/"] {
-        text = text.replace(&format!("scratch{separator}kelvin"), &format!("scratch{separator}kicad"));
+        text = text.replace(&format!("{}{separator}kelvin", own_scratch()), &format!("scratch{separator}kicad"));
     }
     text
 }
@@ -819,7 +823,7 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
         let started = Instant::now();
         let key = format!("{}/{}", case.input.source_directory.display(), case.input.file);
         if !before_cache.contains_key(&key) {
-            let scratch = root.join("scratch/before");
+            let scratch = root.join(own_scratch()).join("before");
             if prepare(case, &scratch).is_err() {
                 failures.push(format!("{}: cannot copy the input", case.id));
                 continue;
@@ -845,7 +849,7 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
                 run
             }
         };
-        let work = root.join("scratch/kelvin");
+        let work = root.join(own_scratch()).join("kelvin");
         let Some(kelvin_run) = run_in_copy(&kelvin, case, &work, before) else {
             failures.push(format!("{}: kelvin did not finish", case.id));
             continue;
@@ -881,6 +885,7 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
         order += tally.order;
         different += tally.different;
     }
+    let _ = fs::remove_dir_all(root.join(own_scratch()));
     for (label, count) in &masks.counts {
         println!("masked lines: {label}: {count}");
     }

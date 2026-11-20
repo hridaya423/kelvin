@@ -23,6 +23,13 @@ fn corpus() -> Vec<(&'static str, PathBuf)> {
     for dir in ["kicad/qa/data/eeschema/plugins/altium", "kicad/qa/data/pcbnew/plugins/altium"].map(|dir| reference.join(dir)).into_iter().chain([fixtures.join("altium")]) {
         altium_files(&dir, &mut files);
     }
+    for dir in [reference.join("kicad/qa/data/pcbnew/plugins/easyeda"), fixtures.join("easyeda")] {
+        for path in fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()) {
+            if kelvin_engine::import::easyeda::sch::can_read_schematic_file(&path) {
+                files.push(("easyeda", path));
+            }
+        }
+    }
     for (format, dir, pads) in [
         ("cadstar", reference.join("kicad/qa/data/eeschema/io/cadstar"), false),
         ("cadstar", fixtures.join("cadstar"), false),

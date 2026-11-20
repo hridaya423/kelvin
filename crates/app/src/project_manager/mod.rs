@@ -1,5 +1,6 @@
 pub mod files;
 mod new;
+pub mod tree_ops;
 mod view;
 
 use std::path::{Path, PathBuf};
@@ -39,6 +40,13 @@ pub enum Prompt {
     Overwrite { project: PathBuf, files: Vec<String> },
     Missing { file: String },
     Failed { title: String, message: String },
+    Name { kind: NameKind, path: PathBuf },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameKind {
+    NewDirectory,
+    Rename,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +68,9 @@ pub struct Manager {
     pub folder: TextEdit,
     pub new_folder: bool,
     pub form_error: Option<String>,
+    pub entry: TextEdit,
+    pub entry_error: Option<String>,
+    pub entry_extension_asked: bool,
     pub files: Option<Files>,
     pub prompt: Option<Prompt>,
     ask: Option<Ask>,
@@ -78,6 +89,9 @@ impl Default for Manager {
             folder: TextEdit::new(""),
             new_folder: true,
             form_error: None,
+            entry: TextEdit::new(""),
+            entry_error: None,
+            entry_extension_asked: false,
             files: None,
             prompt: None,
             ask: None,
@@ -391,6 +405,21 @@ pub fn scene(s: &mut State, name: &str) {
             }
             if let Some(menu) = s.palette.menu.as_mut() {
                 menu.open = menu.rows.iter().position(|r| matches!(r, crate::shell::palette::menu::Row::Submenu { .. }));
+            }
+        }
+        "tree-menu" | "tree-rename" | "tree-folder" => {
+            s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
+            let wanted = |kind| if name == "tree-folder" { kind == kelvin_engine::project::tree::FileKind::Directory } else { tree_ops::can_change(kind) };
+            let row = s.manager.files.as_ref().and_then(|f| f.rows.iter().find(|r| wanted(r.item.kind)).map(|r| r.item.path.clone()));
+            if let Some(path) = row {
+                match name {
+                    "tree-rename" => tree_ops::ask_rename(s, &path),
+                    "tree-folder" => {
+                        tree_ops::ask_new_directory(s, &path);
+                        s.manager.entry = TextEdit::new("svg");
+                    }
+                    _ => files::context_menu(s, &path, [560.0, 280.0]),
+                }
             }
         }
         _ => {}

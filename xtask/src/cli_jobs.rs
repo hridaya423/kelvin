@@ -359,6 +359,9 @@ fn jobset_text(set: &str, has_schematic: bool) -> String {
     if set == "every-job" {
         jobs = every_job(has_schematic);
     }
+    if set == "export-3d" {
+        jobs = export_3d_jobs();
+    }
     if set.contains("fail") {
         jobs = vec![
             jobs.remove(0),
@@ -400,9 +403,36 @@ fn every_job(has_schematic: bool) -> Vec<serde_json::Value> {
     settings.into_iter().enumerate().map(|(index, (kind, value))| jobset_job(&format!("c0000000-0000-4000-8000-{index:012}"), kind, "", value)).collect()
 }
 
+fn export_3d_jobs() -> Vec<serde_json::Value> {
+    use serde_json::json;
+    let formats = [
+        ("step", "step", json!({})),
+        ("stpz", "stpz", json!({})),
+        ("brep", "brep", json!({})),
+        ("xao", "xao", json!({ "export_pads": true })),
+        ("glb", "glb", json!({ "export_tracks": true, "export_zones": true })),
+        ("ply", "ply", json!({ "export_silkscreen": true })),
+        ("stl", "stl", json!({ "export_soldermask": true })),
+        ("u3d", "u3d", json!({ "export_pads": true })),
+        ("pdf", "pdf", json!({})),
+    ];
+    formats
+        .into_iter()
+        .enumerate()
+        .map(|(index, (format, extension, extra))| {
+            let mut settings = json!({ "output_filename": format!("3d/${{PROJECTNAME}}.{extension}"), "format": format, "board_only": true, "overwrite": true });
+            for (key, value) in extra.as_object().expect("the extra settings are an object") {
+                settings[key] = value.clone();
+            }
+            jobset_job(&format!("d0000000-0000-4000-8000-{index:012}"), "pcb_export_3d", "", settings)
+        })
+        .collect()
+}
+
 const JOBSET_SETS: &[(&str, &[&str])] = &[
     ("all-destinations", &[]),
     ("every-job", &[]),
+    ("export-3d", &[]),
     ("archive-by-id", &["--output", JOBSET_ID_ARCHIVE]),
     ("fail-keeps-going", &[]),
     ("fail-stops", &["--stop-on-error"]),
@@ -693,6 +723,9 @@ fn normalized(path: &str, bytes: &[u8], masks: &mut Masks) -> Vec<u8> {
             listing.push(b'\n');
         }
         return listing;
+    }
+    if path.starts_with("3d/") {
+        return b"<3D model output>".to_vec();
     }
     let pdf;
     let bytes = if path.ends_with(".pdf") {

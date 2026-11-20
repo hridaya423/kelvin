@@ -352,6 +352,51 @@ fn the_fields_table_sorts_filters_and_edits_a_cell_of_every_symbol_of_a_row() {
 }
 
 #[test]
+fn the_fields_table_applies_saves_and_deletes_bom_presets_and_opens_with_the_view_it_closed_with() {
+    use crate::fields_table::table;
+    let Some(mut s) = schematic() else { return };
+    s.open_fields_table();
+    let names = |s: &mut State| table(s).presets.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&mut s), ["Attributes", "Default Editing", "Grouped By Value", "Grouped By Value and Footprint"], "the built-in presets, sorted as KiCad's map lists them");
+
+    let current = |s: &mut State| table(s).current_preset().map(|at| table(s).presets[at].name.clone());
+    s.fields_table_apply_preset("Attributes");
+    assert!(table(&mut s).grouping(), "every built-in preset groups the symbols");
+    assert_eq!(current(&mut s).as_deref(), Some("Attributes"));
+    s.fields_table_apply_preset("Grouped By Value");
+    assert_eq!(current(&mut s).as_deref(), Some("Grouped By Value"));
+    s.fields_table_group_symbols();
+    assert!(!table(&mut s).grouping());
+    assert_eq!(current(&mut s), None, "a grouping that no preset has leaves a custom view");
+    s.fields_table_group_symbols();
+    let value = fields_column(&mut s, "Value");
+    s.fields_table_sort(value);
+    assert_eq!(current(&mut s), None, "a sort that no preset has leaves a custom view");
+
+    table(&mut s).naming = Some(rune::TextEdit::new("Attributes"));
+    s.fields_table_save_preset();
+    assert!(table(&mut s).preset_error.is_some() && table(&mut s).naming.is_some(), "a built-in preset is not replaced");
+    table(&mut s).naming = Some(rune::TextEdit::new("By value, down"));
+    s.fields_table_save_preset();
+    assert!(table(&mut s).naming.is_none() && table(&mut s).preset_error.is_none());
+    assert_eq!(current(&mut s).as_deref(), Some("By value, down"), "the saved preset is the current view");
+    let saved = s.engine.as_ref().unwrap().query("setup", &json!({ "page": "bom_presets" })).unwrap();
+    assert_eq!(saved["bom_presets"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect::<Vec<_>>(), ["By value, down"], "the project holds the preset");
+
+    s.fields_table_apply_preset("Default Editing");
+    s.fields_table_apply_preset("By value, down");
+    assert!(table(&mut s).grouping() && table(&mut s).sorted_by().is_some_and(|(at, up)| at == value && up), "a user preset restores its sort and grouping");
+    s.fields_table_delete_preset();
+    assert!(!names(&mut s).contains(&"By value, down".to_owned()));
+    s.fields_table_history(false);
+    assert!(names(&mut s).contains(&"By value, down".to_owned()), "Undo brings the deleted preset back");
+
+    s.close_fields_table();
+    s.open_fields_table();
+    assert_eq!(current(&mut s).as_deref(), Some("By value, down"), "the table opens with the view that it closed with");
+}
+
+#[test]
 fn the_fields_table_edits_down_a_column_by_keyboard_and_adds_renames_and_removes_a_field() {
     use crate::fields_table::{Step, table};
     let Some(mut s) = schematic() else { return };
@@ -523,7 +568,7 @@ fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_tha
         assert!(wrote.starts_with("Imported into pic_programmer.kicad_pro"), "{source:?}: {wrote}");
         assert!(s.pending.is_some(), "the project reloads after the import");
         assert_ne!(std::fs::read_to_string(each.join("pic_programmer.kicad_sch")).unwrap(), before, "{source:?} replaces the schematic");
-        std::fs::remove_dir_all(&each).unwrap();
+        let _ = std::fs::remove_dir_all(&each);
     }
     let cover = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/plugins/altium/issue22943/1_cover.SchDoc");
     if cover.is_file() {
@@ -533,7 +578,7 @@ fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_tha
         assert_eq!(log.len(), 14);
         form::apply(&mut s);
         assert!(s.palette.form.is_none(), "Enter closes the report");
-        std::fs::remove_dir_all(&each).unwrap();
+        let _ = std::fs::remove_dir_all(&each);
     }
     let _ = std::fs::remove_dir_all(&directory);
 }
@@ -559,8 +604,15 @@ fn a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_lts
 #[test]
 fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
     let Some(mut s) = schematic() else { return };
+    let mut saved = kelvin_engine::settings::bom_settings::BomPreset::attributes();
+    saved.name = "Attributes only".into();
+    s.engine_call(kelvin_engine::core::Call { command: "bom_presets.set".into(), args: json!({ "bom_presets": [kelvin_engine::settings::params::ParamValue::to_json(&saved)] }) });
     s.generate_bom();
     assert_eq!(s.palette.form.as_ref().expect("Tools > Generate BOM opens its form").name, "sch.bom");
+    choose(&mut s, "bom_preset_name", "Attributes only");
+    assert_eq!(s.palette.form.as_ref().unwrap().values()["bom_preset_name"], "Attributes only", "the project's own preset is a choice");
+    choose(&mut s, "bom_preset_name", "Grouped By Value");
+    choose(&mut s, "bom_format_preset_name", "Semicolons");
     let directory = std::env::temp_dir().join(format!("kelvin-bom-form-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
@@ -572,6 +624,7 @@ fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
     let text = std::fs::read_to_string(&file).unwrap();
     let first = text.lines().next().unwrap_or_default();
     assert!(first.starts_with("\"Reference\",\"Value\"") || first.contains("Reference"), "the header names the fields of the preset: {first}");
+    assert!(first.contains(';') && !first.contains(','), "the Semicolons format separates the fields: {first}");
     assert!(text.lines().count() > 3, "the BOM lists the groups of the design");
     let _ = std::fs::remove_dir_all(&directory);
 }

@@ -13,22 +13,22 @@ State of the row files on 2026-11-20, computed by `cargo xtask parity 2026-11-20
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1486 | 3179 | 58.6 % | 69.5 % | 67.6 % |
-| app | 813 | 1961 | 21.2 % | 37.9 % | 27.8 % |
-| **both** | 2299 | 5140 | 44.3 % | 57.4 % | 53.5 % |
+| engine | 1486 | 3179 | 59.5 % | 70.1 % | 68.6 % |
+| app | 813 | 1961 | 21.7 % | 38.1 % | 28.2 % |
+| **both** | 2299 | 5140 | 45.0 % | 57.9 % | 54.3 % |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 42 | 126 | 35.7 % | 57.1 % | 35.7 % |
-| Actions: PCB editor and footprint editor | 353 | 590 | 23.6 % | 37.2 % | 26.1 % |
-| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 50.7 % | 66.6 % | 54.0 % |
+| Actions: PCB editor and footprint editor | 353 | 590 | 24.7 % | 37.8 % | 26.9 % |
+| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 51.6 % | 67.1 % | 54.4 % |
 | Actions: shared framework | 189 | 218 | 16.5 % | 24.1 % | 15.9 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 75.4 % | 78.4 % | 73.4 % |
-| Design rule checks | 186 | 275 | 73.8 % | 85.1 % | 79.0 % |
-| Electrical rule checks | 79 | 135 | 88.9 % | 94.4 % | 91.1 % |
-| File formats, importers, exporters, plotters, netlists | 96 | 694 | 49.7 % | 65.1 % | 52.1 % |
+| Design rule checks | 186 | 275 | 81.1 % | 88.9 % | 83.3 % |
+| Electrical rule checks | 79 | 135 | 92.6 % | 96.3 % | 94.9 % |
+| File formats, importers, exporters, plotters, netlists | 96 | 694 | 49.7 % | 65.9 % | 52.1 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
-| Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 98.3 % | 99.2 % | 98.3 % |
+| Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 98.9 % | 99.4 % | 98.9 % |
 | Dialogs and panels | 258 | 763 | 15.7 % | 23.9 % | 18.6 % |
 | Other programs and services | 190 | 637 | 25.7 % | 43.7 % | 37.9 % |
 | Core libraries and engines | 137 | 653 | 43.8 % | 67.8 % | 62.8 % |

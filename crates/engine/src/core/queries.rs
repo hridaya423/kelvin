@@ -113,6 +113,7 @@ pub static QUERIES: &[QueryDef] = &[
     sch_fields_table::SYMBOL_FIELDS_TABLE,
     sch_find::SCHEMATIC_FIND,
     drc_rules::DRC_RULES,
+    drc_rules::DRC_RULE_MATCHES,
     super::checks::DRC_MARKERS,
     super::checks::DRC_REPORT,
     super::checks::ERC_MARKERS,

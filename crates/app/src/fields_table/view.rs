@@ -263,7 +263,7 @@ pub fn view(s: &State, t: &FieldsTable, window: [f32; 2]) -> El {
         .role("dialog")
         .label(TITLE)
         .child(title)
-        .child(row().h(room).child(controls(t, c).h(room).w(SIDE_W)).child(body))
+        .child(row().h(room).child(controls(t, c, &mut layer).h(room).w(SIDE_W)).child(body))
         .child(footer(t, c));
     el().key("fields-table-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

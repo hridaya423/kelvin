@@ -193,20 +193,22 @@ fn with_scene<R>(
         adapter.color_overrides.insert(LAYER_3D_BACKGROUND_BOTTOM, Color4d::new(1.0, 1.0, 1.0, 0.0));
     }
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
-    match adapter.init_settings(&footprint_box) {
-        Ok(Some(warning)) => reporter.report(warning, Severity::Warning),
-        Ok(None) => {}
-        Err(error) => {
-            reporter.report(error.message, Severity::Error);
-            return None;
-        }
+    let reload_started = Instant::now();
+    reporter.report("Loading…", Severity::Info);
+    if let Err(error) = adapter.init_settings(&footprint_box, reporter) {
+        reporter.report(error.message, Severity::Error);
+        return None;
     }
+    reporter.report("Load Raytracing: board", Severity::Info);
+    reporter.report("Load Raytracing: layers", Severity::Info);
     let mut camera = TrackBall::new(2.0 * RANGE_SCALE_3D);
     camera.set_projection(if job.perspective { ProjectionType::Perspective } else { ProjectionType::Ortho });
     camera.set_cur_window_size([job.width, job.height]);
     let mut scene = create_scene::reload(&adapter, &mut camera);
     let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
+    reporter.report("Loading 3D models...", Severity::Info);
     scene.models = create_scene::load_3d_models(&adapter, &mut ModelCache::new(project.as_ref(), board_dir));
+    reporter.report(format!("Reload time {:.3} s", reload_started.elapsed().as_secs_f64()), Severity::Info);
     let cm_to_3d = (adapter.biu_to_3d_units * f64::from(mm_to_iu(10.0))) as f32;
     camera.view_command_t1(view_command(job.side));
     let look_at = camera.lookat_pos_t1;
@@ -220,7 +222,11 @@ fn with_scene<R>(
     camera.interpolate(1.0);
     camera.set_t0_and_t1_current_t();
     camera.parameters_changed();
-    Some(draw(&adapter, &scene, &mut camera))
+    reporter.report("Rendering: 100 ", Severity::Info);
+    let render_started = Instant::now();
+    let picture = draw(&adapter, &scene, &mut camera);
+    reporter.report(format!("Rendering time {:.3} s", render_started.elapsed().as_secs_f64()), Severity::Info);
+    Some(picture)
 }
 
 pub struct FrameTimes {
@@ -247,7 +253,7 @@ pub fn frame_times(job: &PcbRender, frames: usize, step: f32) -> Result<FrameTim
             FrameTimes { load, frames, triangles: headless.vertex_count() / 3 }
         })
     });
-    times.ok_or_else(|| reporter.messages.iter().map(|(_, message)| message.as_str()).collect::<Vec<_>>().join(""))
+    times.ok_or_else(|| reporter.messages.iter().filter(|(severity, _)| *severity == Severity::Error).map(|(_, message)| message.as_str()).collect::<Vec<_>>().join(""))
 }
 
 fn crop(rgba: &[u8], window: (u32, u32), size: (u32, u32), offset: (u32, u32)) -> Vec<u8> {

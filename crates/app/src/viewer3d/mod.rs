@@ -17,6 +17,7 @@ use std::time::Instant;
 
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::export::vrml::loaded_board;
+use kelvin_engine::pcb::export::{Reporter, Severity};
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, RANGE_SCALE_3D};
@@ -108,7 +109,9 @@ fn build(board: Board, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, c
     let visible = adapter.visible_layers();
     adapter.set_visible_layers(&visible);
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
-    let warning = adapter.init_settings(&footprint_box).map_err(|error| error.message)?;
+    let mut status = Reporter::default();
+    adapter.init_settings(&footprint_box, &mut status).map_err(|error| error.message)?;
+    let warning = status.messages.into_iter().find(|(severity, _)| *severity == Severity::Warning).map(|(_, message)| message);
     stage.store(1, Ordering::Relaxed);
     let mut scene = create_scene::reload(&adapter, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
     stage.store(2, Ordering::Relaxed);

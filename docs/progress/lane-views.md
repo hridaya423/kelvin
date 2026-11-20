@@ -118,6 +118,35 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-20 03:45, "pcb render progress lines, fourth STEP hang", model `claude-sonnet-5-5`, branch
+  `t3/resume-views-lane` (dev-next merged at 03:30). Check (`--all-targets`, release: engine, CLI, render, app, xtask)
+  passes; tests (release, same crates) 1,800 passed, 0 failed, 2 ignored; `cargo xtask comments` 0 forbidden;
+  `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing.
+  `kelvin pcb render` (default adapter, private copy of `pic_programmer`) prints the 75 lines of `kicad-cli pcb render`:
+  `diff` of the two stdout files with `Reload time` and `Rendering time` masked is empty (`D:/kelvin/views/render-test/kc`
+  and `kv`). Order and conditions follow `InitSettings` and `createLayers` (`Create zones` only with zones shown,
+  `Calculating plated copper` only when plated copper is told apart, `Simplifying N copper layers` only in the OpenGL
+  engine). Kelvin prints LF, `kicad-cli` on Windows CRLF. Fourth STEP hang (`L_Wurth_WE-HCFT-3521.step`): boundary curves
+  of a coil face run three spans past a rational B-spline surface; the face is now left out. Cause and test in
+  `docs/progress/3d-model.md`, "Fourth hang". The adapter finding of item 1 is under "For the orchestrator".
+- 2026-11-20 01:58, "gerbview-ui slice 3 (page limits), STEP loader hangs", model `claude-sonnet-5-5`, branch
+  `t3/resume-views-lane`, head `fac35cd5` (tag `ok/views`; dev-next `472c7dab` merged). Check (`--all-targets`, release:
+  engine, render, app, xtask) passes; tests engine, CLI, xtask, render and app: 1,726 passed, 0 failed, 2 ignored;
+  `cargo xtask comments` 0 forbidden. `git -C D:/kelvin/ref/kicad status --short --ignored` prints nothing.
+  Gerber page limits: Show Page Limits, Border and Title Block and the page size (Full, A4, A3, A2, A, B, C) as footer
+  rows and chips of the layer panel and as commands; Zoom to Page (Kelvin command). The sheet is the default drawing
+  sheet from `build_draw_items`, mirrored about the page width under Flip Gerber View. Decisions, KiCad's rule that the
+  limits show only with the sheet, and the faults are in `docs/progress/gerbview-ui.md`, "Slice 3". Judged snapshots
+  (prefix `v3-ch`, complex_hierarchy set): `default`, `gerber-page-limits`, `-sheet`, `-zoom`, `-both`, `-a4`, `-a3`,
+  `-flip`, `-kicad`, `-palette`, `-needs-sheet` in `D:/kelvin/snaps/gerbview-ui/`. Faults corrected: no sheet visible at fit
+  zoom (Zoom to Page added); Zoom to Page ran while disabled. Faults left: KiCad's own dark-blue sheet on black has low
+  contrast. New tests: 3 in `render/src/gerber/page.rs`.
+  STEP loader: the group-box slice of `sch-scene-2` is in (head `1a1f8c6a`, accepted). The full-library `step-check`
+  found two more hangs, both with a cause in `truck`, both fixed: a face with a `HYPERBOLA` edge of semi axes near zero
+  (`DVI-D_Molex_74320-4004_Horizontal.step`; the face is left out) and a rational B-spline surface whose knot vector is
+  not clamped (`LairdTech_28C0236-0JW-10.step`; the surface is cut to its valid domain, the file loads in 0.03 s with
+  4,183 triangles). Details and the test fixture are in `docs/progress/3d-model.md`, "Third hang". The full-library
+  run after the second fix is still running; its numbers follow in the next report.
 - 2026-11-19 17:54, "VRML export of the board in memory; colour check of the 3D appearance snapshot", model
   `claude-sonnet-5-5`, branch `t3/resume-views-lane`. Query `board.export_vrml` (reads the design in memory),
   File > Export > VRML in the board view. Gate `model3d-compare` `-memory` formats: vrml 10 of 10, vrml-inline 10 of 10,
@@ -187,6 +216,12 @@ Newest first (rule 17 of `docs/briefs/lanes.md`).
   `17ac44e7`.
 
 ## For the orchestrator
+
+2026-11-20 03:40: signature change for lane output (message of 03:02 read; no export format is started here). `BoardAdapter::init_settings(&mut self, footprint_bbox, status: &mut Reporter)` now returns `Result<(), ViewerError>` (it returned `Result<Option<String>, _>`); the outline warning is a `Severity::Warning` message in `status`. `BoardAdapter::create_layers(&mut self, footprint_bbox, status: &mut Reporter)` gains the same parameter. The model loaders are unchanged: `load_step(&Path) -> Result<Scene, StepError>`, `ModelCache`, the VRML loader. A face with a boundary off its surface or a degenerate edge is now left out of a STEP model instead of hanging (`docs/progress/3d-model.md`, "Third hang" and "Fourth hang").
+
+2026-11-20 03:40: `kelvin pcb render` and `Device(OutOfMemory)` (order of 00:15, item 1). Not reproduced. On this machine `wgpu` lists three adapters: Intel UHD 770 (the `LowPower` default), NVIDIA RTX 4070 Ti, Microsoft Basic Render Driver. With the default, `kelvin pcb render` on a private copy of `pic_programmer` now finishes with exit code 0 (reload 1.84 s, rendering 1.67 s); I did not see the failure of 2026-11-19 again. My hypothesis, not measured: the iGPU takes its memory from system RAM, so `request_device` on it can fail with `OutOfMemory` while other lanes hold the commit memory. Change (`crates/render/src/headless.rs`, `482a8192`): `headless_device()` tries the preferred adapter (`WGPU_ADAPTER_NAME`, `WGPU_POWER_PREF`, else `LowPower`) and then the `HighPerformance` adapter, prints one line to stderr per failure, and panics with the last failure when both fail. The fallback has a reason (a different adapter with its own memory) and it is visible; it is not a retry of the same request. No environment variable is needed.
+
+2026-11-20 03:40: disk (rule of 01:13): pruned 0.095 GB of old `.exe`/`.pdb` in `C:/kelvin-build/target-views/release/deps`; the build directory holds 7.0 GB; drive C had 52 GB free at the last read.
 
 2026-11-19 21:50: colour check of the 3D view against `kicad-cli pcb render` (open question of 17:54). The bright green bodies come from the models' own materials and `kicad-cli` draws them the same way (`D:/kelvin/oracle/3d-render-models/pic_programmer/compare-top.png`); the copper differs in brightness only, (255,255,70) in Kelvin against (245,215,35) in `kicad-cli`, because Kelvin follows the OpenGL renderer and `kicad-cli` the ray tracer.
 No change needed; the scene is the gate's state ("Follow plot settings", stackup colours off).

@@ -1,5 +1,6 @@
 pub mod appearance;
 pub mod colors;
+pub mod nets;
 mod objects;
 
 use kelvin_render::pcb::HighContrastMode;
@@ -239,6 +240,7 @@ fn header(s: &State) -> El {
         .gap(2.0)
         .child(tab(s, Tab::Layers, "Layers"))
         .child(tab(s, Tab::Objects, "Objects"))
+        .child(tab(s, Tab::Nets, "Nets"))
         .child(spacer())
         .child(
             icon_button(c, "layers-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
@@ -288,10 +290,15 @@ pub fn view(s: &State, room: f32) -> El {
             let spacers = OBJECT_SETTINGS.iter().filter(|o| o.is_none()).count();
             (object_rows(s), (OBJECT_SETTINGS.len() - spacers) as f32 * space::ROW_H + spacers as f32 * SPACER_H)
         }
+        Tab::Nets => (nets::body(s, room - space::CONTROL), 0.0),
     };
     let room = room - space::CONTROL;
     let tall = rows_h + 4.0 > room;
-    let list = col().key(if s.appearance.tab == Tab::Layers { "layers-list" } else { "objects-list" }).px(4.0).pb(4.0).child(body);
+    let list = col().key(match s.appearance.tab {
+        Tab::Layers => "layers-list",
+        Tab::Objects => "objects-list",
+        Tab::Nets => "nets-tab",
+    }).px(4.0).pb(4.0).child(body);
     let list = if tall { list.max_h(room).scroll(ScrollSpec { stick_bottom: false }) } else { list };
     surface(c)
         .key("layers")
@@ -329,6 +336,8 @@ impl State {
         let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
         let a = &self.appearance;
         pcb.appear(&mut self.canvases[super::BOARD].scene, board, &a.hidden, a.opacities(), a.high_contrast);
+        let codes = self.doc.nets.iter().filter(|net| a.hidden_nets.contains(&net.name) || a.hidden_netclasses.contains(&net.class)).map(|net| net.code).collect();
+        pcb.hide_nets(&mut self.canvases[super::BOARD].scene, codes);
     }
 
     pub fn toggle_high_contrast(&mut self) {

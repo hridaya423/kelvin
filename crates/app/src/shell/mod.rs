@@ -186,6 +186,7 @@ pub struct State {
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
     pub net: Option<i32>,
+    pub net_filter: rune::TextEdit,
     probe_other: bool,
     pub cursor: LiveText,
     pub zoom: LiveText,
@@ -329,6 +330,7 @@ impl State {
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
+            net_filter: TextEdit::new(""),
             probe_other: false,
             cursor: LiveText::new(""),
             zoom: LiveText::new(""),
@@ -1365,6 +1367,19 @@ fn turned_3d(s: &mut State, actions: &[Action]) {
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}),
+    ("nets", |s| {
+        s.set_view(View::Board);
+        s.appearance.tab = layers_panel::appearance::Tab::Nets;
+        let hidden: Vec<String> = s.doc.nets.iter().filter(|net| !net.name.is_empty()).map(|net| net.name.clone()).skip(2).take(3).collect();
+        for name in hidden {
+            s.toggle_net_ratsnest(&name);
+        }
+    }),
+    ("nets-filtered", |s| {
+        s.set_view(View::Board);
+        s.appearance.tab = layers_panel::appearance::Tab::Nets;
+        s.net_filter = TextEdit::new("v");
+    }),
     ("palette", |s| {
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("r1");
@@ -1904,6 +1919,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-tran", crate::simulator::scenes::tran),
     ("simulator-ac", crate::simulator::scenes::ac),
     ("simulator-failed", crate::simulator::scenes::failed),
+    ("simulator-dark", crate::simulator::scenes::dark),
+    ("simulator-focus", crate::simulator::scenes::focus),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),

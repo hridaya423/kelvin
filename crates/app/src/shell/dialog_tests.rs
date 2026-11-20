@@ -988,3 +988,38 @@ fn footprint_properties_shows_the_open_footprint_and_ok_sets_what_the_dialog_hol
     assert_eq!(args(&s)["dnp"], json!(true), "the dialog reads the footprint again");
     assert_eq!(args(&s)["clearance"], json!(200_000));
 }
+
+#[test]
+fn the_nets_tab_lists_the_nets_hides_the_ratsnest_of_one_and_keeps_it_in_the_project_file() {
+    use super::layers_panel::{Appearance, nets, save_local};
+    let Some((directory, mut s)) = project_copy("nets-tab") else { return };
+    let named: Vec<String> = s.doc.nets.iter().filter(|net| !net.name.is_empty()).map(|net| net.name.clone()).collect();
+    assert!(named.len() > 3, "the demo board has nets");
+    assert_eq!(nets::shown(&s).len(), named.len());
+    s.net_filter = rune::TextEdit::new("vcc");
+    let matching = nets::shown(&s);
+    assert!(!matching.is_empty() && matching.len() < named.len());
+    assert!(matching.iter().all(|&at| s.doc.nets[at].name.to_lowercase().contains("vcc")));
+    s.toggle_net_ratsnest(&named[0]);
+    s.toggle_net_ratsnest(&named[1]);
+    s.toggle_net_ratsnest(&named[1]);
+    assert_eq!(s.appearance.hidden_nets.iter().collect::<Vec<_>>(), [&named[0]]);
+    let layers = s.doc.layers.clone();
+    let active = i32::from(s.doc.active_layer.0);
+    save_local(s.engine.as_mut().unwrap(), &s.appearance, &layers, active).expect("the local settings are written");
+    assert_eq!(Appearance::from_engine(s.engine.as_ref().unwrap()).hidden_nets, s.appearance.hidden_nets, "the file keeps the hidden nets");
+    let class = s.doc.nets.iter().find(|net| net.name == named[0]).unwrap().class.clone();
+    s.toggle_netclass_ratsnest(&class);
+    save_local(s.engine.as_mut().unwrap(), &s.appearance, &layers, active).expect("the local settings are written");
+    assert_eq!(Appearance::from_engine(s.engine.as_ref().unwrap()).hidden_netclasses, s.appearance.hidden_netclasses);
+    assert!(s.appearance.hidden_netclasses.contains(&class));
+    s.show_all_nets();
+    assert!(s.appearance.hidden_nets.is_empty() && s.appearance.hidden_netclasses.is_empty());
+    s.hide_other_nets();
+    assert!(s.appearance.hidden_nets.is_empty(), "no net is selected: nothing is hidden");
+    s.travel_to_net(s.doc.nets.iter().find(|net| net.name == named[2]).unwrap().code);
+    s.hide_other_nets();
+    assert_eq!(s.appearance.hidden_nets.len(), named.len() - 1);
+    assert!(!s.appearance.hidden_nets.contains(&named[2]));
+    let _ = std::fs::remove_dir_all(&directory);
+}

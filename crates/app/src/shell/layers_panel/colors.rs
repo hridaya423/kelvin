@@ -109,7 +109,7 @@ pub fn overlay(s: &State) -> Option<El> {
     }
     let row = match s.appearance.tab {
         Tab::Layers => format!("layer{layer}"),
-        Tab::Objects => format!("object{layer}"),
+        Tab::Objects | Tab::Nets => format!("object{layer}"),
     };
     Some(color::view(picker, &s.theme.c).anchored_fit(row, Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
 }

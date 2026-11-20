@@ -8,6 +8,7 @@ use rune::TextEdit;
 use rune_kit::Kit;
 use serde_json::{Value, json};
 
+pub use plot::Look;
 pub use view::view;
 
 use crate::shell::State;
@@ -15,6 +16,15 @@ use crate::theme::kit;
 
 pub const TITLE: &str = "Simulator";
 pub const DEFAULT_TRACES: usize = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Panel {
+    Side,
+    Console,
+    Legend,
+    Dotted,
+    Dark,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bottom {
@@ -58,6 +68,7 @@ pub struct Run {
     pub log: Vec<String>,
     pub netlist: Vec<String>,
     pub points: Vec<(String, String)>,
+    pub csv: Option<String>,
 }
 
 fn magnitude_to_db(magnitude: f64) -> f64 {
@@ -117,6 +128,7 @@ impl Run {
         let lines = |key: &str| reply[key].as_str().unwrap_or_default().lines().map(str::to_owned).collect::<Vec<_>>();
         Run {
             titles: titles(kind, &traces),
+            csv: reply["csv"].as_str().map(str::to_owned),
             command: text("command"),
             analysis: text("analysis"),
             x_axis: text("x_axis"),
@@ -138,6 +150,9 @@ pub struct Simulator {
     pub run: Option<Run>,
     pub error: Option<String>,
     pub bottom: Bottom,
+    pub look: Look,
+    pub side: bool,
+    pub console: bool,
     pub kit: Kit,
 }
 
@@ -151,7 +166,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), run: None, error: None, bottom: Bottom::Console, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), run: None, error: None, bottom: Bottom::Console, look: Look::default(), side: true, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
     }
 
@@ -210,6 +225,17 @@ impl State {
         }
     }
 
+    pub fn simulator_flip(&mut self, panel: Panel) {
+        let simulator = sim(self);
+        match panel {
+            Panel::Side => simulator.side = !simulator.side,
+            Panel::Console => simulator.console = !simulator.console,
+            Panel::Legend => simulator.look.legend = !simulator.look.legend,
+            Panel::Dotted => simulator.look.dotted = !simulator.look.dotted,
+            Panel::Dark => simulator.look.dark = !simulator.look.dark,
+        }
+    }
+
     pub fn simulator_bottom(&mut self, bottom: Bottom) {
         sim(self).bottom = bottom;
     }
@@ -238,6 +264,15 @@ mod tests {
         assert!((gain.y[0] + 20.0).abs() < 1e-9 && gain.y[1].is_nan());
         assert!((phase.y[0] - 180.0).abs() < 1e-9);
         assert_eq!((run.titles.x.as_str(), run.titles.y[0].as_str()), ("Frequency (Hz)", "Gain (dB)"));
+    }
+
+    #[test]
+    fn a_dotted_line_alternates_three_units_drawn_and_four_units_gap() {
+        let pieces = plot::dashed(&[[0.0, 0.0], [20.0, 0.0]]);
+        let starts: Vec<f32> = pieces.iter().map(|piece| piece[0][0]).collect();
+        assert_eq!(starts, vec![0.0, 7.0, 14.0]);
+        assert!((pieces[0].last().unwrap()[0] - 3.0).abs() < 1e-4);
+        assert!((pieces[2].last().unwrap()[0] - 17.0).abs() < 1e-4);
     }
 
     #[test]

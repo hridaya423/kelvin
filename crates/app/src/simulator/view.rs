@@ -1,0 +1,201 @@
+// Port of KiCad 10.0.8 eeschema/sim/simulator_frame_base.cpp: the simulator frame in Kelvin's look.
+
+use std::borrow::Cow;
+
+use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, spacer, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
+
+use super::plot::{plot, trace_color};
+use super::{Bottom, Run, TITLE, sim};
+use crate::shell::State;
+use crate::shell::chrome::caps;
+use crate::theme::{Colors, motion, radius, space, text as ty};
+
+const WIDTH: f32 = 1180.0;
+const HEIGHT: f32 = 720.0;
+const HEADER_H: f32 = 48.0;
+const FOOTER_H: f32 = 56.0;
+const TOOLBAR_H: f32 = 52.0;
+const SIDE_W: f32 = 240.0;
+const BOTTOM_H: f32 = 170.0;
+const ROW_H: f32 = 24.0;
+
+fn bottom_lines(s: &State) -> &[String] {
+    let Some(simulator) = s.simulator.as_ref() else { return &[] };
+    let Some(run) = simulator.run.as_ref() else { return &[] };
+    match simulator.bottom {
+        Bottom::Console => &run.log,
+        Bottom::Netlist => &run.netlist,
+        Bottom::Points => &[],
+    }
+}
+
+fn line_key(s: &State, i: usize) -> Cow<'static, str> {
+    let tab = s.simulator.as_ref().map_or(0, |simulator| simulator.bottom as usize);
+    Cow::Owned(format!("sim-line-{tab}-{i}"))
+}
+
+fn line_row(s: &State, i: usize) -> El {
+    let c = &s.theme.c;
+    let line = bottom_lines(s).get(i).cloned().unwrap_or_default();
+    row().h(ROW_H - 8.0).px(8.0).items_center().child(text(line).font(ty::FIGURE).color(c.ink_muted).truncate())
+}
+
+fn signal_row(c: &Colors, run: &Run, chosen: &[String], signal: &str) -> El {
+    let at = chosen.iter().position(|name| name == signal);
+    let drawn = at.is_some();
+    let swatch = el().w(10.0).h(10.0).radius(5.0).fill(at.map_or(c.rule, |at| trace_color(run.traces.iter().position(|t| t.signal == signal).unwrap_or(at))));
+    let name = signal.to_owned();
+    row().key(format!("sim-signal-{signal}"))
+        .h(ROW_H)
+        .px(8.0)
+        .gap(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .motion(motion::FAST)
+        .role("button")
+        .label(format!("{} {signal}", if drawn { "Remove" } else { "Plot" }))
+        .on_press(move |s: &mut State| s.simulator_toggle(&name))
+        .child(swatch)
+        .child(text(signal.to_owned()).font(if drawn { ty::LABEL_STRONG } else { ty::LABEL }).color(if drawn { c.ink } else { c.ink_muted }).truncate().min_w(0.0).shrink())
+}
+
+fn signals(s: &State, c: &Colors) -> El {
+    let Some(simulator) = s.simulator.as_ref() else { return el() };
+    let head = row().h(32.0).px(16.0).items_center().child(text("Signals").font(ty::LABEL_STRONG).color(c.ink));
+    let body = match simulator.run.as_ref() {
+        Some(run) if !run.signals.is_empty() => col().px(8.0).gap(0.0).children(run.signals.iter().map(|signal| signal_row(c, run, &simulator.chosen, signal))),
+        Some(_) => col().px(16.0).child(text("This analysis offers no signal.").font(ty::LABEL).color(c.ink_muted).wrap()),
+        None => col().px(16.0).child(text("Run the simulation to list its signals.").font(ty::LABEL).color(c.ink_muted).wrap()),
+    };
+    col().w(SIDE_W).shrink().border_sides([0.0, 0.0, 0.0, 0.5], c.rule).child(head).child(col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(body))
+}
+
+fn toolbar(s: &State, c: &Colors) -> El {
+    let Some(simulator) = s.simulator.as_ref() else { return el() };
+    let k = &simulator.kit;
+    let command = TextInput::new(&simulator.command)
+        .width(None)
+        .label("Simulation command")
+        .placeholder("Simulation command, such as .tran 1u 10m; empty runs the schematic's directive")
+        .on_edit(|s: &mut State| &mut sim(s).command)
+        .on_key(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            let enter = ev.key == Key::Enter;
+            if enter {
+                s.simulator_run();
+            }
+            enter
+        })
+        .build(k)
+        .key("sim-command")
+        .grow(1.0)
+        .min_w(0.0)
+        .autofocus();
+    let run = Button::new("Run Simulation").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_run()).build(k).key("sim-run");
+    let analysis = simulator.run.as_ref().map(|run| text(run.analysis.clone()).font(ty::LABEL).color(c.ink_muted));
+    row().h(TOOLBAR_H).px(16.0).gap(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(command).children(analysis).child(run)
+}
+
+fn tabs(s: &State, c: &Colors) -> El {
+    let Some(simulator) = s.simulator.as_ref() else { return el() };
+    let shown: Vec<Bottom> = [Bottom::Console, Bottom::Netlist, Bottom::Points].into_iter().filter(|b| *b != Bottom::Points || simulator.run.as_ref().is_some_and(|run| !run.points.is_empty())).collect();
+    row().h(28.0).px(12.0).gap(4.0).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).children(shown.into_iter().map(|bottom| {
+        let on = simulator.bottom == bottom;
+        el().key(format!("sim-bottom-{}", bottom as usize))
+            .h(22.0)
+            .px(10.0)
+            .items_center()
+            .radius(radius::ROW)
+            .cursor(Cursor::Pointer)
+            .fill(if on { c.accent_wash } else { rune::Color::TRANSPARENT })
+            .on_press(move |s: &mut State| s.simulator_bottom(bottom))
+            .child(text(bottom.label()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
+    }))
+}
+
+fn bottom_body(s: &State, c: &Colors) -> El {
+    let Some(simulator) = s.simulator.as_ref() else { return el() };
+    if simulator.bottom == Bottom::Points {
+        let points = simulator.run.as_ref().map(|run| run.points.as_slice()).unwrap_or(&[]);
+        return col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(col().px(12.0).py(4.0).children(points.iter().map(|(signal, value)| {
+            row().h(ROW_H - 4.0).gap(12.0).items_center().child(text(signal.clone()).font(ty::FIGURE).color(c.ink).w(180.0).shrink()).child(text(value.clone()).font(ty::FIGURE).color(c.ink_muted))
+        })));
+    }
+    let lines = bottom_lines(s);
+    if lines.is_empty() {
+        return col().grow(1.0).center().child(text("Nothing to show yet.").font(ty::LABEL).color(c.ink_muted));
+    }
+    let rows = col().key("sim-lines").growth(GrowthSpec::default()).virtual_rows(lines.len(), ROW_H - 8.0, line_key, line_row);
+    col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
+}
+
+fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
+    let Some(simulator) = s.simulator.as_ref() else { return el() };
+    if let Some(message) = simulator.error.as_ref() {
+        return col().w(w).h(h).center().gap(4.0).px(24.0).child(text("The simulation did not run").font(ty::BODY_STRONG).color(c.ink)).child(text(message.clone()).font(ty::LABEL).color(c.error).wrap());
+    }
+    match simulator.run.as_ref() {
+        Some(run) if !run.traces.is_empty() => plot(c, run, w, h),
+        Some(_) => col().w(w).h(h).center().gap(4.0).child(text("No signal is plotted").font(ty::BODY_STRONG).color(c.ink)).child(text("Click a signal in the list to plot it.").font(ty::LABEL).color(c.ink_muted)),
+        None => col().w(w).h(h).center().gap(4.0).child(text("Run the simulation").font(ty::BODY_STRONG).color(c.ink)).child(text("Press Run Simulation, or Enter in the command field.").font(ty::LABEL).color(c.ink_muted)),
+    }
+}
+
+fn footer(s: &State, c: &Colors) -> El {
+    let Some(simulator) = s.simulator.as_ref() else { return el() };
+    let line = match (&simulator.run, &simulator.error) {
+        (_, Some(_)) => "The run failed.".to_owned(),
+        (Some(run), _) => format!("{} · {} plotted", run.command, run.traces.len()),
+        _ => String::new(),
+    };
+    row().h(FOOTER_H)
+        .px(16.0)
+        .gap(12.0)
+        .items_center()
+        .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
+        .child(text(line).font(ty::LABEL).color(c.ink_muted).truncate().min_w(0.0).shrink())
+        .child(spacer())
+        .child(Button::new("Close").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.close_simulator()).build(&simulator.kit))
+}
+
+pub fn view(s: &State, window: [f32; 2]) -> El {
+    let c = &s.theme.c;
+    let w = WIDTH.min(window[0] - 2.0 * space::EDGE);
+    let h = HEIGHT.min(window[1] - 2.0 * space::EDGE);
+    let room = h - HEADER_H - FOOTER_H - TOOLBAR_H;
+    let plot_w = w - SIDE_W - 2.0 * space::EDGE;
+    let plot_h = room - BOTTOM_H - 28.0 - 2.0 * space::EDGE;
+    let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &["Esc".into()]));
+    let center = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, plot_h)))
+        .child(tabs(s, c))
+        .child(col().h(BOTTOM_H).child(bottom_body(s, c)));
+    let sheet = col()
+        .key("simulator")
+        .w(w)
+        .h(h)
+        .fill(c.raised)
+        .radius(radius::SHEET)
+        .border(0.5, c.edge)
+        .shadow(24.0, 64.0, c.shadow)
+        .clip_rounded(radius::SHEET)
+        .role("dialog")
+        .label(TITLE)
+        .child(title)
+        .child(toolbar(s, c))
+        .child(row().h(room).child(center).child(signals(s, c).h(room)))
+        .child(footer(s, c));
+    el().key("simulator-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(c.scrim)
+        .modal_tx(false, |s: &mut State, tx| {
+            tx.instant();
+            s.close_simulator();
+        })
+        .center()
+        .child(sheet)
+}

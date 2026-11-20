@@ -55,6 +55,7 @@ const FORMATS: &[(&str, Models, &[&str])] = &[
     ("vrml-models", Models::Project, &["--units", "mm"]),
     ("vrml-models-inline", Models::Project, LINKED),
     ("vrml-models-relative", Models::Project, &["--units", "mm", "--models-dir", "shapes3D", "--models-relative"]),
+    ("vrml-library", Models::Library, &["--units", "mm"]),
     ("vrml-nodes", Models::Nodes, &["--units", "mm"]),
     ("vrml-nodes-inline", Models::Nodes, LINKED),
     ("vrml-nodes-filtered", Models::Nodes, &["--units", "mm", "--no-dnp", "--no-unspecified"]),
@@ -564,6 +565,28 @@ fn compare_vrml(expected: &str, actual: &str) -> Vec<String> {
     differences
 }
 
+fn bounds(vertices: &[[f64; 3]]) -> Option<([f64; 3], [f64; 3])> {
+    let first = *vertices.first()?;
+    Some(vertices.iter().fold((first, first), |(low, high), v| (std::array::from_fn(|k| low[k].min(v[k])), std::array::from_fn(|k| high[k].max(v[k])))))
+}
+
+fn compare_vrml_library(expected: &str, actual: &str) -> Vec<String> {
+    let (expected, actual) = (geometry(expected), geometry(actual));
+    let mut differences = Vec::new();
+    for key in expected.keys().chain(actual.keys().filter(|k| !expected.contains_key(*k))) {
+        let (Some(e), Some(a)) = (expected.get(key), actual.get(key)) else {
+            differences.push(format!("material only in {}: {key}", if expected.contains_key(key) { "kicad-cli" } else { "Kelvin" }));
+            continue;
+        };
+        let (Some((e_low, e_high)), Some((a_low, a_high))) = (bounds(&e.vertices), bounds(&a.vertices)) else { continue };
+        let off = (0..3).map(|k| (e_low[k] - a_low[k]).abs().max((e_high[k] - a_high[k]).abs())).fold(0.0, f64::max);
+        if off > 0.05 {
+            differences.push(format!("material {key}: the box of kicad-cli {e_low:?} {e_high:?} and of Kelvin {a_low:?} {a_high:?} differ by {off:.3} mm"));
+        }
+    }
+    differences
+}
+
 fn node_model_differences(work: &Path) -> Vec<String> {
     NODE_MODELS
         .iter()
@@ -686,7 +709,7 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         if same_bytes {
             identical += 1;
         }
-        let mut differences = compare_vrml(&expected, &actual);
+        let mut differences = if models == Models::Library { compare_vrml_library(&expected, &actual) } else { compare_vrml(&expected, &actual) };
         if linked {
             differences.extend(linked_file_differences(&work));
         }

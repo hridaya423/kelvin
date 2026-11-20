@@ -1320,6 +1320,36 @@ mod tests {
     }
 
     #[test]
+    fn move_carries_the_selected_symbol_alone_and_undo_puts_it_back() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let wires = |s: &State| items(s).into_iter().filter_map(|item| match item {
+            SchItem::Line(line) => Some((line.start, line.end)),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let place = |s: &State, id| items(s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.position),
+            _ => None,
+        });
+        let Some(id) = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        }) else { return };
+        let (before, wires_before) = (place(&s, id), wires(&s));
+        s.set_selection([id].into_iter().collect());
+        s.ui.pointer = Some([100.0, 100.0]);
+        s.run(Action::Move);
+        assert!(matches!(&s.tools.active, Some(Active::Move(_))));
+        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::commit(&mut s);
+        assert_ne!(place(&s, id), before);
+        assert_eq!(wires(&s), wires_before, "Move leaves the wires where they were");
+        s.history_apply(false).unwrap();
+        assert_eq!(place(&s, id), before);
+    }
+
+    #[test]
     fn rotate_turns_the_selected_symbol_and_undo_turns_it_back() {
         use kelvin_engine::sch::screen::SchItem;
         let Some(mut s) = schematic() else { return };

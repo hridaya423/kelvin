@@ -11,6 +11,7 @@ mod draw_marks;
 mod draw_table;
 mod pair_card;
 mod via_card;
+mod via_net_card;
 mod size_card;
 mod zone_card;
 mod edit;
@@ -93,6 +94,7 @@ pub struct Tools {
     sizes: Option<size_card::SizeCard>,
     pair_card: bool,
     via_card: Option<&'static str>,
+    via_nets: Option<via_net_card::ViaNets>,
     pub select: select::Select,
     router_mode: route::Mode,
     camera: Option<(usize, [f64; 2], f64)>,
@@ -208,6 +210,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if via_card::on_key(s, ev, tx) {
+        return true;
+    }
+    if via_net_card::on_key(s, ev, tx) {
         return true;
     }
     if s.tools.select.clarify.is_some() {
@@ -382,6 +387,9 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "via" => draw::Kind::Via,
         "point" => draw::Kind::Point,
         "table" => draw::Kind::Table,
+        "barcode" => draw::Kind::Barcode,
+        "characteristics" => draw::Kind::Characteristics,
+        "stackup" => draw::Kind::StackupTable,
         "textbox" => draw::Kind::TextBox,
         "orthogonal" => draw::Kind::DimOrthogonal,
         "center" => draw::Kind::DimCenter,
@@ -425,6 +433,10 @@ pub fn route_has_other_end(s: &State) -> bool {
 
 pub fn route_corner_mode(s: &State) -> Option<String> {
     route::corner_mode(s)
+}
+
+pub fn via_tool(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Draw(d)) if d.kind() == draw::Kind::Via)
 }
 
 pub fn routing_tool(s: &State) -> bool {
@@ -510,11 +522,16 @@ pub fn layer(s: &State) -> Vec<El> {
     }
     out.extend(pair_card::view(s));
     out.extend(via_card::view(s));
+    out.extend(via_net_card::view(s));
     out
 }
 
 pub fn sizes_scene(s: &mut State, kind: &str) {
     size_card::scene(s, kind);
+}
+
+pub fn via_nets_scene(s: &mut State) {
+    via_net_card::scene(s);
 }
 
 pub fn via_scene(s: &mut State) {

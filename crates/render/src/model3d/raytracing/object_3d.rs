@@ -9,12 +9,16 @@ use super::bbox_3d::BoundingBox3d;
 use super::hit_info::HitInfo;
 use super::material::{Material, MaterialDefaults};
 use super::ray::Ray;
+use super::shapes_3d::cylinder::Cylinder;
 use super::shapes_3d::dummy_block::DummyBlock;
 use super::shapes_3d::plane::XyPlane;
+use super::shapes_3d::round_segment::RoundSegment;
 use super::shapes_3d::triangle::Triangle;
 
 #[derive(Debug, Clone)]
 pub enum Shape3d {
+    Cylinder(Cylinder),
+    RoundSegment(RoundSegment),
     DummyBlock(DummyBlock),
     XyPlane(XyPlane),
     Triangle(Triangle),
@@ -42,6 +46,8 @@ impl Object3d {
 
     pub fn diffuse_color(&self, hit_info: &HitInfo) -> Vec3 {
         match &self.shape {
+            Shape3d::Cylinder(cylinder) => cylinder.diffuse_color,
+            Shape3d::RoundSegment(segment) => segment.diffuse_color,
             Shape3d::DummyBlock(block) => block.diffuse_color,
             Shape3d::XyPlane(plane) => plane.diffuse_color,
             Shape3d::Triangle(triangle) => triangle.diffuse_color(hit_info),
@@ -54,6 +60,8 @@ impl Object3d {
 
     pub fn intersect(&self, index: usize, ray: &Ray, hit_info: &mut HitInfo) -> bool {
         match &self.shape {
+            Shape3d::Cylinder(cylinder) => cylinder.intersect(self, index, ray, hit_info),
+            Shape3d::RoundSegment(segment) => segment.intersect(self, index, ray, hit_info),
             Shape3d::DummyBlock(block) => block.intersect(self, index, ray, hit_info),
             Shape3d::XyPlane(plane) => plane.intersect(self, index, ray, hit_info),
             Shape3d::Triangle(triangle) => triangle.intersect(self, index, ray, hit_info),
@@ -62,6 +70,8 @@ impl Object3d {
 
     pub fn intersect_p(&self, ray: &Ray, max_distance: f32) -> bool {
         match &self.shape {
+            Shape3d::Cylinder(cylinder) => cylinder.intersect_p(self, ray, max_distance),
+            Shape3d::RoundSegment(segment) => segment.intersect_p(self, ray, max_distance),
             Shape3d::DummyBlock(block) => block.intersect_p(self, ray, max_distance),
             Shape3d::XyPlane(plane) => plane.intersect_p(ray, max_distance),
             Shape3d::Triangle(triangle) => triangle.intersect_p(ray, max_distance),

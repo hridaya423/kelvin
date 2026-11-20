@@ -171,7 +171,7 @@ impl RaySeg2d {
         !((t1 < 0.0 || t1 > self.length) && (t2 < 0.0 || t2 > self.length))
     }
 
-    fn distance_to_point_squared(&self, point: Sfvec2f) -> f32 {
+    pub fn distance_to_point_squared(&self, point: Sfvec2f) -> f32 {
         let mut p = sub(point, self.start);
         let c1 = dot(p, self.end_minus_start);
         if c1 < f32::EPSILON {

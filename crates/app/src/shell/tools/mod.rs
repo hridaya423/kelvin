@@ -346,6 +346,7 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "polygon" => draw::Kind::Polygon,
         "zone" => draw::Kind::Zone,
         "rule-area" => draw::Kind::RuleArea,
+        "bezier" => draw::Kind::Bezier,
         _ => draw::Kind::Arc,
     };
     draw::scene(s, kind, state);

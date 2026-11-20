@@ -118,6 +118,19 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-20 19:35, "3D viewer: post-machined, backdrilled and capped holes", model `claude-sonnet-5-5`, branch
+  `t3/resume-views-lane`, tag `ok/views` at `206ea2ca` (dev-next `216ff80c` merged, nothing newer). Debug loop: `cargo te`
+  1,655 passed, 3 ignored; `cargo ti` ok (one run failed the timing test `text_eval_parser_vcs`, 2.7 s against 2 s, under load;
+  the rerun passed); `cargo to` ok; `cargo xtask comments` 0 forbidden. Builder (`viewer/post_machining.rs`): counterbore,
+  countersink, backdrill and tertiary drill of vias and pads, capped vias. Scene (`render/model3d/post_machining.rs`): board
+  and copper cut by the polygons, plugs, via and pad barrels, via cover rules, capped hole shells. The typed refusals are gone.
+  Gate: `render3d-compare-models backdrill` (corpus file `qa/data/pcbnew/issue25021/backdrill.kicad_pcb`, as fixture) and
+  `machining` (new fixture, counterbore and countersink on both sides, a pad counterbore, a capped via): 6 of 6 pictures within
+  2 % coverage each, largest colour difference 21. Engine test
+  `backdrilled_vias_give_polygons_cutouts_and_per_layer_holes_over_their_layer_range` (counts checked by hand against the layer
+  ranges). Finding: `kicad-cli pcb render` uses the ray tracer; Kelvin's picture is the OpenGL scene, so the pad counterbore
+  cut and the cap of a capped via appear only in KiCad's picture (ray tracer slice 3). Ledger: 3D builder row in `12-programs.md`.
+
 - 2026-11-20 18:35, "rule-area tokens of directive labels; first fast loop; final STEP numbers", model `claude-sonnet-5-5`,
   branch `t3/resume-views-lane`, tag `ok/views` at `f3e9ef91` (dev-next `216ff80c` merged). Debug loop: `cargo te` 1,654
   passed, 3 ignored; `cargo ti` ok; `cargo to` ok (13 test programs, 0 failed); `cargo xtask comments` 0 forbidden. Rule-area
@@ -272,3 +285,5 @@ of the 12-programs row "3D model cache and loaders"); the palette form for queri
 Altium warnings are known. No open item.
 
 2026-11-20 18:35: first three loops of the debug profile (rule 6), first build included. `cargo te` 291 s (about 145 s of build, 147 s of tests); `cargo ti` 164 s; `cargo to` 120 s after the xtask fix of the merge (44 s to the first failure). Drive C had 49 GB free; the build directory held 3.0 GB after the release folder was deleted.
+
+2026-11-20 19:35: disk. Drive C has 20.3 GB free (floor 20, build floor 21); the build directory holds 6.5 GB after rule 15. Other lanes use the space. I start no build until drive C shows 21 GB free. Next slice when it does: the Dwgs.User colour against the ray tracer, then the rows `gerbview-ui` M and S that need no file dialog.

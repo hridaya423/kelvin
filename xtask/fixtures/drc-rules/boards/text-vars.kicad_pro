@@ -1,0 +1,9 @@
+{
+  "meta": {
+    "filename": "text-vars.kicad_pro",
+    "version": 3
+  },
+  "text_variables": {
+    "PADNAME": "1"
+  }
+}

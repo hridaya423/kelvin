@@ -101,7 +101,7 @@ fn footprint_resolves(board: &Board, footprint: &Footprint, token: &str) -> bool
     footprint_resolve(board, footprint, &mut token.to_string(), 0)
 }
 
-fn convert_cross_references_to_kiids(board: &Board, source: &str) -> String {
+pub(crate) fn convert_cross_references_to_kiids(board: &Board, source: &str) -> String {
     let chars: Vec<char> = source.chars().collect();
     let mut newbuf = String::with_capacity(source.len());
     let mut i = 0;

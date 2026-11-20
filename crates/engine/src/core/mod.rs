@@ -47,6 +47,7 @@ mod pcb_barcode;
 mod pcb_global_edit;
 pub(crate) mod pcb_text;
 mod pcb_track;
+mod pcb_point;
 mod pcb_zone_create;
 mod pcb_zone_derived;
 mod pcb_zone_manager;

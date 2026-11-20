@@ -1494,6 +1494,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
     ("draw-textbox-idle", |s| tools::draw_scene(s, "textbox", "idle")),
     ("draw-textbox", |s| tools::draw_scene(s, "textbox", "started")),
+    ("draw-point", |s| tools::draw_scene(s, "point", "started")),
     ("draw-via", |s| tools::draw_scene(s, "via", "started")),
     ("draw-via-commit", |s| tools::draw_scene(s, "via", "commit")),
     ("draw-dim-aligned", |s| tools::draw_scene(s, "aligned", "started")),

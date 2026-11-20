@@ -9,13 +9,13 @@ use super::form::{Form, check};
 use crate::theme::{Colors, radius, text as ty};
 
 const GRID_W: f32 = 576.0;
-const CELL_MIN_H: f32 = 32.0;
+const CELL_H: f32 = 34.0;
 const CELL_MIN_W: f32 = 48.0;
 
 pub struct TableDraft {
     pub columns: usize,
     pub widths: Vec<i32>,
-    pub heights: Vec<i32>,
+    pub rows: usize,
     pub covered: Vec<bool>,
     pub cells: Vec<TextEdit>,
 }
@@ -59,7 +59,7 @@ impl TableDraft {
             }
         }
         let widths = (0..columns).map(|column| table.col_width(if back { columns - 1 - column } else { column })).collect();
-        TableDraft { columns, widths, heights: (0..rows).map(|row| table.row_height(row)).collect(), covered, cells }
+        TableDraft { columns, widths, rows, covered, cells }
     }
 
     pub fn texts(&self) -> Vec<String> {
@@ -104,10 +104,7 @@ pub fn grid(form: &Form, c: &Colors) -> Option<El> {
     let draft = form.table.as_ref()?;
     let total: f32 = draft.widths.iter().map(|w| *w as f32).sum::<f32>().max(1.0);
     let widths: Vec<f32> = draft.widths.iter().map(|w| (*w as f32 / total * GRID_W).max(CELL_MIN_W)).collect();
-    let rows = draft.heights.iter().enumerate().map(|(r, h)| {
-        let height = (*h as f32 / total * GRID_W).max(CELL_MIN_H);
-        row().children((0..draft.columns).map(|column| cell_box(draft, r * draft.columns + column, widths[column], height, c)))
-    });
+    let rows = (0..draft.rows).map(|r| row().children((0..draft.columns).map(|column| cell_box(draft, r * draft.columns + column, widths[column], CELL_H, c))));
     Some(
         col().key("table-grid")
             .gap(6.0)

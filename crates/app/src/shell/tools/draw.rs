@@ -25,6 +25,8 @@ use super::super::keymap::Action;
 use super::super::model::LayerId;
 use super::super::{State, View};
 use super::draw_dimension;
+use super::draw_marks;
+use super::draw_table;
 use super::grid::{self, Anchor, Snapper};
 use super::measure::{ANGLE, dimension_label, readout, units};
 use super::select::DRAG_SLOP;
@@ -53,6 +55,7 @@ pub enum Kind {
     DimRadial,
     Via,
     Point,
+    Table,
 }
 
 impl Kind {
@@ -76,11 +79,12 @@ impl Kind {
             Kind::DimRadial => Action::DrawRadialDimension,
             Kind::Via => Action::DrawVia,
             Kind::Point => Action::DrawPoint,
+            Kind::Table => Action::DrawTable,
         }
     }
 
     fn fixed_width(self) -> bool {
-        self.dimension() || matches!(self, Kind::Via | Kind::Point | Kind::TextBox)
+        self.dimension() || matches!(self, Kind::Via | Kind::Point | Kind::Table | Kind::TextBox)
     }
 
     fn dimension(self) -> bool {
@@ -108,12 +112,14 @@ impl Kind {
             Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial => draw_dimension::command(self),
             Kind::Via => "board.add_via",
             Kind::Point => "board.add_point",
+            Kind::Table => "board.add_table",
         }
     }
 
     fn first(self) -> &'static str {
         match self {
             Kind::Line | Kind::Rectangle | Kind::TextBox => "click the first point",
+            Kind::Table => "click the first corner",
             Kind::Bezier => "click the start",
             Kind::DimAligned | Kind::DimOrthogonal => "click the first point to measure",
             Kind::DimCenter => "click the centre",
@@ -130,7 +136,7 @@ impl Kind {
 pub struct Draw {
     pub(super) kind: Kind,
     snapper: Snapper,
-    cursor: Option<(V2, Option<Anchor>)>,
+    pub(super) cursor: Option<(V2, Option<Anchor>)>,
     pub(super) points: Vec<V2>,
     pub(super) end: V2,
     pub(super) vertical: bool,
@@ -405,6 +411,7 @@ fn on_shape_end(s: &State, at: V2) -> bool {
 }
 
 fn click(s: &mut State, double: bool) {
+    let grid = s.grid();
     let Some(d) = draw(s) else { return };
     let (kind, end) = (d.kind, d.end);
     let snapped = d.cursor.is_some_and(|(_, anchor)| anchor.is_some());
@@ -442,6 +449,13 @@ fn click(s: &mut State, double: bool) {
                 d.reset();
             } else {
                 d.points = vec![end];
+            }
+        }
+        Kind::Table => {
+            let args = draw_table::args(grid, d);
+            d.reset();
+            if let (Some(args), true) = (args, end != origin) {
+                commit(s, args);
             }
         }
         Kind::Rectangle | Kind::Circle => {
@@ -601,6 +615,7 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::DrawRadialDimension => Kind::DimRadial,
         Action::DrawVia => Kind::Via,
         Action::DrawPoint => Kind::Point,
+        Action::DrawTable => Kind::Table,
         Action::DrawPolygon => Kind::Polygon,
         Action::DrawZone => Kind::Zone,
         Action::DrawRuleArea => Kind::RuleArea,
@@ -663,7 +678,7 @@ pub fn status(s: &State, d: &Draw) -> String {
         (_, 0) => d.kind.first(),
         (Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar, _) => "click the next corner · double-click closes",
         (Kind::Line, _) => "click the next point · Esc ends",
-        (Kind::Rectangle | Kind::TextBox, _) => "click the opposite corner",
+        (Kind::Rectangle | Kind::TextBox | Kind::Table, _) => "click the opposite corner",
         (Kind::Circle, _) => "click a point on the circle",
         (Kind::Arc, 1) => "click the start",
         (Kind::Arc, _) => "click the end · / flips",
@@ -680,7 +695,7 @@ pub fn status(s: &State, d: &Draw) -> String {
         let net = d.net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map_or("no net".to_owned(), |n| n.label());
         return format!("{name} · {net} · {next}");
     }
-    if matches!(d.kind, Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Via | Kind::Point | Kind::TextBox) {
+    if matches!(d.kind, Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Via | Kind::Point | Kind::Table | Kind::TextBox) {
         return format!("{name} · {next}");
     }
     let snap = if d.angle_snap && matches!(d.kind, Kind::Line | Kind::Arc) { " · constrained to H, V, 45" } else { "" };
@@ -710,40 +725,6 @@ fn arc_points(origin: V2, start: V2, end: V2, clockwise: bool) -> Option<Vec<V2>
     Some((0..=steps).map(|k| rotate_point_about(arc_start, origin, EdaAngle(-sweep * f64::from(k) / f64::from(steps)))).collect())
 }
 
-fn point_overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
-    if d.cursor.is_none() {
-        return out;
-    }
-    let c = &s.theme.c;
-    let scale = super::canvas(s).points_per_nm as f32;
-    let centre = screen(s, editor(s).mirror(s, d.end));
-    let arm = (1_000_000.0 / 2.0 * scale).max(5.0);
-    let ink = rune::Color { a: 0.9, ..s.layer_color(s.doc.active_layer) };
-    let halo = rune::Color { a: 0.7, ..c.ground };
-    let mut shape = Shape::new();
-    shape = halo_stroke(shape, vec![[centre[0] - arm, centre[1]], [centre[0] + arm, centre[1]]], false, 1.5, ink, halo);
-    shape = halo_stroke(shape, vec![[centre[0], centre[1] - arm], [centre[0], centre[1] + arm]], false, 1.5, ink, halo);
-    out.push(canvas(shape).key("draw").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
-    out
-}
-
-fn via_overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
-    let (Some(engine), Some(_)) = (s.engine.as_ref(), d.cursor) else { return out };
-    let c = &s.theme.c;
-    let scale = super::canvas(s).points_per_nm as f32;
-    let (diameter, drill) = engine.via_size();
-    let centre = screen(s, editor(s).mirror(s, d.end));
-    let ink = rune::Color { a: 0.9, ..c.accent };
-    let halo = rune::Color { a: 0.7, ..c.ground };
-    let ring = circle(centre, (diameter as f32 / 2.0 * scale).max(3.0));
-    let hole = circle(centre, (drill as f32 / 2.0 * scale).max(1.5));
-    let mut shape = Shape::new().fill(ring.clone(), rune::Color { a: 0.3, ..c.accent });
-    shape = halo_stroke(shape, ring, true, 1.5, ink, halo);
-    shape = halo_stroke(shape, hole, true, 1.0, ink, halo);
-    out.push(canvas(shape).key("draw").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
-    out
-}
-
 pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     let c = &s.theme.c;
     let mut out = Vec::new();
@@ -751,10 +732,10 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
         out.push(grid::marker(s, anchor));
     }
     if d.kind == Kind::Via {
-        return via_overlay(s, d, out);
+        return draw_marks::via(s, d, out);
     }
     if d.kind == Kind::Point {
-        return point_overlay(s, d, out);
+        return draw_marks::point(s, d, out);
     }
     let Some(&origin) = d.points.first() else { return out };
     let scale = super::canvas(s).points_per_nm as f32;
@@ -768,6 +749,9 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     let end = d.end;
     if d.kind.dimension() {
         return draw_dimension::overlay(s, d, out);
+    }
+    if d.kind == Kind::Table {
+        return draw_table::overlay(s, d, out);
     }
     let mut shape = Shape::new();
     if d.kind.outline() {
@@ -802,7 +786,7 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
             shape = shape.line(to_screen(origin), to_screen(end), 1.0, LineCap::Butt, guide);
             strings = vec![dimension_label("r", dx.hypot(dy), units(s), true)];
         }
-        Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Via | Kind::Point | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial => return out,
+        Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Via | Kind::Point | Kind::Table | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial => return out,
         Kind::Bezier => {
             let Some((start, c1, c2, finish)) = bezier_geometry(&d.points, end) else { return out };
             let handle = rune::Color { a: 0.95, ..c.accent };
@@ -881,7 +865,7 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
             d.segments = vec![(at(-12.0, 6.0), at(-2.0, -4.0)), (at(-2.0, -4.0), at(10.0, 8.0))];
             d.end = at(18.0, -2.0);
         }
-        (_, Kind::Rectangle | Kind::TextBox) => {
+        (_, Kind::Rectangle | Kind::TextBox | Kind::Table) => {
             d.points = vec![at(-12.0, -8.0)];
             d.end = at(12.0, 8.0);
         }

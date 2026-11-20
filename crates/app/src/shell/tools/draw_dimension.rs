@@ -81,6 +81,14 @@ fn point(p: V2) -> Value {
 }
 
 pub fn args(d: &Draw) -> Option<Value> {
+    let mut args = base_args(d)?;
+    if d.kind != Kind::DimCenter {
+        args["arrow_direction"] = json!(if d.inward { "inward" } else { "outward" });
+    }
+    Some(args)
+}
+
+fn base_args(d: &Draw) -> Option<Value> {
     let &start = d.points.first()?;
     Some(match (d.kind, d.points.get(1)) {
         (Kind::DimAligned, Some(&end)) => json!({ "start": point(start), "end": point(end), "height": d.height }),

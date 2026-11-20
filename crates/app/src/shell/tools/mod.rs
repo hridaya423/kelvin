@@ -146,7 +146,7 @@ pub fn secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
         select::secondary(s, [e.x, e.y]);
         let at = e.window();
         super::palette::menu::open(s, [at.x, at.y]);
-    } else if routing_tool(s) {
+    } else if routing_tool(s) || drawing_tool(s) {
         let at = e.window();
         super::palette::menu::open(s, [at.x, at.y]);
     }
@@ -367,12 +367,23 @@ pub fn drawing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Draw(_)))
 }
 
+pub fn draw_tool(s: &State) -> Option<&draw::Draw> {
+    match &s.tools.active {
+        Some(Active::Draw(d)) => Some(d),
+        _ => None,
+    }
+}
+
 pub fn routing(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Route(r)) if r.routing())
 }
 
 pub fn routing_now(s: &State) -> bool {
     route::routing_now(s)
+}
+
+pub fn route_has_other_end(s: &State) -> bool {
+    routing_now(s) && s.net.zip(s.pcb.as_ref()).is_some_and(|(net, pcb)| pcb.has_unconnected(net))
 }
 
 pub fn route_corner_mode(s: &State) -> Option<String> {

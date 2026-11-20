@@ -316,6 +316,8 @@ pub enum Action {
     DrawWidthUp,
     DrawWidthDown,
     DrawDeleteLastPoint,
+    DrawCloseOutline,
+    DrawDimensionArrows,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -462,6 +464,8 @@ const ROWS: &[Row] = &[
     Row(Action::DrawWidthUp, "pcbnew.InteractiveDrawing.incWidth", "", "Place", Scope::Board, "bracketright"),
     Row(Action::DrawWidthDown, "pcbnew.InteractiveDrawing.decWidth", "", "Place", Scope::Board, "bracketleft"),
     Row(Action::DrawDeleteLastPoint, "pcbnew.InteractiveDrawing.deleteLastPoint", "", "Place", Scope::Board, "backspace"),
+    Row(Action::DrawCloseOutline, "pcbnew.InteractiveDrawing.closeOutline", "", "Place", Scope::Board, ""),
+    Row(Action::DrawDimensionArrows, "pcbnew.InteractiveDrawing.changeDimensionArrows", "", "Place", Scope::Board, ""),
     Row(Action::RouteModeShove, "pcbnew.InteractiveRouter.ShoveMode", "", "Route", Scope::Board, ""),
     Row(Action::RouteModeWalkaround, "pcbnew.InteractiveRouter.WalkaroundMode", "", "Route", Scope::Board, ""),
     Row(Action::RouteModeHighlight, "pcbnew.InteractiveRouter.HighlightMode", "", "Route", Scope::Board, ""),

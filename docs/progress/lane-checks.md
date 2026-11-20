@@ -14,7 +14,7 @@ Heads: `ok/checks` at `53fe671d` (`dev-next` merged at `fb98d142`; check on engi
 
 (b) drc-misc: `GetPostMachiningKnockout` is ported once (`pcb/post_machining.rs`) and used by `IsBackdrilledOrPostMachined` of pads and vias and by the renderer; fixture `post-machining` equal with `track_on_post_machined_layer` 5/5. Fixture `net-tie-groups` equal with `footprint` 2/2. `cargo xtask drc-rules`: 26 fixtures equal. The solder paste margin rule rows are done on a source reading: no `kicad-cli` job sets `m_DRCEngine`, so no CLI output shows the margin (see `drc-misc.md`, round 17).
 
-(c) Surprise: `drc-compare` after (b) gave 300 equal and 1 error: the `VCU118` board panicked with `attempt to add with overflow` in `diff_pair_coupling.rs`. KiCad sums the coupled lengths in an `int`, which wraps; the port now wraps too. `VCU118` alone: equal; 301 equal, 6 without an oracle, 0 errors in total.
+(c) Surprise: the `cargo xtask` alias in `.cargo/config.toml` is `run -q -p xtask --` without `--release`, so the gates I ran that way (`drc-compare`, `drc-rules`) ran as debug builds with overflow checks (they took 40 minutes instead of 10); the `debug` tree is deleted again and the gates now run as `cargo run --release -q -j 4 -p xtask --`. `drc-compare` after (b) gave 300 equal and 1 error: the `VCU118` board panicked with `attempt to add with overflow` in `diff_pair_coupling.rs`. KiCad sums the coupled lengths in an `int`, which wraps; the port now wraps too. `VCU118` alone: equal; 301 equal, 6 without an oracle, 0 errors in total.
 
 ### 2026-11-20 04:30, jobset DRC order class and the rule editor sentence
 

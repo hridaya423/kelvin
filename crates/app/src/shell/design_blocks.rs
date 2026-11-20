@@ -229,7 +229,7 @@ fn actions(s: &State, panel: &Panel) -> El {
     let pair = |left: El, right: El| row().gap(4.0).child(left).child(right);
     col()
         .key("design-block-actions")
-        .p(8.0)
+        .padding(8.0)
         .gap(4.0)
         .border_sides([0.5, 0.0, 0.0, 0.0], s.theme.c.rule)
         .child(pair(

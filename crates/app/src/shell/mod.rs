@@ -1504,7 +1504,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("selection", select_first_component),
     ("move-exact", |s| dialog_scene(s, Action::MoveExact, &[("x", "2.54"), ("rotate", "90")], &[])),
     ("move-exact-polar", |s| dialog_scene(s, Action::MoveExact, &[("x", "1"), ("y", "2")], &["polar"])),
-    ("position-relative", |s| dialog_scene(s, Action::PositionRelative, &[("x", "2.54"), ("y", "-1")], &[])),
+    ("position-relative", |s| {
+        dialog_scene(s, Action::PositionRelative, &[("x", "2.54"), ("y", "-1"), ("reference_x", "100"), ("reference_y", "80")], &[]);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("reference", "point");
+        }
+        palette::form::check(s);
+    }),
     ("move-exact-error", |s| dialog_scene(s, Action::MoveExact, &[("x", "2.54 +"), ("y", "-1")], &[])),
     ("create-array", |s| dialog_scene(s, Action::CreateArray, &[], &[])),
     ("create-array-circular", |s| dialog_scene(s, Action::CreateArray, &[("centre_x", "100"), ("centre_y", "80")], &["kind", "full_circle"])),

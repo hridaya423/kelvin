@@ -189,3 +189,10 @@ Who and how often. A footprint designer edits pads all day (number, size, shape,
 
 - Generic command form: the fields scroll and the footer stays inside the window (`shell/palette.rs` gives the form its room). Scene `long-command-form` (`board_defaults.set`, 34 parameters); test `a_command_form_with_many_parameters_scrolls_its_fields_and_keeps_the_footer_in_the_window` (fails without the fix). Snapshot `D:/kelvin/snaps/zm4/p-long-command-form.png`.
 - Zone Manager: one ordered list with move buttons, facts per zone, canvas selection, Edit zone properties (see the parity row). Scene `zone-manager` runs on `StickHub` (five copper zones, two +5V zones on B.Cu).
+
+## Slice 19: Position Relative To (2026-11-21)
+
+- Who and how often: a designer places a connector or a part at a measured distance from another part or from the board corner, a few times per board. The dialog is the whole surface.
+- Engine: `board_item.position_relative` (ids, reference grid_origin, item or point, offset). The anchor of the selection follows `POSITION_RELATIVE_TOOL::PositionRelative`. `core::selection_anchor` is public so that the dialog can load the current offset (Reset offset).
+- Dialog: reference choice with a footprint picker (`Picker::Footprints`) or a point, Cartesian or polar offset (same conversion as Move Item), Reset offset.
+- Not done in this slice: Offset Item (the dialog is only the vector step of the interactive Offset tool, which has no entry without that tool); Track and Via Dimensions (the Custom Track/Via Size card of the router, `shell/tools/size_card.rs`, already sets the same custom sizes: the row stays open until lane board confirms it covers `dialog_track_via_size`).

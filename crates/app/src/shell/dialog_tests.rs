@@ -1423,3 +1423,44 @@ fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it
     let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
     assert!(board.zones.iter().any(|zone| zone.priority == 4), "the order is applied");
 }
+
+#[test]
+fn the_position_relative_dialog_counts_the_offset_from_the_reference_and_reset_loads_the_current_offset() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1", "U2"]);
+    s.run(Action::PositionRelative);
+    let sent = args(&s);
+    assert_eq!((sent["reference"].as_str(), sent["ids"].as_array().map(Vec::len)), (Some("grid_origin"), Some(2)));
+    assert!(error(&s, "reference_item").is_none());
+    {
+        let form = s.palette.form.as_mut().unwrap();
+        form.choose("reference", "item");
+        let dialog = form.dialog.unwrap();
+        (dialog.changed)(form, "reference");
+    }
+    form::check(&mut s);
+    assert!(matches!(s.palette.form.as_ref().unwrap().outcome, Outcome::Invalid), "an item reference needs an item");
+    choose(&mut s, "reference", "point");
+    fill(&mut s, "reference_x", "10");
+    fill(&mut s, "reference_y", "20");
+    fill(&mut s, "x", "1");
+    fill(&mut s, "y", "2");
+    let sent = args(&s);
+    assert_eq!((sent["reference_x"].as_i64(), sent["reference_y"].as_i64(), sent["dx"].as_i64(), sent["dy"].as_i64()), (Some(10_000_000), Some(20_000_000), Some(1_000_000), Some(2_000_000)));
+    (crate::dialogs::pcb::POSITION_RELATIVE.buttons[0].press)(&mut s);
+    let anchor = {
+        let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+        let mut footprints: Vec<_> = board.footprints.iter().filter(|f| ["U1", "U2"].contains(&f.reference())).map(|f| f.pos).collect();
+        footprints.sort_by_key(|at| (at.x, at.y));
+        footprints[0]
+    };
+    let reset = args(&s);
+    assert_eq!((reset["dx"].as_i64(), reset["dy"].as_i64()), (Some(i64::from(anchor.x) - 10_000_000), Some(i64::from(anchor.y) - 20_000_000)), "Reset loads the offset of the anchor from the reference");
+    fill(&mut s, "x", "1");
+    fill(&mut s, "y", "2");
+    form::apply(&mut s);
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let moved: Vec<_> = board.footprints.iter().filter(|f| ["U1", "U2"].contains(&f.reference())).map(|f| (f.pos.x, f.pos.y)).collect();
+    assert!(moved.contains(&(11_000_000, 22_000_000)), "the top-left footprint lies at the reference plus the offset: {moved:?}");
+    assert!(s.engine.as_ref().unwrap().can_undo(), "one undo step");
+}

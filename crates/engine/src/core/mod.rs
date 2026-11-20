@@ -73,6 +73,7 @@ pub use pcb_position_relative::selection_anchor;
 mod pcb_zone_manager;
 mod pcb_zone_priorities;
 mod pcb_zone_tools;
+mod pcb_autoroute;
 pub mod pcb_item;
 mod pcb_generators;
 mod pcb_route;

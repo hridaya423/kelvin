@@ -8,7 +8,7 @@ use crate::geom::direction45::CornerMode;
 use crate::pcb::board::Board;
 use crate::pcb::layer::PcbLayerId;
 use crate::project::layer_pairs::{LayerPair, LayerPairSettings};
-use crate::router::pns_kicad_iface::SizeChoice;
+use crate::router::pns_kicad_iface::{DiffPairSize, SizeChoice};
 use crate::router::pns_routing_settings::RoutingSettings;
 use crate::router::pns_via::ViaType;
 use crate::router::router_tool::{LayerEvent, RouterTool};
@@ -343,14 +343,18 @@ pub static ROUTE_STEPS: &[StepDef] = &[
                       `list` with an index into the project's track width and via size lists. A route in progress takes \
                       them at once; the choice stays for the next routes.",
         args: &[
-            ArgDef::new("choice", ArgKind::Text, "The kind of size choice.").required().values(&["custom", "auto", "net_class", "list", "track_width_next", "track_width_prev", "via_size_next", "via_size_prev"]),
+            ArgDef::new("choice", ArgKind::Text, "The kind of size choice.").required().values(&["custom", "auto", "net_class", "list", "track_width_next", "track_width_prev", "via_size_next", "via_size_prev", "diff_pair_custom", "diff_pair_net_class", "diff_pair_list"]),
+            ArgDef::new("diff_pair_width", ArgKind::Integer, "With diff_pair_custom: the track width of each track of the pair in nanometres."),
+            ArgDef::new("diff_pair_gap", ArgKind::Integer, "With diff_pair_custom: the gap between the tracks of the pair in nanometres, more than 0."),
+            ArgDef::new("diff_pair_via_gap", ArgKind::Integer, "With diff_pair_custom: the gap of the pair at a via in nanometres; without it, the gap of the tracks."),
+            ArgDef::new("diff_pair_index", ArgKind::Integer, "With diff_pair_list: the index in the differential pair dimension list; 0 is the net class."),
             ArgDef::new("width", ArgKind::Integer, "With custom: the track width in nanometres."),
             ArgDef::new("via_diameter", ArgKind::Integer, "With custom: the via diameter in nanometres."),
             ArgDef::new("via_drill", ArgKind::Integer, "With custom: the via drill in nanometres."),
             ArgDef::new("track_width_index", ArgKind::Integer, "With list: the index in the track width list; 0 is the net class."),
             ArgDef::new("via_size_index", ArgKind::Integer, "With list: the index in the via size list; 0 is the net class."),
         ],
-        kicad_actions: &["pcbnew.InteractiveRouter.CustomTrackViaSize", "pcbnew.EditorControl.trackViaSizeChanged"],
+        kicad_actions: &["pcbnew.InteractiveRouter.CustomTrackViaSize", "pcbnew.EditorControl.trackViaSizeChanged", "pcbnew.InteractiveRouter.DiffPairDialog"],
         run: set_sizes,
     },
     StepDef {
@@ -458,6 +462,18 @@ fn set_sizes(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<Str
         "via_size_next" => return Ok(Some(tool.step_sizes(true, true))),
         "via_size_prev" => return Ok(Some(tool.step_sizes(true, false))),
         "net_class" => tool.change_sizes(SizeChoice::use_net_class_values),
+        "diff_pair_custom" => {
+            let current = tool.size_choice().custom_diff_pair;
+            let gap = size(args, "diff_pair_gap")?.unwrap_or(current.gap);
+            let width = size(args, "diff_pair_width")?.unwrap_or(current.width);
+            let via_gap = size(args, "diff_pair_via_gap")?.unwrap_or(gap);
+            tool.change_sizes(|choice| choice.use_custom_diff_pair_sizes(DiffPairSize { width, gap, via_gap }));
+        }
+        "diff_pair_net_class" => tool.change_sizes(SizeChoice::use_net_class_diff_pair_values),
+        "diff_pair_list" => {
+            let index = index("diff_pair_index")?.unwrap_or(0);
+            tool.change_sizes(|choice| choice.choose_diff_pair(index));
+        }
         _ => {
             let (track_width, via_size) = (index("track_width_index")?, index("via_size_index")?);
             tool.change_sizes(|choice| {

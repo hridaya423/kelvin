@@ -34,7 +34,7 @@ pub struct Preferences {
     pub kit: Kit,
 }
 
-fn loaded<T: Params + Default>(new: fn() -> JsonSettings<T>) -> JsonSettings<T> {
+pub(crate) fn loaded<T: Params + Default>(new: fn() -> JsonSettings<T>) -> JsonSettings<T> {
     let mut settings = new();
     if !session_only() {
         let _ = settings.load_from_file(user_settings_dir().as_deref());

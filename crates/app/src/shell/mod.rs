@@ -204,6 +204,8 @@ pub struct State {
     pub fields_table: Option<crate::fields_table::FieldsTable>,
     pub board_statistics: Option<crate::board_statistics::BoardStatistics>,
     pub preferences: Option<crate::preferences::Preferences>,
+    pub library_tables: Option<crate::library_tables::LibraryTables>,
+    pub configure_paths: Option<crate::configure_paths::ConfigurePaths>,
     pub statistics_options: crate::board_statistics::Options,
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
@@ -342,6 +344,8 @@ impl State {
             fields_table: None,
             board_statistics: None,
             preferences: None,
+            library_tables: None,
+            configure_paths: None,
             statistics_options: crate::board_statistics::Options::default(),
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
@@ -976,6 +980,9 @@ impl State {
             Action::DiffFootprint => self.diff_selected_footprint(),
             Action::BoardStatistics => self.open_board_statistics(),
             Action::OpenPreferences => self.open_preferences(),
+            Action::ManageSymbolLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Symbol),
+            Action::ManageFootprintLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Footprint),
+            Action::ConfigurePaths => self.open_configure_paths(),
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
@@ -1057,7 +1064,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.board_statistics.is_some() || s.preferences.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1241,6 +1248,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -1786,6 +1795,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
     ("preferences-invalid", crate::preferences::scenes::invalid),
+    ("symbol-libraries", crate::library_tables::scenes::symbols),
+    ("symbol-libraries-project", crate::library_tables::scenes::project),
+    ("symbol-libraries-error", crate::library_tables::scenes::error),
+    ("footprint-libraries", crate::library_tables::scenes::footprints),
+    ("configure-paths", crate::configure_paths::scenes::open),
+    ("configure-paths-error", crate::configure_paths::scenes::error),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),
     ("symbol-fields-table", crate::fields_table::scenes::open),

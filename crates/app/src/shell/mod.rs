@@ -209,7 +209,7 @@ pub struct State {
     pub viewer3d: Box<viewer3d::Viewer3d>,
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
-    pub simulator: Option<crate::simulator::Simulator>,
+    pub simulator: Option<Box<crate::simulator::Simulator>>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
     pub preferences: Option<Box<crate::preferences::Preferences>>,
     pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,

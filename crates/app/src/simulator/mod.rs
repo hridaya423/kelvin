@@ -151,7 +151,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Simulator { command: TextEdit::new(""), chosen: Vec::new(), run: None, error: None, bottom: Bottom::Console, kit: kit(&self.theme.c) });
+        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), run: None, error: None, bottom: Bottom::Console, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
     }
 

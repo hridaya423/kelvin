@@ -109,6 +109,7 @@ pub mod sch_point_editor;
 pub mod sch_properties;
 pub mod sch_repeat;
 pub mod sch_sheet;
+mod sch_page;
 pub mod sch_swap;
 pub mod sch_swap_labels;
 pub mod sch_symbol;
@@ -155,6 +156,8 @@ mod pcb_inspect_tests;
 mod route_tests;
 #[cfg(test)]
 mod sch_clipboard_tests;
+#[cfg(test)]
+mod sch_page_tests;
 #[cfg(test)]
 mod sch_import_tests;
 #[cfg(test)]

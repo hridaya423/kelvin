@@ -144,6 +144,14 @@ impl LibraryManager {
     }
 
     pub fn load_all(&self, kind: LibraryKind) {
+        self.load_all_counting(kind, &AtomicUsize::new(0));
+    }
+
+    pub fn load_count(&self, kind: LibraryKind) -> usize {
+        self.chooser_rows(kind).count()
+    }
+
+    pub fn load_all_counting(&self, kind: LibraryKind, done: &AtomicUsize) {
         let rows: Vec<&LibraryRow> = self.chooser_rows(kind).collect();
         let next = AtomicUsize::new(0);
         std::thread::scope(|scope| {
@@ -154,6 +162,7 @@ impl LibraryManager {
                             LibraryKind::Symbol => self.symbol_library(&row.nickname).map(drop),
                             LibraryKind::Footprint => self.footprint_library(&row.nickname).map(drop),
                         };
+                        done.fetch_add(1, Ordering::Relaxed);
                     }
                 });
             }

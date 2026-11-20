@@ -31,16 +31,16 @@ use super::IoError;
 
 pub const LEGACY_BOARD_FILE_VERSION: i32 = 2;
 
-const LAYER_N_BACK: i32 = 0;
-const LAYER_N_FRONT: i32 = 15;
-const FIRST_NON_COPPER_LAYER: i32 = 16;
-const LAST_NON_COPPER_LAYER: i32 = 28;
-const ALL_CU_LAYERS: u32 = 0x0000_FFFF;
-const DEFAULT_VIA_DRILL: i32 = 300_000;
-const DEFAULT_UVIA_DRILL: i32 = 100_000;
-const ZONE_BORDER_HATCH_DIST: i32 = 500_000;
-const ZONE_BORDER_HATCH_MIN: i32 = 100_000;
-const ZONE_BORDER_HATCH_MAX: i32 = 2_000_000;
+pub(super) const LAYER_N_BACK: i32 = 0;
+pub(super) const LAYER_N_FRONT: i32 = 15;
+pub(super) const FIRST_NON_COPPER_LAYER: i32 = 16;
+pub(super) const LAST_NON_COPPER_LAYER: i32 = 28;
+pub(super) const ALL_CU_LAYERS: u32 = 0x0000_FFFF;
+pub(super) const DEFAULT_VIA_DRILL: i32 = 300_000;
+pub(super) const DEFAULT_UVIA_DRILL: i32 = 100_000;
+pub(super) const ZONE_BORDER_HATCH_DIST: i32 = 500_000;
+pub(super) const ZONE_BORDER_HATCH_MIN: i32 = 100_000;
+pub(super) const ZONE_BORDER_HATCH_MAX: i32 = 2_000_000;
 
 pub fn can_read_board(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("brd"))
@@ -113,7 +113,7 @@ pub fn get_version(reader: &mut LineReader, source: &str) -> Result<i32, IoError
     Ok(version)
 }
 
-fn board_layer_from_legacy_id(legacy: i32) -> PcbLayerId {
+pub(super) fn board_layer_from_legacy_id(legacy: i32) -> PcbLayerId {
     match legacy {
         0 => F_CU,
         31 => B_CU,
@@ -189,7 +189,7 @@ pub fn is_leg_copperlayer_valid(cu_count: i32, legacy_layer_num: i32) -> bool {
     legacy_layer_num == LAYER_N_FRONT || legacy_layer_num < cu_count
 }
 
-fn horiz_justify(text: &[u8]) -> HAlign {
+pub(super) fn horiz_justify(text: &[u8]) -> HAlign {
     match text {
         b"L" => HAlign::Left,
         b"R" => HAlign::Right,
@@ -197,7 +197,7 @@ fn horiz_justify(text: &[u8]) -> HAlign {
     }
 }
 
-fn vert_justify(text: &[u8]) -> VAlign {
+pub(super) fn vert_justify(text: &[u8]) -> VAlign {
     match text {
         b"T" => VAlign::Top,
         b"B" => VAlign::Bottom,
@@ -205,7 +205,7 @@ fn vert_justify(text: &[u8]) -> VAlign {
     }
 }
 
-fn shape_type_from_legacy(shape: i32) -> ShapeType {
+pub(super) fn shape_type_from_legacy(shape: i32) -> ShapeType {
     match shape {
         1 => ShapeType::Rectangle,
         2 => ShapeType::Arc,
@@ -224,12 +224,12 @@ pub struct LegacyBoard {
     pub version: i32,
     pub disk_to_biu: f64,
     pub net_codes: Vec<i32>,
-    via_drill: i32,
-    uvia_drill: i32,
-    zone_clearance: i32,
-    net_classes: HashSet<String>,
-    warnings: Vec<String>,
-    show_legacy_segment_zone_warning: bool,
+    pub(super) via_drill: i32,
+    pub(super) uvia_drill: i32,
+    pub(super) zone_clearance: i32,
+    pub(super) net_classes: HashSet<String>,
+    pub(super) warnings: Vec<String>,
+    pub(super) show_legacy_segment_zone_warning: bool,
 }
 
 impl LegacyBoard {
@@ -255,7 +255,7 @@ impl LegacyBoard {
         self.reader.read_line()
     }
 
-    fn float_error(&self, kind: &str, pos: usize) -> IoError {
+    pub(super) fn float_error(&self, kind: &str, pos: usize) -> IoError {
         IoError(format!(
             "{kind} floating point number in file: '{}'\nline: {}, offset: {}",
             self.source,
@@ -290,7 +290,7 @@ impl LegacyBoard {
         if code >= 0 && (code as usize) < self.board.nets.len() { code } else { -1 }
     }
 
-    fn load_all_sections(&mut self) -> Result<(), IoError> {
+    pub(super) fn load_all_sections(&mut self) -> Result<(), IoError> {
         while let Some(line) = self.read_line() {
             if line.testline("$MODULE") {
                 let name = replace_illegal_file_name_chars(str_purge(line.c_str(7)));
@@ -328,7 +328,7 @@ impl LegacyBoard {
     }
 
 
-    fn load_general(&mut self) -> Result<(), IoError> {
+    pub(super) fn load_general(&mut self) -> Result<(), IoError> {
         let mut saw_layer_count = false;
         while let Some(mut line) = self.read_line() {
             if line.testline("Units") {
@@ -382,7 +382,7 @@ impl LegacyBoard {
         Err(IoError("Missing '$EndGENERAL'".into()))
     }
 
-    fn load_sheet(&mut self) -> Result<(), IoError> {
+    pub(super) fn load_sheet(&mut self) -> Result<(), IoError> {
         let mut tb = TitleBlock::default();
         while let Some(mut line) = self.read_line() {
             let text = |line: &CLine| from_utf8(&line.read_delimited_text_limited(0, 260).0);
@@ -424,7 +424,7 @@ impl LegacyBoard {
         Err(IoError("Missing '$EndSHEETDESCR'".into()))
     }
 
-    fn load_setup(&mut self) -> Result<(), IoError> {
+    pub(super) fn load_setup(&mut self) -> Result<(), IoError> {
         let mut zone_clearance = self.zone_clearance;
         while let Some(mut line) = self.read_line() {
             if line.testline("PcbPlotParams") {
@@ -513,7 +513,7 @@ impl LegacyBoard {
         Err(IoError("Missing '$EndSETUP'".into()))
     }
 
-    fn set_layer_name(&mut self, layer: PcbLayerId, name: &str) {
+    pub(super) fn set_layer_name(&mut self, layer: PcbLayerId, name: &str) {
         if name.is_empty() {
             self.board.layers[layer.0 as usize].user_name.clear();
         } else if !name.contains('"') && self.board.is_layer_enabled(layer) {
@@ -521,7 +521,7 @@ impl LegacyBoard {
         }
     }
 
-    fn load_pcb_line(&mut self) -> Result<(), IoError> {
+    pub(super) fn load_pcb_line(&mut self) -> Result<(), IoError> {
         let mut dseg = Shape::new(ShapeType::Segment);
         while let Some(mut line) = self.read_line() {
             if line.testline("Po") {
@@ -578,7 +578,7 @@ impl LegacyBoard {
         Err(IoError("Missing '$EndDRAWSEGMENT'".into()))
     }
 
-    fn load_netinfo_item(&mut self) -> Result<(), IoError> {
+    pub(super) fn load_netinfo_item(&mut self) -> Result<(), IoError> {
         let mut net: Option<(String, i32)> = None;
         let mut net_code = 0;
         while let Some(line) = self.read_line() {
@@ -612,7 +612,7 @@ impl LegacyBoard {
         Err(IoError("Missing '$EndEQUIPOT'".into()))
     }
 
-    fn load_pcb_text(&mut self) -> Result<(), IoError> {
+    pub(super) fn load_pcb_text(&mut self) -> Result<(), IoError> {
         let mut text = Text::new_on_board();
         let mut result = Err(IoError("Missing '$EndTEXTPCB'".into()));
         while let Some(mut line) = self.read_line() {
@@ -665,7 +665,7 @@ impl LegacyBoard {
         result
     }
 
-    fn load_track_list(&mut self, keep: bool) -> Result<(), IoError> {
+    pub(super) fn load_track_list(&mut self, keep: bool) -> Result<(), IoError> {
         while let Some(mut line) = self.read_line() {
             if line.at(0) == b'$' {
                 return Ok(());
@@ -739,13 +739,13 @@ impl LegacyBoard {
         Err(IoError("Missing '$EndTRACK'".into()))
     }
 
-    fn set_via_layer_pair(&self, via: &mut Via, top: PcbLayerId, bottom: PcbLayerId) {
+    pub(super) fn set_via_layer_pair(&self, via: &mut Via, top: PcbLayerId, bottom: PcbLayerId) {
         via.padstack.drill.start = top;
         via.padstack.drill.end = bottom;
         via.sanitize_layers(self.board.copper_layer_count);
     }
 
-    fn load_netclass(&mut self) -> Result<(), IoError> {
+    pub(super) fn load_netclass(&mut self) -> Result<(), IoError> {
         let mut name = String::new();
         while let Some(line) = self.read_line() {
             if line.testline("AddNet") || line.testline("Desc") {
@@ -763,279 +763,6 @@ impl LegacyBoard {
             }
         }
         Err(IoError("Missing '$EndNCLASS'".into()))
-    }
-
-    fn load_zone_container(&mut self) -> Result<(), IoError> {
-        let mut zone = Zone::new();
-        zone.clearance = self.zone_clearance;
-        let mut outline_hatch = HatchStyle::NoHatch;
-        let mut end_contour = false;
-        let mut outline: Vec<LineChain> = Vec::new();
-        let mut fill: Option<ShapePolySet> = None;
-        while let Some(mut line) = self.read_line() {
-            if line.testline("ZCorner") {
-                let (x, end) = self.biu_parse(&line, 7)?;
-                let (y, end) = self.biu_parse(&line, end)?;
-                if outline.is_empty() {
-                    outline.push(LineChain { closed: true, ..LineChain::default() });
-                }
-                if end_contour {
-                    outline.push(LineChain { closed: true, ..LineChain::default() });
-                }
-                outline.last_mut().expect("an outline exists").append(V2 { x, y });
-                end_contour = line.int_parse(end).0 != 0;
-            } else if line.testline("ZInfo") {
-                let mut save = 0;
-                let uuid = line.strtok(Some(5), &mut save);
-                let uuid = uuid.and_then(|at| Kiid::parse(&from_utf8(line.c_str(at)))).unwrap_or_else(Kiid::random);
-                let (net_code, end) = line.int_parse(save);
-                let (_, consumed) = line.read_delimited_text_limited(end, 1024);
-                if consumed > 1024 {
-                    return Err(IoError("ZInfo netname too long".into()));
-                }
-                zone.uuid = uuid;
-                zone.net = self.connected_net(self.get_net_code(net_code), zone.is_on_copper_layer());
-            } else if line.testline("ZLayer") {
-                let layer = leg_layer2new(self.cu_count, line.int_parse(6).0);
-                zone.set_layer_set(Lset::of(&[layer]));
-            } else if line.testline("ZAux") {
-                let (_, end) = line.int_parse(4);
-                let mut save = end;
-                let bad = || IoError("Bad ZAux for CZONE_CONTAINER ''".into());
-                let hopt = line.strtok(Some(end), &mut save).ok_or_else(bad)?;
-                outline_hatch = match line.at(hopt) {
-                    b'N' => HatchStyle::NoHatch,
-                    b'E' => HatchStyle::DiagonalEdge,
-                    b'F' => HatchStyle::DiagonalFull,
-                    _ => return Err(bad()),
-                };
-            } else if line.testline("ZSmoothing") {
-                let (smoothing, end) = line.int_parse(10);
-                let (radius, _) = self.biu_parse(&line, end)?;
-                zone.corner_smoothing = match smoothing {
-                    0 => CornerSmoothing::None,
-                    1 => CornerSmoothing::Chamfer,
-                    2 => CornerSmoothing::Fillet,
-                    _ => return Err(IoError("Bad ZSmoothing for CZONE_CONTAINER ''".into())),
-                };
-                zone.corner_radius = radius;
-            } else if line.testline("ZKeepout") {
-                zone.is_rule_area = true;
-                zone.do_not_allow_pads = false;
-                zone.do_not_allow_footprints = false;
-                let mut save = 0;
-                let mut token = line.strtok(Some(8), &mut save);
-                while let Some(at) = token {
-                    let key = line.c_str(at).to_vec();
-                    if matches!(key.as_slice(), b"tracks" | b"vias" | b"copperpour") {
-                        let value = line.strtok(None, &mut save);
-                        let not_allowed = value.is_some_and(|v| line.at(v) == b'N');
-                        match key.as_slice() {
-                            b"tracks" => zone.do_not_allow_tracks = not_allowed,
-                            b"vias" => zone.do_not_allow_vias = not_allowed,
-                            _ => zone.do_not_allow_zone_fills = not_allowed,
-                        }
-                    }
-                    token = line.strtok(None, &mut save);
-                }
-            } else if line.testline("ZOptions") {
-                let (fill_mode, end) = line.int_parse(8);
-                let (_, end) = line.int_parse(end);
-                if fill_mode != 0 && self.show_legacy_segment_zone_warning {
-                    self.warnings.push(
-                        "The legacy segment zone fill mode is no longer supported.\nZone fills will be converted on a best-effort basis.".into(),
-                    );
-                    self.show_legacy_segment_zone_warning = false;
-                }
-                let fill_state = line.at(end + 1);
-                let (gap, end) = self.biu_parse(&line, end + 2)?;
-                let (spoke, _) = self.biu_parse(&line, end)?;
-                zone.fill_mode = ZoneFillMode::Polygons;
-                zone.is_filled = fill_state == b'S';
-                zone.thermal_gap = gap;
-                zone.thermal_spoke_width = spoke;
-            } else if line.testline("ZClearance") {
-                let (clearance, end) = self.biu_parse(&line, 10)?;
-                let mut save = end;
-                let option = line.strtok(Some(end), &mut save).map_or(0, |at| line.at(at));
-                zone.pad_connection = match option {
-                    b'I' => ZoneConnection::Full,
-                    b'T' => ZoneConnection::Thermal,
-                    b'H' => ZoneConnection::ThtThermal,
-                    b'X' => ZoneConnection::None,
-                    _ => return Err(IoError("Bad ZClearance padoption for CZONE_CONTAINER ''".into())),
-                };
-                zone.clearance = clearance;
-            } else if line.testline("ZMinThickness") {
-                zone.min_thickness = self.biu_parse(&line, 13)?.0;
-            } else if line.testline("ZPriority") {
-                zone.priority = line.int_parse(9).0 as u32;
-            } else if line.testline("$POLYSCORNERS") {
-                let mut polys = ShapePolySet::new();
-                let mut make_new_outline = true;
-                while let Some(line) = self.read_line() {
-                    if line.testline("$endPOLYSCORNERS") {
-                        break;
-                    }
-                    let (x, end) = self.biu_parse(&line, 0)?;
-                    let (y, end) = self.biu_parse(&line, end)?;
-                    if make_new_outline {
-                        polys.new_outline();
-                    }
-                    polys.append(V2 { x, y }, -1, -1);
-                    make_new_outline = line.int_parse(end).0 != 0;
-                }
-                fill = Some(polys);
-            } else if line.testline("$FILLSEGMENTS") {
-                while let Some(line) = self.read_line() {
-                    if line.testline("$endFILLSEGMENTS") {
-                        break;
-                    }
-                    let (_, end) = self.biu_parse(&line, 0)?;
-                    let (_, end) = self.biu_parse(&line, end)?;
-                    let (_, end) = self.biu_parse(&line, end)?;
-                    self.biu_parse(&line, end)?;
-                }
-            } else if line.testline("$endCZONE_OUTLINE") {
-                if zone.is_rule_area {
-                    zone.net = self.connected_net(0, zone.is_on_copper_layer());
-                }
-                let layer = zone.first_layer();
-                if let Some(mut polys) = fill {
-                    if zone.min_thickness > 0 {
-                        polys.inflate_with_linked_holes(zone.min_thickness / 2, CornerStrategy::RoundAllCorners, ARC_HIGH_DEF / 2);
-                    }
-                    let outlines = (0..polys.outline_count())
-                        .map(|i| {
-                            let mut chain = LineChain { closed: true, ..LineChain::default() };
-                            for point in polys.coutline(i).cpoints() {
-                                chain.append(*point);
-                            }
-                            chain
-                        })
-                        .collect();
-                    zone.fills.insert(layer, ZoneFill { outlines, ..ZoneFill::default() });
-                }
-                zone.outline = outline;
-                if zone.total_vertices() > 2 {
-                    if !zone.is_on_copper_layer() {
-                        zone.fill_mode = ZoneFillMode::Polygons;
-                        zone.net = self.connected_net(0, false);
-                    }
-                    zone.hatch_style = outline_hatch;
-                    zone.hatch_pitch = ZONE_BORDER_HATCH_DIST.clamp(ZONE_BORDER_HATCH_MIN, ZONE_BORDER_HATCH_MAX);
-                    self.board.zones.push(zone);
-                }
-                return Ok(());
-            }
-        }
-        Err(IoError("Missing '$endCZONE_OUTLINE'".into()))
-    }
-
-    fn load_dimension(&mut self) -> Result<(), IoError> {
-        let mut dim = Dimension::new(DimensionKind::Aligned { height: 0, extension_height: 0 });
-        let mut cross_bar_o = V2::default();
-        let mut cross_bar_f = V2::default();
-        while let Some(mut line) = self.read_line() {
-            if line.testline("$endCOTATION") {
-                let (crossbar_start, crossbar_end) = (cross_bar_f, cross_bar_o);
-                let height = (crossbar_start.x as f64 - dim.start.x as f64, crossbar_start.y as f64 - dim.start.y as f64);
-                let cross_bar =
-                    (crossbar_end.x as f64 - crossbar_start.x as f64, crossbar_end.y as f64 - crossbar_start.y as f64);
-                let norm = height.0.hypot(height.1);
-                let value = if height.0 * cross_bar.1 - height.1 * cross_bar.0 > 0.0 { -norm } else { norm };
-                if let DimensionKind::Aligned { extension_height, .. } = dim.kind {
-                    dim.kind = DimensionKind::Aligned { height: value as i32, extension_height };
-                }
-                dim.update();
-                self.board.drawings.push(Drawing::Dimension(dim));
-                return Ok(());
-            } else if line.testline("Va") {
-                self.biu_parse(&line, 2)?;
-            } else if line.testline("Ge") {
-                let (_, end) = line.int_parse(2);
-                let (layer_num, end) = line.int_parse(end);
-                let mut save = end;
-                let uuid = line.strtok(Some(end), &mut save);
-                dim.text.layer = leg_layer2new(self.cu_count, layer_num);
-                dim.text.uuid = uuid.and_then(|at| Kiid::parse(&from_utf8(line.c_str(at)))).unwrap_or_else(Kiid::random);
-            } else if line.testline("Te") {
-                let text = from_utf8(&line.read_delimited_text_limited(2, 2048).0);
-                dim.override_text = Some(text);
-                dim.units_format = 0;
-                dim.auto_units = true;
-            } else if line.testline("Po") {
-                let (pos_x, end) = self.biu_parse(&line, 2)?;
-                let (pos_y, end) = self.biu_parse(&line, end)?;
-                let (width, end) = self.biu_parse(&line, end)?;
-                let (height, end) = self.biu_parse(&line, end)?;
-                let (thickness, end) = self.biu_parse(&line, end)?;
-                let (orient, end) = self.deg_parse(&line, end)?;
-                let mut save = end;
-                let mirror = line.strtok(Some(end), &mut save);
-                dim.text.base.pos = V2 { x: pos_x, y: pos_y };
-                dim.text.base.set_text_size(V2 { x: width, y: height });
-                dim.text.base.mirrored = mirror.is_some_and(|at| line.at(at) == b'0');
-                dim.text.base.stroke_width = thickness;
-                dim.text.base.set_text_angle(orient);
-            } else if line.testline("Sb") {
-                let (_, end) = self.biu_parse(&line, 2)?;
-                let (ox, end) = self.biu_parse(&line, end)?;
-                let (oy, end) = self.biu_parse(&line, end)?;
-                let (fx, end) = self.biu_parse(&line, end)?;
-                let (fy, end) = self.biu_parse(&line, end)?;
-                let (width, _) = self.biu_parse(&line, end)?;
-                dim.line_thickness = width;
-                cross_bar_o = V2 { x: ox, y: oy };
-                cross_bar_f = V2 { x: fx, y: fy };
-            } else if line.testline("Sd") || line.testline("Sg") {
-                let (_, end) = line.int_parse(2);
-                let (x, end) = self.biu_parse(&line, end)?;
-                let (y, end) = self.biu_parse(&line, end)?;
-                let (_, end) = self.biu_parse(&line, end)?;
-                self.biu_parse(&line, end)?;
-                if line.testline("Sd") {
-                    dim.start = V2 { x, y };
-                } else {
-                    dim.end = V2 { x, y };
-                }
-            } else if ["S1", "S2", "S3", "S4"].iter().any(|key| line.testline(key)) {
-                let (_, end) = line.int_parse(2);
-                let (_, end) = self.biu_parse(&line, end)?;
-                let (_, end) = self.biu_parse(&line, end)?;
-                let (_, end) = self.biu_parse(&line, end)?;
-                self.biu_parse(&line, end)?;
-            }
-        }
-        Err(IoError("Missing '$endCOTATION'".into()))
-    }
-
-    fn load_pcb_target(&mut self) -> Result<(), IoError> {
-        while let Some(mut line) = self.read_line() {
-            if line.testline("$EndPCB_TARGET") || line.testline("$EndMIREPCB") {
-                return Ok(());
-            } else if line.testline("Po") {
-                let (shape, end) = line.int_parse(2);
-                let (layer_num, end) = line.int_parse(end);
-                let (pos_x, end) = self.biu_parse(&line, end)?;
-                let (pos_y, end) = self.biu_parse(&line, end)?;
-                let (size, end) = self.biu_parse(&line, end)?;
-                let (width, end) = self.biu_parse(&line, end)?;
-                let mut save = end;
-                let uuid = line.strtok(Some(end), &mut save);
-                let layer_num = layer_num.clamp(FIRST_NON_COPPER_LAYER, LAST_NON_COPPER_LAYER);
-                self.board.drawings.push(Drawing::Target(Target {
-                    is_x: shape != 0,
-                    pos: V2 { x: pos_x, y: pos_y },
-                    size,
-                    width,
-                    layer: leg_layer2new(self.cu_count, layer_num),
-                    locked: false,
-                    uuid: uuid.and_then(|at| Kiid::parse(&from_utf8(line.c_str(at)))).unwrap_or_else(Kiid::random),
-                }));
-            }
-        }
-        Err(IoError("Missing '$EndDIMENSION'".into()))
     }
 }
 

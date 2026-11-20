@@ -38,7 +38,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn action(self) -> Action {
+    pub fn action(self) -> Action {
         match self {
             Kind::Line => Action::DrawLine,
             Kind::Rectangle => Action::DrawRectangle,
@@ -90,6 +90,10 @@ pub struct Draw {
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
         Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, segments: Vec::new(), clockwise: false, locked: false, width: None }
+    }
+
+    pub fn kind(&self) -> Kind {
+        self.kind
     }
 
     pub fn started(&self) -> bool {

@@ -33,6 +33,7 @@ mod pcb;
 mod probe;
 mod props;
 mod chooser;
+mod board_strip;
 mod sheet_strip;
 mod sheets;
 mod stage;
@@ -1195,6 +1196,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     root.children(s.ui.panels.then(|| symbol_editor::tool_strip(s)).flatten())
         .children(s.ui.panels.then(|| sheet_strip::row_of(s)).flatten())
+        .children(s.ui.panels.then(|| board_strip::row_of(s)).flatten())
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))

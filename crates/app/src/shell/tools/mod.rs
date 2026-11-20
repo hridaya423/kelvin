@@ -307,6 +307,15 @@ pub fn routing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Route(_)))
 }
 
+pub fn board_tool(s: &State) -> Option<Action> {
+    match &s.tools.active {
+        Some(Active::Draw(d)) => Some(d.kind().action()),
+        Some(Active::Measure(_)) => Some(Action::Measure),
+        Some(Active::Route(r)) if !r.dragging() => Some(Action::RouteSingleTrack),
+        _ => None,
+    }
+}
+
 pub fn breakable_track(s: &State) -> bool {
     route::breakable(s)
 }

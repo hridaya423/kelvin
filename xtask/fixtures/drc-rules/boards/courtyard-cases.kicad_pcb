@@ -1,0 +1,1267 @@
+(kicad_pcb
+	(version 20260206)
+	(generator "kelvin_fixture")
+	(generator_version "10.0")
+	(general
+		(thickness 1.6)
+		(legacy_teardrops no)
+	)
+	(paper "A4")
+	(layers
+		(0 "F.Cu" signal)
+		(2 "B.Cu" signal)
+		(9 "F.Adhes" user "F.Adhesive")
+		(11 "B.Adhes" user "B.Adhesive")
+		(13 "F.Paste" user)
+		(15 "B.Paste" user)
+		(5 "F.SilkS" user "F.Silkscreen")
+		(7 "B.SilkS" user "B.Silkscreen")
+		(1 "F.Mask" user)
+		(3 "B.Mask" user)
+		(17 "Dwgs.User" user "User.Drawings")
+		(19 "Cmts.User" user "User.Comments")
+		(21 "Eco1.User" user "User.Eco1")
+		(23 "Eco2.User" user "User.Eco2")
+		(25 "Edge.Cuts" user)
+		(27 "Margin" user)
+		(31 "F.CrtYd" user "F.Courtyard")
+		(29 "B.CrtYd" user "B.Courtyard")
+		(35 "F.Fab" user)
+		(33 "B.Fab" user)
+	)
+	(setup
+		(pad_to_mask_clearance 0)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000073")
+		(at 20 30)
+		(property "Reference" "U1_0"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000074")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000075")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000076")
+		(at 50 30)
+		(property "Reference" "U1_1"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000077")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000078")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start 0 0)
+			(end 0 10)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000001")
+		)
+		(fp_line
+			(start 0 10)
+			(end 10 10)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000002")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000079")
+		(at 80 30)
+		(property "Reference" "U1_2"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000080")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000081")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start 0 0)
+			(end 0 10)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000003")
+		)
+		(fp_line
+			(start 10 0)
+			(end 10 10)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000004")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000082")
+		(at 110 30)
+		(property "Reference" "U1_3"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000083")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000084")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start 0 0)
+			(end 0 10)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000005")
+		)
+		(fp_line
+			(start 0 10)
+			(end 10 10)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000006")
+		)
+		(fp_line
+			(start 10 10)
+			(end 0 0)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000007")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000085")
+		(at 110 30)
+		(property "Reference" "U2_3"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000086")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000087")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start 0 0)
+			(end 0 10)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000008")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000088")
+		(at 140 30)
+		(property "Reference" "U1_4"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000089")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000090")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start -0.5 -0.5)
+			(end 0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000009")
+		)
+		(fp_line
+			(start 0.5 -0.5)
+			(end 0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000010")
+		)
+		(fp_line
+			(start 0.5 0.5)
+			(end -0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000011")
+		)
+		(fp_line
+			(start -0.5 0.5)
+			(end -0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000012")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000091")
+		(at 170 30)
+		(property "Reference" "U1_5"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000092")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000093")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start -0.5 -0.5)
+			(end 0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000013")
+		)
+		(fp_line
+			(start 0.5 -0.5)
+			(end 0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000014")
+		)
+		(fp_line
+			(start 0.5 0.5)
+			(end -0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000015")
+		)
+		(fp_line
+			(start -0.5 0.5)
+			(end -0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000016")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000094")
+		(at 173 31)
+		(property "Reference" "U2_5"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000095")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000096")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start -0.5 -0.5)
+			(end 0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000017")
+		)
+		(fp_line
+			(start 0.5 -0.5)
+			(end 0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000018")
+		)
+		(fp_line
+			(start 0.5 0.5)
+			(end -0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000019")
+		)
+		(fp_line
+			(start -0.5 0.5)
+			(end -0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000020")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000097")
+		(at 20 60)
+		(property "Reference" "U1_6"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000098")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000099")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start -0.5 -0.5)
+			(end 0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000021")
+		)
+		(fp_line
+			(start 0.5 -0.5)
+			(end 0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000022")
+		)
+		(fp_line
+			(start 0.5 0.5)
+			(end -0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000023")
+		)
+		(fp_line
+			(start -0.5 0.5)
+			(end -0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000024")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000100")
+		(at 21 60)
+		(property "Reference" "U2_6"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000101")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000102")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start -0.5 -0.5)
+			(end 0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000025")
+		)
+		(fp_line
+			(start 0.5 -0.5)
+			(end 0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000026")
+		)
+		(fp_line
+			(start 0.5 0.5)
+			(end -0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000027")
+		)
+		(fp_line
+			(start -0.5 0.5)
+			(end -0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000028")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000103")
+		(at 50 60)
+		(property "Reference" "U1_7"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000104")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000105")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start -0.5 -0.5)
+			(end 0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000029")
+		)
+		(fp_line
+			(start 0.5 -0.5)
+			(end 0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000030")
+		)
+		(fp_line
+			(start 0.5 0.5)
+			(end -0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000031")
+		)
+		(fp_line
+			(start -0.5 0.5)
+			(end -0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000032")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000106")
+		(at 50.5 60)
+		(property "Reference" "U2_7"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000107")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000108")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start -0.5 -0.5)
+			(end 0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000033")
+		)
+		(fp_line
+			(start 0.5 -0.5)
+			(end 0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000034")
+		)
+		(fp_line
+			(start 0.5 0.5)
+			(end -0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000035")
+		)
+		(fp_line
+			(start -0.5 0.5)
+			(end -0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000036")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000109")
+		(at 80 60)
+		(property "Reference" "U1_8"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000110")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000111")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start -0.5 -0.5)
+			(end 0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000037")
+		)
+		(fp_line
+			(start 0.5 -0.5)
+			(end 0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000038")
+		)
+		(fp_line
+			(start 0.5 0.5)
+			(end -0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000039")
+		)
+		(fp_line
+			(start -0.5 0.5)
+			(end -0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000040")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000112")
+		(at 80 60)
+		(property "Reference" "U2_8"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000113")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000114")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start -0.5 -0.5)
+			(end 0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "B.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000041")
+		)
+		(fp_line
+			(start 0.5 -0.5)
+			(end 0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "B.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000042")
+		)
+		(fp_line
+			(start 0.5 0.5)
+			(end -0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "B.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000043")
+		)
+		(fp_line
+			(start -0.5 0.5)
+			(end -0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "B.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000044")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000115")
+		(at 110 60)
+		(property "Reference" "U1_9"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000116")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000117")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start -0.5 -0.5)
+			(end 0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000045")
+		)
+		(fp_line
+			(start 0.5 -0.5)
+			(end 0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000046")
+		)
+		(fp_line
+			(start 0.5 0.5)
+			(end -0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000047")
+		)
+		(fp_line
+			(start -0.5 0.5)
+			(end -0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000048")
+		)
+		(fp_line
+			(start 1.5 -0.5)
+			(end 2.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000049")
+		)
+		(fp_line
+			(start 2.5 -0.5)
+			(end 2.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000050")
+		)
+		(fp_line
+			(start 2.5 0.5)
+			(end 1.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000051")
+		)
+		(fp_line
+			(start 1.5 0.5)
+			(end 1.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000052")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000118")
+		(at 110 60)
+		(property "Reference" "U2_9"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000119")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000120")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start -0.5 -0.5)
+			(end 0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000053")
+		)
+		(fp_line
+			(start 0.5 -0.5)
+			(end 0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000054")
+		)
+		(fp_line
+			(start 0.5 0.5)
+			(end -0.5 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000055")
+		)
+		(fp_line
+			(start -0.5 0.5)
+			(end -0.5 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000056")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000121")
+		(at 140 60)
+		(property "Reference" "U1_10"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000122")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000123")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start 0 -0.5)
+			(end 0 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000057")
+		)
+		(fp_line
+			(start 0.5 0)
+			(end 0.5 0)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000058")
+		)
+		(fp_line
+			(start 0 0.5)
+			(end 0 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000059")
+		)
+		(fp_line
+			(start -0.5 0)
+			(end -0.5 0)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000060")
+		)
+		(fp_arc
+			(start 0 -0.5)
+			(mid 0.353553 -0.353553)
+			(end 0.5 0)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000061")
+		)
+		(fp_arc
+			(start 0.5 0)
+			(mid 0.353553 0.353553)
+			(end 0 0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000062")
+		)
+		(fp_arc
+			(start 0 0.5)
+			(mid -0.353553 0.353553)
+			(end -0.5 0)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000063")
+		)
+		(fp_arc
+			(start -0.5 0)
+			(mid -0.353553 -0.353553)
+			(end 0 -0.5)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000064")
+		)
+	)
+	(footprint "Fixture:Court"
+		(layer "F.Cu")
+		(uuid "c0a70000-0000-4000-8000-000000000124")
+		(at 140 60)
+		(property "Reference" "U2_10"
+			(at 0 -3 0)
+			(layer "F.SilkS")
+			(uuid "c0a70000-0000-4000-8000-000000000125")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Court"
+			(at 0 3 0)
+			(layer "F.Fab")
+			(uuid "c0a70000-0000-4000-8000-000000000126")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(attr smd)
+		(fp_line
+			(start 0.9 0.4)
+			(end 0.9 0.4)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000065")
+		)
+		(fp_line
+			(start 1.4 0.9)
+			(end 1.4 0.9)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000066")
+		)
+		(fp_line
+			(start 0.9 1.4)
+			(end 0.9 1.4)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000067")
+		)
+		(fp_line
+			(start 0.4 0.9)
+			(end 0.4 0.9)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000068")
+		)
+		(fp_arc
+			(start 0.9 0.4)
+			(mid 1.253553 0.546447)
+			(end 1.4 0.9)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000069")
+		)
+		(fp_arc
+			(start 1.4 0.9)
+			(mid 1.253553 1.253553)
+			(end 0.9 1.4)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000070")
+		)
+		(fp_arc
+			(start 0.9 1.4)
+			(mid 0.546447 1.253553)
+			(end 0.4 0.9)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000071")
+		)
+		(fp_arc
+			(start 0.4 0.9)
+			(mid 0.546447 0.546447)
+			(end 0.9 0.4)
+			(stroke
+				(width 0.1)
+				(type solid)
+			)
+			(layer "F.CrtYd")
+			(uuid "c0a70000-0000-4000-8000-000000000072")
+		)
+	)
+)

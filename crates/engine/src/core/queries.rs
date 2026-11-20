@@ -186,6 +186,13 @@ pub static QUERIES: &[QueryDef] = &[
         run: sim::sim_run,
     },
     QueryDef {
+        name: "sim.ngspice",
+        title: "Find ngspice",
+        description: "Says whether the simulator program, ngspice, is found, and where: the path given, the KELVIN_NGSPICE variable, the folders beside the application, then the PATH.",
+        args: &sim::NGSPICE_ARGS,
+        run: sim::sim_ngspice,
+    },
+    QueryDef {
         name: "sim.signals",
         title: "List simulation signals",
         description: "Runs the simulation and lists its signals as KiCad's simulator offers them: voltages first, an AC \

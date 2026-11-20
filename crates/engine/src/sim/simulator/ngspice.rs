@@ -74,8 +74,22 @@ const PLOT_MARK: &str = "KELVIN_PLOT ";
 
 static RUN_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
+pub const NOT_FOUND: &str = "The simulator program, ngspice, was not found.";
+
 impl Ngspice {
+    pub fn executable(&self) -> &Path {
+        &self.executable
+    }
+
     pub fn locate() -> Result<Ngspice, SimError> {
+        Ngspice::locate_with(None)
+    }
+
+    pub fn locate_with(named: Option<&str>) -> Result<Ngspice, SimError> {
+        if let Some(path) = named.filter(|path| !path.trim().is_empty()) {
+            let executable = PathBuf::from(path.trim());
+            return if executable.is_file() { Ok(Ngspice { executable }) } else { Err(SimError(format!("'{}' is not a file.", executable.display()))) };
+        }
         if let Some(path) = std::env::var_os("KELVIN_NGSPICE") {
             let executable = PathBuf::from(path);
             if executable.is_file() {
@@ -84,12 +98,15 @@ impl Ngspice {
             return Err(SimError(format!("KELVIN_NGSPICE names '{}', which is not a file", executable.display())));
         }
         let names: &[&str] = if cfg!(windows) { &["ngspice_con.exe", "ngspice.exe"] } else { &["ngspice"] };
+        let beside: Vec<PathBuf> = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)).into_iter().flat_map(|dir| [dir.join("ngspice").join("bin"), dir.join("ngspice"), dir]).collect();
         let path = std::env::var_os("PATH").unwrap_or_default();
-        std::env::split_paths(&path)
+        beside
+            .into_iter()
+            .chain(std::env::split_paths(&path))
             .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
             .find(|candidate| candidate.is_file())
             .map(|executable| Ngspice { executable })
-            .ok_or_else(|| SimError("ngspice not found: set KELVIN_NGSPICE or put ngspice on the path".to_string()))
+            .ok_or_else(|| SimError(NOT_FOUND.to_string()))
     }
 
     pub fn run(&self, session: &Session) -> Result<SimResults, SimError> {

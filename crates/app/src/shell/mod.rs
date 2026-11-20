@@ -1905,6 +1905,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-ac", crate::simulator::scenes::ac),
     ("simulator-failed", crate::simulator::scenes::failed),
     ("simulator-dark", crate::simulator::scenes::dark),
+    ("simulator-missing", crate::simulator::scenes::missing),
     ("simulator-focus", crate::simulator::scenes::focus),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),

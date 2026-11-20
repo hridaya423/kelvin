@@ -6,7 +6,7 @@ use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, 
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
 use super::plot::{plot, trace_color};
-use super::{Bottom, Panel, Run, TITLE, sim};
+use super::{Bottom, NOT_FOUND, Panel, Run, TITLE, sim};
 use crate::shell::State;
 use crate::shell::chrome::caps;
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -126,7 +126,8 @@ fn bottom_body(s: &State, c: &Colors) -> El {
     }
     let lines = bottom_lines(s);
     if lines.is_empty() {
-        return col().grow(1.0).center().child(text("Nothing to show yet.").font(ty::LABEL).color(c.ink_muted));
+        let note = if simulator.error.is_some() { "The run stopped before ngspice printed anything." } else { "Nothing to show yet." };
+        return col().grow(1.0).center().child(text(note).font(ty::LABEL).color(c.ink_muted));
     }
     let rows = col().key("sim-lines").growth(GrowthSpec::default()).virtual_rows(lines.len(), ROW_H - 8.0, line_key, line_row);
     col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
@@ -180,21 +181,63 @@ fn view_strip(s: &State, c: &Colors) -> El {
 
 fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
+    if let Some(problem) = simulator.missing.as_ref() {
+        return missing(s, c, problem, w, h);
+    }
     if let Some(message) = simulator.error.as_ref() {
-        return col().w(w).h(h).center().gap(4.0).px(24.0).child(text("The simulation did not run").font(ty::BODY_STRONG).color(c.ink)).child(text(message.clone()).font(ty::LABEL).color(c.error).wrap());
+        return col().w(w).h(h).center().gap(4.0).px(24.0).child(text("The simulation did not run").font(ty::BODY_STRONG).color(c.ink)).child(text(message.clone()).font(ty::LABEL).color(c.ink_muted).wrap());
     }
     match simulator.run.as_ref() {
         Some(run) if !run.traces.is_empty() => plot(c, run, simulator.look, w, h),
+        Some(run) if !run.problems.is_empty() => col()
+            .w(w)
+            .h(h)
+            .center()
+            .gap(4.0)
+            .px(24.0)
+            .child(text("Nothing could be plotted").font(ty::BODY_STRONG).color(c.ink))
+            .children(run.problems.iter().map(|problem| text(problem.clone()).font(ty::LABEL).color(c.ink_muted).wrap())),
         Some(_) => col().w(w).h(h).center().gap(4.0).child(text("No signal is plotted").font(ty::BODY_STRONG).color(c.ink)).child(text("Click a signal in the list to plot it.").font(ty::LABEL).color(c.ink_muted)),
         None => col().w(w).h(h).center().gap(4.0).child(text("Run the simulation").font(ty::BODY_STRONG).color(c.ink)).child(text("Press Run Simulation, or Enter in the command field.").font(ty::LABEL).color(c.ink_muted)),
     }
 }
 
+fn missing(s: &State, c: &Colors, problem: &str, w: f32, h: f32) -> El {
+    let Some(simulator) = s.simulator.as_ref() else { return el() };
+    let k = &simulator.kit;
+    let reason = (problem != NOT_FOUND).then(|| text(problem.to_owned()).font(ty::LABEL).color(c.error).wrap());
+    let path = TextInput::new(&simulator.path_input)
+        .width(None)
+        .label("Path of ngspice")
+        .placeholder("Path of the ngspice program, such as C:/Spice64/bin/ngspice_con.exe")
+        .on_edit(|s: &mut State| &mut sim(s).path_input)
+        .on_key(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            let enter = ev.key == Key::Enter;
+            if enter {
+                s.simulator_use_path();
+            }
+            enter
+        })
+        .build(k)
+        .key("sim-ngspice-path")
+        .grow(1.0)
+        .min_w(0.0);
+    let apply = Button::new("Use this path").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_use_path()).build(k).key("sim-ngspice-use");
+    col().w(w)
+        .h(h)
+        .center()
+        .gap(8.0)
+        .px(48.0)
+        .child(text("The simulator program is missing").font(ty::BODY_STRONG).color(c.ink))
+        .child(text("Kelvin runs simulations with ngspice and did not find it. Enter the path of the ngspice program. Kelvin also looks in its own folder, in a folder named ngspice beside it, and in the folders of the PATH.").font(ty::LABEL).color(c.ink_muted).wrap().max_w(520.0))
+        .children(reason)
+        .child(row().gap(8.0).items_center().w(520.0).child(path).child(apply))
+}
+
 fn footer(s: &State, c: &Colors) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let line = match (&simulator.run, &simulator.error) {
-        (_, Some(_)) => "The run failed.".to_owned(),
-        (Some(run), _) => format!("{} · {} plotted", run.command, run.traces.len()),
+        (Some(run), None) => format!("{} · {} plotted", run.command, run.traces.len()),
         _ => String::new(),
     };
     row().h(FOOTER_H)

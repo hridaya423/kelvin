@@ -41,6 +41,14 @@ pub fn failed(s: &mut State) {
     }
 }
 
+pub fn missing(s: &mut State) {
+    opened(s);
+    if s.simulator.is_some() {
+        sim(s).path = "C:/Spice64/bin/ngspice_con.exe".to_owned();
+        s.simulator_check_ngspice();
+    }
+}
+
 pub fn dark(s: &mut State) {
     ac(s);
     if s.simulator.is_some() {

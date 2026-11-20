@@ -1464,3 +1464,37 @@ fn the_position_relative_dialog_counts_the_offset_from_the_reference_and_reset_l
     assert!(moved.contains(&(11_000_000, 22_000_000)), "the top-left footprint lies at the reference plus the offset: {moved:?}");
     assert!(s.engine.as_ref().unwrap().can_undo(), "one undo step");
 }
+
+#[test]
+fn the_fab_forms_write_gerber_layers_drill_files_and_placement_files_and_name_errors_before_the_write() {
+    use super::keymap::Action;
+    let Some((directory, mut s)) = project_copy("fab") else { return };
+    s.set_view(View::Board);
+    let out = directory.join("fab-out");
+    let set = |s: &mut State| {
+        s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(out.to_string_lossy().as_ref());
+        form::check(s);
+    };
+    s.plot_board();
+    set(&mut s);
+    s.palette.form.as_mut().unwrap().tick_all("layers", false);
+    form::check(&mut s);
+    assert!(footer(&s).starts_with("missing"), "no layer chosen is named before the write: {}", footer(&s));
+    s.palette.form.as_mut().unwrap().tick_all("layers", true);
+    form::check(&mut s);
+    assert!(footer(&s).contains("and 18 more files"), "the preview counts every layer file and the job file: {}", footer(&s));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "a plot that wrote closes the form");
+    let names: Vec<String> = std::fs::read_dir(&out).unwrap().filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    assert!(names.iter().any(|n| n.ends_with("-job.gbrjob")) && names.len() > 3, "{names:?}");
+    s.fab_board(Action::GenerateDrill);
+    set(&mut s);
+    form::apply(&mut s);
+    assert!(std::fs::read_dir(&out).unwrap().filter_map(Result::ok).any(|e| e.path().extension().is_some_and(|x| x == "drl")), "the Excellon drill files are written");
+    s.fab_board(Action::GeneratePosition);
+    set(&mut s);
+    choose(&mut s, "format", "csv");
+    form::apply(&mut s);
+    assert!(std::fs::read_dir(&out).unwrap().filter_map(Result::ok).any(|e| e.path().extension().is_some_and(|x| x == "csv")), "the CSV placement files are written");
+    let _ = std::fs::remove_dir_all(&directory);
+}

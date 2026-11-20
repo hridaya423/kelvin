@@ -38,4 +38,16 @@ See "Progress" below; updated at each commit.
 
 ## Progress
 
-Nothing built yet in this scope. Order 1 of the orchestrator (ledger rows of my streams) comes first.
+### Round 1 (2026-11-20 23:05): Plot, Generate Drill Files, Generate Placement Files
+
+Built on the shell's argument form. Palette commands: Plot (`Action::Plot`, board view), Generate Drill Files (`Action::GenerateDrill`), Generate Placement Files (`Action::GeneratePosition`). Code: `shell/plot_board.rs`, `shell/fab_board.rs`, `shell/job_run.rs`, `shell/palette/form_many.rs` (a field with one tick per pick: the layer list with All, Copper, None and the count), `form_export.rs` (the options of a job and the preview of what it writes).
+
+- Plot: the format comes first, then the layer list (ticked from the board's plot settings, swatch of the layer colour), then the options of the chosen format only (Gerber: X2, netlist attributes, Protel extensions, job file; PDF, SVG, DXF, PostScript: their own), then the options common to all formats, then the DNP choice. The footer names the files that the plot writes, or the error: no layer chosen, board has unsaved changes.
+- Drill: Excellon or Gerber X2; each format shows its own options.
+- Placement: plain text, CSV, Gerber X3; the design variant field shows only when the board has variants.
+- Test: `the_fab_forms_write_gerber_layers_drill_files_and_placement_files_and_name_errors_before_the_write` (`dialog_tests.rs`). `cargo test -p kelvin-app`: 222 pass.
+- Snapshots judged (`D:/kelvin/snaps/output/`): `plot-board-1x.png`, `plot-board-pdf-1x.png`, `plot-board-none-1x.png`, `drill-files-1x.png`, `drill-files-gerber-1x.png`, `placement-files-1x.png`.
+- Faults corrected after the first look: the layer swatches were missing on copper layers and shifted the labels of the others (the swatch now comes from the layer id and its slot is always reserved); the Gerber options sat below the fold behind the common options (format options now come first); the placement form showed an empty design-variant box on a board without variants (now hidden).
+- Faults left: the drill form in Excellon mode is longer than the dialog and scrolls (the last rows meet the footer line without a scroll cue; the cue belongs to the shell's form component); the toggle rows keep the shell form's 58 px rhythm.
+
+Next: Jobset editor panel (`panel_jobset`), then Export 2581, ODB++, IDFv3, 3D model with progress, VRML options, Print, Bill of Materials, Export Netlist, the job option dialogs, the image converter.

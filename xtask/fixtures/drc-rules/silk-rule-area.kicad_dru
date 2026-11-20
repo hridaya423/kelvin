@@ -1,0 +1,6 @@
+# board: xtask/fixtures/drc-rules/boards/silk-rule-area.kicad_pcb
+# severity: silk_over_copper error
+# severity: silk_overlap error
+# severity: silk_edge_clearance error
+# severity: solder_mask_bridge error
+(version 1)

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -8,6 +9,7 @@ use crate::sch::netlist::with_loaded;
 
 use super::frame::{OpPoint, Simulation, op_point_text, op_points, simulate, sort_signals, trace_data, vector_name_from_signal_name};
 use super::measure::RunExtras;
+use super::plot_tab::{PlotTrace, export_csv, set_trace_data, trace_id};
 use super::ngspice::Ngspice;
 use super::workbook::{TabRun, Workbook, init_workbook};
 use super::{trace, type_to_name};
@@ -66,6 +68,16 @@ fn op_point_json(point: &OpPoint) -> Value {
     json!({ "signal": point.signal, "vector": point.vector, "value": point.value, "text": op_point_text(point) })
 }
 
+fn csv_of(simulation: &Simulation, signals: &[String]) -> Option<String> {
+    let mut traces: BTreeMap<String, PlotTrace> = BTreeMap::new();
+    for signal in signals {
+        let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command, &Default::default());
+        let data = set_trace_data(simulation.sim_type, trace_data(simulation, &vector, trace_type).ok()?);
+        traces.insert(trace_id(&vector, data.trace_type), data);
+    }
+    export_csv(&simulation.results.get_x_axis(simulation.sim_type), &traces)
+}
+
 pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let simulation = run_simulation(engine, args)?;
     let results = &simulation.results;
@@ -73,9 +85,11 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     sort_signals(&mut signals);
     let operating_points: Vec<Value> = if simulation.sim_type == super::SimType::Op { op_points(results).iter().map(op_point_json).collect() } else { Vec::new() };
     let plot = results.plot(&results.current_plot);
-    let traces = args.texts("signals").iter().map(|signal| trace_json(&simulation, signal)).collect::<Result<Vec<_>, _>>()?;
+    let chosen = args.texts("signals");
+    let traces = chosen.iter().map(|signal| trace_json(&simulation, signal)).collect::<Result<Vec<_>, _>>()?;
     Ok(json!({
         "traces": traces,
+        "csv": csv_of(&simulation, chosen),
         "command": simulation.command,
         "type": type_to_name(simulation.sim_type, true),
         "analysis": type_to_name(simulation.sim_type, false),

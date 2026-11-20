@@ -32,6 +32,9 @@ fn running_the_schematic_plots_two_voltages_and_a_click_adds_and_removes_a_signa
     let run = simulator.run.as_ref().unwrap();
     assert_eq!(run.traces.len(), DEFAULT_TRACES);
     assert!(run.traces.iter().all(|t| t.x.len() > 10 && t.x.len() == t.y.len()));
+    let csv = run.csv.as_ref().unwrap();
+    assert_eq!(csv.lines().count(), run.traces[0].x.len() + 1);
+    assert_eq!(csv.lines().next().unwrap().matches(';').count(), DEFAULT_TRACES + 1);
     let offered = run.signals.iter().find(|signal| signal.starts_with("V(") && !simulator.chosen.contains(signal)).cloned().unwrap();
     s.simulator_toggle(&offered);
     assert_eq!(s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces.len(), DEFAULT_TRACES + 1);

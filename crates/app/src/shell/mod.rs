@@ -165,6 +165,7 @@ pub struct Ui {
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
     pub eeschema: EeschemaSettings,
+    pub annotate_auto: bool,
 }
 
 pub struct State {
@@ -306,6 +307,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
                 eeschema: EeschemaSettings::default(),
+                annotate_auto: true,
             },
             doc: Document::default(),
             engine: None,
@@ -829,7 +831,8 @@ impl State {
             Action::PlaceGlobalLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::GlobalLabel),
             Action::PlaceHierLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::HierLabel),
             Action::SheetUndoSegment => self.run(Action::Delete),
-            Action::SheetPosture => {}
+            Action::SheetPosture | Action::SheetDeleteLastPoint | Action::SheetCloseOutline => {}
+            Action::AnnotateAuto => self.ui.annotate_auto = !self.ui.annotate_auto,
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {
                     Action::LineModeFree => 0,

@@ -60,6 +60,9 @@ pub struct CircleHits {
 }
 
 pub fn ray_seg_intersect_circle(seg: &RaySeg2d, center: Vec2, radius: f32) -> Option<CircleHits> {
+    if seg.length == 0.0 {
+        return None;
+    }
     let qx = seg.start[0] - center[0];
     let qy = seg.start[1] - center[1];
     let qd = qx * seg.dir[0] + qy * seg.dir[1];
@@ -463,6 +466,12 @@ mod tests {
         assert!(circle.is_point_inside([0.5, 0.5]));
         assert!(!circle.is_point_inside([1.0, 1.0]));
         assert!(circle.intersect(&RaySeg2d::new([-3.0, 2.0], [3.0, 2.0])).is_none());
+    }
+
+    #[test]
+    fn a_zero_length_ray_segment_hits_no_round_segment() {
+        let diagonal = Object2dTraced::from_round_segment(&RoundSegment2d::new([0.0, 0.0], [4.0, 4.0], 0.2));
+        assert!(diagonal.intersect(&RaySeg2d::new([3.0, 0.5], [3.0, 0.5])).is_none());
     }
 
     #[test]

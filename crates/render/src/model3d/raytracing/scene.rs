@@ -81,7 +81,7 @@ fn rgb(color: [f32; 4]) -> Vec3 {
     [color[0], color[1], color[2]]
 }
 
-fn color3(color: &kelvin_engine::settings::color_settings::Color4d) -> Vec3 {
+fn color3(color: &kelvin_engine::settings::color4d::Color4d) -> Vec3 {
     [color.r as f32, color.g as f32, color.b as f32]
 }
 
@@ -386,7 +386,7 @@ fn board_bounding_box_poly(adapter: &BoardAdapter) -> ShapePolySet {
         bbox.inflate_by(mm_to_iu(1.0));
     }
     let (inflate_x, inflate_y) = ((bbox.width() / 10) as i32, (bbox.height() / 10) as i32);
-    bbox.inflate_xy(inflate_x, inflate_y);
+    bbox.inflate(inflate_x, inflate_y);
     let (origin, end) = (bbox.origin(), bbox.end());
     let chain = ShapeLineChain::from_points(&[origin, V2::new(origin.x, end.y), end, V2::new(end.x, origin.y)], true);
     let mut outline = ShapePolySet::new();

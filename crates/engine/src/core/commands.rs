@@ -338,6 +338,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_global_tracks::EDIT_TRACKS_AND_VIAS,
     super::pcb_unused_pad_layers::REMOVE_UNUSED_PAD_LAYERS,
     super::pcb_zone_edit::EDIT_ZONE,
+    super::pcb_global_teardrops::EDIT_TEARDROPS,
     super::pcb_footprint_properties::SET_FOOTPRINT_PROPERTIES,
     pcb_barcode::ADD_BARCODE,
     pcb_barcode::EDIT_BARCODE,
@@ -606,6 +607,13 @@ fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
     };
     let mut filled = board.clone();
     crate::pcb::zone_fill::fill_board_zones(&mut filled, path);
+    merge_filled(commit, &filled)
+}
+
+pub(super) fn merge_filled(commit: &mut Commit, filled: &crate::pcb::board::Board) -> Result<(), CommandError> {
+    let Some((_, board)) = &commit.design().board else {
+        return Err(CommandError::Refused("the project has no board".to_string()));
+    };
     let mut changes: Vec<(Kiid, BoardItem)> = Vec::new();
     let old_pours = board.zones.iter().filter(|zone| !zone.is_teardrop_area());
     let new_pours = filled.zones.iter().filter(|zone| !zone.is_teardrop_area());

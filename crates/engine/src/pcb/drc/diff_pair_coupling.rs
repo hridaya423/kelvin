@@ -347,7 +347,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     }
     for (key, item_set) in &mut dp_rule_matches {
         extract_diff_pair_coupled_items(run, item_set);
-        let mut total_coupled = 0;
+        let mut total_coupled = 0i32;
         let mut all_items = BTreeSet::new();
         let mut total_length = |indices: &BTreeSet<u32>| {
             let mut total = 0i32;
@@ -376,11 +376,11 @@ pub fn run(run: &mut DrcRun) -> bool {
                 }
             }
             if !dp.coupling_fail_min && !dp.coupling_fail_max {
-                total_coupled += length;
+                total_coupled = total_coupled.wrapping_add(length);
             }
         }
         let total_len = total_length_n.max(total_length_p);
-        let total_uncoupled = total_len - total_coupled;
+        let total_uncoupled = total_len.wrapping_sub(total_coupled);
         let mut uncoupled_violation = false;
         if let Some(value) = key.uncoupled_constraint.filter(|_| !item_set.items_p.is_empty() || !item_set.items_n.is_empty()) {
             if value.has_max() && value.max() >= 0 && total_uncoupled > value.max() {

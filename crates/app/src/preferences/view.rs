@@ -16,6 +16,8 @@ const FOOTER_H: f32 = 56.0;
 const TREE_W: f32 = 220.0;
 const LABEL_W: f32 = 340.0;
 const FIELD_W: f32 = 120.0;
+const TEXT_W: f32 = 340.0;
+const OPTION_H: f32 = 26.0;
 const ROW_H: f32 = 30.0;
 
 fn tree(p: &Preferences, c: &Colors) -> El {
@@ -49,12 +51,12 @@ fn tree(p: &Preferences, c: &Colors) -> El {
 }
 
 fn labelled(c: &Colors, label: &'static str, control: El) -> El {
-    row().gap(12.0).items_start().px(space::ROW_PAD).min_h(ROW_H).child(text(label).font(ty::LABEL).color(c.ink).w(LABEL_W).wrap().shrink()).child(control)
+    row().gap(12.0).items_start().px(space::ROW_PAD).min_h(OPTION_H).child(row().min_h(OPTION_H).items_center().w(LABEL_W).shrink().child(text(label).font(ty::LABEL).color(c.ink).wrap())).child(control)
 }
 
 fn option(c: &Colors, index: usize, value: i64, label: &'static str, on: bool) -> El {
     row().key(format!("preferences-{index}-{value}"))
-        .h(26.0)
+        .h(OPTION_H)
         .px(10.0)
         .items_center()
         .radius(radius::ROW)
@@ -70,9 +72,9 @@ fn option(c: &Colors, index: usize, value: i64, label: &'static str, on: bool) -
         .on_press(move |s: &mut State| s.preferences_pick(index, value))
 }
 
-fn field(p: &Preferences, index: usize, unit: &'static str, c: &Colors) -> El {
+fn field(p: &Preferences, index: usize, unit: &'static str, width: f32, c: &Colors) -> El {
     let input = TextInput::new(&p.edits[index])
-        .width(Some(FIELD_W))
+        .width(Some(width))
         .label("Value")
         .text_style(ty::LABEL)
         .height(28.0)
@@ -87,7 +89,7 @@ fn field(p: &Preferences, index: usize, unit: &'static str, c: &Colors) -> El {
 fn body_row(p: &Preferences, index: usize, item: &Row, c: &Colors) -> El {
     let file = p.page_file();
     match item {
-        Row::Group(title) => group_label(c, title).mt(8.0),
+        Row::Group(title) => group_label(c, title).mt(10.0),
         Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) => {
             let on = p.flag(item, file);
             let check = Checkbox::new(on).on_toggle(move |s: &mut State| s.preferences_toggle(index)).build(&p.kit).key(format!("preferences-check-{index}")).label(*label);
@@ -97,14 +99,14 @@ fn body_row(p: &Preferences, index: usize, item: &Row, c: &Colors) -> El {
             let now = p.number_of(file, path);
             labelled(c, label, col().gap(2.0).children(options.iter().map(|(value, name)| option(c, index, *value, name, *value == now))))
         }
-        Row::Number { label, unit, .. } => labelled(c, label, field(p, index, unit, c)),
-        Row::Text(label, _) => labelled(c, label, field(p, index, "", c)),
+        Row::Number { label, unit, .. } => labelled(c, label, field(p, index, unit, FIELD_W, c)),
+        Row::Text(label, _) => labelled(c, label, field(p, index, "", TEXT_W, c)),
     }
 }
 
 fn body(p: &Preferences, c: &Colors, room: f32) -> El {
     let rows = PAGES[p.page].rows.iter().enumerate().map(|(index, item)| body_row(p, index, item, c));
-    col().grow(1.0).min_w(0.0).h(room).child(col().key("preferences-rows").grow(1.0).min_h(0.0).py(8.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
+    col().grow(1.0).min_w(0.0).h(room).child(col().key("preferences-rows").grow(1.0).min_h(0.0).py(8.0).gap(4.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
 }
 
 fn footer(p: &Preferences, c: &Colors) -> El {

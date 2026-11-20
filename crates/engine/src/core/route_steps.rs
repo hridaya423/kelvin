@@ -376,11 +376,11 @@ fn set_sizes(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<Str
             let resulting = (via_diameter.unwrap_or(current.custom_via_size.diameter), via_drill.unwrap_or(current.custom_via_size.drill));
             for (name, value) in [("width", width), ("via_diameter", via_diameter), ("via_drill", via_drill)] {
                 if value.is_some_and(|value| value < MIN_CUSTOM_SIZE) {
-                    return Err(CommandError::argument(name, "A size is at least 0.01 mm."));
+                    return Err(CommandError::argument(name, "A size is at least 0.01 mm.".to_string()));
                 }
             }
             if resulting.0 <= resulting.1 {
-                return Err(CommandError::argument(if via_drill.is_some() { "via_drill" } else { "via_diameter" }, "Via hole size must be smaller than via diameter"));
+                return Err(CommandError::argument(if via_drill.is_some() { "via_drill" } else { "via_diameter" }, "Via hole size must be smaller than via diameter".to_string()));
             }
             tool.change_sizes(|choice| choice.use_custom_sizes(width, via_diameter, via_drill));
         }

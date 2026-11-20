@@ -1358,6 +1358,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-shove", |s| tools::route_scene(s, "shove")),
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
+    ("route-sizes", |s| tools::sizes_scene(s, "open")),
+    ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
     ("route-drag", |s| tools::route_scene(s, "drag")),
     ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
     ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),

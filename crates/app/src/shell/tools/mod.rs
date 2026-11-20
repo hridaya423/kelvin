@@ -373,6 +373,7 @@ pub fn select_net(s: &mut State) {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    size_card::poll(s, tx);
     let expired = select::poll(s, now);
     if let Some(due) = s.tools.select.press_due() {
         tx.wake_at(due);
@@ -418,6 +419,10 @@ pub fn layer(s: &State) -> Vec<El> {
         out.extend(size_card::view(s, card));
     }
     out
+}
+
+pub fn sizes_scene(s: &mut State, kind: &str) {
+    size_card::scene(s, kind);
 }
 
 pub fn status(s: &State) -> Option<String> {

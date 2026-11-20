@@ -55,6 +55,7 @@ pub struct SizeCard {
     diameter: TextEdit,
     drill: TextEdit,
     error: Option<(Field, String)>,
+    focus: bool,
 }
 
 impl SizeCard {
@@ -75,7 +76,7 @@ pub fn open(s: &mut State) {
     let sizes = engine.route_sizes();
     let units = s.doc.cursor.units;
     let shown = |nm: i32| TextEdit::new(&length(i64::from(nm), units).0);
-    s.tools.sizes = Some(SizeCard { width: shown(sizes.custom_track_width), diameter: shown(sizes.custom_via_size.diameter), drill: shown(sizes.custom_via_size.drill), error: None });
+    s.tools.sizes = Some(SizeCard { width: shown(sizes.custom_track_width), diameter: shown(sizes.custom_via_size.diameter), drill: shown(sizes.custom_via_size.drill), error: None, focus: true });
 }
 
 pub fn close(s: &mut State) {
@@ -171,7 +172,7 @@ fn entry(s: &State, key: String, label: String, on: bool, args: serde_json::Valu
 
 fn heading(s: &State, label: &str) -> El {
     let c = &s.theme.c;
-    row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(label.to_owned()).font(ty::CAPTION).color(c.ink_muted))
+    row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(label.to_owned()).font(ty::MICRO).color(c.ink_muted))
 }
 
 fn field_row(s: &State, card: &SizeCard, field: Field) -> El {
@@ -275,7 +276,7 @@ pub fn view(s: &State, card: &SizeCard) -> Option<El> {
         list = list.child(entry(s, format!("size-via-{i}"), rows.via_label(i, via), by_index && sizes.via_size_index == i, json!({ "choice": "list", "via_size_index": i })));
     }
     let list = list.shrink().min_h(0.0).max_h(space::ROW_H * VISIBLE_ROWS).scroll(rune::ScrollSpec { stick_bottom: false });
-    let error = card.error.as_ref().map(|(_, message)| row().px(space::ROW_PAD).child(text(message.clone()).font(ty::CAPTION).color(c.error)));
+    let error = card.error.as_ref().map(|(_, message)| row().px(space::ROW_PAD).child(text(message.clone()).font(ty::MICRO).color(c.error)));
     let custom = col()
         .gap(2.0)
         .child(heading(s, if sizes.use_custom_track_via { "Custom values (in use)" } else { "Custom values" }))
@@ -294,4 +295,23 @@ pub fn view(s: &State, card: &SizeCard) -> Option<El> {
         .child(el().h(1.0).mx(space::ROW_PAD).my(4.0).fill(c.rule))
         .child(custom);
     Some(row().key("size-card-row").pin(Some(0.0), Some(space::TOOL_STRIP_TOP + 44.0), Some(0.0), None).justify_center().child(panel))
+}
+
+pub fn scene(s: &mut State, kind: &str) {
+    s.ui.view = View::Board;
+    open(s);
+    if kind == "error" {
+        if let Some(card) = s.tools.sizes.as_mut() {
+            card.drill = TextEdit::new("1.2");
+        }
+        apply(s);
+    }
+}
+
+pub fn poll(s: &mut State, tx: &mut Tx) {
+    if let Some(card) = s.tools.sizes.as_mut()
+        && std::mem::take(&mut card.focus)
+    {
+        tx.focus_when_shown(Field::Width.key(), true);
+    }
 }

@@ -69,6 +69,12 @@ fn boards() -> Vec<Board> {
         let key = format!("qa-pcbnew_{}", relative.trim_end_matches(".kicad_pcb").replace('/', "_"));
         boards.push(Board { key, source: root.join("qa/data/pcbnew").join(relative) });
     }
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/board-plot");
+    let mut names: Vec<String> = fs::read_dir(&fixtures).map(|entries| entries.flatten().filter_map(|entry| entry.file_name().into_string().ok()).collect()).unwrap_or_default();
+    names.sort();
+    for name in names {
+        boards.push(Board { key: format!("fixture-{name}"), source: fixtures.join(&name).join(format!("{name}.kicad_pcb")) });
+    }
     boards
 }
 

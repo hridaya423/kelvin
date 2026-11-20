@@ -16,6 +16,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::item_polygons::{geom_angle, pad_shape_pos, pad_to_polygon};
 use crate::pcb::text_polygons::draw_rotation;
 use crate::pcb::shape::LineStyle;
+use crate::pcb::shape_hatch::transform_shape_to_poly_set;
 use crate::pcb::table::Table;
 use crate::pcb::table_geom::draw_borders;
 use crate::pcb::text_vars::{shown_text, table_cell_shown_text, textbox_shown_text};
@@ -100,10 +101,7 @@ fn transform_fp_shapes_to_poly_set(ctx: &PlotBoard, footprint: &Footprint, buffe
                 buffer.append_set(&text_to_poly_set(text, &shown, draw_rotation(&text.base, true), 0, error, error_loc));
             }
             Drawing::Shape(shape) if shape.layer == layer => {
-                if shape.base.is_hatched_fill() {
-                    todo!("EDA_SHAPE::TransformShapeToPolygon with the hatching of a footprint shape");
-                }
-                shape.base.transform_shape_to_polygon(buffer, 0, error, error_loc, false);
+                transform_shape_to_poly_set(board, shape, Some(footprint), buffer, 0, error, error_loc);
             }
             Drawing::TextBox(textbox) if textbox.layer == layer => {
                 if textbox.border_enabled {

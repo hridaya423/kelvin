@@ -118,6 +118,19 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-20 17:20, "3D viewer: dashed strokes, hatched fills, text boxes, tables", model `claude-sonnet-5-5`, branch
+  `t3/resume-views-lane`, tag `ok/views` at `9a2af66e` (feature commit `21e29086`; dev-next merged). Check
+  (`--all-targets`, release: engine, CLI, render, xtask) passes; tests (release, same crates) all pass, engine 1,651
+  passed, 0 failed, 3 ignored; `cargo xtask comments` 0 forbidden. The builder (`viewer/brd_items.rs`,
+  `viewer/layer_items.rs`) draws dashed strokes (`stroke`), hatched fills (`shape_hatching`), text boxes (border and text)
+  and tables (borders and cell text) in the board items and in the layer contours; the typed refusals for them are gone.
+  New fixture `xtask/fixtures/render3d/items` in the Models gate: `render3d-compare-models items` gives 6 pictures,
+  6 within 2 % coverage, 0 failed; `D:/kelvin/oracle/3d-render-models/items/compare-top.png` shows equal dashes, hatching,
+  text box and table in both renderers. Still open and listed in `docs/progress/3d-viewer.md`: Dwgs.User items are gray in
+  `kicad-cli` and black in Kelvin, `kicad-cli` leaves out a Dwgs.User table; capped, post-machined and back-drilled vias.
+  The tag head of the report of 16:55 is `e5632f2a`, not `3e5ab20e`. Full STEP run of the coil head
+  (`D:/kelvin/views/step-check-all12.txt`) was at 3,900 of 7,141 files; the final count follows in the next report.
+
 - 2026-11-20 16:55, "coil winding spikes closed, scene work folders", model `claude-sonnet-5-5`, branch
   `t3/resume-views-lane`, tag `ok/views` at `3e5ab20e` (dev-next merged at 15:58; the code of the tag equals `03adae99`
   plus merges). Check (`--all-targets`, release: engine, CLI, render, app, xtask) passes; tests (release: engine, render, CLI,

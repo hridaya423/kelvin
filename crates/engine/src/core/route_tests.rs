@@ -293,3 +293,19 @@ fn a_break_splits_a_segment_at_the_pointer_and_undoes_in_one_step() {
     engine.undo().unwrap();
     assert_eq!(tracks(&engine).0, before);
 }
+
+#[test]
+fn custom_sizes_are_checked_and_stay_after_the_route_ends() {
+    let mut engine = board("route-custom-sizes", &footprint(1, (10.0, 10.0), SMD_FRONT));
+    let kept = step(&mut engine, "route.set_sizes", json!({ "choice": "custom", "width": 400_000, "via_diameter": 900_000, "via_drill": 500_000 }));
+    assert_eq!(kept.note.as_deref(), Some("Track 0.4 mm, via 0.9 / 0.5 mm"));
+    let sizes = engine.route_sizes();
+    assert!(sizes.use_custom_track_via);
+    assert_eq!((sizes.custom_track_width, sizes.custom_via_size.diameter, sizes.custom_via_size.drill), (400_000, 900_000, 500_000));
+
+    let refused = engine.route_step("route.set_sizes", &json!({ "choice": "custom", "via_drill": 900_000 }));
+    assert!(matches!(refused, Err(CommandError::Argument { ref name, .. }) if name == "via_drill"));
+    let too_small = engine.route_step("route.set_sizes", &json!({ "choice": "custom", "width": 5_000 }));
+    assert!(matches!(too_small, Err(CommandError::Argument { ref name, .. }) if name == "width"));
+    assert_eq!(engine.route_sizes().custom_via_size.drill, 500_000);
+}

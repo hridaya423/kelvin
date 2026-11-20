@@ -226,7 +226,7 @@ fn trim_zeros(number: &str) -> String {
     if number.contains('.') { number.trim_end_matches('0').trim_end_matches('.').to_owned() } else { number.to_owned() }
 }
 
-fn length_nm(raw: &str, units: Units) -> Option<i64> {
+pub(in crate::shell) fn length_nm(raw: &str, units: Units) -> Option<i64> {
     let (eda, scale) = match units {
         Units::Mm => (EdaUnits::Mm, 1e6),
         Units::Mil => (EdaUnits::Mils, 25_400.0),
@@ -436,17 +436,6 @@ impl Form {
         let raw = nm.iter().map(|&v| trim_zeros(&length(v, units).0)).collect::<Vec<_>>().join(", ");
         if let Some(Input::Text(edit)) = self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
             *edit = TextEdit::new(&raw);
-        }
-    }
-
-    pub fn preset_length(&mut self, name: &str, nm: i64) {
-        let raw = trim_zeros(&length(nm, self.units).0);
-        self.preset_text(name, &raw);
-    }
-
-    pub fn preset_text(&mut self, name: &str, raw: &str) {
-        if let Some(Input::Text(edit)) = self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
-            *edit = TextEdit::new(raw);
         }
     }
 

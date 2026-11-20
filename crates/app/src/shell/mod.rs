@@ -34,6 +34,7 @@ mod probe;
 mod props;
 mod chooser;
 mod board_strip;
+mod sheet_pin;
 mod sheet_strip;
 mod sheets;
 mod stage;
@@ -198,6 +199,7 @@ pub struct State {
     pub footprint_editor: footprint_editor::FootprintEditor,
     pub symbol_editor: symbol_editor::SymbolEditor,
     pub chooser: Option<chooser::Chooser>,
+    pub sheet_pin: Option<sheet_pin::Prompt>,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: viewer3d::Viewer3d,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
@@ -333,6 +335,7 @@ impl State {
             footprint_editor: footprint_editor::FootprintEditor::default(),
             symbol_editor: symbol_editor::SymbolEditor::default(),
             chooser: None,
+            sheet_pin: None,
             ds: None,
             viewer3d: viewer3d::Viewer3d::default(),
             rule_editor: None,
@@ -802,6 +805,14 @@ impl State {
             Action::PlaceText => tools::start_symbol_draw(self, tools::SymbolDrawKind::Text),
             Action::DragKeep => tools::start_drag(self),
             Action::UnfoldBus => chooser::open_unfold(self),
+            Action::PlaceDesignBlock => chooser::open_blocks(self, false),
+            Action::DrawSheetFromBlock => chooser::open_blocks(self, true),
+            Action::DrawBezier => tools::start_sheet_draw(self, tools::SheetDrawKind::Bezier),
+            Action::DrawTextBox => tools::start_sheet_draw(self, tools::SheetDrawKind::TextBox),
+            Action::DrawTable => tools::start_sheet_draw(self, tools::SheetDrawKind::Table),
+            Action::DrawRuleArea => tools::start_sheet_draw(self, tools::SheetDrawKind::RuleArea),
+            Action::PlaceImage => tools::start_sheet_draw(self, tools::SheetDrawKind::Image),
+            Action::PlaceClassLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::ClassLabel),
             Action::PlaceSheetPin => tools::start_sheet_draw(self, tools::SheetDrawKind::SheetPin),
             Action::PlaceNextUnit => tools::start_next_unit(self),
             Action::PlaceSymbol => chooser::open(self, false),
@@ -1221,6 +1232,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
         .children(chooser::view(s, window_h))
+        .children(sheet_pin::view(s, window_h))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
@@ -1358,6 +1370,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-shove", |s| tools::route_scene(s, "shove")),
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
+    ("route-sizes", |s| tools::sizes_scene(s, "open")),
+    ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
     ("route-drag", |s| tools::route_scene(s, "drag")),
     ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
     ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),
@@ -1545,6 +1559,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("sheet-plain", |s| s.set_view(View::Schematic)),
     ("sheet-chooser", |s| chooser::scene(s, "lm358", false)),
+    ("sheet-chooser-blocks", chooser::blocks_scene),
     ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
     ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
@@ -1553,6 +1568,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-rectangle", |s| sheet_tool(s, tools::SheetDrawKind::Rectangle, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-circle", |s| sheet_tool(s, tools::SheetDrawKind::Circle, &[(1_270_000, 1_016_000)], (1_524_000, 1_270_000), false)),
     ("sheet-tool-arc", |s| sheet_tool(s, tools::SheetDrawKind::Arc, &[(1_270_000, 1_016_000), (1_524_000, 889_000)], (1_778_000, 1_016_000), false)),
+    ("sheet-tool-bezier", |s| sheet_tool(s, tools::SheetDrawKind::Bezier, &[(1_270_000, 1_016_000), (1_524_000, 635_000), (1_778_000, 1_397_000)], (2_032_000, 1_016_000), false)),
+    ("sheet-tool-rule-area", |s| sheet_tool(s, tools::SheetDrawKind::RuleArea, &[(1_270_000, 1_016_000), (1_905_000, 1_016_000), (1_905_000, 1_397_000)], (1_270_000, 1_397_000), false)),
+    ("sheet-tool-table", |s| sheet_tool(s, tools::SheetDrawKind::Table, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
+    ("sheet-tool-text-box", |s| sheet_tool(s, tools::SheetDrawKind::TextBox, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-sheet", |s| sheet_tool(s, tools::SheetDrawKind::Sheet, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-bus-entry", |s| sheet_tool(s, tools::SheetDrawKind::BusEntry, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire-start", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[], (1_905_000, 1_397_000), false)),
@@ -1565,7 +1584,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-unfold-menu", |s| tools::unfold_scene(s, false)),
     ("sheet-tool-unfold", |s| tools::unfold_scene(s, true)),
     ("sheet-tool-next-unit", tools::next_unit_scene),
-    ("sheet-pin-form", |s| tools::sheet_pin_scene(s, &mut rune::Tx::default())),
+    ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
+    ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
+    ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
     ("sheet-group-selected", |s| groups::scene(s, false, false)),
     ("sheet-group-entered", |s| groups::scene(s, false, true)),
     ("sheet-group-inner", |s| groups::scene(s, true, false)),

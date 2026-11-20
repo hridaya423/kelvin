@@ -289,6 +289,11 @@ point and the `same_sense` of the face. A flat face (the coil top, the corner pa
 chordal fill. Test `a_filled_face_winds_like_the_triangulated_one`: for each of the six faces of the cube the sum of the
 triangle normals of the fill points the same way as that of `robust_triangulation`.
 
+Model for a picture (order of 07:17): `Inductor_THT_Wurth.3dshapes/L_Wurth_WE-HCFT-3521.step`. Face `#8246` is the flat
+spiral top of the coil, 21 mm wide, at z = 19.2 mm; it is filled from its boundary (the fill is exact for this flat face).
+Look at the top of the coil from above: the winding is closed, without a hole. The corner patches of
+`Package_QFP.3dshapes/PQFP-256_28x28mm_P0.4mm.step` are also filled, but each is 0.04 mm wide and does not show.
+
 ## STEP reader evaluation (2026-11-19, orchestrator order of 06:18)
 
 Question: can a pure-Rust reader replace a binding to OpenCASCADE for the STEP models of KiCad's libraries? Candidate: the `truck` crates (`truck-stepio` 0.3.0 with `ruststep` 0.4.0, `truck-meshalgo` 0.4.0 for the tessellation). All are Apache-2.0, which is compatible with GPL-3.0-or-later. No dependency was added to the workspace: the scratch crate is `D:/kelvin/views/stepeval` (its own lock file and build directory, removed after the run). The harness parses the file, builds each shell, tessellates it with the tolerance of the crate's own `step-to-mesh` example (0.001 of the diameter) and prints the measures; each file runs in its own process with a limit of 120 s. Release build, the Intel UHD 770 machine (CPU only).

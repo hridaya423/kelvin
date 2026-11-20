@@ -219,3 +219,16 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 ## Registered scenes for Place Reference Images (2026-11-20)
 
 - `draw-image-idle` (the base for the two live scripts).
+
+## Import Graphics (started 2026-11-20 21:58)
+
+- Scope: ledger rows "Import Graphics..." (`pcbnew.InteractiveDrawing.placeImportedGraphics`, `ddImportGraphics`) and "Graphics import (DXF, SVG)" of `08-formats.md`. Nothing exists in the engine. Lane interchange waits for the SVG part (EasyEDA pictures).
+- Plan (engine module `crates/engine/src/import_gfx/`, each file under 1,000 lines):
+  1. `nanosvg/` : port of `thirdparty/nanosvg/nanosvg.cpp` (XML, style, transforms, path, shapes, view box); float32 arithmetic as in the C code.
+  2. `svg.rs` : `SVG_IMPORT_PLUGIN` (shapes to strokes, Bezier segmentation).
+  3. `buffer.rs` : `GRAPHICS_IMPORTER_BUFFER` and `GRAPHICS_IMPORTER` (scale, offset, nested polygons).
+  4. `pcb.rs` : `GRAPHICS_IMPORTER_PCBNEW` and the command `board.import_graphics`.
+  5. `dxf.rs` : `DXF_IMPORT_PLUGIN` over `dxflib_qcad` (later).
+  6. App: the Import Graphics tool (file, scale, layer, place at the cursor).
+- No oracle exists (`kicad-cli` cannot import); tests are on small SVG files whose expected shapes follow from the C code.
+- State: nothing written yet.

@@ -387,6 +387,7 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "via" => draw::Kind::Via,
         "point" => draw::Kind::Point,
         "table" => draw::Kind::Table,
+        "barcode" => draw::Kind::Barcode,
         "textbox" => draw::Kind::TextBox,
         "orthogonal" => draw::Kind::DimOrthogonal,
         "center" => draw::Kind::DimCenter,

@@ -180,3 +180,14 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 
 - Port: `VIA_PLACER::findStitchedZoneNet` and `selectPossibleNetsByPopupMenu`. `Engine::via_zone_nets(at)` returns the zone nets that make the placement ambiguous (no track, pad or net-carrying graphic under the via, and filled zones of two or more nets at the point; the same rule as `board.add_via`). The via click asks first: with two or more nets, the card "Select Net:" lists them, numbered 1 to 9; a row or the key 1 to 9 places the via with that net (`board.add_via` with `net`); Esc or a click on the canvas cancels. Test: `add_via_takes_nets_and_splits_tracks` (the list at an overlap of N3 and N4, empty at one net and on a track).
 - Judged: `draw-via-nets` (the card over the canvas with the first three nets of pic_programmer; the real overlap has no demo, so the nets are stand-ins). Faults left: the card sits at the top centre, KiCad opens the menu at the cursor; the live pick is covered by the engine test only.
+
+## Add Barcode (2026-11-20)
+
+- Who and how often: the designer who puts a serial number or a URL on the silkscreen: rare. The path is the Place menu or the palette (no key in KiCad), a click, then the text in the form; Enter commits; the tool stays active.
+- Port: `DRAWING_TOOL::DrawBarcode`: one click opens the barcode dialog at the click point, OK commits. The app's tool (`Kind::Barcode`, action `DrawBarcode`) opens the form of `board.add_barcode` with layer and position filled and the cursor in the text field; the engine command was built before (40 mm QR code, level L, text size of the layer).
+- Judged: `barcode-form` (live on the registered scene `draw-barcode-idle`, script `draw_barcode.json`: click, the form with the text "123"), `barcode-commit` (script `draw_barcode_commit.json`: Enter, the QR code of 40 mm at the click, history row "Place a barcode", toast).
+- Faults left: the new barcode is not selected (KiCad selects it); the form is the generic one (type, error correction, size, text options are plain fields); no preview under the cursor (KiCad shows none either until the dialog).
+
+## Registered scenes for Add Barcode (2026-11-20)
+
+- `draw-barcode-idle` (the base for the two live scripts).

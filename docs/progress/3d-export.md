@@ -88,3 +88,12 @@ Gate: `cargo xtask model3d-compare <case>`. The BREP gate has no OpenCASCADE rea
 
 Boards that the gate cannot use: `Connector_Dsub` models (and every folder after `Transformer_THT`) are missing from the partial KiCad install, so a board that needs them has no model in KiCad's output. The `-models` cases use the three boards whose models exist (`STEP_BOARDS`).
 
+
+### 2026-11-20 13:00: dashed shapes, tables, option cases, jobset
+
+- Board graphics with a dash style are stroked as `buildGraphic3DShape` does: lines, arcs, circles, rectangles, polygons and Béziers become dash pieces from `dashed_line_dash_ratio` and `dashed_line_gap_ratio`. Hatched fills add their hatch lines. Tables export the text of every cell and the table borders and separators.
+- Gate fixture `xtask/fixtures/model3d/dash-table.kicad_pcb`: a dashed line, a dotted circle, a dash-dot rectangle, a dash-dot-dot arc on the back, a hatched polygon and a table with four cells. Cases `glb-fixture`, `step-fixture` and `brep-fixture` (all board layers on) run `kicad-cli` on a private copy: 1 of 1 equal in each case (BREP: 139 solids, area 14,835.3 against 14,835.8, volume 3,624.0 against 3,624.0).
+- Option cases on the 10 board corpus: `step-cut-vias`, `step-origin`, `step-net-filter` and `glb-min-distance` 10 of 10; `step-fuse` 9 of 10 (`StickHub`: the loader of the oracle file adds a stray mesh near the origin); `glb-models-subst` 2 of 3 (`kit-dev-coldfire-xilinx_5213`, open-shell model volumes); `stl-models` and `ply-models` 3 of 3.
+- Jobset `export-3d` (every 3D format, `cli-jobs-compare "jobset"`): 80 cases, 74 equal, 4 equal apart from the violation order of DRC and ERC reports, 2 different. Both differences are the OpenCASCADE message `Wire self-interference check failed` in the standard output of `StickHub` and `One-Air-Max`. The output files equal KiCad's by name.
+- Still not ported (the exporter stops with an error on a board that uses one): castellated pads, backdrills, counter-bores and counter-sinks of pads and vias. No corpus board has them.
+- Gate on this head: `cargo check` 0 warnings of ours, 1,636 engine tests, 17 CLI tests and the xtask tests pass, `cargo xtask comments` 0 forbidden in 0 files.

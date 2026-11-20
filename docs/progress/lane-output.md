@@ -234,6 +234,10 @@ passed; plot-2 slice, head `bf000b86`.
 
 Newest first.
 
+### 2026-11-20 13:00: tag `ok/output` set, dashed shapes and tables (model `claude-sonnet-5-5`)
+
+Head: the commit that `ok/output` names, after `git merge dev-next` (clean). On this head: `cargo check -j 4 --all-targets -p kelvin-engine -p kelvin-cli -p xtask` passes with no warning of ours (the unused `U3dMesh` field is removed), the tests of the three crates pass (1,636 engine tests), `cargo xtask comments` reports 0 forbidden in 0 files. Gates: `model3d-compare glb-fixture`, `step-fixture` and `brep-fixture` 1 of 1 each; jobset `export-3d` 74 of 80 equal, 4 equal apart from the violation order, 2 different (OpenCASCADE message in the standard output). Ledger: nine 3D export rows in `docs/parity/01-cli.md` are `done` with their gate numbers.
+
 ### 2026-11-20 11:15: tag `ok/output` set, 3D export and printing engine (model `claude-sonnet-5-5`)
 
 Head: the commit that `ok/output` names (`git rev-parse ok/output`), after `git merge dev-next` (clean). On this head: `cargo check -j 4 --all-targets -p kelvin-engine -p kelvin-cli -p xtask` passes; `cargo test --release -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` passes (1,753 tests, 0 failed); `cargo xtask comments`: 0 forbidden.

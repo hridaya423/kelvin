@@ -397,6 +397,35 @@ fn the_fields_table_applies_saves_and_deletes_bom_presets_and_opens_with_the_vie
 }
 
 #[test]
+fn push_pad_properties_gives_the_pads_of_the_footprint_the_settings_of_the_selected_pad() {
+    let Some(mut s) = schematic() else { return };
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    if s.footprint_editor.board.is_none() {
+        return;
+    }
+    s.run(Action::PushPadSettings);
+    assert!(s.palette.form.is_none(), "no pad is selected");
+    let pads = |s: &State| s.footprint_editor.board.as_ref().unwrap().footprints[0].pads.iter().map(|pad| (pad.uuid, pad.shape(kelvin_engine::pcb::layer::F_CU))).collect::<Vec<_>>();
+    let before = pads(&s);
+    let odd = before.iter().find(|(_, shape)| *shape != before[0].1).expect("TO-92 has pads of two shapes").0;
+    s.selected = std::iter::once(odd).collect();
+    s.run(Action::PushPadSettings);
+    let form = s.palette.form.as_ref().expect("a selected pad opens the dialog");
+    assert_eq!(form.name, "footprint.push_pad_settings");
+    assert!(form.values().values().all(|value| value == &json!(true)), "KiCad ticks the four filters");
+    for name in ["same_shape", "same_layers", "same_orientation", "same_type"] {
+        s.palette.form.as_mut().unwrap().toggle(name, false);
+    }
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "the change closes the dialog");
+    let after = pads(&s);
+    let target = before.iter().find(|(id, _)| *id == odd).unwrap().1;
+    assert!(after.iter().all(|(_, shape)| *shape == target), "every pad has the shape of the selected one: {after:?}");
+}
+
+#[test]
 fn the_export_tab_previews_the_text_of_its_format_writes_it_and_opens_with_the_format_it_closed_with() {
     use crate::fields_table::{Tab, table};
     let Some((directory, mut s)) = project_copy("export") else { return };
